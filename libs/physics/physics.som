@@ -220,6 +220,10 @@ pub trait World {
     /// as the strength of a person's is, not a share of what a backend's joints go to. Call it after `drive`, which sets the pose.
     pub fn set_muscles(&mut self, id: RagdollId, muscles: &[Muscle]);
 
+    /// Turns each of the ragdoll `id`'s joints by a torque, for the next `step` only: `torques` one for each bone, in newton metres about the world's axes, each turning its bone by it and its parent by as much the other way, as
+    /// a muscle across the joint does (the root's, which has no joint, isn't read). On top of what `drive` pulls the joints with: what holds a body up against its weight where a spring would sag first.
+    pub fn turn(&mut self, id: RagdollId, torques: &[Vec3]);
+
     /// Pushes `body` by `impulse` (kilograms times metres a second: a body of 5 kg pushed by 5 goes 1 metre a second the faster) at `at`, a point in the world, which turns it if it isn't at its middle.
     pub fn push(&mut self, body: BodyId, impulse: Vec3, at: Vec3);
 

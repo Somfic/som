@@ -170,6 +170,9 @@ impl World for FakeWorld {
         }
     }
 
+    /// Its bones go where they are driven: a torque on them moves nothing.
+    fn turn(&mut self, id: RagdollId, torques: &[Vec3]) {}
+
     fn drive(&mut self, id: RagdollId, turns: &[Quat], strength: &[f32]) {
         let bones = self.ragdolls.get_mut(id.index as usize) else return
         for b in 0..turns.len {

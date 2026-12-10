@@ -1025,7 +1025,7 @@ fn a_body_with_a_hull_is_weighed_and_turned_as_its_hull_and_not_its_capsule() {
 
 @test
 fn a_muscle_is_damped_as_much_as_settles_it_with_no_overshoot() {
-    let capacity = Capacity { stiffness: 100.0, inertia: 0.04, limit: 50.0, tone: 0.0 }
+    let capacity = Capacity { stiffness: 100.0, inertia: 0.04, leg: none, free: 0.04, limit: 50.0, tone: 0.0, mass: 1.0, centre: vec3(0.0, 0.0, 0.0), foot: false }
     let half = capacity.muscle(0.5)
     assert(near(half.stiffness, 50.0) && near(half.limit, 50.0), "half its stiffness, all its strength")
     // Critical damping is 2 * sqrt(50 * 0.04) = 2.828.

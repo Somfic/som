@@ -22,6 +22,11 @@ pub struct Layer {
     pub pose: anim::Pose,
     pub blend: List<f32>,
     pub strength: List<f32>,
+    /// The legs (indices into the morphology's limbs) it lifts off the ground, whatever touches it yet: their muscles turn only the leg, not the body it would stand under (`Tension::plan_standing`).
+    pub lifted: List<usize>,
+    /// What it turns each joint by on top of its pull, a torque for each bone in newton metres about the world's axes (`physics::World::turn`), or empty for none: what holds a trunk upright in the world, which a spring to a
+    /// joint's parent can't.
+    pub torques: List<Vec3>,
 }
 
 impl Layer {
@@ -33,7 +38,7 @@ impl Layer {
             blend.push(if i == 0 { 0.0 } else { 1.0 })
             pull.push(strength)
         }
-        Layer { pose, blend, strength: pull }
+        Layer { pose, blend, strength: pull, lifted: List::empty(), torques: List::empty() }
     }
 }
 
@@ -125,6 +130,24 @@ impl Layers {
                 here.rotation = here.rotation.nlerp(own.rotation, share)
                 let pull = result.strength.get_mut(j) else continue
                 *pull = *pull + (*said - *pull) * share
+            }
+            for l in &layer.lifted { result.lifted.push(l) }
+            // Its torques by its weight and its mask, added to what is there.
+            if layer.torques.len == result.pose.locals.len {
+                if result.torques.len != layer.torques.len {
+                    result.torques = List::with_capacity(layer.torques.len)
+                    for _ in 0..layer.torques.len { result.torques.push(vec3(0.0, 0.0, 0.0)) }
+                }
+                for j in 0..layer.torques.len {
+                    let own = layer.torques.get(j) else break
+                    let mut share = entry.weight
+                    if mask.len > 0 {
+                        let m = mask.get(j) else continue
+                        share = share * *m
+                    }
+                    let here = result.torques.get_mut(j) else break
+                    *here = *here + *own * share.clamp(0.0, 1.0)
+                }
             }
         }
         result

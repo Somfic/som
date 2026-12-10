@@ -58,6 +58,10 @@ use physics from "../physics"
 @const FRICTION: f32 = 0.6
 @const BOUNCE: f32 = 0.0
 
+/// How much every other body grips: a floor, a crate. Jolt grips two bodies by the square root of the product of theirs, so a floor at its own 0.2 lets a foot that pushes sideways slip at 0.35; at this one a ragdoll grips it at
+/// its own `FRICTION`.
+@const WORLD_FRICTION: f32 = 0.6
+
 /// The most points a body of a ragdoll is said to touch things at: four for each of a few things.
 @const CONTACTS_A_BODY: usize = 16
 
@@ -270,8 +274,10 @@ impl World {
         let position = vec(at.position)
         let rotation = quat(at.rotation)
         let settings = jph_body_creation_settings_create3(shape, &position, &rotation, motion, layer)
-        let id = jph_body_interface_create_and_add_body(jph_physics_system_get_body_interface(self.system), settings, JPHActivation::JPHActivationActivate)
+        let bodies = jph_physics_system_get_body_interface(self.system)
+        let id = jph_body_interface_create_and_add_body(bodies, settings, JPHActivation::JPHActivationActivate)
         jph_body_creation_settings_destroy(settings)
+        jph_body_interface_set_friction(bodies, id, WORLD_FRICTION)
         physics::BodyId { index: id }
     }
 
@@ -564,6 +570,22 @@ impl physics::World for World {
         if strength.len == 0 { return }
         let first = strength.at(0)
         jolt_ext_ragdoll_set_strength(ragdoll.handle, first, strength.len as i32, MAX_FREQUENCY, DAMPING)
+    }
+
+    fn turn(&mut self, id: physics::RagdollId, torques: &[Vec3]) {
+        let ragdoll = self.ragdolls.get(id.index as usize) else return
+        if !ragdoll.alive { return }
+        let bodies = jph_physics_system_get_body_interface(self.system)
+        for b in 0..torques.len {
+            let parent = ragdoll.parents.get(b) else break
+            if *parent < 0 { continue }
+            let t = torques[b]
+            if t.length < 0.000001 { continue }
+            let mut on = vec(t)
+            let mut back = vec(t * -1.0)
+            jph_body_interface_add_torque(bodies, jph_ragdoll_get_body_id(ragdoll.handle, b as i32), &mut on)
+            jph_body_interface_add_torque(bodies, jph_ragdoll_get_body_id(ragdoll.handle, *parent as i32), &mut back)
+        }
     }
 
     fn set_muscles(&mut self, id: physics::RagdollId, muscles: &[physics::Muscle]) {

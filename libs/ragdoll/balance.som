@@ -8,8 +8,47 @@
 //   and doesn't lever itself off it by holding them as the posture has them.
 // It knows the body only by its morphology's limbs, so it holds up whatever stands on legs.
 
+use ik from "../ik"
+
 /// How much of their strength the toes (what hangs from a planted leg's end) are held in the posture with.
 @const LOOSE_TOES: f32 = 0.05
+
+/// How long, in seconds, after a step lands before another is taken, and how long a leg that stepped takes to go back to the posture once the stance is closed.
+@const SETTLE: f32 = 0.2
+@const RELEASE: f32 = 0.6
+
+/// How far into its swing, as a share of how long it is, a leg that hasn't touched down is taken to have landed.
+@const LONGEST: f32 = 1.5
+
+/// How far, as a share, the pelvis is leant over the legs a body will stand on before a leg lifts; how long the weight is shifted at least and at most, in seconds; and how near the capture point is to those legs, as a
+/// share of how far across the lifting leg is from them, for it to be off the lifting leg.
+@const SHIFT: f32 = 2.0
+@const SHIFT_LEAST: f32 = 0.05
+@const SHIFT_MOST: f32 = 0.2
+@const SHIFTED: f32 = 0.3
+
+/// How far into its swing a leg whose end touches the ground has landed, as a share of it, unless it is within `NEAR` metres of where it is going: a foot that scuffs the ground on its way is still going.
+@const LANDS: f32 = 1.0
+@const NEAR: f32 = 0.08
+
+/// How far behind the legs it stands on, in metres, the way the body falls, a stepping leg is for it to land past the capture point by as much as they are short of it.
+@const TRAILING: f32 = 0.1
+
+/// How far apart across the body, in metres, the posture has two legs' ends for one to be kept on its side of the other when it steps.
+@const APART: f32 = 0.05
+
+/// How far, in radians, what the legs hang from may be tipped from how the posture has it for the body to be on its feet and step.
+@const TIPPED: f32 = 0.8
+
+/// How far inside what it stands on the capture point is (metres), and how slowly the body moves (metres a second), for it to be standing still and close its stance; how far a foot is from where its posture has it, in
+/// metres, for it to step back there.
+@const STILL_MARGIN: f32 = 0.01
+@const STILL_SPEED: f32 = 0.15
+@const CLOSE_ENOUGH: f32 = 0.06
+
+/// How long, in seconds, after a step lands the body closes its stance, its capture point inside what it stands on: a person who steps out to catch a push brings the other foot up after it, and a stance split across the
+/// body stands on no more than the line between its feet.
+@const CLOSE_AFTER: f32 = 0.2
 
 /// A body standing in a posture and keeping its balance.
 pub struct Balance {
@@ -23,6 +62,34 @@ pub struct Balance {
     pub centring: f32,
     /// How far inside the edge of what it stands on, in metres, it presses at most: a foot pressed at its very edge rolls over it.
     pub inset: f32,
+    /// How far outside what it stands on, in metres, the capture point goes before it steps: 0 steps as soon as its ankles can't bring it back.
+    pub reach: f32,
+    /// How far past where the capture point will be a stepping foot's end lands, in metres, and how much of how far to the side it was it keeps.
+    pub stride: f32,
+    pub spread: f32,
+    /// How high a swung foot is lifted at its middle, as a share of the leg's length, and how long a swing takes, in how long the leg takes to fall a radian's worth as a pendulum (`sqrt(length / g)`).
+    pub lift: f32,
+    pub pace: f32,
+    /// How far ahead of where it is in its swing a foot is pulled to, as a share of it: the muscles lag what they are pulled to.
+    pub lead: f32,
+    /// The leg being swung, if one is, the limb that stepped last, and how long ago, in seconds, a step landed.
+    swing: Swing?,
+    last: usize?,
+    since: f32,
+    /// For each joint, the rotation a leg that stepped holds it at (where it landed), whether it does, and how much of it, which goes from 1 to 0 once the body has closed its stance.
+    kept: List<Quat>,
+    keeping: List<bool>,
+    holding: f32,
+    releasing: bool,
+    /// For each limb, the way its top bone pointed when it was planted (`brace`), and whether it has one.
+    braces: List<Vec3>,
+    braced: List<bool>,
+    /// How long, in seconds, the body has moved slower than `STILL_SPEED`.
+    still: f32,
+    /// What each joint's two sides weigh turning against each other, in kilograms metres squared (`Capacity::inertia`): what holding the trunk upright is damped by.
+    inertia: List<f32>,
+    /// How the joint the legs hang from was turned a step ago, if it is known: how fast it turns.
+    trunk_was: Quat?,
 }
 
 impl Balance {
@@ -30,11 +97,25 @@ impl Balance {
     pub fn new(name: string, pose: anim::Pose, morphology: Morphology, capacities: &List<Capacity>) -> Balance {
         let mut stiffness: List<f32> = List::with_capacity(capacities.len)
         let mut limit: List<f32> = List::with_capacity(capacities.len)
+        let mut inertia: List<f32> = List::with_capacity(capacities.len)
         for c in capacities {
             stiffness.push(c.stiffness)
             limit.push(c.limit)
+            inertia.push(c.inertia)
         }
-        Balance { name, pose, morphology, stiffness, limit, centring: 1.0, inset: 0.02 }
+        let mut kept: List<Quat> = List::with_capacity(capacities.len)
+        let mut keeping: List<bool> = List::with_capacity(capacities.len)
+        for _ in 0..pose.locals.len {
+            kept.push(Quat::identity())
+            keeping.push(false)
+        }
+        let mut braces: List<Vec3> = List::with_capacity(morphology.limbs.len)
+        let mut braced: List<bool> = List::with_capacity(morphology.limbs.len)
+        for _ in 0..morphology.limbs.len {
+            braces.push(vec3(0.0, 0.0, 0.0))
+            braced.push(false)
+        }
+        Balance { name, pose, morphology, stiffness, limit, centring: 1.0, inset: 0.02, reach: 0.04, stride: -0.04, spread: 0.25, lift: 0.1, pace: 0.8, lead: 0.2, swing: none, last: none, since: 1.0, kept, keeping, holding: 1.0, releasing: false, braces, braced, still: 0.0, inertia, trunk_was: none }
     }
 }
 
@@ -42,23 +123,53 @@ impl Source for Balance {
     fn name(&self) -> string = Share::share(&self.name);
 
     fn layer(&mut self, skeleton: &anim::Skeleton, view: &View) -> Layer? {
+        let seconds = view.seconds
+        self.since += seconds
         let mut locals: List<Transform> = List::with_capacity(self.pose.locals.len)
         for l in &self.pose.locals { locals.push(l) }
+        // A leg that stepped holds where it landed, until the body has closed its stance and lets it go back to the posture.
+        if self.releasing {
+            self.holding = (self.holding - seconds / RELEASE).max(0.0)
+            if self.holding <= 0.0 {
+                for k in 0..self.keeping.len {
+                    let keep = self.keeping.get_mut(k) else break
+                    *keep = false
+                }
+                self.releasing = false
+                self.holding = 1.0
+            }
+        }
+        for j in 0..locals.len {
+            let keep = self.keeping.get(j) else break
+            if !*keep { continue }
+            let held = self.kept.get(j) else break
+            let local = locals.get_mut(j) else break
+            local.rotation = local.rotation.nlerp(*held, self.holding)
+        }
         let stand = &view.stand else return Layer::of(anim::Pose { locals }, 1.0)
         let height = stand.height() else return Layer::of(anim::Pose { locals }, 1.0)
         let current = &view.current
         if current.len != skeleton.count || height <= 0.01 || stand.support.len < 3 || stand.pull <= 0.0 { return Layer::of(anim::Pose { locals }, 1.0) }
         let up = stand.up
-        // The planted legs' ends, and the middle of them.
+        // A leg about to swing stands on the ground till the weight is off it.
+        let swinging: usize? = if self.swing && self.swing.shifted { self.swing.limb } else { none }
+        // The planted legs' ends, but for one swung, and the middle of them.
+        let mut legs: List<usize> = List::empty()
         let mut ends: List<usize> = List::empty()
+        let mut feet: List<Vec3> = List::empty()
         let mut ankles = vec3(0.0, 0.0, 0.0)
         for l in 0..self.morphology.limbs.len {
             let limb = self.morphology.limbs.get(l) else continue
             let on = stand.planted.get(l) else continue
             if limb.kind != LimbKind::Leg || !*on { continue }
+            if swinging {
+                if l == swinging { continue }
+            }
             let end = limb.end() else continue
             let ankle = current.get(end) else continue
+            legs.push(l)
             ends.push(end)
+            feet.push(flat(ankle.position, up))
             ankles = ankles + ankle.position
         }
         if ends.len == 0 { return Layer::of(anim::Pose { locals }, 1.0) }
@@ -67,25 +178,56 @@ impl Source for Balance {
         let mut middle = vec3(0.0, 0.0, 0.0)
         for corner in &stand.support { middle = middle + corner }
         middle = flat(middle / stand.support.len as f32, up)
-        let capture = flat(stand.centre, up) + flat(stand.velocity, up) / (stand.pull / height).sqrt()
+        let rate = (stand.pull / height).sqrt()
+        let capture = flat(stand.centre, up) + flat(stand.velocity, up) / rate
         let wanted = capture + (capture - middle) * self.centring
         let press = within(&stand.support, middle, wanted, up, self.inset)
-        let torque = (press - flat(ankles, up)).cross(up) * (stand.kilos * stand.pull)
+        // How much of the weight each planted foot bears across the body, from how near the press is to it that way, and what is left for the ankles to press: a body leaning over one of two feet wide apart has its weight
+        // on that one, and its ankles turn it across only by how far the press is from where that puts it. Pressed about the middle of feet far apart, each ankle would turn the body's whole weight that far out, and roll
+        // its foot over. Forward and back each ankle turns its share alike.
+        let weight = stand.kilos * stand.pull
+        let left = self.left(skeleton, current, up) else vec3(0.0, 0.0, 0.0)
+        let mut across: List<f32> = List::with_capacity(feet.len)
+        for f in &feet { across.push(f.dot(left)) }
+        let shares = loads(&across, press.dot(left))
+        let mut borne: f32 = 0.0
+        for i in 0..across.len {
+            let a = across.get(i) else break
+            let w = shares.get(i) else break
+            borne += *a * *w
+        }
+        let off = press - flat(ankles, up)
+        let ahead = off - left * off.dot(left)
+        let aside = left * (press.dot(left) - borne)
+        let mut k = 0
         for end in &ends {
+            let load = shares.get(k) else break
+            k += 1
             let shin = skeleton.parents.get(end) else continue
             if *shin < 0 { continue }
             let stiff = self.stiffness.get(end) else continue
             let most = self.limit.get(end) else continue
             let lower = current.get(*shin as usize) else continue
             let foot = current.get(end) else continue
-            let mut share = torque / ends.len as f32
+            let mut share = ahead.cross(up) * (weight / ends.len as f32) + aside.cross(up) * (weight * *load)
             if share.length > *most { share = share.normalized * *most }
             let angle = share.length / stiff.max(0.001)
             let leaning = if angle > 0.000001 { Quat::from_axis_angle(share.normalized, angle) } else { Quat::identity() }
             let ankle = locals.get_mut(end) else continue
             ankle.rotation = (leaning * lower.rotation).inverse * foot.rotation
         }
+        // On its feet or not: a body tipped over isn't stood up again by stepping.
+        let upright = self.upright(skeleton, current, up)
+        if !upright { self.swing = none }
+        self.level(skeleton, current, stand, &legs, &shares, &mut locals)
+        self.swing_on(skeleton, view, stand, &mut locals, &legs, &feet, press, capture, rate, flat(ankles, up))
+        if !upright {
+            return Layer::of(anim::Pose { locals }, 1.0)
+        }
+        self.step_off(skeleton, view, stand, &legs, &feet, middle, capture)
         let mut layer = Layer::of(anim::Pose { locals }, 1.0)
+        layer.torques = self.trunk(skeleton, current, stand, &legs, &shares, view.seconds)
+        if self.swing && self.swing.shifted { layer.lifted.push(self.swing.limb) }
         for end in &ends {
             for j in (end + 1)..skeleton.count {
                 if !hangs_from(skeleton, j, end) { continue }
@@ -94,6 +236,384 @@ impl Source for Balance {
             }
         }
         layer
+    }
+}
+
+impl Balance {
+    /// While it steps, what the hips of the legs it stands on (`legs`, each carrying its share of the weight, `shares`) turn the joint they hang from with to hold it as the posture has it in the world, turned only as the body
+    /// faces: a torque for each joint (`Layer::torques`), empty when it doesn't step. A spring at a hip pulls the pelvis to where it should be from the thigh, which leans as the body shifts and steps, and the pelvis rolls with it; this
+    /// holds it from the world, as stiff as those hips are and damped as what they turn is, and the ground takes it back through the legs (SIMBICON's stance hip, Yin, Loken and van de Panne 2007).
+    fn trunk(&mut self, skeleton: &anim::Skeleton, current: &List<Transform>, stand: &Stand, legs: &List<usize>, shares: &List<f32>, seconds: f32) -> List<Vec3> {
+        let girdle = self.girdle(skeleton) else return List::empty()
+        let here = current.get(girdle) else return List::empty()
+        let was = self.trunk_was
+        self.trunk_was = here.rotation
+        let mut stepping = self.swing != none
+        for k in &self.keeping { if k { stepping = true } }
+        if !stepping || legs.len == 0 { return List::empty() }
+        let places = self.pose.places(skeleton)
+        let posed = places.get(girdle) else return List::empty()
+        let up = stand.up
+        let wanted = heading(here.rotation * posed.rotation.inverse, up) * posed.rotation
+        let off = turn_of(wanted * here.rotation.inverse)
+        let mut spin = vec3(0.0, 0.0, 0.0)
+        if was && seconds > 0.0 { spin = turn_of(here.rotation * was.inverse) / seconds }
+        // As stiff as the hips it stands on, and damped critically for the heaviest of what they turn.
+        let mut stiff: f32 = 0.0
+        let mut heavy: f32 = 0.0
+        for l in legs {
+            let limb = self.morphology.limbs.get(l) else continue
+            let top = limb.chain.get(0) else continue
+            let k = self.stiffness.get(*top) else continue
+            let i = self.inertia.get(*top) else continue
+            stiff += *k
+            heavy = heavy.max(*i)
+        }
+        let torque = off * stiff - spin * (2.0 * (stiff * heavy).sqrt())
+        let mut torques: List<Vec3> = List::with_capacity(skeleton.count)
+        for _ in 0..skeleton.count { torques.push(vec3(0.0, 0.0, 0.0)) }
+        for k in 0..legs.len {
+            let l = legs.get(k) else break
+            let share = shares.get(k) else break
+            let limb = self.morphology.limbs.get(*l) else continue
+            let top = limb.chain.get(0) else continue
+            let most = self.limit.get(*top) else continue
+            // A hip turns its thigh by what it turns, and the pelvis by as much the other way.
+            let mut t = torque * (-*share)
+            if t.length > *most { t = t.normalized * *most }
+            let hip = torques.get_mut(*top) else continue
+            *hip = t
+        }
+        torques
+    }
+
+    /// Whether the body is on its feet: the joint its legs hang from turned no further than `TIPPED` from how the posture has it, about `up`.
+    fn upright(&self, skeleton: &anim::Skeleton, current: &List<Transform>, up: Vec3) -> bool {
+        let girdle = self.girdle(skeleton) else return true
+        let places = self.pose.places(skeleton)
+        let posed = places.get(girdle) else return true
+        let here = current.get(girdle) else return true
+        let turn = here.rotation * posed.rotation.inverse
+        turn.rotate(up).dot(up) >= TIPPED.cos()
+    }
+
+    /// The joint the first leg hangs from: a pelvis, a horse's hindquarters. None if it has no legs.
+    fn girdle(&self, skeleton: &anim::Skeleton) -> usize? {
+        for limb in &self.morphology.limbs {
+            if limb.kind != LimbKind::Leg { continue }
+            let top = limb.chain.get(0) else continue
+            let parent = skeleton.parents.get(*top) else continue
+            if *parent >= 0 { return *parent as usize }
+        }
+        none
+    }
+
+    /// While it steps (a leg swings, or one holds where it landed), the legs it stands on (`legs`) hold what they hang from level, as the posture has it, turned only as the body faces, each leaning across the body as it did
+    /// when the last step landed (`braces`; a leg it stands on alone while another swings leans as it does) and as far forward or back as it does now: each hip is pulled to that thigh from where the pelvis should be, so what it turns is the pelvis, against the leg the ground holds.
+    /// - A leg that held its hip as it landed would hold the pelvis as tipped as it landed, and each step would tip it more.
+    /// - Legs free across the body under a level pelvis are a parallelogram on the ground: the pelvis slides over sideways and nothing holds it. Forward and back they are free, so the body rolls on over a foot it stepped
+    ///   onto.
+    /// - A hip is a spring, and holding the body up on one leg sags it the way the body leans: so the pelvis is pulled to past level, by the torque the body's weight turns it with across the hip (its share, `shares`, of it)
+    ///   over the hip's stiffness, as an ankle is (`layer`).
+    fn level(&self, skeleton: &anim::Skeleton, current: &List<Transform>, stand: &Stand, legs: &List<usize>, shares: &List<f32>, locals: &mut List<Transform>) {
+        let up = stand.up
+        let weight = stand.kilos * stand.pull
+        let mut stepping = self.swing != none
+        for k in &self.keeping { if k { stepping = true } }
+        if !stepping { return }
+        let places = self.pose.places(skeleton)
+        for k in 0..legs.len {
+            let l = legs.get(k) else break
+            let load = shares.get(k) else break
+            let limb = self.morphology.limbs.get(*l) else continue
+            let top = limb.chain.get(0) else continue
+            let parent = skeleton.parents.get(*top) else continue
+            if *parent < 0 { continue }
+            let above = current.get(*parent as usize) else continue
+            let posed = places.get(*parent as usize) else continue
+            let thigh = current.get(*top) else continue
+            let facing = heading(above.rotation * posed.rotation.inverse, up)
+            let left = flat(facing.rotate(skeleton.origin.rotation.rotate(self.morphology.axes.left)), up).normalized
+            let wanted = facing * posed.rotation
+            let mut leaning = thigh.rotation
+            let braced = self.braced.get(*l)
+            let brace = self.braces.get(*l)
+            if braced && brace && *braced {
+                let now = leg_way(current, limb)
+                // Shifting the weight, the lean comes in over the shift, as fast as the body goes over: all at once, the legs would turn quicker than it can, and push a foot away across the ground instead.
+                let mut lean = brace.dot(left)
+                if self.swing && !self.swing.shifted {
+                    let t = (self.swing.time / SHIFT_MOST).clamp(0.0, 1.0)
+                    lean = now.dot(left) + (lean - now.dot(left)) * t * t * (3.0 - 2.0 * t)
+                }
+                let held = now - left * now.dot(left) + left * lean
+                leaning = ik::turn_between(now, held) * thigh.rotation
+            }
+            let hip = locals.get_mut(*top) else continue
+            hip.rotation = wanted.inverse * leaning
+        }
+    }
+
+    /// Leg `l` held leaning across the body as it does now, in a body at `current` (`level`).
+    fn brace(&mut self, current: &List<Transform>, l: usize) {
+        let limb = self.morphology.limbs.get(l) else return
+        let way = leg_way(current, limb)
+        let brace = self.braces.get_mut(l) else return
+        *brace = way
+        let braced = self.braced.get_mut(l) else return
+        *braced = true
+    }
+
+    /// The leg being swung, if one is, moved on: pulled along its way to where it lands, which for a step that catches the body is where the capture point (`capture`, of a pendulum falling at `rate`) will be by then,
+    /// pressed on at `press` by the legs it stands on (their ankles' middle `ankles`, all flat). Landed, it holds where it is, and the body balances on it too.
+    fn swing_on(&mut self, skeleton: &anim::Skeleton, view: &View, stand: &Stand, locals: &mut List<Transform>, legs: &List<usize>, feet: &List<Vec3>, press: Vec3, capture: Vec3, rate: f32, ankles: Vec3) {
+        let mut swing = self.swing else return
+        let up = stand.up
+        let limb = self.morphology.limbs.get(swing.limb) else {
+            self.swing = none
+            return
+        }
+        let current = &view.current
+        if !swing.shifted {
+            // Shifting the weight off the leg first: lifted once the capture point is near the legs it will stand on, across the body, or after `SHIFT_MOST` at most.
+            swing.time += view.seconds
+            let left = self.left(skeleton, current, up) else vec3(0.0, 0.0, 0.0)
+            let mut stance = vec3(0.0, 0.0, 0.0)
+            let mut count = 0
+            for k in 0..legs.len {
+                let l = legs.get(k) else break
+                if *l == swing.limb { continue }
+                let f = feet.get(k) else break
+                stance = stance + *f
+                count += 1
+            }
+            let foot = now_at(current, limb)
+            let gap = if count > 0 { ((flat(foot, up) - stance / count as f32).dot(left)).abs() } else { 0.0 }
+            let off = if count > 0 { ((capture - stance / count as f32).dot(left)).abs() } else { 0.0 }
+            if false { som::io::println("    SHIFT t {swing.time} centre {stand.centre.x} capture {capture.x} off {off} gap {gap} left {left.x} {left.z}") }
+            // Nothing else to stand on yet: it waits, and gives up if there never is.
+            if count == 0 {
+                if swing.time >= SHIFT_MOST { self.swing = none } else { self.swing = swing }
+                return
+            }
+            if swing.time >= SHIFT_MOST || (swing.time >= SHIFT_LEAST && off <= SHIFTED * gap) {
+                if false { som::io::println("  LIFT limb {swing.limb} after {swing.time} off {off} gap {gap}") }
+                swing.shifted = true
+                swing.time = 0.0
+                swing.from = foot
+                let end = limb.end() else return
+                let here = current.get(end) else return
+                swing.turned = here.rotation
+                if !swing.closing { swing.to = foot }
+                // A leg lifted lets go of what it held, and one it stands on alone leans as the body sways over it: no brace holds it.
+                for j in &limb.chain {
+                    let keep = self.keeping.get_mut(j) else continue
+                    *keep = false
+                }
+                for b in 0..self.braced.len {
+                    let braced = self.braced.get_mut(b) else break
+                    *braced = false
+                }
+            }
+            self.swing = swing
+            return
+        }
+        swing.time += view.seconds
+        let s = swing.time / swing.length
+        let planted = stand.planted.get(swing.limb)
+        let down = planted && *planted
+        if !down { swing.lifted = true }
+        let short = flat(swing.to - now_at(current, limb), up).length
+        if (swing.lifted && down && (s >= LANDS || short < NEAR)) || s >= LONGEST {
+            // Landed: the leg holds where it is, all but its end, which balances.
+            let at = now_at(current, limb)
+            if false { som::io::println("  LAND limb {swing.limb} s {s} at {at.x} {at.z} to {swing.to.x} {swing.to.z} capture {capture.x} {capture.z} press {press.x} {press.z}") }
+            for i in 0..limb.chain.len - 1 {
+                let j = limb.chain.get(i) else break
+                let parent = skeleton.parents.get(*j) else break
+                if *parent < 0 { continue }
+                let here = current.get(*j) else break
+                let above = current.get(*parent as usize) else break
+                let held = self.kept.get_mut(*j) else break
+                *held = above.rotation.inverse * here.rotation
+                let keep = self.keeping.get_mut(*j) else break
+                *keep = true
+            }
+            if swing.closing {
+                self.releasing = true
+                self.holding = 1.0
+            }
+            self.last = swing.limb
+            self.since = 0.0
+            self.swing = none
+            // Standing on more than one leg again: each is braced as it leans now.
+            self.brace(current, swing.limb)
+            for other in legs { self.brace(current, other) }
+            return
+        }
+        if !swing.closing {
+            // Where the capture point will be when it lands, falling away from where the ground presses on the legs it stands on.
+            let left = (swing.length - swing.time).max(0.0)
+            let then = press + (capture - press) * (rate * left).min(3.0).exp()
+            let way = if (capture - press).length > 0.000001 { (capture - press).normalized } else { vec3(0.0, 0.0, 0.0) }
+            let mut land = then + swing.side * self.spread + way * self.stride
+            // A leg behind the ones it stands on, the way the body falls, lands as far past the capture point as they are short of it: the capture point between its feet, and not on the edge of a stance split across the body.
+            if (ankles - flat(swing.from, up)).dot(way) > TRAILING { land = then * 2.0 - ankles }
+            let bind = skeleton.bind_pose().places(skeleton)
+            let most = 0.9 * leg_length(limb, &bind)
+            if (land - ankles).length > most { land = ankles + (land - ankles).normalized * most }
+            land = self.beside(skeleton, current, up, swing.limb, legs, feet, land)
+            swing.to = land + up * swing.from.dot(up)
+        }
+        let length = {
+            let bind = skeleton.bind_pose().places(skeleton)
+            leg_length(limb, &bind)
+        }
+        let target = swing_path(&swing, s + self.lead, self.lift * length, up)
+        let now = now_at(current, limb)
+        if false { som::io::println("  SWING limb {swing.limb} s {s} target {target.x} {target.y} {target.z} foot {now.x} {now.y} {now.z} to {swing.to.x} {swing.to.z} down {down}") }
+        reach(skeleton, &self.morphology, current, limb, target, swing.turned, locals)
+        self.swing = swing
+    }
+
+    /// The body's left, flat, length 1, as it faces now (by what its legs hang from): none if it has no legs.
+    fn left(&self, skeleton: &anim::Skeleton, current: &List<Transform>, up: Vec3) -> Vec3? {
+        let girdle = self.girdle(skeleton) else return none
+        let places = self.pose.places(skeleton)
+        let posed = places.get(girdle) else return none
+        let here = current.get(girdle) else return none
+        let facing = heading(here.rotation * posed.rotation.inverse, up)
+        flat(facing.rotate(skeleton.origin.rotation.rotate(self.morphology.axes.left)), up).normalized
+    }
+
+    /// `land` (flat) moved across, if it has to be, so that leg `limb` lands on its own side of each of the legs it stands on (`legs`, their ends `feet`, flat) by at least half as far as the posture has it from them, across the
+    /// way the body faces: a leg that lands across another's way trips over it.
+    fn beside(&self, skeleton: &anim::Skeleton, current: &List<Transform>, up: Vec3, limb: usize, legs: &List<usize>, feet: &List<Vec3>, land: Vec3) -> Vec3 {
+        let girdle = self.girdle(skeleton) else return land
+        let places = self.pose.places(skeleton)
+        let posed = places.get(girdle) else return land
+        let here = current.get(girdle) else return land
+        let facing = heading(here.rotation * posed.rotation.inverse, up)
+        let left = flat(facing.rotate(skeleton.origin.rotation.rotate(self.morphology.axes.left)), up).normalized
+        let mine = self.morphology.limbs.get(limb) else return land
+        let my_end = mine.end() else return land
+        let my_place = places.get(my_end) else return land
+        let mut out = land
+        for k in 0..legs.len {
+            let l = legs.get(k) else break
+            let other = self.morphology.limbs.get(*l) else continue
+            let end = other.end() else continue
+            let place = places.get(end) else continue
+            let foot = feet.get(k) else continue
+            let apart = facing.rotate(skeleton.origin.rotation.rotate(my_place.position - place.position)).dot(left)
+            if apart.abs() < APART { continue }
+            let side: f32 = if apart > 0.0 { 1.0 } else { -1.0 }
+            let least = 0.5 * apart.abs()
+            let across = (out - foot).dot(left) * side
+            if false { som::io::println("    BESIDE limb {limb} other {*l} apart {apart} across {across} left {left.x} {left.z} foot {foot.x} {foot.z} out {out.x} {out.z}") }
+            if across < least { out = out + left * ((least - across) * side) }
+        }
+        out
+    }
+
+    /// Lifts a leg to step, if the body has to: when the capture point (`capture`) is `reach` outside what it stands on and it stands on more than one leg (`legs`, their ends `feet`, flat, the middle of what it stands on
+    /// `middle`), the one furthest toward where it falls, to catch it; or when it has stood still since a step, the leg furthest from where its posture has it, to close its stance.
+    fn step_off(&mut self, skeleton: &anim::Skeleton, view: &View, stand: &Stand, legs: &List<usize>, feet: &List<Vec3>, middle: Vec3, capture: Vec3) {
+        let up = stand.up
+        self.still = if flat(stand.velocity, up).length < STILL_SPEED { self.still + view.seconds } else { 0.0 }
+        if self.swing || legs.len < 2 || self.since < SETTLE { return }
+        let current = &view.current
+        let margin = inside(&stand.support, capture, up)
+        let mut chosen: usize? = none
+        let mut closing = false
+        let mut land = vec3(0.0, 0.0, 0.0)
+        if margin < -self.reach {
+            let toward = (capture - middle).normalized
+            chosen = swing_leg(legs, feet, middle, toward, self.last)
+        } else if margin > STILL_MARGIN && self.since >= CLOSE_AFTER && !self.releasing {
+            let mut any = false
+            for k in &self.keeping { if k { any = true } }
+            if !any { return }
+            // Where its posture has each foot, turned as the body faces.
+            let places = self.pose.places(skeleton)
+            let root = current.get(0) else return
+            let root_bind = skeleton.bind_pose().places(skeleton)
+            let was = root_bind.get(0) else return
+            let facing = heading(root.rotation * was.rotation.inverse, up)
+            let mut worst: f32 = CLOSE_ENOUGH
+            for i in 0..legs.len {
+                let l = legs.get(i) else break
+                // The leg that stepped last stays where it went: the others come up to it.
+                if self.last {
+                    if *l == self.last { continue }
+                }
+                let limb = self.morphology.limbs.get(*l) else break
+                let end = limb.end() else break
+                let mine = places.get(end) else break
+                let mut wanted = vec3(0.0, 0.0, 0.0)
+                let mut others = 0
+                for k in 0..legs.len {
+                    if k == i { continue }
+                    let o = legs.get(k) else break
+                    let other = self.morphology.limbs.get(*o) else break
+                    let other_end = other.end() else break
+                    let theirs = places.get(other_end) else break
+                    let foot = feet.get(k) else break
+                    wanted = wanted + foot + flat(facing.rotate(mine.position - theirs.position), up)
+                    others += 1
+                }
+                if others == 0 { continue }
+                wanted = wanted / others as f32
+                let foot = feet.get(i) else break
+                let off = (wanted - foot).length
+                if off > worst {
+                    worst = off
+                    chosen = *l
+                    land = wanted
+                }
+            }
+            if !chosen {
+                // Close enough: let the legs go back to the posture where they stand.
+                self.releasing = true
+                self.holding = 1.0
+                return
+            }
+            closing = true
+        }
+        let l = chosen else return
+        let limb = self.morphology.limbs.get(l) else return
+        let end = limb.end() else return
+        let foot = current.get(end) else return
+        let bind = skeleton.bind_pose().places(skeleton)
+        let length = (leg_length(limb, &bind) / stand.pull).sqrt() * self.pace
+        let from = foot.position
+        let way = if (capture - middle).length > 0.000001 { (capture - middle).normalized } else { vec3(0.0, 0.0, 0.0) }
+        let off = flat(from, up) - middle
+        let side = off - way * off.dot(way)
+        // A leg lifted lets go of what it held.
+        if false { som::io::println("  STEP limb {l} closing {closing} margin {margin}") }
+        // The weight shifted onto the other legs first: each leans across, as a parallelogram, so the pelvis goes over the feet it will stand on, by `SHIFT` of the way from where the centre of mass is (`level` holds them so).
+        let left = self.left(skeleton, current, up) else vec3(0.0, 0.0, 0.0)
+        let mut stance = vec3(0.0, 0.0, 0.0)
+        let mut count = 0
+        for k in 0..legs.len {
+            let o = legs.get(k) else break
+            if *o == l { continue }
+            let f = feet.get(k) else break
+            stance = stance + *f
+            count += 1
+        }
+        if count > 0 {
+            let bind = skeleton.bind_pose().places(skeleton)
+            let tall = leg_length(limb, &bind).max(0.01)
+            let across = (stance / count as f32 - flat(stand.centre, up)).dot(left) * SHIFT
+            for o in legs { self.brace(current, o) }
+            for o in legs {
+                let brace = self.braces.get_mut(o) else continue
+                *brace = (*brace - left * (across / tall)).normalized
+            }
+        }
+        self.swing = Swing { limb: l, time: 0.0, length, from, turned: foot.rotation, to: if closing { land + up * from.dot(up) } else { from }, side, closing, lifted: false, shifted: false }
     }
 }
 
@@ -110,5 +630,48 @@ fn within(corners: &List<Vec3>, from: Vec3, to: Vec3, up: Vec3, inset: f32) -> V
     from + (to - from) * low
 }
 
+/// How much of a body's weight, from 0 to 1 and together 1, each of the feet `across` (how far each is across the body) bears when the ground presses at `press` across it: more the nearer it is (by the inverse square of how
+/// far), so the nearest bears most, and feet as far either side bear alike.
+fn loads(across: &List<f32>, press: f32) -> List<f32> {
+    let mut out: List<f32> = List::with_capacity(across.len)
+    let mut total: f32 = 0.0
+    for a in across {
+        let far = a - press
+        let w = 1.0 / (far * far + 0.0001)
+        out.push(w)
+        total += w
+    }
+    for i in 0..out.len {
+        let w = out.get_mut(i) else break
+        *w = *w / total
+    }
+    out
+}
+
+/// The way the top bone of `limb` points, of a body at `current`: from where it hangs to its next joint, length 1.
+fn leg_way(current: &List<Transform>, limb: &Limb) -> Vec3 {
+    let a = limb.chain.get(0) else return vec3(0.0, -1.0, 0.0)
+    let b = limb.chain.get(1) else return vec3(0.0, -1.0, 0.0)
+    let p = current.get(*a) else return vec3(0.0, -1.0, 0.0)
+    let q = current.get(*b) else return vec3(0.0, -1.0, 0.0)
+    (q.position - p.position).normalized
+}
+
+/// Where the end of `limb` is now, of a body at `current`.
+fn now_at(current: &List<Transform>, limb: &Limb) -> Vec3 {
+    let end = limb.end() else return vec3(0.0, 0.0, 0.0)
+    let here = current.get(end) else return vec3(0.0, 0.0, 0.0)
+    here.position
+}
+
 /// `v` with none of it along `up`.
 fn flat(v: Vec3, up: Vec3) -> Vec3 = v - up * v.dot(up);
+
+/// The turn `q` as a vector: its axis, as long as its angle in radians, the shorter way round.
+fn turn_of(q: Quat) -> Vec3 {
+    let short = if q.w < 0.0 { Quat { x: -q.x, y: -q.y, z: -q.z, w: -q.w } } else { q }
+    let axis = vec3(short.x, short.y, short.z)
+    let sine = axis.length
+    if sine < 0.000001 { return axis * 2.0 }
+    axis / sine * (2.0 * sine.min(1.0).asin())
+}

@@ -12,6 +12,12 @@
 /// The fastest a joint's spring may swing, in hertz, whatever holding what it carries would take: a spring stiffer than the two bodies it joins can follow at the rate the world is stepped goes unstable, and rings.
 @const STABLE_HZ: f32 = 20.0
 
+/// How fast, in radians a second, a leg off the ground follows where it is pulled at least: how stiff its muscles are made for it, whatever holding the body up takes.
+@const TRACK: f32 = 30.0
+
+/// How much a leg off the ground is damped, of what stops it with no overshoot (`CRITICAL`): half, as its muscles are stiffer than they can turn it with, and damped as much as a spring that isn't they'd brake a swing to a crawl.
+@const SWING_DAMPING: f32 = 1.0
+
 /// How much more than the weight it carries a joint with no measured strength may turn with, at most.
 @const UNMEASURED_MARGIN: f32 = 4.0
 
@@ -24,8 +30,16 @@ pub struct Capacity {
     pub stiffness: f32,
     /// Kilograms metres squared the two sides of the joint weigh turning against each other: what its damping is made from, and what bounds its stiffness.
     pub inertia: f32,
+    /// The leg (an index into the morphology's limbs) the joint is one of, or hangs from the end of, if it is; and what its two sides weigh turning against each other when that leg is off the ground and turns only itself.
+    pub leg: usize?,
+    pub free: f32,
     /// The most newton metres the joint's muscles turn it with.
     pub limit: f32,
+    /// What the joint's bone weighs, in kilograms, and where its body has that weight, in the bone's own space (`Tension::support`).
+    pub mass: f32,
+    pub centre: Vec3,
+    /// Whether the joint's bone is the end of its leg (`leg`), what the leg stands on: its own joint, the ankle, is turned by how the body balances and not held up.
+    pub foot: bool,
     /// How much of its stiffness a joint uses when it is not off its rest at all, from 0 to 1: the joints of the spine and the neck hold the chest and the head up, and a knee lets go.
     pub tone: f32,
 }
@@ -35,6 +49,15 @@ impl Capacity {
     pub fn muscle(&self, strength: f32) -> physics::Muscle {
         let stiffness = strength * self.stiffness
         physics::Muscle { stiffness, damping: CRITICAL * (stiffness * self.inertia).sqrt(), limit: self.limit }
+    }
+
+    /// The muscle of this joint pulling with `strength` (0 to 1) of its stiffness, its leg off the ground: it turns only the leg (`free`), so it is damped for that, as stiff as moves it quickly (`TRACK`), and no stiffer
+    /// than the leg can follow (`STABLE_HZ`).
+    pub fn swinging(&self, strength: f32) -> physics::Muscle {
+        let swing = 2.0 * f32::PI * STABLE_HZ
+        // As stiff as follows where it is pulled at `TRACK` at least, which holding it up wouldn't take: a foot swung to where it lands lags it otherwise.
+        let stiffness = (strength * self.stiffness).max(strength * self.free * TRACK * TRACK).min(self.free * swing * swing)
+        physics::Muscle { stiffness, damping: SWING_DAMPING * (stiffness * self.free).sqrt(), limit: self.limit }
     }
 }
 
@@ -138,14 +161,18 @@ fn side_inertia(desc: &physics::RagdollDesc, skeleton: &anim::Skeleton, bind: &L
 }
 
 /// Whether joint `i` is one of a leg's, or of what hangs from its end (a foot's toes): one that holds the body up when it stands on it.
-fn in_leg(skeleton: &anim::Skeleton, morphology: &Morphology, i: usize) -> bool {
-    for limb in &morphology.limbs {
+fn in_leg(skeleton: &anim::Skeleton, morphology: &Morphology, i: usize) -> bool = leg_of(skeleton, morphology, i) != none;
+
+/// The leg (an index into `morphology`'s limbs) joint `i` is one of, or hangs from the end of, if it is.
+fn leg_of(skeleton: &anim::Skeleton, morphology: &Morphology, i: usize) -> usize? {
+    for l in 0..morphology.limbs.len {
+        let limb = morphology.limbs.get(l) else break
         if limb.kind != LimbKind::Leg { continue }
-        for j in &limb.chain { if j == i { return true } }
+        for j in &limb.chain { if j == i { return l } }
         let end = limb.end()
-        if end { if hangs_from(skeleton, i, end) { return true } }
+        if end { if hangs_from(skeleton, i, end) { return l } }
     }
-    false
+    none
 }
 
 /// The muscles of a body of the `desc`, standing in `bind`, as `morphology` says it is: for each joint what holds the weight it carries (what hangs from it, `load_on`, and for a leg's joint the body it holds up, `stance_load_on`), what it can at
@@ -158,9 +185,11 @@ pub fn capacities(desc: &physics::RagdollDesc, skeleton: &anim::Skeleton, bind: 
         // What the two sides of the joint weigh turning against each other: the joint can't be stiffer than they can follow.
         let beyond = side_inertia(desc, skeleton, bind, i, true)
         let before = side_inertia(desc, skeleton, bind, i, false)
-        let mut inertia = (beyond * before / (beyond + before).max(0.000001)).max(0.00001)
+        let free = (beyond * before / (beyond + before).max(0.000001)).max(0.00001)
+        let mut inertia = free
         // A leg standing on the ground turns the body above it, not its foot.
-        if in_leg(skeleton, morphology, i) { inertia = inertia.max(before) }
+        let leg = leg_of(skeleton, morphology, i)
+        if leg { inertia = inertia.max(before) }
         let swing = 2.0 * f32::PI * STABLE_HZ
         let stiffness = (MARGIN * load / SAG).min(inertia * swing * swing)
         let mut limit = UNMEASURED_MARGIN * load
@@ -171,7 +200,16 @@ pub fn capacities(desc: &physics::RagdollDesc, skeleton: &anim::Skeleton, bind: 
             if strength { limit = strength }
             tone = part.tone
         }
-        out.push(Capacity { stiffness, inertia, limit, tone })
+        let mut foot = false
+        if leg {
+            let limb = morphology.limbs.get(leg)
+            if limb {
+                let end = limb.end()
+                if end { foot = end == i }
+            }
+        }
+        let bone = desc.bones.get(i) else break
+        out.push(Capacity { stiffness, inertia, leg, free, limit, tone, mass: bone.mass, centre: mass_of(desc, i).centre, foot })
     }
     out
 }
