@@ -46,6 +46,8 @@ pub struct Interaction {
     pub face: f32,
     /// The joints of each person's face, by person, which `face` is applied to.
     faces: List<List<usize>>,
+    /// The joints of each person that the animation has nothing for (a coat's tails), which are the ragdoll's whatever `follow` is.
+    loose: List<List<usize>>,
     /// How long the animation that was given out is, in seconds.
     length: f32,
     /// What became of the last pick, and how much of it each person plays, to say.
@@ -82,6 +84,7 @@ impl Interaction {
             follow: 1.0,
             face: 0.5,
             faces: List::empty(),
+            loose: List::empty(),
             length: 0.0,
             status: string::from("pick an animation"),
             report_names: List::empty(),
@@ -168,6 +171,7 @@ impl Interaction {
         self.report_values.clear()
         let mut out: List<anim::Clip> = List::empty()
         self.faces.clear()
+        self.loose.clear()
         let people = if group.members.len < skeletons.len { group.members.len } else { skeletons.len }
         for k in 0..people {
             let member = group.members.get(k) else continue
@@ -187,6 +191,7 @@ impl Interaction {
             }
             let coverage = map.coverage(&found, skeleton)
             self.faces.push(map.face_joints())
+            self.loose.push(map.loose_joints(skeleton))
             self.report_names.push("person {k + 1}")
             self.report_values.push("{found.actor}: {coverage.driven} of {coverage.bones} bones played")
             out.push(clip)
@@ -367,6 +372,23 @@ pub fn drive_interactions(world: &mut ecs::World, gpu: &mut wgpu::Gpu, dolls: &L
                     let slot = mixed.locals.get_mut(0) else continue
                     *slot = *root
                     pose = mixed
+                }
+            }
+            // What the animation has nothing for (a coat's tails) is the ragdoll's, whichever way the figure is posed: it hangs from what the animation moves, and swings by the world.
+            {
+                let mut joints: List<usize> = List::empty()
+                {
+                    let it = world.get<Interaction>(scene) else continue
+                    let mine = it.loose.get(nth)
+                    if mine { for j in mine { joints.push(j) } }
+                }
+                for d in dolls {
+                    if d.entity != e { continue }
+                    for j in &joints {
+                        let swung = d.pose.locals.get(j) else continue
+                        let slot = pose.locals.get_mut(j) else continue
+                        *slot = *swung
+                    }
                 }
             }
             let actor = world.get_mut<Actor>(e) else continue

@@ -183,6 +183,33 @@ impl JointMap {
         map
     }
 
+    /// The skeleton's joints the animation has nothing for and has nothing under: the tails of a coat, a cape, hair. They hang from what is animated and are moved by the world, not by the take, so a ragdoll's pose is the one for them.
+    pub fn loose_joints(&self, skeleton: &Skeleton) -> List<usize> {
+        let mut animated: List<bool> = List::with_capacity(skeleton.count)
+        for _ in 0..skeleton.count { animated.push(false) }
+        for j in &self.target {
+            let a = animated.get_mut(j) else continue
+            *a = true
+        }
+        // Parents come first: going back up, a joint with an animated one below it is animated too.
+        let mut j = skeleton.count
+        while j > 0 {
+            j -= 1
+            let here = animated.get(j) else continue
+            if !*here { continue }
+            let parent = skeleton.parents.get(j) else continue
+            if *parent < 0 { continue }
+            let above = animated.get_mut(*parent as usize) else continue
+            *above = true
+        }
+        let mut found: List<usize> = List::empty()
+        for j in 1..skeleton.count {
+            let a = animated.get(j) else continue
+            if !*a { found.push(j) }
+        }
+        found
+    }
+
     /// The skeleton's joints that are a part of a face: its eyes, lids, brows, mouth, cheeks and jaw, in the order the map has them.
     pub fn face_joints(&self) -> List<usize> {
         let mut found: List<usize> = List::empty()

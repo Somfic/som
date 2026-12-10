@@ -811,3 +811,19 @@ fn the_joints_of_a_face_are_told_from_the_rest_of_the_body() {
     assert(face.len == 1 && face[0] == 7, "{face.len} face joints")
     assert(JointMap::empty().face_joints().len == 0, "an empty map has none")
 }
+
+@test
+fn the_joints_with_nothing_animated_at_or_below_them_are_the_loose_ones() {
+    let skeleton = target_skeleton()
+    let rest = rig_at_rest()
+    let map = JointMap::humanoid(&rest, &skeleton)
+    let loose = map.loose_joints(&skeleton)
+    // Every joint that is moved by a bone, or has one that is below it, is not loose; the rest are.
+    for j in &loose {
+        for k in 0..map.target.len {
+            let moved = map.target.get(k) else continue
+            assert(*moved != j, "joint {j} is moved by a bone and is called loose")
+        }
+    }
+    for j in &loose { assert(j != 0, "the root is never loose") }
+}
