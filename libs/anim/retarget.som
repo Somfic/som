@@ -94,10 +94,13 @@ pub struct Map {
 }
 
 impl Map {
+    /// A map of nothing: no part of one is a part of the other. `from_take` refuses it.
+    pub fn empty() -> Map = Map { parts: List::empty(), source: List::empty(), target: List::empty() };
+
     /// The parts of a body that `rest`'s joints and `skeleton`'s both have, by their names.
     pub fn humanoid(rest: &take::Rest, skeleton: &Skeleton) -> Map {
         let table = part_names()
-        let mut map = Map { parts: List::empty(), source: List::empty(), target: List::empty() }
+        let mut map = Map::empty()
         for j in 0..skeleton.names.len {
             let name = skeleton.names.get(j) else continue
             let part = part_of(&table, name) else continue
