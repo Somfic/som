@@ -256,14 +256,15 @@ impl Clip {
             let slot = from.get_mut(*j) else continue
             *slot = *i as i32
         }
-        // Which of the skeleton's joints are the face's, which are moved by where the rig's bone is from its parent as well as by how it turns.
+        // Which of the skeleton's joints are moved by where the rig's bone is from its parent as well as by how it turns: the face's, and the pelvis and spine, which carry the body.
         let mut soft: List<bool> = List::with_capacity(skeleton.count)
         for _ in 0..skeleton.count { soft.push(false) }
         for k in 0..map.target.len {
             let j = map.target.get(k) else continue
             let part = map.parts.get(k) else continue
             let slot = soft.get_mut(*j) else continue
-            *slot = part.starts_with(&"face.")
+            // The face, and the pelvis and the spine, which a rig moves the body with as much as the root: the pelvis and the first of the spine are what carry a body 1 m or more from its root in some clips.
+            *slot = part.starts_with(&"face.") || *part == "pelvis" || part.starts_with(&"spine")
         }
         let track_of = tracks_of(motion, rest)
         let mut turn_at: List<usize> = List::with_capacity(rest.names.len)

@@ -375,8 +375,8 @@ fn a_scaled_pull_takes_a_share_of_the_tension_and_none_of_the_soft_zone_before_a
 fn text(s: &string) -> string = Share::share(s)
 
 /// The body: hips 1 m up, thighs 0.1 m to each side of them, a left ankle 1 m below its thigh, a head 0.7 m above the hips, and a left arm 0.2 m out and 0.5 up, its elbow 0.3 further out.
-fn body(names: [string; 8], turned: bool, size: f32) -> (List<string>, List<i32>, List<Transform>) {
-    let joints: [(i32, Vec3); 8] = [
+fn body(names: [string; 9], turned: bool, size: f32) -> (List<string>, List<i32>, List<Transform>) {
+    let joints: [(i32, Vec3); 9] = [
         (-1, vec3(0.0, 1.0, 0.0)),
         (0, vec3(0.1, 0.0, 0.0)),
         (0, vec3(-0.1, 0.0, 0.0)),
@@ -385,12 +385,13 @@ fn body(names: [string; 8], turned: bool, size: f32) -> (List<string>, List<i32>
         (0, vec3(0.2, 0.5, 0.0)),
         (5, vec3(0.3, 0.0, 0.0)),
         (4, vec3(0.03, 0.05, 0.1)),
+        (0, vec3(0.0, -0.05, 0.0)),
     ]
     let quarter = Quat::from_axis_angle(vec3(0.0, 1.0, 0.0), 1.5707964)
     let mut out_names: List<string> = List::empty()
     let mut parents: List<i32> = List::empty()
     let mut locals: List<Transform> = List::empty()
-    for i in 0..8 {
+    for i in 0..9 {
         let (parent, place) = joints[i]
         out_names.push(text(&names[i]))
         parents.push(parent)
@@ -401,9 +402,9 @@ fn body(names: [string; 8], turned: bool, size: f32) -> (List<string>, List<i32>
     (out_names, parents, locals)
 }
 
-fn sims_names() -> [string; 8] = ["b__ROOT_bind__", "b__L_Thigh__", "b__R_Thigh__", "b__L_Foot__", "b__Head__", "b__L_UpperArm__", "b__L_Forearm__", "b__L_Mouth__"]
+fn sims_names() -> [string; 9] = ["b__ROOT_bind__", "b__L_Thigh__", "b__R_Thigh__", "b__L_Foot__", "b__Head__", "b__L_UpperArm__", "b__L_Forearm__", "b__L_Mouth__", "b__Pelvis__"]
 
-fn xps_names() -> [string; 8] = ["root hips", "leg left thigh", "leg right thigh", "leg left ankle", "head neck upper", "arm left shoulder 2", "arm left elbow", "head lip left corner"]
+fn xps_names() -> [string; 9] = ["root hips", "leg left thigh", "leg right thigh", "leg left ankle", "head neck upper", "arm left shoulder 2", "arm left elbow", "head lip left corner", "pelvis"]
 
 fn rig_at_rest() -> take::Rest {
     let (names, parents, locals) = body(sims_names(), false, 1.0)
@@ -449,7 +450,7 @@ fn joints_are_matched_by_the_part_of_the_body_they_are() {
     let rest = rig_at_rest()
     let map = JointMap::humanoid(&rest, &skeleton)
     // All eight: the hips, both thighs, the foot, the head, the arm, the elbow (the forearm) and the corner of the mouth.
-    assert(map.parts.len == 8, "{map.parts.len}")
+    assert(map.parts.len == 9, "{map.parts.len}")
     let from_rig = map.find(&"hips", true) else @fail("no hips in the rig")
     let from_skeleton = map.find(&"hips", false) else @fail("no hips in the skeleton")
     assert(from_rig == 0 && from_skeleton == 0, "{from_rig} {from_skeleton}")
@@ -633,7 +634,7 @@ fn the_coverage_counts_what_is_driven_and_names_what_is_left_out() {
     let report = map.coverage(&motion, &skeleton)
     // The arm and the hips are driven; the mouth and the two fingers are not; the brow has nothing to play.
     assert(report.bones == 5 && report.driven == 2, "{report.bones} bones, {report.driven} driven")
-    assert(report.joints == 8 && report.moved == 8, "{report.moved} of {report.joints}")
+    assert(report.joints == 9 && report.moved == 9, "{report.moved} of {report.joints}")
     assert(report.kinds.len == 2, "{report.kinds.len} kinds")
     for k in 0..report.kinds.len {
         let kind = report.kinds.get(k) else continue
@@ -755,4 +756,25 @@ fn animations_of_people_are_grouped_by_what_they_are_of_in_the_order_of_their_ac
         if g.members.len >= 2 { pairs += 1 }
     }
     assert(pairs > 20, "{pairs} groups of two or more")
+}
+
+@test
+fn a_pelvis_carried_from_the_root_carries_the_body_as_far_in_the_bodys_frame_and_size() {
+    // Some animations keep the root where it is and move the body by the pelvis's place from it: 0.5 m along the take's x over the second.
+    let mut motion = take_of(0.0, 0.0)
+    let mut pelvis = take::Track::new(string::from("b__Pelvis__"), 4)
+    pelvis.positions.push(take::Key { time: 0.0, value: vec3(0.0, -0.05, 0.0) })
+    pelvis.positions.push(take::Key { time: 1.0, value: vec3(0.5, -0.05, 0.0) })
+    motion.tracks.push(pelvis)
+    let start = played_take(&motion, 0.0)
+    let end = played_take(&motion, 1.0)
+    let a = start.get(8) else return
+    let b = end.get(8) else return
+    // 0.5 m along the take's x is 1 m along the target's -z: turned a quarter, twice the size.
+    let moved = b.position - a.position
+    assert(near3(moved, vec3(0.0, 0.0, -1.0)), "{moved.x} {moved.y} {moved.z}")
+    // The root it hangs from stays where it was.
+    let hips_a = start.get(0) else return
+    let hips_b = end.get(0) else return
+    assert(near3(hips_a.position, hips_b.position), "the root moved")
 }
