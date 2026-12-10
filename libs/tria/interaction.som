@@ -46,8 +46,8 @@ pub struct Interaction {
     pub face: f32,
     /// The joints of each person's face, by person, which `face` is applied to.
     faces: List<List<usize>>,
-    /// The joints of each person that the animation has nothing for (a coat's tails), which are the ragdoll's whatever `follow` is.
-    loose: List<List<usize>>,
+    /// For each person, how much the clip moves each of their joints (0 or 1): the joints it leaves be are the ragdoll's whatever `follow` is, and the ragdoll is pulled by the animation only where it moves them.
+    moves: List<List<f32>>,
     /// How long the animation that was given out is, in seconds.
     length: f32,
     /// What became of the last pick, and how much of it each person plays, to say.
@@ -84,7 +84,7 @@ impl Interaction {
             follow: 1.0,
             face: 0.5,
             faces: List::empty(),
-            loose: List::empty(),
+            moves: List::empty(),
             length: 0.0,
             status: string::from("pick an animation"),
             report_names: List::empty(),
@@ -171,7 +171,7 @@ impl Interaction {
         self.report_values.clear()
         let mut out: List<anim::Clip> = List::empty()
         self.faces.clear()
-        self.loose.clear()
+        self.moves.clear()
         let people = if group.members.len < skeletons.len { group.members.len } else { skeletons.len }
         for k in 0..people {
             let member = group.members.get(k) else continue
@@ -191,7 +191,7 @@ impl Interaction {
             }
             let coverage = map.coverage(&found, skeleton)
             self.faces.push(map.face_joints())
-            self.loose.push(map.loose_joints(skeleton))
+            self.moves.push(clip.moves_from(&skeleton.bind_pose()))
             self.report_names.push("person {k + 1}")
             self.report_values.push("{found.actor}: {coverage.driven} of {coverage.bones} bones played")
             out.push(clip)
@@ -301,14 +301,23 @@ pub fn drive_interactions(world: &mut ecs::World, gpu: &mut wgpu::Gpu, dolls: &L
                 let r = world.get<Ragdoll>(e)
                 if r { ragdoll = true }
             }
+            let mut mask: List<f32> = List::empty()
+            {
+                let it = world.get<Interaction>(scene) else continue
+                let mine = it.moves.get(k - 1)
+                if mine { for m in mine { mask.push(m) } }
+            }
             if ragdoll {
                 for sim in world.with<Simulation>() {
                     let simulation = world.get_mut<Simulation>(sim) else continue
                     simulation.replace_animation(e, clip.copy(), 0.9)
+                    let mut only: List<f32> = List::with_capacity(mask.len)
+                    for m in &mask { only.push(m) }
+                    simulation.set_animation_mask(e, only)
                 }
                 let r = world.get_mut<Ragdoll>(e) else continue
                 r.animation = 1.0
-                r.hang = true
+                r.hang = false
             }
             let actor = world.get_mut<Actor>(e) else continue
             actor.character.clips.push(clip)
@@ -348,6 +357,15 @@ pub fn drive_interactions(world: &mut ecs::World, gpu: &mut wgpu::Gpu, dolls: &L
                 }
             }
             if !has_clip { continue }
+            // Its ragdoll, if it has one, is at the same moment of the animation, and its hips are held where the animation has them in the scene.
+            for sim in world.with<Simulation>() {
+                let simulation = world.get_mut<Simulation>(sim) else continue
+                simulation.seek_animation(e, time)
+                let hip = simulation.hips_of(e) else continue
+                let places = pose.places(&body)
+                let place = places.get(hip) else continue
+                simulation.hold_hips(e, origin * *place)
+            }
             // The face played at how much of it is wanted: each of its joints between where it rests and where the animation has it.
             if face < 1.0 {
                 let mut joints: List<usize> = List::empty()
@@ -374,17 +392,19 @@ pub fn drive_interactions(world: &mut ecs::World, gpu: &mut wgpu::Gpu, dolls: &L
                     pose = mixed
                 }
             }
-            // What the animation has nothing for (a coat's tails) is the ragdoll's, whichever way the figure is posed: it hangs from what the animation moves, and swings by the world.
+            // What the animation doesn't move (a coat's tails, the legs of a clip that moves a hand) is the ragdoll's, whichever way the figure is posed: its ragdoll is held at the animation's hips in the scene, and hangs from them by the world's gravity.
             {
-                let mut joints: List<usize> = List::empty()
+                let mut moves: List<f32> = List::empty()
                 {
                     let it = world.get<Interaction>(scene) else continue
-                    let mine = it.loose.get(nth)
-                    if mine { for j in mine { joints.push(j) } }
+                    let mine = it.moves.get(nth)
+                    if mine { for m in mine { moves.push(m) } }
                 }
                 for d in dolls {
                     if d.entity != e { continue }
-                    for j in &joints {
+                    for j in 1..moves.len {
+                        let m = moves.get(j) else continue
+                        if *m >= 0.5 { continue }
                         let swung = d.pose.locals.get(j) else continue
                         let slot = pose.locals.get_mut(j) else continue
                         *slot = *swung
