@@ -58,6 +58,9 @@
             sqlite
             sdl3
             wgpu-native
+            # som's C compiler where it is installed, and what reads the C library's headers for the systems it isn't built on
+            # (`som generate-libc`, `--target`).
+            zig
           ];
 
           shellHook = ''
