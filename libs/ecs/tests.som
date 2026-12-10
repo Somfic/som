@@ -810,3 +810,98 @@ fn a_component_shown_to_a_visitor_is_changed_only_if_the_visitor_says_it_changed
     shown_to_flipper(&mut world, e, false, true)
     assert(world.changed<Health>(after).len == 0, "and not again just from being shown")
 }
+
+@test
+fn a_component_is_added_once_and_written_again_is_only_changed() {
+    let mut world = World::new()
+    let a = world.spawn()
+    world.add(a, Health { hp: 3, alive: true })
+    let seen = world.clock()
+    // Written again, by add and by get_mut: changed, not added.
+    world.add(a, Health { hp: 4, alive: true })
+    let written = world.get_mut<Health>(a) else @fail("no health")
+    written.hp = 5
+    assert(world.added<Health>(seen).len == 0, "not new")
+    assert(world.changed<Health>(seen).len == 1, "but changed")
+    let b = world.spawn()
+    world.add(b, Health { hp: 1, alive: true })
+    let new = world.added<Health>(seen)
+    assert(new.len == 1, "one new since")
+    let who = new.get(0) else @fail("no entity")
+    assert(*who == b, "the one given it")
+    assert(world.added<Health>(0).len == 2, "both, from the start")
+}
+
+@test
+fn what_is_taken_away_is_removed_by_remove_and_by_despawn_with_what_hangs_from_it() {
+    let mut world = World::new()
+    let a = world.spawn()
+    let b = world.spawn()
+    let child = world.spawn()
+    world.add(a, Health { hp: 1, alive: true })
+    world.add(b, Health { hp: 2, alive: true })
+    world.add(child, Health { hp: 3, alive: true })
+    world.set_parent(child, b)
+    let seen = world.clock()
+    assert(world.removed<Health>(seen).len == 0, "nothing yet")
+    let gone = world.remove<Health>(a)
+    let first = world.removed<Health>(seen)
+    assert(first.len == 1, "a's was taken away")
+    let after = world.clock()
+    world.despawn(b)
+    let later = world.removed<Health>(after)
+    assert(later.len == 2, "b's and its child's, despawned with it: {later.len}")
+    let mut found_child = false
+    for e in &later { if e == child { found_child = true } }
+    assert(found_child, "the child's among them")
+    assert(world.removed<Health>(0).len == 3, "all three, from the start")
+    // Another type's are its own.
+    assert(world.removed<Position>(0).len == 0, "nothing of another type")
+}
+
+@test
+fn a_component_lent_out_and_put_back_is_neither_removed_nor_added_but_is_written() {
+    let mut world = World::new()
+    let a = world.spawn()
+    world.add(a, Health { hp: 3, alive: true })
+    let seen = world.clock()
+    let mut lent = world.take<Health>(a) else @fail("nothing lent")
+    assert(!world.has<Health>(a), "it doesn't have it while it is out")
+    // The world can be used whole meanwhile.
+    let other = world.spawn()
+    world.add(other, Position { x: 1.0, y: 2.0 })
+    lent.hp = 7
+    world.put(a, lent)
+    let back = world.get<Health>(a) else @fail("not back")
+    assert(back.hp == 7, "back as it was changed")
+    assert(world.removed<Health>(seen).len == 0, "not taken away")
+    assert(world.added<Health>(seen).len == 0, "not new")
+    assert(world.changed<Health>(seen).len == 1, "but written")
+}
+
+@test
+fn a_component_lent_by_an_entity_despawned_meanwhile_is_dropped_when_it_is_put_back() {
+    let mut world = World::new()
+    let a = world.spawn()
+    world.add(a, Health { hp: 3, alive: true })
+    let lent = world.take<Health>(a) else @fail("nothing lent")
+    world.despawn(a)
+    world.put(a, lent)
+    assert(world.with<Health>().len == 0, "nobody has it")
+}
+
+@test
+fn the_entities_with_both_have_one_of_each() {
+    let mut world = World::new()
+    let a = world.spawn()
+    let b = world.spawn()
+    let c = world.spawn()
+    world.add(a, Health { hp: 1, alive: true })
+    world.add(b, Health { hp: 2, alive: true })
+    world.add(b, Position { x: 0.0, y: 0.0 })
+    world.add(c, Position { x: 0.0, y: 0.0 })
+    let both = world.with_both<Health, Position>()
+    assert(both.len == 1, "only b: {both.len}")
+    let who = both.get(0) else @fail("no entity")
+    assert(*who == b, "b")
+}

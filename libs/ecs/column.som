@@ -8,8 +8,8 @@ mod trait Storage {
     pub fn icon(&self) -> string
     /// Whether `e` has one.
     pub fn has(&self, e: Entity) -> bool
-    /// Takes `e`'s value away, if it has one, and drops it.
-    pub fn remove(&mut self, e: Entity)
+    /// Takes `e`'s value away, if it has one, and drops it, noting it was taken away at `stamp` (`removed`).
+    pub fn remove(&mut self, e: Entity, stamp: u64)
     /// The entities that have one.
     pub fn entities(&self) -> List<Entity>
     /// Shows `e`'s value, if it has one, to `visitor`.
@@ -18,6 +18,10 @@ mod trait Storage {
     pub fn mark(&mut self, e: Entity, stamp: u64)
     /// The entities whose value was written after `since`, a count the world gave (`World::clock`).
     pub fn changed(&self, since: u64) -> List<Entity>
+    /// The entities that got a value after `since`, where they had none: not those whose value was only written again.
+    pub fn added(&self, since: u64) -> List<Entity>
+    /// The entities whose value was taken away after `since` (by `World::remove`, or as they were despawned), once for each time.
+    pub fn removed(&self, since: u64) -> List<Entity>
 }
 
 /// A sparse set: `sparse[number]` is where an entity's value is in `values`, which are together, with `dense` saying whose each is.
@@ -27,10 +31,18 @@ mod struct Column<T> {
     values: List<T>,
     /// When each value in `values` was last written: the world's count of its writes then.
     stamps: List<u64>,
+    /// When each value in `values` came, where its entity had none: a value written again keeps it.
+    added: List<u64>,
+    /// Who had a value taken away, and when, in the order it happened: what `removed` is asked of.
+    gone: List<Entity>,
+    gone_at: List<u64>,
+    /// The values lent out (`World::take`) and when each had come, which it keeps when it is put back (`World::put`): a value lent is neither taken away nor added.
+    lent: List<Entity>,
+    lent_added: List<u64>,
 }
 
 impl<T> Column<T> {
-    mod fn empty() -> Column<T> = Column { sparse: List::empty(), dense: List::empty(), values: List::empty(), stamps: List::empty() };
+    mod fn empty() -> Column<T> = Column { sparse: List::empty(), dense: List::empty(), values: List::empty(), stamps: List::empty(), added: List::empty(), gone: List::empty(), gone_at: List::empty(), lent: List::empty(), lent_added: List::empty() };
 
     /// Where `e`'s value is in `values`, if it has one: its number leads there, and the entity there is this one and not an earlier one of the number.
     mod fn slot(&self, e: Entity) -> usize? {
@@ -59,8 +71,10 @@ impl<T> Column<T> {
         self.values.get_mut(slot)
     }
 
-    /// `e`'s value is `value`: in place of the one it had, or a new one.
+    /// `e`'s value is `value`, written at `stamp`: in place of the one it had, or a new one, which came then too (or when it first came, if it was lent: `put_back`).
     mod fn insert(&mut self, e: Entity, value: T, stamp: u64) {
+        let came = self.came_back(e)
+
         let found = self.slot(e)
         if found {
             let place = self.values.get_mut(found) else return
@@ -75,18 +89,55 @@ impl<T> Column<T> {
         self.dense.push(e)
         self.values.push(value)
         self.stamps.push(stamp)
+        self.added.push(if came { came } else { stamp })
+    }
+
+    /// When `e`'s value, lent out (`lend`), first came, none if it isn't lent; and it is lent no more.
+    fn came_back(&mut self, e: Entity) -> u64? {
+        for i in 0..self.lent.len {
+            let who = *(self.lent.get(i) else break)
+            if who != e { continue }
+            let came = *(self.lent_added.get(i) else break)
+            let last = self.lent.len - 1
+            if i >= self.lent_added.len || last >= self.lent_added.len { break }
+            self.lent.swap(i, last)
+            self.lent_added.swap(i, last)
+            let dropped = self.lent.pop()
+            let dropped_at = self.lent_added.pop()
+            return came
+        }
+        none
+    }
+
+    /// Takes `e`'s value out and gives it, noting it was taken away at `stamp` (`removed`).
+    mod fn take_away(&mut self, e: Entity, stamp: u64) -> T? {
+        let value = self.take(e) else return none
+        self.gone.push(e)
+        self.gone_at.push(stamp)
+        value
+    }
+
+    /// Takes `e`'s value out and gives it, to be put back (`insert` of it again): not taken away, and when it comes back it is as old as it was.
+    mod fn lend(&mut self, e: Entity) -> T? {
+        let slot = self.slot(e) else return none
+        let came = *(self.added.get(slot) else return none)
+        let value = self.take(e) else return none
+        self.lent.push(e)
+        self.lent_added.push(came)
+        value
     }
 
     /// Takes `e`'s value out and gives it: the last value takes its place, so the rest don't move.
     mod fn take(&mut self, e: Entity) -> T? {
         let slot = self.slot(e) else return none
         let n = self.dense.len
-        if n == 0 || self.values.len != n || self.stamps.len != n || slot >= n { return none }
+        if n == 0 || self.values.len != n || self.stamps.len != n || self.added.len != n || slot >= n { return none }
         let last = n - 1
         if slot != last {
             self.dense.swap(slot, last)
             self.values.swap(slot, last)
             self.stamps.swap(slot, last)
+            self.added.swap(slot, last)
             // The entity that was last is where `e` was.
             let moved = self.dense.get(slot) else return none
             let there = self.sparse.get_mut(moved.index as usize) else return none
@@ -96,6 +147,7 @@ impl<T> Column<T> {
         *gone = -1
         self.dense.pop()
         self.stamps.pop()
+        self.added.pop()
         self.values.pop()
     }
 }
@@ -110,8 +162,8 @@ impl<T: Inspect> Storage for Column<T> {
         found != none
     }
 
-    fn remove(&mut self, e: Entity) {
-        let gone = self.take(e)
+    fn remove(&mut self, e: Entity, stamp: u64) {
+        let gone = self.take_away(e, stamp)
     }
 
     fn entities(&self) -> List<Entity> {
@@ -136,6 +188,26 @@ impl<T: Inspect> Storage for Column<T> {
         for i in 0..self.dense.len {
             let at = self.stamps.get(i) else continue
             let who = self.dense.get(i) else continue
+            if *at > since { out.push(*who) }
+        }
+        out
+    }
+
+    fn added(&self, since: u64) -> List<Entity> {
+        let mut out: List<Entity> = List::empty()
+        for i in 0..self.dense.len {
+            let at = self.added.get(i) else continue
+            let who = self.dense.get(i) else continue
+            if *at > since { out.push(*who) }
+        }
+        out
+    }
+
+    fn removed(&self, since: u64) -> List<Entity> {
+        let mut out: List<Entity> = List::empty()
+        for i in 0..self.gone.len {
+            let at = self.gone_at.get(i) else continue
+            let who = self.gone.get(i) else continue
             if *at > since { out.push(*who) }
         }
         out

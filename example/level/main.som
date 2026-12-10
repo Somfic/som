@@ -136,8 +136,10 @@ fn main() {
     let physics = world.spawn()
     world.add(physics, ecs::Name::of("Physics"))
     world.add(physics, sim)
-    // The clothes, each stepped with the ragdoll that wears it.
-    let mut wardrobe = Wardrobe::new()
+    // The clothes, each stepped with the ragdoll that wears it: a component of its own entity, lent out of the world to update it.
+    let clothes = world.spawn()
+    world.add(clothes, ecs::Name::of("Clothes"))
+    world.add(clothes, Wardrobe::new())
 
     let mut frame = realtime::Frame::new(&mut gpu)
     let mut passes = renderer::passes(&mut gpu)
@@ -299,7 +301,11 @@ fn main() {
             actor.character.extent_low = shown.centre - vec3(1.5, 1.5, 1.5)
             actor.character.extent_high = shown.centre + vec3(1.5, 1.5, 1.5)
         }
-        wardrobe.update(&mut world, &mut gpu, &dolls, seconds, vec3(0.0, if falling { -9.81 } else { 0.0 }, 0.0))
+        {
+            let mut wardrobe = world.take<Wardrobe>(clothes) else return
+            wardrobe.update(&mut world, &mut gpu, &dolls, seconds, vec3(0.0, if falling { -9.81 } else { 0.0 }, 0.0))
+            world.put(clothes, wardrobe)
+        }
         // A camera riding on a body goes where it went, and the frame is drawn from there.
         ride(&mut world, &dolls)
         {
@@ -308,7 +314,10 @@ fn main() {
         }
         // What a ragdoll's component asks to be looked at, drawn over the picture: its colliders and its bones.
         frame.inspect.gizmos.clear()
-        wardrobe.draw_contacts(&mut frame.inspect.gizmos)
+        {
+            let wardrobe = world.get<Wardrobe>(clothes) else return
+            wardrobe.draw_contacts(&mut frame.inspect.gizmos)
+        }
         for e in world.with<Ragdoll>() {
             let mut colliders = false
             let mut bones = false

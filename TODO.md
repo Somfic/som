@@ -1185,6 +1185,8 @@ False errors (safe, but rejected):
 ### Standard library
 
 - [ ] **`f32::signum`** is missing.
+- [x] **A list has no `remove`, `swap_remove` or `retain`.** Taking an item out of the middle of a `List` meant a `swap` and a `pop`, and keeping some a new list and a loop that moves the
+  old one out (which can't be done through `&mut self`). Done (2026-12-10): all three. Test: `std_lib/list_remove_and_retain`.
 - [ ] **A list can't be copied.** Each copy of a `List<u32>`, `List<Vec3>` or `List<Mat4>` was a loop (`indices_of`, `Garment::copy`, the tests' `pulled_to`). A `copied()` for a list of
   `Copy` items, or `Share` for a list of `Share` ones.
 
@@ -1197,8 +1199,10 @@ False errors (safe, but rejected):
 
 ### Libraries
 
-- [ ] **`ecs`: `removed<T>(since)`, `take<T>(e)`/`put`, `added<T>(since)`, `with2<A, B>()`.** Only `changed` exists. Without `removed` the wardrobe never hears a garment was deleted
+- [x] **`ecs`: `removed<T>(since)`, `take<T>(e)`/`put`, `added<T>(since)`, `with2<A, B>()`.** Only `changed` exists. Without `removed` the wardrobe never hears a garment was deleted
   (its cloth and its mesh stay); without `take` it can't be a component (it writes the wearers' `Actor`s while it reads the garments, and a world lends one component at a time).
+  Done (2026-12-10): `added`, `removed` (by `remove` and `despawn`, a log in each column), `take`/`put` (lent out: neither removed nor added, but written when put back), `with_both`. The
+  wardrobe undresses what is taken off and is a component of its own entity, lent out to update the world. Tests: `ecs` `a_component_is_added_once…` and four more.
 - [ ] **Gizmos can't draw a mesh's edges.** 2048 shapes, and each pixel of the pass goes through all of them: a coarse body's 6000 edges don't fit, and raising it slows every pixel. A pass that
   draws lines as lines would.
 - [ ] **A mesh moved on the CPU each frame has no motion of its own.** A garment's cloth is drawn as a mesh of the character held all by the root, its corners written each frame

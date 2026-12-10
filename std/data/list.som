@@ -39,6 +39,50 @@ impl<T> List<T> {
         .mem.take_at(.len)
     }
 
+    /// Takes the value at `i` out and gives it, the ones after it each moving down a place: the
+    /// order is kept. `none` if there's no `i`th.
+    pub fn remove(&mut self, i: usize) -> T? {
+        if i >= .len {
+            return none;
+        }
+        let out = .mem.take_at(i);
+        for k in i..(.len - 1) {
+            .mem.put_at(k, .mem.take_at(k + 1));
+        }
+        .len = .len - 1;
+        out
+    }
+
+    /// Takes the value at `i` out and gives it, the last one taking its place: quicker than
+    /// `remove` where the order doesn't matter. `none` if there's no `i`th.
+    pub fn swap_remove(&mut self, i: usize) -> T? {
+        if i >= .len {
+            return none;
+        }
+        let last = .len - 1;
+        let out = .mem.take_at(i);
+        if i != last {
+            .mem.put_at(i, .mem.take_at(last));
+        }
+        .len = last;
+        out
+    }
+
+    /// Keeps only the values `keep` says to, in their order; the others are dropped.
+    pub fn retain<F: fn(&T) -> bool>(&mut self, keep: F) {
+        let mut kept: usize = 0;
+        for i in 0..self.len {
+            let value = .mem.take_at(i);
+            if keep(&value) {
+                .mem.put_at(kept, value);
+                kept += 1;
+            } else {
+                drop(value);
+            }
+        }
+        .len = kept;
+    }
+
     pub prop slice = .mem.slice(.len);
 
     pub fn as_slice(&self) -> &[T] {

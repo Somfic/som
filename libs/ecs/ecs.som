@@ -22,6 +22,8 @@
 //!   entities of one column. Two components can't be borrowed from a world at once (it is borrowed to give either); a system reads what it needs of one entity and then the other.
 //! - **Changes** are counted: every write (`add`, `get_mut`, an edit a `Visitor` says it made) is the next number of `clock`, and a component is stamped with the number of its last. A system keeps the clock as it was when it last ran and asks
 //!   `changed<T>(since)` for the entities written after it, then keeps the clock as it is, which leaves out its own writes; a new component is a change, so a system that starts from 0 sees them all.
+//!   `added<T>(since)` is the components that are new since, and `removed<T>(since)` the ones taken away (`remove`, `despawn`), which a system keeping something for each lets go of.
+//! - **Lending**: `take<T>(e)` lends a component out and `put` gives it back, neither taken away nor new, so a system kept as a component can work on the rest of the world while it holds itself.
 //! - **A hierarchy** is a `Parent` component: `set_parent`, `parent_of`, `children`, `roots`. Despawning an entity despawns what hangs from it.
 //! - **Looking in**: every component is `Inspect`, which shows a value's fields to a `Visitor` (`inspect.som`); a user interface, a saver or a printer is one, and `World::inspect`
 //!   shows an entity's components to it without knowing their types. `Name` is what an entity is called.
@@ -113,10 +115,13 @@ impl World {
         if !self.alive(e) { return }
         let below = self.children(e)
         for child in &below { self.despawn(child) }
+        // Each of its components is taken away (`removed`), all at one count of the clock.
+        self.clock += 1
+        let stamp = self.clock
         for i in 0..self.order.len {
             let id = self.order.get(i) else continue
             let column = self.columns.get_mut(id) else continue
-            column.remove(e)
+            column.remove(e, stamp)
         }
         let at = e.index as usize
         let alive = self.alive.get_mut(at)
@@ -167,12 +172,29 @@ impl World {
         found != none
     }
 
-    /// Takes `e`'s component of type `T` away, and gives it back if it had one.
+    /// Takes `e`'s component of type `T` away, and gives it back if it had one. A system asking `removed` hears of it.
     pub fn remove<T: Inspect>(&mut self, e: Entity) -> T? {
+        let id = mem::type_id<T>()
+        self.clock += 1
+        let stamp = self.clock
+        let storage = self.columns.get_mut(&id) else return none
+        let column = storage as? &mut Column<T> else return none
+        column.take_away(e, stamp)
+    }
+
+    /// Lends out `e`'s component of type `T`, if it has one, to be given back with `put`: while it is out the world can be borrowed whole, for a system kept as a component that works on the rest of the world (a
+    /// wardrobe that writes the characters' meshes). It isn't taken away (`removed`), and back it is as new as it was (`added`); `e` doesn't have it while it is out.
+    pub fn take<T: Inspect>(&mut self, e: Entity) -> T? {
         let id = mem::type_id<T>()
         let storage = self.columns.get_mut(&id) else return none
         let column = storage as? &mut Column<T> else return none
-        column.take(e)
+        column.lend(e)
+    }
+
+    /// Gives `e` back its component `value`, lent by `take`: written, as `add` writes it (`changed`), and not new. A value that wasn't lent is added. Does nothing if `e` isn't alive, as `add` doesn't: what was
+    /// lent by an entity despawned since is dropped.
+    pub fn put<T: Inspect>(&mut self, e: Entity, value: T) {
+        self.add(e, value)
     }
 
     /// The entities that have a component of type `T`, in the order they got it. A list of them as they are now: components can be added and taken away while a system goes through it.
@@ -191,6 +213,28 @@ impl World {
         let id = mem::type_id<T>()
         let storage = self.columns.get(&id) else return List::empty()
         storage.changed(since)
+    }
+
+    /// The entities that got a component of type `T` after `since`, a clock `clock` gave, where they had none: not those whose component was only written again (`changed`), nor one lent and put back (`take`).
+    pub fn added<T: Inspect>(&self, since: u64) -> List<Entity> {
+        let id = mem::type_id<T>()
+        let storage = self.columns.get(&id) else return List::empty()
+        storage.added(since)
+    }
+
+    /// The entities whose component of type `T` was taken away after `since`, by `remove` or as they were despawned, once for each time: what a system that keeps something of each (a garment's cloth) lets go of.
+    /// One lent out (`take`) isn't taken away. An entity can be in it and have the component again, if it was given one since.
+    pub fn removed<T: Inspect>(&self, since: u64) -> List<Entity> {
+        let id = mem::type_id<T>()
+        let storage = self.columns.get(&id) else return List::empty()
+        storage.removed(since)
+    }
+
+    /// The entities that have a component of type `A` and one of type `B`, in the order they got the `A`.
+    pub fn with_both<A: Inspect, B: Inspect>(&self) -> List<Entity> {
+        let mut out: List<Entity> = List::empty()
+        for e in &self.with<A>() { if self.has<B>(e) { out.push(e) } }
+        out
     }
 
     /// The first entity that has a component of type `T`, if there is one.

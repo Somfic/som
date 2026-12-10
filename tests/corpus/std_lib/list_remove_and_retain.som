@@ -1,0 +1,44 @@
+// expect: exit 0
+
+/// `List::remove` takes a value out keeping the order, `swap_remove` puts the last one in its
+/// place, and `retain` keeps what passes; each gives `none`, or does nothing, past the end.
+
+fn same(list: &List<i32>, wanted: &[i32]) -> bool {
+    if list.len != wanted.len { return false; }
+    for i in 0..wanted.len {
+        let v = list.get(i) else return false;
+        if *v != wanted[i] { return false; }
+    }
+    true
+}
+
+fn main() -> i32 {
+    let mut a: List<i32> = [1, 2, 3, 4, 5];
+    let taken = a.remove(1) else return 1;
+    if taken != 2 || !same(&a, &[1, 3, 4, 5]) { return 2; }
+    let last = a.remove(3) else return 3;
+    if last != 5 || !same(&a, &[1, 3, 4]) { return 4; }
+    if a.remove(3) != none { return 5; }
+
+    let mut b: List<i32> = [1, 2, 3, 4, 5];
+    let swapped = b.swap_remove(1) else return 6;
+    if swapped != 2 || !same(&b, &[1, 5, 3, 4]) { return 7; }
+    let end = b.swap_remove(3) else return 8;
+    if end != 4 || !same(&b, &[1, 5, 3]) { return 9; }
+    if b.swap_remove(9) != none { return 10; }
+
+    let mut c: List<i32> = [1, 2, 3, 4, 5, 6];
+    c.retain((v: &i32) => *v % 2 == 0);
+    if !same(&c, &[2, 4, 6]) { return 11; }
+    c.retain((v: &i32) => false);
+    if c.len != 0 { return 12; }
+
+    // Lists of what drops: what is taken away is dropped once, and what is kept stays whole.
+    let mut words: List<string> = List::empty();
+    for w in ["one", "two", "three"] { words.push(string::from(w)); }
+    words.retain((w: &string) => w.len == 3);
+    if words.len != 2 { return 13; }
+    let first = words.remove(0) else return 14;
+    if first != "one" { return 15; }
+    0
+}
