@@ -35,6 +35,7 @@ mod fn draw_characters_from(material: &mut wgpu::Material<scene::SkinnedCorner, 
         let character = pointer.at(0)
         let instance = character.matrix()
         for i in 0..character.meshes.len {
+            if !character.shows(i) { continue }
             let mesh = character.meshes.get(i) else continue
             material.draw_depth(gpu, map, layer, mesh, SkinnedShadow { view, instance, palette: gpu::Buffer { id: character.palette.id, len: character.palette.len }, dual: if character.dual { 1 } else { 0 } })
         }

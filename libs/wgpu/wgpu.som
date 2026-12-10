@@ -3387,6 +3387,16 @@ impl Gpu {
         self.mesh_raw(vertices as *, vertices.len, indices as *, indices.len)
     }
 
+    /// `mesh`'s corners made `vertices`, as many as it has, its triangles as they were: a mesh whose corners move each frame (a garment's cloth). Nothing if there are more or fewer.
+    pub fn rewrite_mesh<T>(&mut self, mesh: &mut Mesh<T>, vertices: &[T]) {
+        let bytes = (vertices.len * size_of<T>()) as u64
+        if bytes != mesh.vertex_bytes || bytes == 0 { return }
+        // After what's recorded, which may draw what it held before.
+        self.send();
+        wgpu_queue_write_buffer(self.queue, mesh.vertices, 0, vertices as *, bytes as usize);
+        @if PROFILING { som::profile::sent("meshes", bytes as usize); }
+    }
+
     /// `mesh` for corners and indices a C library gave: `vertex_count` `T`s at `vertices` and
     /// `index_count` indices at `indices`.
     pub fn mesh_raw<T>(&mut self, vertices: *, vertex_count: usize, indices: *, index_count: usize) -> Mesh<T> {

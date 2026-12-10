@@ -96,10 +96,7 @@ fn main() {
             println("no {file}: run example/level/download.sh to put {name} in the level")
             continue
         }
-        let mut made = scene::Character::load(&mut gpu, path) else e => { println("couldn't load {name}: {e}"); continue }
-        // A shirt cut from the skin, which follows the body as its skin does (`docs/cloth.md`, Skinned).
-        let shirt = shirt_of(Share::share(&path), &human::Joints::base_mesh())
-        if shirt { made.wear(&mut gpu, shirt.positions, shirt.normals, shirt.indices, &shirt.joints, &shirt.weights, linear(0.08, 0.16, 0.35)) }
+        let made = scene::Character::load(&mut gpu, path) else e => { println("couldn't load {name}: {e}"); continue }
         println("{name}: {made.triangles} triangles, {made.rig.skeleton.count} joints, {made.clips.len} clips")
         let person = world.spawn()
         world.add(person, ecs::Name::of(name))
@@ -113,6 +110,25 @@ fn main() {
             let clip = made.clips.get(0)
             if clip { sim.add_animation(person, clip.copy(), 0.9) }
             world.add(person, made_ragdoll)
+            // A shirt cut from the skin, an entity of its own that hangs from the person, simulated against the body made coarse (`docs/cloth.md`).
+            let shirt = shirt_of(Share::share(&path), &human::Joints::base_mesh())
+            let body = wearer_of(Share::share(&path))
+            if shirt && body {
+                world.add(person, body)
+                let worn = world.spawn()
+                world.add(worn, ecs::Name::of("Shirt"))
+                world.add(worn, Garment { shape: shirt, colour: rgb(0.08, 0.16, 0.35) })
+                // `SOM_CLOTH=cloth,body,contacts` starts with those shown, for a picture of them.
+                let mut how = Clothing::new()
+                let shown: string? = io::get_env("SOM_CLOTH")
+                if shown {
+                    how.show_cloth = shown.contains(&"cloth")
+                    how.show_body = shown.contains(&"body")
+                    how.show_contacts = shown.contains(&"contacts")
+                }
+                world.add(worn, how)
+                world.set_parent(worn, person)
+            }
         }
         world.add(person, Actor { character: made })
         world.set_parent(person, people)
@@ -120,6 +136,8 @@ fn main() {
     let physics = world.spawn()
     world.add(physics, ecs::Name::of("Physics"))
     world.add(physics, sim)
+    // The clothes, each stepped with the ragdoll that wears it.
+    let mut wardrobe = Wardrobe::new()
 
     let mut frame = realtime::Frame::new(&mut gpu)
     let mut passes = renderer::passes(&mut gpu)
@@ -138,10 +156,21 @@ fn main() {
     if view == "high" { camera = gpu::Camera::looking(vec3(-14.0, 60.0, 0.0), vec3(500.0, 40.0, 0.0)).range(0.05, 12000.0) }
     if view == "close" { camera = gpu::Camera::looking(vec3(1.0, 1.7, -3.0), vec3(8.0, 0.6, -3.0)).range(0.05, 12000.0) }
     if view == "man" { camera = gpu::Camera::looking(vec3(-3.0, 1.5, 2.2), vec3(-6.0, 1.0, 0.0)).range(0.05, 12000.0) }
+    if view == "man close" { camera = gpu::Camera::looking(vec3(-4.2, 1.3, 2.0), vec3(-4.9, 0.15, 0.7)).range(0.05, 12000.0) }
     if view == "tunnel" { camera = gpu::Camera::looking(vec3(3.0, 0.9, 9.0), vec3(12.0, 0.9, 9.0)).range(0.05, 12000.0) }
     let camera_entity = world.spawn()
     world.add(camera_entity, ecs::Name::of("Camera"))
     world.add(camera_entity, Eye { fly: Fly::new(camera, SPEED) })
+    // `SOM_VIEW=mount` rides on the man's hips, a metre and a bit off them, as a camera strapped on: a picture of him wherever he falls.
+    if view == "mount" {
+        for e in world.with<ecs::Name>() {
+            let name = world.get<ecs::Name>(e) else continue
+            if name.text == "Man" {
+                world.set_parent(camera_entity, e)
+                world.add(camera_entity, Mount { bone: string::from("Hips"), offset: vec3(0.9, 1.1, 0.9), turns: false })
+            }
+        }
+    }
 
     // The debug screen: CUI over the window, the picture in its viewport, and what a pass made, looked at.
     gpu.set_owner(string::from("interface"))
@@ -247,6 +276,7 @@ fn main() {
         ragdolls_seen = world.clock()
         // The physics: G puts gravity on and off, then the bodies are stepped and each ragdoll is drawn by the pose they have.
         let mut dolls: List<Shown> = List::empty()
+        let mut falling = true
         {
             let simulation = world.get_mut<Simulation>(physics) else return
             if !typing && window.pressed(sdl::Key::G) { simulation.gravity = !simulation.gravity }
@@ -260,6 +290,7 @@ fn main() {
             mouse_was_down = down
             simulation.advance(seconds)
             dolls = simulation.poses()
+            falling = simulation.gravity
         }
         for shown in &dolls {
             let actor = world.get_mut<Actor>(shown.entity) else continue
@@ -268,8 +299,16 @@ fn main() {
             actor.character.extent_low = shown.centre - vec3(1.5, 1.5, 1.5)
             actor.character.extent_high = shown.centre + vec3(1.5, 1.5, 1.5)
         }
+        wardrobe.update(&mut world, &mut gpu, &dolls, seconds, vec3(0.0, if falling { -9.81 } else { 0.0 }, 0.0))
+        // A camera riding on a body goes where it went, and the frame is drawn from there.
+        ride(&mut world, &dolls)
+        {
+            let eye = world.get<Eye>(camera_entity) else return
+            looking = eye.fly.camera
+        }
         // What a ragdoll's component asks to be looked at, drawn over the picture: its colliders and its bones.
         frame.inspect.gizmos.clear()
+        wardrobe.draw_contacts(&mut frame.inspect.gizmos)
         for e in world.with<Ragdoll>() {
             let mut colliders = false
             let mut bones = false
