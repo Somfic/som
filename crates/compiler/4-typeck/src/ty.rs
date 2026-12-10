@@ -420,6 +420,16 @@ impl TypeTable {
         self.tys[id] = self.tys[like].clone();
     }
 
+    /// [`TypeTable::unerased`] of this table itself, which isn't kept.
+    pub fn into_unerased(mut self) -> TypeTable {
+        for (&id, ty) in &self.erased_from {
+            self.tys[id] = ty.clone();
+        }
+        self.erased.clear();
+        self.erased_from.clear();
+        self
+    }
+
     /// This table with each type made like another what it was: for checking an instance of
     /// a function, whose distinct types are themselves, with the ids lowering has.
     pub fn unerased(&self) -> TypeTable {

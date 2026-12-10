@@ -337,7 +337,7 @@ impl<'a> Lowerer<'a> {
             self.names,
             self.typed.const_values(),
             // Its distinct types as they are, not what lowering makes them.
-            self.mir.types.unerased(),
+            std::mem::take(&mut self.mir.types).into_unerased(),
             func,
             args,
             &regions,

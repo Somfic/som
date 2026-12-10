@@ -752,8 +752,7 @@ impl Checker<'_> {
         });
 
         let checked = std::mem::take(&mut self.exprs);
-        let mut exprs = PerId::default();
-        for (id, &ty) in checked.iter() {
+        let exprs = checked.map_with_ids(|id, ty| {
             let mut unresolved = None;
             let ty = match ty {
                 Some(ty) => self.u.finish(ty, &mut unresolved),
@@ -765,11 +764,15 @@ impl Checker<'_> {
                 let span = self.ast.exprs.span(id).clone();
                 self.errors.push(TypeError::CannotInfer { span });
             }
-            *exprs.get_mut(id) = ty;
-        }
+            ty
+        });
 
         // Parameters that nothing constrains, like an unannotated, unused `x` in `fn f(x) {}`.
-        for (id, func) in self.ast.funcs.iter() {
+        // For an instance, only its own function's: what's said of the rest is said of the
+        // program, and not asked for here.
+        let own = self.instance;
+        let funcs = (self.ast.funcs.iter()).filter(|(id, _)| own.is_none_or(|own| own == *id));
+        for (id, func) in funcs {
             let params = self.sigs.get(id).map(|sig| sig.params.clone()).unwrap_or_default();
             for (param, &ty) in func.params.iter().zip(&params) {
                 let mut unresolved = None;

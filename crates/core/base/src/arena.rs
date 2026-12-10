@@ -476,6 +476,19 @@ impl<K, V: Clone + Default> PerId<K, V> {
         })
     }
 
+    /// Each value made another, given its id, in the order of the ids.
+    pub fn map_with_ids<W: Clone + Default>(self, mut f: impl FnMut(Id<K>, V) -> W) -> PerId<K, W> {
+        PerId {
+            units: (self.units.into_iter().enumerate())
+                .map(|(unit, values)| {
+                    let values = Arc::unwrap_or_clone(values).into_iter().enumerate();
+                    Arc::new(values.map(|(i, v)| f(Id::in_unit(unit as UnitId, i), v)).collect())
+                })
+                .collect(),
+            _marker: PhantomData,
+        }
+    }
+
     pub fn map<W: Clone + Default>(self, mut f: impl FnMut(V) -> W) -> PerId<K, W> {
         PerId {
             units: (self.units.into_iter())

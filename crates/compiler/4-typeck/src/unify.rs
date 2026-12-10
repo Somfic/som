@@ -95,6 +95,10 @@ pub struct Unifier {
     /// Arithmetic that can't be decided yet, like `?R * ?C` against `R * C`, to check again
     /// once more of its variables are known. See [`Unifier::settle`].
     deferred: Vec<(TypeId, TypeId)>,
+    /// What `finish` gave for each type holding nothing it had to leave unresolved: asked again
+    /// of the same type, as it is for every function that takes it, it gives the same.
+    #[serde(skip)]
+    finished: std::collections::HashMap<TypeId, TypeId>,
 }
 
 enum Arithmetic {
@@ -111,6 +115,7 @@ impl Unifier {
             vars: Vars::after(&table),
             table,
             deferred: Vec::new(),
+            finished: Default::default(),
         }
     }
 
@@ -122,6 +127,7 @@ impl Unifier {
             self.vars.list.push(Var { bound: None, kind: VarKind::Any });
         }
         self.table = table;
+        self.finished.clear();
     }
 
     pub fn fresh(&mut self, kind: VarKind) -> TypeId {
@@ -433,6 +439,9 @@ impl Unifier {
     /// returned in `unresolved`.
     pub fn finish(&mut self, id: TypeId, unresolved: &mut Option<TypeId>) -> TypeId {
         let id = self.shallow(id);
+        if let Some(&done) = self.finished.get(&id) {
+            return done;
+        }
         match self.table.get(id).clone() {
             Ty::Var(v) => match self.vars[v].kind {
                 VarKind::Int | VarKind::Integer => {
@@ -467,9 +476,20 @@ impl Unifier {
                 if ty.children().is_empty() {
                     return id;
                 }
-                let finished = ty.map_children(|child| self.finish(child, unresolved));
+                // Of this type alone, so one that's fine is kept whatever was found before it.
+                let mut inside = None;
+                let finished = ty.map_children(|child| self.finish(child, &mut inside));
                 let finished = self.intern(finished);
-                self.table.normalize(finished)
+                let done = self.table.normalize(finished);
+                match inside {
+                    Some(var) => {
+                        unresolved.get_or_insert(var);
+                    }
+                    None => {
+                        self.finished.insert(id, done);
+                    }
+                }
+                done
             }
         }
     }
