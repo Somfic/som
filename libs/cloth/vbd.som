@@ -133,10 +133,15 @@ pub struct Cloth {
     neighbours: List<List<usize>>,
     /// For each vertex, what keeps it from straying from where it hangs (`tether`), none for nothing.
     tethers: List<Tether?>,
+    /// Its vertices in groups no two of which share a triangle or a bend (`colour`): a sweep solves a group at a time, and on the GPU each group all at once, as the vertices of one move nothing the others' forces read.
+    colours: List<List<usize>>,
 }
 
 /// The smallest determinant a vertex's Hessian can have and be stepped by: below it, the vertex stays where it is this sweep.
 @const LEAST_DETERMINANT: f32 = 0.000000000001
+
+/// How near a surface past its thickness a vertex is touching it, in metres, for what contact does to its velocity (`rub`): where it was put back out to, give or take.
+@const CONTACT_BAND: f32 = 0.001
 
 impl Cloth {
     /// A cloth of `material` at rest where `positions` are, of the triangles `indices` (three each), not moving. A triangle with no area is left out.
@@ -210,7 +215,8 @@ impl Cloth {
                 }
             }
         }
-        Cloth { positions, velocities, last_velocities, material, anchors, anchor_moved, masses, triangles, bends, at_triangles, at_bends, neighbours, tethers }
+        let colours = colour(&neighbours, &bends)
+        Cloth { positions, velocities, last_velocities, material, anchors, anchor_moved, masses, triangles, bends, at_triangles, at_bends, neighbours, tethers, colours }
     }
 
     /// Holds vertex `i` where it is: nothing moves it from then on but `move_anchor`.
@@ -321,6 +327,9 @@ impl Cloth {
         *t = none
     }
 
+    /// Its vertices in groups no two of which share a triangle or a bend, as a sweep solves them (`colour`).
+    pub fn colours(&self) -> &List<List<usize>> = &self.colours;
+
     /// What vertex `i` is tethered to, none if nothing.
     pub fn tether_of(&self, i: usize) -> Tether? {
         let t = self.tethers.get(i) else return none
@@ -367,26 +376,38 @@ impl Cloth {
             let fell = ((*v - *last).dot(down) / dt).clamp(0.0, pull)
             start.push(*x + *v * dt + down * (fell * dt * dt))
         }
-        let touches = touching(&obstacles.surfaces, &start, &was, self.material.thickness)
+        let mut touches = touching(&obstacles.surfaces, &start, &was, self.material.thickness)
+        // A surface that faces against where a vertex is tied faces it from the far side: it has gone through, and pushed out there it would come out the back of the body. Its anchor's backstop puts it back instead.
+        for i in 0..touches.len {
+            let tied = self.anchor_of(i) else continue
+            if !tied.backstop { continue }
+            let t = touches.get_mut(i) else break
+            let touch = *t else continue
+            if touch.normal.dot(tied.normal) < 0.0 { *t = none }
+        }
         for i in 0..count {
             let y = start.get(i) else break
             let x = self.positions.get_mut(i) else break
             *x = *y
             self.keep_tethered(i)
-            self.keep_within(i)
             self.keep_out(i, colliders, &touches)
+            self.keep_within(i)
         }
+        // A group at a time, as the GPU solves them: within one, the order doesn't matter.
         for _ in 0..iterations {
-            for i in 0..count {
-                if self.pinned_to(i) { continue }
-                let (force, hessian) = self.vertex_force(i, &inertial, &was, dt, colliders, &touches)
-                if hessian.determinant().abs() <= LEAST_DETERMINANT { continue }
-                let inverse = hessian.inverse() else continue
-                let x = self.positions.get_mut(i) else break
-                *x = *x + inverse * force
-                self.keep_tethered(i)
-                self.keep_within(i)
-                self.keep_out(i, colliders, &touches)
+            for c in 0..self.colours.len {
+                for k in 0..(self.colours.get(c) else break).len {
+                    let i = *((self.colours.get(c) else break).get(k) else break)
+                    if self.pinned_to(i) { continue }
+                    let (force, hessian) = self.vertex_force(i, &inertial, &was, dt, colliders, &touches)
+                    if hessian.determinant().abs() <= LEAST_DETERMINANT { continue }
+                    let inverse = hessian.inverse() else continue
+                    let x = self.positions.get_mut(i) else break
+                    *x = *x + inverse * force
+                    self.keep_tethered(i)
+                    self.keep_out(i, colliders, &touches)
+                    self.keep_within(i)
+                }
             }
         }
         let keep = (1.0 - self.material.damping * dt).clamp(0.0, 1.0)
@@ -691,14 +712,18 @@ fn contact(x: Vec3, collider: Collider, material: &Material) -> (Vec3, Mat3) {
 /// `velocity` of a vertex of `mass` in `collider`'s contact at `x`, as friction leaves it over a step of `dt`: its slide along the surface against the surface's own `surface` velocity slowed by as much as `friction` times how hard
 /// the surface pushes gives over the step, and stopped if that is all of it (Coulomb's, on velocities, as position-based cloth has it). A force of friction in the solve is passed along a stiff cloth by its sweeps a
 /// vertex at a time, and a sheet on a floor that slides is hardly moved by it: on its velocity, the whole sheet is.
+/// Touching it (within `CONTACT_BAND` of it), the vertex keeps no speed away from it but the surface's own: contact stops it and doesn't throw it. What puts a vertex back out of a surface puts it there over a step, and that
+/// move taken for its speed would throw it off, and a sheet resting on a box's edge rose off it step by step.
 fn rub(velocity: Vec3, x: Vec3, surface: Vec3, collider: Collider, material: &Material, mass: f32, dt: f32) -> Vec3 {
     let found = into(x, collider, material.thickness)
     let d = found[0]
     let out = found[1]
-    if d <= 0.0 || mass <= 0.0 { return velocity }
+    if d <= -CONTACT_BAND || mass <= 0.0 { return velocity }
     let relative = velocity - surface
-    let across = out * relative.dot(out)
-    let slide = relative - across
+    let away = relative.dot(out)
+    let across = out * away.min(0.0)
+    let slide = relative - out * away
+    if d <= 0.0 { return surface + slide + across }
     let speed = slide.length
     let most = material.friction * material.contact * d * dt / mass
     if speed <= most { return surface + across }
@@ -732,4 +757,59 @@ fn touching(surfaces: &List<Surface>, start: &List<Vec3>, was: &List<Vec3>, thic
         }
     }
     out
+}
+
+/// The vertices, each of whose `neighbours` it shares a triangle with, and `bends` across an edge, put in groups no two of which are either: greedily, the vertices with the most of them first, each in the first group none of
+/// them is in. A cloth of quads split in two needs about eight.
+mod fn colour(neighbours: &List<List<usize>>, bends: &List<Bend>) -> List<List<usize>> {
+    let count = neighbours.len
+    // Each vertex's bend partners, beside its neighbours.
+    let mut across: List<List<usize>> = List::with_capacity(count)
+    for _ in 0..count { across.push(List::empty()) }
+    for b in bends {
+        let at = across.get_mut(b.i) else continue
+        at.push(b.j)
+        let at = across.get_mut(b.j) else continue
+        at.push(b.i)
+    }
+    // Most connected first: a sort by how many, counted down.
+    let mut most: usize = 0
+    for i in 0..count {
+        let n = (neighbours.get(i) else break).len + (across.get(i) else break).len
+        most = most.max(n)
+    }
+    let mut order: List<usize> = List::with_capacity(count)
+    let mut n = most + 1
+    while n > 0 {
+        n -= 1
+        for i in 0..count {
+            let here = (neighbours.get(i) else break).len + (across.get(i) else break).len
+            if here == n { order.push(i) }
+        }
+    }
+    let mut of: List<i32> = List::with_capacity(count)
+    for _ in 0..count { of.push(-1) }
+    let mut groups: List<List<usize>> = List::empty()
+    for i in &order {
+        // The groups its neighbours and partners are in already.
+        let mut taken: List<bool> = List::empty()
+        for _ in 0..groups.len { taken.push(false) }
+        for list in [neighbours.get(i), across.get(i)] {
+            let near = list else continue
+            for j in near {
+                let g = *(of.get(j) else continue)
+                if g < 0 { continue }
+                let t = taken.get_mut(g as usize) else continue
+                *t = true
+            }
+        }
+        let mut g = 0
+        while g < taken.len && *(taken.get(g) else break) { g += 1 }
+        if g == groups.len { groups.push(List::empty()) }
+        let group = groups.get_mut(g) else continue
+        group.push(i)
+        let o = of.get_mut(i) else continue
+        *o = g as i32
+    }
+    groups
 }

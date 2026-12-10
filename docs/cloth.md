@@ -132,6 +132,25 @@ The same as `@compute` kernels: the vertices coloured so that no two of a colour
 solved at once. The quality: how many iterations, and how fine the simulated mesh is (a coarse one, with the
 drawn mesh skinned to it, is the biggest saving there is).
 
+Where it runs is a setting of its own beside the technique (`Clothing::device`: the GPU, or the CPU, which the
+kernels are tested against), not a quality: both give the same cloth.
+
+- **3a, the colours (done)**: `Cloth::colours`, greedy, the most connected vertices first: no two of a group share
+  a triangle or a bend (about eight for a cloth of quads). The CPU sweeps a group at a time too, as the GPU will,
+  so the two can be checked against each other. Found on the way, and fixed for both:
+  - Contact is inelastic (`rub`): a vertex touching a surface keeps no speed away from it but the surface's own.
+    Put back out of a surface over a step, that move had been taken for its speed, and a sheet on a box rose off
+    it step by step.
+  - The anchor's limit and backstop are put back last, after the colliders: a vertex driven more than halfway
+    into the body in a fall was pushed out of the body's far side by its nearest triangle, 28 cm from where it
+    is tied. A contact that faces against where its vertex is tied is ignored for the same reason, until
+    Offset Geometric Contact (3e) keeps anything from going through.
+- 3b, a kernel for a group: each vertex's force and Hessian, its step and its projections, checked against the CPU.
+- 3c, the body on the GPU: the coarse skin carried and its tree refit there, its contacts through `ray::nearest`.
+- 3d, the drawn mesh in a kernel: hung from the cloth and kept outside the skin, written into what is drawn.
+- 3e, Offset Geometric Contact: how far each vertex may move in a step, so nothing passes through anything.
+- 3f, the switch: `Clothing::device`, and `--profile`'s time for it.
+
 ## 4. The cloth against itself
 
 Self contact for Medium and High: vertex against triangle and edge against edge, and the projection that keeps

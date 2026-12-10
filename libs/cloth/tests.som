@@ -662,3 +662,51 @@ fn a_garment_worn_is_tethered_only_where_it_hangs_too_loose_for_its_limit() {
     let hem = cape.cloth.tether_of(22) else @fail("the hem isn't tethered")
     assert(hem.root == 2 && (hem.length - 0.5 * 1.05).abs() < 0.0001, "the hem from above it: root {hem.root}, length {hem.length}")
 }
+
+@test
+fn a_cloths_vertices_are_coloured_so_none_of_a_colour_shares_a_triangle_or_a_bend() {
+    // A sheet of 12 by 12 vertices: each in one group, and no two of a group in a triangle, or either side of an edge two triangles share.
+    let made = sheet(12, 1.0, vec3(0.0, 1.0, 0.0), vec3(1.0, 0.0, 0.0), vec3(0.0, -1.0, 0.0))
+    let cloth = Cloth::new(made[0], &made[1], Material::cotton())
+    let mut group: List<i32> = List::empty()
+    for _ in 0..144 { group.push(-1) }
+    let colours = cloth.colours()
+    for g in 0..colours.len {
+        for i in colours.get(g) else @fail("no group") {
+            let at = group.get_mut(i) else @fail("no vertex {i}")
+            assert(*at < 0, "{i} in two groups")
+            *at = g as i32
+        }
+    }
+    for i in 0..144 { assert(*(group.get(i) else @fail("no vertex")) >= 0, "{i} in no group") }
+    let indices = &made[1]
+    for t in 0..indices.len / 3 {
+        for k in 0..3 {
+            let a = *(indices.get(3 * t + k) else @fail("no corner")) as usize
+            let b = *(indices.get(3 * t + (k + 1) % 3) else @fail("no corner")) as usize
+            assert(group.get(a) != group.get(b), "{a} and {b} share a triangle and a group")
+        }
+    }
+    // The quads' two triangles: the corners across their diagonal bend against each other.
+    for row in 0..11 {
+        for column in 0..11 {
+            let a = row * 12 + column
+            let b = a + 13
+            assert(group.get(a) != group.get(b), "{a} and {b} bend against each other and share a group")
+        }
+    }
+    assert(colours.len <= 8, "{colours.len} groups")
+}
+
+@test
+fn a_vertex_held_to_the_body_stays_within_its_limit_whatever_a_collider_pushes_it_to() {
+    // A plane 20 cm in front of the sheet's middle would push it out there; its anchor lets it go 5 cm, and has the last word.
+    let mut cloth = hanging_sheet()
+    for i in 0..5 { cloth.pin(i) }
+    let target = *(cloth.positions.get(12) else @fail("no vertex"))
+    cloth.anchor(12, Anchor { target, slack: 0.0, stiffness: 2000.0, limit: 0.05, normal: vec3(0.0, 0.0, 1.0), backstop: 0.0, radius: 0.0 })
+    let wall = Obstacles::shape(Collider::Plane { point: vec3(0.0, 0.0, 0.2), normal: vec3(0.0, 0.0, 1.0) })
+    cloth.step(1.0 / 60.0, vec3(0.0, -9.81, 0.0), 10, &wall)
+    let held = *(cloth.positions.get(12) else @fail("no vertex"))
+    assert((held - target).length <= 0.05 + 0.00001, "within its limit: {(held - target).length}")
+}
