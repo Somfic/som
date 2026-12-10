@@ -113,10 +113,17 @@ without the GPU, and the debug views):
   it (hiding the skin under clothes, as games often do, was tried and dropped for that). On the GPU this is a
   few lines of the cloth's vertex shader.
 
-Still to do here: the band of skin between the shirt's hem and the shorts (the cut stops where the hips carry
-less than 60% of a vertex); a backstop sphere in place of the plane (Chaos's radius, larger than the vertices
-are apart, so cloth can't slip round it); tethers to the nearest fixed point (Chaos's long-range attachments),
-against the sag a few sweeps leave; Offset Geometric Contact (Chen et al. 2025), bounds on each vertex's move that
+- **Tethers** (long range attachments, `Cloth::tether_to_nearest`): a vertex kept within 5% more than how far
+  along the cloth it hangs from the nearest root, put back after each sweep before its anchor's limit and
+  backstop, so the body wins. A worn garment tethers only what is tied looser than 10 cm, a cape's hem, to what is
+  tied within 1.5 cm, its collar: closer, its limit holds it already, and a tether, pulled straight to its root
+  and measured as the garment was put on, pulled the shirt into the chest when the arms went up and stretched it.
+- **A backstop sphere** (`Anchor::radius`, Chaos's) is there for cloth driven stiffly to its targets, but a worn
+  garment keeps the plane: its anchors are slack, and a vertex pressed onto a sphere of its own slides off it
+  as off a dome, until its limit stops it, and the cloth bunches and buckles out.
+- The band of skin at the stand-in shirt's hem is left: garments will be made with their own hems.
+
+Still to do here: Offset Geometric Contact (Chen et al. 2025), bounds on each vertex's move that
 keep a VBD step from passing through anything, with the GPU step.
 
 ## 3. VBD on the GPU
@@ -139,5 +146,4 @@ its 1/300 s step.
 ## Order
 
 1 to 5, each usable when it lands: Skinned first, since it is the data everything after works on. 1, 2 and 2b are
-done; the rest of 2b (the hem, the backstop sphere, tethers) before 3, since the GPU kernels are checked against
-the CPU.
+done, but for Offset Geometric Contact, which comes with 3.

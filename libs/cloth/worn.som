@@ -59,6 +59,18 @@ struct Over {
 /// How far in from where the skin carries its garment vertex a worn cloth's vertex may go, in metres, along the skin's facing (its anchor's backstop): less than nothing, so a garment cut from the skin itself stays 5 millimetres
 /// off it, and is placed there.
 @const BACKSTOP: f32 = -0.005
+/// Its backstops are planes, not spheres (`Anchor::radius`): its anchors are slack, so a vertex pressed onto a sphere of its own slides off it sideways, as off the top of a dome, until its limit stops it, and the cloth bunches
+/// and buckles out.
+
+/// How loosely a worn cloth's vertex may be tied and still be a root its tethers hang from (`Cloth::tether_to_nearest`), in metres: a collar or a waistband, held close.
+@const TETHER_ROOT: f32 = 0.015
+
+/// How far a worn cloth may stretch from its roots before its tethers hold it, as a share of how far along it it hangs from them: 5%.
+@const TETHER_STRETCH: f32 = 1.05
+
+/// How loosely a worn cloth's vertex must be tied to be tethered as well, in metres: a cape's hem, which its limit holds too loosely to keep it from sagging. A vertex tied closer is held by its limit already (its max distance), and a
+/// tether, pulled straight to a root its length measured along the cloth as it was put on, pulls it into the body where a pose stretches the skin between (the chest, the arms up).
+@const TETHER_FROM: f32 = 0.1
 
 impl Worn {
     /// `garment`, whose vertices are where `palette` carries them (a matrix for each joint, `Pose::palette`), simulated as the coarse cloth of its vertices `kept` and their triangles `indices` (numbering the kept, three each:
@@ -81,6 +93,14 @@ impl Worn {
         let mut worn = Worn { cloth, dual: true, backstop: BACKSTOP, kept, slack, limit, indices, hung: List::empty(), rest_facing, facing_now: List::empty(), under: Garment { positions: List::empty(), normals: List::empty(), indices: List::empty(), joints: List::empty(), weights: List::empty() }, over: List::empty() }
         let facing = worn.facing(garment, palette)
         worn.tie(&carried, &facing)
+        // What hangs loose, hung by tethers from what is held close, so it can't sag further than it reaches.
+        let mut roots: List<bool> = List::with_capacity(worn.limit.len)
+        for l in &worn.limit { roots.push(l <= TETHER_ROOT) }
+        worn.cloth.tether_to_nearest(&roots, TETHER_STRETCH)
+        for i in 0..worn.limit.len {
+            let l = *(worn.limit.get(i) else break)
+            if l < TETHER_FROM { worn.cloth.untether(i) }
+        }
         worn.hung = worn.hang(&carried)
         worn
     }
@@ -244,9 +264,9 @@ impl Worn {
                 // A pin stays one: it has no backstop.
                 self.cloth.move_anchor_facing(i, target, normal, if held.limit > 0.0 { self.backstop } else { none })
             } else if limit <= 0.0 {
-                self.cloth.anchor(i, Anchor { target, slack: 0.0, stiffness: 0.0, limit: 0.0, normal, backstop: none })
+                self.cloth.anchor(i, Anchor { target, slack: 0.0, stiffness: 0.0, limit: 0.0, normal, backstop: none, radius: 0.0 })
             } else {
-                self.cloth.anchor(i, Anchor { target, slack, stiffness: TIED, limit, normal, backstop: self.backstop })
+                self.cloth.anchor(i, Anchor { target, slack, stiffness: TIED, limit, normal, backstop: self.backstop, radius: 0.0 })
             }
         }
     }

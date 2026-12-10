@@ -92,6 +92,8 @@ struct Bend {
 /// there after every move). A waistband held to the hips: room to shift, and the trousers never fall off. `target` is usually a point of the body, moved to where the body is each step (`move_anchor`). A limit of 0 is a pin.
 /// The stiffness wants to be near the cloth's own (its `stretch`): a block descent moves each vertex by what its own forces say, and a spring much softer than the cloth around it holds the cloth up only after many sweeps.
 /// A `backstop` keeps it from going further in than that many metres along `normal` from its target, whatever pulls it: a garment tied to a skin never inside the body, however hard it is shoved.
+/// With a `radius`, the backstop is a sphere that big inside the body, touching where the plane would be (Chaos's backstop): a vertex can slide off round it as round the body's curve, where the plane would hold it out
+/// flat. 0 for the plane.
 @Copy
 pub struct Anchor {
     pub target: Vec3,
@@ -100,6 +102,15 @@ pub struct Anchor {
     pub limit: f32,
     pub normal: Vec3,
     pub backstop: f32?,
+    pub radius: f32,
+}
+
+/// A long range attachment: a vertex kept no further from `root` (a vertex held to the body) than `length` metres in a straight line, what the cloth between them can reach at most. A hanging cloth that stretches under
+/// its own weight, its triangles each pulling a little, can't sag further than that, however few sweeps it gets (Kim, Chentanez and Müller-Fischer, "Long Range Attachments", 2012).
+@Copy
+pub struct Tether {
+    pub root: usize,
+    pub length: f32,
 }
 
 /// A piece of cloth: where each vertex is and how fast it goes, what each is tied to (`anchor`, `pin`), and what it is made of.
@@ -120,6 +131,8 @@ pub struct Cloth {
     at_bends: List<List<usize>>,
     /// For each vertex, the vertices it shares a triangle with (once each).
     neighbours: List<List<usize>>,
+    /// For each vertex, what keeps it from straying from where it hangs (`tether`), none for nothing.
+    tethers: List<Tether?>,
 }
 
 /// The smallest determinant a vertex's Hessian can have and be stepped by: below it, the vertex stays where it is this sweep.
@@ -137,6 +150,7 @@ impl Cloth {
         let mut at_bends: List<List<usize>> = List::with_capacity(count)
         let mut neighbours: List<List<usize>> = List::with_capacity(count)
         let mut anchor_moved: List<Vec3> = List::with_capacity(count)
+        let mut tethers: List<Tether?> = List::with_capacity(count)
         for _ in 0..count {
             masses.push(0.0)
             velocities.push(vec3(0.0, 0.0, 0.0))
@@ -146,6 +160,7 @@ impl Cloth {
             at_bends.push(List::empty())
             neighbours.push(List::empty())
             anchor_moved.push(vec3(0.0, 0.0, 0.0))
+            tethers.push(none)
         }
         let mut triangles: List<Triangle> = List::with_capacity(indices.len / 3)
         // Each edge as it is first met: the triangle's vertex across it.
@@ -195,14 +210,14 @@ impl Cloth {
                 }
             }
         }
-        Cloth { positions, velocities, last_velocities, material, anchors, anchor_moved, masses, triangles, bends, at_triangles, at_bends, neighbours }
+        Cloth { positions, velocities, last_velocities, material, anchors, anchor_moved, masses, triangles, bends, at_triangles, at_bends, neighbours, tethers }
     }
 
     /// Holds vertex `i` where it is: nothing moves it from then on but `move_anchor`.
     pub fn pin(&mut self, i: usize) {
         let x = self.positions.get(i) else return
         let target = *x
-        self.anchor(i, Anchor { target, slack: 0.0, stiffness: 0.0, limit: 0.0, normal: vec3(0.0, 0.0, 0.0), backstop: none })
+        self.anchor(i, Anchor { target, slack: 0.0, stiffness: 0.0, limit: 0.0, normal: vec3(0.0, 0.0, 0.0), backstop: none, radius: 0.0 })
     }
 
     /// Ties vertex `i` as `anchor` says.
@@ -245,6 +260,71 @@ impl Cloth {
         tied.normal = normal
         tied.backstop = backstop
         *a = tied
+    }
+
+    /// Keeps vertex `i` no further than `length` metres from vertex `root` (`Tether`).
+    pub fn tether(&mut self, i: usize, root: usize, length: f32) {
+        let t = self.tethers.get_mut(i) else return
+        *t = Tether { root, length }
+    }
+
+    /// Tethers each vertex that isn't a root (`roots`, one for each vertex) to the root nearest it going along the cloth as it is now, `stretch` times as far as that: 1.05 lets it stretch 5%. A vertex no root can be
+    /// reached from is left free. Along the cloth is never shorter than straight across, so however the cloth bends, a tether only holds it back once it has stretched.
+    pub fn tether_to_nearest(&mut self, roots: &List<bool>, stretch: f32) {
+        let count = self.positions.len
+        let mut along: List<f32> = List::with_capacity(count)
+        let mut root_of: List<usize> = List::with_capacity(count)
+        for i in 0..count {
+            let r = roots.get(i)
+            let is = if r { *r } else { false }
+            along.push(if is { 0.0 } else { -1.0 })
+            root_of.push(i)
+        }
+        // Spread out from the roots along the cloth's sides until nothing comes nearer.
+        let mut changed = true
+        while changed {
+            changed = false
+            for i in 0..count {
+                let d = *(along.get(i) else break)
+                if d < 0.0 { continue }
+                let r = *(root_of.get(i) else break)
+                let p = *(self.positions.get(i) else break)
+                let near = self.neighbours.get(i) else continue
+                for j in near {
+                    let q = *(self.positions.get(j) else continue)
+                    let through = d + (p - q).length
+                    let there = along.get_mut(j) else continue
+                    if *there < 0.0 || through < *there - 0.000001 {
+                        *there = through
+                        let o = root_of.get_mut(j) else continue
+                        *o = r
+                        changed = true
+                    }
+                }
+            }
+        }
+        for i in 0..count {
+            let d = *(along.get(i) else break)
+            let t = self.tethers.get_mut(i) else break
+            if d <= 0.0 {
+                *t = none
+                continue
+            }
+            let r = *(root_of.get(i) else break)
+            *t = Tether { root: r, length: d * stretch }
+        }
+    }
+
+    /// Vertex `i` tethered to nothing.
+    pub fn untether(&mut self, i: usize) {
+        let t = self.tethers.get_mut(i) else return
+        *t = none
+    }
+
+    /// What vertex `i` is tethered to, none if nothing.
+    pub fn tether_of(&self, i: usize) -> Tether? {
+        let t = self.tethers.get(i) else return none
+        *t
     }
 
     /// What vertex `i` is tied to, none if it is free.
@@ -292,6 +372,7 @@ impl Cloth {
             let y = start.get(i) else break
             let x = self.positions.get_mut(i) else break
             *x = *y
+            self.keep_tethered(i)
             self.keep_within(i)
             self.keep_out(i, colliders, &touches)
         }
@@ -303,6 +384,7 @@ impl Cloth {
                 let inverse = hessian.inverse() else continue
                 let x = self.positions.get_mut(i) else break
                 *x = *x + inverse * force
+                self.keep_tethered(i)
                 self.keep_within(i)
                 self.keep_out(i, colliders, &touches)
             }
@@ -360,15 +442,34 @@ impl Cloth {
     }
 
     /// Puts vertex `i` back within its anchor's limit, if it has gone past it.
-    fn keep_within(&mut self, i: usize) {
+    mod fn keep_within(&mut self, i: usize) {
         let tied = self.anchor_of(i) else return
         let x = self.positions.get_mut(i) else return
         let off = *x - tied.target
         let length = off.length
         if length > tied.limit { *x = tied.target + (if length > 0.0 { off / length } else { vec3(0.0, 0.0, 0.0) }) * tied.limit }
         let back = tied.backstop else return
+        if tied.radius > 0.0 {
+            // The sphere touches where the plane would, inside it.
+            let centre = tied.target - tied.normal * (back + tied.radius)
+            let from = *x - centre
+            let d = from.length
+            if d < tied.radius { *x = centre + (if d > 0.0 { from / d } else { tied.normal }) * tied.radius }
+            return
+        }
         let inward = (*x - tied.target).dot(tied.normal)
         if inward < -back { *x = *x + tied.normal * (-back - inward) }
+    }
+
+    /// Puts vertex `i` back within its tether's length of its root, where the root is now (`Tether`).
+    mod fn keep_tethered(&mut self, i: usize) {
+        let held = self.tethers.get(i) else return
+        let tether = *held else return
+        let root = *(self.positions.get(tether.root) else return)
+        let x = self.positions.get_mut(i) else return
+        let off = *x - root
+        let d = off.length
+        if d > tether.length { *x = root + off * (tether.length / d) }
     }
 
     /// The force on vertex `i` where the cloth is now, and the Hessian of the energy at it, when its mass pulls it to `inertial` over a step of `dt`: what a block descent moves it by.

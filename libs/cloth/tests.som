@@ -266,7 +266,7 @@ fn waistband(slack: f32, limit: f32) -> Cloth {
     for i in 0..9 {
         let p = cloth.positions.get(i) else break
         let target = *p
-        cloth.anchor(i, Anchor { target, slack, stiffness: 2000.0, limit, normal: vec3(0.0, 0.0, 0.0), backstop: none })
+        cloth.anchor(i, Anchor { target, slack, stiffness: 2000.0, limit, normal: vec3(0.0, 0.0, 0.0), backstop: none, radius: 0.0 })
     }
     cloth
 }
@@ -580,4 +580,85 @@ fn a_garment_off_the_skin_or_far_from_it_is_drawn_where_it_is() {
     free.lie_on(&skin_at(0.2), &apron(), &still)
     let (least, most) = drawn_off(&free)
     assert(least.abs() < 0.0001 && most.abs() < 0.0001, "nothing near, left: {least} to {most}")
+}
+
+/// A sheet a metre square of 5 by 5 vertices, hanging down from its top row in the xy plane, facing +z, of cotton.
+fn hanging_sheet() -> Cloth {
+    let made = sheet(5, 1.0, vec3(0.0, 1.0, 0.0), vec3(1.0, 0.0, 0.0), vec3(0.0, -1.0, 0.0))
+    Cloth::new(made[0], &made[1], Material::cotton())
+}
+
+@test
+fn a_backstop_sphere_holds_a_vertex_out_over_its_target_and_lets_it_round_off_beside_it() {
+    let mut cloth = hanging_sheet()
+    // Vertex 12, the middle, held to where it is with a backstop facing +z, as a sphere 10 cm across inside.
+    let target = *(cloth.positions.get(12) else @fail("no vertex"))
+    cloth.anchor(12, Anchor { target, slack: 1.0, stiffness: 0.0, limit: 1.0, normal: vec3(0.0, 0.0, 1.0), backstop: 0.0, radius: 0.1 })
+    // Pushed 3 cm in, straight over its target: back out to it.
+    let p = cloth.positions.get_mut(12) else @fail("no vertex")
+    *p = target + vec3(0.0, 0.0, -0.03)
+    cloth.keep_within(12)
+    let held = *(cloth.positions.get(12) else @fail("no vertex"))
+    assert((held - target).length < 0.0001, "held out over its target: {(held - target).length} off")
+    // 10 cm beside its target and 3 cm in: round the sphere's side, where a plane would have it back out at 0.
+    let p = cloth.positions.get_mut(12) else @fail("no vertex")
+    *p = target + vec3(0.1, 0.0, -0.03)
+    cloth.keep_within(12)
+    let round = *(cloth.positions.get(12) else @fail("no vertex"))
+    assert((round - (target + vec3(0.1, 0.0, -0.03))).length < 0.0001, "free round the side: {(round - target).z} in")
+}
+
+@test
+fn a_vertex_is_tethered_as_far_as_it_hangs_along_the_cloth_from_the_nearest_root() {
+    let mut cloth = hanging_sheet()
+    let mut roots: List<bool> = List::empty()
+    for i in 0..25 { roots.push(i < 5) }
+    cloth.tether_to_nearest(&roots, 1.05)
+    // The top row hangs from nothing; the bottom corner, a metre straight down from the one above it.
+    assert(!cloth.tether_of(0), "a root isn't tethered")
+    let corner = cloth.tether_of(20) else @fail("the corner isn't tethered")
+    assert(corner.root == 0 && (corner.length - 1.05).abs() < 0.0001, "the corner: root {corner.root}, length {corner.length}")
+    // Pulled 3 metres down, it is put back within reach of its root.
+    let p = cloth.positions.get_mut(20) else @fail("no vertex")
+    *p = vec3(0.0, -3.0, 0.0)
+    cloth.keep_tethered(20)
+    let back = *(cloth.positions.get(20) else @fail("no vertex"))
+    assert((back - vec3(0.0, -0.05, 0.0)).length < 0.0001, "back within 1.05 m of the top: {back.y}")
+}
+
+@test
+fn a_sheet_hung_by_its_tethers_sags_no_further_than_they_reach_with_few_sweeps() {
+    // Very stretchy, and a single sweep a step: untethered it sags far, tethered no further than 5%.
+    let made = sheet(5, 1.0, vec3(0.0, 1.0, 0.0), vec3(1.0, 0.0, 0.0), vec3(0.0, -1.0, 0.0))
+    let mut soft = Material::cotton()
+    soft.stretch = 1.0
+    soft.area = 1.0
+    let mut free = Cloth::new(made[0], &made[1], soft)
+    let again = sheet(5, 1.0, vec3(0.0, 1.0, 0.0), vec3(1.0, 0.0, 0.0), vec3(0.0, -1.0, 0.0))
+    let mut tied = Cloth::new(again[0], &again[1], soft)
+    let mut roots: List<bool> = List::empty()
+    for i in 0..25 { roots.push(i < 5) }
+    for i in 0..5 {
+        free.pin(i)
+        tied.pin(i)
+    }
+    tied.tether_to_nearest(&roots, 1.05)
+    for _ in 0..120 {
+        free.step(1.0 / 60.0, vec3(0.0, -9.81, 0.0), 1, &Obstacles::nothing())
+        tied.step(1.0 / 60.0, vec3(0.0, -9.81, 0.0), 1, &Obstacles::nothing())
+    }
+    let loose = free.positions.get(22) else @fail("no vertex")
+    let held = tied.positions.get(22) else @fail("no vertex")
+    assert(loose.y < -0.1, "untethered, it sags past 5%: {loose.y}")
+    assert(held.y >= -0.05 - 0.0001, "tethered, no further than 5%: {held.y}")
+}
+
+@test
+fn a_garment_worn_is_tethered_only_where_it_hangs_too_loose_for_its_limit() {
+    // The apron's top row held fast: 5 cm loose below it, its limit holds it, and nothing is tethered; 30 cm loose, as a cape's hem, it is, to the top row.
+    let close = worn_apron(0.05)
+    for i in 0..25 { assert(!close.cloth.tether_of(i), "{i} tethered") }
+    let cape = worn_apron(0.3)
+    let hem = cape.cloth.tether_of(22) else @fail("the hem isn't tethered")
+    assert(hem.root == 2 && (hem.length - 0.5 * 1.05).abs() < 0.0001, "the hem from above it: root {hem.root}, length {hem.length}")
 }
