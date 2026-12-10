@@ -107,7 +107,17 @@ fn hanging() -> Cloth {
     Cloth::new(made[0], &made[1], Material::cotton())
 }
 
-fn nothing() -> List<Collider> = List::empty()
+fn nothing() -> Obstacles = Obstacles::nothing()
+
+/// No shapes, for what asks for them alone.
+fn no_shapes() -> List<Collider> = List::empty()
+
+/// A cloth's vertices touching no surface.
+fn untouched(cloth: &Cloth) -> List<Touch?> {
+    let mut out: List<Touch?> = List::empty()
+    for _ in 0..cloth.vertices { out.push(none) }
+    out
+}
 
 /// Where each vertex would go with nothing on it, which a test's energy pulls to: where they are, moved by `by`.
 fn pulled_to(cloth: &Cloth, by: Vec3) -> List<Vec3> {
@@ -135,8 +145,9 @@ fn a_vertex_is_pushed_as_the_energy_falls_and_stiffens_as_the_push_grows() {
     let dt: f32 = 1.0 / 60.0
     let h: f32 = 0.0005
     let still = pulled_to(&cloth, vec3(0.0, 0.0, 0.0))
+    let free = untouched(&cloth)
     for i in [0, 13, 40, 44, 80] {
-        let (force, hessian) = cloth.vertex_force(i, &target, &still, dt, &colliders)
+        let (force, hessian) = cloth.vertex_force(i, &target, &still, dt, &colliders, &free)
         for axis in 0..3 {
             let step = if axis == 0 { vec3(h, 0.0, 0.0) } else if axis == 1 { vec3(0.0, h, 0.0) } else { vec3(0.0, 0.0, h) }
             let at = cloth.positions.get(i) else @fail("no vertex")
@@ -144,11 +155,11 @@ fn a_vertex_is_pushed_as_the_energy_falls_and_stiffens_as_the_push_grows() {
             let p = cloth.positions.get_mut(i) else @fail("no vertex")
             *p = x + step
             let up = cloth.energy(&target, dt, &colliders)
-            let (pushed_up, _) = cloth.vertex_force(i, &target, &still, dt, &colliders)
+            let (pushed_up, _) = cloth.vertex_force(i, &target, &still, dt, &colliders, &free)
             let p = cloth.positions.get_mut(i) else @fail("no vertex")
             *p = x - step
             let down = cloth.energy(&target, dt, &colliders)
-            let (pushed_down, _) = cloth.vertex_force(i, &target, &still, dt, &colliders)
+            let (pushed_down, _) = cloth.vertex_force(i, &target, &still, dt, &colliders, &free)
             let p = cloth.positions.get_mut(i) else @fail("no vertex")
             *p = x
             // The force is the energy falling: minus its slope, each way.
@@ -184,16 +195,17 @@ fn each_sweep_brings_the_energy_down() {
     let dt: f32 = 1.0 / 60.0
     let target = pulled_to(&cloth, vec3(0.0, -0.3, 0.0))
     let still = pulled_to(&cloth, vec3(0.0, 0.0, 0.0))
-    let mut last = cloth.energy(&target, dt, &nothing())
+    let free = untouched(&cloth)
+    let mut last = cloth.energy(&target, dt, &no_shapes())
     for sweep in 0..10 {
         for i in 0..cloth.vertices {
             if i == 0 || i == 8 { continue }
-            let (force, hessian) = cloth.vertex_force(i, &target, &still, dt, &nothing())
+            let (force, hessian) = cloth.vertex_force(i, &target, &still, dt, &no_shapes(), &free)
             let inverse = hessian.inverse() else @fail("no inverse")
             let p = cloth.positions.get_mut(i) else @fail("no vertex")
             *p = *p + inverse * force
         }
-        let now = cloth.energy(&target, dt, &nothing())
+        let now = cloth.energy(&target, dt, &no_shapes())
         assert(now <= last + 0.000001, "sweep {sweep} raised it: {last} to {now}")
         last = now
     }
@@ -229,8 +241,7 @@ fn a_sheet_held_by_its_top_corners_hangs_and_settles_hardly_stretched() {
 fn a_sheet_dropped_on_a_floor_lies_on_it() {
     let made = sheet(9, 1.0, vec3(-0.5, 0.5, -0.5), vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0))
     let mut cloth = Cloth::new(made[0], &made[1], Material::cotton())
-    let mut floor: List<Collider> = List::empty()
-    floor.push(Collider::Plane { point: vec3(0.0, 0.0, 0.0), normal: vec3(0.0, 1.0, 0.0) })
+    let floor = Obstacles::shape(Collider::Plane { point: vec3(0.0, 0.0, 0.0), normal: vec3(0.0, 1.0, 0.0) })
     for _ in 0..120 { cloth.step(1.0 / 60.0, vec3(0.0, -9.81, 0.0), 10, &floor) }
     for p in &cloth.positions { assert(p.y > 0.0 && p.y < 0.01, "on the floor, its thickness up: {p.y}") }
 }
@@ -239,8 +250,7 @@ fn a_sheet_dropped_on_a_floor_lies_on_it() {
 fn a_sheet_dropped_on_a_ball_drapes_over_it_and_doesnt_go_in() {
     let made = sheet(13, 1.2, vec3(-0.6, 0.6, -0.6), vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0))
     let mut cloth = Cloth::new(made[0], &made[1], Material::cotton())
-    let mut ball: List<Collider> = List::empty()
-    ball.push(Collider::Sphere { centre: vec3(0.0, 0.0, 0.0), radius: 0.3 })
+    let ball = Obstacles::shape(Collider::Sphere { centre: vec3(0.0, 0.0, 0.0), radius: 0.3 })
     for _ in 0..90 { cloth.step(1.0 / 60.0, vec3(0.0, -9.81, 0.0), 10, &ball) }
     for p in &cloth.positions { assert(p.length > 0.3 - 0.005, "outside the ball: {p.length}") }
     // The middle rests on top, and the corners have fallen past it.
@@ -317,4 +327,115 @@ fn a_pin_goes_exactly_where_it_is_moved() {
     cloth.step(1.0 / 60.0, vec3(0.0, -9.81, 0.0), 10, &nothing())
     let p = cloth.positions.get(0) else @fail("no vertex")
     assert((*p - vec3(0.3, 1.5, 0.2)).length < 0.000001, "{p.x} {p.y} {p.z}")
+}
+
+// Surfaces (`surface.som`): a body's skin as moving triangles.
+
+@test
+fn the_nearest_point_of_a_triangle_is_on_its_face_an_edge_or_a_corner() {
+    let a = vec3(0.0, 0.0, 0.0)
+    let b = vec3(1.0, 0.0, 0.0)
+    let c = vec3(0.0, 1.0, 0.0)
+    let (face, w) = closest_on_triangle(vec3(0.25, 0.25, 0.7), a, b, c)
+    assert((face - vec3(0.25, 0.25, 0.0)).length < 0.00001 && (w.x + w.y + w.z - 1.0).abs() < 0.00001, "above the face: {face.x} {face.y} {face.z}")
+    let (edge, _) = closest_on_triangle(vec3(0.5, -0.4, 0.2), a, b, c)
+    assert((edge - vec3(0.5, 0.0, 0.0)).length < 0.00001, "past the edge ab: {edge.x} {edge.y} {edge.z}")
+    let (corner, cw) = closest_on_triangle(vec3(1.5, -0.5, 0.0), a, b, c)
+    assert((corner - b).length < 0.00001 && (cw.y - 1.0).abs() < 0.00001, "past the corner b: {corner.x} {corner.y}")
+    let (slant, _) = closest_on_triangle(vec3(1.0, 1.0, 0.0), a, b, c)
+    assert((slant - vec3(0.5, 0.5, 0.0)).length < 0.00001, "past the edge bc: {slant.x} {slant.y}")
+}
+
+/// The triangles of a box from `low` to `high`, each facing out.
+fn box_mesh(low: Vec3, high: Vec3) -> Surface {
+    let mut positions: List<Vec3> = List::empty()
+    for i in 0..8 { positions.push(vec3(if i % 2 == 0 { low.x } else { high.x }, if (i / 2) % 2 == 0 { low.y } else { high.y }, if i / 4 == 0 { low.z } else { high.z })) }
+    let quads = [[0, 1, 3, 2], [4, 6, 7, 5], [0, 4, 5, 1], [2, 3, 7, 6], [0, 2, 6, 4], [1, 5, 7, 3]]
+    let middle = (low + high) * 0.5
+    let mut indices: List<u32> = List::empty()
+    for q in quads {
+        for tri in [[q[0], q[1], q[2]], [q[0], q[2], q[3]]] {
+            let pa = positions.get(tri[0]) else continue
+            let pb = positions.get(tri[1]) else continue
+            let pc = positions.get(tri[2]) else continue
+            let out = (*pb - *pa).cross(*pc - *pa).dot(*pa - middle) > 0.0
+            if out { for k in [tri[0], tri[1], tri[2]] { indices.push(k as u32) } } else { for k in [tri[0], tri[2], tri[1]] { indices.push(k as u32) } }
+        }
+    }
+    Surface::new(positions, indices)
+}
+
+/// A floor of two triangles 4 metres across at height `y`, facing up.
+fn floor_corners(y: f32, x: f32) -> List<Vec3> {
+    let mut positions: List<Vec3> = List::empty()
+    positions.push(vec3(x - 2.0, y, -2.0))
+    positions.push(vec3(x + 2.0, y, -2.0))
+    positions.push(vec3(x + 2.0, y, 2.0))
+    positions.push(vec3(x - 2.0, y, 2.0))
+    positions
+}
+
+fn floor_mesh() -> Surface {
+    let mut indices: List<u32> = List::empty()
+    for i in [0, 2, 1, 0, 3, 2] { indices.push(i) }
+    Surface::new(floor_corners(0.0, 0.0), indices)
+}
+
+/// A sheet lying flat at height `y`, a metre across, 9 vertices a side.
+fn lying(y: f32) -> Cloth {
+    let made = sheet(9, 1.0, vec3(-0.5, y, -0.5), vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0))
+    Cloth::new(made[0], &made[1], Material::cotton())
+}
+
+@test
+fn a_sheet_dropped_on_a_box_of_triangles_rests_on_its_lid_and_hangs_down_its_sides() {
+    let made = sheet(13, 1.2, vec3(-0.6, 0.3, -0.6), vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0))
+    let mut cloth = Cloth::new(made[0], &made[1], Material::cotton())
+    // It stands still: a surface that has never been moved hasn't moved.
+    let obstacles = Obstacles::surface(box_mesh(vec3(-0.3, -1.0, -0.3), vec3(0.3, 0.0, 0.3)))
+    for _ in 0..90 { cloth.step(1.0 / 60.0, vec3(0.0, -9.81, 0.0), 10, &obstacles) }
+    for p in &cloth.positions {
+        let inside = p.x > -0.299 && p.x < 0.299 && p.z > -0.299 && p.z < 0.299 && p.y < -0.001 && p.y > -0.999
+        assert(!inside, "a vertex is inside the box: {p.x} {p.y} {p.z}")
+    }
+    let middle = cloth.positions.get(84) else @fail("no vertex")
+    let corner = cloth.positions.get(0) else @fail("no vertex")
+    assert(middle.y > 0.0 && middle.y < 0.01, "the middle on the lid: {middle.y}")
+    assert(corner.y < -0.05, "a corner hangs down a side: {corner.y}")
+}
+
+@test
+fn a_floor_of_triangles_that_rises_carries_the_cloth_on_it_and_never_goes_through_it() {
+    let mut cloth = lying(0.004)
+    let mut obstacles = Obstacles::surface(floor_mesh())
+    for s in 0..60 {
+        let height = 0.5 * (s + 1) as f32 / 30.0
+        let floor = obstacles.surfaces.get_mut(0) else @fail("no surface")
+        floor.move_to(floor_corners(height.min(0.5), 0.0))
+        cloth.step(1.0 / 60.0, vec3(0.0, -9.81, 0.0), 10, &obstacles)
+        for p in &cloth.positions { assert(p.y >= height.min(0.5) - 0.0001, "step {s}: through the floor at {height}: {p.y}") }
+    }
+    let middle = cloth.positions.get(40) else @fail("no vertex")
+    assert(middle.y > 0.5 && middle.y < 0.51, "on the floor half a metre up: {middle.y}")
+}
+
+@test
+fn a_floor_of_triangles_that_slides_drags_the_cloth_along_by_its_friction() {
+    let mut cloth = lying(0.004)
+    let mut obstacles = Obstacles::surface(floor_mesh())
+    // Settled on it first.
+    for _ in 0..30 {
+        let floor = obstacles.surfaces.get_mut(0) else @fail("no surface")
+        floor.move_to(floor_corners(0.0, 0.0))
+        cloth.step(1.0 / 60.0, vec3(0.0, -9.81, 0.0), 10, &obstacles)
+    }
+    // Then a second of the floor going a metre a second along x: friction of half its weight takes the cloth up to that speed in a fifth of a second.
+    for s in 0..60 {
+        let floor = obstacles.surfaces.get_mut(0) else @fail("no surface")
+        floor.move_to(floor_corners(0.0, (s + 1) as f32 / 60.0))
+        cloth.step(1.0 / 60.0, vec3(0.0, -9.81, 0.0), 10, &obstacles)
+    }
+    let middle = cloth.positions.get(40) else @fail("no vertex")
+    assert(middle.x > 0.7, "dragged along with it: {middle.x}")
+    assert(middle.y > 0.0 && middle.y < 0.01, "and still on it: {middle.y}")
 }

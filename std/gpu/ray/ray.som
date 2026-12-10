@@ -127,6 +127,9 @@ impl Bounds {
     /// Holding `other` as well.
     pub fn join(&self, other: Bounds) -> Bounds = Bounds { low: .low.min(other.low), high: .high.max(other.high) };
 
+    /// How far `p` is from the box: 0 inside it.
+    pub fn distance(&self, p: Vec3) -> f32 = (.low - p).max(p - .high).max(vec3(0.0)).length;
+
     pub prop centre: Vec3 = (.low + .high) * 0.5;
 
     /// The area of its sides: how likely a ray passing by is to go through it.
@@ -319,6 +322,32 @@ impl Tree {
     /// item's box is split: each item is in one leaf.
     pub fn build_within(boxes: &[Bounds], depth: usize) -> Tree = Tree::built(boxes, depth, false);
 
+    /// Its boxes made again round `boxes`, the items' boxes as they are now, keeping how it is split: for a mesh whose corners move but stay joined as they were, a skin, which is cheaper to fit again
+    /// each frame than to build. The splits were chosen for where the items were, so a tree refitted far from that is walked more slowly. Each leaf takes its items' whole boxes, split by the build or not.
+    pub fn refit(&mut self, boxes: &[Bounds]) {
+        // A branch's boxes come after it: from the last node back, each is fitted after what it holds.
+        let mut i = .nodes.len;
+        while i > 0 {
+            i -= 1;
+            let node = *(.nodes.get(i) else continue);
+            let mut around = Bounds::empty();
+            if node.is_leaf {
+                for k in node.start..node.start + node.count {
+                    let item = *(.order.get(k as usize) else continue);
+                    let b = boxes.get(item as usize) else continue;
+                    around = around.join(b);
+                }
+            } else {
+                let left = *(.nodes.get(node.start as usize) else continue);
+                let right = *(.nodes.get(node.start as usize + 1) else continue);
+                around = left.bounds.join(right.bounds);
+            }
+            let fitted = .nodes.get_mut(i) else continue;
+            fitted.low = around.low;
+            fitted.high = around.high;
+        }
+    }
+
     fn built(boxes: &[Bounds], depth: usize, splits: bool) -> Tree {
         // Leaves big enough that halving the items fits within the depth, however the best
         // splits go: `LEAF`, unless there are too many for that.
@@ -489,6 +518,17 @@ impl Tree {
         })
     }
 
+    /// The item nearest to `point` within `reach`, and how far it is: `distance` says how far an item is, given the item and how far the nearest so far is, if it's nearer than that.
+    pub fn near<F: fn(u32, f32) -> f32?>(&self, point: Vec3, reach: f32, distance: F) -> (u32, f32)? {
+        let deep: Stack<DEPTH> = Stack {};
+        let found = nearest(self, 0, point, reach, deep, (tree, i, within) => {
+            let item = tree.item(i) else return none;
+            distance(item, within)
+        }) else return none;
+        let item = self.item(found[0]) else return none;
+        (item, found[1])
+    }
+
     /// Whether `ray` meets any item at all: `meets` says whether it meets an item.
     pub fn any<F: fn(u32) -> bool>(&self, ray: Ray, meets: F) -> bool {
         let deep: Stack<DEPTH> = Stack {};
@@ -651,6 +691,64 @@ pub fn any<S: Nodes, F: fn(&S, u32) -> bool, N: usize>(tree: &S, root: u32, ray:
         node = tree.node(at) else break;
     }
     false
+}
+
+/// The item nearest to `point` within `reach` in the tree whose box around everything is node `root`, and how far it is: `distance` says how far an item is from the point, given the tree, the item's place
+/// in its order (`tree.item(i)` is the item) and how far the nearest so far is, if it's nearer than that. What a cloth's vertex is held out of a body by, and what isn't a ray, so a GPU that traces rays
+/// itself doesn't walk it for us. Goes into the nearer of each two boxes first, and skips any box further than the nearest so far.
+pub fn nearest<S: Nodes, F: fn(&S, u32, f32) -> f32?, N: usize>(tree: &S, root: u32, point: Vec3, reach: f32, size: Stack<N>, distance: F) -> (u32, f32)? {
+    let mut node = tree.node(root) else return none;
+    if node.low.x > node.high.x || node.bounds.distance(point) > reach { return none; }
+    let mut best: (u32, f32)? = none;
+    let mut within = reach;
+    let mut stack: [u32; N] = [0; N];
+    let mut waiting: usize = 0;
+    loop {
+        if node.is_leaf {
+            for i in node.start..node.start + node.count {
+                let d = distance(tree, i, within);
+                if d {
+                    within = d;
+                    best = (i, d);
+                }
+            }
+        } else {
+            let first = node.start;
+            let second = node.start + 1;
+            let left = tree.node(first) else break;
+            let right = tree.node(second) else break;
+            let a = left.bounds.distance(point);
+            let b = right.bounds.distance(point);
+            let into_a = a <= within;
+            let into_b = b <= within;
+            if into_a && into_b {
+                let further = if a <= b { second } else { first };
+                if waiting < stack.len {
+                    stack[waiting] = further;
+                    waiting += 1;
+                }
+                node = if a <= b { left } else { right };
+                continue;
+            }
+            if into_a { node = left; continue; }
+            if into_b { node = right; continue; }
+        }
+        // The next box put off that's still nearer than the nearest so far.
+        let mut found = false;
+        while waiting > 0 {
+            waiting -= 1;
+            if waiting < stack.len {
+                let next = tree.node(stack[waiting]) else break;
+                if next.bounds.distance(point) <= within {
+                    node = next;
+                    found = true;
+                    break;
+                }
+            }
+        }
+        if !found { break; }
+    }
+    best
 }
 
 /// Whether `ray` goes into `root`, the box around a whole tree. An empty one, from `FAR` down to

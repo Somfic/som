@@ -47,7 +47,7 @@ trunk and upper arms), pushed out along their normals by a centimetre. It needs 
 replaces it later. The renderer draws it as one more skinned mesh of the character (`Character::wear`), so it
 follows the ragdoll's pose as the body does.
 
-## 2. VBD on the CPU (done, but for the body)
+## 2. VBD on the CPU (done)
 
 `cloth::Cloth` (`vbd.som`): a Newton step of each vertex in turn, on the CPU, the reference the GPU kernels are
 checked against. What it took:
@@ -56,7 +56,9 @@ checked against. What it took:
   across each edge two triangles share for bending, a penalty contact within the cloth's thickness. Each block
   is made positive definite, so every move goes downhill; a test checks every force and Hessian against finite
   differences.
-- **Friction**, lagged as IPC's and VBD's: without it a sheet slides off a ball.
+- **Friction** on velocities after the solve, Coulomb's, as position-based cloth has it: without friction a sheet slides
+  off a ball. VBD's, a force in the solve, was passed along a stiff cloth a vertex a sweep, and a floor sliding at
+  1 m/s moved a sheet on it 2 cm in a second (8 cm at 1/300 s steps), where on its velocity the sheet moves as one.
 - **A hard projection** out of what it lies on after every move, as NeDO's DAT is: the penalty alone let a sheet
   pulled tight over a ball sink 2 cm into it.
 - **VBD's adaptive start**, a step begun from where gravity took each vertex the step before: from the inertial
@@ -66,9 +68,11 @@ checked against. What it took:
 - **Anchors**: a vertex tied to a target with slack, a spring past it and a hard limit (a waistband that shifts
   and never falls off); a pin is one with no limit. The spring wants to be about as stiff as the cloth: one of
   50 N/m on cloth of 2000 never converged.
-
-Still to do: the body as a moving mesh of triangles to collide with (vertex against triangle, the triangles
-skinned each step), in place of the planes and balls the tests use.
+- **The body** as a `Surface`, triangles moved each step: each vertex is held out of the one nearest it, found once a
+  step through the standard library's tree of boxes (`ray::Tree`, built once and refitted, its `nearest` walk the
+  same on the GPU), as a plane that moves with it. Vertex against triangle only: a body's edges against the
+  cloth's (fingers between cloth vertices) are still to do. Hardware ray tracing can't find what is nearest, but
+  can find whether a vertex crossed the body between two steps, a ray from where it was to where it is.
 
 ## 3. VBD on the GPU
 

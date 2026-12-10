@@ -38,6 +38,34 @@ pub enum Collider {
     Sphere { centre: Vec3, radius: f32 },
 }
 
+/// Everything a cloth lies on and can't pass: shapes (`Collider`) and moving surfaces (a body's skin, `Surface`).
+pub struct Obstacles {
+    pub shapes: List<Collider>,
+    pub surfaces: List<Surface>,
+}
+
+impl Obstacles {
+    /// Nothing at all.
+    pub fn nothing() -> Obstacles = Obstacles { shapes: List::empty(), surfaces: List::empty() };
+
+    /// Just `shape`.
+    pub fn shape(shape: Collider) -> Obstacles {
+        let mut shapes: List<Collider> = List::empty()
+        shapes.push(shape)
+        Obstacles { shapes, surfaces: List::empty() }
+    }
+
+    /// Just `surface`.
+    pub fn surface(surface: Surface) -> Obstacles {
+        let mut surfaces: List<Surface> = List::empty()
+        surfaces.push(surface)
+        Obstacles { shapes: List::empty(), surfaces }
+    }
+}
+
+/// How far past where a vertex could get to this step its nearest surface is looked for, in metres, beyond the cloth's thickness: a surface that close is held to as it moves during the sweeps.
+@const REACH_MARGIN: f32 = 0.01
+
 /// A triangle of a cloth: its vertices, how big it is at rest, in square metres, and the inverse of its rest shape (`Dm^-1`, in a frame of its own across it), row by row: what turns where its corners are into how far it is
 /// stretched (`F = [x1 - x0, x2 - x0] Dm^-1`).
 @Copy
@@ -204,8 +232,10 @@ impl Cloth {
     pub prop vertices: usize = self.positions.len;
     pub prop triangle_count: usize = self.triangles.len;
 
-    /// The cloth `dt` seconds on, pulled by `gravity`, lying on what `colliders` are: `iterations` sweeps of block descent over the vertices.
-    pub fn step(&mut self, dt: f32, gravity: Vec3, iterations: usize, colliders: &List<Collider>) {
+    /// The cloth `dt` seconds on, pulled by `gravity`, lying on `obstacles`: `iterations` sweeps of block descent over the vertices. A surface is held to by the triangle of it nearest each vertex where the step starts.
+    /// The surfaces are to have been moved for this step (`Surface::move_to`).
+    pub fn step(&mut self, dt: f32, gravity: Vec3, iterations: usize, obstacles: &Obstacles) {
+        let colliders = &obstacles.shapes
         if dt <= 0.0 { return }
         let count = self.positions.len
         // Where each vertex would go with nothing on it, which its mass pulls it to; where it was; and where it starts: on by its velocity, and by as much of gravity's pull as it fell by the step before (VBD's
@@ -232,23 +262,24 @@ impl Cloth {
             let fell = ((*v - *last).dot(down) / dt).clamp(0.0, pull)
             start.push(*x + *v * dt + down * (fell * dt * dt))
         }
+        let touches = touching(&obstacles.surfaces, &start, &was, self.material.thickness)
         for i in 0..count {
             let y = start.get(i) else break
             let x = self.positions.get_mut(i) else break
             *x = *y
             self.keep_within(i)
-            self.keep_out(i, colliders)
+            self.keep_out(i, colliders, &touches)
         }
         for _ in 0..iterations {
             for i in 0..count {
                 if self.pinned_to(i) { continue }
-                let (force, hessian) = self.vertex_force(i, &inertial, &was, dt, colliders)
+                let (force, hessian) = self.vertex_force(i, &inertial, &was, dt, colliders, &touches)
                 if hessian.determinant().abs() <= LEAST_DETERMINANT { continue }
                 let inverse = hessian.inverse() else continue
                 let x = self.positions.get_mut(i) else break
                 *x = *x + inverse * force
                 self.keep_within(i)
-                self.keep_out(i, colliders)
+                self.keep_out(i, colliders, &touches)
             }
         }
         let keep = (1.0 - self.material.damping * dt).clamp(0.0, 1.0)
@@ -260,6 +291,21 @@ impl Cloth {
             *last = *v
             let v = self.velocities.get_mut(i) else break
             *v = (*x - *before) / dt * keep
+        }
+        // Friction, against what each vertex lies on and how that moved.
+        for i in 0..count {
+            if self.pinned_to(i) { continue }
+            let x = *(self.positions.get(i) else break)
+            let m = *(self.masses.get(i) else break)
+            let mut v = *(self.velocities.get(i) else break)
+            for c in colliders { v = rub(v, x, vec3(0.0, 0.0, 0.0), c, &self.material, m, dt) }
+            let touch = touches.get(i)
+            if touch {
+                let t = *touch
+                if t { v = rub(v, x, t.moved / dt, Collider::Plane { point: t.point, normal: t.normal }, &self.material, m, dt) }
+            }
+            let slot = self.velocities.get_mut(i) else break
+            *slot = v
         }
         // What the anchors moved by is spent.
         for m in 0..self.anchor_moved.len {
@@ -276,12 +322,16 @@ impl Cloth {
     }
 
     /// Puts vertex `i` back on the surface of what `colliders` are, if it has gone into one: the contact pushes it within the cloth's thickness of a surface, and this is what keeps it from ever being inside.
-    fn keep_out(&mut self, i: usize, colliders: &List<Collider>) {
+    fn keep_out(&mut self, i: usize, colliders: &List<Collider>, touches: &List<Touch?>) {
         let x = self.positions.get_mut(i) else return
         for c in colliders {
             let found = into(*x, c, 0.0)
             if found[0] > 0.0 { *x = *x + found[1] * found[0] }
         }
+        let touch = touches.get(i) else return
+        let t = *touch else return
+        let found = into(*x, Collider::Plane { point: t.point, normal: t.normal }, 0.0)
+        if found[0] > 0.0 { *x = *x + found[1] * found[0] }
     }
 
     /// Puts vertex `i` back within its anchor's limit, if it has gone past it.
@@ -294,7 +344,7 @@ impl Cloth {
     }
 
     /// The force on vertex `i` where the cloth is now, and the Hessian of the energy at it, when its mass pulls it to `inertial` over a step of `dt`: what a block descent moves it by.
-    mod fn vertex_force(&self, i: usize, inertial: &List<Vec3>, was: &List<Vec3>, dt: f32, colliders: &List<Collider>) -> (Vec3, Mat3) {
+    mod fn vertex_force(&self, i: usize, inertial: &List<Vec3>, was: &List<Vec3>, dt: f32, colliders: &List<Collider>, touches: &List<Touch?>) -> (Vec3, Mat3) {
         let one: Mat3 = Matrix::identity()
         let x = self.positions.get(i) else return (vec3(0.0, 0.0, 0.0), one)
         let y = inertial.get(i) else return (vec3(0.0, 0.0, 0.0), one)
@@ -350,9 +400,19 @@ impl Cloth {
         force = force + (*y - *x) * pull
         hessian = hessian + one * pull
         for c in colliders {
-            let (g, h) = contact(*x, *x - *before, c, &self.material, dt)
+            let (g, h) = contact(*x, c, &self.material)
             force = force - g
             hessian = hessian + h
+        }
+        // The surface it touches, as a plane for the step.
+        let touch = touches.get(i)
+        if touch {
+            let t = *touch
+            if t {
+                let (g, h) = contact(*x, Collider::Plane { point: t.point, normal: t.normal }, &self.material)
+                force = force - g
+                hessian = hessian + h
+            }
         }
         (force, hessian)
     }
@@ -490,25 +550,55 @@ fn into(x: Vec3, collider: Collider, thickness: f32) -> (f32, Vec3) {
 
 fn depth(x: Vec3, collider: Collider, thickness: f32) -> f32 = into(x, collider, thickness)[0];
 
-/// How slowly, in metres a second, a vertex slides before friction holds it as hard as it can: below it friction grows with how far it slid, so it has a Hessian a block descent can step by.
-@const SLIP: f32 = 0.01
-
-/// The gradient at `x` of `collider`'s contact, and its Hessian block, for a vertex that has moved `moved` this step of `dt`: `material.contact / 2` times the square of how far it is in, and friction against how far it slid along
-/// the surface, at most `material.friction` times how hard the surface pushes (lagged, as IPC's and VBD's is: the push is taken as it is now). None when it isn't in.
-fn contact(x: Vec3, moved: Vec3, collider: Collider, material: &Material, dt: f32) -> (Vec3, Mat3) {
+/// The gradient at `x` of `collider`'s contact, `material.contact / 2` times the square of how far it is into the cloth's thickness of it, and its Hessian block: none when it isn't in. Friction is no part of it (`rub`).
+fn contact(x: Vec3, collider: Collider, material: &Material) -> (Vec3, Mat3) {
     let found = into(x, collider, material.thickness)
     let d = found[0]
     let out = found[1]
     if d <= 0.0 { return (vec3(0.0, 0.0, 0.0), Mat3::zero()) }
-    let push = material.contact * d
-    let mut gradient = out * -push
-    let mut hessian = Mat3::outer(out, out) * material.contact
-    // Friction: against the slide along the surface, as hard as `friction * push` once it slides faster than `SLIP`.
-    let slid = moved - out * moved.dot(out)
-    let most = SLIP * dt
-    let scale = material.friction * push / slid.length.max(most)
-    let one: Mat3 = Matrix::identity()
-    gradient = gradient + slid * scale
-    hessian = hessian + (one - Mat3::outer(out, out)) * scale
-    return (gradient, hessian)
+    return (out * -(material.contact * d), Mat3::outer(out, out) * material.contact)
+}
+
+/// `velocity` of a vertex of `mass` in `collider`'s contact at `x`, as friction leaves it over a step of `dt`: its slide along the surface against the surface's own `surface` velocity slowed by as much as `friction` times how hard
+/// the surface pushes gives over the step, and stopped if that is all of it (Coulomb's, on velocities, as position-based cloth has it). A force of friction in the solve is passed along a stiff cloth by its sweeps a
+/// vertex at a time, and a sheet on a floor that slides is hardly moved by it: on its velocity, the whole sheet is.
+fn rub(velocity: Vec3, x: Vec3, surface: Vec3, collider: Collider, material: &Material, mass: f32, dt: f32) -> Vec3 {
+    let found = into(x, collider, material.thickness)
+    let d = found[0]
+    let out = found[1]
+    if d <= 0.0 || mass <= 0.0 { return velocity }
+    let relative = velocity - surface
+    let across = out * relative.dot(out)
+    let slide = relative - across
+    let speed = slide.length
+    let most = material.friction * material.contact * d * dt / mass
+    if speed <= most { return surface + across }
+    surface + across + slide * (1.0 - most / speed)
+}
+
+/// For each vertex starting a step at `start` from `was`, the nearest point of `surfaces` it could reach this step, within the cloth's `thickness`: as far as the furthest vertex moves, and `REACH_MARGIN` more.
+fn touching(surfaces: &List<Surface>, start: &List<Vec3>, was: &List<Vec3>, thickness: f32) -> List<Touch?> {
+    let mut furthest: f32 = 0.0
+    for i in 0..start.len {
+        let s = start.get(i) else break
+        let w = was.get(i) else break
+        furthest = furthest.max((*s - *w).length)
+    }
+    let reach = thickness + furthest + REACH_MARGIN
+    let mut out: List<Touch?> = List::with_capacity(start.len)
+    for _ in 0..start.len { out.push(none) }
+    for surface in surfaces {
+        let found = surface.nearest(start, reach)
+        for i in 0..found.len {
+            let touch = found.get(i) else break
+            let t = *touch else continue
+            let p = start.get(i) else break
+            let slot = out.get_mut(i) else break
+            let mut nearer = true
+            let had = *slot
+            if had { nearer = (*p - t.point).length < (*p - had.point).length }
+            if nearer { *slot = t }
+        }
+    }
+    out
 }
