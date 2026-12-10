@@ -37,6 +37,13 @@ fn part_names() -> Parts {
         "hips", "spine1", "spine2", "spine3", "neck", "head",
     ]
     for i in 0..20 { names.add(Share::share(&spine_names[i]), Share::share(&spine_parts[i])) }
+    // The middle of the face.
+    names.add(string::from("b__Jaw__"), string::from("face.jaw"))
+    names.add(string::from("head jaw"), string::from("face.jaw"))
+    names.add(string::from("b__UpLip__"), string::from("face.uplip"))
+    names.add(string::from("head lip upper middle"), string::from("face.uplip"))
+    names.add(string::from("b__LoLip__"), string::from("face.lolip"))
+    names.add(string::from("head lip lower middle"), string::from("face.lolip"))
     let sides: [string; 2] = ["l", "r"]
     let longs: [string; 2] = ["left", "right"]
     let mixeds: [string; 2] = ["Left", "Right"]
@@ -70,6 +77,27 @@ fn part_names() -> Parts {
         names.add("{mixed}Leg", "calf.{side}")
         names.add("{mixed}Foot", "foot.{side}")
         names.add("{mixed}ToeBase", "toe.{side}")
+        // The face: what moves a person's eyes, lids, brows, mouth and cheeks, which is mostly where the bones are from the head (and the eyes and jaw turn). The Sims 4 rig names them as it does the body, XNALara's as `head ...`.
+        names.add("b__{short}_Eye__", "face.eye.{side}")
+        names.add("head eyeball {long}", "face.eye.{side}")
+        names.add("b__{short}_UpLid__", "face.uplid.{side}")
+        names.add("head eyelid {long} upper", "face.uplid.{side}")
+        names.add("b__{short}_LoLid__", "face.lolid.{side}")
+        names.add("head eyelid {long} lower", "face.lolid.{side}")
+        names.add("b__{short}_InBrow__", "face.brow1.{side}")
+        names.add("head eyebrow {long} 1", "face.brow1.{side}")
+        names.add("b__{short}_MidBrow__", "face.brow2.{side}")
+        names.add("head eyebrow {long} 2", "face.brow2.{side}")
+        names.add("b__{short}_Mouth__", "face.corner.{side}")
+        names.add("head lip {long} corner", "face.corner.{side}")
+        names.add("b__{short}_UpLip__", "face.uplip.{side}")
+        names.add("head lip upper {long}", "face.uplip.{side}")
+        names.add("b__{short}_LoLip__", "face.lolip.{side}")
+        names.add("head lip lower {long}", "face.lolip.{side}")
+        names.add("b__{short}_Cheek__", "face.cheek.{side}")
+        names.add("head cheek {long} middle", "face.cheek.{side}")
+        names.add("b__{short}_Squint__", "face.squint.{side}")
+        names.add("head cheek {long} upper", "face.squint.{side}")
     }
     names
 }
@@ -219,6 +247,15 @@ impl Clip {
             let slot = from.get_mut(*j) else continue
             *slot = *i as i32
         }
+        // Which of the skeleton's joints are the face's, which are moved by where the rig's bone is from its parent as well as by how it turns.
+        let mut soft: List<bool> = List::with_capacity(skeleton.count)
+        for _ in 0..skeleton.count { soft.push(false) }
+        for k in 0..map.target.len {
+            let j = map.target.get(k) else continue
+            let part = map.parts.get(k) else continue
+            let slot = soft.get_mut(*j) else continue
+            *slot = part.starts_with(&"face.")
+        }
         let track_of = tracks_of(motion, rest)
         let mut turn_at: List<usize> = List::with_capacity(rest.names.len)
         let mut move_at: List<usize> = List::with_capacity(rest.names.len)
@@ -233,6 +270,7 @@ impl Clip {
             let time = f as f32 / FPS
             // Where the rig's joints are at this time.
             let mut source: List<Transform> = List::with_capacity(rest.names.len)
+            let mut source_local: List<Transform> = List::with_capacity(rest.names.len)
             for i in 0..rest.names.len {
                 let base = rest.locals.get(i) else fail "joint {i} has no place at rest"
                 let mut local = *base
@@ -244,6 +282,7 @@ impl Clip {
                     let cursor = move_at.get_mut(i) else fail "joint {i} has no cursor"
                     if track.positions.len > 0 { local.position = take::position_at(&track.positions, time, cursor) }
                 }
+                source_local.push(local)
                 let parent = rest.parents.get(i) else fail "joint {i} has no parent"
                 if *parent < 0 {
                     source.push(local)
@@ -274,6 +313,18 @@ impl Clip {
                 if parent >= 0 {
                     let above = world_of(&worlds, parent as usize)?
                     local.rotation = above.rotation.inverse * world_turn
+                    let is_soft = soft.get(j) else fail "joint {j} has no softness"
+                    if *is_soft && source_joint >= 0 {
+                        // A part of the face moves by how far its bone is from where it is at rest in its parent: the way and how far, in the world, carried through the body's frame and size, and then in the skeleton's parent.
+                        let i = source_joint as usize
+                        let from_parent = rest.parents.get(i) else fail "joint {i} has no parent"
+                        if *from_parent >= 0 {
+                            let now = world_of(&source_local, i)?.position
+                            let at_rest = world_of(&rest.locals, i)?.position
+                            let moved = world_of(&source, *from_parent as usize)?.rotation.rotate(now - at_rest)
+                            local.position = bind.position + above.rotation.inverse.rotate(turn.rotate(moved) * size)
+                        }
+                    }
                     if j == hips_target {
                         // Where the hips are: from rest by how far the rig's have gone, in the skeleton's frame and size.
                         let travel = world_of(&source, hips_source)?.position - world_of(&source_rest, hips_source)?.position
