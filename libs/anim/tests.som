@@ -662,3 +662,37 @@ fn a_corner_of_the_mouth_moves_as_far_as_the_takes_does_times_the_size_in_the_bo
     let head_b = end.get(4) else return
     assert(near3(head_a.position, head_b.position), "the head moved")
 }
+
+/// A hand and three fingers' bones, called as `names` have it, in a chain from the wrist.
+fn hand_of(names: [string; 6]) -> (List<string>, List<i32>, List<Transform>) {
+    let parents: [i32; 6] = [-1, 0, 1, 0, 3, 0]
+    let mut out_names: List<string> = List::empty()
+    let mut out_parents: List<i32> = List::empty()
+    let mut locals: List<Transform> = List::empty()
+    for i in 0..6 {
+        out_names.push(text(&names[i]))
+        out_parents.push(parents[i])
+        locals.push(Transform::at(vec3(0.03, 0.0, 0.0)))
+    }
+    (out_names, out_parents, locals)
+}
+
+@test
+fn the_fingers_of_the_two_rigs_are_matched_knuckle_to_knuckle_by_which_finger_they_are() {
+    // The Sims: the hand, an index finger's first two bones, a thumb's first, a little finger's third.
+    let (names, parents, locals) = hand_of(["b__L_Hand__", "b__L_Index0__", "b__L_Index1__", "b__L_Thumb0__", "b__L_Pinky2__", "b__L_Ring_slot"])
+    let rest = take::Rest { names, parents, locals }
+    // XNALara: the wrist, finger 2a and 2b, 1a, 5c, and the extra bone before the little finger's.
+    let (names, parents, locals) = hand_of(["arm left wrist", "arm left finger 2a", "arm left finger 2b", "arm left finger 1a", "arm left finger 5c", "unused l_pinky_00"])
+    let skeleton = Skeleton::from_locals(names, parents, locals)
+    let map = JointMap::humanoid(&rest, &skeleton)
+    // The hand and the five fingers' bones; not the slot, nor the bone with no part.
+    assert(map.parts.len == 5, "{map.parts.len}")
+    let index_source = map.find(&"finger.Index1.l", true) else @fail("no index finger in the rig")
+    let index_target = map.find(&"finger.Index1.l", false) else @fail("no index finger in the skeleton")
+    assert(index_source == 2 && index_target == 2, "{index_source} {index_target}")
+    let thumb = map.find(&"finger.Thumb0.l", false) else @fail("no thumb")
+    assert(thumb == 3, "{thumb}")
+    let little = map.find(&"finger.Pinky2.l", false) else @fail("no little finger")
+    assert(little == 4, "{little}")
+}

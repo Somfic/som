@@ -98,6 +98,15 @@ fn part_names() -> Parts {
         names.add("head cheek {long} middle", "face.cheek.{side}")
         names.add("b__{short}_Squint__", "face.squint.{side}")
         names.add("head cheek {long} upper", "face.squint.{side}")
+        // The fingers, each of three bones from its knuckle: the Sims 4 rig calls them `Thumb0` to `Pinky2`, XNALara's `finger 1a` to `5c` (1 the thumb, 5 the little finger; what it calls `l_pinky_00` and the extra bone before the knuckle is left to turn with the hand).
+        let fingers: [string; 5] = ["Thumb", "Index", "Mid", "Ring", "Pinky"]
+        let letters: [string; 3] = ["a", "b", "c"]
+        for f in 0..5 {
+            for k in 0..3 {
+                names.add("b__{short}_{fingers[f]}{k}__", "finger.{fingers[f]}{k}.{side}")
+                names.add("arm {long} finger {f + 1}{letters[k]}", "finger.{fingers[f]}{k}.{side}")
+            }
+        }
     }
     names
 }
