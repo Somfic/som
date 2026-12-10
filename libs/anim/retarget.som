@@ -295,3 +295,78 @@ impl Clip {
         Clip { name: Share::share(&motion.name), fps: FPS, frames, joints: skeleton.count, locals }
     }
 }
+
+/// What of a take is played on a skeleton, counted: how many of the bones it turns or moves are matched to a joint of the skeleton, and what the others are, for a panel to say how much of an animation
+/// is seen. The skeleton's own joints that no bone drives turn with what they hang from.
+pub struct Coverage {
+    /// How many bones the take turns or moves.
+    pub bones: usize,
+    /// Of those, how many are a part of the body the skeleton has.
+    pub driven: usize,
+    /// What the others are, by kind (`face`, `fingers`, ...), and how many of each: in two lists, the one's place the other's.
+    pub kinds: List<string>,
+    pub counts: List<usize>,
+    /// How many joints the skeleton has, and how many a bone of the take drives.
+    pub joints: usize,
+    pub moved: usize,
+}
+
+/// What a bone that is no part of the body (`JointMap`) is, by its name: the kinds of what a Sims rig has more than a body.
+fn kind_of(name: &string) -> string {
+    if name.starts_with(&"#") { return string::from("bones no rig names") }
+    if name.contains(&"_slot") || name.contains(&"Target") { return string::from("slots and IK targets") }
+    if name.contains(&"Brow") || name.contains(&"Lid") || name.contains(&"Mouth") || name.contains(&"Lip") || name.contains(&"Cheek") || name.contains(&"Nose") || name.contains(&"Nostril")
+        || name.contains(&"Squint") || name.contains(&"_Eye") || name.contains(&"Jaw") || name.contains(&"Tongue") || name.contains(&"Teeth") || name.contains(&"CAS_") || name.contains(&"Chin") { return string::from("face") }
+    if name.contains(&"Thumb") || name.contains(&"Index") || name.contains(&"_Mid") || name.contains(&"Ring") || name.contains(&"Pinky") { return string::from("fingers") }
+    if name.contains(&"Twist") { return string::from("twists") }
+    if name.contains(&"Breast") || name.contains(&"Butt") || name.contains(&"Belly") { return string::from("soft body") }
+    if name.contains(&"Hair") || name.contains(&"Skirt") || name.contains(&"Cloth") || name.contains(&"Ponytail") { return string::from("hair and clothes") }
+    if name.contains(&"ROOT") { return string::from("the roots") }
+    string::from("other bones")
+}
+
+impl JointMap {
+    /// The names of the take's rig's joints that are a part of the body, which this map has: none if the take has no rig at rest.
+    fn driven_names(&self, motion: &take::Take) -> List<string> {
+        let mut driven: List<string> = List::empty()
+        let rest = &motion.rest else return driven
+        for i in &self.source {
+            let name = rest.names.get(i) else continue
+            driven.push(Share::share(name))
+        }
+        driven
+    }
+}
+
+impl JointMap {
+    /// How much of `motion` is played on `skeleton` by this map: see `Coverage`.
+    pub fn coverage(&self, motion: &take::Take, skeleton: &Skeleton) -> Coverage {
+        let mut report = Coverage { bones: 0, driven: 0, kinds: List::empty(), counts: List::empty(), joints: skeleton.count, moved: self.target.len }
+        let driven = self.driven_names(motion)
+        for track in &motion.tracks {
+            if track.rotations.len == 0 && track.positions.len == 0 { continue }
+            report.bones += 1
+            let mut is_driven = false
+            for d in &driven { if *d == track.joint { is_driven = true } }
+            if is_driven {
+                report.driven += 1
+                continue
+            }
+            let kind = kind_of(&track.joint)
+            let mut found = false
+            for k in 0..report.kinds.len {
+                let name = report.kinds.get(k) else continue
+                if *name == kind {
+                    let count = report.counts.get_mut(k) else continue
+                    *count += 1
+                    found = true
+                }
+            }
+            if !found {
+                report.kinds.push(kind)
+                report.counts.push(1)
+            }
+        }
+        report
+    }
+}

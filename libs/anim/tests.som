@@ -608,3 +608,32 @@ fn a_take_played_on_the_rig_it_was_made_for_turns_each_joint_as_the_take_does() 
         assert(want.dot(got.rotation).abs() > 0.999, "{name}: {want.x} {want.y} {want.z} {want.w} against {got.rotation.x} {got.rotation.y} {got.rotation.z} {got.rotation.w}")
     }
 }
+
+@test
+fn the_coverage_counts_what_is_driven_and_names_what_is_left_out() {
+    let skeleton = target_skeleton()
+    let rest = rig_at_rest()
+    let map = JointMap::humanoid(&rest, &skeleton)
+    let mut motion = take_of(1.0, 0.0)
+    // A bone of the face and two of a hand, each turned, and one with no key at all.
+    for name in ["b__L_Mouth__", "b__L_Index1__", "b__L_Pinky2__", "b__L_Brow__"] {
+        let mut track = take::Track::new(string::from(name), 9)
+        if name != "b__L_Brow__" { track.rotations.push(take::Key { time: 0.0, value: Quat::identity() }) }
+        motion.tracks.push(track)
+    }
+    let report = map.coverage(&motion, &skeleton)
+    // The arm and the hips are driven; the mouth and the two fingers are not; the brow has nothing to play.
+    assert(report.bones == 5 && report.driven == 2, "{report.bones} bones, {report.driven} driven")
+    assert(report.joints == 7 && report.moved == 7, "{report.moved} of {report.joints}")
+    assert(report.kinds.len == 2, "{report.kinds.len} kinds")
+    for k in 0..report.kinds.len {
+        let kind = report.kinds.get(k) else continue
+        let count = report.counts.get(k) else continue
+        if *kind == "face" { assert(*count == 1, "{count} face bones") }
+        if *kind == "fingers" { assert(*count == 2, "{count} fingers") }
+    }
+    // With no rig at rest nothing can be said to be driven.
+    motion.rest = none
+    let bare = map.coverage(&motion, &skeleton)
+    assert(bare.driven == 0, "{bare.driven} driven with no rig")
+}
