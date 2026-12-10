@@ -139,20 +139,41 @@ struct Channel {
     target: u8,
 }
 
-/// The `Take` a `CLIP` resource's `bytes` hold, its bones named by `names`. The clip's outer version is 14, and the body it holds is of version 2: others aren't read.
-pub fn clip(bytes: &[u8], names: &Names) -> take::Take! {
+/// What a clip says of itself before its motion, which a `CLIP` and its header resource (`CLHD`, one for each) both start with: so a package can list its animations without unpacking them.
+pub struct Header {
+    pub name: string,
+    /// The rig it is for: `a0` and `a1` for the two people of a clip for two, `x` for a pose, an object's own name for a prop.
+    pub actor: string,
+    pub seconds: f32,
+}
+
+/// The `Header` in the bytes of a `CLIP` or a `CLHD`.
+pub fn header(bytes: &[u8]) -> Header! {
     let mut r = bytes::Reader::new(bytes)
+    let (seconds, name, actor) = prefix(&mut r)?
+    Header { name, actor, seconds }
+}
+
+/// The start of a clip: its version, its length, and the names of it and of its rig.
+fn prefix(r: &mut bytes::Reader) -> (f32, string, string)! {
     let version = r.read_u32()?
     if version != 14 { fail "a clip of version {version} isn't read: only 14 is" }
     // Its flags.
     r.skip(4)?
-    let outer = r.read_f32()?
+    let seconds = r.read_f32()?
     // Where it starts the actor, a turn and a place, and the hashes of the names its bones, surface and reference are in.
     r.skip(16 + 12 + 16)?
     let name_length = r.read_u32()? as usize
     let name = r.text(name_length)?
     let actor_length = r.read_u32()? as usize
     let actor = r.text(actor_length)?
+    (seconds, name, actor)
+}
+
+/// The `Take` a `CLIP` resource's `bytes` hold, its bones named by `names`. The clip's outer version is 14, and the body it holds is of version 2: others aren't read.
+pub fn clip(bytes: &[u8], names: &Names) -> take::Take! {
+    let mut r = bytes::Reader::new(bytes)
+    let (outer, name, actor) = prefix(&mut r)?
     // Namespaces, the slots of IK targets and events: none of them is what moves a bone.
     let namespaces = r.count(4, "namespaces")?
     for _ in 0..namespaces {

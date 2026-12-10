@@ -1,0 +1,109 @@
+// Animations kept in a file, listed so that one can be picked and read: a `Library` is opened from a file, says what it holds (`listings`: a name, who it is for, how long) without reading any of
+// the motion, and gives the `Take` of one when asked. The file is told by its name, `.package` for what The Sims 4 keeps its animations in (`sims4`); another format is a module of its own and a
+// line in `open`, and everything after a take (`Clip::from_take`) is the same for it.
+//
+// ```
+// let mut library = Library::open("animations.package")?
+// library.learn_rigs("wickedwhims.package")?           // the bones the clips name, and the body they are of
+// for l in &library.listings { println("{l.name} ({l.actor}, {l.seconds} s)") }
+// let take = library.take(3)?
+// let clip = Clip::from_take(&take, &skeleton, &Map::humanoid(&take.rest, &skeleton))?
+// ```
+
+/// One animation of a library, as it is listed.
+pub struct Listing {
+    pub name: string,
+    /// Who it is for, as the file says: `a0` and `a1` are the two people of an animation for two, `x` a pose, anything else the name of what it moves (a bed, a door).
+    pub actor: string,
+    /// What it is called without the actor: the animations that are played together have the same one.
+    pub group: string,
+    pub seconds: f32,
+}
+
+/// The animations of a file.
+pub struct Library {
+    pub path: string,
+    pub listings: List<Listing>,
+    package: dbpf::Package,
+    /// Where each listing's clip is among the package's resources.
+    clips: List<usize>,
+    names: sims4::Names,
+    /// The body the humanoid clips are of, when `learn_rigs` has been given it.
+    body: take::Rest?,
+}
+
+impl Library {
+    /// The animations in the file at `path`, listed: none of their motion is read.
+    pub fn open(path: string) -> Library! {
+        if !path.ends_with(&".package") { fail "{path}: isn't an animation file this reads: only a `.package` of The Sims 4 is" }
+        let package = dbpf::Package::open(Share::share(&path))?
+        let mut listings: List<Listing> = List::empty()
+        let mut clips: List<usize> = List::empty()
+        for h in package.of_kind(dbpf::CLIP_HEADER) {
+            let header_entry = package.entries.get(h) else continue
+            // The clip it says of: the same group and instance.
+            let clip = package.find(dbpf::Key { kind: dbpf::CLIP, group: header_entry.key.group, instance: header_entry.key.instance }) else continue
+            let bytes = package.read(header_entry)?
+            let header = sims4::header(bytes.as_slice()) else e => fail "{path}: {e}"
+            let group = group_of(&header.name, &header.actor)
+            listings.push(Listing { name: header.name, actor: header.actor, group, seconds: header.seconds })
+            clips.push(clip)
+        }
+        Library { path, listings, package, clips, names: sims4::Names::new(), body: none }
+    }
+
+    /// Learns the rigs in the package at `path` (the file of a mod that has them, as an animation file has none): the names of the bones the clips are of, by their hashes, and the largest rig
+    /// with a pelvis as the body the humanoid clips are of, which playing one on another skeleton needs.
+    pub fn learn_rigs(&mut self, path: string) -> ! {
+        let rigs = dbpf::Package::open(Share::share(&path))?
+        let mut most: usize = 0
+        for i in rigs.of_kind(dbpf::RIG) {
+            let entry = rigs.entries.get(i) else continue
+            let bytes = rigs.read(entry)?
+            let rig = sims4::Rig::parse(bytes.as_slice()) else e => fail "{path}: {e}"
+            self.names.add(&rig)
+            let mut human = false
+            for b in &rig.bones { if b.name == "b__Pelvis__" { human = true } }
+            if human && rig.bones.len > most {
+                most = rig.bones.len
+                self.body = rig.rest()
+            }
+        }
+    }
+
+    /// The animation that is listing `i`, with its bones named and, for one of a body, the body at rest.
+    pub fn take(&self, i: usize) -> take::Take! {
+        let at = self.clips.get(i) else fail "the library has no animation {i}: it has {self.clips.len}"
+        let entry = self.package.entries.get(*at) else fail "the library's animation {i} isn't in its package"
+        let bytes = self.package.read(entry)?
+        let mut found = sims4::clip(bytes.as_slice(), &self.names) else e => fail "{self.path}: {e}"
+        let mut human = false
+        for t in &found.tracks { if t.joint == "b__Pelvis__" { human = true } }
+        if human {
+            let body = &self.body else return found
+            found.rest = body.copy()
+        }
+        found
+    }
+
+    /// The listings that are played with listing `i` (all those with its group, itself included): the two people of an animation for two.
+    pub fn together_with(&self, i: usize) -> List<usize> {
+        let mut found: List<usize> = List::empty()
+        let this = self.listings.get(i) else return found
+        for j in 0..self.listings.len {
+            let other = self.listings.get(j) else continue
+            if other.group == this.group { found.push(j) }
+        }
+        found
+    }
+}
+
+/// `name` without the `_` and the actor that ends it, which the animations of one thing all share: `shower_a0` and `shower_a1` are `shower`.
+fn group_of(name: &string, actor: &string) -> string {
+    let suffix = "_{actor}"
+    if name.ends_with(&suffix) {
+        let cut = name.slice(0, name.len - suffix.len) else return Share::share(name)
+        return cut
+    }
+    Share::share(name)
+}

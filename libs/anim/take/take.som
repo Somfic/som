@@ -20,6 +20,19 @@ pub struct Track {
     pub scales: List<Key<f32>>,
 }
 
+impl Rest {
+    /// Another the same as this: for a take that keeps its own.
+    pub fn copy(&self) -> Rest {
+        let mut names: List<string> = List::with_capacity(self.names.len)
+        for n in &self.names { names.push(Share::share(n)) }
+        let mut parents: List<i32> = List::with_capacity(self.parents.len)
+        for p in &self.parents { parents.push(p) }
+        let mut locals: List<Transform> = List::with_capacity(self.locals.len)
+        for l in &self.locals { locals.push(l) }
+        Rest { names, parents, locals }
+    }
+}
+
 impl Track {
     pub fn new(joint: string, hash: u32) -> Track = Track { joint, hash, rotations: List::empty(), positions: List::empty(), scales: List::empty() };
 }

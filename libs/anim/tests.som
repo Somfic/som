@@ -1,5 +1,7 @@
 // `som test libs/anim` runs these: a skeleton's places from a pose, the palette, and a clip sampled.
 
+use som::io
+
 fn near(a: f32, b: f32) -> bool = (a - b).abs() < 0.0001
 
 fn near3(a: Vec3, b: Vec3) -> bool = near(a.x, b.x) && near(a.y, b.y) && near(a.z, b.z)
@@ -518,5 +520,85 @@ fn a_take_without_its_rig_at_rest_or_a_skeleton_with_no_body_is_refused() {
     match Clip::from_take(&take_of(0.0, 0.0), &nothing, &none_matched) {
         fail e => { let m = "{e}"; assert(m.contains(&"no part of a body"), "message: {m}") }
         _ => @fail("a skeleton with no body played")
+    }
+}
+
+// The library of a real package, where it has been put (`example/level/sims/`).
+
+fn sims_library() -> Library? {
+    let clips: string = "example/level/sims/animations.package"
+    let rigs: string = "example/level/sims/wickedwhims.package"
+    if !io::File::exists(Share::share(&clips)) || !io::File::exists(Share::share(&rigs)) { return none }
+    let mut library = Library::open(clips) else e => @fail("{e}")
+    library.learn_rigs(rigs) else e => @fail("{e}")
+    library
+}
+
+@test
+fn a_library_lists_its_animations_and_the_ones_played_together() {
+    let library = sims_library() else return
+    assert(library.listings.len == 344, "{library.listings.len}")
+    let mut first: usize = library.listings.len
+    for i in 0..library.listings.len {
+        let l = library.listings.get(i) else continue
+        if l.actor == "a0" && l.seconds > 1.0 { first = i; break }
+    }
+    assert(first < library.listings.len, "no animation for a person")
+    let together = library.together_with(first)
+    assert(together.len >= 2, "{together.len}")
+    let mut people: List<string> = List::empty()
+    for j in together {
+        let l = library.listings.get(j) else continue
+        people.push(Share::share(&l.actor))
+    }
+    let mut has_a1 = false
+    for p in &people { if *p == "a1" { has_a1 = true } }
+    assert(has_a1, "no partner for the first person")
+}
+
+@test
+fn a_take_is_of_named_bones_with_the_body_at_rest() {
+    let library = sims_library() else return
+    let mut person: usize = library.listings.len
+    for i in 0..library.listings.len {
+        let l = library.listings.get(i) else continue
+        if l.actor == "a0" { person = i; break }
+    }
+    let found = library.take(person) else e => @fail("{e}")
+    let has_body = &found.rest else @fail("a person's take has no body at rest")
+    assert(has_body.names.len > 100, "{has_body.names.len}")
+    let pelvis = found.track(&string::from("b__Pelvis__")) else @fail("no pelvis")
+    assert(pelvis.rotations.len > 1, "{pelvis.rotations.len}")
+    // Not a name, but a number, for what no rig has: none of a person's bones.
+    let mut nameless = 0
+    for t in &found.tracks { if t.joint.starts_with(&"#") { nameless += 1 } }
+    assert(nameless * 4 < found.tracks.len, "{nameless} of {found.tracks.len} bones have no name")
+}
+
+@test
+fn a_take_played_on_the_rig_it_was_made_for_turns_each_joint_as_the_take_does() {
+    let library = sims_library() else return
+    let mut person: usize = library.listings.len
+    for i in 0..library.listings.len {
+        let l = library.listings.get(i) else continue
+        if l.actor == "a0" && l.seconds > 3.0 { person = i; break }
+    }
+    let found = library.take(person) else e => @fail("{e}")
+    let rest = &found.rest else @fail("no body at rest")
+    let body = rest.copy()
+    let skeleton = Skeleton::from_locals(body.names, body.parents, body.locals)
+    let map = Map::humanoid(rest, &skeleton)
+    assert(map.parts.len > 12, "{map.parts.len}")
+    let clip = Clip::from_take(&found, &skeleton, &map) else e => @fail("{e}")
+    assert(clip.joints == skeleton.count && clip.frames > 90, "{clip.frames}")
+    let mut pose = skeleton.bind_pose()
+    clip.sample(1.0, false, &mut pose)
+    for name in ["b__L_Forearm__", "b__R_Calf__", "b__Spine1__", "b__Head__"] {
+        let joint = skeleton.index_of(&string::from(name)) else @fail("no {name}")
+        let track = found.track(&string::from(name)) else continue
+        let mut cursor: usize = 0
+        let want = take::rotation_at(&track.rotations, 1.0, &mut cursor)
+        let got = pose.locals.get(joint) else return
+        assert(want.dot(got.rotation).abs() > 0.999, "{name}: {want.x} {want.y} {want.z} {want.w} against {got.rotation.x} {got.rotation.y} {got.rotation.z} {got.rotation.w}")
     }
 }
