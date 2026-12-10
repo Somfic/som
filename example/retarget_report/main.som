@@ -1,0 +1,69 @@
+use som::io
+use tria
+
+fn main() {
+    let read = model::Model::load("example/level/dante/xps.xps") else e => {
+        println("dante: {e}")
+        return
+    }
+    let skeleton = &read.skeleton else {
+        println("dante has no skeleton")
+        return
+    }
+    let library = anim::Library::open(string::from("example/level/sims")) else e => {
+        println("library: {e}")
+        return
+    }
+    println("{library.listings.len} animations, {library.skipped} skipped")
+    // The person's animation with the most to say.
+    let mut best: usize = library.listings.len
+    let mut most: usize = 0
+    for i in 0..library.listings.len {
+        let l = library.listings.get(i) else continue
+        if l.actor != "a0" || l.seconds < 3.0 { continue }
+        if l.name.len > most { most = l.name.len; best = i }
+    }
+    let first = library.listings.get(best) else return
+    println("playing {first.name}")
+    let take = library.take(best) else e => {
+        println("take: {e}")
+        return
+    }
+    let rest = &take.rest else {
+        println("no body at rest")
+        return
+    }
+    let map = anim::JointMap::humanoid(rest, skeleton)
+    let report = map.coverage(&take, skeleton)
+    println("bones the animation moves: {report.bones}, played: {report.driven}")
+    for k in 0..report.kinds.len {
+        let kind = report.kinds.get(k) else continue
+        let count = report.counts.get(k) else continue
+        println("  not played: {count} {kind}")
+    }
+    println("joints of Dante: {report.joints}, driven by a bone: {report.moved}")
+    println("matched parts:")
+    for k in 0..map.parts.len {
+        let part = map.parts.get(k) else continue
+        let s = map.source.get(k) else continue
+        let t = map.target.get(k) else continue
+        let from = rest.names.get(*s) else continue
+        let to = skeleton.names.get(*t) else continue
+        println("  {part}: {from} -> {to}")
+    }
+    // Dante's joints that nothing drives, by what they are.
+    println("Dante's joints no bone drives:")
+    let mut driven: List<bool> = List::empty()
+    for _ in 0..skeleton.count { driven.push(false) }
+    for t in &map.target {
+        let d = driven.get_mut(t) else continue
+        *d = true
+    }
+    for j in 0..skeleton.count {
+        let d = driven.get(j) else continue
+        if *d { continue }
+        let n = skeleton.names.get(j) else continue
+        if n.starts_with(&"unused") { continue }
+        println("  {n}")
+    }
+}
