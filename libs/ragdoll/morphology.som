@@ -11,13 +11,12 @@ pub enum Side {
 }
 
 /// The body's directions in the skeleton's space, each of length 1: up, the way it faces, and to its left. Right-handed, so `left` is `up.cross(forward)`... for y up, facing +z, the left is +x.
+@Copy
 pub struct BodyAxes {
     pub up: Vec3,
     pub forward: Vec3,
     pub left: Vec3,
 }
-
-impl Copy for BodyAxes {}
 
 impl BodyAxes {
     /// y up, facing +z, so the left is +x.
@@ -25,6 +24,7 @@ impl BodyAxes {
 }
 
 /// How a joint can turn on its parent. Directions are in the skeleton's space as the body stands in the pose the ragdoll is made in, angles in radians by the right hand rule.
+@Copy
 pub enum Articulation {
     /// Swings off its parent's axis `swing` at most in any direction, and twists `twist` either way about its own.
     Loose { swing: f32, twist: f32 },
@@ -35,8 +35,6 @@ pub enum Articulation {
     /// Folds one way only, as a knee or an elbow does: the bone beyond swings toward `fold` (a direction across it), from `min` to `max`. Jolt's hinges go past 0 one way only (`min` is taken as at most 0, `max` as at least 0).
     Hinge { fold: Vec3, min: f32, max: f32 },
 }
-
-impl Copy for Articulation {}
 
 impl Articulation {
     /// The joint that hangs a bone pointing `direction` (length 1) from a parent turned `parent`, both in the pose the ragdoll is made in.
@@ -66,6 +64,7 @@ impl Articulation {
 }
 
 /// What one joint of a body is.
+@Copy
 pub struct Part {
     /// Which of the body's `segments` it is part of: a segment's weight is shared among its parts by how big each is.
     pub segment: usize,
@@ -75,8 +74,6 @@ pub struct Part {
     /// How much of its stiffness the joint uses when it isn't off its rest at all, from 0 to 1: a spine that holds up what is above it has all of it, a knee none.
     pub tone: f32,
 }
-
-impl Copy for Part {}
 
 /// What a limb is for.
 @Copy @Eq

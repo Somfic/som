@@ -10,6 +10,7 @@
 
 
 /// A posture, in degrees, as Table 1 of the report has it: what each joint is bent by from the person standing straight with the arms down.
+@Copy
 pub struct Posture {
     /// The thigh swung forward, and away from the middle.
     pub hip_flexion: f32,
@@ -28,8 +29,6 @@ pub struct Posture {
     /// The forearm folded forward.
     pub elbow_flexion: f32,
 }
-
-impl Copy for Posture {}
 
 impl Posture {
     /// The posture the MSIS publishes: Skylab's, from 12 people.
@@ -84,36 +83,23 @@ impl Posture {
             low = Posture::combined(low, p, false)
             high = Posture::combined(high, p, true)
         }
-        Posture {
-            hip_flexion: (high.hip_flexion - low.hip_flexion) * 0.5,
-            hip_abduction: (high.hip_abduction - low.hip_abduction) * 0.5,
-            knee_flexion: (high.knee_flexion - low.knee_flexion) * 0.5,
-            ankle_plantar: (high.ankle_plantar - low.ankle_plantar) * 0.5,
-            waist_flexion: (high.waist_flexion - low.waist_flexion) * 0.5,
-            neck_flexion: (high.neck_flexion - low.neck_flexion) * 0.5,
-            shoulder_flexion: (high.shoulder_flexion - low.shoulder_flexion) * 0.5,
-            shoulder_abduction: (high.shoulder_abduction - low.shoulder_abduction) * 0.5,
-            shoulder_rotation: (high.shoulder_rotation - low.shoulder_rotation) * 0.5,
-            elbow_flexion: (high.elbow_flexion - low.elbow_flexion) * 0.5,
-        }
+        let mut half = low
+        @for f in Posture { half.f = (high.f - low.f) * 0.5 }
+        half
     }
 
     /// Every joint's angle `by` times what it is: a tolerance made tighter (0.2 leaves a joint a fifth of the crew's spread to wander in, so it comes nearer the posture it is pulled to) or wider.
-    pub fn scaled(&self, by: f32) -> Posture = Posture {
-        hip_flexion: self.hip_flexion * by, hip_abduction: self.hip_abduction * by, knee_flexion: self.knee_flexion * by, ankle_plantar: self.ankle_plantar * by,
-        waist_flexion: self.waist_flexion * by, neck_flexion: self.neck_flexion * by, shoulder_flexion: self.shoulder_flexion * by,
-        shoulder_abduction: self.shoulder_abduction * by, shoulder_rotation: self.shoulder_rotation * by, elbow_flexion: self.elbow_flexion * by,
-    };
+    pub fn scaled(&self, by: f32) -> Posture {
+        let mut out = *self
+        @for f in Posture { out.f = self.f * by }
+        out
+    }
 
     /// Each joint the larger of the two's, or the smaller.
     fn combined(a: Posture, b: Posture, larger: bool) -> Posture {
-        let pick = (x: f32, y: f32) => if larger { x.max(y) } else { x.min(y) }
-        Posture {
-            hip_flexion: pick(a.hip_flexion, b.hip_flexion), hip_abduction: pick(a.hip_abduction, b.hip_abduction), knee_flexion: pick(a.knee_flexion, b.knee_flexion),
-            ankle_plantar: pick(a.ankle_plantar, b.ankle_plantar), waist_flexion: pick(a.waist_flexion, b.waist_flexion), neck_flexion: pick(a.neck_flexion, b.neck_flexion),
-            shoulder_flexion: pick(a.shoulder_flexion, b.shoulder_flexion), shoulder_abduction: pick(a.shoulder_abduction, b.shoulder_abduction),
-            shoulder_rotation: pick(a.shoulder_rotation, b.shoulder_rotation), elbow_flexion: pick(a.elbow_flexion, b.elbow_flexion),
-        }
+        let mut out = a
+        @for f in Posture { out.f = if larger { a.f.max(b.f) } else { a.f.min(b.f) } }
+        out
     }
 
     // The turns, which depend on which way a bone points: a limb hangs down, so its flexion carries its end forward, and the trunk and neck point up, so theirs does by the other turn about the same axis.
@@ -245,7 +231,7 @@ impl Posture {
         let legs = tolerance.hip_flexion.max(tolerance.hip_abduction).to_radians()
         let arm = tolerance.shoulder_flexion.max(tolerance.shoulder_abduction).max(tolerance.shoulder_rotation).to_radians()
         for side in [ragdoll::Side::Left, ragdoll::Side::Right] {
-            let left = match side { ragdoll::Side::Left => true, ragdoll::Side::Right => false }
+            let left = side == ragdoll::Side::Left
             let thigh = self.hip(axes, side).rotate(down)
             // The shin is folded back from the thigh, and the foot is square to the shin and then toes down.
             let shin = Quat::from_axis_angle(axes.left, self.knee_flexion.to_radians()).rotate(thigh)

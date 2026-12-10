@@ -46,32 +46,35 @@ pub trait Source {
     pub fn layer(&mut self, skeleton: &anim::Skeleton, view: &View) -> Layer?
 }
 
+/// A source of a ragdoll's pose, as `Layers` keeps it: what it is called, how much of it is used (0 to 1), and for which joints (a share from 0 to 1 for each, in the skeleton's order; empty for every joint).
+struct Entry {
+    source: any Source,
+    name: string,
+    weight: f32,
+    mask: List<f32>,
+}
+
 /// The sources of a ragdoll, with how much of each is used.
 pub struct Layers {
-    sources: List<any Source>,
-    names: List<string>,
-    weights: List<f32>,
-    masks: List<List<f32>>,
+    entries: List<Entry>,
 }
 
 impl Layers {
-    pub fn new() -> Layers = Layers { sources: List::empty(), names: List::empty(), weights: List::empty(), masks: List::empty() };
+    pub fn new() -> Layers = Layers { entries: List::empty() };
 
     /// Adds `source` over the ones before it, with `weight` (0 to 1) of it used and every joint of it.
     pub fn add<S: Source>(&mut self, source: S, weight: f32) {
-        self.names.push(source.name())
-        self.sources.push(source)
-        self.weights.push(weight)
-        self.masks.push(List::empty())
+        let name = source.name()
+        self.entries.push(Entry { source, name, weight, mask: List::empty() })
     }
 
     /// How many sources there are.
-    pub prop count: usize = self.sources.len;
+    pub prop count: usize = self.entries.len;
 
     fn place_of(&self, name: &string) -> usize? {
-        for i in 0..self.names.len {
-            let n = self.names.get(i) else continue
-            if *n == *name { return i }
+        for i in 0..self.entries.len {
+            let e = self.entries.get(i) else continue
+            if e.name == *name { return i }
         }
         none
     }
@@ -79,40 +82,39 @@ impl Layers {
     /// How much of the source called `name` is used, none if there is no such source.
     pub fn weight_of(&self, name: &string) -> f32? {
         let at = self.place_of(name) else return none
-        let w = self.weights.get(at) else return none
-        *w
+        let e = self.entries.get(at) else return none
+        e.weight
     }
 
     /// Uses `weight` (0 to 1) of the source called `name`: 0 is none of it, and the ragdoll goes as it did without it.
     pub fn set_weight(&mut self, name: &string, weight: f32) {
         let at = self.place_of(name) else return
-        let w = self.weights.get_mut(at) else return
-        *w = weight.clamp(0.0, 1.0)
+        let e = self.entries.get_mut(at) else return
+        e.weight = weight.clamp(0.0, 1.0)
     }
 
     /// Takes the source called `name` for only the joints `mask` says (a share from 0 to 1 for each, in the skeleton's order): an animation of the arms alone, a posture of the legs. An empty mask is every joint.
     pub fn set_mask(&mut self, name: &string, mask: List<f32>) {
         let at = self.place_of(name) else return
-        let m = self.masks.get_mut(at) else return
-        *m = mask
+        let e = self.entries.get_mut(at) else return
+        e.mask = mask
     }
 
     /// `base` with each source's layer put over it in turn: a joint is turned from what it was toward what the source says by the source's weight, its mask for the joint and the layer's own blend of it, and its muscles are as strong
     /// as the same share between theirs and the source's.
     pub fn blend(&mut self, skeleton: &anim::Skeleton, view: &View, base: Layer) -> Layer {
         let mut result = base
-        for s in 0..self.sources.len {
-            let weight = self.weights.get(s) else continue
-            let source = self.sources.get_mut(s) else continue
+        for s in 0..self.entries.len {
+            let entry = self.entries.get_mut(s) else continue
             // A source is asked even at no weight, for what keeps a clock or a state to go on.
-            let layer = source.layer(skeleton, view) else continue
-            if *weight <= 0.0 { continue }
-            let mask = self.masks.get(s) else continue
+            let layer = entry.source.layer(skeleton, view) else continue
+            if entry.weight <= 0.0 { continue }
+            let mask = &entry.mask
             for j in 0..result.pose.locals.len {
                 let own = layer.pose.locals.get(j) else continue
                 let blended = layer.blend.get(j) else continue
                 let said = layer.strength.get(j) else continue
-                let mut share = *weight * *blended
+                let mut share = entry.weight * *blended
                 if mask.len > 0 {
                     let m = mask.get(j) else continue
                     share = share * *m

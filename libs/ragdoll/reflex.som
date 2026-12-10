@@ -1,6 +1,7 @@
 // What a body does falling: braces for the ground. A `Stance` says which part of a fall a body is in, from what it is doing and how far above the ground it is, and which way it is falling, in its own frame, says how it braces.
 
 /// Which part of a fall a body is in.
+@Copy @Eq
 pub enum Stance {
     /// Not falling: standing, lying, being carried.
     Resting,
@@ -10,15 +11,12 @@ pub enum Stance {
     Landed,
 }
 
-impl Copy for Stance {}
-
 /// Which way a body that is falling is tipping, as the way the ground is in its own frame, which says how it braces.
+@Copy @Eq
 pub enum Tip {
     Forward,
     Backward,
 }
-
-impl Copy for Tip {}
 
 /// How fast, in metres a second, a body is falling to be falling and not being moved.
 @const FALL_SPEED: f32 = 1.6
@@ -66,12 +64,6 @@ pub fn bracing(stance: Stance, held: f32, usual: f32) -> f32 {
     }
 }
 
-fn stance_number(stance: Stance) -> i32 = match stance {
-    Stance::Resting => 0,
-    Stance::Falling => 1,
-    Stance::Landed => 2,
-};
-
 /// How much of a reflex a body in `stance`, `held` seconds in, has on: all of it falling and as it lands, then less over the time it takes to relax.
 pub fn envelope(stance: Stance, held: f32) -> f32 {
     match stance {
@@ -107,9 +99,9 @@ impl Source for FallReflex {
     fn layer(&mut self, skeleton: &anim::Skeleton, view: &View) -> Layer? {
         self.held += view.seconds
         let next = next_stance(self.stance, view.speed, view.height, self.held)
-        if stance_number(next) != stance_number(self.stance) {
+        if next != self.stance {
             // It starts falling tipping one way or the other, and braces that way until it is done.
-            if stance_number(next) == 1 { self.tip = tip_of(view.down, view.forward) }
+            if next == Stance::Falling { self.tip = tip_of(view.down, view.forward) }
             self.held = 0.0
             self.stance = next
         }

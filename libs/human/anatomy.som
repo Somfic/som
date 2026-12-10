@@ -91,50 +91,33 @@ pub fn ranged_articulation(skeleton: &anim::Skeleton, joints: &Joints, axes: &ra
         Role::Head => axes.up,
         Role::Other => return none,
     }
-    // About the left-right axis a turn forward (flexion) is negative for a bone that points down and positive for one that points up; and a foot, which points forward, turns down (flexion of the ankle, plantar) by a positive one.
-    let mut low_across = -r.flex.to_radians()
-    let mut high_across = r.extend.to_radians()
-    // Across that, for a limb, a turn toward the middle of the body is positive on the left and away from it on the right.
-    let mut low_along = -r.side_out.to_radians()
-    let mut high_along = r.side_in.to_radians()
+    // About the left-right axis a turn forward (flexion) is negative for a bone that points down, as a limb does and a foot, whose flexion is toes down (plantar), and positive for one that points up.
+    let mut flexes = Span::of(r.flex, r.extend)
+    if role == Role::Spine || role == Role::Neck || role == Role::Head { flexes = flexes.negated() }
+    // Across that, for a limb, a turn toward the middle of the body is positive on the left and away from it on the right; a foot's is the other way round.
+    let mut sides = Span::of(r.side_out, r.side_in)
+    if role == Role::Ankle { sides = sides.negated() }
     // About the bone itself, in the bone's own frame: the same way for twisting toward the middle as for going away.
-    let mut low_twist = -r.turn_out.to_radians()
-    let mut high_twist = r.turn_in.to_radians()
-    match role {
-        Role::Ankle => {
-            low_along = -r.side_in.to_radians()
-            high_along = r.side_out.to_radians()
-        },
-        Role::Spine => {
-            // Up: a turn forward is positive about the left-right axis.
-            low_across = -r.extend.to_radians()
-            high_across = r.flex.to_radians()
-            low_along = -r.side_out.to_radians()
-            high_along = r.side_in.to_radians()
-        },
-        Role::Neck => {
-            low_across = -r.extend.to_radians()
-            high_across = r.flex.to_radians()
-            low_along = -r.side_out.to_radians()
-            high_along = r.side_in.to_radians()
-        },
-        Role::Head => {
-            low_across = -r.extend.to_radians()
-            high_across = r.flex.to_radians()
-            low_along = -r.side_out.to_radians()
-            high_along = r.side_in.to_radians()
-        },
-        _ => {},
-    }
+    let mut twists = Span::of(r.turn_out, r.turn_in)
     // On the right side of the body, the limbs' ranges across the body, and about the bone, are the other way round.
-    let limb = role == Role::Hip || role == Role::Shoulder
-    if !is_left(skeleton, joints, i) && limb {
-        let low = low_along
-        low_along = -high_along
-        high_along = -low
-        let twist = low_twist
-        low_twist = -high_twist
-        high_twist = -twist
+    if (role == Role::Hip || role == Role::Shoulder) && !is_left(skeleton, joints, i) {
+        sides = sides.negated()
+        twists = twists.negated()
     }
-    ragdoll::Articulation::Ranged { neutral, across: axes.left, flex_min: low_across, flex_max: high_across, side_min: low_along, side_max: high_along, twist_min: low_twist, twist_max: high_twist }
+    ragdoll::Articulation::Ranged { neutral, across: axes.left, flex_min: flexes.low, flex_max: flexes.high, side_min: sides.low, side_max: sides.high, twist_min: twists.low, twist_max: twists.high }
+}
+
+/// A range of angles, in radians, from `low` up to `high`.
+@Copy
+struct Span {
+    low: f32,
+    high: f32,
+}
+
+impl Span {
+    /// From `below` degrees one way to `above` the other.
+    fn of(below: f32, above: f32) -> Span = Span { low: -below.to_radians(), high: above.to_radians() };
+
+    /// The same range the other way round: what went one way goes the other.
+    fn negated(self) -> Span = Span { low: -self.high, high: -self.low };
 }
