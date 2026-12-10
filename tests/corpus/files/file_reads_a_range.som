@@ -1,0 +1,33 @@
+// expect: exit 0
+use som::io;
+use som::c;
+
+/// A range of a file read without reading the rest, and how long the file is, wherever it was read to.
+fn main() -> i32 {
+    let path = "/tmp/som-range-{c::getpid()}.bin";
+    let mut all: List<u8> = List::empty();
+    for i in 0..200000 { all.push((i % 251) as u8); }
+    let mut out = io::File::create(path) else e => { return 1; };
+    out.write(string::from_bytes(all.as_slice())) else e => { return 2; };
+    out.close() else e => { return 3; };
+
+    let mut file = io::File::open(path) else e => { return 4; };
+    // Opened, so it can go: it is still read.
+    c::unlink(path.c_str);
+    let n = file.len() else e => { return 5; };
+    if n != 200000 { return 6; }
+
+    // Across the chunks it is read in, from the middle, and the last bytes.
+    let part = file.read_at(70000, 100000) else e => { return 7; };
+    if part.len != 100000 { return 8; }
+    for i in 0..part.len {
+        if part[i] != ((70000 + i) % 251) as u8 { return 9; }
+    }
+    let tail = file.read_at(199990, 10) else e => { return 10; };
+    if tail.len != 10 || tail[9] != (199999 % 251) as u8 { return 11; }
+    let empty = file.read_at(0, 0) else e => { return 12; };
+    if empty.len != 0 { return 13; }
+    // More than is there fails.
+    file.read_at(199990, 11) else e => { return 0; };
+    14
+}
