@@ -9,15 +9,19 @@ pub(crate) struct Invalid {
     pub line: Option<(usize, String)>,
 }
 
-pub(crate) fn validate(wgsl: &str) -> Result<(), Invalid> {
-    let module = naga::front::wgsl::parse_str(wgsl)
-        .map_err(|e| invalid(e.message().to_string(), e.location(wgsl), wgsl))?;
+/// `wgsl` read by naga.
+pub(crate) fn parse(wgsl: &str) -> Result<naga::Module, Invalid> {
+    naga::front::wgsl::parse_str(wgsl).map_err(|e| invalid(e.message().to_string(), e.location(wgsl), wgsl))
+}
+
+/// What naga finds wrong with `module`, which is `wgsl` read.
+pub(crate) fn validate(module: &naga::Module, wgsl: &str) -> Result<(), Invalid> {
     let flags = naga::valid::ValidationFlags::all();
     // Ray queries are only used where a shader traces an `Accelerated` scene, which the host
     // only loads on a GPU that has them.
     let capabilities = naga::valid::Capabilities::default() | naga::valid::Capabilities::RAY_QUERY;
     let mut validator = naga::valid::Validator::new(flags, capabilities);
-    validator.validate(&module).map_err(|e| {
+    validator.validate(module).map_err(|e| {
         // The error and each cause under it: "Function [3] 'f' is invalid", "Expression [7] …".
         let mut words = e.to_string();
         let mut cause = std::error::Error::source(e.as_inner());
@@ -49,12 +53,9 @@ fn invalid(words: String, at: Option<naga::SourceLocation>, wgsl: &str) -> Inval
 /// padding member, Metal won't make a `packed_float3` from a `float3` there, and says the
 /// program has "global constructors". Made where the shader starts, as a `var<private>`,
 /// it's fine.
-pub(crate) fn metal_breaks(wgsl: &str) -> Vec<String> {
-    let Ok(module) = naga::front::wgsl::parse_str(wgsl) else {
-        return Vec::new();
-    };
+pub(crate) fn metal_breaks(module: &naga::Module) -> Vec<String> {
     (module.constants.iter())
-        .filter(|(_, c)| breaks_metal(&module, c.ty))
+        .filter(|(_, c)| breaks_metal(module, c.ty))
         .filter_map(|(_, c)| c.name.clone())
         .collect()
 }

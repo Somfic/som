@@ -120,7 +120,8 @@ pub fn wgsl_with(
     let mut t = translate(mir, entry, work_out, HashSet::new());
     // Constants Metal can't have at the top: each shader's own copy instead (see
     // `validate::metal_breaks`).
-    let breaks = validate::metal_breaks(&t.source);
+    let mut parsed = validate::parse(&t.source);
+    let breaks = parsed.as_ref().map_or_else(|_| Vec::new(), validate::metal_breaks);
     if !breaks.is_empty() && !t.translator.unknown && t.translator.errors.is_empty() {
         let private = (t.translator.const_names.iter())
             .filter(|(_, name)| breaks.contains(*name))
@@ -128,6 +129,7 @@ pub fn wgsl_with(
             .collect();
         drop(t);
         t = translate(mir, entry, work_out, private);
+        parsed = validate::parse(&t.source);
     }
     let Translated { translator, source } = t;
     if translator.unknown {
@@ -146,7 +148,7 @@ pub fn wgsl_with(
     if !errors.is_empty() {
         return Err(errors);
     }
-    if let Err(invalid) = validate::validate(&source) {
+    if let Err(invalid) = parsed.and_then(|module| validate::validate(&module, &source)) {
         let func = &mir.funcs[entry];
         let bug = "this is a bug in som's shader compiler, not the program. naga says: ";
         let hint = match invalid.line {
