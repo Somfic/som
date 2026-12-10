@@ -800,3 +800,14 @@ fn a_limb_points_where_the_takes_does_whichever_way_its_own_bone_rests() {
     // As long as it was, and straight up.
     assert(near3(along, vec3(0.0, 0.6, 0.0)), "{along.x} {along.y} {along.z}")
 }
+
+@test
+fn the_joints_of_a_face_are_told_from_the_rest_of_the_body() {
+    let skeleton = target_skeleton()
+    let rest = rig_at_rest()
+    let map = JointMap::humanoid(&rest, &skeleton)
+    // Of the body, only the corner of the mouth (joint 7) is a part of the face.
+    let face = map.face_joints()
+    assert(face.len == 1 && face[0] == 7, "{face.len} face joints")
+    assert(JointMap::empty().face_joints().len == 0, "an empty map has none")
+}

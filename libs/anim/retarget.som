@@ -183,6 +183,18 @@ impl JointMap {
         map
     }
 
+    /// The skeleton's joints that are a part of a face: its eyes, lids, brows, mouth, cheeks and jaw, in the order the map has them.
+    pub fn face_joints(&self) -> List<usize> {
+        let mut found: List<usize> = List::empty()
+        for k in 0..self.parts.len {
+            let part = self.parts.get(k) else continue
+            if !part.starts_with(&"face.") { continue }
+            let j = self.target.get(k) else continue
+            found.push(*j)
+        }
+        found
+    }
+
     /// The joint of the rig (`from_source`) or of the skeleton that is `part`.
     pub fn find(&self, part: &string, from_source: bool) -> usize? {
         for k in 0..self.parts.len {

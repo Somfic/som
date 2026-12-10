@@ -42,6 +42,10 @@ pub struct Interaction {
     pub speed: f32,
     /// How much of how the figures are posed is the animation's, from 0, their ragdolls', to 1.
     pub follow: f32,
+    /// How much of the animation a face is played at, from 0, a still face, to 1, as the animation has it: the animations of The Sims are made to be read from far, and are too much close to.
+    pub face: f32,
+    /// The joints of each person's face, by person, which `face` is applied to.
+    faces: List<List<usize>>,
     /// How long the animation that was given out is, in seconds.
     length: f32,
     /// What became of the last pick, and how much of it each person plays, to say.
@@ -76,6 +80,8 @@ impl Interaction {
             looped: true,
             speed: 1.0,
             follow: 1.0,
+            face: 0.5,
+            faces: List::empty(),
             length: 0.0,
             status: string::from("pick an animation"),
             report_names: List::empty(),
@@ -161,6 +167,7 @@ impl Interaction {
         self.report_names.clear()
         self.report_values.clear()
         let mut out: List<anim::Clip> = List::empty()
+        self.faces.clear()
         let people = if group.members.len < skeletons.len { group.members.len } else { skeletons.len }
         for k in 0..people {
             let member = group.members.get(k) else continue
@@ -179,6 +186,7 @@ impl Interaction {
                 return none
             }
             let coverage = map.coverage(&found, skeleton)
+            self.faces.push(map.face_joints())
             self.report_names.push("person {k + 1}")
             self.report_values.push("{found.actor}: {coverage.driven} of {coverage.bones} bones played")
             out.push(clip)
@@ -245,6 +253,8 @@ impl ecs::Inspect for Interaction {
         v.float("speed", &mut self.speed, &speed)
         let follow = ecs::Look::of(none, none, none, ecs::Slider::of(0.0, 1.0), ecs::Step::of(0.01), none, ecs::Tooltip::of("how much of how each figure is posed is the animation's: 0 is its ragdoll's, 1 the animation alone, which places it too"), none).named(none, ecs::Group::of("Poses"))
         v.float("follow", &mut self.follow, &follow)
+        let face = ecs::Look::of(none, none, none, ecs::Slider::of(0.0, 1.0), ecs::Step::of(0.01), none, ecs::Tooltip::of("how much of the animation the faces play: 0 is a still face, 1 as the animation has it, which is a lot close up"), none).named(none, ecs::Group::of("Poses"))
+        v.float("face", &mut self.face, &face)
         let shown = ecs::Look::of(none, none, none, none, none, none, ecs::Tooltip::of("how much of the animation is played on each figure"), none).named(none, ecs::Group::of("Retargeting"))
         for i in 0..self.report_names.len {
             let name = self.report_names.get(i) else continue
@@ -302,15 +312,20 @@ pub fn drive_interactions(world: &mut ecs::World, gpu: &mut wgpu::Gpu, dolls: &L
         // What the figures are posed by.
         let mut time: f32 = 0.0
         let mut follow: f32 = 1.0
+        let mut face: f32 = 1.0
         {
             let it = world.get<Interaction>(scene) else continue
             time = it.time
             follow = it.follow
+            face = it.face
         }
         let mut origin = Transform::identity()
         let at = world.get<Transform>(scene)
         if at { origin = *at }
+        let mut who: usize = 0
         for e in &people {
+            let nth = who
+            who += 1
             let mut skeleton: anim::Skeleton? = none
             {
                 let actor = world.get<Actor>(e) else continue
@@ -328,6 +343,21 @@ pub fn drive_interactions(world: &mut ecs::World, gpu: &mut wgpu::Gpu, dolls: &L
                 }
             }
             if !has_clip { continue }
+            // The face played at how much of it is wanted: each of its joints between where it rests and where the animation has it.
+            if face < 1.0 {
+                let mut joints: List<usize> = List::empty()
+                {
+                    let it = world.get<Interaction>(scene) else continue
+                    let mine = it.faces.get(nth)
+                    if mine { for j in mine { joints.push(j) } }
+                }
+                let toned = body.bind_pose().blended(&pose, face)
+                for j in &joints {
+                    let kept = toned.locals.get(j) else continue
+                    let slot = pose.locals.get_mut(j) else continue
+                    *slot = *kept
+                }
+            }
             // Blended with the ragdoll's own pose, but for the root, which is the animation's: it is where the animation puts the figure.
             if follow < 1.0 {
                 for d in dolls {
