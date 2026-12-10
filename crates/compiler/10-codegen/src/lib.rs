@@ -1,6 +1,7 @@
 //! Code generation: MIR to C.
 //!
-//! The output is a single self-contained C11 file, written to read like the
+//! The output is a single self-contained C11 file (or, for a large program, several: see
+//! `split.rs`), written to read like the
 //! program it came from:
 //!
 //! | MIR                         | C                                                      |
@@ -35,8 +36,10 @@ mod fold;
 mod names;
 mod profile;
 mod runtime;
+mod split;
 mod types;
 
+pub use split::{Unit, emit_c_units};
 use names::Names;
 use som_mir::*;
 use std::cell::RefCell;
@@ -70,33 +73,7 @@ pub fn weak_symbols(mir: &Mir) -> HashSet<String> {
 
 /// [`emit_c`], with each function timed if `profiling` (see `profile.rs`).
 pub fn emit_c_with(mir: &Mir, profiling: bool) -> Result<String, CodegenError> {
-    let (entry, _) = mir
-        .funcs
-        .iter_with_ids()
-        .find(|(_, f)| f.is_entry)
-        .ok_or(CodegenError::NoEntryPoint)?;
-    let names = Names::new(mir);
-    // A C function declared in several places, some without its `@c_type`, is still one
-    // function, declared once: each declaration gets the type one of them records.
-    let mut c_types = HashMap::new();
-    for func in mir.funcs.iter() {
-        if let (Some(link), Some(c_type)) = (&func.link_name, &func.c_type) {
-            c_types.entry(link.clone()).or_insert_with(|| c_type.clone());
-        }
-    }
-    let mut c = Emitter {
-        mir,
-        function_names: names.funcs.values().cloned().collect(),
-        names,
-        weak: weak_symbols(mir),
-        out: String::new(),
-        helpers: RefCell::new(BTreeMap::new()),
-        c_types,
-        profiling,
-        profile_sites: Vec::new(),
-        profile_c: HashMap::new(),
-        profile_c_count: 0,
-    };
+    let (mut c, entry) = Emitter::new(mir, profiling, false)?;
     c.prelude();
     if profiling {
         c.profile_runtime();
@@ -124,7 +101,27 @@ pub fn emit_c_with(mir: &Mir, profiling: bool) -> Result<String, CodegenError> {
     Ok(c.out)
 }
 
+/// A function C is told of before its definition: its prototype, or an extern's declaration.
+pub(crate) struct Declaration {
+    /// The function's C name.
+    pub name: String,
+    pub text: String,
+    /// The structs its C prototype points to, which are declared before it.
+    pub tags: Vec<String>,
+    /// Defined by C, not by the program.
+    pub external: bool,
+}
+
+#[derive(Default)]
+pub(crate) struct Declared {
+    pub tags: std::collections::BTreeSet<String>,
+    pub items: Vec<Declaration>,
+}
+
 struct Emitter<'a> {
+    /// Whether the program is cut into units that are compiled apart (see `split.rs`): its
+    /// functions are then not `static`, and the profiler isn't there.
+    split: bool,
     mir: &'a Mir,
     names: Names,
     /// Every function's C name, which a local's name mustn't be: made once, not for each function.
@@ -147,6 +144,39 @@ struct Emitter<'a> {
 }
 
 impl<'a> Emitter<'a> {
+    /// An emitter for `mir`, and its entry point.
+    fn new(mir: &'a Mir, profiling: bool, split: bool) -> Result<(Self, FuncId), CodegenError> {
+        let (entry, _) = mir
+            .funcs
+            .iter_with_ids()
+            .find(|(_, f)| f.is_entry)
+            .ok_or(CodegenError::NoEntryPoint)?;
+        let names = Names::new(mir);
+        // A C function declared in several places, some without its `@c_type`, is still one
+        // function, declared once: each declaration gets the type one of them records.
+        let mut c_types = HashMap::new();
+        for func in mir.funcs.iter() {
+            if let (Some(link), Some(c_type)) = (&func.link_name, &func.c_type) {
+                c_types.entry(link.clone()).or_insert_with(|| c_type.clone());
+            }
+        }
+        let emitter = Emitter {
+            split,
+            mir,
+            function_names: names.funcs.values().cloned().collect(),
+            names,
+            weak: weak_symbols(mir),
+            out: String::new(),
+            helpers: RefCell::new(BTreeMap::new()),
+            c_types,
+            profiling,
+            profile_sites: Vec::new(),
+            profile_c: HashMap::new(),
+            profile_c_count: 0,
+        };
+        Ok((emitter, entry))
+    }
+
     /// The functions the program runs: not the copies compiled for the GPU, which
     /// `gpu::shader` has already made WGSL of.
     fn cpu_funcs(&self) -> impl Iterator<Item = (FuncId, &'a Function)> + use<'a> {
@@ -212,7 +242,9 @@ impl<'a> Emitter<'a> {
         if func.variadic {
             params.push_str(", ...");
         }
-        let storage = if func.link_name.is_some() {
+        // Units compiled apart call each other, so none is `static`; `split.rs` makes the
+        // small ones, which it gives each unit a copy of, `static inline`.
+        let storage = if func.link_name.is_some() || self.split {
             ""
         } else {
             "static "
@@ -227,19 +259,36 @@ impl<'a> Emitter<'a> {
     /// The C functions the program calls, then its own functions, each with its som name.
     /// A JavaScript function is a WebAssembly import: from its module, by its name.
     fn declarations(&mut self) {
-        let mut externs = HashSet::new();
+        let declared = self.declared();
+        for tag in &declared.tags {
+            self.line(format!("struct {tag};"));
+        }
         let mut any = false;
+        for decl in declared.items.iter().filter(|d| d.external) {
+            self.line(&decl.text);
+            any = true;
+        }
+        if any {
+            self.line("");
+        }
+        for decl in declared.items.iter().filter(|d| !d.external) {
+            self.line(&decl.text);
+        }
+        self.line("");
+    }
+
+    /// What C is told of the functions: the structs its prototypes point to, then each
+    /// function's declaration.
+    fn declared(&self) -> Declared {
+        let mut declared = Declared::default();
+        let mut externs = HashSet::new();
         // The structs C prototypes point to, declared first so each names the same one.
-        let mut tags = std::collections::BTreeSet::new();
         for (_, func) in self.cpu_funcs() {
             if let Some(c) = self.c_type(func) {
                 for ty in c.params.iter().chain([&c.returns]) {
-                    tags.extend(som_lang::c_struct_tags(ty).map(str::to_string));
+                    declared.tags.extend(som_lang::c_struct_tags(ty).map(str::to_string));
                 }
             }
-        }
-        for tag in &tags {
-            self.line(format!("struct {tag};"));
         }
         for (id, func) in self.cpu_funcs() {
             // Two modules can declare the same C function; declare it once.
@@ -247,27 +296,40 @@ impl<'a> Emitter<'a> {
                 && externs.insert(self.func_name(id).to_string())
             {
                 let decl = self.signature(id, func, None);
-                match js_module(func) {
-                    Some(module) => self.line(format!(
+                let text = match js_module(func) {
+                    Some(module) => format!(
                         "__attribute__((import_module(\"{module}\"), import_name(\"{link}\"))) {decl};"
-                    )),
+                    ),
                     // `@weak`: linked without it, its address is null.
-                    None if self.weak.contains(link) => self.line(format!("__attribute__((weak)) {decl};")),
-                    None => self.line(format!("{decl};")),
-                }
-                any = true;
+                    None if self.weak.contains(link) => format!("__attribute__((weak)) {decl};"),
+                    None => format!("{decl};"),
+                };
+                let tags = match self.c_type(func) {
+                    Some(c) => (c.params.iter().chain([&c.returns]))
+                        .flat_map(|ty| som_lang::c_struct_tags(ty).map(str::to_string))
+                        .collect(),
+                    None => Vec::new(),
+                };
+                declared.items.push(Declaration {
+                    name: self.func_name(id).to_string(),
+                    text,
+                    tags,
+                    external: true,
+                });
             }
-        }
-        if any {
-            self.line("");
         }
         for (id, func) in self.cpu_funcs() {
             if func.link_name.is_none() {
                 let decl = self.signature(id, func, None);
-                self.line(format!("{decl}; // {}", func.name));
+                declared.items.push(Declaration {
+                    name: self.func_name(id).to_string(),
+                    text: format!("{decl}; // {}", func.name),
+                    tags: Vec::new(),
+                    external: false,
+                });
             }
         }
-        self.line("");
+        declared
     }
 
     fn main(&mut self, entry: FuncId) {

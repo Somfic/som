@@ -3,6 +3,20 @@ use crate::c_types::{c_int, is_promoted};
 use som_mir::*;
 use std::collections::HashSet;
 
+/// What C is told of the program's structs: each declared, then each defined.
+#[derive(Default)]
+pub(crate) struct Types {
+    /// `struct tag;` for each, by its tag, in order.
+    pub forward: Vec<(String, String)>,
+    /// Each definition, in an order that has each after what it contains by value.
+    pub definitions: Vec<Definition>,
+}
+
+pub(crate) struct Definition {
+    pub tag: String,
+    pub text: String,
+}
+
 impl Emitter<'_> {
     pub(crate) fn ty(&self, ty: TypeId) -> String {
         match self.mir.types.get(ty) {
@@ -80,6 +94,18 @@ impl Emitter<'_> {
     /// Struct, optional and array definitions, ordered so that each comes after any it
     /// contains by value.
     pub(crate) fn structs(&mut self) {
+        let types = self.types();
+        for (_, line) in &types.forward {
+            self.line(line);
+        }
+        for definition in &types.definitions {
+            self.line(&definition.text);
+        }
+        self.line("");
+    }
+
+    /// The struct, optional and array types to declare, then to define.
+    pub(crate) fn types(&self) -> Types {
         let mir = self.mir;
         let mut types: Vec<TypeId> = mir
             .structs
@@ -89,20 +115,40 @@ impl Emitter<'_> {
         let mut generated: Vec<TypeId> = self.names.generated.keys().copied().collect();
         generated.sort();
         types.extend(generated);
+        let mut out = Types::default();
         for &ty in &types {
             let name = self.ty(ty);
             // A handle's type is a pointer to the struct.
-            self.line(format!("{};", name.trim_end_matches('*')));
+            let declared = name.trim_end_matches('*');
+            let tag = declared.strip_prefix("struct ").unwrap_or(declared);
+            out.forward.push((tag.to_string(), format!("{declared};")));
         }
         let mut done = HashSet::new();
         for &ty in &types {
-            self.define(ty, &mut done, &mut Vec::new());
+            self.define(ty, &mut done, &mut Vec::new(), &mut out.definitions);
         }
-        self.line("");
+        out
+    }
+
+    /// The tag of the struct `ty` is defined as, if C sees inside it.
+    fn defined_tag(&self, ty: TypeId) -> Option<String> {
+        let name = match self.mir.types.get(ty) {
+            Ty::Struct(def, args) if self.mir.struct_def(*def, args).handle => return None,
+            Ty::Struct(def, args) => self.struct_name(*def, args),
+            Ty::Optional(_) | Ty::Array { .. } | Ty::Slice(_) | Ty::Str => self.ty(ty),
+            _ => return None,
+        };
+        Some(name.strip_prefix("struct ").unwrap_or(&name).to_string())
     }
 
     /// Defines the struct, optional or array `ty`, after what it contains by value.
-    fn define(&mut self, ty: TypeId, done: &mut HashSet<TypeId>, visiting: &mut Vec<TypeId>) {
+    fn define(
+        &self,
+        ty: TypeId,
+        done: &mut HashSet<TypeId>,
+        visiting: &mut Vec<TypeId>,
+        out: &mut Vec<Definition>,
+    ) {
         // A struct that contains itself by value has no size; the type checker doesn't catch
         // that yet, so emit it anyway and let the C compiler report it.
         if done.contains(&ty) || visiting.contains(&ty) {
@@ -126,14 +172,16 @@ impl Emitter<'_> {
                 Ty::Ref { to, .. } if self.is_slice(*to) => *to,
                 _ => inner,
             };
-            self.define(inner, done, visiting);
+            self.define(inner, done, visiting, out);
         }
         visiting.pop();
         done.insert(ty);
-        self.definition(ty);
+        if let (Some(tag), Some(text)) = (self.defined_tag(ty), self.definition(ty)) {
+            out.push(Definition { tag, text });
+        }
     }
 
-    fn definition(&mut self, ty: TypeId) {
+    fn definition(&self, ty: TypeId) -> Option<String> {
         let name = self.ty(ty);
         let members = match self.mir.types.get(ty).clone() {
             Ty::Struct(def, args) => return self.define_struct(def, &args),
@@ -145,19 +193,19 @@ impl Emitter<'_> {
                 let len = self.mir.types.len(len).max(1);
                 format!("{} items[{len}];", self.ty(element))
             }
-            _ => return,
+            _ => return None,
         };
-        self.line(format!("{name} {{ {members} }};"));
+        Some(format!("{name} {{ {members} }};"))
     }
 
-    fn define_struct(&mut self, def: DefId, args: &[TypeId]) {
+    fn define_struct(&self, def: DefId, args: &[TypeId]) -> Option<String> {
         let s = self.mir.struct_def(def, args);
         // Only C knows what's inside: the forward declaration is all there is.
         if s.handle {
-            return;
+            return None;
         }
         if s.variants.is_some() {
-            return self.define_enum(def, args);
+            return Some(self.define_enum(def, args));
         }
         let names = &self.names.fields[&def];
         // A `()` takes no room: C has no member for it.
@@ -172,11 +220,11 @@ impl Emitter<'_> {
             fields.concat()
         };
         let name = self.struct_name(def, args);
-        self.line(format!("{name} {{{fields} }};"));
+        Some(format!("{name} {{{fields} }};"))
     }
 
     /// `struct Shape { uint32_t tag; float base; union { struct { float _0; } Circle; … } as; };`
-    fn define_enum(&mut self, def: DefId, args: &[TypeId]) {
+    fn define_enum(&self, def: DefId, args: &[TypeId]) -> String {
         let s = self.mir.struct_def(def, args);
         let variants = s.variants.as_ref().expect("an enum");
         let names = &self.names.fields[&def];
@@ -208,6 +256,6 @@ impl Emitter<'_> {
             format!(" union {{{} }} as;", members.concat())
         };
         let name = self.struct_name(def, args);
-        self.line(format!("{name} {{ uint32_t tag;{common}{union} }};"));
+        format!("{name} {{ uint32_t tag;{common}{union} }};")
     }
 }

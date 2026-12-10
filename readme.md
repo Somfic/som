@@ -194,6 +194,10 @@ som build hello        # an executable, in hello/.build
 som run --target web hello
 ```
 
+A large program (a thousand functions or more) is built as 32 C files, compiled at once, and what each
+compiled to is kept in `.build/.objects`, so changing one function compiles one file. `SOM_C_UNITS=1`
+builds any program as one file instead, and `SOM_C_UNITS=8` cuts it into 8; `--emit c` always writes the one.
+
 `som lsp` is the language server, and `editors/vscode` has an extension that uses it.
 
 ## Learning som

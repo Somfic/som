@@ -23,11 +23,12 @@ pub mod targets;
 mod tests;
 pub mod timings;
 mod tokens;
+mod units;
 pub mod unused;
 pub mod toolchain;
 
 pub use build::{
-    BuildError, BuildOptions, WASM_RUNNER, build, build_c, command, emit_c, profile_report, run,
+    BuildError, BuildOptions, WASM_RUNNER, build, build_c, build_units, command, emit_c, profile_report, run,
     web_page,
 };
 pub use error::{Error, Warning};

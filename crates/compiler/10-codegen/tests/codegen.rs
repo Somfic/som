@@ -242,3 +242,79 @@ fn a_function_returning_nothing_called_by_som_is_called_as_it_is() {
     .unwrap();
     assert!(!c.contains("visit_void"), "{c}");
 }
+
+fn units(source: &str, count: usize) -> Vec<som_codegen::Unit> {
+    let (ast, errors) = som_parser::parse(Arc::new(Source::from_raw(source)));
+    assert!(errors.is_empty(), "parse errors: {errors:?}");
+    let (names, errors) = som_resolve::resolve(&ast);
+    assert!(errors.is_empty(), "resolve errors: {errors:?}");
+    let (typed, errors) = som_typeck::check(&ast, &names);
+    assert!(errors.is_empty(), "type errors: {errors:?}");
+    som_codegen::emit_c_units(&som_lower::lower(&ast, &names, &typed), count).unwrap()
+}
+
+/// How many units have a line starting `start`.
+fn having(units: &[som_codegen::Unit], start: &str) -> usize {
+    units.iter().filter(|u| u.source.lines().any(|l| l.starts_with(start))).count()
+}
+
+const SPLIT: &str = "struct Pair { a: i32, b: i32 }
+    fn small(p: &Pair) -> i32 = p.a + p.b
+    fn big(p: &Pair) -> i32 {
+        let mut total = 0;
+        let mut i = 0;
+        while i < p.a {
+            total += i;
+            i += 1;
+        }
+        let mut j = 0;
+        while j < p.b {
+            total += j;
+            j += 1;
+        }
+        total
+    }
+    fn main() -> i32 {
+        let p = Pair { a: 1, b: 2 };
+        small(&p) + big(&p)
+    }";
+
+#[test]
+fn a_function_is_defined_in_one_unit_and_declared_where_it_is_called() {
+    let units = units(SPLIT, 4);
+    // `big` isn't `static`, so the others can call it, and only one unit has its body.
+    assert_eq!(having(&units, "int32_t big(struct Pair* p) {"), 1);
+    assert!(having(&units, "int32_t big(struct Pair*); // big") >= 2, "its caller and its unit declare it");
+    assert_eq!(having(&units, "static int32_t big("), 0);
+    let main = units.iter().find(|u| u.name == "main").unwrap();
+    assert!(main.source.contains("int main(int argc, char** argv) {"), "{}", main.source);
+    assert!(main.source.contains("static int som_argc;"), "{}", main.source);
+    assert_eq!(having(&units, "int main("), 1);
+}
+
+#[test]
+fn a_short_function_is_copied_into_the_units_that_call_it() {
+    let units = units(SPLIT, 4);
+    assert_eq!(having(&units, "static inline int32_t small(struct Pair* p) {"), 1);
+    // Where it isn't called, it isn't there.
+    assert!(units.iter().any(|u| !u.source.contains("small")));
+    assert_eq!(having(&units, "int32_t small(struct Pair* p) {"), 0);
+}
+
+#[test]
+fn a_unit_has_the_structs_it_uses_and_no_others() {
+    let units = units(SPLIT, 4);
+    assert!(units.iter().any(|u| u.source.contains("struct Pair { int32_t a; int32_t b; };")));
+    for unit in units.iter().filter(|u| !u.source.contains("Pair")) {
+        assert!(!unit.source.contains("struct Pair"), "{}", unit.source);
+    }
+}
+
+#[test]
+fn only_the_unit_of_a_changed_function_changes() {
+    let before = units(SPLIT, 4);
+    let after = units(&SPLIT.replace("total += j;", "total += j * 2;"), 4);
+    assert_eq!(before.len(), after.len());
+    let changed = before.iter().zip(&after).filter(|(a, b)| a.source != b.source).count();
+    assert_eq!(changed, 1);
+}

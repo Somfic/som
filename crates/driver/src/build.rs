@@ -24,6 +24,10 @@ pub enum BuildError {
         compiler: String,
         message: String,
     },
+    /// The linker couldn't put the compiled units together: a library that isn't there, say.
+    LinkFailed {
+        stderr: String,
+    },
     /// The C compiler rejected the generated code. That's a bug in codegen.
     CompilerFailed {
         stderr: String,
@@ -56,6 +60,11 @@ impl BuildError {
                 " or ",
                 m::command(toolchain::C_COMPILER_VAR),
             ]),
+            BuildError::LinkFailed { stderr } => {
+                let mut diagnostic = Diagnostic::error("the linker failed");
+                diagnostic.trace = stderr.trim().lines().map(str::to_string).collect();
+                diagnostic
+            }
             BuildError::CompilerFailed { stderr, c_file } => {
                 let mut diagnostic =
                     Diagnostic::error("the C compiler rejected the generated code");
@@ -81,14 +90,7 @@ pub struct BuildOptions {
 
 pub fn emit_c(checked: &Checked) -> Result<String, BuildError> {
     let profiling = checked.toolchain.profiling;
-    let mut c = som_codegen::emit_c_with(&checked.mir, profiling).map_err(|e| match e {
-        CodegenError::NoEntryPoint => BuildError::NoMain {
-            end: program_file(checked).map(|file| {
-                let end = file.content().len();
-                som_base::Span::from_range(end..end, file)
-            }),
-        },
-    })?;
+    let mut c = som_codegen::emit_c_with(&checked.mir, profiling).map_err(|e| codegen_error(checked, e))?;
     // For the web, what its structs are like, for its JavaScript modules to read them: as
     // JSON, from the function it exports as `som_layout` (see `som.js`).
     if checked.toolchain.target.os() == toolchain::Os::Web {
@@ -99,6 +101,18 @@ pub fn emit_c(checked: &Checked) -> Result<String, BuildError> {
         ));
     }
     Ok(c)
+}
+
+/// What `e`, from code generation, is as a build error.
+pub(crate) fn codegen_error(checked: &Checked, e: CodegenError) -> BuildError {
+    match e {
+        CodegenError::NoEntryPoint => BuildError::NoMain {
+            end: program_file(checked).map(|file| {
+                let end = file.content().len();
+                som_base::Span::from_range(end..end, file)
+            }),
+        },
+    }
 }
 
 /// What a program built for the web exports to say what its structs are like.
@@ -159,8 +173,23 @@ pub fn build(
     output: &Path,
     options: &BuildOptions,
 ) -> Result<PathBuf, BuildError> {
+    if let Some(units) = crate::units::wanted(checked) {
+        return crate::units::build(checked, units, output, options);
+    }
     let c = crate::timings::time_in(Some("C"), "emit", || emit_c(checked))?;
     build_c(checked, c, output, options)
+}
+
+/// [`build`], with the program cut into `units` C files that are compiled at once and kept
+/// for the next build, whatever its size: a large one is built that way anyway. Not for
+/// the web, or with `--profile`, which want one.
+pub fn build_units(
+    checked: &Checked,
+    units: usize,
+    output: &Path,
+    options: &BuildOptions,
+) -> Result<PathBuf, BuildError> {
+    crate::units::build(checked, units, output, options)
 }
 
 /// [`build`], from the C that [`emit_c`] gave for `checked`.
@@ -192,34 +221,7 @@ pub fn build_c(
         .arg("-o")
         .arg(&output)
         .arg(&c_file);
-    // The exact files that were checked, rather than letting the linker search. JavaScript
-    // modules aren't linked: they go beside the program.
-    let (js, libraries): (Vec<&PathBuf>, Vec<&PathBuf>) =
-        (checked.libraries.iter()).partition(|l| is_js(l));
-    // What the libraries' own folders say to link besides them (`-lstdc++`), once each.
-    let os = match toolchain.target.os() {
-        toolchain::Os::Linux => "linux",
-        toolchain::Os::MacOs => "macos",
-        toolchain::Os::Windows => "windows",
-        toolchain::Os::Web => "web",
-    };
-    let mut also: Vec<String> = Vec::new();
-    for library in &libraries {
-        let Some(folder) = crate::libs_dir::containing(library) else {
-            continue;
-        };
-        for flag in crate::libs_dir::link_flags(&folder, os) {
-            if !also.contains(&flag) {
-                also.push(flag);
-            }
-        }
-    }
-    cmd.args(libraries);
-    cmd.args(also);
-    cmd.args(toolchain.target.link_flags());
-    let mut weak: Vec<String> = som_codegen::weak_symbols(&checked.mir).into_iter().collect();
-    weak.sort();
-    cmd.args(toolchain.weak_link_flags(&weak));
+    cmd.args(link_arguments(checked));
 
     if let Some(show) = options.on_command {
         let words = std::iter::once(cmd.get_program()).chain(cmd.get_args());
@@ -237,15 +239,54 @@ pub fn build_c(
         });
     }
     let _ = std::fs::remove_file(&c_file);
+    copy_modules(checked, &output)?;
+    Ok(output)
+}
+
+/// What the linker is given besides the program's own code: the libraries, what their folders
+/// say to link besides them (`-lstdc++`), once each, and what the target and `@weak` need.
+pub(crate) fn link_arguments(checked: &Checked) -> Vec<String> {
+    let toolchain = &checked.toolchain;
+    // The exact files that were checked, rather than letting the linker search. JavaScript
+    // modules aren't linked: they go beside the program.
+    let libraries = checked.libraries.iter().filter(|l| !is_js(l));
+    let mut args: Vec<String> = libraries.clone().map(|l| l.to_string_lossy().into_owned()).collect();
+    let os = match toolchain.target.os() {
+        toolchain::Os::Linux => "linux",
+        toolchain::Os::MacOs => "macos",
+        toolchain::Os::Windows => "windows",
+        toolchain::Os::Web => "web",
+    };
+    let mut also: Vec<String> = Vec::new();
+    for library in libraries {
+        let Some(folder) = crate::libs_dir::containing(library) else {
+            continue;
+        };
+        for flag in crate::libs_dir::link_flags(&folder, os) {
+            if !also.contains(&flag) {
+                also.push(flag);
+            }
+        }
+    }
+    args.extend(also);
+    args.extend(toolchain.target.link_flags().iter().map(|f| f.to_string()));
+    let mut weak: Vec<String> = som_codegen::weak_symbols(&checked.mir).into_iter().collect();
+    weak.sort();
+    args.extend(toolchain.weak_link_flags(&weak));
+    args
+}
+
+/// Copies the JavaScript modules the program uses beside it, where its page loads them from.
+pub(crate) fn copy_modules(checked: &Checked, output: &Path) -> Result<(), BuildError> {
     let dir = output.parent().unwrap_or(Path::new("."));
-    for module in js {
+    for module in checked.libraries.iter().filter(|l| is_js(l)) {
         let to = dir.join(module.file_name().unwrap_or_default());
         std::fs::copy(module, &to).map_err(|e| BuildError::Io {
             path: to.clone(),
             message: e.to_string(),
         })?;
     }
-    Ok(output)
+    Ok(())
 }
 
 /// Whether library file `path` is a JavaScript module.
