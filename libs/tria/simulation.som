@@ -458,6 +458,17 @@ impl Simulation {
         self.add_layer(entity, ragdoll::ClipSource::of(string::from("animation"), clip, 1.0, true, strength), 0.0)
     }
 
+    /// Puts `clip` in place of the animation `entity`'s ragdoll has (`add_animation`), from its start, pulling at `strength`: the weight of it stays what it was, none if there was no animation before.
+    pub fn replace_animation(&mut self, entity: ecs::Entity, clip: anim::Clip, strength: f32) {
+        let mut found: usize = self.dolls.len
+        for i in 0..self.dolls.len {
+            let d = self.dolls.get(i) else continue
+            if d.entity == entity { found = i }
+        }
+        let d = self.dolls.get_mut(found) else return
+        d.layers.replace(ragdoll::ClipSource::of(string::from("animation"), clip, 1.0, true, strength))
+    }
+
     /// How much of the source called `name` of `entity`'s ragdoll is used, 0 to 1.
     /// Shoves every ragdoll at its chest away from `from`, across the ground, as hard as gives its whole body `speed` metres a second: a push to see it catch itself.
     pub fn shove(&mut self, from: Vec3, speed: f32) {

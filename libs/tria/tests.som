@@ -729,6 +729,34 @@ fn a_ragdoll_has_a_fall_reflex_that_is_off_to_start_with_and_sources_can_be_adde
     assert(after.layers.weight_of(&string::from("fall")) == 0.0, "and the reflex turned off")
 }
 
+@test
+fn a_ragdolls_animation_can_be_replaced_and_keeps_its_weight() {
+    let skeleton = rigged_figure() else return
+    let mut sim = Simulation::new()
+    let who = ecs::Entity { index: 0, generation: 0 }
+    sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 1.0, 0.0)), &figure_points(), &human::Build::man(40.0), &human::Joints::figure())
+    let mut still: List<Transform> = List::empty()
+    for _ in 0..skeleton.count { still.push(Transform::identity()) }
+    let first = anim::Clip { name: string::from("first"), fps: 30.0, frames: 1, joints: skeleton.count, locals: still }
+    sim.add_animation(who, first, 0.9)
+    let layers_before = (sim.dolls.get(0) else @fail("no doll")).layers.count
+    sim.set_layer_weight(who, string::from("animation"), 0.5)
+    let mut also: List<Transform> = List::empty()
+    for _ in 0..skeleton.count { also.push(Transform::identity()) }
+    let second = anim::Clip { name: string::from("second"), fps: 30.0, frames: 1, joints: skeleton.count, locals: also }
+    sim.replace_animation(who, second, 0.9)
+    let doll = sim.dolls.get(0) else @fail("no doll")
+    assert(doll.layers.count == layers_before, "{doll.layers.count} layers, and there were {layers_before}")
+    let weight = doll.layers.weight_of(&string::from("animation")) else @fail("no animation layer")
+    assert(weight == 0.5, "the weight is {weight}")
+    // An entity with no ragdoll is left as it is.
+    let other = ecs::Entity { index: 7, generation: 0 }
+    let mut nothing: List<Transform> = List::empty()
+    for _ in 0..skeleton.count { nothing.push(Transform::identity()) }
+    sim.replace_animation(other, anim::Clip { name: string::from("none"), fps: 30.0, frames: 1, joints: skeleton.count, locals: nothing }, 0.9)
+    assert(sim.dolls.len == 1, "a ragdoll was made of nothing")
+}
+
 /// The man's first animation clip, if his file is downloaded and has one.
 fn man_clip() -> anim::Clip? {
     let path = "example/level/ManBaseRigged.glb"
