@@ -304,3 +304,26 @@ fn a_meshs_render_group_says_what_each_of_its_textures_is_for_and_whether_it_shi
     assert(shaded(&string::from("24_x")) && !shaded(&string::from("10_x")), "group 10 is drawn as its colour is")
     assert(group_of(&string::from("44_x")) == none && group_of(&string::from("0_x")) == none, "no group XNALara has")
 }
+
+@test
+fn a_model_of_an_xps_calls_each_mesh_by_its_colour_picture_and_has_each_meshs_bone_points_by_itself() {
+    let mut file: List<u8> = List::empty()
+    push_header(&mut file, 2, 12, 3)
+    push_bones(&mut file)
+    push_mesh(&mut file, true, false)
+    let made = model::Model::from_xps(parse(&file), &string::from("")) else e => @fail("the model: {e}")
+    let mesh = made.meshes.get(0) else @fail("no mesh")
+    assert(mesh.name == "skin_d", "called by its picture, without the folder and the extension: {mesh.name}")
+    let all = made.bone_points(0.3)
+    let by = made.bone_points_by_mesh(0.3)
+    assert_eq(by.len, 1, "a part for the one mesh")
+    let part = by.get(0) else @fail("no part")
+    assert_eq(part.len, all.len, "a list of points for each bone")
+    for b in 0..all.len {
+        let a = all.get(b) else break
+        let p = part.get(b) else break
+        assert_eq(p.len, a.len, "bone {b}: the one mesh holds all there is")
+    }
+    let arm = all.get(1) else @fail("no arm")
+    assert(arm.len >= 2, "the arm holds a vertex or two: {arm.len}")
+}

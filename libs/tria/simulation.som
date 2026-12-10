@@ -27,6 +27,9 @@ pub struct Doll {
     /// Where it was put, which it is put back at when it is made again, and the points of the model each of its bones holds, which its bodies are fitted to.
     pub start: Transform,
     pub points: List<List<Vec3>>,
+    /// The same points by the mesh of the model they are of (`model::Model::bone_points_by_mesh`), and whether each of those meshes is drawn: the points above are those of the ones that are, and are made again when one is shown or hidden.
+    pub parts: List<List<List<Vec3>>>,
+    pub shown: List<bool>,
     /// What the skeleton calls the joints that matter to a body (`human::Joints`), and the body it is (`human::morphology`), made again when the build is.
     pub joints: human::Joints,
     pub morphology: ragdoll::Morphology,
@@ -207,7 +210,7 @@ impl Simulation {
         for b in &desc.bones { masses.push(b.mass) }
         let mut layers = reflexes_of(skeleton, joints)
         if false { layers.add(balance_of(skeleton, joints, &morphology, tension.capacities()), 0.0) }
-        self.dolls.push(Doll { entity, id, tension, masses, weight: 1.0, tolerance: TOLERANCE, build: human::Build { kilos: build.kilos, woman: build.woman }, start: at, points: copied(points), joints: joints.copy(), morphology, colliders: colliders_of(&desc), layers, view: blank_view(), hang: false, hung: false })
+        self.dolls.push(Doll { entity, id, tension, masses, weight: 1.0, tolerance: TOLERANCE, build: human::Build { kilos: build.kilos, woman: build.woman }, start: at, points: copied(points), parts: List::empty(), shown: List::empty(), joints: joints.copy(), morphology, colliders: colliders_of(&desc), layers, view: blank_view(), hang: false, hung: false })
         true
     }
 
@@ -233,32 +236,88 @@ impl Simulation {
         self.held = none
     }
 
+    /// Makes the bodies of doll `i` again for a body of `build`, from the points its bones hold: put back where it began, and what was held of it is let go of.
+    fn remake(&mut self, i: usize, build: &human::Build) {
+        let d = self.dolls.get_mut(i) else return
+        let skeleton = d.tension.skeleton.copy()
+        let bind = skeleton.bind_pose().places(&skeleton)
+        let morphology = human::morphology(&skeleton, &bind, &d.joints, &ragdoll::BodyAxes::y_up_facing_z(), build)
+        let desc = ragdoll::body_fitted(&skeleton, &bind, &morphology, &d.points)
+        let mut placed: List<Transform> = List::with_capacity(bind.len)
+        for p in &bind { placed.push(d.start * p) }
+        physics::World::remove_ragdoll(&mut self.world, d.id)
+        self.held = none
+        let made = doll_made(&mut self.world, &desc, placed.as_slice()) else return
+        d.id = made
+        let mut masses: List<f32> = List::with_capacity(desc.bones.len)
+        for b in &desc.bones { masses.push(b.mass) }
+        d.masses = masses
+        d.colliders = colliders_of(&desc)
+        d.tension.set_capacities(ragdoll::capacities(&desc, &skeleton, &bind, &morphology))
+        d.layers.replace(balance_of(&skeleton, &d.joints, &morphology, d.tension.capacities()))
+        d.morphology = morphology
+        d.build = human::Build { kilos: build.kilos, woman: build.woman }
+    }
+
+    /// Gives `entity`'s ragdoll the points of the model by its meshes (`model::Model::bone_points_by_mesh`), all of them drawn: what `show_parts` fits its bodies to the ones that are.
+    pub fn set_parts(&mut self, entity: ecs::Entity, parts: List<List<List<Vec3>>>) {
+        for i in 0..self.dolls.len {
+            let d = self.dolls.get_mut(i) else continue
+            if d.entity != entity { continue }
+            let mut shown: List<bool> = List::with_capacity(parts.len)
+            for _ in 0..parts.len { shown.push(true) }
+            d.parts = parts
+            d.shown = shown
+            return
+        }
+    }
+
+    /// Which of `entity`'s meshes are drawn, one for each of its parts (`set_parts`): its bodies are made again from the points of those, as a body wearing a coat is not the body without it. Nothing is done if it is as it was.
+    pub fn show_parts(&mut self, entity: ecs::Entity, shown: &List<bool>) {
+        for i in 0..self.dolls.len {
+            let mut build = human::Build::man(0.0)
+            {
+                let d = self.dolls.get_mut(i) else continue
+                if d.entity != entity || d.parts.len != shown.len || d.shown.len != shown.len { continue }
+                let mut same = true
+                for k in 0..shown.len {
+                    let was = d.shown.get(k) else break
+                    let now = shown.get(k) else break
+                    if *was != *now { same = false }
+                }
+                if same { return }
+                let mut points: List<List<Vec3>> = List::empty()
+                for _ in 0..d.tension.skeleton.count { points.push(List::empty()) }
+                for k in 0..shown.len {
+                    let on = shown.get(k) else break
+                    if !*on { continue }
+                    let part = d.parts.get(k) else break
+                    for b in 0..part.len {
+                        let from = part.get(b) else break
+                        let into = points.get_mut(b) else break
+                        for p in from { into.push(p) }
+                    }
+                }
+                d.points = points
+                let mut now: List<bool> = List::with_capacity(shown.len)
+                for s in shown { now.push(s) }
+                d.shown = now
+                build = human::Build { kilos: d.build.kilos, woman: d.build.woman }
+            }
+            self.remake(i, &build)
+            return
+        }
+    }
+
     /// What `entity`'s `Ragdoll` component says of its ragdoll: how much of its joints' tension to use, and how wide a share of the crew's spread a joint is left alone in, which fits its rests again if it changed.
     pub fn settle(&mut self, entity: ecs::Entity, tension: f32, tolerance: f32, build: &human::Build) {
         for i in 0..self.dolls.len {
             let d = self.dolls.get_mut(i) else continue
             if d.entity != entity { continue }
-            if (build.kilos - d.build.kilos).abs() > 0.0001 || build.woman != d.build.woman {
-                // Another body: its bodies are made again, put back where it began, and what was held of it is let go of.
-                let skeleton = d.tension.skeleton.copy()
-                let bind = skeleton.bind_pose().places(&skeleton)
-                let morphology = human::morphology(&skeleton, &bind, &d.joints, &ragdoll::BodyAxes::y_up_facing_z(), build)
-                let desc = ragdoll::body_fitted(&skeleton, &bind, &morphology, &d.points)
-                let mut placed: List<Transform> = List::with_capacity(bind.len)
-                for p in &bind { placed.push(d.start * p) }
-                physics::World::remove_ragdoll(&mut self.world, d.id)
-                self.held = none
-                let made = doll_made(&mut self.world, &desc, placed.as_slice()) else continue
-                d.id = made
-                let mut masses: List<f32> = List::with_capacity(desc.bones.len)
-                for b in &desc.bones { masses.push(b.mass) }
-                d.masses = masses
-                d.colliders = colliders_of(&desc)
-                d.tension.set_capacities(ragdoll::capacities(&desc, &skeleton, &bind, &morphology))
-                d.layers.replace(balance_of(&skeleton, &d.joints, &morphology, d.tension.capacities()))
-                d.morphology = morphology
-                d.build = human::Build { kilos: build.kilos, woman: build.woman }
-            }
+            // Another body: its bodies are made again.
+            let other = (build.kilos - d.build.kilos).abs() > 0.0001 || build.woman != d.build.woman
+            if other { self.remake(i, build) }
+            let d = self.dolls.get_mut(i) else continue
             d.weight = tension.clamp(0.0, 1.0)
             if (tolerance - d.tolerance).abs() > 0.0001 {
                 d.tolerance = tolerance.max(0.0)

@@ -48,6 +48,30 @@ pub struct Mesh {
 impl Mesh {
     /// Whether the skeleton moves it.
     pub prop skinned: bool = self.joints.len > 0 && self.joints.len == self.positions.len && self.weights.len == self.positions.len;
+
+    /// Adds the points of its skin, where skinning puts them in the bind pose of `skeleton`, to the list of each joint that holds them by at least `least` (`Model::bone_points`). Nothing for a mesh the skeleton doesn't move.
+    fn add_bone_points(&self, skeleton: &anim::Skeleton, least: f32, by: &mut List<List<Vec3>>) {
+        if !self.skinned { return }
+        let palette = skeleton.bind_pose().palette(skeleton)
+        for i in 0..self.positions.len {
+            let p = self.positions.get(i) else continue
+            let held = self.joints.get(i) else continue
+            let w = self.weights.get(i) else continue
+            let total = (w.x + w.y + w.z + w.w).max(0.00001)
+            let shares = [w.x, w.y, w.z, w.w]
+            let mut place = vec3(0.0, 0.0, 0.0)
+            for k in 0..4 {
+                let matrix = palette.get(held[k] as usize) else continue
+                place += (*matrix * vec4(*p, 1.0)).xyz * (shares[k] / total)
+            }
+            for k in 0..4 {
+                if shares[k] / total >= least {
+                    let list = by.get_mut(held[k] as usize) else continue
+                    list.push(place)
+                }
+            }
+        }
+    }
 }
 
 /// A material: glTF's, every texture of it (`TextureRef::index`) a place among the model's pictures, and what an OBJ has
@@ -258,6 +282,8 @@ impl Model {
                 pbr.alpha_cutoff = XPS_ALPHA_CUTOFF
                 pbr.double_sided = true
             }
+            // What the mesh is called to a person: the picture its colour is, as `t_dante_jacket_d` says what it is better than its render group and material do.
+            let mut label = Share::share(&mesh.name)
             // Each texture into the slot its render group says it fills.
             let slots = xps::slots_of(&mesh.name)
             for k in 0..mesh.textures.len {
@@ -267,7 +293,10 @@ impl Model {
                 let picture = picture_of(&mut pictures, beside, &texture.file) else continue
                 let at = gltf::TextureRef { index: picture, tex_coord: texture.uv_layer as usize, transform: none }
                 match *slot {
-                    xps::Slot::Colour => pbr.base_color_texture = at,
+                    xps::Slot::Colour => {
+                        pbr.base_color_texture = at
+                        label = stem(&texture.file)
+                    },
                     xps::Slot::Light => pbr.occlusion_texture = gltf::OcclusionTexture { index: picture, tex_coord: texture.uv_layer as usize, strength: 1.0, transform: none },
                     xps::Slot::Bump => {
                         // Made for DirectX: turned to glTF's way once, when it's first read.
@@ -298,7 +327,7 @@ impl Model {
             let uvs = layers.remove(0) else List::empty()
             let uvs1 = layers.remove(0) else List::empty()
             meshes.push(Mesh {
-                name: mesh.name,
+                name: label,
                 material: materials.len - 1,
                 positions: mesh.positions,
                 normals: mesh.normals,
@@ -353,31 +382,25 @@ impl Model {
     /// a model without a skeleton.
     pub fn bone_points(&self, least: f32) -> List<List<Vec3>> {
         let skeleton = &self.skeleton else return List::empty()
-        let palette = skeleton.bind_pose().palette(skeleton)
         let mut by: List<List<Vec3>> = List::with_capacity(skeleton.count)
         for _ in 0..skeleton.count { by.push(List::empty()) }
-        for mesh in &.meshes {
-            if !mesh.skinned { continue }
-            for i in 0..mesh.positions.len {
-                let p = mesh.positions.get(i) else continue
-                let held = mesh.joints.get(i) else continue
-                let w = mesh.weights.get(i) else continue
-                let total = (w.x + w.y + w.z + w.w).max(0.00001)
-                let shares = [w.x, w.y, w.z, w.w]
-                let mut place = vec3(0.0, 0.0, 0.0)
-                for k in 0..4 {
-                    let matrix = palette.get(held[k] as usize) else continue
-                    place += (*matrix * vec4(*p, 1.0)).xyz * (shares[k] / total)
-                }
-                for k in 0..4 {
-                    if shares[k] / total >= least {
-                        let list = by.get_mut(held[k] as usize) else continue
-                        list.push(place)
-                    }
-                }
-            }
-        }
+        for mesh in &.meshes { mesh.add_bone_points(skeleton, least, &mut by) }
         by
+    }
+
+    /// `bone_points` for each mesh the skeleton moves and that has a triangle, by itself, in the model's order: what a character that can hide a mesh (`Character::shows`) fits its ragdoll to again without it. Empty for a model
+    /// without a skeleton.
+    pub fn bone_points_by_mesh(&self, least: f32) -> List<List<List<Vec3>>> {
+        let mut out: List<List<List<Vec3>>> = List::empty()
+        let skeleton = &self.skeleton else return out
+        for mesh in &.meshes {
+            if !mesh.skinned || mesh.indices.len == 0 { continue }
+            let mut by: List<List<Vec3>> = List::with_capacity(skeleton.count)
+            for _ in 0..skeleton.count { by.push(List::empty()) }
+            mesh.add_bone_points(skeleton, least, &mut by)
+            out.push(by)
+        }
+        out
     }
 
     /// Every mesh's points and triangles in one list, as they are placed: what a physics world makes solid. A mesh the skeleton moves is
@@ -408,6 +431,18 @@ impl Model {
 
 /// How rough an XNALara mesh that shines is: its Phong highlight, broad, as a glTF roughness.
 @const XPS_ROUGHNESS: f32 = 0.55
+
+/// `file` without its extension.
+fn stem(file: &string) -> string {
+    let bytes = file.bytes
+    let mut end = bytes.len
+    for i in 0..bytes.len {
+        let at = bytes.len - 1 - i
+        let b = bytes.get(at) else break
+        if b == 46 { end = at; break }
+    }
+    file.slice(0, end) else Share::share(file)
+}
 
 fn picture_of(pictures: &mut List<Picture>, beside: &string, name: &string) -> usize? {
     if name.len == 0 { return none }

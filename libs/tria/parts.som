@@ -40,6 +40,14 @@ impl ecs::Inspect for Actor {
         let seconds = ecs::Look::of(ecs::Min::of(0.0), none, none, none, none, ecs::Suffix::of("s"), none, none)
         v.float("time", &mut self.character.time, &seconds)
         v.boolean("looped", &mut self.character.looped, &plain)
+        // Each of its meshes, drawn or not: a figure with its coat off, whose ragdoll the level fits to what is left (`Simulation::show_parts`).
+        let part = ecs::Look::of(none, none, none, none, none, none, ecs::Tooltip::of("drawn, and part of the shape its ragdoll is fitted to"), none).named(none, ecs::Group::of("Parts"))
+        for i in 0..self.character.parts {
+            let name = self.character.names.get(i) else break
+            let mut shown = self.character.shows(i)
+            v.boolean("{i}: {*name}", &mut shown, &part)
+            self.character.hide(i, !shown)
+        }
     }
 }
 

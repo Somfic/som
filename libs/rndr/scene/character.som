@@ -35,6 +35,8 @@ pub struct Character {
     /// Which of its meshes aren't drawn, and how many of them are its own skin, from its file, before what it wears.
     hidden: List<bool>,
     own: usize,
+    /// What each of its own meshes is called, in the order they are drawn and hidden (`hide`): the file's names for them.
+    pub names: List<string>,
     /// Where it is in the world: what its palette's matrices are put through.
     pub place: Transform,
     /// The matrices of its joints this frame, then the frame before's: `PALETTE_POSES` of `rig.skeleton.count` each. In one buffer, written once a frame.
@@ -105,6 +107,7 @@ impl Character {
         let plain = skins.len - 1
         let mut made: List<wgpu::Mesh<SkinnedCorner>> = List::empty()
         let mut drawn: List<Skin> = List::empty()
+        let mut names: List<string> = List::empty()
         let mut triangles = 0
         let mut extent_low = vec3(1000000.0, 1000000.0, 1000000.0)
         let mut extent_high = vec3(-1000000.0, -1000000.0, -1000000.0)
@@ -119,6 +122,7 @@ impl Character {
             for j in &mesh.joints { held.push(j[0] | (j[1] << 8) | (j[2] << 16) | (j[3] << 24)) }
             let mut shares: List<u32> = List::with_capacity(mesh.weights.len)
             for w in &mesh.weights { shares.push(packed_weights(w)) }
+            let label = Share::share(&mesh.name)
             let mut meshes: List<model::Mesh> = List::empty()
             meshes.push(mesh)
             let piece = pieces_of(meshes, plain).pop() else continue
@@ -127,6 +131,7 @@ impl Character {
             if indices.len > 0 {
                 made.push(gpu.mesh(corners.as_slice(), indices.as_slice()))
                 drawn.push(skin)
+                names.push(label)
             }
         }
         if made.len == 0 { fail "no mesh its skeleton moves has a triangle" }
@@ -136,7 +141,7 @@ impl Character {
         let mut both: List<Mat4> = List::with_capacity(first.len * PALETTE_POSES)
         for _ in 0..PALETTE_POSES { for m in &first { both.push(m) } }
         let palette = gpu.upload(both.as_slice())
-        Character { skeleton, dual: true, clips: read.clips, hidden: all_shown(made.len), own: made.len, meshes: made, skins: drawn, place: Transform::identity(), palette, clip: 0, time: 0.0, looped: true, pose, before: first, triangles, extent_low, extent_high, last_place: Transform::identity(), before_place: Transform::identity(), advanced: 0 }
+        Character { skeleton, dual: true, clips: read.clips, hidden: all_shown(made.len), own: made.len, names, meshes: made, skins: drawn, place: Transform::identity(), palette, clip: 0, time: 0.0, looped: true, pose, before: first, triangles, extent_low, extent_high, last_place: Transform::identity(), before_place: Transform::identity(), advanced: 0 }
     }
 
     /// Puts on one more mesh held by the skeleton, drawn matte in `tint`: a garment. Its vertices are at `positions` in the space of the character's own mesh, face `normals`, are held by `joints` (counted as the
@@ -198,6 +203,9 @@ impl Character {
         let h = self.hidden.get_mut(i) else return
         *h = hidden
     }
+
+    /// How many meshes of its own it has: what `names` has, and the first of what `hide` and `shows` take.
+    pub prop parts: usize = self.own;
 
     /// Its own skin, the meshes of its file, drawn or not: to see what it wears, or what is under it.
     pub fn hide_skin(&mut self, hidden: bool) {

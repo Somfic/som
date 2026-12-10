@@ -937,3 +937,77 @@ fn the_man_has_a_shirt_from_his_knees_to_his_neck_with_both_arms_in_it() {
     assert(low > knee_at.position.y && high < head_at.position.y, "from {low} to {high}, between the knee at {knee_at.position.y} and the head at {head_at.position.y}")
     assert(left && right, "both arms in it")
 }
+
+/// The figure's skin as two parts, as a model with a coat has: what its mesh holds, and a coat, a ring of points a long way out round the chest, held by the chest's bone. With the points of both together, which `add_doll` is given.
+fn figure_with_a_coat() -> (List<List<List<Vec3>>>, List<List<Vec3>>)? {
+    let skeleton = rigged_figure() else return none
+    let read = model::Model::load(string::from("example/level/RiggedFigure.glb")) else return none
+    let chest = bone_named(&skeleton, string::from("torso_joint_3")) else return none
+    let bind = skeleton.bind_pose().places(&skeleton)
+    let at = bind.get(chest) else return none
+    let mut coat: List<List<Vec3>> = List::empty()
+    for _ in 0..skeleton.count { coat.push(List::empty()) }
+    let ring = coat.get_mut(chest) else return none
+    for k in 0..60 {
+        let turn = k as f32 * 0.1047
+        for h in 0..3 { ring.push(at.position + vec3(0.45 * turn.cos(), 0.1 * h as f32, 0.45 * turn.sin())) }
+    }
+    let skin = read.bone_points_by_mesh(0.3)
+    let mut all: List<List<Vec3>> = List::empty()
+    for _ in 0..skeleton.count { all.push(List::empty()) }
+    for part in &skin {
+        for b in 0..part.len {
+            let from = part.get(b) else break
+            let into = all.get_mut(b) else break
+            for p in from { into.push(p) }
+        }
+    }
+    let into = all.get_mut(chest) else return none
+    let held = coat.get(chest) else return none
+    for p in held { into.push(p) }
+    let mut parts = skin
+    parts.push(coat)
+    (parts, all)
+}
+
+/// How wide the capsule of doll 0's bone `bone` is.
+fn doll_radius(sim: &Simulation, bone: usize) -> f32 {
+    let d = sim.dolls.get(0) else return 0.0
+    let c = d.colliders.get(bone) else return 0.0
+    c.radius
+}
+
+@test
+fn hiding_a_part_of_the_figure_makes_its_ragdoll_again_fitted_to_what_is_left() {
+    let skeleton = rigged_figure() else return
+    let made = figure_with_a_coat() else return
+    let (parts, all) = made
+    let chest = bone_named(&skeleton, string::from("torso_joint_3")) else return
+    let mut sim = Simulation::new()
+    let who = ecs::Entity { index: 0, generation: 0 }
+    assert(sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 2.0, 0.0)), &all, &human::Build::man(80.0), &human::Joints::figure()), "made")
+    let count = parts.len
+    sim.set_parts(who, parts)
+    let wide = doll_radius(&sim, chest)
+    let first = sim.dolls.get(0) else return
+    let before = first.masses.len
+    // Everything shown, as it is: nothing is made again (the doll keeps the colliders it has).
+    let mut shown: List<bool> = List::empty()
+    for _ in 0..count { shown.push(true) }
+    sim.show_parts(who, &shown)
+    assert(doll_radius(&sim, chest) == wide, "nothing changed")
+    // The coat off (the last part): the chest is as wide as the skin under it.
+    let last = shown.get_mut(count - 1) else return
+    *last = false
+    sim.show_parts(who, &shown)
+    let narrow = doll_radius(&sim, chest)
+    assert(narrow < wide * 0.7, "without the coat the chest is slimmer: {narrow} against {wide}")
+    let now = sim.dolls.get(0) else return
+    assert(now.masses.len == before, "the same bones")
+    // And on again.
+    let last = shown.get_mut(count - 1) else return
+    *last = true
+    sim.show_parts(who, &shown)
+    let back = doll_radius(&sim, chest)
+    assert((back - wide).abs() < 0.001, "with it, as wide as before: {back} against {wide}")
+}
