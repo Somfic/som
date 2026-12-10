@@ -883,7 +883,7 @@ fn a_clip_moves_the_joints_it_changes_and_leaves_be_the_ones_it_holds_at_rest() 
     let rest = rig_at_rest()
     let map = JointMap::humanoid(&rest, &skeleton)
     let clip = Clip::from_take(&take_of(1.5707964, 0.5), &skeleton, &map) else e => @fail("{e}")
-    let moves = clip.moves_from(&skeleton.bind_pose())
+    let moves = clip.moves_in(&skeleton)
     assert(moves.len == skeleton.count, "a share for each joint: {moves.len}")
     let arm = moves.get(5) else return
     assert(*arm == 1.0, "the arm the take turns is moved")
@@ -891,4 +891,22 @@ fn a_clip_moves_the_joints_it_changes_and_leaves_be_the_ones_it_holds_at_rest() 
     assert(*head == 0.0, "the head, which the take leaves, isn't")
     let thigh = moves.get(1) else return
     assert(*thigh == 0.0, "nor is a thigh")
+}
+
+@test
+fn a_joint_the_clip_has_nothing_for_that_carries_what_it_moves_is_driven_too() {
+    // Only the elbow (6) is turned, in the second frame. The arm (5) it hangs from and the hips (0) above that are not, but they carry it, so they are driven; a head (4) with nothing moved below it is not.
+    let skeleton = target_skeleton()
+    let bind = skeleton.bind_pose()
+    let mut locals: List<Transform> = List::empty()
+    for _ in 0..2 { for t in &bind.locals { locals.push(t) } }
+    let slot = locals.get_mut(skeleton.count + 6) else @fail("no elbow")
+    slot.rotation = Quat::from_axis_angle(vec3(0.0, 0.0, 1.0), 0.8) * slot.rotation
+    let clip = Clip { name: string::from("elbow"), fps: 30.0, frames: 2, joints: skeleton.count, locals }
+    let moves = clip.moves_in(&skeleton)
+    let expected = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0]
+    for j in 0..expected.len {
+        let m = moves.get(j) else @fail("no share for {j}")
+        assert(*m == expected[j], "joint {j}: {*m}")
+    }
 }

@@ -2,8 +2,9 @@
 // of the people the animation is for (the first is the one the animation calls `a0`, the second `a1`). It owns what the animation is, one clock for all of them, and where they are (its entity's `Transform`: the animations are
 // of people moving about one place, and are played there), so nothing a figure has can make two of them drift apart: each is posed from its own clip at the one time.
 //
-// How much a figure is posed by the animation, and how much by its ragdoll, is `follow`: 1 is the animation alone, which places the figure and holds its contact with the others exactly; 0 is the ragdoll's own pose;
-// between, each joint is between the two, which is the ragdoll giving as the muscles do, with the animation's own place. `drive_interactions` is what a program calls each frame.
+// What the animation moves of a figure it holds exactly: each figure has a ragdoll in the scene, its joints that the clip moves held where the animation has them (which keeps its contact with the others) and its hips too. What the clip leaves be
+// (a coat's tails, the legs of a clip that moves a hand) hangs from them by gravity as the ragdoll has it, and `follow` is how much of that: 0 they turn with what they hang from, as a rig has them, 1 they swing free. `drive_interactions` is what a program calls
+// each frame.
 
 /// How many animations a page of the list holds: a dropdown of everything (over a thousand) is more than the interface can draw each frame.
 @const PAGE: usize = 40
@@ -40,7 +41,7 @@ pub struct Interaction {
     pub playing: bool,
     pub looped: bool,
     pub speed: f32,
-    /// How much of how the figures are posed is the animation's, from 0, their ragdolls', to 1.
+    /// How free the joints the animation leaves be (a coat's tails) are, from 0, turning with what they hang from, to 1, swinging on their ragdoll's physics. What the animation moves is held where it has it whatever this is.
     pub follow: f32,
     /// How much of the animation a face is played at, from 0, a still face, to 1, as the animation has it: the animations of The Sims are made to be read from far, and are too much close to.
     pub face: f32,
@@ -191,7 +192,7 @@ impl Interaction {
             }
             let coverage = map.coverage(&found, skeleton)
             self.faces.push(map.face_joints())
-            self.moves.push(clip.moves_from(&skeleton.bind_pose()))
+            self.moves.push(clip.moves_in(skeleton))
             self.report_names.push("person {k + 1}")
             self.report_values.push("{found.actor}: {coverage.driven} of {coverage.bones} bones played")
             out.push(clip)
@@ -256,7 +257,7 @@ impl ecs::Inspect for Interaction {
         v.float("time", &mut self.time, &seconds)
         let speed = ecs::Look::of(ecs::Min::of(0.0), ecs::Max::of(4.0), none, ecs::Slider::of(0.0, 4.0), ecs::Step::of(0.05), none, ecs::Tooltip::of("how fast: 1 is as it was made"), none).named(none, ecs::Group::of("Clock"))
         v.float("speed", &mut self.speed, &speed)
-        let follow = ecs::Look::of(none, none, none, ecs::Slider::of(0.0, 1.0), ecs::Step::of(0.01), none, ecs::Tooltip::of("how much of how each figure is posed is the animation's: 0 is its ragdoll's, 1 the animation alone, which places it too"), none).named(none, ecs::Group::of("Poses"))
+        let follow = ecs::Look::of(none, none, none, ecs::Slider::of(0.0, 1.0), ecs::Step::of(0.01), none, ecs::Tooltip::of("how free the joints the animation leaves be (a coat's tails, what a clip doesn't move) are: 0 they turn with what they hang from, 1 they swing free by the ragdoll's physics; what the animation moves is held where it has it either way"), none).named(none, ecs::Group::of("Poses"))
         v.float("follow", &mut self.follow, &follow)
         let face = ecs::Look::of(none, none, none, ecs::Slider::of(0.0, 1.0), ecs::Step::of(0.01), none, ecs::Tooltip::of("how much of the animation the faces play: 0 is a still face, 1 as the animation has it, which is a lot close up"), none).named(none, ecs::Group::of("Poses"))
         v.float("face", &mut self.face, &face)
@@ -357,14 +358,34 @@ pub fn drive_interactions(world: &mut ecs::World, gpu: &mut wgpu::Gpu, dolls: &L
                 }
             }
             if !has_clip { continue }
-            // Its ragdoll, if it has one, is at the same moment of the animation, and its hips are held where the animation has them in the scene.
+            // Its ragdoll, if it has one, is at the same moment of the animation, its hips are held where the animation has them in the scene, and `follow` is how tight a hold the animation has of it: at 1 each joint the clip moves is held exactly where the animation has it (the rest hangs from them), below that the animation only pulls its muscles that hard, and it gives.
+            let mut moves: List<f32> = List::empty()
+            {
+                let it = world.get<Interaction>(scene) else continue
+                let mine = it.moves.get(nth)
+                if mine { for m in mine { moves.push(m) } }
+            }
+            let places = pose.places(&body)
+            let mut held: List<Transform> = List::empty()
+            let mut holding: List<bool> = List::empty()
+            for j in 0..places.len {
+                let place = places.get(j) else break
+                held.push(origin * *place)
+                let m = moves.get(j)
+                // The root is held with what is moved: a body of no weight that the rest is fixed to is thrown about by what moves it.
+                holding.push(j == 0 || (if m { *m >= 0.5 } else { false }))
+            }
             for sim in world.with<Simulation>() {
                 let simulation = world.get_mut<Simulation>(sim) else continue
                 simulation.seek_animation(e, time)
                 let hip = simulation.hips_of(e) else continue
-                let places = pose.places(&body)
                 let place = places.get(hip) else continue
                 simulation.hold_hips(e, origin * *place)
+                let mut again: List<Transform> = List::with_capacity(held.len)
+                for t in &held { again.push(t) }
+                let mut on: List<bool> = List::with_capacity(holding.len)
+                for b in &holding { on.push(b) }
+                simulation.hold_bones(e, again, on)
             }
             // The face played at how much of it is wanted: each of its joints between where it rests and where the animation has it.
             if face < 1.0 {
@@ -381,18 +402,8 @@ pub fn drive_interactions(world: &mut ecs::World, gpu: &mut wgpu::Gpu, dolls: &L
                     *slot = *kept
                 }
             }
-            // Blended with the ragdoll's own pose, but for the root, which is the animation's: it is where the animation puts the figure.
-            if follow < 1.0 {
-                for d in dolls {
-                    if d.entity != e { continue }
-                    let mut mixed = d.pose.blended(&pose, follow)
-                    let root = pose.locals.get(0) else continue
-                    let slot = mixed.locals.get_mut(0) else continue
-                    *slot = *root
-                    pose = mixed
-                }
-            }
-            // What the animation doesn't move (a coat's tails, the legs of a clip that moves a hand) is the ragdoll's, whichever way the figure is posed: its ragdoll is held at the animation's hips in the scene, and hangs from them by the world's gravity.
+            // What the animation doesn't move (a coat's tails, the legs of a clip that moves a hand) is left to the ragdoll, by how much `follow` says: its ragdoll is held at the animation's hips and joints in the scene, and what the animation leaves be hangs from them by gravity. At 0 such a joint turns with what it hangs from, as a rig has it; at 1 it is the ragdoll's.
+            // The figure itself is the animation's whatever `follow` is.
             {
                 let mut moves: List<f32> = List::empty()
                 {
@@ -402,10 +413,11 @@ pub fn drive_interactions(world: &mut ecs::World, gpu: &mut wgpu::Gpu, dolls: &L
                 }
                 for d in dolls {
                     if d.entity != e { continue }
+                    let mixed = pose.blended(&d.pose, follow)
                     for j in 1..moves.len {
                         let m = moves.get(j) else continue
                         if *m >= 0.5 { continue }
-                        let swung = d.pose.locals.get(j) else continue
+                        let swung = mixed.locals.get(j) else continue
                         let slot = pose.locals.get_mut(j) else continue
                         *slot = *swung
                     }

@@ -177,9 +177,10 @@ pub struct Clip {
 }
 
 impl Clip {
-    /// For each joint, 1 if the clip moves it from where `bind` has it (a turn of more than a degree or a place more than a centimetre off, in any frame), else 0: what the clip says something of, and what it leaves be. A mask for a ragdoll's animation, which
-    /// has the joints the clip moves follow it and the others hang.
-    pub fn moves_from(&self, bind: &Pose) -> List<f32> {
+    /// For each joint of `skeleton`, 1 if the clip drives it, else 0: it moves it from where the skeleton has it (a turn of more than a degree or a place more than a centimetre off, in any frame), or something below it is moved, so it carries what the clip
+    /// moves: a joint of a spine the clip has no bone for, between the hips and the chest. What is 0 is what the clip leaves be, with nothing animated below it: a coat's tails. A mask for a ragdoll's animation, which has the joints the clip drives follow it and the others hang.
+    pub fn moves_in(&self, skeleton: &Skeleton) -> List<f32> {
+        let bind = skeleton.bind_pose()
         let mut out: List<f32> = List::with_capacity(self.joints)
         for j in 0..self.joints {
             let held = bind.locals.get(j)
@@ -195,6 +196,17 @@ impl Clip {
                 }
             }
             out.push(if moved { 1.0 } else { 0.0 })
+        }
+        // Parents come first, so going back up a joint that is driven makes its parent driven.
+        let mut j = out.len
+        while j > 0 {
+            j -= 1
+            let here = out.get(j) else continue
+            if *here < 0.5 { continue }
+            let parent = skeleton.parents.get(j) else continue
+            if *parent < 0 { continue }
+            let above = out.get_mut(*parent as usize) else continue
+            *above = 1.0
         }
         out
     }

@@ -1179,3 +1179,33 @@ fn a_ragdoll_with_its_hips_held_is_where_they_are_held_and_hangs_from_them_and_l
     let down = after.get(0) else @fail("no pose")
     assert(down.centre.y < 1.0, "let go, they fall: {down.centre.y}")
 }
+
+@test
+fn two_ragdolls_held_by_an_animation_in_the_same_place_do_not_push_each_other_about() {
+    let skeleton = rigged_figure() else return
+    let mut sim = Simulation::new()
+    sim.world.add_static(physics::Shape::Cuboid(vec3(50.0, 0.5, 50.0)), Transform::at(vec3(0.0, -0.5, 0.0)))
+    let a = ecs::Entity { index: 0, generation: 0 }
+    let b = ecs::Entity { index: 1, generation: 0 }
+    assert(sim.add_doll(a, &skeleton, Transform::at(vec3(0.0, 1.0, 0.0)), &figure_points(), &human::Build::man(40.0), &human::Joints::figure()), "a ragdoll")
+    assert(sim.add_doll(b, &skeleton, Transform::at(vec3(0.0, 1.0, 0.0)), &figure_points(), &human::Build::man(40.0), &human::Joints::figure()), "another")
+    // Held where they were put, both of them, through each other: held bodies are the animation's, and nothing of one is the other's to push.
+    let bind = skeleton.bind_pose().places(&skeleton)
+    for who in [a, b] {
+        let mut places: List<Transform> = List::empty()
+        let mut held: List<bool> = List::empty()
+        for p in &bind {
+            places.push(Transform::at(vec3(0.0, 1.0, 0.0)) * p)
+            held.push(true)
+        }
+        sim.hold_bones(who, places, held)
+    }
+    for _ in 0..180 { sim.step(1.0 / 60.0) }
+    let after = sim.poses()
+    let root = bind.get(0) else @fail("no root")
+    for k in 0..2 {
+        let pose = after.get(k) else @fail("no pose {k}")
+        assert(pose.centre.x == pose.centre.x && pose.centre.y == pose.centre.y, "ragdoll {k} is at {pose.centre.x} {pose.centre.y}")
+        assert((pose.centre.y - 1.0 - root.position.y).abs() < 0.3, "ragdoll {k} stayed where it was held: {pose.centre.y}")
+    }
+}

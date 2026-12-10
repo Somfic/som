@@ -51,6 +51,10 @@ pub struct Doll {
     /// Where its hips are held in the world, if they are (`hold_hips`): a ragdoll in a scene that an animation places, free in what the animation leaves be. And whether they have been, to let go when they are not wanted.
     goal: Transform?,
     goal_held: bool,
+    /// Where the bones an animation moves are held in the world (`hold_bones`), by joint, and which of them are: kinematic bodies that nothing pushes off the animation, with the rest of the body hanging from them. And whether any were last step, to let go.
+    bones: List<Transform>,
+    bones_on: List<bool>,
+    bones_held: bool,
 }
 
 /// A bone's body as a capsule: how round and how long its straight part is (`half` either side of its middle), and where the middle is from the bone's origin.
@@ -226,7 +230,7 @@ impl Simulation {
         if stature { height = stature.height }
         let mut layers = reflexes_of(skeleton, joints)
         if false { layers.add(balance_of(skeleton, joints, &morphology, tension.capacities()), 0.0) }
-        self.dolls.push(Doll { entity, id, tension, masses, weight: 1.0, tolerance: TOLERANCE, build: human::Build { kilos: build.kilos, woman: build.woman }, start: at, points: copied(points), parts: List::empty(), shown: List::empty(), modelled: skeleton.copy(), modelled_points: copied(points), modelled_parts: List::empty(), height, blend: 0.0, joints: joints.copy(), morphology, colliders: colliders_of(&desc), layers, view: blank_view(), hang: false, hung: false, goal: none, goal_held: false })
+        self.dolls.push(Doll { entity, id, tension, masses, weight: 1.0, tolerance: TOLERANCE, build: human::Build { kilos: build.kilos, woman: build.woman }, start: at, points: copied(points), parts: List::empty(), shown: List::empty(), modelled: skeleton.copy(), modelled_points: copied(points), modelled_parts: List::empty(), height, blend: 0.0, joints: joints.copy(), morphology, colliders: colliders_of(&desc), layers, view: blank_view(), hang: false, hung: false, goal: none, goal_held: false, bones: List::empty(), bones_on: List::empty(), bones_held: false })
         true
     }
 
@@ -461,6 +465,7 @@ impl Simulation {
         self.pull_held(dt)
         self.hold_hung(dt)
         self.hold_goals(dt)
+        self.hold_bone_places(dt)
         physics::World::step(&mut self.world, dt)
     }
 
@@ -490,6 +495,52 @@ impl Simulation {
         for i in 0..self.dolls.len {
             let d = self.dolls.get_mut(i) else continue
             if d.entity == entity { d.goal = at }
+        }
+    }
+
+    /// Holds each bone of `entity`'s ragdoll that `which` says (one flag for each joint) at the place `places` has it (the world's, one for each joint) each step, so that the joints an animation moves are exactly where it has them, whatever touches them, and the ones it leaves be hang from them. Empty lists let go.
+    pub fn hold_bones(&mut self, entity: ecs::Entity, places: List<Transform>, which: List<bool>) {
+        for i in 0..self.dolls.len {
+            let d = self.dolls.get_mut(i) else continue
+            if d.entity != entity { continue }
+            d.bones = places
+            d.bones_on = which
+            return
+        }
+    }
+
+    /// Each doll's held bones (`hold_bones`) moved to where they are held, or let go if they were and no longer are.
+    fn hold_bone_places(&mut self, dt: f32) {
+        for i in 0..self.dolls.len {
+            let d = self.dolls.get_mut(i) else continue
+            if d.bones.len == 0 && !d.bones_held { continue }
+            physics::World::wake(&mut self.world, d.id)
+            let count = d.tension.skeleton.count
+            // The first step of a hold: the whole body is put where the animation has it, at rest, so that nothing is carried there across the room at the speed of one step and flings what it meets.
+            if !d.bones_held {
+                for j in 0..count {
+                    let body = physics::World::ragdoll_body(&self.world, d.id, j)
+                    let place = d.bones.get(j) else continue
+                    physics::World::place(&mut self.world, body, *place)
+                    physics::World::isolate(&mut self.world, body, true)
+                }
+            }
+            for j in 0..count {
+                let body = physics::World::ragdoll_body(&self.world, d.id, j)
+                if d.bones.len == 0 {
+                    physics::World::pin(&mut self.world, body, none, dt)
+                    physics::World::isolate(&mut self.world, body, false)
+                    continue
+                }
+                let wanted = d.bones_on.get(j)
+                let place = d.bones.get(j)
+                if wanted && place && *wanted {
+                    physics::World::pin(&mut self.world, body, *place, dt)
+                } else if d.bones_held {
+                    physics::World::pin(&mut self.world, body, none, dt)
+                }
+            }
+            d.bones_held = d.bones.len > 0
         }
     }
 
