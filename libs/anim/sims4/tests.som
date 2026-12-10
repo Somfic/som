@@ -145,6 +145,8 @@ fn clip_bytes(channels: u32, version: u32) -> List<u8> {
     push_u32(&mut out, 4)
     push_u32(&mut out, 3)
     for b in [1, 2, 3] { out.push(b) }
+    // Version 18 has eight bytes more before the body.
+    if version == 18 { for _ in 0..8 { out.push(7) } }
     push_u32(&mut out, body.len as u32)
     for b in body { out.push(b) }
     out
@@ -236,6 +238,19 @@ fn a_clip_is_a_take_of_the_bones_it_turns_and_moves_by_their_names() {
 fn refused_clip(bytes: &List<u8>) -> string = match clip(bytes.as_slice(), &names()) {
     fail e => "{e}",
     _ => @fail("the clip should be refused"),
+}
+
+@test
+fn a_clip_of_version_18_is_read_as_one_of_14_with_eight_bytes_more() {
+    let old = clip(clip_bytes(4, 14).as_slice(), &names()) else e => @fail("{e}")
+    let new = clip(clip_bytes(4, 18).as_slice(), &names()) else e => @fail("{e}")
+    assert(new.name == old.name && new.actor == old.actor && new.tracks.len == old.tracks.len, "{new.tracks.len}")
+    let arm = new.track(&string::from("b__Arm__")) else @fail("no track for the arm")
+    assert(arm.rotations.len == 2 && arm.positions.len == 1, "{arm.rotations.len}")
+    let second = arm.rotations.get(1) else return
+    assert(near(second.value.x, -0.7071) && near(second.time, 1.0), "{second.value.x}")
+    let listed = header(clip_bytes(4, 18).as_slice()) else e => @fail("{e}")
+    assert(listed.name == "wave" && listed.actor == "a0", "{listed.name}")
 }
 
 @test
