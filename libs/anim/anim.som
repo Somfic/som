@@ -177,6 +177,28 @@ pub struct Clip {
 }
 
 impl Clip {
+    /// For each joint, 1 if the clip moves it from where `bind` has it (a turn of more than a degree or a place more than a centimetre off, in any frame), else 0: what the clip says something of, and what it leaves be. A mask for a ragdoll's animation, which
+    /// has the joints the clip moves follow it and the others hang.
+    pub fn moves_from(&self, bind: &Pose) -> List<f32> {
+        let mut out: List<f32> = List::with_capacity(self.joints)
+        for j in 0..self.joints {
+            let held = bind.locals.get(j)
+            let mut moved = false
+            if held {
+                for f in 0..self.frames {
+                    let local = self.locals.get(f * self.joints + j) else break
+                    let turn = (local.rotation * held.rotation.inverse).w.abs().min(1.0).acos() * 2.0
+                    if turn > 0.0175 || (local.position - held.position).length > 0.01 {
+                        moved = true
+                        break
+                    }
+                }
+            }
+            out.push(if moved { 1.0 } else { 0.0 })
+        }
+        out
+    }
+
     /// Another the same as this: for what keeps its own, as a source of poses does.
     pub fn copy(&self) -> Clip {
         let mut locals: List<Transform> = List::with_capacity(self.locals.len)

@@ -891,3 +891,20 @@ fn a_clip_stretched_scales_each_joint_and_the_roots_place() {
     let ankle = longer.locals.get(5) else @fail("no ankle")
     assert(near(ankle.scale, 1.0), "{ankle.scale}")
 }
+
+@test
+fn a_clip_moves_the_joints_it_changes_and_leaves_be_the_ones_it_holds_at_rest() {
+    // The take swings the arm a quarter turn and moves the hips; the thighs, the head and the rest are keyed at rest.
+    let skeleton = target_skeleton()
+    let rest = rig_at_rest()
+    let map = JointMap::humanoid(&rest, &skeleton)
+    let clip = Clip::from_take(&take_of(1.5707964, 0.5), &skeleton, &map) else e => @fail("{e}")
+    let moves = clip.moves_from(&skeleton.bind_pose())
+    assert(moves.len == skeleton.count, "a share for each joint: {moves.len}")
+    let arm = moves.get(5) else return
+    assert(*arm == 1.0, "the arm the take turns is moved")
+    let head = moves.get(4) else return
+    assert(*head == 0.0, "the head, which the take leaves, isn't")
+    let thigh = moves.get(1) else return
+    assert(*thigh == 0.0, "nor is a thigh")
+}
