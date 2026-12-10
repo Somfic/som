@@ -204,7 +204,7 @@ impl Passes<'_> {
         let mut sources = std::collections::HashMap::new();
         let mut errors = Vec::new();
         // Each shader is made from the program alone, so they're made at once.
-        let made = in_parallel(&entries, |&(entry, _)| som_shader::wgsl(mir, entry));
+        let made = som_base::parallel::map(&entries, |&(entry, _)| som_shader::wgsl(mir, entry));
         for ((entry, stage), made) in entries.into_iter().zip(made) {
             match made {
                 Ok(wgsl) => {
@@ -234,31 +234,6 @@ impl Passes<'_> {
         }
         Ok(shaders)
     }
-}
-
-/// `work` of each of `items`, in their order, on as many threads as there are cores.
-fn in_parallel<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<R> {
-    use std::sync::Mutex;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    let next = AtomicUsize::new(0);
-    let results: Mutex<Vec<Option<R>>> = Mutex::new((0..items.len()).map(|_| None).collect());
-    let workers = std::thread::available_parallelism().map_or(4, |n| n.get()).min(items.len());
-    std::thread::scope(|scope| {
-        for _ in 0..workers {
-            scope.spawn(|| {
-                loop {
-                    let i = next.fetch_add(1, Ordering::Relaxed);
-                    let Some(item) = items.get(i) else {
-                        return;
-                    };
-                    let done = work(item);
-                    results.lock().unwrap_or_else(|e| e.into_inner())[i] = Some(done);
-                }
-            });
-        }
-    });
-    let results = results.into_inner().unwrap_or_else(|e| e.into_inner());
-    results.into_iter().map(|r| r.expect("every item was done")).collect()
 }
 
 /// A body for function `func` that gives `text`, whatever it's given.

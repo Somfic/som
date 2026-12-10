@@ -28,20 +28,24 @@ pub fn check(mir: &Mir) -> Vec<BorrowError> {
 
 /// Checks only the functions `wanted` says to: not the standard library's, checked on its
 /// own before.
-pub fn check_where(mir: &Mir, wanted: impl Fn(&Function) -> bool) -> Vec<BorrowError> {
-    let mut errors = Vec::new();
-    let of = mir.funcs.len();
-    for (i, (id, func)) in mir.funcs.iter_with_ids().enumerate() {
-        som_base::progress::done(i, of);
-        if !wanted(func) {
-            continue;
-        }
+pub fn check_where(mir: &Mir, wanted: impl Fn(&Function) -> bool + Sync) -> Vec<BorrowError> {
+    let functions: Vec<(FuncId, &Function)> =
+        (mir.funcs.iter_with_ids()).filter(|(_, func)| wanted(func)).collect();
+    let of = functions.len();
+    let done = std::sync::atomic::AtomicUsize::new(0);
+    // Each function is checked by itself, so they're checked at once, and what's found is
+    // in their order.
+    let found = som_base::parallel::map(&functions, |&(id, func)| {
+        let mut errors = Vec::new();
         if let Some(body) = &func.body {
             FnChecker::new(mir, body).run(&mut errors);
             outs::check(body, &mut errors);
             recursion::check(id, func, body, &mut errors);
         }
-    }
+        som_base::progress::done(done.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1, of);
+        errors
+    });
+    let mut errors: Vec<BorrowError> = found.into_iter().flatten().collect();
     // A generic function's copies are the same code: once is enough.
     let mut reported = HashSet::new();
     errors.retain(|e| match e {
@@ -81,47 +85,97 @@ struct Loan {
     captured: bool,
 }
 
+/// The loans each local holds, kept for the locals that hold any: a function has thousands of
+/// locals and most hold nothing, and this is copied and walked at every statement.
+#[derive(Clone, PartialEq, Default)]
+struct Holds(BTreeMap<usize, BTreeSet<LoanId>>);
+
+static NO_LOANS: BTreeSet<LoanId> = BTreeSet::new();
+
+impl std::ops::Index<usize> for Holds {
+    type Output = BTreeSet<LoanId>;
+
+    fn index(&self, local: usize) -> &BTreeSet<LoanId> {
+        self.0.get(&local).unwrap_or(&NO_LOANS)
+    }
+}
+
+impl std::ops::IndexMut<usize> for Holds {
+    fn index_mut(&mut self, local: usize) -> &mut BTreeSet<LoanId> {
+        self.0.entry(local).or_default()
+    }
+}
+
+impl Holds {
+    /// Each local that holds something, or did, by its number, in order.
+    fn iter(&self) -> impl Iterator<Item = (usize, &BTreeSet<LoanId>)> {
+        self.0.iter().map(|(&local, loans)| (local, loans))
+    }
+    fn forget_empty(&mut self) {
+        self.0.retain(|_, loans| !loans.is_empty());
+    }
+
+
+    fn iter_mut(&mut self) -> impl Iterator<Item = (usize, &mut BTreeSet<LoanId>)> {
+        self.0.iter_mut().map(|(&local, loans)| (local, loans))
+    }
+}
+
 #[derive(Clone, PartialEq)]
 struct State {
     moved: BTreeMap<Place, Span>,
     /// By local.
-    holds: Vec<BTreeSet<LoanId>>,
+    holds: Holds,
     /// Two-phase loans not used yet, which count as shared.
     reserved: BTreeSet<LoanId>,
 }
 
 impl State {
+    /// What `other` has, added to this. Whether that changed anything: it only ever adds, so
+    /// whether it did.
     fn join(&mut self, other: &State) -> bool {
-        let before = self.clone();
+        let mut changed = false;
         for (place, span) in &other.moved {
-            self.moved
-                .entry(place.clone())
-                .or_insert_with(|| span.clone());
+            if !self.moved.contains_key(place) {
+                self.moved.insert(place.clone(), span.clone());
+                changed = true;
+            }
         }
-        for (mine, theirs) in self.holds.iter_mut().zip(&other.holds) {
-            mine.extend(theirs);
+        for (local, theirs) in other.holds.iter() {
+            if !theirs.is_empty() {
+                let mine = &mut self.holds[local];
+                let before = mine.len();
+                mine.extend(theirs);
+                changed |= mine.len() != before;
+            }
         }
+        let before = self.reserved.len();
         self.reserved.extend(&other.reserved);
-        *self != before
+        changed || self.reserved.len() != before
     }
 
-    fn active(&self) -> BTreeSet<LoanId> {
-        self.holds.iter().flatten().copied().collect()
+    /// Every loan some local holds, each once, in order: a sorted list, which is made in a
+    /// fraction of what a set is, and this is asked for at every statement.
+    fn active(&self) -> Vec<LoanId> {
+        let mut active: Vec<LoanId> = self.holds.iter().flat_map(|(_, loans)| loans.iter().copied()).collect();
+        active.sort_unstable();
+        active.dedup();
+        active
     }
 
     fn release(&mut self, local: Local) {
-        self.holds[local.index()].clear();
+        self.holds.0.remove(&local.index());
         self.moved.retain(|place, _| place.local != local);
     }
 
     fn held_by_other_than(&self, loan: LoanId, local: Local) -> bool {
-        (self.holds.iter().enumerate())
+        (self.holds.iter())
             .any(|(holder, loans)| holder != local.index() && loans.contains(&loan))
     }
 
     /// So it's reported once, not again at every later use.
     fn forget(&mut self, loan: LoanId) {
-        for holds in &mut self.holds {
+        for (_, holds) in self.holds.iter_mut() {
             holds.remove(&loan);
         }
     }
@@ -230,7 +284,7 @@ impl<'a> FnChecker<'a> {
     fn run(mut self, errors: &mut Vec<BorrowError>) {
         let start = State {
             moved: BTreeMap::new(),
-            holds: vec![BTreeSet::new(); self.body.locals.len()],
+            holds: Holds::default(),
             reserved: BTreeSet::new(),
         };
         fixpoint_then_report(self.body, start, State::join, |b, state, report| {
@@ -569,7 +623,7 @@ impl<'a> FnChecker<'a> {
         if !self.report {
             return None;
         }
-        let holders: BTreeSet<Local> = (state.holds.iter().enumerate())
+        let holders: BTreeSet<Local> = state.holds.iter()
             .filter(|(local, loans)| *local != RETURN.index() && loans.contains(&id))
             .map(|(local, _)| Id::new(local))
             .collect();
@@ -629,6 +683,8 @@ impl<'a> FnChecker<'a> {
 
     fn release_dead(&self, state: &mut State, b: usize, s: usize) {
         let live = &self.live_after[b][s];
+        // A local that holds nothing is as if it weren't there: what's walked is what's held.
+        state.holds.forget_empty();
         // Each round may end a `&mut r` that kept `r`'s loans, freeing `r` in the next.
         loop {
             let rewired: HashSet<Local> = (state.active().iter())
@@ -636,7 +692,7 @@ impl<'a> FnChecker<'a> {
                 .map(|&id| self.loans[id].place.local)
                 .collect();
             let mut released = false;
-            for (local, loans) in state.holds.iter_mut().enumerate() {
+            for (local, loans) in state.holds.iter_mut() {
                 let local = Id::new(local);
                 if !loans.is_empty()
                     && local != RETURN
@@ -647,6 +703,7 @@ impl<'a> FnChecker<'a> {
                     released = true;
                 }
             }
+            state.holds.forget_empty();
             if !released {
                 break;
             }
