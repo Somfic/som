@@ -15,6 +15,9 @@ pub enum Tonemap { Agx = 0, Aces = 1, Reinhard = 2, Off = 3 }
 impl Copy for Tonemap {}
 
 impl Tonemap {
+    /// The curve numbered `n` (`Tonemap as u32`): what a shader is given, as a uniform can't be an enum. AgX for a number that isn't one.
+    pub fn numbered(n: u32) -> Tonemap = if n == 1 { Tonemap::Aces } else if n == 2 { Tonemap::Reinhard } else if n == 3 { Tonemap::Off } else { Tonemap::Agx };
+
     /// `light` eased by the curve.
     pub fn apply(self, light: Color<Linear>) -> Color<Linear> = match self {
         Tonemap::Agx => light.agx(),

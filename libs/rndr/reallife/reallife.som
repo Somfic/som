@@ -322,8 +322,8 @@ impl pipeline::Pass<Frame> for Display {
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         let exposed = &frame.exposure
         let picture = &frame.picture
-        let tonemap = frame.tonemap
-        gpu.fullscreen((frag) => post::finish_at(picture.sample(frag.uv), &exposed.value, tonemap, frag.position.xy))
+        let tonemap = frame.tonemap as u32
+        gpu.fullscreen((frag) => post::finish_at(picture.sample(frag.uv), &exposed.value, post::Tonemap::numbered(tonemap), frag.position.xy))
     }
 }
 

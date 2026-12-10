@@ -181,6 +181,7 @@ needed by the `@gpu` work too.
 - [ ] Breaking out of two loops at once still falls back to the `switch` loop: use a flag variable instead.
 - [x] `gpu::Shader<U>` (GLSL + uniform names + allocation-free `each`), `@name(f)`, `glsl(f)` at run time, raylib adapter in `example/shader/raylib_shader.som` (2026-11-21).
 - [ ] Uniform structs need `pub` fields, since `Shader::each` reads them from std. Decide whether `@for f in T` copies may read private fields (reflection privilege).
+- [ ] **An enum can't be a uniform.** A shader closure capturing a `Copy` enum with numbered variants (`post::Tonemap`) is "a uniform can't be a `Tonemap`", and an `impl From<&Tonemap> for gpu::Uniform` doesn't help, since the list of what a uniform may be is fixed. Such an enum could go as its `u32` and be matched on the GPU. `libs/rndr` captures `tonemap as u32` and makes it again in the shader with `Tonemap::numbered` (2026-12-10).
 - [x] `u32` uniforms (2026-11-23).
 - [ ] A shader without uniforms can't use `Shader::fragment` (its signature bound takes `&U`): add a form for `fn(Fragment) -> Vector<4, f32>`.
 - [x] Native vectors: `[T; 2..4]` and `Vector` are `vecN`; std's vector ops are GLSL operators (2026-11-21).
