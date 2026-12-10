@@ -856,3 +856,38 @@ fn a_skeleton_with_no_pelvis_has_its_hips_carried_by_the_takes_pelvis() {
     assert(near3(moved, vec3(0.0, 0.0, -1.0)), "{moved.x} {moved.y} {moved.z}")
 }
 
+
+/// `leg()` with each joint's bind scale and the hip's height as given: what a skeleton stretched is.
+fn leg_stretched(hip_height: f32, knee: f32) -> Skeleton {
+    let mut made = leg()
+    let hip = made.bind.get_mut(0) else @fail("no hip")
+    *hip = Transform::at(vec3(0.0, hip_height, 0.0))
+    let shin = made.bind.get_mut(1) else @fail("no knee")
+    *shin = Transform::scaled(vec3(0.0, -1.0, 0.0), Quat::identity(), knee)
+    made
+}
+
+@test
+fn a_clip_stretched_scales_each_joint_and_the_roots_place() {
+    let before = leg()
+    let after = leg_stretched(3.0, 1.5)
+    // Two frames of three joints: the hip 2 up, then 2 up and 1 forward; the others as built.
+    let mut locals: List<Transform> = List::empty()
+    for f in 0..2 {
+        locals.push(Transform::at(vec3(0.0, 2.0, f as f32)))
+        locals.push(Transform::at(vec3(0.0, -1.0, 0.0)))
+        locals.push(Transform::at(vec3(0.0, -1.0, 0.0)))
+    }
+    let clip = Clip { name: string::from("walk"), fps: 1.0, frames: 2, joints: 3, locals }
+    let longer = clip.stretched(&before, &after)
+    assert(longer.frames == 2 && longer.joints == 3 && longer.name == "walk", "its shape is kept")
+    // The hip is 1.5 times as high and goes 1.5 times as far (its place is from the origin, and the bind hip is 1.5 times as far from it).
+    let high = longer.locals.get(3) else @fail("no hip")
+    assert(near3(high.position, vec3(0.0, 3.0, 1.5)), "{high.position.x} {high.position.y} {high.position.z}")
+    assert(near(high.scale, 1.0), "the hip's own scale")
+    // The knee takes the scale of the bind knee, and keeps the place it was keyed to.
+    let knee = longer.locals.get(4) else @fail("no knee")
+    assert(near(knee.scale, 1.5) && near3(knee.position, vec3(0.0, -1.0, 0.0)), "{knee.scale}")
+    let ankle = longer.locals.get(5) else @fail("no ankle")
+    assert(near(ankle.scale, 1.0), "{ankle.scale}")
+}
