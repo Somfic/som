@@ -57,6 +57,16 @@ fn sims_scene(world: &mut ecs::World, at: Vec3, facing: f32) -> ecs::Entity? {
     scene
 }
 
+/// The folders figures can be made models from: `characters/`, a model loose in it or in a folder of its own with its pictures, and the folder Dante comes in. As far as they are here.
+fn model_folders() -> List<string> {
+    let mut folders: List<string> = List::empty()
+    for name in ["characters", "dante"] {
+        let found = beside(name)
+        if found { folders.push(found) }
+    }
+    folders
+}
+
 /// Where the model is: beside this file, when run from the repository or from here.
 fn level_path() -> string? {
     for dir in ["example/level", "."] {
@@ -151,6 +161,8 @@ fn main() {
                 world.set_parent(worn, person)
             }
         }
+        // Which model it is, to pick from the folders in Properties.
+        world.add(person, Casting::open(&model_folders(), &path))
         world.add(person, Actor { character: made })
         world.set_parent(person, people)
         persons.push(person)
@@ -236,6 +248,7 @@ fn main() {
     let mut ms: f32 = 0.0
     let mut mouse_was_down = false
     let mut ragdolls_seen: u64 = 0
+    let mut castings_seen: u64 = 0
     let fly_camera = camera
 
     while window.frame() {
@@ -265,6 +278,8 @@ fn main() {
             air.update_over(&mut gpu, TOWARDS_SUN, focus_low, focus_high)
             sky = air.sky()
         }
+        // A figure whose model was picked in Properties is made that model, before anything is done with what it was.
+        drive_castings(&mut world, &mut gpu, &mut castings_seen)
         // A ragdoll's component is what the Properties panel shows and edits: what it says goes to the simulation when it was changed (and the first time), and what the simulation knows of the ragdoll goes back into it.
         // H hangs each ragdoll up by its neck where it was put, or lets it go: to try it out on its feet, push it and pull it about, without it falling (the "hang" box in Properties).
         if !typing && window.pressed(sdl::Key::H) {

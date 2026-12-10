@@ -27,6 +27,7 @@ coverage-html/
 # Dante (DmC) and The Sims packages, put here by hand: ripped from the games, not ours to share
 /example/level/dante/
 /example/level/sims/
+/example/level/characters/
 
 # A library's own C, `libs/<name>/libs/<c>`: `make -C` there builds it here
 /libs/cui/libs/cui/build/
