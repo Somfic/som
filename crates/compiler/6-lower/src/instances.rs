@@ -342,6 +342,7 @@ impl<'a> Lowerer<'a> {
             args,
             &regions,
             self.typed,
+            &mut self.instance_template,
         );
         // Its types were added to lowering's: the ids lowering has are still theirs.
         self.mir.types = typed.lowering_table();

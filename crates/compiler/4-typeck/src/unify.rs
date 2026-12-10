@@ -114,6 +114,16 @@ impl Unifier {
         }
     }
 
+    /// Goes on in `table`, which has the types this unifier's has and more, among them the
+    /// variables others made: the ones made from now on are numbered after those.
+    pub fn move_to(&mut self, table: TypeTable) {
+        let after = Vars::after(&table).first;
+        while self.vars.first + (self.vars.list.len() as u32) < after {
+            self.vars.list.push(Var { bound: None, kind: VarKind::Any });
+        }
+        self.table = table;
+    }
+
     pub fn fresh(&mut self, kind: VarKind) -> TypeId {
         let var = self.vars.push(Var { bound: None, kind });
         self.table.intern(Ty::Var(var))

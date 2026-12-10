@@ -99,9 +99,15 @@ fn check_from(
     (checked, kept)
 }
 
+pub use check::InstanceBase;
+
 /// Checks one instance of generic `func`, its parameters bound to `args`. Types go into
 /// `table` (lowering's) so its ids stay valid. Only errors inside `regions` are kept: the rest
 /// of the body was checked once, generically.
+///
+/// The declarations of the whole program, which an instance doesn't change but for its own
+/// signature, are found once, by the first: `template` holds them for the rest.
+/// `SOM_INSTANCES_FROM_SCRATCH` finds them again for each, as was done before.
 pub fn check_instance(
     ast: &Ast,
     names: &Names,
@@ -111,11 +117,28 @@ pub fn check_instance(
     args: &[TypeId],
     regions: &[som_base::Span],
     outer: &Typed,
+    template: &mut Option<InstanceBase>,
 ) -> (Typed, Vec<TypeError>) {
-    let mut checker = check::Checker::with_table(ast, names, table);
-    checker.known = known.clone();
-    checker.outer_closures = outer.records.closures.clone();
-    let (typed, errors) = checker.run_instance(func, args);
+    let (typed, errors) = if std::env::var_os("SOM_INSTANCES_FROM_SCRATCH").is_some() {
+        let mut checker = check::Checker::with_table(ast, names, table);
+        checker.known = known.clone();
+        checker.outer_closures = outer.records.closures.clone();
+        checker.run_instance(func, args)
+    } else {
+        let table = match template {
+            Some(_) => table,
+            None => {
+                let (base, left) = check::Checker::instance_base(ast, names, known, table);
+                *template = Some(base);
+                left
+            }
+        };
+        let base = template.as_ref().expect("made above");
+        let mut checker = check::Checker::after_declarations(ast, names, base, table);
+        checker.known = known.clone();
+        checker.outer_closures = outer.records.closures.clone();
+        checker.run_instance_after(func, args)
+    };
     let inside = |error: &TypeError| {
         let diagnostic = error.to_diagnostic();
         let Some(label) = diagnostic.labels.iter().find(|l| l.is_primary) else {

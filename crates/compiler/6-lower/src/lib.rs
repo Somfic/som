@@ -162,6 +162,8 @@ struct Lowerer<'a> {
     item_consts: HashSet<Id<som_ast::Const>>,
     /// What checking each per-instance function's instance found.
     instance_typed: HashMap<(Id<Func>, Vec<TypeId>), Rc<Typed>>,
+    /// What each instance is checked after: found by the first (see `som_typeck::check_instance`).
+    instance_template: Option<som_typeck::InstanceBase>,
     instance_errors: Vec<InstanceErrors>,
     /// Where each instance was first asked for: `at` when it was.
     requested_at: HashMap<FuncId, Span>,
@@ -211,6 +213,7 @@ impl<'a> Lowerer<'a> {
             inits: HashMap::new(),
             item_consts: HashSet::new(),
             instance_typed: HashMap::new(),
+            instance_template: None,
             instance_errors: Vec::new(),
             requested_at: HashMap::new(),
             at: None,

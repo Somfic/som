@@ -19,6 +19,14 @@ impl Checker<'_> {
     /// Checks the program; or, for an instance, everything about it but its functions' and
     /// constants' bodies, then only function `only`'s body.
     pub(super) fn check_items(&mut self, only: Option<Id<Func>>) {
+        self.check_declarations();
+        self.check_bodies(only);
+        self.check_after_bodies();
+    }
+
+    /// What's said of the program's items before any body is checked: what its structs hold,
+    /// what its impl blocks are for, what its functions take and give.
+    pub(super) fn check_declarations(&mut self) {
         self.lower_value_params();
         self.note_distinct_params();
         self.check_aliases();
@@ -33,7 +41,10 @@ impl Checker<'_> {
         self.check_impls();
         self.check_derives();
         self.check_requires();
-        self.check_bodies(only);
+    }
+
+    /// What waits on the bodies: what they left to decide once the rest is known.
+    pub(super) fn check_after_bodies(&mut self) {
         self.settle_trait_calls();
         // After the bodies, which decide unwritten return types and what results are used as.
         self.resolve_pending_calls();
@@ -117,49 +128,54 @@ impl Checker<'_> {
 
     fn lower_signatures(&mut self) {
         for (id, func) in self.own_funcs() {
-            self.current_func = Some(id);
-            let params = func
-                .params
-                .iter()
-                .map(|p| {
-                    let ty = match p.ty {
-                        Some(ty) => self.lower(ty),
-                        None => self.u.fresh(VarKind::Any),
-                    };
-                    // Passed as a pointer to the caller's variable.
-                    match p.out {
-                        true => self.u.intern(Ty::Ref {
-                            mutable: true,
-                            to: ty,
-                        }),
-                        false => ty,
-                    }
-                })
-                .collect();
-            let ret = match (func.returns, func.body) {
-                // `prop xy: Vector = …`: a property's type can leave its arguments to its value,
-                // as a `let`'s can.
-                (Some(ty), _) if func.prop => {
-                    self.hints.omitted_args_ok = true;
-                    let ret = self.lower(ty);
-                    self.hints.omitted_args_ok = false;
-                    ret
-                }
-                (Some(ty), _) => self.lower(ty),
-                (None, None) => self.u.table.unit,
-                // `fn draw() { line(a, b) }`: a block gives nothing without a `->`, whatever its
-                // last line gives. Only `= value` decides the type.
-                (None, Some(body)) if !func.prop && matches!(self.ast.exprs[body], Expr::Block { .. }) => {
-                    self.u.table.unit
-                }
-                (None, Some(_)) => self.u.fresh(VarKind::Any),
-            };
-            *self.sigs.get_mut(id) = Signature { params, ret };
-            for (i, &def) in self.names.params(id).iter().enumerate() {
-                self.locals.insert(def, self.sigs[id].params[i]);
-            }
+            self.lower_signature(id, func);
         }
         self.current_func = None;
+    }
+
+    /// What function `id` takes and gives, with its generic parameters as bound now.
+    pub(super) fn lower_signature(&mut self, id: Id<Func>, func: &som_ast::Func) {
+        self.current_func = Some(id);
+        let params = func
+            .params
+            .iter()
+            .map(|p| {
+                let ty = match p.ty {
+                    Some(ty) => self.lower(ty),
+                    None => self.u.fresh(VarKind::Any),
+                };
+                // Passed as a pointer to the caller's variable.
+                match p.out {
+                    true => self.u.intern(Ty::Ref {
+                        mutable: true,
+                        to: ty,
+                    }),
+                    false => ty,
+                }
+            })
+            .collect();
+        let ret = match (func.returns, func.body) {
+            // `prop xy: Vector = …`: a property's type can leave its arguments to its value,
+            // as a `let`'s can.
+            (Some(ty), _) if func.prop => {
+                self.hints.omitted_args_ok = true;
+                let ret = self.lower(ty);
+                self.hints.omitted_args_ok = false;
+                ret
+            }
+            (Some(ty), _) => self.lower(ty),
+            (None, None) => self.u.table.unit,
+            // `fn draw() { line(a, b) }`: a block gives nothing without a `->`, whatever its
+            // last line gives. Only `= value` decides the type.
+            (None, Some(body)) if !func.prop && matches!(self.ast.exprs[body], Expr::Block { .. }) => {
+                self.u.table.unit
+            }
+            (None, Some(_)) => self.u.fresh(VarKind::Any),
+        };
+        *self.sigs.get_mut(id) = Signature { params, ret };
+        for (i, &def) in self.names.params(id).iter().enumerate() {
+            self.locals.insert(def, self.sigs[id].params[i]);
+        }
     }
 
     fn check_requires(&mut self) {
@@ -251,7 +267,7 @@ impl Checker<'_> {
         }
     }
 
-    fn check_bodies(&mut self, only: Option<Id<Func>>) {
+    pub(super) fn check_bodies(&mut self, only: Option<Id<Func>>) {
         // Each with a name: one written in place is checked there, with what's expected of it.
         // For an instance, as they're used.
         for (id, c) in self.own_consts() {

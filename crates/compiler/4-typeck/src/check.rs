@@ -78,6 +78,9 @@ pub(crate) struct Checker<'a> {
     needed: Vec<Id<som_ast::Const>>,
     /// Checking one instance: what its generic parameters stand for.
     bound: HashMap<DefId, TypeId>,
+    /// Checking one instance after the whole program's declarations: the function, which is
+    /// the only one of its own to check.
+    instance: Option<Id<Func>>,
     returns: Option<(TypeId, Option<Span>)>,
     current_func: Option<Id<Func>>,
     loop_depth: usize,
@@ -165,6 +168,14 @@ pub struct Base {
     expected_calls: HashMap<TypeId, TypeId>,
     #[units(keep)]
     from: From,
+}
+
+/// What instances of generic functions are checked after: the declarations of the whole
+/// program, with no body checked, so each is checked from what it would be after the same
+/// work, without doing it again.
+#[derive(Clone)]
+pub struct InstanceBase {
+    base: Base,
 }
 
 impl Base {
@@ -287,6 +298,7 @@ impl<'a> Checker<'a> {
             outer_closures: HashMap::new(),
             needed: Vec::new(),
             bound: HashMap::new(),
+            instance: None,
             returns: None,
             current_func: None,
             loop_depth: 0,
@@ -428,8 +440,8 @@ impl<'a> Checker<'a> {
     }
 
     fn own_funcs(&self) -> impl Iterator<Item = (Id<Func>, &'a Func)> + 'a {
-        let from = self.from.unit;
-        self.ast.funcs.iter().filter(move |(id, _)| id.unit() >= from)
+        let (from, instance) = (self.from.unit, self.instance);
+        (self.ast.funcs.iter()).filter(move |(id, _)| id.unit() >= from || Some(*id) == instance)
     }
 
     fn own_consts(&self) -> impl Iterator<Item = (Id<som_ast::Const>, &'a som_ast::Const)> + 'a {
@@ -484,6 +496,56 @@ impl<'a> Checker<'a> {
             self.bound.insert(def, arg);
         }
         self.check_items(Some(func));
+        self.finish()
+    }
+
+    /// The declarations of the whole program, in `table`, found once for every instance of a
+    /// function to be checked after: and the table they left.
+    pub(crate) fn instance_base(
+        ast: &'a Ast,
+        names: &'a Names,
+        known: &crate::ConstValues,
+        table: crate::TypeTable,
+    ) -> (InstanceBase, crate::TypeTable) {
+        let mut checker = Self::with_table(ast, names, table);
+        checker.known = known.clone();
+        checker.check_declarations();
+        let mut base = checker.to_base();
+        // Each instance has the types of lowering's table, not these.
+        let table = std::mem::take(&mut base.u.table);
+        (InstanceBase { base }, table)
+    }
+
+    /// A checker for an instance, going on from the declarations in `base`, with its types
+    /// added to `table`: lowering's, which has the ones `base` has.
+    pub(crate) fn after_declarations(
+        ast: &'a Ast,
+        names: &'a Names,
+        base: &InstanceBase,
+        table: crate::TypeTable,
+    ) -> Self {
+        let mut checker = Self::from_base(ast, names, base.base.clone());
+        checker.u.move_to(table);
+        if let Some(def) = names.lang_struct(som_lang::LangStruct::String) {
+            checker.u.table.text = checker.u.table.intern(Ty::Struct(def, Vec::new()));
+        }
+        checker
+    }
+
+    /// Checks generic function `func` with its parameters standing for `args`, after the
+    /// declarations of the whole program: only its own signature is made again, since that's
+    /// what the arguments change.
+    pub(crate) fn run_instance_after(mut self, func: Id<Func>, args: &[TypeId]) -> (Typed, Vec<TypeError>) {
+        let params = self.names.type_params(func).to_vec();
+        for (def, &arg) in params.into_iter().zip(args) {
+            self.bound.insert(def, arg);
+        }
+        self.instance = Some(func);
+        let ast = self.ast;
+        self.lower_signature(func, &ast.funcs[func]);
+        self.current_func = None;
+        self.check_bodies(Some(func));
+        self.check_after_bodies();
         self.finish()
     }
 
