@@ -79,3 +79,242 @@ fn a_body_with_nothing_covered_has_no_garment() {
     let nothing = Garment::cut(&strip(), &none_covered, 0.5, 0.01)
     assert(nothing.vertices == 0 && nothing.triangles == 0, "{nothing.vertices}")
 }
+
+// Vertex block descent (`vbd.som`).
+
+/// A square sheet `size` metres across, `n` vertices a side, lying in the plane through `corner` spanned by `across` and `down` (each length 1): two triangles a square.
+fn sheet(n: usize, size: f32, corner: Vec3, across: Vec3, down: Vec3) -> (List<Vec3>, List<u32>) {
+    let mut positions: List<Vec3> = List::empty()
+    for row in 0..n {
+        for column in 0..n {
+            positions.push(corner + across * (size * column as f32 / (n - 1) as f32) + down * (size * row as f32 / (n - 1) as f32))
+        }
+    }
+    let mut indices: List<u32> = List::empty()
+    for row in 0..n - 1 {
+        for column in 0..n - 1 {
+            let at = (row * n + column) as u32
+            let w = n as u32
+            for i in [at, at + 1, at + w, at + 1, at + w + 1, at + w] { indices.push(i) }
+        }
+    }
+    (positions, indices)
+}
+
+/// A sheet hanging in the xy plane, its top edge at y = 1: 1 metre across, 9 vertices a side.
+fn hanging() -> Cloth {
+    let made = sheet(9, 1.0, vec3(0.0, 1.0, 0.0), vec3(1.0, 0.0, 0.0), vec3(0.0, -1.0, 0.0))
+    Cloth::new(made[0], &made[1], Material::cotton())
+}
+
+fn nothing() -> List<Collider> = List::empty()
+
+/// Where each vertex would go with nothing on it, which a test's energy pulls to: where they are, moved by `by`.
+fn pulled_to(cloth: &Cloth, by: Vec3) -> List<Vec3> {
+    let mut out: List<Vec3> = List::empty()
+    for p in &cloth.positions { out.push(p + by) }
+    out
+}
+
+@test
+fn a_vertex_is_pushed_as_the_energy_falls_and_stiffens_as_the_push_grows() {
+    let mut cloth = hanging()
+    // Stretched one way and sheared the other, and one vertex pushed into a floor: every term has something to say.
+    for i in 0..cloth.vertices {
+        let p = cloth.positions.get_mut(i) else @fail("no vertex")
+        *p = vec3(p.x * 1.2 + 0.1 * p.y, p.y * 0.95, 0.05 * (p.x * 7.0).sin())
+    }
+    let floor = [Collider::Plane { point: vec3(0.0, 0.0, 0.0), normal: vec3(0.0, 0.0, 1.0) }]
+    let mut colliders: List<Collider> = List::empty()
+    colliders.push(floor[0])
+    // Friction is no slope of an energy: it is held off here, and the ball below is what tests it.
+    cloth.material.friction = 0.0
+    // And a soft contact, so the whole energy is small enough for a float to tell the slope of it at one vertex.
+    cloth.material.contact = 2000.0
+    let target = pulled_to(&cloth, vec3(0.0, -0.01, 0.0))
+    let dt: f32 = 1.0 / 60.0
+    let h: f32 = 0.0005
+    let still = pulled_to(&cloth, vec3(0.0, 0.0, 0.0))
+    for i in [0, 13, 40, 44, 80] {
+        let (force, hessian) = cloth.vertex_force(i, &target, &still, dt, &colliders)
+        for axis in 0..3 {
+            let step = if axis == 0 { vec3(h, 0.0, 0.0) } else if axis == 1 { vec3(0.0, h, 0.0) } else { vec3(0.0, 0.0, h) }
+            let at = cloth.positions.get(i) else @fail("no vertex")
+            let x = *at
+            let p = cloth.positions.get_mut(i) else @fail("no vertex")
+            *p = x + step
+            let up = cloth.energy(&target, dt, &colliders)
+            let (pushed_up, _) = cloth.vertex_force(i, &target, &still, dt, &colliders)
+            let p = cloth.positions.get_mut(i) else @fail("no vertex")
+            *p = x - step
+            let down = cloth.energy(&target, dt, &colliders)
+            let (pushed_down, _) = cloth.vertex_force(i, &target, &still, dt, &colliders)
+            let p = cloth.positions.get_mut(i) else @fail("no vertex")
+            *p = x
+            // The force is the energy falling: minus its slope, each way.
+            let slope = (up - down) / (2.0 * h)
+            let said = [force.x, force.y, force.z][axis]
+            assert((said + slope).abs() < 0.02 * (1.0 + slope.abs()), "vertex {i} axis {axis}: force {said}, slope of the energy {slope}")
+            // The Hessian is how fast the force changes, where nothing is squashed (this sheet is stretched).
+            let change = (pushed_down - pushed_up) / (2.0 * h)
+            let column = hessian.columns[axis]
+            assert((change - column).length < 0.02 * (1.0 + column.length), "vertex {i} axis {axis}: Hessian {column.x} {column.y} {column.z}, change of the force {change.x} {change.y} {change.z}")
+        }
+    }
+}
+
+@test
+fn a_sheet_at_rest_with_nothing_on_it_stays_where_it_is() {
+    let mut cloth = hanging()
+    let before = cloth.positions.get(40) else @fail("no vertex")
+    let was = *before
+    for _ in 0..30 { cloth.step(1.0 / 60.0, vec3(0.0, 0.0, 0.0), 10, &nothing()) }
+    let after = cloth.positions.get(40) else @fail("no vertex")
+    assert((*after - was).length < 0.00001, "it moved {(*after - was).length}")
+}
+
+@test
+fn each_sweep_brings_the_energy_down() {
+    let mut cloth = hanging()
+    // Pulled down by gravity's step, and the top two corners held.
+    // Damping is no energy either: what a sweep brings down is the energy alone without it.
+    cloth.material.rayleigh = 0.0
+    cloth.pin(0)
+    cloth.pin(8)
+    let dt: f32 = 1.0 / 60.0
+    let target = pulled_to(&cloth, vec3(0.0, -0.3, 0.0))
+    let still = pulled_to(&cloth, vec3(0.0, 0.0, 0.0))
+    let mut last = cloth.energy(&target, dt, &nothing())
+    for sweep in 0..10 {
+        for i in 0..cloth.vertices {
+            if i == 0 || i == 8 { continue }
+            let (force, hessian) = cloth.vertex_force(i, &target, &still, dt, &nothing())
+            let inverse = hessian.inverse() else @fail("no inverse")
+            let p = cloth.positions.get_mut(i) else @fail("no vertex")
+            *p = *p + inverse * force
+        }
+        let now = cloth.energy(&target, dt, &nothing())
+        assert(now <= last + 0.000001, "sweep {sweep} raised it: {last} to {now}")
+        last = now
+    }
+}
+
+@test
+fn a_sheet_held_by_its_top_corners_hangs_and_settles_hardly_stretched() {
+    let mut cloth = hanging()
+    cloth.pin(0)
+    cloth.pin(8)
+    for _ in 0..240 { cloth.step(1.0 / 60.0, vec3(0.0, -9.81, 0.0), 10, &nothing()) }
+    let corner = cloth.positions.get(0) else @fail("no vertex")
+    assert((*corner - vec3(0.0, 1.0, 0.0)).length < 0.000001, "a held corner stays: {corner.x} {corner.y}")
+    let mut fastest: f32 = 0.0
+    for v in &cloth.velocities { fastest = fastest.max(v.length) }
+    assert(fastest < 0.05, "it has settled: {fastest} m/s")
+    // The bottom middle hangs a metre below the top, give or take how far it stretches: a few percent.
+    let bottom = cloth.positions.get(76) else @fail("no vertex")
+    assert(bottom.y < 0.05 && bottom.y > -0.01, "the bottom edge hangs a metre down: {bottom.y}")
+    // No edge of the grid is much longer than it was, an eighth of a metre.
+    let mut longest: f32 = 0.0
+    for row in 0..9 {
+        for column in 0..8 {
+            let a = cloth.positions.get(row * 9 + column) else @fail("no vertex")
+            let b = cloth.positions.get(row * 9 + column + 1) else @fail("no vertex")
+            longest = longest.max((*a - *b).length)
+        }
+    }
+    assert(longest < 0.125 * 1.05, "stretched no more than 5%: {longest / 0.125}")
+}
+
+@test
+fn a_sheet_dropped_on_a_floor_lies_on_it() {
+    let made = sheet(9, 1.0, vec3(-0.5, 0.5, -0.5), vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0))
+    let mut cloth = Cloth::new(made[0], &made[1], Material::cotton())
+    let mut floor: List<Collider> = List::empty()
+    floor.push(Collider::Plane { point: vec3(0.0, 0.0, 0.0), normal: vec3(0.0, 1.0, 0.0) })
+    for _ in 0..120 { cloth.step(1.0 / 60.0, vec3(0.0, -9.81, 0.0), 10, &floor) }
+    for p in &cloth.positions { assert(p.y > 0.0 && p.y < 0.01, "on the floor, its thickness up: {p.y}") }
+}
+
+@test
+fn a_sheet_dropped_on_a_ball_drapes_over_it_and_doesnt_go_in() {
+    let made = sheet(13, 1.2, vec3(-0.6, 0.6, -0.6), vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0))
+    let mut cloth = Cloth::new(made[0], &made[1], Material::cotton())
+    let mut ball: List<Collider> = List::empty()
+    ball.push(Collider::Sphere { centre: vec3(0.0, 0.0, 0.0), radius: 0.3 })
+    for _ in 0..90 { cloth.step(1.0 / 60.0, vec3(0.0, -9.81, 0.0), 10, &ball) }
+    for p in &cloth.positions { assert(p.length > 0.3 - 0.005, "outside the ball: {p.length}") }
+    // The middle rests on top, and the corners have fallen past it.
+    let middle = cloth.positions.get(84) else @fail("no vertex")
+    let corner = cloth.positions.get(0) else @fail("no vertex")
+    assert(middle.y > 0.29 && middle.y < 0.32, "the middle on top of the ball: {middle.y}")
+    assert(corner.y < 0.0, "a corner hangs down past its middle: {corner.y}")
+}
+
+/// The hanging sheet with its top row tied where it is: free within `slack`, pulled back past it, never past `limit`.
+fn waistband(slack: f32, limit: f32) -> Cloth {
+    let mut cloth = hanging()
+    for i in 0..9 {
+        let p = cloth.positions.get(i) else break
+        let target = *p
+        cloth.anchor(i, Anchor { target, slack, stiffness: 2000.0, limit })
+    }
+    cloth
+}
+
+/// How far the furthest of the top row is from what it is tied to.
+fn furthest_from_anchor(cloth: &Cloth) -> f32 {
+    let mut furthest: f32 = 0.0
+    for i in 0..9 {
+        let tied = cloth.anchor_of(i) else continue
+        let p = cloth.positions.get(i) else continue
+        furthest = furthest.max((*p - tied.target).length)
+    }
+    furthest
+}
+
+@test
+fn a_vertex_tied_with_slack_moves_within_it_and_is_pulled_back_past_it() {
+    let mut cloth = waistband(0.02, 0.05)
+    for _ in 0..180 { cloth.step(1.0 / 60.0, vec3(0.0, -9.81, 0.0), 10, &nothing()) }
+    let off = furthest_from_anchor(&cloth)
+    // It sags through its slack, and the spring past it holds the sheet's weight there.
+    assert(off > 0.015 && off < 0.025, "the top row hangs {off} from where it is tied")
+}
+
+@test
+fn a_vertex_tied_is_never_let_past_its_limit_however_hard_it_is_pulled() {
+    // Thirty times gravity: the spring alone would let it go far.
+    let mut cloth = waistband(0.02, 0.05)
+    for _ in 0..120 {
+        cloth.step(1.0 / 60.0, vec3(0.0, -300.0, 0.0), 10, &nothing())
+        let off = furthest_from_anchor(&cloth)
+        assert(off <= 0.05 + 0.000001, "past its limit: {off}")
+    }
+}
+
+@test
+fn a_cloth_tied_to_what_moves_goes_with_it() {
+    // The anchors lifted a metre over a second, as a body would take its trousers with it.
+    let mut cloth = waistband(0.02, 0.05)
+    for s in 0..60 {
+        for i in 0..9 {
+            let tied = cloth.anchor_of(i) else continue
+            cloth.move_anchor(i, tied.target + vec3(0.0, 1.0 / 60.0, 0.0))
+        }
+        cloth.step(1.0 / 60.0, vec3(0.0, -9.81, 0.0), 10, &nothing())
+    }
+    for _ in 0..60 { cloth.step(1.0 / 60.0, vec3(0.0, -9.81, 0.0), 10, &nothing()) }
+    assert(furthest_from_anchor(&cloth) <= 0.05 + 0.000001, "the top row came along within its limit")
+    let bottom = cloth.positions.get(76) else @fail("no vertex")
+    assert(bottom.y > 0.9, "the bottom came up a metre too: {bottom.y}")
+}
+
+@test
+fn a_pin_goes_exactly_where_it_is_moved() {
+    let mut cloth = hanging()
+    cloth.pin(0)
+    cloth.move_anchor(0, vec3(0.3, 1.5, 0.2))
+    cloth.step(1.0 / 60.0, vec3(0.0, -9.81, 0.0), 10, &nothing())
+    let p = cloth.positions.get(0) else @fail("no vertex")
+    assert((*p - vec3(0.3, 1.5, 0.2)).length < 0.000001, "{p.x} {p.y} {p.z}")
+}

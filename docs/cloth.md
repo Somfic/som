@@ -47,12 +47,28 @@ trunk and upper arms), pushed out along their normals by a centimetre. It needs 
 replaces it later. The renderer draws it as one more skinned mesh of the character (`Character::wear`), so it
 follows the ragdoll's pose as the body does.
 
-## 2. VBD on the CPU
+## 2. VBD on the CPU (done, but for the body)
 
-Against the body as it moves, a mesh of triangles skinned each step. The energy: stretching (a membrane over
-each triangle), bending (each pair of triangles across an edge), the body as a contact energy. The cloth's
-vertices are held where the garment is sewn (a collar, a waist) or not at all. On the CPU first, to have a
-reference the GPU kernels are checked against.
+`cloth::Cloth` (`vbd.som`): a Newton step of each vertex in turn, on the CPU, the reference the GPU kernels are
+checked against. What it took:
+
+- **Energy**: a Saint Venant-Kirchhoff membrane over each triangle (its vertex Hessian in closed form), a spring
+  across each edge two triangles share for bending, a penalty contact within the cloth's thickness. Each block
+  is made positive definite, so every move goes downhill; a test checks every force and Hessian against finite
+  differences.
+- **Friction**, lagged as IPC's and VBD's: without it a sheet slides off a ball.
+- **A hard projection** out of what it lies on after every move, as NeDO's DAT is: the penalty alone let a sheet
+  pulled tight over a ball sink 2 cm into it.
+- **VBD's adaptive start**, a step begun from where gravity took each vertex the step before: from the inertial
+  guess, 10 sweeps left a hanging sheet stretched by 1% (the fixed-iteration solver's usual sag).
+- **Rayleigh damping**, of how a vertex moved against its neighbours (and against what it is tied to): converged,
+  the cloth rang. Damping each vertex's own motion slowed a falling sheet to a crawl.
+- **Anchors**: a vertex tied to a target with slack, a spring past it and a hard limit (a waistband that shifts
+  and never falls off); a pin is one with no limit. The spring wants to be about as stiff as the cloth: one of
+  50 N/m on cloth of 2000 never converged.
+
+Still to do: the body as a moving mesh of triangles to collide with (vertex against triangle, the triangles
+skinned each step), in place of the planes and balls the tests use.
 
 ## 3. VBD on the GPU
 

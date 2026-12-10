@@ -132,6 +132,29 @@ impl<C: usize, R: usize> Subtract for Matrix<C, R> {
     }
 }
 
+impl Matrix<3, 3> {
+    /// How much it scales a volume by, negative where it turns a space inside out: its columns'
+    /// triple product.
+    pub fn determinant(&self) -> f32 = self.columns[0].dot(self.columns[1].cross(self.columns[2]));
+
+    /// What undoes it: `m.inverse() * m` is the identity. `none` if nothing does, as for one
+    /// that flattens a volume to nothing. Its rows are the cross products of its columns, over
+    /// the determinant.
+    pub fn inverse(&self) -> Mat3? {
+        let a = self.columns[0];
+        let b = self.columns[1];
+        let c = self.columns[2];
+        let det = a.dot(b.cross(c));
+        if det == 0.0 { return none; }
+        let rows = mat3(b.cross(c), c.cross(a), a.cross(b));
+        rows.transposed() * (1.0 / det)
+    }
+
+    /// `a` times `b` laid on its side, a column times a row: the matrix that takes `v` to
+    /// `a * b.dot(v)`.
+    pub fn outer(a: Vec3, b: Vec3) -> Mat3 = mat3(a * b.x, a * b.y, a * b.z);
+}
+
 /// The transforms a 3D scene is drawn with, for points `vec4(p, 1.0)` and directions
 /// `vec4(d, 0.0)`. Right-handed, looking down -z; depth from 0 to 1, as WebGPU has it.
 impl Matrix<4, 4> {
