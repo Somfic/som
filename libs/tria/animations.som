@@ -19,12 +19,17 @@ pub struct Animations {
     given: usize,
     /// Asked to play the picked one again.
     again: bool,
+    /// How many matches the list leaves out for being too long, which a search narrows.
+    left_out: usize,
     /// What became of the last pick, to say.
     status: string,
     /// How much of it is played on the figure, as lines to show: what each is, and what is counted.
     report_names: List<string>,
     report_values: List<string>,
 }
+
+/// How many animations the list shows at most, which the widget it is drawn with can hold: a search that leaves more says so.
+@const MOST_LISTED: usize = 2000
 
 impl Animations {
     /// The animations of the files in the folder at `folder` (or the one file), with the rigs in them, which the clips need to name their bones and to be played on another skeleton (`Library::open`). Fails if no
@@ -42,6 +47,7 @@ impl Animations {
             chosen: 0,
             given: 0,
             again: false,
+            left_out: 0,
             status: string::from("pick an animation"),
             report_names: List::empty(),
             report_values: List::empty(),
@@ -63,14 +69,17 @@ impl Animations {
         if was { before = *was }
         self.shown.clear()
         self.labels.clear()
+        let mut more: usize = 0
         for i in 0..self.library.listings.len {
             let l = self.library.listings.get(i) else continue
             // The animations of people: for a pair (`a0` and `a1`) or alone, or a pose (`x`); the others are of what a person uses.
             if l.actor != "a0" && l.actor != "a1" && l.actor != "x" { continue }
-            if self.search.len > 0 && !l.name.contains(&self.search) { continue }
+            if self.search.len > 0 && !l.name.contains(&self.search) && !l.file.contains(&self.search) { continue }
+            if self.shown.len >= MOST_LISTED { more += 1; continue }
             self.shown.push(i)
-            self.labels.push("{l.name}  ({l.actor}, {l.seconds as i32} s)")
+            self.labels.push("{l.name}  ({l.actor}, {l.seconds as i32} s, {l.file})")
         }
+        self.left_out = more
         self.chosen = 0
         if before {
             for k in 0..self.shown.len {
@@ -146,6 +155,7 @@ impl ecs::Inspect for Animations {
             let value = self.report_values.get(i) else continue
             v.label(Share::share(name), Share::share(value), &shown)
         }
-        v.label("listed", "{self.shown.len} of {self.library.listings.len}", &plain)
+        let listed = if self.left_out > 0 { "{self.shown.len} of {self.library.listings.len} ({self.left_out} more match: search to narrow)" } else { "{self.shown.len} of {self.library.listings.len}" }
+        v.label("listed", listed, &plain)
     }
 }

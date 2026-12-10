@@ -194,9 +194,9 @@ impl ecs::Visitor for Rows {
         // The variants' names as a person reads them, for the list to point to.
         let mut readable: List<string> = List::with_capacity(names.len)
         for n in names { readable.push(ecs::humanize(Share::share(n))) }
-        let mut items: [cstr; 64] = zeroed()
+        let mut items: [cstr; 2048] = zeroed()
         let mut count: usize = 0
-        for i in 0..64 {
+        for i in 0..2048 {
             let s = readable.get(i) else break
             items[i] = s.c_str
             count += 1
