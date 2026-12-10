@@ -107,20 +107,20 @@ pub fn smooth_at(image: &gpu::Image<Vec4>, x: f32, y: f32) -> Vec4 {
 }
 
 /// How bright `light` is as it's shown: what an eye sees an edge by, which light in amounts a screen can't have is not.
-fn shown_brightness(light: Vec4, exposure: &gpu::Buffer<f32>) -> f32 {
-    let seen = post::finish(light, exposure)
+fn shown_brightness(light: Vec4, exposure: &gpu::Buffer<f32>, tonemap: post::Tonemap) -> f32 {
+    let seen = post::finish(light, exposure, tonemap)
     seen.r * 0.299 + seen.g * 0.587 + seen.b * 0.114
 }
 
 /// The pixel `p` of `picture` with its edge smoothed (FXAA): where the brightness changes, the pixels along the edge, a few, averaged, the span
 /// blurred only if it stays within the brightness of the pixels round it.
-fn fxaa(picture: &gpu::Image<Vec4>, exposure: &gpu::Buffer<f32>, p: Vec2i) -> Vec4 {
+fn fxaa(picture: &gpu::Image<Vec4>, exposure: &gpu::Buffer<f32>, tonemap: post::Tonemap, p: Vec2i) -> Vec4 {
     let here = picture.get(p)
-    let m = shown_brightness(here, exposure)
-    let nw = shown_brightness(picture.get(vec2i(p.x - 1, p.y - 1)), exposure)
-    let ne = shown_brightness(picture.get(vec2i(p.x + 1, p.y - 1)), exposure)
-    let sw = shown_brightness(picture.get(vec2i(p.x - 1, p.y + 1)), exposure)
-    let se = shown_brightness(picture.get(vec2i(p.x + 1, p.y + 1)), exposure)
+    let m = shown_brightness(here, exposure, tonemap)
+    let nw = shown_brightness(picture.get(vec2i(p.x - 1, p.y - 1)), exposure, tonemap)
+    let ne = shown_brightness(picture.get(vec2i(p.x + 1, p.y - 1)), exposure, tonemap)
+    let sw = shown_brightness(picture.get(vec2i(p.x - 1, p.y + 1)), exposure, tonemap)
+    let se = shown_brightness(picture.get(vec2i(p.x + 1, p.y + 1)), exposure, tonemap)
     let least = m.min(nw.min(ne).min(sw.min(se)))
     let most = m.max(nw.max(ne).max(sw.max(se)))
     if most - least < FXAA_LEAST.max(most * FXAA_SHARE) { return here }
@@ -133,7 +133,7 @@ fn fxaa(picture: &gpu::Image<Vec4>, exposure: &gpu::Buffer<f32>, p: Vec2i) -> Ve
     let y = p.y as f32 + 0.5
     let near = (smooth_at(picture, x - way.x / 6.0, y - way.y / 6.0) + smooth_at(picture, x + way.x / 6.0, y + way.y / 6.0)) * 0.5
     let far = near * 0.5 + (smooth_at(picture, x - way.x * 0.5, y - way.y * 0.5) + smooth_at(picture, x + way.x * 0.5, y + way.y * 0.5)) * 0.25
-    let wide = shown_brightness(far, exposure)
+    let wide = shown_brightness(far, exposure, tonemap)
     let done = if wide < least || wide > most { near } else { far }
     vec4(done.x, done.y, done.z, here.w)
 }
@@ -154,7 +154,8 @@ impl pipeline::Pass<realtime::Frame> for FxaaAntialias {
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {
         let picture = &frame.output.picture
         let exposed = &frame.output.exposure
-        self.kernel.fill(gpu, &mut frame.output.finished, (p) => fxaa(&*picture, &exposed.value, p))
+        let tonemap = frame.settings.tonemap
+        self.kernel.fill(gpu, &mut frame.output.finished, (p) => fxaa(&*picture, &exposed.value, tonemap, p))
     }
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.kernel.time_ms(gpu)
 }

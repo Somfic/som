@@ -6,12 +6,29 @@ use som::mem
 use som::noise
 use wgpu
 
+/// The film curve that eases light of any brightness into the range a screen has: AgX (`Color::agx`), whose
+/// brightest light goes to white and whose saturated colours don't go harsh; ACES, fitted (`Color::aces`), with more
+/// contrast and colours that do; Reinhard (`Color::reinhard`), flat, the brightest only nearing white; or none, light over 1 clipped.
+@Eq
+pub enum Tonemap { Agx = 0, Aces = 1, Reinhard = 2, Off = 3 }
+
+impl Copy for Tonemap {}
+
+impl Tonemap {
+    /// `light` eased by the curve.
+    pub fn apply(self, light: Color<Linear>) -> Color<Linear> = match self {
+        Tonemap::Agx => light.agx(),
+        Tonemap::Aces => light.aces(),
+        Tonemap::Reinhard => light.reinhard(),
+        Tonemap::Off => light.clamp(0.0, 1.0),
+    };
+}
+
 /// A pixel of `light` as it's shown: multiplied by the exposure (`Exposure::value`) and divided by
-/// its weight, eased into the range a screen has (a film curve, bright light going to white
-/// without a harsh edge), and gamma corrected. Opaque.
-pub fn finish(light: Vec4, exposure: &gpu::Buffer<f32>) -> Color<Translucent> {
+/// its weight, eased into the range a screen has by `tonemap`, and gamma corrected. Opaque.
+pub fn finish(light: Vec4, exposure: &gpu::Buffer<f32>, tonemap: Tonemap) -> Color<Translucent> {
     let linear = (light.xyz / light.w.max(1.0) * exposure.clamped(0)) as Color<Linear>
-    rgba(linear.aces().to_screen(), 1.0)
+    rgba(tonemap.apply(linear).to_screen(), 1.0)
 }
 
 /// A pixel of `light` as it's shown with no exposure or film curve: for what isn't light, a
@@ -24,9 +41,9 @@ pub fn plain(light: Vec4) -> Color<Translucent> {
 /// `finish`, for the pixel at `pixel` on the screen: a screen has 256 steps of each colour, so a slow gradient (the haze in a dark street) shows each as a
 /// band; this moves each pixel by up to a step either way (the sum of two `noise::gradient`s, so that what's left of it is the same noise all through), so that where
 /// it falls between two steps it's one or the other in about the share it's near them.
-pub fn finish_at(light: Vec4, exposure: &gpu::Buffer<f32>, pixel: Vec2) -> Color<Translucent> {
+pub fn finish_at(light: Vec4, exposure: &gpu::Buffer<f32>, tonemap: Tonemap, pixel: Vec2) -> Color<Translucent> {
     let linear = (light.xyz / light.w.max(1.0) * exposure.clamped(0)) as Color<Linear>
-    let screen = linear.aces().to_screen() as Vec3
+    let screen = tonemap.apply(linear).to_screen() as Vec3
     let grain = (noise::gradient(pixel) + noise::gradient(pixel + vec2(47.0, 17.0)) - 1.0) / 255.0
     rgba((screen + vec3(grain, grain, grain)) as Color, 1.0)
 }

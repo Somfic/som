@@ -60,6 +60,7 @@ fn the_lists_numbers_make_the_settings_they_name() {
     assert(prepass_of(0) == realtime::Prepass::Off && prepass_of(1) == realtime::Prepass::On, "prepass")
     assert(direct_lighting_of(1) == realtime::DirectLighting::Forward && direct_lighting_of(0) == realtime::DirectLighting::Deferred, "direct lighting")
     assert(anti_aliasing_of(1) == realtime::AntiAliasing::Off && anti_aliasing_of(2) == realtime::AntiAliasing::Fxaa, "anti-aliasing")
+    assert(tonemap_of(0) == post::Tonemap::Agx && tonemap_of(1) == post::Tonemap::Aces && tonemap_of(2) == post::Tonemap::Reinhard && tonemap_of(3) == post::Tonemap::Off, "tonemap")
 }
 
 @test

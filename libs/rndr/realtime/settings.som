@@ -137,6 +137,8 @@ pub struct GraphicsSettings {
     pub render_scale: resolution::RenderScale,
     pub prepass: Prepass,
     pub glass: Glass,
+    /// The film curve the light is shown through.
+    pub tonemap: post::Tonemap,
 }
 
 impl Copy for GraphicsSettings {}
@@ -174,6 +176,7 @@ impl GraphicsSettings {
         render_scale: resolution::RenderScale::Full,
         prepass: Prepass::On,
         glass: Glass::ScreenSpace,
+        tonemap: post::Tonemap::Agx,
     };
 
     /// What a frame starts with on `gpu`: the settings for as much as `gpu_quality` says it can be asked to do.

@@ -1,6 +1,6 @@
 // expect: exit 0
 
-/// Light worked out in physical amounts, shown: eased into 0 to 1 by `reinhard` or `aces`,
+/// Light worked out in physical amounts, shown: eased into 0 to 1 by `reinhard`, `aces` or `agx`,
 /// then `to_screen`, each channel to the power of 1 / 2.2; and a screen colour back to light
 /// by `to_linear`.
 fn main() -> i32 {
@@ -9,6 +9,17 @@ fn main() -> i32 {
     if eased.r != 0.5 || eased.g != 0.75 || eased.b != 0.0 { return 1; }
     let film = linear(100.0, 0.0, 0.5).aces();
     if film.r != 1.0 || film.g != 0.0 || film.b <= 0.0 || film.b >= 1.0 { return 2; }
+    // AgX: black stays black, grey stays grey and gets brighter with the light, very bright light nears white, and a
+    // bright pure red is drawn towards white rather than clipped.
+    let black = linear(0.0, 0.0, 0.0).agx();
+    if black.r > 0.001 || black.g > 0.001 || black.b > 0.001 { return 5; }
+    let grey = linear(0.18, 0.18, 0.18).agx();
+    if (grey.r - grey.g).abs() > 0.01 || (grey.g - grey.b).abs() > 0.01 || grey.r <= 0.05 || grey.r >= 0.3 { return 6; }
+    let lit = linear(1.0, 1.0, 1.0).agx();
+    let white = linear(1000.0, 1000.0, 1000.0).agx();
+    if lit.r <= grey.r || white.r <= lit.r || white.r < 0.98 || white.r > 1.01 { return 7; }
+    let red = linear(100.0, 0.0, 0.0).agx();
+    if red.r < 0.9 || red.g <= 0.05 || red.g >= red.r { return 8; }
     let shown = linear(1.0, 0.0, 0.5).to_screen();
     if shown.r != 1.0 || shown.g != 0.0 || shown.b <= 0.5 { return 3; }
     let back = shown.to_linear();

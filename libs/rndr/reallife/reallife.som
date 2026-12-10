@@ -104,6 +104,8 @@ pub struct Frame {
     pub smoothed: gpu::Image<Vec4>,
     pub antialias: bool,
     pub exposure: post::Exposure,
+    /// The film curve the light is shown through: AgX to begin with.
+    pub tonemap: post::Tonemap,
     /// What draws the models into the G-buffer.
     pub rasteriser: gbuffer::Rasteriser,
 }
@@ -320,7 +322,8 @@ impl pipeline::Pass<Frame> for Display {
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         let exposed = &frame.exposure
         let picture = &frame.picture
-        gpu.fullscreen((frag) => post::finish_at(picture.sample(frag.uv), &exposed.value, frag.position.xy))
+        let tonemap = frame.tonemap
+        gpu.fullscreen((frag) => post::finish_at(picture.sample(frag.uv), &exposed.value, tonemap, frag.position.xy))
     }
 }
 
@@ -359,6 +362,7 @@ impl Frame {
             denoise: true,
             denoised: gpu.image(1, 1),
             exposure: post::Exposure::new(gpu),
+            tonemap: post::Tonemap::Agx,
             rasteriser: gbuffer::Rasteriser::new(),
         }
         frame.models.push(model)

@@ -13,15 +13,16 @@ impl pipeline::Pass<realtime::Frame> for Display {
         let specular = &frame.indirect.specular
         let occlusion = &frame.indirect.occlusion
         let counts = frame.inspect.overdraw.colour
+        let tonemap = frame.settings.tonemap
         if frame.view == realtime::SHOW_INDIRECT {
-            gpu.fullscreen((frag) => post::finish_at(diffuse.sample(frag.uv) + specular.sample(frag.uv), &exposed.value, frag.position.xy))
+            gpu.fullscreen((frag) => post::finish_at(diffuse.sample(frag.uv) + specular.sample(frag.uv), &exposed.value, tonemap, frag.position.xy))
         } else if frame.view == realtime::SHOW_OCCLUSION {
             gpu.fullscreen((frag) => post::plain(occlusion.sample(frag.uv)))
         } else if frame.view == realtime::SHOW_OVERDRAW || frame.view == realtime::SHOW_LAYERS {
             gpu.fullscreen((frag) => post::plain(inspect::heat((counts.sample(frag.uv) as Vec4).x)))
         } else {
             // Smoothly between the pixels, which are fewer than the window's when the picture is made at less than its size.
-            gpu.fullscreen((frag) => post::finish_at(postprocess::smooth_at(&*picture, frag.uv.x * picture.width as f32, frag.uv.y * picture.height as f32), &exposed.value, frag.position.xy))
+            gpu.fullscreen((frag) => post::finish_at(postprocess::smooth_at(&*picture, frag.uv.x * picture.width as f32, frag.uv.y * picture.height as f32), &exposed.value, tonemap, frag.position.xy))
         }
     }
 }
