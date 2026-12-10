@@ -671,3 +671,136 @@ fn the_joints_of_a_rig_are_told_by_the_names_only_it_has() {
     let kept = Joints::of_skeleton(&nothing, Joints::base_mesh())
     assert(kept.neck == "neck", "{kept.neck}")
 }
+
+// Height and proportions (`proportions.som`): the lengths of a person's parts as fractions of their height, and a skeleton stretched to have them.
+
+/// A person 1.7 tall standing on y = 0, whose proportions are not the table's: the legs a little short and long in the trunk. The hips (0) are 0.9 up, the legs (1 to 6) have a foot each, the spine (7) and the neck (8) and the head (9) and the crown (16) above, the arms (10 to 15) from the spine.
+fn proportioned() -> anim::Skeleton {
+    let names = ["Hips", "LeftUpLeg", "LeftLeg", "LeftFoot", "RightUpLeg", "RightLeg", "RightFoot", "Spine", "Neck", "Head", "LeftArm", "LeftForeArm", "LeftHand", "RightArm", "RightForeArm", "RightHand", "Crown"]
+    let parents: [i32; 17] = [-1, 0, 1, 2, 0, 4, 5, 0, 7, 8, 7, 10, 11, 7, 13, 14, 9]
+    let at = [
+        vec3(0.0, 0.9, 0.0), vec3(0.1, 0.0, 0.0), vec3(0.0, -0.4, 0.0), vec3(0.0, -0.42, 0.0), vec3(-0.1, 0.0, 0.0), vec3(0.0, -0.4, 0.0), vec3(0.0, -0.42, 0.0),
+        vec3(0.0, 0.1, 0.0), vec3(0.0, 0.4, 0.0), vec3(0.0, 0.1, 0.0), vec3(0.2, 0.3, 0.0), vec3(0.3, 0.0, 0.0), vec3(0.25, 0.0, 0.0), vec3(-0.2, 0.3, 0.0), vec3(-0.3, 0.0, 0.0), vec3(-0.25, 0.0, 0.0), vec3(0.0, 0.2, 0.0),
+    ]
+    let mut n: List<string> = List::empty()
+    let mut p: List<i32> = List::empty()
+    let mut b: List<Transform> = List::empty()
+    for i in 0..17 {
+        n.push(string::from(names[i]))
+        p.push(parents[i])
+        b.push(Transform::at(at[i]))
+    }
+    anim::Skeleton::from_locals(n, p, b)
+}
+
+fn the_person() -> Stature = Stature { floor: 0.0, top: 1.7 };
+
+fn place_of(skeleton: &anim::Skeleton, places: &List<Transform>, name: string) -> Vec3 {
+    let i = skeleton.index_of(&name) else @fail("no joint")
+    (places.get(i) else @fail("no place")).position
+}
+
+fn gap(skeleton: &anim::Skeleton, places: &List<Transform>, a: string, b: string) -> f32 = (place_of(skeleton, places, a) - place_of(skeleton, places, b)).length;
+
+fn stretched_places(skeleton: &anim::Skeleton, height: f32, blend: f32) -> List<Transform> {
+    let f = factors(skeleton, &Joints::humanoid(), &the_person(), height, blend)
+    stretched(skeleton, &Joints::humanoid(), &the_person(), &f).bind_pose().places(&stretched(skeleton, &Joints::humanoid(), &the_person(), &f))
+}
+
+@test
+fn a_stature_is_from_the_lowest_point_to_the_highest() {
+    let mut points: List<List<Vec3>> = List::empty()
+    let mut a: List<Vec3> = List::empty()
+    a.push(vec3(0.0, 0.1, 0.0))
+    a.push(vec3(0.0, 1.8, 0.0))
+    points.push(a)
+    points.push(List::empty())
+    let mut b: List<Vec3> = List::empty()
+    b.push(vec3(3.0, -0.05, 0.0))
+    points.push(b)
+    let s = Stature::of_points(&points) else @fail("no stature")
+    assert(near(s.floor, -0.05) && near(s.top, 1.8) && near(s.height, 1.85), "{s.floor} {s.top}")
+    let none_at_all: List<List<Vec3>> = List::empty()
+    assert(Stature::of_points(&none_at_all) == none, "no points have none")
+}
+
+@test
+fn with_no_blend_every_part_is_as_many_times_longer_as_the_person_is_taller() {
+    let skeleton = proportioned()
+    let f = factors(&skeleton, &Joints::humanoid(), &the_person(), 1.87, 0.0)
+    for x in &f { assert(near(x, 1.1), "{x}") }
+    let before = skeleton.bind_pose().places(&skeleton)
+    let after = stretched_places(&skeleton, 1.87, 0.0)
+    for i in 0..skeleton.count {
+        let was = before.get(i) else break
+        let now = after.get(i) else break
+        let want = was.position * 1.1
+        assert((now.position - want).length < 0.001, "joint {i}: {now.position.x} {now.position.y} want {want.x} {want.y}")
+    }
+}
+
+@test
+fn with_the_whole_blend_the_parts_are_the_fractions_of_the_height_that_were_measured() {
+    let skeleton = proportioned()
+    let places = stretched_places(&skeleton, 1.7, 1.0)
+    let thigh = gap(&skeleton, &places, "LeftLeg", "LeftUpLeg")
+    assert(near(thigh, 0.245 * 1.7), "thigh {thigh}")
+    let shank = gap(&skeleton, &places, "LeftFoot", "LeftLeg")
+    assert(near(shank, 0.246 * 1.7), "shank {shank}")
+    let right = gap(&skeleton, &places, "RightLeg", "RightUpLeg")
+    assert(near(right, 0.245 * 1.7), "the right thigh too {right}")
+    let upper = gap(&skeleton, &places, "LeftForeArm", "LeftArm")
+    assert(near(upper, 0.186 * 1.7), "upper arm {upper}")
+    let fore = gap(&skeleton, &places, "LeftHand", "LeftForeArm")
+    assert(near(fore, 0.146 * 1.7), "forearm {fore}")
+    let hips = (place_of(&skeleton, &places, "LeftUpLeg") + place_of(&skeleton, &places, "RightUpLeg")) * 0.5
+    let shoulders = (place_of(&skeleton, &places, "LeftArm") + place_of(&skeleton, &places, "RightArm")) * 0.5
+    let trunk = (shoulders - hips).length
+    assert(near(trunk, 0.288 * 1.7), "trunk {trunk}")
+    let head = place_of(&skeleton, &places, "Crown").y - shoulders.y
+    assert(near(head, 0.182 * 1.7), "head and neck {head}")
+}
+
+@test
+fn a_person_stretched_stands_on_the_floor_whatever_the_blend() {
+    let skeleton = proportioned()
+    for blend in [0.0, 0.5, 1.0] {
+        for height in [1.5, 1.7, 1.95] {
+            let places = stretched_places(&skeleton, height, blend)
+            // The ankle was 0.08 over the floor: the foot is as many times bigger as the rig is.
+            let ankle = place_of(&skeleton, &places, "LeftFoot")
+            assert(near(ankle.y, 0.08 * height / 1.7), "{height} {blend}: ankle at {ankle.y}")
+        }
+    }
+}
+
+fn factor_of(skeleton: &anim::Skeleton, factors: &List<f32>, name: string) -> f32 {
+    let i = skeleton.index_of(&name) else @fail("no joint")
+    *(factors.get(i) else @fail("no factor"))
+}
+
+@test
+fn half_the_blend_is_half_way_between_the_whole_rig_scaled_and_the_table() {
+    let skeleton = proportioned()
+    let j = Joints::humanoid()
+    let none_of_it = factor_of(&skeleton, &factors(&skeleton, &j, &the_person(), 1.7, 0.0), "LeftUpLeg")
+    let all_of_it = factor_of(&skeleton, &factors(&skeleton, &j, &the_person(), 1.7, 1.0), "LeftUpLeg")
+    let half = factor_of(&skeleton, &factors(&skeleton, &j, &the_person(), 1.7, 0.5), "LeftUpLeg")
+    assert(near(half, (none_of_it + all_of_it) * 0.5), "{half} of {none_of_it} and {all_of_it}")
+    // A blend beyond the ends is the end.
+    let beyond = factor_of(&skeleton, &factors(&skeleton, &j, &the_person(), 1.7, 3.0), "LeftUpLeg")
+    assert(near(beyond, all_of_it), "clamped {beyond}")
+}
+
+@test
+fn a_rig_whose_joints_are_not_known_is_made_bigger_as_a_whole() {
+    let skeleton = leg()
+    let stature = Stature { floor: 0.0, top: 1.0 };
+    let f = factors(&skeleton, &Joints::humanoid(), &stature, 2.0, 1.0)
+    for x in &f { assert(near(x, 2.0), "{x}") }
+    let made = stretched(&skeleton, &Joints::humanoid(), &stature, &f)
+    let places = made.bind_pose().places(&made)
+    // Nothing is put on a floor with no foot to put there: the pelvis is where it was, and each bone below it twice as far.
+    let thigh = (places.get(1) else @fail("no thigh")).position.y
+    assert(near(thigh, 1.0 - 0.2), "thigh {thigh}")
+}

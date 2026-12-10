@@ -1,0 +1,191 @@
+// How tall a person is, and how long each part of them is for it: the lengths of the parts of the body as the fractions of a person's height that were measured, and a skeleton stretched to have them.
+
+/// How long the parts of the body are, as fractions of a person's height (Drillis and Contini, 1966, as Winter's "Biomechanics and Motor Control of Human Movement" has them in Figure 4.1: the hip joint at 0.530 of the
+/// height, the knee at 0.285, the ankle at 0.039, the shoulder at 0.818). A part is the distance between its joints.
+@const THIGH: f32 = 0.245
+@const SHANK: f32 = 0.246
+@const UPPER_ARM: f32 = 0.186
+@const FOREARM: f32 = 0.146
+/// From the hips up to the shoulders.
+@const TRUNK: f32 = 0.288
+/// From the shoulders up to the crown of the head.
+@const HEAD_AND_NECK: f32 = 0.182
+
+/// Where a person's feet and the crown of their head are, in the model's world (what `Pose::places` has, up being y): what a height is measured from.
+pub struct Stature {
+    pub floor: f32,
+    pub top: f32,
+}
+
+impl Stature {
+    /// The lowest and the highest of the points each bone holds (`bone_points_of`); none if there are none.
+    pub fn of_points(points: &List<List<Vec3>>) -> Stature? {
+        let mut floor: f32 = 1000000000.0
+        let mut top: f32 = -1000000000.0
+        for bone in points {
+            for p in bone {
+                floor = floor.min(p.y)
+                top = top.max(p.y)
+            }
+        }
+        if top < floor { return none }
+        Stature { floor, top }
+    }
+
+    /// How tall, in the model's units.
+    pub prop height: f32 = self.top - self.floor;
+}
+
+/// Where joint `name` is in `places`; none if the rig has no joint called that.
+fn joint_at(skeleton: &anim::Skeleton, places: &List<Transform>, name: &string) -> Vec3? {
+    let i = skeleton.index_of(name) else return none
+    let place = places.get(i) else return none
+    place.position
+}
+
+/// How far joint `a` is from joint `b`; none if the rig lacks either.
+fn between(skeleton: &anim::Skeleton, places: &List<Transform>, a: &string, b: &string) -> f32? {
+    let from = joint_at(skeleton, places, a) else return none
+    let to = joint_at(skeleton, places, b) else return none
+    (to - from).length
+}
+
+/// The mean of what is known of the two sides; what is known of one if only that is.
+fn both(left: f32?, right: f32?) -> f32? {
+    let l = left else return right
+    let r = right else return l
+    (l + r) * 0.5
+}
+
+/// Halfway between two joints, or where one is if the rig has the one only.
+fn middle(skeleton: &anim::Skeleton, places: &List<Transform>, a: &string, b: &string) -> Vec3? {
+    let l = joint_at(skeleton, places, a) else return joint_at(skeleton, places, b)
+    let r = joint_at(skeleton, places, b) else return l
+    (l + r) * 0.5
+}
+
+/// How many times longer a part that is `now` long has to be: `k` if the whole rig is made that many times bigger, `wanted / now` if it is made the length a person of the height has it, and between them by `by` (0 to 1). `k` if it isn't known how long it is.
+fn mixed(k: f32, wanted: f32, now: f32?, by: f32) -> f32 {
+    let n = now else return k
+    if n < 0.000001 { return k }
+    k + (wanted / n - k) * by
+}
+
+fn set(skeleton: &anim::Skeleton, factors: &mut List<f32>, name: &string, value: f32) {
+    let i = skeleton.index_of(name) else return
+    let slot = factors.get_mut(i) else return
+    *slot = value
+}
+
+/// How many times longer each bone of `skeleton` (standing as it is built) has to be for a person to be `height` tall, whose rig is `stature` tall now. A bone is stretched along its own length, and from its joint to the next.
+///
+/// `blend` is how much of the way the parts of the body are made the lengths of the table: 0 makes the whole rig bigger or smaller by the same, which keeps the proportions it has, 1 makes the thighs, the shins, the arms, the trunk and the head and
+/// neck the fractions of `height` a person's are (`THIGH` and the others above), whatever the rig had. A bone that isn't one of those (a hand, a foot, a finger) goes by the whole.
+pub fn factors(skeleton: &anim::Skeleton, joints: &Joints, stature: &Stature, height: f32, blend: f32) -> List<f32> {
+    let k = height / stature.height
+    let by = blend.clamp(0.0, 1.0)
+    let places = skeleton.bind_pose().places(skeleton)
+    let mut f: List<f32> = List::with_capacity(skeleton.count)
+    for _ in 0..skeleton.count { f.push(k) }
+
+    let thigh = mixed(k, THIGH * height, both(between(skeleton, &places, &joints.left_hip, &joints.left_knee), between(skeleton, &places, &joints.right_hip, &joints.right_knee)), by)
+    set(skeleton, &mut f, &joints.left_hip, thigh)
+    set(skeleton, &mut f, &joints.right_hip, thigh)
+    let shank = mixed(k, SHANK * height, both(between(skeleton, &places, &joints.left_knee, &joints.left_ankle), between(skeleton, &places, &joints.right_knee, &joints.right_ankle)), by)
+    set(skeleton, &mut f, &joints.left_knee, shank)
+    set(skeleton, &mut f, &joints.right_knee, shank)
+    let upper = mixed(k, UPPER_ARM * height, both(between(skeleton, &places, &joints.left_shoulder, &joints.left_elbow), between(skeleton, &places, &joints.right_shoulder, &joints.right_elbow)), by)
+    set(skeleton, &mut f, &joints.left_shoulder, upper)
+    set(skeleton, &mut f, &joints.right_shoulder, upper)
+
+    // The forearm is from the elbow to the first joint below it: the wrist.
+    let forearm = both(forearm_of(skeleton, &places, &joints.left_elbow), forearm_of(skeleton, &places, &joints.right_elbow))
+    let fore = mixed(k, FOREARM * height, forearm, by)
+    set(skeleton, &mut f, &joints.left_elbow, fore)
+    set(skeleton, &mut f, &joints.right_elbow, fore)
+
+    // The trunk is every bone from the hips up to the neck, which the shoulders hang from.
+    let hips = middle(skeleton, &places, &joints.left_hip, &joints.right_hip)
+    let shoulders = middle(skeleton, &places, &joints.left_shoulder, &joints.right_shoulder)
+    let mut trunk: f32? = none
+    if hips && shoulders { trunk = (shoulders - hips).length }
+    let spine = mixed(k, TRUNK * height, trunk, by)
+    let neck = skeleton.index_of(&joints.neck)
+    if neck {
+        let mut at = *(skeleton.parents.get(neck) else return f)
+        while at >= 0 {
+            let slot = f.get_mut(at as usize) else break
+            *slot = spine
+            let parent = skeleton.parents.get(at as usize) else break
+            at = *parent
+        }
+    }
+
+    // From the shoulders to the crown of the head: the neck joint is the trunk's still (it hangs from the bones the spine stretches), and the neck and the head are what is left of the length.
+    let mut crown: f32? = none
+    let mut wanted: f32 = HEAD_AND_NECK * height
+    let neck_at = joint_at(skeleton, &places, &joints.neck)
+    if neck_at && shoulders {
+        crown = stature.top - neck_at.y
+        wanted = HEAD_AND_NECK * height - (neck_at.y - shoulders.y) * spine
+    }
+    let above = mixed(k, wanted, crown, by)
+    set(skeleton, &mut f, &joints.neck, above)
+    set(skeleton, &mut f, &joints.head, above)
+    f
+}
+
+/// How long the forearm is, from the elbow called `name` to the first joint below it.
+fn forearm_of(skeleton: &anim::Skeleton, places: &List<Transform>, name: &string) -> f32? {
+    let i = skeleton.index_of(name) else return none
+    let wrist = first_child(skeleton, i) else return none
+    let from = places.get(i) else return none
+    let to = places.get(wrist) else return none
+    (to.position - from.position).length
+}
+
+/// The first joint that hangs from joint `i`.
+fn first_child(skeleton: &anim::Skeleton, i: usize) -> usize? {
+    for j in 0..skeleton.count {
+        let parent = skeleton.parents.get(j) else continue
+        if *parent == i as i32 { return j }
+    }
+    none
+}
+
+/// `skeleton` with each bone `factors` times longer (`factors`): the bones keep their turns and their places from their parents, and take the stretch as a scale of their own, which doesn't pass on to the bones below (a bone's scale is its parent's
+/// stretch undone, so a child is as big as it was and only as far as its parent is longer). What undoes each joint for the skin is as it was: the skin is the model's still, and the palette of the stretched skeleton is what stretches it.
+/// The root is put as high as the feet need for them to stand on `stature`'s floor.
+pub fn stretched(skeleton: &anim::Skeleton, joints: &Joints, stature: &Stature, factors: &List<f32>) -> anim::Skeleton {
+    let mut out = skeleton.copy()
+    for i in 0..skeleton.count {
+        let old = skeleton.bind.get(i) else continue
+        let parent = skeleton.parents.get(i) else continue
+        let own = factors.get(i) else continue
+        let mut by_parent: f32 = 1.0
+        if *parent >= 0 {
+            let above = factors.get(*parent as usize) else continue
+            by_parent = *above
+        }
+        let slot = out.bind.get_mut(i) else continue
+        *slot = Transform::scaled(old.position, old.rotation, old.scale * *own / by_parent)
+    }
+    let mut ankle = skeleton.index_of(&joints.left_ankle)
+    if !ankle { ankle = skeleton.index_of(&joints.right_ankle) }
+    let foot = ankle else return out
+    let before = skeleton.bind_pose().places(skeleton)
+    let after = out.bind_pose().places(&out)
+    let was = before.get(foot) else return out
+    let now = after.get(foot) else return out
+    let own = factors.get(foot) else return out
+    // The sole is as far below the ankle as it was times the foot's stretch, and has to be on the floor.
+    let lift = stature.floor + (was.position.y - stature.floor) * *own - now.position.y
+    let shift = skeleton.origin.rotation.inverse.rotate(vec3(0.0, lift, 0.0)) * (1.0 / skeleton.origin.scale)
+    for i in 0..skeleton.count {
+        let parent = skeleton.parents.get(i) else continue
+        if *parent >= 0 { continue }
+        let slot = out.bind.get_mut(i) else continue
+        slot.position = slot.position + shift
+    }
+    out
+}
