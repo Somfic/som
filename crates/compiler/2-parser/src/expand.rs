@@ -28,6 +28,7 @@ pub(crate) const ITEM_START: &[TokenKind] = &[
     TokenKind::Type,
     TokenKind::Pub,
     TokenKind::Mod,
+    TokenKind::Lib,
     TokenKind::Extern,
     TokenKind::Use,
     TokenKind::Builtin,
@@ -972,12 +973,21 @@ fn own_struct(ast: &Ast, within: Id<Struct>, ty: Id<TypeExpr>) -> Option<Id<Stru
     ((!std || open_std) && !foreign && plain).then_some(found)
 }
 
-/// Whether field `i` of struct `s` is seen from where `r` is written: it's `pub`, `mod` in
-/// the same module, or private in the same file.
+/// Whether field `i` of struct `s` is seen from where `r` is written: it's `pub`, `lib` in
+/// the same library, `mod` in the same module, or private in the same file.
 fn field_seen(ast: &Ast, r: &Reflected, s: Id<Struct>, i: usize) -> bool {
     let field = &ast.structs[s].fields[i];
     match field.visibility {
         som_ast::Visibility::Public => true,
+        som_ast::Visibility::Library => {
+            let own = (ast.modules.iter()).find(|m| {
+                m.items
+                    .iter()
+                    .any(|item| matches!(item, som_ast::Item::Struct(x) if *x == s))
+            });
+            let here = ast.modules.get(r.module);
+            own.zip(here).is_some_and(|(own, here)| own.unit == here.unit)
+        }
         som_ast::Visibility::Module => (ast.modules.get(r.module)).is_some_and(|m| {
             m.items
                 .iter()

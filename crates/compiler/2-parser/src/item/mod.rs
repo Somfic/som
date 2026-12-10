@@ -100,7 +100,7 @@ impl Parser<'_> {
     }
 
     /// Who can see an `impl` block or an `extern` block is said on what's in it. A `use` can
-    /// be `pub`, passing on what it brings; not `mod`.
+    /// be `pub`, passing on what it brings; not `mod` or `lib`.
     fn check_container_visibility(&mut self, at: som_ast::Span) {
         if self.visibility == Visibility::Private
             || self.visibility == Visibility::Public && self.peek() == TokenKind::Use
@@ -119,6 +119,8 @@ impl Parser<'_> {
                 code(self.peek().to_string()),
                 " can't be ",
                 code("pub"),
+                ", ",
+                code("lib"),
                 " or ",
                 code("mod")
             ],

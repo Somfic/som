@@ -146,11 +146,15 @@ fn check(
     viewer: Viewer,
 ) -> Option<Hidden> {
     let file = defined_at.source.identifier();
+    let unit = &ast.modules[module].unit;
+    let same_library = viewer.module.is_some_and(|m| ast.modules[m].unit == *unit);
     let limit = match (access.visibility, access.owner) {
         (Visibility::Public, _) => return None,
+        (Visibility::Library, _) if same_library => return None,
         (Visibility::Module, _) if Some(module) == viewer.module => return None,
         (Visibility::Private, _) if file == viewer.file => return None,
         (Visibility::Private, Some(owner)) if viewer.owner == Some(owner) => return None,
+        (Visibility::Library, _) => Limit::Library(unit.to_string()),
         (Visibility::Module, _) => Limit::Module(ast.modules[module].name.to_string()),
         (Visibility::Private, owner) => {
             let file = std::path::Path::new(file)
@@ -165,28 +169,38 @@ fn check(
     Some(Hidden {
         limit,
         defined_at: defined_at.clone(),
-        fix: item.map(|item| fix(item, Some(module) == viewer.module)),
+        fix: item.map(|item| {
+            let keyword = if Some(module) == viewer.module {
+                "mod"
+            } else if same_library {
+                "lib"
+            } else {
+                "pub"
+            };
+            fix(item, keyword)
+        }),
     })
 }
 
-/// What something is limited to, for saying so: its file, its module, or a member's file
-/// and type.
+/// What something is limited to, for saying so: its file, its module, its library (`""` for
+/// the program's own), or a member's file and type.
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 pub enum Limit {
     File(String),
     Module(String),
+    Library(String),
     Type(String, String),
 }
 
-/// A fix for something whose declaration starts at `item`: `mod` where it's used in the
-/// same module, `pub` otherwise, put in front of it, or in place of the `mod` it has.
-fn fix(item: &Span, same_module: bool) -> Fix {
-    let keyword = if same_module { "mod" } else { "pub" };
+/// A fix for something whose declaration starts at `item`: `keyword` put in front of it, or in
+/// place of the `mod` or `lib` it has.
+fn fix(item: &Span, keyword: &str) -> Fix {
     let content = item.source.content();
     let before = content[..item.start_offset].trim_end();
-    let edit = if keyword == "pub" && before.ends_with("mod") {
-        let at = before.len() - 3..before.len();
-        (Span::from_range(at, item.source.clone()), "pub".to_string())
+    let had = ["mod", "lib"].into_iter().find(|k| before.ends_with(k));
+    let edit = if let Some(had) = had {
+        let at = before.len() - had.len()..before.len();
+        (Span::from_range(at, item.source.clone()), keyword.to_string())
     } else {
         (item.before(), format!("{keyword} "))
     };
@@ -202,11 +216,19 @@ pub fn diagnostic(name: &str, span: &Span, hidden: &Hidden) -> som_base::Diagnos
     let (message, defined) = match &hidden.limit {
         Limit::File(file) => (
             msg![code(name), " is private to ", code(file)],
-            msg!["defined here, without ", code("pub"), " or ", code("mod")],
+            msg!["defined here, without ", code("pub"), ", ", code("lib"), " or ", code("mod")],
         ),
         Limit::Module(module) => (
             msg![code(name), " is only usable in module ", code(module)],
             msg!["defined here as ", code("mod")],
+        ),
+        Limit::Library(library) if library.is_empty() => (
+            msg![code(name), " is only usable in the program"],
+            msg!["defined here as ", code("lib")],
+        ),
+        Limit::Library(library) => (
+            msg![code(name), " is only usable in library ", code(library)],
+            msg!["defined here as ", code("lib")],
         ),
         Limit::Type(file, owner) => (
             msg![code(name), " is private to ", code(owner)],

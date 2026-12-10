@@ -1,0 +1,6 @@
+// expect: exit 4
+
+/// A program's own modules are its library: `lib` in one is seen in the others.
+use inner
+
+fn main() -> i32 = inner::four()

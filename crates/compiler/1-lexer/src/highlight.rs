@@ -19,6 +19,7 @@ fn token_color(kind: TokenKind) -> Rgb {
         TokenKind::Fn
         | TokenKind::Pub
         | TokenKind::Mod
+        | TokenKind::Lib
         | TokenKind::Prop
         | TokenKind::SelfValue
         | TokenKind::Extern

@@ -91,6 +91,9 @@ impl Checker<'_> {
             let seen = (s.fields.iter())
                 .map(|f| match f.visibility {
                     som_ast::Visibility::Public => impls::Seen::Everywhere,
+                    som_ast::Visibility::Library => {
+                        impls::Seen::InLibrary(self.ast.modules[module].unit.to_string())
+                    }
                     som_ast::Visibility::Module => impls::Seen::InModule(module),
                     som_ast::Visibility::Private => {
                         impls::Seen::InFile(f.name.span.source.identifier().to_string())
@@ -253,6 +256,7 @@ impl Checker<'_> {
                 seen_from: blanket
                     .filter(|&param| self.names.field_bounds(param).iter().any(|&(_, seen)| seen))
                     .map(|_| impls::Seer {
+                        unit: self.ast.modules[self.names.impls[index].module].unit.to_string(),
                         module: self.names.impls[index].module,
                         file: block.close.source.identifier().to_string(),
                     }),

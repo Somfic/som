@@ -45,13 +45,14 @@ impl Const {
     }
 }
 
-/// `mod`: its module, the folder it's in. Private: its own file, and for a field, method or
-/// property also its type's `impl` blocks, wherever they are.
+/// `lib`: every module of its library (or of the program, for one of a program's own). `mod`: its module, the folder
+/// it's in. Private: its own file, and for a field, method or property also its type's `impl` blocks, wherever they are.
 #[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Visibility {
     #[default]
     Private,
     Module,
+    Library,
     Public,
 }
 

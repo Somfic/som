@@ -1,6 +1,6 @@
 // expect: error UnknownFunction
 
-use lib;
+use shelf;
 
-/// `lib` uses `inner` for itself: without `pub`, what's in `inner` isn't passed on.
+/// `shelf` uses `inner` for itself: without `pub`, what's in `inner` isn't passed on.
 fn main() -> i32 = deep();

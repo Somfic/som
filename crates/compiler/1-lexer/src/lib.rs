@@ -14,7 +14,7 @@ pub use text::{TextPart, text_parts};
 pub const KEYWORDS: &[&str] = &[
     "fn", "let", "mut", "if", "else", "struct", "impl", "extern", "loop", "while", "break",
     "continue", "return", "fail", "distinct", "for", "in", "use", "true", "false",
-    "none", "enum", "match", "trait", "type", "prop", "pub", "mod", "and", "or", "as", "self",
+    "none", "enum", "match", "trait", "type", "prop", "pub", "mod", "lib", "and", "or", "as", "self",
     "Self",
 ];
 
@@ -46,6 +46,8 @@ pub enum TokenKind {
     Pub,
     #[token("mod")]
     Mod,
+    #[token("lib")]
+    Lib,
     #[token("enum")]
     Enum,
     #[token("trait")]
@@ -367,6 +369,7 @@ impl std::fmt::Display for TokenKind {
             TokenKind::Caret => write!(f, "^"),
             TokenKind::Pub => write!(f, "pub"),
             TokenKind::Mod => write!(f, "mod"),
+            TokenKind::Lib => write!(f, "lib"),
             TokenKind::Builtin => write!(f, "built-in"),
             TokenKind::Pipe => write!(f, "|"),
             TokenKind::Tilde => write!(f, "~"),

@@ -37,9 +37,10 @@ pub struct ImplInfo {
     pub seen_from: Option<Seer>,
 }
 
-/// Where something is written, for what it sees: its module and its file.
+/// Where something is written, for what it sees: its library (`""` for the program's own), its module and its file.
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Seer {
+    pub unit: String,
     pub module: som_ast::ModuleId,
     pub file: String,
 }
@@ -48,6 +49,7 @@ pub struct Seer {
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 pub enum Seen {
     Everywhere,
+    InLibrary(String),
     InModule(som_ast::ModuleId),
     InFile(String),
 }
@@ -56,6 +58,7 @@ impl Seen {
     pub fn by(&self, seer: &Seer) -> bool {
         match self {
             Seen::Everywhere => true,
+            Seen::InLibrary(u) => *u == seer.unit,
             Seen::InModule(m) => *m == seer.module,
             Seen::InFile(f) => *f == seer.file,
         }

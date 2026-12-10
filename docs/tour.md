@@ -709,6 +709,15 @@ After that every file in the program, and the modules in its folders, say `use w
 
 Without `from`, a name that isn't a module of the program is looked for in a `libs` folder: `use wgpu` is `libs/wgpu`, the nearest up the directories from the file that says it.
 
+Who sees a name is said in front of it, four ways:
+
+- nothing: its own file, and for a field, method or property also its type's `impl` blocks;
+- `mod`: its module, the folder it's in;
+- `lib`: every module of its library, and nothing outside it: for a program's own modules, the whole program;
+- `pub`: everyone.
+
+`lib` is for what a library's modules share and keep to themselves: a library that reads several file formats, each in a module of its own, can keep their readers `lib` and give programs only the one model its root makes of them.
+
 `as` calls any module by another name where it's used, whatever it is: `use wgpu as gpu3d` makes it `gpu3d::Gpu`, `use som::io as out` makes it `out::println`, and `use extern "stb" as image2d` a C library's `image2d::stbi_load`. Renamed, it isn't called by its own name too. `pub use … as …` passes the name on.
 
 ## 19. Contracts

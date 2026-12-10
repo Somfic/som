@@ -1,6 +1,6 @@
 // expect: exit 14
 
-use lib;
+use shelf;
 
-/// `lib` passes on `deep::inner` as `core`, which is what whoever uses `lib` calls it.
+/// `shelf` passes on `deep::inner` as `core`, which is what whoever uses `shelf` calls it.
 fn main() -> i32 = core::double(7);
