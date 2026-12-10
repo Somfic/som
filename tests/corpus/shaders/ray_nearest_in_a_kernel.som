@@ -1,0 +1,33 @@
+// expect: exit 0
+
+/// A kernel finds the item nearest a point through a tree on the GPU, `gpu::ray::nearest`: the
+/// tree's buffers are read by the code the CPU walks it with, as a cloth's vertices are held out
+/// of a body.
+use som::gpu;
+use som::gpu::ray;
+
+fn main() -> i32 {
+    let scene = ray::Traced {
+        nodes: gpu::Buffer { id: 1, len: 1 },
+        order: gpu::Buffer { id: 2, len: 1 },
+        placed: gpu::Buffer { id: 3, len: 1 },
+        triangles: gpu::Buffer { id: 4, len: 1 },
+        leaves: gpu::Buffer { id: 5, len: 1 },
+        parts: gpu::Buffer { id: 6, len: 1 },
+        accelerated: gpu::Accelerated { id: 7 },
+    };
+    let step = (i: usize) => {
+        let deep: ray::Stack<ray::DEPTH> = ray::Stack {};
+        let point = vec3(i as f32 * 0.01, 0.0, 0.0);
+        let found = ray::nearest(&scene, 0, point, 0.5, deep, (tree, k, within) => {
+            let item = tree.item(k) else return none;
+            let d = item as f32 * 0.001;
+            if d <= within { return d; }
+            none
+        }) else return -1.0;
+        found[1]
+    };
+    let source = gpu::kernel(&step);
+    if !source.contains(&"buf_scene_nodes") || !source.contains(&"buf_scene_order") { return 1; }
+    0
+}

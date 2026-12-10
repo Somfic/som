@@ -1,0 +1,142 @@
+// A moving surface a cloth can't pass: a body, as the triangles of its skin moved each step. A cloth vertex is held out of it by the surface's triangle nearest to it, found once a step (`Surface::nearest`) through the
+// standard library's tree of boxes (`ray::Tree`), built once and fitted again as the surface moves: the walk a GPU kernel reads from buffers too.
+
+use som::gpu::ray
+
+/// A surface of triangles whose corners move: `move_to` each step before the cloth's, even if it is still, so it knows how far it went.
+pub struct Surface {
+    pub positions: List<Vec3>,
+    indices: List<u32>,
+    /// Where each corner was the step before.
+    before: List<Vec3>,
+    /// A tree over its triangles, built where they started and fitted again where they are.
+    tree: ray::Tree,
+}
+
+/// Where a cloth vertex touches a surface, as a plane for the step: the nearest point of it, which way is out there (its triangle's front, the way its corners go round anticlockwise), and how far that point moved this step.
+@Copy
+pub struct Touch {
+    pub point: Vec3,
+    pub normal: Vec3,
+    pub moved: Vec3,
+}
+
+impl Surface {
+    /// A surface of the triangles `indices` (three each) with its corners at `positions`, not moving.
+    pub fn new(positions: List<Vec3>, indices: List<u32>) -> Surface {
+        let mut before: List<Vec3> = List::with_capacity(positions.len)
+        for p in &positions { before.push(p) }
+        let mut made = Surface { positions, indices, before, tree: ray::Tree { nodes: List::empty(), order: List::empty() } }
+        made.tree = ray::Tree::build_within(made.boxes().as_slice(), ray::DEPTH)
+        made
+    }
+
+    /// Its corners to `positions`, one for each, where they were going to `before`, and its tree fitted to them. Once a step.
+    pub fn move_to(&mut self, positions: List<Vec3>) {
+        if positions.len != self.positions.len { return }
+        let mut before: List<Vec3> = List::with_capacity(positions.len)
+        for p in &self.positions { before.push(p) }
+        self.before = before
+        self.positions = positions
+        let boxes = self.boxes()
+        self.tree.refit(boxes.as_slice())
+    }
+
+    pub prop triangles: usize = self.indices.len / 3;
+
+    /// The box round each triangle where it is now.
+    fn boxes(&self) -> List<ray::Bounds> {
+        let mut out: List<ray::Bounds> = List::with_capacity(self.triangles)
+        for t in 0..self.triangles {
+            let found = self.corners(t)
+            if found {
+                let now = found[0]
+                out.push(ray::Bounds::around(now[0], now[1], now[2]))
+            } else {
+                out.push(ray::Bounds::empty())
+            }
+        }
+        out
+    }
+
+    /// The corners of triangle `t` now and the step before, none if it names a corner it hasn't.
+    fn corners(&self, t: usize) -> ([Vec3; 3], [Vec3; 3])? {
+        let ia = self.indices.get(3 * t) else return none
+        let ib = self.indices.get(3 * t + 1) else return none
+        let ic = self.indices.get(3 * t + 2) else return none
+        let a = self.positions.get(*ia as usize) else return none
+        let b = self.positions.get(*ib as usize) else return none
+        let c = self.positions.get(*ic as usize) else return none
+        let pa = self.before.get(*ia as usize) else return none
+        let pb = self.before.get(*ib as usize) else return none
+        let pc = self.before.get(*ic as usize) else return none
+        ([*a, *b, *c], [*pa, *pb, *pc])
+    }
+
+    /// For each of `points`, the nearest point of the surface within `reach` of it as a `Touch`, none where nothing is that near.
+    pub fn nearest(&self, points: &List<Vec3>, reach: f32) -> List<Touch?> {
+        let mut out: List<Touch?> = List::with_capacity(points.len)
+        for p in points {
+            let found = self.tree.near(p, reach, (t, within) => {
+                let corners = self.corners(t as usize) else return none
+                let now = corners[0]
+                let (point, _) = closest_on_triangle(p, now[0], now[1], now[2])
+                let d = (p - point).length
+                if d <= within { return d }
+                none
+            })
+            out.push(if found { self.touch(p, found[0] as usize) } else { none })
+        }
+        out
+    }
+
+    /// Where `p` touches triangle `t`: its nearest point, the triangle's front, and how far that point moved.
+    fn touch(&self, p: Vec3, t: usize) -> Touch? {
+        let corners = self.corners(t) else return none
+        let now = corners[0]
+        let was = corners[1]
+        let face = (now[1] - now[0]).cross(now[2] - now[0])
+        if face.length < 0.0000001 { return none }
+        let (point, weights) = closest_on_triangle(p, now[0], now[1], now[2])
+        let then = was[0] * weights.x + was[1] * weights.y + was[2] * weights.z
+        Touch { point, normal: face.normalized, moved: point - then }
+    }
+}
+
+/// The point of triangle `a`, `b`, `c` nearest to `p`, and how much of each corner it is (its barycentric weights, which add up to 1). Ericson's, "Real-Time Collision Detection", 5.1.5: which of the corners, the edges or the face
+/// it is nearest.
+mod fn closest_on_triangle(p: Vec3, a: Vec3, b: Vec3, c: Vec3) -> (Vec3, Vec3) {
+    let ab = b - a
+    let ac = c - a
+    let ap = p - a
+    let d1 = ab.dot(ap)
+    let d2 = ac.dot(ap)
+    if d1 <= 0.0 && d2 <= 0.0 { return (a, vec3(1.0, 0.0, 0.0)) }
+    let bp = p - b
+    let d3 = ab.dot(bp)
+    let d4 = ac.dot(bp)
+    if d3 >= 0.0 && d4 <= d3 { return (b, vec3(0.0, 1.0, 0.0)) }
+    let vc = d1 * d4 - d3 * d2
+    if vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0 {
+        let v = d1 / (d1 - d3)
+        return (a + ab * v, vec3(1.0 - v, v, 0.0))
+    }
+    let cp = p - c
+    let d5 = ab.dot(cp)
+    let d6 = ac.dot(cp)
+    if d6 >= 0.0 && d5 <= d6 { return (c, vec3(0.0, 0.0, 1.0)) }
+    let vb = d5 * d2 - d1 * d6
+    if vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0 {
+        let w = d2 / (d2 - d6)
+        return (a + ac * w, vec3(1.0 - w, 0.0, w))
+    }
+    let va = d3 * d6 - d5 * d4
+    if va <= 0.0 && (d4 - d3) >= 0.0 && (d5 - d6) >= 0.0 {
+        let w = (d4 - d3) / ((d4 - d3) + (d5 - d6))
+        return (b + (c - b) * w, vec3(0.0, 1.0 - w, w))
+    }
+    let denom = 1.0 / (va + vb + vc)
+    let v = vb * denom
+    let w = vc * denom
+    return (a + ab * v + ac * w, vec3(1.0 - v - w, v, w))
+}

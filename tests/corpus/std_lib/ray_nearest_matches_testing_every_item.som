@@ -1,0 +1,74 @@
+// expect: exit 0
+
+/// `Tree::near` finds the item nearest to a point within a reach, as testing every item does,
+/// and finds nothing where nothing is that near. After `Tree::refit` with every item moved, it
+/// finds them where they went.
+use som::gpu::ray;
+
+/// 400 points in a cube 2 across, each spread out by a step of a few primes.
+fn points(by: Vec3) -> List<Vec3> {
+    let mut out: List<Vec3> = List::empty();
+    for i in 0..400 {
+        let x = ((i * 37) % 101) as f32 / 50.0 - 1.0;
+        let y = ((i * 53) % 97) as f32 / 48.0 - 1.0;
+        let z = ((i * 71) % 89) as f32 / 44.0 - 1.0;
+        out.push(vec3(x, y, z) + by);
+    }
+    out
+}
+
+fn boxes(of: &List<Vec3>) -> List<ray::Bounds> {
+    let mut out: List<ray::Bounds> = List::empty();
+    for p in of { out.push(ray::Bounds::around(p, p, p)); }
+    out
+}
+
+/// The nearest of `of` to `q` within `reach`, by testing each.
+fn brute(of: &List<Vec3>, q: Vec3, reach: f32) -> (u32, f32)? {
+    let mut best: (u32, f32)? = none;
+    let mut within = reach;
+    for i in 0..of.len {
+        let p = *(of.get(i) else continue);
+        let d = (p - q).length;
+        if d <= within {
+            within = d;
+            best = (i as u32, d);
+        }
+    }
+    best
+}
+
+fn agrees(tree: &ray::Tree, of: &List<Vec3>, q: Vec3, reach: f32) -> bool {
+    let found = tree.near(q, reach, (item, within) => {
+        let p = *(of.get(item as usize) else return none);
+        let d = (p - q).length;
+        if d <= within { return d; }
+        none
+    });
+    let wanted = brute(of, q, reach);
+    if wanted == none { return found == none; }
+    let f = found else return false;
+    let w = wanted else return false;
+    (f[1] - w[1]).abs() < 0.00001
+}
+
+fn main() -> i32 {
+    let first = points(vec3(0.0));
+    let mut tree = ray::Tree::build_within(boxes(&first).as_slice(), ray::DEPTH);
+    for k in 0..50 {
+        let q = vec3((k as f32 * 0.37).sin() * 1.3, (k as f32 * 0.61).cos() * 1.3, (k as f32 * 0.17).sin());
+        if !agrees(&tree, &first, q, 0.2) { return 1; }
+        if !agrees(&tree, &first, q, 5.0) { return 2; }
+    }
+    // Far from everything, nothing.
+    if !agrees(&tree, &first, vec3(10.0, 0.0, 0.0), 0.5) { return 3; }
+    // Every point moved half a metre up and a little apart: refitted, the tree finds them there.
+    let mut moved: List<Vec3> = List::empty();
+    for p in &first { moved.push(p * 1.1 + vec3(0.0, 0.5, 0.0)); }
+    tree.refit(boxes(&moved).as_slice());
+    for k in 0..50 {
+        let q = vec3((k as f32 * 0.29).cos() * 1.3, 0.5 + (k as f32 * 0.43).sin() * 1.3, (k as f32 * 0.11).cos());
+        if !agrees(&tree, &moved, q, 0.2) { return 4; }
+    }
+    0
+}
