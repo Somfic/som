@@ -1,0 +1,33 @@
+// expect: exit 0
+
+/// `List::insert` puts a value at a place and moves the rest up, keeping the order; at the end or past it, it is a push.
+fn main() -> i32 {
+    let mut list: List<i32> = List::empty();
+    list.push(1);
+    list.push(2);
+    list.push(4);
+    list.push(5);
+    list.insert(2, 3);
+    if list.len != 5 { return 1; }
+    for i in 0..5 {
+        let v = list.get(i) else { return 2; };
+        if *v != (i + 1) as i32 { return 3; }
+    }
+    list.insert(0, 0);
+    let first = list.get(0) else { return 4; };
+    let second = list.get(1) else { return 5; };
+    if *first != 0 || *second != 1 || list.len != 6 { return 6; }
+    list.insert(6, 6);
+    list.insert(100, 7);
+    if list.len != 8 { return 7; }
+    let six = list.get(6) else { return 8; };
+    let seven = list.get(7) else { return 9; };
+    if *six != 6 || *seven != 7 { return 10; }
+    // Of an empty list, and of what has to be dropped.
+    let mut empty: List<string> = List::empty();
+    empty.insert(0, string::from("a"));
+    empty.insert(0, string::from("b"));
+    let b = empty.get(0) else { return 11; };
+    if *b != "b" || empty.len != 2 { return 12; }
+    0
+}

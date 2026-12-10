@@ -39,6 +39,21 @@ impl<T> List<T> {
         .mem.take_at(.len)
     }
 
+    /// Puts `value` at `i`, the ones from there on each moving up a place: the order is kept. An `i` past the end puts it at the end.
+    @effect .len += 1
+    pub fn insert(&mut self, i: usize, value: T) {
+        let at = if i > .len { .len } else { i };
+        .push(value);
+        let mut k = .len - 1;
+        while k > at {
+            let below = .mem.take_at(k - 1);
+            let above = .mem.take_at(k);
+            .mem.put_at(k - 1, above);
+            .mem.put_at(k, below);
+            k = k - 1;
+        }
+    }
+
     /// Takes the value at `i` out and gives it, the ones after it each moving down a place: the
     /// order is kept. `none` if there's no `i`th.
     pub fn remove(&mut self, i: usize) -> T? {
