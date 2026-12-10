@@ -1158,3 +1158,48 @@ False errors (safe, but rejected):
 - [x] **A function can't be called `none`, and the error doesn't say why.** `pub fn none() -> SunCascades` is "expected identifier, found `none`", and the five errors after it are about
   what the failed parse left (a `SunCascades::none()` "expected an identifier or constructor name"). `none` is a keyword; say so, and stop after the first error.
   Done (2026-12-07): it says `none` is a keyword, and where a name would be followed by what follows it (`(`, `:`, `=`, `,` …) reads it as the name, so nothing more is reported of it (`keyword_as_name`). Test: `parse/keyword_as_a_name`.
+
+## Found writing the cloth (2026-12-10, `libs/cloth`, `libs/tria/clothing.som`)
+
+### Language
+
+- [ ] **A line that starts with `(` carries on the expression above it, as a call.** `let hessian = (a + b) * area` and on the next line `(gradient, hessian)` is
+  read as `… * area(gradient, hessian)`, and the error is "cannot find variable `hessian`", which says nothing of why. The way round is `return (gradient, hessian)`. With
+  semicolons optional, a newline before `(` should end the expression (as JavaScript's rule bites, Go and Swift end it), or the error should say the line was read as a call.
+- [ ] **A value that went through `else break` in a call's arguments is "outlived".** `let m = skin_matrix(&palette, *(joints.get(v) else break), *(weights.get(v) else break), dual)` then
+  `p = m * a` and `n = m * b` is "reference to `m` outlives it", twice; `m` is a `Mat4`, a copy. The same with each argument in a `let` of its own compiles.
+- [ ] **A `for` over a `&mut List` uses the reference up.** `let near = neighbours.get_mut(v) else continue` then `for n in near { … }` and `near.push(w)` after it is "`near` is used after
+  it was consumed"; the fix is `for n in &*near`. A loop over a `&mut` should borrow it again, as one over a `&` does.
+- [ ] **`get_mut` then `insert` in the other branch is two mutable borrows.** `let s = sums.get_mut(&k); if s { *s = *s + n } else { sums.insert(k, n) }` is "cannot borrow `sums` as mutable
+  because it is also borrowed as mutable"; in the `else` there is no borrow (`s` is none). The way round is a `get`, a sum, and an `insert` either way.
+- [ ] **A number with a type after it isn't read.** `[0usize; 3]` is "missing `,`" and "expected a value, found type `usize`". Read `0usize` (and `1.0f32`), or say "write `let a: [usize; 3] = [0; 3]`".
+- [ ] **A closure in an ordinary function ran while compiling, and failed there.** In `fn smoothed(…)`, `let key = (p: Vec3) => ((p.x * 100000.0).round() as i64 as u64) * 73856093 ^ …` made
+  `som run` fail with "failed at main.som:10:136 in @const: `*` went past what a `u64` holds", though nothing was `@`. What runs while compiling unasked shouldn't stop the program, and a hash
+  wants multiplication that wraps (`wrapping_mul`, or a `u64` operator that does).
+- [ ] **No way to make a struct a field at a time.** `@for f in T` writes a statement for each field, but not a field of a struct literal (`T { @for f in T { f: Share::share(&self.f), } }`), so
+  there's no `@Share` (or clone) to derive: `Joints::copy` and `Garment::copy` are written out field by field. Dessert's `Deserialize` gets round it with an uninitialised value and `Fill`.
+- [ ] **"C can't take a `string`" for an ordinary call.** In a program with `use tria from "…/libs/tria"`, `shirt_of(string::from(path), &joints)` (`path` a text in quotes, `shirt_of` a som
+  function taking a `string`) was "C can't take a `string`", twice. `Share::share(&path)` compiled. Nothing in the call is C's.
+- [ ] (Seen again, above:) a text's value can't hold a text: `"{if dual { "dual" } else { "linear" }}"` gave three errors.
+
+### Standard library
+
+- [ ] **`f32::signum`** is missing.
+- [ ] **A list can't be copied.** Each copy of a `List<u32>`, `List<Vec3>` or `List<Mat4>` was a loop (`indices_of`, `Garment::copy`, the tests' `pulled_to`). A `copied()` for a list of
+  `Copy` items, or `Share` for a list of `Share` ones.
+
+### Tools
+
+- [ ] **A C import isn't made again when a header it includes changes.** `libs/jolt` imports `jolt/jolt.h`, which includes `jolt_ext.h`; after `jolt_ext.h` got two functions, every program
+  said "cannot find function `jolt_ext_body_contacts`" until its `.build/imports` was deleted, and each program has a copy of its own (`libs/jolt/.build`, `libs/tria/.build`,
+  `example/level/.build`). The import should be keyed by every header it read, as a C compiler's dependency files are. (It also needed `make -C libs/jolt/libs/jolt` before it found them,
+  which may be the same staleness.)
+
+### Libraries
+
+- [ ] **`ecs`: `removed<T>(since)`, `take<T>(e)`/`put`, `added<T>(since)`, `with2<A, B>()`.** Only `changed` exists. Without `removed` the wardrobe never hears a garment was deleted
+  (its cloth and its mesh stay); without `take` it can't be a component (it writes the wearers' `Actor`s while it reads the garments, and a world lends one component at a time).
+- [ ] **Gizmos can't draw a mesh's edges.** 2048 shapes, and each pixel of the pass goes through all of them: a coarse body's 6000 edges don't fit, and raising it slows every pixel. A pass that
+  draws lines as lines would.
+- [ ] **A mesh moved on the CPU each frame has no motion of its own.** A garment's cloth is drawn as a mesh of the character held all by the root, its corners written each frame
+  (`Character::rewear`): what the temporal passes are told it moved by is the root's, not the cloth's, so cloth that flaps smears. A mesh given last frame's corners too would carry it.

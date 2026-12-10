@@ -74,6 +74,44 @@ checked against. What it took:
   cloth's (fingers between cloth vertices) are still to do. Hardware ray tracing can't find what is nearest, but
   can find whether a vertex crossed the body between two steps, a ray from where it was to where it is.
 
+## 2b. On the man (done)
+
+The shirt is an entity of its own, a child of the man: `Garment` (its mesh, in the mesh space of the man's skin)
+and `Clothing` (the technique, how fine its cloth is, how many sweeps, how loose its hem, and what to show to look
+into it). The man has a `Wearer`, his skin made coarse. A `Wardrobe` steps them, and dresses a garment again only
+when its mesh, or how fine or loose it is, changed (`World::changed`); it is a value the program holds, not a
+component, as it writes the wearers' meshes while it reads the clothes'. A camera can ride a bone (`Mount`), so a
+picture of a fall is framed the same each time (`SOM_VIEW=mount`).
+
+`cloth::Worn` is the garment simulated: its triangles made coarse into a `Cloth`, each cloth vertex tied to where
+the skin carries the garment vertex it is, the garment's own vertices hung from the cloth's triangles to be drawn.
+What a patch of skin showing through the chest after a fall took to find and to fix (by a probe of the fall
+without the GPU, and the debug views):
+
+- **The file's winding.** A fifth of the shirt's triangles were wound against their normals: `skinned_mesh` now
+  winds each to face as its normals do.
+- **No offset in the cut.** The skin is creased finer than a centimetre (the shorts' folds, the navel, the
+  armpits): pushed out 1 cm along its normals, a fifth of its triangles turned over, and 1 mm turned hundreds. The
+  garment is the skin itself, and the cloth keeps itself off it.
+- **The skin's own skinning.** The cloth carries the skin by the same dual-quaternion blend the renderer draws it
+  with (`anim::skin_matrix`, moved out of the G-buffer).
+- **Max distance and a backstop**, as NVIDIA APEX, Unity and Unreal's Chaos tie clothing to a skin: each vertex
+  within a looseness of where the skin carries it (1 cm at the collar, 7 at the hem), and never further in than a
+  plane 5 mm off the skin, put back after every move. The plane faces as the cloth's own triangles do at rest,
+  carried by the skin: the skin's normal, across a crease the cloth spans, turned its triangles over.
+- **Simplification that knows the skin.** A fold may not join vertices the joints carry differently (75% of their
+  weights in common), nor leave a triangle facing against its corners' normals. Folded across the armpit, a
+  triangle with a corner on the arm and two on the chest was stretched across the chest when the arm went up, in
+  the body the cloth lay on and in the cloth.
+- **Normals for drawing** from the cloth's vertices, blended as each drawn vertex hangs, facing the way the cloth
+  does.
+
+Still to do here: the band of skin between the shirt's hem and the shorts (the cut stops where the hips carry
+less than 60% of a vertex); a backstop sphere in place of the plane (Chaos's radius, larger than the vertices
+are apart, so cloth can't slip round it); tethers to the nearest fixed point (Chaos's long-range attachments),
+against the sag a few sweeps leave; Offset Geometric Contact (Chen et al. 2025), bounds on each vertex's move that
+keep a VBD step from passing through anything, with the GPU step.
+
 ## 3. VBD on the GPU
 
 The same as `@compute` kernels: the vertices coloured so that no two of a colour share a triangle, each colour
@@ -93,4 +131,6 @@ its 1/300 s step.
 
 ## Order
 
-1 to 5, each usable when it lands: Skinned first, since it is the data everything after works on.
+1 to 5, each usable when it lands: Skinned first, since it is the data everything after works on. 1, 2 and 2b are
+done; the rest of 2b (the hem, the backstop sphere, tethers) before 3, since the GPU kernels are checked against
+the CPU.

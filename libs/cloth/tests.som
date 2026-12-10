@@ -514,12 +514,13 @@ fn a_garment_placed_is_where_the_body_is_and_still() {
     let mut worn = worn_apron(0.05)
     worn.place(&garment, &moved_by(vec3(3.0, 0.0, 0.0)))
     let p = worn.cloth.positions.get(12) else @fail("no vertex")
-    assert((*p - vec3(3.25, 0.75, 0.0)).length < 0.00001, "moved with it: {p.x} {p.y}")
+    // With it, and off the skin by as much as its backstop keeps it: 5 millimetres out along the apron's facing.
+    assert((*p - vec3(3.25, 0.75, 0.005)).length < 0.00001, "moved with it: {p.x} {p.y} {p.z}")
     for v in &worn.cloth.velocities { assert(v.length == 0.0, "still") }
     // A step from there doesn't take the jump for a motion: the middle hardly moves.
     worn.step(&garment, &moved_by(vec3(3.0, 0.0, 0.0)), 1.0 / 60.0, vec3(0.0, -9.81, 0.0), 10, &Obstacles::nothing())
     let after = worn.cloth.positions.get(12) else @fail("no vertex")
-    assert((*after - vec3(3.25, 0.75, 0.0)).length < 0.01, "it stays near: {(*after - vec3(3.25, 0.75, 0.0)).length}")
+    assert((*after - vec3(3.25, 0.75, 0.005)).length < 0.01, "it stays near: {(*after - vec3(3.25, 0.75, 0.005)).length}")
 }
 
 @test

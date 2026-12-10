@@ -64,7 +64,17 @@ struct Fold {
 @const LEAST_TURN: f32 = 0.2
 
 /// `positions` and their triangles `indices` (three each), with as few triangles as `target` or as near to it as folds that keep the rules allow.
-pub fn simplify(positions: &List<Vec3>, indices: &List<u32>, target: usize) -> Simplified {
+pub fn simplify(positions: &List<Vec3>, indices: &List<u32>, target: usize) -> Simplified = simplified(positions, &List::empty(), indices, target, (a: usize, b: usize) => true);
+
+/// `simplify`, and no fold may leave a triangle facing against its corners' `normals` (one for each of `positions`): a skin creased finer than the triangles that are left (the folds of a garment, a navel) is otherwise spanned by triangles
+/// that face into it, and what takes a triangle's facing for which way is out (a cloth drawn by them, a surface pushed out of) is turned inside out there.
+pub fn simplify_facing(positions: &List<Vec3>, normals: &List<Vec3>, indices: &List<u32>, target: usize) -> Simplified = simplified(positions, normals, indices, target, (a: usize, b: usize) => true);
+
+/// `simplify_facing`, and only vertices `joins(a, b)` says may be one are folded together: a skin's, only those its joints carry alike. A fold across where an arm meets the trunk leaves a triangle with a corner on each, which
+/// when the arm is raised is stretched across the chest.
+pub fn simplify_joining<F: fn(usize, usize) -> bool>(positions: &List<Vec3>, normals: &List<Vec3>, indices: &List<u32>, target: usize, joins: F) -> Simplified = simplified(positions, normals, indices, target, joins);
+
+fn simplified<F: fn(usize, usize) -> bool>(positions: &List<Vec3>, normals: &List<Vec3>, indices: &List<u32>, target: usize, joins: F) -> Simplified {
     let count = positions.len
     let mut triangles: List<[usize; 3]> = List::with_capacity(indices.len / 3)
     for t in 0..indices.len / 3 {
@@ -100,7 +110,7 @@ pub fn simplify(positions: &List<Vec3>, indices: &List<u32>, target: usize) -> S
         for fold in &folds {
             if living <= target { break }
             if flag(&touched, fold.from) || flag(&touched, fold.into) || flag(&gone, fold.from) || flag(&gone, fold.into) { continue }
-            if !can_fold(positions, &triangles, &alive, &around, fold.from, fold.into) { continue }
+            if !joins(fold.from, fold.into) || !can_fold(positions, normals, &triangles, &alive, &around, fold.from, fold.into) { continue }
             // Every triangle with both dies; the rest of `from`'s go to `into`.
             let mine = around.get(fold.from) else continue
             let mut moving: List<usize> = List::empty()
@@ -238,8 +248,9 @@ fn folds_of(positions: &List<Vec3>, triangles: &List<[usize; 3]>, alive: &List<b
     folds
 }
 
-/// Whether `from` can be folded into `into`: the neighbours they have in common are only the ones across the triangles they share (else the mesh would pinch), and no triangle of `from`'s turns over or nearly.
-fn can_fold(positions: &List<Vec3>, triangles: &List<[usize; 3]>, alive: &List<bool>, around: &List<List<usize>>, from: usize, into: usize) -> bool {
+// Whether `from` can be folded into `into`: the neighbours they have in common are only the ones across the triangles they share (else the mesh would pinch), and no triangle of `from`'s turns over or nearly, nor faces against
+/// its corners' `normals` (if there are any).
+fn can_fold(positions: &List<Vec3>, normals: &List<Vec3>, triangles: &List<[usize; 3]>, alive: &List<bool>, around: &List<List<usize>>, from: usize, into: usize) -> bool {
     let theirs = neighbours(triangles, alive, around, into)
     let mine = neighbours(triangles, alive, around, from)
     let mut common = 0
@@ -271,6 +282,16 @@ fn can_fold(positions: &List<Vec3>, triangles: &List<[usize; 3]>, alive: &List<b
         let after = (pb - pa).cross(pc - pa)
         if before.length <= 0.0 || after.length <= 0.0 { return false }
         if before.normalized.dot(after.normalized) < LEAST_TURN { return false }
+        // Nor face against its corners' normals, where they are given: `into`'s takes `from`'s place.
+        if normals.len > 0 {
+            let mut facing = vec3(0.0, 0.0, 0.0)
+            for k in 0..3 {
+                let v = if tri[k] == from { into } else { tri[k] }
+                let n = normals.get(v) else continue
+                facing = facing + *n
+            }
+            if after.dot(facing) <= 0.0 { return false }
+        }
     }
     true
 }
