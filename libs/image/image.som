@@ -100,6 +100,15 @@ impl Image {
     /// them, without a copy.
     pub fn bytes(&self) -> &[u8] = (.data as *u8).view((.width * .height * 4) as usize);
 
+    /// Its green turned over, each pixel's 255 less what it was: a normal map made for DirectX, its y down, as glTF has one, up.
+    pub fn flip_green(&mut self) {
+        let pixels = (self.data as *u8).view_mut((self.width * self.height * 4) as usize)
+        for i in 0..(self.width * self.height) as usize {
+            let at = i * 4 + 1
+            if at < pixels.len { pixels[at] = 255 - pixels[at] }
+        }
+    }
+
     /// The pixel at (`x`, `y`) from the top left, each channel from 0 to 1: none outside the
     /// picture.
     pub fn get(&self, x: i32, y: i32) -> Color<Translucent>? {

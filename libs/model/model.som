@@ -239,9 +239,10 @@ impl Model {
     }
 
     /// The XNALara model `read`, whose pictures are in the folder `beside` (with its last slash, or `""`): its bones as the
-    /// skeleton, and a mesh and a material for each of its meshes, matte, with its first texture as its colour, which every
-    /// XNALara render group has first, cut out by the colour's alpha where the render group says it's drawn with it (hair, lashes).
-    /// Its other pictures (light maps, normal maps, masks) aren't used yet, and it has no clips.
+    /// skeleton, and a mesh and a material for each of its meshes, each texture in the slot its render group says (`xps::slots_of`): its colour, cut out by
+    /// its alpha where the group is drawn with it (hair, lashes); its light map as occlusion; its normal map, turned from DirectX's way to glTF's; its
+    /// specular colour; what glows. A group that shines is somewhat rough (`XPS_ROUGHNESS`), one that doesn't, wholly; a shadeless one glows its colour.
+    /// Its detail normal maps and their mask, and its environment map, aren't used, and it has no clips.
     pub fn from_xps(read: xps::Xps, beside: &string) -> Model! {
         let skeleton = read.skeleton()?
         let mut pictures: List<Picture> = List::empty()
@@ -251,15 +252,46 @@ impl Model {
             let mut pbr = gltf::Material::new()
             pbr.name = Share::share(&mesh.name)
             pbr.metallic_factor = 0.0
+            pbr.roughness_factor = if xps::shines(&mesh.name) { XPS_ROUGHNESS } else { 1.0 }
             if xps::drawn_with_alpha(&mesh.name) {
                 pbr.alpha_mode = gltf::AlphaMode::Mask
                 pbr.alpha_cutoff = XPS_ALPHA_CUTOFF
                 pbr.double_sided = true
             }
-            let first = mesh.textures.get(0)
-            if first {
-                let colour = picture_of(&mut pictures, beside, &first.file)
-                if colour { pbr.base_color_texture = gltf::TextureRef { index: colour, tex_coord: first.uv_layer as usize, transform: none } }
+            // Each texture into the slot its render group says it fills.
+            let slots = xps::slots_of(&mesh.name)
+            for k in 0..mesh.textures.len {
+                let texture = mesh.textures.get(k) else break
+                let slot = slots.get(k) else break
+                let had = pictures.len
+                let picture = picture_of(&mut pictures, beside, &texture.file) else continue
+                let at = gltf::TextureRef { index: picture, tex_coord: texture.uv_layer as usize, transform: none }
+                match *slot {
+                    xps::Slot::Colour => pbr.base_color_texture = at,
+                    xps::Slot::Light => pbr.occlusion_texture = gltf::OcclusionTexture { index: picture, tex_coord: texture.uv_layer as usize, strength: 1.0, transform: none },
+                    xps::Slot::Bump => {
+                        // Made for DirectX: turned to glTF's way once, when it's first read.
+                        if picture >= had {
+                            let read = pictures.get_mut(picture)
+                            if read {
+                                if read.image { read.image.flip_green() }
+                            }
+                        }
+                        pbr.normal_texture = gltf::NormalTexture { index: picture, tex_coord: texture.uv_layer as usize, scale: 1.0, transform: none }
+                    },
+                    xps::Slot::Specular => pbr.specular = gltf::Specular { factor: 1.0, texture: none, color_factor: vec3(1.0, 1.0, 1.0), color_texture: at },
+                    xps::Slot::Emission => {
+                        pbr.emissive_texture = at
+                        pbr.emissive_factor = vec3(1.0, 1.0, 1.0)
+                    },
+                    _ => {},
+                }
+            }
+            // Drawn as its colour is, whatever light falls on it: glowing its colour, over black.
+            if !xps::shaded(&mesh.name) {
+                pbr.emissive_texture = pbr.base_color_texture
+                pbr.emissive_factor = vec3(1.0, 1.0, 1.0)
+                pbr.base_color_factor = vec4(0.0, 0.0, 0.0, 1.0)
             }
             materials.push(Material { pbr, mask: none, bumps: none })
             let mut layers = mesh.uvs
@@ -373,6 +405,9 @@ impl Model {
 /// none for no name. One that can't be read is there without an image.
 /// Where an XNALara mesh drawn with alpha is cut out: what's under half there isn't drawn.
 @const XPS_ALPHA_CUTOFF: f32 = 0.5
+
+/// How rough an XNALara mesh that shines is: its Phong highlight, broad, as a glTF roughness.
+@const XPS_ROUGHNESS: f32 = 0.55
 
 fn picture_of(pictures: &mut List<Picture>, beside: &string, name: &string) -> usize? {
     if name.len == 0 { return none }

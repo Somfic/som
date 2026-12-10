@@ -287,3 +287,20 @@ fn a_mesh_in_an_alpha_render_group_is_cut_out_by_its_colours_alpha_and_one_in_an
     assert(!drawn_with_alpha(&string::from("24_Material168_1_0_0")) && !drawn_with_alpha(&string::from("2_eye")), "a body's isn't")
     assert(!drawn_with_alpha(&string::from("hair")) && !drawn_with_alpha(&string::from("12345_x")), "a name without a group, or no group XNALara has, isn't")
 }
+
+@test
+fn a_meshs_render_group_says_what_each_of_its_textures_is_for_and_whether_it_shines_and_is_lit() {
+    let skin = slots_of(&string::from("24_Material168_1_0_0"))
+    assert(skin.len == 4, "colour, light map, normal map, specular: {skin.len}")
+    let third = skin.get(2) else @fail("no third")
+    let fourth = skin.get(3) else @fail("no fourth")
+    assert(*third == Slot::Bump && *fourth == Slot::Specular, "the normal map third, the specular fourth")
+    let glow = slots_of(&string::from("30_lamp"))
+    let last = glow.get(2) else @fail("no third")
+    assert(*last == Slot::Emission, "a glowing group's third is where it glows")
+    let plain = slots_of(&string::from("hair"))
+    assert(plain.len == 1, "no group: its colour only")
+    assert(shines(&string::from("24_x")) && !shines(&string::from("7_x")), "group 24 shines, 7 is matte")
+    assert(shaded(&string::from("24_x")) && !shaded(&string::from("10_x")), "group 10 is drawn as its colour is")
+    assert(group_of(&string::from("44_x")) == none && group_of(&string::from("0_x")) == none, "no group XNALara has")
+}
