@@ -10,6 +10,8 @@ pub struct Joints {
     pub right_ankle: string,
     pub waist: string,
     pub neck: string,
+    /// The joint the head is: its face, eyes and jaw hang from it, and turn with it as one.
+    pub head: string,
     pub left_shoulder: string,
     pub right_shoulder: string,
     pub left_elbow: string,
@@ -20,7 +22,7 @@ impl Joints {
     /// The names a humanoid rig usually has (Mixamo's, without its prefix).
     pub fn humanoid() -> Joints = Joints {
         left_hip: string::from("LeftUpLeg"), right_hip: string::from("RightUpLeg"), left_knee: string::from("LeftLeg"), right_knee: string::from("RightLeg"),
-        left_ankle: string::from("LeftFoot"), right_ankle: string::from("RightFoot"), waist: string::from("Spine"), neck: string::from("Neck"),
+        left_ankle: string::from("LeftFoot"), right_ankle: string::from("RightFoot"), waist: string::from("Spine"), neck: string::from("Neck"), head: string::from("Head"),
         left_shoulder: string::from("LeftArm"), right_shoulder: string::from("RightArm"), left_elbow: string::from("LeftForeArm"), right_elbow: string::from("RightForeArm"),
     };
 }
@@ -37,21 +39,21 @@ impl Joints {
     /// XNALara's (XPS) rig: words apart and lowercase, `leg left thigh`, `arm left elbow`, the upper arm `arm left shoulder 2` (its 1 is the collarbone), and `spine 1` the first above the hips.
     pub fn xps() -> Joints = Joints {
         left_hip: string::from("leg left thigh"), right_hip: string::from("leg right thigh"), left_knee: string::from("leg left knee"), right_knee: string::from("leg right knee"),
-        left_ankle: string::from("leg left ankle"), right_ankle: string::from("leg right ankle"), waist: string::from("spine 1"), neck: string::from("head neck lower"),
+        left_ankle: string::from("leg left ankle"), right_ankle: string::from("leg right ankle"), waist: string::from("spine 1"), neck: string::from("head neck lower"), head: string::from("head neck upper"),
         left_shoulder: string::from("arm left shoulder 2"), right_shoulder: string::from("arm right shoulder 2"), left_elbow: string::from("arm left elbow"), right_elbow: string::from("arm right elbow"),
     };
 
     /// Another the same as this: for what keeps its own, as a doll does.
     pub fn copy(&self) -> Joints = Joints {
         left_hip: Share::share(&self.left_hip), right_hip: Share::share(&self.right_hip), left_knee: Share::share(&self.left_knee), right_knee: Share::share(&self.right_knee),
-        left_ankle: Share::share(&self.left_ankle), right_ankle: Share::share(&self.right_ankle), waist: Share::share(&self.waist), neck: Share::share(&self.neck),
+        left_ankle: Share::share(&self.left_ankle), right_ankle: Share::share(&self.right_ankle), waist: Share::share(&self.waist), neck: Share::share(&self.neck), head: Share::share(&self.head),
         left_shoulder: Share::share(&self.left_shoulder), right_shoulder: Share::share(&self.right_shoulder), left_elbow: Share::share(&self.left_elbow), right_elbow: Share::share(&self.right_elbow),
     };
 
     /// RiggedFigure's, the Khronos sample humanoid: a torso of three joints, a neck of two, an arm and a leg each of three (and a foot).
     pub fn figure() -> Joints = Joints {
         left_hip: string::from("leg_joint_L_1"), right_hip: string::from("leg_joint_R_1"), left_knee: string::from("leg_joint_L_2"), right_knee: string::from("leg_joint_R_2"),
-        left_ankle: string::from("leg_joint_L_3"), right_ankle: string::from("leg_joint_R_3"), waist: string::from("torso_joint_2"), neck: string::from("neck_joint_1"),
+        left_ankle: string::from("leg_joint_L_3"), right_ankle: string::from("leg_joint_R_3"), waist: string::from("torso_joint_2"), neck: string::from("neck_joint_1"), head: string::from("neck_joint_2"),
         left_shoulder: string::from("arm_joint_L_1"), right_shoulder: string::from("arm_joint_R_1"), left_elbow: string::from("arm_joint_L_2"), right_elbow: string::from("arm_joint_R_2"),
     };
 }

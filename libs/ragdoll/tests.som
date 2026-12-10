@@ -1032,3 +1032,25 @@ fn a_muscle_is_damped_as_much_as_settles_it_with_no_overshoot() {
     assert(near(half.damping, 2.828427), "{half.damping}")
     assert(near(capacity.muscle(0.0).damping, 0.0), "none when limp")
 }
+
+@test
+fn what_hangs_from_a_rigid_joint_has_no_body_of_its_own_and_turns_with_it() {
+    let skeleton = leg()
+    let places = leg_places()
+    // Loose, the shin is a body of its own: a joint to swing on.
+    let loose = body_of(&skeleton, &places, &leg_body(30.0))
+    let shin = loose.carried.get(2) else @fail("no bone")
+    assert(!*shin, "a bone with nothing said of it has a body of its own")
+    // The thigh rigid, as a head is: the shin (a face, an eye) is part of its body, and rides on it with nothing to swing.
+    let mut body = leg_body(30.0)
+    body.rigid.push(1)
+    let carriers = carriers_of(&skeleton, &places, &body)
+    let carrier = carriers.get(2) else @fail("no carrier")
+    assert(*carrier == 1, "the thigh carries the shin: {*carrier}")
+    let fixed = body_of(&skeleton, &places, &body)
+    let thigh = fixed.carried.get(1) else @fail("no bone")
+    let shin = fixed.carried.get(2) else @fail("no bone")
+    assert(!*thigh && *shin, "the thigh has its body and the shin rides on it")
+    let bone = fixed.bones.get(2) else @fail("no bone")
+    match bone.joint { physics::Joint::Fixed => {}, _ => @fail("the shin is fixed to the thigh") }
+}

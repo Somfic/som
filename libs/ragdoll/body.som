@@ -219,7 +219,7 @@ fn masses_of(morphology: &Morphology, helpers: &List<bool>, fits: &List<Fit>) ->
 }
 
 /// For each bone of `skeleton`, standing in `bind`, the bone whose body carries it. A limb's joints (`morphology`'s limbs) and every bone they hang from have bodies of their own;
-/// a bone a rig puts beside one of them (a twist bone along the thigh, one where the knee is) is part of it, and what hangs from such a bone too. Any other bone has a body of its own.
+/// a bone a rig puts beside one of them (a twist bone along the thigh, one where the knee is) is part of it, and what hangs from such a bone too. What hangs from a rigid joint (`morphology`'s `rigid`: a head) is part of its body, however far down. Any other bone has a body of its own.
 pub fn carriers_of(skeleton: &anim::Skeleton, bind: &List<Transform>, morphology: &Morphology) -> List<usize> {
     let count = skeleton.count
     let mut structural: List<bool> = List::with_capacity(count)
@@ -251,6 +251,11 @@ pub fn carriers_of(skeleton: &anim::Skeleton, bind: &List<Transform>, morphology
             carriers.push(*above)
             continue
         }
+        // What hangs from a rigid joint (a head) turns with it.
+        if is_rigid(morphology, p) {
+            carriers.push(p)
+            continue
+        }
         let firm = structural.get(p) else break
         if *firm && beside(skeleton, bind, &structural, i, p) {
             carriers.push(p)
@@ -259,6 +264,12 @@ pub fn carriers_of(skeleton: &anim::Skeleton, bind: &List<Transform>, morphology
         carriers.push(i)
     }
     carriers
+}
+
+/// Whether joint `i` is one of `morphology`'s rigid joints, which what hangs from it is part of.
+fn is_rigid(morphology: &Morphology, i: usize) -> bool {
+    for j in &morphology.rigid { if j == i { return true } }
+    false
 }
 
 /// Whether bone `i`, hanging from `p`, is one a rig puts beside a limb's bone (`carriers_of`): where one of `p`'s bones of the body (`structural`) begins, or along the way from `p` to one, short of its end.

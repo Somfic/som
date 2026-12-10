@@ -108,6 +108,8 @@ pub struct Morphology {
     /// How much of the body's weight each segment is, from 0 to 1, together 1 for a whole body: the shares of the ones a skeleton has are made to add up to all of it.
     pub segments: List<f32>,
     pub limbs: List<Limb>,
+    /// Joints that every joint below them is part of the body of, with no joint of their own: a head, whose face, eyes, jaw and hair a rig moves with bones of their own, and which turn as one with it.
+    pub rigid: List<usize>,
     pub axes: BodyAxes,
     pub kilos: f32,
 }
@@ -119,7 +121,7 @@ impl Morphology {
         for _ in 0..count { parts.push(Part { segment: 0, articulation: Articulation::Loose { swing: 0.6, twist: 0.4 }, strength: none, tone: 0.0 }) }
         let mut segments: List<f32> = List::empty()
         segments.push(1.0)
-        Morphology { parts, segments, limbs: List::empty(), axes, kilos }
+        Morphology { parts, segments, limbs: List::empty(), rigid: List::empty(), axes, kilos }
     }
 
     /// Another the same as this.
@@ -134,7 +136,9 @@ impl Morphology {
             for j in &limb.chain { chain.push(j) }
             limbs.push(Limb { kind: limb.kind, side: limb.side, chain })
         }
-        Morphology { parts, segments, limbs, axes: self.axes, kilos: self.kilos }
+        let mut rigid: List<usize> = List::with_capacity(self.rigid.len)
+        for j in &self.rigid { rigid.push(j) }
+        Morphology { parts, segments, limbs, rigid, axes: self.axes, kilos: self.kilos }
     }
 
     /// Where its limbs of `kind` are in `limbs`.

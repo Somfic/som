@@ -55,7 +55,11 @@ pub fn morphology(skeleton: &anim::Skeleton, bind: &List<Transform>, joints: &Jo
         }
         parts.push(ragdoll::Part { segment, articulation, strength, tone })
     }
-    ragdoll::Morphology { parts, segments, limbs, axes: *axes, kilos: build.kilos }
+    // The head: its face, eyes and jaw are bones a rig moves them with, not joints of the body.
+    let mut rigid: List<usize> = List::empty()
+    let head = skeleton.index_of(&joints.head)
+    if head { rigid.push(head) }
+    ragdoll::Morphology { parts, segments, limbs, rigid, axes: *axes, kilos: build.kilos }
 }
 
 /// How joint `i`, whose bone points `direction` in the pose the ragdoll is made in, hangs from its parent: a knee and an elbow on a hinge (a knee bends back 140 degrees and a little the other way, an elbow 145), a joint with a person's
