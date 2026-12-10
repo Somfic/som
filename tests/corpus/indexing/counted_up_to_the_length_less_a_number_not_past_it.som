@@ -1,0 +1,14 @@
+// expect: error MaybeOutOfBounds
+
+/// `i < v.len - 2` leaves `v[i + 3]` past the end where `i` is `v.len - 3`.
+fn f(v: &List<i32>) -> i32 {
+    let mut total = 0;
+    for i in 0..v.len - 2 {
+        total += v[i + 3];
+    }
+    total
+}
+fn main() -> i32 {
+    let v: List<i32> = [1, 2, 3, 4];
+    f(&v)
+}

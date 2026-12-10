@@ -721,9 +721,13 @@ impl Prover<'_> {
             self.facts
                 .assume(&Cond::compare(&start, Compare::LessOrEqual, &var));
         }
+        // The end is worked out before the loop, and a `-` that would wrap stops the program
+        // there, so inside the loop what the end needs not to wrap held: `for i in 0..xs.len - 30`
+        // is only gone round where `xs.len >= 30`, and then `i < xs.len - 30 < xs.len`.
         if let Some(end) = end
-            && let Some(end) = self.known_value(end)
+            && let Some((end, needs)) = self.value_of(end, &as_is)
         {
+            needs.iter().for_each(|need| self.facts.assume(need));
             let below = match inclusive {
                 true => Compare::LessOrEqual,
                 false => Compare::Less,

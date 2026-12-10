@@ -1,0 +1,16 @@
+// expect: exit 0
+
+/// `0..v.len - 2` is only gone round where `v.len >= 2` (a `-` that would wrap stops the program), so inside it `i < v.len - 2`: `v[i]`, `v[i + 1]` and `v[i + 2]` are inside.
+fn sum_triples(v: &List<i32>) -> i32 {
+    let mut total = 0;
+    for i in 0..v.len - 2 {
+        total += v[i] + v[i + 1] + v[i + 2];
+    }
+    total
+}
+fn main() -> i32 {
+    let v: List<i32> = [1, 2, 3, 4];
+    // (1 + 2 + 3) + (2 + 3 + 4)
+    if sum_triples(&v) != 15 { return 1; }
+    0
+}
