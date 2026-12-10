@@ -665,8 +665,15 @@ impl Checker<'_> {
 
     /// Reports integer literals too big for the type they ended up with: `let x: u8 = 300;`.
     /// Wrapping one silently is almost always a mistake; `as` asks for it.
-    fn check_literals_fit(&mut self, types: &PerId<Expr, TypeId>) {
-        for (id, expr) in self.ast.exprs.iter() {
+    /// Whether each whole number written out fits the integer or float type it was given: of the
+    /// expressions `only`, if it says, the ones it was checked for, in their order.
+    fn check_literals_fit(&mut self, types: &PerId<Expr, TypeId>, only: Option<&[Id<Expr>]>) {
+        let ast = self.ast;
+        let literals: Box<dyn Iterator<Item = (Id<Expr>, &Expr)>> = match only {
+            Some(ids) => Box::new(ids.iter().map(|&id| (id, &ast.exprs[id]))),
+            None => Box::new(ast.exprs.iter()),
+        };
+        for (id, expr) in literals {
             // A whole number written out, or a use of an untyped constant that is one.
             let n = match expr {
                 Expr::Int(n) => *n,
@@ -752,7 +759,11 @@ impl Checker<'_> {
         });
 
         let checked = std::mem::take(&mut self.exprs);
+        let mut typed_ids = Vec::new();
         let exprs = checked.map_with_ids(|id, ty| {
+            if ty.is_some() {
+                typed_ids.push(id);
+            }
             let mut unresolved = None;
             let ty = match ty {
                 Some(ty) => self.u.finish(ty, &mut unresolved),
@@ -789,10 +800,11 @@ impl Checker<'_> {
 
         // Anything else left unresolved was reported above.
         let mut ignore = None;
-        let locals = std::mem::take(&mut self.locals)
-            .into_iter()
-            .map(|(def, ty)| (def, self.u.finish(ty, &mut ignore)))
-            .collect();
+        // In place: a program has tens of thousands of these, and an instance changes few.
+        let mut locals = std::mem::take(&mut self.locals);
+        for ty in locals.values_mut() {
+            *ty = self.u.finish(*ty, &mut ignore);
+        }
         let funcs = std::mem::take(&mut self.sigs).map(|sig| Signature {
                 params: sig
                     .params
@@ -842,7 +854,9 @@ impl Checker<'_> {
                 (expr, sig)
             })
             .collect();
-        self.check_literals_fit(&exprs);
+        // For an instance, only the expressions it checked have types to check.
+        let only = self.instance.map(|_| typed_ids.as_slice());
+        self.check_literals_fit(&exprs, only);
         let typed = Typed {
             table: self.u.table,
             exprs,
