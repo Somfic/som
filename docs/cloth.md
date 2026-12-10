@@ -150,7 +150,13 @@ kernels are tested against), not a quality: both give the same cloth.
   group is a kernel that reads one buffer of positions and fills the other, the rest copied across.
   `Cloth::step_on` sweeps on the GPU between the CPU's `begin` and `finish`; a sheet falling on a ball and a floor
   stays within 2e-7 m of the CPU's over 30 steps.
-- 3c, the body on the GPU: the coarse skin carried and its tree refit there, its contacts through `ray::nearest`.
+- **3c, the body and the step on the GPU (done)**: `GpuSurface` (`body.som`) carries the skin by the palette, fits its
+  tree again a level at a time (two buffers of boxes, from the deepest), and finds each vertex's contact through
+  `ray::nearest` with the CPU's own `touch_near` (`Skin`, over a `Surface`'s lists or its buffers). The reach is
+  each vertex's own (`reach_of`), the body's furthest move an atomic max. `GpuCloth::step` is the whole step on the
+  GPU (where each starts, contacts, sweeps, velocities and friction, through `starts`, `facing_it`, `finished`,
+  shared with the CPU), the anchors still the CPU's, and where it ends up read back for drawing until 3d. A sheet
+  falling onto a skin that turns under it stays within 4e-5 m of the CPU's over 40 steps.
 - 3d, the drawn mesh in a kernel: hung from the cloth and kept outside the skin, written into what is drawn.
 - 3e, Offset Geometric Contact: how far each vertex may move in a step, so nothing passes through anything.
 - 3f, the switch: `Clothing::device`, and `--profile`'s time for it.

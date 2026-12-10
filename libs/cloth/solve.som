@@ -161,3 +161,49 @@ fn membrane_at<S: Sheet>(sheet: &S, tri: Triangle, i: u32, material: Material) -
     let hessian = (one * along.max(0.0) + Mat3::outer(f, f) * (mu + lambda) + (Mat3::outer(shape.c0, shape.c0) + Mat3::outer(shape.c1, shape.c1)) * (mu * reach)) * tri.rest_area
     return (gradient, hessian)
 }
+
+/// Where a vertex at `x`, going at `v`, and at `last` the step before, would go over a step of `dt` with nothing on it but `gravity` (what its mass pulls it to), and where it starts: on by its velocity, and by as much of
+/// gravity's pull as it fell by the step before (VBD's adaptive start). A vertex that hangs starts where it hangs, one that falls where it falls to: a few sweeps from either converge, where from the guess with nothing on it a
+/// hanging cloth is left stretched by as far as they don't get. Both where it is pinned to (`pin`), if it is.
+mod fn starts(x: Vec3, v: Vec3, last: Vec3, pin: Vec3?, gravity: Vec3, dt: f32) -> (Vec3, Vec3) {
+    let held = pin
+    if held { return (held, held) }
+    let pull = gravity.length
+    let down = if pull > 0.0 { gravity / pull } else { vec3(0.0, 0.0, 0.0) }
+    let fell = ((v - last).dot(down) / dt).clamp(0.0, pull)
+    return (x + v * dt + gravity * (dt * dt), x + v * dt + down * (fell * dt * dt))
+}
+
+/// Where vertex `i` held by `tied` is pinned to, none if it is free to move at all.
+mod fn pin_of(tied: Anchor?) -> Vec3? {
+    let a = tied else return none
+    if a.limit > 0.0 { return none }
+    a.target
+}
+
+/// `touch`, unless it faces against where the vertex is tied (`tied`, with a backstop): a surface facing it from the far side, which it has gone through, and pushed out there it would come out the back of the body. Its
+/// anchor's backstop puts it back instead.
+mod fn facing_it(touch: Touch?, tied: Anchor?) -> Touch? {
+    let t = touch else return none
+    let a = tied else return t
+    if !a.backstop { return t }
+    if t.normal.dot(a.normal) < 0.0 { return none }
+    t
+}
+
+/// The velocity of vertex `i` of `sheet` at the end of a step of `dt`, of `material`: from how far it went, damped, and slowed by friction against what it lies on and how that moved. A pinned one's isn't rubbed.
+mod fn finished<S: Sheet>(sheet: &S, i: u32, material: Material, dt: f32) -> Vec3 {
+    let x = sheet.position(i) else return vec3(0.0, 0.0, 0.0)
+    let before = sheet.was(i) else return vec3(0.0, 0.0, 0.0)
+    let keep = (1.0 - material.damping * dt).clamp(0.0, 1.0)
+    let mut v = (x - before) / dt * keep
+    if pin_of(sheet.anchor(i)) { return v }
+    let m = sheet.mass(i) else return v
+    for k in 0..sheet.collider_count() {
+        let c = sheet.collider(k) else break
+        v = rub(v, x, vec3(0.0, 0.0, 0.0), c, &material, m, dt)
+    }
+    let t = sheet.touch(i)
+    if t { v = rub(v, x, t.moved / dt, Collider::Plane { point: t.point, normal: t.normal }, &material, m, dt) }
+    v
+}

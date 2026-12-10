@@ -64,7 +64,7 @@ impl Obstacles {
 }
 
 /// How far past where a vertex could get to this step its nearest surface is looked for, in metres, beyond the cloth's thickness: a surface that close is held to as it moves during the sweeps.
-@const REACH_MARGIN: f32 = 0.01
+mod @const REACH_MARGIN: f32 = 0.01
 
 /// A triangle of a cloth: its vertices, how big it is at rest, in square metres, and the inverse of its rest shape (`Dm^-1`, in a frame of its own across it), row by row: what turns where its corners are into how far it is
 /// stretched (`F = [x1 - x0, x2 - x0] Dm^-1`).
@@ -130,7 +130,7 @@ pub struct Cloth {
     pub positions: List<Vec3>,
     pub velocities: List<Vec3>,
     /// Each vertex's velocity the step before, which says how much gravity it fell by: where a step starts.
-    last_velocities: List<Vec3>,
+    mod last_velocities: List<Vec3>,
     pub material: Material,
     mod anchors: List<Anchor?>,
     /// How far each anchor's target has moved since the last step: what a vertex tied to it is damped against.
@@ -497,32 +497,19 @@ impl Cloth {
         let mut inertial: List<Vec3> = List::with_capacity(count)
         let mut was: List<Vec3> = List::with_capacity(count)
         let mut start: List<Vec3> = List::with_capacity(count)
-        let pull = gravity.length
-        let down = if pull > 0.0 { gravity / pull } else { vec3(0.0, 0.0, 0.0) }
         for i in 0..count {
-            let x = self.positions.get(i) else break
-            let v = self.velocities.get(i) else break
-            let last = self.last_velocities.get(i) else break
-            was.push(*x)
-            // A pinned vertex goes where it is pinned to.
-            let pin = self.pinned_to(i)
-            if pin {
-                inertial.push(pin)
-                start.push(pin)
-                continue
-            }
-            inertial.push(*x + *v * dt + gravity * (dt * dt))
-            let fell = ((*v - *last).dot(down) / dt).clamp(0.0, pull)
-            start.push(*x + *v * dt + down * (fell * dt * dt))
+            let x = *(self.positions.get(i) else break)
+            let v = *(self.velocities.get(i) else break)
+            let last = *(self.last_velocities.get(i) else break)
+            was.push(x)
+            let (y, s) = starts(x, v, last, self.pinned_to(i), gravity, dt)
+            inertial.push(y)
+            start.push(s)
         }
         let mut touches = touching(&obstacles.surfaces, &start, &was, self.material.thickness)
-        // A surface that faces against where a vertex is tied faces it from the far side: it has gone through, and pushed out there it would come out the back of the body. Its anchor's backstop puts it back instead.
         for i in 0..touches.len {
-            let tied = self.anchor_of(i) else continue
-            if !tied.backstop { continue }
             let t = touches.get_mut(i) else break
-            let touch = *t else continue
-            if touch.normal.dot(tied.normal) < 0.0 { *t = none }
+            *t = facing_it(*t, self.anchor_of(i))
         }
         self.inertial = inertial
         self.was = was
@@ -557,28 +544,12 @@ impl Cloth {
     /// The end of a step of `dt`: each vertex's velocity from how far it went, damped, and slowed by friction against what it lies on.
     mod fn finish(&mut self, dt: f32) {
         let count = self.positions.len
-        let keep = (1.0 - self.material.damping * dt).clamp(0.0, 1.0)
+        let material = self.material
         for i in 0..count {
-            let x = self.positions.get(i) else break
-            let before = self.was.get(i) else break
-            let v = self.velocities.get_mut(i) else break
+            let v = finished(self, i as u32, material, dt)
+            let old = *(self.velocities.get(i) else break)
             let last = self.last_velocities.get_mut(i) else break
-            *last = *v
-            let v = self.velocities.get_mut(i) else break
-            *v = (*x - *before) / dt * keep
-        }
-        // Friction, against what each vertex lies on and how that moved.
-        for i in 0..count {
-            if self.pinned_to(i) { continue }
-            let x = *(self.positions.get(i) else break)
-            let m = *(self.masses.get(i) else break)
-            let mut v = *(self.velocities.get(i) else break)
-            for c in &self.colliders { v = rub(v, x, vec3(0.0, 0.0, 0.0), c, &self.material, m, dt) }
-            let touch = self.touches.get(i)
-            if touch {
-                let t = *touch
-                if t { v = rub(v, x, t.moved / dt, Collider::Plane { point: t.point, normal: t.normal }, &self.material, m, dt) }
-            }
+            *last = old
             let slot = self.velocities.get_mut(i) else break
             *slot = v
         }
@@ -590,11 +561,7 @@ impl Cloth {
     }
 
     /// Where vertex `i` is pinned to, none if it is free to move at all.
-    fn pinned_to(&self, i: usize) -> Vec3? {
-        let tied = self.anchor_of(i) else return none
-        if tied.limit > 0.0 { return none }
-        tied.target
-    }
+    fn pinned_to(&self, i: usize) -> Vec3? = pin_of(self.anchor_of(i));
 
     /// Puts vertex `i` back within its anchor's limit, if it has gone past it (`within`).
     mod fn keep_within(&mut self, i: usize) {
@@ -745,7 +712,7 @@ mod fn contact(x: Vec3, collider: Collider, material: &Material) -> (Vec3, Mat3)
 /// vertex at a time, and a sheet on a floor that slides is hardly moved by it: on its velocity, the whole sheet is.
 /// Touching it (within `CONTACT_BAND` of it), the vertex keeps no speed away from it but the surface's own: contact stops it and doesn't throw it. What puts a vertex back out of a surface puts it there over a step, and that
 /// move taken for its speed would throw it off, and a sheet resting on a box's edge rose off it step by step.
-fn rub(velocity: Vec3, x: Vec3, surface: Vec3, collider: Collider, material: &Material, mass: f32, dt: f32) -> Vec3 {
+mod fn rub(velocity: Vec3, x: Vec3, surface: Vec3, collider: Collider, material: &Material, mass: f32, dt: f32) -> Vec3 {
     let found = into(x, collider, material.thickness)
     let d = found[0]
     let out = found[1]
@@ -762,24 +729,15 @@ fn rub(velocity: Vec3, x: Vec3, surface: Vec3, collider: Collider, material: &Ma
 }
 
 // For each vertex starting a step at `start` from `was`, the nearest point of `surfaces` it could reach this step, within the cloth's `thickness`: as far as the furthest vertex or corner of a surface moves, and `REACH_MARGIN` more.
-fn touching(surfaces: &List<Surface>, start: &List<Vec3>, was: &List<Vec3>, thickness: f32) -> List<Touch?> {
-    let mut furthest: f32 = 0.0
-    for i in 0..start.len {
-        let s = start.get(i) else break
-        let w = was.get(i) else break
-        furthest = furthest.max((*s - *w).length)
-    }
-    // And as far as the surfaces moved: a body that jumps a few centimetres a step is still found.
-    for surface in surfaces { furthest = furthest.max(surface.furthest_move()) }
-    let reach = thickness + furthest + REACH_MARGIN
+mod fn touching(surfaces: &List<Surface>, start: &List<Vec3>, was: &List<Vec3>, thickness: f32) -> List<Touch?> {
     let mut out: List<Touch?> = List::with_capacity(start.len)
     for _ in 0..start.len { out.push(none) }
     for surface in surfaces {
-        let found = surface.nearest(start, reach)
-        for i in 0..found.len {
-            let touch = found.get(i) else break
-            let t = *touch else continue
+        let moved = surface.furthest_move()
+        for i in 0..start.len {
             let p = start.get(i) else break
+            let w = was.get(i) else break
+            let t = touch_near(surface, *p, reach_of(*p, *w, moved, thickness)) else continue
             let slot = out.get_mut(i) else break
             let mut nearer = true
             let had = *slot
@@ -844,3 +802,7 @@ mod fn colour(neighbours: &List<List<usize>>, bends: &List<Bend>) -> List<List<u
     }
     groups
 }
+
+/// How far from a vertex that starts a step at `start`, from `was`, the surface it touches is looked for, the surface having moved `moved` at most: as far as the two can come together in the step, past the cloth's thickness and
+/// a margin, and a surface that close is held to as it moves during the sweeps. Each vertex its own, as the GPU finds them.
+mod fn reach_of(start: Vec3, was: Vec3, moved: f32, thickness: f32) -> f32 = thickness + (start - was).length + moved + REACH_MARGIN;

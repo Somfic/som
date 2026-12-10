@@ -1188,6 +1188,10 @@ False errors (safe, but rejected):
 - [ ] **A kernel can't capture a struct of buffers that also holds a number.** A struct all of buffers is bound as buffers (`is_handle`); one with a
   `u32` beside them is captured by reference and refused (`a shader can't capture sheet, a Sheets, which doesn't copy`). It could bind its
   buffers and send its numbers as uniforms. `libs/cloth/gpu.som` keeps its collider count in a one-item buffer.
+- [ ] **A kernel binds every buffer of a struct it captures, read or not.** Capturing a cloth's `Sheets` to fill one of its own buffers binds that
+  buffer read-only as well as the one written, and wgpu refuses the dispatch (`conflicting usages`). Binding only the fields the kernel reads
+  would let it; meanwhile `libs/cloth/gpu.som` captures single buffers there. The borrow checker can't see it either: the aliases a kernel
+  needs (`gpu::Buffer { id, len }` of another) hide it from it.
 - [ ] **An array has `slice(len)`, a list `as_slice()`**: `[n].as_slice()` doesn't exist, and what `slice` on an array takes isn't obvious. One name for
   the whole of it, on both.
 

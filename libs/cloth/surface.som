@@ -6,11 +6,82 @@ use som::gpu::ray
 /// A surface of triangles whose corners move: `move_to` each step before the cloth's, even if it is still, so it knows how far it went.
 pub struct Surface {
     pub positions: List<Vec3>,
-    indices: List<u32>,
+    mod indices: List<u32>,
     /// Where each corner was the step before.
-    before: List<Vec3>,
+    mod before: List<Vec3>,
     /// A tree over its triangles, built where they started and fitted again where they are.
-    tree: ray::Tree,
+    mod tree: ray::Tree,
+}
+
+/// A surface read by place: its corners now and the step before, its triangles (three corners each), and its tree. A `Surface`'s lists on the CPU and its buffers on the GPU (`GpuSurface`): both find what a cloth's vertex touches
+/// with the same code (`touch_near`).
+mod trait Skin: ray::Nodes {
+    pub fn corner(&self, i: u32) -> Vec3?;
+    pub fn corner_before(&self, i: u32) -> Vec3?;
+    pub fn index(&self, k: u32) -> u32?;
+}
+
+impl ray::Nodes for Surface {
+    fn node(&self, i: u32) -> ray::Node? {
+        let node = self.tree.nodes.get(i as usize) else return none
+        *node
+    }
+    fn item(&self, i: u32) -> u32? {
+        let item = self.tree.order.get(i as usize) else return none
+        *item
+    }
+}
+
+impl Skin for Surface {
+    fn corner(&self, i: u32) -> Vec3? {
+        let p = self.positions.get(i as usize) else return none
+        *p
+    }
+    fn corner_before(&self, i: u32) -> Vec3? {
+        let p = self.before.get(i as usize) else return none
+        *p
+    }
+    fn index(&self, k: u32) -> u32? {
+        let i = self.indices.get(k as usize) else return none
+        *i
+    }
+}
+
+/// The corners of triangle `t` of `skin` now, and the step before.
+mod fn corners_at<S: Skin>(skin: &S, t: u32) -> ([Vec3; 3], [Vec3; 3])? {
+    let ia = skin.index(3 * t) else return none
+    let ib = skin.index(3 * t + 1) else return none
+    let ic = skin.index(3 * t + 2) else return none
+    let a = skin.corner(ia) else return none
+    let b = skin.corner(ib) else return none
+    let c = skin.corner(ic) else return none
+    let pa = skin.corner_before(ia) else return none
+    let pb = skin.corner_before(ib) else return none
+    let pc = skin.corner_before(ic) else return none
+    return ([a, b, c], [pa, pb, pc])
+}
+
+/// Where `p` touches `skin` within `reach`: the nearest point of it as a `Touch`, none if nothing is that near.
+mod fn touch_near<S: Skin>(skin: &S, p: Vec3, reach: f32) -> Touch? {
+    let deep: ray::Stack<ray::DEPTH> = ray::Stack {}
+    let found = ray::nearest(skin, 0, p, reach, deep, (s, k, within) => {
+        let t = s.item(k) else return none
+        let corners = corners_at(s, t) else return none
+        let now = corners[0]
+        let (point, _) = closest_on_triangle(p, now[0], now[1], now[2])
+        let d = (p - point).length
+        if d <= within { return d }
+        none
+    }) else return none
+    let t = skin.item(found[0]) else return none
+    let corners = corners_at(skin, t) else return none
+    let now = corners[0]
+    let was = corners[1]
+    let face = (now[1] - now[0]).cross(now[2] - now[0])
+    if face.length < 0.0000001 { return none }
+    let (point, weights) = closest_on_triangle(p, now[0], now[1], now[2])
+    let then = was[0] * weights.x + was[1] * weights.y + was[2] * weights.z
+    Touch { point, normal: face.normalized, moved: point - then }
 }
 
 /// Where a cloth vertex touches a surface, as a plane for the step: the nearest point of it, which way is out there (its triangle's front, the way its corners go round anticlockwise), and how far that point moved this step.
@@ -90,30 +161,8 @@ impl Surface {
     /// For each of `points`, the nearest point of the surface within `reach` of it as a `Touch`, none where nothing is that near.
     pub fn nearest(&self, points: &List<Vec3>, reach: f32) -> List<Touch?> {
         let mut out: List<Touch?> = List::with_capacity(points.len)
-        for p in points {
-            let found = self.tree.near(p, reach, (t, within) => {
-                let corners = self.corners(t as usize) else return none
-                let now = corners[0]
-                let (point, _) = closest_on_triangle(p, now[0], now[1], now[2])
-                let d = (p - point).length
-                if d <= within { return d }
-                none
-            })
-            out.push(if found { self.touch(p, found[0] as usize) } else { none })
-        }
+        for p in points { out.push(touch_near(self, p, reach)) }
         out
-    }
-
-    /// Where `p` touches triangle `t`: its nearest point, the triangle's front, and how far that point moved.
-    fn touch(&self, p: Vec3, t: usize) -> Touch? {
-        let corners = self.corners(t) else return none
-        let now = corners[0]
-        let was = corners[1]
-        let face = (now[1] - now[0]).cross(now[2] - now[0])
-        if face.length < 0.0000001 { return none }
-        let (point, weights) = closest_on_triangle(p, now[0], now[1], now[2])
-        let then = was[0] * weights.x + was[1] * weights.y + was[2] * weights.z
-        Touch { point, normal: face.normalized, moved: point - then }
     }
 }
 

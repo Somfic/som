@@ -749,3 +749,131 @@ fn a_cloth_swept_on_the_gpu_goes_where_it_does_on_the_cpu() {
         assert(apart < 0.00001, "step {s}: {apart} apart")
     }
 }
+
+// A body's surface on the GPU (`body.som`), against the CPU's.
+
+/// A skin a metre square in the xy plane, 11 vertices a side, facing +z: its left half held by joint 0, its right by joint 1, blended across the middle fifth.
+fn two_jointed_skin() -> Garment {
+    let made = sheet(11, 1.0, vec3(0.0, 1.0, 0.0), vec3(1.0, 0.0, 0.0), vec3(0.0, -1.0, 0.0))
+    let mut normals: List<Vec3> = List::empty()
+    let mut joints: List<[u32; 4]> = List::empty()
+    let mut weights: List<Vec4> = List::empty()
+    for p in &made[0] {
+        let right = ((p.x - 0.4) / 0.2).clamp(0.0, 1.0)
+        normals.push(vec3(0.0, 0.0, 1.0))
+        joints.push([0, 1, 0, 0])
+        weights.push(vec4(1.0 - right, right, 0.0, 0.0))
+    }
+    Garment { positions: made[0], normals, indices: made[1], joints, weights }
+}
+
+@test
+fn a_body_moved_on_the_gpu_is_where_the_cpu_has_it_and_touched_where_the_cpu_touches_it() {
+    let mut gpu = wgpu::Gpu::headless()
+    let skin = two_jointed_skin()
+    let mut at_rest: List<Mat4> = List::empty()
+    at_rest.push(Matrix::identity())
+    at_rest.push(Matrix::identity())
+    // Its right half turned a third of a radian about y and moved 5 cm out.
+    let mut bent: List<Mat4> = List::empty()
+    bent.push(Matrix::identity())
+    bent.push(Mat4::translation(vec3(0.0, 0.0, 0.05)) * Mat4::rotation_y(0.3))
+    let mut indices: List<u32> = List::empty()
+    for i in &skin.indices { indices.push(i) }
+    let mut on_cpu = Surface::new(carried_by(&skin, &at_rest, true), indices)
+    on_cpu.move_to(carried_by(&skin, &bent, true))
+    let mut on_gpu = GpuSurface::new(&mut gpu, &skin, &at_rest, true)
+    on_gpu.move_to(&mut gpu, &bent)
+    // Its boxes fitted alike.
+    let mut boxes: List<ray::Node> = List::empty()
+    for n in &on_cpu.tree.nodes { boxes.push(n) }
+    on_gpu.read_nodes(&mut gpu, boxes.as_slice_mut())
+    for i in 0..boxes.len {
+        let a = boxes.get(i) else @fail("no box")
+        let b = on_cpu.tree.nodes.get(i) else @fail("no box")
+        assert((a.low - b.low).length < 0.00001 && (a.high - b.high).length < 0.00001, "box {i} fitted otherwise")
+    }
+    // Points over it and beside it, near and far, each moved a centimetre from where it was: touched alike.
+    let mut start: List<Vec3> = List::empty()
+    let mut was: List<Vec3> = List::empty()
+    for k in 0..400 {
+        let p = vec3((k % 20) as f32 * 0.06 - 0.1, 1.05 - (k / 20) as f32 * 0.06, ((k * 7) % 11) as f32 * 0.01 - 0.02)
+        start.push(p)
+        was.push(p - vec3(0.0, 0.0, 0.01))
+    }
+    let mut surfaces: List<Surface> = List::empty()
+    surfaces.push(on_cpu)
+    let wanted = touching(&surfaces, &start, &was, 0.004)
+    let from = gpu.upload(start.as_slice())
+    let had = gpu.upload(was.as_slice())
+    let mut out: gpu::Buffer<Touch?> = gpu.buffer(start.len)
+    on_gpu.touches(&mut gpu, &from, &had, &mut out, 0.004)
+    let mut got: List<Touch?> = List::empty()
+    for _ in 0..start.len { got.push(none) }
+    gpu.read(&out, got.as_slice_mut())
+    let mut touched = 0
+    for i in 0..start.len {
+        let w = *(wanted.get(i) else @fail("no touch"))
+        let g = *(got.get(i) else @fail("no touch"))
+        if !w {
+            assert(!g, "point {i}: touched on the GPU and not the CPU")
+            continue
+        }
+        let a = w else @fail("no touch")
+        let b = g else @fail("point {i}: touched on the CPU and not the GPU")
+        touched += 1
+        assert((a.point - b.point).length < 0.0001 && (a.normal - b.normal).length < 0.0001 && (a.moved - b.moved).length < 0.0001, "point {i} touched otherwise")
+    }
+    assert(touched > 50, "only {touched} touched")
+}
+
+@test
+fn a_cloth_stepped_wholly_on_the_gpu_goes_where_it_does_on_the_cpu_over_a_moving_body() {
+    // A sheet held by its top corners and tethered to them, falling onto a skin whose right half turns under it, and a floor.
+    let mut gpu = wgpu::Gpu::headless()
+    let skin = two_jointed_skin()
+    let mut on_cpu = hanging()
+    let mut on_gpu = hanging()
+    let mut roots: List<bool> = List::empty()
+    for i in 0..on_cpu.vertices { roots.push(i == 0 || i == 8) }
+    for cloth in [&mut on_cpu, &mut on_gpu] {
+        // Over the skin, 10 cm in front of it.
+        for p in cloth.positions.as_slice_mut() { *p = vec3(p.x, p.y, 0.1) }
+        cloth.pin(0)
+        cloth.pin(8)
+        cloth.tether_to_nearest(&roots, 1.05)
+    }
+    let mut on = GpuCloth::new(&mut gpu, &on_gpu)
+    let mut palette: List<Mat4> = List::empty()
+    palette.push(Matrix::identity())
+    palette.push(Matrix::identity())
+    let mut indices: List<u32> = List::empty()
+    for i in &skin.indices { indices.push(i) }
+    let mut surfaces: List<Surface> = List::empty()
+    surfaces.push(Surface::new(carried_by(&skin, &palette, true), indices))
+    let mut bodies: List<GpuSurface> = List::empty()
+    bodies.push(GpuSurface::new(&mut gpu, &skin, &palette, true))
+    let mut shapes: List<Collider> = List::empty()
+    shapes.push(Collider::Plane { point: vec3(0.0, -0.2, 0.0), normal: vec3(0.0, 1.0, 0.0) })
+    // Gravity along -z, onto the skin.
+    let gravity = vec3(0.0, -2.0, -9.81)
+    for s in 0..40 {
+        let turned = s as f32 * 0.01
+        let mut now: List<Mat4> = List::empty()
+        now.push(Matrix::identity())
+        now.push(Mat4::translation(vec3(0.0, 0.0, turned * 0.1)) * Mat4::rotation_y(turned))
+        let body = surfaces.get_mut(0) else @fail("no surface")
+        body.move_to(carried_by(&skin, &now, true))
+        let moving = bodies.get_mut(0) else @fail("no surface")
+        moving.move_to(&mut gpu, &now)
+        let mut floor: List<Collider> = List::empty()
+        floor.push(*(shapes.get(0) else @fail("no floor")))
+        let o = Obstacles { shapes: floor, surfaces }
+        on_cpu.step(1.0 / 60.0, gravity, 10, &o)
+        surfaces = o.surfaces
+        on.step(&mut gpu, &mut on_gpu, &bodies, &shapes, 1.0 / 60.0, gravity, 10)
+        let apart = furthest_apart(&on_cpu, &on_gpu)
+        // Contact lets the rounding grow a little each step: 4e-5 after 40.
+        assert(apart < 0.0001, "step {s}: {apart} apart")
+    }
+}
