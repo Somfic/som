@@ -1,0 +1,81 @@
+// `som test libs/cloth` runs these: a garment cut from a body's skin.
+
+fn near(a: f32, b: f32) -> bool = (a - b).abs() < 0.0001
+
+/// A strip of skin up a body, facing +z: a row of three vertices at each of the heights 0, 1 and 2, made in centimetres (each joint's matrix shrinks a hundredfold). The bottom row is held by joint 0
+/// (a leg), the middle half by joint 0 and half by joint 1 (the trunk), the top by joint 1. Two triangles between each two rows and each two columns: eight.
+fn strip() -> Body {
+    let mut positions: List<Vec3> = List::empty()
+    let mut normals: List<Vec3> = List::empty()
+    let mut joints: List<[u32; 4]> = List::empty()
+    let mut weights: List<Vec4> = List::empty()
+    for row in 0..3 {
+        for column in 0..3 {
+            positions.push(vec3(column as f32, row as f32, 0.0))
+            normals.push(vec3(0.0, 0.0, 1.0))
+            joints.push([0, 1, 0, 0])
+            let up = row as f32 * 0.5
+            weights.push(vec4(1.0 - up, up, 0.0, 0.0))
+        }
+    }
+    let mut indices: List<u32> = List::empty()
+    for row in 0..2 {
+        for column in 0..2 {
+            let at = (row * 3 + column) as u32
+            for i in [at, at + 1, at + 3, at + 1, at + 4, at + 3] { indices.push(i) }
+        }
+    }
+    let mut palette: List<Mat4> = List::empty()
+    for _ in 0..2 { palette.push(Mat4::scaling(vec3(0.01, 0.01, 0.01))) }
+    Body { positions, normals, indices, joints, weights, palette }
+}
+
+/// The trunk covered and the leg not.
+fn trunk() -> List<f32> {
+    let mut covered: List<f32> = List::empty()
+    covered.push(0.0)
+    covered.push(1.0)
+    covered
+}
+
+@test
+fn a_garment_is_the_skin_held_by_what_it_covers_and_its_triangles_whole() {
+    let body = strip()
+    // The middle row is half covered: at least a half takes it and the top row, and the four triangles between them.
+    let shirt = Garment::cut(&body, &trunk(), 0.5, 0.0)
+    assert(shirt.vertices == 6 && shirt.triangles == 4, "{shirt.vertices} vertices, {shirt.triangles} triangles")
+    for p in &shirt.positions { assert(p.y >= 1.0, "nothing of the bottom row: {p.y}") }
+    for i in &shirt.indices { assert((i as usize) < shirt.vertices, "a triangle names one of its own vertices: {i}") }
+    // More than a half leaves the top row alone, which makes no triangle by itself.
+    let top = Garment::cut(&body, &trunk(), 0.75, 0.0)
+    assert(top.vertices == 0 && top.triangles == 0, "{top.vertices} vertices")
+}
+
+@test
+fn a_garment_is_held_as_the_skin_it_was_cut_from() {
+    let shirt = Garment::cut(&strip(), &trunk(), 0.5, 0.0)
+    for i in 0..shirt.vertices {
+        let p = shirt.positions.get(i) else @fail("no vertex")
+        let w = shirt.weights.get(i) else @fail("no weights")
+        let j = shirt.joints.get(i) else @fail("no joints")
+        assert(near(w.y, p.y * 0.5) && j[1] == 1, "vertex {i} at {p.y} is held {w.y} by the trunk")
+    }
+}
+
+@test
+fn a_garment_stands_off_the_skin_by_metres_whatever_the_mesh_was_made_in() {
+    // A centimetre in a mesh made in centimetres is 1.
+    let shirt = Garment::cut(&strip(), &trunk(), 0.5, 0.01)
+    for p in &shirt.positions { assert(near(p.z, 1.0), "a centimetre out: {p.z}") }
+    let n = shirt.normals.get(0) else @fail("no normal")
+    assert(near(n.z, 1.0), "facing the way the skin does")
+}
+
+@test
+fn a_body_with_nothing_covered_has_no_garment() {
+    let mut none_covered: List<f32> = List::empty()
+    none_covered.push(0.0)
+    none_covered.push(0.0)
+    let nothing = Garment::cut(&strip(), &none_covered, 0.5, 0.01)
+    assert(nothing.vertices == 0 && nothing.triangles == 0, "{nothing.vertices}")
+}

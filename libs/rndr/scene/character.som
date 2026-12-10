@@ -153,6 +153,23 @@ impl Character {
         Character { rig, dual: true, clips, meshes, skins, place: Transform::identity(), palette, clip: 0, time: 0.0, looped: true, pose, before: first, triangles, extent_low, extent_high, last_place: Transform::identity(), before_place: Transform::identity(), advanced: 0 }
     }
 
+    /// Puts on one more mesh held by the skeleton, drawn matte in `tint`: a garment. Its vertices are at `positions` in the space of the character's own mesh, face `normals`, are held by `joints` (counted as the
+    /// skeleton counts them) by `weights`, and make the triangles `indices`. It moves with every pose as the character's skin does.
+    pub fn wear(&mut self, gpu: &mut wgpu::Gpu, positions: List<Vec3>, normals: List<Vec3>, indices: List<u32>, joints: &List<[u32; 4]>, weights: &List<Vec4>, tint: Color<ColorSpace::Linear>) {
+        let mut held: List<u32> = List::with_capacity(joints.len)
+        for j in joints { held.push(j[0] | (j[1] << 8) | (j[2] << 16) | (j[3] << 24)) }
+        let mut shares: List<u32> = List::with_capacity(weights.len)
+        for w in weights { shares.push(packed_weights(w)) }
+        let mut skin = Skin::plain(gpu.texture(1, 1, (x: i32, y: i32) => rgba(1.0, 1.0, 1.0, 1.0)))
+        skin.tint = tint
+        let piece = Piece { material: 0, positions, normals, uvs: List::empty(), uvs1: List::empty(), colors: List::empty(), indices }
+        let (corners, order) = skinned_corners(&piece, &skin, &held, &shares)
+        if order.len == 0 { return }
+        self.triangles += order.len / 3
+        self.meshes.push(gpu.mesh(corners.as_slice(), order.as_slice()))
+        self.skins.push(skin)
+    }
+
     /// The clip called `name` is the one that plays, from its start; false if there's none.
     pub fn play(&mut self, name: &string) -> bool {
         for i in 0..self.clips.len {

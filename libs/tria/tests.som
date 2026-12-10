@@ -892,3 +892,49 @@ fn the_man_keeping_his_balance_stands_through_a_shove_at_the_chest_that_fells_hi
     let fell = held[1] else return
     assert(fell < 0.5 * held[0], "held in his pose he falls: {held[0]} then {fell}")
 }
+
+/// Where skinning puts vertex `i` of `garment` in the bind pose, the file's world, when `palette` is the joints' matrices there.
+fn worn_at(garment: &cloth::Garment, palette: &List<Mat4>, i: usize) -> Vec3? {
+    let p = garment.positions.get(i) else return none
+    let j = garment.joints.get(i) else return none
+    let w = garment.weights.get(i) else return none
+    let shares = [w.x, w.y, w.z, w.w]
+    let mut at = vec3(0.0, 0.0, 0.0)
+    let mut total: f32 = 0.0
+    for k in 0..4 {
+        let m = palette.get(j[k] as usize) else continue
+        at += (*m * vec4(*p, 1.0)).xyz * shares[k]
+        total += shares[k]
+    }
+    if total <= 0.0 { return none }
+    at / total
+}
+
+@test
+fn the_man_has_a_shirt_from_his_knees_to_his_neck_with_both_arms_in_it() {
+    let path = "example/level/ManBaseRigged.glb"
+    if !io::File::exists(Share::share(&path)) { return }
+    let shirt = shirt_of(Share::share(&path), &human::Joints::base_mesh()) else @fail("no shirt")
+    let doc = model::gltf::Gltf::load(path) else e => @fail("ManBaseRigged: {e}")
+    let rig = doc.rig(0) else e => @fail("rig: {e}")
+    let palette = rig.skeleton.bind_pose().palette(&rig.skeleton)
+    let places = rig.skeleton.bind_pose().places(&rig.skeleton)
+    let knee = bone_named(&rig.skeleton, string::from("LeftLeg")) else @fail("no knee")
+    let head = bone_named(&rig.skeleton, string::from("Head")) else @fail("no head")
+    let knee_at = places.get(knee) else @fail("no place")
+    let head_at = places.get(head) else @fail("no place")
+    let mut low: f32 = 1000.0
+    let mut high: f32 = -1000.0
+    let mut left = false
+    let mut right = false
+    for i in 0..shirt.vertices {
+        let at = worn_at(&shirt, &palette, i) else continue
+        low = low.min(at.y)
+        high = high.max(at.y)
+        if at.x > 0.3 { left = true }
+        if at.x < -0.3 { right = true }
+    }
+    assert(shirt.triangles > 1000, "a shirt of some size: {shirt.triangles} triangles, {shirt.vertices} vertices")
+    assert(low > knee_at.position.y && high < head_at.position.y, "from {low} to {high}, between the knee at {knee_at.position.y} and the head at {head_at.position.y}")
+    assert(left && right, "both arms in it")
+}

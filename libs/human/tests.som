@@ -582,3 +582,15 @@ fn a_mans_ankle_and_hip_are_as_strong_as_a_mans_and_stronger_for_a_heavier_one()
     let b = stronger.strength else @fail("no ankle strength")
     assert(b > a, "a heavier man is stronger: {b}")
 }
+
+@test
+fn a_shirt_covers_the_trunk_and_the_upper_arms() {
+    // Hips, a left thigh and shin, a neck, a left upper arm, and a tail off the hips.
+    let covered = shirt(&person(), &Joints::humanoid())
+    let wanted = [1.0, 0.0, 0.0, 0.0, 1.0, 1.0]
+    assert(covered.len == 6, "a share for each joint")
+    for i in 0..6 {
+        let c = covered.get(i) else @fail("no share")
+        assert(*c == wanted[i], "joint {i} is covered {*c}")
+    }
+}

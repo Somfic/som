@@ -96,7 +96,10 @@ fn main() {
             println("no {file}: run example/level/download.sh to put {name} in the level")
             continue
         }
-        let made = scene::Character::load(&mut gpu, path) else e => { println("couldn't load {name}: {e}"); continue }
+        let mut made = scene::Character::load(&mut gpu, path) else e => { println("couldn't load {name}: {e}"); continue }
+        // A shirt cut from the skin, which follows the body as its skin does (`docs/cloth.md`, Skinned).
+        let shirt = shirt_of(Share::share(&path), &human::Joints::base_mesh())
+        if shirt { made.wear(&mut gpu, shirt.positions, shirt.normals, shirt.indices, &shirt.joints, &shirt.weights, linear(0.08, 0.16, 0.35)) }
         println("{name}: {made.triangles} triangles, {made.rig.skeleton.count} joints, {made.clips.len} clips")
         let person = world.spawn()
         world.add(person, ecs::Name::of(name))
