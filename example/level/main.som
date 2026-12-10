@@ -42,6 +42,17 @@ fn beside(name: string) -> string? {
     none
 }
 
+/// The animations of The Sims in `sims/`, if both packages are there: the animations (`animations.package`) and a package with the rigs they are of (`wickedwhims.package`).
+fn sims_animations() -> Animations? {
+    let clips = beside("sims/animations.package") else return none
+    let rigs = beside("sims/wickedwhims.package") else return none
+    let opened = Animations::open(clips, rigs) else e => {
+        println("couldn't read the animations of The Sims: {e}")
+        return none
+    }
+    opened
+}
+
 /// Where the model is: beside this file, when run from the repository or from here.
 fn level_path() -> string? {
     for dir in ["example/level", "."] {
@@ -135,6 +146,9 @@ fn main() {
                 world.set_parent(worn, person)
             }
         }
+        // Its animations, to pick one from in Properties: from The Sims' packages, if they are in `sims/`.
+        let picker = sims_animations()
+        if picker { world.add(person, picker) }
         world.add(person, Actor { character: made })
         world.set_parent(person, people)
     }
@@ -239,6 +253,41 @@ fn main() {
             let air = world.get_mut<Atmosphere>(sky_entity) else return
             air.update_over(&mut gpu, TOWARDS_SUN, focus_low, focus_high)
             sky = air.sky()
+        }
+        // An animation picked in a figure's Properties: made to fit its skeleton and played by it. A ragdoll is pulled to it instead, and held up by its neck (the "hang" box) to hold the pose.
+        for e in world.with<Animations>() {
+            let mut skeleton: anim::Skeleton? = none
+            {
+                let actor = world.get<Actor>(e) else continue
+                skeleton = actor.character.skeleton.copy()
+            }
+            let fitted = skeleton else continue
+            let mut picked: anim::Clip? = none
+            {
+                let animations = world.get_mut<Animations>(e) else continue
+                picked = animations.next(&fitted)
+            }
+            let clip = picked else continue
+            let mut ragdoll = false
+            {
+                let r = world.get<Ragdoll>(e)
+                if r { ragdoll = true }
+            }
+            if ragdoll {
+                {
+                    let simulation = world.get_mut<Simulation>(physics) else return
+                    simulation.replace_animation(e, clip, 0.9)
+                }
+                let r = world.get_mut<Ragdoll>(e) else continue
+                r.animation = 1.0
+                r.hang = true
+            } else {
+                let actor = world.get_mut<Actor>(e) else continue
+                actor.character.clips.push(clip)
+                actor.character.clip = actor.character.clips.len - 1
+                actor.character.time = 0.0
+                actor.character.looped = true
+            }
         }
         // A ragdoll's component is what the Properties panel shows and edits: what it says goes to the simulation when it was changed (and the first time), and what the simulation knows of the ragdoll goes back into it.
         // H hangs each ragdoll up by its neck where it was put, or lets it go: to try it out on its feet, push it and pull it about, without it falling (the "hang" box in Properties).
