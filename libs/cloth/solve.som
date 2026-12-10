@@ -1,0 +1,163 @@
+// Solving one vertex of a cloth, read through `Sheet`: the same code on the CPU (`Cloth::step`) and on the GPU (`gpu.som`), so the two give the same cloth.
+
+/// Where vertex `i` of `sheet` goes in a sweep of block descent over a step of `dt`, of `material`: moved by a Newton step of its own energy, the others held where they are (`force_at`), and put back within what holds it
+/// (`kept`). Where it is if it is pinned, or its Hessian can't be inverted.
+mod fn solved<S: Sheet>(sheet: &S, i: u32, material: Material, dt: f32) -> Vec3 {
+    let x = sheet.position(i) else return vec3(0.0, 0.0, 0.0)
+    let tied = sheet.anchor(i)
+    if tied && tied.limit <= 0.0 { return x }
+    let (force, hessian) = force_at(sheet, i, material, dt)
+    if hessian.determinant().abs() <= LEAST_DETERMINANT { return x }
+    let inverse = hessian.inverse() else return x
+    kept(sheet, i, x + inverse * force)
+}
+
+/// `x`, where vertex `i` of `sheet` has been moved to, put back within its tether, out of what it lies on, and within its anchor's limit and outside its backstop, in that order: what it is tied to the body by has the last word.
+mod fn kept<S: Sheet>(sheet: &S, i: u32, x: Vec3) -> Vec3 {
+    let mut out = tethered(sheet, i, x)
+    out = kept_out(sheet, i, out)
+    let tied = sheet.anchor(i) else return out
+    within(tied, out)
+}
+
+/// `x` put back on the surface of what vertex `i` of `sheet` lies on, if it has gone into it: the contact pushes it within the cloth's thickness of a surface, and this is what keeps it from ever being inside.
+mod fn kept_out<S: Sheet>(sheet: &S, i: u32, x: Vec3) -> Vec3 {
+    let mut out = x
+    for k in 0..sheet.collider_count() {
+        let c = sheet.collider(k) else break
+        let found = into(out, c, 0.0)
+        if found[0] > 0.0 { out = out + found[1] * found[0] }
+    }
+    let t = sheet.touch(i) else return out
+    let found = into(out, Collider::Plane { point: t.point, normal: t.normal }, 0.0)
+    if found[0] > 0.0 { out = out + found[1] * found[0] }
+    out
+}
+
+/// `x` put back within `tied`'s limit, and outside its backstop.
+mod fn within(tied: Anchor, x: Vec3) -> Vec3 {
+    let mut out = x
+    let off = out - tied.target
+    let length = off.length
+    if length > tied.limit { out = tied.target + (if length > 0.0 { off / length } else { vec3(0.0, 0.0, 0.0) }) * tied.limit }
+    let back = tied.backstop else return out
+    if tied.radius > 0.0 {
+        // The sphere touches where the plane would, inside it.
+        let centre = tied.target - tied.normal * (back + tied.radius)
+        let from = out - centre
+        let d = from.length
+        if d < tied.radius { out = centre + (if d > 0.0 { from / d } else { tied.normal }) * tied.radius }
+        return out
+    }
+    let inward = (out - tied.target).dot(tied.normal)
+    if inward < -back { out = out + tied.normal * (-back - inward) }
+    out
+}
+
+/// `x` put back within vertex `i`'s tether's length of its root, where the root is now (`Tether`).
+mod fn tethered<S: Sheet>(sheet: &S, i: u32, x: Vec3) -> Vec3 {
+    let tether = sheet.tether(i) else return x
+    let root = sheet.position(tether.root) else return x
+    let off = x - root
+    let d = off.length
+    if d > tether.length { return root + off * (tether.length / d) }
+    x
+}
+
+/// The force on vertex `i` of `sheet` where the cloth is now, and the Hessian of the energy at it, when its mass pulls it where it would go with nothing on it over a step of `dt`: what a block descent moves it by.
+mod fn force_at<S: Sheet>(sheet: &S, i: u32, material: Material, dt: f32) -> (Vec3, Mat3) {
+    let one: Mat3 = Matrix::identity()
+    let nothing = (vec3(0.0, 0.0, 0.0), one)
+    let x = sheet.position(i) else return nothing
+    let y = sheet.inertial(i) else return nothing
+    let m = sheet.mass(i) else return nothing
+    let span = sheet.span(i) else return nothing
+    let pull = m / (dt * dt)
+    // The elastic forces first, and their Hessian on its own, which the damping is made from.
+    let mut force = vec3(0.0, 0.0, 0.0)
+    let mut hessian = Mat3::zero()
+    for k in 0..span.triangle_count {
+        let t = sheet.at_triangle(span.triangles + k) else break
+        let tri = sheet.triangle(t) else continue
+        let (g, h) = membrane_at(sheet, tri, i, material)
+        force = force - g
+        hessian = hessian + h
+    }
+    for k in 0..span.bend_count {
+        let b = sheet.at_bend(span.bends + k) else break
+        let bend = sheet.bend(b) else continue
+        let other = if bend.i == i { bend.j } else { bend.i }
+        let o = sheet.position(other) else continue
+        let (g, h) = spring(x, o, bend.rest, material.bend)
+        force = force - g
+        hessian = hessian + h
+    }
+    let before = sheet.was(i) else return (force, hessian)
+    let moved = x - before
+    let damp = material.rayleigh / dt
+    // Damping against how stiff it is (Rayleigh's, as VBD has it), of how it moved against its neighbours: what vibrates in the cloth is slowed, and the cloth falling or swinging as one is not.
+    if span.near_count > 0 {
+        let mut theirs = vec3(0.0, 0.0, 0.0)
+        for k in 0..span.near_count {
+            let n = sheet.near(span.near + k) else break
+            let p = sheet.position(n) else continue
+            let q = sheet.was(n) else continue
+            theirs = theirs + (p - q)
+        }
+        force = force - hessian * (moved - theirs / span.near_count as f32) * damp
+        hessian = hessian + hessian * damp
+    }
+    // What it is tied to pulls it back from past its slack, and is damped against how it moved against what it is tied to.
+    let tied = sheet.anchor(i)
+    if tied && (x - tied.target).length > tied.slack {
+        let (g, h) = spring(x, tied.target, tied.slack, tied.stiffness)
+        let along = sheet.anchor_moved(i) else return (force, hessian)
+        force = force - g - h * (moved - along) * damp
+        hessian = hessian + h + h * damp
+    }
+    // Its mass, pulling it to where it would go with nothing on it.
+    force = force + (y - x) * pull
+    hessian = hessian + one * pull
+    for k in 0..sheet.collider_count() {
+        let c = sheet.collider(k) else break
+        let (g, h) = contact(x, c, &material)
+        force = force - g
+        hessian = hessian + h
+    }
+    // The surface it touches, as a plane for the step.
+    let t = sheet.touch(i)
+    if t {
+        let (g, h) = contact(x, Collider::Plane { point: t.point, normal: t.normal }, &material)
+        force = force - g
+        hessian = hessian + h
+    }
+    return (force, hessian)
+}
+
+/// The gradient of triangle `tri`'s membrane energy at its vertex `i`, and the Hessian block of it there, made positive definite: Saint Venant-Kirchhoff, `rest_area * (μ |G|^2 + λ/2 tr(G)^2)` with `G = (FᵀF - I) / 2`.
+fn membrane_at<S: Sheet>(sheet: &S, tri: Triangle, i: u32, material: Material) -> (Vec3, Mat3) {
+    let zero = (vec3(0.0, 0.0, 0.0), Mat3::zero())
+    let x0 = sheet.position(tri.a) else return zero
+    let x1 = sheet.position(tri.b) else return zero
+    let x2 = sheet.position(tri.c) else return zero
+    let shape = stretched(&tri, x0, x1, x2)
+    let mu = material.stretch
+    let lambda = material.area
+    // S = 2μG + λ tr(G) I, and how vertex i moves F: F b, with b its row of the rest shape's inverse (the first vertex's is minus the other two's).
+    let trace = shape.g00 + shape.g11
+    let s00 = 2.0 * mu * shape.g00 + lambda * trace
+    let s01 = 2.0 * mu * shape.g01
+    let s11 = 2.0 * mu * shape.g11 + lambda * trace
+    let b = if i == tri.b { vec2(tri.r00, tri.r01) } else if i == tri.c { vec2(tri.r10, tri.r11) } else { vec2(-(tri.r00 + tri.r10), -(tri.r01 + tri.r11)) }
+    // The gradient, rest_area P b with P = F S.
+    let p0 = shape.c0 * s00 + shape.c1 * s01
+    let p1 = shape.c0 * s01 + shape.c1 * s11
+    let gradient = (p0 * b.x + p1 * b.y) * tri.rest_area
+    // The Hessian block: rest_area ((bᵀ S b) I + (μ + λ) f fᵀ + μ |b|² F Fᵀ), with f = F b. The first is negative where the triangle is squashed, and is left out there.
+    let f = shape.c0 * b.x + shape.c1 * b.y
+    let along = b.x * (s00 * b.x + s01 * b.y) + b.y * (s01 * b.x + s11 * b.y)
+    let one: Mat3 = Matrix::identity()
+    let reach = b.x * b.x + b.y * b.y
+    let hessian = (one * along.max(0.0) + Mat3::outer(f, f) * (mu + lambda) + (Mat3::outer(shape.c0, shape.c0) + Mat3::outer(shape.c1, shape.c1)) * (mu * reach)) * tri.rest_area
+    return (gradient, hessian)
+}

@@ -145,7 +145,11 @@ kernels are tested against), not a quality: both give the same cloth.
     into the body in a fall was pushed out of the body's far side by its nearest triangle, 28 cm from where it
     is tied. A contact that faces against where its vertex is tied is ignored for the same reason, until
     Offset Geometric Contact (3e) keeps anything from going through.
-- 3b, a kernel for a group: each vertex's force and Hessian, its step and its projections, checked against the CPU.
+- **3b, a kernel for a group (done)**: what solving a vertex reads goes through `Sheet`, a `Cloth`'s lists on the CPU
+  and buffers on the GPU (`gpu.som`), so both run the same `solved`, `force_at` and projections (`solve.som`). Each
+  group is a kernel that reads one buffer of positions and fills the other, the rest copied across.
+  `Cloth::step_on` sweeps on the GPU between the CPU's `begin` and `finish`; a sheet falling on a ball and a floor
+  stays within 2e-7 m of the CPU's over 30 steps.
 - 3c, the body on the GPU: the coarse skin carried and its tree refit there, its contacts through `ray::nearest`.
 - 3d, the drawn mesh in a kernel: hung from the cloth and kept outside the skin, written into what is drawn.
 - 3e, Offset Geometric Contact: how far each vertex may move in a step, so nothing passes through anything.

@@ -69,23 +69,35 @@ impl Obstacles {
 /// A triangle of a cloth: its vertices, how big it is at rest, in square metres, and the inverse of its rest shape (`Dm^-1`, in a frame of its own across it), row by row: what turns where its corners are into how far it is
 /// stretched (`F = [x1 - x0, x2 - x0] Dm^-1`).
 @Copy
-struct Triangle {
-    a: usize,
-    b: usize,
-    c: usize,
-    rest_area: f32,
-    r00: f32,
-    r01: f32,
-    r10: f32,
-    r11: f32,
+mod struct Triangle {
+    mod a: u32,
+    mod b: u32,
+    mod c: u32,
+    mod rest_area: f32,
+    mod r00: f32,
+    mod r01: f32,
+    mod r10: f32,
+    mod r11: f32,
 }
 
 /// A bending spring: the vertices across an edge two triangles share, and how far apart they are at rest.
 @Copy
-struct Bend {
-    i: usize,
-    j: usize,
-    rest: f32,
+mod struct Bend {
+    mod i: u32,
+    mod j: u32,
+    mod rest: f32,
+}
+
+/// Where a vertex's triangles, bends and neighbours (the vertices it shares a triangle with, once each) are in a cloth's lists of them (`Cloth::at_triangle`, `at_bend`, `near`): the first of each and how many. Lists of lists, laid out
+/// flat, as the GPU can have them.
+@Copy
+mod struct Span {
+    mod triangles: u32,
+    mod triangle_count: u32,
+    mod bends: u32,
+    mod bend_count: u32,
+    mod near: u32,
+    mod near_count: u32,
 }
 
 /// Where a vertex is tied to, and how loosely: inside `slack` metres of `target` it is free, past that a spring of `stiffness` newtons a metre pulls it back, and it is never let past `limit` metres, whatever pulls it (put back
@@ -109,7 +121,7 @@ pub struct Anchor {
 /// its own weight, its triangles each pulling a little, can't sag further than that, however few sweeps it gets (Kim, Chentanez and Müller-Fischer, "Long Range Attachments", 2012).
 @Copy
 pub struct Tether {
-    pub root: usize,
+    pub root: u32,
     pub length: f32,
 }
 
@@ -120,25 +132,121 @@ pub struct Cloth {
     /// Each vertex's velocity the step before, which says how much gravity it fell by: where a step starts.
     last_velocities: List<Vec3>,
     pub material: Material,
-    anchors: List<Anchor?>,
+    mod anchors: List<Anchor?>,
     /// How far each anchor's target has moved since the last step: what a vertex tied to it is damped against.
-    anchor_moved: List<Vec3>,
-    masses: List<f32>,
-    triangles: List<Triangle>,
-    bends: List<Bend>,
-    /// For each vertex, the triangles and the bends it is in.
-    at_triangles: List<List<usize>>,
-    at_bends: List<List<usize>>,
-    /// For each vertex, the vertices it shares a triangle with (once each).
-    neighbours: List<List<usize>>,
+    mod anchor_moved: List<Vec3>,
+    mod masses: List<f32>,
+    mod triangles: List<Triangle>,
+    mod bends: List<Bend>,
+    /// For each vertex, where its triangles, bends and neighbours are in `at_triangle`, `at_bend` and `near` (`Span`).
+    mod spans: List<Span>,
+    mod at_triangle: List<u32>,
+    mod at_bend: List<u32>,
+    mod near: List<u32>,
     /// For each vertex, what keeps it from straying from where it hangs (`tether`), none for nothing.
-    tethers: List<Tether?>,
+    mod tethers: List<Tether?>,
     /// Its vertices in groups no two of which share a triangle or a bend (`colour`): a sweep solves a group at a time, and on the GPU each group all at once, as the vertices of one move nothing the others' forces read.
-    colours: List<List<usize>>,
+    mod colours: List<List<u32>>,
+    /// Which group each vertex is in.
+    mod colour_of: List<u32>,
+    /// What the step under way works from, kept for `Sheet` to read: where each vertex would go with nothing on it (`inertial`), where it was when the step began, the surface it touches, and the shapes it lies on.
+    mod inertial: List<Vec3>,
+    mod was: List<Vec3>,
+    mod touches: List<Touch?>,
+    mod colliders: List<Collider>,
+}
+
+/// A cloth read by place: what solving one of its vertices reads. A `Cloth`'s lists on the CPU, and its buffers on the GPU (`gpu.som`): the CPU and the GPU solve a vertex with the same code (`solved`). None past the end.
+mod trait Sheet {
+    pub fn position(&self, i: u32) -> Vec3?;
+    /// Where it was when the step began.
+    pub fn was(&self, i: u32) -> Vec3?;
+    /// Where it would go this step with nothing on it.
+    pub fn inertial(&self, i: u32) -> Vec3?;
+    pub fn mass(&self, i: u32) -> f32?;
+    pub fn anchor(&self, i: u32) -> Anchor?;
+    /// How far its anchor's target has moved since the step before.
+    pub fn anchor_moved(&self, i: u32) -> Vec3?;
+    pub fn tether(&self, i: u32) -> Tether?;
+    /// The surface it touches this step.
+    pub fn touch(&self, i: u32) -> Touch?;
+    pub fn span(&self, i: u32) -> Span?;
+    pub fn triangle(&self, t: u32) -> Triangle?;
+    pub fn bend(&self, b: u32) -> Bend?;
+    pub fn at_triangle(&self, k: u32) -> u32?;
+    pub fn at_bend(&self, k: u32) -> u32?;
+    pub fn near(&self, k: u32) -> u32?;
+    /// The shapes it lies on, `collider_count` of them.
+    pub fn collider(&self, k: u32) -> Collider?;
+    pub fn collider_count(&self) -> u32;
+}
+
+impl Sheet for Cloth {
+    fn position(&self, i: u32) -> Vec3? {
+        let p = self.positions.get(i as usize) else return none
+        *p
+    }
+    fn was(&self, i: u32) -> Vec3? {
+        let p = self.was.get(i as usize) else return none
+        *p
+    }
+    fn inertial(&self, i: u32) -> Vec3? {
+        let p = self.inertial.get(i as usize) else return none
+        *p
+    }
+    fn mass(&self, i: u32) -> f32? {
+        let m = self.masses.get(i as usize) else return none
+        *m
+    }
+    fn anchor(&self, i: u32) -> Anchor? {
+        let a = self.anchors.get(i as usize) else return none
+        *a
+    }
+    fn anchor_moved(&self, i: u32) -> Vec3? {
+        let m = self.anchor_moved.get(i as usize) else return none
+        *m
+    }
+    fn tether(&self, i: u32) -> Tether? {
+        let t = self.tethers.get(i as usize) else return none
+        *t
+    }
+    fn touch(&self, i: u32) -> Touch? {
+        let t = self.touches.get(i as usize) else return none
+        *t
+    }
+    fn span(&self, i: u32) -> Span? {
+        let s = self.spans.get(i as usize) else return none
+        *s
+    }
+    fn triangle(&self, t: u32) -> Triangle? {
+        let tri = self.triangles.get(t as usize) else return none
+        *tri
+    }
+    fn bend(&self, b: u32) -> Bend? {
+        let bend = self.bends.get(b as usize) else return none
+        *bend
+    }
+    fn at_triangle(&self, k: u32) -> u32? {
+        let t = self.at_triangle.get(k as usize) else return none
+        *t
+    }
+    fn at_bend(&self, k: u32) -> u32? {
+        let b = self.at_bend.get(k as usize) else return none
+        *b
+    }
+    fn near(&self, k: u32) -> u32? {
+        let n = self.near.get(k as usize) else return none
+        *n
+    }
+    fn collider(&self, k: u32) -> Collider? {
+        let c = self.colliders.get(k as usize) else return none
+        *c
+    }
+    fn collider_count(&self) -> u32 = self.colliders.len as u32;
 }
 
 /// The smallest determinant a vertex's Hessian can have and be stepped by: below it, the vertex stays where it is this sweep.
-@const LEAST_DETERMINANT: f32 = 0.000000000001
+mod @const LEAST_DETERMINANT: f32 = 0.000000000001
 
 /// How near a surface past its thickness a vertex is touching it, in metres, for what contact does to its velocity (`rub`): where it was put back out to, give or take.
 @const CONTACT_BAND: f32 = 0.001
@@ -205,7 +313,7 @@ impl Cloth {
                     let x = positions.get(opposite) else continue
                     let y = positions.get(far) else continue
                     let b = bends.len
-                    bends.push(Bend { i: opposite, j: far, rest: (*x - *y).length })
+                    bends.push(Bend { i: opposite as u32, j: far as u32, rest: (*x - *y).length })
                     let list = at_bends.get_mut(opposite) else continue
                     list.push(b)
                     let list = at_bends.get_mut(far) else continue
@@ -216,7 +324,29 @@ impl Cloth {
             }
         }
         let colours = colour(&neighbours, &bends)
-        Cloth { positions, velocities, last_velocities, material, anchors, anchor_moved, masses, triangles, bends, at_triangles, at_bends, neighbours, tethers, colours }
+        let mut colour_of: List<u32> = List::with_capacity(count)
+        for _ in 0..count { colour_of.push(0) }
+        for g in 0..colours.len {
+            for i in colours.get(g) else break {
+                let c = colour_of.get_mut(i as usize) else continue
+                *c = g as u32
+            }
+        }
+        // The lists of lists laid out flat.
+        let mut spans: List<Span> = List::with_capacity(count)
+        let mut at_triangle: List<u32> = List::empty()
+        let mut at_bend: List<u32> = List::empty()
+        let mut near: List<u32> = List::empty()
+        for i in 0..count {
+            let ts = at_triangles.get(i) else break
+            let bs = at_bends.get(i) else break
+            let ns = neighbours.get(i) else break
+            spans.push(Span { triangles: at_triangle.len as u32, triangle_count: ts.len as u32, bends: at_bend.len as u32, bend_count: bs.len as u32, near: near.len as u32, near_count: ns.len as u32 })
+            for t in ts { at_triangle.push(t as u32) }
+            for b in bs { at_bend.push(b as u32) }
+            for n in ns { near.push(n as u32) }
+        }
+        Cloth { positions, velocities, last_velocities, material, anchors, anchor_moved, masses, triangles, bends, spans, at_triangle, at_bend, near, tethers, colours, colour_of, inertial: List::empty(), was: List::empty(), touches: List::empty(), colliders: List::empty() }
     }
 
     /// Holds vertex `i` where it is: nothing moves it from then on but `move_anchor`.
@@ -271,7 +401,7 @@ impl Cloth {
     /// Keeps vertex `i` no further than `length` metres from vertex `root` (`Tether`).
     pub fn tether(&mut self, i: usize, root: usize, length: f32) {
         let t = self.tethers.get_mut(i) else return
-        *t = Tether { root, length }
+        *t = Tether { root: root as u32, length }
     }
 
     /// Tethers each vertex that isn't a root (`roots`, one for each vertex) to the root nearest it going along the cloth as it is now, `stretch` times as far as that: 1.05 lets it stretch 5%. A vertex no root can be
@@ -295,8 +425,9 @@ impl Cloth {
                 if d < 0.0 { continue }
                 let r = *(root_of.get(i) else break)
                 let p = *(self.positions.get(i) else break)
-                let near = self.neighbours.get(i) else continue
-                for j in near {
+                let span = *(self.spans.get(i) else continue)
+                for k in 0..span.near_count {
+                    let j = *(self.near.get((span.near + k) as usize) else continue) as usize
                     let q = *(self.positions.get(j) else continue)
                     let through = d + (p - q).length
                     let there = along.get_mut(j) else continue
@@ -317,7 +448,7 @@ impl Cloth {
                 continue
             }
             let r = *(root_of.get(i) else break)
-            *t = Tether { root: r, length: d * stretch }
+            *t = Tether { root: r as u32, length: d * stretch }
         }
     }
 
@@ -328,7 +459,7 @@ impl Cloth {
     }
 
     /// Its vertices in groups no two of which share a triangle or a bend, as a sweep solves them (`colour`).
-    pub fn colours(&self) -> &List<List<usize>> = &self.colours;
+    pub fn colours(&self) -> &List<List<u32>> = &self.colours;
 
     /// What vertex `i` is tethered to, none if nothing.
     pub fn tether_of(&self, i: usize) -> Tether? {
@@ -349,9 +480,17 @@ impl Cloth {
     /// The cloth `dt` seconds on, pulled by `gravity`, lying on `obstacles`: `iterations` sweeps of block descent over the vertices. A surface is held to by the triangle of it nearest each vertex where the step starts.
     /// The surfaces are to have been moved for this step (`Surface::move_to`).
     pub fn step(&mut self, dt: f32, gravity: Vec3, iterations: usize, obstacles: &Obstacles) {
-        let colliders = &obstacles.shapes
         if dt <= 0.0 { return }
+        self.begin(dt, gravity, obstacles)
+        self.sweep(iterations, dt)
+        self.finish(dt)
+    }
+
+    /// What a step works from: where each vertex would go with nothing on it, where it was, what it touches, and where it starts, put there.
+    mod fn begin(&mut self, dt: f32, gravity: Vec3, obstacles: &Obstacles) {
         let count = self.positions.len
+        self.colliders = List::empty()
+        for c in &obstacles.shapes { self.colliders.push(c) }
         // Where each vertex would go with nothing on it, which its mass pulls it to; where it was; and where it starts: on by its velocity, and by as much of gravity's pull as it fell by the step before (VBD's
         // adaptive start). A vertex that hangs starts where it hangs, one that falls where it falls to: a few sweeps from either converge, where from the inertial guess a hanging cloth is left stretched by as far as they
         // don't get.
@@ -385,35 +524,43 @@ impl Cloth {
             let touch = *t else continue
             if touch.normal.dot(tied.normal) < 0.0 { *t = none }
         }
+        self.inertial = inertial
+        self.was = was
+        self.touches = touches
         for i in 0..count {
             let y = start.get(i) else break
             let x = self.positions.get_mut(i) else break
             *x = *y
-            self.keep_tethered(i)
-            self.keep_out(i, colliders, &touches)
-            self.keep_within(i)
         }
-        // A group at a time, as the GPU solves them: within one, the order doesn't matter.
+        for i in 0..count {
+            let x = kept(self, i as u32, *(self.positions.get(i) else break))
+            let p = self.positions.get_mut(i) else break
+            *p = x
+        }
+    }
+
+    /// `iterations` sweeps of block descent over a step of `dt`, a group of vertices at a time (`colours`), as the GPU solves them (`GpuCloth::sweep`): within a group, the order doesn't matter.
+    mod fn sweep(&mut self, iterations: usize, dt: f32) {
+        let material = self.material
         for _ in 0..iterations {
             for c in 0..self.colours.len {
                 for k in 0..(self.colours.get(c) else break).len {
                     let i = *((self.colours.get(c) else break).get(k) else break)
-                    if self.pinned_to(i) { continue }
-                    let (force, hessian) = self.vertex_force(i, &inertial, &was, dt, colliders, &touches)
-                    if hessian.determinant().abs() <= LEAST_DETERMINANT { continue }
-                    let inverse = hessian.inverse() else continue
-                    let x = self.positions.get_mut(i) else break
-                    *x = *x + inverse * force
-                    self.keep_tethered(i)
-                    self.keep_out(i, colliders, &touches)
-                    self.keep_within(i)
+                    let x = solved(self, i, material, dt)
+                    let p = self.positions.get_mut(i as usize) else break
+                    *p = x
                 }
             }
         }
+    }
+
+    /// The end of a step of `dt`: each vertex's velocity from how far it went, damped, and slowed by friction against what it lies on.
+    mod fn finish(&mut self, dt: f32) {
+        let count = self.positions.len
         let keep = (1.0 - self.material.damping * dt).clamp(0.0, 1.0)
         for i in 0..count {
             let x = self.positions.get(i) else break
-            let before = was.get(i) else break
+            let before = self.was.get(i) else break
             let v = self.velocities.get_mut(i) else break
             let last = self.last_velocities.get_mut(i) else break
             *last = *v
@@ -426,8 +573,8 @@ impl Cloth {
             let x = *(self.positions.get(i) else break)
             let m = *(self.masses.get(i) else break)
             let mut v = *(self.velocities.get(i) else break)
-            for c in colliders { v = rub(v, x, vec3(0.0, 0.0, 0.0), c, &self.material, m, dt) }
-            let touch = touches.get(i)
+            for c in &self.colliders { v = rub(v, x, vec3(0.0, 0.0, 0.0), c, &self.material, m, dt) }
+            let touch = self.touches.get(i)
             if touch {
                 let t = *touch
                 if t { v = rub(v, x, t.moved / dt, Collider::Plane { point: t.point, normal: t.normal }, &self.material, m, dt) }
@@ -449,150 +596,34 @@ impl Cloth {
         tied.target
     }
 
-    /// Puts vertex `i` back on the surface of what `colliders` are, if it has gone into one: the contact pushes it within the cloth's thickness of a surface, and this is what keeps it from ever being inside.
-    fn keep_out(&mut self, i: usize, colliders: &List<Collider>, touches: &List<Touch?>) {
-        let x = self.positions.get_mut(i) else return
-        for c in colliders {
-            let found = into(*x, c, 0.0)
-            if found[0] > 0.0 { *x = *x + found[1] * found[0] }
-        }
-        let touch = touches.get(i) else return
-        let t = *touch else return
-        let found = into(*x, Collider::Plane { point: t.point, normal: t.normal }, 0.0)
-        if found[0] > 0.0 { *x = *x + found[1] * found[0] }
-    }
-
-    /// Puts vertex `i` back within its anchor's limit, if it has gone past it.
+    /// Puts vertex `i` back within its anchor's limit, if it has gone past it (`within`).
     mod fn keep_within(&mut self, i: usize) {
+        let x = *(self.positions.get(i) else return)
         let tied = self.anchor_of(i) else return
-        let x = self.positions.get_mut(i) else return
-        let off = *x - tied.target
-        let length = off.length
-        if length > tied.limit { *x = tied.target + (if length > 0.0 { off / length } else { vec3(0.0, 0.0, 0.0) }) * tied.limit }
-        let back = tied.backstop else return
-        if tied.radius > 0.0 {
-            // The sphere touches where the plane would, inside it.
-            let centre = tied.target - tied.normal * (back + tied.radius)
-            let from = *x - centre
-            let d = from.length
-            if d < tied.radius { *x = centre + (if d > 0.0 { from / d } else { tied.normal }) * tied.radius }
-            return
-        }
-        let inward = (*x - tied.target).dot(tied.normal)
-        if inward < -back { *x = *x + tied.normal * (-back - inward) }
+        let p = self.positions.get_mut(i) else return
+        *p = within(tied, x)
     }
 
-    /// Puts vertex `i` back within its tether's length of its root, where the root is now (`Tether`).
+    /// Puts vertex `i` back within its tether's length of its root, where the root is now (`tethered`).
     mod fn keep_tethered(&mut self, i: usize) {
-        let held = self.tethers.get(i) else return
-        let tether = *held else return
-        let root = *(self.positions.get(tether.root) else return)
-        let x = self.positions.get_mut(i) else return
-        let off = *x - root
-        let d = off.length
-        if d > tether.length { *x = root + off * (tether.length / d) }
+        let x = *(self.positions.get(i) else return)
+        let moved = tethered(self, i as u32, x)
+        let p = self.positions.get_mut(i) else return
+        *p = moved
     }
 
-    /// The force on vertex `i` where the cloth is now, and the Hessian of the energy at it, when its mass pulls it to `inertial` over a step of `dt`: what a block descent moves it by.
-    mod fn vertex_force(&self, i: usize, inertial: &List<Vec3>, was: &List<Vec3>, dt: f32, colliders: &List<Collider>, touches: &List<Touch?>) -> (Vec3, Mat3) {
-        let one: Mat3 = Matrix::identity()
-        let x = self.positions.get(i) else return (vec3(0.0, 0.0, 0.0), one)
-        let y = inertial.get(i) else return (vec3(0.0, 0.0, 0.0), one)
-        let m = self.masses.get(i) else return (vec3(0.0, 0.0, 0.0), one)
-        let pull = *m / (dt * dt)
-        // The elastic forces first, and their Hessian on its own, which the damping is made from.
-        let mut force = vec3(0.0, 0.0, 0.0)
-        let mut hessian = Mat3::zero()
-        let ts = self.at_triangles.get(i)
-        if ts {
-            for t in ts {
-                let tri = self.triangles.get(t) else continue
-                let (g, h) = self.membrane_at(tri, i)
-                force = force - g
-                hessian = hessian + h
-            }
-        }
-        let bs = self.at_bends.get(i)
-        if bs {
-            for b in bs {
-                let bend = self.bends.get(b) else continue
-                let other = if bend.i == i { bend.j } else { bend.i }
-                let o = self.positions.get(other) else continue
-                let (g, h) = spring(*x, *o, bend.rest, self.material.bend)
-                force = force - g
-                hessian = hessian + h
-            }
-        }
-        let before = was.get(i) else return (force, hessian)
-        let moved = *x - *before
-        let damp = self.material.rayleigh / dt
-        // Damping against how stiff it is (Rayleigh's, as VBD has it), of how it moved against its neighbours: what vibrates in the cloth is slowed, and the cloth falling or swinging as one is not.
-        let near = self.neighbours.get(i)
-        if near && near.len > 0 {
-            let mut theirs = vec3(0.0, 0.0, 0.0)
-            for n in near {
-                let p = self.positions.get(n) else continue
-                let q = was.get(n) else continue
-                theirs = theirs + (*p - *q)
-            }
-            force = force - hessian * (moved - theirs / near.len as f32) * damp
-            hessian = hessian + hessian * damp
-        }
-        // What it is tied to pulls it back from past its slack, and is damped against how it moved against what it is tied to.
-        let tied = self.anchor_of(i)
-        if tied && (*x - tied.target).length > tied.slack {
-            let (g, h) = spring(*x, tied.target, tied.slack, tied.stiffness)
-            let along = self.anchor_moved.get(i) else return (force, hessian)
-            force = force - g - h * (moved - *along) * damp
-            hessian = hessian + h + h * damp
-        }
-        // Its mass, pulling it to where it would go with nothing on it.
-        force = force + (*y - *x) * pull
-        hessian = hessian + one * pull
-        for c in colliders {
-            let (g, h) = contact(*x, c, &self.material)
-            force = force - g
-            hessian = hessian + h
-        }
-        // The surface it touches, as a plane for the step.
-        let touch = touches.get(i)
-        if touch {
-            let t = *touch
-            if t {
-                let (g, h) = contact(*x, Collider::Plane { point: t.point, normal: t.normal }, &self.material)
-                force = force - g
-                hessian = hessian + h
-            }
-        }
-        (force, hessian)
-    }
-
-    /// The gradient of triangle `tri`'s membrane energy at its vertex `i`, and the Hessian block of it there, made positive definite: Saint Venant-Kirchhoff, `rest_area * (μ |G|^2 + λ/2 tr(G)^2)` with `G = (FᵀF - I) / 2`.
-    fn membrane_at(&self, tri: &Triangle, i: usize) -> (Vec3, Mat3) {
-        let zero = (vec3(0.0, 0.0, 0.0), Mat3::zero())
-        let x0 = self.positions.get(tri.a) else return zero
-        let x1 = self.positions.get(tri.b) else return zero
-        let x2 = self.positions.get(tri.c) else return zero
-        let shape = stretched(tri, *x0, *x1, *x2)
-        let mu = self.material.stretch
-        let lambda = self.material.area
-        // S = 2μG + λ tr(G) I, and how vertex i moves F: F b, with b its row of the rest shape's inverse (the first vertex's is minus the other two's).
-        let trace = shape.g00 + shape.g11
-        let s00 = 2.0 * mu * shape.g00 + lambda * trace
-        let s01 = 2.0 * mu * shape.g01
-        let s11 = 2.0 * mu * shape.g11 + lambda * trace
-        let b = if i == tri.b { vec2(tri.r00, tri.r01) } else if i == tri.c { vec2(tri.r10, tri.r11) } else { vec2(-(tri.r00 + tri.r10), -(tri.r01 + tri.r11)) }
-        // The gradient, rest_area P b with P = F S.
-        let p0 = shape.c0 * s00 + shape.c1 * s01
-        let p1 = shape.c0 * s01 + shape.c1 * s11
-        let gradient = (p0 * b.x + p1 * b.y) * tri.rest_area
-        // The Hessian block: rest_area ((bᵀ S b) I + (μ + λ) f fᵀ + μ |b|² F Fᵀ), with f = F b. The first is negative where the triangle is squashed, and is left out there.
-        let f = shape.c0 * b.x + shape.c1 * b.y
-        let along = b.x * (s00 * b.x + s01 * b.y) + b.y * (s01 * b.x + s11 * b.y)
-        let one: Mat3 = Matrix::identity()
-        let reach = b.x * b.x + b.y * b.y
-        let hessian = (one * along.max(0.0) + Mat3::outer(f, f) * (mu + lambda) + (Mat3::outer(shape.c0, shape.c0) + Mat3::outer(shape.c1, shape.c1)) * (mu * reach)) * tri.rest_area
-        return (gradient, hessian)
+    /// The force on vertex `i` where the cloth is now, and the Hessian of the energy at it, when its mass pulls it to `inertial` over a step of `dt` from where it `was`, lying on `colliders` and touching `touches`: what a
+    /// block descent moves it by (`force_at`, with what a step works from given).
+    mod fn vertex_force(&mut self, i: usize, inertial: &List<Vec3>, was: &List<Vec3>, dt: f32, colliders: &List<Collider>, touches: &List<Touch?>) -> (Vec3, Mat3) {
+        self.inertial = List::empty()
+        for p in inertial { self.inertial.push(p) }
+        self.was = List::empty()
+        for p in was { self.was.push(p) }
+        self.colliders = List::empty()
+        for c in colliders { self.colliders.push(c) }
+        self.touches = List::empty()
+        for t in touches { self.touches.push(t) }
+        force_at(self, i as u32, self.material, dt)
     }
 
     /// The incremental potential where the cloth is now, when its mass pulls it to `inertial` over a step of `dt`: what a step makes least, and what each sweep of it should bring down.
@@ -614,16 +645,16 @@ impl Cloth {
             }
         }
         for tri in &self.triangles {
-            let x0 = self.positions.get(tri.a) else continue
-            let x1 = self.positions.get(tri.b) else continue
-            let x2 = self.positions.get(tri.c) else continue
+            let x0 = self.positions.get(tri.a as usize) else continue
+            let x1 = self.positions.get(tri.b as usize) else continue
+            let x2 = self.positions.get(tri.c as usize) else continue
             let shape = stretched(&tri, *x0, *x1, *x2)
             let trace = shape.g00 + shape.g11
             total += tri.rest_area * (self.material.stretch * (shape.g00 * shape.g00 + 2.0 * shape.g01 * shape.g01 + shape.g11 * shape.g11) + 0.5 * self.material.area * trace * trace)
         }
         for bend in &self.bends {
-            let x = self.positions.get(bend.i) else continue
-            let y = self.positions.get(bend.j) else continue
+            let x = self.positions.get(bend.i as usize) else continue
+            let y = self.positions.get(bend.j as usize) else continue
             let off = (*x - *y).length - bend.rest
             total += 0.5 * self.material.bend * off * off
         }
@@ -633,16 +664,16 @@ impl Cloth {
 
 /// How a triangle is stretched: the columns of `F` (where its rest frame's two axes have gone) and its Green strain `G = (FᵀF - I) / 2`, which is symmetric.
 @Copy
-struct Stretch {
-    c0: Vec3,
-    c1: Vec3,
-    g00: f32,
-    g01: f32,
-    g11: f32,
+mod struct Stretch {
+    mod c0: Vec3,
+    mod c1: Vec3,
+    mod g00: f32,
+    mod g01: f32,
+    mod g11: f32,
 }
 
 /// How `tri` is stretched with its corners at `x0`, `x1` and `x2`.
-fn stretched(tri: &Triangle, x0: Vec3, x1: Vec3, x2: Vec3) -> Stretch {
+mod fn stretched(tri: &Triangle, x0: Vec3, x1: Vec3, x2: Vec3) -> Stretch {
     let e1 = x1 - x0
     let e2 = x2 - x0
     let c0 = e1 * tri.r00 + e2 * tri.r10
@@ -667,14 +698,14 @@ fn triangle_at_rest(positions: &List<Vec3>, three: [usize; 3]) -> Triangle? {
     let d01 = e2.dot(u)
     let d11 = e2.dot(v)
     // Its inverse, upper triangular as it is.
-    Triangle { a: three[0], b: three[1], c: three[2], rest_area: 0.5 * doubled, r00: 1.0 / d00, r01: -d01 / (d00 * d11), r10: 0.0, r11: 1.0 / d11 }
+    Triangle { a: three[0] as u32, b: three[1] as u32, c: three[2] as u32, rest_area: 0.5 * doubled, r00: 1.0 / d00, r01: -d01 / (d00 * d11), r10: 0.0, r11: 1.0 / d11 }
 }
 
 /// The key of the edge between vertices `p` and `q` of a mesh of `count`, whichever way round.
 fn edge_key(p: usize, q: usize, count: usize) -> u64 = (p.min(q) as u64) * (count as u64) + (q.max(p)) as u64;
 
 /// The gradient at `x` of a spring of `stiffness` between it and `other`, `rest` long, and its Hessian block there, made positive definite: across the spring it is only stiff while it is stretched.
-fn spring(x: Vec3, other: Vec3, rest: f32, stiffness: f32) -> (Vec3, Mat3) {
+mod fn spring(x: Vec3, other: Vec3, rest: f32, stiffness: f32) -> (Vec3, Mat3) {
     let d = x - other
     let length = d.length
     if length < 0.0000001 { return (vec3(0.0, 0.0, 0.0), Mat3::zero()) }
@@ -686,7 +717,7 @@ fn spring(x: Vec3, other: Vec3, rest: f32, stiffness: f32) -> (Vec3, Mat3) {
 }
 
 /// How far `x` is into `collider`, counting the cloth's `thickness`, and which way is out: 0 or less if it isn't.
-fn into(x: Vec3, collider: Collider, thickness: f32) -> (f32, Vec3) {
+mod fn into(x: Vec3, collider: Collider, thickness: f32) -> (f32, Vec3) {
     match collider {
         Collider::Plane { point, normal } => (thickness - (x - point).dot(normal), normal),
         Collider::Sphere { centre, radius } => {
@@ -701,7 +732,7 @@ fn into(x: Vec3, collider: Collider, thickness: f32) -> (f32, Vec3) {
 fn depth(x: Vec3, collider: Collider, thickness: f32) -> f32 = into(x, collider, thickness)[0];
 
 /// The gradient at `x` of `collider`'s contact, `material.contact / 2` times the square of how far it is into the cloth's thickness of it, and its Hessian block: none when it isn't in. Friction is no part of it (`rub`).
-fn contact(x: Vec3, collider: Collider, material: &Material) -> (Vec3, Mat3) {
+mod fn contact(x: Vec3, collider: Collider, material: &Material) -> (Vec3, Mat3) {
     let found = into(x, collider, material.thickness)
     let d = found[0]
     let out = found[1]
@@ -761,16 +792,16 @@ fn touching(surfaces: &List<Surface>, start: &List<Vec3>, was: &List<Vec3>, thic
 
 /// The vertices, each of whose `neighbours` it shares a triangle with, and `bends` across an edge, put in groups no two of which are either: greedily, the vertices with the most of them first, each in the first group none of
 /// them is in. A cloth of quads split in two needs about eight.
-mod fn colour(neighbours: &List<List<usize>>, bends: &List<Bend>) -> List<List<usize>> {
+mod fn colour(neighbours: &List<List<usize>>, bends: &List<Bend>) -> List<List<u32>> {
     let count = neighbours.len
     // Each vertex's bend partners, beside its neighbours.
     let mut across: List<List<usize>> = List::with_capacity(count)
     for _ in 0..count { across.push(List::empty()) }
     for b in bends {
-        let at = across.get_mut(b.i) else continue
-        at.push(b.j)
-        let at = across.get_mut(b.j) else continue
-        at.push(b.i)
+        let at = across.get_mut(b.i as usize) else continue
+        at.push(b.j as usize)
+        let at = across.get_mut(b.j as usize) else continue
+        at.push(b.i as usize)
     }
     // Most connected first: a sort by how many, counted down.
     let mut most: usize = 0
@@ -789,7 +820,7 @@ mod fn colour(neighbours: &List<List<usize>>, bends: &List<Bend>) -> List<List<u
     }
     let mut of: List<i32> = List::with_capacity(count)
     for _ in 0..count { of.push(-1) }
-    let mut groups: List<List<usize>> = List::empty()
+    let mut groups: List<List<u32>> = List::empty()
     for i in &order {
         // The groups its neighbours and partners are in already.
         let mut taken: List<bool> = List::empty()
@@ -807,7 +838,7 @@ mod fn colour(neighbours: &List<List<usize>>, bends: &List<Bend>) -> List<List<u
         while g < taken.len && *(taken.get(g) else break) { g += 1 }
         if g == groups.len { groups.push(List::empty()) }
         let group = groups.get_mut(g) else continue
-        group.push(i)
+        group.push(i as u32)
         let o = of.get_mut(i) else continue
         *o = g as i32
     }

@@ -1,5 +1,5 @@
 //! Clothes on a character (`docs/cloth.md`). A `Garment` is plain arrays: where its vertices rest, its triangles, and the joints that hold each vertex and how much, as a skinned mesh has them. Nothing here
-//! knows the renderer, a file's format or the physics: a body is the triangles of its skin (`Body`), and a garment is drawn as one more skinned mesh of the character.
+//! knows the renderer, a file's format or the physics, but for its sweeps on the GPU (`gpu.som`, through `libs/wgpu`): a body is the triangles of its skin (`Body`), and a garment is drawn as one more skinned mesh of the character.
 //!
 //! ```
 //! let shirt = cloth::Garment::cut(&body, &human::shirt(&skeleton, &joints), 0.6, 0.01)

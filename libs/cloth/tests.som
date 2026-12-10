@@ -673,7 +673,7 @@ fn a_cloths_vertices_are_coloured_so_none_of_a_colour_shares_a_triangle_or_a_ben
     let colours = cloth.colours()
     for g in 0..colours.len {
         for i in colours.get(g) else @fail("no group") {
-            let at = group.get_mut(i) else @fail("no vertex {i}")
+            let at = group.get_mut(i as usize) else @fail("no vertex {i}")
             assert(*at < 0, "{i} in two groups")
             *at = g as i32
         }
@@ -709,4 +709,43 @@ fn a_vertex_held_to_the_body_stays_within_its_limit_whatever_a_collider_pushes_i
     cloth.step(1.0 / 60.0, vec3(0.0, -9.81, 0.0), 10, &wall)
     let held = *(cloth.positions.get(12) else @fail("no vertex"))
     assert((held - target).length <= 0.05 + 0.00001, "within its limit: {(held - target).length}")
+}
+
+// The GPU's sweeps (`gpu.som`), against the CPU's.
+
+/// How far apart two cloths' vertices are at most.
+fn furthest_apart(a: &Cloth, b: &Cloth) -> f32 {
+    let mut most: f32 = 0.0
+    for i in 0..a.positions.len {
+        let p = a.positions.get(i) else break
+        let q = b.positions.get(i) else break
+        most = most.max((*p - *q).length)
+    }
+    most
+}
+
+@test
+fn a_cloth_swept_on_the_gpu_goes_where_it_does_on_the_cpu() {
+    // A sheet held by its top corners, falling onto a ball and a floor, pulled out of shape first: every term has something to say.
+    let mut gpu = wgpu::Gpu::headless()
+    let mut on_cpu = hanging()
+    let mut on_gpu = hanging()
+    for cloth in [&mut on_cpu, &mut on_gpu] {
+        cloth.pin(0)
+        cloth.pin(8)
+        let target = *(cloth.positions.get(40) else @fail("no vertex"))
+        cloth.anchor(40, Anchor { target, slack: 0.01, stiffness: 2000.0, limit: 0.05, normal: vec3(0.0, 0.0, 1.0), backstop: 0.0, radius: 0.0 })
+    }
+    let mut on = GpuCloth::new(&mut gpu, &on_cpu)
+    let mut shapes: List<Collider> = List::empty()
+    shapes.push(Collider::Sphere { centre: vec3(0.5, 0.3, 0.0), radius: 0.2 })
+    shapes.push(Collider::Plane { point: vec3(0.0, -0.5, 0.0), normal: vec3(0.0, 1.0, 0.0) })
+    let obstacles = Obstacles { shapes, surfaces: List::empty() }
+    for s in 0..30 {
+        on_cpu.step(1.0 / 60.0, vec3(0.0, -9.81, 0.0), 10, &obstacles)
+        on_gpu.step_on(&mut gpu, &mut on, 1.0 / 60.0, vec3(0.0, -9.81, 0.0), 10, &obstacles)
+        let apart = furthest_apart(&on_cpu, &on_gpu)
+        // The same code, so the same cloth, but for how the GPU rounds.
+        assert(apart < 0.00001, "step {s}: {apart} apart")
+    }
 }

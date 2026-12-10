@@ -1182,6 +1182,15 @@ False errors (safe, but rejected):
   function taking a `string`) was "C can't take a `string`", twice. `Share::share(&path)` compiled. Nothing in the call is C's.
 - [ ] (Seen again, above:) a text's value can't hold a text: `"{if dual { "dual" } else { "linear" }}"` gave three errors.
 
+- [ ] **A buffer item can't hold a `usize`.** It is 8 bytes on the CPU and the GPU has no 8-byte integers, and buffers are copied byte for byte,
+  so the cloth's `Triangle`, `Bend`, `Tether` and adjacency hold `u32` indices. `upload`, `write` and `read` could repack a type holding `usize`s
+  as `u32`s (failing on one that doesn't fit), so the same struct serves both sides; per-frame buffers of `f32`s wouldn't pay for it.
+- [ ] **A kernel can't capture a struct of buffers that also holds a number.** A struct all of buffers is bound as buffers (`is_handle`); one with a
+  `u32` beside them is captured by reference and refused (`a shader can't capture sheet, a Sheets, which doesn't copy`). It could bind its
+  buffers and send its numbers as uniforms. `libs/cloth/gpu.som` keeps its collider count in a one-item buffer.
+- [ ] **An array has `slice(len)`, a list `as_slice()`**: `[n].as_slice()` doesn't exist, and what `slice` on an array takes isn't obvious. One name for
+  the whole of it, on both.
+
 ### Standard library
 
 - [ ] **`f32::signum`** is missing.
