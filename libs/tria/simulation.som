@@ -347,12 +347,6 @@ impl Simulation {
             if (d.height - height).abs() < 0.0001 && (d.blend - blend).abs() < 0.0001 { return none }
             let stature = human::Stature::of_points(&d.modelled_points) else return none
             let factors = human::factors(&d.modelled, &d.joints, &stature, height, blend)
-            println("resize: stature {stature.floor} to {stature.top}, height {height}, blend {blend}")
-            for n in 0..d.modelled.count {
-                let f = factors.get(n) else break
-                let name = d.modelled.names.get(n) else break
-                if (*f - height / stature.height).abs() > 0.0001 { println("  {name}: {f}") }
-            }
             let to = human::stretched(&d.modelled, &d.joints, &stature, &factors)
             self.reshape(i, &to, height, blend)
             return to
