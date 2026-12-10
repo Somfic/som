@@ -4,9 +4,11 @@
 //! - `obj`: Wavefront OBJ, its points, faces and normals, and the `.mtl` file of its materials.
 //! - `gltf`: glTF 2.0, a `.gltf` and its files or one `.glb`: meshes, materials with their
 //!   extensions, textures, nodes, cameras and lights.
+//! - `simplify`: fewer triangles for a mesh, keeping its shape, each vertex one the mesh had.
 //!
 //! ```
 //! use model::gltf
+use model::simplify
 //! let helmet = gltf::Gltf::load("helmet.glb")?
 //! ```
 

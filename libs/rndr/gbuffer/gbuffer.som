@@ -366,75 +366,11 @@ pub struct SkinnedDraw {
     pub dual: u32,
 }
 
-/// The product of two quaternions (x, y, z, w).
-fn quat_times(a: Vec4, b: Vec4) -> Vec4 = vec4(
-    a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
-    a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
-    a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
-    a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z,
-);
+/// `anim::blend_dual`: the joints that hold a corner blended as dual quaternions.
+pub fn blend_dual(a: Mat4, wa: f32, b: Mat4, wb: f32, c: Mat4, wc: f32, d: Mat4, wd: f32) -> Mat4 = anim::blend_dual(a, wa, b, wb, c, wc, d, wd);
 
-/// The turn of the matrix whose columns, of length 1, are `x`, `y` and `z`, as a quaternion (x, y, z, w).
-fn quat_of_axes(x: Vec3, y: Vec3, z: Vec3) -> Vec4 {
-    let trace = x.x + y.y + z.z
-    if trace > 0.0 {
-        let s = (trace + 1.0).sqrt() * 2.0
-        return vec4((y.z - z.y) / s, (z.x - x.z) / s, (x.y - y.x) / s, 0.25 * s)
-    }
-    if x.x > y.y && x.x > z.z {
-        let s = (1.0 + x.x - y.y - z.z).sqrt() * 2.0
-        return vec4(0.25 * s, (y.x + x.y) / s, (z.x + x.z) / s, (y.z - z.y) / s)
-    }
-    if y.y > z.z {
-        let s = (1.0 + y.y - x.x - z.z).sqrt() * 2.0
-        return vec4((y.x + x.y) / s, 0.25 * s, (z.y + y.z) / s, (z.x - x.z) / s)
-    }
-    let s = (1.0 + z.z - x.x - y.y).sqrt() * 2.0
-    vec4((z.x + x.z) / s, (z.y + y.z) / s, 0.25 * s, (x.y - y.x) / s)
-}
-
-/// What `m` turns by, as a quaternion (x, y, z, w), and its size: its columns' length, which a joint's matrix has the same all round.
-fn turn_and_size(m: Mat4) -> (Vec4, f32) {
-    let x = (m * vec4(1.0, 0.0, 0.0, 0.0)).xyz
-    let y = (m * vec4(0.0, 1.0, 0.0, 0.0)).xyz
-    let z = (m * vec4(0.0, 0.0, 1.0, 0.0)).xyz
-    let size = x.length.max(0.00001)
-    (quat_of_axes(x / size, y / size, z / size), size)
-}
-
-/// The matrices `a` to `d`, each by its weight (`wa` to `wd`, adding up to 1), blended as dual quaternions: each joint's turn and where it puts the origin are blended and made one rigid movement again, and its size alone as a number. A turn
-/// of 180 degrees about a bone, blended half and half with none, comes out as one of 90 as it should, where blending the matrices, which is what `blend_linear` does, brings a vertex on that bone's axis's skin to its axis: the thinning of a twisted forearm.
-/// The joints are of one size and turn and move without shearing, as a skeleton's do.
-pub fn blend_dual(a: Mat4, wa: f32, b: Mat4, wb: f32, c: Mat4, wc: f32, d: Mat4, wd: f32) -> Mat4 {
-    let (qa, sa) = turn_and_size(a)
-    let (qb, sb) = turn_and_size(b)
-    let (qc, sc) = turn_and_size(c)
-    let (qd, sd) = turn_and_size(d)
-    // Each joint's dual part: half of where it puts the origin, as a quaternion with no turn, times its turn.
-    let da = quat_times(vec4((a * vec4(0.0, 0.0, 0.0, 1.0)).x * 0.5, (a * vec4(0.0, 0.0, 0.0, 1.0)).y * 0.5, (a * vec4(0.0, 0.0, 0.0, 1.0)).z * 0.5, 0.0), qa)
-    let db = quat_times(vec4((b * vec4(0.0, 0.0, 0.0, 1.0)).x * 0.5, (b * vec4(0.0, 0.0, 0.0, 1.0)).y * 0.5, (b * vec4(0.0, 0.0, 0.0, 1.0)).z * 0.5, 0.0), qb)
-    let dc = quat_times(vec4((c * vec4(0.0, 0.0, 0.0, 1.0)).x * 0.5, (c * vec4(0.0, 0.0, 0.0, 1.0)).y * 0.5, (c * vec4(0.0, 0.0, 0.0, 1.0)).z * 0.5, 0.0), qc)
-    let dd = quat_times(vec4((d * vec4(0.0, 0.0, 0.0, 1.0)).x * 0.5, (d * vec4(0.0, 0.0, 0.0, 1.0)).y * 0.5, (d * vec4(0.0, 0.0, 0.0, 1.0)).z * 0.5, 0.0), qd)
-    // A quaternion and its negative are the same turn: each is taken the way round that is nearer the first's, which is what the blend goes toward.
-    let nb = if qb.dot(qa) < 0.0 { -1.0 } else { 1.0 }
-    let nc = if qc.dot(qa) < 0.0 { -1.0 } else { 1.0 }
-    let nd = if qd.dot(qa) < 0.0 { -1.0 } else { 1.0 }
-    let real = qa * wa + qb * (wb * nb) + qc * (wc * nc) + qd * (wd * nd)
-    let dual = da * wa + db * (wb * nb) + dc * (wc * nc) + dd * (wd * nd)
-    let length = real.length.max(0.00001)
-    let r = real / length
-    let e = dual / length
-    let size = sa * wa + sb * wb + sc * wc + sd * wd
-    // Where it puts the origin: twice the dual part times the conjugate of the turn.
-    let t = quat_times(e, vec4(-r.x, -r.y, -r.z, r.w)) * 2.0
-    let x = vec4(1.0 - 2.0 * (r.y * r.y + r.z * r.z), 2.0 * (r.x * r.y + r.z * r.w), 2.0 * (r.x * r.z - r.y * r.w), 0.0) * size
-    let y = vec4(2.0 * (r.x * r.y - r.z * r.w), 1.0 - 2.0 * (r.x * r.x + r.z * r.z), 2.0 * (r.y * r.z + r.x * r.w), 0.0) * size
-    let z = vec4(2.0 * (r.x * r.z + r.y * r.w), 2.0 * (r.y * r.z - r.x * r.w), 1.0 - 2.0 * (r.x * r.x + r.y * r.y), 0.0) * size
-    mat4(x, y, z, vec4(t.x, t.y, t.z, 1.0))
-}
-
-/// The matrices `a` to `d`, each by its weight, added: the plain way to blend what moves a vertex, which a joint turning by a half turn about its own axis folds the skin in on.
-pub fn blend_linear(a: Mat4, wa: f32, b: Mat4, wb: f32, c: Mat4, wc: f32, d: Mat4, wd: f32) -> Mat4 = a * wa + b * wb + c * wc + d * wd;
+/// `anim::blend_linear`: the joints that hold a corner added.
+pub fn blend_linear(a: Mat4, wa: f32, b: Mat4, wb: f32, c: Mat4, wc: f32, d: Mat4, wd: f32) -> Mat4 = anim::blend_linear(a, wa, b, wb, c, wc, d, wd);
 
 /// The matrix a corner is moved by: each of the four joints that hold it, by its weight (a byte of `weights`, the bytes adding up to 255), put through where the
 /// character is. `palette` is the joints' matrices, and the joint numbers are in `joints`, a byte each. `dual` 1 blends them as dual quaternions, which keeps a twisted limb round, and 0 adds the matrices.
@@ -699,6 +635,7 @@ impl Rasteriser {
             let instance = character.matrix()
             let before_instance = character.before_matrix()
             for i in 0..character.meshes.len {
+                if !character.shows(i) { continue }
                 let mesh = character.meshes.get(i) else continue
                 let skin = character.skins.get(i) else continue
                 self.skinned.draw_to(gpu, image, mesh, SkinnedDraw { draw: Draw::of(skin, view), instance, before_instance, joints: character.rig.skeleton.count as u32, palette: gpu::Buffer { id: character.palette.id, len: character.palette.len }, dual: if character.dual { 1 } else { 0 } })

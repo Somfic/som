@@ -266,7 +266,7 @@ fn waistband(slack: f32, limit: f32) -> Cloth {
     for i in 0..9 {
         let p = cloth.positions.get(i) else break
         let target = *p
-        cloth.anchor(i, Anchor { target, slack, stiffness: 2000.0, limit })
+        cloth.anchor(i, Anchor { target, slack, stiffness: 2000.0, limit, normal: vec3(0.0, 0.0, 0.0), backstop: none })
     }
     cloth
 }
@@ -438,4 +438,101 @@ fn a_floor_of_triangles_that_slides_drags_the_cloth_along_by_its_friction() {
     let middle = cloth.positions.get(40) else @fail("no vertex")
     assert(middle.x > 0.7, "dragged along with it: {middle.x}")
     assert(middle.y > 0.0 && middle.y < 0.01, "and still on it: {middle.y}")
+}
+
+// A garment worn (`worn.som`).
+
+/// A garment hanging in the xy plane, half a metre square, 5 vertices a side, all of it held by joint 0, its top row at y = 1.
+fn apron() -> Garment {
+    let made = sheet(5, 0.5, vec3(0.0, 1.0, 0.0), vec3(1.0, 0.0, 0.0), vec3(0.0, -1.0, 0.0))
+    let mut normals: List<Vec3> = List::empty()
+    let mut joints: List<[u32; 4]> = List::empty()
+    let mut weights: List<Vec4> = List::empty()
+    for _ in 0..made[0].len {
+        normals.push(vec3(0.0, 0.0, 1.0))
+        joints.push([0, 0, 0, 0])
+        weights.push(vec4(1.0, 0.0, 0.0, 0.0))
+    }
+    Garment { positions: made[0], normals, indices: made[1], joints, weights }
+}
+
+/// Joint 0 moved by `by`.
+fn moved_by(by: Vec3) -> List<Mat4> {
+    let mut palette: List<Mat4> = List::empty()
+    palette.push(Mat4::translation(by))
+    palette
+}
+
+/// The apron worn as it is, every vertex kept: its top row pinned, the rest `loose` metres loose.
+fn worn_apron(loose: f32) -> Worn {
+    let garment = apron()
+    let mut kept: List<usize> = List::empty()
+    let mut looseness: List<f32> = List::empty()
+    for i in 0..garment.vertices {
+        kept.push(i)
+        looseness.push(if i < 5 { 0.0 } else { loose })
+    }
+    let mut indices: List<u32> = List::empty()
+    for i in &garment.indices { indices.push(i) }
+    Worn::new(&garment, &moved_by(vec3(0.0, 0.0, 0.0)), kept, indices, &looseness, Material::cotton())
+}
+
+@test
+fn a_garment_worn_is_drawn_where_the_body_carries_it_at_first() {
+    let worn = worn_apron(0.05)
+    let (drawn, _) = worn.drawn()
+    let carried = carried_by(&apron(), &moved_by(vec3(0.0, 0.0, 0.0)), true)
+    for i in 0..drawn.len {
+        let d = drawn.get(i) else @fail("no vertex")
+        let c = carried.get(i) else @fail("no vertex")
+        assert((*d - *c).length < 0.00001, "vertex {i} drawn where it is: {(*d - *c).length}")
+    }
+}
+
+@test
+fn a_garment_worn_goes_with_the_body_its_pinned_row_exactly_and_the_rest_within_their_looseness() {
+    let garment = apron()
+    let mut worn = worn_apron(0.05)
+    // The body goes half a metre along x over half a second, and stops.
+    for s in 0..60 {
+        let palette = moved_by(vec3(0.5 * (s as f32 / 30.0).min(1.0), 0.0, 0.0))
+        worn.step(&garment, &palette, 1.0 / 60.0, vec3(0.0, -9.81, 0.0), 10, &Obstacles::nothing())
+        let carried = carried_by(&garment, &palette, true)
+        for i in 0..worn.cloth.vertices {
+            let p = worn.cloth.positions.get(i) else @fail("no vertex")
+            let c = carried.get(i) else @fail("no vertex")
+            let off = (*p - *c).length
+            if i < 5 { assert(off < 0.00001, "step {s}: the pinned row is carried exactly: {off}") }
+            else { assert(off <= 0.05 + 0.00001, "step {s}: vertex {i} within its looseness: {off}") }
+        }
+    }
+}
+
+@test
+fn a_garment_placed_is_where_the_body_is_and_still() {
+    let garment = apron()
+    let mut worn = worn_apron(0.05)
+    worn.place(&garment, &moved_by(vec3(3.0, 0.0, 0.0)))
+    let p = worn.cloth.positions.get(12) else @fail("no vertex")
+    assert((*p - vec3(3.25, 0.75, 0.0)).length < 0.00001, "moved with it: {p.x} {p.y}")
+    for v in &worn.cloth.velocities { assert(v.length == 0.0, "still") }
+    // A step from there doesn't take the jump for a motion: the middle hardly moves.
+    worn.step(&garment, &moved_by(vec3(3.0, 0.0, 0.0)), 1.0 / 60.0, vec3(0.0, -9.81, 0.0), 10, &Obstacles::nothing())
+    let after = worn.cloth.positions.get(12) else @fail("no vertex")
+    assert((*after - vec3(3.25, 0.75, 0.0)).length < 0.01, "it stays near: {(*after - vec3(3.25, 0.75, 0.0)).length}")
+}
+
+@test
+fn a_garment_worn_never_goes_further_into_the_body_than_its_backstop_however_hard_it_is_pushed() {
+    // The apron faces +z, the body behind it: pushed at three times gravity into the body, its 5 cm of looseness would let it in, and its backstop of a centimetre doesn't.
+    let garment = apron()
+    let mut worn = worn_apron(0.05)
+    worn.backstop = 0.01
+    worn.place(&garment, &moved_by(vec3(0.0, 0.0, 0.0)))
+    for _ in 0..60 {
+        worn.step(&garment, &moved_by(vec3(0.0, 0.0, 0.0)), 1.0 / 60.0, vec3(0.0, 0.0, -30.0), 10, &Obstacles::nothing())
+        for p in &worn.cloth.positions { assert(p.z >= -0.01 - 0.00001, "into the body past its backstop: {p.z}") }
+    }
+    let middle = worn.cloth.positions.get(12) else @fail("no vertex")
+    assert(middle.z < -0.009, "and pressed right up to it: {middle.z}")
 }

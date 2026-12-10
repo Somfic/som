@@ -91,12 +91,15 @@ struct Bend {
 /// Where a vertex is tied to, and how loosely: inside `slack` metres of `target` it is free, past that a spring of `stiffness` newtons a metre pulls it back, and it is never let past `limit` metres, whatever pulls it (put back
 /// there after every move). A waistband held to the hips: room to shift, and the trousers never fall off. `target` is usually a point of the body, moved to where the body is each step (`move_anchor`). A limit of 0 is a pin.
 /// The stiffness wants to be near the cloth's own (its `stretch`): a block descent moves each vertex by what its own forces say, and a spring much softer than the cloth around it holds the cloth up only after many sweeps.
+/// A `backstop` keeps it from going further in than that many metres along `normal` from its target, whatever pulls it: a garment tied to a skin never inside the body, however hard it is shoved.
 @Copy
 pub struct Anchor {
     pub target: Vec3,
     pub slack: f32,
     pub stiffness: f32,
     pub limit: f32,
+    pub normal: Vec3,
+    pub backstop: f32?,
 }
 
 /// A piece of cloth: where each vertex is and how fast it goes, what each is tied to (`anchor`, `pin`), and what it is made of.
@@ -199,7 +202,7 @@ impl Cloth {
     pub fn pin(&mut self, i: usize) {
         let x = self.positions.get(i) else return
         let target = *x
-        self.anchor(i, Anchor { target, slack: 0.0, stiffness: 0.0, limit: 0.0 })
+        self.anchor(i, Anchor { target, slack: 0.0, stiffness: 0.0, limit: 0.0, normal: vec3(0.0, 0.0, 0.0), backstop: none })
     }
 
     /// Ties vertex `i` as `anchor` says.
@@ -219,6 +222,28 @@ impl Cloth {
         let moved = self.anchor_moved.get_mut(i) else return
         *moved = *moved + (target - tied.target)
         tied.target = target
+        *a = tied
+    }
+
+    /// Forgets how it was moving and how far its anchors went: after it has been put somewhere, as a step taken from there would take the jump for a motion.
+    pub fn forget_motion(&mut self) {
+        for i in 0..self.positions.len {
+            let v = self.velocities.get_mut(i) else break
+            *v = vec3(0.0, 0.0, 0.0)
+            let last = self.last_velocities.get_mut(i) else break
+            *last = vec3(0.0, 0.0, 0.0)
+            let moved = self.anchor_moved.get_mut(i) else break
+            *moved = vec3(0.0, 0.0, 0.0)
+        }
+    }
+
+    /// Moves what vertex `i` is tied to to `target`, and its backstop to `backstop` facing `normal`: a point of a skin, and which way is out of the body there.
+    pub fn move_anchor_facing(&mut self, i: usize, target: Vec3, normal: Vec3, backstop: f32?) {
+        self.move_anchor(i, target)
+        let a = self.anchors.get_mut(i) else return
+        let mut tied = *a else return
+        tied.normal = normal
+        tied.backstop = backstop
         *a = tied
     }
 
@@ -341,6 +366,9 @@ impl Cloth {
         let off = *x - tied.target
         let length = off.length
         if length > tied.limit { *x = tied.target + (if length > 0.0 { off / length } else { vec3(0.0, 0.0, 0.0) }) * tied.limit }
+        let back = tied.backstop else return
+        let inward = (*x - tied.target).dot(tied.normal)
+        if inward < -back { *x = *x + tied.normal * (-back - inward) }
     }
 
     /// The force on vertex `i` where the cloth is now, and the Hessian of the energy at it, when its mass pulls it to `inertial` over a step of `dt`: what a block descent moves it by.
@@ -576,7 +604,7 @@ fn rub(velocity: Vec3, x: Vec3, surface: Vec3, collider: Collider, material: &Ma
     surface + across + slide * (1.0 - most / speed)
 }
 
-/// For each vertex starting a step at `start` from `was`, the nearest point of `surfaces` it could reach this step, within the cloth's `thickness`: as far as the furthest vertex moves, and `REACH_MARGIN` more.
+// For each vertex starting a step at `start` from `was`, the nearest point of `surfaces` it could reach this step, within the cloth's `thickness`: as far as the furthest vertex or corner of a surface moves, and `REACH_MARGIN` more.
 fn touching(surfaces: &List<Surface>, start: &List<Vec3>, was: &List<Vec3>, thickness: f32) -> List<Touch?> {
     let mut furthest: f32 = 0.0
     for i in 0..start.len {
@@ -584,6 +612,8 @@ fn touching(surfaces: &List<Surface>, start: &List<Vec3>, was: &List<Vec3>, thic
         let w = was.get(i) else break
         furthest = furthest.max((*s - *w).length)
     }
+    // And as far as the surfaces moved: a body that jumps a few centimetres a step is still found.
+    for surface in surfaces { furthest = furthest.max(surface.furthest_move()) }
     let reach = thickness + furthest + REACH_MARGIN
     let mut out: List<Touch?> = List::with_capacity(start.len)
     for _ in 0..start.len { out.push(none) }

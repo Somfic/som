@@ -44,6 +44,20 @@ impl Surface {
 
     pub prop triangles: usize = self.indices.len / 3;
 
+    /// How far its corner that moved furthest went this step, in metres.
+    pub fn furthest_move(&self) -> f32 {
+        let mut most: f32 = 0.0
+        for i in 0..self.positions.len {
+            let p = self.positions.get(i) else break
+            let b = self.before.get(i) else break
+            most = most.max((*p - *b).length)
+        }
+        most
+    }
+
+    /// Its triangles, three corners each.
+    pub fn indices(&self) -> &List<u32> = &self.indices;
+
     /// The box round each triangle where it is now.
     fn boxes(&self) -> List<ray::Bounds> {
         let mut out: List<ray::Bounds> = List::with_capacity(self.triangles)

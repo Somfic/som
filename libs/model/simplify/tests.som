@@ -1,0 +1,159 @@
+// `som test libs/model/simplify` runs these: meshes made coarser by folding edges.
+
+/// A square grid `n` vertices a side, 1 across, at height `z`, facing +z: two triangles a square.
+fn grid(n: usize, z: f32, positions: &mut List<Vec3>, indices: &mut List<u32>) {
+    let first = positions.len as u32
+    for row in 0..n { for column in 0..n { positions.push(vec3(column as f32 / (n - 1) as f32, row as f32 / (n - 1) as f32, z)) } }
+    for row in 0..n - 1 {
+        for column in 0..n - 1 {
+            let at = first + (row * n + column) as u32
+            let w = n as u32
+            for i in [at, at + 1, at + w + 1, at, at + w + 1, at + w] { indices.push(i) }
+        }
+    }
+}
+
+/// The corners of triangle `t` of `out`, as the mesh had them.
+fn corners(positions: &List<Vec3>, out: &Simplified, t: usize) -> [Vec3; 3]? {
+    let mut three = [vec3(0.0, 0.0, 0.0); 3]
+    for k in 0..3 {
+        let i = out.indices.get(3 * t + k) else return none
+        let v = out.kept.get(*i as usize) else return none
+        let p = positions.get(*v) else return none
+        three[k] = *p
+    }
+    three
+}
+
+fn area_of(positions: &List<Vec3>, out: &Simplified) -> f32 {
+    let mut total: f32 = 0.0
+    for t in 0..out.indices.len / 3 {
+        let c = corners(positions, out, t) else continue
+        total += (c[1] - c[0]).cross(c[2] - c[0]).length * 0.5
+    }
+    total
+}
+
+@test
+fn a_flat_grid_keeps_its_corners_and_its_area_and_no_triangle_turns_over() {
+    let mut positions: List<Vec3> = List::empty()
+    let mut indices: List<u32> = List::empty()
+    grid(21, 0.0, &mut positions, &mut indices)
+    let out = simplify(&positions, &indices, 50)
+    let triangles = out.indices.len / 3
+    assert(triangles <= 60 && triangles >= 2, "about as few as asked: {triangles} of 800")
+    assert((area_of(&positions, &out) - 1.0).abs() < 0.001, "the whole square: {area_of(&positions, &out)}")
+    for t in 0..triangles {
+        let c = corners(&positions, &out, t) else @fail("no triangle")
+        assert((c[1] - c[0]).cross(c[2] - c[0]).z > 0.0, "triangle {t} faces up")
+    }
+    for corner in [0, 20, 420, 440] {
+        let mut found = false
+        for k in &out.kept { if k == corner { found = true } }
+        assert(found, "corner {corner} is kept")
+    }
+}
+
+@test
+fn two_sheets_a_centimetre_apart_are_never_joined() {
+    let mut positions: List<Vec3> = List::empty()
+    let mut indices: List<u32> = List::empty()
+    grid(11, 0.0, &mut positions, &mut indices)
+    grid(11, 0.01, &mut positions, &mut indices)
+    let out = simplify(&positions, &indices, 20)
+    for t in 0..out.indices.len / 3 {
+        let c = corners(&positions, &out, t) else @fail("no triangle")
+        let low = c[0].z < 0.005
+        assert((c[1].z < 0.005) == low && (c[2].z < 0.005) == low, "triangle {t} is of one sheet")
+    }
+}
+
+/// A ball of radius 1, `rings` rings of `rings * 2` vertices and a pole at each end, its triangles facing out.
+fn ball(rings: usize) -> (List<Vec3>, List<u32>) {
+    let mut positions: List<Vec3> = List::empty()
+    let mut indices: List<u32> = List::empty()
+    let around = rings * 2
+    positions.push(vec3(0.0, 1.0, 0.0))
+    for r in 1..rings + 1 {
+        let polar = 3.1415927 * r as f32 / (rings + 1) as f32
+        for a in 0..around {
+            let turn = 2.0 * 3.1415927 * a as f32 / around as f32
+            positions.push(vec3(polar.sin() * turn.cos(), polar.cos(), polar.sin() * turn.sin()))
+        }
+    }
+    positions.push(vec3(0.0, -1.0, 0.0))
+    let bottom = (positions.len - 1) as u32
+    let at = (r: usize, a: usize) => (1 + (r - 1) * around + if a == around { 0 } else { a }) as u32
+    for a in 0..around { for i in [0, at(1, a + 1), at(1, a)] { indices.push(i) } }
+    for r in 1..rings {
+        for a in 0..around {
+            for i in [at(r, a), at(r, a + 1), at(r + 1, a + 1), at(r, a), at(r + 1, a + 1), at(r + 1, a)] { indices.push(i) }
+        }
+    }
+    for a in 0..around { for i in [at(rings, a), at(rings, a + 1), bottom] { indices.push(i) } }
+    (positions, indices)
+}
+
+@test
+fn a_closed_ball_stays_closed_and_round() {
+    let made = ball(16)
+    let positions = made[0]
+    let indices = made[1]
+    let before: f32 = 4.0 * 3.1415927
+    let out = simplify(&positions, &indices, 200)
+    let triangles = out.indices.len / 3
+    assert(triangles <= 220, "about as few as asked: {triangles} of {indices.len / 3}")
+    // Every edge is shared by two triangles, as on any closed surface.
+    for t in 0..triangles {
+        for k in 0..3 {
+            let p = out.indices.get(3 * t + k) else @fail("no index")
+            let r = out.indices.get(3 * t + (k + 1) % 3) else @fail("no index")
+            let mut sharing = 0
+            for u in 0..triangles {
+                for j in 0..3 {
+                    let q = out.indices.get(3 * u + j) else continue
+                    let s = out.indices.get(3 * u + (j + 1) % 3) else continue
+                    if (*q == *p && *s == *r) || (*q == *r && *s == *p) { sharing += 1 }
+                }
+            }
+            assert(sharing == 2, "edge {*p} {*r} of triangle {t} is shared by {sharing}")
+        }
+    }
+    let area = area_of(&positions, &out)
+    assert(area > before * 0.85 && area <= before, "nearly the ball's area: {area} of {before}")
+}
+
+@test
+fn a_grid_cut_down_its_middle_and_welded_is_simplified_as_one() {
+    // Two halves of a grid, each with its own copy of the column down the middle, as a file has a seam.
+    let mut positions: List<Vec3> = List::empty()
+    let mut indices: List<u32> = List::empty()
+    grid(11, 0.0, &mut positions, &mut indices)
+    let mut right: List<Vec3> = List::empty()
+    let mut right_indices: List<u32> = List::empty()
+    grid(11, 0.0, &mut right, &mut right_indices)
+    let first = positions.len as u32
+    for p in &right { positions.push(vec3(p.x + 1.0, p.y, p.z)) }
+    for i in &right_indices { indices.push(first + i) }
+    let welded = weld(&positions, &indices, 0.000001)
+    let out = simplify(&positions, &welded, 8)
+    assert(out.indices.len / 3 <= 12, "the two halves fold as one: {out.indices.len / 3} triangles")
+    // One surface: a triangle reaches across where the seam was. Unwelded, none does.
+    assert(crosses(&positions, &out), "a triangle across the seam")
+    assert(!crosses(&positions, &simplify(&positions, &indices, 8)), "unwelded, the seam stays")
+}
+
+/// Whether a triangle of `out` has corners either side of x = 1.
+fn crosses(positions: &List<Vec3>, out: &Simplified) -> bool {
+    for t in 0..out.indices.len / 3 {
+        let c = corners(positions, out, t) else continue
+        let mut left = false
+        let mut right = false
+        for k in 0..3 {
+            if c[k].x < 0.99 { left = true }
+            if c[k].x > 1.01 { right = true }
+        }
+        if left && right { return true }
+    }
+    false
+}

@@ -30,6 +30,9 @@ pub struct Character {
     pub clips: List<anim::Clip>,
     pub meshes: List<wgpu::Mesh<SkinnedCorner>>,
     pub skins: List<Skin>,
+    /// Which of its meshes aren't drawn, and how many of them are its own skin, from its file, before what it wears.
+    hidden: List<bool>,
+    own: usize,
     /// Where it is in the world: what its palette's matrices are put through.
     pub place: Transform,
     /// The matrices of its joints this frame, then the frame before's: `PALETTE_POSES` of `rig.skeleton.count` each. In one buffer, written once a frame.
@@ -150,24 +153,47 @@ impl Character {
         let mut both: List<Mat4> = List::with_capacity(first.len * PALETTE_POSES)
         for _ in 0..PALETTE_POSES { for m in &first { both.push(m) } }
         let palette = gpu.upload(both.as_slice())
-        Character { rig, dual: true, clips, meshes, skins, place: Transform::identity(), palette, clip: 0, time: 0.0, looped: true, pose, before: first, triangles, extent_low, extent_high, last_place: Transform::identity(), before_place: Transform::identity(), advanced: 0 }
+        Character { rig, dual: true, clips, hidden: all_shown(meshes.len), own: meshes.len, meshes, skins, place: Transform::identity(), palette, clip: 0, time: 0.0, looped: true, pose, before: first, triangles, extent_low, extent_high, last_place: Transform::identity(), before_place: Transform::identity(), advanced: 0 }
     }
 
     /// Puts on one more mesh held by the skeleton, drawn matte in `tint`: a garment. Its vertices are at `positions` in the space of the character's own mesh, face `normals`, are held by `joints` (counted as the
     /// skeleton counts them) by `weights`, and make the triangles `indices`. It moves with every pose as the character's skin does.
-    pub fn wear(&mut self, gpu: &mut wgpu::Gpu, positions: List<Vec3>, normals: List<Vec3>, indices: List<u32>, joints: &List<[u32; 4]>, weights: &List<Vec4>, tint: Color<ColorSpace::Linear>) {
-        let mut held: List<u32> = List::with_capacity(joints.len)
-        for j in joints { held.push(j[0] | (j[1] << 8) | (j[2] << 16) | (j[3] << 24)) }
-        let mut shares: List<u32> = List::with_capacity(weights.len)
-        for w in weights { shares.push(packed_weights(w)) }
+    /// Its place among the meshes, to move it by (`rewear`); none if it has no triangles.
+    pub fn wear(&mut self, gpu: &mut wgpu::Gpu, positions: List<Vec3>, normals: List<Vec3>, indices: List<u32>, joints: &List<[u32; 4]>, weights: &List<Vec4>, tint: Color<ColorSpace::Linear>) -> usize? {
         let mut skin = Skin::plain(gpu.texture(1, 1, (x: i32, y: i32) => rgba(1.0, 1.0, 1.0, 1.0)))
         skin.tint = tint
-        let piece = Piece { material: 0, positions, normals, uvs: List::empty(), uvs1: List::empty(), colors: List::empty(), indices }
-        let (corners, order) = skinned_corners(&piece, &skin, &held, &shares)
-        if order.len == 0 { return }
+        let (corners, order) = worn_corners(&skin, positions, normals, indices, joints, weights)
+        if order.len == 0 { return none }
         self.triangles += order.len / 3
         self.meshes.push(gpu.mesh(corners.as_slice(), order.as_slice()))
         self.skins.push(skin)
+        self.hidden.push(false)
+        self.meshes.len - 1
+    }
+
+    /// The mesh worn at `at` (`wear`) moved to `positions`, facing `normals`, held by `joints` and `weights`: as many vertices and the same triangles `indices` as it was put on with. A garment whose cloth moves, each frame.
+    pub fn rewear(&mut self, gpu: &mut wgpu::Gpu, at: usize, positions: List<Vec3>, normals: List<Vec3>, indices: List<u32>, joints: &List<[u32; 4]>, weights: &List<Vec4>) {
+        let skin = *(self.skins.get(at) else return)
+        let (corners, _) = worn_corners(&skin, positions, normals, indices, joints, weights)
+        let mesh = self.meshes.get_mut(at) else return
+        gpu.rewrite_mesh(mesh, corners.as_slice())
+    }
+
+    /// Whether its mesh `i` is drawn.
+    pub fn shows(&self, i: usize) -> bool {
+        let h = self.hidden.get(i) else return false
+        !*h
+    }
+
+    /// Its mesh `i` drawn or not: a garment taken off, or what is drawn to look into one.
+    pub fn hide(&mut self, i: usize, hidden: bool) {
+        let h = self.hidden.get_mut(i) else return
+        *h = hidden
+    }
+
+    /// Its own skin, the meshes of its file, drawn or not: to see what it wears, or what is under it.
+    pub fn hide_skin(&mut self, hidden: bool) {
+        for i in 0..self.own { self.hide(i, hidden) }
     }
 
     /// The clip called `name` is the one that plays, from its start; false if there's none.
@@ -312,4 +338,21 @@ fn skinned(corner: Corner, joints: &List<u32>, weights: &List<u32>, vertex: u32)
         joints: if j { *j } else { 0 },
         weights: if w { *w } else { 255 },
     }
+}
+
+/// The corners and triangles of a worn mesh (`Character::wear`): its vertices at `positions`, facing `normals`, held by `joints` (as the skeleton counts them) and `weights`, drawn in `skin`.
+fn worn_corners(skin: &Skin, positions: List<Vec3>, normals: List<Vec3>, indices: List<u32>, joints: &List<[u32; 4]>, weights: &List<Vec4>) -> (List<SkinnedCorner>, List<u32>) {
+    let mut held: List<u32> = List::with_capacity(joints.len)
+    for j in joints { held.push(j[0] | (j[1] << 8) | (j[2] << 16) | (j[3] << 24)) }
+    let mut shares: List<u32> = List::with_capacity(weights.len)
+    for w in weights { shares.push(packed_weights(w)) }
+    let piece = Piece { material: 0, positions, normals, uvs: List::empty(), uvs1: List::empty(), colors: List::empty(), indices }
+    skinned_corners(&piece, skin, &held, &shares)
+}
+
+/// `count` meshes, none of them hidden.
+fn all_shown(count: usize) -> List<bool> {
+    let mut out: List<bool> = List::with_capacity(count)
+    for _ in 0..count { out.push(false) }
+    out
 }
