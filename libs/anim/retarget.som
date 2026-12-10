@@ -1,0 +1,294 @@
+// Playing a `Take` on a skeleton it wasn't made for. The take is of the joints of one rig, by name, and a clip is of the joints of one skeleton, by place: `Clip::from_take` finds each of the
+// skeleton's joints that is a part of a body (`Map::humanoid`: the hips, the spine, the head, each arm and each leg) in the take's rig, and moves it as that one moves.
+//
+// How a joint moves is not copied: the two rigs' bones have axes of their own (a Sims bone's x runs along the limb, an XNALara bone has no turn at all), so the turns of two bones are not
+// the same turn. What is the same is how far the bone has turned *from rest, in the world*: that is taken from the take's joint, put into the target's body frame (the way it faces and
+// stands, worked out from where each rig has its hips, feet and head at rest), and put on the target's own rest turn. So a limb that swings forward swings forward whatever its bones'
+// axes are. The hips are moved as far as the take's are, as many times as the target's legs are longer. A joint of the skeleton with no match (a finger, a jacket's tail) turns with what it hangs from.
+
+/// How many frames a second a retargeted clip has.
+@const FPS: f32 = 30.0
+
+/// What each part of a body is called by the rigs this knows: the Sims 4's, XNALara's (as `Dante` has them) and the names Mixamo and glTF humanoids use.
+/// A name of a joint and the part of a body it is, one after the other in two lists.
+struct Parts {
+    names: List<string>,
+    parts: List<string>,
+}
+
+impl Parts {
+    fn add(&mut self, name: string, part: string) {
+        self.names.push(name)
+        self.parts.push(part)
+    }
+}
+
+fn part_names() -> Parts {
+    let mut names = Parts { names: List::empty(), parts: List::empty() }
+
+    let spine_names: [string; 20] = [
+        "b__ROOT_bind__", "b__Pelvis__", "b__Spine0__", "b__Spine1__", "b__Spine2__", "b__Neck__", "b__Head__",
+        "root hips", "pelvis", "spine 1", "spine 3", "spine 4", "head neck lower", "head neck upper",
+        "Hips", "Spine", "Spine01", "Spine02", "neck", "Head",
+    ]
+    let spine_parts: [string; 20] = [
+        "hips", "pelvis", "spine1", "spine2", "spine3", "neck", "head",
+        "hips", "pelvis", "spine1", "spine2", "spine3", "neck", "head",
+        "hips", "spine1", "spine2", "spine3", "neck", "head",
+    ]
+    for i in 0..20 { names.add(Share::share(&spine_names[i]), Share::share(&spine_parts[i])) }
+    let sides: [string; 2] = ["l", "r"]
+    let longs: [string; 2] = ["left", "right"]
+    let mixeds: [string; 2] = ["Left", "Right"]
+    let shorts: [string; 2] = ["L", "R"]
+    for s in 0..2 {
+        let side = Share::share(&sides[s])
+        let long = Share::share(&longs[s])
+        let mixed = Share::share(&mixeds[s])
+        let short = Share::share(&shorts[s])
+        names.add("b__{short}_Clavicle__", "clavicle.{side}")
+        names.add("b__{short}_UpperArm__", "arm.{side}")
+        names.add("b__{short}_Forearm__", "forearm.{side}")
+        names.add("b__{short}_Hand__", "hand.{side}")
+        names.add("b__{short}_Thigh__", "thigh.{side}")
+        names.add("b__{short}_Calf__", "calf.{side}")
+        names.add("b__{short}_Foot__", "foot.{side}")
+        names.add("b__{short}_Toe__", "toe.{side}")
+        names.add("arm {long} shoulder 1", "clavicle.{side}")
+        names.add("arm {long} shoulder 2", "arm.{side}")
+        names.add("arm {long} elbow", "forearm.{side}")
+        names.add("arm {long} wrist", "hand.{side}")
+        names.add("leg {long} thigh", "thigh.{side}")
+        names.add("leg {long} knee", "calf.{side}")
+        names.add("leg {long} ankle", "foot.{side}")
+        names.add("leg {long} toes", "toe.{side}")
+        names.add("{mixed}Shoulder", "clavicle.{side}")
+        names.add("{mixed}Arm", "arm.{side}")
+        names.add("{mixed}ForeArm", "forearm.{side}")
+        names.add("{mixed}Hand", "hand.{side}")
+        names.add("{mixed}UpLeg", "thigh.{side}")
+        names.add("{mixed}Leg", "calf.{side}")
+        names.add("{mixed}Foot", "foot.{side}")
+        names.add("{mixed}ToeBase", "toe.{side}")
+    }
+    names
+}
+
+/// Which part of a body the joint called `name` is, if it is one.
+fn part_of(table: &Parts, name: &string) -> string? {
+    for i in 0..table.names.len {
+        let known = table.names.get(i) else continue
+        if *known == *name {
+            let part = table.parts.get(i) else continue
+            return Share::share(part)
+        }
+    }
+    none
+}
+
+/// Which joints of a take's rig and of a skeleton are the same part of a body: `source[i]`, a joint of the rig, is `target[i]`, a joint of the skeleton, and `parts[i]` says which.
+pub struct Map {
+    pub parts: List<string>,
+    pub source: List<usize>,
+    pub target: List<usize>,
+}
+
+impl Map {
+    /// The parts of a body that `rest`'s joints and `skeleton`'s both have, by their names.
+    pub fn humanoid(rest: &take::Rest, skeleton: &Skeleton) -> Map {
+        let table = part_names()
+        let mut map = Map { parts: List::empty(), source: List::empty(), target: List::empty() }
+        for j in 0..skeleton.names.len {
+            let name = skeleton.names.get(j) else continue
+            let part = part_of(&table, name) else continue
+            for i in 0..rest.names.len {
+                let other = rest.names.get(i) else continue
+                let same = part_of(&table, other) else continue
+                if same == part {
+                    map.parts.push(part)
+                    map.source.push(i)
+                    map.target.push(j)
+                    break
+                }
+            }
+        }
+        map
+    }
+
+    /// The joint of the rig (`from_source`) or of the skeleton that is `part`.
+    pub fn find(&self, part: &string, from_source: bool) -> usize? {
+        for k in 0..self.parts.len {
+            let p = self.parts.get(k) else continue
+            if *p == *part {
+                let list = if from_source { &self.source } else { &self.target }
+                let found = list.get(k) else return none
+                return *found
+            }
+        }
+        none
+    }
+}
+
+/// Where each joint is in the model: its place from its parent put in its parent's.
+fn world_places(parents: &List<i32>, locals: &List<Transform>) -> List<Transform> {
+    let mut worlds: List<Transform> = List::with_capacity(locals.len)
+    for i in 0..locals.len {
+        let local = locals.get(i) else continue
+        let parent = parents.get(i) else continue
+        if *parent < 0 {
+            worlds.push(*local)
+        } else {
+            let above = worlds.get(*parent as usize) else continue
+            worlds.push(*above * *local)
+        }
+    }
+    worlds
+}
+
+/// Where joint `i` is, if it is.
+fn world_of(worlds: &List<Transform>, i: usize) -> Transform! {
+    let place = worlds.get(i) else fail "joint {i} isn't in the skeleton"
+    *place
+}
+
+/// How a rig stands at rest: the turn from the world to its body, whose x is from its right side to its left, y up its body and z the way it faces, which is worked out from where its hips,
+/// the feet and the head are. The same for both rigs, so the turn from one to the other is that of one's body frame by the other's.
+fn body_frame(worlds: &List<Transform>, map: &Map, from_source: bool) -> Quat! {
+    let left = map.find(&"thigh.l", from_source) else fail "no left thigh to tell which way the body stands"
+    let right = map.find(&"thigh.r", from_source) else fail "no right thigh to tell which way the body stands"
+    let head = map.find(&"head", from_source) else fail "no head to tell which way the body stands"
+    let l = world_of(worlds, left)?.position
+    let r = world_of(worlds, right)?.position
+    let h = world_of(worlds, head)?.position
+    let side = (l - r).normalized
+    let above = h - (l + r) * 0.5
+    let up = (above - side * above.dot(side)).normalized
+    let forward = side.cross(up)
+    let frame = mat4(vec4(side.x, side.y, side.z, 0.0), vec4(up.x, up.y, up.z, 0.0), vec4(forward.x, forward.y, forward.z, 0.0), vec4(0.0, 0.0, 0.0, 1.0))
+    frame as Quat
+}
+
+/// How long the legs are at rest, from the hips to a foot: what the hips' travel is measured against.
+fn leg_length(worlds: &List<Transform>, map: &Map, from_source: bool) -> f32! {
+    let hips = map.find(&"hips", from_source) else fail "no hips"
+    let foot = map.find(&"foot.l", from_source) else fail "no left foot"
+    let hips_at = world_of(worlds, hips)?.position
+    let foot_at = world_of(worlds, foot)?.position
+    let length = (hips_at - foot_at).length
+    length
+}
+
+/// The place in `take.tracks` of the track of each joint of `rest`, or -1 for a joint it doesn't move.
+fn tracks_of(motion: &take::Take, rest: &take::Rest) -> List<i32> {
+    let mut found: List<i32> = List::with_capacity(rest.names.len)
+    for name in &rest.names {
+        let mut at: i32 = -1
+        for t in 0..motion.tracks.len {
+            let track = motion.tracks.get(t) else continue
+            if track.joint == *name { at = t as i32; break }
+        }
+        found.push(at)
+    }
+    found
+}
+
+impl Clip {
+    /// `take` as the clip of `skeleton`, at 30 frames to the second: the parts of a body `map` says the two have are moved as the take moves them (see the top of this file), and the rest
+    /// of the skeleton's joints turn with what they hang from. The take must have its rig at rest (`motion.rest`).
+    pub fn from_take(motion: &take::Take, skeleton: &Skeleton, map: &Map) -> Clip! {
+        let rest = &motion.rest else fail "the take `{motion.name}` has no rig at rest, which a motion is a change from"
+        if rest.parents.len != rest.locals.len || rest.names.len != rest.locals.len { fail "the take's rig at rest has a different number of names, parents and places" }
+        if map.parts.len == 0 { fail "the skeleton has no part of a body the take's rig has" }
+        let source_rest = world_places(&rest.parents, &rest.locals)
+        let target_rest = world_places(&skeleton.parents, &skeleton.bind)
+        // The turn from the take's world to the skeleton's, by how each stands, and how many times the skeleton's legs are as long.
+        let turn = body_frame(&target_rest, map, false)? * body_frame(&source_rest, map, true)?.inverse
+        let size = leg_length(&target_rest, map, false)? / leg_length(&source_rest, map, true)?
+        let hips_source = map.find(&"hips", true) else fail "no hips"
+        let hips_target = map.find(&"hips", false) else fail "no hips"
+
+        // Which joint of the rig each of the skeleton's is, or -1, and where each of the rig's joints' keys are.
+        let mut from: List<i32> = List::with_capacity(skeleton.count)
+        for _ in 0..skeleton.count { from.push(-1) }
+        for k in 0..map.target.len {
+            let j = map.target.get(k) else continue
+            let i = map.source.get(k) else continue
+            let slot = from.get_mut(*j) else continue
+            *slot = *i as i32
+        }
+        let track_of = tracks_of(motion, rest)
+        let mut turn_at: List<usize> = List::with_capacity(rest.names.len)
+        let mut move_at: List<usize> = List::with_capacity(rest.names.len)
+        for _ in 0..rest.names.len {
+            turn_at.push(0)
+            move_at.push(0)
+        }
+
+        let frames = (motion.duration * FPS) as usize + 1
+        let mut locals: List<Transform> = List::with_capacity(frames * skeleton.count)
+        for f in 0..frames {
+            let time = f as f32 / FPS
+            // Where the rig's joints are at this time.
+            let mut source: List<Transform> = List::with_capacity(rest.names.len)
+            for i in 0..rest.names.len {
+                let base = rest.locals.get(i) else fail "joint {i} has no place at rest"
+                let mut local = *base
+                let t = track_of.get(i) else fail "joint {i} has no track"
+                if *t >= 0 {
+                    let track = motion.tracks.get(*t as usize) else fail "track {t} isn't there"
+                    let cursor = turn_at.get_mut(i) else fail "joint {i} has no cursor"
+                    if track.rotations.len > 0 { local.rotation = take::rotation_at(&track.rotations, time, cursor) }
+                    let cursor = move_at.get_mut(i) else fail "joint {i} has no cursor"
+                    if track.positions.len > 0 { local.position = take::position_at(&track.positions, time, cursor) }
+                }
+                let parent = rest.parents.get(i) else fail "joint {i} has no parent"
+                if *parent < 0 {
+                    source.push(local)
+                } else {
+                    let above = source.get(*parent as usize) else fail "joint {i} comes before its parent"
+                    source.push(*above * local)
+                }
+            }
+            // The skeleton's, parents first.
+            let mut worlds: List<Transform> = List::with_capacity(skeleton.count)
+            for j in 0..skeleton.count {
+                let bound = skeleton.bind.get(j) else fail "joint {j} has no place"
+                let bind = *bound
+                let parent_of = skeleton.parents.get(j) else fail "joint {j} has no parent"
+                let parent = *parent_of
+                let rest_turn = world_of(&target_rest, j)?.rotation
+                let matched = from.get(j) else fail "joint {j} has no match"
+                let source_joint = *matched
+                let mut world_turn = rest_turn
+                if parent >= 0 { world_turn = world_of(&worlds, parent as usize)?.rotation * bind.rotation }
+                if source_joint >= 0 {
+                    let i = source_joint as usize
+                    // How far the rig's joint has turned from rest in the world, as the skeleton's body is turned.
+                    let moved = world_of(&source, i)?.rotation * world_of(&source_rest, i)?.rotation.inverse
+                    world_turn = turn * moved * turn.inverse * rest_turn
+                }
+                let mut local = Transform::scaled(bind.position, bind.rotation, bind.scale)
+                if parent >= 0 {
+                    let above = world_of(&worlds, parent as usize)?
+                    local.rotation = above.rotation.inverse * world_turn
+                    if j == hips_target {
+                        // Where the hips are: from rest by how far the rig's have gone, in the skeleton's frame and size.
+                        let travel = world_of(&source, hips_source)?.position - world_of(&source_rest, hips_source)?.position
+                        let wanted = world_of(&target_rest, j)?.position + turn.rotate(travel) * size
+                        local.position = above.inverse.point(wanted)
+                    }
+                } else {
+                    local.rotation = world_turn
+                    if j == hips_target {
+                        let travel = world_of(&source, hips_source)?.position - world_of(&source_rest, hips_source)?.position
+                        local.position = world_of(&target_rest, j)?.position + turn.rotate(travel) * size
+                    }
+                }
+                let world = if parent >= 0 { world_of(&worlds, parent as usize)? * local } else { local }
+                worlds.push(world)
+                locals.push(local)
+            }
+        }
+        Clip { name: Share::share(&motion.name), fps: FPS, frames, joints: skeleton.count, locals }
+    }
+}
