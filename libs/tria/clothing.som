@@ -67,9 +67,10 @@ impl ecs::Inspect for Clothing {
     }
 }
 
-/// The component of a character that wears clothes: its skin made coarse, a few thousand triangles, which they are held out of.
+/// The component of a character that wears clothes: its skin made coarse, a few thousand triangles, which they are held out of, and its skin as it is, what of which each covers isn't drawn (`cloth::covered`).
 pub struct Wearer {
     pub body: cloth::Garment,
+    pub skin: cloth::Garment,
 }
 
 impl ecs::Inspect for Wearer {
@@ -77,6 +78,7 @@ impl ecs::Inspect for Wearer {
 
     fn inspect(&mut self, v: &mut any ecs::Visitor) {
         v.label("body", "{self.body.triangles} triangles", &ecs::Look::plain())
+        v.label("skin", "{self.skin.triangles} triangles", &ecs::Look::plain())
     }
 }
 
@@ -88,14 +90,15 @@ pub fn wearer_of(path: string) -> Wearer? {
     let doc = model::gltf::Gltf::load(path) else return none
     let rig = doc.rig(0) else return none
     let skin = doc.skinned_mesh(&rig) else return none
-    let whole = cloth::Garment { positions: skin.positions, normals: skin.normals, indices: skin.indices, joints: skin.joints, weights: skin.weights, cut_from: List::empty() }
-    Wearer { body: coarse(&whole, BODY_TRIANGLES) }
+    let whole = cloth::Garment { positions: skin.positions, normals: skin.normals, indices: skin.indices, joints: skin.joints, weights: skin.weights }
+    let body = coarse(&whole, BODY_TRIANGLES)
+    Wearer { body, skin: whole }
 }
 
 /// `garment` with as few as `triangles` triangles, welded: its vertices the ones of it that are kept.
 fn coarse(garment: &cloth::Garment, triangles: usize) -> cloth::Garment {
     let made = simplify::simplify_joining(&garment.positions, &garment.normals, &simplify::weld(&garment.positions, &garment.indices, 0.000001), triangles, (a: usize, b: usize) => carried_alike(garment, a, b))
-    let mut out = cloth::Garment { positions: List::empty(), normals: List::empty(), indices: made.indices, joints: List::empty(), weights: List::empty(), cut_from: List::empty() }
+    let mut out = cloth::Garment { positions: List::empty(), normals: List::empty(), indices: made.indices, joints: List::empty(), weights: List::empty() }
     for k in &made.kept {
         let p = garment.positions.get(k) else continue
         let n = garment.normals.get(k) else continue
@@ -126,6 +129,8 @@ struct Dressed {
     show_contacts: bool,
     mesh: usize,
     cloth_mesh: usize?,
+    /// Which of its wearer's skin's triangles it covers, which aren't drawn (`cloth::covered`, worked out as they rest when it is put on).
+    covers: List<bool>,
 }
 
 /// A wearer's body as its clothes meet it: its coarse skin, that skin as a surface where the body is (the one obstacle its clothes have), and the mesh of its character it is drawn as when it is shown.
@@ -296,7 +301,13 @@ impl Wardrobe {
             mesh = actor.character.wear(gpu, positions, normals, indices_of(&garment.indices), &joints, &weights, linear(colour.r, colour.g, colour.b))
         }
         let at = mesh else return
-        let made = Dressed { entity: e, wearer, garment, worn, triangles, looseness, technique, iterations, show_cloth, show_body, show_contacts, mesh: at, cloth_mesh: none }
+        // What of its wearer's skin it covers, as both rest: looking out from the skin for it.
+        let actor = world.get<Actor>(wearer) else return
+        let bind = actor.character.rig.skeleton.bind_pose().palette(&actor.character.rig.skeleton)
+        let mut covers: List<bool> = List::empty()
+        let w = world.get<Wearer>(wearer)
+        if w { covers = cloth::covered(&w.skin, &garment, &bind, dual) }
+        let made = Dressed { entity: e, wearer, garment, worn, triangles, looseness, technique, iterations, show_cloth, show_body, show_contacts, mesh: at, cloth_mesh: none, covers }
         if place {
             let slot = self.dressed.get_mut(place) else return
             *slot = made
@@ -307,14 +318,16 @@ impl Wardrobe {
         self.mask(world, gpu, wearer)
     }
 
-    /// `wearer`'s skin drawn without what its garments cover (what each was cut from, `Garment::cut_from`): skin drawn under cloth shows through it wherever the cloth comes nearer it than the skin is drawn round.
+    /// `wearer`'s skin drawn without what its garments cover (`Dressed::covers`): skin drawn under cloth shows through it wherever the cloth comes nearer it than the skin is drawn round.
     fn mask(&self, world: &mut ecs::World, gpu: &mut wgpu::Gpu, wearer: ecs::Entity) {
         let mut hidden: List<bool> = List::empty()
         for d in &self.dressed {
             if d.wearer != wearer { continue }
-            for t in &d.garment.cut_from {
-                while hidden.len <= t as usize { hidden.push(false) }
-                let h = hidden.get_mut(t as usize) else continue
+            for t in 0..d.covers.len {
+                let c = *(d.covers.get(t) else break)
+                if !c { continue }
+                while hidden.len <= t { hidden.push(false) }
+                let h = hidden.get_mut(t) else continue
                 *h = true
             }
         }

@@ -105,10 +105,11 @@ without the GPU, and the debug views):
   the body the cloth lay on and in the cloth.
 - **Normals for drawing** from the cloth's vertices, blended as each drawn vertex hangs, facing the way the cloth
   does.
-- **The skin under the clothes isn't drawn** (`Character::mask_skin`, from the triangles each garment was cut from,
-  `Garment::cut_from`), as games do: the drawn shirt hangs from a cloth of 3 cm triangles, and the skin drawn at
-  full detail under it bulged through between them by up to a centimetre where a pose stretched it (the chest,
-  with the arms up). A garment that isn't cut from the skin will need what it covers worked out, or painted.
+- **The skin under the clothes isn't drawn** (`Character::mask_skin`), as games do: the drawn shirt hangs from a
+  cloth of 3 cm triangles, and the skin drawn at full detail under it bulged through between them by up to a
+  centimetre where a pose stretched it (the chest, with the arms up). What a garment covers is found when it is put
+  on (`cloth::covered`), for any garment: at rest, a ray out along the skin's normal from each of its vertices
+  meets the garment within 5 cm, nearly parallel to the skin; a triangle is hidden when all three corners are.
 
 Still to do here: a backstop sphere in place of the plane (Chaos's radius, larger than the vertices
 are apart, so cloth can't slip round it); tethers to the nearest fixed point (Chaos's long-range attachments),

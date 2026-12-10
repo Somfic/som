@@ -453,7 +453,7 @@ fn apron() -> Garment {
         joints.push([0, 0, 0, 0])
         weights.push(vec4(1.0, 0.0, 0.0, 0.0))
     }
-    Garment { positions: made[0], normals, indices: made[1], joints, weights, cut_from: List::empty() }
+    Garment { positions: made[0], normals, indices: made[1], joints, weights }
 }
 
 /// Joint 0 moved by `by`.
@@ -538,13 +538,77 @@ fn a_garment_worn_never_goes_further_into_the_body_than_its_backstop_however_har
     assert(middle.z < -0.009, "and pressed right up to it: {middle.z}")
 }
 
-@test
-fn a_garment_knows_which_of_the_skins_triangles_it_was_cut_from() {
-    // The strip's triangles go two to a square, row by row: the four between the middle row and the top are 4 to 7.
-    let shirt = Garment::cut(&strip(), &trunk(), 0.5, 0.0)
-    assert(shirt.cut_from.len == shirt.triangles, "one for each triangle")
-    for i in 0..shirt.cut_from.len {
-        let t = shirt.cut_from.get(i) else @fail("no triangle")
-        assert(*t >= 4 && *t <= 7, "triangle {i} from the skin's {*t}")
+// What a garment covers of a skin (`cover.som`).
+
+/// A flat skin, a metre square in the xy plane facing +z, 11 vertices a side, held by joint 0.
+fn flat_skin() -> Garment {
+    let made = sheet(11, 1.0, vec3(0.0, 1.0, 0.0), vec3(1.0, 0.0, 0.0), vec3(0.0, -1.0, 0.0))
+    let mut normals: List<Vec3> = List::empty()
+    let mut joints: List<[u32; 4]> = List::empty()
+    let mut weights: List<Vec4> = List::empty()
+    for _ in 0..made[0].len {
+        normals.push(vec3(0.0, 0.0, 1.0))
+        joints.push([0, 0, 0, 0])
+        weights.push(vec4(1.0, 0.0, 0.0, 0.0))
     }
+    Garment { positions: made[0], normals, indices: made[1], joints, weights }
+}
+
+/// A garment over the top left quarter of the flat skin (x from 0 to 0.5, y from 0.5 to 1, and a centimetre over), `out` metres in front of it, square to it or (`square` false) edge on.
+fn half_cover(out: f32, square: bool) -> Garment {
+    let made = if square {
+        sheet(6, 0.52, vec3(-0.01, 1.01, out), vec3(1.0, 0.0, 0.0), vec3(0.0, -1.0, 0.0))
+    } else {
+        sheet(6, 0.5, vec3(0.25, 1.0, out - 0.25), vec3(0.0, 0.0, 1.0), vec3(0.0, -1.0, 0.0))
+    }
+    let mut normals: List<Vec3> = List::empty()
+    let mut joints: List<[u32; 4]> = List::empty()
+    let mut weights: List<Vec4> = List::empty()
+    for _ in 0..made[0].len {
+        normals.push(vec3(0.0, 0.0, 1.0))
+        joints.push([0, 0, 0, 0])
+        weights.push(vec4(1.0, 0.0, 0.0, 0.0))
+    }
+    Garment { positions: made[0], normals, indices: made[1], joints, weights }
+}
+
+/// How many of `hidden` are, and whether every one is under x of 0.5.
+fn counted(skin: &Garment, hidden: &List<bool>) -> (usize, bool) {
+    let mut n = 0
+    let mut within = true
+    for t in 0..hidden.len {
+        let h = hidden.get(t) else break
+        if !*h { continue }
+        n += 1
+        for k in 0..3 {
+            let v = skin.indices.get(3 * t + k) else continue
+            let p = skin.positions.get(*v as usize) else continue
+            if p.x > 0.5 + 0.0001 { within = false }
+        }
+    }
+    (n, within)
+}
+
+@test
+fn a_garment_covers_the_skin_it_lies_over_and_not_the_rest() {
+    let skin = flat_skin()
+    let still = moved_by(vec3(0.0, 0.0, 0.0))
+    // Two centimetres in front of the top left quarter: its 50 triangles are covered, and nothing past it.
+    let hidden = covered(&skin, &half_cover(0.02, true), &still, true)
+    assert(hidden.len == skin.indices.len / 3, "a word for each triangle")
+    let (n, within) = counted(&skin, &hidden)
+    assert(n == 50 && within, "the top left quarter: {n} triangles")
+    // Lying on the skin itself, as one cut from it does: the same.
+    let (on, _) = counted(&skin, &covered(&skin, &half_cover(0.0, true), &still, true))
+    assert(on == 50, "lying on it: {on}")
+}
+
+@test
+fn a_garment_too_far_off_or_met_edge_on_covers_nothing() {
+    let skin = flat_skin()
+    let still = moved_by(vec3(0.0, 0.0, 0.0))
+    let (far, _) = counted(&skin, &covered(&skin, &half_cover(0.2, true), &still, true))
+    assert(far == 0, "20 cm off: {far}")
+    let (edge, _) = counted(&skin, &covered(&skin, &half_cover(0.02, false), &still, true))
+    assert(edge == 0, "a sheet standing edge on to the skin: {edge}")
 }

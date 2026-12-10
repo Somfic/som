@@ -24,8 +24,6 @@ pub struct Garment {
     pub indices: List<u32>,
     pub joints: List<[u32; 4]>,
     pub weights: List<Vec4>,
-    /// For each of its triangles, the triangle of the body's skin it was cut from (`cut`): the skin it covers, which isn't drawn under it (`Character::mask_skin`). Empty for a garment not cut from a skin.
-    pub cut_from: List<u32>,
 }
 
 impl Garment {
@@ -41,7 +39,7 @@ impl Garment {
             kept.push(if coverage(*j, *w, covered) >= least { 0 } else { -1 })
         }
         // The triangles all of whose vertices are kept, and the vertices numbered again as they come.
-        let mut garment = Garment { positions: List::empty(), normals: List::empty(), indices: List::empty(), joints: List::empty(), weights: List::empty(), cut_from: List::empty() }
+        let mut garment = Garment { positions: List::empty(), normals: List::empty(), indices: List::empty(), joints: List::empty(), weights: List::empty() }
         for t in 0..body.indices.len / 3 {
             let a = body.indices.get(3 * t) else break
             let b = body.indices.get(3 * t + 1) else break
@@ -53,7 +51,6 @@ impl Garment {
                 if *at < 0 { whole = false }
             }
             if !whole { continue }
-            garment.cut_from.push(t as u32)
             for k in 0..3 {
                 let v = three[k]
                 let at = kept.get_mut(v) else break
@@ -81,13 +78,12 @@ impl Garment {
 
     /// Another the same as this, for what keeps its own (what simulates it, which can't hold on to a world's).
     pub fn copy(&self) -> Garment {
-        let mut out = Garment { positions: List::with_capacity(self.vertices), normals: List::with_capacity(self.vertices), indices: List::with_capacity(self.indices.len), joints: List::with_capacity(self.vertices), weights: List::with_capacity(self.vertices), cut_from: List::with_capacity(self.cut_from.len) }
+        let mut out = Garment { positions: List::with_capacity(self.vertices), normals: List::with_capacity(self.vertices), indices: List::with_capacity(self.indices.len), joints: List::with_capacity(self.vertices), weights: List::with_capacity(self.vertices) }
         for p in &self.positions { out.positions.push(p) }
         for n in &self.normals { out.normals.push(n) }
         for i in &self.indices { out.indices.push(i) }
         for j in &self.joints { out.joints.push(j) }
         for w in &self.weights { out.weights.push(w) }
-        for t in &self.cut_from { out.cut_from.push(t) }
         out
     }
 
