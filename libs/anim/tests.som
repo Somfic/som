@@ -548,6 +548,11 @@ fn a_library_lists_its_animations_and_the_ones_played_together() {
     assert(library.listings.len > 300, "{library.listings.len}")
     // Every animation of the files is read: those of the container version 18 too.
     assert(library.skipped == 0, "{library.skipped} animations can't be read")
+    // Each says which file it is in, by its name.
+    for i in 0..library.listings.len {
+        let l = library.listings.get(i) else continue
+        assert(l.file.len > 0 && !l.file.ends_with(&".package") && !l.file.contains(&"/"), "listing {i} is in file `{l.file}`")
+    }
     let mut first: usize = library.listings.len
     for i in 0..library.listings.len {
         let l = library.listings.get(i) else continue
