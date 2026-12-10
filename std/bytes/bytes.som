@@ -1,0 +1,91 @@
+//! Numbers and text read out of bytes, the way file formats lay them: little-endian, one after another. A `Reader` is a place in some bytes that moves on as it reads, and every read is
+//! checked against the end: bytes cut short fail, saying which byte, and nothing is read outside them.
+//!
+//! ```
+//! let mut r = bytes::Reader::new(file.as_slice())
+//! let magic = r.read_u32()?
+//! let count = r.count(8, "entries")?       // refuses a count the rest of the bytes couldn't hold
+//! for _ in 0..count { let id = r.read_u32()?; let size = r.read_f32()? }
+//! ```
+
+/// A place in some bytes, which reading moves on.
+pub struct Reader {
+    bytes: &[u8],
+    /// The byte the next read starts at.
+    pub at: usize,
+}
+
+impl Reader {
+    /// A reader at the start of `bytes`.
+    pub fn new(bytes: &[u8]) -> Reader = Reader { bytes, at: 0 };
+
+    /// How many bytes are after the place.
+    pub prop left: usize = .bytes.len - .at;
+
+    /// Moves to byte `at`. Past the end fails; the end itself is a place, with nothing to read.
+    pub fn seek(&mut self, at: usize) -> ! {
+        if at > .bytes.len { fail "byte {at} is past the end of the {.bytes.len} bytes"; }
+        .at = at;
+    }
+
+    /// Moves past `n` bytes.
+    pub fn skip(&mut self, n: usize) -> ! {
+        if n > .bytes.len - .at { fail "{n} bytes can't be passed at byte {.at}: {.bytes.len - .at} are left"; }
+        .at += n;
+    }
+
+    pub fn read_u8(&mut self) -> u8! {
+        let b = .bytes.get(.at) else fail "the bytes are cut short at byte {.at}";
+        .at += 1;
+        b
+    }
+
+    pub fn read_u16(&mut self) -> u16! {
+        let a = .read_u8()? as u16;
+        let b = .read_u8()? as u16;
+        a | (b << 8)
+    }
+
+    pub fn read_u32(&mut self) -> u32! {
+        let a = .read_u16()? as u32;
+        let b = .read_u16()? as u32;
+        a | (b << 16)
+    }
+
+    pub fn read_u64(&mut self) -> u64! {
+        let a = .read_u32()? as u64;
+        let b = .read_u32()? as u64;
+        a | (b << 32)
+    }
+
+    pub fn read_i16(&mut self) -> i16! = .read_u16()? as i16;
+
+    pub fn read_i32(&mut self) -> i32! = .read_u32()? as i32;
+
+    pub fn read_f32(&mut self) -> f32! {
+        let mut bits = .read_u32()?;
+        (&mut bits as *f32).take(0)
+    }
+
+    /// A count of things each at least `least` bytes long, which the bytes after it must be able to hold: one that couldn't be fails, naming `what`, so a count that is wrong can't
+    /// ask for more memory than the file is long.
+    pub fn count(&mut self, least: usize, what: string) -> usize! {
+        let count = .read_u32()? as usize;
+        if least > 0 && count > .left / least { fail "the bytes say they have {count} {what}, at byte {.at - 4}, more than the {.left} bytes left can hold"; }
+        count
+    }
+
+    /// The next `n` bytes.
+    pub fn take(&mut self, n: usize) -> List<u8>! {
+        if n > .left { fail "{n} bytes can't be read at byte {.at}: {.left} are left"; }
+        let mut out: List<u8> = List::with_capacity(n);
+        for _ in 0..n { out.push(.read_u8()?); }
+        out
+    }
+
+    /// The next `n` bytes as text.
+    pub fn text(&mut self, n: usize) -> string! {
+        let bytes = .take(n)?;
+        string::from_bytes(bytes.as_slice())
+    }
+}
