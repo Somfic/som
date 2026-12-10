@@ -30,7 +30,7 @@ use tria
 
 /// The figures to put in the level, as far as they're downloaded: what each is called, its file beside this one, where it stands, and how many kilograms it weighs if it is a ragdoll, which falls and
 /// is pulled to NASA's neutral body posture, and can be picked up; or 0 if it plays its animation. Grab3D's base mesh of a man, 1.79 metres, 80 kilograms, dropped from a little way up.
-@const FIGURES: [(string, string, Vec3, f32); 1] = [("Dante", "dante/xps.xps", vec3(-4.5, 0.4, 0.8), 80.0)]
+@const FIGURES: [(string, string, Vec3, f32); 2] = [("Dante", "dante/xps.xps", vec3(-4.5, 0.4, 0.8), 80.0), ("Dante 2", "dante/xps.xps", vec3(-3.0, 0.4, 0.8), 80.0)]
 
 /// A file beside this one, when run from the repository or from here, if it is there.
 fn beside(name: string) -> string? {
@@ -42,14 +42,19 @@ fn beside(name: string) -> string? {
     none
 }
 
-/// The animations of The Sims in the `sims/` folder, if there is one: every `.package` in it, whatever it is called (the animations, and the mod's own package with the rigs they are of).
-fn sims_animations() -> Animations? {
+/// The scene of the interaction of The Sims' animations, if there is a `sims/` folder: an entity that has every `.package` in it (whatever it is called: the animations, and the mod's own package with the rigs they are of) to pick from, whose children
+/// play it, together, at `at` and turned `facing` about the way up. None if there are no animations.
+fn sims_scene(world: &mut ecs::World, at: Vec3, facing: f32) -> ecs::Entity? {
     let folder = beside("sims") else return none
-    let opened = Animations::open(folder) else e => {
+    let opened = Interaction::open(folder) else e => {
         println("couldn't read the animations of The Sims: {e}")
         return none
     }
-    opened
+    let scene = world.spawn()
+    world.add(scene, ecs::Name::of("Interaction"))
+    world.add(scene, Transform::new(at, Quat::from_axis_angle(vec3(0.0, 1.0, 0.0), facing)))
+    world.add(scene, opened)
+    scene
 }
 
 /// Where the model is: beside this file, when run from the repository or from here.
@@ -94,6 +99,7 @@ fn main() {
     // The figures, the ones that are downloaded: each stands in front of the first camera, facing it, playing its animation in place.
     let people = world.spawn()
     world.add(people, ecs::Name::of("Characters"))
+    let mut persons: List<ecs::Entity> = List::empty()
     for figure in FIGURES {
         let (name, file, at, kilos) = figure
         let path = beside(file) else {
@@ -145,11 +151,17 @@ fn main() {
                 world.set_parent(worn, person)
             }
         }
-        // Its animations, to pick one from in Properties: from The Sims' packages, if they are in `sims/`.
-        let picker = sims_animations()
-        if picker { world.add(person, picker) }
         world.add(person, Actor { character: made })
         world.set_parent(person, people)
+        persons.push(person)
+    }
+    // The animations of The Sims, if they are here: the first two figures are the people of an interaction, played where its entity is, between them.
+    let scene = sims_scene(&mut world, vec3(-3.75, 0.0, 0.8), FACING)
+    if scene {
+        for k in 0..2 {
+            let person = persons.get(k) else break
+            world.set_parent(*person, scene)
+        }
     }
     let physics = world.spawn()
     world.add(physics, ecs::Name::of("Physics"))
@@ -253,41 +265,6 @@ fn main() {
             air.update_over(&mut gpu, TOWARDS_SUN, focus_low, focus_high)
             sky = air.sky()
         }
-        // An animation picked in a figure's Properties: made to fit its skeleton and played by it. A ragdoll is pulled to it instead, and held up by its neck (the "hang" box) to hold the pose.
-        for e in world.with<Animations>() {
-            let mut skeleton: anim::Skeleton? = none
-            {
-                let actor = world.get<Actor>(e) else continue
-                skeleton = actor.character.skeleton.copy()
-            }
-            let fitted = skeleton else continue
-            let mut picked: anim::Clip? = none
-            {
-                let animations = world.get_mut<Animations>(e) else continue
-                picked = animations.next(&fitted)
-            }
-            let clip = picked else continue
-            let mut ragdoll = false
-            {
-                let r = world.get<Ragdoll>(e)
-                if r { ragdoll = true }
-            }
-            if ragdoll {
-                {
-                    let simulation = world.get_mut<Simulation>(physics) else return
-                    simulation.replace_animation(e, clip, 0.9)
-                }
-                let r = world.get_mut<Ragdoll>(e) else continue
-                r.animation = 1.0
-                r.hang = true
-            } else {
-                let actor = world.get_mut<Actor>(e) else continue
-                actor.character.clips.push(clip)
-                actor.character.clip = actor.character.clips.len - 1
-                actor.character.time = 0.0
-                actor.character.looped = true
-            }
-        }
         // A ragdoll's component is what the Properties panel shows and edits: what it says goes to the simulation when it was changed (and the first time), and what the simulation knows of the ragdoll goes back into it.
         // H hangs each ragdoll up by its neck where it was put, or lets it go: to try it out on its feet, push it and pull it about, without it falling (the "hang" box in Properties).
         if !typing && window.pressed(sdl::Key::H) {
@@ -372,7 +349,12 @@ fn main() {
             dolls = simulation.poses()
             falling = simulation.gravity
         }
+        // The figures of an interaction are posed by it, where it puts them: its clock, its clips, and how much they follow them.
+        let posed = drive_interactions(&mut world, &mut gpu, &dolls, seconds)
         for shown in &dolls {
+            let mut by_interaction = false
+            for p in &posed { if p == shown.entity { by_interaction = true } }
+            if by_interaction { continue }
             let actor = world.get_mut<Actor>(shown.entity) else continue
             actor.character.show_pose(&mut gpu, &shown.pose)
             // What the shadows are fitted to goes with it.
@@ -413,6 +395,7 @@ fn main() {
         for e in world.with<Actor>() {
             let mut is_doll = false
             for shown in &dolls { if shown.entity == e { is_doll = true } }
+            for p in &posed { if p == e { is_doll = true } }
             if is_doll {
                 let actor = world.get_mut<Actor>(e) else continue
                 frame.show_character(&actor.character)
