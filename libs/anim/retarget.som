@@ -111,6 +111,34 @@ fn part_names() -> Parts {
     names
 }
 
+/// The part of a limb that hangs from `part`, if it is one that points at the next: the upper arm at the forearm, the forearm at the hand, the thigh at the calf, the calf at the foot (on the same side).
+fn limb_child(part: &string) -> string? {
+    let n = part.len
+    if n < 3 { return none }
+    let side = part.slice(n - 2, n) else return none
+    if side != ".l" && side != ".r" { return none }
+    let stem = part.slice(0, n - 2) else return none
+    if stem == "arm" { return "forearm{side}" }
+    if stem == "forearm" { return "hand{side}" }
+    if stem == "thigh" { return "calf{side}" }
+    if stem == "calf" { return "foot{side}" }
+    none
+}
+
+/// The turn that takes the direction `a` to `b` (both length 1) the short way.
+fn arc(a: Vec3, b: Vec3) -> Quat {
+    let d = a.dot(b)
+    if d > 0.999999 { return Quat::identity() }
+    if d < -0.999999 {
+        // Opposite: half a turn about anything across.
+        let mut across = a.cross(vec3(1.0, 0.0, 0.0))
+        if across.length < 0.0001 { across = a.cross(vec3(0.0, 1.0, 0.0)) }
+        return Quat::from_axis_angle(across.normalized, 3.1415927)
+    }
+    let c = a.cross(b)
+    Quat { x: c.x, y: c.y, z: c.z, w: 1.0 + d }.normalized
+}
+
 /// Which part of a body the joint called `name` is, if it is one.
 fn part_of(table: &Parts, name: &string) -> string? {
     for i in 0..table.names.len {
@@ -266,6 +294,24 @@ impl Clip {
             // The face, and the pelvis and the spine, which a rig moves the body with as much as the root: the pelvis and the first of the spine are what carry a body 1 m or more from its root in some clips.
             *slot = part.starts_with(&"face.") || *part == "pelvis" || part.starts_with(&"spine")
         }
+        // Which of the skeleton's joints are a limb's that points at the next, and which joints are that next, in the skeleton and in the rig: such a bone is made to point where the rig's does, which is not where turning it as far as the rig's turned from rest does if the two rest with their arms another way.
+        let mut aim_at: List<i32> = List::with_capacity(skeleton.count)
+        let mut aim_from: List<i32> = List::with_capacity(skeleton.count)
+        for _ in 0..skeleton.count {
+            aim_at.push(-1)
+            aim_from.push(-1)
+        }
+        for k in 0..map.target.len {
+            let part = map.parts.get(k) else continue
+            let next = limb_child(part) else continue
+            let j = map.target.get(k) else continue
+            let to_target = map.find(&next, false) else continue
+            let to_source = map.find(&next, true) else continue
+            let a = aim_at.get_mut(*j) else continue
+            *a = to_target as i32
+            let b = aim_from.get_mut(*j) else continue
+            *b = to_source as i32
+        }
         let track_of = tracks_of(motion, rest)
         let mut turn_at: List<usize> = List::with_capacity(rest.names.len)
         let mut move_at: List<usize> = List::with_capacity(rest.names.len)
@@ -318,6 +364,18 @@ impl Clip {
                     // How far the rig's joint has turned from rest in the world, as the skeleton's body is turned.
                     let moved = world_of(&source, i)?.rotation * world_of(&source_rest, i)?.rotation.inverse
                     world_turn = turn * moved * turn.inverse * rest_turn
+                    // A limb is aimed where the rig's points: the swing is what takes its rest direction there, and the twist is the turn about itself the rig's has.
+                    let aim_to = aim_at.get(j) else fail "joint {j} has no aim"
+                    let aim_source = aim_from.get(j) else fail "joint {j} has no aim"
+                    if *aim_to >= 0 && *aim_source >= 0 {
+                        let along = world_of(&source, *aim_source as usize)?.position - world_of(&source, i)?.position
+                        if along.length > 0.000001 {
+                            let wanted = turn.rotate(along.normalized)
+                            let at_rest = (world_of(&target_rest, *aim_to as usize)?.position - world_of(&target_rest, j)?.position).normalized
+                            let (_, twist) = (turn * moved * turn.inverse).swing_twist(at_rest)
+                            world_turn = arc(at_rest, wanted) * twist * rest_turn
+                        }
+                    }
                 }
                 let mut local = Transform::scaled(bind.position, bind.rotation, bind.scale)
                 if parent >= 0 {

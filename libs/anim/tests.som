@@ -778,3 +778,25 @@ fn a_pelvis_carried_from_the_root_carries_the_body_as_far_in_the_bodys_frame_and
     let hips_b = end.get(0) else return
     assert(near3(hips_a.position, hips_b.position), "the root moved")
 }
+
+@test
+fn a_limb_points_where_the_takes_does_whichever_way_its_own_bone_rests() {
+    // The take's arm rests along its x and is turned a quarter about z, so its forearm points straight up. The skeleton's forearm rests pointing down (an arm hung at the side, where the take's is held out): turning it as far as the take's
+    // turned would not have it point up, and aimed, it does.
+    let (names, parents, locals) = body(xps_names(), true, 2.0)
+    let mut hung = locals
+    let elbow = hung.get_mut(6) else return
+    elbow.position = vec3(0.0, -0.6, 0.0)
+    let skeleton = Skeleton::from_locals(names, parents, hung)
+    let rest = rig_at_rest()
+    let map = JointMap::humanoid(&rest, &skeleton)
+    let clip = Clip::from_take(&take_of(1.5707964, 0.0), &skeleton, &map) else e => @fail("{e}")
+    let mut pose = skeleton.bind_pose()
+    clip.sample(0.5, false, &mut pose)
+    let places = pose.places(&skeleton)
+    let shoulder = places.get(5) else return
+    let wrist = places.get(6) else return
+    let along = wrist.position - shoulder.position
+    // As long as it was, and straight up.
+    assert(near3(along, vec3(0.0, 0.6, 0.0)), "{along.x} {along.y} {along.z}")
+}
