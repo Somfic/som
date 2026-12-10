@@ -1,0 +1,122 @@
+// A figure's animations to pick from: a file of animations (`anim::Library`) that its Properties list, with a box to narrow the list by name, and the animation picked made to fit the figure.
+
+/// The component of a figure that has an animation file to play from: what the Properties panel shows is a search box, the list of the animations of people the search leaves (`Library::listings`), and a
+/// button to play the picked one again. A pick is a change the program hears of by `next`, which retargets the animation onto the figure's skeleton and gives the clip, to put on the figure (its `Actor`'s
+/// clips, or a ragdoll's animation, `Simulation::replace_animation`).
+pub struct Animations {
+    library: anim::Library,
+    /// What a name has to have in it for the animation to be listed.
+    pub search: string,
+    /// What `search` was when the list was made, and whether it was.
+    searched: string,
+    narrowed: bool,
+    /// The listings that are shown, and what each is called in the list.
+    shown: List<usize>,
+    labels: List<string>,
+    /// Which of those is picked.
+    pub chosen: usize,
+    /// The listing that was last given out, one past it: 0 before there was one.
+    given: usize,
+    /// Asked to play the picked one again.
+    again: bool,
+    /// What became of the last pick, to say.
+    status: string,
+}
+
+impl Animations {
+    /// The animations of the package at `clips`, with the rigs of the package at `rigs`, which the clips need to name their bones and to be played on another skeleton (`Library::learn_rigs`).
+    pub fn open(clips: string, rigs: string) -> Animations! {
+        let mut library = anim::Library::open(clips)?
+        library.learn_rigs(rigs)?
+        let mut made = Animations {
+            library,
+            search: string::from(""),
+            searched: string::from(""),
+            narrowed: false,
+            shown: List::empty(),
+            labels: List::empty(),
+            chosen: 0,
+            given: 0,
+            again: false,
+            status: string::from("pick an animation"),
+        }
+        made.narrow()
+        made
+    }
+
+    /// How many animations of people there are to pick from, after the search.
+    pub prop count: usize = self.shown.len;
+
+    /// The list made again if the search has changed, with the pick kept if it is still in it.
+    fn narrow(&mut self) {
+        if self.narrowed && self.searched == self.search { return }
+        self.narrowed = true
+        self.searched = Share::share(&self.search)
+        let mut before: usize? = none
+        let was = self.shown.get(self.chosen)
+        if was { before = *was }
+        self.shown.clear()
+        self.labels.clear()
+        for i in 0..self.library.listings.len {
+            let l = self.library.listings.get(i) else continue
+            // The animations of people: for a pair (`a0` and `a1`) or alone, or a pose (`x`); the others are of what a person uses.
+            if l.actor != "a0" && l.actor != "a1" && l.actor != "x" { continue }
+            if self.search.len > 0 && !l.name.contains(&self.search) { continue }
+            self.shown.push(i)
+            self.labels.push("{l.name}  ({l.actor}, {l.seconds as i32} s)")
+        }
+        self.chosen = 0
+        if before {
+            for k in 0..self.shown.len {
+                let s = self.shown.get(k) else continue
+                if *s == before { self.chosen = k }
+            }
+        }
+    }
+
+    /// The picked animation on `skeleton`, if it is another than the one last given (or it was asked to be played again): the clip of it, or none, with what went wrong said in the panel. The first time, the animation
+    /// that is picked is taken as the one that plays, and nothing is given until another is picked or it is played.
+    pub fn next(&mut self, skeleton: &anim::Skeleton) -> anim::Clip? {
+        self.narrow()
+        let at = self.shown.get(self.chosen) else return none
+        let listing = *at
+        if self.given == listing + 1 && !self.again { return none }
+        if self.given == 0 && !self.again {
+            self.given = listing + 1
+            return none
+        }
+        self.again = false
+        self.given = listing + 1
+        let found = self.library.take(listing) else e => {
+            self.status = "{e}"
+            return none
+        }
+        let rest = &found.rest else {
+            self.status = "{found.name} has no body at rest: it isn't an animation of a person"
+            return none
+        }
+        let map = anim::JointMap::humanoid(rest, skeleton)
+        let clip = anim::Clip::from_take(&found, skeleton, &map) else e => {
+            self.status = "{e}"
+            return none
+        }
+        self.status = "playing {found.name}"
+        clip
+    }
+}
+
+impl ecs::Inspect for Animations {
+    fn icon() -> string = string::from("play")
+
+    fn inspect(&mut self, v: &mut any ecs::Visitor) {
+        let plain = ecs::Look::plain()
+        let search = ecs::Look::of(none, none, none, none, none, none, ecs::Tooltip::of("only the animations with this in their names are listed"), none)
+        v.text("search", &mut self.search, &search)
+        self.narrow()
+        let pick = ecs::Look::of(none, none, none, none, none, none, ecs::Tooltip::of("the animation the figure plays"), none)
+        v.choice("animation", &self.labels, &mut self.chosen, &pick)
+        if v.action("play", "play again") { self.again = true }
+        v.label("now", Share::share(&self.status), &plain)
+        v.label("listed", "{self.shown.len} of {self.library.listings.len}", &plain)
+    }
+}
