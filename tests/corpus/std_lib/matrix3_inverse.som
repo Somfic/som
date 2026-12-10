@@ -1,0 +1,35 @@
+// expect: exit 0
+
+/// `Mat3::inverse` undoes a matrix, either side of it, and the determinant is how much it scales a
+/// volume; one that flattens a volume has none. `Mat3::outer` is a column times a row.
+
+fn near_identity(m: Mat3) -> bool {
+    let one: Mat3 = Matrix::identity();
+    for c in 0..3 {
+        for r in 0..3 {
+            if (m.at(c, r) - one.at(c, r)).abs() > 0.0001 { return false; }
+        }
+    }
+    true
+}
+
+fn main() -> i32 {
+    let m = mat3(vec3(2.0, 0.5, -1.0), vec3(0.3, 1.5, 0.2), vec3(-0.4, 0.1, 3.0));
+    let undone = m.inverse() else return 1;
+    if !near_identity(undone * m) || !near_identity(m * undone) { return 2; }
+
+    // Scaled by 2, 3 and 4: a volume 24 times as big, and inside out with one axis turned round.
+    let scaled = mat3(vec3(2.0, 0.0, 0.0), vec3(0.0, 3.0, 0.0), vec3(0.0, 0.0, 4.0));
+    if (scaled.determinant() - 24.0).abs() > 0.0001 { return 3; }
+    let flipped = mat3(vec3(-2.0, 0.0, 0.0), vec3(0.0, 3.0, 0.0), vec3(0.0, 0.0, 4.0));
+    if (flipped.determinant() + 24.0).abs() > 0.0001 { return 4; }
+
+    // A column times a row takes v to a * b.dot(v), and flattens everything onto a line.
+    let a = vec3(1.0, 2.0, 3.0);
+    let b = vec3(0.5, -1.0, 2.0);
+    let v = vec3(0.3, 0.7, -0.2);
+    let line = Mat3::outer(a, b);
+    if ((line * v) - a * b.dot(v)).length > 0.0001 { return 5; }
+    if line.inverse() != none { return 6; }
+    0
+}
