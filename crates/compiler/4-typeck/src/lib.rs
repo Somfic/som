@@ -791,12 +791,17 @@ impl Typed {
                 table.erase_distinct(def, params.clone(), inner);
             }
         }
-        // A distinct type made like another: as many rounds as there are.
+        // A distinct type made like another: rounds until one changes nothing, of which there
+        // are as many as there are at most.
         for _ in 0..=self.distinct.len() {
+            let mut changed = false;
             for (&def, &inner) in &self.distinct {
                 if let Some(id) = table.find(&Ty::Struct(def, Vec::new())) {
-                    table.make_like(id, inner);
+                    changed |= table.make_like(id, inner);
                 }
+            }
+            if !changed {
+                break;
             }
         }
         table

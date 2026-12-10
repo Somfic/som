@@ -30,8 +30,9 @@ use instances::Subst;
 use som_ast::{Ast, Func, Id, Item, Span, Stmt};
 use som_lang::LangTrait;
 use som_mir::*;
-use som_resolve::{DefId, DefKind, Names};
+use som_resolve::{DefId, DefKind, ImplId, Names};
 use som_typeck::{Typed, Value};
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
@@ -164,6 +165,8 @@ struct Lowerer<'a> {
     instance_typed: HashMap<(Id<Func>, Vec<TypeId>), Rc<Typed>>,
     /// What each instance is checked after: found by the first (see `som_typeck::check_instance`).
     instance_template: Option<som_typeck::InstanceBase>,
+    /// The `impl Copy` of each type that has one, found once: asked at every read of a value.
+    copy_impls: RefCell<HashMap<TypeId, Option<(ImplId, Vec<TypeId>)>>>,
     instance_errors: Vec<InstanceErrors>,
     /// Where each instance was first asked for: `at` when it was.
     requested_at: HashMap<FuncId, Span>,
@@ -214,6 +217,7 @@ impl<'a> Lowerer<'a> {
             item_consts: HashSet::new(),
             instance_typed: HashMap::new(),
             instance_template: None,
+            copy_impls: RefCell::default(),
             instance_errors: Vec::new(),
             requested_at: HashMap::new(),
             at: None,
@@ -512,9 +516,10 @@ impl<'a> Lowerer<'a> {
     /// Whether struct type `ty` implements `Copy`: with an `impl Copy` whose bounds its type
     /// arguments meet.
     fn implements_copy(&self, ty: TypeId) -> bool {
-        som_typeck::traits::impl_copies(&self.typed.impls, &self.mir.types, ty, &|t| t, &mut |arg| {
-            self.is_copy(arg)
-        })
+        let found = (self.copy_impls.borrow_mut().entry(ty))
+            .or_insert_with(|| som_typeck::traits::copy_impl(&self.typed.impls, &self.mir.types, ty, &|t| t))
+            .clone();
+        som_typeck::traits::impl_makes_copy(&self.typed.impls, found.as_ref(), &mut |arg| self.is_copy(arg))
     }
 
     /// `make_structs_in` for `ty`, and for the types of the fields of every struct in it, and theirs: what laying a

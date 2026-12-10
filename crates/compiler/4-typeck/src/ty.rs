@@ -409,15 +409,16 @@ impl TypeTable {
     }
 
     /// Makes type `id` the same as `like`, for what's made with it already as for what's made
-    /// with it later: each type holding it holds it by its id.
-    pub fn make_like(&mut self, id: TypeId, like: TypeId) {
-        if id == like {
-            return;
+    /// with it later: each type holding it holds it by its id. Whether that changed anything.
+    pub fn make_like(&mut self, id: TypeId, like: TypeId) -> bool {
+        if id == like || self.tys[id] == self.tys[like] {
+            return false;
         }
         self.erased_from
             .entry(id)
             .or_insert_with(|| self.tys[id].clone());
         self.tys[id] = self.tys[like].clone();
+        true
     }
 
     /// [`TypeTable::unerased`] of this table itself, which isn't kept.

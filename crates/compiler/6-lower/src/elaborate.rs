@@ -38,7 +38,11 @@ impl State {
     }
 
     fn get(&self, place: &Place) -> Init {
-        (0..=place.projection.len())
+        // The place itself, as it's mostly asked for, before the ones around it.
+        if let Some(&init) = self.places.get(place) {
+            return init;
+        }
+        (0..place.projection.len())
             .rev()
             .find_map(|len| {
                 self.places.get(&Place {
@@ -65,15 +69,18 @@ impl State {
         (self.places.iter()).any(|(p, &init)| p != place && within(p, place) && init != whole)
     }
 
+    /// Every place either has, as it is in both, or `Maybe`. Whether that changed anything.
     fn join(&mut self, other: &State) -> bool {
-        let keys: Vec<Place> = self.places.keys().chain(other.places.keys()).cloned().collect();
-        let mut joined = BTreeMap::new();
-        for key in keys {
-            let (a, b) = (self.get(&key), other.get(&key));
-            joined.insert(key, if a == b { a } else { Init::Maybe });
+        let mut changes: Vec<(Place, Init)> = Vec::new();
+        for key in self.places.keys().chain(other.places.keys()) {
+            let (a, b) = (self.get(key), other.get(key));
+            let joined = if a == b { a } else { Init::Maybe };
+            if self.places.get(key) != Some(&joined) {
+                changes.push((key.clone(), joined));
+            }
         }
-        let changed = joined != self.places;
-        self.places = joined;
+        let changed = !changes.is_empty();
+        self.places.extend(changes);
         changed
     }
 

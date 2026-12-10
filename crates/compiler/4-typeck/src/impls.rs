@@ -445,13 +445,33 @@ pub fn impl_copies(
     resolve: &dyn Fn(TypeId) -> TypeId,
     copies: &mut dyn FnMut(TypeId) -> bool,
 ) -> bool {
-    let Some(copy) = copy_trait(impls) else {
+    let found = copy_impl(impls, table, ty, resolve);
+    impl_makes_copy(impls, found.as_ref(), copies)
+}
+
+/// The `impl Copy` for `ty`, if there is one, with the types it's given for its parameters:
+/// what [`impl_makes_copy`] asks about.
+pub fn copy_impl(
+    impls: &Impls,
+    table: &TypeTable,
+    ty: TypeId,
+    resolve: &dyn Fn(TypeId) -> TypeId,
+) -> Option<(Id<ImplDef>, Vec<TypeId>)> {
+    let copy = copy_trait(impls)?;
+    find_impl(impls, table, copy, ty, &[], resolve)
+}
+
+/// Whether the `impl Copy` [`copy_impl`] found makes its type copy: the types it's given for
+/// parameters bound by `Copy` copy, as `copies` says.
+pub fn impl_makes_copy(
+    impls: &Impls,
+    found: Option<&(Id<ImplDef>, Vec<TypeId>)>,
+    copies: &mut dyn FnMut(TypeId) -> bool,
+) -> bool {
+    let (Some(copy), Some((index, args))) = (copy_trait(impls), found) else {
         return false;
     };
-    let Some((index, args)) = find_impl(impls, table, copy, ty, &[], resolve) else {
-        return false;
-    };
-    (impls.list[index].params.iter().zip(args)).all(|(param, arg)| {
+    (impls.list[*index].params.iter().zip(args)).all(|(param, &arg)| {
         let bounds = impls.param_bounds.get(param).map(Vec::as_slice).unwrap_or(&[]);
         !bounds.contains(&copy) || copies(arg)
     })
