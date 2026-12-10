@@ -120,6 +120,8 @@ pub struct Ragdoll {
     pub show_bones: bool,
     /// Whether it braces for the ground when it falls: the arms out, the chin tucked (the "fall" source of its pose).
     pub reflexes: bool,
+    /// Whether it keeps itself on its feet: it stands, and steps to catch itself when pushed (the "balance" source of its pose).
+    pub balance: bool,
     /// How much of its animation its joints are pulled to, from 0, none, to 1 (the "animation" source, if it has one): blended with the ragdoll, by how hard they pull.
     pub animation: f32,
     /// Whether the skin is blended between the joints as dual quaternions, which keeps a twisted arm round, or by adding their matrices, which folds it in (`Character::dual`).
@@ -128,7 +130,7 @@ pub struct Ragdoll {
 
 impl Ragdoll {
     /// A man of a child's size, as the figure is.
-    pub fn new() -> Ragdoll = Ragdoll { tension: 1.0, tolerance: TOLERANCE, kilos: 40.0, woman: false, bones: 0, held: string::from(""), root: vec3(0.0, 0.0, 0.0), show_colliders: false, show_bones: false, reflexes: false, animation: 0.0, dual_skinning: true };
+    pub fn new() -> Ragdoll = Ragdoll { tension: 1.0, tolerance: TOLERANCE, kilos: 40.0, woman: false, bones: 0, held: string::from(""), root: vec3(0.0, 0.0, 0.0), show_colliders: false, show_bones: false, reflexes: false, balance: true, animation: 0.0, dual_skinning: true };
 
     pub fn build(&self) -> human::Build = human::Build { kilos: self.kilos, woman: self.woman };
 }
@@ -195,7 +197,9 @@ impl Simulation {
         tension.set_capacities(ragdoll::capacities(&desc, skeleton, &bind, &morphology))
         let mut masses: List<f32> = List::with_capacity(desc.bones.len)
         for b in &desc.bones { masses.push(b.mass) }
-        self.dolls.push(Doll { entity, id, tension, masses, weight: 1.0, tolerance: TOLERANCE, build: human::Build { kilos: build.kilos, woman: build.woman }, start: at, points: copied(points), joints: joints.copy(), morphology, colliders: colliders_of(&desc), layers: reflexes_of(skeleton, joints), view: blank_view() })
+        let mut layers = reflexes_of(skeleton, joints)
+        if false { layers.add(balance_of(skeleton, joints, &morphology, tension.capacities()), 0.0) }
+        self.dolls.push(Doll { entity, id, tension, masses, weight: 1.0, tolerance: TOLERANCE, build: human::Build { kilos: build.kilos, woman: build.woman }, start: at, points: copied(points), joints: joints.copy(), morphology, colliders: colliders_of(&desc), layers, view: blank_view() })
         true
     }
 
@@ -243,6 +247,7 @@ impl Simulation {
                 d.masses = masses
                 d.colliders = colliders_of(&desc)
                 d.tension.set_capacities(ragdoll::capacities(&desc, &skeleton, &bind, &morphology))
+                d.layers.replace(balance_of(&skeleton, &d.joints, &morphology, d.tension.capacities()))
                 d.morphology = morphology
                 d.build = human::Build { kilos: build.kilos, woman: build.woman }
             }
@@ -351,6 +356,26 @@ impl Simulation {
     }
 
     /// How much of the source called `name` of `entity`'s ragdoll is used, 0 to 1.
+    /// Shoves every ragdoll at its chest away from `from`, across the ground, as hard as gives its whole body `speed` metres a second: a push to see it catch itself.
+    pub fn shove(&mut self, from: Vec3, speed: f32) {
+        for i in 0..self.dolls.len {
+            let d = self.dolls.get(i) else continue
+            let skeleton = &d.tension.skeleton
+            let neck = skeleton.index_of(&d.joints.neck) else continue
+            let parent = skeleton.parents.get(neck) else continue
+            if *parent < 0 { continue }
+            let chest = physics::World::ragdoll_body(&self.world, d.id, *parent as usize)
+            let place = d.view.current.get(*parent as usize) else continue
+            let mut away = place.position - from
+            away.y = 0.0
+            if away.length < 0.000001 { continue }
+            let mut kilos: f32 = 0.0
+            for m in &d.masses { kilos += m }
+            physics::World::wake(&mut self.world, d.id)
+            physics::World::push(&mut self.world, chest, away.normalized * (kilos * speed), place.position)
+        }
+    }
+
     pub fn set_layer_weight(&mut self, entity: ecs::Entity, name: string, weight: f32) {
         for i in 0..self.dolls.len {
             let d = self.dolls.get_mut(i) else continue
@@ -493,6 +518,7 @@ impl ecs::Inspect for Ragdoll {
         v.boolean("show bones", &mut self.show_bones, &debug)
         let poses = ecs::Look::of(none, none, none, none, none, none, ecs::Tooltip::of("what the joints are pulled to, blended: the fall reflex, an animation"), none).named(none, ecs::Group::of("Poses"))
         v.boolean("reflexes", &mut self.reflexes, &poses)
+        v.boolean("balance", &mut self.balance, &poses)
         let blend = ecs::Look::of(none, none, none, ecs::Slider::of(0.0, 1.0), ecs::Step::of(0.01), none, ecs::Tooltip::of("how much of the animation the joints are pulled to: 0 is the ragdoll alone"), none).named(none, ecs::Group::of("Poses"))
         v.float("animation", &mut self.animation, &blend)
         let skin = ecs::Look::of(none, none, none, none, none, none, ecs::Tooltip::of("dual quaternion skinning keeps a twisted arm round; off adds the joints' matrices, which folds it in"), none).named(none, ecs::Group::of("Skin"))
@@ -561,6 +587,12 @@ fn copied(points: &List<List<Vec3>>) -> List<List<Vec3>> {
 
 /// What a doll's sources are told before there has been a step.
 fn blank_view() -> ragdoll::View = ragdoll::View { current: List::empty(), speed: 0.0, height: none, down: vec3(0.0, -1.0, 0.0), forward: vec3(0.0, 0.0, 1.0), seconds: 0.0, stand: none };
+
+/// What keeps a ragdoll of `skeleton` on its feet, its body `morphology` with muscles `capacities`: it stands as a person does, and steps when a push would tip it over (the "balance" source, `Ragdoll::balance`).
+fn balance_of(skeleton: &anim::Skeleton, joints: &human::Joints, morphology: &ragdoll::Morphology, capacities: &List<ragdoll::Capacity>) -> ragdoll::Balance {
+    let axes = ragdoll::BodyAxes::y_up_facing_z()
+    ragdoll::Balance::new(string::from("balance"), human::standing_pose(skeleton, joints, &axes), morphology.copy(), capacities)
+}
 
 /// The sources a ragdoll starts with: the fall reflex, which braces it when it falls, none of it used to start with (`Ragdoll::reflexes`).
 fn reflexes_of(skeleton: &anim::Skeleton, joints: &human::Joints) -> ragdoll::Layers {

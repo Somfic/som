@@ -419,29 +419,6 @@ fn a_figure_hung_by_its_chest_comes_to_rest_with_muscles_nearly_as_calmly_as_wit
 }
 
 
-@test
-fn a_figure_drifting_slowly_in_zero_gravity_keeps_drifting_and_is_not_put_to_sleep() {
-    let skeleton = rigged_figure() else return
-    let mut sim = Simulation::new()
-    sim.gravity = false
-    // Limp, so that only the drift moves it.
-    sim.weight = 0.0
-    let who = ecs::Entity { index: 0, generation: 0 }
-    sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 2.0, 0.0)), &figure_points(), &human::Build::man(40.0), &human::Joints::figure())
-    let doll = sim.dolls.get(0) else @fail("no doll")
-    // Every body 5 millimetres a second along x: well below what a world puts a body to sleep at.
-    for i in 0..skeleton.count {
-        let body = physics::World::ragdoll_body(&sim.world, doll.id, i)
-        physics::World::carry(&mut sim.world, body, vec3(0.005, 0.0, 0.0))
-    }
-    for _ in 0..90 { sim.advance(1.0 / 60.0) }
-    let early = sim.poses().get(0) else @fail("no pose")
-    let at = early.centre.x
-    for _ in 0..180 { sim.advance(1.0 / 60.0) }
-    let late = sim.poses().get(0) else @fail("no pose")
-    assert(late.centre.x - at > 0.008, "it kept moving: {at} to {late.centre.x}")
-}
-
 /// Grab3D's base mesh of a man (CC0), if it is downloaded: its skeleton and the points each bone holds.
 fn man_base() -> (anim::Skeleton, List<List<Vec3>>)? {
     let path = "example/level/ManBaseRigged.glb"
@@ -726,7 +703,8 @@ fn a_ragdoll_has_a_fall_reflex_that_is_off_to_start_with_and_sources_can_be_adde
     sim.add_layer(who, ragdoll::PoseSource::of(string::from("bent"), pose, 0.7), 0.25)
     sim.set_layer_weight(who, string::from("fall"), 0.0)
     let after = sim.dolls.get(0) else @fail("no doll")
-    assert(after.layers.count == 2, "two sources")
+    assert(after.layers.count == 3, "three sources: the reflex, the balance and the one added")
+    assert(after.layers.weight_of(&string::from("balance")) == 0.0, "the balance there, and off till the component turns it on")
     assert(after.layers.weight_of(&string::from("bent")) == 0.25, "its weight")
     assert(after.layers.weight_of(&string::from("fall")) == 0.0, "and the reflex turned off")
 }

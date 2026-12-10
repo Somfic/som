@@ -19,6 +19,9 @@ use tria
 /// How fast the camera flies, in metres a second.
 @const SPEED: f32 = 4.0
 
+/// How fast, in metres a second, P shoves a ragdoll's whole body: more than its ankles alone hold, so it steps.
+@const SHOVE: f32 = 0.6
+
 /// Where the sun is from at noon: high in the south-east. `Atmosphere` turns it with the hour.
 @const TOWARDS_SUN: Vec3 = vec3(0.3, 1.0, 0.15)
 
@@ -235,6 +238,7 @@ fn main() {
             let mut tolerance = 0.2
             let mut build = human::Build::man(40.0)
             let mut reflexes = true
+            let mut balance = true
             let mut animation: f32 = 0.0
             let mut dual = true
             {
@@ -243,6 +247,7 @@ fn main() {
                 tolerance = r.tolerance
                 build = r.build()
                 reflexes = r.reflexes
+                balance = r.balance
                 animation = r.animation
                 dual = r.dual_skinning
             }
@@ -253,6 +258,7 @@ fn main() {
             let simulation = world.get_mut<Simulation>(physics) else return
             simulation.settle(e, tension, tolerance, &build)
             simulation.set_layer_weight(e, string::from("fall"), if reflexes { 1.0 } else { 0.0 })
+            simulation.set_layer_weight(e, string::from("balance"), if balance { 1.0 } else { 0.0 })
             simulation.set_layer_weight(e, string::from("animation"), animation)
         }
         for e in world.with<Ragdoll>() {
@@ -276,6 +282,8 @@ fn main() {
         {
             let simulation = world.get_mut<Simulation>(physics) else return
             if !typing && window.pressed(sdl::Key::G) { simulation.gravity = !simulation.gravity }
+            // P shoves each ragdoll away from where it is looked at from, as hard as moves it 0.6 metres a second: enough that it has to step.
+            if !typing && window.pressed(sdl::Key::P) { simulation.shove(looking.eye, SHOVE) }
             // The left mouse takes hold of a bone of a ragdoll under it, in the picture, and pulls it about; letting go lets go.
             let down = window.left_held() && !flying && dev.over_viewport(&ui, &window, &gpu)
             let m = window.mouse()
@@ -374,7 +382,7 @@ fn main() {
                 options: true,
                 flying,
                 drag_to_fly: false,
-                status: string::from("drag the ragdoll with the left mouse, G for zero gravity"),
+                status: string::from("drag the ragdoll with the left mouse, P to push it, G for zero gravity"),
             }
             asked = dev.begin(&mut ui, &facts)
             dev.scene_panel(&mut ui, &mut world)

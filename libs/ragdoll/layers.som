@@ -73,6 +73,17 @@ impl Layers {
         self.entries.push(Entry { source, name, weight, mask: List::empty() })
     }
 
+    /// Puts `source` in place of the one called what it is, at the same weight and for the same joints: one made again for a body made again. Added at no weight if there is none.
+    pub fn replace<S: Source>(&mut self, source: S) {
+        let name = source.name()
+        let at = self.place_of(&name) else {
+            self.entries.push(Entry { source, name, weight: 0.0, mask: List::empty() })
+            return
+        }
+        let e = self.entries.get_mut(at) else return
+        e.source = source
+    }
+
     /// How many sources there are.
     pub prop count: usize = self.entries.len;
 

@@ -161,7 +161,8 @@ impl Tension {
             *on = false
         }
         self.drive(world, id, &self.plan_standing(&blended, &planted))
-        if view.stand {
+        // Nothing to hold up with no gravity, which has no up either.
+        if view.stand && view.stand.pull > 0.0 {
             let mut torques = self.support(view.current.as_slice(), &planted, view.stand.up * view.stand.pull)
             if torques.len == self.skeleton.count {
                 if blended.torques.len == torques.len {
