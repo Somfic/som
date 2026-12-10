@@ -929,3 +929,75 @@ fn a_legs_joints_hold_up_the_body_they_stand_under_and_turn_it_not_the_hoof() {
     // What it turns is the body, whose inertia is far more than the hoof's.
     assert(fetlock.inertia > 50.0, "the body above it: {fetlock.inertia}")
 }
+
+/// How a four-legged body of 500 kilos standing in its bind pose on its four hooves stands with its centre of mass 0.9 metres up and `ahead` metres in front of the middle of them, going `going` metres a second forward.
+fn quadruped_standing(ahead: f32, going: f32) -> View {
+    let skeleton = quadruped()
+    let places = skeleton.bind_pose().places(&skeleton)
+    let mut support: List<Vec3> = List::empty()
+    for corner in [vec3(-0.2, 0.1, -0.5), vec3(-0.2, 0.1, 0.5), vec3(0.2, 0.1, 0.5), vec3(0.2, 0.1, -0.5)] { support.push(corner) }
+    let mut planted: List<bool> = List::empty()
+    for _ in 0..4 { planted.push(true) }
+    let stand = Stand { centre: vec3(0.0, 1.0, ahead), velocity: vec3(0.0, 0.0, going), up: vec3(0.0, 1.0, 0.0), pull: 9.81, kilos: 500.0, support, planted, capture: none, margin: none }
+    View { current: places, speed: going, height: none, down: vec3(0.0, -1.0, 0.0), forward: vec3(0.0, 0.0, 1.0), seconds: 1.0 / 60.0, stand }
+}
+
+/// How far, in radians, `layer` has the shin above hoof `end` leant against how it stands in `view`, about the axis `about` (positive the way it turns about it).
+fn shin_lean(skeleton: &anim::Skeleton, view: &View, layer: &Layer, end: usize, about: Vec3) -> f32 {
+    let shin = skeleton.parents.get(end) else return 0.0
+    let lower = view.current.get(*shin as usize) else return 0.0
+    let foot = view.current.get(end) else return 0.0
+    let local = layer.pose.locals.get(end) else return 0.0
+    let turn = foot.rotation * local.rotation.inverse * lower.rotation.inverse
+    let sign: f32 = if turn.w < 0.0 { -1.0 } else { 1.0 }
+    2.0 * vec3(turn.x, turn.y, turn.z).dot(about) * sign
+}
+
+@test
+fn a_four_legged_body_falling_forward_leans_on_every_ankle_back_by_its_share_of_its_weight_pressed_at_the_front_of_its_hooves() {
+    let skeleton = quadruped()
+    let places = skeleton.bind_pose().places(&skeleton)
+    let body = quadruped_body(500.0)
+    let desc = body_of(&skeleton, &places, &body)
+    let muscles = capacities(&desc, &skeleton, &places, &body)
+    let mut balance = Balance::new(string::from("balance"), skeleton.bind_pose(), body.copy(), &muscles)
+    // Its centre 0.3 ahead of the middle and still: pressed as far again past it, 0.6, which is past the front hooves, so at them less the inset, 0.48; the four ankles in the middle, so 500 kilos 0.48 out, a quarter each.
+    let view = quadruped_standing(0.3, 0.0)
+    let layer = balance.layer(&skeleton, &view) else @fail("no layer")
+    let back = vec3(-1.0, 0.0, 0.0)
+    for end in [5, 8, 11, 14] {
+        let stiff = muscles.get(end) else @fail("no muscle")
+        let want = 500.0 * 9.81 * 0.48 / 4.0 / stiff.stiffness
+        let lean = shin_lean(&skeleton, &view, &layer, end, back)
+        assert((lean - want).abs() < 0.01 * want, "the shin above {end} leans back by {lean}, not {want}")
+    }
+    // The other joints hold the posture.
+    let thigh = layer.pose.locals.get(3) else @fail("no thigh")
+    let rest = skeleton.bind.get(3) else @fail("no thigh")
+    assert(thigh.rotation.dot(rest.rotation).abs() > 0.99999, "the thigh is as the posture has it")
+    // Over the middle and still, the press is under the ankles: none.
+    let still = balance.layer(&skeleton, &quadruped_standing(0.0, 0.0)) else @fail("no layer")
+    let none_lean = shin_lean(&skeleton, &quadruped_standing(0.0, 0.0), &still, 5, back)
+    assert(none_lean.abs() < 0.00001, "standing over its middle it leans none: {none_lean}")
+    // Going forward over the middle it leans back too, against where it is going.
+    let going = balance.layer(&skeleton, &quadruped_standing(0.0, 0.3)) else @fail("no layer")
+    assert(shin_lean(&skeleton, &quadruped_standing(0.0, 0.3), &going, 5, back) > 0.0, "going forward it leans back")
+}
+
+@test
+fn a_body_stood_on_nothing_is_held_in_its_posture() {
+    let skeleton = quadruped()
+    let places = skeleton.bind_pose().places(&skeleton)
+    let body = quadruped_body(500.0)
+    let desc = body_of(&skeleton, &places, &body)
+    let muscles = capacities(&desc, &skeleton, &places, &body)
+    let mut balance = Balance::new(string::from("balance"), skeleton.bind_pose(), body.copy(), &muscles)
+    let mut view = quadruped_standing(0.3, 0.0)
+    view.stand = none
+    let layer = balance.layer(&skeleton, &view) else @fail("no layer")
+    for i in 1..skeleton.count {
+        let local = layer.pose.locals.get(i) else @fail("no joint")
+        let rest = skeleton.bind.get(i) else @fail("no joint")
+        assert(local.rotation.dot(rest.rotation).abs() > 0.99999, "joint {i} is as the posture has it")
+    }
+}

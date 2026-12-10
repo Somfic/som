@@ -125,6 +125,21 @@ impl Morphology {
         Morphology { parts, segments, limbs: List::empty(), axes, kilos }
     }
 
+    /// Another the same as this.
+    pub fn copy(&self) -> Morphology {
+        let mut parts: List<Part> = List::with_capacity(self.parts.len)
+        for p in &self.parts { parts.push(p) }
+        let mut segments: List<f32> = List::with_capacity(self.segments.len)
+        for s in &self.segments { segments.push(s) }
+        let mut limbs: List<Limb> = List::with_capacity(self.limbs.len)
+        for limb in &self.limbs {
+            let mut chain: List<usize> = List::with_capacity(limb.chain.len)
+            for j in &limb.chain { chain.push(j) }
+            limbs.push(Limb { kind: limb.kind, side: limb.side, chain })
+        }
+        Morphology { parts, segments, limbs, axes: self.axes, kilos: self.kilos }
+    }
+
     /// Where its limbs of `kind` are in `limbs`.
     pub fn limbs_of(&self, kind: LimbKind) -> List<usize> {
         let mut out: List<usize> = List::empty()

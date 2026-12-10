@@ -96,11 +96,13 @@ fn side_inertia(desc: &physics::RagdollDesc, skeleton: &anim::Skeleton, bind: &L
     inertia
 }
 
-/// Whether joint `i` is one of a leg's: one that holds the body up when it stands on it.
-fn in_leg(morphology: &Morphology, i: usize) -> bool {
+/// Whether joint `i` is one of a leg's, or of what hangs from its end (a foot's toes): one that holds the body up when it stands on it.
+fn in_leg(skeleton: &anim::Skeleton, morphology: &Morphology, i: usize) -> bool {
     for limb in &morphology.limbs {
         if limb.kind != LimbKind::Leg { continue }
         for j in &limb.chain { if j == i { return true } }
+        let end = limb.end()
+        if end { if hangs_from(skeleton, i, end) { return true } }
     }
     false
 }
@@ -111,13 +113,13 @@ pub fn capacities(desc: &physics::RagdollDesc, skeleton: &anim::Skeleton, bind: 
     let mut out: List<Capacity> = List::with_capacity(desc.bones.len)
     for i in 0..desc.bones.len {
         let mut load = load_on(desc, skeleton, bind, i)
-        if in_leg(morphology, i) { load = load.max(stance_load_on(desc, skeleton, bind, i)) }
+        if in_leg(skeleton, morphology, i) { load = load.max(stance_load_on(desc, skeleton, bind, i)) }
         // What the two sides of the joint weigh turning against each other: the joint can't be stiffer than they can follow.
         let beyond = side_inertia(desc, skeleton, bind, i, true)
         let before = side_inertia(desc, skeleton, bind, i, false)
         let mut inertia = (beyond * before / (beyond + before).max(0.000001)).max(0.00001)
         // A leg standing on the ground turns the body above it, not its foot.
-        if in_leg(morphology, i) { inertia = inertia.max(before) }
+        if in_leg(skeleton, morphology, i) { inertia = inertia.max(before) }
         let swing = 2.0 * 3.1415927 * STABLE_HZ
         let stiffness = (MARGIN * load / SAG).min(inertia * swing * swing)
         let mut limit = UNMEASURED_MARGIN * load

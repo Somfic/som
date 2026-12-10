@@ -1,0 +1,114 @@
+// Keeping a body on its feet, as a source of its pose (`Balance`): it holds a posture, and while the body stands on its legs its ankles turn it so that the ground presses where it brings the centre of mass back over the
+// middle of what it stands on, every step, from how the body stands (`View::stand`).
+// - Where the ground should press is from the capture point (where the centre of mass is going): as far past it as it is from the middle, inside the support. Pressed at the capture point the body would carry on as it
+//   goes; pressed past it, the capture point comes back. A push that carries the capture point out of the support is one it can't stand through: it has to step.
+// - The torque that presses there is the body's weight times how far the press is from the ankles, each planted leg's ankle its share, and it is turned into where the ankle is pulled to: the shin leant, from where it
+//   is against the foot, by that torque over the ankle's stiffness, so the muscle turns it with just that.
+// - Everything else is held in the posture: the trunk too, which turned upright by the hips on its own each step only rocked the body off its feet. The toes are held loosely, so a foot lies flat on what it stands on
+//   and doesn't lever itself off it by holding them as the posture has them.
+// It knows the body only by its morphology's limbs, so it holds up whatever stands on legs.
+
+/// How much of their strength the toes (what hangs from a planted leg's end) are held in the posture with.
+@const LOOSE_TOES: f32 = 0.05
+
+/// A body standing in a posture and keeping its balance.
+pub struct Balance {
+    name: string,
+    pose: anim::Pose,
+    morphology: Morphology,
+    /// Each joint's muscle's stiffness, in newton metres a radian, and the most it turns with, in newton metres: what an ankle's torque is turned into a lean by, and held to.
+    stiffness: List<f32>,
+    limit: List<f32>,
+    /// How far past the capture point, as a share of how far it is from the middle of what the body stands on, the ground is pressed: how fast the capture point is brought back.
+    pub centring: f32,
+    /// How far inside the edge of what it stands on, in metres, it presses at most: a foot pressed at its very edge rolls over it.
+    pub inset: f32,
+}
+
+impl Balance {
+    /// A body of `morphology` standing in `pose` (a rotation for each joint, as a `PoseSource`'s), called `name`, its joints' muscles `capacities` (`Tension::capacities`).
+    pub fn new(name: string, pose: anim::Pose, morphology: Morphology, capacities: &List<Capacity>) -> Balance {
+        let mut stiffness: List<f32> = List::with_capacity(capacities.len)
+        let mut limit: List<f32> = List::with_capacity(capacities.len)
+        for c in capacities {
+            stiffness.push(c.stiffness)
+            limit.push(c.limit)
+        }
+        Balance { name, pose, morphology, stiffness, limit, centring: 1.0, inset: 0.02 }
+    }
+}
+
+impl Source for Balance {
+    fn name(&self) -> string = Share::share(&self.name);
+
+    fn layer(&mut self, skeleton: &anim::Skeleton, view: &View) -> Layer? {
+        let mut locals: List<Transform> = List::with_capacity(self.pose.locals.len)
+        for l in &self.pose.locals { locals.push(l) }
+        let stand = &view.stand else return Layer::of(anim::Pose { locals }, 1.0)
+        let height = stand.height() else return Layer::of(anim::Pose { locals }, 1.0)
+        let current = &view.current
+        if current.len != skeleton.count || height <= 0.01 || stand.support.len < 3 || stand.pull <= 0.0 { return Layer::of(anim::Pose { locals }, 1.0) }
+        let up = stand.up
+        // The planted legs' ends, and the middle of them.
+        let mut ends: List<usize> = List::empty()
+        let mut ankles = vec3(0.0, 0.0, 0.0)
+        for l in 0..self.morphology.limbs.len {
+            let limb = self.morphology.limbs.get(l) else continue
+            let on = stand.planted.get(l) else continue
+            if limb.kind != LimbKind::Leg || !*on { continue }
+            let end = limb.end() else continue
+            let ankle = current.get(end) else continue
+            ends.push(end)
+            ankles = ankles + ankle.position
+        }
+        if ends.len == 0 { return Layer::of(anim::Pose { locals }, 1.0) }
+        ankles = ankles / ends.len as f32
+        // Where the ground should press, and the torque that has it press there.
+        let mut middle = vec3(0.0, 0.0, 0.0)
+        for corner in &stand.support { middle = middle + corner }
+        middle = flat(middle / stand.support.len as f32, up)
+        let capture = flat(stand.centre, up) + flat(stand.velocity, up) / (stand.pull / height).sqrt()
+        let wanted = capture + (capture - middle) * self.centring
+        let press = within(&stand.support, middle, wanted, up, self.inset)
+        let torque = (press - flat(ankles, up)).cross(up) * (stand.kilos * stand.pull)
+        for end in &ends {
+            let shin = skeleton.parents.get(end) else continue
+            if *shin < 0 { continue }
+            let stiff = self.stiffness.get(end) else continue
+            let most = self.limit.get(end) else continue
+            let lower = current.get(*shin as usize) else continue
+            let foot = current.get(end) else continue
+            let mut share = torque / ends.len as f32
+            if share.length > *most { share = share.normalized * *most }
+            let angle = share.length / stiff.max(0.001)
+            let leaning = if angle > 0.000001 { Quat::from_axis_angle(share.normalized, angle) } else { Quat::identity() }
+            let ankle = locals.get_mut(end) else continue
+            ankle.rotation = (leaning * lower.rotation).inverse * foot.rotation
+        }
+        let mut layer = Layer::of(anim::Pose { locals }, 1.0)
+        for end in &ends {
+            for j in (end + 1)..skeleton.count {
+                if !hangs_from(skeleton, j, end) { continue }
+                let pull = layer.strength.get_mut(j) else continue
+                *pull = LOOSE_TOES
+            }
+        }
+        layer
+    }
+}
+
+/// The point on the way from `from` (inside the convex polygon `corners`) to `to` that is furthest along it and still `inset` metres inside, seen along `up`: `to` itself if it is.
+fn within(corners: &List<Vec3>, from: Vec3, to: Vec3, up: Vec3, inset: f32) -> Vec3 {
+    if inside(corners, to, up) >= inset { return to }
+    if inside(corners, from, up) < inset { return from }
+    let mut low: f32 = 0.0
+    let mut high: f32 = 1.0
+    for _ in 0..16 {
+        let half = 0.5 * (low + high)
+        if inside(corners, from + (to - from) * half, up) >= inset { low = half } else { high = half }
+    }
+    from + (to - from) * low
+}
+
+/// `v` with none of it along `up`.
+fn flat(v: Vec3, up: Vec3) -> Vec3 = v - up * v.dot(up);

@@ -12,8 +12,10 @@ pub struct Stand {
     /// The centre of mass of the whole body, in the world, and how fast it moves.
     pub centre: Vec3,
     pub velocity: Vec3,
-    /// Up, against gravity, length 1.
+    /// Up, against gravity, length 1, how hard gravity pulls, in metres a second each second, and how heavy the whole body is, in kilograms.
     pub up: Vec3,
+    pub pull: f32,
+    pub kilos: f32,
     /// What it stands on: the corners of the convex hull of where it touches ground that faces up, on the plane through them square to `up`, counter-clockwise looked at from above. Empty if it stands on nothing.
     pub support: List<Vec3>,
     /// For each of the morphology's limbs, whether it is planted: whether its end, or what hangs from it (a toe), touches the ground.
@@ -86,7 +88,7 @@ impl Stand {
             capture = point
             margin = inside(&support, point, up)
         }
-        Stand { centre, velocity, up, support, planted, capture, margin }
+        Stand { centre, velocity, up, pull, kilos: weight, support, planted, capture, margin }
     }
 
     /// How far above what it stands on the centre of mass is, none if it stands on nothing.
@@ -164,7 +166,7 @@ fn turn(a: Vec3, b: Vec3, c: Vec3) -> f32 = (b.x - a.x) * (c.y - a.y) - (b.y - a
 
 /// How far `point` is inside the convex polygon `corners` (counter-clockwise from above, about `up`), seen along `up`, in metres: the distance to its nearest edge, less than 0 outside. One corner is a point, and two a line, which
 /// nothing is inside.
-fn inside(corners: &List<Vec3>, point: Vec3, up: Vec3) -> f32 {
+mod fn inside(corners: &List<Vec3>, point: Vec3, up: Vec3) -> f32 {
     let axes = plane_axes(up)
     let p = vec3(point.dot(axes[0]), point.dot(axes[1]), 0.0)
     let mut flat: List<Vec3> = List::with_capacity(corners.len)

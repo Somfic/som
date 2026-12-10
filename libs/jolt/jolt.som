@@ -65,6 +65,10 @@ use physics from "../physics"
 @const VELOCITY_STEPS: u32 = 20
 @const POSITION_STEPS: u32 = 6
 
+/// How many velocity steps a ragdoll's joints are solved with: more than the rest of the world, since a foot of a kilogram carries a body of eighty, and with fewer the solver gives up before the ankle's muscle has
+/// turned the body above it by what it pulls with (a man held to his standing pose then tips over at the ankles as if they were loose).
+@const RAGDOLL_VELOCITY_STEPS: u32 = 80
+
 
 
 fn vec(v: Vec3) -> JPHVec3 = JPHVec3 { x: v.x, y: v.y, z: v.z };
@@ -469,6 +473,7 @@ impl physics::World for World {
         self.made += 1
         let handle = jph_ragdoll_settings_create_ragdoll(settings, self.system, self.made, 0)
         jph_ragdoll_add_to_physics_system(handle, JPHActivation::JPHActivationActivate, true)
+        jolt_ext_ragdoll_set_solver_steps(handle, RAGDOLL_VELOCITY_STEPS, POSITION_STEPS)
 
         let bodies = jph_physics_system_get_body_interface(self.system)
         for b in 0..count {

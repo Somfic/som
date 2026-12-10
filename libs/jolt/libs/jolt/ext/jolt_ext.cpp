@@ -198,6 +198,17 @@ static void Muscle(MotorSettings& motor, float stiffness, float damping, float l
 	motor.SetTorqueLimit(limit);
 }
 
+void JoltExt_Ragdoll_SetSolverSteps(JPH_Ragdoll* handle, unsigned int velocity, unsigned int position)
+{
+	auto ragdoll = reinterpret_cast<Ragdoll*>(handle);
+	for (size_t i = 0; i < ragdoll->GetConstraintCount(); ++i)
+	{
+		TwoBodyConstraint* constraint = ragdoll->GetConstraint((int)i);
+		constraint->SetNumVelocityStepsOverride(velocity);
+		constraint->SetNumPositionStepsOverride(position);
+	}
+}
+
 void JoltExt_Ragdoll_SetMuscles(JPH_Ragdoll* handle, const float* stiffness, const float* damping, const float* limit, int count)
 {
 	auto ragdoll = reinterpret_cast<Ragdoll*>(handle);

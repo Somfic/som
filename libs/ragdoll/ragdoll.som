@@ -18,6 +18,9 @@
 //! The ragdoll's bones are the skeleton's joints, in its order (`RagdollDesc::bones` made from it). Nothing here knows which backend: it asks a `physics::World` for the pose and drives it.
 //!
 //! Nor does anything here know what creature it is: a ragdoll's bodies and muscles are made from a skeleton and its `Morphology` (`body_fitted`, `capacities`), which a creature's library makes, `libs/human` for a person.
+//!
+//! A body on its feet keeps its balance by a `Balance` source: from how it stands (`Stand`: its centre of mass, what it stands on, where it would have to step) its ankles press the ground where that brings it back over its
+//! feet, as many legs as its morphology has.
 
 use anim from "../anim"
 use physics from "../physics"
@@ -61,6 +64,9 @@ impl Tension {
     pub fn set_capacities(&mut self, capacities: List<Capacity>) {
         self.capacities = capacities
     }
+
+    /// Its joints' muscles (`set_capacities`), in the skeleton's order: empty if it hasn't been given them.
+    pub fn capacities(&self) -> &List<Capacity> = &self.capacities;
 
     /// The tension of a skeleton whose joints have `limits`, all of it used.
     pub fn new(skeleton: anim::Skeleton, limits: List<anim::Limits>) -> Tension {

@@ -842,3 +842,53 @@ fn the_man_held_to_his_standing_pose_holds_his_weight_up_with_every_joint_where_
         assert(off < 0.07, "{name} is {off} radians off")
     }
 }
+
+/// The man base mesh standing on a floor, pulled to his standing pose by `balance` (keeping his balance) or held in it, a second on, shoved at the chest forward at `push` metres a second for a tenth of a second, and
+/// three seconds after: how tall his centre of mass stood before, and stands then (none if he lies on nothing).
+fn shoved(balance: bool, push: f32) -> (f32, f32?)? {
+    let made = man_base() else return none
+    let skeleton = made[0]
+    let points = made[1]
+    let mut lowest: f32 = 1000.0
+    for bone in &points { for p in bone { lowest = lowest.min(p.y) } }
+    let mut sim = Simulation::new()
+    sim.world.add_static(physics::Shape::Cuboid(vec3(50.0, 0.5, 50.0)), Transform::at(vec3(0.0, -0.5, 0.0)))
+    let who = ecs::Entity { index: 0, generation: 0 }
+    let joints = human::Joints::base_mesh()
+    if !sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 0.005 - lowest, 0.0)), &points, &human::Build::man(80.0), &joints) { return none }
+    let axes = ragdoll::BodyAxes::y_up_facing_z()
+    let doll = sim.dolls.get(0) else return none
+    if balance {
+        let keeping = ragdoll::Balance::new(string::from("balance"), human::standing_pose(&skeleton, &joints, &axes), doll.morphology.copy(), doll.tension.capacities())
+        sim.add_layer(who, keeping, 1.0)
+    } else {
+        sim.add_layer(who, ragdoll::PoseSource::of(string::from("stand"), human::standing_pose(&skeleton, &joints, &axes), 1.0), 1.0)
+    }
+    for _ in 0..60 { sim.advance(1.0 / 60.0) }
+    let first = sim.dolls.get(0) else return none
+    let start = &first.view.stand else return none
+    let tall = start.height() else return none
+    let id = first.id
+    let chest = bone_named(&skeleton, string::from("Spine02")) else return none
+    for _ in 0..6 {
+        physics::World::wake(&mut sim.world, id)
+        let body = physics::World::ragdoll_body(&sim.world, id, chest)
+        physics::World::carry(&mut sim.world, body, vec3(0.0, 0.0, push))
+        sim.advance(1.0 / 60.0)
+    }
+    for _ in 0..180 { sim.advance(1.0 / 60.0) }
+    let doll = sim.dolls.get(0) else return none
+    let stand = &doll.view.stand else return (tall, none)
+    (tall, stand.height())
+}
+
+@test
+fn the_man_keeping_his_balance_stands_through_a_shove_at_the_chest_that_fells_him_held_in_his_pose() {
+    let kept = shoved(true, 0.8) else return
+    let before = kept[0]
+    let after = kept[1] else @fail("he stands on nothing")
+    assert(after > 0.95 * before, "keeping his balance he still stands: {before} then {after}")
+    let held = shoved(false, 0.8) else return
+    let fell = held[1] else return
+    assert(fell < 0.5 * held[0], "held in his pose he falls: {held[0]} then {fell}")
+}

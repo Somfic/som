@@ -65,6 +65,8 @@ void JoltExt_Ragdoll_SetStrength(JPH_Ragdoll* ragdoll, const float* strength, in
  * bone `b`, a spring of `stiffness[b]` newton metres a radian and `damping[b]` newton metres a second a radian
  * that can't turn it with more than `limit[b]` newton metres. A stiffness of 0 turns its motor off. Call it
  * after `JoltExt_Ragdoll_SetStrength`, which it replaces the spring of. */
+// Has every joint of `ragdoll` solved with `velocity` and `position` steps a step at least: the island it is in is, the rest of the world with the system's own.
+void JoltExt_Ragdoll_SetSolverSteps(JPH_Ragdoll* ragdoll, unsigned int velocity, unsigned int position);
 void JoltExt_Ragdoll_SetMuscles(JPH_Ragdoll* ragdoll, const float* stiffness, const float* damping, const float* limit, int count);
 
 /* What Jolt needs set up once for the process before the first physics system, and taken down with the last:
