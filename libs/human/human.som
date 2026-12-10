@@ -54,7 +54,10 @@ pub fn morphology(skeleton: &anim::Skeleton, bind: &List<Transform>, joints: &Jo
             tone = DIGIT_TONE
         }
         // A wrist holds the hand where it rests, in line with the forearm: with no tone it is a joint nothing pulls (it has no place in the posture), and the hand hangs from it limp.
-        if is_wrist(&limbs, i) { tone = WRIST_TONE }
+        if is_wrist(&limbs, i) {
+            tone = WRIST_TONE
+            articulation = ragdoll::Articulation::Loose { swing: WRIST_SWING, twist: WRIST_TWIST }
+        }
         parts.push(ragdoll::Part { segment, articulation, strength, tone })
     }
     // The head: its face, eyes and jaw are bones a rig moves them with, not joints of the body.
@@ -82,6 +85,13 @@ fn articulation_of(skeleton: &anim::Skeleton, joints: &Joints, axes: &ragdoll::B
 
 /// How much of its stiffness a wrist holds the hand in line with the forearm with: as a finger holds its curl.
 @const WRIST_TONE: f32 = 0.8
+
+/// How far a wrist swings, in radians: 80 degrees (it bends 80 one way and 70 the other, and 20 to 30 across), as wide as a person's goes.
+@const WRIST_SWING: f32 = 1.4
+
+/// How far a wrist twists either way, in radians (about 85 degrees): the forearm turning, which a person does in the forearm itself (the radius rolling over the ulna) and a rig that has the elbow a hinge, which is the one joint that a forearm's bone is turned by,
+/// can only do at the hand.
+@const WRIST_TWIST: f32 = 1.5
 
 /// Whether joint `i` is the end of an arm in `limbs`: the hand, which its wrist is.
 fn is_wrist(limbs: &List<ragdoll::Limb>, i: usize) -> bool {

@@ -635,6 +635,11 @@ fn a_finger_curls_toward_the_palm_a_thumb_swings_and_a_toe_curls_down_each_holdi
     match thumb.articulation { ragdoll::Articulation::Loose { swing, twist } => assert(swing > 0.3, "a thumb swings every way"), _ => @fail("the thumb isn't loose") }
     let hand = body.parts.get(3) else @fail("no hand")
     match hand.articulation { ragdoll::Articulation::Hinge { fold, min, max } => @fail("the hand itself is no finger"), _ => {} }
+    // A wrist swings as wide as a person's and takes the forearm's turn, which the elbow's hinge has none of.
+    match hand.articulation {
+        ragdoll::Articulation::Loose { swing, twist } => assert(swing > 1.2 && twist > 1.2, "a wrist is wide: {swing} {twist}"),
+        _ => @fail("the wrist isn't loose"),
+    }
     assert(hand.tone > 0.5, "the wrist holds the hand in line with the forearm: {hand.tone}")
     let forearm = body.parts.get(2) else @fail("no forearm")
     assert(forearm.tone == 0.0, "an elbow lets go")

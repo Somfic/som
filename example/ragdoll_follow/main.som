@@ -61,6 +61,45 @@ fn main() {
     ways.push(Way { name: string::from("hung, no gravity, tolerance 1"), hang: true, gravity: false, balance: true, tension: 1.0, tolerance: 1.0 })
     ways.push(Way { name: string::from("hung, no gravity, tolerance 5"), hang: true, gravity: false, balance: true, tension: 1.0, tolerance: 5.0 })
     let groups = ["legs", "arms", "trunk", "fingers", "face"]
+    // What the animation asks of the joints that are off it, split into how far the bone swings from where it points at rest and how far it twists about itself.
+    {
+        println("== what the animation asks of some joints, as swing and twist about the bone (degrees)")
+        let names = ["forearm.l", "forearm.r", "hand.l", "hand.r", "clavicle.l", "spine1", "neck"]
+        for n in 0..7 {
+            let wanted = names[n]
+            let mut found: usize = map.parts.len
+            for k in 0..map.parts.len {
+                let part = map.parts.get(k) else continue
+                if *part == wanted { found = k }
+            }
+            let t = map.target.get(found) else continue
+            let j = *t
+            // Which way the bone points: toward its first child.
+            let mut axis = vec3(1.0, 0.0, 0.0)
+            for c in 0..skeleton.count {
+                let p = skeleton.parents.get(c) else continue
+                if *p == j as i32 {
+                    let b = skeleton.bind.get(c) else continue
+                    axis = b.position.normalized
+                    break
+                }
+            }
+            let rest_turn = skeleton.bind.get(j) else continue
+            let mut line = "  {wanted}:"
+            for second in 1..7 {
+                let mut asked = skeleton.bind_pose()
+                clip.sample(second as f32, true, &mut asked)
+                let local = asked.locals.get(j) else continue
+                let off = rest_turn.rotation.inverse * local.rotation
+                let (swing, twist) = off.swing_twist(axis)
+                let s = swing.w.abs().clamp(0.0, 1.0).acos() * 2.0 * 57.29578
+                let w = twist.w.abs().clamp(0.0, 1.0).acos() * 2.0 * 57.29578
+                line = "{line}  {(s).round()}/{(w).round()}"
+            }
+            println(line)
+        }
+        println("  (swing/twist, at seconds 1 to 6)")
+    }
     let mut lag_total: List<f32> = List::empty()
     for _ in 0..8 { lag_total.push(0.0) }
     let mut lag_samples: f32 = 0.0
