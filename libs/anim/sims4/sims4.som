@@ -1,0 +1,272 @@
+//! The animations and rigs of The Sims 4, as the resources of a `.package` (`anim::dbpf`) have them.
+//!
+//! - A `RIG` (`Rig::parse`) is a skeleton: bones with a name, a hash of it, a parent, and a place, turn and size from the parent, at rest. A bone's axis along the limb is its x.
+//! - A `CLIP` (`clip`) is an animation of a rig by the hashes of its bones' names: for each, keys of its turn (four 12-bit numbers whose signs are in the frame's flags, so that the quantising
+//!   is of a number from 0 to 1 and a quaternion's length stays 1), of its place (three 10-bit numbers packed in one) and of its size, and channels this doesn't read: the weights and
+//!   offsets of IK targets. `clip` makes a `Take` of it, calling each bone by the name `Names` has for its hash.
+//!
+//! ```
+//! let rig = sims4::Rig::parse(bytes_of_a_rig)?
+//! let mut names = sims4::Names::new()
+//! names.add(&rig)
+//! let take = sims4::clip(bytes_of_a_clip, &names)?        // Take
+//! ```
+//!
+//! What the numbers are: a value is `n * scale + offset` with `n` from 0 to 1 and the sign in the frame's flags (bit 0 for the first of a channel's numbers, bit 1 for the second, ...) and a
+//! frame's time is its tick, 1/30 of a second. A turn is a quaternion (x, y, z, w); a quaternion of nearly no length is no turn.
+//!
+//! Every read is checked against the end of the bytes: a count the bytes couldn't hold, an offset outside them or bytes cut short fail, naming the byte.
+
+use som::bytes
+use anim::take
+
+/// What a clip's body starts with, `_S3Clip_` as the file has it: its bytes are the other way round.
+@const BODY_MAGIC: string = "_pilC3S_"
+
+/// How long a tick is when a clip says nothing: 1/30 of a second.
+@const TICK: f32 = 0.033333335
+
+/// How a channel's values are kept, and which of the joint's the channel is.
+@const POSITION_TYPE: u8 = 18
+@const ORIENTATION_TYPE: u8 = 20
+@const POSITION: u8 = 1
+@const ORIENTATION: u8 = 2
+@const SCALE: u8 = 3
+
+/// A bone of a rig, at rest.
+pub struct Bone {
+    pub name: string,
+    /// The FNV-32 of its name, as a clip says which bone a channel is of.
+    pub hash: u32,
+    /// Its parent's place among the bones, -1 for one that hangs from nothing.
+    pub parent: i32,
+    pub position: Vec3,
+    pub rotation: Quat,
+    pub scale: f32,
+}
+
+/// A rig: its bones, each after the one it hangs from.
+pub struct Rig {
+    pub bones: List<Bone>,
+}
+
+impl Rig {
+    /// The rig a `RIG` resource's `bytes` hold: version 3, which is 3.1 in all that have been seen. What is after the bones (the chains the game solves IK for) isn't read.
+    pub fn parse(bytes: &[u8]) -> Rig! {
+        let mut r = bytes::Reader::new(bytes)
+        let major = r.read_u32()?
+        let minor = r.read_u32()?
+        if major != 3 { fail "a rig of version {major}.{minor} isn't read: only 3 is" }
+        // A bone is at the least a place, a turn and a size, a name's length, and four words.
+        let count = r.count(40 + 4 + 16, "bones")?
+        let mut bones: List<Bone> = List::with_capacity(count)
+        for i in 0..count {
+            let position = vec3(r.read_f32()?, r.read_f32()?, r.read_f32()?)
+            let x = r.read_f32()?
+            let y = r.read_f32()?
+            let z = r.read_f32()?
+            let w = r.read_f32()?
+            let sx = r.read_f32()?
+            let sy = r.read_f32()?
+            let sz = r.read_f32()?
+            let length = r.read_u32()? as usize
+            let name = r.text(length)?
+            // The bone it mirrors, which isn't used.
+            r.skip(4)?
+            let parent = r.read_i32()?
+            let hash = r.read_u32()?
+            // Flags, of what the game does with the bone.
+            r.skip(4)?
+            if parent >= i as i32 { fail "bone {i}, `{name}`, hangs from bone {parent}, which doesn't come before it" }
+            bones.push(Bone { name, hash, parent, position, rotation: turn(x, y, z, w), scale: (sx + sy + sz) / 3.0 })
+        }
+        Rig { bones }
+    }
+
+    /// The bones at rest: each joint called by its bone's name and placed where the rig has it from its parent.
+    pub fn rest(&self) -> take::Rest {
+        let mut names: List<string> = List::with_capacity(self.bones.len)
+        let mut parents: List<i32> = List::with_capacity(self.bones.len)
+        let mut locals: List<Transform> = List::with_capacity(self.bones.len)
+        for b in &self.bones {
+            names.push(Share::share(&b.name))
+            parents.push(b.parent)
+            locals.push(Transform::scaled(b.position, b.rotation, b.scale))
+        }
+        take::Rest { names, parents, locals }
+    }
+}
+
+/// What a hash of a bone's name is called: the names of the bones of the rigs it has been given.
+pub struct Names {
+    hashes: List<u32>,
+    names: List<string>,
+}
+
+impl Names {
+    pub fn new() -> Names = Names { hashes: List::empty(), names: List::empty() };
+
+    /// The bones of `rig`, each by its hash, those it didn't have already.
+    pub fn add(&mut self, rig: &Rig) {
+        for b in &rig.bones {
+            if self.name_of(b.hash) { continue }
+            self.hashes.push(b.hash)
+            self.names.push(Share::share(&b.name))
+        }
+    }
+
+    /// What the bone with this hash is called, if a rig that was added has it.
+    pub fn name_of(&self, hash: u32) -> string? {
+        for i in 0..self.hashes.len {
+            let h = self.hashes.get(i) else continue
+            if *h == hash {
+                let name = self.names.get(i) else continue
+                return Share::share(name)
+            }
+        }
+        none
+    }
+}
+
+/// A channel's entry in a clip's table: where its frames are, the bone, what turns its numbers into values, how many frames, and what they are.
+struct Channel {
+    at: usize,
+    hash: u32,
+    offset: f32,
+    scale: f32,
+    frames: usize,
+    kind: u8,
+    target: u8,
+}
+
+/// The `Take` a `CLIP` resource's `bytes` hold, its bones named by `names`. The clip's outer version is 14, and the body it holds is of version 2: others aren't read.
+pub fn clip(bytes: &[u8], names: &Names) -> take::Take! {
+    let mut r = bytes::Reader::new(bytes)
+    let version = r.read_u32()?
+    if version != 14 { fail "a clip of version {version} isn't read: only 14 is" }
+    // Its flags.
+    r.skip(4)?
+    let outer = r.read_f32()?
+    // Where it starts the actor, a turn and a place, and the hashes of the names its bones, surface and reference are in.
+    r.skip(16 + 12 + 16)?
+    let name_length = r.read_u32()? as usize
+    let name = r.text(name_length)?
+    let actor_length = r.read_u32()? as usize
+    let actor = r.text(actor_length)?
+    // Namespaces, the slots of IK targets and events: none of them is what moves a bone.
+    let namespaces = r.count(4, "namespaces")?
+    for _ in 0..namespaces {
+        let n = r.read_u32()? as usize
+        r.skip(n)?
+    }
+    let slots = r.count(12, "slots")?
+    for _ in 0..slots {
+        r.skip(4)?
+        let a = r.read_u32()? as usize
+        r.skip(a)?
+        let b = r.read_u32()? as usize
+        r.skip(b)?
+    }
+    let events = r.count(8, "events")?
+    for _ in 0..events {
+        r.skip(4)?
+        let n = r.read_u32()? as usize
+        r.skip(n)?
+    }
+    let body_length = r.read_u32()? as usize
+    let body = r.take(body_length)?
+    let tracks = tracks_of(body.as_slice(), names)?
+    let mut duration = outer
+    for t in &tracks {
+        for k in &t.rotations { if k.time > duration { duration = k.time } }
+        for k in &t.positions { if k.time > duration { duration = k.time } }
+    }
+    take::Take { name, actor, duration, tracks, rest: none }
+}
+
+/// The tracks of a clip's body: the table of channels, and the frames each points to.
+fn tracks_of(body: &[u8], names: &Names) -> List<take::Track>! {
+    let mut r = bytes::Reader::new(body)
+    let magic = r.text(8)?
+    if magic != BODY_MAGIC { fail "a clip's body starts with `{magic}`, and not `_pilC3S_`" }
+    let version = r.read_u32()?
+    if version != 2 { fail "a clip's body of version {version} isn't read: only 2 is" }
+    r.skip(4)?
+    let mut tick = r.read_f32()?
+    if tick <= 0.0 { tick = TICK }
+    // How many ticks it has, and a pad.
+    r.skip(4)?
+    let count = r.read_u32()? as usize
+    // The palette's size, then where the table is, where the palette is, and where the names are.
+    r.skip(4)?
+    let table = r.read_u32()? as usize
+    if table > body.len || count > (body.len - table) / 20 { fail "a clip's body says it has {count} channels at byte {table}, more than its {body.len} bytes can hold" }
+    let mut channels: List<Channel> = List::with_capacity(count)
+    r.seek(table)?
+    for _ in 0..count {
+        let at = r.read_u32()? as usize
+        let hash = r.read_u32()?
+        let offset = r.read_f32()?
+        let scale = r.read_f32()?
+        let frames = r.read_u16()? as usize
+        let kind = r.read_u8()?
+        let target = r.read_u8()?
+        channels.push(Channel { at, hash, offset, scale, frames, kind, target })
+    }
+    let mut tracks: List<take::Track> = List::empty()
+    for c in &channels {
+        let rotation = c.kind == ORIENTATION_TYPE && c.target == ORIENTATION
+        let position = c.kind == POSITION_TYPE && c.target == POSITION
+        let size = c.kind == POSITION_TYPE && c.target == SCALE
+        if !rotation && !position && !size { continue }
+        let mut found: usize = tracks.len
+        for i in 0..tracks.len {
+            let t = tracks.get(i) else continue
+            if t.hash == c.hash { found = i }
+        }
+        if found == tracks.len {
+            let joint = names.name_of(c.hash) else "#{c.hash}"
+            tracks.push(take::Track::new(joint, c.hash))
+        }
+        let track = tracks.get_mut(found) else continue
+        r.seek(c.at)?
+        for _ in 0..c.frames {
+            let time = r.read_u16()? as f32 * tick
+            let signs = r.read_u16()? as u32
+            if rotation {
+                let x = value(r.read_u16()?, 4095.0, signs & 1, c)
+                let y = value(r.read_u16()?, 4095.0, (signs >> 1) & 1, c)
+                let z = value(r.read_u16()?, 4095.0, (signs >> 2) & 1, c)
+                let w = value(r.read_u16()?, 4095.0, (signs >> 3) & 1, c)
+                track.rotations.push(take::Key { time, value: turn(x, y, z, w) })
+            } else {
+                // Three numbers of 10 bits, the first in the lowest.
+                let packed = r.read_u32()?
+                let x = value((packed & 1023) as u16, 1023.0, signs & 1, c)
+                let y = value(((packed >> 10) & 1023) as u16, 1023.0, (signs >> 1) & 1, c)
+                let z = value(((packed >> 20) & 1023) as u16, 1023.0, (signs >> 2) & 1, c)
+                if position {
+                    track.positions.push(take::Key { time, value: vec3(x, y, z) })
+                } else {
+                    // A size is one number: the three are the same in all clips seen, so their mean.
+                    track.scales.push(take::Key { time, value: (x + y + z) / 3.0 })
+                }
+            }
+        }
+    }
+    tracks
+}
+
+/// What the number `raw`, of at most `top`, is in `channel`: its share of the way from 0 to 1, with the sign it has, times the channel's scale and then moved by its offset.
+fn value(raw: u16, top: f32, negative: u32, channel: &Channel) -> f32 {
+    let mut n = raw as f32 / top
+    if negative != 0 { n = -n }
+    n * channel.scale + channel.offset
+}
+
+/// The turn of x, y, z and w, which a quantised turn is only nearly the length of: made 1, or none if it is nothing.
+fn turn(x: f32, y: f32, z: f32, w: f32) -> Quat {
+    let length = x * x + y * y + z * z + w * w
+    if length < 0.0001 { return Quat::identity() }
+    Quat { x, y, z, w }.normalized
+}

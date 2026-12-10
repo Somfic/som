@@ -17,6 +17,8 @@
 
 // Every format, so that checking the library checks all of it.
 use anim::dbpf
+use anim::take
+use anim::sims4
 
 /// The joints of a skinned model, parents first: a joint's parent is a lower number, so a pose is turned into places in one pass.
 pub struct Skeleton {
@@ -55,6 +57,25 @@ impl Skeleton {
             if *parent >= i as i32 { return false }
         }
         true
+    }
+
+    /// A skeleton of joints with these `names`, hung from these `parents` (each before its children), with `bind` for where each is from its parent when the model is built: what undoes each place, for
+    /// the vertices it holds, is worked out. For a model whose file gives the places and not their inverses.
+    pub fn from_locals(names: List<string>, parents: List<i32>, bind: List<Transform>) -> Skeleton {
+        let mut worlds: List<Transform> = List::with_capacity(bind.len)
+        let mut inverse_bind: List<Mat4> = List::with_capacity(bind.len)
+        for i in 0..bind.len {
+            let local = bind.get(i) else continue
+            let parent = parents.get(i) else continue
+            let mut world = *local
+            if *parent >= 0 {
+                let above = worlds.get(*parent as usize) else continue
+                world = *above * *local
+            }
+            worlds.push(world)
+            inverse_bind.push(world.inverse as Mat4)
+        }
+        Skeleton { names, parents, bind, inverse_bind, origin: Transform::identity() }
     }
 
     /// Another skeleton the same as this one: for what keeps its own, as a ragdoll's tension does.

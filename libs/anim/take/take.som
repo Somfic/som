@@ -1,0 +1,103 @@
+// Motion as a file keys it, before it belongs to a skeleton: a `Take` is what each joint of the rig the file was made for does over time, by the joints' names, at the times the file keys it (not
+// at a fixed rate, and not in any skeleton's order). Every animation format of this library reads into one, and `Clip::from_take` turns it into the `Clip` of a skeleton, which is what
+// plays. So a file only has to be read, not to match the skeleton it is played on.
+
+/// What a joint's value is at a time, in seconds from the take's start. Between two keys it is blended; before the first and after the last it is the first and the last.
+pub struct Key<T> {
+    pub time: f32,
+    pub value: T,
+}
+
+/// What one joint does: its turn, its place and its size, each as the file keys them, which can be a few keys or one for every frame, or none for what the file leaves at rest.
+pub struct Track {
+    /// The joint's name in the rig the file was made for: what a skeleton's joint is found by. A joint the file only names by a number is called `#` and the number.
+    pub joint: string,
+    pub hash: u32,
+    /// Its turn from its parent, in the joint's own place: a joint's rotation, not the change from rest.
+    pub rotations: List<Key<Quat>>,
+    /// Where it is from its parent, in the units the file has.
+    pub positions: List<Key<Vec3>>,
+    pub scales: List<Key<f32>>,
+}
+
+impl Track {
+    pub fn new(joint: string, hash: u32) -> Track = Track { joint, hash, rotations: List::empty(), positions: List::empty(), scales: List::empty() };
+}
+
+/// A rig at rest: its joints, each after the one it hangs from, with where each is from its parent. A skeleton without what skins need (`Skeleton::from_locals` adds that).
+pub struct Rest {
+    pub names: List<string>,
+    pub parents: List<i32>,
+    pub locals: List<Transform>,
+}
+
+/// An animation: the tracks of the joints it moves.
+pub struct Take {
+    pub name: string,
+    /// Who it is for, when the file says (a Sims clip is for `a0`, `a1`, an object's rig, ...): clips that play together have different actors and one name before it.
+    pub actor: string,
+    /// How long it is, in seconds.
+    pub duration: f32,
+    pub tracks: List<Track>,
+    /// The rig the file was made for, with the places its joints have at rest, if the file (or what it came with) has it: what a motion is a change from, which finding it on another
+    /// skeleton needs.
+    pub rest: Rest?,
+}
+
+impl Take {
+    /// The track of the joint called `joint`.
+    pub fn track(&self, joint: &string) -> Track? {
+        for t in &self.tracks {
+            if t.joint == *joint { return Track { joint: Share::share(&t.joint), hash: t.hash, rotations: copy_keys(&t.rotations), positions: copy_keys(&t.positions), scales: copy_keys(&t.scales) } }
+        }
+        none
+    }
+}
+
+fn copy_keys<T: Copy>(keys: &List<Key<T>>) -> List<Key<T>> {
+    let mut out: List<Key<T>> = List::with_capacity(keys.len)
+    for k in keys { out.push(Key { time: k.time, value: k.value }) }
+    out
+}
+
+/// A rotation at `time` between the keys of `keys`, which are in order of time: `from` is where to start looking and is moved on, so that a pass over rising times finds each in one step.
+pub fn rotation_at(keys: &List<Key<Quat>>, time: f32, from: &mut usize) -> Quat {
+    if keys.len == 0 { return Quat::identity() }
+    while *from + 1 < keys.len {
+        let next = keys.get(*from + 1) else break
+        if next.time > time { break }
+        *from += 1
+    }
+    let a = keys.get(*from) else return Quat::identity()
+    let b = keys.get(*from + 1) else return a.value
+    if time <= a.time || b.time <= a.time { return a.value }
+    a.value.nlerp(b.value, (time - a.time) / (b.time - a.time))
+}
+
+/// A place at `time`, as `rotation_at` finds a turn.
+pub fn position_at(keys: &List<Key<Vec3>>, time: f32, from: &mut usize) -> Vec3 {
+    if keys.len == 0 { return vec3(0.0, 0.0, 0.0) }
+    while *from + 1 < keys.len {
+        let next = keys.get(*from + 1) else break
+        if next.time > time { break }
+        *from += 1
+    }
+    let a = keys.get(*from) else return vec3(0.0, 0.0, 0.0)
+    let b = keys.get(*from + 1) else return a.value
+    if time <= a.time || b.time <= a.time { return a.value }
+    a.value.mix(b.value, (time - a.time) / (b.time - a.time))
+}
+
+/// A size at `time`, as `rotation_at` finds a turn.
+pub fn scale_at(keys: &List<Key<f32>>, time: f32, from: &mut usize) -> f32 {
+    if keys.len == 0 { return 1.0 }
+    while *from + 1 < keys.len {
+        let next = keys.get(*from + 1) else break
+        if next.time > time { break }
+        *from += 1
+    }
+    let a = keys.get(*from) else return 1.0
+    let b = keys.get(*from + 1) else return a.value
+    if time <= a.time || b.time <= a.time { return a.value }
+    a.value + (b.value - a.value) * ((time - a.time) / (b.time - a.time))
+}
