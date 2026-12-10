@@ -436,7 +436,7 @@ mod struct Look {
 
 impl Skin {
     /// A material that's matte and white, with the plain white texture `white` for each picture.
-    fn plain(white: gpu::Texture) -> Skin {
+    mod fn plain(white: gpu::Texture) -> Skin {
         Skin {
             diffuse: white,
             mask: white,

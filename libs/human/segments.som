@@ -83,3 +83,14 @@ mod fn segment_of(skeleton: &anim::Skeleton, joints: &Joints, i: usize) -> (Segm
     (Segment::Trunk, skeleton.count * 2)
 }
 
+
+/// How much a shirt covers each joint of `skeleton`, whose rig calls its joints what `joints` says, in the skeleton's order (what `cloth::Garment::cut` takes): all of the trunk and the upper arms, and
+/// nothing of the rest.
+pub fn shirt(skeleton: &anim::Skeleton, joints: &Joints) -> List<f32> {
+    let mut covered: List<f32> = List::with_capacity(skeleton.count)
+    for i in 0..skeleton.count {
+        let part = segment_of(skeleton, joints, i)[0]
+        covered.push(if part == Segment::Trunk || part == Segment::UpperArm { 1.0 } else { 0.0 })
+    }
+    covered
+}

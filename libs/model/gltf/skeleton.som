@@ -387,3 +387,71 @@ impl Gltf {
         by
     }
 }
+
+/// The skin of a skinned model as one mesh: every triangle of the primitives of the nodes that use skin 0, their vertices where the file has them (in the mesh's own space), which way each faces, the four
+/// joints that hold each (counted as the rig's skeleton counts them) and how much, and each joint's matrix in the bind pose (`Pose::palette`), which takes a vertex to the file's world.
+pub struct SkinnedMesh {
+    pub positions: List<Vec3>,
+    pub normals: List<Vec3>,
+    pub indices: List<u32>,
+    pub joints: List<[u32; 4]>,
+    pub weights: List<Vec4>,
+    pub palette: List<Mat4>,
+}
+
+impl Gltf {
+    /// The skin of `rig`'s meshes, all of it one mesh (`SkinnedMesh`). A primitive with no normals is given the sum of the triangles' that meet at each vertex. Fails for a primitive without its joints and weights.
+    pub fn skinned_mesh(&self, rig: &Rig) -> SkinnedMesh! {
+        let mut out = SkinnedMesh { positions: List::empty(), normals: List::empty(), indices: List::empty(), joints: List::empty(), weights: List::empty(), palette: rig.skeleton.bind_pose().palette(&rig.skeleton) }
+        for node in &self.nodes {
+            if node.skin != 0 { continue }
+            let at = node.mesh else continue
+            let mesh = self.meshes.get(at) else continue
+            for primitive in &mesh.primitives {
+                if !primitive.is_triangles() { continue }
+                let positions = self.positions(&primitive)?
+                let mut normals = self.normals(&primitive)?
+                let joints = self.joints(&primitive)?
+                let weights = self.weights(&primitive)?
+                let indices = self.indices(&primitive)?
+                if joints.len != positions.len || weights.len != positions.len { fail "a primitive of a skinned mesh has no JOINTS_0 and WEIGHTS_0" }
+                if normals.len != positions.len { normals = summed_normals(&positions, &indices) }
+                let first = out.positions.len as u32
+                for i in &indices { out.indices.push(first + i) }
+                for i in 0..positions.len {
+                    let p = positions.get(i) else break
+                    let n = normals.get(i) else break
+                    let j = joints.get(i) else break
+                    let w = weights.get(i) else break
+                    out.positions.push(*p)
+                    out.normals.push(*n)
+                    out.joints.push(rig.remap(*j))
+                    out.weights.push(*w)
+                }
+            }
+        }
+        out
+    }
+}
+
+/// Which way each of `positions` faces, for a mesh that doesn't say: the sum of the normals of the triangles that meet at it, each as long as the triangle is big, made of length 1.
+fn summed_normals(positions: &List<Vec3>, indices: &List<u32>) -> List<Vec3> {
+    let mut sums: List<Vec3> = List::with_capacity(positions.len)
+    for _ in 0..positions.len { sums.push(vec3(0.0, 0.0, 0.0)) }
+    for t in 0..indices.len / 3 {
+        let ia = indices.get(3 * t) else break
+        let ib = indices.get(3 * t + 1) else break
+        let ic = indices.get(3 * t + 2) else break
+        let a = positions.get(*ia as usize) else continue
+        let b = positions.get(*ib as usize) else continue
+        let c = positions.get(*ic as usize) else continue
+        let face = (*b - *a).cross(*c - *a)
+        for v in [*ia, *ib, *ic] {
+            let s = sums.get_mut(v as usize) else continue
+            *s = *s + face
+        }
+    }
+    let mut out: List<Vec3> = List::with_capacity(sums.len)
+    for s in &sums { out.push(if s.length > 0.0000001 { s.normalized } else { vec3(0.0, 1.0, 0.0) }) }
+    out
+}
