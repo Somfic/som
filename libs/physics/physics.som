@@ -234,6 +234,12 @@ pub trait World {
     /// Gives `body` the velocity `velocity` (metres a second) and no turn, and wakes it if it was asleep: what a body that is carried is moved by, each step, to where it is carried to; it is still a body of the world and is stopped by what it meets.
     pub fn carry(&mut self, body: BodyId, velocity: Vec3);
 
+    /// Has `body` collide with what is static (the level) and nothing that moves, or as any moving body does again: what a ragdoll held by an animation is, so that two people it puts in contact don't push each other about, or themselves.
+    pub fn isolate(&mut self, body: BodyId, isolated: bool);
+
+    /// Puts `body` at `at` at once, at rest, and wakes it: a body started where something else has it, not carried there at the speed that covers the way in one step.
+    pub fn place(&mut self, body: BodyId, at: Transform);
+
     /// Holds `body` still in the air, at `at` (or moving there over the next step of `dt` seconds), where nothing moves it: what a body hung up is kept at, each step, and what hangs from it by its joints hangs. `none` lets it go,
     /// a body of the world again, as it was.
     pub fn pin(&mut self, body: BodyId, at: Transform?, dt: f32);

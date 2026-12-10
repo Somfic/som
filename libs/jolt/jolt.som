@@ -35,6 +35,8 @@ use physics from "../physics"
 /// What doesn't move, and what does.
 @const STATIC: u32 = 0
 @const MOVING: u32 = 1
+/// What a ragdoll held by an animation is: it collides with what is static, the level, and with nothing that moves, so what an animation puts in contact (two people) doesn't push each other, or itself, about.
+@const ISOLATED: u32 = 2
 
 /// How stiff a joint's motor is at strength 1, in hertz of the spring it makes, and how it's damped
 /// (1 is critical: it settles with no overshoot).
@@ -186,14 +188,18 @@ impl World {
     pub fn with_threads(threads: i32) -> World {
         jolt_ext_init()
 
-        let layers = jph_broad_phase_layer_interface_table_create(2, 2)
+        let layers = jph_broad_phase_layer_interface_table_create(3, 2)
         jph_broad_phase_layer_interface_table_map_object_to_broad_phase_layer(layers, STATIC, 0)
         jph_broad_phase_layer_interface_table_map_object_to_broad_phase_layer(layers, MOVING, 1)
-        let pairs = jph_object_layer_pair_filter_table_create(2)
+        jph_broad_phase_layer_interface_table_map_object_to_broad_phase_layer(layers, ISOLATED, 1)
+        let pairs = jph_object_layer_pair_filter_table_create(3)
         jph_object_layer_pair_filter_table_enable_collision(pairs, STATIC, MOVING)
         jph_object_layer_pair_filter_table_enable_collision(pairs, MOVING, MOVING)
         jph_object_layer_pair_filter_table_disable_collision(pairs, STATIC, STATIC)
-        let versus = jph_object_vs_broad_phase_layer_filter_table_create(layers, 2, pairs, 2)
+        jph_object_layer_pair_filter_table_enable_collision(pairs, STATIC, ISOLATED)
+        jph_object_layer_pair_filter_table_disable_collision(pairs, ISOLATED, ISOLATED)
+        jph_object_layer_pair_filter_table_disable_collision(pairs, ISOLATED, MOVING)
+        let versus = jph_object_vs_broad_phase_layer_filter_table_create(layers, 2, pairs, 3)
 
         let settings = JPHPhysicsSystemSettings {
             max_bodies: MAX_BODIES,
@@ -620,6 +626,21 @@ impl physics::World for World {
         let mut position = vec(to.position)
         let mut rotation = quat(to.rotation)
         jph_body_interface_move_kinematic(bodies, body.index, &mut position, &mut rotation, dt)
+    }
+
+    fn isolate(&mut self, body: physics::BodyId, isolated: bool) {
+        let bodies = jph_physics_system_get_body_interface(self.system)
+        jph_body_interface_set_object_layer(bodies, body.index, if isolated { ISOLATED } else { MOVING })
+    }
+
+    fn place(&mut self, body: physics::BodyId, at: Transform) {
+        let bodies = jph_physics_system_get_body_interface(self.system)
+        let position = vec(at.position)
+        let rotation = quat(at.rotation)
+        jph_body_interface_set_position_and_rotation(bodies, body.index, &position, &rotation, JPHActivation::JPHActivationActivate)
+        let mut at_rest = vec(vec3(0.0, 0.0, 0.0))
+        let mut unturning = vec(vec3(0.0, 0.0, 0.0))
+        jph_body_interface_set_linear_and_angular_velocity(bodies, body.index, &mut at_rest, &mut unturning)
     }
 
     fn carry(&mut self, body: physics::BodyId, velocity: Vec3) {
