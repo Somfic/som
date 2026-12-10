@@ -24,8 +24,9 @@ coverage-html/
 /example/level/BrainStem.glb
 /example/level/RiggedFigure.glb
 /example/level/ManBaseRigged.glb
-# Dante (DmC), put here by hand: ripped from the game, not ours to share
+# Dante (DmC) and The Sims packages, put here by hand: ripped from the games, not ours to share
 /example/level/dante/
+/example/level/sims/
 
 # A library's own C, `libs/<name>/libs/<c>`: `make -C` there builds it here
 /libs/cui/libs/cui/build/

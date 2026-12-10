@@ -1,0 +1,188 @@
+// `som test libs/anim` runs these. Packages are made here byte by byte: one resource stored and one packed as zlib, with the key's words shared or not, and written to a file for `Package` to open.
+
+use som::c
+use som::io
+
+fn push_u32(out: &mut List<u8>, v: u32) {
+    out.push((v & 255) as u8)
+    out.push(((v >> 8) & 255) as u8)
+    out.push(((v >> 16) & 255) as u8)
+    out.push(((v >> 24) & 255) as u8)
+}
+
+fn push_u16(out: &mut List<u8>, v: u32) {
+    out.push((v & 255) as u8)
+    out.push(((v >> 8) & 255) as u8)
+}
+
+/// `hello hello hello hello`, packed by zlib.
+fn packed_hello() -> [u8; 16] = [120, 218, 203, 72, 205, 201, 201, 87, 200, 64, 39, 1, 104, 3, 8, 177]
+
+fn temp_path(name: string) -> string {
+    let tmp: string? = io::get_env("TMPDIR")
+    let base = tmp else "/tmp"
+    "{base}/dbpf-test-{c::getpid()}-{name}"
+}
+
+/// A package of two resources: `abc`, of the kind 7 and the group 1, stored, and `hello hello hello hello`, of the kind 8 and group 2, packed. The instances are `0x0000000500000006` and `0x0000000A0000000B`.
+/// With `shared` the index says all the keys' kinds are one (the first's), and gives it once; `compression` is what the second says it is packed with, and `count` how many entries the index says it has.
+fn package(shared: bool, compression: u32, count: u32) -> List<u8> {
+    let mut out: List<u8> = List::empty()
+    for _ in 0..96 { out.push(0) }
+    let abc_at = out.len
+    for b in "abc".bytes { out.push(b) }
+    let hello_at = out.len
+    let hello = packed_hello()
+    for b in hello { out.push(b) }
+    let index_at = out.len
+    let mut index: List<u8> = List::empty()
+    if shared {
+        // The kind is shared (bit 0), and the same for both: 7.
+        push_u32(&mut index, 1)
+        push_u32(&mut index, 7)
+    } else {
+        push_u32(&mut index, 0)
+    }
+    // The first: its group, instance's high word and low, then where, how big, how big unpacked, how kept.
+    if !shared { push_u32(&mut index, 7) }
+    push_u32(&mut index, 1)
+    push_u32(&mut index, 5)
+    push_u32(&mut index, 6)
+    push_u32(&mut index, abc_at as u32)
+    push_u32(&mut index, 3)
+    push_u32(&mut index, 3)
+    push_u16(&mut index, 0)
+    push_u16(&mut index, 1)
+    if !shared { push_u32(&mut index, 8) }
+    push_u32(&mut index, 2)
+    push_u32(&mut index, 10)
+    push_u32(&mut index, 11)
+    push_u32(&mut index, hello_at as u32)
+    push_u32(&mut index, 16)
+    push_u32(&mut index, 23)
+    push_u16(&mut index, compression)
+    push_u16(&mut index, 1)
+    for b in index { out.push(b) }
+    let index_size = out.len - index_at
+    // The header: `DBPF`, 2.1, the count at 0x24, the index's size at 0x2C and where it is at 0x40.
+    let mut header: List<u8> = List::empty()
+    for b in "DBPF".bytes { header.push(b) }
+    push_u32(&mut header, 2)
+    push_u32(&mut header, 1)
+    while header.len < 0x24 { header.push(0) }
+    push_u32(&mut header, count)
+    push_u32(&mut header, 0)
+    push_u32(&mut header, index_size as u32)
+    while header.len < 0x40 { header.push(0) }
+    push_u32(&mut header, index_at as u32)
+    for i in 0..header.len {
+        let slot = out.get_mut(i) else continue
+        *slot = header[i]
+    }
+    out
+}
+
+/// The package `bytes` written to a file of its own, opened, and the file removed.
+fn opened(name: string, bytes: &List<u8>) -> Package! {
+    let path = temp_path(name)
+    io::File::write(Share::share(&path), string::from_bytes(bytes.as_slice())) else e => @fail("writing {path}: {e}")
+    let read = Package::open(Share::share(&path))
+    c::unlink(path.c_str)
+    read
+}
+
+/// The message opening `bytes` as a package fails with.
+fn refused(name: string, bytes: &List<u8>) -> string = match opened(name, bytes) {
+    fail e => "{e}",
+    _ => @fail("the package should be refused"),
+}
+
+@test
+fn lists_the_resources_and_reads_each_one() {
+    // `read` goes back to the file, which is gone by then: so the package is kept on disk for the reading.
+    let path = temp_path("both.package")
+    let bytes = package(false, 0x5A42, 2)
+    io::File::write(Share::share(&path), string::from_bytes(bytes.as_slice())) else e => @fail("{e}")
+    let read = Package::open(Share::share(&path)) else e => @fail("{e}")
+    assert(read.entries.len == 2, "{read.entries.len}")
+    let first = read.entries.get(0) else return
+    assert(first.key.kind == 7 && first.key.group == 1 && first.key.instance == 0x0000000500000006, "{first.key.instance}")
+    let second = read.entries.get(1) else return
+    assert(second.key.kind == 8 && second.key.group == 2 && second.key.instance == 0x0000000A0000000B, "{second.key.instance}")
+    let a = read.read(first) else e => @fail("{e}")
+    assert(a.len == 3 && a[0] == 97 && a[2] == 99, "{a.len}")
+    let b = read.read(second) else e => @fail("{e}")
+    assert(b.len == 23 && b[0] == 104 && b[22] == 111, "{b.len}")
+    let kinds = read.of_kind(8)
+    assert(kinds.len == 1 && kinds[0] == 1, "{kinds.len}")
+    let found = read.find(Key { kind: 7, group: 1, instance: 0x0000000500000006 }) else @fail("not found")
+    assert(found == 0, "{found}")
+    assert(!read.find(Key { kind: 7, group: 1, instance: 1 }), "found what isn't there")
+    c::unlink(path.c_str)
+}
+
+@test
+fn an_index_can_give_a_word_of_the_key_once_for_all() {
+    let path = temp_path("shared.package")
+    let bytes = package(true, 0x5A42, 2)
+    io::File::write(Share::share(&path), string::from_bytes(bytes.as_slice())) else e => @fail("{e}")
+    let read = Package::open(Share::share(&path)) else e => @fail("{e}")
+    let second = read.entries.get(1) else return
+    assert(second.key.kind == 7 && second.key.group == 2, "{second.key.kind}")
+    let b = read.read(second) else e => @fail("{e}")
+    assert(b.len == 23, "{b.len}")
+    c::unlink(path.c_str)
+}
+
+@test
+fn refuses_what_isnt_a_package_and_an_index_that_lies() {
+    let mut bytes = package(false, 0x5A42, 2)
+    let first = bytes.get_mut(0) else return
+    *first = 88
+    let m = refused("magic", &bytes)
+    assert(m.contains(&"DBPF"), "message: {m}")
+
+    let many = package(false, 0x5A42, 4000000000)
+    let m = refused("count", &many)
+    assert(m.contains(&"4000000000") && m.contains(&"resources"), "message: {m}")
+
+    let short = package(false, 0x5A42, 2)
+    let mut cut: List<u8> = List::empty()
+    for i in 0..short.len { if i < 50 { cut.push(short[i]) } }
+    let m = refused("short", &cut)
+    assert(m.contains(&"96"), "message: {m}")
+}
+
+@test
+fn a_resource_packed_a_way_that_isnt_read_fails_when_read_not_when_listed() {
+    let path = temp_path("odd.package")
+    let bytes = package(false, 0xFFFF, 2)
+    io::File::write(Share::share(&path), string::from_bytes(bytes.as_slice())) else e => @fail("{e}")
+    let read = Package::open(Share::share(&path)) else e => @fail("{e}")
+    let second = read.entries.get(1) else return
+    let r = read.read(second)
+    c::unlink(path.c_str)
+    match r {
+        fail e => { let m = "{e}"; assert(m.contains(&"65535"), "message: {m}") }
+        _ => @fail("a resource packed a way that isn't known read")
+    }
+}
+
+/// The real thing, where it has been put (`example/level/sims/`): every resource of an animation package unpacks to the size its index says, which `read` checks.
+@test
+fn reads_every_resource_of_a_real_package() {
+    let path: string = "example/level/sims/animations.package"
+    if !io::File::exists(Share::share(&path)) { return }
+    let read = Package::open(Share::share(&path)) else e => @fail("{e}")
+    assert(read.entries.len > 1000, "{read.entries.len}")
+    let clips = read.of_kind(CLIP)
+    assert(clips.len > 300, "{clips.len}")
+    // Every resource unpacks to the size its index says, which `read` checks, and the zlib checksum.
+    for i in 0..read.entries.len {
+        let entry = read.entries.get(i) else continue
+        let bytes = read.read(entry) else e => @fail("resource {i}: {e}")
+        assert(bytes.len == entry.unpacked, "{bytes.len}")
+    }
+    let rigs = read.of_kind(RIG)
+    assert(rigs.len == 4, "{rigs.len}")
+}

@@ -1,0 +1,146 @@
+//! The `.package` files of The Sims (DBPF, version 2): a bag of resources, each with a key (a type, a group and an instance, which is how the game names it) and bytes that are stored packed
+//! or not. Nothing here knows what a resource holds: `sims4` reads the ones that are animations and rigs. A package is read by its index and the resources one at a time, as they are asked for,
+//! so one of hundreds of megabytes costs what its index does until a resource is read.
+//!
+//! ```
+//! use anim::dbpf
+//! let package = dbpf::Package::open("animations.package")?
+//! for i in package.of_kind(dbpf::CLIP) {
+//!     let bytes = package.read(package.entries.get(i)?)?
+//! }
+//! ```
+//!
+//! Every count and offset is checked against the file: an index that is cut short, or an entry that says it is outside the file, fails, naming it, and nothing is read outside the file.
+
+use som::io
+use som::bytes
+use som::compress
+
+/// What a package starts with: `DBPF`.
+@const MAGIC: u32 = 0x46504244
+
+/// The kinds of resource this library reads.
+pub @const CLIP: u32 = 0x6B20C4F3
+pub @const CLIP_HEADER: u32 = 0xBC4A5044
+pub @const RIG: u32 = 0x8EAF13DE
+
+/// How a resource's bytes are kept: as they are, or as zlib data.
+@const STORED: u32 = 0
+@const ZLIB: u32 = 0x5A42
+
+/// What a resource is called: its kind, its group, and its instance, which for an animation is the FNV-64 of its name.
+pub struct Key {
+    pub kind: u32,
+    pub group: u32,
+    pub instance: u64,
+}
+
+impl Copy for Key {}
+
+/// A resource in a package: its key, where its bytes are and how they are kept.
+pub struct Entry {
+    pub key: Key,
+    position: usize,
+    size: usize,
+    /// How many bytes it is once unpacked.
+    pub unpacked: usize,
+    compression: u32,
+}
+
+/// A package: its file and the resources the index lists.
+pub struct Package {
+    pub path: string,
+    pub entries: List<Entry>,
+}
+
+impl Package {
+    /// The package in the file at `path`: its header and its index, none of the resources.
+    pub fn open(path: string) -> Package! {
+        let mut file = io::File::open(Share::share(&path))?
+        let size = file.len()?
+        if size < 96 { fail "{path}: {size} bytes are too few for a package, which has a header of 96" }
+        let header = file.read_at(0, 96)?
+        let mut r = bytes::Reader::new(header.as_slice())
+        let magic = r.read_u32()?
+        if magic != MAGIC { fail "{path}: isn't a package: it starts with {magic}, and not `DBPF`" }
+        let major = r.read_u32()?
+        let minor = r.read_u32()?
+        if major != 2 { fail "{path}: is a package of version {major}.{minor}, and only 2 is read" }
+        r.seek(0x24)?
+        let count = r.read_u32()? as usize
+        r.seek(0x2C)?
+        let index_size = r.read_u32()? as usize
+        r.seek(0x40)?
+        let index_at = r.read_u32()? as usize
+        if index_at > size || index_size > size - index_at { fail "{path}: its index, {index_size} bytes from byte {index_at}, is outside the {size} bytes it has" }
+        let index = file.read_at(index_at, index_size)?
+        let entries = Package::index_of(index.as_slice(), count, size) else e => fail "{path}: {e}"
+        Package { path, entries }
+    }
+
+    /// The entries of an index of `count` of them, in a file of `file_size` bytes: first flags that say which of the key's three words are the same for all of them (and then are given
+    /// once, first), then for each entry the rest of its key, where its bytes are, how many they are packed and unpacked, and how they are packed.
+    fn index_of(index: &[u8], count: usize, file_size: usize) -> List<Entry>! {
+        let mut r = bytes::Reader::new(index)
+        let flags = r.read_u32()?
+        let mut shared: [u32; 3] = [0, 0, 0]
+        let mut given: usize = 0
+        for i in 0..3 {
+            if (flags >> i as u32) & 1 != 0 {
+                shared[i] = r.read_u32()?
+                given += 1
+            }
+        }
+        // What an entry is at the least: what isn't shared of its key, an instance's low word, and four words more.
+        let least = (3 - given) * 4 + 4 + 16
+        if count > r.left / least { fail "its index says it has {count} resources, more than its {r.left} bytes can hold" }
+        let mut entries: List<Entry> = List::with_capacity(count)
+        for _ in 0..count {
+            let mut words: [u32; 3] = shared
+            for i in 0..3 {
+                if (flags >> i as u32) & 1 == 0 { words[i] = r.read_u32()? }
+            }
+            let low = r.read_u32()?
+            let position = r.read_u32()? as usize
+            // The top bit says the size is of a resource in a package that is meant to stream, and isn't a size.
+            let size = (r.read_u32()? & 0x7FFFFFFF) as usize
+            let unpacked = r.read_u32()? as usize
+            let compression = r.read_u16()? as u32
+            r.skip(2)?
+            if position > file_size || size > file_size - position { fail "a resource, {words[0]}, is {size} bytes from byte {position}, outside the {file_size} bytes the file has" }
+            let key = Key { kind: words[0], group: words[1], instance: ((words[2] as u64) << 32) | low as u64 }
+            entries.push(Entry { key, position, size, unpacked, compression })
+        }
+        entries
+    }
+
+    /// The places among the entries of the resources of one `kind`.
+    pub fn of_kind(&self, kind: u32) -> List<usize> {
+        let mut found: List<usize> = List::empty()
+        for i in 0..self.entries.len {
+            let entry = self.entries.get(i) else continue
+            if entry.key.kind == kind { found.push(i) }
+        }
+        found
+    }
+
+    /// The resource with this key, if the package has it.
+    pub fn find(&self, key: Key) -> usize? {
+        for i in 0..self.entries.len {
+            let entry = self.entries.get(i) else continue
+            if entry.key.kind == key.kind && entry.key.group == key.group && entry.key.instance == key.instance { return i }
+        }
+        none
+    }
+
+    /// The bytes of `entry`, unpacked: only those are read from the file.
+    pub fn read(&self, entry: &Entry) -> List<u8>! {
+        let mut file = io::File::open(Share::share(&self.path))?
+        let packed = file.read_at(entry.position, entry.size)?
+        if entry.compression == STORED { return packed }
+        if entry.compression != ZLIB { fail "{self.path}: a resource is packed in a way, {entry.compression}, that isn't read: only none and zlib are" }
+        let out = compress::unzlib(packed.as_slice()) else e => fail "{self.path}: {e}"
+        if out.len != entry.unpacked { fail "{self.path}: a resource that its index says is {entry.unpacked} bytes unpacked is {out.len}" }
+        out
+    }
+}
