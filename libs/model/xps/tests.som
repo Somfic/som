@@ -214,7 +214,7 @@ fn makes_a_skeleton_of_the_bones() {
 }
 
 @test
-fn refuses_a_file_cut_short_or_with_bytes_after_it() {
+fn refuses_a_file_cut_short_or_with_much_after_it_but_reads_one_with_a_footer() {
     let mut whole: List<u8> = List::empty()
     push_header(&mut whole, 2, 15, 0)
     push_bones(&mut whole)
@@ -228,9 +228,15 @@ fn refuses_a_file_cut_short_or_with_bytes_after_it() {
     assert(said.contains(&"cut short"), "cut short: {said}")
     let mut long: List<u8> = List::empty()
     for b in &whole { long.push(b) }
-    long.push(7)
+    for _ in 0..5000 { long.push(7) }
     let said2 = refused(&long)
     assert(said2.contains(&"left after the last mesh"), "bytes after: {said2}")
+    // A short block of text after the last mesh is a footer, which is read past.
+    let mut footed: List<u8> = List::empty()
+    for b in &whole { footed.push(b) }
+    for _ in 0..97 { footed.push(65) }
+    let read = Xps::parse(footed.as_slice()) else e => @fail("a footer: {e}")
+    assert(read.meshes.len == 1, "{read.meshes.len} meshes")
 }
 
 @test
@@ -326,4 +332,45 @@ fn a_model_of_an_xps_calls_each_mesh_by_its_colour_picture_and_has_each_meshs_bo
     }
     let arm = all.get(1) else @fail("no arm")
     assert(arm.len >= 2, "the arm holds a vertex or two: {arm.len}")
+}
+
+@test
+fn puts_a_bone_listed_before_its_parent_after_it_and_numbers_the_vertices_by_it() {
+    // The arm first, hanging from bone 1, the root: as Nero's and Nico's rigs have some bones.
+    let mut file: List<u8> = List::empty()
+    push_header(&mut file, 2, 15, 0)
+    push_u32(&mut file, 2)
+    push_text(&mut file, "arm")
+    push_i16(&mut file, 1)
+    push_vec3(&mut file, vec3(0.0, 1.0, 0.0))
+    push_text(&mut file, "root")
+    push_i16(&mut file, -1)
+    push_vec3(&mut file, vec3(0.0, 0.0, 0.0))
+    push_mesh(&mut file, false, false)
+    let read = parse(&file)
+    let skeleton = read.skeleton() else e => @fail("no skeleton: {e}")
+    assert(skeleton.index_of(&string::from("root")) == 0, "the root comes first")
+    assert(skeleton.index_of(&string::from("arm")) == 1, "the arm follows it")
+    let parent = skeleton.parents.get(1) else @fail("no parent")
+    assert_eq(*parent, 0, "the arm hangs from the root")
+    // The first vertex was moved by bone 0 of the file, the arm, which is now bone 1.
+    let mesh = read.meshes.get(0) else @fail("no mesh")
+    let first = mesh.joints.get(0) else @fail("no bones")
+    assert_eq(first[0], 1, "the first vertex's bone")
+}
+
+@test
+fn refuses_bones_that_hang_from_each_other() {
+    let mut file: List<u8> = List::empty()
+    push_header(&mut file, 2, 15, 0)
+    push_u32(&mut file, 2)
+    push_text(&mut file, "a")
+    push_i16(&mut file, 1)
+    push_vec3(&mut file, vec3(0.0, 0.0, 0.0))
+    push_text(&mut file, "b")
+    push_i16(&mut file, 0)
+    push_vec3(&mut file, vec3(0.0, 0.0, 0.0))
+    push_mesh(&mut file, false, false)
+    let said = refused(&file)
+    assert(said.contains(&"circle"), "a circle: {said}")
 }

@@ -28,6 +28,9 @@ use som::io
 /// What the header of a `.xps` starts with.
 @const MAGIC: u32 = 323232
 
+/// How many bytes a file may have after its last mesh: the footer some writers add.
+@const FOOTER_MOST: usize = 4096
+
 /// A point of the skeleton: where it is in the model as built, and the bone it hangs from.
 lib struct Bone {
     lib name: string,
@@ -122,14 +125,15 @@ impl Xps {
         for _ in 0..mesh_count {
             meshes.push(mesh_at(bytes, &mut at, bones.len, tangents, variable)?)
         }
-        if at < bytes.len { fail "{bytes.len - at} bytes are left after the last mesh, at byte {at}" }
+        // Some files end with a short block of text after the last mesh (a hash, "MM" and "FF" records), which XNALara doesn't read either; much more than that is a mesh read wrong.
+        if bytes.len - at > FOOTER_MOST { fail "{bytes.len - at} bytes are left after the last mesh, at byte {at}" }
+        let bones = parents_first(bones, &mut meshes)?
         Xps { version, bones, meshes }
     }
 
     /// The bones as a skeleton, each joint called by its bone's name and placed where it is in
-    /// the model as built, without a turn. The joints are in the order the file has the bones,
-    /// which has each parent before its children, as XNALara writes them: a file that doesn't
-    /// fails.
+    /// the model as built, without a turn. The joints are in the order the file has the bones, but
+    /// that a bone listed before its parent follows it (`parse` has put them so).
     lib fn skeleton(&self) -> anim::Skeleton! {
         let mut names: List<string> = List::with_capacity(self.bones.len)
         let mut parents: List<i32> = List::with_capacity(self.bones.len)
@@ -159,6 +163,61 @@ impl Xps {
         for mesh in &.meshes { count += mesh.indices.len / 3 }
         count
     }
+}
+
+/// The bones with each after the one it hangs from, which a skeleton needs and some files (Nero's and Nico's, from the games' own rigs) don't have: the file's order, but for a bone listed before its parent, which follows it. The bones a mesh's vertices are moved by are numbered again to match. Fails if bones hang from each other in a circle.
+fn parents_first(bones: List<Bone>, meshes: &mut List<Mesh>) -> List<Bone>! {
+    let count = bones.len
+    let mut late = false
+    for i in 0..count {
+        let bone = bones.get(i) else continue
+        if bone.parent >= i as i32 { late = true }
+    }
+    if !late { return bones }
+    // Where each bone is put, -1 until it is.
+    let mut placed: List<i32> = List::with_capacity(count)
+    for _ in 0..count { placed.push(-1) }
+    let mut order: List<usize> = List::with_capacity(count)
+    while order.len < count {
+        let before = order.len
+        for i in 0..count {
+            let here = placed.get(i) else continue
+            if *here >= 0 { continue }
+            let bone = bones.get(i) else continue
+            let mut ready = bone.parent < 0
+            if bone.parent >= 0 {
+                let above = placed.get(bone.parent as usize) else continue
+                ready = *above >= 0
+            }
+            if !ready { continue }
+            let slot = placed.get_mut(i) else continue
+            *slot = order.len as i32
+            order.push(i)
+        }
+        if order.len == before { fail "the bones hang from each other in a circle" }
+    }
+    let mut made: List<Bone> = List::with_capacity(count)
+    for k in 0..count {
+        let old = order.get(k) else continue
+        let bone = bones.get(*old) else continue
+        let mut parent: i32 = -1
+        if bone.parent >= 0 {
+            let above = placed.get(bone.parent as usize) else continue
+            parent = *above
+        }
+        made.push(Bone { name: Share::share(&bone.name), parent, position: bone.position })
+    }
+    for m in 0..meshes.len {
+        let mesh = meshes.get_mut(m) else continue
+        for v in 0..mesh.joints.len {
+            let four = mesh.joints.get_mut(v) else continue
+            for k in 0..4 {
+                let now = placed.get(four[k] as usize) else continue
+                four[k] = *now as u32
+            }
+        }
+    }
+    made
 }
 
 /// The mesh at `at`, of a model with `bones` bones: with a tangent for each UV layer of each
