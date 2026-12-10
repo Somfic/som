@@ -4,6 +4,7 @@
 
 /// What the vertex shader takes of a corner of a skinned mesh: a `Corner`'s, and the four joints that hold it (a byte each, as the skeleton counts them) and how much
 /// each of them does (a byte each, 255 for all of it). Packed, 52 bytes.
+@Copy
 pub struct SkinnedCorner {
     pub position: Vec3,
     pub normal: u32,
@@ -151,6 +152,31 @@ impl Character {
         self.skins.push(skin)
         self.hidden.push(false)
         self.meshes.len - 1
+    }
+
+    /// As `wear`, its corners worked out on the GPU each frame where it is drawn (`MovingMesh::follow`): a garment whose cloth is simulated there, with nothing copied from the CPU. None if it has no triangles.
+    pub fn wear_moving(&mut self, gpu: &mut wgpu::Gpu, positions: List<Vec3>, normals: List<Vec3>, indices: List<u32>, joints: &List<[u32; 4]>, weights: &List<Vec4>, tint: Color<ColorSpace::Linear>) -> MovingMesh? {
+        let mut skin = Skin::plain(gpu.texture(1, 1, (x: i32, y: i32) => rgba(1.0, 1.0, 1.0, 1.0)))
+        skin.tint = tint
+        let mut given: List<u32> = List::with_capacity(indices.len)
+        for i in &indices { given.push(i) }
+        let (corners, order) = worn_corners(&skin, positions, normals, indices, joints, weights)
+        if order.len == 0 { return none }
+        // Which vertex each corner is: the one each place in the triangles had.
+        let mut vertex_of: List<u32> = List::with_capacity(corners.len)
+        for _ in 0..corners.len { vertex_of.push(0) }
+        for k in 0..order.len {
+            let c = *(order.get(k) else break)
+            let v = *(given.get(k) else break)
+            let slot = vertex_of.get_mut(c as usize) else continue
+            *slot = v
+        }
+        self.triangles += order.len / 3
+        let (mesh, buffer) = gpu.moving_mesh(corners.as_slice(), order.as_slice())
+        self.meshes.push(mesh)
+        self.skins.push(skin)
+        self.hidden.push(false)
+        MovingMesh { at: self.meshes.len - 1, corners: buffer, vertex_of: gpu.upload(vertex_of.as_slice()) }
     }
 
     /// The mesh worn at `at` (`wear`) moved to `positions`, facing `normals`, held by `joints` and `weights`: as many vertices and the same triangles `indices` as it was put on with. A garment whose cloth moves, each frame.
@@ -337,4 +363,37 @@ fn all_shown(count: usize) -> List<bool> {
     let mut out: List<bool> = List::with_capacity(count)
     for _ in 0..count { out.push(false) }
     out
+}
+
+/// A mesh a character wears whose corners are worked out on the GPU (`Character::wear_moving`): which of its meshes it is, its corners there, and which vertex of what it was worn as each corner is.
+pub struct MovingMesh {
+    pub at: usize,
+    corners: gpu::Buffer<SkinnedCorner>,
+    vertex_of: gpu::Buffer<u32>,
+}
+
+impl MovingMesh {
+    /// Its corners moved to `positions`, facing `normals`, one of each for each vertex it was worn as, in the world, taken into the space of the joint that holds them all by `to_root` (its matrix in the pose, inverted): on the
+    /// GPU, from buffers there.
+    pub fn follow(&mut self, gpu: &mut wgpu::Gpu, positions: &gpu::Buffer<Vec3>, normals: &gpu::Buffer<Vec3>, to_root: Mat4) {
+        let vertex_of: gpu::Buffer<u32> = gpu::Buffer { id: self.vertex_of.id, len: self.vertex_of.len }
+        let at: gpu::Buffer<Vec3> = gpu::Buffer { id: positions.id, len: positions.len }
+        let facing: gpu::Buffer<Vec3> = gpu::Buffer { id: normals.id, len: normals.len }
+        gpu.update(&mut self.corners, (c: usize, corner: SkinnedCorner) => {
+            let v = vertex_of.clamped(c) as usize
+            let n = (to_root * vec4(facing.clamped(v), 0.0)).xyz
+            SkinnedCorner {
+                position: (to_root * vec4(at.clamped(v), 1.0)).xyz,
+                normal: pack_direction(if n.length > 0.0 { n.normalized } else { vec3(0.0, 1.0, 0.0) }),
+                uv: corner.uv,
+                part: corner.part,
+                triangle: corner.triangle,
+                tangent: corner.tangent,
+                uv1: corner.uv1,
+                color: corner.color,
+                joints: corner.joints,
+                weights: corner.weights,
+            }
+        })
+    }
 }

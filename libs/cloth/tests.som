@@ -877,3 +877,48 @@ fn a_cloth_stepped_wholly_on_the_gpu_goes_where_it_does_on_the_cpu_over_a_moving
         assert(apart < 0.0001, "step {s}: {apart} apart")
     }
 }
+
+// A garment worn on the GPU (`worn_gpu.som`), against `Worn`.
+
+@test
+fn a_garment_worn_on_the_gpu_is_drawn_where_it_is_on_the_cpu() {
+    // The apron, its top row held, tied loosely below, lying over a skin a centimetre in front of it, and the body turning and moving off under it.
+    let mut gpu = wgpu::Gpu::headless()
+    let garment = apron()
+    let still = moved_by(vec3(0.0, 0.0, 0.0))
+    let mut on_cpu = worn_apron(0.05)
+    let mut on_gpu = worn_apron(0.05)
+    on_cpu.lie_on(&skin_at(0.01), &garment, &still)
+    on_gpu.lie_on(&skin_at(0.01), &garment, &still)
+    let mut on = GpuWorn::new(&mut gpu, &on_gpu, &garment, &still)
+    let mut positions: List<Vec3> = List::empty()
+    let mut normals: List<Vec3> = List::empty()
+    for _ in 0..garment.vertices {
+        positions.push(vec3(0.0, 0.0, 0.0))
+        normals.push(vec3(0.0, 0.0, 0.0))
+    }
+    let no_shapes: List<Collider> = List::empty()
+    let no_bodies: List<GpuSurface> = List::empty()
+    let mut alike = 0
+    for s in 0..30 {
+        let mut palette: List<Mat4> = List::empty()
+        palette.push(Mat4::translation(vec3(s as f32 * 0.01, 0.0, 0.0)) * Mat4::rotation_y(s as f32 * 0.02))
+        // From where the CPU has it, each step: its slack ties, which pull only past the slack, make a few millionths' rounding grow from step to step into a path of its own, as a cloth's will. Each step is checked.
+        on.load(&mut gpu, &on_cpu)
+        on_cpu.step(&garment, &palette, 1.0 / 60.0, vec3(0.0, -9.81, 0.0), 10, &Obstacles::nothing())
+        on.step(&mut gpu, &palette, &no_bodies, &no_shapes, 1.0 / 60.0, vec3(0.0, -9.81, 0.0), 10)
+        on.draw(&mut gpu, &palette)
+        let (want, facing) = on_cpu.drawn(&palette)
+        on.read(&mut gpu, positions.as_slice_mut(), normals.as_slice_mut())
+        let mut apart: f32 = 0.0
+        let mut turned: f32 = 0.0
+        for i in 0..want.len {
+            apart = apart.max((*(want.get(i) else @fail("no vertex")) - *(positions.get(i) else @fail("no vertex"))).length)
+            turned = turned.max((*(facing.get(i) else @fail("no vertex")) - *(normals.get(i) else @fail("no vertex"))).length)
+        }
+        // The slack and the limit are edges: a vertex right on one goes one way on the CPU and the other on the GPU now and then, by a rounding, and that step's cloth differs by a little. Every other matches.
+        assert(apart < 0.001 && turned < 0.01, "step {s}: drawn {apart} apart, facing {turned} apart")
+        if apart < 0.00001 && turned < 0.0001 { alike += 1 }
+    }
+    assert(alike >= 27, "only {alike} of 30 steps alike")
+}

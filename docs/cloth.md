@@ -157,9 +157,16 @@ kernels are tested against), not a quality: both give the same cloth.
   GPU (where each starts, contacts, sweeps, velocities and friction, through `starts`, `facing_it`, `finished`,
   shared with the CPU), the anchors still the CPU's, and where it ends up read back for drawing until 3d. A sheet
   falling onto a skin that turns under it stays within 4e-5 m of the CPU's over 40 steps.
-- 3d, the drawn mesh in a kernel: hung from the cloth and kept outside the skin, written into what is drawn.
+- **3d, the garment on the GPU (done)**: `GpuWorn` (`worn_gpu.som`) ties each cloth vertex to where the skin carries
+  its garment vertex, steps the cloth (`GpuCloth::advance`), and draws: the cloth's normals (`cloth_normal_at`), and
+  each drawn vertex hung from it and kept outside the skin (`hung_at`, `outside_of`, shared with `Worn::drawn`).
+  The renderer draws it from there: `Gpu::moving_mesh` is a mesh whose corners are a buffer kernels write too,
+  and `MovingMesh::follow` moves a character's worn mesh to those buffers. Nothing comes back to the CPU but for
+  the debug views. Each step from the CPU's state matches within 1e-5 m but for one now and then where a vertex
+  sits right on its slack or limit and the two go different ways by a rounding.
 - 3e, Offset Geometric Contact: how far each vertex may move in a step, so nothing passes through anything.
-- 3f, the switch: `Clothing::device`, and `--profile`'s time for it.
+- 3f, the switch: `Clothing::device` (done, the GPU by default; `SOM_CLOTH=cpu` in the level for the CPU), and
+  `--profile`'s time for it.
 
 ## 4. The cloth against itself
 

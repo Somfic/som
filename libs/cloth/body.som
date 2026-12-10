@@ -107,16 +107,7 @@ impl GpuSurface {
         let matrices = same(&self.palette)
         let dual = self.dual
         gpu.fill(&mut into, (i: usize) => {
-            let p = rest.clamped(i)
-            let j = joints.clamped(i)
-            let w = weights.clamped(i)
-            let total = (w.x + w.y + w.z + w.w).max(0.00001)
-            let a = matrices.clamped(j[0] as usize)
-            let b = matrices.clamped(j[1] as usize)
-            let c = matrices.clamped(j[2] as usize)
-            let d = matrices.clamped(j[3] as usize)
-            let m = if dual { anim::blend_dual(a, w.x / total, b, w.y / total, c, w.z / total, d, w.w / total) } else { anim::blend_linear(a, w.x / total, b, w.y / total, c, w.z / total, d, w.w / total) }
-            (m * vec4(p, 1.0)).xyz
+            (skin_from(&matrices, joints.clamped(i), weights.clamped(i), dual) * vec4(rest.clamped(i), 1.0)).xyz
         })
         self.skins.before = was
         self.skins.positions = into
@@ -181,4 +172,15 @@ impl GpuSurface {
 
     /// Its tree's boxes as they are on the GPU, into `into`: to check them against the CPU's.
     mod fn read_nodes(&self, gpu: &mut wgpu::Gpu, into: &mut [ray::Node]) = gpu.read(&self.skins.nodes, into);
+}
+
+/// The matrix a vertex held by `joints` by `weights` is moved by, from `palette` on the GPU (`Pose::palette`): as `anim::skin_matrix` has it from a list.
+mod fn skin_from(palette: &gpu::Buffer<Mat4>, joints: [u32; 4], weights: Vec4, dual: bool) -> Mat4 {
+    let total = (weights.x + weights.y + weights.z + weights.w).max(0.00001)
+    let a = palette.clamped(joints[0] as usize)
+    let b = palette.clamped(joints[1] as usize)
+    let c = palette.clamped(joints[2] as usize)
+    let d = palette.clamped(joints[3] as usize)
+    if dual { return anim::blend_dual(a, weights.x / total, b, weights.y / total, c, weights.z / total, d, weights.w / total) }
+    anim::blend_linear(a, weights.x / total, b, weights.y / total, c, weights.z / total, d, weights.w / total)
 }

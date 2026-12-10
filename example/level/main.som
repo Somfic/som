@@ -111,13 +111,14 @@ fn main() {
                 let worn = world.spawn()
                 world.add(worn, ecs::Name::of("Shirt"))
                 world.add(worn, Garment { shape: shirt, colour: rgb(0.08, 0.16, 0.35) })
-                // `SOM_CLOTH=cloth,body,contacts` starts with those shown, for a picture of them.
+                // `SOM_CLOTH=cloth,body,contacts` starts with those shown, for a picture of them, and `cpu` with its cloth simulated on the CPU, where it is on the GPU otherwise.
                 let mut how = Clothing::new()
                 let shown: string? = io::get_env("SOM_CLOTH")
                 if shown {
                     how.show_cloth = shown.contains(&"cloth")
                     how.show_body = shown.contains(&"body")
                     how.show_contacts = shown.contains(&"contacts")
+                    if shown.contains(&"cpu") { how.device = Device::Cpu }
                 }
                 world.add(worn, how)
                 world.set_parent(worn, person)

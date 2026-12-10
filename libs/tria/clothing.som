@@ -11,6 +11,13 @@ pub enum Technique {
     Vbd,
 }
 
+/// Where a garment's cloth is simulated: on the GPU, where it is drawn from with nothing copied back, or on the CPU, which the GPU's kernels are checked against. Not a quality: both give the same cloth.
+@Choice @Eq @Copy
+pub enum Device {
+    Gpu,
+    Cpu,
+}
+
 /// The component of a garment's entity: its mesh, in the mesh space of the character that wears it (the entity's parent's `Actor`), and its colour.
 pub struct Garment {
     pub shape: cloth::Garment,
@@ -31,6 +38,8 @@ impl ecs::Inspect for Garment {
 // The component of a garment's entity: how it is worn. Changing how fine its cloth is or how loose makes the cloth again, where the character is; the rest takes from the next step.
 pub struct Clothing {
     pub technique: Technique,
+    /// Where it is simulated (`Device`).
+    pub device: Device,
     /// How many triangles the cloth that is simulated has: the garment's are many more, and are drawn hung from it.
     pub triangles: usize,
     /// How many sweeps of block descent a step takes.
@@ -45,7 +54,7 @@ pub struct Clothing {
 }
 
 impl Clothing {
-    pub fn new() -> Clothing = Clothing { technique: Technique::Vbd, triangles: 2000, iterations: 10, looseness: 0.06, show_cloth: false, show_body: false, show_contacts: false };
+    pub fn new() -> Clothing = Clothing { technique: Technique::Vbd, device: Device::Gpu, triangles: 2000, iterations: 10, looseness: 0.06, show_cloth: false, show_body: false, show_contacts: false };
 }
 
 impl ecs::Inspect for Clothing {
@@ -54,6 +63,8 @@ impl ecs::Inspect for Clothing {
     fn inspect(&mut self, v: &mut any ecs::Visitor) {
         let how = ecs::Look::of(none, none, none, none, none, none, ecs::Tooltip::of("skinned carries it as the skin is; VBD simulates it"), none)
         self.technique.show("technique", &how, v)
+        let on = ecs::Look::of(none, none, none, none, none, none, ecs::Tooltip::of("where its cloth is simulated: the GPU, or the CPU, which gives the same cloth"), none)
+        self.device.show("device", &on, v)
         let fine = ecs::Look::of(none, none, none, ecs::Slider::of(200.0, 8000.0), ecs::Step::of(100.0), none, ecs::Tooltip::of("how many triangles the cloth that is simulated has"), none)
         self.triangles.show("triangles", &fine, v)
         let sweeps = ecs::Look::of(none, none, none, ecs::Slider::of(1.0, 40.0), ecs::Step::of(1.0), none, ecs::Tooltip::of("sweeps of block descent a step: more is stiffer and slower"), none)
@@ -127,6 +138,12 @@ struct Dressed {
     show_contacts: bool,
     mesh: usize,
     cloth_mesh: usize?,
+    /// Where it is to be simulated, and where its cloth is now: what it was last stepped on, which the other has to be given it before it steps there.
+    device: Device,
+    lives: Device,
+    /// Its cloth on the GPU once it is simulated there, and its mesh as the GPU writes it: none or one of each.
+    on_gpu: List<cloth::GpuWorn>,
+    moving: List<scene::MovingMesh>,
 }
 
 /// A wearer's body as its clothes meet it: its coarse skin, that skin as a surface where the body is (the one obstacle its clothes have), and the mesh of its character it is drawn as when it is shown.
@@ -135,6 +152,8 @@ struct Body {
     shape: cloth::Garment,
     obstacles: cloth::Obstacles,
     mesh: usize?,
+    /// Its coarse skin on the GPU, once a garment of it is simulated there: none or one.
+    on_gpu: List<cloth::GpuSurface>,
 }
 
 /// How long a step of the clothes is, in seconds.
@@ -190,7 +209,7 @@ impl Wardrobe {
         }
         self.owed += seconds.clamp(0.0, 0.1)
         while self.owed >= CLOTH_STEP {
-            self.step(world, poses, CLOTH_STEP, gravity)
+            self.step(world, gpu, poses, CLOTH_STEP, gravity)
             self.owed -= CLOTH_STEP
         }
         self.draw(world, gpu, poses)
@@ -248,6 +267,7 @@ impl Wardrobe {
             let d = self.dressed.get_mut(i) else break
             if d.entity != e { continue }
             d.technique = how.technique
+            d.device = how.device
             d.iterations = how.iterations
             d.show_cloth = how.show_cloth
             d.show_body = how.show_body
@@ -265,6 +285,7 @@ impl Wardrobe {
         let colour = (world.get<Garment>(e) else return).colour
         let how = world.get<Clothing>(e) else return
         let technique = how.technique
+        let device = how.device
         let iterations = how.iterations
         let triangles = how.triangles
         let looseness = how.looseness
@@ -277,9 +298,12 @@ impl Wardrobe {
             if d.entity == e { place = i }
         }
         let mut mesh: usize? = none
+        let mut moving: List<scene::MovingMesh> = List::empty()
         if place {
-            let d = self.dressed.get(place) else return
+            // Its mesh is kept; its cloth, on the GPU too, made again.
+            let d = self.dressed.swap_remove(place) else return
             mesh = d.mesh
+            moving = d.moving
             // Its cloth's mesh had the old cloth's vertices: it is left hidden, and another made when it is shown.
             let old = d.cloth_mesh
             if old {
@@ -304,16 +328,13 @@ impl Wardrobe {
         if !mesh {
             let (positions, normals) = in_root(&palette, cloth::carried_by(&garment, &palette, dual), normals_of(&garment, &palette, dual))
             let (joints, weights) = all_root(garment.vertices)
-            mesh = actor.character.wear(gpu, positions, normals, indices_of(&garment.indices), &joints, &weights, linear(colour.r, colour.g, colour.b))
+            // Its corners written by the CPU or worked out on the GPU, whichever simulates it.
+            let made = actor.character.wear_moving(gpu, positions, normals, indices_of(&garment.indices), &joints, &weights, linear(colour.r, colour.g, colour.b)) else return
+            mesh = made.at
+            moving.push(made)
         }
         let at = mesh else return
-        let made = Dressed { entity: e, wearer, garment, worn, triangles, looseness, technique, iterations, show_cloth, show_body, show_contacts, mesh: at, cloth_mesh: none }
-        if place {
-            let slot = self.dressed.get_mut(place) else return
-            *slot = made
-        } else {
-            self.dressed.push(made)
-        }
+        self.dressed.push(Dressed { entity: e, wearer, garment, worn, triangles, looseness, technique, iterations, show_cloth, show_body, show_contacts, mesh: at, cloth_mesh: none, device, lives: Device::Cpu, on_gpu: List::empty(), moving })
         if !self.has_body(wearer) { self.add_body(world, wearer, &palette, dual) }
     }
 
@@ -327,29 +348,59 @@ impl Wardrobe {
         let w = world.get<Wearer>(wearer) else return
         let shape = w.body.copy()
         let surface = cloth::Surface::new(cloth::carried_by(&shape, palette, dual), indices_of(&shape.indices))
-        self.bodies.push(Body { entity: wearer, shape, obstacles: cloth::Obstacles::surface(surface), mesh: none })
+        self.bodies.push(Body { entity: wearer, shape, obstacles: cloth::Obstacles::surface(surface), mesh: none, on_gpu: List::empty() })
     }
 
-    /// Every body moved to where its pose has it, and every garment simulated stepped `dt` on against its wearer's.
-    fn step(&mut self, world: &ecs::World, poses: &List<Shown>, dt: f32, gravity: Vec3) {
+    /// Every body moved to where its pose has it, and every garment simulated stepped `dt` on against its wearer's, on the GPU or the CPU as it says.
+    fn step(&mut self, world: &ecs::World, gpu: &mut wgpu::Gpu, poses: &List<Shown>, dt: f32, gravity: Vec3) {
+        // A wearer's body on the GPU too, once a garment of it is simulated there.
+        for d in &self.dressed {
+            if d.technique != Technique::Vbd || d.device != Device::Gpu { continue }
+            for b in 0..self.bodies.len {
+                let body = self.bodies.get_mut(b) else break
+                if body.entity != d.wearer || body.on_gpu.len > 0 { continue }
+                let palette = palette_of(world, poses, body.entity) else continue
+                body.on_gpu.push(cloth::GpuSurface::new(gpu, &body.shape, &palette, dual_of(world, body.entity)))
+            }
+        }
         for b in 0..self.bodies.len {
             let body = self.bodies.get_mut(b) else break
             let palette = palette_of(world, poses, body.entity) else continue
             let surface = body.obstacles.surfaces.get_mut(0) else continue
             surface.move_to(cloth::carried_by(&body.shape, &palette, dual_of(world, body.entity)))
+            let on = body.on_gpu.get_mut(0) else continue
+            on.move_to(gpu, &palette)
         }
         let nothing = cloth::Obstacles::nothing()
+        let no_shapes: List<cloth::Collider> = List::empty()
+        let no_bodies: List<cloth::GpuSurface> = List::empty()
         for i in 0..self.dressed.len {
             let d = self.dressed.get_mut(i) else break
             let palette = palette_of(world, poses, d.wearer) else continue
+            d.worn.dual = dual_of(world, d.wearer)
             // Carried as the skin is: its cloth put where the skin has it, as it rests, and nothing simulated.
             if d.technique != Technique::Vbd {
-                d.worn.dual = dual_of(world, d.wearer)
                 d.worn.place(&d.garment, &palette)
+                d.lives = Device::Cpu
                 continue
             }
+            if d.device == Device::Gpu {
+                if d.on_gpu.len == 0 { d.on_gpu.push(cloth::GpuWorn::new(gpu, &d.worn, &d.garment, &palette)) }
+                let on = d.on_gpu.get_mut(0) else continue
+                if d.lives == Device::Cpu { on.load(gpu, &d.worn) }
+                d.lives = Device::Gpu
+                let mut against = &no_bodies
+                for b in &self.bodies { if b.entity == d.wearer { against = &b.on_gpu } }
+                on.step(gpu, &palette, against, &no_shapes, dt, gravity, d.iterations)
+                continue
+            }
+            // Back from the GPU, where it went on.
+            if d.lives == Device::Gpu {
+                let on = d.on_gpu.get(0)
+                if on { on.read_back(gpu, &mut d.worn) }
+                d.lives = Device::Cpu
+            }
             let mut against = &nothing
-            d.worn.dual = dual_of(world, d.wearer)
             for b in &self.bodies { if b.entity == d.wearer { against = &b.obstacles } }
             d.worn.step(&d.garment, &palette, dt, gravity, d.iterations, against)
         }
@@ -360,6 +411,11 @@ impl Wardrobe {
         for i in 0..self.dressed.len {
             let d = self.dressed.get_mut(i) else break
             let palette = palette_of(world, poses, d.wearer) else continue
+            // Looked into: what is drawn of its cloth, or its contacts, are the CPU's, and are read back from the GPU for it.
+            if d.lives == Device::Gpu && (d.show_cloth || d.show_contacts) {
+                let on = d.on_gpu.get(0)
+                if on { on.read_back(gpu, &mut d.worn) }
+            }
             let actor = world.get_mut<Actor>(d.wearer) else continue
             let character = &mut actor.character
             if d.show_cloth {
@@ -383,6 +439,16 @@ impl Wardrobe {
             let hidden = d.cloth_mesh
             if hidden { character.hide(hidden, true) }
             character.hide(d.mesh, false)
+            // Worked out on the GPU, where its cloth is, and its mesh moved there.
+            if d.lives == Device::Gpu {
+                let on = d.on_gpu.get_mut(0) else continue
+                let moving = d.moving.get_mut(0) else continue
+                let root = *(palette.get(0) else continue)
+                let to_root = root.inverse() else continue
+                on.draw(gpu, &palette)
+                moving.follow(gpu, &on.drawn, &on.drawn_normals, to_root)
+                continue
+            }
             // Hung from its cloth, simulated or put where the skin has it: either way off the skin by as much.
             let (positions, normals) = d.worn.drawn(&palette)
             let (positions, normals) = in_root(&palette, positions, normals)

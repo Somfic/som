@@ -58,10 +58,10 @@ impl Sheet for Sheets {
 
 /// A cloth on the GPU: what doesn't change from step to step (its triangles, bends, masses and groups), copied there once, and what a step works from, copied each step.
 pub struct GpuCloth {
-    sheets: Sheets,
+    mod sheets: Sheets,
     /// How fast each vertex goes, and went the step before, which sweep between the two buffers too; and where each starts a step.
-    velocities: gpu::Buffer<Vec3>,
-    last_velocities: gpu::Buffer<Vec3>,
+    mod velocities: gpu::Buffer<Vec3>,
+    mod last_velocities: gpu::Buffer<Vec3>,
     start: gpu::Buffer<Vec3>,
     /// The other buffer of positions the sweeps go between.
     other: gpu::Buffer<Vec3>,
@@ -125,17 +125,26 @@ impl GpuCloth {
     /// is kept (`load`). What it is tied to and tethered by are `cloth`'s, copied there each step; where it ends up is copied back into `cloth`.
     pub fn step(&mut self, gpu: &mut wgpu::Gpu, cloth: &mut Cloth, surfaces: &List<GpuSurface>, shapes: &List<Collider>, dt: f32, gravity: Vec3, iterations: usize) {
         if dt <= 0.0 { return }
-        let count = cloth.positions.len
         let s = &mut self.sheets
         gpu.write(&mut s.anchors, cloth.anchors.as_slice())
         gpu.write(&mut s.anchor_moved, cloth.anchor_moved.as_slice())
         gpu.write(&mut s.tethers, cloth.tethers.as_slice())
+        self.advance(gpu, cloth.material, cloth.positions.len, surfaces, shapes, dt, gravity, iterations)
+        for m in 0..cloth.anchor_moved.len {
+            let moved = cloth.anchor_moved.get_mut(m) else break
+            *moved = vec3(0.0, 0.0, 0.0)
+        }
+        gpu.read(&self.sheets.positions, cloth.positions.as_slice_mut())
+    }
+
+    /// The cloth, of `material` and `count` vertices, `dt` seconds on, as `step`, what it is tied to already on the GPU and nothing read back: what a cloth that lives there steps by (`GpuWorn`).
+    mod fn advance(&mut self, gpu: &mut wgpu::Gpu, material: Material, count: usize, surfaces: &List<GpuSurface>, shapes: &List<Collider>, dt: f32, gravity: Vec3, iterations: usize) {
+        let s = &mut self.sheets
         let many = shapes.len.min(MOST_COLLIDERS)
         if many > 0 { gpu.write(&mut s.colliders, shapes.as_slice()) }
         let mut how_many: List<u32> = List::empty()
         how_many.push(many as u32)
         gpu.write(&mut s.collider_count, how_many.as_slice())
-        let material = cloth.material
         // Where each was, where each would go with nothing on it, and where each starts.
         let now = alias(&self.sheets.positions)
         gpu.fill(&mut self.sheets.was, (i: usize) => now.clamped(i))
@@ -181,11 +190,8 @@ impl GpuCloth {
         let went = alias(&self.velocities)
         self.velocities = alias(&self.last_velocities)
         self.last_velocities = went
-        for m in 0..cloth.anchor_moved.len {
-            let moved = cloth.anchor_moved.get_mut(m) else break
-            *moved = vec3(0.0, 0.0, 0.0)
-        }
-        gpu.read(&self.sheets.positions, cloth.positions.as_slice_mut())
+        // What the anchors moved by is spent.
+        gpu.fill(&mut self.sheets.anchor_moved, (i: usize) => vec3(0.0, 0.0, 0.0))
     }
 
     /// `iterations` sweeps, a kernel for each group of vertices: each reads one buffer of positions and fills the other, the rest copied across, and the next reads what it wrote.

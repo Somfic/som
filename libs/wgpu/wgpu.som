@@ -3399,11 +3399,33 @@ impl Gpu {
 
     /// `mesh` for corners and indices a C library gave: `vertex_count` `T`s at `vertices` and
     /// `index_count` indices at `indices`.
-    pub fn mesh_raw<T>(&mut self, vertices: *, vertex_count: usize, indices: *, index_count: usize) -> Mesh<T> {
+    pub fn mesh_raw<T>(&mut self, vertices: *, vertex_count: usize, indices: *, index_count: usize) -> Mesh<T> = self.mesh_used(vertices, vertex_count, indices, index_count, WGPUBufferUsage::Vertex | WGPUBufferUsage::CopyDst);
+
+    /// `vertices` and the triangles made of them, as `mesh` makes them, and its corners as a buffer kernels change where they are (`update`): a mesh worked out on the GPU each frame (a garment's cloth), drawn as
+    /// it is, with nothing copied from the CPU. The two are one buffer on the GPU, which each keeps.
+    pub fn moving_mesh<T>(&mut self, vertices: &[T], indices: &[u32]) -> (Mesh<T>, gpu::Buffer<T>) {
+        let mesh: Mesh<T> = self.mesh_used(vertices as *, vertices.len, indices as *, indices.len, WGPUBufferUsage::Vertex | self.storage)
+        if self.buffer_count >= MAX_LOADED {
+            @fail("too many buffers");
+        }
+        let at = self.buffer_count
+        // The buffer's second keeper: each lets it go.
+        wgpu_buffer_add_ref(mesh.vertices)
+        self.buffers[at] = mesh.vertices
+        self.buffer_sizes[at] = mesh.vertex_bytes.max(4)
+        self.buffer_kind[at] = self.making
+        self.buffer_owner[at] = self.owner
+        self.buffer_count = at + 1
+        let corners: gpu::Buffer<T> = gpu::Buffer { id: self.buffer_count as u32, len: vertices.len }
+        return (mesh, corners)
+    }
+
+    /// `mesh_raw` with its corners' buffer made for `usage`.
+    fn mesh_used<T>(&mut self, vertices: *, vertex_count: usize, indices: *, index_count: usize, usage: WGPUBufferUsage) -> Mesh<T> {
         let vertex_bytes = (vertex_count * size_of<T>()) as u64;
         let index_bytes = (index_count * 4) as u64;
         let vertex_descriptor = WGPUBufferDescriptor {
-            usage: WGPUBufferUsage::Vertex | WGPUBufferUsage::CopyDst,
+            usage,
             size: if vertex_bytes < 4 { 4 } else { vertex_bytes },
             ..WGPUBufferDescriptor::INIT
         };
