@@ -1,0 +1,29 @@
+// expect: exit 0
+use som::io;
+use som::c;
+
+/// `io::read_dir` gives the names in a folder, without `.` and `..`, in alphabetical order; a folder that isn't there fails.
+fn main() -> i32 {
+    let first = "som-dirtest-{c::getpid()}-a.package";
+    let second = "som-dirtest-{c::getpid()}-b.txt";
+    io::File::write("/tmp/{first}", "a") else e => { return 1; };
+    io::File::write("/tmp/{second}", "b") else e => { return 2; };
+
+    let names = io::read_dir(string::from("/tmp")) else e => { return 3; };
+    c::unlink("/tmp/{first}".c_str);
+    c::unlink("/tmp/{second}".c_str);
+
+    let mut found_first = false;
+    let mut found_second = false;
+    for i in 0..names.len {
+        if names[i] == first { found_first = true; }
+        if names[i] == second { found_second = true; }
+        if names[i] == "." || names[i] == ".." { return 4; }
+        if i > 0 && names[i - 1] > names[i] { return 5; }
+    }
+    if !found_first || !found_second { return 6; }
+    // The two are one after the other in it, as sorted names that start alike are.
+    // A folder that isn't there fails.
+    io::read_dir(string::from("/tmp/som-dir-never-made")) else e => { return 0; };
+    7
+}

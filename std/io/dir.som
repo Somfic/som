@@ -1,0 +1,100 @@
+use som::c;
+
+// A folder's contents, through the C library's `opendir`, `readdir` and `closedir`. What `readdir` gives is a `struct dirent`, whose fields the bindings don't have (the header only
+// lets a program hold a pointer to one), so the name is read from where each system's header puts it; the offsets were checked against them.
+
+/// Where the name starts in a `struct dirent`: after its inode, its position in the folder, its lengths and its type, as each system lays them out: 19 bytes on Linux, 21 on macOS, 8 on Windows and 9 on WASI.
+fn name_at() -> usize {
+    @if WINDOWS {
+        return 8;
+    } else {
+        @if MACOS {
+            return 21;
+        } else {
+            @if WEB {
+                return 9;
+            } else {
+                return 19;
+            }
+        }
+    }
+}
+
+/// The folder at `path`, opened, or null if it can't be. What it is is a `DIR *` on macOS and Windows, and a plain pointer elsewhere: handed round as the pointer.
+fn open_dir(path: &string) -> * {
+    @if MACOS {
+        return c::opendir(path.c_str) as *;
+    } else {
+        @if WINDOWS {
+            return c::opendir(path.c_str) as *;
+        } else {
+            return c::opendir(path.c_str);
+        }
+    }
+}
+
+/// The next entry of an open folder, a `struct dirent *`, or null at the end.
+fn next_entry(dir: *) -> * {
+    @if MACOS {
+        return c::readdir(dir as c::DIR);
+    } else {
+        @if WINDOWS {
+            return c::readdir(dir as c::DIR);
+        } else {
+            return c::readdir(dir);
+        }
+    }
+}
+
+fn close_dir(dir: *) {
+    @if MACOS {
+        c::closedir(dir as c::DIR);
+    } else {
+        @if WINDOWS {
+            c::closedir(dir as c::DIR);
+        } else {
+            c::closedir(dir);
+        }
+    }
+}
+
+/// The names of what is in the folder at `path`, files and folders and the rest, without `.` and `..`, in alphabetical order (a folder has no order of its own, and a program that reads
+/// one should get the same list each time). A folder that isn't there, or isn't one, or can't be read, fails.
+///
+/// ```
+/// for name in io::read_dir("sims")? {
+///     if name.ends_with(&".package") { println(name) }
+/// }
+/// ```
+pub fn read_dir(path: string) -> List<string>! {
+    let dir = open_dir(&path);
+    if dir == som::mem::null() {
+        fail IoError::last(path);
+    }
+    let mut names: List<string> = List::empty();
+    loop {
+        let entry = next_entry(dir);
+        if entry == som::mem::null() {
+            break;
+        }
+        // The name runs to its zero byte, which a system's names never go past 255 bytes before.
+        let bytes = entry as *u8;
+        let mut name: List<u8> = List::empty();
+        let mut at = name_at();
+        loop {
+            let b = bytes.take(at);
+            if b == 0 {
+                break;
+            }
+            name.push(b);
+            at += 1;
+        }
+        let text = string::from_bytes(name.as_slice());
+        if text != "." && text != ".." {
+            names.push(text);
+        }
+    }
+    close_dir(dir);
+    names.sort();
+    names
+}

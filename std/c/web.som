@@ -327,6 +327,14 @@ pub @const EXDEV: i32 = 75;
 pub @const ENOTCAPABLE: i32 = 76;
 pub @const EOPNOTSUPP: i32 = 58;
 pub @const EWOULDBLOCK: i32 = 6;
+pub @const DT_BLK: i32 = 1;
+pub @const DT_CHR: i32 = 2;
+pub @const DT_DIR: i32 = 3;
+pub @const DT_FIFO: i32 = 6;
+pub @const DT_LNK: i32 = 7;
+pub @const DT_REG: i32 = 4;
+pub @const DT_UNKNOWN: i32 = 0;
+pub @const DT_SOCK: i32 = 20;
 
 pub extern struct Stat;
 
@@ -1187,4 +1195,32 @@ extern "c" from "c.h" {
     pub fn posix_fadvise(arg0: i32, arg1: i64, arg2: i64, arg3: i32) -> i32;
     @c_type("int (int, long long, long long)")
     pub fn posix_fallocate(arg0: i32, arg1: i64, arg2: i64) -> i32;
+    @c_type("int (struct _DIR *)")
+    pub fn closedir(arg0: *) -> i32;
+    @c_type("struct _DIR * (const char *)")
+    pub fn opendir(arg0: cstr) -> *;
+    @c_type("struct _DIR * (int)")
+    pub fn fdopendir(arg0: i32) -> *;
+    @c_type("int (struct _DIR *)")
+    pub fn fdclosedir(arg0: *) -> i32;
+    @c_type("struct dirent * (struct _DIR *)")
+    pub fn readdir(arg0: *) -> *;
+    @c_type("void (struct _DIR *)")
+    pub fn rewinddir(arg0: *);
+    @c_type("void (struct _DIR *, long)")
+    pub fn seekdir(arg0: *, arg1: i32);
+    @c_type("long (struct _DIR *)")
+    pub fn telldir(arg0: *) -> i32;
+    @c_type("struct _DIR * (int, const char *)")
+    pub fn opendirat(arg0: i32, arg1: cstr) -> *;
+    @c_type("int (int, const char *, struct dirent ***, int (*)(const struct dirent *), int (*)(const struct dirent **, const struct dirent **))")
+    pub fn scandirat(arg0: i32, arg1: cstr, arg2: &mut *, arg3: fn(*) -> i32, arg4: fn(*, *) -> i32) -> i32;
+    @c_type("int (struct _DIR *)")
+    pub fn dirfd(arg0: *) -> i32;
+    @c_type("int (const struct dirent **, const struct dirent **)")
+    pub fn alphasort(arg0: &*, arg1: &*) -> i32;
+    @c_type("int (const char *, struct dirent ***, int (*)(const struct dirent *), int (*)(const struct dirent **, const struct dirent **))")
+    pub fn scandir(arg0: cstr, arg1: &mut *, arg2: fn(*) -> i32, arg3: fn(*, *) -> i32) -> i32;
+    @c_type("int (int, struct dirent *, unsigned long)")
+    pub fn getdents(arg0: i32, arg1: *, arg2: usize) -> i32;
 }

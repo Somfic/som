@@ -462,6 +462,8 @@ pub @const ELOOP: i32 = 114;
 pub @const EPROTOTYPE: i32 = 136;
 pub @const EOVERFLOW: i32 = 132;
 
+pub extern struct DIR;
+
 pub extern struct Threadlocaleinfostruct;
 
 pub extern struct Threadmbcinfostruct;
@@ -2510,4 +2512,28 @@ extern "c" from "c.h" {
     pub fn spawnvp(arg0: i32, _filename: cstr, _arg_list: *) -> isize;
     @c_type("long long (int, const char *, char *const *, char *const *)")
     pub fn spawnvpe(arg0: i32, _filename: cstr, _arg_list: *, _env: *) -> isize;
+    @c_type("struct DIR * (const char *)")
+    pub fn opendir(arg0: cstr) -> DIR;
+    @c_type("struct dirent * (struct DIR *)")
+    pub fn readdir(arg0: DIR) -> *;
+    @c_type("int (struct DIR *)")
+    pub fn closedir(arg0: DIR) -> i32;
+    @c_type("void (struct DIR *)")
+    pub fn rewinddir(arg0: DIR);
+    @c_type("long (struct DIR *)")
+    pub fn telldir(arg0: DIR) -> i32;
+    @c_type("void (struct DIR *, long)")
+    pub fn seekdir(arg0: DIR, arg1: i32);
+    @c_type("struct _WDIR * (const unsigned short *)")
+    pub fn _wopendir(arg0: &u16) -> *;
+    @c_type("struct _wdirent * (struct _WDIR *)")
+    pub fn _wreaddir(arg0: *) -> *;
+    @c_type("int (struct _WDIR *)")
+    pub fn _wclosedir(arg0: *) -> i32;
+    @c_type("void (struct _WDIR *)")
+    pub fn _wrewinddir(arg0: *);
+    @c_type("long (struct _WDIR *)")
+    pub fn _wtelldir(arg0: *) -> i32;
+    @c_type("void (struct _WDIR *, long)")
+    pub fn _wseekdir(arg0: *, arg1: i32);
 }

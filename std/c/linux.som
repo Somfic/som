@@ -810,6 +810,36 @@ pub @const EHWPOISON: i32 = 133;
 /// Wrong file type for the intended operation
 pub @const EFTYPE: i32 = 134;
 pub @const ENOTSUP: i32 = 95;
+/// supplemental group IDs are available
+pub @const NGROUPS_MAX: i32 = 65536;
+/// size of the canonical input queue
+pub @const MAX_CANON: i32 = 255;
+/// size of the type-ahead buffer
+pub @const MAX_INPUT: i32 = 255;
+/// # chars in a file name
+pub @const NAME_MAX: i32 = 255;
+/// # chars in a path name including nul
+pub @const PATH_MAX: i32 = 4096;
+/// # bytes in atomic write to a pipe
+pub @const PIPE_BUF: i32 = 4096;
+/// # chars in an extended attribute name
+pub @const XATTR_NAME_MAX: i32 = 255;
+/// size of an extended attribute value (64k)
+pub @const XATTR_SIZE_MAX: i32 = 65536;
+/// size of extended attribute namelist (64k)
+pub @const XATTR_LIST_MAX: i32 = 65536;
+pub @const RTSIG_MAX: i32 = 32;
+pub @const PTHREAD_KEYS_MAX: i32 = 1024;
+pub @const PTHREAD_DESTRUCTOR_ITERATIONS: i32 = 4;
+pub @const AIO_PRIO_DELTA_MAX: i32 = 20;
+pub @const PTHREAD_STACK_MIN: i32 = 16384;
+pub @const DELAYTIMER_MAX: i32 = 2147483647;
+pub @const TTY_NAME_MAX: i32 = 32;
+pub @const LOGIN_NAME_MAX: i32 = 256;
+pub @const HOST_NAME_MAX: i32 = 64;
+pub @const MQ_PRIO_MAX: i32 = 32768;
+pub @const SEM_VALUE_MAX: i32 = 2147483647;
+pub @const MAXNAMLEN: i32 = 255;
 
 pub extern struct FdSet;
 
@@ -1320,6 +1350,16 @@ extern "c" from "c.h" {
     pub fn seed48_r(__seed16v: &mut u16, __buffer: *) -> i32;
     @c_type("int (unsigned short *, struct drand48_data *)")
     pub fn lcong48_r(__param: &mut u16, __buffer: *) -> i32;
+    /// Return a random integer between zero and 2**32-1 (inclusive).
+    @c_type("unsigned int (void)")
+    pub fn arc4random() -> u32;
+    /// Fill the buffer with random data.
+    @c_type("void (void *, unsigned long)")
+    pub fn arc4random_buf(__buf: *, __size: usize);
+    /// Return a random number between zero (inclusive) and the specified
+    /// limit (exclusive).
+    @c_type("unsigned int (unsigned int)")
+    pub fn arc4random_uniform(__upper_bound: u32) -> u32;
     /// Allocate SIZE bytes of memory.
     @c_type("void * (unsigned long)")
     pub fn malloc(__size: usize) -> *;
@@ -1649,6 +1689,13 @@ extern "c" from "c.h" {
     pub fn stpcpy(__dest: &mut i8, __src: cstr) -> *;
     @c_type("char * (char *, const char *, unsigned long)")
     pub fn stpncpy(__dest: &mut i8, __src: cstr, __n: usize) -> *;
+    /// Copy at most N - 1 characters from SRC to DEST.
+    @c_type("unsigned long (char *, const char *, unsigned long)")
+    pub fn strlcpy(__dest: &mut i8, __src: cstr, __n: usize) -> usize;
+    /// Append SRC to DEST, possibly with truncation to keep the total size
+    /// below N.
+    @c_type("unsigned long (char *, const char *, unsigned long)")
+    pub fn strlcat(__dest: &mut i8, __src: cstr, __n: usize) -> usize;
     @c_type("double (double)")
     pub fn acos(__x: f64) -> f64;
     @c_type("double (double)")
@@ -2742,4 +2789,46 @@ extern "c" from "c.h" {
     /// The error code set by various library functions.
     @c_type("int * (void)")
     pub fn __errno_location() -> *;
+    /// Close the directory stream DIRP.
+    /// Return 0 if successful, -1 if not.
+    ///
+    /// This function is a possible cancellation point and therefore not
+    /// marked with __THROW.
+    @c_type("int (struct __dirstream *)")
+    pub fn closedir(__dirp: *) -> i32;
+    /// Open a directory stream on NAME.
+    /// Return a DIR stream on the directory, or NULL if it could not be opened.
+    ///
+    /// This function is a possible cancellation point and therefore not
+    /// marked with __THROW.
+    @c_type("struct __dirstream * (const char *)")
+    pub fn opendir(__name: cstr) -> *;
+    /// Same as opendir, but open the stream on the file descriptor FD.
+    ///
+    /// This function is a possible cancellation point and therefore not
+    /// marked with __THROW.
+    @c_type("struct __dirstream * (int)")
+    pub fn fdopendir(__fd: i32) -> *;
+    @c_type("struct dirent * (struct __dirstream *)")
+    pub fn readdir(__dirp: *) -> *;
+    @c_type("int (struct __dirstream *, struct dirent *, struct dirent **)")
+    pub fn readdir_r(__dirp: *, __entry: *, __result: &mut *) -> i32;
+    /// Rewind DIRP to the beginning of the directory.
+    @c_type("void (struct __dirstream *)")
+    pub fn rewinddir(__dirp: *);
+    /// Seek to position POS on DIRP.
+    @c_type("void (struct __dirstream *, long)")
+    pub fn seekdir(__dirp: *, __pos: i64);
+    /// Return the current position of DIRP.
+    @c_type("long (struct __dirstream *)")
+    pub fn telldir(__dirp: *) -> i64;
+    /// Return the file descriptor used by DIRP.
+    @c_type("int (struct __dirstream *)")
+    pub fn dirfd(__dirp: *) -> i32;
+    @c_type("int (const char *, struct dirent ***, int (*)(const struct dirent *), int (*)(const struct dirent **, const struct dirent **))")
+    pub fn scandir(__dir: cstr, __namelist: &mut *, __selector: fn(*) -> i32, __cmp: fn(*, *) -> i32) -> i32;
+    @c_type("int (const struct dirent **, const struct dirent **)")
+    pub fn alphasort(__e1: &*, __e2: &*) -> i32;
+    @c_type("long (int, char *, unsigned long, long *)")
+    pub fn getdirentries(__fd: i32, __buf: &mut i8, __nbytes: usize, __basep: &mut i64) -> isize;
 }

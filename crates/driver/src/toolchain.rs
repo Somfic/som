@@ -661,6 +661,7 @@ impl Target {
             "io.h",
             "process.h",
             "errno.h",
+            "dirent.h",
         ];
         const POSIX: &[&str] = &[
             "stdio.h",
@@ -673,11 +674,12 @@ impl Target {
             "fcntl.h",
             "sys/wait.h",
             "errno.h",
+            "dirent.h",
         ];
         // WASI has no processes to start or wait for.
         const WASI: &[&str] = &[
             "stdio.h", "stdlib.h", "string.h", "math.h", "ctype.h", "time.h", "unistd.h",
-            "fcntl.h", "errno.h",
+            "fcntl.h", "errno.h", "dirent.h",
         ];
         match self.os() {
             Os::Windows => WINDOWS,
