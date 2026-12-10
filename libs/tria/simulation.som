@@ -236,6 +236,19 @@ impl Simulation {
         self.held = none
     }
 
+    /// Takes `entity`'s ragdoll out of the world, if it has one: its bodies are gone, and what is held of it is let go of. A ragdoll can be made again for the entity (`add_doll`), of another skeleton.
+    pub fn remove_doll(&mut self, entity: ecs::Entity) {
+        let mut at: usize = self.dolls.len
+        for i in 0..self.dolls.len {
+            let d = self.dolls.get(i) else continue
+            if d.entity == entity { at = i }
+        }
+        let d = self.dolls.get(at) else return
+        physics::World::remove_ragdoll(&mut self.world, d.id)
+        self.held = none
+        self.dolls.remove(at)
+    }
+
     /// Makes the bodies of doll `i` again for a body of `build`, from the points its bones hold: put back where it began, and what was held of it is let go of.
     fn remake(&mut self, i: usize, build: &human::Build) {
         let d = self.dolls.get_mut(i) else return

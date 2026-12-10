@@ -1056,3 +1056,26 @@ fn an_interactions_clock_goes_round_or_stops_at_the_end() {
     let (e, still) = clock_after(2.0, 0.0, 4.0, false)
     assert((e - 2.0).abs() < 0.0001 && still, "{e}")
 }
+
+@test
+fn a_ragdoll_can_be_taken_out_and_made_again_of_another_body() {
+    let skeleton = rigged_figure() else return
+    let mut sim = Simulation::new()
+    let who = ecs::Entity { index: 0, generation: 0 }
+    let other = ecs::Entity { index: 1, generation: 0 }
+    assert(sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 1.0, 0.0)), &figure_points(), &human::Build::man(40.0), &human::Joints::figure()), "the first")
+    assert(sim.add_doll(other, &skeleton, Transform::at(vec3(3.0, 1.0, 0.0)), &figure_points(), &human::Build::man(40.0), &human::Joints::figure()), "the second")
+    assert(sim.dolls.len == 2, "{sim.dolls.len}")
+    sim.remove_doll(who)
+    assert(sim.dolls.len == 1, "{sim.dolls.len} after one is taken out")
+    let left = sim.dolls.get(0) else @fail("no doll left")
+    assert(left.entity == other, "the other one stays")
+    // An entity with none is left be, and the one taken out can be made again.
+    sim.remove_doll(who)
+    assert(sim.dolls.len == 1, "nothing to take out")
+    assert(sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 1.0, 0.0)), &figure_points(), &human::Build::man(40.0), &human::Joints::figure()), "again")
+    assert(sim.dolls.len == 2, "{sim.dolls.len}")
+    // And they still step.
+    for _ in 0..30 { sim.advance(1.0 / 60.0) }
+    assert(sim.poses().len == 2, "{sim.poses().len} posed")
+}
