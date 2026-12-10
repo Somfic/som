@@ -1102,3 +1102,21 @@ fn a_list_of_matches_is_paged_at_least_one_page_long() {
     assert(pages_of(81) == 3, "{pages_of(81)}")
     assert(pages_of(1600) == 40, "{pages_of(1600)}")
 }
+
+@test
+fn which_meshes_are_hidden_is_kept_as_a_digit_for_each() {
+    let hidden = [false, true, true, false]
+    let mut list: List<bool> = List::empty()
+    for h in hidden { list.push(h) }
+    let text = hidden_text(&list)
+    assert(text == "0110", "{text}")
+    let back = hidden_from(&text, 4)
+    for i in 0..4 {
+        let b = back.get(i) else @fail("no flag for {i}")
+        assert(*b == hidden[i], "mesh {i}")
+    }
+    // A model with more meshes than the file knows draws the rest.
+    let more = hidden_from(&text, 6)
+    let last = more.get(5) else @fail("no sixth")
+    assert(!*last, "a mesh the file has no digit for is drawn")
+}

@@ -37,6 +37,32 @@ mod fn label_of(folder: &string, path: &string) -> string {
     path.slice(start, end) else Share::share(path)
 }
 
+/// Which of a model's meshes are hidden, as text: a 1 for each hidden mesh and a 0 for each drawn one, in order. What `hidden_from` reads back.
+mod fn hidden_text(hidden: &List<bool>) -> string {
+    let mut out = string::from("")
+    for h in hidden {
+        let digit = if h { "1" } else { "0" }
+        out = "{out}{digit}"
+    }
+    out
+}
+
+/// The meshes hidden that `text` says (`hidden_text`), `count` of them: a mesh the text has no digit for is drawn.
+mod fn hidden_from(text: &string, count: usize) -> List<bool> {
+    let mut out: List<bool> = List::with_capacity(count)
+    for i in 0..count {
+        let digit = text.slice(i, i + 1) else {
+            out.push(false)
+            continue
+        }
+        out.push(digit == "1")
+    }
+    out
+}
+
+/// Where the choice of which meshes of the model at `path` are hidden is kept: beside it, as `<model>.hidden`. A file like Nero's has every costume, weapon and form in it at once (an XPS has no variants, only meshes), and which are the ones to draw is for the person to say, once.
+mod fn hidden_file(path: &string) -> string = "{path}.hidden";
+
 /// The component of a figure whose model is picked from folders: what it lists, which is picked, and which it is.
 pub struct Casting {
     files: List<string>,
@@ -47,6 +73,9 @@ pub struct Casting {
     applied: usize,
     /// What became of the last pick, to say.
     status: string,
+    /// Which of the figure's meshes were hidden when last looked at, to tell a change from the same, and whether the file beside the model has been read for this model.
+    parts: List<bool>,
+    parts_read: bool,
 }
 
 impl Casting {
@@ -66,11 +95,18 @@ impl Casting {
             if *f == *current { applied = i + 1 }
         }
         let chosen = if applied > 0 { applied - 1 } else { 0 }
-        Casting { files, labels, chosen, applied, status: string::from(if applied > 0 { "pick a model" } else { "its model isn't in the folders" }) }
+        Casting { files, labels, chosen, applied, status: string::from(if applied > 0 { "pick a model" } else { "its model isn't in the folders" }), parts: List::empty(), parts_read: false }
     }
 
     /// How many models there are to pick from.
     pub prop count: usize = self.files.len;
+
+    /// The path of the model the figure is made of, if it is one of those listed.
+    fn current(&self) -> string? {
+        if self.applied == 0 { return none }
+        let f = self.files.get(self.applied - 1) else return none
+        Share::share(f)
+    }
 
     /// The path of the model that is picked, if it is another than the figure is made of.
     pub fn wanted(&self) -> string? {
@@ -83,6 +119,7 @@ impl Casting {
     fn done(&mut self, said: string, worked: bool) {
         if worked {
             self.applied = self.chosen + 1
+            self.parts_read = false
         } else if self.applied > 0 {
             self.chosen = self.applied - 1
         }
@@ -167,6 +204,56 @@ pub fn drive_castings(world: &mut ecs::World, gpu: &mut wgpu::Gpu, seen: &mut u6
             said => c.done(said, true),
         }
     }
+    // Which meshes of each figure are hidden: read from the file beside its model when it is made (or first seen), and written there when it is changed in Properties, so the choice is kept.
+    for e in world.with<Casting>() {
+        keep_parts(world, e)
+    }
     // What it did to the components is not a change for next time.
     *seen = world.clock()
+}
+
+/// Reads or writes the choice of hidden meshes of figure `e` (`hidden_file`): the first time it is looked at for its model, what the file says is applied to the figure if there is one; after that, a change to what is hidden is written.
+fn keep_parts(world: &mut ecs::World, e: ecs::Entity) {
+    let mut path: string? = none
+    let mut read = true
+    let mut known: List<bool> = List::empty()
+    {
+        let c = world.get<Casting>(e) else return
+        path = c.current()
+        read = c.parts_read
+        for h in &c.parts { known.push(h) }
+    }
+    let model = path else return
+    let file = hidden_file(&model)
+    let mut now: List<bool> = List::empty()
+    {
+        let actor = world.get_mut<Actor>(e) else return
+        if !read {
+            // Applied first, from what the file says, if there is one.
+            if io::File::exists(Share::share(&file)) {
+                let text = io::File::read(Share::share(&file)) else e => string::from("")
+                let wanted = hidden_from(&text, actor.character.parts)
+                for i in 0..wanted.len {
+                    let w = wanted.get(i) else continue
+                    actor.character.hide(i, *w)
+                }
+            }
+        }
+        for i in 0..actor.character.parts { now.push(!actor.character.shows(i)) }
+    }
+    let mut changed = known.len != now.len
+    if !changed {
+        for i in 0..now.len {
+            let a = known.get(i) else continue
+            let b = now.get(i) else continue
+            if *a != *b { changed = true }
+        }
+    }
+    // A change the person made (not the first look, which only learns what is hidden) is kept.
+    if changed && read {
+        io::File::write(Share::share(&file), hidden_text(&now)) else e => println("couldn't keep which meshes are hidden: {e}")
+    }
+    let c = world.get_mut<Casting>(e) else return
+    c.parts = now
+    c.parts_read = true
 }

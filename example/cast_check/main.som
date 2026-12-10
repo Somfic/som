@@ -4,10 +4,10 @@ use tria
 // What `recast` does to a model but for the GPU's part: reads it, and makes its ragdoll, to say which step refuses a model that "couldn't be made".
 
 fn main() {
-    check("example/level/dante/xps.xps")
-    check("example/level/characters/nero_by_lorisc93_dekifrv/Character.mesh")
-    check("example/level/characters/nero_by_lorisc93_dekifrv/xps.xps")
-    check("example/level/characters/dmc nico/xps.xps")
+    drift("example/level/dante/xps.xps", false)
+    drift("example/level/characters/nero_by_lorisc93_dekifrv/Character.mesh", false)
+    drift("example/level/characters/nero_by_lorisc93_dekifrv/Character.mesh", true)
+    drift("example/level/characters/dmc nico/xps.xps", false)
 }
 
 fn check(path: string) {
@@ -21,6 +21,7 @@ fn check(path: string) {
         return
     }
     println("  {skeleton.count} joints, {read.meshes.len} meshes")
+    for mesh in &read.meshes { println("  mesh {mesh.name} ({mesh.positions.len} vertices)") }
     let joints = human::Joints::of_skeleton(&read.skeleton, human::Joints::xps())
     let points = bone_points_of(&read)
     let by_part = read.bone_points_by_mesh(0.3)
@@ -51,4 +52,84 @@ fn check(path: string) {
     let mut count: usize = 0
     for u in &used { if u { count += 1 } }
     println("  joints a vertex is moved by: {count}")
+}
+
+/// A ragdoll of the model at `path` left alone for three seconds without gravity: which joints end up far from where they were, from the hips, which is a ragdoll that has come apart.
+fn drift(path: string, base_only: bool) {
+    println("== drift {path} base only {base_only}")
+    let read = model::Model::load(Share::share(&path)) else e => {
+        println("  load: {e}")
+        return
+    }
+    let skeleton = &read.skeleton else return
+    let joints = human::Joints::of_skeleton(&read.skeleton, human::Joints::xps())
+    let points = bone_points_of(&read)
+    let by_part = read.bone_points_by_mesh(0.3)
+    let mut world = ecs::World::new()
+    let e = world.spawn()
+    let mut sim = Simulation::new()
+    sim.gravity = false
+    if !sim.add_doll(e, skeleton, Transform::at(vec3(0.0, 1.0, 0.0)), &points, &Ragdoll::new().build(), &joints) { return }
+    sim.set_parts(e, by_part)
+    if base_only {
+        let mut shown: List<bool> = List::empty()
+        for mesh in &read.meshes { shown.push(!(mesh.name.starts_with(&"wp") || mesh.name.starts_with(&"pl0010") || mesh.name.contains(&"_c00_"))) }
+        sim.show_parts(e, &shown)
+    }
+    let head = skeleton.index_of(&joints.head) else return
+    let mut below: usize = 0
+    for j in 0..skeleton.count {
+        let mut at = j as i32
+        let mut guard: usize = 0
+        while at >= 0 && guard < 1000 {
+            if at as usize == head { below += 1; break }
+            let p = skeleton.parents.get(at as usize) else break
+            at = *p
+            guard += 1
+        }
+    }
+    println("  joints under the head ({joints.head}): {below} of {skeleton.count}")
+    for second in 0..3 {
+        for _ in 0..60 { sim.advance(1.0 / 60.0) }
+        let at = sim.poses()
+        let c = at.get(0) else return
+        println("  after {second + 1} s the root is at {c.centre.x} {c.centre.y} {c.centre.z}")
+    }
+    let out = sim.poses()
+    let first = out.get(0) else return
+    let now = first.pose.places(skeleton)
+    let bind = skeleton.bind_pose().places(skeleton)
+    let root = now.get(0) else return
+    let root_bind = bind.get(0) else return
+    let mut far: usize = 0
+    let mut worst: f32 = 0.0
+    let mut worst_name = string::from("")
+    for j in 1..skeleton.count {
+        let a = now.get(j) else continue
+        let b = bind.get(j) else continue
+        let parent = skeleton.parents.get(j) else continue
+        if *parent < 0 { continue }
+        let pa = now.get(*parent as usize) else continue
+        let pb = bind.get(*parent as usize) else continue
+        let off_length = ((a.position - pa.position).length - (b.position - pb.position).length).abs()
+        let off = vec3(off_length, 0.0, 0.0)
+        if off.length > 0.05 {
+            far += 1
+            if off.length > worst {
+                worst = off.length
+                worst_name = Share::share(skeleton.names.get(j) else continue)
+            }
+        }
+    }
+    let mut turned: usize = 0
+    let mut most: f32 = 0.0
+    for j in 1..skeleton.count {
+        let l = first.pose.locals.get(j) else continue
+        let b = skeleton.bind.get(j) else continue
+        let angle = (l.rotation * b.rotation.inverse).w.abs().min(1.0).acos() * 2.0
+        if angle > 1.5 { turned += 1 }
+        if angle > most { most = angle }
+    }
+    println("  joints turned more than 86 degrees from their bind: {turned}; the most {most} rad")
+    println("  bones whose length changed by more than 5 cm: {far} of {skeleton.count}; the worst, {worst_name}, {worst} m")
 }
