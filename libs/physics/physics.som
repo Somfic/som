@@ -185,6 +185,10 @@ pub struct RagdollDesc {
     /// For each bone, in its place in `bones` and in the bone's own space (from its origin, turned as it is), the points of a convex hull that is its body's shape in place of `BoneDesc::shape`: of what it is the shape of, as closely as a
     /// few points can say. Empty for a bone with no hull (or none for any: an empty list). A backend that can't make hulls uses the shape.
     pub hulls: List<List<Vec3>>,
+    /// For each bone, whether it has no body of its own but is carried by the bone above it that has one, as it was placed on it: a rig's bone welded to a limb's (a twist bone), a speck, a root under the hips that holds no skin.
+    /// A backend needn't make a body for it (Jolt doesn't: bodies of next to no weight fixed to others are what a solver can't hold still); it is read where it is on what carries it, driven by nothing and turned by nothing.
+    /// Empty for none.
+    pub carried: List<bool>,
 }
 
 /// What every backend gives. A world holds bodies that move by `step`, answers questions about
@@ -229,6 +233,10 @@ pub trait World {
 
     /// Gives `body` the velocity `velocity` (metres a second) and no turn, and wakes it if it was asleep: what a body that is carried is moved by, each step, to where it is carried to; it is still a body of the world and is stopped by what it meets.
     pub fn carry(&mut self, body: BodyId, velocity: Vec3);
+
+    /// Holds `body` still in the air, at `at` (or moving there over the next step of `dt` seconds), where nothing moves it: what a body hung up is kept at, each step, and what hangs from it by its joints hangs. `none` lets it go,
+    /// a body of the world again, as it was.
+    pub fn pin(&mut self, body: BodyId, at: Transform?, dt: f32);
 
     /// The body of bone `bone` of ragdoll `id`: what a hit on it (`RayHit::body`) is, to push it by.
     pub fn ragdoll_body(&self, id: RagdollId, bone: usize) -> BodyId;

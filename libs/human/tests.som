@@ -594,3 +594,53 @@ fn a_shirt_covers_the_trunk_and_the_upper_arms() {
         assert(*c == wanted[i], "joint {i} is covered {*c}")
     }
 }
+
+/// A left arm out in a T, palm down, facing z: Hips, LeftArm at (0.2, 1.4, 0), LeftForeArm 0.3 out, LeftHand 0.25 further, its index finger in two joints straight on and its thumb off to the front.
+fn t_arm() -> anim::Skeleton {
+    let names = ["Hips", "LeftArm", "LeftForeArm", "LeftHand", "LeftHandIndex1", "LeftHandIndex2", "LeftHandThumb1"]
+    let parents = [-1, 0, 1, 2, 3, 4, 3]
+    let places = [vec3(0.0, 1.0, 0.0), vec3(0.2, 1.4, 0.0), vec3(0.5, 1.4, 0.0), vec3(0.75, 1.4, 0.0), vec3(0.85, 1.4, 0.0), vec3(0.9, 1.4, 0.0), vec3(0.78, 1.4, 0.04)]
+    let mut list: List<string> = List::empty()
+    let mut up: List<i32> = List::empty()
+    let mut bind: List<Transform> = List::empty()
+    let mut inverse_bind: List<Mat4> = List::empty()
+    for i in 0..7 {
+        list.push(string::from(names[i]))
+        up.push(parents[i])
+        let above = places.get(parents[i] as usize)
+        let parent = if parents[i] >= 0 && above { above } else { vec3(0.0, 0.0, 0.0) }
+        bind.push(Transform::at(places[i] - parent))
+        inverse_bind.push(Mat4::identity())
+    }
+    anim::Skeleton { names: list, parents: up, bind, inverse_bind, origin: Transform::identity() }
+}
+
+@test
+fn a_finger_curls_toward_the_palm_a_thumb_swings_and_a_toe_curls_down_each_holding_its_rest() {
+    let axes = ragdoll::BodyAxes::y_up_facing_z()
+    let arm = t_arm()
+    let body = morphology(&arm, &arm.bind_pose().places(&arm), &Joints::humanoid(), &axes, &Build::man(80.0))
+    for i in 4..6 {
+        let finger = body.parts.get(i) else @fail("no finger")
+        match finger.articulation {
+            ragdoll::Articulation::Hinge { fold, min, max } => {
+                assert(fold.y < -0.99, "palm down, it curls down: {fold.x} {fold.y} {fold.z}")
+                assert(min < 0.0 && max > 1.5, "a little back and most of a right angle in: {min} {max}")
+            },
+            _ => @fail("finger joint {i} isn't a hinge"),
+        }
+        assert(finger.tone > 0.5, "it holds its curl")
+    }
+    let thumb = body.parts.get(6) else @fail("no thumb")
+    match thumb.articulation { ragdoll::Articulation::Loose { swing, twist } => assert(swing > 0.3, "a thumb swings every way"), _ => @fail("the thumb isn't loose") }
+    let hand = body.parts.get(3) else @fail("no hand")
+    match hand.articulation { ragdoll::Articulation::Hinge { fold, min, max } => @fail("the hand itself is no finger"), _ => {} }
+
+    let leg = standing_leg()
+    let legged = morphology(&leg, &leg.bind_pose().places(&leg), &Joints::humanoid(), &axes, &Build::man(80.0))
+    let toe = legged.parts.get(4) else @fail("no toe")
+    match toe.articulation {
+        ragdoll::Articulation::Hinge { fold, min, max } => assert(fold.y < -0.99 && min < -0.5 && max > 0.3, "it curls down and bends further up: {fold.y} {min} {max}"),
+        _ => @fail("the toe isn't a hinge"),
+    }
+}

@@ -143,7 +143,7 @@ fn leg() -> physics::RagdollDesc {
         mass: 4.0,
         joint: physics::Joint::Hinge { axis: vec3(1.0, 0.0, 0.0), min: -2.0, max: 0.0 },
     })
-    physics::RagdollDesc { bones, hulls: List::empty() }
+    physics::RagdollDesc { bones, hulls: List::empty(), carried: List::empty() }
 }
 
 fn leg_pose(height: f32) -> List<Transform> {
@@ -334,7 +334,7 @@ fn ball_leg(flex_min: f32, flex_max: f32, side_min: f32, side_max: f32) -> physi
         mass: 6.0,
         joint: physics::Joint::Ball { bone: vec3(0.0, -1.0, 0.0), flex_axis: vec3(1.0, 0.0, 0.0), flex_min, flex_max, side_min, side_max, twist_min: -0.1, twist_max: 0.1 },
     })
-    physics::RagdollDesc { bones, hulls: List::empty() }
+    physics::RagdollDesc { bones, hulls: List::empty(), carried: List::empty() }
 }
 
 /// Where the thigh's bone points, in the pelvis's own frame, after it hung for 3 seconds with the whole leg made turned `tilt` radians about `axis` (so that gravity pulls the bone against one side of its range) and the pelvis held still.
@@ -404,7 +404,7 @@ fn a_body_with_a_hull_rests_on_the_hull_and_not_on_the_capsule_it_would_have_had
     }
     let mut hulls: List<List<Vec3>> = List::empty()
     hulls.push(corners)
-    let desc = physics::RagdollDesc { bones, hulls }
+    let desc = physics::RagdollDesc { bones, hulls, carried: List::empty() }
     let mut pose: List<Transform> = List::empty()
     pose.push(Transform::at(vec3(0.0, 1.0, 0.0)))
     let id = made(&mut world, &desc, pose.as_slice()) else return
@@ -419,7 +419,7 @@ fn a_body_with_a_hull_rests_on_the_hull_and_not_on_the_capsule_it_would_have_had
 fn foot(world: &mut World, height: f32) -> physics::RagdollId {
     let mut bones: List<physics::BoneDesc> = List::empty()
     bones.push(physics::BoneDesc { name: string::from("foot"), parent: none, shape: physics::Shape::Cuboid(vec3(0.1, 0.04, 0.15)), offset: Transform::identity(), mass: 2.0, joint: physics::Joint::Fixed })
-    let desc = physics::RagdollDesc { bones, hulls: List::empty() }
+    let desc = physics::RagdollDesc { bones, hulls: List::empty(), carried: List::empty() }
     let mut pose: List<Transform> = List::empty()
     pose.push(Transform::at(vec3(0.0, height, 0.0)))
     made(world, &desc, pose.as_slice()) else @fail("no foot")

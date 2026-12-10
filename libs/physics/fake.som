@@ -66,6 +66,7 @@ impl World for FakeWorld {
     }
 
     fn push(&mut self, body: BodyId, impulse: Vec3, at: Vec3) {}
+    fn pin(&mut self, body: BodyId, at: Transform?, dt: f32) {}
 
     fn carry(&mut self, body: BodyId, velocity: Vec3) {
         let found = self.ragdoll_bone(body) else return

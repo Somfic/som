@@ -55,6 +55,13 @@ typedef struct JoltExtHinge {
 
 void JoltExt_RagdollSettings_SetPartToParentHinge(JPH_RagdollSettings* settings, int partIndex, const JoltExtHinge* hinge);
 
+/* Keeps a ragdoll's parts from colliding with their parents, and with any other part they touch or come
+ * within `distance` of when its `count` parts are where `positions` (x, y, z each) and `rotations` (x, y, z, w
+ * each) put them: a rig's bodies that overlap where they're made (a thigh and the twist bones beside its knee)
+ * would push each other apart from the first step. joltc's `DisableParentChildCollisions` takes the pose as
+ * matrices, an array of arrays som can't make. Call it once every part has its shape. */
+void JoltExt_RagdollSettings_DisableOverlapping(JPH_RagdollSettings* settings, const float* positions, const float* rotations, int count, float distance);
+
 /* How hard each bone's joint pulls towards the pose `JPH_Ragdoll_DriveToPoseUsingMotors` last gave it:
  * `strength[b]` for bone `b`, from 0, which turns its motor off (the joint goes limp), to 1, a spring of
  * `maxFrequency` hertz with `damping` (1 is critical). Call it after driving. joltc has no way to set a

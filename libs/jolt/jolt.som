@@ -146,14 +146,23 @@ fn make_shape(shape: physics::Shape) -> JPHShape {
     }
 }
 
-/// A ragdoll as Jolt keeps it, and the bones' parents, which `drive` needs.
+/// A ragdoll as Jolt keeps it: a part for each bone that has a body of its own, and for one carried (`RagdollDesc::carried`) none, as it goes where the bone it rides on goes.
 struct Ragdoll {
     handle: JPHRagdoll,
     settings: JPHRagdollSettings,
     skeleton: JPHSkeleton,
     pose: JPHSkeletonPose,
-    /// Each bone's parent, or -1.
+    /// Each bone's parent, or -1, as the description has them.
     parents: List<i32>,
+    /// For each bone, the bone whose body it is: itself, or for one carried, the one it rides on (the nearest above it with a body, or for a root, the first bone that has one).
+    rides: List<usize>,
+    /// For each bone, where it is from the bone it rides on, as the ragdoll was made: no way off for one with a body of its own.
+    offsets: List<Transform>,
+    /// For each bone, its part in Jolt's ragdoll, -1 for one carried.
+    parts: List<i32>,
+    /// For each of Jolt's parts, the bone it is, and its parent part, or -1.
+    bones: List<usize>,
+    part_parents: List<i32>,
     /// False once it has been taken out of the world: its slot stays, so the other ragdolls' ids stay.
     alive: bool,
 }
@@ -344,6 +353,30 @@ impl Drop for World {
     }
 }
 
+/// The nearest bone from `from` up (itself, its parent, …) that is one of Jolt's parts (`parts`, -1 for a carried bone), or -1 if none is.
+fn nearest_part(parents: &List<i32>, parts: &List<i32>, from: i32) -> i32 {
+    let mut at = from
+    let mut steps = 0
+    while at >= 0 && steps <= parents.len {
+        let own = parts.get(at as usize) else return -1
+        if *own >= 0 { return at }
+        let up = parents.get(at as usize) else return -1
+        at = *up
+        steps += 1
+    }
+    -1
+}
+
+impl Ragdoll {
+    /// The body bone `b` is, or rides on.
+    fn body(&self, b: usize) -> u32 {
+        let r = self.rides.get(b) else return 0
+        let part = self.parts.get(*r) else return 0
+        if *part < 0 { return 0 }
+        jph_ragdoll_get_body_id(self.handle, *part)
+    }
+}
+
 impl physics::World for World {
     fn step(&mut self, dt: f32) {
         // Each collision step is at most a sixtieth of a second.
@@ -404,26 +437,83 @@ impl physics::World for World {
     }
 
     fn add_ragdoll(&mut self, desc: &physics::RagdollDesc, pose: &[Transform]) -> physics::RagdollId {
-        let skeleton = jph_skeleton_create()
-        let settings = jph_ragdoll_settings_create()
         let count = desc.bones.len
-        let mut parents: List<i32> = List::empty()
+        let mut parents: List<i32> = List::with_capacity(count)
         for b in 0..count {
             let bone = &desc.bones[b]
-            let mut parent: i32 = -1
             let given = bone.parent
-            if given { parent = given as i32 }
-            parents.push(parent)
-            jph_skeleton_add_joint2(skeleton, bone.name.c_str, parent)
+            parents.push(if given { given as i32 } else { -1 })
+        }
+        // The bones that have bodies of their own are Jolt's parts, in their order; one carried has none (every bone has one if the description would leave none).
+        let mut parts: List<i32> = List::with_capacity(count)
+        let mut bones: List<usize> = List::with_capacity(count)
+        for b in 0..count {
+            let carried = desc.carried.get(b)
+            if carried && *carried {
+                parts.push(-1)
+            } else {
+                parts.push(bones.len as i32)
+                bones.push(b)
+            }
+        }
+        if bones.len == 0 {
+            parts = List::with_capacity(count)
+            for b in 0..count {
+                parts.push(b as i32)
+                bones.push(b)
+            }
+        }
+        // What each bone rides on, and each part's parent: the nearest bone above with a body.
+        let mut rides: List<usize> = List::with_capacity(count)
+        let mut offsets: List<Transform> = List::with_capacity(count)
+        for b in 0..count {
+            let own = parts.get(b) else break
+            let mut on = b
+            if *own < 0 {
+                let parent = parents.get(b) else break
+                let at = nearest_part(&parents, &parts, *parent)
+                let first = bones.get(0) else break
+                on = if at >= 0 { at as usize } else { *first }
+            }
+            rides.push(on)
+            let carrier = pose.get(on) else break
+            let here = pose.get(b) else break
+            offsets.push(if on == b { Transform::identity() } else { carrier.inverse * here })
+        }
+        let mut part_parents: List<i32> = List::with_capacity(bones.len)
+        for k in 0..bones.len {
+            let b = bones.get(k) else break
+            let above = parents.get(*b) else break
+            let at = nearest_part(&parents, &parts, *above)
+            let mut parent: i32 = -1
+            if at >= 0 {
+                let part = parts.get(at as usize) else break
+                parent = *part
+            }
+            // A part with nothing above it but the first is hung from the first: a ragdoll is one piece.
+            if parent < 0 && k > 0 { parent = 0 }
+            part_parents.push(parent)
+        }
+
+        let skeleton = jph_skeleton_create()
+        let settings = jph_ragdoll_settings_create()
+        for k in 0..bones.len {
+            let b = bones.get(k) else break
+            let parent = part_parents.get(k) else break
+            let bone = desc.bones.get(*b) else break
+            jph_skeleton_add_joint2(skeleton, bone.name.c_str, *parent)
         }
         jph_skeleton_calculate_parent_joint_indices(skeleton)
         jph_ragdoll_settings_set_skeleton(settings, skeleton)
-        jph_ragdoll_settings_resize_parts(settings, count as i32)
+        jph_ragdoll_settings_resize_parts(settings, bones.len as i32)
 
-        for b in 0..count {
-            let bone = &desc.bones[b]
-            let at = pose[b]
-            let i = b as i32
+        for k in 0..bones.len {
+            let which = bones.get(k) else break
+            let b = *which
+            let bone = desc.bones.get(b) else break
+            let placed_at = pose.get(b) else break
+            let at = placed_at
+            let i = k as i32
 
             // The body is at the bone's origin; the shape sits off it by the bone's offset, or if the bone has a hull it is the hull, in the bone's own space.
             let mut placed = hull_shape(desc.hulls.get(b))
@@ -444,9 +534,10 @@ impl physics::World for World {
             jph_ragdoll_settings_set_part_object_layer(settings, i, MOVING)
             jph_ragdoll_settings_set_part_mass_properties(settings, i, bone.mass)
 
-            let above = bone.parent
-            if above {
-                let parent = pose.get(above) else continue
+            let above = part_parents.get(k) else continue
+            if *above >= 0 {
+                let parent_bone = bones.get(*above as usize) else continue
+                let parent = pose.get(*parent_bone) else continue
                 match bone.joint {
                     Fixed => World::swing_twist(settings, i, at, 0.0, 0.0, 0.0),
                     SwingTwist { swing, twist_min, twist_max } => World::swing_twist(settings, i, at, swing, twist_min, twist_max),
@@ -473,7 +564,23 @@ impl physics::World for World {
 
         // Not `jph_ragdoll_settings_stabilize`: it redistributes the bodies' masses so that a parent weighs 0.8 to 1.2 times its child, which throws away the weights the body was given (a head is not a neck) and
         // makes what a test sets up (a heavy pelvis, to hold) something else. With the masses and capsules made to fit the body the joints hold their limits without it.
-        jph_ragdoll_settings_disable_parent_child_collisions(settings, null(), 0.0)
+        // A part collides with nothing it touches where the ragdoll is made, its parent or not: a rig's bodies can overlap, and would push each other apart.
+        let mut positions: List<f32> = List::with_capacity(bones.len * 3)
+        let mut rotations: List<f32> = List::with_capacity(bones.len * 4)
+        for b in &bones {
+            let placed_at = pose.get(b) else break
+            let at = placed_at
+            positions.push(at.position.x)
+            positions.push(at.position.y)
+            positions.push(at.position.z)
+            rotations.push(at.rotation.x)
+            rotations.push(at.rotation.y)
+            rotations.push(at.rotation.z)
+            rotations.push(at.rotation.w)
+        }
+        let first_position = positions.get(0)
+        let first_rotation = rotations.get(0)
+        if first_position && first_rotation { jolt_ext_ragdoll_settings_disable_overlapping(settings, first_position, first_rotation, bones.len as i32, 0.0) }
         jph_ragdoll_settings_calculate_body_index_to_constraint_index(settings)
 
         self.made += 1
@@ -482,15 +589,15 @@ impl physics::World for World {
         jolt_ext_ragdoll_set_solver_steps(handle, RAGDOLL_VELOCITY_STEPS, POSITION_STEPS)
 
         let bodies = jph_physics_system_get_body_interface(self.system)
-        for b in 0..count {
-            let body = jph_ragdoll_get_body_id(handle, b as i32)
+        for k in 0..bones.len {
+            let body = jph_ragdoll_get_body_id(handle, k as i32)
             jph_body_interface_set_friction(bodies, body, FRICTION)
             jph_body_interface_set_restitution(bodies, body, BOUNCE)
         }
 
         let skeleton_pose = jph_skeleton_pose_create()
         jph_skeleton_pose_set_skeleton(skeleton_pose, skeleton)
-        self.ragdolls.push(Ragdoll { handle, settings, skeleton, pose: skeleton_pose, parents, alive: true })
+        self.ragdolls.push(Ragdoll { handle, settings, skeleton, pose: skeleton_pose, parents, rides, offsets, parts, bones, part_parents, alive: true })
         physics::RagdollId { index: (self.ragdolls.len - 1) as u32 }
     }
 
@@ -499,6 +606,20 @@ impl physics::World for World {
         let mut by = vec(impulse)
         let mut place = vec(at)
         jph_body_interface_add_impulse2(bodies, body.index, &mut by, &mut place)
+    }
+
+    fn pin(&mut self, body: physics::BodyId, at: Transform?, dt: f32) {
+        let bodies = jph_physics_system_get_body_interface(self.system)
+        let now = jph_body_interface_get_motion_type(bodies, body.index)
+        let to = at else {
+            if now == JPHMotionType::JPHMotionTypeKinematic { jph_body_interface_set_motion_type(bodies, body.index, JPHMotionType::JPHMotionTypeDynamic, JPHActivation::JPHActivationActivate) }
+            return
+        }
+        // Kinematic: the solver moves it where it's told and nothing pushes it back, so what hangs from it hangs.
+        if now != JPHMotionType::JPHMotionTypeKinematic { jph_body_interface_set_motion_type(bodies, body.index, JPHMotionType::JPHMotionTypeKinematic, JPHActivation::JPHActivationActivate) }
+        let mut position = vec(to.position)
+        let mut rotation = quat(to.rotation)
+        jph_body_interface_move_kinematic(bodies, body.index, &mut position, &mut rotation, dt)
     }
 
     fn carry(&mut self, body: physics::BodyId, velocity: Vec3) {
@@ -523,15 +644,16 @@ impl physics::World for World {
     fn ragdoll_body(&self, id: physics::RagdollId, bone: usize) -> physics::BodyId {
         let ragdoll = self.ragdolls.get(id.index as usize) else return physics::BodyId { index: 0 }
         if !ragdoll.alive { return physics::BodyId { index: 0 } }
-        physics::BodyId { index: jph_ragdoll_get_body_id(ragdoll.handle, bone as i32) }
+        physics::BodyId { index: ragdoll.body(bone) }
     }
 
     fn ragdoll_bone(&self, body: physics::BodyId) -> (physics::RagdollId, usize)? {
         for r in 0..self.ragdolls.len {
             let ragdoll = self.ragdolls.get(r) else continue
             if !ragdoll.alive { continue }
-            for bone in 0..ragdoll.parents.len {
-                if jph_ragdoll_get_body_id(ragdoll.handle, bone as i32) == body.index { return (physics::RagdollId { index: r as u32 }, bone) }
+            for k in 0..ragdoll.bones.len {
+                let bone = ragdoll.bones.get(k) else break
+                if jph_ragdoll_get_body_id(ragdoll.handle, k as i32) == body.index { return (physics::RagdollId { index: r as u32 }, *bone) }
             }
         }
         none
@@ -560,41 +682,63 @@ impl physics::World for World {
     fn drive(&mut self, id: physics::RagdollId, turns: &[Quat], strength: &[f32]) {
         let ragdoll = self.ragdolls.get(id.index as usize) else return
         if !ragdoll.alive { return }
-        // A joint's state is its turn from its parent's, which is all Jolt's motors read of it.
+        if turns.len != ragdoll.parents.len { return }
+        // A joint's state is its turn from its parent part's, which is all Jolt's motors read of it: the bone's own turn after the turns of the carried bones between them.
         let nowhere = JPHVec3 { x: 0.0, y: 0.0, z: 0.0 }
-        for b in 0..turns.len {
-            let r = quat(turns[b])
-            jph_skeleton_pose_set_joint_state(ragdoll.pose, b as i32, &nowhere, &r)
+        let mut strengths: List<f32> = List::with_capacity(ragdoll.bones.len)
+        for k in 0..ragdoll.bones.len {
+            let which = ragdoll.bones.get(k) else break
+            let b = *which
+            let own_turn = turns.get(b) else break
+            let mut turn = own_turn
+            let above = ragdoll.parents.get(b) else break
+            let mut at = *above
+            while at >= 0 {
+                let own = ragdoll.parts.get(at as usize) else break
+                if *own >= 0 { break }
+                let between = turns.get(at as usize) else break
+                turn = between * turn
+                let up = ragdoll.parents.get(at as usize) else break
+                at = *up
+            }
+            let r = quat(turn)
+            jph_skeleton_pose_set_joint_state(ragdoll.pose, k as i32, &nowhere, &r)
+            strengths.push(if b < strength.len { strength[b] } else { 0.0 })
         }
         jph_ragdoll_drive_to_pose_using_motors(ragdoll.handle, ragdoll.pose)
         if strength.len == 0 { return }
-        let first = strength.at(0)
-        jolt_ext_ragdoll_set_strength(ragdoll.handle, first, strength.len as i32, MAX_FREQUENCY, DAMPING)
+        let first = strengths.get(0) else return
+        jolt_ext_ragdoll_set_strength(ragdoll.handle, first, strengths.len as i32, MAX_FREQUENCY, DAMPING)
     }
 
     fn turn(&mut self, id: physics::RagdollId, torques: &[Vec3]) {
         let ragdoll = self.ragdolls.get(id.index as usize) else return
         if !ragdoll.alive { return }
         let bodies = jph_physics_system_get_body_interface(self.system)
-        for b in 0..torques.len {
-            let parent = ragdoll.parents.get(b) else break
-            if *parent < 0 { continue }
+        // A carried bone's joint turns nothing: both its sides are one body.
+        for k in 0..ragdoll.bones.len {
+            let which = ragdoll.bones.get(k) else break
+            let b = *which
+            let parent = ragdoll.part_parents.get(k) else break
+            if *parent < 0 || b >= torques.len { continue }
             let t = torques[b]
             if t.length < 0.000001 { continue }
             let mut on = vec(t)
             let mut back = vec(t * -1.0)
-            jph_body_interface_add_torque(bodies, jph_ragdoll_get_body_id(ragdoll.handle, b as i32), &mut on)
-            jph_body_interface_add_torque(bodies, jph_ragdoll_get_body_id(ragdoll.handle, *parent as i32), &mut back)
+            jph_body_interface_add_torque(bodies, jph_ragdoll_get_body_id(ragdoll.handle, k as i32), &mut on)
+            jph_body_interface_add_torque(bodies, jph_ragdoll_get_body_id(ragdoll.handle, *parent), &mut back)
         }
     }
 
     fn set_muscles(&mut self, id: physics::RagdollId, muscles: &[physics::Muscle]) {
         let ragdoll = self.ragdolls.get(id.index as usize) else return
         if !ragdoll.alive { return }
-        let mut stiffness: List<f32> = List::with_capacity(muscles.len)
-        let mut damping: List<f32> = List::with_capacity(muscles.len)
-        let mut limit: List<f32> = List::with_capacity(muscles.len)
-        for m in muscles {
+        if muscles.len != ragdoll.parents.len { return }
+        let mut stiffness: List<f32> = List::with_capacity(ragdoll.bones.len)
+        let mut damping: List<f32> = List::with_capacity(ragdoll.bones.len)
+        let mut limit: List<f32> = List::with_capacity(ragdoll.bones.len)
+        for b in &ragdoll.bones {
+            let m = muscles.get(b) else break
             stiffness.push(m.stiffness)
             damping.push(m.damping)
             limit.push(m.limit)
@@ -603,7 +747,7 @@ impl physics::World for World {
         let k = stiffness.at(0)
         let c = damping.at(0)
         let t = limit.at(0)
-        jolt_ext_ragdoll_set_muscles(ragdoll.handle, k, c, t, muscles.len as i32)
+        jolt_ext_ragdoll_set_muscles(ragdoll.handle, k, c, t, stiffness.len as i32)
     }
 
     fn read_pose(&self, id: physics::RagdollId, into: &mut [Transform]) {
@@ -611,11 +755,12 @@ impl physics::World for World {
         if !ragdoll.alive { return }
         let bodies = jph_physics_system_get_body_interface(self.system)
         for b in 0..into.len {
-            let body = jph_ragdoll_get_body_id(ragdoll.handle, b as i32)
+            let body = ragdoll.body(b)
             let mut position = JPHVec3 { x: 0.0, y: 0.0, z: 0.0 }
             let mut rotation = JPHQuat { x: 0.0, y: 0.0, z: 0.0, w: 1.0 }
             jph_body_interface_get_position_and_rotation(bodies, body, &mut position, &mut rotation)
-            into[b] = Transform::new(vec3_of(&position), quat_of(&rotation))
+            let offset = ragdoll.offsets.get(b) else break
+            into[b] = Transform::new(vec3_of(&position), quat_of(&rotation)) * *offset
         }
     }
 
@@ -624,14 +769,23 @@ impl physics::World for World {
         if !ragdoll.alive { return }
         let bodies = jph_physics_system_get_body_interface(self.system)
         for b in 0..into.len {
-            let body = jph_ragdoll_get_body_id(ragdoll.handle, b as i32)
+            let body = ragdoll.body(b)
             let mut centre = JPHVec3 { x: 0.0, y: 0.0, z: 0.0 }
             let mut velocity = JPHVec3 { x: 0.0, y: 0.0, z: 0.0 }
             let mut spin = JPHVec3 { x: 0.0, y: 0.0, z: 0.0 }
             jph_body_interface_get_center_of_mass_position(bodies, body, &mut centre)
             jph_body_interface_get_linear_velocity(bodies, body, &mut velocity)
             jph_body_interface_get_angular_velocity(bodies, body, &mut spin)
-            into[b] = physics::Motion { centre: vec3_of(&centre), velocity: vec3_of(&velocity), spin: vec3_of(&spin) }
+            // A carried bone moves as what it rides on does, from where it is on it.
+            let mut middle = vec3_of(&centre)
+            let offset = ragdoll.offsets.get(b) else break
+            if offset.position.length > 0.0 {
+                let mut position = JPHVec3 { x: 0.0, y: 0.0, z: 0.0 }
+                let mut rotation = JPHQuat { x: 0.0, y: 0.0, z: 0.0, w: 1.0 }
+                jph_body_interface_get_position_and_rotation(bodies, body, &mut position, &mut rotation)
+                middle = (Transform::new(vec3_of(&position), quat_of(&rotation)) * *offset).position
+            }
+            into[b] = physics::Motion { centre: middle, velocity: vec3_of(&velocity), spin: vec3_of(&spin) }
         }
     }
 
@@ -639,8 +793,10 @@ impl physics::World for World {
         let ragdoll = self.ragdolls.get(id.index as usize) else return
         if !ragdoll.alive { return }
         let mut found: [JoltExtContact; CONTACTS_A_BODY] = zeroed()
-        for b in 0..ragdoll.parents.len {
-            let body = jph_ragdoll_get_body_id(ragdoll.handle, b as i32)
+        for k in 0..ragdoll.bones.len {
+            let which = ragdoll.bones.get(k) else break
+            let b = *which
+            let body = jph_ragdoll_get_body_id(ragdoll.handle, k as i32)
             let count = jolt_ext_body_contacts(self.system, body, margin, &mut found[0], CONTACTS_A_BODY as i32)
             for c in 0..(count as usize).min(CONTACTS_A_BODY) {
                 let contact = found.get(c) else break

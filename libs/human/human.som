@@ -23,6 +23,7 @@ pub fn morphology(skeleton: &anim::Skeleton, bind: &List<Transform>, joints: &Jo
     let mut anchors: List<usize> = List::empty()
     let mut segments: List<f32> = List::empty()
     let mut parts: List<ragdoll::Part> = List::with_capacity(count)
+    let limbs = limbs_of(skeleton, joints)
     for i in 0..count {
         let found = segment_of(skeleton, joints, i)
         let mut segment = anchors.len
@@ -44,9 +45,17 @@ pub fn morphology(skeleton: &anim::Skeleton, bind: &List<Transform>, joints: &Jo
         if measured { strength = measured * strength_of(build.kilos) }
         // The spine and the neck and head hold what is above them up; the rest let go.
         let postural = found[0] == Segment::Trunk || found[0] == Segment::HeadAndNeck
-        parts.push(ragdoll::Part { segment, articulation: articulation_of(skeleton, joints, axes, i, *direction), strength, tone: if postural { 1.0 } else { 0.0 } })
+        let mut articulation = articulation_of(skeleton, joints, axes, i, *direction)
+        let mut tone: f32 = if postural { 1.0 } else { 0.0 }
+        // A finger or a toe: it curls, and holds the curl it rests in, giving when it's pushed.
+        let digit = digit_articulation(skeleton, bind, &directions, &limbs, axes, i)
+        if digit {
+            articulation = digit
+            tone = DIGIT_TONE
+        }
+        parts.push(ragdoll::Part { segment, articulation, strength, tone })
     }
-    ragdoll::Morphology { parts, segments, limbs: limbs_of(skeleton, joints), axes: *axes, kilos: build.kilos }
+    ragdoll::Morphology { parts, segments, limbs, axes: *axes, kilos: build.kilos }
 }
 
 /// How joint `i`, whose bone points `direction` in the pose the ragdoll is made in, hangs from its parent: a knee and an elbow on a hinge (a knee bends back 140 degrees and a little the other way, an elbow 145), a joint with a person's
@@ -60,6 +69,51 @@ fn articulation_of(skeleton: &anim::Skeleton, joints: &Joints, axes: &ragdoll::B
     let ranged = ranged_articulation(skeleton, joints, axes, i, direction)
     if ranged { return ranged }
     range_of(skeleton, joints, i)
+}
+
+/// How much of its stiffness a finger or a toe holds its rest with: most of it, as a hand at rest is curled, not limp.
+@const DIGIT_TONE: f32 = 0.8
+
+/// How joint `i` turns if it's a finger's or a toe's, one below a limb's end in `limbs`: none if it isn't. A finger curls toward the palm, 95 degrees, and goes a little back, a toe curls toward the sole and bends further up
+/// (the AAOS norms: a finger's joints 90 to 110 degrees of flexion, a big toe's 45 of flexion and 70 of extension). A hand's palm is found from the way it points (`directions`, the pose the ragdoll is made in) and the body's
+/// front, as the thumb is to the front with the arm out or down, palm down or in: the same for any rig, whatever its fingers are called. A thumb's first joint, the one off the hand most to the front, swings every way.
+fn digit_articulation(skeleton: &anim::Skeleton, bind: &List<Transform>, directions: &List<Vec3>, limbs: &List<ragdoll::Limb>, axes: &ragdoll::BodyAxes, i: usize) -> ragdoll::Articulation? {
+    for limb in limbs {
+        let end = limb.end() else continue
+        if end == i || !hangs_below(skeleton, i, end) { continue }
+        if limb.kind == ragdoll::LimbKind::Leg {
+            // Toes point forward on a foot flat on the ground: they curl down.
+            return ragdoll::Articulation::Hinge { fold: -axes.up, min: -1.2, max: 0.8 }
+        }
+        let hand = directions.get(end) else return none
+        let side: f32 = if limb.side == ragdoll::Side::Left { 1.0 } else { -1.0 }
+        let palm = hand.cross(axes.forward) * side
+        if palm.length < 0.1 { return ragdoll::Articulation::Loose { swing: 0.3, twist: 0.1 } }
+        let parent = skeleton.parents.get(i) else return none
+        if *parent as usize == end && is_thumb(skeleton, bind, end, i, axes.forward) { return ragdoll::Articulation::Loose { swing: 0.6, twist: 0.3 } }
+        return ragdoll::Articulation::Hinge { fold: palm.normalized, min: -0.2, max: 1.65 }
+    }
+    none
+}
+
+/// Whether `i`, hanging from the hand `hand`, is its thumb: of the joints hanging from it, the one most to the front (`forward`) of it, standing in `bind`, if there are two or more.
+fn is_thumb(skeleton: &anim::Skeleton, bind: &List<Transform>, hand: usize, i: usize, forward: Vec3) -> bool {
+    let at = bind.get(hand) else return false
+    let mut best: usize? = none
+    let mut most: f32 = 0.0
+    let mut others = 0
+    for k in 0..skeleton.count {
+        let parent = skeleton.parents.get(k) else break
+        if *parent < 0 || *parent as usize != hand { continue }
+        let place = bind.get(k) else break
+        let ahead = (place.position - at.position).dot(forward)
+        others += 1
+        if best == none || ahead > most {
+            best = k
+            most = ahead
+        }
+    }
+    others >= 2 && best == i
 }
 
 /// A person's limbs, as far as the skeleton has them: each leg from the hip to the ankle (the foot's joint), each arm from the shoulder to the elbow and the hand that hangs from it.
@@ -76,7 +130,8 @@ fn limbs_of(skeleton: &anim::Skeleton, joints: &Joints) -> List<ragdoll::Limb> {
     limbs
 }
 
-/// The limb of the joints called `names`, girdle first, if the skeleton has every one; an arm goes on to the hand, the first joint that hangs from its elbow, if there is one. A name said twice is one joint.
+/// The limb of the joints called `names`, girdle first, if the skeleton has every one; an arm goes on to the hand, the joint hanging from its elbow that most hangs from (its fingers; not a twist bone a rig puts beside it), the first
+/// of those if they're as many, if there is one. A name said twice is one joint.
 fn limb_of(skeleton: &anim::Skeleton, kind: ragdoll::LimbKind, side: ragdoll::Side, names: [&string; 3]) -> ragdoll::Limb? {
     let mut chain: List<usize> = List::with_capacity(4)
     for n in names {
@@ -89,15 +144,34 @@ fn limb_of(skeleton: &anim::Skeleton, kind: ragdoll::LimbKind, side: ragdoll::Si
     }
     if kind == ragdoll::LimbKind::Arm {
         let elbow = chain.get(chain.len - 1) else return none
+        let mut hand: usize? = none
+        let mut most: usize = 0
         for j in (*elbow + 1)..skeleton.count {
             let parent = skeleton.parents.get(j) else break
-            if *parent == *elbow as i32 {
-                chain.push(j)
-                break
+            if *parent != *elbow as i32 { continue }
+            let mut hanging: usize = 0
+            for k in (j + 1)..skeleton.count { if hangs_below(skeleton, k, j) { hanging += 1 } }
+            if hand == none || hanging > most {
+                hand = j
+                most = hanging
             }
         }
+        if hand { chain.push(hand) }
     }
     ragdoll::Limb { kind, side, chain }
+}
+
+/// Whether joint `k` hangs from joint `j`, however far down.
+fn hangs_below(skeleton: &anim::Skeleton, k: usize, j: usize) -> bool {
+    let mut at = k as i32
+    let mut steps = 0
+    while at >= 0 && steps < skeleton.count {
+        if at as usize == j { return true }
+        let parent = skeleton.parents.get(at as usize) else return false
+        at = *parent
+        steps += 1
+    }
+    false
 }
 
 /// The fall reflex of a person whose skeleton is `skeleton`, its joints called what `joints` says: braced arms out in front falling forward (`Posture::brace_forward`), out low to the sides falling back (`brace_back`).

@@ -34,6 +34,13 @@ impl Joints {
         j
     }
 
+    /// XNALara's (XPS) rig: words apart and lowercase, `leg left thigh`, `arm left elbow`, the upper arm `arm left shoulder 2` (its 1 is the collarbone), and `spine 1` the first above the hips.
+    pub fn xps() -> Joints = Joints {
+        left_hip: string::from("leg left thigh"), right_hip: string::from("leg right thigh"), left_knee: string::from("leg left knee"), right_knee: string::from("leg right knee"),
+        left_ankle: string::from("leg left ankle"), right_ankle: string::from("leg right ankle"), waist: string::from("spine 1"), neck: string::from("head neck lower"),
+        left_shoulder: string::from("arm left shoulder 2"), right_shoulder: string::from("arm right shoulder 2"), left_elbow: string::from("arm left elbow"), right_elbow: string::from("arm right elbow"),
+    };
+
     /// Another the same as this: for what keeps its own, as a doll does.
     pub fn copy(&self) -> Joints = Joints {
         left_hip: Share::share(&self.left_hip), right_hip: Share::share(&self.right_hip), left_knee: Share::share(&self.left_knee), right_knee: Share::share(&self.right_knee),

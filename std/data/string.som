@@ -82,6 +82,22 @@ impl string {
         false
     }
 
+    /// Whether it begins with `part`'s bytes: `"/a/b".starts_with(&"/")`.
+    pub fn starts_with(&self, part: &string) -> bool {
+        if part.len > .len {
+            return false;
+        }
+        c::memcmp(.data as *, part.data as *, part.len) == 0
+    }
+
+    /// Whether it ends with `part`'s bytes: `"rig.xps".ends_with(&".xps")`.
+    pub fn ends_with(&self, part: &string) -> bool {
+        if part.len > .len {
+            return false;
+        }
+        c::memcmp((.data as *u8).at(.len - part.len) as *, part.data as *, part.len) == 0
+    }
+
     /// The bytes from `start` up to `end`, copied; `none` if they aren't all there.
     pub fn slice(&self, start: usize, end: usize) -> Self? {
         if start > end || end > .len {

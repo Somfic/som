@@ -149,6 +149,22 @@ void JoltExt_RagdollSettings_SetPartToParentHinge(JPH_RagdollSettings* settings,
 	ragdoll->mParts[partIndex].mToParent = joint;
 }
 
+void JoltExt_RagdollSettings_DisableOverlapping(JPH_RagdollSettings* settings, const float* positions, const float* rotations, int count, float distance)
+{
+	auto ragdoll = reinterpret_cast<RagdollSettings*>(settings);
+	if (count != (int)ragdoll->mParts.size())
+		return;
+	Array<Mat44> pose;
+	pose.reserve(count);
+	for (int i = 0; i < count; ++i)
+	{
+		const float* p = positions + 3 * i;
+		const float* q = rotations + 4 * i;
+		pose.push_back(Mat44::sRotationTranslation(Quat(q[0], q[1], q[2], q[3]).Normalized(), Vec3(p[0], p[1], p[2])));
+	}
+	ragdoll->DisableParentChildCollisions(pose.data(), distance);
+}
+
 static void Spring(MotorSettings& motor, float frequency, float damping)
 {
 	motor.mSpringSettings.mMode = ESpringMode::FrequencyAndDamping;

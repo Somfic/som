@@ -25,6 +25,9 @@
 use anim from "../anim"
 use physics from "../physics"
 
+/// How light a bone's body is, in kilograms, to be a speck: a rig's helper bone, which a body is fitted no flesh to (`body_fitted` gives one a hundredth of a kilogram).
+@const SPECK: f32 = 0.05
+
 /// What a world is told to drive a ragdoll by: how each joint should be turned, and how hard to pull it there.
 pub struct Plan {
     /// Each joint's turn from its parent (`physics::World::drive`); the root's, which has no joint, is none at all.
@@ -177,6 +180,14 @@ impl Tension {
         }
     }
 
+    /// Whether joint `j`'s parent is a speck (`SPECK`): a joint that turns it would spin it, not what hangs from it.
+    fn speck_above(&self, j: usize) -> bool {
+        let parent = self.skeleton.parents.get(j) else return true
+        if *parent < 0 { return true }
+        let above = self.capacities.get(*parent as usize) else return true
+        above.mass < SPECK
+    }
+
     /// What each joint turns by to hold the body up against its weight, `lift` (how hard gravity pulls, in metres a second each second, the way up), as it is at `current` in the world, its legs planted as `planted` says (one for each
     /// of its morphology's limbs): a torque for each bone (`physics::World::turn`), so that its springs pull it to where it should be and gravity doesn't let it down first. Empty if the tension hasn't the body's muscles (`set_capacities`).
     ///
@@ -235,18 +246,17 @@ impl Tension {
             }
             for s in shares.iter_mut() { *s = *s / total }
         }
-        let standing = feet.len > 0
-        if !standing {
-            feet.push(0)
-            shares.push(1.0)
-        }
+        // Off its feet nothing is held up: what it lies on holds it, and in the air the root it would be held from may be a rig's speck of a bone (a root on the ground under the hips), which the torques would spin.
+        if feet.len == 0 { return List::empty() }
         for k in 0..count {
             let capacity = self.capacities.get(k) else break
             let c = centres.get(k) else break
             // What a planted foot stands on holds it, and what hangs from it.
             let mut grounded = false
-            if standing { for f in &feet { if hangs_from(&self.skeleton, k, f) { grounded = true } } }
+            for f in &feet { if hangs_from(&self.skeleton, k, f) { grounded = true } }
             if grounded { continue }
+            // A rig's helper bone, a speck: what it weighs is nothing to hold, and a torque against it would spin it.
+            if capacity.mass < SPECK { continue }
             let force = lift * capacity.mass
             for s in 0..feet.len {
                 let start = feet.get(s) else break
@@ -257,7 +267,7 @@ impl Tension {
                     let j = at as usize
                     let joint = current.get(j) else break
                     let held = self.capacities.get(j) else break
-                    if !(j == *start && held.foot) {
+                    if !(j == *start && held.foot) && !self.speck_above(j) {
                         let t = torques.get_mut(j) else break
                         *t = *t - (*c - joint.position).cross(force) * *share
                     }
@@ -271,14 +281,14 @@ impl Tension {
                     let j = down as usize
                     let joint = current.get(j) else break
                     let t = torques.get_mut(j) else break
-                    *t = *t + (*c - joint.position).cross(force) * *share
+                    if !self.speck_above(j) { *t = *t + (*c - joint.position).cross(force) * *share }
                     let above = self.skeleton.parents.get(j) else break
                     down = *above
                 }
             }
         }
         if false {
-            let mut line = "SUPPORT feet {feet.len} standing {standing} w {self.weight}"
+            let mut line = "SUPPORT feet {feet.len} w {self.weight}"
             for i in 0..count {
                 let t = torques.get(i) else break
                 let capacity = self.capacities.get(i) else break

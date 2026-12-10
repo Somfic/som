@@ -58,7 +58,27 @@ pub fn body_fitted(skeleton: &anim::Skeleton, bind: &List<Transform>, morphology
     let count = skeleton.count
     let ends = bone_ends(skeleton, bind)
     let directions = bone_directions(skeleton, bind)
-    let helpers = helpers_of(skeleton, points)
+    // A bone welded to the one that carries it (`carriers_of`) gives it its skin, and is a speck fixed to it.
+    let carriers = carriers_of(skeleton, bind, morphology)
+    let carried = carried_points(points, &carriers)
+    let points = &carried
+    let mut helpers = helpers_of(skeleton, points)
+    for i in 0..count {
+        let carrier = carriers.get(i) else break
+        let h = helpers.get_mut(i) else break
+        if *carrier != i { *h = true }
+    }
+    // A root that holds no skin (a rig's root on the ground under the hips) is no part of the body: it weighs nothing, and what hangs from it is fixed to it, so it goes where the hips go and not round them.
+    let mut bare_root = false
+    if points.len > 0 {
+        let parent = skeleton.parents.get(0)
+        let skin = points.get(0)
+        if parent && skin && *parent < 0 && skin.len == 0 {
+            bare_root = true
+            let h = helpers.get_mut(0)
+            if h { *h = true }
+        }
+    }
     let mut lengths: List<f32> = List::with_capacity(count)
     for i in 0..count {
         let place = bind.get(i) else break
@@ -111,6 +131,7 @@ pub fn body_fitted(skeleton: &anim::Skeleton, bind: &List<Transform>, morphology
     let masses = masses_of(morphology, &helpers, &fits)
     let mut bones: List<physics::BoneDesc> = List::with_capacity(count)
     let mut hulls: List<List<Vec3>> = List::with_capacity(count)
+    let mut riding: List<bool> = List::with_capacity(count)
     for i in 0..count {
         let place = bind.get(i) else break
         // What the body is, as closely as a few points can say, if the bone holds enough of them to say.
@@ -126,12 +147,17 @@ pub fn body_fitted(skeleton: &anim::Skeleton, bind: &List<Transform>, morphology
         let offset = Transform::new(local * fit.middle, ik::turn_between(vec3(0.0, 1.0, 0.0), local))
         let mut joint = physics::Joint::Fixed
         let mut above: usize? = none
+        let carrier = carriers.get(i) else break
         if *parent >= 0 {
             above = *parent as usize
             let up = bind.get(*parent as usize) else break
             let part = morphology.parts.get(i) else break
-            joint = part.articulation.joint(*direction, up.rotation)
+            // Welded, a speck, or hanging from a bare root: fixed to what it hangs from.
+            let on_bare_root = bare_root && *parent == 0
+            if *carrier == i && !helper_at(&helpers, i) && !on_bare_root { joint = part.articulation.joint(*direction, up.rotation) }
         }
+        // A speck (a welded bone, a bare root) has no body of its own: it rides on what carries it.
+        riding.push(helper_at(&helpers, i))
         bones.push(physics::BoneDesc {
             name: Share::share(name),
             parent: above,
@@ -141,7 +167,7 @@ pub fn body_fitted(skeleton: &anim::Skeleton, bind: &List<Transform>, morphology
             joint,
         })
     }
-    physics::RagdollDesc { bones, hulls }
+    physics::RagdollDesc { bones, hulls, carried: riding }
 }
 
 /// How heavy each bone is: what the segment of the body it is part of weighs, shared among the bones of the segment by how big their capsules (`fits`) are. The segments a skeleton has are made to weigh the whole body
@@ -190,6 +216,101 @@ fn masses_of(morphology: &Morphology, helpers: &List<bool>, fits: &List<Fit>) ->
         masses.push((morphology.kilos * fraction / present.max(0.000001) * own).max(0.01))
     }
     masses
+}
+
+/// For each bone of `skeleton`, standing in `bind`, the bone whose body carries it. A limb's joints (`morphology`'s limbs) and every bone they hang from have bodies of their own;
+/// a bone a rig puts beside one of them (a twist bone along the thigh, one where the knee is) is part of it, and what hangs from such a bone too. Any other bone has a body of its own.
+pub fn carriers_of(skeleton: &anim::Skeleton, bind: &List<Transform>, morphology: &Morphology) -> List<usize> {
+    let count = skeleton.count
+    let mut structural: List<bool> = List::with_capacity(count)
+    for _ in 0..count { structural.push(false) }
+    for limb in &morphology.limbs {
+        for j in &limb.chain {
+            let mut at = j as i32
+            let mut steps = 0
+            while at >= 0 && steps < count {
+                let mark = structural.get_mut(at as usize) else break
+                *mark = true
+                let parent = skeleton.parents.get(at as usize) else break
+                at = *parent
+                steps += 1
+            }
+        }
+    }
+    let mut carriers: List<usize> = List::with_capacity(count)
+    for i in 0..count {
+        let own = structural.get(i) else break
+        let parent = skeleton.parents.get(i) else break
+        if *own || *parent < 0 || *parent as usize >= i {
+            carriers.push(i)
+            continue
+        }
+        let p = *parent as usize
+        let above = carriers.get(p) else break
+        if *above != p {
+            carriers.push(*above)
+            continue
+        }
+        let firm = structural.get(p) else break
+        if *firm && beside(skeleton, bind, &structural, i, p) {
+            carriers.push(p)
+            continue
+        }
+        carriers.push(i)
+    }
+    carriers
+}
+
+/// Whether bone `i`, hanging from `p`, is one a rig puts beside a limb's bone (`carriers_of`): where one of `p`'s bones of the body (`structural`) begins, or along the way from `p` to one, short of its end.
+fn beside(skeleton: &anim::Skeleton, bind: &List<Transform>, structural: &List<bool>, i: usize, p: usize) -> bool {
+    let me = bind.get(i) else return false
+    let from = bind.get(p) else return false
+    let x = me.position
+    let a = from.position
+    for j in 0..skeleton.count {
+        if j == i { continue }
+        let up = skeleton.parents.get(j) else break
+        if *up != p as i32 { continue }
+        let firm = structural.get(j) else break
+        if !*firm { continue }
+        let other = bind.get(j) else break
+        let b = other.position
+        if (b - x).length < WELD_NEAR { return true }
+        let along = b - a
+        let long = along.length
+        if long < WELD_NEAR { continue }
+        let t = (x - a).dot(along) / (long * long)
+        let off = (x - (a + along * t)).length
+        if t >= -0.05 && t <= WELD_SHORT_OF && off <= WELD_OFF * long { return true }
+    }
+    false
+}
+
+/// How near, in metres, a bone is to one of the body's to be where it is; how far along the way to the end of the bone it hangs from (a share) it may be and still be beside it, short of where the next begins; and how far off
+/// that way, as a share of the bone's length.
+@const WELD_NEAR: f32 = 0.01
+@const WELD_SHORT_OF: f32 = 0.9
+@const WELD_OFF: f32 = 0.15
+
+/// The points each bone holds of the skin (`points`, one list for each, or none at all) with those of the bones it carries (`carriers`) added: what its body is fitted to.
+fn carried_points(points: &List<List<Vec3>>, carriers: &List<usize>) -> List<List<Vec3>> {
+    let mut out: List<List<Vec3>> = List::with_capacity(points.len)
+    if points.len != carriers.len { 
+        for held in points {
+            let mut copy: List<Vec3> = List::with_capacity(held.len)
+            for p in held { copy.push(p) }
+            out.push(copy)
+        }
+        return out
+    }
+    for _ in 0..points.len { out.push(List::empty()) }
+    for i in 0..points.len {
+        let held = points.get(i) else break
+        let carrier = carriers.get(i) else break
+        let into = out.get_mut(*carrier) else continue
+        for p in held { into.push(p) }
+    }
+    out
 }
 
 /// Whether each bone is one that no vertex is moved by and nothing hangs from, when `points` says which each bone holds: a helper a rig has to aim or to mark something with (the top of a head, where a face is), not part of the body.

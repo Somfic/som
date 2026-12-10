@@ -1,0 +1,19 @@
+// expect: exit 0
+
+/// Whether a text begins or ends with another, byte for byte.
+fn main() -> i32 {
+    let text: string = "rigs/dante.xps";
+    if !text.starts_with(&"rigs/") || !text.starts_with(&"") || !text.starts_with(&"rigs/dante.xps") {
+        return 1;
+    }
+    if text.starts_with(&"dante") || text.starts_with(&"rigs/dante.xps.bak") {
+        return 2;
+    }
+    if !text.ends_with(&".xps") || !text.ends_with(&"") || !text.ends_with(&"rigs/dante.xps") {
+        return 3;
+    }
+    if text.ends_with(&".glb") || text.ends_with(&"old/rigs/dante.xps") {
+        return 4;
+    }
+    0
+}

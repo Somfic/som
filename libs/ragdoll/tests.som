@@ -160,7 +160,7 @@ fn desc() -> physics::RagdollDesc {
     bones.push(physics::BoneDesc { name: string::from("pelvis"), parent: none, shape: physics::Shape::Sphere(0.1), offset: Transform::identity(), mass: 10.0, joint: physics::Joint::Fixed })
     bones.push(physics::BoneDesc { name: string::from("thigh"), parent: 0, shape: physics::Shape::Sphere(0.1), offset: Transform::identity(), mass: 5.0, joint: physics::Joint::SwingTwist { swing: 1.0, twist_min: -0.5, twist_max: 0.5 } })
     bones.push(physics::BoneDesc { name: string::from("shin"), parent: 1, shape: physics::Shape::Sphere(0.1), offset: Transform::identity(), mass: 3.0, joint: physics::Joint::Hinge { axis: vec3(1.0, 0.0, 0.0), min: -2.0, max: 0.0 } })
-    physics::RagdollDesc { bones, hulls: List::empty() }
+    physics::RagdollDesc { bones, hulls: List::empty(), carried: List::empty() }
 }
 
 /// The ragdoll `desc` made in `pose`, if there is a transform for each bone.
@@ -1009,7 +1009,7 @@ fn a_body_with_a_hull_is_weighed_and_turned_as_its_hull_and_not_its_capsule() {
     }
     let mut hulls: List<List<Vec3>> = List::empty()
     hulls.push(corners)
-    let with_hull = physics::RagdollDesc { bones, hulls }
+    let with_hull = physics::RagdollDesc { bones, hulls, carried: List::empty() }
     let mass = mass_of(&with_hull, 0)
     assert((mass.centre - vec3(0.0, 0.7, 0.0)).length < 0.001, "its weight is at the hull's middle: {mass.centre.x} {mass.centre.y} {mass.centre.z}")
     // Swung the easier way, about the wide side: the length and the narrow width.
@@ -1018,7 +1018,7 @@ fn a_body_with_a_hull_is_weighed_and_turned_as_its_hull_and_not_its_capsule() {
     // Without the hull it is its capsule.
     let mut capsule_only: List<physics::BoneDesc> = List::empty()
     capsule_only.push(physics::BoneDesc { name: string::from("bone"), parent: none, shape: physics::Shape::Capsule { radius: 0.05, half_height: 0.1 }, offset: Transform::at(vec3(0.0, 0.2, 0.0)), mass: 2.0, joint: physics::Joint::Fixed })
-    let plain = mass_of(&physics::RagdollDesc { bones: capsule_only, hulls: List::empty() }, 0)
+    let plain = mass_of(&physics::RagdollDesc { bones: capsule_only, hulls: List::empty(), carried: List::empty() }, 0)
     assert((plain.centre - vec3(0.0, 0.2, 0.0)).length < 0.001, "the capsule's middle")
     assert(near(plain.inertia, 2.0 * (0.3 * 0.3 / 12.0 + 0.05 * 0.05 / 4.0)), "a rounded rod: {plain.inertia}")
 }

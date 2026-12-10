@@ -30,10 +30,11 @@ use tria
 
 /// The figures to put in the level, as far as they're downloaded: what each is called, its file beside this one, where it stands, and how many kilograms it weighs if it is a ragdoll, which falls and
 /// is pulled to NASA's neutral body posture, and can be picked up; or 0 if it plays its animation. Grab3D's base mesh of a man, 1.79 metres, 80 kilograms, dropped from a little way up.
-@const FIGURES: [(string, string, Vec3, f32); 1] = [("Man", "ManBaseRigged.glb", vec3(-4.5, 0.4, 0.8), 80.0)]
+@const FIGURES: [(string, string, Vec3, f32); 1] = [("Dante", "/Users/lucas/Downloads/DmC Dante default XNALara v2/xps.xps", vec3(-4.5, 0.4, 0.8), 80.0)]
 
 /// A file beside this one, when run from the repository or from here, if it is there.
 fn beside(name: string) -> string? {
+    if name.starts_with(&"/") { return if io::File::exists(name) { name } else { none } }
     for dir in ["example/level", "."] {
         let path = "{dir}/{name}"
         if io::File::exists(path) { return path }
@@ -91,8 +92,12 @@ fn main() {
         }
         // Read once: what the ragdoll and the shirt are made of is taken from it before it becomes the character.
         let read = model::Model::load(path) else e => { println("couldn't load {name}: {e}"); continue }
+        // Its joints by name: an XPS rig names them its own way.
+        let xps = path.ends_with(&".xps")
+        let joints = if xps { human::Joints::xps() } else { human::Joints::base_mesh() }
         let points = if kilos > 0.0 { bone_points_of(&read) } else { List::empty() }
-        let shirt = if kilos > 0.0 { shirt_of(&read, &human::Joints::base_mesh()) } else { none }
+        // An XPS figure is dressed already: no shirt over its clothes.
+        let shirt = if kilos > 0.0 && !xps { shirt_of(&read, &joints) } else { none }
         let body = if kilos > 0.0 { wearer_of(&read) } else { none }
         let made = scene::Character::of(&mut gpu, read) else e => { println("couldn't load {name}: {e}"); continue }
         println("{name}: {made.triangles} triangles, {made.skeleton.count} joints, {made.clips.len} clips")
@@ -103,7 +108,7 @@ fn main() {
             // Made from the skeleton, standing where it is put, and let go.
             let mut made_ragdoll = Ragdoll::new()
             made_ragdoll.kilos = kilos
-            if !sim.add_doll(person, &made.skeleton, Transform::at(at), &points, &made_ragdoll.build(), &human::Joints::base_mesh()) { println("couldn't make a ragdoll of {name}") }
+            if !sim.add_doll(person, &made.skeleton, Transform::at(at), &points, &made_ragdoll.build(), &joints) { println("couldn't make a ragdoll of {name}") }
             // Its own first animation is a source of the pose its joints are pulled to, which the component blends in (none of it to start with).
             let clip = made.clips.get(0)
             if clip { sim.add_animation(person, clip.copy(), 0.9) }
@@ -233,12 +238,20 @@ fn main() {
             sky = air.sky()
         }
         // A ragdoll's component is what the Properties panel shows and edits: what it says goes to the simulation when it was changed (and the first time), and what the simulation knows of the ragdoll goes back into it.
+        // H hangs each ragdoll up by its neck where it was put, or lets it go: to try it out on its feet, push it and pull it about, without it falling (the "hang" box in Properties).
+        if !typing && window.pressed(sdl::Key::H) {
+            for e in world.with<Ragdoll>() {
+                let r = world.get_mut<Ragdoll>(e) else continue
+                r.hang = !r.hang
+            }
+        }
         for e in world.changed<Ragdoll>(ragdolls_seen) {
             let mut tension = 1.0
             let mut tolerance = 0.2
             let mut build = human::Build::man(40.0)
             let mut reflexes = true
             let mut balance = true
+            let mut hang = false
             let mut animation: f32 = 0.0
             let mut dual = true
             {
@@ -248,6 +261,7 @@ fn main() {
                 build = r.build()
                 reflexes = r.reflexes
                 balance = r.balance
+                hang = r.hang
                 animation = r.animation
                 dual = r.dual_skinning
             }
@@ -259,6 +273,7 @@ fn main() {
             simulation.settle(e, tension, tolerance, &build)
             simulation.set_layer_weight(e, string::from("fall"), if reflexes { 1.0 } else { 0.0 })
             simulation.set_layer_weight(e, string::from("balance"), if balance { 1.0 } else { 0.0 })
+            simulation.hang(e, hang)
             simulation.set_layer_weight(e, string::from("animation"), animation)
         }
         for e in world.with<Ragdoll>() {
@@ -382,7 +397,7 @@ fn main() {
                 options: true,
                 flying,
                 drag_to_fly: false,
-                status: string::from("drag the ragdoll with the left mouse, P to push it, G for zero gravity"),
+                status: string::from("drag the ragdoll with the left mouse, P to push it, H to hang it up, G for zero gravity"),
             }
             asked = dev.begin(&mut ui, &facts)
             dev.scene_panel(&mut ui, &mut world)

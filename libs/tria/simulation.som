@@ -35,6 +35,9 @@ pub struct Doll {
     /// The sources of the pose its joints are pulled to, blended over its neutral posture (the fall reflex, "fall", and what is added: an animation, a posture), and what they are told of its body each step.
     pub layers: ragdoll::Layers,
     pub view: ragdoll::View,
+    /// Whether it is hung up by its neck where the neck was when it was put there, to try it out on its feet without it falling (`hang`), and whether the neck is held now.
+    pub hang: bool,
+    hung: bool,
 }
 
 /// A bone's body as a capsule: how round and how long its straight part is (`half` either side of its middle), and where the middle is from the bone's origin.
@@ -122,6 +125,8 @@ pub struct Ragdoll {
     pub reflexes: bool,
     /// Whether it keeps itself on its feet: it stands, and steps to catch itself when pushed (the "balance" source of its pose).
     pub balance: bool,
+    /// Whether it hangs by its neck where it was put, to try it out on its feet without it falling (`Simulation::hang`): a debugging aid.
+    pub hang: bool,
     /// How much of its animation its joints are pulled to, from 0, none, to 1 (the "animation" source, if it has one): blended with the ragdoll, by how hard they pull.
     pub animation: f32,
     /// Whether the skin is blended between the joints as dual quaternions, which keeps a twisted arm round, or by adding their matrices, which folds it in (`Character::dual`).
@@ -130,7 +135,7 @@ pub struct Ragdoll {
 
 impl Ragdoll {
     /// A man of a child's size, as the figure is.
-    pub fn new() -> Ragdoll = Ragdoll { tension: 1.0, tolerance: TOLERANCE, kilos: 40.0, woman: false, bones: 0, held: string::from(""), root: vec3(0.0, 0.0, 0.0), show_colliders: false, show_bones: false, reflexes: false, balance: true, animation: 0.0, dual_skinning: true };
+    pub fn new() -> Ragdoll = Ragdoll { tension: 1.0, tolerance: TOLERANCE, kilos: 40.0, woman: false, bones: 0, held: string::from(""), root: vec3(0.0, 0.0, 0.0), show_colliders: false, show_bones: false, reflexes: false, balance: true, hang: false, animation: 0.0, dual_skinning: true };
 
     pub fn build(&self) -> human::Build = human::Build { kilos: self.kilos, woman: self.woman };
 }
@@ -141,6 +146,9 @@ impl Ragdoll {
 
 /// The fastest a held bone is carried to where the mouse is, in metres a second: a bone taken far across the level isn't flung, and the joints that hang the rest of the body from it hold their limits (carried at thirty, the waist was forced to twice its; at five it is within a sixth).
 @const MOST_SPEED: f32 = 5.0
+/// How fast a hung doll's neck is lifted to where it hangs, in metres a second, and turned there, in parts of the way a second at the least.
+@const HANG_SPEED: f32 = 1.5
+@const HANG_TURN: f32 = 1.0
 
 /// How long each step of the world is, in seconds: a sixtieth.
 @const STEP: f32 = 0.016666668
@@ -199,7 +207,7 @@ impl Simulation {
         for b in &desc.bones { masses.push(b.mass) }
         let mut layers = reflexes_of(skeleton, joints)
         if false { layers.add(balance_of(skeleton, joints, &morphology, tension.capacities()), 0.0) }
-        self.dolls.push(Doll { entity, id, tension, masses, weight: 1.0, tolerance: TOLERANCE, build: human::Build { kilos: build.kilos, woman: build.woman }, start: at, points: copied(points), joints: joints.copy(), morphology, colliders: colliders_of(&desc), layers, view: blank_view() })
+        self.dolls.push(Doll { entity, id, tension, masses, weight: 1.0, tolerance: TOLERANCE, build: human::Build { kilos: build.kilos, woman: build.woman }, start: at, points: copied(points), joints: joints.copy(), morphology, colliders: colliders_of(&desc), layers, view: blank_view(), hang: false, hung: false })
         true
     }
 
@@ -327,7 +335,43 @@ impl Simulation {
             d.tension.relax_layered(&mut self.world, d.id, &mut d.layers, &mut d.view)
         }
         self.pull_held(dt)
+        self.hold_hung(dt)
         physics::World::step(&mut self.world, dt)
+    }
+
+    /// Hangs `entity`'s ragdoll up by its neck, where the neck was when it was put in the world, or lets it go: for trying it out on its feet, pushing it, pulling its arms about, with nothing to fall over from.
+    pub fn hang(&mut self, entity: ecs::Entity, hang: bool) {
+        for i in 0..self.dolls.len {
+            let d = self.dolls.get_mut(i) else continue
+            if d.entity == entity { d.hang = hang }
+        }
+    }
+
+    /// The neck of each doll that is hung up moved toward where it hangs, at most `HANG_SPEED` a step (from where it lies, it is lifted, not thrown there), and let go of each that no longer is.
+    fn hold_hung(&mut self, dt: f32) {
+        for i in 0..self.dolls.len {
+            let d = self.dolls.get_mut(i) else continue
+            if !d.hang && !d.hung { continue }
+            let skeleton = &d.tension.skeleton
+            let neck = skeleton.index_of(&d.joints.neck) else continue
+            let body = physics::World::ragdoll_body(&self.world, d.id, neck)
+            if !d.hang {
+                physics::World::pin(&mut self.world, body, none, dt)
+                d.hung = false
+                continue
+            }
+            let bind = skeleton.bind_pose().places(skeleton)
+            let rest = bind.get(neck) else continue
+            let goal = d.start * rest
+            let here = self.world.transform_of(body)
+            let way = goal.position - here.position
+            let most = HANG_SPEED * dt
+            let position = if way.length > most { here.position + way.normalized * most } else { goal.position }
+            let rotation = here.rotation.nlerp(goal.rotation, (most / way.length.max(most)).min(1.0).max(HANG_TURN * dt))
+            physics::World::wake(&mut self.world, d.id)
+            physics::World::pin(&mut self.world, body, Transform::new(position, rotation), dt)
+            d.hung = true
+        }
     }
 
     /// The bone the mouse holds, picked up: given the velocity that takes the place it was taken by to where the mouse is in one step (at most `MOST_SPEED`), which also keeps it awake. The rest of the body hangs from it by its joints,
@@ -519,6 +563,7 @@ impl ecs::Inspect for Ragdoll {
         let poses = ecs::Look::of(none, none, none, none, none, none, ecs::Tooltip::of("what the joints are pulled to, blended: the fall reflex, an animation"), none).named(none, ecs::Group::of("Poses"))
         v.boolean("reflexes", &mut self.reflexes, &poses)
         v.boolean("balance", &mut self.balance, &poses)
+        v.boolean("hang", &mut self.hang, &poses)
         let blend = ecs::Look::of(none, none, none, ecs::Slider::of(0.0, 1.0), ecs::Step::of(0.01), none, ecs::Tooltip::of("how much of the animation the joints are pulled to: 0 is the ragdoll alone"), none).named(none, ecs::Group::of("Poses"))
         v.float("animation", &mut self.animation, &blend)
         let skin = ecs::Look::of(none, none, none, none, none, none, ecs::Tooltip::of("dual quaternion skinning keeps a twisted arm round; off adds the joints' matrices, which folds it in"), none).named(none, ecs::Group::of("Skin"))
