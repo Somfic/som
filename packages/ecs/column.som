@@ -22,6 +22,12 @@ mod trait Storage {
     pub fn added(&self, since: u64) -> List<Entity>
     /// The entities whose value was taken away after `since` (by `World::remove`, or as they were despawned), once for each time.
     pub fn removed(&self, since: u64) -> List<Entity>
+    /// Where `e`'s value is among the values, if it has one.
+    pub fn slot_of(&self, e: Entity) -> usize?
+    /// Whose the value at `slot` is.
+    pub fn entity_at(&self, slot: usize) -> Entity?
+    /// The values at `i` and `j` change places, and their rows with them: what keeps a group's entities at the front (`World::group`).
+    pub fn swap_slots(&mut self, i: usize, j: usize)
 }
 
 /// Whose a value in a column is, and when it was written and when it came: kept together, so taking a value away moves one of these and the value.
@@ -224,5 +230,24 @@ impl<T: Inspect> Storage for Column<T> {
             if *at > since { out.push(*who) }
         }
         out
+    }
+
+    fn slot_of(&self, e: Entity) -> usize? = self.slot(e);
+
+    fn entity_at(&self, slot: usize) -> Entity? {
+        let row = self.rows.get(slot)?
+        row.entity
+    }
+
+    fn swap_slots(&mut self, i: usize, j: usize) {
+        if i == j || i >= self.rows.len || j >= self.rows.len || self.values.len != self.rows.len { return }
+        self.rows.swap(i, j)
+        self.values.swap(i, j)
+        // Each entity's number leads to where its value is now.
+        for slot in [i, j] {
+            let row = self.rows.get(slot) else continue
+            let there = self.sparse.get_mut(row.entity.index as usize) else continue
+            *there = slot as i32
+        }
     }
 }

@@ -982,3 +982,96 @@ fn the_kinds_find_each_column_as_they_grow() {
     }
     assert(kinds.find(7) == none, "one never added isn't found")
 }
+
+/// Whether a query of `Position` and `Health` gives each entity that has both once, with its own two: each has a position whose `x` is its health's `hp`.
+fn pairs_hold(world: &World) -> bool {
+    let mut both = 0
+    for e in &world.with<Position>() { if world.has<Health>(e) { both += 1 } }
+    let mut seen = 0
+    for (e, p, h) in world.query_both<Position, Health>() {
+        if p.x != h.hp as f32 { return false }
+        let mine = world.get<Position>(e) else return false
+        if mine.x != p.x { return false }
+        seen += 1
+    }
+    let mut flipped = 0
+    for (e, h, p) in world.query_both<Health, Position>() {
+        if p.x != h.hp as f32 { return false }
+        flipped += 1
+    }
+    seen == both && flipped == both
+}
+
+/// An entity numbered `n` with a position, and a health too if `healthy`, whose `hp` is the position's `x`.
+fn numbered(world: &mut World, n: i32, healthy: bool) -> Entity {
+    let e = world.spawn()
+    world.add(e, Position { x: n as f32, y: 0.0 })
+    if healthy { world.add(e, Health { hp: n, alive: true }) }
+    e
+}
+
+@test
+fn a_group_gives_a_query_of_its_two_the_entities_that_have_both() {
+    let mut world = World::new()
+    let mut kept: List<Entity> = List::empty()
+    for n in 0..10 { kept.push(numbered(&mut world, n, n % 3 != 0)) }
+    // Some with a health and no position.
+    for n in 0..3 {
+        let e = world.spawn()
+        world.add(e, Health { hp: 100 + n, alive: true })
+    }
+    world.group<Position, Health>() else @fail("not grouped")
+    assert(pairs_hold(&world), "the ones there before")
+    for n in 10..20 { kept.push(numbered(&mut world, n, n % 2 == 0)) }
+    assert(pairs_hold(&world), "added since")
+    let some = *(kept.get(4) else @fail("none"))
+    let gone = world.remove<Health>(some)
+    let other = *(kept.get(12) else @fail("none"))
+    let gone_too = world.remove<Position>(other)
+    assert(pairs_hold(&world), "taken away")
+    let third = *(kept.get(14) else @fail("none"))
+    world.despawn(third)
+    assert(pairs_hold(&world), "despawned")
+    let lent_from = *(kept.get(16) else @fail("none"))
+    let lent = world.take<Health>(lent_from) else @fail("nothing lent")
+    assert(pairs_hold(&world), "lent")
+    world.put(lent_from, lent)
+    assert(pairs_hold(&world), "put back")
+    let healed = *(kept.get(4) else @fail("none"))
+    world.add(healed, Health { hp: 4, alive: true })
+    assert(pairs_hold(&world), "given one again")
+}
+
+@test
+fn a_grouped_query_to_change_changes_each_and_counts_it_written() {
+    let mut world = World::new()
+    for n in 0..8 { let e = numbered(&mut world, n, n % 2 == 0) }
+    world.group<Health, Position>() else @fail("not grouped")
+    let seen = world.clock()
+    let mut changed = 0
+    for (e, p, h) in world.query_mut_with<Position, Health>() {
+        p.y = h.hp as f32 * 2.0
+        changed += 1
+    }
+    assert(changed == 4, "the four with both")
+    assert(world.changed<Position>(seen).len == 4, "each written")
+    for (e, p, h) in world.query_both<Position, Health>() { assert(p.y == p.x * 2.0, "changed") }
+}
+
+@test
+fn a_type_is_in_one_group() {
+    let mut world = World::new()
+    world.group<Position, Health>() else @fail("the first is grouped")
+    let again = world.group<Health, Name>() else e => {
+        assert("{e}".contains(&"in a group already"), "says why")
+        return
+    }
+    @fail("grouped twice")
+}
+
+@test
+fn a_type_is_not_grouped_with_itself() {
+    let mut world = World::new()
+    let same = world.group<Position, Position>() else return
+    @fail("grouped with itself")
+}
