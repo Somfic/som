@@ -309,9 +309,11 @@ impl<'a> FnChecker<'a> {
                     let through = self.written_through(state, place, rvalue);
                     let flows = self.rvalue(state, (b, s), rvalue, &stmt.reads, &stmt.span);
                     self.write(state, place, &stmt.span);
-                    for target in through {
-                        let given = (flows.iter().copied())
-                            .filter(|&id| self.loans[id].place.local != target);
+                    for (target, written) in through {
+                        let given = (flows.iter().copied()).filter(|&id| {
+                            self.loans[id].place.local != target
+                                && self.can_store(written, self.place_ty(&self.loans[id].place))
+                        });
                         state.holds[target.index()].extend(given);
                     }
                     let holds = &mut state.holds[place.local.index()];
@@ -606,7 +608,7 @@ impl<'a> FnChecker<'a> {
     /// `set(&mut r, &y)`, which may store any of its arguments there. Not through an argument
     /// with no `&mut` in it: `find(&*c)` of `c = &mut *r` holds `r`'s `&mut` too, but can't
     /// write through what it's given.
-    fn written_through(&self, state: &State, place: &Place, rvalue: &Rvalue) -> BTreeSet<Local> {
+    fn written_through(&self, state: &State, place: &Place, rvalue: &Rvalue) -> Vec<(Local, TypeId)> {
         let mut via: Vec<Local> = Vec::new();
         if place.projection.contains(&Projection::Deref) {
             via.push(place.local);
@@ -620,7 +622,9 @@ impl<'a> FnChecker<'a> {
         (via.iter())
             .flat_map(|holder| state.holds[holder.index()].iter())
             .filter(|&&id| self.rewires[id])
-            .map(|&id| self.loans[id].place.local)
+            .map(|&id| (self.loans[id].place.local, self.place_ty(&self.loans[id].place)))
+            .collect::<BTreeSet<_>>()
+            .into_iter()
             .collect()
     }
 
@@ -792,6 +796,80 @@ impl<'a> FnChecker<'a> {
 
     fn has_ref(&self, ty: TypeId) -> bool {
         self.has_ref_in(ty, &mut HashSet::new())
+    }
+
+    /// Whether a reference in a value of type `holder` could be to a place of type `lent`, or to something in
+    /// one: what a call given `&mut` of the holder can put in it of what its other arguments lend. Of
+    /// `set(&mut world, &mut cx)` for a `cx` of `&mut Window` and `&mut Gpu`, a `World` can't be in it.
+    /// Where either may be anything (a type parameter, a trait object, text, a slice) it could.
+    fn can_store(&self, holder: TypeId, lent: TypeId) -> bool {
+        let mut pointees = Vec::new();
+        self.pointees_in(holder, &mut HashSet::new(), &mut pointees);
+        let mut inside = HashSet::new();
+        if self.types_in(lent, &mut inside) {
+            return true;
+        }
+        pointees
+            .iter()
+            .any(|&to| self.unknowable(to) || inside.contains(&to))
+    }
+
+    /// What each reference in `ty` is to, added to `into`.
+    fn pointees_in(&self, ty: TypeId, seen: &mut HashSet<TypeId>, into: &mut Vec<TypeId>) {
+        if !seen.insert(ty) {
+            return;
+        }
+        match self.mir.types.get(ty) {
+            Ty::Ref { to, .. } => {
+                into.push(*to);
+                self.pointees_in(*to, seen, into);
+            }
+            Ty::Struct(def, args) => {
+                for &(_, field) in &self.mir.struct_def(*def, args).fields {
+                    self.pointees_in(field, seen, into);
+                }
+            }
+            Ty::Fn { .. } | Ty::FnItem(..) => {}
+            t => {
+                for child in t.children() {
+                    self.pointees_in(child, seen, into);
+                }
+            }
+        }
+    }
+
+    /// `ty` and the types it is made of, added to `seen`. Whether one of them is of any type.
+    fn types_in(&self, ty: TypeId, seen: &mut HashSet<TypeId>) -> bool {
+        if !seen.insert(ty) {
+            return false;
+        }
+        if self.unknowable(ty) {
+            return true;
+        }
+        match self.mir.types.get(ty) {
+            Ty::Struct(def, args) => (self.mir.struct_def(*def, args).fields.iter())
+                .fold(false, |any, &(_, field)| self.types_in(field, seen) || any),
+            Ty::Fn { .. } | Ty::FnItem(..) => false,
+            t => (t.children().into_iter()).fold(false, |any, child| self.types_in(child, seen) || any),
+        }
+    }
+
+    /// Whether a place or a reference of type `ty` could be of any other: it isn't known which, or it is a view of
+    /// something (text, a slice) that is in others.
+    fn unknowable(&self, ty: TypeId) -> bool {
+        matches!(
+            self.mir.types.get(ty),
+            Ty::Error
+                | Ty::Var(_)
+                | Ty::Param(_)
+                | Ty::Assoc { .. }
+                | Ty::Any(..)
+                | Ty::Pointer
+                | Ty::Str
+                | Ty::CStr
+                | Ty::Slice(_)
+                | Ty::Array { .. }
+        )
     }
 
     /// Whether a value of `ty` can be written through to what it holds: it has a `&mut` in it

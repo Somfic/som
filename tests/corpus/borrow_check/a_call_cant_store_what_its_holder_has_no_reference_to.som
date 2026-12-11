@@ -1,0 +1,32 @@
+// expect: exit 8
+
+/// A call given `&mut cx` of something holding references may store in it what its other arguments lend, but not
+/// what it has no reference to: a `World` isn't what a `Context` of `&mut Window` and `&mut Gpu` points at, so
+/// the world can be lent again for the next call.
+struct Window { frames: i32 }
+struct Gpu { draws: i32 }
+struct World { n: i32 }
+
+struct Context { window: &mut Window, gpu: &mut Gpu }
+
+fn use_both(world: &mut World, cx: &mut Context) {
+    world.n += 1
+    cx.window.frames += 1
+    cx.gpu.draws += 2
+}
+
+struct Game { window: Window, gpu: Gpu, world: World }
+
+impl Game {
+    fn run(&mut self) {
+        let mut cx = Context { window: &mut self.window, gpu: &mut self.gpu }
+        use_both(&mut self.world, &mut cx)
+        use_both(&mut self.world, &mut cx)
+    }
+}
+
+fn main() -> i32 {
+    let mut g = Game { window: Window { frames: 0 }, gpu: Gpu { draws: 0 }, world: World { n: 0 } }
+    g.run()
+    g.window.frames + g.gpu.draws + g.world.n
+}

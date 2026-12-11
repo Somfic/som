@@ -1,0 +1,20 @@
+// expect: error ConflictingBorrow
+
+/// The same call, where the `Context` does hold a `&mut World`: the first call may have stored the lent world in
+/// it, so it is still lent for the second.
+struct World { n: i32 }
+
+struct Context { world: &mut World }
+
+fn keep(world: &mut World, cx: &mut Context) {
+    cx.world = world
+}
+
+fn main() -> i32 {
+    let mut a = World { n: 1 }
+    let mut b = World { n: 2 }
+    let mut cx = Context { world: &mut a }
+    keep(&mut b, &mut cx)
+    keep(&mut b, &mut cx)
+    cx.world.n
+}
