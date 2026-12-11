@@ -272,6 +272,11 @@ const SPLIT: &str = "struct Pair { a: i32, b: i32 }
             total += j;
             j += 1;
         }
+        let mut k = 0;
+        while k < p.a + p.b {
+            total += k * k;
+            k += 2;
+        }
         total
     }
     fn main() -> i32 {
