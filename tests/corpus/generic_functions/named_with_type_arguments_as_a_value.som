@@ -1,0 +1,19 @@
+// expect: exit 8
+
+/// A generic function named with its type arguments is a value, the function made for them, though
+/// nothing it is given says what they are.
+fn size<T>() -> i32 = 4;
+
+fn answer<T>(x: T) -> T = x;
+
+fn twice(f: fn(i32) -> i32, x: i32) -> i32 = f(f(x));
+
+struct Op { run: fn(i32) -> i32 }
+
+fn main() -> i32 {
+    let ops = Op { run: answer<i32> };
+    let again: fn(i32) -> i32 = answer<i32>;
+    let plain = size<f32>;
+    // 2 + 1 + 1 + 4
+    twice(answer<i32>, 2) + again(1) + ops.run(1) + plain()
+}

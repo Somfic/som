@@ -690,7 +690,12 @@ impl<'a> Resolver<'a> {
             } if self.cx.settled_condition => self.resolve_type_comparison(*lhs, *rhs),
             // `usize::MAX`: an integer type's limit, which isn't defined anywhere.
             Expr::Var(path) if path.int_limit().is_some() => {}
-            Expr::Var(path) => self.bind_expr(id, path, Expect::Value),
+            Expr::Var(path) => {
+                self.bind_expr(id, path, Expect::Value);
+                // `call<T>`: a generic function's type arguments, written where it is named.
+                let written = self.ast.value_type_args.get(&id).cloned().unwrap_or_default();
+                written.iter().for_each(|&ty| self.resolve_type(ty));
+            }
             // Visible from here to the end of the block, like a `let` before the call.
             Expr::Out(name) => {
                 let def = self.define(name, DefKind::Out(id));

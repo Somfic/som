@@ -619,6 +619,11 @@ println("{evens} {doubled}")                        // 3 30
 // A field can hold a function, and be called like a method.
 let button = Button { clicks: 0, on_click: double }
 println("{button.on_click(21)}")                    // 42
+
+// A generic function is a value once its type arguments are written: `identity<i32>`, not called.
+fn identity<T>(x: T) -> T = x
+let same: fn(i32) -> i32 = identity<i32>
+println("{same(7)}")                                // 7
 ```
 
 ## 16. any

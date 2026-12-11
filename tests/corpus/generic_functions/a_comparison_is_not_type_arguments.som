@@ -1,0 +1,12 @@
+// expect: exit 3
+
+/// `a < b > c`-looking comparisons, and `<` and `>` in a list, stay what they were.
+fn pick(a: bool, b: bool) -> i32 = if a && b { 1 } else { 2 };
+
+fn main() -> i32 {
+    let a = 1;
+    let b = 2;
+    let c = 3;
+    // `a < b, c > 0` is two arguments.
+    pick(a < b, c > 0) + 2
+}

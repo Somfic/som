@@ -100,6 +100,14 @@ impl Parser<'_> {
         current.start.line > previous.end.line || current.start_offset < previous.start_offset
     }
 
+    /// Whether the token `n` ahead starts a later line than the one before it ends on.
+    pub(crate) fn starts_line(&self, n: usize) -> bool {
+        let (Some(token), Some(before)) = (self.ahead(n), n.checked_sub(1).and_then(|m| self.ahead(m))) else {
+            return false;
+        };
+        token.laid_out().start.line > before.laid_out().end.line
+    }
+
     /// Whether there's whitespace before the current token: `10 (` rather than `f(`.
     pub(crate) fn spaced_before(&self) -> bool {
         let (previous, current) = (self.previous_span(), self.current_span());

@@ -464,9 +464,35 @@ impl Parser<'_> {
                 args,
             }
         } else {
-            Expr::Var(path)
+            // `call<T>`, a generic function as a value: type arguments with nothing after them that
+            // goes on an expression, so `a < b > c` stays a comparison.
+            let value_args = self.at(TokenKind::LessThan)
+                && self.past_type_args(0).is_some_and(|n| self.ends_value(n));
+            let written = match value_args {
+                true => self.parse_type_args()?,
+                false => Vec::new(),
+            };
+            let id = self.alloc_expr(Expr::Var(path), start);
+            if !written.is_empty() {
+                self.ast.value_type_args.insert(id, written);
+            }
+            return Some(id);
         };
         Some(self.alloc_expr(expr, start))
+    }
+
+    /// Whether what's `n` tokens ahead ends a value: a `,`, a closing bracket, a `;` or the end of the
+    /// file, or starts a line of its own.
+    fn ends_value(&self, n: usize) -> bool {
+        matches!(
+            self.peek_nth(n),
+            TokenKind::Comma
+                | TokenKind::CloseParen
+                | TokenKind::CloseBracket
+                | TokenKind::CloseBrace
+                | TokenKind::Semicolon
+                | TokenKind::Eof
+        ) || self.starts_line(n)
     }
 
     /// `Name { field: …`, `Name {}`, `module::Name { … }` or `Self { … }`; not `name { … }`.

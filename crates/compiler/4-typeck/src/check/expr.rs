@@ -401,6 +401,10 @@ impl Checker<'_> {
                 let expected = self.hints.expected_here.take();
                 let func = self.pick_function(id, def, expected).unwrap_or(*func);
                 let (_, args) = self.instantiate(func);
+                // `call<T>`: the type arguments written where the function is named.
+                if let Some(written) = self.ast.value_type_args.get(&id).cloned() {
+                    self.written_type_args(id, func, &written, &args);
+                }
                 self.require_bounds(func, &args, self.span(id));
                 if !args.is_empty() {
                     self.type_args.insert(id, args.clone());
