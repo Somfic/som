@@ -1,0 +1,104 @@
+//! A character that walks about a physics world: the part of a player's or a creature's movement that is the same in every game. A game says where it wants to go each step, as a velocity along the ground and
+//! whether it wants to jump; the character adds gravity and the jump, has the world move it (it slides along what it meets, walks up steps, stays on the ground it goes down), and says whether it
+//! is standing on something. What it is made of and how fast it goes is the game's, as a script's `velocity` is in an engine with a body that is moved by one.
+//!
+//! ```
+//! use character from "../../libs/character"
+//! use physics from "../../libs/physics"
+//!
+//! let mut world = physics::FakeWorld::flat(0.0)
+//! let mut me = character::Character::new(&mut world, &physics::CharacterDesc::person(), vec3(0.0, 0.0, 0.0))
+//! // each step of the physics:
+//! me.step(&mut world, vec3(1.5, 0.0, 0.0), jump, 1.0 / 60.0)
+//! world.step(1.0 / 60.0)
+//! ```
+//!
+//! - **Gravity and jumping** are the character's own: it falls at `gravity` metres a second each second, and a jump gives it `jump_speed` upwards at once. It can still jump for `coyote` seconds after it
+//!   left the ground, so a jump pressed a moment too late off a ledge isn't lost, and can't jump again until it has stood again.
+//! - **Standing** (`on_floor`) is the world's say: on ground that isn't too steep, as the `CharacterDesc` says. What it stands on carries it: a platform that moves takes it along.
+//! - Nothing here knows which backend: it asks a `physics::World`, as `ragdoll` does.
+
+use physics from "../physics"
+
+/// How fast a character falls at most, in metres a second: what the air holds it to, about that of a person in free fall.
+@const TERMINAL_SPEED: f32 = 55.0
+
+/// A character in a world, and how it moves: what it was last seen to be, how it falls and jumps, and how long ago it left the ground.
+pub struct Character {
+    pub id: physics::CharacterId,
+    /// What the world said of it after its last step.
+    pub state: physics::CharacterState,
+    /// How hard it is pulled down, in metres a second each second.
+    pub gravity: f32,
+    /// How fast a jump sends it up, in metres a second: a jump goes `jump_speed * jump_speed / (2 * gravity)` metres high.
+    pub jump_speed: f32,
+    /// How long after it left the ground it can still jump, in seconds.
+    pub coyote: f32,
+    /// How fast it is going up (negative: down), which is its own and not the world's: gravity and jumps are put in it.
+    pub rising: f32,
+    /// How long it has been since it last had ground under it, in seconds: 0 while it has.
+    pub airborne: f32,
+    /// Whether it jumped since it last stood: not to jump again in the air.
+    jumped: bool,
+}
+
+impl Character {
+    /// A character as `desc` has it, standing with its feet at `at`, with gravity of 9.8, a jump that goes up at 5 metres a second and a tenth of a second after leaving the ground to jump in.
+    pub fn new<W: physics::World>(world: &mut W, desc: &physics::CharacterDesc, at: Vec3) -> Character {
+        let id = world.add_character(desc, at)
+        let state = world.character_state(id)
+        Character { id, state, gravity: 9.8, jump_speed: 5.0, coyote: 0.1, rising: 0.0, airborne: 0.0, jumped: false }
+    }
+
+    /// Whether it is standing on something.
+    pub prop on_floor: bool = self.state.ground == physics::Ground::Standing;
+
+    /// Where its feet are.
+    pub prop position: Vec3 = self.state.position;
+
+    /// One step of `dt` seconds (more than 0) in which it goes `along` (a velocity in metres a second along the ground: its `y` isn't read) and jumps if it `jump`s and can. The step of the physics is the
+    /// world's own (`World::step`), which a program takes alongside; this is what the character does of it. What the world says it is.
+    pub fn step<W: physics::World>(&mut self, world: &mut W, along: Vec3, jump: bool, dt: f32) -> physics::CharacterState {
+        let standing = self.on_floor
+        if standing {
+            self.airborne = 0.0
+            self.jumped = false
+            // On the ground it falls no further, but follows what carries it.
+            if self.rising < 0.0 { self.rising = 0.0 }
+        } else {
+            self.airborne += dt
+        }
+        if jump && !self.jumped && self.airborne <= self.coyote {
+            self.rising = self.jump_speed
+            self.jumped = true
+            // Off the ground at once, not a step from now: the world's sticking it to the floor must not take the jump back.
+            self.airborne = self.coyote + dt
+        }
+        self.rising = (self.rising - self.gravity * dt).max(-TERMINAL_SPEED)
+        // What it stands on goes along with it, as long as it isn't going up off it.
+        let mut carried = vec3(0.0, 0.0, 0.0)
+        if standing && self.rising <= 0.0 { carried = self.state.ground_velocity }
+        let velocity = vec3(along.x + carried.x, self.rising + carried.y, along.z + carried.z)
+        let before = self.state.position.y
+        self.state = world.move_character(self.id, velocity, dt)
+        // Where the world stopped it, going up (a ceiling) or down (the ground), it stops going that way: the world's velocity is only what it was given, so how far it got says.
+        let got = self.state.position.y - before
+        if self.rising > 0.0 && got < self.rising * dt * 0.5 { self.rising = 0.0 }
+        if self.on_floor && self.rising < 0.0 { self.rising = 0.0 }
+        self.state
+    }
+
+    /// Puts it with its feet at `at` at once, standing still and falling from there.
+    pub fn place<W: physics::World>(&mut self, world: &mut W, at: Vec3) {
+        world.place_character(self.id, at)
+        self.state = world.character_state(self.id)
+        self.rising = 0.0
+        self.airborne = 0.0
+        self.jumped = false
+    }
+
+    /// Takes it out of the world.
+    pub fn remove<W: physics::World>(&mut self, world: &mut W) {
+        world.remove_character(self.id)
+    }
+}

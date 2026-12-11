@@ -241,7 +241,7 @@ impl World for FakeWorld {
     fn move_character(&mut self, id: CharacterId, velocity: Vec3, dt: f32) -> CharacterState {
         let floor = self.floor
         let walker = self.characters.get_mut(id.index as usize) else return Walker::gone().state()
-        if !walker.alive { return walker.state() }
+        if !walker.alive { return Walker::gone().state() }
         walker.position = walker.position + velocity * dt
         walker.velocity = velocity
         // On the floor unless it is going up, and then it goes through it no further.
@@ -257,6 +257,7 @@ impl World for FakeWorld {
 
     fn character_state(&self, id: CharacterId) -> CharacterState {
         let walker = self.characters.get(id.index as usize) else return Walker::gone().state()
+        if !walker.alive { return Walker::gone().state() }
         walker.state()
     }
 
