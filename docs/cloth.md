@@ -164,7 +164,23 @@ kernels are tested against), not a quality: both give the same cloth.
   and `MovingMesh::follow` moves a character's worn mesh to those buffers. Nothing comes back to the CPU but for
   the debug views. Each step from the CPU's state matches within 1e-5 m but for one now and then where a vertex
   sits right on its slack or limit and the two go different ways by a rounding.
-- 3e, Offset Geometric Contact: how far each vertex may move in a step, so nothing passes through anything.
+- **3e, Offset Geometric Contact against the body (tried, dropped)**. OGC (Chen et al., SIGGRAPH 2025) bounds each
+  vertex's move in a sweep to γp = 0.45 of its distance to anything it could pass, cut back past that, and finds
+  contacts again once 1% of vertices were cut back (its Algorithm 3); with no two things moving more than half
+  the gap between them, nothing crosses. Its guarantee needs what it bounds against to start each step clear and
+  to be moved only by the solve: the paper says so of a body driven by animation (penetration may come of the
+  body moving), and for its cloth on a body uses a volumetric contact there, the guarantee being for cloth
+  against cloth. Built against our body and colliders, on the CPU and the GPU:
+  - The same in every direction, it froze a vertex the body moved onto (its distance, so its bound, nothing),
+    and slowed sliding and draping at our step (1/60 s, 10 sweeps; the paper's are 1/200 to 1/1200 s and 20
+    to 50): a vertex resting 4 mm off a surface moved 1.8 mm a sweep. One-sided (only towards the obstacle) the
+    physics tests passed.
+  - But the solve became hypersensitive: two runs a millionth of a metre apart parted by up to 10 cm in one step
+    (5 millionths before), the CPU alone as much as against the GPU. Finding contacts again mid step was most
+    of it (without it, 3.6 mm); cutting back and pushing out along the nearest point's direction were harmless
+    alone, and something of the rest stayed.
+  - Against the body, the backstop and the guard against contacts facing from the far side already keep what
+    tunnelled out (3a). Dropped; OGC belongs with self contact (4).
 - 3f, the switch: `Clothing::device` (done, the GPU by default; `SOM_CLOTH=cpu` in the level for the CPU), and
   `--profile`'s time for it.
 
@@ -172,6 +188,16 @@ kernels are tested against), not a quality: both give the same cloth.
 
 Self contact for Medium and High: vertex against triangle and edge against edge, and the projection that keeps
 them from passing through.
+
+As Offset Geometric Contact (Chen et al. 2025), where its guarantee holds, the cloth being moved only by its
+sweeps: offset geometry (each face offset along its normals by the contact radius, so contact forces are always
+orthogonal to what they act on, continuous across edges and corners), vertex-facet and edge-edge contact sets
+(its Algorithms 1 and 2, a sphere query of radius r_q = r plus the inertial move), the two-stage energy (quadratic
+to τ = r/2, then logarithmic, C2), lagged friction, and the bound per vertex, the same in every direction,
+with contacts found again at γe = 1%. On the GPU the count of vertices cut back is an atomic the kernels that
+find contacts again read, keeping what they had when it is under, so nothing is read back. Watch, from 3e, how
+sensitive the solve becomes with contacts found mid step, and check it with a nudged run as well as against
+the CPU.
 
 ## 5. NeDO
 

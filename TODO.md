@@ -1198,6 +1198,10 @@ False errors (safe, but rejected):
   needs (`gpu::Buffer { id, len }` of another) hide it from it.
 - [ ] **An array has `slice(len)`, a list `as_slice()`**: `[n].as_slice()` doesn't exist, and what `slice` on an array takes isn't obvious. One name for
   the whole of it, on both.
+- [ ] **An optional can't be a uniform.** A kernel that captures an `f32?` (a worn cloth's backstop) is "the host can't give the GPU `backstop`, a `f32?`", though a
+  buffer's items can be optionals. `libs/cloth/worn_gpu.som` passes it as a flag and a number. A `From<&T?> for gpu::Uniform` for each `T` that has one
+  would let it.
+- [ ] **`gpu::Buffer { id, len }` can't tell its item type from how it is used after.** An alias of another buffer needs `let b: gpu::Buffer<u32> = gpu::Buffer { … }`.
 
 ### Standard library
 
@@ -1224,5 +1228,9 @@ False errors (safe, but rejected):
   wardrobe undresses what is taken off and is a component of its own entity, lent out to update the world. Tests: `ecs` `a_component_is_added_once…` and four more.
 - [ ] **Gizmos can't draw a mesh's edges.** 2048 shapes, and each pixel of the pass goes through all of them: a coarse body's 6000 edges don't fit, and raising it slows every pixel. A pass that
   draws lines as lines would.
+- [ ] **`cloth`: Offset Geometric Contact with self contact (`docs/cloth.md`, 4).** Offset faces, vertex-facet and edge-edge contact sets, the two-stage energy,
+  lagged friction, and the bound per vertex with contacts found again at 1%, on the CPU and the GPU, where its guarantee holds (the cloth moved only
+  by its sweeps). Tried against the body first (3e) and dropped: the guarantee doesn't hold for a body driven by animation, and finding contacts
+  again mid step made the solve hypersensitive (a millionth apart grew to 10 cm in a step); check that with a nudged run when it comes back.
 - [ ] **A mesh moved on the CPU each frame has no motion of its own.** A garment's cloth is drawn as a mesh of the character held all by the root, its corners written each frame
   (`Character::rewear`): what the temporal passes are told it moved by is the root's, not the cloth's, so cloth that flaps smears. A mesh given last frame's corners too would carry it.
