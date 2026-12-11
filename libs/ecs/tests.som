@@ -905,3 +905,68 @@ fn the_entities_with_both_have_one_of_each() {
     let who = both.get(0) else @fail("no entity")
     assert(*who == b, "b")
 }
+
+@test
+fn a_query_goes_through_a_column_and_changes_what_it_gives() {
+    let mut world = World::new()
+    for i in 0..4 {
+        let e = world.spawn()
+        world.add(e, Position { x: i as f32, y: 0.0 })
+    }
+    let other = world.spawn()
+    world.add(other, Health { hp: 1, alive: true })
+    for (e, p) in world.query_mut<Position>() { p.y = p.x * 2.0 }
+    let mut count = 0
+    let mut sum: f32 = 0.0
+    for (e, p) in world.query<Position>() {
+        count += 1
+        sum += p.y
+    }
+    assert(count == 4 && sum == 12.0, "each position, changed")
+    let mut none_had = 0
+    for (e, p) in world.query<Name>() { none_had += 1 }
+    assert(none_had == 0, "a type nothing has gives nothing")
+}
+
+@test
+fn a_query_of_two_gives_the_entities_that_have_both() {
+    let mut world = World::new()
+    let mut both: List<Entity> = List::empty()
+    for i in 0..6 {
+        let e = world.spawn()
+        world.add(e, Position { x: i as f32, y: 0.0 })
+        if i % 2 == 0 {
+            world.add(e, Health { hp: i as i32, alive: true })
+            both.push(e)
+        }
+    }
+    let lonely = world.spawn()
+    world.add(lonely, Health { hp: 100, alive: true })
+    for (e, p, h) in world.query_mut_with<Position, Health>() { p.y = h.hp as f32 }
+    let mut seen: List<Entity> = List::empty()
+    for (e, p, h) in world.query_both<Position, Health>() {
+        assert(p.y == h.hp as f32, "changed from what it read")
+        seen.push(e)
+    }
+    assert(seen.len == both.len, "only those with both")
+    for i in 0..both.len {
+        let want = both.get(i) else @fail("no entity")
+        let got = seen.get(i) else @fail("too few")
+        assert(*want == *got, "in the order they got the first")
+    }
+    let p = world.get<Position>(world.first<Position>() else @fail("none")) else @fail("no position")
+    assert(p.y == 0.0, "the one with only a position isn't changed")
+}
+
+@test
+fn a_query_to_change_counts_as_writing_what_it_goes_through() {
+    let mut world = World::new()
+    let e = world.spawn()
+    world.add(e, Position { x: 1.0, y: 2.0 })
+    let seen = world.clock()
+    assert(world.changed<Position>(seen).len == 0, "nothing since")
+    for (e, p) in world.query<Position>() {}
+    assert(world.changed<Position>(seen).len == 0, "reading isn't writing")
+    for (e, p) in world.query_mut<Position>() {}
+    assert(world.changed<Position>(seen).len == 1, "going through to change is")
+}

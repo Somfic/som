@@ -63,6 +63,31 @@ impl<T> Column<T> {
         self.values.get_mut(slot)
     }
 
+    /// The entity at `slot` in `values`, and its value: what a query goes through.
+    mod fn at(&self, slot: usize) -> (Entity, &T)? {
+        let e = self.dense.get(slot)?
+        let value = self.values.get(slot)?
+        (*e, value)
+    }
+
+    /// The first slot from `from` whose entity `other` has a value of too, if there is one.
+    mod fn next_shared<U>(&self, from: usize, other: &Column<U>) -> usize? {
+        for slot in from..self.dense.len {
+            let e = self.dense.get(slot)?
+            if other.slot(*e) { return slot }
+        }
+        none
+    }
+
+    /// `at`, with the value to change, which says it was written at `stamp`.
+    mod fn at_marked(&mut self, slot: usize, stamp: u64) -> (Entity, &mut T)? {
+        let e = *self.dense.get(slot)?
+        let at = self.stamps.get_mut(slot)
+        if at { *at = stamp }
+        let value = self.values.get_mut(slot)?
+        (e, value)
+    }
+
     /// `get_mut`, which says the value was written at `stamp`.
     mod fn get_marked(&mut self, e: Entity, stamp: u64) -> &mut T? {
         let slot = self.slot(e) else return none
