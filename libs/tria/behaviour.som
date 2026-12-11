@@ -64,26 +64,20 @@ pub enum Moment {
     LateUpdate,
 }
 
-/// One kind of behaviour, without its type: what `Scripts` keeps each as, and how it asks it to be called.
-trait Kind {
-    /// Calls the kind's `moment` over the world. `Update` first starts what is new since the kind last looked.
-    pub fn call(&mut self, world: &mut ecs::World, time: &Time, moment: Moment)
-}
-
-/// The kind of behaviour `T` is, and the count of the world's clock at which it last looked for new ones.
-struct Of<T> {
+/// One kind of behaviour: how to call it over a world, and the count of the world's clock at which it last looked for new ones.
+struct Script {
+    call: fn(&mut ecs::World, &Time, Moment, &mut u64),
     seen: u64,
 }
 
-impl<T: ecs::Inspect + Behaviour> Kind for Of<T> {
-    fn call(&mut self, world: &mut ecs::World, time: &Time, moment: Moment) {
-        if moment == Moment::Update {
-            let fresh = world.added<T>(self.seen)
-            self.seen = world.clock()
-            for e in &fresh { lend<T>(world, e, time, Moment::Start) }
-        }
-        for e in &world.with<T>() { lend<T>(world, e, time, moment) }
+/// Calls `T`'s `moment` on each entity that has one. `Update` first starts the ones that are new since the kind last looked.
+fn call<T: ecs::Inspect + Behaviour>(world: &mut ecs::World, time: &Time, moment: Moment, seen: &mut u64) {
+    if moment == Moment::Update {
+        let fresh = world.added<T>(*seen)
+        *seen = world.clock()
+        for e in &fresh { lend<T>(world, e, time, Moment::Start) }
     }
+    for e in &world.with<T>() { lend<T>(world, e, time, moment) }
 }
 
 /// Lends `e`'s `T` out of the world, calls its `moment` and gives it back, if it has one still.
@@ -98,7 +92,7 @@ fn lend<T: ecs::Inspect + Behaviour>(world: &mut ecs::World, e: ecs::Entity, tim
 
 /// The kinds of behaviour a game has, which it calls each frame.
 pub struct Scripts {
-    kinds: List<any Kind>,
+    kinds: List<Script>,
 }
 
 impl Scripts {
@@ -107,8 +101,7 @@ impl Scripts {
 
     /// Calls `T` from now on, over every entity that has one, after the kinds added before it.
     pub fn add<T: ecs::Inspect + Behaviour>(&mut self) {
-        let kind: Of<T> = Of { seen: 0 }
-        self.kinds.push(kind)
+        self.kinds.push(Script { call: call<T>, seen: 0 })
     }
 
     /// One frame's `update`: each kind in turn starts what is new and updates all of it, and then `late_update` of each.
@@ -125,7 +118,8 @@ impl Scripts {
     fn each(&mut self, world: &mut ecs::World, time: &Time, moment: Moment) {
         for i in 0..self.kinds.len {
             let kind = self.kinds.get_mut(i) else continue
-            kind.call(world, time, moment)
+            let call = kind.call
+            call(world, time, moment, &mut kind.seen)
         }
     }
 }
