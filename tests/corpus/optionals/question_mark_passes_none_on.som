@@ -1,0 +1,53 @@
+// expect: exit 22
+
+/// `value?` of an optional, in a function that gives one: its value, or the function gives
+/// `none` there, as `value else return none` does. It's the value where it is, so `&mut x?`
+/// borrows it in place, and a closure not said to give anything gives an optional.
+struct C { xs: List<i32> }
+
+impl C {
+    fn find(&self) -> usize? = if self.xs.len > 0 { 0 } else { none };
+    fn last(&mut self, i: usize) -> &mut i32? = self.xs.get_mut(i);
+}
+
+struct It { c: &mut C? }
+
+impl It {
+    fn next(&mut self) -> &mut i32? {
+        let c = &mut .c?
+        let slot = c.find()?
+        c.last(slot)
+    }
+}
+
+fn add(a: i32?, b: i32?) -> i32? = a? + b?
+
+fn first_length(names: &List<string>) -> usize? {
+    let name = names.get(0)?
+    name.len
+}
+
+fn bump(slot: &mut (i32?)) -> i32? {
+    let mut held: i32? = *slot
+    let v = &mut held?
+    *v += 1
+    *slot = held
+    held
+}
+
+fn main() -> i32 {
+    let mut c = C { xs: List::empty() }
+    c.xs.push(4)
+    let mut it = It { c: &mut c }
+    let r = it.next() else return 1
+    let mut total = *r
+    total += add(2, 3) else return 2
+    if add(2, none) { return 3 }
+    let names: List<string> = List::empty()
+    if first_length(&names) { return 4 }
+    let mut s: i32? = 10
+    total += bump(&mut s) else return 5
+    let twice = (x: i32?) => { let y = x?; y * 2 }
+    total += twice(1) else return 6
+    total
+}

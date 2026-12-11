@@ -361,6 +361,9 @@ if maybe {
 let user = User { name: "Ada", nickname: none }
 let called = user.nickname else user.name
 println("{at} {called}")
+
+/// In a function that gives an optional, `?` passes `none` on: `x?` is `x else return none`.
+fn sum_of_first_two(numbers: &List<i32>) -> i32? = *numbers.get(0)? + *numbers.get(1)?
 ```
 
 ## 10. Errors

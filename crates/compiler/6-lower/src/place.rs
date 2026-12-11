@@ -90,6 +90,10 @@ impl FnBuilder<'_, '_> {
                 return self.index_place(*object, *index);
             }
             Expr::Deref(inner) => return self.place(*inner).project(Projection::Deref),
+            Expr::Propagate(optional) if self.is_optional(*optional) => {
+                let span = self.span(expr);
+                return self.propagated_place(*optional, span);
+            }
             _ => {}
         }
         let operand = self.operand(expr);

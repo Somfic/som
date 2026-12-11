@@ -39,6 +39,7 @@ impl Checker<'_> {
                 {
                     place = object
                 }
+                Expr::Propagate(optional) if self.is_optional(optional) => place = optional,
                 Expr::Index { .. } if self.records.methods.contains_key(&place) => {
                     self.index_mut(place);
                     return;
@@ -123,6 +124,8 @@ impl Checker<'_> {
                 Some(false) => Some(Immutable::BehindSharedReference),
                 _ => None,
             },
+            // The value inside an optional changes with it.
+            Expr::Propagate(optional) if self.is_optional(*optional) => self.immutable(*optional),
             _ => None,
         }
     }
@@ -139,6 +142,9 @@ impl Checker<'_> {
                     None => self.changed_variable(*object),
                 }
             }
+            Expr::Propagate(optional) if self.is_optional(*optional) => {
+                self.changed_variable(*optional)
+            }
             _ => None,
         }
     }
@@ -151,6 +157,7 @@ impl Checker<'_> {
             match &self.ast.exprs[place] {
                 Expr::Field { object, .. } if !self.is_prop(place) => place = *object,
                 Expr::Index { object, .. } | Expr::Deref(object) => place = *object,
+                Expr::Propagate(optional) if self.is_optional(*optional) => place = *optional,
                 Expr::Var(_) => break,
                 _ => return None,
             }
@@ -192,6 +199,7 @@ impl Checker<'_> {
                 self.is_place(*object) || self.reference(*object).is_some()
             }
             Expr::Deref(_) => true,
+            Expr::Propagate(optional) => self.is_optional(*optional) && self.is_place(*optional),
             _ => false,
         }
     }

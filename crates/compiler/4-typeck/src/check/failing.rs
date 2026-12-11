@@ -82,12 +82,34 @@ impl Checker<'_> {
     /// `value?`: the `T` a `T!` holds.
     pub(super) fn infer_propagate(&mut self, id: Id<Expr>, value: Id<Expr>) -> TypeId {
         let found = self.infer(value);
+        if let Ty::Optional(inner) = *self.u.shallow_ty(found)
+            && self.gives_optional()
+        {
+            return inner;
+        }
         let ok = self.failable_inner(found, value, "?");
         // Said already, if it can't fail.
         if *self.u.shallow_ty(ok) != Ty::Error {
             self.failing_function(id, "?");
         }
         ok
+    }
+
+    /// Whether the function `?` is in gives an optional, so `value?` of a `T?` is `value else
+    /// return none`. A closure's not said yet becomes one that does.
+    fn gives_optional(&mut self) -> bool {
+        let Some((ret, _)) = self.returns.clone() else {
+            return false;
+        };
+        if matches!(self.u.shallow_ty(ret), Ty::Optional(_)) {
+            return true;
+        }
+        if self.u.var_kind(ret) == Some(VarKind::Any) {
+            let inner = self.u.fresh(VarKind::Any);
+            let optional = self.u.intern(Ty::Optional(inner));
+            return self.u.unify(ret, optional).is_ok();
+        }
+        false
     }
 
     /// The `T` of `found`, a `T!` `expr` gives, for `what` to take apart.

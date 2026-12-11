@@ -1,0 +1,10 @@
+// expect: error NotMutable
+
+/// `&mut x?` changes the value inside `x`, so `x` has to be `mut`.
+fn bump(held: i32?) -> i32? {
+    let v = &mut held?
+    *v += 1
+    held
+}
+
+fn main() -> i32 = 0

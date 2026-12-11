@@ -335,6 +335,10 @@ impl FnBuilder<'_, '_> {
                 error,
                 body,
             } => self.failable_fallback(*failable, Some(*error), *body, ty, span),
+            Expr::Propagate(value) if self.is_optional(*value) => {
+                let place = self.propagated_place(*value, span);
+                self.read(place, ty)
+            }
             Expr::Propagate(value) => self.propagate(*value, ty, span),
             // Over a generic enum's variants: the copy for this instance's `T`.
             Expr::Match { .. } | Expr::Construct { .. }

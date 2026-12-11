@@ -364,6 +364,8 @@ impl<'a> Walk<'a> {
                 };
                 self.fails_with(set, ast.exprs.span(id).clone());
             }
+            // An optional's `?` gives `none`, which isn't a failure.
+            Expr::Propagate(value) if !self.is_failable(*value) => self.expr(*value),
             Expr::Propagate(value) => {
                 self.expr(*value);
                 let set = self.set_of(*value);

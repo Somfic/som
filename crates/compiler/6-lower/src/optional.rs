@@ -240,4 +240,31 @@ impl FnBuilder<'_, '_> {
         };
         (value, some_block, none_block)
     }
+
+    /// The place of `optional?`, in a function that gives an optional: the value `optional`
+    /// holds, with the function giving `none` first if it holds none. A place, so `&mut x?`
+    /// borrows the value where it is, as `&mut x else return none` does.
+    pub(super) fn propagated_place(&mut self, optional: Id<Expr>, span: Span) -> Place {
+        let place = self.place(optional);
+        let (some_block, none_block) = (self.new_block(), self.new_block());
+        self.terminate(
+            TerminatorKind::Branch {
+                condition: Operand::Copy(place.clone().project(Projection::Field(0))),
+                then: some_block,
+                otherwise: none_block,
+            },
+            span.clone(),
+        );
+        self.current = none_block;
+        let ret = self.locals[RETURN].ty;
+        let none = self.constant(ConstKind::Zeroed, ret);
+        self.assign(Place::local(RETURN), Rvalue::Use(none), span.clone());
+        self.end_scopes_from(0, span.clone());
+        for arg in (1..=self.param_count()).rev() {
+            self.end_local(Id::new(arg), span.clone());
+        }
+        self.terminate(TerminatorKind::Return, span);
+        self.current = some_block;
+        place.project(Projection::Field(1))
+    }
 }

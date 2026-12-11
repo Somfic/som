@@ -17,6 +17,13 @@ impl Checker<'_> {
     /// `by_value`: what `id` gives is taken, rather than borrowed or assigned to.
     fn moves_in(&mut self, id: Id<Expr>, by_value: bool) {
         match &self.ast.exprs[id] {
+            // An optional's `x?` is the value inside `x`, as a field is.
+            Expr::Propagate(optional) if self.is_optional(*optional) => {
+                if by_value && self.behind_reference(id) {
+                    self.check_move_out(id);
+                }
+                self.moves_in(*optional, false);
+            }
             Expr::Fail(message) | Expr::Raise(message) | Expr::Propagate(message) => {
                 self.moves_in(*message, true)
             }
@@ -249,8 +256,15 @@ impl Checker<'_> {
             Expr::Field { object, .. } | Expr::Index { object, .. } => {
                 self.is_reference(*object) || self.behind_reference(*object)
             }
+            Expr::Propagate(optional) if self.is_optional(*optional) => {
+                self.behind_reference(*optional)
+            }
             _ => false,
         }
+    }
+
+    pub(super) fn is_optional(&self, id: Id<Expr>) -> bool {
+        self.exprs[id].is_some_and(|ty| matches!(self.u.shallow_ty(ty), Ty::Optional(_)))
     }
 
     fn is_reference(&self, id: Id<Expr>) -> bool {

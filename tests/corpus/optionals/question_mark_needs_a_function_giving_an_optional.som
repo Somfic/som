@@ -1,0 +1,7 @@
+// expect: error NotFailable
+
+/// `?` passes `none` on only from a function that gives an optional: one that gives an
+/// `i32` has to say what to give in its place.
+fn first(numbers: &List<i32>) -> i32 = *numbers.get(0)?
+
+fn main() -> i32 = 0

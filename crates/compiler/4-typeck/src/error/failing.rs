@@ -50,10 +50,11 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                     code("value else fail \"…\"")
                 ]),
                 (true, "?") => d.with_hint(msg![
-                    "for an optional, give a fallback for ",
+                    code("?"),
+                    " passes ",
                     code("none"),
-                    ": ",
-                    code("value else return none")
+                    " on only from a function that gives an optional; here, give a fallback for it: ",
+                    code("value else …")
                 ]),
                 _ => d,
             }
