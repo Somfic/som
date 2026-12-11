@@ -1,0 +1,199 @@
+// `som run libs/ecs/bench -O3` times the ecs lib on the workloads of ecs_bench_suite: spawning,
+// going through one and two columns, through many small ones, adding and taking a component
+// away, and looking components up. `bevy/` runs the same on bevy_ecs, to compare. Each is run
+// a few times and the fastest is told.
+
+use ecs from ".."
+use som::c
+use som::io
+
+/// How many times each is run: the fastest counts.
+@const RUNS: usize = 7
+
+/// How many entities each works on.
+@const COUNT: usize = 10000
+
+/// Now, in nanoseconds, by a clock that only goes forward.
+fn now() -> u64 {
+    let mut t = c::Timespec { tv_sec: 0, tv_nsec: 0 }
+    c::clock_gettime(c::CLOCK_MONOTONIC, &mut t)
+    t.tv_sec as u64 * 1000000000 + t.tv_nsec as u64
+}
+
+@Inspect @Copy
+struct Transform { value: Vec4 }
+
+@Inspect @Copy
+struct Position { value: Vec3 }
+
+@Inspect @Copy
+struct Rotation { value: Vec3 }
+
+@Inspect @Copy
+struct Velocity { value: Vec3 }
+
+@Inspect @Copy
+struct A { value: f32 }
+
+@Inspect @Copy
+struct B { value: f32 }
+
+@Inspect @Copy
+struct Data { value: f32 }
+
+/// A line: `what` took `best` nanoseconds, and that over `COUNT` entities.
+fn report(what: string, best: u64) {
+    println("{what}: {best / 1000}.{best % 1000 / 100} us, {best / COUNT as u64} ns per entity")
+}
+
+/// A world of `COUNT` entities that each have a place, a turn, a speed and a transform.
+fn movers() -> ecs::World {
+    let mut world = ecs::World::new()
+    for _ in 0..COUNT {
+        let e = world.spawn()
+        world.add(e, Transform { value: vec4(1.0, 0.0, 0.0, 0.0) })
+        world.add(e, Position { value: vec3(1.0, 0.0, 0.0) })
+        world.add(e, Rotation { value: vec3(1.0, 0.0, 0.0) })
+        world.add(e, Velocity { value: vec3(1.0, 0.0, 0.0) })
+    }
+    world
+}
+
+fn simple_insert() {
+    let mut best = u64::MAX
+    for _ in 0..RUNS {
+        let start = now()
+        let world = movers()
+        let took = now() - start
+        if world.count != COUNT { println("simple_insert made {world.count}") }
+        if took < best { best = took }
+    }
+    report("simple_insert", best)
+}
+
+fn simple_iter() {
+    let mut world = movers()
+    let mut best = u64::MAX
+    for _ in 0..RUNS {
+        let start = now()
+        for (e, position, velocity) in world.query_mut_with<Position, Velocity>() { position.value += velocity.value }
+        let took = now() - start
+        if took < best { best = took }
+    }
+    report("simple_iter", best)
+}
+
+@Inspect @Copy struct Fa { value: f32 }
+@Inspect @Copy struct Fb { value: f32 }
+@Inspect @Copy struct Fc { value: f32 }
+@Inspect @Copy struct Fd { value: f32 }
+@Inspect @Copy struct Fe { value: f32 }
+@Inspect @Copy struct Ff { value: f32 }
+@Inspect @Copy struct Fg { value: f32 }
+@Inspect @Copy struct Fh { value: f32 }
+@Inspect @Copy struct Fi { value: f32 }
+@Inspect @Copy struct Fj { value: f32 }
+@Inspect @Copy struct Fk { value: f32 }
+@Inspect @Copy struct Fl { value: f32 }
+@Inspect @Copy struct Fm { value: f32 }
+@Inspect @Copy struct Fn { value: f32 }
+@Inspect @Copy struct Fo { value: f32 }
+@Inspect @Copy struct Fp { value: f32 }
+@Inspect @Copy struct Fq { value: f32 }
+@Inspect @Copy struct Fr { value: f32 }
+@Inspect @Copy struct Fs { value: f32 }
+@Inspect @Copy struct Ft { value: f32 }
+@Inspect @Copy struct Fu { value: f32 }
+@Inspect @Copy struct Fv { value: f32 }
+@Inspect @Copy struct Fw { value: f32 }
+@Inspect @Copy struct Fx { value: f32 }
+@Inspect @Copy struct Fy { value: f32 }
+@Inspect @Copy struct Fz { value: f32 }
+
+/// 20 entities with each of 26 components, all with `Data`: 520 entities, which the archetypes of bevy keep in 26 tables.
+fn fragmented_iter() {
+    let mut world = ecs::World::new()
+    for _ in 0..20 {
+        let e = world.spawn(); world.add(e, Fa { value: 0.0 }); world.add(e, Data { value: 1.0 })
+        let e = world.spawn(); world.add(e, Fb { value: 0.0 }); world.add(e, Data { value: 1.0 })
+        let e = world.spawn(); world.add(e, Fc { value: 0.0 }); world.add(e, Data { value: 1.0 })
+        let e = world.spawn(); world.add(e, Fd { value: 0.0 }); world.add(e, Data { value: 1.0 })
+        let e = world.spawn(); world.add(e, Fe { value: 0.0 }); world.add(e, Data { value: 1.0 })
+        let e = world.spawn(); world.add(e, Ff { value: 0.0 }); world.add(e, Data { value: 1.0 })
+        let e = world.spawn(); world.add(e, Fg { value: 0.0 }); world.add(e, Data { value: 1.0 })
+        let e = world.spawn(); world.add(e, Fh { value: 0.0 }); world.add(e, Data { value: 1.0 })
+        let e = world.spawn(); world.add(e, Fi { value: 0.0 }); world.add(e, Data { value: 1.0 })
+        let e = world.spawn(); world.add(e, Fj { value: 0.0 }); world.add(e, Data { value: 1.0 })
+        let e = world.spawn(); world.add(e, Fk { value: 0.0 }); world.add(e, Data { value: 1.0 })
+        let e = world.spawn(); world.add(e, Fl { value: 0.0 }); world.add(e, Data { value: 1.0 })
+        let e = world.spawn(); world.add(e, Fm { value: 0.0 }); world.add(e, Data { value: 1.0 })
+        let e = world.spawn(); world.add(e, Fn { value: 0.0 }); world.add(e, Data { value: 1.0 })
+        let e = world.spawn(); world.add(e, Fo { value: 0.0 }); world.add(e, Data { value: 1.0 })
+        let e = world.spawn(); world.add(e, Fp { value: 0.0 }); world.add(e, Data { value: 1.0 })
+        let e = world.spawn(); world.add(e, Fq { value: 0.0 }); world.add(e, Data { value: 1.0 })
+        let e = world.spawn(); world.add(e, Fr { value: 0.0 }); world.add(e, Data { value: 1.0 })
+        let e = world.spawn(); world.add(e, Fs { value: 0.0 }); world.add(e, Data { value: 1.0 })
+        let e = world.spawn(); world.add(e, Ft { value: 0.0 }); world.add(e, Data { value: 1.0 })
+        let e = world.spawn(); world.add(e, Fu { value: 0.0 }); world.add(e, Data { value: 1.0 })
+        let e = world.spawn(); world.add(e, Fv { value: 0.0 }); world.add(e, Data { value: 1.0 })
+        let e = world.spawn(); world.add(e, Fw { value: 0.0 }); world.add(e, Data { value: 1.0 })
+        let e = world.spawn(); world.add(e, Fx { value: 0.0 }); world.add(e, Data { value: 1.0 })
+        let e = world.spawn(); world.add(e, Fy { value: 0.0 }); world.add(e, Data { value: 1.0 })
+        let e = world.spawn(); world.add(e, Fz { value: 0.0 }); world.add(e, Data { value: 1.0 })
+    }
+    let mut best = u64::MAX
+    for _ in 0..RUNS {
+        let start = now()
+        for (e, data) in world.query_mut<Data>() { data.value *= 2.0 }
+        let took = now() - start
+        if took < best { best = took }
+    }
+    println("fragmented_iter: {best / 1000}.{best % 1000 / 100} us, {best / 520} ns per entity")
+}
+
+fn add_remove() {
+    let mut world = ecs::World::new()
+    let mut entities: List<ecs::Entity> = List::with_capacity(COUNT)
+    for _ in 0..COUNT {
+        let e = world.spawn()
+        world.add(e, A { value: 0.0 })
+        entities.push(e)
+    }
+    let mut best = u64::MAX
+    for _ in 0..RUNS {
+        let start = now()
+        for e in &entities { world.add(e, B { value: 0.0 }) }
+        for e in &entities { let gone = world.remove<B>(e) }
+        let took = now() - start
+        if took < best { best = took }
+    }
+    report("add_remove", best)
+}
+
+/// Each entity's `Position` and `Velocity` looked up by the entity, as a system does that is given entities rather than going through a column.
+fn get() {
+    let world = movers()
+    let entities = world.all()
+    let mut best = u64::MAX
+    let mut sum: f32 = 0.0
+    for _ in 0..RUNS {
+        let start = now()
+        for e in &entities {
+            let position = world.get<Position>(e) else continue
+            let velocity = world.get<Velocity>(e) else continue
+            sum += position.value.x + velocity.value.x
+        }
+        let took = now() - start
+        if took < best { best = took }
+    }
+    report("get ({sum})", best)
+}
+
+fn main() {
+    println("ecs bench, {COUNT} entities, fastest of {RUNS}")
+    simple_insert()
+    simple_iter()
+    fragmented_iter()
+    add_remove()
+    get()
+}
