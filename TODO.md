@@ -352,7 +352,8 @@ matched to parameters by their enum: `Color<Linear>`.)
 
 - [ ] A tuple has no `Display`: `"{pair}"` is "can't be written into text". It would show as
       `(1, true)`; needs an impl per arity, as `Copy` has in `std/tuple.som`.
-- [ ] `for (i, v) in …` doesn't take a tuple apart: only `let (a, b) = …` does.
+- [x] `for (i, v) in …` doesn't take a tuple apart: only `let (a, b) = …` does.
+  Done (2026-12-11): positional, nested, by name (`for (key: k, value: v) in &map`) and before an `if` guard; `let (a, b) = &pair` (and so a loop over `&list`) reads the values through the reference. `zip` gives a `Paired`, not a tuple, so it takes `(first: a, second: b)`. Tests: `for_loops/takes_tuples_apart`, `tuples/let_takes_apart_a_reference`.
 - [ ] Tuples go up to 8 values (`Tuple2` to `Tuple8`, written out by hand). An `@for N in 2..9`
       around items that can write a struct's generics and fields N times, or variadic generics,
       would end both the limit and the copies.
@@ -458,9 +459,10 @@ and what they do instead. Where a fix wasn't tried, it says so.
   list.as_slice_mut() if r.image == id { r.drawn = v }`, which scans for what it could index.
   `IndexMut` for `List` and slices?
   Fixed (2026-12-06) in the checker: `list.as_slice_mut()[i] = x` is a place now; the prover still wants the index known below the slice's length.
-- [ ] **`Array<T, N>` isn't `Copy` when `T` is**, so a struct holding one can't be (`impl Copy
+- [x] **`Array<T, N>` isn't `Copy` when `T` is**, so a struct holding one can't be (`impl Copy
   for Rendered {}`: "`textures` is a `Array<WGPUTextureImpl, 8>`, which is moved, not copied"),
   and a list of them can't be searched by value. `Rendered` keeps `[T; 8]` and a count instead.
+  No longer happens (checked 2026-12-11): a `Copy` struct holding `[H; 4]` of a `Copy` struct, or of an `extern struct` handle, is accepted.
 - [ ] **`get` on a list or slice of things that don't copy gives two errors for one mistake.**
   `let name = glass.get(i) else continue` with `string`s is "cannot copy `string` out of the
   array", and `*name` after it "cannot dereference `string`"; its hint, `get_ref`, fixes both.
@@ -1173,7 +1175,8 @@ False errors (safe, but rejected):
   it was consumed"; the fix is `for n in &*near`. A loop over a `&mut` should borrow it again, as one over a `&` does.
 - [ ] **`get_mut` then `insert` in the other branch is two mutable borrows.** `let s = sums.get_mut(&k); if s { *s = *s + n } else { sums.insert(k, n) }` is "cannot borrow `sums` as mutable
   because it is also borrowed as mutable"; in the `else` there is no borrow (`s` is none). The way round is a `get`, a sum, and an `insert` either way.
-- [ ] **A number with a type after it isn't read.** `[0usize; 3]` is "missing `,`" and "expected a value, found type `usize`". Read `0usize` (and `1.0f32`), or say "write `let a: [usize; 3] = [0; 3]`".
+- [x] **A number with a type after it isn't read.** `[0usize; 3]` is "missing `,`" and "expected a value, found type `usize`". Read `0usize` (and `1.0f32`), or say "write `let a: [usize; 3] = [0; 3]`".
+  Done (2026-12-11): `0usize`, `1.5f32`, `-128i8` are the number of that type, so `300u8` doesn't fit (where `300 as u8` wraps); `1.5u8` is an error. Tests: `conversions/typed_numbers`, `conversions/typed_number_must_fit`, `parse/float_with_an_integer_type`.
 - [ ] **A closure in an ordinary function ran while compiling, and failed there.** In `fn smoothed(…)`, `let key = (p: Vec3) => ((p.x * 100000.0).round() as i64 as u64) * 73856093 ^ …` made
   `som run` fail with "failed at main.som:10:136 in @const: `*` went past what a `u64` holds", though nothing was `@`. What runs while compiling unasked shouldn't stop the program, and a hash
   wants multiplication that wraps (`wrapping_mul`, or a `u64` operator that does).
@@ -1198,11 +1201,13 @@ False errors (safe, but rejected):
 
 ### Standard library
 
-- [ ] **`f32::signum`** is missing.
+- [x] **`f32::signum`** is missing.
+  Done (2026-12-11): `f32` and `f64` have `signum` beside WGSL's `sign`. Test: `std_lib/list_copied_and_float_signum`.
 - [x] **A list has no `remove`, `swap_remove` or `retain`.** Taking an item out of the middle of a `List` meant a `swap` and a `pop`, and keeping some a new list and a loop that moves the
   old one out (which can't be done through `&mut self`). Done (2026-12-10): all three. Test: `std_lib/list_remove_and_retain`.
-- [ ] **A list can't be copied.** Each copy of a `List<u32>`, `List<Vec3>` or `List<Mat4>` was a loop (`indices_of`, `Garment::copy`, the tests' `pulled_to`). A `copied()` for a list of
+- [x] **A list can't be copied.** Each copy of a `List<u32>`, `List<Vec3>` or `List<Mat4>` was a loop (`indices_of`, `Garment::copy`, the tests' `pulled_to`). A `copied()` for a list of
   `Copy` items, or `Share` for a list of `Share` ones.
+  Done (2026-12-11): `list.copied()` for `Copy` items (`List::from(list.as_slice())` already did it, unnamed). The prover doesn't know the copy's length yet.
 
 ### Tools
 
