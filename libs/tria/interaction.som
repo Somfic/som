@@ -272,7 +272,8 @@ impl ecs::Inspect for Interaction {
 
 /// Plays each interaction in `world` for a frame of `seconds`: gives the figures that hang from its entity the clips of what is picked, and poses each of them from its clip at the interaction's time, blended with its ragdoll's pose (in `dolls`) by
 /// how much it follows the animation. The figure's place is the scene's. Returns the figures it posed, which a program doesn't pose again itself.
-pub fn drive_interactions(world: &mut ecs::World, gpu: &mut wgpu::Gpu, dolls: &List<Shown>, seconds: f32) -> List<ecs::Entity> {
+/// The simulation is the one the ragdolls are in, which a behaviour of its own (it is lent out of the world while it runs) is given.
+pub fn drive_interactions(world: &mut ecs::World, gpu: &mut wgpu::Gpu, simulation: &mut Simulation, dolls: &List<Shown>, seconds: f32) -> List<ecs::Entity> {
     let mut posed: List<ecs::Entity> = List::empty()
     for scene in world.with<Interaction>() {
         // The figures, in order, and what they are posed on.
@@ -309,13 +310,10 @@ pub fn drive_interactions(world: &mut ecs::World, gpu: &mut wgpu::Gpu, dolls: &L
                 if mine { for m in mine { mask.push(m) } }
             }
             if ragdoll {
-                for sim in world.with<Simulation>() {
-                    let simulation = world.get_mut<Simulation>(sim) else continue
-                    simulation.replace_animation(e, clip.copy(), 0.9)
-                    let mut only: List<f32> = List::with_capacity(mask.len)
-                    for m in &mask { only.push(m) }
-                    simulation.set_animation_mask(e, only)
-                }
+                simulation.replace_animation(e, clip.copy(), 0.9)
+                let mut only: List<f32> = List::with_capacity(mask.len)
+                for m in &mask { only.push(m) }
+                simulation.set_animation_mask(e, only)
                 let r = world.get_mut<Ragdoll>(e) else continue
                 r.animation = 1.0
                 r.hang = false
@@ -375,18 +373,7 @@ pub fn drive_interactions(world: &mut ecs::World, gpu: &mut wgpu::Gpu, dolls: &L
                 // The root is held with what is moved: a body of no weight that the rest is fixed to is thrown about by what moves it.
                 holding.push(j == 0 || (if m { *m >= 0.5 } else { false }))
             }
-            for sim in world.with<Simulation>() {
-                let simulation = world.get_mut<Simulation>(sim) else continue
-                simulation.seek_animation(e, time)
-                let hip = simulation.hips_of(e) else continue
-                let place = places.get(hip) else continue
-                simulation.hold_hips(e, origin * *place)
-                let mut again: List<Transform> = List::with_capacity(held.len)
-                for t in &held { again.push(t) }
-                let mut on: List<bool> = List::with_capacity(holding.len)
-                for b in &holding { on.push(b) }
-                simulation.hold_bones(e, again, on)
-            }
+            hold_to_animation(simulation, e, time, &places, origin, &held, &holding)
             // The face played at how much of it is wanted: each of its joints between where it rests and where the animation has it.
             if face < 1.0 {
                 let mut joints: List<usize> = List::empty()
@@ -433,4 +420,17 @@ pub fn drive_interactions(world: &mut ecs::World, gpu: &mut wgpu::Gpu, dolls: &L
         }
     }
     posed
+}
+
+/// Holds ragdoll `e` to its animation at `time`: its hips where the animation has them (`origin` the scene's place), and each bone `held` of the animation's, where `holding` says it is.
+fn hold_to_animation(simulation: &mut Simulation, e: ecs::Entity, time: f32, places: &List<Transform>, origin: Transform, held: &List<Transform>, holding: &List<bool>) {
+    simulation.seek_animation(e, time)
+    let hip = simulation.hips_of(e) else return
+    let place = places.get(hip) else return
+    simulation.hold_hips(e, origin * *place)
+    let mut again: List<Transform> = List::with_capacity(held.len)
+    for t in held { again.push(t) }
+    let mut on: List<bool> = List::with_capacity(holding.len)
+    for b in holding { on.push(b) }
+    simulation.hold_bones(e, again, on)
 }

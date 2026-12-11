@@ -19,12 +19,6 @@ use tria
 /// How fast the camera flies, in metres a second.
 @const SPEED: f32 = 4.0
 
-/// How fast, in metres a second, P shoves a ragdoll's whole body: more than its ankles alone hold, so it steps.
-@const SHOVE: f32 = 0.6
-
-/// Where the sun is from at noon: high in the south-east. `Atmosphere` turns it with the hour.
-@const TOWARDS_SUN: Vec3 = vec3(0.3, 1.0, 0.15)
-
 /// Which way the figure faces: turned this far about the way up from the way he is modelled, which is along +x.
 @const FACING: f32 = 3.1415927
 
@@ -81,9 +75,10 @@ fn main() {
         println("no level.gltf: run `cargo run -p som-testlevel -- example/level`")
         return
     }
-    let mut window = sdl::Window::open("test level", 1280, 720)
-    let mut gpu = wgpu::Gpu::open(&window)
-    gpu.set_owner(string::from("level"))
+    let mut game = Game::open("test level", 1280, 720)
+    game.cx.gpu.set_owner(string::from("level"))
+    game.status = string::from("drag the ragdoll with the left mouse, P to push it, H to hang it up, G for zero gravity")
+    game.screenshot_file = string::from("level.png")
     // The level, read once: as solid, for what falls on it, its triangles in a physics world that the ragdolls are in too, and then drawn.
     let read = model::Model::load(path) else e => {
         println("couldn't load the level: {e}")
@@ -92,15 +87,13 @@ fn main() {
     let mut sim = Simulation::new()
     let (points, corners) = read.solid()
     sim.add_level(&points, &corners)
-    let model = scene::Model::of(&mut gpu, read, &[])
+    let model = scene::Model::of(&mut game.cx.gpu, read, &[])
     println("level: {model.triangles} triangles in {model.parts} parts")
     // What the air is fitted to, which the model's place in the world doesn't need to be at hand for.
-    let focus_low = model.focus_low
-    let focus_high = model.focus_high
 
     // Everything in the level is an entity of one world: the geometry, the sky, the camera, and the figures under a group of their own. The F1
     // screen's Scene panel shows them as a tree, and what each has as components, which it can change.
-    let mut world = ecs::World::new()
+    let world = &mut game.world
     let level = world.spawn()
     world.add(level, ecs::Name::of("Level"))
     world.add(level, Transform::identity())
@@ -128,7 +121,7 @@ fn main() {
         // An XPS figure is dressed already: no shirt over its clothes.
         let shirt = if kilos > 0.0 && !xps { shirt_of(&read, &joints) } else { none }
         let body = if kilos > 0.0 { wearer_of(&read) } else { none }
-        let made = scene::Character::of(&mut gpu, read) else e => { println("couldn't load {name}: {e}"); continue }
+        let made = scene::Character::of(&mut game.cx.gpu, read) else e => { println("couldn't load {name}: {e}"); continue }
         println("{name}: {made.triangles} triangles, {made.skeleton.count} joints, {made.clips.len} clips")
         let person = world.spawn()
         world.add(person, ecs::Name::of(name))
@@ -169,7 +162,7 @@ fn main() {
         persons.push(person)
     }
     // The animations of The Sims, if they are here: the first two figures are the people of an interaction, played where its entity is, between them.
-    let scene = sims_scene(&mut world, vec3(-3.75, 0.0, 0.8), FACING)
+    let scene = sims_scene(world, vec3(-3.75, 0.0, 0.8), FACING)
     if scene {
         for k in 0..2 {
             let person = persons.get(k) else break
@@ -184,15 +177,14 @@ fn main() {
     world.add(clothes, ecs::Name::of("Clothes"))
     world.add(clothes, Wardrobe::new())
 
-    let mut frame = realtime::Frame::new(&mut gpu)
-    let mut passes = renderer::passes(&mut gpu)
-    let mut air = Atmosphere::new(&mut gpu)
-    air.hour = 10.0
-    air.haze = 0.05
-    air.read_env()
-    let sky_entity = world.spawn()
-    world.add(sky_entity, ecs::Name::of("Atmosphere"))
-    world.add(sky_entity, air)
+    // The air is the game's own: its card on the F1 screen has the sky, the time of day, the haze, the light shafts and the clouds. Here it is ten in the morning, and a little hazy.
+    let sky_entity = world.first<Atmosphere>() else return
+    {
+        let air = world.get_mut<Atmosphere>(sky_entity) else return
+        air.hour = 10.0
+        air.haze = 0.05
+        air.read_env()
+    }
 
     // From the flat floor before the features, up, looking along the lanes at them.
     let view: string? = io::get_env("SOM_VIEW")
@@ -217,300 +209,20 @@ fn main() {
         }
     }
 
-    // The debug screen: CUI over the window, the picture in its viewport, and what a pass made, looked at.
-    gpu.set_owner(string::from("interface"))
-    let mut ui = cui::Ui::themed(&mut window, CuiThemeMode::Dark)
-    let mut dev = Dev::new(&gpu)
-    dev.with_scene()
-    dev.read_env()
     // `SOM_SELECT=Man` starts with that entity picked in the Scene panel, for a picture of its components.
     let select: string? = io::get_env("SOM_SELECT")
     if select {
         for e in world.with<ecs::Name>() {
             let name = world.get<ecs::Name>(e) else continue
-            if name.text == select { dev.selected = e }
+            if name.text == select { game.dev.selected = e }
         }
     }
-    compact(&mut ui)
-    let shadow_image = ui.image_of(frame.shadow_picture())
-    let mut viewer = debug::Viewer::new(&mut gpu)
-    let mut viewer_image: usize = ui.image_of(viewer.target.colour)
-    let mut viewer_texture = viewer.target.colour.id
-
-    let shot: string? = io::get_env("SOM_SHOT")
-    if shot && !io::get_env("SOM_UI") { dev.shown = false }
-    let frames_text: string? = io::get_env("SOM_FRAMES")
-    let mut shot_after: u32 = 60
-    if frames_text {
-        let n: u32? = u32::parse(frames_text)
-        if n { shot_after = n }
-    }
-    let mut shown: u32 = 0
-    let mut ms: f32 = 0.0
-    let mut mouse_was_down = false
-    let mut ragdolls_seen: u64 = 0
-    let mut castings_seen: u64 = 0
-    let fly_camera = camera
-
-    while window.frame() {
-        gpu.frame(&window)
-        let typing = dev.shown && cui_wants_keyboard(ui.ctx)
-        if !typing && window.pressed(sdl::Key::F1) { dev.shown = !dev.shown }
-        let seconds = window.frame_time()
-        let mut flying = false
-        let mut looking = fly_camera
-        {
-            let eye = world.get_mut<Eye>(camera_entity) else return
-            eye.fly.update(&mut window, seconds, !typing)
-            flying = eye.fly.flying
-            looking = eye.fly.camera
-        }
-        // The mouse steers the camera while flying, so the UI gets no input then.
-        if flying { window.events = List::empty() }
-        ms = ms + (window.frame_time() * 1000.0 - ms) * 0.1
-
-        // The picture is drawn in the viewport, where it was in the last layout, or over the whole window with the screen hidden.
-        let area = dev.area(&ui, &gpu)
-        if dev.shown { gpu.draw_in(area[0], area[1], area[2], area[3]) } else { gpu.draw_in_window() }
-
-        let mut sky = frame.sky
-        {
-            let air = world.get_mut<Atmosphere>(sky_entity) else return
-            air.update_over(&mut gpu, TOWARDS_SUN, focus_low, focus_high)
-            sky = air.sky()
-        }
-        // A figure whose model was picked in Properties is made that model, before anything is done with what it was.
-        drive_castings(&mut world, &mut gpu, &mut castings_seen)
-        // A ragdoll's component is what the Properties panel shows and edits: what it says goes to the simulation when it was changed (and the first time), and what the simulation knows of the ragdoll goes back into it.
-        // H hangs each ragdoll up by its neck where it was put, or lets it go: to try it out on its feet, push it and pull it about, without it falling (the "hang" box in Properties).
-        if !typing && window.pressed(sdl::Key::H) {
-            for e in world.with<Ragdoll>() {
-                let r = world.get_mut<Ragdoll>(e) else continue
-                r.hang = !r.hang
-            }
-        }
-        for e in world.changed<Ragdoll>(ragdolls_seen) {
-            let mut tension = 1.0
-            let mut tolerance = 0.2
-            let mut build = human::Build::man(40.0)
-            let mut reflexes = true
-            let mut balance = true
-            let mut hang = false
-            let mut animation: f32 = 0.0
-            let mut dual = true
-            let mut height: f32 = 0.0
-            let mut proportions: f32 = 0.0
-            {
-                let r = world.get<Ragdoll>(e) else continue
-                height = r.height
-                proportions = r.proportions
-                tension = r.tension
-                tolerance = r.tolerance
-                build = r.build()
-                reflexes = r.reflexes
-                balance = r.balance
-                hang = r.hang
-                animation = r.animation
-                dual = r.dual_skinning
-            }
-            {
-                let actor = world.get_mut<Actor>(e) else continue
-                actor.character.dual = dual
-            }
-            let mut stretched: anim::Skeleton? = none
-            {
-                let simulation = world.get_mut<Simulation>(physics) else return
-                simulation.settle(e, tension, tolerance, &build)
-                simulation.set_layer_weight(e, string::from("fall"), if reflexes { 1.0 } else { 0.0 })
-                simulation.set_layer_weight(e, string::from("balance"), if balance { 1.0 } else { 0.0 })
-                simulation.hang(e, hang)
-                simulation.set_layer_weight(e, string::from("animation"), animation)
-                // A height or proportions given: the person made that tall, and the skin with it.
-                stretched = simulation.resize(e, height, proportions)
-            }
-            if stretched {
-                let actor = world.get_mut<Actor>(e) else continue
-                actor.character.stretch(&stretched)
-            }
-            // What it wears was cut for the size it was: asking for the garment counts as changing it, and its cloth is made again, on the body as it is.
-            if stretched {
-                for g in world.children(e) {
-                    if world.has<Garment>(g) { let refit = world.get_mut<Garment>(g) }
-                }
-            }
-        }
-        // A figure's parts shown or hidden in Properties (a coat taken off) make its ragdoll again, fitted to the ones that are shown.
-        for e in world.with<Actor>() {
-            let mut shown: List<bool> = List::empty()
-            {
-                let actor = world.get<Actor>(e) else continue
-                for i in 0..actor.character.parts { shown.push(actor.character.shows(i)) }
-            }
-            let simulation = world.get_mut<Simulation>(physics) else return
-            simulation.show_parts(e, &shown)
-        }
-        for e in world.with<Ragdoll>() {
-            let mut known: Report? = none
-            {
-                let simulation = world.get<Simulation>(physics) else return
-                known = simulation.report(e)
-            }
-            let mut modelled: f32? = none
-            {
-                let simulation = world.get<Simulation>(physics) else return
-                modelled = simulation.modelled_height(e)
-            }
-            let r = world.get_mut<Ragdoll>(e) else continue
-            // The height it has until one is given is how tall the model is.
-            if r.height <= 0.0 && modelled { r.height = modelled }
-            if known {
-                r.bones = known.bones
-                r.held = Share::share(&known.held)
-                r.root = known.root
-            }
-        }
-        // Its own writes above are not changes for next time.
-        ragdolls_seen = world.clock()
-        // The physics: G puts gravity on and off, then the bodies are stepped and each ragdoll is drawn by the pose they have.
-        let mut dolls: List<Shown> = List::empty()
-        let mut falling = true
-        {
-            let simulation = world.get_mut<Simulation>(physics) else return
-            if !typing && window.pressed(sdl::Key::G) { simulation.gravity = !simulation.gravity }
-            // P shoves each ragdoll away from where it is looked at from, as hard as moves it 0.6 metres a second: enough that it has to step.
-            if !typing && window.pressed(sdl::Key::P) { simulation.shove(looking.eye, SHOVE) }
-            // The left mouse takes hold of a bone of a ragdoll under it, in the picture, and pulls it about; letting go lets go.
-            let down = window.left_held() && !flying && dev.over_viewport(&ui, &window, &gpu)
-            let m = window.mouse()
-            let ray_of = (wide: i32, high: i32, x0: i32, y0: i32) => physics::Ray::new(looking.eye, looking.pixel_direction(m.x * gpu.width as f32 - x0 as f32, m.y * gpu.height as f32 - y0 as f32, wide as f32, high as f32), 100.0)
-            if down && !mouse_was_down { simulation.grab(ray_of(area[2], area[3], area[0], area[1])) }
-            if down && mouse_was_down { simulation.drag(ray_of(area[2], area[3], area[0], area[1])) }
-            if !window.left_held() { simulation.let_go() }
-            mouse_was_down = down
-            simulation.advance(seconds)
-            dolls = simulation.poses()
-            falling = simulation.gravity
-        }
-        // The figures of an interaction are posed by it, where it puts them: its clock, its clips, and how much they follow them.
-        let posed = drive_interactions(&mut world, &mut gpu, &dolls, seconds)
-        for shown in &dolls {
-            let mut by_interaction = false
-            for p in &posed { if p == shown.entity { by_interaction = true } }
-            if by_interaction { continue }
-            let actor = world.get_mut<Actor>(shown.entity) else continue
-            actor.character.show_pose(&mut gpu, &shown.pose)
-            // What the shadows are fitted to goes with it.
-            actor.character.extent_low = shown.centre - vec3(1.5, 1.5, 1.5)
-            actor.character.extent_high = shown.centre + vec3(1.5, 1.5, 1.5)
-        }
-        {
-            let mut wardrobe = world.take<Wardrobe>(clothes) else return
-            wardrobe.update(&mut world, &mut gpu, &dolls, seconds, vec3(0.0, if falling { -9.81 } else { 0.0 }, 0.0))
-            world.put(clothes, wardrobe)
-        }
-        // A camera riding on a body goes where it went, and the frame is drawn from there.
-        ride(&mut world, &dolls)
-        {
-            let eye = world.get<Eye>(camera_entity) else return
-            looking = eye.fly.camera
-        }
-        // What a ragdoll's component asks to be looked at, drawn over the picture: its colliders and its bones.
-        frame.inspect.gizmos.clear()
-        {
-            let wardrobe = world.get<Wardrobe>(clothes) else return
-            wardrobe.draw_contacts(&mut frame.inspect.gizmos)
-        }
-        for e in world.with<Ragdoll>() {
-            let mut colliders = false
-            let mut bones = false
-            {
-                let r = world.get<Ragdoll>(e) else continue
-                colliders = r.show_colliders
-                bones = r.show_bones
-            }
-            if !colliders && !bones { continue }
-            let simulation = world.get<Simulation>(physics) else return
-            simulation.draw(e, colliders, bones, &mut frame.inspect.gizmos)
-        }
-        // The figures: each a frame on in its walk, where its entity is, and drawn by the matrices of its joints.
-        frame.clear_characters()
-        for e in world.with<Actor>() {
-            let mut is_doll = false
-            for shown in &dolls { if shown.entity == e { is_doll = true } }
-            for p in &posed { if p == e { is_doll = true } }
-            if is_doll {
-                let actor = world.get_mut<Actor>(e) else continue
-                frame.show_character(&actor.character)
-                continue
-            }
-            let mut place = Transform::identity()
-            let at = world.get<Transform>(e)
-            if at { place = *at }
-            let actor = world.get_mut<Actor>(e) else continue
-            actor.character.place = place
-            actor.character.advance(&mut gpu, seconds)
-            frame.show_character(&actor.character)
-        }
-        let geometry = world.get<Level>(level) else return
-        frame.set_model(&geometry.model)
-        frame.sky = sky
-        frame.lights = lights(&sky, &geometry.model, true)
-        {
-            let eye = world.get<Eye>(camera_entity) else return
-            frame.camera = eye.fly.camera
-        }
-        frame.seconds = seconds
-        // Told again by the pass looked at, if it runs.
-        viewer.width = 0
-        passes.run_observed(&mut gpu, &mut frame, dev.watched, &mut viewer)
-        let rows = passes.report(&mut gpu, &frame)
-        let memory = gpu.memory()
-
-        let mut asked = Asked { screenshot: false, fly: false }
-        if dev.shown {
-            ui.set_zoom(dev.zoom)
-            ui.begin(&window)
-            if viewer.target.colour.id != viewer_texture {
-                cui_image_destroy(ui.ctx, viewer_image)
-                viewer_image = ui.image_of(viewer.target.colour)
-                viewer_texture = viewer.target.colour.id
-            }
-            let facts = Facts {
-                ms,
-                area,
-                model: (focus_triangles(&world, level), focus_parts(&world, level)),
-                realtime: true,
-                options: true,
-                flying,
-                drag_to_fly: false,
-                status: string::from("drag the ragdoll with the left mouse, P to push it, H to hang it up, G for zero gravity"),
-            }
-            asked = dev.begin(&mut ui, &facts)
-            dev.scene_panel(&mut ui, &mut world)
-            let air = world.get_mut<Atmosphere>(sky_entity) else return
-            dev.end(&mut ui, &mut frame, air, &mut viewer, viewer_image, shadow_image, &facts, &rows, &memory)
-            ui.end_over(&mut window, &mut gpu)
-        }
-        if asked.fly {
-            let eye = world.get_mut<Eye>(camera_entity) else return
-            eye.fly.toggle(&mut window)
-        }
-        if (!typing && window.pressed(sdl::Key::P)) || asked.screenshot { gpu.screenshot("level.png") }
-        shown += 1
-        if shot && shown == shot_after { gpu.screenshot(shot) }
-        if shot && shown >= shot_after + 3 { break }
-        gpu.present()
-    }
-}
-
-/// How many triangles the level entity's model has, for the status line.
-fn focus_triangles(world: &ecs::World, level: ecs::Entity) -> usize {
-    let l = world.get<Level>(level) else return 0
-    l.model.triangles
-}
-
-/// How many parts it has.
-fn focus_parts(world: &ecs::World, level: ecs::Entity) -> usize {
-    let l = world.get<Level>(level) else return 0
-    l.model.parts
+    // What happens in the level each frame: the camera is flown, a figure whose model was picked is remade, and the physics steps the ragdolls and what they wear.
+    let castings = world.spawn()
+    world.add(castings, ecs::Name::of("Castings"))
+    world.add(castings, Castings::new())
+    game.scripts.add<Eye>()
+    game.scripts.add<Castings>()
+    game.scripts.add<Simulation>()
+    game.run()
 }

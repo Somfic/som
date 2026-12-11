@@ -47,6 +47,9 @@ pub struct Context {
     pub input: Input,
     pub gpu: wgpu::Gpu,
     pub frame: realtime::Frame,
+    /// Where the picture is drawn in the window, in pixels: across, down, width and height; and whether the mouse is over it, not over the interface: what a click in the world is told by.
+    pub viewport: (i32, i32, i32, i32),
+    pub over_viewport: bool,
 }
 
 impl Context {
@@ -54,7 +57,7 @@ impl Context {
     pub fn new(gpu: wgpu::Gpu, fixed_delta: f32) -> Context {
         let mut gpu = gpu
         let frame = realtime::Frame::new(&mut gpu)
-        Context { time: Time::start(fixed_delta), input: Input::idle(), gpu, frame }
+        Context { time: Time::start(fixed_delta), input: Input::idle(), gpu, frame, viewport: (0, 0, 0, 0), over_viewport: false }
     }
 }
 

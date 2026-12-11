@@ -192,6 +192,9 @@ pub struct Simulation {
     owed: f32,
     /// The bone the mouse has hold of, if it has one.
     pub held: Held?,
+    /// The count of the world's clock the ragdolls' components were last looked at (`World::changed`), and whether the mouse was down in the viewport the frame before: what its `Behaviour` keeps between frames.
+    ragdolls_seen: u64,
+    mouse_was_down: bool,
 }
 
 impl Simulation {
@@ -199,7 +202,7 @@ impl Simulation {
     pub fn new() -> Simulation {
         let mut world = jolt::World::new()
         physics::World::set_gravity(&mut world, vec3(0.0, -EARTH, 0.0))
-        Simulation { world, dolls: List::empty(), gravity: true, weight: WEIGHT, applied: true, owed: 0.0, held: none }
+        Simulation { world, dolls: List::empty(), gravity: true, weight: WEIGHT, applied: true, owed: 0.0, held: none, ragdolls_seen: 0, mouse_was_down: false }
     }
 
     /// The level, solid: its triangles in the world (`Gltf::triangles`), which don't move.

@@ -19,7 +19,7 @@ use som::io
 /// How long a step of the physics is, in seconds: 60 to a second. Behaviours' `fixed_update` is called once for each.
 pub @const FIXED_STEP: f32 = 1.0 / 60.0
 
-/// The most time a frame is allowed to take in the world's time, in seconds: after a stall (a window dragged about) the steps aren't all made up at once.
+/// The most time a frame is allowed to take in the world's time, in seconds: after a stall (the first frame, a window dragged about) the time isn't all made up at once.
 @const LONGEST_FRAME: f32 = 0.25
 
 /// Where the sun is from at noon: high in the south-east. `Atmosphere` turns it with the hour.
@@ -91,10 +91,11 @@ impl Game {
         }
         // What the program makes from here on is its own again.
         cx.gpu.set_owner(string::from("program"))
-        Game {
+        let world = ecs::World::new()
+        let mut game = Game {
             window,
             cx,
-            world: ecs::World::new(),
+            world,
             scripts: Scripts::new(),
             dev,
             ui,
@@ -112,6 +113,16 @@ impl Game {
             shot_after,
             frames: 0,
         }
+        let air = game.make_air()
+        game
+    }
+
+    /// A new entity in the world that is the air, the sky and the sun's place in it, which the F1 screen's Atmosphere card changes. The game has one from the start; the level's `Atmosphere` is that one.
+    fn make_air(&mut self) -> ecs::Entity {
+        let air = self.world.spawn()
+        self.world.add(air, ecs::Name::of("Atmosphere"))
+        self.world.add(air, Atmosphere::new(&mut self.cx.gpu))
+        air
     }
 
     /// Runs the game until its window is closed (or Escape is pressed, or the picture `SOM_SHOT` asks for is saved).
@@ -128,12 +139,17 @@ impl Game {
         if !typing && self.window.pressed(sdl::Key::F1) { self.dev.shown = !self.dev.shown }
         let seconds = self.window.frame_time()
         self.cx.input = Input::read(&self.window, typing, self.grabbed)
-        self.cx.time.delta = seconds
-        self.cx.time.elapsed += seconds
+        // Where the picture is, and whether the mouse is over it, for what is picked in it; and the gizmos of this frame are the behaviours' to add.
+        self.cx.viewport = self.dev.area(&self.ui, &self.cx.gpu)
+        self.cx.over_viewport = self.dev.over_viewport(&self.ui, &self.window, &self.cx.gpu)
+        self.cx.frame.inspect.gizmos.clear()
+        // A frame that took long (the first, which has the loading in it; a window dragged about) is no longer than `LONGEST_FRAME` to what the behaviours step by: a physics world given a second at once lets what falls through what it falls on.
+        self.cx.time.delta = seconds.min(LONGEST_FRAME)
+        self.cx.time.elapsed += self.cx.time.delta
         self.ms = self.ms + (seconds * 1000.0 - self.ms) * 0.1
 
         // Fixed steps, as many as the time has in it, then the frame's own.
-        self.owed += seconds.min(LONGEST_FRAME)
+        self.owed += self.cx.time.delta
         while self.owed >= FIXED_STEP {
             self.scripts.step(&mut self.world, &mut self.cx)
             self.owed -= FIXED_STEP
@@ -163,7 +179,10 @@ impl Game {
         // The geometry, the camera and the air.
         let level = self.world.first<Level>()
         let eye = self.world.first<Eye>()
-        let air = self.world.first<Atmosphere>()
+        // The air: the world's own, or one made if a game took it away.
+        let found = self.world.first<Atmosphere>()
+        let mut air = ecs::Entity::nobody()
+        if found { air = found } else { air = self.make_air() }
         let mut focus_low = vec3(0.0, 0.0, 0.0)
         let mut focus_high = vec3(0.0, 0.0, 0.0)
         let mut triangles: usize = 0
@@ -176,7 +195,7 @@ impl Game {
             parts = l.model.parts
         }
         let mut sky = self.cx.frame.sky
-        if air {
+        {
             let a = self.world.get_mut<Atmosphere>(air) else return false
             a.update_over(&mut self.cx.gpu, TOWARDS_SUN, focus_low, focus_high)
             sky = a.sky()
@@ -235,13 +254,8 @@ impl Game {
             }
             asked = self.dev.begin(&mut self.ui, &facts)
             self.dev.scene_panel(&mut self.ui, &mut self.world)
-            let mut tweaked = Atmosphere::new(&mut self.cx.gpu)
-            if air {
-                let a = self.world.get_mut<Atmosphere>(air) else return false
-                self.dev.end(&mut self.ui, &mut self.cx.frame, a, &mut self.viewer, self.viewer_image, self.shadow_image, &facts, &rows, &memory)
-            } else {
-                self.dev.end(&mut self.ui, &mut self.cx.frame, &mut tweaked, &mut self.viewer, self.viewer_image, self.shadow_image, &facts, &rows, &memory)
-            }
+            let a = self.world.get_mut<Atmosphere>(air) else return false
+            self.dev.end(&mut self.ui, &mut self.cx.frame, a, &mut self.viewer, self.viewer_image, self.shadow_image, &facts, &rows, &memory)
             self.ui.end_over(&mut self.window, &mut self.cx.gpu)
         }
         if asked.fly && eye {
