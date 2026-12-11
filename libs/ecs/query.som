@@ -39,21 +39,13 @@ impl<T> Iterator for QueryMut<T> {
 
 impl World {
     /// The entities that have a component of type `T`, each with it to read, in the order they got it.
-    pub fn query<T: Inspect>(&self) -> Query<T> {
-        let id = mem::type_id<T>()
-        let storage = self.columns.get(&id) else return Query { column: none, index: 0 }
-        let column = storage as? &Column<T> else return Query { column: none, index: 0 }
-        Query { column, index: 0 }
-    }
+    pub fn query<T: Inspect>(&self) -> Query<T> = Query { column: self.column<T>(), index: 0 }
 
     /// The entities that have a component of type `T`, each with it to change, in the order they got it. Each one gone through counts as written (`changed`), as `get_mut` does.
     pub fn query_mut<T: Inspect>(&mut self) -> QueryMut<T> {
-        let id = mem::type_id<T>()
         self.clock += 1
         let stamp = self.clock
-        let storage = self.columns.get_mut(&id) else return QueryMut { column: none, index: 0, stamp }
-        let column = storage as? &mut Column<T> else return QueryMut { column: none, index: 0, stamp }
-        QueryMut { column, index: 0, stamp }
+        QueryMut { column: self.column_mut<T>(), index: 0, stamp }
     }
 }
 
@@ -102,29 +94,16 @@ impl<A, B> Iterator for QueryMutWith<A, B> {
 
 impl World {
     /// The entities that have a component of type `A` and one of type `B`, each with both to read, in the order they got the `A`.
-    pub fn query_both<A: Inspect, B: Inspect>(&self) -> QueryBoth<A, B> {
-        let id_a = mem::type_id<A>()
-        let id_b = mem::type_id<B>()
-        let storage_a = self.columns.get(&id_a) else return QueryBoth { a: none, b: none, index: 0 }
-        let storage_b = self.columns.get(&id_b) else return QueryBoth { a: none, b: none, index: 0 }
-        let a = storage_a as? &Column<A> else return QueryBoth { a: none, b: none, index: 0 }
-        let b = storage_b as? &Column<B> else return QueryBoth { a: none, b: none, index: 0 }
-        QueryBoth { a, b, index: 0 }
-    }
+    pub fn query_both<A: Inspect, B: Inspect>(&self) -> QueryBoth<A, B> = QueryBoth { a: self.column<A>(), b: self.column<B>(), index: 0 }
 
     /// The entities that have a component of type `A` and one of type `B`, each with its `A` to change and its `B` to read, in the order they got the `A`. Each `A` gone through counts as written (`changed`).
     pub fn query_mut_with<A: Inspect, B: Inspect>(&mut self) -> QueryMutWith<A, B> {
         @assert(mem::type_id<A>() != mem::type_id<B>(), "a query can't change a component and read it too")
-        let id_a = mem::type_id<A>()
-        let id_b = mem::type_id<B>()
         self.clock += 1
         let stamp = self.clock
-        // Two columns of the one map, which can't be borrowed from it at once: `B`'s is held by a pointer, which is fine as it isn't `A`'s.
-        let storage_b = self.columns.get(&id_b) else return QueryMutWith { a: none, b: none, index: 0, stamp }
-        let b = storage_b as? &Column<B> else return QueryMutWith { a: none, b: none, index: 0, stamp }
+        // Two columns of the one world, which can't be borrowed from it at once: `B`'s is held by a pointer, which is fine as it isn't `A`'s.
+        let b = self.column<B>() else return QueryMutWith { a: none, b: none, index: 0, stamp }
         let b = b as *Column<B>
-        let storage_a = self.columns.get_mut(&id_a) else return QueryMutWith { a: none, b: none, index: 0, stamp }
-        let a = storage_a as? &mut Column<A> else return QueryMutWith { a: none, b: none, index: 0, stamp }
-        QueryMutWith { a, b: b.at(0), index: 0, stamp }
+        QueryMutWith { a: self.column_mut<A>(), b: b.at(0), index: 0, stamp }
     }
 }

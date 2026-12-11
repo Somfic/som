@@ -970,3 +970,15 @@ fn a_query_to_change_counts_as_writing_what_it_goes_through() {
     for (e, p) in world.query_mut<Position>() {}
     assert(world.changed<Position>(seen).len == 1, "going through to change is")
 }
+
+@test
+fn the_kinds_find_each_column_as_they_grow() {
+    let mut kinds = Kinds::empty()
+    // Ids that share their low bits, so they're put after each other.
+    for i in 1..200 { kinds.add((i as u64) * 1024, i as usize) }
+    for i in 1..200 {
+        let found = kinds.find((i as u64) * 1024) else @fail("not found")
+        assert(found == i as usize, "its own column")
+    }
+    assert(kinds.find(7) == none, "one never added isn't found")
+}

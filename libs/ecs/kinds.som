@@ -1,0 +1,65 @@
+// Which column each component type has in a world, found by its `type_id`. A `type_id` is a hash already, so its low bits are where to look first: no hashing on each lookup, as a `Map` would.
+
+/// The number of each component type's column, by its `type_id`: open addressing, kept at most half full. A slot whose id is 0 is empty; a type whose `type_id` is 0 would never be found, which takes one
+/// type in 2^64.
+mod struct Kinds {
+    /// Each slot's `type_id`, or 0.
+    ids: List<u64>
+    /// Each slot's column.
+    columns: List<usize>
+    /// How many slots are taken.
+    count: usize
+}
+
+impl Kinds {
+    mod fn empty() -> Kinds = Kinds::with_slots(16)
+
+    /// `slots` empty slots, a power of two.
+    fn with_slots(slots: usize) -> Kinds {
+        let mut ids: List<u64> = List::with_capacity(slots)
+        let mut columns: List<usize> = List::with_capacity(slots)
+        for _ in 0..slots {
+            ids.push(0)
+            columns.push(0)
+        }
+        Kinds { ids, columns, count: 0 }
+    }
+
+    /// The column of the type whose `type_id` is `id`, if it has one.
+    mod fn find(&self, id: u64) -> usize? {
+        let mask = self.ids.len - 1
+        let mut at = (id as usize) & mask
+        loop {
+            let there = *self.ids.get(at)?
+            if there == id { return *self.columns.get(at)? }
+            if there == 0 { return none }
+            at = (at + 1) & mask
+        }
+    }
+
+    /// The type whose `type_id` is `id` has the column `column`. It has none yet.
+    mod fn add(&mut self, id: u64, column: usize) {
+        if (self.count + 1) * 2 > self.ids.len {
+            let mut bigger = Kinds::with_slots(self.ids.len * 2)
+            for i in 0..self.ids.len {
+                let there = *(self.ids.get(i) else continue)
+                let at = *(self.columns.get(i) else continue)
+                if there != 0 { bigger.add(there, at) }
+            }
+            *self = bigger
+        }
+        let mask = self.ids.len - 1
+        let mut at = (id as usize) & mask
+        loop {
+            let there = self.ids.get_mut(at) else return
+            if *there == 0 {
+                *there = id
+                let slot = self.columns.get_mut(at) else return
+                *slot = column
+                self.count += 1
+                return
+            }
+            at = (at + 1) & mask
+        }
+    }
+}
