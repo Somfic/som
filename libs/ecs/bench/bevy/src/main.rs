@@ -72,9 +72,14 @@ fn movers_one_by_one() -> World {
 }
 
 fn movers() -> World {
+    movers_and_ids().0
+}
+
+/// The movers, and their ids: not `query::<Entity>()`, which gives bevy's own entities too.
+fn movers_and_ids() -> (World, Vec<Entity>) {
     let mut world = World::new();
-    world.spawn_batch((0..COUNT).map(|_| mover()));
-    world
+    let ids = world.spawn_batch((0..COUNT).map(|_| mover())).collect();
+    (world, ids)
 }
 
 fn simple_insert() {
@@ -131,8 +136,7 @@ fn add_remove() {
 }
 
 fn get() {
-    let mut world = movers();
-    let entities: Vec<Entity> = world.query::<Entity>().iter(&world).collect();
+    let (world, entities) = movers_and_ids();
     let mut sum = 0.0f32;
     let took = best(|| {
         for &e in &entities {
@@ -144,6 +148,83 @@ fn get() {
     report(&format!("get ({sum})"), took, COUNT);
 }
 
+fn query_read() {
+    let mut world = movers();
+    let mut query = world.query::<&Position>();
+    let mut sum = 0.0f32;
+    let took = best(|| { for position in query.iter(&world) { sum += position.0[0]; } });
+    report(&format!("query_read ({sum})"), took, COUNT);
+}
+
+fn query_write() {
+    let mut world = movers();
+    let mut query = world.query::<&mut Position>();
+    let took = best(|| { for mut position in query.iter_mut(&mut world) { position.0[0] += 1.0; } });
+    report("query_write", took, COUNT);
+}
+
+fn query_both() {
+    let mut world = movers();
+    let mut query = world.query::<(&Position, &Velocity)>();
+    let mut sum = 0.0f32;
+    let took = best(|| {
+        for (position, velocity) in query.iter(&world) { sum += position.0[0] * velocity.0[0]; }
+    });
+    report(&format!("query_both ({sum})"), took, COUNT);
+}
+
+/// Every other entity has a `Velocity` too: two archetypes, and the query goes through one.
+fn query_half() {
+    let mut world = World::new();
+    for i in 0..COUNT {
+        let mut e = world.spawn(Position([1.0, 0.0, 0.0]));
+        if i % 2 == 0 { e.insert(Velocity([1.0, 0.0, 0.0])); }
+    }
+    let mut query = world.query::<(&mut Position, &Velocity)>();
+    let took = best(|| {
+        for (mut position, velocity) in query.iter_mut(&mut world) {
+            for i in 0..3 { position.0[i] += velocity.0[i]; }
+        }
+    });
+    report("query_half", took, COUNT);
+}
+
+/// One in a hundred positions written, then the entities whose position changed since asked for.
+fn changed() {
+    let (mut world, entities) = movers_and_ids();
+    let mut query = world.query_filtered::<Entity, Changed<Position>>();
+    let mut found = 0;
+    let took = (0..RUNS)
+        .map(|_| {
+            world.clear_trackers();
+            for i in 0..COUNT / 100 {
+                if let Some(mut p) = world.get_mut::<Position>(entities[i * 100]) { p.0[0] += 1.0; }
+            }
+            let start = Instant::now();
+            found = query.iter(&world).count();
+            start.elapsed().as_nanos() as u64
+        })
+        .min()
+        .unwrap();
+    report(&format!("changed ({found})"), took, COUNT);
+}
+
+fn despawn() {
+    let mut left = 0;
+    let took = (0..RUNS)
+        .map(|_| {
+            let (mut world, entities) = movers_and_ids();
+            let start = Instant::now();
+            for &e in &entities { world.despawn(e); }
+            let took = start.elapsed().as_nanos() as u64;
+            left = world.query::<&Position>().iter(&world).count();
+            took
+        })
+        .min()
+        .unwrap();
+    report(&format!("despawn ({left} left)"), took, COUNT);
+}
+
 fn main() {
     println!("bevy_ecs bench, {COUNT} entities, fastest of {RUNS}");
     simple_insert();
@@ -151,4 +232,10 @@ fn main() {
     fragmented_iter();
     add_remove();
     get();
+    query_read();
+    query_write();
+    query_both();
+    query_half();
+    changed();
+    despawn();
 }

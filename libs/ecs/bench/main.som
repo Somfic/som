@@ -300,6 +300,160 @@ fn plain_get() {
     report("  plain ({sum})", best)
 }
 
+// The kinds of query a system makes, and what's done around them.
+
+fn query_read() {
+    let world = movers()
+    let movers = plain_movers()
+    let mut best = u64::MAX
+    let mut plain_best = u64::MAX
+    let mut sum: f32 = 0.0
+    for _ in 0..RUNS {
+        let start = now()
+        for (e, p) in world.query<Position>() { sum += p.value.x }
+        let took = now() - start
+        if took < best { best = took }
+        let start = now()
+        for m in &movers { sum += m.position.value.x }
+        let took = now() - start
+        if took < plain_best { plain_best = took }
+    }
+    report("query_read ({sum})", best)
+    report("  plain", plain_best)
+}
+
+fn query_write() {
+    let mut world = movers()
+    let mut movers = plain_movers()
+    let mut best = u64::MAX
+    let mut plain_best = u64::MAX
+    for _ in 0..RUNS {
+        let start = now()
+        for (e, p) in world.query_mut<Position>() { p.value.x += 1.0 }
+        let took = now() - start
+        if took < best { best = took }
+        let start = now()
+        for m in &mut movers { m.position.value.x += 1.0 }
+        let took = now() - start
+        if took < plain_best { plain_best = took }
+    }
+    report("query_write", best)
+    report("  plain", plain_best)
+}
+
+fn query_both() {
+    let world = movers()
+    let movers = plain_movers()
+    let mut best = u64::MAX
+    let mut plain_best = u64::MAX
+    let mut sum: f32 = 0.0
+    for _ in 0..RUNS {
+        let start = now()
+        for (e, p, v) in world.query_both<Position, Velocity>() { sum += p.value.x * v.value.x }
+        let took = now() - start
+        if took < best { best = took }
+        let start = now()
+        for m in &movers { sum += m.position.value.x * m.velocity.value.x }
+        let took = now() - start
+        if took < plain_best { plain_best = took }
+    }
+    report("query_both ({sum})", best)
+    report("  plain", plain_best)
+}
+
+/// A thing with a place, and a speed half of the time.
+@Copy
+struct Drifter {
+    position: Position,
+    velocity: Velocity?,
+}
+
+/// `COUNT` entities with a place, every other one with a speed too: the query skips those without.
+fn query_half() {
+    let mut world = ecs::World::new()
+    let mut drifters: List<Drifter> = List::empty()
+    for i in 0..COUNT {
+        let e = world.spawn()
+        world.add(e, Position { value: vec3(1.0, 0.0, 0.0) })
+        let moves = i % 2 == 0
+        if moves { world.add(e, Velocity { value: vec3(1.0, 0.0, 0.0) }) }
+        drifters.push(Drifter {
+            position: Position { value: vec3(1.0, 0.0, 0.0) },
+            velocity: if moves { Velocity { value: vec3(1.0, 0.0, 0.0) } } else { none },
+        })
+    }
+    let mut best = u64::MAX
+    let mut plain_best = u64::MAX
+    for _ in 0..RUNS {
+        let start = now()
+        for (e, p, v) in world.query_mut_with<Position, Velocity>() { p.value += v.value }
+        let took = now() - start
+        if took < best { best = took }
+        let start = now()
+        for d in &mut drifters {
+            let v = d.velocity else continue
+            d.position.value += v.value
+        }
+        let took = now() - start
+        if took < plain_best { plain_best = took }
+    }
+    report("query_half", best)
+    report("  plain", plain_best)
+}
+
+/// `simple_iter` the way it was before queries: the entities with a speed, then each one's speed and place by the entity.
+fn with_get() {
+    let mut world = movers()
+    let mut best = u64::MAX
+    for _ in 0..RUNS {
+        let start = now()
+        for e in world.with<Velocity>() {
+            let velocity = *(world.get<Velocity>(e) else continue)
+            let position = world.get_mut<Position>(e) else continue
+            position.value += velocity.value
+        }
+        let took = now() - start
+        if took < best { best = took }
+    }
+    report("with_get", best)
+}
+
+/// One in a hundred places written, then the entities whose place changed since asked for, as a system that only does work for what changed does.
+fn changed() {
+    let mut world = movers()
+    let entities = world.all()
+    let mut best = u64::MAX
+    let mut found: usize = 0
+    for _ in 0..RUNS {
+        let since = world.clock()
+        for i in 0..COUNT / 100 {
+            let e = *(entities.get(i * 100) else continue)
+            let p = world.get_mut<Position>(e) else continue
+            p.value.x += 1.0
+        }
+        let start = now()
+        found = world.changed<Position>(since).len
+        let took = now() - start
+        if took < best { best = took }
+    }
+    report("changed ({found})", best)
+}
+
+fn despawn() {
+    let mut best = u64::MAX
+    let mut left: usize = 0
+    for _ in 0..RUNS {
+        let mut world = movers()
+        let entities = world.all()
+        let start = now()
+        for e in &entities { world.despawn(e) }
+        let took = now() - start
+        left = world.count
+        if took < best { best = took }
+    }
+    report("despawn ({left} left)", best)
+}
+
 fn main() {
     println("ecs bench, {COUNT} entities, fastest of {RUNS}; each with the same done without an ecs below it")
     simple_insert()
@@ -312,4 +466,11 @@ fn main() {
     plain_add_remove()
     get()
     plain_get()
+    query_read()
+    query_write()
+    query_both()
+    query_half()
+    with_get()
+    changed()
+    despawn()
 }
