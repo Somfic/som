@@ -1229,23 +1229,23 @@ struct Tally {
 }
 
 impl Behaviour for Counting {
-    fn start(&mut self, me: ecs::Entity, world: &mut ecs::World, time: &Time) {
+    fn start(&mut self, me: ecs::Entity, world: &mut ecs::World, cx: &mut Context) {
         self.started += 1
         // Started before it is first updated.
         assert(self.updated == 0, "started after an update")
     }
 
-    fn update(&mut self, me: ecs::Entity, world: &mut ecs::World, time: &Time) {
+    fn update(&mut self, me: ecs::Entity, world: &mut ecs::World, cx: &mut Context) {
         self.updated += 1
         let tally = world.get_mut<Tally>(me) else return
         tally.total += 1
     }
 
-    fn fixed_update(&mut self, me: ecs::Entity, world: &mut ecs::World, time: &Time) {
+    fn fixed_update(&mut self, me: ecs::Entity, world: &mut ecs::World, cx: &mut Context) {
         self.stepped += 1
     }
 
-    fn late_update(&mut self, me: ecs::Entity, world: &mut ecs::World, time: &Time) {
+    fn late_update(&mut self, me: ecs::Entity, world: &mut ecs::World, cx: &mut Context) {
         self.late += 1
         self.updated_at_late = self.updated
     }
@@ -1258,7 +1258,7 @@ struct Spawner {
 }
 
 impl Behaviour for Spawner {
-    fn update(&mut self, me: ecs::Entity, world: &mut ecs::World, time: &Time) {
+    fn update(&mut self, me: ecs::Entity, world: &mut ecs::World, cx: &mut Context) {
         if self.done { return }
         self.done = true
         let e = world.spawn()
@@ -1276,8 +1276,8 @@ fn a_behaviour_is_started_once_and_updated_each_frame() {
     let e = world.spawn()
     world.add(e, counting())
     world.add(e, Tally { total: 0 })
-    let time = Time::start(1.0 / 60.0)
-    for _ in 0..3 { scripts.frame(&mut world, &time) }
+    let mut cx = Context { time: Time::start(1.0 / 60.0), input: Input::idle(), gpu: wgpu::Gpu::headless() }
+    for _ in 0..3 { scripts.frame(&mut world, &mut cx) }
     let c = world.get<Counting>(e) else @fail("lost its component")
     assert(c.started == 1, "started {c.started} times")
     assert(c.updated == 3, "updated {c.updated} times")
@@ -1293,9 +1293,9 @@ fn a_physics_step_calls_fixed_update_and_not_update() {
     scripts.add<Counting>()
     let e = world.spawn()
     world.add(e, counting())
-    let time = Time::start(1.0 / 60.0)
-    scripts.step(&mut world, &time)
-    scripts.step(&mut world, &time)
+    let mut cx = Context { time: Time::start(1.0 / 60.0), input: Input::idle(), gpu: wgpu::Gpu::headless() }
+    scripts.step(&mut world, &mut cx)
+    scripts.step(&mut world, &mut cx)
     let c = world.get<Counting>(e) else @fail("lost its component")
     assert(c.stepped == 2 && c.updated == 0 && c.started == 0, "stepped {c.stepped}, updated {c.updated}, started {c.started}")
 }
@@ -1308,13 +1308,13 @@ fn a_behaviour_added_during_a_frame_is_started_the_next_and_the_world_keeps_ever
     scripts.add<Counting>()
     let e = world.spawn()
     world.add(e, Spawner { done: false })
-    let time = Time::start(1.0 / 60.0)
-    scripts.frame(&mut world, &time)
+    let mut cx = Context { time: Time::start(1.0 / 60.0), input: Input::idle(), gpu: wgpu::Gpu::headless() }
+    scripts.frame(&mut world, &mut cx)
     // The spawner ran first, so what it spawned is there for the next kind in the same frame, started and updated.
     let made = world.first<Counting>() else @fail("nothing spawned")
     let c = world.get<Counting>(made) else @fail("lost it")
     assert(c.started == 1 && c.updated == 1, "started {c.started}, updated {c.updated}")
-    scripts.frame(&mut world, &time)
+    scripts.frame(&mut world, &mut cx)
     let c = world.get<Counting>(made) else @fail("lost it")
     assert(c.started == 1 && c.updated == 2, "started {c.started} again, updated {c.updated}")
     assert(world.has<Spawner>(e), "the spawner is still there")
@@ -1329,11 +1329,53 @@ fn a_despawned_entity_is_no_longer_called() {
     let b = world.spawn()
     world.add(a, counting())
     world.add(b, counting())
-    let time = Time::start(1.0 / 60.0)
-    scripts.frame(&mut world, &time)
+    let mut cx = Context { time: Time::start(1.0 / 60.0), input: Input::idle(), gpu: wgpu::Gpu::headless() }
+    scripts.frame(&mut world, &mut cx)
     world.despawn(a)
-    scripts.frame(&mut world, &time)
+    scripts.frame(&mut world, &mut cx)
     assert(world.with<Counting>().len == 1, "one left")
     let c = world.get<Counting>(b) else @fail("lost it")
     assert(c.updated == 2, "updated {c.updated}")
+}
+
+/// Reads what it is given: the time passed, the key it waits for, and asks for the mouse.
+@Inspect
+struct Listening {
+    seconds: f32,
+    jumped: bool,
+    held: bool,
+}
+
+impl Behaviour for Listening {
+    fn update(&mut self, me: ecs::Entity, world: &mut ecs::World, cx: &mut Context) {
+        self.seconds += cx.time.delta
+        if cx.input.typed(sdl::Key::Space) { self.jumped = true }
+        self.held = cx.input.held(sdl::Key::W)
+        cx.input.grabbed = true
+    }
+}
+
+@test
+fn a_behaviour_is_given_the_time_the_input_and_can_ask_for_the_mouse() {
+    let mut world = ecs::World::new()
+    let mut scripts = Scripts::new()
+    scripts.add<Listening>()
+    let e = world.spawn()
+    world.add(e, Listening { seconds: 0.0, jumped: false, held: false })
+    let mut input = Input::idle()
+    input.press(sdl::Key::Space)
+    input.hold(sdl::Key::W)
+    let mut time = Time::start(1.0 / 60.0)
+    time.delta = 0.25
+    let mut cx = Context { time, input, gpu: wgpu::Gpu::headless() }
+    scripts.frame(&mut world, &mut cx)
+    scripts.frame(&mut world, &mut cx)
+    let l = world.get<Listening>(e) else @fail("lost it")
+    assert(near(l.seconds, 0.5) && l.jumped && l.held, "{l.seconds} {l.jumped} {l.held}")
+    assert(cx.input.grabbed, "it asked for the mouse")
+    // While a field is being typed in, the keys aren't the game's.
+    let mut typing = Input::idle()
+    typing.press(sdl::Key::Space)
+    typing.typing = true
+    assert(typing.pressed(sdl::Key::Space) && !typing.typed(sdl::Key::Space), "typed")
 }

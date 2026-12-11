@@ -74,7 +74,8 @@ use som::gpu;
 //! }
 //! ```
 
-@const KEYS: usize = 512;
+/// How many scancodes the window keeps: the length of `pressed_keys` and `held_keys`.
+pub @const KEYS: usize = 512;
 
 /// A key on the keyboard, where it is rather than what it says: SDL's scancode.
 pub enum Key {
@@ -376,6 +377,20 @@ impl Window {
         let keys = sdl_get_keyboard_state(&mut count) as *bool;
         let at = key as i32;
         at < count && *keys.at(at as usize)
+    }
+
+    /// Every key that was pressed since the frame before, by scancode (`Key as usize`).
+    pub fn pressed_keys(&self) -> [bool; KEYS] = self.pressed;
+
+    /// Every key that is held down, by scancode.
+    pub fn held_keys(&self) -> [bool; KEYS] {
+        let mut count: i32 = 0;
+        let keys = sdl_get_keyboard_state(&mut count) as *bool;
+        let mut held = [false; KEYS];
+        for at in 0..KEYS {
+            if (at as i32) < count { held[at] = *keys.at(at) }
+        }
+        held
     }
 
     /// How far the mouse moved since the frame before, in points: across, and down.
