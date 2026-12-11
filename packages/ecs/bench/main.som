@@ -454,6 +454,97 @@ fn despawn() {
     report("despawn ({left} left)", best)
 }
 
+// The same with the two components a query goes through grouped (`World::group`): the entities that have both kept at the front of both columns.
+
+/// `movers`, with places and speeds grouped.
+fn grouped_movers() -> ecs::World {
+    let mut world = ecs::World::new()
+    world.group<Position, Velocity>() else e => println("not grouped: {e}")
+    for _ in 0..COUNT {
+        let e = world.spawn()
+        world.add(e, Transform { value: vec4(1.0, 0.0, 0.0, 0.0) })
+        world.add(e, Position { value: vec3(1.0, 0.0, 0.0) })
+        world.add(e, Rotation { value: vec3(1.0, 0.0, 0.0) })
+        world.add(e, Velocity { value: vec3(1.0, 0.0, 0.0) })
+    }
+    world
+}
+
+fn grouped_insert() {
+    let mut best = u64::MAX
+    for _ in 0..RUNS {
+        let start = now()
+        let world = grouped_movers()
+        let took = now() - start
+        if took < best { best = took }
+    }
+    report("simple_insert (grouped)", best)
+}
+
+fn grouped_iter() {
+    let mut world = grouped_movers()
+    let mut best = u64::MAX
+    for _ in 0..RUNS {
+        let start = now()
+        for (e, position, velocity) in world.query_mut_with<Position, Velocity>() { position.value += velocity.value }
+        let took = now() - start
+        if took < best { best = took }
+    }
+    report("simple_iter (grouped)", best)
+}
+
+fn grouped_both() {
+    let world = grouped_movers()
+    let mut best = u64::MAX
+    let mut sum: f32 = 0.0
+    for _ in 0..RUNS {
+        let start = now()
+        for (e, p, v) in world.query_both<Position, Velocity>() { sum += p.value.x * v.value.x }
+        let took = now() - start
+        if took < best { best = took }
+    }
+    report("query_both (grouped) ({sum})", best)
+}
+
+fn grouped_half() {
+    let mut world = ecs::World::new()
+    world.group<Position, Velocity>() else e => println("not grouped: {e}")
+    for i in 0..COUNT {
+        let e = world.spawn()
+        world.add(e, Position { value: vec3(1.0, 0.0, 0.0) })
+        if i % 2 == 0 { world.add(e, Velocity { value: vec3(1.0, 0.0, 0.0) }) }
+    }
+    let mut best = u64::MAX
+    for _ in 0..RUNS {
+        let start = now()
+        for (e, p, v) in world.query_mut_with<Position, Velocity>() { p.value += v.value }
+        let took = now() - start
+        if took < best { best = took }
+    }
+    report("query_half (grouped)", best)
+}
+
+/// `add_remove`, with the `A` every entity has and the `B` given and taken away grouped: each add and each taking away moves the entity into the group and out.
+fn grouped_add_remove() {
+    let mut world = ecs::World::new()
+    world.group<A, B>() else e => println("not grouped: {e}")
+    let mut entities: List<ecs::Entity> = List::with_capacity(COUNT)
+    for _ in 0..COUNT {
+        let e = world.spawn()
+        world.add(e, A { value: 0.0 })
+        entities.push(e)
+    }
+    let mut best = u64::MAX
+    for _ in 0..RUNS {
+        let start = now()
+        for e in &entities { world.add(e, B { value: 0.0 }) }
+        for e in &entities { let gone = world.remove<B>(e) }
+        let took = now() - start
+        if took < best { best = took }
+    }
+    report("add_remove (grouped)", best)
+}
+
 fn main() {
     println("ecs bench, {COUNT} entities, fastest of {RUNS}; each with the same done without an ecs below it")
     simple_insert()
@@ -473,4 +564,9 @@ fn main() {
     with_get()
     changed()
     despawn()
+    grouped_insert()
+    grouped_iter()
+    grouped_both()
+    grouped_half()
+    grouped_add_remove()
 }
