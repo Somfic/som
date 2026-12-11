@@ -117,9 +117,11 @@ impl Checker<'_> {
                     self.moves_in(bound, true);
                 }
             }
-            // A trait's operator borrows both sides: `a == b` is `eq(&a, &b)`.
+            // A trait's operator borrows both sides: `a == b` is `eq(&a, &b)`. Comparing with
+            // `none` only looks at whether there's a value.
             Expr::Binary { lhs, rhs, .. } => {
-                let by_value = !self.records.trait_ops.contains_key(&id);
+                let with_none = [*lhs, *rhs].iter().any(|&e| matches!(self.ast.exprs[e], Expr::None));
+                let by_value = !self.records.trait_ops.contains_key(&id) && !with_none;
                 self.moves_in(*lhs, by_value);
                 self.moves_in(*rhs, by_value);
             }
@@ -165,7 +167,7 @@ impl Checker<'_> {
                 then,
                 otherwise,
             } => {
-                self.moves_in(*condition, true);
+                self.moves_in_condition(*condition);
                 self.moves_in(*then, by_value);
                 self.moves_in(*otherwise, by_value);
             }
@@ -212,7 +214,7 @@ impl Checker<'_> {
             }
             Stmt::Loop { body } => body.iter().for_each(|&s| self.moves_in_stmt(s)),
             Stmt::While { condition, body } => {
-                self.moves_in(*condition, true);
+                self.moves_in_condition(*condition);
                 body.iter().for_each(|&s| self.moves_in_stmt(s));
             }
             Stmt::For { iterable, body, .. } => {
@@ -240,7 +242,7 @@ impl Checker<'_> {
                 then,
                 otherwise,
             } => {
-                self.moves_in(*condition, true);
+                self.moves_in_condition(*condition);
                 then.iter().for_each(|&s| self.moves_in_stmt(s));
                 otherwise
                     .iter()
@@ -248,6 +250,13 @@ impl Checker<'_> {
                     .for_each(|&s| self.moves_in_stmt(s));
             }
         }
+    }
+
+    /// An `if`'s or a `while`'s condition: a `bool`, which copies, or an optional, which is only
+    /// asked whether it has a value, `if .grouped { … }`. Neither is taken.
+    fn moves_in_condition(&mut self, condition: Id<Expr>) {
+        let tested = self.is_optional(condition);
+        self.moves_in(condition, !tested);
     }
 
     fn behind_reference(&self, id: Id<Expr>) -> bool {
