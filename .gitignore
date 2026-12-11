@@ -36,3 +36,5 @@ coverage-html/
 # Where they were built before moving into `libs/<name>/libs/<c>`
 /libs/cui/build/
 /libs/image/build/
+# `example/tps/download.sh` puts what it uses of Godot's Third Person Shooter demo here, not in the repo
+/example/tps/tps-demo/

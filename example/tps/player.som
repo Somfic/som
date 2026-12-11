@@ -1,0 +1,177 @@
+// The player of the third person shooter: a robot that walks about the level by mouse and keys, and the camera that follows it. It is the game's own, and not the engine's: what
+// the keys do and how the camera sits are what this game is. Godot's demo (`player/player.gd`, `player_input.gd`) is what it is made to do the same as, so the two can be compared:
+// the walk is a velocity along the ground that eases to the keys (`MOTION_EASE`), the robot turns to where it goes (`TURN_EASE`) and jumps at 5 metres a second, and the camera is
+// 2.4 metres behind a point 1.6 metres up, tipped 20 degrees down, that the mouse turns (0.001 of a radian a point; up to 89.9 degrees up and 70 down).
+//
+// The yaw and the facing are angles as `Fly`'s are: 0 looks along +x, and the way it turns up is towards +z. The robot's model looks along +z.
+
+/// How fast the camera turns with the mouse, in radians a point.
+@const LOOK: f32 = 0.001
+
+/// How far the camera can look up and down, in radians: 89.9 degrees up and 70 down.
+@const LOOK_UP: f32 = 1.5690
+@const LOOK_DOWN: f32 = 1.2217
+
+/// How the camera sits: a pivot this high over the player's feet, the camera this far back from it along a line tipped this much (20 degrees) down, in metres and radians.
+@const PIVOT_HEIGHT: f32 = 1.6
+mod @const ARM_LENGTH: f32 = 2.4
+mod @const ARM_TILT: f32 = 0.34906584
+
+/// How far short of what is in the way the camera stops, in metres.
+@const ARM_MARGIN: f32 = 0.15
+
+/// How quickly what the keys ask for is taken up, and how quickly the robot turns to where it goes: the share of the way each second, as Godot's `delta * 10`.
+@const MOTION_EASE: f32 = 10.0
+@const TURN_EASE: f32 = 10.0
+
+/// How fast the robot goes with the keys held all the way, in metres a second: how far the root of its running animation travels in a cycle (3.317 of the model's units, 0.804 of a metre each, in 25 frames of 30
+/// a second), which is what Godot's demo goes by.
+@const WALK_SPEED: f32 = 3.2
+
+/// How far down it can fall before it is put back where it started, in metres.
+@const FALL_LIMIT: f32 = -40.0
+
+mod @const TAU: f32 = 6.2831855
+mod @const PI: f32 = 3.1415927
+
+/// Where `strafe` (right: 1, left: -1) and `ahead` (forward: 1, back: -1) go along the ground when the camera looks along `yaw`: a velocity of up to 1.
+mod fn along(yaw: f32, strafe: f32, ahead: f32) -> Vec3 {
+    let forward = vec3(yaw.cos(), 0.0, yaw.sin())
+    let right = vec3(-yaw.sin(), 0.0, yaw.cos())
+    let wanted = right * strafe + forward * ahead
+    if wanted.length > 1.0 { wanted.normalized } else { wanted }
+}
+
+/// `from`, an angle, `by` of the way to `to` (the shorter way round).
+mod fn turned_towards(from: f32, to: f32, by: f32) -> f32 {
+    let mut apart = to - from
+    while apart > PI { apart -= TAU }
+    while apart < -PI { apart += TAU }
+    from + apart * by.clamp(0.0, 1.0)
+}
+
+/// Where the camera is for a player whose pivot is at `pivot`, the mouse having turned it to look along `yaw` and tipped it `pitch` up (down if it is below 0), `arm` metres back. It looks at the pivot.
+mod fn camera_eye(pivot: Vec3, yaw: f32, pitch: f32, arm: f32) -> Vec3 {
+    let seen = pitch - ARM_TILT
+    let looking = vec3(seen.cos() * yaw.cos(), seen.sin(), seen.cos() * yaw.sin())
+    pivot - looking * arm
+}
+
+/// The player: what the character is in the world, and where the camera and the robot are turned.
+mod struct Player {
+    pub body: character::Character,
+    /// Where the mouse has the camera looking, along the ground and up (below 0: down).
+    pub yaw: f32,
+    pub pitch: f32,
+    /// Which way the robot faces, as `yaw` is.
+    pub facing: f32,
+    /// What the keys ask for, eased: across (right is 1) and ahead.
+    motion: Vec2,
+    /// Whether a jump was asked for since the last step of the physics.
+    jump: bool,
+    /// Whether the mouse is the camera's, which Tab changes.
+    captured: bool,
+    start: Vec3,
+    /// The animation that plays, by name, so it is only started again when another is wanted.
+    mod playing: string,
+}
+
+impl Player {
+    /// A player whose body is `body`, standing where it was made, looking along +x.
+    mod fn new(body: character::Character) -> Player {
+        let start = body.position
+        Player { body, yaw: 0.0, pitch: 0.0, facing: 0.0, motion: vec2(0.0, 0.0), jump: false, captured: true, start, playing: string::from("") }
+    }
+
+    /// The point the camera is turned about, at the player's head.
+    pub prop pivot: Vec3 = self.body.position + vec3(0.0, PIVOT_HEIGHT, 0.0);
+
+    /// The animation of what it is doing: the jump going up or coming down, running when it is asked to go, standing otherwise. (Godot's tree blends these by how fast it goes: `Idle` and `running_nogun`.)
+    mod fn animation(&self) -> string {
+        if !self.body.on_floor {
+            return if self.body.rising > 0.0 { string::from("jump_2_upwards-cycle") } else { string::from("jump_4_falling-cycle") }
+        }
+        if self.motion.length > 0.2 { string::from("running_nogun-cycle") } else { string::from("Idle-cycle") }
+    }
+}
+
+impl ecs::Inspect for Player {
+    fn icon() -> string = string::from("user");
+
+    fn inspect(&mut self, v: &mut any ecs::Visitor) {
+        let plain = ecs::Look::plain()
+        let p = self.body.position
+        v.label("position", "{p.x}, {p.y}, {p.z}", &plain)
+        v.label("on floor", if self.body.on_floor { "yes" } else { "no" }, &plain)
+        v.float("yaw", &mut self.yaw, &plain)
+        v.float("pitch", &mut self.pitch, &plain)
+        v.float("gravity", &mut self.body.gravity, &plain)
+        v.float("jump speed", &mut self.body.jump_speed, &plain)
+    }
+}
+
+impl Behaviour for Player {
+    /// The keys and the body, each step of the physics: what is asked for eases in, the robot turns towards where it goes, and the character goes.
+    fn fixed_update(&mut self, me: ecs::Entity, world: &mut ecs::World, cx: &mut Context) {
+        let dt = cx.time.fixed_delta
+        let mut strafe: f32 = 0.0
+        let mut ahead: f32 = 0.0
+        if !cx.input.typing {
+            if cx.input.held(sdl::Key::D) { strafe += 1.0 }
+            if cx.input.held(sdl::Key::A) { strafe -= 1.0 }
+            if cx.input.held(sdl::Key::W) { ahead += 1.0 }
+            if cx.input.held(sdl::Key::S) { ahead -= 1.0 }
+        }
+        let ease = (MOTION_EASE * dt).min(1.0)
+        self.motion = self.motion + (vec2(strafe, ahead) - self.motion) * ease
+        let going = along(self.yaw, self.motion.x, self.motion.y)
+        if going.length > 0.001 {
+            self.facing = turned_towards(self.facing, f32::atan2(going.z, going.x), TURN_EASE * dt)
+        }
+        let jump = self.jump
+        self.jump = false
+        let sim = world.first<Simulation>() else return
+        let physics = world.get_mut<Simulation>(sim) else return
+        self.body.step(&mut physics.world, going * WALK_SPEED, jump, dt)
+        if self.body.position.y < FALL_LIMIT { self.body.place(&mut physics.world, self.start) }
+    }
+
+    /// Each frame: where the mouse turns the camera, a jump asked for, and where the robot is drawn.
+    fn update(&mut self, me: ecs::Entity, world: &mut ecs::World, cx: &mut Context) {
+        if cx.input.typed(sdl::Key::Tab) { self.captured = !self.captured }
+        cx.input.grabbed = self.captured
+        if self.captured {
+            self.yaw += cx.input.moved.x * LOOK
+            self.pitch = (self.pitch - cx.input.moved.y * LOOK).clamp(-LOOK_DOWN, LOOK_UP)
+        }
+        if cx.input.typed(sdl::Key::Space) { self.jump = true }
+        // The robot stands where its body is, turned to face where it faces: its model looks along +z.
+        let turn = Quat::from_axis_angle(vec3(0.0, 1.0, 0.0), PI * 0.5 - self.facing)
+        let place = world.get_mut<Transform>(me) else return
+        *place = Transform::new(self.body.position, turn)
+        let wanted = self.animation()
+        if wanted != self.playing {
+            let actor = world.get_mut<Actor>(me) else return
+            actor.character.play(&wanted)
+            self.playing = wanted
+        }
+    }
+
+    /// After every body has moved: the camera behind the player, nearer if something is in the way.
+    fn late_update(&mut self, me: ecs::Entity, world: &mut ecs::World, cx: &mut Context) {
+        let pivot = self.pivot
+        let mut arm = ARM_LENGTH
+        let wanted = camera_eye(pivot, self.yaw, self.pitch, ARM_LENGTH)
+        let sim = world.first<Simulation>()
+        if sim {
+            let physics = world.get<Simulation>(sim) else return
+            let back = (wanted - pivot).normalized
+            let hit = physics::World::ray(&physics.world, physics::Ray::new(pivot, back, ARM_LENGTH + ARM_MARGIN))
+            if hit { arm = (hit.distance - ARM_MARGIN).clamp(0.1, ARM_LENGTH) }
+        }
+        let eye = camera_eye(pivot, self.yaw, self.pitch, arm)
+        let seen = world.first<Eye>() else return
+        let camera = world.get_mut<Eye>(seen) else return
+        camera.fly.camera = gpu::Camera::looking(eye, pivot).range(0.05, 1000.0)
+    }
+}
