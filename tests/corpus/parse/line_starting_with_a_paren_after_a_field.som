@@ -1,0 +1,18 @@
+// expect: exit 0
+
+struct Shape { area: f32 }
+
+/// A line starting with `(` after a field starts a statement of its own, as after any other
+/// expression: `* shape.area` then `(gradient, hessian)` is a field and a tuple, not a call of
+/// `area`.
+fn split(a: f32, b: f32, shape: Shape) -> (f32, f32) {
+    let gradient = a - b
+    let hessian = (a + b) * shape.area
+    (gradient, hessian)
+}
+
+fn main() -> i32 {
+    let pair = split(1.0, 2.0, Shape { area: 3.0 })
+    if pair[0] != -1.0 || pair[1] != 9.0 { return 1 }
+    0
+}

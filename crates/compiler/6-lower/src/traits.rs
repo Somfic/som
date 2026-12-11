@@ -532,8 +532,11 @@ impl FnBuilder<'_, '_> {
                 Start::Iter => Some(LangTrait::IterRef),
                 Start::IterMut => Some(LangTrait::IterMut),
             };
+            // A `&mut` variable is lent again, `&mut *near`, so it can be used after the loop.
+            let given = b.operand(iterable);
+            let given = b.reborrow(given, iterable_ty, b.span(iterable));
             let (iterator_ty, start) = match maker {
-                None => (iterable_ty, Rvalue::Use(b.operand(iterable))),
+                None => (iterable_ty, Rvalue::Use(given)),
                 Some(lang) => {
                     let method = b.l.lang_method(lang);
                     let viewed = match *b.l.mir.types.get(iterable_ty) {
@@ -544,7 +547,7 @@ impl FnBuilder<'_, '_> {
                     let ty = b.l.mir.funcs[func].ret;
                     let call = Rvalue::Call {
                         func,
-                        args: vec![b.operand(iterable)],
+                        args: vec![given],
                     };
                     (ty, call)
                 }

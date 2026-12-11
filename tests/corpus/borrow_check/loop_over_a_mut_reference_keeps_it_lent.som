@@ -1,0 +1,10 @@
+// expect: error ConflictingBorrow
+
+/// While a `for` goes through a `&mut List`, the list is lent to the loop: it can't be
+/// changed through the reference in the loop's body.
+fn main() -> i32 {
+    let mut list: List<i32> = List::from([1, 2])
+    let near = &mut list
+    for n in near { near.push(*n) }
+    0
+}

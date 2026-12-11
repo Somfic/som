@@ -85,7 +85,8 @@ pub enum TokenKind {
     /// `1.5`, `.5`, and with a power of ten, `1.5e-3`, `2e9`.
     #[regex(r"[0-9]*\.[0-9]+([eE][+-]?[0-9]+)?|[0-9]+[eE][+-]?[0-9]+")]
     Float,
-    #[regex(r#""([^"\\]|\\.)*""#)]
+    /// `"total: {n}"`, and text in a value of it, `"{if a { "yes" } else { "no" }}"`.
+    #[token("\"", |lex| text::text_len(lex.remainder()).map(|len| lex.bump(len)).is_some())]
     Text,
     /// `'a'`, `'\n'`, `'\u{e9}'`: one character. Without its closing quote, `'a` is a
     /// lifetime's name, after a `'` token.
@@ -206,7 +207,7 @@ pub enum TokenKind {
 
     #[token("'")]
     SingleQuote,
-    #[token("\"")]
+    /// A `"` without a closing one: `Text`'s, failed.
     DoubleQuote,
 
     #[regex(r"[ \t\r\n]+")]
@@ -500,6 +501,7 @@ fn lex_without_end(source: &Arc<Source>, range: std::ops::Range<usize>) -> Vec<T
                 keyword_primitive(text).map_or(TokenKind::Ident, TokenKind::Primitive)
             }
             Ok(kind) => kind,
+            Err(()) if text == "\"" => TokenKind::DoubleQuote,
             Err(()) => TokenKind::Error,
         };
         let at = lexer.span();

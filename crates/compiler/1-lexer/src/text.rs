@@ -52,18 +52,45 @@ pub fn text_parts(text: &str) -> Vec<TextPart> {
 }
 
 /// Where the `}` closing the value that `text`'s first `{` opens is: past the braces nested
-/// in it, `"{P { x: 1 }.x}"`'s.
+/// in it, `"{P { x: 1 }.x}"`'s, and the text and characters in it, `"{f("}")}"`'s.
 fn closing_brace(text: &str) -> Option<usize> {
     let mut depth = 0usize;
-    for (i, c) in text.char_indices().skip(1) {
+    let mut at = 1;
+    while at < text.len() {
+        let rest = &text[at..];
+        let c = rest.chars().next()?;
         match c {
+            '"' => {
+                at += 1 + text_len(&rest[1..])?;
+                continue;
+            }
+            '\'' => {
+                at += char_len(rest);
+                continue;
+            }
             '{' => depth += 1,
-            '}' if depth == 0 => return Some(i),
+            '}' if depth == 0 => return Some(at),
             '}' => depth -= 1,
             _ => {}
         }
+        at += c.len_utf8();
     }
     None
+}
+
+/// How long the character literal at the start of `text` is, `'}'` or `'\n'`; 1, the `'`
+/// alone, if it isn't one.
+fn char_len(text: &str) -> usize {
+    let after = &text[1..];
+    let inner = match after.chars().next() {
+        Some('\\') => escape_len(after),
+        Some('\'' | '\n') | None => return 1,
+        Some(c) => c.len_utf8(),
+    };
+    match after[inner..].starts_with('\'') {
+        true => inner + 2,
+        false => 1,
+    }
 }
 
 /// How long the escape at the start of `text`, a `\`, is as written: `\n` is 2, `\u{41}` 6.
@@ -73,4 +100,47 @@ fn escape_len(text: &str) -> usize {
         Some(c) => 1 + c.len_utf8(),
         None => 1,
     }
+}
+/// How long the text after an opening `"` is, its closing `"` included. A value in it can hold
+/// text of its own, `"{if a { "yes" } else { "no" }}"`, when it ends on the line it starts on;
+/// otherwise the text ends at the next `"`, so a `{` without its `}` doesn't take the rest of the
+/// file in. None if there's no closing `"`.
+pub(crate) fn text_len(after: &str) -> Option<usize> {
+    nested_text_len(after).or_else(|| plain_text_len(after))
+}
+
+fn nested_text_len(after: &str) -> Option<usize> {
+    let mut at = 0;
+    while at < after.len() {
+        let rest = &after[at..];
+        at += if rest.starts_with('"') {
+            return Some(at + 1);
+        } else if rest.starts_with('\\') {
+            escape_len(rest)
+        } else if rest.starts_with("{{") {
+            2
+        } else if rest.starts_with('{') {
+            let close = closing_brace(rest)?;
+            if rest[..close].contains('\n') {
+                return None;
+            }
+            close + 1
+        } else {
+            rest.chars().next().map_or(1, char::len_utf8)
+        };
+    }
+    None
+}
+
+/// Up to the next `"` that isn't escaped.
+fn plain_text_len(after: &str) -> Option<usize> {
+    let mut chars = after.char_indices();
+    while let Some((i, c)) = chars.next() {
+        match c {
+            '"' => return Some(i + 1),
+            '\\' if chars.next().is_none_or(|(_, c)| c == '\n') => return None,
+            _ => {}
+        }
+    }
+    None
 }

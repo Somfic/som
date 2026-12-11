@@ -1,0 +1,13 @@
+// expect: exit 0
+
+/// A value in text can hold text of its own, with values and braces in it, and characters:
+/// the `"` inside a value starts text, it doesn't end the one around it.
+fn main() -> i32 {
+    let dual = false
+    let y = 3
+    let mut wrong = 0
+    if "{if dual { "dual" } else { "linear" }}" != "linear" { wrong += 1 }
+    if "a: {if dual { string::from("cached") } else { "{y} ms" }}" != "a: 3 ms" { wrong += 2 }
+    if "{"}}"} {'"'}" != "}} \"" { wrong += 4 }
+    wrong
+}

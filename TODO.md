@@ -588,7 +588,7 @@ folder, against `target/debug/som` built from the working tree that day.
   `&&` `||` …, or follows `=`) go on, or make the error say "this line starts a new statement;
   put the operator at the end of the line before".
   Fixed (2026-12-06): a line starting with an operator and a space, `* 3.0`, goes on with the one before; `*p`, `-x`, `&x` written tight start statements (`Parser::line_continues`).
-- [ ] **A line that starts with `(` is a call on the line before, and the error says nothing about it.**
+- [x] **A line that starts with `(` is a call on the line before, and the error says nothing about it.**
   The other way round from the item above: a line is *not* a new statement when it starts with `(`.
   ```som
   let colour = lamp.color
@@ -602,6 +602,7 @@ folder, against `target/debug/som` built from the working tree that day.
   `(` or `[` after an expression could be a new statement when the line before is a complete
   `let`, or the error could say "this `(` continues `lamp.color` as a call; start the line with
   a `let`, or put the expression in a function".
+  Done (2026-12-11): `lamp.color` then `(…)` on the next line ends at the field (see "Found writing the cloth").
 - [x] **Proving `0 < capacity` is needed again after every `with_capacity(1)`.** A `mem::Alloc<T>`
   made with `with_capacity(1)` and kept in a struct field needs `if self.shared.capacity == 0 {
   return }` before each `self.shared.at_mut(0)`: the compiler can't carry the capacity through
@@ -1155,9 +1156,10 @@ False errors (safe, but rejected):
   Done (2026-12-07): `range_of` an `if … else` is from the least either branch can be to the most, each from what's known where it runs. `1 + i / 2` of a `u32` already proves. Test: `conditions/divisor_one_of_two_constants`.
 - [ ] **"a shader can't capture `held`, a `SoftHeld`, which doesn't copy" when it does.** `SoftHeld` had `impl Copy`; what `held` was, was `&self.held`, a reference, and the error
   was the same for `&*held`. It should say the captured thing is a reference and suggest `let held = self.held` (a copy of a `Copy` struct, captured by value, passed as `&held`).
-- [ ] **A text's value can't hold a text or braces, and says so in seven errors.** `println("{a}: {if x { string::from("cached") } else { "{y} ms" }}")` gives "a `{` in text starts
+- [x] **A text's value can't hold a text or braces, and says so in seven errors.** `println("{a}: {if x { string::from("cached") } else { "{y} ms" }}")` gives "a `{` in text starts
   a value, and needs a `}`", "missing `,`", "expected `)`, found `{`" and four more, all at the same place. One error would do: "a value in a text can't have a text or `{ }` in it: put it in
   a `let` first".
+  Done (2026-12-11): a `"` inside a value starts text of its own, when the value ends on the line it starts on (otherwise the text ends at the next `"`, as before, so a lone `{` doesn't take in the file). Test: `interpolation/text_in_a_value`.
 - [x] **A function can't be called `none`, and the error doesn't say why.** `pub fn none() -> SunCascades` is "expected identifier, found `none`", and the five errors after it are about
   what the failed parse left (a `SunCascades::none()` "expected an identifier or constructor name"). `none` is a keyword; say so, and stop after the first error.
   Done (2026-12-07): it says `none` is a keyword, and where a name would be followed by what follows it (`(`, `:`, `=`, `,` …) reads it as the name, so nothing more is reported of it (`keyword_as_name`). Test: `parse/keyword_as_a_name`.
@@ -1166,13 +1168,16 @@ False errors (safe, but rejected):
 
 ### Language
 
-- [ ] **A line that starts with `(` carries on the expression above it, as a call.** `let hessian = (a + b) * area` and on the next line `(gradient, hessian)` is
+- [x] **A line that starts with `(` carries on the expression above it, as a call.** `let hessian = (a + b) * area` and on the next line `(gradient, hessian)` is
   read as `… * area(gradient, hessian)`, and the error is "cannot find variable `hessian`", which says nothing of why. The way round is `return (gradient, hessian)`. With
   semicolons optional, a newline before `(` should end the expression (as JavaScript's rule bites, Go and Swift end it), or the error should say the line was read as a call.
+  Done (2026-12-11): only after a field: `x.name` took a `(` on the next line as a method call's, where any other expression ends at the new line. Test: `parse/line_starting_with_a_paren_after_a_field`.
 - [ ] **A value that went through `else break` in a call's arguments is "outlived".** `let m = skin_matrix(&palette, *(joints.get(v) else break), *(weights.get(v) else break), dual)` then
   `p = m * a` and `n = m * b` is "reference to `m` outlives it", twice; `m` is a `Mat4`, a copy. The same with each argument in a `let` of its own compiles.
-- [ ] **A `for` over a `&mut List` uses the reference up.** `let near = neighbours.get_mut(v) else continue` then `for n in near { … }` and `near.push(w)` after it is "`near` is used after
+  Doesn't reproduce (2026-12-11) with `Mat4`, `[u32; 4]` and `Vec4` lists, `p` and `n` as `let`s or assigned outside the loop; the failing code wasn't kept.
+- [x] **A `for` over a `&mut List` uses the reference up.** `let near = neighbours.get_mut(v) else continue` then `for n in near { … }` and `near.push(w)` after it is "`near` is used after
   it was consumed"; the fix is `for n in &*near`. A loop over a `&mut` should borrow it again, as one over a `&` does.
+  Done (2026-12-11): what an iterator loop starts from is lent again, `&mut *near`, as a call's argument is. Tests: `borrow_check/loop_over_a_mut_reference_*`.
 - [ ] **`get_mut` then `insert` in the other branch is two mutable borrows.** `let s = sums.get_mut(&k); if s { *s = *s + n } else { sums.insert(k, n) }` is "cannot borrow `sums` as mutable
   because it is also borrowed as mutable"; in the `else` there is no borrow (`s` is none). The way round is a `get`, a sum, and an `insert` either way.
 - [x] **A number with a type after it isn't read.** `[0usize; 3]` is "missing `,`" and "expected a value, found type `usize`". Read `0usize` (and `1.0f32`), or say "write `let a: [usize; 3] = [0; 3]`".
@@ -1184,7 +1189,7 @@ False errors (safe, but rejected):
   there's no `@Share` (or clone) to derive: `Joints::copy` and `Garment::copy` are written out field by field. Dessert's `Deserialize` gets round it with an uninitialised value and `Fill`.
 - [ ] **"C can't take a `string`" for an ordinary call.** In a program with `use tria from "…/libs/tria"`, `shirt_of(string::from(path), &joints)` (`path` a text in quotes, `shirt_of` a som
   function taking a `string`) was "C can't take a `string`", twice. `Share::share(&path)` compiled. Nothing in the call is C's.
-- [ ] (Seen again, above:) a text's value can't hold a text: `"{if dual { "dual" } else { "linear" }}"` gave three errors.
+- [x] (Seen again, above:) a text's value can't hold a text: `"{if dual { "dual" } else { "linear" }}"` gave three errors.
 
 - [ ] **A buffer item can't hold a `usize`.** It is 8 bytes on the CPU and the GPU has no 8-byte integers, and buffers are copied byte for byte,
   so the cloth's `Triangle`, `Bend`, `Tether` and adjacency hold `u32` indices. `upload`, `write` and `read` could repack a type holding `usize`s

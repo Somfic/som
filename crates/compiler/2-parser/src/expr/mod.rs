@@ -248,9 +248,12 @@ impl Parser<'_> {
         Some(Step::Next(id))
     }
 
-    /// `receiver.name`, or with arguments after it, a method call.
+    /// `receiver.name`, or with arguments after it, a method call. A `(` starting the next line
+    /// starts a statement of its own, as after any other expression: `t.area⏎(a, b)` is a field
+    /// and a tuple.
     fn member(&mut self, receiver: Id<Expr>, name: som_ast::Ident) -> Option<Expr> {
-        if !self.at(TokenKind::OpenParen) {
+        let called = self.at(TokenKind::OpenParen) && (self.ctx.bracketed || !self.on_new_line());
+        if !called {
             return Some(Expr::Field {
                 object: receiver,
                 field: name,

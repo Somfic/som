@@ -1,0 +1,9 @@
+// expect: error Parse
+
+/// A `{` without its `}` before more text on later lines doesn't take them in: the text ends
+/// at the next `"`, and only the brace is reported.
+fn main() -> i32 {
+    let a = "a { b"
+    let b = "c"
+    0
+}
