@@ -1,4 +1,4 @@
-use som_ast::{Expr, Id, Ident, Path, Span, Stmt};
+use som_ast::{Expr, Id, Ident, Path, Span, Stmt, TypeExpr};
 use som_base::message::code;
 use som_base::{Fix, msg};
 use som_lang::Builtin;
@@ -12,11 +12,14 @@ impl Parser<'_> {
         self.eat_foreign_f_string();
         let start = self.current_span();
         let expr = match self.peek() {
-            TokenKind::Int => self.parse_int_literal(),
+            TokenKind::Int => {
+                let int = self.parse_int_literal();
+                return Some(self.with_type_after(int, &start));
+            }
             TokenKind::Float => {
                 let value = self.peek_token().text.parse().unwrap_or(0.0);
                 self.advance();
-                Expr::Float(value)
+                return Some(self.with_type_after(Expr::Float(value), &start));
             }
             TokenKind::None => {
                 self.advance();
@@ -142,6 +145,33 @@ impl Parser<'_> {
             }
         };
         Some(self.alloc_expr(expr, &start))
+    }
+
+    /// A number with the type it is right after it, `0usize`, `1.5f32`: the number converted
+    /// to it, as `0 as usize` is. A hexadecimal number's digits take an `f32` as theirs.
+    fn with_type_after(&mut self, number: Expr, start: &Span) -> Id<Expr> {
+        let number = self.alloc_expr(number, start);
+        let Some(suffix_ty) = primitive(self.peek()).filter(|p| p.int().is_some() || p.float().is_some())
+        else {
+            return number;
+        };
+        if self.spaced_before() {
+            return number;
+        }
+        let suffix = self.current_span();
+        self.advance();
+        let ty = self.ast.types.alloc(TypeExpr::Primitive(suffix_ty), suffix.clone());
+        if matches!(self.ast.exprs[number], Expr::Float(_)) && suffix_ty.int().is_some() {
+            let written = self.ast.exprs.span(number).get_text().to_string();
+            self.error_at(
+                suffix,
+                msg![code(written), " has a fraction: it can't be an integer"],
+                "convert it with `as`, which drops the fraction",
+            );
+        }
+        let cast = self.alloc_expr(Expr::Cast { value: number, ty }, start);
+        self.ast.typed_numbers.insert(cast);
+        cast
     }
 
     fn parse_int_literal(&mut self) -> Expr {

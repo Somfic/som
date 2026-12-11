@@ -1,0 +1,6 @@
+// expect: error
+
+/// `1.5u8`: a number with a fraction can't be an integer. `1.5 as u8` drops the fraction.
+fn main() {
+    let x = 1.5u8
+}

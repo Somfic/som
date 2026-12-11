@@ -27,6 +27,15 @@ impl Checker<'_> {
     pub(super) fn infer_cast(&mut self, id: Id<Expr>, value: Id<Expr>, ty: Id<TypeExpr>) -> TypeId {
         let target = self.lower(ty);
         let found = self.infer(value);
+        // `300u8`, `1.5f32`: the number is of the type after it, and must fit it. An integer
+        // with a float's type is converted, as `1 as f32` is.
+        if self.ast.typed_numbers.contains(&id) {
+            let float = matches!(self.ast.exprs[value], Expr::Float(_));
+            if float || matches!(self.u.shallow_ty(target), Ty::Int(_)) {
+                let _ = self.u.unify(found, target);
+                return target;
+            }
+        }
         // `colour as Vec3`, `v as Color`: the same value, as the other.
         if self.distinct_cast(found, target) {
             return target;

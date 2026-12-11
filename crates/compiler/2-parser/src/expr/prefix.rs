@@ -116,7 +116,8 @@ impl Parser<'_> {
     fn parse_unary(&mut self, kind: TokenKind, start: &Span) -> Option<Id<Expr>> {
         self.advance();
         let mutable = kind == TokenKind::Ampersand && self.eat(TokenKind::Mut);
-        let expr = self.parse_expr_bp(Bp::PREFIX)?;
+        let inner = self.parse_expr_bp(Bp::PREFIX)?;
+        let expr = inner;
         let expr = match kind {
             TokenKind::Bang => Expr::Not(expr),
             TokenKind::Tilde => Expr::BitNot(expr),
@@ -125,18 +126,34 @@ impl Parser<'_> {
             TokenKind::Minus => self.negated(expr, start),
             _ => unreachable!("only prefix operators get here"),
         };
-        Some(self.alloc_expr(expr, start))
+        let typed = kind == TokenKind::Minus && self.ast.typed_numbers.contains(&inner);
+        let id = self.alloc_expr(expr, start);
+        if typed && matches!(self.ast.exprs[id], Expr::Cast { .. }) {
+            self.ast.typed_numbers.insert(id);
+        }
+        Some(id)
     }
 
     /// `-1` is the literal `-1`, not `1` negated: so it can be the smallest `i64`, and a
-    /// `u8` can't be it.
-    fn negated(&self, expr: Id<Expr>, minus: &Span) -> Expr {
+    /// `u8` can't be it. `-128i8` is `-128` converted, so it fits.
+    fn negated(&mut self, expr: Id<Expr>, minus: &Span) -> Expr {
         let literal = self.ast.exprs.span(expr).start_offset == minus.start_offset + 1;
         match self.ast.exprs[expr] {
             Expr::Int(n) if literal => Expr::Int(n.wrapping_neg()),
             Expr::Float(x) if literal => Expr::Float(-x),
+            Expr::Cast { value, ty } if literal && self.ast.typed_numbers.contains(&expr) => {
+                let negated = self.negated(value, minus);
+                let value = self.ast.exprs.alloc(negated, self.number_span(value, minus));
+                Expr::Cast { value, ty }
+            }
             _ => Expr::Neg(expr),
         }
+    }
+
+    /// Number `value`'s span, from the minus before it.
+    fn number_span(&self, value: Id<Expr>, minus: &Span) -> Span {
+        let number = self.ast.exprs.span(value);
+        Span::from_range(minus.start_offset..number.start_offset + number.length, minus.source.clone())
     }
 
     /// At `@name(` or `@name::`, `at` tokens ahead, where `@name` isn't a built-in: a call

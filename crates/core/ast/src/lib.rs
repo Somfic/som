@@ -110,6 +110,9 @@ pub struct Ast {
     /// `Jump(address: 16)`: a variant made by its fields' names, written as a call is. Only a
     /// variant is, not a function.
     pub named_calls: std::collections::HashSet<Id<Expr>>,
+    /// `0usize`, `1.5f32`: a number with its type right after it, a `Cast` of the number that
+    /// is of that type rather than converted to it, so `300u8` doesn't fit.
+    pub typed_numbers: std::collections::HashSet<Id<Expr>>,
     /// `(w: 640, h: 480)`: a tuple made with names for its values, those names.
     pub tuple_names: std::collections::HashMap<Id<Expr>, Vec<Ident>>,
     /// `s.make<i32>()`: a method call's type arguments, written out.

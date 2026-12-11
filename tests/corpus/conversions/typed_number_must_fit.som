@@ -1,0 +1,6 @@
+// expect: error LiteralOutOfRange
+
+/// `300 as u8` wraps on purpose; `300u8` is a `u8` that can't be 300.
+fn main() {
+    let x = 300u8
+}
