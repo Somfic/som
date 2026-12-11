@@ -1209,3 +1209,131 @@ fn two_ragdolls_held_by_an_animation_in_the_same_place_do_not_push_each_other_ab
         assert((pose.centre.y - 1.0 - root.position.y).abs() < 0.3, "ragdoll {k} stayed where it was held: {pose.centre.y}")
     }
 }
+
+// Behaviours.
+
+/// A component that counts the moments it is called at, and writes to its own entity's other component, to see that both can be reached while it is lent out.
+@Inspect
+struct Counting {
+    started: i32,
+    updated: i32,
+    stepped: i32,
+    late: i32,
+    /// What `updated` was when `late_update` was called last: `late_update` comes after `update`.
+    updated_at_late: i32,
+}
+
+@Inspect
+struct Tally {
+    total: i32,
+}
+
+impl Behaviour for Counting {
+    fn start(&mut self, me: ecs::Entity, world: &mut ecs::World, time: &Time) {
+        self.started += 1
+        // Started before it is first updated.
+        assert(self.updated == 0, "started after an update")
+    }
+
+    fn update(&mut self, me: ecs::Entity, world: &mut ecs::World, time: &Time) {
+        self.updated += 1
+        let tally = world.get_mut<Tally>(me) else return
+        tally.total += 1
+    }
+
+    fn fixed_update(&mut self, me: ecs::Entity, world: &mut ecs::World, time: &Time) {
+        self.stepped += 1
+    }
+
+    fn late_update(&mut self, me: ecs::Entity, world: &mut ecs::World, time: &Time) {
+        self.late += 1
+        self.updated_at_late = self.updated
+    }
+}
+
+/// Spawns another entity with a `Counting` when it updates, once.
+@Inspect
+struct Spawner {
+    done: bool,
+}
+
+impl Behaviour for Spawner {
+    fn update(&mut self, me: ecs::Entity, world: &mut ecs::World, time: &Time) {
+        if self.done { return }
+        self.done = true
+        let e = world.spawn()
+        world.add(e, Counting { started: 0, updated: 0, stepped: 0, late: 0, updated_at_late: 0 })
+    }
+}
+
+fn counting() -> Counting = Counting { started: 0, updated: 0, stepped: 0, late: 0, updated_at_late: 0 };
+
+@test
+fn a_behaviour_is_started_once_and_updated_each_frame() {
+    let mut world = ecs::World::new()
+    let mut scripts = Scripts::new()
+    scripts.add<Counting>()
+    let e = world.spawn()
+    world.add(e, counting())
+    world.add(e, Tally { total: 0 })
+    let time = Time::start(1.0 / 60.0)
+    for _ in 0..3 { scripts.frame(&mut world, &time) }
+    let c = world.get<Counting>(e) else @fail("lost its component")
+    assert(c.started == 1, "started {c.started} times")
+    assert(c.updated == 3, "updated {c.updated} times")
+    assert(c.late == 3 && c.updated_at_late == 3, "late {c.late}, after {c.updated_at_late} updates")
+    let t = world.get<Tally>(e) else @fail("no tally")
+    assert(t.total == 3, "wrote {t.total} times to another component of its entity")
+}
+
+@test
+fn a_physics_step_calls_fixed_update_and_not_update() {
+    let mut world = ecs::World::new()
+    let mut scripts = Scripts::new()
+    scripts.add<Counting>()
+    let e = world.spawn()
+    world.add(e, counting())
+    let time = Time::start(1.0 / 60.0)
+    scripts.step(&mut world, &time)
+    scripts.step(&mut world, &time)
+    let c = world.get<Counting>(e) else @fail("lost its component")
+    assert(c.stepped == 2 && c.updated == 0 && c.started == 0, "stepped {c.stepped}, updated {c.updated}, started {c.started}")
+}
+
+@test
+fn a_behaviour_added_during_a_frame_is_started_the_next_and_the_world_keeps_every_component() {
+    let mut world = ecs::World::new()
+    let mut scripts = Scripts::new()
+    scripts.add<Spawner>()
+    scripts.add<Counting>()
+    let e = world.spawn()
+    world.add(e, Spawner { done: false })
+    let time = Time::start(1.0 / 60.0)
+    scripts.frame(&mut world, &time)
+    // The spawner ran first, so what it spawned is there for the next kind in the same frame, started and updated.
+    let made = world.first<Counting>() else @fail("nothing spawned")
+    let c = world.get<Counting>(made) else @fail("lost it")
+    assert(c.started == 1 && c.updated == 1, "started {c.started}, updated {c.updated}")
+    scripts.frame(&mut world, &time)
+    let c = world.get<Counting>(made) else @fail("lost it")
+    assert(c.started == 1 && c.updated == 2, "started {c.started} again, updated {c.updated}")
+    assert(world.has<Spawner>(e), "the spawner is still there")
+}
+
+@test
+fn a_despawned_entity_is_no_longer_called() {
+    let mut world = ecs::World::new()
+    let mut scripts = Scripts::new()
+    scripts.add<Counting>()
+    let a = world.spawn()
+    let b = world.spawn()
+    world.add(a, counting())
+    world.add(b, counting())
+    let time = Time::start(1.0 / 60.0)
+    scripts.frame(&mut world, &time)
+    world.despawn(a)
+    scripts.frame(&mut world, &time)
+    assert(world.with<Counting>().len == 1, "one left")
+    let c = world.get<Counting>(b) else @fail("lost it")
+    assert(c.updated == 2, "updated {c.updated}")
+}

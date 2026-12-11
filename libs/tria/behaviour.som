@@ -1,0 +1,131 @@
+//! Behaviours: the logic of one entity, written as a component of it, which the game's loop calls.
+//!
+//! ```
+//! @Inspect
+//! struct Spin { turns_a_second: f32 }
+//!
+//! impl Behaviour for Spin {
+//!     fn update(&mut self, me: ecs::Entity, world: &mut ecs::World, time: &Time) {
+//!         let place = world.get_mut<Transform>(me) else return
+//!         place.rotation = place.rotation * Quat::from_axis_angle(vec3(0.0, 1.0, 0.0), self.turns_a_second * 6.2831855 * time.delta)
+//!     }
+//! }
+//!
+//! let mut scripts = Scripts::new()
+//! scripts.add<Spin>()
+//! world.add(wheel, Spin { turns_a_second: 0.5 })
+//! ```
+//!
+//! A `Behaviour` is any component (`@Inspect`) that says what it does at the moments of a frame: `start` before its first `update`, `update` each frame, `fixed_update` each step of the physics, `late_update`
+//! after every `update` of the frame (what follows what the others moved: a camera). Each is given the entity it is a component of and the world, which the component is lent out of for the call (`World::take`),
+//! so it can read and write the rest of its entity, and other entities, without the world being borrowed twice. A kind of behaviour is told to `Scripts` once, `scripts.add<T>()`, and `Scripts` calls
+//! those kinds in the order they were added, each over every entity that has one.
+
+/// How long things have taken: what a behaviour is told about time.
+@Copy
+pub struct Time {
+    /// How long the last frame took, in seconds.
+    pub delta: f32,
+    /// How long a step of the physics is, in seconds: what `fixed_update` is called for, as many times as fit in the frame.
+    pub fixed_delta: f32,
+    /// How long it has been since the game started, in seconds.
+    pub elapsed: f32,
+    /// How many frames have been, from 0.
+    pub frame: u64,
+}
+
+impl Time {
+    /// The start of a game whose physics steps are `fixed_delta` seconds.
+    pub fn start(fixed_delta: f32) -> Time = Time { delta: 0.0, fixed_delta, elapsed: 0.0, frame: 0 };
+}
+
+/// What a component does at the moments of a frame, which `Scripts` calls. Each is called for the entity that has it, with the world it is in: the component itself is lent out of the world
+/// while it runs, so `world.get<Self>(me)` is none then. All do nothing unless the implementation says.
+pub trait Behaviour {
+    /// Once, the first frame the entity has it, before its `update`.
+    pub fn start(&mut self, me: ecs::Entity, world: &mut ecs::World, time: &Time) {}
+
+    /// Each frame.
+    pub fn update(&mut self, me: ecs::Entity, world: &mut ecs::World, time: &Time) {}
+
+    /// Each step of the physics, `time.fixed_delta` long, before it is taken: as many times a frame as fit.
+    pub fn fixed_update(&mut self, me: ecs::Entity, world: &mut ecs::World, time: &Time) {}
+
+    /// Each frame, after all the `update`s: what follows what they moved.
+    pub fn late_update(&mut self, me: ecs::Entity, world: &mut ecs::World, time: &Time) {}
+}
+
+/// The moment of a frame that is called.
+@Copy @Eq
+pub enum Moment {
+    Start,
+    Update,
+    FixedUpdate,
+    LateUpdate,
+}
+
+/// One kind of behaviour, without its type: what `Scripts` keeps each as, and how it asks it to be called.
+trait Kind {
+    /// Calls the kind's `moment` over the world. `Update` first starts what is new since the kind last looked.
+    pub fn call(&mut self, world: &mut ecs::World, time: &Time, moment: Moment)
+}
+
+/// The kind of behaviour `T` is, and the count of the world's clock at which it last looked for new ones.
+struct Of<T> {
+    seen: u64,
+}
+
+impl<T: ecs::Inspect + Behaviour> Kind for Of<T> {
+    fn call(&mut self, world: &mut ecs::World, time: &Time, moment: Moment) {
+        if moment == Moment::Update {
+            let fresh = world.added<T>(self.seen)
+            self.seen = world.clock()
+            for e in &fresh { lend<T>(world, e, time, Moment::Start) }
+        }
+        for e in &world.with<T>() { lend<T>(world, e, time, moment) }
+    }
+}
+
+/// Lends `e`'s `T` out of the world, calls its `moment` and gives it back, if it has one still.
+fn lend<T: ecs::Inspect + Behaviour>(world: &mut ecs::World, e: ecs::Entity, time: &Time, moment: Moment) {
+    let mut script = world.take<T>(e) else return
+    if moment == Moment::Start { script.start(e, world, time) }
+    if moment == Moment::Update { script.update(e, world, time) }
+    if moment == Moment::FixedUpdate { script.fixed_update(e, world, time) }
+    if moment == Moment::LateUpdate { script.late_update(e, world, time) }
+    world.put(e, script)
+}
+
+/// The kinds of behaviour a game has, which it calls each frame.
+pub struct Scripts {
+    kinds: List<any Kind>,
+}
+
+impl Scripts {
+    /// No kinds of behaviour.
+    pub fn new() -> Scripts = Scripts { kinds: List::empty() };
+
+    /// Calls `T` from now on, over every entity that has one, after the kinds added before it.
+    pub fn add<T: ecs::Inspect + Behaviour>(&mut self) {
+        let kind: Of<T> = Of { seen: 0 }
+        self.kinds.push(kind)
+    }
+
+    /// One frame's `update`: each kind in turn starts what is new and updates all of it, and then `late_update` of each.
+    pub fn frame(&mut self, world: &mut ecs::World, time: &Time) {
+        self.each(world, time, Moment::Update)
+        self.each(world, time, Moment::LateUpdate)
+    }
+
+    /// One step of the physics: each kind's `fixed_update`.
+    pub fn step(&mut self, world: &mut ecs::World, time: &Time) {
+        self.each(world, time, Moment::FixedUpdate)
+    }
+
+    fn each(&mut self, world: &mut ecs::World, time: &Time, moment: Moment) {
+        for i in 0..self.kinds.len {
+            let kind = self.kinds.get_mut(i) else continue
+            kind.call(world, time, moment)
+        }
+    }
+}
