@@ -49,10 +49,22 @@ struct Stage {
     camera: ecs::Entity,
 }
 
-fn stage() -> Stage {
+fn stage() -> Stage = stage_with(player_body(), 0.0);
+
+/// The same, with the player made as `desc` has it, and a flight of six steps each `rise` metres higher than the one before and 40 centimetres deep, from x = 3 up to x = 5.4 and a landing beyond it, if `rise` isn't 0.
+fn stage_with(desc: physics::CharacterDesc, rise: f32) -> Stage {
     let mut physics = Simulation::new()
     physics.world.add_static(physics::Shape::Cuboid(vec3(50.0, 0.5, 50.0)), Transform::at(vec3(0.0, -0.5, 0.0)))
-    let body = character::Character::new(&mut physics.world, &player_body(), vec3(0.0, 0.0, 0.0))
+    if rise > 0.0 {
+        for i in 0..6 {
+            let high = rise * (i + 1) as f32
+            physics.world.add_static(physics::Shape::Cuboid(vec3(0.2, high * 0.5, 5.0)), Transform::at(vec3(3.2 + 0.4 * i as f32, high * 0.5, 0.0)))
+        }
+        // A landing at the top, long enough to walk about on.
+        let top = rise * 6.0
+        physics.world.add_static(physics::Shape::Cuboid(vec3(20.0, top * 0.5, 5.0)), Transform::at(vec3(25.4, top * 0.5, 0.0)))
+    }
+    let body = character::Character::new(&mut physics.world, &desc, vec3(0.0, 0.0, 0.0))
     let mut world = ecs::World::new()
     let sim = world.spawn()
     world.add(sim, physics)
@@ -115,4 +127,60 @@ fn space_jumps_once_and_the_player_lands() {
     run(&mut s, Input::idle(), 100)
     let q = s.world.get<Player>(s.player) else @fail("no player")
     assert(q.body.on_floor && near(q.body.position.y, 0.0), "down again: {q.body.position.y}")
+}
+
+
+/// `frames` frames of the player going ahead (W held), after the stage has had time to find its feet.
+fn walk_ahead(s: &mut Stage, frames: u32) {
+    let mut keys = Input::idle()
+    keys.hold(sdl::Key::W)
+    run(s, keys, frames)
+}
+
+@test
+fn the_round_bottom_of_the_capsule_walks_up_steps_of_15_centimetres_and_down_again_staying_on_the_ground() {
+    // As the game has it, with no step height: a capsule half a metre across rides up a ledge that low, as Godot's does.
+    let mut s = stage_with(player_body(), 0.15)
+    run(&mut s, Input::idle(), 30)
+    walk_ahead(&mut s, 240)
+    let up = s.world.get<Player>(s.player) else @fail("no player")
+    assert(up.body.position.x > 5.6 && near(up.body.position.y, 0.9), "on top of the flight: {up.body.position.x} {up.body.position.y}")
+    assert(up.body.on_floor, "standing on it")
+
+    // Turned round, it goes down the six steps without leaving the ground for more than a few frames in all.
+    {
+        let p = s.world.get_mut<Player>(s.player) else @fail("no player")
+        p.yaw = PI
+    }
+    let mut airborne = 0
+    let mut keys = Input::idle()
+    keys.hold(sdl::Key::W)
+    s.cx.input = keys
+    for _ in 0..240 {
+        s.scripts.step(&mut s.world, &mut s.cx)
+        s.scripts.frame(&mut s.world, &mut s.cx)
+        let c = s.world.get<Player>(s.player) else @fail("no player")
+        if !c.body.on_floor { airborne += 1 }
+    }
+    let down = s.world.get<Player>(s.player) else @fail("no player")
+    assert(down.body.position.x < 2.6 && near(down.body.position.y, 0.0), "down on the floor: {down.body.position.x} {down.body.position.y}")
+    assert(airborne < 12, "stuck to the steps going down: {airborne} frames in the air")
+}
+
+@test
+fn steps_of_25_centimetres_stop_the_player_unless_it_has_a_step_height() {
+    let mut blocked = stage_with(player_body(), 0.25)
+    run(&mut blocked, Input::idle(), 30)
+    walk_ahead(&mut blocked, 240)
+    let p = blocked.world.get<Player>(blocked.player) else @fail("no player")
+    // The first riser is at x = 3 and the capsule half a metre across: it stops about 2.5.
+    assert(p.body.position.x < 2.7 && near(p.body.position.y, 0.0), "stopped at the first riser: {p.body.position.x} {p.body.position.y}")
+
+    let mut desc = player_body()
+    desc.step_height = 0.3
+    let mut climbing = stage_with(desc, 0.25)
+    run(&mut climbing, Input::idle(), 30)
+    walk_ahead(&mut climbing, 240)
+    let q = climbing.world.get<Player>(climbing.player) else @fail("no player")
+    assert(q.body.position.x > 5.6 && near(q.body.position.y, 1.5), "on top of it: {q.body.position.x} {q.body.position.y}")
 }
