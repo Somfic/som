@@ -1,0 +1,13 @@
+// expect: error ConflictingBorrow
+
+/// `b.put(b.take())`: `put` holds `b` mutably while its argument takes it again. Said to be
+/// the call, not a loop going round, with a variable for the argument as the fix.
+struct B { pub v: i32 }
+impl B {
+    fn take(&mut self) -> i32 { .v }
+    fn put(&mut self, x: i32) { .v = x }
+}
+fn main() {
+    let mut b = B { v: 1 }
+    b.put(b.take())
+}

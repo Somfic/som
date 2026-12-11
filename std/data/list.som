@@ -62,7 +62,8 @@ impl<T> List<T> {
         }
         let out = .mem.take_at(i);
         for k in i..(.len - 1) {
-            .mem.put_at(k, .mem.take_at(k + 1));
+            let next = .mem.take_at(k + 1);
+            .mem.put_at(k, next);
         }
         .len = .len - 1;
         out
@@ -77,7 +78,8 @@ impl<T> List<T> {
         let last = .len - 1;
         let out = .mem.take_at(i);
         if i != last {
-            .mem.put_at(i, .mem.take_at(last));
+            let moved = .mem.take_at(last);
+            .mem.put_at(i, moved);
         }
         .len = last;
         out
@@ -117,6 +119,11 @@ impl<T> List<T> {
         }
         .len = 0;
     }
+}
+
+impl<T: Copy> List<T> {
+    /// A list of its own with the same values, in the same order.
+    pub fn copied(&self) -> List<T> = List::from(self.as_slice());
 }
 
 impl<T> Sized for List<T> {

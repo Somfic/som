@@ -169,10 +169,18 @@ impl BorrowError {
                     format!("{} borrow here", kind(*mutable)),
                 ));
                 let d = later_used(d, later, span, &format!("{} borrow", kind(*existing_mutable)));
+                let argument = later.as_ref().is_some_and(|l| l != span && encloses(l, span));
+                let d = match argument {
+                    true => d.with_hint(msg![
+                        "give the argument a variable of its own first, so it's worked out before the call borrows ",
+                        code(name)
+                    ]),
+                    false => d,
+                };
                 match existing_captured {
                     false => d.with_label(Label::secondary(
                         existing_at.clone(),
-                        format!("{} borrow here", kind(*existing_mutable)),
+                        format!("first {} borrow here", kind(*existing_mutable)),
                     )),
                     true => d
                         .with_label(Label::secondary(
@@ -295,10 +303,22 @@ impl BorrowError {
     }
 }
 
+/// Whether `outer` holds all of `inner`.
+fn encloses(outer: &Span, inner: &Span) -> bool {
+    outer.start_offset <= inner.start_offset
+        && inner.start_offset + inner.length <= outer.start_offset + outer.length
+}
+
 /// A label at `later`, where the borrow is next used: what keeps it going past `span`, where
 /// it conflicts. A borrow lasts up to its last use, so that's what to move or end.
 fn later_used(d: Diagnostic, later: &Option<Span>, span: &Span, borrow: &str) -> Diagnostic {
+    let contains = |later: &Span| encloses(later, span);
     match later {
+        // Around it: the call it's an argument of, `b.put(b.take())`, made once its arguments are.
+        Some(later) if later != span && contains(later) => d.with_label(Label::secondary(
+            later.clone(),
+            format!("{borrow} used here, by the call this is an argument of"),
+        )),
         // Before it in the text: reached again by going round a loop.
         Some(later) if later.start_offset < span.start_offset => d.with_label(Label::secondary(
             later.clone(),

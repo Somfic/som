@@ -1,0 +1,25 @@
+// expect: exit 0
+
+/// `copied` makes a list of its own from a list of `Copy` values; changing one leaves the
+/// other. Floats have `signum`, as integers do, beside WGSL's `sign`.
+fn main() -> i32 {
+    let mut a: List<f32> = List::empty()
+    a.push(-2.5)
+    a.push(0.0)
+    a.push(4.0)
+    let mut b = a.copied()
+    if a.len != 3 || b.len != 3 {
+        return 1
+    }
+    b[0] = 1.0
+    if a[0] != -2.5 || b[0] != 1.0 {
+        return 1
+    }
+    if a[0].signum() != -1.0 || a[1].signum() != 0.0 || a[2].signum() != 1.0 {
+        return 2
+    }
+    if (-3.0f64).signum() != -1.0 {
+        return 3
+    }
+    0
+}
