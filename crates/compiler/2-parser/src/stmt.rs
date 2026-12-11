@@ -347,6 +347,10 @@ impl Parser<'_> {
     fn parse_for(&mut self) -> Option<Id<Stmt>> {
         let start = self.current_span();
         self.expect(TokenKind::For, "a for loop")?;
+        // `for (i, v) in pairs`: each value a tuple, taken apart.
+        if self.at(TokenKind::OpenParen) && self.in_after_parens() {
+            return self.parse_tuple_for(start);
+        }
         // `for (int i = 0; i < n; i++)`: C's loop, reported and read as the range it counts.
         if self.at(TokenKind::OpenParen) {
             let (name, iterable) = self.c_for()?;
@@ -367,6 +371,43 @@ impl Parser<'_> {
         self.expect(TokenKind::In, "`in` and what to loop over")?;
         let iterable = self.parse_condition()?;
         self.parse_for_body(start, mutable, name, iterable)
+    }
+
+    /// Whether the parentheses starting here are followed by `in`: `(a, b) in`, not C's
+    /// `(int i = 0; …)`.
+    fn in_after_parens(&self) -> bool {
+        let mut depth = 0usize;
+        for n in 0.. {
+            match self.peek_nth(n) {
+                TokenKind::OpenParen => depth += 1,
+                TokenKind::CloseParen if depth == 1 => return self.peek_nth(n + 1) == TokenKind::In,
+                TokenKind::CloseParen => depth -= 1,
+                TokenKind::Eof | TokenKind::OpenBrace | TokenKind::Semicolon => return false,
+                _ => {}
+            }
+        }
+        false
+    }
+
+    /// `for (i, v) in pairs { … }`: the loop over `pairs` with each value in a variable no code
+    /// can name, taken apart into `i` and `v` first thing in the body, as `let (i, v) = …` is.
+    fn parse_tuple_for(&mut self, start: Span) -> Option<Id<Stmt>> {
+        let names = self.parse_let_names(false)?;
+        let at = self.span_from(&start);
+        self.expect(TokenKind::In, "`in` and what to loop over")?;
+        let iterable = self.parse_condition()?;
+        let hidden = som_ast::Ident {
+            name: " each".into(),
+            span: at.clone(),
+        };
+        let value = som_ast::Expr::Var(som_ast::Path {
+            segments: vec![hidden.clone()],
+            variant: None,
+        });
+        let value = self.ast.exprs.alloc(value, at.clone());
+        let mut lets = Vec::new();
+        self.destructure(names, value, &at, &mut lets);
+        self.parse_for_body_after(start, false, hidden, iterable, lets)
     }
 
     /// `for x, i in xs { … }`, after the names: the loop over `xs`, with `i` each value's place,
@@ -520,6 +561,18 @@ impl Parser<'_> {
         name: som_ast::Ident,
         iterable: Id<Expr>,
     ) -> Option<Id<Stmt>> {
+        self.parse_for_body_after(start, mutable, name, iterable, Vec::new())
+    }
+
+    /// The body, with `first` before it and before its guard.
+    fn parse_for_body_after(
+        &mut self,
+        start: Span,
+        mutable: bool,
+        name: som_ast::Ident,
+        iterable: Id<Expr>,
+        first: Vec<Id<Stmt>>,
+    ) -> Option<Id<Stmt>> {
         let guard = match self.eat(TokenKind::If) {
             true => Some(self.parse_condition()?),
             false => None,
@@ -536,6 +589,7 @@ impl Parser<'_> {
             self.reject_guarded_else();
             body.insert(0, self.skip_unless(guard));
         }
+        body.splice(0..0, first);
         let span = self.span_from(&start);
         Some(self.ast.stmts.alloc(
             Stmt::For {

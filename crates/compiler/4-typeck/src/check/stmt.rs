@@ -146,7 +146,21 @@ impl Checker<'_> {
                 let expected = self.lower(annotation);
                 self.hints.omitted_args_ok = false;
                 let from = self.ast.types.span(annotation).clone();
-                self.expect(value, expected, Some(from));
+                // `let (a, b) = &pair`, `for (a, b) in &pairs`: a tuple taken apart through a
+                // reference, its values read through it, as `pair[0]` is.
+                if self.takes_apart(id) {
+                    self.hints.expected = Some(expected);
+                    let found = self.infer(value);
+                    if let Ty::Ref { to, .. } = *self.u.shallow_ty(found) {
+                        let _ = self.u.unify(to, expected);
+                        self.give_up_on_tuple(expected, to);
+                        self.finish_let(id, found, value);
+                        return;
+                    }
+                    self.expect_found(value, expected, found, Some(from));
+                } else {
+                    self.expect(value, expected, Some(from));
+                }
                 if let Some(found) = self.exprs[value] {
                     self.give_up_on_tuple(expected, found);
                 }
@@ -160,6 +174,10 @@ impl Checker<'_> {
                 ty
             }
         };
+        self.finish_let(id, ty, value);
+    }
+
+    fn finish_let(&mut self, id: Id<Stmt>, ty: TypeId, value: Id<Expr>) {
         if let Some(def) = self.names.local(id) {
             self.locals.insert(def, ty);
             let key = Key {
@@ -168,6 +186,12 @@ impl Checker<'_> {
             };
             self.narrow_if_assigned_a_value(Some(key), ty, value);
         }
+    }
+
+    /// Whether `let` `id` is the one holding a tuple that `let (a, b) = …` takes apart, in a
+    /// variable no code can name.
+    fn takes_apart(&self, id: Id<Stmt>) -> bool {
+        matches!(&self.ast.stmts[id], Stmt::Let { name, .. } if name.name.starts_with(' '))
     }
 
     /// `let (a, b) = triple;`: where the value given isn't a tuple as long as the names say,

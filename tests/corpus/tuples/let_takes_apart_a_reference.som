@@ -1,0 +1,9 @@
+// expect: exit 33
+
+/// `let (a, b) = &pair`: the values are read through the reference, as `pair[0]` is.
+fn main() -> i32 {
+    let pair = (string::from("ann"), 30)
+    let r = &pair
+    let (name, age) = r
+    age + name.len as i32
+}
