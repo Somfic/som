@@ -603,7 +603,9 @@ impl<'a> FnChecker<'a> {
     /// argument left early from.
     /// The locals what `rvalue` gives may be put in out of sight, through a `&mut` of something
     /// holding references: `r` of `let p = &mut r` for `*p = &y`, or of a call given `&mut r`,
-    /// `set(&mut r, &y)`, which may store any of its arguments there.
+    /// `set(&mut r, &y)`, which may store any of its arguments there. Not through an argument
+    /// with no `&mut` in it: `find(&*c)` of `c = &mut *r` holds `r`'s `&mut` too, but can't
+    /// write through what it's given.
     fn written_through(&self, state: &State, place: &Place, rvalue: &Rvalue) -> BTreeSet<Local> {
         let mut via: Vec<Local> = Vec::new();
         if place.projection.contains(&Projection::Deref) {
@@ -611,8 +613,8 @@ impl<'a> FnChecker<'a> {
         }
         if let Rvalue::Call { args, .. } | Rvalue::CallIndirect { args, .. } = rvalue {
             via.extend(args.iter().filter_map(|arg| match arg {
-                Operand::Copy(p) | Operand::Move(p) => Some(p.local),
-                Operand::Const(_) => None,
+                Operand::Copy(p) | Operand::Move(p) if self.has_mut_ref(self.place_ty(p)) => Some(p.local),
+                _ => None,
             }));
         }
         (via.iter())
@@ -790,6 +792,29 @@ impl<'a> FnChecker<'a> {
 
     fn has_ref(&self, ty: TypeId) -> bool {
         self.has_ref_in(ty, &mut HashSet::new())
+    }
+
+    /// Whether a value of `ty` can be written through to what it holds: it has a `&mut` in it
+    /// that isn't behind a shared reference.
+    fn has_mut_ref(&self, ty: TypeId) -> bool {
+        self.has_mut_ref_in(ty, &mut HashSet::new())
+    }
+
+    fn has_mut_ref_in(&self, ty: TypeId, seen: &mut HashSet<TypeId>) -> bool {
+        if !seen.insert(ty) {
+            return false;
+        }
+        match self.mir.types.get(ty) {
+            Ty::Ref { mutable: true, .. } => true,
+            Ty::Ref { mutable: false, .. } => false,
+            Ty::Struct(def, args) => (self.mir.struct_def(*def, args).fields.iter())
+                .any(|&(_, f)| self.has_mut_ref_in(f, seen)),
+            Ty::Fn { .. } | Ty::FnItem(..) => false,
+            t => t
+                .children()
+                .into_iter()
+                .any(|child| self.has_mut_ref_in(child, seen)),
+        }
     }
 
     /// Skips the types in `seen`: a struct can reach itself through a pointer,

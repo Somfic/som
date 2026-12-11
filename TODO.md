@@ -92,6 +92,39 @@ Infinite loops (10M-step budget, points at the running line), constant cycles (`
 - [x] **The prover asks for `b >= 0` of a `usize`.** In `for k in 1..BINS { let b = BINS - k; … sizes[b] }`, with `sizes: [Bounds; BINS]`, it says "`b` is only known to be at most `11`, and `sizes.len` is 12", then wants `b >= 0 && b < sizes.len`: an unsigned number is never below 0, and at most 11 is below 12. `std/gpu/ray/ray.som`'s `best_split` reads the bins with `get` because of it (2026-12-04). Fixed (2026-12-08): `let b = BINS - k` isn't a difference, so what it's at most and least is learned instead; `cheapest` indexes.
 - [x] **The borrow checker counts a value's own borrow as outliving it when an argument leaves early.** `middles = middles.grow(*(centres.get(item) else return))` is "reference to `middles` outlives it … `middles` stops existing here", pointing at the `return`; so are `x = x.join(list.get(b) else continue)` and `items.push(*(list.get(i) else return none))`. The borrow of the receiver for the call shouldn't be live while its arguments are worked out, and nothing it gives back holds a reference (`Bounds` is plain numbers). Putting the argument in a `let` first works, as `std/gpu/ray/ray.som` does. Also reported only by the corpus' `the_standard_library_checks`: `som run` of a program using that std code compiled and ran without a word (2026-12-04).
   Fixed (2026-12-06): a temporary that won't be read again lets its loans go (`7-borrowcheck/src/liveness.rs`). `ray.som`'s binning joins `sizes.get(b) else continue` in place.
+- [x] **A `&mut` taken out of an optional field stays borrowed by a call whose result holds no reference.** In `It::next` below, `c.find()` gives a `usize?`, yet `c.last(slot)` is "cannot borrow `**c` as mutable because it is also borrowed as immutable". The same two calls on a `&mut C` parameter (`plain`) are fine. It's what a query iterator holding `&mut Column<T>?` does: find the next slot, then give its value to change (`libs/ecs/query.som`, `QueryMutWith::next`); a `loop` that skips slots and `return`s from inside fails the same way (2026-12-11).
+  ```som
+  struct C { xs: List<i32> }
+
+  impl C {
+      fn find(&self) -> usize? = if self.xs.len > 0 { 0 } else { none };
+      fn last(&mut self, i: usize) -> &mut i32? = self.xs.get_mut(i);
+  }
+
+  struct It { c: &mut C? }
+
+  impl It {
+      fn next(&mut self) -> &mut i32? {
+          let c = &mut .c else return none
+          let slot = c.find() else return none
+          c.last(slot)                 // error: `**c` is still borrowed by `find`
+      }
+  }
+
+  fn plain(c: &mut C) -> &mut i32? {
+      let slot = c.find() else return none
+      c.last(slot)                     // fine
+  }
+
+  fn main() -> i32 {
+      let mut c = C { xs: List::empty() }
+      c.xs.push(4)
+      let mut it = It { c: &mut c }
+      let r = it.next() else return 1
+      *r
+  }
+  ```
+  Fixed (2026-12-11): a call given a `&C` was taken to maybe store something through it, because `c` holds the `&mut` of a reference it was reborrowed from, so the shared loan went to `.c` and lived as long as `c`. Only an argument with a `&mut` in it can be written through (`has_mut_ref`, `7-borrowcheck/src/lib.rs`). Test: `borrow_check/shared_reborrow_given_to_a_call_ends_with_it`.
 - [ ] **A plain `extern { … }` declaration of a C library function isn't checked against it.** `extern { fn puts(s: cstr); }` (C's returns `int`) or `fn qsort(…, count: u64, …)` (C's is `size_t`) compile silently. Natively it happens to work; on the web a function's type must match exactly, so the call traps or the module is invalid ("expected 1 elements on the stack for fallthru"). Check them against `som::c`'s declarations, as `extern "lib" from "x.h"` ones are checked against their header.
 
 ### Missing "som does it like this" hints

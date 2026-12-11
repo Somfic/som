@@ -156,3 +156,11 @@ fn a_conflict_points_at_the_use_that_keeps_the_borrow() {
         other => panic!("expected an assignment while borrowed, used later: {other:?}"),
     }
 }
+
+#[test]
+fn a_shared_reborrow_given_to_a_call_ends_with_it() {
+    // `c` reborrows a `&mut` held in an optional field; `find(&*c)` can't store anything
+    // through a `&C`, so `c` is free to lend mutably right after.
+    let src = "struct C { x: i32 } impl C { fn find(&self) -> i32? { if self.x > 0 { return 0 } none } fn last(&mut self, i: i32) -> &mut i32 { &mut self.x } } struct It { c: &mut C? } impl It { fn next(&mut self) -> &mut i32? { let c = &mut .c else return none; let slot = c.find() else return none; c.last(slot) } }";
+    assert!(check(src).is_empty());
+}

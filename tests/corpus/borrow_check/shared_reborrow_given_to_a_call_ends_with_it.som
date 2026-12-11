@@ -1,0 +1,29 @@
+// expect: exit 4
+
+/// An iterator holding a `&mut` in an optional field finds where to go with a `&self` call,
+/// then lends the field mutably: `find` was only given a `&C`, so it couldn't store anything
+/// through it, and its borrow ends with the call.
+struct C { xs: List<i32> }
+
+impl C {
+    fn find(&self) -> usize? = if self.xs.len > 0 { 0 } else { none };
+    fn last(&mut self, i: usize) -> &mut i32? = self.xs.get_mut(i);
+}
+
+struct It { c: &mut C? }
+
+impl It {
+    fn next(&mut self) -> &mut i32? {
+        let c = &mut .c else return none
+        let slot = c.find() else return none
+        c.last(slot)
+    }
+}
+
+fn main() -> i32 {
+    let mut c = C { xs: List::empty() }
+    c.xs.push(4)
+    let mut it = It { c: &mut c }
+    let r = it.next() else return 1
+    *r
+}
