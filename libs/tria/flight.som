@@ -55,24 +55,38 @@ impl Fly {
         if self.flying { window.grab_mouse() } else { window.release_mouse() }
     }
 
-    /// One frame of it, `seconds` long: gives and takes back the mouse as Tab and Escape say, and flies by what is held. `keyboard` is whether the
+    /// One frame of it, `seconds` long, from `window`: gives and takes back the mouse as Tab and Escape say, and flies by what is held. `keyboard` is whether the
     /// keys are the camera's: not while a field of the user interface is being typed in. Whether the camera moved.
     pub fn update(&mut self, window: &mut sdl::Window, seconds: f32, keyboard: bool) -> bool {
-        if keyboard && window.pressed(sdl::Key::Tab) { self.toggle(window) }
-        if self.flying && window.pressed(sdl::Key::Escape) {
+        let before = self.flying
+        let mut input = Input::read(window, !keyboard, self.flying)
+        let moved = self.step(&mut input, seconds, keyboard)
+        if self.flying != before {
+            if self.flying { window.grab_mouse() } else { window.release_mouse() }
+        }
+        moved
+    }
+
+    /// `update`, from `input` and not the window: when Tab or Escape give the mouse to the camera or take it back, `input.grabbed` says so, for whoever has the window to make it so.
+    pub fn step(&mut self, input: &mut Input, seconds: f32, keyboard: bool) -> bool {
+        if keyboard && input.pressed(sdl::Key::Tab) {
+            self.flying = !self.flying
+            input.grabbed = self.flying
+        }
+        if self.flying && input.pressed(sdl::Key::Escape) {
             self.flying = false
-            window.release_mouse()
+            input.grabbed = false
         }
         if !self.flying { return false }
-        let turned = window.mouse_moved()
+        let turned = input.moved
         let mut fly = vec3(0.0, 0.0, 0.0)
-        if window.held(sdl::Key::W) { fly.z += 1.0 }
-        if window.held(sdl::Key::S) { fly.z -= 1.0 }
-        if window.held(sdl::Key::D) { fly.x += 1.0 }
-        if window.held(sdl::Key::A) { fly.x -= 1.0 }
-        if window.held(sdl::Key::Space) { fly.y += 1.0 }
-        if window.held(sdl::Key::LeftShift) { fly.y -= 1.0 }
-        let faster = if window.held(sdl::Key::LeftControl) { FASTER } else { 1.0 }
+        if input.held(sdl::Key::W) { fly.z += 1.0 }
+        if input.held(sdl::Key::S) { fly.z -= 1.0 }
+        if input.held(sdl::Key::D) { fly.x += 1.0 }
+        if input.held(sdl::Key::A) { fly.x -= 1.0 }
+        if input.held(sdl::Key::Space) { fly.y += 1.0 }
+        if input.held(sdl::Key::LeftShift) { fly.y -= 1.0 }
+        let faster = if input.held(sdl::Key::LeftControl) { FASTER } else { 1.0 }
         let by = if fly.length > 0.0 { fly.normalized * (self.speed * faster * seconds) } else { fly }
         if turned.x == 0.0 && turned.y == 0.0 && fly.length == 0.0 { return false }
         let went = flown(self.camera, self.heading, turned, by)

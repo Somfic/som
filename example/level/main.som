@@ -164,7 +164,7 @@ fn main() {
         }
         // Which model it is, to pick from the folders in Properties.
         world.add(person, Casting::open(&model_folders(), &path))
-        world.add(person, Actor { character: made })
+        world.add(person, Actor::of(made))
         world.set_parent(person, people)
         persons.push(person)
     }

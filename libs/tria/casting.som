@@ -177,7 +177,7 @@ fn recast(world: &mut ecs::World, gpu: &mut wgpu::Gpu, e: ecs::Entity, path: &st
         }
         world.add(e, made_ragdoll)
     }
-    world.add(e, Actor { character: made })
+    world.add(e, Actor::of(made))
     // An interaction it is a part of makes its animation fit the new skeleton.
     let parent = world.parent_of(e)
     if parent {

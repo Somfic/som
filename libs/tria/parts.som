@@ -23,6 +23,13 @@ impl ecs::Inspect for Level {
 /// program puts into `character.place` before the figure is shown.
 pub struct Actor {
     pub character: scene::Character,
+    /// Whether something posed the character this frame (a ragdoll, an interaction), so the loop doesn't move it by its own clip: set by what poses it, and clear again once the frame is drawn.
+    pub driven: bool,
+}
+
+impl Actor {
+    /// A figure that plays its own clip.
+    pub fn of(character: scene::Character) -> Actor = Actor { character, driven: false };
 }
 
 impl ecs::Inspect for Actor {

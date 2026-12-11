@@ -39,12 +39,23 @@ impl Time {
     pub fn start(fixed_delta: f32) -> Time = Time { delta: 0.0, fixed_delta, elapsed: 0.0, frame: 0 };
 }
 
-/// What a behaviour is lent along with the world for a call: how long things have taken, what the player is doing, and the GPU, which a behaviour that makes or changes what is drawn needs. It owns them, so lending it with the world is two plain borrows.
+/// What a behaviour is lent along with the world for a call: how long things have taken, what the player is doing, the GPU, which a behaviour that makes or changes what is drawn needs, and the frame that is drawn, which one
+/// can add gizmos to. It owns them, so lending it with the world is two plain borrows.
 pub struct Context {
     pub time: Time,
     /// What the player is doing. A behaviour can change `grabbed`, whether the mouse is the camera's, which the loop makes so after it.
     pub input: Input,
     pub gpu: wgpu::Gpu,
+    pub frame: realtime::Frame,
+}
+
+impl Context {
+    /// The context of a game on `gpu`, with physics steps of `fixed_delta` seconds, at its start.
+    pub fn new(gpu: wgpu::Gpu, fixed_delta: f32) -> Context {
+        let mut gpu = gpu
+        let frame = realtime::Frame::new(&mut gpu)
+        Context { time: Time::start(fixed_delta), input: Input::idle(), gpu, frame }
+    }
 }
 
 /// What a component does at the moments of a frame, which `Scripts` calls. Each is called for the entity that has it, with the world it is in: the component itself is lent out of the world

@@ -1276,7 +1276,7 @@ fn a_behaviour_is_started_once_and_updated_each_frame() {
     let e = world.spawn()
     world.add(e, counting())
     world.add(e, Tally { total: 0 })
-    let mut cx = Context { time: Time::start(1.0 / 60.0), input: Input::idle(), gpu: wgpu::Gpu::headless() }
+    let mut cx = Context::new(wgpu::Gpu::headless(), 1.0 / 60.0)
     for _ in 0..3 { scripts.frame(&mut world, &mut cx) }
     let c = world.get<Counting>(e) else @fail("lost its component")
     assert(c.started == 1, "started {c.started} times")
@@ -1293,7 +1293,7 @@ fn a_physics_step_calls_fixed_update_and_not_update() {
     scripts.add<Counting>()
     let e = world.spawn()
     world.add(e, counting())
-    let mut cx = Context { time: Time::start(1.0 / 60.0), input: Input::idle(), gpu: wgpu::Gpu::headless() }
+    let mut cx = Context::new(wgpu::Gpu::headless(), 1.0 / 60.0)
     scripts.step(&mut world, &mut cx)
     scripts.step(&mut world, &mut cx)
     let c = world.get<Counting>(e) else @fail("lost its component")
@@ -1308,7 +1308,7 @@ fn a_behaviour_added_during_a_frame_is_started_the_next_and_the_world_keeps_ever
     scripts.add<Counting>()
     let e = world.spawn()
     world.add(e, Spawner { done: false })
-    let mut cx = Context { time: Time::start(1.0 / 60.0), input: Input::idle(), gpu: wgpu::Gpu::headless() }
+    let mut cx = Context::new(wgpu::Gpu::headless(), 1.0 / 60.0)
     scripts.frame(&mut world, &mut cx)
     // The spawner ran first, so what it spawned is there for the next kind in the same frame, started and updated.
     let made = world.first<Counting>() else @fail("nothing spawned")
@@ -1329,7 +1329,7 @@ fn a_despawned_entity_is_no_longer_called() {
     let b = world.spawn()
     world.add(a, counting())
     world.add(b, counting())
-    let mut cx = Context { time: Time::start(1.0 / 60.0), input: Input::idle(), gpu: wgpu::Gpu::headless() }
+    let mut cx = Context::new(wgpu::Gpu::headless(), 1.0 / 60.0)
     scripts.frame(&mut world, &mut cx)
     world.despawn(a)
     scripts.frame(&mut world, &mut cx)
@@ -1365,9 +1365,9 @@ fn a_behaviour_is_given_the_time_the_input_and_can_ask_for_the_mouse() {
     let mut input = Input::idle()
     input.press(sdl::Key::Space)
     input.hold(sdl::Key::W)
-    let mut time = Time::start(1.0 / 60.0)
-    time.delta = 0.25
-    let mut cx = Context { time, input, gpu: wgpu::Gpu::headless() }
+    let mut cx = Context::new(wgpu::Gpu::headless(), 1.0 / 60.0)
+    cx.time.delta = 0.25
+    cx.input = input
     scripts.frame(&mut world, &mut cx)
     scripts.frame(&mut world, &mut cx)
     let l = world.get<Listening>(e) else @fail("lost it")
@@ -1378,4 +1378,34 @@ fn a_behaviour_is_given_the_time_the_input_and_can_ask_for_the_mouse() {
     typing.press(sdl::Key::Space)
     typing.typing = true
     assert(typing.pressed(sdl::Key::Space) && !typing.typed(sdl::Key::Space), "typed")
+}
+
+@test
+fn a_camera_flown_by_input_takes_the_mouse_with_tab_flies_with_w_and_gives_it_back_with_escape() {
+    let mut fly = Fly::new(start(), 2.0)
+    // Not flying: nothing moves, and the keys do nothing to it.
+    let mut idle = Input::idle()
+    idle.hold(sdl::Key::W)
+    assert(!fly.step(&mut idle, 1.0, true) && !fly.flying, "moved before it was given the mouse")
+    // Tab gives it the mouse, which `grabbed` says to whoever has the window.
+    let mut tab = Input::idle()
+    tab.press(sdl::Key::Tab)
+    fly.step(&mut tab, 1.0, true)
+    assert(fly.flying && tab.grabbed, "tab")
+    // W flies along where it looks (+x) as far as its speed in the second.
+    let mut ahead = Input::idle()
+    ahead.hold(sdl::Key::W)
+    assert(fly.step(&mut ahead, 1.0, true), "moved")
+    assert(near3(fly.camera.eye, vec3(3.0, 2.0, 3.0)), "{fly.camera.eye.x}")
+    // Tab while a field is being typed in is not the camera's: it stays as it is.
+    let mut typing = Input::idle()
+    typing.press(sdl::Key::Tab)
+    fly.step(&mut typing, 1.0, false)
+    assert(fly.flying, "tab went to the camera while typing")
+    // Escape gives the mouse back.
+    let mut escape = Input::idle()
+    escape.press(sdl::Key::Escape)
+    escape.grabbed = true
+    fly.step(&mut escape, 1.0, true)
+    assert(!fly.flying && !escape.grabbed, "escape")
 }
