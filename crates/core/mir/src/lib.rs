@@ -57,6 +57,9 @@ pub struct Mir {
     /// take the first branch. Made only for what `gpu::shader_with_ray_queries` and
     /// `gpu::kernel_with_ray_queries` ask for.
     pub ray_queries: HashSet<FuncId>,
+    /// The implementations of `Iterator::next`: called each time round a loop, so a C file
+    /// that calls one gets a copy of it to inline, however long it is.
+    pub steps: HashSet<FuncId>,
     /// The structs the language gives meaning to, by which they are.
     pub lang_structs: HashMap<DefId, som_lang::LangStruct>,
     /// For `fn main() -> !`: what turns what it gives into the program's exit code, saying
@@ -98,6 +101,7 @@ impl Mir {
             lang_structs: HashMap::new(),
             gpu: HashSet::new(),
             ray_queries: HashSet::new(),
+            steps: HashSet::new(),
             main_exit: None,
             consts: Vec::new(),
             pointer_bytes: std::mem::size_of::<usize>(),

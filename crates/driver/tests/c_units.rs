@@ -88,3 +88,52 @@ fn a_build_keeps_the_units_that_didnt_change() {
     let second = objects(dir.path());
     assert_eq!(second.difference(&first).count(), 1, "{first:?} {second:?}");
 }
+
+/// A `next` far longer than what's copied by its length (`steps` counts down by ones, twos and
+/// threes, a statement each): copied all the same into the units that call it, as a loop calls
+/// it each time round.
+#[test]
+fn an_iterators_next_is_copied_into_the_units_that_call_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = "struct Steps { left: i32, taken: i32 }
+
+impl Iterator for Steps {
+    type Item = i32
+
+    fn next(&mut self) -> i32? {
+        if .left <= 0 { return none }
+        let mut step = 1
+        if .left > 10 { step = 2 }
+        if .left > 20 { step = 3 }
+        if .left > 30 { step = 4 }
+        if .left > 40 { step = 5 }
+        if .left > 50 { step = 6 }
+        if .left > 60 { step = 7 }
+        if .left > 70 { step = 8 }
+        if .left > 80 { step = 9 }
+        .left -= step
+        .taken += 1
+        step
+    }
+}
+
+fn main() -> i32 {
+    let mut total = 0
+    let steps = Steps { left: 100, taken: 0 }
+    for step in steps { total += step }
+    total - 100
+}
+";
+    std::fs::write(dir.path().join("main.som"), source).unwrap();
+    let checked = check(dir.path(), &Default::default())
+        .unwrap_or_else(|_| panic!("the program checks"));
+    let units = som_codegen::emit_c_units(&checked.mir, 4).unwrap();
+    let copies = (units.iter())
+        .filter(|u| u.source.lines().any(|l| l.starts_with("static inline") && l.contains("Steps_next(")))
+        .count();
+    assert!(copies >= 1, "a unit that calls `next` has it to inline");
+    let defined = (units.iter())
+        .filter(|u| u.source.lines().any(|l| !l.starts_with("static") && l.contains(" Steps_next(") && l.ends_with('{')))
+        .count();
+    assert_eq!(defined, 0, "and no unit has it to be called from the others");
+}

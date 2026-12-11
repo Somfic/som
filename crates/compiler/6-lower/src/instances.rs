@@ -1,5 +1,5 @@
 use som_ast::{Func, Id, Span, Struct};
-use som_lang::Builtin;
+use som_lang::{Builtin, LangTrait};
 use som_mir::*;
 use som_resolve::{DefId, DefKind};
 use som_typeck::traits::{Impls, resolve_assoc};
@@ -127,7 +127,13 @@ impl<'a> Lowerer<'a> {
         }
         // A trait's method, for a known `Self`: the method its implementation has.
         if let Some((method, args)) = self.dispatch(func, &type_args) {
-            return self.instance(method, args);
+            let id = self.instance(method, args);
+            // An iterator's `next`, which a loop calls each time round.
+            let iterator = self.names.lang(LangTrait::Iterator);
+            if iterator.is_some_and(|t| func == self.trait_method(t, "next")) {
+                self.mir.steps.insert(id);
+            }
+            return id;
         }
         // Or one numbers have built in: `compare` of `i32`.
         if let Some(id) = self.builtin_method(func, &type_args) {
