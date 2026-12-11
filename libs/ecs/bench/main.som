@@ -1,7 +1,8 @@
 // `som run libs/ecs/bench -O3` times the ecs lib on the workloads of ecs_bench_suite: spawning,
 // going through one and two columns, through many small ones, adding and taking a component
-// away, and looking components up. `bevy/` runs the same on bevy_ecs, to compare. Each is run
-// a few times and the fastest is told.
+// away, and looking components up; and each the same without an ecs, a list of structs with
+// their parts as fields. `bevy/` runs the same on bevy_ecs, to compare. Each is run a few
+// times and the fastest is told.
 
 use ecs from ".."
 use som::c
@@ -189,11 +190,126 @@ fn get() {
     report("get ({sum})", best)
 }
 
+// The same without an ecs: each thing a struct with its parts as fields, in a list of them.
+
+/// A thing that moves, with what it has as fields.
+@Copy
+struct Mover {
+    transform: Transform,
+    position: Position,
+    rotation: Rotation,
+    velocity: Velocity,
+}
+
+fn plain_movers() -> List<Mover> {
+    let mut movers: List<Mover> = List::empty()
+    for _ in 0..COUNT {
+        movers.push(Mover {
+            transform: Transform { value: vec4(1.0, 0.0, 0.0, 0.0) },
+            position: Position { value: vec3(1.0, 0.0, 0.0) },
+            rotation: Rotation { value: vec3(1.0, 0.0, 0.0) },
+            velocity: Velocity { value: vec3(1.0, 0.0, 0.0) },
+        })
+    }
+    movers
+}
+
+fn plain_insert() {
+    let mut best = u64::MAX
+    for _ in 0..RUNS {
+        let start = now()
+        let movers = plain_movers()
+        let took = now() - start
+        if movers.len != COUNT { println("plain_insert made {movers.len}") }
+        if took < best { best = took }
+    }
+    report("  plain", best)
+}
+
+fn plain_iter() {
+    let mut movers = plain_movers()
+    let mut best = u64::MAX
+    for _ in 0..RUNS {
+        let start = now()
+        for m in &mut movers { m.position.value += m.velocity.value }
+        let took = now() - start
+        if took < best { best = took }
+    }
+    report("  plain", best)
+}
+
+/// One of 26 kinds of thing, said by a number, each with its `Data`: what the ecs keeps as 26 component types.
+@Copy
+struct Thing {
+    kind: u32,
+    data: Data,
+}
+
+fn plain_fragmented_iter() {
+    let mut things: List<Thing> = List::empty()
+    for _ in 0..20 {
+        for kind in 0..26 { things.push(Thing { kind: kind as u32, data: Data { value: 1.0 } }) }
+    }
+    let mut best = u64::MAX
+    for _ in 0..RUNS {
+        let start = now()
+        for t in &mut things { t.data.value *= 2.0 }
+        let took = now() - start
+        if took < best { best = took }
+    }
+    println("  plain: {best / 1000}.{best % 1000 / 100} us, {best / 520} ns per entity")
+}
+
+/// A thing that has an `A`, and a `B` some of the time.
+@Copy
+struct Holder {
+    a: A,
+    b: B?,
+}
+
+fn plain_add_remove() {
+    let mut holders: List<Holder> = List::empty()
+    for _ in 0..COUNT { holders.push(Holder { a: A { value: 0.0 }, b: none }) }
+    let mut best = u64::MAX
+    for _ in 0..RUNS {
+        let start = now()
+        for h in &mut holders { h.b = B { value: 0.0 } }
+        for h in &mut holders { h.b = none }
+        let took = now() - start
+        if took < best { best = took }
+    }
+    report("  plain", best)
+}
+
+/// Each thing's place and speed looked up by its number, as `get` looks them up by the entity.
+fn plain_get() {
+    let movers = plain_movers()
+    let mut numbers: List<usize> = List::with_capacity(COUNT)
+    for i in 0..COUNT { numbers.push(i) }
+    let mut best = u64::MAX
+    let mut sum: f32 = 0.0
+    for _ in 0..RUNS {
+        let start = now()
+        for i in &numbers {
+            let m = movers.get(i) else continue
+            sum += m.position.value.x + m.velocity.value.x
+        }
+        let took = now() - start
+        if took < best { best = took }
+    }
+    report("  plain ({sum})", best)
+}
+
 fn main() {
-    println("ecs bench, {COUNT} entities, fastest of {RUNS}")
+    println("ecs bench, {COUNT} entities, fastest of {RUNS}; each with the same done without an ecs below it")
     simple_insert()
+    plain_insert()
     simple_iter()
+    plain_iter()
     fragmented_iter()
+    plain_fragmented_iter()
     add_remove()
+    plain_add_remove()
     get()
+    plain_get()
 }
