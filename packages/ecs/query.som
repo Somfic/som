@@ -54,6 +54,8 @@ pub struct QueryBoth<A, B> {
     a: &Column<A>?,
     b: &Column<B>?,
     index: usize,
+    /// How many entities have both, if the two are grouped: the first that many of each column, in the same order.
+    shared: usize?,
 }
 
 impl<A, B> Iterator for QueryBoth<A, B> {
@@ -62,6 +64,14 @@ impl<A, B> Iterator for QueryBoth<A, B> {
     fn next(&mut self) -> (Entity, &A, &B)? {
         let a = .a?
         let b = .b?
+        if .shared {
+            if .index >= .shared { return none }
+            let slot = .index
+            .index += 1
+            let (e, first) = a.at(slot)?
+            let (_, second) = b.at(slot)?
+            return (e, first, second)
+        }
         let slot = a.next_shared(.index, b)?
         .index = slot + 1
         let (e, first) = a.at(slot)?
@@ -76,6 +86,8 @@ pub struct QueryMutWith<A, B> {
     b: &Column<B>?,
     index: usize,
     stamp: u64,
+    /// How many entities have both, if the two are grouped (`QueryBoth::shared`).
+    shared: usize?,
 }
 
 impl<A, B> Iterator for QueryMutWith<A, B> {
@@ -84,6 +96,14 @@ impl<A, B> Iterator for QueryMutWith<A, B> {
     fn next(&mut self) -> (Entity, &mut A, &B)? {
         let a = &mut .a?
         let b = .b?
+        if .shared {
+            if .index >= .shared { return none }
+            let slot = .index
+            .index += 1
+            let (e, first) = a.at_marked(slot, .stamp)?
+            let (_, second) = b.at(slot)?
+            return (e, first, second)
+        }
         let slot = a.next_shared(.index, b)?
         .index = slot + 1
         let (e, first) = a.at_marked(slot, .stamp)?
@@ -93,17 +113,18 @@ impl<A, B> Iterator for QueryMutWith<A, B> {
 }
 
 impl World {
-    /// The entities that have a component of type `A` and one of type `B`, each with both to read, in the order they got the `A`.
-    pub fn query_both<A: Inspect, B: Inspect>(&self) -> QueryBoth<A, B> = QueryBoth { a: self.column<A>(), b: self.column<B>(), index: 0 }
+    /// The entities that have a component of type `A` and one of type `B`, each with both to read, in the order they got the `A`, or the order of their group if the two are grouped (`group`).
+    pub fn query_both<A: Inspect, B: Inspect>(&self) -> QueryBoth<A, B> = QueryBoth { a: self.column<A>(), b: self.column<B>(), index: 0, shared: self.grouped<A, B>() }
 
-    /// The entities that have a component of type `A` and one of type `B`, each with its `A` to change and its `B` to read, in the order they got the `A`. Each `A` gone through counts as written (`changed`).
+    /// The entities that have a component of type `A` and one of type `B`, each with its `A` to change and its `B` to read, in the order they got the `A`, or the order of their group if the two are grouped (`group`). Each `A` gone through counts as written (`changed`).
     pub fn query_mut_with<A: Inspect, B: Inspect>(&mut self) -> QueryMutWith<A, B> {
         @assert(mem::type_id<A>() != mem::type_id<B>(), "a query can't change a component and read it too")
         self.clock += 1
         let stamp = self.clock
+        let shared = self.grouped<A, B>()
         // Two columns of the one world, which can't be borrowed from it at once: `B`'s is held by a pointer, which is fine as it isn't `A`'s.
-        let b = self.column<B>() else return QueryMutWith { a: none, b: none, index: 0, stamp }
+        let b = self.column<B>() else return QueryMutWith { a: none, b: none, index: 0, stamp, shared }
         let b = b as *Column<B>
-        QueryMutWith { a: self.column_mut<A>(), b: b.at(0), index: 0, stamp }
+        QueryMutWith { a: self.column_mut<A>(), b: b.at(0), index: 0, stamp, shared }
     }
 }

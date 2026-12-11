@@ -19,7 +19,11 @@
 //!
 //! - **Entities** carry a generation, so an `Entity` kept after it was despawned is no longer alive (`alive`), though its number is used again.
 //! - **Components** are found by type: `get`, `get_mut`, `has`, `remove`, `with` (the entities that have one). A column is a sparse set, so those are one lookup, and `with` lists the
-//!   entities of one column. Two components can't be borrowed from a world at once (it is borrowed to give either); a system reads what it needs of one entity and then the other.
+//!   entities of one column. Two components can't be borrowed from a world at once this way (it is borrowed to give either); a query can.
+//! - **Queries** go down columns: `for (e, p) in world.query_mut<Position>()`, `query<T>` to read, and two at once with `query_both<A, B>` (both to read) and `query_mut_with<A, B>` (the `A` to
+//!   change). Going through one column is as quick as going through a list; two, each entity's second is looked up in its column.
+//! - **Groups**: `group<A, B>()` keeps the entities that have both at the front of the two columns, in the same order, so a query of the two looks nothing up. Adding or taking away an `A` or
+//!   a `B` costs a swap in each column more. A type can be in one group.
 //! - **Changes** are counted: every write (`add`, `get_mut`, an edit a `Visitor` says it made) is the next number of `clock`, and a component is stamped with the number of its last. A system keeps the clock as it was when it last ran and asks
 //!   `changed<T>(since)` for the entities written after it, then keeps the clock as it is, which leaves out its own writes; a new component is a change, so a system that starts from 0 sees them all.
 //!   `added<T>(since)` is the components that are new since, and `removed<T>(since)` the ones taken away (`remove`, `despawn`), which a system keeping something for each lets go of.
@@ -56,13 +60,15 @@ pub struct World {
     columns: List<any Storage>,
     /// Which of `columns` each component type's is, by its `type_id`.
     kinds: Kinds,
+    /// Pairs of columns that keep the entities that have both at their front (`group`).
+    groups: List<Grouping>,
     /// How many times a component has been written: each write is the next number, which the value is stamped with, so what was written after a moment is what has a higher one than the count was then.
     clock: u64,
 }
 
 impl World {
     /// A world with nothing in it.
-    pub fn new() -> World = World { generations: List::empty(), alive: List::empty(), free: List::empty(), columns: List::empty(), kinds: Kinds::empty(), clock: 0 };
+    pub fn new() -> World = World { generations: List::empty(), alive: List::empty(), free: List::empty(), columns: List::empty(), kinds: Kinds::empty(), groups: List::empty(), clock: 0 };
 
     /// A new entity, with no components.
     pub fn spawn(&mut self) -> Entity {
@@ -119,6 +125,7 @@ impl World {
         self.clock += 1
         let stamp = self.clock
         for i in 0..self.columns.len {
+            if self.groups.len > 0 { self.leave_groups(e, i) }
             let column = self.columns.get_mut(i) else continue
             column.remove(e, stamp)
         }
@@ -137,6 +144,10 @@ impl World {
         let stamp = self.clock
         let column = self.column_made<T>() else return
         column.insert(e, value, stamp)
+        if self.groups.len > 0 {
+            let at = self.kinds.find(mem::type_id<T>()) else return
+            self.join_groups(e, at)
+        }
     }
 
     /// The column of type `T`, if one was made.
@@ -197,6 +208,7 @@ impl World {
     pub fn remove<T: Inspect>(&mut self, e: Entity) -> T? {
         self.clock += 1
         let stamp = self.clock
+        self.leave_groups_of<T>(e)
         let column = self.column_mut<T>()?
         column.take_away(e, stamp)
     }
@@ -204,8 +216,16 @@ impl World {
     /// Lends out `e`'s component of type `T`, if it has one, to be given back with `put`: while it is out the world can be borrowed whole, for a system kept as a component that works on the rest of the world (a
     /// wardrobe that writes the characters' meshes). It isn't taken away (`removed`), and back it is as new as it was (`added`); `e` doesn't have it while it is out.
     pub fn take<T: Inspect>(&mut self, e: Entity) -> T? {
+        self.leave_groups_of<T>(e)
         let column = self.column_mut<T>()?
         column.lend(e)
+    }
+
+    /// `e`'s component of type `T` is about to be taken away: the groups of `T` that have `e` at their front let it go.
+    fn leave_groups_of<T: Inspect>(&mut self, e: Entity) {
+        if self.groups.len == 0 { return }
+        let at = self.kinds.find(mem::type_id<T>()) else return
+        self.leave_groups(e, at)
     }
 
     /// Gives `e` back its component `value`, lent by `take`: written, as `add` writes it (`changed`), and not new. A value that wasn't lent is added. Does nothing if `e` isn't alive, as `add` doesn't: what was

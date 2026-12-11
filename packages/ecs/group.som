@@ -1,0 +1,82 @@
+// Groups: two component types whose columns keep the entities that have both at their front, in the same order, so a query of the two goes down both side by side and looks nothing up.
+
+use som::mem
+
+/// Two columns, `a` and `b`, by their place among a world's, whose first `len` values are of the entities that have both, the same entity at the same place in each.
+@Copy
+mod struct Grouping {
+    a: usize,
+    b: usize,
+    len: usize,
+}
+
+impl World {
+    /// Keeps the entities that have an `A` and a `B` together at the front of both columns, so `query_both<A, B>` and `query_mut_with<A, B>` (or with `B` and `A`) go through them as quickly as
+    /// through a list of both. Each of `A` and `B` can be in one group: fails if one already is, or if they're the same type. Adding or taking away an `A` or a `B` costs a little more, a swap in each.
+    pub fn group<A: Inspect, B: Inspect>(&mut self) -> ! {
+        let a_id = mem::type_id<A>()
+        let b_id = mem::type_id<B>()
+        if a_id == b_id { fail "`{mem::type_name<A>()}` can't be grouped with itself" }
+        let made_a = self.column_made<A>()
+        let made_b = self.column_made<B>()
+        let a = self.kinds.find(a_id) else fail "no column for `{mem::type_name<A>()}`"
+        let b = self.kinds.find(b_id) else fail "no column for `{mem::type_name<B>()}`"
+        for i in 0..self.groups.len {
+            let g = *(self.groups.get(i) else continue)
+            if g.a == a || g.b == a { fail "`{mem::type_name<A>()}` is in a group already" }
+            if g.a == b || g.b == b { fail "`{mem::type_name<B>()}` is in a group already" }
+        }
+        self.groups.push(Grouping { a, b, len: 0 })
+        // The entities that have both already, gathered at the front.
+        let count = (self.columns.get(a) else fail "no column for `{mem::type_name<A>()}`").entities().len
+        let mut slot = 0
+        while slot < count {
+            let e = (self.columns.get(a) else return).entity_at(slot) else return
+            self.join_groups(e, a)
+            slot += 1
+        }
+    }
+
+    /// `e` has just been given a value in column `column`: each group of it that `e` now has both of has it at its front.
+    mod fn join_groups(&mut self, e: Entity, column: usize) {
+        for i in 0..self.groups.len {
+            let g = *(self.groups.get(i) else continue)
+            if g.a != column && g.b != column { continue }
+            let at_a = (self.columns.get(g.a) else continue).slot_of(e) else continue
+            let at_b = (self.columns.get(g.b) else continue).slot_of(e) else continue
+            if at_a < g.len { continue }
+            (self.columns.get_mut(g.a) else continue).swap_slots(at_a, g.len)
+            (self.columns.get_mut(g.b) else continue).swap_slots(at_b, g.len)
+            let group = self.groups.get_mut(i) else continue
+            group.len += 1
+        }
+    }
+
+    /// `e`'s value in column `column` is about to be taken away: each group of it that has `e` at its front lets it go, to just past the end of the front.
+    mod fn leave_groups(&mut self, e: Entity, column: usize) {
+        for i in 0..self.groups.len {
+            let g = *(self.groups.get(i) else continue)
+            if g.a != column && g.b != column { continue }
+            let at_a = (self.columns.get(g.a) else continue).slot_of(e) else continue
+            let at_b = (self.columns.get(g.b) else continue).slot_of(e) else continue
+            if at_a >= g.len { continue }
+            let last = g.len - 1
+            (self.columns.get_mut(g.a) else continue).swap_slots(at_a, last)
+            (self.columns.get_mut(g.b) else continue).swap_slots(at_b, last)
+            let group = self.groups.get_mut(i) else continue
+            group.len = last
+        }
+    }
+
+    /// How many entities have both an `A` and a `B`, if the two are grouped (in either order): they're the first that many of both columns.
+    mod fn grouped<A: Inspect, B: Inspect>(&self) -> usize? {
+        if self.groups.len == 0 { return none }
+        let a = self.kinds.find(mem::type_id<A>())?
+        let b = self.kinds.find(mem::type_id<B>())?
+        for i in 0..self.groups.len {
+            let g = *(self.groups.get(i) else continue)
+            if (g.a == a && g.b == b) || (g.a == b && g.b == a) { return g.len }
+        }
+        none
+    }
+}
