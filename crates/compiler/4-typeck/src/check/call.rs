@@ -222,13 +222,26 @@ impl Checker<'_> {
                 false => self.infer(a),
             })
             .collect();
-        // So are the type arguments written out: only one taking as many fits.
-        let written: Vec<TypeId> = written.iter().map(|&t| self.lower(t)).collect();
+        // So are the type arguments written out: only one they can be placed in fits. A value,
+        // `16`, is worked out as one, for a value parameter.
+        let lowered: Vec<TypeId> = (written.iter())
+            .map(|&t| match self.is_value_arg(t) {
+                true => self.lower_value(t, None),
+                false => self.lower(t),
+            })
+            .collect();
         // `Vector3::zero()`: one of the type the alias stands for.
         let aliased = (self.names.expr_alias(call)).map(|alias| self.alias_value(alias));
         // `Alloc<i32>::with_capacity(10)`: one of the type with the arguments written.
         let owner_written = self.owner_written(call, callee, first, owner_args);
         let aliased = aliased.or(owner_written);
+        // Ones taking as many type arguments as are written are chosen among first: only if
+        // there are none, ones taking more, the rest worked out.
+        let exactly =
+            (self.names.overloads(first).into_iter()).any(|def| match self.names.def(def).kind {
+                DefKind::Func(func) => self.own_type_params(func).len() == written.len(),
+                _ => false,
+            });
         let mut fitting = Vec::new();
         // Ones the arguments fit but whose result isn't what's expected: chosen if nothing
         // else fits, so what's wrong is said of the result, not the arguments.
@@ -241,12 +254,19 @@ impl Checker<'_> {
                 };
                 let (sig, type_args) = self.instantiate(func);
                 if !written.is_empty() {
-                    let inherited = type_args.len() - self.own_type_params(func).len();
-                    if written.len() != type_args.len() - inherited {
+                    let own = self.own_type_params(func);
+                    let inherited = type_args.len() - own.len();
+                    if exactly && own.len() != written.len() {
                         continue;
                     }
-                    for (&var, &ty) in type_args[inherited..].iter().zip(&written) {
-                        let _ = self.u.unify(var, ty);
+                    let Some(placed) = self.placed_type_args(&own, written) else {
+                        continue;
+                    };
+                    for (arg, &var) in placed.iter().zip(&type_args[inherited..]) {
+                        let at = arg.and_then(|arg| written.iter().position(|&w| w == arg));
+                        if let Some(at) = at {
+                            let _ = self.u.unify(var, lowered[at]);
+                        }
                     }
                 }
                 let variadic = self.ast.funcs[func].variadic;

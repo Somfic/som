@@ -62,6 +62,32 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                 None => d,
             }
         }
+        TypeError::OptionalReference {
+            expected,
+            found,
+            span,
+            expected_from,
+            given_to_optional,
+            fix,
+        } => {
+            let label = match given_to_optional {
+                true => "this is a reference to an optional",
+                false => "this is an optional reference",
+            };
+            Diagnostic::error(msg!["expected ", expected.clone(), ", found ", found.clone()])
+                .with_label(Label::primary(span.clone(), label))
+                .expected_from(expected_from, expected)
+                .with_hint(msg![
+                    code("&T?"),
+                    " is an optional reference, ",
+                    code("(&T)?"),
+                    ", which may be ",
+                    code("none"),
+                    "; a reference to an optional is written ",
+                    code("&(T?)")
+                ])
+                .with_optional_fix(fix)
+        }
         TypeError::InvalidOperands {
             op,
             lhs,

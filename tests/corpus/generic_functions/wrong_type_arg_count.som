@@ -1,5 +1,6 @@
 // expect: error WrongTypeArgCount
 
+/// Fewer type arguments than parameters may be written, the rest worked out; more can't.
 fn pick<A, B>(a: A, b: B) -> B { b }
 
-fn main() -> i32 { pick<bool>(true, 4) }
+fn main() -> i32 { pick<bool, i32, u8>(true, 4) }

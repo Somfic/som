@@ -220,16 +220,31 @@ impl Unifier {
             (Ty::Optional(inner), given) if !matches!(given, Ty::Optional(_)) => {
                 self.could_fit(*inner, f)
             }
+            // `&[1, 2]` where a `&[T]` is wanted: an array, or a collection written out, which
+            // borrowing makes one, of what the slice holds.
             (Ty::Ref { to: slice, .. }, Ty::Ref { to: array, .. })
-                if matches!(self.table.get(self.shallow(*slice)), Ty::Slice(_))
-                    && matches!(self.table.get(self.shallow(*array)), Ty::Array { .. }) =>
+                if let Ty::Slice(wanted) = *self.table.get(self.shallow(*slice))
+                    && let Some(element) = self.array_element(*array) =>
             {
-                true
+                self.could_fit(wanted, element)
             }
             (x, y) => match x.zip_children(y) {
                 Some(pairs) => pairs.into_iter().all(|(a, b)| self.could_fit(a, b)),
                 None => false,
             },
+        }
+    }
+
+    /// What `ty` holds, if it's an array or a collection written out.
+    fn array_element(&self, ty: TypeId) -> Option<TypeId> {
+        let ty = self.shallow(ty);
+        match self.table.get(ty) {
+            Ty::Array { element, .. } => Some(*element),
+            Ty::Var(v) => match self.vars[*v].kind {
+                VarKind::Collection { element, .. } => Some(element),
+                _ => None,
+            },
+            _ => None,
         }
     }
 

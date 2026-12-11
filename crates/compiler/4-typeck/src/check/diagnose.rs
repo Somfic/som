@@ -148,6 +148,10 @@ impl Checker<'_> {
             });
             return;
         }
+        if let Some(error) = self.optional_reference(expr, expected, found, &expected_from) {
+            self.errors.push(error);
+            return;
+        }
         let fix = (self.deref_fix(expr, expected, found))
             .or_else(|| self.fallback_fix(expr, expected, found));
         let span = self.span(expr);
@@ -163,6 +167,65 @@ impl Checker<'_> {
             fix,
             optional,
         });
+    }
+
+    /// `&(T?)` where a `&T?`, an optional reference, is expected, or the other way round: if
+    /// it was declared `&string?` and given a reference to an optional, the fix writes it
+    /// `&(string?)`.
+    fn optional_reference(
+        &self,
+        expr: Id<Expr>,
+        expected: TypeId,
+        found: TypeId,
+        expected_from: &Option<Span>,
+    ) -> Option<TypeError> {
+        // The reference to an optional's mutability and value, if `ty` is one; the optional
+        // reference's, if it's that.
+        let to_optional = |ty: TypeId| match *self.u.shallow_ty(ty) {
+            Ty::Ref { mutable, to } => match *self.u.shallow_ty(to) {
+                Ty::Optional(value) => Some((mutable, value)),
+                _ => None,
+            },
+            _ => None,
+        };
+        let optional_ref = |ty: TypeId| match *self.u.shallow_ty(ty) {
+            Ty::Optional(inner) => match *self.u.shallow_ty(inner) {
+                Ty::Ref { mutable, to } => Some((mutable, to)),
+                _ => None,
+            },
+            _ => None,
+        };
+        let given_to_optional = match (to_optional(found), optional_ref(expected)) {
+            (Some(given), Some(wanted)) if self.u.could_fit(wanted.1, given.1) => true,
+            _ => match (optional_ref(found), to_optional(expected)) {
+                (Some(given), Some(wanted)) if self.u.could_fit(wanted.1, given.1) => false,
+                _ => return None,
+            },
+        };
+        // `&string?` as declared: `&(string?)`.
+        let fix = expected_from
+            .as_ref()
+            .filter(|_| given_to_optional)
+            .and_then(|at| {
+                let text = at.get_text();
+                let inner = text.strip_prefix('&')?.strip_suffix('?')?;
+                let (prefix, inner) = match inner.strip_prefix("mut ") {
+                    Some(inner) => ("&mut ", inner),
+                    None => ("&", inner),
+                };
+                Some(Fix::change_to(
+                    at.clone(),
+                    format!("{prefix}({}?)", inner.trim()),
+                ))
+            });
+        Some(TypeError::OptionalReference {
+            expected: self.describe(expected),
+            found: self.describe(found),
+            span: self.span(expr),
+            expected_from: expected_from.clone(),
+            given_to_optional,
+            fix,
+        })
     }
 
     /// A fallback for `none` where there's an obvious one: `x else 0`, or for a reference to a

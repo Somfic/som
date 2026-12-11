@@ -1,0 +1,13 @@
+// expect: error OptionalReference
+
+/// `&string?` is an optional reference, `(&string)?`; a field that's a `string?`, lent, is a
+/// reference to an optional, `&(string?)`. Said so, with the declaration's fix.
+struct Doc { title: string? }
+
+fn shown(title: &string?) -> usize = 0
+
+fn main() -> i32 {
+    let d = Doc { title: none }
+    let n = shown(&d.title)
+    0
+}

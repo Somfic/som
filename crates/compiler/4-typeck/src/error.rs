@@ -804,6 +804,18 @@ pub enum TypeError {
         span: Span,
         declared_at: Span,
     },
+    /// `&T?`, an optional reference, against `&(T?)`, a reference to an optional: written
+    /// alike, but not the same.
+    OptionalReference {
+        expected: Message,
+        found: Message,
+        span: Span,
+        expected_from: Option<Span>,
+        /// Whether what's given is the reference to an optional.
+        given_to_optional: bool,
+        /// `&string?` where it's declared, written `&(string?)`.
+        fix: Option<Fix>,
+    },
 }
 
 impl TypeError {
@@ -814,6 +826,7 @@ impl TypeError {
             }
             TypeError::NotBorrowed { .. }
             | TypeError::Mismatch { .. }
+            | TypeError::OptionalReference { .. }
             | TypeError::InvalidOperands { .. }
             | TypeError::CannotDeref { .. }
             | TypeError::NotAStruct { .. }

@@ -129,7 +129,8 @@ Rust users hit these first; give them the same treatment as `const` → `@const`
   Fixed (2026-12-06).
 - [x] No `|=`, `&=`, `^=`, `<<=`, `>>=`: `trail |= bit` is "expected an expression" at the `=`. Add them, or at least say `trail = trail | bit`. Done (2026-12-07): `|=`, `&=`, `^=`, `<<=` and `>>=` are two tokens side by side, as `<<` is (`bitwise_assignment`). Test: `bitwise/assign_in_place`.
 - [x] Prover: `1 << k` isn't known to be at least 1 (for `k` below the width), so dividing by it asks for an `if … != 0` guard. Shifts of a nonzero constant should carry their range. Fixed (2026-12-08): a shift carries a range.
-- [ ] Explicit generic arguments must all be given: `size<16>(x, f)` for `fn size<N: usize, T, F>` fails with "`16` is a value, not a type" before "takes 3 type arguments, but 1 was given". Allow giving the leading ones and inferring the rest, or at least say that first.
+- [x] Explicit generic arguments must all be given: `size<16>(x, f)` for `fn size<N: usize, T, F>` fails with "`16` is a value, not a type" before "takes 3 type arguments, but 1 was given". Allow giving the leading ones and inferring the rest, or at least say that first.
+  Done (2026-12-11): fewer may be written, placed as a type's are: a variant to its enum's parameter, a value to the next value parameter, a type to the next type parameter; the rest are worked out. Test: `generic_functions/leading_type_args_rest_inferred`.
 - [ ] `first += mesh.triangles` (a `u32` plus a `usize`) suggests `(first += mesh.triangles) as u32`, a cast of the assignment: it should suggest `first += mesh.triangles as u32`.
 
 ### Ergonomics
@@ -441,6 +442,7 @@ and what they do instead. Where a fix wasn't tried, it says so.
   overload ("can't be called as `fn(i32, i32) -> …`"), and `gpu.texture(1, 1, (x, y) => c)` is
   "ambiguous call … cannot determine which overload". `libs/rndr/post` fills its one-item buffer with a
   kernel instead of writing it; `libs/rndr/gbuffer` writes `(x: i32, y: i32)`.
+  Half done (2026-12-11): `&[1.0, 2.0]` written out, not yet an array, fits a `&[T]` overload of what it holds (`List::from(&[…])`, `Hasher::write(&[1, 2])`). Test: `overloading/borrowed_array_written_out_picks_the_slice`. The closure half is still open.
 - [ ] **The prover doesn't know the length something was made with.** `Atomic::add(1, …)` is
   "can't tell `1 < sums.len` holds here" for `sums` made by `gpu.atomics(2)` and kept in a
   struct. `libs/rndr/post` guards with `if 1 < sums.len { … }` and reads its one-item buffer with
@@ -813,9 +815,10 @@ they may come from that.
   ```
   Bind the argument first.
   Fixed (2026-12-06), with the early-leaving argument above.
-- [ ] **`&string?` is `(&string)?`, not a reference to an optional,** so a `string?` field can't be
+- [x] **`&string?` is `(&string)?`, not a reference to an optional,** so a `string?` field can't be
   passed as `&string?`; the parameter has to be written `&(string?)`, and the error, "expected
   `&string?`, found `&(string?)`", doesn't help.
+  Done (2026-12-11): kept as it is (`get` gives `&V?`, an optional reference, everywhere); the error says which is which and fixes the declaration to `&(string?)`. Test: `optionals/reference_to_an_optional_is_written_apart`.
 - [ ] **`for x in &list` gives copies for `@Copy` elements and references for the rest:**
   `for p in &mesh.primitives` is a `Primitive` (call with `&p`), `for m in &materials` a `&Material`.
   Not in the docs; easy to trip on.

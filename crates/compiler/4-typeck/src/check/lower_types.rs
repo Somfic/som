@@ -827,7 +827,8 @@ impl Checker<'_> {
     }
 
     /// `null<i32>()`: written type arguments stand for `func`'s own parameters, whose
-    /// variables are the last of `type_args`.
+    /// variables are the last of `type_args`. Fewer may be written than it has, placed as
+    /// `placed_type_args` says; the rest are worked out from the call.
     pub(super) fn written_type_args(
         &mut self,
         call: Id<Expr>,
@@ -836,7 +837,7 @@ impl Checker<'_> {
         type_args: &[TypeId],
     ) {
         let own = self.own_type_params(func);
-        if written.len() != own.len() {
+        let Some(placed) = self.placed_type_args(&own, written) else {
             written.iter().for_each(|&a| {
                 self.lower_arg(a, None);
             });
@@ -847,11 +848,67 @@ impl Checker<'_> {
                 span: self.span(call),
             });
             return;
-        }
+        };
         let inherited = type_args.len() - own.len();
-        for ((&arg, &param), &var) in written.iter().zip(&own).zip(&type_args[inherited..]) {
-            let ty = self.lower_arg(arg, Some(param));
-            let _ = self.u.unify(var, ty);
+        for ((arg, &param), &var) in placed.iter().zip(&own).zip(&type_args[inherited..]) {
+            if let Some(arg) = *arg {
+                let ty = self.lower_arg(arg, Some(param));
+                let _ = self.u.unify(var, ty);
+            }
+        }
+    }
+
+    /// Which of a function's own parameters, `own`, each of `written` is for. As for a type's
+    /// (`placed`), one naming an enum's variant is for the one parameter of that enum; then a
+    /// value, `16`, is for the next value parameter, and a type for the next type parameter:
+    /// `size<16>(x, f)` of `fn size<N: usize, T, F>` gives `N`, and `T` and `F` are worked out.
+    /// `None` if one has no parameter left to be for.
+    pub(super) fn placed_type_args(
+        &self,
+        own: &[DefId],
+        written: &[Id<TypeExpr>],
+    ) -> Option<Vec<Option<Id<TypeExpr>>>> {
+        // All of them: in order, so one of the wrong kind is said to be.
+        if written.len() == own.len() {
+            return Some(written.iter().map(|&arg| Some(arg)).collect());
+        }
+        if written.len() > own.len() {
+            return None;
+        }
+        let mut placed: Vec<Option<Id<TypeExpr>>> = vec![None; own.len()];
+        let mut rest = Vec::new();
+        for &arg in written {
+            match self.param_of_variant(own, arg) {
+                Some(index) if placed[index].is_none() => placed[index] = Some(arg),
+                Some(_) => return None,
+                None => rest.push(arg),
+            }
+        }
+        for arg in rest {
+            let value = self.is_value_arg(arg);
+            let index = (0..own.len())
+                .find(|&i| placed[i].is_none() && self.names.is_value_param(own[i]) == value)?;
+            placed[index] = Some(arg);
+        }
+        Some(placed)
+    }
+
+    /// Whether type argument `arg` is written as a value, `16` or `N + 1`, not a type.
+    pub(super) fn is_value_arg(&self, arg: Id<TypeExpr>) -> bool {
+        match self.ast.types[arg] {
+            TypeExpr::Int(_)
+            | TypeExpr::Bool(_)
+            | TypeExpr::Binary { .. }
+            | TypeExpr::Call { .. }
+            | TypeExpr::ConstField { .. } => true,
+            TypeExpr::Named { .. } => self.names.ty(arg).is_some_and(|def| {
+                self.names.is_value_param(def)
+                    || matches!(
+                        self.names.def(def).kind,
+                        DefKind::Const(_) | DefKind::Variant { .. }
+                    )
+            }),
+            _ => false,
         }
     }
 
