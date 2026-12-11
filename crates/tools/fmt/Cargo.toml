@@ -1,0 +1,11 @@
+[package]
+name = "som_fmt"
+version = "0.1.0"
+edition = "2024"
+description = "Lays out som source: `som format`, and the editor's formatting"
+
+[dependencies]
+som_base = { path = "../../core/base" }
+som_ast = { path = "../../core/ast" }
+som_lexer = { path = "../../compiler/1-lexer" }
+som_parser = { path = "../../compiler/2-parser" }

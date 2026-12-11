@@ -453,6 +453,7 @@ fn capabilities(lenses: bool) -> ServerCapabilities {
             work_done_progress_options: Default::default(),
         }),
         document_symbol_provider: Some(OneOf::Left(true)),
+        document_formatting_provider: Some(OneOf::Left(true)),
         workspace_symbol_provider: Some(OneOf::Left(true)),
         references_provider: Some(OneOf::Left(true)),
         document_highlight_provider: Some(OneOf::Left(true)),
@@ -604,6 +605,31 @@ impl LanguageServer for SomLanguageServer {
             .in_file(uri, |a, file| Some(symbols::document_symbols(a, file)))
             .await;
         Ok(symbols.map(DocumentSymbolResponse::Nested))
+    }
+
+    /// The file laid out by `som format`'s rules, as one edit of the whole. Nothing for a file that
+    /// doesn't parse, as while it's being typed.
+    async fn formatting(&self, params: DocumentFormattingParams) -> Result<Option<Vec<TextEdit>>> {
+        let Some(file) = file_of(&params.text_document.uri) else {
+            return Ok(None);
+        };
+        let Some(text) = self.text_of(&file).await else {
+            return Ok(None);
+        };
+        let laid_out = match som_fmt::format(&text, &som_fmt::Options::default()) {
+            Ok(laid_out) => laid_out,
+            Err(som_fmt::Error::Parse { .. }) => return Ok(None),
+            Err(e) => {
+                let message = format!("som format left {file} as it is: {e}");
+                self.client.log_message(MessageType::WARNING, message).await;
+                return Ok(None);
+            }
+        };
+        if laid_out == text {
+            return Ok(Some(Vec::new()));
+        }
+        let range = Range::new(Position::new(0, 0), convert::offset_to_position(&text, text.len()));
+        Ok(Some(vec![TextEdit::new(range, laid_out)]))
     }
 
     async fn references(&self, params: ReferenceParams) -> Result<Option<Vec<Location>>> {

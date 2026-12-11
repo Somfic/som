@@ -689,3 +689,12 @@ fn foreign_comments(tokens: &mut Vec<Token>, input: &str) {
 fn keyword_primitive(word: &str) -> Option<Primitive> {
     Primitive::from_name(word).filter(|p| p.int().is_none_or(|int| int.is_standard()))
 }
+
+/// Whether `a` written right before `b`, with nothing between, would be read as other tokens
+/// than the two: `*` and `=` as `*=`, `/` and `/` as a comment.
+pub fn would_join(a: &str, b: &str) -> bool {
+    let text = format!("{a}{b}");
+    let mut lexer = TokenKind::lexer(&text);
+    lexer.next();
+    lexer.span() != (0..a.len())
+}

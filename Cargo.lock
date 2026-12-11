@@ -1157,6 +1157,7 @@ dependencies = [
  "owo-colors",
  "som_base",
  "som_driver",
+ "som_fmt",
  "som_lang",
  "som_lsp",
  "som_term",
@@ -1273,6 +1274,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "som_fmt"
+version = "0.1.0"
+dependencies = [
+ "som_ast",
+ "som_base",
+ "som_lexer",
+ "som_parser",
+]
+
+[[package]]
 name = "som_lang"
 version = "0.1.0"
 dependencies = [
@@ -1310,6 +1321,7 @@ dependencies = [
  "som_ast",
  "som_base",
  "som_driver",
+ "som_fmt",
  "som_lang",
  "som_lexer",
  "som_resolve",

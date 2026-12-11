@@ -192,6 +192,7 @@ som run hello          # a folder with a main.som; the current one if left out
 som test hello         # runs its @test functions
 som build hello        # an executable, in hello/.build
 som run --target web hello
+som format hello       # lays its .som files out; `--check` only says which aren't
 ```
 
 A large program (a thousand functions or more) is built as 32 C files, compiled at once, and what each

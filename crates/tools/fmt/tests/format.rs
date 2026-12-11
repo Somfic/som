@@ -1,0 +1,133 @@
+use som_fmt::{Error, Options, format};
+
+fn laid_out(source: &str) -> String {
+    format(source, &Options::default()).unwrap_or_else(|e| panic!("{e}"))
+}
+
+/// Laid out as `expected`, which is laid out already.
+fn check(source: &str, expected: &str) {
+    assert_eq!(laid_out(source), expected);
+    assert_eq!(laid_out(expected), expected);
+}
+
+#[test]
+fn spaces_indents_and_drops_needless_semicolons() {
+    check(
+        "fn f(a:i32,b :i32)->i32{\n  let x=a+b;\n      x*2\n}\n",
+        "fn f(a: i32, b: i32) -> i32 {\n    let x = a + b\n    x * 2\n}\n",
+    );
+}
+
+#[test]
+fn keeps_a_semicolon_between_statements_on_one_line() {
+    check("fn f() { let a = 1; g(a) }\n", "fn f() { let a = 1; g(a) }\n");
+}
+
+#[test]
+fn generics_prefixes_and_ranges_are_tight() {
+    check(
+        "fn f(xs: &List< i32 >) -> i32 { let n = - xs.len as i32; for i in 0 .. 3 { } n << 2 }\n",
+        "fn f(xs: &List<i32>) -> i32 { let n = -xs.len as i32; for i in 0..3 {} n << 2 }\n",
+    );
+}
+
+#[test]
+fn joins_a_list_that_fits_and_puts_its_commas_back() {
+    // `-b` on a line of its own is the next argument; `- b` goes on with the one before.
+    check(
+        "fn main() -> i32 {\n    let s = sub(\n        a\n        -b\n    )\n    let j = sub(\n        a\n            - b\n        1\n    )\n    s + j\n}\n",
+        "fn main() -> i32 {\n    let s = sub(a, -b)\n    let j = sub(a - b, 1)\n    s + j\n}\n",
+    );
+}
+
+#[test]
+fn breaks_a_list_that_doesnt_fit_one_item_a_line_without_commas() {
+    let long = "a_rather_long_argument_name";
+    let source = format!("fn f() {{\n    g({long}, {long}, {long}, {long}, {long})\n}}\n");
+    let expected = format!("fn f() {{\n    g(\n        {long}\n        {long}\n        {long}\n        {long}\n        {long}\n    )\n}}\n");
+    check(&source, &expected);
+}
+
+#[test]
+fn breaks_before_the_loosest_operators() {
+    let long = "some_long_value_name";
+    let source = format!("fn f() -> f32 = {long} * {long} + {long} * {long} + {long} * {long} + {long} * {long}\n");
+    let expected = format!(
+        "fn f() -> f32 = {long} * {long}\n    + {long} * {long}\n    + {long} * {long}\n    + {long} * {long}\n"
+    );
+    check(&source, &expected);
+}
+
+#[test]
+fn a_closure_ending_the_arguments_keeps_its_line() {
+    let source = "fn f() {\n    each(&mut items, (p) => {\n        p.x = 1\n        p.y = 2\n    })\n}\n";
+    check(source, source);
+}
+
+#[test]
+fn a_struct_literal_that_breaks_keeps_its_first_comma_for_a_shorthand_field() {
+    let long = "a_rather_long_field_name";
+    let source = format!("fn f() -> P = P {{ x, {long}: 1, {long}2: 2, {long}3: 3, {long}4: 4 }}\n");
+    let expected = format!(
+        "fn f() -> P = P {{\n    x,\n    {long}: 1\n    {long}2: 2\n    {long}3: 3\n    {long}4: 4\n}}\n"
+    );
+    check(&source, &expected);
+}
+
+#[test]
+fn keeps_comments_and_one_blank_line() {
+    check(
+        "// a file\n\n\n\nfn f() {\n    let a = 1 // one\n\n\n    // two\n    g(a,   // the first\n      b)\n}\n",
+        "// a file\n\nfn f() {\n    let a = 1 // one\n\n    // two\n    g(\n        a // the first\n        b\n    )\n}\n",
+    );
+}
+
+#[test]
+fn a_comment_inside_an_expression_keeps_the_lines_as_they_are() {
+    let source = "fn f(c: u8) -> i64 {\n    if c == 110 { 10 } // n\n    else { 0 }\n}\n";
+    check(source, source);
+}
+
+#[test]
+fn leaves_what_doesnt_parse() {
+    assert!(matches!(
+        format("fn ( {", &Options::default()),
+        Err(Error::Parse { .. })
+    ));
+}
+
+/// Every file in the repository is laid out the same program, and laid out again, the same.
+#[test]
+fn the_repository_lays_out_safely() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let mut files = Vec::new();
+    for dir in ["std", "libs", "example", "tests/corpus"] {
+        walk(&root.join(dir), &mut files);
+    }
+    assert!(files.len() > 1000, "found {} files", files.len());
+    let mut failed = Vec::new();
+    for path in &files {
+        let source = std::fs::read_to_string(path).unwrap();
+        match format(&source, &Options::default()) {
+            Ok(text) => {
+                if format(&text, &Options::default()).ok().as_deref() != Some(text.as_str()) {
+                    failed.push(format!("{}: laid out again, it changes", path.display()));
+                }
+            }
+            Err(Error::Parse { .. }) => {}
+            Err(e) => failed.push(format!("{}: {e}", path.display())),
+        }
+    }
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
+}
+
+fn walk(path: &std::path::Path, files: &mut Vec<std::path::PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(path) else { return };
+    for entry in entries.flatten().map(|e| e.path()) {
+        if entry.is_dir() && !entry.ends_with(".build") {
+            walk(&entry, files);
+        } else if entry.extension().is_some_and(|e| e == "som") {
+            files.push(entry);
+        }
+    }
+}

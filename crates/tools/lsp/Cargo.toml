@@ -16,6 +16,7 @@ som_lexer = { path = "../../compiler/1-lexer" }
 som_resolve = { path = "../../compiler/3-resolve" }
 som_typeck = { path = "../../compiler/4-typeck" }
 som_driver = { path = "../../driver" }
+som_fmt = { path = "../fmt" }
 tower-lsp = "0.20"
 tokio = { version = "1", features = ["full"] }
 serde_json = "1"

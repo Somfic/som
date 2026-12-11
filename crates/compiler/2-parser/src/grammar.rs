@@ -279,6 +279,17 @@ pub(crate) fn can_start_item(kind: TokenKind) -> bool {
             | TokenKind::Pub
             | TokenKind::Mod
             | TokenKind::Lib
+            // Values that start with a keyword, a built-in or a `.`: `if c { 1 } else { 2 }`, `@name(f)`,
+            // `'a'`, `.len`, `..end`, `out x`.
+            | TokenKind::If
+            | TokenKind::Match
+            | TokenKind::Loop
+            | TokenKind::Builtin
+            | TokenKind::CharLit
+            | TokenKind::Dot
+            | TokenKind::DotDot
+            | TokenKind::DotDotEquals
+            | TokenKind::Out
     ) || is_prefix_op(kind)
         || primitive(kind).is_some()
 }

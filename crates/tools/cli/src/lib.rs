@@ -1,3 +1,4 @@
+mod format;
 mod profile;
 mod progress;
 mod serve;
@@ -101,6 +102,16 @@ enum Command {
     Release {
         #[command(subcommand)]
         command: ReleaseCommand,
+    },
+    /// Lay out .som files the one way, in place: indented, spaced, and with lines broken and
+    /// joined to fit 120 characters. Files that don't parse are left as they are
+    Format {
+        /// Files, or directories of them [default: the current directory]
+        #[arg(default_value = ".")]
+        paths: Vec<PathBuf>,
+        /// Change nothing; fail if any file isn't laid out
+        #[arg(long)]
+        check: bool,
     },
     /// Start the language server, for editors (speaks LSP over stdin and stdout)
     Lsp {
@@ -481,6 +492,7 @@ pub fn main(args: impl IntoIterator<Item = String>) -> ExitCode {
                 ExitCode::FAILURE
             }
         }
+        Command::Format { paths, check } => format::run(&paths, check),
         Command::Lsp { .. } => {
             som_lsp::serve();
             ExitCode::SUCCESS

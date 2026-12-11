@@ -27,6 +27,7 @@ members = [
 
     # tools
     "crates/tools/cli",
+    "crates/tools/fmt",
     "crates/tools/lsp",
     "crates/tools/term",
     "crates/tools/bistro",
