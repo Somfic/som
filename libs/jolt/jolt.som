@@ -55,6 +55,15 @@ use physics from "../physics"
 /// How long a collision step is: a step of more than this is taken as several.
 @const STEP: f32 = 1.0 / 60.0
 
+/// How far down a character that was on the ground looks for it again, in metres, so that it goes down a slope or a step without leaving it: Jolt's own.
+@const STICK_TO_FLOOR: f32 = 0.5
+
+/// What a character walks up a step by, as Jolt's `ExtendedUpdate` has them: how far forward it must go at least (the way it is going), how far ahead the top of a step is looked for, and how steep a wall
+/// in front can be for it to be a step: the cosine of 75 degrees.
+@const STAIRS_MIN_FORWARD: f32 = 0.02
+@const STAIRS_FORWARD_TEST: f32 = 0.15
+@const STAIRS_COS_ANGLE: f32 = 0.25881904
+
 /// How much a hull's corners are rounded, in metres: Jolt wants some, and it is shrunk inside by it.
 @const HULL_RADIUS: f32 = 0.005
 
@@ -171,6 +180,14 @@ struct Ragdoll {
     alive: bool,
 }
 
+/// A character: Jolt's `CharacterVirtual`, which isn't a body in the world but is moved through it, and how high a step it walks up.
+struct Walker {
+    handle: JPHCharacterVirtual,
+    step_up: f32,
+    /// False once it has been taken out of the world: its place stays, so the other characters' ids stay.
+    alive: bool,
+}
+
 /// Jolt's world.
 pub struct World {
     system: JPHPhysicsSystem,
@@ -179,6 +196,8 @@ pub struct World {
     ragdolls: List<Ragdoll>,
     /// How many ragdolls have been made, which each one's collision group is by.
     made: u32,
+    /// The characters made, by `CharacterId`: a taken one keeps its place.
+    characters: List<Walker>,
 }
 
 impl World {
@@ -235,6 +254,7 @@ impl World {
             working: jolt_ext_temp_allocator_create(WORKING_SPACE),
             ragdolls: List::empty(),
             made: 0,
+            characters: List::empty(),
         }
     }
 
@@ -348,6 +368,13 @@ impl World {
 
 impl Drop for World {
     fn drop(&mut self) {
+        // A character is made in the system and goes before it.
+        for c in 0..self.characters.len {
+            let walker = &mut self.characters[c]
+            if !walker.alive { continue }
+            walker.alive = false
+            jph_character_base_destroy(walker.handle as JPHCharacterBase)
+        }
         for r in 0..self.ragdolls.len {
             let ragdoll = &mut self.ragdolls[r]
             if !ragdoll.alive { continue }
@@ -836,4 +863,94 @@ impl physics::World for World {
             }
         }
     }
+
+    fn add_character(&mut self, desc: &physics::CharacterDesc, at: Vec3) -> physics::CharacterId {
+        let half = desc.height * 0.5
+        let shape = jph_capsule_shape_create((half - desc.radius).max(0.01), desc.radius) as JPHShape
+        let mut settings: JPHCharacterVirtualSettings = zeroed()
+        jph_character_virtual_settings_init(&mut settings)
+        settings.base.shape = shape
+        settings.base.up = vec(vec3(0.0, 1.0, 0.0))
+        settings.base.max_slope_angle = desc.max_slope
+        settings.mass = desc.mass
+        settings.max_strength = desc.push
+        // The capsule's middle is half the character's height above its feet, which is where the character is.
+        settings.shape_offset = vec(vec3(0.0, half, 0.0))
+        let position = vec(at)
+        let upright = JPHQuat { x: 0.0, y: 0.0, z: 0.0, w: 1.0 }
+        let handle = jph_character_virtual_create(&settings, &position, &upright, 0, self.system)
+        jph_shape_destroy(shape)
+        self.characters.push(Walker { handle, step_up: desc.step_height, alive: true })
+        physics::CharacterId { index: (self.characters.len - 1) as u32 }
+    }
+
+    fn move_character(&mut self, id: physics::CharacterId, velocity: Vec3, dt: f32) -> physics::CharacterState {
+        let walker = self.characters.get(id.index as usize) else return nowhere()
+        if !walker.alive { return nowhere() }
+        let handle = walker.handle
+        let step_up = walker.step_up
+        let wanted = vec(velocity)
+        jph_character_virtual_set_linear_velocity(handle, &wanted)
+        let settings = JPHExtendedUpdateSettings {
+            stick_to_floor_step_down: vec(vec3(0.0, -STICK_TO_FLOOR, 0.0)),
+            walk_stairs_step_up: vec(vec3(0.0, step_up, 0.0)),
+            walk_stairs_min_step_forward: STAIRS_MIN_FORWARD,
+            walk_stairs_step_forward_test: STAIRS_FORWARD_TEST,
+            walk_stairs_cos_angle_forward_contact: STAIRS_COS_ANGLE,
+            walk_stairs_step_down_extra: vec(vec3(0.0, 0.0, 0.0)),
+        }
+        // It collides with what a moving body does: the level and the ragdolls.
+        jph_character_virtual_extended_update(handle, dt, &settings, MOVING, self.system, null() as JPHBodyFilter, null() as JPHShapeFilter, self.working)
+        self.character_state(id)
+    }
+
+    fn character_state(&self, id: physics::CharacterId) -> physics::CharacterState {
+        let walker = self.characters.get(id.index as usize) else return nowhere()
+        if !walker.alive { return nowhere() }
+        let handle = walker.handle
+        let base = handle as JPHCharacterBase
+        let mut position = vec(vec3(0.0, 0.0, 0.0))
+        let mut velocity = vec(vec3(0.0, 0.0, 0.0))
+        let mut normal = vec(vec3(0.0, 0.0, 0.0))
+        let mut carried = vec(vec3(0.0, 0.0, 0.0))
+        jph_character_virtual_get_position(handle, &mut position)
+        jph_character_virtual_get_linear_velocity(handle, &mut velocity)
+        jph_character_base_get_ground_normal(base, &mut normal)
+        jph_character_base_get_ground_velocity(base, &mut carried)
+        let state = jph_character_base_get_ground_state(base)
+        let ground = if state == JPHGroundState::JPHGroundStateOnGround {
+            physics::Ground::Standing
+        } else if state == JPHGroundState::JPHGroundStateOnSteepGround {
+            physics::Ground::Steep
+        } else if state == JPHGroundState::JPHGroundStateNotSupported {
+            physics::Ground::Unsupported
+        } else {
+            physics::Ground::Air
+        }
+        physics::CharacterState { position: vec3_of(&position), velocity: vec3_of(&velocity), ground, ground_normal: vec3_of(&normal), ground_velocity: vec3_of(&carried) }
+    }
+
+    fn place_character(&mut self, id: physics::CharacterId, at: Vec3) {
+        let walker = self.characters.get(id.index as usize) else return
+        if !walker.alive { return }
+        let handle = walker.handle
+        let position = vec(at)
+        let still = vec(vec3(0.0, 0.0, 0.0))
+        jph_character_virtual_set_position(handle, &position)
+        jph_character_virtual_set_linear_velocity(handle, &still)
+        // What it touches from here is found at once, not when it next moves.
+        jph_character_virtual_refresh_contacts(handle, MOVING, self.system, null() as JPHBodyFilter, null() as JPHShapeFilter, self.working)
+    }
+
+    fn remove_character(&mut self, id: physics::CharacterId) {
+        let walker = self.characters.get_mut(id.index as usize) else return
+        if !walker.alive { return }
+        walker.alive = false
+        jph_character_base_destroy(walker.handle as JPHCharacterBase)
+    }
+}
+
+/// What a character that isn't there is: nowhere, still, in the air.
+fn nowhere() -> physics::CharacterState {
+    physics::CharacterState { position: vec3(0.0, 0.0, 0.0), velocity: vec3(0.0, 0.0, 0.0), ground: physics::Ground::Air, ground_normal: vec3(0.0, 0.0, 0.0), ground_velocity: vec3(0.0, 0.0, 0.0) }
 }

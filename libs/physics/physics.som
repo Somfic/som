@@ -122,6 +122,62 @@ pub enum Role {
     Free,
 }
 
+/// A character in a world: what `add_character` gives back, to `move_character` and `character_state` it by.
+pub struct CharacterId {
+    pub index: u32,
+}
+
+impl Copy for CharacterId {}
+
+/// What a character is: an upright capsule that walks about the world by being given a velocity, not by being pushed. It slides along what it meets, walks up steps and slopes
+/// it can, stays on the ground it walks down a slope on, and is carried by what it stands on. It pushes what moves, as hard as `push` lets it, and isn't pushed back.
+pub struct CharacterDesc {
+    /// How wide it is, as the radius of the capsule, in metres.
+    pub radius: f32,
+    /// How tall it is, from its feet to the top of its head, in metres: more than twice the radius.
+    pub height: f32,
+    /// How much it weighs, in kilograms: what it presses a body it stands on with, and pushes one by.
+    pub mass: f32,
+    /// How steep a slope it can stand on, in radians from level: it slides down steeper.
+    pub max_slope: f32,
+    /// How high a step it walks up without jumping, in metres. 0 for none.
+    pub step_height: f32,
+    /// How hard it can push what moves, in newtons.
+    pub push: f32,
+}
+
+impl CharacterDesc {
+    /// A grown person: 1.8 metres tall and 0.6 wide, 80 kilograms, who stands on slopes of up to 50 degrees and walks up steps of 40 centimetres.
+    pub fn person() -> CharacterDesc = CharacterDesc { radius: 0.3, height: 1.8, mass: 80.0, max_slope: 0.8726646, step_height: 0.4, push: 100.0 };
+}
+
+/// What a character is on.
+@Copy @Eq
+pub enum Ground {
+    /// On ground it can stand on: level enough.
+    Standing,
+    /// Touching ground that is too steep to stand on, which it slides down.
+    Steep,
+    /// Touching something that doesn't hold it up (a wall).
+    Unsupported,
+    /// Touching nothing under it.
+    Air,
+}
+
+/// Where a character is and what it is doing, after the last `move_character`.
+pub struct CharacterState {
+    /// Where its feet are.
+    pub position: Vec3,
+    /// How fast it is going, in metres a second, once what it met has been taken out of what it was given.
+    pub velocity: Vec3,
+    pub ground: Ground,
+    /// Which way the ground it is on faces (length 1), and how fast that ground is going: what carries it. Only when it is `Standing` or `Steep`.
+    pub ground_normal: Vec3,
+    pub ground_velocity: Vec3,
+}
+
+impl Copy for CharacterState {}
+
 /// How a bone of a ragdoll hangs from its parent. The joint sits at the bone's own origin, and
 /// its zero is where the pose given to `add_ragdoll` has the two.
 pub enum Joint {
@@ -272,4 +328,20 @@ pub trait World {
 
     /// Where the ragdoll's bodies touch something other than the ragdoll, or come within `margin` metres of it, added to `into`: the points a body rests on, a few for each thing it touches (the corners of a foot flat on a floor).
     pub fn ragdoll_contacts(&self, id: RagdollId, margin: f32, into: &mut List<Contact>);
+
+    /// A character as `desc` has it, standing with its feet at `at`, upright. It isn't a body that `step` moves: it goes where `move_character` takes it.
+    pub fn add_character(&mut self, desc: &CharacterDesc, at: Vec3) -> CharacterId;
+
+    /// Takes the character `id` `dt` seconds (more than 0) on, going at `velocity` metres a second, as far as it can: it slides along what it meets, walks up a step or a slope it can, stays on the ground
+    /// where it goes down, and is carried by what it stands on. Gravity is the program's to put in `velocity`, so it can say how a jump goes. What it is now, once it has moved.
+    pub fn move_character(&mut self, id: CharacterId, velocity: Vec3, dt: f32) -> CharacterState;
+
+    /// What the character `id` is, as it was left by the last `move_character`.
+    pub fn character_state(&self, id: CharacterId) -> CharacterState;
+
+    /// Puts the character `id` with its feet at `at` at once, standing still: for where it starts, or is sent to.
+    pub fn place_character(&mut self, id: CharacterId, at: Vec3);
+
+    /// Takes a character out of the world: its id answers nothing from then on (the other ids stay what they were).
+    pub fn remove_character(&mut self, id: CharacterId);
 }

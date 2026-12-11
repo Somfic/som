@@ -491,3 +491,70 @@ fn a_falling_ragdolls_bodies_move_down_as_fast_as_gravity_has_made_them_and_thei
     let joint = pose.get(1) else @fail("no thigh")
     assert(near(joint.position.y - thigh.centre.y, 0.25), "{joint.position.y} {thigh.centre.y}")
 }
+
+// A character: a capsule that is given a velocity each step, and slides along what it meets.
+
+/// One step of a character that has gravity put in its velocity by the program: it falls at `g` until it stands, and goes `across` the while. What it is then.
+fn walk(world: &mut World, id: physics::CharacterId, state: physics::CharacterState, across: Vec3, dt: f32) -> physics::CharacterState {
+    let standing = state.ground == physics::Ground::Standing
+    let fall = if standing { 0.0 } else { state.velocity.y - 9.81 * dt }
+    physics::World::move_character(world, id, vec3(across.x, fall, across.z), dt)
+}
+
+fn start(world: &mut World, at: Vec3) -> (physics::CharacterId, physics::CharacterState) {
+    let id = physics::World::add_character(world, &physics::CharacterDesc::person(), at)
+    (id, physics::World::character_state(world, id))
+}
+
+@test
+fn a_character_dropped_on_the_floor_lands_and_stands() {
+    let mut world = floor_world()
+    let (id, mut state) = start(&mut world, vec3(1.0, 2.0, -1.0))
+    for _ in 0..120 { state = walk(&mut world, id, state, vec3(0.0, 0.0, 0.0), 1.0 / 60.0) }
+    assert(state.ground == physics::Ground::Standing, "it should stand on the floor")
+    assert(near(state.position.y, 0.0), "its feet are on the floor: {state.position.y}")
+    assert(near(state.position.x, 1.0) && near(state.position.z, -1.0), "it fell straight down: {state.position.x} {state.position.z}")
+    assert(near(state.ground_normal.y, 1.0), "the floor faces up: {state.ground_normal.y}")
+}
+
+@test
+fn a_character_that_is_given_a_velocity_goes_that_far_and_stays_on_the_floor() {
+    let mut world = floor_world()
+    let (id, mut state) = start(&mut world, vec3(0.0, 0.0, 0.0))
+    for _ in 0..30 { state = walk(&mut world, id, state, vec3(0.0, 0.0, 0.0), 1.0 / 60.0) }
+    for _ in 0..60 { state = walk(&mut world, id, state, vec3(3.0, 0.0, 0.0), 1.0 / 60.0) }
+    assert(near(state.position.x, 3.0), "three metres in a second: {state.position.x}")
+    assert(near(state.position.y, 0.0) && state.ground == physics::Ground::Standing, "still on the floor: {state.position.y}")
+}
+
+@test
+fn a_character_walks_up_a_step_it_can_and_is_stopped_by_a_wall_it_cant() {
+    let mut world = floor_world()
+    // A step of 30 centimetres from x = 2 to 4, and a wall a metre high from x = 6 on, across the whole way.
+    world.add_static(physics::Shape::Cuboid(vec3(1.0, 0.15, 5.0)), Transform::at(vec3(3.0, 0.15, 0.0)))
+    world.add_static(physics::Shape::Cuboid(vec3(1.0, 0.5, 5.0)), Transform::at(vec3(7.0, 0.5, 0.0)))
+    let (id, mut state) = start(&mut world, vec3(0.0, 0.0, 0.0))
+    for _ in 0..30 { state = walk(&mut world, id, state, vec3(0.0, 0.0, 0.0), 1.0 / 60.0) }
+    // Two metres a second for 2.5 seconds: up the step by x = 3, then on to the wall.
+    for _ in 0..90 { state = walk(&mut world, id, state, vec3(2.0, 0.0, 0.0), 1.0 / 60.0) }
+    assert(near(state.position.y, 0.3), "it is on the step: {state.position.y}")
+    assert(state.ground == physics::Ground::Standing, "and stands on it")
+    for _ in 0..150 { state = walk(&mut world, id, state, vec3(2.0, 0.0, 0.0), 1.0 / 60.0) }
+    // The step ends at x = 4: it walks down it and stays on the floor, and the wall's face is at x = 6, where its capsule (0.3 across) stops short of it and doesn't climb it.
+    assert(state.position.x < 6.0 - 0.25 && state.position.x > 5.4, "stopped by the wall: {state.position.x}")
+    assert(near(state.position.y, 0.0) && state.ground == physics::Ground::Standing, "down the step and on the floor, not up the wall: {state.position.y}")
+}
+
+@test
+fn a_character_can_be_placed_and_taken_out_of_the_world() {
+    let mut world = floor_world()
+    let (id, mut state) = start(&mut world, vec3(0.0, 0.0, 0.0))
+    physics::World::place_character(&mut world, id, vec3(4.0, 0.0, 5.0))
+    state = physics::World::character_state(&world, id)
+    assert(near(state.position.x, 4.0) && near(state.position.z, 5.0), "placed: {state.position.x} {state.position.z}")
+    physics::World::remove_character(&mut world, id)
+    state = physics::World::character_state(&world, id)
+    assert(state.ground == physics::Ground::Air && state.position.x == 0.0, "gone")
+    // The world goes on without it, and drops it again at its end.
+    for _ in 0..10 { world.step(1.0 / 60.0) }
+}

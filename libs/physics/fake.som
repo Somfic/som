@@ -9,6 +9,7 @@
 //!   gets there in one, 0 stays as it was), and the bone hangs from its parent where it was made.
 //!   The root, which has no joint, moves only as it is carried (`carry`). A bone's motion is how
 //!   far that step took it.
+//! - A character goes where it is told (`move_character`) and stops on the floor: it is `Standing` there, or in the `Air` above it or on its way up.
 //! - A bone touches the floor where the lowest point of its shape is within the margin asked of it:
 //!   one point, below its middle.
 
@@ -35,6 +36,24 @@ impl Bone {
     /// Where its shape's middle is in the world.
     fn centre(&self) -> Vec3 = self.pose.position + self.pose.rotation.rotate(self.offset.position);
 }
+/// A character of the fake world: where its feet are and how fast it goes, and whether it is in the world still.
+struct Walker {
+    position: Vec3,
+    velocity: Vec3,
+    ground: Ground,
+    alive: bool,
+}
+
+impl Walker {
+    /// What a character that isn't there is: nowhere, still, in the air.
+    fn gone() -> Walker = Walker { position: vec3(0.0, 0.0, 0.0), velocity: vec3(0.0, 0.0, 0.0), ground: Ground::Air, alive: false };
+
+    fn state(&self) -> CharacterState {
+        let standing = self.ground == Ground::Standing
+        CharacterState { position: self.position, velocity: self.velocity, ground: self.ground, ground_normal: if standing { vec3(0.0, 1.0, 0.0) } else { vec3(0.0, 0.0, 0.0) }, ground_velocity: vec3(0.0, 0.0, 0.0) }
+    }
+}
+
 /// The fake world.
 pub struct FakeWorld {
     /// How high the floor is.
@@ -46,11 +65,12 @@ pub struct FakeWorld {
     /// What `set_gravity` was last given: nothing falls here, so it's only to be read back.
     pub gravity: Vec3,
     ragdolls: List<List<Bone>>,
+    characters: List<Walker>,
 }
 
 impl FakeWorld {
     /// A world with its floor `height` up and nothing else.
-    pub fn flat(height: f32) -> FakeWorld = FakeWorld { floor: height, steps: 0, time: 0.0, gravity: vec3(0.0, -9.81, 0.0), ragdolls: List::empty() };
+    pub fn flat(height: f32) -> FakeWorld = FakeWorld { floor: height, steps: 0, time: 0.0, gravity: vec3(0.0, -9.81, 0.0), ragdolls: List::empty(), characters: List::empty() };
 }
 
 impl World for FakeWorld {
@@ -211,5 +231,43 @@ impl World for FakeWorld {
             if bottom - self.floor > margin { continue }
             into.push(Contact { bone: b, point: vec3(centre.x, self.floor, centre.z), normal: vec3(0.0, 1.0, 0.0), depth: self.floor - bottom, body: BodyId { index: 0 } })
         }
+    }
+
+    fn add_character(&mut self, desc: &CharacterDesc, at: Vec3) -> CharacterId {
+        self.characters.push(Walker { position: at, velocity: vec3(0.0, 0.0, 0.0), ground: Ground::Air, alive: true })
+        CharacterId { index: (self.characters.len - 1) as u32 }
+    }
+
+    fn move_character(&mut self, id: CharacterId, velocity: Vec3, dt: f32) -> CharacterState {
+        let floor = self.floor
+        let walker = self.characters.get_mut(id.index as usize) else return Walker::gone().state()
+        if !walker.alive { return walker.state() }
+        walker.position = walker.position + velocity * dt
+        walker.velocity = velocity
+        // On the floor unless it is going up, and then it goes through it no further.
+        if walker.position.y <= floor && velocity.y <= 0.0 {
+            walker.position.y = floor
+            walker.velocity.y = 0.0
+            walker.ground = Ground::Standing
+        } else {
+            walker.ground = Ground::Air
+        }
+        walker.state()
+    }
+
+    fn character_state(&self, id: CharacterId) -> CharacterState {
+        let walker = self.characters.get(id.index as usize) else return Walker::gone().state()
+        walker.state()
+    }
+
+    fn place_character(&mut self, id: CharacterId, at: Vec3) {
+        let walker = self.characters.get_mut(id.index as usize) else return
+        walker.position = at
+        walker.velocity = vec3(0.0, 0.0, 0.0)
+    }
+
+    fn remove_character(&mut self, id: CharacterId) {
+        let walker = self.characters.get_mut(id.index as usize) else return
+        walker.alive = false
     }
 }
