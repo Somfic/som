@@ -826,6 +826,9 @@ impl Checker<'_> {
                 continue;
             }
             let from = declared.ty.map(|t| self.ast.types.span(t).clone());
+            if self.ast.funcs[func].body.is_none() && !self.ast.funcs[func].in_trait {
+                self.for_c.insert(arg);
+            }
             self.expect(arg, param, from);
         }
         // C reads a variadic function's extra arguments as C types: text has to be a `cstr`.
@@ -837,6 +840,7 @@ impl Checker<'_> {
             } else if self.u.shallow(ty) == self.u.table.text {
                 self.errors.push(TypeError::StrToC {
                     span: self.span(extra),
+                    for_c: true,
                 });
             } else {
                 // C reads the bytes it's given as the type its format says: numbers, pointers

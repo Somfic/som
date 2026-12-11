@@ -660,8 +660,10 @@ fn concrete(types: &TypeTable, ty: TypeId) -> bool {
 
 struct FnBuilder<'l, 'a> {
     l: &'l mut Lowerer<'a>,
-    /// `None` for a `@const`'s initializer.
+    /// `None` for a `@const`'s initializer, and for a closure.
     func: Option<Id<Func>>,
+    /// The closure whose body it is, if it's one.
+    closure: Option<Id<som_ast::Expr>>,
     /// Whose generic parameters it has: its own, or for an initializer, its constant's.
     owner: Owner,
     typed: TypedRef<'a>,

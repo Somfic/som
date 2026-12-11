@@ -1,0 +1,11 @@
+// expect: error StrToC
+
+/// `string::from` takes a `cstr`: given a `string`, it's said to be one already, not that C
+/// can't take it, as nothing in the call is C's.
+fn named(name: string) -> usize = name.len
+
+fn main() -> i32 {
+    let path = "shirt.xps"
+    let n = named(string::from(path))
+    0
+}

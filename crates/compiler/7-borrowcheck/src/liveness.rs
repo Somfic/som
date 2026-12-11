@@ -7,6 +7,8 @@ use som_mir::*;
 use std::collections::BTreeSet;
 
 pub(crate) struct Liveness {
+    /// By block: the locals that may be read from its start.
+    pub(crate) live_in: Vec<BTreeSet<Local>>,
     /// By block: the locals that may be read after it.
     live_out: Vec<BTreeSet<Local>>,
 }
@@ -39,7 +41,7 @@ impl Liveness {
                 }
             }
         }
-        Liveness { live_out }
+        Liveness { live_in, live_out }
     }
 
     /// By statement of block `b`: the locals that may be read after it.

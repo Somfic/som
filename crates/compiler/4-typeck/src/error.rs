@@ -306,9 +306,11 @@ pub enum TypeError {
     StrIsString {
         span: Span,
     },
-    /// A `string` passed to C, which takes a `cstr`: its `c_str`.
+    /// A `string` where a `cstr` is wanted: passed to C, which takes its `c_str`, or, if not
+    /// `for_c`, to som's own `string::from(cstr)`, which it needn't go through.
     StrToC {
         span: Span,
+        for_c: bool,
     },
     /// An optional, reference or struct among a C function's extra arguments, `printf`'s:
     /// C would read its bytes as a number or pointer.

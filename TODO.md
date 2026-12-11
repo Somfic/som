@@ -786,8 +786,9 @@ they may come from that.
 - [ ] **The `@quoted(…)` suggestion on every pure call with constant arguments** makes `som test`'s
   output very noisy; it can't be taken for a call with an interpolated `{i}`, which is an error
   ("a constant's value has to be known while compiling").
-- [ ] **`string::from(*s)` where `s: &string` picks `from(cstr)`** and says "C can't take a `string`".
+- [x] **`string::from(*s)` where `s: &string` picks `from(cstr)`** and says "C can't take a `string`".
   `Share::share(s)` is how a borrowed string is copied, which isn't written anywhere near.
+  Done (2026-12-11): it says the value is a `string` already, and that `Share::share(&…)` copies it.
 
 ### Found writing libs/model/gltf (2026-12-05, by a subagent)
 
@@ -1178,17 +1179,20 @@ False errors (safe, but rejected):
 - [x] **A `for` over a `&mut List` uses the reference up.** `let near = neighbours.get_mut(v) else continue` then `for n in near { … }` and `near.push(w)` after it is "`near` is used after
   it was consumed"; the fix is `for n in &*near`. A loop over a `&mut` should borrow it again, as one over a `&` does.
   Done (2026-12-11): what an iterator loop starts from is lent again, `&mut *near`, as a call's argument is. Tests: `borrow_check/loop_over_a_mut_reference_*`.
-- [ ] **`get_mut` then `insert` in the other branch is two mutable borrows.** `let s = sums.get_mut(&k); if s { *s = *s + n } else { sums.insert(k, n) }` is "cannot borrow `sums` as mutable
+- [x] **`get_mut` then `insert` in the other branch is two mutable borrows.** `let s = sums.get_mut(&k); if s { *s = *s + n } else { sums.insert(k, n) }` is "cannot borrow `sums` as mutable
   because it is also borrowed as mutable"; in the `else` there is no borrow (`s` is none). The way round is a `get`, a sum, and an `insert` either way.
+  Done (2026-12-11): a block lets go of the loans of what it won't read as it starts, not only after its first statement. Tests: `borrow_check/lent_only_on_the_branch_that_reads_it`, `borrow_check/error_lent_on_the_branch_that_reads_it`.
 - [x] **A number with a type after it isn't read.** `[0usize; 3]` is "missing `,`" and "expected a value, found type `usize`". Read `0usize` (and `1.0f32`), or say "write `let a: [usize; 3] = [0; 3]`".
   Done (2026-12-11): `0usize`, `1.5f32`, `-128i8` are the number of that type, so `300u8` doesn't fit (where `300 as u8` wraps); `1.5u8` is an error. Tests: `conversions/typed_numbers`, `conversions/typed_number_must_fit`, `parse/float_with_an_integer_type`.
-- [ ] **A closure in an ordinary function ran while compiling, and failed there.** In `fn smoothed(…)`, `let key = (p: Vec3) => ((p.x * 100000.0).round() as i64 as u64) * 73856093 ^ …` made
+- [x] **A closure in an ordinary function ran while compiling, and failed there.** In `fn smoothed(…)`, `let key = (p: Vec3) => ((p.x * 100000.0).round() as i64 as u64) * 73856093 ^ …` made
   `som run` fail with "failed at main.som:10:136 in @const: `*` went past what a `u64` holds", though nothing was `@`. What runs while compiling unasked shouldn't stop the program, and a hash
   wants multiplication that wraps (`wrapping_mul`, or a `u64` operator that does).
+  Done (2026-12-11): it didn't run while compiling: it failed when run, the hash truly going past a `u64` (`*%` wraps), and a closure's failure was said to be in `@const`. It's "in a closure in smoothed" now (`cli` test `a_failure_in_a_closure_names_the_function_its_written_in`).
 - [ ] **No way to make a struct a field at a time.** `@for f in T` writes a statement for each field, but not a field of a struct literal (`T { @for f in T { f: Share::share(&self.f), } }`), so
   there's no `@Share` (or clone) to derive: `Joints::copy` and `Garment::copy` are written out field by field. Dessert's `Deserialize` gets round it with an uninitialised value and `Fill`.
-- [ ] **"C can't take a `string`" for an ordinary call.** In a program with `use tria from "…/libs/tria"`, `shirt_of(string::from(path), &joints)` (`path` a text in quotes, `shirt_of` a som
+- [x] **"C can't take a `string`" for an ordinary call.** In a program with `use tria from "…/libs/tria"`, `shirt_of(string::from(path), &joints)` (`path` a text in quotes, `shirt_of` a som
   function taking a `string`) was "C can't take a `string`", twice. `Share::share(&path)` compiled. Nothing in the call is C's.
+  Done (2026-12-11): `string::from` takes only a `cstr`, and `path` was a `string` already. Outside a call to an `extern`, it's "expected `cstr`, found `string`: this is a `string` already", with `Share::share(&path)` for a copy. Test: `strings/string_from_a_string`.
 - [x] (Seen again, above:) a text's value can't hold a text: `"{if dual { "dual" } else { "linear" }}"` gave three errors.
 
 - [ ] **A buffer item can't hold a `usize`.** It is 8 bytes on the CPU and the GPU has no 8-byte integers, and buffers are copied byte for byte,

@@ -43,6 +43,19 @@ fn run_exits_with_the_programs_exit_code() {
 }
 
 #[test]
+fn a_failure_in_a_closure_names_the_function_its_written_in() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = "use som::io\n\nfn hashed(x: u64) -> u64 {\n    let key = (v: u64) => v * 73856093\n    key(x)\n}\n\n\
+                  fn main() -> i32 = hashed(io::args().len as u64 * 1000000000000000) as i32\n";
+    std::fs::write(dir.path().join("main.som"), source).unwrap();
+    let printed = stdout(&som(dir.path(), &["run", "main.som"]));
+    assert!(
+        printed.contains("failed at main.som:4:27 in a closure in hashed:"),
+        "{printed}"
+    );
+}
+
+#[test]
 fn test_runs_each_test_and_fails_if_one_does() {
     let dir = tempfile::tempdir().unwrap();
     let source = "@test\nfn adds() {\n    assert(1 + 1 == 2);\n}\n\n\

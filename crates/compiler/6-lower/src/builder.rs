@@ -30,6 +30,7 @@ impl<'l, 'a> FnBuilder<'l, 'a> {
         let mut builder = FnBuilder {
             l,
             func,
+            closure: None,
             owner,
             typed,
             span,

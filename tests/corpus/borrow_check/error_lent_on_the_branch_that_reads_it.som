@@ -1,0 +1,14 @@
+// expect: error ConflictingBorrow
+
+/// The branch that reads `s` after lending `sums` again still conflicts.
+fn main() -> i32 {
+    let mut sums: Map<i32, i32> = Map::empty()
+    let s = sums.get_mut(&1)
+    if s {
+        sums.insert(2, 2)
+        *s = 1
+    } else {
+        sums.insert(1, 1)
+    }
+    0
+}

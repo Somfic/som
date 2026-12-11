@@ -203,6 +203,8 @@ struct FnChecker<'a> {
     report: bool,
     errors: Vec<BorrowError>,
     reported: HashSet<(String, usize)>,
+    /// By block: the locals that may be read from its start.
+    live_in: Vec<BTreeSet<Local>>,
     /// By block, then statement: the locals that may be read after it.
     live_after: Vec<Vec<BTreeSet<Local>>>,
     /// By loan: whether it's a `&mut` of something holding references, `&mut r` of `r: &T`,
@@ -267,6 +269,7 @@ impl<'a> FnChecker<'a> {
             report: false,
             errors: Vec::new(),
             reported: HashSet::new(),
+            live_in: liveness.live_in,
             live_after,
             rewires: Vec::new(),
             at: (0, 0),
@@ -296,6 +299,9 @@ impl<'a> FnChecker<'a> {
 
     fn block(&mut self, b: usize, state: &mut State) {
         let block = &self.body.blocks[Id::new(b)];
+        // Come from a block where something is read later on another path, `s` in
+        // `if s { *s = 1 } else { m.insert(k, 1) }`: what this one won't read is done with.
+        self.release_dead(state, &self.live_in[b]);
         for (s, stmt) in block.stmts.iter().enumerate() {
             self.at = (b, s);
             match &stmt.kind {
@@ -320,7 +326,7 @@ impl<'a> FnChecker<'a> {
                 StatementKind::StorageDead(local) => self.storage_dead(state, *local, &stmt.span),
                 StatementKind::Drop { place, .. } => self.drop(state, place, &stmt.span),
             }
-            self.release_dead(state, b, s);
+            self.release_dead(state, &self.live_after[b][s]);
         }
         if let TerminatorKind::Branch { condition, .. } = &block.terminator.kind {
             self.at = (b, block.stmts.len());
@@ -681,8 +687,8 @@ impl<'a> FnChecker<'a> {
         Some(at.map_or(&stmt.span, |(_, span)| span).clone())
     }
 
-    fn release_dead(&self, state: &mut State, b: usize, s: usize) {
-        let live = &self.live_after[b][s];
+    /// Lets go of the loans held by what won't be read again, `live` being what may be.
+    fn release_dead(&self, state: &mut State, live: &BTreeSet<Local>) {
         // A local that holds nothing is as if it weren't there: what's walked is what's held.
         state.holds.forget_empty();
         // Each round may end a `&mut r` that kept `r`'s loans, freeing `r` in the next.

@@ -25,12 +25,13 @@ impl Checker<'_> {
         if self.coerce_declared(expr, expected, found) {
             return;
         }
-        // A `string` where C needs a `cstr`: say why they differ.
+        // A `string` where a `cstr` is wanted: say why they differ.
         if self.u.shallow(expected) == self.u.table.cstr
             && self.u.shallow(found) == self.u.table.text
         {
             self.errors.push(TypeError::StrToC {
                 span: self.span(expr),
+                for_c: self.for_c.contains(&expr),
             });
             return;
         }

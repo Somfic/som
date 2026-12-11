@@ -11,7 +11,7 @@ use super::{FnBuilder, Job, Lowerer, Owner};
 
 impl<'a> Lowerer<'a> {
     /// What closure `closure` takes, gives and captures, as checked.
-    fn closure_sig(&self, closure: Id<Expr>) -> ClosureSig {
+    pub(super) fn closure_sig(&self, closure: Id<Expr>) -> ClosureSig {
         (self.typed.closure(closure))
             .expect("checked closures are recorded")
             .clone()
@@ -177,7 +177,9 @@ impl<'l, 'a> FnBuilder<'l, 'a> {
         let owner = l.closure_owner(closure, &args);
         let subst = l.owner_subst(&owner);
         let span = l.ast.exprs.span(closure).clone();
-        Self::with(l, None, owner, span, subst)
+        let mut builder = Self::with(l, None, owner, span, subst);
+        builder.closure = Some(closure);
+        builder
     }
 
     /// The closure, lent, then its parameters; what it captures is reached through the

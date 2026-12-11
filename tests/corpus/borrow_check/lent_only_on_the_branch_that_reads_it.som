@@ -1,0 +1,15 @@
+// expect: exit 0
+
+/// A loan held by what one branch reads ends on the other: where `s` is none, the `else`
+/// doesn't read it, and can lend `sums` again.
+fn main() -> i32 {
+    let mut sums: Map<i32, i32> = Map::empty()
+    for k in [1, 2, 1] {
+        let n = 10
+        let s = sums.get_mut(&k)
+        if s { *s = *s + n } else { sums.insert(k, n) }
+    }
+    if *(sums.get(&1) else return 1) != 20 { return 2 }
+    if *(sums.get(&2) else return 3) != 10 { return 4 }
+    0
+}

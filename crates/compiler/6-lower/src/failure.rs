@@ -162,9 +162,14 @@ impl FnBuilder<'_, '_> {
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let function = match self.func {
+        let named = |func: Option<Id<som_ast::Func>>| match func {
             Some(func) => self.l.ast.funcs[func].name.name.to_string(),
             None => Builtin::Const.name().to_string(),
+        };
+        // A closure by the function it's written in: `a closure in smoothed`.
+        let function = match self.closure {
+            Some(closure) => format!("a closure in {}", named(self.l.closure_sig(closure).owner)),
+            None => named(self.func),
         };
         self.lang_struct_value(location, span, |name, ty| {
             let kind = match LocationField::from_name(name) {

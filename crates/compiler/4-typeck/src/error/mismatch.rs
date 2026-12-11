@@ -232,7 +232,32 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                 ]),
             }
         }
-        TypeError::StrToC { span } => {
+        // `string::from(path)` of a `path` that's a `string` already.
+        TypeError::StrToC { span, for_c: false } => {
+            let text = span.get_text();
+            Diagnostic::error(msg![
+                "expected ",
+                code("cstr"),
+                ", found ",
+                code(som_lang::LangStruct::String.name())
+            ])
+            .with_label(Label::primary(
+                span.clone(),
+                msg!["this is a ", code(som_lang::LangStruct::String.name()), " already"],
+            ))
+            .with_hint(msg![
+                "where a ",
+                code(som_lang::LangStruct::String.name()),
+                " is wanted, pass it as it is; ",
+                code(format!("Share::share(&{text})")),
+                " makes a copy, and ",
+                code(format!("{text}.c_str")),
+                " a ",
+                code("cstr"),
+                " of it"
+            ])
+        }
+        TypeError::StrToC { span, for_c: true } => {
             let d = Diagnostic::error(msg![
                 "C can't take a ",
                 code(som_lang::LangStruct::String.name())
