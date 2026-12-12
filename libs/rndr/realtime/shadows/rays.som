@@ -57,7 +57,7 @@ impl pipeline::Pass<realtime::Frame> for SunRays {
     fn runs(&self, frame: &realtime::Frame) -> bool = frame.shadows.shadowed && frame.shadow_mode() == realtime::SHADOWS_BY_RAYS
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {
         let model = frame.model.at(0)
-        self.held.materials = realtime::handle(&model.material_buffer)
+        self.held.materials = realtime::handle(&frame.materials)
         self.held.lights = realtime::handle(&frame.shadows.lights_on_gpu)
         frame.ready_to_trace(gpu)
         let eye = frame.camera.eye

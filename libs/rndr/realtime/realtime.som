@@ -99,6 +99,11 @@ pub struct Frame {
     /// The skinned characters drawn with the model (`show_character`): moved by their joints on the GPU, into the G-buffer and the shadows. They aren't in what the passes that trace
     /// rays go by, so they take the light of the model but cast no ray-traced shadow and give no bounce.
     pub characters: List<*scene::Character>,
+    /// What the model's parts and the characters' meshes are made of, for the passes that light them: the model's (`Model::material_buffer`) first, then each character's (`Character::materials`). The part of a mesh's
+    /// pixels in the G-buffer is its place among them, so a character's skin scatters light as a part of the model does. `character_bases` is where each of `characters` starts. Made by `update_materials`.
+    pub materials: gpu::Buffer<scene::Material>,
+    pub character_bases: List<u32>,
+    materials_key: List<u32>,
     /// The sky: what's behind the model, and the light of everywhere else (`scene::SkyMaker::sky`). Set before the passes run.
     pub sky: scene::Sky,
     /// How long the frame before took, in seconds.
@@ -326,6 +331,9 @@ impl Frame {
             camera: gpu::Camera::looking(vec3(0.0, 0.0, 0.0), vec3(0.0, 0.0, -1.0)),
             lights: List::empty(),
             characters: List::empty(),
+            materials: gpu.buffer(1),
+            character_bases: List::empty(),
+            materials_key: List::empty(),
             sky: mem::zeroed(),
             seconds: 0.0,
             counter: 0,
@@ -381,6 +389,43 @@ impl Frame {
         }
     }
 
+    /// Puts what the model's parts are made of and what the characters' meshes are made of together in `materials`, and says where each character's start (`character_bases`). The buffer is written only when they are others than
+    /// the frame before's: another model, or characters that came or went.
+    pub fn update_materials(&mut self, gpu: &mut wgpu::Gpu) {
+        let model = self.model.at(0)
+        let mut key: List<u32> = List::empty()
+        key.push(model.material_buffer.id)
+        key.push(model.materials.len as u32)
+        let mut bases: List<u32> = List::empty()
+        let mut next = model.materials.len as u32
+        for pointer in &self.characters {
+            let character = pointer.at(0)
+            key.push(character.palette.id)
+            key.push(character.materials.len as u32)
+            bases.push(next)
+            next += character.materials.len as u32
+        }
+        self.character_bases = bases
+        let mut same = key.len == self.materials_key.len
+        if same {
+            for i in 0..key.len {
+                let a = key.get(i) else continue
+                let b = self.materials_key.get(i) else continue
+                if *a != *b { same = false }
+            }
+        }
+        if same { return }
+        self.materials_key = key
+        let mut all: List<scene::Material> = List::with_capacity(next as usize)
+        for m in &model.materials { all.push(m) }
+        for pointer in &self.characters {
+            for m in &pointer.at(0).materials { all.push(m) }
+        }
+        if all.len == 0 { return }
+        if all.len > self.materials.len { self.materials = gpu.buffer(all.len + all.len / 2 + 4) }
+        gpu.write(&mut self.materials, all.as_slice())
+    }
+
     /// Draws `character` this frame too, where it is and as its palette has it. Like the model it isn't kept: the frame refers to it until the passes have run. Call
     /// `clear_characters` before the next frame's.
     pub fn show_character(&mut self, character: &scene::Character) {
@@ -434,7 +479,7 @@ impl Frame {
             self.rays.scene = gpu.upload(&model.scene)
             self.traced_for = now
         }
-        self.rays.materials = handle(&model.material_buffer)
+        self.rays.materials = handle(&self.materials)
         self.rays.looks = tracing::Looks::of(model)
         let mut lamps: List<scene::Light> = List::empty()
         for lamp in &self.lights {

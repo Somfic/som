@@ -21,7 +21,7 @@ impl pipeline::Pass<realtime::Frame> for Raster {
             frame.gbuffer.rasteriser.draw(gpu, model, &mut frame.gbuffer.surfaces, frame.camera, frame.gbuffer.jitter)
         }
         // The characters, over it: they have no depths in the prepass, so they are drawn with the ordinary depth test, against what the prepass found.
-        frame.gbuffer.rasteriser.draw_characters(gpu, &frame.characters, &mut frame.gbuffer.surfaces, frame.camera, frame.gbuffer.jitter)
+        frame.gbuffer.rasteriser.draw_characters(gpu, &frame.characters, &frame.character_bases, &mut frame.gbuffer.surfaces, frame.camera, frame.gbuffer.jitter)
         gpu.pack(&frame.gbuffer.surfaces)
     }
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = gpu.draw_ms(&frame.gbuffer.surfaces) + gpu.pack_ms(&frame.gbuffer.surfaces)

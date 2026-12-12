@@ -78,7 +78,8 @@ A material opts in with what glTF already says, not a parameter of the engine's 
 
 - **A solid that scatters** (`KHR_materials_scatter` with a `KHR_materials_volume` that has an `attenuationDistance` and, for a transmission, a `thicknessFactor`): the colour it scatters to
   (`multiscatterColorFactor`) is the albedo of the profile, and `attenuationColor` over `attenuationDistance` is the mean free path of each colour (red goes furthest in skin). It is drawn as a solid in the G-buffer, matte in
-  the colour that scatters out of it (`Params::diffused`); with its transmission it used to be glass, left out of the G-buffer and shown over the picture. The Khronos `ScatteringSkull` is one.
+  the colour that scatters out of it (`Params::diffused`) if it has a transmission, as a glTF skull does, and in its own colour if it has none (skin, whose picture is its colour, which the scattering only blurs); with a
+  transmission it used to be glass, left out of the G-buffer and shown over the picture. The Khronos `ScatteringSkull` is one.
 - **A thin part that lets light through** (`KHR_materials_diffuse_transmission`): a share of what the surface doesn't reflect goes through its back, in a colour, by a picture of how much (its alpha, in the top byte of
   the G-buffer's `first.w`). The Khronos `MandarinOrange` is one. The path tracer leaves it out.
 
@@ -93,6 +94,15 @@ The techniques:
 - **Ray traced**: after Zhang and d'Eon (SIGGRAPH 2025). The light that goes in is found by a ray through the solid to where it comes out (the light of the lights there, less what the medium takes on the way), and by a second
   ray from a place picked along the way (what is scattered once). The blur is only the light scattered more than once: the profile less its first order in the albedo. It sees the shape: light through the thin parts of the skull,
   a darker thick one. It needs the model's triangles traced (hardware ray queries, to be fast), and a few rays a pixel, as `Quality` says.
+
+**Human skin** is a preset, not hand-tuned attenuation numbers: `model::Skin::human()` (the distances of Jensen et al. widened for the layers, red 8 mm, green 3.2, blue 2; most of the matte light scattered; a profile a fifth
+wider; an ear's thickness) and `Model::give_skin(mesh name, skin)`, which sets a mesh's material to it. `tria::give_skin` does it for Dante's head and bare upper body, when the level loads him and when a figure is cast. Two things in
+the blur are for skin. The profile has a **tail**, a second profile `pbr::TAIL_SPREAD` (3) times as wide that a share of the light goes by (`Params::scatter_tail`, not in glTF), since skin's light goes both near and far. And the
+matte light is divided by the **square root of its colour** before the blur and multiplied by it after (`root_of`), so the colour bleeds as light does and what is painted on the face (pores, freckles, veins) isn't washed out with
+it. The level's `SOM_ARM` and `SOM_PIVOT` (centimetres) put the camera close to the face.
+
+A character's meshes have materials of their own now (`Character::materials`): `Frame::materials` is the model's and then each character's, and a character's meshes' parts count on from where `Frame::character_bases` says
+(`SkinnedDraw::part_base`), where they all shared the model's first before, so what the lights read of a figure's skin was the level's first material.
 
 What is left out: the sky's light isn't scattered (the light from everywhere else is as matte as it was), nor are the lights' shine and the glow. The path tracer has no diffuse transmission, and has a scattering solid as glass to
 refract into, so it isn't the ground truth for any of these. The profile is Burley's, which a layered material (skin's own layers) isn't. `SOM_SUBSURFACE` (`1` translucency, `2` screen space, `3` rays) and

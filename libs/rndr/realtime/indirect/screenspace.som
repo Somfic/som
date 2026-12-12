@@ -146,7 +146,7 @@ impl pipeline::Pass<realtime::Frame> for ScreenReflection {
         let quality = match frame.settings.reflections { realtime::Reflections::ScreenSpace(quality) => quality, _ => realtime::Quality::High }
         let steps = picture_steps(quality)
         let how = if quality == realtime::Quality::Low { SKY_BY_OCCLUSION } else if quality == realtime::Quality::Medium { SKY_BY_PROBES } else { SKY_BY_RAYS }
-        self.held.materials = realtime::handle(&model.material_buffer)
+        self.held.materials = realtime::handle(&frame.materials)
         gpu.fit_points(&mut self.hits)
         let reach = (model.focus_high - model.focus_low).length * SCREEN_REACH
         let lift = (model.focus_high - model.focus_low).length * 0.00001

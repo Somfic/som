@@ -29,6 +29,8 @@ impl pipeline::Pass<realtime::Frame> for Prepare {
         // The sun's map is as big as its shadows' quality says.
         let map_size = realtime::shadow_map_size(frame.settings.shadows)
         if frame.shadows.map.width != map_size { frame.shadows.map = gpu.depth_map(map_size, map_size, 1) }
+        // What the lights read of each part and each character's mesh.
+        frame.update_materials(gpu)
         let model = frame.model.at(0)
         // What the sun's shadows are for: the model, and the characters, which can be bigger than it or outside it.
         let mut low = model.focus_low

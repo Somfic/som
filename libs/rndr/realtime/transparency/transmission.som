@@ -256,7 +256,7 @@ impl pipeline::Pass<realtime::Frame> for Transmission {
             let skin = model.glass_skins.get(i) else continue
             let uniforms = Panes {
                 draw: gbuffer::Draw::of(skin, seen),
-                materials: realtime::handle(&model.material_buffer),
+                materials: realtime::handle(&frame.materials),
                 lights: realtime::handle(&frame.shadows.lights_on_gpu),
                 lighting: direct::lighting_for_draws(frame),
                 behind: image_handle(&self.refracted),

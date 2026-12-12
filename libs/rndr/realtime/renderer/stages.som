@@ -104,7 +104,7 @@ mod fn direct_stage(gpu: &mut wgpu::Gpu) -> pipeline::Stage<realtime::Frame> {
 }
 
 /// Whether the model has anything that scatters light under its surface or lets it through, this frame.
-mod fn has_scattering(frame: &realtime::Frame) -> bool = subsurface::has_scattering(frame.model.at(0));
+mod fn has_scattering(frame: &realtime::Frame) -> bool = subsurface::has_scattering(frame);
 
 /// What light going in under the surface of what scatters it does to the direct light: blurred over the surface, or traced through it.
 mod fn subsurface_stage(gpu: &mut wgpu::Gpu) -> pipeline::Stage<realtime::Frame> {
