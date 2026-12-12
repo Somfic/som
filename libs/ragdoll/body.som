@@ -155,7 +155,21 @@ pub fn body_fitted(skeleton: &anim::Skeleton, bind: &List<Transform>, morphology
             let part = morphology.parts.get(i) else break
             // Welded, a speck, or hanging from a bare root: fixed to what it hangs from.
             let on_bare_root = bare_root && *parent == 0
-            if *carrier == i && !helper_at(&helpers, i) && !on_bare_root { joint = part.articulation.joint(*direction, up.rotation) }
+            if *carrier == i && !helper_at(&helpers, i) && !on_bare_root {
+                // A hinge is built from the pose the ragdoll is made in, and a rig's elbow or knee may be bent already in it: the range is from straight, not from there.
+                let mut articulation = part.articulation
+                let above_direction = directions.get(*parent as usize)
+                if above_direction {
+                    match articulation {
+                        Articulation::Hinge { fold, min, max } => {
+                            let built = built_flex(*above_direction, *direction, fold)
+                            articulation = Articulation::Hinge { fold, min: min - built, max: max - built }
+                        },
+                        _ => {},
+                    }
+                }
+                joint = articulation.joint(*direction, up.rotation)
+            }
         }
         // What hangs from the body without being part of it weighs next to nothing, so the joint that carries it, and the muscle that pulls it, have nothing to drag the body with.
         let mut apart = false
@@ -174,6 +188,15 @@ pub fn body_fitted(skeleton: &anim::Skeleton, bind: &List<Transform>, morphology
         })
     }
     physics::RagdollDesc { bones, hulls, carried: riding, secondary: hanging }
+}
+
+/// How far a bone pointing `direction` is bent from the one above it, which points `above`, toward `fold` (a direction across them): 0 for a bone in line with it, positive toward `fold`, in radians.
+mod fn built_flex(above: Vec3, direction: Vec3, fold: Vec3) -> f32 {
+    let p = above.normalized
+    let across = fold - p * fold.dot(p)
+    if across.length < 0.000001 { return 0.0 }
+    let f = across.normalized
+    direction.dot(f).atan2(direction.dot(p))
 }
 
 /// What a bone that hangs from the body without being part of it (`hanging_from`) weighs at most, in kilograms.

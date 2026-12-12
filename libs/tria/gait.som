@@ -12,6 +12,9 @@
 //!
 //! It takes a figure's feet where the animation, which is this, has them; `FootPlacement` then puts them on the ground they are over, as it does for a clip's. The design is in `docs/procedural-locomotion.md`.
 
+/// How fast the pelvis goes to where the legs need it, as `1 - e^(-ease * seconds)` of the way each frame.
+@const SINK_EASE: f32 = 25.0
+
 /// How far a foot standing on the ground may be from where it rests under the hip, at a standstill, in metres: further, and it steps back under the body.
 @const SETTLE: f32 = 0.1
 
@@ -136,6 +139,18 @@ impl Gait {
                 }
                 let wanted = right * (side * 0.2) - up + ahead * 0.05
                 ik::turn_joint(skeleton, &mut hung, s, ik::turn_between(to.position - from.position, wanted))
+                // And the forearm along it, straight, as an arm let go of hangs: a model made with its elbows bent (a relaxed pose) has them straight in a figure that stands still.
+                let turned = hung.places(skeleton)
+                let elbow_at = turned.get(e)?
+                let mut hand: usize? = none
+                for k in 0..skeleton.count {
+                    let above = skeleton.parents.get(k)?
+                    if *above == e as i32 { hand = k }
+                }
+                if hand {
+                    let at_hand = turned.get(hand)?
+                    ik::turn_joint(skeleton, &mut hung, e, ik::turn_between(at_hand.position - elbow_at.position, wanted))
+                }
                 swings.push(Swing { shoulder: s, against, same })
               }
             }
@@ -225,11 +240,11 @@ impl Gait {
             let height = leg.hip_at.y - walked.y
             need = need.max(height - (leg.length * leg.length - level * level).max(0.0).sqrt())
         }
-        // Down as far as is needed at once, and back up eased.
+        // Eased both ways, quickly: the need has kinks where the other leg becomes the one that reaches furthest, and the bent knees of a walk give the room the lag takes.
         // No more than a tenth of the leg: the first step from standing lets the other foot trail further than a stride, and it is let lift a little then, not lunged for.
         let most = if first_leg { first_leg.length * 0.1 } else { 0.1 }
         let wanted = (need * (1.0 - self.air)).max(crouch).min(most)
-        self.sink = if wanted > self.sink { wanted } else { self.sink + (wanted - self.sink) * (1.0 - (-20.0 * dt).exp()) }
+        self.sink += (wanted - self.sink) * (1.0 - (-SINK_EASE * dt).exp())
         ik::move_joint(skeleton, pose, self.pelvis, vec3(0.0, -self.sink, 0.0))
         ik::turn_joint(skeleton, pose, self.pelvis, Quat::from_axis_angle(self.right, -self.lean * walking))
         // Each foot to where its step has it, or tucked up if the figure is in the air.

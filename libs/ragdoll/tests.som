@@ -1069,3 +1069,15 @@ fn a_ranged_joint_built_further_than_its_range_goes_still_has_the_pose_it_was_bu
         _ => @fail("not a ball"),
     }
 }
+
+@test
+fn a_bone_built_bent_toward_the_fold_is_that_far_flexed_and_one_in_line_with_the_bone_above_is_not() {
+    let above = vec3(0.0, -1.0, 0.0)
+    let fold = vec3(0.0, 0.0, 1.0)
+    // In line: not bent. Bent 30 degrees toward the fold: 30. Bent 30 degrees the other way: -30.
+    assert(built_flex(above, vec3(0.0, -1.0, 0.0), fold).abs() < 0.0001, "in line")
+    let toward = vec3(0.0, -0.8660254, 0.5)
+    let away = vec3(0.0, -0.8660254, -0.5)
+    assert((built_flex(above, toward, fold) - 0.5235988).abs() < 0.001, "toward: {built_flex(above, toward, fold)}")
+    assert((built_flex(above, away, fold) + 0.5235988).abs() < 0.001, "away: {built_flex(above, away, fold)}")
+}
