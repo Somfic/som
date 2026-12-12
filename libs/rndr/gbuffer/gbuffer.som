@@ -48,7 +48,7 @@ pub struct Surface {
     pub part: u32,
     pub triangle: u32,
     /// Words, as a render target takes at most 8 items: `albedo` (10 bits of each colour),
-    /// `normal`, `shading_normal`, and `metallic`, `roughness` and `occlusion`.
+    /// `normal`, `shading_normal`, and `metallic`, `roughness`, `occlusion` and `diffuse_transmission_amount`.
     pub first: Vec4i,
     /// More: `glow`; `specular_amount`, `coat_amount`, `coat_roughness_amount` and
     /// `sheen_roughness_amount`; `specular_tint` and `film_amount`; `sheen_tint` and
@@ -112,6 +112,9 @@ impl Surface {
     /// How far between the material's thinnest and thickest film its picture puts it here.
     pub fn film_thickness_amount(&self) -> f32 = (.second.w as u32 >> 24) as f32 / 255.0;
 
+    /// How much of the material's `diffuse_transmission` its picture leaves here.
+    pub fn diffuse_transmission_amount(&self) -> f32 = (.first.w as u32 >> 24) as f32 / 255.0;
+
     /// How much of the material's `transmission` its picture leaves here.
     pub fn transmission_amount(&self) -> f32 = (.third.x as u32 & 255) as f32 / 255.0;
 
@@ -161,6 +164,8 @@ impl Surface {
             scatter_strength: base.scatter_strength,
             scatter_color: linear(base.scatter_color.r * scatter.r, base.scatter_color.g * scatter.g, base.scatter_color.b * scatter.b),
             scatter_anisotropy: base.scatter_anisotropy,
+            diffuse_transmission: base.diffuse_transmission * .diffuse_transmission_amount(),
+            diffuse_transmission_color: base.diffuse_transmission_color,
         }
     }
 
@@ -313,6 +318,7 @@ pub struct Draw {
     pub aniso_rotation: f32,
     pub aniso_textured: f32,
     pub scatter_colour: gpu::Texture,
+    pub diffuse_transmission: gpu::Texture,
     /// Where each of the pictures is on the surface.
     pub places: scene::Places,
 }
@@ -440,6 +446,7 @@ pub fn surface(p: Passed, draw: &Draw) -> Surface {
     let transmission = draw.transmission.sample_smooth(draw.places.transmission.apply(uv, uv1))
     let anisotropy = draw.anisotropy.sample_smooth(draw.places.anisotropy.apply(uv, uv1))
     let scatter_colour = draw.scatter_colour.sample_smooth(draw.places.scatter_colour.apply(uv, uv1)).rgb.to_linear()
+    let diffuse_transmission = draw.diffuse_transmission.sample_smooth(draw.places.diffuse_transmission.apply(uv, uv1))
     // Where the mask says the surface isn't there, nothing is drawn.
     if mask.r < 0.5 { gpu::discard() }
     // Which way the highlight stretches: the rotation about the normal, from the way across the
@@ -465,7 +472,7 @@ pub fn surface(p: Passed, draw: &Draw) -> Surface {
             pack_colour((texel.rgb.to_linear() * draw.tint) as Vec3 * p.color),
             pack_normal(p.normal.normalized),
             pack_normal(bent(&p, draw, here, across, down)),
-            pack_made(metal_rough.b * draw.metallic, metal_rough.g * draw.roughness, occlusion),
+            pack_made(metal_rough.b * draw.metallic, metal_rough.g * draw.roughness, occlusion) | (byte(diffuse_transmission.a) << 24),
         ),
         second: words(
             pack_glow(glow as Vec3),
@@ -554,6 +561,7 @@ impl Draw {
             aniso_rotation: skin.aniso_rotation,
             aniso_textured: skin.aniso_textured,
             scatter_colour: skin.layers.scatter_colour,
+            diffuse_transmission: skin.layers.diffuse_transmission,
             places: skin.places,
         }
     }

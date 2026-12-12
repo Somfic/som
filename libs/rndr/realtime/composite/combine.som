@@ -6,7 +6,7 @@ fn composed(drawn: Vec4, dir: Vec3, sky: &scene::Sky) -> Vec4 {
     vec4(drawn.x + light.x * behind, drawn.y + light.y * behind, drawn.z + light.z * behind, 1.0)
 }
 
-/// Adds what the lights drew and what everywhere else gives, diffuse and specular, over the sky.
+/// Adds what the lights drew and what everywhere else gives, diffuse and specular, and what scattering under surfaces changes (`subsurface/`), over the sky.
 pub struct Combine {
     kernel: wgpu::Kernel<Vec4>,
 }
@@ -18,6 +18,8 @@ impl pipeline::Pass<realtime::Frame> for Combine {
         let direct = &frame.output.direct
         let diffuse = &frame.indirect.diffuse
         let specular = &frame.indirect.specular
+        let scattered = frame.output.scattered
+        let change = &frame.output.subsurface.before
         let across = frame.output.picture.width as f32
         let down = frame.output.picture.height as f32
         let camera = frame.camera
@@ -25,9 +27,11 @@ impl pipeline::Pass<realtime::Frame> for Combine {
         self.kernel.fill(gpu, &mut frame.output.picture, (p) => {
             let looking = camera.pixel_direction(p.x as f32, p.y as f32, across, down)
             let drawn = composed(direct.get(p), looking, &sky)
+            // Where light is scattered under a surface, what the blur changes the direct light by: the matte light blurred, less what it was.
+            let scatter = if scattered { change.get(p) } else { vec4(0.0, 0.0, 0.0, 0.0) }
             let diffuse_light = diffuse.get(p)
             let specular_light = specular.get(p)
-            vec4(drawn.x + diffuse_light.x + specular_light.x, drawn.y + diffuse_light.y + specular_light.y, drawn.z + diffuse_light.z + specular_light.z, 1.0)
+            vec4(drawn.x + diffuse_light.x + specular_light.x + scatter.x, drawn.y + diffuse_light.y + specular_light.y + scatter.y, drawn.z + diffuse_light.z + specular_light.z + scatter.z, 1.0)
         })
     }
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.kernel.time_ms(gpu)

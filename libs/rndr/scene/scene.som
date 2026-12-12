@@ -120,6 +120,7 @@ pub struct Places {
     pub transmission: Place,
     pub anisotropy: Place,
     pub scatter_colour: Place,
+    pub diffuse_transmission: Place,
 }
 
 impl Copy for Places {}
@@ -146,6 +147,7 @@ impl Places {
             transmission: at,
             anisotropy: at,
             scatter_colour: at,
+            diffuse_transmission: at,
         }
     }
 }
@@ -408,6 +410,7 @@ pub struct Layers {
     pub transmission: gpu::Texture,
     pub anisotropy: gpu::Texture,
     pub scatter_colour: gpu::Texture,
+    pub diffuse_transmission: gpu::Texture,
 }
 
 impl Copy for Layers {}
@@ -461,6 +464,7 @@ impl Skin {
                 transmission: white,
                 anisotropy: white,
                 scatter_colour: white,
+                diffuse_transmission: white,
             },
             aniso_strength: 0.0,
             aniso_rotation: 0.0,
@@ -609,7 +613,8 @@ impl Model {
             let list = corners.get(m) else continue
             let order = indices.get(m) else continue
             if list.len == 0 { continue }
-            if look.hit.params.transmission > 0.0 {
+            // A solid that scatters light under its surface (a `KHR_materials_scatter` skin or marble: transmission through a medium) is drawn as a solid, which is how the real-time renderer has it (`Subsurface`), not as glass to look through.
+            if look.hit.params.transmission > 0.0 && look.hit.params.scattering().blur <= 0.0 {
                 panes.push(gpu.mesh(list.as_slice(), order.as_slice()))
                 pane_skins.push(look.skin)
                 continue
@@ -1132,6 +1137,13 @@ mod fn looks_of(gpu: &mut wgpu::Gpu, read: &model::Model) -> List<Look> {
             params.scatter_anisotropy = scatter.scatter_anisotropy
             skin.layers.scatter_colour = layer_texture(gpu, read, &mut kept, scatter.multiscatter_color_texture, white)
             skin.places.scatter_colour = layer_place(scatter.multiscatter_color_texture)
+        }
+        let transmits = material.diffuse_transmission
+        if transmits {
+            params.diffuse_transmission = transmits.factor
+            params.diffuse_transmission_color = linear(transmits.color_factor.x, transmits.color_factor.y, transmits.color_factor.z)
+            skin.layers.diffuse_transmission = layer_texture(gpu, read, &mut kept, transmits.texture, white)
+            skin.places.diffuse_transmission = layer_place(transmits.texture)
         }
         let stretched = material.anisotropy
         if stretched {

@@ -213,6 +213,9 @@ pub struct Output {
     pub finished: gpu::Image<Vec4>,
     pub exposure: post::Exposure,
     pub air: bool,
+    /// The change the light that goes under the surfaces of what scatters it makes to the direct light (`subsurface/`), the window's size: what is added to `direct` where `scattered`, the blurred light less what it was.
+    pub subsurface: gpu::History<Vec4>,
+    pub scattered: bool,
 }
 
 impl Output {
@@ -371,6 +374,8 @@ impl Frame {
                 finished: gpu.image(1, 1),
                 exposure: post::Exposure::new(gpu),
                 air: false,
+                subsurface: gpu::History::new(gpu.image(1, 1), gpu.image(1, 1)),
+                scattered: false,
             },
             inspect: Inspect::new(gpu),
         }

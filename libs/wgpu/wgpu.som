@@ -67,7 +67,8 @@ use image from "../image";
 @const MAX_PASSES: u32 = 512;
 /// How many readings can be on their way back at once.
 @const MAX_READINGS: usize = 32;
-@const MAX_BOUND: usize = 24;
+/// The most textures and buffers one shader reads or writes: what each draw or dispatch records of them to bind.
+@const MAX_BOUND: usize = 48;
 @const MAX_LOADED: usize = 1024;
 
 /// How many owners (`Gpu::set_owner`) there are room to count the live meshes of, at most.
@@ -2657,7 +2658,7 @@ impl Packing {
 
     fn bind(&mut self, id: u32) {
         if self.bound.is_full {
-            @fail("more than 20 textures and buffers in one shader");
+            @fail("more than {MAX_BOUND} textures and buffers in one shader");
         }
         self.bound.push(id);
     }

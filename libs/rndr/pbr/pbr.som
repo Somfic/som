@@ -86,6 +86,10 @@ pub struct Params {
     pub scatter_strength: f32,
     pub scatter_color: Color<ColorSpace::Linear>,
     pub scatter_anisotropy: f32,
+    /// How much of the light a surface doesn't reflect it sends through diffusely and out of the other side, 0 to 1 (`KHR_materials_diffuse_transmission`),
+    /// in what colour. The path tracer leaves it out; the real-time renderer's `Scattering` has it.
+    pub diffuse_transmission: f32,
+    pub diffuse_transmission_color: Color<ColorSpace::Linear>,
 }
 
 impl Copy for Params {}
@@ -119,6 +123,8 @@ impl Params {
             scatter_strength: 0.0,
             scatter_color: linear(1.0, 1.0, 1.0),
             scatter_anisotropy: 0.0,
+            diffuse_transmission: 0.0,
+            diffuse_transmission_color: linear(1.0, 1.0, 1.0),
         }
     }
 }
@@ -129,6 +135,102 @@ impl Params {
     pub fn absorption(&self) -> Color<ColorSpace::Linear> {
         let d = .attenuation_distance.max(0.000001)
         linear(-(.attenuation_color.r.max(0.0001)).ln() / d, -(.attenuation_color.g.max(0.0001)).ln() / d, -(.attenuation_color.b.max(0.0001)).ln() / d)
+    }
+}
+
+/// How the lights' light goes through what a material is made of, which the real-time renderer finds (`realtime::Subsurface`): skin, wax and marble scatter light under their surface and
+/// let it out somewhere else round where it went in (`blur`, as far as `distance` says), and a leaf, a rind or a lampshade lets some of it out of the other side (`through`).
+/// Of the same `Params` the path tracer follows through the solid by rays.
+pub struct Scattering {
+    /// How much of the matte light is scattered under the surface before it's let out, 0 to 1: 0 for what only lets light through, or lets none.
+    pub blur: f32,
+    /// How far light goes under the surface before it scatters, of each colour: the mean free path, in the model's units.
+    pub distance: Color<ColorSpace::Linear>,
+    /// The shape of the profile of the light that comes out round where it went in, of each colour (Burley's `s`, from the colour the scattering adds up to).
+    pub shape: Color<ColorSpace::Linear>,
+    /// How much of the light that falls on the back goes through, 0 to 1, and how much of each colour of it is kept over the thickness `thickness`, 0 where it isn't said.
+    pub through: f32,
+    pub kept: Color<ColorSpace::Linear>,
+    /// How thick the solid is, in the model's units: 0 where it isn't said.
+    pub thickness: f32,
+    /// The colour the scattering adds up to (`scatter_color`), of each colour, from 0 to 1: the albedo of the profile.
+    pub colour: Color<ColorSpace::Linear>,
+}
+
+impl Copy for Scattering {}
+
+/// The least share of the mean free path (the mean of the colours') any colour of it has: one that the material doesn't absorb (`attenuation_color` 1) goes about as far as eight of the mean.
+@const FARTHEST_SHARE: f32 = 0.125
+
+/// Burley's shape of the diffusion profile for light that comes out with the colour `albedo` after many scatters: `s` of "Approximate Reflectance Profiles for Efficient Subsurface Scattering".
+pub fn profile_shape(albedo: f32) -> f32 {
+    let a = albedo.clamp(0.01, 0.99)
+    let off = (a - 0.8).abs()
+    1.85 - a + 7.0 * off * off * off
+}
+
+impl Params {
+    /// How this material scatters light that goes into it. A material scatters under its surface (`blur`) if it has a scatter strength and an `attenuation_distance` to scatter
+    /// over, and either lets nothing through as glass does, or is a solid with a `volume_thickness` (what `KHR_materials_scatter` says a skin or a marble is: a transmission
+    /// through a medium that scatters). It lets light through its back (`through`) by its diffuse transmission, or, for a solid, by how thick it is.
+    pub fn scattering(&self) -> Scattering {
+        // Most materials scatter nothing, which is found before any of the rest is worked out.
+        if .scatter_strength <= 0.0 && .diffuse_transmission <= 0.0 {
+            let one = linear(1.0, 1.0, 1.0)
+            return Scattering { blur: 0.0, distance: one, shape: one, through: 0.0, kept: one, thickness: 0.0, colour: one }
+        }
+        let metal = .metallic.clamp(0.0, 1.0)
+        let k = .absorption()
+        let mean = (k.r + k.g + k.b) / 3.0
+        let solid = .transmission <= 0.0 || .volume_thickness > 0.0
+        let strength = .scatter_strength.clamp(0.0, 1.0) * (1.0 - metal)
+        let scatters = strength > 0.0 && mean > 0.00001 && solid
+        let thickness = .volume_thickness.max(0.0)
+        let floor = mean * FARTHEST_SHARE
+        let colour = linear(.scatter_color.r.clamp(0.0, 0.999), .scatter_color.g.clamp(0.0, 0.999), .scatter_color.b.clamp(0.0, 0.999))
+        let by_transmission = .diffuse_transmission.clamp(0.0, 1.0) * (1.0 - metal)
+        // What scatters and is thick enough to say lets some through, as thick as it is, in the colour it scatters to.
+        let by_scattering = if scatters && thickness > 0.0 { strength } else { 0.0 }
+        let through = by_transmission.max(by_scattering)
+        let tint = if by_transmission >= by_scattering {
+            .diffuse_transmission_color
+        } else {
+            linear(1.0 + (.scatter_color.r - 1.0) * strength, 1.0 + (.scatter_color.g - 1.0) * strength, 1.0 + (.scatter_color.b - 1.0) * strength)
+        }
+        Scattering {
+            blur: if scatters { strength } else { 0.0 },
+            distance: if scatters { linear(1.0 / k.r.max(floor), 1.0 / k.g.max(floor), 1.0 / k.b.max(floor)) } else { linear(1.0, 1.0, 1.0) },
+            shape: linear(profile_shape(colour.r), profile_shape(colour.g), profile_shape(colour.b)),
+            through,
+            kept: linear((-k.r * thickness).exp() * tint.r, (-k.g * thickness).exp() * tint.g, (-k.b * thickness).exp() * tint.b),
+            thickness,
+            colour,
+        }
+    }
+
+    /// The material as the real-time renderer's surfaces have it: a solid that scatters light under its surface is as matte as it looks (its colour the base colour's times what the
+    /// scattering adds up to), not as glass is that its transmission would make it, and what a diffuse transmission lets through isn't reflected.
+    pub fn diffused(&self) -> Params {
+        if .scatter_strength <= 0.0 && .diffuse_transmission <= 0.0 { return *self }
+        let scattering = .scattering()
+        let mut p = *self
+        if scattering.blur > 0.0 {
+            let tint = linear(1.0 + (.scatter_color.r - 1.0) * scattering.blur, 1.0 + (.scatter_color.g - 1.0) * scattering.blur, 1.0 + (.scatter_color.b - 1.0) * scattering.blur)
+            p.albedo = p.albedo * tint
+            p.transmission = 0.0
+        }
+        if .diffuse_transmission > 0.0 { p.albedo = p.albedo * (1.0 - .diffuse_transmission.clamp(0.0, 1.0)) }
+        p
+    }
+}
+
+impl Scattering {
+    /// How much of the light of a lamp the direction `to_light` away from a surface facing `normal` (to the eye) goes through the surface's back and comes out of the front,
+    /// as diffuse transmission does: the cosine on the back, what the colour of the surface (`albedo`) and the thickness (`kept`) leave of it, and the share that goes through. In
+    /// the same light a `Lit` is.
+    pub fn lit_through(&self, albedo: Color<ColorSpace::Linear>, normal: Vec3, to_light: Vec3) -> Color<ColorSpace::Linear> {
+        let back = (-normal.dot(to_light)).clamp(0.0, 1.0)
+        albedo * .kept * (.through * back)
     }
 }
 
@@ -522,7 +624,7 @@ impl Medium {
 
 /// The single-scatter albedo of a medium that, scattered in many times, comes out the colour `c`
 /// (0 to 1): van de Hulst's, as it's usually inverted.
-fn albedo_of(c: f32) -> f32 {
+pub fn albedo_of(c: f32) -> f32 {
     let x = c.clamp(0.0, 1.0)
     let root = (9.59217 + 41.6808 * x + 17.7126 * x * x).sqrt()
     let k = 4.09712 + 4.20863 * x - root

@@ -103,6 +103,22 @@ mod fn direct_stage(gpu: &mut wgpu::Gpu) -> pipeline::Stage<realtime::Frame> {
     stage
 }
 
+/// Whether the model has anything that scatters light under its surface or lets it through, this frame.
+mod fn has_scattering(frame: &realtime::Frame) -> bool = subsurface::has_scattering(frame.model.at(0));
+
+/// What light going in under the surface of what scatters it does to the direct light: blurred over the surface, or traced through it.
+mod fn subsurface_stage(gpu: &mut wgpu::Gpu) -> pipeline::Stage<realtime::Frame> {
+    let mut stage: pipeline::Stage<realtime::Frame> = pipeline::Stage::new("subsurface")
+    stage.when(has_scattering)
+    let mut scattering: pipeline::Slot<realtime::Frame> = pipeline::Slot::new("scattering")
+    gpu.set_owner(string::from("pass: Diffusion"))
+    scattering.add(subsurface::Diffusion::new(gpu))
+    gpu.set_owner(string::from("pass: TracedSubsurface"))
+    scattering.add(subsurface::Traced::new(gpu))
+    stage.add(scattering)
+    stage
+}
+
 /// The light put together into the picture, with the air over it.
 mod fn composite_stage(gpu: &mut wgpu::Gpu) -> pipeline::Stage<realtime::Frame> {
     let mut stage: pipeline::Stage<realtime::Frame> = pipeline::Stage::new("composite")
