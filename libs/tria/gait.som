@@ -15,8 +15,17 @@
 /// How fast the pelvis goes to where the legs need it, as `1 - e^(-ease * seconds)` of the way each frame.
 @const SINK_EASE: f32 = 25.0
 
+/// How far through the rise or fall of a step it has gone, when it is `t` of the way through it: up early, so the foot clears the edge of what it steps up on, and down late.
+mod fn height_progress(t: f32, up: bool) -> f32 {
+    let s = if up { (t * 1.5).clamp(0.0, 1.0) } else { ((t - 0.3) / 0.7).clamp(0.0, 1.0) }
+    s * s * (3.0 - 2.0 * s)
+}
+
 /// How far a foot standing on the ground may be from where it rests under the hip, at a standstill, in metres: further, and it steps back under the body.
 @const SETTLE: f32 = 0.1
+
+/// The most the ground is let be above or below the plane at a foot's landing, in metres: what the capsule steps over.
+@const MOST_RISE: f32 = 0.45
 
 /// How long a step takes, at least and at most, in seconds.
 @const STEP_LEAST: f32 = 0.2
@@ -55,6 +64,8 @@ struct Stride {
     from: Vec3,
     through: f32,
     to: Vec3,
+    /// How high the ground is where it will land, over the plane the figure stands on (`Gait::set_ground`: something that can look at the ground says).
+    rise: f32,
 }
 
 /// One arm: the joint it swings from, which side of the body it is on (1 the figure's right, -1 its left), how far out from the middle of the body its shoulder is, how far from the shoulder its weight is, and how long it is (the hand's distance).
@@ -143,7 +154,7 @@ impl Gait {
             let k = places.get(knee)?
             let a = places.get(ankle)?
             length = (k.position - h.position).length + (a.position - k.position).length
-            steps.push(Stride { hip, knee, ankle, foot: a.position, knee_at: k.position, hip_at: h.position, length, side: 0.0, lock: a.position, swinging: false, from: a.position, through: 0.0, to: a.position })
+            steps.push(Stride { hip, knee, ankle, foot: a.position, knee_at: k.position, hip_at: h.position, length, side: 0.0, lock: a.position, swinging: false, from: a.position, through: 0.0, to: a.position, rise: 0.0 })
             hips.push(hip)
         }
         let pelvis = common_ancestor(skeleton, *hips.get(0)?, *hips.get(1)?)?
@@ -230,6 +241,27 @@ impl Gait {
         if right { self.loads[1] = kilos.max(0.0) } else { self.loads[0] = kilos.max(0.0) }
     }
 
+    /// Says how high the ground is, over the plane the figure stands on, where leg `i` (0 the left, 1 the right) will land: a step goes up or down to it as it goes. It is the landing point from `landing` that is looked at.
+    pub fn set_ground(&mut self, i: usize, rise: f32) {
+        let leg = self.steps.get_mut(i) else return
+        leg.rise = rise.clamp(-MOST_RISE, MOST_RISE)
+    }
+
+    /// Where leg `i` will land, in the world, if it is in a step (the figure being at `at`, its model's skeleton `skeleton`).
+    pub fn landing(&self, i: usize, at: Transform, skeleton: &anim::Skeleton) -> Vec3? {
+        let leg = self.steps.get(i)?
+        if !leg.swinging { return none }
+        (at * skeleton.origin).point(leg.to)
+    }
+
+    /// How high over the plane the figure stands on leg `i`'s foot is meant to be now: where it is locked, or how far up or down it has gone in its step. What foot placement takes the animation to expect of the ground.
+    pub fn expected(&self, i: usize) -> f32 {
+        let leg = self.steps.get(i) else return 0.0
+        let low = leg.from.y - leg.foot.y
+        if !leg.swinging { return leg.lock.y - leg.foot.y }
+        low + (leg.to.y - leg.from.y) * height_progress(leg.through, leg.to.y >= leg.from.y)
+    }
+
     /// Whether leg `i` (0 the left, 1 the right) is on the ground: locked there, and the figure is not in the air.
     pub fn on_ground(&self, i: usize) -> bool {
         let leg = self.steps.get(i) else return false
@@ -288,7 +320,11 @@ impl Gait {
             if leg.swinging {
                 let t = leg.through.clamp(0.0, 1.0)
                 let eased = t * t * (3.0 - 2.0 * t)
-                at_foot = leg.from + (leg.to - leg.from) * eased + up * (self.lift * (0.4 + 0.6 * self.moving) * (3.1415927 * t).sin()) + self.right * (leg.side * self.width * self.moving * (3.1415927 * t).sin())
+                // Across the ground as the step goes, up to the height of where it lands, early if that is up (to clear the edge) and late if it is down.
+                let travel = leg.to - leg.from
+                let across = travel - up * travel.dot(up)
+                let climbed = up * (travel.dot(up) * height_progress(t, travel.dot(up) >= 0.0))
+                at_foot = leg.from + across * eased + climbed + up * (self.lift * (0.4 + 0.6 * self.moving) * (3.1415927 * t).sin()) + self.right * (leg.side * self.width * self.moving * (3.1415927 * t).sin())
             }
             feet.push(at_foot)
             along.push((at_foot - leg.foot).dot(front))
@@ -420,7 +456,7 @@ impl Gait {
             leg.through += dt / step_time
             // Where it lands, now: where the leg rests when the body has gone as far as it will in the rest of the step, and as far ahead of that as a stride has it.
             let remaining = step_time * (1.0 - leg.through.min(1.0))
-            leg.to = leg.foot + front * (speed * remaining + half * moving) + self.right * (leg.side * self.width * moving)
+            leg.to = leg.foot + front * (speed * remaining + half * moving) + self.right * (leg.side * self.width * moving) + up * leg.rise
             if leg.through >= 1.0 {
                 leg.swinging = false
                 leg.lock = leg.to

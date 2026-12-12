@@ -30,6 +30,8 @@ pub struct Leg {
     /// Where the ankle is in the world as the animation has it, and how planted it is (1: on the ground, 0: lifted off it): this frame's.
     foot: Vec3,
     pub planted: f32,
+    /// How high over the plane the animation means the ground to be at this foot: 0 for a clip, which is made for flat ground; a gait that has looked ahead says (`Gait::expected`). What the animation lifts the foot over that is a foot off the ground.
+    pub expect: f32,
 }
 
 /// The legs of a figure, and how its feet are held to the ground.
@@ -65,7 +67,7 @@ impl FootPlacement {
             let ankle = skeleton.index_of(names[2])?
             let at = bind.get(ankle)?
             let rest = skeleton.origin.point(at.position).y
-            legs.push(Leg { hip, knee, ankle, rest, offset: 0.0, ground: vec3(0.0, 1.0, 0.0), foot: vec3(0.0, 0.0, 0.0), planted: 0.0 })
+            legs.push(Leg { hip, knee, ankle, rest, offset: 0.0, ground: vec3(0.0, 1.0, 0.0), foot: vec3(0.0, 0.0, 0.0), planted: 0.0, expect: 0.0 })
             hips.push(hip)
         }
         let pelvis = common_ancestor(skeleton, *hips.get(0)?, *hips.get(1)?)?
@@ -97,8 +99,8 @@ impl FootPlacement {
                 let ground = hit.point.y
                 let rest = leg.rest * at.scale
                 // How far the animation has the foot over where it is planted: a foot held to the ground goes with it, a swinging one only goes where it must not go through it.
-                planted = (1.0 - (foot.y - plane - rest) / self.lift).clamp(0.0, 1.0)
-                goal = (ground - plane) * planted
+                planted = (1.0 - (foot.y - plane - leg.expect - rest) / self.lift).clamp(0.0, 1.0)
+                goal = (ground - plane - leg.expect) * planted
                 goal = goal.max(ground + rest * 0.9 - foot.y)
                 normal = hit.normal
             }
@@ -170,6 +172,31 @@ impl Behaviour for FootPlacement {
         let sim = world.first<Simulation>() else return
         // The figure is lent out of the world while its feet are placed, for the ground to be asked of the simulation in it.
         let mut actor = world.take<Actor>(me) else return
+        // A gait that is walking the figure looks ahead: the ground where each foot in a step will land is asked of the simulation, and told to the gait for the next frame; and where it expects the ground to be at each foot, now, this takes the animation to mean.
+        let mut heights: List<(usize, f32)> = List::empty()
+        let mut expects: List<f32> = List::empty()
+        let gait = world.get<Gait>(me)
+        if gait {
+            let physics = world.get<Simulation>(sim)
+            if physics {
+                let at = actor.character.place
+                for i in 0..self.legs.len {
+                    expects.push(gait.expected(i))
+                    let land = gait.landing(i, at, &actor.character.skeleton) else continue
+                    let hit = physics.world.ground_ray(physics::Ray::new(vec3(land.x, at.position.y + self.look_up, land.z), vec3(0.0, -1.0, 0.0), self.look_up + self.look_down)) else continue
+                    heights.push((i, hit.point.y - at.position.y))
+                }
+            }
+        }
+        for i in 0..expects.len {
+            let leg = self.legs.get_mut(i) else continue
+            let value = expects.get(i) else continue
+            leg.expect = *value
+        }
+        if heights.len > 0 {
+            let gait = world.get_mut<Gait>(me)
+            if gait { for h in &heights { gait.set_ground(h[0], h[1]) } }
+        }
         if !actor.driven {
             let physics = world.get<Simulation>(sim)
             if physics {

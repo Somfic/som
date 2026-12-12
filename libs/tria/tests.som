@@ -2254,3 +2254,41 @@ fn the_pelvis_turns_with_the_steps_the_chest_turns_back_and_the_pelvis_goes_over
     assert(turned > 20 && opposite * 10 > turned * 8, "and the chest turns the other way: {opposite} of {turned}")
     assert(single > 60 && over * 10 > single * 8, "over the foot that is down: {over} of {single}")
 }
+
+@test
+fn a_gait_told_the_ground_is_higher_where_it_lands_steps_up_to_it_and_stands_there() {
+    let rig = walker_rig()
+    let mut gait = Gait::of(&rig, &walker_joints(), vec3(0.0, 0.0, 1.0)) else @fail("no gait")
+    let mut pose = rig.bind_pose()
+    let mut body = Transform::identity()
+    gait_frames(&mut gait, &rig, &mut pose, &mut body, 1.4, true, 90)
+    // The ground is 20 cm up from now on, wherever a foot lands.
+    for _ in 0..240 {
+        gait.set_ground(0, 0.2)
+        gait.set_ground(1, 0.2)
+        gait_frames(&mut gait, &rig, &mut pose, &mut body, 1.4, true, 1)
+    }
+    // Standing on it: the feet that are down are 20 cm over where they rest, and the gait says that is where the ground is meant to be.
+    let mut checked: u32 = 0
+    for _ in 0..120 {
+        gait.set_ground(0, 0.2)
+        gait.set_ground(1, 0.2)
+        gait_frames(&mut gait, &rig, &mut pose, &mut body, 1.4, true, 1)
+        for (i, name) in [(0, "foot.L"), (1, "foot.R")] {
+            if gait.swinging(i) { continue }
+            let y = at_joint(&rig, &pose, name).y
+            assert((y - 0.3).abs() < 0.02, "a foot that is down stands 20 cm up: {y}")
+            assert((gait.expected(i) - 0.2).abs() < 0.01, "and that is what is expected: {gait.expected(i)}")
+            checked += 1
+        }
+    }
+    assert(checked > 100, "feet were down: {checked}")
+}
+
+@test
+fn a_step_up_clears_the_edge_by_rising_early_and_one_down_goes_down_late() {
+    assert(height_progress(0.0, true) == 0.0 && height_progress(1.0, true) == 1.0, "the ends")
+    assert(height_progress(0.5, true) > 0.8, "up: most of the way by the middle of the step: {height_progress(0.5, true)}")
+    assert(height_progress(0.5, false) < 0.4, "down: not far by the middle: {height_progress(0.5, false)}")
+    assert(height_progress(1.0, false) == 1.0, "and all of it by the end")
+}
