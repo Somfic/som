@@ -1,12 +1,12 @@
 /// Sizes the images to the window, finds the sun.
-mod fn setup_stage() -> pipeline::Stage<realtime::Frame> {
+pub fn setup_stage() -> pipeline::Stage<realtime::Frame> {
     let mut stage: pipeline::Stage<realtime::Frame> = pipeline::Stage::new("setup")
     stage.add(Prepare {})
     stage
 }
 
 /// The shadow maps of the sun and of the lamps: what the lights' passes read, from where the lights are, not the camera.
-mod fn shadow_stage(gpu: &mut wgpu::Gpu) -> pipeline::Stage<realtime::Frame> {
+pub fn shadow_stage(gpu: &mut wgpu::Gpu) -> pipeline::Stage<realtime::Frame> {
     let mut stage: pipeline::Stage<realtime::Frame> = pipeline::Stage::new("shadows")
     let mut sun: pipeline::Slot<realtime::Frame> = pipeline::Slot::new("sun shadow")
     gpu.set_owner(string::from("pass: ShadowMap"))
@@ -24,7 +24,7 @@ mod fn shadow_stage(gpu: &mut wgpu::Gpu) -> pipeline::Stage<realtime::Frame> {
 }
 
 /// The depths of what is drawn, before the G-buffer pass shades it.
-mod fn prepass_stage(gpu: &mut wgpu::Gpu) -> pipeline::Stage<realtime::Frame> {
+pub fn prepass_stage(gpu: &mut wgpu::Gpu) -> pipeline::Stage<realtime::Frame> {
     let mut stage: pipeline::Stage<realtime::Frame> = pipeline::Stage::new("prepass")
     gpu.set_owner(string::from("pass: DepthPrepass"))
     stage.add(prepass::DepthPrepass::new(gpu))
@@ -32,7 +32,7 @@ mod fn prepass_stage(gpu: &mut wgpu::Gpu) -> pipeline::Stage<realtime::Frame> {
 }
 
 /// What each pixel sees: the model drawn into the G-buffer.
-mod fn surface_stage() -> pipeline::Stage<realtime::Frame> {
+pub fn surface_stage() -> pipeline::Stage<realtime::Frame> {
     let mut stage: pipeline::Stage<realtime::Frame> = pipeline::Stage::new("G-buffer")
     stage.add(surfaces::Raster::new())
     stage
@@ -165,7 +165,7 @@ mod fn post_stage(gpu: &mut wgpu::Gpu) -> pipeline::Stage<realtime::Frame> {
 mod fn is_inspecting(frame: &realtime::Frame) -> bool = frame.view == realtime::SHOW_OVERDRAW || frame.view == realtime::SHOW_LAYERS || frame.inspect.show_shadow_map || frame.inspect.show_probes || !frame.inspect.gizmos.is_empty;
 
 /// What is drawn to look at the renderer itself, not part of a picture: each only when asked for.
-mod fn inspect_stage(gpu: &mut wgpu::Gpu) -> pipeline::Stage<realtime::Frame> {
+pub fn inspect_stage(gpu: &mut wgpu::Gpu) -> pipeline::Stage<realtime::Frame> {
     let mut stage: pipeline::Stage<realtime::Frame> = pipeline::Stage::new("inspect")
     stage.when(is_inspecting)
     gpu.set_owner(string::from("pass: Overdraw"))
@@ -180,7 +180,7 @@ mod fn inspect_stage(gpu: &mut wgpu::Gpu) -> pipeline::Stage<realtime::Frame> {
 }
 
 /// What the window shows.
-mod fn present_stage() -> pipeline::Stage<realtime::Frame> {
+pub fn present_stage() -> pipeline::Stage<realtime::Frame> {
     let mut stage: pipeline::Stage<realtime::Frame> = pipeline::Stage::new("present")
     stage.add(present::Display {})
     stage

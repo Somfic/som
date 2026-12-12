@@ -6,7 +6,7 @@ fn mesh_of(name: string, material: usize) -> Mesh {
 
 fn made_of(meshes: List<Mesh>, materials: usize) -> Model {
     let mut all: List<Material> = List::empty()
-    for _ in 0..materials { all.push(Material { pbr: gltf::Material::new(), mask: none, bumps: none }) }
+    for _ in 0..materials { all.push(Material { pbr: gltf::Material::new(), mask: none, bumps: none, kind: KIND_DEFAULT }) }
     Model { meshes, materials: all, pictures: List::empty(), lamps: List::empty(), skeleton: none, clips: List::empty() }
 }
 
@@ -40,4 +40,20 @@ fn a_name_that_no_mesh_has_makes_nothing() {
     meshes.push(mesh_of(string::from("t_dante_jacket_d"), 0))
     let mut model = made_of(meshes, 1)
     assert_eq(model.give_skin(&string::from("head"), &Skin::human()), 0, "nothing made")
+}
+
+@test
+fn skin_is_the_kind_of_skin_and_a_kind_can_be_given_by_name() {
+    let mut meshes: List<Mesh> = List::empty()
+    meshes.push(mesh_of(string::from("t_dante_head_d"), 0))
+    meshes.push(mesh_of(string::from("t_dante_eye_demon_d"), 1))
+    meshes.push(mesh_of(string::from("t_dante_jacket_d"), 2))
+    let mut model = made_of(meshes, 3)
+    model.give_skin(&string::from("head"), &Skin::human())
+    assert_eq(model.give_kind(&string::from("eye"), KIND_EYES), 1, "one material of eyes")
+    let head = model.materials.get(0) else @fail("no head material")
+    let eyes = model.materials.get(1) else @fail("no eye material")
+    let jacket = model.materials.get(2) else @fail("no jacket material")
+    assert(head.kind == KIND_SKIN && eyes.kind == KIND_EYES && jacket.kind == KIND_DEFAULT, "each its kind: {head.kind}, {eyes.kind}, {jacket.kind}")
+    assert((KIND_EYES as usize) < KINDS && (KIND_METAL as usize) < KINDS, "the kinds fit a renderer's table")
 }

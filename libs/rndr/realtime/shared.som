@@ -3,6 +3,9 @@
 pub fn handle<T>(buffer: &gpu::Buffer<T>) -> gpu::Buffer<T> = gpu::Buffer { id: buffer.id, len: buffer.len };
 
 impl Frame {
+    /// The film curve the picture is shown through: the setting's, unless the picture is what a screen shows as it is (`Output::flat`).
+    pub fn shown_tonemap(&self) -> post::Tonemap = if self.output.flat { post::Tonemap::Off } else { self.settings.tonemap };
+
     /// How the lights' shadows are found this frame.
     pub fn shadow_mode(&self) -> u32 = settings_mode(self.settings)
 
@@ -140,7 +143,7 @@ impl post::Target for Frame {
     fn picture(&self) -> &gpu::Image<Vec4> = &self.output.picture
     fn finished(&self) -> &gpu::Image<Vec4> = &self.output.finished
     fn finished_mut(&mut self) -> &mut gpu::Image<Vec4> = &mut self.output.finished
-    fn exposure(&mut self) -> &mut post::Exposure = &mut self.output.exposure
+    fn exposure(&mut self) -> &mut post::Exposure = if self.output.flat { &mut self.output.fixed } else { &mut self.output.exposure }
     fn motion(&self) -> post::Motion {
         post::Motion {
             camera: self.camera,
@@ -152,7 +155,7 @@ impl post::Target for Frame {
         }
     }
     fn anti_aliasing(&self) -> post::AntiAliasing = self.settings.anti_aliasing
-    fn tonemap(&self) -> post::Tonemap = self.settings.tonemap
+    fn tonemap(&self) -> post::Tonemap = self.shown_tonemap()
     fn seconds(&self) -> f32 = self.seconds
     fn counter(&self) -> u32 = self.counter
 }

@@ -571,7 +571,9 @@ fn main() {
     let mut rt_frame = realtime::Frame::new(&mut gpu)
     let mut air = Atmosphere::new(&mut gpu)
     air.read_env()
-    let mut rt_passes = renderer::passes(&mut gpu)
+    // `SOM_STYLE=toon` starts in the toon renderer (`toon::passes`): flat bands and ink lines. The Graphics card on the F1 screen swaps them while it runs.
+    let style_text: string? = io::get_env("SOM_STYLE")
+    let mut renderers = Renderers::new(&mut gpu, if style_text == "toon" { TOON } else { REALISTIC })
     gpu.set_owner(string::from("interface"))
     let mut inspector = debug::Inspector::new(&mut gpu)
 
@@ -580,6 +582,7 @@ fn main() {
     // camera's flown for as long as the right button's held, as it was pressed in the viewport.
     let mut ui = cui::Ui::themed(&mut window, CuiThemeMode::Dark)
     let mut dev = Dev::new(&gpu)
+    dev.renderer = renderers.active
     dev.own_inspector()
     let mut cards = Cards { scene: true, camera: false, view: true, paths: true }
     dev.read_env()
@@ -923,8 +926,9 @@ fn main() {
             rt_frame.view = if controls.mode == LIGHT_INDIRECT { realtime::SHOW_INDIRECT } else if controls.mode == LIGHT_OCCLUSION { realtime::SHOW_OCCLUSION } else if controls.mode == OVERDRAW { realtime::SHOW_OVERDRAW } else if controls.mode == LAYERS { realtime::SHOW_LAYERS } else { realtime::SHOW_PICTURE }
             // Told again by the pass if it runs.
             viewer.width = 0
-            rt_passes.run_observed(&mut gpu, &mut rt_frame, dev.watched, &mut viewer)
-            rows = rt_passes.report(&mut gpu, &rt_frame)
+            if renderers.pick(&mut gpu, dev.renderer) { dev.watched = none }
+            renderers.passes().run_observed(&mut gpu, &mut rt_frame, dev.watched, &mut viewer)
+            rows = renderers.passes().report(&mut gpu, &rt_frame)
         } else if controls.mode == PATH_TRACING {
             passes.run(&mut gpu, &mut frame)
             // What the GPU has said of the frames just before: it takes a frame or so to say.

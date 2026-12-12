@@ -41,7 +41,7 @@ pub struct Game {
     pub status: string,
     /// Where `P` and the screen's menu save the picture.
     pub screenshot_file: string,
-    passes: pipeline::Pipeline<realtime::Frame>,
+    renderers: Renderers,
     viewer: debug::Viewer,
     viewer_image: usize,
     viewer_texture: u32,
@@ -55,6 +55,8 @@ pub struct Game {
     /// `SOM_SHOT=file.png`: a picture is saved after `SOM_FRAMES` frames (60) and the program ends, with the F1 screen hidden unless `SOM_UI=1`.
     shot: string?,
     shot_after: u32,
+    /// `SOM_SWAP=30`: the renderer is swapped (`Dev::renderer`) once, at that frame: to try the swap without the mouse.
+    swap_at: u32,
     frames: u32,
     /// What each phase of a frame took the CPU, in milliseconds, eased over the frames (`lap`): for the CPU panel.
     cpu: List<f32>,
@@ -74,11 +76,14 @@ impl Game {
     fn around(window: sdl::Window, cx: Context) -> Game {
         let mut window = window
         let mut cx = cx
-        let mut passes = renderer::passes(&mut cx.gpu)
+        // `SOM_STYLE=toon` starts in the toon renderer (`toon::passes`): flat bands and ink lines, in place of the physically based picture. The F1 screen's Graphics card swaps them while it runs.
+        let style: string? = io::get_env("SOM_STYLE")
+        let renderers = Renderers::new(&mut cx.gpu, if style == "toon" { TOON } else { REALISTIC })
         // What the interface makes is its own, in what the memory panel says.
         cx.gpu.set_owner(string::from("interface"))
         let mut ui = cui::Ui::themed(&mut window, CuiThemeMode::Dark)
         let mut dev = Dev::new(&cx.gpu)
+        dev.renderer = renderers.active
         dev.with_scene()
         dev.read_env()
         compact(&mut ui)
@@ -94,6 +99,12 @@ impl Game {
             let n: u32? = u32::parse(frames_text)
             if n { shot_after = n }
         }
+        let mut swap_at: u32 = 0
+        let swap_text: string? = io::get_env("SOM_SWAP")
+        if swap_text {
+            let n: u32? = u32::parse(swap_text)
+            if n { swap_at = n }
+        }
         // What the program makes from here on is its own again.
         cx.gpu.set_owner(string::from("program"))
         let mut cpu: List<f32> = List::empty()
@@ -108,7 +119,7 @@ impl Game {
             ui,
             status: string::from(""),
             screenshot_file: string::from("screenshot.png"),
-            passes,
+            renderers,
             viewer,
             viewer_image,
             viewer_texture,
@@ -118,6 +129,7 @@ impl Game {
             grabbed: false,
             shot,
             shot_after,
+            swap_at,
             frames: 0,
             cpu,
         }
@@ -282,9 +294,13 @@ impl Game {
         t = self.lap(6, t)
         // Told again by the pass looked at, if it runs.
         self.viewer.width = 0
-        self.passes.run_observed(&mut self.cx.gpu, &mut self.cx.frame, self.dev.watched, &mut self.viewer)
+        if self.swap_at > 0 && self.frames == self.swap_at { self.dev.renderer = if self.dev.renderer == TOON { REALISTIC } else { TOON } }
+        // The renderer the F1 screen says draws; a pass looked at was of the one before.
+        let wanted = self.dev.renderer
+        if self.renderers.pick(&mut self.cx.gpu, wanted) { self.dev.watched = none }
+        self.renderers.passes().run_observed(&mut self.cx.gpu, &mut self.cx.frame, self.dev.watched, &mut self.viewer)
         t = self.lap(7, t)
-        let rows = self.passes.report(&mut self.cx.gpu, &self.cx.frame)
+        let rows = self.renderers.passes().report(&mut self.cx.gpu, &self.cx.frame)
         let memory = self.cx.gpu.memory()
         t = self.lap(8, t)
 
