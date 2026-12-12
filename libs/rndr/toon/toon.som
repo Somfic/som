@@ -9,7 +9,7 @@
 //!
 //! ```
 //! use rndr::toon
-//! let mut passes = toon::passes(&mut gpu, toon::Style::default())
+//! let mut passes = toon::passes(&mut gpu, toon::Style::default(), &toon::default_looks())
 //! // then as with `renderer::passes`: `passes.run(&mut gpu, &mut frame)` each frame.
 //! ```
 
@@ -20,7 +20,7 @@ use rndr::post
 use rndr::realtime
 use rndr::realtime::renderer
 
-/// How a toon picture looks.
+/// How a toon picture looks as a whole: what is the same for everything in it.
 @Copy
 pub struct Style {
     /// How many bands the light is in: 2 is lit and in shade, more are steps between.
@@ -28,44 +28,51 @@ pub struct Style {
     /// Where on the cosine of the angle to the light the first band ends (0 to 1), and how soft the steps are, on the same scale: 0 for a hard edge.
     pub threshold: f32,
     pub softness: f32,
-    /// What a colour is multiplied by where it is in shade: a cool tint is what a painted shadow has.
-    pub shade: Vec3,
-    /// How much of a blob of highlight there is, as a share of the light, and how much of a rim light round the edge facing away from the eye.
-    pub highlight: f32,
-    pub rim: f32,
     /// How much of the surface's bumps (its normal map) the bands see, 0 to 1: a painted shadow doesn't follow every grain of a floor, so little.
     pub bump: f32,
-    /// The ink: its colour, how many pixels wide, and how much a surface must be in front of another (a share of how far it is) and how sharp a crease must be (1 less the cosine of the angle between the normals) to have a line.
-    pub line: Vec3,
-    pub line_width: f32,
+    /// How much a surface must be in front of another (a share of how far it is) and how sharp a crease must be (1 less the cosine of the angle between the normals) to have a line.
     pub depth_edge: f32,
     pub crease: f32,
 }
 
 impl Style {
-    /// Two bands with a soft edge, a cool shade, a small highlight and a thin dark line.
-    pub fn default() -> Style = Style {
-        bands: 2,
-        threshold: 0.35,
-        softness: 0.03,
-        shade: vec3(0.55, 0.55, 0.72),
-        highlight: 0.35,
-        rim: 0.2,
-        bump: 0.2,
-        line: vec3(0.04, 0.03, 0.05),
-        line_width: 1.0,
-        depth_edge: 0.02,
-        crease: 0.35,
-    };
+    /// Two bands with a soft edge, and lines at what stands in front of something and at sharp creases.
+    pub fn default() -> Style = Style { bands: 2, threshold: 0.35, softness: 0.03, bump: 0.2, depth_edge: 0.02, crease: 0.35 };
+}
+
+/// How one kind of material looks (`model::KIND_SKIN` and the others; `Style` is what the picture shares): the colour its shade is of (a tint on its colour, which a painted shadow has), how much of a blob of highlight it has and of a rim
+/// of light where it turns from the eye (each a share of a full one: skin has no highlight), and its ink line: its colour and how many pixels wide (0 for none: eyes are drawn without). The line of a surface in front of another is
+/// the one in front's.
+@Copy
+pub struct Look {
+    pub shade: Vec3,
+    pub highlight: f32,
+    pub rim: f32,
+    pub line: Vec3,
+    pub line_width: f32,
+}
+
+/// The looks of the kinds of material, by their numbers (`model::KINDS` of them): what isn't said, skin (warm red shadows, no highlight, a brown line), hair, cloth, metal (a hard highlight), and eyes (no line, no shade).
+pub fn default_looks() -> List<Look> {
+    let ink = vec3(0.04, 0.03, 0.05)
+    let mut looks: List<Look> = List::empty()
+    looks.push(Look { shade: vec3(0.55, 0.55, 0.72), highlight: 0.35, rim: 0.2, line: ink, line_width: 1.0 })
+    looks.push(Look { shade: vec3(0.78, 0.55, 0.58), highlight: 0.0, rim: 0.15, line: vec3(0.22, 0.08, 0.07), line_width: 1.0 })
+    looks.push(Look { shade: vec3(0.45, 0.45, 0.65), highlight: 0.6, rim: 0.3, line: vec3(0.03, 0.03, 0.06), line_width: 1.0 })
+    looks.push(Look { shade: vec3(0.5, 0.5, 0.68), highlight: 0.15, rim: 0.2, line: ink, line_width: 1.0 })
+    looks.push(Look { shade: vec3(0.35, 0.38, 0.5), highlight: 0.9, rim: 0.3, line: vec3(0.03, 0.03, 0.05), line_width: 1.0 })
+    looks.push(Look { shade: vec3(0.92, 0.92, 0.97), highlight: 0.8, rim: 0.0, line: vec3(0.0, 0.0, 0.0), line_width: 0.0 })
+    while looks.len < model::KINDS { looks.push(Look { shade: vec3(0.55, 0.55, 0.72), highlight: 0.35, rim: 0.2, line: ink, line_width: 1.0 }) }
+    looks
 }
 
 /// The lighting and the lines.
-mod fn shade_stage(gpu: &mut wgpu::Gpu, style: Style) -> pipeline::Stage<realtime::Frame> {
+mod fn shade_stage(gpu: &mut wgpu::Gpu, style: Style, looks: &List<Look>) -> pipeline::Stage<realtime::Frame> {
     let mut stage: pipeline::Stage<realtime::Frame> = pipeline::Stage::new("toon")
     gpu.set_owner(string::from("pass: ToonShade"))
-    stage.add(Shade::new(gpu, style))
+    stage.add(Shade::new(gpu, style, looks))
     gpu.set_owner(string::from("pass: ToonOutline"))
-    stage.add(Outline::new(style))
+    stage.add(Outline::new(gpu, style, looks))
     stage
 }
 
@@ -84,13 +91,13 @@ mod fn post_stage(gpu: &mut wgpu::Gpu) -> pipeline::Stage<realtime::Frame> {
 }
 
 /// The stages of a toon frame, in order: the real-time renderer's setup, prepass, G-buffer and shadows, then the lighting and the lines, the antialiasing, and what shows the picture.
-pub fn passes(gpu: &mut wgpu::Gpu, style: Style) -> pipeline::Pipeline<realtime::Frame> {
+pub fn passes(gpu: &mut wgpu::Gpu, style: Style, looks: &List<Look>) -> pipeline::Pipeline<realtime::Frame> {
     let mut passes: pipeline::Pipeline<realtime::Frame> = pipeline::Pipeline::new()
     passes.add(renderer::setup_stage())
     passes.add(renderer::prepass_stage(gpu))
     passes.add(renderer::surface_stage())
     passes.add(renderer::shadow_stage(gpu))
-    passes.add(shade_stage(gpu, style))
+    passes.add(shade_stage(gpu, style, looks))
     passes.add(post_stage(gpu))
     passes.add(renderer::inspect_stage(gpu))
     passes.add(renderer::present_stage())

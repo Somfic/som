@@ -348,6 +348,8 @@ pub struct Material {
     /// `Model::triangle_uvs`.
     pub layer: u32,
     pub first: u32,
+    /// What kind of thing it is (`model::KIND_SKIN` and the others), which a renderer can draw differently.
+    pub kind: u32,
 }
 
 impl Copy for Material {}
@@ -477,7 +479,7 @@ impl Skin {
 impl Material {
     /// Matte, and of the colour `albedo`.
     mod fn matte(albedo: Color<ColorSpace::Linear>) -> Material {
-        Material { params: pbr::Params::plain(albedo, 0.0, 1.0), emissive: linear(0.0, 0.0, 0.0), coverage: 1.0, layer: 0, first: 0 }
+        Material { params: pbr::Params::plain(albedo, 0.0, 1.0), emissive: linear(0.0, 0.0, 0.0), coverage: 1.0, layer: 0, first: 0, kind: 0 }
     }
 }
 
@@ -1175,7 +1177,7 @@ mod fn looks_of(gpu: &mut wgpu::Gpu, read: &model::Model) -> List<Look> {
         looks.push(Look {
             name: Share::share(&material.name),
             skin,
-            hit: Material { params, emissive, coverage, layer: 0, first: 0 },
+            hit: Material { params, emissive, coverage, layer: 0, first: 0, kind: made.kind },
         })
     }
     looks.push(Look { name: string::from(""), skin: Skin::plain(white), hit: Material::matte(linear(1.0, 1.0, 1.0)) })

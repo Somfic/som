@@ -46,7 +46,7 @@ impl Renderers {
         let next = if wanted == TOON { TOON } else { REALISTIC }
         if next == self.active { return false }
         if next == TOON && !self.toon_made {
-            self.toon = toon::passes(gpu, toon::Style::default())
+            self.toon = toon::passes(gpu, toon::Style::default(), &toon::default_looks())
             self.toon_made = true
             // What the passes made is theirs in the memory panel, and what is made after is the program's.
             gpu.set_owner(string::from("app"))

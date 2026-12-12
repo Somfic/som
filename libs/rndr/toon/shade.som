@@ -30,7 +30,7 @@ mod fn ramp(x: f32, bands: i32, threshold: f32, softness: f32) -> f32 {
 
 /// The colour of the pixel `p` of the picture `across` by `down`, which `g` is what the G-buffer has of: the sky where there is nothing, otherwise the surface's colour in the band the lights put it in, with a
 /// blob of highlight and a rim.
-fn toon_light(g: gbuffer::Surface, p: Vec2i, camera: gpu::Camera, across: f32, down: f32, materials: &gpu::Buffer<scene::Material>, lights: &gpu::Buffer<realtime::Caster>, lighting: &direct::Lighting, sky: &scene::Sky, style: Style) -> Vec4 {
+fn toon_light(g: gbuffer::Surface, p: Vec2i, camera: gpu::Camera, across: f32, down: f32, materials: &gpu::Buffer<scene::Material>, looks: &gpu::Buffer<Look>, lights: &gpu::Buffer<realtime::Caster>, lighting: &direct::Lighting, sky: &scene::Sky, style: Style) -> Vec4 {
     if g.part == 0 {
         let looking = camera.pixel_direction(p.x as f32, p.y as f32, across, down)
         let light = sky.cube.sample_lod(looking, 0.0) as Vec4
@@ -48,7 +48,10 @@ fn toon_light(g: gbuffer::Surface, p: Vec2i, camera: gpu::Camera, across: f32, d
     // The way it faces to the bands: the surface's own, with as much of its bumps as the style says.
     let band = (flat + (n - flat) * style.bump).normalized
     // The colour of what it is made of, as the real-time renderer has it: a solid that scatters light is the colour it scatters to.
-    let colour = g.params(materials.clamped((g.part - 1) as usize).params).diffused().albedo
+    let material = materials.clamped((g.part - 1) as usize)
+    // What kind of thing it is says how it is drawn: its shade, its highlight, its rim.
+    let look = looks.clamped(material.kind as usize)
+    let colour = g.params(material.params).diffused().albedo
     let albedo = vec3(colour.r, colour.g, colour.b)
     // How strong the sun is: the other lights are as strong as they are against it, never more than all.
     let reference = lights.clamped(lighting.sun as usize).light.intensity.max(0.001)
@@ -79,12 +82,12 @@ fn toon_light(g: gbuffer::Surface, p: Vec2i, camera: gpu::Camera, across: f32, d
     let lit_share = level.min(1.0)
     let lit_tint = if level > 0.0001 { tint / level } else { vec3(1.0, 1.0, 1.0) }
     let lit = vec3(albedo.x * lit_tint.x, albedo.y * lit_tint.y, albedo.z * lit_tint.z)
-    let shade = vec3(albedo.x * style.shade.x, albedo.y * style.shade.y, albedo.z * style.shade.z)
+    let shade = vec3(albedo.x * look.shade.x, albedo.y * look.shade.y, albedo.z * look.shade.z)
     let mut result = shade + (lit - shade) * lit_share
     // A highlight on a surface that is smooth, in the light's colour; a rim where the surface turns away from the eye, on the lit side.
-    result = result + lit_tint * (style.highlight * blob.min(1.0) * (1.0 - rough))
+    result = result + lit_tint * (look.highlight * blob.min(1.0) * (1.0 - rough))
     let rim = smooth(0.55, 0.65, 1.0 - band.dot(to_eye).max(0.0)) * lit_share
-    result = result + lit * (style.rim * rim)
+    result = result + lit * (look.rim * rim)
     let glow = g.glow()
     vec4(result.x + glow.r, result.y + glow.g, result.z + glow.b, 1.0)
 }
@@ -93,11 +96,12 @@ fn toon_light(g: gbuffer::Surface, p: Vec2i, camera: gpu::Camera, across: f32, d
 pub struct Shade {
     kernel: wgpu::Kernel<Vec4>,
     held: direct::LightHeld,
+    looks: gpu::Buffer<Look>,
     style: Style,
 }
 
 impl Shade {
-    pub fn new(gpu: &mut wgpu::Gpu, style: Style) -> Shade = Shade { kernel: wgpu::Kernel::empty(), held: direct::LightHeld { materials: gpu.buffer(1), lights: gpu.buffer(1) }, style };
+    pub fn new(gpu: &mut wgpu::Gpu, style: Style, looks: &List<Look>) -> Shade = Shade { kernel: wgpu::Kernel::empty(), held: direct::LightHeld { materials: gpu.buffer(1), lights: gpu.buffer(1) }, looks: gpu.upload(looks.as_slice()), style };
 }
 
 impl pipeline::Pass<realtime::Frame> for Shade {
@@ -115,9 +119,10 @@ impl pipeline::Pass<realtime::Frame> for Shade {
         let sky = frame.sky
         let style = self.style
         let held = &self.held
+        let looks = &self.looks
         let across = frame.output.direct.width as f32
         let down = frame.output.direct.height as f32
-        self.kernel.fill(gpu, &mut frame.output.direct, (p) => toon_light(surfaces.get(p), p, camera, across, down, &held.materials, &held.lights, &lighting, &sky, style))
+        self.kernel.fill(gpu, &mut frame.output.direct, (p) => toon_light(surfaces.get(p), p, camera, across, down, &held.materials, &*looks, &held.lights, &lighting, &sky, style))
     }
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.kernel.time_ms(gpu)
 }

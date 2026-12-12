@@ -17,6 +17,16 @@ ran; toon changes the shape of the pipeline (no light that adds up from the ligh
 
 The whole of a scene is drawn this way, not figures alone: the floor, the walls and the sky are lit by the same bands.
 
+## Looks by kind of material
+
+A material has a **kind** (`model::Material::kind`, which `scene::Material` carries to the renderer): `KIND_DEFAULT`, `KIND_SKIN`, `KIND_HAIR`, `KIND_CLOTH`, `KIND_METAL`, `KIND_EYES`, `model::KINDS` in all. A program says it by mesh name
+(`Model::give_kind(mesh, kind)`; `give_skin` makes skin, and `tria::give_skin` does Dante's skin, eyes and clothes). The kind travels with the materials in `Frame::materials`, which a character's meshes are in, so it works for figures as
+for the level. The scene layer only carries a number: what it means is each renderer's.
+
+The toon renderer has a `Look` for each kind (`toon::default_looks()`, given to `toon::passes`, on the GPU in a buffer): the colour its **shade** is of (skin's is warm and red, a cloth's cool), how much **highlight** and **rim** it has (skin none, metal
+a hard one), and its **line**: colour (skin's is brown, not black) and width in pixels (0 for none: eyes). `Style` is what is the same over the whole picture (the bands, the edges' sensitivity). A line is its owner's: the ink round a figure against the
+floor is the figure's and not the floor's, though it is drawn on the floor.
+
 ## Choosing it, and swapping while it runs
 
 `tria::Renderers` holds the pipelines: the real-time renderer's, made when the program starts, and the toon one, made the first time it is picked (a pipeline that is never used costs nothing). The F1 screen's Graphics card has a
@@ -40,8 +50,8 @@ A toon picture is what a screen shows, so there is no exposure that follows how 
 
 ## Not done yet
 
-- **Styles per material.** `Style` is one for the whole picture. What each material wants (its ramp, a shadow tint, a line colour and width, a rim, whether it has a highlight: skin has none, hair a ring) is a table by part, built like
-  `Frame::materials` is, with a figure's parts counting on from `Frame::character_bases`; filled by mesh name, as `give_skin` is. Anime's own things (a face's shadow-threshold map, hair highlights, the eyes in layers) are that table's.
+- **Anime's own things**: a face's shadow-threshold map, hair highlights (a ring), the eyes in layers. These are per pixel, so they are pictures a material has, not a kind; the kinds (above) are what is the same over a whole material.
+- **A kind by picture.** Dante's hair is in the head's mesh with his face, so they share a kind, and so a look; a map of which kind each pixel is would tell them apart.
 - **The style in the inspector.** `Style` is given to `passes` and the passes keep it. Settings belong in `Frame` (or in the toon frame) where the F1 screen can change them.
 - **Lines by an inverted hull** (a second draw of each mesh, scaled out along its normals, back faces only) for lines of a width that follows the surface; the screen-space lines are the cheap choice and have none.
 - **Bloom, a colour grade, a halftone or hatching**: in `post`, so any renderer has them.
