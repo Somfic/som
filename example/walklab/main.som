@@ -365,26 +365,26 @@ fn row(name: string, ours: f32, low: f32, high: f32, unit: string) -> string {
     "  {name}: {ours} {unit} (normal {low} to {high}) {verdict}"
 }
 
-/// A walk's measurements against the references, as lines.
+/// A walk's measurements against what real people measure (docs/walk-reference: 13 clips of the CMU motion capture at 1.0 to 1.3 m/s, with this lab's definitions; speed, cadence, stride and the stance shares are the literature's), as lines.
 fn against_normal(c: &Cycle) -> string {
     let mut out = string::from("")
     out = "{out}\n{row(string::from("walking speed"), c.speed, 1.2, 1.5, string::from("m/s"))}"
     out = "{out}\n{row(string::from("cadence"), c.cadence, 100.0, 118.0, string::from("steps/min"))}"
     out = "{out}\n{row(string::from("stride length"), c.stride, 1.3, 1.75, string::from("m"))}"
-    out = "{out}\n{row(string::from("step length"), c.step, 0.65, 0.85, string::from("m"))}"
-    out = "{out}\n{row(string::from("step width"), c.width, 0.07, 0.13, string::from("m"))}"
+    out = "{out}\n{row(string::from("step length"), c.step, 0.59, 0.72, string::from("m"))}"
+    out = "{out}\n{row(string::from("step width"), c.width, 0.09, 0.13, string::from("m"))}"
     out = "{out}\n{row(string::from("share of the cycle on the ground (stance)"), c.stance, 0.58, 0.64, string::from(""))}"
     out = "{out}\n{row(string::from("share of the cycle on both feet"), c.double, 0.17, 0.26, string::from(""))}"
-    out = "{out}\n{row(string::from("knee bend, peak in the swing"), c.knee_swing, 55.0, 70.0, string::from("deg"))}"
+    out = "{out}\n{row(string::from("knee bend, peak in the swing"), c.knee_swing, 69.0, 81.0, string::from("deg"))}"
     out = "{out}\n{row(string::from("knee bend, peak standing (at push-off; loading flexion is not modelled)"), c.knee_stance, 30.0, 45.0, string::from("deg"))}"
-    out = "{out}\n{row(string::from("hip flexion, peak"), c.hip_flex, 25.0, 35.0, string::from("deg"))}"
+    out = "{out}\n{row(string::from("hip flexion, peak"), c.hip_flex, 31.0, 40.0, string::from("deg"))}"
     out = "{out}\n{row(string::from("hip extension, peak"), c.hip_ext, 5.0, 15.0, string::from("deg"))}"
-    out = "{out}\n{row(string::from("pelvis turn, range (from memory)"), c.pelvis_turn, 6.0, 12.0, string::from("deg"))}"
-    out = "{out}\n{row(string::from("shoulders turn (against the pelvis), range (from memory)"), c.chest_turn, 5.0, 12.0, string::from("deg"))}"
-    out = "{out}\n{row(string::from("pelvis tilt side to side, range (from memory)"), c.pelvis_tilt, 4.0, 9.0, string::from("deg"))}"
-    out = "{out}\n{row(string::from("pelvis rise and fall, range"), c.rise, 0.03, 0.06, string::from("m"))}"
-    out = "{out}\n{row(string::from("pelvis sideways, range"), c.sway, 0.03, 0.07, string::from("m"))}"
-    out = "{out}\n{row(string::from("arm swing at the shoulder, range (from memory)"), c.arm, 20.0, 45.0, string::from("deg"))}"
+    out = "{out}\n{row(string::from("pelvis turn, range"), c.pelvis_turn, 8.0, 15.0, string::from("deg"))}"
+    out = "{out}\n{row(string::from("shoulders turn (against the pelvis), range"), c.chest_turn, 8.0, 15.0, string::from("deg"))}"
+    out = "{out}\n{row(string::from("pelvis tilt side to side, range"), c.pelvis_tilt, 11.0, 15.0, string::from("deg"))}"
+    out = "{out}\n{row(string::from("pelvis rise and fall, range"), c.rise, 0.033, 0.046, string::from("m"))}"
+    out = "{out}\n{row(string::from("pelvis sideways, range"), c.sway, 0.044, 0.096, string::from("m"))}"
+    out = "{out}\n{row(string::from("arm swing at the shoulder, range"), c.arm, 21.0, 36.0, string::from("deg"))}"
     out
 }
 
@@ -677,6 +677,7 @@ fn lab_head() {
         let h = head_of(&setup) else return
         text = "{text}\nkeys at {speed} m/s, physical {physical}: head range up {h.rise} m, sideways {h.sway} m, along {h.surge} m (about the steady walk); acceleration rms along/up/sideways {h.accel[0]} {h.accel[1]} {h.accel[2]} m/s2 (pelvis {h.pelvis_accel[0]} {h.pelvis_accel[1]} {h.pelvis_accel[2]}), peak {h.peak} m/s2; jitter (off the mean of five frames) {h.jitter * 1000.0} mm"
     }
+    io::println("people (CMU mocap, 1.0 to 1.3 m/s, docs/walk-reference): head range sideways 0.045 to 0.10 m (usually 0.055 to 0.065), over the pelvis sideways 0.005 to 0.02 m; acceleration rms along 3 to 6, up 3 to 7, sideways 1.7 to 4 m/s2; jitter 0.7 to 1.3 mm")
     io::println("head:{text}")
 }
 
@@ -825,7 +826,7 @@ fn lab_arms() {
         quick.hands = hands
         quick.frames = 600
         let h = head_of(&quick) else return
-        text = "{text}\narms {arms}, hands {hands}: arm swing {c.arm} deg at 1.3 m/s (normal 20 to 45; pure gait about 39); at 1.8 the head's acceleration rms {h.accel[0]} {h.accel[1]} {h.accel[2]}, peak {h.peak}"
+        text = "{text}\narms {arms}, hands {hands}: arm swing {c.arm} deg at 1.3 m/s (people 21 to 36; the gait alone 39); at 1.8 the head's acceleration rms {h.accel[0]} {h.accel[1]} {h.accel[2]}, peak {h.peak}"
     }
     io::println("arms:{text}")
 }

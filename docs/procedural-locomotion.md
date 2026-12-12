@@ -298,3 +298,7 @@ What is left is the trunk's own swinging (the head goes 20 cm sideways at `physi
 - Strafing and backwards walking: the landing is predicted along the model's front; a sideways walk needs the body's
   velocity direction, which `Player` has and `Gait` doesn't yet get.
 - Stairs and slopes: the landing height is the capsule's plane until step 3.
+
+## Real-life references (2026-12-12)
+
+The "normal" ranges the lab used until now were partly from memory, and some were wrong (the pelvis tilt of a real walk is 11 to 15 degrees, not 4 to 9; the knee's swing bend 69 to 81, not 55 to 70). `docs/walk-reference/` has a script that measures real motion capture (22 straight walks of the CMU database) with the lab's own definitions, the table of what people measure, and the caveats; `example/walklab`'s `walk` and `head` tables now print people's ranges. Dante at 1.3 m/s against them: step length, width, hip flexion, the shoulders' turn, the arms' swing, the head's sideways range (0.053 m) and acceleration are in range or near (along the way 7.4 against 3 to 6, jitter 1.7 mm against 0.7 to 1.3); the knee's swing bend is 54 degrees against 69 to 81, the pelvis turns 4 degrees against 8 to 15 and tilts 8 against 11 to 15, the pelvis rises 5.3 cm against 3.3 to 4.6 and goes sideways 3.4 cm against 4.4 to 9.6. At the level's 1.8 m/s, faster than any of the clips but the fastest few, the head still goes 10 cm sideways against 5 to 8.
