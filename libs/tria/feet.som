@@ -135,7 +135,7 @@ impl FootPlacement {
 }
 
 /// The joint nearest the root that both `a` and `b` hang from (or are): where two legs meet.
-fn common_ancestor(skeleton: &anim::Skeleton, a: usize, b: usize) -> usize? {
+mod fn common_ancestor(skeleton: &anim::Skeleton, a: usize, b: usize) -> usize? {
     let mut above: List<usize> = List::empty()
     let mut at = a as i32
     while at >= 0 {

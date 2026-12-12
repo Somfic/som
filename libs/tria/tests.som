@@ -1579,3 +1579,143 @@ fn a_planted_foot_is_tilted_to_the_slope_it_stands_on() {
     let normal = vec3(-slope.sin(), slope.cos(), 0.0)
     assert(up.dot(normal) > 0.995, "the sole on the slope: {up.x} {up.y} {up.z}")
 }
+
+// A procedural gait on a rig of legs and arms, facing +z.
+
+/// The leg rig with a spine and two arms let out to the sides, as a model is made: a shoulder 20 cm and an elbow 30 cm from it, a hand 30 more.
+fn walker_rig() -> anim::Skeleton {
+    let mut n: List<string> = List::empty()
+    for name in ["hips", "thigh.L", "shin.L", "foot.L", "thigh.R", "shin.R", "foot.R", "spine", "upper.L", "fore.L", "hand.L", "upper.R", "fore.R", "hand.R"] { n.push(string::from(name)) }
+    let mut parents: List<i32> = List::empty()
+    for p in [-1, 0, 1, 2, 0, 4, 5, 0, 7, 8, 9, 7, 11, 12] { parents.push(p) }
+    let mut bind: List<Transform> = List::empty()
+    for at in [vec3(0.0, 1.0, 0.0), vec3(-0.1, 0.0, 0.0), vec3(0.0, -0.5, 0.05), vec3(0.0, -0.4, -0.05), vec3(0.1, 0.0, 0.0), vec3(0.0, -0.5, 0.05), vec3(0.0, -0.4, -0.05),
+        vec3(0.0, 0.4, 0.0), vec3(-0.2, 0.2, 0.0), vec3(-0.3, 0.0, 0.0), vec3(-0.3, 0.0, 0.0), vec3(0.2, 0.2, 0.0), vec3(0.3, 0.0, 0.0), vec3(0.3, 0.0, 0.0)] { bind.push(Transform::at(at)) }
+    anim::Skeleton::from_locals(n, parents, bind)
+}
+
+fn walker_joints() -> human::Joints {
+    let mut j = leg_joints()
+    j.left_shoulder = string::from("upper.L")
+    j.left_elbow = string::from("fore.L")
+    j.right_shoulder = string::from("upper.R")
+    j.right_elbow = string::from("fore.R")
+    j
+}
+
+/// `frames` frames of 1/60 second of the gait going at `speed` along the ground, on it or in the air.
+fn gait_frames(gait: &mut Gait, rig: &anim::Skeleton, pose: &mut anim::Pose, speed: f32, on_floor: bool, frames: u32) {
+    for _ in 0..frames { gait.place(rig, pose, speed, on_floor, 1.0 / 60.0) }
+}
+
+@test
+fn a_figure_at_rest_has_its_feet_where_it_was_made_and_its_arms_let_down() {
+    let rig = walker_rig()
+    let mut gait = Gait::of(&rig, &walker_joints(), vec3(0.0, 0.0, 1.0)) else @fail("no gait")
+    let mut pose = rig.bind_pose()
+    gait_frames(&mut gait, &rig, &mut pose, 0.0, true, 30)
+    assert(close(at_joint(&rig, &pose, string::from("foot.L")).y, 0.1) && close(at_joint(&rig, &pose, string::from("foot.R")).y, 0.1), "feet on the floor")
+    assert(close(at_joint(&rig, &pose, string::from("hips")).y, 1.0), "the hips where they were")
+    // The elbow is below the shoulder now, not out beside it as the model was made.
+    let shoulder = at_joint(&rig, &pose, string::from("upper.L"))
+    let elbow = at_joint(&rig, &pose, string::from("fore.L"))
+    assert(elbow.y < shoulder.y - 0.25, "the arm hangs: {shoulder.y} {elbow.y}")
+    assert(gait.phase == 0.0, "no step was taken")
+}
+
+@test
+fn the_cycle_goes_on_by_how_far_the_figure_goes_and_not_by_how_long() {
+    let rig = walker_rig()
+    let mut quick = Gait::of(&rig, &walker_joints(), vec3(0.0, 0.0, 1.0)) else @fail("no gait")
+    let mut slow = Gait::of(&rig, &walker_joints(), vec3(0.0, 0.0, 1.0)) else @fail("no gait")
+    let mut a = rig.bind_pose()
+    let mut b = rig.bind_pose()
+    // 1.4 metres a second for a second, and 0.7 for two: the same distance.
+    gait_frames(&mut quick, &rig, &mut a, 1.4, true, 60)
+    gait_frames(&mut slow, &rig, &mut b, 0.7, true, 120)
+    assert((quick.phase - slow.phase).abs() < 0.001, "the same step: {quick.phase} {slow.phase}")
+    assert(quick.phase > 0.05, "it went on: {quick.phase}")
+    // In the air it is not stepping.
+    let before = quick.phase
+    gait_frames(&mut quick, &rig, &mut a, 1.4, false, 30)
+    assert(quick.phase == before, "no steps in the air")
+}
+
+@test
+fn the_two_legs_go_half_a_cycle_apart_and_a_foot_on_the_ground_goes_back_as_the_body_goes_forward() {
+    let rig = walker_rig()
+    let mut gait = Gait::of(&rig, &walker_joints(), vec3(0.0, 0.0, 1.0)) else @fail("no gait")
+    let mut pose = rig.bind_pose()
+    // A full walk, settled in.
+    gait_frames(&mut gait, &rig, &mut pose, 1.4, true, 90)
+    let rest = at_joint(&walker_rig(), &walker_rig().bind_pose(), string::from("foot.L")).z
+    let mut stance_checked = false
+    let mut apart = 0
+    for _ in 0..150 {
+        let before = at_joint(&rig, &pose, string::from("foot.L")).z
+        let phase = gait.phase
+        gait_frames(&mut gait, &rig, &mut pose, 1.4, true, 1)
+        let left = at_joint(&rig, &pose, string::from("foot.L")).z - rest
+        let right = at_joint(&rig, &pose, string::from("foot.R")).z - rest
+        // Half a cycle apart: except where they cross, one is forward and the other back.
+        if (left - right).abs() > 0.05 { apart += 1 }
+        // On the ground (well inside the left leg's stance), the foot goes back by as far as the body goes in a frame.
+        if phase > 0.05 && phase < 0.5 {
+            let moved = at_joint(&rig, &pose, string::from("foot.L")).z - before
+            assert((moved + 1.4 / 60.0).abs() < 0.004, "planted: it went {moved}, the body {1.4 / 60.0}")
+            stance_checked = true
+        }
+    }
+    assert(stance_checked, "a stance was seen")
+    assert(apart > 100, "the legs are in different places most of the time: {apart} of 150")
+}
+
+@test
+fn a_foot_is_lifted_in_its_swing_and_the_hips_go_down_twice_a_cycle() {
+    let rig = walker_rig()
+    let mut gait = Gait::of(&rig, &walker_joints(), vec3(0.0, 0.0, 1.0)) else @fail("no gait")
+    let mut pose = rig.bind_pose()
+    gait_frames(&mut gait, &rig, &mut pose, 1.4, true, 90)
+    let mut highest: f32 = 0.0
+    let mut lowest: f32 = 9.0
+    let mut hips_low: f32 = 9.0
+    let mut hips_high: f32 = 0.0
+    for _ in 0..120 {
+        gait_frames(&mut gait, &rig, &mut pose, 1.4, true, 1)
+        let foot = at_joint(&rig, &pose, string::from("foot.L")).y
+        highest = highest.max(foot)
+        lowest = lowest.min(foot)
+        let hips = at_joint(&rig, &pose, string::from("hips")).y
+        hips_low = hips_low.min(hips)
+        hips_high = hips_high.max(hips)
+    }
+    assert(highest > 0.1 + gait.lift * 0.9, "the swing lifts it: {highest}")
+    assert(lowest > 0.1 - 0.01, "and the stance has it on the floor: {lowest}")
+    assert(hips_high > 1.0 - 0.005 && hips_low < 1.0 - gait.bob * 0.9, "the hips bob: {hips_low} {hips_high}")
+}
+
+@test
+fn the_arms_swing_against_each_other_and_the_feet_are_tucked_in_the_air_and_come_down_again() {
+    let rig = walker_rig()
+    let mut gait = Gait::of(&rig, &walker_joints(), vec3(0.0, 0.0, 1.0)) else @fail("no gait")
+    let mut pose = rig.bind_pose()
+    gait_frames(&mut gait, &rig, &mut pose, 1.4, true, 90)
+    let mut range: f32 = 0.0
+    let first = at_joint(&rig, &pose, string::from("fore.L")).z
+    let rest_sum = 2.0 * at_joint(&rig, &gait.base, string::from("fore.L")).z
+    for _ in 0..120 {
+        gait_frames(&mut gait, &rig, &mut pose, 1.4, true, 1)
+        let l = at_joint(&rig, &pose, string::from("fore.L")).z
+        let r = at_joint(&rig, &pose, string::from("fore.R")).z
+        range = range.max((l - first).abs())
+        // One goes forward as the other goes back.
+        assert((l + r - rest_sum).abs() < 0.05, "against each other: {l} {r}")
+    }
+    assert(range > 0.1, "they swing: {range}")
+
+    // In the air.
+    gait_frames(&mut gait, &rig, &mut pose, 1.4, false, 90)
+    assert(at_joint(&rig, &pose, string::from("foot.L")).y > 0.1 + gait.tuck * 0.8 && at_joint(&rig, &pose, string::from("foot.R")).y > 0.1 + gait.tuck * 0.8, "tucked: {at_joint(&rig, &pose, string::from("foot.L")).y}")
+    gait_frames(&mut gait, &rig, &mut pose, 0.0, true, 120)
+    assert(close(at_joint(&rig, &pose, string::from("foot.L")).y, 0.1), "down and standing again: {at_joint(&rig, &pose, string::from("foot.L")).y}")
+}
