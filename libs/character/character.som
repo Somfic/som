@@ -74,7 +74,8 @@ impl Character {
             // Off the ground at once, not a step from now: the world's sticking it to the floor must not take the jump back.
             self.airborne = self.coyote + dt
         }
-        self.rising = (self.rising - self.gravity * dt).max(-TERMINAL_SPEED)
+        // Standing on the ground it isn't pulled down: on a slope that would be a slide, and the world sticks it to the floor going down one.
+        if !(standing && self.rising <= 0.0) { self.rising = (self.rising - self.gravity * dt).max(-TERMINAL_SPEED) }
         // What it stands on goes along with it, as long as it isn't going up off it.
         let mut carried = vec3(0.0, 0.0, 0.0)
         if standing && self.rising <= 0.0 { carried = self.state.ground_velocity }
