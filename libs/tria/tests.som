@@ -1921,8 +1921,8 @@ fn w_walks_the_player_ahead_of_where_the_camera_looks_and_the_robot_turns_to_fac
     keys.hold(sdl::Key::W)
     play_run(&mut s, keys, 120)
     let p = s.world.get<Player>(s.player) else @fail("no player")
-    // Two seconds at up to 3.2 metres a second, eased in: most of 6.4 metres, straight along +x.
-    assert(p.body.position.x > 5.5 && p.body.position.x < 6.5, "went {p.body.position.x}")
+    // Two seconds at up to 3.2 metres a second, picking up speed at 2.5 metres a second a second (`START_ACCEL`): about 4.4 metres, straight along +x.
+    assert(p.body.position.x > 4.0 && p.body.position.x < 5.0, "went {p.body.position.x}")
     assert(near_2cm(p.body.position.z, 0.0), "straight: {p.body.position.z}")
     assert(p.animation() == "running_nogun-cycle", "running: {p.animation()}")
 }
@@ -2397,7 +2397,7 @@ fn hips_held_by_a_soft_spring_go_where_they_are_held_and_can_be_turned_there_but
 }
 
 @test
-fn a_gait_that_leaves_the_balance_to_something_else_does_not_swing_the_arms_or_sway() {
+fn a_gait_that_leaves_the_balance_to_something_else_does_not_sway_or_lean_but_still_swings_the_arms() {
     let rig = walker_rig()
     let mut worked = Gait::of(&rig, &walker_joints(), vec3(0.0, 0.0, 1.0)) else @fail("no gait")
     let mut left = Gait::of(&rig, &walker_joints(), vec3(0.0, 0.0, 1.0)) else @fail("no gait")
@@ -2421,7 +2421,8 @@ fn a_gait_that_leaves_the_balance_to_something_else_does_not_swing_the_arms_or_s
         sway_left = sway_left.max(left.shift.abs()).max(left.tilt.abs())
     }
     assert(range_worked > 0.1, "the gait that works it out swings the arms: {range_worked}")
-    assert(range_left < 0.03, "the one that leaves it to another does not: {range_left}")
+    // The arms are not what a ragdoll finds: its own hang, and a person swings them.
+    assert(range_left > 0.1, "the one that leaves the balance to another swings them as well: {range_left}")
     assert(sway_left < 0.001, "nor sways nor leans: {sway_left}")
 }
 

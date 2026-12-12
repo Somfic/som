@@ -283,6 +283,12 @@ Two changes, each measured in the lab:
 
 What is left is the trunk's own swinging (the head goes 20 cm sideways at `physical` 0.5, a person's about 5): the ragdoll finds the balance by leaning over the stance leg, and that is the next thing to look at.
 
+### Sideways lean, arms, and the start of a walk (2026-12-12)
+
+- **The head went 20 cm sideways at `physical` 0.5, now 7 cm at 1.8 m/s.** The cause was the soft pelvis rolling (10 degrees of obliquity) with the trunk riding on it (`-- lean 0.5 x` shows the head from the pelvis swinging 12 cm while the pelvis itself moved 3). `Physical::steady` (1.0) turns the waist back against the roll the pelvis has, so the head stays over where it was. The gait's own lean got its own share of the sway (`LEAN_SHARE`), which did not matter much.
+- **The arms did nothing at the default**: the arms' swing was multiplied by the balance the gait leaves to the ragdoll, so at `physical` 0.5 it was halved, and a ragdoll does not swing its arms by itself. Arms swing in full now, whatever `physical` is (20 degrees to 22 at 1.8 m/s, 39 with the gait alone): the arms' muscles and the hands' pull (`-- arms`) move it by a few degrees only, so the rest is what the ragdoll takes off it.
+- **A figure that started to walk fell forward before its feet caught up**: the capsule went from 0 to 1.7 m/s in a quarter of a second and the first foot lifted after 0.28 s with the body 0.45 m ahead of the feet. Now a start picks up speed at 2.5 m/s2 (`START_ACCEL`, which also makes the first steps slower) and the first foot lifts when the body has gone a little (the trailing a foot is let is `SETTLE + (half - SETTLE) * moving^2` and not linear in `moving`): the first foot lifts at 0.3 s and the body is 0.25 m ahead at most, as in a steady walk (`-- start`, and a check in the lab).
+
 ## Open questions
 
 - A walk that stops or turns on the spot: the settle steps decide how it looks. Tune on screen.

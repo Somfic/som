@@ -31,6 +31,8 @@
 @const MOST_SWAY: f32 = 0.06
 @const MOST_LEAN: f32 = 0.15
 @const TRUNK_HEIGHT: f32 = 0.6
+/// How much of the sway's shift the trunk leans back against, as a share of what would put the head back over the pelvis: a head goes about as far sideways as the pelvis does, and not more.
+@const LEAN_SHARE: f32 = 0.25
 
 /// One arm: the joint it swings from, which side of the body it is on (1 the figure's right, -1 its left), how far out from the middle of the body its shoulder is, how far from the shoulder its weight is, and how long it is (the hand's distance).
 struct Swing {
@@ -323,7 +325,7 @@ impl Gait {
         let grounded = 1.0 - self.air
         let settle = 1.0 - (-BALANCE_EASE * dt).exp()
         self.shift += ((-self.sway * off).clamp(-MOST_SWAY, MOST_SWAY) * grounded * self.balance - self.shift) * settle
-        self.tilt += ((-self.sway * off / TRUNK_HEIGHT).clamp(-MOST_LEAN, MOST_LEAN) * grounded * self.balance - self.tilt) * settle
+        self.tilt += ((-self.sway * LEAN_SHARE * off / TRUNK_HEIGHT).clamp(-MOST_LEAN, MOST_LEAN) * grounded * self.balance - self.tilt) * settle
         // The pelvis turns with the steps: the right way round when the right leg is forward.
         let mut forward_right: f32 = 0.0
         for i in 0..self.footsteps.feet.len {
@@ -395,7 +397,7 @@ impl Gait {
             let load = if arm.side > 0.0 { self.loads[1] } else { self.loads[0] }
             let weight = self.kilos * ARM_SHARE
             let free = weight * arm.centre
-            ik::turn_joint(skeleton, pose, arm.shoulder, Quat::from_axis_angle(self.right, arm.side * (free / (free + load * arm.length)) * self.counter * grounded * self.balance))
+            ik::turn_joint(skeleton, pose, arm.shoulder, Quat::from_axis_angle(self.right, arm.side * (free / (free + load * arm.length)) * self.counter * grounded))
         }
     }
 }

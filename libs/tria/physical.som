@@ -42,6 +42,8 @@ pub struct Physical {
     pub physical: f32,
     /// How much the pelvis and the trunk are steered by where the real centre of mass is going to be over the feet that stand, 0 to 1 (`REAL_SWAY`, `REAL_LEAN`): on its own, whatever the pelvis is held by.
     pub centre: f32,
+    /// How much the trunk is held upright against the pelvis rolling sideways under it (the soft pelvis does, a person's does a few degrees and the trunk does not follow), 0 to 1: the waist turns back against the roll the pelvis has, so the head stays over where it was.
+    pub steady: f32,
     /// How far the pelvis has gone sideways and how far the trunk leans (positive to the right) to put the centre of mass over the feet that stand: eased.
     shift: f32,
     tilt: f32,
@@ -55,7 +57,7 @@ pub struct Physical {
 
 impl Physical {
     /// All of the ragdoll's pose, pulled to the base's as hard as the muscles go.
-    pub fn new() -> Physical = Physical { weight: 1.0, strength: 1.0, reach: 1.0, hands: 0.1, arms: 0.4, feet: 1.0, physical: 0.5, centre: 0.0, shift: 0.0, tilt: 0.0, calm: CALM, calmed: List::empty(), calmed_root: vec3(0.0, 0.0, 0.0), started: false };
+    pub fn new() -> Physical = Physical { weight: 1.0, strength: 1.0, reach: 1.0, hands: 0.1, arms: 0.4, feet: 1.0, physical: 0.5, centre: 0.0, steady: 1.0, shift: 0.0, tilt: 0.0, calm: CALM, calmed: List::empty(), calmed_root: vec3(0.0, 0.0, 0.0), started: false };
 }
 
 impl ecs::Inspect for Physical {
@@ -78,6 +80,7 @@ impl ecs::Inspect for Physical {
         v.float("physical", &mut self.physical, &finds)
         let steers = ecs::Look::of(none, none, none, ecs::Slider::of(0.0, 1.0), ecs::Step::of(0.01), none, ecs::Tooltip::of("how much the pelvis and trunk are steered by the real centre of mass going over the feet that stand"), none)
         v.float("centre", &mut self.centre, &steers)
+        v.float("steady", &mut self.steady, &unit)
     }
 }
 
@@ -147,6 +150,18 @@ impl Behaviour for Physical {
                 self.tilt += (lean_to - self.tilt) * settle
                 if waist && self.centre > 0.0 {
                     ik::turn_joint(&actor.character.skeleton, &mut actor.character.pose, waist, Quat::from_axis_angle(to_world.inverse.direction(heading), self.tilt))
+                }
+                // The trunk turns back against how far the pelvis has rolled sideways about the way he goes (as it was left by the last step), so that the head is not carried by it.
+                if waist && self.physical > 0.0 && self.steady > 0.0 && heading.length > 0.5 {
+                    let (_, turned) = physics.hips_deviation(me)
+                    let sign = if turned.w < 0.0 { -1.0 } else { 1.0 }
+                    let w = (turned.w * sign).clamp(-1.0, 1.0)
+                    let sine = (1.0 - w * w).max(0.0).sqrt()
+                    if sine > 0.0001 {
+                        let axis = vec3(turned.x * sign, turned.y * sign, turned.z * sign) / sine
+                        let roll = 2.0 * w.acos() * axis.dot(heading.normalized)
+                        ik::turn_joint(&actor.character.skeleton, &mut actor.character.pose, waist, Quat::from_axis_angle(to_world.inverse.direction(heading.normalized), -roll * self.steady))
+                    }
                 }
                 // The muscles pull to what the base is now, and the hips are where the base has them.
                 physics.follow(me, &actor.character.pose, self.strength, 1.0)

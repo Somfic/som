@@ -195,7 +195,7 @@ impl Footsteps {
         let stride = rules.stride + (rules.stride.min(2.0 * self.tread) - rules.stride) * self.stairs
         self.half = stride * rules.duty * 0.5
         let half = self.half
-        let reach = SETTLE + (half - SETTLE) * moving
+        let reach = SETTLE + (half - SETTLE) * moving * moving
         let step_time = (stride * (1.0 - rules.duty) / speed.max(0.4)).clamp(STEP_LEAST, STEP_MOST)
 
         // A step goes on, and lands on its footprint; if what it was aimed at has moved, the footprint is chosen again.

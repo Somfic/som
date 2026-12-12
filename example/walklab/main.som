@@ -18,11 +18,13 @@ struct Setup {
     legs: bool,
     weight: f32,
     strength: f32,
+    arms: f32,
+    hands: f32,
 }
 
 impl Setup {
     /// A walk on the flat, as the level has it.
-    fn flat() -> Setup = Setup { stairs: false, physical: 0.5, centre: 0.0, load: 0.0, speed: 1.8, frames: 400, ragdoll: true, legs: true, weight: 1.0, strength: 1.0 };
+    fn flat() -> Setup = Setup { stairs: false, physical: 0.5, centre: 0.0, load: 0.0, speed: 1.8, frames: 400, ragdoll: true, legs: true, weight: 1.0, strength: 1.0, arms: 0.4, hands: 0.1 };
 }
 
 /// A figure walking in its world, ready to be stepped by frames.
@@ -122,6 +124,8 @@ fn lab(setup: &Setup) -> Lab? {
     physical.centre = setup.centre
     physical.weight = setup.weight
     physical.strength = setup.strength
+    physical.arms = setup.arms
+    physical.hands = setup.hands
     world.add(who, physical)
     let mut scripts = Scripts::new()
     scripts.add<Player>()
@@ -237,6 +241,7 @@ struct Cycle {
     hip_flex: f32,
     hip_ext: f32,
     pelvis_turn: f32,
+    chest_turn: f32,
     pelvis_tilt: f32,
     rise: f32,
     sway: f32,
@@ -268,6 +273,7 @@ fn cycle(setup: &Setup) -> Cycle? {
     let mut knee_stance: f32 = 0.0
     let mut hip = Span::new()
     let mut turn = Span::new()
+    let mut chest = Span::new()
     let mut tilt = Span::new()
     let mut rise = Span::new()
     let mut sway = Span::new()
@@ -322,6 +328,8 @@ fn cycle(setup: &Setup) -> Cycle? {
         let across = s.hips[1] - s.hips[0]
         turn.push(((across).dot(s.heading)).atan2(across.dot(s.right)) * 57.29578)
         tilt.push(across.y.atan2(across.dot(s.right)) * 57.29578)
+        let over = s.shoulders[1] - s.shoulders[0]
+        chest.push(over.dot(s.heading).atan2(over.dot(s.right)) * 57.29578)
         rise.push(s.pelvis.y)
         sway.push((s.pelvis - s.body).dot(s.right))
         head.push(s.head.y)
@@ -343,7 +351,7 @@ fn cycle(setup: &Setup) -> Cycle? {
         double: double_frames / measured,
         knee_swing, knee_stance,
         hip_flex: hip.high, hip_ext: -hip.low,
-        pelvis_turn: turn.width(), pelvis_tilt: tilt.width(),
+        pelvis_turn: turn.width(), chest_turn: chest.width(), pelvis_tilt: tilt.width(),
         rise: rise.width(), sway: sway.width(),
         arm: arm.width(),
         head_rise: head.width(),
@@ -372,6 +380,7 @@ fn against_normal(c: &Cycle) -> string {
     out = "{out}\n{row(string::from("hip flexion, peak"), c.hip_flex, 25.0, 35.0, string::from("deg"))}"
     out = "{out}\n{row(string::from("hip extension, peak"), c.hip_ext, 5.0, 15.0, string::from("deg"))}"
     out = "{out}\n{row(string::from("pelvis turn, range (from memory)"), c.pelvis_turn, 6.0, 12.0, string::from("deg"))}"
+    out = "{out}\n{row(string::from("shoulders turn (against the pelvis), range (from memory)"), c.chest_turn, 5.0, 12.0, string::from("deg"))}"
     out = "{out}\n{row(string::from("pelvis tilt side to side, range (from memory)"), c.pelvis_tilt, 4.0, 9.0, string::from("deg"))}"
     out = "{out}\n{row(string::from("pelvis rise and fall, range"), c.rise, 0.03, 0.06, string::from("m"))}"
     out = "{out}\n{row(string::from("pelvis sideways, range"), c.sway, 0.03, 0.07, string::from("m"))}"
@@ -536,6 +545,8 @@ struct Head {
     rise: f32,
     sway: f32,
     surge: f32,
+    pelvis_sway: f32,
+    lean: f32,
     accel: [f32; 3],
     pelvis_accel: [f32; 3],
     peak: f32,
@@ -627,7 +638,23 @@ fn head_of(setup: &Setup) -> Head? {
         let a = (*heads.get(i + 1)? - *heads.get(i)? * 2.0 + *heads.get(i - 1)?) / (FIXED_STEP * FIXED_STEP)
         peak = peak.max(a.length)
     }
+    // The pelvis's range sideways, and the head's over it (how far the trunk leans), the same way.
+    let mut pelvis_low: f32 = 9999.0
+    let mut pelvis_high: f32 = -9999.0
+    let mut lean_low: f32 = 9999.0
+    let mut lean_high: f32 = -9999.0
+    for i in 0..heads.len {
+        let p = *pelvises.get(i)?
+        let h = *heads.get(i)?
+        let b = *bodies.get(i)?
+        pelvis_low = pelvis_low.min(p.z - b.z)
+        pelvis_high = pelvis_high.max(p.z - b.z)
+        lean_low = lean_low.min(h.z - p.z)
+        lean_high = lean_high.max(h.z - p.z)
+    }
     Head {
+        pelvis_sway: pelvis_high - pelvis_low,
+        lean: lean_high - lean_low,
         rise: high.y - low.y,
         sway: high.z - low.z,
         surge: high.x - low.x,
@@ -681,6 +708,9 @@ fn main() {
     else if what == "bare" { lab_head_bare() }
     else if what == "knobs" { lab_head_knobs() }
     else if what == "spine" { lab_spine(physical_of(&args)) }
+    else if what == "lean" { lab_lean(physical_of(&args), if args.len > 3 { 1.0 } else { 0.0 }) }
+    else if what == "arms" { lab_arms() }
+    else if what == "start" { lab_start() }
     else if what == "trace" { lab_head_trace(physical_of(&args)) }
     else { io::println("walk, sweep, leg, head or trace") }
 }
@@ -703,14 +733,14 @@ fn lab_head_bare() {
 /// What the head does as the ragdoll's share of the drawn pose (`weight`), how hard its muscles pull (`strength`) and how much of the balance it finds (`physical`) are changed: a table, to see what the shaking is made of.
 fn lab_head_knobs() {
     let mut text = string::from("")
-    for (physical, weight, strength) in [(0.5, 1.0, 1.0), (0.0, 1.0, 1.0), (0.5, 0.5, 1.0), (0.5, 1.0, 0.5), (0.5, 0.0, 1.0)] {
+    for (physical, weight, strength) in [(0.0, 1.0, 1.0), (0.25, 1.0, 1.0), (0.5, 1.0, 1.0), (0.75, 1.0, 1.0), (1.0, 1.0, 1.0)] {
         let mut setup = Setup::flat()
         setup.physical = physical
         setup.weight = weight
         setup.strength = strength
         setup.frames = 600
         let h = head_of(&setup) else return
-        text = "{text}\nphysical {physical}, weight {weight}, strength {strength}: head range up {h.rise} sideways {h.sway} along {h.surge} m; acceleration rms along/up/sideways {h.accel[0]} {h.accel[1]} {h.accel[2]} m/s2, peak {h.peak}, jitter {h.jitter * 1000.0} mm"
+        text = "{text}\nphysical {physical}, weight {weight}, strength {strength}: head range up {h.rise} sideways {h.sway} (pelvis {h.pelvis_sway}, trunk lean {h.lean}) along {h.surge} m; accel rms {h.accel[0]} {h.accel[1]} {h.accel[2]}, peak {h.peak}, jitter {h.jitter * 1000.0} mm"
     }
     io::println("head, ragdoll knobs:{text}")
 }
@@ -756,4 +786,92 @@ fn dante_head_does_not_shake_as_he_walks_with_a_foot_landing_every_half_second()
     // Before the pins on landing were eased in and what is drawn of the ragdoll low-passed, 512 and 11.
     assert(h.peak < 60.0, "the head's most acceleration, m/s2: {h.peak}")
     assert(h.jitter < 0.004, "the head off the mean of the five frames about it, m: {h.jitter}")
+}
+
+/// The trunk's lean sideways over a stride: the head's place sideways from the pelvis's and the pelvis's from the capsule's, with what the gait has asked of them, and which feet are in a step.
+fn lab_lean(physical: f32, weight: f32) {
+    let mut setup = Setup::flat()
+    setup.physical = physical
+    setup.weight = weight
+    setup.frames = 360
+    let mut lab = lab(&setup) else return
+    let found = dante() else return
+    let probe = model::Model::load(found) else e => { return }
+    let joints = human::Joints::of_skeleton(&probe.skeleton, @human::Joints::xps())
+    let mut text = string::from("")
+    for frame in 0..setup.frames {
+        advance(&mut lab, frame)
+        if frame < 300 || frame % 2 == 1 { continue }
+        let s = snap(&lab, &joints) else continue
+        let g = lab.world.get<Gait>(lab.who) else continue
+        text = "{text}\n  {frame}: feet {s.swinging[0]} {s.swinging[1]}; head from pelvis {(s.head.z - s.pelvis.z) * 1000.0} mm, pelvis from capsule {(s.pelvis.z - s.body.z) * 1000.0} mm; gait tilt {g.tilt} shift {g.shift}"
+    }
+    io::println("lean (physical {physical}, weight {weight}):{text}")
+}
+
+/// How far the arms swing as how hard their muscles (`arms`) and the pull of the hands to where the gait has them (`hands`) are set, and the head's acceleration: a table.
+fn lab_arms() {
+    let mut text = string::from("")
+    for (arms, hands) in [(0.4, 0.1), (0.7, 0.1), (1.0, 0.1), (0.7, 0.3), (1.0, 0.5), (1.0, 1.0)] {
+        let mut setup = Setup::flat()
+        setup.arms = arms
+        setup.hands = hands
+        setup.speed = 1.3
+        setup.frames = 700
+        let c = cycle(&setup) else return
+        let mut quick = Setup::flat()
+        quick.arms = arms
+        quick.hands = hands
+        quick.frames = 600
+        let h = head_of(&quick) else return
+        text = "{text}\narms {arms}, hands {hands}: arm swing {c.arm} deg at 1.3 m/s (normal 20 to 45; pure gait about 39); at 1.8 the head's acceleration rms {h.accel[0]} {h.accel[1]} {h.accel[2]}, peak {h.peak}"
+    }
+    io::println("arms:{text}")
+}
+
+/// The start of a walk, every third frame from the keys going down at the 60th: how far the capsule has gone, how far in front of the feet's middle it is, the head and the pelvis from the capsule along the way he goes, the speed, and which feet are in a step: a table, for a figure that seems to fall forward before the feet catch up.
+fn lab_start() {
+    let setup = Setup::flat()
+    let mut lab = lab(&setup) else return
+    let found = dante() else return
+    let probe = model::Model::load(found) else e => { return }
+    let joints = human::Joints::of_skeleton(&probe.skeleton, @human::Joints::xps())
+    let mut text = string::from("")
+    let mut was = vec3(0.0, 0.0, 0.0)
+    for frame in 0..150 {
+        advance(&mut lab, frame)
+        let s = snap(&lab, &joints) else continue
+        let speed = (s.body.x - was.x) * 60.0
+        was = s.body
+        if frame < 54 || frame % 3 != 0 { continue }
+        let feet = (s.ankles[0].x + s.ankles[1].x) * 0.5
+        text = "{text}\n  {frame}: capsule at {s.body.x} m, going {speed} m/s, capsule ahead of the feet by {s.body.x - feet} m, head ahead of the feet {s.head.x - feet}, pelvis ahead of the feet {s.pelvis.x - feet}; feet in a step {s.swinging[0]} {s.swinging[1]}"
+    }
+    io::println("start:{text}")
+}
+
+@test
+fn dante_does_not_run_ahead_of_his_feet_as_he_starts_to_walk_and_swings_his_arms() {
+    let setup = Setup::flat()
+    let mut lab = lab(&setup) else return
+    let found = dante() else return
+    let probe = model::Model::load(found) else e => { return }
+    let joints = human::Joints::of_skeleton(&probe.skeleton, @human::Joints::xps())
+    let mut lead = Span::new()
+    let mut first_step: i32 = -1
+    for frame in 0..120 {
+        advance(&mut lab, frame)
+        let s = snap(&lab, &joints) else continue
+        if frame < 60 { continue }
+        lead.push(s.body.x - (s.ankles[0].x + s.ankles[1].x) * 0.5)
+        if first_step < 0 && (s.swinging[0] || s.swinging[1]) { first_step = frame as i32 - 60 }
+    }
+    // Before: 0.45 m ahead of the feet, the first foot lifted after 0.28 s with the body going at 1.7 m/s; a steady walk is 0.25 ahead at the most.
+    assert(lead.high < 0.32, "the body is ahead of the feet by at most: {lead.high}")
+    assert(first_step >= 0 && first_step < 24, "the first foot lifts within 0.4 s of the keys: frame {first_step}")
+    let mut walk = Setup::flat()
+    walk.speed = 1.3
+    walk.frames = 700
+    let c = cycle(&walk) else return
+    assert(c.arm > 20.0, "the arms swing, a shoulder's angle range in degrees: {c.arm}")
 }

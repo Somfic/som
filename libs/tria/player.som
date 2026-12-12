@@ -31,6 +31,8 @@ mod @const ARM_TILT: f32 = 0.34906584
 
 /// How quickly what the keys ask for is taken up, and how quickly the figure turns to where it goes: the share of the way each second, as Godot's `delta * 10`.
 @const MOTION_EASE: f32 = 10.0
+/// How fast a figure picks up speed from standing, metres a second a second: a person takes the better part of a second to get to a walk, and the body that goes faster than that is ahead of its feet.
+@const START_ACCEL: f32 = 2.5
 @const TURN_EASE: f32 = 10.0
 
 /// How far one notch of the wheel moves the camera in or out, as a share of how far it is, and how fast it goes to where the wheel has it: as `1 - e^(-ease * seconds)` of the way each frame.
@@ -165,7 +167,15 @@ impl Behaviour for Player {
             if cx.input.held(sdl::Key::S) { ahead -= 1.0 }
         }
         let ease = (MOTION_EASE * dt).min(1.0)
-        self.motion = self.motion + (vec2(strafe, ahead) - self.motion) * ease
+        // Speeding up is at the most a person's; slowing down and turning are eased.
+        let wanted = vec2(strafe, ahead)
+        let change = wanted - self.motion
+        let most = START_ACCEL / self.walk_speed.max(0.5) * dt
+        if wanted.length > self.motion.length && change.length > most {
+            self.motion = self.motion + change * (most / change.length)
+        } else {
+            self.motion = self.motion + change * ease
+        }
         let going = along(self.yaw, self.motion.x, self.motion.y)
         // On a flight of stairs it goes at the pace of a person on them, which the footsteps know.
         let mut limit = self.walk_speed
