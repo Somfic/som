@@ -29,6 +29,8 @@ struct Stride {
     /// Where the hip is and how long the leg is from it to the ankle, which the pelvis has to go low enough to reach with.
     hip_at: Vec3,
     length: f32,
+    /// Which side of the body it is on: 1 the figure's right, -1 its left.
+    side: f32,
     /// Where the foot stands, in the model's space (which goes back as the body goes forward), while it is on the ground.
     lock: Vec3,
     /// Whether it is in a step, where it began, how far through it is (0 to 1) and where it will land, in the model's space.
@@ -60,14 +62,17 @@ pub struct Gait {
     pub stride: f32,
     /// How much of the cycle a foot is on the ground for.
     pub duty: f32,
-    /// How high a foot is lifted in its step, how far they lean forward at a walk (radians), and how far the arms swing (radians), at a full walk.
+    /// How high a foot is lifted in its step, how far the pelvis rises and falls in a step, how far they lean forward at a walk (radians), and how far the arms swing (radians), at a full walk.
     pub lift: f32,
+    pub bob: f32,
     pub lean: f32,
     pub swing: f32,
     /// How fast the figure goes at a full walk, in metres a second: slower, the steps are shorter.
     pub full_speed: f32,
     /// How far a foot is tucked up in the air, in metres.
     pub tuck: f32,
+    /// How far apart sideways the feet land beyond where they rest, in metres at a full walk, and how far a step bows outward at its middle: so a foot never goes past the other one close to it.
+    pub width: f32,
     /// How fast the gait comes and goes, as `1 - e^(-ease * seconds)` of the way each frame.
     pub ease: f32,
     /// How much of a walk it is now (0 to 1), and how much in the air (0 to 1): eased.
@@ -100,11 +105,12 @@ impl Gait {
             let k = places.get(knee)?
             let a = places.get(ankle)?
             length = (k.position - h.position).length + (a.position - k.position).length
-            steps.push(Stride { hip, knee, ankle, foot: a.position, knee_at: k.position, hip_at: h.position, length, lock: a.position, swinging: false, from: a.position, through: 0.0, to: a.position })
+            steps.push(Stride { hip, knee, ankle, foot: a.position, knee_at: k.position, hip_at: h.position, length, side: 0.0, lock: a.position, swinging: false, from: a.position, through: 0.0, to: a.position })
             hips.push(hip)
         }
         let pelvis = common_ancestor(skeleton, *hips.get(0)?, *hips.get(1)?)?
         let centre = places.get(pelvis)?
+        for leg in &mut steps { leg.side = if (leg.foot - centre.position).dot(right) >= 0.0 { 1.0 } else { -1.0 } }
         // The arms, if the rig has them: each let down from where the model was made with it, and set to swing with the leg on the other side.
         let mut swings: List<Swing> = List::empty()
         let mut hung = bind
@@ -134,7 +140,7 @@ impl Gait {
               }
             }
         }
-        Gait { steps, swings, pelvis, base: hung, front: ahead, right, stride: length * 1.4, duty: 0.6, lift: length * 0.12, lean: 0.07, swing: 0.5, full_speed: 1.4, tuck: length * 0.2, ease: 10.0, moving: 0.0, air: 0.0, sink: 0.0, taken: 0, last: none }
+        Gait { steps, swings, pelvis, base: hung, front: ahead, right, stride: length * 1.4, duty: 0.6, lift: length * 0.12, bob: 0.03, lean: 0.07, swing: 0.5, full_speed: 1.4, tuck: length * 0.2, width: 0.03, ease: 10.0, moving: 0.0, air: 0.0, sink: 0.0, taken: 0, last: none }
     }
 
     /// Whether leg `i` (0 the left, 1 the right) is on the ground: locked there, and the figure is not in the air.
@@ -195,12 +201,20 @@ impl Gait {
             if leg.swinging {
                 let t = leg.through.clamp(0.0, 1.0)
                 let eased = t * t * (3.0 - 2.0 * t)
-                at_foot = leg.from + (leg.to - leg.from) * eased + up * (self.lift * (0.4 + 0.6 * self.moving) * (3.1415927 * t).sin())
+                at_foot = leg.from + (leg.to - leg.from) * eased + up * (self.lift * (0.4 + 0.6 * self.moving) * (3.1415927 * t).sin()) + self.right * (leg.side * self.width * self.moving * (3.1415927 * t).sin())
             }
             feet.push(at_foot)
             along.push((at_foot - leg.foot).dot(front))
         }
         let walking = self.moving * (1.0 - self.air)
+        // Walking is done with the knees bent: how far the hips are down when the feet are furthest apart, less how far they rise and fall, is the least they go down.
+        let mut crouch: f32 = 0.0
+        let first_leg = self.steps.get(0)
+        if first_leg {
+            let full = first_leg.hip_at.y - first_leg.foot.y
+            let deepest = (full - (first_leg.length * first_leg.length - half * half).max(0.0).sqrt()).max(0.0)
+            crouch = (deepest - self.bob).max(0.0) * walking
+        }
         // The pelvis goes down as far as the feet need for the legs to reach them: a foot trailing behind the hip is further than the leg is long, standing straight, and the hips go down to bring it in.
         let mut need: f32 = 0.0
         for i in 0..self.steps.len {
@@ -212,7 +226,9 @@ impl Gait {
             need = need.max(height - (leg.length * leg.length - level * level).max(0.0).sqrt())
         }
         // Down as far as is needed at once, and back up eased.
-        let wanted = need * (1.0 - self.air)
+        // No more than a tenth of the leg: the first step from standing lets the other foot trail further than a stride, and it is let lift a little then, not lunged for.
+        let most = if first_leg { first_leg.length * 0.1 } else { 0.1 }
+        let wanted = (need * (1.0 - self.air)).max(crouch).min(most)
         self.sink = if wanted > self.sink { wanted } else { self.sink + (wanted - self.sink) * (1.0 - (-20.0 * dt).exp()) }
         ik::move_joint(skeleton, pose, self.pelvis, vec3(0.0, -self.sink, 0.0))
         ik::turn_joint(skeleton, pose, self.pelvis, Quat::from_axis_angle(self.right, -self.lean * walking))
@@ -245,7 +261,7 @@ impl Gait {
             leg.through += dt / step_time
             // Where it lands, now: where the leg rests when the body has gone as far as it will in the rest of the step, and as far ahead of that as a stride has it.
             let remaining = step_time * (1.0 - leg.through.min(1.0))
-            leg.to = leg.foot + front * (speed * remaining + half * moving)
+            leg.to = leg.foot + front * (speed * remaining + half * moving) + self.right * (leg.side * self.width * moving)
             if leg.through >= 1.0 {
                 leg.swinging = false
                 leg.lock = leg.to
@@ -255,8 +271,14 @@ impl Gait {
         let mut down: [bool; 2] = [false, false]
         for i in 0..2 {
             let leg = self.steps.get(i) else return
-            let off = leg.lock - leg.foot
-            far[i] = (off - up * off.dot(up)).length
+            // How far it is from where it should stand: behind where the leg rests, or to the side of where it lands, or ahead of where it lands (a foot that has just come down a stride ahead is where it should be, not a stride away).
+            let off = leg.lock - leg.foot - self.right * (leg.side * self.width * moving)
+            let level = off - up * off.dot(up)
+            let along = level.dot(front)
+            let across = level - front * along
+            let behind = (-along).max(0.0)
+            let ahead = (along - half * moving - SETTLE).max(0.0)
+            far[i] = (behind * behind + ahead * ahead + across.dot(across)).sqrt()
             down[i] = !leg.swinging
         }
         let mut lifts: usize = 2
@@ -285,6 +307,8 @@ impl ecs::Inspect for Gait {
         v.float("stride", &mut self.stride, &plain)
         v.float("duty", &mut self.duty, &plain)
         v.float("lift", &mut self.lift, &plain)
+        v.float("bob", &mut self.bob, &plain)
+        v.float("width", &mut self.width, &plain)
         v.float("lean", &mut self.lean, &plain)
         v.float("swing", &mut self.swing, &plain)
         v.label("steps", "{self.taken}", &plain)

@@ -50,10 +50,12 @@ impl Articulation {
                 physics::Joint::Ball {
                     bone: parent.inverse.rotate(direction),
                     flex_axis: parent.inverse.rotate(flex_axis),
-                    flex_min: flex_min - about_across,
-                    flex_max: flex_max - about_across,
-                    side_min: side_min - about_along,
-                    side_max: side_max - about_along,
+                    // The pose it was built in is always in range, however far from the neutral stance that is: a bone built further than a range goes (a spine that slouches more than a joint of it may bend) is let stay as it is, with the
+                    // room the range has on its other side.
+                    flex_min: (flex_min - about_across).min(0.0),
+                    flex_max: (flex_max - about_across).max(0.0),
+                    side_min: (side_min - about_along).min(0.0),
+                    side_max: (side_max - about_along).max(0.0),
                     twist_min,
                     twist_max,
                 }

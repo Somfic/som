@@ -59,8 +59,9 @@ and by tests, and committed on its own.
    behind where it rests under the hip and the other foot is down; at a standstill `reach` is small, so a foot that was
    left out settles under the body one at a time. The path is smooth by construction and a change of speed or turn only
    moves the next landing. The hips' bob and the arms' swing come from where the feet are.
-2. **Critically damped springs** on the pelvis drop and the planted feet's heights in `FootPlacement`, in place of the
-   exponential ease.
+2. ~~**Critically damped springs** on the gait's and foot placement's outputs.~~ Dropped (2026-12-12, on feedback): the ragdoll
+   over the base, with soft forces, does the smoothing, and the base does not have to be smooth. The gains of the ragdoll are
+   the knobs (`Physical`: `reach`, `hands`, `arms`, `strength`).
 3. **Footstep prediction.** The gait publishes each foot's state, time to land and landing point; `FootPlacement` samples
    the ground at the landing point and lifts the swing for it before the foot arrives.
 4. **The ragdoll pins the locked foot,** not the raw base foot (`Physical`), and the pin is let go in the swing.
@@ -69,6 +70,27 @@ and by tests, and committed on its own.
 
 Then: per-bone weights over the base pose (looser arms and head, tight legs and spine), hit reactions by raising the
 weight and easing back, a reach controller above `Simulation::reach` (a hand to a button, a lean when it is out of reach).
+
+## Status (2026-12-12)
+
+Done: step 1 (a foot locked in the world while it is on the ground, planned steps, a bent-knee walk with the pelvis rising and
+falling by `bob`, a step width and an outward bow so a foot never goes close past the other), and step 4 in part (the gait's
+state says which feet are pinned, and which legs the muscles swing).
+
+Found and fixed on the way, in the ragdoll over the base:
+
+- A ranged joint built further from the neutral stance than its range goes (a slouching spine) had the pose it was built in
+  *outside* its range, so it sat against the limit: the head was 9 cm to one side and 9 cm forward standing still. A joint's
+  range now always includes the pose it was built in (`Articulation::joint`).
+- The drawn root came from the ragdoll, which rides on the pelvis by the bind pose, so a crouch the base put in the pelvis was
+  applied twice: a 15 cm squat in a walk. The drawn root is the base's (`blended`).
+- The muscles treat a leg as standing unless a source says it is lifted, and a standing leg's joints are damped for the whole
+  body above: a swinging leg moved at a fifth of the speed it should and snapped when pinned. The gait says which feet are in
+  a step (`Layers::set_lifted`), and the feet are pulled to the base like the head and hands, harder (a leg is heavy).
+- A goal brakes a bone against the goal's own speed, not against standing still (`Reach::velocity`).
+- Ground rays go through the figure's own bones (`World::ground_ray`, a C++ body filter).
+
+Measured on a forced walk (the head against the base: at most 3.5 cm sideways, 7 cm along, 1 cm down; before: 16, 22 and 15).
 
 ## Open questions
 

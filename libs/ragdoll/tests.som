@@ -1054,3 +1054,18 @@ fn what_hangs_from_a_rigid_joint_has_no_body_of_its_own_and_turns_with_it() {
     let bone = fixed.bones.get(2) else @fail("no bone")
     match bone.joint { physics::Joint::Fixed => {}, _ => @fail("the shin is fixed to the thigh") }
 }
+
+@test
+fn a_ranged_joint_built_further_than_its_range_goes_still_has_the_pose_it_was_built_in_in_range() {
+    // A spine joint that bends 0.2 back to 0.4 forward from upright, built slouching 0.8 forward (past all of it) and 0.5 to the side (past 0.3 either way).
+    let ranged = Articulation::Ranged { neutral: vec3(0.0, 1.0, 0.0), across: vec3(1.0, 0.0, 0.0), flex_min: -0.2, flex_max: 0.4, side_min: -0.3, side_max: 0.3, twist_min: -0.2, twist_max: 0.2 }
+    let direction = vec3(0.4, 0.8, 0.8).normalized
+    match ranged.joint(direction, Quat::identity()) {
+        physics::Joint::Ball { bone, flex_axis, flex_min, flex_max, side_min, side_max, twist_min, twist_max } => {
+            assert(flex_min <= 0.0 && flex_max >= 0.0, "as built is within the bend: {flex_min} to {flex_max}")
+            assert(side_min <= 0.0 && side_max >= 0.0, "and within the lean: {side_min} to {side_max}")
+            assert(flex_min < -0.5, "with the room there was on the other side: {flex_min}")
+        },
+        _ => @fail("not a ball"),
+    }
+}

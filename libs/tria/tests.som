@@ -1711,7 +1711,9 @@ fn a_foot_is_lifted_in_its_step_and_the_hips_go_down_as_the_feet_go_apart() {
     }
     assert(highest > 0.1 + gait.lift * 0.9, "the step lifts it: {highest}")
     assert(lowest > 0.1 - 0.01, "and the stance has it on the floor: {lowest}")
-    assert(hips_high > 1.0 - 0.01 && hips_low < 1.0 - 0.03, "the hips go down as the feet go apart: {hips_low} {hips_high}")
+    // Walked with the knees bent, and rising and falling by about `bob` as the feet come together and go apart.
+    assert(hips_low < 1.0 - 0.03, "the hips are down: {hips_low}")
+    assert(hips_high - hips_low > gait.bob * 0.5 && hips_high - hips_low < gait.bob * 2.0, "and rise and fall by about {gait.bob}: {hips_low} to {hips_high}")
 }
 
 @test
@@ -2082,4 +2084,21 @@ fn a_figure_drawn_over_its_ragdoll_keeps_the_roots_place_of_the_base_and_turns_e
     assert((joint.position - vec3(0.0, 1.0, 0.0)).length < 0.0001, "and so does a joint's place: it is the base's")
     let half = Quat::identity().slerp(Quat::from_axis_angle(vec3(0.0, 0.0, 1.0), 1.0), 0.5)
     assert(joint.rotation.dot(half).abs() > 0.9999, "half of the way to the ragdoll's turn")
+}
+
+@test
+fn the_feet_keep_clear_of_each_other_sideways_as_one_goes_past_the_other() {
+    let rig = walker_rig()
+    let mut gait = Gait::of(&rig, &walker_joints(), vec3(0.0, 0.0, 1.0)) else @fail("no gait")
+    let mut pose = rig.bind_pose()
+    let mut body = Transform::identity()
+    gait_frames(&mut gait, &rig, &mut pose, &mut body, 1.4, true, 90)
+    let rest = (at_joint(&rig, &gait.base, string::from("foot.L")).x - at_joint(&rig, &gait.base, string::from("foot.R")).x).abs()
+    let mut closest: f32 = 9.0
+    for _ in 0..240 {
+        gait_frames(&mut gait, &rig, &mut pose, &mut body, 1.4, true, 1)
+        let apart = (in_world(&rig, &pose, body, string::from("foot.L")).x - in_world(&rig, &pose, body, string::from("foot.R")).x).abs()
+        closest = closest.min(apart)
+    }
+    assert(closest > rest + 0.02, "never nearer than standing, and a little wider: {closest} against {rest}")
 }

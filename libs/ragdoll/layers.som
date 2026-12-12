@@ -53,6 +53,9 @@ pub trait Source {
     /// Gives what holds a pose of its own a new one, joint by joint as the skeleton has them: a source that is fed (`PoseSource`). Nothing for what isn't.
     pub fn put(&mut self, pose: &anim::Pose) {}
 
+    /// Tells what holds a pose how hard the muscles pull to each joint of it, as a share (0 to 1) of what it asked for, joint by joint: some of the body loose where the rest is held. Nothing for what hasn't.
+    pub fn put_strength(&mut self, factors: &List<f32>) {}
+
     /// What it asks for now, none if it has nothing to say. Called each step, in order, so what has a clock or a state moves it on by `view.seconds`.
     pub fn layer(&mut self, skeleton: &anim::Skeleton, view: &View) -> Layer?
 }
@@ -136,6 +139,13 @@ impl Layers {
         e.source.put(pose)
     }
 
+    /// Tells the source called `name` how hard to pull each joint, as a share of its strength (`Source::put_strength`).
+    pub fn put_strength(&mut self, name: &string, factors: &List<f32>) {
+        let at = self.place_of(name) else return
+        let e = self.entries.get_mut(at) else return
+        e.source.put_strength(factors)
+    }
+
     /// Takes the source called `name` for only the joints `mask` says (a share from 0 to 1 for each, in the skeleton's order): an animation of the arms alone, a posture of the legs. An empty mask is every joint.
     pub fn set_mask(&mut self, name: &string, mask: List<f32>) {
         let at = self.place_of(name) else return
@@ -198,11 +208,13 @@ pub struct PoseSource {
     name: string,
     pub pose: anim::Pose,
     strength: f32,
+    /// A share of the strength for each joint (`Source::put_strength`), none for all of it.
+    loose: List<f32>,
 }
 
 impl PoseSource {
     /// `pose` held at `strength`, called `name`.
-    pub fn of(name: string, pose: anim::Pose, strength: f32) -> PoseSource = PoseSource { name, pose, strength };
+    pub fn of(name: string, pose: anim::Pose, strength: f32) -> PoseSource = PoseSource { name, pose, strength, loose: List::empty() };
 }
 
 impl Source for PoseSource {
@@ -215,10 +227,24 @@ impl Source for PoseSource {
         self.pose = anim::Pose { locals }
     }
 
+    fn put_strength(&mut self, factors: &List<f32>) {
+        let mut kept: List<f32> = List::with_capacity(factors.len)
+        for f in factors { kept.push(f) }
+        self.loose = kept
+    }
+
     fn layer(&mut self, skeleton: &anim::Skeleton, view: &View) -> Layer? {
         let mut locals: List<Transform> = List::with_capacity(self.pose.locals.len)
         for l in &self.pose.locals { locals.push(l) }
-        Layer::of(anim::Pose { locals }, self.strength)
+        let mut layer = Layer::of(anim::Pose { locals }, self.strength)
+        if self.loose.len == layer.strength.len {
+            for j in 0..layer.strength.len {
+                let share = self.loose.get(j) else break
+                let pull = layer.strength.get_mut(j) else break
+                *pull = *pull * *share
+            }
+        }
+        layer
     }
 }
 

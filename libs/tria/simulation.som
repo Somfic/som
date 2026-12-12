@@ -528,6 +528,34 @@ impl Simulation {
         }
     }
 
+    /// How hard the muscles of `entity`'s arms (the shoulders and everything below them) pull to the pose it is made to follow (`follow`), as a share of the rest's: the arms are looser, and what they do is the body's doing, not the pose's.
+    pub fn loosen_arms(&mut self, entity: ecs::Entity, share: f32) {
+        for i in 0..self.dolls.len {
+            let d = self.dolls.get_mut(i) else continue
+            if d.entity != entity { continue }
+            let skeleton = &d.tension.skeleton
+            let left = skeleton.index_of(&d.joints.left_shoulder)
+            let right = skeleton.index_of(&d.joints.right_shoulder)
+            let mut factors: List<f32> = List::with_capacity(skeleton.count)
+            for j in 0..skeleton.count {
+                // An arm joint is one with a shoulder above it, or that is one.
+                let mut arm = false
+                let mut at = j as i32
+                let mut steps = 0
+                while at >= 0 && steps < skeleton.count {
+                    if left { if at as usize == left { arm = true } }
+                    if right { if at as usize == right { arm = true } }
+                    let parent = skeleton.parents.get(at as usize) else break
+                    at = *parent
+                    steps += 1
+                }
+                factors.push(if arm { share.clamp(0.0, 1.0) } else { 1.0 })
+            }
+            d.layers.put_strength(&string::from("pose"), &factors)
+            return
+        }
+    }
+
     /// How `entity`'s ragdoll takes part in collisions: `Free` collides with the level and not with what moves (a character, the props, the other ragdolls), as the bones an animation leaves be do (`isolate`).
     pub fn set_role(&mut self, entity: ecs::Entity, role: physics::Role) {
         for i in 0..self.dolls.len {

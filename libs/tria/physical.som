@@ -21,13 +21,17 @@ pub struct Physical {
     pub strength: f32,
     /// How hard the head and the hands are pulled to where the base has them, 0 (not at all, the joints alone) to 1: what keeps the body's shape from sagging away from the base, as the joints' own springs let it.
     pub reach: f32,
+    /// How hard the hands are pulled to where the base has them, as a share of the head's, and how hard the arms' muscles pull to the base pose, as a share of the rest's: the ragdoll, with these low, does the smoothing of what the hands do, and the base
+    /// doesn't have to be smooth.
+    pub hands: f32,
+    pub arms: f32,
     /// Whether the ragdoll has been told its role and that it is drawn here.
     started: bool,
 }
 
 impl Physical {
     /// All of the ragdoll's pose, pulled to the base's as hard as the muscles go.
-    pub fn new() -> Physical = Physical { weight: 1.0, strength: 1.0, reach: 1.0, started: false };
+    pub fn new() -> Physical = Physical { weight: 1.0, strength: 1.0, reach: 1.0, hands: 0.1, arms: 0.4, started: false };
 }
 
 impl ecs::Inspect for Physical {
@@ -40,6 +44,10 @@ impl ecs::Inspect for Physical {
         v.float("strength", &mut self.strength, &pull)
         let goals = ecs::Look::of(none, none, none, ecs::Slider::of(0.0, 1.0), ecs::Step::of(0.01), none, ecs::Tooltip::of("how hard the head and hands are pulled to where the gait has them"), none)
         v.float("reach", &mut self.reach, &goals)
+        let soft = ecs::Look::of(none, none, none, ecs::Slider::of(0.0, 1.0), ecs::Step::of(0.01), none, ecs::Tooltip::of("how hard the hands are pulled to where the gait has them, against the head"), none)
+        v.float("hands", &mut self.hands, &soft)
+        let loose = ecs::Look::of(none, none, none, ecs::Slider::of(0.0, 1.0), ecs::Step::of(0.01), none, ecs::Tooltip::of("how hard the arms' muscles pull to the gait's pose, against the rest of the body's"), none)
+        v.float("arms", &mut self.arms, &loose)
     }
 }
 
@@ -96,6 +104,10 @@ impl Behaviour for Physical {
                 physics.hold_bones(me, held, which)
                 physics.set_lifted(me, &lifted)
                 // The head and the hands are pulled to where the base has them: the joints' springs let the body sag from it, and this is what brings it back.
+                physics.loosen_arms(me, self.arms)
+                let ends = physics.end_effectors(me)
+                let first_end = ends.get(0)
+                let head_joint = if first_end { *first_end } else { 0 }
                 for j in physics.end_effectors(me) {
                     let place = places.get(j) else continue
                     let there = to_world * *place
@@ -103,7 +115,10 @@ impl Behaviour for Physical {
                     let mut heavy = false
                     for a in &planted { if a == j { heavy = true } }
                     for a in &lifted { if a == j { heavy = true } }
-                    physics.reach(me, j, there.position, self.reach * (if heavy { FOOT_REACH } else { 1.0 }))
+                    // The head at full, a hand at `hands` of it, a foot more.
+                    let mut share = if j == head_joint { 1.0 } else { self.hands }
+                    if heavy { share = FOOT_REACH }
+                    physics.reach(me, j, there.position, self.reach * share)
                 }
                 let hips = physics.hips_of(me)
                 if hips {
