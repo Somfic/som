@@ -44,6 +44,7 @@ pub fn morphology(skeleton: &anim::Skeleton, bind: &List<Transform>, joints: &Jo
         let mut strength: f32? = none
         let measured = measured_strength(joints, name)
         if measured { strength = measured * strength_of(build.kilos) }
+        if is_wrist(&limbs, i) { strength = WRIST_FLEXION * strength_of(build.kilos) }
         // The spine and the neck and head hold what is above them up; the rest let go.
         let postural = found[0] == Segment::Trunk || found[0] == Segment::HeadAndNeck
         let mut articulation = articulation_of(skeleton, joints, axes, i, *direction)
