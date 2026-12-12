@@ -45,7 +45,7 @@ fn set_rotation(skeleton: &anim::Skeleton, pose: &mut anim::Pose, places: &List<
 }
 
 /// Joint `joint` turned by `delta` about where it is, in the model: what moves everything below it with it.
-fn turn_joint(skeleton: &anim::Skeleton, pose: &mut anim::Pose, joint: usize, delta: Quat) {
+pub fn turn_joint(skeleton: &anim::Skeleton, pose: &mut anim::Pose, joint: usize, delta: Quat) {
     let places = pose.places(skeleton)
     let here = places.get(joint) else return
     set_rotation(skeleton, pose, &places, joint, delta * here.rotation)
@@ -211,4 +211,19 @@ fn reach_pass(points: &mut List<Vec3>, lengths: &List<f32>, target: Vec3, root: 
         let away = *p - before
         *p = before + away.normalized * *l
     }
+}
+
+/// Joint `joint` moved by `by` in the model, and everything below it with it: the hips lowered so that the feet reach a floor that is lower under one of them. Its turn is as it was.
+pub fn move_joint(skeleton: &anim::Skeleton, pose: &mut anim::Pose, joint: usize, by: Vec3) {
+    let places = pose.places(skeleton)
+    let here = places.get(joint) else return
+    let parent = skeleton.parents.get(joint) else return
+    let wanted = here.position + by
+    let mut inside = wanted
+    if *parent >= 0 {
+        let above = places.get(*parent as usize) else return
+        inside = above.inverse.point(wanted)
+    }
+    let local = pose.locals.get_mut(joint) else return
+    local.position = inside
 }

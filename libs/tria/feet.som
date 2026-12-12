@@ -1,0 +1,182 @@
+//! Procedural foot placement: a rigged figure's feet put on the ground under them, whatever the animation did as though it were level. A walk cycle is made on a flat floor; on a slope, a step or a kerb
+//! its planted foot would hang in the air or sink into the ground, with the body at the height of the level the figure's capsule stands on. Each frame, for each leg, the ground is looked for under the
+//! foot the animation has (a ray down from above it), and the foot is moved to stand on it, the knee bent to let it (`ik::two_bone`) and the foot tilted to the ground's slope; and the hips are lowered by the
+//! lowest foot, so that a leg that has to go down far to reach doesn't stretch.
+//!
+//! ```
+//! // a figure with a rig whose legs are named as `human::Joints` has them:
+//! let feet = FootPlacement::of(&actor.character.skeleton, &human::Joints::humanoid()) else return
+//! world.add(entity, feet)
+//! game.scripts.add<FootPlacement>()
+//! ```
+//!
+//! A foot held to the ground is one the animation has planted: its ankle at the height it has when the model stands on the floor (the bind pose's), within `lift` metres of it. One the animation has lifted
+//! (the swinging leg of a step) is let be, only kept from going through the ground, and the more the animation lifts it the less the ground's height is added to it. So a walk goes up a slope with its feet
+//! planted on it and its swing as it was.
+//!
+//! `place` is the whole of it, written for any `physics::World`; the behaviour is it run each frame on a figure's `Actor`, which the game's `animate` has sampled and `Actor::driven` doesn't hold.
+
+/// One leg of a rig: its three joints, and what is worked out for it each frame.
+pub struct Leg {
+    pub hip: usize,
+    pub knee: usize,
+    pub ankle: usize,
+    /// How high the ankle is over the floor when the model stands on it as built, in the model's own units: where it is when the foot is planted.
+    pub rest: f32,
+    /// How far the foot is moved up (below 0: down) from where the animation has it, in metres, eased.
+    pub offset: f32,
+    /// Which way the ground faces under the foot, eased: a direction of length 1.
+    pub ground: Vec3,
+    /// Where the ankle is in the world as the animation has it, and how planted it is (1: on the ground, 0: lifted off it): this frame's.
+    foot: Vec3,
+    planted: f32,
+}
+
+/// The legs of a figure, and how its feet are held to the ground.
+pub struct FootPlacement {
+    pub legs: List<Leg>,
+    /// The joint the legs hang from, which is lowered to let a foot reach a floor lower than the one the figure stands on.
+    pub pelvis: usize,
+    /// How much of it there is, 0 to 1: 0 leaves the animation as it is, 1 holds the feet to the ground.
+    pub weight: f32,
+    /// How far above planted the animation can have a foot, in metres, before the ground has no hold on it at all.
+    pub lift: f32,
+    /// How far above the ankle and below it the ground is looked for, in metres.
+    pub look_up: f32,
+    pub look_down: f32,
+    /// How fast the feet and the pelvis go to where they should be: of the way, as `1 - e^(-ease * seconds)`.
+    pub ease: f32,
+    /// The most a foot is tilted to the ground's slope, in radians.
+    pub tilt: f32,
+    /// How far the pelvis is lowered now (0 or below, in metres, eased), and the most it may be.
+    pub drop: f32,
+    pub most_drop: f32,
+}
+
+impl FootPlacement {
+    /// The feet of a figure with `skeleton` whose legs `joints` names (the hip, the knee and the ankle of each); none if it has no such joint. The model is taken to stand with its origin on the floor.
+    pub fn of(skeleton: &anim::Skeleton, joints: &human::Joints) -> FootPlacement? {
+        let bind = skeleton.bind_pose().places(skeleton)
+        let mut legs: List<Leg> = List::empty()
+        let mut hips: List<usize> = List::empty()
+        for names in [(&joints.left_hip, &joints.left_knee, &joints.left_ankle), (&joints.right_hip, &joints.right_knee, &joints.right_ankle)] {
+            let hip = skeleton.index_of(names[0])?
+            let knee = skeleton.index_of(names[1])?
+            let ankle = skeleton.index_of(names[2])?
+            let at = bind.get(ankle)?
+            let rest = skeleton.origin.point(at.position).y
+            legs.push(Leg { hip, knee, ankle, rest, offset: 0.0, ground: vec3(0.0, 1.0, 0.0), foot: vec3(0.0, 0.0, 0.0), planted: 0.0 })
+            hips.push(hip)
+        }
+        let pelvis = common_ancestor(skeleton, *hips.get(0)?, *hips.get(1)?)?
+        FootPlacement { legs, pelvis, weight: 1.0, lift: 0.12, look_up: 0.6, look_down: 0.8, ease: 20.0, tilt: 0.6, drop: 0.0, most_drop: 0.6 }
+    }
+
+    /// Plants the feet of the figure in `pose` (what the animation has now, in the space of the model) standing at `at` in `world`, `dt` seconds on: the ground under each foot is found and the leg, the pelvis and the
+    /// foot are moved to it. Nothing is done where there is no ground within reach, or with `weight` 0.
+    pub fn place<W: physics::World>(&mut self, world: &W, skeleton: &anim::Skeleton, pose: &mut anim::Pose, at: Transform, dt: f32) {
+        if self.weight <= 0.0 || dt <= 0.0 { return }
+        // From a joint's place in the model to the world, and back: the file's own place for the model, then the figure's.
+        let to_world = at * skeleton.origin
+        let to_model = to_world.inverse
+        let places = pose.places(skeleton)
+        let plane = at.position.y
+        let follow = 1.0 - (-self.ease * dt).exp()
+        let up = vec3(0.0, 1.0, 0.0)
+
+        // The ground under each foot as the animation has it, and how far each foot is to go to stand on it.
+        for i in 0..self.legs.len {
+            let leg = self.legs.get_mut(i) else continue
+            let ankle = places.get(leg.ankle) else continue
+            let foot = to_world.point(ankle.position)
+            let hit = world.ray(physics::Ray::new(vec3(foot.x, foot.y + self.look_up, foot.z), vec3(0.0, -1.0, 0.0), self.look_up + self.look_down))
+            let mut goal: f32 = 0.0
+            let mut normal = up
+            let mut planted: f32 = 0.0
+            if hit {
+                let ground = hit.point.y
+                let rest = leg.rest * at.scale
+                // How far the animation has the foot over where it is planted: a foot held to the ground goes with it, a swinging one only goes where it must not go through it.
+                planted = (1.0 - (foot.y - plane - rest) / self.lift).clamp(0.0, 1.0)
+                goal = (ground - plane) * planted
+                goal = goal.max(ground + rest * 0.9 - foot.y)
+                normal = hit.normal
+            }
+            leg.foot = foot
+            leg.planted = planted
+            leg.offset += (goal * self.weight - leg.offset) * follow
+            leg.ground = (leg.ground + (normal - leg.ground) * follow).normalized
+        }
+
+        // The pelvis goes down as far as the foot that has to go lowest, so that leg doesn't stretch, and no further.
+        let mut lowest: f32 = 0.0
+        for leg in &self.legs { lowest = lowest.min(leg.offset) }
+        self.drop += (lowest.max(-self.most_drop) - self.drop) * follow
+        ik::move_joint(skeleton, pose, self.pelvis, to_model.direction(vec3(0.0, self.drop, 0.0)))
+
+        // Each foot to where the ground has it, the knee where it was bent to.
+        for leg in &self.legs {
+            let target = to_model.point(vec3(leg.foot.x, leg.foot.y + leg.offset, leg.foot.z))
+            let now = pose.places(skeleton)
+            let knee = now.get(leg.knee) else continue
+            let pole = knee.position
+            let reached = ik::two_bone(skeleton, pose, leg.hip, leg.knee, leg.ankle, target, pole)
+        }
+
+        // And each foot turned to the ground's slope, as far as it is planted.
+        for leg in &self.legs {
+            let angle = leg.ground.y.clamp(-1.0, 1.0).acos()
+            if angle < 0.001 || leg.planted <= 0.0 { continue }
+            let share = (self.tilt / angle).min(1.0) * leg.planted * self.weight
+            let turn = Quat::identity().slerp(ik::turn_between(up, leg.ground), share)
+            ik::turn_joint(skeleton, pose, leg.ankle, to_model.rotation * turn * to_world.rotation)
+        }
+    }
+}
+
+/// The joint nearest the root that both `a` and `b` hang from (or are): where two legs meet.
+fn common_ancestor(skeleton: &anim::Skeleton, a: usize, b: usize) -> usize? {
+    let mut above: List<usize> = List::empty()
+    let mut at = a as i32
+    while at >= 0 {
+        above.push(at as usize)
+        at = *skeleton.parents.get(at as usize)?
+    }
+    let mut up = b as i32
+    while up >= 0 {
+        for known in &above { if known == up as usize { return up as usize } }
+        up = *skeleton.parents.get(up as usize)?
+    }
+    none
+}
+
+impl ecs::Inspect for FootPlacement {
+    fn icon() -> string = string::from("user");
+
+    fn inspect(&mut self, v: &mut any ecs::Visitor) {
+        let plain = ecs::Look::plain()
+        let unit = ecs::Look::of(ecs::Min::of(0.0), ecs::Max::of(1.0), none, none, none, none, ecs::Tooltip::of("how much of the placement is applied: 0 leaves the animation as it is"), none)
+        v.float("weight", &mut self.weight, &unit)
+        v.float("lift", &mut self.lift, &plain)
+        v.float("ease", &mut self.ease, &plain)
+        v.float("tilt", &mut self.tilt, &plain)
+        v.label("pelvis drop", "{self.drop}", &plain)
+    }
+}
+
+/// Run on a figure after its animation is sampled: its feet are planted on the world's ground, found in the game's `Simulation`. A figure something else poses (`Actor::driven`) is left to it.
+impl Behaviour for FootPlacement {
+    fn late_update(&mut self, me: ecs::Entity, world: &mut ecs::World, cx: &mut Context) {
+        let sim = world.first<Simulation>() else return
+        // The figure is lent out of the world while its feet are placed, for the ground to be asked of the simulation in it.
+        let mut actor = world.take<Actor>(me) else return
+        if !actor.driven {
+            let physics = world.get<Simulation>(sim)
+            if physics {
+                let at = actor.character.place
+                self.place(&physics.world, &actor.character.skeleton, &mut actor.character.pose, at, cx.time.delta)
+            }
+        }
+        world.put(me, actor)
+    }
+}

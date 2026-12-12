@@ -1409,3 +1409,173 @@ fn a_camera_flown_by_input_takes_the_mouse_with_tab_flies_with_w_and_gives_it_ba
     fly.step(&mut escape, 1.0, true)
     assert(!fly.flying && !escape.grabbed, "escape")
 }
+
+// Foot placement: a rig of a pair of legs on a hip, standing on a floor, and a world whose ground is somewhere else.
+
+/// Two legs on a pelvis, 1 metre up: thigh and shin 50 and 40 centimetres, bent a little forward at the knee (+z) so that the way it bends is told, ankles 10 centimetres off the floor.
+fn leg_rig() -> anim::Skeleton {
+    let names = [string::from("hips"), string::from("thigh.L"), string::from("shin.L"), string::from("foot.L"), string::from("thigh.R"), string::from("shin.R"), string::from("foot.R")]
+    let mut n: List<string> = List::empty()
+    for name in names { n.push(name) }
+    let mut parents: List<i32> = List::empty()
+    for p in [-1, 0, 1, 2, 0, 4, 5] { parents.push(p) }
+    let mut bind: List<Transform> = List::empty()
+    for at in [vec3(0.0, 1.0, 0.0), vec3(-0.1, 0.0, 0.0), vec3(0.0, -0.5, 0.05), vec3(0.0, -0.4, -0.05), vec3(0.1, 0.0, 0.0), vec3(0.0, -0.5, 0.05), vec3(0.0, -0.4, -0.05)] { bind.push(Transform::at(at)) }
+    anim::Skeleton::from_locals(n, parents, bind)
+}
+
+fn leg_joints() -> human::Joints {
+    let mut j = human::Joints::humanoid()
+    j.left_hip = string::from("thigh.L")
+    j.left_knee = string::from("shin.L")
+    j.left_ankle = string::from("foot.L")
+    j.right_hip = string::from("thigh.R")
+    j.right_knee = string::from("shin.R")
+    j.right_ankle = string::from("foot.R")
+    j
+}
+
+/// Within half a centimetre.
+fn close(a: f32, b: f32) -> bool = (a - b).abs() < 0.005
+
+/// Where joint `name` is in the model.
+fn at_joint(rig: &anim::Skeleton, pose: &anim::Pose, name: string) -> Vec3 {
+    let places = pose.places(rig)
+    let i = rig.index_of(&name) else return vec3(0.0, 0.0, 0.0)
+    let p = places.get(i) else return vec3(0.0, 0.0, 0.0)
+    p.position
+}
+
+/// Frames of the animation (the bind pose, as `animate` gives it) and the feet placed on it, until they have settled.
+fn settle<W: physics::World>(feet: &mut FootPlacement, world: &W, rig: &anim::Skeleton, pose: &mut anim::Pose, frames: u32) {
+    for _ in 0..frames {
+        *pose = rig.bind_pose()
+        feet.place(world, rig, pose, Transform::identity(), 1.0 / 60.0)
+    }
+}
+
+@test
+fn a_rigs_feet_are_found_by_the_names_of_its_legs_and_stand_where_the_model_does_on_a_flat_floor() {
+    let rig = leg_rig()
+    let mut feet = FootPlacement::of(&rig, &leg_joints()) else @fail("no legs found")
+    assert(feet.legs.len == 2 && feet.pelvis == 0, "two legs on the hips: {feet.legs.len} {feet.pelvis}")
+    let leg = feet.legs.get(0) else @fail("no leg")
+    assert(close(leg.rest, 0.1), "its ankle is 10 cm up: {leg.rest}")
+    let world = physics::FakeWorld::flat(0.0)
+    let mut pose = rig.bind_pose()
+    settle(&mut feet, &world, &rig, &mut pose, 60)
+    assert(close(at_joint(&rig, &pose, string::from("foot.L")).y, 0.1) && close(at_joint(&rig, &pose, string::from("foot.R")).y, 0.1), "feet where they were")
+    assert(close(at_joint(&rig, &pose, string::from("hips")).y, 1.0), "the hips too")
+    // A rig with no such legs has no feet to place.
+    let none_found = FootPlacement::of(&rig, &human::Joints::xps())
+    assert(none_found == none, "its names aren't this rig's")
+}
+
+@test
+fn both_feet_go_up_with_ground_that_is_higher_and_the_hips_go_down_with_ground_that_is_lower() {
+    let rig = leg_rig()
+    let mut feet = FootPlacement::of(&rig, &leg_joints()) else @fail("no legs found")
+    let higher = physics::FakeWorld::flat(0.1)
+    let mut pose = rig.bind_pose()
+    settle(&mut feet, &higher, &rig, &mut pose, 120)
+    assert(close(at_joint(&rig, &pose, string::from("foot.L")).y, 0.2) && close(at_joint(&rig, &pose, string::from("foot.R")).y, 0.2), "feet on the higher ground: {at_joint(&rig, &pose, string::from("foot.L")).y}")
+    assert(close(at_joint(&rig, &pose, string::from("hips")).y, 1.0), "the hips where they were: {at_joint(&rig, &pose, string::from("hips")).y}")
+
+    let mut other = FootPlacement::of(&rig, &leg_joints()) else @fail("no legs found")
+    let lower = physics::FakeWorld::flat(-0.1)
+    let mut low_pose = rig.bind_pose()
+    settle(&mut other, &lower, &rig, &mut low_pose, 120)
+    assert(close(at_joint(&rig, &low_pose, string::from("foot.L")).y, 0.0) && close(at_joint(&rig, &low_pose, string::from("foot.R")).y, 0.0), "feet on the lower ground")
+    assert(close(at_joint(&rig, &low_pose, string::from("hips")).y, 0.9), "the hips down by as much, the legs as they were: {at_joint(&rig, &low_pose, string::from("hips")).y}")
+}
+
+@test
+fn a_foot_the_animation_has_lifted_is_not_pulled_down_to_the_ground_and_the_other_is_planted() {
+    let rig = leg_rig()
+    let mut feet = FootPlacement::of(&rig, &leg_joints()) else @fail("no legs found")
+    let world = physics::FakeWorld::flat(0.1)
+    let mut pose = rig.bind_pose()
+    for _ in 0..120 {
+        pose = rig.bind_pose()
+        // The left foot swung up to 40 centimetres, the knee bent as it was.
+        let knee = at_joint(&rig, &pose, string::from("shin.L"))
+        ik::two_bone(&rig, &mut pose, 1, 2, 3, vec3(-0.1, 0.4, 0.0), knee)
+        feet.place(&world, &rig, &mut pose, Transform::identity(), 1.0 / 60.0)
+    }
+    assert(close(at_joint(&rig, &pose, string::from("foot.L")).y, 0.4), "swinging, as the animation has it: {at_joint(&rig, &pose, string::from("foot.L")).y}")
+    assert(close(at_joint(&rig, &pose, string::from("foot.R")).y, 0.2), "planted on the higher ground: {at_joint(&rig, &pose, string::from("foot.R")).y}")
+}
+
+@test
+fn a_foot_is_kept_from_going_through_ground_that_is_higher_than_it_swings_over() {
+    let rig = leg_rig()
+    let mut feet = FootPlacement::of(&rig, &leg_joints()) else @fail("no legs found")
+    // A floor 30 centimetres up: the swung foot, 20 up in the animation (10 over its planted height, within the hold's reach), has to clear it.
+    let world = physics::FakeWorld::flat(0.3)
+    let mut pose = rig.bind_pose()
+    for _ in 0..120 {
+        pose = rig.bind_pose()
+        let knee = at_joint(&rig, &pose, string::from("shin.L"))
+        ik::two_bone(&rig, &mut pose, 1, 2, 3, vec3(-0.1, 0.3, 0.0), knee)
+        feet.place(&world, &rig, &mut pose, Transform::identity(), 1.0 / 60.0)
+    }
+    assert(at_joint(&rig, &pose, string::from("foot.L")).y > 0.3 + 0.1 * 0.9 - 0.005, "over the ground: {at_joint(&rig, &pose, string::from("foot.L")).y}")
+}
+
+@test
+fn feet_are_left_as_they_were_where_there_is_no_ground_to_reach_or_none_of_it_is_asked_for() {
+    let rig = leg_rig()
+    let mut feet = FootPlacement::of(&rig, &leg_joints()) else @fail("no legs found")
+    let far = physics::FakeWorld::flat(-5.0)
+    let mut pose = rig.bind_pose()
+    settle(&mut feet, &far, &rig, &mut pose, 60)
+    assert(close(at_joint(&rig, &pose, string::from("foot.L")).y, 0.1) && close(at_joint(&rig, &pose, string::from("hips")).y, 1.0), "no ground under it")
+    let near_ground = physics::FakeWorld::flat(0.1)
+    feet.weight = 0.0
+    settle(&mut feet, &near_ground, &rig, &mut pose, 60)
+    assert(close(at_joint(&rig, &pose, string::from("foot.L")).y, 0.1), "weight 0")
+}
+
+@test
+fn on_a_step_under_one_foot_it_goes_up_and_the_other_stays_and_over_a_drop_the_hips_go_down() {
+    let rig = leg_rig()
+    let mut feet = FootPlacement::of(&rig, &leg_joints()) else @fail("no legs found")
+    // A floor, with a step 15 centimetres high under the left foot (x below 0).
+    let mut world = jolt::World::with_threads(0)
+    world.add_static(physics::Shape::Cuboid(vec3(50.0, 0.5, 50.0)), Transform::at(vec3(0.0, -0.5, 0.0)))
+    world.add_static(physics::Shape::Cuboid(vec3(1.0, 0.075, 5.0)), Transform::at(vec3(-1.0, 0.075, 0.0)))
+    let mut pose = rig.bind_pose()
+    settle(&mut feet, &world, &rig, &mut pose, 120)
+    assert((at_joint(&rig, &pose, string::from("foot.L")).y - 0.25).abs() < 0.02, "left on the step: {at_joint(&rig, &pose, string::from("foot.L")).y}")
+    assert((at_joint(&rig, &pose, string::from("foot.R")).y - 0.1).abs() < 0.02, "right on the floor: {at_joint(&rig, &pose, string::from("foot.R")).y}")
+    assert((at_joint(&rig, &pose, string::from("hips")).y - 1.0).abs() < 0.02, "the hips stay: {at_joint(&rig, &pose, string::from("hips")).y}")
+
+    // The floor 20 centimetres down under the left foot, the right on a block at the figure's own level: the hips go down by the lowest.
+    let mut other = FootPlacement::of(&rig, &leg_joints()) else @fail("no legs found")
+    let mut drop = jolt::World::with_threads(0)
+    drop.add_static(physics::Shape::Cuboid(vec3(50.0, 0.5, 50.0)), Transform::at(vec3(0.0, -0.7, 0.0)))
+    drop.add_static(physics::Shape::Cuboid(vec3(1.0, 0.1, 5.0)), Transform::at(vec3(1.0, -0.1, 0.0)))
+    let mut low = rig.bind_pose()
+    settle(&mut other, &drop, &rig, &mut low, 120)
+    assert((at_joint(&rig, &low, string::from("foot.L")).y - -0.1).abs() < 0.02, "left down in the drop: {at_joint(&rig, &low, string::from("foot.L")).y}")
+    assert((at_joint(&rig, &low, string::from("foot.R")).y - 0.1).abs() < 0.02, "right where it was: {at_joint(&rig, &low, string::from("foot.R")).y}")
+    assert((at_joint(&rig, &low, string::from("hips")).y - 0.8).abs() < 0.02, "the hips down 20 cm: {at_joint(&rig, &low, string::from("hips")).y}")
+}
+
+@test
+fn a_planted_foot_is_tilted_to_the_slope_it_stands_on() {
+    let rig = leg_rig()
+    let mut feet = FootPlacement::of(&rig, &leg_joints()) else @fail("no legs found")
+    // A slope of 0.3 radians, rising towards +x, under both feet.
+    let mut world = jolt::World::with_threads(0)
+    world.add_static(physics::Shape::Cuboid(vec3(50.0, 0.5, 50.0)), Transform::new(vec3(0.0, -0.5, 0.0), Quat::from_axis_angle(vec3(0.0, 0.0, 1.0), 0.3)))
+    let mut pose = rig.bind_pose()
+    settle(&mut feet, &world, &rig, &mut pose, 180)
+    let places = pose.places(&rig)
+    let foot = places.get(3) else @fail("no foot")
+    let up = foot.rotation.rotate(vec3(0.0, 1.0, 0.0))
+    // The slope's normal leans back from +x: (-sin 0.3, cos 0.3).
+    let slope: f32 = 0.3
+    let normal = vec3(-slope.sin(), slope.cos(), 0.0)
+    assert(up.dot(normal) > 0.995, "the sole on the slope: {up.x} {up.y} {up.z}")
+}
