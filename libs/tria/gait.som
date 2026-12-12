@@ -219,7 +219,9 @@ impl Gait {
         for l in &self.base.locals { locals.push(l) }
         *pose = anim::Pose { locals }
         let follow = 1.0 - (-self.ease * dt).exp()
-        self.moving += ((speed / self.full_speed).clamp(0.0, 1.0) - self.moving) * follow
+        // How much of a walk it is is how much of the pace it is: on a flight of stairs, a person's on them.
+        let pace = self.footsteps.pace(self.full_speed)
+        self.moving += ((speed / pace).clamp(0.0, 1.0) - self.moving) * follow
         self.air += ((if on_floor { 0.0 } else { 1.0 }) - self.air) * follow
         let up = vec3(0.0, 1.0, 0.0)
         let front = self.front

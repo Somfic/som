@@ -30,7 +30,10 @@
 /// How far the ground has to jump between two samples to be a riser, how far ahead stairs are looked for, in metres, and how fast the step length goes to the stairs' and back, as `1 - e^(-ease * seconds)` of the way each frame.
 @const RISER: f32 = 0.04
 @const AHEAD: f32 = 1.2
-@const HALF_EASE: f32 = 8.0
+@const STAIRS_EASE: f32 = 5.0
+
+/// How long a foot's cycle takes going up or down stairs, in seconds: a person's, a step on each tread about every half second.
+@const STAIR_CYCLE: f32 = 1.0
 
 /// How far what a step was aimed at has to move, in metres, for the footprint to be chosen again.
 @const REPLAN: f32 = 0.12
@@ -75,6 +78,9 @@ pub struct Footsteps {
     pub heading: Vec3,
     /// Half the length of a step now: the stride's, or a flight of stairs' (eased).
     pub half: f32,
+    /// How deep the treads of the stairs ahead are, in metres (the last seen), and how much of a flight of stairs the figure is on or at the foot of, 0 to 1 (eased).
+    pub tread: f32,
+    pub stairs: f32,
     /// How many steps have been taken.
     pub taken: u32,
     placed: bool,
@@ -82,7 +88,7 @@ pub struct Footsteps {
 
 impl Footsteps {
     /// The footsteps of `feet`, a model facing `front` in its own space.
-    pub fn of(feet: List<Foot>, front: Vec3) -> Footsteps = Footsteps { feet, front: front.normalized, heading: vec3(0.0, 0.0, 1.0), half: 0.0, taken: 0, placed: false };
+    pub fn of(feet: List<Foot>, front: Vec3) -> Footsteps = Footsteps { feet, front: front.normalized, heading: vec3(0.0, 0.0, 1.0), half: 0.0, tread: 0.0, stairs: 0.0, taken: 0, placed: false };
 
     /// Whether foot `i` is in a step.
     pub fn swinging(&self, i: usize) -> bool {
@@ -100,6 +106,12 @@ impl Footsteps {
         let travel = foot.next - foot.previous
         let across = travel - up * travel.dot(up)
         foot.previous + across * eased + up * (travel.dot(up) * height_progress(t, travel.dot(up) >= 0.0))
+    }
+
+    /// How fast a full walk is, in metres a second, for a walk that is `full` on the flat: on stairs it is the pace of a person on them, a stride of two treads in `STAIR_CYCLE` seconds.
+    pub fn pace(&self, full: f32) -> f32 {
+        if self.tread <= 0.0 { return full }
+        full + (full.min(2.0 * self.tread / STAIR_CYCLE) - full) * self.stairs
     }
 
     /// How high above the plane the figure stands on the ground under foot `i` is meant to be now: its footprint's, or how far up or down its step has gone.
@@ -147,23 +159,25 @@ impl Footsteps {
             }
             return
         }
-        // A flight of stairs ahead has a foot to each tread: the step is shortened, and goes back to the stride's on the flat.
-        let mut target = natural
-        if moving > 0.2 {
-            let first = neutral.get(0)
-            let second = neutral.get(1)
-            if first {
-                if second {
-                    let depth = tread_depth(world, (*first + *second) * 0.5, heading, plane)
-                    // A foot to each tread: a foot's cycle (the ground it stands on as the body goes by, and what the body goes in its step) is two treads long, so what it stands on is a tread less half of what goes in the step.
-                    if depth { target = natural.min((depth - 0.5 * speed * STEP_LEAST).max(0.1)) }
+        // A flight of stairs ahead has a foot to each tread: its stride is two treads (a foot's cycle, the ground it stands on as the body goes by and the ground the body goes in its step), and the walk goes at the pace that is, eased in and out.
+        let mut found: f32 = 0.0
+        let first = neutral.get(0)
+        let second = neutral.get(1)
+        if first {
+            if second {
+                let depth = tread_depth(world, (*first + *second) * 0.5, heading, plane)
+                if depth {
+                    found = 1.0
+                    self.tread = if self.tread > 0.0 { self.tread + (depth - self.tread) * 0.3 } else { depth }
                 }
             }
         }
-        self.half += (target - self.half) * (1.0 - (-HALF_EASE * dt).exp())
+        self.stairs += (found - self.stairs) * (1.0 - (-STAIRS_EASE * dt).exp())
+        let stride = rules.stride + (rules.stride.min(2.0 * self.tread) - rules.stride) * self.stairs
+        self.half = stride * rules.duty * 0.5
         let half = self.half
         let reach = SETTLE + (half - SETTLE) * moving
-        let step_time = (2.0 * half / rules.duty * (1.0 - rules.duty) / speed.max(0.4)).clamp(STEP_LEAST, STEP_MOST)
+        let step_time = (stride * (1.0 - rules.duty) / speed.max(0.4)).clamp(STEP_LEAST, STEP_MOST)
 
         // A step goes on, and lands on its footprint; if what it was aimed at has moved, the footprint is chosen again.
         for i in 0..self.feet.len {

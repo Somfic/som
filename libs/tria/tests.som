@@ -2311,15 +2311,23 @@ fn a_gait_over_stairs_lands_each_foot_in_the_middle_of_a_tread_with_a_step_the_l
     let mut body = Transform::at(vec3(0.0, 0.0, -1.0))
     let natural = gait.stride * gait.duty * 0.5
     let mut shortest = natural
+    let mut slowest: f32 = 1.4
     let mut landings: u32 = 0
+    let mut last_landing: i32 = -100
+    let mut quickest: i32 = 1000
+    let mut frame: i32 = 0
     let mut on_treads: u32 = 0
     let mut was = [false, false]
-    for _ in 0..360 {
+    for _ in 0..700 {
+        frame += 1
         // The body goes along and up with the ground, as a capsule on the stairs does, a little behind it.
         let y = body.position.y + (stair_height(body.position.z) - body.position.y) * 0.15
         body = Transform::at(vec3(0.0, y, body.position.z))
-        gait_frames_over(&mut gait, &world, &rig, &mut pose, &mut body, 1.4, true, 1)
+        // At the pace the footsteps give: a person's on stairs, and the walk's on the flat.
+        let pace = gait.footsteps.pace(1.4)
+        gait_frames_over(&mut gait, &world, &rig, &mut pose, &mut body, pace, true, 1)
         shortest = shortest.min(gait.footsteps.half)
+        slowest = slowest.min(pace)
         for i in 0..2 {
             let swinging = gait.swinging(i)
             if was[i] && !swinging {
@@ -2330,17 +2338,21 @@ fn a_gait_over_stairs_lands_each_foot_in_the_middle_of_a_tread_with_a_step_the_l
                 // A footprint on a tread with a riser after it (the last tread is the landing's): inside it, at its height.
                 if z > 1.05 && z < 1.85 {
                     landings += 1
+                    quickest = quickest.min(frame - last_landing)
                     let along = (z - 1.0) / 0.3
                     let across = along - (along as i32) as f32
                     if across > 0.15 && across < 0.85 && (foot.previous.y - stair_height(z)).abs() < 0.02 { on_treads += 1 }
                 }
             }
+            if was[i] && !swinging { last_landing = frame }
             was[i] = swinging
         }
     }
     assert(landings >= 2, "feet landed on the stairs: {landings}")
     assert(on_treads == landings, "every one in the middle of a tread, at its height: {on_treads} of {landings}")
     assert(shortest < natural - 0.04, "and the steps shorter than a walk's: {shortest} against {natural}")
+    assert(slowest < 0.8 && slowest > 0.4, "at the pace of a person on stairs, about 0.6 metres a second: {slowest}")
+    assert(quickest > 15, "with a step on each tread no quicker than a quarter of a second: {quickest} frames")
 }
 
 @test

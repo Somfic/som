@@ -37,6 +37,11 @@ mod @const ARM_TILT: f32 = 0.34906584
 @const ZOOM_STEP: f32 = 0.12
 @const ZOOM_EASE: f32 = 12.0
 
+/// How fast the extra speed it is given on stairs goes up while the body is slower than the pace of stairs, a second's share of the difference each second, how much of the pace it can be at most, and how fast it goes back when the stairs are left, a second's share each second. A step up a riser costs a character controller some of the speed it is asked for, and the gait steps by the speed it really has.
+@const BOOST_RATE: f32 = 3.0
+@const BOOST_MOST: f32 = 3.0
+@const BOOST_LEAK: f32 = 4.0
+
 /// How far down it can fall before it is put back where it started, in metres.
 @const FALL_LIMIT: f32 = -40.0
 
@@ -95,7 +100,7 @@ pub struct Player {
     arm_now: f32,
     /// The animations of the figure, if it has clips to play.
     pub clips: Clips?,
-    /// How fast it is going along the ground, in metres a second, as the keys have it: what a `Gait` steps by.
+    /// How fast it is going along the ground, in metres a second, as the body has gone (eased): what a `Gait` steps by.
     pub speed: f32,
     /// What the keys ask for, eased: across (right is 1) and ahead.
     motion: Vec2,
@@ -104,6 +109,8 @@ pub struct Player {
     /// Whether the mouse is the camera's, which Tab changes.
     captured: bool,
     start: Vec3,
+    /// The extra speed it is asked to go at on stairs, in metres a second, so that it goes at their pace in fact (`BOOST_RATE`).
+    boost: f32,
     /// The animation that plays, by name, so it is only started again when another is wanted.
     pub playing: string,
 }
@@ -112,7 +119,7 @@ impl Player {
     /// A player whose body is `body`, standing where it was made, looking along +x: a model made to look along +z, going 3.5 metres a second, its camera 2.4 metres back from a point 1.6 metres up, with no clips.
     pub fn new(body: character::Character) -> Player {
         let start = body.position
-        Player { body, yaw: 0.0, pitch: 0.0, facing: 0.0, walk_speed: 3.5, front: PI * 0.5, pivot_height: 1.6, arm: 2.4, arm_least: 0.8, arm_most: 8.0, arm_now: 0.0, clips: none, speed: 0.0, motion: vec2(0.0, 0.0), jump: false, captured: true, start, playing: string::from("") }
+        Player { body, yaw: 0.0, pitch: 0.0, facing: 0.0, walk_speed: 3.5, front: PI * 0.5, pivot_height: 1.6, arm: 2.4, arm_least: 0.8, arm_most: 8.0, arm_now: 0.0, clips: none, speed: 0.0, boost: 0.0, motion: vec2(0.0, 0.0), jump: false, captured: true, start, playing: string::from("") }
     }
 
     /// The point the camera is turned about, at the player's head.
@@ -160,7 +167,20 @@ impl Behaviour for Player {
         let ease = (MOTION_EASE * dt).min(1.0)
         self.motion = self.motion + (vec2(strafe, ahead) - self.motion) * ease
         let going = along(self.yaw, self.motion.x, self.motion.y)
-        self.speed = going.length * self.walk_speed
+        // On a flight of stairs it goes at the pace of a person on them, which the footsteps know.
+        let mut limit = self.walk_speed
+        let gait = world.get<Gait>(me)
+        let mut on_stairs = false
+        if gait {
+            limit = gait.footsteps.pace(self.walk_speed)
+            on_stairs = gait.footsteps.stairs > 0.5
+        }
+        // On stairs the body is asked for more than the pace until it goes at it; off them, no more.
+        if on_stairs && going.length > 0.001 {
+            self.boost = (self.boost + (limit * going.length - self.speed) * BOOST_RATE * dt).clamp(0.0, BOOST_MOST * limit)
+        } else {
+            self.boost -= self.boost * (BOOST_LEAK * dt).min(1.0)
+        }
         if going.length > 0.001 {
             self.facing = turned_towards(self.facing, f32::atan2(going.z, going.x), TURN_EASE * dt)
         }
@@ -168,7 +188,12 @@ impl Behaviour for Player {
         self.jump = false
         let sim = world.first<Simulation>() else return
         let physics = world.get_mut<Simulation>(sim) else return
-        self.body.step(&mut physics.world, going * self.walk_speed, jump, dt)
+        let before = self.body.position
+        self.body.step(&mut physics.world, going * (limit + self.boost), jump, dt)
+        // How fast it really goes, along the ground (a step up a riser costs some of what the keys ask for): what a gait steps by.
+        let moved = self.body.position - before
+        let level = if going.length > 0.001 { (moved.dot(going.normalized) / dt).max(0.0) } else { vec3(moved.x, 0.0, moved.z).length / dt }
+        self.speed += (level - self.speed) * (MOTION_EASE * dt).min(1.0)
         if self.body.position.y < FALL_LIMIT { self.body.place(&mut physics.world, self.start) }
     }
 
