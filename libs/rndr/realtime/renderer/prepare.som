@@ -19,7 +19,7 @@ impl pipeline::Pass<realtime::Frame> for Prepare {
         frame.gbuffer.still = frame.camera.same_view(&frame.gbuffer.seen)
         frame.gbuffer.last_camera = frame.gbuffer.seen
         frame.gbuffer.seen = frame.camera
-        frame.gbuffer.jitter = if frame.settings.anti_aliasing == realtime::AntiAliasing::Temporal { surfaces::jitter_of(frame.counter) } else { vec2(0.0, 0.0) }
+        frame.gbuffer.jitter = if frame.settings.anti_aliasing == post::AntiAliasing::Temporal { surfaces::jitter_of(frame.counter) } else { vec2(0.0, 0.0) }
         if frame.lights.len > realtime::MOST_LIGHTS { @fail("too many lights") }
         let count = frame.lights.len
         frame.shadows.sun = count as u32

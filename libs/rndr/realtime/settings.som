@@ -68,12 +68,6 @@ pub fn cascade_size(shadows: Shadows) -> i32 {
 @Eq
 pub enum DirectLighting { Deferred = 0, Forward = 1 }
 
-/// Each frame blended with the one before's, looking through somewhere else in each pixel, moving or not
-/// (`antialias.som`); the edges found in the picture and blurred along (FXAA), which needs no frame before, so it works while the camera moves;
-/// or the picture as it is.
-@Eq
-pub enum AntiAliasing { Temporal = 0, Off = 1, Fxaa = 2 }
-
 /// Whether the depths of what is drawn are drawn first, cheaply, before the G-buffer (`prepass/`), so that every pixel of what isn't cut out by a mask is shaded once, for the
 /// surface that is seen, and not for each that was drawn over it; at the price of drawing the model twice, the first time with no pictures looked up.
 @Eq
@@ -126,7 +120,6 @@ impl Copy for Reflections {}
 impl Copy for Shadows {}
 impl Copy for Volumetrics {}
 impl Copy for DirectLighting {}
-impl Copy for AntiAliasing {}
 impl Copy for Glass {}
 impl Copy for Subsurface {}
 impl Copy for Prepass {}
@@ -143,7 +136,7 @@ pub struct GraphicsSettings {
     pub direct_lighting: DirectLighting,
     /// How the lights' own light is sent back by a matte surface: Lambert's, or Burley's (`pbr::Diffuse`). The light from everywhere else stays Lambert's.
     pub diffuse: pbr::Diffuse,
-    pub anti_aliasing: AntiAliasing,
+    pub anti_aliasing: post::AntiAliasing,
     pub render_scale: resolution::RenderScale,
     pub prepass: Prepass,
     pub glass: Glass,
@@ -212,7 +205,7 @@ impl GraphicsSettings {
         volumetrics: Volumetrics::Froxel(Quality::Medium),
         direct_lighting: DirectLighting::Deferred,
         diffuse: pbr::Diffuse::Burley,
-        anti_aliasing: AntiAliasing::Fxaa,
+        anti_aliasing: post::AntiAliasing::Fxaa,
         render_scale: resolution::RenderScale::Full,
         prepass: Prepass::On,
         glass: Glass::ScreenSpace,
