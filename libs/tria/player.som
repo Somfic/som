@@ -194,7 +194,7 @@ impl Behaviour for Player {
             let physics = world.get<Simulation>(sim) else return
             let back = (wanted - pivot).normalized
             // The first thing in the way that isn't a bone of a ragdoll: the line starts inside the player's own.
-            let hit = ray_past_bones(&physics.world, physics::Ray::new(pivot, back, self.arm + ARM_MARGIN))
+            let hit = physics.world.ground_ray(physics::Ray::new(pivot, back, self.arm + ARM_MARGIN))
             if hit { arm = (hit.distance - ARM_MARGIN).clamp(0.1, self.arm) }
         }
         let eye = camera_eye(pivot, self.yaw, self.pitch, arm)

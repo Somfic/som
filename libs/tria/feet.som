@@ -89,7 +89,7 @@ impl FootPlacement {
             let leg = self.legs.get_mut(i) else continue
             let ankle = places.get(leg.ankle) else continue
             let foot = to_world.point(ankle.position)
-            let hit = ray_past_bones(world, physics::Ray::new(vec3(foot.x, foot.y + self.look_up, foot.z), vec3(0.0, -1.0, 0.0), self.look_up + self.look_down))
+            let hit = world.ground_ray(physics::Ray::new(vec3(foot.x, foot.y + self.look_up, foot.z), vec3(0.0, -1.0, 0.0), self.look_up + self.look_down))
             let mut goal: f32 = 0.0
             let mut normal = up
             let mut planted: f32 = 0.0
@@ -179,21 +179,4 @@ impl Behaviour for FootPlacement {
         }
         world.put(me, actor)
     }
-}
-
-/// The first thing `ray` (of a direction of length 1) meets that isn't a bone of a ragdoll: a ragdoll's bodies are in the world, the figure's own among them, and a line that starts inside or beside them must not take them for the ground or for a wall.
-/// It is cast again from past each bone it meets. None if it meets nothing else in its length.
-mod fn ray_past_bones<W: physics::World>(world: &W, ray: physics::Ray) -> physics::RayHit? {
-    let mut from = ray.origin
-    let mut far: f32 = 0.0
-    for _ in 0..8 {
-        let left = ray.length - far
-        if left <= 0.0 { return none }
-        let hit = world.ray(physics::Ray::new(from, ray.dir, left)) else return none
-        let bone = world.ragdoll_bone(hit.body)
-        if !bone { return physics::RayHit { distance: far + hit.distance, point: hit.point, normal: hit.normal, body: hit.body } }
-        far += hit.distance + 0.02
-        from = hit.point + ray.dir * 0.02
-    }
-    none
 }
