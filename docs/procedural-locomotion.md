@@ -239,7 +239,7 @@ The controller helps at every setting, more with gain; the price is head sway (0
 
 ## The walk lab (2026-12-12)
 
-`example/level/tests.som` walks the level's real Dante (his skeleton, ragdoll, gait, feet and balance) in a Jolt world with no window, a sixtieth of a second a frame, and measures it: `som test example/level --cc cc` (about 90 s; the `lab_*` tests print tables, the others are checks). What the loop does between update and late update (figures put where their entities are) is reproduced in `advance`.
+`example/walklab/main.som` walks the level's real Dante (his skeleton, ragdoll, gait, feet and balance) in a Jolt world with no window, a sixtieth of a second a frame, and measures it: `som run example/walklab --cc cc -- walk|sweep|leg|head|bare|knobs|trace` prints a table in about 15 s, `som test example/walklab --cc cc` runs the checks. What the loop does between update and late update (figures put where their entities are) is reproduced in `advance`.
 
 `lab_walk_against_normal` measures a steady walk by what clinical gait references give (the "normal" ranges are a mix of the references below and numbers from memory, which the table says: they are marked). Against it, at 1.3 m/s keys, Dante's walk is:
 
@@ -258,6 +258,21 @@ References found: normal knee flexion about 60–65° in the swing, hip about 30
 From the table above: footprints now go on a base 0.12–0.13 m wide (`width` is how far a foot is put in from under its hip, -0.06; the swing's bow outward is its own `BOW`), duty 0.62 (the slow walk was in the air too long), the swing foot rises less (`lift` 0.07 of the leg) and peaks early (`ARC_EARLY`) so it is lower on the way down, the arms cancel more of the legs' angular momentum (`cancel` 0.45) and the pelvis sways further (`sway` 1.0, the narrower base needs less shift to be over a foot). The lab's 'knee while standing' was measuring the push-off bend, which is normal at 30-45 degrees; loading-response flexion (about 15 degrees just after contact, then straight again) is not modelled.
 
 Left over at the level's default (`physical` 0.5), 1.3 m/s: hip flexion peaks at 39 degrees in the swing (normal about 30), pelvis turn 5.8 (6 to 12, from memory). At 1.8 m/s, a fast walk, the cadence is 149 a minute and the pelvis turns 17 degrees and tilts 12, which the ragdoll's soft pelvis adds. With `physical` 0 (the gait alone) the pelvis sways 0.12 m and the hip extends 25 degrees: the ragdoll is what keeps those down, so they are not to be taken from the gait.
+
+## The head (2026-12-12)
+
+`som run example/walklab --cc cc -- head` (and `bare`, `knobs`, `trace`) follows the head over a steady walk, in the world and after the steady drift is taken out: its range up, sideways and along, its acceleration (root mean square, and the most) and its jitter (how far it is from the mean of the five frames about it).
+
+What a head does in a person, as far as the papers found say: the upper body's acceleration is *attenuated* from pelvis to head, mostly along the way of walking, and the vertical is the steadiest ([Mazzà et al. 2008](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC2596778/)); head pitch stays small in space and above about 1.2 m/s it is tightly coupled to, and compensates, the head's vertical movement ([Frontiers in Human Neuroscience 2019](https://frontiersin.org/article/10.3389/fnhum.2019.00179/full)), which is to say the head is kept still and its translation limited. No source found gave numbers for the head's range or acceleration, so the check is relative: the head should shake no more than the pelvis, and the centre of mass goes about 5 cm up and sideways.
+
+Measured, Dante at 1.8 m/s (the level's), acceleration rms along / up / sideways, m/s²:
+
+| what is drawn | head | pelvis | peak | jitter |
+|---|---|---|---|---|
+| the gait alone (`weight` 0) | 0.1 / 0.2 / 6 | | 21 | 1 mm |
+| the ragdoll's pose drawn (the level) | 65 / 23 / 66 | 20 / 19 / 9 | 512 | 11 mm |
+
+So the head shakes three to five times more than the pelvis (a person's shakes less), and the gait alone doesn't: what the ragdoll adds is the shaking. It happens at the frames a foot lands or lifts: the head moves 7 cm sideways in a frame as a foot lands. With the planted feet no longer held kinematically (an experiment, not kept) the sideways acceleration falls from 66 to 11 and the peak from 512 to 122, along the way of walking it stays at 24–31: the pins on landing are most of it and something else pushes the trunk along as well. Weight 0.5 (half the ragdoll's rotations) and strength 0.5 do not fix it; strength 0.2 is unstable; halving the physics step makes it worse (more time at the same load) and is not a way.
 
 ## Open questions
 

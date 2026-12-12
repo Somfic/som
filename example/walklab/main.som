@@ -14,11 +14,15 @@ struct Setup {
     load: f32,
     speed: f32,
     frames: u32,
+    ragdoll: bool,
+    legs: bool,
+    weight: f32,
+    strength: f32,
 }
 
 impl Setup {
     /// A walk on the flat, as the level has it.
-    fn flat() -> Setup = Setup { stairs: false, physical: 0.5, centre: 0.0, load: 0.0, speed: 1.8, frames: 400 };
+    fn flat() -> Setup = Setup { stairs: false, physical: 0.5, centre: 0.0, load: 0.0, speed: 1.8, frames: 400, ragdoll: true, legs: true, weight: 1.0, strength: 1.0 };
 }
 
 /// A figure walking in its world, ready to be stepped by frames.
@@ -69,7 +73,7 @@ fn lab(setup: &Setup) -> Lab? {
     let found = dante()?
     let mut read = model::Model::load(found) else e => { io::println("no Dante: {e}"); return none }
     give_skin(&mut read)
-    let legs = human::Joints::of_skeleton(&read.skeleton, human::Joints::xps())
+    let legs = human::Joints::of_skeleton(&read.skeleton, @human::Joints::xps())
     let points = bone_points_of(&read)
     let by_part = read.bone_points_by_mesh(0.3)
     let mut gpu = wgpu::Gpu::headless()
@@ -116,12 +120,14 @@ fn lab(setup: &Setup) -> Lab? {
     let mut physical = Physical::new()
     physical.physical = setup.physical
     physical.centre = setup.centre
+    physical.weight = setup.weight
+    physical.strength = setup.strength
     world.add(who, physical)
     let mut scripts = Scripts::new()
     scripts.add<Player>()
     scripts.add<Gait>()
-    scripts.add<FootPlacement>()
-    scripts.add<Physical>()
+    if setup.legs { scripts.add<FootPlacement>() }
+    if setup.ragdoll { scripts.add<Physical>() }
     scripts.add<Simulation>()
     let mut cx = Context::new(gpu, FIXED_STEP)
     cx.time.delta = FIXED_STEP
@@ -244,7 +250,7 @@ fn cycle(setup: &Setup) -> Cycle? {
     let mut lab = lab(setup)?
     let found = dante()?
     let probe = model::Model::load(found) else e => { return none }
-    let joints = human::Joints::of_skeleton(&probe.skeleton, human::Joints::xps())
+    let joints = human::Joints::of_skeleton(&probe.skeleton, @human::Joints::xps())
     let mut was = [false, false]
     let mut last_landing = [vec3(0.0, 0.0, 0.0), vec3(0.0, 0.0, 0.0)]
     let mut last_any: Vec3 = vec3(0.0, 0.0, 0.0)
@@ -391,7 +397,7 @@ fn walk(setup: &Setup) -> Walk? {
     let mut lab = lab(setup)?
     let found = dante()?
     let probe = model::Model::load(found) else e => { return none }
-    let joints = human::Joints::of_skeleton(&probe.skeleton, human::Joints::xps())
+    let joints = human::Joints::of_skeleton(&probe.skeleton, @human::Joints::xps())
     let mut lowest: f32 = 9.0
     let mut jump: f32 = 0.0
     let mut knee: f32 = 0.0
@@ -474,7 +480,6 @@ fn dante_walks_the_stairs_with_a_foot_in_the_middle_of_each_tread() {
 }
 
 /// Dante's walk against a normal one, as the references (docs/procedural-locomotion.md) have it, at the speed of a person's walk and at the level's: a table, not a check.
-@test
 fn lab_walk_against_normal() {
     let mut text = string::from("")
     for (speed, physical) in [(1.3, 0.5), (1.3, 0.0), (1.8, 0.5)] {
@@ -489,7 +494,6 @@ fn lab_walk_against_normal() {
 }
 
 /// Walks with the balance set as it is in each row, to see how it does: a table.
-@test
 fn lab_balance_sweep() {
     let mut lines: string = string::from("")
     for load in [0.0, 15.0] {
@@ -506,13 +510,12 @@ fn lab_balance_sweep() {
 }
 
 /// One leg over a steady walk at the keys' speed, a row every two frames: whether it is in a step, how far through, its thigh from the vertical (forward positive), the knee's bend, the ankle's height over the floor and how far ahead of its hip, and the pelvis's height: a table.
-@test
 fn lab_leg_trace() {
     let setup = Setup::flat()
     let mut lab = lab(&setup) else return
     let found = dante() else return
     let probe = model::Model::load(found) else e => { return }
-    let joints = human::Joints::of_skeleton(&probe.skeleton, human::Joints::xps())
+    let joints = human::Joints::of_skeleton(&probe.skeleton, @human::Joints::xps())
     let mut text = string::from("")
     for frame in 0..420 {
         advance(&mut lab, frame)
@@ -526,4 +529,187 @@ fn lab_leg_trace() {
         text = "{text}\n  {frame}: swing {s.swinging[0]} {foot.through} hip {hip} knee {bend} ankle up {s.ankles[0].y - s.plane} ahead {(s.ankles[0] - s.hips[0]).dot(s.heading)} pelvis {s.pelvis.y - s.plane}"
     }
     io::println("leg trace:{text}")
+}
+
+/// The head over a steady walk, in the world and by the heading (+x), and how it moves: its range up and down, sideways and along, its acceleration (root mean square and the most) against the pelvis's, and its jitter, how far it is from the average of the five frames about it: what shakes the picture of someone who looks through his eyes.
+struct Head {
+    rise: f32,
+    sway: f32,
+    surge: f32,
+    accel: [f32; 3],
+    pelvis_accel: [f32; 3],
+    peak: f32,
+    jitter: f32,
+    trace: string,
+}
+
+/// How a position moves, as its root-mean-square acceleration along each axis (x, y, z) in metres a second squared, from frames a sixtieth of a second apart.
+fn accelerations(path: &List<Vec3>) -> [f32; 3] {
+    let mut sum = [0.0, 0.0, 0.0]
+    let mut n: f32 = 0.0
+    let dt = FIXED_STEP
+    for i in 1..path.len - 1 {
+        let before = path.get(i - 1) else continue
+        let now = path.get(i) else continue
+        let after = path.get(i + 1) else continue
+        let a = (*after - *now * 2.0 + *before) / (dt * dt)
+        sum[0] += a.x * a.x
+        sum[1] += a.y * a.y
+        sum[2] += a.z * a.z
+        n += 1.0
+    }
+    if n == 0.0 { return [0.0, 0.0, 0.0] }
+    [(sum[0] / n).sqrt(), (sum[1] / n).sqrt(), (sum[2] / n).sqrt()]
+}
+
+/// A steady walk of `setup`, from frame 240, and how the head moved in it.
+fn head_of(setup: &Setup) -> Head? {
+    let mut lab = lab(setup)?
+    let found = dante()?
+    let probe = model::Model::load(found) else e => { return none }
+    let joints = human::Joints::of_skeleton(&probe.skeleton, @human::Joints::xps())
+    let mut heads: List<Vec3> = List::empty()
+    let mut pelvises: List<Vec3> = List::empty()
+    let mut bodies: List<Vec3> = List::empty()
+    let mut inner: List<string> = List::empty()
+    for frame in 0..setup.frames {
+        advance(&mut lab, frame)
+        let s = snap(&lab, &joints) else continue
+        if frame >= 240 {
+            heads.push(s.head)
+            pelvises.push(s.pelvis)
+            bodies.push(s.body)
+            let g = lab.world.get<Gait>(lab.who)?
+            inner.push("feet swinging {s.swinging[0]} {s.swinging[1]}")
+        }
+    }
+    let mut low = vec3(9999.0, 9999.0, 9999.0)
+    let mut high = vec3(-9999.0, -9999.0, -9999.0)
+    // The head's way from where it would be going straight on at the mean speed: what is left is its movement about the walk.
+    let first = heads.get(0)?
+    let last = heads.get(heads.len - 1)?
+    let drift = (*last - *first) / (heads.len - 1) as f32
+    let mut level: List<Vec3> = List::empty()
+    for i in 0..heads.len {
+        let p = heads.get(i)?
+        level.push(*p - drift * i as f32)
+    }
+    let mut trace = string::from("")
+    let mean = {
+        let mut m = vec3(0.0, 0.0, 0.0)
+        for p in &level { m = m + p }
+        m / level.len as f32
+    }
+    for i in 0..level.len {
+        let p = level.get(i)?
+        low = vec3(low.x.min(p.x), low.y.min(p.y), low.z.min(p.z))
+        high = vec3(high.x.max(p.x), high.y.max(p.y), high.z.max(p.z))
+        if i < 60 {
+            let d = (*p - mean) * 1000.0
+            let pe = *pelvises.get(i)? - *bodies.get(i)?
+            let pe0 = *pelvises.get(0)? - *bodies.get(0)?
+            let q = (pe - pe0) * 1000.0
+            trace = "{trace}\n  {240 + i}: head along {d.x} up {d.y} sideways {d.z} mm; pelvis from the capsule along {q.x} up {q.y} sideways {q.z} mm; {inner.get(i)?}"
+        }
+    }
+    let mut jitter_sum: f32 = 0.0
+    let mut jitter_n: f32 = 0.0
+    for i in 2..heads.len - 2 {
+        let mut average = vec3(0.0, 0.0, 0.0)
+        for k in 0..5 { average = average + *level.get(i + k - 2)? }
+        average = average / 5.0
+        let off = *level.get(i)? - average
+        jitter_sum += off.dot(off)
+        jitter_n += 1.0
+    }
+    let mut peak: f32 = 0.0
+    for i in 1..heads.len - 1 {
+        let a = (*heads.get(i + 1)? - *heads.get(i)? * 2.0 + *heads.get(i - 1)?) / (FIXED_STEP * FIXED_STEP)
+        peak = peak.max(a.length)
+    }
+    Head {
+        rise: high.y - low.y,
+        sway: high.z - low.z,
+        surge: high.x - low.x,
+        accel: accelerations(&heads),
+        pelvis_accel: accelerations(&pelvises),
+        peak,
+        jitter: if jitter_n > 0.0 { (jitter_sum / jitter_n).sqrt() } else { 0.0 },
+        trace,
+    }
+}
+
+/// The head's motion at the keys' speeds with the ragdoll's share as set, as lines: a table.
+fn lab_head() {
+    let mut text = string::from("")
+    for (speed, physical) in [(1.3, 0.5), (1.3, 0.0), (1.8, 0.5), (1.8, 0.0)] {
+        let mut setup = Setup::flat()
+        setup.speed = speed
+        setup.physical = physical
+        setup.frames = 600
+        let h = head_of(&setup) else return
+        text = "{text}\nkeys at {speed} m/s, physical {physical}: head range up {h.rise} m, sideways {h.sway} m, along {h.surge} m (about the steady walk); acceleration rms along/up/sideways {h.accel[0]} {h.accel[1]} {h.accel[2]} m/s2 (pelvis {h.pelvis_accel[0]} {h.pelvis_accel[1]} {h.pelvis_accel[2]}), peak {h.peak} m/s2; jitter (off the mean of five frames) {h.jitter * 1000.0} mm"
+    }
+    io::println("head:{text}")
+}
+
+/// The head, frame by frame, for a second of a steady walk at the level's own setting.
+fn lab_head_trace(physical: f32) {
+    let mut setup = Setup::flat()
+    setup.physical = physical
+    setup.frames = 400
+    let h = head_of(&setup) else return
+    io::println("head trace (from the mean of what is measured):{h.trace}")
+}
+
+/// The ragdoll's share asked for after the table's name, half if none.
+fn physical_of(args: &List<string>) -> f32 {
+    if args.len > 2 {
+        let n = f32::parse(args[2])
+        if n { return n }
+    }
+    0.5
+}
+
+fn main() {
+    let args = io::args()
+    let what = if args.len > 1 { args[1] } else { string::from("walk") }
+    if what == "walk" { lab_walk_against_normal() }
+    else if what == "sweep" { lab_balance_sweep() }
+    else if what == "leg" { lab_leg_trace() }
+    else if what == "head" { lab_head() }
+    else if what == "bare" { lab_head_bare() }
+    else if what == "knobs" { lab_head_knobs() }
+    else if what == "trace" { lab_head_trace(physical_of(&args)) }
+    else { io::println("walk, sweep, leg, head or trace") }
+}
+
+/// What the head does with each layer left out, to find which one moves it by jumps: the gait alone; with the feet placed; with the ragdoll over it.
+fn lab_head_bare() {
+    let mut text = string::from("")
+    for (legs, ragdoll) in [(false, false), (true, false), (true, true)] {
+        let mut setup = Setup::flat()
+        setup.legs = legs
+        setup.ragdoll = ragdoll
+        setup.physical = 0.0
+        setup.frames = 600
+        let h = head_of(&setup) else return
+        text = "{text}\nfeet placed {legs}, ragdoll {ragdoll}: head range up {h.rise} sideways {h.sway} along {h.surge} m; acceleration rms along/up/sideways {h.accel[0]} {h.accel[1]} {h.accel[2]} m/s2, peak {h.peak}, jitter {h.jitter * 1000.0} mm"
+    }
+    io::println("head, layer by layer:{text}")
+}
+
+/// What the head does as the ragdoll's share of the drawn pose (`weight`), how hard its muscles pull (`strength`) and how much of the balance it finds (`physical`) are changed: a table, to see what the shaking is made of.
+fn lab_head_knobs() {
+    let mut text = string::from("")
+    for (physical, weight, strength) in [(0.5, 1.0, 1.0), (0.0, 1.0, 1.0), (0.5, 0.5, 1.0), (0.5, 1.0, 0.5), (0.5, 1.0, 0.2), (0.5, 0.0, 1.0), (0.0, 0.0, 0.0)] {
+        let mut setup = Setup::flat()
+        setup.physical = physical
+        setup.weight = weight
+        setup.strength = strength
+        setup.frames = 600
+        let h = head_of(&setup) else return
+        text = "{text}\nphysical {physical}, weight {weight}, strength {strength}: head range up {h.rise} sideways {h.sway} along {h.surge} m; acceleration rms along/up/sideways {h.accel[0]} {h.accel[1]} {h.accel[2]} m/s2, peak {h.peak}, jitter {h.jitter * 1000.0} mm"
+    }
+    io::println("head, ragdoll knobs:{text}")
 }
