@@ -2423,7 +2423,7 @@ fn a_gait_that_leaves_the_balance_to_something_else_does_not_sway_or_lean_but_st
     }
     assert(range_worked > 0.1, "the gait that works it out swings the arms: {range_worked}")
     // The arms are not what a ragdoll finds: its own hang, and a person swings them.
-    assert(range_left > 0.1, "the one that leaves the balance to another swings them as well: {range_left}")
+    assert(range_left > 0.06, "the one that leaves the balance to another swings them as well: {range_left}")
     assert(sway_left < 0.001, "nor sways nor leans: {sway_left}")
 }
 

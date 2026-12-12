@@ -634,6 +634,16 @@ impl Simulation {
         none
     }
 
+    /// The joints of `entity`'s skeleton that hang from the body without being part of it (a coat, a strap): they swing and fall, and are the ragdoll's to draw.
+    pub fn secondary_of(&self, entity: ecs::Entity) -> List<usize> {
+        let mut out: List<usize> = List::empty()
+        for d in &self.dolls {
+            if d.entity != entity { continue }
+            for j in &d.morphology.secondary { out.push(j) }
+        }
+        out
+    }
+
     /// The joint `entity`'s ragdoll's thighs hang from, the one `hold_hips` holds, if it has a ragdoll.
     pub fn hips_of(&self, entity: ecs::Entity) -> usize? {
         for d in &self.dolls {

@@ -12,7 +12,7 @@
 //! It takes a figure's feet where the footsteps have them; `FootPlacement`, the legs' layer, then puts them on the ground they are over, as it does for a clip's.
 
 /// How fast the pelvis goes to where the legs need it, as `1 - e^(-ease * seconds)` of the way each frame.
-@const SINK_EASE: f32 = 25.0
+@const SINK_EASE: f32 = 12.0
 /// How far a foot bows outward at the middle of its step, so that it clears the other, metres.
 @const BOW: f32 = 0.03
 /// Where in a step the foot is highest: the arc is bent so that it peaks early and comes down long before it lands, as a person's foot does (a power of how far through the step it is, below 1).
@@ -27,8 +27,12 @@
 @const COUNTER_LEAK: f32 = 3.0
 
 /// How fast the pelvis and the trunk go to where the balance has them, as `1 - e^(-ease * seconds)` of the way each frame, how far the pelvis goes sideways at most, in metres, how far the trunk leans at most, in radians, and how tall the trunk is, in metres.
-@const BALANCE_EASE: f32 = 12.0
+@const BALANCE_EASE: f32 = 8.0
 @const MOST_SWAY: f32 = 0.06
+/// How much lower the hips are on both feet than over one, metres.
+@const BOUNCE: f32 = 0.03
+/// How fast that follows, a second.
+@const DIP_EASE: f32 = 10.0
 /// How fast the pelvis's drop follows the leg that is in a step, a second.
 @const ROLL_EASE: f32 = 12.0
 @const MOST_LEAN: f32 = 0.15
@@ -75,6 +79,10 @@ pub struct Gait {
     /// How far the pelvis drops on the side of the leg that is in a step, radians (a person's hip line tilts 11 to 15 degrees over a stride, which is this and what the rest of the body adds), and how far it has now (eased); the trunk turns back against it, upright.
     pub roll: f32,
     rolled: f32,
+    /// How much lower the hips are than the legs need for being on both feet, eased: a person's go down and up about 4 centimetres over a step.
+    dip: f32,
+    /// How much of the pelvis's drop the trunk turns back against (the rest rolls with it a little, as a person's shoulders tilt 4 to 7 degrees).
+    pub hold: f32,
     /// How much of the arms' swing, the chest's and head's turning back, the pelvis's sway and the trunk's lean is worked out here, 0 to 1: the rest is left to the ragdoll over this, whose own weights and joints find it (`Physical::physical`).
     pub balance: f32,
     /// How fast the figure goes at a full walk, in metres a second: slower, the steps are shorter.
@@ -204,8 +212,15 @@ impl Gait {
         let axis = (first_hip.hip_at + second_hip.hip_at) * 0.5
         let mut coms: List<Vec3> = List::empty()
         for foot in &feet { coms.push(foot.hip_at + (foot.rest - foot.hip_at) * 0.5) }
+        // What moves and turns with the hips is the trunk as well as the legs: where the legs and the spine meet, which is above the joint the thighs hang from in a rig where the spine is not under it (`root hips` over `pelvis`).
+        let mut pelvis = pelvis
+        let first_spine = spine.get(0)
+        if first_spine {
+            let meeting = common_ancestor(skeleton, pelvis, *first_spine)
+            if meeting { pelvis = meeting }
+        }
         let footsteps = Footsteps::of(feet, ahead)
-        Gait { footsteps, swings, pelvis, base: hung, front: ahead, right, stride: length * 1.4, duty: 0.62, lift: length * 0.14, bob: 0.03, lean: 0.07, kilos: 70.0, cancel: 0.45, yaw: 0.15, twist: 0.6, sway: 1.0, roll: 0.12, rolled: 0.0, balance: 1.0, full_speed: 1.4, tuck: length * 0.2, width: -0.06, ease: 10.0, moving: 0.0, air: 0.0, sink: 0.0, loads: [0.0, 0.0], counter: 0.0, shift: 0.0, tilt: 0.0, axis, spine, head, coms, seen: false }
+        Gait { footsteps, swings, pelvis, base: hung, front: ahead, right, stride: length * 1.4, duty: 0.62, lift: length * 0.14, bob: 0.03, lean: 0.02, kilos: 70.0, cancel: 0.4, yaw: 0.15, twist: 0.9, sway: 0.7, roll: 0.12, rolled: 0.0, dip: 0.0, hold: 0.55, balance: 1.0, full_speed: 1.4, tuck: length * 0.2, width: -0.06, ease: 10.0, moving: 0.0, air: 0.0, sink: 0.0, loads: [0.0, 0.0], counter: 0.0, shift: 0.0, tilt: 0.0, axis, spine, head, coms, seen: false }
     }
 
     /// Where leg `i`'s knee is to be bent toward, in the model, the leg going from `hip` to `ankle`: out in front of the middle of it, the way the foot points, as a knee goes (an ankle does not turn much against the shin).
@@ -220,6 +235,13 @@ impl Gait {
 
     /// How many kilograms are carried in the right hand (`right`) or the left (`carry`).
     pub fn load(&self, right: bool) -> f32 = if right { self.loads[1] } else { self.loads[0] };
+
+    /// The joints the arms swing from.
+    pub fn shoulders(&self) -> List<usize> {
+        let mut out: List<usize> = List::empty()
+        for arm in &self.swings { out.push(arm.shoulder) }
+        out
+    }
 
     /// The lowest joint of the spine, which the trunk leans at, if the rig has one.
     pub fn waist(&self) -> usize? {
@@ -363,16 +385,20 @@ impl Gait {
         // Eased both ways, quickly: the need has kinks where the other leg becomes the one that reaches furthest, and the bent knees of a walk give the room the lag takes.
         // No more than a tenth of the leg: the first step from standing lets the other foot trail further than a stride, and it is let lift a little then, not lunged for.
         let most = if first_leg { first_leg.length * 0.1 } else { 0.1 }
-        let wanted = (need * (1.0 - self.air)).max(crouch).min(most)
+        // On both feet the body is at its lowest, and highest over the one that stands: a person's hips go up and down about 4 centimetres over a step.
+        let mut both = true
+        for foot in &self.footsteps.feet { if foot.swinging { both = false } }
+        self.dip += ((if both { BOUNCE * walking } else { 0.0 }) - self.dip) * (1.0 - (-DIP_EASE * dt).exp())
+        let wanted = (need * (1.0 - self.air)).max(crouch).max(0.0).min(most)
         self.sink += (wanted - self.sink) * (1.0 - (-SINK_EASE * dt).exp())
-        ik::move_joint(skeleton, pose, self.pelvis, vec3(0.0, -self.sink, 0.0) + self.right * self.shift)
+        ik::move_joint(skeleton, pose, self.pelvis, vec3(0.0, -(self.sink + self.dip), 0.0) + self.right * self.shift)
         ik::turn_joint(skeleton, pose, self.pelvis, Quat::from_axis_angle(self.right, -self.lean * walking) * Quat::from_axis_angle(up, psi) * Quat::from_axis_angle(front, self.rolled))
         // The chest turns back against the pelvis, the head back against the chest, and the trunk leans against what would put the weight off the feet.
         let spine_joints = self.spine.len
         for k in 0..spine_joints {
             let joint = self.spine.get(k) else continue
             let mut turn = Quat::from_axis_angle(up, -(1.0 + self.twist) * psi * self.balance / spine_joints as f32)
-            if k == 0 { turn = Quat::from_axis_angle(front, self.tilt - self.rolled) * turn }
+            if k == 0 { turn = Quat::from_axis_angle(front, self.tilt - self.rolled * self.hold) * turn }
             ik::turn_joint(skeleton, pose, *joint, turn)
         }
         let heading = self.head

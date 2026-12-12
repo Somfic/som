@@ -22,6 +22,8 @@
 @const REAL_EASE: f32 = 10.0
 /// How long what is drawn of the ragdoll lags it, seconds (`Physical::calm`).
 @const CALM: f32 = 0.05
+/// How much of the ragdoll's pose the trunk, neck and head draw (`Physical::trunk`).
+@const TRUNK: f32 = 0.15
 /// How much more than the pelvis has pitched forward the waist turns back (what it has is more than the muscles do, as far as they get: with this, a trunk that leans 8 degrees at a fast walk leans 3).
 @const PITCH_BACK: f32 = 2.0
 
@@ -49,6 +51,11 @@ pub struct Physical {
     /// How far the pelvis has gone sideways and how far the trunk leans (positive to the right) to put the centre of mass over the feet that stand: eased.
     shift: f32,
     tilt: f32,
+    /// How much of the ragdoll's is drawn of each part, 0 (the gait's alone) to 1: the trunk, neck and head are the gait's, which is steady and which a person's is (the ragdoll adds shake they do not have), a little of the ragdoll's going into them; the arms and what hangs from the body (a coat) are the ragdoll's, which is what they are there for. The legs are the gait's and foot placement's.
+    pub trunk: f32,
+    pub loose: f32,
+    /// Which of the figure's joints are the trunk's (1), the loose ones' (2) or neither (0), when it was last worked out.
+    kinds: List<u8>,
     /// How long, in seconds, what is drawn of the ragdoll is let to lag what it is (a one-pole low-pass on every joint but the legs', and the pelvis's place): the muscles and the pins and the soft pelvis chatter a little at the step the physics is stepped at, a few millimetres at the head that a person's head does not have. 0 is none.
     pub calm: f32,
     calmed: List<Quat>,
@@ -59,7 +66,7 @@ pub struct Physical {
 
 impl Physical {
     /// All of the ragdoll's pose, pulled to the base's as hard as the muscles go.
-    pub fn new() -> Physical = Physical { weight: 1.0, strength: 1.0, reach: 1.0, hands: 0.1, arms: 0.4, feet: 1.0, physical: 0.5, centre: 0.0, steady: 1.0, shift: 0.0, tilt: 0.0, calm: CALM, calmed: List::empty(), calmed_root: vec3(0.0, 0.0, 0.0), started: false };
+    pub fn new() -> Physical = Physical { weight: 1.0, strength: 1.0, reach: 1.0, hands: 0.1, arms: 0.4, feet: 1.0, physical: 0.0, centre: 0.0, steady: 1.0, shift: 0.0, tilt: 0.0, trunk: TRUNK, loose: 1.0, kinds: List::empty(), calm: CALM, calmed: List::empty(), calmed_root: vec3(0.0, 0.0, 0.0), started: false };
 }
 
 impl ecs::Inspect for Physical {
@@ -68,6 +75,8 @@ impl ecs::Inspect for Physical {
     fn inspect(&mut self, v: &mut any ecs::Visitor) {
         let unit = ecs::Look::of(none, none, none, ecs::Slider::of(0.0, 1.0), ecs::Step::of(0.01), none, ecs::Tooltip::of("how much of the ragdoll's pose is drawn: 0 is the gait's alone"), none)
         v.float("weight", &mut self.weight, &unit)
+        v.float("trunk", &mut self.trunk, &unit)
+        v.float("loose", &mut self.loose, &unit)
         let pull = ecs::Look::of(none, none, none, ecs::Slider::of(0.0, 1.0), ecs::Step::of(0.01), none, ecs::Tooltip::of("how hard the ragdoll's muscles pull to the gait's pose"), none)
         v.float("strength", &mut self.strength, &pull)
         let goals = ecs::Look::of(none, none, none, ecs::Slider::of(0.0, 1.0), ecs::Step::of(0.01), none, ecs::Tooltip::of("how hard the head and hands are pulled to where the gait has them"), none)
@@ -88,7 +97,10 @@ impl ecs::Inspect for Physical {
 
 /// The pose `base` turned toward `ragdoll`'s by `weight`, joint by joint: each joint's rotation. Not the root, which stays where the base has it: the pelvis is held where the base has it, so the ragdoll's root (which rides on it, by where the
 /// rig was made) would be the base's again, lowered a second time by whatever the base has put the pelvis below it (a crouch in a step, a foot placement's drop).
-mod fn blended(base: &anim::Pose, ragdoll: &anim::Pose, weight: f32) -> anim::Pose {
+mod fn blended(base: &anim::Pose, ragdoll: &anim::Pose, weight: f32) -> anim::Pose = blended_by(base, ragdoll, weight, &List::empty(), 1.0, 1.0);
+
+/// As `blended`, each joint by its own weight: `kinds` says which are the trunk's (`trunk` of `weight`), which are loose (`loose` of it), and the rest (none of it) -- or, with no `kinds`, all of them by `weight`.
+mod fn blended_by(base: &anim::Pose, ragdoll: &anim::Pose, weight: f32, kinds: &List<u8>, trunk: f32, loose: f32) -> anim::Pose {
     let mut locals: List<Transform> = List::with_capacity(base.locals.len)
     for i in 0..base.locals.len {
         let mine = base.locals.get(i) else break
@@ -96,7 +108,12 @@ mod fn blended(base: &anim::Pose, ragdoll: &anim::Pose, weight: f32) -> anim::Po
         if i == 0 {
             locals.push(*mine)
         } else {
-            locals.push(Transform::scaled(mine.position, mine.rotation.slerp(theirs.rotation, weight), mine.scale))
+            let mut by = weight
+            if kinds.len > 0 {
+                let kind = kinds.get(i)
+                by = if kind { if *kind == 1 { weight * trunk } else if *kind == 2 { weight * loose } else { 0.0 } } else { 0.0 }
+            }
+            locals.push(Transform::scaled(mine.position, mine.rotation.slerp(theirs.rotation, by), mine.scale))
         }
     }
     anim::Pose { locals }
@@ -122,6 +139,21 @@ impl Behaviour for Physical {
         let gait_now = world.get_mut<Gait>(me)
         if gait_now { gait_now.balance = 1.0 - self.physical.clamp(0.0, 1.0) }
         let mut actor = world.take<Actor>(me) else return
+        if self.kinds.len != actor.character.pose.locals.len {
+            let mut trunk_joints: List<usize> = List::empty()
+            let mut loose_joints: List<usize> = List::empty()
+            let mut leg_joints: List<usize> = List::empty()
+            let gait_now = world.get<Gait>(me)
+            if gait_now {
+                for j in &gait_now.spine { trunk_joints.push(j) }
+                if gait_now.head { trunk_joints.push(gait_now.head) }
+                for j in gait_now.shoulders() { loose_joints.push(j) }
+            }
+            let sim_now = world.get<Simulation>(sim)
+            if sim_now { for j in sim_now.secondary_of(me) { loose_joints.push(j) } }
+            for l in &legs { leg_joints.push(l[0]) }
+            self.kinds = kinds_of(&actor.character.skeleton, &trunk_joints, &loose_joints, &leg_joints)
+        }
         if !actor.driven {
             let physics = world.get_mut<Simulation>(sim)
             if physics {
@@ -215,7 +247,7 @@ impl Behaviour for Physical {
                 // What is drawn: the ragdoll's pose as the last step left it, toward the base's.
                 let shown = physics.pose_of(me)
                 if shown && self.weight > 0.0 {
-                    actor.character.pose = blended(&actor.character.pose, &shown.pose, self.weight.min(1.0))
+                    actor.character.pose = blended_by(&actor.character.pose, &shown.pose, self.weight.min(1.0), &self.kinds, self.trunk, self.loose)
                     // The pelvis where the body has it, if it is let go from where the gait has it: how far it has gone and turned, about where it is held, is the root's, which the ragdoll's hips ride on.
                     if self.physical > 0.0 {
                         let (off, turn) = physics.hips_deviation(me)
@@ -286,6 +318,29 @@ impl Behaviour for Physical {
         }
         world.put(me, actor)
     }
+}
+
+/// For each joint of `skeleton`, which part of the figure it is in: 1 the trunk (a joint of `trunk`, or under one), 2 loose (under one of `loose`: an arm, a coat), 0 neither (the legs, the pelvis): by the nearest joint on the way up to the root that is in any of them.
+fn kinds_of(skeleton: &anim::Skeleton, trunk: &List<usize>, loose: &List<usize>, legs: &List<usize>) -> List<u8> {
+    let mut out: List<u8> = List::with_capacity(skeleton.count)
+    for j in 0..skeleton.count {
+        let mut kind: u8 = 0
+        let mut k = j as i32
+        let mut guard = 0
+        while k >= 0 && guard < 64 {
+            guard += 1
+            let at = k as usize
+            let mut found = false
+            for x in loose { if x == at { kind = 2; found = true } }
+            if !found { for x in trunk { if x == at { kind = 1; found = true } } }
+            if !found { for x in legs { if x == at { kind = 0; found = true } } }
+            if found { break }
+            let parent = skeleton.parents.get(at) else break
+            k = *parent
+        }
+        out.push(kind)
+    }
+    out
 }
 
 /// Which way the figure goes along the ground, in the world (nothing, if it has no gait), what it carries in its left and right hands, in kilograms, and its waist joint, from its gait.

@@ -24,11 +24,12 @@ struct Setup {
     yaw_k: f32,
     twist_k: f32,
     sway_k: f32,
+    hold_k: f32,
 }
 
 impl Setup {
     /// A walk on the flat, as the level has it.
-    fn flat() -> Setup = Setup { stairs: false, physical: 0.5, centre: 0.0, load: 0.0, speed: 1.8, frames: 400, ragdoll: true, legs: true, weight: 1.0, strength: 1.0, arms: 0.4, hands: 0.1, lift_k: 1.0, yaw_k: 1.0, twist_k: 1.0, sway_k: 1.0 };
+    fn flat() -> Setup = Setup { stairs: false, physical: 0.0, centre: 0.0, load: 0.0, speed: 1.8, frames: 400, ragdoll: true, legs: true, weight: 1.0, strength: 1.0, arms: 0.4, hands: 0.1, lift_k: 1.0, yaw_k: 1.0, twist_k: 1.0, sway_k: 1.0, hold_k: 1.0 };
 }
 
 /// A figure walking in its world, ready to be stepped by frames.
@@ -123,6 +124,7 @@ fn lab(setup: &Setup) -> Lab? {
     gait_made.yaw = gait_made.yaw * setup.yaw_k
     gait_made.twist = gait_made.twist * setup.twist_k
     gait_made.sway = gait_made.sway * setup.sway_k
+    gait_made.hold = gait_made.hold * setup.hold_k
     if setup.load > 0.0 { gait_made.carry(true, setup.load) }
     world.add(who, gait_made)
     world.add(who, feet)
@@ -250,6 +252,7 @@ struct Cycle {
     hip_ext: f32,
     pelvis_turn: f32,
     chest_turn: f32,
+    chest_tilt: f32,
     pelvis_tilt: f32,
     rise: f32,
     sway: f32,
@@ -282,6 +285,7 @@ fn cycle(setup: &Setup) -> Cycle? {
     let mut hip = Span::new()
     let mut turn = Span::new()
     let mut chest = Span::new()
+    let mut chest_roll = Span::new()
     let mut tilt = Span::new()
     let mut rise = Span::new()
     let mut sway = Span::new()
@@ -338,6 +342,7 @@ fn cycle(setup: &Setup) -> Cycle? {
         tilt.push(across.y.atan2(across.dot(s.right)) * 57.29578)
         let over = s.shoulders[1] - s.shoulders[0]
         chest.push(over.dot(s.heading).atan2(over.dot(s.right)) * 57.29578)
+        chest_roll.push(over.y.atan2(over.dot(s.right)) * 57.29578)
         rise.push(s.pelvis.y)
         sway.push((s.pelvis - s.body).dot(s.right))
         head.push(s.head.y)
@@ -359,7 +364,7 @@ fn cycle(setup: &Setup) -> Cycle? {
         double: double_frames / measured,
         knee_swing, knee_stance,
         hip_flex: hip.high, hip_ext: -hip.low,
-        pelvis_turn: turn.width(), chest_turn: chest.width(), pelvis_tilt: tilt.width(),
+        pelvis_turn: turn.width(), chest_turn: chest.width(), chest_tilt: chest_roll.width(), pelvis_tilt: tilt.width(),
         rise: rise.width(), sway: sway.width(),
         arm: arm.width(),
         head_rise: head.width(),
@@ -386,9 +391,10 @@ fn against_normal(c: &Cycle) -> string {
     out = "{out}\n{row(string::from("knee bend, peak in the swing"), c.knee_swing, 69.0, 81.0, string::from("deg"))}"
     out = "{out}\n{row(string::from("knee bend, peak standing (at push-off; loading flexion is not modelled)"), c.knee_stance, 30.0, 45.0, string::from("deg"))}"
     out = "{out}\n{row(string::from("hip flexion, peak"), c.hip_flex, 31.0, 40.0, string::from("deg"))}"
-    out = "{out}\n{row(string::from("hip extension, peak"), c.hip_ext, 5.0, 15.0, string::from("deg"))}"
+    out = "{out}\n{row(string::from("hip extension, peak"), c.hip_ext, 15.0, 33.0, string::from("deg"))}"
     out = "{out}\n{row(string::from("pelvis turn, range"), c.pelvis_turn, 8.0, 15.0, string::from("deg"))}"
     out = "{out}\n{row(string::from("shoulders turn (against the pelvis), range"), c.chest_turn, 8.0, 15.0, string::from("deg"))}"
+    out = "{out}\n{row(string::from("shoulders tilt side to side, range"), c.chest_tilt, 4.0, 8.0, string::from("deg"))}"
     out = "{out}\n{row(string::from("pelvis tilt side to side, range"), c.pelvis_tilt, 11.0, 15.0, string::from("deg"))}"
     out = "{out}\n{row(string::from("pelvis rise and fall, range"), c.rise, 0.033, 0.046, string::from("m"))}"
     out = "{out}\n{row(string::from("pelvis sideways, range"), c.sway, 0.044, 0.096, string::from("m"))}"
@@ -499,7 +505,7 @@ fn dante_walks_the_stairs_with_a_foot_in_the_middle_of_each_tread() {
 /// Dante's walk against a normal one, as the references (docs/procedural-locomotion.md) have it, at the speed of a person's walk and at the level's: a table, not a check.
 fn lab_walk_against_normal() {
     let mut text = string::from("")
-    for (speed, physical) in [(1.3, 0.5), (1.3, 0.0), (1.8, 0.5)] {
+    for (speed, physical) in [(1.3, 0.0), (1.8, 0.0), (1.3, 0.5)] {
         let mut setup = Setup::flat()
         setup.speed = speed
         setup.physical = physical
@@ -722,6 +728,7 @@ fn main() {
     else if what == "start" { lab_start() }
     else if what == "posture" { lab_posture() }
     else if what == "tune" { lab_tune() }
+    else if what == "chain" { lab_chain() }
     else if what == "trace" { lab_head_trace(physical_of(&args)) }
     else { io::println("walk, sweep, leg, head or trace") }
 }
@@ -960,16 +967,46 @@ fn dante_does_not_lean_into_his_walk_like_a_man_in_a_snowstorm() {
 /// What a few of the gait's numbers do to the measures that are off against people (1.3 m/s, docs/walk-reference: knee swing 69 to 81, hip flexion 31 to 40, pelvis turn 8 to 15, pelvis tilt 11 to 15, shoulders 8 to 15, rise 0.033 to 0.046, pelvis sideways 0.044 to 0.096, arm swing 21 to 36): a row for each setting, as multiples of what the gait has.
 fn lab_tune() {
     let mut text = string::from("")
-    for (lift, yaw, twist, sway) in [(3.0, 2.5, 1.0, 1.0), (3.5, 2.5, 1.0, 1.0)] {
+    for (lift, yaw, twist, sway) in [(0.0, 1.0, 1.0, 0.7), (0.3, 1.0, 1.0, 0.7), (0.6, 1.0, 1.0, 0.7), (1.0, 1.0, 1.0, 0.7)] {
         let mut setup = Setup::flat()
         setup.speed = 1.3
         setup.frames = 700
-        setup.lift_k = lift
+        setup.lift_k = 1.0
         setup.yaw_k = yaw
         setup.twist_k = twist
         setup.sway_k = sway
+        setup.hold_k = lift
         let c = cycle(&setup) else return
-        text = "{text}\nlift x{lift}, yaw x{yaw}, twist x{twist}, sway x{sway}: knee {c.knee_swing} hip {c.hip_flex}/{c.hip_ext} pelvis turn {c.pelvis_turn} tilt {c.pelvis_tilt} shoulders {c.chest_turn} rise {c.rise} sideways {c.sway} arm {c.arm}"
+        let hh = head_of(&setup) else return
+        text = "{text}\nlift x{lift}, yaw x{yaw}, twist x{twist}, sway x{sway}: head sideways {hh.sway} over pelvis {hh.lean} (people 0.045-0.10, 0.005-0.02): knee {c.knee_swing} hip {c.hip_flex}/{c.hip_ext} pelvis turn {c.pelvis_turn} tilt {c.pelvis_tilt} shoulders turn {c.chest_turn} tilt {c.chest_tilt} rise {c.rise} sideways {c.sway} arm {c.arm}"
     }
     io::println("tune:{text}")
+}
+
+/// The joints from the root to the waist, the head and a thigh, by name: where the pelvis is in the skeleton.
+fn lab_chain() {
+    let l = lab(&Setup::flat()) else return
+    let actor = l.world.get<Actor>(l.who) else return
+    let gait = l.world.get<Gait>(l.who) else return
+    let skeleton = &actor.character.skeleton
+    let waist = gait.waist() else return
+    let mut chains: List<usize> = List::empty()
+    chains.push(waist)
+    if gait.head { chains.push(gait.head) }
+    let hips = l.world.get<Simulation>(l.physics) else return
+    let pelvis = hips.hips_of(l.who) else return
+    chains.push(pelvis)
+    for start in chains {
+        let mut text = string::from("")
+        let mut k = start as i32
+        let mut guard = 0
+        while k >= 0 && guard < 30 {
+            guard += 1
+            let name = skeleton.names.get(k as usize) else break
+            text = "{name} < {text}"
+            let parent = skeleton.parents.get(k as usize) else break
+            k = *parent
+        }
+        io::println("chain from {start}: {text}")
+    }
 }
