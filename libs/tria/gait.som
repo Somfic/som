@@ -30,7 +30,7 @@
 @const BALANCE_EASE: f32 = 8.0
 @const MOST_SWAY: f32 = 0.06
 /// How much lower the hips are on both feet than over one, metres.
-@const BOUNCE: f32 = 0.03
+@const BOUNCE: f32 = 0.035
 /// How fast that follows, a second.
 @const DIP_EASE: f32 = 10.0
 /// How fast the pelvis's drop follows the leg that is in a step, a second.

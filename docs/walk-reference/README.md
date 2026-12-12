@@ -24,6 +24,7 @@ perl cmu_metrics.pl 35_01.bvh 0.1 0.9     # the middle 80 % of the clip, resampl
 | pelvis turn, range | 8 to 15 degrees (15 to 21) | grows with speed |
 | pelvis tilt side to side, range | 11 to 15 degrees | |
 | shoulders turn, range | 8 to 22 degrees (6 to 21) | |
+| shoulders tilt side to side, range | 4 to 7.5 degrees (9 to 13 above 1.4 m/s) | |
 | arm swing, range of a shoulder's angle | 21 to 36 degrees (34 to 125) | |
 | trunk's forward lean | -2 to 4 degrees, mean about 1 | |
 | pelvis rise and fall | 0.033 to 0.046 m (0.045 to 0.106) | |
