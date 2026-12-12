@@ -136,13 +136,12 @@ pub struct GraphicsSettings {
     pub direct_lighting: DirectLighting,
     /// How the lights' own light is sent back by a matte surface: Lambert's, or Burley's (`pbr::Diffuse`). The light from everywhere else stays Lambert's.
     pub diffuse: pbr::Diffuse,
-    pub anti_aliasing: post::AntiAliasing,
     pub render_scale: resolution::RenderScale,
     pub prepass: Prepass,
     pub glass: Glass,
     pub subsurface: Subsurface,
-    /// The film curve the light is shown through.
-    pub tonemap: post::Tonemap,
+    /// What is done to the picture once it is drawn: the antialiasing, the film curve the light is shown through, the bloom and the colour grade (`post::Settings`).
+    pub post: post::Settings,
 }
 
 impl Copy for GraphicsSettings {}
@@ -205,12 +204,11 @@ impl GraphicsSettings {
         volumetrics: Volumetrics::Froxel(Quality::Medium),
         direct_lighting: DirectLighting::Deferred,
         diffuse: pbr::Diffuse::Burley,
-        anti_aliasing: post::AntiAliasing::Fxaa,
         render_scale: resolution::RenderScale::Full,
         prepass: Prepass::On,
         glass: Glass::ScreenSpace,
         subsurface: Subsurface::ScreenSpace(Quality::Medium),
-        tonemap: post::Tonemap::Agx,
+        post: post::Settings::default(),
     };
 
     /// What a frame starts with on `gpu`: the settings for as much as `gpu_quality` says it can be asked to do.

@@ -1,0 +1,19 @@
+// The settings of the post-processing, all in one: the antialiasing, the film curve, the bloom and the colour grade. A renderer holds one (`GraphicsSettings::post` in the real-time renderer) and tells the passes of `passes.som` by it
+// (`Target::settings`), and the F1 screen has them as one card.
+
+/// What is done to a picture once it is drawn, and how.
+@Copy @Eq
+pub struct Settings {
+    /// How the picture's edges are smoothed.
+    pub anti_aliasing: AntiAliasing,
+    /// The film curve the light is shown through.
+    pub tonemap: Tonemap,
+    /// The glow round what is brighter than a screen goes (`BloomPass`; none by default), and the grade (`finish_graded`; none by default).
+    pub bloom: Bloom,
+    pub grade: Grade,
+}
+
+impl Settings {
+    /// FXAA, the AgX curve, no bloom and no grading.
+    pub fn default() -> Settings = Settings { anti_aliasing: AntiAliasing::Fxaa, tonemap: Tonemap::Agx, bloom: Bloom::default(), grade: Grade::default() };
+}

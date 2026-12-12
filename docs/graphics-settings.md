@@ -112,6 +112,23 @@ What is left out: the lights' shine and the glow aren't scattered. The path trac
 refract into, so it isn't the ground truth for any of these. The profile is Burley's, which a layered material (skin's own layers) isn't. `SOM_SUBSURFACE` (`1` translucency, `2` screen space, `3` rays) and
 `SOM_SUBSURFACE_QUALITY` pick the technique in the Sponza example, whose Subsurface scenes (`download.sh samples`) are the skull and the orange; `SOM_AMBIENT` takes down the sky's light to see them by the lights alone.
 
+## 10. Post-processing: bloom and colour grading (done)
+
+All of the post-processing is one `post::Settings` (`GraphicsSettings::post`): the antialiasing, the film curve, the bloom and the grade. A renderer tells the passes by it through `post::Target::settings`, so the real-time and the toon
+renderer have the same ones, and the F1 screen has them as the options of the post stage (the Performance panel).
+
+- **Bloom** (`post/bloom.som`, a pass before the antialiasing; `Bloom::default()` is off, intensity 0, which leaves the picture as it was). It reads the picture as linear light, as it is drawn, **times the exposure**, and keeps what is brighter than
+  `threshold` (1 is as bright as a screen goes, before the film curve) with a soft `knee`, by the brightest colour, so it follows the auto-exposure as an eye does. What glows is capped (`MOST_GLOW`, so a sun's disc or a hot highlight can't
+  drown the picture), blurred through a chain of 6 pictures each half the size of the one before, and added back in linear light, which the film curve then eases. `scatter` is how much of each blurrier picture is added to the one above (how far
+  it reaches). The blur is a setting that can be changed while it runs (`Bloom::blur`): **dual Kawase** (the default: 5 places down and 8 up, the cheaper) or **Gaussian** (the same chain with each picture blurred across and down by a 9 place
+  Gaussian: smoother and wider, two more passes for each picture; 0.19 ms against 0.11 on Sponza at 1280 by 1290).
+- **Grade** (`post/grade.som`) is done as the picture is shown (`finish_graded`, which is `finish_at` with a `Grade`), so it costs the pixels nothing more and a renderer that shows light with it has it. An exposure bias in stops and a white balance
+  (temperature, tint) go before the film curve; the contrast about the middle grey, the saturation and a vignette go after it, on what a screen shows. `Grade::default()` changes nothing.
+- `SOM_BLOOM`, `SOM_BLOOM_THRESHOLD`, `SOM_BLOOM_SCATTER` and `SOM_BLOOM_BLUR` (`0` dual Kawase, `1` Gaussian), and `SOM_EXPOSURE_BIAS`, `SOM_TEMPERATURE`, `SOM_TINT`, `SOM_CONTRAST`, `SOM_SATURATION` and `SOM_VIGNETTE`, all in
+  hundredths, set them to start with in the level and the Sponza example.
+
+Not done: the bloom is the pictures' one for all, with no lens dirt or star; the grade has no lift, gamma and gain or curves, and no LUT; a vignette is round and not by the lens.
+
 ## Left alone
 
 **Ambient occlusion** has the useful ground covered (material maps, GTAO, ray traced); HBAO would duplicate

@@ -686,7 +686,8 @@ fn main() {
     let prepass = env_number("SOM_PREPASS")
     if prepass >= 0 { settings.prepass = prepass_of(prepass) }
     let aa = env_number("SOM_AA")
-    if aa >= 0 { settings.anti_aliasing = anti_aliasing_of(aa) }
+    if aa >= 0 { settings.post.anti_aliasing = anti_aliasing_of(aa) }
+    read_post_env(&mut settings.post)
     let scale = env_number("SOM_SCALE")
     if scale >= 0 { settings.render_scale = render_scale_of(scale) }
     let glass = env_number("SOM_GLASS")
