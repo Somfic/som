@@ -776,6 +776,7 @@ fn main() {
     else if what == "chain" { lab_chain() }
     else if what == "stop" { lab_stop() }
     else if what == "turn" { lab_turn() }
+    else if what == "limp" { lab_limp() }
     else if what == "trace" { lab_head_trace(physical_of(&args)) }
     else { io::println("walk, sweep, leg, head or trace") }
 }
@@ -1182,4 +1183,64 @@ fn dante_leans_into_a_turn_and_turns_his_shoulders_toward_it() {
     // The camera goes to the right: people lean 2 to 7 degrees into a turn like that and their shoulders go round before the body does, 4 to 16.
     assert(lean / n > 2.0, "the trunk leans to the right, on average, by degrees: {lean / n}")
     assert(chest / n < -4.0, "the shoulders are turned toward it (negative here), degrees: {chest / n}")
+}
+
+/// The figure let fall at the 200th frame and stood up at the 330th (what R does in the level): where its head, its hips and the capsule are, every ten frames.
+fn lab_limp() {
+    let mut setup = Setup::flat()
+    setup.frames = 520
+    let mut lab = lab(&setup) else return
+    let found = dante() else return
+    let probe = model::Model::load(found) else e => { return }
+    let joints = human::Joints::of_skeleton(&probe.skeleton, @human::Joints::xps())
+    let mut text = string::from("")
+    for frame in 0..setup.frames {
+        if frame == 200 || frame == 330 {
+            let walking = lab.world.get_mut<Player>(lab.who) else continue
+            walking.limp = frame == 200
+        }
+        advance(&mut lab, frame)
+        let s = snap(&lab, &joints) else continue
+        if frame >= 190 && frame % 10 == 0 {
+            let sim_now = lab.world.get<Simulation>(lab.physics) else continue
+            let shown = sim_now.pose_of(lab.who)
+            let hp = sim_now.hips_position(lab.who)
+            if hp { text = "{text}\n  hips body at {hp.x} {hp.y} {hp.z}" }
+            if shown { text = "{text}\n  centre of the doll {shown.centre.x} {shown.centre.y}" }
+            let actor = lab.world.get<Actor>(lab.who) else continue
+            text = "{text}\n  {frame}: head {s.head.y - s.plane} m up, hips {s.pelvis.y - s.plane}, capsule at {s.body.x} {s.body.y}, hips at {s.pelvis.x}, drawn by the simulation {actor.driven}"
+        }
+    }
+    io::println("limp:{text}")
+}
+
+@test
+fn dante_falls_as_a_ragdoll_when_let_go_and_stands_up_and_walks_when_taken_back() {
+    let mut setup = Setup::flat()
+    setup.frames = 520
+    let mut lab = lab(&setup) else return
+    let found = dante() else return
+    let probe = model::Model::load(found) else e => { return }
+    let joints = human::Joints::of_skeleton(&probe.skeleton, @human::Joints::xps())
+    let mut low: f32 = 9.0
+    let mut apart: f32 = 0.0
+    let mut up_again: f32 = 0.0
+    let mut gone: f32 = 0.0
+    let mut at_stand: f32 = 0.0
+    for frame in 0..setup.frames {
+        if frame == 200 || frame == 330 {
+            let walking = lab.world.get_mut<Player>(lab.who) else continue
+            walking.limp = frame == 200
+        }
+        advance(&mut lab, frame)
+        let s = snap(&lab, &joints) else continue
+        if frame > 280 && frame < 330 { low = low.min(s.head.y - s.plane) }
+        if frame > 220 && frame < 330 { apart = apart.max((s.body - s.pelvis).length) }
+        if frame == 331 { at_stand = s.body.x }
+        if frame == 520 - 1 { up_again = s.head.y - s.plane; gone = s.body.x - at_stand }
+    }
+    assert(low < 0.4, "his head is near the floor when he has fallen: {low}")
+    assert(apart < 1.5, "the body stays with the ragdoll for the camera: {apart}")
+    assert(up_again > 1.5, "his head is up again when he is stood up: {up_again}")
+    assert(gone > 3.0, "and he walks on: {gone}")
 }

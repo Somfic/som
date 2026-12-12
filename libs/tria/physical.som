@@ -60,13 +60,15 @@ pub struct Physical {
     pub calm: f32,
     calmed: List<Quat>,
     calmed_root: Vec3,
+    /// Whether the figure was a ragdoll (`Player::limp`) the frame before.
+    limp_seen: bool,
     /// Whether the ragdoll has been told its role and that it is drawn here.
     started: bool,
 }
 
 impl Physical {
     /// All of the ragdoll's pose, pulled to the base's as hard as the muscles go.
-    pub fn new() -> Physical = Physical { weight: 1.0, strength: 1.0, reach: 1.0, hands: 0.1, arms: 0.4, feet: 1.0, physical: 0.0, centre: 0.0, steady: 1.0, shift: 0.0, tilt: 0.0, trunk: TRUNK, loose: 1.0, kinds: List::empty(), calm: CALM, calmed: List::empty(), calmed_root: vec3(0.0, 0.0, 0.0), started: false };
+    pub fn new() -> Physical = Physical { weight: 1.0, strength: 1.0, reach: 1.0, hands: 0.1, arms: 0.4, feet: 1.0, physical: 0.0, centre: 0.0, steady: 1.0, shift: 0.0, tilt: 0.0, trunk: TRUNK, loose: 1.0, kinds: List::empty(), calm: CALM, calmed: List::empty(), calmed_root: vec3(0.0, 0.0, 0.0), started: false, limp_seen: false };
 }
 
 impl ecs::Inspect for Physical {
@@ -139,6 +141,38 @@ impl Behaviour for Physical {
         let gait_now = world.get_mut<Gait>(me)
         if gait_now { gait_now.balance = 1.0 - self.physical.clamp(0.0, 1.0) }
         let mut actor = world.take<Actor>(me) else return
+        // A figure that is let fall is the ragdoll's alone: nothing holds it, nothing pulls it, and the simulation draws it; and it is drawn over again when it is stood up where the body is.
+        let limp = { let p = world.get<Player>(me); if p { p.limp } else { false } }
+        if limp != self.limp_seen {
+            self.limp_seen = limp
+            let physics = world.get_mut<Simulation>(sim)
+            if physics {
+                if limp {
+                    physics.set_overlay(me, false)
+                    physics.hold_bones(me, List::empty(), List::empty())
+                    physics.hold_hips(me, none)
+                    physics.soften_hips(me, false)
+                    physics.set_lifted(me, &List::empty())
+                    for j in physics.end_effectors(me) { physics.let_go_reach(me, j) }
+                    physics.follow(me, &actor.character.pose, 0.0, 0.0)
+                    // Drawn where the physics has it, in the world: not relative to where the walking figure stood.
+                    actor.character.place = Transform::identity()
+                } else {
+                    physics.set_overlay(me, true)
+                    actor.driven = false
+                    let at = world.get<Transform>(me)
+                    if at { actor.character.place = *at }
+                }
+            }
+            if !limp {
+                let gait_again = world.get_mut<Gait>(me)
+                if gait_again { gait_again.forget() }
+            }
+        }
+        if limp {
+            world.put(me, actor)
+            return
+        }
         if self.kinds.len != actor.character.pose.locals.len {
             let mut trunk_joints: List<usize> = List::empty()
             let mut loose_joints: List<usize> = List::empty()

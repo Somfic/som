@@ -265,6 +265,17 @@ impl Gait {
         out
     }
 
+    /// Forgets where the feet were and how fast it was going, for a figure that is stood up in another place.
+    pub fn forget(&mut self) {
+        self.footsteps.forget()
+        self.moving = 0.0
+        self.seen = false
+        self.sink = 0.0
+        self.dip = 0.0
+        self.lead = 0.0
+        self.turning = 0.0
+    }
+
     /// The lowest joint of the spine, which the trunk leans at, if the rig has one.
     pub fn waist(&self) -> usize? {
         let first = self.spine.get(0)?

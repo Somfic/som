@@ -644,6 +644,20 @@ impl Simulation {
         out
     }
 
+    /// Where the hips of `entity`'s ragdoll are in the world now, if it has one.
+    pub fn hips_position(&self, entity: ecs::Entity) -> Vec3? {
+        for d in &self.dolls {
+            if d.entity != entity { continue }
+            let skeleton = &d.tension.skeleton
+            let thigh = skeleton.index_of(&d.joints.left_hip)?
+            let parent = skeleton.parents.get(thigh)?
+            if *parent < 0 { return none }
+            let body = physics::World::ragdoll_body(&self.world, d.id, *parent as usize)
+            return self.world.transform_of(body).position
+        }
+        none
+    }
+
     /// The joint `entity`'s ragdoll's thighs hang from, the one `hold_hips` holds, if it has a ragdoll.
     pub fn hips_of(&self, entity: ecs::Entity) -> usize? {
         for d in &self.dolls {

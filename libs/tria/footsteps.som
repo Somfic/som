@@ -120,6 +120,12 @@ impl Footsteps {
         foot.previous + across * eased + up * (travel.dot(up) * height_progress(t, travel.dot(up) >= 0.0))
     }
 
+    /// Forgets where the feet were put down, to put them down again where the figure is (it was stood up somewhere else).
+    pub fn forget(&mut self) {
+        self.placed = false
+        for foot in &mut self.feet { foot.swinging = false }
+    }
+
     /// Which way foot `i` points now, in the world (length 1, along the ground): the way it landed while it stands, turning to the way it will land in its step.
     pub fn facing(&self, i: usize) -> Vec3 {
         let foot = self.feet.get(i) else return self.heading
