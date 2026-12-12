@@ -13,6 +13,14 @@
 /// How many times as hard a foot is pulled to where the base has it as a hand or the head: a foot carries a leg.
 @const FOOT_REACH: f32 = 3.0
 
+/// What the balance of the real centre of mass is made of (`Physical::physical`): how far the pelvis goes sideways for each metre the centre is off the feet that stand, how far the trunk leans for each metre (over its height), at most how far the pelvis goes, in metres, and the trunk leans,
+/// in radians, and how fast they go there, as `1 - e^(-ease * seconds)` of the way each frame.
+@const REAL_SWAY: f32 = 0.6
+@const REAL_LEAN: f32 = 0.5
+@const REAL_MOST_SWAY: f32 = 0.06
+@const REAL_MOST_LEAN: f32 = 0.15
+@const REAL_EASE: f32 = 10.0
+
 /// How much a figure is its ragdoll's.
 pub struct Physical {
     /// How much of the ragdoll's pose is drawn, 0 (the base's alone, and the ragdoll only runs) to 1.
@@ -30,13 +38,18 @@ pub struct Physical {
     /// How much of the balance is the ragdoll's to find, 0 (the gait works the arms' swing, the chest's turning back, the sway and the lean out, and the pelvis is pinned where the gait has it) to 1 (the gait leaves all of it, the pelvis is held by a soft
     /// spring, and the ragdoll's weights and joints do what they do): what is drawn has the pelvis where the body has it.
     pub physical: f32,
+    /// How much the pelvis and the trunk are steered by where the real centre of mass is going to be over the feet that stand, 0 to 1 (`REAL_SWAY`, `REAL_LEAN`): on its own, whatever the pelvis is held by.
+    pub centre: f32,
+    /// How far the pelvis has gone sideways and how far the trunk leans (positive to the right) to put the centre of mass over the feet that stand: eased.
+    shift: f32,
+    tilt: f32,
     /// Whether the ragdoll has been told its role and that it is drawn here.
     started: bool,
 }
 
 impl Physical {
     /// All of the ragdoll's pose, pulled to the base's as hard as the muscles go.
-    pub fn new() -> Physical = Physical { weight: 1.0, strength: 1.0, reach: 1.0, hands: 0.1, arms: 0.4, feet: 1.0, physical: 0.5, started: false };
+    pub fn new() -> Physical = Physical { weight: 1.0, strength: 1.0, reach: 1.0, hands: 0.1, arms: 0.4, feet: 1.0, physical: 0.5, centre: 0.0, shift: 0.0, tilt: 0.0, started: false };
 }
 
 impl ecs::Inspect for Physical {
@@ -57,6 +70,8 @@ impl ecs::Inspect for Physical {
         v.float("feet", &mut self.feet, &planted)
         let finds = ecs::Look::of(none, none, none, ecs::Slider::of(0.0, 1.0), ecs::Step::of(0.01), none, ecs::Tooltip::of("how much of the balance (arm swing, chest turning back, sway, lean) the ragdoll finds, and not the gait"), none)
         v.float("physical", &mut self.physical, &finds)
+        let steers = ecs::Look::of(none, none, none, ecs::Slider::of(0.0, 1.0), ecs::Step::of(0.01), none, ecs::Tooltip::of("how much the pelvis and trunk are steered by the real centre of mass going over the feet that stand"), none)
+        v.float("centre", &mut self.centre, &steers)
     }
 }
 
@@ -84,6 +99,7 @@ impl Behaviour for Physical {
         let (planted, lifted) = stance_of(world, me)
         let legs = legs_of_figure(world, me)
         let facings = facings_of(world, me)
+        let (heading, load_left, load_right, waist) = bearing_of(world, me)
         // The ragdoll is taken out of the simulation's drawing and out of the capsule's way first, whatever else is true of the figure this frame.
         if !self.started {
             let physics = world.get_mut<Simulation>(sim) else return
@@ -101,6 +117,31 @@ impl Behaviour for Physical {
                 let at = actor.character.place
                 let origin = actor.character.skeleton.origin
                 let to_world = at * origin
+                // What the figure carries is a weight on a hand, in where its centre of mass is. And that, from the bodies' weights where they are, goes over the feet that stand: the pelvis goes sideways toward them and the trunk leans against what is off, by `physical`.
+                let left_hand = physics.hand_of(me, false)
+                let right_hand = physics.hand_of(me, true)
+                if left_hand { physics.set_load(me, left_hand, load_left) }
+                if right_hand { physics.set_load(me, right_hand, load_right) }
+                let level_right = heading.cross(vec3(0.0, 1.0, 0.0))
+                let mut sway_to: f32 = 0.0
+                let mut lean_to: f32 = 0.0
+                let centre = physics.capture_point(me, at.position.y)
+                let stands = physics.support_of(me)
+                if centre {
+                    if stands {
+                        if heading.length > 0.5 {
+                            let off = (centre - stands).dot(level_right)
+                            sway_to = (-REAL_SWAY * off).clamp(-REAL_MOST_SWAY, REAL_MOST_SWAY) * self.centre
+                            lean_to = (-REAL_LEAN * off / 0.6).clamp(-REAL_MOST_LEAN, REAL_MOST_LEAN) * self.centre
+                        }
+                    }
+                }
+                let settle = 1.0 - (-REAL_EASE * cx.time.delta).exp()
+                self.shift += (sway_to - self.shift) * settle
+                self.tilt += (lean_to - self.tilt) * settle
+                if waist && self.centre > 0.0 {
+                    ik::turn_joint(&actor.character.skeleton, &mut actor.character.pose, waist, Quat::from_axis_angle(to_world.inverse.direction(heading), self.tilt))
+                }
                 // The muscles pull to what the base is now, and the hips are where the base has them.
                 physics.follow(me, &actor.character.pose, self.strength, 1.0)
                 // Held where the base has them: every joint's place in the world, and which of them are held.
@@ -142,8 +183,8 @@ impl Behaviour for Physical {
                     let h = places.get(hips)
                     if h {
                         let goal = to_world * *h
-                        held_at = goal.position
-                        physics.hold_hips(me, Transform::new(goal.position, goal.rotation))
+                        held_at = goal.position + level_right * self.shift
+                        physics.hold_hips(me, Transform::new(held_at, goal.rotation))
                     }
                 }
                 // What is drawn: the ragdoll's pose as the last step left it, toward the base's.
@@ -196,6 +237,13 @@ impl Behaviour for Physical {
         }
         world.put(me, actor)
     }
+}
+
+/// Which way the figure goes along the ground, in the world (nothing, if it has no gait), what it carries in its left and right hands, in kilograms, and its waist joint, from its gait.
+fn bearing_of(world: &ecs::World, me: ecs::Entity) -> (Vec3, f32, f32, usize?) {
+    let gait = world.get<Gait>(me)
+    if gait { return (gait.footsteps.heading, gait.load(false), gait.load(true), gait.waist()) }
+    (vec3(0.0, 0.0, 0.0), 0.0, 0.0, none)
 }
 
 /// Which way each foot of the figure points, in the world, if it has a gait: from the way each was put down.

@@ -207,6 +207,15 @@ impl Gait {
         if right { self.loads[1] = kilos.max(0.0) } else { self.loads[0] = kilos.max(0.0) }
     }
 
+    /// How many kilograms are carried in the right hand (`right`) or the left (`carry`).
+    pub fn load(&self, right: bool) -> f32 = if right { self.loads[1] } else { self.loads[0] };
+
+    /// The lowest joint of the spine, which the trunk leans at, if the rig has one.
+    pub fn waist(&self) -> usize? {
+        let first = self.spine.get(0)?
+        *first
+    }
+
     /// How high over `plane`, the ground the figure stands on, the ground under foot `i` is meant to be now: where its footprint is, or how far up or down its step has gone. What foot placement takes the animation to expect of the ground.
     pub fn expected(&self, i: usize, plane: f32) -> f32 = self.footsteps.expected(i, plane);
 

@@ -2481,3 +2481,64 @@ fn a_foot_that_stands_keeps_pointing_the_way_it_landed_while_the_body_turns_over
     assert(before.dot(after) > 0.999, "the foot did not turn with the body: {before.dot(after)}")
     assert(gait.footsteps.heading.dot(after) < 0.97, "which has turned: {gait.footsteps.heading.dot(after)}")
 }
+
+@test
+fn a_weight_in_a_hand_moves_the_centre_of_mass_toward_it_by_what_it_weighs() {
+    let (mut sim, who, _) = floating_figure() else return
+    let right = sim.hand_of(who, true) else @fail("no right hand")
+    let left = sim.hand_of(who, false) else @fail("no left hand")
+    assert(right != left, "two hands")
+    let without = sim.centre_of_mass(who) else @fail("no centre")
+    let hand = bone_at(&sim, right)
+    let d = sim.dolls.get(0) else @fail("no ragdoll")
+    let mut body: f32 = 0.0
+    for m in &d.masses { body += m }
+    sim.set_load(who, right, 10.0)
+    let with = sim.centre_of_mass(who) else @fail("no centre")
+    // It moves by the weight over the weight of all, of the way from the centre to the hand.
+    let expected = (hand - without) * (10.0 / (body + 10.0))
+    // (the weight is put at the middle of the hand's body and the hand is measured at its joint, so give or take a fifth)
+    assert(((with - without) - expected).length < expected.length * 0.25, "toward the hand by its share: {(with - without).length} against {expected.length}")
+    assert((with - without).normalized.dot(expected.normalized) > 0.95, "and the way of it")
+    // And taking it off puts the centre back.
+    sim.set_load(who, right, 0.0)
+    let back = sim.centre_of_mass(who) else @fail("no centre")
+    assert((back - without).length < 0.0001, "put back: {(back - without).length}")
+}
+
+@test
+fn the_support_of_a_ragdoll_is_the_middle_of_the_places_its_held_bones_are_held_at() {
+    let (mut sim, who, head) = floating_figure() else return
+    assert(sim.support_of(who) == none, "none held, no support")
+    let count = sim.dolls.get(0) else @fail("no ragdoll")
+    let mut places: List<Transform> = List::empty()
+    let mut which: List<bool> = List::empty()
+    for j in 0..count.tension.skeleton.count {
+        places.push(Transform::at(vec3(j as f32, 0.0, 0.0)))
+        which.push(j == 2 || j == 4)
+    }
+    sim.hold_bones(who, places, which)
+    let middle = sim.support_of(who) else @fail("no support")
+    assert((middle - vec3(3.0, 0.0, 0.0)).length < 0.0001, "the middle of bones 2 and 4: {middle.x}")
+}
+
+@test
+fn a_body_that_is_going_somewhere_is_balanced_over_the_point_it_will_be_over_and_one_at_rest_over_its_centre() {
+    let (mut sim, who, _) = floating_figure() else return
+    let at_rest = sim.centre_of_mass(who) else @fail("no centre")
+    let still = sim.capture_point(who, 0.0) else @fail("no point")
+    assert((still - at_rest).length < 0.0001, "at rest it is the centre: {(still - at_rest).length}")
+    let d = sim.dolls.get(0) else @fail("no ragdoll")
+    let id = d.id
+    let count = d.tension.skeleton.count
+    for j in 0..count {
+        let body = physics::World::ragdoll_body(&sim.world, id, j)
+        physics::World::carry(&mut sim.world, body, vec3(1.0, 0.0, 0.0))
+    }
+    let centre = sim.centre_of_mass(who) else @fail("no centre")
+    let point = sim.capture_point(who, 0.0) else @fail("no point")
+    // A metre a second, and the centre as high over the ground as it is: on by how long a pendulum that tall takes to fall a radian.
+    let expected = (centre.y.max(0.3) / 9.81).sqrt()
+    assert(((point - centre).x - expected).abs() < expected * 0.05, "on by {(point - centre).x} for {expected}")
+    assert((point - centre).y.abs() < 0.001 && (point - centre).z.abs() < 0.001, "the way it goes")
+}

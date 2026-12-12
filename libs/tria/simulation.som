@@ -60,6 +60,8 @@ pub struct Doll {
     /// The places in the world its bones are softly pulled to (`reach`).
     reaches: List<Reach>,
     /// Whether its hips are held by a soft spring and not pinned (`soften_hips`), how fast the place they are held at goes, and how far from it, and turned from it, they are after the last step.
+    /// What it carries, and where on it.
+    loads: List<Load>,
     soft: bool,
     goal_velocity: Vec3,
     deviation: Vec3,
@@ -67,6 +69,12 @@ pub struct Doll {
 }
 
 /// A place in the world a bone of a ragdoll is pulled to, softly (`Simulation::reach`): a hand to a button, a head to where a walk has it, at `strength` of what the pull can be, from 0 to 1.
+/// A weight carried on a bone of a ragdoll, in kilograms (`Simulation::set_load`): it counts in where the body's centre of mass is, without being a body of its own.
+pub struct Load {
+    pub bone: usize,
+    pub kilos: f32,
+}
+
 pub struct Reach {
     pub bone: usize,
     pub target: Vec3,
@@ -274,7 +282,7 @@ impl Simulation {
         if stature { height = stature.height }
         let mut layers = reflexes_of(skeleton, joints)
         if false { layers.add(balance_of(skeleton, joints, &morphology, tension.capacities()), 0.0) }
-        self.dolls.push(Doll { entity, id, tension, masses, weight: 1.0, tolerance: TOLERANCE, build: human::Build { kilos: build.kilos, woman: build.woman }, start: at, points: copied(points), parts: List::empty(), shown: List::empty(), modelled: skeleton.copy(), modelled_points: copied(points), modelled_parts: List::empty(), height, blend: 0.0, joints: joints.copy(), morphology, colliders: colliders_of(&desc), layers, view: blank_view(), hang: false, hung: false, goal: none, goal_held: false, bones: List::empty(), bones_on: List::empty(), bones_held: false, overlay: false, reaches: List::empty(), soft: false, goal_velocity: vec3(0.0, 0.0, 0.0), deviation: vec3(0.0, 0.0, 0.0), turned: Quat::identity() })
+        self.dolls.push(Doll { entity, id, tension, masses, weight: 1.0, tolerance: TOLERANCE, build: human::Build { kilos: build.kilos, woman: build.woman }, start: at, points: copied(points), parts: List::empty(), shown: List::empty(), modelled: skeleton.copy(), modelled_points: copied(points), modelled_parts: List::empty(), height, blend: 0.0, joints: joints.copy(), morphology, colliders: colliders_of(&desc), layers, view: blank_view(), hang: false, hung: false, goal: none, goal_held: false, bones: List::empty(), bones_on: List::empty(), bones_held: false, overlay: false, reaches: List::empty(), loads: List::empty(), soft: false, goal_velocity: vec3(0.0, 0.0, 0.0), deviation: vec3(0.0, 0.0, 0.0), turned: Quat::identity() })
         true
     }
 
@@ -656,6 +664,98 @@ impl Simulation {
             let d = self.dolls.get_mut(i) else continue
             if d.entity == entity { d.soft = on }
         }
+    }
+
+    /// Puts a weight of `kilos` on `bone` of `entity`'s ragdoll (none, 0, takes it off): it counts in `centre_of_mass`. A bag in a hand.
+    pub fn set_load(&mut self, entity: ecs::Entity, bone: usize, kilos: f32) {
+        for i in 0..self.dolls.len {
+            let d = self.dolls.get_mut(i) else continue
+            if d.entity != entity { continue }
+            let mut kept: List<Load> = List::with_capacity(d.loads.len + 1)
+            for l in &d.loads { if l.bone != bone { kept.push(Load { bone: l.bone, kilos: l.kilos }) } }
+            if kilos > 0.0 { kept.push(Load { bone, kilos }) }
+            d.loads = kept
+            return
+        }
+    }
+
+    /// How the centre of mass of `entity`'s ragdoll moves: where it is in the world (every body's weight at where its middle is now, and what it carries (`set_load`) at the bone that carries it) and how fast it goes (the same weights by how fast each body goes). None if it has no ragdoll.
+    fn mass_motion(&self, entity: ecs::Entity) -> physics::Motion? {
+        for d in &self.dolls {
+            if d.entity != entity { continue }
+            let count = d.tension.skeleton.count
+            let mut moving: List<physics::Motion> = List::with_capacity(count)
+            for _ in 0..count { moving.push(physics::Motion { centre: vec3(0.0, 0.0, 0.0), velocity: vec3(0.0, 0.0, 0.0), spin: vec3(0.0, 0.0, 0.0) }) }
+            physics::World::read_motion(&self.world, d.id, moving.as_slice_mut())
+            let mut total: f32 = 0.0
+            let mut place = vec3(0.0, 0.0, 0.0)
+            let mut speed = vec3(0.0, 0.0, 0.0)
+            for i in 0..count {
+                let m = d.masses.get(i) else break
+                let at = moving.get(i) else break
+                total += *m
+                place = place + at.centre * *m
+                speed = speed + at.velocity * *m
+            }
+            for l in &d.loads {
+                let at = moving.get(l.bone) else continue
+                total += l.kilos
+                place = place + at.centre * l.kilos
+                speed = speed + at.velocity * l.kilos
+            }
+            if total > 0.0 { return physics::Motion { centre: place / total, velocity: speed / total, spin: vec3(0.0, 0.0, 0.0) } }
+            return none
+        }
+        none
+    }
+
+    /// Where the centre of mass of `entity`'s ragdoll is, in the world: every body's weight at where its middle is now, and what it carries (`set_load`) at the bone that carries it. None if it has no ragdoll.
+    pub fn centre_of_mass(&self, entity: ecs::Entity) -> Vec3? {
+        let motion = self.mass_motion(entity)?
+        motion.centre
+    }
+
+    /// Where the centre of mass of `entity`'s ragdoll will be over, if it falls as an inverted pendulum does (Hof's extrapolated centre of mass, the capture point): the centre of mass and as far on as it goes in the time a body that tall takes to fall a radian, for the ground at
+    /// `ground` (the height it is over, in metres). Where a body at rest is balanced it is over the feet; one that is going somewhere is balanced when this is, and not the centre: a sway is met before it is made.
+    pub fn capture_point(&self, entity: ecs::Entity, ground: f32) -> Vec3? {
+        let motion = self.mass_motion(entity)?
+        let height = (motion.centre.y - ground).max(0.3)
+        motion.centre + motion.velocity * (height / 9.81).sqrt()
+    }
+
+    /// The middle of the footprints `entity`'s ragdoll stands on, in the world: the places its held feet (`hold_bones`) are held at, none if none is.
+    pub fn support_of(&self, entity: ecs::Entity) -> Vec3? {
+        for d in &self.dolls {
+            if d.entity != entity { continue }
+            let mut sum = vec3(0.0, 0.0, 0.0)
+            let mut held: f32 = 0.0
+            for j in 0..d.bones.len {
+                let on = d.bones_on.get(j) else break
+                let at = d.bones.get(j) else break
+                if *on {
+                    sum = sum + at.position
+                    held += 1.0
+                }
+            }
+            if held > 0.0 { return sum / held }
+            return none
+        }
+        none
+    }
+
+    /// The joint that is `entity`'s right hand (`right`) or its left: the end of its arm. None if it has no such arm.
+    pub fn hand_of(&self, entity: ecs::Entity, right: bool) -> usize? {
+        for d in &self.dolls {
+            if d.entity != entity { continue }
+            for limb in &d.morphology.limbs {
+                if limb.kind != ragdoll::LimbKind::Arm { continue }
+                let side_right = limb.side == ragdoll::Side::Right
+                if side_right != right { continue }
+                let end = limb.end() else continue
+                return end
+            }
+        }
+        none
     }
 
     /// How far from where `hold_hips` has them the hips of `entity`'s ragdoll are, in the world, and how far they are turned from it, after the last step: nothing, if they are pinned.

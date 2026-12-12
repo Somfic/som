@@ -219,6 +219,40 @@ the bodies (the ragdoll has them, `Doll::masses`, and their middles, `read_motio
 body does for itself. And a load carried in a hand (`Gait::carry`) is only in the gait's arithmetic, not a weight on the hand's body.
 Next here: the centre of mass from the bodies (loads as mass on the hand), steering the pelvis's goal by it.
 
+## The centre of mass steering the balance (2026-12-12)
+
+`Simulation::centre_of_mass` / `capture_point` (Hof's extrapolated centre of mass: the centre plus its velocity times `sqrt(h/g)`) / `support_of` (the middle of the feet that stand), loads carried in a hand as virtual weights (`Gait::carry`, `Simulation::set_load`). `Physical::centre` (0 off) steers the pelvis sideways and the waist's lean so that the capture point stays over the stance foot. Sideways only.
+
+Measured in the lab (below), flat walk at the level's speed, rms sideways distance of the capture point from the stance feet, metres:
+
+| physical | centre | no load | 15 kg in the right hand |
+|---|---|---|---|
+| 0 | 0 | 0.073 | 0.107 |
+| 0 | 1 | 0.066 | 0.092 |
+| 0.5 | 0 | 0.132 | 0.154 |
+| 0.5 | 1 | 0.085 | 0.115 |
+| 0.5 | 2 | 0.069 | 0.091 |
+| 0.5 | 4 | 0.058 | 0.072 |
+| 1 | 4 | 0.065 | 0.078 |
+
+The controller helps at every setting, more with gain; the price is head sway (0.11 m at gain 1, 0.15 at 4). `centre` stays 0 by default until it has been looked at on screen.
+
+## The walk lab (2026-12-12)
+
+`example/level/tests.som` walks the level's real Dante (his skeleton, ragdoll, gait, feet and balance) in a Jolt world with no window, a sixtieth of a second a frame, and measures it: `som test example/level --cc cc` (about 90 s; the `lab_*` tests print tables, the others are checks). What the loop does between update and late update (figures put where their entities are) is reproduced in `advance`.
+
+`lab_walk_against_normal` measures a steady walk by what clinical gait references give (the "normal" ranges are a mix of the references below and numbers from memory, which the table says: they are marked). Against it, at 1.3 m/s keys, Dante's walk is:
+
+- right: speed, cadence (117/min), stride and step length, knee peak in the swing (69°), pelvis turn, pelvis rise and sideways range;
+- **step width 0.28 m, normal 0.07–0.13**: the footprints are about twice as far apart sideways as a person's (heel to heel);
+- **stance 0.57 and both feet down 0.14 of the cycle at a slow walk**, normal 0.6 and 0.2: the feet are in the air too long when slow (fine at 1.8 m/s: 0.61 and 0.22);
+- **knee bend standing 32°, normal 10–25**; **hip flexion 46° and extension 17°, normal ~30 and ~10**: the legs are bent and swung more than a person's at the same stride;
+- **pelvis tilt 11°, normal 4–9**;
+- **arm swing 20°, the low end**;
+- at 1.8 m/s (the level's speed) the cadence is 149/min: a brisk walk, not a normal one. That speed is a fast walk, so the table's HIGH there is mostly the speed's.
+
+References found: normal knee flexion about 60–65° in the swing, hip about 30° flexed at contact and 10° extended, ankle plantarflexing to about 20° at loading ([Missouri PM&R, Normal Gait](https://medicine.missouri.edu/sites/default/files/pm-r/Normal_Gait.pdf), [Wikipedia, Lower-limb walking pattern](https://www.wikipedia.com/wiki/Lower-limb_walking_pattern)); stride 1.68–1.72 m, step 0.68–0.85 m, double support 21–24 %, 113–118 steps/min fast ([PMC8217618](https://pmc.ncbi.nlm.nih.gov/articles/PMC8217618/table/T3)); step width 0.10–0.13 m ([PMC6660692](https://pmc.ncbi.nlm.nih.gov/articles/PMC6660692/table/Tab2)); the centre of mass goes about 5 cm up and down and 5–6 cm sideways ([Kinematic analyses of gait](https://ouhsc.edu/bserdac/dthompso/web/gait/knmatics/gait.htm)). Arm swing and pelvis angle ranges were not found and are from memory.
+
 ## Open questions
 
 - A walk that stops or turns on the spot: the settle steps decide how it looks. Tune on screen.
