@@ -46,7 +46,8 @@ pub struct Character {
     pub clip: usize,
     pub time: f32,
     pub looped: bool,
-    pose: anim::Pose,
+    /// Its joints as the clip has them now (`sample`), which something can adjust (an IK solver planting feet) before `upload` writes the matrices they make to the GPU.
+    pub pose: anim::Pose,
     before: List<Mat4>,
     /// How many triangles it has, for what a program says of it.
     pub triangles: usize,
@@ -237,14 +238,22 @@ impl Character {
         false
     }
 
-    /// `seconds` on in the clip that plays: its pose now, and the palette it makes, this frame's and the one before's written to the GPU, once.
+    /// `seconds` on in the clip that plays: its pose now, and the palette it makes, this frame's and the one before's written to the GPU, once. `sample` and `upload` as one.
     pub fn advance(&mut self, gpu: &mut wgpu::Gpu, seconds: f32) {
+        self.sample(seconds)
+        self.upload(gpu)
+    }
+
+    /// `seconds` on in the clip that plays: its pose now, in `pose`, for something to change before `upload` writes it. A frame's is sampled once (it is also when what the shadows and the motion are told of where it was moves on).
+    pub fn sample(&mut self, seconds: f32) {
         self.moved()
         self.time += seconds
-        {
-            let clip = self.clips.get(self.clip)
-            if clip { clip.sample(self.time, self.looped, &mut self.pose) }
-        }
+        let clip = self.clips.get(self.clip)
+        if clip { clip.sample(self.time, self.looped, &mut self.pose) }
+    }
+
+    /// What `pose` is now, as the palette, this frame's and the one before's, written to the GPU, once.
+    pub fn upload(&mut self, gpu: &mut wgpu::Gpu) {
         self.write_palette(gpu)
     }
 

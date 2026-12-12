@@ -154,11 +154,27 @@ impl Game {
             self.scripts.step(&mut self.world, &mut self.cx)
             self.owed -= FIXED_STEP
         }
-        self.scripts.frame(&mut self.world, &mut self.cx)
+        self.scripts.update(&mut self.world, &mut self.cx)
+        self.animate()
+        self.scripts.late_update(&mut self.world, &mut self.cx)
         self.cx.time.frame += 1
         self.grab(self.cx.input.grabbed)
 
         self.draw(seconds, typing)
+    }
+
+    /// Each figure that plays its own clip (`Actor::driven` is for what something else poses) is put where its entity is and a frame on in the clip: its pose is there for a behaviour's `late_update` to adjust, before the picture is drawn.
+    fn animate(&mut self) {
+        let seconds = self.cx.time.delta
+        for e in self.world.with<Actor>() {
+            let mut place = Transform::identity()
+            let at = self.world.get<Transform>(e)
+            if at { place = *at }
+            let actor = self.world.get_mut<Actor>(e) else continue
+            if actor.driven { continue }
+            actor.character.place = place
+            actor.character.sample(seconds)
+        }
     }
 
     /// Hides the mouse and keeps it in the window, or gives it back, if that isn't how it is.
@@ -203,14 +219,9 @@ impl Game {
         // The figures: each a frame on in its walk, where its entity is, and drawn by the matrices of its joints, unless something else posed it this frame (`Actor::driven`).
         self.cx.frame.clear_characters()
         for e in self.world.with<Actor>() {
-            let mut place = Transform::identity()
-            let at = self.world.get<Transform>(e)
-            if at { place = *at }
             let actor = self.world.get_mut<Actor>(e) else continue
-            if !actor.driven {
-                actor.character.place = place
-                actor.character.advance(&mut self.cx.gpu, seconds)
-            }
+            // What plays was sampled (`animate`) and may have been adjusted since (`late_update`): its matrices go to the GPU now.
+            if !actor.driven { actor.character.upload(&mut self.cx.gpu) }
             actor.driven = false
             self.cx.frame.show_character(&actor.character)
         }
