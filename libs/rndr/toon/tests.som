@@ -42,3 +42,28 @@ fn every_kind_of_material_has_a_look_and_skin_has_no_highlight_and_eyes_no_line(
     assert(plain.line_width > 0.0 && metal.highlight > plain.highlight, "a plain material has a line and metal a stronger highlight")
     assert(skin.shade.x > skin.shade.z, "skin's shadow is warm: red over blue")
 }
+
+@test
+fn shade_follows_the_sky_by_its_hue_as_far_as_ambient_says_and_not_by_how_bright_it_is() {
+    let blue = vec3(0.4, 0.6, 1.2)
+    assert(follows_sky(blue, 0.0) == vec3(1.0, 1.0, 1.0), "none of it is none: {follows_sky(blue, 0.0).x}")
+    let all = follows_sky(blue, 1.0)
+    assert(all.z > 1.0 && all.x < 1.0, "a blue sky has blue shade: {all.x} {all.y} {all.z}")
+    let half = follows_sky(blue, 0.5)
+    assert(half.z > 1.0 && half.z < all.z && half.x > all.x && half.x < 1.0, "half is between: {half.x} {half.z}")
+    // The same hue twice as bright and a tenth as bright is the same shade.
+    let bright = follows_sky(blue * 2.0, 1.0)
+    let dim = follows_sky(blue * 0.1, 1.0)
+    assert((bright - dim).length < 0.0001 && (bright - all).length < 0.0001, "brightness is not hue: {bright.x} {dim.x} {all.x}")
+    // A grey sky and a black one change nothing, and a very coloured one is held to a range.
+    assert((follows_sky(vec3(0.7, 0.7, 0.7), 1.0) - vec3(1.0, 1.0, 1.0)).length < 0.0001, "grey is no change")
+    assert((follows_sky(vec3(0.0, 0.0, 0.0), 1.0) - vec3(1.0, 1.0, 1.0)).length < 0.0001, "black is no change")
+    let wild = follows_sky(vec3(0.0, 0.0, 50.0), 1.0)
+    assert(wild.x >= 0.25 && wild.z <= 2.5, "held to a range: {wild.x} {wild.z}")
+}
+
+@test
+fn the_toon_style_starts_with_two_bands_and_shade_that_half_follows_the_sky() {
+    let style = realtime::ToonStyle::default()
+    assert(style.bands == 2 && style.ambient == 0.5, "the defaults: {style.bands} {style.ambient}")
+}

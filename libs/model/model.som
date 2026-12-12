@@ -263,6 +263,9 @@ impl Model {
     /// can be put in it: nearest, so what is painted is what is looked up). How many materials it was given to; 0 if the picture can't be read.
     pub fn give_kind_map(&mut self, mesh: &string, path: string, kinds: [u32; 3]) -> i32 {
         let picture = picture_of(&mut self.pictures, &string::from(""), &path) else return 0
+        // A picture that was named but isn't a readable one is no map: the materials keep the kind they have.
+        let loaded = self.pictures.get(picture) else return 0
+        if !loaded.image { return 0 }
         let mut which: List<usize> = List::empty()
         for m in &self.meshes {
             if !m.name.contains(mesh) { continue }

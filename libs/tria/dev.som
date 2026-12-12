@@ -365,6 +365,24 @@ fn anti_aliasing_options(ctx: CuiCtx, dev: &mut Dev, rt: &mut realtime::Frame) {
     rt.settings = s
 }
 
+/// The toon stage's options: how many bands the light is in and where and how softly they step, how much the bumps show in them, how much the shade follows the sky, and when the lines are drawn (how far in front of what is behind and how sharp a fold
+/// has to be). What `realtime::ToonStyle` is, changed as the picture is drawn.
+fn toon_options(ctx: CuiCtx, rt: &mut realtime::Frame) {
+    let mut s = rt.toon
+    let mut bands = s.bands as f32
+    post_slider(ctx, "Bands", &mut bands, 2.0, 6.0, 1.0)
+    s.bands = (bands + 0.5) as i32
+    post_slider(ctx, "Band threshold", &mut s.threshold, 0.0, 1.0, 0.01)
+    post_slider(ctx, "Band softness", &mut s.softness, 0.0, 0.3, 0.005)
+    post_slider(ctx, "Bumps in the bands", &mut s.bump, 0.0, 1.0, 0.01)
+    post_slider(ctx, "Shade follows the sky", &mut s.ambient, 0.0, 1.0, 0.01)
+    post_slider(ctx, "Line at depth", &mut s.depth_edge, 0.002, 0.2, 0.002)
+    post_slider(ctx, "Line at creases", &mut s.crease, 0.05, 1.5, 0.01)
+    let plain: CuiButtonOpts = zeroed()
+    if cui_button_ex(ctx, "Reset the style", &plain) { s = realtime::ToonStyle::default() }
+    rt.toon = s
+}
+
 /// The transmission pass's options: the glass drawn from the picture, or by rays and how many colours.
 fn glass_options(ctx: CuiCtx, dev: &mut Dev, rt: &mut realtime::Frame) {
     let mut s = rt.settings
@@ -455,6 +473,8 @@ fn stage_options(ctx: CuiCtx, dev: &mut Dev, rt: &mut realtime::Frame, name: &st
         volumetrics_options(ctx, dev, rt)
     } else if *name == "transparency" {
         glass_options(ctx, dev, rt)
+    } else if *name == "toon" {
+        toon_options(ctx, rt)
     } else if *name == "post" {
         anti_aliasing_options(ctx, dev, rt)
     }
@@ -1224,4 +1244,26 @@ pub fn read_post_env(post: &mut post::Settings) {
     if saturation { post.grade.saturation = saturation }
     let vignette = hundredths("SOM_VIGNETTE")
     if vignette { post.grade.vignette = vignette }
+}
+
+/// What the toon style is started with, from the environment (`SOM_TOON_BANDS`, and in hundredths `SOM_TOON_THRESHOLD`, `SOM_TOON_SOFTNESS`, `SOM_TOON_BUMP`, `SOM_TOON_AMBIENT`, `SOM_TOON_DEPTH_EDGE` and `SOM_TOON_CREASE`): to try
+/// them without the mouse.
+pub fn read_toon_env(style: &mut realtime::ToonStyle) {
+    let bands: string? = io::get_env("SOM_TOON_BANDS")
+    if bands {
+        let n: i32? = i32::parse(bands)
+        if n { style.bands = n.clamp(2, 6) }
+    }
+    let threshold = hundredths("SOM_TOON_THRESHOLD")
+    if threshold { style.threshold = threshold }
+    let softness = hundredths("SOM_TOON_SOFTNESS")
+    if softness { style.softness = softness }
+    let bump = hundredths("SOM_TOON_BUMP")
+    if bump { style.bump = bump }
+    let ambient = hundredths("SOM_TOON_AMBIENT")
+    if ambient { style.ambient = ambient }
+    let depth = hundredths("SOM_TOON_DEPTH_EDGE")
+    if depth { style.depth_edge = depth }
+    let crease = hundredths("SOM_TOON_CREASE")
+    if crease { style.crease = crease }
 }

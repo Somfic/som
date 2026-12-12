@@ -87,6 +87,7 @@ impl Game {
         dev.with_scene()
         dev.read_env()
         read_post_env(&mut cx.frame.settings.post)
+        read_toon_env(&mut cx.frame.toon)
         compact(&mut ui)
         let shadow_image = ui.image_of(cx.frame.shadow_picture())
         let mut viewer = debug::Viewer::new(&mut cx.gpu)

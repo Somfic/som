@@ -146,6 +146,28 @@ pub struct GraphicsSettings {
 
 impl Copy for GraphicsSettings {}
 
+/// How a toon picture looks as a whole (`toon::passes`): what is the same for everything in it. It is the frame's (`Frame::toon`) and not a part of `GraphicsSettings`, which the presets are of, so the toon renderer's own settings can be changed live without a preset losing its name.
+@Copy @Eq
+pub struct ToonStyle {
+    /// How many bands the light is in: 2 is lit and in shade, more are steps between.
+    pub bands: i32,
+    /// Where on the cosine of the angle to the light the first band ends (0 to 1), and how soft the steps are, on the same scale: 0 for a hard edge.
+    pub threshold: f32,
+    pub softness: f32,
+    /// How much of the surface's bumps (its normal map) the bands see, 0 to 1: a painted shadow doesn't follow every grain of a floor, so little.
+    pub bump: f32,
+    /// How much a surface must be in front of another (a share of how far it is) and how sharp a crease must be (1 less the cosine of the angle between the normals) to have a line.
+    pub depth_edge: f32,
+    pub crease: f32,
+    /// How much the colour of what is in shade follows the colour of the sky (its hue, which the sky's light gives each way a surface faces): 0 for the look's own shade, 1 for all of it. A sunset's shadows are its sky's.
+    pub ambient: f32,
+}
+
+impl ToonStyle {
+    /// Two bands with a soft edge, lines at what stands in front of something and at sharp creases, and shade that half follows the sky.
+    pub fn default() -> ToonStyle = ToonStyle { bands: 2, threshold: 0.35, softness: 0.03, bump: 0.2, depth_edge: 0.02, crease: 0.35, ambient: 0.5 };
+}
+
 impl Shadows {
     /// Whether there are no shadows.
     pub fn is_off(self) -> bool = match self { Shadows::Off => true, _ => false };

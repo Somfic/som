@@ -1,8 +1,8 @@
 //! The ink lines: where the G-buffer has an edge, the pixel is drawn in the line's colour. The lit picture is `frame.output.direct` (`shade.som`), and what is made is `frame.output.picture`, which the antialiasing smooths.
 //!
 //! Three kinds of edge. A surface in front of another: the pixel behind it, beside it, is the line, which puts it outside the silhouette (a pixel is behind a neighbour if the neighbour is nearer the eye and is not on
-//! the plane the pixel's surface is in, by more than `Style::depth_edge` of how far away it is: a floor going away to the horizon isn't an edge). A different part, as a pixel of a sleeve beside one of a coat, where
-//! it is the nearer. And a crease, where the normals of two pixels are turned from each other by more than `Style::crease`, which is a line on both sides of the fold.
+//! the plane the pixel's surface is in, by more than `ToonStyle::depth_edge` of how far away it is: a floor going away to the horizon isn't an edge). A different part, as a pixel of a sleeve beside one of a coat, where
+//! it is the nearer. And a crease, where the normals of two pixels are turned from each other by more than `ToonStyle::crease`, which is a line on both sides of the fold.
 //!
 //! A line is its owner's: the colour and the width of the `Look` of the kind of material it is the edge of. For a surface in front of another that is the one in front (the ink round Dante is his, on the floor behind him), for a crease the
 //! surface that folds. A width of 0 is no line, which is how eyes are drawn.
@@ -25,7 +25,7 @@ fn look_of(surface: gbuffer::Surface, materials: &gpu::Buffer<scene::Material>, 
 
 /// The line at the pixel `p`: its colour, and in `w` how much of the pixel it is (1 or 0), from the pixels up to `MOST_WIDTH` away in the four ways. A neighbour makes the pixel a line if it is an edge with it
 /// and the owner's line is wide enough to reach that far.
-fn line_at(p: Vec2i, surfaces: &gpu::Image<gbuffer::Surface>, eye: Vec3, materials: &gpu::Buffer<scene::Material>, looks: &gpu::Buffer<Look>, style: Style) -> Vec4 {
+fn line_at(p: Vec2i, surfaces: &gpu::Image<gbuffer::Surface>, eye: Vec3, materials: &gpu::Buffer<scene::Material>, looks: &gpu::Buffer<Look>, style: realtime::ToonStyle) -> Vec4 {
     let here = surfaces.get(p)
     let here_far = if here.part == 0 { SKY_FAR } else { (here.position - eye).length }
     let mut flat = here.normal().normalized
@@ -81,11 +81,10 @@ pub struct Outline {
     kernel: wgpu::Kernel<Vec4>,
     materials: gpu::Buffer<scene::Material>,
     looks: gpu::Buffer<Look>,
-    style: Style,
 }
 
 impl Outline {
-    pub fn new(gpu: &mut wgpu::Gpu, style: Style, looks: &List<Look>) -> Outline = Outline { kernel: wgpu::Kernel::empty(), materials: gpu.buffer(1), looks: gpu.upload(looks.as_slice()), style };
+    pub fn new(gpu: &mut wgpu::Gpu, looks: &List<Look>) -> Outline = Outline { kernel: wgpu::Kernel::empty(), materials: gpu.buffer(1), looks: gpu.upload(looks.as_slice()) };
 }
 
 impl pipeline::Pass<realtime::Frame> for Outline {
@@ -98,7 +97,7 @@ impl pipeline::Pass<realtime::Frame> for Outline {
         let lit = &frame.output.direct
         let materials = &self.materials
         let looks = &self.looks
-        let style = self.style
+        let style = frame.toon
         self.kernel.fill(gpu, &mut frame.output.picture, (p) => {
             let colour = lit.get(p)
             let line = line_at(p, &*surfaces, eye, &*materials, &*looks, style)

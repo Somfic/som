@@ -9,7 +9,7 @@
 //!
 //! ```
 //! use rndr::toon
-//! let mut passes = toon::passes(&mut gpu, toon::Style::default(), &toon::default_looks())
+//! let mut passes = toon::passes(&mut gpu, &toon::default_looks())
 //! // then as with `renderer::passes`: `passes.run(&mut gpu, &mut frame)` each frame.
 //! ```
 
@@ -20,27 +20,7 @@ use rndr::post
 use rndr::realtime
 use rndr::realtime::renderer
 
-/// How a toon picture looks as a whole: what is the same for everything in it.
-@Copy
-pub struct Style {
-    /// How many bands the light is in: 2 is lit and in shade, more are steps between.
-    pub bands: i32,
-    /// Where on the cosine of the angle to the light the first band ends (0 to 1), and how soft the steps are, on the same scale: 0 for a hard edge.
-    pub threshold: f32,
-    pub softness: f32,
-    /// How much of the surface's bumps (its normal map) the bands see, 0 to 1: a painted shadow doesn't follow every grain of a floor, so little.
-    pub bump: f32,
-    /// How much a surface must be in front of another (a share of how far it is) and how sharp a crease must be (1 less the cosine of the angle between the normals) to have a line.
-    pub depth_edge: f32,
-    pub crease: f32,
-}
-
-impl Style {
-    /// Two bands with a soft edge, and lines at what stands in front of something and at sharp creases.
-    pub fn default() -> Style = Style { bands: 2, threshold: 0.35, softness: 0.03, bump: 0.2, depth_edge: 0.02, crease: 0.35 };
-}
-
-/// How one kind of material looks (`model::KIND_SKIN` and the others; `Style` is what the picture shares): the colour its shade is of (a tint on its colour, which a painted shadow has), how much of a blob of highlight it has and of a rim
+/// How one kind of material looks (`model::KIND_SKIN` and the others; `realtime::ToonStyle`, the frame's, is what the picture shares): the colour its shade is of (a tint on its colour, which a painted shadow has), how much of a blob of highlight it has and of a rim
 /// of light where it turns from the eye (each a share of a full one: skin has no highlight), and its ink line: its colour and how many pixels wide (0 for none: eyes are drawn without). The line of a surface in front of another is
 /// the one in front's.
 @Copy
@@ -84,12 +64,12 @@ mod fn wants_stage() -> pipeline::Stage<realtime::Frame> {
 }
 
 /// The lighting and the lines.
-mod fn shade_stage(gpu: &mut wgpu::Gpu, style: Style, looks: &List<Look>) -> pipeline::Stage<realtime::Frame> {
+mod fn shade_stage(gpu: &mut wgpu::Gpu, looks: &List<Look>) -> pipeline::Stage<realtime::Frame> {
     let mut stage: pipeline::Stage<realtime::Frame> = pipeline::Stage::new("toon")
     gpu.set_owner(string::from("pass: ToonShade"))
-    stage.add(Shade::new(gpu, style, looks))
+    stage.add(Shade::new(gpu, looks))
     gpu.set_owner(string::from("pass: ToonOutline"))
-    stage.add(Outline::new(gpu, style, looks))
+    stage.add(Outline::new(gpu, looks))
     stage
 }
 
@@ -110,14 +90,14 @@ mod fn post_stage(gpu: &mut wgpu::Gpu) -> pipeline::Stage<realtime::Frame> {
 }
 
 /// The stages of a toon frame, in order: the real-time renderer's setup, prepass, G-buffer and shadows, then the lighting and the lines, the antialiasing, and what shows the picture.
-pub fn passes(gpu: &mut wgpu::Gpu, style: Style, looks: &List<Look>) -> pipeline::Pipeline<realtime::Frame> {
+pub fn passes(gpu: &mut wgpu::Gpu, looks: &List<Look>) -> pipeline::Pipeline<realtime::Frame> {
     let mut passes: pipeline::Pipeline<realtime::Frame> = pipeline::Pipeline::new()
     passes.add(renderer::setup_stage())
     passes.add(wants_stage())
     passes.add(renderer::prepass_stage(gpu))
     passes.add(renderer::surface_stage())
     passes.add(renderer::shadow_stage(gpu))
-    passes.add(shade_stage(gpu, style, looks))
+    passes.add(shade_stage(gpu, looks))
     passes.add(post_stage(gpu))
     passes.add(renderer::inspect_stage(gpu))
     passes.add(renderer::present_stage())

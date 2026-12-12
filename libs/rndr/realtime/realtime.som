@@ -117,6 +117,8 @@ pub struct Frame {
     pub view: i32,
     /// How much of the sky's light there is: the indirect passes' scale for it, 1 for as much as the path tracer's sky has.
     pub ambient: f32,
+    /// How the toon renderer draws (`toon::passes`): the bands, the lines and the shade. The real-time renderer has no use for it.
+    pub toon: ToonStyle,
     /// What the shadow stage makes.
     pub shadows: ShadowMaps,
     /// What the G-buffer stage makes, and the frame before's.
@@ -348,6 +350,7 @@ impl Frame {
             settings: GraphicsSettings::for_gpu(gpu),
             view: SHOW_PICTURE,
             ambient: 1.0,
+            toon: ToonStyle::default(),
             shadows: ShadowMaps {
                 map: gpu.depth_map(SHADOW_SIZE, SHADOW_SIZE, 1),
                 sun_view: Mat4::identity(),

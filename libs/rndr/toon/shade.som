@@ -28,9 +28,19 @@ mod fn ramp(x: f32, bands: i32, threshold: f32, softness: f32) -> f32 {
     level / steps as f32
 }
 
+/// What the colour of what is in shade is multiplied by to follow the sky: `sky_light`, the light the sky gives the way the surface faces, as its hue (divided by its own brightness, so a dim sky doesn't darken the shade and a bright one doesn't wash it out, and no channel more than 2.5 times or less than a quarter of it; none of it for a sky with next to no light), `ambient` of the way from 1 (no change) to all of it.
+mod fn follows_sky(sky_light: Vec3, ambient: f32) -> Vec3 {
+    let light = sky_light.max(vec3(0.0, 0.0, 0.0))
+    let bright = light.x * 0.2126 + light.y * 0.7152 + light.z * 0.0722
+    let hue = (light / bright.max(0.0001)).clamp(0.25, 2.5)
+    // A sky with next to no light has no hue to follow: the less there is, the less it is followed.
+    let known = (bright / 0.01).min(1.0)
+    vec3(1.0, 1.0, 1.0) + (hue - vec3(1.0, 1.0, 1.0)) * (ambient * known)
+}
+
 /// The colour of the pixel `p` of the picture `across` by `down`, which `g` is what the G-buffer has of: the sky where there is nothing, otherwise the surface's colour in the band the lights put it in, with a
 /// blob of highlight and a rim.
-fn toon_light(g: gbuffer::Surface, p: Vec2i, camera: gpu::Camera, across: f32, down: f32, materials: &gpu::Buffer<scene::Material>, looks: &gpu::Buffer<Look>, lights: &gpu::Buffer<realtime::Caster>, lighting: &direct::Lighting, sky: &scene::Sky, style: Style) -> Vec4 {
+fn toon_light(g: gbuffer::Surface, p: Vec2i, camera: gpu::Camera, across: f32, down: f32, materials: &gpu::Buffer<scene::Material>, looks: &gpu::Buffer<Look>, lights: &gpu::Buffer<realtime::Caster>, lighting: &direct::Lighting, sky: &scene::Sky, style: realtime::ToonStyle) -> Vec4 {
     if g.part == 0 {
         let looking = camera.pixel_direction(p.x as f32, p.y as f32, across, down)
         let light = sky.cube.sample_lod(looking, 0.0) as Vec4
@@ -82,7 +92,9 @@ fn toon_light(g: gbuffer::Surface, p: Vec2i, camera: gpu::Camera, across: f32, d
     let lit_share = level.min(1.0)
     let lit_tint = if level > 0.0001 { tint / level } else { vec3(1.0, 1.0, 1.0) }
     let lit = vec3(albedo.x * lit_tint.x, albedo.y * lit_tint.y, albedo.z * lit_tint.z)
-    let shade = vec3(albedo.x * look.shade.x, albedo.y * look.shade.y, albedo.z * look.shade.z)
+    // What is in shade is lit by the sky, so it is the sky's colour as far as the style says: the hue of the light the sky gives the way the surface faces, as much of it as `ambient` is, and no brighter or darker than the look's own.
+    let follow = follows_sky(sky.harmonics.irradiance(band), style.ambient)
+    let shade = vec3(albedo.x * look.shade.x * follow.x, albedo.y * look.shade.y * follow.y, albedo.z * look.shade.z * follow.z)
     let mut result = shade + (lit - shade) * lit_share
     // A highlight on a surface that is smooth, in the light's colour; a rim where the surface turns away from the eye, on the lit side.
     result = result + lit_tint * (look.highlight * blob.min(1.0) * (1.0 - rough))
@@ -97,11 +109,10 @@ pub struct Shade {
     kernel: wgpu::Kernel<Vec4>,
     held: direct::LightHeld,
     looks: gpu::Buffer<Look>,
-    style: Style,
 }
 
 impl Shade {
-    pub fn new(gpu: &mut wgpu::Gpu, style: Style, looks: &List<Look>) -> Shade = Shade { kernel: wgpu::Kernel::empty(), held: direct::LightHeld { materials: gpu.buffer(1), lights: gpu.buffer(1) }, looks: gpu.upload(looks.as_slice()), style };
+    pub fn new(gpu: &mut wgpu::Gpu, looks: &List<Look>) -> Shade = Shade { kernel: wgpu::Kernel::empty(), held: direct::LightHeld { materials: gpu.buffer(1), lights: gpu.buffer(1) }, looks: gpu.upload(looks.as_slice()) };
 }
 
 impl pipeline::Pass<realtime::Frame> for Shade {
@@ -117,7 +128,7 @@ impl pipeline::Pass<realtime::Frame> for Shade {
         let surfaces = &frame.gbuffer.surfaces
         let camera = frame.camera
         let sky = frame.sky
-        let style = self.style
+        let style = frame.toon
         let held = &self.held
         let looks = &self.looks
         let across = frame.output.direct.width as f32
