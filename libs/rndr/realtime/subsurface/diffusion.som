@@ -74,7 +74,8 @@ impl pipeline::Pass<realtime::Frame> for Diffusion {
         let surfaces = &frame.gbuffer.surfaces
         let previous = &frame.gbuffer.previous
         let sun_seen = if frame.shadows.sun_filtered { &frame.shadows.sun_history.before } else { &frame.shadows.sun_seen }
-        self.matte.fill(gpu, &mut self.light, (p) => matte_at(surfaces.get(p), eye, &held.materials, &held.lights, &lighting, &rays.scene, sun_seen.get(p).x, p, counter, deferred))
+        let sky_light = &frame.indirect.diffuse
+        self.matte.fill(gpu, &mut self.light, (p) => matte_at(surfaces.get(p), eye, &held.materials, &held.lights, &lighting, &rays.scene, sun_seen.get(p).x, p, counter, deferred, &*sky_light, true))
         {
             let matte = &self.light
             self.gather.fill(gpu, &mut self.raw, (p) => gathered(p, &*matte, &*surfaces, &held.materials, camera, taps, counter))

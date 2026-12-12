@@ -104,7 +104,11 @@ it. The level's `SOM_ARM` and `SOM_PIVOT` (centimetres) put the camera close to 
 A character's meshes have materials of their own now (`Character::materials`): `Frame::materials` is the model's and then each character's, and a character's meshes' parts count on from where `Frame::character_bases` says
 (`SkinnedDraw::part_base`), where they all shared the model's first before, so what the lights read of a figure's skin was the level's first material.
 
-What is left out: the sky's light isn't scattered (the light from everywhere else is as matte as it was), nor are the lights' shine and the glow. The path tracer has no diffuse transmission, and has a scattering solid as glass to
+The light from everywhere else is scattered with the lights' (`frame.indirect.diffuse`: whichever of the sky, light probes, screen probes or ray traced bounces makes it, already times what the surface keeps of it and
+its occlusion). Its change is added to the matte image the blur reads, so the pinches of occlusion in a crease (the eye sockets, the nostrils) are filled in, as they are in skin, and what a noisy GI makes is blurred. In the
+ray traced technique the rays find only the lights' light, so this light has a blur of its own by the whole profile (`indirect_at`), and the multiple-scattering blur has the lights'.
+
+What is left out: the lights' shine and the glow aren't scattered. The path tracer has no diffuse transmission, and has a scattering solid as glass to
 refract into, so it isn't the ground truth for any of these. The profile is Burley's, which a layered material (skin's own layers) isn't. `SOM_SUBSURFACE` (`1` translucency, `2` screen space, `3` rays) and
 `SOM_SUBSURFACE_QUALITY` pick the technique in the Sponza example, whose Subsurface scenes (`download.sh samples`) are the skull and the orange; `SOM_AMBIENT` takes down the sky's light to see them by the lights alone.
 
