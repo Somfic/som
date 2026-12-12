@@ -68,10 +68,17 @@ struct Entry {
 /// The sources of a ragdoll, with how much of each is used.
 pub struct Layers {
     entries: List<Entry>,
+    /// The legs (limbs of the morphology) that are held off the ground whatever the sources say (`set_lifted`): added to the ones they lift.
+    held_up: List<usize>,
 }
 
 impl Layers {
-    pub fn new() -> Layers = Layers { entries: List::empty() };
+    pub fn new() -> Layers = Layers { entries: List::empty(), held_up: List::empty() };
+
+    /// Says which legs (limbs of the morphology) are off the ground now, from something that knows (a gait): their muscles turn only the leg, as for one a source lifts. None for none.
+    pub fn set_lifted(&mut self, limbs: List<usize>) {
+        self.held_up = limbs
+    }
 
     /// Adds `source` over the ones before it, with `weight` (0 to 1) of it used and every joint of it.
     pub fn add<S: Source>(&mut self, source: S, weight: f32) {
@@ -140,6 +147,7 @@ impl Layers {
     /// as the same share between theirs and the source's.
     pub fn blend(&mut self, skeleton: &anim::Skeleton, view: &View, base: Layer) -> Layer {
         let mut result = base
+        for l in &self.held_up { result.lifted.push(l) }
         for s in 0..self.entries.len {
             let entry = self.entries.get_mut(s) else continue
             // A source is asked even at no weight, for what keeps a clock or a state to go on.

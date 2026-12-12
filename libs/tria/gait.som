@@ -1,33 +1,51 @@
-//! Procedural walking: a rigged figure's legs and arms moved by a gait worked out as it goes, in place of a clip. Its feet step by distance and not by time: how far through its cycle a leg is advances with how far the figure has
-//! gone, so a foot on the ground stays where it was put as the body goes past it, however fast it goes, and a figure at rest has its feet at rest. Each foot's place goes round a cycle of stance (the foot on the ground, going back
-//! relative to the body) and swing (it goes forward in an arc), the two legs half a cycle apart, and `ik::two_bone` bends the legs to it. The hips go up and down twice in a cycle and lean into it, the arms swing against the
-//! legs, and in the air the feet are tucked up. What stands still is the rig's bind pose with its arms let down (a rig is made with them out), which every frame starts from.
+//! Procedural walking: a rigged figure's legs and arms moved by a gait worked out as it goes, in place of a clip. Each foot is on the ground or in a step. A foot on the ground is locked there: the body goes past it, so in the
+//! model's space it goes back, and it stays where it was put however the body speeds up or turns. It lifts when it has trailed as far behind where it rests under the hip as a stride allows (or, standing, a little way) and the other
+//! foot is down, and its step is planned as it lifts: an arc from where it was to where the body will have it rest when it lands, worked out again each frame from how fast the figure goes, so that going faster or turning only changes
+//! where the next foot comes down and never jumps one that is moving. `ik::two_bone` bends the legs to the feet. The pelvis goes down as far as the legs need to reach the feet, and leans into the walk, the arms swing against the legs, and in the air the feet are
+//! tucked up. What stands still is the rig's bind pose with its arms let down (a rig is made with them out), which every frame starts from.
 //!
 //! ```
 //! let gait = Gait::of(&skeleton, &human::Joints::xps(), vec3(1.0, 0.0, 0.0)) else return   // the way the model faces
-//! // each frame, how fast the figure goes along the ground, and whether it is on it:
-//! gait.place(&skeleton, &mut pose, speed, on_floor, dt)
+//! // each frame, where the figure is, how fast it goes along the ground, and whether it is on it:
+//! gait.place(&skeleton, &mut pose, at, speed, on_floor, dt)
 //! ```
 //!
-//! It takes a figure's feet where the animation, which is this, has them; `FootPlacement` then puts them on the ground they are over, as it does for a clip's.
+//! It takes a figure's feet where the animation, which is this, has them; `FootPlacement` then puts them on the ground they are over, as it does for a clip's. The design is in `docs/procedural-locomotion.md`.
 
-/// One leg: its joints, where its foot and its knee are at rest, and how far through the cycle it is from the other leg's.
+/// How far a foot standing on the ground may be from where it rests under the hip, at a standstill, in metres: further, and it steps back under the body.
+@const SETTLE: f32 = 0.1
+
+/// How long a step takes, at least and at most, in seconds.
+@const STEP_LEAST: f32 = 0.2
+@const STEP_MOST: f32 = 0.5
+
+/// One leg: its joints, where its foot and its knee are at rest, and where its foot is now: locked on the ground, or in a step.
 struct Stride {
     hip: usize,
     knee: usize,
     ankle: usize,
     foot: Vec3,
     knee_at: Vec3,
-    offset: f32,
+    /// Where the hip is and how long the leg is from it to the ankle, which the pelvis has to go low enough to reach with.
+    hip_at: Vec3,
+    length: f32,
+    /// Where the foot stands, in the model's space (which goes back as the body goes forward), while it is on the ground.
+    lock: Vec3,
+    /// Whether it is in a step, where it began, how far through it is (0 to 1) and where it will land, in the model's space.
+    swinging: bool,
+    from: Vec3,
+    through: f32,
+    to: Vec3,
 }
 
-/// One arm: the joint it swings from, and the offset of the leg it swings against.
+/// One arm: the joint it swings from, and the legs it swings with: the leg on the other side of the body goes forward as it does.
 struct Swing {
     shoulder: usize,
-    against: f32,
+    against: usize,
+    same: usize,
 }
 
-/// The gait of a figure: how it walks, and where it is in its cycle.
+/// The gait of a figure: how it walks, and where its feet are.
 pub struct Gait {
     steps: List<Stride>,
     swings: List<Swing>,
@@ -42,21 +60,25 @@ pub struct Gait {
     pub stride: f32,
     /// How much of the cycle a foot is on the ground for.
     pub duty: f32,
-    /// How high a foot is lifted in its swing, how far the hips go down between steps, how far they lean forward at a walk (radians), and how far the arms swing (radians), at a full walk.
+    /// How high a foot is lifted in its step, how far they lean forward at a walk (radians), and how far the arms swing (radians), at a full walk.
     pub lift: f32,
-    pub bob: f32,
     pub lean: f32,
     pub swing: f32,
-    /// How fast the figure goes at a full walk, in metres a second: slower, the legs go through less of it.
+    /// How fast the figure goes at a full walk, in metres a second: slower, the steps are shorter.
     pub full_speed: f32,
     /// How far a foot is tucked up in the air, in metres.
     pub tuck: f32,
     /// How fast the gait comes and goes, as `1 - e^(-ease * seconds)` of the way each frame.
     pub ease: f32,
-    /// How far through the cycle it is (0 to 1), how much of a walk it is now (0 to 1), and how much in the air (0 to 1): eased.
-    pub phase: f32,
+    /// How much of a walk it is now (0 to 1), and how much in the air (0 to 1): eased.
     pub moving: f32,
     pub air: f32,
+    /// How far the pelvis is let down so that the legs reach the feet where they are, in metres: eased.
+    pub sink: f32,
+    /// How many steps have been taken.
+    pub taken: u32,
+    /// Where the model was (in the world) the last time, to carry what is on the ground back by how far it has gone.
+    last: Transform?,
 }
 
 impl Gait {
@@ -78,12 +100,12 @@ impl Gait {
             let k = places.get(knee)?
             let a = places.get(ankle)?
             length = (k.position - h.position).length + (a.position - k.position).length
-            steps.push(Stride { hip, knee, ankle, foot: a.position, knee_at: k.position, offset: if steps.len == 0 { 0.0 } else { 0.5 } })
+            steps.push(Stride { hip, knee, ankle, foot: a.position, knee_at: k.position, hip_at: h.position, length, lock: a.position, swinging: false, from: a.position, through: 0.0, to: a.position })
             hips.push(hip)
         }
         let pelvis = common_ancestor(skeleton, *hips.get(0)?, *hips.get(1)?)?
         let centre = places.get(pelvis)?
-        // The arms, if the rig has them: each let down from where the model was made with it, and set to swing against the leg on the other side.
+        // The arms, if the rig has them: each let down from where the model was made with it, and set to swing with the leg on the other side.
         let mut swings: List<Swing> = List::empty()
         let mut hung = bind
         for names in [(&joints.left_shoulder, &joints.left_elbow), (&joints.right_shoulder, &joints.right_elbow)] {
@@ -95,68 +117,164 @@ impl Gait {
                 let from = now.get(s)?
                 let to = now.get(e)?
                 let side = if (from.position - centre.position).dot(right) >= 0.0 { 1.0 } else { -1.0 }
-                // Which leg it is against: the one on its own side swings the other way, so it goes with the leg on the other.
-                let mut against: f32 = 0.0
-                for leg in &steps { if (leg.foot - centre.position).dot(right) * side < 0.0 { against = leg.offset } }
+                // Which leg it goes with: the one on the other side of the body, and the one on its own.
+                let mut against: usize = 0
+                let mut same: usize = 1
+                let mut k: usize = 0
+                for leg in &steps {
+                    if (leg.foot - centre.position).dot(right) * side < 0.0 {
+                        against = k
+                        same = 1 - k
+                    }
+                    k += 1
+                }
                 let wanted = right * (side * 0.2) - up + ahead * 0.05
                 ik::turn_joint(skeleton, &mut hung, s, ik::turn_between(to.position - from.position, wanted))
-                swings.push(Swing { shoulder: s, against })
+                swings.push(Swing { shoulder: s, against, same })
               }
             }
         }
-        Gait { steps, swings, pelvis, base: hung, front: ahead, right, stride: length * 1.4, duty: 0.6, lift: length * 0.12, bob: 0.025, lean: 0.07, swing: 0.5, full_speed: 1.4, tuck: length * 0.2, ease: 10.0, phase: 0.0, moving: 0.0, air: 0.0 }
+        Gait { steps, swings, pelvis, base: hung, front: ahead, right, stride: length * 1.4, duty: 0.6, lift: length * 0.12, lean: 0.07, swing: 0.5, full_speed: 1.4, tuck: length * 0.2, ease: 10.0, moving: 0.0, air: 0.0, sink: 0.0, taken: 0, last: none }
     }
 
-    /// The figure's pose `dt` seconds on, in `pose` (the model's joints, written over whatever it had): going along the ground at `speed` metres a second, on it or not.
-    pub fn place(&mut self, skeleton: &anim::Skeleton, pose: &mut anim::Pose, speed: f32, on_floor: bool, dt: f32) {
+    /// Whether leg `i` (0 the left, 1 the right) is on the ground: locked there, and the figure is not in the air.
+    pub fn on_ground(&self, i: usize) -> bool {
+        let leg = self.steps.get(i) else return false
+        !leg.swinging && self.air < 0.5
+    }
+
+    /// Whether leg `i` (0 the left, 1 the right) is in a step.
+    pub fn swinging(&self, i: usize) -> bool {
+        let leg = self.steps.get(i) else return false
+        leg.swinging
+    }
+
+    /// The figure's pose `dt` seconds on, in `pose` (the model's joints, written over whatever it had): the figure at `at` in the world (its place, which what is on the ground is kept still against), going along the ground at `speed`
+    /// metres a second, on it or not.
+    pub fn place(&mut self, skeleton: &anim::Skeleton, pose: &mut anim::Pose, at: Transform, speed: f32, on_floor: bool, dt: f32) {
         let mut locals: List<Transform> = List::with_capacity(self.base.locals.len)
         for l in &self.base.locals { locals.push(l) }
         *pose = anim::Pose { locals }
         let follow = 1.0 - (-self.ease * dt).exp()
         self.moving += ((speed / self.full_speed).clamp(0.0, 1.0) - self.moving) * follow
         self.air += ((if on_floor { 0.0 } else { 1.0 }) - self.air) * follow
-        // A step is a distance, not a time: on the ground the cycle goes on by as far as the figure went.
-        if on_floor && speed > 0.01 {
-            self.phase += speed / self.stride * dt
-            while self.phase >= 1.0 { self.phase -= 1.0 }
-        }
         let up = vec3(0.0, 1.0, 0.0)
-        let walking = self.moving * (1.0 - self.air)
-        // The hips go down as each foot comes down (twice in a cycle), and lean into the walk.
-        let bob = -self.bob * 0.5 * (1.0 + (4.0 * 3.1415927 * self.phase).cos()) * walking
-        ik::move_joint(skeleton, pose, self.pelvis, vec3(0.0, bob, 0.0))
-        ik::turn_joint(skeleton, pose, self.pelvis, Quat::from_axis_angle(self.right, -self.lean * walking))
-        // Each foot to where its cycle has it, or tucked up if the figure is in the air.
-        let half = self.stride * self.duty * 0.5 * self.moving
+        let front = self.front
+        let to_world = at * skeleton.origin
+
+        // The body has gone on: what stands on the ground stays where it is, which in the model's space is back.
+        let before = self.last
+        if before {
+            let carry = to_world.inverse * before
+            for leg in &mut self.steps {
+                leg.lock = carry.point(leg.lock)
+                leg.from = carry.point(leg.from)
+            }
+        }
+        self.last = to_world
+
+        let half = self.stride * self.duty * 0.5
+        let reach = SETTLE + (half - SETTLE) * self.moving
+        let step_time = (self.stride * (1.0 - self.duty) / speed.max(0.4)).clamp(STEP_LEAST, STEP_MOST)
+        let flying = !on_floor || self.air > 0.5
+        if flying {
+            // In the air the feet go with the body, and stand where they rest when it lands.
+            for leg in &mut self.steps {
+                leg.lock = leg.foot
+                leg.swinging = false
+            }
+        } else {
+            self.go_on(dt, half, reach, step_time, speed)
+        }
+
+        // Where each foot is, and how far along the body's way it is from where it rests: the arms swing with the feet.
+        let mut feet: List<Vec3> = List::with_capacity(2)
+        let mut along: List<f32> = List::with_capacity(2)
         for leg in &self.steps {
-            let mut at = self.phase + leg.offset
-            if at >= 1.0 { at -= 1.0 }
-            let (along, high) = cycle(at, self.duty, half, self.lift * self.moving)
-            let walked = leg.foot + self.front * along + up * high
-            let tucked = leg.foot + up * self.tuck + self.front * (if leg.offset == 0.0 { 0.1 } else { -0.1 })
-            let target = walked + (tucked - walked) * self.air
-            let pole = leg.knee_at + self.front * 0.5
+            let mut at_foot = leg.lock
+            if leg.swinging {
+                let t = leg.through.clamp(0.0, 1.0)
+                let eased = t * t * (3.0 - 2.0 * t)
+                at_foot = leg.from + (leg.to - leg.from) * eased + up * (self.lift * (0.4 + 0.6 * self.moving) * (3.1415927 * t).sin())
+            }
+            feet.push(at_foot)
+            along.push((at_foot - leg.foot).dot(front))
+        }
+        let walking = self.moving * (1.0 - self.air)
+        // The pelvis goes down as far as the feet need for the legs to reach them: a foot trailing behind the hip is further than the leg is long, standing straight, and the hips go down to bring it in.
+        let mut need: f32 = 0.0
+        for i in 0..self.steps.len {
+            let leg = self.steps.get(i) else continue
+            let walked = feet.get(i) else continue
+            let across = *walked - leg.hip_at
+            let level = (across - up * across.dot(up)).length
+            let height = leg.hip_at.y - walked.y
+            need = need.max(height - (leg.length * leg.length - level * level).max(0.0).sqrt())
+        }
+        // Down as far as is needed at once, and back up eased.
+        let wanted = need * (1.0 - self.air)
+        self.sink = if wanted > self.sink { wanted } else { self.sink + (wanted - self.sink) * (1.0 - (-20.0 * dt).exp()) }
+        ik::move_joint(skeleton, pose, self.pelvis, vec3(0.0, -self.sink, 0.0))
+        ik::turn_joint(skeleton, pose, self.pelvis, Quat::from_axis_angle(self.right, -self.lean * walking))
+        // Each foot to where its step has it, or tucked up if the figure is in the air.
+        for i in 0..self.steps.len {
+            let leg = self.steps.get(i) else continue
+            let walked = feet.get(i) else continue
+            let tucked = leg.foot + up * self.tuck + front * (if i == 0 { 0.1 } else { -0.1 })
+            let target = *walked + (tucked - *walked) * self.air
+            let pole = leg.knee_at + front * 0.5
             let reached = ik::two_bone(skeleton, pose, leg.hip, leg.knee, leg.ankle, target, pole)
         }
-        // The arms swing against the legs.
+        // The arms swing with the leg on the other side: forward as it goes forward of the one on their own.
         for arm in &self.swings {
-            let mut at = self.phase + arm.against
-            if at >= 1.0 { at -= 1.0 }
-            ik::turn_joint(skeleton, pose, arm.shoulder, Quat::from_axis_angle(self.right, self.swing * walking * (2.0 * 3.1415927 * at).sin()))
+            let against = along.get(arm.against) else continue
+            let same = along.get(arm.same) else continue
+            let share = ((*against - *same) / (2.0 * half)).clamp(-1.0, 1.0)
+            ik::turn_joint(skeleton, pose, arm.shoulder, Quat::from_axis_angle(self.right, self.swing * walking * share))
         }
     }
-}
 
-/// Where a foot is a share `at` (0 to 1) through its cycle, `half` being how far it goes each way from where it rests: how far along (`front`) and how high. On the ground (the first `duty` of it) it goes back by the same as the body
-/// goes forward, so it stays where it is put; then it swings forward, up and down, `lift` at the top.
-fn cycle(at: f32, duty: f32, half: f32, lift: f32) -> (f32, f32) {
-    if at < duty {
-        let t = at / duty
-        return (half * (1.0 - 2.0 * t), 0.0)
+    /// The feet on the ground and in a step `dt` seconds on: a step goes on and lands where it was going; and a foot that has trailed further than `reach` behind where it rests lifts, if the other is down (or it is far
+    /// behind), the one furthest first.
+    fn go_on(&mut self, dt: f32, half: f32, reach: f32, step_time: f32, speed: f32) {
+        let up = vec3(0.0, 1.0, 0.0)
+        let front = self.front
+        let moving = self.moving
+        for leg in &mut self.steps {
+            if !leg.swinging { continue }
+            leg.through += dt / step_time
+            // Where it lands, now: where the leg rests when the body has gone as far as it will in the rest of the step, and as far ahead of that as a stride has it.
+            let remaining = step_time * (1.0 - leg.through.min(1.0))
+            leg.to = leg.foot + front * (speed * remaining + half * moving)
+            if leg.through >= 1.0 {
+                leg.swinging = false
+                leg.lock = leg.to
+            }
+        }
+        let mut far: [f32; 2] = [0.0, 0.0]
+        let mut down: [bool; 2] = [false, false]
+        for i in 0..2 {
+            let leg = self.steps.get(i) else return
+            let off = leg.lock - leg.foot
+            far[i] = (off - up * off.dot(up)).length
+            down[i] = !leg.swinging
+        }
+        let mut lifts: usize = 2
+        for i in 0..2 {
+            let other = 1 - i
+            if !down[i] || far[i] <= reach { continue }
+            if !down[other] && far[i] <= 2.0 * half { continue }
+            if lifts == 2 || far[i] > far[lifts] { lifts = i }
+        }
+        if lifts < 2 {
+            let leg = self.steps.get_mut(lifts) else return
+            leg.swinging = true
+            leg.through = 0.0
+            leg.from = leg.lock
+            leg.to = leg.lock
+            self.taken += 1
+        }
     }
-    let u = (at - duty) / (1.0 - duty)
-    let eased = u * u * (3.0 - 2.0 * u)
-    (-half + 2.0 * half * eased, lift * (3.1415927 * u).sin())
 }
 
 impl ecs::Inspect for Gait {
@@ -167,14 +285,13 @@ impl ecs::Inspect for Gait {
         v.float("stride", &mut self.stride, &plain)
         v.float("duty", &mut self.duty, &plain)
         v.float("lift", &mut self.lift, &plain)
-        v.float("bob", &mut self.bob, &plain)
         v.float("lean", &mut self.lean, &plain)
         v.float("swing", &mut self.swing, &plain)
-        v.label("phase", "{self.phase}", &plain)
+        v.label("steps", "{self.taken}", &plain)
     }
 }
 
-/// Run on a figure after its animation is sampled and before its feet are placed on the ground (`FootPlacement`, added after it): how fast it goes and whether it is on the ground are its `Player`'s. A figure something else
+/// Run on a figure after its animation is sampled and before its feet are placed on the ground (`FootPlacement`, added after it): how fast it goes and whether it is on the ground are its `Player`'s, and a figure something else
 /// poses (`Actor::driven`) is left to it.
 impl Behaviour for Gait {
     fn late_update(&mut self, me: ecs::Entity, world: &mut ecs::World, cx: &mut Context) {
@@ -187,7 +304,8 @@ impl Behaviour for Gait {
         }
         let mut actor = world.take<Actor>(me) else return
         if !actor.driven {
-            self.place(&actor.character.skeleton, &mut actor.character.pose, speed, on_floor, cx.time.delta)
+            let at = actor.character.place
+            self.place(&actor.character.skeleton, &mut actor.character.pose, at, speed, on_floor, cx.time.delta)
         }
         world.put(me, actor)
     }

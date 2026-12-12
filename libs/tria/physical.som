@@ -10,6 +10,9 @@
 //!
 //! The ragdoll is `Free` (it collides with the level, and not with what moves: the figure's own capsule), and it is an overlay of the simulation (`Simulation::set_overlay`): the simulation doesn't draw it, this does.
 
+/// How many times as hard a foot is pulled to where the base has it as a hand or the head: a foot carries a leg.
+@const FOOT_REACH: f32 = 3.0
+
 /// How much a figure is its ragdoll's.
 pub struct Physical {
     /// How much of the ragdoll's pose is drawn, 0 (the base's alone, and the ragdoll only runs) to 1.
@@ -40,18 +43,15 @@ impl ecs::Inspect for Physical {
     }
 }
 
-/// The pose `base` turned toward `ragdoll`'s by `weight`, joint by joint: a joint's rotation, and for the root where it is too, which the ragdoll has in the world and `base` in the model, so it is put in the model first.
-/// `to_world` is where the model is in the world (the figure's place and the skeleton's own), `origin` the skeleton's own.
-fn blended(base: &anim::Pose, ragdoll: &anim::Pose, weight: f32, to_world: Transform, origin: Transform) -> anim::Pose {
+/// The pose `base` turned toward `ragdoll`'s by `weight`, joint by joint: each joint's rotation. Not the root, which stays where the base has it: the pelvis is held where the base has it, so the ragdoll's root (which rides on it, by where the
+/// rig was made) would be the base's again, lowered a second time by whatever the base has put the pelvis below it (a crouch in a step, a foot placement's drop).
+mod fn blended(base: &anim::Pose, ragdoll: &anim::Pose, weight: f32) -> anim::Pose {
     let mut locals: List<Transform> = List::with_capacity(base.locals.len)
     for i in 0..base.locals.len {
         let mine = base.locals.get(i) else break
         let theirs = ragdoll.locals.get(i) else { locals.push(*mine); continue }
         if i == 0 {
-            // The ragdoll's root, in the skeleton's own space as `Simulation::poses` has it, in the model of the figure that is placed.
-            let in_world = origin * Transform::new(theirs.position, theirs.rotation)
-            let there = to_world.inverse * in_world
-            locals.push(Transform::scaled(mine.position + (there.position - mine.position) * weight, mine.rotation.slerp(there.rotation, weight), mine.scale))
+            locals.push(*mine)
         } else {
             locals.push(Transform::scaled(mine.position, mine.rotation.slerp(theirs.rotation, weight), mine.scale))
         }
@@ -63,8 +63,8 @@ fn blended(base: &anim::Pose, ragdoll: &anim::Pose, weight: f32, to_world: Trans
 impl Behaviour for Physical {
     fn late_update(&mut self, me: ecs::Entity, world: &mut ecs::World, cx: &mut Context) {
         let sim = world.first<Simulation>() else return
-        // The feet the base has planted on the ground: the ragdoll's are held there, kinematic, and nothing pushes them off it.
-        let planted = planted_ankles(world, me)
+        // The feet the base has on the ground: the ragdoll's are held there, kinematic, and nothing pushes them off it; and the ones in a step, whose legs the muscles swing.
+        let (planted, lifted) = stance_of(world, me)
         // The ragdoll is taken out of the simulation's drawing and out of the capsule's way first, whatever else is true of the figure this frame.
         if !self.started {
             let physics = world.get_mut<Simulation>(sim) else return
@@ -94,11 +94,16 @@ impl Behaviour for Physical {
                     which.push(is_held)
                 }
                 physics.hold_bones(me, held, which)
+                physics.set_lifted(me, &lifted)
                 // The head and the hands are pulled to where the base has them: the joints' springs let the body sag from it, and this is what brings it back.
                 for j in physics.end_effectors(me) {
                     let place = places.get(j) else continue
                     let there = to_world * *place
-                    physics.reach(me, j, there.position, self.reach)
+                    // A foot carries a leg: its pull is stronger than a hand's.
+                    let mut heavy = false
+                    for a in &planted { if a == j { heavy = true } }
+                    for a in &lifted { if a == j { heavy = true } }
+                    physics.reach(me, j, there.position, self.reach * (if heavy { FOOT_REACH } else { 1.0 }))
                 }
                 let hips = physics.hips_of(me)
                 if hips {
@@ -112,7 +117,7 @@ impl Behaviour for Physical {
                 // What is drawn: the ragdoll's pose as the last step left it, toward the base's.
                 let shown = physics.pose_of(me)
                 if shown && self.weight > 0.0 {
-                    actor.character.pose = blended(&actor.character.pose, &shown.pose, self.weight.min(1.0), to_world, origin)
+                    actor.character.pose = blended(&actor.character.pose, &shown.pose, self.weight.min(1.0))
                 }
             }
         }
@@ -120,12 +125,18 @@ impl Behaviour for Physical {
     }
 }
 
-/// The ankles of the figure's feet that its foot placement has on the ground (`FootPlacement`: more than half planted), by joint: the ones the ragdoll doesn't move. None if it has no foot placement.
-fn planted_ankles(world: &ecs::World, me: ecs::Entity) -> List<usize> {
-    let mut ankles: List<usize> = List::empty()
+/// The ankles of the figure's feet that are on the ground and those that are in a step, by joint: from its gait if it has one (a foot is down from when it lands to when it lifts), and from how far its foot placement has the animation lift each foot if not (a clip's). None of either if it has no foot placement.
+fn stance_of(world: &ecs::World, me: ecs::Entity) -> (List<usize>, List<usize>) {
+    let mut down: List<usize> = List::empty()
+    let mut up: List<usize> = List::empty()
     let feet = world.get<FootPlacement>(me)
     if feet {
-        for leg in &feet.legs { if leg.planted > 0.5 { ankles.push(leg.ankle) } }
+        let gait = world.get<Gait>(me)
+        for i in 0..feet.legs.len {
+            let leg = feet.legs.get(i) else continue
+            let on = if gait { gait.on_ground(i) } else { leg.planted > 0.5 }
+            if on { down.push(leg.ankle) } else { up.push(leg.ankle) }
+        }
     }
-    ankles
+    (down, up)
 }

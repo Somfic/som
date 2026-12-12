@@ -65,6 +65,8 @@ pub struct Doll {
 pub struct Reach {
     pub bone: usize,
     pub target: Vec3,
+    /// How fast the place moves, in metres a second: a goal that goes with a walking body brakes the bone against that and not against standing still.
+    pub velocity: Vec3,
     pub strength: f32,
 }
 
@@ -183,6 +185,12 @@ impl Ragdoll {
 @const REACH_STIFFNESS: f32 = 600.0
 @const REACH_DAMPING: f32 = 60.0
 @const REACH_MOST: f32 = 150.0
+
+/// How many times as strong as the head's or a hand's a pull can be, for what is heavy to move: a foot carries a leg.
+@const REACH_UP_TO: f32 = 4.0
+
+/// The fastest a place to reach is taken to move, in metres a second: a goal put somewhere else all at once is a jump, not a speed.
+@const REACH_FASTEST: f32 = 6.0
 /// How fast a hung doll's neck is lifted to where it hangs, in metres a second, and turned there, in parts of the way a second at the least.
 @const HANG_SPEED: f32 = 1.5
 @const HANG_TURN: f32 = 1.0
@@ -207,6 +215,8 @@ pub struct Simulation {
     applied: bool,
     /// Time given to `advance` that hasn't been stepped through yet.
     owed: f32,
+    /// How long the last frame was, in seconds: what a goal's speed is worked out over (`reach`).
+    frame_seconds: f32,
     /// The bone the mouse has hold of, if it has one.
     pub held: Held?,
     /// The count of the world's clock the ragdolls' components were last looked at (`World::changed`), and whether the mouse was down in the viewport the frame before: what its `Behaviour` keeps between frames.
@@ -219,7 +229,7 @@ impl Simulation {
     pub fn new() -> Simulation {
         let mut world = jolt::World::new()
         physics::World::set_gravity(&mut world, vec3(0.0, -EARTH, 0.0))
-        Simulation { world, dolls: List::empty(), gravity: true, weight: WEIGHT, applied: true, owed: 0.0, held: none, ragdolls_seen: 0, mouse_was_down: false }
+        Simulation { world, dolls: List::empty(), gravity: true, weight: WEIGHT, applied: true, owed: 0.0, frame_seconds: 0.016, held: none, ragdolls_seen: 0, mouse_was_down: false }
     }
 
     /// The level, solid: its triangles in the world (`Gltf::triangles`), which don't move.
@@ -452,6 +462,7 @@ impl Simulation {
     /// `seconds` of time to go through, in steps of a fixed size (`STEP`, since a physics world is stepped the same each time) and what is left over carried to the next call, so a frame that
     /// takes longer or shorter doesn't change what happens. At most a tenth of a second at once, for a frame that took very long (a window dragged).
     pub fn advance(&mut self, seconds: f32) {
+        if seconds > 0.0 { self.frame_seconds = seconds }
         self.owed += seconds.clamp(0.0, 0.1)
         while self.owed >= STEP {
             self.step(STEP)
@@ -530,6 +541,25 @@ impl Simulation {
         }
     }
 
+    /// Tells the muscles which of `entity`'s legs are off the ground now, by their ankles' joints (a leg in a step): they turn only the leg, as fast as the step goes, and not the body above it (`ragdoll::Layers::set_lifted`).
+    pub fn set_lifted(&mut self, entity: ecs::Entity, ankles: &List<usize>) {
+        for i in 0..self.dolls.len {
+            let d = self.dolls.get_mut(i) else continue
+            if d.entity != entity { continue }
+            let mut limbs: List<usize> = List::empty()
+            let mut k: usize = 0
+            for limb in &d.morphology.limbs {
+                let end = limb.end()
+                if end {
+                    for a in ankles { if a == end { limbs.push(k) } }
+                }
+                k += 1
+            }
+            d.layers.set_lifted(limbs)
+            return
+        }
+    }
+
     /// Says the figure of `entity` is drawn by something that takes its ragdoll's pose as one of its own (`Physical`), and not by the simulation (`overlay`).
     pub fn set_overlay(&mut self, entity: ecs::Entity, on: bool) {
         for i in 0..self.dolls.len {
@@ -582,22 +612,24 @@ impl Simulation {
         }
     }
 
-    /// Pulls `bone` of `entity`'s ragdoll toward `target` in the world, at `strength` (0 to 1) of what the pull is (`REACH_STIFFNESS`), every step until it is given another or let go (`let_go_reach`): a spring and a brake on the body, not a hold, so the joints give
+    /// Pulls `bone` of `entity`'s ragdoll toward `target` in the world, at `strength` times what the pull is (`REACH_STIFFNESS`; 1 for a head or a hand, up to `REACH_UP_TO` for a leg), every step until it is given another or let go (`let_go_reach`): a spring and a brake on the body, not a hold, so the joints give
     /// and what is in the way stops it. A hand toward a button, a head toward where a walk has it; the body takes the rest of the way with it as its muscles allow. A bone has one goal: giving it another puts the first by.
     pub fn reach(&mut self, entity: ecs::Entity, bone: usize, target: Vec3, strength: f32) {
         for i in 0..self.dolls.len {
             let d = self.dolls.get_mut(i) else continue
             if d.entity != entity { continue }
-            let strength = strength.clamp(0.0, 1.0)
+            let strength = strength.clamp(0.0, REACH_UP_TO)
             for r in 0..d.reaches.len {
                 let own = d.reaches.get_mut(r) else continue
                 if own.bone == bone {
+                    let moved = (target - own.target) / self.frame_seconds.max(0.001)
+                    own.velocity = if moved.length > REACH_FASTEST { moved.normalized * REACH_FASTEST } else { moved }
                     own.target = target
                     own.strength = strength
                     return
                 }
             }
-            d.reaches.push(Reach { bone, target, strength })
+            d.reaches.push(Reach { bone, target, velocity: vec3(0.0, 0.0, 0.0), strength })
             return
         }
     }
@@ -608,13 +640,13 @@ impl Simulation {
             let d = self.dolls.get_mut(i) else continue
             if d.entity != entity { continue }
             let mut kept: List<Reach> = List::with_capacity(d.reaches.len)
-            for r in &d.reaches { if r.bone != bone { kept.push(Reach { bone: r.bone, target: r.target, strength: r.strength }) } }
+            for r in &d.reaches { if r.bone != bone { kept.push(Reach { bone: r.bone, target: r.target, velocity: r.velocity, strength: r.strength }) } }
             d.reaches = kept
             return
         }
     }
 
-    /// The joints of `entity`'s figure that are places to reach with: its head and the ends of its arms (the hands). Empty if it has no ragdoll.
+    /// The joints of `entity`'s figure that are places to reach with: its head and the ends of its limbs (the hands and the feet). Empty if it has no ragdoll.
     pub fn end_effectors(&self, entity: ecs::Entity) -> List<usize> {
         let mut out: List<usize> = List::empty()
         for d in &self.dolls {
@@ -622,7 +654,6 @@ impl Simulation {
             let head = d.tension.skeleton.index_of(&d.joints.head)
             if head { out.push(head) }
             for limb in &d.morphology.limbs {
-                if limb.kind != ragdoll::LimbKind::Arm { continue }
                 let end = limb.end() else continue
                 out.push(end)
             }
@@ -641,7 +672,7 @@ impl Simulation {
                 let body = physics::World::ragdoll_body(&self.world, d.id, r.bone)
                 let here = self.world.transform_of(body).position
                 let speed = self.world.velocity_of(body)
-                let mut force = ((r.target - here) * REACH_STIFFNESS - speed * REACH_DAMPING) * r.strength
+                let mut force = ((r.target - here) * REACH_STIFFNESS + (r.velocity - speed) * REACH_DAMPING) * r.strength
                 let most = REACH_MOST * r.strength
                 if force.length > most { force = force.normalized * most }
                 physics::World::push(&mut self.world, body, force * dt, here)
