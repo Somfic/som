@@ -92,6 +92,26 @@ Found and fixed on the way, in the ragdoll over the base:
 
 Measured on a forced walk (the head against the base: at most 3.5 cm sideways, 7 cm along, 1 cm down; before: 16, 22 and 15).
 
+## Next: arm swing and lean from balance, not from a rule (2026-12-12, the user's idea)
+
+The arms swing and the trunk leans for a reason that can be computed, and computing it gives the right amount at any speed and
+with a load, where a fixed swing angle (`Gait::swing`) gives one:
+
+- **About the vertical axis:** each step turns the pelvis one way, and the legs, swinging against each other, carry angular
+  momentum about it that the body has to give back to the ground or cancel. The arms swinging against the legs, and the
+  chest turning against the pelvis, cancel it: they are what makes the sum of the body's angular momentum about the vertical
+  axis stay near zero. Worked out from the bones' masses (the ragdoll has them, `Doll::masses`) and the base pose's velocities, the
+  arms' swing is the amount that cancels the legs': faster, more; a heavy thing in a hand, a smaller swing of that arm for the
+  same cancelling, since its swing carries more.
+- **Over the feet:** the centre of mass has to be over the support (the stance foot, or between the two) at each moment of a
+  step. Worked out from the same masses, it says how far the pelvis sways sideways over the stance foot and how far the trunk
+  leans to make it so; a load carried on one side moves it, and the lean goes the other way, without a rule for it.
+
+Two ways to get it: worked out in the gait from the base pose (a feedback on the arms' and the trunk's angles), or left to the
+ragdoll, by giving the pelvis some freedom (a soft goal in place of the kinematic hold) so the physics finds it. The first is
+cheap and predictable and the second is free but needs the pelvis driven by forces and a base that moves the pelvis the way
+a step does (it has no yaw today). Probably the first, with the ragdoll's own masses, then the second where it is wanted.
+
 ## Open questions
 
 - A walk that stops or turns on the spot: the settle steps decide how it looks. Tune on screen.

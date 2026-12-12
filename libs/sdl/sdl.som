@@ -163,6 +163,7 @@ pub struct Window {
     frame_time: f32,
     pressed: [bool; KEYS],
     moved: Vec2,
+    wheel: f32,
     pub events: List<Event>,
     listening: bool,
     /// The mouse pointer's shapes made so far, SDL's own, by `Cursor`, and which is showing: -1 until
@@ -202,6 +203,7 @@ impl Window {
             frame_time: 0.0,
             pressed: [false; KEYS],
             moved: vec2(0.0, 0.0),
+            wheel: 0.0,
             events: List::empty(),
             listening: false,
             cursors: [zeroed(); CURSORS],
@@ -217,6 +219,7 @@ impl Window {
         let mut event: [u32; 32] = zeroed();
         self.pressed = [false; KEYS];
         self.events = List::empty();
+        self.wheel = 0.0;
         while sdl_poll_event(&mut event as *) {
             let kind = event[0] as i32 as SDLEventType;
             if kind == SDLEventType::Quit {
@@ -228,6 +231,10 @@ impl Window {
             }
             if self.listening {
                 self.keep(&event as *);
+            }
+            if kind == SDLEventType::MouseWheel {
+                let numbers = (&event as *) as *f32;
+                self.wheel += *numbers.at(7);
             }
             let key = event[6] as usize;
             // A key held down repeats; in a browser those aren't presses, as they've never been.
@@ -395,6 +402,9 @@ impl Window {
 
     /// How far the mouse moved since the frame before, in points: across, and down.
     pub fn mouse_moved(&self) -> Vec2 = self.moved;
+
+    /// How far the wheel turned since the frame before, in notches: away from the user (scrolling up) is positive.
+    pub fn mouse_wheel(&self) -> f32 = self.wheel;
 
     /// Hides the mouse and keeps it in the window, for `mouse_moved` to steer by.
     pub fn grab_mouse(&mut self) {

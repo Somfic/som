@@ -9,6 +9,8 @@ pub struct Input {
     pub mouse: Vec2,
     /// How far the mouse moved since the frame before, in points: across, and down.
     pub moved: Vec2,
+    /// How far the wheel turned since the frame before, in notches: away from the user (up) is positive.
+    pub wheel: f32,
     pub left: bool,
     pub right: bool,
     /// Whether the keyboard is a field of the user interface's, being typed in: what a game does with keys waits.
@@ -20,7 +22,7 @@ pub struct Input {
 impl Input {
     /// Nothing pressed, held or moved.
     pub fn idle() -> Input {
-        Input { pressed: [false; sdl::KEYS], held: [false; sdl::KEYS], mouse: vec2(0.0, 0.0), moved: vec2(0.0, 0.0), left: false, right: false, typing: false, grabbed: false }
+        Input { pressed: [false; sdl::KEYS], held: [false; sdl::KEYS], mouse: vec2(0.0, 0.0), moved: vec2(0.0, 0.0), wheel: 0.0, left: false, right: false, typing: false, grabbed: false }
     }
 
     /// What `window` has at the start of the frame, `typing` being whether the user interface has the keyboard. The mouse is as the window had it: `grabbed` is kept.
@@ -30,6 +32,7 @@ impl Input {
             held: window.held_keys(),
             mouse: window.mouse(),
             moved: window.mouse_moved(),
+            wheel: window.mouse_wheel(),
             left: window.left_held(),
             right: window.right_held(),
             typing,

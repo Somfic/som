@@ -2119,3 +2119,50 @@ fn a_figure_made_with_its_elbows_bent_stands_with_its_arms_straight_down() {
         assert(first.dot(second) > 0.99, "straight: {first.dot(second)}")
     }
 }
+
+/// How far the camera is from the player's pivot.
+fn camera_distance(s: &PlayStage) -> f32 {
+    let p = s.world.get<Player>(s.player) else @fail("no player")
+    let cam = s.world.get<Eye>(s.camera) else @fail("no camera")
+    (cam.fly.camera.eye - p.pivot).length
+}
+
+@test
+fn the_wheel_brings_the_camera_in_and_takes_it_out_between_its_limits_only_over_the_picture() {
+    let mut s = play_stage()
+    s.cx.over_viewport = true
+    play_run(&mut s, Input::idle(), 30)
+    let start = camera_distance(&s)
+    assert(near_2cm(start, 2.4), "the arm it was given: {start}")
+    // Three notches up: 3 times 12 percent nearer, eased there.
+    let mut up = Input::idle()
+    up.wheel = 3.0
+    play_run(&mut s, up, 1)
+    play_run(&mut s, Input::idle(), 90)
+    assert(near_2cm(camera_distance(&s), 2.4 * (1.0 - 0.36)), "nearer: {camera_distance(&s)}")
+    // And two notches down.
+    let mut down = Input::idle()
+    down.wheel = -2.0
+    play_run(&mut s, down, 1)
+    play_run(&mut s, Input::idle(), 90)
+    assert(camera_distance(&s) > 2.4 * 0.64 * 1.2, "further: {camera_distance(&s)}")
+    // Never closer than the least, nor further than the most it is let go.
+    let mut lots = Input::idle()
+    lots.wheel = 100.0
+    play_run(&mut s, lots, 1)
+    let near = s.world.get<Player>(s.player) else @fail("no player")
+    assert(near.arm == near.arm_least, "no closer than {near.arm_least}: {near.arm}")
+    let mut away = Input::idle()
+    away.wheel = -1000.0
+    play_run(&mut s, away, 1)
+    let far = s.world.get<Player>(s.player) else @fail("no player")
+    assert(far.arm == far.arm_most, "no further than {far.arm_most}: {far.arm}")
+    // The mouse over something else (the debug panels): the wheel is theirs.
+    s.cx.over_viewport = false
+    let before = far.arm
+    let mut again = Input::idle()
+    again.wheel = 3.0
+    play_run(&mut s, again, 1)
+    let after = s.world.get<Player>(s.player) else @fail("no player")
+    assert(after.arm == before, "not zoomed: {before} {after.arm}")
+}

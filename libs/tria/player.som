@@ -33,6 +33,10 @@ mod @const ARM_TILT: f32 = 0.34906584
 @const MOTION_EASE: f32 = 10.0
 @const TURN_EASE: f32 = 10.0
 
+/// How far one notch of the wheel moves the camera in or out, as a share of how far it is, and how fast it goes to where the wheel has it: as `1 - e^(-ease * seconds)` of the way each frame.
+@const ZOOM_STEP: f32 = 0.12
+@const ZOOM_EASE: f32 = 12.0
+
 /// How far down it can fall before it is put back where it started, in metres.
 @const FALL_LIMIT: f32 = -40.0
 
@@ -85,6 +89,10 @@ pub struct Player {
     /// How high the point the camera turns about is over the feet, and how far back it is from it, in metres.
     pub pivot_height: f32,
     pub arm: f32,
+    /// The closest and the furthest the wheel takes the camera, in metres, and how far it is now (it goes to `arm` eased; 0 until the first frame).
+    pub arm_least: f32,
+    pub arm_most: f32,
+    arm_now: f32,
     /// The animations of the figure, if it has clips to play.
     pub clips: Clips?,
     /// How fast it is going along the ground, in metres a second, as the keys have it: what a `Gait` steps by.
@@ -104,7 +112,7 @@ impl Player {
     /// A player whose body is `body`, standing where it was made, looking along +x: a model made to look along +z, going 3.5 metres a second, its camera 2.4 metres back from a point 1.6 metres up, with no clips.
     pub fn new(body: character::Character) -> Player {
         let start = body.position
-        Player { body, yaw: 0.0, pitch: 0.0, facing: 0.0, walk_speed: 3.5, front: PI * 0.5, pivot_height: 1.6, arm: 2.4, clips: none, speed: 0.0, motion: vec2(0.0, 0.0), jump: false, captured: true, start, playing: string::from("") }
+        Player { body, yaw: 0.0, pitch: 0.0, facing: 0.0, walk_speed: 3.5, front: PI * 0.5, pivot_height: 1.6, arm: 2.4, arm_least: 0.8, arm_most: 8.0, arm_now: 0.0, clips: none, speed: 0.0, motion: vec2(0.0, 0.0), jump: false, captured: true, start, playing: string::from("") }
     }
 
     /// The point the camera is turned about, at the player's head.
@@ -131,6 +139,7 @@ impl ecs::Inspect for Player {
         v.float("yaw", &mut self.yaw, &plain)
         v.float("pitch", &mut self.pitch, &plain)
         v.float("walk speed", &mut self.walk_speed, &plain)
+        v.float("camera distance", &mut self.arm, &plain)
         v.float("gravity", &mut self.body.gravity, &plain)
         v.float("jump speed", &mut self.body.jump_speed, &plain)
     }
@@ -172,6 +181,10 @@ impl Behaviour for Player {
             self.pitch = (self.pitch - cx.input.moved.y * LOOK).clamp(-LOOK_DOWN, LOOK_UP)
         }
         if cx.input.typed(sdl::Key::Space) { self.jump = true }
+        // The wheel brings the camera in (turned away from the user, up) or takes it out, by a share of how far it is, while the mouse is over the picture.
+        if cx.over_viewport && !cx.input.typing && cx.input.wheel != 0.0 {
+            self.arm = (self.arm * (1.0 - ZOOM_STEP * cx.input.wheel)).clamp(self.arm_least, self.arm_most)
+        }
         // The figure stands where its body is, turned to face where it faces: its model looks along `front`.
         let turn = Quat::from_axis_angle(vec3(0.0, 1.0, 0.0), self.front - self.facing)
         let place = world.get_mut<Transform>(me) else return
@@ -187,15 +200,18 @@ impl Behaviour for Player {
     /// After every body has moved: the camera behind the player, nearer if something is in the way.
     fn late_update(&mut self, me: ecs::Entity, world: &mut ecs::World, cx: &mut Context) {
         let pivot = self.pivot
-        let mut arm = self.arm
-        let wanted = camera_eye(pivot, self.yaw, self.pitch, self.arm)
+        // It goes to where the wheel has it, eased (and at once the first time).
+        if self.arm_now <= 0.0 { self.arm_now = self.arm }
+        self.arm_now += (self.arm - self.arm_now) * (1.0 - (-ZOOM_EASE * cx.time.delta).exp())
+        let mut arm = self.arm_now
+        let wanted = camera_eye(pivot, self.yaw, self.pitch, self.arm_now)
         let sim = world.first<Simulation>()
         if sim {
             let physics = world.get<Simulation>(sim) else return
             let back = (wanted - pivot).normalized
             // The first thing in the way that isn't a bone of a ragdoll: the line starts inside the player's own.
-            let hit = physics.world.ground_ray(physics::Ray::new(pivot, back, self.arm + ARM_MARGIN))
-            if hit { arm = (hit.distance - ARM_MARGIN).clamp(0.1, self.arm) }
+            let hit = physics.world.ground_ray(physics::Ray::new(pivot, back, self.arm_now + ARM_MARGIN))
+            if hit { arm = (hit.distance - ARM_MARGIN).clamp(0.1, self.arm_now) }
         }
         let eye = camera_eye(pivot, self.yaw, self.pitch, arm)
         let seen = world.first<Eye>() else return
