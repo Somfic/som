@@ -31,6 +31,24 @@
 /// How fast the pelvis and the trunk go to where the balance has them, as `1 - e^(-ease * seconds)` of the way each frame, how far the pelvis goes sideways at most, in metres, how far the trunk leans at most, in radians, and how tall the trunk is, in metres.
 @const BALANCE_EASE: f32 = 8.0
 @const MOST_SWAY: f32 = 0.06
+/// A run, from the CMU clips of a jog and a run (2.3 to 4 m/s): the speed it begins and is complete at, how much of a step a foot is on the ground for, how much longer the stride is, how much higher the swing foot goes, how far the hips rise with neither foot down and fall over the one that is, the feet closer to the middle, the elbows bent to 110 degrees, the pelvis leaning 6 degrees more.
+@const RUN_FROM: f32 = 2.0
+@const RUN_TO: f32 = 3.0
+@const RUN_DUTY: f32 = 0.34
+@const RUN_STRIDE: f32 = 1.75
+@const RUN_LIFT: f32 = 1.6
+@const RUN_FLIGHT: f32 = 0.10
+@const RUN_STANCE: f32 = 0.05
+@const RUN_OMEGA: f32 = 13.0
+@const RUN_NARROW: f32 = 0.025
+@const ELBOW_RUN: f32 = 2.0
+@const RUN_LEAN: f32 = 0.1
+/// A crouch, from the CMU crouched walks (hips 15 centimetres lower, the trunk 38 degrees over, the elbows 45 degrees): how far down the hips go for a leg of 0.9 metres, how far the trunk leans, how much more the elbows bend, how much shorter the strides, how fast he goes against a walk.
+@const CROUCH_DEPTH: f32 = 0.22
+@const CROUCH_LEAN: f32 = 0.65
+@const CROUCH_ELBOW: f32 = 0.4
+@const CROUCH_STRIDE: f32 = 0.3
+@const CROUCH_EASE: f32 = 6.0
 /// How far apart a person's feet are put down side by side walking, the middle of one to the middle of the other, metres, for a leg of 0.9 metres (the CMU clips: 0.10 to 0.12).
 @const WALK_WIDTH: f32 = 0.11
 /// And standing at ease, the middle of one ankle to the middle of the other, for a leg of 0.9 metres.
@@ -102,10 +120,17 @@ pub struct Gait {
     rolled: f32,
     /// How much lower the hips are than the legs need for being on both feet, eased: a person's go down and up about 4 centimetres over a step.
     dip: f32,
+    /// The same for a run, as a spring (a hip does not jump to its height as a flight starts), and how fast it moves.
+    spring: f32,
+    spring_speed: f32,
     /// How far ahead of where a steady walk would have the hips they are, along the way he goes: they go faster than the walk on both feet and slower over the one that stands, so over a step they are ahead and behind by a centimetre or two (the head's own fore-and-aft: a person's goes 3 to 4.5 centimetres). Worked out from how long the feet have been down.
     lead: f32,
     /// How much of the pelvis's drop the trunk turns back against (the rest rolls with it a little, as a person's shoulders tilt 4 to 7 degrees).
     pub hold: f32,
+    /// How much of a run his gait is, 0 to 1 (worked out from how fast he goes, eased), and how crouched he is (the same), and whether he is asked to be.
+    pub run: f32,
+    crouch: f32,
+    pub crouching: bool,
     /// How fast the way he goes is turning, radians a second about the way up (positive to the left), eased, and the way he went the frame before.
     turning: f32,
     went: Vec3,
@@ -254,7 +279,7 @@ impl Gait {
             if meeting { pelvis = meeting }
         }
         let footsteps = Footsteps::of(feet, ahead)
-        Gait { footsteps, swings, pelvis, base: hung, front: ahead, right, stride: length * 1.4, duty: 0.62, lift: length * 0.18, bob: 0.03, lean: 0.02, kilos: 70.0, cancel: 0.3, yaw: 0.15, twist: 0.9, sway: 0.7, roll: 0.12, rolled: 0.0, dip: 0.0, lead: 0.0, hold: 0.55, turning: 0.0, went: vec3(0.0, 0.0, 1.0), balance: 1.0, full_speed: 1.4, tuck: length * 0.2, width, stand, ease: 10.0, moving: 0.0, air: 0.0, sink: 0.0, loads: [0.0, 0.0], counter: 0.0, shift: 0.0, tilt: 0.0, axis, spine, head, coms, seen: false }
+        Gait { footsteps, swings, pelvis, base: hung, front: ahead, right, stride: length * 1.4, duty: 0.62, lift: length * 0.18, bob: 0.03, lean: 0.02, kilos: 70.0, cancel: 0.3, yaw: 0.15, twist: 0.9, sway: 0.7, roll: 0.12, rolled: 0.0, dip: 0.0, spring: 0.0, spring_speed: 0.0, lead: 0.0, hold: 0.55, run: 0.0, crouch: 0.0, crouching: false, turning: 0.0, went: vec3(0.0, 0.0, 1.0), balance: 1.0, full_speed: 1.4, tuck: length * 0.2, width, stand, ease: 10.0, moving: 0.0, air: 0.0, sink: 0.0, loads: [0.0, 0.0], counter: 0.0, shift: 0.0, tilt: 0.0, axis, spine, head, coms, seen: false }
     }
 
     /// Where leg `i`'s knee is to be bent toward, in the model, the leg going from `hip` to `ankle`: out in front of the middle of it, the way the foot points, as a knee goes (an ankle does not turn much against the shin).
@@ -325,7 +350,12 @@ impl Gait {
 
         // Where the feet will stand, and where they are.
         let flying = !on_floor || self.air > 0.5
-        let rules = StepRules { stride: self.stride, duty: self.duty, width: self.width, stand: self.stand, full_speed: self.full_speed }
+        // From a walk to a run as he goes faster than a person walks (2 to 3 metres a second), and down into a crouch when asked.
+        let run_wanted = ((speed - RUN_FROM) / (RUN_TO - RUN_FROM)).clamp(0.0, 1.0) * (1.0 - self.air)
+        self.run += (run_wanted - self.run) * follow
+        self.crouch += ((if self.crouching { 1.0 } else { 0.0 }) - self.crouch) * (1.0 - (-CROUCH_EASE * dt).exp())
+        let run = self.run
+        let rules = StepRules { run, stride: (self.stride + (self.stride * RUN_STRIDE * (speed.max(RUN_TO) / 3.5).pow(0.75) - self.stride) * run) * (1.0 - CROUCH_STRIDE * self.crouch), duty: self.duty + (RUN_DUTY - self.duty) * run, width: self.width - RUN_NARROW * run, stand: self.stand, full_speed: self.full_speed }
         self.footsteps.update(world, to_world, at.position.y, speed, self.moving, flying, &rules, dt)
         let half = self.footsteps.half
         // Each foot, in the model: its sole across the ground from one footprint to the next, with the arc the step has above it and the bow outward, and the ankle above that. And how far along the body's way it is from where it rests: the arms swing with the feet.
@@ -337,7 +367,7 @@ impl Gait {
             let mut sole = self.footsteps.sole(i)
             if foot.swinging {
                 let arc = (3.1415927 * foot.through.clamp(0.0, 1.0).pow(ARC_EARLY)).sin().pow(ARC_NARROW)
-                sole = sole + up * (self.lift * (0.4 + 0.6 * self.moving) * arc) + right_now * (foot.side * BOW * self.moving * arc)
+                sole = sole + up * (self.lift * (1.0 + RUN_LIFT * self.run) * (0.4 + 0.6 * self.moving) * arc) + right_now * (foot.side * BOW * self.moving * arc)
             }
             let ankle = to_model.point(sole + up * foot.rest.y)
             feet.push(ankle)
@@ -369,7 +399,7 @@ impl Gait {
             stiff += arm.offset * weight * arm.centre
         }
         if stiff > 0.0001 {
-            self.counter += (-self.cancel * momentum / stiff - self.counter * COUNTER_LEAK) * dt
+            self.counter += (-self.cancel * (1.0 + self.run) * momentum / stiff - self.counter * COUNTER_LEAK) * dt
         }
         // The centre of mass sideways from the middle of the hips: the legs at their middles, the arms hanging with what they carry, the rest in the middle. Over the feet that are down it should be: the pelvis goes toward them, and the trunk leans against what is off.
         let mut moment: f32 = 0.0
@@ -437,22 +467,31 @@ impl Gait {
         }
         // Eased both ways, quickly: the need has kinks where the other leg becomes the one that reaches furthest, and the bent knees of a walk give the room the lag takes.
         // No more than a tenth of the leg: the first step from standing lets the other foot trail further than a stride, and it is let lift a little then, not lunged for.
-        let most = if first_leg { first_leg.length * 0.1 } else { 0.1 }
+        let most = if first_leg { first_leg.length * (0.1 + 0.08 * self.run) } else { 0.1 }
         // On both feet the body is at its lowest, and highest over the one that stands: a person's hips go up and down about 4 centimetres over a step.
         let mut both = true
         for foot in &self.footsteps.feet { if foot.swinging { both = false } }
-        self.dip += ((if both { BOUNCE * walking } else { 0.0 }) - self.dip) * (1.0 - (-DIP_EASE * dt).exp())
+        let mut flight = true
+        for foot in &self.footsteps.feet { if !foot.swinging { flight = false } }
+        let dip_to = (if both { BOUNCE * walking } else { 0.0 })
+        self.dip += (dip_to - self.dip) * (1.0 - (-DIP_EASE * dt).exp())
+        // A run's hips follow flight and stance as a critically damped spring does, whose acceleration has no jump in it.
+        let flight_to = (if flight { -RUN_FLIGHT } else { RUN_STANCE })
+        self.spring_speed += (RUN_OMEGA * RUN_OMEGA * (flight_to - self.spring) - 2.0 * RUN_OMEGA * self.spring_speed) * dt
+        self.spring += self.spring_speed * dt
         let wanted = (need * (1.0 - self.air)).max(crouch).max(0.0).min(most)
-        self.lead += (LEAD_RATE * (self.dip / BOUNCE - LEAD_MEAN) * walking - self.lead * LEAD_LEAK) * dt
-        self.sink += (wanted - self.sink) * (1.0 - (-SINK_EASE * dt).exp())
-        ik::move_joint(skeleton, pose, self.pelvis, vec3(0.0, -(self.sink + self.dip), 0.0) + self.right * self.shift + front * self.lead)
-        ik::turn_joint(skeleton, pose, self.pelvis, Quat::from_axis_angle(self.right, -self.lean * walking * self.footsteps.forward.max(0.0)) * Quat::from_axis_angle(up, psi + PELVIS_LEAD * lead) * Quat::from_axis_angle(front, self.rolled))
+        self.lead += (LEAD_RATE * (self.dip / BOUNCE - LEAD_MEAN) * walking * (1.0 - self.run) - self.lead * LEAD_LEAK) * dt
+        let leg_long = if first_leg { first_leg.length } else { 0.9 }
+        let down_to = wanted + self.crouch * CROUCH_DEPTH * leg_long / 0.9
+        self.sink += (down_to - self.sink) * (1.0 - (-SINK_EASE * dt).exp())
+        ik::move_joint(skeleton, pose, self.pelvis, vec3(0.0, -(self.sink + self.dip * (1.0 - self.run) + self.spring * self.run), 0.0) + self.right * self.shift + front * self.lead)
+        ik::turn_joint(skeleton, pose, self.pelvis, Quat::from_axis_angle(self.right, -(self.lean + RUN_LEAN * self.run) * walking * self.footsteps.forward.max(0.0)) * Quat::from_axis_angle(up, psi + PELVIS_LEAD * lead) * Quat::from_axis_angle(front, self.rolled))
         // The chest turns back against the pelvis, the head back against the chest, and the trunk leans against what would put the weight off the feet.
         let spine_joints = self.spine.len
         for k in 0..spine_joints {
             let joint = self.spine.get(k) else continue
             let mut turn = Quat::from_axis_angle(up, (-(1.0 + self.twist) * psi * self.balance + (SHOULDER_LEAD - PELVIS_LEAD) * lead) / spine_joints as f32)
-            if k == 0 { turn = Quat::from_axis_angle(front, self.tilt - self.rolled * self.hold + bank) * turn }
+            if k == 0 { turn = Quat::from_axis_angle(self.right, -CROUCH_LEAN * self.crouch) * Quat::from_axis_angle(front, self.tilt - self.rolled * self.hold + bank) * turn }
             ik::turn_joint(skeleton, pose, *joint, turn)
         }
         let heading = self.head
@@ -488,7 +527,7 @@ impl Gait {
             let swung = arm.side * (free / (free + load * arm.length)) * self.counter * grounded
             ik::turn_joint(skeleton, pose, arm.shoulder, Quat::from_axis_angle(self.right, swung))
             // The elbow is bent a little standing, about 25 degrees walking, and more as the arm swings forward: a person's is 14 to 39 over a stride at a walk.
-            let bent = (ELBOW_STILL + (ELBOW_WALK - ELBOW_STILL) * walking + ELBOW_FOLLOW * swung).max(0.05)
+            let bent = (ELBOW_STILL + (ELBOW_WALK - ELBOW_STILL) * walking + (ELBOW_RUN - ELBOW_WALK) * self.run + CROUCH_ELBOW * self.crouch + ELBOW_FOLLOW * swung).max(0.05)
             ik::turn_joint(skeleton, pose, arm.elbow, Quat::from_axis_angle(self.right, bent))
         }
     }
@@ -511,6 +550,7 @@ impl ecs::Inspect for Gait {
         v.float("twist", &mut self.twist, &plain)
         v.float("sway", &mut self.sway, &plain)
         v.float("roll", &mut self.roll, &plain)
+        v.boolean("crouching", &mut self.crouching, &plain)
         v.label("steps", "{self.footsteps.taken}", &plain)
         v.label("step length", "{self.footsteps.half * 2.0}", &plain)
     }

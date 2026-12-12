@@ -13,6 +13,8 @@
 @const STEP_LEAST: f32 = 0.2
 /// How slowly the body may be going for a step to be started by wanting to go and not by a foot trailing, metres a second, and how much of a stride that first step is.
 @const START_SPEED: f32 = 0.3
+/// How far through its step the foot that is coming down is when the other may leave the ground, running.
+@const FLIGHT_FROM: f32 = 0.55
 /// How long a step is going backwards and going aside, against going forward (a person's backwards steps are about 0.6 as long, and a side step about as long as half a forward one).
 @const BACK_STRIDE: f32 = 0.9
 @const SIDE_STRIDE: f32 = 0.75
@@ -52,6 +54,8 @@ mod fn height_progress(t: f32, up: bool) -> f32 {
 
 /// What a walk is, for the footsteps: how far a leg goes in a cycle, how much of it a foot is on the ground for, how far apart sideways the feet land beyond where they rest, and how fast the figure goes at a full walk.
 pub struct StepRules {
+    /// How much of a run it is, 0 (a walk) to 1: the feet leave the ground one after the other with a time between when neither is on it.
+    pub run: f32,
     /// How far in from under the hip the feet stand when the figure stands still, metres: what puts them where a person's are whatever the model's own stance (`Gait::stand`).
     pub stand: f32,
     pub stride: f32,
@@ -275,7 +279,11 @@ impl Footsteps {
         for i in 0..2 {
             let other = 1 - i
             if !down[i] || far[i] <= reach { continue }
-            if !down[other] && far[i] <= 2.0 * half { continue }
+            if !down[other] && far[i] <= 2.0 * half {
+                // Running, a foot leaves the ground while the other is nearly down: there is a time with neither on it.
+                let other_through = { let o = self.feet.get(other); if o { o.through } else { 0.0 } }
+                if !(rules.run > 0.5 && other_through > FLIGHT_FROM) { continue }
+            }
             if lifts == 2 || far[i] > far[lifts] { lifts = i }
         }
         // From standing, asked to go: the foot goes first, and the body after it.

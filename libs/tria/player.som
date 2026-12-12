@@ -35,6 +35,10 @@ mod @const ARM_TILT: f32 = 0.34906584
 @const START_ACCEL: f32 = 2.5
 /// How fast a figure slows down when the keys are let go, metres a second a second.
 @const STOP_DECEL: f32 = 3.0
+/// How fast a figure picks up the speed of a run from a walk and loses it, metres a second a second, and how fast a crouched walk is against a walk.
+@const RUN_ACCEL: f32 = 2.0
+@const RUN_DECEL: f32 = 3.0
+@const CROUCH_SPEED: f32 = 0.45
 /// How fast a figure that faces the camera goes backwards and sideways, as shares of how fast it goes forwards.
 @const BACK_SPEED: f32 = 0.45
 @const SIDE_SPEED: f32 = 0.5
@@ -98,6 +102,10 @@ pub struct Player {
     pub facing: f32,
     /// How fast it goes with the keys held all the way, in metres a second.
     pub walk_speed: f32,
+    /// How fast he goes with the left shift held (a run, which the gait makes of it), and crouched (C), and how fast that is now, eased: what he is asked to go at changes at a person's acceleration.
+    pub run_speed: f32,
+    pub crouched: bool,
+    cruise: f32,
     /// Which way the model faces in its own space, as `yaw` is: `PI / 2` for one made to look along +z, 0 for one along +x.
     pub front: f32,
     /// How high the point the camera turns about is over the feet, and how far back it is from it, in metres.
@@ -132,7 +140,7 @@ impl Player {
     /// A player whose body is `body`, standing where it was made, looking along +x: a model made to look along +z, going 3.5 metres a second, its camera 2.4 metres back from a point 1.6 metres up, with no clips.
     pub fn new(body: character::Character) -> Player {
         let start = body.position
-        Player { limp: false, aim: false, body, yaw: 0.0, pitch: 0.0, facing: 0.0, walk_speed: 3.5, front: PI * 0.5, pivot_height: 1.6, arm: 2.4, arm_least: 0.8, arm_most: 8.0, arm_now: 0.0, clips: none, speed: 0.0, boost: 0.0, motion: vec2(0.0, 0.0), jump: false, captured: true, start, playing: string::from("") }
+        Player { run_speed: 4.5, crouched: false, cruise: 0.0, limp: false, aim: false, body, yaw: 0.0, pitch: 0.0, facing: 0.0, walk_speed: 3.5, front: PI * 0.5, pivot_height: 1.6, arm: 2.4, arm_least: 0.8, arm_most: 8.0, arm_now: 0.0, clips: none, speed: 0.0, boost: 0.0, motion: vec2(0.0, 0.0), jump: false, captured: true, start, playing: string::from("") }
     }
 
     /// The point the camera is turned about, at the player's head.
@@ -192,11 +200,17 @@ impl Behaviour for Player {
         }
         let going = along(self.yaw, self.motion.x, self.motion.y)
         // On a flight of stairs it goes at the pace of a person on them, which the footsteps know.
-        let mut limit = self.walk_speed
+        // How fast he is asked to go: a walk, a run with the left shift held, a crouched walk; and what he goes at follows that at a person's acceleration.
+        let sprinting = !cx.input.typing && cx.input.held(sdl::Key::LeftShift) && !self.crouched
+        let asked = if self.crouched { self.walk_speed * CROUCH_SPEED } else if sprinting { self.run_speed } else { self.walk_speed }
+        if self.cruise <= 0.0 { self.cruise = self.walk_speed }
+        let change = (if asked > self.cruise { RUN_ACCEL } else { RUN_DECEL }) * dt
+        self.cruise += (asked - self.cruise).clamp(-change, change)
+        let mut limit = self.cruise
         let gait = world.get<Gait>(me)
         let mut on_stairs = false
         if gait {
-            limit = gait.footsteps.pace(self.walk_speed)
+            limit = gait.footsteps.pace(self.cruise)
             on_stairs = gait.footsteps.stairs > 0.5
         }
         // Backwards and sideways, it goes slower than forwards: 0.6 and 0.75 of it.
@@ -228,6 +242,7 @@ impl Behaviour for Player {
         let gait_now = world.get_mut<Gait>(me)
         if gait_now {
             gait_now.footsteps.want = if going.length > 0.001 { 1.0 } else { 0.0 }
+            gait_now.crouching = self.crouched
             gait_now.footsteps.way = if self.aim && going.length > 0.001 { going.normalized } else { vec3(0.0, 0.0, 0.0) }
             if going.length > 0.001 && self.speed < WAIT_SPEED && self.body.on_floor && !gait_now.swinging(0) && !gait_now.swinging(1) { waiting = true }
         }
@@ -264,6 +279,7 @@ impl Behaviour for Player {
             self.pitch = (self.pitch - cx.input.moved.y * LOOK).clamp(-LOOK_DOWN, LOOK_UP)
         }
         if cx.input.typed(sdl::Key::R) { self.limp = !self.limp }
+        if cx.input.typed(sdl::Key::C) { self.crouched = !self.crouched }
         self.aim = cx.input.right && self.captured
         if cx.input.typed(sdl::Key::Space) { self.jump = true }
         // The wheel brings the camera in (turned away from the user, up) or takes it out, by a share of how far it is, while the mouse is over the picture.

@@ -165,7 +165,9 @@ for my $f ($fa..$fb) {
   }
 }
 sub mean { my @x=@_; return sum(@x)/@x; }
-my %kv = (elbow_mean=>mean(@elbow), elbow_min=>min(@elbow), elbow_max=>max(@elbow), abduction_mean=>mean(@abd), upper_swing_mean=>mean(@upswing), upper_swing_range=>span(@upswing), hand_ahead_mean=>mean(@handahead), hand_out_mean=>mean(@handout), speed=>$speed, cadence=>$landings/$seconds*60, stride=>$stridesum/($strides||1), step=>$stepsum/($steps||1), width=>$widthsum/($steps||1),
+my $ground = 9; for my $f ($fa..$fb) { for my $s ('Left','Right') { my $y = J($f,"${s}Foot")->[1]; $ground = $y if $y < $ground } }
+my $hips_up = mean(@py) - $ground;
+my %kv = (elbow_mean=>mean(@elbow), hips_up=>$hips_up, elbow_min=>min(@elbow), elbow_max=>max(@elbow), abduction_mean=>mean(@abd), upper_swing_mean=>mean(@upswing), upper_swing_range=>span(@upswing), hand_ahead_mean=>mean(@handahead), hand_out_mean=>mean(@handout), speed=>$speed, cadence=>$landings/$seconds*60, stride=>$stridesum/($strides||1), step=>$stepsum/($steps||1), width=>$widthsum/($steps||1),
   knee_swing=>$kswing, hip_flex=>max(@hipang), hip_ext=>-min(@hipang), pelvis_turn=>span(@pturn), pelvis_tilt=>span(@ptilt), shoulders_turn=>span(@sturn), arm_swing=>span(@arm),
   pelvis_rise=>span(@rise), pelvis_sideways=>span(@sway), head_up=>span(@hy), head_sideways=>span(@hz), head_along=>span(@hx), trunk_lean=>sum(@lean_f)/@lean_f, lean_sideways=>span(@lean_s),
   head_a_along=>accel_rms(@hx), head_a_up=>accel_rms(@hy), head_a_side=>accel_rms(@hz), pelvis_a_up=>accel_rms(@py), jitter_mm=>jitter(\@hx,\@hy,\@hz)*1000);
