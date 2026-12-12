@@ -33,6 +33,8 @@
 @const MOST_SWAY: f32 = 0.06
 /// How far apart a person's feet are put down side by side walking, the middle of one to the middle of the other, metres, for a leg of 0.9 metres (the CMU clips: 0.10 to 0.12).
 @const WALK_WIDTH: f32 = 0.11
+/// And standing at ease, the middle of one ankle to the middle of the other, for a leg of 0.9 metres.
+@const STAND_WIDTH: f32 = 0.16
 /// What a person does on a turn, from the clips: the trunk leans into it by about half of what its acceleration would lean a stick (`LEAN_TURN` of the angle), the pelvis, the shoulders and the head turned toward it from the way the body goes by so many radians for each radian a second it turns at; how fast the rate of turning is followed, a second.
 @const LEAN_TURN: f32 = 0.45
 @const PELVIS_LEAD: f32 = 0.12
@@ -115,6 +117,8 @@ pub struct Gait {
     pub tuck: f32,
     /// How far apart sideways the feet land beyond where they rest, in metres at a full walk, and how far a step bows outward at its middle: so a foot never goes past the other one close to it.
     pub width: f32,
+    /// How far in from under the hip the feet are when he stands still (from the model's own stance, which is wider on some models), and walking: `width`.
+    pub stand: f32,
     /// How fast the gait comes and goes, as `1 - e^(-ease * seconds)` of the way each frame.
     pub ease: f32,
     /// How much of a walk it is now (0 to 1), and how much in the air (0 to 1): eased.
@@ -168,6 +172,7 @@ impl Gait {
         for foot in &feet { offset += (foot.rest - centre.position).dot(right).abs() }
         offset = offset / feet.len as f32
         let width = WALK_WIDTH * 0.5 * (length / 0.9) - offset
+        let stand = STAND_WIDTH * 0.5 * (length / 0.9) - offset
         // The arms, if the rig has them: each let down from where the model was made with it, and set to swing with the leg on the other side.
         let mut swings: List<Swing> = List::empty()
         let mut hung = bind
@@ -249,7 +254,7 @@ impl Gait {
             if meeting { pelvis = meeting }
         }
         let footsteps = Footsteps::of(feet, ahead)
-        Gait { footsteps, swings, pelvis, base: hung, front: ahead, right, stride: length * 1.4, duty: 0.62, lift: length * 0.18, bob: 0.03, lean: 0.02, kilos: 70.0, cancel: 0.3, yaw: 0.15, twist: 0.9, sway: 0.7, roll: 0.12, rolled: 0.0, dip: 0.0, lead: 0.0, hold: 0.55, turning: 0.0, went: vec3(0.0, 0.0, 1.0), balance: 1.0, full_speed: 1.4, tuck: length * 0.2, width, ease: 10.0, moving: 0.0, air: 0.0, sink: 0.0, loads: [0.0, 0.0], counter: 0.0, shift: 0.0, tilt: 0.0, axis, spine, head, coms, seen: false }
+        Gait { footsteps, swings, pelvis, base: hung, front: ahead, right, stride: length * 1.4, duty: 0.62, lift: length * 0.18, bob: 0.03, lean: 0.02, kilos: 70.0, cancel: 0.3, yaw: 0.15, twist: 0.9, sway: 0.7, roll: 0.12, rolled: 0.0, dip: 0.0, lead: 0.0, hold: 0.55, turning: 0.0, went: vec3(0.0, 0.0, 1.0), balance: 1.0, full_speed: 1.4, tuck: length * 0.2, width, stand, ease: 10.0, moving: 0.0, air: 0.0, sink: 0.0, loads: [0.0, 0.0], counter: 0.0, shift: 0.0, tilt: 0.0, axis, spine, head, coms, seen: false }
     }
 
     /// Where leg `i`'s knee is to be bent toward, in the model, the leg going from `hip` to `ankle`: out in front of the middle of it, the way the foot points, as a knee goes (an ankle does not turn much against the shin).
@@ -320,7 +325,7 @@ impl Gait {
 
         // Where the feet will stand, and where they are.
         let flying = !on_floor || self.air > 0.5
-        let rules = StepRules { stride: self.stride, duty: self.duty, width: self.width, full_speed: self.full_speed }
+        let rules = StepRules { stride: self.stride, duty: self.duty, width: self.width, stand: self.stand, full_speed: self.full_speed }
         self.footsteps.update(world, to_world, at.position.y, speed, self.moving, flying, &rules, dt)
         let half = self.footsteps.half
         // Each foot, in the model: its sole across the ground from one footprint to the next, with the arc the step has above it and the bow outward, and the ankle above that. And how far along the body's way it is from where it rests: the arms swing with the feet.
@@ -456,7 +461,7 @@ impl Gait {
         for i in 0..self.footsteps.feet.len {
             let foot = self.footsteps.feet.get(i) else continue
             let walked = feet.get(i) else continue
-            let tucked = foot.rest + up * self.tuck + front * (if i == 0 { 0.1 } else { -0.1 })
+            let tucked = foot.rest + self.right * (foot.side * self.stand) + up * self.tuck + front * (if i == 0 { 0.1 } else { -0.1 })
             let target = *walked + (tucked - *walked) * self.air
             let hip_now = foot.hip_at + self.right * self.shift - up * self.sink
             let pole = self.pole(i, hip_now, target, to_model)

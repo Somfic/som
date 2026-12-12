@@ -52,6 +52,8 @@ mod fn height_progress(t: f32, up: bool) -> f32 {
 
 /// What a walk is, for the footsteps: how far a leg goes in a cycle, how much of it a foot is on the ground for, how far apart sideways the feet land beyond where they rest, and how fast the figure goes at a full walk.
 pub struct StepRules {
+    /// How far in from under the hip the feet stand when the figure stands still, metres: what puts them where a person's are whatever the model's own stance (`Gait::stand`).
+    pub stand: f32,
     pub stride: f32,
     pub duty: f32,
     pub width: f32,
@@ -174,7 +176,7 @@ impl Footsteps {
         // Where each leg rests, on the plane under the hip.
         let mut neutral: List<Vec3> = List::with_capacity(self.feet.len)
         for foot in &self.feet {
-            let at = to_world.point(foot.rest)
+            let at = to_world.point(foot.rest) + right * (foot.side * rules.stand)
             neutral.push(vec3(at.x, plane, at.z))
         }
         let natural = rules.stride * rules.duty * 0.5
@@ -247,7 +249,7 @@ impl Footsteps {
             // It will land pointing the way the figure then faces.
             foot.next_facing = heading
             let remaining = step_time * (1.0 - foot.through)
-            let aim = *n + way * (speed * remaining + half * push) + right * (foot.side * rules.width * push)
+            let aim = *n + way * (speed * remaining + half * push) + right * (foot.side * (rules.width - rules.stand) * push)
             if (aim - foot.aim).length > REPLAN {
                 foot.aim = aim
                 foot.next = snap(world, aim, way, plane)
@@ -260,7 +262,7 @@ impl Footsteps {
         for i in 0..2 {
             let foot = self.feet.get(i) else return
             let n = neutral.get(i) else return
-            let off = foot.previous - *n - right * (foot.side * rules.width * moving)
+            let off = foot.previous - *n - right * (foot.side * (rules.width - rules.stand) * moving)
             let level = off - up * off.dot(up)
             let along = level.dot(way)
             let across = level - way * along
@@ -285,7 +287,7 @@ impl Footsteps {
             let n = neutral.get(lifts) else return
             let foot = self.feet.get_mut(lifts) else return
             let pushed = self.opening.max(moving)
-            let aim = *n + way * (speed * step_time + half * pushed) + right * (foot.side * rules.width * pushed)
+            let aim = *n + way * (speed * step_time + half * pushed) + right * (foot.side * (rules.width - rules.stand) * pushed)
             foot.swinging = true
             foot.through = 0.0
             foot.aim = aim
