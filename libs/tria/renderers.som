@@ -1,0 +1,60 @@
+//! The renderers a program can draw with, and swapping them while it runs: the physically based real-time renderer (`renderer::passes`), made when the program starts, and the toon one (`toon::passes`), made the first time it
+//! is picked (a pipeline that is never used costs nothing). Both draw the same `realtime::Frame`, so a swap changes how the next frame is drawn and nothing else: the scene, the camera and the settings stay. The F1 screen's Graphics card
+//! has the choice (`Dev::renderer`), and `Renderers::pick` is what a program tells it by, once a frame.
+//!
+//! ```
+//! let mut renderers = Renderers::new(&mut gpu, REALISTIC)
+//! // each frame:
+//! if renderers.pick(&mut gpu, dev.renderer) { dev.watched = none }   // the pass looked at is of the other pipeline
+//! renderers.passes().run_observed(&mut gpu, &mut frame, dev.watched, &mut viewer)
+//! ```
+
+use som::gpu
+use wgpu
+use rndr::pipeline
+use rndr::realtime
+use rndr::realtime::renderer
+use rndr::toon
+
+/// The physically based real-time renderer, and the toon one: the numbers `Dev::renderer` has.
+pub @const REALISTIC: i32 = 0
+pub @const TOON: i32 = 1
+
+/// What the F1 screen calls each.
+pub fn renderer_names() -> [cstr; 2] = ["Realistic", "Toon"];
+
+pub struct Renderers {
+    realistic: pipeline::Pipeline<realtime::Frame>,
+    /// Nothing until the toon renderer is first picked.
+    toon: pipeline::Pipeline<realtime::Frame>,
+    toon_made: bool,
+    /// Which draws, `REALISTIC` or `TOON`.
+    pub active: i32,
+}
+
+impl Renderers {
+    /// The real-time renderer made, and `first` drawing, made too if it is the toon one.
+    pub fn new(gpu: &mut wgpu::Gpu, first: i32) -> Renderers {
+        let mut made = Renderers { realistic: renderer::passes(gpu), toon: pipeline::Pipeline::new(), toon_made: false, active: REALISTIC }
+        made.pick(gpu, first)
+        made
+    }
+
+    /// Draws with `wanted` from the next frame on (anything but `TOON` is the real-time renderer), making the toon pipeline if it hasn't been. Whether that is another than drew before: a pass being looked at in
+    /// the F1 screen is of the one that was.
+    pub fn pick(&mut self, gpu: &mut wgpu::Gpu, wanted: i32) -> bool {
+        let next = if wanted == TOON { TOON } else { REALISTIC }
+        if next == self.active { return false }
+        if next == TOON && !self.toon_made {
+            self.toon = toon::passes(gpu, toon::Style::default())
+            self.toon_made = true
+            // What the passes made is theirs in the memory panel, and what is made after is the program's.
+            gpu.set_owner(string::from("app"))
+        }
+        self.active = next
+        true
+    }
+
+    /// The pipeline that draws.
+    pub fn passes(&mut self) -> &mut pipeline::Pipeline<realtime::Frame> = if self.active == TOON { &mut self.toon } else { &mut self.realistic };
+}

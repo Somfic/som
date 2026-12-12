@@ -17,6 +17,15 @@ ran; toon changes the shape of the pipeline (no light that adds up from the ligh
 
 The whole of a scene is drawn this way, not figures alone: the floor, the walls and the sky are lit by the same bands.
 
+## Choosing it, and swapping while it runs
+
+`tria::Renderers` holds the pipelines: the real-time renderer's, made when the program starts, and the toon one, made the first time it is picked (a pipeline that is never used costs nothing). The F1 screen's Graphics card has a
+**Renderer** row (`Dev::renderer`), and the game loop tells `Renderers::pick` by it once a frame, so a swap takes effect on the next frame; the scene, the camera and the settings stay as they were. `SOM_STYLE=toon` starts in toon, and
+`SOM_SWAP=30` swaps once at frame 30, to try it without the mouse. The level and the Sponza example both have it.
+
+What a swap must not leave behind: a flat picture (`Output::flat`, set each frame by the toon shade pass and cleared by the setup) is shown with no film curve and by an exposure of 1 (`Output::fixed`), without changing the setting or
+the exposure the real-time renderer has adapted to. The exposure doesn't adapt while toon draws, so it settles again after a swap back.
+
 ## What a pixel is
 
 `shade.som`: the colour of what it is made of (`Params::diffused`, so a solid that scatters light is the colour it scatters to), in the band the lights put it in. Each light's share is `ramp(cosine of the angle to it, less what its shadow takes)`

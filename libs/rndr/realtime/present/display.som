@@ -7,13 +7,13 @@ pub struct Display {}
 impl pipeline::Pass<realtime::Frame> for Display {
     fn name(&self) -> string = string::from("display")
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {
-        let exposed = &frame.output.exposure
+        let exposed = if frame.output.flat { &frame.output.fixed } else { &frame.output.exposure }
         let picture = &frame.output.finished
         let diffuse = &frame.indirect.diffuse
         let specular = &frame.indirect.specular
         let occlusion = &frame.indirect.occlusion
         let counts = frame.inspect.overdraw.colour
-        let tonemap = frame.settings.tonemap as u32
+        let tonemap = frame.shown_tonemap() as u32
         if frame.view == realtime::SHOW_INDIRECT {
             gpu.fullscreen((frag) => post::finish_at(diffuse.sample(frag.uv) + specular.sample(frag.uv), &exposed.value, post::Tonemap::numbered(tonemap), frag.position.xy))
         } else if frame.view == realtime::SHOW_OCCLUSION {
