@@ -57,6 +57,15 @@ pub struct Doll {
     bones_held: bool,
     /// Whether the figure is drawn by something else that takes what this ragdoll does as one of its poses (`Physical`), and not by the simulation, which shows it as it is otherwise (`pose_of`).
     overlay: bool,
+    /// The places in the world its bones are softly pulled to (`reach`).
+    reaches: List<Reach>,
+}
+
+/// A place in the world a bone of a ragdoll is pulled to, softly (`Simulation::reach`): a hand to a button, a head to where a walk has it, at `strength` of what the pull can be, from 0 to 1.
+pub struct Reach {
+    pub bone: usize,
+    pub target: Vec3,
+    pub strength: f32,
 }
 
 /// A bone's body as a capsule: how round and how long its straight part is (`half` either side of its middle), and where the middle is from the bone's origin.
@@ -168,6 +177,12 @@ impl Ragdoll {
 
 /// The fastest a held bone is carried to where the mouse is, in metres a second: a bone taken far across the level isn't flung, and the joints that hang the rest of the body from it hold their limits (carried at thirty, the waist was forced to twice its; at five it is within a sixth).
 @const MOST_SPEED: f32 = 5.0
+
+/// How hard a bone is pulled to where it is to reach, in newtons for each metre it is off, how much its speed is braked, in newtons for each metre a second, and the most it is pulled with, in newtons: a spring that is soft enough
+/// for the joints to give and the body to take the place with, and weak enough that what is in the way stops it.
+@const REACH_STIFFNESS: f32 = 600.0
+@const REACH_DAMPING: f32 = 60.0
+@const REACH_MOST: f32 = 150.0
 /// How fast a hung doll's neck is lifted to where it hangs, in metres a second, and turned there, in parts of the way a second at the least.
 @const HANG_SPEED: f32 = 1.5
 @const HANG_TURN: f32 = 1.0
@@ -235,7 +250,7 @@ impl Simulation {
         if stature { height = stature.height }
         let mut layers = reflexes_of(skeleton, joints)
         if false { layers.add(balance_of(skeleton, joints, &morphology, tension.capacities()), 0.0) }
-        self.dolls.push(Doll { entity, id, tension, masses, weight: 1.0, tolerance: TOLERANCE, build: human::Build { kilos: build.kilos, woman: build.woman }, start: at, points: copied(points), parts: List::empty(), shown: List::empty(), modelled: skeleton.copy(), modelled_points: copied(points), modelled_parts: List::empty(), height, blend: 0.0, joints: joints.copy(), morphology, colliders: colliders_of(&desc), layers, view: blank_view(), hang: false, hung: false, goal: none, goal_held: false, bones: List::empty(), bones_on: List::empty(), bones_held: false, overlay: false })
+        self.dolls.push(Doll { entity, id, tension, masses, weight: 1.0, tolerance: TOLERANCE, build: human::Build { kilos: build.kilos, woman: build.woman }, start: at, points: copied(points), parts: List::empty(), shown: List::empty(), modelled: skeleton.copy(), modelled_points: copied(points), modelled_parts: List::empty(), height, blend: 0.0, joints: joints.copy(), morphology, colliders: colliders_of(&desc), layers, view: blank_view(), hang: false, hung: false, goal: none, goal_held: false, bones: List::empty(), bones_on: List::empty(), bones_held: false, overlay: false, reaches: List::empty() })
         true
     }
 
@@ -471,6 +486,7 @@ impl Simulation {
         self.hold_hung(dt)
         self.hold_goals(dt)
         self.hold_bone_places(dt)
+        self.pull_reaches(dt)
         physics::World::step(&mut self.world, dt)
     }
 
@@ -563,6 +579,73 @@ impl Simulation {
             d.bones = places
             d.bones_on = which
             return
+        }
+    }
+
+    /// Pulls `bone` of `entity`'s ragdoll toward `target` in the world, at `strength` (0 to 1) of what the pull is (`REACH_STIFFNESS`), every step until it is given another or let go (`let_go_reach`): a spring and a brake on the body, not a hold, so the joints give
+    /// and what is in the way stops it. A hand toward a button, a head toward where a walk has it; the body takes the rest of the way with it as its muscles allow. A bone has one goal: giving it another puts the first by.
+    pub fn reach(&mut self, entity: ecs::Entity, bone: usize, target: Vec3, strength: f32) {
+        for i in 0..self.dolls.len {
+            let d = self.dolls.get_mut(i) else continue
+            if d.entity != entity { continue }
+            let strength = strength.clamp(0.0, 1.0)
+            for r in 0..d.reaches.len {
+                let own = d.reaches.get_mut(r) else continue
+                if own.bone == bone {
+                    own.target = target
+                    own.strength = strength
+                    return
+                }
+            }
+            d.reaches.push(Reach { bone, target, strength })
+            return
+        }
+    }
+
+    /// Stops pulling `bone` of `entity`'s ragdoll anywhere (`reach`).
+    pub fn let_go_reach(&mut self, entity: ecs::Entity, bone: usize) {
+        for i in 0..self.dolls.len {
+            let d = self.dolls.get_mut(i) else continue
+            if d.entity != entity { continue }
+            let mut kept: List<Reach> = List::with_capacity(d.reaches.len)
+            for r in &d.reaches { if r.bone != bone { kept.push(Reach { bone: r.bone, target: r.target, strength: r.strength }) } }
+            d.reaches = kept
+            return
+        }
+    }
+
+    /// The joints of `entity`'s figure that are places to reach with: its head and the ends of its arms (the hands). Empty if it has no ragdoll.
+    pub fn end_effectors(&self, entity: ecs::Entity) -> List<usize> {
+        let mut out: List<usize> = List::empty()
+        for d in &self.dolls {
+            if d.entity != entity { continue }
+            let head = d.tension.skeleton.index_of(&d.joints.head)
+            if head { out.push(head) }
+            for limb in &d.morphology.limbs {
+                if limb.kind != ragdoll::LimbKind::Arm { continue }
+                let end = limb.end() else continue
+                out.push(end)
+            }
+        }
+        out
+    }
+
+    /// Each bone that has a place to reach pulled toward it: a force that grows with how far it is and is braked by how fast it goes, at most `REACH_MOST`, put on as the impulse of one step.
+    fn pull_reaches(&mut self, dt: f32) {
+        for i in 0..self.dolls.len {
+            let d = self.dolls.get(i) else continue
+            if d.reaches.len == 0 { continue }
+            physics::World::wake(&mut self.world, d.id)
+            for r in &d.reaches {
+                if r.strength <= 0.0 { continue }
+                let body = physics::World::ragdoll_body(&self.world, d.id, r.bone)
+                let here = self.world.transform_of(body).position
+                let speed = self.world.velocity_of(body)
+                let mut force = ((r.target - here) * REACH_STIFFNESS - speed * REACH_DAMPING) * r.strength
+                let most = REACH_MOST * r.strength
+                if force.length > most { force = force.normalized * most }
+                physics::World::push(&mut self.world, body, force * dt, here)
+            }
         }
     }
 

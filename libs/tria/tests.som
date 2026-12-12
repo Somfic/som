@@ -1914,3 +1914,68 @@ fn steps_of_25_centimetres_stop_the_player_unless_it_has_a_step_height() {
     let q = climbing.world.get<Player>(climbing.player) else @fail("no player")
     assert(q.body.position.x > 5.6 && near_2cm(q.body.position.y, 1.5), "on top of it: {q.body.position.x} {q.body.position.y}")
 }
+
+/// Where `bone` of the first ragdoll of `sim` is in the world.
+fn bone_at(sim: &Simulation, bone: usize) -> Vec3 {
+    let d = sim.dolls.get(0) else @fail("no ragdoll")
+    let body = physics::World::ragdoll_body(&sim.world, d.id, bone)
+    sim.world.transform_of(body).position
+}
+
+/// A figure in zero gravity, made, with its head's index.
+fn floating_figure() -> (Simulation, ecs::Entity, usize)? {
+    let skeleton = rigged_figure() else return none
+    let mut sim = Simulation::new()
+    sim.gravity = false
+    let who = ecs::Entity { index: 0, generation: 0 }
+    if !sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 2.0, 0.0)), &figure_points(), &human::Build::man(40.0), &human::Joints::figure()) { return none }
+    let reachable = sim.end_effectors(who)
+    let head = reachable.get(0) else return none
+    (sim, who, *head)
+}
+
+@test
+fn a_figure_has_its_head_and_hands_to_reach_with() {
+    let (sim, who, head) = floating_figure() else return
+    let all = sim.end_effectors(who)
+    assert(all.len >= 3, "a head and two hands: {all.len}")
+    let skeleton = rigged_figure() else return
+    assert(skeleton.index_of(&human::Joints::figure().head) == head, "the head first")
+}
+
+@test
+fn a_bone_given_a_place_to_reach_goes_toward_it_and_one_not_given_goes_nowhere_near() {
+    let (mut pulled, who, head) = floating_figure() else return
+    let (mut free, _, _) = floating_figure() else return
+    let start = bone_at(&pulled, head)
+    let target = start + vec3(0.5, 0.0, 0.0)
+    for _ in 0..180 {
+        pulled.reach(who, head, target, 1.0)
+        pulled.step(1.0 / 60.0)
+        free.step(1.0 / 60.0)
+    }
+    let near = (bone_at(&pulled, head) - target).length
+    let far = (bone_at(&free, head) - target).length
+    assert(near < 0.3, "the head is pulled most of the way: {near} off")
+    assert(near < far * 0.6, "and much nearer than without the pull: {near} against {far}")
+}
+
+@test
+fn a_place_let_go_of_or_given_no_strength_pulls_nothing() {
+    let (mut sim, who, head) = floating_figure() else return
+    let (mut control, _, _) = floating_figure() else return
+    let target = bone_at(&sim, head) + vec3(0.5, 0.0, 0.0)
+    for _ in 0..120 {
+        sim.reach(who, head, target, 0.0)
+        sim.step(1.0 / 60.0)
+        control.step(1.0 / 60.0)
+    }
+    assert((bone_at(&sim, head) - bone_at(&control, head)).length < 0.01, "no strength, no pull")
+    sim.reach(who, head, target, 1.0)
+    sim.let_go_reach(who, head)
+    for _ in 0..120 {
+        sim.step(1.0 / 60.0)
+        control.step(1.0 / 60.0)
+    }
+    assert((bone_at(&sim, head) - bone_at(&control, head)).length < 0.01, "let go, no pull")
+}
