@@ -32,6 +32,9 @@ pub trait Target {
     /// The light, which is drawn before the passes here run and is read by them.
     pub fn picture(&self) -> &gpu::Image<Vec4>
 
+    /// The same picture, which the passes that add to it (the bloom) write.
+    pub fn picture_mut(&mut self) -> &mut gpu::Image<Vec4>
+
     /// What is shown, made of `picture` by the passes here.
     pub fn finished(&self) -> &gpu::Image<Vec4>
     pub fn finished_mut(&mut self) -> &mut gpu::Image<Vec4>
@@ -42,9 +45,8 @@ pub trait Target {
     /// Where the camera and the surfaces were in the frame before, for the temporal antialiasing.
     pub fn motion(&self) -> Motion
 
-    /// Which effect of the antialiasing is wanted, and the film curve the light is shown through.
-    pub fn anti_aliasing(&self) -> AntiAliasing
-    pub fn tonemap(&self) -> Tonemap
+    /// What is wanted of the post-processing: the antialiasing, the film curve, the bloom and the grade. The film curve is the one the picture is shown through, which is none for a picture that is what a screen shows as it is.
+    pub fn settings(&self) -> Settings
 
     /// How long the frame before took, in seconds, and which frame it is, counted from 1.
     pub fn seconds(&self) -> f32
@@ -52,10 +54,10 @@ pub trait Target {
 }
 
 /// A copy of the handle of `image`, which a kernel is given to read while the frame is borrowed to write: the same picture on the GPU.
-fn handle_of<T>(image: &gpu::Image<T>) -> gpu::Image<T> = gpu::Image { id: image.id, width: image.width, height: image.height };
+mod fn handle_of<T>(image: &gpu::Image<T>) -> gpu::Image<T> = gpu::Image { id: image.id, width: image.width, height: image.height };
 
 /// A copy of the handle of `buffer`.
-fn buffer_of<T>(buffer: &gpu::Buffer<T>) -> gpu::Buffer<T> = gpu::Buffer { id: buffer.id, len: buffer.len };
+mod fn buffer_of<T>(buffer: &gpu::Buffer<T>) -> gpu::Buffer<T> = gpu::Buffer { id: buffer.id, len: buffer.len };
 
 /// What a pass that made `image` says it made, for a viewer to draw.
 fn showing(name: string, image: &gpu::Image<Vec4>) -> List<pipeline::Output> {
@@ -104,7 +106,7 @@ impl NoAntialias {
 impl<F: Target> pipeline::Pass<F> for NoAntialias {
     fn outputs(&self, frame: &F) -> List<pipeline::Output> = showing(string::from("finished"), frame.finished())
     fn name(&self) -> string = string::from("none")
-    fn runs(&self, frame: &F) -> bool = frame.anti_aliasing() == AntiAliasing::Off
+    fn runs(&self, frame: &F) -> bool = frame.settings().anti_aliasing == AntiAliasing::Off
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut F) {
         let picture = handle_of(frame.picture())
         self.kernel.fill(gpu, frame.finished_mut(), (p) => picture.get(p))
@@ -133,7 +135,7 @@ impl TemporalAntialias {
 impl<F: Target> pipeline::Pass<F> for TemporalAntialias {
     fn outputs(&self, frame: &F) -> List<pipeline::Output> = showing(string::from("finished"), frame.finished())
     fn name(&self) -> string = string::from("temporal")
-    fn runs(&self, frame: &F) -> bool = frame.anti_aliasing() == AntiAliasing::Temporal
+    fn runs(&self, frame: &F) -> bool = frame.settings().anti_aliasing == AntiAliasing::Temporal
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut F) {
         let counter = frame.counter()
         let history_gone = self.history.begin(counter, (image) => gpu.fit_points(image))
@@ -234,11 +236,11 @@ impl FxaaAntialias {
 impl<F: Target> pipeline::Pass<F> for FxaaAntialias {
     fn outputs(&self, frame: &F) -> List<pipeline::Output> = showing(string::from("finished"), frame.finished())
     fn name(&self) -> string = string::from("FXAA")
-    fn runs(&self, frame: &F) -> bool = frame.anti_aliasing() == AntiAliasing::Fxaa
+    fn runs(&self, frame: &F) -> bool = frame.settings().anti_aliasing == AntiAliasing::Fxaa
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut F) {
         let picture = handle_of(frame.picture())
         let exposed = buffer_of(&frame.exposure().value)
-        let tonemap = frame.tonemap() as u32
+        let tonemap = frame.settings().tonemap as u32
         self.kernel.fill(gpu, frame.finished_mut(), (p) => fxaa(&picture, &exposed, Tonemap::numbered(tonemap), p))
     }
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &F) -> f32? = self.kernel.time_ms(gpu)

@@ -22,7 +22,10 @@ impl pipeline::Pass<realtime::Frame> for Display {
             gpu.fullscreen((frag) => post::plain(inspect::heat((counts.sample(frag.uv) as Vec4).x)))
         } else {
             // Smoothly between the pixels, which are fewer than the window's when the picture is made at less than its size.
-            gpu.fullscreen((frag) => post::finish_at(post::smooth_at(&*picture, frag.uv.x * picture.width as f32, frag.uv.y * picture.height as f32), &exposed.value, post::Tonemap::numbered(tonemap), frag.position.xy))
+            // Graded as it is shown (`post::Grade`: none unless the settings say), which costs the pixels nothing more.
+            let grade = frame.settings.post.grade
+            let aspect = picture.width as f32 / (picture.height as f32).max(1.0)
+            gpu.fullscreen((frag) => post::finish_graded(post::smooth_at(&*picture, frag.uv.x * picture.width as f32, frag.uv.y * picture.height as f32), &exposed.value, post::Tonemap::numbered(tonemap), grade, frag.position.xy, frag.uv, aspect))
         }
     }
 }

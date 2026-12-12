@@ -79,6 +79,8 @@ mod fn shade_stage(gpu: &mut wgpu::Gpu, style: Style, looks: &List<Look>) -> pip
 /// The picture's edges smoothed: the real-time renderer's choices (`post`'s passes), and no exposure, which a flat picture doesn't want to follow how bright it is.
 mod fn post_stage(gpu: &mut wgpu::Gpu) -> pipeline::Stage<realtime::Frame> {
     let mut stage: pipeline::Stage<realtime::Frame> = pipeline::Stage::new("post")
+    gpu.set_owner(string::from("pass: Bloom"))
+    stage.add(post::BloomPass::new(gpu))
     let mut antialiasing: pipeline::Slot<realtime::Frame> = pipeline::Slot::new("antialiasing")
     gpu.set_owner(string::from("pass: TemporalAntialias"))
     antialiasing.add(post::TemporalAntialias::new(gpu))
