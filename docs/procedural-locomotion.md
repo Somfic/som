@@ -274,6 +274,15 @@ Measured, Dante at 1.8 m/s (the level's), acceleration rms along / up / sideways
 
 So the head shakes three to five times more than the pelvis (a person's shakes less), and the gait alone doesn't: what the ragdoll adds is the shaking. It happens at the frames a foot lands or lifts: the head moves 7 cm sideways in a frame as a foot lands. With the planted feet no longer held kinematically (an experiment, not kept) the sideways acceleration falls from 66 to 11 and the peak from 512 to 122, along the way of walking it stays at 24–31: the pins on landing are most of it and something else pushes the trunk along as well. Weight 0.5 (half the ragdoll's rotations) and strength 0.5 do not fix it; strength 0.2 is unstable; halving the physics step makes it worse (more time at the same load) and is not a way.
 
+### Fixed (2026-12-12)
+
+Two changes, each measured in the lab:
+
+1. **A foot put down is eased onto its pin** (`Doll::pin_ease`, `PIN_EASE` 0.15 s): the planted feet are kinematic bodies, and one that was set at where the base has it, from where the swinging leg had it, whipped the leg and the spine above it by 3 to 4 degrees in a frame (the spine table, `-- spine 1`). Eased in, the spikes are 1 to 2 degrees and the head's most acceleration at 1.8 m/s goes from 512 to 130 m/s2.
+2. **What is drawn of the ragdoll is low-passed** (`Physical::calm`, `CALM` 0.05 s, every joint but the legs' and the pelvis's place): the rest was chatter at the step the physics is stepped at, 3 to 10 mm at the head. At the level's setting the head's acceleration along / up / sideways went from 65 / 23 / 66 to about 10 / 4 / 7 m/s2, its most from 512 to 34, its jitter from 11 mm to 2.5; the pelvis's own is 6 / 10 / 6. It costs the upper body 50 ms of lag behind the gait's (the feet are not low-passed). `dante_head_does_not_shake_…` checks the most and the jitter.
+
+What is left is the trunk's own swinging (the head goes 20 cm sideways at `physical` 0.5, a person's about 5): the ragdoll finds the balance by leaning over the stance leg, and that is the next thing to look at.
+
 ## Open questions
 
 - A walk that stops or turns on the spot: the settle steps decide how it looks. Tune on screen.

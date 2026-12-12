@@ -20,6 +20,8 @@
 @const REAL_MOST_SWAY: f32 = 0.06
 @const REAL_MOST_LEAN: f32 = 0.15
 @const REAL_EASE: f32 = 10.0
+/// How long what is drawn of the ragdoll lags it, seconds (`Physical::calm`).
+@const CALM: f32 = 0.05
 
 /// How much a figure is its ragdoll's.
 pub struct Physical {
@@ -43,13 +45,17 @@ pub struct Physical {
     /// How far the pelvis has gone sideways and how far the trunk leans (positive to the right) to put the centre of mass over the feet that stand: eased.
     shift: f32,
     tilt: f32,
+    /// How long, in seconds, what is drawn of the ragdoll is let to lag what it is (a one-pole low-pass on every joint but the legs', and the pelvis's place): the muscles and the pins and the soft pelvis chatter a little at the step the physics is stepped at, a few millimetres at the head that a person's head does not have. 0 is none.
+    pub calm: f32,
+    calmed: List<Quat>,
+    calmed_root: Vec3,
     /// Whether the ragdoll has been told its role and that it is drawn here.
     started: bool,
 }
 
 impl Physical {
     /// All of the ragdoll's pose, pulled to the base's as hard as the muscles go.
-    pub fn new() -> Physical = Physical { weight: 1.0, strength: 1.0, reach: 1.0, hands: 0.1, arms: 0.4, feet: 1.0, physical: 0.5, centre: 0.0, shift: 0.0, tilt: 0.0, started: false };
+    pub fn new() -> Physical = Physical { weight: 1.0, strength: 1.0, reach: 1.0, hands: 0.1, arms: 0.4, feet: 1.0, physical: 0.5, centre: 0.0, shift: 0.0, tilt: 0.0, calm: CALM, calmed: List::empty(), calmed_root: vec3(0.0, 0.0, 0.0), started: false };
 }
 
 impl ecs::Inspect for Physical {
@@ -201,6 +207,30 @@ impl Behaviour for Physical {
                             let moved = held_at + off + turn.rotate(there - held_at)
                             root.position = to_model.point(moved)
                             root.rotation = to_world.rotation.inverse * turn * to_world.rotation * root.rotation
+                        }
+                    }
+                    if self.calm > 0.0 {
+                        let follow = 1.0 - (-cx.time.delta / self.calm).exp()
+                        let count = actor.character.pose.locals.len
+                        if self.calmed.len != count {
+                            self.calmed = List::empty()
+                            for l in &actor.character.pose.locals { self.calmed.push(l.rotation) }
+                            let root = actor.character.pose.locals.get(0)
+                            if root { self.calmed_root = root.position }
+                        } else {
+                            for j in 0..count {
+                                let local = actor.character.pose.locals.get_mut(j) else continue
+                                let before = self.calmed.get_mut(j) else continue
+                                let next = before.nlerp(local.rotation, follow)
+                                *before = next
+                                let mut leg = false
+                                for l in &legs { if l[0] == j || l[1] == j || l[2] == j { leg = true } }
+                                if !leg { local.rotation = next }
+                                if j == 0 {
+                                    self.calmed_root = self.calmed_root + (local.position - self.calmed_root) * follow
+                                    local.position = self.calmed_root
+                                }
+                            }
                         }
                     }
                     // The feet are the base's, whatever the legs' muscles have done: the gait has them locked or in a planned step and foot placement has them on the ground, where the ragdoll's, a step behind or a little low, would sink into the floor and

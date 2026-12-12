@@ -680,6 +680,7 @@ fn main() {
     else if what == "head" { lab_head() }
     else if what == "bare" { lab_head_bare() }
     else if what == "knobs" { lab_head_knobs() }
+    else if what == "spine" { lab_spine(physical_of(&args)) }
     else if what == "trace" { lab_head_trace(physical_of(&args)) }
     else { io::println("walk, sweep, leg, head or trace") }
 }
@@ -702,7 +703,7 @@ fn lab_head_bare() {
 /// What the head does as the ragdoll's share of the drawn pose (`weight`), how hard its muscles pull (`strength`) and how much of the balance it finds (`physical`) are changed: a table, to see what the shaking is made of.
 fn lab_head_knobs() {
     let mut text = string::from("")
-    for (physical, weight, strength) in [(0.5, 1.0, 1.0), (0.0, 1.0, 1.0), (0.5, 0.5, 1.0), (0.5, 1.0, 0.5), (0.5, 1.0, 0.2), (0.5, 0.0, 1.0), (0.0, 0.0, 0.0)] {
+    for (physical, weight, strength) in [(0.5, 1.0, 1.0), (0.0, 1.0, 1.0), (0.5, 0.5, 1.0), (0.5, 1.0, 0.5), (0.5, 0.0, 1.0)] {
         let mut setup = Setup::flat()
         setup.physical = physical
         setup.weight = weight
@@ -712,4 +713,47 @@ fn lab_head_knobs() {
         text = "{text}\nphysical {physical}, weight {weight}, strength {strength}: head range up {h.rise} sideways {h.sway} along {h.surge} m; acceleration rms along/up/sideways {h.accel[0]} {h.accel[1]} {h.accel[2]} m/s2, peak {h.peak}, jitter {h.jitter * 1000.0} mm"
     }
     io::println("head, ragdoll knobs:{text}")
+}
+
+/// How far each joint of the spine and the head turns from one frame to the next, in degrees, over a second of a steady walk with the ragdoll's share drawn as `weight` says, with whether each foot is in a step: to see which joint a jump is in.
+fn lab_spine(weight: f32) {
+    let mut setup = Setup::flat()
+    setup.physical = 0.0
+    setup.weight = weight
+    setup.frames = 320
+    let mut lab = lab(&setup) else return
+    let mut last: List<Quat> = List::empty()
+    let mut text = string::from("")
+    for frame in 0..setup.frames {
+        advance(&mut lab, frame)
+        let actor = lab.world.get<Actor>(lab.who) else continue
+        let gait = lab.world.get<Gait>(lab.who) else continue
+        let mut joints: List<usize> = List::empty()
+        for j in &gait.spine { joints.push(j) }
+        if gait.head { joints.push(gait.head) }
+        let mut line = string::from("")
+        for k in 0..joints.len {
+            let j = joints.get(k) else continue
+            let r = actor.character.pose.locals.get(*j) else continue
+            if last.len < joints.len { last.push(r.rotation) }
+            let before = last.get(k) else continue
+            let turned = (r.rotation * before.inverse).w.abs().clamp(0.0, 1.0).acos() * 2.0 * 57.29578
+            line = "{line} {turned}"
+            if k < last.len { last[k] = r.rotation }
+        }
+        let g = lab.world.get<Gait>(lab.who) else continue
+        if frame >= 250 && frame < 300 { text = "{text}\n  {frame}: feet {g.swinging(0)} {g.swinging(1)}; spine joints and head, deg turned in the frame:{line}" }
+    }
+    io::println("spine:{text}")
+}
+
+@test
+fn dante_head_does_not_shake_as_he_walks_with_a_foot_landing_every_half_second() {
+    let mut setup = Setup::flat()
+    setup.frames = 600
+    let h = head_of(&setup) else return
+    io::println("head: acceleration rms {h.accel[0]} {h.accel[1]} {h.accel[2]} m/s2, peak {h.peak}, jitter {h.jitter * 1000.0} mm")
+    // Before the pins on landing were eased in and what is drawn of the ragdoll low-passed, 512 and 11.
+    assert(h.peak < 60.0, "the head's most acceleration, m/s2: {h.peak}")
+    assert(h.jitter < 0.004, "the head off the mean of the five frames about it, m: {h.jitter}")
 }

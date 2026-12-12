@@ -55,6 +55,8 @@ pub struct Doll {
     bones: List<Transform>,
     bones_on: List<bool>,
     bones_held: bool,
+    /// How far each held bone has come to its place since it was last let go (0 to 1): a foot put down is brought to where the animation has it over `PIN_EASE`, not set there, which would whip the leg and everything the body has on it.
+    pin_ease: List<f32>,
     /// Whether the figure is drawn by something else that takes what this ragdoll does as one of its poses (`Physical`), and not by the simulation, which shows it as it is otherwise (`pose_of`).
     overlay: bool,
     /// The places in the world its bones are softly pulled to (`reach`).
@@ -219,6 +221,8 @@ impl Ragdoll {
 
 /// How long each step of the world is, in seconds: a sixtieth.
 @const STEP: f32 = 0.016666668
+/// How long a bone that is held again takes to come to its place (`pin_ease`), seconds.
+@const PIN_EASE: f32 = 0.15
 
 /// How wide a share of the crew's spread (`Posture::tolerance`) a joint is left alone in, to start with.
 @const TOLERANCE: f32 = 0.2
@@ -282,7 +286,7 @@ impl Simulation {
         if stature { height = stature.height }
         let mut layers = reflexes_of(skeleton, joints)
         if false { layers.add(balance_of(skeleton, joints, &morphology, tension.capacities()), 0.0) }
-        self.dolls.push(Doll { entity, id, tension, masses, weight: 1.0, tolerance: TOLERANCE, build: human::Build { kilos: build.kilos, woman: build.woman }, start: at, points: copied(points), parts: List::empty(), shown: List::empty(), modelled: skeleton.copy(), modelled_points: copied(points), modelled_parts: List::empty(), height, blend: 0.0, joints: joints.copy(), morphology, colliders: colliders_of(&desc), layers, view: blank_view(), hang: false, hung: false, goal: none, goal_held: false, bones: List::empty(), bones_on: List::empty(), bones_held: false, overlay: false, reaches: List::empty(), loads: List::empty(), soft: false, goal_velocity: vec3(0.0, 0.0, 0.0), deviation: vec3(0.0, 0.0, 0.0), turned: Quat::identity() })
+        self.dolls.push(Doll { entity, id, tension, masses, weight: 1.0, tolerance: TOLERANCE, build: human::Build { kilos: build.kilos, woman: build.woman }, start: at, points: copied(points), parts: List::empty(), shown: List::empty(), modelled: skeleton.copy(), modelled_points: copied(points), modelled_parts: List::empty(), height, blend: 0.0, joints: joints.copy(), morphology, colliders: colliders_of(&desc), layers, view: blank_view(), hang: false, hung: false, goal: none, goal_held: false, bones: List::empty(), bones_on: List::empty(), bones_held: false, pin_ease: List::empty(), overlay: false, reaches: List::empty(), loads: List::empty(), soft: false, goal_velocity: vec3(0.0, 0.0, 0.0), deviation: vec3(0.0, 0.0, 0.0), turned: Quat::identity() })
         true
     }
 
@@ -882,12 +886,28 @@ impl Simulation {
                     physics::World::isolate(&mut self.world, body, physics::Role::Off)
                     continue
                 }
+                while d.pin_ease.len < count { d.pin_ease.push(1.0) }
                 let wanted = d.bones_on.get(j)
                 let place = d.bones.get(j)
                 if wanted && place && *wanted {
-                    physics::World::pin(&mut self.world, body, *place, dt)
-                } else if d.bones_held {
-                    physics::World::pin(&mut self.world, body, none, dt)
+                    let mut ease: f32 = 1.0
+                    let was = d.pin_ease.get_mut(j)
+                    if was {
+                        *was = (*was + dt / PIN_EASE).min(1.0)
+                        ease = *was
+                    }
+                    if ease < 1.0 {
+                        let here = self.world.transform_of(body)
+                        let k = ease * ease * (3.0 - 2.0 * ease)
+                        let eased = Transform::new(here.position + (place.position - here.position) * k, here.rotation.nlerp(place.rotation, k))
+                        physics::World::pin(&mut self.world, body, eased, dt)
+                    } else {
+                        physics::World::pin(&mut self.world, body, *place, dt)
+                    }
+                } else {
+                    let was = d.pin_ease.get_mut(j)
+                    if was { *was = 0.0 }
+                    if d.bones_held { physics::World::pin(&mut self.world, body, none, dt) }
                 }
             }
             d.bones_held = d.bones.len > 0
