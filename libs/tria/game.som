@@ -16,6 +16,9 @@
 
 use som::io
 
+/// How many phases of a frame are timed for the CPU panel.
+@const PHASES: usize = 11
+
 /// How long a step of the physics is, in seconds: 60 to a second. Behaviours' `fixed_update` is called once for each.
 pub @const FIXED_STEP: f32 = 1.0 / 60.0
 
@@ -53,6 +56,8 @@ pub struct Game {
     shot: string?,
     shot_after: u32,
     frames: u32,
+    /// What each phase of a frame took the CPU, in milliseconds, eased over the frames (`lap`): for the CPU panel.
+    cpu: List<f32>,
 }
 
 impl Game {
@@ -91,6 +96,8 @@ impl Game {
         }
         // What the program makes from here on is its own again.
         cx.gpu.set_owner(string::from("program"))
+        let mut cpu: List<f32> = List::empty()
+        for _ in 0..PHASES { cpu.push(0.0) }
         let world = ecs::World::new()
         let mut game = Game {
             window,
@@ -112,6 +119,7 @@ impl Game {
             shot,
             shot_after,
             frames: 0,
+            cpu,
         }
         let air = game.make_air()
         game
@@ -134,7 +142,9 @@ impl Game {
 
     /// One frame: input, the behaviours, the picture. Whether to go on.
     fn tick(&mut self) -> bool {
+        let mut t = now_ns()
         self.cx.gpu.frame(&self.window)
+        t = self.lap(0, t)
         let typing = self.dev.shown && cui_wants_keyboard(self.ui.ctx)
         if !typing && self.window.pressed(sdl::Key::F1) { self.dev.shown = !self.dev.shown }
         let seconds = self.window.frame_time()
@@ -148,15 +158,20 @@ impl Game {
         self.cx.time.elapsed += self.cx.time.delta
         self.ms = self.ms + (seconds * 1000.0 - self.ms) * 0.1
 
+        t = self.lap(1, t)
         // Fixed steps, as many as the time has in it, then the frame's own.
         self.owed += self.cx.time.delta
         while self.owed >= FIXED_STEP {
             self.scripts.step(&mut self.world, &mut self.cx)
             self.owed -= FIXED_STEP
         }
+        t = self.lap(2, t)
         self.scripts.update(&mut self.world, &mut self.cx)
+        t = self.lap(3, t)
         self.animate()
+        t = self.lap(4, t)
         self.scripts.late_update(&mut self.world, &mut self.cx)
+        t = self.lap(5, t)
         self.cx.time.frame += 1
         self.grab(self.cx.input.grabbed)
 
@@ -177,6 +192,31 @@ impl Game {
         }
     }
 
+    /// The time since `since` (a reading of `now_ns`) added to what phase `slot` of the frame has taken lately, eased; and now, for the next.
+    fn lap(&mut self, slot: usize, since: u64) -> u64 {
+        let now = now_ns()
+        let s = self.cpu.get_mut(slot) else return now
+        *s += ((now - since) as f32 / 1000000.0 - *s) * COST_EASE
+        now
+    }
+
+    /// What the phases and the behaviours cost, as rows for the F1 screen's CPU panel.
+    fn publish_cpu(&mut self) {
+        let names = ["window and GPU", "input", "fixed steps", "behaviours: update", "animation", "behaviours: late update", "frame to renderer", "renderer: encode", "renderer: report", "interface, screenshot", "present: waiting for the GPU"]
+        let mut phases: List<CpuRow> = List::empty()
+        for i in 0..names.len {
+            let ms = self.cpu.get(i) else continue
+            phases.push(CpuRow { name: string::from(names[i]), ms: *ms, detail: string::from(""), waiting: i == PHASES - 1 })
+        }
+        self.dev.cpu_phases = phases
+        let mut kinds: List<CpuRow> = List::empty()
+        for cost in &self.scripts.costs() {
+            let total = cost.update + cost.late_update + cost.fixed_update
+            kinds.push(CpuRow { name: Share::share(&cost.name), ms: total, detail: "{hundredths(cost.update)}  {hundredths(cost.late_update)}  {hundredths(cost.fixed_update)} ms", waiting: false })
+        }
+        self.dev.cpu_behaviours = kinds
+    }
+
     /// Hides the mouse and keeps it in the window, or gives it back, if that isn't how it is.
     fn grab(&mut self, wanted: bool) {
         if wanted == self.grabbed { return }
@@ -186,6 +226,7 @@ impl Game {
 
     /// The picture of the world, and the F1 screen over it. Whether to go on.
     fn draw(&mut self, seconds: f32, typing: bool) -> bool {
+        let mut t = now_ns()
         // The mouse steers the camera while it is the camera's, so the interface gets no input then.
         if self.grabbed { self.window.events = List::empty() }
         // The picture is drawn in the viewport, where it was in the last layout, or over the whole window with the screen hidden.
@@ -238,11 +279,14 @@ impl Game {
             flying = e.fly.flying
         }
         self.cx.frame.seconds = seconds
+        t = self.lap(6, t)
         // Told again by the pass looked at, if it runs.
         self.viewer.width = 0
         self.passes.run_observed(&mut self.cx.gpu, &mut self.cx.frame, self.dev.watched, &mut self.viewer)
+        t = self.lap(7, t)
         let rows = self.passes.report(&mut self.cx.gpu, &self.cx.frame)
         let memory = self.cx.gpu.memory()
+        t = self.lap(8, t)
 
         let mut asked = Asked { screenshot: false, fly: false }
         if self.dev.shown {
@@ -279,7 +323,10 @@ impl Game {
         let shot = self.shot
         if shot && self.frames == self.shot_after { self.cx.gpu.screenshot(shot) }
         if shot && self.frames >= self.shot_after + 3 { return false }
+        t = self.lap(9, t)
         self.cx.gpu.present()
+        t = self.lap(10, t)
+        self.publish_cpu()
         true
     }
 }

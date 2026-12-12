@@ -21,6 +21,16 @@
 //! so it can read and write the rest of its entity, and other entities, without the world being borrowed twice. A kind of behaviour is told to `Scripts` once, `scripts.add<T>()`, and `Scripts` calls
 //! those kinds in the order they were added, each over every entity that has one.
 
+use som::c
+use som::mem
+
+/// Now, in nanoseconds, by a clock that only goes forward.
+mod fn now_ns() -> u64 {
+    let mut t = c::Timespec { tv_sec: 0, tv_nsec: 0 }
+    c::clock_gettime(c::CLOCK_MONOTONIC, &mut t)
+    t.tv_sec as u64 * 1000000000 + t.tv_nsec as u64
+}
+
 /// How long things have taken: what a behaviour is told about time.
 @Copy
 pub struct Time {
@@ -90,7 +100,23 @@ pub enum Moment {
 struct Script {
     call: fn(&mut ecs::World, &mut Context, Moment, &mut u64),
     seen: u64,
+    /// What the kind is called, and what each of its moments costs the CPU in milliseconds, eased over the frames.
+    name: string,
+    update_ms: f32,
+    late_ms: f32,
+    fixed_ms: f32,
 }
+
+/// What a kind of behaviour costs the CPU in a frame, in milliseconds, eased over the frames: each of its moments.
+pub struct Cost {
+    pub name: string,
+    pub update: f32,
+    pub late_update: f32,
+    pub fixed_update: f32,
+}
+
+/// How much of the way each frame takes the costs to what it cost.
+mod @const COST_EASE: f32 = 0.05
 
 /// Calls `T`'s `moment` on each entity that has one. `Update` first starts the ones that are new since the kind last looked.
 fn call<T: ecs::Inspect + Behaviour>(world: &mut ecs::World, cx: &mut Context, moment: Moment, seen: &mut u64) {
@@ -123,7 +149,7 @@ impl Scripts {
 
     /// Calls `T` from now on, over every entity that has one, after the kinds added before it.
     pub fn add<T: ecs::Inspect + Behaviour>(&mut self) {
-        self.kinds.push(Script { call: call<T>, seen: 0 })
+        self.kinds.push(Script { call: call<T>, seen: 0, name: mem::type_name<T>(), update_ms: 0.0, late_ms: 0.0, fixed_ms: 0.0 })
     }
 
     /// One frame's `update`: each kind in turn starts what is new and updates all of it, and then `late_update` of each.
@@ -147,11 +173,23 @@ impl Scripts {
         self.each(world, cx, Moment::FixedUpdate)
     }
 
+    /// What each kind costs the CPU a frame, in the order they were added: the F1 screen's CPU panel.
+    pub fn costs(&self) -> List<Cost> {
+        let mut out: List<Cost> = List::empty()
+        for kind in &self.kinds { out.push(Cost { name: Share::share(&kind.name), update: kind.update_ms, late_update: kind.late_ms, fixed_update: kind.fixed_ms }) }
+        out
+    }
+
     fn each(&mut self, world: &mut ecs::World, cx: &mut Context, moment: Moment) {
         for i in 0..self.kinds.len {
             let kind = self.kinds.get_mut(i) else continue
             let call = kind.call
+            let began = now_ns()
             call(world, cx, moment, &mut kind.seen)
+            let took = (now_ns() - began) as f32 / 1000000.0
+            if moment == Moment::Update { kind.update_ms += (took - kind.update_ms) * COST_EASE }
+            if moment == Moment::LateUpdate { kind.late_ms += (took - kind.late_ms) * COST_EASE }
+            if moment == Moment::FixedUpdate { kind.fixed_ms += (took - kind.fixed_ms) * COST_EASE }
         }
     }
 }

@@ -28,6 +28,15 @@
 use som::io
 use som::mem
 
+/// One line of the CPU panel: what takes the CPU's time in a frame, in milliseconds, eased over the frames. A row that only waits (for the GPU) isn't work and isn't counted in the total.
+pub struct CpuRow {
+    pub name: string,
+    pub ms: f32,
+    /// What more there is to say of it, in a line: a behaviour's moments.
+    pub detail: string,
+    pub waiting: bool,
+}
+
 /// What's said of the frame that the panels show, each frame.
 pub struct Facts {
     /// How long the frame took, in milliseconds.
@@ -65,11 +74,11 @@ pub fn spent(ms: f32?) -> string = if ms { "{hundredths(ms)} ms" } else { string
 
 /// How the dock is laid out at first, and by View, Reset layout (`cui_dock_save`'s format): the viewport on the left, and on the right the program's Settings
 /// (the renderer's graphics, its own panels) over the Performance panel (the pipeline and the VRAM). What a pass made is a dialog over it all, not a panel.
-@const LAYOUT: cstr = "dock1 h0.64([*Viewport],v0.55([*Settings],[*Performance]))"
+@const LAYOUT: cstr = "dock1 h0.64([*Viewport],v0.55([*Settings],[*Performance,CPU]))"
 
 /// The same for a program that has a world (`Dev::with_scene`): the Scene tree on the left, the picked entity's Properties on the right over the Settings and the
 /// Performance as tabs.
-@const LAYOUT_WITH_SCENE: cstr = "dock1 h0.16([*Scene],h0.68([*Viewport],v0.58([*Properties],[*Settings,Performance])))"
+@const LAYOUT_WITH_SCENE: cstr = "dock1 h0.16([*Scene],h0.68([*Viewport],v0.58([*Properties],[*Settings,Performance,CPU])))"
 
 /// The dev UI's own state between frames: whether it shows at all (F1), which of its panels are
 /// open, which of the inspector's groups are, and the viewport's place in the layout.
@@ -78,6 +87,10 @@ pub struct Dev {
     pub inspector: bool,
     /// Whether the Performance panel is open (the pipeline and the VRAM in it).
     pub pipeline: bool,
+    /// Whether the CPU panel is open, and what it lists: the phases of a frame and the behaviours, which the program that owns the loop fills in each frame.
+    pub cpu: bool,
+    pub cpu_phases: List<CpuRow>,
+    pub cpu_behaviours: List<CpuRow>,
     pub show_skipped: bool,
     /// Which stages of the pipeline's panel are folded open, by their number: a stage that isn't here yet is open.
     pub stage_open: List<bool>,
@@ -118,7 +131,7 @@ pub struct Dev {
 }
 
 impl Dev {
-    pub fn new(gpu: &wgpu::Gpu) -> Dev = Dev { preset_line: preset_line(gpu), shown: true, inspector: true, pipeline: true, show_skipped: false, stage_open: List::empty(), watched: none, output: true, output_view: zeroed(), graphics_open: true, atmosphere_open: true, own_inspector: false, zoom: 1.0, gtao: realtime::Gtao::default(), sky_quality: realtime::Quality::High, shadow_quality: realtime::Quality::High, shadow_softness: 1.0, shadow_denoise: false, glass_quality: realtime::Quality::Medium, volume_quality: realtime::Quality::Medium, viewport: 0, scene_wanted: false, scene: true, properties: true, selected: ecs::Entity::nobody(), closed_nodes: List::empty(), folded: List::empty() }
+    pub fn new(gpu: &wgpu::Gpu) -> Dev = Dev { preset_line: preset_line(gpu), shown: true, inspector: true, pipeline: true, cpu: true, cpu_phases: List::empty(), cpu_behaviours: List::empty(), show_skipped: false, stage_open: List::empty(), watched: none, output: true, output_view: zeroed(), graphics_open: true, atmosphere_open: true, own_inspector: false, zoom: 1.0, gtao: realtime::Gtao::default(), sky_quality: realtime::Quality::High, shadow_quality: realtime::Quality::High, shadow_softness: 1.0, shadow_denoise: false, glass_quality: realtime::Quality::Medium, volume_quality: realtime::Quality::Medium, viewport: 0, scene_wanted: false, scene: true, properties: true, selected: ecs::Entity::nobody(), closed_nodes: List::empty(), folded: List::empty() }
 
     /// Where the viewport was in the last layout, in pixels: across, down, width and height. The
     /// whole window when the UI's hidden or hasn't been laid out yet.
@@ -842,11 +855,14 @@ impl Dev {
             if cui_menu_item_ex(ctx, "Settings", &item) { self.inspector = !self.inspector }
             item.checked = self.pipeline
             if cui_menu_item_ex(ctx, "Performance", &item) { self.pipeline = !self.pipeline }
+            item.checked = self.cpu
+            if cui_menu_item_ex(ctx, "CPU", &item) { self.cpu = !self.cpu }
             cui_menu_separator(ctx)
             let plain: CuiMenuItemOpts = zeroed()
             if cui_menu_item_ex(ctx, "Reset layout", &plain) {
                 self.inspector = true
                 self.pipeline = true
+                self.cpu = true
                 self.scene = true
                 self.properties = true
                 cui_dock_load(ctx, "dock", if self.scene_wanted { LAYOUT_WITH_SCENE } else { LAYOUT })
@@ -931,6 +947,13 @@ impl Dev {
             pipeline_panel(ctx, self, viewer, rt, facts, rows)
             cui_muted(ctx, "VRAM".c_str)
             memory_section(ctx, memory)
+            cui_scroll_end(ctx)
+            cui_dock_panel_end(ctx)
+        }
+
+        if cui_dock_panel_begin_ex(ctx, "CPU", &mut self.cpu, &zeroed()) {
+            scrolled(ctx, "cpu scroll")
+            cpu_panel(ctx, self)
             cui_scroll_end(ctx)
             cui_dock_panel_end(ctx)
         }
@@ -1056,4 +1079,62 @@ pub fn atmosphere_card(ctx: CuiCtx, dev: &mut Dev, air: &mut Atmosphere) {
         card_body_end(ctx)
     }
     card_end(ctx)
+}
+
+/// One row of the CPU panel: its name, its time in a column of a width of its own, a bar of its share of the longest, and below it what more there is to say. A row that only waits is faint.
+fn cpu_line(ctx: CuiCtx, row: &CpuRow, most: f32) {
+    let mut column: CuiBox = zeroed()
+    column.width = grow()
+    if row.waiting { column.opacity = 0.5 }
+    cui_box_begin(ctx, &column)
+    let mut line: CuiBox = zeroed()
+    line.dir = CuiDir::Row
+    line.width = grow()
+    line.gap = 6.0
+    line.align = CuiAlign::Center
+    cui_box_begin(ctx, &line)
+    cui_label(ctx, row.name.c_str)
+    cui_spacer(ctx)
+    let mut time: CuiBox = zeroed()
+    time.dir = CuiDir::Row
+    time.width = CuiSize { kind: CuiSizeKind::Fixed, value: 64.0 }
+    time.justify = CuiJustify::End
+    cui_box_begin(ctx, &time)
+    cui_muted(ctx, "{hundredths(row.ms)} ms".c_str)
+    cui_box_end(ctx)
+    cui_box_end(ctx)
+    let mut bar: CuiProgressOpts = zeroed()
+    bar.height = 4.0
+    bar.width = grow()
+    cui_progress_ex(ctx, (row.ms / most).clamp(0.0, 1.0), &bar)
+    if row.detail.len > 0 { cui_muted(ctx, row.detail.c_str) }
+    cui_box_end(ctx)
+}
+
+/// The CPU panel: how long a frame takes the CPU, by phase of the frame and by kind of behaviour, as the loop's clock saw them (eased over a few frames). What the CPU only waits in (the GPU finishing) is listed and left out of the total.
+fn cpu_panel(ctx: CuiCtx, dev: &Dev) {
+    let mut work: f32 = 0.0
+    let mut most: f32 = 0.01
+    for row in &dev.cpu_phases {
+        if !row.waiting { work += row.ms }
+        most = most.max(row.ms)
+    }
+    for row in &dev.cpu_behaviours { most = most.max(row.ms) }
+    if dev.cpu_phases.len == 0 {
+        cui_muted(ctx, "This program doesn't have a loop that times itself.".c_str)
+        return
+    }
+    let mut summary: CuiBox = zeroed()
+    summary.dir = CuiDir::Row
+    summary.width = grow()
+    summary.align = CuiAlign::Center
+    cui_box_begin(ctx, &summary)
+    cui_label(ctx, "CPU {hundredths(work)} ms a frame".c_str)
+    cui_box_end(ctx)
+    cui_muted(ctx, "Frame".c_str)
+    for row in &dev.cpu_phases { cpu_line(ctx, row, most) }
+    if dev.cpu_behaviours.len > 0 {
+        cui_muted(ctx, "Behaviours (update, late update, fixed update)".c_str)
+        for row in &dev.cpu_behaviours { cpu_line(ctx, row, most) }
+    }
 }
