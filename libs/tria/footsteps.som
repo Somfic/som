@@ -11,6 +11,9 @@
 
 /// How long a step takes, at least and at most, in seconds.
 @const STEP_LEAST: f32 = 0.2
+/// How slowly the body may be going for a step to be started by wanting to go and not by a foot trailing, metres a second, and how much of a stride that first step is.
+@const START_SPEED: f32 = 0.3
+@const OPENING: f32 = 0.8
 @const STEP_MOST: f32 = 0.5
 
 /// How far from the plane the figure stands on the ground is looked for, up and down, in metres: what the capsule steps over.
@@ -88,12 +91,16 @@ pub struct Footsteps {
     pub stairs: f32,
     /// How many steps have been taken.
     pub taken: u32,
+    /// Whether the figure is asked to go (0 or 1, set by what steers it): from standing, a foot lifts at once, the way a person's does, and the body follows it, not the other way round.
+    pub want: f32,
+    /// How much of a stride the first step from standing goes while the walk has not picked up speed: until that foot lands.
+    opening: f32,
     placed: bool,
 }
 
 impl Footsteps {
     /// The footsteps of `feet`, a model facing `front` in its own space.
-    pub fn of(feet: List<Foot>, front: Vec3) -> Footsteps = Footsteps { feet, front: front.normalized, heading: vec3(0.0, 0.0, 1.0), half: 0.0, tread: 0.0, stairs: 0.0, taken: 0, placed: false };
+    pub fn of(feet: List<Foot>, front: Vec3) -> Footsteps = Footsteps { feet, front: front.normalized, heading: vec3(0.0, 0.0, 1.0), half: 0.0, tread: 0.0, stairs: 0.0, taken: 0, want: 0.0, opening: 0.0, placed: false };
 
     /// Whether foot `i` is in a step.
     pub fn swinging(&self, i: usize) -> bool {
@@ -196,6 +203,9 @@ impl Footsteps {
         self.half = stride * rules.duty * 0.5
         let half = self.half
         let reach = SETTLE + (half - SETTLE) * moving * moving
+        let opening = self.opening
+        let push = moving.max(opening)
+        let mut landed = false
         let step_time = (stride * (1.0 - rules.duty) / speed.max(0.4)).clamp(STEP_LEAST, STEP_MOST)
 
         // A step goes on, and lands on its footprint; if what it was aimed at has moved, the footprint is chosen again.
@@ -208,17 +218,19 @@ impl Footsteps {
                 foot.swinging = false
                 foot.previous = foot.next
                 foot.facing = foot.next_facing
+                landed = true
                 continue
             }
             // It will land pointing the way the figure then faces.
             foot.next_facing = heading
             let remaining = step_time * (1.0 - foot.through)
-            let aim = *n + heading * (speed * remaining + half * moving) + right * (foot.side * rules.width * moving)
+            let aim = *n + heading * (speed * remaining + half * push) + right * (foot.side * rules.width * push)
             if (aim - foot.aim).length > REPLAN {
                 foot.aim = aim
                 foot.next = snap(world, aim, heading, plane)
             }
         }
+        if landed { self.opening = 0.0 }
         // Which foot has trailed further than it should: behind where the leg rests, or to the side of where it lands, or ahead of where it lands (a foot that has just come down a stride ahead is where it should be, not a stride away).
         let mut far: [f32; 2] = [0.0, 0.0]
         let mut down: [bool; 2] = [false, false]
@@ -241,10 +253,16 @@ impl Footsteps {
             if !down[other] && far[i] <= 2.0 * half { continue }
             if lifts == 2 || far[i] > far[lifts] { lifts = i }
         }
+        // From standing, asked to go: the foot goes first, and the body after it.
+        if lifts == 2 && self.want > 0.5 && !flying && speed < START_SPEED && down[0] && down[1] {
+            lifts = (self.taken % 2) as usize
+            self.opening = OPENING
+        }
         if lifts < 2 {
             let n = neutral.get(lifts) else return
             let foot = self.feet.get_mut(lifts) else return
-            let aim = *n + heading * (speed * step_time + half * moving) + right * (foot.side * rules.width * moving)
+            let pushed = self.opening.max(moving)
+            let aim = *n + heading * (speed * step_time + half * pushed) + right * (foot.side * rules.width * pushed)
             foot.swinging = true
             foot.through = 0.0
             foot.aim = aim
