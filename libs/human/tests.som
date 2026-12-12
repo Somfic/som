@@ -804,3 +804,28 @@ fn a_rig_whose_joints_are_not_known_is_made_bigger_as_a_whole() {
     let thigh = (places.get(1) else @fail("no thigh")).position.y
     assert(near(thigh, 1.0 - 0.2), "thigh {thigh}")
 }
+
+/// The leg with a foot, and a coat bone hung from the pelvis beside the thigh: a bone no limb reaches and nothing holds.
+fn coated_leg() -> anim::Skeleton {
+    let mut s = leg()
+    s.names.push(string::from("foot"))
+    s.parents.push(2)
+    s.bind.push(Transform::at(vec3(0.0, -0.4, 0.0)))
+    s.inverse_bind.push(Mat4::identity())
+    s.names.push(string::from("coat"))
+    s.parents.push(0)
+    s.bind.push(Transform::at(vec3(0.1, -0.3, 0.0)))
+    s.inverse_bind.push(Mat4::identity())
+    s
+}
+
+@test
+fn a_bone_no_limb_reaches_and_nothing_holds_hangs_from_the_body_and_a_limb_does_not() {
+    let skeleton = coated_leg()
+    let bind = skeleton.bind_pose().places(&skeleton)
+    let mut joints = leg_joints()
+    joints.left_ankle = string::from("foot")
+    let body = morphology(&skeleton, &bind, &joints, &ragdoll::BodyAxes::y_up_facing_z(), &Build::man(70.0))
+    assert(body.limbs.len > 0, "the leg is a limb")
+    assert(body.secondary.len == 1 && body.secondary[0] == 4, "the coat alone hangs from the body: {body.secondary.len}")
+}

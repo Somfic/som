@@ -24,6 +24,7 @@ pub fn morphology(skeleton: &anim::Skeleton, bind: &List<Transform>, joints: &Jo
     let mut segments: List<f32> = List::empty()
     let mut parts: List<ragdoll::Part> = List::with_capacity(count)
     let limbs = limbs_of(skeleton, joints)
+    let mut held: List<bool> = List::with_capacity(count)
     for i in 0..count {
         let found = segment_of(skeleton, joints, i)
         let mut segment = anchors.len
@@ -49,6 +50,7 @@ pub fn morphology(skeleton: &anim::Skeleton, bind: &List<Transform>, joints: &Jo
         let mut tone: f32 = if postural { 1.0 } else { 0.0 }
         // A finger or a toe: it curls, and holds the curl it rests in, giving when it's pushed.
         let digit = digit_articulation(skeleton, bind, &directions, &limbs, axes, i)
+        held.push(if digit { true } else { is_wrist(&limbs, i) })
         if digit {
             articulation = digit
             tone = DIGIT_TONE
@@ -64,7 +66,9 @@ pub fn morphology(skeleton: &anim::Skeleton, bind: &List<Transform>, joints: &Jo
     let mut rigid: List<usize> = List::empty()
     let head = skeleton.index_of(&joints.head)
     if head { rigid.push(head) }
-    ragdoll::Morphology { parts, segments, limbs, rigid, axes: *axes, kilos: build.kilos }
+    let mut body = ragdoll::Morphology { parts, segments, limbs, rigid, secondary: List::empty(), axes: *axes, kilos: build.kilos }
+    body.secondary = ragdoll::hanging_from(skeleton, bind, &body, &held)
+    body
 }
 
 /// How joint `i`, whose bone points `direction` in the pose the ragdoll is made in, hangs from its parent: a knee and an elbow on a hinge (a knee bends back 140 degrees and a little the other way, an elbow 145), a joint with a person's

@@ -252,6 +252,9 @@ pub struct RagdollDesc {
     /// A backend needn't make a body for it (Jolt doesn't: bodies of next to no weight fixed to others are what a solver can't hold still); it is read where it is on what carries it, driven by nothing and turned by nothing.
     /// Empty for none.
     pub carried: List<bool>,
+    /// For each bone, whether it hangs from the body but is no part of it: a coat, a strap, a tail. It has a body of its own and swings, falls and is shoved like the rest, but it collides with the level alone and weighs next to nothing, so what it does never moves the body it hangs from.
+    /// Empty for none.
+    pub secondary: List<bool>,
 }
 
 /// What every backend gives. A world holds bodies that move by `step`, answers questions about

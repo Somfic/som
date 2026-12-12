@@ -153,7 +153,7 @@ fn leg_bodies() -> physics::RagdollDesc {
     bones.push(physics::BoneDesc { name: string::from("pelvis"), parent: none, shape: physics::Shape::Capsule { radius: 0.1, half_height: 0.1 }, offset: Transform::identity(), mass: 10.0, joint: physics::Joint::Fixed })
     bones.push(physics::BoneDesc { name: string::from("thigh"), parent: 0, shape: physics::Shape::Capsule { radius: 0.08, half_height: 0.15 }, offset: Transform::at(vec3(0.0, -0.25, 0.0)), mass: 6.0, joint: physics::Joint::SwingTwist { swing: 1.0, twist_min: -0.5, twist_max: 0.5 } })
     bones.push(physics::BoneDesc { name: string::from("shin"), parent: 1, shape: physics::Shape::Capsule { radius: 0.06, half_height: 0.15 }, offset: Transform::at(vec3(0.0, -0.25, 0.0)), mass: 4.0, joint: physics::Joint::Hinge { axis: vec3(1.0, 0.0, 0.0), min: -2.0, max: 0.0 } })
-    physics::RagdollDesc { bones, hulls: List::empty(), carried: List::empty() }
+    physics::RagdollDesc { bones, hulls: List::empty(), carried: List::empty(), secondary: List::empty() }
 }
 
 /// The leg standing straight, its pelvis a metre up.

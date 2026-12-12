@@ -35,7 +35,7 @@ fn two_bones() -> RagdollDesc {
         mass: 6.0,
         joint: Joint::Hinge { axis: vec3(1.0, 0.0, 0.0), min: 0.0, max: 2.0 },
     })
-    RagdollDesc { bones, hulls: List::empty(), carried: List::empty() }
+    RagdollDesc { bones, hulls: List::empty(), carried: List::empty(), secondary: List::empty() }
 }
 
 fn pose_at(height: f32) -> List<Transform> {

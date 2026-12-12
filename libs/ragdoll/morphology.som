@@ -110,6 +110,8 @@ pub struct Morphology {
     pub limbs: List<Limb>,
     /// Joints that every joint below them is part of the body of, with no joint of their own: a head, whose face, eyes, jaw and hair a rig moves with bones of their own, and which turn as one with it.
     pub rigid: List<usize>,
+    /// Joints that hang from the body without being part of it (a coat, a strap): they have bodies of their own and swing and fall, but weigh next to nothing and collide with the level alone (`physics::RagdollDesc::secondary`), so they never move the body they hang from. A library that knows what is body and what is worn fills it (`hanging_from`); none by default.
+    pub secondary: List<usize>,
     pub axes: BodyAxes,
     pub kilos: f32,
 }
@@ -121,7 +123,7 @@ impl Morphology {
         for _ in 0..count { parts.push(Part { segment: 0, articulation: Articulation::Loose { swing: 0.6, twist: 0.4 }, strength: none, tone: 0.0 }) }
         let mut segments: List<f32> = List::empty()
         segments.push(1.0)
-        Morphology { parts, segments, limbs: List::empty(), rigid: List::empty(), axes, kilos }
+        Morphology { parts, segments, limbs: List::empty(), rigid: List::empty(), secondary: List::empty(), axes, kilos }
     }
 
     /// Another the same as this.
@@ -138,7 +140,9 @@ impl Morphology {
         }
         let mut rigid: List<usize> = List::with_capacity(self.rigid.len)
         for j in &self.rigid { rigid.push(j) }
-        Morphology { parts, segments, limbs, rigid, axes: self.axes, kilos: self.kilos }
+        let mut secondary: List<usize> = List::with_capacity(self.secondary.len)
+        for j in &self.secondary { secondary.push(j) }
+        Morphology { parts, segments, limbs, rigid, secondary, axes: self.axes, kilos: self.kilos }
     }
 
     /// Where its limbs of `kind` are in `limbs`.

@@ -39,6 +39,8 @@ use physics from "../physics"
 @const HELD: u32 = 2
 /// What a body of a held ragdoll that its animation leaves be is: it collides with the level and the held bodies, and no other.
 @const FREE: u32 = 3
+/// What a body of a ragdoll that hangs from the body without being part of it (a coat) is: it collides with the level and nothing else, so it can never shove the body it hangs from.
+@const SECONDARY: u32 = 4
 
 /// How stiff a joint's motor is at strength 1, in hertz of the spring it makes, and how it's damped
 /// (1 is critical: it settles with no overshoot).
@@ -209,12 +211,13 @@ impl World {
     pub fn with_threads(threads: i32) -> World {
         jolt_ext_init()
 
-        let layers = jph_broad_phase_layer_interface_table_create(4, 2)
+        let layers = jph_broad_phase_layer_interface_table_create(5, 2)
         jph_broad_phase_layer_interface_table_map_object_to_broad_phase_layer(layers, STATIC, 0)
         jph_broad_phase_layer_interface_table_map_object_to_broad_phase_layer(layers, MOVING, 1)
         jph_broad_phase_layer_interface_table_map_object_to_broad_phase_layer(layers, HELD, 1)
         jph_broad_phase_layer_interface_table_map_object_to_broad_phase_layer(layers, FREE, 1)
-        let pairs = jph_object_layer_pair_filter_table_create(4)
+        jph_broad_phase_layer_interface_table_map_object_to_broad_phase_layer(layers, SECONDARY, 1)
+        let pairs = jph_object_layer_pair_filter_table_create(5)
         jph_object_layer_pair_filter_table_enable_collision(pairs, STATIC, MOVING)
         jph_object_layer_pair_filter_table_enable_collision(pairs, MOVING, MOVING)
         jph_object_layer_pair_filter_table_disable_collision(pairs, STATIC, STATIC)
@@ -224,7 +227,12 @@ impl World {
         jph_object_layer_pair_filter_table_disable_collision(pairs, FREE, FREE)
         jph_object_layer_pair_filter_table_disable_collision(pairs, HELD, MOVING)
         jph_object_layer_pair_filter_table_disable_collision(pairs, FREE, MOVING)
-        let versus = jph_object_vs_broad_phase_layer_filter_table_create(layers, 2, pairs, 4)
+        jph_object_layer_pair_filter_table_enable_collision(pairs, STATIC, SECONDARY)
+        jph_object_layer_pair_filter_table_disable_collision(pairs, SECONDARY, SECONDARY)
+        jph_object_layer_pair_filter_table_disable_collision(pairs, SECONDARY, MOVING)
+        jph_object_layer_pair_filter_table_disable_collision(pairs, SECONDARY, HELD)
+        jph_object_layer_pair_filter_table_disable_collision(pairs, SECONDARY, FREE)
+        let versus = jph_object_vs_broad_phase_layer_filter_table_create(layers, 2, pairs, 5)
 
         let settings = JPHPhysicsSystemSettings {
             max_bodies: MAX_BODIES,
@@ -570,7 +578,9 @@ impl physics::World for World {
             jph_ragdoll_settings_set_part_position(settings, i, &position)
             jph_ragdoll_settings_set_part_rotation(settings, i, &rotation)
             jph_ragdoll_settings_set_part_motion_type(settings, i, JPHMotionType::JPHMotionTypeDynamic)
-            jph_ragdoll_settings_set_part_object_layer(settings, i, MOVING)
+            let apart = desc.secondary.get(b)
+            let secondary = apart && *apart
+            jph_ragdoll_settings_set_part_object_layer(settings, i, if secondary { SECONDARY } else { MOVING })
             jph_ragdoll_settings_set_part_mass_properties(settings, i, bone.mass)
 
             let above = part_parents.get(k) else continue
@@ -663,6 +673,8 @@ impl physics::World for World {
 
     fn isolate(&mut self, body: physics::BodyId, role: physics::Role) {
         let bodies = jph_physics_system_get_body_interface(self.system)
+        // A body that hangs from the body without being part of it stays what it is.
+        if jph_body_interface_get_object_layer(bodies, body.index) == SECONDARY { return }
         let layer = match role {
             physics::Role::Off => MOVING,
             physics::Role::Held => HELD,

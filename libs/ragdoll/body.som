@@ -132,6 +132,7 @@ pub fn body_fitted(skeleton: &anim::Skeleton, bind: &List<Transform>, morphology
     let mut bones: List<physics::BoneDesc> = List::with_capacity(count)
     let mut hulls: List<List<Vec3>> = List::with_capacity(count)
     let mut riding: List<bool> = List::with_capacity(count)
+    let mut hanging: List<bool> = List::with_capacity(count)
     for i in 0..count {
         let place = bind.get(i) else break
         // What the body is, as closely as a few points can say, if the bone holds enough of them to say.
@@ -156,19 +157,27 @@ pub fn body_fitted(skeleton: &anim::Skeleton, bind: &List<Transform>, morphology
             let on_bare_root = bare_root && *parent == 0
             if *carrier == i && !helper_at(&helpers, i) && !on_bare_root { joint = part.articulation.joint(*direction, up.rotation) }
         }
+        // What hangs from the body without being part of it weighs next to nothing, so the joint that carries it, and the muscle that pulls it, have nothing to drag the body with.
+        let mut apart = false
+        for j in &morphology.secondary { if j == i { apart = true } }
+        let mass = if apart { mass.min(SECONDARY_MASS) } else { *mass }
         // A speck (a welded bone, a bare root) has no body of its own: it rides on what carries it.
         riding.push(helper_at(&helpers, i))
+        hanging.push(apart)
         bones.push(physics::BoneDesc {
             name: Share::share(name),
             parent: above,
             shape: physics::Shape::Capsule { radius: fit.radius, half_height: fit.half },
             offset,
-            mass: *mass,
+            mass,
             joint,
         })
     }
-    physics::RagdollDesc { bones, hulls, carried: riding }
+    physics::RagdollDesc { bones, hulls, carried: riding, secondary: hanging }
 }
+
+/// What a bone that hangs from the body without being part of it (`hanging_from`) weighs at most, in kilograms.
+@const SECONDARY_MASS: f32 = 0.05
 
 /// How heavy each bone is: what the segment of the body it is part of weighs, shared among the bones of the segment by how big their capsules (`fits`) are. The segments a skeleton has are made to weigh the whole body
 /// between them, a skeleton of a leg and a pelvis all of its weight.
@@ -218,25 +227,53 @@ fn masses_of(morphology: &Morphology, helpers: &List<bool>, fits: &List<Fit>) ->
     masses
 }
 
-/// For each bone of `skeleton`, standing in `bind`, the bone whose body carries it. A limb's joints (`morphology`'s limbs) and every bone they hang from have bodies of their own;
-/// a bone a rig puts beside one of them (a twist bone along the thigh, one where the knee is) is part of it, and what hangs from such a bone too. What hangs from a rigid joint (`morphology`'s `rigid`: a head) is part of its body, however far down. Any other bone has a body of its own.
-pub fn carriers_of(skeleton: &anim::Skeleton, bind: &List<Transform>, morphology: &Morphology) -> List<usize> {
+/// For each bone, whether it is of the body's frame: a limb's joint, or a bone one hangs from, up to the root.
+fn structural_of(skeleton: &anim::Skeleton, morphology: &Morphology) -> List<bool> {
     let count = skeleton.count
     let mut structural: List<bool> = List::with_capacity(count)
     for _ in 0..count { structural.push(false) }
     for limb in &morphology.limbs {
-        for j in &limb.chain {
-            let mut at = j as i32
-            let mut steps = 0
-            while at >= 0 && steps < count {
-                let mark = structural.get_mut(at as usize) else break
-                *mark = true
-                let parent = skeleton.parents.get(at as usize) else break
-                at = *parent
-                steps += 1
-            }
-        }
+        for j in &limb.chain { mark_up(skeleton, &mut structural, j) }
     }
+    structural
+}
+
+/// Marks joint `from` and every joint above it, up to the root.
+fn mark_up(skeleton: &anim::Skeleton, marks: &mut List<bool>, from: usize) {
+    let mut at = from as i32
+    let mut steps = 0
+    while at >= 0 && steps < skeleton.count {
+        let mark = marks.get_mut(at as usize) else break
+        *mark = true
+        let parent = skeleton.parents.get(at as usize) else break
+        at = *parent
+        steps += 1
+    }
+}
+
+/// The joints of `morphology`'s skeleton that hang from the body without being part of it (`Morphology::secondary`): ones with a body of their own (`carriers_of`) that neither a limb's chain nor a rigid joint's reaches (the head's: a neck is body) and that the library doesn't hold in posture
+/// (`held`, a flag for each joint: a finger, a wrist). A coat, a strap. For a body with no limbs it is none: nothing is known of its frame.
+pub fn hanging_from(skeleton: &anim::Skeleton, bind: &List<Transform>, morphology: &Morphology, held: &List<bool>) -> List<usize> {
+    let mut out: List<usize> = List::empty()
+    if morphology.limbs.len == 0 { return out }
+    let mut body = structural_of(skeleton, morphology)
+    for j in &morphology.rigid { mark_up(skeleton, &mut body, j) }
+    let carriers = carriers_of(skeleton, bind, morphology)
+    for i in 0..skeleton.count {
+        let firm = body.get(i) else break
+        let carrier = carriers.get(i) else break
+        let parent = skeleton.parents.get(i) else break
+        let kept = held.get(i) else break
+        if !*firm && *carrier == i && *parent >= 0 && !*kept { out.push(i) }
+    }
+    out
+}
+
+/// For each bone of `skeleton`, standing in `bind`, the bone whose body carries it. A limb's joints (`morphology`'s limbs) and every bone they hang from have bodies of their own;
+/// a bone a rig puts beside one of them (a twist bone along the thigh, one where the knee is) is part of it, and what hangs from such a bone too. What hangs from a rigid joint (`morphology`'s `rigid`: a head) is part of its body, however far down. Any other bone has a body of its own.
+pub fn carriers_of(skeleton: &anim::Skeleton, bind: &List<Transform>, morphology: &Morphology) -> List<usize> {
+    let count = skeleton.count
+    let structural = structural_of(skeleton, morphology)
     let mut carriers: List<usize> = List::with_capacity(count)
     for i in 0..count {
         let own = structural.get(i) else break
