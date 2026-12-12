@@ -209,6 +209,41 @@ fn main() {
         }
     }
 
+    // The player: Dante once more, with no ragdoll and no clips, walked about by W, A, S, D, Space and the mouse (Tab gives the mouse back), the camera behind him. His legs are stepped by a gait worked out as he goes and
+    // his feet put on the ground under them. Not when a view is asked for (`SOM_VIEW`), which looks from where it says.
+    let mut walks = false
+    if view == none {
+        let found = beside("dante/xps.xps")
+        if found {
+            let read = model::Model::load(found) else e => { println("couldn't load the player: {e}"); return }
+            let legs = human::Joints::of_skeleton(&read.skeleton, human::Joints::xps())
+            let made = scene::Character::of(&mut game.cx.gpu, read) else e => { println("couldn't make the player: {e}"); return }
+            println("player: {made.triangles} triangles, {made.skeleton.count} joints, {made.extent_high.y - made.extent_low.y} m tall")
+            // As he is loaded he looks along +z.
+            let gait = Gait::of(&made.skeleton, &legs, vec3(0.0, 0.0, 1.0))
+            let feet = FootPlacement::of(&made.skeleton, &legs)
+            let start = vec3(-8.0, 0.0, 0.0)
+            let mut body: character::Character? = none
+            {
+                let s = world.get_mut<Simulation>(physics) else return
+                body = character::Character::new(&mut s.world, &physics::CharacterDesc { radius: 0.3, height: 2.0, mass: 80.0, max_slope: 0.8726646, step_height: 0.4, push: 100.0 }, start)
+            }
+            let who = body else return
+            let player = world.spawn()
+            world.add(player, ecs::Name::of("Player"))
+            world.add(player, Transform::at(start))
+            world.add(player, Actor::of(made))
+            let mut walking = Player::new(who)
+            walking.walk_speed = 1.8
+            // He is two metres tall: the camera turns about his head.
+            walking.pivot_height = 1.8
+            world.add(player, walking)
+            if gait { world.add(player, gait) }
+            if feet { world.add(player, feet) }
+            walks = true
+        }
+    }
+
     // `SOM_SELECT=Man` starts with that entity picked in the Scene panel, for a picture of its components.
     let select: string? = io::get_env("SOM_SELECT")
     if select {
@@ -221,7 +256,14 @@ fn main() {
     let castings = world.spawn()
     world.add(castings, ecs::Name::of("Castings"))
     world.add(castings, Castings::new())
-    game.scripts.add<Eye>()
+    if walks {
+        // The player's camera is the Eye's, so it isn't flown; the gait before the feet, which stand it on the ground.
+        game.scripts.add<Player>()
+        game.scripts.add<Gait>()
+        game.scripts.add<FootPlacement>()
+    } else {
+        game.scripts.add<Eye>()
+    }
     game.scripts.add<Castings>()
     game.scripts.add<Simulation>()
     game.run()
