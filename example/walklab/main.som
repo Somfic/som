@@ -711,6 +711,7 @@ fn main() {
     else if what == "lean" { lab_lean(physical_of(&args), if args.len > 3 { 1.0 } else { 0.0 }) }
     else if what == "arms" { lab_arms() }
     else if what == "start" { lab_start() }
+    else if what == "posture" { lab_posture() }
     else if what == "trace" { lab_head_trace(physical_of(&args)) }
     else { io::println("walk, sweep, leg, head or trace") }
 }
@@ -874,4 +875,74 @@ fn dante_does_not_run_ahead_of_his_feet_as_he_starts_to_walk_and_swings_his_arms
     walk.frames = 700
     let c = cycle(&walk) else return
     assert(c.arm > 20.0, "the arms swing, a shoulder's angle range in degrees: {c.arm}")
+}
+
+/// How far the trunk leans forward (the way from the pelvis to the head against the vertical, degrees, forward positive), standing and in a steady walk: its mean and range, for the ragdoll's share and its balance as set: a table.
+fn lab_posture() {
+    let mut text = string::from("")
+    for (physical, weight, speed) in [(0.5, 1.0, 1.8), (0.0, 1.0, 1.8), (0.5, 0.0, 1.8), (0.5, 1.0, 1.3), (0.5, 1.0, 0.0)] {
+        let mut setup = Setup::flat()
+        setup.physical = physical
+        setup.weight = weight
+        setup.speed = speed
+        setup.frames = 500
+        let mut lab = lab(&setup) else return
+        let found = dante() else return
+        let probe = model::Model::load(found) else e => { return }
+        let joints = human::Joints::of_skeleton(&probe.skeleton, @human::Joints::xps())
+        let mut lean = Span::new()
+        let mut sum: f32 = 0.0
+        let mut n: f32 = 0.0
+        let mut pelvis_pitch = Span::new()
+        let mut pitch_sum: f32 = 0.0
+        let mut roll_sum: f32 = 0.0
+        let mut yaw_sum: f32 = 0.0
+        for frame in 0..setup.frames {
+            advance(&mut lab, frame)
+            let s = snap(&lab, &joints) else continue
+            if frame < 240 { continue }
+            let up = s.head - s.pelvis
+            let angle = up.dot(s.heading).atan2(up.y) * 57.29578
+            lean.push(angle)
+            sum += angle
+            n += 1.0
+            let across = s.hips[1] - s.hips[0]
+            pelvis_pitch.push(across.y.atan2(across.dot(s.right)) * 57.29578)
+            let sim = lab.world.get<Simulation>(lab.physics) else continue
+            let (_, turned) = sim.hips_deviation(lab.who)
+            let sign = if turned.w < 0.0 { -1.0 } else { 1.0 }
+            let w = (turned.w * sign).clamp(-1.0, 1.0)
+            let sine = (1.0 - w * w).max(0.0).sqrt()
+            if sine > 0.0001 {
+                let axis = vec3(turned.x * sign, turned.y * sign, turned.z * sign) / sine
+                pitch_sum += 2.0 * w.acos() * axis.dot(s.right) * 57.29578
+                roll_sum += 2.0 * w.acos() * axis.dot(s.heading) * 57.29578
+                yaw_sum += 2.0 * w.acos() * axis.y * 57.29578
+            }
+        }
+        text = "{text}\nphysical {physical}, ragdoll weight {weight}, keys at {speed} m/s: trunk lean mean {sum / n} deg, from {lean.low} to {lean.high}; pelvis deviation from the goal (mean) pitch {pitch_sum / n} roll {roll_sum / n} yaw {yaw_sum / n} deg"
+    }
+    io::println("posture:{text}")
+}
+
+@test
+fn dante_does_not_lean_into_his_walk_like_a_man_in_a_snowstorm() {
+    let mut setup = Setup::flat()
+    setup.frames = 500
+    let mut lab = lab(&setup) else return
+    let found = dante() else return
+    let probe = model::Model::load(found) else e => { return }
+    let joints = human::Joints::of_skeleton(&probe.skeleton, @human::Joints::xps())
+    let mut sum: f32 = 0.0
+    let mut n: f32 = 0.0
+    for frame in 0..setup.frames {
+        advance(&mut lab, frame)
+        let s = snap(&lab, &joints) else continue
+        if frame < 240 { continue }
+        let up = s.head - s.pelvis
+        sum += up.dot(s.heading).atan2(up.y) * 57.29578
+        n += 1.0
+    }
+    // The pelvis pitched forward 6 degrees under a trunk that rode it (8 degrees of lean at the level's speed); a person's trunk leans a few degrees at the most.
+    assert(sum / n < 4.5, "the trunk leans forward, on average, by degrees: {sum / n}")
 }

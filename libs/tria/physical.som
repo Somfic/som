@@ -22,6 +22,8 @@
 @const REAL_EASE: f32 = 10.0
 /// How long what is drawn of the ragdoll lags it, seconds (`Physical::calm`).
 @const CALM: f32 = 0.05
+/// How much more than the pelvis has pitched forward the waist turns back (what it has is more than the muscles do, as far as they get: with this, a trunk that leans 8 degrees at a fast walk leans 3).
+@const PITCH_BACK: f32 = 2.0
 
 /// How much a figure is its ragdoll's.
 pub struct Physical {
@@ -160,7 +162,9 @@ impl Behaviour for Physical {
                     if sine > 0.0001 {
                         let axis = vec3(turned.x * sign, turned.y * sign, turned.z * sign) / sine
                         let roll = 2.0 * w.acos() * axis.dot(heading.normalized)
-                        ik::turn_joint(&actor.character.skeleton, &mut actor.character.pose, waist, Quat::from_axis_angle(to_world.inverse.direction(heading.normalized), -roll * self.steady))
+                        // And how far it has pitched forward, about the way across: a body that is going somewhere leans its pelvis into it, and the trunk is not to go with it.
+                        let pitch = 2.0 * w.acos() * axis.dot(level_right)
+                        ik::turn_joint(&actor.character.skeleton, &mut actor.character.pose, waist, Quat::from_axis_angle(to_world.inverse.direction(heading.normalized), -roll * self.steady) * Quat::from_axis_angle(to_world.inverse.direction(level_right), -pitch * self.steady * PITCH_BACK))
                     }
                 }
                 // The muscles pull to what the base is now, and the hips are where the base has them.

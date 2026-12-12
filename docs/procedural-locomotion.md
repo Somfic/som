@@ -290,6 +290,8 @@ What is left is the trunk's own swinging (the head goes 20 cm sideways at `physi
 - **Superseded the same day: a start is the foot first.** Asked to go from standing (`Footsteps::want`, set by `Player`), a foot lifts at once (the frame the key goes down) and aims `OPENING` (0.8) of a half-stride ahead; the body waits (`WAIT_SPEED`) until a foot is in the air, then picks up speed. The body is now at most 0.16 m ahead of the feet before the first landing (0.45 before).
 - **A figure that started to walk fell forward before its feet caught up**: the capsule went from 0 to 1.7 m/s in a quarter of a second and the first foot lifted after 0.28 s with the body 0.45 m ahead of the feet. Now a start picks up speed at 2.5 m/s2 (`START_ACCEL`, which also makes the first steps slower) and the first foot lifts when the body has gone a little (the trailing a foot is let is `SETTLE + (half - SETTLE) * moving^2` and not linear in `moving`): the first foot lifts at 0.3 s and the body is 0.25 m ahead at most, as in a steady walk (`-- start`, and a check in the lab).
 
+- **Leaning into the walk (2026-12-12):** with the soft pelvis the pelvis pitched forward with speed (6 degrees at 1.8 m/s, 3 at 1.3, none standing) whatever the turn spring (3 times it changed nothing: it is not the spring), and the trunk rode it: 8.5 degrees of lean at the level's speed. The waist now turns back against the pelvis's pitch as well as its roll (`PITCH_BACK` 2: the muscles do not get as far as asked), leaving 2.8 degrees at 1.8 m/s and 1.8 at 1.3 (`-- posture`; checked in the lab). Why the pelvis pitches with speed is not known.
+
 ## Open questions
 
 - A walk that stops or turns on the spot: the settle steps decide how it looks. Tune on screen.
