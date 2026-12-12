@@ -272,6 +272,9 @@ pub trait World {
     /// The first thing the ray meets, none if it meets nothing in its length.
     pub fn ray(&self, ray: Ray) -> RayHit?;
 
+    /// The first thing the ray meets that is not a bone of a ragdoll, none if it meets nothing else in its length: what a foot stands on or a camera is stopped by, which a figure's own bodies, round the line from its ankle or its head, are not.
+    pub fn ground_ray(&self, ray: Ray) -> RayHit?;
+
     /// The first thing `shape`, placed at `from`, meets as it moves by `motion` (a vector, so its
     /// length is how far), none if it gets all the way.
     pub fn sweep(&self, shape: Shape, from: Transform, motion: Vec3) -> SweepHit?;

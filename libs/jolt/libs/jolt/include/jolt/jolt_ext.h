@@ -23,6 +23,9 @@ typedef struct JoltExtHit {
  * the normal takes a lock on the body. */
 bool JoltExt_CastRayClosest(const JPH_PhysicsSystem* system, const JPH_RVec3* origin, const JPH_Vec3* direction, JoltExtHit* hit);
 
+/* The same, but not the bodies of ragdolls: what a foot or a camera stands on or is stopped by, which a figure's own bones are not. */
+bool JoltExt_CastRayClosestNoRagdolls(const JPH_PhysicsSystem* system, const JPH_RVec3* origin, const JPH_Vec3* direction, JoltExtHit* hit);
+
 /* Where a body touches another: a point on the other's surface, the other's normal there (length 1, toward the
  * body), how far the body is into it (less than 0 for a gap), and the other's `JPH_BodyID`. */
 typedef struct JoltExtContact {

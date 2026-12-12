@@ -32,12 +32,13 @@ static Vec3 Get(const JPH_Vec3* v)
 	return Vec3(v->x, v->y, v->z);
 }
 
-bool JoltExt_CastRayClosest(const JPH_PhysicsSystem* system, const JPH_RVec3* origin, const JPH_Vec3* direction, JoltExtHit* hit)
+// The closest thing a ray meets among the bodies `filter` lets through.
+static bool CastClosest(const JPH_PhysicsSystem* system, const JPH_RVec3* origin, const JPH_Vec3* direction, JoltExtHit* hit, const BodyFilter& filter)
 {
 	auto physics = reinterpret_cast<const PhysicsSystem*>(system);
 	RRayCast ray(RVec3(origin->x, origin->y, origin->z), Get(direction));
 	RayCastResult result;
-	if (!physics->GetNarrowPhaseQuery().CastRay(ray, result))
+	if (!physics->GetNarrowPhaseQuery().CastRay(ray, result, {}, {}, filter))
 		return false;
 
 	RVec3 point = ray.GetPointOnRay(result.mFraction);
@@ -51,6 +52,26 @@ bool JoltExt_CastRayClosest(const JPH_PhysicsSystem* system, const JPH_RVec3* or
 		normal = lock.GetBody().GetWorldSpaceSurfaceNormal(result.mSubShapeID2, point);
 	Put(&hit->normal, normal);
 	return true;
+}
+
+bool JoltExt_CastRayClosest(const JPH_PhysicsSystem* system, const JPH_RVec3* origin, const JPH_Vec3* direction, JoltExtHit* hit)
+{
+	return CastClosest(system, origin, direction, hit, BodyFilter());
+}
+
+// Everything but the bodies of ragdolls, which are the only bodies in a collision group (each ragdoll is made with one of its own).
+class NoRagdolls final : public BodyFilter
+{
+public:
+	bool ShouldCollideLocked(const Body& inBody) const override
+	{
+		return inBody.GetCollisionGroup().GetGroupID() == CollisionGroup::cInvalidGroup;
+	}
+};
+
+bool JoltExt_CastRayClosestNoRagdolls(const JPH_PhysicsSystem* system, const JPH_RVec3* origin, const JPH_Vec3* direction, JoltExtHit* hit)
+{
+	return CastClosest(system, origin, direction, hit, NoRagdolls());
 }
 
 // Every body but `self` and the others of its collision group.

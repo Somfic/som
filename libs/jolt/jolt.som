@@ -444,6 +444,19 @@ impl physics::World for World {
         }
     }
 
+    fn ground_ray(&self, ray: physics::Ray) -> physics::RayHit? {
+        let origin = vec(ray.origin)
+        let reach = vec(ray.dir * ray.length)
+        let mut hit = JoltExtHit { fraction: 0.0, point: vec(vec3(0.0, 0.0, 0.0)), normal: vec(vec3(0.0, 1.0, 0.0)), body: 0 }
+        if !jolt_ext_cast_ray_closest_no_ragdolls(self.system, &origin, &reach, &mut hit) { return none }
+        physics::RayHit {
+            distance: hit.fraction * ray.length,
+            point: vec3_of(&hit.point),
+            normal: vec3_of(&hit.normal),
+            body: physics::BodyId { index: hit.body },
+        }
+    }
+
     fn sweep(&self, shape: physics::Shape, from: Transform, motion: Vec3) -> physics::SweepHit? {
         let made = make_shape(shape)
         let matrix = from as Mat4

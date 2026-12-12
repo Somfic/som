@@ -150,6 +150,8 @@ impl World for FakeWorld {
         }
     }
 
+    fn ground_ray(&self, ray: Ray) -> RayHit? = self.ray(ray);
+
     fn sweep(&self, shape: Shape, from: Transform, motion: Vec3) -> SweepHit? {
         if motion.y >= 0.0 { return none }
         // How far below its middle the shape goes: its reach along the world's down, in its own space.
