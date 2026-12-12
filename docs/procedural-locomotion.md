@@ -112,6 +112,17 @@ ragdoll, by giving the pelvis some freedom (a soft goal in place of the kinemati
 cheap and predictable and the second is free but needs the pelvis driven by forces and a base that moves the pelvis the way
 a step does (it has no yaw today). Probably the first, with the ragdoll's own masses, then the second where it is wanted.
 
+**Done (first way, in `Gait::place`):** the legs' angular momentum about the vertical through the hips is worked out each frame from
+Dempster's weight shares (`LEG_SHARE`, `ARM_SHARE`, `REST_SHARE`; the figure's `kilos`) and each leg's middle's velocity; the arms
+counter-swing to give the share `cancel` back (a leaky integral of it: forward on the right as the left leg is), a load carried in a
+hand (`Gait::carry`) makes that arm swing less in proportion to how much heavier it is to swing; the pelvis turns with the steps
+(`yaw`) and the chest turns back (`twist`), the head against the chest; and the centre of mass sideways (legs, arms with what they
+carry, the rest in the middle) against where the feet that are down are gives the pelvis's sway toward the stance foot and the
+trunk's lean against a load (`sway`). Tests: the swing grows with speed, a loaded arm swings less and the pelvis goes the other way,
+the pelvis turns and the chest turns back, the pelvis is over the foot that is down, and nothing moves at rest.
+
+Still to do: the ragdoll finding the same for itself (a soft pelvis); the head and hands of the ragdoll over it also following.
+
 ## Open questions
 
 - A walk that stops or turns on the spot: the settle steps decide how it looks. Tune on screen.

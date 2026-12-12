@@ -1596,6 +1596,7 @@ fn walker_rig() -> anim::Skeleton {
 
 fn walker_joints() -> human::Joints {
     let mut j = leg_joints()
+    j.waist = string::from("spine")
     j.left_shoulder = string::from("upper.L")
     j.left_elbow = string::from("fore.L")
     j.right_shoulder = string::from("upper.R")
@@ -1628,6 +1629,7 @@ fn a_figure_at_rest_has_its_feet_where_it_was_made_and_its_arms_let_down() {
     let elbow = at_joint(&rig, &pose, string::from("fore.L"))
     assert(elbow.y < shoulder.y - 0.25, "the arm hangs: {shoulder.y} {elbow.y}")
     assert(gait.taken == 0, "no step was taken")
+    assert(gait.shift.abs() < 0.001 && gait.tilt.abs() < 0.001 && gait.counter.abs() < 0.001, "and nothing sways: {gait.shift} {gait.tilt} {gait.counter}")
 }
 
 @test
@@ -1737,12 +1739,13 @@ fn the_arms_swing_with_the_opposite_leg_and_the_feet_are_tucked_in_the_air_and_c
         assert((l + r - rest_sum).abs() < 0.05, "against each other: {l} {r}")
         // The left arm is forward of the right as the right foot is forward of the left.
         let feet = at_joint(&rig, &pose, string::from("foot.R")).z - at_joint(&rig, &pose, string::from("foot.L")).z
-        if feet.abs() > 0.3 {
+        // Where the feet are furthest apart: the arms are a little behind the legs, as a swing that is the sum of what the legs ask is.
+        if feet.abs() > 0.5 {
             assert((l - r > 0.0) == (feet > 0.0), "contralateral: feet {feet}, arms {l - r}")
             checked += 1
         }
     }
-    assert(range > 0.1 && checked > 20, "they swing: {range} {checked}")
+    assert(range > 0.1 && checked > 10, "they swing: {range} {checked}")
 
     // In the air.
     gait_frames(&mut gait, &rig, &mut pose, &mut body, 1.4, false, 90)
@@ -2165,4 +2168,89 @@ fn the_wheel_brings_the_camera_in_and_takes_it_out_between_its_limits_only_over_
     play_run(&mut s, again, 1)
     let after = s.world.get<Player>(s.player) else @fail("no player")
     assert(after.arm == before, "not zoomed: {before} {after.arm}")
+}
+
+/// How far a joint's z goes either way from its mean over `frames` frames of walking at `speed`, the gait having a `load` kilograms in its right hand if it has: the right forearm's, the left's, and the mean across of the hips.
+fn walk_swing(speed: f32, load: f32) -> (f32, f32, f32) {
+    let rig = walker_rig()
+    let mut gait = Gait::of(&rig, &walker_joints(), vec3(0.0, 0.0, 1.0)) else @fail("no gait")
+    // The walker's "right" in the model is -x: what the figure's right hand is, by where it is.
+    gait.carry(true, load)
+    let mut pose = rig.bind_pose()
+    let mut body = Transform::identity()
+    gait_frames(&mut gait, &rig, &mut pose, &mut body, speed, true, 150)
+    let mut low_r: f32 = 9.0
+    let mut high_r: f32 = -9.0
+    let mut low_l: f32 = 9.0
+    let mut high_l: f32 = -9.0
+    let mut sideways: f32 = 0.0
+    for _ in 0..240 {
+        gait_frames(&mut gait, &rig, &mut pose, &mut body, speed, true, 1)
+        // The forearm whose shoulder is at -x is the figure's right.
+        let a = at_joint(&rig, &pose, string::from("fore.R")).z
+        let b = at_joint(&rig, &pose, string::from("fore.L")).z
+        let right_is_r = at_joint(&rig, &gait.base, string::from("upper.R")).x < 0.0
+        let (right, left) = if right_is_r { (a, b) } else { (b, a) }
+        low_r = low_r.min(right)
+        high_r = high_r.max(right)
+        low_l = low_l.min(left)
+        high_l = high_l.max(left)
+        sideways += at_joint(&rig, &pose, string::from("hips")).x
+    }
+    (high_r - low_r, high_l - low_l, sideways / 240.0)
+}
+
+@test
+fn the_arms_swing_further_the_faster_the_figure_goes() {
+    let slow = walk_swing(0.7, 0.0)
+    let fast = walk_swing(1.4, 0.0)
+    assert(fast[0] > slow[0] * 1.2 && fast[1] > slow[1] * 1.2, "the legs ask more: {fast[0]} against {slow[0]}")
+}
+
+@test
+fn an_arm_that_carries_a_weight_swings_less_and_the_pelvis_goes_to_the_other_side_of_it() {
+    let empty = walk_swing(1.4, 0.0)
+    let loaded = walk_swing(1.4, 10.0)
+    assert(loaded[0] < empty[0] * 0.7, "the right arm swings less with 10 kilograms in it: {loaded[0]} against {empty[0]}")
+    assert(loaded[1] > empty[1] * 0.85, "and the other arm swings as it did: {loaded[1]} against {empty[1]}")
+    // The right is -x in this rig, so the pelvis goes to +x: the left, away from what pulls the weight to the right.
+    assert(loaded[2] - empty[2] > 0.004, "the pelvis goes the other way: {loaded[2]} against {empty[2]}")
+}
+
+@test
+fn the_pelvis_turns_with_the_steps_the_chest_turns_back_and_the_pelvis_goes_over_the_foot_that_is_down() {
+    let rig = walker_rig()
+    let mut gait = Gait::of(&rig, &walker_joints(), vec3(0.0, 0.0, 1.0)) else @fail("no gait")
+    let mut pose = rig.bind_pose()
+    let mut body = Transform::identity()
+    gait_frames(&mut gait, &rig, &mut pose, &mut body, 1.4, true, 120)
+    let mut hips_yaw_most: f32 = 0.0
+    let mut opposite: u32 = 0
+    let mut turned: u32 = 0
+    let mut over: u32 = 0
+    let mut single: u32 = 0
+    for _ in 0..240 {
+        gait_frames(&mut gait, &rig, &mut pose, &mut body, 1.4, true, 1)
+        let hl = at_joint(&rig, &pose, string::from("thigh.L"))
+        let hr = at_joint(&rig, &pose, string::from("thigh.R"))
+        let sl = at_joint(&rig, &pose, string::from("upper.L"))
+        let sr = at_joint(&rig, &pose, string::from("upper.R"))
+        // How much the line from one side to the other is turned from across, small angles: the same way round for both.
+        let hips_yaw = (hl.z - hr.z) / (hl.x - hr.x).abs()
+        let chest_yaw = (sl.z - sr.z) / (sl.x - sr.x).abs()
+        hips_yaw_most = hips_yaw_most.max(hips_yaw.abs())
+        if hips_yaw.abs() > 0.02 {
+            turned += 1
+            if (hips_yaw > 0.0) != (chest_yaw > 0.0) { opposite += 1 }
+        }
+        // On one foot: the pelvis is over toward that foot, from the middle of the hips.
+        if gait.swinging(0) != gait.swinging(1) {
+            single += 1
+            let stance = if gait.swinging(0) { at_joint(&rig, &pose, string::from("foot.R")).x } else { at_joint(&rig, &pose, string::from("foot.L")).x }
+            if (at_joint(&rig, &pose, string::from("hips")).x > 0.0) == (stance > 0.0) { over += 1 }
+        }
+    }
+    assert(hips_yaw_most > 0.03, "the pelvis turns: {hips_yaw_most}")
+    assert(turned > 20 && opposite * 10 > turned * 8, "and the chest turns the other way: {opposite} of {turned}")
+    assert(single > 60 && over * 10 > single * 8, "over the foot that is down: {over} of {single}")
 }
