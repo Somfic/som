@@ -28,15 +28,20 @@ struct Setup {
     release: u32,
     turn: f32,
     turn_from: u32,
+    aim: bool,
+    dir: u32,
+    cast: bool,
 }
 
 impl Setup {
     /// A walk on the flat, as the level has it.
-    fn flat() -> Setup = Setup { stairs: false, physical: 0.0, centre: 0.0, load: 0.0, speed: 1.8, frames: 400, ragdoll: true, legs: true, weight: 1.0, strength: 1.0, arms: 0.4, hands: 0.1, lift_k: 1.0, yaw_k: 1.0, twist_k: 1.0, sway_k: 1.0, hold_k: 1.0, release: 0, turn: 0.0, turn_from: 150 };
+    fn flat() -> Setup = Setup { stairs: false, physical: 0.0, centre: 0.0, load: 0.0, speed: 1.8, frames: 400, ragdoll: true, legs: true, weight: 1.0, strength: 1.0, arms: 0.4, hands: 0.1, lift_k: 1.0, yaw_k: 1.0, twist_k: 1.0, sway_k: 1.0, hold_k: 1.0, release: 0, turn: 0.0, turn_from: 150, aim: false, dir: 0, cast: false };
 }
 
 /// A figure walking in its world, ready to be stepped by frames.
 struct Lab {
+    aim: bool,
+    dir: u32,
     release: u32,
     turn: f32,
     turn_from: u32,
@@ -144,21 +149,36 @@ fn lab(setup: &Setup) -> Lab? {
     physical.arms = setup.arms
     physical.hands = setup.hands
     world.add(who, physical)
+    if setup.cast {
+        let folders = [string::from("example/level/characters"), string::from("example/level/dante")]
+        let mut list: List<string> = List::empty()
+        for f in folders { list.push(f) }
+        world.add(who, Casting::open(&list, &found))
+        let castings = world.spawn()
+        world.add(castings, Castings::new())
+    }
     let mut scripts = Scripts::new()
     scripts.add<Player>()
     scripts.add<Gait>()
     if setup.legs { scripts.add<FootPlacement>() }
     if setup.ragdoll { scripts.add<Physical>() }
     scripts.add<Simulation>()
+    if setup.cast { scripts.add<Castings>() }
     let mut cx = Context::new(gpu, FIXED_STEP)
     cx.time.delta = FIXED_STEP
-    Lab { release: setup.release, turn: setup.turn, turn_from: setup.turn_from, world, scripts, cx, who, physics: physics_entity }
+    Lab { aim: setup.aim, dir: setup.dir, release: setup.release, turn: setup.turn, turn_from: setup.turn_from, world, scripts, cx, who, physics: physics_entity }
 }
 
 /// One frame of the loop: the keys held from the 60th, the fixed step, the update, each figure put where its entity is (what the loop does between update and late update), and the late update.
 fn advance(lab: &mut Lab, frame: u32) {
     let mut held = Input::idle()
-    if frame >= 60 && (lab.release == 0 || frame < lab.release) { held.hold(sdl::Key::W) }
+    if frame >= 60 && (lab.release == 0 || frame < lab.release) {
+        if lab.dir == 0 || lab.dir == 4 { held.hold(sdl::Key::W) }
+        if lab.dir == 1 || lab.dir == 5 { held.hold(sdl::Key::S) }
+        if lab.dir == 2 || lab.dir == 5 { held.hold(sdl::Key::A) }
+        if lab.dir == 3 || lab.dir == 4 { held.hold(sdl::Key::D) }
+    }
+    held.right = lab.aim
     if lab.turn != 0.0 && frame >= lab.turn_from {
         let walking = lab.world.get_mut<Player>(lab.who)
         if walking { walking.yaw += lab.turn * FIXED_STEP }
@@ -777,6 +797,8 @@ fn main() {
     else if what == "stop" { lab_stop() }
     else if what == "turn" { lab_turn() }
     else if what == "limp" { lab_limp() }
+    else if what == "strafe" { lab_strafe() }
+    else if what == "models" { lab_models() }
     else if what == "trace" { lab_head_trace(physical_of(&args)) }
     else { io::println("walk, sweep, leg, head or trace") }
 }
@@ -1243,4 +1265,195 @@ fn dante_falls_as_a_ragdoll_when_let_go_and_stands_up_and_walks_when_taken_back(
     assert(apart < 1.5, "the body stays with the ragdoll for the camera: {apart}")
     assert(up_again > 1.5, "his head is up again when he is stood up: {up_again}")
     assert(gone > 3.0, "and he walks on: {gone}")
+}
+
+/// Going each way with the camera looking along +x (the right mouse button held): forward, back, left, right and the diagonals: how fast he goes, the cadence, how long a step is along the way he goes and how far aside, how far the feet cross, how much the trunk leans along and across, the head's range and the knee's bend.
+fn lab_strafe() {
+    let mut text = string::from("")
+    for (dir, name) in [(0, "forward"), (1, "backward"), (2, "left"), (3, "right"), (4, "forward and right"), (5, "backward and left")] {
+        let mut setup = Setup::flat()
+        setup.aim = true
+        setup.dir = dir
+        setup.frames = 600
+        let mut lab = lab(&setup) else return
+        let found = dante() else return
+        let probe = model::Model::load(found) else e => { return }
+        let joints = human::Joints::of_skeleton(&probe.skeleton, @human::Joints::xps())
+        let mut was = [false, false]
+        let mut first = vec3(0.0, 0.0, 0.0)
+        let mut last = vec3(0.0, 0.0, 0.0)
+        let mut seen = false
+        let mut prints: List<Vec3> = List::empty()
+        let mut who: List<usize> = List::empty()
+        let mut cross = Span::new()
+        let mut lean_along = Span::new()
+        let mut lean_across = Span::new()
+        let mut head_z = Span::new()
+        let mut knee: f32 = 0.0
+        for frame in 0..setup.frames {
+            advance(&mut lab, frame)
+            let s = snap(&lab, &joints) else continue
+            if frame < 240 { was = s.swinging; continue }
+            if !seen { first = s.body; seen = true }
+            last = s.body
+            let gait = lab.world.get<Gait>(lab.who) else continue
+            for i in 0..2 {
+                if was[i] && !s.swinging[i] {
+                    let foot = gait.footsteps.feet.get(i) else continue
+                    prints.push(foot.previous)
+                    who.push(i)
+                }
+                was[i] = s.swinging[i]
+                knee = knee.max(180.0 - between(s.knees[i], s.hips[i], s.ankles[i]))
+            }
+            // The right foot to the left of the left one is a crossed pair.
+            cross.push((s.ankles[1] - s.ankles[0]).dot(s.right))
+            let trunk = s.head - s.pelvis
+            lean_along.push(f32::atan2(trunk.dot(s.heading), trunk.y) * 57.29578)
+            lean_across.push(f32::atan2(trunk.dot(s.right), trunk.y) * 57.29578)
+            head_z.push(s.head.y)
+        }
+        let travel = last - first
+        let seconds = 360.0 / 60.0
+        let way = if travel.length > 0.01 { travel.normalized } else { vec3(1.0, 0.0, 0.0) }
+        let right = way.cross(vec3(0.0, 1.0, 0.0))
+        let mut along: f32 = 0.0
+        let mut aside: f32 = 0.0
+        let mut n: f32 = 0.0
+        for k in 1..prints.len {
+            let a = prints.get(k) else continue
+            let b = prints.get(k - 1) else continue
+            let p = who.get(k) else continue
+            let q = who.get(k - 1) else continue
+            if *p != *q {
+                along += (*a - *b).dot(way).abs()
+                aside += (*a - *b).dot(right).abs()
+                n += 1.0
+            }
+        }
+        text = "{text}\n{name}: speed {travel.length / seconds} m/s, {prints.len as f32 / seconds * 60.0} steps/min, step {along / n.max(1.0)} m along his way and {aside / n.max(1.0)} across, feet apart across his body {cross.low} to {cross.high} m, trunk leaning ahead {lean_along.low} to {lean_along.high} and to the right {lean_across.low} to {lean_across.high} deg, head's height range {head_z.width()} m, knee {knee} deg"
+    }
+    io::println("strafe:{text}")
+}
+
+/// Each model in the folders picked as the player's at the 200th frame (what the list in Properties does): whether it was made, its joints, and whether he walks on in it: the steps the gait takes and how far the body goes in the next 200 frames.
+fn lab_models() {
+    let mut text = string::from("")
+    let mut count: usize = 0
+    {
+        let mut setup = Setup::flat()
+        setup.cast = true
+        let l = lab(&setup) else return
+        let c = l.world.get<Casting>(l.who) else return
+        count = c.count
+    }
+    for k in 0..count {
+        let mut setup = Setup::flat()
+        setup.cast = true
+        setup.frames = 520
+        let mut lab = lab(&setup) else return
+        let mut before: usize = 0
+        let mut at_switch: f32 = 0.0
+        let mut steps_then: u32 = 0
+        for frame in 0..setup.frames {
+            if frame == 200 {
+                let c = lab.world.get_mut<Casting>(lab.who) else continue
+                c.chosen = k
+                let actor = lab.world.get<Actor>(lab.who) else continue
+                before = actor.character.skeleton.count
+                let walking = lab.world.get<Player>(lab.who) else continue
+                at_switch = walking.body.position.x
+                let gait = lab.world.get<Gait>(lab.who) else continue
+                steps_then = gait.taken()
+            }
+            advance(&mut lab, frame)
+        }
+        let actor = lab.world.get<Actor>(lab.who) else continue
+        let walking = lab.world.get<Player>(lab.who) else continue
+        let gait = lab.world.get<Gait>(lab.who) else continue
+        let c = lab.world.get<Casting>(lab.who) else continue
+        let made = c.wanted() == none
+        text = "{text}\n  model {k}: made {made}, {actor.character.skeleton.count} joints (had {before}), the body went {walking.body.position.x - at_switch} m and the gait took {gait.taken() - steps_then} steps after, {actor.character.extent_high.y - actor.character.extent_low.y} m tall"
+    }
+    io::println("models:{text}")
+}
+
+@test
+fn the_player_can_be_made_another_model_while_walking_and_walks_on_in_it() {
+    let mut setup = Setup::flat()
+    setup.cast = true
+    setup.frames = 420
+    let mut lab = lab(&setup) else return
+    let mut before: usize = 0
+    let mut steps_then: u32 = 0
+    let mut at_switch: f32 = 0.0
+    let mut switched = false
+    for frame in 0..setup.frames {
+        if frame == 200 {
+            let actor = lab.world.get<Actor>(lab.who) else continue
+            before = actor.character.skeleton.count
+            // The first model in the list that has another skeleton than his.
+            let mut pick: usize = 0
+            let mut found = false
+            {
+                let c = lab.world.get<Casting>(lab.who) else continue
+                pick = c.count
+            }
+            for k in 0..pick {
+                if found { continue }
+                let c = lab.world.get_mut<Casting>(lab.who) else continue
+                c.chosen = k
+                found = true
+                if k < 2 { found = false }
+            }
+            let walking = lab.world.get<Player>(lab.who) else continue
+            at_switch = walking.body.position.x
+            let gait = lab.world.get<Gait>(lab.who) else continue
+            steps_then = gait.taken()
+            switched = true
+        }
+        advance(&mut lab, frame)
+    }
+    if !switched { return }
+    let actor = lab.world.get<Actor>(lab.who) else return
+    let walking = lab.world.get<Player>(lab.who) else return
+    let gait = lab.world.get<Gait>(lab.who) else return
+    assert(actor.character.skeleton.count != before, "he is another model: {actor.character.skeleton.count} joints, he had {before}")
+    assert(gait.taken() - steps_then >= 5, "the new gait steps: {gait.taken() - steps_then}")
+    assert(walking.body.position.x - at_switch > 3.0, "and he goes on: {walking.body.position.x - at_switch} m")
+}
+
+@test
+fn dante_walks_backwards_facing_the_camera_at_a_persons_pace_with_steps_to_match() {
+    let mut setup = Setup::flat()
+    setup.aim = true
+    setup.dir = 1
+    setup.frames = 600
+    let mut lab = lab(&setup) else return
+    let found = dante() else return
+    let probe = model::Model::load(found) else e => { return }
+    let joints = human::Joints::of_skeleton(&probe.skeleton, @human::Joints::xps())
+    let mut first = vec3(0.0, 0.0, 0.0)
+    let mut last = vec3(0.0, 0.0, 0.0)
+    let mut was = [false, false]
+    let mut landings: u32 = 0
+    let mut faces: f32 = 1.0
+    for frame in 0..setup.frames {
+        advance(&mut lab, frame)
+        let s = snap(&lab, &joints) else continue
+        if frame == 240 { first = s.body }
+        if frame >= 240 {
+            for i in 0..2 { if was[i] && !s.swinging[i] { landings += 1 } }
+            faces = faces.min(s.heading.x)
+        }
+        was = s.swinging
+        last = s.body
+    }
+    let speed = (first - last).length / 6.0
+    let cadence = landings as f32 / 6.0 * 60.0
+    // People walk backwards at 0.5 to 0.8 m/s, 90 to 115 steps a minute (the CMU clips of subject 136), facing the way they came from.
+    assert(speed > 0.5 && speed < 1.0, "the speed backwards, m/s: {speed}")
+    assert(cadence < 140.0 && cadence > 70.0, "steps a minute: {cadence}")
+    assert(last.x < first.x - 1.0, "he goes back, not on: {last.x - first.x}")
+    assert(faces > 0.9, "and keeps facing the camera: {faces}")
 }

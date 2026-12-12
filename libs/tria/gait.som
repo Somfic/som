@@ -433,7 +433,7 @@ impl Gait {
         self.lead += (LEAD_RATE * (self.dip / BOUNCE - LEAD_MEAN) * walking - self.lead * LEAD_LEAK) * dt
         self.sink += (wanted - self.sink) * (1.0 - (-SINK_EASE * dt).exp())
         ik::move_joint(skeleton, pose, self.pelvis, vec3(0.0, -(self.sink + self.dip), 0.0) + self.right * self.shift + front * self.lead)
-        ik::turn_joint(skeleton, pose, self.pelvis, Quat::from_axis_angle(self.right, -self.lean * walking) * Quat::from_axis_angle(up, psi + PELVIS_LEAD * lead) * Quat::from_axis_angle(front, self.rolled))
+        ik::turn_joint(skeleton, pose, self.pelvis, Quat::from_axis_angle(self.right, -self.lean * walking * self.footsteps.forward.max(0.0)) * Quat::from_axis_angle(up, psi + PELVIS_LEAD * lead) * Quat::from_axis_angle(front, self.rolled))
         // The chest turns back against the pelvis, the head back against the chest, and the trunk leans against what would put the weight off the feet.
         let spine_joints = self.spine.len
         for k in 0..spine_joints {

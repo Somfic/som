@@ -35,6 +35,9 @@ mod @const ARM_TILT: f32 = 0.34906584
 @const START_ACCEL: f32 = 2.5
 /// How fast a figure slows down when the keys are let go, metres a second a second.
 @const STOP_DECEL: f32 = 3.0
+/// How fast a figure that faces the camera goes backwards and sideways, as shares of how fast it goes forwards.
+@const BACK_SPEED: f32 = 0.45
+@const SIDE_SPEED: f32 = 0.5
 /// How slowly a figure with a gait may be going for it to wait for its first foot to be in the air before it goes, metres a second.
 @const WAIT_SPEED: f32 = 0.3
 @const TURN_EASE: f32 = 10.0
@@ -116,6 +119,8 @@ pub struct Player {
     captured: bool,
     /// Whether the figure is a ragdoll and falls (R, to go back and forth): it is not walked then, and the camera stays with it.
     pub limp: bool,
+    /// Whether the figure faces where the camera looks and goes any way from there (the right mouse button held): sideways and backwards, with steps to suit, and not turned round to go.
+    pub aim: bool,
     start: Vec3,
     /// The extra speed it is asked to go at on stairs, in metres a second, so that it goes at their pace in fact (`BOOST_RATE`).
     boost: f32,
@@ -127,7 +132,7 @@ impl Player {
     /// A player whose body is `body`, standing where it was made, looking along +x: a model made to look along +z, going 3.5 metres a second, its camera 2.4 metres back from a point 1.6 metres up, with no clips.
     pub fn new(body: character::Character) -> Player {
         let start = body.position
-        Player { limp: false, body, yaw: 0.0, pitch: 0.0, facing: 0.0, walk_speed: 3.5, front: PI * 0.5, pivot_height: 1.6, arm: 2.4, arm_least: 0.8, arm_most: 8.0, arm_now: 0.0, clips: none, speed: 0.0, boost: 0.0, motion: vec2(0.0, 0.0), jump: false, captured: true, start, playing: string::from("") }
+        Player { limp: false, aim: false, body, yaw: 0.0, pitch: 0.0, facing: 0.0, walk_speed: 3.5, front: PI * 0.5, pivot_height: 1.6, arm: 2.4, arm_least: 0.8, arm_most: 8.0, arm_now: 0.0, clips: none, speed: 0.0, boost: 0.0, motion: vec2(0.0, 0.0), jump: false, captured: true, start, playing: string::from("") }
     }
 
     /// The point the camera is turned about, at the player's head.
@@ -194,13 +199,24 @@ impl Behaviour for Player {
             limit = gait.footsteps.pace(self.walk_speed)
             on_stairs = gait.footsteps.stairs > 0.5
         }
+        // Backwards and sideways, it goes slower than forwards: 0.6 and 0.75 of it.
+        if self.aim && going.length > 0.001 {
+            let face = vec3(self.facing.cos(), 0.0, self.facing.sin())
+            let unit = going.normalized
+            let f = unit.dot(face)
+            let aside = (1.0 - f * f).max(0.0).sqrt() * SIDE_SPEED
+            let ahead_of = if f >= 0.0 { f } else { BACK_SPEED * f }
+            limit = limit * (ahead_of * ahead_of + aside * aside).sqrt().min(1.0)
+        }
         // On stairs the body is asked for more than the pace until it goes at it; off them, no more.
         if on_stairs && going.length > 0.001 {
             self.boost = (self.boost + (limit * going.length - self.speed) * BOOST_RATE * dt).clamp(0.0, BOOST_MOST * limit)
         } else {
             self.boost -= self.boost * (BOOST_LEAK * dt).min(1.0)
         }
-        if going.length > 0.001 {
+        if self.aim {
+            self.facing = turned_towards(self.facing, self.yaw, TURN_EASE * dt)
+        } else if going.length > 0.001 {
             self.facing = turned_towards(self.facing, f32::atan2(going.z, going.x), TURN_EASE * dt)
         }
         let jump = self.jump
@@ -212,6 +228,7 @@ impl Behaviour for Player {
         let gait_now = world.get_mut<Gait>(me)
         if gait_now {
             gait_now.footsteps.want = if going.length > 0.001 { 1.0 } else { 0.0 }
+            gait_now.footsteps.way = if self.aim && going.length > 0.001 { going.normalized } else { vec3(0.0, 0.0, 0.0) }
             if going.length > 0.001 && self.speed < WAIT_SPEED && self.body.on_floor && !gait_now.swinging(0) && !gait_now.swinging(1) { waiting = true }
         }
         // A ragdoll is not walked: the body waits on the ground under it (so the camera stays with it, and it has a place to stand up at).
@@ -247,6 +264,7 @@ impl Behaviour for Player {
             self.pitch = (self.pitch - cx.input.moved.y * LOOK).clamp(-LOOK_DOWN, LOOK_UP)
         }
         if cx.input.typed(sdl::Key::R) { self.limp = !self.limp }
+        self.aim = cx.input.right && self.captured
         if cx.input.typed(sdl::Key::Space) { self.jump = true }
         // The wheel brings the camera in (turned away from the user, up) or takes it out, by a share of how far it is, while the mouse is over the picture.
         if cx.over_viewport && !cx.input.typing && cx.input.wheel != 0.0 {

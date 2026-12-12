@@ -13,6 +13,9 @@
 @const STEP_LEAST: f32 = 0.2
 /// How slowly the body may be going for a step to be started by wanting to go and not by a foot trailing, metres a second, and how much of a stride that first step is.
 @const START_SPEED: f32 = 0.3
+/// How long a step is going backwards and going aside, against going forward (a person's backwards steps are about 0.6 as long, and a side step about as long as half a forward one).
+@const BACK_STRIDE: f32 = 0.9
+@const SIDE_STRIDE: f32 = 0.75
 @const OPENING: f32 = 0.8
 @const STEP_MOST: f32 = 0.5
 
@@ -84,6 +87,9 @@ pub struct Footsteps {
     /// The way the model faces, in its own space, and the way the figure goes along the ground now, in the world (length 1).
     front: Vec3,
     pub heading: Vec3,
+    /// Which way the figure goes along the ground, in the world, if it is not the way it faces (a strafe, a walk backwards): set by what steers it, zero for the way it faces; and how much of its way is forward, -1 to 1.
+    pub way: Vec3,
+    pub forward: f32,
     /// Half the length of a step now: the stride's, or a flight of stairs' (eased).
     pub half: f32,
     /// How deep the treads of the stairs ahead are, in metres (the last seen), and how much of a flight of stairs the figure is on or at the foot of, 0 to 1 (eased).
@@ -100,7 +106,7 @@ pub struct Footsteps {
 
 impl Footsteps {
     /// The footsteps of `feet`, a model facing `front` in its own space.
-    pub fn of(feet: List<Foot>, front: Vec3) -> Footsteps = Footsteps { feet, front: front.normalized, heading: vec3(0.0, 0.0, 1.0), half: 0.0, tread: 0.0, stairs: 0.0, taken: 0, want: 0.0, opening: 0.0, placed: false };
+    pub fn of(feet: List<Foot>, front: Vec3) -> Footsteps = Footsteps { feet, front: front.normalized, heading: vec3(0.0, 0.0, 1.0), way: vec3(0.0, 0.0, 0.0), forward: 1.0, half: 0.0, tread: 0.0, stairs: 0.0, taken: 0, want: 0.0, opening: 0.0, placed: false };
 
     /// Whether foot `i` is in a step.
     pub fn swinging(&self, i: usize) -> bool {
@@ -154,6 +160,17 @@ impl Footsteps {
         if level_facing.length > 0.0001 { self.heading = level_facing.normalized }
         let heading = self.heading
         let right = heading.cross(up)
+        // The way it goes, which steps are made along; how long they are by how far that is from the way it faces: a step back or aside is shorter.
+        let mut way = heading
+        if self.way.length > 0.5 {
+            let level = self.way - up * self.way.dot(up)
+            if level.length > 0.0001 { way = level.normalized }
+        }
+        let toward = way.dot(heading)
+        self.forward = toward
+        let backward = if toward >= 0.0 { toward } else { BACK_STRIDE * toward }
+        let aside = SIDE_STRIDE * way.dot(right).abs()
+        let shorter = (backward * backward + aside * aside).sqrt().min(1.0)
         // Where each leg rests, on the plane under the hip.
         let mut neutral: List<Vec3> = List::with_capacity(self.feet.len)
         for foot in &self.feet {
@@ -197,7 +214,7 @@ impl Footsteps {
         let second = neutral.get(1)
         if first {
             if second {
-                let depth = tread_depth(world, (*first + *second) * 0.5, heading, plane)
+                let depth = tread_depth(world, (*first + *second) * 0.5, way, plane)
                 if depth {
                     found = 1.0
                     self.tread = if self.tread > 0.0 { self.tread + (depth - self.tread) * 0.3 } else { depth }
@@ -205,7 +222,7 @@ impl Footsteps {
             }
         }
         self.stairs += (found - self.stairs) * (1.0 - (-STAIRS_EASE * dt).exp())
-        let stride = rules.stride + (rules.stride.min(2.0 * self.tread) - rules.stride) * self.stairs
+        let stride = (rules.stride + (rules.stride.min(2.0 * self.tread) - rules.stride) * self.stairs) * shorter
         self.half = stride * rules.duty * 0.5
         let half = self.half
         let reach = SETTLE + (half - SETTLE) * moving * moving
@@ -230,10 +247,10 @@ impl Footsteps {
             // It will land pointing the way the figure then faces.
             foot.next_facing = heading
             let remaining = step_time * (1.0 - foot.through)
-            let aim = *n + heading * (speed * remaining + half * push) + right * (foot.side * rules.width * push)
+            let aim = *n + way * (speed * remaining + half * push) + right * (foot.side * rules.width * push)
             if (aim - foot.aim).length > REPLAN {
                 foot.aim = aim
-                foot.next = snap(world, aim, heading, plane)
+                foot.next = snap(world, aim, way, plane)
             }
         }
         if landed { self.opening = 0.0 }
@@ -245,8 +262,8 @@ impl Footsteps {
             let n = neutral.get(i) else return
             let off = foot.previous - *n - right * (foot.side * rules.width * moving)
             let level = off - up * off.dot(up)
-            let along = level.dot(heading)
-            let across = level - heading * along
+            let along = level.dot(way)
+            let across = level - way * along
             let behind = (-along).max(0.0)
             let ahead = (along - half * moving - SETTLE).max(0.0)
             far[i] = (behind * behind + ahead * ahead + across.dot(across)).sqrt()
@@ -268,12 +285,12 @@ impl Footsteps {
             let n = neutral.get(lifts) else return
             let foot = self.feet.get_mut(lifts) else return
             let pushed = self.opening.max(moving)
-            let aim = *n + heading * (speed * step_time + half * pushed) + right * (foot.side * rules.width * pushed)
+            let aim = *n + way * (speed * step_time + half * pushed) + right * (foot.side * rules.width * pushed)
             foot.swinging = true
             foot.through = 0.0
             foot.aim = aim
             foot.next_facing = heading
-            foot.next = snap(world, aim, heading, plane)
+            foot.next = snap(world, aim, way, plane)
             self.taken += 1
         }
     }

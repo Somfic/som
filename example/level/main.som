@@ -256,6 +256,8 @@ fn main() {
             let who = body else return
             world.add(player, ecs::Name::of("Player"))
             world.add(player, Transform::at(start))
+            // Which model he is, to pick from the folders in Properties: his gait, feet and ragdoll are made again for it.
+            world.add(player, Casting::open(&model_folders(), &found))
             world.add(player, Actor::of(made))
             let mut walking = Player::new(who)
             walking.walk_speed = 1.8

@@ -67,6 +67,14 @@ pub struct Physical {
 }
 
 impl Physical {
+    /// Forgets what it worked out about the figure it was for (which joints are the trunk's, how they were drawn the frame before), and that the ragdoll was told its role: for a figure made again as another model.
+    pub fn reset(&mut self) {
+        self.started = false
+        self.kinds = List::empty()
+        self.calmed = List::empty()
+        self.limp_seen = false
+    }
+
     /// All of the ragdoll's pose, pulled to the base's as hard as the muscles go.
     pub fn new() -> Physical = Physical { weight: 1.0, strength: 1.0, reach: 1.0, hands: 0.1, arms: 0.4, feet: 1.0, physical: 0.0, centre: 0.0, steady: 1.0, shift: 0.0, tilt: 0.0, trunk: TRUNK, loose: 1.0, kinds: List::empty(), calm: CALM, calmed: List::empty(), calmed_root: vec3(0.0, 0.0, 0.0), started: false, limp_seen: false };
 }

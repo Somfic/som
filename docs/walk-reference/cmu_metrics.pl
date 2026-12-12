@@ -65,6 +65,13 @@ my $h0 = J($fa,'Hips'); my $h1 = J($fb,'Hips');
 my @hv = ($h1->[0]-$h0->[0], 0, $h1->[2]-$h0->[2]); my $hl = len(\@hv); my @heading = map { $_/$hl } @hv;
 my $up = [0,1,0]; my @right = ( $heading[1]*0-$heading[2]*1, $heading[2]*0-$heading[0]*0, $heading[0]*1-$heading[1]*0 ); # heading x up
 @right = ( $heading[1]*$up->[2]-$heading[2]*$up->[1], $heading[2]*$up->[0]-$heading[0]*$up->[2], $heading[0]*$up->[1]-$heading[1]*$up->[0] );
+if (($ARGV[3] // '') eq 'face') {
+  # Walking that is not the way the body faces (backwards, aside): the steps and angles are taken against the way it faces, from its hip line.
+  my @sum = (0,0,0); for my $f ($fa..$fb) { my $ac = sub3(J($f,'RightUpLeg'),J($f,'LeftUpLeg')); $sum[$_] += $ac->[$_] for 0..2 }
+  my @fw = ( $up->[1]*$sum[2]-$up->[2]*$sum[1], $up->[2]*$sum[0]-$up->[0]*$sum[2], $up->[0]*$sum[1]-$up->[1]*$sum[0] ); $fw[1] = 0; my $fl = len(\@fw);
+  @heading = map { $_/$fl } @fw;
+  @right = ( $heading[1]*$up->[2]-$heading[2]*$up->[1], $heading[2]*$up->[0]-$heading[0]*$up->[2], $heading[0]*$up->[1]-$heading[1]*$up->[0] );
+}
 my $seconds = ($fb-$fa)/$fps; my $speed = $hl/$seconds;
 sub along { dot($_[0], \@heading) } sub across { dot($_[0], \@right) }
 

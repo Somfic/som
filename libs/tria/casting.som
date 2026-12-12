@@ -171,6 +171,16 @@ fn recast(world: &mut ecs::World, gpu: &mut wgpu::Gpu, e: ecs::Entity, path: &st
     let by_part = if kilos > 0.0 { read.bone_points_by_mesh(0.3) } else { List::empty() }
     let made = scene::Character::of(gpu, read)?
     let said = "{made.triangles} triangles, {made.skeleton.count} joints"
+    // A figure that is walked (the player) gets its gait and its feet made again for the new skeleton, before anything is changed: a model with no legs to walk on is refused.
+    let walked = { let p = world.get<Player>(e); if p { true } else { false } }
+    let mut gait_made: Gait? = none
+    let mut feet_made: FootPlacement? = none
+    if walked {
+        gait_made = Gait::of(&made.skeleton, &joints, vec3(0.0, 0.0, 1.0))
+        feet_made = FootPlacement::of(&made.skeleton, &joints)
+        if !gait_made { fail "it has no legs to walk on that the gait could find" }
+        if !feet_made { fail "it has no legs to put on the ground that foot placement could find" }
+    }
     // What hung from the old figure goes with it.
     for child in world.children(e) { world.despawn(child) }
     let sims = world.with<Simulation>()
@@ -178,17 +188,35 @@ fn recast(world: &mut ecs::World, gpu: &mut wgpu::Gpu, e: ecs::Entity, path: &st
         let sim_entity = sims.get(0) else fail "no simulation to put the ragdoll in"
         let mut made_ragdoll = Ragdoll::new()
         made_ragdoll.kilos = kilos
+        // The player's ragdoll is held up by its muscles from the first frame: no reflexes, no balance of its own (the gait's).
+        if walked {
+            made_ragdoll.reflexes = false
+            made_ragdoll.balance = false
+        }
         {
             let sim = world.get_mut<Simulation>(*sim_entity) else fail "no simulation to put the ragdoll in"
             sim.remove_doll(e)
             if !sim.add_doll(e, &made.skeleton, Transform::at(at.position), &points, &made_ragdoll.build(), &joints) { fail "no ragdoll could be made of it" }
             sim.set_parts(e, by_part)
+            if walked {
+                sim.set_role(e, physics::Role::Free)
+                sim.set_overlay(e, true)
+            }
             let clip = made.clips.get(0)
             if clip { sim.add_animation(e, clip.copy(), 0.9) }
         }
         world.add(e, made_ragdoll)
     }
+    let height = made.extent_high.y - made.extent_low.y
     world.add(e, Actor::of(made))
+    if walked {
+        if gait_made { world.add(e, gait_made) }
+        if feet_made { world.add(e, feet_made) }
+        let ph = world.get_mut<Physical>(e)
+        if ph { ph.reset() }
+        let pl = world.get_mut<Player>(e)
+        if pl { if height > 0.5 { pl.pivot_height = height * 0.9 } }
+    }
     // An interaction it is a part of makes its animation fit the new skeleton.
     let parent = world.parent_of(e)
     if parent {
