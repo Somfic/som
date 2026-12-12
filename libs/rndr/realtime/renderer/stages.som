@@ -150,14 +150,14 @@ mod fn post_stage(gpu: &mut wgpu::Gpu) -> pipeline::Stage<realtime::Frame> {
     let mut stage: pipeline::Stage<realtime::Frame> = pipeline::Stage::new("post")
     let mut antialiasing: pipeline::Slot<realtime::Frame> = pipeline::Slot::new("antialiasing")
     gpu.set_owner(string::from("pass: TemporalAntialias"))
-    antialiasing.add(postprocess::TemporalAntialias::new(gpu))
+    antialiasing.add(post::TemporalAntialias::new(gpu))
     gpu.set_owner(string::from("pass: NoAntialias"))
-    antialiasing.add(postprocess::NoAntialias::new())
+    antialiasing.add(post::NoAntialias::new())
     gpu.set_owner(string::from("pass: FxaaAntialias"))
-    antialiasing.add(postprocess::FxaaAntialias::new())
+    antialiasing.add(post::FxaaAntialias::new())
     stage.add(antialiasing)
     gpu.set_owner(string::from("pass: Expose"))
-    stage.add(postprocess::Expose::new(gpu))
+    stage.add(post::Expose::new(gpu))
     stage
 }
 

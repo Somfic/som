@@ -27,4 +27,6 @@
 //! }
 //! ```
 //!
-//! One file for each effect: `exposure.som`, `antialias.som` and `tonemap.som`.
+//! One file for each effect: `exposure.som`, `antialias.som` and `tonemap.som`. `passes.som` has the passes of it that any renderer puts in its pipeline (`Expose`, and the antialiasing: `NoAntialias`,
+//! `TemporalAntialias`, `FxaaAntialias`), written against `Target`, which a renderer's frame implements to say where its pictures are and what its settings pick (`realtime::Frame` does it in `shared.som`). An effect
+//! that needs nothing of how the picture was made, as FXAA or a bloom doesn't, is one of these, written once and in every renderer's pipeline.
