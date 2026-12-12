@@ -90,7 +90,11 @@ fn main() {
     world.add(player, Transform::at(start))
     world.add(player, Actor::of(robot))
     if feet { world.add(player, feet) }
-    world.add(player, Player::new(body))
+    let mut who = Player::new(body)
+    // What the demo's own player does: its run cycle travels 3.2 metres a second, and these are its clips.
+    who.walk_speed = 3.2
+    who.clips = Clips { idle: string::from("Idle-cycle"), run: string::from("running_nogun-cycle"), rising: string::from("jump_2_upwards-cycle"), falling: string::from("jump_4_falling-cycle") }
+    world.add(player, who)
     // The camera the player's behaviour places each frame.
     let camera = world.spawn()
     world.add(camera, ecs::Name::of("Camera"))

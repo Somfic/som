@@ -173,3 +173,22 @@ impl ecs::Inspect for Gait {
         v.label("phase", "{self.phase}", &plain)
     }
 }
+
+/// Run on a figure after its animation is sampled and before its feet are placed on the ground (`FootPlacement`, added after it): how fast it goes and whether it is on the ground are its `Player`'s. A figure something else
+/// poses (`Actor::driven`) is left to it.
+impl Behaviour for Gait {
+    fn late_update(&mut self, me: ecs::Entity, world: &mut ecs::World, cx: &mut Context) {
+        let mut speed: f32 = 0.0
+        let mut on_floor = true
+        let player = world.get<Player>(me)
+        if player {
+            speed = player.speed
+            on_floor = player.body.on_floor
+        }
+        let mut actor = world.take<Actor>(me) else return
+        if !actor.driven {
+            self.place(&actor.character.skeleton, &mut actor.character.pose, speed, on_floor, cx.time.delta)
+        }
+        world.put(me, actor)
+    }
+}
