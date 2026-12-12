@@ -1741,7 +1741,8 @@ fn the_arms_swing_with_the_opposite_leg_and_the_feet_are_tucked_in_the_air_and_c
         let r = at_joint(&rig, &pose, string::from("fore.R")).z
         range = range.max((l - first).abs())
         // One goes forward as the other goes back.
-        assert((l + r - rest_sum).abs() < 0.05, "against each other: {l} {r}")
+        // (The pelvis turns and drops by a person's amount, which carries the elbows a little as well.)
+        assert((l + r - rest_sum).abs() < 0.12, "against each other: {l} {r}")
         // The left arm is forward of the right as the right foot is forward of the left.
         let feet = at_joint(&rig, &pose, string::from("foot.R")).z - at_joint(&rig, &pose, string::from("foot.L")).z
         // Where the feet are furthest apart: the arms are a little behind the legs, as a swing that is the sum of what the legs ask is.

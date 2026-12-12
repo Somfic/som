@@ -20,11 +20,15 @@ struct Setup {
     strength: f32,
     arms: f32,
     hands: f32,
+    lift_k: f32,
+    yaw_k: f32,
+    twist_k: f32,
+    sway_k: f32,
 }
 
 impl Setup {
     /// A walk on the flat, as the level has it.
-    fn flat() -> Setup = Setup { stairs: false, physical: 0.5, centre: 0.0, load: 0.0, speed: 1.8, frames: 400, ragdoll: true, legs: true, weight: 1.0, strength: 1.0, arms: 0.4, hands: 0.1 };
+    fn flat() -> Setup = Setup { stairs: false, physical: 0.5, centre: 0.0, load: 0.0, speed: 1.8, frames: 400, ragdoll: true, legs: true, weight: 1.0, strength: 1.0, arms: 0.4, hands: 0.1, lift_k: 1.0, yaw_k: 1.0, twist_k: 1.0, sway_k: 1.0 };
 }
 
 /// A figure walking in its world, ready to be stepped by frames.
@@ -115,6 +119,10 @@ fn lab(setup: &Setup) -> Lab? {
     walking.yaw = 0.0
     world.add(who, walking)
     let mut gait_made = gait
+    gait_made.lift = gait_made.lift * setup.lift_k
+    gait_made.yaw = gait_made.yaw * setup.yaw_k
+    gait_made.twist = gait_made.twist * setup.twist_k
+    gait_made.sway = gait_made.sway * setup.sway_k
     if setup.load > 0.0 { gait_made.carry(true, setup.load) }
     world.add(who, gait_made)
     world.add(who, feet)
@@ -713,6 +721,7 @@ fn main() {
     else if what == "arms" { lab_arms() }
     else if what == "start" { lab_start() }
     else if what == "posture" { lab_posture() }
+    else if what == "tune" { lab_tune() }
     else if what == "trace" { lab_head_trace(physical_of(&args)) }
     else { io::println("walk, sweep, leg, head or trace") }
 }
@@ -946,4 +955,21 @@ fn dante_does_not_lean_into_his_walk_like_a_man_in_a_snowstorm() {
     }
     // The pelvis pitched forward 6 degrees under a trunk that rode it (8 degrees of lean at the level's speed); a person's trunk leans a few degrees at the most.
     assert(sum / n < 4.5, "the trunk leans forward, on average, by degrees: {sum / n}")
+}
+
+/// What a few of the gait's numbers do to the measures that are off against people (1.3 m/s, docs/walk-reference: knee swing 69 to 81, hip flexion 31 to 40, pelvis turn 8 to 15, pelvis tilt 11 to 15, shoulders 8 to 15, rise 0.033 to 0.046, pelvis sideways 0.044 to 0.096, arm swing 21 to 36): a row for each setting, as multiples of what the gait has.
+fn lab_tune() {
+    let mut text = string::from("")
+    for (lift, yaw, twist, sway) in [(3.0, 2.5, 1.0, 1.0), (3.5, 2.5, 1.0, 1.0)] {
+        let mut setup = Setup::flat()
+        setup.speed = 1.3
+        setup.frames = 700
+        setup.lift_k = lift
+        setup.yaw_k = yaw
+        setup.twist_k = twist
+        setup.sway_k = sway
+        let c = cycle(&setup) else return
+        text = "{text}\nlift x{lift}, yaw x{yaw}, twist x{twist}, sway x{sway}: knee {c.knee_swing} hip {c.hip_flex}/{c.hip_ext} pelvis turn {c.pelvis_turn} tilt {c.pelvis_tilt} shoulders {c.chest_turn} rise {c.rise} sideways {c.sway} arm {c.arm}"
+    }
+    io::println("tune:{text}")
 }

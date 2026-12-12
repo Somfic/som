@@ -16,7 +16,7 @@
 /// How far a foot bows outward at the middle of its step, so that it clears the other, metres.
 @const BOW: f32 = 0.03
 /// Where in a step the foot is highest: the arc is bent so that it peaks early and comes down long before it lands, as a person's foot does (a power of how far through the step it is, below 1).
-@const ARC_EARLY: f32 = 0.6
+@const ARC_EARLY: f32 = 0.5
 
 /// What share of a person's weight a whole leg is, a whole arm, and all the rest (the trunk, the head and the pelvis): Dempster's, in Winter's tables (thigh .100, shank .0465, foot .0145; upper arm .028, forearm .016, hand .006; trunk .497, head .081).
 @const LEG_SHARE: f32 = 0.161
@@ -29,6 +29,8 @@
 /// How fast the pelvis and the trunk go to where the balance has them, as `1 - e^(-ease * seconds)` of the way each frame, how far the pelvis goes sideways at most, in metres, how far the trunk leans at most, in radians, and how tall the trunk is, in metres.
 @const BALANCE_EASE: f32 = 12.0
 @const MOST_SWAY: f32 = 0.06
+/// How fast the pelvis's drop follows the leg that is in a step, a second.
+@const ROLL_EASE: f32 = 12.0
 @const MOST_LEAN: f32 = 0.15
 @const TRUNK_HEIGHT: f32 = 0.6
 /// How much of the sway's shift the trunk leans back against, as a share of what would put the head back over the pelvis: a head goes about as far sideways as the pelvis does, and not more.
@@ -70,6 +72,9 @@ pub struct Gait {
     pub yaw: f32,
     pub twist: f32,
     pub sway: f32,
+    /// How far the pelvis drops on the side of the leg that is in a step, radians (a person's hip line tilts 11 to 15 degrees over a stride, which is this and what the rest of the body adds), and how far it has now (eased); the trunk turns back against it, upright.
+    pub roll: f32,
+    rolled: f32,
     /// How much of the arms' swing, the chest's and head's turning back, the pelvis's sway and the trunk's lean is worked out here, 0 to 1: the rest is left to the ragdoll over this, whose own weights and joints find it (`Physical::physical`).
     pub balance: f32,
     /// How fast the figure goes at a full walk, in metres a second: slower, the steps are shorter.
@@ -200,7 +205,7 @@ impl Gait {
         let mut coms: List<Vec3> = List::empty()
         for foot in &feet { coms.push(foot.hip_at + (foot.rest - foot.hip_at) * 0.5) }
         let footsteps = Footsteps::of(feet, ahead)
-        Gait { footsteps, swings, pelvis, base: hung, front: ahead, right, stride: length * 1.4, duty: 0.62, lift: length * 0.07, bob: 0.03, lean: 0.07, kilos: 70.0, cancel: 0.45, yaw: 0.06, twist: 0.6, sway: 1.0, balance: 1.0, full_speed: 1.4, tuck: length * 0.2, width: -0.06, ease: 10.0, moving: 0.0, air: 0.0, sink: 0.0, loads: [0.0, 0.0], counter: 0.0, shift: 0.0, tilt: 0.0, axis, spine, head, coms, seen: false }
+        Gait { footsteps, swings, pelvis, base: hung, front: ahead, right, stride: length * 1.4, duty: 0.62, lift: length * 0.14, bob: 0.03, lean: 0.07, kilos: 70.0, cancel: 0.45, yaw: 0.15, twist: 0.6, sway: 1.0, roll: 0.12, rolled: 0.0, balance: 1.0, full_speed: 1.4, tuck: length * 0.2, width: -0.06, ease: 10.0, moving: 0.0, air: 0.0, sink: 0.0, loads: [0.0, 0.0], counter: 0.0, shift: 0.0, tilt: 0.0, axis, spine, head, coms, seen: false }
     }
 
     /// Where leg `i`'s knee is to be bent toward, in the model, the leg going from `hip` to `ankle`: out in front of the middle of it, the way the foot points, as a knee goes (an ankle does not turn much against the shin).
@@ -333,6 +338,9 @@ impl Gait {
             let ahead = along.get(i) else continue
             forward_right += foot.side * *ahead
         }
+        let mut swing_side: f32 = 0.0
+        for foot in &self.footsteps.feet { if foot.swinging { swing_side += foot.side } }
+        self.rolled += (self.roll * swing_side.clamp(-1.0, 1.0) * walking - self.rolled) * (1.0 - (-ROLL_EASE * dt).exp())
         let psi = self.yaw * (forward_right / (2.0 * half)).clamp(-1.0, 1.0) * walking
         // Walking is done with the knees bent: how far the hips are down when the feet are furthest apart, less how far they rise and fall, is the least they go down.
         let mut crouch: f32 = 0.0
@@ -358,13 +366,13 @@ impl Gait {
         let wanted = (need * (1.0 - self.air)).max(crouch).min(most)
         self.sink += (wanted - self.sink) * (1.0 - (-SINK_EASE * dt).exp())
         ik::move_joint(skeleton, pose, self.pelvis, vec3(0.0, -self.sink, 0.0) + self.right * self.shift)
-        ik::turn_joint(skeleton, pose, self.pelvis, Quat::from_axis_angle(self.right, -self.lean * walking) * Quat::from_axis_angle(up, psi))
+        ik::turn_joint(skeleton, pose, self.pelvis, Quat::from_axis_angle(self.right, -self.lean * walking) * Quat::from_axis_angle(up, psi) * Quat::from_axis_angle(front, self.rolled))
         // The chest turns back against the pelvis, the head back against the chest, and the trunk leans against what would put the weight off the feet.
         let spine_joints = self.spine.len
         for k in 0..spine_joints {
             let joint = self.spine.get(k) else continue
             let mut turn = Quat::from_axis_angle(up, -(1.0 + self.twist) * psi * self.balance / spine_joints as f32)
-            if k == 0 { turn = Quat::from_axis_angle(front, self.tilt) * turn }
+            if k == 0 { turn = Quat::from_axis_angle(front, self.tilt - self.rolled) * turn }
             ik::turn_joint(skeleton, pose, *joint, turn)
         }
         let heading = self.head
@@ -418,6 +426,7 @@ impl ecs::Inspect for Gait {
         v.float("yaw", &mut self.yaw, &plain)
         v.float("twist", &mut self.twist, &plain)
         v.float("sway", &mut self.sway, &plain)
+        v.float("roll", &mut self.roll, &plain)
         v.label("steps", "{self.footsteps.taken}", &plain)
         v.label("step length", "{self.footsteps.half * 2.0}", &plain)
     }
