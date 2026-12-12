@@ -164,6 +164,7 @@ impl Surface {
             scatter_strength: base.scatter_strength,
             scatter_color: linear(base.scatter_color.r * scatter.r, base.scatter_color.g * scatter.g, base.scatter_color.b * scatter.b),
             scatter_anisotropy: base.scatter_anisotropy,
+            scatter_tail: base.scatter_tail,
             diffuse_transmission: base.diffuse_transmission * .diffuse_transmission_amount(),
             diffuse_transmission_color: base.diffuse_transmission_color,
         }
@@ -370,6 +371,9 @@ pub struct SkinnedDraw {
     pub palette: gpu::Buffer<Mat4>,
     /// 1 to blend the joints that hold a corner as dual quaternions (`blend_dual`), 0 to add their matrices.
     pub dual: u32,
+    /// Where this character's materials start among the frame's (`Frame::materials`, the model's first): its mesh's part is this and its own place among them, so that what scatters or lets light through
+    /// is what the lights read for it, as for a part of the model.
+    pub part_base: u32,
 }
 
 /// `anim::blend_dual`: the joints that hold a corner blended as dual quaternions.
@@ -410,7 +414,7 @@ pub fn project_skinned(c: scene::SkinnedCorner, d: &SkinnedDraw) -> gpu::Vertex<
     let t = unpack_normal(c.tangent)
     let normal = (m * vec4(n.x, n.y, n.z, 0.0)).xyz.normalized
     let tangent = (m * vec4(t.x, t.y, t.z, 0.0)).xyz.normalized
-    projected(d.draw.view, position, before, normal, tangent, c.uv, c.uv1, c.part, c.triangle, c.color)
+    projected(d.draw.view, position, before, normal, tangent, c.uv, c.uv1, c.part + d.part_base, c.triangle, c.color)
 }
 
 /// What a skinned character's pixel is: the same as any surface's.
@@ -636,9 +640,11 @@ impl Rasteriser {
 
     /// Draws each of `characters` into `image`, as `camera` sees it, after what `draw` or `draw_prepassed` drew: with the model's depths to hide behind. Each mesh of a
     /// character is moved by its palette (`Character::advance` wrote it) and put where the character is.
-    pub fn draw_characters(&mut self, gpu: &mut wgpu::Gpu, characters: &List<*scene::Character>, image: &mut gpu::Image<Surface>, camera: gpu::Camera, jitter: Vec2) {
+    pub fn draw_characters(&mut self, gpu: &mut wgpu::Gpu, characters: &List<*scene::Character>, bases: &List<u32>, image: &mut gpu::Image<Surface>, camera: gpu::Camera, jitter: Vec2) {
         let view = Rasteriser::view_of(image, camera, jitter)
-        for pointer in characters {
+        for which in 0..characters.len {
+            let pointer = *(characters.get(which) else continue)
+            let base = *(bases.get(which) else continue)
             let character = pointer.at(0)
             let instance = character.matrix()
             let before_instance = character.before_matrix()
@@ -646,7 +652,7 @@ impl Rasteriser {
                 if !character.shows(i) { continue }
                 let mesh = character.meshes.get(i) else continue
                 let skin = character.skins.get(i) else continue
-                self.skinned.draw_to(gpu, image, mesh, SkinnedDraw { draw: Draw::of(skin, view), instance, before_instance, joints: character.skeleton.count as u32, palette: gpu::Buffer { id: character.palette.id, len: character.palette.len }, dual: if character.dual { 1 } else { 0 } })
+                self.skinned.draw_to(gpu, image, mesh, SkinnedDraw { draw: Draw::of(skin, view), instance, before_instance, joints: character.skeleton.count as u32, palette: gpu::Buffer { id: character.palette.id, len: character.palette.len }, dual: if character.dual { 1 } else { 0 }, part_base: base + i as u32 })
             }
         }
     }

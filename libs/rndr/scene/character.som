@@ -33,6 +33,8 @@ pub struct Character {
     pub clips: List<anim::Clip>,
     pub meshes: List<wgpu::Mesh<SkinnedCorner>>,
     pub skins: List<Skin>,
+    /// What each of its drawn meshes is made of, for the lights (`pbr::Params`: how it scatters, how it lets light through): a material of the real-time renderer's own for each, put with the model's in `Frame::materials`.
+    pub materials: List<Material>,
     /// Which of its meshes aren't drawn, and how many of them are its own skin, from its file, before what it wears.
     hidden: List<bool>,
     own: usize,
@@ -103,12 +105,17 @@ impl Character {
     /// skeleton is more than `MOST_JOINTS` joints, or no mesh it moves has a triangle.
     pub fn of(gpu: &mut wgpu::Gpu, read: model::Model) -> Character! {
         let mut skins: List<Skin> = List::empty()
-        for look in &looks_of(gpu, &read) { skins.push(look.skin) }
+        let mut hits: List<Material> = List::empty()
+        for look in &looks_of(gpu, &read) {
+            skins.push(look.skin)
+            hits.push(look.hit)
+        }
         let skeleton = read.skeleton else fail "it has no skeleton"
         if skeleton.count > MOST_JOINTS { fail "the skeleton has {skeleton.count} joints, and a corner names a joint in 16 bits" }
         let plain = skins.len - 1
         let mut made: List<wgpu::Mesh<SkinnedCorner>> = List::empty()
         let mut drawn: List<Skin> = List::empty()
+        let mut made_of: List<Material> = List::empty()
         let mut names: List<string> = List::empty()
         let mut triangles = 0
         let mut extent_low = vec3(1000000.0, 1000000.0, 1000000.0)
@@ -116,6 +123,7 @@ impl Character {
         for mesh in read.meshes {
             if !mesh.skinned { continue }
             let skin = *(skins.get(mesh.material else plain) else continue)
+            let hit = *(hits.get(mesh.material else plain) else continue)
             for p in &mesh.positions {
                 extent_low = vec3(extent_low.x.min(p.x), extent_low.y.min(p.y), extent_low.z.min(p.z))
                 extent_high = vec3(extent_high.x.max(p.x), extent_high.y.max(p.y), extent_high.z.max(p.z))
@@ -133,6 +141,7 @@ impl Character {
             if indices.len > 0 {
                 made.push(gpu.mesh(corners.as_slice(), indices.as_slice()))
                 drawn.push(skin)
+                made_of.push(hit)
                 names.push(label)
             }
         }
@@ -143,7 +152,7 @@ impl Character {
         let mut both: List<Mat4> = List::with_capacity(first.len * PALETTE_POSES)
         for _ in 0..PALETTE_POSES { for m in &first { both.push(m) } }
         let palette = gpu.upload(both.as_slice())
-        Character { skeleton, dual: true, clips: read.clips, hidden: all_shown(made.len), own: made.len, names, meshes: made, skins: drawn, place: Transform::identity(), palette, clip: 0, time: 0.0, looped: true, pose, before: first, triangles, extent_low, extent_high, last_place: Transform::identity(), before_place: Transform::identity(), advanced: 0 }
+        Character { skeleton, dual: true, clips: read.clips, hidden: all_shown(made.len), own: made.len, names, meshes: made, skins: drawn, materials: made_of, place: Transform::identity(), palette, clip: 0, time: 0.0, looped: true, pose, before: first, triangles, extent_low, extent_high, last_place: Transform::identity(), before_place: Transform::identity(), advanced: 0 }
     }
 
     /// Puts on one more mesh held by the skeleton, drawn matte in `tint`: a garment. Its vertices are at `positions` in the space of the character's own mesh, face `normals`, are held by `joints` (counted as the
@@ -157,6 +166,7 @@ impl Character {
         self.triangles += order.len / 3
         self.meshes.push(gpu.mesh(corners.as_slice(), order.as_slice()))
         self.skins.push(skin)
+        self.materials.push(Material::matte(linear(1.0, 1.0, 1.0)))
         self.hidden.push(false)
         self.meshes.len - 1
     }
@@ -182,6 +192,7 @@ impl Character {
         let (mesh, buffer) = gpu.moving_mesh(corners.as_slice(), order.as_slice())
         self.meshes.push(mesh)
         self.skins.push(skin)
+        self.materials.push(Material::matte(linear(1.0, 1.0, 1.0)))
         self.hidden.push(false)
         MovingMesh { at: self.meshes.len - 1, corners: buffer, vertex_of: gpu.upload(vertex_of.as_slice()) }
     }

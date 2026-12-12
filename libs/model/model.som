@@ -108,6 +108,24 @@ pub struct Model {
     pub clips: List<anim::Clip>,
 }
 
+/// What a material of human skin is made of, as the real-time renderer scatters light in it (`realtime::Subsurface`, `pbr::Params::scattering`): the colour the light scatters to, how far it goes before it scatters
+/// in each colour (red goes furthest: that is why skin's shadows are warm), how much of the matte light scatters and how much of that goes by a second, wider profile (skin has a near and a far part), and how thick its
+/// thin parts are (an ear), which lets light through. In metres.
+@Copy
+pub struct Skin {
+    pub colour: Vec3,
+    pub distance: Vec3,
+    pub strength: f32,
+    pub tail: f32,
+    pub thickness: f32,
+}
+
+impl Skin {
+    /// Light human skin: the distances of the Jensen et al. measurements (a few millimetres, red three and a half times as far as blue) widened for the way the layers of skin add up, a profile that is a fifth wider,
+    /// most of the matte light scattered, and an ear's thickness.
+    pub fn human() -> Skin = Skin { colour: vec3(0.9, 0.7, 0.6), distance: vec3(0.008, 0.0032, 0.002), strength: 0.85, tail: 0.2, thickness: 0.012 };
+}
+
 impl Model {
     /// The model in the file at `path`, by how its name ends: `.glb` and `.gltf` a glTF, `.xps` and `.mesh` an XNALara model,
     /// anything else an OBJ.
@@ -217,6 +235,27 @@ impl Model {
         let mut materials: List<Material> = List::with_capacity(doc.materials.len)
         for m in doc.materials { materials.push(Material { pbr: m, mask: none, bumps: none }) }
         Model { meshes, materials, pictures, lamps, skeleton, clips }
+    }
+
+    /// Makes the materials of the meshes whose name has `mesh` in it that scatter light as `skin` says (`Skin`): their `KHR_materials_scatter` and `KHR_materials_volume` set to it, which the real-time renderer's subsurface scattering
+    /// goes by. How many materials it made.
+    pub fn give_skin(&mut self, mesh: &string, skin: &Skin) -> i32 {
+        let mut which: List<usize> = List::empty()
+        for m in &self.meshes {
+            if !m.name.contains(mesh) { continue }
+            let index = m.material else continue
+            which.push(index)
+        }
+        let mean = (skin.distance.x + skin.distance.y + skin.distance.z) / 3.0
+        let mut made = 0
+        for i in which {
+            let material = self.materials.get_mut(i) else continue
+            material.pbr.scatter = gltf::Scatter { multiscatter_color_factor: skin.colour, multiscatter_color_texture: none, scatter_anisotropy: 0.0, scatter_strength_factor: skin.strength, tail: skin.tail }
+            // Each colour keeps `exp(-mean / distance)` of its light over the mean distance, which is a mean free path of `distance`.
+            material.pbr.volume = gltf::Volume { thickness_factor: skin.thickness, thickness_texture: none, attenuation_distance: mean, attenuation_color: vec3((-mean / skin.distance.x).exp(), (-mean / skin.distance.y).exp(), (-mean / skin.distance.z).exp()) }
+            made += 1
+        }
+        made
     }
 
     /// The OBJ file at `path`, a mesh for each of its parts, and the materials of its `mtllib`, found beside it, their pictures

@@ -491,6 +491,8 @@ pub struct Scatter {
     pub scatter_anisotropy: f32,
     /// How much of the light scatters. Default 1.
     pub scatter_strength_factor: f32,
+    /// How much of what scatters goes by a second, wider profile (`pbr::Params::scatter_tail`): the real-time renderer's own, which a file doesn't say; 0.
+    pub tail: f32,
 }
 
 /// From `KHR_materials_diffuse_transmission`: a share of the light a surface doesn't reflect that it sends through diffusely, out of the other side, as a leaf or a rind does.
@@ -1750,6 +1752,7 @@ fn read_scatter(v: &json::Value, what: &string) -> Scatter! {
         multiscatter_color_texture: read_texture_member(v, "multiscatterColorTexture", what)?,
         scatter_anisotropy: f32_of(v, "scatterAnisotropy", 0.0, what)?,
         scatter_strength_factor: f32_of(v, "scatterStrengthFactor", 1.0, what)?,
+        tail: 0.0,
     }
 }
 

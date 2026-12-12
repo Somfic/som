@@ -219,7 +219,8 @@ fn main() {
     if view == none {
         let found = beside("dante/xps.xps")
         if found {
-            let read = model::Model::load(found) else e => { println("couldn't load the player: {e}"); return }
+            let mut read = model::Model::load(found) else e => { println("couldn't load the player: {e}"); return }
+            give_skin(&mut read)
             let legs = human::Joints::of_skeleton(&read.skeleton, human::Joints::xps())
             // What his ragdoll is made of, taken from the model before it becomes the figure.
             let points = bone_points_of(&read)
@@ -254,6 +255,17 @@ fn main() {
             walking.walk_speed = 1.8
             // He is two metres tall: the camera turns about his head.
             walking.pivot_height = 1.8
+            // `SOM_ARM=70` (centimetres) brings the camera that close to the pivot and `SOM_PIVOT=185` puts the pivot at that height: for a picture of his face.
+            let arm_text: string? = io::get_env("SOM_ARM")
+            if arm_text {
+                let n: i32? = i32::parse(arm_text)
+                if n { walking.arm = n as f32 / 100.0 }
+            }
+            let pivot_text: string? = io::get_env("SOM_PIVOT")
+            if pivot_text {
+                let n: i32? = i32::parse(pivot_text)
+                if n { walking.pivot_height = n as f32 / 100.0 }
+            }
             // The camera starts in front of him, looking back at his face (he starts facing +x).
             walking.yaw = 3.1415927
             world.add(player, walking)

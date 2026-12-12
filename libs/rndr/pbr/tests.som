@@ -532,7 +532,7 @@ fn a_glass_that_scatters_is_a_solid_if_it_has_a_thickness_and_then_looks_matte()
     let looks = glass.diffused()
     assert(looks.transmission == 0.0, "nothing goes through as glass does")
     assert(looks.albedo.r < glass.albedo.r && looks.albedo.b < glass.albedo.b, "its colour is what scatters out of it")
-    assert(skin().diffused().transmission == 0.0 && near(skin().diffused().albedo.g, skin().albedo.g * 0.5, 0.001), "a solid that was matte keeps its colour times the scatter's")
+    assert(skin().diffused().transmission == 0.0 && near(skin().diffused().albedo.g, skin().albedo.g, 0.001), "a solid that was matte keeps its colour, which the scattering only blurs")
 }
 
 @test
@@ -556,4 +556,16 @@ fn a_diffuse_transmission_lets_light_through_the_back_and_not_the_front() {
 fn the_shape_of_a_diffusion_profile_follows_the_colour_it_adds_up_to() {
     assert(profile_shape(0.8) < profile_shape(0.2) && profile_shape(0.99) < profile_shape(0.8), "the shape falls as the colour does from 0.2 up: {profile_shape(0.2)}, {profile_shape(0.8)}, {profile_shape(0.99)}")
     assert(near(profile_shape(0.8), 1.05, 0.001), "Burley's s at 0.8 is 1.05: {profile_shape(0.8)}")
+}
+
+@test
+fn a_tail_is_how_much_of_what_scatters_goes_by_the_wider_profile_and_never_all_of_it() {
+    let mut p = skin()
+    assert(p.scattering().tail == 0.0, "none to start with")
+    p.scatter_tail = 0.3
+    assert(near(p.scattering().tail, 0.3, 0.001), "a share of 0.3: {p.scattering().tail}")
+    p.scatter_tail = 4.0
+    assert(p.scattering().tail < 1.0, "never all of it: {p.scattering().tail}")
+    let plain = Params::plain(linear(0.8, 0.6, 0.5), 0.0, 0.5)
+    assert(plain.scattering().tail == 0.0, "nothing that doesn't scatter has one")
 }

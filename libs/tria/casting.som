@@ -139,10 +139,16 @@ impl ecs::Inspect for Casting {
     }
 }
 
+/// Gives the skin of a figure by the names its meshes have the material of human skin (`model::Skin::human`): Dante's head and his bare upper body, which is his neck, chest and arms. Others are left as they are.
+pub fn give_skin(read: &mut model::Model) {
+    for name in ["t_dante_head_d", "t_dante_naked_upperbody_d"] { read.give_skin(&string::from(name), &model::Skin::human()) }
+}
+
 /// Makes the figure `e` the model at `path`: its skin, its ragdoll (of the weight it had, none if it had none) and its place are made again, and what hung from it (a shirt) goes. An interaction it is a part of is told, to
 /// retarget its animation again for the new skeleton. Fails, and leaves the figure what it was, if the model can't be read or has no skeleton.
 fn recast(world: &mut ecs::World, gpu: &mut wgpu::Gpu, e: ecs::Entity, path: &string) -> string! {
-    let read = model::Model::load(Share::share(path))?
+    let mut read = model::Model::load(Share::share(path))?
+    give_skin(&mut read)
     let xps = path.ends_with(&".xps") || path.ends_with(&".mesh")
     let mut joints = if xps { human::Joints::xps() } else { human::Joints::base_mesh() }
     joints = human::Joints::of_skeleton(&read.skeleton, joints)

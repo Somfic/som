@@ -476,7 +476,7 @@ impl Skin {
 
 impl Material {
     /// Matte, and of the colour `albedo`.
-    fn matte(albedo: Color<ColorSpace::Linear>) -> Material {
+    mod fn matte(albedo: Color<ColorSpace::Linear>) -> Material {
         Material { params: pbr::Params::plain(albedo, 0.0, 1.0), emissive: linear(0.0, 0.0, 0.0), coverage: 1.0, layer: 0, first: 0 }
     }
 }
@@ -1135,6 +1135,7 @@ mod fn looks_of(gpu: &mut wgpu::Gpu, read: &model::Model) -> List<Look> {
             params.scatter_strength = scatter.scatter_strength_factor
             params.scatter_color = linear(scatter.multiscatter_color_factor.x, scatter.multiscatter_color_factor.y, scatter.multiscatter_color_factor.z)
             params.scatter_anisotropy = scatter.scatter_anisotropy
+            params.scatter_tail = scatter.tail
             skin.layers.scatter_colour = layer_texture(gpu, read, &mut kept, scatter.multiscatter_color_texture, white)
             skin.places.scatter_colour = layer_place(scatter.multiscatter_color_texture)
         }
