@@ -51,9 +51,22 @@ A toon picture is what a screen shows, so there is no exposure that follows how 
 ## Not done yet
 
 - **Anime's own things**: a face's shadow-threshold map, hair highlights (a ring), the eyes in layers. These are per pixel, so they are pictures a material has, not a kind; the kinds (above) are what is the same over a whole material.
-- **A kind by picture.** Dante's hair is in the head's mesh with his face, so they share a kind, and so a look; a map of which kind each pixel is would tell them apart.
+- **A kind by picture** is done (below): a material may have a map of which of up to four kinds each of its pixels is. Dante's hair did not need it in the end (it is cards of its own, `t_dante_DT_white_dm`, which are given `KIND_HAIR`), but lips, brows and irises that share a face's picture do.
 - **The style in the inspector.** `Style` is given to `passes` and the passes keep it. Settings belong in `Frame` (or in the toon frame) where the F1 screen can change them.
 - **Lines by an inverted hull** (a second draw of each mesh, scaled out along its normals, back faces only) for lines of a width that follows the surface; the screen-space lines are the cheap choice and have none.
 - **Bloom, a colour grade, a halftone or hatching**: in `post`, so any renderer has them.
 - **The film curve** is forced off by the shade pass, whatever the setting says; the setting should be the style's.
 - **Ambient light** is none: shade is a flat tint, and the sky's light on a surface isn't read. A sky-coloured shade would match the time of day.
+
+## A kind by picture
+
+A kind is a material's, but a material can say that some of its pixels are another kind: `Model::give_kind_map(mesh, picture, [a, b, c])` gives the materials of the meshes named a grey picture where its red is 0 for the material's own kind and 85, 170 and 255 for `a`, `b` and `c`. What the renderer is given (`scene::Material::kind`) is the four kinds a byte each (`Material::packed_kind`), and a pixel's pick is two bits (`Surface::variant`, `Surface::kind_of`).
+
+What it costs, which is nothing to the renderers that don't want it:
+
+- **No extra G-buffer**: the two bits are the top of the colour word, which its three tens of bits leave. A pixel's kind is then one shift of a word the shade pass has already read.
+- **The picture is only looked up when the frame asks** (`View::kinds`, from `GBuffer::kinds`, which only the toon renderer sets, in a stage of its own before the G-buffer pass), and only by a material that has a map (`Skin::kind_mapped`), so the real-time renderer's draws are the same as they were, and a toon material with no map costs a branch that every pixel of it takes the same way.
+- **One extra texture read per pixel of a mapped material**, one channel, the nearest (a kind is not blended), at the material's own picture size: a 1-channel or small picture is enough.
+- **The outline reads the kind of its neighbours from the G-buffer** the same way, not by fetching their materials again for each, so lines are as they were.
+
+The picture is a data picture, read as it is (no sRGB), and it must be a PNG with an alpha channel for the loader: `PNG32:`. Its places are the material's UVs, so draw it over the layout of the texture it is for. `SOM_KIND_MAP=file.png` in the level gives one to Dante's head, to try it.

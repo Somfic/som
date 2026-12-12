@@ -85,6 +85,15 @@ pub struct Material {
     /// What kind of thing it is (`KIND_SKIN` and the others; 0, `KIND_DEFAULT`, for what isn't said): for a renderer that draws kinds differently, as the toon renderer's looks do (`Model::give_kind`). The materials of skin are made `KIND_SKIN` by
     /// `give_skin`.
     pub kind: u32,
+    /// A picture of which kind each place of the surface is (`Model::give_kind_map`): its red is 0 for the material's own `kind` and 1 to 3 (as 0, 85, 170, 255) for the first to the third of `kind_variants`, which has them a byte each. For
+    /// what has a few kinds in one material (the lips and the brows and the iris of a face, which share its picture). None for a material of one kind.
+    pub kind_map: gltf::TextureRef?,
+    pub kind_variants: u32,
+}
+
+impl Material {
+    /// The four kinds a place of this material can be, a byte each, the material's own first: what the renderer is given, which a pixel picks from by what the map says there. The one kind four times for a material with no map.
+    pub fn packed_kind(&self) -> u32 = if self.kind_map { (self.kind & 255) | ((self.kind_variants & 16777215) << 8) } else { (self.kind & 255) * 16843009 };
 }
 
 /// The kinds of material, which a program says by mesh name (`Model::give_kind`) and a renderer can draw differently: what isn't said, skin, hair, cloth, metal, and eyes.
@@ -246,8 +255,28 @@ impl Model {
         let mut skeleton: anim::Skeleton? = none
         if rig { skeleton = rig.skeleton }
         let mut materials: List<Material> = List::with_capacity(doc.materials.len)
-        for m in doc.materials { materials.push(Material { pbr: m, mask: none, bumps: none, kind: KIND_DEFAULT }) }
+        for m in doc.materials { materials.push(Material { pbr: m, mask: none, bumps: none, kind: KIND_DEFAULT, kind_map: none, kind_variants: 0 }) }
         Model { meshes, materials, pictures, lamps, skeleton, clips }
+    }
+
+    /// Gives the materials of the meshes whose name has `mesh` in it a map of which kind each place is: the picture at `path` (a grey picture, 0 for the material's own kind and 85, 170 and 255 for `kinds`, the three that
+    /// can be put in it: nearest, so what is painted is what is looked up). How many materials it was given to; 0 if the picture can't be read.
+    pub fn give_kind_map(&mut self, mesh: &string, path: string, kinds: [u32; 3]) -> i32 {
+        let picture = picture_of(&mut self.pictures, &string::from(""), &path) else return 0
+        let mut which: List<usize> = List::empty()
+        for m in &self.meshes {
+            if !m.name.contains(mesh) { continue }
+            let index = m.material else continue
+            which.push(index)
+        }
+        let mut made = 0
+        for i in which {
+            let material = self.materials.get_mut(i) else continue
+            material.kind_map = gltf::TextureRef { index: picture, tex_coord: 0, transform: none }
+            material.kind_variants = (kinds[0] & 255) | ((kinds[1] & 255) << 8) | ((kinds[2] & 255) << 16)
+            made += 1
+        }
+        made
     }
 
     /// Makes the materials of the meshes whose name has `mesh` in it that kind of thing (`KIND_EYES`, `KIND_HAIR`, ...), which a renderer can draw differently. How many materials it made.
@@ -305,7 +334,7 @@ impl Model {
             pbr.metallic_factor = 0.0
             let colour = picture_of(&mut pictures, &beside, &m.diffuse_map)
             if colour { pbr.base_color_texture = gltf::TextureRef { index: colour, tex_coord: 0, transform: none } }
-            let mut material = Material { pbr, mask: none, bumps: none, kind: KIND_DEFAULT }
+            let mut material = Material { pbr, mask: none, bumps: none, kind: KIND_DEFAULT, kind_map: none, kind_variants: 0 }
             let mask = picture_of(&mut pictures, &beside, &m.mask_map)
             if mask { material.mask = gltf::TextureRef { index: mask, tex_coord: 0, transform: none } }
             let normal = picture_of(&mut pictures, &beside, &m.normal_map)
@@ -392,7 +421,7 @@ impl Model {
                 pbr.emissive_factor = vec3(1.0, 1.0, 1.0)
                 pbr.base_color_factor = vec4(0.0, 0.0, 0.0, 1.0)
             }
-            materials.push(Material { pbr, mask: none, bumps: none, kind: KIND_DEFAULT })
+            materials.push(Material { pbr, mask: none, bumps: none, kind: KIND_DEFAULT, kind_map: none, kind_variants: 0 })
             let mut layers = mesh.uvs
             let uvs = layers.remove(0) else List::empty()
             let uvs1 = layers.remove(0) else List::empty()

@@ -6,7 +6,7 @@ fn mesh_of(name: string, material: usize) -> Mesh {
 
 fn made_of(meshes: List<Mesh>, materials: usize) -> Model {
     let mut all: List<Material> = List::empty()
-    for _ in 0..materials { all.push(Material { pbr: gltf::Material::new(), mask: none, bumps: none, kind: KIND_DEFAULT }) }
+    for _ in 0..materials { all.push(Material { pbr: gltf::Material::new(), mask: none, bumps: none, kind: KIND_DEFAULT, kind_map: none, kind_variants: 0 }) }
     Model { meshes, materials: all, pictures: List::empty(), lamps: List::empty(), skeleton: none, clips: List::empty() }
 }
 
@@ -56,4 +56,27 @@ fn skin_is_the_kind_of_skin_and_a_kind_can_be_given_by_name() {
     let jacket = model.materials.get(2) else @fail("no jacket material")
     assert(head.kind == KIND_SKIN && eyes.kind == KIND_EYES && jacket.kind == KIND_DEFAULT, "each its kind: {head.kind}, {eyes.kind}, {jacket.kind}")
     assert((KIND_EYES as usize) < KINDS && (KIND_METAL as usize) < KINDS, "the kinds fit a renderer's table")
+}
+
+@test
+fn a_material_with_a_map_of_kinds_packs_its_own_kind_and_the_three_it_can_be_and_one_without_is_its_own_four_times() {
+    let mut meshes: List<Mesh> = List::empty()
+    meshes.push(mesh_of(string::from("head"), 0))
+    meshes.push(mesh_of(string::from("coat"), 1))
+    let mut model = made_of(meshes, 2)
+    model.give_kind(&string::from("head"), KIND_SKIN)
+    let head = model.materials.get(0) else @fail("no head")
+    let plain = head.packed_kind()
+    assert_eq(plain, (KIND_SKIN as u32) * 16843009, "the one kind four times, so any variant is it")
+    let jacket = model.materials.get(1) else @fail("no coat")
+    let coat = jacket.packed_kind()
+    assert_eq(coat, (KIND_DEFAULT as u32) * 16843009, "a material with no map is its own whichever way it is read")
+    let mapped = model.materials.get_mut(0) else @fail("no head")
+    mapped.kind_map = gltf::TextureRef { index: 0, tex_coord: 0, transform: none }
+    mapped.kind_variants = (KIND_HAIR as u32) | ((KIND_EYES as u32) << 8) | ((KIND_METAL as u32) << 16)
+    let packed = mapped.packed_kind()
+    assert_eq(packed & 255, KIND_SKIN as u32, "its own first")
+    assert_eq((packed >> 8) & 255, KIND_HAIR as u32, "then the first it can be")
+    assert_eq((packed >> 16) & 255, KIND_EYES as u32, "the second")
+    assert_eq(packed >> 24, KIND_METAL as u32, "and the third")
 }

@@ -144,6 +144,8 @@ impl ecs::Inspect for Casting {
 pub fn give_skin(read: &mut model::Model) {
     for name in ["t_dante_head_d", "t_dante_naked_upperbody_d"] { read.give_skin(&string::from(name), &model::Skin::human()) }
     for name in ["t_dante_caruncles_d", "t_dante_eye_demon_d"] { read.give_kind(&string::from(name), model::KIND_EYES) }
+    // His hair is cards of its own (`t_dante_DT_white_dm`, strands on transparency), so it has the kind of hair and a look of its own.
+    for name in ["t_dante_DT_white_dm"] { read.give_kind(&string::from(name), model::KIND_HAIR) }
     for name in ["t_dante_jacket_d", "t_dante_vest_d", "t_dante_lowerBody_d"] { read.give_kind(&string::from(name), model::KIND_CLOTH) }
 }
 

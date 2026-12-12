@@ -121,6 +121,7 @@ pub struct Places {
     pub anisotropy: Place,
     pub scatter_colour: Place,
     pub diffuse_transmission: Place,
+    pub kind_map: Place,
 }
 
 impl Copy for Places {}
@@ -148,6 +149,7 @@ impl Places {
             anisotropy: at,
             scatter_colour: at,
             diffuse_transmission: at,
+            kind_map: at,
         }
     }
 }
@@ -348,7 +350,8 @@ pub struct Material {
     /// `Model::triangle_uvs`.
     pub layer: u32,
     pub first: u32,
-    /// What kind of thing it is (`model::KIND_SKIN` and the others), which a renderer can draw differently.
+    /// What kind of thing it is (`model::KIND_SKIN` and the others), which a renderer can draw differently: four of them, a byte each (`model::Material::packed_kind`), the material's own first and then the ones a map of kinds picks
+    /// from (`gbuffer::Surface::kind_of` is the one a pixel has).
     pub kind: u32,
 }
 
@@ -393,6 +396,8 @@ pub struct Skin {
     pub aniso_strength: f32,
     pub aniso_rotation: f32,
     pub aniso_textured: f32,
+    /// 1 if the material has a map of which kind each place of it is (`layers.kind_map`), 0 if it hasn't.
+    pub kind_mapped: f32,
     pub places: Places,
 }
 
@@ -413,6 +418,7 @@ pub struct Layers {
     pub anisotropy: gpu::Texture,
     pub scatter_colour: gpu::Texture,
     pub diffuse_transmission: gpu::Texture,
+    pub kind_map: gpu::Texture,
 }
 
 impl Copy for Layers {}
@@ -467,10 +473,12 @@ impl Skin {
                 anisotropy: white,
                 scatter_colour: white,
                 diffuse_transmission: white,
+                kind_map: white,
             },
             aniso_strength: 0.0,
             aniso_rotation: 0.0,
             aniso_textured: 0.0,
+            kind_mapped: 0.0,
             places: Places::identity(),
         }
     }
@@ -1148,6 +1156,10 @@ mod fn looks_of(gpu: &mut wgpu::Gpu, read: &model::Model) -> List<Look> {
             skin.layers.diffuse_transmission = layer_texture(gpu, read, &mut kept, transmits.texture, white)
             skin.places.diffuse_transmission = layer_place(transmits.texture)
         }
+        // Which kind each place is, where the material has a map of it: a data picture, looked up as it is painted.
+        skin.layers.kind_map = layer_texture(gpu, read, &mut kept, made.kind_map, white)
+        skin.places.kind_map = layer_place(made.kind_map)
+        skin.kind_mapped = if made.kind_map { 1.0 } else { 0.0 }
         let stretched = material.anisotropy
         if stretched {
             params.anisotropy = stretched.strength
@@ -1177,7 +1189,7 @@ mod fn looks_of(gpu: &mut wgpu::Gpu, read: &model::Model) -> List<Look> {
         looks.push(Look {
             name: Share::share(&material.name),
             skin,
-            hit: Material { params, emissive, coverage, layer: 0, first: 0, kind: made.kind },
+            hit: Material { params, emissive, coverage, layer: 0, first: 0, kind: made.packed_kind() },
         })
     }
     looks.push(Look { name: string::from(""), skin: Skin::plain(white), hit: Material::matte(linear(1.0, 1.0, 1.0)) })

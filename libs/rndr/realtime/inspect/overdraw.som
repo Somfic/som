@@ -46,7 +46,7 @@ impl pipeline::Pass<realtime::Frame> for Overdraw {
             frame.inspect.overdraw = gpu.target(width, height, 1, true)
         }
         let model = frame.model.at(0)
-        let seen = gbuffer::View { camera: frame.camera, aspect: width as f32 / height as f32, jitter: surfaces::jitter_in_clip(frame.gbuffer.jitter, width as f32, height as f32) }
+        let seen = gbuffer::View { camera: frame.camera, aspect: width as f32 / height as f32, jitter: surfaces::jitter_in_clip(frame.gbuffer.jitter, width as f32, height as f32), kinds: 0.0 }
         let material = if frame.view == realtime::SHOW_OVERDRAW { &mut self.tested } else { &mut self.every }
         for i in 0..model.meshes.len {
             let mesh = model.meshes.get(i) else continue

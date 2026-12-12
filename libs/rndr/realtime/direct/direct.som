@@ -304,7 +304,7 @@ impl pipeline::Pass<realtime::Frame> for ForwardDirect {
         }
         let model = frame.model.at(0)
         let aspect = width as f32 / height as f32
-        let seen = gbuffer::View { camera: frame.camera, aspect, jitter: surfaces::jitter_in_clip(frame.gbuffer.jitter, width as f32, height as f32) }
+        let seen = gbuffer::View { camera: frame.camera, aspect, jitter: surfaces::jitter_in_clip(frame.gbuffer.jitter, width as f32, height as f32), kinds: 0.0 }
         self.time.begin(gpu)
         for i in 0..model.meshes.len {
             let mesh = model.meshes.get(i) else continue

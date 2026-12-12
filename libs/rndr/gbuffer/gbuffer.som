@@ -70,6 +70,12 @@ impl Surface {
     /// What colour it is, in linear light.
     pub fn albedo(&self) -> Color<ColorSpace::Linear> = linear((.first.x as u32 & 1023) as f32 / 1023.0, ((.first.x as u32 >> 10) & 1023) as f32 / 1023.0, ((.first.x as u32 >> 20) & 1023) as f32 / 1023.0);
 
+    /// Which of its material's four kinds this pixel is, 0 to 3: 0 (the material's own) where the material has no map of them or the frame didn't ask (`View::kinds`), and where the map says, otherwise. In the two bits of the colour's word that its three tens leave.
+    pub fn variant(&self) -> u32 = (.first.x as u32) >> 30;
+
+    /// The kind of material this pixel is, of the four `kinds` has a byte each (`scene::Material::kind`): the one its map says.
+    pub fn kind_of(&self, kinds: u32) -> u32 = (kinds >> (8 * ((.first.x as u32) >> 30))) & 255;
+
     /// The way the triangle faces, which a ray leaves it by.
     pub fn normal(&self) -> Vec3 = unpack_normal(.first.y as u32);
 
@@ -280,6 +286,8 @@ pub struct View {
     pub camera: gpu::Camera,
     pub aspect: f32,
     pub jitter: Vec2,
+    /// 1 if the frame wants to know which kind of material each pixel is (the toon renderer does; the real-time one does not), 0 if not: a draw then doesn't look the map of kinds up at all.
+    pub kinds: f32,
 }
 
 impl Copy for View {}
@@ -320,6 +328,8 @@ pub struct Draw {
     pub aniso_textured: f32,
     pub scatter_colour: gpu::Texture,
     pub diffuse_transmission: gpu::Texture,
+    pub kind_map: gpu::Texture,
+    pub kind_mapped: f32,
     /// Where each of the pictures is on the surface.
     pub places: scene::Places,
 }
@@ -451,6 +461,12 @@ pub fn surface(p: Passed, draw: &Draw) -> Surface {
     let anisotropy = draw.anisotropy.sample_smooth(draw.places.anisotropy.apply(uv, uv1))
     let scatter_colour = draw.scatter_colour.sample_smooth(draw.places.scatter_colour.apply(uv, uv1)).rgb.to_linear()
     let diffuse_transmission = draw.diffuse_transmission.sample_smooth(draw.places.diffuse_transmission.apply(uv, uv1))
+    // Which of its material's kinds this place is, if the frame wants it and the material has a map of them: 0 to 3 from the map's red, looked up as it is painted (the nearest: a kind is not a thing to blend).
+    let mut variant: u32 = 0
+    if draw.view.kinds > 0.5 && draw.kind_mapped > 0.5 {
+        let painted = draw.kind_map.sample(draw.places.kind_map.apply(uv, uv1))
+        variant = ((painted.r * 3.0 + 0.5) as u32).min(3)
+    }
     // Where the mask says the surface isn't there, nothing is drawn.
     if mask.r < 0.5 { gpu::discard() }
     // Which way the highlight stretches: the rotation about the normal, from the way across the
@@ -473,7 +489,7 @@ pub fn surface(p: Passed, draw: &Draw) -> Surface {
         part: p.part,
         triangle: p.triangle,
         first: words(
-            pack_colour((texel.rgb.to_linear() * draw.tint) as Vec3 * p.color),
+            pack_colour((texel.rgb.to_linear() * draw.tint) as Vec3 * p.color) | (variant << 30),
             pack_normal(p.normal.normalized),
             pack_normal(bent(&p, draw, here, across, down)),
             pack_made(metal_rough.b * draw.metallic, metal_rough.g * draw.roughness, occlusion) | (byte(diffuse_transmission.a) << 24),
@@ -566,6 +582,8 @@ impl Draw {
             aniso_textured: skin.aniso_textured,
             scatter_colour: skin.layers.scatter_colour,
             diffuse_transmission: skin.layers.diffuse_transmission,
+            kind_map: skin.layers.kind_map,
+            kind_mapped: skin.kind_mapped,
             places: skin.places,
         }
     }
@@ -590,6 +608,8 @@ pub struct Rasteriser {
     depths: wgpu::Material<scene::Corner, Draw>,
     /// The same for a skinned character's meshes, which a vertex shader moves by the matrices of their joints.
     skinned: wgpu::Material<scene::SkinnedCorner, SkinnedDraw>,
+    /// 1 if the pictures of which kind each place is are looked up as it draws (`View::kinds`): set by the pass that draws, from what the frame wants.
+    pub kinds: f32,
 }
 
 impl Rasteriser {
@@ -600,21 +620,21 @@ impl Rasteriser {
         let mut depths = wgpu::Material::depth(project)
         depths.mirror(&after)
         let skinned = wgpu::Material::targets(project_skinned, surface_skinned)
-        Rasteriser { drawn, after, depths, skinned }
+        Rasteriser { drawn, after, depths, skinned, kinds: 0.0 }
     }
 
     /// The view `camera` and `jitter` make of a picture the size of `image`.
-    fn view_of(image: &gpu::Image<Surface>, camera: gpu::Camera, jitter: Vec2) -> View {
+    fn view_of(image: &gpu::Image<Surface>, camera: gpu::Camera, jitter: Vec2, kinds: f32) -> View {
         let width = image.width as f32
         let height = image.height as f32
-        View { camera, aspect: width / height, jitter: vec2(jitter.x * 2.0 / width, -jitter.y * 2.0 / height) }
+        View { camera, aspect: width / height, jitter: vec2(jitter.x * 2.0 / width, -jitter.y * 2.0 / height), kinds }
     }
 
     /// A prepass: draws the depths of the parts of `model` that aren't cut out by a mask into the depths of `image`, cheaply, with no
     /// pictures looked up, as `camera` sees it. `draw_prepassed` then shades each pixel of them once, for the surface that is seen.
     /// A part that is cut out is left to it, which draws it as it does without a prepass.
     pub fn prepass(&mut self, gpu: &mut wgpu::Gpu, model: &scene::Model, image: &mut gpu::Image<Surface>, camera: gpu::Camera, jitter: Vec2) {
-        let view = Rasteriser::view_of(image, camera, jitter)
+        let view = Rasteriser::view_of(image, camera, jitter, self.kinds)
         for i in 0..model.meshes.len {
             let mesh = model.meshes.get(i) else continue
             let skin = model.skins.get(i) else continue
@@ -626,7 +646,7 @@ impl Rasteriser {
     /// `draw`, after `prepass` drew the depths: a part that isn't cut out is shaded where it is the depth the prepass found, and a part
     /// that is, as `draw` does. The same picture as `draw` gives, with each pixel of the opaque parts shaded once.
     pub fn draw_prepassed(&mut self, gpu: &mut wgpu::Gpu, model: &scene::Model, image: &mut gpu::Image<Surface>, camera: gpu::Camera, jitter: Vec2) {
-        let view = Rasteriser::view_of(image, camera, jitter)
+        let view = Rasteriser::view_of(image, camera, jitter, self.kinds)
         for i in 0..model.meshes.len {
             let mesh = model.meshes.get(i) else continue
             let skin = model.skins.get(i) else continue
@@ -641,7 +661,7 @@ impl Rasteriser {
     /// Draws each of `characters` into `image`, as `camera` sees it, after what `draw` or `draw_prepassed` drew: with the model's depths to hide behind. Each mesh of a
     /// character is moved by its palette (`Character::advance` wrote it) and put where the character is.
     pub fn draw_characters(&mut self, gpu: &mut wgpu::Gpu, characters: &List<*scene::Character>, bases: &List<u32>, image: &mut gpu::Image<Surface>, camera: gpu::Camera, jitter: Vec2) {
-        let view = Rasteriser::view_of(image, camera, jitter)
+        let view = Rasteriser::view_of(image, camera, jitter, self.kinds)
         for which in 0..characters.len {
             let pointer = *(characters.get(which) else continue)
             let base = *(bases.get(which) else continue)
@@ -667,6 +687,7 @@ impl Rasteriser {
             camera,
             aspect: width / height,
             jitter: vec2(jitter.x * 2.0 / width, -jitter.y * 2.0 / height),
+            kinds: self.kinds,
         }
         draw_meshes(gpu, &mut self.drawn, image, &model.meshes, &model.skins, view)
     }
