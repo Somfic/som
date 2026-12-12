@@ -1279,3 +1279,12 @@ False errors (safe, but rejected):
   again mid step made the solve hypersensitive (a millionth apart grew to 10 cm in a step); check that with a nudged run when it comes back.
 - [ ] **A mesh moved on the CPU each frame has no motion of its own.** A garment's cloth is drawn as a mesh of the character held all by the root, its corners written each frame
   (`Character::rewear`): what the temporal passes are told it moved by is the root's, not the cloth's, so cloth that flaps smears. A mesh given last frame's corners too would carry it.
+
+## Game engine (tria) and the third person shooter (2026-12-12)
+
+- [ ] **The camera is a physical drone that follows the player.** Now the player's `late_update` puts the camera exactly where the mouse says (a ray from the pivot shortens the arm if something is in the way: `example/tps/player.som`).
+  Instead the camera is an entity with a body in the physics world (a `Drone` component and behaviour, the engine's: a game gives it what to follow and how it flies) that is pulled towards a point behind and above what it
+  follows, by a spring and a damper with a top speed and acceleration, so it lags, swings out round a corner and settles; it collides with the level and doesn't clip in or through (this replaces the spring arm), keeps its
+  line of sight to what it follows (when something comes between, it goes to a spot from which it can see: up, or round), and turns to look at it, eased. The mouse then moves what it tries to be at (the offset around the
+  target) and not the camera itself. Open: a `CharacterVirtual` (kinematic: slides, can't be pushed) or a dynamic body pulled by a force (it can be hit, and wobbles); stepped with the physics at 60 Hz and drawn
+  interpolated, so it doesn't stutter; the demo's trauma shake (`camera_noise_shake_effect.gd`) and the aim zoom (a shoulder offset) as things the drone is given; what the F1 screen's Properties show of it.
