@@ -967,15 +967,15 @@ fn dante_does_not_lean_into_his_walk_like_a_man_in_a_snowstorm() {
 /// What a few of the gait's numbers do to the measures that are off against people (1.3 m/s, docs/walk-reference: knee swing 69 to 81, hip flexion 31 to 40, pelvis turn 8 to 15, pelvis tilt 11 to 15, shoulders 8 to 15, rise 0.033 to 0.046, pelvis sideways 0.044 to 0.096, arm swing 21 to 36): a row for each setting, as multiples of what the gait has.
 fn lab_tune() {
     let mut text = string::from("")
-    for (lift, yaw, twist, sway) in [(0.0, 1.0, 1.0, 0.7), (0.3, 1.0, 1.0, 0.7), (0.6, 1.0, 1.0, 0.7), (1.0, 1.0, 1.0, 0.7)] {
+    for (lift, yaw, twist, sway) in [(1.0, 1.0, 1.0, 1.0), (1.3, 1.0, 1.0, 1.0), (1.6, 1.0, 1.0, 1.0)] {
         let mut setup = Setup::flat()
         setup.speed = 1.3
         setup.frames = 700
-        setup.lift_k = 1.0
+        setup.lift_k = lift
         setup.yaw_k = yaw
         setup.twist_k = twist
-        setup.sway_k = sway
-        setup.hold_k = lift
+        setup.sway_k = 1.0
+        setup.hold_k = 1.0
         let c = cycle(&setup) else return
         let hh = head_of(&setup) else return
         text = "{text}\nlift x{lift}, yaw x{yaw}, twist x{twist}, sway x{sway}: head sideways {hh.sway} over pelvis {hh.lean} (people 0.045-0.10, 0.005-0.02): knee {c.knee_swing} hip {c.hip_flex}/{c.hip_ext} pelvis turn {c.pelvis_turn} tilt {c.pelvis_tilt} shoulders turn {c.chest_turn} tilt {c.chest_tilt} rise {c.rise} sideways {c.sway} arm {c.arm}"

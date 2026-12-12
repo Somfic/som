@@ -17,6 +17,8 @@
 @const BOW: f32 = 0.03
 /// Where in a step the foot is highest: the arc is bent so that it peaks early and comes down long before it lands, as a person's foot does (a power of how far through the step it is, below 1).
 @const ARC_EARLY: f32 = 0.5
+/// How narrow the arc is, a power of its height (1 is a sine): above 1 it comes down sooner and is near the ground longer, as a swing foot does, which holds the thigh back late in the step.
+@const ARC_NARROW: f32 = 2.4
 
 /// What share of a person's weight a whole leg is, a whole arm, and all the rest (the trunk, the head and the pelvis): Dempster's, in Winter's tables (thigh .100, shank .0465, foot .0145; upper arm .028, forearm .016, hand .006; trunk .497, head .081).
 @const LEG_SHARE: f32 = 0.161
@@ -31,6 +33,10 @@
 @const MOST_SWAY: f32 = 0.06
 /// How much lower the hips are on both feet than over one, metres.
 @const BOUNCE: f32 = 0.035
+/// How fast the hips go ahead of a steady walk on both feet, metres a second, over the share of a step that is (the mean of it, taken off), and how fast what has built up fades, a second.
+@const LEAD_RATE: f32 = 0.4
+@const LEAD_MEAN: f32 = 0.2
+@const LEAD_LEAK: f32 = 3.0
 /// How fast that follows, a second.
 @const DIP_EASE: f32 = 10.0
 /// How fast the pelvis's drop follows the leg that is in a step, a second.
@@ -81,6 +87,8 @@ pub struct Gait {
     rolled: f32,
     /// How much lower the hips are than the legs need for being on both feet, eased: a person's go down and up about 4 centimetres over a step.
     dip: f32,
+    /// How far ahead of where a steady walk would have the hips they are, along the way he goes: they go faster than the walk on both feet and slower over the one that stands, so over a step they are ahead and behind by a centimetre or two (the head's own fore-and-aft: a person's goes 3 to 4.5 centimetres). Worked out from how long the feet have been down.
+    lead: f32,
     /// How much of the pelvis's drop the trunk turns back against (the rest rolls with it a little, as a person's shoulders tilt 4 to 7 degrees).
     pub hold: f32,
     /// How much of the arms' swing, the chest's and head's turning back, the pelvis's sway and the trunk's lean is worked out here, 0 to 1: the rest is left to the ragdoll over this, whose own weights and joints find it (`Physical::physical`).
@@ -220,7 +228,7 @@ impl Gait {
             if meeting { pelvis = meeting }
         }
         let footsteps = Footsteps::of(feet, ahead)
-        Gait { footsteps, swings, pelvis, base: hung, front: ahead, right, stride: length * 1.4, duty: 0.62, lift: length * 0.14, bob: 0.03, lean: 0.02, kilos: 70.0, cancel: 0.4, yaw: 0.15, twist: 0.9, sway: 0.7, roll: 0.12, rolled: 0.0, dip: 0.0, hold: 0.55, balance: 1.0, full_speed: 1.4, tuck: length * 0.2, width: -0.06, ease: 10.0, moving: 0.0, air: 0.0, sink: 0.0, loads: [0.0, 0.0], counter: 0.0, shift: 0.0, tilt: 0.0, axis, spine, head, coms, seen: false }
+        Gait { footsteps, swings, pelvis, base: hung, front: ahead, right, stride: length * 1.4, duty: 0.62, lift: length * 0.18, bob: 0.03, lean: 0.02, kilos: 70.0, cancel: 0.4, yaw: 0.15, twist: 0.9, sway: 0.7, roll: 0.12, rolled: 0.0, dip: 0.0, lead: 0.0, hold: 0.55, balance: 1.0, full_speed: 1.4, tuck: length * 0.2, width: -0.06, ease: 10.0, moving: 0.0, air: 0.0, sink: 0.0, loads: [0.0, 0.0], counter: 0.0, shift: 0.0, tilt: 0.0, axis, spine, head, coms, seen: false }
     }
 
     /// Where leg `i`'s knee is to be bent toward, in the model, the leg going from `hip` to `ankle`: out in front of the middle of it, the way the foot points, as a knee goes (an ankle does not turn much against the shin).
@@ -290,7 +298,7 @@ impl Gait {
             let foot = self.footsteps.feet.get(i) else continue
             let mut sole = self.footsteps.sole(i)
             if foot.swinging {
-                let arc = (3.1415927 * foot.through.clamp(0.0, 1.0).pow(ARC_EARLY)).sin()
+                let arc = (3.1415927 * foot.through.clamp(0.0, 1.0).pow(ARC_EARLY)).sin().pow(ARC_NARROW)
                 sole = sole + up * (self.lift * (0.4 + 0.6 * self.moving) * arc) + right_now * (foot.side * BOW * self.moving * arc)
             }
             let ankle = to_model.point(sole + up * foot.rest.y)
@@ -390,8 +398,9 @@ impl Gait {
         for foot in &self.footsteps.feet { if foot.swinging { both = false } }
         self.dip += ((if both { BOUNCE * walking } else { 0.0 }) - self.dip) * (1.0 - (-DIP_EASE * dt).exp())
         let wanted = (need * (1.0 - self.air)).max(crouch).max(0.0).min(most)
+        self.lead += (LEAD_RATE * (self.dip / BOUNCE - LEAD_MEAN) * walking - self.lead * LEAD_LEAK) * dt
         self.sink += (wanted - self.sink) * (1.0 - (-SINK_EASE * dt).exp())
-        ik::move_joint(skeleton, pose, self.pelvis, vec3(0.0, -(self.sink + self.dip), 0.0) + self.right * self.shift)
+        ik::move_joint(skeleton, pose, self.pelvis, vec3(0.0, -(self.sink + self.dip), 0.0) + self.right * self.shift + front * self.lead)
         ik::turn_joint(skeleton, pose, self.pelvis, Quat::from_axis_angle(self.right, -self.lean * walking) * Quat::from_axis_angle(up, psi) * Quat::from_axis_angle(front, self.rolled))
         // The chest turns back against the pelvis, the head back against the chest, and the trunk leans against what would put the weight off the feet.
         let spine_joints = self.spine.len
