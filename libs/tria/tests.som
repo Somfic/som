@@ -2103,7 +2103,7 @@ fn a_figure_drawn_over_its_ragdoll_keeps_the_roots_place_of_the_base_and_turns_e
 }
 
 @test
-fn the_feet_keep_clear_of_each_other_sideways_as_one_goes_past_the_other() {
+fn the_feet_go_on_a_narrower_base_than_standing_and_keep_clear_of_each_other_as_one_goes_past_the_other() {
     let rig = walker_rig()
     let mut gait = Gait::of(&rig, &walker_joints(), vec3(0.0, 0.0, 1.0)) else @fail("no gait")
     let mut pose = rig.bind_pose()
@@ -2116,7 +2116,8 @@ fn the_feet_keep_clear_of_each_other_sideways_as_one_goes_past_the_other() {
         let apart = (in_world(&rig, &pose, body, string::from("foot.L")).x - in_world(&rig, &pose, body, string::from("foot.R")).x).abs()
         closest = closest.min(apart)
     }
-    assert(closest > rest + 0.02, "never nearer than standing, and a little wider: {closest} against {rest}")
+    // A walk puts one foot nearly in front of the other, a person's step width (7 to 13 centimetres between the feet) and not the hips' width, but they never cross or touch.
+    assert(closest > 0.05 && closest < rest, "narrower than standing, and not crossing: {closest} against {rest}")
 }
 
 @test

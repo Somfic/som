@@ -13,6 +13,10 @@
 
 /// How fast the pelvis goes to where the legs need it, as `1 - e^(-ease * seconds)` of the way each frame.
 @const SINK_EASE: f32 = 25.0
+/// How far a foot bows outward at the middle of its step, so that it clears the other, metres.
+@const BOW: f32 = 0.03
+/// Where in a step the foot is highest: the arc is bent so that it peaks early and comes down long before it lands, as a person's foot does (a power of how far through the step it is, below 1).
+@const ARC_EARLY: f32 = 0.6
 
 /// What share of a person's weight a whole leg is, a whole arm, and all the rest (the trunk, the head and the pelvis): Dempster's, in Winter's tables (thigh .100, shank .0465, foot .0145; upper arm .028, forearm .016, hand .006; trunk .497, head .081).
 @const LEG_SHARE: f32 = 0.161
@@ -194,7 +198,7 @@ impl Gait {
         let mut coms: List<Vec3> = List::empty()
         for foot in &feet { coms.push(foot.hip_at + (foot.rest - foot.hip_at) * 0.5) }
         let footsteps = Footsteps::of(feet, ahead)
-        Gait { footsteps, swings, pelvis, base: hung, front: ahead, right, stride: length * 1.4, duty: 0.6, lift: length * 0.12, bob: 0.03, lean: 0.07, kilos: 70.0, cancel: 0.3, yaw: 0.06, twist: 0.6, sway: 0.3, balance: 1.0, full_speed: 1.4, tuck: length * 0.2, width: 0.03, ease: 10.0, moving: 0.0, air: 0.0, sink: 0.0, loads: [0.0, 0.0], counter: 0.0, shift: 0.0, tilt: 0.0, axis, spine, head, coms, seen: false }
+        Gait { footsteps, swings, pelvis, base: hung, front: ahead, right, stride: length * 1.4, duty: 0.62, lift: length * 0.07, bob: 0.03, lean: 0.07, kilos: 70.0, cancel: 0.45, yaw: 0.06, twist: 0.6, sway: 1.0, balance: 1.0, full_speed: 1.4, tuck: length * 0.2, width: -0.06, ease: 10.0, moving: 0.0, air: 0.0, sink: 0.0, loads: [0.0, 0.0], counter: 0.0, shift: 0.0, tilt: 0.0, axis, spine, head, coms, seen: false }
     }
 
     /// Where leg `i`'s knee is to be bent toward, in the model, the leg going from `hip` to `ankle`: out in front of the middle of it, the way the foot points, as a knee goes (an ankle does not turn much against the shin).
@@ -257,8 +261,8 @@ impl Gait {
             let foot = self.footsteps.feet.get(i) else continue
             let mut sole = self.footsteps.sole(i)
             if foot.swinging {
-                let arc = (3.1415927 * foot.through.clamp(0.0, 1.0)).sin()
-                sole = sole + up * (self.lift * (0.4 + 0.6 * self.moving) * arc) + right_now * (foot.side * self.width * self.moving * arc)
+                let arc = (3.1415927 * foot.through.clamp(0.0, 1.0).pow(ARC_EARLY)).sin()
+                sole = sole + up * (self.lift * (0.4 + 0.6 * self.moving) * arc) + right_now * (foot.side * BOW * self.moving * arc)
             }
             let ankle = to_model.point(sole + up * foot.rest.y)
             feet.push(ankle)

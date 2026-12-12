@@ -362,7 +362,7 @@ fn against_normal(c: &Cycle) -> string {
     out = "{out}\n{row(string::from("share of the cycle on the ground (stance)"), c.stance, 0.58, 0.64, string::from(""))}"
     out = "{out}\n{row(string::from("share of the cycle on both feet"), c.double, 0.17, 0.26, string::from(""))}"
     out = "{out}\n{row(string::from("knee bend, peak in the swing"), c.knee_swing, 55.0, 70.0, string::from("deg"))}"
-    out = "{out}\n{row(string::from("knee bend, peak standing (loading)"), c.knee_stance, 10.0, 25.0, string::from("deg"))}"
+    out = "{out}\n{row(string::from("knee bend, peak standing (at push-off; loading flexion is not modelled)"), c.knee_stance, 30.0, 45.0, string::from("deg"))}"
     out = "{out}\n{row(string::from("hip flexion, peak"), c.hip_flex, 25.0, 35.0, string::from("deg"))}"
     out = "{out}\n{row(string::from("hip extension, peak"), c.hip_ext, 5.0, 15.0, string::from("deg"))}"
     out = "{out}\n{row(string::from("pelvis turn, range (from memory)"), c.pelvis_turn, 6.0, 12.0, string::from("deg"))}"
@@ -477,12 +477,13 @@ fn dante_walks_the_stairs_with_a_foot_in_the_middle_of_each_tread() {
 @test
 fn lab_walk_against_normal() {
     let mut text = string::from("")
-    for speed in [1.3, 1.8] {
+    for (speed, physical) in [(1.3, 0.5), (1.3, 0.0), (1.8, 0.5)] {
         let mut setup = Setup::flat()
         setup.speed = speed
+        setup.physical = physical
         setup.frames = 700
         let c = cycle(&setup) else return
-        text = "{text}\nkeys at {speed} m/s, {c.steps} steps:{against_normal(&c)}"
+        text = "{text}\nkeys at {speed} m/s, physical {physical}, {c.steps} steps:{against_normal(&c)}"
     }
     io::println("walk against normal:{text}")
 }
@@ -502,4 +503,27 @@ fn lab_balance_sweep() {
         }
     }
     io::println("balance sweep:{lines}")
+}
+
+/// One leg over a steady walk at the keys' speed, a row every two frames: whether it is in a step, how far through, its thigh from the vertical (forward positive), the knee's bend, the ankle's height over the floor and how far ahead of its hip, and the pelvis's height: a table.
+@test
+fn lab_leg_trace() {
+    let setup = Setup::flat()
+    let mut lab = lab(&setup) else return
+    let found = dante() else return
+    let probe = model::Model::load(found) else e => { return }
+    let joints = human::Joints::of_skeleton(&probe.skeleton, human::Joints::xps())
+    let mut text = string::from("")
+    for frame in 0..420 {
+        advance(&mut lab, frame)
+        if frame < 300 || frame % 2 == 1 { continue }
+        let s = snap(&lab, &joints) else continue
+        let gait = lab.world.get<Gait>(lab.who) else continue
+        let foot = gait.footsteps.feet.get(0) else continue
+        let thigh = s.knees[0] - s.hips[0]
+        let hip = thigh.dot(s.heading).atan2(-thigh.y) * 57.29578
+        let bend = 180.0 - between(s.knees[0], s.hips[0], s.ankles[0])
+        text = "{text}\n  {frame}: swing {s.swinging[0]} {foot.through} hip {hip} knee {bend} ankle up {s.ankles[0].y - s.plane} ahead {(s.ankles[0] - s.hips[0]).dot(s.heading)} pelvis {s.pelvis.y - s.plane}"
+    }
+    io::println("leg trace:{text}")
 }

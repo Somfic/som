@@ -253,6 +253,12 @@ The controller helps at every setting, more with gain; the price is head sway (0
 
 References found: normal knee flexion about 60–65° in the swing, hip about 30° flexed at contact and 10° extended, ankle plantarflexing to about 20° at loading ([Missouri PM&R, Normal Gait](https://medicine.missouri.edu/sites/default/files/pm-r/Normal_Gait.pdf), [Wikipedia, Lower-limb walking pattern](https://www.wikipedia.com/wiki/Lower-limb_walking_pattern)); stride 1.68–1.72 m, step 0.68–0.85 m, double support 21–24 %, 113–118 steps/min fast ([PMC8217618](https://pmc.ncbi.nlm.nih.gov/articles/PMC8217618/table/T3)); step width 0.10–0.13 m ([PMC6660692](https://pmc.ncbi.nlm.nih.gov/articles/PMC6660692/table/Tab2)); the centre of mass goes about 5 cm up and down and 5–6 cm sideways ([Kinematic analyses of gait](https://ouhsc.edu/bserdac/dthompso/web/gait/knmatics/gait.htm)). Arm swing and pelvis angle ranges were not found and are from memory.
 
+## Tuned against the lab (2026-12-12)
+
+From the table above: footprints now go on a base 0.12–0.13 m wide (`width` is how far a foot is put in from under its hip, -0.06; the swing's bow outward is its own `BOW`), duty 0.62 (the slow walk was in the air too long), the swing foot rises less (`lift` 0.07 of the leg) and peaks early (`ARC_EARLY`) so it is lower on the way down, the arms cancel more of the legs' angular momentum (`cancel` 0.45) and the pelvis sways further (`sway` 1.0, the narrower base needs less shift to be over a foot). The lab's 'knee while standing' was measuring the push-off bend, which is normal at 30-45 degrees; loading-response flexion (about 15 degrees just after contact, then straight again) is not modelled.
+
+Left over at the level's default (`physical` 0.5), 1.3 m/s: hip flexion peaks at 39 degrees in the swing (normal about 30), pelvis turn 5.8 (6 to 12, from memory). At 1.8 m/s, a fast walk, the cadence is 149 a minute and the pelvis turns 17 degrees and tilts 12, which the ragdoll's soft pelvis adds. With `physical` 0 (the gait alone) the pelvis sways 0.12 m and the hip extends 25 degrees: the ragdoll is what keeps those down, so they are not to be taken from the gait.
+
 ## Open questions
 
 - A walk that stops or turns on the spot: the settle steps decide how it looks. Tune on screen.
