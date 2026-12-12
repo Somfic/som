@@ -26,6 +26,9 @@ perl cmu_metrics.pl 35_01.bvh 0.1 0.9     # the middle 80 % of the clip, resampl
 | shoulders turn, range | 8 to 22 degrees (6 to 21) | |
 | shoulders tilt side to side, range | 4 to 7.5 degrees (9 to 13 above 1.4 m/s) | |
 | arm swing, range of a shoulder's angle | 21 to 36 degrees (34 to 125) | |
+| elbow bend (180 minus the angle at the elbow) | mean 25 to 30 degrees, over a stride from about 14 to about 38 (5 to 67 for the big swingers); more bent as the arm swings forward | |
+| upper arm from the vertical, outward | 1 to 9 degrees on average (usually about 3) | |
+| hand ahead of its shoulder, mean | 0.03 to 0.075 m (the upper arm hangs 1 to 5 degrees behind the vertical, the forearm forward) | |
 | trunk's forward lean | -2 to 4 degrees, mean about 1 | |
 | pelvis rise and fall | 0.033 to 0.046 m (0.045 to 0.106) | |
 | pelvis sideways | 0.044 to 0.096 m | |

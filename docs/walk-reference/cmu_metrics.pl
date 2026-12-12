@@ -145,7 +145,20 @@ printf "  pelvis turn range %.1f deg, tilt side to side range %.1f deg; shoulder
 printf "  pelvis rise range %.3f m, sideways range %.3f m; head up %.3f, sideways %.3f, along %.3f m\n", span(@rise), span(@sway), span(@hy), span(@hz), span(@hx);
 printf "  trunk lean forward mean %.1f deg (from %.1f to %.1f); head from pelvis sideways range %.3f m\n", sum(@lean_f)/@lean_f, min(@lean_f), max(@lean_f), span(@lean_s);
 printf "  head acceleration rms along/up/sideways %.1f %.1f %.1f m/s2 (pelvis %.1f %.1f %.1f), peak %.1f, jitter %.2f mm\n", accel_rms(@hx), accel_rms(@hy), accel_rms(@hz), accel_rms(@px), accel_rms(@py), accel_rms(@pz), peak3(\@hx,\@hy,\@hz), jitter(\@hx,\@hy,\@hz)*1000;
-my %kv = (speed=>$speed, cadence=>$landings/$seconds*60, stride=>$stridesum/($strides||1), step=>$stepsum/($steps||1), width=>$widthsum/($steps||1),
+my (@elbow,@abd,@upswing,@handahead,@handout);
+for my $f ($fa..$fb) {
+  for my $s ('Left','Right') {
+    my ($sh,$el,$wr) = (J($f,"${s}Arm"), J($f,"${s}ForeArm"), J($f,"${s}Hand"));
+    my $u = sub3($sh,$el); my $v = sub3($wr,$el); my $c = dot($u,$v)/(len($u)*len($v)); $c = 1 if $c>1; $c=-1 if $c<-1;
+    push @elbow, 180 - acos($c)*$D;
+    my $up = sub3($el,$sh); my $out = ($s eq 'Right' ? 1 : -1) * across($up);
+    push @abd, atan2($out, -$up->[1])*$D;
+    push @upswing, atan2(along($up), -$up->[1])*$D;
+    my $hand = sub3($wr,$sh); push @handahead, along($hand); push @handout, ($s eq 'Right' ? 1 : -1) * across($hand);
+  }
+}
+sub mean { my @x=@_; return sum(@x)/@x; }
+my %kv = (elbow_mean=>mean(@elbow), elbow_min=>min(@elbow), elbow_max=>max(@elbow), abduction_mean=>mean(@abd), upper_swing_mean=>mean(@upswing), upper_swing_range=>span(@upswing), hand_ahead_mean=>mean(@handahead), hand_out_mean=>mean(@handout), speed=>$speed, cadence=>$landings/$seconds*60, stride=>$stridesum/($strides||1), step=>$stepsum/($steps||1), width=>$widthsum/($steps||1),
   knee_swing=>$kswing, hip_flex=>max(@hipang), hip_ext=>-min(@hipang), pelvis_turn=>span(@pturn), pelvis_tilt=>span(@ptilt), shoulders_turn=>span(@sturn), arm_swing=>span(@arm),
   pelvis_rise=>span(@rise), pelvis_sideways=>span(@sway), head_up=>span(@hy), head_sideways=>span(@hz), head_along=>span(@hx), trunk_lean=>sum(@lean_f)/@lean_f, lean_sideways=>span(@lean_s),
   head_a_along=>accel_rms(@hx), head_a_up=>accel_rms(@hy), head_a_side=>accel_rms(@hz), pelvis_a_up=>accel_rms(@py), jitter_mm=>jitter(\@hx,\@hy,\@hz)*1000);

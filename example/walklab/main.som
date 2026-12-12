@@ -48,6 +48,7 @@ struct Snap {
     ankles: [Vec3; 2],
     shoulders: [Vec3; 2],
     hands: [Vec3; 2],
+    elbows: [Vec3; 2],
     pelvis: Vec3,
     head: Vec3,
     body: Vec3,
@@ -191,6 +192,7 @@ fn snap(lab: &Lab, joints: &human::Joints) -> Snap? {
     }
     let mut shoulders = [nowhere, nowhere]
     let mut hands = [nowhere, nowhere]
+    let mut elbows = [nowhere, nowhere]
     let mut arm: f32 = 0.6
     for side in 0..2 {
         let right = side == 1
@@ -200,6 +202,8 @@ fn snap(lab: &Lab, joints: &human::Joints) -> Snap? {
         let hw = (place * *drawn.get(h)?).position
         shoulders[side] = sw
         hands[side] = hw
+        let up_one = actor.character.skeleton.parents.get(h)?
+        elbows[side] = (place * *drawn.get(*up_one as usize)?).position
         arm = (hw - sw).length
     }
     let pelvis_at = sim.hips_of(lab.who)?
@@ -207,7 +211,7 @@ fn snap(lab: &Lab, joints: &human::Joints) -> Snap? {
     let ends = sim.end_effectors(lab.who)
     let head = (place * *drawn.get(*ends.get(0)?)?).position
     let heading = gait.footsteps.heading
-    Snap { hips, knees, ankles, shoulders, hands, pelvis, head, body: player.body.position, plane: actor.character.place.position.y, heading, right: heading.cross(vec3(0.0, 1.0, 0.0)), swinging, arm }
+    Snap { hips, knees, ankles, shoulders, hands, elbows, pelvis, head, body: player.body.position, plane: actor.character.place.position.y, heading, right: heading.cross(vec3(0.0, 1.0, 0.0)), swinging, arm }
 }
 
 /// How far a quantity ranges: its lowest and highest.
@@ -257,6 +261,11 @@ struct Cycle {
     rise: f32,
     sway: f32,
     arm: f32,
+    elbow: f32,
+    elbow_low: f32,
+    elbow_high: f32,
+    abduction: f32,
+    hand_ahead: f32,
     head_rise: f32,
     steps: u32,
 }
@@ -291,6 +300,11 @@ fn cycle(setup: &Setup) -> Cycle? {
     let mut sway = Span::new()
     let mut arm = Span::new()
     let mut head = Span::new()
+    let mut elbow_sum: f32 = 0.0
+    let mut elbow_n: f32 = 0.0
+    let mut elbow_span = Span::new()
+    let mut abduction_sum: f32 = 0.0
+    let mut ahead_sum: f32 = 0.0
     let mut first: Vec3 = vec3(0.0, 0.0, 0.0)
     let mut last: Vec3 = vec3(0.0, 0.0, 0.0)
     for frame in 0..setup.frames {
@@ -351,6 +365,17 @@ fn cycle(setup: &Setup) -> Cycle? {
         for i in 0..2 { swing.push((((s.hands[i] - s.shoulders[i]).dot(s.heading)) / s.arm).clamp(-1.0, 1.0).asin() * 57.29578) }
         arm.push(swing.high)
         arm.push(swing.low)
+        for i in 0..2 {
+            let upper = s.elbows[i] - s.shoulders[i]
+            let lower = s.hands[i] - s.elbows[i]
+            let bend = 180.0 - between(s.elbows[i], s.shoulders[i], s.hands[i])
+            elbow_sum += bend
+            elbow_n += 1.0
+            elbow_span.push(bend)
+            let out = (if i == 1 { 1.0 } else { -1.0 }) * upper.dot(s.right)
+            abduction_sum += out.atan2(-upper.y) * 57.29578
+            ahead_sum += (s.hands[i] - s.shoulders[i]).dot(s.heading)
+        }
     }
     let seconds = measured / 60.0
     let feet_count = 2.0
@@ -367,6 +392,11 @@ fn cycle(setup: &Setup) -> Cycle? {
         pelvis_turn: turn.width(), chest_turn: chest.width(), chest_tilt: chest_roll.width(), pelvis_tilt: tilt.width(),
         rise: rise.width(), sway: sway.width(),
         arm: arm.width(),
+        elbow: elbow_sum / elbow_n,
+        elbow_low: elbow_span.low,
+        elbow_high: elbow_span.high,
+        abduction: abduction_sum / elbow_n,
+        hand_ahead: ahead_sum / elbow_n,
         head_rise: head.width(),
         steps: landings,
     }
@@ -399,6 +429,11 @@ fn against_normal(c: &Cycle) -> string {
     out = "{out}\n{row(string::from("pelvis rise and fall, range"), c.rise, 0.033, 0.046, string::from("m"))}"
     out = "{out}\n{row(string::from("pelvis sideways, range"), c.sway, 0.044, 0.096, string::from("m"))}"
     out = "{out}\n{row(string::from("arm swing at the shoulder, range"), c.arm, 21.0, 36.0, string::from("deg"))}"
+    out = "{out}\n{row(string::from("elbow bend, mean"), c.elbow, 24.0, 38.0, string::from("deg"))}"
+    out = "{out}\n{row(string::from("elbow bend, lowest"), c.elbow_low, 7.0, 22.0, string::from("deg"))}"
+    out = "{out}\n{row(string::from("elbow bend, highest"), c.elbow_high, 34.0, 52.0, string::from("deg"))}"
+    out = "{out}\n{row(string::from("arm out from the body (upper arm from the vertical), mean"), c.abduction, 0.0, 9.0, string::from("deg"))}"
+    out = "{out}\n{row(string::from("hand ahead of its shoulder, mean"), c.hand_ahead, 0.02, 0.075, string::from("m"))}"
     out
 }
 

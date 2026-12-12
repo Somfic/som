@@ -31,6 +31,10 @@
 /// How fast the pelvis and the trunk go to where the balance has them, as `1 - e^(-ease * seconds)` of the way each frame, how far the pelvis goes sideways at most, in metres, how far the trunk leans at most, in radians, and how tall the trunk is, in metres.
 @const BALANCE_EASE: f32 = 8.0
 @const MOST_SWAY: f32 = 0.06
+/// How far the elbow is bent standing and walking, radians, and how much more for each radian the arm swings forward.
+@const ELBOW_STILL: f32 = 0.15
+@const ELBOW_WALK: f32 = 0.42
+@const ELBOW_FOLLOW: f32 = 1.0
 /// How much lower the hips are on both feet than over one, metres.
 @const BOUNCE: f32 = 0.035
 /// How fast the hips go ahead of a steady walk on both feet, metres a second, over the share of a step that is (the mean of it, taken off), and how fast what has built up fades, a second.
@@ -49,6 +53,7 @@
 /// One arm: the joint it swings from, which side of the body it is on (1 the figure's right, -1 its left), how far out from the middle of the body its shoulder is, how far from the shoulder its weight is, and how long it is (the hand's distance).
 struct Swing {
     shoulder: usize,
+    elbow: usize,
     side: f32,
     offset: f32,
     centre: f32,
@@ -159,7 +164,7 @@ impl Gait {
                 let from = now.get(s)?
                 let to = now.get(e)?
                 let side = if (from.position - centre.position).dot(right) >= 0.0 { 1.0 } else { -1.0 }
-                let wanted = right * (side * 0.2) - up + ahead * 0.05
+                let wanted = right * (side * 0.1) - up - ahead * 0.08
                 ik::turn_joint(skeleton, &mut hung, s, ik::turn_between(to.position - from.position, wanted))
                 // And the forearm along it, straight, as an arm let go of hangs: a model made with its elbows bent (a relaxed pose) has them straight in a figure that stands still.
                 let turned = hung.places(skeleton)
@@ -181,7 +186,7 @@ impl Gait {
                     let at_hand = all.get(hand)?
                     reach = (at_hand.position - shoulder_at.position).length
                 }
-                swings.push(Swing { shoulder: s, side, offset: (shoulder_at.position - centre.position).dot(right).abs(), centre: reach * 0.45, length: reach })
+                swings.push(Swing { shoulder: s, elbow: e, side, offset: (shoulder_at.position - centre.position).dot(right).abs(), centre: reach * 0.45, length: reach })
               }
             }
         }
@@ -228,7 +233,7 @@ impl Gait {
             if meeting { pelvis = meeting }
         }
         let footsteps = Footsteps::of(feet, ahead)
-        Gait { footsteps, swings, pelvis, base: hung, front: ahead, right, stride: length * 1.4, duty: 0.62, lift: length * 0.18, bob: 0.03, lean: 0.02, kilos: 70.0, cancel: 0.4, yaw: 0.15, twist: 0.9, sway: 0.7, roll: 0.12, rolled: 0.0, dip: 0.0, lead: 0.0, hold: 0.55, balance: 1.0, full_speed: 1.4, tuck: length * 0.2, width: -0.06, ease: 10.0, moving: 0.0, air: 0.0, sink: 0.0, loads: [0.0, 0.0], counter: 0.0, shift: 0.0, tilt: 0.0, axis, spine, head, coms, seen: false }
+        Gait { footsteps, swings, pelvis, base: hung, front: ahead, right, stride: length * 1.4, duty: 0.62, lift: length * 0.18, bob: 0.03, lean: 0.02, kilos: 70.0, cancel: 0.3, yaw: 0.15, twist: 0.9, sway: 0.7, roll: 0.12, rolled: 0.0, dip: 0.0, lead: 0.0, hold: 0.55, balance: 1.0, full_speed: 1.4, tuck: length * 0.2, width: -0.06, ease: 10.0, moving: 0.0, air: 0.0, sink: 0.0, loads: [0.0, 0.0], counter: 0.0, shift: 0.0, tilt: 0.0, axis, spine, head, coms, seen: false }
     }
 
     /// Where leg `i`'s knee is to be bent toward, in the model, the leg going from `hip` to `ankle`: out in front of the middle of it, the way the foot points, as a knee goes (an ankle does not turn much against the shin).
@@ -440,7 +445,11 @@ impl Gait {
             let load = if arm.side > 0.0 { self.loads[1] } else { self.loads[0] }
             let weight = self.kilos * ARM_SHARE
             let free = weight * arm.centre
-            ik::turn_joint(skeleton, pose, arm.shoulder, Quat::from_axis_angle(self.right, arm.side * (free / (free + load * arm.length)) * self.counter * grounded))
+            let swung = arm.side * (free / (free + load * arm.length)) * self.counter * grounded
+            ik::turn_joint(skeleton, pose, arm.shoulder, Quat::from_axis_angle(self.right, swung))
+            // The elbow is bent a little standing, about 25 degrees walking, and more as the arm swings forward: a person's is 14 to 39 over a stride at a walk.
+            let bent = (ELBOW_STILL + (ELBOW_WALK - ELBOW_STILL) * walking + ELBOW_FOLLOW * swung).max(0.05)
+            ik::turn_joint(skeleton, pose, arm.elbow, Quat::from_axis_angle(self.right, bent))
         }
     }
 }
