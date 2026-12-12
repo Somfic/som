@@ -27,13 +27,16 @@ pub struct Physical {
     pub arms: f32,
     /// How much of the feet the base's and not the ragdoll's are drawn, 0 to 1.
     pub feet: f32,
+    /// How much of the balance is the ragdoll's to find, 0 (the gait works the arms' swing, the chest's turning back, the sway and the lean out, and the pelvis is pinned where the gait has it) to 1 (the gait leaves all of it, the pelvis is held by a soft
+    /// spring, and the ragdoll's weights and joints do what they do): what is drawn has the pelvis where the body has it.
+    pub physical: f32,
     /// Whether the ragdoll has been told its role and that it is drawn here.
     started: bool,
 }
 
 impl Physical {
     /// All of the ragdoll's pose, pulled to the base's as hard as the muscles go.
-    pub fn new() -> Physical = Physical { weight: 1.0, strength: 1.0, reach: 1.0, hands: 0.1, arms: 0.4, feet: 1.0, started: false };
+    pub fn new() -> Physical = Physical { weight: 1.0, strength: 1.0, reach: 1.0, hands: 0.1, arms: 0.4, feet: 1.0, physical: 0.5, started: false };
 }
 
 impl ecs::Inspect for Physical {
@@ -52,6 +55,8 @@ impl ecs::Inspect for Physical {
         v.float("arms", &mut self.arms, &loose)
         let planted = ecs::Look::of(none, none, none, ecs::Slider::of(0.0, 1.0), ecs::Step::of(0.01), none, ecs::Tooltip::of("how much the drawn feet are the gait's and not the ragdoll's"), none)
         v.float("feet", &mut self.feet, &planted)
+        let finds = ecs::Look::of(none, none, none, ecs::Slider::of(0.0, 1.0), ecs::Step::of(0.01), none, ecs::Tooltip::of("how much of the balance (arm swing, chest turning back, sway, lean) the ragdoll finds, and not the gait"), none)
+        v.float("physical", &mut self.physical, &finds)
     }
 }
 
@@ -85,6 +90,9 @@ impl Behaviour for Physical {
             physics.set_overlay(me, true)
             self.started = true
         }
+        // How much of the balance the gait leaves to the ragdoll.
+        let gait_now = world.get_mut<Gait>(me)
+        if gait_now { gait_now.balance = 1.0 - self.physical.clamp(0.0, 1.0) }
         let mut actor = world.take<Actor>(me) else return
         if !actor.driven {
             let physics = world.get_mut<Simulation>(sim)
@@ -125,12 +133,15 @@ impl Behaviour for Physical {
                     if heavy { share = FOOT_REACH }
                     physics.reach(me, j, there.position, self.reach * share)
                 }
+                physics.soften_hips(me, self.physical > 0.0)
+                let mut held_at = vec3(0.0, 0.0, 0.0)
                 let hips = physics.hips_of(me)
                 if hips {
                     let places = actor.character.pose.places(&actor.character.skeleton)
                     let h = places.get(hips)
                     if h {
                         let goal = to_world * *h
+                        held_at = goal.position
                         physics.hold_hips(me, Transform::new(goal.position, goal.rotation))
                     }
                 }
@@ -138,6 +149,18 @@ impl Behaviour for Physical {
                 let shown = physics.pose_of(me)
                 if shown && self.weight > 0.0 {
                     actor.character.pose = blended(&actor.character.pose, &shown.pose, self.weight.min(1.0))
+                    // The pelvis where the body has it, if it is let go from where the gait has it: how far it has gone and turned, about where it is held, is the root's, which the ragdoll's hips ride on.
+                    if self.physical > 0.0 {
+                        let (off, turn) = physics.hips_deviation(me)
+                        let to_model = to_world.inverse
+                        let root = actor.character.pose.locals.get_mut(0)
+                        if root {
+                            let there = to_world.point(root.position)
+                            let moved = held_at + off + turn.rotate(there - held_at)
+                            root.position = to_model.point(moved)
+                            root.rotation = to_world.rotation.inverse * turn * to_world.rotation * root.rotation
+                        }
+                    }
                     // The feet are the base's, whatever the legs' muscles have done: the gait has them locked or in a planned step and foot placement has them on the ground, where the ragdoll's, a step behind or a little low, would sink into the floor and
                     // snap when pinned. The knees stay the ragdoll's.
                     if self.feet > 0.0 {

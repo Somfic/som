@@ -59,6 +59,11 @@ pub struct Doll {
     overlay: bool,
     /// The places in the world its bones are softly pulled to (`reach`).
     reaches: List<Reach>,
+    /// Whether its hips are held by a soft spring and not pinned (`soften_hips`), how fast the place they are held at goes, and how far from it, and turned from it, they are after the last step.
+    soft: bool,
+    goal_velocity: Vec3,
+    deviation: Vec3,
+    turned: Quat,
 }
 
 /// A place in the world a bone of a ragdoll is pulled to, softly (`Simulation::reach`): a hand to a button, a head to where a walk has it, at `strength` of what the pull can be, from 0 to 1.
@@ -191,6 +196,15 @@ impl Ragdoll {
 
 /// The fastest a place to reach is taken to move, in metres a second: a goal put somewhere else all at once is a jump, not a speed.
 @const REACH_FASTEST: f32 = 6.0
+
+/// What a pelvis held by a soft spring is held with (`Simulation::soften_hips`): how hard it is pulled sideways and forward, in newtons for each metre it is off, and up, which has the body's weight to carry, how it is braked, in newtons for each metre a second
+/// (about 0.7 of critical for a body of 20 kilograms), and how hard it is turned back, in newton metres for each radian, and braked, for each radian a second.
+@const PELVIS_LEVEL: f32 = 3000.0
+@const PELVIS_LEVEL_BRAKE: f32 = 340.0
+@const PELVIS_UP: f32 = 20000.0
+@const PELVIS_UP_BRAKE: f32 = 900.0
+@const PELVIS_TURN: f32 = 600.0
+@const PELVIS_TURN_BRAKE: f32 = 60.0
 /// How fast a hung doll's neck is lifted to where it hangs, in metres a second, and turned there, in parts of the way a second at the least.
 @const HANG_SPEED: f32 = 1.5
 @const HANG_TURN: f32 = 1.0
@@ -260,7 +274,7 @@ impl Simulation {
         if stature { height = stature.height }
         let mut layers = reflexes_of(skeleton, joints)
         if false { layers.add(balance_of(skeleton, joints, &morphology, tension.capacities()), 0.0) }
-        self.dolls.push(Doll { entity, id, tension, masses, weight: 1.0, tolerance: TOLERANCE, build: human::Build { kilos: build.kilos, woman: build.woman }, start: at, points: copied(points), parts: List::empty(), shown: List::empty(), modelled: skeleton.copy(), modelled_points: copied(points), modelled_parts: List::empty(), height, blend: 0.0, joints: joints.copy(), morphology, colliders: colliders_of(&desc), layers, view: blank_view(), hang: false, hung: false, goal: none, goal_held: false, bones: List::empty(), bones_on: List::empty(), bones_held: false, overlay: false, reaches: List::empty() })
+        self.dolls.push(Doll { entity, id, tension, masses, weight: 1.0, tolerance: TOLERANCE, build: human::Build { kilos: build.kilos, woman: build.woman }, start: at, points: copied(points), parts: List::empty(), shown: List::empty(), modelled: skeleton.copy(), modelled_points: copied(points), modelled_parts: List::empty(), height, blend: 0.0, joints: joints.copy(), morphology, colliders: colliders_of(&desc), layers, view: blank_view(), hang: false, hung: false, goal: none, goal_held: false, bones: List::empty(), bones_on: List::empty(), bones_held: false, overlay: false, reaches: List::empty(), soft: false, goal_velocity: vec3(0.0, 0.0, 0.0), deviation: vec3(0.0, 0.0, 0.0), turned: Quat::identity() })
         true
     }
 
@@ -623,10 +637,31 @@ impl Simulation {
 
     /// Holds the hips of `entity`'s ragdoll at `at` in the world each step, or lets them go (none): where an animation that places a figure puts them, with the rest of the body hanging from them by its joints. The hips are the joint the thighs hang from.
     pub fn hold_hips(&mut self, entity: ecs::Entity, at: Transform?) {
+        let seconds = self.frame_seconds.max(0.001)
         for i in 0..self.dolls.len {
             let d = self.dolls.get_mut(i) else continue
-            if d.entity == entity { d.goal = at }
+            if d.entity != entity { continue }
+            let was = d.goal
+            if at {
+                if was { d.goal_velocity = (at.position - was.position) / seconds }
+            }
+            d.goal = at
         }
+    }
+
+    /// Has `entity`'s hips held by a soft spring and not pinned (`on`): pulled to where `hold_hips` has them by a force, hard up (the body's weight hangs from them) and softer sideways and forward, and turned back by a torque, so that the body can sway and turn as what it does asks of it:
+    /// a leg swung, an arm. `hips_deviation` says how far they went.
+    pub fn soften_hips(&mut self, entity: ecs::Entity, on: bool) {
+        for i in 0..self.dolls.len {
+            let d = self.dolls.get_mut(i) else continue
+            if d.entity == entity { d.soft = on }
+        }
+    }
+
+    /// How far from where `hold_hips` has them the hips of `entity`'s ragdoll are, in the world, and how far they are turned from it, after the last step: nothing, if they are pinned.
+    pub fn hips_deviation(&self, entity: ecs::Entity) -> (Vec3, Quat) {
+        for d in &self.dolls { if d.entity == entity { return (d.deviation, d.turned) } }
+        (vec3(0.0, 0.0, 0.0), Quat::identity())
     }
 
     /// Holds each bone of `entity`'s ragdoll that `which` says (one flag for each joint) at the place `places` has it (the world's, one for each joint) each step, so that the joints an animation moves are exactly where it has them, whatever touches them, and the ones it leaves be hang from them. Empty lists let go.
@@ -775,8 +810,45 @@ impl Simulation {
                 continue
             }
             physics::World::wake(&mut self.world, d.id)
-            physics::World::pin(&mut self.world, body, goal, dt)
+            if !d.soft {
+                physics::World::pin(&mut self.world, body, goal, dt)
+                d.goal_held = true
+                d.deviation = vec3(0.0, 0.0, 0.0)
+                d.turned = Quat::identity()
+                continue
+            }
+            // A soft spring: dynamic, pulled by a force (hard up, soft along the ground) braked against the goal's own motion, and turned by a torque as a couple of impulses.
+            physics::World::pin(&mut self.world, body, none, dt)
             d.goal_held = true
+            let count = d.tension.skeleton.count
+            let mut moving: List<physics::Motion> = List::with_capacity(count)
+            for _ in 0..count { moving.push(physics::Motion { centre: vec3(0.0, 0.0, 0.0), velocity: vec3(0.0, 0.0, 0.0), spin: vec3(0.0, 0.0, 0.0) }) }
+            physics::World::read_motion(&self.world, d.id, moving.as_slice_mut())
+            let motion = moving.get(*parent as usize) else continue
+            let at = self.world.transform_of(body)
+            let off = goal.position - at.position
+            let slow = motion.velocity - d.goal_velocity
+            let force = vec3(off.x * PELVIS_LEVEL - slow.x * PELVIS_LEVEL_BRAKE, off.y * PELVIS_UP - motion.velocity.y * PELVIS_UP_BRAKE, off.z * PELVIS_LEVEL - slow.z * PELVIS_LEVEL_BRAKE)
+            physics::World::push(&mut self.world, body, force * dt, motion.centre)
+            // How far it is turned from where it should be, as an axis times an angle, and the torque that turns it back.
+            let wrong = goal.rotation * at.rotation.inverse
+            let sign = if wrong.w < 0.0 { -1.0 } else { 1.0 }
+            let w = (wrong.w * sign).clamp(-1.0, 1.0)
+            let angle = 2.0 * w.acos()
+            let sine = (1.0 - w * w).max(0.0).sqrt()
+            let axis = if sine > 0.0001 { vec3(wrong.x * sign, wrong.y * sign, wrong.z * sign) / sine } else { vec3(0.0, 0.0, 0.0) }
+            let torque = axis * (angle * PELVIS_TURN) - motion.spin * PELVIS_TURN_BRAKE
+            let impulse = torque * dt
+            if impulse.length > 0.00001 {
+                // A couple: equal and opposite impulses either side of the middle, across the way it is to turn.
+                let across = if impulse.normalized.dot(vec3(0.0, 1.0, 0.0)).abs() < 0.9 { impulse.cross(vec3(0.0, 1.0, 0.0)).normalized } else { impulse.cross(vec3(1.0, 0.0, 0.0)).normalized }
+                let arm = 0.15
+                let each = impulse.cross(across) * (0.5 / arm)
+                physics::World::push(&mut self.world, body, each, motion.centre + across * arm)
+                physics::World::push(&mut self.world, body, each * -1.0, motion.centre - across * arm)
+            }
+            d.deviation = at.position - goal.position
+            d.turned = at.rotation * goal.rotation.inverse
         }
     }
 

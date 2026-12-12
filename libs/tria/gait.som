@@ -64,6 +64,8 @@ pub struct Gait {
     pub yaw: f32,
     pub twist: f32,
     pub sway: f32,
+    /// How much of the arms' swing, the chest's and head's turning back, the pelvis's sway and the trunk's lean is worked out here, 0 to 1: the rest is left to the ragdoll over this, whose own weights and joints find it (`Physical::physical`).
+    pub balance: f32,
     /// How fast the figure goes at a full walk, in metres a second: slower, the steps are shorter.
     pub full_speed: f32,
     /// How far a foot is tucked up in the air, in metres.
@@ -192,7 +194,7 @@ impl Gait {
         let mut coms: List<Vec3> = List::empty()
         for foot in &feet { coms.push(foot.hip_at + (foot.rest - foot.hip_at) * 0.5) }
         let footsteps = Footsteps::of(feet, ahead)
-        Gait { footsteps, swings, pelvis, base: hung, front: ahead, right, stride: length * 1.4, duty: 0.6, lift: length * 0.12, bob: 0.03, lean: 0.07, kilos: 70.0, cancel: 0.3, yaw: 0.06, twist: 0.6, sway: 0.3, full_speed: 1.4, tuck: length * 0.2, width: 0.03, ease: 10.0, moving: 0.0, air: 0.0, sink: 0.0, loads: [0.0, 0.0], counter: 0.0, shift: 0.0, tilt: 0.0, axis, spine, head, coms, seen: false }
+        Gait { footsteps, swings, pelvis, base: hung, front: ahead, right, stride: length * 1.4, duty: 0.6, lift: length * 0.12, bob: 0.03, lean: 0.07, kilos: 70.0, cancel: 0.3, yaw: 0.06, twist: 0.6, sway: 0.3, balance: 1.0, full_speed: 1.4, tuck: length * 0.2, width: 0.03, ease: 10.0, moving: 0.0, air: 0.0, sink: 0.0, loads: [0.0, 0.0], counter: 0.0, shift: 0.0, tilt: 0.0, axis, spine, head, coms, seen: false }
     }
 
     /// A weight of `kilos` carried in the right hand (`right`) or the left: it moves the figure's centre of mass, which the pelvis and the trunk move against, and that arm swings the less for it. None (0) puts it down.
@@ -302,8 +304,8 @@ impl Gait {
         let off = if down > 0.0 { moment / total - stand / down } else { 0.0 }
         let grounded = 1.0 - self.air
         let settle = 1.0 - (-BALANCE_EASE * dt).exp()
-        self.shift += ((-self.sway * off).clamp(-MOST_SWAY, MOST_SWAY) * grounded - self.shift) * settle
-        self.tilt += ((-self.sway * off / TRUNK_HEIGHT).clamp(-MOST_LEAN, MOST_LEAN) * grounded - self.tilt) * settle
+        self.shift += ((-self.sway * off).clamp(-MOST_SWAY, MOST_SWAY) * grounded * self.balance - self.shift) * settle
+        self.tilt += ((-self.sway * off / TRUNK_HEIGHT).clamp(-MOST_LEAN, MOST_LEAN) * grounded * self.balance - self.tilt) * settle
         // The pelvis turns with the steps: the right way round when the right leg is forward.
         let mut forward_right: f32 = 0.0
         for i in 0..self.footsteps.feet.len {
@@ -341,12 +343,12 @@ impl Gait {
         let spine_joints = self.spine.len
         for k in 0..spine_joints {
             let joint = self.spine.get(k) else continue
-            let mut turn = Quat::from_axis_angle(up, -(1.0 + self.twist) * psi / spine_joints as f32)
+            let mut turn = Quat::from_axis_angle(up, -(1.0 + self.twist) * psi * self.balance / spine_joints as f32)
             if k == 0 { turn = Quat::from_axis_angle(front, self.tilt) * turn }
             ik::turn_joint(skeleton, pose, *joint, turn)
         }
         let heading = self.head
-        if heading { ik::turn_joint(skeleton, pose, heading, Quat::from_axis_angle(up, self.twist * psi)) }
+        if heading { ik::turn_joint(skeleton, pose, heading, Quat::from_axis_angle(up, self.twist * psi * self.balance)) }
         // Each foot to where its step has it, or tucked up if the figure is in the air.
         for i in 0..self.footsteps.feet.len {
             let foot = self.footsteps.feet.get(i) else continue
@@ -361,7 +363,7 @@ impl Gait {
             let load = if arm.side > 0.0 { self.loads[1] } else { self.loads[0] }
             let weight = self.kilos * ARM_SHARE
             let free = weight * arm.centre
-            ik::turn_joint(skeleton, pose, arm.shoulder, Quat::from_axis_angle(self.right, arm.side * (free / (free + load * arm.length)) * self.counter * grounded))
+            ik::turn_joint(skeleton, pose, arm.shoulder, Quat::from_axis_angle(self.right, arm.side * (free / (free + load * arm.length)) * self.counter * grounded * self.balance))
         }
     }
 }

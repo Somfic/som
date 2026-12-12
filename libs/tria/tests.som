@@ -2005,6 +2005,13 @@ fn bone_at(sim: &Simulation, bone: usize) -> Vec3 {
     sim.world.transform_of(body).position
 }
 
+/// How the first ragdoll of `sim`'s `bone` is turned in the world.
+fn bone_turn(sim: &Simulation, bone: usize) -> Quat {
+    let d = sim.dolls.get(0) else @fail("no ragdoll")
+    let body = physics::World::ragdoll_body(&sim.world, d.id, bone)
+    sim.world.transform_of(body).rotation
+}
+
 /// A figure in zero gravity, made, with its head's index.
 fn floating_figure() -> (Simulation, ecs::Entity, usize)? {
     let skeleton = rigged_figure() else return none
@@ -2361,4 +2368,75 @@ fn a_step_up_clears_the_edge_by_rising_early_and_one_down_goes_down_late() {
     assert(height_progress(0.5, true) > 0.8, "up: most of the way by the middle of the step: {height_progress(0.5, true)}")
     assert(height_progress(0.5, false) < 0.4, "down: not far by the middle: {height_progress(0.5, false)}")
     assert(height_progress(1.0, false) == 1.0, "and all of it by the end")
+}
+
+@test
+fn hips_held_by_a_soft_spring_go_where_they_are_held_and_can_be_turned_there_but_pinned_ones_are_exactly_there() {
+    let (mut soft, who, _) = floating_figure() else return
+    let (mut pinned, _, _) = floating_figure() else return
+    let hips = soft.hips_of(who) else @fail("no hips")
+    let start = bone_at(&soft, hips)
+    soft.soften_hips(who, true)
+    // Held 30 cm along x from where they were.
+    let natural = bone_turn(&soft, hips)
+    let goal = Transform::new(start + vec3(0.3, 0.0, 0.0), natural)
+    for _ in 0..240 {
+        soft.hold_hips(who, goal)
+        pinned.hold_hips(who, goal)
+        soft.step(1.0 / 60.0)
+        pinned.step(1.0 / 60.0)
+    }
+    assert((bone_at(&soft, hips) - goal.position).length < 0.06, "soft: it got there: {(bone_at(&soft, hips) - goal.position).length} off")
+    let (off, turn) = soft.hips_deviation(who)
+    assert(off.length < 0.06, "and says how far it is from it: {off.length}")
+    assert(2.0 * turn.w.abs().min(1.0).acos() < 0.25, "not turned far from it, pulled along by the body as it goes: {turn.w}")
+    assert((bone_at(&pinned, hips) - goal.position).length < 0.01, "pinned: exactly there")
+    let (none_off, none_turn) = pinned.hips_deviation(who)
+    assert(none_off.length == 0.0 && none_turn.w > 0.9999, "and with no deviation")
+}
+
+@test
+fn a_gait_that_leaves_the_balance_to_something_else_does_not_swing_the_arms_or_sway() {
+    let rig = walker_rig()
+    let mut worked = Gait::of(&rig, &walker_joints(), vec3(0.0, 0.0, 1.0)) else @fail("no gait")
+    let mut left = Gait::of(&rig, &walker_joints(), vec3(0.0, 0.0, 1.0)) else @fail("no gait")
+    left.balance = 0.0
+    let mut a = rig.bind_pose()
+    let mut b = rig.bind_pose()
+    let mut at_a = Transform::identity()
+    let mut at_b = Transform::identity()
+    gait_frames(&mut worked, &rig, &mut a, &mut at_a, 1.4, true, 150)
+    gait_frames(&mut left, &rig, &mut b, &mut at_b, 1.4, true, 150)
+    let mut range_worked: f32 = 0.0
+    let mut range_left: f32 = 0.0
+    let first_a = at_joint(&rig, &a, string::from("fore.L")).z
+    let first_b = at_joint(&rig, &b, string::from("fore.L")).z
+    let mut sway_left: f32 = 0.0
+    for _ in 0..200 {
+        gait_frames(&mut worked, &rig, &mut a, &mut at_a, 1.4, true, 1)
+        gait_frames(&mut left, &rig, &mut b, &mut at_b, 1.4, true, 1)
+        range_worked = range_worked.max((at_joint(&rig, &a, string::from("fore.L")).z - first_a).abs())
+        range_left = range_left.max((at_joint(&rig, &b, string::from("fore.L")).z - first_b).abs())
+        sway_left = sway_left.max(left.shift.abs()).max(left.tilt.abs())
+    }
+    assert(range_worked > 0.1, "the gait that works it out swings the arms: {range_worked}")
+    assert(range_left < 0.03, "the one that leaves it to another does not: {range_left}")
+    assert(sway_left < 0.001, "nor sways nor leans: {sway_left}")
+}
+
+@test
+fn hips_held_by_a_soft_spring_are_turned_back_to_where_they_are_held_turned() {
+    let (mut soft, who, _) = floating_figure() else return
+    let hips = soft.hips_of(who) else @fail("no hips")
+    let start = bone_at(&soft, hips)
+    soft.soften_hips(who, true)
+    // Held where they are, and turned half a radian about the vertical from how they were.
+    let goal = Transform::new(start, Quat::from_axis_angle(vec3(0.0, 1.0, 0.0), 0.5) * bone_turn(&soft, hips))
+    for _ in 0..240 {
+        soft.hold_hips(who, goal)
+        soft.step(1.0 / 60.0)
+    }
+    let (off, turn) = soft.hips_deviation(who)
+    assert(2.0 * turn.w.abs().min(1.0).acos() < 0.1, "turned to it, give or take: {2.0 * turn.w.abs().min(1.0).acos()} rad off")
+    assert(off.length < 0.03, "and where it was: {off.length}")
 }

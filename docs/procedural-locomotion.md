@@ -189,6 +189,34 @@ What the research says about each layer, and what is in and what is not:
 Next in this line: a clip's foot contacts driving the same `Footsteps` (`Foot::swinging` and the footprints from what a clip's feet
 do), so that the robot gets the terrain-aware landing and the legs' layer without the gait.
 
+## The ragdoll finding the balance itself (first version, 2026-12-12)
+
+`Physical::physical` (0 to 1, 0.5 by default) is how much of the balance the ragdoll is left to find. At 0 nothing is different: the
+gait works the arms' swing, the chest's and head's turning back, the sway and the lean out (`Gait::balance` 1), and the pelvis is
+pinned where the gait has it. Above 0, `Gait::balance` is `1 - physical` (what the gait works out is scaled by it, the pelvis's
+turn with the steps stays), and the pelvis of the ragdoll is held by a soft spring in place of a pin (`Simulation::soften_hips`): a force
+hard up (the body hangs from it) and soft along the ground, braked against the goal's own speed, and a torque for how far it is turned,
+applied as a couple of impulses; the legs' feet stay pinned (stance) or pulled (a step). What is drawn has the root where the
+body's pelvis is (`hips_deviation`: how far it is from where it was held, and turned, about the point it is held at), so a sway or a
+turn shows.
+
+Measured on a forced walk on the flat (the figure's forearms and head against its pelvis over 130 frames of a steady walk):
+
+| `physical` | arms (`arms`) | hand swing | head sideways of the pelvis |
+|---|---|---|---|
+| 0 (worked out) | 0.4 | 0.38 and 0.38 m | -0.06 to 0.06 m |
+| 0.5 | 0.4 | 0.26 and 0.25 m | -0.04 to 0.08 m |
+| 1 (the ragdoll's own) | 0.4 | 0.14 and 0.29 m | -0.16 to 0.11 m |
+| 1 | 0.15 | 0.16 and 0.14 m | -0.02 to 0.10 m |
+
+The ragdoll finds an arm swing by itself (the arms are pendulums on a trunk that is turned by the steps), smaller than the worked-out
+one, and more uneven and with more sway when nothing is worked out. Half and half is even and has the head steady, which is why 0.5.
+
+What it is not: a controller for the centre of mass. Nothing here moves the pelvis over the foot that is down from the *real* weights of
+the bodies (the ragdoll has them, `Doll::masses`, and their middles, `read_motion`): the sway is the gait's share, and what the
+body does for itself. And a load carried in a hand (`Gait::carry`) is only in the gait's arithmetic, not a weight on the hand's body.
+Next here: the centre of mass from the bodies (loads as mass on the hand), steering the pelvis's goal by it.
+
 ## Open questions
 
 - A walk that stops or turns on the spot: the settle steps decide how it looks. Tune on screen.
