@@ -147,6 +147,48 @@ that the cut is in the wrong place. A footstep planner that looks at the terrain
 snap the landing to a tread and take the step length from the tread's depth, the way their stride retargeting shortens a stride) is
 what "one foot per step" on stairs asks for.
 
+## The three layers (refactored 2026-12-12, after Valve's talk)
+
+```
+Footsteps     (libs/tria/footsteps.som)  where each foot stands and will stand, and when: footprints in the world, chosen from the ground
+    v
+Gait          (libs/tria/gait.som)       how the body moves for them: the swing arc, the pelvis, the balance, the arms; ik for the legs
+    v
+FootPlacement (libs/tria/feet.som)       the legs' layer: the ground under each foot, the pelvis dropped to reach it, the sole to the slope;
+                                         also for a clip, which has no footsteps of its own (`Leg::expect` is 0)
+```
+
+Data goes one way, down. `Footsteps::update` takes the world (`physics::World::ground_ray`, which goes through the figure's own
+bones), the figure's place and speed, and does: the lift of the foot that has trailed too far (the rearmost when the other is down),
+the choice of the footprint it will make (aimed at where the body will have it rest, then `snap`ped: the middle of a tread between
+two risers; the toe pulled clear of an edge ahead and the heel of one behind; open ground left as aimed), the step going on and
+landing, and the step length: a flight of stairs ahead (`tread_depth`: two risers in 1.2 m, a tread apart) makes it a tread less
+what the body goes in the step, a foot to each tread, and eased back on the flat. `Gait::place` turns the footsteps into a pose.
+`FootPlacement` reads `Gait::expected` (the height of the ground the gait means each foot to be on). The earlier callbacks between
+the gait and foot placement (`set_ground`, `landing`) are gone.
+
+Measured on the test level's 15 cm stairs (a forced walk up them in the real game): every one of eight treads had a foot, in the
+middle (46 to 59 percent across), none sunk. Before, with the stride unchanged, a foot landed on every second tread, and one
+landed with its toe against the first riser.
+
+What the research says about each layer, and what is in and what is not:
+
+- **Footsteps.** Valve's footstep prediction (the time to the next landing and where the body will be then) is `update`'s aim; their
+  stride retargeting's "previous and next footstep" is `Foot::previous` and `next`; a patent for stairs by shifting the phase so that
+  feet land on tread centres (US 9,251,617) is `snap`, done on position and not on phase. Wu and Popovic plan each foot's trajectory
+  at the start of a step, which is what lift-off does here. Not in: a path to look along (the aim is along the way the figure faces,
+  not a navigation path), turning while a step is in the air, footholds that avoid obstacles, a clip's own foot contacts as the timing.
+- **Gait.** Johansen's thesis, the base of Valve's retargeting, keeps the foot motion in a stride-relative frame (the foot base); here
+  the path is an eased interpolation between two footprints with a lift, the same idea with a procedural curve. Not in: a foot base
+  that stays parallel to the ground through the whole step (the sole is turned at the planted foot by the legs' layer), a stored
+  stride-relative foot motion for a clip.
+- **Legs.** Kovar, Schreiner and Gleicher's footskate cleanup blends what IK changes into the frames around it so that nothing pops,
+  filters the root, and stretches the leg for what is left; ours eases the pelvis (`SINK_EASE`) and the leg clamps at its length.
+  Not in: stretching the leg for the residual.
+
+Next in this line: a clip's foot contacts driving the same `Footsteps` (`Foot::swinging` and the footprints from what a clip's feet
+do), so that the robot gets the terrain-aware landing and the legs' layer without the gait.
+
 ## Open questions
 
 - A walk that stops or turns on the spot: the settle steps decide how it looks. Tune on screen.

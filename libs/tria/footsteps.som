@@ -1,0 +1,281 @@
+//! Where a figure's feet go, and when: its footsteps. A foot is on the ground at a footprint (the spot of ground its sole is on, in the world), or in a step from the footprint it left to the one it will make. It lifts when it has trailed as
+//! far behind where it rests under the hip as a stride allows (or, standing, a little way) and the other foot is down, and the footprint it will make is chosen then from the ground: worked out from where the body will be when the foot
+//! lands, at the speed it goes and the way it faces, then looked at, to find a flat place to stand within a hand's breadth of it (the middle of a stair's tread, not its edge), and again if what it was aimed at moves. A flight of stairs ahead
+//! (the ground jumping at regular distances) makes the steps as long as a tread, a foot to each: the stride shortened, as Valve's stride retargeting shortens one for the ground it goes over.
+//!
+//! This is the first of three layers. What a foot does between two footprints is the motion's (`Gait`: the arc, the pelvis, the balance, the arms), and the legs that follow it, the pelvis that goes down to let them reach and the sole turned
+//! to the slope, are the legs' (`FootPlacement`). The design is in `docs/procedural-locomotion.md`.
+
+/// How far a foot standing on the ground may be from where it rests under the hip, at a standstill, in metres: further, and it steps back under the body.
+@const SETTLE: f32 = 0.1
+
+/// How long a step takes, at least and at most, in seconds.
+@const STEP_LEAST: f32 = 0.2
+@const STEP_MOST: f32 = 0.5
+
+/// How far from the plane the figure stands on the ground is looked for, up and down, in metres: what the capsule steps over.
+@const GROUND_UP: f32 = 0.6
+@const GROUND_DOWN: f32 = 0.8
+
+/// How far apart the samples of the ground are, in metres, how many of them each way are looked at for a flat place to stand, how much the ground may differ over one (a tread), and how far a footprint is let be moved to the middle of one.
+@const SAMPLE: f32 = 0.05
+@const SEARCH: i32 = 6
+@const FLAT: f32 = 0.03
+@const SNAP: f32 = 0.2
+
+/// How far a foot's sole goes ahead of the ankle's spot and behind it, in metres: what has to be flat for it to stand on.
+@const TOE: f32 = 0.15
+@const HEEL: f32 = 0.1
+
+/// How far the ground has to jump between two samples to be a riser, how far ahead stairs are looked for, in metres, and how fast the step length goes to the stairs' and back, as `1 - e^(-ease * seconds)` of the way each frame.
+@const RISER: f32 = 0.04
+@const AHEAD: f32 = 1.2
+@const HALF_EASE: f32 = 8.0
+
+/// How far what a step was aimed at has to move, in metres, for the footprint to be chosen again.
+@const REPLAN: f32 = 0.12
+
+/// How far through the rise or fall of a step it has gone, when it is `t` of the way through it: up early, so the foot clears the edge of what it steps up on, and down late.
+mod fn height_progress(t: f32, up: bool) -> f32 {
+    let s = if up { (t * 1.5).clamp(0.0, 1.0) } else { ((t - 0.3) / 0.7).clamp(0.0, 1.0) }
+    s * s * (3.0 - 2.0 * s)
+}
+
+/// What a walk is, for the footsteps: how far a leg goes in a cycle, how much of it a foot is on the ground for, how far apart sideways the feet land beyond where they rest, and how fast the figure goes at a full walk.
+pub struct StepRules {
+    pub stride: f32,
+    pub duty: f32,
+    pub width: f32,
+    pub full_speed: f32,
+}
+
+/// One foot: its leg's joints and where they rest in the model, which side of the body it is on (1 the figure's right, -1 its left), and where it is: on the footprint `previous`, or in a step from there to `next`, `through` of the way.
+pub struct Foot {
+    pub hip: usize,
+    pub knee: usize,
+    pub ankle: usize,
+    pub rest: Vec3,
+    pub hip_at: Vec3,
+    pub knee_at: Vec3,
+    pub length: f32,
+    pub side: f32,
+    pub swinging: bool,
+    pub previous: Vec3,
+    pub next: Vec3,
+    pub through: f32,
+    /// What the step's footprint was aimed at, in the world: it is chosen again if this moves.
+    pub aim: Vec3,
+}
+
+/// The feet of a figure, and where they stand and will stand.
+pub struct Footsteps {
+    pub feet: List<Foot>,
+    /// The way the model faces, in its own space, and the way the figure goes along the ground now, in the world (length 1).
+    front: Vec3,
+    pub heading: Vec3,
+    /// Half the length of a step now: the stride's, or a flight of stairs' (eased).
+    pub half: f32,
+    /// How many steps have been taken.
+    pub taken: u32,
+    placed: bool,
+}
+
+impl Footsteps {
+    /// The footsteps of `feet`, a model facing `front` in its own space.
+    pub fn of(feet: List<Foot>, front: Vec3) -> Footsteps = Footsteps { feet, front: front.normalized, heading: vec3(0.0, 0.0, 1.0), half: 0.0, taken: 0, placed: false };
+
+    /// Whether foot `i` is in a step.
+    pub fn swinging(&self, i: usize) -> bool {
+        let foot = self.feet.get(i) else return false
+        foot.swinging
+    }
+
+    /// Where foot `i`'s sole is now, in the world: on its footprint, or across the ground from the one it left to the one it will make, up or down to it as it goes (the foot's arc above the ground is the motion's).
+    pub fn sole(&self, i: usize) -> Vec3 {
+        let foot = self.feet.get(i) else return vec3(0.0, 0.0, 0.0)
+        if !foot.swinging { return foot.previous }
+        let up = vec3(0.0, 1.0, 0.0)
+        let t = foot.through.clamp(0.0, 1.0)
+        let eased = t * t * (3.0 - 2.0 * t)
+        let travel = foot.next - foot.previous
+        let across = travel - up * travel.dot(up)
+        foot.previous + across * eased + up * (travel.dot(up) * height_progress(t, travel.dot(up) >= 0.0))
+    }
+
+    /// How high above the plane the figure stands on the ground under foot `i` is meant to be now: its footprint's, or how far up or down its step has gone.
+    pub fn expected(&self, i: usize, plane: f32) -> f32 = self.sole(i).y - plane;
+
+    /// The feet `dt` seconds on, the figure at `to_world` (the model's place in the world) with the ground it stands on at `plane`, going at `speed` along the way it faces, `moving` (0 to 1) of a full walk, in the air or not: steps go on and land, and a
+    /// foot that has trailed too far behind lifts, if the other is down, the one furthest first, its next footprint chosen from the ground `world` has.
+    pub fn update<W: physics::World>(&mut self, world: &W, to_world: Transform, plane: f32, speed: f32, moving: f32, flying: bool, rules: &StepRules, dt: f32) {
+        let up = vec3(0.0, 1.0, 0.0)
+        let facing = to_world.direction(self.front)
+        let level_facing = facing - up * facing.dot(up)
+        if level_facing.length > 0.0001 { self.heading = level_facing.normalized }
+        let heading = self.heading
+        let right = heading.cross(up)
+        // Where each leg rests, on the plane under the hip.
+        let mut neutral: List<Vec3> = List::with_capacity(self.feet.len)
+        for foot in &self.feet {
+            let at = to_world.point(foot.rest)
+            neutral.push(vec3(at.x, plane, at.z))
+        }
+        let natural = rules.stride * rules.duty * 0.5
+        if !self.placed {
+            self.half = natural
+            for i in 0..self.feet.len {
+                let n = neutral.get(i) else continue
+                let foot = self.feet.get_mut(i) else continue
+                let mut height = plane
+                let found = ground_at(world, *n, plane)
+                if found { height = found }
+                let print = vec3(n.x, height, n.z)
+                foot.previous = print
+                foot.next = print
+                foot.aim = print
+            }
+            self.placed = true
+        }
+        if flying {
+            // In the air the feet go with the body, and stand where they rest when it lands.
+            for i in 0..self.feet.len {
+                let n = neutral.get(i) else continue
+                let foot = self.feet.get_mut(i) else continue
+                foot.previous = *n
+                foot.next = *n
+                foot.swinging = false
+            }
+            return
+        }
+        // A flight of stairs ahead has a foot to each tread: the step is shortened, and goes back to the stride's on the flat.
+        let mut target = natural
+        if moving > 0.2 {
+            let first = neutral.get(0)
+            let second = neutral.get(1)
+            if first {
+                if second {
+                    let depth = tread_depth(world, (*first + *second) * 0.5, heading, plane)
+                    // A foot to each tread: a foot's cycle (the ground it stands on as the body goes by, and what the body goes in its step) is two treads long, so what it stands on is a tread less half of what goes in the step.
+                    if depth { target = natural.min((depth - 0.5 * speed * STEP_LEAST).max(0.1)) }
+                }
+            }
+        }
+        self.half += (target - self.half) * (1.0 - (-HALF_EASE * dt).exp())
+        let half = self.half
+        let reach = SETTLE + (half - SETTLE) * moving
+        let step_time = (2.0 * half / rules.duty * (1.0 - rules.duty) / speed.max(0.4)).clamp(STEP_LEAST, STEP_MOST)
+
+        // A step goes on, and lands on its footprint; if what it was aimed at has moved, the footprint is chosen again.
+        for i in 0..self.feet.len {
+            let n = neutral.get(i) else continue
+            let foot = self.feet.get_mut(i) else continue
+            if !foot.swinging { continue }
+            foot.through += dt / step_time
+            if foot.through >= 1.0 {
+                foot.swinging = false
+                foot.previous = foot.next
+                continue
+            }
+            let remaining = step_time * (1.0 - foot.through)
+            let aim = *n + heading * (speed * remaining + half * moving) + right * (foot.side * rules.width * moving)
+            if (aim - foot.aim).length > REPLAN {
+                foot.aim = aim
+                foot.next = snap(world, aim, heading, plane)
+            }
+        }
+        // Which foot has trailed further than it should: behind where the leg rests, or to the side of where it lands, or ahead of where it lands (a foot that has just come down a stride ahead is where it should be, not a stride away).
+        let mut far: [f32; 2] = [0.0, 0.0]
+        let mut down: [bool; 2] = [false, false]
+        for i in 0..2 {
+            let foot = self.feet.get(i) else return
+            let n = neutral.get(i) else return
+            let off = foot.previous - *n - right * (foot.side * rules.width * moving)
+            let level = off - up * off.dot(up)
+            let along = level.dot(heading)
+            let across = level - heading * along
+            let behind = (-along).max(0.0)
+            let ahead = (along - half * moving - SETTLE).max(0.0)
+            far[i] = (behind * behind + ahead * ahead + across.dot(across)).sqrt()
+            down[i] = !foot.swinging
+        }
+        let mut lifts: usize = 2
+        for i in 0..2 {
+            let other = 1 - i
+            if !down[i] || far[i] <= reach { continue }
+            if !down[other] && far[i] <= 2.0 * half { continue }
+            if lifts == 2 || far[i] > far[lifts] { lifts = i }
+        }
+        if lifts < 2 {
+            let n = neutral.get(lifts) else return
+            let foot = self.feet.get_mut(lifts) else return
+            let aim = *n + heading * (speed * step_time + half * moving) + right * (foot.side * rules.width * moving)
+            foot.swinging = true
+            foot.through = 0.0
+            foot.aim = aim
+            foot.next = snap(world, aim, heading, plane)
+            self.taken += 1
+        }
+    }
+}
+
+/// How high the ground is at `at` (its x and z), looked for from `GROUND_UP` over `plane` down `GROUND_DOWN` under it, none if there is none there.
+fn ground_at<W: physics::World>(world: &W, at: Vec3, plane: f32) -> f32? {
+    let hit = world.ground_ray(physics::Ray::new(vec3(at.x, plane + GROUND_UP, at.z), vec3(0.0, -1.0, 0.0), GROUND_UP + GROUND_DOWN))?
+    hit.point.y
+}
+
+/// The footprint to make for a step aimed at `aim` (x and z) by a figure going `heading`: on the ground there, but where the ground is a tread between two risers, in the middle of it and not on its edge. Open ground is left as it is, as is
+/// the aim where there is no ground.
+fn snap<W: physics::World>(world: &W, aim: Vec3, heading: Vec3, plane: f32) -> Vec3 {
+    let here = ground_at(world, aim, plane) else return vec3(aim.x, plane, aim.z)
+    // How far the ground stays as high as it is where the step is aimed, each way along the way it goes, in samples.
+    let mut forward: i32 = 0
+    for k in 1..(SEARCH + 1) {
+        let p = aim + heading * (SAMPLE * k as f32)
+        let h = ground_at(world, p, plane) else break
+        if (h - here).abs() > FLAT { break }
+        forward = k
+    }
+    let mut back: i32 = 0
+    for k in 1..(SEARCH + 1) {
+        let p = aim - heading * (SAMPLE * k as f32)
+        let h = ground_at(world, p, plane) else break
+        if (h - here).abs() > FLAT { break }
+        back = k
+    }
+    // As far as was looked either way: open ground, and the foot goes where it was aimed. Edges both sides: a tread, and its middle. An edge ahead only, and the foot is pulled back so that the toe is clear of it; one behind only, and it goes on so that the heel is.
+    let open_ahead = forward == SEARCH
+    let open_behind = back == SEARCH
+    if open_ahead && open_behind { return vec3(aim.x, here, aim.z) }
+    let room_ahead = forward as f32 * SAMPLE
+    let room_behind = back as f32 * SAMPLE
+    let mut shift = (room_ahead - room_behind) * 0.5
+    if open_behind { shift = (room_ahead - TOE).min(0.0) }
+    if open_ahead { shift = (HEEL - room_behind).max(0.0) }
+    shift = shift.clamp(-SNAP, SNAP)
+    let landing = aim + heading * shift
+    vec3(landing.x, here, landing.z)
+}
+
+/// How deep the treads of the stairs ahead are, in metres, looking from `from` along `heading`: the distance between the first two risers (jumps of the ground) in `AHEAD` metres, if there are two and they are a tread apart.
+fn tread_depth<W: physics::World>(world: &W, from: Vec3, heading: Vec3, plane: f32) -> f32? {
+    let mut before = ground_at(world, from, plane)?
+    let mut first: f32 = -1.0
+    let mut depth: f32 = -1.0
+    let samples = (AHEAD / SAMPLE) as i32
+    for k in 1..(samples + 1) {
+        let s = SAMPLE * k as f32
+        let h = ground_at(world, from + heading * s, plane) else break
+        if (h - before).abs() > RISER {
+            if first < 0.0 {
+                first = s
+            } else {
+                depth = s - first
+                break
+            }
+        }
+        before = h
+    }
+    if depth >= 0.15 && depth <= 0.6 { return depth }
+    none
+}

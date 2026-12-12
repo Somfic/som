@@ -1606,9 +1606,14 @@ fn walker_joints() -> human::Joints {
 
 /// `frames` frames of 1/60 second of the gait going at `speed` along the ground (the model faces +z, and the body goes along with it), on it or in the air.
 fn gait_frames(gait: &mut Gait, rig: &anim::Skeleton, pose: &mut anim::Pose, body: &mut Transform, speed: f32, on_floor: bool, frames: u32) {
+    gait_frames_over(gait, &physics::FakeWorld::flat(0.0), rig, pose, body, speed, on_floor, frames)
+}
+
+/// The same, over the ground `world` has.
+fn gait_frames_over<W: physics::World>(gait: &mut Gait, world: &W, rig: &anim::Skeleton, pose: &mut anim::Pose, body: &mut Transform, speed: f32, on_floor: bool, frames: u32) {
     for _ in 0..frames {
         *body = Transform::new(body.position + vec3(0.0, 0.0, speed / 60.0), body.rotation)
-        gait.place(rig, pose, *body, speed, on_floor, 1.0 / 60.0)
+        gait.place(world, rig, pose, *body, speed, on_floor, 1.0 / 60.0)
     }
 }
 
@@ -1628,7 +1633,7 @@ fn a_figure_at_rest_has_its_feet_where_it_was_made_and_its_arms_let_down() {
     let shoulder = at_joint(&rig, &pose, string::from("upper.L"))
     let elbow = at_joint(&rig, &pose, string::from("fore.L"))
     assert(elbow.y < shoulder.y - 0.25, "the arm hangs: {shoulder.y} {elbow.y}")
-    assert(gait.taken == 0, "no step was taken")
+    assert(gait.taken() == 0, "no step was taken")
     assert(gait.shift.abs() < 0.001 && gait.tilt.abs() < 0.001 && gait.counter.abs() < 0.001, "and nothing sways: {gait.shift} {gait.tilt} {gait.counter}")
 }
 
@@ -1643,21 +1648,21 @@ fn steps_come_by_how_far_the_figure_goes_and_a_slower_walk_takes_fewer_in_the_ti
     let mut at_b = Transform::identity()
     // Two stretches of the same walk take the same number of steps (give or take the one that was about to be), and a slower walk takes shorter ones: more for the distance, fewer for the time.
     gait_frames(&mut quick, &rig, &mut a, &mut at_a, 1.4, true, 60)
-    let warm = quick.taken
+    let warm = quick.taken()
     gait_frames(&mut quick, &rig, &mut a, &mut at_a, 1.4, true, 120)
-    let first = quick.taken - warm
+    let first = quick.taken() - warm
     gait_frames(&mut quick, &rig, &mut a, &mut at_a, 1.4, true, 120)
-    let second = quick.taken - warm - first
+    let second = quick.taken() - warm - first
     assert(first >= 3, "it stepped: {first}")
     assert((first as i32 - second as i32).abs() <= 1, "the same steps: {first} {second}")
     gait_frames(&mut slow, &rig, &mut b, &mut at_b, 0.7, true, 60)
-    let slow_warm = slow.taken
+    let slow_warm = slow.taken()
     gait_frames(&mut slow, &rig, &mut b, &mut at_b, 0.7, true, 120)
-    assert(slow.taken - slow_warm < first, "slower, fewer steps in the time: {slow.taken - slow_warm} against {first}")
+    assert(slow.taken() - slow_warm < first, "slower, fewer steps in the time: {slow.taken() - slow_warm} against {first}")
     // In the air it is not stepping.
-    let before = quick.taken
+    let before = quick.taken()
     gait_frames(&mut quick, &rig, &mut a, &mut at_a, 1.4, false, 30)
-    assert(quick.taken == before, "no steps in the air")
+    assert(quick.taken() == before, "no steps in the air")
 }
 
 @test
@@ -1790,12 +1795,12 @@ fn a_figure_that_stops_brings_its_feet_under_it_and_one_turned_on_the_spot_steps
     assert(!gait.swinging(0) && !gait.swinging(1), "both down")
     assert((left.z - rest.z).abs() < 0.12 && (right.z - rest.z).abs() < 0.12, "under it, give or take a settle: {left.z} {right.z} from {rest.z}")
     // Turned on the spot half way round, a degree and a half a frame: it steps to keep its feet under it.
-    let taken = gait.taken
+    let taken = gait.taken()
     for k in 0..120 {
         body = Transform::new(body.position, Quat::from_axis_angle(vec3(0.0, 1.0, 0.0), 3.1415927 * (k as f32 + 1.0) / 120.0))
-        gait.place(&rig, &mut pose, body, 0.0, true, 1.0 / 60.0)
+        gait.place(&physics::FakeWorld::flat(0.0), &rig, &mut pose, body, 0.0, true, 1.0 / 60.0)
     }
-    assert(gait.taken > taken + 1, "it stepped round: {gait.taken} after {taken}")
+    assert(gait.taken() > taken + 1, "it stepped round: {gait.taken()} after {taken}")
 }
 
 // The player: its arithmetic, and it walking on a floor of Jolt's in a world without a window.
@@ -2256,33 +2261,86 @@ fn the_pelvis_turns_with_the_steps_the_chest_turns_back_and_the_pelvis_goes_over
 }
 
 @test
-fn a_gait_told_the_ground_is_higher_where_it_lands_steps_up_to_it_and_stands_there() {
+fn a_gait_over_ground_that_is_higher_stands_on_it() {
     let rig = walker_rig()
     let mut gait = Gait::of(&rig, &walker_joints(), vec3(0.0, 0.0, 1.0)) else @fail("no gait")
     let mut pose = rig.bind_pose()
     let mut body = Transform::identity()
-    gait_frames(&mut gait, &rig, &mut pose, &mut body, 1.4, true, 90)
-    // The ground is 20 cm up from now on, wherever a foot lands.
-    for _ in 0..240 {
-        gait.set_ground(0, 0.2)
-        gait.set_ground(1, 0.2)
-        gait_frames(&mut gait, &rig, &mut pose, &mut body, 1.4, true, 1)
-    }
-    // Standing on it: the feet that are down are 20 cm over where they rest, and the gait says that is where the ground is meant to be.
+    // The ground is 20 cm up, all over.
+    let raised = physics::FakeWorld::flat(0.2)
+    gait_frames_over(&mut gait, &raised, &rig, &mut pose, &mut body, 1.4, true, 150)
     let mut checked: u32 = 0
     for _ in 0..120 {
-        gait.set_ground(0, 0.2)
-        gait.set_ground(1, 0.2)
-        gait_frames(&mut gait, &rig, &mut pose, &mut body, 1.4, true, 1)
+        gait_frames_over(&mut gait, &raised, &rig, &mut pose, &mut body, 1.4, true, 1)
         for (i, name) in [(0, "foot.L"), (1, "foot.R")] {
             if gait.swinging(i) { continue }
             let y = at_joint(&rig, &pose, name).y
             assert((y - 0.3).abs() < 0.02, "a foot that is down stands 20 cm up: {y}")
-            assert((gait.expected(i) - 0.2).abs() < 0.01, "and that is what is expected: {gait.expected(i)}")
+            assert((gait.expected(i, 0.0) - 0.2).abs() < 0.01, "and that is what is expected: {gait.expected(i, 0.0)}")
             checked += 1
         }
     }
     assert(checked > 100, "feet were down: {checked}")
+}
+
+/// A world of the floor, four stairs 15 cm up and 30 cm deep from z = 1, and a landing after them at 60 cm.
+fn four_stairs() -> jolt::World {
+    let mut world = jolt::World::with_threads(0)
+    world.add_static(physics::Shape::Cuboid(vec3(50.0, 0.5, 50.0)), Transform::at(vec3(0.0, -0.5, 0.0)))
+    for i in 0..4 {
+        let high = 0.15 * (i + 1) as f32
+        world.add_static(physics::Shape::Cuboid(vec3(2.5, high * 0.5, 0.15)), Transform::at(vec3(0.0, high * 0.5, 1.15 + 0.3 * i as f32)))
+    }
+    world.add_static(physics::Shape::Cuboid(vec3(2.5, 0.3, 5.0)), Transform::at(vec3(0.0, 0.3, 7.2)))
+    world
+}
+
+/// How high the ground of `four_stairs` is at `z`.
+fn stair_height(z: f32) -> f32 {
+    if z < 1.0 { return 0.0 }
+    if z >= 2.2 { return 0.6 }
+    0.15 * (((z - 1.0) / 0.3) as i32 + 1) as f32
+}
+
+@test
+fn a_gait_over_stairs_lands_each_foot_in_the_middle_of_a_tread_with_a_step_the_length_of_one() {
+    let rig = walker_rig()
+    let mut gait = Gait::of(&rig, &walker_joints(), vec3(0.0, 0.0, 1.0)) else @fail("no gait")
+    let mut pose = rig.bind_pose()
+    let world = four_stairs()
+    let mut body = Transform::at(vec3(0.0, 0.0, -1.0))
+    let natural = gait.stride * gait.duty * 0.5
+    let mut shortest = natural
+    let mut landings: u32 = 0
+    let mut on_treads: u32 = 0
+    let mut was = [false, false]
+    for _ in 0..360 {
+        // The body goes along and up with the ground, as a capsule on the stairs does, a little behind it.
+        let y = body.position.y + (stair_height(body.position.z) - body.position.y) * 0.15
+        body = Transform::at(vec3(0.0, y, body.position.z))
+        gait_frames_over(&mut gait, &world, &rig, &mut pose, &mut body, 1.4, true, 1)
+        shortest = shortest.min(gait.footsteps.half)
+        for i in 0..2 {
+            let swinging = gait.swinging(i)
+            if was[i] && !swinging {
+                let foot = gait.footsteps.feet.get(i) else @fail("no foot")
+                let z = foot.previous.z
+                // Before the stairs, a foot is not so near the first riser as to go into it with its toe.
+                if z > 0.5 && z < 1.0 { assert(z < 0.86, "a toe clear of the first riser: {z}") }
+                // A footprint on a tread with a riser after it (the last tread is the landing's): inside it, at its height.
+                if z > 1.05 && z < 1.85 {
+                    landings += 1
+                    let along = (z - 1.0) / 0.3
+                    let across = along - (along as i32) as f32
+                    if across > 0.15 && across < 0.85 && (foot.previous.y - stair_height(z)).abs() < 0.02 { on_treads += 1 }
+                }
+            }
+            was[i] = swinging
+        }
+    }
+    assert(landings >= 2, "feet landed on the stairs: {landings}")
+    assert(on_treads == landings, "every one in the middle of a tread, at its height: {on_treads} of {landings}")
+    assert(shortest < natural - 0.04, "and the steps shorter than a walk's: {shortest} against {natural}")
 }
 
 @test

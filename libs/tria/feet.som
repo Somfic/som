@@ -172,30 +172,17 @@ impl Behaviour for FootPlacement {
         let sim = world.first<Simulation>() else return
         // The figure is lent out of the world while its feet are placed, for the ground to be asked of the simulation in it.
         let mut actor = world.take<Actor>(me) else return
-        // A gait that is walking the figure looks ahead: the ground where each foot in a step will land is asked of the simulation, and told to the gait for the next frame; and where it expects the ground to be at each foot, now, this takes the animation to mean.
-        let mut heights: List<(usize, f32)> = List::empty()
+        // A gait that is walking the figure has chosen where each foot stands, from the ground: how high over the plane the figure stands on, at each foot now, is what this takes the animation to mean by the ground.
         let mut expects: List<f32> = List::empty()
         let gait = world.get<Gait>(me)
         if gait {
-            let physics = world.get<Simulation>(sim)
-            if physics {
-                let at = actor.character.place
-                for i in 0..self.legs.len {
-                    expects.push(gait.expected(i))
-                    let land = gait.landing(i, at, &actor.character.skeleton) else continue
-                    let hit = physics.world.ground_ray(physics::Ray::new(vec3(land.x, at.position.y + self.look_up, land.z), vec3(0.0, -1.0, 0.0), self.look_up + self.look_down)) else continue
-                    heights.push((i, hit.point.y - at.position.y))
-                }
-            }
+            let plane = actor.character.place.position.y
+            for i in 0..self.legs.len { expects.push(gait.expected(i, plane)) }
         }
         for i in 0..expects.len {
             let leg = self.legs.get_mut(i) else continue
             let value = expects.get(i) else continue
             leg.expect = *value
-        }
-        if heights.len > 0 {
-            let gait = world.get_mut<Gait>(me)
-            if gait { for h in &heights { gait.set_ground(h[0], h[1]) } }
         }
         if !actor.driven {
             let physics = world.get<Simulation>(sim)
