@@ -41,7 +41,7 @@ fn the_sun_in_cascades_has_a_size_and_a_filter_by_its_quality() {
 fn traces_rays(settings: GraphicsSettings) -> bool {
     let ao = match settings.ambient_occlusion { AmbientOcclusion::RayTraced => true, _ => false }
     let reflections = match settings.reflections { Reflections::RayTraced => true, _ => false }
-    ao || reflections || settings.global_illumination == GlobalIllumination::RayTraced || settings.shadows.is_traced() || settings.glass.is_traced()
+    ao || reflections || settings.global_illumination == GlobalIllumination::RayTraced || settings.shadows.is_traced() || settings.glass.is_traced() || settings.subsurface.is_traced()
 }
 
 @test
@@ -79,4 +79,25 @@ fn gizmos_are_added_cleared_and_counted_and_a_frame_has_room_for_so_many() {
     assert(shapes.is_empty, "cleared")
     for _ in 0..(MOST_GIZMOS + 10) { shapes.sphere(vec3(0.0, 0.0, 0.0), 0.1, vec4(1.0, 1.0, 1.0, 1.0), false) }
     assert(shapes.shapes.len == MOST_GIZMOS, "no more than the buffer has room for: {shapes.shapes.len}")
+}
+
+@test
+fn the_techniques_of_subsurface_scattering_say_what_they_do_and_what_they_spend() {
+    let off = Subsurface::Off
+    let lit = Subsurface::Translucency
+    let screen = Subsurface::ScreenSpace(Quality::Medium)
+    let traced = Subsurface::RayTraced(Quality::Medium)
+    assert(!off.is_lit_through() && lit.is_lit_through() && screen.is_lit_through() && !traced.is_lit_through(), "which find the light through a thin part as it is lit")
+    assert(!off.is_blurred() && !lit.is_blurred() && screen.is_blurred() && traced.is_blurred(), "which blur")
+    assert(!off.is_traced() && !lit.is_traced() && !screen.is_traced() && traced.is_traced(), "which trace")
+    assert(Subsurface::ScreenSpace(Quality::Low).taps() < screen.taps() && screen.taps() < Subsurface::ScreenSpace(Quality::High).taps(), "the places a pixel reads follow the quality")
+    assert(Subsurface::RayTraced(Quality::Low).rays() < traced.rays() && traced.rays() < Subsurface::RayTraced(Quality::High).rays(), "the rays a pixel traces follow the quality")
+    assert(off.taps() == 0 && lit.rays() == 0 && screen.rays() == 0, "what doesn't blur or trace spends nothing")
+}
+
+@test
+fn only_a_gpu_that_traces_rays_in_hardware_starts_with_rays_for_what_scatters() {
+    assert(!GraphicsSettings::for_quality(Quality::High).subsurface.is_traced(), "the best settings trace the light through what scatters, which is picked")
+    assert(GraphicsSettings::for_quality(Quality::High).subsurface.is_blurred(), "the best settings blur it")
+    assert(GraphicsSettings::for_quality(Quality::Low).subsurface == Subsurface::Translucency, "the lowest settings find only the light through a thin part")
 }

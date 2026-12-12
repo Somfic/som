@@ -18,11 +18,16 @@ mod struct Receiver {
 }
 
 /// The surface `g`, which is not the sky (part 0), as `eye` sees it.
-pub fn receiver_of(g: gbuffer::Surface, materials: &gpu::Buffer<scene::Material>, eye: Vec3) -> Receiver {
+pub fn receiver_of(g: gbuffer::Surface, materials: &gpu::Buffer<scene::Material>, eye: Vec3) -> Receiver = receiver_with(g, g.params(materials.clamped((g.part - 1) as usize).params).diffused(), eye);
+
+/// `receiver_of` for a pane of glass, which is what its material says it is: not a solid that scatters light under its surface made matte (`pbr::Params::diffused`).
+pub fn pane_receiver_of(g: gbuffer::Surface, materials: &gpu::Buffer<scene::Material>, eye: Vec3) -> Receiver = receiver_with(g, g.params(materials.clamped((g.part - 1) as usize).params), eye);
+
+fn receiver_with(g: gbuffer::Surface, params: pbr::Params, eye: Vec3) -> Receiver {
     let away = g.position - eye
     let mut shading = g.shading_normal()
     if g.normal().dot(away) > 0.0 { shading = -shading }
-    let mut brdf = pbr::Brdf::new(g.params(materials.clamped((g.part - 1) as usize).params))
+    let mut brdf = pbr::Brdf::new(params)
     if g.anisotropy_amount() > 0.0 { brdf = brdf.with_tangent(g.anisotropy_direction()) }
     Receiver { brdf, shading, to_eye: -away.normalized }
 }

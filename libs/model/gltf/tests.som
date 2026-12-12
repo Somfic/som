@@ -954,6 +954,7 @@ fn material_of(json: string) -> Material {
         transmission: m.transmission,
         volume: m.volume,
         scatter: m.scatter,
+        diffuse_transmission: m.diffuse_transmission,
     }
 }
 
@@ -2474,4 +2475,19 @@ fn the_triangles_of_a_scene_are_in_the_world_three_corners_to_a_triangle() {
     // The second's corners are numbered into the same list, after the first's points.
     let ids = corners.get(3) else @fail("no corner")
     assert_eq(*ids, 3, "numbered past the first's three points")
+}
+
+@test
+fn a_diffuse_transmission_is_read_with_its_defaults() {
+    let m = material_of("{{'extensions': {{'KHR_materials_diffuse_transmission': {{'diffuseTransmissionFactor': 0.5, 'diffuseTransmissionColorFactor': [1.0, 0.5, 0.25]}}}}}}")
+    let t = m.diffuse_transmission else @fail("no diffuse transmission")
+    assert_eq(t.factor, 0.5, "half goes through")
+    assert(t.color_factor == vec3(1.0, 0.5, 0.25), "in its colour")
+    assert(t.texture == none && t.color_texture == none, "no pictures")
+    let plain = material_of("{{}}")
+    assert(plain.diffuse_transmission == none, "none where the material hasn't the extension")
+    let bare = material_of("{{'extensions': {{'KHR_materials_diffuse_transmission': {{}}}}}}")
+    let defaults = bare.diffuse_transmission else @fail("no diffuse transmission")
+    assert_eq(defaults.factor, 0.0, "the factor defaults to 0")
+    assert(defaults.color_factor == vec3(1.0, 1.0, 1.0), "the colour to white")
 }

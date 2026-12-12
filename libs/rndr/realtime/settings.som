@@ -94,6 +94,15 @@ pub enum Volumetrics { Off = 0, Fog = 1, Froxel(Quality) = 2 }
 @Eq
 pub enum Glass { ScreenSpace = 0, Off = 1, RayTraced(Quality) = 2 }
 
+/// The light that goes in under the surface of what scatters it (skin, wax, marble, leaves: a material whose `pbr::Params::scattering` has some) and comes out somewhere
+/// else (`subsurface/`): none, so what scatters is as matte as anything; the light of the lights that comes through a thin part, found as they light it (`Translucency`: a back
+/// lit glow and no more, which is all that is cheap enough for the lowest settings); the lights' matte light blurred in the picture over as far as the material says light
+/// goes under its surface, a few places a pixel as `Quality` says, with the thin parts' glow too, since a blur can't see through (`ScreenSpace`); or by rays (`traced.som`): the
+/// light that goes through a solid and out, or is scattered once on the way, found by tracing through it, and the rest, scattered many times, by the same blur, which
+/// goes by the shape of what is there and not the picture alone (`RayTraced`, with `Quality` how many rays a pixel).
+@Eq
+pub enum Subsurface { Off = 0, Translucency = 1, ScreenSpace(Quality) = 2, RayTraced(Quality) = 3 }
+
 /// The sun's cascaded shadows' own settings: how much they spend (`Quality::Low` maps half the size and a few places looked up for each pixel, `High` many), and how soft they are:
 /// the penumbra is as wide, at some distance from what casts the shadow, as the sun's disc makes it (as wide as for the ray traced shadows with `softness` 1, twice as wide with 2),
 /// so a shadow is sharp where it starts and softer the further it goes. 0 for sharp edges throughout.
@@ -119,6 +128,7 @@ impl Copy for Volumetrics {}
 impl Copy for DirectLighting {}
 impl Copy for AntiAliasing {}
 impl Copy for Glass {}
+impl Copy for Subsurface {}
 impl Copy for Prepass {}
 impl Copy for Quality {}
 
@@ -137,6 +147,7 @@ pub struct GraphicsSettings {
     pub render_scale: resolution::RenderScale,
     pub prepass: Prepass,
     pub glass: Glass,
+    pub subsurface: Subsurface,
     /// The film curve the light is shown through.
     pub tonemap: post::Tonemap,
 }
@@ -162,6 +173,35 @@ impl Glass {
     pub fn is_traced(self) -> bool = match self { Glass::RayTraced(_) => true, _ => false };
 }
 
+impl Subsurface {
+    /// Whether the light that goes through a thin part is found while the lights light it (`direct::lit_by_lights`): by the techniques that can't see through the
+    /// surface, since the ones with rays do it by tracing.
+    pub fn is_lit_through(self) -> bool = match self { Subsurface::Translucency => true, Subsurface::ScreenSpace(_) => true, _ => false };
+
+    /// Whether the lights' matte light is blurred over the picture afterwards (`subsurface::Diffusion`).
+    pub fn is_blurred(self) -> bool = match self { Subsurface::ScreenSpace(_) => true, Subsurface::RayTraced(_) => true, _ => false };
+
+    /// Whether light is traced through what scatters.
+    pub fn is_traced(self) -> bool = match self { Subsurface::RayTraced(_) => true, _ => false };
+
+    /// How many paths a pixel traces through what scatters: what `quality` spends.
+    pub fn rays(self) -> i32 {
+        match self {
+            Subsurface::RayTraced(quality) => if quality == Quality::Low { 1 } else if quality == Quality::Medium { 2 } else { 4 },
+            _ => 0,
+        }
+    }
+
+    /// How many places a pixel's blur reads: what `quality` spends.
+    pub fn taps(self) -> i32 {
+        match self {
+            Subsurface::ScreenSpace(quality) => if quality == Quality::Low { 8 } else if quality == Quality::Medium { 16 } else { 32 },
+            Subsurface::RayTraced(quality) => if quality == Quality::Low { 8 } else if quality == Quality::Medium { 12 } else { 24 },
+            _ => 0,
+        }
+    }
+}
+
 impl GraphicsSettings {
     /// Everything at its best: what a frame starts with on a GPU that traces rays in hardware (`for_gpu`).
     pub fn default() -> GraphicsSettings = GraphicsSettings {
@@ -176,6 +216,7 @@ impl GraphicsSettings {
         render_scale: resolution::RenderScale::Full,
         prepass: Prepass::On,
         glass: Glass::ScreenSpace,
+        subsurface: Subsurface::ScreenSpace(Quality::Medium),
         tonemap: post::Tonemap::Agx,
     };
 
@@ -202,6 +243,7 @@ impl GraphicsSettings {
             reflections: Reflections::Sky(Quality::Low),
             shadows: Shadows::Cascaded(Cascades { quality: Quality::Low, softness: 1.0, denoise: false }),
             volumetrics: Volumetrics::Fog,
+            subsurface: Subsurface::Translucency,
             render_scale: resolution::RenderScale::ThreeQuarters,
             ..GraphicsSettings::default()
         }

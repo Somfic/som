@@ -7,6 +7,7 @@ impl pipeline::Pass<realtime::Frame> for Prepare {
         frame.counter += 1
         // The pass that puts the air over the picture says so, if it does.
         frame.output.air = false
+        frame.output.scattered = false
         // Every image the passes fit to the window is that much of it from here on: of its pixels, not its points, which on a screen with more
         // pixels to a point (`gpu.scale`) are fewer, and stretched.
         gpu.render_scale = frame.settings.render_scale.share() * gpu.scale

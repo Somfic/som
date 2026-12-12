@@ -1,0 +1,205 @@
+//! `Subsurface::RayTraced`: the light that goes into what scatters it and comes out found by tracing it through, where `ScreenSpace` blurs the light on the surface and can't see the shape of what is there. After Zhang
+//! and d'Eon 2025 ("Real-Time Subsurface Scattering via Hybrid ReSTIR-Path-Tracing and Diffusion"): the light that goes in at the pixel's surface in a direction picked by the cosine, through the solid to where it comes
+//! out, is found by a ray, and the light of the lights where it comes out (the light that is not scattered), and, from a place picked along the way and a direction picked by the phase function, by a second ray, of what
+//! is scattered once. What is scattered more than once is the blur's (`gathered_multiple`), of the profile that is left when what is scattered once is taken from it. What lets light through and doesn't scatter in
+//! a medium (a rind, a leaf) has the first ray alone, with no way to go through it lost.
+
+use som::gpu
+use som::gpu::ray
+use som::mem
+use som::noise
+use wgpu
+use rndr::scene
+use rndr::gbuffer
+use rndr::pbr
+use rndr::tracing
+use rndr::post
+use rndr::pipeline
+use rndr::realtime
+use rndr::realtime::direct
+use rndr::realtime::indirect
+
+/// A way in the hemisphere round `axis`, as likely as the cosine of its angle from it, from two numbers from 0 up to 1: what a diffuse transmission sends light by.
+fn cosine_round(axis: Vec3, a: f32, b: f32) -> Vec3 {
+    let helper = if axis.x.abs() < 0.9 { vec3(1.0, 0.0, 0.0) } else { vec3(0.0, 1.0, 0.0) }
+    let t = axis.cross(helper).normalized
+    let u = axis.cross(t)
+    let radius = a.sqrt()
+    let angle = f32::TAU * b
+    t * (radius * angle.cos()) + u * (radius * angle.sin()) + axis * (1.0 - a).max(0.0).sqrt()
+}
+
+/// The light of the lights on a point of the surface of the solid, on its outside, `normal` the way that faces: each light's share, as the cosine makes it, if a ray from the point gets to it (a ray towards a point
+/// picked on the sun's disc, as the path tracer has its soft edge). Not the sky's: that is the light from everywhere else's.
+fn outside_light(point: Vec3, normal: Vec3, materials: &gpu::Buffer<scene::Material>, lights: &gpu::Buffer<realtime::Caster>, lighting: &direct::Lighting, scene: &ray::Traced, rng: &mut Random) -> Vec3 {
+    let mut total = vec3(0.0, 0.0, 0.0)
+    let origin = point + normal * lighting.lift * 4.0
+    for i in 0..lighting.count {
+        let caster = lights.clamped(i as usize)
+        let lamp = caster.light
+        let (l, mut reach) = direct::toward_light(caster, point)
+        let facing = normal.dot(l)
+        if reach <= 0.0 || facing <= 0.0 { continue }
+        if i == lighting.sun {
+            let way = tracing::towards_sun(rng, l)
+            if !tracing::open(scene, materials, ray::Ray::new(origin, way), lighting.lift, rng) { continue }
+        } else if lamp.kind != scene::DIRECTIONAL && caster.layer >= 0 {
+            reach = reach * direct::lamp_by_ray(scene, materials, lamp, origin, lighting.lift, rng)
+        }
+        let light = lamp.color * (lamp.intensity * reach * facing)
+        total = total + vec3(light.r, light.g, light.b)
+    }
+    total
+}
+
+/// Which way the surface `hit` by a ray going `dir` from inside a solid faces to the outside: along the ray.
+fn outward(hit: ray::Hit, dir: Vec3) -> Vec3 = if hit.normal.dot(dir) > 0.0 { hit.normal } else { -hit.normal };
+
+/// The light that comes out of what the pixel `p` shows, found by `rays` paths through it: for what scatters in a medium (`Medium`) the light that goes through to where it comes out, less what the medium takes of it, and the light
+/// scattered once on the way, found from a place picked along the path as likely as the medium scatters there, in a direction picked by its phase function; for what only lets light through, the light where it comes out.
+/// The light of the lights in each is `outside_light`.
+fn through_rays(g: gbuffer::Surface, eye: Vec3, materials: &gpu::Buffer<scene::Material>, lights: &gpu::Buffer<realtime::Caster>, lighting: &direct::Lighting, scene: &ray::Traced, p: Vec2i, frame: u32, rays: i32) -> Vec3 {
+    let dark = vec3(0.0, 0.0, 0.0)
+    if g.part == 0 { return dark }
+    let params = g.params(materials.clamped((g.part - 1) as usize).params)
+    let s = params.scattering()
+    if s.blur <= 0.0 && s.through <= 0.0 { return dark }
+    let away = g.position - eye
+    let mut normal = g.normal().normalized
+    if normal.dot(away) > 0.0 { normal = -normal }
+    // The way in starts a little inside the surface, so that it isn't found where it starts.
+    let start = g.position - normal * (lighting.lift * 4.0 + 0.0005 * away.length)
+    let mut rng = Random::new(p.x as u32, p.y as u32, frame + 31337)
+    let medium = pbr::Medium::of(params)
+    let mut total = dark
+    for _ in 0..rays {
+        let in_way = cosine_round(-normal, rng.next(), rng.next())
+        let first = ray::Ray::new(start, in_way)
+        let found = scene.trace(first) else continue
+        let d1 = found.t
+        let out_at = first.at(d1)
+        let out_light = outside_light(out_at, outward(found, in_way), materials, lights, lighting, scene, &mut rng)
+        if !(s.blur > 0.0 && medium.scatters) {
+            // Only let through: the colour of it and how much, as `lit_through` has it.
+            let through = params.albedo * s.kept * s.through
+            total = total + vec3(through.r * out_light.x, through.g * out_light.y, through.b * out_light.z)
+            continue
+        }
+        let k = medium.extinction
+        // Not scattered: the medium takes its share over the way.
+        let mut found_light = vec3((-k.r * d1).exp() * out_light.x, (-k.g * d1).exp() * out_light.y, (-k.b * d1).exp() * out_light.z)
+        // Scattered once: where along the way is picked as the medium scatters there, over the way and no further.
+        let reach = (1.0 - (-medium.mean * d1).exp()).max(0.000001)
+        let t = -(1.0 - rng.next() * reach).max(0.000001).ln() / medium.mean
+        let odds = medium.mean * (-medium.mean * t).exp() / reach
+        let at = first.at(t)
+        let turned = medium.turn(in_way, &mut rng)
+        let second = ray::Ray::new(at, turned)
+        let again = scene.trace(second)
+        if again {
+            let d2 = again.t
+            let exit_at = second.at(d2)
+            let exit_light = outside_light(exit_at, outward(again, turned), materials, lights, lighting, scene, &mut rng)
+            let once = vec3(
+                medium.albedo.r * k.r * (-k.r * (t + d2)).exp() * exit_light.x,
+                medium.albedo.g * k.g * (-k.g * (t + d2)).exp() * exit_light.y,
+                medium.albedo.b * k.b * (-k.b * (t + d2)).exp() * exit_light.z,
+            )
+            found_light = found_light + once / odds.max(0.000001)
+        }
+        total = total + found_light * s.blur
+    }
+    total / rays.max(1) as f32
+}
+
+/// Makes `frame.output.subsurface`, as `Diffusion` does: the change to the direct light where it scatters, for what the blur makes of the light that is scattered more than once and the rays of the rest, averaged over the last frames.
+pub struct Traced {
+    matte: wgpu::Kernel<Vec4>,
+    blur: wgpu::Kernel<Vec4>,
+    trace: wgpu::Kernel<Vec4>,
+    smooth: wgpu::Kernel<Vec4>,
+    settle: wgpu::Kernel<Vec4>,
+    light: gpu::Image<Vec4>,
+    multiple: gpu::Image<Vec4>,
+    raw: gpu::Image<Vec4>,
+    smoothed: gpu::Image<Vec4>,
+    held: direct::LightHeld,
+    seen: realtime::Fingerprint,
+}
+
+impl Traced {
+    pub fn new(gpu: &mut wgpu::Gpu) -> Traced {
+        Traced {
+            matte: wgpu::Kernel::empty(),
+            blur: wgpu::Kernel::empty(),
+            trace: wgpu::Kernel::empty(),
+            smooth: wgpu::Kernel::empty(),
+            settle: wgpu::Kernel::empty(),
+            light: gpu.image(1, 1),
+            multiple: gpu.image(1, 1),
+            raw: gpu.image(1, 1),
+            smoothed: gpu.image(1, 1),
+            held: direct::LightHeld { materials: gpu.buffer(1), lights: gpu.buffer(1) },
+            seen: realtime::Fingerprint { triangles: 0, parts: 0, low: vec3(0.0, 0.0, 0.0), high: vec3(0.0, 0.0, 0.0) },
+        }
+    }
+}
+
+impl pipeline::Pass<realtime::Frame> for Traced {
+    fn outputs(&self, frame: &realtime::Frame) -> List<pipeline::Output> = realtime::showing(string::from("scattered"), &frame.output.subsurface.before)
+    fn name(&self) -> string = string::from("ray traced")
+    fn runs(&self, frame: &realtime::Frame) -> bool = frame.settings.subsurface.is_traced()
+    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {
+        let model = frame.model.at(0)
+        let now = realtime::Fingerprint::of(model)
+        self.held.materials = realtime::handle(&model.material_buffer)
+        self.held.lights = realtime::handle(&frame.shadows.lights_on_gpu)
+        let deferred = frame.settings.direct_lighting == realtime::DirectLighting::Deferred
+        let lighting = if deferred { direct::lighting_of(frame) } else { direct::lighting_for_draws(frame) }
+        // The rays through what scatters are traced whatever the shadows are made by.
+        frame.ready_to_trace(gpu)
+        gpu.fit_points(&mut self.light)
+        gpu.fit_points(&mut self.multiple)
+        gpu.fit_points(&mut self.raw)
+        gpu.fit_points(&mut self.smoothed)
+        let history_gone = frame.output.subsurface.begin(frame.counter, (image) => gpu.fit_points(image))
+        let fresh = history_gone || !self.seen.is(&now)
+        self.seen = now
+        let eye = frame.camera.eye
+        let camera = frame.camera
+        let last_camera = frame.gbuffer.last_camera
+        let counter = frame.counter
+        let taps = frame.settings.subsurface.taps()
+        let paths = frame.settings.subsurface.rays()
+        let held = &self.held
+        let traced = &frame.rays
+        let surfaces = &frame.gbuffer.surfaces
+        let previous = &frame.gbuffer.previous
+        let sun_seen = if frame.shadows.sun_filtered { &frame.shadows.sun_history.before } else { &frame.shadows.sun_seen }
+        self.matte.fill(gpu, &mut self.light, (p) => matte_at(surfaces.get(p), eye, &held.materials, &held.lights, &lighting, &traced.scene, sun_seen.get(p).x, p, counter, deferred))
+        {
+            let matte = &self.light
+            self.blur.fill(gpu, &mut self.multiple, (p) => gathered_multiple(p, &*matte, &*surfaces, &held.materials, camera, taps, counter))
+        }
+        {
+            let multiple = &self.multiple
+            self.trace.fill(gpu, &mut self.raw, (p) => {
+                let found = through_rays(surfaces.get(p), eye, &held.materials, &held.lights, &lighting, &traced.scene, p, counter, paths)
+                let blurred = multiple.get(p)
+                vec4(blurred.x + found.x, blurred.y + found.y, blurred.z + found.z, 1.0)
+            })
+        }
+        {
+            let raw = &self.raw
+            self.smooth.fill(gpu, &mut self.smoothed, (p) => smoothed(p, &*raw, &*surfaces, eye, counter))
+        }
+        {
+            let raw = &self.smoothed
+            let before = &frame.output.subsurface.before
+            self.settle.fill(gpu, &mut frame.output.subsurface.now, (p) => indirect::accumulated(change_at(&*raw, p), &*before, &*previous, surfaces.get(p), last_camera, camera, p, fresh, 0.0, HISTORY))
+        }
+        frame.output.subsurface.end(frame.counter)
+        frame.output.scattered = true
+    }
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.matte.time_ms(gpu) + self.blur.time_ms(gpu) + self.trace.time_ms(gpu) + self.smooth.time_ms(gpu) + self.settle.time_ms(gpu)
+}

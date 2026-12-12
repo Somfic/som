@@ -12,6 +12,8 @@
 #   - Three of their models for texture coordinates and vertex colours, `model/uvtest/*.glb`:
 #     MultiUVTest (a second set of coordinates), VertexColorTest and TextureCoordinateTest.
 #   - Models of things from the same repository, `model/samples/*.glb`: the CommercialRefrigerator, a glass door and bottles, and the CesiumMan, a walking skinned figure.
+#     The ScatteringSkull (a solid that scatters light, `KHR_materials_scatter`) is there too, and the MandarinOrange (a rind that lets light through,
+#     `KHR_materials_diffuse_transmission`), a glTF with its pictures beside it in `model/samples/MandarinOrange/`.
 #   - Bistro-Demo-Tweaked (Godot project; CC BY 4.0), converted to one glTF by `crates/tools/bistro`:
 #     `model/bistro/Bistro.gltf`, its buffers and pictures. Only when asked for, as `bistro`.
 # Each once: it does nothing for a scene that's all there. Give a name, `sponza`, `sibenik` or
@@ -103,12 +105,22 @@ if [ "$wanted" = all ] || [ "$wanted" = samples ]; then
     base=https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models
     mkdir -p "$model/samples"
     fetched=0
-    for name in CommercialRefrigerator CesiumMan; do
+    for name in CommercialRefrigerator CesiumMan ScatteringSkull; do
         if [ ! -f "$model/samples/$name.glb" ]; then
             curl -fsSL -o "$model/samples/$name.glb" "$base/$name/glTF-Binary/$name.glb"
             fetched=1
         fi
     done
+    # The orange is a .gltf with its buffer and pictures in files of their own: the ones it says it has.
+    orange="$model/samples/MandarinOrange"
+    if [ ! -f "$orange/MandarinOrange.gltf" ]; then
+        mkdir -p "$orange"
+        curl -fsSL -o "$orange/MandarinOrange.gltf" "$base/MandarinOrange/glTF/MandarinOrange.gltf"
+        for uri in $(grep -o '"uri" *: *"[^"]*"' "$orange/MandarinOrange.gltf" | sed 's/.*"\([^"]*\)"$/\1/' | grep -v '^data:'); do
+            curl -fsSL -o "$orange/$uri" "$base/MandarinOrange/glTF/$uri"
+        done
+        fetched=1
+    fi
     if [ "$fetched" = 1 ]; then echo "ready: $model/samples"; else echo "already there: $model/samples"; fi
 fi
 

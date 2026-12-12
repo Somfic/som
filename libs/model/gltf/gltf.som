@@ -42,6 +42,7 @@
 //!   `KHR_materials_dispersion` (`dispersion`, always there), `KHR_materials_specular`
 //!   (`specular`), `KHR_materials_clearcoat` (`clearcoat`), `KHR_materials_sheen` (`sheen`),
 //!   `KHR_materials_anisotropy` (`anisotropy`), `KHR_materials_iridescence` (`iridescence`),
+//!   `KHR_materials_diffuse_transmission` (`diffuse_transmission`),
 //!   `KHR_materials_transmission` (`transmission`), `KHR_materials_volume` (`volume`) and
 //!   `KHR_materials_scatter` (`scatter`, a draft: read as the Khronos `ScatterTest` model has
 //!   it). `KHR_lights_punctual` is read into `Gltf::lights` and `Node::light`, and `light_instances`
@@ -78,10 +79,11 @@ use image
 use anim
 
 /// The extensions a file can list in `extensionsRequired` and still be read.
-@const SUPPORTED_EXTENSIONS: [string; 15] = [
+@const SUPPORTED_EXTENSIONS: [string; 16] = [
     "KHR_lights_punctual",
     "KHR_materials_anisotropy",
     "KHR_materials_clearcoat",
+    "KHR_materials_diffuse_transmission",
     "KHR_materials_dispersion",
     "KHR_materials_emissive_strength",
     "KHR_materials_ior",
@@ -491,6 +493,19 @@ pub struct Scatter {
     pub scatter_strength_factor: f32,
 }
 
+/// From `KHR_materials_diffuse_transmission`: a share of the light a surface doesn't reflect that it sends through diffusely, out of the other side, as a leaf or a rind does.
+@Copy
+pub struct DiffuseTransmission {
+    /// Default 0.
+    pub factor: f32,
+    /// In its alpha, times `factor`.
+    pub texture: TextureRef?,
+    /// Linear colour of what comes through. Default (1, 1, 1).
+    pub color_factor: Vec3,
+    /// In colour (sRGB), times `color_factor`.
+    pub color_texture: TextureRef?,
+}
+
 /// How a material's alpha is used.
 @Copy @Eq
 pub enum AlphaMode {
@@ -565,6 +580,8 @@ pub struct Material {
     pub volume: Volume?,
     /// From `KHR_materials_scatter`.
     pub scatter: Scatter?,
+    /// From `KHR_materials_diffuse_transmission`.
+    pub diffuse_transmission: DiffuseTransmission?,
 }
 
 /// How a texture's coordinates outside 0 to 1 are made to be inside it: the file's number is
@@ -973,6 +990,7 @@ impl Material {
             transmission: none,
             volume: none,
             scatter: none,
+            diffuse_transmission: none,
         }
     }
 
@@ -1735,6 +1753,15 @@ fn read_scatter(v: &json::Value, what: &string) -> Scatter! {
     }
 }
 
+fn read_diffuse_transmission(v: &json::Value, what: &string) -> DiffuseTransmission! {
+    DiffuseTransmission {
+        factor: f32_of(v, "diffuseTransmissionFactor", 0.0, what)?,
+        texture: read_texture_member(v, "diffuseTransmissionTexture", what)?,
+        color_factor: vec3_of(v, "diffuseTransmissionColorFactor", vec3(1.0, 1.0, 1.0), what)?,
+        color_texture: read_texture_member(v, "diffuseTransmissionColorTexture", what)?,
+    }
+}
+
 fn read_material(v: &json::Value, index: usize) -> Material! {
     let what = "material {index}"
     let mut m = Material::new()
@@ -1831,6 +1858,10 @@ fn read_material(v: &json::Value, index: usize) -> Material! {
         let scatter = extensions.get("KHR_materials_scatter")
         if scatter {
             m.scatter = read_scatter(scatter, &"{what}, KHR_materials_scatter")?
+        }
+        let diffuse_transmission = extensions.get("KHR_materials_diffuse_transmission")
+        if diffuse_transmission {
+            m.diffuse_transmission = read_diffuse_transmission(diffuse_transmission, &"{what}, KHR_materials_diffuse_transmission")?
         }
     }
     m

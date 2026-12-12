@@ -19,6 +19,7 @@ row (`cui_prop_enum_pair_ex`). This is what is missing, in the order to do it.*
 | Resolution | 100%, 75%, 50% | none |
 | Prepass | off, on | none |
 | Glass | screen space, ray traced, off | ray traced (dispersion) |
+| Subsurface scattering | off, translucency, screen space, ray traced | screen space (places a pixel), ray traced (rays a pixel) |
 
 Not settings yet: the `expose` pass, the only post-processing (item 6). The "Shadow map" checkbox in the panel
 only shows the sun's map; the setting is the Shadows row.
@@ -67,6 +68,35 @@ behind other glass). It matches the other ray-traced techniques.
 ## 7. Direct lighting: tiled or clustered
 
 Only worth it where there are many lights: Bistro's night lights. Deferred and forward are fine for Sponza.
+
+## 9. Subsurface scattering (done)
+
+Light that goes in under a surface and comes out somewhere else: skin, wax, marble, fruit, leaves. A row of its own (`Subsurface`, `realtime/subsurface/`), a stage between the direct light and the composite that runs
+only when the model has a material that scatters (`pbr::Params::scattering`). Each technique makes the same thing, `frame.output.subsurface`, the change to the direct light that `Combine` adds.
+
+A material opts in with what glTF already says, not a parameter of the engine's own:
+
+- **A solid that scatters** (`KHR_materials_scatter` with a `KHR_materials_volume` that has an `attenuationDistance` and, for a transmission, a `thicknessFactor`): the colour it scatters to
+  (`multiscatterColorFactor`) is the albedo of the profile, and `attenuationColor` over `attenuationDistance` is the mean free path of each colour (red goes furthest in skin). It is drawn as a solid in the G-buffer, matte in
+  the colour that scatters out of it (`Params::diffused`); with its transmission it used to be glass, left out of the G-buffer and shown over the picture. The Khronos `ScatteringSkull` is one.
+- **A thin part that lets light through** (`KHR_materials_diffuse_transmission`): a share of what the surface doesn't reflect goes through its back, in a colour, by a picture of how much (its alpha, in the top byte of
+  the G-buffer's `first.w`). The Khronos `MandarinOrange` is one. The path tracer leaves it out.
+
+The techniques:
+
+- **Translucency**: no pass. As the lights light a surface (`direct::lit_by_lights`), a light behind it gives what diffuse transmission lets through its back: the cosine on the back, times the colour and what the
+  thickness leaves of it (`Scattering::lit_through`). The shadow is looked up where the light would come out of the solid, as far as it is thick. A thin shell with no thickness has none, since the shadow of the rest of what it
+  is part of would take all of it, so light gets through whatever is between it and the light: the price.
+- **Screen space**: the lights' matte light (`direct::matte_light`, found as the direct pass found it) is gathered over the surface by Burley's normalized diffusion profile of each colour, a few places a pixel picked by
+  the profile's own odds, each of the three colours' profiles in turn (Golubev 2018). The pixel's change is what the places round it give, less what it has. A place that isn't of something that scatters gives the pixel's own.
+  Smoothed over the places of the same surface and averaged over the frames. It is cheap and blind to the shape of what is behind: a thin part doesn't glow, which is why it has Translucency's term too.
+- **Ray traced**: after Zhang and d'Eon (SIGGRAPH 2025). The light that goes in is found by a ray through the solid to where it comes out (the light of the lights there, less what the medium takes on the way), and by a second
+  ray from a place picked along the way (what is scattered once). The blur is only the light scattered more than once: the profile less its first order in the albedo. It sees the shape: light through the thin parts of the skull,
+  a darker thick one. It needs the model's triangles traced (hardware ray queries, to be fast), and a few rays a pixel, as `Quality` says.
+
+What is left out: the sky's light isn't scattered (the light from everywhere else is as matte as it was), nor are the lights' shine and the glow. The path tracer has no diffuse transmission, and has a scattering solid as glass to
+refract into, so it isn't the ground truth for any of these. The profile is Burley's, which a layered material (skin's own layers) isn't. `SOM_SUBSURFACE` (`1` translucency, `2` screen space, `3` rays) and
+`SOM_SUBSURFACE_QUALITY` pick the technique in the Sponza example, whose Subsurface scenes (`download.sh samples`) are the skull and the orange; `SOM_AMBIENT` takes down the sky's light to see them by the lights alone.
 
 ## Left alone
 

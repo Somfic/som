@@ -114,6 +114,7 @@ pub struct Dev {
     pub shadow_softness: f32,
     pub shadow_denoise: bool,
     pub glass_quality: realtime::Quality,
+    pub subsurface_quality: realtime::Quality,
     pub volume_quality: realtime::Quality,
     /// Which preset the GPU was given (`realtime::gpu_quality`), with its name: the line under the Preset row.
     pub preset_line: string,
@@ -131,7 +132,7 @@ pub struct Dev {
 }
 
 impl Dev {
-    pub fn new(gpu: &wgpu::Gpu) -> Dev = Dev { preset_line: preset_line(gpu), shown: true, inspector: true, pipeline: true, cpu: true, cpu_phases: List::empty(), cpu_behaviours: List::empty(), show_skipped: false, stage_open: List::empty(), watched: none, output: true, output_view: zeroed(), graphics_open: true, atmosphere_open: true, own_inspector: false, zoom: 1.0, gtao: realtime::Gtao::default(), sky_quality: realtime::Quality::High, shadow_quality: realtime::Quality::High, shadow_softness: 1.0, shadow_denoise: false, glass_quality: realtime::Quality::Medium, volume_quality: realtime::Quality::Medium, viewport: 0, scene_wanted: false, scene: true, properties: true, selected: ecs::Entity::nobody(), closed_nodes: List::empty(), folded: List::empty() }
+    pub fn new(gpu: &wgpu::Gpu) -> Dev = Dev { preset_line: preset_line(gpu), shown: true, inspector: true, pipeline: true, cpu: true, cpu_phases: List::empty(), cpu_behaviours: List::empty(), show_skipped: false, stage_open: List::empty(), watched: none, output: true, output_view: zeroed(), graphics_open: true, atmosphere_open: true, own_inspector: false, zoom: 1.0, gtao: realtime::Gtao::default(), sky_quality: realtime::Quality::High, shadow_quality: realtime::Quality::High, shadow_softness: 1.0, shadow_denoise: false, glass_quality: realtime::Quality::Medium, subsurface_quality: realtime::Quality::Medium, volume_quality: realtime::Quality::Medium, viewport: 0, scene_wanted: false, scene: true, properties: true, selected: ecs::Entity::nobody(), closed_nodes: List::empty(), folded: List::empty() }
 
     /// Where the viewport was in the last layout, in pixels: across, down, width and height. The
     /// whole window when the UI's hidden or hasn't been laid out yet.
@@ -210,6 +211,7 @@ mod fn off_last_number(place: i32) -> i32 = if place == 1 { 2 } else if place ==
 pub fn tonemap_of(n: i32) -> post::Tonemap = if n == 1 { post::Tonemap::Aces } else if n == 2 { post::Tonemap::Reinhard } else if n == 3 { post::Tonemap::Off } else { post::Tonemap::Agx }
 pub fn render_scale_of(n: i32) -> resolution::RenderScale = if n == 1 { resolution::RenderScale::ThreeQuarters } else if n == 2 { resolution::RenderScale::Half } else { resolution::RenderScale::Full }
 pub fn glass_of(n: i32, quality: realtime::Quality) -> realtime::Glass = if n == 1 { realtime::Glass::Off } else if n == 2 { realtime::Glass::RayTraced(quality) } else { realtime::Glass::ScreenSpace }
+pub fn subsurface_of(n: i32, quality: realtime::Quality) -> realtime::Subsurface = if n == 1 { realtime::Subsurface::Translucency } else if n == 2 { realtime::Subsurface::ScreenSpace(quality) } else if n == 3 { realtime::Subsurface::RayTraced(quality) } else { realtime::Subsurface::Off }
 pub fn quality_of(n: i32) -> realtime::Quality = if n == 1 { realtime::Quality::Medium } else if n == 2 { realtime::Quality::High } else { realtime::Quality::Low }
 
 /// A size that takes what room there is.
@@ -351,6 +353,24 @@ fn glass_options(ctx: CuiCtx, dev: &mut Dev, rt: &mut realtime::Frame) {
     rt.settings = s
 }
 
+/// The subsurface scattering slot's options: how light that goes in under a surface is found, and how many places or rays that takes.
+fn subsurface_options(ctx: CuiCtx, dev: &mut Dev, rt: &mut realtime::Frame) {
+    let mut s = rt.settings
+    let qualities: [cstr; 3] = ["Low", "Medium", "High"]
+    let names: [cstr; 4] = ["Off", "Translucency", "Screen space", "Ray traced"]
+    match s.subsurface {
+        realtime::Subsurface::ScreenSpace(q) => { dev.subsurface_quality = q },
+        realtime::Subsurface::RayTraced(q) => { dev.subsurface_quality = q },
+        _ => {}
+    }
+    let mut quality = dev.subsurface_quality as i32
+    let picked = s.subsurface as i32
+    let technique = choose_with(ctx, "Subsurface scattering", &names, picked, &qualities, &mut quality, picked >= 2)
+    dev.subsurface_quality = quality_of(quality)
+    s.subsurface = subsurface_of(technique, dev.subsurface_quality)
+    rt.settings = s
+}
+
 /// The resolution, which `Prepare` applies to every picture of both renderers: the real-time one's setting, which the path tracer is given too.
 fn resolution_options(ctx: CuiCtx, rt: &mut realtime::Frame) {
     let mut s = rt.settings
@@ -403,6 +423,8 @@ fn stage_options(ctx: CuiCtx, dev: &mut Dev, rt: &mut realtime::Frame, name: &st
         reflection_options(ctx, dev, rt)
     } else if *name == "direct" {
         direct_lighting_options(ctx, dev, rt)
+    } else if *name == "subsurface" {
+        subsurface_options(ctx, dev, rt)
     } else if *name == "composite" {
         volumetrics_options(ctx, dev, rt)
     } else if *name == "transparency" {

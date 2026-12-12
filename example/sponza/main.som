@@ -123,6 +123,21 @@ fn sample_model(name: string, file: string, at: Vec3, distance: f32) -> Scene {
     }
 }
 
+/// A glTF-Sample-Assets model of something that scatters light under its surface, `file` (its extension too) below `model/samples/`, looked at from `distance` in front of `at`, lit by a sun towards `sun`.
+fn scattering_model(name: string, file: string, at: Vec3, distance: f32, sun: Vec3) -> Scene {
+    Scene {
+        name,
+        group: string::from("Subsurface"),
+        file: string::from("samples/") + file,
+        camera: gpu::Camera::looking(at + vec3(0.0, 0.0, distance), at).range(distance * 0.01, distance * 40.0),
+        sun,
+        bias: distance * 0.0005,
+        glass: List::empty(),
+        own_lights: false,
+        speed: distance,
+    }
+}
+
 /// The scenes, in the order ] goes through them.
 fn scenes() -> List<Scene> {
     let mut all: List<Scene> = List::empty()
@@ -228,6 +243,10 @@ fn scenes() -> List<Scene> {
     all.push(lit_test(string::from("lamp"), string::from("LightsPunctualLamp"), vec3(0.0, 0.5, 0.0), vec3(0.0, 0.7, 3.2)))
     all.push(lit_test(string::from("directional"), string::from("DirectionalLight"), vec3(0.0, 0.0, 0.0), vec3(0.0, 0.6, 2.4)))
     // A commercial refrigerator, 2.2 metres tall, with a glass door and its shelves of bottles lit from inside: glass to look through and at.
+    // What scatters light under its surface: a skull whose material is a solid with a scattering medium in it (`KHR_materials_scatter`), lit from the side so that the light is seen going in at the lit side
+    // and coming out round it, and a mandarin orange, whose rind lets light through diffusely (`KHR_materials_diffuse_transmission`), lit from behind.
+    all.push(scattering_model(string::from("skull"), string::from("ScatteringSkull.glb"), vec3(0.0, 0.13, 0.0), 0.8, vec3(0.9, 0.5, 0.3)))
+    all.push(scattering_model(string::from("mandarin orange"), string::from("MandarinOrange/MandarinOrange.gltf"), vec3(0.0, 0.0, 0.0), 0.045, vec3(0.2, 0.5, -1.0)))
     all.push(sample_model(string::from("refrigerator"), string::from("CommercialRefrigerator"), vec3(0.0, 1.0, 0.0), 2.4))
     all
 }
@@ -578,7 +597,7 @@ fn main() {
     let mut counted: u32 = 0
     let mut ms: f32 = 0.0
     // For trying a scene without a keyboard: `SOM_SCENE=3` starts in the fourth, `SOM_VIEW=2` shows
-    // the paths (the number of its key), `SOM_SHADOW_MAP=1` shows the sun's shadow map in the panel, `SOM_PROBES=1` draws the light probes (with `SOM_GI=1`), `SOM_SPIN=3` turns the camera by itself, `SOM_WALK=3` walks it ahead, `SOM_STRAFE=2` moves it across, `SOM_TURN=90`, `SOM_SIDE=-300` and `SOM_AHEAD=100` start it turned, moved across and moved ahead, `SOM_LAMPS=1` adds a point light (`2` a spot, anything else both), `SOM_AO`, `SOM_AO_QUALITY`, `SOM_GI`, `SOM_REFLECTIONS` (`3` screen space), `SOM_REFLECTIONS_QUALITY`, `SOM_SHADOWS` (`1` rays, `2` off, `3` cascades), `SOM_SHADOWS_QUALITY`, `SOM_SHADOWS_SOFTNESS` (hundredths: the cascades' penumbra, 100 as wide as the sun's disc makes it for the rays), `SOM_SHADOWS_DENOISE=0` (the soft shadow looked up by each pixel, not found once and blurred), `SOM_VOLUMETRICS` (`1` fog, `2` froxel) and `SOM_VOLUMETRICS_QUALITY`, `SOM_DIRECT`, `SOM_AA` (`2` is FXAA), `SOM_SCALE` (`1` three quarters, `2` half) and `SOM_GLASS` (`1` is off, `2` rays) and `SOM_GLASS_QUALITY` (`0` no dispersion, `1` red, green and blue, `2` six colours) set the graphics settings, `SOM_HAZE` (hundredths: the air takes that much light across the scene), `SOM_SHAFTS` (hundredths: how much more the sun's and the lamps' light in it is), `SOM_BREAKUP` (hundredths: how much the air breaks up into clouds), and `SOM_TEXTURES=0` keeps the pictures plain, not compressed, each by its enum's number (`SOM_GI=2` is screen probes, `SOM_AO=1 SOM_AO_QUALITY=0` GTAO at its lowest)
+    // the paths (the number of its key), `SOM_SHADOW_MAP=1` shows the sun's shadow map in the panel, `SOM_PROBES=1` draws the light probes (with `SOM_GI=1`), `SOM_SPIN=3` turns the camera by itself, `SOM_WALK=3` walks it ahead, `SOM_STRAFE=2` moves it across, `SOM_TURN=90`, `SOM_SIDE=-300` and `SOM_AHEAD=100` start it turned, moved across and moved ahead, `SOM_LAMPS=1` adds a point light (`2` a spot, anything else both), `SOM_AO`, `SOM_AO_QUALITY`, `SOM_GI`, `SOM_REFLECTIONS` (`3` screen space), `SOM_REFLECTIONS_QUALITY`, `SOM_SHADOWS` (`1` rays, `2` off, `3` cascades), `SOM_SHADOWS_QUALITY`, `SOM_SHADOWS_SOFTNESS` (hundredths: the cascades' penumbra, 100 as wide as the sun's disc makes it for the rays), `SOM_SHADOWS_DENOISE=0` (the soft shadow looked up by each pixel, not found once and blurred), `SOM_VOLUMETRICS` (`1` fog, `2` froxel) and `SOM_VOLUMETRICS_QUALITY`, `SOM_DIRECT`, `SOM_AA` (`2` is FXAA), `SOM_SCALE` (`1` three quarters, `2` half) and `SOM_GLASS` (`1` is off, `2` rays) and `SOM_GLASS_QUALITY` (`0` no dispersion, `1` red, green and blue, `2` six colours), `SOM_SUBSURFACE` (`1` translucency, `2` screen space, `3` rays) and `SOM_SUBSURFACE_QUALITY` (`2` is the most places a pixel), `SOM_AMBIENT` (hundredths of the sky's light) set the graphics settings, `SOM_HAZE` (hundredths: the air takes that much light across the scene), `SOM_SHAFTS` (hundredths: how much more the sun's and the lamps' light in it is), `SOM_BREAKUP` (hundredths: how much the air breaks up into clouds), and `SOM_TEXTURES=0` keeps the pictures plain, not compressed, each by its enum's number (`SOM_GI=2` is screen probes, `SOM_AO=1 SOM_AO_QUALITY=0` GTAO at its lowest)
     // how much sky a pixel sees, and `SOM_SHOT=file.png` saves the picture after `SOM_FRAMES`
     // frames, 150 if it isn't said, and quits, saying what each pass took.
     let scene_text: string? = io::get_env("SOM_SCENE")
@@ -670,7 +689,15 @@ fn main() {
     let glass = env_number("SOM_GLASS")
     let glass_quality = env_number("SOM_GLASS_QUALITY")
     if glass >= 0 { settings.glass = glass_of(glass, if glass_quality >= 0 { quality_of(glass_quality) } else { realtime::Quality::Medium }) }
+    let subsurface = env_number("SOM_SUBSURFACE")
+    let subsurface_quality = env_number("SOM_SUBSURFACE_QUALITY")
+    if subsurface >= 0 || subsurface_quality >= 0 {
+        settings.subsurface = subsurface_of(if subsurface >= 0 { subsurface } else { settings.subsurface as i32 }, if subsurface_quality >= 0 { quality_of(subsurface_quality) } else { realtime::Quality::Medium })
+    }
     rt_frame.settings = settings
+    // How much of the sky's light there is (`SOM_AMBIENT`, in hundredths): less of it to see what the lights alone do.
+    let ambient = env_number("SOM_AMBIENT")
+    if ambient >= 0 { rt_frame.ambient = ambient as f32 / 100.0 }
     let view_text: string? = io::get_env("SOM_VIEW")
     if view_text {
         let n: i32? = i32::parse(view_text)

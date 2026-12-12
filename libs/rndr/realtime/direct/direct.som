@@ -40,6 +40,8 @@ pub struct Lighting {
     pub sun_filtered: bool,
     /// Whether a matte surface sends the lights' light back as Burley's does, not Lambert's (`GraphicsSettings::diffuse`).
     pub burley: bool,
+    /// Whether the light of a light behind a thin part that lets some through is found here, as it lights the part (`GraphicsSettings::subsurface`, `Subsurface::is_lit_through`).
+    pub translucent: bool,
 }
 
 impl Copy for Lighting {}
@@ -94,6 +96,9 @@ struct Lit {
     shading: Vec3,
     to_eye: Vec3,
     brdf: pbr::Brdf,
+    /// How it lets light through its back, and what colour it is to that.
+    scattering: pbr::Scattering,
+    albedo: Color<Linear>,
 }
 
 /// The surface `g`, which isn't the sky, as `eye` sees it, with the way it faces turned to the eye if it's seen from behind.
@@ -105,13 +110,14 @@ fn lit_seen_by(g: gbuffer::Surface, eye: Vec3, materials: &gpu::Buffer<scene::Ma
         normal = -normal
         shading = -shading
     }
-    let mut brdf = pbr::Brdf::new(g.params(materials.clamped((g.part - 1) as usize).params)).with_diffuse(if burley { pbr::Diffuse::Burley } else { pbr::Diffuse::Lambert })
+    let params = g.params(materials.clamped((g.part - 1) as usize).params)
+    let mut brdf = pbr::Brdf::new(params.diffused()).with_diffuse(if burley { pbr::Diffuse::Burley } else { pbr::Diffuse::Lambert })
     if g.anisotropy_amount() > 0.0 { brdf = brdf.with_tangent(g.anisotropy_direction()) }
-    Lit { normal, shading, to_eye: -away.normalized, brdf }
+    Lit { normal, shading, to_eye: -away.normalized, brdf, scattering: params.scattering(), albedo: params.albedo }
 }
 
 /// The way to `caster`'s light from `point`, and how much of it reaches there before any shadow.
-mod fn toward_light(caster: realtime::Caster, point: Vec3) -> (Vec3, f32) {
+pub fn toward_light(caster: realtime::Caster, point: Vec3) -> (Vec3, f32) {
     let lamp = caster.light
     if lamp.kind == scene::DIRECTIONAL { return (-lamp.direction, 1.0) }
     let to = lamp.position - point
@@ -125,26 +131,50 @@ mod fn toward_light(caster: realtime::Caster, point: Vec3) -> (Vec3, f32) {
 /// light a surface have in common.
 /// `turn` is for the sun's soft shadow (`unshadowed_turned`): negative where there is no pixel to go by. `seen` is how much of the sun reaches the surface where a pass found it
 /// already (`lighting.sun_filtered`), negative where it is looked up here.
-pub fn lit_by_lights(g: gbuffer::Surface, eye: Vec3, materials: &gpu::Buffer<scene::Material>, lights: &gpu::Buffer<realtime::Caster>, lighting: &Lighting, turn: f32, seen: f32) -> Color<Linear> {
+pub fn lit_by_lights(g: gbuffer::Surface, eye: Vec3, materials: &gpu::Buffer<scene::Material>, lights: &gpu::Buffer<realtime::Caster>, lighting: &Lighting, turn: f32, seen: f32) -> Color<Linear> = summed_by_lights(g, eye, materials, lights, lighting, turn, seen, false);
+
+/// The matte part of what `lit_by_lights` gives alone, which is what a surface that scatters light under itself blurs (`subsurface/`): what the lights' light is on the surface, times its colour,
+/// without the shine, the glow or what comes through its back.
+pub fn matte_by_lights(g: gbuffer::Surface, eye: Vec3, materials: &gpu::Buffer<scene::Material>, lights: &gpu::Buffer<realtime::Caster>, lighting: &Lighting, turn: f32, seen: f32) -> Color<Linear> = summed_by_lights(g, eye, materials, lights, lighting, turn, seen, true);
+
+/// How far from a surface the shadow of a light behind it is looked up for what comes through its back: as far as it is thick (`Scattering::thickness`), where the light would have come out of
+/// the solid, and a little more where it isn't said.
+fn through_point(g: gbuffer::Surface, s: &Lit, l: Vec3, lighting: &Lighting) -> Vec3 = g.position + l * (s.scattering.thickness + lighting.lift * 4.0);
+
+fn summed_by_lights(g: gbuffer::Surface, eye: Vec3, materials: &gpu::Buffer<scene::Material>, lights: &gpu::Buffer<realtime::Caster>, lighting: &Lighting, turn: f32, seen: f32, matte_only: bool) -> Color<Linear> {
     let s = lit_seen_by(g, eye, materials, lighting.burley)
-    let mut light = g.glow()
+    let mut light = if matte_only { linear(0.0, 0.0, 0.0) } else { g.glow() }
+    let lets_through = lighting.translucent && !matte_only && s.scattering.through > 0.0
     for i in 0..lighting.count {
         let caster = lights.clamped(i as usize)
         let lamp = caster.light
         let (l, mut reach) = toward_light(caster, g.position)
-        // A light that doesn't reach, or is behind the way the surface shades, gives nothing (`lit_by` is 0 there): no shadow lookup, no BRDF.
-        if reach <= 0.0 || s.shading.dot(l) <= 0.0 { continue }
+        if reach <= 0.0 { continue }
+        // A light behind the way the surface shades gives it no matte or shine (`lit_by` is 0 there): no BRDF. A part that lets light through its back has some of it, though, looked up in the shadows
+        // from where the light would come out of it.
+        if s.shading.dot(l) <= 0.0 {
+            if lets_through {
+                // What is thick enough to say is looked up where the light would come out of it; what is a thin shell isn't, since the shadow of the rest of what it is part of would take all of it.
+                if s.scattering.thickness > 0.0 {
+                    let out = through_point(g, &s, l, lighting)
+                    if lamp.kind != scene::DIRECTIONAL && caster.layer >= 0 { reach = reach * shadows::local_visible(&lighting.local, caster, out, -s.normal) }
+                    if i == lighting.sun { reach = reach * unshadowed_turned(lighting, out, -s.normal, turn) }
+                }
+                light += s.scattering.lit_through(s.albedo, s.shading, l) * (lamp.color * (lamp.intensity * reach))
+            }
+            continue
+        }
         if lamp.kind != scene::DIRECTIONAL && caster.layer >= 0 { reach = reach * shadows::local_visible(&lighting.local, caster, g.position, s.normal) }
         // The sun's shadow is looked up only for the pixels it lights: not for one that faces away from it, which the test above has left.
         if i == lighting.sun { reach = reach * (if seen >= 0.0 { seen } else { unshadowed_turned(lighting, g.position, s.normal, turn) }) }
-        let lit = s.brdf.lit_by(s.shading, s.to_eye, l).total()
-        light += lit * (lamp.color * (lamp.intensity * reach))
+        let lit = s.brdf.lit_by(s.shading, s.to_eye, l)
+        light += (if matte_only { lit.matte } else { lit.total() }) * (lamp.color * (lamp.intensity * reach))
     }
     light
 }
 
 /// Whether `lamp`'s light gets to `origin`: 1 if nothing solid is between, short of the lamp's own housing, else 0.
-fn lamp_by_ray(scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, lamp: scene::Light, origin: Vec3, lift: f32, rng: &mut Random) -> f32 {
+pub fn lamp_by_ray(scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, lamp: scene::Light, origin: Vec3, lift: f32, rng: &mut Random) -> f32 {
     let to = lamp.position - origin
     let far = to.length
     let mut shadow = ray::Ray::new(origin, to / far.max(0.0001))
@@ -155,18 +185,38 @@ fn lamp_by_ray(scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, la
 
 /// `lit_by_lights`, with each shadow a ray: to each lamp that has a shadow from the surface, and the sun's, which the shadow stage's rays found (`sun_seen`). For a
 /// kernel that can trace, so a deferred one.
-mod fn lit_by_rays(g: gbuffer::Surface, eye: Vec3, materials: &gpu::Buffer<scene::Material>, lights: &gpu::Buffer<realtime::Caster>, lighting: &Lighting, scene: &ray::Traced, sun_seen: f32, p: Vec2i, frame: u32) -> Color<Linear> {
+mod fn lit_by_rays(g: gbuffer::Surface, eye: Vec3, materials: &gpu::Buffer<scene::Material>, lights: &gpu::Buffer<realtime::Caster>, lighting: &Lighting, scene: &ray::Traced, sun_seen: f32, p: Vec2i, frame: u32) -> Color<Linear> = summed_by_rays(g, eye, materials, lights, lighting, scene, sun_seen, p, frame, false);
+
+/// `matte_by_lights`, with each shadow a ray, as `lit_by_rays` has them.
+mod fn matte_by_rays(g: gbuffer::Surface, eye: Vec3, materials: &gpu::Buffer<scene::Material>, lights: &gpu::Buffer<realtime::Caster>, lighting: &Lighting, scene: &ray::Traced, sun_seen: f32, p: Vec2i, frame: u32) -> Color<Linear> = summed_by_rays(g, eye, materials, lights, lighting, scene, sun_seen, p, frame, true);
+
+fn summed_by_rays(g: gbuffer::Surface, eye: Vec3, materials: &gpu::Buffer<scene::Material>, lights: &gpu::Buffer<realtime::Caster>, lighting: &Lighting, scene: &ray::Traced, sun_seen: f32, p: Vec2i, frame: u32, matte_only: bool) -> Color<Linear> {
     let s = lit_seen_by(g, eye, materials, lighting.burley)
     let mut rng = Random::new(p.x as u32, p.y as u32, frame + 9001)
     let away = (g.position - eye).length
     let origin = g.position + s.normal * (lighting.lift + 0.0005 * away)
-    let mut light = g.glow()
+    let mut light = if matte_only { linear(0.0, 0.0, 0.0) } else { g.glow() }
+    let lets_through = lighting.translucent && !matte_only && s.scattering.through > 0.0
     for i in 0..lighting.count {
         let caster = lights.clamped(i as usize)
         let lamp = caster.light
         let (l, mut reach) = toward_light(caster, g.position)
-        // A light that doesn't reach, or is behind the way the surface shades, gives nothing (`lit_by` is 0 there): no ray, no BRDF.
-        if reach <= 0.0 || s.shading.dot(l) <= 0.0 { continue }
+        if reach <= 0.0 { continue }
+        // A light behind the way the surface shades gives it no matte or shine; a part that lets light through its back has some, if a ray from where the light would come out of it gets to the light.
+        if s.shading.dot(l) <= 0.0 {
+            if lets_through {
+                if s.scattering.thickness > 0.0 {
+                    let out = through_point(g, &s, l, lighting)
+                    if i == lighting.sun {
+                        if !tracing::open(scene, materials, ray::Ray::new(out, l), lighting.lift, &mut rng) { reach = 0.0 }
+                    } else if lamp.kind != scene::DIRECTIONAL && caster.layer >= 0 {
+                        reach = reach * lamp_by_ray(scene, materials, lamp, out, lighting.lift, &mut rng)
+                    }
+                }
+                light += s.scattering.lit_through(s.albedo, s.shading, l) * (lamp.color * (lamp.intensity * reach))
+            }
+            continue
+        }
         // Only the side of the surface that faces it is worth a ray.
         if s.normal.dot(l) > 0.0 {
             if i == lighting.sun {
@@ -175,8 +225,8 @@ mod fn lit_by_rays(g: gbuffer::Surface, eye: Vec3, materials: &gpu::Buffer<scene
                 reach = reach * lamp_by_ray(scene, materials, lamp, origin, lighting.lift, &mut rng)
             }
         }
-        let lit = s.brdf.lit_by(s.shading, s.to_eye, l).total()
-        light += lit * (lamp.color * (lamp.intensity * reach))
+        let lit = s.brdf.lit_by(s.shading, s.to_eye, l)
+        light += (if matte_only { lit.matte } else { lit.total() }) * (lamp.color * (lamp.intensity * reach))
     }
     light
 }
@@ -209,6 +259,7 @@ pub fn lighting_of(frame: &realtime::Frame) -> Lighting {
         lift: (model.focus_high - model.focus_low).length * 0.00001,
         sun_filtered: frame.shadows.sun_filtered,
         burley: frame.settings.diffuse == pbr::Diffuse::Burley,
+        translucent: frame.settings.subsurface.is_lit_through(),
     }
 }
 
@@ -281,6 +332,16 @@ fn deferred_light(g: gbuffer::Surface, eye: Vec3, materials: &gpu::Buffer<scene:
     if g.part == 0 { return vec4(0.0, 0.0, 0.0, 0.0) }
     let light = if lighting.mode == realtime::SHADOWS_BY_RAYS { lit_by_rays(g, eye, materials, lights, lighting, scene, sun_seen, p, frame) } else { lit_by_lights(g, eye, materials, lights, lighting, noise::per_frame(vec2(p.x as f32, p.y as f32), frame) * f32::TAU, if lighting.sun_filtered { sun_seen } else { -1.0 }) }
     vec4(light.r, light.g, light.b, 1.0)
+}
+
+/// The matte part of the lights' light on `g`, found the way the direct light's pass found it (`deferred`: the way the deferred kernel does, with the sun's soft shadow where a pass made it
+/// and shadows by rays where those are; otherwise the way a forward draw does, from the maps), so that what a pass that blurs it takes off the picture is what was in it. `scene` is
+/// for rays, only looked at where they are the shadows.
+pub fn matte_light(g: gbuffer::Surface, eye: Vec3, materials: &gpu::Buffer<scene::Material>, lights: &gpu::Buffer<realtime::Caster>, lighting: &Lighting, scene: &ray::Traced, sun_seen: f32, p: Vec2i, frame: u32, deferred: bool) -> Color<Linear> {
+    if deferred && lighting.mode == realtime::SHADOWS_BY_RAYS { return matte_by_rays(g, eye, materials, lights, lighting, scene, sun_seen, p, frame) }
+    let turn = if deferred { noise::per_frame(vec2(p.x as f32, p.y as f32), frame) * f32::TAU } else { -1.0 }
+    let seen = if deferred && lighting.sun_filtered { sun_seen } else { -1.0 }
+    matte_by_lights(g, eye, materials, lights, lighting, turn, seen)
 }
 
 /// What a kernel that lights a surface is given besides images: a struct of handles alone, as a kernel captures.

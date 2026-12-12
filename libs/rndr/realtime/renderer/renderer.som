@@ -21,6 +21,7 @@ use rndr::realtime::prepass
 use rndr::realtime::present
 use rndr::realtime::shadows
 use rndr::realtime::surfaces
+use rndr::realtime::subsurface
 use rndr::realtime::transparency
 
 
@@ -34,6 +35,7 @@ pub fn passes(gpu: &mut wgpu::Gpu) -> pipeline::Pipeline<realtime::Frame> {
     passes.add(shadow_stage(gpu))
     passes.add(indirect_stage(gpu))
     passes.add(direct_stage(gpu))
+    passes.add(subsurface_stage(gpu))
     passes.add(composite_stage(gpu))
     passes.add(transparency_stage(gpu))
     passes.add(post_stage(gpu))
