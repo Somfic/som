@@ -186,6 +186,8 @@ What the research says about each layer, and what is in and what is not:
   filters the root, and stretches the leg for what is left; ours eases the pelvis (`SINK_EASE`) and the leg clamps at its length.
   Not in: stretching the leg for the residual.
 
+The knees are the IK's, and go the way the foot points (`Footsteps::facing`: the way a foot was put down, kept while it stands and turned to the way it will land in its step; `Gait::pole`, `Physical`'s leg solve): the pole is out in front of the middle of the leg along that, and the foot is turned to it. Taking the knee's direction from the ragdoll's thigh, which twists freely, had the drawn knees 20 centimetres in and out of the line of the leg; now they are within a millimetre.
+
 Next in this line: a clip's foot contacts driving the same `Footsteps` (`Foot::swinging` and the footprints from what a clip's feet
 do), so that the robot gets the terrain-aware landing and the legs' layer without the gait.
 

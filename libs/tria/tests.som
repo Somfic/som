@@ -2440,3 +2440,44 @@ fn hips_held_by_a_soft_spring_are_turned_back_to_where_they_are_held_turned() {
     assert(2.0 * turn.w.abs().min(1.0).acos() < 0.1, "turned to it, give or take: {2.0 * turn.w.abs().min(1.0).acos()} rad off")
     assert(off.length < 0.03, "and where it was: {off.length}")
 }
+
+@test
+fn the_knees_go_the_way_the_feet_point_and_not_in_or_out_while_walking() {
+    let rig = walker_rig()
+    let mut gait = Gait::of(&rig, &walker_joints(), vec3(0.0, 0.0, 1.0)) else @fail("no gait")
+    let mut pose = rig.bind_pose()
+    let mut body = Transform::identity()
+    gait_frames(&mut gait, &rig, &mut pose, &mut body, 1.4, true, 120)
+    let mut worst: f32 = 0.0
+    let mut forward: u32 = 0
+    for _ in 0..240 {
+        gait_frames(&mut gait, &rig, &mut pose, &mut body, 1.4, true, 1)
+        for (hip, knee, ankle) in [("thigh.L", "shin.L", "foot.L"), ("thigh.R", "shin.R", "foot.R")] {
+            let h = at_joint(&rig, &pose, hip)
+            let k = at_joint(&rig, &pose, knee)
+            let a = at_joint(&rig, &pose, ankle)
+            // How far the knee is from the line from the hip to the ankle, at its height: sideways (x) and forward (z).
+            let line = h + (a - h) * ((k.y - h.y) / (a.y - h.y))
+            worst = worst.max((k.x - line.x).abs())
+            if k.z > line.z { forward += 1 }
+        }
+    }
+    assert(worst < 0.01, "no knee goes in or out of the line of its leg: {worst} m")
+    assert(forward > 400, "and they go forward, the way the feet point: {forward} of 480")
+}
+
+@test
+fn a_foot_that_stands_keeps_pointing_the_way_it_landed_while_the_body_turns_over_it() {
+    let rig = walker_rig()
+    let mut gait = Gait::of(&rig, &walker_joints(), vec3(0.0, 0.0, 1.0)) else @fail("no gait")
+    let mut pose = rig.bind_pose()
+    let mut body = Transform::identity()
+    gait_frames(&mut gait, &rig, &mut pose, &mut body, 0.0, true, 30)
+    let before = gait.footsteps.facing(0)
+    // Turned 20 degrees on the spot: the feet are still within where they rest (3 cm), so they stay as they were.
+    body = Transform::new(body.position, Quat::from_axis_angle(vec3(0.0, 1.0, 0.0), 0.349))
+    gait.place(&physics::FakeWorld::flat(0.0), &rig, &mut pose, body, 0.0, true, 1.0 / 60.0)
+    let after = gait.footsteps.facing(0)
+    assert(before.dot(after) > 0.999, "the foot did not turn with the body: {before.dot(after)}")
+    assert(gait.footsteps.heading.dot(after) < 0.97, "which has turned: {gait.footsteps.heading.dot(after)}")
+}

@@ -83,6 +83,7 @@ impl Behaviour for Physical {
         // The feet the base has on the ground: the ragdoll's are held there, kinematic, and nothing pushes them off it; and the ones in a step, whose legs the muscles swing.
         let (planted, lifted) = stance_of(world, me)
         let legs = legs_of_figure(world, me)
+        let facings = facings_of(world, me)
         // The ragdoll is taken out of the simulation's drawing and out of the capsule's way first, whatever else is true of the figure this frame.
         if !self.started {
             let physics = world.get_mut<Simulation>(sim) else return
@@ -164,6 +165,7 @@ impl Behaviour for Physical {
                     // The feet are the base's, whatever the legs' muscles have done: the gait has them locked or in a planned step and foot placement has them on the ground, where the ragdoll's, a step behind or a little low, would sink into the floor and
                     // snap when pinned. The knees stay the ragdoll's.
                     if self.feet > 0.0 {
+                        let mut leg_at: usize = 0
                         for leg in &legs {
                             let hip = leg[0]
                             let knee = leg[1]
@@ -171,10 +173,17 @@ impl Behaviour for Physical {
                             let want = places.get(ankle) else continue
                             let now = actor.character.pose.places(&actor.character.skeleton)
                             let there = now.get(ankle) else continue
-                            let bend = now.get(knee) else continue
                             let share = self.feet.min(1.0)
                             let target = there.position + (want.position - there.position) * share
-                            let reached = ik::two_bone(&actor.character.skeleton, &mut actor.character.pose, hip, knee, ankle, target, bend.position)
+                            // The knee is the IK's: the feet are told where to be, and the leg bends as it must. It goes the way the foot points, as a knee does (the gait says which way that is, as it would for its own legs), and not where the ragdoll's thigh has
+                            // twisted to, which went 20 centimetres in and out. A figure with no gait has it where the base has it.
+                            let straight = places.get(knee) else continue
+                            let mut pole = straight.position
+                            let way = facings.get(leg_at)
+                            let hip_now = now.get(hip) else continue
+                            if way { pole = (hip_now.position + target) * 0.5 + to_world.inverse.direction(*way) * 0.5 }
+                            leg_at += 1
+                            let reached = ik::two_bone(&actor.character.skeleton, &mut actor.character.pose, hip, knee, ankle, target, pole)
                             // The sole the way the base has it.
                             let after = actor.character.pose.places(&actor.character.skeleton)
                             let flat = after.get(ankle) else continue
@@ -187,6 +196,14 @@ impl Behaviour for Physical {
         }
         world.put(me, actor)
     }
+}
+
+/// Which way each foot of the figure points, in the world, if it has a gait: from the way each was put down.
+fn facings_of(world: &ecs::World, me: ecs::Entity) -> List<Vec3> {
+    let mut out: List<Vec3> = List::empty()
+    let gait = world.get<Gait>(me)
+    if gait { for i in 0..2 { out.push(gait.footsteps.facing(i)) } }
+    out
 }
 
 /// The joints of each of the figure's legs, hip, knee and ankle, by their places in its skeleton: none if it has no foot placement.

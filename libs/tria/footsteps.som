@@ -60,6 +60,8 @@ pub struct Foot {
     pub rest: Vec3,
     pub hip_at: Vec3,
     pub knee_at: Vec3,
+    /// How the ankle is turned in the model at rest, standing on the ground: what which way the foot points is measured from.
+    pub ankle_rot: Quat,
     pub length: f32,
     pub side: f32,
     pub swinging: bool,
@@ -68,6 +70,9 @@ pub struct Foot {
     pub through: f32,
     /// What the step's footprint was aimed at, in the world: it is chosen again if this moves.
     pub aim: Vec3,
+    /// Which way the foot points on its footprint, and which way it will point on the next (length 1, along the ground, in the world): a foot keeps pointing the way it landed while the body turns over it, and the knee goes the way the foot does.
+    pub facing: Vec3,
+    pub next_facing: Vec3,
 }
 
 /// The feet of a figure, and where they stand and will stand.
@@ -108,6 +113,16 @@ impl Footsteps {
         foot.previous + across * eased + up * (travel.dot(up) * height_progress(t, travel.dot(up) >= 0.0))
     }
 
+    /// Which way foot `i` points now, in the world (length 1, along the ground): the way it landed while it stands, turning to the way it will land in its step.
+    pub fn facing(&self, i: usize) -> Vec3 {
+        let foot = self.feet.get(i) else return self.heading
+        if !foot.swinging { return foot.facing }
+        let t = foot.through.clamp(0.0, 1.0)
+        let eased = t * t * (3.0 - 2.0 * t)
+        let mixed = foot.facing * (1.0 - eased) + foot.next_facing * eased
+        if mixed.length > 0.001 { mixed.normalized } else { foot.next_facing }
+    }
+
     /// How fast a full walk is, in metres a second, for a walk that is `full` on the flat: on stairs it is the pace of a person on them, a stride of two treads in `STAIR_CYCLE` seconds.
     pub fn pace(&self, full: f32) -> f32 {
         if self.tread <= 0.0 { return full }
@@ -145,6 +160,8 @@ impl Footsteps {
                 foot.previous = print
                 foot.next = print
                 foot.aim = print
+                foot.facing = heading
+                foot.next_facing = heading
             }
             self.placed = true
         }
@@ -156,6 +173,8 @@ impl Footsteps {
                 foot.previous = *n
                 foot.next = *n
                 foot.swinging = false
+                foot.facing = heading
+                foot.next_facing = heading
             }
             return
         }
@@ -188,8 +207,11 @@ impl Footsteps {
             if foot.through >= 1.0 {
                 foot.swinging = false
                 foot.previous = foot.next
+                foot.facing = foot.next_facing
                 continue
             }
+            // It will land pointing the way the figure then faces.
+            foot.next_facing = heading
             let remaining = step_time * (1.0 - foot.through)
             let aim = *n + heading * (speed * remaining + half * moving) + right * (foot.side * rules.width * moving)
             if (aim - foot.aim).length > REPLAN {
@@ -226,6 +248,7 @@ impl Footsteps {
             foot.swinging = true
             foot.through = 0.0
             foot.aim = aim
+            foot.next_facing = heading
             foot.next = snap(world, aim, heading, plane)
             self.taken += 1
         }
