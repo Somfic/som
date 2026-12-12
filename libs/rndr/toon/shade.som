@@ -50,7 +50,7 @@ fn toon_light(g: gbuffer::Surface, p: Vec2i, camera: gpu::Camera, across: f32, d
     // The colour of what it is made of, as the real-time renderer has it: a solid that scatters light is the colour it scatters to.
     let material = materials.clamped((g.part - 1) as usize)
     // What kind of thing it is says how it is drawn: its shade, its highlight, its rim.
-    let look = looks.clamped(material.kind as usize)
+    let look = looks.clamped(g.kind_of(material.kind) as usize)
     let colour = g.params(material.params).diffused().albedo
     let albedo = vec3(colour.r, colour.g, colour.b)
     // How strong the sun is: the other lights are as strong as they are against it, never more than all.

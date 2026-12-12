@@ -21,7 +21,7 @@ use rndr::realtime
 @const MOST_WIDTH: i32 = 3
 
 /// The look of what the pixel `surface` shows.
-fn look_of(surface: gbuffer::Surface, materials: &gpu::Buffer<scene::Material>, looks: &gpu::Buffer<Look>) -> Look = looks.clamped(materials.clamped((surface.part - 1) as usize).kind as usize);
+fn look_of(surface: gbuffer::Surface, materials: &gpu::Buffer<scene::Material>, looks: &gpu::Buffer<Look>) -> Look = looks.clamped(surface.kind_of(materials.clamped((surface.part - 1) as usize).kind) as usize);
 
 /// The line at the pixel `p`: its colour, and in `w` how much of the pixel it is (1 or 0), from the pixels up to `MOST_WIDTH` away in the four ways. A neighbour makes the pixel a line if it is an edge with it
 /// and the owner's line is wide enough to reach that far.

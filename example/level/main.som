@@ -221,6 +221,12 @@ fn main() {
         if found {
             let mut read = model::Model::load(found) else e => { println("couldn't load the player: {e}"); return }
             give_skin(&mut read)
+            // `SOM_KIND_MAP=file.png`: a grey picture of which kind each place of his head is (0, 85, 170 and 255), to try the maps of kinds: his own, then metal, eyes and hair.
+            let kind_map: string? = io::get_env("SOM_KIND_MAP")
+            if kind_map {
+                let given = read.give_kind_map(&string::from("t_dante_head_d"), kind_map, [model::KIND_METAL, model::KIND_EYES, model::KIND_HAIR])
+                println("kind map: given to {given} materials, of {read.meshes.len} meshes")
+            }
             let legs = human::Joints::of_skeleton(&read.skeleton, human::Joints::xps())
             // What his ragdoll is made of, taken from the model before it becomes the figure.
             let points = bone_points_of(&read)

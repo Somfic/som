@@ -66,6 +66,23 @@ pub fn default_looks() -> List<Look> {
     looks
 }
 
+/// Says that the toon renderer wants to know which kind of material each pixel is, which the G-buffer pass then looks the pictures of kinds up for (`GBuffer::kinds`), as the real-time renderer's does not.
+pub struct WantKinds {}
+
+impl pipeline::Pass<realtime::Frame> for WantKinds {
+    fn name(&self) -> string = string::from("kinds")
+    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {
+        frame.gbuffer.kinds = true
+    }
+}
+
+/// Before the G-buffer: what it is to draw for.
+mod fn wants_stage() -> pipeline::Stage<realtime::Frame> {
+    let mut stage: pipeline::Stage<realtime::Frame> = pipeline::Stage::new("toon setup")
+    stage.add(WantKinds {})
+    stage
+}
+
 /// The lighting and the lines.
 mod fn shade_stage(gpu: &mut wgpu::Gpu, style: Style, looks: &List<Look>) -> pipeline::Stage<realtime::Frame> {
     let mut stage: pipeline::Stage<realtime::Frame> = pipeline::Stage::new("toon")
@@ -96,6 +113,7 @@ mod fn post_stage(gpu: &mut wgpu::Gpu) -> pipeline::Stage<realtime::Frame> {
 pub fn passes(gpu: &mut wgpu::Gpu, style: Style, looks: &List<Look>) -> pipeline::Pipeline<realtime::Frame> {
     let mut passes: pipeline::Pipeline<realtime::Frame> = pipeline::Pipeline::new()
     passes.add(renderer::setup_stage())
+    passes.add(wants_stage())
     passes.add(renderer::prepass_stage(gpu))
     passes.add(renderer::surface_stage())
     passes.add(renderer::shadow_stage(gpu))
