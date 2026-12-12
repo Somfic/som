@@ -266,7 +266,16 @@ impl Behaviour for Player {
 
     /// After every body has moved: the camera behind the player, nearer if something is in the way.
     fn late_update(&mut self, me: ecs::Entity, world: &mut ecs::World, cx: &mut Context) {
-        let pivot = self.pivot
+        let mut pivot = self.pivot
+        // A ragdoll is drawn where the physics had it after this frame's steps, and the body waited on where it had it before them: the camera goes where the figure is drawn, or the figure shakes in the picture by a step or two as the frames take a different number of them.
+        if self.limp {
+            let at = world.first<Simulation>()
+            if at {
+                let physics = world.get<Simulation>(at) else return
+                let hips = physics.hips_position(me)
+                if hips { pivot = vec3(hips.x, pivot.y, hips.z) }
+            }
+        }
         // It goes to where the wheel has it, eased (and at once the first time).
         if self.arm_now <= 0.0 { self.arm_now = self.arm }
         self.arm_now += (self.arm - self.arm_now) * (1.0 - (-ZOOM_EASE * cx.time.delta).exp())
