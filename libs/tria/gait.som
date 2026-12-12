@@ -31,6 +31,8 @@
 /// How fast the pelvis and the trunk go to where the balance has them, as `1 - e^(-ease * seconds)` of the way each frame, how far the pelvis goes sideways at most, in metres, how far the trunk leans at most, in radians, and how tall the trunk is, in metres.
 @const BALANCE_EASE: f32 = 8.0
 @const MOST_SWAY: f32 = 0.06
+/// How far apart a person's feet are put down side by side walking, the middle of one to the middle of the other, metres, for a leg of 0.9 metres (the CMU clips: 0.10 to 0.12).
+@const WALK_WIDTH: f32 = 0.11
 /// What a person does on a turn, from the clips: the trunk leans into it by about half of what its acceleration would lean a stick (`LEAN_TURN` of the angle), the pelvis, the shoulders and the head turned toward it from the way the body goes by so many radians for each radian a second it turns at; how fast the rate of turning is followed, a second.
 @const LEAN_TURN: f32 = 0.45
 @const PELVIS_LEAD: f32 = 0.12
@@ -161,6 +163,11 @@ impl Gait {
         let pelvis = common_ancestor(skeleton, *hips.get(0)?, *hips.get(1)?)?
         let centre = places.get(pelvis)?
         for foot in &mut feet { foot.side = if (foot.rest - centre.position).dot(right) >= 0.0 { 1.0 } else { -1.0 } }
+        // How far each foot is from the middle at rest, which is the model's own stance (wide on some); walking puts the feet where a person's go (`WALK_WIDTH` between them, for a leg of 0.9 metres), whatever the model stands like.
+        let mut offset: f32 = 0.0
+        for foot in &feet { offset += (foot.rest - centre.position).dot(right).abs() }
+        offset = offset / feet.len as f32
+        let width = WALK_WIDTH * 0.5 * (length / 0.9) - offset
         // The arms, if the rig has them: each let down from where the model was made with it, and set to swing with the leg on the other side.
         let mut swings: List<Swing> = List::empty()
         let mut hung = bind
@@ -242,7 +249,7 @@ impl Gait {
             if meeting { pelvis = meeting }
         }
         let footsteps = Footsteps::of(feet, ahead)
-        Gait { footsteps, swings, pelvis, base: hung, front: ahead, right, stride: length * 1.4, duty: 0.62, lift: length * 0.18, bob: 0.03, lean: 0.02, kilos: 70.0, cancel: 0.3, yaw: 0.15, twist: 0.9, sway: 0.7, roll: 0.12, rolled: 0.0, dip: 0.0, lead: 0.0, hold: 0.55, turning: 0.0, went: vec3(0.0, 0.0, 1.0), balance: 1.0, full_speed: 1.4, tuck: length * 0.2, width: -0.06, ease: 10.0, moving: 0.0, air: 0.0, sink: 0.0, loads: [0.0, 0.0], counter: 0.0, shift: 0.0, tilt: 0.0, axis, spine, head, coms, seen: false }
+        Gait { footsteps, swings, pelvis, base: hung, front: ahead, right, stride: length * 1.4, duty: 0.62, lift: length * 0.18, bob: 0.03, lean: 0.02, kilos: 70.0, cancel: 0.3, yaw: 0.15, twist: 0.9, sway: 0.7, roll: 0.12, rolled: 0.0, dip: 0.0, lead: 0.0, hold: 0.55, turning: 0.0, went: vec3(0.0, 0.0, 1.0), balance: 1.0, full_speed: 1.4, tuck: length * 0.2, width, ease: 10.0, moving: 0.0, air: 0.0, sink: 0.0, loads: [0.0, 0.0], counter: 0.0, shift: 0.0, tilt: 0.0, axis, spine, head, coms, seen: false }
     }
 
     /// Where leg `i`'s knee is to be bent toward, in the model, the leg going from `hip` to `ankle`: out in front of the middle of it, the way the foot points, as a knee goes (an ankle does not turn much against the shin).
@@ -307,7 +314,8 @@ impl Gait {
         self.air += ((if on_floor { 0.0 } else { 1.0 }) - self.air) * follow
         let up = vec3(0.0, 1.0, 0.0)
         let front = self.front
-        let to_world = at * skeleton.origin
+        // The model's places have the skeleton's own origin in them already (a file in centimetres, or turned up the other way), so the figure's place is all there is to the world.
+        let to_world = at
         let to_model = to_world.inverse
 
         // Where the feet will stand, and where they are.

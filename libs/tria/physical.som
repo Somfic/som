@@ -200,8 +200,7 @@ impl Behaviour for Physical {
             let physics = world.get_mut<Simulation>(sim)
             if physics {
                 let at = actor.character.place
-                let origin = actor.character.skeleton.origin
-                let to_world = at * origin
+                let to_world = at
                 // What the figure carries is a weight on a hand, in where its centre of mass is. And that, from the bodies' weights where they are, goes over the feet that stand: the pelvis goes sideways toward them and the trunk leans against what is off, by `physical`.
                 let left_hand = physics.hand_of(me, false)
                 let right_hand = physics.hand_of(me, true)

@@ -101,6 +101,15 @@ impl Casting {
     /// How many models there are to pick from.
     pub prop count: usize = self.files.len;
 
+    /// How model `i` is called in the list.
+    pub fn label(&self, i: usize) -> string? {
+        let l = self.labels.get(i)?
+        Share::share(l)
+    }
+
+    /// What became of the last pick, in words.
+    pub prop said: string = Share::share(&self.status);
+
     /// The path of the model the figure is made of, if it is one of those listed.
     fn current(&self) -> string? {
         if self.applied == 0 { return none }
