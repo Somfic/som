@@ -571,7 +571,9 @@ fn main() {
     let mut rt_frame = realtime::Frame::new(&mut gpu)
     let mut air = Atmosphere::new(&mut gpu)
     air.read_env()
-    let mut rt_passes = renderer::passes(&mut gpu)
+    // `SOM_STYLE=toon` draws in the toon style (`toon::passes`): flat bands and ink lines.
+    let style_text: string? = io::get_env("SOM_STYLE")
+    let mut rt_passes = if style_text == "toon" { toon::passes(&mut gpu, toon::Style::default()) } else { renderer::passes(&mut gpu) }
     gpu.set_owner(string::from("interface"))
     let mut inspector = debug::Inspector::new(&mut gpu)
 

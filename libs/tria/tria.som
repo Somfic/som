@@ -45,6 +45,7 @@ pub use rndr::tracing
 pub use rndr::reallife
 pub use rndr::realtime
 pub use rndr::realtime::renderer
+pub use rndr::toon
 pub use rndr::debug
 
 pub use physics from "../physics"

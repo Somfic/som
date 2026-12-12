@@ -1,0 +1,75 @@
+//! The ink lines: where the G-buffer has an edge, the pixel is drawn in the line's colour. The lit picture is `frame.output.direct` (`shade.som`), and what is made is `frame.output.picture`, which the antialiasing smooths.
+//!
+//! Three kinds of edge. A surface in front of another: the pixel behind it, beside it, is the line, which puts it outside the silhouette (a pixel is behind a neighbour if the neighbour is nearer the eye and is not on
+//! the plane the pixel's surface is in, by more than `Style::depth_edge` of how far away it is: a floor going away to the horizon isn't an edge). A different part, as a pixel of a sleeve beside one of a coat, where
+//! it is the nearer. And a crease, where the normals of two pixels are turned from each other by more than `Style::crease`, which is a line on both sides of the fold.
+
+use som::gpu
+use wgpu
+use rndr::gbuffer
+use rndr::pipeline
+use rndr::realtime
+
+/// How far away a pixel that is the sky is taken to be, to be behind what is in front of it.
+@const SKY_FAR: f32 = 1000000.0
+
+/// How much of a line the pixel `p` is, 0 to 1, by the pixels `reach` away from it in the four ways.
+fn edge_at(p: Vec2i, surfaces: &gpu::Image<gbuffer::Surface>, eye: Vec3, reach: i32, style: Style) -> f32 {
+    let here = surfaces.get(p)
+    let here_far = if here.part == 0 { SKY_FAR } else { (here.position - eye).length }
+    let mut flat = here.normal().normalized
+    if here.part != 0 && flat.dot(here.position - eye) > 0.0 { flat = -flat }
+    let mut edge = 0.0
+    for k in 0..4 {
+        let dx = if k == 0 { reach } else if k == 1 { -reach } else { 0 }
+        let dy = if k == 2 { reach } else if k == 3 { -reach } else { 0 }
+        let q = vec2i((p.x + dx).clamp(0, surfaces.width as i32 - 1), (p.y + dy).clamp(0, surfaces.height as i32 - 1))
+        let other = surfaces.get(q)
+        // Nothing to draw a line against: the sky beside the sky.
+        if other.part == 0 { continue }
+        let other_far = (other.position - eye).length
+        if here.part == 0 {
+            // The sky behind a surface: the line is round it.
+            edge = 1.0
+        } else {
+            let nearer = other_far < here_far
+            let plane = (other.position - here.position).dot(flat).abs()
+            // In front of this surface and off the plane it is in: this pixel is the line.
+            if nearer && plane > style.depth_edge * here_far { edge = 1.0 }
+            // A different part that is no further off, where it meets.
+            if other.part != here.part && nearer && plane > style.depth_edge * 0.25 * here_far { edge = 1.0 }
+            // A crease: the surface turns sharply between the two pixels, though they are about as far away.
+            let turn = 1.0 - flat.dot(other.normal().normalized * (if other.normal().dot(other.position - eye) > 0.0 { -1.0 } else { 1.0 }))
+            if turn > style.crease && plane < style.depth_edge * here_far { edge = 1.0 }
+        }
+    }
+    edge
+}
+
+/// Draws the lines over the lit picture, into `frame.output.picture`.
+pub struct Outline {
+    kernel: wgpu::Kernel<Vec4>,
+    style: Style,
+}
+
+impl Outline {
+    pub fn new(style: Style) -> Outline = Outline { kernel: wgpu::Kernel::empty(), style };
+}
+
+impl pipeline::Pass<realtime::Frame> for Outline {
+    fn outputs(&self, frame: &realtime::Frame) -> List<pipeline::Output> = realtime::showing(string::from("picture"), &frame.output.picture)
+    fn name(&self) -> string = string::from("outline")
+    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {
+        let eye = frame.camera.eye
+        let surfaces = &frame.gbuffer.surfaces
+        let lit = &frame.output.direct
+        let style = self.style
+        let reach = style.line_width.round().max(1.0) as i32
+        self.kernel.fill(gpu, &mut frame.output.picture, (p) => {
+            let colour = lit.get(p)
+            let line = edge_at(p, &*surfaces, eye, reach, style)
+            vec4(colour.x + (style.line.x - colour.x) * line, colour.y + (style.line.y - colour.y) * line, colour.z + (style.line.z - colour.z) * line, 1.0)
+        })
+    }
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.kernel.time_ms(gpu)
+}

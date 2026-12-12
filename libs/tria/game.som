@@ -74,7 +74,9 @@ impl Game {
     fn around(window: sdl::Window, cx: Context) -> Game {
         let mut window = window
         let mut cx = cx
-        let mut passes = renderer::passes(&mut cx.gpu)
+        // `SOM_STYLE=toon` draws in the toon style (`toon::passes`): flat bands and ink lines, in place of the physically based picture.
+        let style: string? = io::get_env("SOM_STYLE")
+        let mut passes = if style == "toon" { toon::passes(&mut cx.gpu, toon::Style::default()) } else { renderer::passes(&mut cx.gpu) }
         // What the interface makes is its own, in what the memory panel says.
         cx.gpu.set_owner(string::from("interface"))
         let mut ui = cui::Ui::themed(&mut window, CuiThemeMode::Dark)

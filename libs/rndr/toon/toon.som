@@ -1,0 +1,98 @@
+//! A toon renderer: the same scenes as the real-time renderer, drawn in a cartoon or anime style, flat colours in a few bands with ink lines. It is a pipeline of its own (`passes`) over the real-time renderer's
+//! `Frame`, which is what makes it cheap to have: the stages that don't care what style the picture is in (the setup, the prepass, the G-buffer, the shadow maps, the inspection and the window it is shown in) are the real-time
+//! renderer's own (`renderer::setup_stage` and the others), and the post-processing is `post`'s. What is the style's is the lighting and the lines:
+//!
+//! - `shade.som`: each pixel is lit from the G-buffer, the shadow maps and the lights, in a few bands (the lit one, the one in shade), with a blob of highlight and a rim, not the light of a physically based material.
+//! - `outline.som`: ink lines where the G-buffer has an edge: a surface in front of another, a different part, a sharp crease.
+//!
+//! There is no global illumination, no reflection, no glass and no air: a toon picture is flat on purpose, and is what a screen shows, so it has no exposure that follows how bright it is and no film curve. The `Style` says how it looks.
+//!
+//! ```
+//! use rndr::toon
+//! let mut passes = toon::passes(&mut gpu, toon::Style::default())
+//! // then as with `renderer::passes`: `passes.run(&mut gpu, &mut frame)` each frame.
+//! ```
+
+use som::gpu
+use wgpu
+use rndr::pipeline
+use rndr::post
+use rndr::realtime
+use rndr::realtime::renderer
+
+/// How a toon picture looks.
+@Copy
+pub struct Style {
+    /// How many bands the light is in: 2 is lit and in shade, more are steps between.
+    pub bands: i32,
+    /// Where on the cosine of the angle to the light the first band ends (0 to 1), and how soft the steps are, on the same scale: 0 for a hard edge.
+    pub threshold: f32,
+    pub softness: f32,
+    /// What a colour is multiplied by where it is in shade: a cool tint is what a painted shadow has.
+    pub shade: Vec3,
+    /// How much of a blob of highlight there is, as a share of the light, and how much of a rim light round the edge facing away from the eye.
+    pub highlight: f32,
+    pub rim: f32,
+    /// How much of the surface's bumps (its normal map) the bands see, 0 to 1: a painted shadow doesn't follow every grain of a floor, so little.
+    pub bump: f32,
+    /// The ink: its colour, how many pixels wide, and how much a surface must be in front of another (a share of how far it is) and how sharp a crease must be (1 less the cosine of the angle between the normals) to have a line.
+    pub line: Vec3,
+    pub line_width: f32,
+    pub depth_edge: f32,
+    pub crease: f32,
+}
+
+impl Style {
+    /// Two bands with a soft edge, a cool shade, a small highlight and a thin dark line.
+    pub fn default() -> Style = Style {
+        bands: 2,
+        threshold: 0.35,
+        softness: 0.03,
+        shade: vec3(0.55, 0.55, 0.72),
+        highlight: 0.35,
+        rim: 0.2,
+        bump: 0.2,
+        line: vec3(0.04, 0.03, 0.05),
+        line_width: 1.0,
+        depth_edge: 0.02,
+        crease: 0.35,
+    };
+}
+
+/// The lighting and the lines.
+mod fn shade_stage(gpu: &mut wgpu::Gpu, style: Style) -> pipeline::Stage<realtime::Frame> {
+    let mut stage: pipeline::Stage<realtime::Frame> = pipeline::Stage::new("toon")
+    gpu.set_owner(string::from("pass: ToonShade"))
+    stage.add(Shade::new(gpu, style))
+    gpu.set_owner(string::from("pass: ToonOutline"))
+    stage.add(Outline::new(style))
+    stage
+}
+
+/// The picture's edges smoothed: the real-time renderer's choices (`post`'s passes), and no exposure, which a flat picture doesn't want to follow how bright it is.
+mod fn post_stage(gpu: &mut wgpu::Gpu) -> pipeline::Stage<realtime::Frame> {
+    let mut stage: pipeline::Stage<realtime::Frame> = pipeline::Stage::new("post")
+    let mut antialiasing: pipeline::Slot<realtime::Frame> = pipeline::Slot::new("antialiasing")
+    gpu.set_owner(string::from("pass: TemporalAntialias"))
+    antialiasing.add(post::TemporalAntialias::new(gpu))
+    gpu.set_owner(string::from("pass: NoAntialias"))
+    antialiasing.add(post::NoAntialias::new())
+    gpu.set_owner(string::from("pass: FxaaAntialias"))
+    antialiasing.add(post::FxaaAntialias::new())
+    stage.add(antialiasing)
+    stage
+}
+
+/// The stages of a toon frame, in order: the real-time renderer's setup, prepass, G-buffer and shadows, then the lighting and the lines, the antialiasing, and what shows the picture.
+pub fn passes(gpu: &mut wgpu::Gpu, style: Style) -> pipeline::Pipeline<realtime::Frame> {
+    let mut passes: pipeline::Pipeline<realtime::Frame> = pipeline::Pipeline::new()
+    passes.add(renderer::setup_stage())
+    passes.add(renderer::prepass_stage(gpu))
+    passes.add(renderer::surface_stage())
+    passes.add(renderer::shadow_stage(gpu))
+    passes.add(shade_stage(gpu, style))
+    passes.add(post_stage(gpu))
+    passes.add(renderer::inspect_stage(gpu))
+    passes.add(renderer::present_stage())
+    passes
+}

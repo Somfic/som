@@ -1,0 +1,123 @@
+//! The toon lighting: each pixel's colour from the G-buffer, the shadow maps and the lights, in a few flat bands. Written to `frame.output.direct`, which the lines are drawn over (`outline.som`).
+
+use som::gpu
+use wgpu
+use rndr::scene
+use rndr::gbuffer
+use rndr::pipeline
+use rndr::post
+use rndr::realtime
+use rndr::realtime::direct
+use rndr::realtime::shadows
+
+/// `x` between 0 and 1 as it goes from `a` to `b`, eased: a step with a soft edge, and a hard one where they are the same.
+mod fn smooth(a: f32, b: f32, x: f32) -> f32 {
+    let t = ((x - a) / (b - a).max(0.00001)).clamp(0.0, 1.0)
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// How lit a surface is that faces its light as `x` says (the cosine of the angle to it, less what its shadow takes): 0 in shade and 1 in the brightest band, and in a band of its own between,
+/// `bands - 1` steps, the first at `threshold` and the others evenly before it, each as soft as `softness`.
+mod fn ramp(x: f32, bands: i32, threshold: f32, softness: f32) -> f32 {
+    let steps = (bands - 1).max(1)
+    let mut level = 0.0
+    for k in 1..steps + 1 {
+        let edge = threshold * k as f32 / steps as f32
+        level += smooth(edge - softness, edge + softness, x)
+    }
+    level / steps as f32
+}
+
+/// The colour of the pixel `p` of the picture `across` by `down`, which `g` is what the G-buffer has of: the sky where there is nothing, otherwise the surface's colour in the band the lights put it in, with a
+/// blob of highlight and a rim.
+fn toon_light(g: gbuffer::Surface, p: Vec2i, camera: gpu::Camera, across: f32, down: f32, materials: &gpu::Buffer<scene::Material>, lights: &gpu::Buffer<realtime::Caster>, lighting: &direct::Lighting, sky: &scene::Sky, style: Style) -> Vec4 {
+    if g.part == 0 {
+        let looking = camera.pixel_direction(p.x as f32, p.y as f32, across, down)
+        let light = sky.cube.sample_lod(looking, 0.0) as Vec4
+        return vec4(light.x, light.y, light.z, 1.0)
+    }
+    let away = g.position - camera.eye
+    let mut flat = g.normal().normalized
+    let mut n = g.shading_normal()
+    // A surface seen from behind is lit as the side the eye is on is.
+    if flat.dot(away) > 0.0 {
+        flat = -flat
+        n = -n
+    }
+    let to_eye = -away.normalized
+    // The way it faces to the bands: the surface's own, with as much of its bumps as the style says.
+    let band = (flat + (n - flat) * style.bump).normalized
+    // The colour of what it is made of, as the real-time renderer has it: a solid that scatters light is the colour it scatters to.
+    let colour = g.params(materials.clamped((g.part - 1) as usize).params).diffused().albedo
+    let albedo = vec3(colour.r, colour.g, colour.b)
+    // How strong the sun is: the other lights are as strong as they are against it, never more than all.
+    let reference = lights.clamped(lighting.sun as usize).light.intensity.max(0.001)
+    let rough = g.roughness()
+    let power = 8.0 + (1.0 - rough) * 120.0
+    let mut level = 0.0
+    let mut tint = vec3(0.0, 0.0, 0.0)
+    let mut blob = 0.0
+    for i in 0..lighting.count {
+        let caster = lights.clamped(i as usize)
+        let lamp = caster.light
+        let (l, reach) = direct::toward_light(caster, g.position)
+        let facing = band.dot(l)
+        if reach <= 0.0 || facing <= 0.0 { continue }
+        let mut seen = 1.0
+        if lamp.kind != scene::DIRECTIONAL && caster.layer >= 0 { seen = shadows::local_visible(&lighting.local, caster, g.position, flat) }
+        if i == lighting.sun { seen = seen * direct::unshadowed_turned(lighting, g.position, flat, -1.0) }
+        let strength = (lamp.intensity * reach / reference).min(1.0)
+        let share = ramp(facing * seen, style.bands, style.threshold, style.softness) * strength
+        level += share
+        // The colour of the light, as a hue and not as how bright it is.
+        let brightness = (lamp.color.r * 0.2126 + lamp.color.g * 0.7152 + lamp.color.b * 0.0722).max(0.001)
+        tint = tint + vec3(lamp.color.r, lamp.color.g, lamp.color.b) * (share / brightness)
+        // A blob of highlight: the lobe's edge, where it is hard.
+        let half = (l + to_eye).normalized
+        blob += smooth(0.7, 0.75, band.dot(half).max(0.0).pow(power)) * seen * strength
+    }
+    let lit_share = level.min(1.0)
+    let lit_tint = if level > 0.0001 { tint / level } else { vec3(1.0, 1.0, 1.0) }
+    let lit = vec3(albedo.x * lit_tint.x, albedo.y * lit_tint.y, albedo.z * lit_tint.z)
+    let shade = vec3(albedo.x * style.shade.x, albedo.y * style.shade.y, albedo.z * style.shade.z)
+    let mut result = shade + (lit - shade) * lit_share
+    // A highlight on a surface that is smooth, in the light's colour; a rim where the surface turns away from the eye, on the lit side.
+    result = result + lit_tint * (style.highlight * blob.min(1.0) * (1.0 - rough))
+    let rim = smooth(0.55, 0.65, 1.0 - band.dot(to_eye).max(0.0)) * lit_share
+    result = result + lit * (style.rim * rim)
+    let glow = g.glow()
+    vec4(result.x + glow.r, result.y + glow.g, result.z + glow.b, 1.0)
+}
+
+/// Lights every pixel in bands, into `frame.output.direct`.
+pub struct Shade {
+    kernel: wgpu::Kernel<Vec4>,
+    held: direct::LightHeld,
+    style: Style,
+}
+
+impl Shade {
+    pub fn new(gpu: &mut wgpu::Gpu, style: Style) -> Shade = Shade { kernel: wgpu::Kernel::empty(), held: direct::LightHeld { materials: gpu.buffer(1), lights: gpu.buffer(1) }, style };
+}
+
+impl pipeline::Pass<realtime::Frame> for Shade {
+    fn outputs(&self, frame: &realtime::Frame) -> List<pipeline::Output> = realtime::showing(string::from("lit"), &frame.output.direct)
+    fn name(&self) -> string = string::from("shade")
+    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {
+        // A toon picture is the colours it is drawn in, which is what a screen shows: no film curve.
+        frame.settings.tonemap = post::Tonemap::Off
+        self.held.materials = realtime::handle(&frame.materials)
+        self.held.lights = realtime::handle(&frame.shadows.lights_on_gpu)
+        // The shadows are looked up in the maps, whatever the shadows setting is.
+        let lighting = direct::lighting_for_draws(frame)
+        let surfaces = &frame.gbuffer.surfaces
+        let camera = frame.camera
+        let sky = frame.sky
+        let style = self.style
+        let held = &self.held
+        let across = frame.output.direct.width as f32
+        let down = frame.output.direct.height as f32
+        self.kernel.fill(gpu, &mut frame.output.direct, (p) => toon_light(surfaces.get(p), p, camera, across, down, &held.materials, &held.lights, &lighting, &sky, style))
+    }
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.kernel.time_ms(gpu)
+}

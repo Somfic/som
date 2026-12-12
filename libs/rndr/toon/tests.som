@@ -1,0 +1,30 @@
+// `som test libs/rndr` runs these, with the rest of the engine's.
+
+@test
+fn a_smooth_step_goes_from_nothing_to_all_between_its_edges_and_is_hard_where_they_are_one() {
+    assert(smooth(0.2, 0.4, 0.1) == 0.0 && smooth(0.2, 0.4, 0.5) == 1.0, "outside its edges")
+    assert((smooth(0.2, 0.4, 0.3) - 0.5).abs() < 0.0001, "half way is half: {smooth(0.2, 0.4, 0.3)}")
+    assert(smooth(0.3, 0.3, 0.29) == 0.0 && smooth(0.3, 0.3, 0.31) == 1.0, "a hard edge")
+}
+
+@test
+fn two_bands_are_shade_and_light_with_the_step_at_the_threshold() {
+    assert(ramp(0.0, 2, 0.35, 0.0) == 0.0 && ramp(0.34, 2, 0.35, 0.0) == 0.0, "in shade under the threshold")
+    assert(ramp(0.36, 2, 0.35, 0.0) == 1.0 && ramp(1.0, 2, 0.35, 0.0) == 1.0, "lit over it")
+    let soft = ramp(0.35, 2, 0.35, 0.05)
+    assert((soft - 0.5).abs() < 0.001, "half way at the threshold when soft: {soft}")
+}
+
+@test
+fn more_bands_are_more_steps_between_and_never_go_down_as_the_light_comes_more_squarely() {
+    // Three bands: shade, one between, light.
+    assert(ramp(0.05, 3, 0.4, 0.0) == 0.0, "in shade")
+    assert((ramp(0.3, 3, 0.4, 0.0) - 0.5).abs() < 0.0001, "the band between is half: {ramp(0.3, 3, 0.4, 0.0)}")
+    assert(ramp(0.9, 3, 0.4, 0.0) == 1.0, "in the light")
+    let mut last: f32 = 0.0
+    for i in 0..101 {
+        let level = ramp(i as f32 / 100.0, 4, 0.5, 0.04)
+        assert(level >= last - 0.00001, "it went down at {i}: {last} to {level}")
+        last = level
+    }
+}
