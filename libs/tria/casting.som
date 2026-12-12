@@ -281,9 +281,14 @@ fn keep_parts(world: &mut ecs::World, e: ecs::Entity) {
             if io::File::exists(Share::share(&file)) {
                 let text = io::File::read(Share::share(&file)) else e => string::from("")
                 let wanted = hidden_from(&text, actor.character.parts)
-                for i in 0..wanted.len {
-                    let w = wanted.get(i) else continue
-                    actor.character.hide(i, *w)
+                // A file that hides every mesh is a figure nobody can see: it is not what anyone meant, and is not applied.
+                let mut all = wanted.len > 0
+                for w in &wanted { if !w { all = false } }
+                if !all {
+                    for i in 0..wanted.len {
+                        let w = wanted.get(i) else continue
+                        actor.character.hide(i, *w)
+                    }
                 }
             }
         }

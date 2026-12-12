@@ -810,6 +810,7 @@ fn main() {
     else if what == "models" { lab_models() }
     else if what == "look" { lab_look(if args.len > 2 { Share::share(&args[2]) } else { string::from("example/level/characters/ManBaseRigged.glb") }) }
     else if what == "switch" { lab_switch(physical_of(&args) as usize, if args.len > 3 { (physical_of_at(&args, 3)) as usize } else { 1 }) }
+    else if what == "parts" { lab_parts() }
     else if what == "trace" { lab_head_trace(physical_of(&args)) }
     else { io::println("walk, sweep, leg, head or trace") }
 }
@@ -1546,4 +1547,30 @@ fn lab_switch(k: usize, back: usize) {
         }
     }
     io::println("switch to {k}:{text}")
+}
+
+/// How many meshes the player is made of and how many are shown, standing in the level as it is run (with the model list on him).
+fn lab_parts() {
+    let mut setup = Setup::flat()
+    setup.cast = true
+    setup.frames = 30
+    let mut lab = lab(&setup) else return
+    for frame in 0..setup.frames { advance(&mut lab, frame) }
+    let actor = lab.world.get<Actor>(lab.who) else return
+    let mut shown: u32 = 0
+    for i in 0..actor.character.parts { if actor.character.shows(i) { shown += 1 } }
+    io::println("parts: {actor.character.parts} meshes, {shown} shown")
+}
+
+@test
+fn the_player_is_seen_with_the_model_list_on_him_whatever_a_file_beside_his_model_says() {
+    let mut setup = Setup::flat()
+    setup.cast = true
+    setup.frames = 30
+    let mut lab = lab(&setup) else return
+    for frame in 0..setup.frames { advance(&mut lab, frame) }
+    let actor = lab.world.get<Actor>(lab.who) else return
+    let mut shown: u32 = 0
+    for i in 0..actor.character.parts { if actor.character.shows(i) { shown += 1 } }
+    assert(shown > 0, "some of his {actor.character.parts} meshes are shown: {shown}")
 }
