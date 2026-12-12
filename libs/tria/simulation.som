@@ -55,6 +55,8 @@ pub struct Doll {
     bones: List<Transform>,
     bones_on: List<bool>,
     bones_held: bool,
+    /// Whether the figure is drawn by something else that takes what this ragdoll does as one of its poses (`Physical`), and not by the simulation, which shows it as it is otherwise (`pose_of`).
+    overlay: bool,
 }
 
 /// A bone's body as a capsule: how round and how long its straight part is (`half` either side of its middle), and where the middle is from the bone's origin.
@@ -233,7 +235,7 @@ impl Simulation {
         if stature { height = stature.height }
         let mut layers = reflexes_of(skeleton, joints)
         if false { layers.add(balance_of(skeleton, joints, &morphology, tension.capacities()), 0.0) }
-        self.dolls.push(Doll { entity, id, tension, masses, weight: 1.0, tolerance: TOLERANCE, build: human::Build { kilos: build.kilos, woman: build.woman }, start: at, points: copied(points), parts: List::empty(), shown: List::empty(), modelled: skeleton.copy(), modelled_points: copied(points), modelled_parts: List::empty(), height, blend: 0.0, joints: joints.copy(), morphology, colliders: colliders_of(&desc), layers, view: blank_view(), hang: false, hung: false, goal: none, goal_held: false, bones: List::empty(), bones_on: List::empty(), bones_held: false })
+        self.dolls.push(Doll { entity, id, tension, masses, weight: 1.0, tolerance: TOLERANCE, build: human::Build { kilos: build.kilos, woman: build.woman }, start: at, points: copied(points), parts: List::empty(), shown: List::empty(), modelled: skeleton.copy(), modelled_points: copied(points), modelled_parts: List::empty(), height, blend: 0.0, joints: joints.copy(), morphology, colliders: colliders_of(&desc), layers, view: blank_view(), hang: false, hung: false, goal: none, goal_held: false, bones: List::empty(), bones_on: List::empty(), bones_held: false, overlay: false })
         true
     }
 
@@ -478,6 +480,58 @@ impl Simulation {
             let d = self.dolls.get_mut(i) else continue
             if d.entity == entity { d.hang = hang }
         }
+    }
+
+    /// Has the muscles of `entity`'s ragdoll pull its joints to `pose` (the joints' rotations as the skeleton has them, what a gait and a foot placement work out), at `strength` of the muscles and `weight` of it among the other sources of its pose,
+    /// from now on until it is given another. The root is left to the physics (`hold_hips` for where it is).
+    pub fn follow(&mut self, entity: ecs::Entity, pose: &anim::Pose, strength: f32, weight: f32) {
+        for i in 0..self.dolls.len {
+            let d = self.dolls.get_mut(i) else continue
+            if d.entity != entity { continue }
+            let name = string::from("pose")
+            if d.layers.weight_of(&name) == none {
+                let mut locals: List<Transform> = List::with_capacity(pose.locals.len)
+                for l in &pose.locals { locals.push(l) }
+                d.layers.add(ragdoll::PoseSource::of(string::from("pose"), anim::Pose { locals }, strength), weight)
+            } else {
+                d.layers.put(&name, pose)
+                d.layers.set_weight(&name, weight)
+            }
+            return
+        }
+    }
+
+    /// How `entity`'s ragdoll takes part in collisions: `Free` collides with the level and not with what moves (a character, the props, the other ragdolls), as the bones an animation leaves be do (`isolate`).
+    pub fn set_role(&mut self, entity: ecs::Entity, role: physics::Role) {
+        for i in 0..self.dolls.len {
+            let d = self.dolls.get(i) else continue
+            if d.entity != entity { continue }
+            for j in 0..d.tension.skeleton.count {
+                let body = physics::World::ragdoll_body(&self.world, d.id, j)
+                physics::World::isolate(&mut self.world, body, role)
+            }
+            return
+        }
+    }
+
+    /// Says the figure of `entity` is drawn by something that takes its ragdoll's pose as one of its own (`Physical`), and not by the simulation (`overlay`).
+    pub fn set_overlay(&mut self, entity: ecs::Entity, on: bool) {
+        for i in 0..self.dolls.len {
+            let d = self.dolls.get_mut(i) else continue
+            if d.entity == entity { d.overlay = on }
+        }
+    }
+
+    /// Whether the figure of `entity` is an overlay (`set_overlay`).
+    pub fn is_overlay(&self, entity: ecs::Entity) -> bool {
+        for d in &self.dolls { if d.entity == entity { return d.overlay } }
+        false
+    }
+
+    /// What `entity`'s ragdoll's bodies make of its pose now, if it has a ragdoll (as `poses` has it).
+    pub fn pose_of(&self, entity: ecs::Entity) -> Shown? {
+        for shown in self.poses() { if shown.entity == entity { return shown } }
+        none
     }
 
     /// The joint `entity`'s ragdoll's thighs hang from, the one `hold_hips` holds, if it has a ragdoll.

@@ -23,8 +23,9 @@ use tria
 @const FACING: f32 = 3.1415927
 
 /// The figures to put in the level, as far as they're downloaded: what each is called, its file beside this one, where it stands, and how many kilograms it weighs if it is a ragdoll, which falls and
-/// is pulled to NASA's neutral body posture, and can be picked up; or 0 if it plays its animation. Grab3D's base mesh of a man, 1.79 metres, 80 kilograms, dropped from a little way up.
-@const FIGURES: [(string, string, Vec3, f32); 2] = [("Dante", "dante/xps.xps", vec3(-4.5, 0.4, 0.8), 80.0), ("Dante 2", "dante/xps.xps", vec3(-3.0, 0.4, 0.8), 80.0)]
+/// is pulled to NASA's neutral body posture, and can be picked up; or 0 if it plays its animation. None now, so that the player is the only one in the level; the two that were are
+/// `[("Dante", "dante/xps.xps", vec3(-4.5, 0.4, 0.8), 80.0), ("Dante 2", "dante/xps.xps", vec3(-3.0, 0.4, 0.8), 80.0)]`, ragdolls dropped from a little way up.
+@const FIGURES: [(string, string, Vec3, f32); 0] = []
 
 /// A file beside this one, when run from the repository or from here, if it is there.
 fn beside(name: string) -> string? {
@@ -162,13 +163,16 @@ fn main() {
         persons.push(person)
     }
     // The animations of The Sims, if they are here: the first two figures are the people of an interaction, played where its entity is, between them.
-    let scene = sims_scene(world, vec3(-3.75, 0.0, 0.8), FACING)
-    if scene {
-        for k in 0..2 {
-            let person = persons.get(k) else break
-            world.set_parent(*person, scene)
+    if persons.len >= 2 {
+        let scene = sims_scene(world, vec3(-3.75, 0.0, 0.8), FACING)
+        if scene {
+            for k in 0..2 {
+                let person = persons.get(k) else break
+                world.set_parent(*person, scene)
+            }
         }
     }
+    if persons.len == 0 { world.despawn(people) }
     let physics = world.spawn()
     world.add(physics, ecs::Name::of("Physics"))
     world.add(physics, sim)
@@ -217,19 +221,32 @@ fn main() {
         if found {
             let read = model::Model::load(found) else e => { println("couldn't load the player: {e}"); return }
             let legs = human::Joints::of_skeleton(&read.skeleton, human::Joints::xps())
+            // What his ragdoll is made of, taken from the model before it becomes the figure.
+            let points = bone_points_of(&read)
+            let by_part = read.bone_points_by_mesh(0.3)
             let made = scene::Character::of(&mut game.cx.gpu, read) else e => { println("couldn't make the player: {e}"); return }
             println("player: {made.triangles} triangles, {made.skeleton.count} joints, {made.extent_high.y - made.extent_low.y} m tall")
             // As he is loaded he looks along +z.
             let gait = Gait::of(&made.skeleton, &legs, vec3(0.0, 0.0, 1.0))
             let feet = FootPlacement::of(&made.skeleton, &legs)
             let start = vec3(-8.0, 0.0, 0.0)
+            let player = world.spawn()
             let mut body: character::Character? = none
+            // He is a ragdoll as well, which follows what the gait makes of him (`Physical`), where the capsule is. It holds up by its muscles from the first frame: no reflexes, no balance of its own.
+            let mut doll = Ragdoll::new()
+            doll.kilos = 80.0
+            doll.reflexes = false
+            doll.balance = false
             {
                 let s = world.get_mut<Simulation>(physics) else return
                 body = character::Character::new(&mut s.world, &physics::CharacterDesc { radius: 0.3, height: 2.0, mass: 80.0, max_slope: 0.8726646, step_height: 0.4, push: 100.0 }, start)
+                if !s.add_doll(player, &made.skeleton, Transform::at(start), &points, &doll.build(), &legs) { println("couldn't make a ragdoll of the player") }
+                // Out of the capsule's way from the first step, and drawn by `Physical` and not by the simulation.
+                s.set_role(player, physics::Role::Free)
+                s.set_overlay(player, true)
+                s.set_parts(player, by_part)
             }
             let who = body else return
-            let player = world.spawn()
             world.add(player, ecs::Name::of("Player"))
             world.add(player, Transform::at(start))
             world.add(player, Actor::of(made))
@@ -237,9 +254,13 @@ fn main() {
             walking.walk_speed = 1.8
             // He is two metres tall: the camera turns about his head.
             walking.pivot_height = 1.8
+            // The camera starts in front of him, looking back at his face (he starts facing +x).
+            walking.yaw = 3.1415927
             world.add(player, walking)
             if gait { world.add(player, gait) }
             if feet { world.add(player, feet) }
+            world.add(player, doll)
+            world.add(player, Physical::new())
             walks = true
         }
     }
@@ -261,6 +282,7 @@ fn main() {
         game.scripts.add<Player>()
         game.scripts.add<Gait>()
         game.scripts.add<FootPlacement>()
+        game.scripts.add<Physical>()
     } else {
         game.scripts.add<Eye>()
     }

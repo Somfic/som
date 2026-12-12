@@ -1,0 +1,121 @@
+//! A figure whose pose is worked out (a gait, a clip, with its feet put on the ground) and a ragdoll that follows it: the pose is the base, and the physics is run over it. The ragdoll's muscles pull its joints to the base pose, its
+//! hips are pulled to where the base has them (where the character's capsule is), and what is drawn is the ragdoll's pose, by `weight` of the way from the base's: a body that lags and swings and gives where the base is rigid,
+//! and takes a push, a bump or a landing as a body does. The capsule and the base stay in charge of where the figure is and which way it goes.
+//!
+//! ```
+//! sim.add_doll(entity, &skeleton, Transform::at(start), &points, &build, &joints)   // the ragdoll of the figure, in the world's `Simulation`
+//! world.add(entity, Physical::new())
+//! game.scripts.add<Physical>()                                                      // after what makes the pose (`Gait`, `FootPlacement`)
+//! ```
+//!
+//! The ragdoll is `Free` (it collides with the level, and not with what moves: the figure's own capsule), and it is an overlay of the simulation (`Simulation::set_overlay`): the simulation doesn't draw it, this does.
+
+/// How much a figure is its ragdoll's.
+pub struct Physical {
+    /// How much of the ragdoll's pose is drawn, 0 (the base's alone, and the ragdoll only runs) to 1.
+    pub weight: f32,
+    /// How hard the muscles pull to the base pose, 0 to 1.
+    pub strength: f32,
+    /// Whether the ragdoll has been told its role and that it is drawn here.
+    started: bool,
+}
+
+impl Physical {
+    /// All of the ragdoll's pose, pulled to the base's as hard as the muscles go.
+    pub fn new() -> Physical = Physical { weight: 1.0, strength: 1.0, started: false };
+}
+
+impl ecs::Inspect for Physical {
+    fn icon() -> string = string::from("zap");
+
+    fn inspect(&mut self, v: &mut any ecs::Visitor) {
+        let unit = ecs::Look::of(none, none, none, ecs::Slider::of(0.0, 1.0), ecs::Step::of(0.01), none, ecs::Tooltip::of("how much of the ragdoll's pose is drawn: 0 is the gait's alone"), none)
+        v.float("weight", &mut self.weight, &unit)
+        let pull = ecs::Look::of(none, none, none, ecs::Slider::of(0.0, 1.0), ecs::Step::of(0.01), none, ecs::Tooltip::of("how hard the ragdoll's muscles pull to the gait's pose"), none)
+        v.float("strength", &mut self.strength, &pull)
+    }
+}
+
+/// The pose `base` turned toward `ragdoll`'s by `weight`, joint by joint: a joint's rotation, and for the root where it is too, which the ragdoll has in the world and `base` in the model, so it is put in the model first.
+/// `to_world` is where the model is in the world (the figure's place and the skeleton's own), `origin` the skeleton's own.
+fn blended(base: &anim::Pose, ragdoll: &anim::Pose, weight: f32, to_world: Transform, origin: Transform) -> anim::Pose {
+    let mut locals: List<Transform> = List::with_capacity(base.locals.len)
+    for i in 0..base.locals.len {
+        let mine = base.locals.get(i) else break
+        let theirs = ragdoll.locals.get(i) else { locals.push(*mine); continue }
+        if i == 0 {
+            // The ragdoll's root, in the skeleton's own space as `Simulation::poses` has it, in the model of the figure that is placed.
+            let in_world = origin * Transform::new(theirs.position, theirs.rotation)
+            let there = to_world.inverse * in_world
+            locals.push(Transform::scaled(mine.position + (there.position - mine.position) * weight, mine.rotation.slerp(there.rotation, weight), mine.scale))
+        } else {
+            locals.push(Transform::scaled(mine.position, mine.rotation.slerp(theirs.rotation, weight), mine.scale))
+        }
+    }
+    anim::Pose { locals }
+}
+
+/// After the pose is made: the base pose goes to the ragdoll, its hips to where the base has them, and what is drawn is the ragdoll's, by `weight`.
+impl Behaviour for Physical {
+    fn late_update(&mut self, me: ecs::Entity, world: &mut ecs::World, cx: &mut Context) {
+        let sim = world.first<Simulation>() else return
+        // The feet the base has planted on the ground: the ragdoll's are held there, kinematic, and nothing pushes them off it.
+        let planted = planted_ankles(world, me)
+        // The ragdoll is taken out of the simulation's drawing and out of the capsule's way first, whatever else is true of the figure this frame.
+        if !self.started {
+            let physics = world.get_mut<Simulation>(sim) else return
+            physics.set_role(me, physics::Role::Free)
+            physics.set_overlay(me, true)
+            self.started = true
+        }
+        let mut actor = world.take<Actor>(me) else return
+        if !actor.driven {
+            let physics = world.get_mut<Simulation>(sim)
+            if physics {
+                let at = actor.character.place
+                let origin = actor.character.skeleton.origin
+                let to_world = at * origin
+                // The muscles pull to what the base is now, and the hips are where the base has them.
+                physics.follow(me, &actor.character.pose, self.strength, 1.0)
+                // Held where the base has them: every joint's place in the world, and which of them are held.
+                let places = actor.character.pose.places(&actor.character.skeleton)
+                let mut held: List<Transform> = List::with_capacity(places.len)
+                let mut which: List<bool> = List::with_capacity(places.len)
+                for j in 0..places.len {
+                    let place = places.get(j) else break
+                    let there = to_world * *place
+                    held.push(Transform::new(there.position, there.rotation))
+                    let mut is_held = false
+                    for p in &planted { if p == j { is_held = true } }
+                    which.push(is_held)
+                }
+                physics.hold_bones(me, held, which)
+                let hips = physics.hips_of(me)
+                if hips {
+                    let places = actor.character.pose.places(&actor.character.skeleton)
+                    let h = places.get(hips)
+                    if h {
+                        let goal = to_world * *h
+                        physics.hold_hips(me, Transform::new(goal.position, goal.rotation))
+                    }
+                }
+                // What is drawn: the ragdoll's pose as the last step left it, toward the base's.
+                let shown = physics.pose_of(me)
+                if shown && self.weight > 0.0 {
+                    actor.character.pose = blended(&actor.character.pose, &shown.pose, self.weight.min(1.0), to_world, origin)
+                }
+            }
+        }
+        world.put(me, actor)
+    }
+}
+
+/// The ankles of the figure's feet that its foot placement has on the ground (`FootPlacement`: more than half planted), by joint: the ones the ragdoll doesn't move. None if it has no foot placement.
+fn planted_ankles(world: &ecs::World, me: ecs::Entity) -> List<usize> {
+    let mut ankles: List<usize> = List::empty()
+    let feet = world.get<FootPlacement>(me)
+    if feet {
+        for leg in &feet.legs { if leg.planted > 0.5 { ankles.push(leg.ankle) } }
+    }
+    ankles
+}

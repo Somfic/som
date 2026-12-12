@@ -50,6 +50,9 @@ pub trait Source {
     /// Puts what has a clock at `seconds` of its own: an animation at that moment of it. Nothing for what hasn't one.
     pub fn seek(&mut self, seconds: f32) {}
 
+    /// Gives what holds a pose of its own a new one, joint by joint as the skeleton has them: a source that is fed (`PoseSource`). Nothing for what isn't.
+    pub fn put(&mut self, pose: &anim::Pose) {}
+
     /// What it asks for now, none if it has nothing to say. Called each step, in order, so what has a clock or a state moves it on by `view.seconds`.
     pub fn layer(&mut self, skeleton: &anim::Skeleton, view: &View) -> Layer?
 }
@@ -119,6 +122,13 @@ impl Layers {
         e.source.seek(seconds)
     }
 
+    /// Gives the source called `name` the pose `pose` to ask for, if it takes one (`Source::put`).
+    pub fn put(&mut self, name: &string, pose: &anim::Pose) {
+        let at = self.place_of(name) else return
+        let e = self.entries.get_mut(at) else return
+        e.source.put(pose)
+    }
+
     /// Takes the source called `name` for only the joints `mask` says (a share from 0 to 1 for each, in the skeleton's order): an animation of the arms alone, a posture of the legs. An empty mask is every joint.
     pub fn set_mask(&mut self, name: &string, mask: List<f32>) {
         let at = self.place_of(name) else return
@@ -175,7 +185,7 @@ impl Layers {
     }
 }
 
-/// A fixed pose as a source: a posture (arms up, a crouch), or any pose, at a strength. It has no clock.
+/// A pose as a source: a posture (arms up, a crouch), or any pose, at a strength, held until it is given another (`put`). It has no clock.
 pub struct PoseSource {
     name: string,
     pub pose: anim::Pose,
@@ -189,6 +199,13 @@ impl PoseSource {
 
 impl Source for PoseSource {
     fn name(&self) -> string = Share::share(&self.name);
+
+    /// A pose given to it each frame replaces the one it held: what a game that works out its own pose (a gait, with the feet put on the ground) has the muscles pull to.
+    fn put(&mut self, pose: &anim::Pose) {
+        let mut locals: List<Transform> = List::with_capacity(pose.locals.len)
+        for l in &pose.locals { locals.push(l) }
+        self.pose = anim::Pose { locals }
+    }
 
     fn layer(&mut self, skeleton: &anim::Skeleton, view: &View) -> Layer? {
         let mut locals: List<Transform> = List::with_capacity(self.pose.locals.len)
