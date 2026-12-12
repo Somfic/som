@@ -123,6 +123,30 @@ the pelvis turns and the chest turns back, the pelvis is over the foot that is d
 
 Still to do: the ragdoll finding the same for itself (a soft pelvis); the head and hands of the ragdoll over it also following.
 
+## Valve's locomotion (the talk "The Right Foot in the Wrong Place", Half-Life: Alyx; read 2026-12-12)
+
+Three systems, with the footstep as the thing they all revolve around:
+
+- **Footstep prediction.** From the animation's foot data, the time at which the foot next lands, and from the root motion how far the
+  character goes by then: that distance along the navigation path (and the orientation then: facing the next waypoint, or a target
+  it keeps looking at) gives where it will be, and the foot's offset from it gives the landing position.
+- **Stride retargeting.** A step is given by the *previous and the next footstep position*. The foot's motion is stored as a
+  "foot base" (the part of the foot that stays parallel to the ground, like the boards of an elliptical machine) in coordinates
+  relative to the stride (projected on the vector from the previous step to the next, and offsets from that), so the same animation
+  can be played with the steps anywhere: shorter strides (with the step height shortened too), slopes, uneven ground, tight paths,
+  with no sliding and the timing and style of the animation kept. Feet are turned the same way (a lerp of the orientations at the two
+  ends, and the animation's deviation from it).
+- **Animation selection** (motion matching) picks the clip that needs the least retargeting, with filters (a minimum of steps
+  left, a distance remaining) and path samples by distance, not by time.
+
+What that says about our split. The cut that matters is not "gait" against "foot placement" but *where the feet go* (footsteps,
+chosen from the world: previous, next, and when) against *how a foot gets there* (a trajectory between two footsteps) against
+*the legs and the pelvis that follow* (two-bone IK, pelvis drop, sole tilt). Our `Gait` does the first two for a walk and
+`FootPlacement` does the third and corrects the first afterward, so they now pass data both ways (`set_ground`, `expected`): a sign
+that the cut is in the wrong place. A footstep planner that looks at the terrain *before* the foot is sent (a foot per stair tread:
+snap the landing to a tread and take the step length from the tread's depth, the way their stride retargeting shortens a stride) is
+what "one foot per step" on stairs asks for.
+
 ## Open questions
 
 - A walk that stops or turns on the spot: the settle steps decide how it looks. Tune on screen.
