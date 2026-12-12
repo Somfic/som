@@ -63,6 +63,16 @@ fn main() {
     }
     println("robot: {robot.triangles} triangles, {robot.skeleton.count} joints, {robot.clips.len} clips")
 
+    // Its feet are planted on the ground it stands on: the legs of its rig, named as the model has them.
+    let mut legs = human::Joints::humanoid()
+    legs.left_hip = string::from("thigh.L")
+    legs.left_knee = string::from("shin.L")
+    legs.left_ankle = string::from("foot.L")
+    legs.right_hip = string::from("thigh.R")
+    legs.right_knee = string::from("shin.R")
+    legs.right_ankle = string::from("foot.R")
+    let feet = FootPlacement::of(&robot.skeleton, &legs)
+
     // The player stands in front of the level's lanes, looking along them.
     let start = vec3(-8.0, 0.0, 0.0)
     let body = character::Character::new(&mut sim.world, &player_body(), start)
@@ -79,6 +89,7 @@ fn main() {
     world.add(player, ecs::Name::of("Player"))
     world.add(player, Transform::at(start))
     world.add(player, Actor::of(robot))
+    if feet { world.add(player, feet) }
     world.add(player, Player::new(body))
     // The camera the player's behaviour places each frame.
     let camera = world.spawn()
@@ -86,6 +97,7 @@ fn main() {
     world.add(camera, Eye { fly: Fly::new(gpu::Camera::looking(vec3(-12.0, 3.0, 0.0), vec3(-8.0, 1.6, 0.0)).range(0.05, 1000.0), 4.0) })
 
     game.scripts.add<Player>()
+    game.scripts.add<FootPlacement>()
     game.scripts.add<Simulation>()
     game.run()
 }
