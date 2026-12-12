@@ -272,7 +272,7 @@ impl Behaviour for Player {
             let at = world.first<Simulation>()
             if at {
                 let physics = world.get<Simulation>(at) else return
-                let hips = physics.hips_position(me)
+                let hips = physics.hips_drawn(me)
                 if hips { pivot = vec3(hips.x, pivot.y, hips.z) }
             }
         }

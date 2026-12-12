@@ -66,7 +66,7 @@ impl Behaviour for Simulation {
         if !cx.input.left { self.let_go() }
         self.mouse_was_down = down
         self.advance(seconds)
-        let dolls = self.poses()
+        let dolls = self.poses_drawn()
         let falling = self.gravity
 
         // The figures of an interaction are posed by it, where it puts them: its clock, its clips, and how much they follow them.

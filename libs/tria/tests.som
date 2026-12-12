@@ -2545,3 +2545,23 @@ fn a_body_that_is_going_somewhere_is_balanced_over_the_point_it_will_be_over_and
     assert(((point - centre).x - expected).abs() < expected * 0.05, "on by {(point - centre).x} for {expected}")
     assert((point - centre).y.abs() < 0.001 && (point - centre).z.abs() < 0.001, "the way it goes")
 }
+
+@test
+fn a_frame_between_two_steps_draws_the_ragdoll_between_where_it_was_and_where_it_is() {
+    let skeleton = rigged_figure() else return
+    let mut sim = Simulation::new()
+    let who = ecs::Entity { index: 0, generation: 0 }
+    assert(sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 6.0, 0.0)), &figure_points(), &human::Build::man(40.0), &human::Joints::figure()), "a ragdoll")
+    // It falls. A whole step and a half of time: one step is taken, and the clock is half way into the next.
+    for _ in 0..30 { sim.advance(1.0 / 60.0) }
+    let before = sim.poses()
+    let a = before.get(0) else @fail("no pose")
+    sim.advance(1.5 / 60.0)
+    let exact = sim.poses()
+    let drawn = sim.poses_drawn()
+    let e = exact.get(0) else @fail("no pose")
+    let d = drawn.get(0) else @fail("no pose")
+    // Drawn, it is between where it was before the frame (one step back from now) and where it is now, and not where it is now.
+    assert(d.centre.y > e.centre.y && d.centre.y < a.centre.y + 0.001, "drawn between: before {a.centre.y}, drawn {d.centre.y}, now {e.centre.y}")
+    assert(a.centre.y - e.centre.y > 0.0, "and it has fallen: {a.centre.y} {e.centre.y}")
+}

@@ -57,6 +57,8 @@ pub struct Doll {
     bones_held: bool,
     /// How far each held bone has come to its place since it was last let go (0 to 1): a foot put down is brought to where the animation has it over `PIN_EASE`, not set there, which would whip the leg and everything the body has on it.
     pin_ease: List<f32>,
+    /// The bodies' places before the last step that was taken, in the world (`snapshot`): what a frame that falls between two steps is blended from.
+    earlier: List<Transform>,
     /// Whether the figure is drawn by something else that takes what this ragdoll does as one of its poses (`Physical`), and not by the simulation, which shows it as it is otherwise (`pose_of`).
     overlay: bool,
     /// The places in the world its bones are softly pulled to (`reach`).
@@ -241,6 +243,8 @@ pub struct Simulation {
     applied: bool,
     /// Time given to `advance` that hasn't been stepped through yet.
     owed: f32,
+    /// How far into the next step the clock is, 0 to 1, after the last `advance`: what a frame drawn between two steps blends by (`poses_drawn`).
+    alpha: f32,
     /// How long the last frame was, in seconds: what a goal's speed is worked out over (`reach`).
     frame_seconds: f32,
     /// The bone the mouse has hold of, if it has one.
@@ -255,7 +259,7 @@ impl Simulation {
     pub fn new() -> Simulation {
         let mut world = jolt::World::new()
         physics::World::set_gravity(&mut world, vec3(0.0, -EARTH, 0.0))
-        Simulation { world, dolls: List::empty(), gravity: true, weight: WEIGHT, applied: true, owed: 0.0, frame_seconds: 0.016, held: none, ragdolls_seen: 0, mouse_was_down: false }
+        Simulation { world, dolls: List::empty(), gravity: true, weight: WEIGHT, applied: true, owed: 0.0, alpha: 1.0, frame_seconds: 0.016, held: none, ragdolls_seen: 0, mouse_was_down: false }
     }
 
     /// The level, solid: its triangles in the world (`Gltf::triangles`), which don't move.
@@ -286,7 +290,7 @@ impl Simulation {
         if stature { height = stature.height }
         let mut layers = reflexes_of(skeleton, joints)
         if false { layers.add(balance_of(skeleton, joints, &morphology, tension.capacities()), 0.0) }
-        self.dolls.push(Doll { entity, id, tension, masses, weight: 1.0, tolerance: TOLERANCE, build: human::Build { kilos: build.kilos, woman: build.woman }, start: at, points: copied(points), parts: List::empty(), shown: List::empty(), modelled: skeleton.copy(), modelled_points: copied(points), modelled_parts: List::empty(), height, blend: 0.0, joints: joints.copy(), morphology, colliders: colliders_of(&desc), layers, view: blank_view(), hang: false, hung: false, goal: none, goal_held: false, bones: List::empty(), bones_on: List::empty(), bones_held: false, pin_ease: List::empty(), overlay: false, reaches: List::empty(), loads: List::empty(), soft: false, goal_velocity: vec3(0.0, 0.0, 0.0), deviation: vec3(0.0, 0.0, 0.0), turned: Quat::identity() })
+        self.dolls.push(Doll { entity, id, tension, masses, weight: 1.0, tolerance: TOLERANCE, build: human::Build { kilos: build.kilos, woman: build.woman }, start: at, points: copied(points), parts: List::empty(), shown: List::empty(), modelled: skeleton.copy(), modelled_points: copied(points), modelled_parts: List::empty(), height, blend: 0.0, joints: joints.copy(), morphology, colliders: colliders_of(&desc), layers, view: blank_view(), hang: false, hung: false, goal: none, goal_held: false, bones: List::empty(), bones_on: List::empty(), bones_held: false, pin_ease: List::empty(), earlier: List::empty(), overlay: false, reaches: List::empty(), loads: List::empty(), soft: false, goal_velocity: vec3(0.0, 0.0, 0.0), deviation: vec3(0.0, 0.0, 0.0), turned: Quat::identity() })
         true
     }
 
@@ -491,8 +495,23 @@ impl Simulation {
         if seconds > 0.0 { self.frame_seconds = seconds }
         self.owed += seconds.clamp(0.0, 0.1)
         while self.owed >= STEP {
+            // The state a frame is blended from is the one before the last step this frame takes.
+            if self.owed < 2.0 * STEP { self.snapshot() }
             self.step(STEP)
             self.owed -= STEP
+        }
+        self.alpha = (self.owed / STEP).clamp(0.0, 1.0)
+    }
+
+    /// Remembers where every ragdoll's bodies are now, to blend from (`poses_drawn`).
+    fn snapshot(&mut self) {
+        for i in 0..self.dolls.len {
+            let d = self.dolls.get_mut(i) else continue
+            let count = d.tension.skeleton.count
+            let mut read: List<Transform> = List::with_capacity(count)
+            for _ in 0..count { read.push(Transform::identity()) }
+            physics::World::read_pose(&self.world, d.id, read.as_slice_mut())
+            d.earlier = read
         }
     }
 
@@ -654,6 +673,23 @@ impl Simulation {
             if *parent < 0 { return none }
             let body = physics::World::ragdoll_body(&self.world, d.id, *parent as usize)
             return self.world.transform_of(body).position
+        }
+        none
+    }
+
+    /// As `hips_position`, where they are drawn: blended between where they were before the last step and where they are (`poses_drawn`).
+    pub fn hips_drawn(&self, entity: ecs::Entity) -> Vec3? {
+        for d in &self.dolls {
+            if d.entity != entity { continue }
+            let skeleton = &d.tension.skeleton
+            let thigh = skeleton.index_of(&d.joints.left_hip)?
+            let parent = skeleton.parents.get(thigh)?
+            if *parent < 0 { return none }
+            let body = physics::World::ragdoll_body(&self.world, d.id, *parent as usize)
+            let now = self.world.transform_of(body).position
+            let was = d.earlier.get(*parent as usize)
+            if was { return was.position + (now - was.position) * self.alpha }
+            return now
         }
         none
     }
@@ -1162,7 +1198,12 @@ impl Simulation {
     }
 
     /// What each doll's bodies make of its skeleton's pose now: each joint's rotation from its parent's, as the bodies have them, its place from its parent as it was built, and the root where its body is.
-    pub fn poses(&self) -> List<Shown> {
+    pub fn poses(&self) -> List<Shown> = self.posed(false);
+
+    /// As `poses`, blended between where the bodies were before the last step and where they are by how far into the next one the clock is: what is drawn, so that a frame that has taken no step, one or two of them does not move a figure by none, one or two steps' worth.
+    pub fn poses_drawn(&self) -> List<Shown> = self.posed(true);
+
+    fn posed(&self, blend: bool) -> List<Shown> {
         let mut out: List<Shown> = List::empty()
         for d in &self.dolls {
             let skeleton = &d.tension.skeleton
@@ -1170,6 +1211,13 @@ impl Simulation {
             let mut read: List<Transform> = List::with_capacity(count)
             for _ in 0..count { read.push(Transform::identity()) }
             physics::World::read_pose(&self.world, d.id, read.as_slice_mut())
+            if blend && d.earlier.len == count {
+                for i in 0..count {
+                    let was = d.earlier.get(i) else continue
+                    let now = read.get_mut(i) else continue
+                    *now = Transform::scaled(was.position + (now.position - was.position) * self.alpha, was.rotation.slerp(now.rotation, self.alpha), now.scale)
+                }
+            }
             let mut locals: List<Transform> = List::with_capacity(count)
             for i in 0..count {
                 let here = read.get(i) else break
