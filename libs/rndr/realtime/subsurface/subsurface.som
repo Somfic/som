@@ -96,13 +96,28 @@ pub fn placed(camera: gpu::Camera, p: Vec2i, distance: f32, width: f32, height: 
 
 /// The matte part of the lights' light on the pixel `p`, if what it shows scatters light under its surface (nothing, in `w` 0, if it doesn't), and in `w` how far it is from the eye. What
 /// `gathered` blurs. Found the way the direct light was (`direct::matte_light`).
-pub fn matte_at(g: gbuffer::Surface, eye: Vec3, materials: &gpu::Buffer<scene::Material>, lights: &gpu::Buffer<realtime::Caster>, lighting: &direct::Lighting, scene: &ray::Traced, sun_seen: f32, p: Vec2i, frame: u32, deferred: bool) -> Vec4 {
+pub fn matte_at(g: gbuffer::Surface, eye: Vec3, materials: &gpu::Buffer<scene::Material>, lights: &gpu::Buffer<realtime::Caster>, lighting: &direct::Lighting, scene: &ray::Traced, sun_seen: f32, p: Vec2i, frame: u32, deferred: bool, indirect: &gpu::Image<Vec4>, with_sky: bool) -> Vec4 {
     if g.part == 0 { return vec4(0.0, 0.0, 0.0, 0.0) }
     let params = g.params(materials.clamped((g.part - 1) as usize).params)
     if params.scattering().blur <= 0.0 { return vec4(0.0, 0.0, 0.0, 0.0) }
     let root = root_of(params)
-    let light = direct::matte_light(g, eye, materials, lights, lighting, scene, sun_seen, p, frame, deferred)
+    let mut light = direct::matte_light(g, eye, materials, lights, lighting, scene, sun_seen, p, frame, deferred)
+    // The light from everywhere else that the matte part gets (the sky's, the probes', the bounces') is scattered with it: already times what the surface keeps of it, and times its occlusion, which scattering fills in.
+    if with_sky {
+        let sky = indirect.get(p)
+        light = light + linear(sky.x, sky.y, sky.z)
+    }
     vec4(light.r / root.x, light.g / root.y, light.b / root.z, (g.position - eye).length.max(0.0001))
+}
+
+/// `matte_at` for the light from everywhere else alone: what the matte part gets of the sky, the probes and the bounces (`indirect`), for the light that the rays of `traced.som` don't find to be blurred by the whole profile.
+pub fn indirect_at(g: gbuffer::Surface, eye: Vec3, materials: &gpu::Buffer<scene::Material>, indirect: &gpu::Image<Vec4>, p: Vec2i) -> Vec4 {
+    if g.part == 0 { return vec4(0.0, 0.0, 0.0, 0.0) }
+    let params = g.params(materials.clamped((g.part - 1) as usize).params)
+    if params.scattering().blur <= 0.0 { return vec4(0.0, 0.0, 0.0, 0.0) }
+    let root = root_of(params)
+    let sky = indirect.get(p)
+    vec4(sky.x / root.x, sky.y / root.y, sky.z / root.z, (g.position - eye).length.max(0.0001))
 }
 
 /// The change the scattering makes to the light of the pixel `p`, from `matte` (`matte_at`): the light of the places round it on the surface, picked by the odds of the diffusion profile of what
