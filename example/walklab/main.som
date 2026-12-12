@@ -25,15 +25,21 @@ struct Setup {
     twist_k: f32,
     sway_k: f32,
     hold_k: f32,
+    release: u32,
+    turn: f32,
+    turn_from: u32,
 }
 
 impl Setup {
     /// A walk on the flat, as the level has it.
-    fn flat() -> Setup = Setup { stairs: false, physical: 0.0, centre: 0.0, load: 0.0, speed: 1.8, frames: 400, ragdoll: true, legs: true, weight: 1.0, strength: 1.0, arms: 0.4, hands: 0.1, lift_k: 1.0, yaw_k: 1.0, twist_k: 1.0, sway_k: 1.0, hold_k: 1.0 };
+    fn flat() -> Setup = Setup { stairs: false, physical: 0.0, centre: 0.0, load: 0.0, speed: 1.8, frames: 400, ragdoll: true, legs: true, weight: 1.0, strength: 1.0, arms: 0.4, hands: 0.1, lift_k: 1.0, yaw_k: 1.0, twist_k: 1.0, sway_k: 1.0, hold_k: 1.0, release: 0, turn: 0.0, turn_from: 150 };
 }
 
 /// A figure walking in its world, ready to be stepped by frames.
 struct Lab {
+    release: u32,
+    turn: f32,
+    turn_from: u32,
     world: ecs::World,
     scripts: Scripts,
     cx: Context,
@@ -146,13 +152,17 @@ fn lab(setup: &Setup) -> Lab? {
     scripts.add<Simulation>()
     let mut cx = Context::new(gpu, FIXED_STEP)
     cx.time.delta = FIXED_STEP
-    Lab { world, scripts, cx, who, physics: physics_entity }
+    Lab { release: setup.release, turn: setup.turn, turn_from: setup.turn_from, world, scripts, cx, who, physics: physics_entity }
 }
 
 /// One frame of the loop: the keys held from the 60th, the fixed step, the update, each figure put where its entity is (what the loop does between update and late update), and the late update.
 fn advance(lab: &mut Lab, frame: u32) {
     let mut held = Input::idle()
-    if frame >= 60 { held.hold(sdl::Key::W) }
+    if frame >= 60 && (lab.release == 0 || frame < lab.release) { held.hold(sdl::Key::W) }
+    if lab.turn != 0.0 && frame >= lab.turn_from {
+        let walking = lab.world.get_mut<Player>(lab.who)
+        if walking { walking.yaw += lab.turn * FIXED_STEP }
+    }
     lab.cx.input = held
     lab.scripts.step(&mut lab.world, &mut lab.cx)
     lab.scripts.update(&mut lab.world, &mut lab.cx)
@@ -764,6 +774,8 @@ fn main() {
     else if what == "posture" { lab_posture() }
     else if what == "tune" { lab_tune() }
     else if what == "chain" { lab_chain() }
+    else if what == "stop" { lab_stop() }
+    else if what == "turn" { lab_turn() }
     else if what == "trace" { lab_head_trace(physical_of(&args)) }
     else { io::println("walk, sweep, leg, head or trace") }
 }
@@ -1044,4 +1056,130 @@ fn lab_chain() {
         }
         io::println("chain from {start}: {text}")
     }
+}
+
+/// A walk stopped by letting go of the keys at the 200th frame, every third frame for the second and a half after: the capsule's speed, which feet are in a step, how far apart the feet are along the way he goes (a person ends with them together) and across it, and how far the hips are ahead of the feet's middle; and how many steps it takes.
+fn lab_stop() {
+    let mut setup = Setup::flat()
+    setup.release = 200
+    setup.frames = 330
+    let mut lab = lab(&setup) else return
+    let found = dante() else return
+    let probe = model::Model::load(found) else e => { return }
+    let joints = human::Joints::of_skeleton(&probe.skeleton, @human::Joints::xps())
+    let mut text = string::from("")
+    let mut was = [false, false]
+    let mut steps: u32 = 0
+    let mut last = vec3(0.0, 0.0, 0.0)
+    let mut settled: i32 = -1
+    for frame in 0..setup.frames {
+        advance(&mut lab, frame)
+        let s = snap(&lab, &joints) else continue
+        let speed = (s.body.x - last.x) * 60.0
+        last = s.body
+        if frame < 195 { was = s.swinging; continue }
+        for i in 0..2 { if frame > 200 && was[i] && !s.swinging[i] { steps += 1 } }
+        was = s.swinging
+        let apart = (s.ankles[0] - s.ankles[1]).dot(s.heading).abs()
+        let wide = (s.ankles[0] - s.ankles[1]).dot(s.right).abs()
+        let moving = !s.swinging[0] && !s.swinging[1] && speed.abs() < 0.05
+        if moving && settled < 0 && frame > 200 { settled = frame as i32 - 200 }
+        if frame % 3 == 0 && frame < 300 {
+            let feet = (s.ankles[0].x + s.ankles[1].x) * 0.5
+            text = "{text}\n  {frame as i32 - 200}: speed {speed} m/s, feet in a step {s.swinging[0]} {s.swinging[1]}, apart along {apart} m across {wide} m, hips ahead of the feet {s.pelvis.x - feet} m"
+        }
+    }
+    io::println("stop (keys let go at 0): steps after that {steps}, still after {settled} frames{text}")
+}
+
+/// A walk turned by the camera going round at `turn` radians a second from the 150th frame: how the body's way round follows it, how far the pelvis, the shoulders and the head are turned from the way the body goes (people look where they are going, the head first), how far the trunk leans into it, and how far apart the feet go across the way.
+fn lab_turn() {
+    let mut text = string::from("")
+    for turn in [0.5, 1.5] {
+        let mut setup = Setup::flat()
+        setup.turn = turn
+        setup.frames = 330
+        let mut lab = lab(&setup) else return
+        let found = dante() else return
+        let probe = model::Model::load(found) else e => { return }
+        let joints = human::Joints::of_skeleton(&probe.skeleton, @human::Joints::xps())
+        let mut lines = string::from("")
+        for frame in 0..setup.frames {
+            advance(&mut lab, frame)
+            let s = snap(&lab, &joints) else continue
+            if frame >= 150 && frame % 15 == 0 {
+                let walking = lab.world.get<Player>(lab.who) else continue
+                let gait = lab.world.get<Gait>(lab.who) else continue
+                let aim = f32::atan2(s.heading.z, s.heading.x) * 57.29578
+                let camera = walking.yaw * 57.29578
+                let across = s.hips[1] - s.hips[0]
+                let pelvis = f32::atan2(across.dot(s.heading), across.dot(s.right)) * 57.29578
+                let shoulders = s.shoulders[1] - s.shoulders[0]
+                let chest = f32::atan2(shoulders.dot(s.heading), shoulders.dot(s.right)) * 57.29578
+                let feet = s.ankles[1] - s.ankles[0]
+                let trunk = s.head - s.pelvis
+                let lean = f32::atan2(trunk.dot(s.right), trunk.y) * 57.29578
+                lines = "{lines}\n  {frame}: camera {camera} deg, body faces {aim}, pelvis turned from it by {pelvis}, shoulders {chest}, trunk leaning to the right by {lean}, feet apart along {feet.dot(s.heading)} across {feet.dot(s.right)}, in a step {s.swinging[0]} {s.swinging[1]}"
+            }
+        }
+        text = "{text}\nturning at {turn} rad/s:{lines}"
+    }
+    io::println("turn:{text}")
+}
+
+@test
+fn dante_stops_in_a_step_or_two_with_his_feet_together_and_not_all_at_once() {
+    let mut setup = Setup::flat()
+    setup.release = 200
+    setup.frames = 330
+    let mut lab = lab(&setup) else return
+    let found = dante() else return
+    let probe = model::Model::load(found) else e => { return }
+    let joints = human::Joints::of_skeleton(&probe.skeleton, @human::Joints::xps())
+    let mut was = [false, false]
+    let mut steps: u32 = 0
+    let mut last = vec3(0.0, 0.0, 0.0)
+    let mut slowest: f32 = 9.0
+    let mut apart: f32 = 9.0
+    for frame in 0..setup.frames {
+        advance(&mut lab, frame)
+        let s = snap(&lab, &joints) else continue
+        let speed = (s.body.x - last.x) * 60.0
+        last = s.body
+        if frame == 205 { slowest = speed }
+        if frame > 200 { for i in 0..2 { if was[i] && !s.swinging[i] { steps += 1 } } }
+        was = s.swinging
+        if frame == 329 { apart = (s.ankles[0] - s.ankles[1]).dot(s.heading).abs() }
+    }
+    // Before: the body stopped in a tenth of a second and the feet took 1.2 s and three steps to come together.
+    assert(slowest > 1.0, "a person does not stop dead: the speed five frames after the keys went up is {slowest}")
+    assert(steps <= 3, "steps taken after the keys went up: {steps}")
+    assert(apart < 0.12, "the feet end up level, apart along the way by: {apart}")
+}
+
+@test
+fn dante_leans_into_a_turn_and_turns_his_shoulders_toward_it() {
+    let mut setup = Setup::flat()
+    setup.turn = 1.5
+    setup.frames = 330
+    let mut lab = lab(&setup) else return
+    let found = dante() else return
+    let probe = model::Model::load(found) else e => { return }
+    let joints = human::Joints::of_skeleton(&probe.skeleton, @human::Joints::xps())
+    let mut lean: f32 = 0.0
+    let mut chest: f32 = 0.0
+    let mut n: f32 = 0.0
+    for frame in 0..setup.frames {
+        advance(&mut lab, frame)
+        let s = snap(&lab, &joints) else continue
+        if frame < 200 { continue }
+        let trunk = s.head - s.pelvis
+        lean += f32::atan2(trunk.dot(s.right), trunk.y) * 57.29578
+        let shoulders = s.shoulders[1] - s.shoulders[0]
+        chest += f32::atan2(shoulders.dot(s.heading), shoulders.dot(s.right)) * 57.29578
+        n += 1.0
+    }
+    // The camera goes to the right: people lean 2 to 7 degrees into a turn like that and their shoulders go round before the body does, 4 to 16.
+    assert(lean / n > 2.0, "the trunk leans to the right, on average, by degrees: {lean / n}")
+    assert(chest / n < -4.0, "the shoulders are turned toward it (negative here), degrees: {chest / n}")
 }

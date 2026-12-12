@@ -33,6 +33,8 @@ mod @const ARM_TILT: f32 = 0.34906584
 @const MOTION_EASE: f32 = 10.0
 /// How fast a figure picks up speed from standing, metres a second a second: a person takes the better part of a second to get to a walk, and the body that goes faster than that is ahead of its feet.
 @const START_ACCEL: f32 = 2.5
+/// How fast a figure slows down when the keys are let go, metres a second a second.
+@const STOP_DECEL: f32 = 3.0
 /// How slowly a figure with a gait may be going for it to wait for its first foot to be in the air before it goes, metres a second.
 @const WAIT_SPEED: f32 = 0.3
 @const TURN_EASE: f32 = 10.0
@@ -169,12 +171,15 @@ impl Behaviour for Player {
             if cx.input.held(sdl::Key::S) { ahead -= 1.0 }
         }
         let ease = (MOTION_EASE * dt).min(1.0)
-        // Speeding up is at the most a person's; slowing down and turning are eased.
+        // Speeding up and slowing down are at the most a person's (a stop takes a step or two, not a tenth of a second); turning is eased.
         let wanted = vec2(strafe, ahead)
         let change = wanted - self.motion
         let most = START_ACCEL / self.walk_speed.max(0.5) * dt
+        let braking = STOP_DECEL / self.walk_speed.max(0.5) * dt
         if wanted.length > self.motion.length && change.length > most {
             self.motion = self.motion + change * (most / change.length)
+        } else if wanted.length < self.motion.length - 0.001 {
+            self.motion = if change.length > braking { self.motion + change * (braking / change.length) } else { wanted }
         } else {
             self.motion = self.motion + change * ease
         }
