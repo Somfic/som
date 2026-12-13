@@ -108,6 +108,33 @@ impl string {
         copy
     }
 
+    /// With each `from` in it, left to right and not overlapping, made `to`:
+    /// `"a-b-c".replace(&"-", &", ")` is `"a, b, c"`. The same text, shared, not copied, if
+    /// `from` isn't in it or is empty.
+    pub fn replace(&self, from: &string, to: &string) -> Self {
+        if from.len == 0 || from.len > .len {
+            return Share::share(self);
+        }
+        let mut out = "";
+        let mut kept: usize = 0;
+        let mut at: usize = 0;
+        while at + from.len <= .len {
+            if c::memcmp((.data as *u8).at(at) as *, from.data as *, from.len) == 0 {
+                out += &(self.slice(kept, at) else "");
+                out += to;
+                at = at + from.len;
+                kept = at;
+            } else {
+                at = at + 1;
+            }
+        }
+        if kept == 0 {
+            return Share::share(self);
+        }
+        out += &(self.slice(kept, .len) else "");
+        out
+    }
+
     /// Without the spaces, tabs and line breaks at its start and end: `"  hi\n".trim()` is
     /// `"hi"`. The same text, shared, not copied, if there are none.
     pub fn trim(&self) -> Self = self.trimmed(true, true);

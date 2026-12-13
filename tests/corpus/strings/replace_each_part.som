@@ -1,0 +1,21 @@
+// expect: exit 0
+
+/// `replace` makes each `from`, left to right and not overlapping, `to`; an empty `from`
+/// changes nothing. It works the same while compiling.
+use som::io
+
+@const SHOWN: string = "x.y".replace(&".", &"::");
+
+fn main() -> i32 {
+    let a = "a-b-c".replace(&"-", &", ")
+    let b = "aaaa".replace(&"aa", &"b")
+    let c = "none here".replace(&"x", &"y")
+    let d = "abc".replace(&"", &"y")
+    let e = "--".replace(&"-", &"")
+    let f = "\n".replace(&"\n", &"\\n")
+    println("{a}|{b}|{c}|{d}|{e}|{f}")
+    if SHOWN != "x::y" || a != "a, b, c" || b != "bb" || c != "none here" || d != "abc" || e != "" || f != "\\n" {
+        return 1
+    }
+    0
+}
