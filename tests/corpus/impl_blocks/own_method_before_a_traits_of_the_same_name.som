@@ -1,0 +1,26 @@
+// expect: exit 122
+
+/// A type's own `name` is what `p.name()` calls, though a trait it implements has a `name` too:
+/// implementing a trait, or a trait gaining a method, never makes a call that worked
+/// ambiguous. The trait's is still there, called through the trait, or by code generic over
+/// it.
+struct P { x: i32 }
+
+impl P {
+    fn name(&self) -> i32 = 1
+}
+
+trait Named {
+    pub fn name(&self) -> i32
+}
+
+impl Named for P {
+    fn name(&self) -> i32 = 2
+}
+
+fn named<T: Named>(t: &T) -> i32 = t.name()
+
+fn main() -> i32 {
+    let p = P { x: 0 }
+    p.name() * 100 + Named::name(&p) * 10 + named(&p)
+}

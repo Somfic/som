@@ -1,0 +1,13 @@
+// expect: error AmbiguousCall
+
+/// Two traits a type implements, each with an `other`: neither is the type's own, so
+/// `p.other()` could be either, and says so.
+struct P { x: i32 }
+
+trait B { pub fn other(&self) -> i32 }
+impl B for P { fn other(&self) -> i32 = 3 }
+
+trait C { pub fn other(&self) -> i32 }
+impl C for P { fn other(&self) -> i32 = 4 }
+
+fn main() -> i32 = P { x: 0 }.other()

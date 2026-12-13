@@ -369,6 +369,7 @@ impl Checker<'_> {
             self.errors.push(TypeError::AmbiguousCall {
                 name: callee.to_string(),
                 candidates: candidates(self, fitting.iter().map(|f| f.0).collect()),
+                traits: Vec::new(),
                 span: self.span(call),
             });
             return self.u.table.error;
@@ -538,6 +539,7 @@ impl Checker<'_> {
             self.errors.push(TypeError::AmbiguousCall {
                 name: p.name,
                 candidates,
+                traits: Vec::new(),
                 span: self.span(p.call),
             });
             // Already reported: don't also say its result can't be inferred.
@@ -731,9 +733,14 @@ impl Checker<'_> {
                 // the same as any integer.
                 let alike =
                     |c: &Self, x: TypeId, y: TypeId| c.u.could_fit(x, y) && c.u.could_fit(y, x);
+                // A trait's method, in an implementation of it, isn't another of the type's own
+                // of the same name, or another trait's: the type's own is called, and a trait's
+                // through the trait, `Show::show(&x)`.
                 let same = funcs[..i].iter().find(|(g, _)| {
                     let (fs, gs) = (&self.sigs[*f], &self.sigs[*g]);
-                    self.names.type_params(*f).is_empty()
+                    !self.implements_trait(*f)
+                        && !self.implements_trait(*g)
+                        && self.names.type_params(*f).is_empty()
                         && self.names.type_params(*g).is_empty()
                         && fs.params.len() == gs.params.len()
                         && (fs.params.iter().zip(&gs.params)).all(|(&x, &y)| alike(self, x, y))

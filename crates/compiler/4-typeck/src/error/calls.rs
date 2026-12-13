@@ -125,6 +125,7 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
         TypeError::AmbiguousCall {
             name,
             candidates,
+            traits,
             span,
         } => {
             let mut d = Diagnostic::error(msg!["ambiguous call to ", func(name)]).with_label(
@@ -133,7 +134,18 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
             for (c, at) in candidates {
                 d = d.with_label(Label::secondary(at.clone(), msg!["candidate ", code(c)]));
             }
-            d.with_hint("specify a return type to indicate which overload to use")
+            let method = name.rsplit("::").next().unwrap_or(name);
+            match traits.as_slice() {
+                [] => d.with_hint("specify a return type to indicate which overload to use"),
+                traits => {
+                    let mut hint = msg!["each is a trait's: say which, "];
+                    for (i, t) in traits.iter().enumerate() {
+                        hint.push(if i == 0 { "" } else { " or " });
+                        hint.push(code(format!("{t}::{method}(…)")));
+                    }
+                    d.with_hint(hint)
+                }
+            }
         }
         TypeError::DuplicateOverload {
             name,

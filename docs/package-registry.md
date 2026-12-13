@@ -151,9 +151,15 @@ to it slips through as a patch:
 ### Additions must not break
 
 "Minor is additions only" holds only if adding something can never break a dependent.
-Rust accepts some breakage here, from glob imports and method ambiguity. som can rule it
-out in the language: no glob imports (or local names always win), and a fixed rule for
-an inherent method and a trait method with the same name.
+Rust accepts some breakage here, from glob imports and method ambiguity. som rules it out
+in the language:
+
+- **No glob imports.** A name is used by name, so a new one upstream can't shadow one.
+- **A type's own method wins** over a trait's of the same name (decided 2026-12-13):
+  implementing a trait, or a trait gaining a method, never makes `p.name()` ambiguous. The
+  trait's is called through it, `Named::name(&p)`, and code generic over the trait gets the
+  trait's. Two traits' methods of one name stay ambiguous, as in Rust; the error names the
+  traits to call through. A trait gaining a method is a major change anyway.
 
 ### What still slips through
 

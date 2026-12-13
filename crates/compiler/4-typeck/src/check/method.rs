@@ -526,6 +526,32 @@ impl Checker<'_> {
 
     /// Whether function `def` takes a `self`, written or, for a property, not: whether it can
     /// be called as `value.name(…)`.
+    /// Whether `func` is a type's own method, in an `impl` block of its, not a trait's.
+    fn is_own_method(&self, func: Id<Func>) -> bool {
+        !self.ast.funcs[func].in_trait
+            && (self.names.impl_of(func)).is_some_and(|block| self.names.impls[block].trait_.is_none())
+    }
+
+    /// The traits `funcs` implement, by name, if each is a trait's method: none if one isn't.
+    fn traits_of(&self, funcs: impl Iterator<Item = Id<Func>>) -> Vec<String> {
+        let mut traits = Vec::new();
+        for f in funcs {
+            let Some(t) = self.names.impl_of(f).and_then(|block| self.names.impls[block].trait_) else {
+                return Vec::new();
+            };
+            let name = self.names.def(t).name.to_string();
+            if !traits.contains(&name) {
+                traits.push(name);
+            }
+        }
+        traits
+    }
+
+    /// Whether `func` is a trait's method, in an implementation of the trait.
+    pub(super) fn implements_trait(&self, func: Id<Func>) -> bool {
+        (self.names.impl_of(func)).is_some_and(|block| self.names.impls[block].trait_.is_some())
+    }
+
     fn takes_self(&self, def: DefId) -> bool {
         let DefKind::Func(f) = self.names.def(def).kind else {
             return false;
@@ -654,6 +680,11 @@ impl Checker<'_> {
             if let Some(cheapest) = fitting.iter().map(|f| f.0).min() {
                 fitting.retain(|f| f.0 == cheapest);
             }
+            // The type's own method before a trait's of the same name: implementing a trait,
+            // or a trait gaining a method, never makes a call that worked ambiguous.
+            if fitting.iter().any(|f| self.is_own_method(f.2)) {
+                fitting.retain(|f| self.is_own_method(f.2));
+            }
             if fitting.len() <= 1 {
                 break;
             }
@@ -700,6 +731,7 @@ impl Checker<'_> {
                 false => TypeError::AmbiguousCall {
                     name: name.to_string(),
                     candidates: candidates(self, fitting.iter().map(|f| f.1).collect()),
+                    traits: self.traits_of(fitting.iter().map(|f| f.2)),
                     span: self.span(call),
                 },
             };

@@ -400,6 +400,9 @@ pub enum TypeError {
     AmbiguousCall {
         name: String,
         candidates: Vec<(String, Span)>,
+        /// A method call where each candidate is a trait's: the traits, each called through
+        /// by name to say which, `Show::show(&x)`.
+        traits: Vec<String>,
         span: Span,
     },
     DuplicateOverload {
