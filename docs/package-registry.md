@@ -19,10 +19,10 @@ fn mine(name: string, at: string) -> Dependency = git("github.com/Somfic/som-lib
 let base = [local("../anim"), mine("json", "v1")]
 
 Package {
-    name: "tria",
-    about: "A third-person game: walking, ragdolls, cloth and a real-time renderer",
-    license: "MIT",
-    uses: base,
+    name: "tria"
+    about: "A third-person game: walking, ragdolls, cloth and a real-time renderer"
+    license: "MIT"
+    uses: base
 }
 ```
 

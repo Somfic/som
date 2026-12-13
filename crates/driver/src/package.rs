@@ -24,6 +24,11 @@ pub enum Dependency {
     Git { url: String, at: String },
 }
 
+/// Whether `file` is a package's `@package.som`.
+pub fn is_package_file(file: &Path) -> bool {
+    file.file_name().is_some_and(|n| n == som_lang::PACKAGE_FILE)
+}
+
 /// The `@package.som` in `folder`, if there is one.
 pub fn package_file(folder: &Path) -> Option<PathBuf> {
     Some(folder.join(som_lang::PACKAGE_FILE)).filter(|file| file.is_file())
@@ -41,7 +46,7 @@ pub fn package(file: &Path, options: &Options) -> Result<Package, Failed> {
         let (_, errors) = load::load_std(&options.toolchain);
         return Err(failed(errors.into_iter().map(Error::Load).collect()));
     };
-    let (ast, errors) = load::load_package_on(&library.ast, file, &options.toolchain);
+    let (ast, errors) = load::load_package_on(&library.ast, file, &options.toolchain, &options.overlay);
     if !errors.is_empty() {
         return Err(failed(errors.into_iter().map(Error::Load).collect()));
     }

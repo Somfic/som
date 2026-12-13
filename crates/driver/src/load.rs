@@ -318,11 +318,20 @@ pub fn load_on_with(
 /// The package `@package.som` at `file` says it is, loaded after `std`, the standard library
 /// alone as [`load_std`] loads it: its items, and its loose statements as `@package`'s body.
 /// It can only use the standard library: it's read before the packages it names are found.
-pub fn load_package_on(std: &Ast, file: &Path, toolchain: &Toolchain) -> (Ast, Vec<LoadError>) {
-    let mut loader = Loader::after(std, toolchain, &HashMap::new());
+pub fn load_package_on(
+    std: &Ast,
+    file: &Path,
+    toolchain: &Toolchain,
+    overlay: &HashMap<PathBuf, String>,
+) -> (Ast, Vec<LoadError>) {
+    let mut loader = Loader::after(std, toolchain, overlay);
     loader.root = folder_of(file);
     let root = loader.ast.add_module("", loader.root.clone());
-    match Source::from_file(file) {
+    let source = match overlay.get(file) {
+        Some(text) => Ok(Source::from_raw_at(text.as_str(), file)),
+        None => Source::from_file(file),
+    };
+    match source {
         Ok(source) => {
             let errors = som_parser::parse_package(Arc::new(source), &mut loader.ast, root);
             loader.errors.extend(errors.into_iter().map(LoadError::Parse));

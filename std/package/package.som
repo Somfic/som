@@ -3,9 +3,9 @@
 ///
 /// ```som
 /// Package {
-///     name: "json",
-///     about: "JSON reading and writing, with derives",
-///     uses: [local("../dessert")],
+///     name: "json"
+///     about: "JSON reading and writing, with derives"
+///     uses: [local("../dessert")]
 /// }
 /// ```
 

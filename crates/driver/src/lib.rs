@@ -38,7 +38,7 @@ pub use imports::{Importable, importable, locate};
 pub use libraries::{LibraryError, LibraryWarning, SameAsHeader};
 pub use library::{Built, Library, this_build};
 pub use load::{LoadError, load};
-pub use package::{Dependency, Package, package, package_file};
+pub use package::{Dependency, Package, is_package_file, package, package_file};
 pub use som_lexer::highlight;
 pub use tests::{FailedAt, Failure, Outcome, TestResult, TestRun, TestRunError, run_tests};
 pub use tokens::dump_tokens;
@@ -110,7 +110,11 @@ pub struct Options {
 
 /// The folder of the program `file` belongs to: the nearest one around it, its own
 /// included, with a `main.som`. A file in none is a program of its own, in its folder.
+/// `@package.som` is no program's: it's checked on its own, as itself.
 pub fn program_root(file: &Path) -> PathBuf {
+    if is_package_file(file) {
+        return file.to_path_buf();
+    }
     let folder = file.parent().unwrap_or(file);
     (folder.ancestors())
         .find(|dir| dir.join(toolchain::MAIN_FILE).is_file())
@@ -242,6 +246,9 @@ pub struct Analysis {
 /// Loads `path` and runs as many passes as possible. Loading, name resolution and
 /// type checking always run; lowering and borrow checking only if they found nothing.
 pub fn analyze(path: &Path, options: &Options) -> Analysis {
+    if is_package_file(path) {
+        return analyze_package(path, options);
+    }
     // The standard library and the program's libraries, checked once, unless it's the program
     // or one of its files has unsaved changes: then it's checked with the program, which says
     // what's wrong in it. So is a library with unsaved changes.
@@ -264,8 +271,27 @@ pub fn analyze(path: &Path, options: &Options) -> Analysis {
             options.opened.as_deref(),
         ),
     };
+    analyze_loaded(ast, load_errors, library.as_deref(), options)
+}
+
+/// [`analyze`] of a `@package.som`: after the standard library alone, as it's checked.
+fn analyze_package(file: &Path, options: &Options) -> Analysis {
+    let library = Library::std_only(file.parent().unwrap_or(file), options);
+    let (ast, errors) = match &library {
+        Some(library) => load::load_package_on(&library.ast, file, &options.toolchain, &options.overlay),
+        None => {
+            let (std, errors) = load::load_std(&options.toolchain);
+            let (ast, more) = load::load_package_on(&std, file, &options.toolchain, &options.overlay);
+            (ast, errors.into_iter().chain(more).collect())
+        }
+    };
+    analyze_loaded(ast, errors, library.as_ref(), options)
+}
+
+/// Every pass on `ast`, going on past errors, after `library` if it's given.
+fn analyze_loaded(ast: Ast, load_errors: Vec<LoadError>, library: Option<&Library>, options: &Options) -> Analysis {
     let mut passes = Passes::new(options, OnError::Continue);
-    passes.library = library.as_deref();
+    passes.library = library;
     let continuing = "the pipeline doesn't stop when continuing past errors";
     let _ = passes.report(load_errors.into_iter().map(Error::Load));
     let Ok(mut front) = passes.front(ast) else {

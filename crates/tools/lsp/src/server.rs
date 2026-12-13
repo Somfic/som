@@ -95,6 +95,9 @@ fn project_of<'a>(projects: &'a HashMap<PathBuf, Project>, file: &str) -> Option
     if let Some(project) = std_root_of(Path::new(file)).and_then(|root| projects.get(root)) {
         return Some(project);
     }
+    if som_driver::is_package_file(Path::new(file)) {
+        return projects.get(Path::new(file));
+    }
     let dir = Path::new(file).parent()?;
     projects.get(dir).or_else(|| {
         projects

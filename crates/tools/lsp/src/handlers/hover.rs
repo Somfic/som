@@ -333,4 +333,24 @@ mod tests {
         let function = hover_markdown(&a, file, source.find("test::").unwrap() + 1).unwrap();
         assert!(function.contains("fn test(a: i32) -> string"), "{function}");
     }
+
+    /// `@package.som` is checked on its own, with `som::package` in scope: no errors, and
+    /// what's in it hovers as it's defined in the standard library.
+    #[test]
+    fn a_package_file_knows_its_package_types() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("@package.som");
+        let source = "let base = [local(\"../anim\")]\n\nPackage {\n    name: \"tria\"\n    uses: base\n}\n";
+        std::fs::write(&file, source).unwrap();
+        let a = som_driver::analyze(&file, &Default::default());
+        let errors: Vec<String> = a.errors.iter().map(|e| e.kind()).collect();
+        assert!(errors.is_empty(), "{errors:?}");
+        let warnings: Vec<String> = a.warnings.iter().map(|w| format!("{w:?}")).collect();
+        assert!(warnings.is_empty(), "{warnings:?}");
+        let file = file.to_str().unwrap();
+        let at = |needle: &str| hover_markdown(&a, file, source.find(needle).unwrap() + 1).unwrap_or_default();
+        assert!(at("local").contains("fn local(path: string) -> Dependency"), "{}", at("local"));
+        assert!(at("Package").contains("struct Package"), "{}", at("Package"));
+    }
 }
+
