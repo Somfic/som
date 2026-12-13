@@ -717,10 +717,18 @@ fn package_print(folder: &Path, args: &CheckArgs) -> ExitCode {
                 ),
                 None => println!("uses {url} at {at} (not locked yet)"),
             },
+            som_driver::Dependency::Extern(code) => match som_driver::pinned(&code.url, &code.at, folder) {
+                Some((commit, fetched)) => println!(
+                    "uses extern code {} at {} as {} ({}{})",
+                    code.url,
+                    code.at,
+                    code.name,
+                    &commit[..commit.len().min(10)],
+                    if fetched { "" } else { ", not fetched yet" }
+                ),
+                None => println!("uses extern code {} at {} as {} (not locked yet)", code.url, code.at, code.name),
+            },
         }
-    }
-    for vendor in &package.vendor {
-        println!("vendors {} at {} in {}", vendor.url, vendor.at, vendor.into.display());
     }
     for step in &package.build {
         println!("builds {} {}", step.program, step.args.join(" "));

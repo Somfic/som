@@ -503,8 +503,10 @@ fn a_git_package_builds_only_when_asked() {
     assert!(dir.path().join(&fetched).join("built").exists());
 }
 
-#[test]
-fn a_package_vendors_a_git_repository_at_the_commit_its_lock_says() {
+
+/// A fetched repository of C, in the cache where a lock that says its commit finds it: a host that
+/// can't be reached shows nothing is fetched again.
+fn c_package(files: &[(&str, &str)], uses: &str) -> (tempfile::TempDir, std::path::PathBuf) {
     let dir = tempfile::tempdir().unwrap();
     let write = |path: &str, text: &str| {
         let path = dir.path().join(path);
@@ -512,52 +514,112 @@ fn a_package_vendors_a_git_repository_at_the_commit_its_lock_says() {
         std::fs::write(path, text).unwrap();
     };
     let commit = "0123456789abcdef0123456789abcdef01234567";
-    // Fetched before: a host that can't be reached shows nothing is fetched again.
-    write(&format!("cache/git/example.invalid/me/libs/{commit}/greeting.txt"), "hello\n");
-    write(
-        "app/@package.som",
-        "Package { name: \"app\"\n    vendor: [vendor(\"example.invalid/me/libs\", \"main\")]\n    build: [run(\"sh\", [\"-c\", \"cp vendor/libs/greeting.txt ../greeted\"])] }\n",
-    );
-    write("app/main.som", PROGRAM);
-    write("app/@package.lock", &format!("example.invalid/me/libs main {commit}\n"));
-    let som = || {
-        Command::new(env!("CARGO_BIN_EXE_som"))
-            .current_dir(dir.path().join("app"))
-            .env("SOM_CACHE", dir.path().join("cache"))
-            .args(["run", "."])
-            .output()
-            .expect("som runs")
-    };
-    let out = som();
-    assert_eq!(out.status.code(), Some(42), "{}", String::from_utf8_lossy(&out.stderr));
-    assert_eq!(std::fs::read_to_string(dir.path().join("greeted")).unwrap(), "hello\n");
-    assert!(dir.path().join("app/vendor/libs").is_symlink());
-
-    // Again: the link is as it was.
-    let out = som();
-    assert_eq!(out.status.code(), Some(42), "{}", String::from_utf8_lossy(&out.stderr));
-
-    // Updating asks the host for what it vendors too, which can't be reached: the lock stays.
-    let update = |args: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_som"))
-            .current_dir(dir.path().join("app"))
-            .env("SOM_CACHE", dir.path().join("cache"))
-            .args(args)
-            .output()
-            .expect("som runs")
-    };
-    for args in [&["package", "update"][..], &["package", "update", "libs"]] {
-        let out = update(args);
-        let printed = String::from_utf8_lossy(&out.stderr);
-        assert!(!out.status.success() && printed.contains("can't reach https://example.invalid/me/libs"), "{args:?}: {printed}");
-        let kept = std::fs::read_to_string(dir.path().join("app/@package.lock")).unwrap();
-        assert!(kept.contains(commit), "{kept}");
+    for (file, text) in files {
+        write(&format!("cache/git/example.invalid/me/libs/{commit}/{file}"), text);
     }
+    write("app/@package.som", &format!("Package {{ name: \"app\"\n    uses: [{uses}] }}\n"));
+    write("app/@package.lock", &format!("example.invalid/me/libs main {commit}\n"));
+    let app = dir.path().join("app");
+    (dir, app)
+}
 
-    // A folder of the package's own is never replaced by a link.
-    std::fs::remove_file(dir.path().join("app/vendor/libs")).unwrap();
-    std::fs::create_dir(dir.path().join("app/vendor/libs")).unwrap();
-    let out = som();
+fn run_with_cache(dir: &tempfile::TempDir, app: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_som"))
+        .current_dir(app)
+        .env("SOM_CACHE", dir.path().join("cache"))
+        .args(args)
+        .output()
+        .expect("som runs")
+}
+
+
+const ANSWER: [(&str, &str); 3] = [
+    ("answer.c", "#include \"answer.h\"\nint demo_answer(void) { return DEMO_BASE + 2; }\n"),
+    ("answer.h", "#define DEMO_BASE 40\nint demo_answer(void);\n"),
+    ("unused.c", "this is not C, and it isn't in `sources`\n"),
+];
+
+#[test]
+fn c_code_of_a_git_repository_is_compiled_with_the_package_and_linked() {
+    let (dir, app) = c_package(
+        &ANSWER,
+        "Dependency::Extern { url: \"example.invalid/me/libs\", at: \"main\", name: \"demo\", sources: [\"*.c\"], skip: [\"unused.c\"] }",
+    );
+    std::fs::write(app.join("main.som"), "use extern \"demo\" from \"answer.h\"\n\nfn main() -> i32 = demo_answer()\n").unwrap();
+    let out = run_with_cache(&dir, &app, &["run", "."]);
+    assert_eq!(out.status.code(), Some(42), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(app.join(".build/native/demo/libdemo.a").is_file());
+
+    // Run again: nothing is compiled that didn't change, and it still runs.
+    let object = app.join(".build/native/demo/obj/repo0_answer.c.o");
+    let made = std::fs::metadata(&object).unwrap().modified().unwrap();
+    let out = run_with_cache(&dir, &app, &["run", "."]);
+    assert_eq!(out.status.code(), Some(42), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(std::fs::metadata(&object).unwrap().modified().unwrap(), made);
+
+    // Checking compiles nothing: without the library it says how to make it.
+    std::fs::remove_dir_all(app.join(".build/native/demo/obj")).unwrap();
+    std::fs::remove_file(app.join(".build/native/demo/libdemo.a")).unwrap();
+    let out = run_with_cache(&dir, &app, &["check", "."]);
     let printed = String::from_utf8_lossy(&out.stderr);
-    assert!(!out.status.success() && printed.contains("not a link vendoring made"), "{printed}");
+    assert!(!out.status.success() && printed.contains("it isn't built yet: `som build`"), "{printed}");
+}
+
+#[test]
+fn the_package_s_own_c_is_compiled_with_what_it_is_built_with() {
+    let (dir, app) = c_package(
+        &ANSWER,
+        "Dependency::Extern { url: \"example.invalid/me/libs\", at: \"main\", name: \"demo\", sources: [\"answer.c\"], glue: [\"glue.c\"] }",
+    );
+    std::fs::write(app.join("glue.c"), "#include \"answer.h\"\n#include \"glue.h\"\nint glue_answer(void) { return demo_answer(); }\n").unwrap();
+    std::fs::write(app.join("glue.h"), "int glue_answer(void);\n").unwrap();
+    std::fs::write(app.join("main.som"), "use extern \"demo\" from \"glue.h\"\n\nfn main() -> i32 = glue_answer()\n").unwrap();
+    let out = run_with_cache(&dir, &app, &["run", "."]);
+    assert_eq!(out.status.code(), Some(42), "{}", String::from_utf8_lossy(&out.stderr));
+}
+
+#[test]
+fn c_code_is_patched_in_a_copy_and_a_compile_error_says_what_it_printed() {
+    let (dir, app) = c_package(
+        &ANSWER,
+        "Dependency::Extern { url: \"example.invalid/me/libs\", at: \"main\", name: \"demo\", sources: [\"answer.c\"], patches: [\"base.patch\"] }",
+    );
+    std::fs::write(app.join("main.som"), "use extern \"demo\" from \"answer.h\"\n\nfn main() -> i32 = demo_answer()\n").unwrap();
+    let patch = |from: &str, to: &str| {
+        std::fs::write(
+            app.join("base.patch"),
+            format!("diff --git a/answer.h b/answer.h\n--- a/answer.h\n+++ b/answer.h\n@@ -1,2 +1,2 @@\n-#define DEMO_BASE {from}\n+#define DEMO_BASE {to}\n int demo_answer(void);\n"),
+        )
+        .unwrap();
+    };
+    patch("40", "41");
+    let out = run_with_cache(&dir, &app, &["run", "."]);
+    assert_eq!(out.status.code(), Some(43), "{}", String::from_utf8_lossy(&out.stderr));
+    // What's fetched is as it was.
+    let fetched = dir.path().join("cache/git/example.invalid/me/libs/0123456789abcdef0123456789abcdef01234567/answer.h");
+    assert!(std::fs::read_to_string(fetched).unwrap().contains("DEMO_BASE 40"));
+
+    // C that doesn't compile: what the compiler said.
+    std::fs::write(app.join("base.patch"), "").unwrap();
+    std::fs::write(app.join("@package.som"), "Package { name: \"app\"\n    uses: [Dependency::Extern { url: \"example.invalid/me/libs\", at: \"main\", name: \"demo\", sources: [\"unused.c\"] }] }\n").unwrap();
+    let out = run_with_cache(&dir, &app, &["run", "."]);
+    let printed = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success() && printed.contains("unused.c") && printed.contains("error"), "{printed}");
+}
+
+#[test]
+fn c_plus_plus_is_compiled_by_its_extension_and_linked_with_its_runtime() {
+    let (dir, app) = c_package(
+        &[
+            (
+                "sum.cpp",
+                "#include <vector>\n#include \"sum.h\"\nextern \"C\" int demo_sum(void) {\n    std::vector<int> parts{40, 2};\n    int total = 0;\n    for (int part : parts) total += part;\n    return total;\n}\n",
+            ),
+            ("sum.h", "#ifdef __cplusplus\nextern \"C\" {\n#endif\nint demo_sum(void);\n#ifdef __cplusplus\n}\n#endif\n"),
+        ],
+        "Dependency::Extern { url: \"example.invalid/me/libs\", at: \"main\", name: \"demo\", sources: [\"*.cpp\"], flags: [\"-std=c++17\"] }",
+    );
+    std::fs::write(app.join("main.som"), "use extern \"demo\" from \"sum.h\"\n\nfn main() -> i32 = demo_sum()\n").unwrap();
+    let out = run_with_cache(&dir, &app, &["run", "."]);
+    assert_eq!(out.status.code(), Some(42), "{}", String::from_utf8_lossy(&out.stderr));
 }

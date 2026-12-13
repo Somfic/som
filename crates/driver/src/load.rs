@@ -62,8 +62,8 @@ pub enum LoadError {
         status: String,
         output: String,
     },
-    /// Code a `@package.som` vendors that couldn't be fetched or put where it says.
-    VendorFailed {
+    /// C code a `@package.som` is built with that couldn't be fetched or put where it's compiled.
+    CodeFailed {
         file: PathBuf,
         url: String,
         message: String,
@@ -191,12 +191,12 @@ impl LoadError {
                 d.trace = output.trim().lines().map(str::to_string).collect();
                 d
             }
-            LoadError::VendorFailed { file, url, message } => Diagnostic::error(msg![
-                "could not vendor ",
+            LoadError::CodeFailed { file, url, message } => Diagnostic::error(msg![
+                "could not get the C code ",
                 m::path(url),
                 ", which ",
                 m::path(file.display()),
-                " says to"
+                " says it's built with"
             ])
             .with_hint(message.clone()),
             LoadError::Package(error) => error.to_diagnostic(),

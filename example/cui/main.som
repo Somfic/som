@@ -11,8 +11,8 @@ use wgpu
 //
 // `CUI_SHOT=file.png` saves a frame and quits; `CUI_TEST=1` clicks and types by itself.
 //
-// Built for the web too: `make -C packages/cui/libs/cui web` and `make -C packages/image/libs/stb web`, then
-// `som run --target web -L packages/cui/libs/cui/build/web/lib -L packages/image/libs/stb/build/web/lib example/cui`.
+// Built for the web too: `make -C packages/cui/libs/cui web`, then `som run --target web -L packages/cui/libs/cui/build/web/lib example/cui`
+// (stb, `packages/image`'s, is compiled for the system som runs on only so far: not yet for the web).
 
 @if WEB {
     /// The scripted input is for a program with SDL's own window.

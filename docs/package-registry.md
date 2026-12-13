@@ -26,7 +26,7 @@ Package {
 }
 ```
 
-- **`som::package` is there without a `use`**: `Package`, `Dependency`, `local`, `git`, `Vendor`, `vendor`, `Command` and `run`
+- **`som::package` is there without a `use`**: `Package`, `Dependency`, `local`, `git`, `Command` and `run`
   (`std/package/package.som`). Fields left out take their defaults.
 - **It can only use the standard library.** It's read before the packages it names are
   found.
@@ -50,35 +50,56 @@ a unit's libraries):
 - **A package's name** is the one its own `@package.som` gives, or else its folder's.
 - It's the only way a package is found: a `use` of one `@package.som` doesn't name is "module not found". A package checked on its own (`som check packages/anim`) names itself as its users do (`use anim::dbpf`).
 
-### What it vendors
+### What it's built with: `Dependency::Extern`
 
-C code that lives in someone else's repository is named, not copied in:
+C or C++ code that lives in someone else's repository is named, not copied in, and som compiles
+it with the package:
 
 ```som
 Package {
     name: "image"
-    vendor: [Vendor {
+    uses: [Dependency::Extern {
         url: "github.com/nothings/stb"
         at: "013ac3beddff3dbffafd5177e7972067cd2b5083"
-        into: "libs/stb/vendor/stb"
+        glue: ["stb.c"]
     }]
-    build: [run("make", ["-C", "libs/stb"])]
 }
 ```
 
-- **`vendor(url, at)`** is `Vendor { url, at }`, put in `vendor/<repo>` in the package; `into` says
-  another place, relative to the `@package.som` and inside it.
-- **It's fetched like a `git` package:** at the commit `@package.lock` says (a commit written
-  whole needs no line), once, into the cache. What's in the package is a link to that
-  checkout, made again if the commit changes, and never over a folder of the package's own.
-  `.gitignore` has `vendor/` and `libs/*/vendor/`.
-- **When:** wherever the package is read, not only building: `som check` and the editor too, as
-  a header that includes vendored code is imported then. Fetching runs no code, so it
-  isn't asked about, as `build` of a git package is. It's the `fetch` step of the build's progress.
+A program says `use extern "stb"` as it does for any C library: the header is found in the
+package (`stb.h`, beside `image.som`, which includes the repository's own), and the library is
+what compiling made.
+
+- **`url`, `at`:** a repository, as `git` says it, at a tag, branch or commit; the folder in it
+  if only that is wanted, `github.com/amerkoleci/joltc/src`. It's fetched like a `git` package:
+  at the commit `@package.lock` says, once, into the cache.
+- **`name`:** what `use extern` calls it: the repository's name if it says nothing. Several
+  that say the same are one library, which is how one is made of more than one repository.
+- **`sources`, `skip`:** globs from the repository's folder, `src/*.c`, `**/*.cpp`: what's
+  compiled, and of that what isn't. (A library with only `glue`, like stb, has none.)
+- **`glue`:** C or C++ of the package itself, relative to the `@package.som`, compiled with
+  the library: what makes it usable from som, `extern "C"` for C++. The package folder is on the
+  include path for it.
+- **`include`:** where `#include` looks in the repository: its folder and its `include/` if
+  it says nothing.
+- **`defines`, `flags`:** `-D` for each, and more flags for the compiler: `-std=c++17`.
+- **`patches`:** unified diffs (`git diff` writes them), relative to the `@package.som`, for what
+  the package changes of the code: kept as files, not as a copy of the code. They're applied to a copy of
+  the checkout, made once in the cache (`patched/`) for these patches as they are, as what's
+  fetched is shared and never changed. One that doesn't apply says which.
+- **C or C++** is by the file's extension, `.c` or `.cpp`/`.cc`/`.cxx`, with the compiler som
+  links with (`zig c++` for `zig cc`), so they agree on the runtime; C++ is linked with it. som
+  sees C: a C++ library gets its `extern "C"` header from the glue.
+- **When:** the links are made wherever the package is read, so `som check` and the editor
+  import its headers (fetching runs no code, so it isn't asked about); compiling is `som build`,
+  `som run` and `som test`'s, before anything is checked. Each file is compiled again only if it
+  or a file it read changed, or how. It's the `fetch` and `native` steps of the build's progress.
+  Nothing is compiled for another system yet.
+- **Where it is:** a folder like `libs/<name>` in the package's `.build/native/<name>/`: the library,
+  and links to the package and the fetched repositories, which is what a `use extern` finds
+  (`crates/driver/src/native.rs`).
 - **`som package update`** asks for its tag or branch again, as it does for a `git` package;
-  `som package update stb` names it by its repository's name.
-- **A header** of the package's own can include vendored code by where it's linked:
-  `#include "vendor/stb/stb_image.h"` in `stb.h`.
+  `som package update stb` names it by its library's name.
 
 ### What it builds
 

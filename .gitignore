@@ -34,6 +34,3 @@ coverage-html/
 # `example/tps/download.sh` puts what it uses of Godot's Third Person Shooter demo here, not in the repo
 /example/tps/tps-demo/
 
-# What `vendor` of a `@package.som` fetches: a link to the commit in the cache
-/packages/*/vendor/
-/packages/*/libs/*/vendor/

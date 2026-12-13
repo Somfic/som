@@ -2,6 +2,9 @@
 //! it, the first `libs/<name>` up the directories: `use extern "stb"` in
 //! `packages/image/image.som` finds `packages/image/libs/stb`, the package's own.
 //!
+//! Or, for C code a package is built with (`Dependency::Extern`), `.build/native/<name>`, which som makes
+//! (`native.rs`).
+//!
 //! A C library's folder holds its header, `<name>.h` anywhere in it, and what it builds,
 //! `lib<name>.a` in it or in its `build/`. Every directory in it with a header is where the
 //! header's own `#include`s are looked for. Its `link` file names more to link with: `-lstdc++`.
@@ -13,7 +16,7 @@ const LIBS: &str = "libs";
 const BUILD: &str = "build";
 const HEADER_EXTENSION: &str = "h";
 
-/// The folder `libs/<name>` nearest up from `folder`.
+/// The folder `libs/<name>` nearest up from `folder`, or what som made of C code, `.build/native/<name>`.
 pub(crate) fn find(name: &str, folder: &Path) -> Option<PathBuf> {
     if name.is_empty() || name.contains(['/', '\\']) || name == "." || name == ".." {
         return None;
@@ -21,17 +24,28 @@ pub(crate) fn find(name: &str, folder: &Path) -> Option<PathBuf> {
     let start = std::path::absolute(folder).ok()?;
     start
         .ancestors()
-        .map(|dir| dir.join(LIBS).join(name))
+        .flat_map(|dir| {
+            let native = dir.join(som_lang::BUILD_DIR).join(crate::native::NATIVE_DIR).join(name);
+            [dir.join(LIBS).join(name), native]
+        })
         .find(|candidate| candidate.is_dir())
         .map(|found| crate::load::tidy(&found))
 }
 
-/// The C library folder `path` is inside, the `libs/<name>` nearest up from it.
+/// The C library folder `path` is inside, the `libs/<name>` nearest up from it, or the `.build/native/<name>`
+/// of C code.
 pub(crate) fn containing(path: &Path) -> Option<PathBuf> {
     let path = std::path::absolute(path).ok()?;
     path.ancestors()
-        .find(|dir| dir.parent().and_then(Path::file_name).is_some_and(|p| p == LIBS))
+        .find(|dir| dir.parent().and_then(Path::file_name).is_some_and(|p| p == LIBS) || is_native(dir))
         .map(Path::to_path_buf)
+}
+
+/// Whether `dir` is made of C code: `.build/native/<name>`.
+fn is_native(dir: &Path) -> bool {
+    let parent = dir.parent();
+    parent.and_then(Path::file_name).is_some_and(|p| p == crate::native::NATIVE_DIR)
+        && parent.and_then(Path::parent).and_then(Path::file_name).is_some_and(|p| p == som_lang::BUILD_DIR)
 }
 
 /// Where a C library folder's library file is looked for: the folder and its `build/`.
@@ -107,6 +121,9 @@ pub(crate) fn header(folder: &Path, header: &str) -> Option<PathBuf> {
 
 /// The command that builds a C library folder, when it has a Makefile: `make -C libs/stb`.
 pub(crate) fn build_command(folder: &Path) -> Option<String> {
+    if is_native(folder) {
+        return Some("som build".to_string());
+    }
     folder.join("Makefile").is_file().then(|| {
         let shown = std::env::current_dir()
             .ok()

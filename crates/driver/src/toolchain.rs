@@ -163,6 +163,46 @@ impl Toolchain {
 }
 
 impl Toolchain {
+    /// The C++ compiler that goes with the C compiler, set up for the target: `zig c++` for `zig
+    /// cc`; for another, itself told the language of what it's given, as `-x c++` does.
+    pub fn cxx_command(&self) -> Command {
+        let Some(zig) = self.zig() else {
+            let mut cmd = self.c_command();
+            cmd.args(["-x", "c++"]);
+            return cmd;
+        };
+        let mut cmd = Command::new(zig);
+        cmd.arg("c++");
+        if let Some(triple) = self.target.triple() {
+            cmd.arg(format!("--target={}", triple.name()));
+            cmd.args(self.target.sysroot_flag());
+        }
+        cmd
+    }
+
+    /// What links the C++ runtime that C++ code, compiled by [`Self::cxx_command`], needs: zig's is
+    /// LLVM's, and so is a Mac's; elsewhere it's GNU's.
+    pub fn cxx_runtime_flag(&self) -> &'static str {
+        match self.zig().is_some() || self.target.os() == Os::MacOs {
+            true => "-lc++",
+            false => "-lstdc++",
+        }
+    }
+
+    /// The archiver that goes with the C compiler: `zig ar` for `zig cc`, `ar` otherwise.
+    pub fn ar_command(&self) -> Command {
+        match self.zig() {
+            Some(zig) => {
+                let mut cmd = Command::new(zig);
+                cmd.arg("ar");
+                cmd
+            }
+            None => Command::new("ar"),
+        }
+    }
+}
+
+impl Toolchain {
     /// What tells the linker to leave out the `@weak` externs' `symbols` where no library has
     /// them: a Mac's linker refuses one that's missing even when it's weak, and elsewhere a
     /// weak one is left out on its own. zig's takes no list, so with it every symbol is
