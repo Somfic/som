@@ -70,6 +70,11 @@ pub enum LoadError {
         searched: Vec<PathBuf>,
         span: Span,
     },
+    /// `use json` in `@package.som`, which is read before any package it names is found.
+    PackageUsesLibrary {
+        name: String,
+        span: Span,
+    },
     Io {
         path: PathBuf,
         message: String,
@@ -167,6 +172,14 @@ impl LoadError {
                     false => d,
                 }
             }
+            LoadError::PackageUsesLibrary { name, span } => Diagnostic::error(msg![
+                m::code(som_lang::PACKAGE_FILE),
+                " can only use the standard library"
+            ])
+            .with_label(Label::primary(span.clone(), msg![m::module(name), " isn't part of it"]))
+            .with_hint(msg![
+                "it's read before the packages it names are found, so it can't use one of them"
+            ]),
             LoadError::LibraryNotDeclaredHere { name, in_std, span } => {
                 let d = Diagnostic::error(match in_std {
                     true => msg!["the standard library doesn't use libraries"],
@@ -299,6 +312,39 @@ pub fn load_on_with(
     let mut loader = Loader::after(std, toolchain, overlay);
     loader.root = folder_of(path);
     loader.load_program(path, opened, false);
+    (loader.ast, loader.errors)
+}
+
+/// The package `@package.som` at `file` says it is, loaded after `std`, the standard library
+/// alone as [`load_std`] loads it: its items, and its loose statements as `@package`'s body.
+/// It can only use the standard library: it's read before the packages it names are found.
+pub fn load_package_on(std: &Ast, file: &Path, toolchain: &Toolchain) -> (Ast, Vec<LoadError>) {
+    let mut loader = Loader::after(std, toolchain, &HashMap::new());
+    loader.root = folder_of(file);
+    let root = loader.ast.add_module("", loader.root.clone());
+    match Source::from_file(file) {
+        Ok(source) => {
+            let errors = som_parser::parse_package(Arc::new(source), &mut loader.ast, root);
+            loader.errors.extend(errors.into_iter().map(LoadError::Parse));
+        }
+        Err(err) => loader.errors.push(LoadError::Io {
+            path: file.to_path_buf(),
+            message: err.to_string(),
+        }),
+    }
+    for item in &loader.ast.modules[root].items {
+        if let Item::Use(used) = item
+            && !som_lang::is_std_module(&used.path.to_string())
+        {
+            loader.errors.push(LoadError::PackageUsesLibrary {
+                name: used.path.to_string(),
+                span: used.path.span(),
+            });
+        }
+    }
+    if loader.errors.is_empty() {
+        loader.load_uses(root);
+    }
     (loader.ast, loader.errors)
 }
 
@@ -898,7 +944,8 @@ fn nearby_modules(name: &str, folder: &Path) -> Vec<String> {
     found
 }
 
+/// A file of the program's: `@package.som` says what the package is, and isn't one.
 fn is_source(path: &Path) -> bool {
-    path.extension()
-        .is_some_and(|e| e == toolchain::SOURCE_EXTENSION)
+    path.extension().is_some_and(|e| e == toolchain::SOURCE_EXTENSION)
+        && path.file_name().is_none_or(|n| n != som_lang::PACKAGE_FILE)
 }

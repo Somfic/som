@@ -8,9 +8,9 @@ mod impl_trait;
 mod struct_enum;
 mod when;
 
-use som_ast::{Alias, Const, Expr, Func, Id, Ident, Item, Use, Visibility};
+use som_ast::{Alias, Const, Expr, Func, Id, Ident, Item, TypeExpr, Use, Visibility};
 use som_base::message::code;
-use som_base::{Fix, foreign, msg};
+use som_base::{Fix, Span, foreign, msg};
 use som_lang::Builtin;
 use som_lexer::TokenKind;
 
@@ -168,20 +168,139 @@ impl Parser<'_> {
             }
         }
         let span = self.span_from(&start);
+        if self.package && value.is_none() {
+            self.no_package(start.clone());
+        }
         let body = self
             .ast
             .exprs
             .alloc(Expr::Block { stmts, value }, span.clone());
-        let name = Ident {
-            name: som_lang::ENTRY_POINT.into(),
-            span: start,
+        let entry = match self.package {
+            true => som_lang::PACKAGE_FN,
+            false => som_lang::ENTRY_POINT,
         };
+        let name = Ident {
+            name: entry.into(),
+            span: start.clone(),
+        };
+        // `@package.som`'s gives its `Package`.
+        let returns = (self.package).then(|| {
+            let package = som_lang::PACKAGE_MODULE.into_iter().chain(["Package"]);
+            // Of no length: the code doesn't say it, so no error points to it.
+            self.synthetic_type(package, &start.before())
+        });
         let func = Func {
             body: Some(body),
+            returns,
             ..signature(None, Visibility::Private, name)
         };
         let id = self.ast.funcs.alloc(func, span);
         self.add_item(Item::Func(id));
+    }
+
+    /// After `@package.som`'s items: `use som::package`, and `@package text`, which gives
+    /// `@package().written`. A file with no loose statements gives no
+    /// `Package`: it's told it has to end in one.
+    pub(crate) fn package_items(&mut self, start: Span) {
+        let has_package = (self.ast.modules[self.module].items.iter()).any(|item| {
+            matches!(item, Item::Func(f) if &*self.ast.funcs[*f].name.name == som_lang::PACKAGE_FN)
+        });
+        if !has_package {
+            self.no_package(start);
+            return;
+        }
+        let path = |names: &[&str]| som_ast::Path {
+            segments: (names.iter())
+                .map(|n| Ident {
+                    name: (*n).into(),
+                    span: start.clone(),
+                })
+                .collect(),
+            variant: None,
+        };
+        self.add_item(Item::Use(som_ast::Use {
+            path: path(&som_lang::PACKAGE_MODULE),
+            from: None,
+            alias: None,
+            public: false,
+        }));
+        let call = Expr::Call {
+            callee: path(&[som_lang::PACKAGE_FN]),
+            owner_args: Vec::new(),
+            type_args: Vec::new(),
+            args: Vec::new(),
+        };
+        let package = self.ast.exprs.alloc(call, start.clone());
+        let written = Expr::Field {
+            object: package,
+            field: Ident {
+                name: "written".into(),
+                span: start.clone(),
+            },
+        };
+        let text = self.ast.exprs.alloc(written, start.clone());
+        let returns = self.synthetic_type(["string"].into_iter(), &start);
+        let name = Ident {
+            name: som_lang::PACKAGE_TEXT_FN.into(),
+            span: start.clone(),
+        };
+        let func = Func {
+            body: Some(text),
+            returns: Some(returns),
+            ..signature(None, Visibility::Private, name)
+        };
+        let id = self.ast.funcs.alloc(func, start);
+        self.add_item(Item::Func(id));
+    }
+
+    /// `@package.som` doesn't end in a value, so gives no `Package`: empty, only items, or
+    /// statements alone. Fixed by ending it in one named after its folder.
+    fn no_package(&mut self, start: Span) {
+        let source = start.source.clone();
+        let content = source.content();
+        let name = (source.path())
+            .and_then(|p| p.parent()?.file_name())
+            .map_or("name".into(), |n| n.to_string_lossy().into_owned());
+        let end = Span::from_range(content.len()..content.len(), source.clone());
+        let gap = match content.trim_end().is_empty() {
+            true => "",
+            false if content.ends_with('\n') => "\n",
+            false => "\n\n",
+        };
+        let fix = Fix::replace(
+            msg!["end it in a ", code("Package")],
+            end,
+            format!("{gap}Package {{ name: \"{name}\" }}\n"),
+        );
+        // At what it ends in, if anything.
+        let at = match content.trim().is_empty() {
+            true => start,
+            false => self.previous_span(),
+        };
+        self.error(
+            at,
+            msg![code(som_lang::PACKAGE_FILE), " doesn't end in a ", code("Package")],
+            msg!["it ends here, without a value"],
+            Some(fix),
+        );
+    }
+
+    /// The type `names` names, as if written at `at`: `som::package::Package`.
+    fn synthetic_type<'n>(&mut self, names: impl Iterator<Item = &'n str>, at: &Span) -> Id<TypeExpr> {
+        let path = som_ast::Path {
+            segments: names
+                .map(|n| Ident {
+                    name: n.into(),
+                    span: at.clone(),
+                })
+                .collect(),
+            variant: None,
+        };
+        let ty = TypeExpr::Named {
+            path,
+            args: Vec::new(),
+        };
+        self.ast.types.alloc(ty, at.clone())
     }
 
     /// `type Vector3 = Vector<3, f32>;`, or `type Vector3<T> = Vector<3, T>;`.

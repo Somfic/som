@@ -1,11 +1,45 @@
 # Package registry
 
-*Status (2026-12-03): an idea, nothing built. Builds on `som api` and on separate
-compilation (`docs/compilation-units.md`).*
+*Status (2026-12-13): `@package.som` is read (`som package` prints it); nothing uses what
+it says yet, and the registry is an idea. Builds on `som api` and on separate compilation
+(`docs/compilation-units.md`).*
 
 Every package on the registry follows semver, and not because its author promises to:
 the version is computed from the package's API, and the registry checks it. Hosting is
 git repos and CI, no server of our own.
+
+## `@package.som`
+
+A package says what it is in `@package.som`, at its root: som, worked out while compiling.
+The file is like the inside of a block: items and statements, then the `Package` it ends in.
+
+```som
+fn mine(name: string, at: string) -> Dependency = git("github.com/Somfic/som-libs/" + name, at)
+
+let base = [local("../anim"), mine("json", "v1")]
+
+Package {
+    name: "tria",
+    about: "A third-person game: walking, ragdolls, cloth and a real-time renderer",
+    license: "MIT",
+    uses: base,
+}
+```
+
+- **`som::package` is there without a `use`**: `Package`, `Dependency`, `local` and `git`
+  (`std/package/package.som`). Fields left out take their defaults.
+- **It can only use the standard library.** It's read before the packages it names are
+  found.
+- **It isn't part of the program.** A program's folder is loaded without it, and nothing can
+  `use` it. Its loose statements are the body of a function of its own, `@package`, not the
+  program's `main`.
+- **How it's read:** the file is checked after the standard library alone, then
+  `@package().written` is run while compiling, and the driver reads that text back
+  (`crates/driver/src/package.rs`).
+
+Still to do: building with what it says (finding `local` and `git` packages in place of
+`libs/` lookup, a lock file), the target as an input (`@if WEB`), and the editor knowing the
+file.
 
 ## Versions are computed, not chosen
 

@@ -243,6 +243,21 @@ impl Library {
         Chain::of(path, options)?.saved_or_check(options)
     }
 
+    /// The standard library alone, as saved or checked now: what `@package.som` in `root` is
+    /// checked after, as it can use nothing else.
+    pub fn std_only(root: &Path, options: &Options) -> Option<Library> {
+        let std = stdlib::root()?;
+        let toolchain = &options.toolchain;
+        let std_stamp = timings::time_in(Some("std"), "read", || stamp(std, toolchain));
+        let std_path = toolchain::build_dir(std, &toolchain.target).join("std.somlib");
+        let chain = Chain {
+            root: root.to_path_buf(),
+            std: (std_path, std_stamp),
+            libraries: Vec::new(),
+        };
+        chain.saved_or_check(options)
+    }
+
     /// The library in `folder`, on its own: checked after the standard library and the
     /// libraries it uses, as saved or checked now, and saved in its own `.build` as
     /// `<name>.somlib`. `None` if there's no standard library to be found, or it has errors, for

@@ -98,6 +98,15 @@ enum Command {
         #[command(subcommand)]
         command: Option<ApiCommand>,
     },
+    /// Prints what the package's `@package.som` says it is: its name, what it's about, and
+    /// the packages it uses
+    Package {
+        /// The package's folder
+        #[arg(default_value = ".")]
+        path: PathBuf,
+        #[command(flatten)]
+        args: CheckArgs,
+    },
     /// Versions and changelogs, worked out from what changed in what a program lets others use
     /// since `som api save` saved it
     Release {
@@ -512,6 +521,7 @@ pub fn main(args: impl IntoIterator<Item = String>) -> ExitCode {
             (Some(ApiCommand::Check { api, base }), _) => api_check(&api, base.base.as_deref()),
             (None, path) => api_print(&path.unwrap_or_else(|| PathBuf::from(".")), &args),
         },
+        Command::Package { path, args } => package_print(&path, &args),
         Command::Release { command } => match command {
             ReleaseCommand::Version { api, base } => release_version(&api, base.base.as_deref()),
             ReleaseCommand::Bump {
@@ -612,6 +622,40 @@ fn bad_version(version: &str) -> ExitCode {
 }
 
 /// `som api PATH`: prints what `path` lets others use.
+/// `som package`: what the folder's `@package.som` says, a line for each part.
+fn package_print(folder: &Path, args: &CheckArgs) -> ExitCode {
+    let Some(file) = som_driver::package_file(folder) else {
+        ui::error(msg![
+            "no ",
+            message::code(som_lang::PACKAGE_FILE),
+            " in ",
+            message::path(folder.display())
+        ]);
+        return ExitCode::FAILURE;
+    };
+    let package = match som_driver::package(&file, &options(args, &Target::host(), false)) {
+        Ok(package) => package,
+        Err(failed) => {
+            report(&file, failed);
+            return ExitCode::FAILURE;
+        }
+    };
+    println!("name {}", package.name);
+    if !package.about.is_empty() {
+        println!("about {}", package.about);
+    }
+    if !package.license.is_empty() {
+        println!("license {}", package.license);
+    }
+    for used in &package.uses {
+        match used {
+            som_driver::Dependency::Local(path) => println!("uses {}", path.display()),
+            som_driver::Dependency::Git { url, at } => println!("uses {url} at {at}"),
+        }
+    }
+    ExitCode::SUCCESS
+}
+
 fn api_print(path: &Path, args: &CheckArgs) -> ExitCode {
     match api_now(path, args) {
         Some(now) => {

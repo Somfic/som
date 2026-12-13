@@ -1,0 +1,55 @@
+/// What a package is, as its `@package.som` says: the file ends in a `Package`, and everything
+/// before it runs while compiling. These are in scope there without a `use`.
+///
+/// ```som
+/// Package {
+///     name: "json",
+///     about: "JSON reading and writing, with derives",
+///     uses: [local("../dessert")],
+/// }
+/// ```
+
+/// A package: what it's called, what it's about, and the packages it uses.
+pub struct Package {
+    /// What `use` names it by: `json` for `use json`.
+    pub name: string,
+    /// One line on what it's for.
+    pub about: string = "",
+    /// Its licence, as SPDX writes it: `MIT`, `Apache-2.0`.
+    pub license: string = "",
+    /// The packages it uses, each where to find it.
+    pub uses: List<Dependency> = default(),
+}
+
+/// Where a package it uses is found.
+pub enum Dependency {
+    /// In a folder of this computer, relative to the `@package.som`: `../anim`.
+    Local { path: string },
+    /// In a git repository, at a tag, branch or commit: `github.com/Somfic/som-libs`, `v1`.
+    Git { url: string, at: string },
+}
+
+/// The package in the folder `path`, relative to the `@package.som`: `local("../anim")`.
+pub fn local(path: string) -> Dependency = Dependency::Local { path };
+
+/// The package in the git repository at `url`, at the tag, branch or commit `at`:
+/// `git("github.com/Somfic/som-libs", "v1")`.
+pub fn git(url: string, at: string) -> Dependency = Dependency::Git { url, at };
+
+impl Package {
+    /// As the compiler reads it: a line for each of its parts, `name json`, its texts with
+    /// `\`, line breaks and spaces escaped, `\\`, `\n` and `\s`, so each is one word.
+    pub prop written: string {
+        let mut out = "name {word(&.name)}\nabout {word(&.about)}\nlicense {word(&.license)}\n";
+        for i in 0..self.uses.len {
+            out += match &self.uses[i] {
+                Dependency::Local { path } => "local {word(path)}\n",
+                Dependency::Git { url, at } => "git {word(url)} {word(at)}\n",
+            };
+        }
+        out
+    }
+}
+
+/// `value` as one word: `a\sb` for `a b`.
+fn word(value: &string) -> string = value.replace(&"\\", &"\\\\").replace(&"\n", &"\\n").replace(&" ", &"\\s");

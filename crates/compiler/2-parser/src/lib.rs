@@ -20,7 +20,7 @@ pub use parens::needless_parens;
 pub use expand::{expand_for_new_structs, expand_reflected};
 
 use som_ast::{Ast, Item, Visibility};
-use som_base::Source;
+use som_base::{Source, Span};
 use som_lexer::{Token, lex};
 use std::cell::Cell;
 use std::path::PathBuf;
@@ -62,6 +62,21 @@ pub fn parse_file(source: Arc<Source>, ast: &mut Ast, module: som_ast::ModuleId)
     parser.errors
 }
 
+/// Parses `@package.som` into `module`: its items, then its loose statements as the body of
+/// `@package`, which gives the `Package` they end in; with `som::package` used, and
+/// `@package text` giving it as its `written` prop writes it.
+pub fn parse_package(source: Arc<Source>, ast: &mut Ast, module: som_ast::ModuleId) -> Vec<ParseError> {
+    ast.modules[module].files.push(source.clone());
+    let start = Span::empty(source.clone());
+    let mut parser = Parser::new(lex(source), ast, module);
+    parser.package = true;
+    parser.report_foreign_comments();
+    parser.skip_trivia();
+    parser.parse_program();
+    parser.package_items(start);
+    parser.errors
+}
+
 /// How many times the parser can look at a token without taking one: past it, it's stuck in a
 /// loop, and stops at once rather than filling memory.
 const FUEL: u32 = 10_000;
@@ -92,6 +107,8 @@ struct Parser<'a> {
     /// Reading a copy an `@for` wrote out: its needless `;`s and `,`s were noted where it's
     /// written, maybe in another unit.
     written_out: bool,
+    /// Reading `@package.som`: its loose statements give its `Package`.
+    package: bool,
 }
 
 impl<'a> Parser<'a> {
@@ -113,6 +130,7 @@ impl<'a> Parser<'a> {
             following: Vec::new(),
             variant_facts: Vec::new(),
             written_out: false,
+            package: false,
         }
     }
 

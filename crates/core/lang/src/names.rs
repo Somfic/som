@@ -9,6 +9,16 @@ pub const EACH: &str = "each";
 pub const SELF_TYPE: &str = "Self";
 
 pub const MEM_MODULE: &str = "som::mem";
+
+/// At a package's root: what it is, worked out while compiling, as a `Package`.
+pub const PACKAGE_FILE: &str = "@package.som";
+/// The module `@package.som` sees without a `use`: `Package`, `local`, `git`.
+pub const PACKAGE_MODULE: [&str; 2] = ["som", "package"];
+/// The function `@package.som`'s loose statements are the body of, giving its `Package`.
+pub const PACKAGE_FN: &str = "@package";
+/// The function giving that `Package` as its `written` prop writes it, for the compiler
+/// to read.
+pub const PACKAGE_TEXT_FN: &str = "@package text";
 /// Next to a program's `main.som`: what building it makes, executables and all.
 pub const BUILD_DIR: &str = ".build";
 /// In the build folder: the som source generated from C headers (`raylib.som`).

@@ -964,11 +964,13 @@ trait DiagnosticExt {
 impl DiagnosticExt for Diagnostic {
     fn expected_from(self, from: &Option<Span>, expected: &Message) -> Self {
         match from {
-            Some(from) => self.with_label(Label::secondary(
+            // One of no length is what the compiler wrote, not the code: `@package.som`'s
+            // `Package`, which the message says.
+            Some(from) if from.length > 0 => self.with_label(Label::secondary(
                 from.clone(),
                 msg![expected.clone(), " expected because of this"],
             )),
-            None => self,
+            _ => self,
         }
     }
 

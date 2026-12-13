@@ -294,3 +294,39 @@ fn a_library_only_a_module_of_another_uses_is_one_library() {
         String::from_utf8_lossy(&out.stderr)
     );
 }
+
+#[test]
+fn package_prints_what_the_package_file_says_and_the_program_leaves_it_out() {
+    let dir = project();
+    let manifest = "fn mine(name: string) -> Dependency = git(\"github.com/x/\" + name, \"v1\")\n\n\
+                    let base = [local(\"../anim\"), mine(\"json\")]\n\n\
+                    Package {\n    name: \"tria\",\n    about: \"walks and\\nfalls\",\n    uses: base,\n}\n";
+    std::fs::write(dir.path().join("@package.som"), manifest).unwrap();
+    let out = som(dir.path(), &["package"]);
+    assert_eq!(
+        stdout(&out),
+        "name tria\nabout walks and\nfalls\nuses ../anim\nuses github.com/x/json at v1\n",
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    // Its loose statements are its own, not the program's `main`.
+    assert_eq!(som(dir.path(), &["run", "."]).status.code(), Some(42));
+}
+
+#[test]
+fn a_package_file_ends_in_a_package_and_uses_only_the_standard_library() {
+    let dir = tempfile::tempdir().unwrap();
+    let error = |manifest: &str| {
+        std::fs::write(dir.path().join("@package.som"), manifest).unwrap();
+        let out = som(dir.path(), &["package"]);
+        assert_eq!(out.status.code(), Some(1));
+        String::from_utf8_lossy(&out.stderr).into_owned()
+    };
+    assert!(error("42\n").contains("expected `Package`"));
+    for manifest in ["", "fn f() -> i32 = 1\n", "let p = Package { name: \"x\" };\n"] {
+        let printed = error(manifest);
+        assert!(printed.contains("doesn't end in a `Package`"), "{manifest:?}: {printed}");
+    }
+    let used = error("use json\n\nPackage { name: \"x\" }\n");
+    assert!(used.contains("can only use the standard library"), "{used}");
+}
