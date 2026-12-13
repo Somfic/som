@@ -109,41 +109,41 @@ mod @const MAX_NODE_DEPTH: usize = 1000
 // The document
 
 /// One of a file's scenes: the nodes it starts from.
-lib struct Scene {
+pkg struct Scene {
     /// The scene's name, `""` if it has none.
-    lib name: string,
+    pkg name: string,
     /// The root nodes, indices into `Gltf::nodes`.
-    lib nodes: List<usize>,
+    pkg nodes: List<usize>,
 }
 
 /// A place in a scene's tree: where it is relative to its parent, and the mesh it shows.
-lib struct Node {
+pkg struct Node {
     /// The node's name, `""` if it has none.
-    lib name: string,
+    pkg name: string,
     /// Its children, indices into `Gltf::nodes`.
-    lib children: List<usize>,
+    pkg children: List<usize>,
     /// The mesh it shows, an index into `Gltf::meshes`.
-    lib mesh: usize?,
+    pkg mesh: usize?,
     /// The light it carries, an index into `Gltf::lights`: from `KHR_lights_punctual`.
-    lib light: usize?,
+    pkg light: usize?,
     /// The skin that moves its mesh, an index into `Gltf::skins`.
-    lib skin: usize?,
+    pkg skin: usize?,
     /// Relative to the parent: the file's `matrix`, or its `translation`, `rotation` and `scale` as
     /// the matrix `T * R * S` (the scale first, then the rotation). For points `vec4(p, 1.0)`.
-    lib local: Mat4,
+    pkg local: Mat4,
 }
 
 /// A mesh: one or more primitives, each with one material.
-lib struct Mesh {
+pkg struct Mesh {
     /// The mesh's name, `""` if it has none.
-    lib name: string,
+    pkg name: string,
     /// What it is made of.
-    lib primitives: List<Primitive>,
+    pkg primitives: List<Primitive>,
 }
 
 /// How a primitive's vertices make shapes: the file's `mode`, 0 to 6.
 @Copy @Eq
-lib enum PrimitiveMode {
+pkg enum PrimitiveMode {
     Points,
     Lines,
     LineLoop,
@@ -156,40 +156,40 @@ lib enum PrimitiveMode {
 /// The accessors of the vertex data a primitive has, by index into `Gltf::accessors`: only these
 /// attributes are read.
 @Copy
-lib struct Attributes {
+pkg struct Attributes {
     /// POSITION: a `VEC3` accessor.
-    lib position: usize?,
+    pkg position: usize?,
     /// NORMAL: a `VEC3` accessor.
-    lib normal: usize?,
+    pkg normal: usize?,
     /// TANGENT: a `VEC4` accessor, the sign of the bitangent in w.
-    lib tangent: usize?,
+    pkg tangent: usize?,
     /// TEXCOORD_0: a `VEC2` accessor.
-    lib texcoord_0: usize?,
+    pkg texcoord_0: usize?,
     /// TEXCOORD_1: a `VEC2` accessor.
-    lib texcoord_1: usize?,
+    pkg texcoord_1: usize?,
     /// COLOR_0: a `VEC3` or `VEC4` accessor.
-    lib color_0: usize?,
+    pkg color_0: usize?,
     /// JOINTS_0: a `VEC4` accessor of whole numbers, the places in the skin's joints of the four joints that hold each vertex.
-    lib joints_0: usize?,
+    pkg joints_0: usize?,
     /// WEIGHTS_0: a `VEC4` accessor, how much of each of those joints holds the vertex.
-    lib weights_0: usize?,
+    pkg weights_0: usize?,
 }
 
 /// What moves a mesh: joints, which are nodes, and what takes a vertex from where the mesh is built to its joint's space.
-lib struct Skin {
+pkg struct Skin {
     /// The skin's name, `""` if it has none.
-    lib name: string,
+    pkg name: string,
     /// The nodes that are its joints, indices into `Gltf::nodes`, in the order a primitive's `JOINTS_0` counts them.
-    lib joints: List<usize>,
+    pkg joints: List<usize>,
     /// The accessor of its inverse bind matrices, a `MAT4` for each joint: none, for all of them the identity.
-    lib inverse_bind_matrices: usize?,
+    pkg inverse_bind_matrices: usize?,
     /// The node the joints hang from, if the file says.
-    lib skeleton: usize?,
+    pkg skeleton: usize?,
 }
 
 /// What an animation moves of a node.
 @Copy @Eq
-lib enum ChannelPath {
+pkg enum ChannelPath {
     Translation,
     Rotation,
     Scale,
@@ -198,7 +198,7 @@ lib enum ChannelPath {
 
 /// How the values of a sampler go from one time to the next: the file's `interpolation`.
 @Copy @Eq
-lib enum Interpolation {
+pkg enum Interpolation {
     /// In a straight line, and for a rotation the short way round (a slerp).
     Linear,
     /// The value of the time before, until the next time.
@@ -209,49 +209,49 @@ lib enum Interpolation {
 
 /// The values a node's translation, rotation or scale goes through, by time.
 @Copy
-lib struct AnimationSampler {
+pkg struct AnimationSampler {
     /// The accessor of the times, in seconds, a `SCALAR`, increasing.
-    lib input: usize,
+    pkg input: usize,
     /// The accessor of the values: a `VEC3` for a translation or scale, a `VEC4` rotation (x, y, z, w), a `SCALAR` for each weight of a morph.
-    lib output: usize,
-    lib interpolation: Interpolation,
+    pkg output: usize,
+    pkg interpolation: Interpolation,
 }
 
 /// A sampler's values set on one node's one property.
 @Copy
-lib struct AnimationChannel {
+pkg struct AnimationChannel {
     /// The sampler, an index into its animation's `samplers`.
-    lib sampler: usize,
+    pkg sampler: usize,
     /// The node, an index into `Gltf::nodes`: none for a channel whose target the file doesn't give.
-    lib node: usize?,
-    lib path: ChannelPath,
+    pkg node: usize?,
+    pkg path: ChannelPath,
 }
 
 /// What moves nodes, over time.
-lib struct Animation {
+pkg struct Animation {
     /// The animation's name, `""` if it has none.
-    lib name: string,
-    lib channels: List<AnimationChannel>,
-    lib samplers: List<AnimationSampler>,
+    pkg name: string,
+    pkg channels: List<AnimationChannel>,
+    pkg samplers: List<AnimationSampler>,
 }
 
 /// Shapes of one mesh made from the same vertex data and drawn with one material.
 @Copy
-lib struct Primitive {
+pkg struct Primitive {
     /// How its vertices make shapes; `indices` only gives triangles.
-    lib mode: PrimitiveMode,
+    pkg mode: PrimitiveMode,
     /// Its vertex data.
-    lib attributes: Attributes,
+    pkg attributes: Attributes,
     /// The accessor of its indices; without one the vertices are used in order.
-    lib indices: usize?,
+    pkg indices: usize?,
     /// Its material, an index into `Gltf::materials`; without one, `Material::new()` is what it
     /// looks like.
-    lib material: usize?,
+    pkg material: usize?,
 }
 
 /// What each number of an accessor is stored as: the file's `componentType`.
 @Copy @Eq
-lib enum ComponentType {
+pkg enum ComponentType {
     I8,
     U8,
     I16,
@@ -263,7 +263,7 @@ lib enum ComponentType {
 
 /// How many numbers make one element of an accessor: the file's `type`.
 @Copy @Eq
-lib enum AccessorKind {
+pkg enum AccessorKind {
     Scalar,
     Vector2,
     Vector3,
@@ -276,60 +276,60 @@ lib enum AccessorKind {
 /// The elements an accessor takes from somewhere else: what a sparse accessor changes in the
 /// numbers it starts with.
 @Copy
-lib struct Sparse {
+pkg struct Sparse {
     /// How many elements it replaces.
-    lib count: usize,
+    pkg count: usize,
     /// The buffer view with the numbers of the elements it replaces.
-    lib indices_view: usize,
+    pkg indices_view: usize,
     /// Where in that view they start, in bytes.
-    lib indices_offset: usize,
+    pkg indices_offset: usize,
     /// Of the unsigned kinds: `U8`, `U16` or `U32`.
-    lib indices_type: ComponentType,
+    pkg indices_type: ComponentType,
     /// The buffer view with the elements to put there, packed one after another.
-    lib values_view: usize,
+    pkg values_view: usize,
     /// Where in that view they start, in bytes.
-    lib values_offset: usize,
+    pkg values_offset: usize,
 }
 
 /// A run of numbers in a buffer view: `count` elements of `kind`, each number a `component_type`.
 /// `Gltf::accessor_numbers` reads it.
-lib struct Accessor {
+pkg struct Accessor {
     /// The accessor's name, `""` if it has none.
-    lib name: string,
+    pkg name: string,
     /// Where its bytes are; none for an accessor of zeros (which a sparse one starts from).
-    lib buffer_view: usize?,
+    pkg buffer_view: usize?,
     /// Where its first element is in the buffer view, in bytes.
-    lib byte_offset: usize,
+    pkg byte_offset: usize,
     /// What each number is stored as.
-    lib component_type: ComponentType,
+    pkg component_type: ComponentType,
     /// Whether whole numbers stand for 0 to 1 (or -1 to 1) rather than themselves.
-    lib normalized: bool,
+    pkg normalized: bool,
     /// How many elements it has.
-    lib count: usize,
+    pkg count: usize,
     /// How many numbers make an element.
-    lib kind: AccessorKind,
+    pkg kind: AccessorKind,
     /// The least of each number, if the file says: for a position, its bounding box.
-    lib min: List<f64>,
+    pkg min: List<f64>,
     /// The greatest of each number, if the file says.
-    lib max: List<f64>,
+    pkg max: List<f64>,
     /// The elements it takes from somewhere else, if it is sparse.
-    lib sparse: Sparse?,
+    pkg sparse: Sparse?,
 }
 
 /// A part of a buffer.
-lib struct BufferView {
+pkg struct BufferView {
     /// The view's name, `""` if it has none.
-    lib name: string,
+    pkg name: string,
     /// The buffer it is a part of.
-    lib buffer: usize,
+    pkg buffer: usize,
     /// Where it starts in the buffer, in bytes.
-    lib byte_offset: usize,
+    pkg byte_offset: usize,
     /// How long it is, in bytes.
-    lib byte_length: usize,
+    pkg byte_length: usize,
     /// How far apart its elements are, if they aren't packed one after another.
-    lib byte_stride: usize?,
+    pkg byte_stride: usize?,
     /// What the file says it is for (34962 vertex data, 34963 indices), if it does.
-    lib target: u32?,
+    pkg target: u32?,
 }
 
 /// How a texture's coordinates are changed before it is sampled, from `KHR_texture_transform`:
@@ -589,7 +589,7 @@ pub struct Material {
 /// How a texture's coordinates outside 0 to 1 are made to be inside it: the file's number is
 /// `value()`.
 @Copy @Eq
-lib enum Wrap {
+pkg enum Wrap {
     Repeat,
     ClampToEdge,
     MirroredRepeat,
@@ -598,7 +598,7 @@ lib enum Wrap {
 /// How a texture is sampled when it is bigger or smaller than its pixels: the file's number is
 /// `value()`.
 @Copy @Eq
-lib enum Filter {
+pkg enum Filter {
     Nearest,
     Linear,
     NearestMipmapNearest,
@@ -609,38 +609,38 @@ lib enum Filter {
 
 /// How to sample a texture. A number the specification doesn't have is left as the default.
 @Copy
-lib struct Sampler {
+pkg struct Sampler {
     /// Default `Repeat`.
-    lib wrap_s: Wrap,
+    pkg wrap_s: Wrap,
     /// Default `Repeat`.
-    lib wrap_t: Wrap,
+    pkg wrap_t: Wrap,
     /// None where the file leaves it to the renderer.
-    lib mag_filter: Filter?,
+    pkg mag_filter: Filter?,
     /// None where the file leaves it to the renderer.
-    lib min_filter: Filter?,
+    pkg min_filter: Filter?,
 }
 
 /// A picture with the way to sample it.
 @Copy
-lib struct Texture {
+pkg struct Texture {
     /// Into `Gltf::images`; none for a texture whose picture only an extension we don't read
     /// names.
-    lib source: usize?,
+    pkg source: usize?,
     /// Into `Gltf::samplers`; without one, repeat with any filtering.
-    lib sampler: usize?,
+    pkg sampler: usize?,
 }
 
 /// Where a picture's file is: inside a buffer view, or at a URI (a `data:` one, or a file name
 /// beside the model).
-lib struct ImageSource {
+pkg struct ImageSource {
     /// The image's name, `""` if it has none.
-    lib name: string,
+    pkg name: string,
     /// The buffer view with the file's bytes, if it is inside the model.
-    lib buffer_view: usize?,
+    pkg buffer_view: usize?,
     /// A `data:` URI, or a file's name beside the model, if it isn't in a buffer view.
-    lib uri: string?,
+    pkg uri: string?,
     /// `image/png` or `image/jpeg`, `""` if the file doesn't say.
-    lib mime_type: string,
+    pkg mime_type: string,
 }
 
 /// What kind of light it is: the extension's `type`.
@@ -681,64 +681,64 @@ pub struct Light {
 /// A mesh placed in the world: the node showing it, and where that node is, its own `local` after
 /// every ancestor's.
 @Copy
-lib struct Instance {
+pkg struct Instance {
     /// The node, an index into `Gltf::nodes`.
-    lib node: usize,
+    pkg node: usize,
     /// Its mesh, an index into `Gltf::meshes`.
-    lib mesh: usize,
+    pkg mesh: usize,
     /// Where it is: for points `vec4(p, 1.0)` of the mesh.
-    lib world: Mat4,
+    pkg world: Mat4,
 }
 
 /// A light placed in the world: the node carrying it, and where that node is, as `Instance` has
 /// it for a mesh.
 @Copy
-lib struct LightInstance {
+pkg struct LightInstance {
     /// The node, an index into `Gltf::nodes`.
-    lib node: usize,
+    pkg node: usize,
     /// Its light, an index into `Gltf::lights`.
-    lib light: usize,
+    pkg light: usize,
     /// Where it is: a light looks along -Z of this space, so `world * vec4(0.0, 0.0, -1.0, 0.0)` is
     /// the way a directional or spot light points, and `world * vec4(0.0, 0.0, 0.0, 1.0)` where a
     /// point or spot light is.
-    lib world: Mat4,
+    pkg world: Mat4,
 }
 
 /// A glTF document and the bytes it points into. Everything but the bytes is public: the lists
 /// are what the file has, in its order, and every index in it counts from 0 in them.
-lib struct Gltf {
+pkg struct Gltf {
     /// `asset.version`, such as `"2.0"`.
-    lib version: string,
+    pkg version: string,
     /// `asset.generator`, `""` if it isn't there.
-    lib generator: string,
+    pkg generator: string,
     /// The `scene` the file says to show first; see `default_scene`.
-    lib scene: usize?,
+    pkg scene: usize?,
     /// The scenes, from 0.
-    lib scenes: List<Scene>,
+    pkg scenes: List<Scene>,
     /// The nodes, from 0.
-    lib nodes: List<Node>,
+    pkg nodes: List<Node>,
     /// The meshes, from 0.
-    lib meshes: List<Mesh>,
+    pkg meshes: List<Mesh>,
     /// The skins, from 0: what moves the meshes of the nodes that name them.
-    lib skins: List<Skin>,
+    pkg skins: List<Skin>,
     /// The animations, from 0.
-    lib animations: List<Animation>,
+    pkg animations: List<Animation>,
     /// The lights of `KHR_lights_punctual`, from 0; none if the file doesn't have it.
-    lib lights: List<Light>,
+    pkg lights: List<Light>,
     /// The materials, from 0.
-    lib materials: List<Material>,
+    pkg materials: List<Material>,
     /// The textures, from 0.
-    lib textures: List<Texture>,
+    pkg textures: List<Texture>,
     /// The samplers, from 0.
-    lib samplers: List<Sampler>,
+    pkg samplers: List<Sampler>,
     /// The images, from 0: `image` decodes one.
-    lib images: List<ImageSource>,
+    pkg images: List<ImageSource>,
     /// The accessors, from 0.
-    lib accessors: List<Accessor>,
+    pkg accessors: List<Accessor>,
     /// The buffer views, from 0.
-    lib buffer_views: List<BufferView>,
+    pkg buffer_views: List<BufferView>,
     /// `extensionsUsed`: every name, understood or not.
-    lib extensions_used: List<string>,
+    pkg extensions_used: List<string>,
     // The bytes of each buffer, as the `byteLength` it has. A `string` holds any bytes, and
     // reading a file gives one without a copy.
     buffers: List<string>,
@@ -750,7 +750,7 @@ lib struct Gltf {
 
 impl PrimitiveMode {
     /// The name of the mode as the specification has it: `"TRIANGLES"`.
-    lib fn name(self) -> string = match self {
+    pkg fn name(self) -> string = match self {
         Points => string::from("POINTS"),
         Lines => string::from("LINES"),
         LineLoop => string::from("LINE_LOOP"),
@@ -761,7 +761,7 @@ impl PrimitiveMode {
     }
 
     /// The mode the file's number is, 0 to 6.
-    lib fn from_value(value: u32) -> PrimitiveMode? = match value {
+    pkg fn from_value(value: u32) -> PrimitiveMode? = match value {
         0 => PrimitiveMode::Points,
         1 => PrimitiveMode::Lines,
         2 => PrimitiveMode::LineLoop,
@@ -793,7 +793,7 @@ impl LightKind {
 impl ComponentType {
     /// The type the file's number (5120 to 5126) is. 5124, which the specification has no use
     /// for, is read as a signed 32-bit number.
-    lib fn from_value(value: u32) -> ComponentType? = match value {
+    pkg fn from_value(value: u32) -> ComponentType? = match value {
         5120 => ComponentType::I8,
         5121 => ComponentType::U8,
         5122 => ComponentType::I16,
@@ -805,7 +805,7 @@ impl ComponentType {
     }
 
     /// The file's number for it.
-    lib fn value(self) -> u32 = match self {
+    pkg fn value(self) -> u32 = match self {
         I8 => 5120,
         U8 => 5121,
         I16 => 5122,
@@ -816,7 +816,7 @@ impl ComponentType {
     }
 
     /// What it is called here: `"U16"`.
-    lib fn name(self) -> string = match self {
+    pkg fn name(self) -> string = match self {
         I8 => string::from("I8"),
         U8 => string::from("U8"),
         I16 => string::from("I16"),
@@ -827,7 +827,7 @@ impl ComponentType {
     }
 
     /// How many bytes one number takes.
-    lib fn size(self) -> usize = match self {
+    pkg fn size(self) -> usize = match self {
         I8 => 1,
         U8 => 1,
         I16 => 2,
@@ -840,7 +840,7 @@ impl ComponentType {
 
 impl AccessorKind {
     /// The kind the file's `type` (`"SCALAR"`, `"VEC3"`, `"MAT4"`, …) is.
-    lib fn from_name(name: &string) -> AccessorKind? {
+    pkg fn from_name(name: &string) -> AccessorKind? {
         if *name == "SCALAR" { return AccessorKind::Scalar }
         if *name == "VEC2" { return AccessorKind::Vector2 }
         if *name == "VEC3" { return AccessorKind::Vector3 }
@@ -852,7 +852,7 @@ impl AccessorKind {
     }
 
     /// How many columns an element has: 1 unless it's a matrix.
-    lib fn columns(self) -> usize = match self {
+    pkg fn columns(self) -> usize = match self {
         Matrix2 => 2,
         Matrix3 => 3,
         Matrix4 => 4,
@@ -860,7 +860,7 @@ impl AccessorKind {
     }
 
     /// How many numbers a column has: all of a vector's.
-    lib fn rows(self) -> usize = match self {
+    pkg fn rows(self) -> usize = match self {
         Scalar => 1,
         Vector2 => 2,
         Matrix2 => 2,
@@ -871,10 +871,10 @@ impl AccessorKind {
     }
 
     /// How many numbers an element has.
-    lib fn components(self) -> usize = self.columns() * self.rows()
+    pkg fn components(self) -> usize = self.columns() * self.rows()
 
     /// How it's written in a file, `"VEC3"`.
-    lib fn name(self) -> string = match self {
+    pkg fn name(self) -> string = match self {
         Scalar => string::from("SCALAR"),
         Vector2 => string::from("VEC2"),
         Vector3 => string::from("VEC3"),
@@ -887,7 +887,7 @@ impl AccessorKind {
 
 impl Wrap {
     /// The wrap the file's number is: 10497, 33071 or 33648.
-    lib fn from_value(value: u32) -> Wrap? = match value {
+    pkg fn from_value(value: u32) -> Wrap? = match value {
         10497 => Wrap::Repeat,
         33071 => Wrap::ClampToEdge,
         33648 => Wrap::MirroredRepeat,
@@ -895,7 +895,7 @@ impl Wrap {
     }
 
     /// The file's number for it.
-    lib fn value(self) -> u32 = match self {
+    pkg fn value(self) -> u32 = match self {
         Repeat => 10497,
         ClampToEdge => 33071,
         MirroredRepeat => 33648,
@@ -904,7 +904,7 @@ impl Wrap {
 
 impl Filter {
     /// The filter the file's number is: 9728, 9729 or 9984 to 9987.
-    lib fn from_value(value: u32) -> Filter? = match value {
+    pkg fn from_value(value: u32) -> Filter? = match value {
         9728 => Filter::Nearest,
         9729 => Filter::Linear,
         9984 => Filter::NearestMipmapNearest,
@@ -915,7 +915,7 @@ impl Filter {
     }
 
     /// The file's number for it.
-    lib fn value(self) -> u32 = match self {
+    pkg fn value(self) -> u32 = match self {
         Nearest => 9728,
         Linear => 9729,
         NearestMipmapNearest => 9984,
@@ -927,7 +927,7 @@ impl Filter {
 
 impl Primitive {
     /// Whether `Gltf::indices` gives triangles for it: a list, a strip or a fan.
-    lib fn is_triangles(&self) -> bool = match self.mode {
+    pkg fn is_triangles(&self) -> bool = match self.mode {
         Triangles => true,
         TriangleStrip => true,
         TriangleFan => true,
@@ -1009,17 +1009,17 @@ impl Gltf {
     /// (`file.slice(a..b) else []`), and offsets in an error count from its start. Chunks of
     /// a kind it doesn't know are skipped. A buffer or image of the file that names a file of its
     /// own can't be read from memory: `Gltf::load` does that.
-    lib fn from_glb(bytes: &[u8]) -> Gltf! = read_glb(bytes, none)
+    pkg fn from_glb(bytes: &[u8]) -> Gltf! = read_glb(bytes, none)
 
     /// The model in a `.gltf` file's JSON `bytes`. Its buffers and images have to be inside it
     /// (`data:` URIs); a file next to it needs `Gltf::load`.
-    lib fn from_gltf(bytes: &[u8]) -> Gltf! = read_gltf(bytes, none)
+    pkg fn from_gltf(bytes: &[u8]) -> Gltf! = read_gltf(bytes, none)
 
     /// The model in the file at `path`, a `.glb` or a `.gltf` (told by what's inside, not by its
     /// name). The files a `.gltf` names, `.bin` buffers and pictures, are read from its folder,
     /// and so are those of a `.glb` that names any; see the top of this file for which names are
     /// refused.
-    lib fn load(path: string) -> Gltf! {
+    pkg fn load(path: string) -> Gltf! {
         let folder = folder_of(&path)
         let text = io::File::read(path)?
         let bytes = text.bytes
@@ -1031,7 +1031,7 @@ impl Gltf {
     }
 
     /// Whether an extension, by name, is one a file can require and be read.
-    lib fn understands(name: &string) -> bool {
+    pkg fn understands(name: &string) -> bool {
         for known in SUPPORTED_EXTENSIONS {
             if known == *name { return true }
         }
@@ -2305,26 +2305,26 @@ struct Frame {
 
 impl Gltf {
     /// How many nodes the file has.
-    lib fn node_count(&self) -> usize = self.nodes.len
+    pkg fn node_count(&self) -> usize = self.nodes.len
 
     /// How many meshes the file has.
-    lib fn mesh_count(&self) -> usize = self.meshes.len
+    pkg fn mesh_count(&self) -> usize = self.meshes.len
 
     /// How many materials the file has.
-    lib fn material_count(&self) -> usize = self.materials.len
+    pkg fn material_count(&self) -> usize = self.materials.len
 
     /// How many images the file has.
-    lib fn image_count(&self) -> usize = self.images.len
+    pkg fn image_count(&self) -> usize = self.images.len
 
     /// How many textures the file has.
-    lib fn texture_count(&self) -> usize = self.textures.len
+    pkg fn texture_count(&self) -> usize = self.textures.len
 
     /// How many accessors the file has.
-    lib fn accessor_count(&self) -> usize = self.accessors.len
+    pkg fn accessor_count(&self) -> usize = self.accessors.len
 
     /// The scene to show: the file's own `scene` if it names one that's there, else the first,
     /// none if the file has no scenes.
-    lib fn default_scene(&self) -> usize? {
+    pkg fn default_scene(&self) -> usize? {
         let named = self.scene
         if named {
             if named < self.scenes.len { return named }
@@ -2334,13 +2334,13 @@ impl Gltf {
     }
 
     /// The bytes of buffer `index`, none if there isn't one: as long as the file says it is.
-    lib fn buffer(&self, index: usize) -> &[u8]? {
+    pkg fn buffer(&self, index: usize) -> &[u8]? {
         let data = self.buffers.get(index) else return none
         data.bytes
     }
 
     /// The bytes of buffer view `view`, checked to be inside its buffer.
-    lib fn view_bytes(&self, view: usize) -> &[u8]! {
+    pkg fn view_bytes(&self, view: usize) -> &[u8]! {
         let v = self.buffer_views.get(view) else fail "there is no bufferView {view} (the file has {self.buffer_views.len})"
         let data = self.buffers.get(v.buffer) else fail "bufferView {view} is in buffer {v.buffer}, which isn't there (the file has {self.buffers.len})"
         let end = add(v.byte_offset, v.byte_length) else fail "bufferView {view}: byteOffset {v.byte_offset} and byteLength {v.byte_length} are too large"
@@ -2354,7 +2354,7 @@ impl Gltf {
     /// view's `byteStride`, an accessor with no buffer view is zeros, and a sparse accessor has its
     /// elements replaced by its values. Fails, saying what's wrong, if anything it would read is
     /// outside its buffer view, or a sparse index outside the accessor.
-    lib fn accessor_numbers(&self, index: usize) -> List<f64>! {
+    pkg fn accessor_numbers(&self, index: usize) -> List<f64>! {
         let a = self.accessors.get(index) else fail "there is no accessor {index} (the file has {self.accessors.len})"
         let what = "accessor {index}"
         let kind = a.kind
@@ -2430,7 +2430,7 @@ impl Gltf {
     }
 
     /// How many vertices a primitive has: its POSITION accessor's count.
-    lib fn vertex_count(&self, primitive: &Primitive) -> usize! {
+    pkg fn vertex_count(&self, primitive: &Primitive) -> usize! {
         let at = primitive.attributes.position else fail "the primitive has no POSITION"
         let a = self.accessors.get(at) else fail "POSITION is accessor {at}, which isn't there (the file has {self.accessors.len})"
         a.count
@@ -2451,7 +2451,7 @@ impl Gltf {
 
     /// The vertices' places, from POSITION. Normalized or integer data (`KHR_mesh_quantization`)
     /// comes as the floats it stands for, and the node's transform is what scales it back.
-    lib fn positions(&self, primitive: &Primitive) -> List<Vec3>! {
+    pkg fn positions(&self, primitive: &Primitive) -> List<Vec3>! {
         let count = self.vertex_count(primitive)?
         let at = primitive.attributes.position else fail "the primitive has no POSITION"
         let n = self.attribute(at, AccessorKind::Vector3, &"POSITION", count)?
@@ -2463,7 +2463,7 @@ impl Gltf {
     }
 
     /// The vertices' normals, from NORMAL: empty if the primitive has none.
-    lib fn normals(&self, primitive: &Primitive) -> List<Vec3>! {
+    pkg fn normals(&self, primitive: &Primitive) -> List<Vec3>! {
         let mut out: List<Vec3> = List::empty()
         let at = primitive.attributes.normal else return out
         let count = self.vertex_count(primitive)?
@@ -2476,7 +2476,7 @@ impl Gltf {
 
     /// The vertices' tangents, from TANGENT: x, y and z, and w, the sign of the bitangent. Empty
     /// if the primitive has none.
-    lib fn tangents(&self, primitive: &Primitive) -> List<Vec4>! {
+    pkg fn tangents(&self, primitive: &Primitive) -> List<Vec4>! {
         let mut out: List<Vec4> = List::empty()
         let at = primitive.attributes.tangent else return out
         let count = self.vertex_count(primitive)?
@@ -2490,7 +2490,7 @@ impl Gltf {
     /// The vertices' texture coordinates of set `set`, from TEXCOORD_0 or TEXCOORD_1 (the only two
     /// read): empty if the primitive has none. As the file has them: the origin is the picture's
     /// top left corner, the first row of `Image::bytes`.
-    lib fn uvs(&self, primitive: &Primitive, set: usize) -> List<Vec2>! {
+    pkg fn uvs(&self, primitive: &Primitive, set: usize) -> List<Vec2>! {
         let mut out: List<Vec2> = List::empty()
         let found = match set {
             0 => primitive.attributes.texcoord_0,
@@ -2509,7 +2509,7 @@ impl Gltf {
 
     /// The vertices' colours, red, green, blue and alpha, from COLOR_0 (a vector of 3 has alpha 1):
     /// empty if the primitive has none. Normalized bytes and shorts come as 0 to 1.
-    lib fn colors(&self, primitive: &Primitive) -> List<Vec4>! {
+    pkg fn colors(&self, primitive: &Primitive) -> List<Vec4>! {
         let mut out: List<Vec4> = List::empty()
         let at = primitive.attributes.color_0 else return out
         let count = self.vertex_count(primitive)?
@@ -2531,7 +2531,7 @@ impl Gltf {
 
     /// The joints that hold each vertex, from JOINTS_0: four places in the skin's `joints` for each vertex, which `weights` says how much of each holds
     /// it. Empty if the primitive has none. The numbers have to be whole, bytes or shorts, as the specification says, and are read as they are.
-    lib fn joints(&self, primitive: &Primitive) -> List<[u32; 4]>! {
+    pkg fn joints(&self, primitive: &Primitive) -> List<[u32; 4]>! {
         let mut out: List<[u32; 4]> = List::empty()
         let at = primitive.attributes.joints_0 else return out
         let count = self.vertex_count(primitive)?
@@ -2549,7 +2549,7 @@ impl Gltf {
 
     /// How much of each of those four joints holds each vertex, from WEIGHTS_0: floats, or bytes and shorts that are normalized, as the specification has it.
     /// Empty if the primitive has none. They are as the file has them: they should add up to 1.
-    lib fn weights(&self, primitive: &Primitive) -> List<Vec4>! {
+    pkg fn weights(&self, primitive: &Primitive) -> List<Vec4>! {
         let mut out: List<Vec4> = List::empty()
         let at = primitive.attributes.weights_0 else return out
         let count = self.vertex_count(primitive)?
@@ -2563,7 +2563,7 @@ impl Gltf {
 
     /// What takes a vertex from where the mesh is built to the space of each of a skin's joints, a matrix for each: the file's inverse bind matrices, or
     /// the identity for each if it has none.
-    lib fn inverse_bind_matrices(&self, skin: &Skin) -> List<Mat4>! {
+    pkg fn inverse_bind_matrices(&self, skin: &Skin) -> List<Mat4>! {
         let mut out: List<Mat4> = List::with_capacity(skin.joints.len)
         let at = skin.inverse_bind_matrices else {
             for _ in 0..skin.joints.len { out.push(Mat4::identity()) }
@@ -2586,7 +2586,7 @@ impl Gltf {
     }
 
     /// The times a sampler has values for, in seconds. Fails if they aren't a `SCALAR` or don't increase.
-    lib fn animation_times(&self, sampler: &AnimationSampler) -> List<f32>! {
+    pkg fn animation_times(&self, sampler: &AnimationSampler) -> List<f32>! {
         let a = self.accessors.get(sampler.input) else fail "a sampler's input is accessor {sampler.input}, which isn't there (the file has {self.accessors.len})"
         if a.kind != AccessorKind::Scalar { fail "accessor {sampler.input} (a sampler's input) is {a.kind.name()}, not SCALAR" }
         let n = self.accessor_numbers(sampler.input)?
@@ -2603,7 +2603,7 @@ impl Gltf {
 
     /// The values a sampler has, one after another: three numbers for a translation or scale and four for a rotation (x, y, z, w), for each time, or for a
     /// `CubicSpline` sampler three of each, the in tangent, the value and the out tangent. Fails if there aren't as many as the times say.
-    lib fn animation_values(&self, sampler: &AnimationSampler, path: ChannelPath) -> List<f32>! {
+    pkg fn animation_values(&self, sampler: &AnimationSampler, path: ChannelPath) -> List<f32>! {
         let a = self.accessors.get(sampler.output) else fail "a sampler's output is accessor {sampler.output}, which isn't there (the file has {self.accessors.len})"
         let want = match path {
             ChannelPath::Rotation => AccessorKind::Vector4,
@@ -2627,7 +2627,7 @@ impl Gltf {
     /// turned into the list of its triangles (a strip's every other triangle turned over to keep
     /// its winding). Fails for points and lines, for an index that isn't a vertex, and for a
     /// count that isn't a whole number of triangles.
-    lib fn indices(&self, primitive: &Primitive) -> List<u32>! {
+    pkg fn indices(&self, primitive: &Primitive) -> List<u32>! {
         if !primitive.is_triangles() {
             fail "the primitive's mode is {primitive.mode.name()}, and only triangles are read"
         }
@@ -2679,7 +2679,7 @@ impl Gltf {
 
     /// How many triangles a primitive has, from the counts of its accessors alone (nothing is
     /// read); 0 if it isn't made of triangles or an accessor isn't there.
-    lib fn triangle_count(&self, primitive: &Primitive) -> usize {
+    pkg fn triangle_count(&self, primitive: &Primitive) -> usize {
         if !primitive.is_triangles() { return 0 }
         let mut n: usize = 0
         let given = primitive.indices
@@ -2699,7 +2699,7 @@ impl Gltf {
 
     /// The picture of image `index`, decoded to 8-bit RGBA: from its buffer view, its `data:`
     /// URI, or the file it names beside the model.
-    lib fn image(&self, index: usize) -> image::Image! {
+    pkg fn image(&self, index: usize) -> image::Image! {
         let source = self.images.get(index) else fail "there is no image {index} (the file has {self.images.len})"
         let what = "image {index}"
         let view = source.buffer_view
@@ -2722,7 +2722,7 @@ impl Gltf {
     /// `local` matrices and its own, outermost on the left. Fails for a scene or a node that isn't
     /// there, a mesh that isn't there, a node that is its own ancestor, a node with two parents
     /// (the tree would be walked twice), and a tree deeper than 1000.
-    lib fn instances(&self, scene: usize) -> List<Instance>! {
+    pkg fn instances(&self, scene: usize) -> List<Instance>! {
         let walked = self.walk(scene)?
         let mut out: List<Instance> = List::empty()
         for placed in &walked {
@@ -2740,7 +2740,7 @@ impl Gltf {
 
     /// The triangles of every mesh shown in scene `scene`, in the world: the points of all of them, each put through its node's world matrix, and the corners of the triangles by number, three to a triangle, into the points. For what
     /// has to be solid, as a physics world's level is. A primitive that isn't triangles is left out; fails as `instances` does, and for a primitive whose points or indices can't be read.
-    lib fn triangles(&self, scene: usize) -> (List<Vec3>, List<u32>)! {
+    pkg fn triangles(&self, scene: usize) -> (List<Vec3>, List<u32>)! {
         let placed = self.instances(scene)?
         let mut points: List<Vec3> = List::empty()
         let mut corners: List<u32> = List::empty()
@@ -2764,7 +2764,7 @@ impl Gltf {
     /// Every light shown in scene `scene`, with where it is, exactly as `instances` does it for the
     /// meshes: the same nodes in the same order with the same world matrices (a node can have both
     /// a mesh and a light). Fails as `instances` does, and for a light that isn't there.
-    lib fn light_instances(&self, scene: usize) -> List<LightInstance>! {
+    pkg fn light_instances(&self, scene: usize) -> List<LightInstance>! {
         let walked = self.walk(scene)?
         let mut out: List<LightInstance> = List::empty()
         for placed in &walked {

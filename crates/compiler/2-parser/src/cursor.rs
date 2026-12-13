@@ -244,7 +244,7 @@ impl Parser<'_> {
             match token.kind {
                 TokenKind::Whitespace if token.text.matches('\n').count() <= 1 => continue,
                 // `/// …` above `pub fn`: the comment is the item's.
-                TokenKind::Pub | TokenKind::Mod | TokenKind::Lib => continue,
+                TokenKind::Pub | TokenKind::Mod | TokenKind::Pkg => continue,
                 TokenKind::Comment
                     if token.text.starts_with("///") && !token.text.starts_with("////") =>
                 {
@@ -273,8 +273,8 @@ impl Parser<'_> {
             Visibility::Public
         } else if self.eat(TokenKind::Mod) {
             Visibility::Module
-        } else if self.eat(TokenKind::Lib) {
-            Visibility::Library
+        } else if self.eat(TokenKind::Pkg) {
+            Visibility::Package
         } else {
             Visibility::Private
         }

@@ -1,0 +1,6 @@
+// expect: exit 7
+
+/// `pkg` items are seen by every module of their package: `shelf`'s root calls what `shelf::inner` keeps to the package.
+use shelf
+
+fn main() -> i32 = shelf::total()

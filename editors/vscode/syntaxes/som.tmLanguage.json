@@ -63,7 +63,7 @@
         },
         {
           "name": "keyword.other.som",
-          "match": "\\b(fn|prop|extern|struct|enum|impl|trait|type|distinct|let|mut|self|pub|mod)\\b"
+          "match": "\\b(fn|prop|extern|struct|enum|impl|trait|type|distinct|let|mut|self|pub|mod|pkg)\\b"
         },
         {
           "comment": "Keywords only before a name on the same line: `any Shape`, `out total`; `numbers.any(…)` is a method",

@@ -216,7 +216,7 @@ impl Parser<'_> {
             TokenKind::Fn
                 | TokenKind::Pub
                 | TokenKind::Mod
-                | TokenKind::Lib
+                | TokenKind::Pkg
                 | TokenKind::Struct
                 | TokenKind::Enum
                 | TokenKind::Trait

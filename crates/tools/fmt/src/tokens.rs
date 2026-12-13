@@ -264,7 +264,7 @@ fn keyword(kind: TokenKind) -> bool {
     use TokenKind::*;
     matches!(
         kind,
-        Fn | Prop | Extern | Struct | Impl | Pub | Mod | Lib | Enum | Trait | Type | Match | Let
+        Fn | Prop | Extern | Struct | Impl | Pub | Mod | Pkg | Enum | Trait | Type | Match | Let
             | If | Else | Mut | Out | Use | And | As | Or | Loop | While | Break | Continue
             | Return | Fail | Any | Distinct | For | In
     )

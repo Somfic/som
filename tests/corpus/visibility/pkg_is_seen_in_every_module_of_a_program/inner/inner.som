@@ -1,0 +1,2 @@
+/// `pkg`: every module of this program sees it.
+pkg fn four() -> i32 { 4 }

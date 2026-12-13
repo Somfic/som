@@ -1,6 +1,0 @@
-// expect: exit 7
-
-/// `lib` items are seen by every module of their library: `shelf`'s root calls what `shelf::inner` keeps to the library.
-use shelf
-
-fn main() -> i32 = shelf::total()

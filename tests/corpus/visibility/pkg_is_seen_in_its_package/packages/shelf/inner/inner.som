@@ -1,0 +1,2 @@
+/// `pkg`: every module of this package sees it, and nothing outside it.
+pkg fn four() -> i32 { 4 }

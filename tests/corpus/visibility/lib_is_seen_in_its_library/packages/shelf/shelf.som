@@ -1,4 +1,0 @@
-use shelf::inner
-
-/// `inner::four` is `lib`: another module of this library sees it.
-pub fn total() -> i32 = inner::four() + 3

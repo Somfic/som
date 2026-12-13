@@ -91,7 +91,7 @@ impl Checker<'_> {
             let seen = (s.fields.iter())
                 .map(|f| match f.visibility {
                     som_ast::Visibility::Public => impls::Seen::Everywhere,
-                    som_ast::Visibility::Library => {
+                    som_ast::Visibility::Package => {
                         impls::Seen::InLibrary(self.ast.modules[module].unit.to_string())
                     }
                     som_ast::Visibility::Module => impls::Seen::InModule(module),

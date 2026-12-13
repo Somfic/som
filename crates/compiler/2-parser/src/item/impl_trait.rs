@@ -314,7 +314,7 @@ impl Parser<'_> {
                 || self.at(TokenKind::Prop)
                 || self.at(TokenKind::Pub)
                 || self.at(TokenKind::Mod)
-                || self.at(TokenKind::Lib)
+                || self.at(TokenKind::Pkg)
             {
                 match self.parse_trait_method(&name, &generics) {
                     Some(id) => methods.push(id),
@@ -364,7 +364,7 @@ impl Parser<'_> {
         // `pub fn next`: called on values too. A trait's methods are as visible as the trait,
         // so `mod` and `lib` mean nothing here.
         let on_values = self.eat(TokenKind::Pub);
-        if self.at(TokenKind::Mod) || self.at(TokenKind::Lib) {
+        if self.at(TokenKind::Mod) || self.at(TokenKind::Pkg) {
             self.error(
                 self.current_span(),
                 msg![code(self.peek().to_string()), " on a trait's method"],

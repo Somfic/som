@@ -52,7 +52,7 @@ pub enum Visibility {
     #[default]
     Private,
     Module,
-    Library,
+    Package,
     Public,
 }
 

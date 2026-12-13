@@ -1,4 +1,4 @@
 Package {
-    name: "lib_is_seen_in_its_library"
+    name: "pkg_is_not_seen_outside_its_package"
     uses: [local("packages/shelf")]
 }

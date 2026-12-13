@@ -1,0 +1,6 @@
+// expect: error NotVisible
+
+/// `shelf` passes `inner` on, but `inner::four` is `pkg`: a program that uses the package doesn't see it.
+use shelf
+
+fn main() -> i32 = shelf::inner::four()

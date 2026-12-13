@@ -28,7 +28,7 @@ pub(crate) const ITEM_START: &[TokenKind] = &[
     TokenKind::Type,
     TokenKind::Pub,
     TokenKind::Mod,
-    TokenKind::Lib,
+    TokenKind::Pkg,
     TokenKind::Extern,
     TokenKind::Use,
     TokenKind::Builtin,
@@ -979,7 +979,7 @@ fn field_seen(ast: &Ast, r: &Reflected, s: Id<Struct>, i: usize) -> bool {
     let field = &ast.structs[s].fields[i];
     match field.visibility {
         som_ast::Visibility::Public => true,
-        som_ast::Visibility::Library => {
+        som_ast::Visibility::Package => {
             let own = (ast.modules.iter()).find(|m| {
                 m.items
                     .iter()

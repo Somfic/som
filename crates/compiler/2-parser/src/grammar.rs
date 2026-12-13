@@ -190,7 +190,7 @@ pub(crate) const ITEM_KEYWORDS: &[TokenKind] = &[
     TokenKind::Type,
 ];
 
-pub(crate) const VISIBILITY: &[TokenKind] = &[TokenKind::Pub, TokenKind::Mod, TokenKind::Lib];
+pub(crate) const VISIBILITY: &[TokenKind] = &[TokenKind::Pub, TokenKind::Mod, TokenKind::Pkg];
 
 /// Tokens a statement starts with, before which a missing `;` makes sense.
 pub(crate) const STATEMENT_START: &[TokenKind] = &[
@@ -278,7 +278,7 @@ pub(crate) fn can_start_item(kind: TokenKind) -> bool {
             | TokenKind::OpenBracket
             | TokenKind::Pub
             | TokenKind::Mod
-            | TokenKind::Lib
+            | TokenKind::Pkg
             // Values that start with a keyword, a built-in or a `.`: `if c { 1 } else { 2 }`, `@name(f)`,
             // `'a'`, `.len`, `..end`, `out x`.
             | TokenKind::If

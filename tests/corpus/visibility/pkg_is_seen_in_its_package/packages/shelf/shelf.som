@@ -1,0 +1,4 @@
+use shelf::inner
+
+/// `inner::four` is `pkg`: another module of this package sees it.
+pub fn total() -> i32 = inner::four() + 3

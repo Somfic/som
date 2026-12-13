@@ -1,2 +1,0 @@
-/// `lib`: every module of this library sees it, and nothing outside it.
-lib fn four() -> i32 { 4 }

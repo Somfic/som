@@ -32,58 +32,58 @@ use som::io
 @const FOOTER_MOST: usize = 4096
 
 /// A point of the skeleton: where it is in the model as built, and the bone it hangs from.
-lib struct Bone {
-    lib name: string,
+pkg struct Bone {
+    pkg name: string,
     /// Its parent's place among the bones, -1 for one that hangs from nothing.
-    lib parent: i32,
-    lib position: Vec3,
+    pkg parent: i32,
+    pkg position: Vec3,
 }
 
 /// A picture a mesh is drawn with: its file, as named (only the name: a folder in front is
 /// taken off), and the UV layer it is laid by. Which slot it fills (colour, light map, normal
 /// map, …) is said by the mesh's name and the texture's place, as XNALara's render groups have it.
-lib struct Texture {
-    lib file: string,
-    lib uv_layer: u32,
+pkg struct Texture {
+    pkg file: string,
+    pkg uv_layer: u32,
 }
 
 /// A mesh: its own vertices, and three of them for each triangle.
-lib struct Mesh {
+pkg struct Mesh {
     /// Its name, which in XNALara starts with its render group (`"1_hair"`) and says how it
     /// is drawn.
-    lib name: string,
-    lib textures: List<Texture>,
-    lib positions: List<Vec3>,
-    lib normals: List<Vec3>,
+    pkg name: string,
+    pkg textures: List<Texture>,
+    pkg positions: List<Vec3>,
+    pkg normals: List<Vec3>,
     /// Each vertex's colour, from 0 to 1.
-    lib colours: List<Vec4>,
+    pkg colours: List<Vec4>,
     /// Each UV layer's texture coordinates, one for each vertex.
-    lib uvs: List<List<Vec2>>,
+    pkg uvs: List<List<Vec2>>,
     /// Each vertex's four bones, by their place among the model's bones, and how much each
     /// moves it. Empty if the model has no bones.
-    lib joints: List<[u32; 4]>,
-    lib weights: List<Vec4>,
-    lib indices: List<u32>,
+    pkg joints: List<[u32; 4]>,
+    pkg weights: List<Vec4>,
+    pkg indices: List<u32>,
 }
 
 /// A model: its bones and its meshes.
-lib struct Xps {
+pkg struct Xps {
     /// The version the header says, `(0, 0)` for a `.mesh` without one.
-    lib version: (u32, u32),
-    lib bones: List<Bone>,
-    lib meshes: List<Mesh>,
+    pkg version: (u32, u32),
+    pkg bones: List<Bone>,
+    pkg meshes: List<Mesh>,
 }
 
 impl Xps {
     /// The model in the file at `path`.
-    lib fn load(path: string) -> Xps! {
+    pkg fn load(path: string) -> Xps! {
         let text = io::File::read(path)?
         Xps::parse(text.bytes)
     }
 
     /// The model in a file's `bytes`: a `.xps`, told by its header, or a `.mesh` without one.
     /// Bytes after the last mesh are an error, for they mean it was read wrongly.
-    lib fn parse(bytes: &[u8]) -> Xps! {
+    pkg fn parse(bytes: &[u8]) -> Xps! {
         let mut at: usize = 0
         let mut version = (0, 0)
         let headed = (u32_at(bytes, 0) else 0) == MAGIC
@@ -134,7 +134,7 @@ impl Xps {
     /// The bones as a skeleton, each joint called by its bone's name and placed where it is in
     /// the model as built, without a turn. The joints are in the order the file has the bones, but
     /// that a bone listed before its parent follows it (`parse` has put them so).
-    lib fn skeleton(&self) -> anim::Skeleton! {
+    pkg fn skeleton(&self) -> anim::Skeleton! {
         let mut names: List<string> = List::with_capacity(self.bones.len)
         let mut parents: List<i32> = List::with_capacity(self.bones.len)
         let mut bind: List<Transform> = List::with_capacity(self.bones.len)
@@ -158,7 +158,7 @@ impl Xps {
     }
 
     /// How many triangles all its meshes have.
-    lib prop triangles: usize {
+    pkg prop triangles: usize {
         let mut count: usize = 0
         for mesh in &.meshes { count += mesh.indices.len / 3 }
         count
@@ -409,7 +409,7 @@ fn text_at(bytes: &[u8], at: &mut usize) -> string! {
 
 /// What a mesh's picture is for, by its place among the mesh's textures, as its render group says (`slots_of`).
 @Copy @Eq
-lib enum Slot {
+pkg enum Slot {
     /// Its colour, and in a group drawn with alpha, its alpha.
     Colour,
     /// Light baked in: where it's shaded by what's around it.
@@ -430,7 +430,7 @@ lib enum Slot {
 }
 
 /// The render group the XNALara mesh called `name` is in: the number its name starts with (`"25_hair"`), none if it doesn't start with one or with one XNALara hasn't.
-lib fn group_of(name: &string) -> u32? {
+pkg fn group_of(name: &string) -> u32? {
     let mut group: u32 = 0
     let mut digits = 0
     for i in 0..name.len {
@@ -445,7 +445,7 @@ lib fn group_of(name: &string) -> u32? {
 }
 
 /// What each of the textures of the XNALara mesh called `name` is for, in their order, as its render group has them (`xps_material.py` of the XPS Blender add-on). A mesh in no group has its colour only.
-lib fn slots_of(name: &string) -> List<Slot> {
+pkg fn slots_of(name: &string) -> List<Slot> {
     let mut out: List<Slot> = List::empty()
     let group = group_of(name) else {
         out.push(Slot::Colour)
@@ -541,13 +541,13 @@ lib fn slots_of(name: &string) -> List<Slot> {
 }
 
 /// Whether the XNALara mesh called `name` is lit: not in a group drawn as its colour is, whatever light falls on it (10, 13, 14, 15, 21).
-lib fn shaded(name: &string) -> bool {
+pkg fn shaded(name: &string) -> bool {
     let group = group_of(name) else return true
     !(group == 10 || group == 13 || group == 14 || group == 15 || group == 21)
 }
 
 /// Whether the XNALara mesh called `name` shines: not in a group drawn matte (3, 5, 7, 9, 10, 13, 16 to 19, 21).
-lib fn shines(name: &string) -> bool {
+pkg fn shines(name: &string) -> bool {
     let group = group_of(name) else return false
     for matte in MATTE_GROUPS { if group == matte { return false } }
     true
@@ -561,7 +561,7 @@ lib fn shines(name: &string) -> bool {
 
 /// Whether the XNALara mesh called `name` is drawn with its colour's alpha, as its render group (`group_of`) says. XNALara's
 /// groups, as the XPS Blender add-on has them (`xps_material.py`): 6 to 9, 12, 15, 18 to 21, and from 23 on each odd one up to 33, then 37, 39, 41 and 43.
-lib fn drawn_with_alpha(name: &string) -> bool {
+pkg fn drawn_with_alpha(name: &string) -> bool {
     let group = group_of(name) else return false
     for alpha in XPS_ALPHA_GROUPS { if group == alpha { return true } }
     false

@@ -120,7 +120,7 @@ impl Parser<'_> {
                 " can't be ",
                 code("pub"),
                 ", ",
-                code("lib"),
+                code("pkg"),
                 " or ",
                 code("mod")
             ],
