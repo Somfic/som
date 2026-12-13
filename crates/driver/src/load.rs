@@ -750,8 +750,8 @@ impl Loader {
         match crate::package::dependencies(folder, &self.root, &options) {
             Ok(found) => {
                 let declared = self.declared.entry(unit.to_string()).or_default();
-                for (name, place) in found {
-                    declared.entry(name).or_insert(place);
+                for found in found {
+                    declared.entry(found.name).or_insert(found.folder);
                 }
             }
             Err(errors) => self.errors.extend(errors.into_iter().map(|e| match e {

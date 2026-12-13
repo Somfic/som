@@ -117,15 +117,19 @@ fn unescaped(text: &str) -> String {
     out
 }
 
-/// The packages the `@package.som` in `folder` says it uses, each by its name and folder: a
-/// `local` one where it says, a `git` one where it's fetched to. Empty if there's no
-/// `@package.som`. A package's name is the one its own `@package.som` gives, or its folder's.
-/// A git one is at the commit the `@package.lock` in `root`, the program's folder, says.
-pub(crate) fn dependencies(
-    folder: &Path,
-    root: &Path,
-    options: &Options,
-) -> Result<Vec<(String, PathBuf)>, Vec<Error>> {
+/// A package a `@package.som` uses, found.
+pub(crate) struct Found {
+    /// The one its own `@package.som` gives, or its folder's.
+    pub name: String,
+    pub folder: PathBuf,
+    /// The repository (`host/owner/repo`) and tag, branch or commit a git one is from.
+    pub git: Option<(String, String)>,
+}
+
+/// The packages the `@package.som` in `folder` says it uses: a `local` one where it says, a
+/// `git` one where it's fetched to, at the commit the `@package.lock` in `root`, the
+/// program's folder, says. Empty if there's no `@package.som`.
+pub(crate) fn dependencies(folder: &Path, root: &Path, options: &Options) -> Result<Vec<Found>, Vec<Error>> {
     let Some(file) = package_file(folder) else {
         return Ok(Vec::new());
     };
@@ -133,6 +137,7 @@ pub(crate) fn dependencies(
     let mut found = Vec::new();
     let mut errors = Vec::new();
     for used in &package.uses {
+        let mut git = None;
         let place = match used {
             Dependency::Local(path) => {
                 let place = crate::load::tidy(&folder.join(path));
@@ -141,7 +146,10 @@ pub(crate) fn dependencies(
                     false => Err(format!("`local(\"{}\")`: there's no folder there", path.display())),
                 }
             }
-            Dependency::Git { url, at } => fetch(url, at, root),
+            Dependency::Git { url, at } => fetch(url, at, root).map(|(place, repo)| {
+                git = Some((repo, at.clone()));
+                place
+            }),
         };
         let place = match place {
             Ok(place) => place,
@@ -160,7 +168,11 @@ pub(crate) fn dependencies(
             },
             None => place.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned()),
         };
-        found.push((name, place));
+        found.push(Found {
+            name,
+            folder: place,
+            git,
+        });
     }
     match errors.is_empty() {
         true => Ok(found),
@@ -197,7 +209,7 @@ fn cached(file: &Path, options: &Options) -> Result<Package, Vec<Error>> {
 /// on. Each commit is cloned into the cache once, and used as it is after. `url` is
 /// `host/owner/repo`, then the folder in it, if the package is one of several there:
 /// `github.com/Somfic/som-libs/json`.
-fn fetch(url: &str, at: &str, root: &Path) -> Result<PathBuf, String> {
+fn fetch(url: &str, at: &str, root: &Path) -> Result<(PathBuf, String), String> {
     let bare = url.split_once("://").map_or(url, |(_, rest)| rest).trim_end_matches('/');
     let parts: Vec<&str> = bare.split('/').filter(|p| !p.is_empty()).collect();
     if parts.len() < 3 || at.is_empty() {
@@ -218,16 +230,21 @@ fn fetch(url: &str, at: &str, root: &Path) -> Result<PathBuf, String> {
             commit
         }
     };
-    let clean = |s: &str| s.replace(|c: char| !c.is_alphanumeric() && c != '-' && c != '.', "_");
-    let checkout = git_cache().join(repo.split('/').map(clean).collect::<Vec<_>>().join("/")).join(&commit);
+    let checkout = checkout_of(&repo, &commit);
     if !checkout.is_dir() {
         clone(&remote, &commit, &checkout)?;
     }
     let place = inside.iter().fold(checkout, |p, s| p.join(s));
     match place.is_dir() {
-        true => Ok(place),
+        true => Ok((place, repo)),
         false => Err(format!("`git(\"{url}\", \"{at}\")`: there's no folder `{}` in it", inside.join("/"))),
     }
+}
+
+/// Where `commit` of `repo` is fetched to.
+fn checkout_of(repo: &str, commit: &str) -> PathBuf {
+    let clean = |s: &str| s.replace(|c: char| !c.is_alphanumeric() && c != '-' && c != '.', "_");
+    git_cache().join(repo.split('/').map(clean).collect::<Vec<_>>().join("/")).join(commit)
 }
 
 /// Where fetched repositories are kept: `$SOM_CACHE/git`, or `~/.cache/som/git`.
@@ -338,7 +355,7 @@ pub fn read_lock(root: &Path) -> Vec<Locked> {
 /// `locked` as `@package.lock` is written: a line for each repository and tag or branch, in
 /// order, after one saying what it is.
 fn written_lock(locked: &[Locked]) -> String {
-    let mut text = String::from("# the commit each git package is fetched at: `som update` fetches them anew\n");
+    let mut text = String::from("# the commit each git package is fetched at: `som package update` fetches them anew\n");
     for l in locked {
         text.push_str(&format!("{} {} {}\n", escaped(&l.repo), escaped(&l.at), escaped(&l.commit)));
     }
@@ -380,7 +397,7 @@ fn escaped(text: &str) -> String {
     text.replace('\\', "\\\\").replace('\n', "\\n").replace(' ', "\\s")
 }
 
-/// A repository whose commit `som update` changed: `from` none if it's new, `to` none if
+/// A repository whose commit `som package update` changed: `from` none if it's new, `to` none if
 /// nothing uses it any more.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Updated {
@@ -391,12 +408,27 @@ pub struct Updated {
 }
 
 /// Fetches the git packages the program at `path` uses anew: each at the commit its tag or
-/// branch is at now, said in its `@package.lock`, which then says nothing of the ones it
-/// doesn't use. If one can't be fetched, the lock is left as it was.
-pub fn update(path: &Path, toolchain: &crate::Toolchain) -> Result<Vec<Updated>, Vec<Error>> {
+/// branch is at now, said in its `@package.lock`. With `names`, only those packages (and
+/// any other from the same repository and tag or branch); without, every one, and the lock
+/// then says nothing of the ones nothing uses. If one can't be fetched, the lock is left as
+/// it was.
+pub fn update(path: &Path, toolchain: &crate::Toolchain, names: &[String]) -> Result<Vec<Updated>, Vec<Error>> {
     let root = load::program_folder(path);
     let before = read_lock(&root);
+    let kept = match names.is_empty() {
+        true => Vec::new(),
+        false => {
+            let asked = updated_by_name(&root, toolchain, names)?;
+            (before.iter())
+                .filter(|l| !asked.iter().any(|(repo, at)| *repo == l.repo && *at == l.at))
+                .cloned()
+                .collect()
+        }
+    };
     let _ = std::fs::remove_file(root.join(som_lang::LOCK_FILE));
+    if !kept.is_empty() {
+        write_lock(&root, &kept).map_err(|message| vec![bad(&root, message)])?;
+    }
     let (_, errors) = load::load(path, toolchain);
     let failed: Vec<Error> = (errors.into_iter())
         .filter(|e| matches!(e, crate::LoadError::BadDependency { .. } | crate::LoadError::Package(_)))
@@ -425,4 +457,71 @@ pub fn update(path: &Path, toolchain: &crate::Toolchain) -> Result<Vec<Updated>,
             to,
         });
     Ok(changed.collect())
+}
+
+/// The repositories and tags or branches the packages `names` are from: each one the
+/// program in `root` uses, or its packages do.
+fn updated_by_name(root: &Path, toolchain: &crate::Toolchain, names: &[String]) -> Result<Vec<(String, String)>, Vec<Error>> {
+    let options = Options {
+        toolchain: toolchain.clone(),
+        ..Default::default()
+    };
+    let mut used: Vec<Found> = Vec::new();
+    let mut folders = vec![root.to_path_buf()];
+    while let Some(folder) = folders.pop() {
+        for found in dependencies(&folder, root, &options)? {
+            if !used.iter().any(|u| u.folder == found.folder) {
+                folders.push(found.folder.clone());
+                used.push(found);
+            }
+        }
+    }
+    let mut asked = Vec::new();
+    let mut errors = Vec::new();
+    for name in names {
+        let named: Vec<&Found> = used.iter().filter(|u| u.name == *name).collect();
+        let message = match named.is_empty() {
+            true => {
+                let mut all: Vec<&str> = used.iter().map(|u| u.name.as_str()).collect();
+                all.sort();
+                all.dedup();
+                match all.is_empty() {
+                    true => format!("there's no package `{name}`: it uses none"),
+                    false => format!("there's no package `{name}`: it uses {}", all.join(", ")),
+                }
+            }
+            false if named.iter().all(|u| u.git.is_none()) => {
+                format!("`{name}` is a local package: it's used as its folder is, and there's nothing to fetch")
+            }
+            false => {
+                asked.extend(named.iter().filter_map(|u| u.git.clone()));
+                continue;
+            }
+        };
+        errors.push(bad(root, message));
+    }
+    match errors.is_empty() {
+        true => Ok(asked),
+        false => Err(errors),
+    }
+}
+
+/// That the program in `root`'s `@package.som` uses a package that can't be found, and why.
+fn bad(root: &Path, message: String) -> Error {
+    Error::Load(crate::LoadError::BadDependency {
+        file: root.join(som_lang::PACKAGE_FILE),
+        message,
+    })
+}
+
+/// Where a git package the program in `root` uses is: the commit its `@package.lock` says
+/// (or `at`, a commit written whole), and whether that's been fetched. None if it says
+/// none, or `url` isn't a repository.
+pub fn pinned(url: &str, at: &str, root: &Path) -> Option<(String, bool)> {
+    let bare = url.split_once("://").map_or(url, |(_, rest)| rest).trim_end_matches('/');
+    let parts: Vec<&str> = bare.split('/').filter(|p| !p.is_empty()).collect();
+    let repo = parts.get(..3)?.join("/");
+    let commit = locked(root, &repo, at).or_else(|| is_commit(at).then(|| at.to_ascii_lowercase()))?;
+    let fetched = checkout_of(&repo, &commit).is_dir();
+    Some((commit, fetched))
 }

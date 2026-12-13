@@ -20,7 +20,7 @@ pub const PACKAGE_FN: &str = "@package";
 /// to read.
 pub const PACKAGE_TEXT_FN: &str = "@package text";
 /// Next to a program's `@package.som`: the commit each git repository its packages come
-/// from was fetched at, so it's the same each time, until `som update`.
+/// from was fetched at, so it's the same each time, until `som package update`.
 pub const LOCK_FILE: &str = "@package.lock";
 /// Next to a program's `main.som`: what building it makes, executables and all.
 pub const BUILD_DIR: &str = ".build";

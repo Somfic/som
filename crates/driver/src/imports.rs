@@ -24,7 +24,7 @@ pub fn importable(root: &Path, options: &Options) -> Importable {
     let packages = crate::package::dependencies(root, root, options).unwrap_or_default();
     Importable {
         modules: (stdlib::modules().into_iter())
-            .chain(packages.into_iter().map(|(name, _)| name))
+            .chain(packages.into_iter().map(|found| found.name))
             .collect(),
         libraries: headers::importable_libraries(root, &options.toolchain),
     }

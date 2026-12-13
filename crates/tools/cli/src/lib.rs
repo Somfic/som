@@ -99,22 +99,16 @@ enum Command {
         command: Option<ApiCommand>,
     },
     /// Prints what the package's `@package.som` says it is: its name, what it's about, and
-    /// the packages it uses
+    /// the packages it uses, a git one with the commit `@package.lock` says. `update` fetches
+    /// them anew
+    #[command(args_conflicts_with_subcommands = true)]
     Package {
         /// The package's folder
-        #[arg(default_value = ".")]
-        path: PathBuf,
+        path: Option<PathBuf>,
         #[command(flatten)]
         args: CheckArgs,
-    },
-    /// Fetches the git packages the program uses anew, at the commit each tag or branch is at
-    /// now, and says so in its `@package.lock`
-    Update {
-        /// The program: a .som file, or a directory of them
-        #[arg(default_value = ".")]
-        path: PathBuf,
-        #[command(flatten)]
-        args: CheckArgs,
+        #[command(subcommand)]
+        command: Option<PackageCommand>,
     },
     /// Versions and changelogs, worked out from what changed in what a program lets others use
     /// since `som api save` saved it
@@ -235,6 +229,21 @@ enum ApiCommand {
         api: ApiArgs,
         #[command(flatten)]
         base: BaseArg,
+    },
+}
+
+#[derive(Subcommand)]
+enum PackageCommand {
+    /// Fetch the git packages the program uses anew, at the commit each tag or branch is at
+    /// now, and say so in its `@package.lock`: all of them, or only those named
+    Update {
+        /// The packages to update, by name [default: every one]
+        names: Vec<String>,
+        /// The program's folder
+        #[arg(long, default_value = ".")]
+        path: PathBuf,
+        #[command(flatten)]
+        args: CheckArgs,
     },
 }
 
@@ -530,8 +539,10 @@ pub fn main(args: impl IntoIterator<Item = String>) -> ExitCode {
             (Some(ApiCommand::Check { api, base }), _) => api_check(&api, base.base.as_deref()),
             (None, path) => api_print(&path.unwrap_or_else(|| PathBuf::from(".")), &args),
         },
-        Command::Package { path, args } => package_print(&path, &args),
-        Command::Update { path, args } => update(&path, &args),
+        Command::Package { path, args, command } => match command {
+            Some(PackageCommand::Update { names, path, args }) => package_update(&path, &names, &args),
+            None => package_print(&path.unwrap_or_else(|| PathBuf::from(".")), &args),
+        },
         Command::Release { command } => match command {
             ReleaseCommand::Version { api, base } => release_version(&api, base.base.as_deref()),
             ReleaseCommand::Bump {
@@ -631,10 +642,10 @@ fn bad_version(version: &str) -> ExitCode {
     ExitCode::FAILURE
 }
 
-/// `som update`: each repository whose commit changed, from what to what.
-fn update(path: &Path, args: &CheckArgs) -> ExitCode {
+/// `som package update`: each repository whose commit changed, from what to what.
+fn package_update(path: &Path, names: &[String], args: &CheckArgs) -> ExitCode {
     let options = options(args, &Target::host(), false);
-    let updated = match som_driver::update(path, &options.toolchain) {
+    let updated = match som_driver::update(path, &options.toolchain, names) {
         Ok(updated) => updated,
         Err(errors) => {
             report(
@@ -693,7 +704,14 @@ fn package_print(folder: &Path, args: &CheckArgs) -> ExitCode {
     for used in &package.uses {
         match used {
             som_driver::Dependency::Local(path) => println!("uses {}", path.display()),
-            som_driver::Dependency::Git { url, at } => println!("uses {url} at {at}"),
+            som_driver::Dependency::Git { url, at } => match som_driver::pinned(url, at, folder) {
+                Some((commit, fetched)) => println!(
+                    "uses {url} at {at} ({}{})",
+                    &commit[..commit.len().min(10)],
+                    if fetched { "" } else { ", not fetched yet" }
+                ),
+                None => println!("uses {url} at {at} (not locked yet)"),
+            },
         }
     }
     ExitCode::SUCCESS

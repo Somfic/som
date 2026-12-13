@@ -305,7 +305,7 @@ fn package_prints_what_the_package_file_says_and_the_program_leaves_it_out() {
     let out = som(dir.path(), &["package"]);
     assert_eq!(
         stdout(&out),
-        "name tria\nabout walks and\nfalls\nuses ../anim\nuses github.com/x/json at v1\n",
+        "name tria\nabout walks and\nfalls\nuses ../anim\nuses github.com/x/json at v1 (not locked yet)\n",
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
@@ -389,9 +389,23 @@ fn a_git_package_is_used_at_the_commit_its_lock_says_without_fetching_it() {
     assert_eq!(out.status.code(), Some(42), "{}", String::from_utf8_lossy(&out.stderr));
 
     // Updating asks the host, which can't be reached: the lock is left as it was.
-    let out = som(&["update", "."]);
+    let out = som(&["package", "update"]);
     let printed = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success() && printed.contains("can't reach https://example.invalid/me/libs"), "{printed}");
+    let kept = std::fs::read_to_string(dir.path().join("app/@package.lock")).unwrap();
+    assert!(kept.contains(&lock), "{kept}");
+
+    let out = som(&["package"]);
+    let printed = String::from_utf8_lossy(&out.stdout);
+    assert!(printed.contains("uses example.invalid/me/libs/shapes at main (0123456789)"), "{printed}");
+
+    // Only the packages named, and only ones it uses.
+    let out = som(&["package", "update", "circles"]);
+    let printed = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success() && printed.contains("there's no package `circles`: it uses shapes"), "{printed}");
+    let out = som(&["package", "update", "shapes"]);
+    let printed = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success() && printed.contains("can't reach"), "{printed}");
     let kept = std::fs::read_to_string(dir.path().join("app/@package.lock")).unwrap();
     assert!(kept.contains(&lock), "{kept}");
 }

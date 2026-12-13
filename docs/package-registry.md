@@ -56,7 +56,7 @@ Next to the program's `@package.som`, written for it: a line for each repository
 branch, with the commit it's at.
 
 ```
-# the commit each git package is fetched at: `som update` fetches them anew
+# the commit each git package is fetched at: `som package update` fetches them anew
 github.com/Somfic/som-libs v1 0123456789abcdef0123456789abcdef01234567
 ```
 
@@ -68,13 +68,14 @@ github.com/Somfic/som-libs v1 0123456789abcdef0123456789abcdef01234567
 - Each commit is fetched once, alone (`git fetch --depth 1`, the whole history if the host
   won't give one commit), into `~/.cache/som/git/<host>/<owner>/<repo>/<commit>`
   (`$SOM_CACHE/git`), and used from there after.
-- `som update` asks again for every tag and branch, prints which moved, and leaves out
-  those nothing uses any more. If one can't be fetched, the lock stays as it was.
+- `som package update` asks again for every tag and branch, prints which moved, and leaves
+  out those nothing uses any more; `som package update json` asks only for `json`'s. If one
+  can't be fetched, the lock stays as it was.
+- `som package` prints each git package's commit, and whether it's been fetched yet.
 - Editing the program only adds lines: one left out of `@package.som` for a moment isn't
   forgotten, and comes back at the commit it was.
 
-Still to do: updating one package alone (`som update json`); the target as an input
-(`@if WEB`); and moving `libs/` out to packages of their own.
+Still to do: the target as an input (`@if WEB`); and moving `libs/` out to packages of their own.
 
 ## Versions are computed, not chosen
 
