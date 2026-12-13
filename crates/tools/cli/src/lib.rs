@@ -107,6 +107,15 @@ enum Command {
         #[command(flatten)]
         args: CheckArgs,
     },
+    /// Fetches the git packages the program uses anew, at the commit each tag or branch is at
+    /// now, and says so in its `@package.lock`
+    Update {
+        /// The program: a .som file, or a directory of them
+        #[arg(default_value = ".")]
+        path: PathBuf,
+        #[command(flatten)]
+        args: CheckArgs,
+    },
     /// Versions and changelogs, worked out from what changed in what a program lets others use
     /// since `som api save` saved it
     Release {
@@ -522,6 +531,7 @@ pub fn main(args: impl IntoIterator<Item = String>) -> ExitCode {
             (None, path) => api_print(&path.unwrap_or_else(|| PathBuf::from(".")), &args),
         },
         Command::Package { path, args } => package_print(&path, &args),
+        Command::Update { path, args } => update(&path, &args),
         Command::Release { command } => match command {
             ReleaseCommand::Version { api, base } => release_version(&api, base.base.as_deref()),
             ReleaseCommand::Bump {
@@ -619,6 +629,39 @@ fn bad_version(version: &str) -> ExitCode {
         " isn't a version: major.minor.patch"
     ]);
     ExitCode::FAILURE
+}
+
+/// `som update`: each repository whose commit changed, from what to what.
+fn update(path: &Path, args: &CheckArgs) -> ExitCode {
+    let options = options(args, &Target::host(), false);
+    let updated = match som_driver::update(path, &options.toolchain) {
+        Ok(updated) => updated,
+        Err(errors) => {
+            report(
+                path,
+                som_driver::Failed {
+                    errors,
+                    warnings: Vec::new(),
+                },
+            );
+            return ExitCode::FAILURE;
+        }
+    };
+    let short = |commit: &str| commit[..commit.len().min(10)].to_string();
+    for u in &updated {
+        let change = match (&u.from, &u.to) {
+            (Some(from), Some(to)) => format!("{} -> {}", short(from), short(to)),
+            (None, Some(to)) => format!("at {}", short(to)),
+            (Some(_), None) => "no longer used".to_string(),
+            (None, None) => continue,
+        };
+        println!("{} {}: {change}", u.repo, u.at);
+    }
+    match updated.is_empty() {
+        true => ui::success("up to date", message::path(path.display())),
+        false => ui::success("updated", message::path(som_lang::LOCK_FILE)),
+    }
+    ExitCode::SUCCESS
 }
 
 /// `som api PATH`: prints what `path` lets others use.

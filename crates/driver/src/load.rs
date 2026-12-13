@@ -747,7 +747,7 @@ impl Loader {
             overlay: self.overlay.clone(),
             ..Default::default()
         };
-        match crate::package::dependencies(folder, &options) {
+        match crate::package::dependencies(folder, &self.root, &options) {
             Ok(found) => {
                 let declared = self.declared.entry(unit.to_string()).or_default();
                 for (name, place) in found {

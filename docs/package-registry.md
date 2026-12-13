@@ -1,7 +1,7 @@
 # Package registry
 
 *Status (2026-12-13): `@package.som` is read and its `uses` are what the program and its
-libraries find packages by (`som package` prints it); the registry is an idea. Builds on `som api` and on separate compilation
+libraries find packages by (`som package` prints it), at the commits `@package.lock` says; the registry is an idea. Builds on `som api` and on separate compilation
 (`docs/compilation-units.md`).*
 
 Every package on the registry follows semver, and not because its author promises to:
@@ -44,15 +44,37 @@ The packages in `uses` are what `use name` finds, in the program and in each lib
 a unit's libraries):
 
 - **`local("../anim")`** is the folder, relative to the `@package.som`.
-- **`git("github.com/Somfic/som-libs/json", "v1")`** is fetched once with git, into
-  `~/.cache/som/git` (`$SOM_CACHE/git`), and used from there after. The url is
-  `host/owner/repo`, then the folder in it if the repository holds several packages. `at` is
-  a tag, a branch or a commit.
+- **`git("github.com/Somfic/som-libs/json", "v1")`** is the commit `@package.lock` says.
+  The url is `host/owner/repo`, then the folder in it if the repository holds several
+  packages. `at` is a tag or branch, or a commit written whole (40 characters).
 - **A package's name** is the one its own `@package.som` gives, or else its folder's.
 - `use x from "path"` and the `libs/` lookup still work beside it.
 
-Still to do: a lock file, and updating a branch fetched before (a fetched one is used as it
-is); the target as an input (`@if WEB`); and moving `libs/` out to packages of their own.
+### `@package.lock`
+
+Next to the program's `@package.som`, written for it: a line for each repository and tag or
+branch, with the commit it's at.
+
+```
+# the commit each git package is fetched at: `som update` fetches them anew
+github.com/Somfic/som-libs v1 0123456789abcdef0123456789abcdef01234567
+```
+
+- One for the program covers every package it uses, its packages' packages too: a library's
+  own lock isn't read.
+- A tag or branch it doesn't name yet is asked of the repository (`git ls-remote`) and
+  added. One it names is used without asking, so a program builds the same each time and
+  without the network once fetched. A whole commit needs no line.
+- Each commit is fetched once, alone (`git fetch --depth 1`, the whole history if the host
+  won't give one commit), into `~/.cache/som/git/<host>/<owner>/<repo>/<commit>`
+  (`$SOM_CACHE/git`), and used from there after.
+- `som update` asks again for every tag and branch, prints which moved, and leaves out
+  those nothing uses any more. If one can't be fetched, the lock stays as it was.
+- Editing the program only adds lines: one left out of `@package.som` for a moment isn't
+  forgotten, and comes back at the commit it was.
+
+Still to do: updating one package alone (`som update json`); the target as an input
+(`@if WEB`); and moving `libs/` out to packages of their own.
 
 ## Versions are computed, not chosen
 

@@ -19,6 +19,9 @@ pub const PACKAGE_FN: &str = "@package";
 /// The function giving that `Package` as its `written` prop writes it, for the compiler
 /// to read.
 pub const PACKAGE_TEXT_FN: &str = "@package text";
+/// Next to a program's `@package.som`: the commit each git repository its packages come
+/// from was fetched at, so it's the same each time, until `som update`.
+pub const LOCK_FILE: &str = "@package.lock";
 /// Next to a program's `main.som`: what building it makes, executables and all.
 pub const BUILD_DIR: &str = ".build";
 /// In the build folder: the som source generated from C headers (`raylib.som`).

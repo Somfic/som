@@ -21,7 +21,7 @@ pub fn importable(root: &Path, options: &Options) -> Importable {
     } else {
         root.parent().unwrap_or(Path::new("."))
     };
-    let packages = crate::package::dependencies(root, options).unwrap_or_default();
+    let packages = crate::package::dependencies(root, root, options).unwrap_or_default();
     Importable {
         modules: (stdlib::modules().into_iter())
             .chain(packages.into_iter().map(|(name, _)| name))

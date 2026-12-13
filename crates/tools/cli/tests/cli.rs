@@ -355,3 +355,43 @@ fn a_program_uses_the_packages_its_package_file_names() {
     let printed = String::from_utf8_lossy(&out.stderr);
     assert!(printed.contains("`local(\"../nowhere\")`: there's no folder there"), "{printed}");
 }
+
+#[test]
+fn a_git_package_is_used_at_the_commit_its_lock_says_without_fetching_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let write = |path: &str, text: &str| {
+        let path = dir.path().join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    let commit = "0123456789abcdef0123456789abcdef01234567";
+    // Fetched before: a host that can't be reached shows nothing is fetched again.
+    write(
+        &format!("cache/git/example.invalid/me/libs/{commit}/shapes/shapes.som"),
+        "pub fn area(w: i32, h: i32) -> i32 = w * h\n",
+    );
+    write(
+        "app/@package.som",
+        "Package { name: \"app\"\n    uses: [git(\"example.invalid/me/libs/shapes\", \"main\")] }\n",
+    );
+    write("app/main.som", "use shapes\n\nfn main() -> i32 = shapes::area(6, 7)\n");
+    let lock = format!("example.invalid/me/libs main {commit}\n");
+    write("app/@package.lock", &lock);
+    let som = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_som"))
+            .current_dir(dir.path().join("app"))
+            .env("SOM_CACHE", dir.path().join("cache"))
+            .args(args)
+            .output()
+            .expect("som runs")
+    };
+    let out = som(&["run", "."]);
+    assert_eq!(out.status.code(), Some(42), "{}", String::from_utf8_lossy(&out.stderr));
+
+    // Updating asks the host, which can't be reached: the lock is left as it was.
+    let out = som(&["update", "."]);
+    let printed = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success() && printed.contains("can't reach https://example.invalid/me/libs"), "{printed}");
+    let kept = std::fs::read_to_string(dir.path().join("app/@package.lock")).unwrap();
+    assert!(kept.contains(&lock), "{kept}");
+}

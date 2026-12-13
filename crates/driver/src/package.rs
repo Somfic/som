@@ -120,8 +120,10 @@ fn unescaped(text: &str) -> String {
 /// The packages the `@package.som` in `folder` says it uses, each by its name and folder: a
 /// `local` one where it says, a `git` one where it's fetched to. Empty if there's no
 /// `@package.som`. A package's name is the one its own `@package.som` gives, or its folder's.
+/// A git one is at the commit the `@package.lock` in `root`, the program's folder, says.
 pub(crate) fn dependencies(
     folder: &Path,
+    root: &Path,
     options: &Options,
 ) -> Result<Vec<(String, PathBuf)>, Vec<Error>> {
     let Some(file) = package_file(folder) else {
@@ -139,7 +141,7 @@ pub(crate) fn dependencies(
                     false => Err(format!("`local(\"{}\")`: there's no folder there", path.display())),
                 }
             }
-            Dependency::Git { url, at } => fetch(url, at),
+            Dependency::Git { url, at } => fetch(url, at, root),
         };
         let place = match place {
             Ok(place) => place,
@@ -190,10 +192,12 @@ fn cached(file: &Path, options: &Options) -> Result<Package, Vec<Error>> {
     Ok(package)
 }
 
-/// Where the git repository `url` is, at the tag, branch or commit `at`: cloned into the
-/// cache the first time, and used as it is after. `url` is `host/owner/repo`, then the folder
-/// in it, if the package is one of several there: `github.com/Somfic/som-libs/json`.
-fn fetch(url: &str, at: &str) -> Result<PathBuf, String> {
+/// Where the git repository `url` is, at the tag, branch or commit `at`: at the commit the
+/// `@package.lock` in `root` says, or else the one `at` is now, which it then says from then
+/// on. Each commit is cloned into the cache once, and used as it is after. `url` is
+/// `host/owner/repo`, then the folder in it, if the package is one of several there:
+/// `github.com/Somfic/som-libs/json`.
+fn fetch(url: &str, at: &str, root: &Path) -> Result<PathBuf, String> {
     let bare = url.split_once("://").map_or(url, |(_, rest)| rest).trim_end_matches('/');
     let parts: Vec<&str> = bare.split('/').filter(|p| !p.is_empty()).collect();
     if parts.len() < 3 || at.is_empty() {
@@ -202,10 +206,22 @@ fn fetch(url: &str, at: &str) -> Result<PathBuf, String> {
         ));
     }
     let (repo, inside) = parts.split_at(3);
+    let remote = format!("https://{}", repo.join("/"));
+    let repo = repo.join("/");
+    let commit = match locked(root, &repo, at) {
+        Some(commit) => commit,
+        // A commit, written whole, is always the same one.
+        None if is_commit(at) => at.to_ascii_lowercase(),
+        None => {
+            let commit = commit_of(&remote, at).map_err(|e| format!("`git(\"{url}\", \"{at}\")`: {e}"))?;
+            lock(root, &repo, at, &commit)?;
+            commit
+        }
+    };
     let clean = |s: &str| s.replace(|c: char| !c.is_alphanumeric() && c != '-' && c != '.', "_");
-    let checkout = git_cache().join(repo.iter().map(|p| clean(p)).collect::<Vec<_>>().join("/")).join(clean(at));
+    let checkout = git_cache().join(repo.split('/').map(clean).collect::<Vec<_>>().join("/")).join(&commit);
     if !checkout.is_dir() {
-        clone(&format!("https://{}", repo.join("/")), at, &checkout)?;
+        clone(&remote, &commit, &checkout)?;
     }
     let place = inside.iter().fold(checkout, |p, s| p.join(s));
     match place.is_dir() {
@@ -225,38 +241,188 @@ fn git_cache() -> PathBuf {
     }
 }
 
-/// Clones `repo` at `at` into `into`: a tag or branch at once, a commit by checking it out
-/// after. Into a folder beside it first, so a clone that fails leaves nothing behind.
-fn clone(repo: &str, at: &str, into: &Path) -> Result<(), String> {
-    use std::process::Command;
+/// Runs git with `args`, in `dir` if there's one: what it printed, or why it couldn't.
+fn git(args: &[&str], dir: Option<&Path>) -> Result<String, String> {
+    let mut command = std::process::Command::new("git");
+    command.args(args);
+    if let Some(dir) = dir {
+        command.current_dir(dir);
+    }
+    let out = command.output().map_err(|e| format!("can't run git: {e}"))?;
+    match out.status.success() {
+        true => Ok(String::from_utf8_lossy(&out.stdout).into_owned()),
+        false => Err(String::from_utf8_lossy(&out.stderr).lines().next().unwrap_or("git failed").to_string()),
+    }
+}
+
+/// The commit tag, branch or commit `at` of `remote` is now, asking it: a tag before a branch
+/// of the same name. A commit is written whole, as only a tag or branch can be asked for.
+fn commit_of(remote: &str, at: &str) -> Result<String, String> {
+    let refs = git(&["ls-remote", remote, at], None).map_err(|e| format!("can't reach {remote}: {e}"))?;
+    let named = |name: &str| {
+        (refs.lines())
+            .filter_map(|line| line.split_once('\t'))
+            .find(|(_, r)| *r == name)
+            .map(|(commit, _)| commit.to_string())
+    };
+    let tag = format!("refs/tags/{at}");
+    let found = named(&format!("{tag}^{{}}")).or_else(|| named(&tag)).or_else(|| named(&format!("refs/heads/{at}")));
+    match found {
+        Some(commit) => Ok(commit),
+        None if at.chars().all(|c| c.is_ascii_hexdigit()) => Err(format!("there's no tag or branch `{at}`: a commit is written whole, all 40 characters")),
+        None => Err(format!("there's no tag or branch `{at}`")),
+    }
+}
+
+/// Whether `at` is a commit, written whole.
+fn is_commit(at: &str) -> bool {
+    at.len() == 40 && at.chars().all(|c| c.is_ascii_hexdigit())
+}
+
+/// Clones `commit` of `remote` into `into`: only that commit, or the whole history if
+/// `remote` won't give it alone. Into a folder beside it first, so a clone that fails leaves
+/// nothing behind.
+fn clone(remote: &str, commit: &str, into: &Path) -> Result<(), String> {
     let partial = into.with_extension("partial");
     let _ = std::fs::remove_dir_all(&partial);
-    std::fs::create_dir_all(partial.parent().unwrap_or(into)).map_err(|e| e.to_string())?;
-    let git = |args: &[&str], dir: Option<&Path>| {
-        let mut command = Command::new("git");
-        command.args(args);
-        if let Some(dir) = dir {
-            command.current_dir(dir);
-        }
-        command.output()
-    };
+    std::fs::create_dir_all(&partial).map_err(|e| e.to_string())?;
     let target = partial.to_string_lossy().into_owned();
-    let branch = git(&["clone", "--quiet", "--depth", "1", "--branch", at, repo, &target], None);
-    let cloned = match branch {
-        Ok(out) if out.status.success() => true,
-        Err(e) => return Err(format!("can't run git to fetch {repo}: {e}")),
-        Ok(_) => {
-            // Not a tag or branch: a commit, in the whole history.
-            let _ = std::fs::remove_dir_all(&partial);
-            let whole = git(&["clone", "--quiet", repo, &target], None);
-            let checked = whole.is_ok_and(|o| o.status.success())
-                && git(&["checkout", "--quiet", at], Some(&partial)).is_ok_and(|o| o.status.success());
-            checked
-        }
-    };
-    if !cloned {
+    let alone = git(&["init", "--quiet", &target], None)
+        .and_then(|_| git(&["fetch", "--quiet", "--depth", "1", remote, commit], Some(&partial)))
+        .and_then(|_| git(&["checkout", "--quiet", "FETCH_HEAD"], Some(&partial)));
+    if alone.is_err() {
         let _ = std::fs::remove_dir_all(&partial);
-        return Err(format!("can't fetch {repo} at `{at}`: no such repository, tag, branch or commit"));
+        let whole = git(&["clone", "--quiet", remote, &target], None)
+            .and_then(|_| git(&["checkout", "--quiet", commit], Some(&partial)));
+        if let Err(e) = whole {
+            let _ = std::fs::remove_dir_all(&partial);
+            return Err(format!("can't fetch {remote} at {commit}: {e}"));
+        }
     }
-    std::fs::rename(&partial, into).map_err(|e| e.to_string())
+    match std::fs::rename(&partial, into) {
+        // Fetched at the same time by another som.
+        Err(_) if into.is_dir() => {
+            let _ = std::fs::remove_dir_all(&partial);
+            Ok(())
+        }
+        done => done.map_err(|e| e.to_string()),
+    }
+}
+
+/// A git repository's commit, as `@package.lock` says it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Locked {
+    /// `host/owner/repo`.
+    pub repo: String,
+    /// The tag or branch the packages from it are used at, or the commit.
+    pub at: String,
+    pub commit: String,
+}
+
+/// What the `@package.lock` in `root` says: empty if there's none.
+pub fn read_lock(root: &Path) -> Vec<Locked> {
+    let text = std::fs::read_to_string(root.join(som_lang::LOCK_FILE)).unwrap_or_default();
+    (text.lines())
+        .filter(|line| !line.starts_with('#'))
+        .filter_map(|line| {
+            let mut words = line.split(' ').map(unescaped);
+            Some(Locked {
+                repo: words.next()?,
+                at: words.next()?,
+                commit: words.next()?,
+            })
+        })
+        .collect()
+}
+
+/// `locked` as `@package.lock` is written: a line for each repository and tag or branch, in
+/// order, after one saying what it is.
+fn written_lock(locked: &[Locked]) -> String {
+    let mut text = String::from("# the commit each git package is fetched at: `som update` fetches them anew\n");
+    for l in locked {
+        text.push_str(&format!("{} {} {}\n", escaped(&l.repo), escaped(&l.at), escaped(&l.commit)));
+    }
+    text
+}
+
+/// Writes `locked` as the `@package.lock` in `root`.
+pub(crate) fn write_lock(root: &Path, locked: &[Locked]) -> Result<(), String> {
+    let file = root.join(som_lang::LOCK_FILE);
+    std::fs::write(&file, written_lock(locked)).map_err(|e| format!("can't write `{}`: {e}", file.display()))
+}
+
+/// The commit the `@package.lock` in `root` says `repo` is at for `at`.
+fn locked(root: &Path, repo: &str, at: &str) -> Option<String> {
+    (read_lock(root).into_iter())
+        .find(|l| l.repo == repo && l.at == at)
+        .map(|l| l.commit)
+}
+
+/// Says in the `@package.lock` in `root` that `repo` is at `commit` for `at`.
+fn lock(root: &Path, repo: &str, at: &str, commit: &str) -> Result<(), String> {
+    static WRITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _writing = WRITING.lock();
+    let mut locked = read_lock(root);
+    if locked.iter().any(|l| l.repo == repo && l.at == at) {
+        return Ok(());
+    }
+    locked.push(Locked {
+        repo: repo.to_string(),
+        at: at.to_string(),
+        commit: commit.to_string(),
+    });
+    locked.sort_by(|a, b| (&a.repo, &a.at).cmp(&(&b.repo, &b.at)));
+    write_lock(root, &locked)
+}
+
+/// `a b` as `a\sb`: what [`unescaped`] reads back.
+fn escaped(text: &str) -> String {
+    text.replace('\\', "\\\\").replace('\n', "\\n").replace(' ', "\\s")
+}
+
+/// A repository whose commit `som update` changed: `from` none if it's new, `to` none if
+/// nothing uses it any more.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Updated {
+    pub repo: String,
+    pub at: String,
+    pub from: Option<String>,
+    pub to: Option<String>,
+}
+
+/// Fetches the git packages the program at `path` uses anew: each at the commit its tag or
+/// branch is at now, said in its `@package.lock`, which then says nothing of the ones it
+/// doesn't use. If one can't be fetched, the lock is left as it was.
+pub fn update(path: &Path, toolchain: &crate::Toolchain) -> Result<Vec<Updated>, Vec<Error>> {
+    let root = load::program_folder(path);
+    let before = read_lock(&root);
+    let _ = std::fs::remove_file(root.join(som_lang::LOCK_FILE));
+    let (_, errors) = load::load(path, toolchain);
+    let failed: Vec<Error> = (errors.into_iter())
+        .filter(|e| matches!(e, crate::LoadError::BadDependency { .. } | crate::LoadError::Package(_)))
+        .map(Error::Load)
+        .collect();
+    if !failed.is_empty() {
+        if !before.is_empty() {
+            let _ = write_lock(&root, &before);
+        }
+        return Err(failed);
+    }
+    let after = read_lock(&root);
+    let commit = |locks: &[Locked], l: &Locked| {
+        (locks.iter())
+            .find(|o| o.repo == l.repo && o.at == l.at)
+            .map(|o| o.commit.clone())
+    };
+    let changed = (after.iter())
+        .map(|l| (l, commit(&before, l), Some(l.commit.clone())))
+        .chain(before.iter().filter(|l| commit(&after, l).is_none()).map(|l| (l, Some(l.commit.clone()), None)))
+        .filter(|(_, from, to)| from != to)
+        .map(|(l, from, to)| Updated {
+            repo: l.repo.clone(),
+            at: l.at.clone(),
+            from,
+            to,
+        });
+    Ok(changed.collect())
 }
