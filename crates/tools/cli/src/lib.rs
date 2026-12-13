@@ -509,7 +509,7 @@ pub fn main(args: impl IntoIterator<Item = String>) -> ExitCode {
                     message::command("-o"),
                     " names one file, but ",
                     message::path(path.display()),
-                    format!(" has {} programs and libraries to build", found.len()),
+                    format!(" has {} packages to build", found.len()),
                 ]);
                 return ExitCode::FAILURE;
             }

@@ -8,11 +8,11 @@
 //! The passes are in groups, a line each, in the order the build goes through them (`GROUPS`).
 //! The group of the pass that started last is open: what's going on, beside the rest of its
 //! group. Every other group is a line. Once the build's done, only a group that took much longer
-//! than usual is open: which library, or which of its passes, it was.
+//! than usual is open: which package, or which of its passes, it was.
 //!
 //! ```text
 //! ╭─ building chip8 ───────────────────────────────────────╮
-//! │ ✓ libraries        1.4 s                      Ø 1.3 s  │
+//! │ ✓ packages         1.4 s                      Ø 1.3 s  │
 //! │ ✓ check            219 ms                     Ø 236 ms │
 //! │ ⠹ lower            0.9 s   ███████▌░░░░░░      ~1.2 s  │
 //! │   ✓ lower          0.5 s                      Ø 0.5 s  │
@@ -48,27 +48,27 @@ const BAR_WIDTH: usize = 16;
 const EXPANDED_BY: Duration = Duration::from_millis(100);
 
 /// The groups of the program's own passes, in the order the build goes through them, each with
-/// its passes in theirs. Every library's passes are in `libraries`, a line for each library, and
+/// its passes in theirs. Every package's passes are in `packages`, a line for each package, and
 /// the C compiler's in `binary`; a pass in none of them is a group of its own, after these.
 const GROUPS: &[(&str, &[&str])] = &[
-    (LIBRARIES, &["dependencies"]),
+    (PACKAGES, &["dependencies"]),
     ("check", &["parse", "c libraries", "c headers", "resolve", "typecheck", "prove"]),
     ("lower", &["lower", "borrowcheck", "comptime"]),
     ("shaders", &["shaders"]),
     ("optimize", &["optimize"]),
     (BINARY, &[WRITE, "compile"]),
 ];
-const LIBRARIES: &str = "libraries";
+const PACKAGES: &str = "packages";
 /// The C compiler's passes' group, as `som_driver` names it, and as it's shown: what it makes.
 const C: &str = "C";
 const BINARY: &str = "binary";
 /// Its `emit`, as it's shown: the program written out, for the C compiler.
 const WRITE: &str = "write";
 
-/// A pass, by the library it's of, if it's one's, and its step: `(Some("wgpu"), "check")`.
+/// A pass, by the package it's of, if it's one's, and its step: `(Some("wgpu"), "check")`.
 type Key = (Option<String>, String);
 
-/// The group `key` is shown in, and its line there: `("libraries", "wgpu")` for every pass of
+/// The group `key` is shown in, and its line there: `("packages", "wgpu")` for every pass of
 /// `wgpu`, `("lower", "borrowcheck")`.
 fn placed(key: &Key) -> (String, String) {
     match &key.0 {
@@ -76,7 +76,7 @@ fn placed(key: &Key) -> (String, String) {
             let step = if key.1 == "emit" { WRITE } else { key.1.as_str() };
             (BINARY.to_string(), step.to_string())
         }
-        Some(library) => (LIBRARIES.to_string(), library.clone()),
+        Some(package) => (PACKAGES.to_string(), package.clone()),
         None => {
             let group = GROUPS.iter().find(|(_, steps)| steps.contains(&key.1.as_str()));
             (group.map_or_else(|| key.1.clone(), |(name, _)| name.to_string()), key.1.clone())
@@ -90,7 +90,7 @@ fn group_rank(name: &str) -> usize {
 }
 
 /// Where line `name` of group `group` is among its others: the passes in the order `GROUPS` has
-/// them, then the libraries (each after `dependencies`) in the order they ran.
+/// them, then the packages (each after `dependencies`) in the order they ran.
 fn line_rank(group: &str, name: &str) -> usize {
     let steps = GROUPS.iter().find(|(g, _)| *g == group).map_or(&[][..], |(_, steps)| *steps);
     steps.iter().position(|step| *step == name).unwrap_or(steps.len())
@@ -256,7 +256,7 @@ impl State {
     }
 
     /// The box: a line for each group of passes, and under one that's running, or took much
-    /// longer than usual, a line for each of its passes (or libraries).
+    /// longer than usual, a line for each of its passes (or packages).
     fn draw(&self, width: Option<usize>) -> String {
         let mut groups: Vec<(String, Vec<(String, Vec<&Pass>)>)> = Vec::new();
         for pass in &self.passes {
@@ -313,7 +313,7 @@ impl State {
             let active = self.open.as_deref() == Some(group.as_str());
             if !alone && (active || slower) {
                 for (name, line) in &shown_lines {
-                    // A library's pass, while it runs: `wgpu check`.
+                    // A package's pass, while it runs: `wgpu check`.
                     let step = match line.running {
                         Some(pass) if pass.key.1 != **name => pass.key.1.as_str(),
                         _ => "",
@@ -339,7 +339,7 @@ impl State {
         let took: Duration = (passes.iter())
             .map(|p| p.took + p.since.map_or(Duration::ZERO, |since| since.elapsed()))
             .sum();
-        // Of what it runs this time, once it's started: a library saved is only read. Not
+        // Of what it runs this time, once it's started: a package saved is only read. Not
         // known if any of that hasn't run before.
         let usual: Option<Duration> = (passes.iter())
             .filter(|p| p.ran || !started)
@@ -507,13 +507,13 @@ mod tests {
     }
 
     #[test]
-    fn a_running_library_shows_under_the_libraries() {
+    fn a_running_package_shows_under_the_packages() {
         let mut state = state(&[(Some("wgpu"), "load", 300), (Some("wgpu"), "check", 1_700)]);
         ran(&mut state, Some("wgpu"), "load", 300);
         state.on(Event::Started(timings::Pass { group: Some("wgpu"), step: "check" }));
         let lines = drawn(&state);
         assert_eq!(lines.len(), 4, "{lines:#?}");
-        assert!(lines[1].contains("libraries") && lines[1].contains("~2.0 s"), "{lines:#?}");
+        assert!(lines[1].contains("packages") && lines[1].contains("~2.0 s"), "{lines:#?}");
         assert!(lines[2].contains("wgpu check"), "{lines:#?}");
         assert!(lines[3].contains("of about"), "{lines:#?}");
     }
@@ -565,7 +565,7 @@ mod tests {
             // The groups' lines: not those under one, further in.
             .filter_map(|l| l.strip_prefix("│ ✓ ").and_then(|r| r.split_whitespace().next()).map(str::to_string))
             .collect();
-        assert_eq!(names, ["libraries", "check", "lower", "binary"]);
+        assert_eq!(names, ["packages", "check", "lower", "binary"]);
     }
 
     #[test]
