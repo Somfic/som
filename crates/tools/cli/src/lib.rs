@@ -20,7 +20,9 @@ use std::sync::LazyLock;
 
 #[derive(Parser)]
 #[command(name = "som", version, about = "The som compiler", styles = STYLES)]
-#[command(after_help = "A <PATH> is a .som file, or a directory of them: the current one if left out.")]
+#[command(
+    after_help = "A <PATH> is a .som file, or a directory of them: the current one if left out."
+)]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -86,11 +88,10 @@ enum Command {
         #[command(flatten)]
         check: CheckArgs,
     },
-    /// Print what a program or library lets others use, with what each function that can
-    /// fail fails with spelled out. `save` saves it, and `check` compares it with what was saved
+    /// Prints the public API of the program or package. `save` saves it, and `check` compares it with what was saved
     #[command(args_conflicts_with_subcommands = true)]
     Api {
-        /// The program or library: a .som file, or a directory of them
+        /// The package: a .som file, or a directory of them
         path: Option<PathBuf>,
         #[command(flatten)]
         args: CheckArgs,
@@ -139,7 +140,12 @@ struct BuildArgs {
     verbose: bool,
 
     /// How much the C compiler optimizes: 0 (none), 1, 2, 3 (most), s (small), z (smallest)
-    #[arg(short = 'O', long = "optimization", value_name = "LEVEL", default_value = "1")]
+    #[arg(
+        short = 'O',
+        long = "optimization",
+        value_name = "LEVEL",
+        default_value = "1"
+    )]
     optimization: OptLevelArg,
 }
 
@@ -162,7 +168,7 @@ impl ValueEnum for OptLevelArg {
 /// What `som api` and `som release` work on: a program, and where its API was saved.
 #[derive(Args)]
 struct ApiArgs {
-    /// The program or library: a .som file, or a directory of them
+    /// The package: a .som file, or a directory of them
     #[arg(default_value = ".")]
     path: PathBuf,
     /// Where its API is saved [default: `api.txt` in PATH, beside it for a file]
@@ -285,7 +291,7 @@ struct CheckArgs {
     /// The C compiler has to be able to cross-compile: clang with `--sysroot`, or `zig cc`,
     /// which brings the C libraries of every system. Libraries installed here aren't
     /// looked in, only `-L` directories and the sysroot's.
-    #[arg(long = "target", value_name = "TRIPLE")]
+    #[arg(long = "platform", value_name = "TRIPLE", alias = "target")]
     targets: Vec<TargetArg>,
 
     /// Where the target's headers and libraries are, given to the C compiler
@@ -463,7 +469,7 @@ pub fn main(args: impl IntoIterator<Item = String>) -> ExitCode {
             let found = buildable(&path);
             if found.is_empty() {
                 ui::error(msg![
-                    "there's no program or library to build in ",
+                    "there's no package to build in ",
                     message::path(path.display()),
                     ": no ",
                     message::path(".som"),
@@ -1135,7 +1141,7 @@ fn report(path: &Path, failed: Failed) {
 /// Where a program's executable goes by default: in the build folder next to its
 /// `main.som`, named after it: `example/build/example` for the directory `example`,
 /// `.build/hello` for `hello.som`. Another system's go in `.build/<triple>/`.
-/// Builds the program or library at `path` for `target`, the program to `output` if it's
+/// Builds the package at `path` for `target`, the program to `output` if it's
 /// given: whether it could.
 fn build_one(path: &Path, output: Option<&Path>, build: &BuildArgs, target: &Target) -> bool {
     if som_driver::stdlib::root().is_some_and(|root| path.canonicalize().is_ok_and(|p| p == root)) {
@@ -1157,9 +1163,9 @@ fn build_one(path: &Path, output: Option<&Path>, build: &BuildArgs, target: &Tar
     target.os() != toolchain::Os::Web || page(&exe).is_some()
 }
 
-/// What there is to build at `path`: the program or library it is, or else those in the
+/// What there is to build at `path`: the package it is, or else those in the
 /// folders in it, the libraries first, as programs may use them. Not in a `.build`, or a
-/// folder hidden with a `.`; and not in a program or library, whose folders are its own.
+/// folder hidden with a `.`; and not in a package, whose folders are its own.
 fn buildable(path: &Path) -> Vec<PathBuf> {
     if !path.is_dir() || path.join(toolchain::MAIN_FILE).exists() || is_library(path) {
         return match path.exists() {
@@ -1169,11 +1175,18 @@ fn buildable(path: &Path) -> Vec<PathBuf> {
     }
     let mut folders: Vec<PathBuf> = (std::fs::read_dir(path).into_iter().flatten().flatten())
         .map(|entry| entry.path())
-        .filter(|p| p.is_dir() && !p.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.')))
+        .filter(|p| {
+            p.is_dir()
+                && !p
+                    .file_name()
+                    .is_some_and(|n| n.to_string_lossy().starts_with('.'))
+        })
         .collect();
     folders.sort();
-    let (libraries, programs): (Vec<PathBuf>, Vec<PathBuf>) =
-        folders.iter().flat_map(|folder| buildable(folder)).partition(|p| is_library(p));
+    let (libraries, programs): (Vec<PathBuf>, Vec<PathBuf>) = folders
+        .iter()
+        .flat_map(|folder| buildable(folder))
+        .partition(|p| is_library(p));
     libraries.into_iter().chain(programs).collect()
 }
 
@@ -1210,7 +1223,11 @@ fn build_std(folder: &Path, args: &CheckArgs, target: &Target) -> bool {
 /// program is, which says why.
 fn build_library(folder: &Path, args: &CheckArgs, target: &Target) -> bool {
     let options = options(args, target, false);
-    let name = program_name(&folder.canonicalize().unwrap_or_else(|_| folder.to_path_buf()));
+    let name = program_name(
+        &folder
+            .canonicalize()
+            .unwrap_or_else(|_| folder.to_path_buf()),
+    );
     let output = toolchain::build_dir(folder, target).join(&name);
     progress::start(format!("building {name}"), &output);
     let built = som_driver::Library::build(folder, &options);
@@ -1226,7 +1243,11 @@ fn build_library(folder: &Path, args: &CheckArgs, target: &Target) -> bool {
             false
         }
         Some(som_driver::Built::Unwritten(path, e)) => {
-            ui::error(msg!["could not write ", message::path(path.display()), format!(": {e}")]);
+            ui::error(msg![
+                "could not write ",
+                message::path(path.display()),
+                format!(": {e}")
+            ]);
             false
         }
         None => {
@@ -1238,7 +1259,9 @@ fn build_library(folder: &Path, args: &CheckArgs, target: &Target) -> bool {
 
 /// What a program built to `output` is called: `chip8`.
 fn program_name(output: &Path) -> String {
-    output.file_name().map_or("program".into(), |name| name.to_string_lossy().into_owned())
+    output
+        .file_name()
+        .map_or("program".into(), |name| name.to_string_lossy().into_owned())
 }
 
 /// How long building took, to say after what it built: ` in 3.8 s (usually 3.6 s)`. How long each
