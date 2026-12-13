@@ -1,6 +1,6 @@
 use som_ast::Primitive;
 use som_base::{Arena, Id};
-use som_resolve::{DefId, Names};
+use som_resolve::{DefId, DefKind, Names};
 use std::collections::HashMap;
 
 use crate::unify::Unifier;
@@ -661,7 +661,13 @@ impl TypeTable {
                 _ => format!("{}?", show(*inner)),
             },
             Ty::Array { element, len } => format!("[{}; {}]", show(*element), show(*len)),
-            Ty::Value(Value::Variant(def)) => names.def(*def).name.to_string(),
+            // `Door<State::Open>`, as it's written: a variant is named with its enum.
+            Ty::Value(Value::Variant(def)) => match names.def(*def).kind {
+                DefKind::Variant { strukt, .. } => {
+                    format!("{}::{}", names.def(names.strukt(strukt)).name, names.def(*def).name)
+                }
+                _ => names.def(*def).name.to_string(),
+            },
             Ty::Call(def, args) => {
                 let args: Vec<String> = args.iter().map(|&a| show(a)).collect();
                 format!("@{}({})", names.def(*def).name, args.join(", "))
