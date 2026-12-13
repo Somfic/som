@@ -422,14 +422,11 @@ fn bound_text(ast: &Ast, bound: &Bound) -> String {
     }
 }
 
-/// What a condition says, as written, on one line: `.len < .capacity, "room to push"`.
+/// What a condition says, as written, on one line: `.len < .capacity`. Its message, `"room to
+/// push"`, isn't part of it: rewording one changes nothing that uses it.
 fn where_text(ast: &Ast, w: &Where) -> String {
     let condition = ast.exprs.span(w.condition).get_text();
-    let condition = condition.split_whitespace().collect::<Vec<_>>().join(" ");
-    match &w.reason {
-        Some(reason) => format!("{condition}, \"{reason}\""),
-        None => condition,
-    }
+    condition.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// `@effect .len += 1`, or `@unchanged .len` for a property left as it was.
