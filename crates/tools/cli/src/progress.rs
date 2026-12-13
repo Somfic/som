@@ -51,6 +51,7 @@ const EXPANDED_BY: Duration = Duration::from_millis(100);
 /// its passes in theirs. Every package's passes are in `packages`, a line for each package, and
 /// the C compiler's in `binary`; a pass in none of them is a group of its own, after these.
 const GROUPS: &[(&str, &[&str])] = &[
+    ("fetch", &["fetch"]),
     ("native", &["native"]),
     (PACKAGES, &["dependencies"]),
     ("check", &["parse", "c libraries", "c headers", "resolve", "typecheck", "prove"]),

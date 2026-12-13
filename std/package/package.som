@@ -6,6 +6,7 @@
 ///     name: "json"
 ///     about: "JSON reading and writing, with derives"
 ///     uses: [local("../dessert")]
+///     vendor: [vendor("github.com/owner/c-json", "v1")]
 ///     build: [run("make", ["-C", "libs/json"])]
 /// }
 /// ```
@@ -21,9 +22,22 @@ pub struct Package {
     pub license: string = "",
     /// The packages it uses, each where to find it.
     pub uses: List<Dependency> = default(),
+    /// C code of a git repository it builds with, fetched into its folder.
+    pub vendor: List<Vendor> = default(),
     /// The programs that build its C libraries: run in order before it's linked, each from
     /// the package's folder.
     pub build: List<Command> = default(),
+}
+
+/// C code of a git repository, fetched at the commit `@package.lock` says and linked into the
+/// package's folder, for what `build` runs to find.
+pub struct Vendor {
+    /// As `git` says it: `host/owner/repo`, then the folder in it if only that is wanted.
+    pub url: string,
+    /// A tag, branch or commit.
+    pub at: string,
+    /// Where, relative to the `@package.som`: `vendor/<repo>` if it says nothing.
+    pub into: string = "",
 }
 
 /// A program to run: `make` with `-C libs/cui`.
@@ -49,6 +63,10 @@ pub fn local(path: string) -> Dependency = Dependency::Local { path };
 /// `git("github.com/Somfic/som-libs", "v1")`.
 pub fn git(url: string, at: string) -> Dependency = Dependency::Git { url, at };
 
+/// The git repository at `url`, at the tag, branch or commit `at`, in `vendor/<repo>`:
+/// `vendor("github.com/nothings/stb", "013ac3be…")`.
+pub fn vendor(url: string, at: string) -> Vendor = Vendor { url, at };
+
 /// `program` run with `args`, from the package's folder: `run("make", ["-C", "libs/cui"])`.
 pub fn run(program: string, args: List<string>) -> Command = Command { program, args };
 
@@ -62,6 +80,10 @@ impl Package {
                 Dependency::Local { path } => "local {word(path)}\n",
                 Dependency::Git { url, at } => "git {word(url)} {word(at)}\n",
             };
+        }
+        for i in 0..self.vendor.len {
+            let v = &self.vendor[i];
+            out += "vendor {word(&v.url)} {word(&v.at)} {word(&v.into)}\n";
         }
         for i in 0..self.build.len {
             let step = &self.build[i];

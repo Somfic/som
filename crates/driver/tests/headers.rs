@@ -140,7 +140,8 @@ fn warnings(main: &Path) -> Vec<String> {
             | Warning::NeedlessSemicolon(_)
             | Warning::NeedlessComma(_)
             | Warning::NeedlessQualifier(_)
-            | Warning::Unused(_) => w.kind(),
+            | Warning::Unused(_)
+            | Warning::BuildSkipped { .. } => w.kind(),
         })
         .collect()
 }

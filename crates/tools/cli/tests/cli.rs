@@ -491,12 +491,73 @@ fn a_git_package_builds_only_when_asked() {
             .output()
             .expect("som runs")
     };
+    // Said, not stopped by: what it builds is used if it's there.
     let out = som(&["run", "."]);
     let printed = String::from_utf8_lossy(&out.stderr);
-    assert!(!out.status.success() && printed.contains("--allow-build"), "{printed}");
+    assert_eq!(out.status.code(), Some(42), "{printed}");
+    assert!(printed.contains("--allow-build"), "{printed}");
     assert!(!dir.path().join(&fetched).join("built").exists());
 
     let out = som(&["run", ".", "--allow-build"]);
     assert_eq!(out.status.code(), Some(42), "{}", String::from_utf8_lossy(&out.stderr));
     assert!(dir.path().join(&fetched).join("built").exists());
+}
+
+#[test]
+fn a_package_vendors_a_git_repository_at_the_commit_its_lock_says() {
+    let dir = tempfile::tempdir().unwrap();
+    let write = |path: &str, text: &str| {
+        let path = dir.path().join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    let commit = "0123456789abcdef0123456789abcdef01234567";
+    // Fetched before: a host that can't be reached shows nothing is fetched again.
+    write(&format!("cache/git/example.invalid/me/libs/{commit}/greeting.txt"), "hello\n");
+    write(
+        "app/@package.som",
+        "Package { name: \"app\"\n    vendor: [vendor(\"example.invalid/me/libs\", \"main\")]\n    build: [run(\"sh\", [\"-c\", \"cp vendor/libs/greeting.txt ../greeted\"])] }\n",
+    );
+    write("app/main.som", PROGRAM);
+    write("app/@package.lock", &format!("example.invalid/me/libs main {commit}\n"));
+    let som = || {
+        Command::new(env!("CARGO_BIN_EXE_som"))
+            .current_dir(dir.path().join("app"))
+            .env("SOM_CACHE", dir.path().join("cache"))
+            .args(["run", "."])
+            .output()
+            .expect("som runs")
+    };
+    let out = som();
+    assert_eq!(out.status.code(), Some(42), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(std::fs::read_to_string(dir.path().join("greeted")).unwrap(), "hello\n");
+    assert!(dir.path().join("app/vendor/libs").is_symlink());
+
+    // Again: the link is as it was.
+    let out = som();
+    assert_eq!(out.status.code(), Some(42), "{}", String::from_utf8_lossy(&out.stderr));
+
+    // Updating asks the host for what it vendors too, which can't be reached: the lock stays.
+    let update = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_som"))
+            .current_dir(dir.path().join("app"))
+            .env("SOM_CACHE", dir.path().join("cache"))
+            .args(args)
+            .output()
+            .expect("som runs")
+    };
+    for args in [&["package", "update"][..], &["package", "update", "libs"]] {
+        let out = update(args);
+        let printed = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success() && printed.contains("can't reach https://example.invalid/me/libs"), "{args:?}: {printed}");
+        let kept = std::fs::read_to_string(dir.path().join("app/@package.lock")).unwrap();
+        assert!(kept.contains(commit), "{kept}");
+    }
+
+    // A folder of the package's own is never replaced by a link.
+    std::fs::remove_file(dir.path().join("app/vendor/libs")).unwrap();
+    std::fs::create_dir(dir.path().join("app/vendor/libs")).unwrap();
+    let out = som();
+    let printed = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success() && printed.contains("not a link vendoring made"), "{printed}");
 }

@@ -1,4 +1,9 @@
 Package {
     name: "image"
+    vendor: [Vendor {
+        url: "github.com/nothings/stb"
+        at: "013ac3beddff3dbffafd5177e7972067cd2b5083"
+        into: "libs/stb/vendor/stb"
+    }]
     build: [run("make", ["-C", "libs/stb"])]
 }

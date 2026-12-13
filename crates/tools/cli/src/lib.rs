@@ -719,6 +719,9 @@ fn package_print(folder: &Path, args: &CheckArgs) -> ExitCode {
             },
         }
     }
+    for vendor in &package.vendor {
+        println!("vendors {} at {} in {}", vendor.url, vendor.at, vendor.into.display());
+    }
     for step in &package.build {
         println!("builds {} {}", step.program, step.args.join(" "));
     }
@@ -1256,7 +1259,12 @@ fn report(path: &Path, failed: Failed) {
 fn build_native(path: &Path, build: &BuildArgs, target: &Target) -> bool {
     let options = options(&build.check, target, false);
     match som_driver::build_packages(path, &options, build.allow_build) {
-        Ok(()) => true,
+        Ok(warnings) => {
+            for warning in &warnings {
+                ui::diagnostic(&warning.to_diagnostic());
+            }
+            true
+        }
         Err(errors) => {
             report(
                 path,

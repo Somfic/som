@@ -26,7 +26,7 @@ Package {
 }
 ```
 
-- **`som::package` is there without a `use`**: `Package`, `Dependency`, `local`, `git`, `Command` and `run`
+- **`som::package` is there without a `use`**: `Package`, `Dependency`, `local`, `git`, `Vendor`, `vendor`, `Command` and `run`
   (`std/package/package.som`). Fields left out take their defaults.
 - **It can only use the standard library.** It's read before the packages it names are
   found.
@@ -49,6 +49,36 @@ a unit's libraries):
   packages. `at` is a tag or branch, or a commit written whole (40 characters).
 - **A package's name** is the one its own `@package.som` gives, or else its folder's.
 - It's the only way a package is found: a `use` of one `@package.som` doesn't name is "module not found". A package checked on its own (`som check packages/anim`) names itself as its users do (`use anim::dbpf`).
+
+### What it vendors
+
+C code that lives in someone else's repository is named, not copied in:
+
+```som
+Package {
+    name: "image"
+    vendor: [Vendor {
+        url: "github.com/nothings/stb"
+        at: "013ac3beddff3dbffafd5177e7972067cd2b5083"
+        into: "libs/stb/vendor/stb"
+    }]
+    build: [run("make", ["-C", "libs/stb"])]
+}
+```
+
+- **`vendor(url, at)`** is `Vendor { url, at }`, put in `vendor/<repo>` in the package; `into` says
+  another place, relative to the `@package.som` and inside it.
+- **It's fetched like a `git` package:** at the commit `@package.lock` says (a commit written
+  whole needs no line), once, into the cache. What's in the package is a link to that
+  checkout, made again if the commit changes, and never over a folder of the package's own.
+  `.gitignore` has `vendor/` and `libs/*/vendor/`.
+- **When:** wherever the package is read, not only building: `som check` and the editor too, as
+  a header that includes vendored code is imported then. Fetching runs no code, so it
+  isn't asked about, as `build` of a git package is. It's the `fetch` step of the build's progress.
+- **`som package update`** asks for its tag or branch again, as it does for a `git` package;
+  `som package update stb` names it by its repository's name.
+- **A header** of the package's own can include vendored code by where it's linked:
+  `#include "vendor/stb/stb_image.h"` in `stb.h`.
 
 ### What it builds
 
@@ -75,7 +105,8 @@ Package {
   that has nothing to do is quick.
 - **Another system:** nothing is run for `--platform` of another: the libraries here aren't its.
 - **A git package's** `build` is code from elsewhere, so it's run only with `--allow-build`;
-  without it, the build stops and says which package asked for what.
+  without it, it's skipped with a warning saying which package asked for what. If what it builds
+  is there already, it's used as it is; if not, the missing library is an error of its own, as ever.
 - **A failure** shows what the program printed.
 
 ### `@package.lock`

@@ -7,7 +7,7 @@
 CC ?= cc
 OPT ?= -O2
 CFLAGS := -std=gnu99 $(OPT) -fPIC -ffunction-sections -fdata-sections -I . -w
-HEADERS := stb.h stb_image.h stb_image_write.h
+HEADERS := stb.h vendor/stb/stb_image.h vendor/stb/stb_image_write.h
 
 build/libstb.a: build/obj/stb.o
 	@rm -f $@

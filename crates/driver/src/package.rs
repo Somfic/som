@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::{Error, Failed, Session, Options, check_loaded_on, load};
+use crate::{Error, Failed, Options, Session, Warning, check_loaded_on, load};
 
 /// What a package's `@package.som` says it is.
 #[derive(Debug, Clone, PartialEq)]
@@ -13,7 +13,19 @@ pub struct Package {
     pub about: String,
     pub license: String,
     pub uses: Vec<Dependency>,
+    pub vendor: Vec<Vendor>,
     pub build: Vec<BuildStep>,
+}
+
+/// C code of a git repository a package builds with, fetched where `into` says.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Vendor {
+    /// `host/owner/repo`, then the folder in it if only that is wanted: as `git` says it.
+    pub url: String,
+    /// A tag, branch or commit.
+    pub at: String,
+    /// Where it's put, relative to the `@package.som`: `vendor/<repo>` if it says nothing.
+    pub into: PathBuf,
 }
 
 /// A program that builds a package's C libraries, run from `folder`: `make -C libs/cui`.
@@ -89,6 +101,7 @@ fn read(text: &str) -> Option<Package> {
         about: String::new(),
         license: String::new(),
         uses: Vec::new(),
+        vendor: Vec::new(),
         build: Vec::new(),
     };
     for line in text.lines() {
@@ -104,6 +117,15 @@ fn read(text: &str) -> Option<Package> {
                 url: word()?,
                 at: word()?,
             }),
+            "vendor" => {
+                let (url, at) = (word()?, word()?);
+                let into = word()?;
+                let into = match into.is_empty() {
+                    true => PathBuf::from("vendor").join(vendor_name(&url)),
+                    false => PathBuf::from(into),
+                };
+                package.vendor.push(Vendor { url, at, into });
+            }
             "build" => {
                 let folder = PathBuf::from(word()?);
                 let program = word()?;
@@ -156,6 +178,17 @@ pub(crate) fn dependencies(folder: &Path, root: &Path, options: &Options) -> Res
     let package = cached(&file, options)?;
     let mut found = Vec::new();
     let mut errors = Vec::new();
+    // What it vendors is there for whatever reads the package: its headers are imported, and
+    // what builds it finds the rest.
+    for vendor in &package.vendor {
+        if let Err(message) = vendored(folder, vendor, root) {
+            errors.push(Error::Load(crate::LoadError::VendorFailed {
+                file: file.clone(),
+                url: vendor.url.clone(),
+                message,
+            }));
+        }
+    }
     for used in &package.uses {
         let mut git = None;
         let place = match used {
@@ -236,32 +269,35 @@ fn in_build_order(root: &Path, options: &Options) -> Result<Vec<(Found, Package)
 }
 
 /// Runs what builds the C libraries of the program at `path` and the packages it uses, the
-/// `build` of each `@package.som`, a package's after those of the ones it uses. A git package's
-/// is run only with `allow_git`, as fetching one shouldn't be running its code. Nothing is run
-/// for another system: its libraries aren't built here. It's the `native` pass of the build, when
+/// `build` of each `@package.som`, a package's after those of the ones it uses (what they vendor is
+/// there already: loading fetched it). A git package's `build` is run only with `allow_git`, as
+/// fetching one shouldn't be running its code: it's said as a warning instead. Nothing is run for
+/// another system: its libraries aren't built here. It's the `native` pass of the build, when
 /// there's anything to run.
-pub fn build_packages(path: &Path, options: &Options, allow_git: bool) -> Result<(), Vec<Error>> {
+pub fn build_packages(path: &Path, options: &Options, allow_git: bool) -> Result<Vec<Warning>, Vec<Error>> {
     if options.toolchain.target.is_cross() {
-        return Ok(());
+        return Ok(Vec::new());
     }
     let root = load::program_folder(path);
     let order = in_build_order(&root, options)?;
     if order.iter().all(|(_, package)| package.build.is_empty()) {
-        return Ok(());
+        return Ok(Vec::new());
     }
     crate::timings::time("native", || run_steps(&order, allow_git))
 }
 
 /// Runs the `build` of each package in `order`.
-fn run_steps(order: &[(Found, Package)], allow_git: bool) -> Result<(), Vec<Error>> {
+fn run_steps(order: &[(Found, Package)], allow_git: bool) -> Result<Vec<Warning>, Vec<Error>> {
+    let mut skipped = Vec::new();
     for (found, package) in order {
         for step in &package.build {
             let shown = shown(step);
             if found.git.is_some() && !allow_git {
-                return Err(vec![Error::Load(crate::LoadError::BuildNotAllowed {
+                skipped.push(Warning::BuildSkipped {
                     package: package.name.clone(),
                     command: shown,
-                })]);
+                });
+                continue;
             }
             let output = std::process::Command::new(&step.program)
                 .args(&step.args)
@@ -284,7 +320,40 @@ fn run_steps(order: &[(Found, Package)], allow_git: bool) -> Result<(), Vec<Erro
             })]);
         }
     }
-    Ok(())
+    Ok(skipped)
+}
+
+/// Puts the git repository `vendor` says at `vendor.into` in `folder`: a link to where it's
+/// fetched, at the commit the `@package.lock` in `root` says, as a `git` package is. A link made
+/// before, to another commit, is made anew. Fetched once, and not again.
+fn vendored(folder: &Path, vendor: &Vendor, root: &Path) -> Result<(), String> {
+    if vendor.into.is_absolute() || vendor.into.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
+        return Err(format!("`{}` isn't inside the package: it's relative to it, with no `..`", vendor.into.display()));
+    }
+    let (place, _) = fetch(&vendor.url, &vendor.at, root)?;
+    let link = folder.join(&vendor.into);
+    match std::fs::read_link(&link) {
+        Ok(to) if to == place => return Ok(()),
+        Ok(_) => std::fs::remove_file(&link).map_err(|e| format!("can't replace `{}`: {e}", vendor.into.display()))?,
+        Err(_) if link.symlink_metadata().is_ok() => {
+            return Err(format!("`{}` is there already, and not a link vendoring made", vendor.into.display()));
+        }
+        Err(_) => {}
+    }
+    if let Some(parent) = link.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("can't make `{}`: {e}", parent.display()))?;
+    }
+    link_to(&place, &link).map_err(|e| format!("can't link `{}`: {e}", vendor.into.display()))
+}
+
+#[cfg(unix)]
+fn link_to(place: &Path, link: &Path) -> std::io::Result<()> {
+    std::os::unix::fs::symlink(place, link)
+}
+
+#[cfg(not(unix))]
+fn link_to(_: &Path, _: &Path) -> std::io::Result<()> {
+    Err(std::io::Error::other("vendoring is a link, which this system doesn't give yet"))
 }
 
 /// `step` as it's typed: `make -C libs/cui`.
@@ -347,14 +416,15 @@ fn fetch(url: &str, at: &str, root: &Path) -> Result<(PathBuf, String), String> 
         // A commit, written whole, is always the same one.
         None if is_commit(at) => at.to_ascii_lowercase(),
         None => {
-            let commit = commit_of(&remote, at).map_err(|e| format!("`git(\"{url}\", \"{at}\")`: {e}"))?;
+            let commit = crate::timings::time("fetch", || commit_of(&remote, at))
+                .map_err(|e| format!("`git(\"{url}\", \"{at}\")`: {e}"))?;
             lock(root, &repo, at, &commit)?;
             commit
         }
     };
     let checkout = checkout_of(&repo, &commit);
     if !checkout.is_dir() {
-        clone(&remote, &commit, &checkout)?;
+        crate::timings::time("fetch", || clone(&remote, &commit, &checkout))?;
     }
     let place = inside.iter().fold(checkout, |p, s| p.join(s));
     match place.is_dir() {
@@ -529,7 +599,7 @@ pub struct Updated {
     pub to: Option<String>,
 }
 
-/// Fetches the git packages the program at `path` uses anew: each at the commit its tag or
+/// Fetches the git packages the program at `path` uses, and what they vendor, anew: each at the commit its tag or
 /// branch is at now, said in its `@package.lock`. With `names`, only those packages (and
 /// any other from the same repository and tag or branch); without, every one, and the lock
 /// then says nothing of the ones nothing uses. If one can't be fetched, the lock is left as
@@ -553,7 +623,7 @@ pub fn update(path: &Path, toolchain: &crate::Toolchain, names: &[String]) -> Re
     }
     let (_, errors) = load::load(path, toolchain);
     let failed: Vec<Error> = (errors.into_iter())
-        .filter(|e| matches!(e, crate::LoadError::BadDependency { .. } | crate::LoadError::Package(_)))
+        .filter(|e| matches!(e, crate::LoadError::BadDependency { .. } | crate::LoadError::VendorFailed { .. } | crate::LoadError::Package(_)))
         .map(Error::Load)
         .collect();
     if !failed.is_empty() {
@@ -581,6 +651,18 @@ pub fn update(path: &Path, toolchain: &crate::Toolchain, names: &[String]) -> Re
     Ok(changed.collect())
 }
 
+/// `host/owner/repo` of a git `url`, which may go on to a folder in it.
+fn repo_of(url: &str) -> Option<String> {
+    let bare = url.split_once("://").map_or(url, |(_, rest)| rest).trim_end_matches('/');
+    let parts: Vec<&str> = bare.split('/').filter(|p| !p.is_empty()).collect();
+    Some(parts.get(..3)?.join("/"))
+}
+
+/// What a vendored repository is called: the last part of its `url`, `stb`.
+fn vendor_name(url: &str) -> String {
+    url.trim_end_matches('/').rsplit('/').next().unwrap_or_default().to_string()
+}
+
 /// The repositories and tags or branches the packages `names` are from: each one the
 /// program in `root` uses, or its packages do.
 fn updated_by_name(root: &Path, toolchain: &crate::Toolchain, names: &[String]) -> Result<Vec<(String, String)>, Vec<Error>> {
@@ -595,6 +677,19 @@ fn updated_by_name(root: &Path, toolchain: &crate::Toolchain, names: &[String]) 
             if !used.iter().any(|u| u.folder == found.folder) {
                 folders.push(found.folder.clone());
                 used.push(found);
+            }
+        }
+        // What a package vendors is asked for by its repository's name, `stb`: with no folder, as
+        // it isn't a package a program could find.
+        if let Some(file) = package_file(&folder) {
+            for vendor in cached(&file, &options)?.vendor {
+                if let Some(repo) = repo_of(&vendor.url) {
+                    used.push(Found {
+                        name: vendor_name(&vendor.url),
+                        folder: PathBuf::new(),
+                        git: Some((repo, vendor.at)),
+                    });
+                }
             }
         }
     }
@@ -640,9 +735,7 @@ fn bad(root: &Path, message: String) -> Error {
 /// (or `at`, a commit written whole), and whether that's been fetched. None if it says
 /// none, or `url` isn't a repository.
 pub fn pinned(url: &str, at: &str, root: &Path) -> Option<(String, bool)> {
-    let bare = url.split_once("://").map_or(url, |(_, rest)| rest).trim_end_matches('/');
-    let parts: Vec<&str> = bare.split('/').filter(|p| !p.is_empty()).collect();
-    let repo = parts.get(..3)?.join("/");
+    let repo = repo_of(url)?;
     let commit = locked(root, &repo, at).or_else(|| is_commit(at).then(|| at.to_ascii_lowercase()))?;
     let fetched = checkout_of(&repo, &commit).is_dir();
     Some((commit, fetched))
