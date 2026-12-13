@@ -325,7 +325,9 @@ pub fn next_version(version: &str, changes: &[Change]) -> Option<String> {
     }
     let breaking = changes.iter().any(|change| match change {
         Change::Removed(_) => true,
-        Change::Changed { old, new } => !only_adds_defaults(&old.line, &new.line),
+        Change::Changed { old, new } => {
+            !only_adds_defaults(&old.line, &new.line) && !only_relaxes_contracts(&old.line, &new.line)
+        }
         Change::Added(_) => adds_to_existing_trait(change, changes),
     });
     let added = !changes.is_empty();
@@ -356,6 +358,44 @@ fn only_adds_defaults(old: &str, new: &str) -> bool {
                 || (o == ".." && n == ".. = …")
                 || (!has_default(o) && n.strip_prefix(o.as_str()).is_some_and(|r| r.starts_with(" = ")))
         })
+}
+
+/// Whether function line `new` is `old` asking less of its callers or promising them more:
+/// a `@require` taken away, or a `@contract` added, and nothing else changed. What called it
+/// still can, and still gets what it was promised.
+fn only_relaxes_contracts(old: &str, new: &str) -> bool {
+    let (Some((old_sig, old_parts)), Some((new_sig, new_parts))) = (clauses(old), clauses(new)) else {
+        return false;
+    };
+    let of = |parts: &[(String, String)], kind: &str| -> Vec<String> {
+        (parts.iter()).filter(|(k, _)| k == kind).map(|(_, text)| text.clone()).collect()
+    };
+    let others = |parts: &[(String, String)]| -> Vec<(String, String)> {
+        (parts.iter()).filter(|(k, _)| k != "@require" && k != "@contract").cloned().collect()
+    };
+    old_sig == new_sig
+        && others(&old_parts) == others(&new_parts)
+        && of(&new_parts, "@require").iter().all(|r| of(&old_parts, "@require").contains(r))
+        && of(&old_parts, "@contract").iter().all(|c| of(&new_parts, "@contract").contains(c))
+}
+
+/// `fn halve(n: i32) -> i32 @require n > 0 @contract result < n`: its signature, then each
+/// clause after it, `@require` with `n > 0`. `None` for a line that isn't a function's.
+fn clauses(line: &str) -> Option<(&str, Vec<(String, String)>)> {
+    if !(line.starts_with("fn ") || line.starts_with("prop ")) {
+        return None;
+    }
+    let mut starts: Vec<usize> = (line.match_indices(" @").map(|(i, _)| i)).collect();
+    let sig = &line[..starts.first().copied().unwrap_or(line.len())];
+    starts.push(line.len());
+    let parts = (starts.windows(2))
+        .map(|w| {
+            let part = line[w[0] + 1..w[1]].trim();
+            let (kind, text) = part.split_once(' ').unwrap_or((part, ""));
+            (kind.to_string(), text.to_string())
+        })
+        .collect();
+    Some((sig, parts))
 }
 
 /// `pub struct P { pub x: i32, .. } @contract …`: what's before its `{`, its fields, and what's
@@ -716,6 +756,18 @@ trait Show {
         // A field added is breaking, default or not: a pattern without `..` names every field.
         let more = "struct P { x: List<A, B>, y: i32, z: i32 = 0, .. } @contract .y > 0\n";
         assert_eq!(bump(plain, more), "2.0.0");
+    }
+
+    #[test]
+    fn asking_less_or_promising_more_is_not_breaking() {
+        let was = "fn halve(n: i32) -> i32 @require n > 0 @contract result < n\n";
+        let minor = |now: &str| next_version("1.0.0", &api_changes(was, now)).unwrap();
+        assert_eq!(minor("fn halve(n: i32) -> i32 @contract result < n\n"), "1.1.0");
+        assert_eq!(minor("fn halve(n: i32) -> i32 @require n > 0 @contract result < n @contract result >= 0\n"), "1.1.0");
+        // Asking more, promising less, or both at once.
+        assert_eq!(minor("fn halve(n: i32) -> i32 @require n > 1 @contract result < n\n"), "2.0.0");
+        assert_eq!(minor("fn halve(n: i32) -> i32 @require n > 0\n"), "2.0.0");
+        assert_eq!(minor("fn halve(n: i64) -> i32 @contract result < n\n"), "2.0.0");
     }
 
     #[test]
