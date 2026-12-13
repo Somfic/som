@@ -131,14 +131,17 @@ to it slips through as a patch:
 
 - **Inferred error sets.** A new error breaks a caller matching every error: major.
 - **Contracts.** A stronger `@require`, or a weaker `@contract` or `@effect`, is major; the
-  other way round is minor. No other registry can check behaviour this far.
+  other way round is minor. No other registry can check behaviour this far. As compared
+  now: a `@require` taken away or a `@contract` added, nothing else changed, is minor; any
+  other change to them is major.
 - **Derives.** Dropping `@Copy` or `@Eq` is major.
 - **Field defaults.** `about: string = ""`. A default added is minor; one changed or
   taken away is major, since a literal that leaves the field out changes or stops compiling.
   `.. = …` says the private fields all have defaults, so a literal can make one.
-- **Enum variants.** A new one breaks exhaustive matches: major, unless the enum is
-  marked as open to new variants (something like `@nonexhaustive`).
-- **Trait methods.** A new one without a default is major.
+- **Enum variants.** A new one breaks exhaustive matches: major. An enum marked open to
+  new variants (something like `@nonexhaustive`) is not for now.
+- **Trait methods.** A new one without a default is major. So is a `pub fn` in a trait
+  losing its `pub`: `x.next()` then has to be `Iterator::next(&x)`.
 - **Blanket impls.** A new one upstream can collide with an impl downstream (orphan rule):
   major.
 - **Constants' values.** A dependent can use one while compiling, in a type (`[u8; MAX]`)
@@ -147,6 +150,10 @@ to it slips through as a patch:
 - Whether a function can run while compiling needn't be shown: any can. Size and layout
   aren't shown either: only `size_of` sees them, and counting every private field as a
   break would make nearly every change major.
+
+The dump reads as the source does: `impl<T: Copy> Box<T> { fn get(&self) -> T }`,
+`prop len: usize`, a trait's `fn area(&self) -> i32`, one line an item, so a diff of two is
+a diff of lines.
 
 ### Additions must not break
 

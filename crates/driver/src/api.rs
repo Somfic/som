@@ -35,7 +35,7 @@ pub fn api(ast: &Ast, names: &Names, typed: &Typed, root: &Path) -> String {
         for (at, item) in module.items.iter().enumerate() {
             match item {
                 Item::Func(f) if public(ast, *f) && !from_header(ast.funcs.span(*f)) => {
-                    lines.push(func_line(ast, names, typed, *f))
+                    lines.push(func_line(ast, names, typed, *f, &[]))
                 }
                 Item::Struct(s)
                     if ast.structs[*s].visibility == Visibility::Public
@@ -90,15 +90,16 @@ pub fn api(ast: &Ast, names: &Names, typed: &Typed, root: &Path) -> String {
                     let methods: Vec<String> = (consts.chain(uses).chain(
                         (block.methods.iter())
                             .filter(|&&m| public(ast, m))
-                            .map(|&m| format!("    {}", func_line(ast, names, typed, m))),
+                            .map(|&m| format!("    {}", func_line(ast, names, typed, m, &block.generics))),
                     ))
                     .collect();
                     if !methods.is_empty() {
                         let target = match &block.trait_ {
-                            Some((trait_, _)) => format!("{trait_} for {}", target_text(ast, block, false)),
-                            None => target_text(ast, block, false),
+                            Some(_) => format!("{} for {}", trait_ref(ast, block), target_text(ast, block, true)),
+                            None => target_text(ast, block, true),
                         };
-                        lines.push(format!("impl {target} {{\n{}\n}}", methods.join("\n")));
+                        let generics = generics_text(ast, &block.generics);
+                        lines.push(format!("impl{generics} {target} {{\n{}\n}}", methods.join("\n")));
                     }
                 }
                 _ => {}
@@ -245,13 +246,26 @@ fn public(ast: &Ast, f: Id<Func>) -> bool {
 }
 
 /// `fn load(path: string) -> i64!(NotFound, ParseError)`.
-fn func_line(ast: &Ast, names: &Names, typed: &Typed, f: Id<Func>) -> String {
+fn func_line(ast: &Ast, names: &Names, typed: &Typed, f: Id<Func>, outer: &[Generic]) -> String {
     let func = &ast.funcs[f];
     let sig = typed.func(f);
     let params: Vec<String> = (func.params.iter().zip(&sig.params))
-        .map(|(p, &t)| format!("{}: {}", p.name, typed.table.display(t, names)))
+        .map(|(p, &t)| {
+            let ty = typed.table.display(t, names);
+            match &*p.name.name {
+                // `&self`: its type is the block's, said on the block's line.
+                "self" if ty.starts_with("&mut ") => "&mut self".to_string(),
+                "self" if ty.starts_with('&') => "&self".to_string(),
+                "self" => "self".to_string(),
+                _ => format!("{}: {ty}", p.name),
+            }
+        })
         .collect();
+    // A method's copies of its block's or trait's parameters, `Self` too, come first: the
+    // block's line says them.
+    let from_outside = |g: &Generic| &*g.name.name == "Self" || outer.iter().any(|o| o.name.name == g.name.name);
     let generics: Vec<String> = (func.written_generics())
+        .skip_while(|g| from_outside(g))
         .map(|g| generic_text(ast, g))
         .collect();
     let generics = match generics.is_empty() {
@@ -268,11 +282,11 @@ fn func_line(ast: &Ast, names: &Names, typed: &Typed, f: Id<Func>) -> String {
         (true, false) => "prop",
         _ => "fn",
     };
-    let mut line = format!(
-        "{keyword} {}{generics}({}){ret}",
-        func.name,
-        params.join(", ")
-    );
+    // `prop len: usize`: read as a field is, so said as one.
+    let mut line = match func.prop {
+        true => format!("{keyword} {}: {}", func.name, ret.strip_prefix(" -> ").unwrap_or("()")),
+        false => format!("{keyword} {}{generics}({}){ret}", func.name, params.join(", ")),
+    };
     for w in &func.requires {
         line.push_str(&format!(" @require {}", where_text(ast, w)));
     }
@@ -593,7 +607,9 @@ fn trait_text(ast: &Ast, names: &Names, typed: &Typed, t: Id<Trait>) -> String {
     // ` = …` for one with a body, which what implements the trait needn't write.
     members.extend((tr.methods.iter()).map(|&m| {
         let default = if ast.funcs[m].body.is_some() { " = …" } else { "" };
-        format!("    {}{default}", func_line(ast, names, typed, m))
+        // `pub fn` in a trait: called on values too, `x.next()`.
+        let on_values = if ast.funcs[m].on_values { "pub " } else { "" };
+        format!("    {on_values}{}{default}", func_line(ast, names, typed, m, &tr.generics))
     }));
     let head = format!(
         "trait {}{}{supers}",
