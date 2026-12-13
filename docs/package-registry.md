@@ -77,14 +77,15 @@ what compiling made.
   that say the same are one library, which is how one is made of more than one repository.
 - **`sources`, `skip`:** globs from the repository's folder, `src/*.c`, `**/*.cpp`: what's
   compiled, and of that what isn't. (A library with only `glue`, like stb, has none.)
-- **`glue`:** C or C++ of the package itself, relative to the `@package.som`, compiled with
+- **`glue`:** C or C++ of the package itself, beside its `.som` files, compiled with
   the library: what makes it usable from som, `extern "C"` for C++. The package folder is on the
   include path for it.
 - **`include`:** where `#include` looks in the repository, from its folder: `["."]`, the folder itself, if
   it says nothing, and nowhere in it with `[]`.
 - **`headers`:** directories of the repository whose headers are the library's own: `use extern`
-  imports the constants and types of what they declare, as it does of the headers in a folder
-  named like the library (`cui/cui.h`). For a header in no such folder, joltc's `include/joltc.h`.
+  imports the constants and types of what they declare, as it does of the package's own headers (the
+  glue's, which always are) and of those in a folder named like the library (`cui/cui.h`). For a
+  header of the repository in no such folder, joltc's `include/joltc.h`.
 - **`defines`, `flags`:** `-D` for each, and more flags for the compiler: `-std=c++17`. What
   `@package.som` shares between entries is a function returning the list, since a list moves
   when it's used.

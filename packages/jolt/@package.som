@@ -7,7 +7,7 @@ fn defines() -> List<string> = ["NDEBUG", "JPH_DEBUG_RENDERER"]
 Package {
     name: "jolt"
     // Jolt Physics v5.7.0 (MIT) and joltc, Amer Koleci's C interface to it, which som imports through
-    // `include/jolt/jolt.h`, with `ext/`: ours, what joltc can't do from som (`jolt_ext.h` says each):
+    // `jolt.h`, with `jolt_ext.cpp` and `jolt_ext.h`: ours, what joltc can't do from som (`jolt_ext.h` says each):
     // a closest-hit ray with its normal and one for a swept shape (joltc gives every hit to a C
     // callback), the points a body touches others at, a hinge for a ragdoll part, a joint's
     // strength, a temp allocator and the once-a-process setup. Not Jolt's compute backends for
@@ -28,7 +28,7 @@ Package {
             at: "add2fadd57f06468c1a5f70d0833ad6cf669a95d"
             name: "jolt"
             sources: ["src/joltc.cpp"]
-            glue: ["ext/jolt_ext.cpp"]
+            glue: ["jolt_ext.cpp"]
             include: ["include"]
             headers: ["include"]
             defines: defines()

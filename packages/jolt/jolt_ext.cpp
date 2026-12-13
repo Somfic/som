@@ -1,6 +1,6 @@
 // What joltc can't do from a language with no C++ callbacks: see jolt_ext.h.
 
-#include "jolt/jolt_ext.h"
+#include "jolt_ext.h"
 
 #include <mutex>
 

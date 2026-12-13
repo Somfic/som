@@ -57,23 +57,17 @@ pub(crate) fn prepare(folder: &Path, package: &Package, root: &Path) -> Vec<(Str
         if let Err(message) = link(&dir.join("package"), folder) {
             errors.push((name.to_string(), message));
         }
-        // Whose headers are the library's own, as `use extern` reads them.
-        let own: Vec<String> = (parts.iter().enumerate())
-            .flat_map(|(i, part)| {
-                let place = dir.join(format!("repo{i}"));
-                part.headers.iter().map(move |header| place.join(header).to_string_lossy().into_owned())
-            })
+        // Whose headers are the library's own, as `use extern` reads them: the package's, which is
+        // the glue, and what each repository says.
+        let said = (parts.iter().enumerate()).flat_map(|(i, part)| {
+            let place = dir.join(format!("repo{i}"));
+            part.headers.iter().map(move |header| place.join(header))
+        });
+        let own: Vec<String> = std::iter::once(dir.join("package"))
+            .chain(said)
+            .map(|path| std::path::absolute(&path).unwrap_or(path).to_string_lossy().into_owned())
             .collect();
-        let own = own.iter().map(|path| std::path::absolute(path).unwrap_or_else(|_| path.into()));
-        let own: Vec<String> = own.map(|path| path.to_string_lossy().into_owned()).collect();
-        match own.is_empty() {
-            true => {
-                let _ = std::fs::remove_file(dir.join("headers"));
-            }
-            false => {
-                let _ = std::fs::write(dir.join("headers"), own.join("\n") + "\n");
-            }
-        }
+        let _ = std::fs::write(dir.join("headers"), own.join("\n") + "\n");
         for (i, part) in parts.iter().enumerate() {
             let placed = fetch(&part.url, &part.at, root).and_then(|(place, _)| match part.patches.is_empty() {
                 true => Ok(place),
