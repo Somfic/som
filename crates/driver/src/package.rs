@@ -232,10 +232,9 @@ pub(crate) fn dependencies(folder: &Path, root: &Path, options: &Options) -> Res
     // The C code it's built with is there for whatever reads the package: its headers are
     // imported, and what builds it finds the rest.
     for problem in crate::extern_code::prepare(folder, &package, root) {
-        errors.push(Error::Load(crate::LoadError::CodeFailed {
+        errors.push(Error::Load(crate::LoadError::BadDependency {
             file: file.clone(),
             span: locate(&file, options, &problem.find),
-            url: problem.url,
             message: problem.message,
         }));
     }
@@ -251,7 +250,7 @@ pub(crate) fn dependencies(folder: &Path, root: &Path, options: &Options) -> Res
                 let place = crate::load::tidy(&folder.join(path));
                 match place.is_dir() {
                     true => Ok(place),
-                    false => Err(format!("`local(\"{}\")`: there's no folder there", path.display())),
+                    false => Err(format!("cannot find folder `{}`: relative to the `@package.som`", path.display())),
                 }
             }
             Dependency::Git { url, at } => {
@@ -443,7 +442,7 @@ pub(crate) fn patched(place: &Path, folder: &Path, patches: &[PathBuf], group: &
             for (file, patch) in files.iter().zip(patches) {
                 let shown = file.to_string_lossy();
                 git(&["apply", "--whitespace=nowarn", &shown], Some(&partial))
-                    .map_err(|e| format!("the patch `{}` doesn't apply: {e}", patch.display()))?;
+                    .map_err(|e| format!("patch `{}` doesn't apply: {e}", patch.display()))?;
             }
             Ok(())
         })
@@ -506,7 +505,7 @@ fn shown(step: &BuildStep) -> String {
 
 /// Whether what's said of fetching is about the tag, branch or commit, not the repository.
 pub(crate) fn blames_at(message: &str) -> bool {
-    message.starts_with("there's no tag or branch") || message.starts_with("say a tag, branch or commit")
+    message.starts_with("cannot find tag or branch") || message.starts_with("no tag, branch or commit") || message.starts_with("cannot find commit")
 }
 
 /// Where a value of the `@package.som` at `file` is written, as text with its quotes: the last of
@@ -572,10 +571,10 @@ pub(crate) fn fetch_in(url: &str, at: &str, root: &Path, group: Option<&str>) ->
     let bare = url.split_once("://").map_or(url, |(_, rest)| rest).trim_end_matches('/');
     let parts: Vec<&str> = bare.split('/').filter(|p| !p.is_empty()).collect();
     if parts.len() < 3 {
-        return Err("say the repository as `host/owner/repo`, then the folder in it if only that is wanted".to_string());
+        return Err(format!("cannot find repository `{url}`: say it as `host/owner/repo`, then the folder in it if only that is wanted"));
     }
     if at.is_empty() {
-        return Err("say a tag, branch or commit".to_string());
+        return Err("no tag, branch or commit: say which".to_string());
     }
     let (repo, inside) = parts.split_at(3);
     let remote = format!("https://{}", repo.join("/"));
@@ -597,7 +596,7 @@ pub(crate) fn fetch_in(url: &str, at: &str, root: &Path, group: Option<&str>) ->
     let place = inside.iter().fold(checkout, |p, s| p.join(s));
     match place.is_dir() {
         true => Ok((place, repo)),
-        false => Err(format!("there's no folder `{}` in it", inside.join("/"))),
+        false => Err(format!("cannot find folder `{}`: in the repository", inside.join("/"))),
     }
 }
 
@@ -668,14 +667,25 @@ fn git_within(args: &[&str], dir: Option<&Path>, limit: std::time::Duration) -> 
     }
 }
 
+/// What a repository can't be asked says when it isn't there, or needs a login: a host says the same of both.
+const NEEDS_LOGIN: &str = "it isn't there, or it needs a login";
+
+/// A repository that can't be asked, as a message: `repo` is `host/owner/repo`.
+fn unreachable(repo: &str, said: &str) -> String {
+    match said == NEEDS_LOGIN {
+        true => format!("cannot find repository `{repo}`: {said}"),
+        false => format!("cannot reach `{repo}`: {said}"),
+    }
+}
+
 /// What git said, as it means: a host says a repository that isn't there needs a login.
 fn explained(said: &str) -> String {
     let said = said.trim_start_matches("fatal: ").trim();
     if said.contains("could not read Username") || said.contains("terminal prompts disabled") || said.contains("Repository not found") {
-        return "there's no such repository, or it needs a login".to_string();
+        return NEEDS_LOGIN.to_string();
     }
     if said.contains("Could not resolve host") || said.contains("unable to access") && said.contains("resolve") {
-        return format!("the host can't be reached ({said})");
+        return "the host can't be reached".to_string();
     }
     said.to_string()
 }
@@ -683,7 +693,7 @@ fn explained(said: &str) -> String {
 /// The commit tag, branch or commit `at` of `remote` is now, asking it: a tag before a branch
 /// of the same name. A commit is written whole, as only a tag or branch can be asked for.
 fn commit_of(remote: &str, at: &str) -> Result<String, String> {
-    let refs = git(&["ls-remote", remote, at], None).map_err(|e| format!("can't reach {remote}: {e}"))?;
+    let refs = git(&["ls-remote", remote, at], None).map_err(|e| unreachable(remote.trim_start_matches("https://"), &e))?;
     let named = |name: &str| {
         (refs.lines())
             .filter_map(|line| line.split_once('\t'))
@@ -694,8 +704,28 @@ fn commit_of(remote: &str, at: &str) -> Result<String, String> {
     let found = named(&format!("{tag}^{{}}")).or_else(|| named(&tag)).or_else(|| named(&format!("refs/heads/{at}")));
     match found {
         Some(commit) => Ok(commit),
-        None if at.chars().all(|c| c.is_ascii_hexdigit()) => Err(format!("there's no tag or branch `{at}`: a commit is written whole, all 40 characters")),
-        None => Err(format!("there's no tag or branch `{at}`")),
+        None => {
+            let repo = remote.trim_start_matches("https://");
+            let names = remote_refs(remote).map(|refs| ref_names(&refs)).unwrap_or_default();
+            Err(no_such_ref(repo, at, &names))
+        }
+    }
+}
+
+/// The names of the tags and branches of `refs`.
+fn ref_names(refs: &[(String, String)]) -> Vec<String> {
+    let name = |r: &str| r.strip_prefix("refs/tags/").or_else(|| r.strip_prefix("refs/heads/")).map(str::to_string);
+    refs.iter().filter_map(|(_, r)| name(r)).collect()
+}
+
+/// That `repo` has no tag or branch `at`, as a message: with the one that is close, if there is one.
+fn no_such_ref(repo: &str, at: &str, names: &[String]) -> String {
+    match som_base::diagnostics::closest_match(at, names, 2) {
+        Some(close) => format!("cannot find tag or branch `{at}`: did you mean `{close}`?"),
+        None if at.chars().all(|c| c.is_ascii_hexdigit()) && at.len() >= 7 => {
+            format!("cannot find tag or branch `{at}`: a commit is written whole, all 40 characters")
+        }
+        None => format!("cannot find tag or branch `{at}`: in {repo}"),
     }
 }
 
@@ -721,7 +751,10 @@ fn clone(remote: &str, commit: &str, into: &Path) -> Result<(), String> {
             .and_then(|_| git(&["checkout", "--quiet", commit], Some(&partial)));
         if let Err(e) = whole {
             let _ = std::fs::remove_dir_all(&partial);
-            return Err(format!("can't fetch {remote} at {commit}: {e}"));
+            return Err(match e == NEEDS_LOGIN {
+                true => unreachable(remote.trim_start_matches("https://"), &e),
+                false => format!("cannot fetch `{}` at `{}`: {e}", remote.trim_start_matches("https://"), &commit[..commit.len().min(10)]),
+            });
         }
     }
     match std::fs::rename(&partial, into) {
@@ -839,7 +872,7 @@ pub fn update(path: &Path, toolchain: &crate::Toolchain, names: &[String]) -> Re
     }
     let (_, errors) = load::load(path, toolchain);
     let failed: Vec<Error> = (errors.into_iter())
-        .filter(|e| matches!(e, crate::LoadError::BadDependency { .. } | crate::LoadError::CodeFailed { .. } | crate::LoadError::Package(_)))
+        .filter(|e| matches!(e, crate::LoadError::BadDependency { .. } | crate::LoadError::Package(_)))
         .map(Error::Load)
         .collect();
     if !failed.is_empty() {
@@ -1003,38 +1036,35 @@ pub(crate) fn verify(file: &Path, options: &Options) -> Vec<Error> {
         _ => Path::new("."),
     };
     let mut errors = Vec::new();
-    let mut say = |code: Option<&str>, find: Vec<String>, message: String| {
+    let mut say = |find: Vec<String>, message: String| {
         let span = locate(file, options, &find);
-        errors.push(Error::Load(match code {
-            Some(url) => crate::LoadError::CodeFailed { file: file.to_path_buf(), url: url.to_string(), message, span },
-            None => crate::LoadError::BadDependency { file: file.to_path_buf(), message, span },
-        }));
+        errors.push(Error::Load(crate::LoadError::BadDependency { file: file.to_path_buf(), message, span }));
     };
     for used in &package.uses {
         match used {
             Dependency::Local(path) => {
                 if !crate::load::tidy(&folder.join(path)).is_dir() {
-                    let message = format!("`local(\"{}\")`: there's no folder there", path.display());
-                    say(None, vec![path.display().to_string()], message);
+                    let message = format!("cannot find folder `{}`: relative to the `@package.som`", path.display());
+                    say(vec![path.display().to_string()], message);
                 }
             }
             Dependency::Git { url, at } => {
                 if let Some((at_wrong, message)) = remote_problem(url, at, folder) {
                     let find = if at_wrong { vec![url.clone(), at.clone()] } else { vec![url.clone()] };
-                    say(None, find, message);
+                    say(find, message);
                 }
             }
             Dependency::Extern(code) => {
                 if let Some((at_wrong, message)) = remote_problem(&code.url, &code.at, folder) {
                     let find = if at_wrong { vec![code.url.clone(), code.at.clone()] } else { vec![code.url.clone()] };
-                    say(Some(&code.url), find, message);
+                    say(find, message);
                 }
                 let mut missing = crate::extern_code::missing_files(folder, code);
                 if let Some(place) = cached_checkout(&code.url, &code.at, folder) {
                     missing.extend(crate::extern_code::missing_in(&place, code));
                 }
                 for (value, message) in missing {
-                    say(Some(&code.url), vec![code.url.clone(), value], message);
+                    say(vec![code.url.clone(), value], message);
                 }
             }
         }
@@ -1059,10 +1089,10 @@ fn cached_checkout(url: &str, at: &str, root: &Path) -> Option<PathBuf> {
 /// `at` that's wrong. Nothing if it's fetched already.
 fn remote_problem(url: &str, at: &str, root: &Path) -> Option<(bool, String)> {
     let Some(repo) = repo_of(url) else {
-        return Some((false, "say the repository as `host/owner/repo`, then the folder in it if only that is wanted".into()));
+        return Some((false, format!("cannot find repository `{url}`: say it as `host/owner/repo`, then the folder in it if only that is wanted")));
     };
     if at.is_empty() {
-        return Some((true, "say a tag, branch or commit".into()));
+        return Some((true, "no tag, branch or commit: say which".into()));
     }
     if cached_checkout(url, at, root).is_some() {
         return None;
@@ -1070,7 +1100,7 @@ fn remote_problem(url: &str, at: &str, root: &Path) -> Option<(bool, String)> {
     let remote = format!("https://{repo}");
     let refs = match remote_refs(&remote) {
         Ok(refs) => refs,
-        Err(message) => return Some((false, format!("can't reach {remote}: {message}"))),
+        Err(message) => return Some((false, unreachable(&repo, &message))),
     };
     if is_commit(at) {
         // Written whole, it needn't be one of the refs: fetching it says.
@@ -1080,19 +1110,11 @@ fn remote_problem(url: &str, at: &str, root: &Path) -> Option<(bool, String)> {
         }
         return fetch(url, at, root).err().map(|message| (true, message));
     }
-    let names: Vec<String> = refs.iter().filter_map(|(_, r)| r.strip_prefix("refs/tags/").or_else(|| r.strip_prefix("refs/heads/")).map(str::to_string)).collect();
+    let names = ref_names(&refs);
     if names.iter().any(|n| n == at) {
         return None;
     }
-    let mut message = format!("there's no tag or branch `{at}` in {repo}");
-    match som_base::diagnostics::closest_match(at, &names, 2) {
-        Some(close) => message.push_str(&format!(": did you mean `{close}`?")),
-        None if at.chars().all(|c| c.is_ascii_hexdigit()) && at.len() >= 7 => {
-            message.push_str(": a commit is written whole, all 40 characters");
-        }
-        None => {}
-    }
-    Some((true, message))
+    Some((true, no_such_ref(&repo, at, &names)))
 }
 
 /// The commit and name of each tag and branch of `remote`: asked once in a few minutes, and what

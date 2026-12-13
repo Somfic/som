@@ -450,7 +450,7 @@ fn a_package_where_there_is_no_folder_is_said() {
     let (_dir, main) = program(&["nowhere"], "use nowhere;\n\nfn main() -> i32 = 0;\n");
 
     let errors = found(&analyzed(&main, &[]));
-    assert!(errors.iter().any(|e| e.contains("there's no folder there")), "{errors:#?}");
+    assert!(errors.iter().any(|e| e.contains("cannot find folder")), "{errors:#?}");
 }
 
 /// A name is one package in a program: two packages that use the same name for different

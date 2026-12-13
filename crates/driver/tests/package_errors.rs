@@ -17,7 +17,7 @@ fn problems(text: &str) -> Vec<(String, String, String)> {
     for error in &analysis.errors {
         let diagnostic = error.to_diagnostic();
         for label in &diagnostic.labels {
-            found.push((error.kind(), label.span.get_text().to_string(), label.message.to_string()));
+            found.push((error.kind(), label.span.get_text().to_string(), format!("{}: {}", diagnostic.message, label.message)));
         }
         if diagnostic.labels.is_empty() {
             found.push((error.kind(), String::new(), diagnostic.message.to_string()));
@@ -38,8 +38,9 @@ fn a_repository_said_without_its_owner_is_underlined_where_it_is_written() {
     );
     assert_eq!(found.len(), 1, "{found:?}");
     let (kind, underlined, message) = &found[0];
-    assert_eq!(kind, "CodeFailed");
+    assert_eq!(kind, "BadDependency");
     assert_eq!(underlined, "\"github.com/nothingsstb\"");
+    assert!(message.starts_with("cannot find repository `github.com/nothingsstb`"), "{message}");
     assert!(message.contains("host/owner/repo"), "{message}");
 }
 
@@ -55,7 +56,7 @@ fn nothing_said_of_which_tag_is_underlined_at_it() {
     let found = problems("Package {\n    name: \"x\"\n    uses: [git(\"github.com/me/libs\", \"\")]\n}\n");
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!(found[0].1, "\"\"");
-    assert!(found[0].2.contains("say a tag, branch or commit"), "{found:?}");
+    assert!(found[0].2.contains("no tag, branch or commit"), "{found:?}");
 }
 
 #[test]
@@ -73,9 +74,9 @@ fn a_repository_that_cant_be_reached_and_a_file_that_isnt_there_are_each_underli
     );
     let at = |text: &str| found.iter().find(|(_, underlined, _)| underlined == text);
     let url = at("\"example.invalid/me/libs\"").unwrap_or_else(|| panic!("{found:?}"));
-    assert!(url.2.contains("can't reach"), "{found:?}");
+    assert!(url.2.starts_with("cannot reach `example.invalid/me/libs`"), "{found:?}");
     let glue = at("\"missing.c\"").unwrap_or_else(|| panic!("{found:?}"));
-    assert!(glue.2.contains("there's no file `missing.c`"), "{found:?}");
+    assert!(glue.2.starts_with("cannot find file `missing.c`"), "{found:?}");
     // The one that's there isn't.
     assert!(at("\"glue.c\"").is_none(), "{found:?}");
 }
@@ -100,7 +101,7 @@ fn a_repository_that_isnt_there_is_underlined_at_its_url() {
     );
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!(found[0].1, "\"github.com/nothings/stbxx\"");
-    assert!(found[0].2.contains("there's no such repository"), "{found:?}");
+    assert!(found[0].2.starts_with("cannot find repository `github.com/nothings/stbxx`"), "{found:?}");
 }
 
 /// The repository's own manifests say what's there: each one `packages/` and `example/` have.

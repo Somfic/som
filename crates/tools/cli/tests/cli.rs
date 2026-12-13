@@ -359,7 +359,7 @@ fn a_program_uses_the_packages_its_package_file_names() {
     write("app/@package.som", "Package { name: \"app\"\n    uses: [local(\"../nowhere\")] }\n");
     let out = som(&dir.path().join("app"), &["run", "."]);
     let printed = String::from_utf8_lossy(&out.stderr);
-    assert!(printed.contains("`local(\"../nowhere\")`: there's no folder there"), "{printed}");
+    assert!(printed.contains("cannot find folder `../nowhere`"), "{printed}");
 }
 
 #[test]
@@ -397,7 +397,7 @@ fn a_git_package_is_used_at_the_commit_its_lock_says_without_fetching_it() {
     // Updating asks the host, which can't be reached: the lock is left as it was.
     let out = som(&["package", "update"]);
     let printed = String::from_utf8_lossy(&out.stderr);
-    assert!(!out.status.success() && printed.contains("can't reach https://example.invalid/me/libs"), "{printed}");
+    assert!(!out.status.success() && printed.contains("cannot reach `example.invalid/me/libs`"), "{printed}");
     let kept = std::fs::read_to_string(dir.path().join("app/@package.lock")).unwrap();
     assert!(kept.contains(&lock), "{kept}");
 
@@ -408,10 +408,10 @@ fn a_git_package_is_used_at_the_commit_its_lock_says_without_fetching_it() {
     // Only the packages named, and only ones it uses.
     let out = som(&["package", "update", "circles"]);
     let printed = String::from_utf8_lossy(&out.stderr);
-    assert!(!out.status.success() && printed.contains("there's no package `circles`: it uses shapes"), "{printed}");
+    assert!(!out.status.success() && printed.contains("there's no package `circles`") && printed.contains("it uses shapes"), "{printed}");
     let out = som(&["package", "update", "shapes"]);
     let printed = String::from_utf8_lossy(&out.stderr);
-    assert!(!out.status.success() && printed.contains("can't reach"), "{printed}");
+    assert!(!out.status.success() && printed.contains("cannot reach"), "{printed}");
     let kept = std::fs::read_to_string(dir.path().join("app/@package.lock")).unwrap();
     assert!(kept.contains(&lock), "{kept}");
 }

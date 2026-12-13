@@ -46,7 +46,6 @@ fn libraries(package: &Package) -> BTreeMap<&str, Vec<&ExternCode>> {
 /// What's wrong with C code a package is built with: of `url`'s entry, at the value written after
 /// each of `find` in turn (the url, then the file or folder it's about), and what.
 pub(crate) struct Problem {
-    pub url: String,
     pub find: Vec<String>,
     pub message: String,
 }
@@ -59,7 +58,7 @@ pub(crate) fn prepare(folder: &Path, package: &Package, root: &Path) -> Vec<Prob
     let mut problems = Vec::new();
     for (name, parts) in libraries(package) {
         let dir = folder_of(folder, name);
-        let here = |message: String| Problem { url: name.to_string(), find: Vec::new(), message };
+        let here = |message: String| Problem { find: Vec::new(), message };
         if let Err(e) = std::fs::create_dir_all(&dir) {
             problems.push(here(format!("can't make `{}`: {e}", dir.display())));
             continue;
@@ -81,7 +80,6 @@ pub(crate) fn prepare(folder: &Path, package: &Package, root: &Path) -> Vec<Prob
         for (i, part) in parts.iter().enumerate() {
             let group = group_of(name);
             let about = |value: &str, message: String| Problem {
-                url: part.url.clone(),
                 find: vec![part.url.clone(), value.to_string()],
                 message,
             };
@@ -101,7 +99,7 @@ pub(crate) fn prepare(folder: &Path, package: &Package, root: &Path) -> Vec<Prob
                         (None, false) => String::new(),
                     };
                     problems.push(match value.is_empty() {
-                        true => Problem { url: part.url.clone(), find: vec![part.url.clone()], message },
+                        true => Problem { find: vec![part.url.clone()], message },
                         false => about(&value, message),
                     });
                     continue;
@@ -119,11 +117,11 @@ pub(crate) fn prepare(folder: &Path, package: &Package, root: &Path) -> Vec<Prob
 /// What the package says is in it, and isn't: its glue, and its patches.
 pub(crate) fn missing_files(folder: &Path, part: &ExternCode) -> Vec<(String, String)> {
     let glue = part.glue.iter().filter(|g| !folder.join(g).is_file()).map(|g| {
-        (g.clone(), format!("there's no file `{g}` in the package: glue is C or C++ beside the `@package.som`"))
+        (g.clone(), format!("cannot find file `{g}`: glue is C or C++ beside the `@package.som`"))
     });
     let patches = part.patches.iter().filter(|p| !folder.join(p).is_file()).map(|p| {
         let shown = p.to_string_lossy().into_owned();
-        (shown.clone(), format!("there's no patch `{shown}` in the package"))
+        (shown.clone(), format!("cannot find patch `{shown}`: relative to the `@package.som`"))
     });
     glue.chain(patches).collect()
 }
@@ -140,12 +138,12 @@ pub(crate) fn missing_in(place: &Path, part: &ExternCode) -> Vec<(String, String
     let mut missing = Vec::new();
     for pattern in &part.sources {
         if expand(place, std::slice::from_ref(pattern), &[]).is_err() {
-            missing.push((pattern.clone(), format!("`{pattern}` matches no file in the repository")));
+            missing.push((pattern.clone(), format!("no file matches `{pattern}`: in the repository")));
         }
     }
     for folder in part.include.iter().chain(&part.headers) {
         if !place.join(folder).is_dir() {
-            missing.push((folder.clone(), format!("there's no folder `{folder}` in the repository")));
+            missing.push((folder.clone(), format!("cannot find folder `{folder}`: in the repository")));
         }
     }
     if let Ok(mut checked) = CHECKED.lock() {
