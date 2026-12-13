@@ -13,6 +13,16 @@ pub struct Package {
     pub about: String,
     pub license: String,
     pub uses: Vec<Dependency>,
+    pub build: Vec<BuildStep>,
+}
+
+/// A program that builds a package's C libraries, run from `folder`: `make -C libs/cui`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BuildStep {
+    pub program: String,
+    pub args: Vec<String>,
+    /// Relative to the `@package.som`.
+    pub folder: PathBuf,
 }
 
 /// Where a package it uses is found.
@@ -79,6 +89,7 @@ fn read(text: &str) -> Option<Package> {
         about: String::new(),
         license: String::new(),
         uses: Vec::new(),
+        build: Vec::new(),
     };
     for line in text.lines() {
         let (key, rest) = line.split_once(' ').unwrap_or((line, ""));
@@ -93,6 +104,15 @@ fn read(text: &str) -> Option<Package> {
                 url: word()?,
                 at: word()?,
             }),
+            "build" => {
+                let folder = PathBuf::from(word()?);
+                let program = word()?;
+                package.build.push(BuildStep {
+                    program,
+                    args: words.collect(),
+                    folder,
+                });
+            }
             _ => return None,
         }
     }
@@ -178,6 +198,103 @@ pub(crate) fn dependencies(folder: &Path, root: &Path, options: &Options) -> Res
         true => Ok(found),
         false => Err(errors),
     }
+}
+
+
+/// The packages the program at `path` uses, and its own, in the order they're built: each after
+/// the ones it uses.
+fn in_build_order(root: &Path, options: &Options) -> Result<Vec<(Found, Package)>, Vec<Error>> {
+    fn visit(
+        found: Found,
+        root: &Path,
+        options: &Options,
+        seen: &mut Vec<PathBuf>,
+        order: &mut Vec<(Found, Package)>,
+    ) -> Result<(), Vec<Error>> {
+        if seen.contains(&found.folder) {
+            return Ok(());
+        }
+        seen.push(found.folder.clone());
+        let Some(file) = package_file(&found.folder) else {
+            return Ok(());
+        };
+        for used in dependencies(&found.folder, root, options)? {
+            visit(used, root, options, seen, order)?;
+        }
+        let package = cached(&file, options)?;
+        order.push((found, package));
+        Ok(())
+    }
+    let program = Found {
+        name: String::new(),
+        folder: crate::load::tidy(root),
+        git: None,
+    };
+    let mut order = Vec::new();
+    visit(program, root, options, &mut Vec::new(), &mut order)?;
+    Ok(order)
+}
+
+/// Runs what builds the C libraries of the program at `path` and the packages it uses, the
+/// `build` of each `@package.som`, a package's after those of the ones it uses. A git package's
+/// is run only with `allow_git`, as fetching one shouldn't be running its code. Nothing is run
+/// for another system: its libraries aren't built here. It's the `native` pass of the build, when
+/// there's anything to run.
+pub fn build_packages(path: &Path, options: &Options, allow_git: bool) -> Result<(), Vec<Error>> {
+    if options.toolchain.target.is_cross() {
+        return Ok(());
+    }
+    let root = load::program_folder(path);
+    let order = in_build_order(&root, options)?;
+    if order.iter().all(|(_, package)| package.build.is_empty()) {
+        return Ok(());
+    }
+    crate::timings::time("native", || run_steps(&order, allow_git))
+}
+
+/// Runs the `build` of each package in `order`.
+fn run_steps(order: &[(Found, Package)], allow_git: bool) -> Result<(), Vec<Error>> {
+    for (found, package) in order {
+        for step in &package.build {
+            let shown = shown(step);
+            if found.git.is_some() && !allow_git {
+                return Err(vec![Error::Load(crate::LoadError::BuildNotAllowed {
+                    package: package.name.clone(),
+                    command: shown,
+                })]);
+            }
+            let output = std::process::Command::new(&step.program)
+                .args(&step.args)
+                .current_dir(found.folder.join(&step.folder))
+                .output();
+            let (status, text) = match output {
+                Ok(out) if out.status.success() => continue,
+                Ok(out) => {
+                    let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
+                    text.push_str(&String::from_utf8_lossy(&out.stderr));
+                    (out.status.to_string(), text)
+                }
+                Err(e) => (format!("can't run it: {e}"), String::new()),
+            };
+            return Err(vec![Error::Load(crate::LoadError::BuildFailed {
+                file: found.folder.join(som_lang::PACKAGE_FILE),
+                command: shown,
+                status,
+                output: text,
+            })]);
+        }
+    }
+    Ok(())
+}
+
+/// `step` as it's typed: `make -C libs/cui`.
+fn shown(step: &BuildStep) -> String {
+    let mut words = vec![step.program.clone()];
+    words.extend(step.args.iter().map(|a| match a.is_empty() || a.contains(' ') {
+        true => format!("{a:?}"),
+        false => a.clone(),
+    }));
+    words.join(" ")
 }
 
 /// The name the `@package.som` in `folder` gives its package, if it has one that says.

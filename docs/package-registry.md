@@ -26,7 +26,7 @@ Package {
 }
 ```
 
-- **`som::package` is there without a `use`**: `Package`, `Dependency`, `local` and `git`
+- **`som::package` is there without a `use`**: `Package`, `Dependency`, `local`, `git`, `Command` and `run`
   (`std/package/package.som`). Fields left out take their defaults.
 - **It can only use the standard library.** It's read before the packages it names are
   found.
@@ -49,6 +49,34 @@ a unit's libraries):
   packages. `at` is a tag or branch, or a commit written whole (40 characters).
 - **A package's name** is the one its own `@package.som` gives, or else its folder's.
 - It's the only way a package is found: a `use` of one `@package.som` doesn't name is "module not found". A package checked on its own (`som check packages/anim`) names itself as its users do (`use anim::dbpf`).
+
+### What it builds
+
+A package with a C library says what builds it, a program and its arguments, run from the
+package's folder:
+
+```som
+Package {
+    name: "cui"
+    uses: [local("../sdl"), local("../wgpu")]
+    build: [run("make", ["-C", "libs/cui", "-j"])]
+}
+```
+
+- **`run(program, args)`** is a `Command` (`std/package/package.som`); its `folder` is where it's
+  run, relative to the `@package.som`, the package's own by default. `make` isn't special: cmake or a
+  script is written the same way, and what to build for which system is for `@if`.
+- **When:** `som build`, `som run` and `som test` run the `build` of the program's `@package.som`
+  and of each package it uses, a package's after those of the ones it uses, before anything is
+  checked: the checks read the libraries. `som check` and the editor run nothing, and say
+  how to build when a library isn't there. It's one `native` step of the build's progress, and
+  only there if something runs.
+- **Left to the program it runs:** som doesn't know what's up to date. `make` does, and a build
+  that has nothing to do is quick.
+- **Another system:** nothing is run for `--platform` of another: the libraries here aren't its.
+- **A git package's** `build` is code from elsewhere, so it's run only with `--allow-build`;
+  without it, the build stops and says which package asked for what.
+- **A failure** shows what the program printed.
 
 ### `@package.lock`
 

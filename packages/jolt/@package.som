@@ -1,4 +1,5 @@
 Package {
     name: "jolt"
     uses: [local("../physics")]
+    build: [run("make", ["-C", "libs/jolt", "-j"])]
 }

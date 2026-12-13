@@ -23,8 +23,7 @@
 //! And what it adds, written once for every program: `Fly` (and `flown`, `heading`), the camera that is flown through a world by the keys and the mouse; `lights`, the lights of
 //! a frame; and `Dev`, the F1 screen (`dev.som`): a dock of panels over the window, with the Scene tree and the Properties of an entity (`outline.som`), the renderer's Settings, Performance (the pipeline, where the frame's time goes, memory), and what a pass made as a dialog.
 //!
-//! A program that uses tria needs the C libraries it brings built, `make -C packages/cui/libs/cui` and
-//! `make -C packages/jolt/libs/jolt`, and one that doesn't use physics links none of Jolt.
+//! A program that uses tria builds the C libraries it brings, cui's and jolt's, as their `@package.som` says, and one that doesn't use physics links none of Jolt.
 
 pub use som::gpu
 pub use som::gpu::ray

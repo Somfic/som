@@ -415,3 +415,88 @@ fn a_git_package_is_used_at_the_commit_its_lock_says_without_fetching_it() {
     let kept = std::fs::read_to_string(dir.path().join("app/@package.lock")).unwrap();
     assert!(kept.contains(&lock), "{kept}");
 }
+
+#[test]
+fn a_package_builds_what_its_package_file_says_before_the_program_is_built() {
+    let dir = tempfile::tempdir().unwrap();
+    let write = |path: &str, text: &str| {
+        let path = dir.path().join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    // Each package's first, from its own folder, and after the packages it uses.
+    write(
+        "app/@package.som",
+        "Package { name: \"app\"\n    uses: [local(\"../shapes\")]\n    build: [run(\"sh\", [\"-c\", \"echo app >> ../log\"])] }\n",
+    );
+    write("app/main.som", "use shapes\n\nfn main() -> i32 = shapes::area(6, 7)\n");
+    write(
+        "shapes/@package.som",
+        "Package { name: \"shapes\"\n    build: [run(\"sh\", [\"-c\", \"echo shapes >> ../log\"]), run(\"sh\", [\"-c\", \"echo $0 >> ../log\", \"two words\"])] }\n",
+    );
+    write("shapes/shapes.som", "pub fn area(w: i32, h: i32) -> i32 = w * h\n");
+    let log = dir.path().join("log");
+
+    // Checking runs nothing: an editor's checks mustn't start programs.
+    let out = som(&dir.path().join("app"), &["check", "."]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(!log.exists());
+
+    let out = som(&dir.path().join("app"), &["run", "."]);
+    assert_eq!(out.status.code(), Some(42), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(std::fs::read_to_string(&log).unwrap(), "shapes\ntwo words\napp\n");
+}
+
+#[test]
+fn a_build_that_fails_says_what_it_printed() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("main.som"), PROGRAM).unwrap();
+    std::fs::write(
+        dir.path().join("@package.som"),
+        "Package { name: \"app\"\n    build: [run(\"sh\", [\"-c\", \"echo no compiler >&2; exit 3\"])] }\n",
+    )
+    .unwrap();
+    let out = som(dir.path(), &["run", "."]);
+    let printed = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "{printed}");
+    assert!(printed.contains("failed (exit status: 3)") && printed.contains("no compiler"), "{printed}");
+}
+
+#[test]
+fn a_git_package_builds_only_when_asked() {
+    let dir = tempfile::tempdir().unwrap();
+    let write = |path: &str, text: &str| {
+        let path = dir.path().join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    let commit = "0123456789abcdef0123456789abcdef01234567";
+    let fetched = format!("cache/git/example.invalid/me/libs/{commit}/shapes");
+    write(&format!("{fetched}/shapes.som"), "pub fn area(w: i32, h: i32) -> i32 = w * h\n");
+    write(
+        &format!("{fetched}/@package.som"),
+        "Package { name: \"shapes\"\n    build: [run(\"touch\", [\"built\"])] }\n",
+    );
+    write(
+        "app/@package.som",
+        "Package { name: \"app\"\n    uses: [git(\"example.invalid/me/libs/shapes\", \"main\")] }\n",
+    );
+    write("app/main.som", "use shapes\n\nfn main() -> i32 = shapes::area(6, 7)\n");
+    write("app/@package.lock", &format!("example.invalid/me/libs main {commit}\n"));
+    let som = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_som"))
+            .current_dir(dir.path().join("app"))
+            .env("SOM_CACHE", dir.path().join("cache"))
+            .args(args)
+            .output()
+            .expect("som runs")
+    };
+    let out = som(&["run", "."]);
+    let printed = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success() && printed.contains("--allow-build"), "{printed}");
+    assert!(!dir.path().join(&fetched).join("built").exists());
+
+    let out = som(&["run", ".", "--allow-build"]);
+    assert_eq!(out.status.code(), Some(42), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(dir.path().join(&fetched).join("built").exists());
+}

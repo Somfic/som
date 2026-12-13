@@ -1,1 +1,4 @@
-Package { name: "image" }
+Package {
+    name: "image"
+    build: [run("make", ["-C", "libs/stb"])]
+}

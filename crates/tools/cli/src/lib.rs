@@ -151,6 +151,11 @@ struct BuildArgs {
     #[arg(short, long)]
     verbose: bool,
 
+    /// Run the `build` of the git packages it uses too: it's their code that runs, so it's
+    /// only done when asked (a `local` package's always is)
+    #[arg(long)]
+    allow_build: bool,
+
     /// How much the C compiler optimizes: 0 (none), 1, 2, 3 (most), s (small), z (smallest)
     #[arg(
         short = 'O',
@@ -714,6 +719,9 @@ fn package_print(folder: &Path, args: &CheckArgs) -> ExitCode {
             },
         }
     }
+    for step in &package.build {
+        println!("builds {} {}", step.program, step.args.join(" "));
+    }
     ExitCode::SUCCESS
 }
 
@@ -1243,6 +1251,25 @@ fn report(path: &Path, failed: Failed) {
     ]);
 }
 
+/// Runs what builds the C libraries of the package at `path` and the packages it uses, their
+/// `@package.som`'s `build`: whether it could.
+fn build_native(path: &Path, build: &BuildArgs, target: &Target) -> bool {
+    let options = options(&build.check, target, false);
+    match som_driver::build_packages(path, &options, build.allow_build) {
+        Ok(()) => true,
+        Err(errors) => {
+            report(
+                path,
+                Failed {
+                    errors,
+                    warnings: Vec::new(),
+                },
+            );
+            false
+        }
+    }
+}
+
 /// Where a program's executable goes by default: in the build folder next to its
 /// `main.som`, named after it: `example/build/example` for the directory `example`,
 /// `.build/hello` for `hello.som`. Another system's go in `.build/<triple>/`.
@@ -1253,11 +1280,13 @@ fn build_one(path: &Path, output: Option<&Path>, build: &BuildArgs, target: &Tar
         return build_std(path, &build.check, target);
     }
     if is_library(path) {
-        return build_library(path, &build.check, target);
+        return build_library(path, build, target);
     }
     let output = output.map_or_else(|| default_output(path, target), Path::to_path_buf);
     progress::start(format!("building {}", program_name(&output)), &output);
-    let built = compile(path, &build.check, target, &output, false)
+    let built = build_native(path, build, target)
+        .then(|| compile(path, &build.check, target, &output, false))
+        .flatten()
         .and_then(|checked| build_to(&checked, &output, build));
     let took = progress::finish(built.is_some());
     let Some(exe) = built else {
@@ -1326,7 +1355,8 @@ fn build_std(folder: &Path, args: &CheckArgs, target: &Target) -> bool {
 /// Checks the library in `folder` after what it uses, and saves it in its own `.build`, for
 /// `target`: whether it could. Where there's nothing to check it after, it's checked as a
 /// program is, which says why.
-fn build_library(folder: &Path, args: &CheckArgs, target: &Target) -> bool {
+fn build_library(folder: &Path, build: &BuildArgs, target: &Target) -> bool {
+    let args = &build.check;
     let options = options(args, target, false);
     let name = program_name(
         &folder
@@ -1335,6 +1365,10 @@ fn build_library(folder: &Path, args: &CheckArgs, target: &Target) -> bool {
     );
     let output = toolchain::build_dir(folder, target).join(&name);
     progress::start(format!("building {name}"), &output);
+    if !build_native(folder, build, target) {
+        progress::finish(false);
+        return false;
+    }
     let built = som_driver::Session::build(folder, &options);
     let took = progress::finish(matches!(built, Some(som_driver::Built::Saved(_))));
     match built {
@@ -1500,7 +1534,10 @@ fn run(path: &Path, build: &BuildArgs, args: &[String], test: bool) -> ExitCode 
     };
     let output = default_output(path, target);
     progress::start(format!("building {}", program_name(&output)), &output);
-    let Some(checked) = compile(path, &build.check, target, &output, test) else {
+    let checked = build_native(path, build, target)
+        .then(|| compile(path, &build.check, target, &output, test))
+        .flatten();
+    let Some(checked) = checked else {
         progress::finish(false);
         return ExitCode::FAILURE;
     };

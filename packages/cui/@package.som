@@ -1,4 +1,5 @@
 Package {
     name: "cui"
     uses: [local("../sdl"), local("../wgpu")]
+    build: [run("make", ["-C", "libs/cui", "-j"])]
 }

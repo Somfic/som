@@ -55,6 +55,18 @@ pub enum LoadError {
         file: PathBuf,
         message: String,
     },
+    /// A command a `@package.som` builds its C libraries with, which failed.
+    BuildFailed {
+        file: PathBuf,
+        command: String,
+        status: String,
+        output: String,
+    },
+    /// A git package's `build`, which isn't run unless it's asked for.
+    BuildNotAllowed {
+        package: String,
+        command: String,
+    },
     /// What's wrong in the `@package.som` of the program or a library it uses.
     Package(Box<crate::Error>),
     /// `use json` in `@package.som`, which is read before any package it names is found.
@@ -168,6 +180,26 @@ impl LoadError {
                 " uses a package that can't be found"
             ])
             .with_hint(message.clone()),
+            LoadError::BuildFailed { file, command, status, output } => {
+                let mut d = Diagnostic::error(msg![
+                    m::command(command),
+                    format!(" failed ({status}), building what "),
+                    m::path(file.display()),
+                    " says to"
+                ]);
+                d.trace = output.trim().lines().map(str::to_string).collect();
+                d
+            }
+            LoadError::BuildNotAllowed { package, command } => Diagnostic::error(msg![
+                "the git package ",
+                m::module(package),
+                " builds with ",
+                m::command(command)
+            ])
+            .with_hint(msg![
+                "a package fetched from git is built only if you say so, as it's code that runs: ",
+                m::command("--allow-build")
+            ]),
             LoadError::Package(error) => error.to_diagnostic(),
             LoadError::ManifestUsesPackage { name, span } => Diagnostic::error(msg![
                 m::code(som_lang::PACKAGE_FILE),

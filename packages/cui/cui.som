@@ -3,7 +3,7 @@
 //! the window's input. What Dear ImGui's backends do, with som in place of C++: CUI turns each
 //! frame's calls into a list of triangles, `cui_get_draw_data`, which `Ui::end` draws.
 //!
-//! The library is C, in this one's own `packages/cui`, built once, by `make -C packages/cui/libs/cui`, into
+//! The library is C, in this one's own `packages/cui`, built by its `@package.som` (`make -C libs/cui`) when a program is, into
 //! its `build/libcui.a`, where `use extern "cui"` finds it. `use cui` brings in its C too:
 //! everything in the header is there to call, as the functions `cui_button_ex(ui.ctx, "Click", &options)`, with
 //! the options each a struct, zeroed to take every default.

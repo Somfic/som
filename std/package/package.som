@@ -6,10 +6,12 @@
 ///     name: "json"
 ///     about: "JSON reading and writing, with derives"
 ///     uses: [local("../dessert")]
+///     build: [run("make", ["-C", "libs/json"])]
 /// }
 /// ```
 
-/// A package: what it's called, what it's about, and the packages it uses.
+/// A package: what it's called, what it's about, the packages it uses, and what builds its C
+/// libraries.
 pub struct Package {
     /// What `use` names it by: `json` for `use json`.
     pub name: string,
@@ -19,6 +21,17 @@ pub struct Package {
     pub license: string = "",
     /// The packages it uses, each where to find it.
     pub uses: List<Dependency> = default(),
+    /// The programs that build its C libraries: run in order before it's linked, each from
+    /// the package's folder.
+    pub build: List<Command> = default(),
+}
+
+/// A program to run: `make` with `-C libs/cui`.
+pub struct Command {
+    pub program: string,
+    pub args: List<string> = default(),
+    /// Where it's run, relative to the `@package.som`.
+    pub folder: string = ".",
 }
 
 /// Where a package it uses is found.
@@ -36,6 +49,9 @@ pub fn local(path: string) -> Dependency = Dependency::Local { path };
 /// `git("github.com/Somfic/som-libs", "v1")`.
 pub fn git(url: string, at: string) -> Dependency = Dependency::Git { url, at };
 
+/// `program` run with `args`, from the package's folder: `run("make", ["-C", "libs/cui"])`.
+pub fn run(program: string, args: List<string>) -> Command = Command { program, args };
+
 impl Package {
     /// As the compiler reads it: a line for each of its parts, `name json`, its texts with
     /// `\`, line breaks and spaces escaped, `\\`, `\n` and `\s`, so each is one word.
@@ -46,6 +62,14 @@ impl Package {
                 Dependency::Local { path } => "local {word(path)}\n",
                 Dependency::Git { url, at } => "git {word(url)} {word(at)}\n",
             };
+        }
+        for i in 0..self.build.len {
+            let step = &self.build[i];
+            out += "build {word(&step.folder)} {word(&step.program)}";
+            for j in 0..step.args.len {
+                out += " {word(&step.args[j])}";
+            }
+            out += "\n";
         }
         out
     }
