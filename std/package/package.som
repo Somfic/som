@@ -43,14 +43,17 @@ pub enum Dependency {
     /// A package in a git repository, at a tag, branch or commit: `github.com/Somfic/som-libs`, `v1`.
     Git { url: string, at: string },
     /// C or C++ code of a git repository, compiled with the package and linked into whatever uses it, as
-    /// `use extern "<name>"`. Fetched at the commit `@package.lock` says, as a `Git` one is.
+    /// `use <name>`. Fetched at the commit `@package.lock` says, as a `Git` one is.
     Extern {
         /// As `Git` says it.
         url: string,
         at: string,
-        /// What `use extern` calls it: the repository's name if it says nothing. Several that say
+        /// What `use` calls it: the repository's name if it says nothing. Several that say
         /// the same are one library, which is how one is made of more than one repository.
         name: string = "",
+        /// The header `use <name>` imports, as `from` says it: `SDL3/SDL.h`; `<name>.h` if it says
+        /// nothing, found anywhere in the library's folder.
+        header: string = "",
         /// What's compiled of the repository, as globs from its folder: `src/*.c`, `**/*.cpp`.
         sources: List<string> = default(),
         /// Of those, what isn't, as globs too.
@@ -95,8 +98,8 @@ impl Package {
             out += match &self.uses[i] {
                 Dependency::Local { path } => "local {word(path)}\n",
                 Dependency::Git { url, at } => "git {word(url)} {word(at)}\n",
-                Dependency::Extern { url, at, name, sources, skip, glue, include, headers, defines, flags, patches } => {
-                    let mut c = "extern {word(url)} {word(at)} {word(name)}\n";
+                Dependency::Extern { url, at, name, header, sources, skip, glue, include, headers, defines, flags, patches } => {
+                    let mut c = "extern {word(url)} {word(at)} {word(name)} {word(header)}\n";
                     c += words("sources", sources);
                     c += words("skip", skip);
                     c += words("glue", glue);

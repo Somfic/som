@@ -14,7 +14,7 @@
 //!
 //! Jolt is C++, which som reaches through C: joltc (Amer Koleci's C interface to Jolt) and
 //! `packages/jolt/jolt_ext.cpp`, what joltc can't give a language that has no C++ callbacks, fetched and compiled by its
-//! `@package.som`, where `use extern "jolt"` finds it. A
+//! `@package.som`, where `use jolt` finds it. A
 //! world steps on Jolt's own worker threads, which no code of the program runs on: what crosses is
 //! ids, transforms and slices.
 //!
@@ -29,7 +29,7 @@
 //!   off at 0, so the bone goes limp); the root has no joint and is carried by what hits it.
 
 use som::mem
-use extern "jolt"
+use jolt
 use physics
 
 /// What doesn't move, and what does.

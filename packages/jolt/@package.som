@@ -27,6 +27,7 @@ Package {
             url: "github.com/amerkoleci/joltc"
             at: "add2fadd57f06468c1a5f70d0833ad6cf669a95d"
             name: "jolt"
+            header: "jolt.h"
             sources: ["src/joltc.cpp"]
             glue: ["jolt_ext.cpp"]
             include: ["include"]

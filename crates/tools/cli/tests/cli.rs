@@ -623,3 +623,19 @@ fn c_plus_plus_is_compiled_by_its_extension_and_linked_with_its_runtime() {
     let out = run_with_cache(&dir, &app, &["run", "."]);
     assert_eq!(out.status.code(), Some(42), "{}", String::from_utf8_lossy(&out.stderr));
 }
+
+#[test]
+fn c_code_a_package_is_built_with_is_used_by_its_name_with_the_header_it_says() {
+    let (dir, app) = c_package(
+        &ANSWER,
+        "Dependency::Extern { url: \"example.invalid/me/libs\", at: \"main\", name: \"demo\", header: \"answer.h\", sources: [\"answer.c\"] }",
+    );
+    // In a namespace of its own, `demo::`, whatever else is called the same.
+    std::fs::write(app.join("main.som"), "use demo\n\nfn demo_answer() -> i32 = 0\n\nfn main() -> i32 = demo::demo_answer()\n").unwrap();
+    let out = run_with_cache(&dir, &app, &["run", "."]);
+    assert_eq!(out.status.code(), Some(42), "{}", String::from_utf8_lossy(&out.stderr));
+    // As `as` renames a package: `use demo as d`.
+    std::fs::write(app.join("main.som"), "use demo as d\n\nfn main() -> i32 = d::demo_answer()\n").unwrap();
+    let out = run_with_cache(&dir, &app, &["run", "."]);
+    assert_eq!(out.status.code(), Some(42), "{}", String::from_utf8_lossy(&out.stderr));
+}

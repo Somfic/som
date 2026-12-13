@@ -1,7 +1,7 @@
 //! Pictures: an `Image` is read from the bytes of a PNG, JPEG, BMP, TGA, GIF, PSD, PIC or PNM file,
 //! made from colours, and written as a PNG file. stb_image and stb_image_write do the reading and
 //! writing (C libraries of one header each, fetched and compiled by its `@package.som`, a
-//! `Dependency::Extern`, where `use extern "stb"` finds them). Whatever the file
+//! `Dependency::Extern`, where `use stb` finds them). Whatever the file
 //! has, an `Image` is 8-bit red, green, blue and alpha, as `gpu.load_texture` takes them. Nothing
 //! here needs a GPU: `packages/wgpu` saves a window's frame and an image's pixels with it,
 //! `gpu.screenshot("frame.png")`, and loads textures through it.
@@ -27,7 +27,7 @@
 use som::c
 use som::mem
 use som::io
-use extern "stb"
+use stb
 
 /// What a pixel of a picture can be made of: a colour, or four numbers, each from 0 to 1.
 pub trait Rgba8 {

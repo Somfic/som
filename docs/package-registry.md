@@ -66,15 +66,18 @@ Package {
 }
 ```
 
-A program says `use extern "stb"` as it does for any C library: the header is found in the
-package (`stb.h`, beside `image.som`, which includes the repository's own), and the library is
-what compiling made.
+A file of the package says `use stb`, as it does for another package, and the library's functions are in
+the namespace `stb::` (`use stb as s` renames it): the header is found in the package (`stb.h`, beside
+`image.som`, which includes the repository's own), and the library is what compiling made. `use extern
+"stb"` is for a C library nothing here fetches, one installed on the system.
 
 - **`url`, `at`:** a repository, as `git` says it, at a tag, branch or commit; the folder in it
   if only that is wanted, `github.com/amerkoleci/joltc/src`. It's fetched like a `git` package:
   at the commit `@package.lock` says, once, into the cache.
-- **`name`:** what `use extern` calls it: the repository's name if it says nothing. Several
+- **`name`:** what `use` calls it, `use jolt`: the repository's name if it says nothing. Several
   that say the same are one library, which is how one is made of more than one repository.
+- **`header`:** the header `use <name>` imports, as `from` says it, `SDL3/SDL.h`: `<name>.h`, found
+  anywhere in the library's folder, if it says nothing.
 - **`sources`, `skip`:** globs from the repository's folder, `src/*.c`, `**/*.cpp`: what's
   compiled, and of that what isn't. (A library with only `glue`, like stb, has none.)
 - **`glue`:** C or C++ of the package itself, beside its `.som` files, compiled with

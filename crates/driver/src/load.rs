@@ -552,6 +552,9 @@ struct Loader {
     /// Where each unit says its libraries are (`use wgpu from "…";`, at its root), by the
     /// unit: empty for the program.
     declared: HashMap<String, HashMap<String, PathBuf>>,
+    /// The C libraries each unit is built with, `use jolt`, by the name it calls them: and the
+    /// header each imports, if it says.
+    externs: HashMap<String, Vec<(String, Option<String>)>>,
     /// The modules that are the root of their unit: where libraries are declared.
     roots: HashSet<som_ast::ModuleId>,
     toolchain: Toolchain,
@@ -695,6 +698,10 @@ impl Loader {
 
     /// The packages `folder`'s `@package.som` says `unit` uses, declared for it.
     fn declare_dependencies(&mut self, unit: &str, folder: &Path) {
+        let externs = crate::package::externs(folder, &self.package_options());
+        if !externs.is_empty() {
+            self.externs.insert(unit.to_string(), externs);
+        }
         match crate::package::dependencies(folder, &self.root, &self.package_options()) {
             Ok(found) => {
                 let declared = self.declared.entry(unit.to_string()).or_default();
@@ -735,6 +742,7 @@ impl Loader {
     /// Imports the C headers `module` names, before its `use`s are followed, so `use raylib;`
     /// finds the imported module.
     fn import_headers(&mut self, module: som_ast::ModuleId) {
+        self.extern_uses(module);
         let (ast, toolchain, imported, errors) = (
             &mut self.ast,
             &self.toolchain,
@@ -744,6 +752,41 @@ impl Loader {
         let root = &self.root;
         for name in crate::headers::import(ast, module, root, toolchain, imported, errors) {
             self.loaded.insert(name);
+        }
+    }
+
+    /// `use jolt`, of a C library the module's unit is built with, is `use extern "jolt" from "jolt.h"`:
+    /// the header its `@package.som` says, or `jolt.h`.
+    fn extern_uses(&mut self, module: som_ast::ModuleId) {
+        let unit = self.ast.modules[module].unit.to_string();
+        let Some(externs) = self.externs.get(&unit) else {
+            return;
+        };
+        for item in &mut self.ast.modules[module].items {
+            let Item::Use(used) = item else {
+                continue;
+            };
+            let [first] = &used.path.segments[..] else {
+                continue;
+            };
+            let Some((_, header)) = externs.iter().find(|(name, _)| **name == *first.name) else {
+                continue;
+            };
+            let (span, name) = (first.span.clone(), first.name.to_string());
+            let (public, alias) = (used.public, used.alias.clone());
+            // `extern "stb";` is short for `extern "stb" from "stb.h";`.
+            let header = header.clone().unwrap_or_else(|| format!("{name}.h"));
+            *item = Item::Extern(som_ast::Extern {
+                span: span.clone(),
+                library: Some(name),
+                library_span: Some(span.clone()),
+                header: Some((header, span)),
+                use_module: true,
+                public,
+                alias,
+                module: None,
+                funcs: Vec::new(),
+            });
         }
     }
 

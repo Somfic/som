@@ -23,8 +23,10 @@ pub struct ExternCode {
     pub url: String,
     /// A tag, branch or commit.
     pub at: String,
-    /// What `use extern` calls the library it's of.
+    /// What `use` calls the library it's of: `use jolt`.
     pub name: String,
+    /// The header `use` imports: empty, `<name>.h`.
+    pub header: String,
     /// Globs from the repository's folder: what's compiled, and what of that isn't.
     pub sources: Vec<String>,
     pub skip: Vec<String>,
@@ -132,7 +134,7 @@ fn read(text: &str) -> Option<Package> {
                 at: word()?,
             }),
             "extern" => {
-                let (url, at, name) = (word()?, word()?, word()?);
+                let (url, at, name, header) = (word()?, word()?, word()?, word()?);
                 let name = match name.is_empty() {
                     true => repo_name(&url),
                     false => name,
@@ -141,6 +143,7 @@ fn read(text: &str) -> Option<Package> {
                     url,
                     at,
                     name,
+                    header,
                     sources: Vec::new(),
                     skip: Vec::new(),
                     glue: Vec::new(),
@@ -864,4 +867,32 @@ pub fn pinned(url: &str, at: &str, root: &Path) -> Option<(String, bool)> {
     let commit = locked(root, &repo, at).or_else(|| is_commit(at).then(|| at.to_ascii_lowercase()))?;
     let fetched = checkout_of(&repo, &commit).is_dir();
     Some((commit, fetched))
+}
+
+/// The C libraries the `@package.som` in `folder` says its package is built with, by the name `use`
+/// calls each, and the header it imports, if it says: for `use jolt`.
+pub(crate) fn externs(folder: &Path, options: &Options) -> Vec<(String, Option<String>)> {
+    let Some(file) = package_file(folder) else {
+        return Vec::new();
+    };
+    let Ok(package) = cached(&file, options) else {
+        return Vec::new();
+    };
+    let mut found: Vec<(String, Option<String>)> = Vec::new();
+    for used in &package.uses {
+        let Dependency::Extern(code) = used else {
+            continue;
+        };
+        let header = Some(code.header.clone()).filter(|h| !h.is_empty());
+        match found.iter_mut().find(|(name, _)| *name == code.name) {
+            // One library of several repositories: the header any of them says.
+            Some((_, said)) => {
+                if said.is_none() {
+                    *said = header;
+                }
+            }
+            None => found.push((code.name.clone(), header)),
+        }
+    }
+    found
 }
