@@ -246,17 +246,20 @@ fn public(ast: &Ast, f: Id<Func>) -> bool {
 }
 
 /// `fn load(path: string) -> i64!(NotFound, ParseError)`.
+/// `outer` are the generics of the block or trait it's in. A `self` of the type the block is
+/// for is said as `self`, `&self` or `&mut self`; any other is written out, `self: Rc<Self>`.
 fn func_line(ast: &Ast, names: &Names, typed: &Typed, f: Id<Func>, outer: &[Generic]) -> String {
     let func = &ast.funcs[f];
     let sig = typed.func(f);
     let params: Vec<String> = (func.params.iter().zip(&sig.params))
         .map(|(p, &t)| {
             let ty = typed.table.display(t, names);
-            match &*p.name.name {
-                // `&self`: its type is the block's, said on the block's line.
-                "self" if ty.starts_with("&mut ") => "&mut self".to_string(),
-                "self" if ty.starts_with('&') => "&self".to_string(),
-                "self" => "self".to_string(),
+            // `&self` is `self: &Self`, the block's type, said on the block's line.
+            let written = p.ty.map(|t| ast.type_text(t));
+            match (&*p.name.name, written.as_deref()) {
+                ("self", Some("&mut Self")) => "&mut self".to_string(),
+                ("self", Some("&Self")) => "&self".to_string(),
+                ("self", Some("Self")) => "self".to_string(),
                 _ => format!("{}: {ty}", p.name),
             }
         })
