@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use tower_lsp::lsp_types::{CompletionItem, CompletionItemKind};
 
 use super::Request;
-use crate::lookup::modules_in_scope;
+use crate::lookup::{module_path, modules_in_scope};
 use crate::text_scan::use_path;
 
 /// In `use som::`: the next part of the paths of the modules still to `use`.
@@ -12,11 +12,11 @@ pub(super) fn complete(request: &Request) -> Option<Vec<CompletionItem>> {
     let a = request.a;
     let (here, in_scope) = modules_in_scope(a, request.file, request.offset);
     let used: HashSet<String> = (in_scope.iter())
-        .map(|&m| a.ast.modules[m].name.to_string())
+        .map(|&m| module_path(a, m).to_string())
         .collect();
     let names: Vec<String> = (a.ast.modules.iter_with_ids())
         .filter(|&(m, module)| m != here && !module.name.is_empty())
-        .map(|(_, module)| module.name.to_string())
+        .map(|(m, _)| module_path(a, m).to_string())
         .chain(request.importable.modules.iter().cloned())
         .filter(|name| !used.contains(name))
         .collect();

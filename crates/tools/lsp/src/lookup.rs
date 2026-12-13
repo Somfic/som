@@ -183,11 +183,23 @@ fn block_imports(a: &Analysis, file: &str, offset: usize) -> Vec<som_ast::Module
 /// The module `path` names from `offset` in `file`: by its whole name, `som::io`, or by how
 /// it ends, for one in scope there: `io` after `use som::io;`.
 pub(crate) fn module_named(a: &Analysis, path: &str, file: &str, offset: usize) -> Option<som_ast::ModuleId> {
-    a.ast.module_where(|m| *m.name == *path).or_else(|| {
+    let library = format!("{}{path}", som_lang::EXTERN_MODULE_PREFIX);
+    let by_name = a.ast.module_where(|m| *m.name == *path);
+    by_name.or_else(|| a.ast.module_where(|m| *m.name == *library)).or_else(|| {
         let tail = format!("::{path}");
         (modules_in_scope(a, file, offset).1.into_iter())
             .find(|&m| a.ast.modules[m].name.ends_with(&*tail))
     })
+}
+
+/// The name module `m` is written by: a library's `extern::raylib` is `raylib`, as the
+/// resolver names it, unless a module of the program is `raylib` too.
+pub(crate) fn module_path(a: &Analysis, m: som_ast::ModuleId) -> &str {
+    let name = &*a.ast.modules[m].name;
+    match name.strip_prefix(som_lang::EXTERN_MODULE_PREFIX) {
+        Some(plain) if a.ast.module_where(|other| *other.name == *plain).is_none() => plain,
+        _ => name,
+    }
 }
 
 /// Whether module `m` is a library's that module `here` has no `extern` for, so what's in it

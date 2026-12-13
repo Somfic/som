@@ -4,7 +4,7 @@ use tower_lsp::lsp_types::CompletionItem;
 
 use super::Request;
 use super::items::{Insert, def_items, module_defs};
-use crate::lookup::modules_in_scope;
+use crate::lookup::{module_path, modules_in_scope};
 use crate::text_scan::{TypeSlot, type_slot};
 
 /// `impl ` lists traits and types, `impl Add for ` types, `<T: ` traits and aliases of
@@ -19,7 +19,7 @@ pub(super) fn complete(request: &Request) -> Option<Vec<CompletionItem>> {
     let mut items = Vec::new();
     for (m, module) in a.ast.modules.iter_with_ids() {
         let qualify = (!in_scope.contains(&m) && m != here && !module.name.is_empty())
-            .then_some(&*module.name);
+            .then(|| module_path(a, m));
         let name = |n: &str| match qualify {
             Some(module) => format!("{module}::{n}"),
             None => n.to_string(),

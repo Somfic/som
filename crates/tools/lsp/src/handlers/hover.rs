@@ -10,7 +10,7 @@ use crate::docs::{
     struct_doc, struct_text, ty,
 };
 use crate::index::{AstIndex, NodeRef};
-use crate::lookup::{extern_at, jump_span, loop_header, loop_of};
+use crate::lookup::{extern_at, jump_span, loop_header, loop_of, module_path};
 use crate::types::method_subst;
 
 /// How many of the declarations an `extern` skipped its hover lists.
@@ -171,8 +171,8 @@ fn extern_hover(a: &Analysis, block: &som_ast::Extern) -> String {
         text.push_str(&format!("\n**library** {}  ", found(library_file)));
     }
     text.push_str(&format!("\n**header** {}", found(header_file)));
-    if let Some(module) = block.module.map(|m| &a.ast.modules[m]) {
-        text.push_str(&imported_summary(module));
+    if let Some(m) = block.module {
+        text.push_str(&imported_summary(&a.ast.modules[m], module_path(a, m)));
     }
     text
 }
@@ -195,7 +195,7 @@ fn extern_declaration(block: &som_ast::Extern) -> String {
 }
 
 /// What's in the som generated from a header, and what it says it skipped.
-fn imported_summary(module: &som_ast::Module) -> String {
+fn imported_summary(module: &som_ast::Module, path: &str) -> String {
     let Some(generated) = module.files.first() else {
         return String::new();
     };
@@ -215,8 +215,7 @@ fn imported_summary(module: &som_ast::Module) -> String {
         .filter_map(|line| line.strip_prefix("// skipped "))
         .collect();
     let mut text = format!(
-        "\n\n**imported** {funcs} functions and {structs} structs into `{}`",
-        module.name
+        "\n\n**imported** {funcs} functions and {structs} structs into `{path}`"
     );
     if !skipped.is_empty() {
         text.push_str(&format!("\n\n**skipped** {}:\n", skipped.len()));

@@ -3,7 +3,7 @@ use tower_lsp::lsp_types::{Command, CompletionItem, CompletionItemKind, Range, T
 use super::Request;
 use super::items::{module_items, module_items_with};
 use crate::docs::describe;
-use crate::lookup::{declares_library, locals_at, modules_in_scope, undeclared_library};
+use crate::lookup::{declares_library, locals_at, module_path, modules_in_scope, undeclared_library};
 
 /// The editor's command that saves the file, so a module's import is loaded.
 const SAVE_COMMAND: &str = "workbench.action.files.save";
@@ -50,7 +50,7 @@ fn module_completions(request: &Request) -> Vec<CompletionItem> {
         }
         if m != here && !module.name.is_empty() {
             items.push(CompletionItem {
-                label: module.name.to_string(),
+                label: module_path(a, m).to_string(),
                 kind: Some(CompletionItemKind::MODULE),
                 ..Default::default()
             });
@@ -62,7 +62,7 @@ fn module_completions(request: &Request) -> Vec<CompletionItem> {
                 items.extend(module_items_with(
                     a,
                     m,
-                    Some(&module.name),
+                    Some(module_path(a, m)),
                     request.insert,
                     declared,
                     &visible,
