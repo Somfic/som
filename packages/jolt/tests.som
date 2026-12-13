@@ -1,4 +1,4 @@
-// `som test packages/jolt` runs these, against the library `make -C packages/jolt/libs/jolt -j` builds.
+// `som test packages/jolt` runs these, against the library its `@package.som` has som compile.
 
 /// Whether `a` and `b` are within 5 cm: Jolt rests a body a little way into what it lies on, its penetration slop.
 fn near(a: f32, b: f32) -> bool = (a - b).abs() < 0.05

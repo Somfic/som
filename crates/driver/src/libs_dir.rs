@@ -53,6 +53,13 @@ pub(crate) fn library_dirs(folder: &Path) -> Vec<PathBuf> {
     vec![folder.to_path_buf(), folder.join(BUILD)]
 }
 
+/// The directories whose headers are the C library's own, besides those named like it, which its folder's
+/// `headers` file says, a path a line: what a package says its C code's `headers` are.
+pub(crate) fn own_header_dirs(folder: &Path) -> Vec<PathBuf> {
+    let text = std::fs::read_to_string(folder.join("headers")).unwrap_or_default();
+    text.lines().filter(|line| !line.is_empty()).map(PathBuf::from).collect()
+}
+
 /// The flags a C library's folder says the program is linked with besides the library itself:
 /// the words of its `link` file, and of `link.<os>` (`link.linux`, `link.macos`, `link.windows`,
 /// `link.web`) for the system being built for, where the library needs what it doesn't hold, such

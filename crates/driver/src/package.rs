@@ -32,6 +32,8 @@ pub struct ExternCode {
     pub glue: Vec<String>,
     /// Where `#include` looks in the repository.
     pub include: Vec<String>,
+    /// Directories of the repository whose headers are the library's own.
+    pub headers: Vec<String>,
     /// `-D`, and more flags for the C compiler.
     pub defines: Vec<String>,
     pub flags: Vec<String>,
@@ -143,6 +145,7 @@ fn read(text: &str) -> Option<Package> {
                     skip: Vec::new(),
                     glue: Vec::new(),
                     include: Vec::new(),
+                    headers: Vec::new(),
                     defines: Vec::new(),
                     flags: Vec::new(),
                     patches: Vec::new(),
@@ -159,6 +162,7 @@ fn read(text: &str) -> Option<Package> {
                     "extern.skip" => code.skip = given,
                     "extern.glue" => code.glue = given,
                     "extern.include" => code.include = given,
+                    "extern.headers" => code.headers = given,
                     "extern.defines" => code.defines = given,
                     "extern.flags" => code.flags = given,
                     "extern.patches" => code.patches = given.into_iter().map(PathBuf::from).collect(),

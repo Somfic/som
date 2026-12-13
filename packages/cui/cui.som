@@ -206,7 +206,7 @@ struct Shared {
 
 fn shared_of(user: *) -> &mut Shared = (user as *Shared).at_mut(0);
 
-// The callbacks of `cui_host` (packages/cui/libs/cui/host): each gives an `i32`, as C has them, where CUI's
+// The callbacks of `cui_host` (packages/cui/cui_host.c): each gives an `i32`, as C has them, where CUI's
 // own would give nothing. A function here that gave `()` would be called as a `void` one, and
 // WebAssembly stops a call that doesn't have the signature it was made with.
 

@@ -61,6 +61,10 @@ pub enum Dependency {
         /// Where `#include` looks in the repository, relative to its folder. Its folder, and its
         /// `include/` if it has one, if it says nothing.
         include: List<string> = default(),
+        /// Directories of the repository whose headers are the library's own: `use extern` takes the
+        /// constants and types of what they declare, as of the headers in a folder named like the
+        /// library. `include`, for a header that is in no such folder.
+        headers: List<string> = default(),
         /// `-D` for each: `NDEBUG`, `CUI_BUILDING=1`.
         defines: List<string> = default(),
         /// More flags for the C compiler: `-O3`, `-fno-exceptions`.
@@ -91,12 +95,13 @@ impl Package {
             out += match &self.uses[i] {
                 Dependency::Local { path } => "local {word(path)}\n",
                 Dependency::Git { url, at } => "git {word(url)} {word(at)}\n",
-                Dependency::Extern { url, at, name, sources, skip, glue, include, defines, flags, patches } => {
+                Dependency::Extern { url, at, name, sources, skip, glue, include, headers, defines, flags, patches } => {
                     let mut c = "extern {word(url)} {word(at)} {word(name)}\n";
                     c += words("sources", sources);
                     c += words("skip", skip);
                     c += words("glue", glue);
                     c += words("include", include);
+                    c += words("headers", headers);
                     c += words("defines", defines);
                     c += words("flags", flags);
                     c += words("patches", patches);

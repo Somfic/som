@@ -25,6 +25,7 @@ pub(super) fn generate(
     json: &Value,
     library: Option<&str>,
     header: &str,
+    own_dirs: &[std::path::PathBuf],
     exported: Option<&HashSet<String>>,
     preprocessed: &str,
     probes: &[(String, Value)],
@@ -36,6 +37,7 @@ pub(super) fn generate(
         docs: Docs::of(json),
         library,
         header,
+        own_dirs,
         origins: String::new(),
     };
     let mut c = Converter::of(decls, target);
@@ -190,6 +192,9 @@ struct Emitter<'a> {
     docs: Docs,
     library: Option<&'a str>,
     header: &'a str,
+    /// Directories whose headers are the library's too, besides those named like it: what a
+    /// package says its C code's `headers` are.
+    own_dirs: &'a [std::path::PathBuf],
     /// Lines of `name\tfile\tline`.
     origins: String,
 }
@@ -319,10 +324,10 @@ impl<'a> Emitter<'a> {
             .chain(c.handles.keys())
             .cloned()
             .collect();
-        let (library, header) = (self.library, self.header);
+        let (library, header, own_dirs) = (self.library, self.header, self.own_dirs);
         let wanted = |file: &str, name: &str| match library {
             Some(LIBC) => !file.starts_with('<') && !name.starts_with('_'),
-            _ => macros::library_file(file, header),
+            _ => macros::library_file(file, header, own_dirs),
         };
         let record = |ty: &str| {
             let (name, fields) = (c.structs.iter()).find(|(name, _)| {
@@ -527,7 +532,7 @@ impl<'a> Emitter<'a> {
     fn in_header(&self, decl: &Value) -> bool {
         (decl["id"].as_str())
             .and_then(|id| self.docs.files.get(id))
-            .is_some_and(|file| macros::library_file(file, self.header))
+            .is_some_and(|file| macros::library_file(file, self.header, self.own_dirs))
     }
 
     fn distinct_text(&mut self, types: &[Distinct<'a>]) -> String {

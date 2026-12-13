@@ -267,12 +267,14 @@ impl HeaderImport<'_> {
         let json = clang::syntax_tree(path, self.root, self.toolchain)?;
         // What the macros stand for, worked out by clang: those through macros taking
         // arguments, `WGPU_BUFFER_DESCRIPTOR_INIT`, too.
-        let values = macros::values(&preprocessed, header);
+        let own_dirs = crate::libs_dir::containing(path).map(|folder| crate::libs_dir::own_header_dirs(&folder)).unwrap_or_default();
+        let values = macros::values(&preprocessed, header, &own_dirs);
         let probes = clang::probe(path, &values, self.root, self.toolchain);
         Ok(emit::generate(
             &json,
             library,
             header,
+            &own_dirs,
             exported.as_ref(),
             &preprocessed,
             &probes,
@@ -303,6 +305,7 @@ pub fn libc_bindings(scratch: &Path, toolchain: &Toolchain) -> Result<String, St
         &json,
         Some(LIBC),
         "c.h",
+        &[],
         None,
         &preprocessed,
         &[],

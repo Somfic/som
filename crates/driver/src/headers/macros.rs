@@ -107,9 +107,9 @@ pub(super) fn constants(
 /// The library's own definitions that could stand for a value: for clang to work out the
 /// ones this can't, made through macros that take arguments, like `SDL_BUTTON_LMASK`'s
 /// `SDL_BUTTON_MASK(SDL_BUTTON_LEFT)` or `WGPU_BUFFER_DESCRIPTOR_INIT`'s struct.
-pub(super) fn values(preprocessed: &str, header: &str) -> Vec<String> {
+pub(super) fn values(preprocessed: &str, header: &str, own_dirs: &[std::path::PathBuf]) -> Vec<String> {
     (defines(preprocessed).into_iter())
-        .filter(|d| library_file(&d.file, header) && !d.body.is_empty())
+        .filter(|d| library_file(&d.file, header, own_dirs) && !d.body.is_empty())
         .map(|d| d.name)
         .collect()
 }
@@ -760,9 +760,9 @@ impl Parser {
 /// Whether `file` is the library's that `header` is, as it's written in `extern … from`: the
 /// header itself, or for one named with its folder, `SDL3/SDL.h`, any in that folder, as a
 /// header that includes the rest of the library (`SDL3/SDL_events.h`) does.
-pub(super) fn library_file(file: &str, header: &str) -> bool {
+pub(super) fn library_file(file: &str, header: &str, own_dirs: &[std::path::PathBuf]) -> bool {
     let (file, header) = (Path::new(file), Path::new(header));
-    if file.file_name() == header.file_name() {
+    if file.file_name() == header.file_name() || own_dirs.iter().any(|dir| file.starts_with(dir)) {
         return true;
     }
     match header.parent().filter(|dir| !dir.as_os_str().is_empty()) {

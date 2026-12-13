@@ -13,8 +13,8 @@
 //! ```
 //!
 //! Jolt is C++, which som reaches through C: joltc (Amer Koleci's C interface to Jolt) and
-//! `packages/jolt/libs/jolt/ext`, what joltc can't give a language that has no C++ callbacks, built by its `@package.som`, which runs
-//! `make -C libs/jolt -j`, into `build/libjolt.a`, where `use extern "jolt"` finds it. A
+//! `packages/jolt/ext`, what joltc can't give a language that has no C++ callbacks, fetched and compiled by its
+//! `@package.som`, where `use extern "jolt"` finds it. A
 //! world steps on Jolt's own worker threads, which no code of the program runs on: what crosses is
 //! ids, transforms and slices.
 //!

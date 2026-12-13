@@ -82,7 +82,12 @@ what compiling made.
   include path for it.
 - **`include`:** where `#include` looks in the repository: its folder and its `include/` if
   it says nothing.
-- **`defines`, `flags`:** `-D` for each, and more flags for the compiler: `-std=c++17`.
+- **`headers`:** directories of the repository whose headers are the library's own: `use extern`
+  imports the constants and types of what they declare, as it does of the headers in a folder
+  named like the library (`cui/cui.h`). For a header in no such folder, joltc's `include/joltc.h`.
+- **`defines`, `flags`:** `-D` for each, and more flags for the compiler: `-std=c++17`. What
+  `@package.som` shares between entries is a function returning the list, since a list moves
+  when it's used.
 - **`patches`:** unified diffs (`git diff` writes them), relative to the `@package.som`, for what
   the package changes of the code: kept as files, not as a copy of the code. They're applied to a copy of
   the checkout, made once in the cache (`patched/`) for these patches as they are, as what's
@@ -103,14 +108,14 @@ what compiling made.
 
 ### What it builds
 
-A package with a C library says what builds it, a program and its arguments, run from the
-package's folder:
+What `uses` doesn't say how to make, a package says what builds, a program and its arguments, run from
+the package's folder, before its C is compiled:
 
 ```som
 Package {
-    name: "cui"
-    uses: [local("../sdl"), local("../wgpu")]
-    build: [run("make", ["-C", "libs/cui", "-j"])]
+    name: "protos"
+    uses: [Dependency::Extern { url: "github.com/owner/protos", at: "v2", sources: ["gen/*.c"] }]
+    build: [run("sh", ["generate.sh"])]
 }
 ```
 
