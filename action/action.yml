@@ -169,20 +169,14 @@ runs:
         notes=refs/notes/som-api
         git fetch --quiet origin "+$notes:$notes" 2> /dev/null || true
 
-        # Compared with what the last stable release saved: the nearest one to this branch, or
-        # for a prerelease to the stable branch. Releases from before the notes saved it in
-        # the branch, as api.txt.
+        # Compared with what the last stable release saved: the highest stable tag, whether or
+        # not it's on this branch. After a rebase or amend the tag is on the old copy of the
+        # commit, which the tag keeps along with its note, and the next version is after it.
+        # Releases from before the notes saved it in the branch, as api.txt.
         if [ -d "$api" ]; then saved_file="$api/api.txt"; else saved_file="${api%.*}.api.txt"; fi
         base="$RUNNER_TEMP/som-api-base.txt"
         rm -f "$base"
-        if [ "$prerelease" = true ]; then from="origin/$STABLE_BRANCH"; else from=HEAD; fi
-        last=$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude '*-*' "$from" 2> /dev/null || true)
-        if [ -z "$last" ] && [ -n "$(git tag -l 'v[0-9]*' --no-contains "$from" | grep -v -e '-' | head -n 1)" ]; then
-          # Releases were tagged, but none of them is on this branch: its history was
-          # rewritten, and a first release would clash with the tags there are.
-          echo "::error::there are release tags, but none of them is on $from: if its history was rewritten, move the tags (and the som-api notes) to the rewritten commits"
-          exit 1
-        fi
+        last=$(git tag -l 'v[0-9]*' --sort=-v:refname | grep -v -e '-' | head -n 1 || true)
         if [ -n "$last" ]; then
           git notes --ref=som-api show "$last^{commit}" > "$base" 2> /dev/null \
             || git show "$last:./$saved_file" > "$base" 2> /dev/null \
