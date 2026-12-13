@@ -69,8 +69,22 @@ pub(crate) fn encode(mir: &Mir, value: &Value, ty: TypeId) -> Option<Vec<Byte>> 
             let mut bytes = vec![Byte::Uninit; layout.size];
             // A struct's `()` fields take no room: see `layout`.
             let in_struct = matches!(mir.types.get(ty), Ty::Struct(..));
+            // An enum's: its tag, and its variant's fields. Another variant's share their
+            // bytes, and hold nothing.
+            let variant: Option<&[usize]> = match (mir.types.get(ty), parts.first()) {
+                (Ty::Struct(def, args), Some(Value::Int(tag))) => {
+                    let s = mir.struct_def(*def, args);
+                    (s.variants.as_ref())
+                        .and_then(|v| v.get(usize::try_from(*tag).ok()?))
+                        .map(|v| &*v.fields)
+                }
+                _ => None,
+            };
             for (i, &(ty, offset)) in layout.parts.iter().enumerate() {
                 if in_struct && matches!(mir.types.get(ty), Ty::Unit | Ty::FnItem(..)) {
+                    continue;
+                }
+                if variant.is_some_and(|fields| i != 0 && !fields.contains(&i)) {
                     continue;
                 }
                 let part = encode(mir, parts.get(i).unwrap_or(&Value::Uninit), ty)?;

@@ -1,0 +1,36 @@
+// expect: exit 0
+
+/// A list made while compiling from an array of enums whose variants hold text: each element
+/// is the array's own, not the whole array, and a variant's fields aren't wiped by another
+/// variant's sharing their bytes.
+use som::io
+
+enum Place {
+    Here { path: string },
+    There { url: string, at: string },
+}
+
+struct Plan {
+    places: List<Place>,
+}
+
+fn shown(plan: &Plan) -> string {
+    let mut out = ""
+    for i in 0..plan.places.len {
+        out += match &plan.places[i] {
+            Place::Here { path } => "here {path};",
+            Place::There { url, at } => "there {url}@{at};",
+        }
+    }
+    out
+}
+
+@const SHOWN: string = shown(&Plan { places: [Place::Here { path: "a" }, Place::There { url: "b", at: "c" }, Place::Here { path: "d" }] });
+
+fn main() -> i32 {
+    println(SHOWN)
+    if SHOWN != "here a;there b@c;here d;" {
+        return 1
+    }
+    0
+}

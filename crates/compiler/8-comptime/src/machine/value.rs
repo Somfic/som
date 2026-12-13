@@ -512,6 +512,17 @@ impl Machine<'_, '_> {
                 _ => return unsupported("this conversion", span),
             });
         }
+        // A reference to an array, as a pointer to its elements: in a local, its first
+        // element; in memory, it starts where it is.
+        if let (Some(Ty::Array { element, .. }), Ty::Ptr(to)) = (pointee(from), types.get(to))
+            && element == to
+            && let Value::Ref(mut loc) = value
+        {
+            if let Root::Local { .. } = loc.root {
+                loc.path.push(0);
+            }
+            return Ok(Value::Ref(loc));
+        }
         // `[mut T]` as `[T]`, and pointers as other pointers: where they point is the same.
         let points = |t: &Ty| matches!(t, Ty::Pointer | Ty::Ptr(_) | Ty::CStr | Ty::Ref { .. });
         if points(types.get(from)) && points(types.get(to)) {
