@@ -1,5 +1,7 @@
 // expect: exit 0
 
+use som::gpu;
+
 /// Loops, enums, `match` and `&mut` all compile for the GPU.
 enum Shape { Circle(f32), Square { half: f32 } }
 

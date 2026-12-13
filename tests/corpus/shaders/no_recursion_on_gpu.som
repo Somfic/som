@@ -1,5 +1,7 @@
 // expect: error Shader
 
+use som::gpu;
+
 fn down(n: i32) -> i32 { if n <= 0 { 0 } else { down(n - 1) } }
 
 @fragment

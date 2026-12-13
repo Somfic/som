@@ -1,5 +1,7 @@
 // expect: error Shader
 
+use som::gpu;
+
 @fragment
 fn wide(frag: Fragment) -> Vector<4, f32> {
     let big: f64 = 2.0;

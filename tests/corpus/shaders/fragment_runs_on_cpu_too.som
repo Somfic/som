@@ -1,5 +1,7 @@
 // expect: exit 0
 
+use som::gpu;
+
 /// A shader is an ordinary function too: `gpu::shader` compiles it for the GPU, and it can be
 /// called, and tested, on the CPU.
 struct Uniforms { time: f32, tint: Vector<4, f32> }

@@ -1,5 +1,7 @@
 // expect: exit 0
 
+use som::gpu;
+
 /// `0 as u32`: a literal that fits the type it's converted to is of that type, not read as an
 /// `i128` first, which a shader has no such thing as.
 struct Uniforms { k: u32 }

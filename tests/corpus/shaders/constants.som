@@ -1,5 +1,7 @@
 // expect: exit 0
 
+use som::gpu;
+
 /// A `@const` of any type the GPU has can be used in a shader: a vector, or an array of
 /// structs and enums. Its value is worked out while compiling, as the shader is.
 enum Finish { Matte, Shiny }

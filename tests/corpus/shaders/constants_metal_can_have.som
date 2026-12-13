@@ -1,5 +1,7 @@
 // expect: exit 0
 
+use som::gpu;
+
 /// Constants laid out so Metal can have them at the top of a shader: an enum's vectors come
 /// before its tag, so nothing pads them. A struct with a gap before a packed `vec3`, which
 /// Metal can't have there, is each invocation's own copy instead (`var<private>`).

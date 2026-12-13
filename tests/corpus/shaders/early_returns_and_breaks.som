@@ -1,5 +1,7 @@
 // expect: exit 0
 
+use som::gpu;
+
 /// A `return` in the middle of a shader, from inside an `if` or a loop, and a loop left by
 /// `break`: each is laid out as the `if`s and loops it's written as, not as a jump table
 /// (`tests/wgsl.rs` checks no shader in this folder needs one).

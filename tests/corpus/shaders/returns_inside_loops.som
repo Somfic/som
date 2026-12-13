@@ -1,5 +1,7 @@
 // expect: exit 0
 
+use som::gpu;
+
 /// A `return` from inside a loop, after work, or from a `match` arm where every way returns,
 /// is laid out where it is, and the loop as `if`s and a loop: the loop's way out is still the
 /// one its condition takes.

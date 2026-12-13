@@ -1,5 +1,7 @@
 // expect: error ConstFailed
 
+use som::gpu;
+
 /// A constant a shader uses that can't be worked out is said once: where it fails, not
 /// again as the shader's.
 fn tint() -> Vec3 {

@@ -1,5 +1,7 @@
 // expect: error Shader
 
+use som::gpu;
+
 /// A fragment shader gives a colour.
 @fragment
 fn wrong(frag: Fragment) -> bool { true }

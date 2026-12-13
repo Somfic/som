@@ -1,5 +1,7 @@
 // expect: exit 0
 
+use som::gpu;
+
 /// Vectors and numbers mix: `v + 0.5`, `1.0 - v`, `vec3(0.5)`; and number functions work on
 /// each component: `v.pow(2.2)`, `v.sqrt()`, `v.max_component()`. Each is WGSL's own in a
 /// shader. Vectors are passed by value: `a.dot(b)`. Components can be assigned: `colour.w = 1.0`.

@@ -1,5 +1,7 @@
 // expect: exit 0
 
+use som::gpu;
+
 /// A `break` inside an `if` inside another, or inside a `match` arm, is laid out as `if`s and
 /// a loop: the branches around it still meet inside the loop, not after it.
 enum Kind { Light, Matte, Metal }

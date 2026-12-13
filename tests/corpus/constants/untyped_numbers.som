@@ -1,5 +1,7 @@
 // expect: exit 0
 
+use som::gpu;
+
 /// A constant without a written type whose value is a number written out is whatever number
 /// type each use needs, as the number written there would be: a `usize` to count, an `f32`
 /// in float maths, a `u64` to hold a big one. Made of others like it, it's one too.
