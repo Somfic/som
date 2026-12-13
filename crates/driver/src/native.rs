@@ -118,16 +118,12 @@ pub(crate) fn compile(folder: &Path, package: &Package, toolchain: &Toolchain) -
     for (name, parts) in libraries(package) {
         let dir = folder_of(folder, name);
         let mut jobs = Vec::new();
-        // Where `#include` looks: what each repository says, or its folder and `include/`, and the
+        // Where `#include` looks: what each repository says, `.` if it says nothing, and the
         // package's, for the glue.
         let includes: Vec<PathBuf> = (parts.iter().enumerate())
             .flat_map(|(i, part)| {
                 let place = dir.join(format!("repo{i}"));
-                let said: Vec<String> = match part.include.is_empty() {
-                    true => vec![".".into(), "include".into()],
-                    false => part.include.clone(),
-                };
-                said.into_iter().map(move |include| place.join(include))
+                part.include.iter().map(move |include| place.join(include))
             })
             .chain([dir.join("package"), dir.join("package").join("include")])
             .filter(|dir| dir.is_dir())

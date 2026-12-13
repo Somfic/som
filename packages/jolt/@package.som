@@ -20,7 +20,6 @@ Package {
             name: "jolt"
             sources: ["Jolt/**/*.cpp"]
             skip: ["Jolt/Compute/DX12/**", "Jolt/Compute/MTL/**", "Jolt/Compute/VK/**"]
-            include: ["."]
             defines: defines()
             flags: flags()
         },

@@ -58,9 +58,9 @@ pub enum Dependency {
         /// C of this package, relative to the `@package.som`, compiled with the library: what makes
         /// it usable from som, the glue.
         glue: List<string> = default(),
-        /// Where `#include` looks in the repository, relative to its folder. Its folder, and its
-        /// `include/` if it has one, if it says nothing.
-        include: List<string> = default(),
+        /// Where `#include` looks in the repository, relative to its folder: the folder itself if it
+        /// says nothing, and nowhere in it with `[]`.
+        include: List<string> = ["."],
         /// Directories of the repository whose headers are the library's own: `use extern` takes the
         /// constants and types of what they declare, as of the headers in a folder named like the
         /// library. `include`, for a header that is in no such folder.

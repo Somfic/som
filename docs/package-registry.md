@@ -80,8 +80,8 @@ what compiling made.
 - **`glue`:** C or C++ of the package itself, relative to the `@package.som`, compiled with
   the library: what makes it usable from som, `extern "C"` for C++. The package folder is on the
   include path for it.
-- **`include`:** where `#include` looks in the repository: its folder and its `include/` if
-  it says nothing.
+- **`include`:** where `#include` looks in the repository, from its folder: `["."]`, the folder itself, if
+  it says nothing, and nowhere in it with `[]`.
 - **`headers`:** directories of the repository whose headers are the library's own: `use extern`
   imports the constants and types of what they declare, as it does of the headers in a folder
   named like the library (`cui/cui.h`). For a header in no such folder, joltc's `include/joltc.h`.
