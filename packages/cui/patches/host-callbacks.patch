@@ -1,0 +1,13 @@
+diff --git a/include/cui/cui.h b/include/cui/cui.h
+index 37826f9..da86b1e 100644
+--- a/include/cui/cui.h
++++ b/include/cui/cui.h
+@@ -5714,4 +5714,8 @@ CUI_API const cui_draw_data *cui_get_draw_data(cui_ctx *ui);
+ }
+ #endif
+ 
++/* Not CUI's: the callbacks of a host written in som (../host/cui_host.h), here so that som's import
++ * of this one header has them. */
++#include "cui_host.h"
++
+ #endif /* CUI_H */

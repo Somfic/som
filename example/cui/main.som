@@ -5,14 +5,13 @@ use sdl
 use wgpu
 
 // CUI, a C library of immediate-mode components, drawn by som's own GPU window in place of an
-// ImGui backend: `packages/cui` feeds the window's input to it and draws what it lays out. Build the
-// library first, `make -C packages/cui/libs/cui`. Every `cui_…` function in `cui/cui.h` is here to call; the
+// ImGui backend: `packages/cui` feeds the window's input to it and draws what it lays out. Its C is
+// compiled with the package, by `som build`. Every `cui_…` function in `cui/cui.h` is here to call; the
 // ones taking options take a struct, zeroed for the defaults.
 //
 // `CUI_SHOT=file.png` saves a frame and quits; `CUI_TEST=1` clicks and types by itself.
 //
-// Built for the web too: `make -C packages/cui/libs/cui web`, then `som run --target web -L packages/cui/libs/cui/build/web/lib example/cui`
-// (stb, `packages/image`'s, is compiled for the system som runs on only so far: not yet for the web).
+// Not built for the web yet: som compiles a package's C for the system it runs on only, so far.
 
 @if WEB {
     /// The scripted input is for a program with SDL's own window.

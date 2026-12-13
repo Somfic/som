@@ -1,5 +1,30 @@
 Package {
     name: "cui"
-    uses: [local("../sdl"), local("../wgpu")]
-    build: [run("make", ["-C", "libs/cui", "-j"])]
+    // CUI, https://github.com/yappologistic/CUI (MIT): its core, `include/`, `src/` and
+    // `third_party/`, without the window backends, the OpenGL, Vulkan, Direct3D and Metal renderers,
+    // and the Arabic text shaping, since `packages/wgpu` is the window and the renderer. `cui_host.c`
+    // is the callbacks of a host written in som, which som can't give CUI as it wants them: a
+    // function returning `()` is C's `som_unit`, not `void`, and WebAssembly stops a call through a
+    // pointer of another signature. The patches, applied to a copy in the cache, are:
+    //   host-callbacks.patch  the end of `cui.h` includes `cui_host.h`, so that one import of the
+    //                         header brings in both
+    //   inspector.patch       `transparent` panels (a game's view under the user interface),
+    //                         `strong_labels`, `cui_inspector_group_ex` with a `detail`, and
+    //                         `cui_prop_enum_pair_ex`
+    uses: [
+        local("../sdl"),
+        local("../wgpu"),
+        Dependency::Extern {
+            url: "github.com/yappologistic/CUI"
+            at: "0b8113f89134d5fc6771d4e97c1be76959261a81"
+            name: "cui"
+            sources: ["src/*.c", "src/render/cui_render_sw.c"]
+            skip: ["src/cui_bidi.c", "src/cui_shape.c"]
+            glue: ["cui_host.c"]
+            include: ["include", "src", "third_party"]
+            defines: ["CUI_BUILDING"]
+            flags: ["-std=gnu99"]
+            patches: ["patches/host-callbacks.patch", "patches/inspector.patch"]
+        },
+    ]
 }

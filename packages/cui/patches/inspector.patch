@@ -1,0 +1,145 @@
+diff --git a/include/cui/cui.h b/include/cui/cui.h
+index da86b1e..1c7be36 100644
+--- a/include/cui/cui.h
++++ b/include/cui/cui.h
+@@ -3653,6 +3653,7 @@ typedef struct cui_dock_panel_opts {
+     int _;
+     const char *icon;
+     bool dirty;                /* unsaved changes: the panel's tab shows a dot in place of its x */
++    bool transparent;          /* no fill behind the content: what the host drew there shows (a game's view) */
+ } cui_dock_panel_opts;
+ CUI_API bool cui_dock_panel_begin_ex(cui_ctx *ui, const char *title, bool *open, const cui_dock_panel_opts *opts);
+ CUI_API void cui_dock_panel_end(cui_ctx *ui);
+@@ -3697,6 +3698,7 @@ typedef struct cui_inspector_opts {
+     int _;
+     cui_size width;            /* default fill */
+     float label_width;         /* initial label column in points, default 38% of the width */
++    bool strong_labels;        /* labels in the medium font and the text colour, as strong as what they label, not quiet */
+ } cui_inspector_opts;
+ CUI_API bool cui_inspector_begin_ex(cui_ctx *ui, const char *id, const cui_inspector_opts *opts);
+ CUI_API void cui_inspector_end(cui_ctx *ui);
+@@ -3704,6 +3706,13 @@ CUI_API void cui_inspector_end(cui_ctx *ui);
+  * stays true while the group animates closed). open may be NULL for a plain
+  * section that does not fold. */
+ CUI_API bool cui_inspector_group(cui_ctx *ui, const char *title, bool *open);
++/* The same with a `detail` at the right end of the header, in muted text: a count, a time. It isn't part of the group's
++ * identity, so it can change every frame without the group losing its focus or its animation. */
++typedef struct cui_inspector_group_opts {
++    int _;
++    const char *detail;
++} cui_inspector_group_opts;
++CUI_API bool cui_inspector_group_ex(cui_ctx *ui, const char *title, bool *open, const cui_inspector_group_opts *opts);
+ 
+ typedef struct cui_prop_opts {
+     int _;
+@@ -3721,6 +3730,9 @@ CUI_API bool cui_prop_int_ex(cui_ctx *ui, const char *label, int *value, const c
+ CUI_API bool cui_prop_text_ex(cui_ctx *ui, const char *label, char *buf, size_t cap, const cui_prop_opts *opts);
+ CUI_API bool cui_prop_bool_ex(cui_ctx *ui, const char *label, bool *value, const cui_prop_opts *opts);
+ CUI_API bool cui_prop_enum_ex(cui_ctx *ui, const char *label, const char *const *items, int count, int *index, const cui_prop_opts *opts);
++/* An enum row with a second, narrower list beside the first, in the same row: a setting and its sub-setting
++ * (a technique and its quality). With sub_count 0 there is only the first. True when either changed. */
++CUI_API bool cui_prop_enum_pair_ex(cui_ctx *ui, const char *label, const char *const *items, int count, int *index, const char *const *sub_items, int sub_count, int *sub_index, const cui_prop_opts *opts);
+ /* A swatch and hex value that opens the color picker. */
+ CUI_API bool cui_prop_color_ex(cui_ctx *ui, const char *label, cui_color *value, const cui_prop_opts *opts);
+ /* Compact X, Y (Z, W) scrub fields side by side; value holds 2, 3 or 4 floats. */
+diff --git a/src/cui_dock.c b/src/cui_dock.c
+index 669f557..91d6cfc 100644
+--- a/src/cui_dock.c
++++ b/src/cui_dock.c
+@@ -1056,6 +1056,16 @@ bool cui_dock_panel_begin_ex(cui_ctx *ui, const char *title, bool *open, const c
+     ui->last_id = b->tab_id[pi];
+     int leaf = p->leaf, body = b->body[leaf];
+     if (body < 0 || b->shown[leaf] != pi) return false;
++    if (o->transparent) {
++        /* the leaf and its body unfilled, the tab strip taking the leaf's fill */
++        cui_node *B = &ui->nodes[body];
++        int L = B->parent;
++        B->bg = cui__rgba(0, 0, 0, 0);
++        if (L >= 0 && ui->nodes[L].first >= 0 && ui->nodes[L].first != body) {
++            ui->nodes[ui->nodes[L].first].bg = ui->nodes[L].bg;
++            ui->nodes[L].bg = cui__rgba(0, 0, 0, 0);
++        }
++    }
+     cui__open(ui, body);
+     int w = cui__node_new(ui, cui__hash_str(name, b->seed ^ 0x9A4E1u));
+     cui_node *n = &ui->nodes[w];
+diff --git a/src/cui_tools.c b/src/cui_tools.c
+index a131315..0c90538 100644
+--- a/src/cui_tools.c
++++ b/src/cui_tools.c
+@@ -19,6 +19,7 @@ typedef struct cui__insp_build {
+     cui__insp_state *st;
+     float label_w, width, height;
+     bool stacked;            /* too narrow for two columns: labels sit above their editors */
++    bool strong_labels;      /* labels in the medium font and the text colour, not the quiet one */
+     bool group_open;         /* a group body is open and must be closed */
+     bool group_disabled;     /* it pushed a disabled scope (animating closed) */
+     int groups;
+@@ -69,6 +70,7 @@ bool cui_inspector_begin_ex(cui_ctx *ui, const char *id_str, const cui_inspector
+         if (rr.active) st->ratio = lw / w;   /* a narrow moment does not change the share */
+     }
+     b->stacked = w > 0 && w < CUI__INSP_STACK;
++    b->strong_labels = o->strong_labels;
+     if (rr.hovered || rr.active) cui__set_cursor(ui, CUI_CURSOR_RESIZE_EW);
+     cui__tween(ui, &st->hover, (rr.hovered || rr.active) ? 1.0f : 0.0f, CUI__T_HOVER);
+     b->label_w = roundf(lw);
+@@ -98,6 +100,10 @@ static void cui__insp_close_group(cui_ctx *ui, cui__insp_build *b) {
+ typedef struct { cui_spring t; float hover, content_h; bool init; } cui__insp_group_state;
+ 
+ bool cui_inspector_group(cui_ctx *ui, const char *title, bool *open) {
++    return cui_inspector_group_ex(ui, title, open, NULL);
++}
++
++bool cui_inspector_group_ex(cui_ctx *ui, const char *title, bool *open, const cui_inspector_group_opts *o) {
+     cui__insp_build *b = cui__insp_current(ui);
+     if (b) cui__insp_close_group(ui, b);
+     cui_id id = cui_make_id(ui, title) ^ 0x6A0B9u;
+@@ -138,6 +144,11 @@ bool cui_inspector_group(cui_ctx *ui, const char *title, bool *open) {
+     int tt = cui__text_node(ui, title, cui__display_len(title), CUI_FONT_MEDIUM, cui__fs(ui, ui->theme.text_body), CUI_C(ui, FOREGROUND), false);
+     ui->nodes[tt].line_height = 1.3f;
+     ui->nodes[tt].w = CUI_FILL;
++    if (o && o->detail && o->detail[0]) {
++        /* beside the title, at the right end: not part of the group's id, so it can change every frame */
++        cui__text_node(ui, o->detail, -1, CUI_FONT_BODY, cui__fs(ui, ui->theme.text_sm), CUI_C(ui, TEXT_MUTED), false);
++        cui__leaf(ui, 0, CUI_PX(6), CUI_PX(1));
++    }
+     cui__close(ui);
+     cui__focus_ring(ui, head, r.focus_visible ? 1.0f : 0.0f);
+     if (t <= 0.001f && !is_open) {
+@@ -225,7 +236,8 @@ static cui_id cui__prop_row_begin(cui_ctx *ui, const char *label, const cui_prop
+     if (cui_is_disabled(ui)) lnn->opacity = CUI__DISABLED;
+     if (scrub_label) cui__mark_interactive(ui, ln, 0);
+     cui__open(ui, ln);
+-    int t = cui__text_node(ui, label, cui__display_len(label), CUI_FONT_BODY, cui__fs(ui, ui->theme.text_body), CUI_C(ui, TEXT_SECONDARY), false);
++    bool strong = b && b->strong_labels;
++    int t = cui__text_node(ui, label, cui__display_len(label), strong ? CUI_FONT_MEDIUM : CUI_FONT_BODY, cui__fs(ui, ui->theme.text_body), strong ? CUI_C(ui, FOREGROUND) : CUI_C(ui, TEXT_SECONDARY), false);
+     ui->nodes[t].line_height = 1.3f;
+     cui__close(ui);
+     if (o->tooltip && cui__rect_contains(cui__prev_rect(ui, lid), ui->mx, ui->my) && ui->mouse_inside)
+@@ -387,6 +399,26 @@ bool cui_prop_enum_ex(cui_ctx *ui, const char *label, const char *const *items,
+     return changed;
+ }
+ 
++bool cui_prop_enum_pair_ex(cui_ctx *ui, const char *label, const char *const *items, int count, int *index, const char *const *sub_items, int sub_count, int *sub_index, const cui_prop_opts *o) {
++    cui_prop_opts d;
++    memset(&d, 0, sizeof d);
++    if (!o) o = &d;
++    cui__prop_row_begin(ui, label, o, false);
++    cui_select_opts so;
++    memset(&so, 0, sizeof so);
++    so.width = CUI_FILL;
++    so.placeholder = o->placeholder;
++    bool changed = cui_select_ex(ui, "##v", items, count, index, &so);
++    if (sub_items && sub_count > 0 && sub_index) {
++        cui_select_opts sub;
++        memset(&sub, 0, sizeof sub);
++        sub.width = CUI_PX(92);
++        changed |= cui_select_ex(ui, "##sub", sub_items, sub_count, sub_index, &sub);
++    }
++    cui__prop_row_end(ui, o);
++    return changed;
++}
++
+ bool cui_prop_color_ex(cui_ctx *ui, const char *label, cui_color *value, const cui_prop_opts *o) {
+     cui_prop_opts d;
+     memset(&d, 0, sizeof d);
