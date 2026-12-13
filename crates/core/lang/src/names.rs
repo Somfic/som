@@ -39,6 +39,8 @@ pub const PROFILING_CONST: &str = "PROFILING";
 /// itself, in `@if GPU_SUPPORTS_RAY_QUERIES { … }`. Only ever so in a shader's copy for one.
 pub const GPU_SUPPORTS_RAY_QUERIES_CONST: &str = "GPU_SUPPORTS_RAY_QUERIES";
 pub const FORGET: &str = "forget";
+/// `test::return`: the type function `test` gives, where a type is written.
+pub const RETURN_PART: &str = "return";
 /// The function a struct field's default is kept as: `about: string = ""` is `@default about`,
 /// a name nothing can write.
 pub fn default_name(field: &str) -> String {

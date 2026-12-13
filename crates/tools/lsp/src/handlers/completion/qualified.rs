@@ -4,7 +4,8 @@ use tower_lsp::lsp_types::{CompletionItem, CompletionItemKind};
 
 use super::Request;
 use super::items::{
-    assoc_const_items, method_item, module_items, snippet_item, type_member_item, variant_snippet,
+    assoc_const_items, method_item, module_defs, module_items, snippet_item, type_member_item,
+    variant_snippet,
 };
 use crate::docs::{describe, doc_of, markdown, signature, variant_text};
 use crate::lookup::{find_struct, module_named, modules_in_scope, undeclared_library};
@@ -46,11 +47,75 @@ pub(super) fn complete(request: &Request) -> Answer {
     } else if let Some((t, _)) = (a.ast.traits.iter()).find(|(_, t)| *t.name.name == *last) {
         trait_method_items(request, t)
     } else if let Some(s) = find_struct(a, path, request.file, request.offset) {
-        struct_items(request, s)
+        let mut items = struct_items(request, s);
+        // Where a type goes, `Window::title` is the type of its field `title`.
+        if !request.insert.value {
+            items.extend(field_part_items(request, s));
+        }
+        items
+    } else if !request.insert.value
+        && let Some(f) = part_owner_func(request, path)
+    {
+        func_part_items(request, f)
     } else {
         Vec::new()
     };
     Answer::Items(items)
+}
+
+/// The function `path` names, `test` or `Window::open`, whose parts are types.
+fn part_owner_func(request: &Request, path: &str) -> Option<Id<som_ast::Func>> {
+    let a = request.a;
+    let def = match path.rsplit_once("::") {
+        Some((owner, name)) => {
+            let s = find_struct(a, owner, request.file, request.offset)?;
+            a.names.method(a.names.strukt(s), name)?
+        }
+        None => {
+            let (_, in_scope) = modules_in_scope(a, request.file, request.offset);
+            (in_scope.into_iter().flat_map(|m| module_defs(a, m)))
+                .find(|&d| &*a.names.def(d).name == path && matches!(a.names.def(d).kind, DefKind::Func(_)))?
+        }
+    };
+    match a.names.def(def).kind {
+        DefKind::Func(f) if request.visible(def) => Some(f),
+        _ => None,
+    }
+}
+
+/// `test::return` and `test::a`: the types a function gives and takes.
+fn func_part_items(request: &Request, f: Id<som_ast::Func>) -> Vec<CompletionItem> {
+    let a = request.a;
+    let func = &a.ast.funcs[f];
+    let part = |label: &str, ty: Id<som_ast::TypeExpr>, what: &str| CompletionItem {
+        label: label.to_string(),
+        kind: Some(CompletionItemKind::TYPE_PARAMETER),
+        detail: Some(a.ast.type_text(ty)),
+        documentation: markdown(Some(what.to_string())),
+        ..Default::default()
+    };
+    let returns = func.returns.map(|ty| part(som_lang::RETURN_PART, ty, "The type it returns."));
+    (func.params.iter())
+        .filter_map(|p| Some(part(&p.name.name, p.ty?, "The type of this parameter.")))
+        .chain(returns)
+        .collect()
+}
+
+/// `Window::title`: the types of the fields of struct `s` that can be seen from here.
+fn field_part_items(request: &Request, s: Id<Struct>) -> Vec<CompletionItem> {
+    let a = request.a;
+    (a.ast.structs[s].fields.iter().enumerate())
+        .filter(|&(i, _)| {
+            som_resolve::visibility::hidden_field(&a.ast, &a.names, s, i, request.viewer).is_none()
+        })
+        .map(|(_, field)| CompletionItem {
+            label: field.name.name.to_string(),
+            kind: Some(CompletionItemKind::FIELD),
+            detail: Some(a.ast.type_text(field.ty)),
+            documentation: markdown(field.doc.clone()),
+            ..Default::default()
+        })
+        .collect()
 }
 
 /// What the C library has only on other systems than the one being compiled for, which

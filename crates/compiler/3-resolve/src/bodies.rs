@@ -1184,6 +1184,16 @@ impl<'a> Resolver<'a> {
                 self.names.set_type(id, variant);
                 self.note_import(self.names.def(variant).module);
             }
+            // `test::return`, `test::a`, `Window::title`: the type that's written there.
+            TypeExpr::Named { path, args }
+                if path.segments.len() >= 2
+                    && let Some(part) = self.part_of(path) =>
+            {
+                if let Some(def) = part {
+                    self.names.set_type(id, def);
+                }
+                args.iter().for_each(|&arg| self.resolve_type(arg));
+            }
             TypeExpr::Named { path, args } => {
                 if let Some(def) = self.resolve_path(path, Expect::Type) {
                     self.names.set_type(id, def);

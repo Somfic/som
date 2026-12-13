@@ -1,0 +1,8 @@
+// expect: error NotVisible
+
+/// A field that can't be seen from here can't be named for its type either.
+fn main() -> i32 {
+    let s: Counter::start = 1
+    let n: Counter::seen = 2
+    s
+}

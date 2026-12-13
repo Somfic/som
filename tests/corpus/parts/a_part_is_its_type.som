@@ -1,0 +1,9 @@
+// expect: error Mismatch
+
+/// `test::a` is `bool`, so a number isn't one.
+fn test(a: bool) -> i32 = 0
+
+fn main() -> i32 {
+    let flag: test::a = 5
+    0
+}

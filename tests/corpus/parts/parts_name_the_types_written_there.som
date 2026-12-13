@@ -1,0 +1,26 @@
+// expect: exit 0
+
+/// `test::return`, `test::a`, `Window::title`, `Window::open::scale`: the type written there.
+struct Window {
+    title: string,
+    width: i32 = 800,
+}
+
+impl Window {
+    fn open(path: string, scale: f32) -> Window = Window { title: path }
+}
+
+fn test(a: bool, count: u8) -> i32 = if a { count as i32 } else { 0 }
+
+fn main() -> i32 {
+    let r: test::return = test(true, 3)
+    let flag: test::a = true
+    let n: test::count = 4
+    let t: Window::title = "hi"
+    let w: Window::width = 7
+    let s: Window::open::scale = 1.5
+    let made: Window::open::return = Window::open("x", s)
+    let list: List<test::return> = List::empty()
+    if !flag || t != "hi" || made.title != "x" || list.len != 0 { return 1 }
+    r + n as i32 + w - 14
+}

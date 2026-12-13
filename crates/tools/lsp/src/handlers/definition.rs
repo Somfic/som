@@ -46,7 +46,11 @@ pub(crate) fn definition(a: &Analysis, cursor: &Cursor) -> Option<GotoDefinition
     }
     let target: Span = match AstIndex::build(&a.ast).find_at(file, offset)? {
         NodeRef::Expr(id) => expr_definition(a, id)?,
-        NodeRef::Type(id) => a.names.def(a.names.ty(id)?).span.clone(),
+        // `test` of `test::return` is the function; `return`, the type it's written with.
+        NodeRef::Type(id) => {
+            let def = crate::lookup::part_segment(a, id, offset).or(a.names.ty(id))?;
+            a.names.def(def).span.clone()
+        }
         NodeRef::Stmt(id) => return loop_link(a, id),
         // In a file generated from a header, a declaration's definition is its C one.
         NodeRef::Func(id) => {
@@ -220,5 +224,35 @@ mod tests {
         // Above the struct, and in the `@for`.
         let uses: Vec<_> = (1..3).map(|nth| target_in(source, "Shiny", nth)).collect();
         assert_eq!(uses, vec![Some(declared); 2]);
+    }
+
+    /// `test` of `test::return` goes to the function; `return`, to the type it returns.
+    #[test]
+    fn a_parts_function_and_part_go_to_each() {
+        let source = "fn test(a: i32) -> string = \"{a}\"\n\
+                      type A = test::return\n\
+                      type B = test::a\n\
+                      fn main() -> i32 = 0\n";
+        let function = source.find("test").unwrap();
+        let returns = source.find("string").unwrap();
+        let param = source.find("i32").unwrap();
+        // The 2nd `test` is in `test::return`, the 3rd in `test::a`.
+        assert_eq!(target_in(source, "test", 1), Some(function));
+        assert_eq!(target_in(source, "return", 0), Some(returns));
+        let a = source.find("test::a").unwrap() + "test::".len();
+        assert_eq!(target_at(source, a), Some(param));
+    }
+
+    fn target_at(source: &str, offset: usize) -> Option<usize> {
+        let (_dir, file, a) = analyzed(source);
+        let cursor = Cursor { file, text: source.to_string(), offset };
+        match definition(&a, &cursor)? {
+            GotoDefinitionResponse::Scalar(l) => {
+                let line = l.range.start.line as usize;
+                let before: usize = source.lines().take(line).map(|l| l.len() + 1).sum();
+                Some(before + l.range.start.character as usize)
+            }
+            other => panic!("{other:?}"),
+        }
     }
 }

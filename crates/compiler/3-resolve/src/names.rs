@@ -207,6 +207,8 @@ pub struct Names {
     /// The type each constant in an impl block is for.
     const_owners: HashMap<Id<som_ast::Const>, DefId>,
     alias_params: HashMap<DefId, Vec<DefId>>,
+    /// `test::return`, `Window::title`: each part's alias → the function or struct it's of.
+    part_owners: HashMap<DefId, DefId>,
     /// `Vector3::zero()`, `Vector3 { … }`: expressions whose path names a struct through an
     /// alias → the alias, whose type the struct's value has.
     expr_aliases: HashMap<Id<Expr>, DefId>,
@@ -348,6 +350,7 @@ impl Names {
             assoc_consts: HashMap::new(),
             const_owners: HashMap::new(),
             alias_params: HashMap::new(),
+            part_owners: HashMap::new(),
             expr_aliases: HashMap::new(),
             struct_params: PerId::default(),
             attributes: PerId::default(),
@@ -625,6 +628,16 @@ impl Names {
 
     pub fn alias_params(&self, alias: DefId) -> &[DefId] {
         self.alias_params.get(&alias).map_or(&[], Vec::as_slice)
+    }
+
+    pub(crate) fn set_part_owner(&mut self, part: DefId, owner: DefId) {
+        self.part_owners.insert(part, owner);
+    }
+
+    /// The function or struct alias `def` is a part of, `test` of `test::return`; `None` for
+    /// an alias written `type A = …`.
+    pub fn part_owner(&self, def: DefId) -> Option<DefId> {
+        self.part_owners.get(&def).copied()
     }
 
     pub(crate) fn set_expr_alias(&mut self, expr: Id<Expr>, alias: DefId) {

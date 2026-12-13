@@ -694,6 +694,15 @@ println("{speed(further, t)} {grid.len}")
 // `speed(t, d)` doesn't compile.
 ```
 
+What a function or struct is written with can be named as a type too, without an alias of its own: `test::return` is the type `test` returns, `test::a` its parameter `a`'s, and `Window::title` the type of `Window`'s field `title`. A method's are `Window::open::return` and `Window::open::path`. Each stands for the type written there, so changing it there changes it everywhere it's named. A part of a generic function or struct can't be named this way yet, nor of a function that shares its name with others.
+
+```som
+fn area(width: i64, height: i64) -> i64 = width * height
+
+/// Whatever `area` returns, this takes and gives.
+fn double(of: area::return) -> area::return = of * 2
+```
+
 ## 18. Modules
 
 A folder next to `main.som` is a module, and `use` loads it. Names are private to their module unless they're `pub`.

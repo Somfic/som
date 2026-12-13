@@ -24,32 +24,45 @@ impl Ast {
 
     /// A type annotation as it would be written in som.
     pub fn type_text(&self, id: Id<TypeExpr>) -> String {
+        self.type_text_with(id, &|_| None)
+    }
+
+    /// A type annotation as it would be written in som, with what `expand` gives for a part
+    /// of it written in its place: `string` for `test::return`.
+    pub fn type_text_with(
+        &self,
+        id: Id<TypeExpr>,
+        expand: &dyn Fn(Id<TypeExpr>) -> Option<Id<TypeExpr>>,
+    ) -> String {
+        if let Some(instead) = expand(id) {
+            return self.type_text_with(instead, expand);
+        }
         match &self.types[id] {
             TypeExpr::Unit => "()".into(),
             TypeExpr::Primitive(p) => p.name().to_string(),
             TypeExpr::Named { path, args } if args.is_empty() => path.to_string(),
             TypeExpr::Named { path, args } => {
-                let args: Vec<String> = args.iter().map(|&a| self.type_text(a)).collect();
+                let args: Vec<String> = args.iter().map(|&a| self.type_text_with(a, expand)).collect();
                 format!("{path}<{}>", args.join(", "))
             }
             TypeExpr::Any { path, args } if args.is_empty() => format!("any {path}"),
             TypeExpr::Any { path, args } => {
-                let args: Vec<String> = args.iter().map(|&a| self.type_text(a)).collect();
+                let args: Vec<String> = args.iter().map(|&a| self.type_text_with(a, expand)).collect();
                 format!("any {path}<{}>", args.join(", "))
             }
             TypeExpr::Pointer => "*".into(),
             TypeExpr::Infer => "_".into(),
-            TypeExpr::PointerTo(to) => format!("*{}", self.type_text(*to)),
+            TypeExpr::PointerTo(to) => format!("*{}", self.type_text_with(*to, expand)),
             TypeExpr::Tuple { elements, names } => {
                 let elements: Vec<String> = (elements.iter().enumerate())
                     .map(|(i, &e)| match names {
-                        TupleNames::Named(names) => format!("{}: {}", names[i], self.type_text(e)),
-                        TupleNames::None | TupleNames::Any => self.type_text(e),
+                        TupleNames::Named(names) => format!("{}: {}", names[i], self.type_text_with(e, expand)),
+                        TupleNames::None | TupleNames::Any => self.type_text_with(e, expand),
                     })
                     .collect();
                 format!("({})", elements.join(", "))
             }
-            TypeExpr::Elements(element) => format!("[{}]", self.type_text(*element)),
+            TypeExpr::Elements(element) => format!("[{}]", self.type_text_with(*element, expand)),
             TypeExpr::Reference {
                 mutable,
                 lifetime,
@@ -62,62 +75,62 @@ impl Ast {
                 let mutability = if *mutable { "mut " } else { "" };
                 // `&i32?` is an optional reference.
                 let to = match &self.types[*to] {
-                    TypeExpr::Optional(_) => format!("({})", self.type_text(*to)),
-                    _ => self.type_text(*to),
+                    TypeExpr::Optional(_) => format!("({})", self.type_text_with(*to, expand)),
+                    _ => self.type_text_with(*to, expand),
                 };
                 format!("&{lifetime}{mutability}{to}")
             }
             TypeExpr::Array { element, len } => {
-                format!("[{}; {}]", self.type_text(*element), self.type_text(*len))
+                format!("[{}; {}]", self.type_text_with(*element, expand), self.type_text_with(*len, expand))
             }
             TypeExpr::Int(n) => n.to_string(),
             TypeExpr::Bool(b) => b.to_string(),
             TypeExpr::ConstField { object, field } => {
-                format!("{}.{}", self.type_text(*object), field.name)
+                format!("{}.{}", self.type_text_with(*object, expand), field.name)
             }
             TypeExpr::Binary { op, lhs, rhs } => {
                 // A sum inside a product keeps its parentheses.
                 let side = |id: Id<TypeExpr>| match (&self.types[id], op) {
                     (TypeExpr::Binary { op: BinOp::Add, .. }, BinOp::Multiply) => {
-                        format!("({})", self.type_text(id))
+                        format!("({})", self.type_text_with(id, expand))
                     }
-                    _ => self.type_text(id),
+                    _ => self.type_text_with(id, expand),
                 };
                 format!("{} {} {}", side(*lhs), op.symbol(), side(*rhs))
             }
             TypeExpr::Call { callee, args } => {
-                let args: Vec<String> = args.iter().map(|&a| self.type_text(a)).collect();
+                let args: Vec<String> = args.iter().map(|&a| self.type_text_with(a, expand)).collect();
                 format!("@{callee}({})", args.join(", "))
             }
             TypeExpr::Slice { element, mutable } => {
                 let mutability = if *mutable { "mut " } else { "" };
-                format!("&{mutability}[{}]", self.type_text(*element))
+                format!("&{mutability}[{}]", self.type_text_with(*element, expand))
             }
             // `fn() -> i32?` returns an optional.
             TypeExpr::Optional(inner) => match &self.types[*inner] {
-                TypeExpr::Fn { .. } => format!("({})?", self.type_text(*inner)),
-                _ => format!("{}?", self.type_text(*inner)),
+                TypeExpr::Fn { .. } => format!("({})?", self.type_text_with(*inner, expand)),
+                _ => format!("{}?", self.type_text_with(*inner, expand)),
             },
             TypeExpr::Failable { ok, errors } => {
                 let ok = match &self.types[*ok] {
                     TypeExpr::Unit => String::new(),
-                    TypeExpr::Fn { .. } => format!("({})", self.type_text(*ok)),
-                    _ => self.type_text(*ok),
+                    TypeExpr::Fn { .. } => format!("({})", self.type_text_with(*ok, expand)),
+                    _ => self.type_text_with(*ok, expand),
                 };
                 let errors = match errors.as_deref() {
                     None => String::new(),
-                    Some([one]) => self.type_text(*one),
+                    Some([one]) => self.type_text_with(*one, expand),
                     Some(many) => {
-                        let many: Vec<String> = many.iter().map(|&e| self.type_text(e)).collect();
+                        let many: Vec<String> = many.iter().map(|&e| self.type_text_with(e, expand)).collect();
                         format!("({})", many.join(", "))
                     }
                 };
                 format!("{ok}!{errors}")
             }
             TypeExpr::Fn { params, returns } => {
-                let params: Vec<String> = params.iter().map(|&p| self.type_text(p)).collect();
+                let params: Vec<String> = params.iter().map(|&p| self.type_text_with(p, expand)).collect();
                 let returns = returns
-                    .map(|r| format!(" -> {}", self.type_text(r)))
+                    .map(|r| format!(" -> {}", self.type_text_with(r, expand)))
                     .unwrap_or_default();
                 format!("fn({}){returns}", params.join(", "))
             }

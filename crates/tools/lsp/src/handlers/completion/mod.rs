@@ -253,6 +253,28 @@ mod tests {
         assert_eq!(snippets, vec!["Package { name: $1 }$0".to_string()]);
     }
 
+    /// Where a type goes, `test::` offers what it returns and takes, as types.
+    #[test]
+    fn a_functions_parts_are_offered_as_types() {
+        let source = "fn test(a: bool, count: u8) -> i32 = 0\n\
+                      fn main() -> i32 {\n    let r: test::";
+        let labels = labels_at_end(source);
+        assert_eq!(labels, vec!["a", "count", "return"]);
+    }
+
+    /// Where a type goes, `Panel::` offers its fields too, as types; where a value goes, not.
+    #[test]
+    fn a_structs_fields_are_offered_as_types_only_where_a_type_goes() {
+        let source = "struct Panel { title: string }\n\
+                      impl Panel { fn open() -> Panel = Panel { title: \"\" } }\n\
+                      fn main() -> i32 {\n    let t: Panel::";
+        let labels = labels_at_end(source);
+        assert!(labels.iter().any(|l| l == "title"), "{labels:?}");
+        let value = labels_at_end(&format!("{}\n    let w = Panel::", &source[..source.rfind('\n').unwrap()]));
+        assert!(!value.iter().any(|l| l == "title"), "{value:?}");
+        assert!(value.iter().any(|l| l == "open"), "{value:?}");
+    }
+
     /// The labels completed at the end of `source`.
     fn labels_at_end(source: &str) -> Vec<String> {
         let (_dir, file, a) = analyzed(source);

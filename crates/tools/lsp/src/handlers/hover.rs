@@ -47,10 +47,14 @@ pub(crate) fn hover_markdown(a: &Analysis, file: &str, offset: usize) -> Option<
     if let Some(block) = extern_at(a, file, offset) {
         return Some(extern_hover(a, block));
     }
+    // `A` of `type A = test::return`: what it stands for.
+    if let Some(alias) = alias_named_at(a, file, offset) {
+        return Some(format!("```som\n{}\n```", describe(a, alias)));
+    }
     let node = hover_node(a, AstIndex::build(&a.ast).find_at(file, offset)?);
     let (text, doc) = match node {
         NodeRef::Expr(id) => expr_hover(a, id),
-        NodeRef::Type(id) => match a.names.ty(id) {
+        NodeRef::Type(id) => match crate::lookup::part_segment(a, id, offset).or(a.names.ty(id)) {
             Some(def) => (Some(describe(a, def)), doc_of(a, def)),
             None => (None, None),
         },
@@ -63,6 +67,20 @@ pub(crate) fn hover_markdown(a: &Analysis, file: &str, offset: usize) -> Option<
         Some(doc) => format!("```som\n{text}\n```\n\n{doc}"),
         None => format!("```som\n{text}\n```"),
     })
+}
+
+/// The alias whose name, where it's declared, is at `offset`.
+fn alias_named_at(a: &Analysis, file: &str, offset: usize) -> Option<som_resolve::DefId> {
+    let at = |span: &som_base::Span| {
+        span.source.identifier() == file
+            && span.start_offset <= offset
+            && offset <= span.start_offset + span.length
+    };
+    let name = (a.ast.modules.iter().flat_map(|m| &m.items)).find_map(|item| match item {
+        som_ast::Item::Alias(alias) if at(&alias.name.span) => Some(&alias.name),
+        _ => None,
+    })?;
+    (a.names.aliases().iter().copied()).find(|&def| a.names.def(def).span == name.span)
 }
 
 /// What hovering over `node` describes: a literal bound of a range is part of one thing, so
@@ -295,5 +313,24 @@ mod tests {
             Some("```som\nfn main()\n```"),
             "no documentation, no gap"
         );
+    }
+
+    /// An alias of a part says the type it stands for; over the part, its function and its type.
+    #[test]
+    fn a_part_hovers_as_its_type_and_its_function() {
+        let dir = tempfile::tempdir().unwrap();
+        let main = dir.path().join("main.som");
+        let source = "fn test(a: i32) -> string = \"{a}\"\n\
+                      type A = test::return\n\
+                      fn main() -> i32 {\n    let x: A = \"\"\n    0\n}\n";
+        std::fs::write(&main, source).unwrap();
+        let a = som_driver::analyze(&main, &Default::default());
+        let file = main.to_str().unwrap();
+        let at = |needle: &str| hover_markdown(&a, file, source.find(needle).unwrap() + 1);
+        assert_eq!(at("A =").as_deref(), Some("```som\ntype A = string\n```"));
+        assert_eq!(at(" A = \"").as_deref(), Some("```som\ntype A = string\n```"));
+        assert_eq!(at("return").as_deref(), Some("```som\ntype test::return = string\n```"));
+        let function = hover_markdown(&a, file, source.find("test::").unwrap() + 1).unwrap();
+        assert!(function.contains("fn test(a: i32) -> string"), "{function}");
     }
 }

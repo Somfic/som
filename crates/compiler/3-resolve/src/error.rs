@@ -97,6 +97,20 @@ pub enum ResolveError {
     },
     /// `@const A = B; const B = A;`: a constant made of itself.
     ConstCycle { name: String, span: Span },
+    /// `first::return` of `fn first<T>(…)`: the type written there depends on its parameters.
+    PartOfGeneric { owner: String, span: Span },
+    /// `parse::return` where several functions are called `parse`: which one's isn't said.
+    PartOfOverloaded { owner: String, span: Span },
+    /// `test::return` of a function that doesn't say what it gives.
+    NoReturnType { owner: String, span: Span },
+    /// `test::b` of a function with no parameter `b`.
+    UnknownPart {
+        owner: String,
+        part: String,
+        kind: &'static str,
+        available: Vec<String>,
+        span: Span,
+    },
     /// `break x;` or `continue x;` where `x` isn't a `for` loop's variable.
     NotALoop {
         keyword: &'static str,
@@ -148,6 +162,54 @@ impl ResolveError {
             } => ("attribute", code(format!("@{name}")), span, help, fixes),
             ResolveError::NotVisible { name, span, hidden } => {
                 return crate::visibility::diagnostic(name, span, hidden);
+            }
+            ResolveError::PartOfGeneric { owner, span } => {
+                return Diagnostic::error(msg![
+                    "cannot name a part of ",
+                    code(owner.clone()),
+                    " as a type"
+                ])
+                .with_label(Label::primary(
+                    span.clone(),
+                    "it has type parameters, which the type written there can depend on",
+                ));
+            }
+            ResolveError::PartOfOverloaded { owner, span } => {
+                return Diagnostic::error(msg![
+                    "cannot name a part of ",
+                    func(owner.clone()),
+                    " as a type"
+                ])
+                .with_label(Label::primary(
+                    span.clone(),
+                    "several functions have this name, and it doesn't say which",
+                ));
+            }
+            ResolveError::NoReturnType { owner, span } => {
+                return Diagnostic::error(msg![func(owner.clone()), " doesn't say what it returns"])
+                    .with_label(Label::primary(span.clone(), "it has no `->`, so there's no type here"));
+            }
+            ResolveError::UnknownPart {
+                owner,
+                part,
+                kind,
+                available,
+                span,
+            } => {
+                let mut d = Diagnostic::error(msg![
+                    func(owner.clone()),
+                    " has no ",
+                    *kind,
+                    " ",
+                    code(part.clone())
+                ])
+                .with_label(Label::primary(span.clone(), format!("not one of its {kind}s")));
+                if !available.is_empty() {
+                    let mut hint = msg!["it has "];
+                    hint.push(Message::list(available.iter().map(|a| code(a.clone())), " and "));
+                    d = d.with_hint(hint);
+                }
+                return d;
             }
             ResolveError::MethodsOnType { ty, span } => {
                 return Diagnostic::error(msg!["cannot add methods to ", code(ty.clone())])

@@ -1,0 +1,9 @@
+// expect: error PartOfGeneric
+
+/// What `first` returns depends on its `T`.
+fn first<T>(xs: List<T>) -> T? = xs.as_slice().get(0)
+
+fn main() -> i32 {
+    let x: first::return = none
+    0
+}

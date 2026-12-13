@@ -1,0 +1,8 @@
+// expect: error NoReturnType
+
+fn shout(text: string) {}
+
+fn main() -> i32 {
+    let x: shout::return = 0
+    0
+}

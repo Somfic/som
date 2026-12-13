@@ -1,0 +1,1 @@
+pub struct Counter { pub start: i32, seen: u8 }

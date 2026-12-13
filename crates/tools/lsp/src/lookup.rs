@@ -510,3 +510,29 @@ mod tests {
         assert_eq!(names("n + "), ["m", "n", "op"]);
     }
 }
+
+/// In a part's path, `test::return` or `Window::open::path`, what the part at `offset` names:
+/// the part's alias for its last, the function or struct it's of for the one before, and for
+/// a method's, its struct before that. `None` outside one.
+pub(crate) fn part_segment(a: &Analysis, ty: Id<TypeExpr>, offset: usize) -> Option<DefId> {
+    let part = a.names.ty(ty)?;
+    let owner = a.names.part_owner(part)?;
+    let TypeExpr::Named { path, .. } = &a.ast.types[ty] else {
+        return None;
+    };
+    let at = (path.segments.iter())
+        .position(|s| s.span.start_offset <= offset && offset <= s.span.start_offset + s.span.length)?;
+    let last = path.segments.len() - 1;
+    if at == last {
+        return Some(part);
+    }
+    if at + 1 == last {
+        return Some(owner);
+    }
+    // `Window` of `Window::open::path`: the struct whose method it is.
+    let som_resolve::DefKind::Func(f) = a.names.def(owner).kind else {
+        return None;
+    };
+    let impl_ = a.names.impl_of(f)?;
+    (at + 2 == last).then(|| a.names.impls[impl_].owner).flatten()
+}

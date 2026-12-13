@@ -37,7 +37,11 @@ fn help(error: &ResolveError) -> Option<String> {
         | ResolveError::ConstCycle { .. }
         | ResolveError::TestIsMethod { .. }
         | ResolveError::TestCalled { .. }
-        | ResolveError::NamedArguments { .. } => None,
+        | ResolveError::NamedArguments { .. }
+        | ResolveError::PartOfGeneric { .. }
+        | ResolveError::PartOfOverloaded { .. }
+        | ResolveError::NoReturnType { .. }
+        | ResolveError::UnknownPart { .. } => None,
     }
 }
 

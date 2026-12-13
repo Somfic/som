@@ -350,7 +350,9 @@ impl Parser<'_> {
             false => self.parse_ident(expected.clone())?,
         };
         let mut segments = vec![first];
-        while self.eat(TokenKind::DoubleColon) {
+        // Up to `::return`, which only a type's path has (`parse_type_path`).
+        while self.at(TokenKind::DoubleColon) && self.peek_nth(1) != TokenKind::Return {
+            self.advance();
             segments.push(self.parse_ident(expected.clone())?);
         }
         let variant = match (segments.len(), written) {
@@ -358,6 +360,18 @@ impl Parser<'_> {
             _ => None,
         };
         Some(Path { segments, variant })
+    }
+
+    /// A path where a type is written: as [`Parser::parse_path`], and its last part can be
+    /// `return`, `test::return`, the type a function gives.
+    pub(crate) fn parse_type_path(&mut self, expected: impl Into<String>) -> Option<Path> {
+        let expected = expected.into();
+        let mut path = self.parse_path(expected.clone())?;
+        if self.at(TokenKind::DoubleColon) && self.peek_nth(1) == TokenKind::Return {
+            self.advance();
+            path.segments.push(self.parse_keyword_name(som_lang::RETURN_PART));
+        }
+        Some(path)
     }
 
     /// `item, item, item` up to (not including) `close`, allowing a trailing comma. Items on

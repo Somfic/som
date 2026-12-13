@@ -15,6 +15,8 @@ mod consts;
 mod error;
 mod lookup;
 mod names;
+mod parts;
+pub use parts::written_type;
 mod suggest;
 pub mod visibility;
 
@@ -187,6 +189,7 @@ impl<'a> Resolver<'a> {
             modules,
             cx: Context::default(),
             through_alias: Cell::new(None),
+            parts: HashMap::new(),
             from,
         }
     }
@@ -350,6 +353,8 @@ struct Resolver<'a> {
     from: From,
     /// The alias the last path looked up named its struct through, if it did.
     through_alias: Cell<Option<DefId>>,
+    /// `test::return`: the alias made of the type each part is written with.
+    parts: HashMap<som_ast::Id<som_ast::TypeExpr>, DefId>,
 }
 
 impl<'a> Resolver<'a> {

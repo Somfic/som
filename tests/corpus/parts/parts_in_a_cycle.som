@@ -1,0 +1,7 @@
+// expect: error AliasCycle
+
+/// Each says it returns what the other does: there's no type there.
+fn ping() -> pong::return = ping()
+fn pong() -> ping::return = pong()
+
+fn main() -> i32 = 0

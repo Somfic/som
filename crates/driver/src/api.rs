@@ -8,7 +8,7 @@ use som_ast::{
     Id, Item, Struct, Trait, VariantKind, Visibility, Where,
 };
 use som_base::{Source, Span};
-use som_resolve::{DefId, DefKind, ImplDef, Names};
+use som_resolve::{DefId, DefKind, ImplDef, Names, written_type};
 use som_typeck::Typed;
 use std::collections::HashMap;
 use std::path::Path;
@@ -53,7 +53,7 @@ pub fn api(ast: &Ast, names: &Names, typed: &Typed, root: &Path) -> String {
                     }
                 }
                 Item::Alias(alias) if alias.visibility == Visibility::Public => {
-                    lines.push(alias_line(ast, alias));
+                    lines.push(alias_line(ast, names, alias));
                 }
                 Item::Attribute(a) if a.visibility == Visibility::Public => {
                     lines.push(format!("pub attribute {}", a.name));
@@ -181,13 +181,13 @@ fn param_names(generics: &[Generic]) -> String {
 }
 
 /// `pub type Vec3 = Vector<3, f32>`, `pub type Meters = distinct f64`.
-fn alias_line(ast: &Ast, alias: &Alias) -> String {
+fn alias_line(ast: &Ast, names: &Names, alias: &Alias) -> String {
     let distinct = if alias.distinct { "distinct " } else { "" };
     format!(
         "pub type {}{} = {distinct}{}",
         alias.name,
         generics_text(ast, &alias.generics),
-        ast.type_text(alias.ty)
+        som_resolve::written_type(ast, names, alias.ty)
     )
 }
 
@@ -512,13 +512,13 @@ fn struct_body(
                     // `Jump(address: u16)`: with its fields' names, if they have them.
                     let types: Vec<String> = (v.fields.iter())
                         .map(|f| match v.named_by_position() {
-                            true => format!("{}: {}", f.name, ast.type_text(f.ty)),
-                            false => ast.type_text(f.ty),
+                            true => format!("{}: {}", f.name, written_type(ast, names, f.ty)),
+                            false => written_type(ast, names, f.ty),
                         })
                         .collect();
                     format!("{}({})", v.name, types.join(", "))
                 }
-                VariantKind::Named => format!("{} {{ {} }}", v.name, named_fields(ast, &v.fields)),
+                VariantKind::Named => format!("{} {{ {} }}", v.name, named_fields(ast, names, &v.fields)),
                 };
                 format!("{shown}{facts}")
             })
@@ -541,8 +541,8 @@ fn struct_body(
     let mut fields: Vec<String> = shown
         .iter()
         .map(|f| match default_text(ast, f) {
-            Some(value) => format!("pub {}: {} = {value}", f.name, ast.type_text(f.ty)),
-            None => format!("pub {}: {}", f.name, ast.type_text(f.ty)),
+            Some(value) => format!("pub {}: {} = {value}", f.name, written_type(ast, names, f.ty)),
+            None => format!("pub {}: {}", f.name, written_type(ast, names, f.ty)),
         })
         .collect();
     // `..` for fields it can't see; `.. = …` if they all have defaults, so it can make one.
@@ -570,9 +570,9 @@ fn default_text(ast: &Ast, field: &Field) -> Option<String> {
 }
 
 /// `w: f32, h: f32`: the fields of an enum's variant, which are as visible as the enum.
-fn named_fields(ast: &Ast, fields: &[Field]) -> String {
+fn named_fields(ast: &Ast, names: &Names, fields: &[Field]) -> String {
     let fields: Vec<String> = (fields.iter())
-        .map(|f| format!("{}: {}", f.name, ast.type_text(f.ty)))
+        .map(|f| format!("{}: {}", f.name, written_type(ast, names, f.ty)))
         .collect();
     fields.join(", ")
 }

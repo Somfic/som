@@ -154,7 +154,7 @@ impl Parser<'_> {
                 TypeExpr::Call { callee, args }
             }
             TokenKind::Ident => {
-                let path = self.parse_path(what)?;
+                let path = self.parse_type_path(what)?;
                 match self.at(TokenKind::OpenParen) {
                     true => {
                         self.plain_type_call(&path);
@@ -299,7 +299,7 @@ impl Parser<'_> {
                 TypeExpr::Primitive(som_lang::Primitive::Int(int))
             }
             TokenKind::Ident | TokenKind::SelfType => {
-                let path = self.parse_path("a type name")?;
+                let path = self.parse_type_path("a type name")?;
                 let args = self.parse_type_args()?;
                 TypeExpr::Named { path, args }
             }

@@ -61,7 +61,7 @@ pub(crate) fn describe(a: &Analysis, def: DefId) -> String {
                 "type {}{} = {}",
                 d.name,
                 generics(&params),
-                a.ast.type_text(*ty)
+                som_resolve::written_type(&a.ast, &a.names, *ty)
             )
         }
         DefKind::Distinct { ty } => format!("type {} = distinct {}", d.name, a.ast.type_text(*ty)),

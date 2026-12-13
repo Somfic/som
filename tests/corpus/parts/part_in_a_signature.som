@@ -1,0 +1,8 @@
+// expect: exit 12
+
+/// A parameter typed as another function's: changing `area`'s type changes both.
+fn area(width: i64, height: i64) -> i64 = width * height
+
+fn double(of: area::return) -> area::return = of * 2
+
+fn main() -> i32 = double(area(2, 3)) as i32
