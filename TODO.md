@@ -686,7 +686,7 @@ folder, against `target/debug/som` built from the working tree that day.
 
 ### Examples and libraries that don't check (not from the CUI work)
 
-`cargo test -p som_corpus repo::` checks every folder of `libs` and `example`.
+(The `repo::` tests that checked every folder of `packages` and `example` are gone: the examples are moving out.)
 
 Both fail on a pristine copy of HEAD's examples too (checked in a throwaway worktree), but the
 binary was built from a tree with an uncommitted change in `crates/compiler/shader/src/body.rs`, so

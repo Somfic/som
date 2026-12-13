@@ -1,0 +1,44 @@
+// expect: exit 0
+
+/// `at: string = "main"`: a named variant's field with a default can be left out, as a struct's.
+enum Source {
+    Local { path: string },
+    Git { url: string, at: string = "main", depth: i32 = 1 + 1 },
+}
+
+fn describe(source: &Source) -> i32 {
+    match source {
+        Source::Local { path } => if path == "../anim" { 0 } else { 1 },
+        Source::Git { url, at, depth } => {
+            if url != "github.com/x/y" {
+                return 2;
+            }
+            if at != "main" || depth != 2 {
+                return 3;
+            }
+            0
+        }
+    }
+}
+
+fn main() -> i32 {
+    let local = Source::Local { path: "../anim" };
+    if describe(&local) != 0 {
+        return 1;
+    }
+    let git = Source::Git { url: "github.com/x/y" };
+    if describe(&git) != 0 {
+        return 2;
+    }
+    // Given, a field's default isn't used.
+    let pinned = Source::Git { url: "u", at: "v1", depth: 9 };
+    match pinned {
+        Source::Git { at, depth, .. } => {
+            if at != "v1" || depth != 9 {
+                return 3;
+            }
+        }
+        _ => return 4,
+    }
+    0
+}

@@ -1,4 +1,0 @@
-Package {
-    name: "image_from_a_package"
-    uses: [local("../../../../packages/image")]
-}

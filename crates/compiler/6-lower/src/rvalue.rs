@@ -355,7 +355,7 @@ impl FnBuilder<'_, '_> {
                 continue;
             }
             let default = field.default.expect("checked: no missing fields");
-            values[index] = Some(self.field_default(ty, index, default, self.span(expr)));
+            values[index] = Some(self.field_default(ty, variant, index, default, self.span(expr)));
         }
         Rvalue::Struct {
             ty,
@@ -366,22 +366,29 @@ impl FnBuilder<'_, '_> {
         }
     }
 
-    /// `about: string = ""`, the field `index` of struct `ty` left out of a constructor: a call
-    /// of the function its default is kept as, for the struct's type arguments.
+    /// `about: string = ""`, the field `index` of struct `ty` left out of a constructor, or of its
+    /// `variant`: a call of the function its default is kept as, for the struct's type arguments.
     fn field_default(
         &mut self,
         ty: TypeId,
+        variant: Option<usize>,
         index: usize,
         default: Id<som_ast::Func>,
         span: Span,
     ) -> Operand {
-        let Ty::Struct(_, args) = self.l.mir.types.get(ty).clone() else {
+        let Ty::Struct(def, args) = self.l.mir.types.get(ty).clone() else {
             unreachable!("only a struct's fields have defaults")
         };
+        let field_ty = match variant {
+            Some(variant) => {
+                let made = self.l.mir.struct_def(def, &args);
+                made.fields[made.variant_fields(variant)[index]].1
+            }
+            None => (self.l.mir)
+                .project(ty, Projection::Field(index))
+                .expect("a field of the struct"),
+        };
         let func = self.l.instance(default, args);
-        let field_ty = (self.l.mir)
-            .project(ty, Projection::Field(index))
-            .expect("a field of the struct");
         let call = Rvalue::Call {
             func,
             args: Vec::new(),

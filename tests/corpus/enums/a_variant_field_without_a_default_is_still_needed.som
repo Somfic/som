@@ -1,0 +1,11 @@
+// expect: error MissingField
+
+/// Only the fields with a default can be left out.
+enum Source {
+    Git { url: string, at: string = "main" },
+}
+
+fn main() -> i32 {
+    let source = Source::Git { at: "v1" };
+    0
+}

@@ -584,10 +584,14 @@ fn default_text(ast: &Ast, field: &Field) -> Option<String> {
     Some(text.split_whitespace().collect::<Vec<_>>().join(" "))
 }
 
-/// `w: f32, h: f32`: the fields of an enum's variant, which are as visible as the enum.
+/// `w: f32, h: f32`: the fields of an enum's variant, which are as visible as the enum, with their
+/// defaults, `at: string = "main"`.
 fn named_fields(ast: &Ast, names: &Names, fields: &[Field]) -> String {
     let fields: Vec<String> = (fields.iter())
-        .map(|f| format!("{}: {}", f.name, written_type(ast, names, f.ty)))
+        .map(|f| match default_text(ast, f) {
+            Some(value) => format!("{}: {} = {value}", f.name, written_type(ast, names, f.ty)),
+            None => format!("{}: {}", f.name, written_type(ast, names, f.ty)),
+        })
         .collect();
     fields.join(", ")
 }

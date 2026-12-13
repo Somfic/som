@@ -407,8 +407,10 @@ impl Parser<'_> {
         let generics = self.parse_generics(true)?;
         self.expect(TokenKind::OpenBrace, "a list of enum variants")?;
         let outer_facts = std::mem::take(&mut self.variant_facts);
+        let outer_defaults = std::mem::take(&mut self.variant_defaults);
         let variants = self.parse_comma_list(TokenKind::CloseBrace, |p| p.parse_variant());
         let facts = std::mem::replace(&mut self.variant_facts, outer_facts);
+        let defaults = std::mem::replace(&mut self.variant_defaults, outer_defaults);
         let variants = variants?;
         self.expect(TokenKind::CloseBrace, "a closing brace after the variants")?;
         // Variants that hold nothing are just a number.
@@ -429,9 +431,44 @@ impl Parser<'_> {
         let close = span.clone();
         let id = self.ast.structs.alloc(s, span);
         if facts.iter().any(|f| !f.is_empty()) {
-            self.variant_facts_impl(id, facts, close);
+            self.variant_facts_impl(id, facts, close.clone());
+        }
+        if defaults.iter().any(|d| !d.is_empty()) {
+            self.variant_default_methods(id, defaults, close);
         }
         Some(id)
+    }
+
+    /// `Git { url: string, at: string = "main" }`: each default as a function of the enum's, which
+    /// nothing can name, `@default Git.at`, in an `impl` with the enum's generics, returning the
+    /// field's type. The field knows it.
+    fn variant_default_methods(
+        &mut self,
+        id: Id<Struct>,
+        defaults: Vec<Vec<(usize, Id<som_ast::Expr>, Id<som_ast::TypeExpr>)>>,
+        close: Span,
+    ) {
+        let generics = self.ast.structs[id].generics.clone();
+        let mut methods = Vec::new();
+        for (variant, defaults) in defaults.into_iter().enumerate() {
+            for (field, value, returns) in defaults {
+                let span = self.ast.exprs.span(value).clone();
+                let named = &self.ast.structs[id].variants()[variant];
+                let ident = Ident {
+                    name: som_lang::default_name(&format!("{}.{}", named.name.name, named.fields[field].name.name)).into(),
+                    span: named.fields[field].name.span.clone(),
+                };
+                let mut func = super::signature(None, Visibility::Private, ident);
+                func.generics = generics.clone();
+                func.returns = Some(returns);
+                func.body = Some(value);
+                let method = self.ast.funcs.alloc(func, span);
+                let variants = self.ast.structs.get_mut(id).variants.as_mut().expect("an enum");
+                variants[variant].fields[field].default = Some(method);
+                methods.push(method);
+            }
+        }
+        self.hidden_impl(id, methods, close);
     }
 
     /// `@contract .register < 16` above `Set(register: u8, value: u8)`: each condition as a
@@ -520,13 +557,17 @@ impl Parser<'_> {
         let facts = self.parse_variant_facts()?;
         self.variant_facts.push(facts);
         let name = self.parse_ident("a variant name")?;
+        let mut defaults = Vec::new();
         let (kind, fields) = if self.eat(TokenKind::OpenParen) {
             (VariantKind::Tuple, self.parse_tuple_fields()?)
         } else if self.eat(TokenKind::OpenBrace) {
-            (VariantKind::Named, self.parse_variant_fields()?)
+            let (fields, defaulted) = self.parse_variant_fields()?;
+            defaults = defaulted;
+            (VariantKind::Named, fields)
         } else {
             (VariantKind::Unit, Vec::new())
         };
+        self.variant_defaults.push(defaults);
         let value = match self.at(TokenKind::Equals) {
             true => self.parse_variant_value()?,
             false => None,
@@ -584,24 +625,45 @@ impl Parser<'_> {
         Some(fields)
     }
 
-    /// `{ w: f32, h: f32 }`, after its `{`. They're as visible as the enum.
-    fn parse_variant_fields(&mut self) -> Option<Vec<Field>> {
+    /// `{ w: f32, h: f32 }`, after its `{`. They're as visible as the enum. `{ url: string, at: string
+    /// = "main" }`: the defaults too, each its field, value, and the type read again, as for a
+    /// struct's.
+    #[allow(clippy::type_complexity)]
+    fn parse_variant_fields(
+        &mut self,
+    ) -> Option<(Vec<Field>, Vec<(usize, Id<som_ast::Expr>, Id<som_ast::TypeExpr>)>)> {
         let fields = self.parse_comma_list(TokenKind::CloseBrace, |p| {
             let doc = p.doc_comment();
             let name = p.parse_ident("a field name")?;
             p.expect(TokenKind::Colon, "a field type")?;
+            let ty_at = p.pos;
             let ty = p.parse_type()?;
-            Some(Field {
+            let default = match p.eat(TokenKind::Equals) {
+                true => {
+                    let value = p.parse_expr()?;
+                    let end = p.pos;
+                    p.pos = ty_at;
+                    let returns = p.parse_type()?;
+                    p.pos = end;
+                    Some((value, returns))
+                }
+                false => None,
+            };
+            let field = Field {
                 doc,
                 visibility: Visibility::Public,
                 name,
                 ty,
                 annotations: Vec::new(),
                 default: None,
-            })
+            };
+            Some((field, default))
         })?;
         self.expect(TokenKind::CloseBrace, "a closing brace after the fields")?;
-        Some(fields)
+        let defaults = (fields.iter().enumerate())
+            .filter_map(|(i, (_, default))| default.map(|(value, returns)| (i, value, returns)))
+            .collect();
+        Some((fields.into_iter().map(|(field, _)| field).collect(), defaults))
     }
 
     /// `= 87`, `= -1`, at the `=`: the number a variant converts to, whether it holds values or not:

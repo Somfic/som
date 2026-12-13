@@ -131,3 +131,11 @@ fn walk(path: &std::path::Path, files: &mut Vec<std::path::PathBuf>) {
         }
     }
 }
+
+#[test]
+fn a_variants_field_default_is_laid_out_as_a_structs() {
+    check(
+        "enum Source{Git{url:string,at:string=\"main\"},Local{path:string}}\n",
+        "enum Source { Git { url: string, at: string = \"main\" }, Local { path: string } }\n",
+    );
+}

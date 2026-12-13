@@ -118,26 +118,6 @@ pub fn run_case(path: &str) {
     }
 }
 
-/// A library or example of the repository's, a folder: it checks without errors. Where a C library
-/// it uses isn't built here, or a header it imports isn't installed, it can't be checked, which
-/// is said and passes.
-pub fn check_project(path: &str) {
-    cap_memory();
-    let path = Path::new(path);
-    let options = som_driver::Options::default();
-    let result = match library(&options) {
-        Some(library) => som_driver::check_on(path, &options, library),
-        None => som_driver::check(path, &options),
-    };
-    let Err(Failed { errors, .. }) = result else {
-        return;
-    };
-    if skip_missing(path, &errors) {
-        return;
-    }
-    panic!("{} has errors:\n{}", path.display(), describe(&errors));
-}
-
 /// Whether the errors say a C library isn't built here or a header isn't installed, so what has
 /// them can't be checked: it is said, and passes.
 fn skip_missing(path: &Path, errors: &[Error]) -> bool {
