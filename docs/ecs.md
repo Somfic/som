@@ -169,6 +169,6 @@ whether the compile-time side holds up.
 - The tour and the readme don't mention `as?`, `Cast`, or the contextual `any` and `out`.
 - Open a `.som` file in VS Code to check the new grammar rule colours `any Shape` and
   `f(out total)` and leaves `numbers.any(...)` alone. I couldn't run a check on the JSON here.
-- `std/` is saved as a library (`std.somlib`) by `build_std` in `crates/tools/cli/src/lib.rs`, a
+- `std/` is saved as a library (`std.sompkg`) by `build_std` in `crates/tools/cli/src/lib.rs`, a
   change that was in the working tree and is not part of this work. If std changes behave
   oddly, rebuild it.

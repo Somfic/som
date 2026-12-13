@@ -25,7 +25,7 @@ pub(crate) struct Stopped;
 pub(crate) struct Passes<'a> {
     options: &'a Options,
     /// The standard library, checked once, which the program was loaded after.
-    pub library: Option<&'a crate::Library>,
+    pub library: Option<&'a crate::Session>,
     on_error: OnError,
     pub errors: Vec<Error>,
     pub warnings: Vec<Warning>,

@@ -161,9 +161,9 @@ fn skip_missing(path: &Path, errors: &[Error]) -> bool {
 }
 
 /// The standard library for the cases' system, checked once.
-fn library(options: &som_driver::Options) -> Option<&'static som_driver::Library> {
+fn library(options: &som_driver::Options) -> Option<&'static som_driver::Session> {
     // Its errors are kept too, so each case fails at once rather than checking it again.
-    static LIBRARY: std::sync::OnceLock<Result<som_driver::Library, String>> =
+    static LIBRARY: std::sync::OnceLock<Result<som_driver::Session, String>> =
         std::sync::OnceLock::new();
     if std::env::var_os("SOM_CORPUS_WHOLE").is_some() {
         return None;
@@ -173,7 +173,7 @@ fn library(options: &som_driver::Options) -> Option<&'static som_driver::Library
             toolchain: options.toolchain.clone(),
             ..Default::default()
         };
-        som_driver::Library::check(&options).map_err(|Failed { errors, .. }| describe(&errors))
+        som_driver::Session::check(&options).map_err(|Failed { errors, .. }| describe(&errors))
     });
     match library {
         Ok(library) => Some(library),

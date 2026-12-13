@@ -147,7 +147,7 @@ Close to Julia's General registry, with ideas from Go modules.
    commit to a repo the registry owns (one per package, or a store of tarballs keyed by
    tree hash). Clients fetch from the mirror and fall back to the author's repo. Versions
    are yanked (no longer picked for new resolutions), never deleted.
-5. **Later: precompiled `.somlib`s per version and target**, built by the same CI. The API
+5. **Later: precompiled `.sompkg`s per version and target**, built by the same CI. The API
    hash can double as the interface key for separate compilation.
 
 ### Resolving dependencies
@@ -190,7 +190,7 @@ and a few seconds of front end. Free CI minutes cover it.
 - **A new compiler changing the API format.** Each API is stored with its format
   version. On a package's next publish its previous version's API is computed again,
   once, with the new compiler; nothing is recomputed all at once.
-- **The expensive checks**, `.somlib`s for every target and running the previous
+- **The expensive checks**, `.sompkg`s for every target and running the previous
   release's tests, run after the merge, never in the way of a publish. A failure marks
   the version with a warning, or yanks it.
 

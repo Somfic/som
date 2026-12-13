@@ -138,7 +138,6 @@ fn entries(text: &str) -> Vec<Entry> {
         if line.starts_with("version ") || line.starts_with("source ") {
             continue;
         }
-        let line = &*without_pub(line);
         if let Some(name) = line.strip_prefix("mod ") {
             module = name.to_string();
             (owner, header) = (None, None);
@@ -176,24 +175,6 @@ fn entries(text: &str) -> Vec<Entry> {
         }
     }
     found
-}
-
-/// `line` as dumps write it now, without `pub`: a dump saved before they stopped saying it is
-/// the same API, `pub fn f()` the `fn f()` it is now, and `pub struct P { pub x: i32 }` the
-/// `struct P { x: i32 }`.
-fn without_pub(line: &str) -> String {
-    let indent = &line[..line.len() - line.trim_start().len()];
-    let rest = line.trim_start();
-    let rest = rest.strip_prefix("pub ").unwrap_or(rest);
-    match struct_fields(rest) {
-        Some((head, fields, tail)) if fields.iter().any(|f| f.starts_with("pub ")) => {
-            let fields: Vec<&str> = (fields.iter())
-                .map(|f| f.strip_prefix("pub ").unwrap_or(f))
-                .collect();
-            format!("{indent}{head}{{ {} }}{tail}", fields.join(", "))
-        }
-        _ => format!("{indent}{rest}"),
-    }
 }
 
 type Key = (String, Option<String>, String);
@@ -1008,14 +989,6 @@ Added to a trait: what implements it has to write it, unless it has a body.
 "
         );
         assert_eq!(changelog(&[], &[]), "");
-    }
-
-    /// A dump saved while dumps said `pub` is the same API as one that doesn't.
-    #[test]
-    fn a_dump_saying_pub_is_the_same_api() {
-        let old = "pub struct P { pub x: i32 = 0, .. }\nimpl P {\n    pub fn f()\n}\npub use som::io\n";
-        let new = "struct P { x: i32 = 0, .. }\nimpl P {\n    fn f()\n}\nuse som::io\n";
-        assert_eq!(api_changes(old, new), Vec::new());
     }
 }
 

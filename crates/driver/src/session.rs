@@ -1,13 +1,13 @@
 //! The standard library, checked once for a system and kept: in memory for the corpus,
-//! which checks many programs, and in `std/.build/[<triple>/]std.somlib` for `som` itself,
+//! which checks many programs, and in `std/.build/[<triple>/]std.sompkg` for `som` itself,
 //! which would otherwise check it again for every program.
 //!
-//! A library a program uses (`use wgpu;`) is a unit of its own too. It's checked after the
-//! standard library and the libraries it uses, and nothing else, and only its own part is
-//! kept, in the program's `.build/[<triple>/]<library>.somlib`: what it is depends on its
+//! A package a program uses (`use wgpu`) is a unit of its own too. It's checked after the
+//! standard library and the packages it uses, and nothing else, and only its own part is
+//! kept, in the program's `.build/[<triple>/]<package>.sompkg`: what it is depends on its
 //! files and those units alone, so it's checked again only when they change. What a program
 //! is checked after is a session of units, each taken in from its part in turn
-//! ([`som_base::units`]), wherever the session numbers it. Libraries can't use each other in
+//! ([`som_base::units`]), wherever the session numbers it. Packages can't use each other in
 //! a circle: a unit is checked after the units it uses.
 
 use som_ast::{Ast, UnitId};
@@ -25,11 +25,11 @@ use crate::{Error, Failed, Options, load, pipeline, stdlib, targets, timings, to
 /// Changed whenever what's written changes in a way the compiler's own stamp wouldn't show.
 const FORMAT: u32 = 3;
 
-/// The standard library, and libraries after it, loaded and checked for a system: a session
+/// The standard library, and packages after it, loaded and checked for a system: a session
 /// of units, for programs checked after them ([`crate::check_on`]) without checking them
 /// again.
 #[derive(Clone)]
-pub struct Library {
+pub struct Session {
     pub(crate) ast: Ast,
     pub(crate) resolved: som_resolve::Resolved,
     pub(crate) typeck: som_typeck::Base,
@@ -40,7 +40,7 @@ pub struct Library {
     std_types: usize,
 }
 
-/// What's written of the standard library's [`Library`]: all but what's made again for the
+/// What's written of the standard library's [`Session`]: all but what's made again for the
 /// system.
 #[derive(serde::Serialize, serde::Deserialize)]
 struct Saved {
@@ -69,9 +69,9 @@ struct Part {
 /// A library, by its name and folder: `wgpu`, `packages/wgpu`.
 type Unit = (String, PathBuf);
 
-impl Library {
+impl Session {
     /// The standard library for `options`' system, checked now.
-    pub fn check(options: &Options) -> Result<Library, Failed> {
+    pub fn check(options: &Options) -> Result<Session, Failed> {
         let (mut ast, errors) = timings::time_in(Some("std"), "parse", || load::load_std(&options.toolchain));
         if !errors.is_empty() {
             return Err(failed(errors.into_iter().map(Error::Load).collect()));
@@ -93,7 +93,7 @@ impl Library {
         // proving finds is said when it's checked on its own.
         let proven = timings::time_in(Some("std"), "prove", || som_prove::prove_all(&ast, &resolved.names, &typed, false));
         typeck.mark_fits(proven.fits);
-        Ok(Library {
+        Ok(Session {
             std_types: typeck.table().count(),
             ast,
             resolved,
@@ -105,10 +105,10 @@ impl Library {
 
     /// These units, and library `name` in `folder` checked now after them, for the program in
     /// `root`: the last unit.
-    fn then(&self, (name, folder): &Unit, root: &Path, options: &Options) -> Result<Library, Failed> {
+    fn then(&self, (name, folder): &Unit, root: &Path, options: &Options) -> Result<Session, Failed> {
         let toolchain = &options.toolchain;
         let (mut ast, errors) = timings::time_in(Some(name), "parse", || {
-            load::load_library_on(&self.ast, name, folder, root, toolchain)
+            load::load_unit_on(&self.ast, name, folder, root, toolchain)
         });
         if !errors.is_empty() {
             return Err(failed(errors.into_iter().map(Error::Load).collect()));
@@ -139,7 +139,7 @@ impl Library {
         units.push(name.clone());
         let mut typeck = typeck.expect("kept");
         typeck.mark_fits(typed.all_fits());
-        Ok(Library {
+        Ok(Session {
             ast,
             resolved,
             typeck,
@@ -149,7 +149,7 @@ impl Library {
         })
     }
 
-    /// The last unit's part, written: what [`Library::take_in`] reads.
+    /// The last unit's part, written: what [`Session::take_in`] reads.
     fn part(&self) -> Vec<u8> {
         use bincode::Options as _;
         let codec = bincode::DefaultOptions::new();
@@ -170,7 +170,7 @@ impl Library {
         bytes
     }
 
-    /// Takes in a unit's part, as [`Library::part`] wrote it, numbering it after these units.
+    /// Takes in a unit's part, as [`Session::part`] wrote it, numbering it after these units.
     /// `None` if it can't be read, or names a unit this session doesn't have.
     fn take_in(&mut self, bytes: &[u8]) -> Option<()> {
         use bincode::Options as _;
@@ -215,8 +215,8 @@ impl Library {
     /// process checks (an editor's), as long as their files and the compiler stay as they are:
     /// read or checked again when they don't. `None` if the standard library can't be found,
     /// or has errors.
-    pub fn shared(path: &Path, options: &Options) -> Option<Arc<Library>> {
-        static SHARED: Mutex<Vec<(String, Arc<Library>)>> = Mutex::new(Vec::new());
+    pub fn shared(path: &Path, options: &Options) -> Option<Arc<Session>> {
+        static SHARED: Mutex<Vec<(String, Arc<Session>)>> = Mutex::new(Vec::new());
         let chain = Chain::of(path, options)?;
         let stamp = chain.stamp(options);
         let mut shared = SHARED.lock().ok()?;
@@ -225,7 +225,7 @@ impl Library {
         }
         let library = Arc::new(chain.saved_or_check(options)?);
         // One per system and libraries: an older one of the same is out of date.
-        let same = |l: &Library| {
+        let same = |l: &Session| {
             format!("{:?}", l.toolchain.target) == format!("{:?}", library.toolchain.target)
                 && l.units == library.units
         };
@@ -239,17 +239,17 @@ impl Library {
     /// its files and units as they are now, or else checked now and saved. A library with
     /// errors, and those after it, are left for the program to load, which says what's wrong
     /// where it is. `None` if there's no standard library to be found, or it has errors.
-    pub fn saved_or_check(path: &Path, options: &Options) -> Option<Library> {
+    pub fn saved_or_check(path: &Path, options: &Options) -> Option<Session> {
         Chain::of(path, options)?.saved_or_check(options)
     }
 
     /// The standard library alone, as saved or checked now: what `@package.som` in `root` is
     /// checked after, as it can use nothing else.
-    pub fn std_only(root: &Path, options: &Options) -> Option<Library> {
+    pub fn std_only(root: &Path, options: &Options) -> Option<Session> {
         let std = stdlib::root()?;
         let toolchain = &options.toolchain;
         let std_stamp = timings::time_in(Some("std"), "read", || stamp(std, toolchain));
-        let std_path = toolchain::build_dir(std, &toolchain.target).join("std.somlib");
+        let std_path = toolchain::build_dir(std, &toolchain.target).join("std.sompkg");
         let chain = Chain {
             root: root.to_path_buf(),
             std: (std_path, std_stamp),
@@ -260,7 +260,7 @@ impl Library {
 
     /// The library in `folder`, on its own: checked after the standard library and the
     /// libraries it uses, as saved or checked now, and saved in its own `.build` as
-    /// `<name>.somlib`. `None` if there's no standard library to be found, or it has errors, for
+    /// `<name>.sompkg`. `None` if there's no standard library to be found, or it has errors, for
     /// the library to be checked as a program instead, which says what's wrong.
     pub fn build(given: &Path, options: &Options) -> Option<Built> {
         let folder = given.canonicalize().unwrap_or_else(|_| given.to_path_buf());
@@ -277,7 +277,7 @@ impl Library {
             Err(failed) => return Some(Built::Failed(failed)),
         };
         // Where it was asked for, as it was named: shown so.
-        let path = toolchain::build_dir(given, &options.toolchain.target).join(format!("{name}.somlib"));
+        let path = toolchain::build_dir(given, &options.toolchain.target).join(format!("{name}.sompkg"));
         let written = timings::time_in(Some(&name), "save", || {
             std::fs::create_dir_all(path.parent().unwrap_or(&folder))?;
             write_part(&path, &stamp, &checked.part())
@@ -289,7 +289,7 @@ impl Library {
     }
 }
 
-/// What came of [`Library::build`].
+/// What came of [`Session::build`].
 pub enum Built {
     /// Saved there.
     Saved(PathBuf),
@@ -340,13 +340,13 @@ impl Chain {
                 .collect();
             let stamp = library_stamp(&std_stamp, &used, &unit.0, &unit.1);
             libraries.push(Member {
-                path: build.join(format!("{}.somlib", unit.0)),
+                path: build.join(format!("{}.sompkg", unit.0)),
                 unit,
                 uses,
                 stamp,
             });
         }
-        let std_path = toolchain::build_dir(std, &toolchain.target).join("std.somlib");
+        let std_path = toolchain::build_dir(std, &toolchain.target).join("std.sompkg");
         Some(Chain {
             root,
             std: (std_path, std_stamp),
@@ -373,13 +373,13 @@ impl Chain {
         format!("{:016x}", h.finish())
     }
 
-    fn saved_or_check(self, options: &Options) -> Option<Library> {
+    fn saved_or_check(self, options: &Options) -> Option<Session> {
         let std = match timings::time_in(Some("std"), "read", || {
             (!options.no_cache).then(|| read(&self.std.0, &self.std.1, options)).flatten()
         }) {
             Some(std) => std,
             None => {
-                let std = Library::check(options).ok()?;
+                let std = Session::check(options).ok()?;
                 // Not being able to save it, in a folder that can't be written to, only means
                 // checking it again next time.
                 let _ = timings::time_in(Some("std"), "save", || write(&self.std.0, &self.std.1, &std));
@@ -425,7 +425,7 @@ fn order(path: &Path, root: &Path, options: &Options) -> Vec<(Unit, Vec<String>)
     let toolchain = &options.toolchain;
     let mut order = Vec::new();
     let mut using = Vec::new();
-    for unit in load::libraries_used(path, toolchain, &options.overlay) {
+    for unit in load::packages_used(path, toolchain, &options.overlay) {
         if !visit(unit, root, toolchain, &mut order, &mut using) {
             return Vec::new();
         }
@@ -455,7 +455,7 @@ fn visit(
     }
     using.push(unit.0.clone());
     let mut uses = Vec::new();
-    for used in load::library_uses(&unit.0, &unit.1, root, toolchain) {
+    for used in load::package_uses(&unit.0, &unit.1, root, toolchain) {
         uses.push(used.0.clone());
         if !visit(used, root, toolchain, order, using) {
             return false;
@@ -562,7 +562,7 @@ fn stamped(path: &Path, stamp: &str) -> Option<Vec<u8>> {
 }
 
 /// The standard library saved at `path`, if it was saved with `stamp`.
-fn read(path: &Path, stamp: &str, options: &Options) -> Option<Library> {
+fn read(path: &Path, stamp: &str, options: &Options) -> Option<Session> {
     let bytes = stamped(path, stamp)?;
     let mut rest = &bytes[..];
     let codec = bincode::DefaultOptions::new();
@@ -571,7 +571,7 @@ fn read(path: &Path, stamp: &str, options: &Options) -> Option<Library> {
     let saved: Saved = sources::reading(table, || codec.deserialize(rest)).ok()?;
     let mut ast = saved.ast;
     ast.system = Some(targets::system_condition(options.toolchain.target.os()));
-    Some(Library {
+    Some(Session {
         std_types: saved.typeck.table().count(),
         ast,
         resolved: saved.resolved,
@@ -587,7 +587,7 @@ fn read_part(path: &Path, stamp: &str) -> Option<Vec<u8>> {
 }
 
 /// Writes the standard library's `library` to `path`, whole or not at all.
-fn write(path: &Path, stamp: &str, library: &Library) -> std::io::Result<()> {
+fn write(path: &Path, stamp: &str, library: &Session) -> std::io::Result<()> {
     use bincode::Options as _;
     let codec = bincode::DefaultOptions::new();
     let saved = SavedRef {
@@ -607,7 +607,7 @@ fn write_part(path: &Path, stamp: &str, bytes: &[u8]) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    let temp = path.with_extension(format!("somlib.{}", std::process::id()));
+    let temp = path.with_extension(format!("sompkg.{}", std::process::id()));
     let mut file = std::fs::File::create(&temp)?;
     writeln!(file, "{stamp}")?;
     file.write_all(bytes)?;

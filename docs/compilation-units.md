@@ -7,7 +7,7 @@ As of 2026-11-30.
 Libraries are compilation units of their own, and a library's cache depends only on it and the libraries it uses. The corpus passes: 1618 cases, also with `SOM_CORPUS_WHOLE=1`.
 
 - **Ids carry their unit.** `Id<T>` is a unit plus an index within it. Arenas and `PerId` tables keep each unit's part apart, and an earlier unit's part is shared, not copied. Modules (`ModuleId`) and impl blocks (`ImplId`) are numbered the same way. Nothing in the passes counts offsets any more.
-- **A library is checked after only what it uses.** Its own part is saved in `<program>/.build/[triple]/<lib>.somlib`, stamped by its files, std's stamp and its dependencies' stamps.
+- **A library is checked after only what it uses.** Its own part is saved in `<program>/.build/[triple]/<package>.sompkg`, stamped by its files, std's stamp and its dependencies' stamps.
 - **A program's session takes each part in** (`som_base::units`, `#[derive(Units)]`). Units are renumbered and types interned again as a part is read.
 - **Tested by hand:** in a diamond (`a` and `b` both use `c`), `c` is checked once and editing `a` re-checks only `a`. Libraries using each other give "module `x` uses itself".
 
@@ -25,9 +25,9 @@ Two libraries with no dependency path between them can now be checked at the sam
 
 ## An object file per library
 
-A `.somlib` caches only the front end. Lowering, the optimizer and C codegen still run over the whole program, and the C compiler is where most of a build's time goes. Rust's split is the model: an rlib holds metadata plus object code for the crate's non-generic functions, and generics are instantiated where they're used.
+A `.sompkg` caches only the front end. Lowering, the optimizer and C codegen still run over the whole program, and the C compiler is where most of a build's time goes. Rust's split is the model: an rlib holds metadata plus object code for the crate's non-generic functions, and generics are instantiated where they're used.
 
-- [ ] Lower and compile a library's non-generic functions when the library is checked, into `<lib>.o` beside its `.somlib`, under the same stamp.
+- [ ] Lower and compile a library's non-generic functions when the library is checked, into `<lib>.o` beside its `.sompkg`, under the same stamp.
 - [ ] Give a library's functions symbol names that are the same in every program: the unit's name plus the function's path, not a number lowering gives out.
 - [ ] In the program's C, declare a library's functions it reaches instead of defining them, and link `<lib>.o`.
 - [ ] Generic functions and their instances stay with the program, as now.

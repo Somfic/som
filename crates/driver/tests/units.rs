@@ -6,7 +6,7 @@
 //! package as `local("../name")`. Each test gives its packages names of its own.
 
 use som_driver::toolchain::{Target, build_dir};
-use som_driver::{Error, Failed, Library, Options};
+use som_driver::{Error, Failed, Session, Options};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -70,7 +70,7 @@ fn describe(errors: &[Error]) -> String {
 /// only what it uses, and saved, or read as saved.
 fn check_after_libraries(main: &Path) -> Result<som_driver::Checked, Failed> {
     let options = Options::default();
-    let session = Library::saved_or_check(main, &options)
+    let session = Session::saved_or_check(main, &options)
         .expect("the standard library and the libraries should check");
     som_driver::check_on(main, &options, &session)
 }
@@ -89,7 +89,7 @@ fn exit_code(main: &Path) -> i32 {
 /// Whether library `name` was saved for the program in `dir`.
 fn saved(dir: &Path, name: &str) -> bool {
     build_dir(dir, &Target::new(None, None))
-        .join(format!("{name}.somlib"))
+        .join(format!("{name}.sompkg"))
         .is_file()
 }
 

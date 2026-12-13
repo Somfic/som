@@ -8,7 +8,7 @@ mod headers;
 mod imports;
 mod libraries;
 mod libs_dir;
-mod library;
+mod session;
 mod load;
 mod package;
 mod pipeline;
@@ -36,7 +36,7 @@ pub use error::{Error, Warning};
 pub use headers::{libc_bindings, origins};
 pub use imports::{Importable, importable, locate};
 pub use libraries::{LibraryError, LibraryWarning, SameAsHeader};
-pub use library::{Built, Library, this_build};
+pub use session::{Built, Session, this_build};
 pub use load::{LoadError, load};
 pub use package::{Dependency, Locked, Package, Updated, is_package_file, package, package_file, pinned, read_lock, update};
 pub use som_lexer::highlight;
@@ -134,34 +134,35 @@ pub fn check(path: &Path, options: &Options) -> Result<Checked, Failed> {
     check_loaded(ast, options)
 }
 
-/// Like [`check`], with the standard library from `library`, checked for the same system.
-pub fn check_on(path: &Path, options: &Options, library: &Library) -> Result<Checked, Failed> {
-    let (ast, errors) = load_on_library(library, path, &options.toolchain);
+/// Like [`check`], with the standard library and packages from `session`, checked for the same
+/// system.
+pub fn check_on(path: &Path, options: &Options, session: &Session) -> Result<Checked, Failed> {
+    let (ast, errors) = load_on_session(session, path, &options.toolchain);
     if !errors.is_empty() {
         return Err(Failed {
             errors: errors.into_iter().map(Error::Load).collect(),
             warnings: Vec::new(),
         });
     }
-    check_loaded_on(ast, options, library)
+    check_loaded_on(ast, options, session)
 }
 
-/// Loads the program at `path` after `library`'s standard library and libraries, as [`load`]
+/// Loads the program at `path` after `session`'s standard library and packages, as [`load`]
 /// would load it.
-pub fn load_on_library(
-    library: &Library,
+pub fn load_on_session(
+    session: &Session,
     path: &Path,
     toolchain: &toolchain::Toolchain,
 ) -> (som_ast::Ast, Vec<LoadError>) {
-    debug_assert_eq!(library.toolchain.target, toolchain.target);
-    timings::time("parse", || load::load_on(&library.ast, path, toolchain))
+    debug_assert_eq!(session.toolchain.target, toolchain.target);
+    timings::time("parse", || load::load_on(&session.ast, path, toolchain))
 }
 
-/// Like [`check_loaded`], for a program loaded by [`load_on_library`].
+/// Like [`check_loaded`], for a program loaded by [`load_on_session`].
 pub fn check_loaded_on(
     ast: som_ast::Ast,
     options: &Options,
-    library: &Library,
+    library: &Session,
 ) -> Result<Checked, Failed> {
     let mut passes = Passes::new(options, OnError::Stop);
     passes.library = Some(library);
@@ -254,7 +255,7 @@ pub fn analyze(path: &Path, options: &Options) -> Analysis {
     // what's wrong in it. So is a library with unsaved changes.
     let editing_std = options.overlay.keys().any(|file| stdlib::contains(file));
     let library = (!stdlib::contains(path) && !editing_std)
-        .then(|| Library::shared(path, options))
+        .then(|| Session::shared(path, options))
         .flatten();
     let (ast, load_errors) = match &library {
         Some(library) => load::load_on_with(
@@ -276,7 +277,7 @@ pub fn analyze(path: &Path, options: &Options) -> Analysis {
 
 /// [`analyze`] of a `@package.som`: after the standard library alone, as it's checked.
 fn analyze_package(file: &Path, options: &Options) -> Analysis {
-    let library = Library::std_only(file.parent().unwrap_or(file), options);
+    let library = Session::std_only(file.parent().unwrap_or(file), options);
     let (ast, errors) = match &library {
         Some(library) => load::load_package_on(&library.ast, file, &options.toolchain, &options.overlay),
         None => {
@@ -289,7 +290,7 @@ fn analyze_package(file: &Path, options: &Options) -> Analysis {
 }
 
 /// Every pass on `ast`, going on past errors, after `library` if it's given.
-fn analyze_loaded(ast: Ast, load_errors: Vec<LoadError>, library: Option<&Library>, options: &Options) -> Analysis {
+fn analyze_loaded(ast: Ast, load_errors: Vec<LoadError>, library: Option<&Session>, options: &Options) -> Analysis {
     let mut passes = Passes::new(options, OnError::Continue);
     passes.library = library;
     let continuing = "the pipeline doesn't stop when continuing past errors";

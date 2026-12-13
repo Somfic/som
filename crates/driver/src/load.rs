@@ -40,7 +40,7 @@ pub enum LoadError {
         span: Span,
     },
     /// One name for two folders: in one program, a name is one library.
-    LibraryConflict {
+    PackageConflict {
         name: String,
         first: PathBuf,
         second: PathBuf,
@@ -58,7 +58,7 @@ pub enum LoadError {
     /// What's wrong in the `@package.som` of the program or a library it uses.
     Package(Box<crate::Error>),
     /// `use json` in `@package.som`, which is read before any package it names is found.
-    PackageUsesLibrary {
+    ManifestUsesPackage {
         name: String,
         span: Span,
     },
@@ -169,7 +169,7 @@ impl LoadError {
             ])
             .with_hint(message.clone()),
             LoadError::Package(error) => error.to_diagnostic(),
-            LoadError::PackageUsesLibrary { name, span } => Diagnostic::error(msg![
+            LoadError::ManifestUsesPackage { name, span } => Diagnostic::error(msg![
                 m::code(som_lang::PACKAGE_FILE),
                 " can only use the standard library"
             ])
@@ -177,7 +177,7 @@ impl LoadError {
             .with_hint(msg![
                 "it's read before the packages it names are found, so it can't use one of them"
             ]),
-            LoadError::LibraryConflict { name, first, second, span } => {
+            LoadError::PackageConflict { name, first, second, span } => {
                 Diagnostic::error(msg!["package ", m::module(name), " is two different folders"])
                     .with_label(Label::primary(span.clone(), msg!["here, ", m::path(second.display())]))
                     .with_hint(msg![
@@ -311,7 +311,7 @@ pub fn load_package_on(
         if let Item::Use(used) = item
             && !som_lang::is_std_module(&used.path.to_string())
         {
-            loader.errors.push(LoadError::PackageUsesLibrary {
+            loader.errors.push(LoadError::ManifestUsesPackage {
                 name: used.path.to_string(),
                 span: used.path.span(),
             });
@@ -326,7 +326,7 @@ pub fn load_package_on(
 /// The libraries the program at `path` uses, which aren't the program's own modules: each by
 /// its name and folder (`wgpu`, `packages/wgpu`), in the order they're first used. What else is
 /// wrong with it is found when it's loaded.
-pub fn libraries_used(
+pub fn packages_used(
     path: &Path,
     toolchain: &Toolchain,
     overlay: &HashMap<PathBuf, String>,
@@ -347,8 +347,8 @@ pub fn libraries_used(
     loader.libraries.unwrap_or_default()
 }
 
-/// The libraries library `folder` uses, as [`libraries_used`] gives a program's.
-pub fn library_uses(
+/// The libraries library `folder` uses, as [`packages_used`] gives a program's.
+pub fn package_uses(
     name: &str,
     folder: &Path,
     root: &Path,
@@ -366,7 +366,7 @@ pub fn library_uses(
 /// Library `name`, in `folder`, loaded after `base`: the standard library and the libraries
 /// it uses, loaded and checked for the same system. Headers are imported for the program in
 /// `root`, which it's loaded for.
-pub fn load_library_on(
+pub fn load_unit_on(
     base: &Ast,
     name: &str,
     folder: &Path,
@@ -529,7 +529,7 @@ struct Loader {
     overlay: HashMap<PathBuf, String>,
     /// The program's folder, where imported headers are cached.
     root: PathBuf,
-    /// Only finding which libraries are used ([`libraries_used`]): they're put here instead of
+    /// Only finding which libraries are used ([`packages_used`]): they're put here instead of
     /// loaded, and the standard library isn't loaded at all.
     libraries: Option<Vec<(String, PathBuf)>>,
 }
@@ -690,7 +690,7 @@ impl Loader {
         let found = self.libraries.iter().flatten().cloned();
         for (other, path) in loaded.chain(found) {
             if other == name && path != folder {
-                return Some(LoadError::LibraryConflict {
+                return Some(LoadError::PackageConflict {
                     name: name.to_string(),
                     first: path,
                     second: folder.to_path_buf(),

@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::{Error, Failed, Library, Options, check_loaded_on, load};
+use crate::{Error, Failed, Session, Options, check_loaded_on, load};
 
 /// What a package's `@package.som` says it is.
 #[derive(Debug, Clone, PartialEq)]
@@ -42,7 +42,7 @@ pub fn package(file: &Path, options: &Options) -> Result<Package, Failed> {
         warnings: Vec::new(),
     };
     let folder = file.parent().unwrap_or(Path::new("."));
-    let Some(library) = Library::std_only(folder, options) else {
+    let Some(library) = Session::std_only(folder, options) else {
         let (_, errors) = load::load_std(&options.toolchain);
         return Err(failed(errors.into_iter().map(Error::Load).collect()));
     };

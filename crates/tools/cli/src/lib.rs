@@ -1087,10 +1087,10 @@ fn compile(
     // has errors of its own: then it's checked with the program, which says what they are
     // where they are.
     let library = (!som_driver::stdlib::contains(path))
-        .then(|| som_driver::Library::saved_or_check(path, &options))
+        .then(|| som_driver::Session::saved_or_check(path, &options))
         .flatten();
     let (ast, errors) = match &library {
-        Some(library) => som_driver::load_on_library(library, path, &options.toolchain),
+        Some(library) => som_driver::load_on_session(library, path, &options.toolchain),
         None => som_driver::load(path, &options.toolchain),
     };
     let mut ok = true;
@@ -1305,19 +1305,19 @@ fn is_library(path: &Path) -> bool {
 }
 
 /// Checks the standard library on its own, as it's the program and not a library after
-/// itself, and saves it in its `.build` as `std.somlib`: whether it could. Where it has
+/// itself, and saves it in its `.build` as `std.sompkg`: whether it could. Where it has
 /// errors, it's checked as a program is, which says what they are.
 fn build_std(folder: &Path, args: &CheckArgs, target: &Target) -> bool {
     let options = options(args, target, false);
     let output = toolchain::build_dir(folder, target).join("std");
     progress::start("building std".to_string(), &output);
-    let built = som_driver::Library::saved_or_check(folder, &options);
+    let built = som_driver::Session::saved_or_check(folder, &options);
     let took = progress::finish(built.is_some());
     if built.is_none() {
         compile(folder, args, target, &output, false);
         return false;
     }
-    let saved = toolchain::build_dir(folder, target).join("std.somlib");
+    let saved = toolchain::build_dir(folder, target).join("std.sompkg");
     let took = took.map(|took| shown(&took)).unwrap_or_default();
     ui::success("built", msg![message::path(saved.display()), took]);
     true
@@ -1335,7 +1335,7 @@ fn build_library(folder: &Path, args: &CheckArgs, target: &Target) -> bool {
     );
     let output = toolchain::build_dir(folder, target).join(&name);
     progress::start(format!("building {name}"), &output);
-    let built = som_driver::Library::build(folder, &options);
+    let built = som_driver::Session::build(folder, &options);
     let took = progress::finish(matches!(built, Some(som_driver::Built::Saved(_))));
     match built {
         Some(som_driver::Built::Saved(saved)) => {
