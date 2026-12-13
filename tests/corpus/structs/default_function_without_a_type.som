@@ -1,0 +1,7 @@
+// expect: error CannotInfer
+
+/// With nothing saying which type, `default()` can't know what to make.
+fn main() -> i32 {
+    let x = default()
+    0
+}

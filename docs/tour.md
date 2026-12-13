@@ -258,7 +258,7 @@ let thin = Rect { w, h }
 println("{thin.area()}")
 ```
 
-A field can have a default, `= value` after its type. A literal that leaves the field out gets that value, worked out again each time one is made, so two values never share one list. A field that's left out and has no default is an error, as before. A private field with a default doesn't stop other modules making the struct: they leave it out, and it's its default. `..base` gives every field left out, defaults or not.
+A field can have a default, `= value` after its type. A literal that leaves the field out gets that value, worked out again each time one is made, so two values never share one list. A field that's left out and has no default is an error, as before. A private field with a default doesn't stop other modules making the struct: they leave it out, and it's its default. `..base` gives every field left out, defaults or not. `default()` is what any type with a `Default` starts as (`0`, `false`, `""`, an empty list), the type expected there deciding which: `tabs: List<string> = default()`, or `let s: string = default()`.
 
 ```som
 struct Window {

@@ -49,6 +49,10 @@ impl Default for bool {
     fn default() -> bool = false;
 }
 
+/// What a value of the type expected here starts as: `let s: string = default()` is `""`, and
+/// a field's default can be `= default()` for any type that has one.
+pub fn default<T: Default>() -> T = T::default();
+
 /// What multiplying starts from, which leaves what it's multiplied by as it is: `1`.
 pub trait One {
     fn one() -> Self;

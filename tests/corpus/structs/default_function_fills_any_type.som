@@ -1,0 +1,20 @@
+// expect: exit 0
+
+/// `default()` is what a value of the type expected there starts as: in a field's default, or
+/// where a type is written for it.
+struct Window {
+    title: string = default(),
+    width: i32 = default(),
+    tabs: List<string> = default(),
+    shown: bool = default(),
+}
+
+fn main() -> i32 {
+    let w = Window {}
+    let s: string = default()
+    let n: f64 = default()
+    if w.title != "" || w.width != 0 || w.tabs.len != 0 || w.shown || s != "" || n != 0.0 {
+        return 1
+    }
+    0
+}
