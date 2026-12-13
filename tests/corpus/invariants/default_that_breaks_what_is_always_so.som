@@ -1,0 +1,7 @@
+// expect: error
+
+/// A default that breaks what is always so of the struct is caught where one is made.
+@contract .count <= .limit
+struct Budget { count: i32 = 50, limit: i32 = 10 }
+
+fn main() -> i32 = Budget {}.limit;

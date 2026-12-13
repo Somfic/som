@@ -349,6 +349,14 @@ impl FnBuilder<'_, '_> {
             values[index] = Some(self.operand(*value));
         }
         let ty = self.expr_ty(expr);
+        // The fields left out: their defaults, made now, in declaration order.
+        for (index, field) in declared.iter().enumerate() {
+            if values[index].is_some() {
+                continue;
+            }
+            let default = field.default.expect("checked: no missing fields");
+            values[index] = Some(self.field_default(ty, index, default, self.span(expr)));
+        }
         Rvalue::Struct {
             ty,
             variant,
@@ -356,6 +364,29 @@ impl FnBuilder<'_, '_> {
                 .map(|v| v.expect("checked: no missing fields"))
                 .collect(),
         }
+    }
+
+    /// `about: string = ""`, the field `index` of struct `ty` left out of a constructor: a call
+    /// of the function its default is kept as, for the struct's type arguments.
+    fn field_default(
+        &mut self,
+        ty: TypeId,
+        index: usize,
+        default: Id<som_ast::Func>,
+        span: Span,
+    ) -> Operand {
+        let Ty::Struct(_, args) = self.l.mir.types.get(ty).clone() else {
+            unreachable!("only a struct's fields have defaults")
+        };
+        let func = self.l.instance(default, args);
+        let field_ty = (self.l.mir)
+            .project(ty, Projection::Field(index))
+            .expect("a field of the struct");
+        let call = Rvalue::Call {
+            func,
+            args: Vec::new(),
+        };
+        self.temp_read(field_ty, call, span)
     }
 
     fn call_expr(&mut self, expr: Id<Expr>, args: &[Id<Expr>]) -> Rvalue {

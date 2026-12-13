@@ -7,6 +7,14 @@ use crate::Parser;
 use crate::grammar::VISIBILITY;
 use crate::ty::primitive;
 
+/// `= value` after a field's type: the value, and the type read again, as the type its
+/// function gives, whose generics are its own.
+struct FieldDefault {
+    field: usize,
+    value: Id<som_ast::Expr>,
+    ty: Id<som_ast::TypeExpr>,
+}
+
 /// A method written among a struct's fields: all of it, where it starts with the space
 /// before it, and its header, up to its name.
 struct MemberMethod {
@@ -28,10 +36,10 @@ impl Parser<'_> {
         self.expect_struct("a struct declaration")?;
         let name = self.parse_ident("a struct name")?;
         let generics = self.parse_generics(true)?;
-        let fields = match handle {
+        let (fields, defaults) = match handle {
             true => {
                 self.expect_terminator("a semicolon after an extern struct")?;
-                Vec::new()
+                (Vec::new(), Vec::new())
             }
             false => self.parse_struct_fields(&name.name)?,
         };
@@ -51,37 +59,49 @@ impl Parser<'_> {
         };
         let close = span.clone();
         let id = self.ast.structs.alloc(s, span);
-        if !wheres.always.is_empty() {
-            self.always_impl(id, wheres.always, close);
+        let mut methods = self.always_methods(id, wheres.always);
+        methods.extend(self.default_methods(id, defaults));
+        if !methods.is_empty() {
+            self.hidden_impl(id, methods, close);
         }
         Some(id)
     }
 
+    /// `about: string = ""`: each default as a function of its own, which nothing can name,
+    /// in an `impl` with the struct's generics, returning the field's type. The field knows it.
+    fn default_methods(
+        &mut self,
+        id: Id<Struct>,
+        defaults: Vec<FieldDefault>,
+    ) -> Vec<Id<som_ast::Func>> {
+        let generics = self.ast.structs[id].generics.clone();
+        let mut methods = Vec::new();
+        for default in defaults {
+            let span = self.ast.exprs.span(default.value).clone();
+            let field = &self.ast.structs[id].fields[default.field];
+            let ident = Ident {
+                name: som_lang::default_name(&field.name.name).into(),
+                span: field.name.span.clone(),
+            };
+            let mut func = super::signature(None, Visibility::Private, ident);
+            func.generics = generics.clone();
+            func.returns = Some(default.ty);
+            func.body = Some(default.value);
+            let method = self.ast.funcs.alloc(func, span);
+            self.ast.structs.get_mut(id).fields[default.field].default = Some(method);
+            methods.push(method);
+        }
+        methods
+    }
+
     /// `@contract .len <= .mem.capacity` above `struct List<T>`: each condition as a property
-    /// of its own, which nothing can name, `@contract0`, in an `impl` with the struct's generics.
-    fn always_impl(
+    /// of its own, which nothing can name, `@contract0`, for an `impl` with the struct's generics.
+    fn always_methods(
         &mut self,
         id: Id<Struct>,
         conditions: Vec<Id<som_ast::Expr>>,
-        close: som_ast::Span,
-    ) {
-        let name = self.ast.structs[id].name.clone();
+    ) -> Vec<Id<som_ast::Func>> {
         let generics = self.ast.structs[id].generics.clone();
-        let target_args = (generics.iter())
-            .map(|g| {
-                let path = som_ast::Path {
-                    segments: vec![g.name.clone()],
-                    variant: None,
-                };
-                self.ast.types.alloc(
-                    som_ast::TypeExpr::Named {
-                        path,
-                        args: Vec::new(),
-                    },
-                    g.name.span.clone(),
-                )
-            })
-            .collect();
         let mut methods = Vec::new();
         for (i, condition) in conditions.into_iter().enumerate() {
             let span = self.ast.exprs.span(condition).clone();
@@ -111,6 +131,28 @@ impl Parser<'_> {
             func.prop = true;
             methods.push(self.ast.funcs.alloc(func, span));
         }
+        methods
+    }
+
+    /// An `impl` with the struct's generics, for the functions the parser made of it.
+    fn hidden_impl(&mut self, id: Id<Struct>, methods: Vec<Id<som_ast::Func>>, close: Span) {
+        let name = self.ast.structs[id].name.clone();
+        let generics = self.ast.structs[id].generics.clone();
+        let target_args = (generics.iter())
+            .map(|g| {
+                let path = som_ast::Path {
+                    segments: vec![g.name.clone()],
+                    variant: None,
+                };
+                self.ast.types.alloc(
+                    som_ast::TypeExpr::Named {
+                        path,
+                        args: Vec::new(),
+                    },
+                    g.name.span.clone(),
+                )
+            })
+            .collect();
         self.add_item(som_ast::Item::Impl(som_ast::Impl {
             target: som_ast::Path {
                 segments: vec![name],
@@ -132,11 +174,12 @@ impl Parser<'_> {
 
     /// `{ x: i32, y: i32 }`. Methods written among the fields, as in another language's
     /// class, are skipped and reported, to move to an `impl` block.
-    fn parse_struct_fields(&mut self, name: &str) -> Option<Vec<Field>> {
+    fn parse_struct_fields(&mut self, name: &str) -> Option<(Vec<Field>, Vec<FieldDefault>)> {
         self.expect(TokenKind::OpenBrace, "a list of struct fields")?;
         let mut methods = Vec::new();
         let mut constructor = false;
         let mut fields = Vec::new();
+        let mut defaults = Vec::new();
         while !self.at(TokenKind::CloseBrace) && !self.at_eof() {
             if let Some((is_constructor, name_at)) = self.member_method(name) {
                 let start = self.current_span();
@@ -152,7 +195,14 @@ impl Parser<'_> {
                 continue;
             }
             let before = self.pos;
-            let (field, separated) = self.parse_field()?;
+            let (field, separated, default) = self.parse_field()?;
+            if let Some((value, ty)) = default {
+                defaults.push(FieldDefault {
+                    field: fields.len(),
+                    value,
+                    ty,
+                });
+            }
             fields.push(field);
             if self.pos == before {
                 return None;
@@ -166,12 +216,16 @@ impl Parser<'_> {
         if !methods.is_empty() {
             self.methods_in_struct(name, &methods, constructor, &close);
         }
-        Some(fields)
+        Some((fields, defaults))
     }
 
-    /// A struct field, `name: Type`, or another language's `Type name;`, reported and read as
-    /// the `name: Type,` it means. Whether that took its separator, the `;`, along.
-    fn parse_field(&mut self) -> Option<(Field, bool)> {
+    /// A struct field, `name: Type` or `name: Type = default`, or another language's
+    /// `Type name;`, reported and read as the `name: Type,` it means. Whether that took its
+    /// separator, the `;`, along, and the default's value and type read again.
+    #[allow(clippy::type_complexity)]
+    fn parse_field(
+        &mut self,
+    ) -> Option<(Field, bool, Option<(Id<som_ast::Expr>, Id<som_ast::TypeExpr>)>)> {
         let doc = self.doc_comment();
         let mut annotations = Vec::new();
         while self.at_derive() {
@@ -198,15 +252,29 @@ impl Parser<'_> {
                 false => self.parse_ident("a struct field name")?,
             };
             self.expect(TokenKind::Colon, "a struct field type")?;
+            let ty_at = self.pos;
             let ty = self.parse_type()?;
+            let default = match self.eat(TokenKind::Equals) {
+                true => {
+                    let value = self.parse_expr()?;
+                    // The function's own copy of the type: its generics are the impl's.
+                    let end = self.pos;
+                    self.pos = ty_at;
+                    let returns = self.parse_type()?;
+                    self.pos = end;
+                    Some((value, returns))
+                }
+                false => None,
+            };
             let field = Field {
                 doc,
                 visibility,
                 name,
                 ty,
                 annotations,
+                default: None,
             };
-            return Some((field, false));
+            return Some((field, false, default));
         }
         let start = self.current_span();
         let ty = self.parse_type()?;
@@ -231,8 +299,9 @@ impl Parser<'_> {
             name,
             ty,
             annotations,
+            default: None,
         };
-        Some((field, separated))
+        Some((field, separated, None))
     }
 
     /// At a method among a struct's fields, as in another language's class: `fn area(…)`,
@@ -509,6 +578,7 @@ impl Parser<'_> {
                     span: self.ast.types.span(ty).clone(),
                 }),
                 ty,
+                default: None,
             })
             .collect();
         Some(fields)
@@ -527,6 +597,7 @@ impl Parser<'_> {
                 name,
                 ty,
                 annotations: Vec::new(),
+                default: None,
             })
         })?;
         self.expect(TokenKind::CloseBrace, "a closing brace after the fields")?;

@@ -755,11 +755,13 @@ impl Names {
         self.structs[s].expect("every struct is defined")
     }
 
+    /// The methods of `owner` a program can name: not those the compiler made of a struct,
+    /// `@contract0` or `@default about`.
     pub fn methods_of(&self, owner: DefId) -> Vec<(&str, DefId)> {
         let mut methods: Vec<(&str, DefId)> = self
             .methods
             .iter()
-            .filter(|((o, _), _)| *o == owner)
+            .filter(|((o, name), _)| *o == owner && !name.starts_with('@'))
             .map(|((_, name), &def)| (&**name, def))
             .collect();
         methods.sort();

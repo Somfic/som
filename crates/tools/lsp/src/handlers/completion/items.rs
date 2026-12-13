@@ -271,12 +271,15 @@ pub(super) fn struct_items(
         ..Default::default()
     }];
     if insert.value && !st.is_enum() && !st.handle {
-        let snippet = if st.fields.is_empty() {
+        // Those with a default can be left out, so only the others are written.
+        let needed: Vec<&som_ast::Field> =
+            st.fields.iter().filter(|f| f.default.is_none()).collect();
+        let snippet = if needed.is_empty() {
             format!("{label} {{}}$0")
-        } else if st.fields.len() > MAX_LITERAL_FIELDS {
+        } else if needed.len() > MAX_LITERAL_FIELDS {
             format!("{label} {{ $0 }}")
         } else {
-            let fields: Vec<String> = (st.fields.iter().enumerate())
+            let fields: Vec<String> = (needed.iter().enumerate())
                 .map(|(i, field)| format!("{}: ${}", field.name.name, i + 1))
                 .collect();
             format!("{label} {{ {} }}$0", fields.join(", "))

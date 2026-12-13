@@ -212,6 +212,47 @@ mod tests {
         assert!(!labels.iter().any(|l| l.contains("adds_up")), "{labels:?}");
     }
 
+    /// A field's default is a function of the struct's that nothing can name: not offered.
+    #[test]
+    fn a_fields_default_isnt_offered_as_a_function() {
+        let source = "struct Bag { n: i32 = 0 }\n\
+                      impl Bag { pub fn empty() -> Self = Bag {}; }\n\
+                      fn main() -> i32 {\n    let b = Bag::";
+        let labels = labels_at_end(source);
+        assert!(labels.iter().any(|l| l == "empty"), "{labels:?}");
+        assert!(!labels.iter().any(|l| l.starts_with('@')), "{labels:?}");
+    }
+
+    /// In a literal, a field with a default says what it'd be, and comes after those that
+    /// have to be given.
+    #[test]
+    fn a_literal_offers_fields_with_defaults_last() {
+        let source = "struct Package { about: string = \"\", name: string }\n\
+                      fn main() -> i32 {\n    let p = Package { ";
+        let mut items = items_at_end(source);
+        items.sort_by(|x, y| x.sort_text.cmp(&y.sort_text));
+        let shown: Vec<(String, String)> = (items.into_iter())
+            .map(|item| (item.label, item.detail.unwrap_or_default()))
+            .collect();
+        let s = |x: &str| x.to_string();
+        assert_eq!(
+            shown,
+            vec![(s("name"), s("string")), (s("about"), s("string = \"\""))]
+        );
+    }
+
+    /// A struct's literal is written with the fields that have no default.
+    #[test]
+    fn a_literal_snippet_leaves_out_fields_with_defaults() {
+        let source = "struct Package { name: string, about: string = \"\" }\n\
+                      fn main() -> i32 {\n    let p = Packa";
+        let snippets: Vec<String> = (items_at_end(source).into_iter())
+            .filter(|i| i.label == "Package { … }")
+            .filter_map(|i| i.insert_text)
+            .collect();
+        assert_eq!(snippets, vec!["Package { name: $1 }$0".to_string()]);
+    }
+
     /// The labels completed at the end of `source`.
     fn labels_at_end(source: &str) -> Vec<String> {
         let (_dir, file, a) = analyzed(source);

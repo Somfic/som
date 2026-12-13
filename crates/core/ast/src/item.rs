@@ -447,6 +447,9 @@ pub struct Field {
     pub ty: Id<TypeExpr>,
     /// `@Range(0..10)` above it: what it's annotated with, which `@annotation(f, Range)` reads in a `@for` over the fields.
     pub annotations: Vec<Annotation>,
+    /// `about: string = ""`: what it is when a constructor leaves it out, as a function of
+    /// the struct's that nothing can name, its body the value, called each time one is made.
+    pub default: Option<Id<Func>>,
 }
 
 /// `@Range(0..10)` or `@Hidden` above a field, a struct or an enum: a name, and what's in the parentheses if there are any, as it's written. The language does nothing

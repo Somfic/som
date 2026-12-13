@@ -1,0 +1,6 @@
+/// `seen` is private, but has a default: another file can make one, leaving it out.
+pub struct Counter { pub start: i32, seen: i32 = 0 }
+
+impl Counter {
+    pub fn seen(&self) -> i32 = .seen;
+}

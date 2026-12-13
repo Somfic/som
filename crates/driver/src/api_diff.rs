@@ -324,7 +324,8 @@ pub fn next_version(version: &str, changes: &[Change]) -> Option<String> {
         return Some(format!("{major}.{minor}.{patch}-{next}"));
     }
     let breaking = changes.iter().any(|change| match change {
-        Change::Removed(_) | Change::Changed { .. } => true,
+        Change::Removed(_) => true,
+        Change::Changed { old, new } => !only_adds_defaults(&old.line, &new.line),
         Change::Added(_) => adds_to_existing_trait(change, changes),
     });
     let added = !changes.is_empty();
@@ -335,6 +336,92 @@ pub fn next_version(version: &str, changes: &[Change]) -> Option<String> {
         (_, false, true) => format!("{major}.{}.0", minor + 1),
         (_, false, false) => format!("{major}.{minor}.{}", patch + 1),
     })
+}
+
+/// Whether struct line `new` is `old` with defaults given to fields that had none, so what
+/// made one still does: `pub x: i32` to `pub x: i32 = 0`, or `..` to `.. = …`, the fields it
+/// can't see all given one. A default changed or taken away isn't: made without the field,
+/// one is now something else, or can't be made.
+fn only_adds_defaults(old: &str, new: &str) -> bool {
+    let (Some((old_head, old_fields, old_tail)), Some((new_head, new_fields, new_tail))) =
+        (struct_fields(old), struct_fields(new))
+    else {
+        return false;
+    };
+    old_head == new_head
+        && old_tail == new_tail
+        && old_fields.len() == new_fields.len()
+        && (old_fields.iter().zip(&new_fields)).all(|(o, n)| {
+            o == n
+                || (o == ".." && n == ".. = …")
+                || (!has_default(o) && n.strip_prefix(o.as_str()).is_some_and(|r| r.starts_with(" = ")))
+        })
+}
+
+/// `pub struct P { pub x: i32, .. } @contract …`: what's before its `{`, its fields, and what's
+/// after its `}`. `None` for a line that isn't a struct's with fields.
+fn struct_fields(line: &str) -> Option<(&str, Vec<String>, &str)> {
+    if !line.starts_with("pub struct ") {
+        return None;
+    }
+    let open = line.find('{')?;
+    let (mut depth, mut in_text, mut close) = (0i32, false, None);
+    for (i, c) in line.char_indices().skip_while(|&(i, _)| i < open) {
+        match c {
+            '"' => in_text = !in_text,
+            '{' if !in_text => depth += 1,
+            '}' if !in_text => {
+                depth -= 1;
+                if depth == 0 {
+                    close = Some(i);
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    let close = close?;
+    Some((&line[..open], split_fields(&line[open + 1..close]), &line[close + 1..]))
+}
+
+/// `pub x: List<A, B> = f(1, 2), ..`: each field, split at the commas between them. In a
+/// field's type `<` and `>` nest, as in `List<A, B>`; in its default they compare.
+fn split_fields(body: &str) -> Vec<String> {
+    let mut fields = Vec::new();
+    let mut field = String::new();
+    let (mut depth, mut in_value, mut in_text, mut previous) = (0i32, false, false, ' ');
+    for c in body.chars() {
+        if in_text {
+            in_text = !(c == '"' && previous != '\\');
+        } else {
+            match c {
+                '"' => in_text = true,
+                '(' | '[' | '{' => depth += 1,
+                ')' | ']' | '}' => depth -= 1,
+                '<' if !in_value => depth += 1,
+                // Not `->`, of a function's type.
+                '>' if !in_value && previous != '-' => depth -= 1,
+                '=' if depth == 0 => in_value = true,
+                ',' if depth == 0 => {
+                    fields.push(field.trim().to_string());
+                    (field, in_value, previous) = (String::new(), false, c);
+                    continue;
+                }
+                _ => {}
+            }
+        }
+        field.push(c);
+        previous = c;
+    }
+    if !field.trim().is_empty() {
+        fields.push(field.trim().to_string());
+    }
+    fields
+}
+
+/// Whether a field, as `split_fields` gives it, has a default: ` = ` outside its type's `<>`.
+fn has_default(field: &str) -> bool {
+    split_fields(field).first().is_some_and(|f| f.contains(" = "))
 }
 
 /// Whether `text` can be a prerelease's label or build metadata: letters, digits, `-` and
@@ -609,6 +696,26 @@ pub trait Show {
         assert_eq!(next_version("1.2.3", &defaulted).as_deref(), Some("1.3.0"));
         let required = api_changes(before, &with("pub fn hide(self: &Self)"));
         assert_eq!(next_version("1.2.3", &required).as_deref(), Some("2.0.0"));
+    }
+
+    #[test]
+    fn a_default_added_is_not_breaking_but_one_changed_or_gone_is() {
+        let bump = |before: &str, after: &str| {
+            next_version("1.2.3", &api_changes(before, after)).unwrap()
+        };
+        let plain = "pub struct P { pub x: List<A, B>, pub y: i32, .. } @contract .y > 0\n";
+        let given = "pub struct P { pub x: List<A, B> = f(1, \"a, b\"), pub y: i32, .. } @contract .y > 0\n";
+        assert_eq!(bump(plain, given), "1.3.0");
+        assert_eq!(bump(given, plain), "2.0.0");
+        let other = "pub struct P { pub x: List<A, B> = f(2, \"a, b\"), pub y: i32, .. } @contract .y > 0\n";
+        assert_eq!(bump(given, other), "2.0.0");
+        // Its private fields given defaults: it can be made with a literal now.
+        let makeable = "pub struct P { pub x: List<A, B>, pub y: i32, .. = … } @contract .y > 0\n";
+        assert_eq!(bump(plain, makeable), "1.3.0");
+        assert_eq!(bump(makeable, plain), "2.0.0");
+        // A field added is breaking, default or not: a pattern without `..` names every field.
+        let more = "pub struct P { pub x: List<A, B>, pub y: i32, pub z: i32 = 0, .. } @contract .y > 0\n";
+        assert_eq!(bump(plain, more), "2.0.0");
     }
 
     #[test]

@@ -267,7 +267,10 @@ pub(crate) fn struct_text(a: &Analysis, s: Id<Struct>) -> String {
         .fields
         .iter()
         .zip(a.typed.fields(s))
-        .map(|(f, &t)| format!("    {}: {},", f.name, ty(a, t)))
+        .map(|(f, &t)| match default_text(a, f) {
+            Some(value) => format!("    {}: {} = {value},", f.name, ty(a, t)),
+            None => format!("    {}: {},", f.name, ty(a, t)),
+        })
         .collect();
     format!("struct {} {{\n{}\n}}", def.name, fields.join("\n"))
 }
@@ -489,4 +492,11 @@ pub(crate) fn array_method_doc(a: &Analysis, method: ArrayMethod, sequence: Sequ
 
 pub(crate) fn pointer_method_doc(method: PointerMethod, element: &str) -> MethodDoc {
     pointer_method(method).for_element(method.name(), element)
+}
+
+/// `""` of `about: string = ""`: a field's default, as written, on one line.
+pub(crate) fn default_text(a: &Analysis, field: &som_ast::Field) -> Option<String> {
+    let body = a.ast.funcs[field.default?].body?;
+    let text = a.ast.exprs.span(body).get_text();
+    Some(text.split_whitespace().collect::<Vec<_>>().join(" "))
 }

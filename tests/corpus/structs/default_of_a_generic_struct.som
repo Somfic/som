@@ -1,0 +1,18 @@
+// expect: exit 0
+
+/// A generic struct's default is of the type it's made with.
+struct Stack<T> {
+    items: List<T> = List::empty(),
+    limit: usize = 8,
+}
+
+fn main() -> i32 {
+    let mut ints: Stack<i32> = Stack {};
+    ints.items.push(5);
+    let mut words = Stack { limit: 2, items: List::empty() };
+    words.items.push("a");
+    if ints.items.len != 1 || ints.limit != 8 || words.limit != 2 || words.items.len != 1 {
+        return 1;
+    }
+    0
+}

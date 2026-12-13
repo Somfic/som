@@ -258,6 +258,20 @@ let thin = Rect { w, h }
 println("{thin.area()}")
 ```
 
+A field can have a default, `= value` after its type. A literal that leaves the field out gets that value, worked out again each time one is made, so two values never share one list. A field that's left out and has no default is an error, as before. A private field with a default doesn't stop other modules making the struct: they leave it out, and it's its default. `..base` gives every field left out, defaults or not.
+
+```som
+struct Window {
+    title: string,
+    width: i32 = 800,
+    height: i32 = 600,
+    tabs: List<string> = List::empty(),
+}
+
+let w = Window { title: "som" }
+println("{w.width}x{w.height}")   // 800x600
+```
+
 A struct moves and doesn't compare until it says so: an attribute above it, `@Eq`, gives it the impls written for every type marked with that attribute, here `Eq` from its fields, if each of them has it. Anyone can declare an attribute, `attribute Count`, and write its impls in an `@for T in @attribute(Count) { impl Count for T where T: @fields Count { … } }` that goes through the fields.
 
 A field or a type can also be annotated, with something to say rather than a mark to make: `@Range(0..10)` above a field, `@Label("A person")` above a struct. The language does nothing with it. A `@for` that goes through the fields reads it, `@annotation(f, Range)`, which is `Range::of(0..10)` where the field has one and `none` where it doesn't (`let r: Range? = @annotation(f, Range)`), so a derive can show a number as a slider by its range and a type by its label. `Range` is a type of the program's own with an `of` that takes what's in the parentheses. For the type's own, `@for t in @itself(T) { … @annotation(t, Label) … }` is one copy of its body for `T`, and works for a type with no fields.

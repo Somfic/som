@@ -1,0 +1,2 @@
+/// `seen` is private: with a default, another file can leave it out, but not set it.
+pub struct Counter { pub start: i32, seen: i32 = 0 }

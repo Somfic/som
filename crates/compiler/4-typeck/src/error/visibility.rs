@@ -11,6 +11,7 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
         TypeError::ConstructHidden {
             ty,
             fields,
+            defaulted,
             span,
             fixes,
         } => {
@@ -32,7 +33,12 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                 ));
             }
             d = d.with_hint(hint);
-            if fixes.is_empty() {
+            if *defaulted {
+                d = d.with_hint(match fields.len() {
+                    1 => "leave it out: it has a default",
+                    _ => "leave them out: they have defaults",
+                });
+            } else if fixes.is_empty() {
                 d = d.with_hint("only its own functions can make one");
             }
             for fix in fixes {

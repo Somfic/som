@@ -1,0 +1,16 @@
+// expect: exit 0
+
+/// `..base` gives the fields left out, defaults or not.
+struct Config {
+    width: i32 = 800,
+    title: string = "untitled",
+}
+
+fn main() -> i32 {
+    let base = Config { width: 1024, title: "base" };
+    let copy = Config { title: "copy", ..base };
+    if copy.width != 1024 || copy.title != "copy" {
+        return 1;
+    }
+    0
+}

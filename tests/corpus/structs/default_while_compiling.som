@@ -1,0 +1,16 @@
+// expect: exit 0
+
+/// A default is made while compiling too, in an `@const`.
+struct Size {
+    width: i32,
+    height: i32 = 600,
+}
+
+@const SMALL = Size { width: 300 };
+
+fn main() -> i32 {
+    if SMALL.width != 300 || SMALL.height != 600 {
+        return 1;
+    }
+    0
+}

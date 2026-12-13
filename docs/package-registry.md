@@ -33,6 +33,9 @@ to it slips through as a patch:
 - **Contracts.** A stronger `@require`, or a weaker `@contract` or `@effect`, is major; the
   other way round is minor. No other registry can check behaviour this far.
 - **Derives.** Dropping `@Copy` or `@Eq` is major.
+- **Field defaults.** `pub about: string = ""`. A default added is minor; one changed or
+  taken away is major, since a literal that leaves the field out changes or stops compiling.
+  `.. = …` says the private fields all have defaults, so a literal can make one.
 - **Enum variants.** A new one breaks exhaustive matches: major, unless the enum is
   marked as open to new variants (something like `@nonexhaustive`).
 - **Trait methods.** A new one without a default is major.

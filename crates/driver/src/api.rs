@@ -540,16 +540,33 @@ fn struct_body(
     }
     let mut fields: Vec<String> = shown
         .iter()
-        .map(|f| format!("pub {}: {}", f.name, ast.type_text(f.ty)))
+        .map(|f| match default_text(ast, f) {
+            Some(value) => format!("pub {}: {} = {value}", f.name, ast.type_text(f.ty)),
+            None => format!("pub {}: {}", f.name, ast.type_text(f.ty)),
+        })
         .collect();
-    if shown.len() < strukt.fields.len() {
-        fields.push("..".into());
+    // `..` for fields it can't see; `.. = …` if they all have defaults, so it can make one.
+    let hidden: Vec<&Field> = (strukt.fields.iter())
+        .filter(|f| f.visibility != Visibility::Public)
+        .collect();
+    if !hidden.is_empty() {
+        fields.push(match hidden.iter().all(|f| f.default.is_some()) {
+            true => ".. = …".into(),
+            false => "..".into(),
+        });
     }
     format!(
         "pub struct {}{generics} {{ {} }}",
         strukt.name,
         fields.join(", ")
     )
+}
+
+/// `""` of `about: string = ""`: a field's default, as written, on one line.
+fn default_text(ast: &Ast, field: &Field) -> Option<String> {
+    let body = ast.funcs[field.default?].body?;
+    let text = ast.exprs.span(body).get_text();
+    Some(text.split_whitespace().collect::<Vec<_>>().join(" "))
 }
 
 /// `w: f32, h: f32`: the fields of an enum's variant, which are as visible as the enum.

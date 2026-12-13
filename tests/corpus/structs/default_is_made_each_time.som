@@ -1,0 +1,17 @@
+// expect: exit 0
+
+/// A default is worked out each time one is made: two values don't share one list.
+struct Bag {
+    items: List<i32> = List::empty(),
+}
+
+fn main() -> i32 {
+    let mut a = Bag {};
+    let b = Bag {};
+    a.items.push(1);
+    a.items.push(2);
+    if a.items.len != 2 || b.items.len != 0 {
+        return 1;
+    }
+    0
+}

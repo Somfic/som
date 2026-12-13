@@ -1,0 +1,3 @@
+// expect: error ConstructHidden
+
+fn main() -> i32 = Counter { start: 5, seen: 1 }.start;

@@ -139,11 +139,14 @@ impl Checker<'_> {
             self.infer_given(given);
             return ty;
         }
-        // Fields this code can't see: it can't set them, so it can't make one.
+        // Fields this code can't see: it can't set them, so it can't make one, unless they
+        // have defaults and it leaves them to those.
         let at = self.span(id);
+        let set = |i: usize| (given.iter()).any(|(name, _)| name.name == declared[i].name.name);
         let hidden: Vec<usize> = match variant {
             Some(_) => Vec::new(),
             None => (0..declared.len())
+                .filter(|&i| declared[i].default.is_none() || set(i))
                 .filter(|&i| {
                     let viewer = self.viewer(&at);
                     visibility::hidden_field(self.ast, self.names, s, i, viewer).is_some()
@@ -153,6 +156,7 @@ impl Checker<'_> {
         let seen = self.construct_fields(given, declared, &field_tys, &struct_name);
         if !hidden.is_empty() {
             self.errors.push(TypeError::ConstructHidden {
+                defaulted: hidden.iter().all(|&i| declared[i].default.is_some()),
                 ty: struct_name,
                 fields: (hidden.iter())
                     .map(|&i| {
@@ -166,7 +170,9 @@ impl Checker<'_> {
             return ty;
         }
         let from_base = base.is_some() && variant.is_none();
-        for (field, _) in (declared.iter().zip(&seen)).filter(|(_, seen)| !**seen && !from_base) {
+        for (field, _) in (declared.iter().zip(&seen))
+            .filter(|(field, seen)| !**seen && !from_base && field.default.is_none())
+        {
             self.errors.push(TypeError::MissingField {
                 ty: struct_name.clone(),
                 field: field.name.name.to_string(),

@@ -7,7 +7,7 @@ use tower_lsp::lsp_types::{
 use super::Request;
 use super::items::{call_snippet, constructors};
 use crate::convert::offset_to_position;
-use crate::docs::{doc_of, markdown, signature, ty};
+use crate::docs::{default_text, doc_of, markdown, signature, ty};
 use crate::lookup::find_struct;
 use crate::text_scan::{literal_end, struct_literal};
 
@@ -25,16 +25,25 @@ pub(super) fn complete(request: &Request) -> Option<Vec<CompletionItem>> {
         if written.contains(&*field.name.name) || hidden(i) {
             continue;
         }
+        // One with a default can be left out: it says what it'd be, after those that can't.
+        let default = default_text(a, field);
+        let detail = match &default {
+            Some(value) => format!("{} = {value}", ty(a, t)),
+            None => ty(a, t),
+        };
         items.push(CompletionItem {
             label: field.name.name.to_string(),
             kind: Some(CompletionItemKind::FIELD),
-            detail: Some(ty(a, t)),
+            detail: Some(detail),
             documentation: markdown(field.doc.clone()),
             insert_text: Some(format!("{}: ", field.name.name)),
+            sort_text: Some(format!("{}{}", default.is_some() as u8, field.name.name)),
             ..Default::default()
         });
     }
-    if (0..a.ast.structs[s].fields.len()).any(hidden) {
+    // Fields it can't set, and can't leave out either: only what makes one can.
+    let fields = &a.ast.structs[s].fields;
+    if (0..fields.len()).any(|i| hidden(i) && fields[i].default.is_none()) {
         items.extend(constructor_items(request, path, s));
     }
     Some(items)

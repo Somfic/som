@@ -1,0 +1,22 @@
+// expect: exit 0
+
+/// `about: string = ""`: a field with a default can be left out, and is that value.
+struct Package {
+    name: string,
+    about: string = "",
+    stars: i32 = 3 + 4,
+    public: bool = true,
+}
+
+fn main() -> i32 {
+    let small = Package { name: "json" };
+    if small.name != "json" || small.about != "" || small.stars != 7 || !small.public {
+        return 1;
+    }
+    // Given, a field's default isn't used.
+    let given = Package { name: "tria", about: "a game", stars: 1, public: false };
+    if given.about != "a game" || given.stars != 1 || given.public {
+        return 2;
+    }
+    0
+}

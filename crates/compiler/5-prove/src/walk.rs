@@ -627,21 +627,30 @@ impl Prover<'_> {
     }
 
     fn learn_fields(&mut self, root: DefId, path: Vec<Box<str>>, value: Id<Expr>) {
-        let Expr::Construct { fields, .. } = &self.ast.exprs[value] else {
+        let Expr::Construct { fields, base, .. } = &self.ast.exprs[value] else {
             return;
         };
-        for (name, field) in fields {
+        // `count: i32 = 0` left out: what it's made with is its default.
+        let defaults: Vec<(Box<str>, Id<Expr>)> = match self.names.expr(value).map(|d| &self.names.def(d).kind) {
+            Some(&som_resolve::DefKind::Struct(s)) if base.is_none() => (self.ast.structs[s].fields.iter())
+                .filter(|f| !fields.iter().any(|(given, _)| given.name == f.name.name))
+                .filter_map(|f| Some((f.name.name.clone(), self.ast.funcs[f.default?].body?)))
+                .collect(),
+            _ => Vec::new(),
+        };
+        let given = fields.iter().map(|(name, field)| (name.name.clone(), *field));
+        for (name, field) in given.chain(defaults).collect::<Vec<_>>() {
             let mut inner = path.clone();
-            inner.push(name.name.clone());
+            inner.push(name);
             // `mem: Alloc::empty()`: what `empty` says of what it makes.
-            self.learn_made(root, inner.clone(), *field);
+            self.learn_made(root, inner.clone(), field);
             let place = Value::place(Place::Path {
                 root,
                 path: inner.clone(),
             });
-            self.learn_field(place, *field);
-            self.learn_moved(root, &inner, *field);
-            self.learn_fields(root, inner, *field);
+            self.learn_field(place, field);
+            self.learn_moved(root, &inner, field);
+            self.learn_fields(root, inner, field);
         }
     }
 

@@ -1,0 +1,11 @@
+// expect: exit 10
+
+/// A field left out is its default, which the prover knows: `0 <= 10`.
+@contract .count <= .limit
+struct Budget { count: i32 = 0, limit: i32 = 10 }
+
+fn main() -> i32 {
+    let b = Budget {};
+    let c = Budget { limit: 20 };
+    b.limit + c.count
+}

@@ -39,6 +39,8 @@ pub enum TypeError {
     ConstructHidden {
         ty: String,
         fields: Vec<(String, Span)>,
+        /// Each of `fields` has a default: left out, they'd be that.
+        defaulted: bool,
         span: Span,
         fixes: Vec<Fix>,
     },

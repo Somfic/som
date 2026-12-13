@@ -1,0 +1,12 @@
+// expect: error MissingField
+
+/// Only the fields with a default can be left out.
+struct Package {
+    name: string,
+    about: string = "",
+}
+
+fn main() -> i32 {
+    let p = Package { about: "no name" };
+    0
+}

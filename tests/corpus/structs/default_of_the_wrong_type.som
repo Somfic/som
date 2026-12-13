@@ -1,0 +1,8 @@
+// expect: error Mismatch
+
+/// A default is of its field's type.
+struct Package {
+    stars: i32 = "many",
+}
+
+fn main() -> i32 = Package {}.stars;
