@@ -1,0 +1,11 @@
+// expect: error DoesNotImplement
+
+/// A struct's bounds hold for what it's made of: a `Parser<L: Enum>` isn't made of a `string`.
+struct Parser<L: Enum> {
+    lol: L
+}
+
+fn main() -> i32 {
+    let p = Parser { lol: "abc" }
+    0
+}

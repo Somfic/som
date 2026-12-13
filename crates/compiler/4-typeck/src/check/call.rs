@@ -419,6 +419,15 @@ impl Checker<'_> {
         }
     }
 
+    /// Whether `ty` is of generic code: a type parameter or an associated type is in it.
+    pub(super) fn has_params(&self, ty: TypeId) -> bool {
+        let ty = self.u.shallow(ty);
+        match self.u.get(ty) {
+            Ty::Param(_) | Ty::Assoc { .. } => true,
+            t => t.children().into_iter().any(|c| self.has_params(c)),
+        }
+    }
+
     /// For an overloaded call whose result is `result`, not decided yet: keeps the functions
     /// whose return type `keep` accepts, and if that leaves one, takes it now. A `match` on
     /// the call does this with what its arms can match.

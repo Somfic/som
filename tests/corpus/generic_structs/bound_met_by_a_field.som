@@ -1,0 +1,20 @@
+// expect: exit 0
+
+/// A struct's bounds hold for what it's made of, and generic code that makes one doesn't
+/// repeat them: `wrap` makes a `Holder<T>` of any `T` that has them.
+enum Light { Red, Green }
+
+struct Holder<L: Enum> {
+    held: L
+}
+
+fn wrap<T: Enum>(t: T) -> Holder<T> = Holder { held: t }
+
+fn main() -> i32 {
+    let h = Holder { held: Light::Green }
+    let w = wrap(Light::Red)
+    match w.held {
+        Light::Red => 0,
+        Light::Green => 1,
+    }
+}

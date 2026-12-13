@@ -727,6 +727,28 @@ impl Checker<'_> {
         self.trait_args(trait_, t, this, Vec::new(), span)
     }
 
+    /// Struct `s`'s type arguments `args` have to meet their bounds: `Parser<L: Enum>` isn't
+    /// made of a `string`. Checked once they're known.
+    pub(super) fn require_struct_bounds(&mut self, s: Id<som_ast::Struct>, args: &[TypeId], span: Span) {
+        let names = self.names;
+        let params = names.struct_params(s);
+        let subst: Vec<(DefId, TypeId)> =
+            params.iter().copied().zip(args.iter().copied()).collect();
+        for (&param, &arg) in params.iter().zip(args) {
+            for &trait_ in names.bounds(param) {
+                let given: Vec<TypeId> = match self.bound_args.get(&(param, trait_)).cloned() {
+                    Some(given) => (given.into_iter())
+                        .map(|ty| self.substitute(ty, &subst))
+                        .collect(),
+                    None => self.default_bound_args(trait_, arg, span.clone()),
+                };
+                self.deferred
+                    .struct_obligations
+                    .push((arg, trait_, given, span.clone()));
+            }
+        }
+    }
+
     /// `func`'s type arguments `args` have to meet their bounds: checked once they're known.
     pub(super) fn require_bounds(&mut self, func: Id<Func>, args: &[TypeId], span: Span) {
         let names = self.names;
@@ -987,6 +1009,12 @@ impl Checker<'_> {
     }
 
     pub(super) fn check_obligations(&mut self) {
+        for (ty, trait_, given, span) in std::mem::take(&mut self.deferred.struct_obligations) {
+            let ty = self.normalize_assoc(ty);
+            if !self.as_decided(ty).is_some_and(|ty| self.has_params(ty)) {
+                self.deferred.obligations.push((ty, trait_, given, span, None));
+            }
+        }
         for (ty, trait_, given, span, needed_by) in std::mem::take(&mut self.deferred.obligations) {
             let ty = self.normalize_assoc(ty);
             if self.u.var_kind(ty) == Some(VarKind::Any) {

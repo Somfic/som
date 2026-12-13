@@ -253,6 +253,10 @@ struct Deferred {
     /// those, `IsEven` and `Test<i32>`, none given being any; and the function whose bound
     /// says so.
     obligations: Vec<(TypeId, DefId, Vec<TypeId>, Span, Option<Id<Func>>)>,
+    /// A struct's type argument that has to implement its parameter's bound, as in
+    /// `obligations`: only checked of concrete types, as generic code doesn't repeat a
+    /// struct's bounds, and `type Iter;` promises nothing of `J::Iter`.
+    struct_obligations: Vec<(TypeId, DefId, Vec<TypeId>, Span)>,
     /// A type that has to be called as a `fn(…) -> …`: what's given for `F: fn(&T) -> bool`.
     called: Vec<(TypeId, TypeId, Span)>,
     /// An associated type that has to be a type: `J::Item` the `i32` a bound

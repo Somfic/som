@@ -89,6 +89,7 @@ impl Checker<'_> {
         };
         let def = self.names.strukt(s);
         let args = self.construct_args(id, path, s, def, written);
+        self.require_struct_bounds(s, &args, self.span(id));
         if self.names.is_tuple(def) {
             self.name_tuple(id, &args[..args.len() / 2]);
         }
