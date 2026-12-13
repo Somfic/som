@@ -1,0 +1,4 @@
+Package {
+    name: "sponza"
+    uses: [local("../../packages/tria")]
+}

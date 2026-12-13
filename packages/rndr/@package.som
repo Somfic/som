@@ -1,0 +1,9 @@
+Package {
+    name: "rndr"
+    uses: [
+        local("../anim"),
+        local("../image"),
+        local("../model"),
+        local("../wgpu")
+    ]
+}

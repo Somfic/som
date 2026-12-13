@@ -66,7 +66,7 @@ struct Part {
     typeck: som_typeck::Base,
 }
 
-/// A library, by its name and folder: `wgpu`, `libs/wgpu`.
+/// A library, by its name and folder: `wgpu`, `packages/wgpu`.
 type Unit = (String, PathBuf);
 
 impl Library {

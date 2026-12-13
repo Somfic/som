@@ -79,8 +79,6 @@ pub struct MethodUse {
 #[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct Use {
     pub path: Path,
-    /// `use wgpu from "../libs/wgpu";`: where the library is, and where that's written.
-    pub from: Option<(String, Span)>,
     /// `use wgpu as gpu3d`: the name it's called by here, `gpu3d::Gpu`, in place of its own.
     pub alias: Option<Ident>,
     /// `pub use som::collections;`: whoever sees this module sees what it uses too, as if

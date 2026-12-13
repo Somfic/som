@@ -48,7 +48,7 @@ a unit's libraries):
   The url is `host/owner/repo`, then the folder in it if the repository holds several
   packages. `at` is a tag or branch, or a commit written whole (40 characters).
 - **A package's name** is the one its own `@package.som` gives, or else its folder's.
-- `use x from "path"` and the `libs/` lookup still work beside it.
+- It's the only way a package is found: a `use` of one `@package.som` doesn't name is "module not found". A package checked on its own (`som check packages/anim`) names itself as its users do (`use anim::dbpf`).
 
 ### `@package.lock`
 
@@ -75,7 +75,9 @@ github.com/Somfic/som-libs v1 0123456789abcdef0123456789abcdef01234567
 - Editing the program only adds lines: one left out of `@package.som` for a moment isn't
   forgotten, and comes back at the commit it was.
 
-Still to do: the target as an input (`@if WEB`); and moving `libs/` out to packages of their own.
+The repository's own are in `packages/`, each with a `@package.som`, used by `local(…)` from the examples; a package's C library stays in its own `libs/<c>`.
+
+Still to do: the target as an input (`@if WEB`); and moving `packages/` out to a repository of their own.
 
 ## Versions are computed, not chosen
 

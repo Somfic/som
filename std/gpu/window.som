@@ -1,5 +1,5 @@
-//! A window a GPU draws to, as one library that makes windows (`libs/sdl`) hands it to another that draws
-//! (`libs/wgpu`), so that neither needs the other: the window says what the system calls it and how big it is,
+//! A window a GPU draws to, as one library that makes windows (`packages/sdl`) hands it to another that draws
+//! (`packages/wgpu`), so that neither needs the other: the window says what the system calls it and how big it is,
 //! and the graphics library makes a surface on it.
 
 /// What kind of system window a `WindowHandle` is, and so which of its fields say what.

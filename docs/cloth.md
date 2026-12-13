@@ -2,7 +2,7 @@
 
 *Plan. Clothes on a character, as a setting with a technique for each cost, the way the real-time renderer's
 settings are (`graphics-settings.md`): each technique runs only when picked, and one that comes in more than one
-cost holds a `Quality`. The code is `libs/cloth`, which knows nothing of the renderer, of glTF or of the physics
+cost holds a `Quality`. The code is `packages/cloth`, which knows nothing of the renderer, of glTF or of the physics
 engine: a garment is plain arrays, and a body is the triangles it is pushed by.*
 
 ```som

@@ -1,0 +1,18 @@
+# The ecs bench's workloads on bevy_ecs, to compare with `som run packages/ecs/bench -O3`:
+# `cargo run --release` here.
+[package]
+name = "ecs-bench-bevy"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# Not part of the compiler's workspace.
+[workspace]
+
+[dependencies]
+bevy_ecs = "0.20"
+
+[profile.release]
+opt-level = 3
+codegen-units = 1
+lto = "thin"

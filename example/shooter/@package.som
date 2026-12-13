@@ -1,0 +1,4 @@
+Package {
+    name: "shooter"
+    uses: [local("../../packages/sdl"), local("../../packages/wgpu")]
+}

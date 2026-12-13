@@ -1,0 +1,92 @@
+// `som test packages/rndr` runs these, with the rest of the engine's.
+
+@test
+fn the_froxel_slices_grow_from_the_eye_to_where_the_air_ends() {
+    let near: f32 = 0.1
+    let far: f32 = 100.0
+    assert(near_enough(slice_start(0, 64, near, far), near), "the first starts at {slice_start(0, 64, near, far)}")
+    assert(near_enough(slice_start(64, 64, near, far), far), "the last ends at {slice_start(64, 64, near, far)}")
+    let first = slice_start(1, 64, near, far) - slice_start(0, 64, near, far)
+    let last = slice_start(64, 64, near, far) - slice_start(63, 64, near, far)
+    assert(last > first * 100.0, "the first is {first} long and the last {last}")
+}
+
+fn near_enough(a: f32, b: f32) -> bool = (a - b).abs() < 0.001 * b.max(1.0);
+
+@test
+fn a_higher_quality_grid_is_finer_in_every_way() {
+    let (lw, lh, ld) = froxel_grid(realtime::Quality::Low)
+    let (mw, mh, md) = froxel_grid(realtime::Quality::Medium)
+    let (hw, hh, hd) = froxel_grid(realtime::Quality::High)
+    assert(lw < mw && mw < hw && lh < mh && mh < hh && ld < md && md < hd, "the grids are {lw}x{lh}x{ld}, {mw}x{mh}x{md} and {hw}x{hh}x{hd}")
+}
+
+@test
+fn a_lamps_halo_is_brightest_through_the_lamp_and_the_same_either_side() {
+    let fog = scene::Fog::haze(0.5, vec3(-10.0, 0.0, -10.0), vec3(10.0, 10.0, 10.0))
+    let lamp = scene::Light::point(vec3(0.0, 3.0, -5.0), linear(1.0, 1.0, 1.0), 1.0, 0.0)
+    let eye = vec3(0.0, 3.0, 0.0)
+    let through = lamp_halo(&fog, lamp, eye, vec3(0.0, 0.0, -1.0), 8.0, 0.0)
+    let angle: f32 = 0.05
+    let left = lamp_halo(&fog, lamp, eye, vec3(-angle.sin(), 0.0, -angle.cos()), 8.0, 0.0)
+    let right = lamp_halo(&fog, lamp, eye, vec3(angle.sin(), 0.0, -angle.cos()), 8.0, 0.0)
+    assert(through.g > left.g && through.g > right.g, "through the lamp it's {through.g}, either side {left.g} and {right.g}")
+    assert((left.g - right.g).abs() < 0.001 * left.g, "the sides are {left.g} and {right.g}")
+    let short = lamp_halo(&fog, lamp, eye, vec3(0.0, 0.0, -1.0), 2.0, 0.0)
+    assert(short.g < through.g * 0.5, "a ray that stops short of the lamp has {short.g} of {through.g}")
+}
+
+@test
+fn a_froxel_looks_where_the_picture_it_is_read_at_is() {
+    // A picture much wider than the grid is: every froxel is still that share of it across and down.
+    let camera = gpu::Camera::looking(vec3(1.0, 2.0, 3.0), vec3(1.0, 2.0, -5.0))
+    let across: f32 = 1000.0
+    let down: f32 = 400.0
+    for i in 0..6 {
+        let x = [0, 159, 0, 159, 80, 13][i]
+        let y = [0, 0, 89, 89, 45, 70][i]
+        let dir = froxel_direction(camera, x as f32, y as f32, 160, 90, across, down)
+        let at = camera.project(camera.eye + dir, across, down)
+        let want_x = (x as f32 + 0.5) / 160.0 * across
+        let want_y = (y as f32 + 0.5) / 90.0 * down
+        assert((at.x - want_x).abs() < 0.01 && (at.y - want_y).abs() < 0.01, "froxel {x}, {y} is at {at.x}, {at.y} and not {want_x}, {want_y}")
+    }
+}
+
+@test
+fn a_slice_is_found_from_how_far_it_is_and_the_other_way_round() {
+    let near: f32 = 0.1
+    let far: f32 = 100.0
+    for k in 0..65 {
+        let back = slice_at(slice_start(k, 64, near, far), 64, near, far)
+        assert((back - k as f32).abs() < 0.001, "slice {k} is found as {back}")
+    }
+    assert(slice_at(0.0, 64, near, far) == 0.0, "the eye is at {slice_at(0.0, 64, near, far)}")
+}
+
+@test
+fn a_column_behind_something_near_isnt_air_up_to_a_pixel_beyond_it() {
+    assert(column_is_open(10.0, 10.0) && column_is_open(100.0, 10.0), "a column that goes as far, or farther, is open")
+    assert(column_is_open(9.5, 10.0), "a little short is as far as the froxels can tell")
+    assert(!column_is_open(3.0, 10.0), "a column that ends at 3 is not open to a pixel at 10")
+}
+
+@test
+fn the_places_picked_along_a_ray_for_a_lamp_stay_on_it_and_crowd_round_the_lamp() {
+    let fog = scene::Fog::haze(0.5, vec3(-10.0, 0.0, -10.0), vec3(10.0, 10.0, 10.0))
+    let lamp = scene::Light::point(vec3(0.5, 3.0, -5.0), linear(1.0, 1.0, 1.0), 1.0, 0.0)
+    let eye = vec3(0.0, 3.0, 0.0)
+    let dir = vec3(0.0, 0.0, -1.0)
+    let mut last: f32 = -1.0
+    let mut near_the_lamp = 0
+    for i in 0..100 {
+        let u = (i as f32 + 0.5) / 100.0
+        let at = halo_sample(&fog, lamp, eye, dir, 8.0, 0.1, u)
+        let along = -at.z
+        assert(along >= 0.0 && along <= 7.9 + 0.0001, "{along} is off the ray")
+        assert(along >= last, "{along} comes after {last}")
+        last = along
+        if (along - 5.0).abs() < 1.5 { near_the_lamp += 1 }
+    }
+    assert(near_the_lamp > 50, "only {near_the_lamp} of 100 are within a metre and a half of the lamp")
+}

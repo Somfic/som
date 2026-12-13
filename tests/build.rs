@@ -1,4 +1,4 @@
-//! Generates one `#[test]` per case in `tests/corpus`, and one per library in `libs` and per
+//! Generates one `#[test]` per case in `tests/corpus`, and one per package in `packages` and per
 //! example in `example`, which only have to check.
 //!
 //! A case is either a single `.som` file, or a directory containing `main.som`
@@ -12,10 +12,10 @@ use std::fmt::Write;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// The libraries and examples known not to check, and why: each test is ignored until it's fixed.
+/// The packages and examples known not to check, and why: each test is ignored until it's fixed.
 const FAILING: &[(&str, &str)] = &[
     (
-        "libs/wgpu",
+        "packages/wgpu",
         "checked as the root, `webgpu.h`'s `WGPU_*_INIT` macros aren't found as `X::INIT` (TODO.md)",
     ),
     (
@@ -72,10 +72,10 @@ fn main() {
     }
 
     // The repository's own libraries and examples, each checked as a whole: one test per
-    // folder with som in it, `repo::libs::wgpu`, `repo::examples::sponza`.
+    // folder with som in it, `repo::packages::wgpu`, `repo::examples::sponza`.
     let repo = corpus.parent().unwrap().parent().unwrap();
     writeln!(out, "mod repo {{").unwrap();
-    for (module, folder) in [("libs", "libs"), ("examples", "example")] {
+    for (module, folder) in [("packages", "packages"), ("examples", "example")] {
         let folder = repo.join(folder);
         println!("cargo:rerun-if-changed={}", folder.display());
         writeln!(out, "mod {module} {{").unwrap();

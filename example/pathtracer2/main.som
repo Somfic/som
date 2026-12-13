@@ -1,7 +1,7 @@
 use som::gpu
 use som::gpu::ray
-use sdl from "../../libs/sdl"
-use wgpu from "../../libs/wgpu"
+use sdl
+use wgpu
 
 // `example/pathtracer` again, its scene made of triangles: each wall, the light and the balls
 // are meshes in a `ray::Scene`, one ball mesh placed three times, and every ray is traced

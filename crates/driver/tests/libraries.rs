@@ -172,9 +172,11 @@ fn static_libraries_are_read_too() {
 }
 
 /// What a `.som` library folder `demo` holds: its file, `demo/demo.som`.
-fn som_library(dir: &Path, source: &str) {
+/// The package `demo`, in `dir/demo`, which the program in `dir` uses.
+fn som_package(dir: &Path, source: &str) {
     std::fs::create_dir_all(dir.join("demo")).unwrap();
     std::fs::write(dir.join("demo/demo.som"), source).unwrap();
+    std::fs::write(dir.join("@package.som"), "Package {\n    name: \"program\"\n    uses: [local(\"demo\")]\n}\n").unwrap();
 }
 
 /// Runs the program at `main`, and gives its exit code.
@@ -185,15 +187,15 @@ fn run_program(dir: &Path, main: &Path) -> Option<i32> {
 }
 
 #[test]
-fn a_library_and_an_extern_library_may_have_the_same_name() {
-    // `use demo from "demo"` and `use extern "demo"` in one file: two names in one list, once.
+fn a_package_and_an_extern_library_may_have_the_same_name() {
+    // `use demo` and `use extern "demo"` in one file: two names in one list, once.
     let dir = tempfile::tempdir().unwrap();
     shared_library(dir.path(), "demo");
-    som_library(dir.path(), "pub fn one() -> i32 = 1;\n");
+    som_package(dir.path(), "pub fn one() -> i32 = 1;\n");
     let main = dir.path().join("main.som");
     std::fs::write(
         &main,
-        "use demo from \"demo\";\n\
+        "use demo;\n\
          use extern \"demo\" { fn demo_add(a: i32, b: i32) -> i32; }\n\
          fn main() -> i32 { demo::one() + demo_add(40, 2) }\n",
     )
@@ -202,18 +204,18 @@ fn a_library_and_an_extern_library_may_have_the_same_name() {
 }
 
 #[test]
-fn a_library_may_use_an_extern_library_named_like_itself() {
-    // It was "module `demo` uses itself": the extern's name found the library's own module.
+fn a_package_may_use_an_extern_library_named_like_itself() {
+    // It was "module `demo` uses itself": the extern's name found the package's own module.
     let dir = tempfile::tempdir().unwrap();
     shared_library(dir.path(), "demo");
-    som_library(
+    som_package(
         dir.path(),
         "use extern \"demo\" { fn demo_add(a: i32, b: i32) -> i32; }\npub fn add() -> i32 = demo_add(40, 2);\n",
     );
     let main = dir.path().join("main.som");
     std::fs::write(
         &main,
-        "use demo from \"demo\";\nfn main() -> i32 { demo::add() }\n",
+        "use demo;\nfn main() -> i32 { demo::add() }\n",
     )
     .unwrap();
     assert_eq!(run_program(dir.path(), &main), Some(42));

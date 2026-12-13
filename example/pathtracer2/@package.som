@@ -1,0 +1,4 @@
+Package {
+    name: "pathtracer2"
+    uses: [local("../../packages/sdl"), local("../../packages/wgpu")]
+}

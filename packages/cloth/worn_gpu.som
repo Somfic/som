@@ -1,0 +1,186 @@
+// A garment worn, on the GPU (`docs/cloth.md`, 3d): its cloth tied to where the skin carries it, stepped, and drawn there, each by kernels running what `Worn` runs on the CPU, so nothing comes back to the CPU but for checking.
+
+use som::gpu
+use wgpu
+
+/// A worn garment on the GPU: its cloth (`GpuCloth`), what ties each of the cloth's vertices to the skin (its garment vertex where it rests, the joints that hold it, and which way the cloth faces there), what each drawn
+/// vertex hangs from and lies over, and where each is drawn and which way it faces (`drawn`, `drawn_normals`), worked out there for the renderer to draw from (`MovingMesh::follow`).
+pub struct GpuWorn {
+    mod cloth: GpuCloth,
+    material: Material,
+    vertices: usize,
+    dual: bool,
+    backstop: f32?,
+    palette: gpu::Buffer<Mat4>,
+    tie_rest: gpu::Buffer<Vec3>,
+    tie_joints: gpu::Buffer<[u32; 4]>,
+    tie_weights: gpu::Buffer<Vec4>,
+    rest_facing: gpu::Buffer<Vec3>,
+    facing_now: gpu::Buffer<Vec3>,
+    /// The cloth's facing at each of its vertices where it is now.
+    normals: gpu::Buffer<Vec3>,
+    hung: gpu::Buffer<Hang>,
+    under_rest: gpu::Buffer<Vec3>,
+    under_facing_rest: gpu::Buffer<Vec3>,
+    under_joints: gpu::Buffer<[u32; 4]>,
+    under_weights: gpu::Buffer<Vec4>,
+    under_indices: gpu::Buffer<u32>,
+    under_at: gpu::Buffer<Vec3>,
+    under_facing: gpu::Buffer<Vec3>,
+    over: gpu::Buffer<Over?>,
+    pub drawn: gpu::Buffer<Vec3>,
+    pub drawn_normals: gpu::Buffer<Vec3>,
+}
+
+/// Another naming the same buffer.
+fn again<T>(b: &gpu::Buffer<T>) -> gpu::Buffer<T> = gpu::Buffer { id: b.id, len: b.len };
+
+impl GpuWorn {
+    /// `worn`, of `garment`, on `gpu`, where it is now, `palette` being how many joints its skeleton has.
+    pub fn new(gpu: &mut wgpu::Gpu, worn: &Worn, garment: &Garment, palette: &List<Mat4>) -> GpuWorn {
+        let mut tie_rest: List<Vec3> = List::with_capacity(worn.kept.len)
+        let mut tie_joints: List<[u32; 4]> = List::with_capacity(worn.kept.len)
+        let mut tie_weights: List<Vec4> = List::with_capacity(worn.kept.len)
+        for k in &worn.kept {
+            tie_rest.push(*(garment.positions.get(k) else break))
+            tie_joints.push(*(garment.joints.get(k) else break))
+            tie_weights.push(*(garment.weights.get(k) else break))
+        }
+        let count = garment.positions.len
+        GpuWorn {
+            cloth: GpuCloth::new(gpu, &worn.cloth),
+            material: worn.cloth.material,
+            vertices: worn.cloth.positions.len,
+            dual: worn.dual,
+            backstop: worn.backstop,
+            palette: gpu.upload(palette.as_slice()),
+            tie_rest: gpu.upload(tie_rest.as_slice()),
+            tie_joints: gpu.upload(tie_joints.as_slice()),
+            tie_weights: gpu.upload(tie_weights.as_slice()),
+            rest_facing: gpu.upload(worn.rest_facing.as_slice()),
+            facing_now: gpu.upload(worn.facing_now.as_slice()),
+            normals: gpu.buffer(worn.cloth.positions.len),
+            hung: gpu.upload(worn.hung.as_slice()),
+            under_rest: gpu.upload(worn.under.positions.as_slice()),
+            under_facing_rest: gpu.upload(worn.under.normals.as_slice()),
+            under_joints: gpu.upload(worn.under.joints.as_slice()),
+            under_weights: gpu.upload(worn.under.weights.as_slice()),
+            under_indices: gpu.upload(worn.under.indices.as_slice()),
+            under_at: gpu.buffer(worn.under.positions.len),
+            under_facing: gpu.buffer(worn.under.positions.len),
+            over: gpu.upload(worn.over.as_slice()),
+            drawn: gpu.buffer(count),
+            drawn_normals: gpu.buffer(count),
+        }
+    }
+
+    /// Each of the cloth's vertices tied to where `palette` carries its garment vertex, facing as the cloth there does at rest, carried the same: as `Worn::tie`, a pin staying one, with no backstop.
+    fn tie(&mut self, gpu: &mut wgpu::Gpu, palette: &List<Mat4>) {
+        gpu.write(&mut self.palette, palette.as_slice())
+        let matrices = again(&self.palette)
+        let joints = again(&self.tie_joints)
+        let weights = again(&self.tie_weights)
+        let rest = again(&self.tie_rest)
+        let rest_facing = again(&self.rest_facing)
+        let dual = self.dual
+        gpu.fill(&mut self.facing_now, (i: usize) => {
+            let n = rest_facing.clamped(i)
+            let turned = (skin_from(&matrices, joints.clamped(i), weights.clamped(i), dual) * vec4(n, 0.0)).xyz
+            if turned.length > 0.0 { return turned.normalized }
+            n
+        })
+        // How far each target moves, then where it is: the first reads where it was.
+        let anchors = again(&self.cloth.sheets.anchors)
+        gpu.update(&mut self.cloth.sheets.anchor_moved, (i: usize, moved: Vec3) => {
+            let a = anchors.clamped(i) else return moved
+            let target = (skin_from(&matrices, joints.clamped(i), weights.clamped(i), dual) * vec4(rest.clamped(i), 1.0)).xyz
+            moved + (target - a.target)
+        })
+        let facing = again(&self.facing_now)
+        // An optional can't be a uniform: whether it has one, and how far.
+        let backed = if self.backstop { true } else { false }
+        let back = if self.backstop { self.backstop } else { 0.0 }
+        gpu.update(&mut self.cloth.sheets.anchors, (i: usize, held: Anchor?) => {
+            let a = held else return held
+            let target = (skin_from(&matrices, joints.clamped(i), weights.clamped(i), dual) * vec4(rest.clamped(i), 1.0)).xyz
+            Anchor { target, slack: a.slack, stiffness: a.stiffness, limit: a.limit, normal: facing.clamped(i), backstop: if a.limit > 0.0 && backed { back } else { none }, radius: a.radius }
+        })
+    }
+
+    /// The cloth `dt` seconds on, tied to where `palette` carries the garment now, lying on `shapes` and `surfaces` (moved to where they are: `GpuSurface::move_to`): as `Worn::step`, on the GPU.
+    pub fn step(&mut self, gpu: &mut wgpu::Gpu, palette: &List<Mat4>, surfaces: &List<GpuSurface>, shapes: &List<Collider>, dt: f32, gravity: Vec3, iterations: usize) {
+        self.tie(gpu, palette)
+        self.cloth.advance(gpu, self.material, self.vertices, surfaces, shapes, dt, gravity, iterations)
+    }
+
+    /// Where each of the garment's vertices is drawn and which way it faces, into `drawn` and `drawn_normals`, the skin under it where `palette` carries it now: as `Worn::drawn`, on the GPU.
+    pub fn draw(&mut self, gpu: &mut wgpu::Gpu, palette: &List<Mat4>) {
+        gpu.write(&mut self.palette, palette.as_slice())
+        let sheet = self.cloth.sheets.alias()
+        let facing_now = again(&self.facing_now)
+        gpu.fill(&mut self.normals, (i: usize) => cloth_normal_at(&sheet, i as u32, facing_now.clamped(i)))
+        // The skin under it, carried.
+        let matrices = again(&self.palette)
+        let joints = again(&self.under_joints)
+        let weights = again(&self.under_weights)
+        let rest = again(&self.under_rest)
+        let rest_facing = again(&self.under_facing_rest)
+        let dual = self.dual
+        gpu.fill(&mut self.under_at, (i: usize) => (skin_from(&matrices, joints.clamped(i), weights.clamped(i), dual) * vec4(rest.clamped(i), 1.0)).xyz)
+        gpu.fill(&mut self.under_facing, (i: usize) => {
+            let n = rest_facing.clamped(i)
+            let turned = (skin_from(&matrices, joints.clamped(i), weights.clamped(i), dual) * vec4(n, 0.0)).xyz
+            if turned.length > 0.0 { return turned.normalized }
+            n
+        })
+        let hung = again(&self.hung)
+        let normals = again(&self.normals)
+        let positions = again(&self.cloth.sheets.positions)
+        let triangles = again(&self.cloth.sheets.triangles)
+        gpu.fill(&mut self.drawn_normals, (i: usize) => {
+            let h = hung.clamped(i)
+            let tri = triangles.clamped(h.triangle as usize)
+            let (_, n) = hung_at([positions.clamped(tri.a as usize), positions.clamped(tri.b as usize), positions.clamped(tri.c as usize)], [normals.clamped(tri.a as usize), normals.clamped(tri.b as usize), normals.clamped(tri.c as usize)], h)
+            n
+        })
+        let over = again(&self.over)
+        let under_at = again(&self.under_at)
+        let under_facing = again(&self.under_facing)
+        let under_indices = again(&self.under_indices)
+        gpu.fill(&mut self.drawn, (i: usize) => {
+            let h = hung.clamped(i)
+            let tri = triangles.clamped(h.triangle as usize)
+            let (x, _) = hung_at([positions.clamped(tri.a as usize), positions.clamped(tri.b as usize), positions.clamped(tri.c as usize)], [normals.clamped(tri.a as usize), normals.clamped(tri.b as usize), normals.clamped(tri.c as usize)], h)
+            let lies = over.clamped(i) else return x
+            let t = lies.triangle as usize
+            let a = under_indices.clamped(3 * t) as usize
+            let b = under_indices.clamped(3 * t + 1) as usize
+            let c = under_indices.clamped(3 * t + 2) as usize
+            outside_of(x, lies, [under_at.clamped(a), under_at.clamped(b), under_at.clamped(c)], [under_facing.clamped(a), under_facing.clamped(b), under_facing.clamped(c)])
+        })
+    }
+
+    /// Where its cloth is and how it moves, from `worn`'s: after it has been put somewhere on the CPU (`Worn::place`), its ties and tethers too.
+    pub fn load(&mut self, gpu: &mut wgpu::Gpu, worn: &Worn) {
+        self.cloth.load(gpu, &worn.cloth)
+        gpu.write(&mut self.cloth.sheets.anchors, worn.cloth.anchors.as_slice())
+        gpu.write(&mut self.cloth.sheets.anchor_moved, worn.cloth.anchor_moved.as_slice())
+        gpu.write(&mut self.cloth.sheets.tethers, worn.cloth.tethers.as_slice())
+        gpu.write(&mut self.facing_now, worn.facing_now.as_slice())
+    }
+
+    /// Where its cloth is and how it moves, and what it is tied to, read back into `worn`: to go on on the CPU, or to look into it there (the cloth drawn, its contacts). It waits for the GPU.
+    pub fn read_back(&self, gpu: &mut wgpu::Gpu, worn: &mut Worn) {
+        gpu.read(&self.cloth.sheets.positions, worn.cloth.positions.as_slice_mut())
+        gpu.read(&self.cloth.velocities, worn.cloth.velocities.as_slice_mut())
+        gpu.read(&self.cloth.last_velocities, worn.cloth.last_velocities.as_slice_mut())
+        gpu.read(&self.cloth.sheets.anchors, worn.cloth.anchors.as_slice_mut())
+        gpu.read(&self.facing_now, worn.facing_now.as_slice_mut())
+    }
+
+    /// Where each drawn vertex is and which way it faces, read back into `positions` and `normals`: to check them against the CPU's.
+    mod fn read(&self, gpu: &mut wgpu::Gpu, positions: &mut [Vec3], normals: &mut [Vec3]) {
+        gpu.read(&self.drawn, positions)
+        gpu.read(&self.drawn_normals, normals)
+    }
+}

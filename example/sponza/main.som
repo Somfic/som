@@ -11,9 +11,9 @@ use tria
 // first.
 //
 // [ and ] change the scene. The number keys pick what the picture shows: 1 the real-time renderer
-// (`libs/rndr/realtime`: a shadow map of the sun, then every pixel lit as it is drawn, by the sun and by the
+// (`packages/rndr/realtime`: a shadow map of the sun, then every pixel lit as it is drawn, by the sun and by the
 // lights a glTF has), 2 the scene path traced, and the rest the maps of what the G-buffer holds
-// (`libs/rndr/debug`: colours, normals, depth, parts, triangles, roughness, metal, occlusion, what's
+// (`packages/rndr/debug`: colours, normals, depth, parts, triangles, roughness, metal, occlusion, what's
 // emitted; the panel lists them all). The path tracer's bounces go more or fewer with the up and down arrows, N denoising it or not, and T smoothing it
 // over frames (`post::antialiased`) while the camera moves. Tab gives the mouse to the camera (Escape takes it back),
 // which W, A, S and D then fly (Space up, Shift down, Control faster). P saves what's on the

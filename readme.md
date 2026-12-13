@@ -138,8 +138,8 @@ Shaders are written in som and compiled to WGSL while compiling. A closure can b
 what it captures becomes its uniforms.
 
 ```som live
-use sdl from "../../libs/sdl"
-use wgpu from "../../libs/wgpu"
+use sdl
+use wgpu
 
 let mut window = sdl::Window::open("waves", 800, 450)
 let mut gpu = Gpu::open(&window)

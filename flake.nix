@@ -73,7 +73,7 @@
             fi
           '';
 
-          # libs/wgpu includes `webgpu.h` bare, as Homebrew installs it; Nix keeps it in include/webgpu.
+          # packages/wgpu includes `webgpu.h` bare, as Homebrew installs it; Nix keeps it in include/webgpu.
           CPATH = "${wgpu-native.dev}/include/webgpu";
           # wgpu loads Vulkan at runtime rather than linking it.
           LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath [ pkgs.vulkan-loader ];

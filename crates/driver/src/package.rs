@@ -180,6 +180,11 @@ pub(crate) fn dependencies(folder: &Path, root: &Path, options: &Options) -> Res
     }
 }
 
+/// The name the `@package.som` in `folder` gives its package, if it has one that says.
+pub(crate) fn name(folder: &Path, options: &Options) -> Option<String> {
+    cached(&package_file(folder)?, options).ok().map(|package| package.name)
+}
+
 /// [`package`], worked out once for each file's text and system: the loader asks again for
 /// each library it declares, and loads a program more than once.
 fn cached(file: &Path, options: &Options) -> Result<Package, Vec<Error>> {

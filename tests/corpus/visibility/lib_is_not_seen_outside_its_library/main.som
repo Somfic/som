@@ -1,6 +1,6 @@
 // expect: error NotVisible
 
 /// `shelf` passes `inner` on, but `inner::four` is `lib`: a program that uses the library doesn't see it.
-use shelf from "./libs/shelf"
+use shelf
 
 fn main() -> i32 = shelf::inner::four()

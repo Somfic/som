@@ -1,0 +1,161 @@
+// `som test packages/rndr` runs these, with the rest of the engine's.
+
+fn near(a: f32, b: f32) -> bool = (a - b).abs() < 0.0001
+
+@test
+fn an_open_slice_has_all_its_arc() {
+    // The normal towards the eye, nothing in the way either side: all of it.
+    let arc = slice_arc(0.0, 1.0, -1.0, -1.0)
+    assert(near(arc, 1.0), "open: {arc}")
+    // Something at 90 degrees either side hides nothing of a cosine weighted half circle.
+    let flat = slice_arc(0.0, 1.0, 0.0, 0.0)
+    assert(near(flat, 1.0), "horizon at the sides: {flat}")
+}
+
+@test
+fn a_slice_closed_in_by_a_wall_each_side_has_less_arc() {
+    // Horizons at 45 degrees each side of the way to the eye: half of what a cosine weights.
+    let half = slice_arc(0.0, 1.0, 0.70710678, 0.70710678)
+    assert(near(half, 0.5), "walls at 45 degrees: {half}")
+    // Shut in at the eye's own way: nothing.
+    let shut = slice_arc(0.0, 1.0, 1.0, 1.0)
+    assert(near(shut, 0.0), "shut: {shut}")
+}
+
+@test
+fn a_slice_with_a_wall_on_one_side_has_the_rest() {
+    let one_sided = slice_arc(0.0, 1.0, -1.0, 0.70710678)
+    let open = slice_arc(0.0, 1.0, -1.0, -1.0)
+    let both = slice_arc(0.0, 1.0, 0.70710678, 0.70710678)
+    assert(one_sided < open && one_sided > both, "one wall: {one_sided}, between {both} and {open}")
+}
+
+@test
+fn the_probe_grid_has_a_probe_at_each_place_it_names() {
+    let grid = realtime::Grid::around(vec3(-5.0, 0.0, -2.0), vec3(25.0, 12.0, 14.0))
+    assert(grid.count() > 0 && grid.count() <= realtime::MOST_PROBES, "{grid.count()} probes")
+    for x in 0..grid.across {
+        for y in 0..grid.up {
+            for z in 0..grid.deep {
+                let i = grid.index(x, y, z)
+                let at = grid.position(i)
+                let want = grid.low + vec3(x as f32, y as f32, z as f32) * grid.spacing
+                assert(near(at.x, want.x) && near(at.y, want.y) && near(at.z, want.z), "probe {x} {y} {z} is at {at.x} {at.y} {at.z}")
+            }
+        }
+    }
+}
+
+@test
+fn the_probe_grid_reaches_the_far_corner_of_the_box() {
+    let low = vec3(0.0, 0.0, 0.0)
+    let high = vec3(30.0, 12.0, 18.0)
+    let grid = realtime::Grid::around(low, high)
+    let last = grid.position(grid.index(grid.across - 1, grid.up - 1, grid.deep - 1))
+    assert(last.x >= high.x && last.y >= high.y && last.z >= high.z, "the grid ends at {last.x} {last.y} {last.z}")
+}
+
+@test
+fn a_big_model_has_probes_spaced_wider_to_stay_within_the_most() {
+    let grid = realtime::Grid::around(vec3(0.0, 0.0, 0.0), vec3(200.0, 200.0, 200.0))
+    assert(grid.count() <= realtime::MOST_PROBES, "{grid.count()} probes")
+}
+
+@test
+fn a_direction_comes_back_from_the_square_it_is_mapped_to() {
+    for d in [vec3(0.0, 0.0, 1.0), vec3(0.0, 0.0, -1.0), vec3(1.0, 0.0, 0.0), vec3(-0.3, 0.8, -0.5), vec3(0.6, -0.2, -0.9), vec3(-0.7, -0.7, 0.1)] {
+        let n = d.normalized
+        let uv = oct_encode(n)
+        assert(uv.x.abs() <= 1.0001 && uv.y.abs() <= 1.0001, "{n.x} {n.y} {n.z} is at {uv.x} {uv.y}")
+        let back = oct_decode(uv.x, uv.y)
+        assert(near(back.x, n.x) && near(back.y, n.y) && near(back.z, n.z), "{n.x} {n.y} {n.z} comes back as {back.x} {back.y} {back.z}")
+    }
+}
+
+@test
+fn a_step_off_a_probes_picture_lands_on_it() {
+    for x in -2..TILE + 2 {
+        for y in -2..TILE + 2 {
+            let t = tile_texel(x, y)
+            assert(t.x >= 0 && t.x < realtime::TILE && t.y >= 0 && t.y < realtime::TILE, "{x} {y} lands at {t.x} {t.y}")
+        }
+    }
+}
+
+@test
+fn a_probes_rays_are_unit_and_cover_the_sphere_evenly() {
+    let mut sum = vec3(0.0, 0.0, 0.0)
+    let mut above = 0
+    for k in 0..PROBE_RAYS {
+        let d = probe_ray(7, k, 3)
+        assert((d.length - 1.0).abs() < 0.001, "ray {k} is {d.length} long")
+        sum = sum + d
+        if d.y > 0.0 { above += 1 }
+    }
+    // Spread evenly, they balance: their sum is small beside their number.
+    assert(sum.length < realtime::PROBE_RAYS as f32 * 0.1, "they sum to {sum.length}")
+    assert(above > 20 && above < 44, "{above} of {realtime::PROBE_RAYS} go up")
+}
+
+@test
+fn a_probes_rays_turn_another_way_each_frame() {
+    let a = probe_ray(7, 5, 3)
+    let b = probe_ray(7, 5, 4)
+    assert((a - b).length > 0.01, "ray 5 goes the same way on two frames")
+}
+
+@test
+fn the_probe_that_a_row_of_rays_is_of_follows_the_stride() {
+    assert(looked_at(0, 4, 2) == 2 && looked_at(3, 4, 2) == 14 && looked_at(5, 1, 0) == 5, "{looked_at(3, 4, 2)}")
+}
+
+@test
+fn a_screen_probes_rays_are_unit_and_over_the_hemisphere_it_faces() {
+    let n = vec3(0.3, 0.8, -0.5).normalized
+    let mut mean: f32 = 0.0
+    for b in 0..SCREEN_RAYS {
+        for a in 0..SCREEN_RAYS {
+            let d = screen_direction(n, a, b, 0.5, 0.5, SCREEN_RAYS)
+            assert((d.length - 1.0).abs() < 0.001, "ray {a} {b} is {d.length} long")
+            assert(d.dot(n) >= -0.001, "ray {a} {b} goes {d.dot(n)} along the normal")
+            mean += d.dot(n)
+        }
+    }
+    // A cosine weighted set of directions is 2/3 of the way along the normal on average.
+    mean = mean / (SCREEN_RAYS * SCREEN_RAYS) as f32
+    assert((mean - 0.6667).abs() < 0.05, "they average {mean} along the normal")
+}
+
+@test
+fn a_turned_screen_probe_still_faces_the_same_way() {
+    let n = vec3(0.0, 1.0, 0.0)
+    for k in 0..16 {
+        let d = screen_direction(n, 3, 4, (k % 4) as f32 / 4.0 + 0.1, (k / 4) as f32 / 4.0 + 0.1, SCREEN_RAYS)
+        assert(d.y >= -0.001, "turned {k}: {d.y}")
+    }
+}
+
+@test
+fn tiles_cover_every_pixel() {
+    assert(tiles_for(1, SCREEN_TILE) == 1 && tiles_for(SCREEN_TILE, SCREEN_TILE) == 1 && tiles_for(SCREEN_TILE + 1, SCREEN_TILE) == 2 && tiles_for(1280, SCREEN_TILE) * SCREEN_TILE >= 1280, "{tiles_for(1280, SCREEN_TILE)}")
+}
+
+@test
+fn a_smooth_surface_is_traced_for_and_a_rough_dull_one_is_not() {
+    let dim = linear(0.04, 0.04, 0.04)
+    let bright = linear(0.9, 0.8, 0.6)
+    let smooth = pbr::Ambient { matte: dim, shine: dim, roughness: 0.1, coat: 0.0, coat_roughness: 0.0 }
+    let rough_dull = pbr::Ambient { matte: dim, shine: dim, roughness: 0.9, coat: 0.0, coat_roughness: 0.0 }
+    let rough_metal = pbr::Ambient { matte: dim, shine: bright, roughness: 0.9, coat: 0.0, coat_roughness: 0.0 }
+    assert(reflects(smooth), "a smooth dull surface isn't traced for")
+    assert(!reflects(rough_dull), "a rough dull one is")
+    assert(reflects(rough_metal), "a rough bright one isn't")
+}
+
+@test
+fn a_higher_quality_screen_reflection_takes_more_steps() {
+    let low = picture_steps(realtime::Quality::Low)
+    let medium = picture_steps(realtime::Quality::Medium)
+    let high = picture_steps(realtime::Quality::High)
+    assert(low > 0 && low < medium && medium < high, "the steps are {low}, {medium} and {high}")
+}

@@ -58,7 +58,7 @@ host picks per GPU once tracing shaders are compiled more than one way (the hard
 
 ## Hardware ray queries (2026-12-05)
 
-On a GPU with ray queries, `libs/wgpu` builds a BLAS for each mesh and a TLAS of what's
+On a GPU with ray queries, `packages/wgpu` builds a BLAS for each mesh and a TLAS of what's
 placed, and draws each shader's copy compiled for such a GPU: `Traced::trace` and `blocked`
 ask the acceleration structure (`rayQueryInitialize`) instead of walking the trees. wgpu-native
 29 exports none of this, so it comes from the fork the flake builds (`Somfic/wgpu-native`,
@@ -296,7 +296,7 @@ textures directly instead of packing them.
 The G-buffer gained `albedo`: each of Sponza's 25 materials is drawn with its `map_Kd` picture
 (24 of them, PNGs decoded by SDL3), its `Kd` and its `map_d` mask (`gpu::discard()`, for the
 leaves and chains), one draw each into the same image, packed once when a kernel reads it.
-`libs/rndr/gbuffer` does this for `example/sponza`, whose key 6 path traces (this was `sponza_paths`): each
+`packages/rndr/gbuffer` does this for `example/sponza`, whose key 6 path traces (this was `sponza_paths`): each
 path starts from the G-buffer's surface, jittered by a Halton offset per frame, and keeps each part's
 average colour (a buffer, `Model::colours`) for the bounces after. At 1263×1293 (1.64M
 pixels, not comparable with the 1280×720 rows above):

@@ -1,0 +1,743 @@
+//! A path tracer drawing a `scene::Model`: its triangles rasterised into a G-buffer (`packages/rndr/gbuffer`), and
+//! from what each pixel sees, paths followed through the model's own triangles by a ray tracer: at each
+//! surface the sun's light and one lamp's straight (a shadow ray each) and the way the path goes on by the surface's
+//! material (`packages/rndr/pbr`). The paths of many frames are summed and, where the camera stays, kept, so the
+//! picture gets cleaner the longer it's looked at; the light, with the surfaces' colours taken out, is
+//! made less noisy by sharing it between pixels of one surface (a denoiser), the colours put back, the
+//! edges smoothed, and the picture exposed.
+//!
+//! A frame is a `pipeline` of stages of passes over a `Frame`, which holds what they share and what's asked of
+//! them (the bounces, whether to denoise), and which the application changes between frames:
+//!
+//! ```
+//! use rndr::scene
+//! use rndr::reallife
+//! let model = scene::Model::load(&mut gpu, "sponza.obj")?
+//! let camera = gpu::Camera::looking(eye, at)
+//! let mut frame = reallife::Frame::new(&mut gpu, model, camera, sun, 0.02)
+//! let mut passes = reallife::Frame::passes(&mut gpu)
+//! while window.frame() {
+//!     gpu.frame(&window)
+//!     frame.seconds = window.frame_time()
+//!     passes.run(&mut gpu, &mut frame)
+//!     gpu.present()
+//! }
+//! ```
+//!
+use som::mem
+use som::gpu
+use som::gpu::ray
+use wgpu
+use rndr::scene
+use rndr::gbuffer
+use rndr::pbr
+use rndr::post
+use rndr::pipeline
+use rndr::tracing
+use rndr::resolution
+
+/// How many surfaces a path lights, the first the G-buffer's, to begin with: the up and down
+/// arrows change it, from 1 to `MOST_BOUNCES`.
+pub @const BOUNCES: i32 = 4
+
+pub @const MOST_BOUNCES: i32 = 12
+
+/// How many paths' worth of light a pixel keeps from the frame before when the camera has moved:
+/// the light there is the same, but what's seen is moved, and the further back it's taken from the
+/// more of it is for somewhere else. And when it hasn't: as many as it can.
+pub @const HISTORY_MOVING: f32 = 32.0
+
+pub @const HISTORY_STILL: f32 = 100000.0
+
+/// How much of this frame's picture there is in what the antialiasing makes of it while the camera
+/// moves, the rest being the frame before's.
+pub @const BLEND: f32 = 0.25
+
+/// Everything a frame's passes share: what's asked of it, the scene they draw, and the images
+/// between them.
+pub struct Frame {
+    /// How many bounces a path has.
+    pub bounces: i32,
+    /// How long the frame before took, in seconds.
+    pub seconds: f32,
+    /// How many of the window's pixels the pictures are made at: all of them, or fewer (and less work), stretched to the window.
+    pub render_scale: resolution::RenderScale,
+    /// The scene shown: where the camera is, where the sun, how far off a surface a ray starts,
+    /// and every scene that's loaded, `at` being the shown one's place among them.
+    pub camera: gpu::Camera,
+    pub sun: Vec3,
+    pub bias: f32,
+    /// The sky: what a ray that leaves the scene finds, and the sun's light (`scene::SkyMaker::sky`). Set before the passes run.
+    pub sky: scene::Sky,
+    /// Whether any part of the scene shown is cut out by a mask: if none is, a ray never has to be asked
+    /// whether it goes through a gap.
+    pub cutouts: bool,
+    pub models: List<scene::Model>,
+    pub uploads: List<Uploaded>,
+    pub at: usize,
+    /// How many frames' paths `sums` holds, and how far this frame's picture is moved: paths look
+    /// through somewhere else in each pixel each frame, so the edges come out smooth.
+    pub accumulated: u32,
+    pub jitter: Vec2,
+    /// What each pixel sees, the light worked out from it (the picture, which exposure and display
+    /// work from), and the paths' sums, and their irradiance made less noisy, if `denoise` (the
+    /// `N` key) asks.
+    pub surfaces: gpu::Image<gbuffer::Surface>,
+    pub picture: gpu::Image<Vec4>,
+    pub sums: gpu::Image<Summed>,
+    /// What the frame before had of the first and the last: where its camera was, and whether this
+    /// frame's has moved since. Paths are kept through that, from where each surface was.
+    pub last_surfaces: gpu::Image<gbuffer::Surface>,
+    /// What each pixel sees from its middle, for the denoiser to go by: `surfaces` is seen from
+    /// somewhere else in each pixel each frame, so a pixel at an edge is one surface and then
+    /// the other, and the light the denoiser took from round it would change with it.
+    pub guide: gpu::Image<gbuffer::Surface>,
+    pub history: gpu::Image<Summed>,
+    pub last_camera: gpu::Camera,
+    pub moved: bool,
+    pub denoise: bool,
+    pub denoised: gpu::Image<Vec4>,
+    /// The paths' light worked out (`raw`), which `picture` is, or is made from, with the
+    /// antialiasing (`smoothed` being where that's worked out to), and whether it's asked for
+    /// (the `T` key).
+    pub raw: gpu::Image<Vec4>,
+    pub smoothed: gpu::Image<Vec4>,
+    pub antialias: bool,
+    pub exposure: post::Exposure,
+    /// The film curve the light is shown through: AgX to begin with.
+    pub tonemap: post::Tonemap,
+    /// What draws the models into the G-buffer.
+    pub rasteriser: gbuffer::Rasteriser,
+}
+
+/// Whether this frame's picture is smoothed with the one before: the camera has moved, it's asked
+/// for, and there is a frame before (paths that have just started have none).
+fn smoothing(frame: &Frame) -> bool = frame.antialias && frame.moved && frame.accumulated > 1;
+
+/// Sizes the images to the window (to its pixels), starts the paths
+/// again where something has changed them, and picks where in each pixel the picture looks.
+struct Prepare {}
+
+impl pipeline::Pass<Frame> for Prepare {
+    fn name(&self) -> string = string::from("prepare")
+    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
+        // As many pixels of the window's as the resolution says, as the real-time renderer's are, whatever it last made its pictures at.
+        gpu.render_scale = frame.render_scale.share() * gpu.scale
+        // When a new size loses the sums, the paths start again.
+        // This frame's pictures are the ones from two frames before, drawn over; what was
+        // drawn is what `Reproject` takes from.
+        mem::swap(&mut frame.surfaces, &mut frame.last_surfaces)
+        mem::swap(&mut frame.sums, &mut frame.history)
+        gpu.fit_points(&mut frame.guide)
+        gpu.fit_points(&mut frame.raw)
+        gpu.fit_points(&mut frame.smoothed)
+        let fitted = gpu.fit_points(&mut frame.surfaces)
+        let sized = gpu.fit_points(&mut frame.sums)
+        gpu.fit_points(&mut frame.picture)
+        if sized || fitted { frame.accumulated = 0 }
+        // A picture that is moving has nothing to smooth its edges over: the paths are carried on
+        // through the move, but a surface that is the one side one frame and the other the next
+        // only flickers. So it looks through the middle of each pixel.
+        frame.jitter = if frame.moved { vec2(0.0, 0.0) } else { vec2(Random::halton(frame.accumulated + 1, 2) - 0.5, Random::halton(frame.accumulated + 1, 3) - 0.5) }
+    }
+}
+
+/// Draws the scene into the G-buffer.
+struct Raster {}
+
+impl pipeline::Pass<Frame> for Raster {
+    fn name(&self) -> string = string::from("raster")
+    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
+        let model = frame.models.get_mut(frame.at) else return
+        frame.rasteriser.draw(gpu, model, &mut frame.surfaces, frame.camera, frame.jitter)
+        frame.rasteriser.draw(gpu, model, &mut frame.guide, frame.camera, vec2(0.0, 0.0))
+    }
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32? = gpu.draw_ms(&frame.surfaces)
+}
+
+/// Packs what's drawn into the G-buffer's items, for the kernels to read.
+struct Pack {}
+
+impl pipeline::Pass<Frame> for Pack {
+    fn name(&self) -> string = string::from("pack")
+    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
+        gpu.pack(&frame.surfaces)
+        gpu.pack(&frame.guide)
+    }
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32? = gpu.pack_ms(&frame.surfaces)
+}
+
+/// Starts each pixel's sum from what the frame before had for the same surface, so that the paths
+/// aren't lost when the camera moves; from nothing, where the paths start again.
+struct Reproject {
+    kernel: wgpu::Kernel<Summed>,
+}
+
+impl pipeline::Pass<Frame> for Reproject {
+    fn name(&self) -> string = string::from("reproject")
+    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
+        let surfaces = &frame.surfaces
+        let last = &frame.last_surfaces
+        let history = &frame.history
+        let from = frame.last_camera
+        let most = if frame.moved { HISTORY_MOVING } else { HISTORY_STILL }
+        let fresh = frame.accumulated == 0
+        let still = !frame.moved
+        self.kernel.fill(gpu, &mut frame.sums, (p) => {
+            if fresh { return Summed::zero() }
+            reprojected(&*history, &*last, from, surfaces.get(p), p, most, still)
+        })
+    }
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32? = self.kernel.time_ms(gpu)
+}
+
+/// Follows a path on from each pixel and adds what it brings to the pixel's sum.
+struct Trace {
+    kernel: wgpu::Kernel<Summed>,
+}
+
+impl pipeline::Pass<Frame> for Trace {
+    fn name(&self) -> string = string::from("trace")
+    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
+        let on = frame.uploads.get(frame.at) else return
+        let surfaces = &frame.surfaces
+        let camera = frame.camera
+        let sun = frame.sun
+        let bias = frame.bias
+        let bounces = frame.bounces
+        let accumulated = frame.accumulated
+        let cutouts = frame.cutouts
+        let sky = frame.sky
+        let across = frame.surfaces.width as f32
+        let down = frame.surfaces.height as f32
+        self.kernel.update(gpu, &mut frame.sums, (p, sum) => {
+            let mut rng = Random::new(p.x as u32, p.y as u32, accumulated)
+            let seen = surfaces.get(p)
+            let toward = camera.pixel_direction(p.x as f32, p.y as f32, across, down)
+            let paths = radiance(&on.traced, &on.materials, &on.lamps, &on.looks, camera.eye, toward, &sky, seen, sun, bias, bounces, cutouts, &mut rng)
+            sum.plus(paths.diffuse as Vec3, paths.shine as Vec3, seen.matte() as Vec3, seen.part == 0, MOST_LIGHT)
+        })
+        frame.accumulated += 1
+    }
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32? = self.kernel.time_ms(gpu)
+}
+
+/// Makes the paths' sums less noisy: light shared between pixels of one surface.
+struct Denoise {
+    denoiser: Denoiser,
+}
+
+impl pipeline::Pass<Frame> for Denoise {
+    fn name(&self) -> string = string::from("denoise")
+    fn runs(&self, frame: &Frame) -> bool = frame.denoise
+    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
+        self.denoiser.run(gpu, &frame.sums, &frame.guide, frame.camera, &mut frame.denoised)
+    }
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32? = self.denoiser.time_ms(gpu)
+}
+
+/// Turns the paths' sums into the picture's light: the irradiance (made less noisy, if it's
+/// asked) with the albedo it fell on given back.
+struct Compose {
+    kernel: wgpu::Kernel<Vec4>,
+}
+
+impl pipeline::Pass<Frame> for Compose {
+    fn name(&self) -> string = string::from("compose")
+    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
+        let sums = &frame.sums
+        let surfaces = &frame.surfaces
+        if frame.denoise {
+            let clean = &frame.denoised
+            self.kernel.fill(gpu, &mut frame.raw, (p) => glowing(relit(clean.get(p), sums.get(p)), surfaces.get(p)))
+        } else {
+            self.kernel.fill(gpu, &mut frame.raw, (p) => glowing(sum_lit(sums.get(p)), surfaces.get(p)))
+        }
+        // What is made is the picture, unless there is smoothing to do first: then it waits in
+        // `raw`, and `picture` still holds the frame before's, for `Antialias` to go by.
+        if !smoothing(frame) { mem::swap(&mut frame.picture, &mut frame.raw) }
+    }
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32? = self.kernel.time_ms(gpu)
+}
+
+/// `light`, a pixel's picture, with what the surface `g` there gives out of itself added.
+fn glowing(light: Vec4, g: gbuffer::Surface) -> Vec4 {
+    let glow = g.glow() as Vec3
+    vec4(light.x + glow.x, light.y + glow.y, light.z + glow.z, light.w)
+}
+
+/// Blends the picture with where its surfaces were in the one before, when the camera has moved:
+/// an edge that crawls from pixel to pixel, and what noise is left, then change by less from frame
+/// to frame. A still camera's paths are already summed over where in each pixel they looked, so
+/// it's left as it is.
+struct Antialias {
+    kernel: wgpu::Kernel<Vec4>,
+}
+
+impl pipeline::Pass<Frame> for Antialias {
+    fn name(&self) -> string = string::from("antialias")
+    fn runs(&self, frame: &Frame) -> bool = smoothing(frame)
+    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
+        let from = frame.last_camera
+        let camera = frame.camera
+        {
+            let raw = &frame.raw
+            let history = &frame.picture
+            let last = &frame.last_surfaces
+            let surfaces = &frame.surfaces
+            self.kernel.fill(gpu, &mut frame.smoothed, (p) => post::antialiased(&*raw, &*history, &*last, from, camera, surfaces.get(p), p, vec2(0.0, 0.0), BLEND))
+        }
+        mem::swap(&mut frame.picture, &mut frame.smoothed)
+    }
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32? = self.kernel.time_ms(gpu)
+}
+
+/// Measures how bright the light is and moves the exposure towards what suits it.
+struct Expose {}
+
+impl pipeline::Pass<Frame> for Expose {
+    fn name(&self) -> string = string::from("expose")
+    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
+        frame.exposure.adapt(gpu, &frame.picture, frame.seconds)
+    }
+}
+
+/// Hands over to the next frame what it goes by: where the camera was, and that nothing has moved
+/// since.
+struct Settle {}
+
+impl pipeline::Pass<Frame> for Settle {
+    fn name(&self) -> string = string::from("settle")
+    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
+        frame.last_camera = frame.camera
+        frame.moved = false
+    }
+}
+
+/// Shows the light: with the exposure and a film curve for the scene, as it is for the rest.
+struct Display {}
+
+impl pipeline::Pass<Frame> for Display {
+    fn name(&self) -> string = string::from("display")
+    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
+        let exposed = &frame.exposure
+        let picture = &frame.picture
+        let tonemap = frame.tonemap as u32
+        gpu.fullscreen((frag) => post::finish_at(picture.sample(frag.uv), &exposed.value, post::Tonemap::numbered(tonemap), frag.position.xy))
+    }
+}
+
+impl Frame {
+    /// A frame that shows `model`, seen from `camera`, lit from towards `sun`; a ray starts `bias` off
+    /// a surface, which is more for a model in centimetres than one in metres. Shows the scene lit
+    /// by the sun; `view` changes that.
+    pub fn new(gpu: &mut wgpu::Gpu, model: scene::Model, camera: gpu::Camera, sun: Vec3, bias: f32) -> Frame {
+        let uploaded = Uploaded::of(gpu, &model)
+        let cutouts = model.has_cutouts()
+        let mut frame = Frame {
+            bounces: BOUNCES,
+            seconds: 0.0,
+            render_scale: resolution::RenderScale::Full,
+            camera,
+            sun,
+            sky: mem::zeroed(),
+            bias,
+            cutouts,
+            models: List::empty(),
+            uploads: List::empty(),
+            at: 0,
+            accumulated: 0,
+            jitter: vec2(0.0, 0.0),
+            last_surfaces: gpu.image(1, 1),
+            guide: gpu.image(1, 1),
+            history: gpu.image(1, 1),
+            last_camera: camera,
+            raw: gpu.image(1, 1),
+            smoothed: gpu.image(1, 1),
+            antialias: true,
+            moved: false,
+            surfaces: gpu.image(1, 1),
+            picture: gpu.image(1, 1),
+            sums: gpu.image(1, 1),
+            denoise: true,
+            denoised: gpu.image(1, 1),
+            exposure: post::Exposure::new(gpu),
+            tonemap: post::Tonemap::Agx,
+            rasteriser: gbuffer::Rasteriser::new(),
+        }
+        frame.models.push(model)
+        frame.uploads.push(uploaded)
+        frame
+    }
+
+    /// Another model, kept beside the others: its place among them, which `at` picks it by.
+    pub fn add(&mut self, gpu: &mut wgpu::Gpu, model: scene::Model) -> usize {
+        let uploaded = Uploaded::of(gpu, &model)
+        self.models.push(model)
+        self.uploads.push(uploaded)
+        self.models.len - 1
+    }
+
+    /// The stages of a frame, in order, each with its passes. Which run depends on what the frame shows.
+    pub fn passes(gpu: &mut wgpu::Gpu) -> pipeline::Pipeline<Frame> {
+        let mut setup: pipeline::Stage<Frame> = pipeline::Stage::new("setup")
+        setup.add(Prepare {})
+        let mut surfaces: pipeline::Stage<Frame> = pipeline::Stage::new("G-buffer")
+        surfaces.add(Raster {})
+        surfaces.add(Pack {})
+        let mut paths: pipeline::Stage<Frame> = pipeline::Stage::new("paths")
+        paths.add(Reproject { kernel: wgpu::Kernel::empty() })
+        paths.add(Trace { kernel: wgpu::Kernel::empty() })
+        paths.add(Denoise { denoiser: Denoiser::new(gpu) })
+        let mut post: pipeline::Stage<Frame> = pipeline::Stage::new("post")
+        post.add(Compose { kernel: wgpu::Kernel::empty() })
+        post.add(Antialias { kernel: wgpu::Kernel::empty() })
+        post.add(Expose {})
+        let mut present: pipeline::Stage<Frame> = pipeline::Stage::new("present")
+        present.add(Display {})
+        present.add(Settle {})
+        let mut passes: pipeline::Pipeline<Frame> = pipeline::Pipeline::new()
+        passes.add(setup)
+        passes.add(surfaces)
+        passes.add(paths)
+        passes.add(post)
+        passes.add(present)
+        passes
+    }
+}
+
+// ---- The denoiser: light shared between the pixels of a surface, and kept from frame to frame.
+
+/// How bright light of these amounts looks: green most, blue least.
+fn brightness(light: Vec3) -> f32 = light.x * 0.2126 + light.y * 0.7152 + light.z * 0.0722;
+
+/// How many times the filter runs, each over a wider spread of pixels: steps of 1, 2, 4, 8 and
+/// 16, which together reach 31 pixels either way.
+pub @const FILTERS: usize = 5
+
+/// How much two surfaces' directions have to agree for light to be shared between them, as the
+/// power their normals' dot product is raised to: the higher, the sharper the corners.
+pub @const NORMAL_POWER: f32 = 64.0
+
+/// How far a pixel's surface may be from the plane of another's, for them to share light, as a
+/// fraction of how far it is from the camera: a floor's far end isn't a wall's near edge.
+pub @const PLANE_TOLERANCE: f32 = 0.01
+
+/// How many standard deviations of the noise two pixels' brightness may differ by before they
+/// share less.
+pub @const BRIGHTNESS_TOLERANCE: f32 = 4.0
+
+/// The least an albedo is taken to be when it's divided out: a black texel would otherwise
+/// multiply noise without end.
+pub @const LEAST_ALBEDO: f32 = 0.02
+
+/// How many standard deviations of the pixels round it a pixel may be brighter than they are,
+/// before it's taken for a firefly and made no brighter.
+pub @const FIREFLY: f32 = 6.0
+
+/// The noise a pixel is allowed is `1 + FEW_PATHS / paths` times what its paths say.
+pub @const FEW_PATHS: f32 = 64.0
+
+/// Fewer paths than this and how noisy a pixel is can't be told from its own paths: it's told
+/// from those of the pixels round it.
+pub @const ENOUGH_PATHS: f32 = 4.0
+
+/// What's summed for a pixel of a picture of paths, for `Denoiser` to work from. A path's light
+/// is the albedo of the surface it starts at times what falls on it (its irradiance), and the
+/// albedo is the surface's texture: so the irradiance is smooth where the texture isn't, and
+/// it's what's shared between pixels; the albedo goes back after. Both are summed over the same
+/// paths, with how much the irradiance varies from path to path, which says how noisy the sum
+/// is. Sum every pixel with `plus`, from `Summed::zero()` for the first path, and the sums' means
+/// are `irradiance` and `albedo`.
+pub struct Summed {
+    /// The irradiance's red, green and blue added up, and in the fourth how many paths.
+    pub light: Vec4,
+    /// The albedo's red, green and blue added up, and in the fourth the squares of the
+    /// irradiance's brightness added up.
+    pub detail: Vec4,
+    /// The shine's light, which isn't divided by an albedo and so isn't smoothed, added up: a
+    /// highlight is as bright as the light that falls on it, whatever colour its surface is.
+    pub shine: Vec4,
+}
+
+impl Copy for Summed {}
+
+impl Summed {
+    /// Nothing summed yet.
+    pub fn zero() -> Summed = Summed { light: vec4(0.0, 0.0, 0.0, 0.0), detail: vec4(0.0, 0.0, 0.0, 0.0), shine: vec4(0.0, 0.0, 0.0, 0.0) };
+
+    /// With one more path added: `light`, what came back along it by the matte, to a surface of
+    /// `albedo` (its matte part's), or to the sky, `sky`, which has none; and `shine`, what came
+    /// back along it by the shine, which is kept as it is, at most `16 * most` bright. A path's
+    /// irradiance is at most `most` bright: more is a
+    /// firefly, a rare path that finds a light and would take long to average out, which a denoiser
+    /// would spread; it's made no brighter, which is some bias for far less noise. About twice what
+    /// the brightest surface is lit by.
+    pub fn plus(&self, light: Vec3, shine: Vec3, albedo: Vec3, sky: bool, most: f32) -> Summed {
+        let kept = if sky { vec3(1.0, 1.0, 1.0) } else { albedo.max(LEAST_ALBEDO) }
+        let unbounded = light / kept
+        let over = brightness(unbounded)
+        let e = if over > most { unbounded * (most / over) } else { unbounded }
+        let b = brightness(e)
+        let shone = brightness(shine)
+        let s = if shone > most * 16.0 { shine * (most * 16.0 / shone) } else { shine }
+        Summed {
+            light: vec4(self.light.x + e.x, self.light.y + e.y, self.light.z + e.z, self.light.w + 1.0),
+            detail: vec4(self.detail.x + kept.x, self.detail.y + kept.y, self.detail.z + kept.z, self.detail.w + b * b),
+            shine: vec4(self.shine.x + s.x, self.shine.y + s.y, self.shine.z + s.z, 0.0),
+        }
+    }
+
+    /// How many paths are summed.
+    pub fn count(&self) -> f32 = .light.w;
+
+    /// The irradiance, averaged over the paths.
+    pub fn irradiance(&self) -> Vec3 = .light.xyz / .light.w.max(1.0);
+
+    /// The albedo, averaged over the paths.
+    pub fn albedo(&self) -> Vec3 = .detail.xyz / .light.w.max(1.0);
+
+    /// The shine's light, averaged over the paths.
+    pub fn shine(&self) -> Vec3 = .shine.xyz / .light.w.max(1.0);
+
+    /// How much the average irradiance's brightness would vary if paths were summed again: how
+    /// much it varies from path to path, over how many there are. 0 for fewer than 2.
+    pub fn variance(&self) -> f32 {
+        let n = .light.w
+        if n < 2.0 { return 0.0 }
+        let mean = brightness(.light.xyz) / n
+        (.detail.w / n - mean * mean).max(0.0) / n
+    }
+}
+
+/// The sums for the surface `here`, a pixel `p` of a picture the camera `from` took a frame before:
+/// what `history` holds where that surface was then, the four pixels nearest to the place shared
+/// out by how near, those among them that `last` (what each of those pixels saw) says are still the
+/// same surface, the same way round and in the same plane. Where none is, there are none: paths
+/// aren't lost when the camera moves, only where a surface comes out from behind another, or into
+/// the picture. At the edge of one, the pixels that are of the surface are the ones taken from, so
+/// that which of them the place falls on doesn't change from one frame to the next. No more than
+/// `most` paths' worth are kept, so what changes since (the light, which isn't right for long
+/// where the camera has moved) is taken in in a few frames. `last` and `history` are the pictures'
+/// size then: when that isn't this one's, there is nothing to take from.
+///
+/// With `still`, the camera hasn't moved, so a pixel is what it was: the pixel itself is taken,
+/// whole, without asking. Taking a mix of four, as a camera that has moved needs, would blur what
+/// was summed a little more each frame. And with the camera moved, the albedo isn't carried over, only
+/// the irradiance: the surface's own is as sharp as its texture, and a mix of four would not be.
+pub fn reprojected(history: &gpu::Image<Summed>, last: &gpu::Image<gbuffer::Surface>, from: gpu::Camera, here: gbuffer::Surface, p: Vec2i, most: f32, still: bool) -> Summed {
+    let mut light = vec4(0.0, 0.0, 0.0, 0.0)
+    let mut detail = vec4(0.0, 0.0, 0.0, 0.0)
+    let mut shine = vec4(0.0, 0.0, 0.0, 0.0)
+    let mut weight: f32 = 0.0
+    if still {
+        // Nothing has moved, so the pixel is what it was, and it only looks through somewhere else
+        // in it. At an edge that's a surface one frame and another the next, and the sum of both
+        // is the edge smoothed: asking whether it's the same would start it again each time.
+        let s = history.get(p)
+        light = s.light
+        detail = s.detail
+        shine = s.shine
+        weight = 1.0
+    } else if here.part == 0 {
+        // The sky is where it was, if it was the sky.
+        if last.get(p).part != 0 { return Summed::zero() }
+        let s = history.get(p)
+        light = s.light
+        detail = s.detail
+        shine = s.shine
+        weight = 1.0
+    } else {
+        // The pixels round where the surface was that are it still, each as much as the place is on it.
+        let there = gpu::Reprojection::find(last, from, &here)
+        for i in 0..4 {
+            let w = there.weights[i]
+            if w > 0.0 {
+                let s = history.get(there.pixels[i])
+                if s.light.w > 0.0 {
+                    light = light + s.light * w
+                    detail = detail + s.detail * w
+                    shine = shine + s.shine * w
+                    weight = weight + w
+                }
+            }
+        }
+    }
+    if !(weight > 0.001) { return Summed::zero() }
+    let n = light.w / weight
+    let kept = if n > most { most / n } else { 1.0 }
+    let scale = kept / weight
+    let carried = Summed { light: light * scale, detail: detail * scale, shine: shine * scale }
+    if still || here.part == 0 { return carried }
+    // The surface's own albedo, as many times as there are paths.
+    let a = (here.matte() as Vec3).max(LEAST_ALBEDO)
+    let n = carried.light.w
+    Summed { light: carried.light, detail: vec4(a.x * n, a.y * n, a.z * n, carried.detail.w), shine: carried.shine }
+}
+
+/// The light of pixel `s` as it is: the average irradiance times the average albedo, which is the
+/// average of the paths' light. Opaque, its fourth number 1.
+pub fn sum_lit(s: Summed) -> Vec4 {
+    let light = s.irradiance() * s.albedo() + s.shine()
+    vec4(light.x, light.y, light.z, 1.0)
+}
+
+/// The light of pixel `s` with its irradiance made `clean` (what `Denoiser` gives): the albedo it
+/// fell on given back. Opaque, its fourth number 1.
+pub fn relit(clean: Vec4, s: Summed) -> Vec4 {
+    let light = clean.xyz * s.albedo() + s.shine()
+    vec4(light.x, light.y, light.z, 1.0)
+}
+
+/// How much of a pixel `step` apart from the middle one is taken in, across a row or a column of
+/// five: a cubic spline's, 1 4 6 4 1 sixteenths.
+fn tap(offset: i32) -> f32 {
+    if offset == 0 { return 0.375 }
+    if offset == 1 || offset == -1 { return 0.25 }
+    0.0625
+}
+
+/// Pixel `p`'s irradiance, and in its fourth number how noisy the light round it is: how much its
+/// brightness would vary, averaged over the 25 pixels of 5 × 5, so that a pixel that happens to
+/// have had no bright path isn't taken for one that's sure of itself. From their paths where
+/// they have enough, else from how much the irradiance varies across them.
+fn prepared(light: &gpu::Image<Summed>, p: Vec2i) -> Vec4 {
+    let s = light.get(p)
+    let own_light = s.irradiance()
+    let mut variance: f32 = 0.0
+    let mut sum: f32 = 0.0
+    let mut squares: f32 = 0.0
+    for dy in -2..3 {
+        for dx in -2..3 {
+            let there = light.get(vec2i(p.x + dx, p.y + dy))
+            let b = brightness(there.irradiance())
+            variance = variance + there.variance()
+            sum = sum + b
+            squares = squares + b * b
+        }
+    }
+    // A pixel much brighter than those round it is a firefly: it's made no brighter than they
+    // allow, or the filter would copy it, at each step, into a lattice of dots.
+    let own = brightness(own_light)
+    let others = (sum - own) / 24.0
+    let spread = ((squares - own * own) / 24.0 - others * others).max(0.0).sqrt()
+    let limit = others + FIREFLY * spread + 0.05
+    let middle = if own > limit { own_light * (limit / own) } else { own_light }
+    // Too few paths and what they say of how noisy the light is can't be trusted: it may be
+    // dark only because none has found light yet, and a pixel that did would be taken for an
+    // edge, and the filter would take its neighbours' darkness, not its light. So the noise is
+    // allowed to be more, the fewer there are.
+    let few = 1.0 + FEW_PATHS / s.count().max(1.0)
+    if s.count() >= ENOUGH_PATHS {
+        return vec4(middle.x, middle.y, middle.z, variance / 25.0 * few * few)
+    }
+    let mean = sum / 25.0
+    vec4(middle.x, middle.y, middle.z, (squares / 25.0 - mean * mean).max(0.0) * few * few)
+}
+
+/// Pixel `p` with the pixels round it, `step` apart, in five rows of five, shared between them
+/// by how like it each is: the same way round, the same plane, as bright as the noise allows.
+/// Its fourth number, the variance, is shared the same way.
+fn filtered(light: &gpu::Image<Vec4>, guide: &gpu::Image<gbuffer::Surface>, camera: gpu::Camera, p: Vec2i, step: i32) -> Vec4 {
+    let middle = light.get(p)
+    let here = guide.get(p)
+    // The sky is as it is.
+    if here.part == 0 { return middle }
+    let normal = here.normal().normalized
+    let depth = (here.position - camera.eye).dot(camera.forward).abs()
+    let allowed = PLANE_TOLERANCE * depth + 0.0001
+    let own = brightness(middle.xyz)
+    let noise = BRIGHTNESS_TOLERANCE * middle.w.max(0.0).sqrt() + 0.0001
+    let mut total = vec3(0.0, 0.0, 0.0)
+    let mut variance: f32 = 0.0
+    let mut weights: f32 = 0.0
+    for dy in -2..3 {
+        for dx in -2..3 {
+            let q = vec2i(p.x + dx * step, p.y + dy * step)
+            let there = guide.get(q)
+            if there.part == 0 { continue }
+            let sample = light.get(q)
+            // One pixel that's NaN, which the comparison doesn't pass, would make every weight it
+            // touches NaN, and at each step, a square of black.
+            if !(there.part != 0 && brightness(sample.xyz) < 1000000000.0) { continue }
+            let facing = normal.dot(there.normal().normalized).max(0.0).pow(NORMAL_POWER)
+            let off_plane = normal.dot(there.position - here.position).abs()
+            let nearness = (-off_plane / allowed).exp()
+            let alike = (-(brightness(sample.xyz) - own).abs() / noise).exp()
+            let w = tap(dx) * tap(dy) * facing * nearness * alike
+            if !(w >= 0.0) { continue }
+            total = total + sample.xyz * w
+            variance = variance + sample.w * w * w
+            weights = weights + w
+        }
+    }
+    if weights < 0.0001 { return middle }
+    let mean = total / weights
+    vec4(mean.x, mean.y, mean.z, variance / (weights * weights))
+}
+
+/// Pixel `p` of `light`, irradiance with a variance, as irradiance alone: its fourth number 1.
+fn unvaried(light: &gpu::Image<Vec4>, p: Vec2i) -> Vec4 {
+    let e = light.get(p)
+    vec4(e.x, e.y, e.z, 1.0)
+}
+
+/// A denoiser for the irradiance of a path traced picture, which is noisy where few paths have
+/// been summed: an edge-aware blur, light shared between pixels of the same surface by how
+/// alike they are, over `FILTERS` runs of a wider filter each (the à-trous wavelet, from SVGF).
+/// The G-buffer says which pixels are of one surface, and the noise each sum says it has,
+/// which where light changes for real, as at a shadow's edge, is far less than the change, so
+/// those stay sharp. What it gives is irradiance: `relit` gives the albedo back.
+pub struct Denoiser {
+    /// The irradiance, worked back and forth between these two.
+    a: gpu::Image<Vec4>,
+    b: gpu::Image<Vec4>,
+    prepare: wgpu::Kernel<Vec4>,
+    filter: wgpu::Kernel<Vec4>,
+    finish: wgpu::Kernel<Vec4>,
+}
+
+impl Denoiser {
+    pub fn new(gpu: &mut wgpu::Gpu) -> Denoiser {
+        Denoiser {
+            a: gpu.image(1, 1),
+            b: gpu.image(1, 1),
+            prepare: wgpu::Kernel::empty(),
+            filter: wgpu::Kernel::empty(),
+            finish: wgpu::Kernel::empty(),
+        }
+    }
+
+    /// Denoises `light`, a picture's sums, as `camera` sees it, which `guide` is the G-buffer of,
+    /// into `output`: the irradiance of each pixel, its fourth number 1, made the size of `light`
+    /// if it isn't. The kernels it runs are the GPU's, in order, and nothing comes back.
+    pub fn run(&mut self, gpu: &mut wgpu::Gpu, light: &gpu::Image<Summed>, guide: &gpu::Image<gbuffer::Surface>, camera: gpu::Camera, output: &mut gpu::Image<Vec4>) {
+        if light.width != self.a.width || light.height != self.a.height {
+            gpu.resize(&mut self.a, light.width, light.height)
+            gpu.resize(&mut self.b, light.width, light.height)
+        }
+        if light.width != output.width || light.height != output.height {
+            gpu.resize(output, light.width, light.height)
+        }
+        self.prepare.fill(gpu, &mut self.a, (p) => prepared(&*light, p))
+        // Each run reads `a` and fills `b`, and then they swap: a step as wide again each time.
+        let mut step: i32 = 1
+        for _ in 0..FILTERS {
+            {
+                let from = &self.a
+                self.filter.fill(gpu, &mut self.b, (p) => filtered(&*from, &*guide, camera, p, step))
+            }
+            mem::swap(&mut self.a, &mut self.b)
+            step = step * 2
+        }
+        let done = &self.a
+        self.finish.fill(gpu, output, (p) => unvaried(&*done, p))
+    }
+
+    /// How long a run took on the GPU, in milliseconds, as far as the GPU has said: its three
+    /// kernels, the filter's one run counted for all `FILTERS` (each runs the same). A frame or
+    /// so behind, and 0 where the GPU can't say.
+    pub fn time_ms(&mut self, gpu: &mut wgpu::Gpu) -> f32 {
+        self.prepare.time_ms(gpu) + self.filter.time_ms(gpu) * FILTERS as f32 + self.finish.time_ms(gpu)
+    }
+}

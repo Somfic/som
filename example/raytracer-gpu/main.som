@@ -1,6 +1,6 @@
 use som::gpu
-use sdl from "../../libs/sdl"
-use wgpu from "../../libs/wgpu"
+use sdl
+use wgpu
 
 // A raytracer in a fragment shader: one ray for each pixel, bounced off mirrors in a loop.
 

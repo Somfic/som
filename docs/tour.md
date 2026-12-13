@@ -730,15 +730,16 @@ impl Rect {
 }
 ```
 
-A library is a module somewhere else, a folder of `.som` files, and the program says where it is. At the root of the program, in `main.som` or any file beside it:
+A package is a module somewhere else, a folder of `.som` files, and the program's `@package.som`, beside `main.som`, says where it is:
 
 ```som
-use wgpu from "../../libs/wgpu"
+Package {
+    name: "game"
+    uses: [local("../../packages/wgpu"), git("github.com/Somfic/som-libs/json", "v1")]
+}
 ```
 
-After that every file in the program, and the modules in its folders, say `use wgpu`. The name is the library's, whatever its folder is called: `use gpu from "../../libs/wgpu"` makes it `gpu::Gpu`. A library says where the ones it uses are the same way, in its own folder, and a name is one library in a program: two folders under one name, or one folder under two, are errors. The path is a folder, from the file that writes it; a git repository will be one too, later.
-
-Without `from`, a name that isn't a module of the program is looked for in a `libs` folder: `use wgpu` is `libs/wgpu`, the nearest up the directories from the file that says it.
+After that every file in the program, and the modules in its folders, say `use wgpu`. The name is the one the package's own `@package.som` gives, or else its folder's; `use wgpu as gpu` calls it `gpu` here. A package says what it uses the same way, in its own `@package.som`, and a name is one package in a program. A git package is fetched once, at the commit `@package.lock` says; `som package update` fetches it anew.
 
 Who sees a name is said in front of it, four ways:
 
@@ -908,7 +909,7 @@ fn doubles() {
 
 A C library can be used straight from its header. `use extern "raylib"` reads `raylib.h`, writes its declarations out as som, and links the library. `extern "c"` does the same for the C standard library, as `c::…` (used in the next chapter).
 
-A library of som that wraps one in C keeps the C in a `libs` folder of its own, looked for the same way as a library of som: `use extern "stb"` in `libs/image/image.som` is `libs/image/libs/stb`. Its header, `stb.h`, can be anywhere in that folder, its library is `libstb.a` in it or in its `build/`, and every directory in it with a header is where the header's own `#include`s are found. A `link` file in it (and `link.linux`, `link.macos`, `link.windows` or `link.web` for one system) names what else the program is linked with, `-lstdc++` for a library of C++, a word or more a line, `#` for a comment. Nothing needs setting in the environment, and a library that isn't built yet says how to build it. Without one, the header and library are looked for beside the program, in the system's directories, and in `CPATH` and `LIBRARY_PATH`. A header named otherwise than its library is said with `from`: `use extern "SDL3" from "SDL3/SDL.h"`.
+A library of som that wraps one in C keeps the C in a `libs` folder of its own, looked for the same way as a library of som: `use extern "stb"` in `packages/image/image.som` is `packages/image/libs/stb`. Its header, `stb.h`, can be anywhere in that folder, its library is `libstb.a` in it or in its `build/`, and every directory in it with a header is where the header's own `#include`s are found. A `link` file in it (and `link.linux`, `link.macos`, `link.windows` or `link.web` for one system) names what else the program is linked with, `-lstdc++` for a library of C++, a word or more a line, `#` for a comment. Nothing needs setting in the environment, and a library that isn't built yet says how to build it. Without one, the header and library are looked for beside the program, in the system's directories, and in `CPATH` and `LIBRARY_PATH`. A header named otherwise than its library is said with `from`: `use extern "SDL3" from "SDL3/SDL.h"`.
 
 A som function is given to C as a callback by its name, where the header says what it takes (`fn(*, *) -> i32`), or as `compare as *`. One that returns `()` is called as C's `void` function; a pointer to a function typedef in the header, `Callback *`, is that function type too. A C handle, an `extern struct`, is a pointer, so `as` converts it to `*` and to another handle as C's cast does: `sphere as Shape`. A header named with its folder, `from "jolt/jolt.h"`, brings in the `#define`s and enums of every header it includes from that folder.
 
@@ -946,8 +947,8 @@ close_window()
 Shaders are written in som. A `@fragment` function, or a closure given where a shader is expected, is compiled to WGSL while compiling, along with everything it calls, and runs through WebGPU with the `wgpu` library that comes with som. `som build --emit wgsl` writes the WGSL out. `@vertex` shaders, meshes and compute kernels are in [shaders.md](shaders.md).
 
 ```som live
-use sdl from "../../libs/sdl"
-use wgpu from "../../libs/wgpu"
+use sdl
+use wgpu
 
 /// Uniforms: what the program hands a shader each frame.
 struct Waves { pub time: f32 }

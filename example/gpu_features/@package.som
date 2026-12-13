@@ -1,0 +1,4 @@
+Package {
+    name: "gpu_features"
+    uses: [local("../../packages/wgpu")]
+}

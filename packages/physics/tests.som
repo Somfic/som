@@ -1,0 +1,249 @@
+// `som test packages/physics` runs these: the fake backend, and what is written against `World` calling
+// it, the way `packages/character` will call a real one.
+
+/// Whether `a` and `b` are within a millimetre.
+fn near(a: f32, b: f32) -> bool = (a - b).abs() < 0.001
+
+/// How high the ground is under `at`, for any backend: a ray straight down from it.
+fn ground_below<W: World>(world: &W, at: Vec3) -> f32? {
+    let hit = world.ray(Ray::new(at, vec3(0.0, -1.0, 0.0), 100.0)) else return none
+    hit.point.y
+}
+
+/// How far a sphere of `radius` held at `at` falls before it lands, for any backend.
+fn drop_height<W: World>(world: &W, at: Vec3, radius: f32) -> f32? {
+    let hit = world.sweep(Shape::Sphere(radius), Transform::at(at), vec3(0.0, -100.0, 0.0)) else return none
+    hit.fraction * 100.0
+}
+
+/// A ragdoll of two bones, one above the other, as a skeleton would give.
+fn two_bones() -> RagdollDesc {
+    let mut bones: List<BoneDesc> = List::empty()
+    bones.push(BoneDesc {
+        name: string::from("pelvis"),
+        parent: none,
+        shape: Shape::Capsule { radius: 0.1, half_height: 0.1 },
+        offset: Transform::identity(),
+        mass: 10.0,
+        joint: Joint::Fixed,
+    })
+    bones.push(BoneDesc {
+        name: string::from("thigh"),
+        parent: 0,
+        shape: Shape::Capsule { radius: 0.08, half_height: 0.2 },
+        offset: Transform::at(vec3(0.0, -0.2, 0.0)),
+        mass: 6.0,
+        joint: Joint::Hinge { axis: vec3(1.0, 0.0, 0.0), min: 0.0, max: 2.0 },
+    })
+    RagdollDesc { bones, hulls: List::empty(), carried: List::empty(), secondary: List::empty() }
+}
+
+fn pose_at(height: f32) -> List<Transform> {
+    let mut pose: List<Transform> = List::empty()
+    pose.push(Transform::at(vec3(0.0, height, 0.0)))
+    pose.push(Transform::at(vec3(0.0, height - 0.4, 0.0)))
+    pose
+}
+
+/// The ragdoll `desc` made in `pose`, or none where they have different numbers of bones.
+fn made<W: World>(world: &mut W, desc: &RagdollDesc, pose: &[Transform]) -> RagdollId? {
+    if pose.len != desc.bones.len { return none }
+    world.add_ragdoll(desc, pose)
+}
+
+/// The thigh turned `angle` radians about x at its joint, driven at `strength` (the root's, which has no joint, too), if there is one for each.
+fn pulled<W: World>(world: &mut W, id: RagdollId, angle: f32, strength: &[f32]) {
+    let mut turns: List<Quat> = List::empty()
+    turns.push(Quat::identity())
+    turns.push(Quat::from_axis_angle(vec3(1.0, 0.0, 0.0), angle))
+    let all = turns.as_slice()
+    if all.len != strength.len { return }
+    world.drive(id, all, strength)
+}
+
+/// How far the thigh of `id` is turned from the pelvis, in radians.
+fn thigh_turn<W: World>(world: &W, id: RagdollId) -> f32 {
+    let mut read = pose_at(0.0)
+    world.read_pose(id, read.as_slice_mut())
+    let pelvis = read.get(0) else return -1.0
+    let thigh = read.get(1) else return -1.0
+    let between = pelvis.rotation.inverse * thigh.rotation
+    2.0 * between.w.abs().min(1.0).acos()
+}
+
+/// Where the ragdoll `id` has bone `bone`, as high up as it is; -1000 if it has no such bone.
+fn height_of<W: World>(world: &W, id: RagdollId, bone: usize) -> f32 {
+    let mut read = pose_at(0.0)
+    world.read_pose(id, read.as_slice_mut())
+    let t = read.get(bone) else return -1000.0
+    t.position.y
+}
+
+@test
+fn a_ray_finds_the_floor() {
+    let world = FakeWorld::flat(0.5)
+    let hit = world.ray(Ray::new(vec3(1.0, 2.5, 3.0), vec3(0.0, -1.0, 0.0), 10.0)) else {
+        assert(false, "the ray should have met the floor")
+        return
+    }
+    assert(near(hit.distance, 2.0), "distance {hit.distance}")
+    assert(near(hit.point.x, 1.0) && near(hit.point.y, 0.5) && near(hit.point.z, 3.0), "point")
+    assert(near(hit.normal.y, 1.0), "the floor faces up")
+}
+
+@test
+fn a_ray_that_cant_reach_the_floor_meets_nothing() {
+    let world = FakeWorld::flat(0.0)
+    assert(world.ray(Ray::new(vec3(0.0, 2.0, 0.0), vec3(0.0, 1.0, 0.0), 10.0)) == none, "away from it")
+    assert(world.ray(Ray::new(vec3(0.0, 2.0, 0.0), vec3(1.0, 0.0, 0.0), 10.0)) == none, "along it")
+    assert(world.ray(Ray::new(vec3(0.0, 20.0, 0.0), vec3(0.0, -1.0, 0.0), 10.0)) == none, "too short")
+    assert(world.ray(Ray::new(vec3(0.0, -2.0, 0.0), vec3(0.0, -1.0, 0.0), 10.0)) == none, "from under it")
+}
+
+@test
+fn a_ray_counts_its_length_in_lengths_of_its_direction() {
+    let world = FakeWorld::flat(0.0)
+    let hit = world.ray(Ray::new(vec3(0.0, 4.0, 0.0), vec3(0.0, -2.0, 0.0), 2.0)) else {
+        assert(false, "two lengths of 2 is 4: it reaches")
+        return
+    }
+    assert(near(hit.distance, 2.0), "distance {hit.distance}")
+}
+
+@test
+fn generic_code_runs_on_any_world() {
+    let world = FakeWorld::flat(1.5)
+    let ground = ground_below(&world, vec3(4.0, 3.0, 4.0)) else {
+        assert(false, "there is ground")
+        return
+    }
+    assert(near(ground, 1.5), "ground {ground}")
+}
+
+@test
+fn a_sphere_falls_until_it_rests_on_the_floor() {
+    let world = FakeWorld::flat(0.0)
+    let fell = drop_height(&world, vec3(0.0, 3.0, 0.0), 0.5) else {
+        assert(false, "it should land")
+        return
+    }
+    assert(near(fell, 2.5), "fell {fell}")
+}
+
+@test
+fn a_sweep_that_stops_short_meets_nothing() {
+    let world = FakeWorld::flat(0.0)
+    let hit = world.sweep(Shape::Sphere(0.5), Transform::at(vec3(0.0, 3.0, 0.0)), vec3(0.0, -1.0, 0.0))
+    assert(hit == none, "1 down from 2.5 up isn't enough")
+    let up = world.sweep(Shape::Sphere(0.5), Transform::at(vec3(0.0, 3.0, 0.0)), vec3(0.0, 1.0, 0.0))
+    assert(up == none, "away from the floor")
+}
+
+@test
+fn a_sweep_of_something_touching_already_is_at_0() {
+    let world = FakeWorld::flat(0.0)
+    let hit = world.sweep(Shape::Sphere(0.5), Transform::at(vec3(0.0, 0.25, 0.0)), vec3(0.0, -1.0, 0.0)) else {
+        assert(false, "it's in the floor")
+        return
+    }
+    assert(hit.fraction == 0.0, "fraction {hit.fraction}")
+}
+
+@test
+fn a_shapes_turn_changes_how_far_it_falls() {
+    let world = FakeWorld::flat(0.0)
+    let motion = vec3(0.0, -10.0, 0.0)
+    let capsule = Shape::Capsule { radius: 0.25, half_height: 0.75 }
+    let upright = world.sweep(capsule, Transform::at(vec3(0.0, 5.0, 0.0)), motion) else return
+    // Lying on its side it rests on its radius alone, so it falls further.
+    let lying_turn = Quat::from_axis_angle(vec3(0.0, 0.0, 1.0), 1.5707964)
+    let lying = world.sweep(capsule, Transform::new(vec3(0.0, 5.0, 0.0), lying_turn), motion) else return
+    assert(near(upright.fraction * 10.0, 4.0), "upright fell {upright.fraction * 10.0}")
+    assert(near(lying.fraction * 10.0, 4.75), "lying fell {lying.fraction * 10.0}")
+
+    let cube = Shape::Cuboid(vec3(1.0, 0.5, 1.0))
+    let flat = world.sweep(cube, Transform::at(vec3(0.0, 5.0, 0.0)), motion) else return
+    assert(near(flat.fraction * 10.0, 4.5), "flat fell {flat.fraction * 10.0}")
+}
+
+@test
+fn step_counts_time() {
+    let mut world = FakeWorld::flat(0.0)
+    for _ in 0..3 { world.step(0.5) }
+    assert(world.steps == 3, "steps {world.steps}")
+    assert(near(world.time, 1.5), "time {world.time}")
+}
+
+@test
+fn a_ragdoll_reads_back_the_pose_it_was_made_in() {
+    let mut world = FakeWorld::flat(0.0)
+    let desc = two_bones()
+    let pose = pose_at(1.0)
+    let id = made(&mut world, &desc, pose.as_slice()) else return
+    assert(near(height_of(&world, id, 0), 1.0), "pelvis {height_of(&world, id, 0)}")
+    assert(near(height_of(&world, id, 1), 0.6), "thigh {height_of(&world, id, 1)}")
+}
+
+@test
+fn a_pose_with_a_transform_short_makes_no_ragdoll() {
+    let mut world = FakeWorld::flat(0.0)
+    let desc = two_bones()
+    let mut pose = pose_at(1.0)
+    pose.pop()
+    assert(made(&mut world, &desc, pose.as_slice()) == none, "one bone short")
+}
+
+@test
+fn a_driven_ragdoll_moves_by_its_strength() {
+    let mut world = FakeWorld::flat(0.0)
+    let desc = two_bones()
+    let id = made(&mut world, &desc, pose_at(1.0).as_slice()) else return
+    let mut half: List<f32> = List::empty()
+    half.push(1.0)
+    half.push(0.5)
+    pulled(&mut world, id, 1.0, half.as_slice())
+    world.step(1.0 / 60.0)
+    assert(near(thigh_turn(&world, id), 0.5), "half way: {thigh_turn(&world, id)}")
+    assert(near(height_of(&world, id, 0), 1.0), "the root has no joint to be driven by: {height_of(&world, id, 0)}")
+    let mut full: List<f32> = List::empty()
+    full.push(1.0)
+    full.push(1.0)
+    pulled(&mut world, id, 1.0, full.as_slice())
+    world.step(1.0 / 60.0)
+    assert(near(thigh_turn(&world, id), 1.0), "full strength gets there: {thigh_turn(&world, id)}")
+    // Hung from the pelvis where it was made, 0.4 below it, turned about its own joint.
+    assert(near(height_of(&world, id, 1), 0.6), "{height_of(&world, id, 1)}")
+}
+
+@test
+fn a_limp_ragdoll_stays_put() {
+    let mut world = FakeWorld::flat(0.0)
+    let desc = two_bones()
+    let id = made(&mut world, &desc, pose_at(1.0).as_slice()) else return
+    let mut limp: List<f32> = List::empty()
+    limp.push(0.0)
+    limp.push(0.0)
+    pulled(&mut world, id, 1.0, limp.as_slice())
+    world.step(0.1)
+    assert(near(height_of(&world, id, 0), 1.0), "{height_of(&world, id, 0)}")
+    assert(near(thigh_turn(&world, id), 0.0), "{thigh_turn(&world, id)}")
+}
+
+@test
+fn ragdolls_are_told_apart_by_their_id() {
+    let mut world = FakeWorld::flat(0.0)
+    let desc = two_bones()
+    let a = made(&mut world, &desc, pose_at(1.0).as_slice()) else return
+    let b = made(&mut world, &desc, pose_at(3.0).as_slice()) else return
+    assert(a.index != b.index, "ids")
+    assert(near(height_of(&world, a, 0), 1.0), "first {height_of(&world, a, 0)}")
+    assert(near(height_of(&world, b, 0), 3.0), "second {height_of(&world, b, 0)}")
+}
+
+@test
+fn the_fake_world_keeps_the_gravity_it_is_given() {
+    let mut world = FakeWorld::flat(0.0)
+    assert(near(world.gravity.y, -9.81), "down to start with")
+    world.set_gravity(vec3(0.0, 0.0, 0.0))
+    assert(world.gravity.length < 0.0001, "none in zero gravity")
+}

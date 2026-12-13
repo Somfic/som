@@ -1,0 +1,4 @@
+Package {
+    name: "raytracer-gpu"
+    uses: [local("../../packages/sdl"), local("../../packages/wgpu")]
+}

@@ -1,8 +1,8 @@
 # Procedural locomotion: gait, foot placement, and the ragdoll over them (2026-12-12)
 
 What walks a figure in tria today, what is wrong with it, what the research says, and the steps to make it better.
-The pieces are `libs/tria/gait.som` (`Gait`), `libs/tria/feet.som` (`FootPlacement`), `libs/tria/physical.som`
-(`Physical`: a ragdoll over the base pose) and `libs/tria/player.som` (`Player`, which says how fast it goes).
+The pieces are `packages/tria/gait.som` (`Gait`), `packages/tria/feet.som` (`FootPlacement`), `packages/tria/physical.som`
+(`Physical`: a ragdoll over the base pose) and `packages/tria/player.som` (`Player`, which says how fast it goes).
 
 ## What there is
 
@@ -150,11 +150,11 @@ what "one foot per step" on stairs asks for.
 ## The three layers (refactored 2026-12-12, after Valve's talk)
 
 ```
-Footsteps     (libs/tria/footsteps.som)  where each foot stands and will stand, and when: footprints in the world, chosen from the ground
+Footsteps     (packages/tria/footsteps.som)  where each foot stands and will stand, and when: footprints in the world, chosen from the ground
     v
-Gait          (libs/tria/gait.som)       how the body moves for them: the swing arc, the pelvis, the balance, the arms; ik for the legs
+Gait          (packages/tria/gait.som)       how the body moves for them: the swing arc, the pelvis, the balance, the arms; ik for the legs
     v
-FootPlacement (libs/tria/feet.som)       the legs' layer: the ground under each foot, the pelvis dropped to reach it, the sole to the slope;
+FootPlacement (packages/tria/feet.som)       the legs' layer: the ground under each foot, the pelvis dropped to reach it, the sole to the slope;
                                          also for a clip, which has no footsteps of its own (`Leg::expect` is 0)
 ```
 

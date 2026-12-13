@@ -1,0 +1,571 @@
+// `som test packages/rndr` runs these, with the rest of the engine's.
+
+fn near(a: f32, b: f32, within: f32) -> bool = (a - b).abs() < within
+
+fn white() -> Color<Linear> = linear(1.0, 1.0, 1.0)
+
+@test
+fn a_surface_gets_nothing_from_behind_it() {
+    let brdf = Brdf::new(Params::plain(white(), 0.0, 0.5))
+    let n = vec3(0.0, 1.0, 0.0)
+    let lit = brdf.lit_by(n, vec3(0.0, 1.0, 0.0), vec3(0.0, -1.0, 0.0)).total()
+    assert(lit.r == 0.0 && lit.g == 0.0 && lit.b == 0.0, "light from below")
+    let seen = brdf.lit_by(n, vec3(0.0, -1.0, 0.0), vec3(0.0, 1.0, 0.0)).total()
+    assert(seen.r == 0.0, "an eye behind it")
+}
+
+@test
+fn a_rough_dielectric_is_about_its_colour_head_on() {
+    let brdf = Brdf::new(Params::plain(linear(0.8, 0.4, 0.2), 0.0, 1.0))
+    let up = vec3(0.0, 1.0, 0.0)
+    let lit = brdf.lit_by(up, up, up).total()
+    // A matte surface keeps its colour times the cosine: the shine adds a little, and a little of
+    // the colour is the shine's instead.
+    assert(near(lit.r, 0.8, 0.08) && near(lit.g, 0.4, 0.06) && near(lit.b, 0.2, 0.05), "red {lit.r} green {lit.g} blue {lit.b}")
+}
+
+@test
+fn a_mirror_sends_a_path_the_way_a_mirror_does() {
+    let brdf = Brdf::new(Params::plain(white(), 1.0, 0.0))
+    let n = vec3(0.0, 1.0, 0.0)
+    let v = vec3(1.0, 1.0, 0.0).normalized
+    let mut rng = Random::new(7)
+    for _ in 0..20 {
+        let next = brdf.sample(n, v, -1, &mut rng)
+        assert(near(next.dir.x, -v.x, 0.05) && near(next.dir.y, v.y, 0.05), "went {next.dir.x} {next.dir.y} {next.dir.z}")
+        assert(next.weight.r > 0.5 && next.weight.r <= 1.0001, "kept {next.weight.r}")
+    }
+}
+
+@test
+fn no_path_keeps_more_light_than_it_had() {
+    let n = vec3(0.0, 1.0, 0.0)
+    let v = vec3(0.3, 1.0, 0.2).normalized
+    let mut rng = Random::new(3)
+    for roughness in [0.1, 0.4, 0.8, 1.0] {
+        for metal in [0.0, 0.5, 1.0] {
+            let brdf = Brdf::new(Params::plain(white(), metal, roughness))
+            let mut total = 0.0
+            for _ in 0..4000 {
+                let next = brdf.sample(n, v, -1, &mut rng)
+                assert(n.dot(next.dir) > 0.0 || next.weight.r == 0.0, "a path into the surface kept light")
+                total += next.weight.r
+            }
+            // A white surface sends back no more than it's sent, on average: a little over, for the
+            // samples' noise.
+            let average = total / 4000.0
+            assert(average < 1.1, "roughness {roughness}, metal {metal}: kept {average}")
+        }
+    }
+}
+
+@test
+fn a_matte_surface_sends_paths_everywhere_above_it() {
+    let brdf = Brdf::new(Params::plain(white(), 0.0, 1.0))
+    let n = vec3(0.0, 0.0, 1.0)
+    let v = vec3(0.0, 0.0, 1.0)
+    let mut rng = Random::new(11)
+    let mut sideways = 0
+    for _ in 0..200 {
+        let next = brdf.sample(n, v, -1, &mut rng)
+        if next.weight.r > 0.0 && n.dot(next.dir) > 0.0 && next.dir.x.abs() > 0.3 { sideways += 1 }
+    }
+    assert(sideways > 40, "only {sideways} of 200 went sideways")
+}
+
+@test
+fn ior_sets_what_a_dielectric_reflects_head_on() {
+    let mut p = Params::plain(white(), 0.0, 0.5)
+    p.ior = 2.0
+    let brdf = Brdf::new(p)
+    // ((2 - 1) / (2 + 1)) squared.
+    assert(near(brdf.f0.r, 1.0 / 9.0, 0.001), "f0 {brdf.f0.r}")
+    let plain = Brdf::new(Params::plain(white(), 0.0, 0.5))
+    assert(near(plain.f0.r, 0.04, 0.001), "f0 of 1.5 {plain.f0.r}")
+}
+
+@test
+fn specular_scales_and_tints_what_is_reflected() {
+    let mut p = Params::plain(white(), 0.0, 0.5)
+    p.specular_color = linear(10.0, 1.0, 0.0)
+    p.specular = 0.5
+    let brdf = Brdf::new(p)
+    // A tint over 1 reflects all of it, and no more.
+    assert(near(brdf.f0.r, 0.4, 0.001) && near(brdf.f0.g, 0.04, 0.001) && brdf.f0.b == 0.0, "f0 {brdf.f0.r} {brdf.f0.g} {brdf.f0.b}")
+    assert(near(brdf.f90, 0.5, 0.001), "f90 {brdf.f90}")
+}
+
+@test
+fn a_clear_coat_adds_a_highlight_a_dark_surface_hasnt() {
+    let up = vec3(0.0, 1.0, 0.0)
+    let l = vec3(0.4, 1.0, 0.0).normalized
+    let v = vec3(-0.4, 1.0, 0.0).normalized
+    let mut p = Params::plain(linear(0.05, 0.05, 0.05), 0.0, 1.0)
+    let bare = Brdf::new(p).lit_by(up, v, l)
+    p.coat = 1.0
+    p.coat_roughness = 0.2
+    let coated = Brdf::new(p).lit_by(up, v, l)
+    assert(coated.shine.r > bare.shine.r * 3.0, "coated {coated.shine.r}, bare {bare.shine.r}")
+    // What it covers is taken from.
+    assert(coated.matte.r < bare.matte.r, "matte {coated.matte.r} against {bare.matte.r}")
+}
+
+@test
+fn sheen_lights_a_surface_seen_at_a_glance() {
+    let up = vec3(0.0, 1.0, 0.0)
+    let l = vec3(1.0, 0.3, 0.0).normalized
+    let v = vec3(0.9, 0.3, 0.3).normalized
+    let mut p = Params::plain(linear(0.1, 0.1, 0.1), 0.0, 1.0)
+    let bare = Brdf::new(p).lit_by(up, v, l)
+    p.sheen_color = linear(1.0, 0.0, 0.0)
+    p.sheen_roughness = 0.3
+    let fuzzy = Brdf::new(p).lit_by(up, v, l)
+    assert(fuzzy.shine.r > bare.shine.r + 0.01 && near(fuzzy.shine.g, bare.shine.g, 0.02), "sheen {fuzzy.shine.r} {fuzzy.shine.g} against {bare.shine.r}")
+}
+
+@test
+fn a_thin_film_colours_the_shine_without_adding_light() {
+    let up = vec3(0.0, 1.0, 0.0)
+    let l = vec3(0.5, 1.0, 0.0).normalized
+    let v = vec3(-0.5, 1.0, 0.0).normalized
+    let mut p = Params::plain(white(), 0.0, 0.1)
+    p.film = 1.0
+    p.film_ior = 1.5
+    p.film_thickness_most = 400.0
+    let lit = Brdf::new(p).lit_by(up, v, l)
+    assert(lit.shine.r >= 0.0 && lit.shine.g >= 0.0 && lit.shine.b >= 0.0, "negative light")
+    assert(!near(lit.shine.r, lit.shine.b, 0.0001) || !near(lit.shine.r, lit.shine.g, 0.0001), "no colour")
+}
+
+@test
+fn a_thin_surface_lets_light_straight_through() {
+    let n = vec3(0.0, 1.0, 0.0)
+    let v = vec3(0.5, 1.0, 0.2).normalized
+    let mut p = Params::plain(white(), 0.0, 0.5)
+    p.transmission = 1.0
+    let brdf = Brdf::new(p)
+    let mut rng = Random::new(5)
+    let mut through = 0
+    for _ in 0..400 {
+        let next = brdf.sample(n, v, -1, &mut rng)
+        if next.through {
+            through += 1
+            assert(!next.enters, "a thin surface has no inside")
+            assert(near(next.dir.x, -v.x, 0.0001) && near(next.dir.y, -v.y, 0.0001), "bent")
+        }
+    }
+    assert(through > 200, "{through} of 400 went through")
+}
+
+@test
+fn a_solid_bends_light_towards_its_normal_going_in_and_away_going_out() {
+    let n = vec3(0.0, 1.0, 0.0)
+    let v = vec3(1.0, 1.0, 0.0).normalized
+    let mut p = Params::plain(white(), 0.0, 0.0)
+    p.transmission = 1.0
+    p.volume_thickness = 1.0
+    p.ior = 1.5
+    let brdf = Brdf::new(p)
+    let mut rng = Random::new(9)
+    let mut seen = 0
+    for _ in 0..200 {
+        let next = brdf.sample(n, v, -1, &mut rng)
+        if next.enters {
+            seen += 1
+            // sin 45 degrees over 1.5, the angle from the way down.
+            let sine = (next.dir.x * next.dir.x + next.dir.z * next.dir.z).sqrt()
+            assert(near(sine, 0.7071 / 1.5, 0.02) && next.dir.y < 0.0, "sine {sine}")
+        }
+    }
+    assert(seen > 50, "{seen} went in")
+    // Out the other side: seen from inside at a gentle angle, it comes out at a wider one.
+    let inside = vec3(0.4, 1.0, 0.0).normalized
+    let mut out = 0
+    for _ in 0..200 {
+        let next = brdf.interface(n, inside, -1, &mut rng)
+        if next.through {
+            out += 1
+            let sine = (next.dir.x * next.dir.x + next.dir.z * next.dir.z).sqrt()
+            assert(near(sine, 0.3714 * 1.5, 0.03), "sine out {sine}")
+        }
+    }
+    assert(out > 150, "{out} came out")
+}
+
+@test
+fn light_too_glancing_to_leave_a_solid_is_reflected_whole() {
+    let n = vec3(0.0, 1.0, 0.0)
+    // 60 degrees from the normal, past the 41.8 degree angle glass at 1.5 lets light out by.
+    let inside = vec3(0.866, 0.5, 0.0).normalized
+    let mut p = Params::plain(white(), 0.0, 0.0)
+    p.transmission = 1.0
+    p.volume_thickness = 1.0
+    let brdf = Brdf::new(p)
+    let mut rng = Random::new(2)
+    for _ in 0..100 {
+        let next = brdf.interface(n, inside, -1, &mut rng)
+        assert(!next.through, "left")
+        assert(next.dir.y > 0.0 && next.weight.r > 0.99, "not reflected back in: {next.dir.y}")
+    }
+}
+
+@test
+fn a_volume_takes_its_colour_by_the_distance() {
+    let mut p = Params::plain(white(), 0.0, 0.0)
+    p.attenuation_color = linear(0.5, 0.25, 1.0)
+    p.attenuation_distance = 2.0
+    let k = p.absorption()
+    // After the distance a path keeps the colour: exp(-k * 2).
+    assert(near((-k.r * 2.0).exp(), 0.5, 0.001) && near((-k.g * 2.0).exp(), 0.25, 0.001) && near((-k.b * 2.0).exp(), 1.0, 0.001), "k {k.r} {k.g} {k.b}")
+    let clear = Params::plain(white(), 0.0, 0.0).absorption()
+    assert(clear.r < 0.000001, "a solid with no distance takes {clear.r}")
+}
+
+@test
+fn dispersion_spreads_the_bend_over_the_colours() {
+    let n = vec3(0.0, 1.0, 0.0)
+    let v = vec3(1.0, 1.0, 0.0).normalized
+    let mut p = Params::plain(white(), 0.0, 0.0)
+    p.transmission = 1.0
+    p.volume_thickness = 1.0
+    p.ior = 2.0
+    p.dispersion = 5.0
+    let brdf = Brdf::new(p)
+    let mut rng = Random::new(4)
+    let mut across = [0.0, 0.0, 0.0]
+    let mut counted = [0, 0, 0]
+    for _ in 0..600 {
+        let next = brdf.sample(n, v, -1, &mut rng)
+        if next.enters && next.channel >= 0 {
+            // Only its own colour is kept, three times over.
+            let kept = if next.channel == 0 { next.weight.r } else if next.channel == 1 { next.weight.g } else { next.weight.b }
+            assert(kept > 2.9 * 0.5, "kept {kept}")
+            let which = next.channel as usize
+            if which < 3 {
+                across[which] = (next.dir.x * next.dir.x + next.dir.z * next.dir.z).sqrt()
+                counted[which] = 1
+            }
+        }
+    }
+    assert(counted[0] == 1 && counted[1] == 1 && counted[2] == 1, "not every colour came up")
+    // Red bends least, so it goes furthest across; blue most.
+    assert(across[0] > across[1] && across[1] > across[2], "{across[0]} {across[1]} {across[2]}")
+}
+
+@test
+fn a_stretched_highlight_is_wider_along_its_way_than_across() {
+    let n = vec3(0.0, 1.0, 0.0)
+    let v = vec3(0.0, 1.0, 0.0)
+    let mut p = Params::plain(linear(0.05, 0.05, 0.05), 1.0, 0.5)
+    p.anisotropy = 1.0
+    let brdf = Brdf::new(p).with_tangent(vec3(1.0, 0.0, 0.0))
+    // The half vector tipped the same way off the normal, along the stretch and across it: light
+    // from twice as far round.
+    let along = vec3(0.3, 1.0, 0.0).normalized
+    let along_l = vec3(2.0 * along.x * along.dot(v) - v.x, 2.0 * along.y * along.dot(v) - v.y, 0.0).normalized
+    let across = vec3(0.0, 1.0, 0.3).normalized
+    let across_l = vec3(0.0, 2.0 * across.y * across.dot(v) - v.y, 2.0 * across.z * across.dot(v)).normalized
+    let a = brdf.lit_by(n, v, along_l).shine.r
+    let b = brdf.lit_by(n, v, across_l).shine.r
+    assert(a > b * 1.5, "along {a}, across {b}")
+}
+
+@test
+fn a_way_with_no_strength_is_the_same_as_none() {
+    let n = vec3(0.0, 1.0, 0.0)
+    let v = vec3(0.2, 1.0, 0.1).normalized
+    let l = vec3(-0.3, 1.0, 0.2).normalized
+    let p = Params::plain(white(), 1.0, 0.4)
+    let plain = Brdf::new(p).lit_by(n, v, l).shine.r
+    let given = Brdf::new(p).with_tangent(vec3(1.0, 0.0, 0.0)).lit_by(n, v, l).shine.r
+    assert(near(plain, given, 0.0001), "plain {plain}, given a way {given}")
+}
+
+@test
+fn no_stretched_path_keeps_more_light_than_it_had() {
+    let n = vec3(0.0, 1.0, 0.0)
+    let v = vec3(0.3, 1.0, 0.2).normalized
+    let mut p = Params::plain(white(), 1.0, 0.4)
+    p.anisotropy = 0.8
+    let brdf = Brdf::new(p).with_tangent(vec3(0.6, 0.0, 0.8))
+    let mut rng = Random::new(8)
+    let mut total = 0.0
+    for _ in 0..4000 {
+        let next = brdf.sample(n, v, -1, &mut rng)
+        assert(n.dot(next.dir) > 0.0 || next.weight.r == 0.0, "into the surface")
+        total += next.weight.r
+    }
+    assert(total / 4000.0 < 1.1, "kept {total / 4000.0}")
+}
+
+fn scattering(color: f32, distance: f32) -> Params {
+    let mut p = Params::plain(white(), 0.0, 0.0)
+    p.volume_thickness = 1.0
+    p.attenuation_color = linear(0.5, 0.5, 0.5)
+    p.attenuation_distance = distance
+    p.scatter_strength = 1.0
+    p.scatter_color = linear(color, color, color)
+    p
+}
+
+@test
+fn a_medium_that_comes_out_white_scatters_all_it_loses() {
+    let white_medium = Medium::of(scattering(1.0, 1.0))
+    let black_medium = Medium::of(scattering(0.0, 1.0))
+    assert(white_medium.scatters && near(white_medium.albedo.r, 1.0, 0.001), "white albedo {white_medium.albedo.r}")
+    assert(near(black_medium.albedo.r, 0.0, 0.001), "black albedo {black_medium.albedo.r}")
+    let grey = Medium::of(scattering(0.5, 1.0))
+    assert(grey.albedo.r > 0.8 && grey.albedo.r < 1.0, "grey albedo {grey.albedo.r}")
+}
+
+@test
+fn a_medium_with_no_scatter_or_no_loss_doesnt_scatter() {
+    let mut p = scattering(1.0, 1.0)
+    p.scatter_strength = 0.0
+    assert(!Medium::of(p).scatters, "no strength")
+    assert(!Medium::of(Params::plain(white(), 0.0, 0.0)).scatters, "no attenuation")
+}
+
+@test
+fn paths_fly_as_far_as_the_loss_says() {
+    let medium = Medium::of(scattering(1.0, 1.0))
+    let mut rng = Random::new(1)
+    let mut total = 0.0
+    for _ in 0..4000 { total += medium.flight(&mut rng) }
+    // The mean free path, 1 over the loss: distance 1 for half the light is a ln 2.
+    let expected = 1.0 / medium.mean
+    assert(near(total / 4000.0, expected, expected * 0.1), "flew {total / 4000.0}, not {expected}")
+}
+
+@test
+fn a_white_grey_medium_keeps_all_the_light_of_a_path_either_way() {
+    let medium = Medium::of(scattering(1.0, 1.0))
+    let kept = medium.scattered(0.7)
+    assert(near(kept.r, 1.0, 0.001) && near(kept.g, 1.0, 0.001), "scattered {kept.r}")
+    let passed = medium.passed(0.7)
+    assert(near(passed.r, 1.0, 0.001), "passed {passed.r}")
+}
+
+@test
+fn a_scatter_turns_a_path_by_its_anisotropy() {
+    let mut rng = Random::new(6)
+    let dir = vec3(0.0, 0.0, 1.0)
+    for g in [-0.5, 0.0, 0.9] {
+        let mut p = scattering(1.0, 1.0)
+        p.scatter_anisotropy = g
+        let medium = Medium::of(p)
+        let mut cosine = 0.0
+        for _ in 0..4000 {
+            let turned = medium.turn(dir, &mut rng)
+            assert(near(turned.length, 1.0, 0.001), "not a direction")
+            cosine += turned.z
+        }
+        // The Henyey-Greenstein's mean cosine is its g.
+        assert(near(cosine / 4000.0, g, 0.05), "g {g}: mean cosine {cosine / 4000.0}")
+    }
+}
+
+@test
+fn a_thin_scattering_sheet_lets_through_the_colour_it_scatters_to() {
+    let n = vec3(0.0, 1.0, 0.0)
+    let v = vec3(0.3, 1.0, 0.0).normalized
+    let mut p = Params::plain(linear(0.0, 0.5, 0.5), 0.0, 0.5)
+    p.transmission = 1.0
+    p.scatter_strength = 1.0
+    p.scatter_color = linear(1.0, 0.0, 0.0)
+    p.scatter_anisotropy = 0.999
+    let brdf = Brdf::new(p)
+    let mut rng = Random::new(12)
+    let mut seen = 0
+    let mut forward = 0.0
+    for _ in 0..400 {
+        let next = brdf.sample(n, v, -1, &mut rng)
+        if next.through {
+            seen += 1
+            // Red, not the base's teal, and on in about the way it was going.
+            assert(next.weight.r > 0.0 && next.weight.g == 0.0 && next.weight.b == 0.0, "weight {next.weight.r} {next.weight.g} {next.weight.b}")
+            forward += next.dir.dot(-v)
+        }
+    }
+    assert(seen > 100, "{seen} went through")
+    assert(forward / seen as f32 > 0.97, "turned a long way: {forward / seen as f32}")
+}
+
+@test
+fn a_rough_white_metal_keeps_all_its_light() {
+    let n = vec3(0.0, 1.0, 0.0)
+    let mut rng = Random::new(21)
+    // Single scatters alone would lose over half of it at the roughest: what's scattered twice
+    // makes it up.
+    for roughness in [0.5, 0.75, 1.0] {
+        for tilt in [0.0, 0.5, 1.5] {
+            let v = vec3(tilt, 1.0, 0.0).normalized
+            let brdf = Brdf::new(Params::plain(white(), 1.0, roughness))
+            let mut total = 0.0
+            for _ in 0..6000 {
+                total += brdf.sample(n, v, -1, &mut rng).weight.r
+            }
+            let average = total / 6000.0
+            assert(average > 0.88 && average < 1.1, "roughness {roughness}, tilted {tilt}: kept {average}")
+        }
+    }
+}
+
+@test
+fn a_mirror_is_not_made_brighter_than_it_is() {
+    let brdf = Brdf::new(Params::plain(white(), 1.0, 0.0))
+    let c = brdf.multiscattered(0.7)
+    assert(near(c.r, 1.0, 0.001), "a mirror multiplied by {c.r}")
+}
+
+@test
+fn a_sheen_takes_more_of_what_is_under_it_at_a_glance() {
+    let n = vec3(0.0, 1.0, 0.0)
+    let mut p = Params::plain(white(), 0.0, 1.0)
+    let bare = Brdf::new(p)
+    p.sheen_color = white()
+    p.sheen_roughness = 0.3
+    let covered = Brdf::new(p)
+    // The matte left of what's under, seen and lit at the same angle: nearly all of it from
+    // above, little from a glance.
+    let above = vec3(0.1, 1.0, 0.0).normalized
+    let low = vec3(1.0, 0.1, 0.0).normalized
+    let high_ratio = covered.lit_by(n, above, above).matte.r / bare.lit_by(n, above, above).matte.r
+    let low_ratio = covered.lit_by(n, low, low).matte.r / bare.lit_by(n, low, low).matte.r
+    assert(high_ratio > 0.9, "from above it's left {high_ratio}")
+    assert(low_ratio < 0.5, "at a glance it's left {low_ratio}")
+}
+
+@test
+fn a_white_metal_sends_back_all_the_sky_it_gets() {
+    // In a furnace, a surface that reflects everything and loses none is as bright as the furnace.
+    for r in 0..5 {
+        for c in 1..5 {
+            let rough = r as f32 * 0.25
+            let cos = c as f32 * 0.25
+            let ambient = Brdf::new(Params::plain(white(), 1.0, rough)).environment(cos)
+            assert(near(ambient.shine.g, 1.0, 0.06), "roughness {rough}, cos {cos}: {ambient.shine.g}")
+            assert(ambient.matte.g == 0.0, "a metal has no matte part")
+        }
+    }
+}
+
+@test
+fn a_white_dielectric_keeps_no_more_of_the_sky_than_there_is() {
+    for r in 0..5 {
+        for c in 1..5 {
+            let rough = r as f32 * 0.25
+            let cos = c as f32 * 0.25
+            let ambient = Brdf::new(Params::plain(white(), 0.0, rough)).environment(cos)
+            let total = ambient.matte.g + ambient.shine.g
+            assert(total <= 1.01 && total > 0.85, "roughness {rough}, cos {cos}: {total}")
+        }
+    }
+}
+
+@test
+fn a_surface_seen_at_a_glance_shines_more() {
+    let brdf = Brdf::new(Params::plain(linear(0.5, 0.5, 0.5), 0.0, 0.3))
+    let head_on = brdf.environment(1.0).shine.g
+    let glancing = brdf.environment(0.1).shine.g
+    assert(glancing > head_on * 2.0, "{head_on} head on, {glancing} at a glance")
+}
+
+@test
+fn burley_sends_a_rough_surface_more_light_back_at_a_glance_and_a_smooth_one_less() {
+    let n = vec3(0.0, 1.0, 0.0)
+    // The light and the eye together, low over the surface.
+    let toward = vec3(0.9, 0.436, 0.0).normalized
+    for rough in [0.0, 1.0] {
+        let lambert = Brdf::new(Params::plain(white(), 0.0, rough)).with_diffuse(Diffuse::Lambert)
+        let burley = lambert.with_diffuse(Diffuse::Burley)
+        let flat = lambert.lit_by(n, toward, toward).matte.g
+        let retro = burley.lit_by(n, toward, toward).matte.g
+        assert(if rough > 0.5 { retro > flat * 1.1 } else { retro < flat }, "roughness {rough}: {flat} Lambert, {retro} Burley")
+    }
+}
+
+@test
+fn burley_is_lamberts_head_on_for_any_roughness() {
+    let n = vec3(0.0, 1.0, 0.0)
+    for rough in [0.0, 0.5, 1.0] {
+        let lambert = Brdf::new(Params::plain(white(), 0.0, rough)).with_diffuse(Diffuse::Lambert)
+        let burley = lambert.with_diffuse(Diffuse::Burley)
+        assert(near(burley.lit_by(n, n, n).matte.g, lambert.lit_by(n, n, n).matte.g, 0.0001), "roughness {rough}")
+    }
+}
+
+fn skin() -> Params {
+    let mut p = Params::plain(linear(0.8, 0.6, 0.5), 0.0, 0.5)
+    p.scatter_strength = 1.0
+    p.scatter_color = linear(0.8, 0.5, 0.4)
+    p.attenuation_color = linear(0.9, 0.5, 0.3)
+    p.attenuation_distance = 0.01
+    p
+}
+
+@test
+fn a_material_scatters_under_its_surface_if_it_has_a_medium_to_do_it_in() {
+    let plain = Params::plain(linear(0.8, 0.6, 0.5), 0.0, 0.5)
+    assert(plain.scattering().blur == 0.0 && plain.scattering().through == 0.0, "nothing scatters to start with")
+    let mut no_distance = skin()
+    no_distance.attenuation_distance = 1000000000000000000000000000000.0
+    assert(no_distance.scattering().blur == 0.0, "no distance to scatter over")
+    let s = skin().scattering()
+    assert(near(s.blur, 1.0, 0.001), "scatters {s.blur}")
+    assert(s.distance.r > s.distance.g && s.distance.g > s.distance.b, "red goes furthest: {s.distance.r}, {s.distance.g}, {s.distance.b}")
+    assert(s.through == 0.0, "no thickness, nothing let through")
+    let mut metal = skin()
+    metal.metallic = 1.0
+    assert(metal.scattering().blur == 0.0, "a metal scatters nothing under it")
+}
+
+@test
+fn a_glass_that_scatters_is_a_solid_if_it_has_a_thickness_and_then_looks_matte() {
+    let mut glass = skin()
+    glass.transmission = 1.0
+    assert(glass.scattering().blur == 0.0, "a thin sheet of glass isn't a medium")
+    glass.volume_thickness = 0.02
+    let s = glass.scattering()
+    assert(near(s.blur, 1.0, 0.001) && near(s.through, 1.0, 0.001), "a solid scatters and lets some through: {s.blur}, {s.through}")
+    assert(s.kept.r > s.kept.b, "more red is kept over the thickness: {s.kept.r}, {s.kept.b}")
+    let looks = glass.diffused()
+    assert(looks.transmission == 0.0, "nothing goes through as glass does")
+    assert(looks.albedo.r < glass.albedo.r && looks.albedo.b < glass.albedo.b, "its colour is what scatters out of it")
+    assert(skin().diffused().transmission == 0.0 && near(skin().diffused().albedo.g, skin().albedo.g, 0.001), "a solid that was matte keeps its colour, which the scattering only blurs")
+}
+
+@test
+fn a_diffuse_transmission_lets_light_through_the_back_and_not_the_front() {
+    let mut leaf = Params::plain(linear(0.2, 0.6, 0.1), 0.0, 0.5)
+    leaf.diffuse_transmission = 0.8
+    leaf.diffuse_transmission_color = linear(1.0, 0.5, 1.0)
+    let s = leaf.scattering()
+    assert(near(s.through, 0.8, 0.001) && s.blur == 0.0, "lets {s.through} through and blurs {s.blur}")
+    let n = vec3(0.0, 0.0, 1.0)
+    let behind = s.lit_through(leaf.albedo, n, vec3(0.0, 0.0, -1.0))
+    let front = s.lit_through(leaf.albedo, n, vec3(0.0, 0.0, 1.0))
+    assert(near(behind.r, 0.2 * 0.8, 0.001) && near(behind.g, 0.6 * 0.5 * 0.8, 0.001), "light from behind: {behind.r}, {behind.g}")
+    assert(front.r == 0.0 && front.g == 0.0 && front.b == 0.0, "light from the front stays on the front")
+    let slanted = s.lit_through(leaf.albedo, n, vec3(0.0, 0.6, -0.8))
+    assert(near(slanted.r, behind.r * 0.8, 0.001), "by the cosine on the back: {slanted.r}")
+    assert(near(leaf.diffused().albedo.g, 0.6 * 0.2, 0.001), "what goes through isn't reflected")
+}
+
+@test
+fn the_shape_of_a_diffusion_profile_follows_the_colour_it_adds_up_to() {
+    assert(profile_shape(0.8) < profile_shape(0.2) && profile_shape(0.99) < profile_shape(0.8), "the shape falls as the colour does from 0.2 up: {profile_shape(0.2)}, {profile_shape(0.8)}, {profile_shape(0.99)}")
+    assert(near(profile_shape(0.8), 1.05, 0.001), "Burley's s at 0.8 is 1.05: {profile_shape(0.8)}")
+}
+
+@test
+fn a_tail_is_how_much_of_what_scatters_goes_by_the_wider_profile_and_never_all_of_it() {
+    let mut p = skin()
+    assert(p.scattering().tail == 0.0, "none to start with")
+    p.scatter_tail = 0.3
+    assert(near(p.scattering().tail, 0.3, 0.001), "a share of 0.3: {p.scattering().tail}")
+    p.scatter_tail = 4.0
+    assert(p.scattering().tail < 1.0, "never all of it: {p.scattering().tail}")
+    let plain = Params::plain(linear(0.8, 0.6, 0.5), 0.0, 0.5)
+    assert(plain.scattering().tail == 0.0, "nothing that doesn't scatter has one")
+}

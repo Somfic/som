@@ -1,0 +1,4 @@
+Package {
+    name: "triangle"
+    uses: [local("../../packages/sdl"), local("../../packages/wgpu")]
+}

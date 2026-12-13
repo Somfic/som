@@ -1,6 +1,6 @@
 use som::gpu
-use sdl from "../../libs/sdl"
-use wgpu from "../../libs/wgpu"
+use sdl
+use wgpu
 
 // A small first-person shooter, drawn by one som shader, a closure in `main` calling
 // `halls` (`shaders.som`): a ray cast through each pixel for the halls, and every monster in

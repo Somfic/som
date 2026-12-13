@@ -1,6 +1,6 @@
 use som::gpu
-use sdl from "../../libs/sdl"
-use wgpu from "../../libs/wgpu"
+use sdl
+use wgpu
 
 // A voxel world, drawn by a fragment shader: each pixel's ray walks the grid one cell at a
 // time (Amanatides & Woo's DDA) until it meets a solid one. A cell is solid below the

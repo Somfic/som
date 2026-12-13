@@ -1,0 +1,4 @@
+Package {
+    name: "fibonacci"
+    uses: [local("../../packages/wgpu")]
+}

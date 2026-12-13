@@ -306,10 +306,9 @@ impl Names {
                     continue;
                 }
                 let path = u.path.span();
-                let end = match (&u.from, &u.alias) {
-                    (Some((_, from)), _) => from.start_offset + from.length,
-                    (None, Some(alias)) => alias.span.start_offset + alias.span.length,
-                    (None, None) => path.start_offset + path.length,
+                let end = match &u.alias {
+                    Some(alias) => alias.span.start_offset + alias.span.length,
+                    None => path.start_offset + path.length,
                 };
                 let text = path.source.content();
                 let start = text[..path.start_offset].trim_end().strip_suffix("use");

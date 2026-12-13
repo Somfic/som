@@ -1,0 +1,4 @@
+Package {
+    name: "life"
+    uses: [local("../../packages/sdl"), local("../../packages/wgpu")]
+}

@@ -39,31 +39,11 @@ pub enum LoadError {
         cycle: Vec<String>,
         span: Span,
     },
-    /// `use wgpu from "…";` where a library can't be declared: not at the root of the
-    /// program or library that uses it, or in the standard library.
-    LibraryNotDeclaredHere {
-        name: String,
-        in_std: bool,
-        span: Span,
-    },
-    /// A library is `use name from "path";`: one name, and a folder on this machine.
-    BadLibrarySource {
-        from: String,
-        message: String,
-        span: Span,
-    },
     /// One name for two folders: in one program, a name is one library.
     LibraryConflict {
         name: String,
         first: PathBuf,
         second: PathBuf,
-        span: Span,
-    },
-    /// One folder under two names: it would be two libraries, with types of their own.
-    LibraryTwice {
-        folder: PathBuf,
-        first: String,
-        second: String,
         span: Span,
     },
     NoStandardLibrary {
@@ -197,26 +177,6 @@ impl LoadError {
             .with_hint(msg![
                 "it's read before the packages it names are found, so it can't use one of them"
             ]),
-            LoadError::LibraryNotDeclaredHere { name, in_std, span } => {
-                let d = Diagnostic::error(match in_std {
-                    true => msg!["the standard library doesn't use packages"],
-                    false => msg![m::module(name), " is declared at the root of what uses it"],
-                });
-                d.with_label(Label::primary(span.clone(), "not here"))
-                    .with_hint(match in_std {
-                        true => msg!["packages come after the standard library, which is checked first"],
-                        false => msg![
-                            "write ",
-                            m::code(format!("use {name} from \"…\";")),
-                            " in a file in the folder of the program or package, where all of it can use ",
-                            m::module(name)
-                        ],
-                    })
-            }
-            LoadError::BadLibrarySource { from, message, span } => {
-                Diagnostic::error(msg!["cannot use a package from ", m::path(from)])
-                    .with_label(Label::primary(span.clone(), message.clone()))
-            }
             LoadError::LibraryConflict { name, first, second, span } => {
                 Diagnostic::error(msg!["package ", m::module(name), " is two different folders"])
                     .with_label(Label::primary(span.clone(), msg!["here, ", m::path(second.display())]))
@@ -225,17 +185,6 @@ impl LoadError {
                         m::path(first.display()),
                         " before: in a program, a name is one package"
                     ])
-            }
-            LoadError::LibraryTwice { folder, first, second, span } => {
-                Diagnostic::error(msg![
-                    m::path(folder.display()),
-                    " is used as ",
-                    m::module(first),
-                    " and as ",
-                    m::module(second)
-                ])
-                .with_label(Label::primary(span.clone(), "a second name for it"))
-                .with_hint("a package is used by one name in a program, or it would be two with types of their own")
             }
             LoadError::Io { path, message } => Diagnostic::error(msg![
                 "could not read ",
@@ -375,7 +324,7 @@ pub fn load_package_on(
 }
 
 /// The libraries the program at `path` uses, which aren't the program's own modules: each by
-/// its name and folder (`wgpu`, `libs/wgpu`), in the order they're first used. What else is
+/// its name and folder (`wgpu`, `packages/wgpu`), in the order they're first used. What else is
 /// wrong with it is found when it's loaded.
 pub fn libraries_used(
     path: &Path,
@@ -484,7 +433,7 @@ impl Loader {
             self.declare(root);
             self.import_headers(root);
             self.load_uses(root);
-            // A library checked or tested as the program (`som check libs/model`, whose root says
+            // A library checked or tested as the program (`som check packages/model`, whose root says
             // `use model::gltf`): the root is the library's own, and sees what it keeps `lib`.
             let folder = if path.is_dir() { path.to_path_buf() } else { folder_of(path).to_path_buf() };
             let same = |a: &Path, b: &Path| match (a.canonicalize(), b.canonicalize()) {
@@ -633,25 +582,14 @@ impl Loader {
         let folder = self.ast.modules[module].path.clone();
         let unit = self.ast.modules[module].unit.clone();
         let mut uses: Vec<(String, PathBuf, Span, bool)> = Vec::new();
-        let mut paths: Vec<(som_ast::Path, bool)> = Vec::new();
+        let mut paths: Vec<som_ast::Path> = Vec::new();
         for item in &self.ast.modules[module].items {
             if let Item::Use(u) = item {
-                paths.push((u.path.clone(), u.from.is_some()));
+                paths.push(u.path.clone());
             }
         }
-        paths.extend(self.ast.modules[module].block_uses.iter().map(|path| (path.clone(), false)));
-        let mut errors = Vec::new();
-        for (path, from) in &paths {
-            let from = *from;
-            // Said anywhere but the root, it's a library the rest of its unit can't see.
-            if from && !self.roots.contains(&module) {
-                errors.push(LoadError::LibraryNotDeclaredHere {
-                    name: path.to_string(),
-                    in_std: *unit == *som_ast::STD_UNIT,
-                    span: path.span(),
-                });
-                continue;
-            }
+        paths.extend(self.ast.modules[module].block_uses.iter().cloned());
+        for path in &paths {
             let (mut target, mut declared) = self.resolve(&unit, path, &folder);
             if !declared && !target.is_dir() {
                 self.declare_found(&unit, path, &folder);
@@ -659,7 +597,6 @@ impl Loader {
             }
             uses.push((path.to_string(), target, path.span(), declared));
         }
-        self.errors.extend(errors);
         for (name, path, span, declared) in uses {
             self.load_module(name, &path, span, &unit, declared);
         }
@@ -681,8 +618,9 @@ impl Loader {
         }
     }
 
-    /// `use wgpu`, written in `folder`, naming no module there: the library `libs/wgpu`
-    /// nearest up from it, if there's one, declared for `unit` as if by `from`.
+    /// `use anim::dbpf`, written in `folder`, naming no module there: the package it's written
+    /// in, if that's `anim`: the unit by that name, or the program, when its `@package.som`
+    /// names it so (a package checked on its own).
     fn declare_found(&mut self, unit: &str, path: &som_ast::Path, folder: &Path) {
         let Some(first) = path.segments.first() else {
             return;
@@ -690,64 +628,43 @@ impl Loader {
         if *unit == *som_ast::STD_UNIT || stdlib::is_std_module(&first.name) {
             return;
         }
-        if let Some(found) = crate::libs_dir::find(&first.name, folder) {
+        // A package's own unit is named as its users name it: `use shelf::inner`, in `shelf`.
+        let own = (*first.name == *unit)
+            .then(|| self.roots.iter().find(|m| *self.ast.modules[**m].unit == *unit))
+            .flatten()
+            .map(|m| self.ast.modules[*m].path.clone());
+        let home = own.or_else(|| {
+            let home = folder.ancestors().find(|d| crate::package::package_file(d).is_some())?;
+            let name = crate::package::name(home, &self.package_options())?;
+            (*name == *first.name).then(|| home.to_path_buf())
+        });
+        if let Some(home) = home {
             let declared = self.declared.entry(unit.to_string()).or_default();
-            declared.entry(first.name.to_string()).or_insert(found);
+            declared.entry(first.name.to_string()).or_insert(home);
         }
     }
 
-    /// The libraries `module`, the root of its unit, declares, which the rest of the unit uses
-    /// by name: the packages its folder's `@package.som` says it uses, and each
-    /// `use name from "…";` in it.
+    /// What a `@package.som` is checked with: this loader's system, and the editor's text.
+    fn package_options(&self) -> crate::Options {
+        crate::Options {
+            toolchain: self.toolchain.clone(),
+            overlay: self.overlay.clone(),
+            ..Default::default()
+        }
+    }
+
+    /// The packages `module`, the root of its unit, declares, which the rest of the unit uses
+    /// by name: the ones its folder's `@package.som` says it uses.
     fn declare(&mut self, module: som_ast::ModuleId) {
         self.roots.insert(module);
         let unit = self.ast.modules[module].unit.to_string();
         let folder = self.ast.modules[module].path.clone();
         self.declare_dependencies(&unit, &folder);
-        let declarations: Vec<(String, usize, String, Span, Span)> = (self.ast.modules[module].items.iter())
-            .filter_map(|item| match item {
-                Item::Use(u) => u.from.as_ref().map(|(from, from_span)| {
-                    (u.path.to_string(), u.path.segments.len(), from.clone(), from_span.clone(), u.path.span())
-                }),
-                _ => None,
-            })
-            .collect();
-        for (name, words, from, from_span, span) in declarations {
-            if words != 1 {
-                self.errors.push(LoadError::BadLibrarySource {
-                    from,
-                    message: "a package is named by one word, as in `use wgpu from \"…\";`".into(),
-                    span: from_span,
-                });
-                continue;
-            }
-            let Some(source) = self.source(&from, &from_span, &folder) else {
-                continue;
-            };
-            let declared = self.declared.entry(unit.clone()).or_default();
-            match declared.get(&name) {
-                Some(first) if *first != source => self.errors.push(LoadError::LibraryConflict {
-                    name,
-                    first: first.clone(),
-                    second: source,
-                    span,
-                }),
-                Some(_) => {}
-                None => {
-                    declared.insert(name, source);
-                }
-            }
-        }
     }
 
     /// The packages `folder`'s `@package.som` says `unit` uses, declared for it.
     fn declare_dependencies(&mut self, unit: &str, folder: &Path) {
-        let options = crate::Options {
-            toolchain: self.toolchain.clone(),
-            overlay: self.overlay.clone(),
-            ..Default::default()
-        };
-        match crate::package::dependencies(folder, &self.root, &options) {
+        match crate::package::dependencies(folder, &self.root, &self.package_options()) {
             Ok(found) => {
                 let declared = self.declared.entry(unit.to_string()).or_default();
                 for found in found {
@@ -761,30 +678,8 @@ impl Loader {
         }
     }
 
-    /// The folder `from` says, written in a file in `folder`.
-    fn source(&mut self, from: &str, span: &Span, folder: &Path) -> Option<PathBuf> {
-        let bad = |errors: &mut Vec<LoadError>, message: &str| {
-            errors.push(LoadError::BadLibrarySource {
-                from: from.to_string(),
-                message: message.to_string(),
-                span: span.clone(),
-            });
-        };
-        if from.contains("://") || from.starts_with("git@") {
-            bad(&mut self.errors, "a package from a git repository is named in `@package.som`: `uses: [git(\"github.com/owner/repo\", \"v1\")]`");
-            return None;
-        }
-        let source = tidy(&folder.join(from));
-        if !source.is_dir() {
-            bad(&mut self.errors, "there's no folder there");
-            return None;
-        }
-        Some(source)
-    }
-
-    /// Whether library `name`, at `folder`, is another's: the same name for another folder, or
-    /// the same folder under another name. Of the libraries loaded, and found when finding
-    /// which are used.
+    /// Whether package `name`, at `folder`, is another's: the same name for another folder. Of
+    /// the packages loaded, and found when finding which are used.
     fn clash(&self, name: &str, folder: &Path, span: &Span) -> Option<LoadError> {
         if name.contains("::") {
             return None;
@@ -799,14 +694,6 @@ impl Loader {
                     name: name.to_string(),
                     first: path,
                     second: folder.to_path_buf(),
-                    span: span.clone(),
-                });
-            }
-            if other != name && path == folder {
-                return Some(LoadError::LibraryTwice {
-                    folder: path,
-                    first: other,
-                    second: name.to_string(),
                     span: span.clone(),
                 });
             }
@@ -908,6 +795,10 @@ impl Loader {
             self.load_dir(module, folder);
             if name == library {
                 self.declare(module);
+            } else if let Some(root) = self.declared.get(unit).and_then(|d| d.get(library)).cloned() {
+                // Reached through a module of its own, `use rndr::scene`: what it uses is still
+                // what its `@package.som` says.
+                self.declare_dependencies(library, &root);
             }
             module
         } else if folder.is_dir() {

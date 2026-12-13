@@ -1,6 +1,6 @@
-//! `libs/<name>/`: where a library is found without saying where. From the file that names it,
-//! the first `libs/<name>` up the directories: `use wgpu` finds `som/libs/wgpu`, and
-//! `use extern "stb"` in `libs/image/image.som` finds `libs/image/libs/stb`, a library's own.
+//! `libs/<name>/`: where a C library is found without saying where. From the file that names
+//! it, the first `libs/<name>` up the directories: `use extern "stb"` in
+//! `packages/image/image.som` finds `packages/image/libs/stb`, the package's own.
 //!
 //! A C library's folder holds its header, `<name>.h` anywhere in it, and what it builds,
 //! `lib<name>.a` in it or in its `build/`. Every directory in it with a header is where the

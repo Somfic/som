@@ -1,7 +1,7 @@
 use som::io
 use som::gpu
-use sdl from "../../libs/sdl"
-use wgpu from "../../libs/wgpu"
+use sdl
+use wgpu
 
 @if WEB {
   extern "cartridge.js" {

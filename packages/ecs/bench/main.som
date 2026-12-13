@@ -1,0 +1,476 @@
+// `som run packages/ecs/bench -O3` times the ecs lib on the workloads of ecs_bench_suite: spawning,
+// going through one and two columns, through many small ones, adding and taking a component
+// away, and looking components up; and each the same without an ecs, a list of structs with
+// their parts as fields. `bevy/` runs the same on bevy_ecs, to compare. Each is run a few
+// times and the fastest is told.
+
+use ecs
+use som::c
+use som::io
+
+/// How many times each is run: the fastest counts.
+@const RUNS: usize = 7
+
+/// How many entities each works on.
+@const COUNT: usize = 10000
+
+/// Now, in nanoseconds, by a clock that only goes forward.
+fn now() -> u64 {
+    let mut t = c::Timespec { tv_sec: 0, tv_nsec: 0 }
+    c::clock_gettime(c::CLOCK_MONOTONIC, &mut t)
+    t.tv_sec as u64 * 1000000000 + t.tv_nsec as u64
+}
+
+@Inspect @Copy
+struct Transform { value: Vec4 }
+
+@Inspect @Copy
+struct Position { value: Vec3 }
+
+@Inspect @Copy
+struct Rotation { value: Vec3 }
+
+@Inspect @Copy
+struct Velocity { value: Vec3 }
+
+@Inspect @Copy
+struct A { value: f32 }
+
+@Inspect @Copy
+struct B { value: f32 }
+
+@Inspect @Copy
+struct Data { value: f32 }
+
+/// A line: `what` took `best` nanoseconds, and that over `COUNT` entities.
+fn report(what: string, best: u64) {
+    println("{what}: {best / 1000}.{best % 1000 / 100} us, {best / COUNT as u64} ns per entity")
+}
+
+/// A world of `COUNT` entities that each have a place, a turn, a speed and a transform.
+fn movers() -> ecs::World {
+    let mut world = ecs::World::new()
+    for _ in 0..COUNT {
+        let e = world.spawn()
+        world.add(e, Transform { value: vec4(1.0, 0.0, 0.0, 0.0) })
+        world.add(e, Position { value: vec3(1.0, 0.0, 0.0) })
+        world.add(e, Rotation { value: vec3(1.0, 0.0, 0.0) })
+        world.add(e, Velocity { value: vec3(1.0, 0.0, 0.0) })
+    }
+    world
+}
+
+fn simple_insert() {
+    let mut best = u64::MAX
+    for _ in 0..RUNS {
+        let start = now()
+        let world = movers()
+        let took = now() - start
+        if world.count != COUNT { println("simple_insert made {world.count}") }
+        if took < best { best = took }
+    }
+    report("simple_insert", best)
+}
+
+fn simple_iter() {
+    let mut world = movers()
+    let mut best = u64::MAX
+    for _ in 0..RUNS {
+        let start = now()
+        for (e, position, velocity) in world.query_mut_with<Position, Velocity>() { position.value += velocity.value }
+        let took = now() - start
+        if took < best { best = took }
+    }
+    report("simple_iter", best)
+}
+
+@Inspect @Copy struct Fa { value: f32 }
+@Inspect @Copy struct Fb { value: f32 }
+@Inspect @Copy struct Fc { value: f32 }
+@Inspect @Copy struct Fd { value: f32 }
+@Inspect @Copy struct Fe { value: f32 }
+@Inspect @Copy struct Ff { value: f32 }
+@Inspect @Copy struct Fg { value: f32 }
+@Inspect @Copy struct Fh { value: f32 }
+@Inspect @Copy struct Fi { value: f32 }
+@Inspect @Copy struct Fj { value: f32 }
+@Inspect @Copy struct Fk { value: f32 }
+@Inspect @Copy struct Fl { value: f32 }
+@Inspect @Copy struct Fm { value: f32 }
+@Inspect @Copy struct Fn { value: f32 }
+@Inspect @Copy struct Fo { value: f32 }
+@Inspect @Copy struct Fp { value: f32 }
+@Inspect @Copy struct Fq { value: f32 }
+@Inspect @Copy struct Fr { value: f32 }
+@Inspect @Copy struct Fs { value: f32 }
+@Inspect @Copy struct Ft { value: f32 }
+@Inspect @Copy struct Fu { value: f32 }
+@Inspect @Copy struct Fv { value: f32 }
+@Inspect @Copy struct Fw { value: f32 }
+@Inspect @Copy struct Fx { value: f32 }
+@Inspect @Copy struct Fy { value: f32 }
+@Inspect @Copy struct Fz { value: f32 }
+
+/// 20 entities with each of 26 components, all with `Data`: 520 entities, which the archetypes of bevy keep in 26 tables.
+fn fragmented_iter() {
+    let mut world = ecs::World::new()
+    for _ in 0..20 {
+        let e = world.spawn(); world.add(e, Fa { value: 0.0 }); world.add(e, Data { value: 1.0 })
+        let e = world.spawn(); world.add(e, Fb { value: 0.0 }); world.add(e, Data { value: 1.0 })
+        let e = world.spawn(); world.add(e, Fc { value: 0.0 }); world.add(e, Data { value: 1.0 })
+        let e = world.spawn(); world.add(e, Fd { value: 0.0 }); world.add(e, Data { value: 1.0 })
+        let e = world.spawn(); world.add(e, Fe { value: 0.0 }); world.add(e, Data { value: 1.0 })
+        let e = world.spawn(); world.add(e, Ff { value: 0.0 }); world.add(e, Data { value: 1.0 })
+        let e = world.spawn(); world.add(e, Fg { value: 0.0 }); world.add(e, Data { value: 1.0 })
+        let e = world.spawn(); world.add(e, Fh { value: 0.0 }); world.add(e, Data { value: 1.0 })
+        let e = world.spawn(); world.add(e, Fi { value: 0.0 }); world.add(e, Data { value: 1.0 })
+        let e = world.spawn(); world.add(e, Fj { value: 0.0 }); world.add(e, Data { value: 1.0 })
+        let e = world.spawn(); world.add(e, Fk { value: 0.0 }); world.add(e, Data { value: 1.0 })
+        let e = world.spawn(); world.add(e, Fl { value: 0.0 }); world.add(e, Data { value: 1.0 })
+        let e = world.spawn(); world.add(e, Fm { value: 0.0 }); world.add(e, Data { value: 1.0 })
+        let e = world.spawn(); world.add(e, Fn { value: 0.0 }); world.add(e, Data { value: 1.0 })
+        let e = world.spawn(); world.add(e, Fo { value: 0.0 }); world.add(e, Data { value: 1.0 })
+        let e = world.spawn(); world.add(e, Fp { value: 0.0 }); world.add(e, Data { value: 1.0 })
+        let e = world.spawn(); world.add(e, Fq { value: 0.0 }); world.add(e, Data { value: 1.0 })
+        let e = world.spawn(); world.add(e, Fr { value: 0.0 }); world.add(e, Data { value: 1.0 })
+        let e = world.spawn(); world.add(e, Fs { value: 0.0 }); world.add(e, Data { value: 1.0 })
+        let e = world.spawn(); world.add(e, Ft { value: 0.0 }); world.add(e, Data { value: 1.0 })
+        let e = world.spawn(); world.add(e, Fu { value: 0.0 }); world.add(e, Data { value: 1.0 })
+        let e = world.spawn(); world.add(e, Fv { value: 0.0 }); world.add(e, Data { value: 1.0 })
+        let e = world.spawn(); world.add(e, Fw { value: 0.0 }); world.add(e, Data { value: 1.0 })
+        let e = world.spawn(); world.add(e, Fx { value: 0.0 }); world.add(e, Data { value: 1.0 })
+        let e = world.spawn(); world.add(e, Fy { value: 0.0 }); world.add(e, Data { value: 1.0 })
+        let e = world.spawn(); world.add(e, Fz { value: 0.0 }); world.add(e, Data { value: 1.0 })
+    }
+    let mut best = u64::MAX
+    for _ in 0..RUNS {
+        let start = now()
+        for (e, data) in world.query_mut<Data>() { data.value *= 2.0 }
+        let took = now() - start
+        if took < best { best = took }
+    }
+    println("fragmented_iter: {best / 1000}.{best % 1000 / 100} us, {best / 520} ns per entity")
+}
+
+fn add_remove() {
+    let mut world = ecs::World::new()
+    let mut entities: List<ecs::Entity> = List::with_capacity(COUNT)
+    for _ in 0..COUNT {
+        let e = world.spawn()
+        world.add(e, A { value: 0.0 })
+        entities.push(e)
+    }
+    let mut best = u64::MAX
+    for _ in 0..RUNS {
+        let start = now()
+        for e in &entities { world.add(e, B { value: 0.0 }) }
+        for e in &entities { let gone = world.remove<B>(e) }
+        let took = now() - start
+        if took < best { best = took }
+    }
+    report("add_remove", best)
+}
+
+/// Each entity's `Position` and `Velocity` looked up by the entity, as a system does that is given entities rather than going through a column.
+fn get() {
+    let world = movers()
+    let entities = world.all()
+    let mut best = u64::MAX
+    let mut sum: f32 = 0.0
+    for _ in 0..RUNS {
+        let start = now()
+        for e in &entities {
+            let position = world.get<Position>(e) else continue
+            let velocity = world.get<Velocity>(e) else continue
+            sum += position.value.x + velocity.value.x
+        }
+        let took = now() - start
+        if took < best { best = took }
+    }
+    report("get ({sum})", best)
+}
+
+// The same without an ecs: each thing a struct with its parts as fields, in a list of them.
+
+/// A thing that moves, with what it has as fields.
+@Copy
+struct Mover {
+    transform: Transform,
+    position: Position,
+    rotation: Rotation,
+    velocity: Velocity,
+}
+
+fn plain_movers() -> List<Mover> {
+    let mut movers: List<Mover> = List::empty()
+    for _ in 0..COUNT {
+        movers.push(Mover {
+            transform: Transform { value: vec4(1.0, 0.0, 0.0, 0.0) },
+            position: Position { value: vec3(1.0, 0.0, 0.0) },
+            rotation: Rotation { value: vec3(1.0, 0.0, 0.0) },
+            velocity: Velocity { value: vec3(1.0, 0.0, 0.0) },
+        })
+    }
+    movers
+}
+
+fn plain_insert() {
+    let mut best = u64::MAX
+    for _ in 0..RUNS {
+        let start = now()
+        let movers = plain_movers()
+        let took = now() - start
+        if movers.len != COUNT { println("plain_insert made {movers.len}") }
+        if took < best { best = took }
+    }
+    report("  plain", best)
+}
+
+fn plain_iter() {
+    let mut movers = plain_movers()
+    let mut best = u64::MAX
+    for _ in 0..RUNS {
+        let start = now()
+        for m in &mut movers { m.position.value += m.velocity.value }
+        let took = now() - start
+        if took < best { best = took }
+    }
+    report("  plain", best)
+}
+
+/// One of 26 kinds of thing, said by a number, each with its `Data`: what the ecs keeps as 26 component types.
+@Copy
+struct Thing {
+    kind: u32,
+    data: Data,
+}
+
+fn plain_fragmented_iter() {
+    let mut things: List<Thing> = List::empty()
+    for _ in 0..20 {
+        for kind in 0..26 { things.push(Thing { kind: kind as u32, data: Data { value: 1.0 } }) }
+    }
+    let mut best = u64::MAX
+    for _ in 0..RUNS {
+        let start = now()
+        for t in &mut things { t.data.value *= 2.0 }
+        let took = now() - start
+        if took < best { best = took }
+    }
+    println("  plain: {best / 1000}.{best % 1000 / 100} us, {best / 520} ns per entity")
+}
+
+/// A thing that has an `A`, and a `B` some of the time.
+@Copy
+struct Holder {
+    a: A,
+    b: B?,
+}
+
+fn plain_add_remove() {
+    let mut holders: List<Holder> = List::empty()
+    for _ in 0..COUNT { holders.push(Holder { a: A { value: 0.0 }, b: none }) }
+    let mut best = u64::MAX
+    for _ in 0..RUNS {
+        let start = now()
+        for h in &mut holders { h.b = B { value: 0.0 } }
+        for h in &mut holders { h.b = none }
+        let took = now() - start
+        if took < best { best = took }
+    }
+    report("  plain", best)
+}
+
+/// Each thing's place and speed looked up by its number, as `get` looks them up by the entity.
+fn plain_get() {
+    let movers = plain_movers()
+    let mut numbers: List<usize> = List::with_capacity(COUNT)
+    for i in 0..COUNT { numbers.push(i) }
+    let mut best = u64::MAX
+    let mut sum: f32 = 0.0
+    for _ in 0..RUNS {
+        let start = now()
+        for i in &numbers {
+            let m = movers.get(i) else continue
+            sum += m.position.value.x + m.velocity.value.x
+        }
+        let took = now() - start
+        if took < best { best = took }
+    }
+    report("  plain ({sum})", best)
+}
+
+// The kinds of query a system makes, and what's done around them.
+
+fn query_read() {
+    let world = movers()
+    let movers = plain_movers()
+    let mut best = u64::MAX
+    let mut plain_best = u64::MAX
+    let mut sum: f32 = 0.0
+    for _ in 0..RUNS {
+        let start = now()
+        for (e, p) in world.query<Position>() { sum += p.value.x }
+        let took = now() - start
+        if took < best { best = took }
+        let start = now()
+        for m in &movers { sum += m.position.value.x }
+        let took = now() - start
+        if took < plain_best { plain_best = took }
+    }
+    report("query_read ({sum})", best)
+    report("  plain", plain_best)
+}
+
+fn query_write() {
+    let mut world = movers()
+    let mut movers = plain_movers()
+    let mut best = u64::MAX
+    let mut plain_best = u64::MAX
+    for _ in 0..RUNS {
+        let start = now()
+        for (e, p) in world.query_mut<Position>() { p.value.x += 1.0 }
+        let took = now() - start
+        if took < best { best = took }
+        let start = now()
+        for m in &mut movers { m.position.value.x += 1.0 }
+        let took = now() - start
+        if took < plain_best { plain_best = took }
+    }
+    report("query_write", best)
+    report("  plain", plain_best)
+}
+
+fn query_both() {
+    let world = movers()
+    let movers = plain_movers()
+    let mut best = u64::MAX
+    let mut plain_best = u64::MAX
+    let mut sum: f32 = 0.0
+    for _ in 0..RUNS {
+        let start = now()
+        for (e, p, v) in world.query_both<Position, Velocity>() { sum += p.value.x * v.value.x }
+        let took = now() - start
+        if took < best { best = took }
+        let start = now()
+        for m in &movers { sum += m.position.value.x * m.velocity.value.x }
+        let took = now() - start
+        if took < plain_best { plain_best = took }
+    }
+    report("query_both ({sum})", best)
+    report("  plain", plain_best)
+}
+
+/// A thing with a place, and a speed half of the time.
+@Copy
+struct Drifter {
+    position: Position,
+    velocity: Velocity?,
+}
+
+/// `COUNT` entities with a place, every other one with a speed too: the query skips those without.
+fn query_half() {
+    let mut world = ecs::World::new()
+    let mut drifters: List<Drifter> = List::empty()
+    for i in 0..COUNT {
+        let e = world.spawn()
+        world.add(e, Position { value: vec3(1.0, 0.0, 0.0) })
+        let moves = i % 2 == 0
+        if moves { world.add(e, Velocity { value: vec3(1.0, 0.0, 0.0) }) }
+        drifters.push(Drifter {
+            position: Position { value: vec3(1.0, 0.0, 0.0) },
+            velocity: if moves { Velocity { value: vec3(1.0, 0.0, 0.0) } } else { none },
+        })
+    }
+    let mut best = u64::MAX
+    let mut plain_best = u64::MAX
+    for _ in 0..RUNS {
+        let start = now()
+        for (e, p, v) in world.query_mut_with<Position, Velocity>() { p.value += v.value }
+        let took = now() - start
+        if took < best { best = took }
+        let start = now()
+        for d in &mut drifters {
+            let v = d.velocity else continue
+            d.position.value += v.value
+        }
+        let took = now() - start
+        if took < plain_best { plain_best = took }
+    }
+    report("query_half", best)
+    report("  plain", plain_best)
+}
+
+/// `simple_iter` the way it was before queries: the entities with a speed, then each one's speed and place by the entity.
+fn with_get() {
+    let mut world = movers()
+    let mut best = u64::MAX
+    for _ in 0..RUNS {
+        let start = now()
+        for e in world.with<Velocity>() {
+            let velocity = *(world.get<Velocity>(e) else continue)
+            let position = world.get_mut<Position>(e) else continue
+            position.value += velocity.value
+        }
+        let took = now() - start
+        if took < best { best = took }
+    }
+    report("with_get", best)
+}
+
+/// One in a hundred places written, then the entities whose place changed since asked for, as a system that only does work for what changed does.
+fn changed() {
+    let mut world = movers()
+    let entities = world.all()
+    let mut best = u64::MAX
+    let mut found: usize = 0
+    for _ in 0..RUNS {
+        let since = world.clock()
+        for i in 0..COUNT / 100 {
+            let e = *(entities.get(i * 100) else continue)
+            let p = world.get_mut<Position>(e) else continue
+            p.value.x += 1.0
+        }
+        let start = now()
+        found = world.changed<Position>(since).len
+        let took = now() - start
+        if took < best { best = took }
+    }
+    report("changed ({found})", best)
+}
+
+fn despawn() {
+    let mut best = u64::MAX
+    let mut left: usize = 0
+    for _ in 0..RUNS {
+        let mut world = movers()
+        let entities = world.all()
+        let start = now()
+        for e in &entities { world.despawn(e) }
+        let took = now() - start
+        left = world.count
+        if took < best { best = took }
+    }
+    report("despawn ({left} left)", best)
+}
+
+fn main() {
+    println("ecs bench, {COUNT} entities, fastest of {RUNS}; each with the same done without an ecs below it")
+    simple_insert()
+    plain_insert()
+    simple_iter()
+    plain_iter()
+    fragmented_iter()
+    plain_fragmented_iter()
+    add_remove()
+    plain_add_remove()
+    get()
+    plain_get()
+    query_read()
+    query_write()
+    query_both()
+    query_half()
+    with_get()
+    changed()
+    despawn()
+}

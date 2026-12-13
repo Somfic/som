@@ -29,12 +29,7 @@ coverage-html/
 /example/level/sims/
 /example/level/characters/
 
-# A library's own C, `libs/<name>/libs/<c>`: `make -C` there builds it here
-/libs/cui/libs/cui/build/
-/libs/jolt/libs/jolt/build/
-/libs/image/libs/stb/build/
-# Where they were built before moving into `libs/<name>/libs/<c>`
-/libs/cui/build/
-/libs/image/build/
+# A package's own C library, `packages/<name>/libs/<c>`: `make -C` there builds it here
+/packages/*/libs/*/build/
 # `example/tps/download.sh` puts what it uses of Godot's Third Person Shooter demo here, not in the repo
 /example/tps/tps-demo/

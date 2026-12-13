@@ -1,0 +1,984 @@
+// `som test packages/ecs` runs these.
+
+@Inspect
+struct Position {
+    x: f32,
+    y: f32,
+}
+
+@Inspect
+struct Health {
+    hp: i32,
+    alive: bool,
+}
+
+@Inspect
+struct Appearance {
+    name: string,
+    tint: Vec3,
+    turn: Quat,
+    place: Position,
+}
+
+/// A visitor that writes down what it is shown, one line for each: `begin`, the fields as `name = value`, `end`.
+struct Notes {
+    lines: List<string>,
+    depth: i32,
+}
+
+impl Visitor for Notes {
+    fn begin(&mut self, name: string, icon: string) { self.lines.push("begin {name}"); self.depth += 1 }
+    fn end(&mut self) { self.lines.push(string::from("end")); self.depth -= 1 }
+    fn float(&mut self, name: string, value: &mut f32, look: &Look) { self.lines.push("{name} = {*value}") }
+    fn int(&mut self, name: string, value: &mut i32, look: &Look) { self.lines.push("{name} = {*value}") }
+    fn boolean(&mut self, name: string, value: &mut bool, look: &Look) { self.lines.push("{name} = {*value}") }
+    fn text(&mut self, name: string, value: &mut string, look: &Look) { self.lines.push("{name} = {*value}") }
+    fn label(&mut self, name: string, text: string, look: &Look) { self.lines.push("{name} is {text}") }
+    fn vec2(&mut self, name: string, value: &mut Vec2, look: &Look) { self.lines.push("{name} = {value.x}, {value.y}") }
+    fn vec3(&mut self, name: string, value: &mut Vec3, look: &Look) { self.lines.push("{name} = {value.x}, {value.y}, {value.z}") }
+    fn vec4(&mut self, name: string, value: &mut Vec4, look: &Look) { self.lines.push("{name} = {value.x}, {value.y}, {value.z}, {value.w}") }
+    fn color(&mut self, name: string, value: &mut Color, look: &Look) { let v = *value as Vec3; self.lines.push("{name} = {v.x}, {v.y}, {v.z}") }
+    fn color_alpha(&mut self, name: string, value: &mut Color<Translucent>, look: &Look) { let v = *value as Vec4; self.lines.push("{name} = {v.x}, {v.y}, {v.z}, {v.w}") }
+    fn choice(&mut self, name: string, names: &List<string>, index: &mut usize, look: &Look) {}
+    fn action(&mut self, name: string, label: string) -> bool = false;
+    fn rotation(&mut self, name: string, value: &mut Quat, look: &Look) { self.lines.push("{name} turns") }
+}
+
+/// A visitor that changes what it is shown: every float one more, every whole number doubled, every flag turned.
+struct Changer {}
+
+impl Visitor for Changer {
+    fn begin(&mut self, name: string, icon: string) {}
+    fn end(&mut self) {}
+    fn float(&mut self, name: string, value: &mut f32, look: &Look) { *value += 1.0 }
+    fn int(&mut self, name: string, value: &mut i32, look: &Look) { *value = *value * 2 }
+    fn boolean(&mut self, name: string, value: &mut bool, look: &Look) { *value = !*value }
+    fn text(&mut self, name: string, value: &mut string, look: &Look) {}
+    fn label(&mut self, name: string, text: string, look: &Look) {}
+    fn vec2(&mut self, name: string, value: &mut Vec2, look: &Look) {}
+    fn vec3(&mut self, name: string, value: &mut Vec3, look: &Look) {}
+    fn vec4(&mut self, name: string, value: &mut Vec4, look: &Look) {}
+    fn color(&mut self, name: string, value: &mut Color, look: &Look) {}
+    fn color_alpha(&mut self, name: string, value: &mut Color<Translucent>, look: &Look) {}
+    fn choice(&mut self, name: string, names: &List<string>, index: &mut usize, look: &Look) {}
+    fn action(&mut self, name: string, label: string) -> bool = false;
+    fn rotation(&mut self, name: string, value: &mut Quat, look: &Look) {}
+}
+
+fn lines_of(visitor: &any Visitor) -> List<string> {
+    let notes = visitor as? &Notes else return List::empty()
+    let mut out: List<string> = List::empty()
+    for line in &notes.lines { out.push(Share::share(line)) }
+    out
+}
+
+fn has_line(lines: &List<string>, text: string) -> bool {
+    for line in lines { if *line == text { return true } }
+    false
+}
+
+@test
+fn a_new_entity_is_alive_and_has_nothing() {
+    let mut world = World::new()
+    let e = world.spawn()
+    assert(world.alive(e) && world.count == 1, "alive")
+    assert(!world.has<Position>(e), "no position")
+    assert(world.get<Position>(e) == none, "none to get")
+    assert(world.components_of(e).len == 0, "no components")
+}
+
+@test
+fn a_component_is_added_read_changed_and_removed() {
+    let mut world = World::new()
+    let e = world.spawn()
+    world.add(e, Position { x: 1.0, y: 2.0 })
+    assert(world.has<Position>(e) && !world.has<Health>(e), "has")
+    let p = world.get<Position>(e) else @fail("no position")
+    assert(p.x == 1.0 && p.y == 2.0, "read")
+    let m = world.get_mut<Position>(e) else @fail("no position")
+    m.x = 5.0
+    let again = world.get<Position>(e) else @fail("no position")
+    assert(again.x == 5.0, "changed")
+    let taken = world.remove<Position>(e) else @fail("nothing taken")
+    assert(taken.y == 2.0 && !world.has<Position>(e), "removed")
+    assert(world.remove<Position>(e) == none, "nothing left to remove")
+}
+
+@test
+fn adding_a_component_again_replaces_it() {
+    let mut world = World::new()
+    let e = world.spawn()
+    world.add(e, Health { hp: 3, alive: true })
+    world.add(e, Health { hp: 9, alive: false })
+    let h = world.get<Health>(e) else @fail("no health")
+    assert(h.hp == 9 && !h.alive, "replaced")
+    assert(world.with<Health>().len == 1, "still one")
+}
+
+@test
+fn each_type_has_a_column_of_its_own_and_with_lists_who_has_one() {
+    let mut world = World::new()
+    let a = world.spawn()
+    let b = world.spawn()
+    let c = world.spawn()
+    world.add(a, Position { x: 0.0, y: 0.0 })
+    world.add(b, Position { x: 1.0, y: 1.0 })
+    world.add(b, Health { hp: 1, alive: true })
+    world.add(c, Health { hp: 2, alive: true })
+    let with_position = world.with<Position>()
+    assert(with_position.len == 2 && with_position[0] == a && with_position[1] == b, "positions")
+    let with_health = world.with<Health>()
+    assert(with_health.len == 2 && with_health[0] == b && with_health[1] == c, "health")
+    assert(world.first<Health>() == b, "first")
+    assert(world.first<Appearance>() == none, "none have a look")
+}
+
+@test
+fn taking_one_away_leaves_the_others_where_they_were_found() {
+    let mut world = World::new()
+    let mut made: List<Entity> = List::empty()
+    for i in 0..5 {
+        let e = world.spawn()
+        world.add(e, Health { hp: i, alive: true })
+        made.push(e)
+    }
+    // Takes the first: the last moves into its place in the column, and each is still found by its own.
+    world.remove<Health>(made[0])
+    for i in 1..5 {
+        let h = world.get<Health>(made[i as usize]) else @fail("lost {i}")
+        assert(h.hp == i, "{i} has {h.hp}")
+    }
+    assert(world.get<Health>(made[0]) == none && world.with<Health>().len == 4, "gone")
+    // And the last one can go too.
+    world.remove<Health>(made[4])
+    let h = world.get<Health>(made[3]) else @fail("lost 3")
+    assert(h.hp == 3 && world.with<Health>().len == 3, "the rest")
+}
+
+@test
+fn a_despawned_entity_is_gone_and_its_number_is_used_again_by_another() {
+    let mut world = World::new()
+    let a = world.spawn()
+    world.add(a, Position { x: 1.0, y: 1.0 })
+    world.despawn(a)
+    assert(!world.alive(a) && world.count == 0, "gone")
+    assert(world.get<Position>(a) == none && world.with<Position>().len == 0, "its components too")
+    let b = world.spawn()
+    assert(b.index == a.index && b.generation != a.generation, "the number again, another generation")
+    assert(world.alive(b) && !world.alive(a), "the new one is alive, the old one isn't")
+    // What was kept of the old one finds nothing of the new one's.
+    world.add(b, Position { x: 7.0, y: 7.0 })
+    assert(world.get<Position>(a) == none, "the old entity doesn't see the new one's component")
+    world.add(a, Position { x: 9.0, y: 9.0 })
+    let p = world.get<Position>(b) else @fail("no position")
+    assert(p.x == 7.0, "and can't give it one")
+}
+
+@test
+fn a_parent_has_children_and_roots_are_what_hang_from_nothing() {
+    let mut world = World::new()
+    let root = world.spawn()
+    let left = world.spawn()
+    let right = world.spawn()
+    let leaf = world.spawn()
+    world.set_parent(left, root)
+    world.set_parent(right, root)
+    world.set_parent(leaf, left)
+    assert(world.parent_of(leaf) == left && world.parent_of(root) == none, "parents")
+    let kids = world.children(root)
+    assert(kids.len == 2 && kids[0] == left && kids[1] == right, "children in order")
+    assert(world.children(leaf).len == 0, "a leaf has none")
+    let roots = world.roots()
+    assert(roots.len == 1 && roots[0] == root, "one root")
+    world.set_parent(leaf, Entity::nobody())
+    assert(world.parent_of(leaf) == none && world.roots().len == 2, "taken off")
+}
+
+@test
+fn despawning_an_entity_despawns_what_hangs_from_it() {
+    let mut world = World::new()
+    let root = world.spawn()
+    let child = world.spawn()
+    let grandchild = world.spawn()
+    let other = world.spawn()
+    world.set_parent(child, root)
+    world.set_parent(grandchild, child)
+    world.add(grandchild, Position { x: 1.0, y: 1.0 })
+    world.despawn(root)
+    assert(!world.alive(root) && !world.alive(child) && !world.alive(grandchild), "the whole tree")
+    assert(world.alive(other) && world.count == 1, "and nothing else")
+    assert(world.with<Position>().len == 0, "its components")
+}
+
+@test
+fn components_are_listed_by_type_name() {
+    let mut world = World::new()
+    let e = world.spawn()
+    world.add(e, Name::of("hero"))
+    world.add(e, Health { hp: 1, alive: true })
+    let names = world.components_of(e)
+    assert(names.len == 2, "{names.len}")
+    assert(names[0].contains(&"Name") && names[1].contains(&"Health"), "{names[0]}, {names[1]}")
+}
+
+@test
+fn a_visitor_is_shown_each_component_and_its_fields() {
+    let mut world = World::new()
+    let e = world.spawn()
+    world.add(e, Name::of("hero"))
+    world.add(e, Health { hp: 7, alive: true })
+    let mut notes: any Visitor = Notes { lines: List::empty(), depth: 0 }
+    world.inspect(e, &mut notes)
+    let lines = lines_of(&notes)
+    assert(has_line(&lines, string::from("text = hero")), "the name")
+    assert(has_line(&lines, string::from("hp = 7")) && has_line(&lines, string::from("alive = true")), "health")
+    // Each component in a group: begin, its fields, end.
+    let mut begins = 0
+    let mut ends = 0
+    for line in &lines {
+        if line.contains(&"begin ") { begins += 1 }
+        if *line == "end" { ends += 1 }
+    }
+    assert(begins == 2 && ends == 2, "{begins} begins, {ends} ends")
+}
+
+@test
+fn fields_of_every_kind_and_structs_in_structs_are_shown() {
+    let mut world = World::new()
+    let e = world.spawn()
+    world.add(e, Appearance { name: string::from("red"), tint: vec3(1.0, 0.5, 0.0), turn: Quat::identity(), place: Position { x: 3.0, y: 4.0 } })
+    let mut notes: any Visitor = Notes { lines: List::empty(), depth: 0 }
+    world.inspect(e, &mut notes)
+    let lines = lines_of(&notes)
+    assert(has_line(&lines, string::from("name = red")), "text")
+    assert(has_line(&lines, string::from("tint = 1, 0.5, 0")), "vec3")
+    assert(has_line(&lines, string::from("turn turns")), "rotation")
+    // The struct in it is a group of its own, `place`, with its fields.
+    assert(has_line(&lines, string::from("begin place")) && has_line(&lines, string::from("x = 3")) && has_line(&lines, string::from("y = 4")), "nested")
+}
+
+@test
+fn a_visitor_that_changes_what_it_is_shown_changes_the_component() {
+    let mut world = World::new()
+    let e = world.spawn()
+    world.add(e, Position { x: 1.0, y: 2.0 })
+    world.add(e, Health { hp: 5, alive: true })
+    let mut changer: any Visitor = Changer {}
+    world.inspect(e, &mut changer)
+    let p = world.get<Position>(e) else @fail("no position")
+    assert(p.x == 2.0 && p.y == 3.0, "floats +1: {p.x}, {p.y}")
+    let h = world.get<Health>(e) else @fail("no health")
+    assert(h.hp == 10 && !h.alive, "int doubled, flag turned: {h.hp}")
+}
+
+@test
+fn a_transform_is_a_component_that_shows_its_place_turn_and_size() {
+    let mut world = World::new()
+    let e = world.spawn()
+    world.add(e, Transform::new(vec3(1.0, 2.0, 3.0), Quat::identity()))
+    let mut notes: any Visitor = Notes { lines: List::empty(), depth: 0 }
+    world.inspect(e, &mut notes)
+    let lines = lines_of(&notes)
+    assert(has_line(&lines, string::from("position = 1, 2, 3")) && has_line(&lines, string::from("scale = 1")), "transform")
+}
+
+@test
+fn an_entity_shows_as_where_it_is() {
+    let mut world = World::new()
+    let parent = world.spawn()
+    let child = world.spawn()
+    world.set_parent(child, parent)
+    let mut notes: any Visitor = Notes { lines: List::empty(), depth: 0 }
+    world.inspect(child, &mut notes)
+    let lines = lines_of(&notes)
+    assert(has_line(&lines, string::from("entity is 0:0")), "the parent")
+}
+
+/// A visitor that writes down how each field was to be shown: `name: min max slider step suffix tooltip readonly`.
+struct Looks {
+    lines: List<string>,
+}
+
+impl Looks {
+    fn note(&mut self, name: string, look: &Look) {
+        let min = if look.min { "{look.min}" } else { string::from("-") }
+        let max = if look.max { "{look.max}" } else { string::from("-") }
+        let step = if look.step { "{look.step}" } else { string::from("-") }
+        let suffix = if look.suffix { Share::share(&look.suffix) } else { string::from("-") }
+        let tooltip = if look.tooltip { Share::share(&look.tooltip) } else { string::from("-") }
+        self.lines.push("{name}: {min} {max} {look.slider} {step} {suffix} {tooltip} {look.readonly}")
+    }
+}
+
+impl Visitor for Looks {
+    fn begin(&mut self, name: string, icon: string) {}
+    fn end(&mut self) {}
+    fn float(&mut self, name: string, value: &mut f32, look: &Look) { self.note(name, look) }
+    fn int(&mut self, name: string, value: &mut i32, look: &Look) { self.note(name, look) }
+    fn boolean(&mut self, name: string, value: &mut bool, look: &Look) { self.note(name, look) }
+    fn text(&mut self, name: string, value: &mut string, look: &Look) { self.note(name, look) }
+    fn label(&mut self, name: string, text: string, look: &Look) { self.note(name, look) }
+    fn vec2(&mut self, name: string, value: &mut Vec2, look: &Look) { self.note(name, look) }
+    fn vec3(&mut self, name: string, value: &mut Vec3, look: &Look) { self.note(name, look) }
+    fn vec4(&mut self, name: string, value: &mut Vec4, look: &Look) { self.note(name, look) }
+    fn color(&mut self, name: string, value: &mut Color, look: &Look) { self.note(name, look) }
+    fn color_alpha(&mut self, name: string, value: &mut Color<Translucent>, look: &Look) { self.note(name, look) }
+    fn choice(&mut self, name: string, names: &List<string>, index: &mut usize, look: &Look) {}
+    fn action(&mut self, name: string, label: string) -> bool = false;
+    fn rotation(&mut self, name: string, value: &mut Quat, look: &Look) { self.note(name, look) }
+}
+
+@Inspect
+@Icon("heart")
+struct Vitals {
+    @Range(0..100) @Suffix("hp")
+    current: i32,
+    @Min(1) @Max(500) @Tooltip("how much it can have")
+    capacity: f32,
+    @Slider(0.0, 1.0) @Step(0.05)
+    fraction: f32,
+    @Hidden
+    ticks: u32,
+    @Readonly
+    id: i32,
+    plain: f32,
+}
+
+@Inspect
+struct Untitled {
+    n: i32,
+}
+
+fn looks_of(world: &mut World, e: Entity) -> List<string> {
+    let mut visitor: any Visitor = Looks { lines: List::empty() }
+    world.inspect(e, &mut visitor)
+    let looks = &visitor as? &Looks else return List::empty()
+    let mut out: List<string> = List::empty()
+    for line in &looks.lines { out.push(Share::share(line)) }
+    out
+}
+
+@test
+fn a_field_is_shown_as_its_annotations_say() {
+    let mut world = World::new()
+    let e = world.spawn()
+    world.add(e, Vitals { current: 5, capacity: 100.0, fraction: 0.5, ticks: 9, id: 3, plain: 1.0 })
+    let lines = looks_of(&mut world, e)
+    assert(has_line(&lines, string::from("current: 0 100 true - hp - false")), "range and suffix")
+    assert(has_line(&lines, string::from("capacity: 1 500 false - - how much it can have false")), "min, max and tooltip")
+    assert(has_line(&lines, string::from("fraction: 0 1 true 0.05 - - false")), "slider and step")
+    assert(has_line(&lines, string::from("id: - - false - - - true")), "read only")
+    assert(has_line(&lines, string::from("plain: - - false - - - false")), "nothing said of it")
+}
+
+@test
+fn a_hidden_field_is_not_shown() {
+    let mut world = World::new()
+    let e = world.spawn()
+    world.add(e, Vitals { current: 5, capacity: 100.0, fraction: 0.5, ticks: 9, id: 3, plain: 1.0 })
+    let lines = looks_of(&mut world, e)
+    assert(lines.len == 5, "five of six: {lines.len}")
+    for line in &lines { assert(!line.contains(&"ticks"), "ticks") }
+}
+
+fn icon_of<T: Inspect>() -> string = T::icon();
+
+@test
+fn a_type_has_the_icon_it_is_annotated_with() {
+    assert(icon_of<Vitals>() == "heart", "annotated")
+    assert(icon_of<Untitled>() == "", "none")
+    assert(icon_of<Transform>() == "move", "by hand")
+}
+
+@test
+fn bounds_clamp_a_number() {
+    let look = Look::of(Min::of(1.0), Max::of(5.0), none, none, none, none, none, none)
+    assert(look.bounded(0.0) == 1.0 && look.bounded(9.0) == 5.0 && look.bounded(3.0) == 3.0, "min and max")
+    assert(Look::plain().bounded(123.0) == 123.0, "none")
+}
+
+@Inspect
+@Icon("camera")
+struct Lens {
+    zoom: f32,
+}
+
+@test
+fn an_entity_has_the_icon_of_what_it_is_not_what_every_entity_has() {
+    let mut world = World::new()
+    let camera = world.spawn()
+    world.add(camera, Name::of("camera"))
+    world.add(camera, Transform::identity())
+    world.add(camera, Lens { zoom: 1.0 })
+    assert(world.icon_of(camera) == "camera", "the last that has one: {world.icon_of(camera)}")
+    let bare = world.spawn()
+    world.add(bare, Name::of("bare"))
+    assert(world.icon_of(bare) == "", "a name has none: what every entity has isn't what it is")
+    let nothing = world.spawn()
+    assert(world.icon_of(nothing) == "", "none")
+}
+
+@test
+fn a_component_group_is_begun_with_its_icon() {
+    let mut world = World::new()
+    let e = world.spawn()
+    world.add(e, Lens { zoom: 2.0 })
+    let mut visitor: any Visitor = Icons { seen: List::empty() }
+    world.inspect(e, &mut visitor)
+    let icons = &visitor as? &Icons else return
+    assert(icons.seen.len == 1 && icons.seen[0] == "camera", "{icons.seen.len}")
+}
+
+/// A visitor that writes down the icon each group begins with.
+struct Icons {
+    seen: List<string>,
+}
+
+impl Visitor for Icons {
+    fn begin(&mut self, name: string, icon: string) { self.seen.push(icon) }
+    fn end(&mut self) {}
+    fn float(&mut self, name: string, value: &mut f32, look: &Look) {}
+    fn int(&mut self, name: string, value: &mut i32, look: &Look) {}
+    fn boolean(&mut self, name: string, value: &mut bool, look: &Look) {}
+    fn text(&mut self, name: string, value: &mut string, look: &Look) {}
+    fn label(&mut self, name: string, text: string, look: &Look) {}
+    fn vec2(&mut self, name: string, value: &mut Vec2, look: &Look) {}
+    fn vec3(&mut self, name: string, value: &mut Vec3, look: &Look) {}
+    fn vec4(&mut self, name: string, value: &mut Vec4, look: &Look) {}
+    fn color(&mut self, name: string, value: &mut Color, look: &Look) {}
+    fn color_alpha(&mut self, name: string, value: &mut Color<Translucent>, look: &Look) {}
+    fn choice(&mut self, name: string, names: &List<string>, index: &mut usize, look: &Look) {}
+    fn action(&mut self, name: string, label: string) -> bool = false;
+    fn rotation(&mut self, name: string, value: &mut Quat, look: &Look) {}
+}
+
+/// A visitor that writes down the title and group each field is shown with: `title [group]`.
+struct Titles {
+    lines: List<string>,
+}
+
+impl Titles {
+    fn note(&mut self, name: string, look: &Look) {
+        let group = if look.group { Share::share(&look.group) } else { string::from("-") }
+        self.lines.push("{look.title(name)} [{group}]")
+    }
+}
+
+impl Visitor for Titles {
+    fn begin(&mut self, name: string, icon: string) {}
+    fn end(&mut self) {}
+    fn float(&mut self, name: string, value: &mut f32, look: &Look) { self.note(name, look) }
+    fn int(&mut self, name: string, value: &mut i32, look: &Look) { self.note(name, look) }
+    fn boolean(&mut self, name: string, value: &mut bool, look: &Look) { self.note(name, look) }
+    fn text(&mut self, name: string, value: &mut string, look: &Look) { self.note(name, look) }
+    fn label(&mut self, name: string, text: string, look: &Look) { self.note(name, look) }
+    fn vec2(&mut self, name: string, value: &mut Vec2, look: &Look) { self.note(name, look) }
+    fn vec3(&mut self, name: string, value: &mut Vec3, look: &Look) { self.note(name, look) }
+    fn vec4(&mut self, name: string, value: &mut Vec4, look: &Look) { self.note(name, look) }
+    fn color(&mut self, name: string, value: &mut Color, look: &Look) { self.note(name, look) }
+    fn color_alpha(&mut self, name: string, value: &mut Color<Translucent>, look: &Look) { self.note(name, look) }
+    fn choice(&mut self, name: string, names: &List<string>, index: &mut usize, look: &Look) {}
+    fn action(&mut self, name: string, label: string) -> bool = false;
+    fn rotation(&mut self, name: string, value: &mut Quat, look: &Look) { self.note(name, look) }
+}
+
+@Inspect
+struct Tuning {
+    @Group("Movement")
+    walk_speed: f32,
+    @Group("Movement")
+    run_speed: f32,
+    @Label("Max HP") @Group("Combat")
+    max_health: i32,
+    plain_field: i32,
+}
+
+@test
+fn a_field_is_titled_by_its_label_or_its_name_made_readable_and_grouped() {
+    let mut world = World::new()
+    let e = world.spawn()
+    world.add(e, Tuning { walk_speed: 1.0, run_speed: 3.0, max_health: 10, plain_field: 0 })
+    let mut visitor: any Visitor = Titles { lines: List::empty() }
+    world.inspect(e, &mut visitor)
+    let titles = &visitor as? &Titles else return
+    let lines = &titles.lines
+    assert(has_line(lines, string::from("Walk speed [Movement]")), "an unlabelled field in a group")
+    assert(has_line(lines, string::from("Run speed [Movement]")), "and the next in it")
+    assert(has_line(lines, string::from("Max HP [Combat]")), "a label wins over the name")
+    assert(has_line(lines, string::from("Plain field [-]")), "no group")
+}
+
+@test
+fn a_name_is_made_readable_by_a_capital_and_spaces() {
+    assert(humanize(string::from("max_health")) == "Max health", "two words")
+    assert(humanize(string::from("x")) == "X", "one letter")
+    assert(humanize(string::from("hp")) == "Hp", "one word")
+    assert(humanize(string::from("")) == "", "none")
+}
+
+@Inspect
+struct Paint {
+    wall: Color,
+    glass: Color<Translucent>,
+}
+
+@test
+fn a_field_of_the_type_color_is_shown_as_one_with_no_annotation() {
+    let mut world = World::new()
+    let e = world.spawn()
+    world.add(e, Paint { wall: rgb(1.0, 0.5, 0.0), glass: rgba(0.0, 0.25, 1.0, 0.5) })
+    let mut notes: any Visitor = Notes { lines: List::empty(), depth: 0 }
+    world.inspect(e, &mut notes)
+    let lines = lines_of(&notes)
+    assert(has_line(&lines, string::from("wall = 1, 0.5, 0")), "an opaque colour has three amounts")
+    assert(has_line(&lines, string::from("glass = 0, 0.25, 1, 0.5")), "a translucent one has an alpha too")
+}
+
+@Choice @Eq @Copy
+enum Gait { Walk, Run, Fly }
+
+@Choice @Eq @Copy
+enum Grade { Low = 3, Medium = 7, High }
+
+@Inspect
+struct Mover {
+    gait: Gait,
+    grade: Grade,
+    speed: f32,
+}
+
+/// A visitor that takes the choice at `pick` for each list it's shown, and writes down the names and where it was.
+struct Chooser {
+    pick: usize,
+    seen: List<string>,
+}
+
+impl Visitor for Chooser {
+    fn begin(&mut self, name: string, icon: string) {}
+    fn end(&mut self) {}
+    fn float(&mut self, name: string, value: &mut f32, look: &Look) {}
+    fn int(&mut self, name: string, value: &mut i32, look: &Look) {}
+    fn boolean(&mut self, name: string, value: &mut bool, look: &Look) {}
+    fn text(&mut self, name: string, value: &mut string, look: &Look) {}
+    fn label(&mut self, name: string, text: string, look: &Look) {}
+    fn vec2(&mut self, name: string, value: &mut Vec2, look: &Look) {}
+    fn vec3(&mut self, name: string, value: &mut Vec3, look: &Look) {}
+    fn vec4(&mut self, name: string, value: &mut Vec4, look: &Look) {}
+    fn color(&mut self, name: string, value: &mut Color, look: &Look) {}
+    fn color_alpha(&mut self, name: string, value: &mut Color<Translucent>, look: &Look) {}
+    fn rotation(&mut self, name: string, value: &mut Quat, look: &Look) {}
+    fn choice(&mut self, name: string, names: &List<string>, index: &mut usize, look: &Look) {
+        let mut line = "{name}: "
+        for n in names { line = "{line}{n} " }
+        self.seen.push("{line}at {*index}")
+        if self.pick < names.len { *index = self.pick }
+    }
+    fn action(&mut self, name: string, label: string) -> bool = false;
+}
+
+@test
+fn an_enum_marked_choice_is_a_list_of_its_variants_with_the_one_it_is_picked() {
+    let mut world = World::new()
+    let e = world.spawn()
+    world.add(e, Mover { gait: Gait::Run, grade: Grade::High, speed: 1.0 })
+    // Asked for the one it is already, it keeps it, and says what there is: the names as they're written, and where it is, which isn't what a number written for it says.
+    let mut visitor: any Visitor = Chooser { pick: 99, seen: List::empty() }
+    world.inspect(e, &mut visitor)
+    let chooser = &visitor as? &Chooser else return
+    assert(has_line(&chooser.seen, string::from("gait: Walk Run Fly at 1")), "the gait")
+    assert(has_line(&chooser.seen, string::from("grade: Low Medium High at 2")), "the grade, by place and not by the 3, 7 and 8 it is written with")
+}
+
+@test
+fn picking_from_the_list_makes_that_variant_of_the_enum() {
+    let mut world = World::new()
+    let e = world.spawn()
+    world.add(e, Mover { gait: Gait::Walk, grade: Grade::Low, speed: 1.0 })
+    let mut visitor: any Visitor = Chooser { pick: 2, seen: List::empty() }
+    world.inspect(e, &mut visitor)
+    let m = world.get<Mover>(e) else @fail("no mover")
+    assert(m.gait == Gait::Fly && m.grade == Grade::High, "the third of each")
+    assert(m.speed == 1.0, "and nothing else is touched")
+}
+
+@Inspect
+struct Limits {
+    cap: f32?,
+    steps: List<i32>,
+}
+
+/// A visitor that writes down what it's shown, flips each switch if `flip`, and presses the button called `press`.
+struct Edits {
+    lines: List<string>,
+    flip: bool,
+    press: string,
+}
+
+impl Visitor for Edits {
+    fn begin(&mut self, name: string, icon: string) { self.lines.push("begin {name}") }
+    fn end(&mut self) { self.lines.push(string::from("end")) }
+    fn float(&mut self, name: string, value: &mut f32, look: &Look) { self.lines.push("{name} = {*value}") }
+    fn int(&mut self, name: string, value: &mut i32, look: &Look) { self.lines.push("{name} = {*value}") }
+    fn boolean(&mut self, name: string, value: &mut bool, look: &Look) {
+        self.lines.push("{name} is {*value}")
+        if self.flip { *value = !*value }
+    }
+    fn text(&mut self, name: string, value: &mut string, look: &Look) {}
+    fn label(&mut self, name: string, text: string, look: &Look) { self.lines.push("{name} has {text}") }
+    fn vec2(&mut self, name: string, value: &mut Vec2, look: &Look) {}
+    fn vec3(&mut self, name: string, value: &mut Vec3, look: &Look) {}
+    fn vec4(&mut self, name: string, value: &mut Vec4, look: &Look) {}
+    fn color(&mut self, name: string, value: &mut Color, look: &Look) {}
+    fn color_alpha(&mut self, name: string, value: &mut Color<Translucent>, look: &Look) {}
+    fn rotation(&mut self, name: string, value: &mut Quat, look: &Look) {}
+    fn choice(&mut self, name: string, names: &List<string>, index: &mut usize, look: &Look) {}
+    fn action(&mut self, name: string, label: string) -> bool {
+        self.lines.push("button {name}")
+        name == self.press
+    }
+}
+
+fn edited(world: &mut World, e: Entity, flip: bool, press: string) -> List<string> {
+    let mut visitor: any Visitor = Edits { lines: List::empty(), flip, press }
+    world.inspect(e, &mut visitor)
+    let edits = &visitor as? &Edits else return List::empty()
+    let mut out: List<string> = List::empty()
+    for line in &edits.lines { out.push(Share::share(line)) }
+    out
+}
+
+@test
+fn an_optional_is_a_switch_and_the_value_when_it_has_one() {
+    let mut world = World::new()
+    let without = world.spawn()
+    world.add(without, Limits { cap: none, steps: List::empty() })
+    let lines = edited(&mut world, without, false, string::from(""))
+    assert(has_line(&lines, string::from("cap is false")), "a switch, off")
+    assert(!has_line(&lines, string::from("begin cap")), "no value to show")
+    let with = world.spawn()
+    world.add(with, Limits { cap: 2.5, steps: List::empty() })
+    let shown = edited(&mut world, with, false, string::from(""))
+    assert(has_line(&shown, string::from("cap is true")) && has_line(&shown, string::from("begin cap")) && has_line(&shown, string::from("value = 2.5")), "a switch, on, and the value in a group")
+}
+
+@test
+fn switching_an_optional_on_gives_it_a_default_and_off_takes_it_away() {
+    let mut world = World::new()
+    let e = world.spawn()
+    world.add(e, Limits { cap: none, steps: List::empty() })
+    edited(&mut world, e, true, string::from(""))
+    let on = world.get<Limits>(e) else @fail("no limits")
+    assert(on.cap != none, "on")
+    edited(&mut world, e, true, string::from(""))
+    let off = world.get<Limits>(e) else @fail("no limits")
+    assert(off.cap == none, "off again")
+}
+
+@test
+fn a_list_shows_its_elements_and_two_buttons_add_and_take_the_last_away() {
+    let mut world = World::new()
+    let e = world.spawn()
+    let mut steps: List<i32> = List::empty()
+    steps.push(4)
+    steps.push(9)
+    world.add(e, Limits { cap: none, steps })
+    let lines = edited(&mut world, e, false, string::from(""))
+    assert(has_line(&lines, string::from("count has 2")) && has_line(&lines, string::from("0 = 4")) && has_line(&lines, string::from("1 = 9")), "its count and elements")
+    assert(has_line(&lines, string::from("button add")) && has_line(&lines, string::from("button remove")), "both buttons")
+    edited(&mut world, e, false, string::from("add"))
+    let added = world.get<Limits>(e) else @fail("no limits")
+    assert(added.steps.len == 3 && added.steps[2] == 0, "one more, a default")
+    edited(&mut world, e, false, string::from("remove"))
+    edited(&mut world, e, false, string::from("remove"))
+    let taken = world.get<Limits>(e) else @fail("no limits")
+    assert(taken.steps.len == 1 && taken.steps[0] == 4, "two taken from the end")
+    // None left: there is nothing to take away, so no button for it.
+    edited(&mut world, e, false, string::from("remove"))
+    let none_left = edited(&mut world, e, false, string::from(""))
+    assert(!has_line(&none_left, string::from("button remove")), "no button with nothing to take")
+}
+
+/// A visitor that changes every flag it is shown, if `flip`, and says so only if `honest`.
+struct Flipper {
+    flip: bool,
+    honest: bool,
+    changed: bool,
+}
+
+impl Visitor for Flipper {
+    fn begin(&mut self, name: string, icon: string) {}
+    fn end(&mut self) {}
+    fn float(&mut self, name: string, value: &mut f32, look: &Look) {}
+    fn int(&mut self, name: string, value: &mut i32, look: &Look) {}
+    fn boolean(&mut self, name: string, value: &mut bool, look: &Look) {
+        if self.flip {
+            *value = !*value
+            self.changed = true
+        }
+    }
+    fn text(&mut self, name: string, value: &mut string, look: &Look) {}
+    fn label(&mut self, name: string, text: string, look: &Look) {}
+    fn vec2(&mut self, name: string, value: &mut Vec2, look: &Look) {}
+    fn vec3(&mut self, name: string, value: &mut Vec3, look: &Look) {}
+    fn vec4(&mut self, name: string, value: &mut Vec4, look: &Look) {}
+    fn color(&mut self, name: string, value: &mut Color, look: &Look) {}
+    fn color_alpha(&mut self, name: string, value: &mut Color<Translucent>, look: &Look) {}
+    fn rotation(&mut self, name: string, value: &mut Quat, look: &Look) {}
+    fn choice(&mut self, name: string, names: &List<string>, index: &mut usize, look: &Look) {}
+    fn action(&mut self, name: string, label: string) -> bool = false;
+    fn edited(&mut self) -> bool {
+        let was = self.changed
+        self.changed = false
+        was && self.honest
+    }
+}
+
+fn shown_to_flipper(world: &mut World, e: Entity, flip: bool, honest: bool) {
+    let mut visitor: any Visitor = Flipper { flip, honest, changed: false }
+    world.inspect(e, &mut visitor)
+}
+
+@test
+fn a_component_added_is_changed_since_the_start_and_not_since_the_clock_after_it() {
+    let mut world = World::new()
+    let a = world.spawn()
+    world.add(a, Health { hp: 3, alive: true })
+    let first = world.changed<Health>(0)
+    assert(first.len == 1, "a new component is a change")
+    let seen = world.clock()
+    assert(world.changed<Health>(seen).len == 0, "nothing since")
+    let b = world.spawn()
+    world.add(b, Health { hp: 5, alive: true })
+    let later = world.changed<Health>(seen)
+    assert(later.len == 1, "only the one added since")
+    let who = later.get(0) else @fail("no entity")
+    assert(*who == b, "which is the new one")
+}
+
+@test
+fn asking_for_a_component_to_change_counts_as_changing_it_and_asking_to_look_does_not() {
+    let mut world = World::new()
+    let a = world.spawn()
+    let b = world.spawn()
+    world.add(a, Health { hp: 3, alive: true })
+    world.add(b, Health { hp: 3, alive: true })
+    let seen = world.clock()
+    let looked = world.get<Health>(a)
+    assert(world.changed<Health>(seen).len == 0, "looking changes nothing")
+    let written = world.get_mut<Health>(b) else @fail("no health")
+    written.hp = 4
+    let changed = world.changed<Health>(seen)
+    assert(changed.len == 1, "one was changed")
+    let who = changed.get(0) else @fail("no entity")
+    assert(*who == b, "the one asked to change")
+    // A component of another type isn't touched by it.
+    assert(world.changed<Position>(seen).len == 0, "another type, unchanged")
+}
+
+@test
+fn a_value_that_moves_when_another_is_taken_away_keeps_when_it_was_written() {
+    let mut world = World::new()
+    let a = world.spawn()
+    let b = world.spawn()
+    let c = world.spawn()
+    world.add(a, Health { hp: 1, alive: true })
+    world.add(b, Health { hp: 2, alive: true })
+    let seen = world.clock()
+    world.add(c, Health { hp: 3, alive: true })
+    // c is last: taking a away puts c where a was, with c's own stamp.
+    let gone = world.remove<Health>(a)
+    let changed = world.changed<Health>(seen)
+    assert(changed.len == 1, "still one change")
+    let who = changed.get(0) else @fail("no entity")
+    assert(*who == c, "c, from where it is now")
+    assert(world.changed<Health>(0).len == 2, "b and c are there, both written once")
+}
+
+@test
+fn a_component_shown_to_a_visitor_is_changed_only_if_the_visitor_says_it_changed_something() {
+    let mut world = World::new()
+    let e = world.spawn()
+    world.add(e, Health { hp: 3, alive: true })
+    let seen = world.clock()
+    shown_to_flipper(&mut world, e, false, true)
+    assert(world.changed<Health>(seen).len == 0, "only looked at")
+    shown_to_flipper(&mut world, e, true, false)
+    assert(world.changed<Health>(seen).len == 0, "a visitor that doesn't say marks nothing")
+    shown_to_flipper(&mut world, e, true, true)
+    assert(world.changed<Health>(seen).len == 1, "edited, and it said so")
+    let after = world.clock()
+    shown_to_flipper(&mut world, e, false, true)
+    assert(world.changed<Health>(after).len == 0, "and not again just from being shown")
+}
+
+@test
+fn a_component_is_added_once_and_written_again_is_only_changed() {
+    let mut world = World::new()
+    let a = world.spawn()
+    world.add(a, Health { hp: 3, alive: true })
+    let seen = world.clock()
+    // Written again, by add and by get_mut: changed, not added.
+    world.add(a, Health { hp: 4, alive: true })
+    let written = world.get_mut<Health>(a) else @fail("no health")
+    written.hp = 5
+    assert(world.added<Health>(seen).len == 0, "not new")
+    assert(world.changed<Health>(seen).len == 1, "but changed")
+    let b = world.spawn()
+    world.add(b, Health { hp: 1, alive: true })
+    let new = world.added<Health>(seen)
+    assert(new.len == 1, "one new since")
+    let who = new.get(0) else @fail("no entity")
+    assert(*who == b, "the one given it")
+    assert(world.added<Health>(0).len == 2, "both, from the start")
+}
+
+@test
+fn what_is_taken_away_is_removed_by_remove_and_by_despawn_with_what_hangs_from_it() {
+    let mut world = World::new()
+    let a = world.spawn()
+    let b = world.spawn()
+    let child = world.spawn()
+    world.add(a, Health { hp: 1, alive: true })
+    world.add(b, Health { hp: 2, alive: true })
+    world.add(child, Health { hp: 3, alive: true })
+    world.set_parent(child, b)
+    let seen = world.clock()
+    assert(world.removed<Health>(seen).len == 0, "nothing yet")
+    let gone = world.remove<Health>(a)
+    let first = world.removed<Health>(seen)
+    assert(first.len == 1, "a's was taken away")
+    let after = world.clock()
+    world.despawn(b)
+    let later = world.removed<Health>(after)
+    assert(later.len == 2, "b's and its child's, despawned with it: {later.len}")
+    let mut found_child = false
+    for e in &later { if e == child { found_child = true } }
+    assert(found_child, "the child's among them")
+    assert(world.removed<Health>(0).len == 3, "all three, from the start")
+    // Another type's are its own.
+    assert(world.removed<Position>(0).len == 0, "nothing of another type")
+}
+
+@test
+fn a_component_lent_out_and_put_back_is_neither_removed_nor_added_but_is_written() {
+    let mut world = World::new()
+    let a = world.spawn()
+    world.add(a, Health { hp: 3, alive: true })
+    let seen = world.clock()
+    let mut lent = world.take<Health>(a) else @fail("nothing lent")
+    assert(!world.has<Health>(a), "it doesn't have it while it is out")
+    // The world can be used whole meanwhile.
+    let other = world.spawn()
+    world.add(other, Position { x: 1.0, y: 2.0 })
+    lent.hp = 7
+    world.put(a, lent)
+    let back = world.get<Health>(a) else @fail("not back")
+    assert(back.hp == 7, "back as it was changed")
+    assert(world.removed<Health>(seen).len == 0, "not taken away")
+    assert(world.added<Health>(seen).len == 0, "not new")
+    assert(world.changed<Health>(seen).len == 1, "but written")
+}
+
+@test
+fn a_component_lent_by_an_entity_despawned_meanwhile_is_dropped_when_it_is_put_back() {
+    let mut world = World::new()
+    let a = world.spawn()
+    world.add(a, Health { hp: 3, alive: true })
+    let lent = world.take<Health>(a) else @fail("nothing lent")
+    world.despawn(a)
+    world.put(a, lent)
+    assert(world.with<Health>().len == 0, "nobody has it")
+}
+
+@test
+fn the_entities_with_both_have_one_of_each() {
+    let mut world = World::new()
+    let a = world.spawn()
+    let b = world.spawn()
+    let c = world.spawn()
+    world.add(a, Health { hp: 1, alive: true })
+    world.add(b, Health { hp: 2, alive: true })
+    world.add(b, Position { x: 0.0, y: 0.0 })
+    world.add(c, Position { x: 0.0, y: 0.0 })
+    let both = world.with_both<Health, Position>()
+    assert(both.len == 1, "only b: {both.len}")
+    let who = both.get(0) else @fail("no entity")
+    assert(*who == b, "b")
+}
+
+@test
+fn a_query_goes_through_a_column_and_changes_what_it_gives() {
+    let mut world = World::new()
+    for i in 0..4 {
+        let e = world.spawn()
+        world.add(e, Position { x: i as f32, y: 0.0 })
+    }
+    let other = world.spawn()
+    world.add(other, Health { hp: 1, alive: true })
+    for (e, p) in world.query_mut<Position>() { p.y = p.x * 2.0 }
+    let mut count = 0
+    let mut sum: f32 = 0.0
+    for (e, p) in world.query<Position>() {
+        count += 1
+        sum += p.y
+    }
+    assert(count == 4 && sum == 12.0, "each position, changed")
+    let mut none_had = 0
+    for (e, p) in world.query<Name>() { none_had += 1 }
+    assert(none_had == 0, "a type nothing has gives nothing")
+}
+
+@test
+fn a_query_of_two_gives_the_entities_that_have_both() {
+    let mut world = World::new()
+    let mut both: List<Entity> = List::empty()
+    for i in 0..6 {
+        let e = world.spawn()
+        world.add(e, Position { x: i as f32, y: 0.0 })
+        if i % 2 == 0 {
+            world.add(e, Health { hp: i as i32, alive: true })
+            both.push(e)
+        }
+    }
+    let lonely = world.spawn()
+    world.add(lonely, Health { hp: 100, alive: true })
+    for (e, p, h) in world.query_mut_with<Position, Health>() { p.y = h.hp as f32 }
+    let mut seen: List<Entity> = List::empty()
+    for (e, p, h) in world.query_both<Position, Health>() {
+        assert(p.y == h.hp as f32, "changed from what it read")
+        seen.push(e)
+    }
+    assert(seen.len == both.len, "only those with both")
+    for i in 0..both.len {
+        let want = both.get(i) else @fail("no entity")
+        let got = seen.get(i) else @fail("too few")
+        assert(*want == *got, "in the order they got the first")
+    }
+    let p = world.get<Position>(world.first<Position>() else @fail("none")) else @fail("no position")
+    assert(p.y == 0.0, "the one with only a position isn't changed")
+}
+
+@test
+fn a_query_to_change_counts_as_writing_what_it_goes_through() {
+    let mut world = World::new()
+    let e = world.spawn()
+    world.add(e, Position { x: 1.0, y: 2.0 })
+    let seen = world.clock()
+    assert(world.changed<Position>(seen).len == 0, "nothing since")
+    for (e, p) in world.query<Position>() {}
+    assert(world.changed<Position>(seen).len == 0, "reading isn't writing")
+    for (e, p) in world.query_mut<Position>() {}
+    assert(world.changed<Position>(seen).len == 1, "going through to change is")
+}
+
+@test
+fn the_kinds_find_each_column_as_they_grow() {
+    let mut kinds = Kinds::empty()
+    // Ids that share their low bits, so they're put after each other.
+    for i in 1..200 { kinds.add((i as u64) * 1024, i as usize) }
+    for i in 1..200 {
+        let found = kinds.find((i as u64) * 1024) else @fail("not found")
+        assert(found == i as usize, "its own column")
+    }
+    assert(kinds.find(7) == none, "one never added isn't found")
+}

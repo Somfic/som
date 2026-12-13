@@ -1,0 +1,4 @@
+Package {
+    name: "character"
+    uses: [local("../jolt"), local("../physics")]
+}

@@ -1,0 +1,4 @@
+Package {
+    name: "level"
+    uses: [local("../../packages/tria")]
+}

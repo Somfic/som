@@ -220,7 +220,6 @@ impl Parser<'_> {
         };
         self.add_item(Item::Use(som_ast::Use {
             path: path(&som_lang::PACKAGE_MODULE),
-            from: None,
             alias: None,
             public: false,
         }));
@@ -447,23 +446,10 @@ impl Parser<'_> {
             }
             false => None,
         };
-        // `use wgpu from "../libs/wgpu";`: a library, and where it is.
-        let from = match self.ident_ahead(0) == Some("from") {
-            true => {
-                self.advance();
-                if !self.at(TokenKind::Text) {
-                    self.error_expected(&[TokenKind::Text], "where the package is, in quotes");
-                    return None;
-                }
-                Some(self.parse_quoted())
-            }
-            false => None,
-        };
         self.expect_terminator("a semicolon after the use statement")?;
         Some(Use {
             path,
             public,
-            from,
             alias,
         })
     }

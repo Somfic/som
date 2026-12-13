@@ -92,7 +92,7 @@ Infinite loops (10M-step budget, points at the running line), constant cycles (`
 - [x] **The prover asks for `b >= 0` of a `usize`.** In `for k in 1..BINS { let b = BINS - k; … sizes[b] }`, with `sizes: [Bounds; BINS]`, it says "`b` is only known to be at most `11`, and `sizes.len` is 12", then wants `b >= 0 && b < sizes.len`: an unsigned number is never below 0, and at most 11 is below 12. `std/gpu/ray/ray.som`'s `best_split` reads the bins with `get` because of it (2026-12-04). Fixed (2026-12-08): `let b = BINS - k` isn't a difference, so what it's at most and least is learned instead; `cheapest` indexes.
 - [x] **The borrow checker counts a value's own borrow as outliving it when an argument leaves early.** `middles = middles.grow(*(centres.get(item) else return))` is "reference to `middles` outlives it … `middles` stops existing here", pointing at the `return`; so are `x = x.join(list.get(b) else continue)` and `items.push(*(list.get(i) else return none))`. The borrow of the receiver for the call shouldn't be live while its arguments are worked out, and nothing it gives back holds a reference (`Bounds` is plain numbers). Putting the argument in a `let` first works, as `std/gpu/ray/ray.som` does. Also reported only by the corpus' `the_standard_library_checks`: `som run` of a program using that std code compiled and ran without a word (2026-12-04).
   Fixed (2026-12-06): a temporary that won't be read again lets its loans go (`7-borrowcheck/src/liveness.rs`). `ray.som`'s binning joins `sizes.get(b) else continue` in place.
-- [x] **A `&mut` taken out of an optional field stays borrowed by a call whose result holds no reference.** In `It::next` below, `c.find()` gives a `usize?`, yet `c.last(slot)` is "cannot borrow `**c` as mutable because it is also borrowed as immutable". The same two calls on a `&mut C` parameter (`plain`) are fine. It's what a query iterator holding `&mut Column<T>?` does: find the next slot, then give its value to change (`libs/ecs/query.som`, `QueryMutWith::next`); a `loop` that skips slots and `return`s from inside fails the same way (2026-12-11).
+- [x] **A `&mut` taken out of an optional field stays borrowed by a call whose result holds no reference.** In `It::next` below, `c.find()` gives a `usize?`, yet `c.last(slot)` is "cannot borrow `**c` as mutable because it is also borrowed as immutable". The same two calls on a `&mut C` parameter (`plain`) are fine. It's what a query iterator holding `&mut Column<T>?` does: find the next slot, then give its value to change (`packages/ecs/query.som`, `QueryMutWith::next`); a `loop` that skips slots and `return`s from inside fails the same way (2026-12-11).
   ```som
   struct C { xs: List<i32> }
 
@@ -192,7 +192,7 @@ needed by the `@gpu` work too.
 
 ## Shaders (2026-11-20, see docs/shaders.md)
 
-`@fragment` and `@compute` → WGSL via `gpu::shader(f)`/`gpu::kernel(f)`, running through the `wgpu` library (`libs/wgpu`). GLSL and the raylib adapter were dropped 2026-11-23.
+`@fragment` and `@compute` → WGSL via `gpu::shader(f)`/`gpu::kernel(f)`, running through the `wgpu` library (`packages/wgpu`). GLSL and the raylib adapter were dropped 2026-11-23.
 
 - [x] `@if GPU`: GPU as a system, `som::gl` built-ins, availability over the call graph, GPU copies in lowering (2026-11-20).
 - [ ] A generic function without a written return type whose body ends in a per-instance `@for f in T` can't be called as a statement ("cannot infer the type"); write the return type.
@@ -215,7 +215,7 @@ needed by the `@gpu` work too.
 - [ ] Breaking out of two loops at once still falls back to the `switch` loop: use a flag variable instead.
 - [x] `gpu::Shader<U>` (GLSL + uniform names + allocation-free `each`), `@name(f)`, `glsl(f)` at run time, raylib adapter in `example/shader/raylib_shader.som` (2026-11-21).
 - [ ] Uniform structs need `pub` fields, since `Shader::each` reads them from std. Decide whether `@for f in T` copies may read private fields (reflection privilege).
-- [ ] **An enum can't be a uniform.** A shader closure capturing a `Copy` enum with numbered variants (`post::Tonemap`) is "a uniform can't be a `Tonemap`", and an `impl From<&Tonemap> for gpu::Uniform` doesn't help, since the list of what a uniform may be is fixed. Such an enum could go as its `u32` and be matched on the GPU. `libs/rndr` captures `tonemap as u32` and makes it again in the shader with `Tonemap::numbered` (2026-12-10).
+- [ ] **An enum can't be a uniform.** A shader closure capturing a `Copy` enum with numbered variants (`post::Tonemap`) is "a uniform can't be a `Tonemap`", and an `impl From<&Tonemap> for gpu::Uniform` doesn't help, since the list of what a uniform may be is fixed. Such an enum could go as its `u32` and be matched on the GPU. `packages/rndr` captures `tonemap as u32` and makes it again in the shader with `Tonemap::numbered` (2026-12-10).
 - [x] `u32` uniforms (2026-11-23).
 - [ ] A shader without uniforms can't use `Shader::fragment` (its signature bound takes `&U`): add a form for `fn(Fragment) -> Vector<4, f32>`.
 - [x] Native vectors: `[T; 2..4]` and `Vector` are `vecN`; std's vector ops are GLSL operators (2026-11-21).
@@ -227,7 +227,7 @@ needed by the `@gpu` work too.
 - [ ] Pass a `gpu::Buffer` to a function on the GPU: specialise the function per buffer, until naga takes `unrestricted_pointer_parameters`.
 - [ ] Kernels writing more than their own item (scatter, atomics), or more than one buffer; 2D dispatch for images.
 - [ ] A `gpu::Buffer` on the CPU (holding its items), so kernels using `get` can be tested there.
-- [x] The wgpu host as a library, `libs/wgpu`, found by `use wgpu;` through library roots (`$SOM_PATH`, then `libs/` beside std), with input, frame time, alpha blending and a `Painter` (rects, circles, a 5x7 font of its own) (2026-11-23).
+- [x] The wgpu host as a library, `packages/wgpu`, found by `use wgpu;` through library roots (`$SOM_PATH`, then `libs/` beside std), with input, frame time, alpha blending and a `Painter` (rects, circles, a 5x7 font of its own) (2026-11-23).
 - [x] The shooter, `example/wgpu` and `example/life` on `wgpu` (2026-11-23).
 - [ ] The shooter runs at ~30 fps on a high density screen (4x raylib's pixels): draw the halls at a lower resolution, or in one pass with the HUD.
 - [ ] Each `Shader::draw` is its own render pass and submit: batch a frame's draws.
@@ -465,7 +465,7 @@ matched to parameters by their enum: `Color<Linear>`.)
 
 ## Found writing the G-buffer libraries (2026-12-05)
 
-What `libs/rndr/gbuffer`, `libs/picture`, `libs/rndr/post` and the render targets in `libs/wgpu` ran into,
+What `packages/rndr/gbuffer`, `libs/picture`, `packages/rndr/post` and the render targets in `packages/wgpu` ran into,
 and what they do instead. Where a fix wasn't tried, it says so.
 
 - [ ] **Overload resolution doesn't make `&[T; N]` a `&[T]`, or guess a closure's parameter
@@ -473,24 +473,24 @@ and what they do instead. Where a fix wasn't tried, it says so.
   with `&[f32; 1]`, because `write` has three overloads, though `gpu.mesh(&[…], &[0, 1, 2])`,
   one function, takes the same arrays. `gpu.texture(1, 1, &[colour])` picked the closure
   overload ("can't be called as `fn(i32, i32) -> …`"), and `gpu.texture(1, 1, (x, y) => c)` is
-  "ambiguous call … cannot determine which overload". `libs/rndr/post` fills its one-item buffer with a
-  kernel instead of writing it; `libs/rndr/gbuffer` writes `(x: i32, y: i32)`.
+  "ambiguous call … cannot determine which overload". `packages/rndr/post` fills its one-item buffer with a
+  kernel instead of writing it; `packages/rndr/gbuffer` writes `(x: i32, y: i32)`.
   Half done (2026-12-11): `&[1.0, 2.0]` written out, not yet an array, fits a `&[T]` overload of what it holds (`List::from(&[…])`, `Hasher::write(&[1, 2])`). Test: `overloading/borrowed_array_written_out_picks_the_slice`. The closure half is still open.
 - [ ] **The prover doesn't know the length something was made with.** `Atomic::add(1, …)` is
   "can't tell `1 < sums.len` holds here" for `sums` made by `gpu.atomics(2)` and kept in a
-  struct. `libs/rndr/post` guards with `if 1 < sums.len { … }` and reads its one-item buffer with
+  struct. `packages/rndr/post` guards with `if 1 < sums.len { … }` and reads its one-item buffer with
   `clamped(0)`. A fact on the call that made it (`.len == len`) might carry it; not tried.
 - [x] **A count that's an invariant of a struct isn't known to the prover.** In `Rendered`,
   `views: [V; MOST_TARGETS]` with `count <= MOST_TARGETS`, `views[i]` for `i in 0..count` is
-  "possibly out of bounds"; `libs/wgpu` loops `for i in 0..MOST_TARGETS if i < count`. The same
+  "possibly out of bounds"; `packages/wgpu` loops `for i in 0..MOST_TARGETS if i < count`. The same
   for an index a function returns into a list it searched (`rendered.as_slice()[at]`):
   `rendered_for` returns the item itself. A struct `@contract` (`count <= N`) or a result that
   says "below `list.len`" may be what to use here; not tried.
   Works (2026-12-08) where the struct says it: `@contract .count <= MOST_TARGETS` (`invariants/count_below_an_array_length`);
-  `libs/wgpu` doesn't say it yet.
+  `packages/wgpu` doesn't say it yet.
 - [x] **No assignment through a list or slice index.** `list.as_slice_mut()[i] = x` and
   `…[i].field = x` are "cannot assign to this expression: expected a variable, field or
-  dereference" (an array's `self.buffers[at] = b` is fine). `libs/wgpu` loops `for r in
+  dereference" (an array's `self.buffers[at] = b` is fine). `packages/wgpu` loops `for r in
   list.as_slice_mut() if r.image == id { r.drawn = v }`, which scans for what it could index.
   `IndexMut` for `List` and slices?
   Fixed (2026-12-06) in the checker: `list.as_slice_mut()[i] = x` is a place now; the prover still wants the index known below the slice's length.
@@ -504,7 +504,7 @@ and what they do instead. Where a fix wasn't tried, it says so.
 - [ ] **A conditional import with an empty first branch fails to parse.** At the top of a file,
   `@if WEB { // only a comment } else { use extern "SDL3" from "SDL3/SDL.h"; }` is "expected
   identifier, found `extern`", pointing at the `use extern` of the `else`: misleading.
-  `@if !WEB { use extern … }` works (`libs/picture`), and so does `libs/wgpu`'s, whose first
+  `@if !WEB { use extern … }` works (`libs/picture`), and so does `packages/wgpu`'s, whose first
   branch isn't empty. Not narrowed further.
 - [ ] **A closure ending in a call that gives a value fails with no hint about `;`.** `gpu.each`
   wants `()`, and `sums.add(1, n)` as its last line (it gives the old value) is "expected `()`,
@@ -515,7 +515,7 @@ and what they do instead. Where a fix wasn't tried, it says so.
   hit.t }` work, and it's not written anywhere which is meant. Say how to match one, and what
   the error should say.
 - [ ] **Methods can't be added to a `std` type from a library.** `impl<T> gpu::Image<T> { pub fn
-  save_png … }` in `libs/wgpu` is "cannot add methods to `gpu::Image`" (the message is good: "a
+  save_png … }` in `packages/wgpu` is "cannot add methods to `gpu::Image`" (the message is good: "a
   trait of your own can still be implemented for it"). The trait works, `wgpu::SavePng`, but
   its method has to be `pub fn` in the trait to be called as `image.save_png(…)`, or it's "only
   called through `SavePng`". Is an extension form wanted, a method from a library on a type from
@@ -530,10 +530,10 @@ and what they do instead. Where a fix wasn't tried, it says so.
   `impl Pass for Never { …; fn wanted(&self) -> bool = false }`, `never.wanted()` is `false`, and
   `wanted()` on the same value held as an `any Pass` is `true`: the trait's body runs, not the
   impl's. `docs/any.md` says an `any` holds each method the implementations write. Found making
-  `libs/rndr/pipeline`'s `Pass`, whose `runs` and `gpu_ms` are now required methods (every pass
+  `packages/rndr/pipeline`'s `Pass`, whose `runs` and `gpu_ms` are now required methods (every pass
   writes `= true` / `= 0.0`) as the way round it. Those two traits and a `main` that calls
   `wanted()` directly and through a `List<any Pass>` of one `Always` and one `Never` reproduce it.
-  Fixed (2026-12-06): an `any` holds a default method too when an implementation could write it (`Typed::held_by_any`). `libs/rndr/pipeline`'s `runs` and `gpu_ms` have their defaults back, and the passes that wrote `= true` / `= 0.0` don't.
+  Fixed (2026-12-06): an `any` holds a default method too when an implementation could write it (`Typed::held_by_any`). `packages/rndr/pipeline`'s `runs` and `gpu_ms` have their defaults back, and the passes that wrote `= true` / `= 0.0` don't.
 - [ ] **A shader closure can't read a buffer through a reference to a struct that holds it, or
   through a variable a call or a `&` gave.** With `let exposure = &frame.exposure`, `exposure.get()`
   (`fn get(&self) -> f32 = .value.clamped(0)`) is "`Exposure::get(…)` is given a buffer that isn't
@@ -542,20 +542,20 @@ and what they do instead. Where a fix wasn't tried, it says so.
   captured and `.get()` worked, and so does writing the argument in the closure as a path,
   `post::finish(light, &exposed.value)` with `let exposed = &frame.exposure`, as `&on.traced`
   does. The hint, "give it the buffer the kernel or shader captures, `&cells`", is the rule; a
-  buffer should be followed through a plain variable too. `libs/rndr/post`'s `finish` takes
+  buffer should be followed through a plain variable too. `packages/rndr/post`'s `finish` takes
   `&gpu::Buffer<f32>` and `Exposure::value` is `pub` for it.
 - [x] **The prover doesn't know `x.max(1)` isn't 0.** `let width = (image.width as usize).max(1)`
   then `i % width` is "dividing by `width`, which might be 0", though `max(1)` is at least 1; only
   an `if width != 0 { … }` around it (or around the whole loop) satisfies it. A `max`/`clamp` with a
   constant lower bound should give the proof of `>= bound`, as a comparison does. Found writing a
   scan of the G-buffer for NaN normals (a degenerate triangle's `flat` was NaN: one pixel on it for a
-  frame turned a denoiser's weights NaN across a 125-pixel square; fixed in `libs/rndr/gbuffer`).
+  frame turned a denoiser's weights NaN across a 125-pixel square; fixed in `packages/rndr/gbuffer`).
   Done (2026-12-07): std's integer `max` and `min` say what they give, `@contract result >= self && result >= other`, which a `let` of one learns. Test: `conditions/divisor_of_max_one`.
 
 ## Found porting CUI (2026-12-05)
 
-Running a C UI library (`libs/cui`, `example/cui`) through `use extern "cui" from "cui/cui.h"` and
-drawing it with `libs/wgpu`. Each item below was reproduced on its own with a few lines, in a scratch
+Running a C UI library (`packages/cui`, `example/cui`) through `use extern "cui" from "cui/cui.h"` and
+drawing it with `packages/wgpu`. Each item below was reproduced on its own with a few lines, in a scratch
 folder, against `target/debug/som` built from the working tree that day.
 
 ### Language
@@ -576,17 +576,17 @@ folder, against `target/debug/som` built from the working tree that day.
   function is fine. Found calling `gpu.mesh_raw<Corner>(…)`; with a different name in scope it
   came out as "cannot find variable `Corner`, did you mean `corner`?", which is worse. Worked
   round by typing the binding: `let mesh: wgpu::Mesh<Corner> = gpu.mesh_raw(…)`.
-  Fixed (2026-12-06): `s.make<i32>()`, when `(` follows the `>`. `libs/cui` writes `gpu.mesh_raw<Corner>(…)`.
+  Fixed (2026-12-06): `s.make<i32>()`, when `(` follows the `>`. `packages/cui` writes `gpu.mesh_raw<Corner>(…)`.
 - [x] **Can't assign through a call that gives a `&mut`.**
   ```som
   fn get(s: &mut S) -> &mut S = s;
   get(&mut s).n = 2        // cannot assign to this expression
   ```
-  "expected a variable, field or dereference". Hit twice in `libs/cui`: `shared_of(user).cursor =
+  "expected a variable, field or dereference". Hit twice in `packages/cui`: `shared_of(user).cursor =
   …` (`shared_of` turns a C callback's `userdata` into a `&mut`, so this is the usual shape) and
   `slots.as_slice_mut().at_mut(i).live = false`. Both need `let r = …; r.field = …`.
   Fixed (2026-12-06): a field or element reached through a reference is a place, whatever gave it.
-  `libs/cui`'s `set_cursor` and `set_text_input_rect` write `shared_of(user).… = …`.
+  `packages/cui`'s `set_cursor` and `set_text_input_rect` write `shared_of(user).… = …`.
 - [ ] **An `extern struct` handle can't be cast or compared.** With `extern struct Handle;` (what
   SDL's `SDLCursor`, CUI's `CuiCtx`, wgpu's `…Impl` come out as): `h as *` is "cannot convert
   `Handle` to `*`", `h == h` is "cannot apply `==`", and `h != null()` the same. The hint offers
@@ -595,7 +595,7 @@ folder, against `target/debug/som` built from the working tree that day.
   and `as usize`.
 - [ ] **A raw `*` can't become a `&T`, and the hint doesn't say how.** `let r = raw as &P` is
   "numbers convert with `as`, and so do types with a `Cast` or a `From`". The way is
-  `(raw as *P).at(0)`, which `libs/wgpu` uses; the error should suggest it. It matters for C:
+  `(raw as *P).at(0)`, which `packages/wgpu` uses; the error should suggest it. It matters for C:
   everything a C function returns by pointer is a `*` (see the importer items below).
 - [x] **A library and an `extern` of the same name shadow each other, and the error blames the
   wrong thing.** Fixed: an `extern` library's module is `extern::tiny` inside the program (`som_lang::EXTERN_MODULE_PREFIX`), so
@@ -631,7 +631,7 @@ folder, against `target/debug/som` built from the working tree that day.
   ```
   is read as `let colour = lamp.color(colour.r * … )`, so `colour` isn't in scope in its own
   initialiser, and the three errors point at `colour` on the second line, not at the `(` that
-  made it a call. Found writing `lamp_weight` in `libs/rndr/reallife` (2026-12-05); worked round by
+  made it a call. Found writing `lamp_weight` in `packages/rndr/reallife` (2026-12-05); worked round by
   naming the sum (`let brightness = …`) and ending the expression on a line of its own. Same
   family as the one above (what ends a line, now that semicolons are optional): a line starting
   `(` or `[` after an expression could be a new statement when the line before is a complete
@@ -701,14 +701,14 @@ they may come from that.
 - [x] `example/calculator` (`extern "raylib"` + `use raylib`, now `use extern "raylib"`) and
   `example/cc` (`.share()`, which std's `Share` doesn't make `pub`: copies happen without it),
   found by `repo::examples` (2026-12-06).
-- [x] **A library that only a module of another uses was loaded twice** (2026-12-07). With `libs/rndr`'s parts
+- [x] **A library that only a module of another uses was loaded twice** (2026-12-07). With `packages/rndr`'s parts
   using `wgpu` and its root not, sponza failed with "expected `&mut Gpu`, found `&mut Gpu`" at cui's
   `ui.end_over(&mut window, &mut gpu)`. Finding what a library uses (`library_uses`), its own modules
   (`use rndr::realtime`, in `rndr`) were taken for a library and not followed, so what they used wasn't
   among its uses: `rndr` was checked with no `wgpu` before it, and had one of its own, which the program
   then saw rather than cui's. They're followed now; `a_library_only_a_module_of_another_uses_is_one_library`
   in `crates/tools/cli/tests/cli.rs`.
-- [ ] **`libs/wgpu` doesn't check as the root** (`som check libs/wgpu`): 156 errors, every one a
+- [ ] **`packages/wgpu` doesn't check as the root** (`som check packages/wgpu`): 156 errors, every one a
   `WGPUBufferDescriptor::INIT` and the like not found, the constants made of `webgpu.h`'s
   `WGPU_*_INIT` macros. It checks when a program or another library uses it, so it's how the
   header is imported when the library is the root. `repo::libs::wgpu` in `tests` is ignored until
@@ -739,7 +739,7 @@ they may come from that.
   Every `()` function is C's `som_unit` (a byte). Called through a `void (*)(…)` pointer that works
   on x86 and arm, and WebAssembly traps in `call_indirect` ("function signature mismatch")
   because it checks the whole signature. Native C callers (CUI's `texture_update`, `set_cursor`,
-  …) hid it. Worked round in `libs/cui/libs/cui/host`: C trampolines call som functions that return
+  …) hid it. Worked round in `packages/cui/libs/cui/host`: C trampolines call som functions that return
   `i32`. The fix is for a function whose address is taken, or any function pointer type returning
   `()`, to be `void` in C, at the call through a `fn(…)` too (a thunk only where the address is
   taken would break som's own indirect calls the other way). The trampolines can go then.
@@ -766,7 +766,7 @@ they may come from that.
   found". (An app and a library importing the same library name share one import too, so the
   app's header choice decides what the library sees.) Still so after the namespace change, which
   only stopped it clashing with libraries: it needs the headers' declarations merged, without
-  the ones one includes of the other twice, or an error saying so. `libs/cui` still has its
+  the ones one includes of the other twice, or an error saying so. `packages/cui` still has its
   `#include "cui_host.h"` appended to the vendored `cui.h` because of this and the one above.
 - [x] **A bare `as *` at the end of a line takes the next line's first word as its type.**
   ```som
@@ -780,13 +780,13 @@ they may come from that.
 - [x] **A library whose `extern` block has the name the program gives the library: "module `image`
   uses itself".** Fixed with the one above: the extern's lookup by name found the library's own
   module, and `loaded` (which seeded the headers already imported) held library names too, so an
-  extern named like a loaded library never had its header read. `libs/image` had `use extern "image" from "stb_image.h"`; a program writing
+  extern named like a loaded library never had its header read. `packages/image` had `use extern "image" from "stb_image.h"`; a program writing
   `use image from "../../libs/image"` got "this completes a cycle" pointing at the extern line. The
   same clash as the one above (a program importing a library and an extern of one name), now with
   the program naming only the library. Worked round by naming the C library `stb_image`
   (`libstb_image.a`). A library's imports shouldn't be in the program's names at all.
 
-### Found writing libs/json (2026-12-05, by a subagent)
+### Found writing packages/json (2026-12-05, by a subagent)
 
 - [x] **A function whose tail `if`/`else` branches each end in `List::push` fails the contract prover.**
   ```som
@@ -807,7 +807,7 @@ they may come from that.
 - [ ] **A string literal isn't accepted where `&string` is,** so callers write `parse(&"[1]")`; the hint
   says to add the `&`. A literal could borrow, as `"…"` is a constant.
 - [ ] **Methods can't be chained on an optional:** `m.get("a").get("b")` and `x.at(0).as_f64()` are
-  "might be `none`", which is why `libs/json` has `get_f64`, `get_usize` … beside `get`. An
+  "might be `none`", which is why `packages/json` has `get_f64`, `get_usize` … beside `get`. An
   `?.`-like chain, or `else` in the middle of one, would do.
 - [x] **`assert` proves nothing to the prover:** after `assert(v.len == 4)`, `v[3]` is still "possibly out
   of bounds". `assert(v.len == 4 && v[3] == x)` works by short circuit. An `assert` of a condition
@@ -825,7 +825,7 @@ they may come from that.
   `Share::share(s)` is how a borrowed string is copied, which isn't written anywhere near.
   Done (2026-12-11): it says the value is a `string` already, and that `Share::share(&…)` copies it.
 
-### Found writing libs/model/gltf (2026-12-05, by a subagent)
+### Found writing packages/model/gltf (2026-12-05, by a subagent)
 
 - [x] **Compiler panic: an array literal passed as a slice inside an expression-bodied function.**
   `crates/compiler/6-lower/src/stmt.rs:232`, "declared inside a scope". `som check` doesn't see it;
@@ -870,7 +870,7 @@ they may come from that.
   imported** (`gltf::Filter::Linear`): "cannot find type `Linear`", at every use in the file, though
   `Linear` is a `ColorSpace` variant the prelude knows. Probably the variant names of imported
   enums are looked up unqualified and two of them make the name ambiguous, which is then reported as
-  not found. Written `Color<ColorSpace::Linear>` in `libs/rndr/gbuffer` for now.
+  not found. Written `Color<ColorSpace::Linear>` in `packages/rndr/gbuffer` for now.
 - [x] **The prover doesn't see that `3 * t + 2 < len` follows from `t < len / 3`:** indexing a list
   in a `for t in 0..order.len / 3` loop needs `get(..) else break` for each index.
   Fixed (2026-12-08): `n / 3` is a place of its own, and `3 * t` is at most `n + 3 * d` where `t <= n / 3 + d`.
@@ -883,7 +883,7 @@ they may come from that.
   device); no debugger on the machine yet, so not traced. Whether closing the window by hand
   does it too isn't checked.
 
-### Found writing libs/dessert (2026-12-05, by a subagent)
+### Found writing packages/dessert (2026-12-05, by a subagent)
 
 - [ ] **Cross-module enum construction panics:** a library's `@for (k, v) in T { k => v(b) }` in an
   attribute impl, used on an enum in the user's program, panics at `6-lower/src/expr.rs:354`
@@ -980,11 +980,11 @@ they may come from that.
 
 - **A shader that captures a struct holding a generic handle nothing else has used panics the
   compiler** (`no copy of struct … for type arguments [u32]`, from `uniform_leaves`): `Exposure` holds an
-  `Atomic<u32>`, and `libs/rndr/realtime`'s `show` captures it before any code that makes one has been
+  `Atomic<u32>`, and `packages/rndr/realtime`'s `show` captures it before any code that makes one has been
   lowered, where the path tracer's happens to come after. `uniform_leaves` now treats a struct with no
   copy yet as a leaf. No corpus case reproduces it (it depends on the order things are lowered in), so
-  `som check libs/rndr` is what covers it.
-- A `Buffer` doesn't copy, so a struct of a draw's uniforms can't hold one the renderer keeps: `libs/rndr/realtime`
+  `som check packages/rndr` is what covers it.
+- A `Buffer` doesn't copy, so a struct of a draw's uniforms can't hold one the renderer keeps: `packages/rndr/realtime`
   makes a second `gpu::Buffer { id, len }` of it each draw. A `Buffer::handle(&self)` would say so.
 - A target can't be resized: a new window size makes a new `Target`, which takes another of the 1024 texture
   slots and doesn't give the old one back.
@@ -994,7 +994,7 @@ they may come from that.
   (`no copy of struct … for type arguments [Array …]`): the second pass holding a `wgpu::Material` put in a
   `pipeline::Pipeline` panicked, the first not, as nothing had asked for the copy yet. `any_inline` now makes the
   copies through every field (`make_structs_through`). No corpus case: it needs two instances of a struct that
-  holds a struct that holds a generic one, which only `libs/wgpu` has; `som check libs/rndr` covers it.
+  holds a struct that holds a generic one, which only `packages/wgpu` has; `som check packages/rndr` covers it.
 - A struct that holds a `&T` and is made by a function that takes `&mut Gpu` as well keeps the `Gpu`
   borrowed for as long as it lives (the result seems to borrow from every reference argument): `realtime::Frame`
   holds its model as a `*Model` instead, set by `set_model`.
@@ -1034,7 +1034,7 @@ aliasing mistake, not an ordering one, so typestate wouldn't catch it; the borro
 
 ### Lamp shadows in real time (2026-12-05)
 
-Point and spot lights have shadow maps now (`libs/rndr/realtime/local.som`): 24 layers of 1024 by 1024 shared, a spot taking one, a
+Point and spot lights have shadow maps now (`packages/rndr/realtime/local.som`): 24 layers of 1024 by 1024 shared, a spot taking one, a
 point light six; the brightest lamps at the camera get them, and they're drawn again only when which they are, where, or
 the model changes. What's left:
 
@@ -1051,7 +1051,7 @@ the model changes. What's left:
 
 ### Temporal antialiasing in real time (2026-12-05)
 
-`libs/rndr/realtime/antialias.som`: the picture is blended with the frame before's (`post::antialiased`), and, while the camera is
+`packages/rndr/realtime/antialias.som`: the picture is blended with the frame before's (`post::antialiased`), and, while the camera is
 still, the frame looks through a different place in each pixel (16 Halton points, `Random::halton`), so a still picture's edges
 come to be smooth, as the path tracer's sums do. What's left:
 
@@ -1066,7 +1066,7 @@ come to be smooth, as the path tracer's sums do. What's left:
 ### Cutting the GPU's memory (2026-12-06)
 
 The Bistro went from 6.2 GB to about 3.8 GB (process) by sharing the ray tracing upload, unloading the scene that isn't shown,
-compressing textures (`libs/image/blocks.som`) and slimming the vertices (`scene::Corner`, shared corners). The VRAM tab of the
+compressing textures (`packages/image/blocks.som`) and slimming the vertices (`scene::Corner`, shared corners). The VRAM tab of the
 dev UI (`Gpu::memory`, with an owner for each scene and pass) says where the rest is. What's left, biggest first:
 
 - Ray tracing, 634 MB for the Bistro: on a GPU with ray queries the shaders trace the hardware's structures, so the software
@@ -1090,7 +1090,7 @@ dev UI (`Gpu::memory`, with an owner for each scene and pass) says where the res
 
 - [ ] **Overdraw, and less of it.** The dev UI shows it now: "real time: overdraw" (fragments that pass the depth test,
   in the order the meshes are drawn) and "real time: triangles over each pixel" (no depth test: as many as could be
-  shaded). `libs/rndr/realtime/overdraw.som`, drawn additively (`wgpu::Material::adding`). Today nothing keeps it down
+  shaded). `packages/rndr/realtime/overdraw.som`, drawn additively (`wgpu::Material::adding`). Today nothing keeps it down
   beyond the depth test (`Less`, written): no depth prepass, no front-to-back order (a mesh a material, merged across the
   scene, drawn in material order), no backface culling (`TRIANGLES` is `CullMode::None`), and no frustum or occlusion
   culling (one mesh a material can't be culled by object). The G-buffer's fragment shader samples every texture before the
@@ -1201,7 +1201,7 @@ False errors (safe, but rejected):
   what the failed parse left (a `SunCascades::none()` "expected an identifier or constructor name"). `none` is a keyword; say so, and stop after the first error.
   Done (2026-12-07): it says `none` is a keyword, and where a name would be followed by what follows it (`(`, `:`, `=`, `,` …) reads it as the name, so nothing more is reported of it (`keyword_as_name`). Test: `parse/keyword_as_a_name`.
 
-## Found writing the cloth (2026-12-10, `libs/cloth`, `libs/tria/clothing.som`)
+## Found writing the cloth (2026-12-10, `packages/cloth`, `packages/tria/clothing.som`)
 
 ### Language
 
@@ -1236,15 +1236,15 @@ False errors (safe, but rejected):
   as `u32`s (failing on one that doesn't fit), so the same struct serves both sides; per-frame buffers of `f32`s wouldn't pay for it.
 - [ ] **A kernel can't capture a struct of buffers that also holds a number.** A struct all of buffers is bound as buffers (`is_handle`); one with a
   `u32` beside them is captured by reference and refused (`a shader can't capture sheet, a Sheets, which doesn't copy`). It could bind its
-  buffers and send its numbers as uniforms. `libs/cloth/gpu.som` keeps its collider count in a one-item buffer.
+  buffers and send its numbers as uniforms. `packages/cloth/gpu.som` keeps its collider count in a one-item buffer.
 - [ ] **A kernel binds every buffer of a struct it captures, read or not.** Capturing a cloth's `Sheets` to fill one of its own buffers binds that
   buffer read-only as well as the one written, and wgpu refuses the dispatch (`conflicting usages`). Binding only the fields the kernel reads
-  would let it; meanwhile `libs/cloth/gpu.som` captures single buffers there. The borrow checker can't see it either: the aliases a kernel
+  would let it; meanwhile `packages/cloth/gpu.som` captures single buffers there. The borrow checker can't see it either: the aliases a kernel
   needs (`gpu::Buffer { id, len }` of another) hide it from it.
 - [ ] **An array has `slice(len)`, a list `as_slice()`**: `[n].as_slice()` doesn't exist, and what `slice` on an array takes isn't obvious. One name for
   the whole of it, on both.
 - [ ] **An optional can't be a uniform.** A kernel that captures an `f32?` (a worn cloth's backstop) is "the host can't give the GPU `backstop`, a `f32?`", though a
-  buffer's items can be optionals. `libs/cloth/worn_gpu.som` passes it as a flag and a number. A `From<&T?> for gpu::Uniform` for each `T` that has one
+  buffer's items can be optionals. `packages/cloth/worn_gpu.som` passes it as a flag and a number. A `From<&T?> for gpu::Uniform` for each `T` that has one
   would let it.
 - [ ] **`gpu::Buffer { id, len }` can't tell its item type from how it is used after.** An alias of another buffer needs `let b: gpu::Buffer<u32> = gpu::Buffer { … }`.
 
@@ -1260,9 +1260,9 @@ False errors (safe, but rejected):
 
 ### Tools
 
-- [ ] **A C import isn't made again when a header it includes changes.** `libs/jolt` imports `jolt/jolt.h`, which includes `jolt_ext.h`; after `jolt_ext.h` got two functions, every program
-  said "cannot find function `jolt_ext_body_contacts`" until its `.build/imports` was deleted, and each program has a copy of its own (`libs/jolt/.build`, `libs/tria/.build`,
-  `example/level/.build`). The import should be keyed by every header it read, as a C compiler's dependency files are. (It also needed `make -C libs/jolt/libs/jolt` before it found them,
+- [ ] **A C import isn't made again when a header it includes changes.** `packages/jolt` imports `jolt/jolt.h`, which includes `jolt_ext.h`; after `jolt_ext.h` got two functions, every program
+  said "cannot find function `jolt_ext_body_contacts`" until its `.build/imports` was deleted, and each program has a copy of its own (`packages/jolt/.build`, `packages/tria/.build`,
+  `example/level/.build`). The import should be keyed by every header it read, as a C compiler's dependency files are. (It also needed `make -C packages/jolt/libs/jolt` before it found them,
   which may be the same staleness.)
 
 ### Libraries

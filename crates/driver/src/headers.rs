@@ -93,7 +93,6 @@ pub fn import(
                     .collect();
                 ast.modules[module].items.push(Item::Use(Use {
                     path: SomPath { segments, variant: None },
-                    from: None,
                     alias: None,
                     public: false,
                 }));
@@ -133,7 +132,6 @@ pub fn import(
             };
             ast.modules[module].items.push(Item::Use(Use {
                 path,
-                from: None,
                 alias,
                 public,
             }));

@@ -1,0 +1,4 @@
+Package {
+    name: "cui"
+    uses: [local("../sdl"), local("../wgpu")]
+}

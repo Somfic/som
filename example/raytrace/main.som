@@ -1,8 +1,8 @@
 use som::io
 use som::gpu
 use som::gpu::ray
-use sdl from "../../libs/sdl"
-use wgpu from "../../libs/wgpu"
+use sdl
+use wgpu
 
 // Rays traced on the GPU through a scene of meshes, by the tree the CPU builds (`gpu::ray`):
 // a floor and a ring of spheres and rings turning over it, each pixel's ray finding the

@@ -1,0 +1,9 @@
+Package {
+    name: "human"
+    uses: [
+        local("../anim"),
+        local("../ik"),
+        local("../physics"),
+        local("../ragdoll")
+    ]
+}

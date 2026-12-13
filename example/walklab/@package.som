@@ -1,0 +1,4 @@
+Package {
+    name: "walklab"
+    uses: [local("../../packages/tria")]
+}

@@ -1,0 +1,8 @@
+Package {
+    name: "model"
+    uses: [
+        local("../anim"),
+        local("../image"),
+        local("../json")
+    ]
+}

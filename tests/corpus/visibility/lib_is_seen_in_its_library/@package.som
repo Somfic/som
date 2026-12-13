@@ -1,0 +1,4 @@
+Package {
+    name: "lib_is_seen_in_its_library"
+    uses: [local("packages/shelf")]
+}

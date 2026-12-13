@@ -1,0 +1,17 @@
+// `som test packages/rndr` runs these, with the rest of the engine's.
+
+fn near(a: f32, b: f32) -> bool = (a - b).abs() < 0.0001
+
+@test
+fn a_higher_glass_quality_traces_more_colours_and_they_weigh_one_in_all() {
+    assert(dispersion_samples(realtime::Glass::ScreenSpace) == 1 && dispersion_samples(realtime::Glass::RayTraced(realtime::Quality::Low)) == 1, "no dispersion is one ray")
+    assert(dispersion_samples(realtime::Glass::RayTraced(realtime::Quality::Medium)) == 3 && dispersion_samples(realtime::Glass::RayTraced(realtime::Quality::High)) == 6, "red, green and blue, then six")
+    for samples in 3..7 {
+        let last = (samples - 1) as f32
+        let mut total = vec3(0.0, 0.0, 0.0)
+        for i in 0..samples { total = total + colour_of_spread(-1.0 + 2.0 * i as f32 / last) }
+        assert(total.x > 0.0 && total.y > 0.0 && total.z > 0.0, "{samples} colours leave one of red, green and blue out")
+    }
+    let green = colour_of_spread(0.0)
+    assert(near(green.x, 0.0) && near(green.y, 1.0) && near(green.z, 0.0), "the middle isn't green: {green.x} {green.y} {green.z}")
+}

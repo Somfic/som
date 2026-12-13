@@ -1,6 +1,6 @@
 # The toon renderer
 
-*A cartoon or anime style of the real-time renderer (`libs/rndr/toon`). `SOM_STYLE=toon` draws the Sponza example and the level in it; `toon::passes(gpu, &toon::default_looks())` is the pipeline, and `Frame::toon` (`realtime::ToonStyle`) is how it looks as a whole.*
+*A cartoon or anime style of the real-time renderer (`packages/rndr/toon`). `SOM_STYLE=toon` draws the Sponza example and the level in it; `toon::passes(gpu, &toon::default_looks())` is the pipeline, and `Frame::toon` (`realtime::ToonStyle`) is how it looks as a whole.*
 
 ## How it is built
 

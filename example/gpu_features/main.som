@@ -1,7 +1,7 @@
 use som::mem
 use som::io
 use som::gpu
-use wgpu from "../../libs/wgpu"
+use wgpu
 
 // What the graphics library can do beyond drawing a mesh once: each, drawn without a window and
 // read back, and checked. `som run example/gpu_features` says which pass.

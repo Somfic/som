@@ -1,0 +1,4 @@
+Package {
+    name: "retarget_report"
+    uses: [local("../../packages/tria")]
+}

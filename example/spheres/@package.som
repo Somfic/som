@@ -1,0 +1,4 @@
+Package {
+    name: "spheres"
+    uses: [local("../../packages/sdl"), local("../../packages/wgpu")]
+}

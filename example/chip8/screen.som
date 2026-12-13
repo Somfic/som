@@ -1,5 +1,5 @@
 use som::gpu
-use wgpu from "../../libs/wgpu"
+use wgpu
 
 /// How many pixels the display has.
 @const PIXELS = DISPLAY_DIMENSIONS.width as usize * DISPLAY_DIMENSIONS.height as usize

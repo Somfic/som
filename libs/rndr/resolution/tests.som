@@ -1,7 +1,0 @@
-// `som test libs/rndr` runs these, with the rest of the engine's.
-
-@test
-fn a_smaller_render_scale_is_a_smaller_share_of_the_window() {
-    assert(RenderScale::Full.share() == 1.0, "full is {RenderScale::Full.share()}")
-    assert(RenderScale::ThreeQuarters.share() == 0.75 && RenderScale::Half.share() == 0.5, "the shares are {RenderScale::ThreeQuarters.share()} and {RenderScale::Half.share()}")
-}

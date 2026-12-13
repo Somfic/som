@@ -21,7 +21,7 @@ impl<'a> Resolver<'a> {
                 self.modules.by_name.entry(plain.into()).or_insert(index);
             }
         }
-        // A library checked as the program, `libs/model`: its root is unnamed, but its own
+        // A library checked as the program, `packages/model`: its root is unnamed, but its own
         // modules name it as the library, `model::Model`.
         for (index, module) in self.ast.modules.iter_with_ids().filter(|(m, _)| m.unit() >= from) {
             if module.name.is_empty() && !module.unit.is_empty() && *module.unit != *som_ast::STD_UNIT {

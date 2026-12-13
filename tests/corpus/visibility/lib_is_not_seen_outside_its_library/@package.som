@@ -1,0 +1,4 @@
+Package {
+    name: "lib_is_not_seen_outside_its_library"
+    uses: [local("packages/shelf")]
+}

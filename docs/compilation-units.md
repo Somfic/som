@@ -53,7 +53,7 @@ About 400,000 spans are written, 14 bytes or so each, most of the AST, resolver 
 
 ## Tested
 
-`crates/driver/tests/units.rs` checks programs after libraries, each declared with `use name from "…";`.
+`crates/driver/tests/units.rs` checks programs after packages, each named in an `@package.som`.
 
 - [x] **Arithmetic in types across siblings.** A type like `N * M` is kept in a normal form whose terms are sorted by type id. When two sibling libraries' types meet in one session, `take_in` puts them in normal form again. Two libraries that don't use each other write `A * B` over their own parameters, and the program has them meet.
 - [x] **Writes to an earlier unit** are found only at run time: an arena panics when an earlier unit's shared part is written. A program is checked after two libraries that use a third, and again with every part read as saved, so a pass that still writes into an earlier unit (as `settle_enum_value_params` did) fails in CI, not in a user's build.
@@ -62,6 +62,6 @@ About 400,000 spans are written, 14 bytes or so each, most of the AST, resolver 
 
 - [x] **Proving and borrow-checking libraries.** Done when a library's part is made (`pipeline::check_bodies`): its own functions are proven, lowered with each instance checked, and borrow-checked, once, and a program using it is told what's wrong where it is. wgpu takes 225 ms to check cold, 8 ms to save, then it's read as saved.
 - [x] **Library errors in the editor.** Tested through `som_driver::analyze`, which the LSP calls. This found that an editor's in-memory session was kept by what the files were on disk, so a library edited after being analyzed showed no errors: it's kept only by the libraries before the one being edited now (`Chain::kept`).
-- [x] **Project dependencies.** A library is declared where it's used, at the root of the program or library that uses it: `use wgpu from "../../libs/wgpu";`, the path a folder from the file that writes it. Nothing is looked for any more: `$SOM_PATH` and `libs/` are gone. A name is one library and a folder one name, a cycle names who uses whom, and a library is declared nowhere else, std not at all.
-- [ ] **Git sources.** `use wgpu from "https://…#<commit>";`: fetched into a cache folder, then a folder like any other (what's downstream doesn't change). The commit is in the string, so there's no lockfile. Now it's an error saying it isn't supported.
+- [x] **Project dependencies.** (Since replaced by `@package.som`, `docs/package-registry.md`.) A library was declared where it's used, at the root of the program or library that uses it: `use wgpu from "../../libs/wgpu";`, the path a folder from the file that writes it. Nothing is looked for any more: `$SOM_PATH` and `libs/` are gone. A name is one library and a folder one name, a cycle names who uses whom, and a library is declared nowhere else, std not at all.
+- [x] **Git sources.** `git("github.com/owner/repo", "v1")` in `@package.som`, fetched into a cache folder at the commit `@package.lock` says, then a folder like any other (`docs/package-registry.md`).
 - [ ] **Versions, platforms.** If they're wanted, a `som.toml` could hold them; a program's `use … from` stays for a folder. Bumping a revision means editing a source file, which is what a file for tools would be for.

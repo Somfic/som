@@ -1,0 +1,341 @@
+//! An entity-component world. An `Entity` is a number; a component is any struct that can show its fields (`@Inspect` above it, or an `impl Inspect`), kept in a column of its own
+//! for all the entities that have one; a system is a function that goes through the entities with the components it needs. A `World` is the entities and the columns.
+//!
+//! ```
+//! use ecs
+//!
+//! @Inspect
+//! struct Spin { turns_a_second: f32 }
+//!
+//! let mut world = ecs::World::new()
+//! let wheel = world.spawn()
+//! world.add(wheel, ecs::Name::of("wheel"))
+//! world.add(wheel, Spin { turns_a_second: 0.5 })
+//! for e in world.with<Spin>() {
+//!     let spin = world.get_mut<Spin>(e) else continue
+//!     spin.turns_a_second += 0.1
+//! }
+//! ```
+//!
+//! - **Entities** carry a generation, so an `Entity` kept after it was despawned is no longer alive (`alive`), though its number is used again.
+//! - **Components** are found by type: `get`, `get_mut`, `has`, `remove`, `with` (the entities that have one). A column is a sparse set, so those are one lookup, and `with` lists the
+//!   entities of one column. Two components can't be borrowed from a world at once (it is borrowed to give either); a system reads what it needs of one entity and then the other.
+//! - **Changes** are counted: every write (`add`, `get_mut`, an edit a `Visitor` says it made) is the next number of `clock`, and a component is stamped with the number of its last. A system keeps the clock as it was when it last ran and asks
+//!   `changed<T>(since)` for the entities written after it, then keeps the clock as it is, which leaves out its own writes; a new component is a change, so a system that starts from 0 sees them all.
+//!   `added<T>(since)` is the components that are new since, and `removed<T>(since)` the ones taken away (`remove`, `despawn`), which a system keeping something for each lets go of.
+//! - **Lending**: `take<T>(e)` lends a component out and `put` gives it back, neither taken away nor new, so a system kept as a component can work on the rest of the world while it holds itself.
+//! - **A hierarchy** is a `Parent` component: `set_parent`, `parent_of`, `children`, `roots`. Despawning an entity despawns what hangs from it.
+//! - **Looking in**: every component is `Inspect`, which shows a value's fields to a `Visitor` (`inspect.som`); a user interface, a saver or a printer is one, and `World::inspect`
+//!   shows an entity's components to it without knowing their types. `Name` is what an entity is called.
+
+use som::mem
+
+/// A thing in a world: a number, and how many things have had it before, so that one kept after it's gone isn't the next to have the number.
+@Copy @Eq
+pub struct Entity {
+    pub index: u32,
+    pub generation: u32,
+}
+
+impl Entity {
+    /// No entity at all: not alive in any world.
+    pub fn nobody() -> Entity = Entity { index: 4294967295, generation: 0 };
+
+    /// Whether this is `Entity::nobody()`.
+    pub prop is_nobody: bool = self.index == 4294967295;
+}
+
+/// The entities of a program, and the components they have.
+pub struct World {
+    /// How many entities have had each number, and whether each is alive now.
+    generations: List<u32>,
+    alive: List<bool>,
+    /// The numbers that were despawned and can be used again.
+    free: List<u32>,
+    /// The column of each component type, in the order they were made, which is the order an entity's components are shown in.
+    columns: List<any Storage>,
+    /// Which of `columns` each component type's is, by its `type_id`.
+    kinds: Kinds,
+    /// How many times a component has been written: each write is the next number, which the value is stamped with, so what was written after a moment is what has a higher one than the count was then.
+    clock: u64,
+}
+
+impl World {
+    /// A world with nothing in it.
+    pub fn new() -> World = World { generations: List::empty(), alive: List::empty(), free: List::empty(), columns: List::empty(), kinds: Kinds::empty(), clock: 0 };
+
+    /// A new entity, with no components.
+    pub fn spawn(&mut self) -> Entity {
+        if self.free.len > 0 {
+            let reused = self.free.pop()
+            if reused {
+                let index = reused as usize
+                let alive = self.alive.get_mut(index)
+                if alive { *alive = true }
+                let generation = self.generations.get(index)
+                return Entity { index: reused, generation: if generation { *generation } else { 0 } }
+            }
+        }
+        self.generations.push(0)
+        self.alive.push(true)
+        Entity { index: (self.generations.len - 1) as u32, generation: 0 }
+    }
+
+    /// Whether `e` is an entity of this world that hasn't been despawned.
+    pub fn alive(&self, e: Entity) -> bool {
+        let at = e.index as usize
+        let alive = self.alive.get(at) else return false
+        let generation = self.generations.get(at) else return false
+        *alive && *generation == e.generation
+    }
+
+    /// How many entities are alive.
+    pub prop count: usize {
+        let mut n = 0
+        for i in 0..self.alive.len {
+            let a = self.alive.get(i) else continue
+            if *a { n += 1 }
+        }
+        n
+    }
+
+    /// Every entity that is alive, in the order of their numbers.
+    pub fn all(&self) -> List<Entity> {
+        let mut out: List<Entity> = List::empty()
+        for i in 0..self.alive.len {
+            let a = self.alive.get(i) else continue
+            let g = self.generations.get(i) else continue
+            if *a { out.push(Entity { index: i as u32, generation: *g }) }
+        }
+        out
+    }
+
+    /// Removes `e`, everything it has, and what hangs from it (its children, theirs, and so on). Entities that were already gone are left be.
+    pub fn despawn(&mut self, e: Entity) {
+        if !self.alive(e) { return }
+        let below = self.children(e)
+        for child in &below { self.despawn(child) }
+        // Each of its components is taken away (`removed`), all at one count of the clock.
+        self.clock += 1
+        let stamp = self.clock
+        for i in 0..self.columns.len {
+            let column = self.columns.get_mut(i) else continue
+            column.remove(e, stamp)
+        }
+        let at = e.index as usize
+        let alive = self.alive.get_mut(at)
+        if alive { *alive = false }
+        let generation = self.generations.get_mut(at)
+        if generation { *generation += 1 }
+        self.free.push(e.index)
+    }
+
+    /// Gives `e` the component `value`, in place of one of its type that it had. Does nothing if `e` isn't alive.
+    pub fn add<T: Inspect>(&mut self, e: Entity, value: T) {
+        if !self.alive(e) { return }
+        self.clock += 1
+        let stamp = self.clock
+        let column = self.column_made<T>() else return
+        column.insert(e, value, stamp)
+    }
+
+    /// The column of type `T`, if one was made.
+    mod fn column<T: Inspect>(&self) -> &Column<T>? {
+        let at = self.kinds.find(mem::type_id<T>())?
+        let storage = self.columns.get(at)?
+        storage as? &Column<T>
+    }
+
+    /// The column of type `T`, to change, if one was made.
+    mod fn column_mut<T: Inspect>(&mut self) -> &mut Column<T>? {
+        let at = self.kinds.find(mem::type_id<T>())?
+        let storage = self.columns.get_mut(at)?
+        storage as? &mut Column<T>
+    }
+
+    /// The column of type `T`, to change, made if there was none: none only if the column at its place isn't one of `T` (which can't be).
+    fn column_made<T: Inspect>(&mut self) -> &mut Column<T>? {
+        let id = mem::type_id<T>()
+        let found = self.kinds.find(id)
+        let at = if found { found } else {
+            let fresh: Column<T> = Column::empty()
+            self.columns.push(fresh)
+            self.kinds.add(id, self.columns.len - 1)
+            self.columns.len - 1
+        }
+        let storage = self.columns.get_mut(at)?
+        storage as? &mut Column<T>
+    }
+
+    /// The column of the type whose `type_id` is `id`, without its type, if one was made.
+    fn storage(&self, id: u64) -> &any Storage? {
+        let at = self.kinds.find(id)?
+        self.columns.get(at)
+    }
+
+    /// `e`'s component of type `T`, if it has one.
+    pub fn get<T: Inspect>(&self, e: Entity) -> &T? {
+        let column = self.column<T>()?
+        column.get(e)
+    }
+
+    /// `e`'s component of type `T`, to change, if it has one. Asking for it counts as writing it (`changed`), whether it is changed or not: `get` to only look.
+    pub fn get_mut<T: Inspect>(&mut self, e: Entity) -> &mut T? {
+        self.clock += 1
+        let stamp = self.clock
+        let column = self.column_mut<T>()?
+        column.get_marked(e, stamp)
+    }
+
+    /// Whether `e` has a component of type `T`.
+    pub fn has<T: Inspect>(&self, e: Entity) -> bool {
+        let found = self.get<T>(e)
+        found != none
+    }
+
+    /// Takes `e`'s component of type `T` away, and gives it back if it had one. A system asking `removed` hears of it.
+    pub fn remove<T: Inspect>(&mut self, e: Entity) -> T? {
+        self.clock += 1
+        let stamp = self.clock
+        let column = self.column_mut<T>()?
+        column.take_away(e, stamp)
+    }
+
+    /// Lends out `e`'s component of type `T`, if it has one, to be given back with `put`: while it is out the world can be borrowed whole, for a system kept as a component that works on the rest of the world (a
+    /// wardrobe that writes the characters' meshes). It isn't taken away (`removed`), and back it is as new as it was (`added`); `e` doesn't have it while it is out.
+    pub fn take<T: Inspect>(&mut self, e: Entity) -> T? {
+        let column = self.column_mut<T>()?
+        column.lend(e)
+    }
+
+    /// Gives `e` back its component `value`, lent by `take`: written, as `add` writes it (`changed`), and not new. A value that wasn't lent is added. Does nothing if `e` isn't alive, as `add` doesn't: what was
+    /// lent by an entity despawned since is dropped.
+    pub fn put<T: Inspect>(&mut self, e: Entity, value: T) {
+        self.add(e, value)
+    }
+
+    /// The entities that have a component of type `T`, in the order they got it. A list of them as they are now: components can be added and taken away while a system goes through it.
+    pub fn with<T: Inspect>(&self) -> List<Entity> {
+        let id = mem::type_id<T>()
+        let storage = self.storage(id) else return List::empty()
+        storage.entities()
+    }
+
+    /// How many times a component has been written, `add` and `get_mut` and an edit through `inspect` (a visitor that says it changed something) each counting one. What a system keeps to ask what changed since it last ran:
+    /// it asks `changed` with the clock it kept, and keeps the clock as it is when it is done, which leaves out its own writes. A clock of 0 is before anything: every component is changed since.
+    pub fn clock(&self) -> u64 = self.clock;
+
+    /// The entities whose component of type `T` was written after `since`, a clock `clock` gave: a new component is written, so a system asking from 0 sees all of them. They are "maybe changed": `get_mut` marks without knowing what is done with it.
+    pub fn changed<T: Inspect>(&self, since: u64) -> List<Entity> {
+        let id = mem::type_id<T>()
+        let storage = self.storage(id) else return List::empty()
+        storage.changed(since)
+    }
+
+    /// The entities that got a component of type `T` after `since`, a clock `clock` gave, where they had none: not those whose component was only written again (`changed`), nor one lent and put back (`take`).
+    pub fn added<T: Inspect>(&self, since: u64) -> List<Entity> {
+        let id = mem::type_id<T>()
+        let storage = self.storage(id) else return List::empty()
+        storage.added(since)
+    }
+
+    /// The entities whose component of type `T` was taken away after `since`, by `remove` or as they were despawned, once for each time: what a system that keeps something of each (a garment's cloth) lets go of.
+    /// One lent out (`take`) isn't taken away. An entity can be in it and have the component again, if it was given one since.
+    pub fn removed<T: Inspect>(&self, since: u64) -> List<Entity> {
+        let id = mem::type_id<T>()
+        let storage = self.storage(id) else return List::empty()
+        storage.removed(since)
+    }
+
+    /// The entities that have a component of type `A` and one of type `B`, in the order they got the `A`.
+    pub fn with_both<A: Inspect, B: Inspect>(&self) -> List<Entity> {
+        let mut out: List<Entity> = List::empty()
+        for e in &self.with<A>() { if self.has<B>(e) { out.push(e) } }
+        out
+    }
+
+    /// The first entity that has a component of type `T`, if there is one.
+    pub fn first<T: Inspect>(&self) -> Entity? {
+        let all = self.with<T>()
+        let e = all.get(0) else return none
+        *e
+    }
+
+    /// The names of the component types `e` has, in the order the types were first used.
+    pub fn components_of(&self, e: Entity) -> List<string> {
+        let mut out: List<string> = List::empty()
+        for i in 0..self.columns.len {
+            let column = self.columns.get(i) else continue
+            if column.has(e) { out.push(column.name()) }
+        }
+        out
+    }
+
+    /// The picture `e` has in a list of entities: the one of the last of its components, in the order their types were first used, that has one, so what an entity is (a camera) wins over
+    /// what every entity has (a name, a place). "" if none does.
+    pub fn icon_of(&self, e: Entity) -> string {
+        let mut found = string::from("")
+        for i in 0..self.columns.len {
+            let column = self.columns.get(i) else continue
+            if !column.has(e) { continue }
+            let icon = column.icon()
+            if icon.len > 0 { found = icon }
+        }
+        found
+    }
+
+    /// Shows each of `e`'s components to `visitor`, one group each (`begin` with its type's name, its fields, `end`). The way something that doesn't know the types looks into an entity.
+    pub fn inspect(&mut self, e: Entity, visitor: &mut any Visitor) {
+        for i in 0..self.columns.len {
+            let column = self.columns.get_mut(i) else continue
+            if column.has(e) {
+                visitor.begin(column.name(), column.icon())
+                // What the visitor changed of an earlier component isn't this one's.
+                let before = visitor.edited()
+                column.inspect(e, visitor)
+                if visitor.edited() {
+                    self.clock += 1
+                    column.mark(e, self.clock)
+                }
+                visitor.end()
+            }
+        }
+    }
+
+    // The hierarchy.
+
+    /// Hangs `child` from `parent`, or from nothing if `parent` is `Entity::nobody()`.
+    pub fn set_parent(&mut self, child: Entity, parent: Entity) {
+        if parent.is_nobody {
+            let gone = self.remove<Parent>(child)
+        } else {
+            self.add(child, Parent { entity: parent })
+        }
+    }
+
+    /// What `e` hangs from, if it does.
+    pub fn parent_of(&self, e: Entity) -> Entity? {
+        let p = self.get<Parent>(e) else return none
+        p.entity
+    }
+
+    /// What hangs directly from `e`, in the order they were hung.
+    pub fn children(&self, e: Entity) -> List<Entity> {
+        let mut out: List<Entity> = List::empty()
+        for child in &self.with<Parent>() {
+            let p = self.get<Parent>(child) else continue
+            if p.entity == e { out.push(child) }
+        }
+        out
+    }
+
+    /// The entities that hang from nothing: where a tree of them starts.
+    pub fn roots(&self) -> List<Entity> {
+        let mut out: List<Entity> = List::empty()
+        for e in &self.all() {
+            let up = self.parent_of(e)
+            if !up { out.push(e) }
+        }
+        out
+    }
+}

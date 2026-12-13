@@ -1,0 +1,546 @@
+// A ragdoll's bodies made from a skeleton and the `Morphology` of what it is the skeleton of: a capsule along each bone (or the hull of the skin it holds), hung from its parent as the morphology says, and weighing
+// its share of the body. The skeleton's joints are the ragdoll's bones, in its order, and the pose it's made in is the skeleton's bind pose, so `Tension` and a `Pose` read the same bones back.
+
+use ik
+
+/// Where each bone of `skeleton`, standing in `bind` (a transform in the model for each joint), goes to: the place of the child that carries on most nearly the way the bone into it goes (the neck from a chest that also has collar
+/// bones, not whichever was listed first), the first child for the root, or for one with none, on from its own by half the length of the bone it hangs from.
+fn bone_ends(skeleton: &anim::Skeleton, bind: &List<Transform>) -> List<Vec3> {
+    let count = skeleton.count
+    let mut ends: List<Vec3> = List::with_capacity(count)
+    for i in 0..count {
+        let place = bind.get(i) else break
+        let parent = skeleton.parents.get(i) else break
+        let mut incoming = vec3(0.0, 0.0, 0.0)
+        if *parent >= 0 {
+            let above = bind.get(*parent as usize) else break
+            incoming = place.position - above.position
+        }
+        let mut end = place.position
+        let mut found = false
+        let mut best: f32 = -2.0
+        for j in (i + 1)..count {
+            let up = skeleton.parents.get(j) else break
+            if *up != i as i32 { continue }
+            let child = bind.get(j) else break
+            let along = child.position - place.position
+            let how = if incoming.length > 0.00001 && along.length > 0.00001 { along.normalized.dot(incoming.normalized) } else { -1.0 }
+            if !found || how > best {
+                end = child.position
+                best = how
+                found = true
+            }
+            if incoming.length <= 0.00001 { break }
+        }
+        if !found && *parent >= 0 { end = place.position + incoming * 0.5 }
+        ends.push(end)
+    }
+    ends
+}
+
+/// The way each bone of `skeleton` points standing in `bind`, length 1 (up for a bone of no length): what a creature's library says how its joints hang by.
+pub fn bone_directions(skeleton: &anim::Skeleton, bind: &List<Transform>) -> List<Vec3> {
+    let ends = bone_ends(skeleton, bind)
+    let mut out: List<Vec3> = List::with_capacity(ends.len)
+    for i in 0..ends.len {
+        let place = bind.get(i) else break
+        let end = ends.get(i) else break
+        let across = *end - place.position
+        out.push(if across.length > 0.00001 { across.normalized } else { vec3(0.0, 1.0, 0.0) })
+    }
+    out
+}
+
+/// The bodies of a ragdoll for `skeleton`, which is standing in the pose `bind` (a transform in the model for each joint, `Pose::places`), of the body `morphology` says: its weight shared out by its segments and, within one, by how
+/// big each bone is, each joint hung as its part's articulation says. Bones are capsules along the line from a joint to its first child; a joint with none, a hand or a toe, is a short one carried on in the way of the bone before it.
+/// `points` are what each bone holds of the skin, for the capsules and hulls to fit (none for any, and each bone is the shape a bone usually has).
+pub fn body_fitted(skeleton: &anim::Skeleton, bind: &List<Transform>, morphology: &Morphology, points: &List<List<Vec3>>) -> physics::RagdollDesc {
+    let count = skeleton.count
+    let ends = bone_ends(skeleton, bind)
+    let directions = bone_directions(skeleton, bind)
+    // A bone welded to the one that carries it (`carriers_of`) gives it its skin, and is a speck fixed to it.
+    let carriers = carriers_of(skeleton, bind, morphology)
+    let carried = carried_points(points, &carriers)
+    let points = &carried
+    let mut helpers = helpers_of(skeleton, points)
+    for i in 0..count {
+        let carrier = carriers.get(i) else break
+        let h = helpers.get_mut(i) else break
+        if *carrier != i { *h = true }
+    }
+    // A root that holds no skin (a rig's root on the ground under the hips) is no part of the body: it weighs nothing, and what hangs from it is fixed to it, so it goes where the hips go and not round them.
+    let mut bare_root = false
+    if points.len > 0 {
+        let parent = skeleton.parents.get(0)
+        let skin = points.get(0)
+        if parent && skin && *parent < 0 && skin.len == 0 {
+            bare_root = true
+            let h = helpers.get_mut(0)
+            if h { *h = true }
+        }
+    }
+    let mut lengths: List<f32> = List::with_capacity(count)
+    for i in 0..count {
+        let place = bind.get(i) else break
+        let end = ends.get(i) else break
+        lengths.push((*end - place.position).length.max(0.03))
+    }
+    // The capsule of each bone: fitted to the points it holds, or the shape a bone usually has, or for a helper a speck.
+    let mut fits: List<Fit> = List::with_capacity(count)
+    for i in 0..count {
+        let place = bind.get(i) else break
+        let length = lengths.get(i) else break
+        let direction = directions.get(i) else break
+        let fit = if helper_at(&helpers, i) { speck(*length) } else { capsule_over(points.get(i), place.position, *direction, *length) }
+        fits.push(fit)
+    }
+    // A bone that holds no vertex of its own but has others hanging from it (a waist the chest is skinned past) is as thick as the bones round it, not the thin shape a bone usually has: a few kilograms in a capsule
+    // a couple of centimetres across turn about nothing, and a solver can't hold a joint's limit on that.
+    if points.len > 0 {
+        let mut radii: List<f32> = List::with_capacity(count)
+        for f in &fits { radii.push(f.radius) }
+        for i in 0..count {
+            let held = points.get(i) else continue
+            if held.len >= FEWEST || helper_at(&helpers, i) { continue }
+            let mut sum: f32 = 0.0
+            let mut n: f32 = 0.0
+            let parent = skeleton.parents.get(i) else continue
+            if *parent >= 0 && !helper_at(&helpers, *parent as usize) {
+                let r = radii.get(*parent as usize) else continue
+                sum += *r
+                n += 1.0
+            }
+            for j in (i + 1)..count {
+                let above = skeleton.parents.get(j) else break
+                if *above == i as i32 && !helper_at(&helpers, j) {
+                    let r = radii.get(j) else break
+                    sum += *r
+                    n += 1.0
+                    break
+                }
+            }
+            if n > 0.0 {
+                let length = lengths.get(i) else continue
+                let f = fits.get_mut(i) else continue
+                f.radius = sum / n
+                f.half = (*length * 0.5 - f.radius).max(0.005)
+                f.middle = *length * 0.5
+            }
+        }
+    }
+    let masses = masses_of(morphology, &helpers, &fits)
+    let mut bones: List<physics::BoneDesc> = List::with_capacity(count)
+    let mut hulls: List<List<Vec3>> = List::with_capacity(count)
+    let mut riding: List<bool> = List::with_capacity(count)
+    let mut hanging: List<bool> = List::with_capacity(count)
+    for i in 0..count {
+        let place = bind.get(i) else break
+        // What the body is, as closely as a few points can say, if the bone holds enough of them to say.
+        let hull = if helper_at(&helpers, i) { List::empty() } else { hull_of(points.get(i), *place) }
+        hulls.push(hull)
+        let name = skeleton.names.get(i) else break
+        let parent = skeleton.parents.get(i) else break
+        let direction = directions.get(i) else break
+        let mass = masses.get(i) else break
+        // The capsule runs from the joint to the end: in the bone's own space, along that line, its middle halfway.
+        let local = place.rotation.inverse.rotate(*direction)
+        let fit = fits.get(i) else break
+        let offset = Transform::new(local * fit.middle, ik::turn_between(vec3(0.0, 1.0, 0.0), local))
+        let mut joint = physics::Joint::Fixed
+        let mut above: usize? = none
+        let carrier = carriers.get(i) else break
+        if *parent >= 0 {
+            above = *parent as usize
+            let up = bind.get(*parent as usize) else break
+            let part = morphology.parts.get(i) else break
+            // Welded, a speck, or hanging from a bare root: fixed to what it hangs from.
+            let on_bare_root = bare_root && *parent == 0
+            if *carrier == i && !helper_at(&helpers, i) && !on_bare_root {
+                // A hinge is built from the pose the ragdoll is made in, and a rig's elbow or knee may be bent already in it: the range is from straight, not from there.
+                let mut articulation = part.articulation
+                let above_direction = directions.get(*parent as usize)
+                if above_direction {
+                    match articulation {
+                        Articulation::Hinge { fold, min, max } => {
+                            let built = built_flex(*above_direction, *direction, fold)
+                            articulation = Articulation::Hinge { fold, min: min - built, max: max - built }
+                        },
+                        _ => {},
+                    }
+                }
+                joint = articulation.joint(*direction, up.rotation)
+            }
+        }
+        // What hangs from the body without being part of it weighs next to nothing, so the joint that carries it, and the muscle that pulls it, have nothing to drag the body with.
+        let mut apart = false
+        for j in &morphology.secondary { if j == i { apart = true } }
+        let mass = if apart { mass.min(SECONDARY_MASS) } else { *mass }
+        // A speck (a welded bone, a bare root) has no body of its own: it rides on what carries it.
+        riding.push(helper_at(&helpers, i))
+        hanging.push(apart)
+        bones.push(physics::BoneDesc {
+            name: Share::share(name),
+            parent: above,
+            shape: physics::Shape::Capsule { radius: fit.radius, half_height: fit.half },
+            offset,
+            mass,
+            joint,
+        })
+    }
+    physics::RagdollDesc { bones, hulls, carried: riding, secondary: hanging }
+}
+
+/// How far a bone pointing `direction` is bent from the one above it, which points `above`, toward `fold` (a direction across them): 0 for a bone in line with it, positive toward `fold`, in radians.
+mod fn built_flex(above: Vec3, direction: Vec3, fold: Vec3) -> f32 {
+    let p = above.normalized
+    let across = fold - p * fold.dot(p)
+    if across.length < 0.000001 { return 0.0 }
+    let f = across.normalized
+    direction.dot(f).atan2(direction.dot(p))
+}
+
+/// What a bone that hangs from the body without being part of it (`hanging_from`) weighs at most, in kilograms.
+@const SECONDARY_MASS: f32 = 0.05
+
+/// How heavy each bone is: what the segment of the body it is part of weighs, shared among the bones of the segment by how big their capsules (`fits`) are. The segments a skeleton has are made to weigh the whole body
+/// between them, a skeleton of a leg and a pelvis all of its weight.
+fn masses_of(morphology: &Morphology, helpers: &List<bool>, fits: &List<Fit>) -> List<f32> {
+    let count = fits.len
+    let mut volumes: List<f32> = List::with_capacity(count)
+    for f in fits { volumes.push(capsule_volume(f.radius, f.half)) }
+    let mut segments: List<usize> = List::with_capacity(count)
+    for i in 0..count {
+        let part = morphology.parts.get(i)
+        segments.push(if part { part.segment } else { 0 })
+    }
+    // How much of the body the segments that are here are: each counted once, and one with nothing but helpers has no weight to share.
+    let mut present: f32 = 0.0
+    for s in 0..morphology.segments.len {
+        let mut real = false
+        for j in 0..count {
+            let other = segments.get(j) else break
+            if *other == s && !helper_at(helpers, j) { real = true }
+        }
+        let fraction = morphology.segments.get(s) else break
+        if real { present += *fraction }
+    }
+    let mut masses: List<f32> = List::with_capacity(count)
+    for i in 0..count {
+        let segment = segments.get(i) else break
+        let share = volumes.get(i) else break
+        let mut together: f32 = 0.0
+        let mut bones_in_part: f32 = 0.0
+        for j in 0..count {
+            let other = segments.get(j) else break
+            let size = volumes.get(j) else break
+            if *other == *segment && !helper_at(helpers, j) {
+                together += *size
+                bones_in_part += 1.0
+            }
+        }
+        // A segment's weight goes to its bones half by how big each is and half the same to each: a thin neck is not a bone with no weight to hold a head by. A bone that holds no vertex has none of it,
+        // but a body must weigh something: 10 grams.
+        let mut own = 0.5 * *share / together.max(0.000001) + 0.5 / bones_in_part.max(1.0)
+        if helper_at(helpers, i) { own = 0.0 }
+        let mut fraction: f32 = 0.0
+        let f = morphology.segments.get(*segment)
+        if f { fraction = *f }
+        masses.push((morphology.kilos * fraction / present.max(0.000001) * own).max(0.01))
+    }
+    masses
+}
+
+/// For each bone, whether it is of the body's frame: a limb's joint, or a bone one hangs from, up to the root.
+fn structural_of(skeleton: &anim::Skeleton, morphology: &Morphology) -> List<bool> {
+    let count = skeleton.count
+    let mut structural: List<bool> = List::with_capacity(count)
+    for _ in 0..count { structural.push(false) }
+    for limb in &morphology.limbs {
+        for j in &limb.chain { mark_up(skeleton, &mut structural, j) }
+    }
+    structural
+}
+
+/// Marks joint `from` and every joint above it, up to the root.
+fn mark_up(skeleton: &anim::Skeleton, marks: &mut List<bool>, from: usize) {
+    let mut at = from as i32
+    let mut steps = 0
+    while at >= 0 && steps < skeleton.count {
+        let mark = marks.get_mut(at as usize) else break
+        *mark = true
+        let parent = skeleton.parents.get(at as usize) else break
+        at = *parent
+        steps += 1
+    }
+}
+
+/// The joints of `morphology`'s skeleton that hang from the body without being part of it (`Morphology::secondary`): ones with a body of their own (`carriers_of`) that neither a limb's chain nor a rigid joint's reaches (the head's: a neck is body) and that the library doesn't hold in posture
+/// (`held`, a flag for each joint: a finger, a wrist). A coat, a strap. For a body with no limbs it is none: nothing is known of its frame.
+pub fn hanging_from(skeleton: &anim::Skeleton, bind: &List<Transform>, morphology: &Morphology, held: &List<bool>) -> List<usize> {
+    let mut out: List<usize> = List::empty()
+    if morphology.limbs.len == 0 { return out }
+    let mut body = structural_of(skeleton, morphology)
+    for j in &morphology.rigid { mark_up(skeleton, &mut body, j) }
+    let carriers = carriers_of(skeleton, bind, morphology)
+    for i in 0..skeleton.count {
+        let firm = body.get(i) else break
+        let carrier = carriers.get(i) else break
+        let parent = skeleton.parents.get(i) else break
+        let kept = held.get(i) else break
+        if !*firm && *carrier == i && *parent >= 0 && !*kept { out.push(i) }
+    }
+    out
+}
+
+/// For each bone of `skeleton`, standing in `bind`, the bone whose body carries it. A limb's joints (`morphology`'s limbs) and every bone they hang from have bodies of their own;
+/// a bone a rig puts beside one of them (a twist bone along the thigh, one where the knee is) is part of it, and what hangs from such a bone too. What hangs from a rigid joint (`morphology`'s `rigid`: a head) is part of its body, however far down. Any other bone has a body of its own.
+pub fn carriers_of(skeleton: &anim::Skeleton, bind: &List<Transform>, morphology: &Morphology) -> List<usize> {
+    let count = skeleton.count
+    let structural = structural_of(skeleton, morphology)
+    let mut carriers: List<usize> = List::with_capacity(count)
+    for i in 0..count {
+        let own = structural.get(i) else break
+        let parent = skeleton.parents.get(i) else break
+        if *own || *parent < 0 || *parent as usize >= i {
+            carriers.push(i)
+            continue
+        }
+        let p = *parent as usize
+        let above = carriers.get(p) else break
+        if *above != p {
+            carriers.push(*above)
+            continue
+        }
+        // What hangs from a rigid joint (a head) turns with it.
+        if is_rigid(morphology, p) {
+            carriers.push(p)
+            continue
+        }
+        let firm = structural.get(p) else break
+        if *firm && beside(skeleton, bind, &structural, i, p) {
+            carriers.push(p)
+            continue
+        }
+        carriers.push(i)
+    }
+    carriers
+}
+
+/// Whether joint `i` is one of `morphology`'s rigid joints, which what hangs from it is part of.
+fn is_rigid(morphology: &Morphology, i: usize) -> bool {
+    for j in &morphology.rigid { if j == i { return true } }
+    false
+}
+
+/// Whether bone `i`, hanging from `p`, is one a rig puts beside a limb's bone (`carriers_of`): where one of `p`'s bones of the body (`structural`) begins, or along the way from `p` to one, short of its end.
+fn beside(skeleton: &anim::Skeleton, bind: &List<Transform>, structural: &List<bool>, i: usize, p: usize) -> bool {
+    let me = bind.get(i) else return false
+    let from = bind.get(p) else return false
+    let x = me.position
+    let a = from.position
+    for j in 0..skeleton.count {
+        if j == i { continue }
+        let up = skeleton.parents.get(j) else break
+        if *up != p as i32 { continue }
+        let firm = structural.get(j) else break
+        if !*firm { continue }
+        let other = bind.get(j) else break
+        let b = other.position
+        if (b - x).length < WELD_NEAR { return true }
+        let along = b - a
+        let long = along.length
+        if long < WELD_NEAR { continue }
+        let t = (x - a).dot(along) / (long * long)
+        let off = (x - (a + along * t)).length
+        if t >= -0.05 && t <= WELD_SHORT_OF && off <= WELD_OFF * long { return true }
+    }
+    false
+}
+
+/// How near, in metres, a bone is to one of the body's to be where it is; how far along the way to the end of the bone it hangs from (a share) it may be and still be beside it, short of where the next begins; and how far off
+/// that way, as a share of the bone's length.
+@const WELD_NEAR: f32 = 0.01
+@const WELD_SHORT_OF: f32 = 0.9
+@const WELD_OFF: f32 = 0.15
+
+/// The points each bone holds of the skin (`points`, one list for each, or none at all) with those of the bones it carries (`carriers`) added: what its body is fitted to.
+fn carried_points(points: &List<List<Vec3>>, carriers: &List<usize>) -> List<List<Vec3>> {
+    let mut out: List<List<Vec3>> = List::with_capacity(points.len)
+    if points.len != carriers.len { 
+        for held in points {
+            let mut copy: List<Vec3> = List::with_capacity(held.len)
+            for p in held { copy.push(p) }
+            out.push(copy)
+        }
+        return out
+    }
+    for _ in 0..points.len { out.push(List::empty()) }
+    for i in 0..points.len {
+        let held = points.get(i) else break
+        let carrier = carriers.get(i) else break
+        let into = out.get_mut(*carrier) else continue
+        for p in held { into.push(p) }
+    }
+    out
+}
+
+/// Whether each bone is one that no vertex is moved by and nothing hangs from, when `points` says which each bone holds: a helper a rig has to aim or to mark something with (the top of a head, where a face is), not part of the body.
+/// That goes for a whole chain of them (a rig's cloth or helper bones hang from one another): a bone is a helper if it and everything below it hold none, and the first of them is a speck like the rest, not a capsule of the shape a bone usually has laid over the others.
+/// A bone with others hanging from it is the body even if its own skin is none (a waist the chest is skinned past, to the shoulders): it weighs what a bone does, or a body of ten grams between bodies of kilos won't hold a joint's limit.
+/// Nothing is known of a bone when `points` has none for it.
+fn helpers_of(skeleton: &anim::Skeleton, points: &List<List<Vec3>>) -> List<bool> {
+    let count = skeleton.count
+    // Whether everything below a bone holds none, found from the last bone up: parents come before their children.
+    let mut below_bare: List<bool> = List::with_capacity(count)
+    for _ in 0..count { below_bare.push(true) }
+    let mut out: List<bool> = List::with_capacity(count)
+    for _ in 0..count { out.push(false) }
+    let mut i = count
+    while i > 0 {
+        i -= 1
+        let held = points.get(i) else continue
+        let under = below_bare.get(i) else continue
+        let bare = held.len < FEWEST && *under
+        let helper = out.get_mut(i) else continue
+        *helper = bare
+        if bare { continue }
+        let parent = skeleton.parents.get(i) else continue
+        if *parent < 0 { continue }
+        let above = below_bare.get_mut(*parent as usize) else continue
+        *above = false
+    }
+    out
+}
+
+/// Whether bone `i` is a helper, as `helpers_of` has it.
+fn helper_at(helpers: &List<bool>, i: usize) -> bool {
+    let h = helpers.get(i) else return false
+    *h
+}
+
+/// The capsule of a helper bone: a speck at its middle.
+fn speck(length: f32) -> Fit = Fit { radius: 0.01, half: 0.005, middle: length * 0.5 };
+
+/// The directions a hull is fitted by: from the middle of a cube to its 26 corners, edges and faces.
+fn hull_directions() -> List<Vec3> {
+    let mut out: List<Vec3> = List::with_capacity(26)
+    for x in -1..2 {
+        for y in -1..2 {
+            for z in -1..2 {
+                if x == 0 && y == 0 && z == 0 { continue }
+                out.push(vec3(x as f32, y as f32, z as f32).normalized)
+            }
+        }
+    }
+    out
+}
+
+/// The fewest points a bone must hold to be given a hull, and the most that are looked at (every few of more are skipped): a hull is made of the furthest in each direction.
+@const HULL_FEWEST: usize = 40
+@const HULL_LOOKED_AT: usize = 1500
+
+/// How far out, as a share of the points in each direction, the hull goes: not the furthest, which is a hem or a blend of two bones' skin, but nearly.
+@const HULL_SHARE: f32 = 0.985
+
+/// The points of the convex hull of what a bone holds (`held`, in the world as the model was built), as it stands in `place`, in the bone's own space: in each of 26 directions the point that goes `HULL_SHARE` of the way out, joined where they are
+/// nearly the same one. Empty if the bone holds too few to say, or they have no thickness.
+fn hull_of(held: &List<Vec3>?, place: Transform) -> List<Vec3> {
+    let points = held else return List::empty()
+    if points.len < HULL_FEWEST { return List::empty() }
+    let step = points.len / HULL_LOOKED_AT + 1
+    let mut local: List<Vec3> = List::with_capacity(points.len / step + 1)
+    let mut i = 0
+    while i < points.len {
+        let p = points.get(i) else break
+        local.push(place.rotation.inverse.rotate(p - place.position))
+        i += step
+    }
+    let mut out: List<Vec3> = List::empty()
+    for d in hull_directions() {
+        let mut values: List<f32> = List::with_capacity(local.len)
+        for q in &local { values.push(q.dot(d)) }
+        let mut sorted: List<f32> = List::with_capacity(values.len)
+        for v in &values { sorted.push(v) }
+        sorted.sort()
+        let wanted = sorted.get(((sorted.len - 1) as f32 * HULL_SHARE) as usize) else continue
+        // The point whose reach is that one's.
+        let mut best: f32 = 1000000.0
+        let mut at = vec3(0.0, 0.0, 0.0)
+        for j in 0..local.len {
+            let v = values.get(j) else break
+            let q = local.get(j) else break
+            let off = (*v - *wanted).abs()
+            if off < best {
+                best = off
+                at = *q
+            }
+        }
+        let mut seen = false
+        for o in &out { if (o - at).length < 0.004 { seen = true } }
+        if !seen { out.push(at) }
+    }
+    if out.len < 8 { return List::empty() }
+    // They must have some thickness each way.
+    let mut low = out.get(0) else return List::empty()
+    let mut lows = *low
+    let mut highs = *low
+    for o in &out {
+        lows = vec3(lows.x.min(o.x), lows.y.min(o.y), lows.z.min(o.z))
+        highs = vec3(highs.x.max(o.x), highs.y.max(o.y), highs.z.max(o.z))
+    }
+    let across = highs - lows
+    if across.x < 0.01 || across.y < 0.01 || across.z < 0.01 { return List::empty() }
+    out
+}
+
+/// The share of a bone's points, nearest its line first, that the capsule's radius is how far out they go: 0.7 is a cylinder's surface with the cloth that hangs off it left out.
+@const ROUND_SHARE: f32 = 0.7
+
+/// The share of its points at each end of a bone that its length leaves out.
+@const TRIM: f32 = 0.02
+
+/// A capsule fitted to some points: how wide, how long its straight part is, and where its middle is along the bone from the joint.
+struct Fit {
+    radius: f32,
+    half: f32,
+    middle: f32,
+}
+
+/// The fewest points a bone must hold to be fitted to them: with fewer it has the shape a bone usually has.
+@const FEWEST: usize = 4
+
+/// The capsule for a bone from `joint` along `axis` (length 1), `length` long to its end: where `held`, the points it holds (none, or too few), has them, as far along the bone as they go, and round it
+/// as far as most of them are (a little less than the furthest, the points being the corners of a low model's surface); else one of a fifth of the bone's length across.
+fn capsule_over(held: &List<Vec3>?, joint: Vec3, axis: Vec3, length: f32) -> Fit {
+    let usual = Fit { radius: (length * 0.2).clamp(0.02, 0.06), half: (length * 0.5 - (length * 0.2).clamp(0.02, 0.06)).max(0.005), middle: length * 0.5 }
+    let points = held else return usual
+    if points.len < FEWEST { return usual }
+    // How far each point is along the bone and from it. The furthest are not the body: a hem, a blend of two bones' vertices, a bit of cloth. So the length is where most of them are, and the radius is how far a share of them are from the line.
+    let mut alongs: List<f32> = List::with_capacity(points.len)
+    let mut distances: List<f32> = List::with_capacity(points.len)
+    for p in points {
+        let from = p - joint
+        let along = from.dot(axis)
+        alongs.push(along)
+        distances.push((from - axis * along).length)
+    }
+    alongs.sort()
+    distances.sort()
+    let n = points.len
+    let trim = (n as f32 * TRIM) as usize
+    let low = alongs.get(trim) else return usual
+    let high = alongs.get(n - 1 - trim) else return usual
+    let nearly = ((n - 1) as f32 * ROUND_SHARE) as usize
+    let widest = distances.get(nearly) else return usual
+    let span = *high - *low
+    if span < 0.005 && *widest < 0.005 { return usual }
+    // Round it by that, but no more than the capsule can be and still be as long as the points: a flat thing is a ball as big as it is long.
+    let radius = widest.max(0.01).min((span * 0.5).max(0.02))
+    Fit { radius, half: (span * 0.5 - radius).max(0.005), middle: (*low + *high) * 0.5 }
+}
+
+/// How much room a capsule takes: its straight part (`2 * half` long) of `radius` across and a ball of the same on each end.
+fn capsule_volume(radius: f32, half: f32) -> f32 = f32::PI * radius * radius * (2.0 * half + 1.3333334 * radius);
+
+/// `body_fitted` for a skeleton whose bones' points aren't known: each bone the shape a bone usually has.
+pub fn body_of(skeleton: &anim::Skeleton, bind: &List<Transform>, morphology: &Morphology) -> physics::RagdollDesc = body_fitted(skeleton, bind, morphology, &List::empty());

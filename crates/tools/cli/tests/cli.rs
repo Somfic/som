@@ -259,10 +259,10 @@ fn library_path_flag_is_searched() {
 }
 
 #[test]
-fn a_library_only_a_module_of_another_uses_is_one_library() {
-    // `eng`'s root uses nothing but its own module `eng::b`, which uses `base`, found in `libs`;
-    // `ui` uses `base` too. One `base`, so the program's `base::V` is the one both take: `eng`
-    // checked without `base` before it had a `base` of its own, and the program's was that one.
+fn a_package_only_a_module_of_another_uses_is_one_package() {
+    // `eng`'s root uses nothing but its own module `eng::b`, which uses `base`; `ui` uses
+    // `base` too. One `base`, so the program's `base::V` is the one both take: `eng` checked
+    // without `base` before it had a `base` of its own, and the program's was that one.
     let dir = tempfile::tempdir().unwrap();
     let write = |path: &str, text: &str| {
         let path = dir.path().join(path);
@@ -270,17 +270,23 @@ fn a_library_only_a_module_of_another_uses_is_one_library() {
         std::fs::write(path, text).unwrap();
     };
     write(
-        "libs/base/base.som",
+        "packages/base/base.som",
         "pub struct V { pub x: i32 }\npub fn v() -> V = V { x: 42 }\n",
     );
-    write("libs/eng/eng.som", "use eng::b\n");
+    write("packages/eng/@package.som", "Package { name: \"eng\", uses: [local(\"../base\")] }\n");
+    write("packages/eng/eng.som", "use eng::b\n");
     write(
-        "libs/eng/b/b.som",
+        "packages/eng/b/b.som",
         "use base\npub fn take(v: base::V) -> i32 = v.x\n",
     );
+    write("packages/ui/@package.som", "Package { name: \"ui\", uses: [local(\"../base\")] }\n");
     write(
-        "libs/ui/ui.som",
-        "use base from \"../base\"\npub fn show(v: base::V) -> i32 = v.x\n",
+        "packages/ui/ui.som",
+        "use base\npub fn show(v: base::V) -> i32 = v.x\n",
+    );
+    write(
+        "program/@package.som",
+        "Package {\n    name: \"program\"\n    uses: [local(\"../packages/base\"), local(\"../packages/eng\"), local(\"../packages/ui\")]\n}\n",
     );
     write(
         "program/main.som",

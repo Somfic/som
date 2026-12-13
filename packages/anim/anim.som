@@ -1,0 +1,276 @@
+//! Skeletal animation: what moves a skinned model. A `Skeleton` is its joints, each hung from one before it, with the place each has when the model
+//! is built (its bind pose) and what undoes that for the vertices it holds (its inverse bind matrix). A `Pose` is where each joint is now, as a `Transform` from its
+//! parent. A `Clip` is poses over time, drawn at a fixed rate, and `sample` makes one of them from a time. The `palette` of a pose, a matrix for each joint, is
+//! what a vertex shader blends a vertex's joints by, and the whole of what a renderer is given of an animated character.
+//!
+//! ```
+//! let mut pose = skeleton.bind_pose()
+//! clip.sample(seconds, true, &mut pose)
+//! let matrices = pose.palette(&skeleton)     // one gpu.write for them
+//! ```
+//!
+//! A joint can have `Limits` (`limits.som`): where it rests, how far it swings and twists, a soft zone before those, and a tension that pulls it to rest. What a ragdoll's springs and an IK solver's
+//! clamps both read.
+//!
+//! Nothing here reads a file or draws: `packages/model/gltf` makes a `Skeleton` and its `Clip`s from a glTF, and a renderer draws by the palette. A joint's scale
+//! is one number (a `Transform`'s), which is what a skeleton has.
+
+// Every format, so that checking the library checks all of it.
+use anim::dbpf
+use anim::take
+use anim::sims4
+
+/// The joints of a skinned model, parents first: a joint's parent is a lower number, so a pose is turned into places in one pass.
+pub struct Skeleton {
+    /// What each joint is called: how a clip, a ragdoll or a game finds one.
+    pub names: List<string>,
+    /// Each joint's parent, by its place in the lists, or -1 for one that hangs from nothing (the root).
+    pub parents: List<i32>,
+    /// Where each is from its parent when the model is built.
+    pub bind: List<Transform>,
+    /// What takes a vertex in the model as it is built to the space of the joint that holds it: the inverse of the joint's own place then.
+    pub inverse_bind: List<Mat4>,
+    /// Where the model's space is in the world the file puts it in: the places of whatever the root joints hang from. A palette includes it, so
+    /// a vertex moved by it is in the file's world, as the specification has it.
+    pub origin: Transform,
+}
+
+impl Skeleton {
+    /// How many joints.
+    pub prop count: usize = self.names.len;
+
+    /// The joint called `name`.
+    pub fn index_of(&self, name: &string) -> usize? {
+        for i in 0..self.names.len {
+            let it = self.names.get(i) else continue
+            if *it == *name { return i }
+        }
+        none
+    }
+
+    /// Whether it's a skeleton: every list has a joint's worth for each joint, and each joint's parent comes before it.
+    pub fn is_valid(&self) -> bool {
+        let n = self.names.len
+        if self.parents.len != n || self.bind.len != n || self.inverse_bind.len != n { return false }
+        for i in 0..n {
+            let parent = self.parents.get(i) else return false
+            if *parent >= i as i32 { return false }
+        }
+        true
+    }
+
+    /// A skeleton of joints with these `names`, hung from these `parents` (each before its children), with `bind` for where each is from its parent when the model is built: what undoes each place, for
+    /// the vertices it holds, is worked out. For a model whose file gives the places and not their inverses.
+    pub fn from_locals(names: List<string>, parents: List<i32>, bind: List<Transform>) -> Skeleton {
+        let mut worlds: List<Transform> = List::with_capacity(bind.len)
+        let mut inverse_bind: List<Mat4> = List::with_capacity(bind.len)
+        for i in 0..bind.len {
+            let local = bind.get(i) else continue
+            let parent = parents.get(i) else continue
+            let mut world = *local
+            if *parent >= 0 {
+                let above = worlds.get(*parent as usize) else continue
+                world = *above * *local
+            }
+            worlds.push(world)
+            inverse_bind.push(world.inverse as Mat4)
+        }
+        Skeleton { names, parents, bind, inverse_bind, origin: Transform::identity() }
+    }
+
+    /// Another skeleton the same as this one: for what keeps its own, as a ragdoll's tension does.
+    pub fn copy(&self) -> Skeleton {
+        let mut names: List<string> = List::with_capacity(self.names.len)
+        for n in &self.names { names.push(Share::share(n)) }
+        let mut parents: List<i32> = List::with_capacity(self.parents.len)
+        for p in &self.parents { parents.push(p) }
+        let mut bind: List<Transform> = List::with_capacity(self.bind.len)
+        for b in &self.bind { bind.push(b) }
+        let mut inverse_bind: List<Mat4> = List::with_capacity(self.inverse_bind.len)
+        for m in &self.inverse_bind { inverse_bind.push(m) }
+        Skeleton { names, parents, bind, inverse_bind, origin: self.origin }
+    }
+
+    /// The pose of the model as it was built.
+    pub fn bind_pose(&self) -> Pose {
+        let mut locals: List<Transform> = List::with_capacity(self.bind.len)
+        for i in 0..self.bind.len {
+            let b = self.bind.get(i) else continue
+            locals.push(*b)
+        }
+        Pose { locals }
+    }
+}
+
+/// Where each joint of a skeleton is: a `Transform` from its parent's place, in the skeleton's order.
+pub struct Pose {
+    pub locals: List<Transform>,
+}
+
+impl Pose {
+    /// Where each joint is in the model's space, the skeleton's `origin` included: a joint is its local place put in its parent's.
+    pub fn places(&self, skeleton: &Skeleton) -> List<Transform> {
+        let mut places: List<Transform> = List::with_capacity(self.locals.len)
+        for i in 0..self.locals.len {
+            let local = self.locals.get(i) else continue
+            let parent = skeleton.parents.get(i) else continue
+            if *parent < 0 {
+                places.push(skeleton.origin * *local)
+            } else {
+                // Parents come first, so the parent is made already.
+                let above = places.get(*parent as usize) else continue
+                places.push(*above * *local)
+            }
+        }
+        places
+    }
+
+    /// The same places as matrices.
+    pub fn matrices(&self, skeleton: &Skeleton) -> List<Mat4> {
+        let places = self.places(skeleton)
+        let mut made: List<Mat4> = List::with_capacity(places.len)
+        for i in 0..places.len {
+            let p = places.get(i) else continue
+            made.push(*p as Mat4)
+        }
+        made
+    }
+
+    /// This pose and `other` blended by `by`: 0 is this, 1 is `other`. Each joint's place and size are mixed and its turn goes the short way between the two (`nlerp`). A joint one has and the other hasn't is this one's.
+    pub fn blended(&self, other: &Pose, by: f32) -> Pose {
+        let by = by.clamp(0.0, 1.0)
+        let mut locals: List<Transform> = List::with_capacity(self.locals.len)
+        for i in 0..self.locals.len {
+            let a = self.locals.get(i) else continue
+            let b = other.locals.get(i) else {
+                locals.push(*a)
+                continue
+            }
+            locals.push(Transform { position: a.position.mix(b.position, by), rotation: a.rotation.nlerp(b.rotation, by), scale: a.scale + (b.scale - a.scale) * by })
+        }
+        Pose { locals }
+    }
+
+    /// What a vertex is moved by, a matrix for each joint: where the joint is now, times what undoes where it was when the model was built. A
+    /// vertex held by a joint (and weighted to others), in the model as it was built, is where it is now by the sum of these, each by its weight.
+    pub fn palette(&self, skeleton: &Skeleton) -> List<Mat4> {
+        let places = self.matrices(skeleton)
+        let mut made: List<Mat4> = List::with_capacity(places.len)
+        for i in 0..places.len {
+            let place = places.get(i) else continue
+            let undo = skeleton.inverse_bind.get(i) else continue
+            made.push(*place * *undo)
+        }
+        made
+    }
+}
+
+/// Poses over time, at a fixed rate: `frames` of `joints` transforms each, one after another, `fps` of them to the second. Drawn at a fixed rate from
+/// whatever a file keys, so finding a pose is one lookup, whatever the file's interpolation was.
+pub struct Clip {
+    pub name: string,
+    pub fps: f32,
+    pub frames: usize,
+    pub joints: usize,
+    /// The frames' transforms: `frames * joints` of them, frame by frame.
+    pub locals: List<Transform>,
+}
+
+impl Clip {
+    /// For each joint of `skeleton`, 1 if the clip drives it, else 0: it moves it from where the skeleton has it (a turn of more than a degree or a place more than a centimetre off, in any frame), or something below it is moved, so it carries what the clip
+    /// moves: a joint of a spine the clip has no bone for, between the hips and the chest. What is 0 is what the clip leaves be, with nothing animated below it: a coat's tails. A mask for a ragdoll's animation, which has the joints the clip drives follow it and the others hang.
+    pub fn moves_in(&self, skeleton: &Skeleton) -> List<f32> {
+        let bind = skeleton.bind_pose()
+        let mut out: List<f32> = List::with_capacity(self.joints)
+        for j in 0..self.joints {
+            let held = bind.locals.get(j)
+            let mut moved = false
+            if held {
+                for f in 0..self.frames {
+                    let local = self.locals.get(f * self.joints + j) else break
+                    let turn = (local.rotation * held.rotation.inverse).w.abs().min(1.0).acos() * 2.0
+                    if turn > 0.0175 || (local.position - held.position).length > 0.01 {
+                        moved = true
+                        break
+                    }
+                }
+            }
+            out.push(if moved { 1.0 } else { 0.0 })
+        }
+        // Parents come first, so going back up a joint that is driven makes its parent driven.
+        let mut j = out.len
+        while j > 0 {
+            j -= 1
+            let here = out.get(j) else continue
+            if *here < 0.5 { continue }
+            let parent = skeleton.parents.get(j) else continue
+            if *parent < 0 { continue }
+            let above = out.get_mut(*parent as usize) else continue
+            *above = 1.0
+        }
+        out
+    }
+
+    /// Another the same as this: for what keeps its own, as a source of poses does.
+    pub fn copy(&self) -> Clip {
+        let mut locals: List<Transform> = List::with_capacity(self.locals.len)
+        for t in &self.locals { locals.push(t) }
+        Clip { name: Share::share(&self.name), fps: self.fps, frames: self.frames, joints: self.joints, locals }
+    }
+
+    /// This for a skeleton that was `before` and is `after` (`human::stretched`: the same joints, their bind scales and the height of the root changed): each joint's scale as many times what it was as its bind scale is, and each
+    /// root's place as many times as far from the origin as the bind root is, which is how high the hips go and how far a step goes for a person that is taller. A joint that is keyed to a place of its own keeps it: the parent's scale carries it.
+    pub fn stretched(&self, before: &Skeleton, after: &Skeleton) -> Clip {
+        let mut locals: List<Transform> = List::with_capacity(self.locals.len)
+        for f in 0..self.frames {
+            for j in 0..self.joints {
+                let t = self.locals.get(f * self.joints + j) else break
+                let was = before.bind.get(j) else { locals.push(*t); continue }
+                let now = after.bind.get(j) else { locals.push(*t); continue }
+                let parent = before.parents.get(j) else { locals.push(*t); continue }
+                let mut position = t.position
+                if *parent < 0 && was.position.length > 0.000001 { position = position * (now.position.length / was.position.length) }
+                locals.push(Transform { position, rotation: t.rotation, scale: t.scale * now.scale / was.scale })
+            }
+        }
+        Clip { name: Share::share(&self.name), fps: self.fps, frames: self.frames, joints: self.joints, locals }
+    }
+
+    /// How long it is, in seconds: from the first frame to the last.
+    pub prop duration: f32 = if self.fps > 0.0 && self.frames > 1 { (self.frames - 1) as f32 / self.fps } else { 0.0 };
+
+    /// Writes into `pose` where each joint is `time` seconds in. `looped` carries on from the start after the end, and otherwise the end is where it stays; a time
+    /// before the start is the start. Between two frames, a joint's place and size are between theirs and its turn is the short way between.
+    pub fn sample(&self, time: f32, looped: bool, pose: &mut Pose) {
+        if self.frames == 0 || self.joints == 0 { return }
+        let length = self.duration
+        let mut t = time.max(0.0)
+        if length > 0.0 {
+            if looped {
+                // A loop is from the first frame round to the first again: one frame longer than the last.
+                let round = self.frames as f32 / self.fps
+                t = t - (t / round).floor() * round
+            } else {
+                t = t.min(length)
+            }
+        } else {
+            t = 0.0
+        }
+        let at = t * self.fps
+        let first = (at.floor() as usize).min(self.frames - 1)
+        let mut second = first + 1
+        if second >= self.frames { second = if looped { 0 } else { self.frames - 1 } }
+        let by = at - first as f32
+        while pose.locals.len < self.joints { pose.locals.push(Transform::identity()) }
+        for j in 0..self.joints {
+            let a = self.locals.get(first * self.joints + j) else continue
+            let b = self.locals.get(second * self.joints + j) else continue
+            let slot = pose.locals.get_mut(j) else continue
+            *slot = Transform {
+                position: a.position.mix(b.position, by),
+                rotation: a.rotation.nlerp(b.rotation, by),
+                scale: a.scale + (b.scale - a.scale) * by,
+            }
+        }
+    }
+}
