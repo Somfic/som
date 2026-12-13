@@ -14,6 +14,7 @@ mod package;
 mod pipeline;
 pub mod stdlib;
 pub use api::{api, sources};
+pub use som_comptime::hide_printing;
 pub use api_diff::{
     Change, DEFAULT_VERSION, INITIAL_VERSION, api_changes, changelog, dump_sources, dump_version,
     file_changes, is_label, next_prerelease, next_version, nothing_to_release, plain_diff, release,

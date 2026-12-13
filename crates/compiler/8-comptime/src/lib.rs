@@ -23,6 +23,7 @@ mod suggest;
 pub use error::{ComptimeError, Working};
 pub use limits::STEP_LIMIT;
 pub use memory::struct_layouts;
+pub use natives::hide_printing;
 pub use suggest::{CouldBeConst, could_be_const};
 
 use machine::Machine;
@@ -424,9 +425,8 @@ enum Fault {
     /// A plain `+`, `-` or `*` went past an end of its type: the operator, and the type.
     Overflowed(&'static str, String),
     TooLong,
-    /// A call of C's that would do something outside the program: print, read the terminal,
-    /// exit, change the environment.
-    Effect(String),
+    /// A call of C's that ends the program, `exit(3)`, with what it exits with.
+    Exited(String, Option<i64>),
     /// Calls went deeper than `DEPTH_LIMIT`.
     TooDeep,
     /// The heap would hold more than this many bytes.
@@ -461,8 +461,9 @@ impl Fault {
             Fault::Overflowed(op, ty) => ComptimeError::ConstOverflowed { op, ty, span, trace },
             Fault::TooLong => ComptimeError::ConstTooLong { span, trace },
             Fault::TooDeep => ComptimeError::ConstTooDeep { span, trace },
-            Fault::Effect(function) => ComptimeError::ConstHasEffect {
+            Fault::Exited(function, code) => ComptimeError::ConstExited {
                 function,
+                code,
                 span,
                 trace,
             },

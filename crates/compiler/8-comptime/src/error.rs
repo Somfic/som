@@ -46,10 +46,11 @@ pub enum ComptimeError {
         span: Span,
         trace: Vec<Working>,
     },
-    /// It called a C function that does something outside the program, `printf`: done while
-    /// compiling, the program would no longer do it.
-    ConstHasEffect {
+    /// It called a C function that ends the program, `exit(3)`: while compiling there's no
+    /// program to end.
+    ConstExited {
         function: String,
+        code: Option<i64>,
         span: Span,
         trace: Vec<Working>,
     },
@@ -181,24 +182,23 @@ impl ComptimeError {
                 msg!["still running here"],
                 trace,
             ),
-            ComptimeError::ConstHasEffect {
+            ComptimeError::ConstExited {
                 function,
+                code: exit_code,
                 span,
                 trace,
             } => (
-                Diagnostic::error(msg![
-                    "this constant calls ",
-                    code(function),
-                    ", which does something outside the program"
-                ])
+                Diagnostic::error(match exit_code {
+                    Some(n) => msg!["this constant ends the program, with ", code(format!("{function}({n})"))],
+                    None => msg!["this constant ends the program, with ", code(function)],
+                })
                 .with_hint(msg![
-                    "worked out while compiling, it would happen then, and the program would no \
-                     longer do it: call it without ",
+                    "while compiling there's no program to end: call it without ",
                     code("@"),
                     " to have it happen when the program runs"
                 ]),
                 span,
-                msg!["calls ", code(function), " here"],
+                msg!["ends here"],
                 trace,
             ),
             ComptimeError::ConstTooDeep { span, trace } => (

@@ -141,7 +141,12 @@ to it slips through as a patch:
 - **Trait methods.** A new one without a default is major.
 - **Blanket impls.** A new one upstream can collide with an impl downstream (orphan rule):
   major.
-- Whether a function can run while compiling, and size or layout where those can be seen.
+- **Constants' values.** A dependent can use one while compiling, in a type (`[u8; MAX]`)
+  or an `@if`, so `som api` shows it: `const MAX: usize = 64`, a long one by its
+  fingerprint.
+- Whether a function can run while compiling needn't be shown: any can. Size and layout
+  aren't shown either: only `size_of` sees them, and counting every private field as a
+  break would make nearly every change major.
 
 ### Additions must not break
 

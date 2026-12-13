@@ -598,6 +598,16 @@ own (`extern "c"`, a plain `extern { … }`), in the compiler's process. libffi 
 from the declaration's signature; a variadic's extras are promoted as C does. The functions
 the interpreter does itself (`memcpy`, `strlen`, `snprintf`, …) still are.
 
+Anything can run while compiling (decided 2026-12-13), so a function's `som api` says nothing
+about it. What C does to the program's surroundings is the compiler's then:
+
+- **Printing** (`printf`, `puts`, `putchar`) goes to the compiler's stderr, while it builds;
+  the editor leaves it out (`som_comptime::hide_printing`). The program doesn't print it.
+- **Reading the terminal** (`getchar`) is the end of the input: while compiling there's none.
+  A file is read for real (`getline` on its `FILE*`).
+- **Ending the program** (`exit`, `abort`) is an error, `ConstExited`: there's no program to
+  end. Reached only on a path the call takes, like a failed `@assert`.
+
 The interpreter's memory isn't real memory, so it crosses into C through a bridge:
 
 - An allocation a call's arguments reach (through pointers in it too) is *pinned*: a real
@@ -1119,8 +1129,8 @@ backend drifting apart.
 
 ## 10. Not in scope
 
-- Running code while compiling that has effects: printing, files (apart from `@embed`),
-  the network, the clock. Results must depend only on the source.
+- Results that depend only on the source: code run while compiling can read files, the
+  clock or the environment through C (4.7b), and builds then differ with them.
 - Generating code from text (Jai's `#insert "…"`). `@ident` covers names; everything else is
   written as som.
 - Caching results between builds.

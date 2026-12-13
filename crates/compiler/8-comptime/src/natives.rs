@@ -1,5 +1,6 @@
-//! The C functions the standard library's text uses, done here rather than called: calling
-//! them changes nothing outside the program.
+//! The C functions done here rather than called: the ones the standard library's text uses,
+//! and those that print or read the terminal, which while compiling are the compiler's: what's
+//! printed goes to its stderr, and there's nothing to read.
 
 use crate::machine::Machine;
 use crate::memory::Byte;
@@ -15,10 +16,37 @@ const NATIVES: &[(&str, Native)] = &[
     ("memcmp", compare),
     ("strlen", strlen),
     ("snprintf", snprintf),
+    ("printf", printf),
+    ("puts", puts),
+    ("putchar", putchar),
+    ("getchar", getchar),
 ];
+
+/// Whether what's printed while compiling is shown: not in an editor, whose stdout and
+/// stderr aren't a terminal's, and which works constants out again as each key is typed.
+static SHOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Leaves out what code run while compiling prints, from now on.
+pub fn hide_printing() {
+    SHOWN.store(false, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// `bytes`, printed while compiling: to the compiler's stderr, its stdout being what it makes.
+fn print(bytes: &[u8]) {
+    use std::io::Write;
+    if SHOWN.load(std::sync::atomic::Ordering::Relaxed) {
+        let _ = std::io::stderr().write_all(bytes);
+    }
+}
 
 pub(crate) fn is_native(name: &str) -> bool {
     NATIVES.iter().any(|&(native, _)| native == name)
+}
+
+/// Whether C function `name` is done here and changes nothing: not one that prints or
+/// reads, which done while compiling is done then and not when the program runs.
+pub(crate) fn changes_nothing(name: &str) -> bool {
+    is_native(name) && !["printf", "puts", "putchar", "getchar"].contains(&name)
 }
 
 impl Machine<'_, '_> {
@@ -84,24 +112,52 @@ fn strlen(m: &mut Machine, args: &[Value], span: &Span) -> Result<Value, Stop> {
     ))
 }
 
-fn snprintf(m: &mut Machine, args: &[Value], span: &Span) -> Result<Value, Stop> {
-    let (size, format) = (
-        count(&args[1], span)?,
-        m.c_text(&target(&args[2], span)?, span)?,
-    );
+/// What `printf`'s `format` and the arguments after it make.
+fn formatted(m: &mut Machine, format: &Value, args: &[Value], span: &Span) -> Result<Vec<u8>, Stop> {
+    let format = m.c_text(&target(format, span)?, span)?;
     let mut rest = Vec::new();
-    for arg in &args[3..] {
+    for arg in args {
         rest.push(match arg {
             Value::Int(n) => printf::Arg::Int(*n),
             Value::Bool(b) => printf::Arg::Int(*b as i128),
             Value::Float(x) => printf::Arg::Float(*x),
             Value::Ref(loc) => printf::Arg::Text(m.c_text(loc, span)?),
-            _ => return unsupported("this argument to `snprintf`", span),
+            _ => return unsupported("this argument to `printf`", span),
         });
     }
-    let Some(text) = printf::format(&format, &rest) else {
-        return unsupported("this `snprintf` format", span);
-    };
+    match printf::format(&format, &rest) {
+        Some(text) => Ok(text),
+        None => unsupported("this `printf` format", span),
+    }
+}
+
+fn printf(m: &mut Machine, args: &[Value], span: &Span) -> Result<Value, Stop> {
+    let text = formatted(m, &args[0], &args[1..], span)?;
+    print(&text);
+    Ok(Value::Int(text.len() as i128))
+}
+
+fn puts(m: &mut Machine, args: &[Value], span: &Span) -> Result<Value, Stop> {
+    let mut text = m.c_text(&target(&args[0], span)?, span)?;
+    text.push(b'\n');
+    print(&text);
+    Ok(Value::Int(1))
+}
+
+fn putchar(_: &mut Machine, args: &[Value], span: &Span) -> Result<Value, Stop> {
+    let c = count(&args[0], span)?;
+    print(&[c as u8]);
+    Ok(Value::Int(c as i128))
+}
+
+/// The end of the input: while compiling there's none.
+fn getchar(_: &mut Machine, _: &[Value], _: &Span) -> Result<Value, Stop> {
+    Ok(Value::Int(-1))
+}
+
+fn snprintf(m: &mut Machine, args: &[Value], span: &Span) -> Result<Value, Stop> {
+    let size = count(&args[1], span)?;
+    let text = formatted(m, &args[2], &args[3..], span)?;
     // As much as fits, then the zero byte.
     if size > 0 {
         let dst = target(&args[0], span)?;

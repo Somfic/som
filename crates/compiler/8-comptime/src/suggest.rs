@@ -5,7 +5,7 @@
 
 use crate::State;
 use crate::limits::{MIN_STEPS, TRY_LIMIT};
-use crate::natives::is_native;
+use crate::natives::changes_nothing;
 use som_base::Span;
 use som_lang::Builtin;
 use som_mir::*;
@@ -285,7 +285,7 @@ impl Facts<'_> {
         let function = &self.mir.funcs[func];
         let Some(body) = &function.body else {
             let name = function.link_name.as_deref().unwrap_or(&function.name);
-            return is_native(name);
+            return changes_nothing(name);
         };
         // Recursion, while working it out: pure as far as it's gone.
         self.pure.insert(func, true);

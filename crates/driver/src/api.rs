@@ -606,15 +606,27 @@ fn trait_text(ast: &Ast, names: &Names, typed: &Typed, t: Id<Trait>) -> String {
     }
 }
 
-/// `const MAX_LEN: usize`: its type, not its value, which is the code's to change.
+/// `const MAX_LEN: usize = 64`: its type and its value, as written on one line, or a long one
+/// by its fingerprint. A dependent can see the value while compiling, in a type
+/// (`[u8; MAX_LEN]`) or an `@if`.
 fn const_line(ast: &Ast, names: &Names, typed: &Typed, c: Id<Const>) -> String {
     let c = &ast.consts[c];
     let ty = match c.ty {
         Some(ty) => ast.type_text(ty),
         None => typed.table.display(typed.expr(c.value), names),
     };
-    format!("const {}: {ty}", c.name)
+    let value = ast.exprs.span(c.value).get_text();
+    let value = value.split_whitespace().collect::<Vec<_>>().join(" ");
+    // A long one, a table, by a fingerprint of it: any change to it still shows.
+    let value = match value.chars().count() > LONGEST_VALUE {
+        true => format!("… ({:016x})", fnv(FNV_OFFSET, value.as_bytes())),
+        false => value,
+    };
+    format!("const {}: {ty} = {value}", c.name)
 }
+
+/// The longest a constant's value is shown as written.
+const LONGEST_VALUE: usize = 60;
 
 const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
 const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;

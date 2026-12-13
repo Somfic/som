@@ -1,0 +1,12 @@
+// expect: exit 1
+
+/// `@` on a call that prints: the print happens while compiling, on the compiler's stderr,
+/// and the program only has what it gave.
+use som::io
+
+fn noisy() -> i64 {
+    io::println("A")
+    1
+}
+
+fn main() -> i32 = @noisy() as i32

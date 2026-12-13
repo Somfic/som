@@ -1,12 +1,9 @@
 use super::{Frame, Machine};
 use crate::limits::DEPTH_LIMIT;
 
-/// C's functions whose effect is on the program's surroundings: run while compiling, it
-/// would happen then, and the program would no longer do it.
-const OUTSIDE_EFFECTS: &[&str] = &[
-    "printf", "vprintf", "puts", "putchar", "getchar", "getline", "exit", "abort", "setenv",
-    "unsetenv", "_putenv_s",
-];
+/// C's functions that end the program: while compiling there's none to end, so reaching one
+/// is where working the constant out stops.
+const EXITS: &[&str] = &["exit", "_exit", "_Exit", "quick_exit", "abort"];
 use crate::*;
 use som_base::Span;
 use som_lang::Builtin;
@@ -186,8 +183,13 @@ impl Machine<'_, '_> {
             let name = c_name(function);
             let value = match self.native(&name, &args, span)? {
                 Some(value) => value,
-                None if OUTSIDE_EFFECTS.contains(&name.as_str()) => {
-                    return Err(Stop::Report(Fault::Effect(name), span.clone()));
+                None if EXITS.contains(&name.as_str()) => {
+                    let code = (name != "abort").then(|| args.first()).flatten();
+                    let code = code.and_then(|c| match c {
+                        Value::Int(n) => Some(*n as i64),
+                        _ => None,
+                    });
+                    return Err(Stop::Report(Fault::Exited(name, code), span.clone()));
                 }
                 None => {
                     let tys: Vec<TypeId> = operands.iter().map(|a| self.operand_ty(a)).collect();
