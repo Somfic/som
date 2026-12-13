@@ -1288,3 +1288,12 @@ False errors (safe, but rejected):
   line of sight to what it follows (when something comes between, it goes to a spot from which it can see: up, or round), and turns to look at it, eased. The mouse then moves what it tries to be at (the offset around the
   target) and not the camera itself. Open: a `CharacterVirtual` (kinematic: slides, can't be pushed) or a dynamic body pulled by a force (it can be hit, and wobbles); stepped with the physics at 60 Hz and drawn
   interpolated, so it doesn't stutter; the demo's trauma shake (`camera_noise_shake_effect.gd`) and the aim zoom (a shoulder offset) as things the drone is given; what the F1 screen's Properties show of it.
+
+## Subsurface scattering (2026-12-12, see docs/graphics-settings.md section 9)
+
+- [ ] **Future extension: skin as a component on the figure.** Now `tria::give_skin` stamps `model::Skin::human()` onto the meshes it names (Dante's head and bare upper body) before the model becomes a `Character`, so
+  the values (which are estimates, not tuned against a reference) can't be changed in the F1 inspector and every figure has the same skin. A `Skin` component next to `Actor` would hold the scatter colour (the profile's
+  albedo) and the distance of each colour, the strength, the tail and the thickness of the thin parts, and a skin tone (a tint on the base colour, for variation between figures without new pictures), and which meshes are
+  skin (a checkbox for each, as `Actor` has for being drawn). `ecs::Visitor` has `color`, `vec3`, `float` and `boolean` for it. It writes into `Character::materials`, which is public. Needs: `Frame::update_materials` writes
+  the combined buffer only when the characters or their material counts change, so an edit wouldn't show: `Character` needs a version that the key includes. `recast` (a figure made another model) has to put the
+  component's values on the new model, where it calls `give_skin` itself now.
