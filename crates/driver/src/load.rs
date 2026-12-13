@@ -54,6 +54,8 @@ pub enum LoadError {
     BadDependency {
         file: PathBuf,
         message: String,
+        /// Where the `@package.som` says it, as text, if it could be found.
+        span: Option<Span>,
     },
     /// A command a `@package.som` builds its C libraries with, which failed.
     BuildFailed {
@@ -67,6 +69,8 @@ pub enum LoadError {
         file: PathBuf,
         url: String,
         message: String,
+        /// The value of the `@package.som` that's wrong, as written.
+        span: Option<Span>,
     },
     /// What's wrong in the `@package.som` of the program or a library it uses.
     Package(Box<crate::Error>),
@@ -176,11 +180,13 @@ impl LoadError {
                     false => d,
                 }
             }
-            LoadError::BadDependency { file, message } => Diagnostic::error(msg![
-                m::path(file.display()),
-                " uses a package that can't be found"
-            ])
-            .with_hint(message.clone()),
+            LoadError::BadDependency { file, message, span } => {
+                let d = Diagnostic::error(msg![m::path(file.display()), " uses a package that can't be used"]);
+                match span {
+                    Some(span) => d.with_label(Label::primary(span.clone(), message.clone())),
+                    None => d.with_hint(message.clone()),
+                }
+            }
             LoadError::BuildFailed { file, command, status, output } => {
                 let mut d = Diagnostic::error(msg![
                     m::command(command),
@@ -191,14 +197,19 @@ impl LoadError {
                 d.trace = output.trim().lines().map(str::to_string).collect();
                 d
             }
-            LoadError::CodeFailed { file, url, message } => Diagnostic::error(msg![
-                "could not get the C code ",
-                m::path(url),
-                ", which ",
-                m::path(file.display()),
-                " says it's built with"
-            ])
-            .with_hint(message.clone()),
+            LoadError::CodeFailed { file, url, message, span } => {
+                let d = Diagnostic::error(msg![
+                    "the C code ",
+                    m::path(url),
+                    ", which ",
+                    m::path(file.display()),
+                    " says it's built with, can't be used"
+                ]);
+                match span {
+                    Some(span) => d.with_label(Label::primary(span.clone(), message.clone())),
+                    None => d.with_hint(message.clone()),
+                }
+            }
             LoadError::Package(error) => error.to_diagnostic(),
             LoadError::ManifestUsesPackage { name, span } => Diagnostic::error(msg![
                 m::code(som_lang::PACKAGE_FILE),

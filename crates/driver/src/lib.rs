@@ -288,7 +288,12 @@ fn analyze_package(file: &Path, options: &Options) -> Analysis {
             (ast, errors.into_iter().chain(more).collect())
         }
     };
-    analyze_loaded(ast, errors, library.as_ref(), options)
+    let mut analysis = analyze_loaded(ast, errors, library.as_ref(), options);
+    // What it says its package uses, if it says it: that it's there, where the editor can say so.
+    if analysis.errors.is_empty() {
+        analysis.errors.extend(package::verify(file, options));
+    }
+    analysis
 }
 
 /// Every pass on `ast`, going on past errors, after `library` if it's given.

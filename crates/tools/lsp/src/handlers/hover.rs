@@ -339,7 +339,10 @@ mod tests {
     #[test]
     fn a_package_file_knows_its_package_types() {
         let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("@package.som");
+        // The package it uses is there, or the editor would say it isn't.
+        std::fs::create_dir_all(dir.path().join("anim")).unwrap();
+        std::fs::create_dir_all(dir.path().join("tria")).unwrap();
+        let file = dir.path().join("tria").join("@package.som");
         let source = "let base = [local(\"../anim\")]\n\nPackage {\n    name: \"tria\"\n    uses: base\n}\n";
         std::fs::write(&file, source).unwrap();
         let a = som_driver::analyze(&file, &Default::default());

@@ -107,6 +107,13 @@ the namespace `stb::` (`use stb as s` renames it): the header is found in the pa
 - **Where it is:** a folder like `libs/<name>` in the package's `.build/extern/<name>/`: the library,
   and links to the package and the fetched repositories, which is what a `use extern` finds
   (`crates/driver/src/extern_code.rs`).
+- **What's wrong is an error where it's written**, in `som check`/`som build` and in the editor while
+  the `@package.som` is open, with the value underlined: a repository that isn't `host/owner/repo`,
+  one that isn't there or needs a login, a tag or branch it hasn't (with the close one, `did you mean
+  `master`?`), a glue file or patch the package lacks, and, once it's fetched, a `sources` pattern that
+  matches nothing or an `include` or `headers` folder it hasn't. The same is said of `git(…)` and `local(…)`.
+  The editor asks a repository once in a few minutes (`git ls-remote`, which never prompts for a
+  login), and a commit written whole is fetched once, so what's typed meanwhile costs nothing.
 - **`som package update`** asks for its tag or branch again, as it does for a `git` package;
   `som package update stb` names it by its library's name.
 

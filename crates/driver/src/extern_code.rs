@@ -43,19 +43,29 @@ fn libraries(package: &Package) -> BTreeMap<&str, Vec<&ExternCode>> {
     found
 }
 
+/// What's wrong with C code a package is built with: of `url`'s entry, at the value written after
+/// each of `find` in turn (the url, then the file or folder it's about), and what.
+pub(crate) struct Problem {
+    pub url: String,
+    pub find: Vec<String>,
+    pub message: String,
+}
+
 /// Gets the C code `package`, in `folder`, is built with, and links it where its library is made:
 /// each repository at the commit the `@package.lock` in `root` says, with its patches applied.
-/// What can't be, as what it was and why.
-pub(crate) fn prepare(folder: &Path, package: &Package, root: &Path) -> Vec<(String, String)> {
-    let mut errors = Vec::new();
+/// What's wrong with it, as it's found: that a file the package says it has isn't there, that a
+/// pattern matches nothing in what's fetched, and why something can't be.
+pub(crate) fn prepare(folder: &Path, package: &Package, root: &Path) -> Vec<Problem> {
+    let mut problems = Vec::new();
     for (name, parts) in libraries(package) {
         let dir = folder_of(folder, name);
+        let here = |message: String| Problem { url: name.to_string(), find: Vec::new(), message };
         if let Err(e) = std::fs::create_dir_all(&dir) {
-            errors.push((name.to_string(), format!("can't make `{}`: {e}", dir.display())));
+            problems.push(here(format!("can't make `{}`: {e}", dir.display())));
             continue;
         }
         if let Err(message) = link(&dir.join("package"), folder) {
-            errors.push((name.to_string(), message));
+            problems.push(here(message));
         }
         // Whose headers are the library's own, as `use extern` reads them: the package's, which is
         // the glue, and what each repository says.
@@ -70,17 +80,78 @@ pub(crate) fn prepare(folder: &Path, package: &Package, root: &Path) -> Vec<(Str
         let _ = std::fs::write(dir.join("headers"), own.join("\n") + "\n");
         for (i, part) in parts.iter().enumerate() {
             let group = group_of(name);
+            let about = |value: &str, message: String| Problem {
+                url: part.url.clone(),
+                find: vec![part.url.clone(), value.to_string()],
+                message,
+            };
+            problems.extend(missing_files(folder, part).into_iter().map(|(value, message)| about(&value, message)));
             let placed = fetch_in(&part.url, &part.at, root, Some(&group)).and_then(|(place, _)| match part.patches.is_empty() {
                 true => Ok(place),
                 false => patched(&place, folder, &part.patches, &group),
             });
-            match placed.and_then(|place| link(&dir.join(format!("repo{i}")), &place)) {
-                Ok(()) => {}
-                Err(message) => errors.push((part.url.clone(), message)),
+            let place = match placed {
+                Ok(place) => place,
+                Err(message) => {
+                    // What it says is wrong with `at`, or with a patch, or else with the repository.
+                    let patch = part.patches.iter().find(|p| message.contains(&*p.to_string_lossy()));
+                    let value = match (patch, crate::package::blames_at(&message)) {
+                        (Some(patch), _) => patch.to_string_lossy().into_owned(),
+                        (None, true) => part.at.clone(),
+                        (None, false) => String::new(),
+                    };
+                    problems.push(match value.is_empty() {
+                        true => Problem { url: part.url.clone(), find: vec![part.url.clone()], message },
+                        false => about(&value, message),
+                    });
+                    continue;
+                }
+            };
+            problems.extend(missing_in(&place, part).into_iter().map(|(value, message)| about(&value, message)));
+            if let Err(message) = link(&dir.join(format!("repo{i}")), &place) {
+                problems.push(here(message));
             }
         }
     }
-    errors
+    problems
+}
+
+/// What the package says is in it, and isn't: its glue, and its patches.
+pub(crate) fn missing_files(folder: &Path, part: &ExternCode) -> Vec<(String, String)> {
+    let glue = part.glue.iter().filter(|g| !folder.join(g).is_file()).map(|g| {
+        (g.clone(), format!("there's no file `{g}` in the package: glue is C or C++ beside the `@package.som`"))
+    });
+    let patches = part.patches.iter().filter(|p| !folder.join(p).is_file()).map(|p| {
+        let shown = p.to_string_lossy().into_owned();
+        (shown.clone(), format!("there's no patch `{shown}` in the package"))
+    });
+    glue.chain(patches).collect()
+}
+
+/// What the entry says is in the repository `place`, and isn't: files its `sources` patterns
+/// match, and the folders of `include` and `headers`. Said once for a repository as it is.
+pub(crate) fn missing_in(place: &Path, part: &ExternCode) -> Vec<(String, String)> {
+    use std::collections::HashMap;
+    static CHECKED: Mutex<Option<HashMap<String, Vec<(String, String)>>>> = Mutex::new(None);
+    let key = format!("{}\0{:?}\0{:?}\0{:?}", place.display(), part.sources, part.include, part.headers);
+    if let Some(known) = CHECKED.lock().ok().and_then(|c| c.as_ref()?.get(&key).cloned()) {
+        return known;
+    }
+    let mut missing = Vec::new();
+    for pattern in &part.sources {
+        if expand(place, std::slice::from_ref(pattern), &[]).is_err() {
+            missing.push((pattern.clone(), format!("`{pattern}` matches no file in the repository")));
+        }
+    }
+    for folder in part.include.iter().chain(&part.headers) {
+        if !place.join(folder).is_dir() {
+            missing.push((folder.clone(), format!("there's no folder `{folder}` in the repository")));
+        }
+    }
+    if let Ok(mut checked) = CHECKED.lock() {
+        checked.get_or_insert_with(HashMap::new).insert(key, missing.clone());
+    }
+    missing
 }
 
 /// A link at `at` to `to`: made anew if it was to another, and never over what isn't one.
