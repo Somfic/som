@@ -1,7 +1,8 @@
 //! `som api`: what a program or library lets others use, one line each, with what each
 //! function giving a `T!` fails with spelled out, worked out or not, and what it
 //! `@require`s, `@contract`s and `@effect`s. Kept next to the code, a change to it shows in
-//! review, even one made deep inside that no signature shows.
+//! review, even one made deep inside that no signature shows. All of it is public, so no
+//! line says `pub`.
 
 use som_ast::{
     Alias, Ast, BinOp, Bound, BoundOn, Const, Effect, EffectChange, Expr, Field, Func, Generic,
@@ -56,11 +57,11 @@ pub fn api(ast: &Ast, names: &Names, typed: &Typed, root: &Path) -> String {
                     lines.push(alias_line(ast, names, alias));
                 }
                 Item::Attribute(a) if a.visibility == Visibility::Public => {
-                    lines.push(format!("pub attribute {}", a.name));
+                    lines.push(format!("attribute {}", a.name));
                 }
                 Item::Use(used) if used.public => match &used.alias {
-                    Some(alias) => lines.push(format!("pub use {} as {}", used.path, alias.name)),
-                    None => lines.push(format!("pub use {}", used.path)),
+                    Some(alias) => lines.push(format!("use {} as {}", used.path, alias.name)),
+                    None => lines.push(format!("use {}", used.path)),
                 },
                 Item::Const(c)
                     if ast.consts[*c].visibility == Visibility::Public
@@ -84,7 +85,7 @@ pub fn api(ast: &Ast, names: &Names, typed: &Typed, root: &Path) -> String {
                         .map(|&c| format!("    {}", const_line(ast, names, typed, c)));
                     // `pub use Vec3::{mix, clamp}`: each method it takes, a line of its own.
                     let uses = (block.uses.iter()).flat_map(|used| {
-                        (used.names.iter()).map(move |n| format!("    pub use {}::{}", used.from, n.name))
+                        (used.names.iter()).map(move |n| format!("    use {}::{}", used.from, n.name))
                     });
                     let methods: Vec<String> = (consts.chain(uses).chain(
                         (block.methods.iter())
@@ -180,11 +181,11 @@ fn param_names(generics: &[Generic]) -> String {
     }
 }
 
-/// `pub type Vec3 = Vector<3, f32>`, `pub type Meters = distinct f64`.
+/// `type Vec3 = Vector<3, f32>`, `type Meters = distinct f64`.
 fn alias_line(ast: &Ast, names: &Names, alias: &Alias) -> String {
     let distinct = if alias.distinct { "distinct " } else { "" };
     format!(
-        "pub type {}{} = {distinct}{}",
+        "type {}{} = {distinct}{}",
         alias.name,
         generics_text(ast, &alias.generics),
         som_resolve::written_type(ast, names, alias.ty)
@@ -243,7 +244,7 @@ fn public(ast: &Ast, f: Id<Func>) -> bool {
     ast.funcs[f].visibility == Visibility::Public
 }
 
-/// `pub fn load(path: string) -> i64!(NotFound, ParseError)`.
+/// `fn load(path: string) -> i64!(NotFound, ParseError)`.
 fn func_line(ast: &Ast, names: &Names, typed: &Typed, f: Id<Func>) -> String {
     let func = &ast.funcs[f];
     let sig = typed.func(f);
@@ -268,7 +269,7 @@ fn func_line(ast: &Ast, names: &Names, typed: &Typed, f: Id<Func>) -> String {
         _ => "fn",
     };
     let mut line = format!(
-        "pub {keyword} {}{generics}({}){ret}",
+        "{keyword} {}{generics}({}){ret}",
         func.name,
         params.join(", ")
     );
@@ -462,8 +463,8 @@ fn generics_text(ast: &Ast, generics: &[Generic]) -> String {
     }
 }
 
-/// `pub struct Point { pub x: f32, pub y: f32, .. }`, `..` for fields kept private, and
-/// `pub enum Shape { Circle(f32), Rect { w: f32, h: f32 }, Empty }`.
+/// `struct Point { x: f32, y: f32, .. }`, `..` for fields kept private, and
+/// `enum Shape { Circle(f32), Rect { w: f32, h: f32 }, Empty }`.
 fn struct_line(ast: &Ast, names: &Names, s: Id<Struct>) -> String {
     let owner = names.strukt(s);
     // A fact is kept as a function nothing can name, its body the condition.
@@ -485,7 +486,7 @@ fn struct_line(ast: &Ast, names: &Names, s: Id<Struct>) -> String {
     format!("{line}{facts}")
 }
 
-/// `pub struct Point { pub x: f32, pub y: f32, .. }` or an enum, each variant with its facts.
+/// `struct Point { x: f32, y: f32, .. }` or an enum, each variant with its facts.
 fn struct_body(
     ast: &Ast,
     names: &Names,
@@ -524,9 +525,9 @@ fn struct_body(
             })
             .collect();
         return match variants.is_empty() {
-            true => format!("pub enum {}{generics}", strukt.name),
+            true => format!("enum {}{generics}", strukt.name),
             false => format!(
-                "pub enum {}{generics} {{ {} }}",
+                "enum {}{generics} {{ {} }}",
                 strukt.name,
                 variants.join(", ")
             ),
@@ -536,13 +537,13 @@ fn struct_body(
         .filter(|f| f.visibility == Visibility::Public)
         .collect();
     if shown.is_empty() && strukt.fields.is_empty() || strukt.handle {
-        return format!("pub struct {}{generics}", strukt.name);
+        return format!("struct {}{generics}", strukt.name);
     }
     let mut fields: Vec<String> = shown
         .iter()
         .map(|f| match default_text(ast, f) {
-            Some(value) => format!("pub {}: {} = {value}", f.name, written_type(ast, names, f.ty)),
-            None => format!("pub {}: {}", f.name, written_type(ast, names, f.ty)),
+            Some(value) => format!("{}: {} = {value}", f.name, written_type(ast, names, f.ty)),
+            None => format!("{}: {}", f.name, written_type(ast, names, f.ty)),
         })
         .collect();
     // `..` for fields it can't see; `.. = …` if they all have defaults, so it can make one.
@@ -556,7 +557,7 @@ fn struct_body(
         });
     }
     format!(
-        "pub struct {}{generics} {{ {} }}",
+        "struct {}{generics} {{ {} }}",
         strukt.name,
         fields.join(", ")
     )
@@ -578,7 +579,7 @@ fn named_fields(ast: &Ast, names: &Names, fields: &[Field]) -> String {
 }
 
 /// A trait and its methods, the way an `impl` block is written:
-/// `pub trait Iterator: Super {` with `type Item` and the methods indented under it.
+/// `trait Iterator: Super {` with `type Item` and the methods indented under it.
 fn trait_text(ast: &Ast, names: &Names, typed: &Typed, t: Id<Trait>) -> String {
     let tr = &ast.traits[t];
     let supers: Vec<String> = tr.supers.iter().map(|s| s.to_string()).collect();
@@ -598,7 +599,7 @@ fn trait_text(ast: &Ast, names: &Names, typed: &Typed, t: Id<Trait>) -> String {
         format!("    {}{default}", func_line(ast, names, typed, m))
     }));
     let head = format!(
-        "pub trait {}{}{supers}",
+        "trait {}{}{supers}",
         tr.name,
         generics_text(ast, &tr.generics)
     );
@@ -608,14 +609,14 @@ fn trait_text(ast: &Ast, names: &Names, typed: &Typed, t: Id<Trait>) -> String {
     }
 }
 
-/// `pub const MAX_LEN: usize`: its type, not its value, which is the code's to change.
+/// `const MAX_LEN: usize`: its type, not its value, which is the code's to change.
 fn const_line(ast: &Ast, names: &Names, typed: &Typed, c: Id<Const>) -> String {
     let c = &ast.consts[c];
     let ty = match c.ty {
         Some(ty) => ast.type_text(ty),
         None => typed.table.display(typed.expr(c.value), names),
     };
-    format!("pub const {}: {ty}", c.name)
+    format!("const {}: {ty}", c.name)
 }
 
 const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;

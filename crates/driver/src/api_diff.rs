@@ -93,7 +93,7 @@ impl Entry {
 
     /// A trait's methods are what whatever implements it has to write.
     fn in_trait(&self) -> bool {
-        (self.owner.as_deref()).is_some_and(|owner| owner.starts_with("pub trait"))
+        (self.owner.as_deref()).is_some_and(|owner| owner.starts_with("trait "))
     }
 }
 
@@ -118,7 +118,7 @@ fn adds_to_existing_trait(change: &Change, changes: &[Change]) -> bool {
 /// `impl Add<Seconds> for Meters`.
 fn item_name(line: &str) -> &str {
     let line = line.trim_start();
-    if line.starts_with("impl") || line.starts_with("pub use") || line.starts_with("any ") {
+    if line.starts_with("impl") || line.starts_with("use ") || line.starts_with("any ") {
         return line.trim_end();
     }
     let end = line
@@ -138,6 +138,7 @@ fn entries(text: &str) -> Vec<Entry> {
         if line.starts_with("version ") || line.starts_with("source ") {
             continue;
         }
+        let line = &*without_pub(line);
         if let Some(name) = line.strip_prefix("mod ") {
             module = name.to_string();
             (owner, header) = (None, None);
@@ -154,7 +155,7 @@ fn entries(text: &str) -> Vec<Entry> {
         } else if let Some(opens) = line.strip_suffix(" {") {
             owner = Some(item_name(opens).to_string());
             header = Some(opens.to_string());
-            if opens.starts_with("pub trait") {
+            if opens.starts_with("trait ") {
                 found.push(Entry {
                     module: module.clone(),
                     owner: None,
@@ -175,6 +176,24 @@ fn entries(text: &str) -> Vec<Entry> {
         }
     }
     found
+}
+
+/// `line` as dumps write it now, without `pub`: a dump saved before they stopped saying it is
+/// the same API, `pub fn f()` the `fn f()` it is now, and `pub struct P { pub x: i32 }` the
+/// `struct P { x: i32 }`.
+fn without_pub(line: &str) -> String {
+    let indent = &line[..line.len() - line.trim_start().len()];
+    let rest = line.trim_start();
+    let rest = rest.strip_prefix("pub ").unwrap_or(rest);
+    match struct_fields(rest) {
+        Some((head, fields, tail)) if fields.iter().any(|f| f.starts_with("pub ")) => {
+            let fields: Vec<&str> = (fields.iter())
+                .map(|f| f.strip_prefix("pub ").unwrap_or(f))
+                .collect();
+            format!("{indent}{head}{{ {} }}{tail}", fields.join(", "))
+        }
+        _ => format!("{indent}{rest}"),
+    }
 }
 
 type Key = (String, Option<String>, String);
@@ -361,7 +380,7 @@ fn only_adds_defaults(old: &str, new: &str) -> bool {
 /// `pub struct P { pub x: i32, .. } @contract …`: what's before its `{`, its fields, and what's
 /// after its `}`. `None` for a line that isn't a struct's with fields.
 fn struct_fields(line: &str) -> Option<(&str, Vec<String>, &str)> {
-    if !line.starts_with("pub struct ") {
+    if !line.starts_with("struct ") {
         return None;
     }
     let open = line.find('{')?;
@@ -619,27 +638,27 @@ mod tests {
 
     const BEFORE: &str = "\
 mod som::data
-pub struct Version { pub major: u32 }
+struct Version { major: u32 }
 impl Version {
-    pub fn bump(self: &mut Version)
-    pub fn set(self: &mut Version, x: i32)
+    fn bump(self: &mut Version)
+    fn set(self: &mut Version, x: i32)
 }
-pub trait Show {
-    pub fn show(self: &Self)
+trait Show {
+    fn show(self: &Self)
 }
-pub fn old()
+fn old()
 ";
 
     const AFTER: &str = "\
 mod som::data
-pub struct Version { pub major: u32 }
+struct Version { major: u32 }
 impl Version {
-    pub fn new() -> Version
-    pub fn set(self: &mut Version, x: i32, y: i32)
+    fn new() -> Version
+    fn set(self: &mut Version, x: i32, y: i32)
 }
-pub trait Show {
-    pub fn show(self: &Self)
-    pub fn hide(self: &Self)
+trait Show {
+    fn show(self: &Self)
+    fn hide(self: &Self)
 }
 ";
 
@@ -657,11 +676,11 @@ pub trait Show {
         assert_eq!(
             lines,
             [
-                "- Some(\"impl Version\") pub fn bump(self: &mut Version)",
-                "~ Some(\"impl Version\") pub fn set(self: &mut Version, x: i32, y: i32)",
-                "- None pub fn old()",
-                "+ Some(\"impl Version\") pub fn new() -> Version",
-                "+ Some(\"pub trait Show\") pub fn hide(self: &Self)",
+                "- Some(\"impl Version\") fn bump(self: &mut Version)",
+                "~ Some(\"impl Version\") fn set(self: &mut Version, x: i32, y: i32)",
+                "- None fn old()",
+                "+ Some(\"impl Version\") fn new() -> Version",
+                "+ Some(\"trait Show\") fn hide(self: &Self)",
             ]
         );
         assert!(api_changes(BEFORE, BEFORE).is_empty());
@@ -669,18 +688,18 @@ pub trait Show {
 
     #[test]
     fn an_owner_keeps_its_generics_and_supertraits_in_the_diff() {
-        let before = "pub trait Show<T>: Base {\n    pub fn show(self: &Self)\n}\n";
-        let after = "pub trait Show<T>: Base {\n    pub fn show(self: &Self)\n    pub fn hide(self: &Self)\n}\n";
+        let before = "trait Show<T>: Base {\n    fn show(self: &Self)\n}\n";
+        let after = "trait Show<T>: Base {\n    fn show(self: &Self)\n    fn hide(self: &Self)\n}\n";
         assert_eq!(
             plain_diff(&api_changes(before, after)),
-            "program\n pub trait Show<T>: Base {\n+    pub fn hide(self: &Self)\n }\n"
+            "program\n trait Show<T>: Base {\n+    fn hide(self: &Self)\n }\n"
         );
     }
 
     #[test]
     fn a_trait_gone_from_a_type_is_breaking_and_one_added_is_not() {
-        let one = "pub struct P { pub x: i32 }\nimpl Eq for P\n";
-        let two = "pub struct P { pub x: i32 }\nimpl Eq for P\nimpl Copy for P\n";
+        let one = "struct P { x: i32 }\nimpl Eq for P\n";
+        let two = "struct P { x: i32 }\nimpl Eq for P\nimpl Copy for P\n";
         assert_eq!(next_version("1.2.3", &api_changes(one, two)).as_deref(), Some("1.3.0"));
         assert_eq!(next_version("1.2.3", &api_changes(two, one)).as_deref(), Some("2.0.0"));
         let add = |of: &str| format!("impl Add<{of}> for Meters\n");
@@ -690,11 +709,11 @@ pub trait Show {
 
     #[test]
     fn a_method_added_to_a_trait_with_a_body_is_not_breaking() {
-        let before = "pub trait Show {\n    pub fn show(self: &Self)\n}\n";
-        let with = |line: &str| format!("pub trait Show {{\n    pub fn show(self: &Self)\n    {line}\n}}\n");
-        let defaulted = api_changes(before, &with("pub fn hide(self: &Self) = …"));
+        let before = "trait Show {\n    fn show(self: &Self)\n}\n";
+        let with = |line: &str| format!("trait Show {{\n    fn show(self: &Self)\n    {line}\n}}\n");
+        let defaulted = api_changes(before, &with("fn hide(self: &Self) = …"));
         assert_eq!(next_version("1.2.3", &defaulted).as_deref(), Some("1.3.0"));
-        let required = api_changes(before, &with("pub fn hide(self: &Self)"));
+        let required = api_changes(before, &with("fn hide(self: &Self)"));
         assert_eq!(next_version("1.2.3", &required).as_deref(), Some("2.0.0"));
     }
 
@@ -703,31 +722,31 @@ pub trait Show {
         let bump = |before: &str, after: &str| {
             next_version("1.2.3", &api_changes(before, after)).unwrap()
         };
-        let plain = "pub struct P { pub x: List<A, B>, pub y: i32, .. } @contract .y > 0\n";
-        let given = "pub struct P { pub x: List<A, B> = f(1, \"a, b\"), pub y: i32, .. } @contract .y > 0\n";
+        let plain = "struct P { x: List<A, B>, y: i32, .. } @contract .y > 0\n";
+        let given = "struct P { x: List<A, B> = f(1, \"a, b\"), y: i32, .. } @contract .y > 0\n";
         assert_eq!(bump(plain, given), "1.3.0");
         assert_eq!(bump(given, plain), "2.0.0");
-        let other = "pub struct P { pub x: List<A, B> = f(2, \"a, b\"), pub y: i32, .. } @contract .y > 0\n";
+        let other = "struct P { x: List<A, B> = f(2, \"a, b\"), y: i32, .. } @contract .y > 0\n";
         assert_eq!(bump(given, other), "2.0.0");
         // Its private fields given defaults: it can be made with a literal now.
-        let makeable = "pub struct P { pub x: List<A, B>, pub y: i32, .. = … } @contract .y > 0\n";
+        let makeable = "struct P { x: List<A, B>, y: i32, .. = … } @contract .y > 0\n";
         assert_eq!(bump(plain, makeable), "1.3.0");
         assert_eq!(bump(makeable, plain), "2.0.0");
         // A field added is breaking, default or not: a pattern without `..` names every field.
-        let more = "pub struct P { pub x: List<A, B>, pub y: i32, pub z: i32 = 0, .. } @contract .y > 0\n";
+        let more = "struct P { x: List<A, B>, y: i32, z: i32 = 0, .. } @contract .y > 0\n";
         assert_eq!(bump(plain, more), "2.0.0");
     }
 
     #[test]
     fn a_trait_that_can_no_longer_be_any_is_breaking() {
-        let changes = api_changes("any Show\npub use som::data\n", "pub use som::data\n");
+        let changes = api_changes("any Show\nuse som::data\n", "use som::data\n");
         assert_eq!(next_version("1.2.3", &changes).as_deref(), Some("2.0.0"));
     }
 
     #[test]
     fn the_same_line_under_two_owners_is_two_items() {
-        let before = "impl A {\n    pub fn f()\n}\nimpl B {\n    pub fn f()\n}\n";
-        let after = "impl A {\n    pub fn f()\n}\nimpl B {\n}\n";
+        let before = "impl A {\n    fn f()\n}\nimpl B {\n    fn f()\n}\n";
+        let after = "impl A {\n    fn f()\n}\nimpl B {\n}\n";
         let changes = api_changes(before, after);
         assert!(
             matches!(&changes[..], [Change::Removed(e)] if e.owner.as_deref() == Some("impl B"))
@@ -737,11 +756,11 @@ pub trait Show {
     #[test]
     fn no_change_is_a_patch_additions_a_minor_and_anything_gone_a_major() {
         assert_eq!(next_version("1.2.3", &[]).as_deref(), Some("1.2.4"));
-        let added = api_changes("pub fn f()\n", "pub fn f()\npub fn g()\n");
+        let added = api_changes("fn f()\n", "fn f()\nfn g()\n");
         assert_eq!(next_version("1.2.3", &added).as_deref(), Some("1.3.0"));
-        let changed = api_changes("pub fn f()\n", "pub fn f(x: i32)\n");
+        let changed = api_changes("fn f()\n", "fn f(x: i32)\n");
         assert_eq!(next_version("1.2.3", &changed).as_deref(), Some("2.0.0"));
-        let removed = api_changes("pub fn f()\n", "");
+        let removed = api_changes("fn f()\n", "");
         assert_eq!(next_version("1.2.3", &removed).as_deref(), Some("2.0.0"));
     }
 
@@ -750,8 +769,8 @@ pub trait Show {
         let changes = api_changes(
             BEFORE,
             &BEFORE.replace(
-                "    pub fn show(self: &Self)\n",
-                "    pub fn show(self: &Self)\n    pub fn hide(self: &Self)\n",
+                "    fn show(self: &Self)\n",
+                "    fn show(self: &Self)\n    fn hide(self: &Self)\n",
             ),
         );
         assert_eq!(next_version("1.2.3", &changes).as_deref(), Some("2.0.0"));
@@ -759,9 +778,9 @@ pub trait Show {
 
     #[test]
     fn before_one_point_oh_breaking_is_a_minor_and_the_rest_patches() {
-        let removed = api_changes("pub fn f()\n", "");
+        let removed = api_changes("fn f()\n", "");
         assert_eq!(next_version("0.4.2", &removed).as_deref(), Some("0.5.0"));
-        let added = api_changes("", "pub fn g()\n");
+        let added = api_changes("", "fn g()\n");
         assert_eq!(next_version("0.4.2", &added).as_deref(), Some("0.4.3"));
         assert_eq!(next_version("0.4.2", &[]).as_deref(), Some("0.4.3"));
     }
@@ -777,7 +796,7 @@ pub trait Show {
 
     #[test]
     fn a_prerelease_counts_up_whatever_changed_and_build_metadata_is_dropped() {
-        let removed = api_changes("pub fn f()\n", "");
+        let removed = api_changes("fn f()\n", "");
         for (version, next) in [
             ("1.3.0-rc.1", "1.3.0-rc.2"),
             ("1.3.0-rc.9", "1.3.0-rc.10"),
@@ -787,7 +806,7 @@ pub trait Show {
             ("1.2.3+sha.5", "1.3.0"),
         ] {
             let changes = match version.contains("+sha.5") && !version.contains('-') {
-                true => api_changes("", "pub fn g()\n"),
+                true => api_changes("", "fn g()\n"),
                 false => removed.clone(),
             };
             assert_eq!(
@@ -804,8 +823,8 @@ pub trait Show {
 
     #[test]
     fn a_prerelease_label_makes_the_next_version_one() {
-        let removed = api_changes("pub fn f()\n", "");
-        let added = api_changes("", "pub fn g()\n");
+        let removed = api_changes("fn f()\n", "");
+        let added = api_changes("", "fn g()\n");
         let next = |version, changes: &[Change], label| next_prerelease(version, changes, label);
         assert_eq!(next("1.2.3", &removed, "rc").as_deref(), Some("2.0.0-rc.1"));
         assert_eq!(next("1.2.3", &added, "rc").as_deref(), Some("1.3.0-rc.1"));
@@ -857,7 +876,7 @@ pub trait Show {
         assert!(nothing_to_release(&[], Some(&[])));
         assert!(!nothing_to_release(&[], None));
         assert!(!nothing_to_release(&[], Some(&["`a.som`".to_string()])));
-        let added = api_changes("", "pub fn g()\n");
+        let added = api_changes("", "fn g()\n");
         assert!(!nothing_to_release(&added, Some(&[])));
     }
 
@@ -872,12 +891,12 @@ pub trait Show {
 
     #[test]
     fn a_new_trait_is_not_added_to_but_an_old_one_is() {
-        let new = api_changes("", "pub trait Show\nimpl Show {\n}\n");
+        let new = api_changes("", "trait Show\nimpl Show {\n}\n");
         assert!(!new.iter().any(|c| adds_to_existing_trait(c, &new)));
-        let dump = "pub trait Show {\n    pub fn show(self: &Self)\n}\n";
+        let dump = "trait Show {\n    fn show(self: &Self)\n}\n";
         let grown =
-            "pub trait Show {\n    pub fn show(self: &Self)\n    pub fn hide(self: &Self)\n}\n";
-        let brand_new = api_changes("pub fn f()\n", &format!("pub fn f()\n{dump}"));
+            "trait Show {\n    fn show(self: &Self)\n    fn hide(self: &Self)\n}\n";
+        let brand_new = api_changes("fn f()\n", &format!("fn f()\n{dump}"));
         assert_eq!(next_version("1.2.3", &brand_new).as_deref(), Some("1.3.0"));
         let added_to = api_changes(dump, grown);
         assert_eq!(next_version("1.2.3", &added_to).as_deref(), Some("2.0.0"));
@@ -891,52 +910,52 @@ pub trait Show {
         let text = changelog(
             &api_changes(
                 "",
-                "mod som::io\npub fn println<T>(value: T)\nimpl Hasher {\n    pub fn new() -> Hasher\n}\n",
+                "mod som::io\nfn println<T>(value: T)\nimpl Hasher {\n    fn new() -> Hasher\n}\n",
             ),
             &[],
         );
         assert_eq!(
             text,
-            "### `som::io`\n\n```diff\n+ pub fn println<T>(value: T)\n+impl Hasher {\n+    pub fn new() -> Hasher\n+}\n```\n"
+            "### `som::io`\n\n```diff\n+ fn println<T>(value: T)\n+impl Hasher {\n+    fn new() -> Hasher\n+}\n```\n"
         );
     }
 
     #[test]
     fn an_owner_is_added_or_removed_whole_only_if_all_of_it_is() {
         let diff = |before: &str, after: &str| plain_diff(&api_changes(before, after));
-        let one = "impl A {\n    pub fn f()\n}\n";
-        let two = "impl A {\n    pub fn f()\n    pub fn g()\n}\n";
+        let one = "impl A {\n    fn f()\n}\n";
+        let two = "impl A {\n    fn f()\n    fn g()\n}\n";
         // New: its line and its `}` are added too.
-        assert_eq!(diff("", one), "program\n+impl A {\n+    pub fn f()\n+}\n");
+        assert_eq!(diff("", one), "program\n+impl A {\n+    fn f()\n+}\n");
         // Gone: removed with it.
-        assert_eq!(diff(one, ""), "program\n-impl A {\n-    pub fn f()\n-}\n");
+        assert_eq!(diff(one, ""), "program\n-impl A {\n-    fn f()\n-}\n");
         // It was there, and is: it's only context.
-        assert_eq!(diff(one, two), "program\n impl A {\n+    pub fn g()\n }\n");
-        assert_eq!(diff(two, one), "program\n impl A {\n-    pub fn g()\n }\n");
+        assert_eq!(diff(one, two), "program\n impl A {\n+    fn g()\n }\n");
+        assert_eq!(diff(two, one), "program\n impl A {\n-    fn g()\n }\n");
         // Another owner of the same name, in another module, is another.
-        let before = "mod x\nimpl A {\n    pub fn f()\n}\n";
-        let after = "mod x\nimpl A {\n    pub fn f()\n}\nmod y\nimpl A {\n    pub fn f()\n}\n";
-        assert_eq!(diff(before, after), "y\n+impl A {\n+    pub fn f()\n+}\n");
+        let before = "mod x\nimpl A {\n    fn f()\n}\n";
+        let after = "mod x\nimpl A {\n    fn f()\n}\nmod y\nimpl A {\n    fn f()\n}\n";
+        assert_eq!(diff(before, after), "y\n+impl A {\n+    fn f()\n+}\n");
     }
 
     #[test]
     fn a_trait_added_whole_is_its_block_and_not_also_a_line() {
-        let dump = "pub trait Show<T>: Base {\n    pub fn show(self: &Self)\n}\n";
+        let dump = "trait Show<T>: Base {\n    fn show(self: &Self)\n}\n";
         let added = changelog(&api_changes("", dump), &[]);
         assert_eq!(
             added,
-            "### `program`\n\n```diff\n+pub trait Show<T>: Base {\n+    pub fn show(self: &Self)\n+}\n```\n"
+            "### `program`\n\n```diff\n+trait Show<T>: Base {\n+    fn show(self: &Self)\n+}\n```\n"
         );
         let removed = plain_diff(&api_changes(dump, ""));
         assert_eq!(
             removed,
-            "program\n-pub trait Show<T>: Base {\n-    pub fn show(self: &Self)\n-}\n"
+            "program\n-trait Show<T>: Base {\n-    fn show(self: &Self)\n-}\n"
         );
         // A method added to a trait that's there is context, and says what it asks of others.
-        let grown = "pub trait Show<T>: Base {\n    pub fn show(self: &Self)\n    pub fn hide(self: &Self)\n}\n";
+        let grown = "trait Show<T>: Base {\n    fn show(self: &Self)\n    fn hide(self: &Self)\n}\n";
         let text = changelog(&api_changes(dump, grown), &[]);
         assert!(
-            text.contains("\n pub trait Show<T>: Base {\n+    pub fn hide(self: &Self)\n }\n"),
+            text.contains("\n trait Show<T>: Base {\n+    fn hide(self: &Self)\n }\n"),
             "{text}"
         );
         assert!(text.contains("Added to a trait"));
@@ -974,14 +993,14 @@ pub trait Show {
 
 ```diff
  impl Version {
--    pub fn bump(self: &mut Version)
--    pub fn set(self: &mut Version, x: i32)
-+    pub fn set(self: &mut Version, x: i32, y: i32)
-+    pub fn new() -> Version
+-    fn bump(self: &mut Version)
+-    fn set(self: &mut Version, x: i32)
++    fn set(self: &mut Version, x: i32, y: i32)
++    fn new() -> Version
  }
-- pub fn old()
- pub trait Show {
-+    pub fn hide(self: &Self)
+- fn old()
+ trait Show {
++    fn hide(self: &Self)
  }
 ```
 
@@ -990,4 +1009,13 @@ Added to a trait: what implements it has to write it, unless it has a body.
         );
         assert_eq!(changelog(&[], &[]), "");
     }
+
+    /// A dump saved while dumps said `pub` is the same API as one that doesn't.
+    #[test]
+    fn a_dump_saying_pub_is_the_same_api() {
+        let old = "pub struct P { pub x: i32 = 0, .. }\nimpl P {\n    pub fn f()\n}\npub use som::io\n";
+        let new = "struct P { x: i32 = 0, .. }\nimpl P {\n    fn f()\n}\nuse som::io\n";
+        assert_eq!(api_changes(old, new), Vec::new());
+    }
 }
+
