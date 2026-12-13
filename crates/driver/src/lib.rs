@@ -8,7 +8,7 @@ mod headers;
 mod imports;
 mod libraries;
 mod libs_dir;
-mod native;
+mod extern_code;
 mod session;
 mod load;
 mod package;

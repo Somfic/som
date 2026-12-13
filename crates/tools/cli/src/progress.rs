@@ -52,7 +52,7 @@ const EXPANDED_BY: Duration = Duration::from_millis(100);
 /// the C compiler's in `binary`; a pass in none of them is a group of its own, after these.
 const GROUPS: &[(&str, &[&str])] = &[
     ("fetch", &["fetch"]),
-    ("native", &["native"]),
+    (EXTERN, &[]),
     (PACKAGES, &["dependencies"]),
     ("check", &["parse", "c libraries", "c headers", "resolve", "typecheck", "prove"]),
     ("lower", &["lower", "borrowcheck", "comptime"]),
@@ -61,6 +61,8 @@ const GROUPS: &[(&str, &[&str])] = &[
     (BINARY, &[WRITE, "compile"]),
 ];
 const PACKAGES: &str = "packages";
+/// The extern libraries' group: a line for each, with its `clone`, `patch` and `build` beside it.
+const EXTERN: &str = "extern";
 /// The C compiler's passes' group, as `som_driver` names it, and as it's shown: what it makes.
 const C: &str = "C";
 const BINARY: &str = "binary";
@@ -77,6 +79,9 @@ fn placed(key: &Key) -> (String, String) {
         Some(group) if group == C => {
             let step = if key.1 == "emit" { WRITE } else { key.1.as_str() };
             (BINARY.to_string(), step.to_string())
+        }
+        Some(library) if library.starts_with(timings::EXTERN) => {
+            (EXTERN.to_string(), library[timings::EXTERN.len()..].to_string())
         }
         Some(package) => (PACKAGES.to_string(), package.clone()),
         None => {

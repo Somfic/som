@@ -1,9 +1,9 @@
 //! The C code a package is built with, `Dependency::C` in its `@package.som`: each library, one
 //! `name` of one or more repositories, is a folder like `libs/<name>` in the package's
-//! `.build/native/<name>/`, which is where a `use extern` finds it:
+//! `.build/extern/<name>/`, which is where a `use extern` finds it:
 //!
 //! ```text
-//! .build/native/stb/
+//! .build/extern/stb/
 //!     libstb.a      what compiling it made
 //!     package       the package's folder: the glue that goes with it, and its headers
 //!     repo0         the repository, fetched and patched, in the cache: the first of the library's
@@ -20,15 +20,15 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::SystemTime;
 
-use crate::package::{ExternCode, Dependency, Package, fetch, link_to, patched};
+use crate::package::{Dependency, ExternCode, Package, fetch_in, link_to, patched};
 use crate::toolchain::Toolchain;
 
 /// Where what's made of libraries is, in a package's `.build/`.
-pub(crate) const NATIVE_DIR: &str = "native";
+pub(crate) const EXTERN_DIR: &str = "extern";
 
 /// The folder of library `name` of the package in `package`.
 pub(crate) fn folder_of(package: &Path, name: &str) -> PathBuf {
-    package.join(som_lang::BUILD_DIR).join(NATIVE_DIR).join(name)
+    package.join(som_lang::BUILD_DIR).join(EXTERN_DIR).join(name)
 }
 
 /// The C code `package` says it's built with, a library for each name: what it's of, in the order
@@ -69,9 +69,10 @@ pub(crate) fn prepare(folder: &Path, package: &Package, root: &Path) -> Vec<(Str
             .collect();
         let _ = std::fs::write(dir.join("headers"), own.join("\n") + "\n");
         for (i, part) in parts.iter().enumerate() {
-            let placed = fetch(&part.url, &part.at, root).and_then(|(place, _)| match part.patches.is_empty() {
+            let group = group_of(name);
+            let placed = fetch_in(&part.url, &part.at, root, Some(&group)).and_then(|(place, _)| match part.patches.is_empty() {
                 true => Ok(place),
-                false => patched(&place, folder, &part.patches),
+                false => patched(&place, folder, &part.patches, &group),
             });
             match placed.and_then(|place| link(&dir.join(format!("repo{i}")), &place)) {
                 Ok(()) => {}
@@ -110,6 +111,20 @@ pub(crate) struct Failure {
 /// them as `lib<name>.a`, unless nothing did.
 pub(crate) fn compile(folder: &Path, package: &Package, toolchain: &Toolchain) -> Result<(), Failure> {
     for (name, parts) in libraries(package) {
+        crate::timings::time_in(Some(&group_of(name)), "build", || compile_library(folder, name, &parts, toolchain))?;
+    }
+    Ok(())
+}
+
+/// The line of library `name` in the build's progress: its `clone`, `patch` and `build` are steps
+/// of it.
+pub(crate) fn group_of(name: &str) -> String {
+    format!("{}{name}", crate::timings::EXTERN)
+}
+
+/// Compiles library `name`, of `parts`, of the package in `folder`.
+fn compile_library(folder: &Path, name: &str, parts: &[&ExternCode], toolchain: &Toolchain) -> Result<(), Failure> {
+    {
         let dir = folder_of(folder, name);
         let mut jobs = Vec::new();
         // Where `#include` looks: what each repository says, `.` if it says nothing, and the

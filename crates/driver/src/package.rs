@@ -223,7 +223,7 @@ pub(crate) fn dependencies(folder: &Path, root: &Path, options: &Options) -> Res
     let mut errors = Vec::new();
     // The C code it's built with is there for whatever reads the package: its headers are
     // imported, and what builds it finds the rest.
-    for (url, message) in crate::native::prepare(folder, &package, root) {
+    for (url, message) in crate::extern_code::prepare(folder, &package, root) {
         errors.push(Error::Load(crate::LoadError::CodeFailed {
             file: file.clone(),
             url,
@@ -315,7 +315,7 @@ fn in_build_order(root: &Path, options: &Options) -> Result<Vec<(Found, Package)
 /// `build` of each `@package.som`, a package's after those of the ones it uses (the C code they're made of is
 /// fetched already, by loading, and each library is compiled first). A git package's `build` is run only with `allow_git`, as
 /// fetching one shouldn't be running its code: it's said as a warning instead. Nothing is run for
-/// another system: its libraries aren't built here. It's the `native` pass of the build, when
+/// another system: its libraries aren't built here. It's the `extern` pass of the build, when
 /// there's anything to run.
 pub fn build_packages(path: &Path, options: &Options, allow_git: bool) -> Result<Vec<Warning>, Vec<Error>> {
     if options.toolchain.target.is_cross() {
@@ -323,14 +323,14 @@ pub fn build_packages(path: &Path, options: &Options, allow_git: bool) -> Result
     }
     let root = load::program_folder(path);
     let order = in_build_order(&root, options)?;
-    if order.iter().all(|(_, package)| package.build.is_empty() && !has_native(package)) {
+    if order.iter().all(|(_, package)| package.build.is_empty() && !has_extern(package)) {
         return Ok(Vec::new());
     }
-    crate::timings::time("native", || run_steps(&order, allow_git, &options.toolchain))
+    run_steps(&order, allow_git, &options.toolchain)
 }
 
 /// Whether `package` is built with C code of a git repository.
-fn has_native(package: &Package) -> bool {
+fn has_extern(package: &Package) -> bool {
     package.uses.iter().any(|used| matches!(used, Dependency::Extern(_)))
 }
 
@@ -338,7 +338,7 @@ fn has_native(package: &Package) -> bool {
 fn run_steps(order: &[(Found, Package)], allow_git: bool, toolchain: &crate::Toolchain) -> Result<Vec<Warning>, Vec<Error>> {
     let mut skipped = Vec::new();
     for (found, package) in order {
-        if let Err(failure) = crate::native::compile(&found.folder, package, toolchain) {
+        if let Err(failure) = crate::extern_code::compile(&found.folder, package, toolchain) {
             return Err(vec![Error::Load(crate::LoadError::BuildFailed {
                 file: found.folder.join(som_lang::PACKAGE_FILE),
                 command: failure.command,
@@ -355,10 +355,13 @@ fn run_steps(order: &[(Found, Package)], allow_git: bool, toolchain: &crate::Too
                 });
                 continue;
             }
-            let output = std::process::Command::new(&step.program)
-                .args(&step.args)
-                .current_dir(found.folder.join(&step.folder))
-                .output();
+            let group = crate::extern_code::group_of(&package.name);
+            let output = crate::timings::time_in(Some(&group), "run", || {
+                std::process::Command::new(&step.program)
+                    .args(&step.args)
+                    .current_dir(found.folder.join(&step.folder))
+                    .output()
+            });
             let (status, text) = match output {
                 Ok(out) if out.status.success() => continue,
                 Ok(out) => {
@@ -379,9 +382,18 @@ fn run_steps(order: &[(Found, Package)], allow_git: bool, toolchain: &crate::Too
     Ok(skipped)
 }
 
+/// Runs what fetches, as a pass of the build: `fetch` for a package, or `clone` on the line of the
+/// extern library `group` is.
+fn timed<T>(group: Option<&str>, work: impl FnOnce() -> T) -> T {
+    match group {
+        Some(group) => crate::timings::time_in(Some(group), "clone", work),
+        None => crate::timings::time("fetch", work),
+    }
+}
+
 /// `place` with `patches` applied (unified diffs, relative to `folder`): a copy of it in the cache,
 /// made once for these patches as they are now, since what's fetched is shared and never changed.
-pub(crate) fn patched(place: &Path, folder: &Path, patches: &[PathBuf]) -> Result<PathBuf, String> {
+pub(crate) fn patched(place: &Path, folder: &Path, patches: &[PathBuf], group: &str) -> Result<PathBuf, String> {
     let mut files = Vec::new();
     // FNV-1a, so the same patches are the same folder for as long as there's a cache.
     let mut key: u64 = 0xcbf29ce484222325;
@@ -403,14 +415,16 @@ pub(crate) fn patched(place: &Path, folder: &Path, patches: &[PathBuf]) -> Resul
     }
     let partial = done.with_extension("partial");
     let _ = std::fs::remove_dir_all(&partial);
-    let made = copy_tree(place, &partial).map_err(|e| format!("can't copy `{}`: {e}", place.display()));
-    let made = made.and_then(|()| {
-        for (file, patch) in files.iter().zip(patches) {
-            let shown = file.to_string_lossy();
-            git(&["apply", "--whitespace=nowarn", &shown], Some(&partial))
-                .map_err(|e| format!("the patch `{}` doesn't apply: {e}", patch.display()))?;
-        }
-        Ok(())
+    let made = crate::timings::time_in(Some(group), "patch", || {
+        let made = copy_tree(place, &partial).map_err(|e| format!("can't copy `{}`: {e}", place.display()));
+        made.and_then(|()| {
+            for (file, patch) in files.iter().zip(patches) {
+                let shown = file.to_string_lossy();
+                git(&["apply", "--whitespace=nowarn", &shown], Some(&partial))
+                    .map_err(|e| format!("the patch `{}` doesn't apply: {e}", patch.display()))?;
+            }
+            Ok(())
+        })
     });
     if let Err(e) = made {
         let _ = std::fs::remove_dir_all(&partial);
@@ -503,6 +517,12 @@ fn cached(file: &Path, options: &Options) -> Result<Package, Vec<Error>> {
 /// `host/owner/repo`, then the folder in it, if the package is one of several there:
 /// `github.com/Somfic/som-libs/json`.
 pub(crate) fn fetch(url: &str, at: &str, root: &Path) -> Result<(PathBuf, String), String> {
+    fetch_in(url, at, root, None)
+}
+
+/// [`fetch`], as steps of `group`, the line of an extern library in the build's progress, if it's
+/// for one: `clone` of it, not `fetch` of the build.
+pub(crate) fn fetch_in(url: &str, at: &str, root: &Path, group: Option<&str>) -> Result<(PathBuf, String), String> {
     let bare = url.split_once("://").map_or(url, |(_, rest)| rest).trim_end_matches('/');
     let parts: Vec<&str> = bare.split('/').filter(|p| !p.is_empty()).collect();
     if parts.len() < 3 || at.is_empty() {
@@ -518,7 +538,7 @@ pub(crate) fn fetch(url: &str, at: &str, root: &Path) -> Result<(PathBuf, String
         // A commit, written whole, is always the same one.
         None if is_commit(at) => at.to_ascii_lowercase(),
         None => {
-            let commit = crate::timings::time("fetch", || commit_of(&remote, at))
+            let commit = timed(group, || commit_of(&remote, at))
                 .map_err(|e| format!("`git(\"{url}\", \"{at}\")`: {e}"))?;
             lock(root, &repo, at, &commit)?;
             commit
@@ -526,7 +546,7 @@ pub(crate) fn fetch(url: &str, at: &str, root: &Path) -> Result<(PathBuf, String
     };
     let checkout = checkout_of(&repo, &commit);
     if !checkout.is_dir() {
-        crate::timings::time("fetch", || clone(&remote, &commit, &checkout))?;
+        timed(group, || clone(&remote, &commit, &checkout))?;
     }
     let place = inside.iter().fold(checkout, |p, s| p.join(s));
     match place.is_dir() {

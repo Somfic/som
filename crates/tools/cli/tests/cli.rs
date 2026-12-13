@@ -548,18 +548,18 @@ fn c_code_of_a_git_repository_is_compiled_with_the_package_and_linked() {
     std::fs::write(app.join("main.som"), "use extern \"demo\" from \"answer.h\"\n\nfn main() -> i32 = demo_answer()\n").unwrap();
     let out = run_with_cache(&dir, &app, &["run", "."]);
     assert_eq!(out.status.code(), Some(42), "{}", String::from_utf8_lossy(&out.stderr));
-    assert!(app.join(".build/native/demo/libdemo.a").is_file());
+    assert!(app.join(".build/extern/demo/libdemo.a").is_file());
 
     // Run again: nothing is compiled that didn't change, and it still runs.
-    let object = app.join(".build/native/demo/obj/repo0_answer.c.o");
+    let object = app.join(".build/extern/demo/obj/repo0_answer.c.o");
     let made = std::fs::metadata(&object).unwrap().modified().unwrap();
     let out = run_with_cache(&dir, &app, &["run", "."]);
     assert_eq!(out.status.code(), Some(42), "{}", String::from_utf8_lossy(&out.stderr));
     assert_eq!(std::fs::metadata(&object).unwrap().modified().unwrap(), made);
 
     // Checking compiles nothing: without the library it says how to make it.
-    std::fs::remove_dir_all(app.join(".build/native/demo/obj")).unwrap();
-    std::fs::remove_file(app.join(".build/native/demo/libdemo.a")).unwrap();
+    std::fs::remove_dir_all(app.join(".build/extern/demo/obj")).unwrap();
+    std::fs::remove_file(app.join(".build/extern/demo/libdemo.a")).unwrap();
     let out = run_with_cache(&dir, &app, &["check", "."]);
     let printed = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success() && printed.contains("it isn't built yet: `som build`"), "{printed}");

@@ -64,3 +64,7 @@ pub(crate) fn time_in<T>(group: Option<&str>, step: &str, pass: impl FnOnce() ->
     }
     result
 }
+
+/// What a pass's group starts with when it's a step of an extern library's line in the build's
+/// progress, `extern:jolt`: its `clone`, `patch` and `build`.
+pub const EXTERN: &str = "extern:";

@@ -1264,7 +1264,7 @@ fn report(path: &Path, failed: Failed) {
 
 /// Runs what builds the C libraries of the package at `path` and the packages it uses, their
 /// `@package.som`'s `build`: whether it could.
-fn build_native(path: &Path, build: &BuildArgs, target: &Target) -> bool {
+fn build_extern(path: &Path, build: &BuildArgs, target: &Target) -> bool {
     let options = options(&build.check, target, false);
     match som_driver::build_packages(path, &options, build.allow_build) {
         Ok(warnings) => {
@@ -1300,7 +1300,7 @@ fn build_one(path: &Path, output: Option<&Path>, build: &BuildArgs, target: &Tar
     }
     let output = output.map_or_else(|| default_output(path, target), Path::to_path_buf);
     progress::start(format!("building {}", program_name(&output)), &output);
-    let built = build_native(path, build, target)
+    let built = build_extern(path, build, target)
         .then(|| compile(path, &build.check, target, &output, false))
         .flatten()
         .and_then(|checked| build_to(&checked, &output, build));
@@ -1381,7 +1381,7 @@ fn build_library(folder: &Path, build: &BuildArgs, target: &Target) -> bool {
     );
     let output = toolchain::build_dir(folder, target).join(&name);
     progress::start(format!("building {name}"), &output);
-    if !build_native(folder, build, target) {
+    if !build_extern(folder, build, target) {
         progress::finish(false);
         return false;
     }
@@ -1550,7 +1550,7 @@ fn run(path: &Path, build: &BuildArgs, args: &[String], test: bool) -> ExitCode 
     };
     let output = default_output(path, target);
     progress::start(format!("building {}", program_name(&output)), &output);
-    let checked = build_native(path, build, target)
+    let checked = build_extern(path, build, target)
         .then(|| compile(path, &build.check, target, &output, test))
         .flatten();
     let Some(checked) = checked else {

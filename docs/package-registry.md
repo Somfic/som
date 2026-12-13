@@ -99,11 +99,11 @@ what compiling made.
 - **When:** the links are made wherever the package is read, so `som check` and the editor
   import its headers (fetching runs no code, so it isn't asked about); compiling is `som build`,
   `som run` and `som test`'s, before anything is checked. Each file is compiled again only if it
-  or a file it read changed, or how. It's the `fetch` and `native` steps of the build's progress.
+  or a file it read changed, or how. Each library is a line of the build's progress, `extern`, with its `clone`, `patch` and `build` beside it.
   Nothing is compiled for another system yet.
-- **Where it is:** a folder like `libs/<name>` in the package's `.build/native/<name>/`: the library,
+- **Where it is:** a folder like `libs/<name>` in the package's `.build/extern/<name>/`: the library,
   and links to the package and the fetched repositories, which is what a `use extern` finds
-  (`crates/driver/src/native.rs`).
+  (`crates/driver/src/extern_code.rs`).
 - **`som package update`** asks for its tag or branch again, as it does for a `git` package;
   `som package update stb` names it by its library's name.
 
@@ -126,7 +126,7 @@ Package {
 - **When:** `som build`, `som run` and `som test` run the `build` of the program's `@package.som`
   and of each package it uses, a package's after those of the ones it uses, before anything is
   checked: the checks read the libraries. `som check` and the editor run nothing, and say
-  how to build when a library isn't there. It's one `native` step of the build's progress, and
+  how to build when a library isn't there. It's one `extern` step of the build's progress, and
   only there if something runs.
 - **Left to the program it runs:** som doesn't know what's up to date. `make` does, and a build
   that has nothing to do is quick.
