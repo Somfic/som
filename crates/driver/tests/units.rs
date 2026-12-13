@@ -465,7 +465,7 @@ fn a_source_that_isnt_a_folder_here_is_said() {
 
     let errors = found(&analyzed(&main, &[]));
     assert!(errors.iter().any(|e| e.contains("there's no folder there")), "{errors:#?}");
-    assert!(errors.iter().any(|e| e.contains("git repository isn't supported yet")), "{errors:#?}");
+    assert!(errors.iter().any(|e| e.contains("a package from a git repository is named in `@package.som`")), "{errors:#?}");
 }
 
 /// A name is one library in a program: two libraries that use the same name for different
@@ -489,7 +489,7 @@ fn one_name_for_two_folders_is_an_error() {
     );
 
     let errors = found(&analyzed(&main, &[]));
-    assert!(errors.iter().any(|e| e.contains("library `shared` is two different folders")), "{errors:#?}");
+    assert!(errors.iter().any(|e| e.contains("package `shared` is two different folders")), "{errors:#?}");
 }
 
 /// A folder is one library: under two names it would be two, with types of their own.

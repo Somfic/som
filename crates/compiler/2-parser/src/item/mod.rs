@@ -452,7 +452,7 @@ impl Parser<'_> {
             true => {
                 self.advance();
                 if !self.at(TokenKind::Text) {
-                    self.error_expected(&[TokenKind::Text], "where the library is, in quotes");
+                    self.error_expected(&[TokenKind::Text], "where the package is, in quotes");
                     return None;
                 }
                 Some(self.parse_quoted())

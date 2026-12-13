@@ -199,31 +199,31 @@ impl LoadError {
             ]),
             LoadError::LibraryNotDeclaredHere { name, in_std, span } => {
                 let d = Diagnostic::error(match in_std {
-                    true => msg!["the standard library doesn't use libraries"],
+                    true => msg!["the standard library doesn't use packages"],
                     false => msg![m::module(name), " is declared at the root of what uses it"],
                 });
                 d.with_label(Label::primary(span.clone(), "not here"))
                     .with_hint(match in_std {
-                        true => msg!["libraries come after the standard library, which is checked first"],
+                        true => msg!["packages come after the standard library, which is checked first"],
                         false => msg![
                             "write ",
                             m::code(format!("use {name} from \"…\";")),
-                            " in a file in the folder of the program or library, where all of it can use ",
+                            " in a file in the folder of the program or package, where all of it can use ",
                             m::module(name)
                         ],
                     })
             }
             LoadError::BadLibrarySource { from, message, span } => {
-                Diagnostic::error(msg!["cannot use a library from ", m::path(from)])
+                Diagnostic::error(msg!["cannot use a package from ", m::path(from)])
                     .with_label(Label::primary(span.clone(), message.clone()))
             }
             LoadError::LibraryConflict { name, first, second, span } => {
-                Diagnostic::error(msg!["library ", m::module(name), " is two different folders"])
+                Diagnostic::error(msg!["package ", m::module(name), " is two different folders"])
                     .with_label(Label::primary(span.clone(), msg!["here, ", m::path(second.display())]))
                     .with_hint(msg![
                         "it was ",
                         m::path(first.display()),
-                        " before: in a program, a name is one library"
+                        " before: in a program, a name is one package"
                     ])
             }
             LoadError::LibraryTwice { folder, first, second, span } => {
@@ -235,7 +235,7 @@ impl LoadError {
                     m::module(second)
                 ])
                 .with_label(Label::primary(span.clone(), "a second name for it"))
-                .with_hint("a library is used by one name in a program, or it would be two with types of their own")
+                .with_hint("a package is used by one name in a program, or it would be two with types of their own")
             }
             LoadError::Io { path, message } => Diagnostic::error(msg![
                 "could not read ",
@@ -716,7 +716,7 @@ impl Loader {
             if words != 1 {
                 self.errors.push(LoadError::BadLibrarySource {
                     from,
-                    message: "a library is named by one word, as in `use wgpu from \"…\";`".into(),
+                    message: "a package is named by one word, as in `use wgpu from \"…\";`".into(),
                     span: from_span,
                 });
                 continue;
@@ -771,7 +771,7 @@ impl Loader {
             });
         };
         if from.contains("://") || from.starts_with("git@") {
-            bad(&mut self.errors, "a library from a git repository isn't supported yet: use a folder");
+            bad(&mut self.errors, "a package from a git repository is named in `@package.som`: `uses: [git(\"github.com/owner/repo\", \"v1\")]`");
             return None;
         }
         let source = tidy(&folder.join(from));

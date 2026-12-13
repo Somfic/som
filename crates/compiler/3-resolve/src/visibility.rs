@@ -227,7 +227,7 @@ pub fn diagnostic(name: &str, span: &Span, hidden: &Hidden) -> som_base::Diagnos
             msg!["defined here as ", code("lib")],
         ),
         Limit::Library(library) => (
-            msg![code(name), " is only usable in library ", code(library)],
+            msg![code(name), " is only usable in package ", code(library)],
             msg!["defined here as ", code("lib")],
         ),
         Limit::Type(file, owner) => (

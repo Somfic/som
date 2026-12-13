@@ -366,11 +366,11 @@ impl ResolveError {
     }
 }
 
-/// How a unit is named in a message: "the standard library", or a library by name.
+/// How a unit is named in a message: "the standard library", or a package by name.
 fn unit_name(unit: &str) -> String {
     match unit {
         som_ast::STD_UNIT => "the standard library".into(),
         "" => "the program".into(),
-        library => format!("the library `{library}`"),
+        package => format!("the package `{package}`"),
     }
 }
