@@ -5,8 +5,9 @@ use std::path::{Path, PathBuf};
 
 use crate::{Options, headers, libraries, stdlib};
 
-/// What a program can bring in that it hasn't yet: the standard library's modules (`use som;`) and
-/// libraries with a header (`extern "raylib";`), each with the file it would link.
+/// What a program can bring in that it hasn't yet: the standard library's modules (`use som;`), the
+/// packages its `@package.som` names (`use shapes;`), and libraries with a header
+/// (`extern "raylib";`), each with the file it would link.
 #[derive(Debug, Clone, Default)]
 pub struct Importable {
     pub modules: Vec<String>,
@@ -20,8 +21,11 @@ pub fn importable(root: &Path, options: &Options) -> Importable {
     } else {
         root.parent().unwrap_or(Path::new("."))
     };
+    let packages = crate::package::dependencies(root, options).unwrap_or_default();
     Importable {
-        modules: stdlib::modules(),
+        modules: (stdlib::modules().into_iter())
+            .chain(packages.into_iter().map(|(name, _)| name))
+            .collect(),
         libraries: headers::importable_libraries(root, &options.toolchain),
     }
 }
@@ -135,4 +139,24 @@ fn by_last_part(ast: &Ast, found: &Importable, module: &str, item: &str) -> Opti
                 _ => None,
             }
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A package its `@package.som` names can be imported, by the name it gives itself.
+    #[test]
+    fn the_packages_a_package_file_names_can_be_imported() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = dir.path().join("app");
+        let lib = dir.path().join("shapes-lib");
+        std::fs::create_dir_all(&app).unwrap();
+        std::fs::create_dir_all(&lib).unwrap();
+        let uses = "Package { name: \"app\"\n    uses: [local(\"../shapes-lib\")] }\n";
+        std::fs::write(app.join("@package.som"), uses).unwrap();
+        std::fs::write(lib.join("@package.som"), "Package { name: \"shapes\" }\n").unwrap();
+        let modules = importable(&app, &Options::default()).modules;
+        assert!(modules.contains(&"shapes".to_string()), "{modules:?}");
+    }
 }

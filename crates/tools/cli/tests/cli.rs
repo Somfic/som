@@ -310,6 +310,8 @@ fn package_prints_what_the_package_file_says_and_the_program_leaves_it_out() {
         String::from_utf8_lossy(&out.stderr)
     );
     // Its loose statements are its own, not the program's `main`.
+    let alone = "let name = \"tria\"\n\nPackage { name }\n";
+    std::fs::write(dir.path().join("@package.som"), alone).unwrap();
     assert_eq!(som(dir.path(), &["run", "."]).status.code(), Some(42));
 }
 
@@ -329,4 +331,27 @@ fn a_package_file_ends_in_a_package_and_uses_only_the_standard_library() {
     }
     let used = error("use json\n\nPackage { name: \"x\" }\n");
     assert!(used.contains("can only use the standard library"), "{used}");
+}
+
+#[test]
+fn a_program_uses_the_packages_its_package_file_names() {
+    let dir = tempfile::tempdir().unwrap();
+    let write = |path: &str, text: &str| {
+        let path = dir.path().join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write("app/@package.som", "Package { name: \"app\"\n    uses: [local(\"../shapes-lib\")] }\n");
+    write("app/main.som", "use shapes\n\nfn main() -> i32 = shapes::area(6, 7)\n");
+    // Named by its own `@package.som`, not its folder; and using a package of its own.
+    write("shapes-lib/@package.som", "Package { name: \"shapes\"\n    uses: [local(\"../geometry\")] }\n");
+    write("shapes-lib/shapes.som", "use geometry\n\npub fn area(w: i32, h: i32) -> i32 = geometry::times(w, h)\n");
+    write("geometry/geometry.som", "pub fn times(a: i32, b: i32) -> i32 = a * b\n");
+    let out = som(&dir.path().join("app"), &["run", "."]);
+    assert_eq!(out.status.code(), Some(42), "{}", String::from_utf8_lossy(&out.stderr));
+
+    write("app/@package.som", "Package { name: \"app\"\n    uses: [local(\"../nowhere\")] }\n");
+    let out = som(&dir.path().join("app"), &["run", "."]);
+    let printed = String::from_utf8_lossy(&out.stderr);
+    assert!(printed.contains("`local(\"../nowhere\")`: there's no folder there"), "{printed}");
 }

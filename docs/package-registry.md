@@ -1,7 +1,7 @@
 # Package registry
 
-*Status (2026-12-13): `@package.som` is read (`som package` prints it); nothing uses what
-it says yet, and the registry is an idea. Builds on `som api` and on separate compilation
+*Status (2026-12-13): `@package.som` is read and its `uses` are what the program and its
+libraries find packages by (`som package` prints it); the registry is an idea. Builds on `som api` and on separate compilation
 (`docs/compilation-units.md`).*
 
 Every package on the registry follows semver, and not because its author promises to:
@@ -37,9 +37,22 @@ Package {
   `@package().written` is run while compiling, and the driver reads that text back
   (`crates/driver/src/package.rs`).
 
-Still to do: building with what it says (finding `local` and `git` packages in place of
-`libs/` lookup, a lock file), the target as an input (`@if WEB`), and the editor knowing the
-file.
+### What it uses
+
+The packages in `uses` are what `use name` finds, in the program and in each library with a
+`@package.som` of its own (`crates/driver/src/package.rs`, declared where the loader declares
+a unit's libraries):
+
+- **`local("../anim")`** is the folder, relative to the `@package.som`.
+- **`git("github.com/Somfic/som-libs/json", "v1")`** is fetched once with git, into
+  `~/.cache/som/git` (`$SOM_CACHE/git`), and used from there after. The url is
+  `host/owner/repo`, then the folder in it if the repository holds several packages. `at` is
+  a tag, a branch or a commit.
+- **A package's name** is the one its own `@package.som` gives, or else its folder's.
+- `use x from "path"` and the `libs/` lookup still work beside it.
+
+Still to do: a lock file, and updating a branch fetched before (a fetched one is used as it
+is); the target as an input (`@if WEB`); and moving `libs/` out to packages of their own.
 
 ## Versions are computed, not chosen
 

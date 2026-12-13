@@ -70,6 +70,13 @@ pub enum LoadError {
         searched: Vec<PathBuf>,
         span: Span,
     },
+    /// A package `@package.som` says it uses that can't be found.
+    BadDependency {
+        file: PathBuf,
+        message: String,
+    },
+    /// What's wrong in the `@package.som` of the program or a library it uses.
+    Package(Box<crate::Error>),
     /// `use json` in `@package.som`, which is read before any package it names is found.
     PackageUsesLibrary {
         name: String,
@@ -122,8 +129,12 @@ impl LoadError {
                 // Libraries aren't looked for: where one is is said, once, at the root.
                 if !stdlib::is_std_module(name) && !name.contains("::") {
                     d = d.with_hint(msg![
-                        "a library is declared at the root of the program with ",
-                        m::code(format!("use {name} from \"path\";"))
+                        "a package says what it uses in its ",
+                        m::code(som_lang::PACKAGE_FILE),
+                        ": ",
+                        m::code("uses: [local(\"path\")]"),
+                        " or ",
+                        m::code("uses: [git(\"github.com/owner/repo\", \"v1\")]")
                     ]);
                 }
                 // What people look for in the standard library is at its root, for everyone.
@@ -172,6 +183,12 @@ impl LoadError {
                     false => d,
                 }
             }
+            LoadError::BadDependency { file, message } => Diagnostic::error(msg![
+                m::path(file.display()),
+                " uses a package that can't be found"
+            ])
+            .with_hint(message.clone()),
+            LoadError::Package(error) => error.to_diagnostic(),
             LoadError::PackageUsesLibrary { name, span } => Diagnostic::error(msg![
                 m::code(som_lang::PACKAGE_FILE),
                 " can only use the standard library"
@@ -679,12 +696,14 @@ impl Loader {
         }
     }
 
-    /// The libraries `module`, the root of its unit, declares with `use name from "…";`: the
-    /// rest of the unit uses them by name.
+    /// The libraries `module`, the root of its unit, declares, which the rest of the unit uses
+    /// by name: the packages its folder's `@package.som` says it uses, and each
+    /// `use name from "…";` in it.
     fn declare(&mut self, module: som_ast::ModuleId) {
         self.roots.insert(module);
         let unit = self.ast.modules[module].unit.to_string();
         let folder = self.ast.modules[module].path.clone();
+        self.declare_dependencies(&unit, &folder);
         let declarations: Vec<(String, usize, String, Span, Span)> = (self.ast.modules[module].items.iter())
             .filter_map(|item| match item {
                 Item::Use(u) => u.from.as_ref().map(|(from, from_span)| {
@@ -718,6 +737,27 @@ impl Loader {
                     declared.insert(name, source);
                 }
             }
+        }
+    }
+
+    /// The packages `folder`'s `@package.som` says `unit` uses, declared for it.
+    fn declare_dependencies(&mut self, unit: &str, folder: &Path) {
+        let options = crate::Options {
+            toolchain: self.toolchain.clone(),
+            overlay: self.overlay.clone(),
+            ..Default::default()
+        };
+        match crate::package::dependencies(folder, &options) {
+            Ok(found) => {
+                let declared = self.declared.entry(unit.to_string()).or_default();
+                for (name, place) in found {
+                    declared.entry(name).or_insert(place);
+                }
+            }
+            Err(errors) => self.errors.extend(errors.into_iter().map(|e| match e {
+                crate::Error::Load(e) => e,
+                e => LoadError::Package(Box::new(e)),
+            })),
         }
     }
 
