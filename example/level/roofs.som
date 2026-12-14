@@ -1,0 +1,78 @@
+// Roofs: a cone or a pyramid of slate over a tower, on eaves carried out past its wall.
+
+/// How a tower is roofed: how far its eaves are carried out of the wall, and how high the roof rises over them (0 for none: the tower's top is flat, inside a parapet).
+@Copy
+pub struct Roof {
+    pub eaves: f32,
+    pub rise: f32,
+}
+
+impl TowerStyle {
+    /// The tower's profile with a roof over it, out of its outline and up to the eaves `top` metres up: the batter and the roll as `profile` has them, the wall, and a cornice that steps out
+    /// to the eaves, `eaves` out of the wall, under a fascia.
+    pub fn roofed_profile(&self, top: f32, eaves: f32) -> structure::Profile {
+        let foot = .foot_height
+        let mut p = structure::Profile::from(.foot, 0.0)
+        p.to(.foot, 0.35, "foot")
+        p.to(0.1, foot, "foot")
+        p.to(0.16, foot, "roll")
+        p.to(0.16, foot + 0.16, "roll")
+        p.to(0.0, foot + 0.28, "roll")
+        p.to(0.0, top - 1.0, "outside")
+        p.to(eaves * 0.55, top - 0.6, "corbel")
+        p.to(eaves, top - 0.3, "corbel")
+        p.to(eaves, top, "course")
+        p
+    }
+}
+
+/// The roof of a tower round `outline`: a face of slates up from each side of the eaves (the outline moved out by `eaves`, at the height `top`) to the point `rise` over the middle of it,
+/// their rows along the eaves, and, if there are few sides, a ridge of dressed stone up each hip; and a spike of iron on the point.
+mod fn roof(built: &mut structure::Built, outline: &List<Vec2>, top: f32, eaves: f32, rise: f32) {
+    let ring = offset(outline, eaves)
+    let n = ring.len
+    if n < 3 { return }
+    let mut sum = ZERO
+    for p in &ring { sum = sum + p }
+    let middle = sum / n as f32
+    let apex = lift(middle, top + rise)
+    let up = vec3(0.0, 1.0, 0.0)
+    for i in 0..n {
+        let a = nth(&ring, i, ZERO)
+        let b = nth(&ring, (i + 1) % n, a)
+        let (pa, pb) = (lift(a, top), lift(b, top))
+        let edge = (pb - pa).length
+        if edge < 0.01 { continue }
+        let along = (pb - pa) / edge
+        // The slates in their rows as they are on the slope: the apex as far along the eaves as the foot of its perpendicular, and as far up as it is long.
+        let reach = apex - pa
+        let foot = reach.dot(along)
+        let slope = (reach - along * foot).length
+        // Which way it looks: out, and up as much as the slope is steep.
+        let out = (lift((a + b) * 0.5, 0.0) - lift(middle, 0.0))
+        let run = out.length
+        let facing = if run > 0.0001 { out / run * rise + up * run } else { up }
+        let mut corners: List<Vec3> = List::with_capacity(3)
+        corners.push(pa)
+        corners.push(pb)
+        corners.push(apex)
+        let mut uvs: List<Vec2> = List::with_capacity(3)
+        uvs.push(vec2(0.0, 0.0))
+        uvs.push(vec2(edge, 0.0))
+        uvs.push(vec2(foot, slope))
+        let mut tris: List<u32> = List::with_capacity(3)
+        for k in [0, 1, 2] { tris.push(k) }
+        built.polygon(&"slate", &corners, &uvs, &tris, facing)
+    }
+    // A ridge up each hip of a roof of few sides (a round tower's cone has none), a little proud of the slates.
+    if n <= 8 {
+        for i in 0..n {
+            let pa = lift(nth(&ring, i, ZERO), top)
+            let way = (apex - pa).normalized
+            let side = vec3(-way.z, 0.0, way.x).normalized
+            built.brush(&"cap", (pa + apex) * 0.5, &structure::Brush::beam(pa + up * 0.05, apex + up * 0.05, side, 0.14))
+        }
+    }
+    // The spike on the point.
+    built.brush(&"iron", apex + up * 0.4, &structure::Brush::beam(apex - up * 0.3, apex + up * 1.4, vec3(1.0, 0.0, 0.0), 0.1))
+}

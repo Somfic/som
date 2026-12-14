@@ -4,7 +4,7 @@
 //! Each wall and tower is a profile (`WallStyle::profile`, `TowerStyle::profile`) swept round its outline on the ground: it goes up the outside, over the top and down the inside, so a
 //! wall's sloped foot, the ledge on it, the string course under the wall-walk, the parapet and the walk itself go round every corner as one, mitred where the sides meet. A gate cuts
 //! the profile open where it is, up to its height, and the cut is walled with the profile's own shape. Every stretch of a profile is of a tag, `foot`, `roll`, `outside`, `course`,
-//! `parapet`, `coping`, `walk`, `inside`, `cap`, `corbel`, `roof`, and what is put on it, `merlon`, `quoin`, `gate`, `stairs`, `passage`, `ground`: what each is made of is the
+//! `parapet`, `coping`, `walk`, `inside`, `cap`, `corbel`, `roof`, `slate`, and what is put on it, `merlon`, `quoin`, `gate`, `stairs`, `passage`, `ground`: what each is made of is the
 //! program's, in the palette it builds with, by a predicate over the tag.
 //!
 //! The faces are big and flat, for a stone material looked into by parallax occlusion mapping (`SOM_materials_height`); where an edge is seen against the sky or catches the light it
@@ -48,7 +48,7 @@ mod fn nth<T: Copy>(list: &List<T>, i: usize, otherwise: T) -> T {
 mod fn lift(p: Vec2, y: f32) -> Vec3 = structure::lift(p, y);
 mod fn positive(points: &List<Vec2>) -> List<Vec2> = structure::positive(points);
 mod fn outward(a: Vec2, b: Vec2) -> Vec2 = structure::outward(a, b);
-fn offset(points: &List<Vec2>, by: f32) -> List<Vec2> = structure::offset(points, by);
+mod fn offset(points: &List<Vec2>, by: f32) -> List<Vec2> = structure::offset(points, by);
 mod fn distances(points: &List<Vec2>) -> List<f32> = structure::distances(points);
 mod fn nearest_side(points: &List<Vec2>, at: Vec2) -> (usize, f32) = structure::nearest_side(points, at);
 mod fn area(points: &List<Vec2>) -> f32 = structure::area(points);
@@ -186,6 +186,8 @@ pub struct Tower {
     pub style: TowerStyle,
     /// Its ways through: a gatehouse has two, the one on its front and the one on its back, between which there is a passage.
     pub gates: List<Gate>,
+    /// Its roof, if it has one (`Tower::roof`): over its eaves, which are at its top, in place of a flat roof inside a parapet.
+    pub roof: Roof,
 }
 
 impl Tower {
@@ -193,7 +195,7 @@ impl Tower {
     pub fn square(centre: Vec2, half: f32, top: f32, style: TowerStyle) -> Tower {
         let mut points: List<Vec2> = List::empty()
         for corner in [vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, 1.0)] { points.push(centre + corner * half) }
-        Tower { outline: positive(&points), top, style, gates: List::empty() }
+        Tower { outline: positive(&points), top, style, gates: List::empty(), roof: Roof { eaves: 0.0, rise: 0.0 } }
     }
 
     /// A round tower: `sides` sides round `centre`, `radius` to its corners.
@@ -203,7 +205,7 @@ impl Tower {
             let angle = 6.2831855 * k as f32 / sides as f32
             points.push(centre + vec2(angle.cos(), angle.sin()) * radius)
         }
-        Tower { outline: positive(&points), top, style, gates: List::empty() }
+        Tower { outline: positive(&points), top, style, gates: List::empty(), roof: Roof { eaves: 0.0, rise: 0.0 } }
     }
 
     /// A gatehouse: a square tower `width` along the wall and `depth` through it, round `centre`, its front the way `out` (unit) is, with a passage through it from its back to its front,
@@ -215,8 +217,13 @@ impl Tower {
         let mut gates: List<Gate> = List::empty()
         gates.push(Gate { at: centre + out * (depth * 0.5), width: way, height, rise })
         gates.push(Gate { at: centre - out * (depth * 0.5), width: way, height, rise })
-        Tower { outline: positive(&points), top, style, gates }
+        Tower { outline: positive(&points), top, style, gates, roof: Roof { eaves: 0.0, rise: 0.0 } }
     }
+}
+
+impl Tower {
+    /// A roof of slate over it: its top is the eaves, carried `eaves` out of its wall, and the roof rises `rise` over them, to a point, with no parapet.
+    pub fn roofed(&mut self, eaves: f32, rise: f32) = self.roof = Roof { eaves, rise };
 }
 
 /// A castle: its walls and its towers, and the details made on their faces (`structure::Detail`: arrow loops, putlog holes, whatever the program writes).
@@ -255,7 +262,7 @@ impl Plan {
         }
         for tower in &.towers {
             let (path, cuts, rises) = gated(&tower.outline, &tower.gates)
-            let mut profile = tower.style.profile(tower.top)
+            let mut profile = if tower.roof.rise > 0.0 { tower.style.roofed_profile(tower.top, tower.roof.eaves) } else { tower.style.profile(tower.top) }
             for c in &cuts { if c > 0.0 { profile = profile.with_level(c) } }
             scene.structures.push(structure::Structure { name: string::from("tower"), outline: path, open: cuts, rise: rises, profile })
         }
@@ -349,6 +356,10 @@ fn build_tower(scene: &mut structure::Scene, tower: &Tower, k: usize) {
         if cut > 0.0 { gate_sides(built, rings, &section, &path, e, cut, nth(&rises, e, 0.0)) }
     }
     passage(built, &tower.outline, &tower.gates)
+    if tower.roof.rise > 0.0 {
+        roof(built, &tower.outline, tower.top, tower.roof.eaves, tower.roof.rise)
+        return
+    }
     fill(built, &"roof", &offset(&tower.outline, style.corbel - style.parapet_thickness), tower.top)
     let face = offset(&tower.outline, style.corbel)
     merlons(built, &face, tower.top + style.parapet, style.parapet_thickness, style.merlon, style.embrasure, style.merlon_height, style.parapet_thickness)
