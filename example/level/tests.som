@@ -223,3 +223,21 @@ fn a_worn_castle_has_its_blocks_each_its_own_and_no_more_triangles() {
     }
     assert(worn_flat < flat_tops, "fewer tops at exactly the one height")
 }
+
+@test
+fn the_mortar_under_the_corner_stones_is_never_further_out_than_they_are() {
+    let mut plan = Plan::new()
+    plan.towers.push(Tower::square(vec2(0.0, 0.0), 3.0, 12.0, TowerStyle::corner()))
+    // A palette with the mortar in a part of its own.
+    let mut only = structure::Palette::new()
+    only.add(string::from("mortar"), structure::Pictures::files("none", 1.0, 0.0, 0.0), (s) => s.tag == "mortar")
+    only.add(string::from("rest"), structure::Pictures::files("none", 1.0, 0.0, 0.0), (s) => true)
+    let built = plan.build(only)
+    // The tower's faces are at 3 metres from its middle: nothing of the mortar is further out than 3 metres and 3 centimetres, and the stones, which are, reach 5.
+    let mut farthest: f32 = 0.0
+    for t in 0..count(&built, 0) {
+        let (a, b, c, _) = triangle(&built, 0, t)
+        farthest = farthest.max(a.x.abs().max(a.z.abs())).max(b.x.abs().max(b.z.abs())).max(c.x.abs().max(c.z.abs()))
+    }
+    assert(farthest > 3.0 && farthest <= 3.03 + 0.0001, "the mortar is out of the faces by its own proud, and no more")
+}
