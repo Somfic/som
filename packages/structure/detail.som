@@ -200,7 +200,8 @@ impl Detail for Opening {
 /// Stones up the corners that `when` says yes to, long and short in turn: each course a stone, laid first (the corner true, so they are cut square whatever `Built::wear` is), long along
 /// one face and showing its end, as wide as `set`, on the other, the other way round on the next course. Each is its own length, between `long.x` and `long.y` (the stone's
 /// width along the face), and its own width on the other face between `set.x` and `set.y`; `proud` out of both faces. Each has a bed of mortar (of the tag `mortar_tag`), a `joint` round
-/// it, out of the faces `mortar_proud`, which is less than `proud`: it shows as the joint. For a corner of the stone, that turns a quarter, as a tower's is.
+/// it, out of the faces `mortar_proud`, which is less than `proud`: it shows as the joint. For a corner that turns a quarter, as a tower's does, or as a wall does where it runs into a tower
+/// (`Corner::joins`): the stones go up it the same way, toothed into the one face and then the other.
 pub struct CornerStones {
     pub tag: string,
     pub mortar_tag: string,
@@ -215,7 +216,7 @@ pub struct CornerStones {
 
 impl Detail for CornerStones {
     fn corner(&self, corner: &Corner, scene: &mut Scene) {
-        if !(.when)(corner) || !corner.convex { return }
+        if !(.when)(corner) { return }
         let built = &mut scene.built
         let courses = ((corner.y1 - corner.y0) / .course).floor().max(0.0) as i32
         if courses == 0 { return }
