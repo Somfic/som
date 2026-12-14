@@ -381,3 +381,22 @@ fn the_levels_windows_are_arched_recesses_in_the_towers_wide_faces_and_not_in_a_
     walled.details.push(tower_windows())
     assert(count(&walled.build(palette()), STONE) == count(&walls_bare, STONE), "a wall has air behind it: no recess")
 }
+
+@test
+fn the_levels_hoarding_is_built_on_the_curtains_long_sides_and_nowhere_a_tower_is() {
+    let mut plan = small_castle()
+    plan.walls.clear()
+    let mut wall = Wall::around(square(12.0), WallStyle::curtain())
+    plan.walls.push(wall)
+    let bare = plan.build(palette())
+    plan.details.push(hoarding())
+    let hoarded = plan.build(palette())
+    // Two long sides of 24 less the margins: 14 metres of bays and a roof, floor and planks along them.
+    assert(count(&hoarded, STONE) > count(&bare, STONE) + 2 * 200, "timber on the two long sides")
+    assert(wound_as_they_face(&hoarded, STONE), "wound as they face")
+    let mut towers = small_castle()
+    towers.details.push(hoarding())
+    let with_towers = towers.build(palette())
+    let without = small_castle().build(palette())
+    assert(count(&with_towers, STONE) >= count(&without, STONE), "none fewer")
+}

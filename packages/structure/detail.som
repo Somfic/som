@@ -35,6 +35,8 @@ pub struct Spot {
     pub at: Vec3,
     pub normal: Vec3,
     pub height: f32,
+    /// Whether the face looks out of the structure, away from the middle of its outline (a wall's outside, a parapet's outer face), and not into it.
+    pub outer: bool,
     /// Which row (from 0, the lowest) and which column (from 0, the first along the face) of the pattern it is.
     pub row: i32,
     pub column: i32,
@@ -91,7 +93,7 @@ pub fn spots(scene: &Scene, face: &Facet, pattern: &Pattern, half: Vec2, reach: 
                 if c.structure == face.structure && c.side == face.side && (c.x - face.x).abs() < 0.001 && (c.s - s).abs() < half.x + c.half.x + NEAR && (c.y - y).abs() < half.y + c.half.y + NEAR { clear = false }
             }
             let along = s - face.from
-            out.push(Spot { tag: Share::share(&face.tag), structure: face.structure, side: face.side, at: face.at(s, y, face.x), normal: lift(face.out, 0.0), height: y, row, column, length: face.length, along, edge: along.min(face.length - along), free_ahead: ahead, free_behind: behind, clear, behind: face.behind })
+            out.push(Spot { tag: Share::share(&face.tag), structure: face.structure, side: face.side, at: face.at(s, y, face.x), normal: lift(face.out, 0.0), height: y, outer: face.sign > 0.0, row, column, length: face.length, along, edge: along.min(face.length - along), free_ahead: ahead, free_behind: behind, clear, behind: face.behind })
         }
     }
     out
