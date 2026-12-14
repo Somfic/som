@@ -3,39 +3,67 @@
 use som::noise
 use structure
 
-/// The castle behind the start, its gate towards the lanes, 14 metres back from where the player starts: a curtain wall round a courtyard 24 metres square (its
-/// line, the middle of the wall), a gate in the wall towards the lanes with a gatehouse before it, a flight of stairs up to the walk on either side, square towers at the corners
-/// towards the start and round ones at the back.
+/// A round tower `radius` to its corners, `sides` of them, with its eaves at `top` and a roof of slate `rise` over them.
+fn roofed_tower(centre: Vec2, radius: f32, sides: usize, top: f32, rise: f32, style: TowerStyle) -> Tower {
+    let mut tower = Tower::round(centre, radius, sides, top, style)
+    tower.roofed(radius * 0.15 + 0.2, rise)
+    tower
+}
+
+/// The castle behind the start, its gate towards the lanes, 14 metres back from where the player starts: two wards, one in the other.
+///
+/// The outer ward is a curtain wall round a courtyard of seven sides, not square (the middle of the wall is its line): a gate in its front towards the lanes with a gatehouse before it,
+/// square towers at the two front corners, a round one at each of the others and at the back a big one, two small ones on the wall between it and the back corners, a flight of stairs up
+/// to the walk on each long side, and timber hoarding on the walk. The inner ward is behind it, a smaller one with a higher wall, of five sides, with a gate towards the outer one that has
+/// a gatehouse of its own, and in it a keep with a round turret at each corner.
 mod fn castle() -> Plan {
-    let (x0, x1, z) = (-47.0, -23.0, 12.0)
     let mut plan = Plan::new()
-    let mut outline: List<Vec2> = List::empty()
-    for corner in [vec2(x0, -z), vec2(x1, -z), vec2(x1, z), vec2(x0, z)] { outline.push(corner) }
+    // The outer ward, front first, going round.
+    let mut outer: List<Vec2> = List::empty()
+    for corner in [vec2(-23.0, -16.0), vec2(-23.0, 16.0), vec2(-44.0, 26.0), vec2(-72.0, 20.0), vec2(-80.0, 0.0), vec2(-72.0, -20.0), vec2(-44.0, -26.0)] { outer.push(corner) }
     // The parapet carried out half a metre on corbels (`machicolations`).
     let mut style_of_the_wall = WallStyle::curtain()
     style_of_the_wall.machicolation = 0.5
-    let mut curtain = Wall::around(outline, style_of_the_wall)
-    curtain.arched_gate(vec2(x1, 0.0), 3.6, 4.6, 2.2)
-    curtain.stairs(vec2(-42.5, z), vec2(1.0, 0.0), 1.6)
-    curtain.stairs(vec2(-42.5, -z), vec2(1.0, 0.0), 1.6)
+    let mut curtain = Wall::around(outer, style_of_the_wall)
+    curtain.arched_gate(vec2(-23.0, 0.0), 3.6, 4.6, 2.2)
+    curtain.stairs(vec2(-49.0, 24.9), vec2(-1.0, 0.0), 1.6)
+    curtain.stairs(vec2(-49.0, -24.9), vec2(-1.0, 0.0), 1.6)
     plan.walls.push(curtain)
     let style = TowerStyle::corner()
-    plan.towers.push(Tower::square(vec2(x1, -z), 3.5, 13.0, style))
-    plan.towers.push(Tower::square(vec2(x1, z), 3.5, 13.0, style))
-    // The round ones at the back have roofs of slate: 20 sides, so a cone.
-    for side in [-z, z] {
-        let mut round = Tower::round(vec2(x0, side), 3.8, 20, 16.0, style)
-        round.roofed(0.6, 7.5)
-        plan.towers.push(round)
-    }
+    plan.towers.push(Tower::square(vec2(-23.0, -16.0), 3.5, 13.0, style))
+    plan.towers.push(Tower::square(vec2(-23.0, 16.0), 3.5, 13.0, style))
+    // The round ones have roofs of slate, cones.
+    for side in [-26.0, 26.0] { plan.towers.push(roofed_tower(vec2(-44.0, side), 3.8, 20, 15.5, 7.5, style)) }
+    for side in [-20.0, 20.0] { plan.towers.push(roofed_tower(vec2(-72.0, side), 3.8, 20, 15.5, 7.5, style)) }
+    plan.towers.push(roofed_tower(vec2(-80.0, 0.0), 5.2, 24, 18.0, 10.0, style))
+    for side in [-10.0, 10.0] { plan.towers.push(roofed_tower(vec2(-76.0, side), 2.6, 12, 13.5, 5.0, style)) }
     // The gatehouse in front of the gate: 9 metres across and 5 deep from the wall's face, with a passage through it that the gate in the wall goes on from.
-    plan.towers.push(Tower::gatehouse(vec2(x1 + 1.25 + 2.5, 0.0), vec2(1.0, 0.0), 9.0, 5.0, 12.0, 3.6, 4.6, 2.2, style))
+    plan.towers.push(Tower::gatehouse(vec2(-23.0 + 1.25 + 2.5, 0.0), vec2(1.0, 0.0), 9.0, 5.0, 12.0, 3.6, 4.6, 2.2, style))
+    // The inner ward, five sides, its wall a little higher.
+    let mut inner: List<Vec2> = List::empty()
+    for corner in [vec2(-46.0, -10.0), vec2(-46.0, 10.0), vec2(-60.0, 14.0), vec2(-68.0, 0.0), vec2(-60.0, -14.0)] { inner.push(corner) }
+    let mut inner_style = WallStyle::curtain()
+    inner_style.machicolation = 0.5
+    inner_style.walk = 9.5
+    inner_style.thickness = 2.8
+    let mut ward = Wall::around(inner, inner_style)
+    ward.arched_gate(vec2(-46.0, 0.0), 3.2, 4.2, 2.0)
+    plan.walls.push(ward)
+    for side in [-10.0, 10.0] { plan.towers.push(Tower::square(vec2(-46.0, side), 2.8, 16.0, style)) }
+    for side in [-14.0, 14.0] { plan.towers.push(roofed_tower(vec2(-60.0, side), 3.0, 16, 16.0, 6.5, style)) }
+    plan.towers.push(roofed_tower(vec2(-68.0, 0.0), 3.4, 20, 17.0, 8.0, style))
+    plan.towers.push(Tower::gatehouse(vec2(-46.0 + 1.4 + 2.0, 0.0), vec2(1.0, 0.0), 7.0, 4.0, 14.0, 3.2, 4.2, 2.0, style))
+    // The keep, a square tower with a round turret at each corner.
+    let (kx, kz) = (-55.5, 4.5)
+    plan.towers.push(Tower::square(vec2(kx, 0.0), kz, 24.0, style))
+    for (dx, dz) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] { plan.towers.push(roofed_tower(vec2(kx + dx * kz, dz * kz), 1.9, 12, 25.5, 4.5, style)) }
     plan.details.push(gate_stones())
     plan.details.push(arch_stones())
     plan.details.push(gate_door())
     plan.details.push(portcullis())
     plan.details.push(wall_loops())
-    plan.details.push(machicolations())
+    plan.details.push(machicolations(7.2))
+    plan.details.push(machicolations(8.7))
     plan.details.push(hoarding())
     plan.details.push(corner_stones())
     plan.details.push(junction_stones())
@@ -180,14 +208,14 @@ mod fn junction_stones() -> structure::CornerStones {
     }
 }
 
-/// Machicolations on the curtain wall: corbels of dressed stone under the gallery that carries the parapet out, every 1.6 metres along the top of the wall's outside, with a dark slot
-/// between each two, where nothing is in front of them (a tower, the gatehouse).
-mod fn machicolations() -> structure::Corbels {
+/// Machicolations on a curtain wall: corbels of dressed stone under the gallery that carries the parapet out, every 1.6 metres along the top of the wall's outside, their middles `first`
+/// metres up (0.8 under the gallery: a wall's walk is 0.4 over it and its face goes up to it), with a dark slot between each two, where nothing is in front of them (a tower, the gatehouse).
+mod fn machicolations(first: f32) -> structure::Corbels {
     structure::Corbels {
         tag: string::from("corbel"),
         slot_tag: string::from("slot"),
-        when: (s) => s.tag == "outside" && s.behind < 100.0 && s.free_ahead && s.height > 6.0,
-        pattern: structure::Pattern { spacing: 1.6, margin: 2.4, first: 7.2, step: 1.0, rows: 1, stagger: false, jitter: 0.04, drift: 0.0, skip: 0.0 },
+        when: (s) => s.tag == "outside" && s.behind < 100.0 && s.free_ahead && s.top - s.height < 1.0,
+        pattern: structure::Pattern { spacing: 1.6, margin: 2.4, first, step: 1.0, rows: 1, stagger: false, jitter: 0.04, drift: 0.0, skip: 0.0 },
         width: 0.4,
         height: 0.8,
         project: 0.5,
@@ -300,7 +328,7 @@ mod fn tower_windows() -> structure::Window {
 mod fn hoarding() -> structure::Hoarding {
     structure::Hoarding {
         tag: string::from("timber"),
-        when: (s) => s.tag == "parapet" && s.outer && s.free_ahead && s.behind < 100.0 && s.normal.z.abs() > 0.7,
+        when: (s) => s.tag == "parapet" && s.outer && s.free_ahead && s.behind < 100.0 && s.height < 9.0 && s.normal.z.abs() > 0.7,
         margin: 4.6,
         floor: 0.0,
         project: 1.3,
