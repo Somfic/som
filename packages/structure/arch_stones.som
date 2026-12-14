@@ -20,30 +20,10 @@ impl Detail for ArchStones {
         let n = vec2(-u.y, u.x)
         let (n3, u3) = (vec3(n.x, 0.0, n.y), vec3(u.x, 0.0, u.y))
         let length = (gap.to - gap.from).length
-        let (radius, middle, apex) = arch_geometry(gap.width * 0.5, gap.height - gap.spring)
-        let pi = 3.1415927
-        let world = (x: f32, y: f32, t: f32) => lift(gap.from + n * x + u * t, y)
         for end in 0..2 {
             if end == 1 && !(.inside && gap.through) { continue }
             let (t, sign) = if end == 0 { (0.0, -1.0) } else { (length, 1.0) }
-            let (front, back) = (t + sign * .proud, t - sign * .set)
-            for side in [-1.0, 1.0] {
-                for j in 0..(.count) {
-                    let phi0 = pi + (apex - pi) * j as f32 / .count as f32
-                    let phi1 = pi + (apex - pi) * (j + 1) as f32 / .count as f32
-                    // On the left half; the right is the left turned about the middle.
-                    let at = (phi: f32, r: f32, z: f32) => world(side * (middle + r * phi.cos()), gap.spring + r * phi.sin(), z)
-                    let mut corners: List<Vec3> = List::with_capacity(8)
-                    for z in [front, back] {
-                        corners.push(at(phi0, radius, z))
-                        corners.push(at(phi1, radius, z))
-                        corners.push(at(phi1, radius + .thickness, z))
-                        corners.push(at(phi0, radius + .thickness, z))
-                    }
-                    let brush = Brush::block(&corners, n3, u3 * sign)
-                    built.brush(&.tag, at((phi0 + phi1) * 0.5, radius + .thickness * 0.5, t), &brush)
-                }
-            }
+            arch_ring(built, &.tag, lift(gap.from + u * t, 0.0), n3, u3 * sign, gap.width * 0.5, gap.spring, gap.height - gap.spring, .thickness, .proud, .set, .count)
         }
     }
 }

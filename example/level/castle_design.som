@@ -34,6 +34,7 @@ mod fn castle() -> Plan {
     plan.details.push(machicolations())
     plan.details.push(corner_stones())
     plan.details.push(junction_stones())
+    plan.details.push(tower_windows())
     plan.details.push(tower_loops())
     plan.details.push(putlog_holes())
     plan.details.push(weathering())
@@ -194,7 +195,7 @@ mod fn tower_loops() -> structure::Opening {
     structure::Opening {
         tag: string::from("opening"),
         frame_tag: string::from("frame"),
-        when: (s) => s.tag == "outside" && s.behind > 100.0 && s.free_ahead && (s.length > 3.5 || (s.side as i32 + s.row) % 2 == 0),
+        when: (s) => s.tag == "outside" && s.behind > 100.0 && s.free_ahead && s.clear && (s.length > 3.5 || (s.side as i32 + s.row) % 2 == 0),
         pattern: structure::Pattern { spacing: 3.0, margin: 1.2, first: 6.0, step: 3.6, rows: 2, stagger: false, jitter: 0.0, drift: 0.0, skip: 0.0 },
         mouth: vec2(0.05, 0.55),
         end: vec2(0.3, 0.75),
@@ -262,5 +263,28 @@ mod fn portcullis() -> structure::Portcullis {
         rails: 0.55,
         raised: 3.1,
         spike: 0.12,
+    }
+}
+
+/// Arched windows in the towers' and the gatehouse's wide faces, in the middle of each, at 8 metres: a lancet 70 centimetres wide and 1.7 high, pointed, splayed to twice as wide at the end of a
+/// recess a metre deep, in a ring of dressed stone with stones up its sides and a sill.
+mod fn tower_windows() -> structure::Window {
+    structure::Window {
+        tag: string::from("opening"),
+        back_tag: string::from("inside"),
+        frame_tag: string::from("frame"),
+        when: (s) => s.tag == "outside" && s.behind > 100.0 && s.free_ahead && s.length > 4.5,
+        pattern: structure::Pattern { spacing: 0.0, margin: 1.4, first: 8.0, step: 1.0, rows: 1, stagger: false, jitter: 0.0, drift: 0.0, skip: 0.0 },
+        width: 0.7,
+        height: 1.7,
+        rise: 0.7,
+        splay: 2.0,
+        depth: 1.0,
+        through: false,
+        frame: 0.22,
+        proud: 0.06,
+        set: 0.2,
+        count: 3,
+        vary: 0.05,
     }
 }

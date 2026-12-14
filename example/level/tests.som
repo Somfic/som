@@ -365,3 +365,19 @@ fn the_levels_door_hangs_in_the_walls_gate_and_its_portcullis_in_the_gatehouse()
     assert(count(&barred, STONE) > count(&plain, STONE) + 40, "bars in the arch of the front")
     assert(wound_as_they_face(&barred, STONE), "wound as they face")
 }
+
+@test
+fn the_levels_windows_are_arched_recesses_in_the_towers_wide_faces_and_not_in_a_walls() {
+    let mut plan = small_castle()
+    let bare = plan.build(palette())
+    plan.details.push(tower_windows())
+    let windowed = plan.build(palette())
+    assert(count(&windowed, STONE) > count(&bare, STONE), "windows in the square tower")
+    assert(wound_as_they_face(&windowed, STONE), "wound as they face")
+    assert(wound_as_they_face(&windowed, DRESSED), "and the frames")
+    let mut walled = Plan::new()
+    walled.walls.push(Wall::around(square(12.0), WallStyle::curtain()))
+    let walls_bare = walled.build(palette())
+    walled.details.push(tower_windows())
+    assert(count(&walled.build(palette()), STONE) == count(&walls_bare, STONE), "a wall has air behind it: no recess")
+}

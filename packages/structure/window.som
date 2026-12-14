@@ -1,0 +1,137 @@
+// A window: an arched recess in a face, or a hole through it, in a frame of dressed stone.
+
+/// How high a course of the stones up the sides of a window is, the joint between two, and how high the sill under it is.
+@const JAMB_COURSE: f32 = 0.4;
+@const JAMB_JOINT: f32 = 0.025;
+@const SILL: f32 = 0.14;
+
+/// The points round an arched mouth of half the width `half`, going the positive way round (anticlockwise, across and up) from the bottom left, relative to the middle of its bottom: the
+/// two corners at the bottom, and from the spring on the right over the arch to the one on the left.
+fn mouth_points(half: f32, spring: f32, rise: f32) -> List<Vec2> {
+    let mut out: List<Vec2> = List::empty()
+    out.push(vec2(-half, 0.0))
+    out.push(vec2(half, 0.0))
+    let arch = arch_points(half, spring, rise, 4)
+    let mut k = arch.len
+    while k > 0 {
+        k -= 1
+        out.push(nth(&arch, k, vec2(0.0, 0.0)))
+    }
+    out
+}
+
+/// What goes on one face of a window, in the plane `x` across from the face's line, looking the way `out` does: the faces that fill the corners over its arch, which the face is cut across
+/// the top of, of the tag `tag`; and, if `frame` is more than 0, a ring of wedges (`count` to a half of the arch) over the arch and stones up the straight of its sides, long and short in turn, of the
+/// tag `frame_tag`, each `frame` wide, `proud` out of the face and set `set` into it, and a sill under it. The window is `half` wide to each side of `s` along the face, from `y0` up, its arch
+/// springing `spring` up.
+fn dress(built: &mut Built, face: &Facet, tag: &string, frame_tag: &string, s: f32, y0: f32, x: f32, out: Vec2, half: f32, spring: f32, height: f32, frame: f32, proud: f32, set: f32, count: i32) {
+    let along = vec3(face.dir.x, 0.0, face.dir.y)
+    let (out3, up) = (vec3(out.x, 0.0, out.y), vec3(0.0, 1.0, 0.0))
+    let origin = face.at(s, y0, x)
+    arch_spandrels(built, tag, origin, along, out3, half, spring, height)
+    if frame <= 0.0 { return }
+    arch_ring(built, frame_tag, origin, along, out3, half, spring, height - spring, frame, proud, set, count)
+    let courses = (spring / JAMB_COURSE).floor().max(1.0) as i32
+    let course = spring / courses as f32
+    for k in 0..courses {
+        let long = if k % 2 == 0 { frame * 1.6 } else { frame }
+        let at = origin + up * (k as f32 * course) - out3 * set
+        let size = vec3(long, course - JAMB_JOINT, set + proud)
+        built.block_set(frame_tag, at - along * (half + long), along, out3, size, set)
+        built.block_set(frame_tag, at + along * half, along, out3, size, set)
+    }
+    let wide = half + frame * 0.8
+    built.block_set(frame_tag, origin - up * SILL - along * wide - out3 * set, along, out3, vec3(wide * 2.0, SILL, set + proud * 2.0), set)
+}
+
+/// An arched window at each place of a pattern that `when` says yes to (`Pattern::first` is the height of its middle): a recess, or, if `through` and the face has air behind it, a hole
+/// right through, which has the same in the face on the other side (the tag `back_tag`). It is `width` across at its mouth and `height` to the top of its arch, which rises `rise` over the
+/// straight of its sides (as much as half the width is round, more is pointed); its sides go back, `splay` times as wide at the end as at the mouth, to `depth`, and end in a back. Round each mouth
+/// is a ring of dressed stones over the arch and stones up its sides (`frame` wide) and a sill, cut as the walls' blocks are (`Built::wear`), of the tag `frame_tag`.
+///
+/// Made by hand, each is its own: `vary` (from 0 up) is how much, as a fraction, its width and height are each more or less than said, and its depth is up to a third more or less.
+pub struct Window {
+    pub tag: string,
+    pub back_tag: string,
+    pub frame_tag: string,
+    pub when: fn(&Spot) -> bool,
+    pub pattern: Pattern,
+    pub width: f32,
+    pub height: f32,
+    pub rise: f32,
+    pub splay: f32,
+    pub depth: f32,
+    pub through: bool,
+    pub frame: f32,
+    pub proud: f32,
+    pub set: f32,
+    pub count: i32,
+    pub vary: f32,
+}
+
+impl Detail for Window {
+    fn apply(&self, face: &Facet, scene: &mut Scene) {
+        let through = self.through && face.behind < 1000000.0
+        let reach = if through { face.behind + CLEAR } else { 0.0 }
+        // The most it takes up of the face, for the places not to be too near its edges.
+        let across = .width * 0.5 * (1.0 + .vary).max(.splay) + .frame * 1.6 + 0.05
+        let all = spots(scene, face, &.pattern, vec2(across, .height * 0.5 * (1.0 + .vary) + SILL), reach)
+        let (along, up) = (vec3(face.dir.x, 0.0, face.dir.y), vec3(0.0, 1.0, 0.0))
+        for spot in &all {
+            if !(.when)(spot) { continue }
+            let at = vec3(spot.structure as f32 * 3.7 + spot.side as f32, spot.row as f32 + 0.5, spot.column as f32 + 0.5)
+            let half = .width * 0.5 * (1.0 + (scatter(at, 21.0) - 0.5) * 2.0 * .vary)
+            let height = .height * (1.0 + (scatter(at, 22.0) - 0.5) * 2.0 * .vary)
+            let arch = .rise.max(half)
+            let spring = (height - arch).max(0.15)
+            let height = spring + arch
+            let far = if through { face.behind } else { .depth * (0.67 + 0.66 * scatter(at, 26.0)) }
+            let x_far = face.x - face.sign * far
+            let end = half * .splay
+            // Its end has an arch of its own, as wide as the end is and as high as the mouth's is, or higher.
+            let arch_end = arch.max(end)
+            let height_end = spring + arch_end
+            let s = face.from + spot.along
+            let y0 = spot.height - height * 0.5
+            // On the other side of a hole through it must be inside the face.
+            if through {
+                let (from_far, to_far) = scene.span(face.structure, face.side, x_far)
+                if s - end - .frame * 1.6 < from_far + 0.02 || s + end + .frame * 1.6 > to_far - 0.02 { continue }
+            }
+            scene.cuts.push(Cut { structure: face.structure, side: face.side, x: face.x, s, y: y0 + height * 0.5, half: vec2(half, height * 0.5) })
+            if through { scene.cuts.push(Cut { structure: face.structure, side: face.side, x: x_far, s, y: y0 + height_end * 0.5, half: vec2(end, height_end * 0.5) }) }
+            let built = &mut scene.built
+            // The sides, from the mouth to the end, each looking into it; and a back, if it doesn't go through.
+            let mouth = mouth_points(half, spring, height - spring)
+            let n = mouth.len
+            let back = mouth_points(end, spring, arch_end)
+            let nothing = vec2(0.0, 0.0)
+            for i in 0..n {
+                let (a, b) = (nth(&mouth, i, nothing), nth(&mouth, (i + 1) % n, nothing))
+                let (c, d) = (nth(&back, (i + 1) % n, nothing), nth(&back, i, nothing))
+                let edge = b - a
+                if edge.length < 0.0001 { continue }
+                let inward = vec2(-edge.y, edge.x).normalized
+                let facing = along * inward.x + up * inward.y
+                let (pa, pb, pc, pd) = (face.at(s + a.x, y0 + a.y, face.x), face.at(s + b.x, y0 + b.y, face.x), face.at(s + c.x, y0 + c.y, x_far), face.at(s + d.x, y0 + d.y, x_far))
+                built.quad(&.tag, pa, pb, pc, pd, picture(pa, facing), picture(pb, facing), picture(pc, facing), picture(pd, facing), facing)
+            }
+            if !through {
+                let ordered = positive(&back)
+                let tris = triangles(&ordered)
+                let out3 = vec3(face.out.x, 0.0, face.out.y)
+                let mut corners: List<Vec3> = List::with_capacity(ordered.len)
+                let mut uvs: List<Vec2> = List::with_capacity(ordered.len)
+                for p in &ordered {
+                    let corner = face.at(s + p.x, y0 + p.y, x_far)
+                    corners.push(corner)
+                    uvs.push(picture(corner, out3))
+                }
+                built.polygon(&.tag, &corners, &uvs, &tris, out3)
+            }
+            dress(built, face, &face.tag, &.frame_tag, s, y0, face.x, face.out, half, spring, height, .frame, .proud, .set, .count)
+            // And on the other side of a hole through, which looks the other way.
+            if through { dress(built, face, &.back_tag, &.frame_tag, s, y0, x_far, -face.out, end, spring, height_end, .frame, .proud, .set, .count) }
+        }
+    }
+}

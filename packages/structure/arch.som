@@ -55,19 +55,53 @@ pub fn arch_way(built: &mut Built, a: Vec2, b: Vec2, width: f32, spring: f32, he
     // The faces at the ends over the spring: each half of the arch with the corner of the old cut it leaves.
     for end in 0..2 {
         let (t, sign) = if end == 0 { (0.0, -1.0) } else { (length, 1.0) }
-        for side in [-1.0, 1.0] {
-            let mut flat: List<Vec2> = List::empty()
-            for p in &points { if p.x * side >= -0.0001 { flat.push(p) } }
-            flat.push(vec2(side * half, height))
-            let ordered = positive(&flat)
-            let tris = triangles(&ordered)
-            let mut corners: List<Vec3> = List::with_capacity(ordered.len)
-            let mut uvs: List<Vec2> = List::with_capacity(ordered.len)
-            for p in &ordered {
-                corners.push(world(p.x, p.y, t))
-                uvs.push(p)
+        arch_spandrels(built, if end == 0 { tag_a } else { tag_b }, lift(a + u * t, 0.0), n3, vec3(u.x, 0.0, u.y) * sign, half, spring, height)
+    }
+}
+
+/// The two faces that fill what a rectangular cut leaves over an arch (`arch_points`, of half the width `half`, springing at `spring` and up to `height`): the corners over each spring. In the
+/// plane through `origin` (the middle of the way, on the ground), `across` the way (of length 1) and up, looking the way `out` does; of the tag `tag`.
+pub fn arch_spandrels(built: &mut Built, tag: &string, origin: Vec3, across: Vec3, out: Vec3, half: f32, spring: f32, height: f32) {
+    let points = arch_points(half, spring, height - spring, 6)
+    let up = vec3(0.0, 1.0, 0.0)
+    for side in [-1.0, 1.0] {
+        let mut flat: List<Vec2> = List::empty()
+        for p in &points { if p.x * side >= -0.0001 { flat.push(p) } }
+        flat.push(vec2(side * half, height))
+        let ordered = positive(&flat)
+        let tris = triangles(&ordered)
+        let mut corners: List<Vec3> = List::with_capacity(ordered.len)
+        let mut uvs: List<Vec2> = List::with_capacity(ordered.len)
+        for p in &ordered {
+            let at = origin + across * p.x + up * p.y
+            corners.push(at)
+            uvs.push(picture(at, out))
+        }
+        built.polygon(tag, &corners, &uvs, &tris, out)
+    }
+}
+
+/// A ring of wedges of stone round an arch (of half the width `half`, springing at `spring` and rising `rise`), `count` to each half, each `thickness` from the arch out, in the plane through
+/// `origin` (the middle of the way), `across` the way and up, `out` the way it looks: `proud` out of it and set `set` into it. Of the tag `tag`, cut square.
+pub fn arch_ring(built: &mut Built, tag: &string, origin: Vec3, across: Vec3, out: Vec3, half: f32, spring: f32, rise: f32, thickness: f32, proud: f32, set: f32, count: i32) {
+    let (radius, middle, apex) = arch_geometry(half, rise)
+    let pi = 3.1415927
+    let up = vec3(0.0, 1.0, 0.0)
+    for side in [-1.0, 1.0] {
+        for j in 0..count {
+            let phi0 = pi + (apex - pi) * j as f32 / count as f32
+            let phi1 = pi + (apex - pi) * (j + 1) as f32 / count as f32
+            // On the left half; the right is the left turned about the middle.
+            let at = (phi: f32, r: f32, z: f32) => origin + across * (side * (middle + r * phi.cos())) + up * (spring + r * phi.sin()) + out * z
+            let mut corners: List<Vec3> = List::with_capacity(8)
+            for z in [proud, -set] {
+                corners.push(at(phi0, radius, z))
+                corners.push(at(phi1, radius, z))
+                corners.push(at(phi1, radius + thickness, z))
+                corners.push(at(phi0, radius + thickness, z))
             }
-            built.polygon(if end == 0 { tag_a } else { tag_b }, &corners, &uvs, &tris, vec3(u.x, 0.0, u.y) * sign)
+            let brush = Brush::block(&corners, across, out)
+            built.brush(tag, at((phi0 + phi1) * 0.5, radius + thickness * 0.5, 0.0), &brush)
         }
     }
 }

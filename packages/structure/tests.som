@@ -905,3 +905,78 @@ fn a_gap_says_how_high_it_is_across_it_and_how_wide_at_a_height() {
     let flat_gap = flats.get(0) else return
     assert((flat_gap.top_at(0.7) - 4.6).abs() < 0.001 && (flat_gap.half_width_at(4.5) - 1.8).abs() < 0.001, "a flat top is as high and wide all across")
 }
+
+/// A window 70 centimetres wide and 1.6 high at the middle of each side of the wall, at 3 metres, pointed, splayed to twice as wide, a hole through if `through`.
+fn lancet(through: bool) -> Window {
+    Window {
+        tag: string::from("opening"),
+        back_tag: string::from("inside"),
+        frame_tag: string::from("frame"),
+        when: (s) => s.tag == "outside" && s.free_ahead,
+        pattern: Pattern { spacing: 0.0, margin: 1.0, first: 3.0, step: 1.0, rows: 1, stagger: false, jitter: 0.0, drift: 0.0, skip: 0.0 },
+        width: 0.7,
+        height: 1.6,
+        rise: 0.7,
+        splay: 2.0,
+        depth: 0.6,
+        through,
+        frame: 0.2,
+        proud: 0.05,
+        set: 0.2,
+        count: 3,
+        vary: 0.0,
+    }
+}
+
+fn windowed(window: Window) -> Scene {
+    let mut scene = Scene::new(two_materials())
+    scene.structures.push(Structure::new(string::from("box"), square(5.0), box_profile()))
+    let mut details: List<any Detail> = List::empty()
+    details.push(window)
+    scene.build(&details)
+    scene
+}
+
+@test
+fn a_window_is_cut_across_the_whole_of_its_arch_and_the_corners_over_it_filled() {
+    let scene = windowed(lancet(false))
+    assert(scene.cuts.len == 4, "a hole in the outside of each side")
+    for c in &scene.cuts {
+        assert((c.half.x - 0.35).abs() < 0.0001 && (c.half.y - 0.8).abs() < 0.0001, "as wide as its mouth and as high as its apex")
+        assert((c.y - 3.0).abs() < 0.0001, "its middle where the pattern says")
+    }
+    // Filled over the arch: two corners on each of the four sides, in the faces of the outsides (the first part).
+    assert(triangles_in(&scene, 0) > 8 + 4 * 2 + 4 * 2 * 2, "the faces round the cut and the corners over its arch")
+    assert(wound_in(&scene, 0) && wound_in(&scene, 1), "wound as they face")
+}
+
+@test
+fn a_window_through_a_wall_is_cut_in_the_inside_too_and_one_that_is_not_ends_in_a_back() {
+    let through = windowed(lancet(true))
+    assert(through.cuts.len == 8, "a hole in the outside and the inside")
+    let mut wide = 0
+    for c in &through.cuts { if (c.half.x - 0.7).abs() < 0.0001 { wide += 1 } }
+    assert(wide == 4, "splayed to twice as wide at the other end")
+    // The recess has a back, which a hole through has none of: the two corners of each of its four sides' end more than it.
+    assert(triangles_in(&windowed(lancet(false)), 1) > 0 && triangles_in(&through, 1) > 0, "both have sides and frames")
+    assert(wound_in(&through, 0) && wound_in(&through, 1), "wound as they face")
+}
+
+@test
+fn a_window_has_a_ring_of_stones_over_its_arch_and_stones_up_its_sides_and_a_sill_under_it() {
+    let mut bare = lancet(false)
+    bare.frame = 0.0
+    let framed = triangles_in(&windowed(lancet(false)), 1)
+    let unframed = triangles_in(&windowed(bare), 1)
+    // Six wedges, two courses of stones up each side and a sill, each of five faces of two triangles, on each of four sides: 4 * 9 * 10 = 360 at the least.
+    assert(framed >= unframed + 4 * 9 * 10, "a frame of stones")
+}
+
+@test
+fn a_window_whose_predicate_says_no_leaves_the_face_whole() {
+    let mut shut = lancet(false)
+    shut.when = (s) => false
+    let scene = windowed(shut)
+    assert(scene.cuts.len == 0, "no cuts")
+    assert(triangles_in(&scene, 0) == 8, "the outsides whole")
+}
