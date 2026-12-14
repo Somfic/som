@@ -664,11 +664,13 @@ fn quoins(built: &mut structure::Built, path: &List<Vec2>, from: f32, to: f32) {
         let coming = (here - before).normalized
         let out_leaving = outward(here, after)
         let out_coming = outward(before, here)
-        // The beds of mortar, one on each face of the corner, from a joint under the lowest stone to the top of the highest, a joint wider than the stones all round.
+        // The beds of mortar, one on each face of the corner, from a joint under the lowest stone to the top of the highest, a joint longer than the stones. Each face of the corner is
+        // `MORTAR_PROUD` out of its face, and so is the end of the other's bed past it, so that the two meet flush round the corner, less out than any stone is, anywhere; the second
+        // bed is a little less out, so that the two don't have a face in one plane where they cross.
         let bed = to - from + JOINT
-        let long = 0.75 + PROUD + 2.0 * JOINT
-        built.square_block(&"mortar", lift(here - leaving * (PROUD + JOINT) - out_leaving * SET_IN, from - JOINT), vec3(leaving.x, 0.0, leaving.y), vec3(out_leaving.x, 0.0, out_leaving.y), vec3(long, bed, SET_IN + MORTAR_PROUD))
-        built.square_block(&"mortar", lift(here + coming * (PROUD + JOINT) - out_coming * SET_IN, from - JOINT + 0.002), vec3(-coming.x, 0.0, -coming.y), vec3(out_coming.x, 0.0, out_coming.y), vec3(long, bed - 0.004, SET_IN + MORTAR_PROUD))
+        let long = 0.75 + MORTAR_PROUD + JOINT
+        built.square_block(&"mortar", lift(here - leaving * MORTAR_PROUD - out_leaving * SET_IN, from - JOINT), vec3(leaving.x, 0.0, leaving.y), vec3(out_leaving.x, 0.0, out_leaving.y), vec3(long, bed, SET_IN + MORTAR_PROUD))
+        built.square_block(&"mortar", lift(here + coming * MORTAR_PROUD - out_coming * SET_IN, from - JOINT + 0.002), vec3(-coming.x, 0.0, -coming.y), vec3(out_coming.x, 0.0, out_coming.y), vec3(long, bed - 0.004, SET_IN + MORTAR_PROUD - 0.003))
         for k in 0..courses {
             let y = from + k as f32 * course
             let size_y = course - JOINT
