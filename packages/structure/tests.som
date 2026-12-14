@@ -357,3 +357,25 @@ fn a_chip_is_a_few_centimetres_cut_off_a_corner_and_adds_to_the_geometry() {
         assert(tiny >= 1, "a small face, a few centimetres across")
     }
 }
+
+/// How many triangles the `i`th part of `built` has.
+fn built_triangles(built: &Built, i: usize) -> usize {
+    let part = built.parts.get(i) else return 0
+    part.triangles
+}
+
+@test
+fn a_square_block_is_cut_square_whatever_the_wear_and_a_worn_one_is_not() {
+    let (x, z) = (vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0))
+    let size = vec3(0.9, 0.9, 0.6)
+    let mut always = Wear::stone()
+    always.chip = 1.0
+    let mut built = Built::new(two_materials())
+    built.wear = always
+    built.block(&"quoin", vec3(0.0, 0.0, 0.0), x, z, size)
+    let worn = built_triangles(&built, 1)
+    built.square_block(&"mortar", vec3(5.0, 0.0, 0.0), x, z, size)
+    let after = built_triangles(&built, 1)
+    assert(worn == 14, "a chipped block, four triangles more than ten")
+    assert(after - worn == 10, "a block cut square, ten triangles")
+}
