@@ -152,7 +152,7 @@ fn arrow_loops_are_cut_through_the_wall_where_nothing_is_in_front_of_them_or_beh
 @test
 fn a_gatehouse_has_a_passage_through_it_from_its_back_gate_to_its_front() {
     let mut plan = Plan::new()
-    plan.towers.push(Tower::gatehouse(vec2(0.0, 0.0), vec2(1.0, 0.0), 9.0, 5.0, 12.0, 3.6, 4.6, TowerStyle::corner()))
+    plan.towers.push(Tower::gatehouse(vec2(0.0, 0.0), vec2(1.0, 0.0), 9.0, 5.0, 12.0, 3.6, 4.6, 0.0, TowerStyle::corner()))
     let built = plan.build(palette())
     // The passage's walls are 5 metres long and 4.6 high, looking into the way: a face at each side of it, 1.8 metres from its middle.
     let mut left = false
@@ -291,4 +291,58 @@ fn a_wall_with_its_parapet_carried_out_has_a_gallery_under_it_and_corbels_under_
     // Corbels along the wall: tens of them, each of a dozen triangles, in the dressed stone; the slots dark.
     assert(count(&with_corbels, DRESSED) > count(&plain, DRESSED) + 40 * 10, "corbels all along its sides")
     assert(wound_as_they_face(&with_corbels, DRESSED), "the dressed stone")
+}
+
+@test
+fn the_points_of_an_arch_go_from_one_spring_up_to_the_apex_and_down_to_the_other() {
+    // 3.6 wide, springing at 2.4 and rising 2.2: pointed, since that is more than half its width.
+    let points = arch_points(1.8, 2.4, 2.2, 6)
+    assert(points.len == 13, "six segments a half")
+    let (first, last) = (nth(&points, 0, vec2(0.0, 0.0)), nth(&points, 12, vec2(0.0, 0.0)))
+    assert((first.x + 1.8).abs() < 0.001 && (first.y - 2.4).abs() < 0.001, "from the left spring")
+    assert((last.x - 1.8).abs() < 0.001 && (last.y - 2.4).abs() < 0.001, "to the right")
+    let apex = nth(&points, 6, vec2(0.0, 0.0))
+    assert(apex.x.abs() < 0.001 && (apex.y - 4.6).abs() < 0.001, "the apex in the middle at the height")
+    // Pointed: the arcs meet at an angle, so a place a little off the middle is lower than a round arch's would be at the same distance.
+    let near = nth(&points, 5, vec2(0.0, 0.0))
+    assert(near.y < apex.y && near.x < 0.0, "down to the left of it")
+    // A round arch rises half its width, and is as high a quarter of the way in as a circle is.
+    let round = arch_points(1.8, 2.8, 1.8, 6)
+    let top = nth(&round, 6, vec2(0.0, 0.0))
+    assert((top.y - 4.6).abs() < 0.001, "a round arch's apex is spring plus half its width")
+}
+
+@test
+fn a_gate_with_an_arch_has_its_underside_curve_up_and_a_ring_of_stones_round_it() {
+    let mut flat = Plan::new()
+    let mut wall = Wall::around(square(12.0), WallStyle::curtain())
+    wall.gate(vec2(12.0, 0.0), 3.6, 4.6)
+    flat.walls.push(wall)
+    let flat_built = flat.build(palette())
+    let mut arched = Plan::new()
+    let mut wall = Wall::around(square(12.0), WallStyle::curtain())
+    wall.arched_gate(vec2(12.0, 0.0), 3.6, 4.6, 2.2)
+    arched.walls.push(wall)
+    let arched_built = arched.build(palette())
+    // The ring of stones: wedges, whose faces lean (a flat gate's stones are square, every face along an axis).
+    let leaning_stones = (b: &structure::Built) => {
+        let mut leaning = 0
+        for t in 0..count(b, DRESSED) {
+            let (a, _, _, normal) = triangle(b, DRESSED, t)
+            if a.y > 2.3 && a.y < 5.0 && a.z.abs() < 3.0 && normal.y.abs() > 0.15 && normal.y.abs() < 0.97 && normal.x.abs() < 0.97 { leaning += 1 }
+        }
+        leaning
+    }
+    assert(leaning_stones(&arched_built) >= 16 && leaning_stones(&flat_built) == 0, "a ring of wedges round the arch at each face")
+    assert(wound_as_they_face(&arched_built, STONE), "the stone")
+    assert(wound_as_they_face(&arched_built, DRESSED), "the dressed stone")
+    // The underside has faces that lean: looking down and in, between the spring and the apex, not the flat top's at one height.
+    let mut leaning = 0
+    for t in 0..count(&arched_built, STONE) {
+        let (a, b, c, normal) = triangle(&arched_built, STONE, t)
+        let low = a.y.min(b.y).min(c.y)
+        let high = a.y.max(b.y).max(c.y)
+        if low > 2.39 && high < 4.61 && normal.y < -0.1 && normal.y > -0.95 { leaning += 1 }
+    }
+    assert(leaning >= 8, "the vault's faces, which look down and to the side")
 }
