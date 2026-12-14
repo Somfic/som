@@ -1,0 +1,22 @@
+// expect: exit 0
+
+/// `%` of floats is what's left after taking out whole `b`s towards zero, as C's `fmod` and WGSL's `%`: its sign is the dividend's. The same at run
+/// time, folded and worked out before the program runs.
+@const AHEAD: f32 = 7.5 % 2.0
+@const BEHIND: f64 = -7.5 % 2.0
+
+fn rem32(a: f32, b: f32) -> f32 = a % b;
+fn rem64(a: f64, b: f64) -> f64 = a % b;
+
+fn main() -> i32 {
+    if rem32(7.5, 2.0) != 1.5 { return 1; }
+    if rem32(-7.5, 2.0) != -1.5 { return 2; }
+    if rem32(7.5, -2.0) != 1.5 { return 3; }
+    if rem64(10.25, 3.0) != 1.25 { return 4; }
+    let mut x: f32 = 9.0;
+    x %= 4.0;
+    if x != 1.0 { return 5; }
+    if 5.5 % 2.0 != 1.5 { return 6; }
+    if AHEAD != 1.5 || BEHIND != -1.5 { return 7; }
+    0
+}

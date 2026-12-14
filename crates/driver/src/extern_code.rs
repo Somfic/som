@@ -1,6 +1,6 @@
 //! The C code a package is built with, `Dependency::C` in its `@package.som`: each library, one
-//! `name` of one or more repositories, is a folder like `libs/<name>` in the package's
-//! `.build/extern/<name>/`, which is where a `use extern` finds it:
+//! `name` of one or more repositories, is a folder in the package's `.build/extern/<name>/`,
+//! which is where a `use extern` finds it:
 //!
 //! ```text
 //! .build/extern/stb/
@@ -221,7 +221,7 @@ fn compile_library(folder: &Path, name: &str, parts: &[&ExternCode], toolchain: 
             .collect::<Vec<PathBuf>>();
         let rebuilt = run_jobs(toolchain, &jobs, &objects, &includes)?;
         archive(toolchain, &dir, name, &objects, rebuilt)?;
-        // What the program is linked with besides the library, as a `libs/<name>/link` says: the
+        // What the program is linked with besides the library, as its folder's `link` says: the
         // runtime C++ needs, which is the compiler's.
         let link = dir.join("link");
         match jobs.iter().any(|job| is_cxx(&job.file)) {

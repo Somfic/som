@@ -43,7 +43,7 @@ pub struct ExternCode {
     pub patches: Vec<PathBuf>,
 }
 
-/// A program that builds a package's C libraries, run from `folder`: `make -C libs/cui`.
+/// A program that builds a package's C libraries, run from `folder`: `make -C vendor/cui`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct BuildStep {
     pub program: String,
@@ -493,7 +493,7 @@ pub(crate) fn link_to(_: &Path, _: &Path) -> std::io::Result<()> {
     Err(std::io::Error::other("a link, which this system doesn't give yet"))
 }
 
-/// `step` as it's typed: `make -C libs/cui`.
+/// `step` as it's typed: `make -C vendor/cui`.
 fn shown(step: &BuildStep) -> String {
     let mut words = vec![step.program.clone()];
     words.extend(step.args.iter().map(|a| match a.is_empty() || a.contains(' ') {

@@ -18,6 +18,10 @@ extern "wgsl" {
     /// Texture `texture`'s colour at `uv`, blended as `textureSampleSmooth`'s is, but of the
     /// mipmap level `lod`, 0 the whole picture, 1 half as far across, and between: anywhere.
     pub fn textureSampleLod(texture: &gpu::Texture, uv: Vector<2, f32>, lod: f32) -> Vector<4, f32>;
+    /// Texture `texture`'s colour at `uv`, blended as `textureSampleSmooth`'s is, at the level a pixel
+    /// `ddx` across and `ddy` down the screen asks for, what `uv` changes by from one to the next: anywhere
+    /// in a fragment shader, in a loop or a branch too.
+    pub fn textureSampleGrad(texture: &gpu::Texture, uv: Vector<2, f32>, ddx: Vector<2, f32>, ddy: Vector<2, f32>) -> Vector<4, f32>;
     /// Texture `texture`'s pixel at column and row `at`, of mipmap level `lod`, unfiltered.
     pub fn textureLoad(texture: &gpu::Texture, at: [i32; 2], lod: i32) -> Vector<4, f32>;
     /// Layer `layer` of texture array `texture`'s colour at `uv`, filtered, at its full size.

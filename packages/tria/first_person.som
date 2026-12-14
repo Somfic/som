@@ -1,0 +1,105 @@
+// The player in the first person: the camera at the eyes of the figure the player walks, looking where the mouse has it. `V` goes between it and the third person.
+
+/// How far up and ahead of the head's joint the eyes are, in metres: the joint is where the skull sits on the neck.
+@const EYES_UP: f32 = 0.09
+@const EYES_AHEAD: f32 = 0.1
+
+/// How much further ahead the eyes are looking straight down, in metres: the neck and the shoulders are behind them then, and the chest and the feet are seen, as they are by a person.
+@const EYES_AHEAD_DOWN: f32 = 0.12
+
+/// How fast the camera takes up how the head moves about the body, a second's share: it bobs with the steps, without the shake of a foot landing.
+@const EYES_SETTLE: f32 = 25.0
+
+/// How big the head is drawn while the camera is in it: not at all, near enough, so that it isn't seen from inside (its hair and eyes, which hang from it, go with it). It still has a size, so its normals stay numbers.
+@const HEAD_HIDDEN: f32 = 0.001
+
+/// The component of a `Player` seen in the first person, if `on`: the camera at its figure's eyes (as its gait and its ragdoll have the head this frame), turned by the mouse as the
+/// third person's is, and the figure facing where it looks, stepping sideways and back as it does with the right mouse button held. Its head isn't drawn. `V` turns it on and off.
+/// A script after `Physical`, so that the head is where it is drawn.
+pub struct FirstPerson {
+    pub on: bool,
+    /// Where the eyes are from the figure's place, eased (`EYES_SETTLE`); none until the first frame.
+    eyes: Vec3?,
+    /// The size the head had, while it is drawn shrunk.
+    head_size: f32?,
+}
+
+impl FirstPerson {
+    pub fn new(on: bool) -> FirstPerson = FirstPerson { on, eyes: none, head_size: none };
+}
+
+impl ecs::Inspect for FirstPerson {
+    fn icon() -> string = string::from("eye")
+
+    fn inspect(&mut self, v: &mut any ecs::Visitor) {
+        let plain = ecs::Look::plain()
+        v.boolean("first person", &mut self.on, &plain)
+    }
+}
+
+/// Whether the player `me` is seen in the first person.
+pub fn first_person(world: &ecs::World, me: ecs::Entity) -> bool {
+    let f = world.get<FirstPerson>(me)
+    if f { f.on } else { false }
+}
+
+impl Behaviour for FirstPerson {
+    fn update(&mut self, me: ecs::Entity, world: &mut ecs::World, cx: &mut Context) {
+        if cx.input.typed(sdl::Key::V) {
+            self.on = !self.on
+            self.eyes = none
+        }
+    }
+
+    /// After the figure is posed: the camera at its eyes, and its head shrunk away; or its head as big as it was, in the third person.
+    fn late_update(&mut self, me: ecs::Entity, world: &mut ecs::World, cx: &mut Context) {
+        let mut head: usize? = none
+        {
+            let gait = world.get<Gait>(me)
+            if gait { head = gait.head }
+        }
+        let joint = head else return
+        let mut yaw: f32 = 0.0
+        let mut pitch: f32 = 0.0
+        let mut limp = false
+        {
+            let player = world.get<Player>(me) else return
+            yaw = player.yaw
+            pitch = player.pitch
+            limp = player.limp
+        }
+        let actor = world.get_mut<Actor>(me) else return
+        // The third person, or a fall: the head as it was.
+        if !self.on || limp {
+            let size = self.head_size
+            if size {
+                let local = actor.character.pose.locals.get_mut(joint)
+                if local { local.scale = size }
+                self.head_size = none
+            }
+            return
+        }
+        let places = actor.character.pose.places(&actor.character.skeleton)
+        let in_model = *(places.get(joint) else return)
+        let at = actor.character.place
+        let skull = (at * in_model).position
+        let ahead = vec3(yaw.cos(), 0.0, yaw.sin())
+        let down = (-pitch.sin()).max(0.0)
+        let eyes = skull + vec3(0.0, EYES_UP, 0.0) + ahead * (EYES_AHEAD + EYES_AHEAD_DOWN * down) - at.position
+        let settle = 1.0 - (-EYES_SETTLE * cx.time.delta).exp()
+        let before = self.eyes else eyes
+        let now = before + (eyes - before) * settle
+        self.eyes = now
+        // The head shrunk to nothing where it hangs, so the camera isn't inside it.
+        let local = actor.character.pose.locals.get_mut(joint) else return
+        if !self.head_size { self.head_size = local.scale }
+        local.scale = HEAD_HIDDEN
+        let eye = at.position + now
+        let looking = vec3(pitch.cos() * yaw.cos(), pitch.sin(), pitch.cos() * yaw.sin())
+        let seen = world.first<Eye>() else return
+        let camera = world.get_mut<Eye>(seen) else return
+        let near = camera.fly.camera.near
+        camera.fly.camera = gpu::Camera::looking(eye, eye + looking).range(near, 1000.0)
+        camera.fly.heading = heading(camera.fly.camera)
+    }
+}

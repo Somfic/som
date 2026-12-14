@@ -17,6 +17,10 @@ pub struct Set {
     pub normal: Vec<u8>,
     /// Occlusion, roughness and metalness, in red, green and blue.
     pub surface: Vec<u8>,
+    /// How high each pixel is, white the face and black `depth` metres in from it, in red (and blue), and which stone it is in green (`Texel::stone`), for a surface
+    /// whose bumps are deep enough to be looked into (parallax occlusion mapping): none for the rest, whose normal map is enough.
+    pub height: Option<Vec<u8>>,
+    pub depth: f32,
 }
 
 /// What each pixel of a surface is before it is turned into pictures.
@@ -29,6 +33,9 @@ struct Texel {
     metal: f32,
     /// 1 for open, down to 0 in a crack.
     occlusion: f32,
+    /// Which stone of a surface of stones this is, a number from a little over 0 to 1 that the stones next to it don't share; 0 for the joints between them and
+    /// for a surface that isn't of stones. Kept in the height picture's green, for a renderer to shade each stone differently (`SOM_materials_height`'s `variation`).
+    stone: f32,
 }
 
 /// A number from 0 to 1 from three whole numbers, always the same: what a lattice point of the noise is.
@@ -106,7 +113,87 @@ fn draw(name: &'static str, size: usize, metres: f32, strength: f32, texel: impl
             normal.extend(n.map(|c| byte(c / length * 0.5 + 0.5)));
         }
     }
-    Set { name, size, metres, colour, normal, surface }
+    Set { name, size, metres, colour, normal, surface, height: None, depth: 0.0 }
+}
+
+/// `draw`, for a surface whose heights go from 0 to 1 and are `depth` metres deep: its normal map as steep as the heights are, and the heights kept too.
+fn draw_deep(name: &'static str, size: usize, metres: f32, depth: f32, texel: impl Fn(f32, f32) -> Texel + Copy) -> Set {
+    // A slope is taken over two pixels, each `metres / size` across.
+    let mut set = draw(name, size, metres, depth * size as f32 / (2.0 * metres), texel);
+    let at = |x: usize, y: usize| texel(x as f32 / size as f32, y as f32 / size as f32);
+    let height = (0..size * size)
+        .flat_map(|i| {
+            let t = at(i % size, i / size);
+            [byte(t.height), byte(t.stone), byte(t.height)]
+        })
+        .collect();
+    set.height = Some(height);
+    set.depth = depth;
+    set
+}
+
+/// How wide a castle's stone is and how high a course of them, in metres, and how wide the mortar between them.
+const STONE: f32 = 0.8;
+const COURSE: f32 = 0.4;
+const MORTAR: f32 = 0.02;
+/// How far in the mortar is from the stones' faces: what the stones are looked into by.
+const STONE_DEPTH: f32 = 0.06;
+
+/// A castle's wall of dressed stone, 3.2 metres across: courses of stones 40 centimetres high, each half a stone along from the one below, every stone
+/// its own shade and wear, the edges chipped and rounded, sunk mortar between them. Its heights go from the mortar, 0, to the stones' faces, near 1.
+fn castle_stone() -> Set {
+    const METRES: f32 = 3.2;
+    draw_deep("stone", 1024, METRES, STONE_DEPTH, |x, y| {
+        let (mx, my) = (x * METRES, y * METRES);
+        let course = (my / COURSE).floor() as i32;
+        let shift = if course % 2 == 0 { 0.0 } else { STONE / 2.0 };
+        // Stones in a course are a little longer or shorter than each other, the joints moved along by up to a fifth of a stone.
+        let per_course = (METRES / STONE) as i32;
+        let along = mx + shift;
+        let slot = (along / STONE).floor() as i32;
+        let joint_moved = |s: i32| (hash(s.rem_euclid(per_course), course.rem_euclid(8), 51) - 0.5) * STONE * 0.4;
+        // The joint at a slot's start is moved either way, so the stone a pixel is in is the slot's, the one before or the one after.
+        let joint = |s: i32| s as f32 * STONE + joint_moved(s);
+        let stone = if along < joint(slot) { slot - 1 } else if along >= joint(slot + 1) { slot + 1 } else { slot };
+        let (left, right) = (joint(stone), joint(stone + 1));
+        let id = (stone.rem_euclid(per_course), course.rem_euclid(8));
+        let (top, bottom) = (course as f32 * COURSE, (course + 1) as f32 * COURSE);
+        // How far in from the stone's nearest edge, in metres, with the edge wandering a little and chipped here and there.
+        let wander = (noise(x, y, 64, 64, 52) - 0.5) * 0.012;
+        let chips = ((noise(x, y, 48, 48, 53) - 0.7) * 5.0).clamp(0.0, 1.0) * 0.03;
+        let inside = (along - left).min(right - along).min(my - top).min(bottom - my) - MORTAR / 2.0 + wander - chips;
+        // The face's edge rounds over three centimetres and the face swells a little to its middle; it is weathered, pitted, and tilts a little, as a
+        // stone set by hand does.
+        let rounded = (inside / 0.018).clamp(0.0, 1.0);
+        let edge = 1.0 - (1.0 - rounded) * (1.0 - rounded);
+        let swell = (inside / 0.12).clamp(0.0, 1.0).sqrt();
+        // Chisel-dressed: broad facets, then finer tooling over them.
+        let face = 0.65 * fbm(x, y, 8, 8, 3, 54) + 0.35 * fbm(x, y, 40, 40, 3, 65);
+        let pits = ((fbm(x, y, 28, 28, 3, 55) - 0.72) * 9.0).clamp(0.0, 1.0);
+        let tilt = (hash(id.0, id.1, 56) - 0.5) * 0.15 * ((along - left) / (right - left) - 0.5) + (hash(id.0, id.1, 57) - 0.5) * 0.15 * ((my - top) / COURSE - 0.5);
+        let stone_height = (0.62 + 0.1 * swell + 0.45 * (face - 0.5) - 0.1 * pits + tilt + 0.08 * hash(id.0, id.1, 58)).clamp(0.3, 1.0);
+        let mortar = inside <= 0.0;
+        let mortar_height = 0.08 + 0.1 * noise(x, y, 96, 96, 59);
+        let height = if mortar { mortar_height } else { mortar_height + (stone_height - mortar_height) * edge };
+        // Colour: a middling grey, greener with damp near the bottom of the course; the mortar a pale sandy grey. Each stone's own shade is the renderer's, by which stone
+        // it is (`stone`) and which repeat of the picture, so that the shades don't repeat as the picture does.
+        let shade = 0.125;
+        let warm = 0.5;
+        let damp = ((my - top) / COURSE).clamp(0.0, 1.0).powi(2) * fbm(x, y, 6, 6, 3, 62);
+        let grain = (0.6 + 0.8 * face - 0.2 * pits) * (0.8 + 0.4 * fbm(x, y, 3, 3, 3, 64));
+        let stone_colour = [shade * (0.95 + 0.15 * warm) * grain * (1.0 - 0.3 * damp), shade * (0.92 + 0.06 * warm) * grain * (1.0 - 0.15 * damp), shade * (0.85 - 0.05 * warm) * grain * (1.0 - 0.3 * damp)];
+        let mortar_colour = [0.11, 0.1, 0.085].map(|c| c * (0.7 + 0.5 * fbm(x, y, 64, 64, 3, 63)));
+        let blend = if mortar { 0.0 } else { edge.min(1.0) };
+        let colour = [0, 1, 2].map(|k| mortar_colour[k] + (stone_colour[k] - mortar_colour[k]) * blend);
+        Texel {
+            colour,
+            height,
+            roughness: if mortar { 0.95 } else { (0.72 + 0.2 * pits - 0.15 * face + 0.1 * damp).clamp(0.45, 1.0) },
+            metal: 0.0,
+            occlusion: if mortar { 0.45 } else { (0.55 + 0.45 * edge) * (1.0 - 0.4 * pits) },
+            stone: if mortar { 0.0 } else { 0.05 + 0.95 * hash(id.0, id.1, 60) },
+        }
+    })
 }
 
 /// Concrete tiles a metre square, their joints sunk, lighter and darker ones in a checker so that a size can be read off them. Two metres
@@ -125,6 +212,7 @@ fn floor() -> Set {
             roughness: (0.72 + 0.2 * blotches + 0.08 * grit).min(1.0) * (1.0 - 0.1 * joint) + 0.1 * joint,
             metal: 0.0,
             occlusion: 1.0 - 0.7 * joint,
+            stone: 0.0,
         }
     })
 }
@@ -146,6 +234,7 @@ fn painted_ribs() -> Set {
             roughness: 0.55 + 0.25 * worn + 0.1 * blotches,
             metal: 0.0,
             occlusion: 0.65 + 0.35 * rib,
+            stone: 0.0,
         }
     })
 }
@@ -169,6 +258,7 @@ fn tread_plate() -> Set {
             roughness: (0.5 - 0.15 * lug + 0.2 * scratches + 0.05 * grain).clamp(0.2, 1.0),
             metal: 1.0,
             occlusion: 0.55 + 0.45 * lug.max(0.0).sqrt(),
+            stone: 0.0,
         }
     })
 }
@@ -190,6 +280,7 @@ fn planks() -> Set {
             roughness: 0.5 + 0.2 * grain + 0.3 * sunk,
             metal: 0.0,
             occlusion: 1.0 - 0.8 * sunk,
+            stone: 0.0,
         }
     })
 }
@@ -209,6 +300,92 @@ fn board_concrete() -> Set {
             roughness: (0.86 + 0.1 * grit - 0.15 * blotches).clamp(0.4, 1.0),
             metal: 0.0,
             occlusion: 1.0 - 0.6 * seam - 0.5 * pit,
+            stone: 0.0,
+        }
+    })
+}
+
+/// The face of a dressed stone: limestone tooled flat with a claw chisel, its marks in bands across it, pale and a little warm, worn at random. No joints: each stone
+/// is a block of its own (`masonry`'s quoins, merlons and the stones round a gate, its string courses and copings), and a block is shaded by its corners' colour. 1.6 metres across.
+fn ashlar() -> Set {
+    const METRES: f32 = 1.6;
+    draw_deep("ashlar", 512, METRES, 0.006, |x, y| {
+        let broad = fbm(x, y, 4, 4, 4, 71);
+        // The chisel's strokes, slanting, in bands a few centimetres wide.
+        let band = (y * 40.0 + 0.6 * fbm(x, y, 6, 6, 2, 72)).floor() as i32;
+        let slant = if band % 2 == 0 { 1.0 } else { -1.0 };
+        let strokes = ((x * 320.0 + slant * y * 160.0 + 7.0 * hash(band, 0, 73)) * std::f32::consts::TAU).sin() * 0.5 + 0.5;
+        let fine = noise(x, y, 160, 160, 74);
+        let wear = ((fbm(x, y, 10, 10, 3, 75) - 0.6) * 5.0).clamp(0.0, 1.0);
+        let pits = ((fbm(x, y, 40, 40, 3, 76) - 0.74) * 10.0).clamp(0.0, 1.0);
+        let height = (0.7 + 0.12 * (broad - 0.5) + 0.08 * strokes * (1.0 - wear) + 0.04 * fine - 0.25 * pits).clamp(0.0, 1.0);
+        let shade = 0.19 * (0.85 + 0.3 * broad) * (0.94 + 0.08 * strokes) * (1.0 - 0.35 * pits) * (1.0 - 0.15 * wear);
+        Texel {
+            colour: [shade * 1.0, shade * 0.94, shade * 0.84],
+            height,
+            roughness: (0.62 + 0.15 * fine + 0.2 * pits - 0.1 * wear).clamp(0.4, 1.0),
+            metal: 0.0,
+            occlusion: 1.0 - 0.5 * pits,
+            stone: 0.0,
+        }
+    })
+}
+
+/// How far apart cobbles are, near enough, and how wide the sand between them.
+const COBBLE: f32 = 0.15;
+const SAND: f32 = 0.012;
+
+/// Cobbles: rounded stones from a river, each its own size and shape (the cells of a jittered grid, Voronoi's), domed, set in sand. Each is a stone the renderer
+/// shades of its own (`stone`). 2.4 metres across.
+fn cobbles() -> Set {
+    const METRES: f32 = 2.4;
+    let cells = (METRES / COBBLE).round() as i32;
+    // Where the stone of each cell is: somewhere in it, away from its edges.
+    let centre = move |cx: i32, cy: i32| {
+        let (wx, wy) = (cx.rem_euclid(cells), cy.rem_euclid(cells));
+        (cx as f32 + 0.2 + 0.6 * hash(wx, wy, 81), cy as f32 + 0.2 + 0.6 * hash(wx, wy, 82))
+    };
+    draw_deep("cobbles", 1024, METRES, 0.05, move |x, y| {
+        let (px, py) = (x * cells as f32, y * cells as f32);
+        let (ix, iy) = (px.floor() as i32, py.floor() as i32);
+        // The nearest stone's centre and the next nearest's: how far in from the edge between them is half the difference.
+        let (mut first, mut second, mut nearest) = (f32::MAX, f32::MAX, (0, 0));
+        for dy in -2..=2 {
+            for dx in -2..=2 {
+                let (cx, cy) = (ix + dx, iy + dy);
+                let (sx, sy) = centre(cx, cy);
+                let d = ((px - sx).powi(2) + (py - sy).powi(2)).sqrt();
+                if d < first {
+                    second = first;
+                    first = d;
+                    nearest = (cx.rem_euclid(cells), cy.rem_euclid(cells));
+                } else if d < second {
+                    second = d;
+                }
+            }
+        }
+        let wander = (noise(x, y, 96, 96, 83) - 0.5) * 0.006;
+        let inside = (second - first) * 0.5 * COBBLE - SAND / 2.0 + wander;
+        let sand = inside <= 0.0;
+        // Domed: steep at the edge, flat on top, some stones standing higher than others, worn smooth.
+        let dome = (inside / 0.05).clamp(0.0, 1.0);
+        let round = 1.0 - (1.0 - dome).powi(3);
+        let lump = fbm(x, y, 24, 24, 3, 84);
+        let stone_height = 0.45 + 0.4 * round + 0.12 * hash(nearest.0, nearest.1, 85) + 0.06 * (lump - 0.5);
+        let sand_height = 0.05 + 0.1 * noise(x, y, 160, 160, 86);
+        let height = if sand { sand_height } else { sand_height.max(stone_height * round.max(0.2)) };
+        let grain = (0.8 + 0.4 * lump) * (0.92 + 0.12 * noise(x, y, 200, 200, 87));
+        let shade = 0.11 * grain;
+        let stone_colour = [shade * 1.02, shade, shade * 0.94];
+        let sand_colour = [0.16, 0.14, 0.105].map(|c| c * (0.75 + 0.5 * fbm(x, y, 48, 48, 3, 88)));
+        let blend = if sand { 0.0 } else { (round * 1.5).min(1.0) };
+        Texel {
+            colour: [0, 1, 2].map(|k| sand_colour[k] + (stone_colour[k] - sand_colour[k]) * blend),
+            height,
+            roughness: if sand { 0.95 } else { (0.55 + 0.25 * (1.0 - round) + 0.1 * lump).clamp(0.35, 1.0) },
+            metal: 0.0,
+            occlusion: if sand { 0.5 } else { 0.55 + 0.45 * round },
+            stone: if sand { 0.0 } else { 0.05 + 0.95 * hash(nearest.0, nearest.1, 89) },
         }
     })
 }
@@ -216,6 +393,12 @@ fn board_concrete() -> Set {
 /// Every surface of the level, in the order the materials take them.
 pub fn all() -> Vec<Set> {
     vec![floor(), painted_ribs(), tread_plate(), planks(), board_concrete()]
+}
+
+/// The surfaces `masonry` builds the castle of, which the level's file doesn't use: the walls' coursed stone, the dressed stone of the details, and the cobbles of the
+/// ground. Written beside the others.
+pub fn masonry() -> Vec<Set> {
+    vec![castle_stone(), ashlar(), cobbles()]
 }
 
 /// A picture of `size` by `size` pixels of three bytes each, as a PNG, its pixels deflated.
@@ -253,12 +436,15 @@ pub fn png(size: usize, rgb: &[u8]) -> Vec<u8> {
     png
 }
 
-/// Writes each set's three pictures into `folder`: `<name>_colour.png`, `<name>_normal.png` and `<name>_surface.png`.
+/// Writes each set's three pictures into `folder`: `<name>_colour.png`, `<name>_normal.png` and `<name>_surface.png`, and `<name>_height.png` if it has heights.
 pub fn write(folder: &Path, sets: &[Set]) -> std::io::Result<()> {
     std::fs::create_dir_all(folder)?;
     for set in sets {
         for (kind, pixels) in [("colour", &set.colour), ("normal", &set.normal), ("surface", &set.surface)] {
             std::fs::write(folder.join(format!("{}_{kind}.png", set.name)), png(set.size, pixels))?;
+        }
+        if let Some(height) = &set.height {
+            std::fs::write(folder.join(format!("{}_height.png", set.name)), png(set.size, height))?;
         }
     }
     Ok(())

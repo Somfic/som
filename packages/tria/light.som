@@ -8,3 +8,28 @@ pub fn lights(sky: &scene::Sky, model: &scene::Model, sun: bool) -> List<scene::
     for lamp in &model.lights { made.push(lamp) }
     made
 }
+
+/// The component of an entity that gives light, as a torch does: `light` is in the world, and is in the frame while `on`. What sets it keeps it where it is (`Torch`).
+pub struct Lamp {
+    pub light: scene::Light,
+    pub on: bool,
+}
+
+impl ecs::Inspect for Lamp {
+    fn icon() -> string = string::from("lightbulb")
+
+    fn inspect(&mut self, v: &mut any ecs::Visitor) {
+        let plain = ecs::Look::plain()
+        v.boolean("on", &mut self.on, &plain)
+        v.float("intensity", &mut self.light.intensity, &plain)
+        v.float("range", &mut self.light.range, &plain)
+    }
+}
+
+/// The lights of the entities with a `Lamp` that is on, added to `lights`.
+pub fn add_lamps(world: &ecs::World, lights: &mut List<scene::Light>) {
+    for e in world.with<Lamp>() {
+        let lamp = world.get<Lamp>(e) else continue
+        if lamp.on { lights.push(lamp.light) }
+    }
+}

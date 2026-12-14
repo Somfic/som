@@ -163,6 +163,11 @@ impl Game {
         if !typing && self.window.pressed(sdl::Key::F1) { self.dev.shown = !self.dev.shown }
         let seconds = self.window.frame_time()
         self.cx.input = Input::read(&self.window, typing, self.grabbed)
+        // A picture asked for (`SOM_SHOT`) is of what the program does by itself: the mouse moved over the window, or the user's elsewhere, doesn't turn the camera.
+        if self.shot { self.cx.input.moved = vec2(0.0, 0.0) }
+        // `SOM_WALK=1` holds W, for a picture of the player walking.
+        let walk: string? = io::get_env("SOM_WALK")
+        if self.shot && walk == "1" { self.cx.input.hold(sdl::Key::W) }
         // Where the picture is, and whether the mouse is over it, for what is picked in it; and the gizmos of this frame are the behaviours' to add.
         self.cx.viewport = self.dev.area(&self.ui, &self.cx.gpu)
         self.cx.over_viewport = self.dev.over_viewport(&self.ui, &self.window, &self.cx.gpu)
@@ -232,7 +237,9 @@ impl Game {
     }
 
     /// Hides the mouse and keeps it in the window, or gives it back, if that isn't how it is.
+    /// Never while a picture is taken (`SOM_SHOT`): the mouse stays the user's.
     fn grab(&mut self, wanted: bool) {
+        if self.shot { return }
         if wanted == self.grabbed { return }
         self.grabbed = wanted
         if wanted { self.window.grab_mouse() } else { self.window.release_mouse() }
@@ -284,6 +291,7 @@ impl Game {
             let l = self.world.get<Level>(level) else return false
             self.cx.frame.set_model(&l.model)
             self.cx.frame.lights = lights(&sky, &l.model, true)
+            add_lamps(&self.world, &mut self.cx.frame.lights)
         }
         self.cx.frame.sky = sky
         let mut flying = false

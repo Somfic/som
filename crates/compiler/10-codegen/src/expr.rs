@@ -257,6 +257,16 @@ impl Emitter<'_> {
         if matches!(op, BinOp::ShiftLeft | BinOp::ShiftRight) {
             return self.shift(f, op, lhs, rhs, l, r);
         }
+        // C has no `%` on floats: its `fmod`, whose remainder has the dividend's sign, as WGSL's `%` does.
+        if op == BinOp::Modulo
+            && let Ty::Float(float) = self.mir.types.get(self.operand_ty(f, lhs))
+        {
+            let fmod = match float {
+                FloatTy::F32 => "__builtin_fmodf",
+                FloatTy::F64 => "__builtin_fmod",
+            };
+            return Expr::atom(format!("{fmod}({}, {})", l.text, r.text));
+        }
         if matches!(op, BinOp::Divide | BinOp::Modulo) && self.may_be_min_by_minus_one(f, lhs, rhs) {
             let helper = self.divide_helper(op, self.operand_ty(f, lhs));
             return Expr::atom(format!("{helper}({}, {})", l.text, r.text));

@@ -535,6 +535,9 @@
       "uri": "level.bin"
     }
   ],
+  "extensionsUsed": [
+    "SOM_materials_height"
+  ],
   "images": [
     {
       "name": "floor colour",

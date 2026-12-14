@@ -1,0 +1,731 @@
+//! Castles of stone, built from a plan written in code: walls round a courtyard, towers, gates and stairs, made into meshes a renderer draws and a physics world stands on.
+//!
+//! Each wall and tower is a cross-section swept round its outline on the ground (as Kelly and Wonka's procedural extrusions are): the section goes up the outside, over the top
+//! and down the inside, and every point of it is a ring, the outline moved out or in by how far across the section the point is, at its height. So a wall's sloped foot,
+//! the ledge on it, the string course under the wall-walk, the parapet and the walk itself go round every corner as one, mitred where the sides meet, and where the
+//! wall meets the ground on either side there is a ledge. A gate cuts the section open where it is, up to its height, and the cut is walled with the section's own shape.
+//!
+//! The faces are big and flat, for a stone material looked into by parallax occlusion mapping (`SOM_materials_height`); where an edge is seen against the sky or
+//! catches the light it is real stone instead: merlons fitted to each run of parapet, corner stones (quoins) long and short in turn up a tower's corners, and
+//! stones round a gate. Everything is to be walked on: stairs of solid stone up to the wall-walk, the walk, the towers' tops, and the courtyard's cobbles.
+//!
+//! It is built of three stones (`Stones`): the coursed stone of the walls' faces; dressed stone for what is cut to shape (the blocks, each shaded a little differently
+//! by its corners' colour, and the parts of a section a style says are dressed: the roll on the batter, string courses, copings, corbels); and the cobbles of the ground.
+//!
+//! ```
+//! let mut castle = masonry::Plan::new()
+//! let mut curtain = masonry::Wall::around([vec2(-10.0, -10.0), vec2(10.0, -10.0), vec2(10.0, 10.0), vec2(-10.0, 10.0)], masonry::WallStyle::curtain())
+//! curtain.gate(vec2(10.0, 0.0), 3.6, 4.4)
+//! curtain.stairs(vec2(-6.0, 10.0), vec2(1.0, 0.0), 1.4)
+//! castle.walls.push(curtain)
+//! castle.towers.push(masonry::Tower::square(vec2(10.0, 10.0), 3.5, 12.0, masonry::TowerStyle::corner()))
+//! masonry::add(&mut level, &castle.build(), &masonry::Stones::files("textures"))?
+//! ```
+//!
+//! On the ground a plan's points are `x` along the world's x and `y` along its z; up is y. A plan's lengths are in metres. Gates and stairs go on the side of their wall
+//! nearest where they are said to be.
+
+use model
+use image
+
+/// How far across a stair's tread is, and how high a riser may be at most, in metres.
+@const TREAD: f32 = 0.3
+@const RISER: f32 = 0.19
+/// How long the landing at the top of a flight is, to turn onto the wall-walk from.
+@const LANDING: f32 = 1.2
+/// Nowhere: what a missing point is taken to be.
+@const ZERO: Vec2 = vec2(0.0, 0.0)
+/// How high the cobbles are over the ground.
+@const PAVING: f32 = 0.04
+/// How far a stone set proud of a face is out of it, and how far into it it goes.
+@const PROUD: f32 = 0.05
+@const SET_IN: f32 = 0.4
+/// How high a course of the stones set proud is, and the joint between two.
+@const COURSE: f32 = 0.4
+@const JOINT: f32 = 0.025
+
+/// How a wall is made: how thick it is and how high its walk, and the shapes of its foot, its ledges and its parapet, in metres.
+@Copy
+pub struct WallStyle {
+    pub thickness: f32,
+    /// How high the wall-walk is over the ground.
+    pub walk: f32,
+    /// How high the parapet is over the walk, and how thick.
+    pub parapet: f32,
+    pub parapet_thickness: f32,
+    /// How far the outside's sloped foot (its batter) comes out at the ground, and how high it goes.
+    pub foot: f32,
+    pub foot_height: f32,
+    /// How far the inside's ledge at the ground comes out, and how high it is.
+    pub inner_foot: f32,
+    pub inner_foot_height: f32,
+    /// The merlons on the parapet: how wide, how far apart and how high (each run is fitted with whole ones, a merlon at each end).
+    pub merlon: f32,
+    pub embrasure: f32,
+    pub merlon_height: f32,
+}
+
+impl WallStyle {
+    /// A castle's curtain wall: two and a half metres thick, its walk eight metres up behind a parapet of 1.2, a batter at its foot.
+    pub fn curtain() -> WallStyle = WallStyle { thickness: 2.5, walk: 8.0, parapet: 1.2, parapet_thickness: 0.6, foot: 0.6, foot_height: 1.8, inner_foot: 0.25, inner_foot_height: 0.45, merlon: 0.9, embrasure: 0.7, merlon_height: 0.9 };
+
+    /// The wall's cross-section, across (out of the courtyard, from the wall's line) and up: up the outside, over the parapet and along the walk, down the inside.
+    pub fn section(&self) -> List<Vec2> {
+        let h = .thickness * 0.5
+        let walk = .walk
+        let top = walk + .parapet
+        let foot = .foot_height
+        let mut s: List<Vec2> = List::empty()
+        // The batter: out at the ground, sloping back to a roll of stone, which slopes back into the face.
+        s.push(vec2(h + .foot, 0.0))
+        s.push(vec2(h + .foot, 0.35))
+        s.push(vec2(h + 0.1, foot))
+        s.push(vec2(h + 0.16, foot))
+        s.push(vec2(h + 0.16, foot + 0.16))
+        s.push(vec2(h, foot + 0.28))
+        // The face, and a string course under the walk.
+        s.push(vec2(h, walk - 0.4))
+        s.push(vec2(h + 0.14, walk - 0.32))
+        s.push(vec2(h + 0.14, walk - 0.12))
+        s.push(vec2(h, walk - 0.04))
+        // The parapet, and the walk behind it.
+        s.push(vec2(h, top))
+        s.push(vec2(h - .parapet_thickness, top))
+        s.push(vec2(h - .parapet_thickness, walk))
+        s.push(vec2(-h, walk))
+        // The inside, down to its ledge at the ground.
+        s.push(vec2(-h, .inner_foot_height + 0.12))
+        s.push(vec2(-h - .inner_foot, .inner_foot_height))
+        s.push(vec2(-h - .inner_foot, 0.0))
+        s
+    }
+
+    /// The heights between which what the section has is dressed stone: the roll on the batter, the string course, the parapet's coping and the inner ledge's cap.
+    pub fn dressed(&self) -> List<Vec2> {
+        let mut bands: List<Vec2> = List::empty()
+        bands.push(vec2(.foot_height, .foot_height + 0.28))
+        bands.push(vec2(.walk - 0.4, .walk - 0.04))
+        bands.push(vec2(.walk + .parapet, .walk + .parapet))
+        bands.push(vec2(.inner_foot_height, .inner_foot_height + 0.12))
+        bands
+    }
+}
+
+/// How a tower is made: its foot, the corbels that carry its parapet out, the parapet and its merlons, in metres.
+@Copy
+pub struct TowerStyle {
+    pub foot: f32,
+    pub foot_height: f32,
+    /// How far the parapet is carried out of the face on its corbels, and how far under the top they start.
+    pub corbel: f32,
+    pub corbel_drop: f32,
+    pub parapet: f32,
+    pub parapet_thickness: f32,
+    pub merlon: f32,
+    pub embrasure: f32,
+    pub merlon_height: f32,
+    /// Whether its corners have quoins, long and short in turn (for a square tower).
+    pub quoins: bool,
+}
+
+impl TowerStyle {
+    /// A tower at a corner of the curtain: a batter, a parapet carried 40 centimetres out, quoins up its corners.
+    pub fn corner() -> TowerStyle = TowerStyle { foot: 0.7, foot_height: 2.2, corbel: 0.4, corbel_drop: 1.8, parapet: 1.2, parapet_thickness: 0.55, merlon: 0.9, embrasure: 0.7, merlon_height: 0.9, quoins: true };
+
+    /// The tower's cross-section, out of its outline and up, to the top `top` metres up: up the outside, out on the corbels, up the parapet, over it and down to the roof.
+    pub fn section(&self, top: f32) -> List<Vec2> {
+        let foot = .foot_height
+        let out = .corbel
+        let mut s: List<Vec2> = List::empty()
+        s.push(vec2(.foot, 0.0))
+        s.push(vec2(.foot, 0.35))
+        s.push(vec2(0.1, foot))
+        s.push(vec2(0.16, foot))
+        s.push(vec2(0.16, foot + 0.16))
+        s.push(vec2(0.0, foot + 0.28))
+        s.push(vec2(0.0, top - .corbel_drop))
+        s.push(vec2(out, top - .corbel_drop + 0.6))
+        s.push(vec2(out, top + .parapet))
+        s.push(vec2(out - .parapet_thickness, top + .parapet))
+        s.push(vec2(out - .parapet_thickness, top))
+        s
+    }
+
+    /// The heights between which what the section has is dressed stone: the roll on the batter, the corbels and the parapet's coping.
+    pub fn dressed(&self, top: f32) -> List<Vec2> {
+        let mut bands: List<Vec2> = List::empty()
+        bands.push(vec2(.foot_height, .foot_height + 0.28))
+        bands.push(vec2(top - .corbel_drop, top - .corbel_drop + 0.6))
+        bands.push(vec2(top + .parapet, top + .parapet))
+        bands
+    }
+}
+
+/// A way through a wall: where on the wall it is (the side nearest), how wide and how high.
+@Copy
+pub struct Gate {
+    pub at: Vec2,
+    pub width: f32,
+    pub height: f32,
+}
+
+/// A flight of stairs up the inside of a wall to its walk: where it starts (by the side of the wall nearest), the way it goes along the wall, and how wide it is.
+@Copy
+pub struct Stairs {
+    pub from: Vec2,
+    pub toward: Vec2,
+    pub width: f32,
+}
+
+/// A wall round a closed outline (its line, through the middle of it), with its gates and stairs.
+pub struct Wall {
+    pub outline: List<Vec2>,
+    pub style: WallStyle,
+    pub gates: List<Gate>,
+    pub stairs: List<Stairs>,
+}
+
+impl Wall {
+    /// A wall along `outline`, closed, either way round.
+    pub fn around(outline: List<Vec2>, style: WallStyle) -> Wall = Wall { outline: positive(&outline), style, gates: List::empty(), stairs: List::empty() };
+
+    /// A gate through it, on the side nearest `at`, there along it, `width` wide and `height` high.
+    pub fn gate(&mut self, at: Vec2, width: f32, height: f32) = self.gates.push(Gate { at, width, height });
+
+    /// Stairs up its inside to the walk, starting on the side nearest `from`, there along it, and going the way along it that `toward` is nearer, `width` wide.
+    pub fn stairs(&mut self, from: Vec2, toward: Vec2, width: f32) = self.stairs.push(Stairs { from, toward, width });
+}
+
+/// A tower: a closed outline, how high its roof is (the parapet over it), and how it is made.
+pub struct Tower {
+    pub outline: List<Vec2>,
+    pub top: f32,
+    pub style: TowerStyle,
+}
+
+impl Tower {
+    /// A square tower round `centre`, `half` each way from it along the world's axes.
+    pub fn square(centre: Vec2, half: f32, top: f32, style: TowerStyle) -> Tower {
+        let mut points: List<Vec2> = List::empty()
+        for corner in [vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, 1.0)] { points.push(centre + corner * half) }
+        Tower { outline: positive(&points), top, style }
+    }
+
+    /// A round tower: `sides` sides round `centre`, `radius` to its corners. No quoins: its corners are too shallow for them.
+    pub fn round(centre: Vec2, radius: f32, sides: usize, top: f32, style: TowerStyle) -> Tower {
+        let mut points: List<Vec2> = List::empty()
+        for k in 0..sides {
+            let angle = 6.2831855 * k as f32 / sides as f32
+            points.push(centre + vec2(angle.cos(), angle.sin()) * radius)
+        }
+        let mut made = style
+        made.quoins = false
+        Tower { outline: positive(&points), top, style: made }
+    }
+}
+
+/// A castle: its walls and its towers.
+pub struct Plan {
+    pub walls: List<Wall>,
+    pub towers: List<Tower>,
+}
+
+/// What a plan is built into, a part for each of its stones (`Stones`): the coursed stone of its walls' and towers' faces, its stairs and the towers' roofs; the dressed
+/// stone of its blocks and trims; and the cobbles of the ground, in the courtyard and through the gates.
+pub struct Built {
+    pub stone: Part,
+    pub dressed: Part,
+    pub ground: Part,
+}
+
+impl Plan {
+    pub fn new() -> Plan = Plan { walls: List::empty(), towers: List::empty() };
+
+    /// Its meshes.
+    pub fn build(&self) -> Built {
+        let mut built = Built { stone: Part::new(), dressed: Part::new(), ground: Part::new() }
+        for wall in &.walls { build_wall(&mut built, wall) }
+        for tower in &.towers { build_tower(&mut built, tower) }
+        built
+    }
+}
+
+/// The `i`th of `list`, or `otherwise` if it hasn't one: for lists whose lengths agree, which the prover can't see.
+mod fn nth<T: Copy>(list: &List<T>, i: usize, otherwise: T) -> T {
+    let got = list.get(i) else return otherwise
+    *got
+}
+
+/// The `e`th point of the `j`th ring.
+fn ring_point(rings: &List<List<Vec2>>, j: usize, e: usize) -> Vec2 {
+    let ring = rings.get(j) else return vec2(0.0, 0.0)
+    nth(ring, e, vec2(0.0, 0.0))
+}
+
+/// `p` on the ground, `y` up.
+fn lift(p: Vec2, y: f32) -> Vec3 = vec3(p.x, y, p.y);
+
+/// `section` with a point wherever it crosses the height `h`, between the two it crosses between: for a cut of that height to have an edge to stop at.
+fn with_level(section: &List<Vec2>, h: f32) -> List<Vec2> {
+    let mut out: List<Vec2> = List::with_capacity(section.len + 2)
+    for j in 0..section.len {
+        let p = section[j]
+        out.push(p)
+        if j + 1 < section.len {
+            let q = section[j + 1]
+            if (p.y - h) * (q.y - h) < 0.0 {
+                let t = (h - p.y) / (q.y - p.y)
+                out.push(p + (q - p) * t)
+            }
+        }
+    }
+    out
+}
+
+/// How far along `section` each of its points is from its first: where its pictures are up the faces.
+fn section_lengths(section: &List<Vec2>) -> List<f32> {
+    let mut out: List<f32> = List::with_capacity(section.len)
+    let mut gone: f32 = 0.0
+    for j in 0..section.len {
+        if j > 0 { gone += (section[j] - section[j - 1]).length }
+        out.push(gone)
+    }
+    out
+}
+
+/// Whether the part of a section from `a` to `b` is within one of `bands` (heights from and to): dressed stone.
+fn within(bands: &List<Vec2>, a: Vec2, b: Vec2) -> bool {
+    for band in bands {
+        if a.y.min(b.y) >= band.x - 0.001 && a.y.max(b.y) <= band.y + 0.001 { return true }
+    }
+    false
+}
+
+/// `section` swept round `path` (closed, going the positive way round) into `built`: each of its points a ring, `path` moved out by how far across it is, at its height, and
+/// a face between each two rings along each side, of dressed stone within `dressed` (`within`) and of the walls' stone elsewhere. A side whose `cuts` is above 0 is open from
+/// the ground to that height (each point where the section crosses it is in it).
+fn sweep(built: &mut Built, path: &List<Vec2>, cuts: &List<f32>, section: &List<Vec2>, dressed: &List<Vec2>) -> List<List<Vec2>> {
+    let n = path.len
+    let mut rings: List<List<Vec2>> = List::with_capacity(section.len)
+    for s in section { rings.push(offset(path, s.x)) }
+    let along = distances(path)
+    let up_the = section_lengths(section)
+    let up = vec3(0.0, 1.0, 0.0)
+    for e in 0..n {
+        let f = (e + 1) % n
+        let out = outward(path[e], path[f])
+        let out3 = vec3(out.x, 0.0, out.y)
+        let u0 = nth(&along, e, 0.0)
+        let u1 = nth(&along, e + 1, 0.0)
+        let cut = nth(cuts, e, 0.0)
+        for k in 1..section.len {
+            let j = k - 1
+            let p = section[j]
+            let q = section[k]
+            if cut > 0.0 && p.y <= cut + 0.0001 && q.y <= cut + 0.0001 { continue }
+            // Which way the face looks: across the section, away from the stone (which is on the left of the way the section goes).
+            let s = q - p
+            let facing = out3 * s.y + up * (-s.x)
+            let v0 = nth(&up_the, j, 0.0)
+            let v1 = nth(&up_the, k, 0.0)
+            let part = if within(dressed, p, q) { &mut built.dressed } else { &mut built.stone }
+            part.quad(lift(ring_point(&rings, j, e), p.y), lift(ring_point(&rings, j, f), p.y), lift(ring_point(&rings, k, f), q.y), lift(ring_point(&rings, k, e), q.y), vec2(u0, v0), vec2(u1, v0), vec2(u1, v1), vec2(u0, v1), facing)
+        }
+    }
+    rings
+}
+
+/// The flat top inside `ring` at height `y`, facing up, into `part`.
+fn fill(part: &mut Part, ring: &List<Vec2>, y: f32) {
+    let flat = positive(ring)
+    let tris = triangles(&flat)
+    let mut corners: List<Vec3> = List::with_capacity(flat.len)
+    let mut uvs: List<Vec2> = List::with_capacity(flat.len)
+    for p in &flat {
+        corners.push(lift(p, y))
+        uvs.push(p)
+    }
+    part.polygon(&corners, &uvs, &tris, vec3(0.0, 1.0, 0.0))
+}
+
+/// Where on `ring` (closed) the point `far` round it from its first point is, `along` being how far round each of its points is (`distances`).
+fn round_to(ring: &List<Vec2>, along: &List<f32>, far: f32) -> Vec2 {
+    let n = ring.len
+    if n == 0 { return ZERO }
+    let whole = nth(along, n, 0.0)
+    let mut d = far % whole
+    if d < 0.0 { d += whole }
+    for i in 0..n {
+        let start = nth(along, i, 0.0)
+        let end = nth(along, i + 1, whole)
+        if d <= end || i == n - 1 {
+            let a = ring[i]
+            let b = ring[(i + 1) % n]
+            let t = if end > start { (d - start) / (end - start) } else { 0.0 }
+            return a + (b - a) * t.clamp(0.0, 1.0)
+        }
+    }
+    ring[0]
+}
+
+/// The corners of `ring` (closed, the positive way round) that turn by more than `SHARP`: where a run of merlons stops.
+fn sharp_corners(ring: &List<Vec2>) -> List<usize> {
+    let n = ring.len
+    let mut out: List<usize> = List::empty()
+    for i in 0..n {
+        let before = ring[(i + n - 1) % n]
+        let here = ring[i]
+        let after = ring[(i + 1) % n]
+        let u = (here - before).normalized
+        let v = (after - here).normalized
+        if u.dot(v) < SHARP.cos() { out.push(i) }
+    }
+    out
+}
+
+/// How far a corner turns before it stops a run of merlons: a round tower's many shallow ones don't.
+@const SHARP: f32 = 0.5
+
+/// Merlons along `ring`, the parapet's outer face going the positive way round: on its top at `y`, `depth` deep into it. The ring is cut at its sharp corners into runs, each
+/// fitted with whole merlons of about `width` with gaps of about `gap`, one at each end `margin` in from the corner; a ring with no sharp corner (a round tower) all the way round
+/// with gaps as wide between. Each merlon goes straight from where it starts round the ring to where it ends.
+fn merlons(part: &mut Part, ring: &List<Vec2>, y: f32, depth: f32, width: f32, gap: f32, height: f32, margin: f32) {
+    let along = distances(ring)
+    let whole = nth(&along, ring.len, 0.0)
+    if whole <= 0.0 { return }
+    let corners = sharp_corners(ring)
+    // Each run: where it starts round the ring and how long it is, and the merlons fitted to it.
+    let mut runs: List<Vec2> = List::empty()
+    if corners.len == 0 {
+        let count = (whole / (width + gap)).round().max(3.0)
+        let each = whole / count
+        let w = each * width / (width + gap)
+        for k in 0..(count as i32) { merlon(part, ring, &along, k as f32 * each, w, y, depth, height) }
+        return
+    }
+    for c in 0..corners.len {
+        let from = nth(&along, nth(&corners, c, 0), 0.0)
+        let mut to = nth(&along, nth(&corners, (c + 1) % corners.len, 0), 0.0)
+        if to <= from { to += whole }
+        runs.push(vec2(from + margin, to - from - 2.0 * margin))
+    }
+    for run in &runs {
+        let usable = run.y
+        if usable < width * 0.5 { continue }
+        let count = ((usable + gap) / (width + gap)).floor().max(1.0)
+        let scale = usable / (count * width + (count - 1.0) * gap)
+        let w = width * scale
+        let g = gap * scale
+        for k in 0..(count as i32) { merlon(part, ring, &along, run.x + k as f32 * (w + g), w, y, depth, height) }
+    }
+}
+
+/// One merlon from `start` round `ring` to `width` further, on its top at `y`, `depth` into it and `height` high.
+fn merlon(part: &mut Part, ring: &List<Vec2>, along: &List<f32>, start: f32, width: f32, y: f32, depth: f32, height: f32) {
+    let a = round_to(ring, along, start)
+    let b = round_to(ring, along, start + width)
+    let length = (b - a).length
+    if length < 0.01 { return }
+    let dir = (b - a) / length
+    let out = outward(a, b)
+    part.block(lift(a - out * depth, y), vec3(dir.x, 0.0, dir.y), vec3(out.x, 0.0, out.y), vec3(length, height, depth))
+}
+
+/// The wall's outline with a point at each side of each gate, and for each side, how high it is open from the ground (0 for not).
+mod fn with_gates(wall: &Wall) -> (List<Vec2>, List<f32>) {
+    let path = &wall.outline
+    let n = path.len
+    // The gates on each side, in order along it, each with how far along it is as its `at.x`.
+    let mut on: List<List<Gate>> = List::with_capacity(n)
+    for i in 0..n { on.push(List::empty()) }
+    for g in &wall.gates {
+        let (side, along) = nearest_side(path, g.at)
+        let list = on.get_mut(side) else continue
+        let mut k: usize = 0
+        while k < list.len && nth(list, k, g).at.x < along { k += 1 }
+        list.insert(k, Gate { at: vec2(along, 0.0), width: g.width, height: g.height })
+    }
+    let mut points: List<Vec2> = List::empty()
+    let mut cuts: List<f32> = List::empty()
+    for i in 0..n {
+        let a = path[i]
+        let b = path[(i + 1) % n]
+        let dir = (b - a).normalized
+        points.push(a)
+        cuts.push(0.0)
+        let here = on.get(i) else continue
+        for g in here {
+            points.push(a + dir * (g.at.x - g.width * 0.5))
+            cuts.push(g.height)
+            points.push(a + dir * (g.at.x + g.width * 0.5))
+            cuts.push(0.0)
+        }
+    }
+    (points, cuts)
+}
+
+fn build_wall(built: &mut Built, wall: &Wall) {
+    let style = wall.style
+    let (path, cuts) = with_gates(wall)
+    let mut section = style.section()
+    for c in &cuts { if c > 0.0 { section = with_level(&section, c) } }
+    let rings = sweep(built, &path, &cuts, &section, &style.dressed())
+    let n = path.len
+    let up = vec3(0.0, 1.0, 0.0)
+    // Each gate: its two sides, the section's shape below the cut; its ceiling; its floor; and stones round it.
+    for e in 0..n {
+        let cut = nth(&cuts, e, 0.0)
+        if cut <= 0.0 { continue }
+        let f = (e + 1) % n
+        let dir2 = (path[f] - path[e]).normalized
+        let dir = vec3(dir2.x, 0.0, dir2.y)
+        let mut below: List<usize> = List::empty()
+        for j in 0..section.len { if section[j].y <= cut + 0.0001 { below.push(j) } }
+        let mut flat: List<Vec2> = List::with_capacity(below.len)
+        for j in &below { flat.push(nth(&section, j, ZERO)) }
+        let reversed = area(&flat) < 0.0
+        let ordered = positive(&flat)
+        let tris = triangles(&ordered)
+        for (vertex, facing) in [(e, dir), (f, -dir)] {
+            let mut corners: List<Vec3> = List::with_capacity(below.len)
+            let mut uvs: List<Vec2> = List::with_capacity(below.len)
+            for k in 0..below.len {
+                let j = nth(&below, if reversed { below.len - 1 - k } else { k }, 0)
+                let s = nth(&section, j, ZERO)
+                corners.push(lift(ring_point(&rings, j, vertex), s.y))
+                uvs.push(s)
+            }
+            built.stone.polygon(&corners, &uvs, &tris, facing)
+        }
+        // The ceiling, from where the outside crosses the cut to where the inside does.
+        let mut outer: usize = 0
+        let mut inner: usize = 0
+        let mut found = false
+        for j in 0..section.len {
+            if (section[j].y - cut).abs() < 0.0001 {
+                if !found { outer = j }
+                inner = j
+                found = true
+            }
+        }
+        if found {
+            let width = (path[f] - path[e]).length
+            let deep = nth(&section, outer, ZERO).x - nth(&section, inner, ZERO).x
+            built.stone.quad(lift(ring_point(&rings, outer, e), cut), lift(ring_point(&rings, outer, f), cut), lift(ring_point(&rings, inner, f), cut), lift(ring_point(&rings, inner, e), cut), vec2(0.0, 0.0), vec2(width, 0.0), vec2(width, deep), vec2(0.0, deep), -up)
+        }
+        // To the inner face, where the courtyard's cobbles start.
+        let inner_face = offset(&path, -style.thickness * 0.5)
+        let (a, b) = (ring_point(&rings, 0, e), ring_point(&rings, 0, f))
+        let (c, d) = (nth(&inner_face, f, ZERO), nth(&inner_face, e, ZERO))
+        built.ground.quad(lift(a, PAVING), lift(b, PAVING), lift(c, PAVING), lift(d, PAVING), a, b, c, d, up)
+        gate_stones(&mut built.dressed, path[e], path[f], &style, cut)
+    }
+    // The merlons on the parapet, along the outer face of it.
+    let face = offset(&wall.outline, style.thickness * 0.5)
+    merlons(&mut built.dressed, &face, style.walk + style.parapet, style.parapet_thickness, style.merlon, style.embrasure, style.merlon_height, style.parapet_thickness)
+    // The stairs, and the courtyard's cobbles inside the wall's inner face.
+    for flight in &wall.stairs { stairs(&mut built.stone, &wall.outline, &style, &flight) }
+    fill(&mut built.ground, &offset(&wall.outline, -style.thickness * 0.5), PAVING)
+}
+
+/// The stones round a gate from `a` to `b` (its sides on the wall's line) `height` high, on the outside: up each side, long and short in turn, and a row over it, each a
+/// little proud of the way through as well as of the face, so that no face of one lies in a face of the wall.
+fn gate_stones(part: &mut Part, a: Vec2, b: Vec2, style: &WallStyle, height: f32) {
+    let dir = (b - a).normalized
+    let out = outward(a, b)
+    let face = style.thickness * 0.5
+    let along = vec3(dir.x, 0.0, dir.y)
+    let out3 = vec3(out.x, 0.0, out.y)
+    let start = style.foot_height + 0.28
+    let courses = ((height - start) / COURSE).floor().max(0.0) as i32
+    let course = if courses > 0 { (height - start) / courses as f32 } else { COURSE }
+    for k in 0..courses {
+        let y = start + k as f32 * course
+        let long = if k % 2 == 0 { 0.7 } else { 0.4 }
+        // Each side's stone, from the edge of the way through out along the face.
+        let left = a - dir * long + out * (face - SET_IN)
+        let right = b - dir * PROUD + out * (face - SET_IN)
+        part.block(lift(left, y), along, out3, vec3(long + PROUD, course - JOINT, SET_IN + PROUD))
+        part.block(lift(right, y), along, out3, vec3(long + PROUD, course - JOINT, SET_IN + PROUD))
+    }
+    // Over it, a row of stones from beyond one side to beyond the other, of whole ones about half a metre wide.
+    let width = (b - a).length + 1.2
+    let count = (width / 0.5).round().max(1.0)
+    let each = width / count
+    let over = 0.7
+    for k in 0..(count as i32) {
+        let at = a - dir * 0.6 + dir * (k as f32 * each) + out * (face - SET_IN)
+        part.block(lift(at, height - PROUD), along, out3, vec3(each - JOINT, over, SET_IN + PROUD * 1.4))
+    }
+}
+
+/// A flight of stairs up the inside of a wall along `path` (its line, the positive way round) to the walk: one solid of stone against the inner face, its treads, its risers,
+/// its end at the top, and its open side a column under each tread, in one plane. Every face's pictures are laid on by where it is in the world, so the stone goes on across
+/// the steps as it would in a flight cut from courses.
+mod fn stairs(part: &mut Part, path: &List<Vec2>, style: &WallStyle, flight: &Stairs) {
+    let (side, along) = nearest_side(path, flight.from)
+    let n = path.len
+    if n == 0 { return }
+    let a = nth(path, side, ZERO)
+    let b = nth(path, (side + 1) % n, ZERO)
+    let mut dir2 = (b - a).normalized
+    if flight.toward.dot(dir2) < 0.0 { dir2 = -dir2 }
+    let out2 = outward(a, b)
+    let up = vec3(0.0, 1.0, 0.0)
+    let dir = vec3(dir2.x, 0.0, dir2.y)
+    let across = vec3(-out2.x, 0.0, -out2.y)
+    let start = (b - a).normalized * along + a - out2 * (style.thickness * 0.5)
+    let origin = lift(start, 0.0)
+    let width = flight.width
+    let steps = (style.walk / RISER).ceil()
+    let riser = style.walk / steps
+    let count = steps as i32
+    let total = (steps - 1.0) * TREAD + LANDING
+    // A place on the flight: `x` along it, `z` across it from the wall, `y` up.
+    let at = (x: f32, y: f32, z: f32) => origin + dir * x + across * z + up * y
+    // Where a place is in the pictures, on a face that looks along `normal`: across the face and up it (or along it, on a tread), by where it is in the world.
+    let picture = (p: Vec3, normal: Vec3) => {
+        if normal.y.abs() > 0.5 { vec2(p.x, p.z) } else { vec2(p.dot(vec3(-normal.z, 0.0, normal.x)), p.y) }
+    }
+    let face = (part: &mut Part, p: [Vec3; 4], normal: Vec3) => part.quad(p[0], p[1], p[2], p[3], picture(p[0], normal), picture(p[1], normal), picture(p[2], normal), picture(p[3], normal), normal)
+    for k in 0..count {
+        let x0 = k as f32 * TREAD
+        let x1 = if k == count - 1 { total } else { x0 + TREAD }
+        let y = riser * (k as f32 + 1.0)
+        face(part, [at(x0, y, 0.0), at(x1, y, 0.0), at(x1, y, width), at(x0, y, width)], up)
+        face(part, [at(x0, y - riser, 0.0), at(x0, y, 0.0), at(x0, y, width), at(x0, y - riser, width)], -dir)
+    }
+    face(part, [at(total, 0.0, 0.0), at(total, style.walk, 0.0), at(total, style.walk, width), at(total, 0.0, width)], dir)
+    // The open side, under each tread from the ground.
+    for k in 0..count {
+        let x0 = k as f32 * TREAD
+        let x1 = if k == count - 1 { total } else { x0 + TREAD }
+        let y = riser * (k as f32 + 1.0)
+        face(part, [at(x0, 0.0, width), at(x1, 0.0, width), at(x1, y, width), at(x0, y, width)], across)
+    }
+}
+
+fn build_tower(built: &mut Built, tower: &Tower) {
+    let style = tower.style
+    let section = style.section(tower.top)
+    let mut cuts: List<f32> = List::with_capacity(tower.outline.len)
+    for i in 0..tower.outline.len { cuts.push(0.0) }
+    let rings = sweep(built, &tower.outline, &cuts, &section, &style.dressed(tower.top))
+    // Its roof, walked on, inside the parapet.
+    let last = section.len - 1
+    let roof = rings.get(last) else return
+    fill(&mut built.stone, roof, tower.top)
+    let face = offset(&tower.outline, style.corbel)
+    merlons(&mut built.dressed, &face, tower.top + style.parapet, style.parapet_thickness, style.merlon, style.embrasure, style.merlon_height, style.parapet_thickness)
+    if style.quoins { quoins(&mut built.dressed, &tower.outline, style.foot_height + 0.28, tower.top - style.corbel_drop) }
+}
+
+/// Quoins up each corner of `path` (going the positive way round, its corners square), from `from` to `to` high: a stone a course high at each, long along one side and short
+/// along the other, the other way round on the next course, each a little proud of both faces.
+fn quoins(part: &mut Part, path: &List<Vec2>, from: f32, to: f32) {
+    let n = path.len
+    let courses = ((to - from) / COURSE).floor().max(0.0) as i32
+    if courses == 0 { return }
+    let course = (to - from) / courses as f32
+    for i in 0..n {
+        let before = path[(i + n - 1) % n]
+        let here = path[i]
+        let after = path[(i + 1) % n]
+        // The side that leaves the corner, and the one that comes to it, and the way out of each.
+        let leaving = (after - here).normalized
+        let coming = (here - before).normalized
+        let out_leaving = outward(here, after)
+        let out_coming = outward(before, here)
+        for k in 0..courses {
+            let y = from + k as f32 * course
+            let size_y = course - JOINT
+            if k % 2 == 0 {
+                let origin = here - leaving * PROUD - out_leaving * SET_IN
+                part.block(lift(origin, y), vec3(leaving.x, 0.0, leaving.y), vec3(out_leaving.x, 0.0, out_leaving.y), vec3(0.75 + PROUD, size_y, SET_IN + PROUD))
+            } else {
+                let origin = here + coming * PROUD - out_coming * SET_IN
+                part.block(lift(origin, y), vec3(-coming.x, 0.0, -coming.y), vec3(out_coming.x, 0.0, out_coming.y), vec3(0.75 + PROUD, size_y, SET_IN + PROUD))
+            }
+        }
+    }
+}
+
+/// The pictures of a stone, as `testlevel` draws them: its colour, normal map, occlusion-roughness-metalness and heights (and which stone each place is in, in the heights'
+/// green), how many metres one covers, how deep its heights go, and how much each stone's shade differs from the next (`SOM_materials_height`'s `variation`).
+pub struct Stone {
+    pub colour: string,
+    pub normal: string,
+    pub surface: string,
+    pub height: string,
+    pub metres: f32,
+    pub depth: f32,
+    pub variation: f32,
+}
+
+impl Stone {
+    /// The pictures `<stem>_colour.png`, `<stem>_normal.png`, `<stem>_surface.png` and `<stem>_height.png`.
+    pub fn files(stem: string, metres: f32, depth: f32, variation: f32) -> Stone = Stone { colour: "{stem}_colour.png", normal: "{stem}_normal.png", surface: "{stem}_surface.png", height: "{stem}_height.png", metres, depth, variation };
+}
+
+/// The three stones a castle is built of: the coursed stone of its walls, the dressed stone of what is cut to shape, and the cobbles of its ground.
+pub struct Stones {
+    pub walls: Stone,
+    pub dressed: Stone,
+    pub ground: Stone,
+}
+
+impl Stones {
+    /// The ones `testlevel` draws, in `folder`: `stone_*.png` (3.2 metres, 6 centimetres deep), `ashlar_*.png` (1.6 metres, 6 millimetres) and `cobbles_*.png` (2.4
+    /// metres, 5 centimetres), the walls' stones and the cobbles each shaded their own.
+    pub fn files(folder: string) -> Stones = Stones {
+        walls: Stone::files("{folder}/stone", 3.2, 0.06, 0.42),
+        dressed: Stone::files("{folder}/ashlar", 1.6, 0.006, 0.0),
+        ground: Stone::files("{folder}/cobbles", 2.4, 0.05, 0.35),
+    };
+}
+
+/// The material of `stone`'s pictures, which are at `first` to `first + 3` among the model's.
+fn material_of(first: usize, name: string, stone: &Stone) -> model::Material {
+    let mut pbr = model::gltf::Material::new()
+    pbr.name = name
+    pbr.base_color_texture = model::gltf::TextureRef { index: first, tex_coord: 0, transform: none }
+    pbr.metallic_factor = 1.0
+    pbr.roughness_factor = 1.0
+    pbr.metallic_roughness_texture = model::gltf::TextureRef { index: first + 2, tex_coord: 0, transform: none }
+    pbr.normal_texture = model::gltf::NormalTexture { index: first + 1, tex_coord: 0, scale: 1.0, transform: none }
+    pbr.occlusion_texture = model::gltf::OcclusionTexture { index: first + 2, tex_coord: 0, strength: 1.0, transform: none }
+    pbr.height = model::gltf::Height { texture: model::gltf::TextureRef { index: first + 3, tex_coord: 0, transform: none }, depth: stone.depth, variation: stone.variation }
+    model::Material { pbr, mask: none, bumps: none, kind: model::KIND_DEFAULT, kind_map: none, kind_variants: 0 }
+}
+
+/// `part` as a mesh of `material`, its pictures' coordinates from metres to the stone's.
+fn mesh_of(name: string, part: &Part, material: usize, metres: f32) -> model::Mesh {
+    let mut mesh = model::Mesh { name, material, positions: List::empty(), normals: List::empty(), uvs: List::empty(), uvs1: List::empty(), colours: List::empty(), indices: List::empty(), joints: List::empty(), weights: List::empty() }
+    for p in &part.positions { mesh.positions.push(p) }
+    for n in &part.normals { mesh.normals.push(n) }
+    for u in &part.uvs { mesh.uvs.push(u / metres) }
+    for c in &part.colours { mesh.colours.push(c) }
+    for i in &part.indices { mesh.indices.push(i) }
+    mesh
+}
+
+/// Puts `part` in `into` as a mesh called `name` of a material of `stone`'s pictures, which are read. Nothing for a part with nothing in it.
+fn add_part(into: &mut model::Model, name: string, part: &Part, stone: &Stone) -> ! {
+    if part.triangles == 0 { return }
+    let first = into.pictures.len
+    for path in [&stone.colour, &stone.normal, &stone.surface, &stone.height] {
+        let read = image::Image::load(Share::share(path))?
+        into.pictures.push(model::Picture { name: Share::share(path), image: read })
+    }
+    let material = into.materials.len
+    into.materials.push(material_of(first, Share::share(&name), stone))
+    into.meshes.push(mesh_of(name, part, material, stone.metres))
+}
+
+/// Puts what a plan was built into in `into`: its walls' stone, its dressed stone and its ground, each a mesh of a material of its stone's pictures, which are read. Fails if a
+/// picture can't be.
+pub fn add(into: &mut model::Model, built: &Built, stones: &Stones) -> ! {
+    add_part(into, string::from("masonry"), &built.stone, &stones.walls)?
+    add_part(into, string::from("masonry_dressed"), &built.dressed, &stones.dressed)?
+    add_part(into, string::from("masonry_ground"), &built.ground, &stones.ground)?
+}

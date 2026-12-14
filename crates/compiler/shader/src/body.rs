@@ -1717,6 +1717,10 @@ fn wgsl_builtin(name: &str, args: &[String]) -> String {
         ("textureSampleLod", [texture, uv, lod]) => {
             format!("textureSampleLevel({texture}, {SAMPLER_SMOOTH}, {uv}, {lod})")
         }
+        // Smoothed, at the level the change across and down the screen it's given asks for.
+        ("textureSampleGrad", [texture, uv, ddx, ddy]) => {
+            format!("textureSampleGrad({texture}, {SAMPLER_SMOOTH}, {uv}, {ddx}, {ddy})")
+        }
         // A layer of a texture of layers, as a texture is sampled: at its full size, smoothed (in a
         // fragment shader), or at a level of its mipmaps.
         ("textureSampleArray", [texture, uv, layer]) => {

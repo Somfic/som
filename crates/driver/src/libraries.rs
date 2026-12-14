@@ -24,9 +24,9 @@ pub enum LibraryError {
         files: Vec<String>,
         searched: Vec<PathBuf>,
         suggestion: Option<String>,
-        /// Its own folder, `libs/<library>`, is there but not built: `Some(command)` for
-        /// one with a Makefile, `Some(None)` for one without.
-        build: Option<Option<String>>,
+        /// Its own folder, `.build/extern/<library>`, is there but not built: `Some(command)`,
+        /// what builds it.
+        build: Option<String>,
     },
     UnreadableLibrary {
         path: PathBuf,
@@ -279,12 +279,9 @@ impl LibraryError {
                 let d = Diagnostic::error(msg!["cannot find library ", m::path(library)])
                     .with_label(Label::primary(span.clone(), "not found"));
                 match (build, suggestion) {
-                    (Some(Some(command)), _) => d
+                    (Some(command), _) => d
                         .with_hint(looked)
                         .with_hint(msg!["it isn't built yet: ", m::code(command)]),
-                    (Some(None), _) => d
-                        .with_hint(looked)
-                        .with_hint("it isn't built yet: put the library there"),
                     (None, Some(close)) => {
                         d.with_hint(msg!["did you mean ", m::path(close), "?"])
                     }
@@ -387,8 +384,8 @@ pub fn check(ast: &mut Ast, toolchain: &Toolchain) -> (Vec<PathBuf>, Vec<Library
             Err(searched) => {
                 // Its own folder, not built yet: say how.
                 let build = (written_in.filter(|_| !toolchain.target.is_cross()))
-                    .and_then(|dir| crate::libs_dir::find(library, dir))
-                    .map(|folder| crate::libs_dir::build_command(&folder));
+                    .and_then(|dir| crate::extern_dir::find(library, dir))
+                    .and_then(|folder| crate::extern_dir::build_command(&folder));
                 let suggestion = if is_path(library) || build.is_some() {
                     None
                 } else {
@@ -599,7 +596,7 @@ fn similar_library(library: &str, dirs: &[PathBuf], target: &Target) -> Option<S
 }
 
 /// The file `library` refers to, named in a file in `written_in`, or the directories that
-/// were searched for it. Its own folder, `libs/<library>` up from where it's named, first.
+/// were searched for it. Its own folder, `.build/extern/<library>` up from where it's named, first.
 pub(crate) fn find(
     library: &str,
     written_in: Option<&Path>,
@@ -607,9 +604,9 @@ pub(crate) fn find(
     toolchain: &Toolchain,
 ) -> Result<PathBuf, Vec<PathBuf>> {
     let folder = (written_in.filter(|_| !toolchain.target.is_cross()))
-        .and_then(|dir| crate::libs_dir::find(library, dir));
+        .and_then(|dir| crate::extern_dir::find(library, dir));
     if let Some(folder) = folder {
-        let dirs = crate::libs_dir::library_dirs(&folder);
+        let dirs = crate::extern_dir::library_dirs(&folder);
         for dir in &dirs {
             for file in toolchain.target.library_files(library) {
                 let path = dir.join(file);

@@ -14,6 +14,8 @@
 //! It is Godot's third person shooter demo's player (`player.gd`, `player_input.gd`) as far as it goes, so the two can be compared: the walk is a velocity along the ground that eases to the keys (`MOTION_EASE`), the figure turns to
 //! where it goes (`TURN_EASE`), a jump is 5 metres a second, and the camera is 2.4 metres behind a point 1.6 metres up, tipped 20 degrees down, that the mouse turns (0.001 of a radian a point; up to 89.9 degrees up and 70 down).
 //!
+//! With a `FirstPerson` that is on, the camera is at the figure's eyes instead (`V` goes between the two).
+//!
 //! The yaw and the facing are angles as `Fly`'s are: 0 looks along +x, and the way it turns up is towards +z. Space jumps, Tab gives the mouse back, and the figure is wherever its body is: the entity's `Transform` is set.
 
 /// How fast the camera turns with the mouse, in radians a point.
@@ -280,7 +282,8 @@ impl Behaviour for Player {
         }
         if cx.input.typed(sdl::Key::R) { self.limp = !self.limp }
         if cx.input.typed(sdl::Key::C) { self.crouched = !self.crouched }
-        self.aim = cx.input.right && self.captured
+        // In the first person it faces where it looks, as it does with the right mouse button held.
+        self.aim = (cx.input.right || first_person(world, me)) && self.captured
         if cx.input.typed(sdl::Key::Space) { self.jump = true }
         // The wheel brings the camera in (turned away from the user, up) or takes it out, by a share of how far it is, while the mouse is over the picture.
         if cx.over_viewport && !cx.input.typing && cx.input.wheel != 0.0 {
@@ -300,6 +303,8 @@ impl Behaviour for Player {
 
     /// After every body has moved: the camera behind the player, nearer if something is in the way.
     fn late_update(&mut self, me: ecs::Entity, world: &mut ecs::World, cx: &mut Context) {
+        // Seen in the first person, the camera is at its eyes (`FirstPerson`), once the figure is posed; unless it has fallen.
+        if first_person(world, me) && !self.limp { return }
         let mut pivot = self.pivot
         // A ragdoll is drawn where the physics had it after this frame's steps, and the body waited on where it had it before them: the camera goes where the figure is drawn, or the figure shakes in the picture by a step or two as the frames take a different number of them.
         if self.limp {
