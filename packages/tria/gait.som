@@ -331,6 +331,15 @@ impl Gait {
     /// How many steps have been taken.
     pub fn taken(&self) -> u32 = self.footsteps.taken;
 
+    /// How long a stride is on the flat going at `speed`, `run` (0 to 1) of a run: what a foot's cycle is, in metres.
+    fn flat_stride(&self, speed: f32, run: f32) -> f32 = (self.stride + (self.stride * RUN_STRIDE * (speed.max(RUN_TO) / 3.5).pow(0.75) - self.stride) * run) * (1.0 - CROUCH_STRIDE * self.crouch);
+
+    /// How fast the figure goes, in metres a second, when it is asked to go at `asked` on the flat: on stairs, the step rate that is at that speed (a foot's cycle is its stride's time) with the shorter stride they allow.
+    pub fn pace(&self, asked: f32) -> f32 {
+        let run = ((asked - RUN_FROM) / (RUN_TO - RUN_FROM)).clamp(0.0, 1.0)
+        self.footsteps.pace(asked, self.flat_stride(asked, run) / asked.max(0.1))
+    }
+
     /// The figure's pose `dt` seconds on, in `pose` (the model's joints, written over whatever it had): the figure at `at` in the world standing on `world`'s ground (its place, which what is on the ground is kept still against), going along it at `speed`
     /// metres a second, on it or not.
     pub fn place<W: physics::World>(&mut self, world: &W, skeleton: &anim::Skeleton, pose: &mut anim::Pose, at: Transform, speed: f32, on_floor: bool, dt: f32) {
@@ -339,7 +348,7 @@ impl Gait {
         *pose = anim::Pose { locals }
         let follow = 1.0 - (-self.ease * dt).exp()
         // How much of a walk it is is how much of the pace it is: on a flight of stairs, a person's on them.
-        let pace = self.footsteps.pace(self.full_speed)
+        let pace = self.pace(self.full_speed)
         self.moving += ((speed / pace).clamp(0.0, 1.0) - self.moving) * follow
         self.air += ((if on_floor { 0.0 } else { 1.0 }) - self.air) * follow
         let up = vec3(0.0, 1.0, 0.0)
@@ -355,7 +364,7 @@ impl Gait {
         self.run += (run_wanted - self.run) * follow
         self.crouch += ((if self.crouching { 1.0 } else { 0.0 }) - self.crouch) * (1.0 - (-CROUCH_EASE * dt).exp())
         let run = self.run
-        let rules = StepRules { run, stride: (self.stride + (self.stride * RUN_STRIDE * (speed.max(RUN_TO) / 3.5).pow(0.75) - self.stride) * run) * (1.0 - CROUCH_STRIDE * self.crouch), duty: self.duty + (RUN_DUTY - self.duty) * run, width: self.width - RUN_NARROW * run, stand: self.stand, full_speed: self.full_speed }
+        let rules = StepRules { run, stride: self.flat_stride(speed, run), duty: self.duty + (RUN_DUTY - self.duty) * run, width: self.width - RUN_NARROW * run, stand: self.stand, full_speed: self.full_speed }
         self.footsteps.update(world, to_world, at.position.y, speed, self.moving, flying, &rules, dt)
         let half = self.footsteps.half
         // Each foot, in the model: its sole across the ground from one footprint to the next, with the arc the step has above it and the bow outward, and the ankle above that. And how far along the body's way it is from where it rests: the arms swing with the feet.
