@@ -1,0 +1,13 @@
+// expect: exit 7
+
+/// A function's type is copied: its address is all there is of it, so a struct that holds one can be `@Copy`, and used after it was copied.
+@Copy
+struct Op { name: i32, apply: fn(i32) -> i32 }
+
+fn double(x: i32) -> i32 = x * 2;
+
+fn main() -> i32 {
+    let a = Op { name: 1, apply: double };
+    let b = a;
+    (a.apply)(3) + b.name
+}

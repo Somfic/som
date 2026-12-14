@@ -1,0 +1,16 @@
+// expect: exit 10
+
+/// A struct of a function (a closure that captures nothing too) that is `@Copy` goes into a list from a list, by value.
+@Copy
+struct Op { apply: fn(i32) -> i32 }
+
+fn main() -> i32 {
+    let mut all: List<Op> = List::empty();
+    all.push(Op { apply: (x) => x + 1 });
+    all.push(Op { apply: (x) => x * 2 });
+    let mut again: List<Op> = List::empty();
+    for op in &all { again.push(op) }
+    let mut total = 0;
+    for op in &again { total = total + (op.apply)(3) }
+    total
+}
