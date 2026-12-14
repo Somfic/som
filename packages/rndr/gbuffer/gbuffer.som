@@ -444,7 +444,13 @@ fn stone_shade(draw: &Draw, uv: Vec2, uv1: Vec2, g: &Changes) -> Vec3 {
     let at = draw.places.height.apply(uv, uv1)
     let stone = draw.height.sample_grad(at, g.across(draw.places.height), g.down(draw.places.height)).g
     if stone < 0.02 { return vec3(1.0, 1.0, 1.0) }
-    let repeat = vec2(at.x.floor(), at.y.floor())
+    // A stone the picture's edge cuts is one stone in the wall, the same across the edge: its piece in the picture's near half, when the stone's id is the same
+    // at both of the picture's edges in that row (or column), is of the repeat before, so that the two pieces get the one shade.
+    let inside = vec2(at.x - at.x.floor(), at.y - at.y.floor())
+    let here = draw.height.sample(inside).g
+    let across = (draw.height.sample(vec2(0.0, inside.y)).g - here).abs() < 0.004 && (draw.height.sample(vec2(1.0, inside.y)).g - here).abs() < 0.004
+    let down = (draw.height.sample(vec2(inside.x, 0.0)).g - here).abs() < 0.004 && (draw.height.sample(vec2(inside.x, 1.0)).g - here).abs() < 0.004
+    let repeat = vec2(at.x.floor() - if across && inside.x < 0.5 { 1.0 } else { 0.0 }, at.y.floor() - if down && inside.y < 0.5 { 1.0 } else { 0.0 })
     let light = ((stone * 91.7 + repeat.x * 12.9898 + repeat.y * 78.233).sin() * 43758.547).fract()
     let warmth = ((stone * 53.3 + repeat.x * 39.346 + repeat.y * 11.135).sin() * 24634.635).fract()
     let bright = 1.0 + draw.variation * (light * 2.0 - 1.0)
