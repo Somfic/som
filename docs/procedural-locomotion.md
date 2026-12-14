@@ -171,6 +171,12 @@ Measured on the test level's 15 cm stairs (a forced walk up them in the real gam
 middle (46 to 59 percent across), none sunk. Before, with the stride unchanged, a foot landed on every second tread, and one
 landed with its toe against the first riser.
 
+Hurrying (the sprint held, `Footsteps::hurry`), going forward up stairs whose risers are at most `SKIP_RISE` (22 cm: two of them
+are what a leg lifts the body by in a step), a step takes two treads: the stride is four treads, a foot lands on every second one
+(both feet on the same parity, as a person's do), and the pace is that stride in `SKIP_CYCLE` (0.9 s) instead of two treads in
+a second: 1.3 m/s on 30 cm treads against 0.6. Eased in and out with `skip`, like `stairs`. Higher risers, going backwards or
+aside, and walking keep a foot to each tread.
+
 What the research says about each layer, and what is in and what is not:
 
 - **Footsteps.** Valve's footstep prediction (the time to the next landing and where the body will be then) is `update`'s aim; their

@@ -244,6 +244,7 @@ impl Behaviour for Player {
         let gait_now = world.get_mut<Gait>(me)
         if gait_now {
             gait_now.footsteps.want = if going.length > 0.001 { 1.0 } else { 0.0 }
+            gait_now.footsteps.hurry = if sprinting { 1.0 } else { 0.0 }
             gait_now.crouching = self.crouched
             gait_now.footsteps.way = if self.aim && going.length > 0.001 { going.normalized } else { vec3(0.0, 0.0, 0.0) }
             if going.length > 0.001 && self.speed < WAIT_SPEED && self.body.on_floor && !gait_now.swinging(0) && !gait_now.swinging(1) { waiting = true }

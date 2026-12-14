@@ -2364,6 +2364,76 @@ fn a_gait_over_stairs_lands_each_foot_in_the_middle_of_a_tread_with_a_step_the_l
     assert(quickest > 15, "with a step on each tread no quicker than a quarter of a second: {quickest} frames")
 }
 
+
+/// A world of the floor, ten stairs 17 cm up and 30 cm deep from z = 1, and a landing after them.
+fn ten_stairs() -> jolt::World {
+    let mut world = jolt::World::with_threads(0)
+    world.add_static(physics::Shape::Cuboid(vec3(50.0, 0.5, 50.0)), Transform::at(vec3(0.0, -0.5, 0.0)))
+    for i in 0..10 {
+        let high = 0.17 * (i + 1) as f32
+        world.add_static(physics::Shape::Cuboid(vec3(2.5, high * 0.5, 0.15)), Transform::at(vec3(0.0, high * 0.5, 1.15 + 0.3 * i as f32)))
+    }
+    world.add_static(physics::Shape::Cuboid(vec3(2.5, 0.85, 5.0)), Transform::at(vec3(0.0, 0.85, 9.2)))
+    world
+}
+
+/// How high the ground of `ten_stairs` is at `z`.
+fn tall_stair_height(z: f32) -> f32 {
+    if z < 1.0 { return 0.0 }
+    if z >= 4.0 { return 1.7 }
+    0.17 * (((z - 1.0) / 0.3) as i32 + 1) as f32
+}
+
+/// The treads a figure that goes up `ten_stairs` puts its feet on, in the order it lands on them (as how far along the flight, in treads), and the slowest pace it was given there, with `hurry` held or not.
+fn treads_climbed(hurry: f32) -> (List<i32>, f32) {
+    let rig = walker_rig()
+    let mut gait = Gait::of(&rig, &walker_joints(), vec3(0.0, 0.0, 1.0)) else @fail("no gait")
+    let mut pose = rig.bind_pose()
+    let world = ten_stairs()
+    let mut body = Transform::at(vec3(0.0, 0.0, -1.0))
+    let mut treads: List<i32> = List::empty()
+    let mut fastest: f32 = 0.0
+    let mut was = [false, false]
+    gait.footsteps.hurry = hurry
+    for _ in 0..900 {
+        let y = body.position.y + (tall_stair_height(body.position.z) - body.position.y) * 0.15
+        body = Transform::at(vec3(0.0, y, body.position.z))
+        let pace = gait.footsteps.pace(if hurry > 0.5 { 4.5 } else { 1.4 })
+        gait_frames_over(&mut gait, &world, &rig, &mut pose, &mut body, pace, true, 1)
+        if body.position.z > 1.5 && body.position.z < 3.5 { fastest = fastest.max(pace) }
+        for i in 0..2 {
+            let swinging = gait.swinging(i)
+            if was[i] && !swinging {
+                let foot = gait.footsteps.feet.get(i) else @fail("no foot")
+                let z = foot.previous.z
+                if z > 1.05 && z < 3.85 {
+                    let along = (z - 1.0) / 0.3
+                    let across = along - (along as i32) as f32
+                    assert(across > 0.15 && across < 0.85 && (foot.previous.y - tall_stair_height(z)).abs() < 0.02, "in the middle of a tread, at its height: {z}")
+                    treads.push(along as i32)
+                }
+            }
+            was[i] = swinging
+        }
+    }
+    (treads, fastest)
+}
+
+@test
+fn a_figure_in_a_hurry_takes_two_stairs_at_a_step_and_one_that_is_not_takes_each() {
+    let (walked, slow) = treads_climbed(0.0)
+    let (hurried, fast) = treads_climbed(1.0)
+    assert(walked.len >= 6, "a walk lands on the stairs: {walked.len}")
+    assert(hurried.len >= 3, "so does a hurry: {hurried.len}")
+    assert(hurried.len * 2 <= walked.len + 2, "on about half as many treads: {hurried.len} against {walked.len}")
+    for k in 1..hurried.len {
+        let a = hurried.get(k - 1) else continue
+        let b = hurried.get(k) else continue
+        assert(*b - *a == 2, "every second tread: {*a} then {*b}")
+    }
+    assert(fast > slow * 1.8, "and quicker: {fast} against {slow}")
+}
+
 @test
 fn a_step_up_clears_the_edge_by_rising_early_and_one_down_goes_down_late() {
     assert(height_progress(0.0, true) == 0.0 && height_progress(1.0, true) == 1.0, "the ends")
