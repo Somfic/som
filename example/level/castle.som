@@ -288,82 +288,21 @@ fn fill(built: &mut structure::Built, tag: &string, ring: &List<Vec2>, y: f32) {
     built.polygon(tag, &corners, &uvs, &tris, vec3(0.0, 1.0, 0.0))
 }
 
-/// Where on `ring` (closed) the point `far` round it from its first point is, `along` being how far round each of its points is (`distances`).
-fn round_to(ring: &List<Vec2>, along: &List<f32>, far: f32) -> Vec2 {
-    let n = ring.len
-    if n == 0 { return ZERO }
-    let whole = nth(along, n, 0.0)
-    let mut d = far % whole
-    if d < 0.0 { d += whole }
-    for i in 0..n {
-        let start = nth(along, i, 0.0)
-        let end = nth(along, i + 1, whole)
-        if d <= end || i == n - 1 {
-            let a = ring[i]
-            let b = ring[(i + 1) % n]
-            let t = if end > start { (d - start) / (end - start) } else { 0.0 }
-            return a + (b - a) * t.clamp(0.0, 1.0)
-        }
-    }
-    ring[0]
-}
-
-/// The corners of `ring` (closed, the positive way round) that turn by more than `SHARP`: where a run of merlons stops.
-fn sharp_corners(ring: &List<Vec2>) -> List<usize> {
-    let n = ring.len
-    let mut out: List<usize> = List::empty()
-    for i in 0..n {
-        let before = ring[(i + n - 1) % n]
-        let here = ring[i]
-        let after = ring[(i + 1) % n]
-        let u = (here - before).normalized
-        let v = (after - here).normalized
-        if u.dot(v) < SHARP.cos() { out.push(i) }
-    }
-    out
-}
-
-/// How far a corner turns before it stops a run of merlons: a round tower's many shallow ones don't.
-@const SHARP: f32 = 0.5
-
-/// Merlons along `ring`, the parapet's outer face going the positive way round: on its top at `y`, `depth` deep into it. The ring is cut at its sharp corners into runs, each
-/// fitted with whole merlons of about `width` with gaps of about `gap`, one at each end `margin` in from the corner; a ring with no sharp corner (a round tower) all the way round
+/// Merlons along `ring`, the parapet's outer face going the positive way round: on its top at `y`, `depth` deep into it. Whole ones of about `width` with gaps of about `gap`, fitted
+/// (`structure::fit_along`) to the runs of the ring between its sharp corners, one at each end `margin` in from the corner; a ring with no sharp corner (a round tower) all the way round
 /// with gaps as wide between. Each merlon goes straight from where it starts round the ring to where it ends.
 fn merlons(built: &mut structure::Built, ring: &List<Vec2>, y: f32, depth: f32, width: f32, gap: f32, height: f32, margin: f32) {
     let along = distances(ring)
-    let whole = nth(&along, ring.len, 0.0)
-    if whole <= 0.0 { return }
-    let corners = sharp_corners(ring)
-    // Each run: where it starts round the ring and how long it is, and the merlons fitted to it.
-    let mut runs: List<Vec2> = List::empty()
-    if corners.len == 0 {
-        let count = (whole / (width + gap)).round().max(3.0)
-        let each = whole / count
-        let w = each * width / (width + gap)
-        for k in 0..(count as i32) { merlon(built, ring, &along, k as f32 * each, w, y, depth, height) }
-        return
-    }
-    for c in 0..corners.len {
-        let from = nth(&along, nth(&corners, c, 0), 0.0)
-        let mut to = nth(&along, nth(&corners, (c + 1) % corners.len, 0), 0.0)
-        if to <= from { to += whole }
-        runs.push(vec2(from + margin, to - from - 2.0 * margin))
-    }
-    for run in &runs {
-        let usable = run.y
-        if usable < width * 0.5 { continue }
-        let count = ((usable + gap) / (width + gap)).floor().max(1.0)
-        let scale = usable / (count * width + (count - 1.0) * gap)
-        let w = width * scale
-        let g = gap * scale
-        for k in 0..(count as i32) { merlon(built, ring, &along, run.x + k as f32 * (w + g), w, y, depth, height) }
-    }
+    for unit in &structure::fit_along(ring, width, gap, margin, SHARP) { merlon(built, ring, &along, unit.start, unit.width, y, depth, height) }
 }
+
+/// How far a corner turns before it stops a run of merlons, in radians: a round tower's many shallow ones don't.
+@const SHARP: f32 = 0.5
 
 /// One merlon from `start` round `ring` to `width` further, on its top at `y`, `depth` into it and `height` high.
 fn merlon(built: &mut structure::Built, ring: &List<Vec2>, along: &List<f32>, start: f32, width: f32, y: f32, depth: f32, height: f32) {
-    let a = round_to(ring, along, start)
-    let b = round_to(ring, along, start + width)
+    let a = structure::point_along(ring, along, start)
+    let b = structure::point_along(ring, along, start + width)
     let length = (b - a).length
     if length < 0.01 { return }
     let dir = (b - a) / length
