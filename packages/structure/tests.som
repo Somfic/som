@@ -576,3 +576,58 @@ fn a_corner_is_told_what_it_is_a_square_ones_a_quarter_turn_and_a_round_ones_har
     assert(quarters == 4, "the square one's four")
     assert(shallow == 20, "the round one's twenty, turning a fifth of a quarter")
 }
+
+@test
+fn units_fitted_along_a_square_fill_each_side_between_its_margins_with_even_gaps() {
+    // A square 10 across: each side of 10 has 0.6 margins, 8.8 usable, and of units 0.9 wide with 0.7 gaps, five.
+    let ring = square(5.0)
+    let units = fit_along(&ring, 0.9, 0.7, 0.6, 0.5)
+    assert(units.len == 20, "five on each side")
+    let along = distances(&ring)
+    // The first side's: from 0.6 to 9.4 round it, the gaps all the same.
+    let mut first_side: List<Fitted> = List::empty()
+    for u in &units { if u.start < 10.0 { first_side.push(u) } }
+    assert(first_side.len == 5, "five on the first side")
+    let first = nth(&first_side, 0, Fitted { start: 0.0, width: 0.0 })
+    let last = nth(&first_side, 4, Fitted { start: 0.0, width: 0.0 })
+    assert((first.start - 0.6).abs() < 0.0001, "the first is a margin in from the corner")
+    assert((last.start + last.width - 9.4).abs() < 0.0001, "the last ends a margin short of the next")
+    let gap0 = nth(&first_side, 1, first).start - (first.start + first.width)
+    let gap3 = last.start - (nth(&first_side, 3, first).start + nth(&first_side, 3, first).width)
+    assert((gap0 - gap3).abs() < 0.0001, "the gaps are the same")
+    assert((nth(&along, 4, 0.0) - 40.0).abs() < 0.0001, "the whole way round a square 10 across is 40")
+}
+
+@test
+fn units_fitted_round_a_ring_with_no_sharp_corner_go_all_the_way_round_with_the_same_gap_between_the_last_and_the_first() {
+    let mut ring: List<Vec2> = List::empty()
+    for k in 0..24 {
+        let angle = 6.2831855 * k as f32 / 24.0
+        ring.push(vec2(angle.cos(), angle.sin()) * 3.0)
+    }
+    let units = fit_along(&ring, 0.9, 0.7, 0.6, 0.5)
+    let whole = nth(&distances(&ring), 24, 0.0)
+    assert(units.len >= 3, "at least three")
+    let first = nth(&units, 0, Fitted { start: 0.0, width: 0.0 })
+    let last = nth(&units, units.len - 1, first)
+    let gap_in = nth(&units, 1, first).start - (first.start + first.width)
+    let gap_round = first.start + whole - (last.start + last.width)
+    assert((gap_in - gap_round).abs() < 0.0001, "the gap between the last and the first is the others'")
+    let there = point_along(&ring, &distances(&ring), whole * 0.25)
+    assert((there.length - 3.0).abs() < 0.05, "a place a quarter of the way round is on it")
+}
+
+@test
+fn a_run_too_short_for_a_unit_has_none() {
+    // A long thin ring: the short sides are 0.8, less than the margins, and have no units.
+    let mut ring: List<Vec2> = List::empty()
+    for p in [vec2(-5.0, -0.4), vec2(5.0, -0.4), vec2(5.0, 0.4), vec2(-5.0, 0.4)] { ring.push(p) }
+    let units = fit_along(&ring, 0.9, 0.7, 0.6, 0.5)
+    let mut on_short = 0
+    for u in &units {
+        // The short sides are from 10 to 10.8 and from 20.8 to 21.6 round it.
+        if (u.start > 10.0 && u.start < 10.8) || u.start > 20.8 { on_short += 1 }
+    }
+    assert(on_short == 0, "none on the short sides")
+    assert(units.len > 6, "and some on the long ones")
+}
