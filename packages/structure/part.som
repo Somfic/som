@@ -17,6 +17,25 @@ pub struct Part {
 /// A number from 0 to 1 for a place, always the same, that a place a little way off doesn't share.
 fn hash3(p: Vec3, seed: f32) -> f32 = ((p.x * 12.9898 + p.y * 78.233 + p.z * 37.719 + seed * 4.581).sin() * 43758.547).fract();
 
+/// `poly`'s corners (in order round a face) with the corner `at` cut off: it is replaced by two, the first on its edge to the corner before it, `before` from it, and the second on its
+/// edge to the corner after it, `after` from it. The same two points a neighbouring face that has that edge makes, so that the cut has no cracks.
+fn cut_corner(poly: &List<Vec3>, at: usize, before: f32, after: f32) -> List<Vec3> {
+    let n = poly.len
+    let mut out: List<Vec3> = List::with_capacity(n + 1)
+    if n == 0 { return out }
+    for i in 0..n {
+        let here = nth(poly, i, vec3(0.0, 0.0, 0.0))
+        if i == at {
+            let (prev, next) = (nth(poly, (i + n - 1) % n, here), nth(poly, (i + 1) % n, here))
+            out.push(here + (prev - here).normalized * before)
+            out.push(here + (next - here).normalized * after)
+        } else {
+            out.push(here)
+        }
+    }
+    out
+}
+
 impl Part {
     pub fn new() -> Part = Part { positions: List::empty(), normals: List::empty(), uvs: List::empty(), colours: List::empty(), indices: List::empty(), tint: vec4(1.0, 1.0, 1.0, 1.0) };
 
@@ -114,115 +133,171 @@ impl Part {
     }
 
     /// A frame of stone round a mouth, one piece: a ring that comes `proud` out of the face (`out` from `centre`, which is on the face, whose stone it is set `set` into), `width`
-    /// wide, round a mouth of `half` (half its width, half its height) whose edge it is straight to. Worn by `wear` (0 for one cut square, 1 for one worn by hand, each its own, by
-    /// where it is): each of its four outer corners is its own distance out and its own height, so it is wider here and narrower there, its outer edge is chamfered down to the face,
-    /// and now and then a corner is broken off, the two faces by it each two triangles that look different ways. Twelve faces, and no gaps for it to come apart at.
-    pub fn frame_ring(&mut self, centre: Vec3, along: Vec3, out: Vec3, half: Vec2, width: f32, set: f32, proud: f32, wear: f32) {
+    /// wide, round a mouth of `half` (half its width, half its height) whose edge it is straight to. Worn by `wear`, each its own by where it is: its four outer corners are a little
+    /// more or less out, so it is a little wider here and narrower there, its outer edge is chamfered down to the face, and now and then a corner of its outer edge has a chip, a few
+    /// centimetres cut off the corner. Twelve faces, and no gaps for it to come apart at; a chip is six triangles more.
+    pub fn frame_ring(&mut self, centre: Vec3, along: Vec3, out: Vec3, half: Vec2, width: f32, set: f32, proud: f32, wear: Wear) {
         let up = vec3(0.0, 1.0, 0.0)
         let c = centre
         let r = (k: f32) => hash3(c, k + 40.0)
         let sx = (k: usize) => if k == 0 || k == 3 { -1.0 } else { 1.0 }
         let sy = (k: usize) => if k < 2 { -1.0 } else { 1.0 }
         let place = (x: f32, y: f32, z: f32) => c + along * x + up * y + out * z
-        let chipped = r(40.0) < 0.4 * wear
+        let chipped = r(40.0) < wear.chip
         let which = (r(41.0) * 4.0).floor() as usize
+        let wobble = (k: f32) => (r(k) - 0.5) * 2.0 * wear.jitter
         // The corner `k`'s four places: on the mouth's edge, in front and in the face, and on the ring's outer edge, in front and in the face.
-        let inner_front = (k: usize) => place(sx(k) * half.x, sy(k) * half.y, proud * (1.0 + (r(10.0 + k as f32) - 0.5) * 0.3 * wear))
+        let inner_front = (k: usize) => place(sx(k) * half.x, sy(k) * half.y, proud + wobble(10.0 + k as f32))
         let inner_base = (k: usize) => place(sx(k) * half.x, sy(k) * half.y, -set)
-        let across = (k: usize) => width * (1.0 + (r(20.0 + k as f32) - 0.5) * 0.9 * wear)
-        let high = (k: usize) => width * (1.0 + (r(24.0 + k as f32) - 0.5) * 0.9 * wear)
-        let outer_front = (k: usize) => {
-            let z = proud * (0.8 + 0.4 * wear * r(28.0 + k as f32) + 0.2 * (1.0 - wear))
-            let broken = if chipped && k == which { z * (0.3 + 0.4 * r(42.0)) } else { z }
-            place(sx(k) * (half.x + across(k)), sy(k) * (half.y + high(k)), broken)
-        }
+        let across = (k: usize) => width * (1.0 + (r(20.0 + k as f32) - 0.5) * wear.widths)
+        let high = (k: usize) => width * (1.0 + (r(24.0 + k as f32) - 0.5) * wear.widths)
+        let outer_front = (k: usize) => place(sx(k) * (half.x + across(k)), sy(k) * (half.y + high(k)), proud + wobble(28.0 + k as f32))
         let outer_base = (k: usize) => {
-            let chamfer = 0.035 * wear * (0.4 + r(32.0 + k as f32))
+            let chamfer = wear.slope * 0.7 * (0.4 + r(32.0 + k as f32))
             place(sx(k) * (half.x + across(k) + chamfer), sy(k) * (half.y + high(k) + chamfer), -set)
         }
+        // A chip: how wide along the ring's edges and how deep.
+        let cs = wear.chip_size * (0.6 + 0.8 * r(43.0))
+        let cd = (wear.chip_depth * (0.6 + 0.8 * r(44.0))).min(proud * 0.5)
         let shift = vec2(c.x * 0.37 + c.z * 0.61, c.y * 0.53)
-        let uv = (p: Vec3, u: Vec3, v: Vec3) => vec2(p.dot(u), p.dot(v)) + shift
         let light = 0.78 + 0.4 * hash3(c, 1.0)
         let warm = (hash3(c, 2.0) - 0.5) * 0.12
         let before = self.tint
         self.tint = vec4(light * (1.0 + warm), light, light * (1.0 - warm), 1.0)
+        let face = (a: Vec3, b: Vec3, d: Vec3, e: Vec3) => {
+            let mut corners: List<Vec3> = List::with_capacity(5)
+            corners.push(a)
+            corners.push(b)
+            corners.push(d)
+            corners.push(e)
+            corners
+        }
+        let last = (which + 3) % 4
         for k in 0..4 {
             let n = (k + 1) % 4
             // Which way the side from corner `k` to the next goes out: down, right, up, left.
             let side = if k == 0 { -up } else if k == 1 { along } else if k == 2 { up } else { -along }
             let (u, v) = if k % 2 == 0 { (along, out) } else { (up, out) }
-            let (a, b, d, e) = (inner_front(k), inner_front(n), outer_front(n), outer_front(k))
-            if chipped && (k == which || n == which) {
-                self.triangle(a, b, d, uv(a, along, up), uv(b, along, up), uv(d, along, up), out)
-                self.triangle(a, d, e, uv(a, along, up), uv(d, along, up), uv(e, along, up), out)
-            } else {
-                self.quad(a, b, d, e, uv(a, along, up), uv(b, along, up), uv(d, along, up), uv(e, along, up), out)
+            let mut front = face(inner_front(k), inner_front(n), outer_front(n), outer_front(k))
+            let mut slope = face(outer_front(k), outer_front(n), outer_base(n), outer_base(k))
+            if chipped {
+                // The corner `which` of the outer edge is shared by the fronts of the sides `which` and the one before, and their chamfers: each is cut by it, by the same points.
+                if k == which {
+                    front = cut_corner(&front, 3, cs, cs)
+                    slope = cut_corner(&slope, 0, cd, cs)
+                } else if k == last {
+                    front = cut_corner(&front, 2, cs, cs)
+                    slope = cut_corner(&slope, 1, cs, cd)
+                }
             }
-            // The chamfer, from the ring's outer edge down to the face, and the mouth's edge, down into it.
-            let (f, g) = (outer_base(n), outer_base(k))
-            self.quad(e, d, f, g, uv(e, u, v), uv(d, u, v), uv(f, u, v), uv(g, u, v), side + out * 0.5)
-            let (h, i) = (inner_base(n), inner_base(k))
-            self.quad(a, i, h, b, uv(a, u, v), uv(i, u, v), uv(h, u, v), uv(b, u, v), -side)
+            self.put(&front, along, up, shift, out)
+            self.put(&slope, u, v, shift, side + out * 0.5)
+            self.put(&face(inner_front(k), inner_base(k), inner_base(n), inner_front(n)), u, v, shift, -side)
+        }
+        if chipped {
+            let w = outer_front(which)
+            let (toward_last, toward_next) = (outer_front(last), outer_front((which + 1) % 4))
+            let pieces = face(w + (toward_last - w).normalized * cs, w + (inner_front(which) - w).normalized * cs, w + (toward_next - w).normalized * cs, w + (outer_base(which) - w).normalized * cd)
+            self.put(&pieces, along, up, shift, out + (w - c).normalized)
         }
         self.tint = before
     }
 
-    /// A block as `block` is (it stands on something, and has no back to see), worn by hand, by `wear` (0 for a block cut square, 1 for a worn one), and no two alike (by where it
-    /// is): its front face's edges slope in, each its own amount, which chamfers them, its corners are a little off, and now and then a corner of the front is broken off, the face
-    /// of two triangles that look different ways. As many faces as a block has, and no more triangles. An edge `keep` says (`keep.x` the left one, `.y` the right, `.z` the low, `.w` the high, 1 for kept) is left true, its corners where a square block has them, for it to meet another block. Only `skin` of the block.s depth, from its front, is worn: what is set into a face is not, so that a chip does not go into the stone it is set in.
-    pub fn rough_block(&mut self, origin: Vec3, along: Vec3, out: Vec3, size: Vec3, wear: f32, keep: Vec4, skin: f32) {
+    /// A block as `block` is (it stands on something: a front, a back, two ends and a top), worn by hand, by `wear`, and no two alike (by where it is): the edges of its front slope
+    /// in, each its own amount, which chamfers them, its corners are a little off, and now and then one of the two top corners of its front has a chip, a few centimetres cut off the
+    /// corner, which adds a small face to the block and a notch to the faces by it. An edge `keep` says (`keep.x` the left one, `.y` the right, `.z` the low, `.w` the high, 1 for kept) is
+    /// left true, for it to meet another block. Only `skin` of the block's depth, from its front, is worn: what is set into a face is not, so that a chip does not go into the stone it
+    /// is set in.
+    pub fn rough_block(&mut self, origin: Vec3, along: Vec3, out: Vec3, size: Vec3, wear: Wear, keep: Vec4, skin: f32) {
         let up = vec3(0.0, 1.0, 0.0)
         let o = origin
         let r = (k: f32) => hash3(o, k + 5.0)
-        // How far each of the front's four edges slopes in, and how far each corner is out by.
-        // By how much of it shows: a stone 8 centimetres out is worn by a few centimetres, a merlon 60 deep by more.
+        // By how much of it shows: a stone a few centimetres out is worn by a few centimetres, a merlon 60 deep by more, but not by much: a chip stays a few.
         let scale = (skin * 12.0).clamp(1.0, 3.0)
-        let slope = 0.05 * wear * scale
-        let off = 0.012 * wear * scale
+        let slope = wear.slope * scale
+        let off = wear.jitter * scale
         let j = (k: f32) => (r(k) - 0.5) * 2.0 * off
-        let (left, right, low, high) = (slope * r(1.0) * (1.0 - keep.x), slope * r(2.0) * (1.0 - keep.y), slope * r(3.0) * (1.0 - keep.z), slope * r(4.0) * (1.0 - keep.w))
-        // A corner's own jitter along and up is only by the edges that aren't kept.
         let jx = (k: f32, kept: f32) => j(k) * (1.0 - kept)
+        let (left, right, low, high) = (slope * r(1.0) * (1.0 - keep.x), slope * r(2.0) * (1.0 - keep.y), slope * r(3.0) * (1.0 - keep.z), slope * r(4.0) * (1.0 - keep.w))
         let at = (x: f32, y: f32, z: f32) => o + along * x + up * y + out * z
         let sz = size.z
-        let mut f00 = at(left + jx(10.0, keep.x), low + jx(11.0, keep.z), sz + j(12.0))
-        let mut f10 = at(size.x - right + jx(13.0, keep.y), low + jx(14.0, keep.z), sz + j(15.0))
-        let mut f11 = at(size.x - right + jx(16.0, keep.y), size.y - high + jx(17.0, keep.w), sz + j(18.0))
-        let mut f01 = at(left + jx(19.0, keep.x), size.y - high + jx(20.0, keep.w), sz + j(21.0))
+        let f00 = at(left + jx(10.0, keep.x), low + jx(11.0, keep.z), sz + j(12.0))
+        let f10 = at(size.x - right + jx(13.0, keep.y), low + jx(14.0, keep.z), sz + j(15.0))
+        let f11 = at(size.x - right + jx(16.0, keep.y), size.y - high + jx(17.0, keep.w), sz + j(18.0))
+        let f01 = at(left + jx(19.0, keep.x), size.y - high + jx(20.0, keep.w), sz + j(21.0))
         let b00 = at(jx(22.0, keep.x), jx(23.0, keep.z), 0.0)
         let b10 = at(size.x + jx(24.0, keep.y), jx(25.0, keep.z), 0.0)
         let b11 = at(size.x + jx(26.0, keep.y), size.y + jx(27.0, keep.w), 0.0)
         let b01 = at(jx(28.0, keep.x), size.y + jx(29.0, keep.w), 0.0)
-        // A corner broken off: pulled back toward the wall.
-        let chipped = r(30.0) < 0.4 * wear
-        let which = (r(31.0) * 4.0).floor()
-        let pull = out * (skin * (0.2 + 0.3 * r(32.0)))
-        if chipped {
-            if which < 1.0 { f00 = f00 - pull } else if which < 2.0 { f10 = f10 - pull } else if which < 3.0 { f11 = f11 - pull } else { f01 = f01 - pull }
-        }
+        // A chip: on one of the two top corners of the front, `cx` along the top edge, `cy` down the side and `cd` back, a few centimetres, longer along the longest side by the grain.
+        let chipped = r(30.0) < wear.chip
+        let corner = if r(31.0) < 0.5 { 2 } else { 3 }
+        let chip = (wear.chip_size * scale.min(1.5) * (0.6 + 0.8 * r(32.0))).min(0.4 * size.x.min(size.y))
+        let long = size.x >= size.y
+        let cx = if long { chip * (1.0 + wear.grain) } else { chip }
+        let cy = if long { chip } else { chip * (1.0 + wear.grain) }
+        let cd = (wear.chip_depth * scale.min(1.5) * (0.6 + 0.8 * r(33.0))).min(skin * 0.5)
         let shift = vec2(o.x * 0.37 + o.z * 0.61, o.y * 0.53)
-        let uv = (p: Vec3, u: Vec3, v: Vec3) => vec2(p.dot(u), p.dot(v)) + shift
         let light = 0.78 + 0.4 * hash3(o, 1.0)
         let warm = (hash3(o, 2.0) - 0.5) * 0.12
         let before = self.tint
         self.tint = vec4(light * (1.0 + warm), light, light * (1.0 - warm), 1.0)
-        // The front: one quad, or two triangles split between the corners either side of the broken one, so that the break has a face of its own.
-        let (fu, fv) = (along, up)
-        if chipped {
-            let corners = [f00, f10, f11, f01]
-            let c = which as usize
-            let (p0, p1, p2, p3) = (corners[(c + 3) % 4], corners[c % 4], corners[(c + 1) % 4], corners[(c + 2) % 4])
-            self.triangle(p0, p1, p2, uv(p0, fu, fv), uv(p1, fu, fv), uv(p2, fu, fv), out)
-            self.triangle(p0, p2, p3, uv(p0, fu, fv), uv(p2, fu, fv), uv(p3, fu, fv), out)
-        } else {
-            self.quad(f00, f10, f11, f01, uv(f00, fu, fv), uv(f10, fu, fv), uv(f11, fu, fv), uv(f01, fu, fv), out)
+        let face = (a: Vec3, b: Vec3, d: Vec3, e: Vec3) => {
+            let mut corners: List<Vec3> = List::with_capacity(5)
+            corners.push(a)
+            corners.push(b)
+            corners.push(d)
+            corners.push(e)
+            corners
         }
-        // The ends, the top and the bottom, from the front back to the wall.
-        self.quad(b00, f00, f01, b01, uv(b00, out, up), uv(f00, out, up), uv(f01, out, up), uv(b01, out, up), -along)
-        self.quad(b10, b11, f11, f10, uv(b10, out, up), uv(b11, out, up), uv(f11, out, up), uv(f10, out, up), along)
-        self.quad(b01, f01, f11, b11, uv(b01, along, out), uv(f01, along, out), uv(f11, along, out), uv(b11, along, out), up)
-        self.quad(b00, b10, f10, f00, uv(b00, along, out), uv(b10, along, out), uv(f10, along, out), uv(f00, along, out), -up)
+        // The front, its two ends, and its top, which a chip cuts a corner off; the back, which it doesn't touch.
+        let mut front = face(f00, f10, f11, f01)
+        let mut end_left = face(b00, f00, f01, b01)
+        let mut end_right = face(b10, b11, f11, f10)
+        let mut top = face(b01, f01, f11, b11)
+        if chipped {
+            // `f11` is the front's corner 2, its edges the one down (`cy`) and the one along the top, to `f01` (`cx`); `f01` the corner 3, its down edge `cy`, its top edge to `f11`.
+            if corner == 2 {
+                front = cut_corner(&front, 2, cy, cx)
+                end_right = cut_corner(&end_right, 2, cd, cy)
+                top = cut_corner(&top, 2, cx, cd)
+            } else {
+                front = cut_corner(&front, 3, cx, cy)
+                end_left = cut_corner(&end_left, 2, cy, cd)
+                top = cut_corner(&top, 1, cd, cx)
+            }
+        }
+        self.put(&front, along, up, shift, out)
+        self.put(&face(b00, b01, b11, b10), along, up, shift, -out)
+        self.put(&end_left, out, up, shift, -along)
+        self.put(&end_right, out, up, shift, along)
+        self.put(&top, along, out, shift, up)
+        if chipped {
+            // The face the chip makes, between the three places it cuts the corner's edges at.
+            let (v, across, down, back) = if corner == 2 { (f11, f01, f10, b11) } else { (f01, f11, f00, b01) }
+            let mut three: List<Vec3> = List::with_capacity(3)
+            three.push(v + (across - v).normalized * cx)
+            three.push(v + (down - v).normalized * cy)
+            three.push(v + (back - v).normalized * cd)
+            self.put(&three, along, up, shift, v - (f00 + f11 + b00 + b11) * 0.25)
+        }
         self.tint = before
+    }
+
+    /// A face of any number of corners, in order round it, cut into triangles from its first corner; its pictures laid on by where its corners are, across it by `u`, up it by `v`, moved
+    /// by `shift`; facing `facing`.
+    fn put(&mut self, corners: &List<Vec3>, u: Vec3, v: Vec3, shift: Vec2, facing: Vec3) {
+        let n = corners.len
+        if n < 3 { return }
+        let mut uvs: List<Vec2> = List::with_capacity(n)
+        for p in corners { uvs.push(vec2(p.dot(u), p.dot(v)) + shift) }
+        let mut tris: List<u32> = List::with_capacity((n - 2) * 3)
+        for i in 1..(n - 1) {
+            tris.push(0)
+            tris.push(i as u32)
+            tris.push(i as u32 + 1)
+        }
+        self.polygon(corners, &uvs, &tris, facing)
     }
 
     /// A block: from `origin`, `size.x` along `along`, `size.y` up and `size.z` along `out` (each of length 1, and square to each other), every face but its bottom, which

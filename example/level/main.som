@@ -55,7 +55,7 @@ fn castle() -> Plan {
     plan.details.push(tower_loops())
     plan.details.push(putlog_holes())
     plan.details.push(weathering())
-    plan.wear = 1.0
+    plan.wear = structure::Wear::stone()
     plan
 }
 
@@ -97,7 +97,7 @@ mod fn wall_loops() -> structure::Opening {
         depth: 0.8,
         through: true,
         frame: 0.22,
-        wear: 1.0,
+        wear: structure::Wear::stone(),
         vary: 0.05,
         skew: 0.0,
         bevel: 0.02,
@@ -117,7 +117,7 @@ mod fn putlog_holes() -> structure::Opening {
         depth: 0.3,
         through: false,
         frame: 0.0,
-        wear: 0.0,
+        wear: structure::Wear::square(),
         vary: 0.4,
         skew: 0.025,
         bevel: 0.03,
@@ -168,7 +168,7 @@ mod fn tower_loops() -> structure::Opening {
         depth: 0.8,
         through: false,
         frame: 0.22,
-        wear: 1.0,
+        wear: structure::Wear::stone(),
         vary: 0.05,
         skew: 0.0,
         bevel: 0.02,

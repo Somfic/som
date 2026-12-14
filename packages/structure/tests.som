@@ -165,7 +165,7 @@ fn slit() -> Opening {
         depth: 0.5,
         through: true,
         frame: 0.2,
-        wear: 0.0,
+        wear: Wear::square(),
         vary: 0.0,
         skew: 0.0,
         bevel: 0.0,
@@ -247,36 +247,37 @@ fn worn_blocks_are_each_their_own_and_have_no_more_triangles_than_a_cut_one() {
     for k in 0..200 {
         let origin = vec3(k as f32 * 1.37, 0.4, 0.0)
         let mut worn = Part::new()
-        worn.rough_block(origin, x, z, size, 1.0, vec4(0.0, 0.0, 0.0, 0.0), 0.08)
-        assert(worn.triangles <= cut.triangles, "no more triangles than a block cut square")
+        worn.rough_block(origin, x, z, size, Wear::stone(), vec4(0.0, 0.0, 0.0, 0.0), 0.08)
+        assert(worn.triangles <= cut.triangles + 4, "no more than a chip's four triangles more than a block cut square")
         let first_n = nth(&worn.normals, 0, vec3(0.0, 0.0, 1.0))
         let fourth_n = nth(&worn.normals, 3, vec3(0.0, 0.0, 1.0))
         assert(wound_as_they_face(&worn), "its faces look the way they are wound: k {k} tris {worn.triangles} nz0 {first_n.z} nz3 {fourth_n.z}")
         // The front face's first corner, from the block's: how far it is off the square.
         let corner = nth(&worn.positions, 0, origin) - origin
         if (corner - vec3(0.0, 0.0, 0.08)).length > 0.005 { differing += 1 }
-        // A chipped one has a front of two triangles that look different ways.
-        let first = nth(&worn.normals, 0, vec3(0.0, 0.0, 1.0))
-        let second = nth(&worn.normals, 3, vec3(0.0, 0.0, 1.0))
-        if (first - second).length > 0.01 { chipped += 1 }
+        // A chipped one has more triangles than a block cut square.
+        if worn.triangles > cut.triangles { chipped += 1 }
     }
     assert(differing >= 190, "worn out of square nearly every one")
-    assert(chipped >= 20 && chipped <= 120, "some chipped, not all")
+    assert(chipped >= 40 && chipped <= 120, "two in five chipped, not all")
     let mut square_one = Part::new()
-    square_one.rough_block(vec3(0.0, 0.0, 0.0), x, z, size, 0.0, vec4(0.0, 0.0, 0.0, 0.0), 0.08)
+    square_one.rough_block(vec3(0.0, 0.0, 0.0), x, z, size, Wear::square(), vec4(0.0, 0.0, 0.0, 0.0), 0.08)
     let corner = nth(&square_one.positions, 0, vec3(9.0, 9.0, 9.0))
     assert((corner - vec3(0.0, 0.0, 0.08)).length < 0.0001, "no wear, cut square")
 }
 
 @test
 fn a_worn_block_keeps_the_edges_it_is_told_to_for_the_one_it_meets() {
+    // Stone's wear, but no chips, which cut a corner a little down from the top.
+    let mut unchipped = Wear::stone()
+    unchipped.chip = 0.0
     let (x, z) = (vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0))
     let size = vec3(0.3, 1.0, 0.08)
     for k in 0..100 {
         let origin = vec3(k as f32 * 1.37, 0.4, 0.0)
         let mut worn = Part::new()
         // The high edge and the left one kept: nothing of it is higher than a block cut square, none of its top is lower, and no corner on the left is moved.
-        worn.rough_block(origin, x, z, size, 1.0, vec4(1.0, 0.0, 0.0, 1.0), 0.08)
+        worn.rough_block(origin, x, z, size, unchipped, vec4(1.0, 0.0, 0.0, 1.0), 0.08)
         let top = origin.y + size.y
         let mut highest: f32 = -100.0
         for p in &worn.positions {
@@ -295,8 +296,8 @@ fn a_worn_frame_is_one_piece_of_twelve_faces_each_its_own() {
     for k in 0..100 {
         let centre = vec3(k as f32 * 1.37, 3.0, 0.0)
         let mut ring = Part::new()
-        ring.frame_ring(centre, x, z, vec2(0.05, 0.5), 0.22, 0.02, 0.06, 1.0)
-        assert(ring.triangles <= 28, "twelve faces, two triangles each, and two more for a chip")
+        ring.frame_ring(centre, x, z, vec2(0.05, 0.5), 0.22, 0.02, 0.06, Wear::stone())
+        assert(ring.triangles <= 32, "twelve faces, two triangles each, and eight more for a chip")
         assert(wound_as_they_face(&ring), "faces look the way they are wound")
         // The mouth's own corners are on its edge exactly: nothing of the ring is nearer the middle.
         for p in &ring.positions {
@@ -316,8 +317,43 @@ fn a_worn_frame_is_one_piece_of_twelve_faces_each_its_own() {
     }
     assert(high - low > 0.03, "no two as wide")
     let mut square_ring = Part::new()
-    square_ring.frame_ring(vec3(0.0, 3.0, 0.0), x, z, vec2(0.05, 0.5), 0.22, 0.02, 0.06, 0.0)
+    square_ring.frame_ring(vec3(0.0, 3.0, 0.0), x, z, vec2(0.05, 0.5), 0.22, 0.02, 0.06, Wear::square())
     let mut wide: f32 = 0.0
     for p in &square_ring.positions { wide = wide.max(p.x.abs()) }
     assert((wide - 0.27).abs() < 0.0001, "cut square it is as wide as it is said")
+}
+
+@test
+fn a_chip_is_a_few_centimetres_cut_off_a_corner_and_adds_to_the_geometry() {
+    let (x, z) = (vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0))
+    let size = vec3(0.9, 0.9, 0.6)
+    // Chipped every time, nothing else worn: the block's corners are all where a square block has them, but for the one the chip is cut off.
+    let mut chipped_always = Wear::square()
+    chipped_always.chip = 1.0
+    chipped_always.chip_size = 0.03
+    chipped_always.chip_depth = 0.02
+    let mut cut = Part::new()
+    cut.block(vec3(0.0, 0.0, 0.0), x, z, size)
+    for k in 0..30 {
+        let origin = vec3(k as f32 * 1.7, 0.0, 0.0)
+        let mut worn = Part::new()
+        worn.rough_block(origin, x, z, size, chipped_always, vec4(0.0, 0.0, 0.0, 0.0), 0.6)
+        assert(worn.triangles == cut.triangles + 4, "four triangles more: the chip's, and one more in each of the three faces by it")
+        assert(wound_as_they_face(&worn), "faces look the way they are wound")
+        // Nothing is outside the block, and the block's far corners, which the chip doesn't touch, are all there.
+        let mut back_corners = 0
+        for p in &worn.positions {
+            let q = p - origin
+            assert(q.x > -0.0001 && q.x < 0.9001 && q.y > -0.0001 && q.y < 0.9001 && q.z > -0.0001 && q.z < 0.6001, "nothing outside the block")
+            if q.z < 0.0001 && (q.x < 0.0001 || q.x > 0.8999) && (q.y < 0.0001 || q.y > 0.8999) { back_corners += 1 }
+        }
+        assert(back_corners >= 4, "the back's corners are where they are")
+        // The chip's face is small: a triangle whose edges are all under ten centimetres.
+        let mut tiny = 0
+        for t in 0..worn.triangles {
+            let (a, b, c, _) = triangle(&worn, t)
+            if (a - b).length < 0.1 && (b - c).length < 0.1 && (c - a).length < 0.1 { tiny += 1 }
+        }
+        assert(tiny >= 1, "a small face, a few centimetres across")
+    }
 }
