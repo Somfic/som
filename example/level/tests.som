@@ -180,3 +180,23 @@ fn putlog_holes_are_not_cut_where_an_arrow_loop_is() {
     assert(count(&both, STONE) > count(&loops_only, STONE), "the holes are more faces")
     assert(wound_as_they_face(&both, STONE), "the stone")
 }
+
+/// The darkest any corner of the `i`th part is, of its three colours.
+fn darkest(built: &structure::Built, i: usize) -> f32 {
+    let part = built.parts.get(i) else return 1.0
+    let mut low: f32 = 1.0
+    for c in &part.colours { low = low.min(c.x.min(c.y).min(c.z)) }
+    low
+}
+
+@test
+fn weathering_shades_the_faces_in_cells_darker_where_the_rain_runs_and_near_the_ground() {
+    let plain = small_castle().build(palette())
+    let mut plan = small_castle()
+    plan.details.push(weathering())
+    let weathered = plan.build(palette())
+    assert(count(&weathered, STONE) > count(&plain, STONE), "cells, not whole faces")
+    assert(darkest(&plain, STONE) > 0.99, "unweathered it is white")
+    assert(darkest(&weathered, STONE) < 0.85, "weathered it is darker in places")
+    assert(wound_as_they_face(&weathered, STONE), "the stone")
+}
