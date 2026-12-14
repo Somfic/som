@@ -1,0 +1,178 @@
+// Gates: the way through a wall or a gatehouse, its sides, its stones, its passage.
+
+/// A way through a wall: where on the wall it is (the side nearest), how wide and how high.
+@Copy
+pub struct Gate {
+    pub at: Vec2,
+    pub width: f32,
+    pub height: f32,
+    /// How high its arch rises over its straight sides, to `height` (0 for a gate with a flat top): as much as half its width is a round arch, and more is pointed.
+    pub rise: f32,
+}
+
+/// The wall's outline with a point at each side of each gate, and for each side, how high it is open from the ground (0 for not).
+mod fn gated(outline: &List<Vec2>, gates: &List<Gate>) -> (List<Vec2>, List<f32>, List<f32>) {
+    let path = outline
+    let n = path.len
+    // The gates on each side, in order along it, each with how far along it is as its `at.x`.
+    let mut on: List<List<Gate>> = List::with_capacity(n)
+    for i in 0..n { on.push(List::empty()) }
+    for g in gates {
+        let (side, along) = nearest_side(path, g.at)
+        let list = on.get_mut(side) else continue
+        let mut k: usize = 0
+        while k < list.len && nth(list, k, g).at.x < along { k += 1 }
+        list.insert(k, Gate { at: vec2(along, 0.0), width: g.width, height: g.height, rise: g.rise })
+    }
+    let mut points: List<Vec2> = List::empty()
+    let mut cuts: List<f32> = List::empty()
+    let mut rises: List<f32> = List::empty()
+    for i in 0..n {
+        let a = path[i]
+        let b = path[(i + 1) % n]
+        let dir = (b - a).normalized
+        points.push(a)
+        cuts.push(0.0)
+        rises.push(0.0)
+        let here = on.get(i) else continue
+        for g in here {
+            points.push(a + dir * (g.at.x - g.width * 0.5))
+            cuts.push(g.height)
+            rises.push(g.rise)
+            points.push(a + dir * (g.at.x + g.width * 0.5))
+            cuts.push(0.0)
+            rises.push(0.0)
+        }
+    }
+    (points, cuts, rises)
+}
+
+/// A gate through the side `e` of `path` (`cut` high): the profile's shape below the cut on each side of the way through, and its ceiling, from where the outside of the profile
+/// crosses the cut to where the inside does.
+mod fn gate_sides(built: &mut structure::Built, rings: &List<List<Vec2>>, section: &List<Vec2>, path: &List<Vec2>, e: usize, cut: f32, rise: f32) {
+    let n = path.len
+    if e >= n { return }
+    let up = vec3(0.0, 1.0, 0.0)
+    let f = (e + 1) % n
+    let dir2 = (path[f] - path[e]).normalized
+    let dir = vec3(dir2.x, 0.0, dir2.y)
+    let mut below: List<usize> = List::empty()
+    for j in 0..section.len { if section[j].y <= cut + 0.0001 { below.push(j) } }
+    let mut flat: List<Vec2> = List::with_capacity(below.len + 1)
+    for j in &below { flat.push(nth(section, j, ZERO)) }
+    // A profile that doesn't come down again (a tower's) is closed along the ground, under where it crosses the cut.
+    let last = nth(&below, below.len - 1, 0)
+    let end = nth(section, last, ZERO)
+    let grounded = end.y > 0.0001
+    if grounded {
+        flat.push(vec2(end.x, 0.0))
+        below.push(last)
+    }
+    let reversed = area(&flat) < 0.0
+    let ordered = positive(&flat)
+    let tris = triangles(&ordered)
+    for (vertex, facing) in [(e, dir), (f, -dir)] {
+        let mut corners: List<Vec3> = List::with_capacity(below.len)
+        let mut uvs: List<Vec2> = List::with_capacity(below.len)
+        for m in 0..below.len {
+            let k = if reversed { below.len - 1 - m } else { m }
+            let j = nth(&below, k, 0)
+            let s = nth(section, j, ZERO)
+            let y = if grounded && k == below.len - 1 { 0.0 } else { s.y }
+            corners.push(lift(ring_point(rings, j, vertex), y))
+            uvs.push(vec2(s.x, y))
+        }
+        built.polygon(&"passage", &corners, &uvs, &tris, facing)
+    }
+    // The ceiling, from where the outside crosses the cut to where the inside does.
+    let mut outer: usize = 0
+    let mut inner: usize = 0
+    let mut found = false
+    for j in 0..section.len {
+        if (section[j].y - cut).abs() < 0.0001 {
+            if !found { outer = j }
+            inner = j
+            found = true
+        }
+    }
+    if found {
+        let width = (path[f] - path[e]).length
+        let deep = nth(section, outer, ZERO).x - nth(section, inner, ZERO).x
+        if rise > 0.0 && deep > 0.01 {
+            // An arch: its underside through the wall, and the faces and stones at each face of it, where the flat top of the cut was.
+            let outer_middle = (ring_point(rings, outer, e) + ring_point(rings, outer, f)) * 0.5
+            let inner_middle = (ring_point(rings, inner, e) + ring_point(rings, inner, f)) * 0.5
+            structure::arch_way(built, outer_middle, inner_middle, width, cut - rise, cut, &"outside", &"inside", true, true)
+        } else {
+            built.quad(&"passage", lift(ring_point(rings, outer, e), cut), lift(ring_point(rings, outer, f), cut), lift(ring_point(rings, inner, f), cut), lift(ring_point(rings, inner, e), cut), vec2(0.0, 0.0), vec2(width, 0.0), vec2(width, deep), vec2(0.0, deep), -up)
+        }
+    }
+}
+
+/// The stones round a gate from `a` to `b` (its sides on the wall's line) `height` high, on the outside: up each side, long and short in turn, and a row over it, each a
+/// little proud of the way through as well as of the face, so that no face of one lies in a face of the wall.
+mod fn gate_stones(built: &mut structure::Built, a: Vec2, b: Vec2, style: &WallStyle, height: f32, lintel: bool) {
+    let dir = (b - a).normalized
+    let out = outward(a, b)
+    let face = style.thickness * 0.5
+    let along = vec3(dir.x, 0.0, dir.y)
+    let out3 = vec3(out.x, 0.0, out.y)
+    let start = style.foot_height + 0.28
+    let courses = ((height - start) / COURSE).floor().max(0.0) as i32
+    let course = if courses > 0 { (height - start) / courses as f32 } else { COURSE }
+    for k in 0..courses {
+        let y = start + k as f32 * course
+        let long = if k % 2 == 0 { 0.7 } else { 0.4 }
+        // Each side's stone, from the edge of the way through out along the face.
+        let left = a - dir * long + out * (face - SET_IN)
+        let right = b - dir * PROUD + out * (face - SET_IN)
+        built.block_set(&"gate", lift(left, y), along, out3, vec3(long + PROUD, course - JOINT, SET_IN + PROUD), SET_IN)
+        built.block_set(&"gate", lift(right, y), along, out3, vec3(long + PROUD, course - JOINT, SET_IN + PROUD), SET_IN)
+    }
+    if !lintel { return }
+    // Over it, a row of stones from beyond one side to beyond the other, of whole ones about half a metre wide.
+    let width = (b - a).length + 1.2
+    let count = (width / 0.5).round().max(1.0)
+    let each = width / count
+    let over = 0.7
+    for k in 0..(count as i32) {
+        let at = a - dir * 0.6 + dir * (k as f32 * each) + out * (face - SET_IN)
+        built.block_set(&"gate", lift(at, height - PROUD), along, out3, vec3(each - JOINT, over, SET_IN + PROUD * 1.4), SET_IN)
+    }
+}
+
+/// Where a gate is on `outline`: its place on the side nearest it.
+fn gate_point(outline: &List<Vec2>, gate: &Gate) -> Vec2 {
+    let n = outline.len
+    if n == 0 { return ZERO }
+    let (side, along) = nearest_side(outline, gate.at)
+    let a = nth(outline, side, ZERO)
+    let b = nth(outline, (side + 1) % n, a)
+    a + (b - a).normalized * along
+}
+
+/// The passage through a gatehouse, from its back gate to its front: a wall on each side of the way, a ceiling, and a floor of cobbles.
+mod fn passage(built: &mut structure::Built, outline: &List<Vec2>, gates: &List<Gate>) {
+    if gates.len != 2 { return }
+    let nothing = Gate { at: ZERO, width: 0.0, height: 0.0, rise: 0.0 }
+    let (first, second) = (nth(gates, 0, nothing), nth(gates, 1, nothing))
+    let (a, b) = (gate_point(outline, &first), gate_point(outline, &second))
+    let length = (b - a).length
+    if length < 0.01 { return }
+    let dir = (b - a) / length
+    let side = vec2(-dir.y, dir.x) * (first.width * 0.5)
+    let height = first.height
+    let up = vec3(0.0, 1.0, 0.0)
+    let side3 = vec3(side.x, 0.0, side.y).normalized
+    let (la, lb, ra, rb) = (a + side, b + side, a - side, b - side)
+    // Each wall, from the floor to the ceiling (or to the spring of the arch) and along the way, looking into it; the ceiling looking down, or the arch's underside.
+    let straight = if first.rise > 0.0 { height - first.rise } else { height }
+    built.quad(&"passage", lift(la, 0.0), lift(lb, 0.0), lift(lb, straight), lift(la, straight), vec2(0.0, 0.0), vec2(length, 0.0), vec2(length, straight), vec2(0.0, straight), -side3)
+    built.quad(&"passage", lift(ra, 0.0), lift(rb, 0.0), lift(rb, straight), lift(ra, straight), vec2(0.0, 0.0), vec2(length, 0.0), vec2(length, straight), vec2(0.0, straight), side3)
+    if first.rise > 0.0 {
+        structure::arch_way(built, a, b, first.width, straight, height, &"outside", &"outside", true, false)
+    } else {
+        built.quad(&"passage", lift(la, height), lift(lb, height), lift(rb, height), lift(ra, height), la, lb, rb, ra, -up)
+    }
+    built.quad(&"ground", lift(la, PAVING), lift(lb, PAVING), lift(rb, PAVING), lift(ra, PAVING), la, lb, rb, ra, up)
+}

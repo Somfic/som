@@ -1,0 +1,23 @@
+// Merlons: whole blocks fitted along the top of a parapet.
+
+/// Merlons along `ring`, the parapet's outer face going the positive way round: on its top at `y`, `depth` deep into it. Whole ones of about `width` with gaps of about `gap`, fitted
+/// (`structure::fit_along`) to the runs of the ring between its sharp corners, one at each end `margin` in from the corner; a ring with no sharp corner (a round tower) all the way round
+/// with gaps as wide between. Each merlon goes straight from where it starts round the ring to where it ends.
+mod fn merlons(built: &mut structure::Built, ring: &List<Vec2>, y: f32, depth: f32, width: f32, gap: f32, height: f32, margin: f32) {
+    let along = distances(ring)
+    for unit in &structure::fit_along(ring, width, gap, margin, SHARP) { merlon(built, ring, &along, unit.start, unit.width, y, depth, height) }
+}
+
+/// How far a corner turns before it stops a run of merlons, in radians: a round tower's many shallow ones don't.
+@const SHARP: f32 = 0.5
+
+/// One merlon from `start` round `ring` to `width` further, on its top at `y`, `depth` into it and `height` high.
+fn merlon(built: &mut structure::Built, ring: &List<Vec2>, along: &List<f32>, start: f32, width: f32, y: f32, depth: f32, height: f32) {
+    let a = structure::point_along(ring, along, start)
+    let b = structure::point_along(ring, along, start + width)
+    let length = (b - a).length
+    if length < 0.01 { return }
+    let dir = (b - a) / length
+    let out = outward(a, b)
+    built.block(&"merlon", lift(a - out * depth, y), vec3(dir.x, 0.0, dir.y), vec3(out.x, 0.0, out.y), vec3(length, height, depth))
+}
