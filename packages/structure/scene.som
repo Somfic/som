@@ -70,6 +70,32 @@ impl Facet {
     pub fn at(&self, s: f32, y: f32, across: f32) -> Vec3 = lift(self.start + self.dir * s + self.outward * across, y);
 }
 
+/// A corner of a structure that a `Detail` can be made on: where two flat faces of it meet, of one tag and one plane across from the line, the faces of two sides of its outline that
+/// meet at a vertex of it, and the heights they share.
+pub struct Corner {
+    pub tag: string,
+    pub structure: usize,
+    /// Which vertex of the outline it is at, and where the corner of the faces is: on the plane `x` across from the line (the vertices of the outline moved out or in by `x`).
+    pub index: usize,
+    pub at: Vec2,
+    pub x: f32,
+    /// The directions (of length 1) of the side that comes to it and the side that leaves it, and the ways out of the stone of their faces.
+    pub coming: Vec2,
+    pub leaving: Vec2,
+    pub out_coming: Vec2,
+    pub out_leaving: Vec2,
+    /// The heights between which the faces both are.
+    pub y0: f32,
+    pub y1: f32,
+    /// How far the faces turn here, from the one to the other, in radians: 0 for faces in a line, a quarter turn (1.5708) for a square corner. And whether it is a corner of the
+    /// stone (the faces' outsides make less than a half turn: a tower's corner) and not one into it (a courtyard's).
+    pub angle: f32,
+    pub convex: bool,
+    /// How far into the stone it is to air again (a very great distance if it is not: a tower's), and whether nothing of the scene is solid a little way out of the corner.
+    pub behind: f32,
+    pub free: bool,
+}
+
 /// A hole made in the flat face of a structure: a rectangle in the plane `x` across from the side's line, its middle `s` along the side from its start and `y` up, `half` as wide
 /// and as high.
 @Copy
@@ -150,6 +176,10 @@ impl Scene {
             for facet in &facets {
                 for detail in details { detail.apply(facet, self) }
             }
+            let corners = corners_of(self, k, &facets)
+            for corner in &corners {
+                for detail in details { detail.corner(corner, self) }
+            }
         }
         for k in 0..self.structures.len {
             let rings = sweep(&mut .built, &.cuts, &.paints, &.structures[k], k)
@@ -159,7 +189,7 @@ impl Scene {
 }
 
 /// The flat faces of structure `k`: on each side that isn't a way through, each run of its profile that goes straight up or straight down and is of one tag.
-fn facets_of(scene: &Scene, k: usize) -> List<Facet> {
+mod fn facets_of(scene: &Scene, k: usize) -> List<Facet> {
     let mut out: List<Facet> = List::empty()
     let s = scene.structures.get(k) else return out
     let path = &s.outline
@@ -201,6 +231,33 @@ fn facets_of(scene: &Scene, k: usize) -> List<Facet> {
             let (from, to) = scene.span(k, e, p.x)
             out.push(Facet { tag, structure: k, side: e, start: path[e], dir, outward, out: outward * sign, sign, from, to, x: p.x, y0: p.y.min(end.y), y1: p.y.max(end.y), behind })
             m = last
+        }
+    }
+    out
+}
+
+/// The corners of structure `k`, from its flat faces `facets`: wherever the face that leaves a vertex of its outline has one of the same tag and plane across from the line, and a height
+/// in common, that comes to it.
+mod fn corners_of(scene: &Scene, k: usize, facets: &List<Facet>) -> List<Corner> {
+    let mut out: List<Corner> = List::empty()
+    let s = scene.structures.get(k) else return out
+    let n = s.outline.len
+    if n < 3 { return out }
+    for leaving in facets {
+        let coming_side = (leaving.side + n - 1) % n
+        for coming in facets {
+            if coming.side != coming_side || coming.tag != leaving.tag || (coming.x - leaving.x).abs() > 0.0001 { continue }
+            let (y0, y1) = (leaving.y0.max(coming.y0), leaving.y1.min(coming.y1))
+            if y1 - y0 < 0.1 { continue }
+            let at = nth(&offset(&s.outline, leaving.x), leaving.side, vec2(0.0, 0.0))
+            // The turn from one side to the next, which way, and so whether it is a corner of the stone: the outline turning the positive way is one for a face the profile goes up
+            // (the stone inside the outline), and the other way for a face it goes down.
+            let cross = coming.dir.x * leaving.dir.y - coming.dir.y * leaving.dir.x
+            let angle = cross.abs().atan2(coming.dir.dot(leaving.dir))
+            let convex = (cross > 0.0) == (leaving.sign > 0.0)
+            let middle = (y0 + y1) * 0.5
+            let free = !scene.occupied(at + (leaving.out + coming.out).normalized * CLEAR, middle)
+            out.push(Corner { tag: Share::share(&leaving.tag), structure: k, index: leaving.side, at, x: leaving.x, coming: coming.dir, leaving: leaving.dir, out_coming: coming.out, out_leaving: leaving.out, y0, y1, angle, convex, behind: leaving.behind.min(coming.behind), free })
         }
     }
     out

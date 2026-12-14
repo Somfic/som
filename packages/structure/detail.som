@@ -1,9 +1,11 @@
 // What is done to the flat faces of structures: details, the places they go, and the predicates that say which.
 
-/// What is done to a flat face of a structure: `apply` is called for each (`Scene::build`), once, before any structure is swept, and cuts into it (`scene.cuts`) or builds on
-/// it (`scene.built`), as a program's own details do, or as `Opening` does.
+/// What is done to the flat faces and the corners of structures. `apply` is called for each flat face (`Scene::build`), once, before any structure is swept, and cuts into it
+/// (`scene.cuts`) or builds on it (`scene.built`), as a program's own details do, or as `Opening` does; `corner` for each corner where two faces meet, as `CornerStones` has it. A
+/// detail writes the ones it does something at, and the other does nothing.
 pub trait Detail {
-    pub fn apply(&self, face: &Facet, scene: &mut Scene);
+    pub fn apply(&self, face: &Facet, scene: &mut Scene) {}
+    pub fn corner(&self, corner: &Corner, scene: &mut Scene) {}
 }
 
 /// Where along a face a detail goes: columns `spacing` apart along it (a whole number of them, equally, at least `margin` from each end of the face, or one in the middle if
@@ -49,7 +51,7 @@ pub struct Spot {
 }
 
 /// How far in front of a face, and past the far side of a hole through it, a place must be free of the scene's solids to be.
-@const CLEAR: f32 = 0.4;
+mod @const CLEAR: f32 = 0.4;
 /// How far each way along a face from a place the free places are looked at, over a hole's width.
 @const BROAD: f32 = 0.7;
 /// How near another hole a place is not clear of it.
@@ -194,6 +196,49 @@ impl Detail for Opening {
     }
 }
 
+
+/// Stones up the corners that `when` says yes to, long and short in turn: each course a stone, laid first (the corner true, so they are cut square whatever `Built::wear` is), long along
+/// one face and showing its end, as wide as `set`, on the other, the other way round on the next course. Each is its own length, between `long.x` and `long.y` (the stone's
+/// width along the face), and its own width on the other face between `set.x` and `set.y`; `proud` out of both faces. Each has a bed of mortar (of the tag `mortar_tag`), a `joint` round
+/// it, out of the faces `mortar_proud`, which is less than `proud`: it shows as the joint. For a corner of the stone, that turns a quarter, as a tower's is.
+pub struct CornerStones {
+    pub tag: string,
+    pub mortar_tag: string,
+    pub when: fn(&Corner) -> bool,
+    pub course: f32,
+    pub joint: f32,
+    pub proud: f32,
+    pub mortar_proud: f32,
+    pub long: Vec2,
+    pub set: Vec2,
+}
+
+impl Detail for CornerStones {
+    fn corner(&self, corner: &Corner, scene: &mut Scene) {
+        if !(.when)(corner) || !corner.convex { return }
+        let built = &mut scene.built
+        let courses = ((corner.y1 - corner.y0) / .course).floor().max(0.0) as i32
+        if courses == 0 { return }
+        let course = (corner.y1 - corner.y0) / courses as f32
+        let here = corner.at
+        let (leaving, coming) = (vec3(corner.leaving.x, 0.0, corner.leaving.y), vec3(corner.coming.x, 0.0, corner.coming.y))
+        let (out_leaving, out_coming) = (vec3(corner.out_leaving.x, 0.0, corner.out_leaving.y), vec3(corner.out_coming.x, 0.0, corner.out_coming.y))
+        for k in 0..courses {
+            let y = corner.y0 + k as f32 * course
+            let size_y = course - .joint
+            // Each stone its own length, long along the face it is long on, and its own width on the other, where it ends.
+            let place = vec3(here.x * 1.3 + k as f32, y, here.y * 1.7)
+            let long = .long.x + (.long.y - .long.x) * scatter(place, 61.0)
+            let set = .set.x + (.set.y - .set.x) * scatter(place, 62.0)
+            let (bed_y, bed_high) = (y - .joint * 0.5, size_y + .joint)
+            let (along, out, towards) = if k % 2 == 0 { (leaving, out_leaving, -leaving) } else { (-coming, out_coming, coming) }
+            let origin = vec3(here.x, 0.0, here.y) + towards * .proud - out * set
+            built.square_block(&.tag, vec3(origin.x, y, origin.z), along, out, vec3(long + .proud, size_y, set + .proud))
+            let bed = vec3(here.x, 0.0, here.y) + towards * .mortar_proud - out * (set + .joint)
+            built.square_block(&.mortar_tag, vec3(bed.x, bed_y, bed.z), along, out, vec3(long + .joint + .mortar_proud, bed_high, set + .joint + .mortar_proud))
+        }
+    }
+}
 
 /// The weathering of the faces `when` says yes to: they are shaded in cells `resolution` wide and high, each corner of a cell the colour `shade` says it is (it is multiplied by the
 /// material's, so it darkens, stains and tints), by what is told of the place (`Shade`): where it is, how high, and how far below a hole or the top of its face.

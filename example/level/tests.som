@@ -57,7 +57,7 @@ fn small_castle() -> Plan {
 fn a_castle_is_built_with_its_faces_looking_out_of_the_stone() {
     let built = small_castle().build(palette())
     assert(count(&built, STONE) > 200, "walls, towers and stairs")
-    assert(count(&built, DRESSED) > 500, "merlons, quoins, gate stones and trims")
+    assert(count(&built, DRESSED) > 500, "merlons, gate stones and trims")
     assert(count(&built, GROUND) > 2, "the courtyard and the gate's floor")
     assert(wound_as_they_face(&built, STONE), "the stone")
     assert(wound_as_they_face(&built, DRESSED), "the dressed stone")
@@ -228,6 +228,7 @@ fn a_worn_castle_has_its_blocks_each_its_own_and_no_more_triangles() {
 fn the_mortar_under_the_corner_stones_is_never_further_out_than_they_are() {
     let mut plan = Plan::new()
     plan.towers.push(Tower::square(vec2(0.0, 0.0), 3.0, 12.0, TowerStyle::corner()))
+    plan.details.push(corner_stones())
     // A palette with the mortar in a part of its own.
     let mut only = structure::Palette::new()
     only.add(string::from("mortar"), structure::Pictures::files("none", 1.0, 0.0, 0.0), (s) => s.tag == "mortar")
@@ -240,4 +241,22 @@ fn the_mortar_under_the_corner_stones_is_never_further_out_than_they_are() {
         farthest = farthest.max(a.x.abs().max(a.z.abs())).max(b.x.abs().max(b.z.abs())).max(c.x.abs().max(c.z.abs()))
     }
     assert(farthest > 3.0 && farthest <= 3.03 + 0.0001, "the mortar is out of the faces by its own proud, and no more")
+}
+
+@test
+fn the_levels_corner_stones_go_up_a_square_tower_and_not_a_round_one() {
+    let mut square_tower = Plan::new()
+    square_tower.towers.push(Tower::square(vec2(0.0, 0.0), 3.0, 12.0, TowerStyle::corner()))
+    let plain = square_tower.build(palette())
+    square_tower.details.push(corner_stones())
+    let with_stones = square_tower.build(palette())
+    // A stone and a bed of mortar, a course each: four corners of 15 courses or so, ten triangles each. Mortar goes to the dressed part of the test palette too.
+    assert(count(&with_stones, DRESSED) > count(&plain, DRESSED) + 4 * 10 * 10, "stones up the four corners")
+    assert(wound_as_they_face(&with_stones, DRESSED), "the dressed stone")
+    let mut round_tower = Plan::new()
+    round_tower.towers.push(Tower::round(vec2(0.0, 0.0), 3.0, 20, 12.0, TowerStyle::corner()))
+    let bare = round_tower.build(palette())
+    round_tower.details.push(corner_stones())
+    let still_bare = round_tower.build(palette())
+    assert(count(&still_bare, DRESSED) == count(&bare, DRESSED), "none on a round one: its corners turn too little")
 }

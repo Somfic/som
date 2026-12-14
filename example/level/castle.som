@@ -8,7 +8,7 @@
 //! program's, in the palette it builds with, by a predicate over the tag.
 //!
 //! The faces are big and flat, for a stone material looked into by parallax occlusion mapping (`SOM_materials_height`); where an edge is seen against the sky or catches the light it
-//! is real stone instead: merlons fitted to each run of parapet, corner stones (quoins) long and short in turn up a tower's corners, and stones round a gate. Everything is to be
+//! is real stone instead: merlons fitted to each run of parapet, and stones round a gate. Corner stones (`structure::CornerStones`) are the program's, as the other details are. Everything is to be
 //! walked on: stairs of solid stone up to the wall-walk, the walk, the towers' tops, and the courtyard's cobbles. What else is on the walls (arrow loops, putlog holes, ...) is the
 //! program's `details` (`structure::Detail`) on the plan.
 //!
@@ -42,8 +42,6 @@ use structure
 /// How high a course of the stones set proud is, and the joint between two.
 @const COURSE: f32 = 0.4
 @const JOINT: f32 = 0.025
-/// How far a bed of mortar is out of the face: less than the stones on it.
-@const MORTAR_PROUD: f32 = 0.03
 
 /// The `i`th of `list`, or `otherwise` if it hasn't one: for lists whose lengths agree, which the prover can't see.
 mod fn nth<T: Copy>(list: &List<T>, i: usize, otherwise: T) -> T {
@@ -130,13 +128,11 @@ pub struct TowerStyle {
     pub merlon: f32,
     pub embrasure: f32,
     pub merlon_height: f32,
-    /// Whether its corners have quoins, long and short in turn (for a square tower).
-    pub quoins: bool,
 }
 
 impl TowerStyle {
-    /// A tower at a corner of the curtain: a batter, a parapet carried 40 centimetres out, quoins up its corners.
-    pub fn corner() -> TowerStyle = TowerStyle { foot: 0.7, foot_height: 2.2, corbel: 0.4, corbel_drop: 1.8, parapet: 1.2, parapet_thickness: 0.55, merlon: 0.9, embrasure: 0.7, merlon_height: 0.9, quoins: true };
+    /// A tower at a corner of the curtain: a batter, a parapet carried 40 centimetres out.
+    pub fn corner() -> TowerStyle = TowerStyle { foot: 0.7, foot_height: 2.2, corbel: 0.4, corbel_drop: 1.8, parapet: 1.2, parapet_thickness: 0.55, merlon: 0.9, embrasure: 0.7, merlon_height: 0.9 };
 
     /// The tower's profile, out of its outline and up, to the top `top` metres up: up the outside, out on the corbels, up the parapet, over it and down to the roof.
     pub fn profile(&self, top: f32) -> structure::Profile {
@@ -209,16 +205,14 @@ impl Tower {
         Tower { outline: positive(&points), top, style, gates: List::empty() }
     }
 
-    /// A round tower: `sides` sides round `centre`, `radius` to its corners. No quoins: its corners are too shallow for them.
+    /// A round tower: `sides` sides round `centre`, `radius` to its corners.
     pub fn round(centre: Vec2, radius: f32, sides: usize, top: f32, style: TowerStyle) -> Tower {
         let mut points: List<Vec2> = List::empty()
         for k in 0..sides {
             let angle = 6.2831855 * k as f32 / sides as f32
             points.push(centre + vec2(angle.cos(), angle.sin()) * radius)
         }
-        let mut made = style
-        made.quoins = false
-        Tower { outline: positive(&points), top, style: made, gates: List::empty() }
+        Tower { outline: positive(&points), top, style, gates: List::empty() }
     }
 
     /// A gatehouse: a square tower `width` along the wall and `depth` through it, round `centre`, its front the way `out` (unit) is, with a passage through it from its back to its front,
@@ -239,7 +233,7 @@ pub struct Plan {
     pub walls: List<Wall>,
     pub towers: List<Tower>,
     pub details: List<any structure::Detail>,
-    /// How worn the blocks it is built of are (`structure::Wear::square()` is cut square): the merlons, the quoins and the gate stones, each its own (`structure::Built::wear`).
+    /// How worn the blocks it is built of are (`structure::Wear::square()` is cut square): the merlons and the gate stones, each its own (`structure::Built::wear`).
     pub wear: structure::Wear,
     /// How the blocks and frames are shaded, by where each corner is (`structure::Built::shade`): what weathers the walls.
     pub shade: fn(&structure::Shade) -> Vec4,
@@ -627,7 +621,7 @@ fn passage(built: &mut structure::Built, outline: &List<Vec2>, gates: &List<Gate
 }
 
 /// What a tower has that a profile swept doesn't: the sides of its gates, if it is a gatehouse the passage between them, its roof, walked on, inside the parapet, the merlons on the
-/// parapet, and quoins up its corners. `k`th of the scene's structures, swept (`scene.rings`).
+/// parapet. `k`th of the scene's structures, swept (`scene.rings`).
 fn build_tower(scene: &mut structure::Scene, tower: &Tower, k: usize) {
     let style = tower.style
     let mut path: List<Vec2> = List::empty()
@@ -647,45 +641,5 @@ fn build_tower(scene: &mut structure::Scene, tower: &Tower, k: usize) {
     fill(built, &"roof", &offset(&tower.outline, style.corbel - style.parapet_thickness), tower.top)
     let face = offset(&tower.outline, style.corbel)
     merlons(built, &face, tower.top + style.parapet, style.parapet_thickness, style.merlon, style.embrasure, style.merlon_height, style.parapet_thickness)
-    if style.quoins { quoins(built, &tower.outline, style.foot_height + 0.28, tower.top - style.corbel_drop) }
 }
 
-/// Quoins up each corner of `path` (going the positive way round, its corners square), from `from` to `to` high: a stone a course high at each, long along one side and short
-/// along the other, the other way round on the next course, each a little proud of both faces. They are the first stones laid, the corner true, so they are cut square whatever the wear
-/// of the rest; and each stone has a bed of mortar under it, a joint round it and not so proud as it is, so that mortar shows only as the joint round each stone.
-fn quoins(built: &mut structure::Built, path: &List<Vec2>, from: f32, to: f32) {
-    let n = path.len
-    let courses = ((to - from) / COURSE).floor().max(0.0) as i32
-    if courses == 0 { return }
-    let course = (to - from) / courses as f32
-    for i in 0..n {
-        let before = path[(i + n - 1) % n]
-        let here = path[i]
-        let after = path[(i + 1) % n]
-        // The side that leaves the corner, and the one that comes to it, and the way out of each.
-        let leaving = (after - here).normalized
-        let coming = (here - before).normalized
-        let out_leaving = outward(here, after)
-        let out_coming = outward(before, here)
-        for k in 0..courses {
-            let y = from + k as f32 * course
-            let size_y = course - JOINT
-            // Each stone its own length, long along the face it is long on, and its own width on the other, where it ends.
-            let place = vec3(here.x * 1.3 + k as f32, y, here.y * 1.7)
-            let long = 0.68 + 0.27 * scatter(place, 61.0)
-            let set = 0.34 + 0.16 * scatter(place, 62.0)
-            // The stone's bed of mortar: a joint round it, so it shows as the joint, less out than the stone and as deep in.
-            let bed_y = y - JOINT * 0.5
-            let bed_high = size_y + JOINT
-            if k % 2 == 0 {
-                let origin = here - leaving * PROUD - out_leaving * set
-                built.square_block(&"quoin", lift(origin, y), vec3(leaving.x, 0.0, leaving.y), vec3(out_leaving.x, 0.0, out_leaving.y), vec3(long + PROUD, size_y, set + PROUD))
-                built.square_block(&"mortar", lift(here - leaving * MORTAR_PROUD - out_leaving * (set + JOINT), bed_y), vec3(leaving.x, 0.0, leaving.y), vec3(out_leaving.x, 0.0, out_leaving.y), vec3(long + JOINT + MORTAR_PROUD, bed_high, set + JOINT + MORTAR_PROUD))
-            } else {
-                let origin = here + coming * PROUD - out_coming * set
-                built.square_block(&"quoin", lift(origin, y), vec3(-coming.x, 0.0, -coming.y), vec3(out_coming.x, 0.0, out_coming.y), vec3(long + PROUD, size_y, set + PROUD))
-                built.square_block(&"mortar", lift(here + coming * MORTAR_PROUD - out_coming * (set + JOINT), bed_y), vec3(-coming.x, 0.0, -coming.y), vec3(out_coming.x, 0.0, out_coming.y), vec3(long + JOINT + MORTAR_PROUD, bed_high, set + JOINT + MORTAR_PROUD))
-            }
-        }
-    }
-}
