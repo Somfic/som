@@ -1,11 +1,12 @@
 // What is done to the flat faces of structures: details, the places they go, and the predicates that say which.
 
 /// What is done to the flat faces and the corners of structures. `apply` is called for each flat face (`Scene::build`), once, before any structure is swept, and cuts into it
-/// (`scene.cuts`) or builds on it (`scene.built`), as a program's own details do, or as `Opening` does; `corner` for each corner where two faces meet, as `CornerStones` has it. A
-/// detail writes the ones it does something at, and the other does nothing.
+/// (`scene.cuts`) or builds on it (`scene.built`), as a program's own details do, or as `Opening` does; `corner` for each corner where two faces meet, as `CornerStones` has it; `gap` for each way
+/// through a structure (a `Gap`), as `GateStones` and `ArchStones` have it. A detail writes the ones it does something at, and the others do nothing.
 pub trait Detail {
     pub fn apply(&self, face: &Facet, scene: &mut Scene) {}
     pub fn corner(&self, corner: &Corner, scene: &mut Scene) {}
+    pub fn gap(&self, gap: &Gap, scene: &mut Scene) {}
 }
 
 /// Where along a face a detail goes: columns `spacing` apart along it (a whole number of them, equally, at least `margin` from each end of the face, or one in the middle if

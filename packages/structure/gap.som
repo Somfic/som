@@ -1,0 +1,68 @@
+// Gaps: the ways through a structure, as sites a detail can be made on.
+
+/// A way through a structure that a `Detail` can be made on: a side of its outline that is open from the ground (`Structure::open`), a gate. It goes from where it opens in the face on the
+/// outside, `from`, to where it leaves it on the other side, `to` (the same place, for a way into a solid, as a gatehouse's front is: the way through it is between two of these).
+pub struct Gap {
+    pub structure: usize,
+    pub side: usize,
+    /// The tag of the faces it is cut in.
+    pub tag: string,
+    /// The middle of the way, on the ground, in the face it goes in at and the one it comes out at; the direction of the way from one to the other (of length 1), and the direction across
+    /// it, along the side.
+    pub from: Vec2,
+    pub to: Vec2,
+    pub dir: Vec2,
+    pub across: Vec2,
+    /// How wide it is, how high (to the top of its arch, if it has one), how high the straight of its sides goes (the spring of the arch, or the height again) and how far its arch rises.
+    pub width: f32,
+    pub height: f32,
+    pub spring: f32,
+    pub rise: f32,
+    /// How far it goes through (0 for one that is into a solid), and whether nothing of the scene is solid a little way out of each end of it.
+    pub depth: f32,
+    pub free_from: bool,
+    pub free_to: bool,
+}
+
+impl Gap {
+    /// Whether it goes through something that has a far side, as a wall's gate does.
+    pub prop through: bool = self.depth > 0.01;
+
+    /// Whether its top is an arch.
+    pub prop arched: bool = self.rise > 0.0;
+}
+
+/// The gaps of structure `k`: each side of its outline that is open from the ground.
+mod fn gaps_of(scene: &Scene, k: usize) -> List<Gap> {
+    let mut out: List<Gap> = List::empty()
+    let s = scene.structures.get(k) else return out
+    let n = s.outline.len
+    if n < 3 { return out }
+    for e in 0..n {
+        let height = nth(&s.open, e, 0.0)
+        if height <= 0.0 { continue }
+        let a = nth(&s.outline, e, vec2(0.0, 0.0))
+        let b = nth(&s.outline, (e + 1) % n, a)
+        let centre = (a + b) * 0.5
+        let across = (b - a).normalized
+        let out_of = outward(a, b)
+        // Where the profile crosses half way up the way: the outermost is the face it goes in at, the innermost the one it comes out at (the same one, if there is only one).
+        let crossings = s.profile.crossings(height * 0.5)
+        if crossings.len == 0 { continue }
+        let outer = nth(&crossings, crossings.len - 1, 0.0)
+        let inner = nth(&crossings, 0, outer)
+        let rise = nth(&s.rise, e, 0.0)
+        let mut tag = string::from("")
+        for m in 1..s.profile.points.len {
+            let (p, q) = (nth(&s.profile.points, m - 1, vec2(0.0, 0.0)), nth(&s.profile.points, m, vec2(0.0, 0.0)))
+            if (p.y - height * 0.5) * (q.y - height * 0.5) < 0.0 {
+                let x = p.x + (q.x - p.x) * (height * 0.5 - p.y) / (q.y - p.y)
+                if (x - outer).abs() < 0.0001 { tag = tag_at(&s.profile.tags, m - 1) }
+            }
+        }
+        let (from, to) = (centre + out_of * outer, centre + out_of * inner)
+        let middle = height * 0.5
+        out.push(Gap { structure: k, side: e, tag, from, to, dir: -out_of, across, width: (b - a).length, height, spring: if rise > 0.0 { height - rise } else { height }, rise, depth: outer - inner, free_from: !scene.occupied(from + out_of * 0.6, middle), free_to: !scene.occupied(to - out_of * 0.6, middle) })
+    }
+    out
+}

@@ -734,3 +734,74 @@ fn the_points_of_an_arch_go_from_one_spring_up_to_the_apex_and_down_to_the_other
     let top = nth(&round, 6, vec2(0.0, 0.0))
     assert((top.y - 4.6).abs() < 0.001, "a round arch's apex is spring plus half its width")
 }
+
+/// A wall round a square 3.6 across at its line (outside face 1 out, inside 1 in), the side `0` of it open to `height` with an arch rising `rise` (0 for a flat top).
+fn gated_wall(height: f32, rise: f32) -> Scene {
+    let mut scene = Scene::new(two_materials())
+    let mut wall = Structure::new(string::from("gated"), square(1.8), box_profile().with_level(height))
+    wall.open.insert(0, height)
+    wall.open.remove(1)
+    wall.rise.insert(0, rise)
+    wall.rise.remove(1)
+    scene.structures.push(wall)
+    scene
+}
+
+@test
+fn an_open_side_is_a_gap_with_where_it_goes_in_and_comes_out_and_how_high_its_arch_springs() {
+    let scene = gated_wall(4.6, 2.2)
+    let gaps = gaps_of(&scene, 0)
+    assert(gaps.len == 1, "one open side, one gap")
+    let gap = gaps.get(0) else return
+    assert(gap.tag == "outside", "cut in the outside's faces")
+    assert((gap.width - 3.6).abs() < 0.0001, "as wide as its side")
+    assert((gap.depth - 2.0).abs() < 0.0001, "through the wall's thickness")
+    assert(gap.through && gap.arched, "through, and with an arch")
+    assert((gap.spring - 2.4).abs() < 0.0001 && (gap.height - 4.6).abs() < 0.0001, "springing at 2.4, to 4.6")
+    assert((gap.dir.dot(gap.across)).abs() < 0.0001, "the way through and across it at right angles")
+    assert(gap.free_from && gap.free_to, "nothing in front of it")
+    let flats = gaps_of(&gated_wall(4.6, 0.0), 0)
+    let flat = flats.get(0) else return
+    assert(!flat.arched && (flat.spring - 4.6).abs() < 0.0001, "a flat top springs at its height")
+}
+
+fn stones() -> GateStones {
+    GateStones { tag: string::from("gate"), when: (g) => g.through, start: 0.5, course: 0.4, joint: 0.025, proud: 0.05, set: 0.4, long: vec2(0.4, 0.7), lintel: true }
+}
+
+fn ring() -> ArchStones {
+    ArchStones { tag: string::from("gate"), when: (g) => g.free_from, thickness: 0.4, proud: 0.06, set: 0.2, count: 4, inside: true }
+}
+
+/// The triangles of the rest of a gated wall with `detail` made on its gap.
+fn gated_with(height: f32, rise: f32, detail: any Detail) -> usize {
+    let mut scene = gated_wall(height, rise)
+    let mut details: List<any Detail> = List::empty()
+    details.push(detail)
+    scene.build(&details)
+    triangles_in(&scene, 1)
+}
+
+/// The triangles of the rest of a gated wall with nothing made on its gap.
+fn bare_gated(height: f32, rise: f32) -> usize {
+    let mut scene = gated_wall(height, rise)
+    let nothing: List<any Detail> = List::empty()
+    scene.build(&nothing)
+    triangles_in(&scene, 1)
+}
+
+@test
+fn gate_stones_go_up_both_sides_of_a_gap_and_over_it_if_it_has_a_flat_top() {
+    // Eight courses from 0.5 to 4.0, a stone each side, 16, and ten over it: 26 blocks of five faces, two triangles each.
+    assert(gated_with(4.0, 0.0, stones()) >= bare_gated(4.0, 0.0) + 26 * 10, "stones up each side and over it")
+    // An arched gap's straight sides end at its spring, so fewer courses, and nothing over it.
+    let arched = gated_with(4.6, 2.2, stones())
+    assert(arched >= bare_gated(4.6, 2.2) + 2 * 4 * 10 && arched < bare_gated(4.6, 2.2) + 26 * 10, "four courses a side, and no row over it")
+}
+
+@test
+fn a_ring_of_stones_goes_round_an_arch_at_each_face_and_not_round_a_flat_top() {
+    // Eight wedges to a face, each of five faces of two triangles, at both faces: 160.
+    assert(gated_with(4.6, 2.2, ring()) >= bare_gated(4.6, 2.2) + 160, "wedges round the arch at each face")
+    assert(gated_with(4.6, 0.0, ring()) == bare_gated(4.6, 0.0), "none round a flat top")
+}
