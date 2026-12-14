@@ -12,31 +12,35 @@ fn roofed_tower(centre: Vec2, radius: f32, sides: usize, top: f32, rise: f32, st
 
 /// The castle behind the start, its gate towards the lanes, 14 metres back from where the player starts: two wards, one in the other.
 ///
-/// The outer ward is a curtain wall round a courtyard of seven sides, not square (the middle of the wall is its line): a gate in its front towards the lanes with a gatehouse before it,
-/// square towers at the two front corners, a round one at each of the others and at the back a big one, two small ones on the wall between it and the back corners, a flight of stairs up
-/// to the walk on each long side, and timber hoarding on the walk. The inner ward is behind it, a smaller one with a higher wall, of five sides, with a gate towards the outer one that has
+/// The outer ward is a curtain wall round a courtyard that is not square (the middle of the wall is its line): a front towards the lanes with a gate in it and a gatehouse before it,
+/// square towers at the two front corners, two sides that go out at an angle, and behind them a half circle of wall, a curve (`structure::arc`) with a round tower where it starts and where it
+/// ends, a big one at the middle and a small one each side of that; a flight of stairs up to the walk on each of the straight sides, and timber hoarding along the walk, curve and all. The inner ward is behind it, a smaller one with a higher wall, of five sides, with a gate towards the outer one that has
 /// a gatehouse of its own, and in it a keep with a round turret at each corner.
 mod fn castle() -> Plan {
     let mut plan = Plan::new()
     // The outer ward, front first, going round.
     let mut outer: List<Vec2> = List::empty()
-    for corner in [vec2(-23.0, -16.0), vec2(-23.0, 16.0), vec2(-44.0, 26.0), vec2(-72.0, 20.0), vec2(-80.0, 0.0), vec2(-72.0, -20.0), vec2(-44.0, -26.0)] { outer.push(corner) }
+    for corner in [vec2(-23.0, -16.0), vec2(-23.0, 16.0)] { outer.push(corner) }
+    // Behind the front, a curve: half a circle of 30 metres round (-48, 0), from the north end of the way the front goes to the south.
+    let back = structure::arc(vec2(-48.0, 0.0), 30.0, 1.5707964, 4.712389, structure::ARC_TURN)
+    for corner in &back { outer.push(corner) }
     // The parapet carried out half a metre on corbels (`machicolations`).
     let mut style_of_the_wall = WallStyle::curtain()
     style_of_the_wall.machicolation = 0.5
     let mut curtain = Wall::around(outer, style_of_the_wall)
     curtain.arched_gate(vec2(-23.0, 0.0), 3.6, 4.6, 2.2)
-    curtain.stairs(vec2(-49.0, 24.9), vec2(-1.0, 0.0), 1.6)
-    curtain.stairs(vec2(-49.0, -24.9), vec2(-1.0, 0.0), 1.6)
+    curtain.stairs(vec2(-28.2, 19.1), vec2(-1.0, 0.5), 1.6)
+    curtain.stairs(vec2(-28.2, -19.1), vec2(-1.0, -0.5), 1.6)
     plan.walls.push(curtain)
     let style = TowerStyle::corner()
     plan.towers.push(Tower::square(vec2(-23.0, -16.0), 3.5, 13.0, style))
     plan.towers.push(Tower::square(vec2(-23.0, 16.0), 3.5, 13.0, style))
     // The round ones have roofs of slate, cones.
-    for side in [-26.0, 26.0] { plan.towers.push(roofed_tower(vec2(-44.0, side), 3.8, 20, 15.5, 7.5, style)) }
-    for side in [-20.0, 20.0] { plan.towers.push(roofed_tower(vec2(-72.0, side), 3.8, 20, 15.5, 7.5, style)) }
-    plan.towers.push(roofed_tower(vec2(-80.0, 0.0), 5.2, 24, 18.0, 10.0, style))
-    for side in [-10.0, 10.0] { plan.towers.push(roofed_tower(vec2(-76.0, side), 2.6, 12, 13.5, 5.0, style)) }
+    // On the curve: round towers where it starts and ends, a big one at the middle, and a small one each side of it.
+    let at = (k: usize) => nth(&back, k, vec2(0.0, 0.0))
+    for k in [0, 18] { plan.towers.push(roofed_tower(at(k), 3.8, 20, 15.5, 7.5, style)) }
+    plan.towers.push(roofed_tower(at(9), 5.2, 24, 18.0, 10.0, style))
+    for k in [6, 12] { plan.towers.push(roofed_tower(at(k), 2.6, 12, 13.5, 5.0, style)) }
     // The gatehouse in front of the gate: 9 metres across and 5 deep from the wall's face, with a passage through it that the gate in the wall goes on from.
     plan.towers.push(Tower::gatehouse(vec2(-23.0 + 1.25 + 2.5, 0.0), vec2(1.0, 0.0), 9.0, 5.0, 12.0, 3.6, 4.6, 2.2, style))
     // The inner ward, five sides, its wall a little higher.

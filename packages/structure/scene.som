@@ -64,6 +64,11 @@ pub struct Facet {
     pub x: f32,
     pub y0: f32,
     pub y1: f32,
+    /// The run of sides it is part of (see `RUN_TURN`): the first side of the run, how far along the run (the faces of its sides one after the other, each from where its neighbour ends) this
+    /// face starts, and how long the run is. A face that is not part of a longer one is a run of its own: `before` 0 and `total` its length.
+    pub run: usize,
+    pub before: f32,
+    pub total: f32,
     /// How far into the stone it is to air again: the distance to the face on the other side (a wall's thickness), or a very great one if there is none (a tower's).
     pub behind: f32,
 }
@@ -251,11 +256,98 @@ mod fn facets_of(scene: &Scene, k: usize) -> List<Facet> {
                 if d > 0.0001 && d < behind { behind = d }
             }
             let (from, to) = scene.span(k, e, p.x)
-            out.push(Facet { tag, structure: k, side: e, start: path[e], dir, outward, out: outward * sign, sign, from, to, x: p.x, y0: p.y.min(end.y), y1: p.y.max(end.y), behind })
+            out.push(Facet { tag, structure: k, side: e, start: path[e], dir, outward, out: outward * sign, sign, from, to, x: p.x, y0: p.y.min(end.y), y1: p.y.max(end.y), run: e, before: 0.0, total: to - from, behind })
             m = last
         }
     }
+    link_runs(&mut out, n)
     out
+}
+
+/// How far the outline turns at a corner for the faces of the two sides not to be a run: sides that turn less than this from one to the next (0.2 radians, 11 degrees) are one run,
+/// which is how a curve is made, of sides that are each a little way along it (`arc`). A tower of twenty sides is not one: it turns 0.31 at each.
+pub @const RUN_TURN: f32 = 0.2;
+
+/// Whether the face `b` carries on from the face `a`: it is of the next side, of the same stretch of the profile (tag, plane, heights, way), and the outline turns less than `RUN_TURN` from one to the
+/// other. `n` is how many sides the outline has.
+mod fn carries_on(a: &Facet, b: &Facet, n: usize) -> bool {
+    if n == 0 { return false }
+    if b.side != (a.side + 1) % n || a.tag != b.tag || a.sign != b.sign { return false }
+    if (a.x - b.x).abs() > 0.0001 || (a.y0 - b.y0).abs() > 0.0001 || (a.y1 - b.y1).abs() > 0.0001 { return false }
+    let cross = a.dir.x * b.dir.y - a.dir.y * b.dir.x
+    cross.abs().atan2(a.dir.dot(b.dir)) < RUN_TURN
+}
+
+/// `list[i]` is `value`, if it has an `i`th.
+fn put(list: &mut List<usize>, i: usize, value: usize) {
+    if i < list.len { list[i] = value }
+}
+
+/// Says of each of `facets` which run it is of: the first side of the run, where along the run its face starts and how long the run is. A run that goes the whole way round starts at its lowest side.
+fn link_runs(facets: &mut List<Facet>, n: usize) {
+    let count = facets.len
+    let mut before_it: List<usize> = List::with_capacity(count)
+    let mut after_it: List<usize> = List::with_capacity(count)
+    for i in 0..count {
+        before_it.push(count)
+        after_it.push(count)
+    }
+    for i in 0..count {
+        for j in 0..count {
+            let (a, b) = (facets.get(j) else continue, facets.get(i) else continue)
+            if i != j && carries_on(a, b, n) {
+                put(&mut before_it, i, j)
+                put(&mut after_it, j, i)
+            }
+        }
+    }
+    let side_of = (list: &List<Facet>, i: usize) => { let f = list.get(i) else return 0; f.side };
+    let length_of = (list: &List<Facet>, i: usize) => { let f = list.get(i) else return 0.0; f.length };
+    // A run that goes all the way round has no start: it is cut at its lowest side.
+    for i in 0..count {
+        // Going back from it comes round to it again, if it is in one.
+        let mut at = nth(&before_it, i, count)
+        let mut steps = 0
+        while at != count && at != i && steps <= count {
+            at = nth(&before_it, at, count)
+            steps += 1
+        }
+        if at != i { continue }
+        let mut lowest = i
+        let mut cur = nth(&after_it, i, count)
+        let mut guard = 0
+        while cur != i && cur != count && guard <= count {
+            if side_of(facets, cur) < side_of(facets, lowest) { lowest = cur }
+            cur = nth(&after_it, cur, count)
+            guard += 1
+        }
+        let behind = nth(&before_it, lowest, count)
+        put(&mut before_it, lowest, count)
+        put(&mut after_it, behind, count)
+    }
+    for i in 0..count {
+        let mut head = i
+        let mut steps = 0
+        while nth(&before_it, head, count) != count && steps <= count {
+            head = nth(&before_it, head, count)
+            steps += 1
+        }
+        let mut walked: f32 = 0.0
+        let mut before: f32 = 0.0
+        let mut cur = head
+        let mut guard = 0
+        while cur != count && guard <= count {
+            if cur == i { before = walked }
+            walked += length_of(facets, cur)
+            cur = nth(&after_it, cur, count)
+            guard += 1
+        }
+        let side = side_of(facets, head)
+        let f = facets.get_mut(i) else continue
+        f.run = side
+        f.before = before
+        f.total = walked
+    }
 }
 
 /// The corners of structure `k`, from its flat faces `facets`: wherever the face that leaves a vertex of its outline has one of the same tag and plane across from the line, and a height

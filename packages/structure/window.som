@@ -91,7 +91,7 @@ impl Detail for Window {
             // Its end has an arch of its own, as wide as the end is and as high as the mouth's is, or higher.
             let arch_end = arch.max(end)
             let height_end = spring + arch_end
-            let s = face.from + spot.along
+            let s = spot.s
             let y0 = spot.height - height * 0.5
             // On the other side of a hole through it must be inside the face.
             if through {

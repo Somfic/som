@@ -73,7 +73,7 @@ impl Detail for Opening {
             let far = if through { face.behind } else { .depth * (0.67 + 0.66 * scatter(at, 26.0)) }
             let x_far = face.x - face.sign * far
             let x_in = face.x - face.sign * bevel
-            let s = face.from + spot.along
+            let s = spot.s
             let y = spot.height
             // Where its end is, moved off straight in by the skew; and, for a hole through, on the other side of the wall it must be inside the face.
             let (s_end, y_end) = (s + slip.x, y + slip.y)

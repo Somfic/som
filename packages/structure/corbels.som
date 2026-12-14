@@ -26,7 +26,7 @@ impl Detail for Corbels {
         let mut last_s: f32 = 0.0
         for spot in &all {
             if !(.when)(spot) { continue }
-            let s = face.from + spot.along
+            let s = spot.s
             let y = spot.height
             let (hw, hh) = (.width * 0.5, .height * 0.5)
             let at = (x: f32, up_y: f32, z: f32) => face.at(s + x, up_y, face.x) + out * z

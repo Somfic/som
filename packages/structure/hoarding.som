@@ -1,9 +1,11 @@
 // Hoarding: a gallery of timber built out over the top of a wall.
 
-/// A gallery of timber on each face that `when` says yes to (its predicate is asked once, of a place in the middle of the face): the whole of it but `margin` from each end, built out
-/// `project` from the face from `floor` over the bottom of it. A floor of boards on joists that are braced back to the face by struts that go `brace` back into it (across) and down it (up); posts a bay (`bay`) apart,
-/// and between them upright planks, `height` high, with an opening in each bay (`shutter` of it, from `sill` up to `lintel`) that none is in; a roof of boards on rafters, that slopes
-/// down from `back` high at the face; and the ends closed. Each plank, post and joist is its own, worn by `wear` (the chips along the grain of wood: `Wear::wood()`), of the tag `tag`.
+/// A gallery of timber on each face that `when` says yes to (its predicate is asked of the middle of the face), built out `project` from the face, from `floor` over the bottom of it. It goes
+/// along the face but for `margin` from each end of a run of sides (a curve is one run, `RUN_TURN`): a curve is built a side at a time, each piece as far along as the sides' planes meet at each
+/// distance out, so there is nothing between two. A floor of boards on joists that are braced back to the face by struts that go `brace` back into it (across) and down it (up); posts a bay
+/// (`bay`) apart, and between them upright planks, `height` high, with an opening in each bay (`shutter` of it, from `sill` up to `lintel`) that none is in; a roof of boards on rafters, that
+/// slopes down from `back` high at the face; and the ends of a run closed. Each plank, post and joist is its own, worn by `wear` (the chips along the grain of wood: `Wear::wood()`), of the
+/// tag `tag`.
 pub struct Hoarding {
     pub tag: string,
     pub when: fn(&Spot) -> bool,
@@ -24,74 +26,98 @@ pub struct Hoarding {
 
 impl Detail for Hoarding {
     fn apply(&self, face: &Facet, scene: &mut Scene) {
-        let middle = Pattern { spacing: 0.0, margin: .margin, first: face.y0 + .floor + 0.5, step: 1.0, rows: 1, stagger: false, jitter: 0.0, drift: 0.0, skip: 0.0 }
-        let all = spots(scene, face, &middle, vec2(0.1, 0.1), 0.0)
-        let spot = all.get(0) else return
-        if !(.when)(spot) { return }
-        let (from, to) = (face.from + .margin, face.to - .margin)
-        if to - from < .bay * 0.5 { return }
-        let bays = ((to - from) / .bay).round().max(1.0) as i32
-        let each = (to - from) / bays as f32
+        // Asked of the middle of this side's face.
+        let spot = spot_at(scene, face, vec2(0.1, 0.1), 0.0, face.from + face.length * 0.5, face.y0 + .floor + 0.5, 0, 0)
+        if !(.when)(&spot) { return }
+        let reach = .project
+        // A run is built a side at a time, each side's piece of it as far along as the sides' faces go at each plane out of the face, so that the planes meet and nothing is between them.
+        // The margin is left only at the run's ends.
+        let starts = face.before < 0.0001
+        let ends = face.before + face.length > face.total - 0.0001
+        // It is closed, as a run's ends are, where the next side along has none (its predicate says no, or a tower is in front of it).
+        let found = scene.structures.get(face.structure) else return
+        let n = found.outline.len
+        let mut closed_start = starts
+        let mut closed_end = ends
+        for other in &facets_of(scene, face.structure) {
+            let neighbour = spot_at(scene, other, vec2(0.1, 0.1), 0.0, other.from + other.length * 0.5, other.y0 + .floor + 0.5, 0, 0)
+            if carries_on(other, face, n) && !(.when)(&neighbour) { closed_start = true }
+            if carries_on(face, other, n) && !(.when)(&neighbour) { closed_end = true }
+        }
+        let margin = .margin
+        let (a0, b0) = scene.span(face.structure, face.side, face.x)
+        let (a1, b1) = scene.span(face.structure, face.side, face.x + face.sign * reach)
+        let lo = (z: f32) => a0 + (a1 - a0) * z / reach + if starts { margin } else { 0.0 }
+        let hi = (z: f32) => b0 + (b1 - b0) * z / reach - if ends { margin } else { 0.0 }
+        if hi(0.0) - lo(0.0) < .bay * 0.5 { return }
+        let bays = ((hi(0.0) - lo(0.0)) / .bay).round().max(1.0) as i32
         let (along, up) = (vec3(face.dir.x, 0.0, face.dir.y), vec3(0.0, 1.0, 0.0))
         let out = vec3(face.out.x, 0.0, face.out.y)
-        let reach = .project
         let base = face.y0 + .floor
-        // A place `s` along the face, `h` over the floor's underside and `z` out of the face.
-        let at = (s: f32, h: f32, z: f32) => face.at(s, base + h, face.x) + out * z
+        // A place `f` of the way along the piece (0 to 1), `h` over the floor's underside and `z` out of the face.
+        let at = (f: f32, h: f32, z: f32) => face.at(lo(z) + (hi(z) - lo(z)) * f, base + h, face.x) + out * z
         let kept = vec4(0.0, 0.0, 0.0, 0.0)
         let built = &mut scene.built
         // The floor's top is 5 centimetres over its joists.
         let deck = 0.05
         for i in 0..(bays + 1) {
-            let s = from + i as f32 * each
+            // Where two pieces meet the one before has the joist, the post and the rafter.
+            if i == 0 && !closed_start { continue }
+            let f = i as f32 / bays as f32
             // A joist across, back into the face, and a strut from the front of it back down to the face.
-            built.brush(&.tag, at(s, -0.07, reach * 0.5), &Brush::beam(at(s, -0.07, -0.3), at(s, -0.07, reach + 0.15), along, 0.14))
-            if .brace.y > 0.0 { built.brush(&.tag, at(s, -0.3, reach * 0.5), &Brush::beam(at(s, -0.12, reach - 0.1), at(s, -.brace.y, -.brace.x), along, 0.12)) }
+            built.brush(&.tag, at(f, -0.07, reach * 0.5), &Brush::beam(at(f, -0.07, -0.3), at(f, -0.07, reach + 0.15), along, 0.14))
+            if .brace.y > 0.0 { built.brush(&.tag, at(f, -0.3, reach * 0.5), &Brush::beam(at(f, -0.12, reach - 0.1), at(f, -.brace.y, -.brace.x), along, 0.12)) }
             // The post at the front, a little proud of the planks between, and the rafter from the face over its top to past it.
-            built.rough_block(&.tag, at(s - .post * 0.5, deck, reach - .post + 0.03), along, out, vec3(.post, .height, .post), .wear, kept)
-            built.brush(&.tag, at(s, .back, reach * 0.5), &Brush::beam(at(s, .back - 0.05, -0.05), at(s, .height + 0.08, reach + 0.3), along, 0.12))
+            built.rough_block(&.tag, at(f, deck, reach - .post + 0.03) - along * (.post * 0.5), along, out, vec3(.post, .height, .post), .wear, kept)
+            built.brush(&.tag, at(f, .back, reach * 0.5), &Brush::beam(at(f, .back - 0.05, -0.05), at(f, .height + 0.08, reach + 0.3), along, 0.12))
         }
         // The floor: its underside, and boards along the face on the joists, a row of them from the face to the front.
-        let (a, b, c, d) = (at(from, -0.01, 0.0), at(to, -0.01, 0.0), at(to, -0.01, reach + 0.1), at(from, -0.01, reach + 0.1))
+        let (a, b, c, d) = (at(0.0, -0.01, 0.0), at(1.0, -0.01, 0.0), at(1.0, -0.01, reach + 0.1), at(0.0, -0.01, reach + 0.1))
         built.quad(&.tag, a, b, c, d, picture(a, -up), picture(b, -up), picture(c, -up), picture(d, -up), -up)
         let rows = (reach / .plank).ceil().max(1.0) as i32
         let row = reach / rows as f32
         for i in 0..bays {
-            let start = from + i as f32 * each
-            for r in 0..rows { built.rough_block(&.tag, at(start + 0.004, 0.0, r as f32 * row), along, out, vec3(each - 0.008, deck, row - 0.008), .wear, kept) }
+            let f = i as f32 / bays as f32
+            for r in 0..rows {
+                let z = r as f32 * row
+                let long = (hi(z + row * 0.5) - lo(z + row * 0.5)) / bays as f32
+                built.rough_block(&.tag, at(f, 0.0, z) + along * 0.004, along, out, vec3(long - 0.008, deck, row - 0.008), .wear, kept)
+            }
         }
         // The planks of the front, up from the floor between the posts, with a gap in each bay where there is a shutter.
+        let each = (hi(reach) - lo(reach)) / bays as f32
         let count = (each / .plank).ceil().max(1.0) as i32
         let width = each / count as f32
         for i in 0..bays {
-            let start = from + i as f32 * each
-            let (open_from, open_to) = (start + each * (0.5 - .shutter * 0.5), start + each * (0.5 + .shutter * 0.5))
             for k in 0..count {
-                let left = start + k as f32 * width
-                let uneven = (scatter(vec3(left, base, 0.5), 31.0) - 0.5) * 0.08
-                let thin = vec3(width - 0.008, 0.0, 0.05)
-                let (x, centre) = (left + 0.004, left + width * 0.5)
-                if .shutter > 0.0 && centre > open_from && centre < open_to {
-                    built.rough_block(&.tag, at(x, deck, reach - 0.05), along, out, vec3(thin.x, .sill - deck, thin.z), .wear, kept)
-                    built.rough_block(&.tag, at(x, .lintel, reach - 0.05), along, out, vec3(thin.x, .height + uneven - .lintel + deck, thin.z), .wear, kept)
+                let f = (i as f32 + k as f32 / count as f32) / bays as f32
+                let centre = (k as f32 + 0.5) / count as f32
+                let uneven = (scatter(at(f, 0.0, reach), 31.0) - 0.5) * 0.08
+                let origin = at(f, 0.0, reach - 0.05) + along * 0.004
+                let size = vec3(width - 0.008, 0.0, 0.05)
+                if .shutter > 0.0 && centre > 0.5 - .shutter * 0.5 && centre < 0.5 + .shutter * 0.5 {
+                    built.rough_block(&.tag, origin + up * deck, along, out, vec3(size.x, .sill - deck, size.z), .wear, kept)
+                    built.rough_block(&.tag, origin + up * .lintel, along, out, vec3(size.x, .height + uneven - .lintel + deck, size.z), .wear, kept)
                 } else {
-                    built.rough_block(&.tag, at(x, deck, reach - 0.05), along, out, vec3(thin.x, .height + uneven, thin.z), .wear, kept)
+                    built.rough_block(&.tag, origin + up * deck, along, out, vec3(size.x, .height + uneven, size.z), .wear, kept)
                 }
             }
         }
-        // The roof: boards on the rafters, over and under, down the slope with the grain.
-        let slope = (at(from, .back, 0.0) - at(from, .height + 0.1, reach + 0.3)).length
-        let length = to - from + 0.3
+        // The roof: boards on the rafters, over and under, down the slope with the grain, past the ends where the run ends.
+        let slope = (at(0.0, .back, 0.0) - at(0.0, .height + 0.1, reach + 0.3)).length
+        let (before, after) = (if closed_start { 0.15 } else { 0.02 }, if closed_end { 0.15 } else { 0.02 })
+        let length = hi(reach * 0.5) - lo(reach * 0.5) + before + after
         for over in [0.07, -0.07] {
-            let (p, q) = (at(from - 0.15, .back + over, -0.05), at(to + 0.15, .back + over, -0.05))
-            let (r, t) = (at(to + 0.15, .height + 0.08 + over, reach + 0.3), at(from - 0.15, .height + 0.08 + over, reach + 0.3))
+            let (p, q) = (at(0.0, .back + over, -0.05) - along * before, at(1.0, .back + over, -0.05) + along * after)
+            let (r, t) = (at(1.0, .height + 0.08 + over, reach + 0.3) + along * after, at(0.0, .height + 0.08 + over, reach + 0.3) - along * before)
             let facing = if over > 0.0 { up } else { -up }
             built.quad(&.tag, p, q, r, t, vec2(0.0, 0.0), vec2(length, 0.0), vec2(length, slope), vec2(0.0, slope), facing)
         }
-        // The ends, closed from the face to the front, as high as the roof is where each is.
+        // The ends of the run, closed from the face to the front, as high as the roof is where each is.
         for end in 0..2 {
-            let (s, facing) = if end == 0 { (from - .post * 0.5 - 0.01, -along) } else { (to + .post * 0.5 + 0.01, along) }
-            let (p, q, r, t) = (at(s, deck, 0.0), at(s, deck, reach), at(s, .height, reach), at(s, .back - 0.05, 0.0))
+            if (end == 0 && !closed_start) || (end == 1 && !closed_end) { continue }
+            let (f, push, facing) = if end == 0 { (0.0, -(.post * 0.5 + 0.01), -along) } else { (1.0, .post * 0.5 + 0.01, along) }
+            let (p, q, r, t) = (at(f, deck, 0.0) + along * push, at(f, deck, reach) + along * push, at(f, .height, reach) + along * push, at(f, .back - 0.05, 0.0) + along * push)
             built.quad(&.tag, p, q, r, t, picture(p, facing), picture(q, facing), picture(r, facing), picture(t, facing), facing)
         }
     }

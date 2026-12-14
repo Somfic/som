@@ -1044,3 +1044,97 @@ fn a_thin_board_worn_by_hand_keeps_its_faces_the_way_they_face() {
     }
     assert(wound_as_they_face(&part), "each face looks the way it is wound")
 }
+
+/// A half disc of `radius` round the origin: an arc from the x axis round to the other side, and the straight side that closes it.
+fn half_disc(radius: f32) -> List<Vec2> = arc(vec2(0.0, 0.0), radius, 0.0, 3.1415927, ARC_TURN);
+
+fn curved_scene(details: List<any Detail>) -> Scene {
+    let mut scene = Scene::new(two_materials())
+    scene.structures.push(Structure::new(string::from("curve"), half_disc(20.0), box_profile()))
+    scene.build(&details)
+    scene
+}
+
+@test
+fn an_arc_is_points_on_a_circle_that_turn_less_than_a_run_does() {
+    let points = half_disc(20.0)
+    assert(points.len == 19, "eighteen sides of ten degrees: nineteen points")
+    for p in &points { assert((p.length - 20.0).abs() < 0.001, "each on the circle") }
+    let first = nth(&points, 0, vec2(0.0, 0.0))
+    let last = nth(&points, points.len - 1, vec2(0.0, 0.0))
+    assert((first - vec2(20.0, 0.0)).length < 0.001 && (last - vec2(-20.0, 0.0)).length < 0.001, "from one end to the other")
+    assert(ARC_TURN < RUN_TURN, "an arc's turns are a run's")
+}
+
+@test
+fn the_sides_of_an_arc_are_one_run_and_the_side_that_closes_it_is_another() {
+    let scene = curved_scene(List::empty())
+    let faces = facets_of(&scene, 0)
+    let mut outsides: List<f32> = List::empty()
+    let mut total: f32 = 0.0
+    let mut chord_total: f32 = 0.0
+    let mut running: f32 = 0.0
+    for f in &faces {
+        if f.tag != "outside" { continue }
+        if f.side < 18 {
+            assert(f.run == 0, "the arc's sides are a run from its first")
+            assert((f.before - running).abs() < 0.001, "each starts where the one before ends")
+            running += f.length
+            total = f.total
+        } else {
+            assert(f.run == f.side && f.before == 0.0, "the side that closes it is a run of its own")
+            chord_total = f.total
+            assert((f.total - f.length).abs() < 0.0001, "as long as it is")
+        }
+    }
+    assert((running - total).abs() < 0.001, "the run is as long as its sides together")
+    assert(running > 60.0 && chord_total > 39.0, "a half circle's length, and its chord")
+}
+
+@test
+fn a_tower_of_twenty_sides_is_not_a_run_but_a_curve_of_gentle_ones_is() {
+    let mut scene = Scene::new(two_materials())
+    let mut points: List<Vec2> = List::empty()
+    for k in 0..20 {
+        let angle = 6.2831855 * k as f32 / 20.0
+        points.push(vec2(angle.cos(), angle.sin()) * 5.0)
+    }
+    scene.structures.push(Structure::new(string::from("tower"), points, box_profile()))
+    for f in &facets_of(&scene, 0) { assert((f.total - f.length).abs() < 0.0001, "each side its own") }
+}
+
+/// A row of loops every 3 metres along the middle of a face, at 3 metres up.
+fn loops_every_three_metres() -> Opening {
+    let mut loops = slit()
+    loops.when = (s) => s.tag == "outside"
+    loops.through = false
+    loops.pattern = Pattern { spacing: 3.0, margin: 1.0, first: 3.0, step: 1.0, rows: 1, stagger: false, jitter: 0.0, drift: 0.0, skip: 0.0 }
+    loops
+}
+
+@test
+fn a_pattern_runs_along_the_whole_of_a_curve_and_each_hole_is_whole_on_its_side() {
+    let mut details: List<any Detail> = List::empty()
+    details.push(loops_every_three_metres())
+    let scene = curved_scene(details)
+    let faces = facets_of(&scene, 0)
+    let mut on_the_arc = 0
+    for c in &scene.cuts {
+        if c.side >= 18 || (c.x - 1.0).abs() > 0.001 { continue }
+        on_the_arc += 1
+        for f in &faces { if f.side == c.side && f.tag == "outside" {
+            assert(c.s - c.half.x >= f.from - 0.0001 && c.s + c.half.x <= f.to + 0.0001, "inside the side's face")
+        } }
+    }
+    // The run is about 63 metres of the arc's outside less a metre at each end, a place every three metres or so: 20 or 21, and some sides have none.
+    assert(on_the_arc >= 17 && on_the_arc <= 22, "the pattern's spacing is kept along the curve, not each side its own")
+}
+
+@test
+fn a_hoarding_is_built_along_a_curve_a_piece_to_each_side_and_closed_at_its_ends() {
+    let mut details: List<any Detail> = List::empty()
+    details.push(gallery((s) => s.outer && s.tag == "outside"))
+    let scene = curved_scene(details)
+    assert(triangles_in(&scene, 1) > 5000, "timber the length of the curve")
+    assert(wound_in(&scene, 1) && wound_in(&scene, 0), "wound as they face")
+}
