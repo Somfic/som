@@ -444,6 +444,25 @@ fn rubble() -> Set {
     })
 }
 
+/// Lime mortar: pale, sandy and rough, grainy where it has crumbled, a metre across. What is laid between and under stones.
+fn mortar() -> Set {
+    const METRES: f32 = 1.0;
+    draw_deep("mortar", 512, METRES, 0.01, |x, y| {
+        let grain = fbm(x, y, 40, 40, 3, 111);
+        let fine = noise(x, y, 200, 200, 112);
+        let crumble = ((fbm(x, y, 12, 12, 3, 113) - 0.6) * 4.0).clamp(0.0, 1.0);
+        let shade = 0.1 * (0.75 + 0.5 * grain) * (0.9 + 0.2 * fine);
+        Texel {
+            colour: [shade * 1.1, shade, shade * 0.78].map(|c| c * (1.0 - 0.25 * crumble)),
+            height: 0.55 + 0.25 * (grain - 0.5) + 0.1 * (fine - 0.5) - 0.3 * crumble,
+            roughness: 0.95,
+            metal: 0.0,
+            occlusion: 0.8 + 0.2 * (1.0 - crumble),
+            stone: 0.0,
+        }
+    })
+}
+
 /// Every surface of the level, in the order the materials take them.
 pub fn all() -> Vec<Set> {
     vec![floor(), painted_ribs(), tread_plate(), planks(), board_concrete()]
@@ -452,7 +471,7 @@ pub fn all() -> Vec<Set> {
 /// The surfaces the level's castle is built of, which the level's file doesn't use: the walls' coursed stone, in the grey of the walls, the pale limestone of the parapets and the
 /// dark plinth, rubble for the faces nobody sees much of, the dressed stone of the details, and the cobbles of the ground. Written beside the others.
 pub fn castle() -> Vec<Set> {
-    vec![coursed("stone", 0.125, 0.5), coursed("limestone", 0.2, 0.9), coursed("plinth", 0.07, 0.2), rubble(), ashlar(), cobbles()]
+    vec![coursed("stone", 0.125, 0.5), coursed("limestone", 0.2, 0.9), coursed("plinth", 0.07, 0.2), rubble(), mortar(), ashlar(), cobbles()]
 }
 
 /// A picture of `size` by `size` pixels of three bytes each, as a PNG, its pixels deflated.
