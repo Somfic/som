@@ -212,7 +212,7 @@ impl Behaviour for Player {
         let gait = world.get<Gait>(me)
         let mut on_stairs = false
         if gait {
-            limit = gait.footsteps.pace(self.cruise)
+            limit = gait.pace(self.cruise)
             on_stairs = gait.footsteps.stairs > 0.5
         }
         // Backwards and sideways, it goes slower than forwards: 0.6 and 0.75 of it.

@@ -2333,7 +2333,7 @@ fn a_gait_over_stairs_lands_each_foot_in_the_middle_of_a_tread_with_a_step_the_l
         let y = body.position.y + (stair_height(body.position.z) - body.position.y) * 0.15
         body = Transform::at(vec3(0.0, y, body.position.z))
         // At the pace the footsteps give: a person's on stairs, and the walk's on the flat.
-        let pace = gait.footsteps.pace(1.4)
+        let pace = gait.pace(1.4)
         gait_frames_over(&mut gait, &world, &rig, &mut pose, &mut body, pace, true, 1)
         shortest = shortest.min(gait.footsteps.half)
         slowest = slowest.min(pace)
@@ -2360,7 +2360,7 @@ fn a_gait_over_stairs_lands_each_foot_in_the_middle_of_a_tread_with_a_step_the_l
     assert(landings >= 2, "feet landed on the stairs: {landings}")
     assert(on_treads == landings, "every one in the middle of a tread, at its height: {on_treads} of {landings}")
     assert(shortest < natural - 0.04, "and the steps shorter than a walk's: {shortest} against {natural}")
-    assert(slowest < 0.9 && slowest > 0.5, "at the pace of a person on stairs, about 0.75 metres a second: {slowest}")
+    assert(slowest < 0.9 && slowest > 0.5, "at the pace of a person on stairs, about 0.85 metres a second: {slowest}")
     assert(quickest > 15, "with a step on each tread no quicker than a quarter of a second: {quickest} frames")
 }
 
@@ -2398,7 +2398,7 @@ fn treads_climbed(hurry: f32) -> (List<i32>, f32) {
     for _ in 0..900 {
         let y = body.position.y + (tall_stair_height(body.position.z) - body.position.y) * 0.15
         body = Transform::at(vec3(0.0, y, body.position.z))
-        let pace = gait.footsteps.pace(if hurry > 0.5 { 4.5 } else { 1.4 })
+        let pace = gait.pace(if hurry > 0.5 { 4.5 } else { 1.4 })
         gait_frames_over(&mut gait, &world, &rig, &mut pose, &mut body, pace, true, 1)
         if body.position.z > 1.5 && body.position.z < 3.5 { fastest = fastest.max(pace) }
         for i in 0..2 {

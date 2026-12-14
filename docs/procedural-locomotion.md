@@ -173,9 +173,12 @@ landed with its toe against the first riser.
 
 Hurrying (the sprint held, `Footsteps::hurry`), going forward up stairs whose risers are at most `SKIP_RISE` (22 cm: two of them
 are what a leg lifts the body by in a step), a step takes two treads: the stride is four treads, a foot lands on every second one
-(both feet on the same parity, as a person's do), and the pace is that stride in `SKIP_CYCLE` (0.85 s) instead of two treads in
-0.8 s: 1.4 m/s on 30 cm treads against 0.75. Eased in and out with `skip`, like `stairs`. Higher risers, going backwards or
-aside, and walking keep a foot to each tread.
+(both feet on the same parity, as a person's do). The pace on stairs is not a constant: a foot's cycle there is the flat gait's at the
+speed asked (its stride's length over that speed, `Gait::pace`), so a walk and a sprint keep their step rates, no quicker than
+`STAIR_CYCLE` (0.7 s, about three steps a second: what legs do up stairs). On 30 cm treads that is 0.85 m/s walking (a foot to a
+tread) and 1.7 m/s sprinting (two treads); the flat's own cycle at a sprint is shorter than the floor, so it is the floor that
+sets it. Eased in and out with `skip`, like `stairs`.
+Higher risers, going backwards or aside, and walking keep a foot to each tread.
 
 What the research says about each layer, and what is in and what is not:
 
