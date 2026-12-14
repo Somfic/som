@@ -2360,7 +2360,7 @@ fn a_gait_over_stairs_lands_each_foot_in_the_middle_of_a_tread_with_a_step_the_l
     assert(landings >= 2, "feet landed on the stairs: {landings}")
     assert(on_treads == landings, "every one in the middle of a tread, at its height: {on_treads} of {landings}")
     assert(shortest < natural - 0.04, "and the steps shorter than a walk's: {shortest} against {natural}")
-    assert(slowest < 0.8 && slowest > 0.4, "at the pace of a person on stairs, about 0.6 metres a second: {slowest}")
+    assert(slowest < 0.9 && slowest > 0.5, "at the pace of a person on stairs, about 0.75 metres a second: {slowest}")
     assert(quickest > 15, "with a step on each tread no quicker than a quarter of a second: {quickest} frames")
 }
 
