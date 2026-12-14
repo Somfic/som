@@ -74,6 +74,10 @@ impl Facet {
 /// meet at a vertex of it, and the heights they share.
 pub struct Corner {
     pub tag: string,
+    /// The tag of the other face: the same, for a corner of one structure's own; and whether it is where the faces of two structures meet (a wall and a tower it runs into), the one
+    /// that comes to it being the other's.
+    pub other: string,
+    pub joins: bool,
     pub structure: usize,
     /// Which vertex of the outline it is at, and where the corner of the faces is: on the plane `x` across from the line (the vertices of the outline moved out or in by `x`).
     pub index: usize,
@@ -171,15 +175,21 @@ impl Scene {
     /// Builds the structures: each of `details` is applied to each flat face of each of them, and then they are swept, with what the details cut out of them. The scene's `built` has
     /// them, and `rings` their rings.
     pub fn build(&mut self, details: &List<any Detail>) {
-        for k in 0..self.structures.len {
-            let facets = facets_of(self, k)
-            for facet in &facets {
+        let mut all: List<List<Facet>> = List::with_capacity(self.structures.len)
+        for k in 0..self.structures.len { all.push(facets_of(self, k)) }
+        for k in 0..all.len {
+            let facets = all.get(k) else continue
+            for facet in facets {
                 for detail in details { detail.apply(facet, self) }
             }
-            let corners = corners_of(self, k, &facets)
+            let corners = corners_of(self, k, facets)
             for corner in &corners {
                 for detail in details { detail.corner(corner, self) }
             }
+        }
+        // Where the faces of two structures meet.
+        for corner in &junctions_of(self, &all) {
+            for detail in details { detail.corner(corner, self) }
         }
         for k in 0..self.structures.len {
             let rings = sweep(&mut .built, &.cuts, &.paints, &.structures[k], k)
@@ -257,10 +267,57 @@ mod fn corners_of(scene: &Scene, k: usize, facets: &List<Facet>) -> List<Corner>
             let convex = (cross > 0.0) == (leaving.sign > 0.0)
             let middle = (y0 + y1) * 0.5
             let free = !scene.occupied(at + (leaving.out + coming.out).normalized * CLEAR, middle)
-            out.push(Corner { tag: Share::share(&leaving.tag), structure: k, index: leaving.side, at, x: leaving.x, coming: coming.dir, leaving: leaving.dir, out_coming: coming.out, out_leaving: leaving.out, y0, y1, angle, convex, behind: leaving.behind.min(coming.behind), free })
+            out.push(Corner { tag: Share::share(&leaving.tag), other: Share::share(&coming.tag), joins: false, structure: k, index: leaving.side, at, x: leaving.x, coming: coming.dir, leaving: leaving.dir, out_coming: coming.out, out_leaving: leaving.out, y0, y1, angle, convex, behind: leaving.behind.min(coming.behind), free })
         }
     }
     out
+}
+
+/// Where the flat faces of one structure meet those of another, as a wall runs into a tower: the places two faces' planes cross within both, and the heights they share, as `Corner`s that
+/// are of the stone's inside (not `convex`) and `joins`. The way each goes from there is the way it is not covered by the other structure.
+mod fn junctions_of(scene: &Scene, all: &List<List<Facet>>) -> List<Corner> {
+    let mut out: List<Corner> = List::empty()
+    for i in 0..all.len {
+        for j in (i + 1)..all.len {
+            let (here, there) = (all.get(i) else continue, all.get(j) else continue)
+            for a in here {
+                for b in there {
+                    let found = junction(scene, a, b) else continue
+                    // Where two sides of one structure meet the other's face at a vertex of it, once.
+                    let mut seen = false
+                    for c in &out {
+                        if c.structure == found.structure && c.joins && (c.at - found.at).length < 0.15 && (c.y0 - found.y0).abs() < 0.01 && (c.y1 - found.y1).abs() < 0.01 { seen = true }
+                    }
+                    if !seen { out.push(found) }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Where the face `a` of one structure and the face `b` of another meet, if they do: their planes cross (not nearly side by side) at a place within both, and they have a height in
+/// common.
+mod fn junction(scene: &Scene, a: &Facet, b: &Facet) -> Corner? {
+    let (pa, pb) = (a.start + a.outward * a.x, b.start + b.outward * b.x)
+    let denom = a.dir.x * b.dir.y - a.dir.y * b.dir.x
+    if denom.abs() < 0.2 { return none }
+    let diff = pb - pa
+    let sa = (diff.x * b.dir.y - diff.y * b.dir.x) / denom
+    let sb = (diff.x * a.dir.y - diff.y * a.dir.x) / denom
+    let tolerance = 0.05
+    if sa < a.from - tolerance || sa > a.to + tolerance || sb < b.from - tolerance || sb > b.to + tolerance { return none }
+    let (y0, y1) = (a.y0.max(b.y0), a.y1.min(b.y1))
+    if y1 - y0 < 0.1 { return none }
+    let at = pa + a.dir * sa
+    let middle = (y0 + y1) * 0.5
+    let (other_a, other_b) = (scene.structures.get(b.structure) else return none, scene.structures.get(a.structure) else return none)
+    // Each face goes on from the place the way the other structure doesn't cover it: it is stone there, if it is.
+    let toward_a = if other_a.occupies(at + a.dir * 0.6 + a.out * 0.1, middle) { -a.dir } else { a.dir }
+    let toward_b = if other_b.occupies(at + b.dir * 0.6 + b.out * 0.1, middle) { -b.dir } else { b.dir }
+    let angle = (toward_a.x * toward_b.y - toward_a.y * toward_b.x).abs().atan2(toward_a.dot(toward_b))
+    let free = !scene.occupied(at + (a.out + b.out).normalized * CLEAR, middle)
+    Corner { tag: Share::share(&a.tag), other: Share::share(&b.tag), joins: true, structure: a.structure, index: a.side, at, x: a.x, coming: -toward_b, leaving: toward_a, out_coming: b.out, out_leaving: a.out, y0, y1, angle, convex: false, behind: a.behind.min(b.behind), free }
 }
 
 /// The `e`th point of the `j`th ring.

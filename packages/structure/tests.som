@@ -631,3 +631,32 @@ fn a_run_too_short_for_a_unit_has_none() {
     assert(on_short == 0, "none on the short sides")
     assert(units.len > 6, "and some on the long ones")
 }
+
+@test
+fn a_wall_that_runs_into_a_tower_has_a_junction_at_each_place_its_inner_face_meets_the_tower() {
+    let mut scene = Scene::new(two_materials())
+    // The wall: a square ring 10 across, its inside face 1 in from the line, at 4 metres.
+    scene.structures.push(Structure::new(string::from("wall"), square(5.0), box_profile()))
+    // A tower 3 across, its east side at 4.5, in the wall's thickness: its north and south sides meet the wall's inner face at x = 4.
+    let mut tower_ring: List<Vec2> = List::empty()
+    for p in [vec2(1.5, -1.5), vec2(4.5, -1.5), vec2(4.5, 1.5), vec2(1.5, 1.5)] { tower_ring.push(p) }
+    let mut tower = Profile::from(0.0, 0.0)
+    tower.to(0.0, 6.0, "outside")
+    tower.to(-1.0, 6.0, "roof")
+    scene.structures.push(Structure::new(string::from("tower"), tower_ring, tower))
+    let mut all: List<List<Facet>> = List::empty()
+    for k in 0..2 { all.push(facets_of(&scene, k)) }
+    let found = junctions_of(&scene, &all)
+    let mut inside_meets_outside = 0
+    for c in &found {
+        if c.joins && !c.convex && c.tag == "inside" && c.other == "outside" && (c.at.x - 4.0).abs() < 0.01 && ((c.at.y - 1.5).abs() < 0.01 || (c.at.y + 1.5).abs() < 0.01) { inside_meets_outside += 1 }
+    }
+    assert(inside_meets_outside == 2, "one where the tower's north side meets the wall's inside, and one its south")
+    for c in &found {
+        if c.joins && c.tag == "inside" && c.other == "outside" {
+            // Each goes on from the junction away from the other structure: the wall's face along away from the tower, the tower's face out of the wall, into the courtyard.
+            assert(c.angle > 1.4 && c.angle < 1.75, "a quarter turn")
+            assert(c.y1 - c.y0 > 5.0, "the heights they share")
+        }
+    }
+}

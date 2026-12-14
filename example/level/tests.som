@@ -260,3 +260,13 @@ fn the_levels_corner_stones_go_up_a_square_tower_and_not_a_round_one() {
     let still_bare = round_tower.build(palette())
     assert(count(&still_bare, DRESSED) == count(&bare, DRESSED), "none on a round one: its corners turn too little")
 }
+
+@test
+fn stones_go_up_the_edges_where_the_walls_meet_the_towers() {
+    let plain = small_castle().build(palette())
+    let mut plan = small_castle()
+    plan.details.push(junction_stones())
+    let with_stones = plan.build(palette())
+    assert(count(&with_stones, DRESSED) > count(&plain, DRESSED) + 100, "a stone and a bed of mortar a course, up each edge")
+    assert(wound_as_they_face(&with_stones, DRESSED), "the dressed stone")
+}
