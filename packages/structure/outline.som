@@ -152,3 +152,32 @@ pub fn triangles(points: &List<Vec2>) -> List<u32> {
     }
     out
 }
+
+/// Whether `p` is inside `points`, closed, either way round.
+pub fn contains(points: &List<Vec2>, p: Vec2) -> bool {
+    let n = points.len
+    let mut odd = false
+    for i in 0..n {
+        let a = points[i]
+        let b = points[(i + 1) % n]
+        if (a.y > p.y) == (b.y <= p.y) {
+            let x = a.x + (p.y - a.y) / (b.y - a.y) * (b.x - a.x)
+            if p.x < x { odd = !odd }
+        }
+    }
+    odd
+}
+
+/// How far `p` is from the nearest place on `points`, closed.
+pub fn distance_to(points: &List<Vec2>, p: Vec2) -> f32 {
+    let n = points.len
+    let mut best: f32 = 1000000000.0
+    for i in 0..n {
+        let a = points[i]
+        let d = points[(i + 1) % n] - a
+        let length = d.length
+        let t = if length < 0.000001 { 0.0 } else { ((p - a).dot(d) / length).clamp(0.0, length) / length }
+        best = best.min((a + d * t - p).length)
+    }
+    best
+}

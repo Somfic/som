@@ -1,0 +1,214 @@
+/// The corners of the `t`th triangle of `part`, and the normal of its first.
+fn triangle(part: &Part, t: usize) -> (Vec3, Vec3, Vec3, Vec3) {
+    let o = vec3(0.0, 0.0, 0.0)
+    let ia = nth(&part.indices, t * 3, 0) as usize
+    let ib = nth(&part.indices, t * 3 + 1, 0) as usize
+    let ic = nth(&part.indices, t * 3 + 2, 0) as usize
+    (nth(&part.positions, ia, o), nth(&part.positions, ib, o), nth(&part.positions, ic, o), nth(&part.normals, ia, o))
+}
+
+fn square(half: f32) -> List<Vec2> {
+    let mut points: List<Vec2> = List::empty()
+    for corner in [vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, 1.0)] { points.push(corner * half) }
+    points
+}
+
+@test
+fn an_outline_either_way_round_is_made_positive() {
+    let mut back: List<Vec2> = List::empty()
+    for p in [vec2(0.0, 0.0), vec2(0.0, 2.0), vec2(2.0, 2.0), vec2(2.0, 0.0)] { back.push(p) }
+    assert(area(&back) < 0.0, "goes the other way")
+    let made = positive(&back)
+    assert((area(&made) - 4.0).abs() < 0.0001, "of its area, the positive way")
+}
+
+@test
+fn an_outline_moved_out_keeps_its_sides_that_far_from_where_they_were() {
+    let bigger = offset(&square(2.0), 0.5)
+    for p in &bigger { assert((p.x.abs() - 2.5).abs() < 0.0001 && (p.y.abs() - 2.5).abs() < 0.0001, "each corner on the bigger square") }
+    assert((area(&bigger) - 25.0).abs() < 0.001, "the area of the bigger square")
+}
+
+@test
+fn an_outline_cut_into_triangles_covers_its_area() {
+    // An L: one corner turning the other way.
+    let mut l: List<Vec2> = List::empty()
+    for p in [vec2(0.0, 0.0), vec2(3.0, 0.0), vec2(3.0, 1.0), vec2(1.0, 1.0), vec2(1.0, 3.0), vec2(0.0, 3.0)] { l.push(p) }
+    let tris = triangles(&l)
+    assert(tris.len == 12, "four triangles")
+    let mut covered: f32 = 0.0
+    let mut t: usize = 0
+    while t < tris.len {
+        let z = vec2(0.0, 0.0)
+        let a = nth(&l, nth(&tris, t, 0) as usize, z)
+        let b = nth(&l, nth(&tris, t + 1, 0) as usize, z)
+        let c = nth(&l, nth(&tris, t + 2, 0) as usize, z)
+        let twice = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
+        assert(twice > 0.0, "each the way the outline goes")
+        covered += twice * 0.5
+        t += 3
+    }
+    assert((covered - 5.0).abs() < 0.0001, "the L's area")
+}
+
+@test
+fn a_face_is_wound_to_look_the_way_it_is_said_to() {
+    let mut part = Part::new()
+    let o = vec2(0.0, 0.0)
+    part.quad(vec3(0.0, 0.0, 0.0), vec3(1.0, 0.0, 0.0), vec3(1.0, 1.0, 0.0), vec3(0.0, 1.0, 0.0), o, o, o, o, vec3(0.0, 0.0, -1.0))
+    let (a, b, c, normal) = triangle(&part, 0)
+    assert((b - a).cross(c - a).z < 0.0, "wound towards -z")
+    assert(normal.z < -0.99, "its normal that way")
+}
+
+
+/// Every face of what's built has its winding and its normal agree.
+fn wound_as_they_face(part: &Part) -> bool {
+    for t in 0..part.triangles {
+        let (a, b, c, normal) = triangle(part, t)
+        let n = (b - a).cross(c - a)
+        if n.length > 0.000001 && n.dot(normal) <= 0.0 { return false }
+    }
+    true
+}
+
+@test
+fn each_block_is_shaded_its_own() {
+    let mut part = Part::new()
+    part.block(vec3(0.0, 0.0, 0.0), vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0), vec3(1.0, 0.4, 0.4))
+    part.block(vec3(1.0, 0.0, 0.0), vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0), vec3(1.0, 0.4, 0.4))
+    assert(part.colours.len == part.positions.len, "a colour for each corner")
+    let first = nth(&part.colours, 0, vec4(0.0, 0.0, 0.0, 0.0))
+    let last = nth(&part.colours, part.colours.len - 1, vec4(0.0, 0.0, 0.0, 0.0))
+    assert((first - last).length > 0.001, "two blocks, two shades")
+    assert(part.tint.x == 1.0 && part.tint.y == 1.0, "white again after")
+}
+
+/// How many triangles are in the `i`th part of what a scene has built, and whether they are wound as they face.
+fn triangles_in(scene: &Scene, i: usize) -> usize {
+    let part = scene.built.parts.get(i) else return 0
+    part.triangles
+}
+
+fn wound_in(scene: &Scene, i: usize) -> bool {
+    let part = scene.built.parts.get(i) else return false
+    wound_as_they_face(part)
+}
+
+fn is_wall(s: &Surface) -> bool = s.tag == "outside";
+
+/// A palette of two materials, the second for what the predicate says yes to, and the first for the rest.
+fn two_materials() -> Palette {
+    let mut palette = Palette::new()
+    palette.add(string::from("outsides"), Pictures::files("x", 1.0, 0.0, 0.0), is_wall)
+    palette.add(string::from("the rest"), Pictures::files("y", 1.0, 0.0, 0.0), (s) => true)
+    palette
+}
+
+/// A wall 10 metres square, 6 high and 2 thick: a profile with the face tagged `outside` and the inside `inside`.
+fn box_profile() -> Profile {
+    let mut p = Profile::from(1.0, 0.0)
+    p.to(1.0, 6.0, "outside")
+    p.to(-1.0, 6.0, "top")
+    p.to(-1.0, 0.0, "inside")
+    p
+}
+
+@test
+fn a_face_is_made_of_the_first_material_whose_predicate_says_yes() {
+    let palette = two_materials()
+    let outside = Surface { tag: string::from("outside"), normal: vec3(1.0, 0.0, 0.0), at: vec3(0.0, 0.0, 0.0) }
+    let top = Surface { tag: string::from("top"), normal: vec3(0.0, 1.0, 0.0), at: vec3(0.0, 0.0, 0.0) }
+    assert(palette.pick(&outside) == 0, "the outside is the first's")
+    assert(palette.pick(&top) == 1, "the rest are the second's")
+}
+
+@test
+fn a_swept_profile_puts_each_face_in_the_part_of_its_material() {
+    let mut scene = Scene::new(two_materials())
+    scene.structures.push(Structure::new(string::from("box"), square(5.0), box_profile()))
+    let details: List<any Detail> = List::empty()
+    scene.build(&details)
+    assert(triangles_in(&scene, 0) == 8, "two triangles for each of four sides' outsides")
+    assert(triangles_in(&scene, 1) == 16, "and the tops and the insides")
+    assert(wound_in(&scene, 0), "the outsides")
+    assert(wound_in(&scene, 1), "the rest")
+}
+
+@test
+fn a_profile_says_where_it_crosses_a_height() {
+    let p = box_profile()
+    let found = p.crossings(3.0)
+    assert(found.len == 2 && nth(&found, 0, 0.0) == -1.0 && nth(&found, 1, 0.0) == 1.0, "the inside and the outside")
+    assert(p.crossings(7.0).len == 0, "none over the top")
+}
+
+@test
+fn a_wall_is_solid_between_its_faces_and_nothing_else_is() {
+    let wall = Structure::new(string::from("wall"), square(5.0), box_profile())
+    assert(wall.occupies(vec2(5.0, 0.0), 3.0), "on its line")
+    assert(wall.occupies(vec2(5.5, 0.0), 3.0), "in its thickness")
+    assert(!wall.occupies(vec2(6.5, 0.0), 3.0), "outside it")
+    assert(!wall.occupies(vec2(0.0, 0.0), 3.0), "in its courtyard")
+    assert(!wall.occupies(vec2(5.0, 0.0), 7.0), "over it")
+}
+
+/// A hole through the walls' faces at their middle: a slit a hand wide that goes to 80 centimetres on the inside, in a frame.
+fn slit() -> Opening {
+    Opening {
+        tag: string::from("opening"),
+        frame_tag: string::from("frame"),
+        when: (s) => s.tag == "outside" && s.free_ahead,
+        pattern: Pattern { spacing: 0.0, margin: 1.0, first: 3.0, step: 1.0, rows: 1, stagger: false },
+        mouth: vec2(0.05, 0.5),
+        end: vec2(0.4, 0.8),
+        depth: 0.5,
+        through: true,
+        frame: 0.2,
+    }
+}
+
+@test
+fn an_opening_through_a_wall_has_a_hole_in_both_its_faces() {
+    let mut scene = Scene::new(two_materials())
+    scene.structures.push(Structure::new(string::from("box"), square(5.0), box_profile()))
+    let mut details: List<any Detail> = List::empty()
+    details.push(slit())
+    scene.build(&details)
+    // One in each side's face, and the same in the inside.
+    assert(scene.cuts.len == 8, "a hole in each side's outside and inside")
+    let mut at_the_outside = 0
+    for c in &scene.cuts { if (c.x - 1.0).abs() < 0.0001 && (c.half.x - 0.05).abs() < 0.0001 { at_the_outside += 1 } }
+    assert(at_the_outside == 4, "four mouths, a hand wide")
+    // The faces round the holes: more triangles in the outsides than the 8 of whole faces.
+    assert(triangles_in(&scene, 0) > 8 + 4 * 2, "the faces round holes are more than whole ones")
+    assert(wound_in(&scene, 0), "the outsides")
+    assert(wound_in(&scene, 1), "and the rest")
+}
+
+@test
+fn a_predicate_that_says_no_leaves_the_face_whole() {
+    let mut scene = Scene::new(two_materials())
+    scene.structures.push(Structure::new(string::from("box"), square(5.0), box_profile()))
+    let mut closed = slit()
+    closed.when = (s) => false
+    let mut details: List<any Detail> = List::empty()
+    details.push(closed)
+    scene.build(&details)
+    assert(scene.cuts.len == 0, "no cuts")
+    assert(triangles_in(&scene, 0) == 8, "the outsides whole")
+}
+
+@test
+fn a_place_in_front_of_which_something_stands_is_not_free() {
+    let mut scene = Scene::new(two_materials())
+    scene.structures.push(Structure::new(string::from("box"), square(5.0), box_profile()))
+    // A block standing before the middle of the side at x = 6: the slit there is blocked.
+    let mut footprint: List<Vec2> = List::empty()
+    for p in [vec2(6.0, -1.0), vec2(8.0, -1.0), vec2(8.0, 1.0), vec2(6.0, 1.0)] { footprint.push(p) }
+    scene.solids.push(Solid { footprint, top: 10.0 })
+    let mut details: List<any Detail> = List::empty()
+    details.push(slit())
+    scene.build(&details)
+    assert(scene.cuts.len == 6, "three sides' holes, in the outside and the inside")
+}

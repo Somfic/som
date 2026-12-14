@@ -1,0 +1,164 @@
+/// The corners of the `t`th triangle of the `i`th part of what was built, and the normal of its first.
+fn triangle(built: &structure::Built, i: usize, t: usize) -> (Vec3, Vec3, Vec3, Vec3) {
+    let o = vec3(0.0, 0.0, 0.0)
+    let part = built.parts.get(i) else return (o, o, o, o)
+    let ia = nth(&part.indices, t * 3, 0) as usize
+    let ib = nth(&part.indices, t * 3 + 1, 0) as usize
+    let ic = nth(&part.indices, t * 3 + 2, 0) as usize
+    (nth(&part.positions, ia, o), nth(&part.positions, ib, o), nth(&part.positions, ic, o), nth(&part.normals, ia, o))
+}
+
+/// How many triangles the `i`th part has.
+fn count(built: &structure::Built, i: usize) -> usize {
+    let part = built.parts.get(i) else return 0
+    part.triangles
+}
+
+fn square(half: f32) -> List<Vec2> {
+    let mut points: List<Vec2> = List::empty()
+    for corner in [vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, 1.0)] { points.push(corner * half) }
+    points
+}
+
+/// The level's palette, from pictures that needn't be there: dressed stone, the ground, and the rest, the parts of what is built in that order.
+fn palette() -> structure::Palette = castle_palette(string::from("none"));
+@const DRESSED: usize = 0
+@const GROUND: usize = 1
+@const STONE: usize = 2
+
+/// Every face of what's built has its winding and its normal agree.
+fn wound_as_they_face(built: &structure::Built, i: usize) -> bool {
+    for t in 0..count(built, i) {
+        let (a, b, c, normal) = triangle(built, i, t)
+        let n = (b - a).cross(c - a)
+        if n.length > 0.000001 && n.dot(normal) <= 0.0 { return false }
+    }
+    true
+}
+
+fn small_castle() -> Plan {
+    let mut plan = Plan::new()
+    let mut wall = Wall::around(square(12.0), WallStyle::curtain())
+    wall.gate(vec2(12.0, 0.0), 3.6, 4.4)
+    wall.stairs(vec2(-4.0, 12.0), vec2(1.0, 0.0), 1.4)
+    plan.walls.push(wall)
+    plan.towers.push(Tower::square(vec2(12.0, 12.0), 3.0, 12.0, TowerStyle::corner()))
+    plan.towers.push(Tower::round(vec2(-12.0, -12.0), 3.0, 16, 12.0, TowerStyle::corner()))
+    plan
+}
+
+@test
+fn a_castle_is_built_with_its_faces_looking_out_of_the_stone() {
+    let built = small_castle().build(palette())
+    assert(count(&built, STONE) > 200, "walls, towers and stairs")
+    assert(count(&built, DRESSED) > 500, "merlons, quoins, gate stones and trims")
+    assert(count(&built, GROUND) > 2, "the courtyard and the gate's floor")
+    assert(wound_as_they_face(&built, STONE), "the stone")
+    assert(wound_as_they_face(&built, DRESSED), "the dressed stone")
+    assert(wound_as_they_face(&built, GROUND), "the ground")
+}
+
+@test
+fn the_wall_walk_is_up_where_its_style_says() {
+    let built = small_castle().build(palette())
+    let walk = WallStyle::curtain().walk
+    let mut found = false
+    for t in 0..count(&built, STONE) {
+        let (p, _, _, normal) = triangle(&built, STONE, t)
+        if (p.y - walk).abs() < 0.0001 && normal.y > 0.99 { found = true }
+    }
+    assert(found, "a face looking up at the walk's height")
+}
+
+@test
+fn the_stairs_climb_no_more_than_a_riser_at_a_time() {
+    let mut wall = Wall::around(square(12.0), WallStyle::curtain())
+    wall.stairs(vec2(0.0, 12.0), vec2(1.0, 0.0), 1.4)
+    let flight = wall.stairs.get(0) else return
+    // Made on their own, into a palette of one material for the stairs.
+    let mut only = structure::Palette::new()
+    only.add(string::from("stairs"), structure::Pictures::files("none", 1.0, 0.0, 0.0), (s) => true)
+    let mut built = structure::Built::new(only)
+    stairs(&mut built, &wall.outline, &wall.style, flight)
+    // The tops of the steps, in order of height: each step's top no more than a riser over the one before.
+    let mut tops: List<f32> = List::empty()
+    for t in 0..count(&built, 0) {
+        let (p, _, _, normal) = triangle(&built, 0, t)
+        if normal.y > 0.99 {
+            let y = p.y
+            let mut seen = false
+            for t in &tops { if (t - y).abs() < 0.0001 { seen = true } }
+            if !seen { tops.push(y) }
+        }
+    }
+    assert(tops.len as f32 == (WallStyle::curtain().walk / 0.19).ceil(), "a top for every step")
+    for t in &tops { assert(t <= WallStyle::curtain().walk + 0.0001, "none above the walk") }
+}
+
+@test
+fn a_round_tower_has_merlons_all_the_way_round() {
+    let mut plan = Plan::new()
+    plan.towers.push(Tower::round(vec2(0.0, 0.0), 3.0, 20, 10.0, TowerStyle::corner()))
+    let built = plan.build(palette())
+    let style = TowerStyle::corner()
+    // The tops of the merlons, each a face looking up at the merlons' height.
+    let top = 10.0 + style.parapet + style.merlon_height
+    let mut faces: usize = 0
+    for t in 0..count(&built, DRESSED) {
+        let (p, _, _, normal) = triangle(&built, DRESSED, t)
+        if (p.y - top).abs() < 0.001 && normal.y > 0.99 { faces += 1 }
+    }
+    assert(faces >= 2 * 12, "a dozen merlons or more, two triangles on top of each")
+}
+
+@test
+fn the_trims_that_are_dressed_are_dressed_stone_and_the_faces_are_not() {
+    let mut plan = Plan::new()
+    plan.walls.push(Wall::around(square(12.0), WallStyle::curtain()))
+    let built = plan.build(palette())
+    let style = WallStyle::curtain()
+    // The string course's face, out of the wall's face, is dressed; the wall's face under it isn't.
+    let mut course = false
+    for t in 0..count(&built, DRESSED) {
+        let (p, _, _, _) = triangle(&built, DRESSED, t)
+        if p.y > style.walk - 0.41 && p.y < style.walk - 0.03 { course = true }
+    }
+    let mut face_dressed = false
+    for t in 0..count(&built, DRESSED) {
+        let (a, b, c, _) = triangle(&built, DRESSED, t)
+        if a.y.min(b.y).min(c.y) < 3.0 && a.y.max(b.y).max(c.y) > 5.0 { face_dressed = true }
+    }
+    assert(course, "the string course")
+    assert(!face_dressed, "the face is the walls' stone")
+}
+
+@test
+fn arrow_loops_are_cut_through_the_wall_where_nothing_is_in_front_of_them_or_behind() {
+    let mut plan = small_castle()
+    plan.details.push(wall_loops())
+    let without = small_castle().build(palette())
+    let built = plan.build(palette())
+    assert(count(&built, STONE) > count(&without, STONE), "the faces round the holes, and the recesses")
+    assert(wound_as_they_face(&built, STONE), "the stone")
+    assert(wound_as_they_face(&built, DRESSED), "the frames")
+}
+
+@test
+fn a_gatehouse_has_a_passage_through_it_from_its_back_gate_to_its_front() {
+    let mut plan = Plan::new()
+    plan.towers.push(Tower::gatehouse(vec2(0.0, 0.0), vec2(1.0, 0.0), 9.0, 5.0, 12.0, 3.6, 4.6, TowerStyle::corner()))
+    let built = plan.build(palette())
+    // The passage's walls are 5 metres long and 4.6 high, looking into the way: a face at each side of it, 1.8 metres from its middle.
+    let mut left = false
+    let mut right = false
+    for t in 0..count(&built, STONE) {
+        let (a, b, c, normal) = triangle(&built, STONE, t)
+        let top = a.y.max(b.y).max(c.y)
+        if (top - 4.6).abs() < 0.0001 && normal.z.abs() > 0.99 && (a.z.abs() - 1.8).abs() < 0.0001 {
+            if normal.z < 0.0 { left = true } else { right = true }
+        }
+    }
+    assert(left && right, "a wall each side of the way, looking into it")
+    assert(count(&built, GROUND) >= 2, "its floor")
+    assert(wound_as_they_face(&built, STONE), "the stone")
+}

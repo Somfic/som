@@ -1,5 +1,5 @@
 Package {
-    name: "masonry"
+    name: "structure"
     uses: [
         local("../model"),
         local("../image")
