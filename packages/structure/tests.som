@@ -715,3 +715,22 @@ fn dark_corners(scene: &Scene, i: usize) -> usize {
     for c in &part.colours { if c.x.max(c.y).max(c.z) < 0.1 { dark += 1 } }
     dark
 }
+
+@test
+fn the_points_of_an_arch_go_from_one_spring_up_to_the_apex_and_down_to_the_other() {
+    // 3.6 wide, springing at 2.4 and rising 2.2: pointed, since that is more than half its width.
+    let points = arch_points(1.8, 2.4, 2.2, 6)
+    assert(points.len == 13, "six segments a half")
+    let (first, last) = (nth(&points, 0, vec2(0.0, 0.0)), nth(&points, 12, vec2(0.0, 0.0)))
+    assert((first.x + 1.8).abs() < 0.001 && (first.y - 2.4).abs() < 0.001, "from the left spring")
+    assert((last.x - 1.8).abs() < 0.001 && (last.y - 2.4).abs() < 0.001, "to the right")
+    let apex = nth(&points, 6, vec2(0.0, 0.0))
+    assert(apex.x.abs() < 0.001 && (apex.y - 4.6).abs() < 0.001, "the apex in the middle at the height")
+    // Pointed: the arcs meet at an angle, so a place a little off the middle is lower than a round arch's would be at the same distance.
+    let near = nth(&points, 5, vec2(0.0, 0.0))
+    assert(near.y < apex.y && near.x < 0.0, "down to the left of it")
+    // A round arch rises half its width, and is as high a quarter of the way in as a circle is.
+    let round = arch_points(1.8, 2.8, 1.8, 6)
+    let top = nth(&round, 6, vec2(0.0, 0.0))
+    assert((top.y - 4.6).abs() < 0.001, "a round arch's apex is spring plus half its width")
+}
