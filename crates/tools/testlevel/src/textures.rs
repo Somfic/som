@@ -507,6 +507,49 @@ fn iron() -> Set {
     })
 }
 
+/// Roof slates: rows of slates a quarter of a metre wide with a fifth of a metre of each showing, every row half a slate along from the one below, each slate its own blue-grey, laid
+/// with its lower edge raised over the row under it and sloping up into the shadow of the row over it, a sunk joint between two, and lichen in patches. A metre across: four slates by five
+/// rows, the rows running along the picture, the slope up it.
+fn slate() -> Set {
+    const METRES: f32 = 1.0;
+    const WIDE: f32 = 0.25;
+    const ROW: f32 = 0.2;
+    draw_deep("slate", 512, METRES, 0.02, |x, y| {
+        let (mx, my) = (x * METRES, y * METRES);
+        let row = (my / ROW).floor() as i32;
+        // How far up the slate's showing part this is: 0 at its free edge, to 1 where the row above covers it.
+        let local = (my / ROW).fract();
+        let shift = if row % 2 == 0 { 0.0 } else { WIDE / 2.0 };
+        let along = mx + shift;
+        let column = (along / WIDE).floor() as i32;
+        let across = (along / WIDE).fract();
+        let id = (column.rem_euclid(4), row.rem_euclid(5));
+        // How far in from the slate's side, in metres, and the joint between two sunk a little.
+        let from_side = across.min(1.0 - across) * WIDE;
+        let side = (from_side / 0.006).clamp(0.0, 1.0);
+        // The free edge is thick and rounded, and the slate thins up into the shadow of the row over it.
+        let lip = (local / 0.06).clamp(0.0, 1.0).sqrt();
+        let slope = 1.0 - 0.7 * local.powf(0.7);
+        let layers = fbm(x, y, 3, 40, 3, 141);
+        let tilt = (hash(id.0, id.1, 142) - 0.5) * 0.2 * (across - 0.5) + (hash(id.0, id.1, 143) - 0.5) * 0.1;
+        let height = 0.12 + (0.55 * slope * lip + 0.12 * (layers - 0.5) + tilt) * side;
+        let lichen = ((fbm(x, y, 9, 9, 3, 144) - 0.64) * 5.0).clamp(0.0, 1.0) * (0.4 + 0.6 * hash(id.0, id.1, 145));
+        let own = 0.75 + 0.5 * hash(id.0, id.1, 146);
+        let shade = 0.045 * own * (0.8 + 0.4 * layers) * (0.85 + 0.15 * slope);
+        let slate_colour = [shade * 0.9, shade * 1.0, shade * 1.15];
+        let lichen_colour = [0.09, 0.1, 0.05];
+        let joint = from_side < 0.004;
+        Texel {
+            colour: if joint { [0.01, 0.01, 0.012] } else { [0, 1, 2].map(|k| slate_colour[k] + (lichen_colour[k] * (0.6 + 0.8 * layers) - slate_colour[k]) * lichen * 0.7) },
+            height,
+            roughness: if joint { 0.9 } else { (0.45 + 0.25 * layers + 0.3 * lichen).clamp(0.3, 1.0) },
+            metal: 0.0,
+            occlusion: if joint { 0.3 } else { (0.35 + 0.65 * (1.0 - local.powi(2))) * side.max(0.6) },
+            stone: if joint { 0.0 } else { 0.05 + 0.95 * hash(id.0, id.1, 147) },
+        }
+    })
+}
+
 /// Every surface of the level, in the order the materials take them.
 pub fn all() -> Vec<Set> {
     vec![floor(), painted_ribs(), tread_plate(), planks(), board_concrete()]
@@ -515,7 +558,7 @@ pub fn all() -> Vec<Set> {
 /// The surfaces the level's castle is built of, which the level's file doesn't use: the walls' coursed stone, in the grey of the walls, the pale limestone of the parapets and the
 /// dark plinth, rubble for the faces nobody sees much of, the dressed stone of the details, and the cobbles of the ground. Written beside the others.
 pub fn castle() -> Vec<Set> {
-    vec![coursed("stone", 0.125, 0.5), coursed("limestone", 0.2, 0.9), coursed("plinth", 0.07, 0.2), rubble(), mortar(), timber(), iron(), ashlar(), cobbles()]
+    vec![coursed("stone", 0.125, 0.5), coursed("limestone", 0.2, 0.9), coursed("plinth", 0.07, 0.2), rubble(), mortar(), timber(), iron(), slate(), ashlar(), cobbles()]
 }
 
 /// A picture of `size` by `size` pixels of three bytes each, as a PNG, its pixels deflated.

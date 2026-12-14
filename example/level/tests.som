@@ -400,3 +400,42 @@ fn the_levels_hoarding_is_built_on_the_curtains_long_sides_and_nowhere_a_tower_i
     let without = small_castle().build(palette())
     assert(count(&with_towers, STONE) >= count(&without, STONE), "none fewer")
 }
+
+/// The highest corner of the `i`th part.
+fn highest(built: &structure::Built, i: usize) -> f32 {
+    let part = built.parts.get(i) else return 0.0
+    let mut top: f32 = 0.0
+    for p in &part.positions { top = top.max(p.y) }
+    top
+}
+
+@test
+fn a_roofed_tower_has_a_cone_of_slate_over_its_eaves_and_no_parapet() {
+    let mut open = Plan::new()
+    open.towers.push(Tower::round(vec2(0.0, 0.0), 3.8, 20, 16.0, TowerStyle::corner()))
+    let flat = open.build(palette())
+    let mut plan = Plan::new()
+    let mut tower = Tower::round(vec2(0.0, 0.0), 3.8, 20, 16.0, TowerStyle::corner())
+    tower.roofed(0.6, 7.5)
+    plan.towers.push(tower)
+    let roofed = plan.build(palette())
+    assert((highest(&flat, STONE) - 17.2).abs() < 0.5, "a flat one reaches its parapet")
+    assert(highest(&roofed, STONE) > 24.5 && highest(&roofed, STONE) < 25.5, "a roofed one, its spike over the point of its roof")
+    assert(count(&roofed, DRESSED) < count(&flat, DRESSED), "no merlons, which are the dressed stone")
+    assert(wound_as_they_face(&roofed, STONE) && wound_as_they_face(&roofed, DRESSED), "wound as they face")
+    // A face of slates to each of the twenty sides.
+    let mut up = 0
+    for t in 0..count(&roofed, STONE) {
+        let (a, b, c, normal) = triangle(&roofed, STONE, t)
+        if a.y.min(b.y).min(c.y) > 15.99 && normal.y > 0.4 && normal.y < 0.9 { up += 1 }
+    }
+    assert(up == 20, "one face to a side")
+}
+
+@test
+fn the_levels_round_towers_are_roofed_and_the_square_ones_are_not() {
+    let plan = castle()
+    let mut roofed = 0
+    for tower in &plan.towers { if tower.roof.rise > 0.0 { roofed += 1 } }
+    assert(roofed == 2, "the two round ones at the back")
+}
