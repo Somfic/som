@@ -55,6 +55,12 @@ impl Palette {
     }
 }
 
+/// Which way the first face of `brush` looks, or up for one with none: for a material to be picked by.
+fn first_facing(brush: &Brush) -> Vec3 {
+    let first = brush.faces.get(0) else return vec3(0.0, 1.0, 0.0)
+    first.facing
+}
+
 /// A shade that changes nothing.
 pub fn plain(shade: &Shade) -> Vec4 = vec4(1.0, 1.0, 1.0, 1.0);
 
@@ -149,6 +155,22 @@ impl Built {
         let from = self.part_len(i)
         let part = self.parts.get_mut(i) else return
         if .wear.is_none { part.block(origin, along, out, size) } else { part.rough_block(origin, along, out, size, .wear, vec4(0.0, 0.0, 0.0, 0.0), (size.z - set_in).max(0.02)) }
+        self.shaded(i, from, tag)
+    }
+
+    /// A `Brush` put in, of the tag `tag`, in the part of the material it is made of (by `at`, a place on it, and which way its first face looks), shaded a little differently from
+    /// the next by where `at` is, as a block is, and by `shade`.
+    pub fn brush(&mut self, tag: &string, at: Vec3, brush: &Brush) {
+        let looks = first_facing(brush)
+        let i = self.index(tag, at, looks)
+        let from = self.part_len(i)
+        let part = self.parts.get_mut(i) else return
+        let light = 0.78 + 0.4 * scatter(at, 1.0)
+        let warm = (scatter(at, 2.0) - 0.5) * 0.12
+        let before = part.tint
+        part.tint = vec4(light * (1.0 + warm), light, light * (1.0 - warm), 1.0)
+        part.brush(brush, vec2(at.x * 0.37 + at.z * 0.61, at.y * 0.53))
+        part.tint = before
         self.shaded(i, from, tag)
     }
 
