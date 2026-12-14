@@ -38,6 +38,8 @@ pub struct Spot {
     /// Whether nothing of the scene is solid a little way out of the face in front of it, and (for a hole through) behind it, a little way past the face on the other side.
     pub free_ahead: bool,
     pub free_behind: bool,
+    /// Whether no hole already cut in this face (by a detail before this one) is near it: a hole's width and a little more.
+    pub clear: bool,
     /// How far through the stone the face is to air again (a very great distance if it is not).
     pub behind: f32,
 }
@@ -46,6 +48,8 @@ pub struct Spot {
 @const CLEAR: f32 = 0.4;
 /// How far each way along a face from a place the free places are looked at, over a hole's width.
 @const BROAD: f32 = 0.7;
+/// How near another hole a place is not clear of it.
+@const NEAR: f32 = 0.4;
 
 /// The places `pattern` gives on `face` for a hole of `half` size, each with what is round it known: `reach` past the far side of a hole through (0 for one that doesn't).
 pub fn spots(scene: &Scene, face: &Facet, pattern: &Pattern, half: Vec2, reach: f32) -> List<Spot> {
@@ -70,8 +74,12 @@ pub fn spots(scene: &Scene, face: &Facet, pattern: &Pattern, half: Vec2, reach: 
                 if scene.occupied(line + face.out * CLEAR, y) { ahead = false }
                 if reach > 0.0 && scene.occupied(line - face.out * reach, y) { behind = false }
             }
+            let mut clear = true
+            for c in &scene.cuts {
+                if c.structure == face.structure && c.side == face.side && (c.x - face.x).abs() < 0.001 && (c.s - s).abs() < half.x + c.half.x + NEAR && (c.y - y).abs() < half.y + c.half.y + NEAR { clear = false }
+            }
             let along = s - face.from
-            out.push(Spot { tag: Share::share(&face.tag), structure: face.structure, side: face.side, at: face.at(s, y, face.x), normal: lift(face.out, 0.0), height: y, row, column, length: face.length, along, edge: along.min(face.length - along), free_ahead: ahead, free_behind: behind, behind: face.behind })
+            out.push(Spot { tag: Share::share(&face.tag), structure: face.structure, side: face.side, at: face.at(s, y, face.x), normal: lift(face.out, 0.0), height: y, row, column, length: face.length, along, edge: along.min(face.length - along), free_ahead: ahead, free_behind: behind, clear, behind: face.behind })
         }
     }
     out

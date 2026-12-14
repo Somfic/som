@@ -452,8 +452,16 @@ fn gate_sides(built: &mut structure::Built, rings: &List<List<Vec2>>, section: &
     let dir = vec3(dir2.x, 0.0, dir2.y)
     let mut below: List<usize> = List::empty()
     for j in 0..section.len { if section[j].y <= cut + 0.0001 { below.push(j) } }
-    let mut flat: List<Vec2> = List::with_capacity(below.len)
+    let mut flat: List<Vec2> = List::with_capacity(below.len + 1)
     for j in &below { flat.push(nth(section, j, ZERO)) }
+    // A profile that doesn't come down again (a tower's) is closed along the ground, under where it crosses the cut.
+    let last = nth(&below, below.len - 1, 0)
+    let end = nth(section, last, ZERO)
+    let grounded = end.y > 0.0001
+    if grounded {
+        flat.push(vec2(end.x, 0.0))
+        below.push(last)
+    }
     let reversed = area(&flat) < 0.0
     let ordered = positive(&flat)
     let tris = triangles(&ordered)
@@ -461,10 +469,12 @@ fn gate_sides(built: &mut structure::Built, rings: &List<List<Vec2>>, section: &
         let mut corners: List<Vec3> = List::with_capacity(below.len)
         let mut uvs: List<Vec2> = List::with_capacity(below.len)
         for m in 0..below.len {
-            let j = nth(&below, if reversed { below.len - 1 - m } else { m }, 0)
+            let k = if reversed { below.len - 1 - m } else { m }
+            let j = nth(&below, k, 0)
             let s = nth(section, j, ZERO)
-            corners.push(lift(ring_point(rings, j, vertex), s.y))
-            uvs.push(s)
+            let y = if grounded && k == below.len - 1 { 0.0 } else { s.y }
+            corners.push(lift(ring_point(rings, j, vertex), y))
+            uvs.push(vec2(s.x, y))
         }
         built.polygon(&"passage", &corners, &uvs, &tris, facing)
     }

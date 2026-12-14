@@ -52,6 +52,7 @@ fn castle() -> Plan {
     plan.towers.push(Tower::gatehouse(vec2(x1 + 1.25 + 2.5, 0.0), vec2(1.0, 0.0), 9.0, 5.0, 12.0, 3.6, 4.6, style))
     plan.details.push(wall_loops())
     plan.details.push(tower_loops())
+    plan.details.push(putlog_holes())
     plan
 }
 
@@ -86,6 +87,22 @@ mod fn wall_loops() -> structure::Opening {
         depth: 0.8,
         through: true,
         frame: 0.22,
+    }
+}
+
+/// Putlog holes: the square holes the scaffolding's poles went into, in a staggered grid every 1.6 metres on the outside of the walls and towers, a hand deep, where there is no
+/// arrow loop or its frame.
+mod fn putlog_holes() -> structure::Opening {
+    structure::Opening {
+        tag: string::from("opening"),
+        frame_tag: string::from("frame"),
+        when: (s) => s.tag == "outside" && s.free_ahead && s.clear,
+        pattern: structure::Pattern { spacing: 1.6, margin: 1.4, first: 2.9, step: 1.6, rows: 4, stagger: true },
+        mouth: vec2(0.07, 0.07),
+        end: vec2(0.07, 0.07),
+        depth: 0.3,
+        through: false,
+        frame: 0.0,
     }
 }
 
