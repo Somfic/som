@@ -330,6 +330,11 @@ pub struct Draw {
     pub diffuse_transmission: gpu::Texture,
     pub kind_map: gpu::Texture,
     pub kind_mapped: f32,
+    /// How high the surface is, and how far in its black is, in metres: 0 for none (`scene::Skin::height`).
+    pub height: gpu::Texture,
+    pub depth: f32,
+    /// How much each stone the height picture's green tells apart differs in shade from the next (`scene::Skin::variation`).
+    pub variation: f32,
     /// Where each of the pictures is on the surface.
     pub places: scene::Places,
 }
@@ -431,36 +436,63 @@ pub fn project_skinned(c: scene::SkinnedCorner, d: &SkinnedDraw) -> gpu::Vertex<
 @fragment
 pub fn surface_skinned(p: Passed, d: &SkinnedDraw) -> Surface = surface(p, &d.draw);
 
+/// How each stone of a material whose height picture tells them apart (in its green: a number for each stone, 0 for the joints) is shaded at `uv`: lighter or darker and
+/// warmer or cooler by `draw.variation`, by a hash of which stone it is and which repeat of the picture, so that a wall of one picture of stones doesn't show the picture's
+/// pattern. White where the material doesn't vary.
+fn stone_shade(draw: &Draw, uv: Vec2, uv1: Vec2, g: &Changes) -> Vec3 {
+    if draw.variation <= 0.0 { return vec3(1.0, 1.0, 1.0) }
+    let at = draw.places.height.apply(uv, uv1)
+    let stone = draw.height.sample_grad(at, g.across(draw.places.height), g.down(draw.places.height)).g
+    if stone < 0.02 { return vec3(1.0, 1.0, 1.0) }
+    let repeat = vec2(at.x.floor(), at.y.floor())
+    let light = ((stone * 91.7 + repeat.x * 12.9898 + repeat.y * 78.233).sin() * 43758.547).fract()
+    let warmth = ((stone * 53.3 + repeat.x * 39.346 + repeat.y * 11.135).sin() * 24634.635).fract()
+    let bright = 1.0 + draw.variation * (light * 2.0 - 1.0)
+    let warm = (warmth - 0.5) * draw.variation * 0.35
+    vec3(bright * (1.0 + warm), bright, bright * (1.0 - warm))
+}
+
 /// Each pixel of a triangle: where it is, and the material's picture there, smoothed to the
 /// size a pixel is (mipmaps, and at a slant), repeated past the edges as models expect, and the
 /// right way up.
 @fragment
 pub fn surface(p: Passed, draw: &Draw) -> Surface {
-    let uv = vec2(p.uv.x, 1.0 - p.uv.y)
-    let uv1 = vec2(p.uv1.x, 1.0 - p.uv1.y)
-    // Both looked up before anything is thrown away: the level is judged from the pixels beside.
-    let mask = draw.mask.sample_smooth(draw.places.mask.apply(uv, uv1))
-    let texel = draw.diffuse.sample_smooth(draw.places.diffuse.apply(uv, uv1))
+    let flat = vec2(p.uv.x, 1.0 - p.uv.y)
+    let flat1 = vec2(p.uv1.x, 1.0 - p.uv1.y)
+    // How far each set of coordinates, and the surface, goes from a pixel to the next: worked out before anything moves them, for each
+    // picture to be looked up as far away as the surface is, wherever the bumps' depths move it to.
+    let g = Changes::of(flat, flat1)
+    let dx = vec3(gpu::changes(p.position.x).x, gpu::changes(p.position.y).x, gpu::changes(p.position.z).x)
+    let dy = vec3(gpu::changes(p.position.x).y, gpu::changes(p.position.y).y, gpu::changes(p.position.z).y)
+    // Where the eye's ray meets the bumps, if the material has depths: the coordinates moved there.
+    let moved = parallax(&p, draw, flat, flat1, &g, dx, dy)
+    let in_second = draw.places.height.set > 0.5
+    let uv = if in_second { flat } else { flat + moved }
+    let uv1 = if in_second { flat1 + moved } else { flat1 }
+    let mask = draw.mask.sample_grad(draw.places.mask.apply(uv, uv1), g.across(draw.places.mask), g.down(draw.places.mask))
+    let texel = draw.diffuse.sample_grad(draw.places.diffuse.apply(uv, uv1), g.across(draw.places.diffuse), g.down(draw.places.diffuse))
     // The bumps' picture here, and a pixel across and down from it, for how it slopes.
     let relief_at = draw.places.relief.apply(uv, uv1)
-    let here = draw.relief.sample_smooth(relief_at)
-    let across = draw.relief.sample_smooth(relief_at + vec2(draw.texel.x, 0.0))
-    let down = draw.relief.sample_smooth(relief_at + vec2(0.0, draw.texel.y))
-    let metal_rough = draw.metal_rough.sample_smooth(draw.places.metal_rough.apply(uv, uv1))
-    let occluded = draw.occluded.sample_smooth(draw.places.occluded.apply(uv, uv1))
-    let glowing = draw.glowing.sample_smooth(draw.places.glowing.apply(uv, uv1))
-    let specular = draw.specular.sample_smooth(draw.places.specular.apply(uv, uv1))
-    let specular_colour = draw.specular_colour.sample_smooth(draw.places.specular_colour.apply(uv, uv1))
-    let coat = draw.coat.sample_smooth(draw.places.coat.apply(uv, uv1))
-    let coat_roughness = draw.coat_roughness.sample_smooth(draw.places.coat_roughness.apply(uv, uv1))
-    let sheen_colour = draw.sheen_colour.sample_smooth(draw.places.sheen_colour.apply(uv, uv1))
-    let sheen_roughness = draw.sheen_roughness.sample_smooth(draw.places.sheen_roughness.apply(uv, uv1))
-    let film = draw.film.sample_smooth(draw.places.film.apply(uv, uv1))
-    let film_thickness = draw.film_thickness.sample_smooth(draw.places.film_thickness.apply(uv, uv1))
-    let transmission = draw.transmission.sample_smooth(draw.places.transmission.apply(uv, uv1))
-    let anisotropy = draw.anisotropy.sample_smooth(draw.places.anisotropy.apply(uv, uv1))
-    let scatter_colour = draw.scatter_colour.sample_smooth(draw.places.scatter_colour.apply(uv, uv1)).rgb.to_linear()
-    let diffuse_transmission = draw.diffuse_transmission.sample_smooth(draw.places.diffuse_transmission.apply(uv, uv1))
+    let relief_across = g.across(draw.places.relief)
+    let relief_down = g.down(draw.places.relief)
+    let here = draw.relief.sample_grad(relief_at, relief_across, relief_down)
+    let across = draw.relief.sample_grad(relief_at + vec2(draw.texel.x, 0.0), relief_across, relief_down)
+    let down = draw.relief.sample_grad(relief_at + vec2(0.0, draw.texel.y), relief_across, relief_down)
+    let metal_rough = draw.metal_rough.sample_grad(draw.places.metal_rough.apply(uv, uv1), g.across(draw.places.metal_rough), g.down(draw.places.metal_rough))
+    let occluded = draw.occluded.sample_grad(draw.places.occluded.apply(uv, uv1), g.across(draw.places.occluded), g.down(draw.places.occluded))
+    let glowing = draw.glowing.sample_grad(draw.places.glowing.apply(uv, uv1), g.across(draw.places.glowing), g.down(draw.places.glowing))
+    let specular = draw.specular.sample_grad(draw.places.specular.apply(uv, uv1), g.across(draw.places.specular), g.down(draw.places.specular))
+    let specular_colour = draw.specular_colour.sample_grad(draw.places.specular_colour.apply(uv, uv1), g.across(draw.places.specular_colour), g.down(draw.places.specular_colour))
+    let coat = draw.coat.sample_grad(draw.places.coat.apply(uv, uv1), g.across(draw.places.coat), g.down(draw.places.coat))
+    let coat_roughness = draw.coat_roughness.sample_grad(draw.places.coat_roughness.apply(uv, uv1), g.across(draw.places.coat_roughness), g.down(draw.places.coat_roughness))
+    let sheen_colour = draw.sheen_colour.sample_grad(draw.places.sheen_colour.apply(uv, uv1), g.across(draw.places.sheen_colour), g.down(draw.places.sheen_colour))
+    let sheen_roughness = draw.sheen_roughness.sample_grad(draw.places.sheen_roughness.apply(uv, uv1), g.across(draw.places.sheen_roughness), g.down(draw.places.sheen_roughness))
+    let film = draw.film.sample_grad(draw.places.film.apply(uv, uv1), g.across(draw.places.film), g.down(draw.places.film))
+    let film_thickness = draw.film_thickness.sample_grad(draw.places.film_thickness.apply(uv, uv1), g.across(draw.places.film_thickness), g.down(draw.places.film_thickness))
+    let transmission = draw.transmission.sample_grad(draw.places.transmission.apply(uv, uv1), g.across(draw.places.transmission), g.down(draw.places.transmission))
+    let anisotropy = draw.anisotropy.sample_grad(draw.places.anisotropy.apply(uv, uv1), g.across(draw.places.anisotropy), g.down(draw.places.anisotropy))
+    let diffuse_transmission = draw.diffuse_transmission.sample_grad(draw.places.diffuse_transmission.apply(uv, uv1), g.across(draw.places.diffuse_transmission), g.down(draw.places.diffuse_transmission))
+    let scatter_colour = draw.scatter_colour.sample_grad(draw.places.scatter_colour.apply(uv, uv1), g.across(draw.places.scatter_colour), g.down(draw.places.scatter_colour)).rgb.to_linear()
     // Which of its material's kinds this place is, if the frame wants it and the material has a map of them: 0 to 3 from the map's red, looked up as it is painted (the nearest: a kind is not a thing to blend).
     let mut variant: u32 = 0
     if draw.view.kinds > 0.5 && draw.kind_mapped > 0.5 {
@@ -489,7 +521,7 @@ pub fn surface(p: Passed, draw: &Draw) -> Surface {
         part: p.part,
         triangle: p.triangle,
         first: words(
-            pack_colour((texel.rgb.to_linear() * draw.tint) as Vec3 * p.color) | (variant << 30),
+            pack_colour((texel.rgb.to_linear() * draw.tint) as Vec3 * p.color * stone_shade(draw, uv, uv1, &g)) | (variant << 30),
             pack_normal(p.normal.normalized),
             pack_normal(bent(&p, draw, here, across, down)),
             pack_made(metal_rough.b * draw.metallic, metal_rough.g * draw.roughness, occlusion) | (byte(diffuse_transmission.a) << 24),
@@ -502,6 +534,117 @@ pub fn surface(p: Passed, draw: &Draw) -> Surface {
         ),
         third: Vector::new([(byte(transmission.r) | (byte(stretch_strength) << 8) | (pack_565(scatter_colour as Vec3) << 16)) as i32, pack_normal(stretch_direction) as i32]),
     }
+}
+
+/// How far a pixel's coordinates go from it to the next pixel across the screen and to the next down it, of the first set and of the second.
+struct Changes {
+    pub across: Vec2,
+    pub down: Vec2,
+    pub across1: Vec2,
+    pub down1: Vec2,
+}
+
+impl Changes {
+    /// Where the coordinates are `uv` and `uv1`: only where every pixel of a triangle gets to it.
+    fn of(uv: Vec2, uv1: Vec2) -> Changes {
+        let u = gpu::changes(uv.x)
+        let v = gpu::changes(uv.y)
+        let u1 = gpu::changes(uv1.x)
+        let v1 = gpu::changes(uv1.y)
+        Changes { across: vec2(u.x, v.x), down: vec2(u.y, v.y), across1: vec2(u1.x, v1.x), down1: vec2(u1.y, v1.y) }
+    }
+
+    /// How far `place`'s picture goes from a pixel to the next across the screen.
+    fn across(&self, place: scene::Place) -> Vec2 = place.turn(if place.set > 0.5 { .across1 } else { .across });
+
+    /// And to the next down it.
+    fn down(&self, place: scene::Place) -> Vec2 = place.turn(if place.set > 0.5 { .down1 } else { .down });
+}
+
+/// The fewest and most steps the eye's ray takes into a material's depths: few looking straight at it, more at a slant, where it goes further across.
+@const FEWEST_STEPS: f32 = 8.0
+@const MOST_STEPS: f32 = 48.0
+/// How many times the place the ray crosses the surface is looked for again between the two steps it's between.
+@const REFINE: i32 = 4
+
+/// How steeply the ray is taken to go in, at least, as the cosine of its angle to the normal: flatter than this, it would cross the picture many times
+/// over for a depth, and the bumps would smear. 
+@const SHALLOWEST: f32 = 0.2
+
+/// Parallax occlusion mapping: how far the coordinates of the height's set move, from `uv` (or `uv1`), to where the ray from the eye through this pixel first
+/// meets the surface the material's heights make, `draw.depth` metres deep at their black, below the triangle at their white. Nothing if the material has no
+/// depths, or where the whole of them is less than a pixel across, far off: there the triangle is as good. `dx` and `dy` are how far the surface goes from a
+/// pixel to the next across and down the screen, which say how the coordinates lie in the world, whatever the model's tangents.
+fn parallax(p: &Passed, draw: &Draw, uv: Vec2, uv1: Vec2, g: &Changes, dx: Vec3, dy: Vec3) -> Vec2 {
+    let still = vec2(0.0, 0.0)
+    if draw.depth <= 0.0 { return still }
+    let n = p.normal.normalized
+    let look = (p.position - draw.view.camera.eye).normalized
+    let facing = -look.dot(n)
+    if facing <= 0.0 { return still }
+    let place = draw.places.height
+    let in_second = place.set > 0.5
+    let along = if in_second { g.across1 } else { g.across }
+    let down = if in_second { g.down1 } else { g.down }
+    // Which way each coordinate grows along the surface, and how fast, in the world: from how the pixel's step across and down the screen
+    // changes both the surface and the coordinates.
+    let beside_down = dy.cross(n)
+    let beside_across = n.cross(dx)
+    let area = dx.dot(beside_down)
+    if area.abs() < 0.0000000001 { return still }
+    let grows_u = (beside_down * along.x + beside_across * down.x) / area
+    let grows_v = (beside_down * along.y + beside_across * down.y) / area
+    // How far along the surface the ray goes on its way to the deepest: its slide for each metre in, times the depth, in coordinates.
+    let slide = (look + n * facing) / facing.max(SHALLOWEST) * draw.depth
+    let whole = vec2(slide.dot(grows_u), slide.dot(grows_v))
+    // How many pixels that is on the screen: under one, far off or head on, the depths aren't seen; from one to two they come in.
+    let pixel = along.length.max(down.length).max(0.0000001)
+    let seen = ((whole.length / pixel - 1.0)).clamp(0.0, 1.0)
+    if seen <= 0.0 { return still }
+    let total = whole * seen
+    let steps = FEWEST_STEPS + (MOST_STEPS - FEWEST_STEPS) * (1.0 - facing)
+    let step = 1.0 / steps
+    let picture_across = place.turn(along)
+    let picture_down = place.turn(down)
+    // Down the ray a layer at a time, until it is deeper than the surface there; then the place between the last two where they cross.
+    let mut layer = 0.0
+    let mut ground = 1.0 - draw.height.sample_grad(place.apply(uv, uv1), picture_across, picture_down).r
+    let mut last_layer = 0.0
+    let mut last_ground = ground
+    let start = if in_second { uv1 } else { uv }
+    for i in 0..(MOST_STEPS as i32) {
+        if layer >= ground || i as f32 >= steps { break }
+        last_layer = layer
+        last_ground = ground
+        layer = layer + step
+        let at = start + total * layer
+        ground = 1.0 - draw.height.sample_grad(place.apply(at, at), picture_across, picture_down).r
+    }
+    // Between the last layer above the surface and the first below it, closer each time to where they cross: a cliff of the heights, a stone's
+    // edge, is found where it is and not a step off it, which shows at a slant as ribs.
+    let mut high = last_layer
+    let mut high_ground = last_ground
+    let mut low = layer
+    let mut low_ground = ground
+    for i in 0..REFINE {
+        let above = high_ground - high
+        let below = low - low_ground
+        if above + below <= 0.00001 { break }
+        let middle = high + (low - high) * above / (above + below)
+        let at = start + total * middle
+        let there = 1.0 - draw.height.sample_grad(place.apply(at, at), picture_across, picture_down).r
+        if middle >= there {
+            low = middle
+            low_ground = there
+        } else {
+            high = middle
+            high_ground = there
+        }
+    }
+    let above = high_ground - high
+    let below = low - low_ground
+    let crossing = if above + below > 0.00001 { high + (low - high) * above / (above + below) } else { low }
+    total * crossing.min(1.0)
 }
 
 /// The way across a picture and the way down it, at a pixel: each a length of 1, and square to the
@@ -584,6 +727,9 @@ impl Draw {
             diffuse_transmission: skin.layers.diffuse_transmission,
             kind_map: skin.layers.kind_map,
             kind_mapped: skin.kind_mapped,
+            height: skin.height,
+            depth: skin.depth,
+            variation: skin.variation,
             places: skin.places,
         }
     }

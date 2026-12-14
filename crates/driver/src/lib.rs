@@ -7,7 +7,7 @@ mod error;
 mod headers;
 mod imports;
 mod libraries;
-mod libs_dir;
+mod extern_dir;
 mod extern_code;
 mod session;
 mod load;

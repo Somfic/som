@@ -203,11 +203,11 @@ impl HeaderImport<'_> {
     fn import(&self, module_name: &str) -> Result<(String, PathBuf), LoadError> {
         let written_in = Path::new(self.span.source.identifier()).parent();
         let beside = (self.beside.map(|dir| dir.join(self.header))).filter(|path| path.is_file());
-        // `use extern "stb"`: in its own folder, `libs/stb`, wherever in it.
+        // `use extern "stb"`: in its own folder, `.build/extern/stb`, wherever in it.
         let own_folder = (self.library.filter(|l| !som_lang::is_js_module(l)))
             .zip(written_in)
-            .and_then(|(library, dir)| crate::libs_dir::find(library, dir));
-        let own = (own_folder.as_ref()).and_then(|folder| crate::libs_dir::header(folder, self.header));
+            .and_then(|(library, dir)| crate::extern_dir::find(library, dir));
+        let own = (own_folder.as_ref()).and_then(|folder| crate::extern_dir::header(folder, self.header));
         let found = beside
             .or(own)
             .ok_or(())
@@ -267,7 +267,7 @@ impl HeaderImport<'_> {
         let json = clang::syntax_tree(path, self.root, self.toolchain)?;
         // What the macros stand for, worked out by clang: those through macros taking
         // arguments, `WGPU_BUFFER_DESCRIPTOR_INIT`, too.
-        let own_dirs = crate::libs_dir::containing(path).map(|folder| crate::libs_dir::own_header_dirs(&folder)).unwrap_or_default();
+        let own_dirs = crate::extern_dir::containing(path).map(|folder| crate::extern_dir::own_header_dirs(&folder)).unwrap_or_default();
         let values = macros::values(&preprocessed, header, &own_dirs);
         let probes = clang::probe(path, &values, self.root, self.toolchain);
         Ok(emit::generate(

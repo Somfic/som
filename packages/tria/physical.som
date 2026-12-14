@@ -12,6 +12,8 @@
 
 /// How many times as hard a foot is pulled to where the base has it as a hand or the head: a foot carries a leg.
 @const FOOT_REACH: f32 = 3.0
+/// How hard a hand that holds something (`Grip`) is pulled to where the pose has it, as a share of the head's: as firmly as the head is, for an arm held out with a weight in it.
+@const GRIP_REACH: f32 = 1.0
 
 /// What the balance of the real centre of mass is made of (`Physical::physical`): how far the pelvis goes sideways for each metre the centre is off the feet that stand, how far the trunk leans for each metre (over its height), at most how far the pelvis goes, in metres, and the trunk leans,
 /// in radians, and how fast they go there, as `1 - e^(-ease * seconds)` of the way each frame.
@@ -109,6 +111,16 @@ impl ecs::Inspect for Physical {
 /// rig was made) would be the base's again, lowered a second time by whatever the base has put the pelvis below it (a crouch in a step, a foot placement's drop).
 mod fn blended(base: &anim::Pose, ragdoll: &anim::Pose, weight: f32) -> anim::Pose = blended_by(base, ragdoll, weight, &List::empty(), 1.0, 1.0);
 
+/// Whether every place and turn in `pose` is a number: none is NaN or infinite.
+mod fn finite(pose: &anim::Pose) -> bool {
+    for l in &pose.locals {
+        let sum = l.position.x + l.position.y + l.position.z + l.rotation.x + l.rotation.y + l.rotation.z + l.rotation.w + l.scale
+        // NaN isn't equal to itself, and an infinity less itself is NaN.
+        if !(sum - sum == 0.0) { return false }
+    }
+    true
+}
+
 /// As `blended`, each joint by its own weight: `kinds` says which are the trunk's (`trunk` of `weight`), which are loose (`loose` of it), and the rest (none of it) -- or, with no `kinds`, all of them by `weight`.
 mod fn blended_by(base: &anim::Pose, ragdoll: &anim::Pose, weight: f32, kinds: &List<u8>, trunk: f32, loose: f32) -> anim::Pose {
     let mut locals: List<Transform> = List::with_capacity(base.locals.len)
@@ -138,6 +150,7 @@ impl Behaviour for Physical {
         let legs = legs_of_figure(world, me)
         let facings = facings_of(world, me)
         let (heading, load_left, load_right, waist) = bearing_of(world, me)
+        let (gripping, gripping_hand_joint, gripping_left) = gripping_hand(world, me)
         // The ragdoll is taken out of the simulation's drawing and out of the capsule's way first, whatever else is true of the figure this frame.
         if !self.started {
             let physics = world.get_mut<Simulation>(sim) else return
@@ -257,7 +270,9 @@ impl Behaviour for Physical {
                 physics.hold_bones(me, held, which)
                 physics.set_lifted(me, &lifted)
                 // The head and the hands are pulled to where the base has them: the joints' springs let the body sag from it, and this is what brings it back.
-                physics.loosen_arms(me, self.arms)
+                // An arm that holds something (`Grip`) is held up as firmly as the body is, and its hand is pulled to where the grip has it.
+                let (left_arm, right_arm) = if gripping { if gripping_left { (1.0, self.arms) } else { (self.arms, 1.0) } } else { (self.arms, self.arms) }
+                physics.loosen_arms(me, left_arm, right_arm)
                 let ends = physics.end_effectors(me)
                 let first_end = ends.get(0)
                 let head_joint = if first_end { *first_end } else { 0 }
@@ -271,6 +286,7 @@ impl Behaviour for Physical {
                     // The head at full, a hand at `hands` of it, a foot more.
                     let mut share = if j == head_joint { 1.0 } else { self.hands }
                     if heavy { share = FOOT_REACH }
+                    if gripping && j == gripping_hand_joint { share = GRIP_REACH }
                     physics.reach(me, j, there.position, self.reach * share)
                 }
                 physics.soften_hips(me, self.physical > 0.0)
@@ -286,7 +302,13 @@ impl Behaviour for Physical {
                     }
                 }
                 // What is drawn: the ragdoll's pose as the last step left it, toward the base's.
-                let shown = physics.pose_of(me)
+                let mut shown = physics.pose_of(me)
+                // A ragdoll that has come apart (its pose not numbers) is put back where the pose has it, and what is drawn this frame is the pose: what it would draw spreads to the camera, the lights and the GPU.
+                if shown && !finite(&shown.pose) {
+                    som::io::println("the ragdoll came apart: put back where the pose has it")
+                    physics.recover(me)
+                    shown = none
+                }
                 if shown && self.weight > 0.0 {
                     actor.character.pose = blended_by(&actor.character.pose, &shown.pose, self.weight.min(1.0), &self.kinds, self.trunk, self.loose)
                     // The pelvis where the body has it, if it is let go from where the gait has it: how far it has gone and turned, about where it is held, is the root's, which the ragdoll's hips ride on.
@@ -385,6 +407,12 @@ fn kinds_of(skeleton: &anim::Skeleton, trunk: &List<usize>, loose: &List<usize>,
 }
 
 /// Which way the figure goes along the ground, in the world (nothing, if it has no gait), what it carries in its left and right hands, in kilograms, and its waist joint, from its gait.
+/// Whether the figure holds something in a hand with its `Grip`, which hand's joint, and whether it is the left.
+fn gripping_hand(world: &ecs::World, me: ecs::Entity) -> (bool, usize, bool) {
+    let grip = world.get<Grip>(me) else return (false, 0, false)
+    (grip.on, grip.hand_joint(), grip.left())
+}
+
 fn bearing_of(world: &ecs::World, me: ecs::Entity) -> (Vec3, f32, f32, usize?) {
     let gait = world.get<Gait>(me)
     if gait { return (gait.footsteps.heading, gait.load(false), gait.load(true), gait.waist()) }

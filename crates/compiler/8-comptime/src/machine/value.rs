@@ -451,6 +451,7 @@ impl Machine<'_, '_> {
                     BinOp::Subtract => Value::Float(round(a - b)),
                     BinOp::Multiply => Value::Float(round(a * b)),
                     BinOp::Divide => Value::Float(round(a / b)),
+                    BinOp::Modulo => Value::Float(round(a % b)),
                     BinOp::LessThan => Value::Bool(a < b),
                     BinOp::GreaterThan => Value::Bool(a > b),
                     BinOp::LessThanOrEqual => Value::Bool(a <= b),

@@ -1,0 +1,7 @@
+Package {
+    name: "masonry"
+    uses: [
+        local("../model"),
+        local("../image")
+    ]
+}

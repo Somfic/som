@@ -99,6 +99,9 @@ impl Place {
         let at = vec3(chosen.x, chosen.y, 1.0)
         vec2(.across.dot(at), .down.dot(at))
     }
+
+    /// How far `change`, a step across the surface's coordinates, goes in the picture: what `apply` makes of it, less where it's moved to.
+    pub fn turn(&self, change: Vec2) -> Vec2 = vec2(.across.x * change.x + .across.y * change.y, .down.x * change.x + .down.y * change.y);
 }
 
 /// Where each of a material's pictures is.
@@ -122,6 +125,7 @@ pub struct Places {
     pub scatter_colour: Place,
     pub diffuse_transmission: Place,
     pub kind_map: Place,
+    pub height: Place,
 }
 
 impl Copy for Places {}
@@ -150,6 +154,7 @@ impl Places {
             scatter_colour: at,
             diffuse_transmission: at,
             kind_map: at,
+            height: at,
         }
     }
 }
@@ -398,6 +403,12 @@ pub struct Skin {
     pub aniso_textured: f32,
     /// 1 if the material has a map of which kind each place of it is (`layers.kind_map`), 0 if it hasn't.
     pub kind_mapped: f32,
+    /// How high the surface is at each point, in its red: white the triangle's surface, black `depth` metres in from it. What
+    /// parallax occlusion mapping finds the bricks and mortar of a wall in, at a slant, without triangles for them. A `depth` of 0 has none.
+    pub height: gpu::Texture,
+    pub depth: f32,
+    /// How much the stones the height picture's green tells apart differ in shade (`SOM_materials_height`'s `variation`): 0 for not at all.
+    pub variation: f32,
     pub places: Places,
 }
 
@@ -479,6 +490,9 @@ impl Skin {
             aniso_rotation: 0.0,
             aniso_textured: 0.0,
             kind_mapped: 0.0,
+            height: white,
+            depth: 0.0,
+            variation: 0.0,
             places: Places::identity(),
         }
     }
@@ -1050,6 +1064,17 @@ mod fn looks_of(gpu: &mut wgpu::Gpu, read: &model::Model) -> List<Look> {
                 skin.mask = cut.texture
                 skin.masked = true
                 coverage = cut.coverage
+            }
+        }
+        // Heights to look into, as `SOM_materials_height` has them: kept as they are, every step of them counting where a ray finds the surface.
+        let height = material.height
+        if height {
+            let got = kept_picture(gpu, read, &mut kept, height.texture.index, wgpu::PICTURE_PLAIN)
+            if got {
+                skin.height = got.texture
+                skin.depth = height.depth
+                skin.variation = height.variation
+                skin.places.height = place_of(height.texture.transform, height.texture.tex_coord)
             }
         }
         let heights = made.bumps

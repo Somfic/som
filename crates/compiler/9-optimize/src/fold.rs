@@ -163,21 +163,21 @@ fn binary(types: &TypeTable, op: BinOp, lhs: &Const, rhs: &Const) -> Option<Cons
                 (BinOp::Subtract, FloatTy::F32) => result((a as f32 - b as f32) as f64),
                 (BinOp::Multiply, FloatTy::F32) => result((a as f32 * b as f32) as f64),
                 (BinOp::Divide, FloatTy::F32) => result((a as f32 / b as f32) as f64),
+                (BinOp::Modulo, FloatTy::F32) => result((a as f32 % b as f32) as f64),
                 (BinOp::Add, _) => result(a + b),
                 (BinOp::Subtract, _) => result(a - b),
                 (BinOp::Multiply, _) => result(a * b),
                 (BinOp::Divide, _) => result(a / b),
+                (BinOp::Modulo, _) => result(a % b),
                 (BinOp::LessThan, _) => compare(a < b),
                 (BinOp::GreaterThan, _) => compare(a > b),
                 (BinOp::LessThanOrEqual, _) => compare(a <= b),
                 (BinOp::GreaterThanOrEqual, _) => compare(a >= b),
                 (BinOp::Equals, _) => compare(a == b),
                 (BinOp::NotEquals, _) => compare(a != b),
-                // The C backend has no `%` on floats; leave it for C to report. The type checker
-                // only lets integers have bits.
+                // The type checker only lets integers have bits.
                 (
-                    BinOp::Modulo
-                    | BinOp::And
+                    BinOp::And
                     | BinOp::Or
                     | BinOp::BitAnd
                     | BinOp::BitOr

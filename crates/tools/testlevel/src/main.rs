@@ -9,6 +9,9 @@
 //! - a ledge, a step of 30 centimetres, 3 metres deep;
 //! - a ceiling 1.5 metres up, over a tunnel 5 metres long and 2.5 wide.
 //!
+//! The castle behind the start isn't here: `example/level` builds it with `masonry`, of the stone drawn here (`textures/stone_*.png`, with a height map the renderer
+//! looks into, `SOM_materials_height`).
+//!
 //! The lanes are 2.5 wide and 3 apart, from z = -9 to 9, in that order, starting at x = 4 with the
 //! flat floor before them. The floor is `FLOOR` metres each way from the origin: a glTF has no infinity, and
 //! that is as far as the horizon.
@@ -299,12 +302,20 @@ fn gltf(level: &Level) -> (Value, Vec<u8>) {
             images.push(json!({"uri": format!("textures/{}_{kind}.png", set.name), "name": format!("{} {kind}", set.name)}));
         }
     }
+    // The heights of those that have them, after: each surface's, by its place, if it has one.
+    let mut heights = Vec::new();
+    for set in &level.surfaces {
+        heights.push(set.height.as_ref().map(|_| {
+            images.push(json!({"uri": format!("textures/{}_height.png", set.name), "name": format!("{} height", set.name)}));
+            images.len() - 1
+        }));
+    }
     let textures_of: Vec<Value> = (0..images.len()).map(|i| json!({"source": i, "sampler": 0})).collect();
     let materials: Vec<Value> = (level.materials.iter())
         .map(|m| {
             let first = m.surface * 3;
             // The pictures give the roughness and the metalness as they are drawn: the factors don't change them.
-            json!({
+            let mut material = json!({
                 "name": m.name,
                 "pbrMetallicRoughness": {
                     "baseColorFactor": m.tint,
@@ -315,12 +326,17 @@ fn gltf(level: &Level) -> (Value, Vec<u8>) {
                 },
                 "normalTexture": {"index": first + 1, "scale": 1.0},
                 "occlusionTexture": {"index": first + 2, "strength": 1.0},
-            })
+            });
+            if let Some(height) = heights[m.surface] {
+                material["extensions"] = json!({"SOM_materials_height": {"heightTexture": {"index": height}, "depth": level.surfaces[m.surface].depth}});
+            }
+            material
         })
         .collect();
     let scene: Vec<usize> = (0..nodes.len()).collect();
     let json = json!({
         "asset": {"version": "2.0", "generator": "som testlevel"},
+        "extensionsUsed": ["SOM_materials_height"],
         "scene": 0,
         "scenes": [{"name": "level", "nodes": scene}],
         "nodes": nodes,
@@ -345,13 +361,16 @@ fn main() -> ExitCode {
     let out = Path::new(&out);
     let level = level();
     let (json, bin) = gltf(&level);
+    let masonry = textures::masonry();
     let written = std::fs::create_dir_all(out)
         .and_then(|_| std::fs::write(out.join("level.bin"), &bin))
         .and_then(|_| textures::write(&out.join("textures"), &level.surfaces))
+        .and_then(|_| textures::write(&out.join("textures"), &masonry))
         .and_then(|_| std::fs::write(out.join("level.gltf"), serde_json::to_string_pretty(&json).unwrap()));
     match written {
         Ok(()) => {
-            println!("wrote {}: {} meshes, {} bytes, and {} pictures in textures/", out.join("level.gltf").display(), level.meshes.len(), bin.len(), level.surfaces.len() * 3);
+            let pictures = level.surfaces.iter().chain(&masonry).map(|s| 3 + s.height.is_some() as usize).sum::<usize>();
+            println!("wrote {}: {} meshes, {} bytes, and {pictures} pictures in textures/", out.join("level.gltf").display(), level.meshes.len(), bin.len());
             ExitCode::SUCCESS
         }
         Err(e) => {
@@ -480,7 +499,7 @@ mod texture_tests {
     /// elsewhere (they are drawn from noise that wraps, and shapes that repeat).
     #[test]
     fn the_surfaces_tile() {
-        for set in textures::all() {
+        for set in textures::all().into_iter().chain(textures::masonry()) {
             let size = set.size;
             let pixel = |x: usize, y: usize, k: usize| set.colour[(y * size + x) * 3 + k] as i32;
             let (mut inside, mut join) = (0, 0);
@@ -497,7 +516,7 @@ mod texture_tests {
 
     #[test]
     fn the_normals_are_unit_length_and_face_out_of_the_surface() {
-        for set in textures::all() {
+        for set in textures::all().into_iter().chain(textures::masonry()) {
             for texel in set.normal.chunks(3) {
                 let n: Vec<f32> = texel.iter().map(|&b| b as f32 / 255.0 * 2.0 - 1.0).collect();
                 let length = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();

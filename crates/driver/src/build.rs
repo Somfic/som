@@ -259,10 +259,10 @@ pub(crate) fn link_arguments(checked: &Checked) -> Vec<String> {
     };
     let mut also: Vec<String> = Vec::new();
     for library in libraries {
-        let Some(folder) = crate::libs_dir::containing(library) else {
+        let Some(folder) = crate::extern_dir::containing(library) else {
             continue;
         };
-        for flag in crate::libs_dir::link_flags(&folder, os) {
+        for flag in crate::extern_dir::link_flags(&folder, os) {
             if !also.contains(&flag) {
                 also.push(flag);
             }

@@ -1,9 +1,6 @@
-//! `libs/<name>/`: where a C library is found without saying where. From the file that names
-//! it, the first `libs/<name>` up the directories: `use extern "stb"` in
-//! `packages/image/image.som` finds `packages/image/libs/stb`, the package's own.
-//!
-//! Or, for C code a package is built with (`Dependency::Extern`), `.build/extern/<name>`, which som makes
-//! (`extern_code.rs`).
+//! `.build/extern/<name>/`: the C library som makes of the C code a package is built with (`Dependency::Extern`,
+//! `extern_code.rs`), found from the file that names it, the first one up the directories: `use stb` in
+//! `packages/image/image.som` finds `packages/image/.build/extern/stb`, the package's own.
 //!
 //! A C library's folder holds its header, `<name>.h` anywhere in it, and what it builds,
 //! `lib<name>.a` in it or in its `build/`. Every directory in it with a header is where the
@@ -11,12 +8,11 @@
 
 use std::path::{Path, PathBuf};
 
-const LIBS: &str = "libs";
 /// Where a C library's folder keeps what it builds, if not beside its header.
 const BUILD: &str = "build";
 const HEADER_EXTENSION: &str = "h";
 
-/// The folder `libs/<name>` nearest up from `folder`, or what som made of C code, `.build/extern/<name>`.
+/// The folder `.build/extern/<name>` nearest up from `folder`: what som made of the C code a package is built with.
 pub(crate) fn find(name: &str, folder: &Path) -> Option<PathBuf> {
     if name.is_empty() || name.contains(['/', '\\']) || name == "." || name == ".." {
         return None;
@@ -24,21 +20,15 @@ pub(crate) fn find(name: &str, folder: &Path) -> Option<PathBuf> {
     let start = std::path::absolute(folder).ok()?;
     start
         .ancestors()
-        .flat_map(|dir| {
-            let made = dir.join(som_lang::BUILD_DIR).join(crate::extern_code::EXTERN_DIR).join(name);
-            [dir.join(LIBS).join(name), made]
-        })
+        .map(|dir| dir.join(som_lang::BUILD_DIR).join(crate::extern_code::EXTERN_DIR).join(name))
         .find(|candidate| candidate.is_dir())
         .map(|found| crate::load::tidy(&found))
 }
 
-/// The C library folder `path` is inside, the `libs/<name>` nearest up from it, or the `.build/extern/<name>`
-/// of C code.
+/// The C library folder `path` is inside, the `.build/extern/<name>` nearest up from it.
 pub(crate) fn containing(path: &Path) -> Option<PathBuf> {
     let path = std::path::absolute(path).ok()?;
-    path.ancestors()
-        .find(|dir| dir.parent().and_then(Path::file_name).is_some_and(|p| p == LIBS) || is_extern(dir))
-        .map(Path::to_path_buf)
+    path.ancestors().find(|dir| is_extern(dir)).map(Path::to_path_buf)
 }
 
 /// Whether `dir` is made of C code: `.build/extern/<name>`.
@@ -126,18 +116,9 @@ pub(crate) fn header(folder: &Path, header: &str) -> Option<PathBuf> {
     found.into_iter().next()
 }
 
-/// The command that builds a C library folder, when it has a Makefile: `make -C libs/stb`.
+/// The command that builds a C library folder: `som build`, which makes it of the C code the package says.
 pub(crate) fn build_command(folder: &Path) -> Option<String> {
-    if is_extern(folder) {
-        return Some("som build".to_string());
-    }
-    folder.join("Makefile").is_file().then(|| {
-        let shown = std::env::current_dir()
-            .ok()
-            .and_then(|cwd| folder.strip_prefix(cwd).ok().map(Path::to_path_buf))
-            .unwrap_or_else(|| folder.to_path_buf());
-        format!("make -C {}", shown.display())
-    })
+    is_extern(folder).then(|| "som build".to_string())
 }
 
 #[cfg(test)]
@@ -145,7 +126,7 @@ mod tests {
     use super::*;
 
     fn folder(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("som-libs-dir-{}-{name}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("som-extern-dir-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir

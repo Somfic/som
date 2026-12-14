@@ -111,9 +111,9 @@ fn run(
     root: &Path,
     toolchain: &Toolchain,
 ) -> (String, std::io::Result<Output>) {
-    // A library's own folder, `libs/stb`: every directory in it with a header, first.
-    let own = crate::libs_dir::containing(header)
-        .map(|folder| crate::libs_dir::header_dirs(&folder))
+    // A library's own folder, `.build/extern/stb`: every directory in it with a header, first.
+    let own = crate::extern_dir::containing(header)
+        .map(|folder| crate::extern_dir::header_dirs(&folder))
         .unwrap_or_default();
     let output = toolchain
         .header_command()

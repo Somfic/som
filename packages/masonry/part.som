@@ -1,0 +1,110 @@
+// The triangles a building is made of, a mesh for each material: faces put in with the way they are to face, which the winding is made to agree with, and their pictures'
+// coordinates in metres (`add` scales them to the stone's pictures).
+
+/// One material's triangles: flat faces, each with its own corners, so a corner's normal is its face's.
+pub struct Part {
+    pub positions: List<Vec3>,
+    pub normals: List<Vec3>,
+    /// Where each corner is in the pictures, in metres: across and up the face.
+    pub uvs: List<Vec2>,
+    /// Each corner's colour, which its material's is multiplied by: `tint` when it was put in.
+    pub colours: List<Vec4>,
+    pub indices: List<u32>,
+    /// The colour the corners put in now are given: white, but for a block's (`block`), which is shaded a little differently from the next.
+    pub tint: Vec4,
+}
+
+/// A number from 0 to 1 for a place, always the same, that a place a little way off doesn't share.
+fn hash3(p: Vec3, seed: f32) -> f32 = ((p.x * 12.9898 + p.y * 78.233 + p.z * 37.719 + seed * 4.581).sin() * 43758.547).fract();
+
+impl Part {
+    pub fn new() -> Part = Part { positions: List::empty(), normals: List::empty(), uvs: List::empty(), colours: List::empty(), indices: List::empty(), tint: vec4(1.0, 1.0, 1.0, 1.0) };
+
+    /// How many triangles it has.
+    pub prop triangles: usize = self.indices.len / 3;
+
+    /// A flat face of four corners, `a` to `d` round it, whose pictures are at `ua` to `ud`, facing `facing` (or as near it as its corners let it: the way round is made to
+    /// agree). Nothing for a face with no area. Two of its corners can be the same: a triangle.
+    pub fn quad(&mut self, a: Vec3, b: Vec3, c: Vec3, d: Vec3, ua: Vec2, ub: Vec2, uc: Vec2, ud: Vec2, facing: Vec3) {
+        // The face's normal from all four corners (Newell's), which a corner that repeats doesn't spoil.
+        let corners = [a, b, c, d]
+        let mut n = vec3(0.0, 0.0, 0.0)
+        for i in 0..4 {
+            let p = corners[i]
+            let q = corners[(i + 1) % 4]
+            n = n + vec3((p.y - q.y) * (p.z + q.z), (p.z - q.z) * (p.x + q.x), (p.x - q.x) * (p.y + q.y))
+        }
+        if n.length < 0.0000001 { return }
+        let mut normal = n.normalized
+        let flip = normal.dot(facing) < 0.0
+        if flip { normal = -normal }
+        let first = self.positions.len as u32
+        for p in corners { self.positions.push(p) }
+        for u in [ua, ub, uc, ud] { self.uvs.push(u) }
+        for i in 0..4 {
+            self.normals.push(normal)
+            self.colours.push(self.tint)
+        }
+        if flip {
+            for i in [0, 2, 1, 0, 3, 2] { self.indices.push(first + i) }
+        } else {
+            for i in [0, 1, 2, 0, 2, 3] { self.indices.push(first + i) }
+        }
+    }
+
+    /// A flat face of any number of corners in a plane, cut into `triangles` (three places among `corners` each), facing `facing`, its pictures at `uvs`.
+    pub fn polygon(&mut self, corners: &List<Vec3>, uvs: &List<Vec2>, triangles: &List<u32>, facing: Vec3) {
+        if triangles.len < 3 || uvs.len != corners.len { return }
+        let a = nth(corners, triangles[0] as usize, vec3(0.0, 0.0, 0.0))
+        let b = nth(corners, triangles[1] as usize, vec3(0.0, 0.0, 0.0))
+        let c = nth(corners, triangles[2] as usize, vec3(0.0, 0.0, 0.0))
+        let n = (b - a).cross(c - a)
+        let flip = n.dot(facing) < 0.0
+        let normal = if facing.length > 0.0 { facing.normalized } else { n.normalized }
+        let first = self.positions.len as u32
+        for i in 0..corners.len {
+            self.positions.push(corners[i])
+            self.uvs.push(nth(uvs, i, vec2(0.0, 0.0)))
+            self.normals.push(normal)
+            self.colours.push(self.tint)
+        }
+        let mut t: usize = 0
+        while t + 2 < triangles.len {
+            if flip {
+                self.indices.push(first + triangles[t])
+                self.indices.push(first + triangles[t + 2])
+                self.indices.push(first + triangles[t + 1])
+            } else {
+                self.indices.push(first + triangles[t])
+                self.indices.push(first + triangles[t + 1])
+                self.indices.push(first + triangles[t + 2])
+            }
+            t += 3
+        }
+    }
+
+    /// A block: from `origin`, `size.x` along `along`, `size.y` up and `size.z` along `out` (each of length 1, and square to each other), every face but its bottom, which
+    /// stands on something. Its pictures are laid on in metres, each face's from its own corner, so neighbouring blocks don't show the same stones, and it is shaded a
+    /// little lighter or darker, warmer or cooler than the next, by where it is: each a stone of its own.
+    pub fn block(&mut self, origin: Vec3, along: Vec3, out: Vec3, size: Vec3) {
+        let up = vec3(0.0, 1.0, 0.0)
+        let x = along * size.x
+        let y = up * size.y
+        let z = out * size.z
+        let o = origin
+        // Where its pictures start: from where it is, so that blocks in a row aren't the same.
+        let shift = vec2(o.x * 0.37 + o.z * 0.61, o.y * 0.53)
+        let at = (u: f32, v: f32) => vec2(u, v) + shift
+        let light = 0.78 + 0.4 * hash3(o, 1.0)
+        let warm = (hash3(o, 2.0) - 0.5) * 0.12
+        let before = self.tint
+        self.tint = vec4(light * (1.0 + warm), light, light * (1.0 - warm), 1.0)
+        // Out, in, the two ends and the top.
+        self.quad(o + z, o + x + z, o + x + y + z, o + y + z, at(0.0, 0.0), at(size.x, 0.0), at(size.x, size.y), at(0.0, size.y), out)
+        self.quad(o, o + y, o + x + y, o + x, at(0.0, 0.0), at(0.0, size.y), at(size.x, size.y), at(size.x, 0.0), -out)
+        self.quad(o, o + z, o + y + z, o + y, at(0.0, 0.0), at(size.z, 0.0), at(size.z, size.y), at(0.0, size.y), -along)
+        self.quad(o + x, o + x + y, o + x + y + z, o + x + z, at(0.0, 0.0), at(0.0, size.y), at(size.z, size.y), at(size.z, 0.0), along)
+        self.quad(o + y, o + y + z, o + x + y + z, o + x + y, at(0.0, 0.0), at(0.0, size.z), at(size.x, size.z), at(size.x, 0.0), up)
+        self.tint = before
+    }
+}

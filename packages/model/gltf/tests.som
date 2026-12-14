@@ -955,6 +955,7 @@ fn material_of(json: string) -> Material {
         volume: m.volume,
         scatter: m.scatter,
         diffuse_transmission: m.diffuse_transmission,
+        height: m.height,
     }
 }
 
@@ -1153,6 +1154,17 @@ fn reads_clearcoat() {
     let p = plain.clearcoat else @fail("no clearcoat")
     let pn = p.normal_texture else @fail("no normal texture")
     assert(pn.scale == 1.0 && pn.tex_coord == 0, "normal defaults")
+}
+
+@test
+fn reads_height() {
+    let m = with_extension("SOM_materials_height", "{{'heightTexture': {{'index': 2, 'texCoord': 1}}, 'depth': 0.03, 'variation': 0.4}}")
+    let h = m.height else @fail("no height")
+    assert(h.texture.index == 2 && h.texture.tex_coord == 1 && h.depth == 0.03 && h.variation == 0.4, "height")
+    let plain = with_extension("SOM_materials_height", "{{'heightTexture': {{'index': 0}}}}")
+    let p = plain.height else @fail("no height")
+    assert(p.depth == 0.02 && p.variation == 0.0, "depth's and variation's defaults")
+    assert(material_of("{{}}").height == none, "none without the extension")
 }
 
 @test
@@ -1505,19 +1517,19 @@ fn checks_the_chunks_of_a_glb() {
     push_u32(&mut twice, (12 + both.len) as u32)
     push_bytes(&mut twice, both.as_slice())
     assert(mentions(&error_of(twice.as_slice()), "second JSON chunk"), "two JSONs")
-    // A chunk that isn't padded to 4, with another after it.
+    // A chunk that isn't padded to 4, with the binary chunk straight after it, as a VRM's exporters write it: read as it is.
     let mut unpadded: List<u8> = List::empty()
     push_u32(&mut unpadded, 0x46546C67)
     push_u32(&mut unpadded, 2)
-    push_u32(&mut unpadded, 12 + 8 + 5 + 3 + 8 + 4)
+    push_u32(&mut unpadded, 12 + 8 + 5 + 8 + 4)
     push_u32(&mut unpadded, 5)
     push_u32(&mut unpadded, 0x4E4F534A)
     push_bytes(&mut unpadded, "{{}}   ".bytes)
-    push_bytes(&mut unpadded, [32, 32, 32])
     push_u32(&mut unpadded, 4)
     push_u32(&mut unpadded, 0x004E4942)
     push_bytes(&mut unpadded, [1, 2, 3, 4])
-    assert(mentions(&error_of(unpadded.as_slice()), "not a multiple of 4"), "unpadded")
+    let chunks = glb_chunks(unpadded.as_slice()) else e => { assert(false, "unpadded: {e}"); return }
+    assert(chunks.has_bin && chunks.bin_len == 4 && chunks.bin_at == 12 + 8 + 5 + 8, "unpadded: the binary chunk is where it starts")
 }
 
 @test

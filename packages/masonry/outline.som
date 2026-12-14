@@ -1,0 +1,154 @@
+// Outlines on the ground: closed polygons of points, each `x` along the world's x and `y` along its z. Which way round one goes is said by its area (`area`): positive is the way the
+// rest of the package takes them, and `outward` is then the way out of it.
+
+/// The outline's area, positive or negative by which way round it goes: positive for the way `outward` points out of it.
+pub fn area(points: &List<Vec2>) -> f32 {
+    let n = points.len
+    let mut twice: f32 = 0.0
+    for i in 0..n {
+        let a = points[i]
+        let b = points[(i + 1) % n]
+        twice += a.x * b.y - b.x * a.y
+    }
+    twice * 0.5
+}
+
+/// `points` going the positive way round: as they are, or the other way.
+pub fn positive(points: &List<Vec2>) -> List<Vec2> {
+    let mut out: List<Vec2> = List::with_capacity(points.len)
+    if area(points) >= 0.0 {
+        for p in points { out.push(p) }
+    } else {
+        let mut i = points.len
+        while i > 0 {
+            i -= 1
+            out.push(points[i])
+        }
+    }
+    out
+}
+
+/// The way out of an outline that goes the positive way round, from its side that goes from `a` to `b`: across that side, of length 1.
+pub fn outward(a: Vec2, b: Vec2) -> Vec2 {
+    let d = b - a
+    let length = d.length
+    if length < 0.000001 { return vec2(0.0, 0.0) }
+    vec2(d.y, -d.x) / length
+}
+
+/// The outline moved `by` out of itself (in, below 0): each side as far from where it was, and each corner where the two sides it joins meet (a mitre), not further than five
+/// times `by` from where it was, so that a sharp corner doesn't fly off. For a shape whose sides are longer than `by`, as a wall's are.
+pub fn offset(points: &List<Vec2>, by: f32) -> List<Vec2> {
+    let n = points.len
+    let mut out: List<Vec2> = List::with_capacity(n)
+    for i in 0..n {
+        let before = points[(i + n - 1) % n]
+        let here = points[i]
+        let after = points[(i + 1) % n]
+        let a = outward(before, here)
+        let b = outward(here, after)
+        let sum = a + b
+        let way = if sum.length < 0.000001 { b } else { sum.normalized }
+        let along = way.dot(b).max(0.2)
+        out.push(here + way * (by / along))
+    }
+    out
+}
+
+/// How far round the outline each of its points is from the first, and then the whole way round: one more than it has points.
+pub fn distances(points: &List<Vec2>) -> List<f32> {
+    let n = points.len
+    let mut out: List<f32> = List::with_capacity(n + 1)
+    let mut gone: f32 = 0.0
+    for i in 0..n {
+        out.push(gone)
+        gone += (points[(i + 1) % n] - points[i]).length
+    }
+    out.push(gone)
+    out
+}
+
+/// Which side of the outline `at` is nearest, and how far along it from its first point the nearest place on it is.
+pub fn nearest_side(points: &List<Vec2>, at: Vec2) -> (usize, f32) {
+    let n = points.len
+    let mut best: usize = 0
+    let mut best_along: f32 = 0.0
+    let mut best_far: f32 = 1000000000.0
+    for i in 0..n {
+        let a = points[i]
+        let b = points[(i + 1) % n]
+        let d = b - a
+        let length = d.length
+        if length < 0.000001 { continue }
+        let along = ((at - a).dot(d) / length).clamp(0.0, length)
+        let far = (a + d * (along / length) - at).length
+        if far < best_far {
+            best_far = far
+            best = i
+            best_along = along
+        }
+    }
+    (best, best_along)
+}
+
+/// Whether the corner at `b`, from `a` to `c`, turns the positive way: it is convex in an outline that goes the positive way round.
+fn turns_positive(a: Vec2, b: Vec2, c: Vec2) -> bool {
+    let u = b - a
+    let v = c - b
+    u.x * v.y - u.y * v.x > 0.0
+}
+
+/// Whether `p` is inside the triangle `a`, `b`, `c` (which goes the positive way round): strictly, so a point on its edge (a staircase's, in a line with
+/// its neighbours) doesn't stop it being clipped off.
+fn inside(p: Vec2, a: Vec2, b: Vec2, c: Vec2) -> bool {
+    let side = (x: Vec2, y: Vec2) => (y.x - x.x) * (p.y - x.y) - (y.y - x.y) * (p.x - x.x)
+    side(a, b) > 0.0 && side(b, c) > 0.0 && side(c, a) > 0.0
+}
+
+/// The outline cut into triangles, three of its points' places each, each going the way the outline goes: ears clipped off it one at a time. For a simple outline (one that
+/// doesn't cross itself) going the positive way round.
+pub fn triangles(points: &List<Vec2>) -> List<u32> {
+    let mut left: List<u32> = List::with_capacity(points.len)
+    for i in 0..points.len { left.push(i as u32) }
+    let mut out: List<u32> = List::empty()
+    let mut tries: usize = 0
+    while left.len > 3 && tries < points.len * points.len + 8 {
+        tries += 1
+        let n = left.len
+        let mut clipped = false
+        for k in 0..n {
+            let ia = left[(k + n - 1) % n]
+            let ib = left[k]
+            let ic = left[(k + 1) % n]
+            let a = nth(points, ia as usize, vec2(0.0, 0.0))
+            let b = nth(points, ib as usize, vec2(0.0, 0.0))
+            let c = nth(points, ic as usize, vec2(0.0, 0.0))
+            if !turns_positive(a, b, c) { continue }
+            let mut blocked = false
+            for other in &left {
+                if other == ia || other == ib || other == ic { continue }
+                if inside(nth(points, other as usize, vec2(0.0, 0.0)), a, b, c) {
+                    blocked = true
+                    break
+                }
+            }
+            if blocked { continue }
+            out.push(ia)
+            out.push(ib)
+            out.push(ic)
+            left.remove(k)
+            clipped = true
+            break
+        }
+        // An outline with no ear left (it crosses itself, or is all in a line): what's left as a fan, so something is drawn.
+        if !clipped { break }
+    }
+    if left.len >= 3 {
+        for k in 1..(left.len - 1) {
+            out.push(left[0])
+            out.push(left[k])
+            out.push(left[k + 1])
+        }
+    }
+    out
+}

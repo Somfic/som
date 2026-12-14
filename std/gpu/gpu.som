@@ -499,6 +499,17 @@ pub fn discard() {
     }
 }
 
+/// How much `x` changes from this pixel to the next across the screen, and to the next down it: for how
+/// big a pixel is on a surface, in its picture or in the world. Only in a fragment shader, and only where
+/// every pixel of a triangle gets to it, as `Texture::sample_smooth`.
+pub fn changes(x: f32) -> Vec2 {
+    @if GPU {
+        return vec2(wgsl::dpdx(x), wgsl::dpdy(x));
+    } else {
+        @fail("a change from pixel to pixel is only on the GPU");
+    }
+}
+
 /// Which instance of an instanced draw (`Material::draw_instanced`) this vertex is of, from 0:
 /// for what differs between them, a place or a colour, read from a `Buffer` it captures,
 /// `models.get(gpu::instance() as usize)`. Only in a vertex shader.
@@ -697,6 +708,18 @@ impl Texture {
     pub fn sample_lod(&self, uv: Vec2, lod: f32) -> Color<Translucent> {
         @if GPU {
             return wgsl::textureSampleLod(self, uv, lod) as Color<Translucent>;
+        } else {
+            @fail("a texture is only sampled on the GPU");
+        }
+    }
+
+    /// Its colour at `uv`, smoothed as `sample_smooth` is, at the mipmap level for a pixel where `uv`
+    /// changes by `ddx` from one to the next across the screen and by `ddy` down it. In a fragment shader,
+    /// in a loop or an `if` too: for a place worked out after the pixels beside have gone their own way,
+    /// as parallax occlusion mapping's is, looked up as far away as the surface it moved from.
+    pub fn sample_grad(&self, uv: Vec2, ddx: Vec2, ddy: Vec2) -> Color<Translucent> {
+        @if GPU {
+            return wgsl::textureSampleGrad(self, uv, ddx, ddy) as Color<Translucent>;
         } else {
             @fail("a texture is only sampled on the GPU");
         }
