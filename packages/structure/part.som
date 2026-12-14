@@ -216,11 +216,17 @@ impl Part {
         let mut uvs: List<Vec2> = List::with_capacity(n)
         for p in corners { uvs.push(vec2(p.dot(u), p.dot(v)) + shift) }
         let mut tris: List<u32> = List::with_capacity((n - 2) * 3)
+        let first = nth(corners, 0, vec3(0.0, 0.0, 0.0))
         for i in 1..(n - 1) {
+            // Not a triangle whose three corners are in a line, or next to it: it has no area, and the way round it is wound is noise.
+            let (b, c) = (nth(corners, i, first), nth(corners, i + 1, first))
+            if (b - first).length < 0.00001 || (c - first).length < 0.00001 || (c - b).length < 0.00001 { continue }
+            if (b - first).cross(c - first).length <= 0.0001 * (b - first).length * (c - first).length { continue }
             tris.push(0)
             tris.push(i as u32)
             tris.push(i as u32 + 1)
         }
+        if tris.len < 3 { return }
         self.polygon(corners, &uvs, &tris, facing)
     }
 

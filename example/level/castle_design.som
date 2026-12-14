@@ -28,6 +28,8 @@ mod fn castle() -> Plan {
     plan.towers.push(Tower::gatehouse(vec2(x1 + 1.25 + 2.5, 0.0), vec2(1.0, 0.0), 9.0, 5.0, 12.0, 3.6, 4.6, 2.2, style))
     plan.details.push(gate_stones())
     plan.details.push(arch_stones())
+    plan.details.push(gate_door())
+    plan.details.push(portcullis())
     plan.details.push(wall_loops())
     plan.details.push(machicolations())
     plan.details.push(corner_stones())
@@ -51,11 +53,13 @@ mod fn is_dressed(s: &structure::Surface) -> bool {
 /// Whether a face is of the pale limestone: the tops of the walls and towers, where the parapets are and the walk and the roofs.
 mod fn is_limestone(s: &structure::Surface) -> bool = s.tag == "parapet" || s.tag == "walk" || s.tag == "roof";
 
-/// What the castle is made of, from the pictures in `folder`: lime mortar for the beds under the corner stones and what is between stones, dressed stone for what is cut to shape, cobbles for the ground, rubble for the faces on the inside of the walls, a
+/// What the castle is made of, from the pictures in `folder`: timber and iron for the gate, lime mortar for the beds under the corner stones and what is between stones, dressed stone for what is cut to shape, cobbles for the ground, rubble for the faces on the inside of the walls, a
 /// dark plinth for the batters at their feet, pale limestone for the parapets, walks and roofs, and the coursed grey stone of the walls for the rest. The first whose predicate
 /// says yes is a face's.
 mod fn castle_palette(folder: string) -> structure::Palette {
     let mut palette = structure::Palette::new()
+    palette.add(string::from("castle_timber"), structure::Pictures::files("{folder}/timber", 1.0, 0.008, 0.0), (s) => s.tag == "timber")
+    palette.add(string::from("castle_iron"), structure::Pictures::files("{folder}/iron", 0.5, 0.004, 0.0), (s) => s.tag == "iron")
     palette.add(string::from("castle_mortar"), structure::Pictures::files("{folder}/mortar", 1.0, 0.01, 0.0), (s) => s.tag == "mortar")
     palette.add(string::from("castle_dressed"), structure::Pictures::files("{folder}/ashlar", 1.6, 0.006, 0.0), is_dressed)
     palette.add(string::from("castle_ground"), structure::Pictures::files("{folder}/cobbles", 2.4, 0.05, 0.35), (s) => s.tag == "ground")
@@ -229,5 +233,34 @@ mod fn arch_stones() -> structure::ArchStones {
         set: 0.2,
         count: 4,
         inside: true,
+    }
+}
+
+/// The gate's doors: timber leaves with iron straps hung in the curtain wall's gate, a little in from its outside, swung right back against the sides of the way.
+mod fn gate_door() -> structure::Door {
+    structure::Door {
+        tag: string::from("timber"),
+        iron_tag: string::from("iron"),
+        when: (g) => g.through,
+        inset: 1.6,
+        thickness: 0.1,
+        plank: 0.22,
+        open: 1.0,
+        straps: 3,
+        wear: structure::Wear::wood(),
+    }
+}
+
+/// A portcullis in the gatehouse's front, raised into the arch: a grid of iron bars pointed at their lower ends.
+mod fn portcullis() -> structure::Portcullis {
+    structure::Portcullis {
+        tag: string::from("iron"),
+        when: (g) => g.free_from && !g.through,
+        inset: 0.7,
+        bar: 0.06,
+        spacing: 0.28,
+        rails: 0.55,
+        raised: 3.1,
+        spike: 0.12,
     }
 }

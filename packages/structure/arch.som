@@ -71,3 +71,20 @@ pub fn arch_way(built: &mut Built, a: Vec2, b: Vec2, width: f32, spring: f32, he
         }
     }
 }
+
+/// How high the arch is `x` across from the middle of the way: the circle's arc over it, or the spring if `x` is at the edge. For an arch of half the width `half` springing at `spring`
+/// and rising `rise`.
+pub fn arch_top(x: f32, half: f32, spring: f32, rise: f32) -> f32 {
+    let (radius, middle, apex) = arch_geometry(half, rise)
+    let left = -x.abs()
+    let inside = radius * radius - (left - middle) * (left - middle)
+    spring + inside.max(0.0).sqrt()
+}
+
+/// How far across from the middle of the way the arch goes at the height `y`: the half width up to the spring, and less over it.
+pub fn arch_half_width(y: f32, half: f32, spring: f32, rise: f32) -> f32 {
+    if y <= spring { return half }
+    let (radius, middle, apex) = arch_geometry(half, rise)
+    let over = y - spring
+    (((radius * radius - over * over).max(0.0)).sqrt() - middle).max(0.0)
+}

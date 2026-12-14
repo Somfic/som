@@ -30,6 +30,12 @@ impl Gap {
 
     /// Whether its top is an arch.
     pub prop arched: bool = self.rise > 0.0;
+
+    /// How high the opening is `x` across from the middle of it: its height, for a flat top, and for an arch the arch's.
+    pub fn top_at(&self, x: f32) -> f32 = if self.rise > 0.0 { arch_top(x, self.width * 0.5, self.spring, self.rise) } else { self.height };
+
+    /// How far across from the middle of it the opening goes at the height `y`: half its width, and over the spring of an arch less.
+    pub fn half_width_at(&self, y: f32) -> f32 = if self.rise > 0.0 { arch_half_width(y, self.width * 0.5, self.spring, self.rise) } else { self.width * 0.5 };
 }
 
 /// The gaps of structure `k`: each side of its outline that is open from the ground.
