@@ -1,0 +1,16 @@
+// Weathering: the faces' stains, damp and soot, as colours the material's are multiplied by.
+
+/// The weathering of the faces `when` says yes to: they are shaded in cells `resolution` wide and high, each corner of a cell the colour `shade` says it is (it is multiplied by the
+/// material's, so it darkens, stains and tints), by what is told of the place (`Shade`): where it is, how high, and how far below a hole or the top of its face.
+pub struct Weathering {
+    pub when: fn(&Facet) -> bool,
+    pub resolution: f32,
+    pub shade: fn(&Shade) -> Vec4,
+}
+
+impl Detail for Weathering {
+    fn apply(&self, face: &Facet, scene: &mut Scene) {
+        if !(.when)(face) { return }
+        scene.paints.push(Paint { structure: face.structure, side: face.side, x: face.x, y0: face.y0, y1: face.y1, resolution: .resolution, shade: .shade })
+    }
+}
