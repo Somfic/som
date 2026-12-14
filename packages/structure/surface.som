@@ -82,6 +82,13 @@ impl Built {
         part.quad(a, b, c, d, ua, ub, uc, ud, facing)
     }
 
+    /// `Part::quad_coloured`, into the part of the material the face is made of.
+    pub fn quad_coloured(&mut self, tag: &string, a: Vec3, b: Vec3, c: Vec3, d: Vec3, ua: Vec2, ub: Vec2, uc: Vec2, ud: Vec2, facing: Vec3, colours: [Vec4; 4]) {
+        let i = self.index(tag, (a + c) * 0.5, facing)
+        let part = self.parts.get_mut(i) else return
+        part.quad_coloured(a, b, c, d, ua, ub, uc, ud, facing, colours)
+    }
+
     /// `Part::polygon`, into the part of the material the face is made of.
     pub fn polygon(&mut self, tag: &string, corners: &List<Vec3>, uvs: &List<Vec2>, triangles: &List<u32>, facing: Vec3) {
         if corners.len == 0 { return }

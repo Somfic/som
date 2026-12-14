@@ -52,6 +52,16 @@ impl Part {
         }
     }
 
+    /// `quad`, each of its corners its own colour (`colours`, round it as the corners are) in place of `tint`: where a face is weathered, darker here and lighter there.
+    pub fn quad_coloured(&mut self, a: Vec3, b: Vec3, c: Vec3, d: Vec3, ua: Vec2, ub: Vec2, uc: Vec2, ud: Vec2, facing: Vec3, colours: [Vec4; 4]) {
+        let first = self.positions.len
+        self.quad(a, b, c, d, ua, ub, uc, ud, facing)
+        if self.positions.len != first + 4 { return }
+        for i in 0..4 {
+            if first + i < self.colours.len { self.colours[first + i] = colours[i] }
+        }
+    }
+
     /// A flat face of any number of corners in a plane, cut into `triangles` (three places among `corners` each), facing `facing`, its pictures at `uvs`.
     pub fn polygon(&mut self, corners: &List<Vec3>, uvs: &List<Vec2>, triangles: &List<u32>, facing: Vec3) {
         if triangles.len < 3 || uvs.len != corners.len { return }

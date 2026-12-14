@@ -82,18 +82,46 @@ pub struct Cut {
     pub half: Vec2,
 }
 
+/// What a weathering's function (`Weathering::shade`) is told of a place on a face: where it is, which way the face looks, and what is round it: how far below the nearest hole
+/// above it (within a hole's width and a little more) it is, and how far across from that hole's middle (`drip`, very great and 0 if there is none), how far it is below the top of the
+/// face and above its bottom.
+pub struct Shade {
+    pub tag: string,
+    pub at: Vec3,
+    pub normal: Vec3,
+    pub height: f32,
+    pub drip: f32,
+    pub across: f32,
+    pub below_top: f32,
+    pub above_bottom: f32,
+}
+
+/// A face to be painted: the side of a structure, the plane across from its line, the heights it goes between, and how it is shaded: in cells `resolution` wide and high, each corner
+/// of which is the colour `shade` says (a colour that is multiplied by the material's).
+pub struct Paint {
+    pub structure: usize,
+    pub side: usize,
+    pub x: f32,
+    pub y0: f32,
+    pub y1: f32,
+    pub resolution: f32,
+    pub shade: fn(&Shade) -> Vec4,
+}
+
 /// What is built: the structures, what is made of them, and the holes cut in them.
 pub struct Scene {
     pub built: Built,
     pub structures: List<Structure>,
     pub solids: List<Solid>,
     pub cuts: List<Cut>,
+    /// The faces to be painted (`Weathering`), shaded as they are swept.
+    pub paints: List<Paint>,
     /// Each structure's rings (once built): its outline moved out or in by each point of its profile, at that point's height.
     pub rings: List<List<List<Vec2>>>,
 }
 
 impl Scene {
-    pub fn new(palette: Palette) -> Scene = Scene { built: Built::new(palette), structures: List::empty(), solids: List::empty(), cuts: List::empty(), rings: List::empty() };
+    pub fn new(palette: Palette) -> Scene = Scene { built: Built::new(palette), structures: List::empty(), solids: List::empty(), cuts: List::empty(), paints: List::empty(), rings: List::empty() };
 
     /// Whether anything of the scene is solid at `p`, `y` up.
     pub fn occupied(&self, p: Vec2, y: f32) -> bool {
@@ -124,7 +152,7 @@ impl Scene {
             }
         }
         for k in 0..self.structures.len {
-            let rings = sweep(&mut .built, &.cuts, &.structures[k], k)
+            let rings = sweep(&mut .built, &.cuts, &.paints, &.structures[k], k)
             .rings.push(rings)
         }
     }
@@ -201,17 +229,54 @@ struct Flat {
     facing: Vec3,
 }
 
-/// The part of a flat face from `sa` to `sb` along and `ya` to `yb` up, if it has any.
-fn flat_piece(built: &mut Built, tag: &string, f: &Flat, sa: f32, sb: f32, ya: f32, yb: f32) {
+/// What the first of `paints` says a place of a face is shaded: `s` along the side and `y` up, with the nearest of the `cuts` above it told (how far below it, and how far across).
+fn shade_at(paint: &Paint, tag: &string, f: &Flat, cuts: &List<Cut>, s: f32, y: f32) -> Vec4 {
+    let mut drip: f32 = 1000000000.0
+    let mut across: f32 = 0.0
+    for c in cuts {
+        if (s - c.s).abs() < c.half.x + DRIP && y < c.y - c.half.y + 0.0001 {
+            let d = c.y - c.half.y - y
+            if d < drip {
+                drip = d
+                across = s - c.s
+            }
+        }
+    }
+    let at = lift(f.start + f.dir * s + f.shift, y)
+    (paint.shade)(&Shade { tag: Share::share(tag), at, normal: f.facing.normalized, height: y, drip, across, below_top: paint.y1 - y, above_bottom: y - paint.y0 })
+}
+
+/// How far each side of a hole a place is still below it, to be told so (`Shade::drip`).
+@const DRIP: f32 = 0.6;
+
+/// The part of a flat face from `sa` to `sb` along and `ya` to `yb` up, if it has any: one face, or if there is something to paint it (`paints`), cells of the size it says, each
+/// corner of which has the colour that says (`shade_at`).
+fn flat_piece(built: &mut Built, tag: &string, f: &Flat, sa: f32, sb: f32, ya: f32, yb: f32, paints: &List<Paint>, painted: usize, cuts: &List<Cut>) {
     if sb - sa < 0.0003 || yb - ya < 0.0003 { return }
     let at = (s: f32, y: f32) => lift(f.start + f.dir * s + f.shift, y)
     let uv = (s: f32, y: f32) => vec2(f.u + s, f.va + (y - f.ya) * f.dv)
-    built.quad(tag, at(sa, ya), at(sb, ya), at(sb, yb), at(sa, yb), uv(sa, ya), uv(sb, ya), uv(sb, yb), uv(sa, yb), f.facing)
+    let paint = paints.get(painted) else {
+        built.quad(tag, at(sa, ya), at(sb, ya), at(sb, yb), at(sa, yb), uv(sa, ya), uv(sb, ya), uv(sb, yb), uv(sa, yb), f.facing)
+        return
+    }
+    let nx = ((sb - sa) / paint.resolution).ceil().clamp(1.0, 200.0) as i32
+    let ny = ((yb - ya) / paint.resolution).ceil().clamp(1.0, 200.0) as i32
+    for i in 0..nx {
+        let s0 = sa + (sb - sa) * i as f32 / nx as f32
+        let s1 = sa + (sb - sa) * (i + 1) as f32 / nx as f32
+        for j in 0..ny {
+            let y0 = ya + (yb - ya) * j as f32 / ny as f32
+            let y1 = ya + (yb - ya) * (j + 1) as f32 / ny as f32
+            let colours = [shade_at(paint, tag, f, cuts, s0, y0), shade_at(paint, tag, f, cuts, s1, y0), shade_at(paint, tag, f, cuts, s1, y1), shade_at(paint, tag, f, cuts, s0, y1)]
+            built.quad_coloured(tag, at(s0, y0), at(s1, y0), at(s1, y1), at(s0, y1), uv(s0, y0), uv(s1, y0), uv(s1, y1), uv(s0, y1), f.facing, colours)
+        }
+    }
 }
+
 
 /// A flat face with the `cuts` in its plane (those that meet it) cut out of it: the face in slabs from one cut's edge to the next, a slab with no cut in it joined to the next
 /// without one, and each with a cut in it the rest of the slab above and below.
-fn flat_face(built: &mut Built, tag: &string, f: &Flat, cuts: &List<Cut>) {
+fn flat_face(built: &mut Built, tag: &string, f: &Flat, cuts: &List<Cut>, paints: &List<Paint>, painted: usize) {
     let mut mine: List<Cut> = List::empty()
     for c in cuts {
         if c.y + c.half.y > f.y0 + 0.0003 && c.y - c.half.y < f.y1 - 0.0003 && c.s + c.half.x > f.s0 && c.s - c.half.x < f.s1 { mine.push(c) }
@@ -240,27 +305,27 @@ fn flat_face(built: &mut Built, tag: &string, f: &Flat, cuts: &List<Cut>) {
             }
         }
         if highs.len == 0 { continue }
-        flat_piece(built, tag, f, clear, a, f.y0, f.y1)
+        flat_piece(built, tag, f, clear, a, f.y0, f.y1, paints, painted, &mine)
         let order = sorted(&lows)
         let mut up = f.y0
         for low in &order {
             for h in &highs {
                 if h.x == low {
-                    flat_piece(built, tag, f, a, b, up, h.x)
+                    flat_piece(built, tag, f, a, b, up, h.x, paints, painted, &mine)
                     up = up.max(h.y)
                 }
             }
         }
-        flat_piece(built, tag, f, a, b, up, f.y1)
+        flat_piece(built, tag, f, a, b, up, f.y1, paints, painted, &mine)
         clear = b
     }
-    flat_piece(built, tag, f, clear, f.s1, f.y0, f.y1)
+    flat_piece(built, tag, f, clear, f.s1, f.y0, f.y1, paints, painted, &mine)
 }
 
 /// `structure`'s profile swept round its outline (`k`th of the scene) into `built`: a face between each two rings along each side, but the stretches of the profile that go
 /// straight up, which have the `cuts` in them cut out. A side whose `open` is above 0 is open from the ground to that height (a stretch that is all below it is left out). The
 /// rings, one for each point of the profile.
-fn sweep(built: &mut Built, cuts: &List<Cut>, structure: &Structure, k: usize) -> List<List<Vec2>> {
+fn sweep(built: &mut Built, cuts: &List<Cut>, paints: &List<Paint>, structure: &Structure, k: usize) -> List<List<Vec2>> {
     let path = &structure.outline
     let section = &structure.profile.points
     let n = path.len
@@ -296,7 +361,16 @@ fn sweep(built: &mut Built, cuts: &List<Cut>, structure: &Structure, k: usize) -
                 for c in &here { if (c.x - p.x).abs() < 0.0003 { on.push(c) } }
                 let dir = (b - a).normalized
                 let flat = Flat { start: path[e], dir, shift: out * p.x, s0: (a - path[e]).dot(dir), s1: (b - path[e]).dot(dir), y0: p.y.min(q.y), y1: p.y.max(q.y), u: u0, ya: p.y, va: v0, dv: (v1 - v0) / (q.y - p.y), facing }
-                flat_face(built, &tag, &flat, &on)
+                // Which of the paints is on it, if any: the first.
+                let mut painted = paints.len
+                for i in 0..paints.len {
+                    let q = &paints[i]
+                    if q.structure == k && q.side == e && (q.x - p.x).abs() < 0.0003 && q.y1 > flat.y0 && q.y0 < flat.y1 {
+                        painted = i
+                        break
+                    }
+                }
+                flat_face(built, &tag, &flat, &on, paints, painted)
                 continue
             }
             built.quad(&tag, lift(a, p.y), lift(b, p.y), lift(ring_point(&rings, m, f), q.y), lift(ring_point(&rings, m, e), q.y), vec2(u0, v0), vec2(u1, v0), vec2(u1, v1), vec2(u0, v1), facing)
