@@ -1,19 +1,19 @@
-// An arched way through a wall or a building: its underside, the faces at its ends and a ring of stones round it.
+// An arched way through a wall or a building: its underside and the faces at its ends. The ring of stones round it is `ArchStones`.
 
-/// How wide a ring of arch stones is, how far they are out of the face and how far set into it, in metres, and how many there are to a half of the arch.
-@const VOUSSOIR: f32 = 0.4
-@const VOUSSOIR_PROUD: f32 = 0.06
-@const VOUSSOIR_SET: f32 = 0.2
-@const VOUSSOIRS: i32 = 4
+/// An arch's circle: the radius of each half's arc, where across from the middle of the way the middle of the left one is (on the line of the springs), and the angle round it of the apex,
+/// for an arch of half the width `half` rising `rise` (as much as `half`, at least).
+pub fn arch_geometry(half: f32, rise: f32) -> (f32, f32, f32) {
+    let rise = rise.max(half)
+    let radius = (rise * rise + half * half) / (2.0 * half)
+    let middle = radius - half
+    (radius, middle, (-middle / radius).acos())
+}
 
 /// The points of an arch, across from the middle of the way and up, from the left spring up to the apex and down to the right: each half an arc of one circle, whose middle is on the
 /// line of the springs, `steps` segments of it. A `rise` (apex over the spring) as much as half the `width` is a round arch, and more is pointed (the arcs meet at an angle); less is
 /// taken to be as much.
 pub fn arch_points(half: f32, spring: f32, rise: f32, steps: i32) -> List<Vec2> {
-    let rise = rise.max(half)
-    let radius = (rise * rise + half * half) / (2.0 * half)
-    let middle = radius - half
-    let apex = (-middle / radius).acos()
+    let (radius, middle, apex) = arch_geometry(half, rise)
     let pi = 3.1415927
     let mut left: List<Vec2> = List::with_capacity(steps as usize + 1)
     for k in 0..(steps + 1) {
@@ -32,9 +32,8 @@ pub fn arch_points(half: f32, spring: f32, rise: f32, steps: i32) -> List<Vec2> 
 }
 
 /// An arched way through, from `a` to `b` (the middle of it at each end, on the ground), `width` wide: straight sides to `spring` and then the arch (`arch_points`) up to `height`: its
-/// underside, the faces at each end that fill the corners over the spring, out to where the way was cut to `height` (of the tags `tag_a` and `tag_b`), and a ring of dressed stones
-/// round it at each end that `ring_a` and `ring_b` say, looking out of the way.
-pub fn arch_way(built: &mut Built, a: Vec2, b: Vec2, width: f32, spring: f32, height: f32, tag_a: &string, tag_b: &string, ring_a: bool, ring_b: bool) {
+/// underside, the faces at each end that fill the corners over the spring, out to where the way was cut to `height` (of the tags `tag_a` and `tag_b`).
+pub fn arch_way(built: &mut Built, a: Vec2, b: Vec2, width: f32, spring: f32, height: f32, tag_a: &string, tag_b: &string) {
     let length = (b - a).length
     if length < 0.01 { return }
     let u = (b - a) / length
@@ -69,34 +68,6 @@ pub fn arch_way(built: &mut Built, a: Vec2, b: Vec2, width: f32, spring: f32, he
                 uvs.push(p)
             }
             built.polygon(if end == 0 { tag_a } else { tag_b }, &corners, &uvs, &tris, vec3(u.x, 0.0, u.y) * sign)
-        }
-    }
-    // The rings of stones, a half of the arch at a time, wedges from the arch out, each a little out of the face and set into it.
-    let rise = (height - spring).max(half)
-    let radius = (rise * rise + half * half) / (2.0 * half)
-    let middle = radius - half
-    let apex = (-middle / radius).acos()
-    let pi = 3.1415927
-    for end in 0..2 {
-        if (end == 0 && !ring_a) || (end == 1 && !ring_b) { continue }
-        let (t, sign) = if end == 0 { (0.0, -1.0) } else { (length, 1.0) }
-        let (front, back) = (t + sign * VOUSSOIR_PROUD, t - sign * VOUSSOIR_SET)
-        for side in [-1.0, 1.0] {
-            for j in 0..VOUSSOIRS {
-                let phi0 = pi + (apex - pi) * j as f32 / VOUSSOIRS as f32
-                let phi1 = pi + (apex - pi) * (j + 1) as f32 / VOUSSOIRS as f32
-                // On the left half; the right is the left turned about the middle.
-                let at = (phi: f32, r: f32, z: f32) => world(side * (middle + r * phi.cos()), spring + r * phi.sin(), z)
-                let mut corners: List<Vec3> = List::with_capacity(8)
-                for z in [front, back] {
-                    corners.push(at(phi0, radius, z))
-                    corners.push(at(phi1, radius, z))
-                    corners.push(at(phi1, radius + VOUSSOIR, z))
-                    corners.push(at(phi0, radius + VOUSSOIR, z))
-                }
-                let brush = Brush::block(&corners, n3, vec3(u.x, 0.0, u.y) * sign)
-                built.brush(&"gate", at((phi0 + phi1) * 0.5, radius + VOUSSOIR * 0.5, t), &brush)
-            }
         }
     }
 }

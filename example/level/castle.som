@@ -247,17 +247,17 @@ impl Plan {
         scene.built.wear = .wear
         scene.built.shade = .shade
         for wall in &.walls {
-            let (path, cuts, _) = gated(&wall.outline, &wall.gates)
+            let (path, cuts, rises) = gated(&wall.outline, &wall.gates)
             let mut profile = wall.style.profile()
             for c in &cuts { if c > 0.0 { profile = profile.with_level(c) } }
-            scene.structures.push(structure::Structure { name: string::from("wall"), outline: path, open: cuts, profile })
+            scene.structures.push(structure::Structure { name: string::from("wall"), outline: path, open: cuts, rise: rises, profile })
             for flight in &wall.stairs { scene.solids.push(structure::Solid { footprint: flight_footprint(&wall.outline, &wall.style, &flight), top: wall.style.walk }) }
         }
         for tower in &.towers {
-            let (path, cuts, _) = gated(&tower.outline, &tower.gates)
+            let (path, cuts, rises) = gated(&tower.outline, &tower.gates)
             let mut profile = tower.style.profile(tower.top)
             for c in &cuts { if c > 0.0 { profile = profile.with_level(c) } }
-            scene.structures.push(structure::Structure { name: string::from("tower"), outline: path, open: cuts, profile })
+            scene.structures.push(structure::Structure { name: string::from("tower"), outline: path, open: cuts, rise: rises, profile })
         }
         scene.build(&.details)
         for i in 0..self.walls.len { build_wall(&mut scene, &self.walls[i], i) }
@@ -314,8 +314,6 @@ fn build_wall(scene: &mut structure::Scene, wall: &Wall, k: usize) {
         let (a, b) = (ring_point(rings, 0, e), ring_point(rings, 0, f))
         let (c, d) = (nth(&inner_face, f, ZERO), nth(&inner_face, e, ZERO))
         built.quad(&"ground", lift(a, PAVING), lift(b, PAVING), lift(c, PAVING), lift(d, PAVING), a, b, c, d, up)
-        // The stones up each side of the way, as far as the straight of it goes, and over it, if it has a flat top: an arch has its own ring.
-        if rise > 0.0 { gate_stones(built, path[e], path[f], &style, cut - rise, false) } else { gate_stones(built, path[e], path[f], &style, cut, true) }
     }
     // The merlons on the parapet, along the outer face of it.
     let face = offset(&wall.outline, style.thickness * 0.5 + style.machicolation)

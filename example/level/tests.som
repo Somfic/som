@@ -300,11 +300,13 @@ fn a_gate_with_an_arch_has_its_underside_curve_up_and_a_ring_of_stones_round_it(
     let mut wall = Wall::around(square(12.0), WallStyle::curtain())
     wall.gate(vec2(12.0, 0.0), 3.6, 4.6)
     flat.walls.push(wall)
+    flat.details.push(arch_stones())
     let flat_built = flat.build(palette())
     let mut arched = Plan::new()
     let mut wall = Wall::around(square(12.0), WallStyle::curtain())
     wall.arched_gate(vec2(12.0, 0.0), 3.6, 4.6, 2.2)
     arched.walls.push(wall)
+    arched.details.push(arch_stones())
     let arched_built = arched.build(palette())
     // The ring of stones: wedges, whose faces lean (a flat gate's stones are square, every face along an axis).
     let leaning_stones = (b: &structure::Built) => {
@@ -327,4 +329,18 @@ fn a_gate_with_an_arch_has_its_underside_curve_up_and_a_ring_of_stones_round_it(
         if low > 2.39 && high < 4.61 && normal.y < -0.1 && normal.y > -0.95 { leaning += 1 }
     }
     assert(leaning >= 8, "the vault's faces, which look down and to the side")
+}
+
+@test
+fn the_levels_gate_stones_go_up_the_sides_of_a_gate_and_over_a_flat_top() {
+    let mut plan = Plan::new()
+    let mut wall = Wall::around(square(12.0), WallStyle::curtain())
+    wall.gate(vec2(12.0, 0.0), 3.6, 4.6)
+    plan.walls.push(wall)
+    let bare = plan.build(palette())
+    plan.details.push(gate_stones())
+    let with_stones = plan.build(palette())
+    // Six courses from the batter to the top, a stone each side, and a row over it: 22 blocks or so, ten triangles each.
+    assert(count(&with_stones, DRESSED) >= count(&bare, DRESSED) + 20 * 10, "stones up each side and over it")
+    assert(wound_as_they_face(&with_stones, DRESSED), "the dressed stone")
 }

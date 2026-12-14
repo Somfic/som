@@ -12,6 +12,8 @@ pub struct Structure {
     pub name: string,
     pub outline: List<Vec2>,
     pub open: List<f32>,
+    /// How far the arch of each way through rises over the straight of its sides (0 for a flat top), for each side as `open` is.
+    pub rise: List<f32>,
     pub profile: Profile,
 }
 
@@ -20,8 +22,12 @@ impl Structure {
     pub fn new(name: string, outline: List<Vec2>, profile: Profile) -> Structure {
         let path = positive(&outline)
         let mut open: List<f32> = List::with_capacity(path.len)
-        for i in 0..path.len { open.push(0.0) }
-        Structure { name, outline: path, open, profile }
+        let mut rise: List<f32> = List::with_capacity(path.len)
+        for i in 0..path.len {
+            open.push(0.0)
+            rise.push(0.0)
+        }
+        Structure { name, outline: path, open, rise, profile }
     }
 
     /// Whether the structure is solid at `p`, at height `y`: by how far `p` is out of the outline (in, if it is inside) and where the profile crosses that height (an even number
@@ -190,6 +196,12 @@ impl Scene {
         // Where the faces of two structures meet.
         for corner in &junctions_of(self, &all) {
             for detail in details { detail.corner(corner, self) }
+        }
+        // The ways through.
+        for k in 0..self.structures.len {
+            for gap in &gaps_of(self, k) {
+                for detail in details { detail.gap(gap, self) }
+            }
         }
         for k in 0..self.structures.len {
             let rings = sweep(&mut .built, &.cuts, &.paints, &.structures[k], k)
