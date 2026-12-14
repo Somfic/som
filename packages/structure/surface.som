@@ -60,13 +60,15 @@ impl Palette {
 pub struct Built {
     pub palette: Palette,
     pub parts: List<Part>,
+    /// How worn the blocks put in with `block` are: 0 (the first) for blocks cut square, up to 1 for ones worn by hand, each its own (`Part::rough_block`).
+    pub wear: f32,
 }
 
 impl Built {
     pub fn new(palette: Palette) -> Built {
         let mut parts: List<Part> = List::with_capacity(palette.materials.len)
         for m in &palette.materials { parts.push(Part::new()) }
-        Built { palette, parts }
+        Built { palette, parts, wear: 0.0 }
     }
 
     /// The part of the material a face with this tag, looking this way, at this place, is made of.
@@ -97,11 +99,32 @@ impl Built {
         part.polygon(corners, uvs, triangles, facing)
     }
 
-    /// `Part::block`, into the part of the material it is made of (by where it is and which way it faces out).
+    /// `Part::rough_block`, into the part of the material it is made of.
+    pub fn rough_block(&mut self, tag: &string, origin: Vec3, along: Vec3, out: Vec3, size: Vec3, wear: f32, keep: Vec4) {
+        let i = self.index(tag, origin, out)
+        let part = self.parts.get_mut(i) else return
+        part.rough_block(origin, along, out, size, wear, keep, size.z)
+    }
+
+    /// `block`, for a block set `set_in` into the face it is on, as quoins and the stones of a gate are: only what shows of it is worn.
+    pub fn block_set(&mut self, tag: &string, origin: Vec3, along: Vec3, out: Vec3, size: Vec3, set_in: f32) {
+        let i = self.index(tag, origin, out)
+        let part = self.parts.get_mut(i) else return
+        if .wear > 0.0 { part.rough_block(origin, along, out, size, .wear, vec4(0.0, 0.0, 0.0, 0.0), (size.z - set_in).max(0.02)) } else { part.block(origin, along, out, size) }
+    }
+
+    /// `Part::frame_ring`, into the part of the material it is made of (by where it is and which way it faces out).
+    pub fn frame_ring(&mut self, tag: &string, centre: Vec3, along: Vec3, out: Vec3, half: Vec2, width: f32, set: f32, proud: f32, wear: f32) {
+        let i = self.index(tag, centre, out)
+        let part = self.parts.get_mut(i) else return
+        part.frame_ring(centre, along, out, half, width, set, proud, wear)
+    }
+
+    /// `Part::block`, or if the built thing is worn (`wear`) `Part::rough_block`, into the part of the material it is made of (by where it is and which way it faces out).
     pub fn block(&mut self, tag: &string, origin: Vec3, along: Vec3, out: Vec3, size: Vec3) {
         let i = self.index(tag, origin, out)
         let part = self.parts.get_mut(i) else return
-        part.block(origin, along, out, size)
+        if .wear > 0.0 { part.rough_block(origin, along, out, size, .wear, vec4(0.0, 0.0, 0.0, 0.0), size.z) } else { part.block(origin, along, out, size) }
     }
 }
 

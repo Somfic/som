@@ -52,3 +52,6 @@ pub fn sorted(list: &List<f32>) -> List<f32> {
     }
     out
 }
+
+/// A number from 0 up to 1 for the place `p` and the `seed`, always the same and nothing like the one a little way off: what the imperfections of a built thing are drawn from.
+pub fn scatter(p: Vec3, seed: f32) -> f32 = ((p.x * 12.9898 + p.y * 78.233 + p.z * 37.719 + seed * 4.581).sin() * 43758.547).fract();

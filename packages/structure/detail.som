@@ -7,7 +7,8 @@ pub trait Detail {
 }
 
 /// Where along a face a detail goes: columns `spacing` apart along it (a whole number of them, equally, at least `margin` from each end of the face, or one in the middle if
-/// `spacing` is 0), and `rows` rows from the height `first`, `step` apart, the odd rows between the columns of the even ones if `stagger`.
+/// `spacing` is 0), and `rows` rows from the height `first`, `step` apart, the odd rows between the columns of the even ones if `stagger`. Laid by hand: each place is moved by up to
+/// `jitter` metres along and up, each row by up to `drift` along (together, as a course is), and a place is left out with the chance `skip` (from 0 to 1). Always the same ones.
 @Copy
 pub struct Pattern {
     pub spacing: f32,
@@ -16,6 +17,9 @@ pub struct Pattern {
     pub step: f32,
     pub rows: i32,
     pub stagger: bool,
+    pub jitter: f32,
+    pub drift: f32,
+    pub skip: f32,
 }
 
 /// A place a detail might go, which its predicate (`when`) says yes or no to: where on which face it is, what is in front of it and behind it.
@@ -61,12 +65,17 @@ pub fn spots(scene: &Scene, face: &Facet, pattern: &Pattern, half: Vec2, reach: 
     let columns = if pattern.spacing > 0.0 { ((to - from) / pattern.spacing).round().max(1.0) as i32 } else { 1 }
     let cell = (to - from) / columns as f32
     for row in 0..pattern.rows {
-        let y = pattern.first + row as f32 * pattern.step
-        if y - half.y < face.y0 || y + half.y > face.y1 { continue }
+        let row_y = pattern.first + row as f32 * pattern.step
+        if row_y - half.y < face.y0 || row_y + half.y > face.y1 { continue }
         let staggered = pattern.stagger && row % 2 == 1
         let count = if staggered { columns - 1 } else { columns }
+        let place = vec3(face.structure as f32 * 3.7 + face.side as f32, row as f32 + 0.5, 0.5)
+        let drift = (scatter(place, 91.0) - 0.5) * 2.0 * pattern.drift
         for column in 0..count {
-            let s = from + (column as f32 + if staggered { 1.0 } else { 0.5 }) * cell
+            let each = vec3(place.x, place.y, column as f32 + 0.5)
+            if scatter(each, 13.0) < pattern.skip { continue }
+            let s = (from + (column as f32 + if staggered { 1.0 } else { 0.5 }) * cell + drift + (scatter(each, 11.0) - 0.5) * 2.0 * pattern.jitter).clamp(from, to)
+            let y = (row_y + (scatter(each, 12.0) - 0.5) * 2.0 * pattern.jitter).clamp(face.y0 + half.y, face.y1 - half.y)
             let mut ahead = true
             let mut behind = true
             for across in [-BROAD, 0.0, BROAD] {
@@ -90,9 +99,38 @@ pub fn spots(scene: &Scene, face: &Facet, pattern: &Pattern, half: Vec2, reach: 
 @const FRAME_PROUD: f32 = 0.06;
 @const FRAME_GAP: f32 = 0.01;
 
+/// A frame of one piece (`Part::frame_ring`) of the tag `tag`, `w` wide, round a mouth of `half` (half its width, half its height) at `s` along and `y` up in the plane `x` across from the side's line, in a
+/// face that looks the way `out` is.
+fn frame(built: &mut Built, tag: &string, face: &Facet, s: f32, y: f32, x: f32, out: Vec2, half: Vec2, w: f32, wear: f32) {
+    let along = vec3(face.dir.x, 0.0, face.dir.y)
+    let centre = lift(face.start + face.dir * s + face.outward * x, y)
+    built.frame_ring(tag, centre, along, vec3(out.x, 0.0, out.y), half + vec2(FRAME_GAP, FRAME_GAP), w, FRAME_SET, FRAME_PROUD, wear)
+}
+
+/// The four sides of a tube from one rectangle to another, each looking into it: the rectangle `half0` (half its width, half its height) at `s0` along, `y0` up in the plane `x0`
+/// across from the side's line, to `half1` at `s1`, `y1`, `x1`.
+fn tube(built: &mut Built, tag: &string, face: &Facet, s0: f32, y0: f32, x0: f32, half0: Vec2, s1: f32, y1: f32, x1: f32, half1: Vec2) {
+    let along = vec3(face.dir.x, 0.0, face.dir.y)
+    let up = vec3(0.0, 1.0, 0.0)
+    let (ml, mr) = (face.at(s0 - half0.x, y0 - half0.y, x0), face.at(s0 + half0.x, y0 - half0.y, x0))
+    let (mtl, mtr) = (face.at(s0 - half0.x, y0 + half0.y, x0), face.at(s0 + half0.x, y0 + half0.y, x0))
+    let (el, er) = (face.at(s1 - half1.x, y1 - half1.y, x1), face.at(s1 + half1.x, y1 - half1.y, x1))
+    let (etl, etr) = (face.at(s1 - half1.x, y1 + half1.y, x1), face.at(s1 + half1.x, y1 + half1.y, x1))
+    let sides = [(ml, mr, er, el, up), (mtr, mtl, etl, etr, -up), (mtl, ml, el, etl, along), (mr, mtr, etr, er, -along)]
+    for side in sides {
+        let (a, b, c, d, facing) = side
+        built.quad(tag, a, b, c, d, picture(a, facing), picture(b, facing), picture(c, facing), picture(d, facing), facing)
+    }
+}
+
 /// A recess in a face, or a hole right through it, at each place of a pattern that `when` says yes to: its sides slope from a mouth, `mouth` (half its width, half its height), to
 /// its end, `end`, and a face of the tag `tag`. If `through`, and the face has air behind it, it goes through, and the face on the other side has a hole in it too (so the hole is
 /// seen through); if not, it is `depth` deep, and ends in a back. Round its mouth may be a frame of blocks of the tag `frame_tag`, `frame` wide.
+///
+/// `wear` (0 for stones cut square, 1 for worn ones) is how much each stone of the frames is its own: chamfered, out of true, chipped, a different width (`Part::rough_block`).
+///
+/// Made by hand, each is its own: `vary` (from 0 up) is how much, as a fraction, its width and its height are each more or less than they are said, `skew` how many metres its end
+/// is moved off straight in, `bevel` how wide the chamfer round its mouth is (at most half as wide again, or half as wide), and its depth is up to a third more or less than `depth`.
 pub struct Opening {
     pub tag: string,
     pub frame_tag: string,
@@ -103,59 +141,59 @@ pub struct Opening {
     pub depth: f32,
     pub through: bool,
     pub frame: f32,
+    pub wear: f32,
+    pub vary: f32,
+    pub skew: f32,
+    pub bevel: f32,
 }
 
 impl Detail for Opening {
     fn apply(&self, face: &Facet, scene: &mut Scene) {
         let through = self.through && face.behind < 1000000.0
         let reach = if through { face.behind + CLEAR } else { 0.0 }
-        let all = spots(scene, face, &.pattern, .mouth.max(.end), reach)
-        let far = if through { face.behind } else { .depth }
-        let x_far = face.x - face.sign * far
-        let (from_far, to_far) = scene.span(face.structure, face.side, x_far)
-        let along = vec3(face.dir.x, 0.0, face.dir.y)
+        // The most it takes up of the face, for the places not to be too near its edges.
+        let largest = .mouth.max(.end) * (1.0 + .vary) + vec2(.bevel * 1.5 + .skew, .bevel * 1.5 + .skew)
+        let all = spots(scene, face, &.pattern, largest, reach)
         let out = vec3(face.out.x, 0.0, face.out.y)
-        let up = vec3(0.0, 1.0, 0.0)
         for spot in &all {
             if !(.when)(spot) { continue }
+            let at = vec3(spot.structure as f32 * 3.7 + spot.side as f32, spot.row as f32 + 0.5, spot.column as f32 + 0.5)
+            let wide = 1.0 + (scatter(at, 21.0) - 0.5) * 2.0 * .vary
+            let high = 1.0 + (scatter(at, 22.0) - 0.5) * 2.0 * .vary
+            let m = vec2(.mouth.x * wide, .mouth.y * high)
+            let e = vec2(.end.x * wide, .end.y * high)
+            let bevel = .bevel * (0.5 + scatter(at, 23.0))
+            let slip = vec2((scatter(at, 24.0) - 0.5) * 2.0 * .skew, (scatter(at, 25.0) - 0.5) * 2.0 * .skew)
+            let far = if through { face.behind } else { .depth * (0.67 + 0.66 * scatter(at, 26.0)) }
+            let x_far = face.x - face.sign * far
+            let x_in = face.x - face.sign * bevel
             let s = face.from + spot.along
             let y = spot.height
-            if through && (s - .end.x < from_far + 0.02 || s + .end.x > to_far - 0.02) { continue }
-            let m = .mouth
-            let e = .end
-            scene.cuts.push(Cut { structure: face.structure, side: face.side, x: face.x, s, y, half: m })
-            if through { scene.cuts.push(Cut { structure: face.structure, side: face.side, x: x_far, s, y, half: e }) }
-            // The four sides, from the mouth in the face to the end; and a back, if it doesn't go through.
-            let ml = face.at(s - m.x, y - m.y, face.x)
-            let mr = face.at(s + m.x, y - m.y, face.x)
-            let mtl = face.at(s - m.x, y + m.y, face.x)
-            let mtr = face.at(s + m.x, y + m.y, face.x)
-            let el = face.at(s - e.x, y - e.y, x_far)
-            let er = face.at(s + e.x, y - e.y, x_far)
-            let etl = face.at(s - e.x, y + e.y, x_far)
-            let etr = face.at(s + e.x, y + e.y, x_far)
+            // Where its end is, moved off straight in by the skew; and, for a hole through, on the other side of the wall it must be inside the face.
+            let (s_end, y_end) = (s + slip.x, y + slip.y)
+            let (from_far, to_far) = scene.span(face.structure, face.side, x_far)
+            if through && (s_end - e.x - .frame - FRAME_GAP < from_far + 0.02 || s_end + e.x + .frame + FRAME_GAP > to_far - 0.02) { continue }
+            let rim = m + vec2(bevel, bevel)
+            scene.cuts.push(Cut { structure: face.structure, side: face.side, x: face.x, s, y, half: rim })
+            if through { scene.cuts.push(Cut { structure: face.structure, side: face.side, x: x_far, s: s_end, y: y_end, half: e }) }
             let built = &mut scene.built
-            let sides = [(ml, mr, er, el, up), (mtr, mtl, etl, etr, -up), (mtl, ml, el, etl, along), (mr, mtr, etr, er, -along)]
-            for side in sides {
-                let (a, b, c, d, facing) = side
-                built.quad(&.tag, a, b, c, d, picture(a, facing), picture(b, facing), picture(c, facing), picture(d, facing), facing)
+            // The chamfer round the mouth, the sides in to the end, and a back, if it doesn't go through.
+            if bevel > 0.0005 { tube(built, &.tag, face, s, y, face.x, rim, s, y, x_in, m) }
+            tube(built, &.tag, face, s, y, x_in, m, s_end, y_end, x_far, e)
+            if !through {
+                let (el, er) = (face.at(s_end - e.x, y_end - e.y, x_far), face.at(s_end + e.x, y_end - e.y, x_far))
+                let (etl, etr) = (face.at(s_end - e.x, y_end + e.y, x_far), face.at(s_end + e.x, y_end + e.y, x_far))
+                built.quad(&.tag, el, er, etr, etl, picture(el, out), picture(er, out), picture(etr, out), picture(etl, out), out)
             }
-            if !through { built.quad(&.tag, el, er, etr, etl, picture(el, out), picture(er, out), picture(etr, out), picture(etl, out), out) }
             if .frame > 0.0 {
-                let w = .frame
-                let set = FRAME_SET
-                let base = (at: f32, up: f32) => lift(face.start + face.dir * at + face.outward * face.x - face.out * set, up)
-                let reach = m.x + FRAME_GAP + w
-                let size = vec3(w, 2.0 * m.y, set + FRAME_PROUD)
-                built.block(&.frame_tag, base(s - reach, y - m.y), along, out, size)
-                built.block(&.frame_tag, base(s + m.x + FRAME_GAP, y - m.y), along, out, size)
-                let across = vec3(2.0 * reach, w, set + FRAME_PROUD)
-                built.block(&.frame_tag, base(s - reach, y + m.y), along, out, across)
-                built.block(&.frame_tag, base(s - reach, y - m.y - w), along, out, across)
+                frame(built, &.frame_tag, face, s, y, face.x, face.out, rim, .frame, .wear)
+                // And round the mouth on the other side of a hole through, which looks the other way.
+                if through { frame(built, &.frame_tag, face, s_end, y_end, x_far, -face.out, e, .frame, .wear) }
             }
         }
     }
 }
+
 
 /// The weathering of the faces `when` says yes to: they are shaded in cells `resolution` wide and high, each corner of a cell the colour `shade` says it is (it is multiplied by the
 /// material's, so it darkens, stains and tints), by what is told of the place (`Shade`): where it is, how high, and how far below a hole or the top of its face.
