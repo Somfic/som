@@ -344,3 +344,24 @@ fn the_levels_gate_stones_go_up_the_sides_of_a_gate_and_over_a_flat_top() {
     assert(count(&with_stones, DRESSED) >= count(&bare, DRESSED) + 20 * 10, "stones up each side and over it")
     assert(wound_as_they_face(&with_stones, DRESSED), "the dressed stone")
 }
+
+@test
+fn the_levels_door_hangs_in_the_walls_gate_and_its_portcullis_in_the_gatehouse() {
+    let mut walled = Plan::new()
+    let mut wall = Wall::around(square(12.0), WallStyle::curtain())
+    wall.arched_gate(vec2(12.0, 0.0), 3.6, 4.6, 2.2)
+    walled.walls.push(wall)
+    let bare = walled.build(palette())
+    walled.details.push(gate_door())
+    let doored = walled.build(palette())
+    // Sixteen planks and six straps, in the test palette's rest, which has the timber and the iron.
+    assert(count(&doored, STONE) >= count(&bare, STONE) + 16 * 10 + 6 * 10, "planks and straps")
+    assert(wound_as_they_face(&doored, STONE), "wound as they face")
+    let mut house = Plan::new()
+    house.towers.push(Tower::gatehouse(vec2(0.0, 0.0), vec2(1.0, 0.0), 9.0, 5.0, 12.0, 3.6, 4.6, 2.2, TowerStyle::corner()))
+    let plain = house.build(palette())
+    house.details.push(portcullis())
+    let barred = house.build(palette())
+    assert(count(&barred, STONE) > count(&plain, STONE) + 40, "bars in the arch of the front")
+    assert(wound_as_they_face(&barred, STONE), "wound as they face")
+}

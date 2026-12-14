@@ -1,0 +1,61 @@
+// A portcullis: a grid of iron bars in the way through a gap, pointed at their lower ends, raised or lowered.
+
+/// A grid of iron bars of the tag `tag` in each gap that `when` says yes to: `inset` along the way from where it goes in, bars `bar` thick every `spacing` across the way, and
+/// crossbars every `rails`, the shape of the opening (to its arch, if it has one). Raised so that its lower end is `raised` metres up (0 for lowered to the ground), each bar with a point
+/// `spike` long. Cut square, as what is forged is.
+pub struct Portcullis {
+    pub tag: string,
+    pub when: fn(&Gap) -> bool,
+    pub inset: f32,
+    pub bar: f32,
+    pub spacing: f32,
+    pub rails: f32,
+    pub raised: f32,
+    pub spike: f32,
+}
+
+impl Detail for Portcullis {
+    fn gap(&self, gap: &Gap, scene: &mut Scene) {
+        if !(.when)(gap) { return }
+        let built = &mut scene.built
+        let (u, across) = (gap.dir, gap.across)
+        let n = -u
+        let (across3, n3, up) = (vec3(across.x, 0.0, across.y), vec3(n.x, 0.0, n.y), vec3(0.0, 1.0, 0.0))
+        let centre = gap.from + u * .inset
+        let half = gap.width * 0.5
+        let bottom = .raised.max(0.04)
+        let count = ((gap.width - 0.3) / .spacing).floor().max(1.0)
+        // The bars, down from the arch to a point, each at its own height as the opening is high there.
+        for j in 0..(count as i32 + 1) {
+            let x = -half + 0.15 + (gap.width - 0.3) * j as f32 / count
+            let top = gap.top_at(x) - 0.06
+            if top - bottom < 0.3 { continue }
+            let at = (dx: f32, y: f32, z: f32) => lift(centre + across * (x + dx) + n * z, y)
+            // The bar's eight corners: the front's (out of the way) low left, low right, high right, high left, then the back's.
+            let mut corners: List<Vec3> = List::with_capacity(8)
+            for z in [.bar * 0.5, -.bar * 0.5] {
+                corners.push(at(-.bar * 0.5, bottom, z))
+                corners.push(at(.bar * 0.5, bottom, z))
+                corners.push(at(.bar * 0.5, top, z))
+                corners.push(at(-.bar * 0.5, top, z))
+            }
+            let mut brush = Brush::block(&corners, across3, n3)
+            // The point: the lower front and back edges taken off by planes that go from `spike` up the face to the middle of the bar's depth.
+            let (fa, fb) = (at(-.bar * 0.5, bottom, .bar * 0.5), at(.bar * 0.5, bottom, .bar * 0.5))
+            brush.clip(Plane::through_three(fa + up * .spike, fa - n3 * (.bar * 0.5), fb + up * .spike, fa))
+            let (ba, bb) = (at(-.bar * 0.5, bottom, -.bar * 0.5), at(.bar * 0.5, bottom, -.bar * 0.5))
+            brush.clip(Plane::through_three(ba + up * .spike, ba + n3 * (.bar * 0.5), bb + up * .spike, ba))
+            scene.built.brush(&.tag, at(0.0, (bottom + top) * 0.5, 0.0), &brush)
+        }
+        // The crossbars, behind the bars, as wide as the opening is at their height.
+        let mut y = bottom + 0.2
+        while y < gap.height - 0.1 {
+            let reach = gap.half_width_at(y + .bar) - 0.04
+            if reach > 0.1 {
+                let origin = centre - across * reach + u * (.bar * 0.5 + .bar)
+                scene.built.square_block(&.tag, lift(origin, y), across3, n3, vec3(reach * 2.0, .bar, .bar))
+            }
+            y += .rails
+        }
+    }
+}

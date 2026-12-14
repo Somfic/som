@@ -45,6 +45,18 @@ fn add_once(list: &mut List<Vec3>, p: Vec3) {
     list.push(p)
 }
 
+/// The corners of a face (in order round it) without one that is the same place as the one before it (or the last, for the first): a clip that goes through a corner makes two.
+fn without_repeats(corners: &List<Vec3>) -> List<Vec3> {
+    let n = corners.len
+    let mut out: List<Vec3> = List::with_capacity(n)
+    for i in 0..n {
+        let here = nth(corners, i, vec3(0.0, 0.0, 0.0))
+        let before = nth(corners, (i + n - 1) % n, here)
+        if (here - before).length > near(here) * 2.0 { out.push(here) }
+    }
+    out
+}
+
 /// The corners of a face (in order round it) but for those that are almost on a straight line from the one before to the one after (within a sixteenth of a turn): they are hardly a corner,
 /// and a triangle with one is of next to no area, wound either way. All of them if there would be fewer than three.
 fn without_straight(corners: &List<Vec3>) -> List<Vec3> {
@@ -146,7 +158,8 @@ impl Brush {
                     add_once(&mut on, crossing)
                 }
             }
-            if inside.len >= 3 { kept.push(BrushFace { corners: inside, facing: face.facing, u: face.u, v: face.v, hidden: face.hidden }) }
+            let corners = without_repeats(&inside)
+            if corners.len >= 3 { kept.push(BrushFace { corners, facing: face.facing, u: face.u, v: face.v, hidden: face.hidden }) }
         }
         if on.len >= 3 {
             // Round the middle of them, in the order they go round it.

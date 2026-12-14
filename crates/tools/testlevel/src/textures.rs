@@ -463,6 +463,50 @@ fn mortar() -> Set {
     })
 }
 
+/// Timber for a gate: dark oak, the grain running up a metre, which is a plank's length in the picture, with knots and the fine splits of old wood, weathered grey in places. A metre across.
+fn timber() -> Set {
+    draw_deep("timber", 512, 1.0, 0.008, |x, y| {
+        // Long along y: many cells across, few up it.
+        let grain = fbm(x, y, 48, 3, 4, 121);
+        let coarse = fbm(x, y, 10, 2, 3, 122);
+        let fine = noise(x, y, 220, 14, 123);
+        let split = ((noise(x, y, 60, 4, 124) - 0.86) * 12.0).clamp(0.0, 1.0);
+        let knot = ((fbm(x, y, 5, 5, 3, 125) - 0.7) * 9.0).clamp(0.0, 1.0);
+        let weather = ((fbm(x, y, 4, 3, 3, 126) - 0.5) * 2.0).clamp(0.0, 1.0);
+        let wood = 0.15 * (0.7 + 0.6 * grain) * (0.9 + 0.2 * fine) * (1.0 - 0.45 * split) * (1.0 - 0.35 * knot);
+        let grey = 0.8 * weather;
+        let base = [wood * 1.0, wood * 0.66, wood * 0.4];
+        Texel {
+            colour: [0, 1, 2].map(|k| base[k] + (wood * 0.85 - base[k]) * grey),
+            height: 0.5 + 0.4 * (grain - 0.5) - 0.6 * split + 0.3 * knot + 0.2 * (coarse - 0.5),
+            roughness: (0.75 + 0.2 * fine + 0.15 * weather).clamp(0.4, 1.0),
+            metal: 0.0,
+            occlusion: 1.0 - 0.7 * split - 0.3 * knot,
+            stone: 0.0,
+        }
+    })
+}
+
+/// Wrought iron: near black, hammered, pitted with rust here and there, a half metre across.
+fn iron() -> Set {
+    draw_deep("iron", 256, 0.5, 0.004, |x, y| {
+        let hammer = fbm(x, y, 18, 18, 3, 131);
+        let pit = ((noise(x, y, 70, 70, 132) - 0.8) * 8.0).clamp(0.0, 1.0);
+        let rust = ((fbm(x, y, 6, 6, 3, 133) - 0.58) * 5.0).clamp(0.0, 1.0);
+        let shade = 0.05 * (0.7 + 0.6 * hammer) * (1.0 - 0.5 * pit);
+        let metal = [shade * 1.0, shade * 1.03, shade * 1.1];
+        let rusty = [0.13, 0.055, 0.025];
+        Texel {
+            colour: [0, 1, 2].map(|k| metal[k] + (rusty[k] * (0.6 + 0.8 * hammer) - metal[k]) * rust),
+            height: 0.5 + 0.4 * (hammer - 0.5) - 0.7 * pit + 0.2 * rust,
+            roughness: (0.5 + 0.3 * hammer + 0.35 * rust).clamp(0.3, 1.0),
+            metal: 0.85 * (1.0 - rust),
+            occlusion: 1.0 - 0.5 * pit,
+            stone: 0.0,
+        }
+    })
+}
+
 /// Every surface of the level, in the order the materials take them.
 pub fn all() -> Vec<Set> {
     vec![floor(), painted_ribs(), tread_plate(), planks(), board_concrete()]
@@ -471,7 +515,7 @@ pub fn all() -> Vec<Set> {
 /// The surfaces the level's castle is built of, which the level's file doesn't use: the walls' coursed stone, in the grey of the walls, the pale limestone of the parapets and the
 /// dark plinth, rubble for the faces nobody sees much of, the dressed stone of the details, and the cobbles of the ground. Written beside the others.
 pub fn castle() -> Vec<Set> {
-    vec![coursed("stone", 0.125, 0.5), coursed("limestone", 0.2, 0.9), coursed("plinth", 0.07, 0.2), rubble(), mortar(), ashlar(), cobbles()]
+    vec![coursed("stone", 0.125, 0.5), coursed("limestone", 0.2, 0.9), coursed("plinth", 0.07, 0.2), rubble(), mortar(), timber(), iron(), ashlar(), cobbles()]
 }
 
 /// A picture of `size` by `size` pixels of three bytes each, as a PNG, its pixels deflated.
