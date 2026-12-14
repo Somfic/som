@@ -139,11 +139,12 @@ const MORTAR: f32 = 0.02;
 /// How far in the mortar is from the stones' faces: what the stones are looked into by.
 const STONE_DEPTH: f32 = 0.06;
 
+/// The castle's walls of one stone or another: `shade` how light it is (0.125 for the grey of the walls) and `warm` how yellow (0.5 for them), `name` the pictures'.
 /// A castle's wall of dressed stone, 3.2 metres across: courses of stones 40 centimetres high, each half a stone along from the one below, every stone
 /// its own shade and wear, the edges chipped and rounded, sunk mortar between them. Its heights go from the mortar, 0, to the stones' faces, near 1.
-fn castle_stone() -> Set {
+fn coursed(name: &'static str, shade: f32, warm: f32) -> Set {
     const METRES: f32 = 3.2;
-    draw_deep("stone", 1024, METRES, STONE_DEPTH, |x, y| {
+    draw_deep(name, 1024, METRES, STONE_DEPTH, |x, y| {
         let (mx, my) = (x * METRES, y * METRES);
         let course = (my / COURSE).floor() as i32;
         let shift = if course % 2 == 0 { 0.0 } else { STONE / 2.0 };
@@ -177,8 +178,6 @@ fn castle_stone() -> Set {
         let height = if mortar { mortar_height } else { mortar_height + (stone_height - mortar_height) * edge };
         // Colour: a middling grey, greener with damp near the bottom of the course; the mortar a pale sandy grey. Each stone's own shade is the renderer's, by which stone
         // it is (`stone`) and which repeat of the picture, so that the shades don't repeat as the picture does.
-        let shade = 0.125;
-        let warm = 0.5;
         let damp = ((my - top) / COURSE).clamp(0.0, 1.0).powi(2) * fbm(x, y, 6, 6, 3, 62);
         let grain = (0.6 + 0.8 * face - 0.2 * pits) * (0.8 + 0.4 * fbm(x, y, 3, 3, 3, 64));
         let stone_colour = [shade * (0.95 + 0.15 * warm) * grain * (1.0 - 0.3 * damp), shade * (0.92 + 0.06 * warm) * grain * (1.0 - 0.15 * damp), shade * (0.85 - 0.05 * warm) * grain * (1.0 - 0.3 * damp)];
@@ -390,15 +389,70 @@ fn cobbles() -> Set {
     })
 }
 
+/// Rubble: stones laid as they came, of no course, each its own size and angle (the cells of a jittered grid, Voronoi's, long across), their faces rough and nearly flat, set in
+/// wide mortar. Each is a stone the renderer shades of its own (`stone`). 2.4 metres across.
+fn rubble() -> Set {
+    const METRES: f32 = 2.4;
+    const CELL: f32 = 0.35;
+    const GAP: f32 = 0.045;
+    // Six cells across and eight up: 40 centimetres by 30, whole ones, so that it repeats.
+    let (cells, rows) = (6, 8);
+    let centre = move |cx: i32, cy: i32| {
+        let (wx, wy) = (cx.rem_euclid(cells), cy.rem_euclid(rows));
+        (cx as f32 + 0.15 + 0.7 * hash(wx, wy, 101), cy as f32 + 0.15 + 0.7 * hash(wx, wy, 102))
+    };
+    draw_deep("rubble", 1024, METRES, 0.07, move |x, y| {
+                let (px, py) = (x * cells as f32, y * rows as f32);
+        let (ix, iy) = (px.floor() as i32, py.floor() as i32);
+        let (mut first, mut second, mut nearest) = (f32::MAX, f32::MAX, (0, 0));
+        for dy in -2..=2 {
+            for dx in -2..=2 {
+                let (cx, cy) = (ix + dx, iy + dy);
+                let (sx, sy) = centre(cx, cy);
+                let d = ((px - sx).powi(2) + (py - sy).powi(2)).sqrt();
+                if d < first {
+                    second = first;
+                    first = d;
+                    nearest = (cx.rem_euclid(cells), cy.rem_euclid(rows));
+                } else if d < second {
+                    second = d;
+                }
+            }
+        }
+        let wander = (noise(x, y, 80, 80, 103) - 0.5) * 0.02;
+        let inside = (second - first) * 0.5 * CELL - GAP / 2.0 + wander;
+        let mortar = inside <= 0.0;
+        // Nearly flat on top, the edge rounded off a little, hacked about by fine and coarse noise, some stones standing proud.
+        let rounded = (inside / 0.03).clamp(0.0, 1.0);
+        let face = 0.6 * fbm(x, y, 10, 10, 3, 104) + 0.4 * fbm(x, y, 44, 44, 3, 105);
+        let mortar_height = 0.06 + 0.1 * noise(x, y, 120, 120, 106);
+        let stone_height = 0.5 + 0.25 * hash(nearest.0, nearest.1, 107) + 0.3 * (face - 0.5) + 0.1 * rounded;
+        let height = if mortar { mortar_height } else { mortar_height + (stone_height - mortar_height) * rounded.max(0.3) };
+        let grain = (0.7 + 0.6 * face) * (0.85 + 0.3 * noise(x, y, 160, 160, 108));
+        let shade = 0.1 * grain;
+        let stone_colour = [shade * 1.06, shade * 0.98, shade * 0.86];
+        let mortar_colour = [0.12, 0.105, 0.085].map(|c| c * (0.7 + 0.5 * fbm(x, y, 64, 64, 3, 109)));
+        let blend = if mortar { 0.0 } else { rounded.min(1.0) };
+        Texel {
+            colour: [0, 1, 2].map(|k| mortar_colour[k] + (stone_colour[k] - mortar_colour[k]) * blend),
+            height,
+            roughness: if mortar { 0.95 } else { (0.8 + 0.15 * face).clamp(0.5, 1.0) },
+            metal: 0.0,
+            occlusion: if mortar { 0.4 } else { 0.6 + 0.4 * rounded },
+            stone: if mortar { 0.0 } else { 0.05 + 0.95 * hash(nearest.0, nearest.1, 110) },
+        }
+    })
+}
+
 /// Every surface of the level, in the order the materials take them.
 pub fn all() -> Vec<Set> {
     vec![floor(), painted_ribs(), tread_plate(), planks(), board_concrete()]
 }
 
-/// The surfaces `masonry` builds the castle of, which the level's file doesn't use: the walls' coursed stone, the dressed stone of the details, and the cobbles of the
-/// ground. Written beside the others.
-pub fn masonry() -> Vec<Set> {
-    vec![castle_stone(), ashlar(), cobbles()]
+/// The surfaces the level's castle is built of, which the level's file doesn't use: the walls' coursed stone, in the grey of the walls, the pale limestone of the parapets and the
+/// dark plinth, rubble for the faces nobody sees much of, the dressed stone of the details, and the cobbles of the ground. Written beside the others.
+pub fn castle() -> Vec<Set> {
+    vec![coursed("stone", 0.125, 0.5), coursed("limestone", 0.2, 0.9), coursed("plinth", 0.07, 0.2), rubble(), ashlar(), cobbles()]
 }
 
 /// A picture of `size` by `size` pixels of three bytes each, as a PNG, its pixels deflated.

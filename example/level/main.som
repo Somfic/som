@@ -57,20 +57,27 @@ fn castle() -> Plan {
 }
 
 /// Whether a face is of the dressed stone: what is cut to shape, as a roll, a string course, a coping, a corbel, a cap, a merlon, a quoin, a gate's stones or a frame.
-fn is_dressed(s: &structure::Surface) -> bool {
+mod fn is_dressed(s: &structure::Surface) -> bool {
     for tag in ["roll", "course", "coping", "cap", "corbel", "merlon", "quoin", "gate", "frame"] {
         if s.tag == tag { return true }
     }
     false
 }
 
-/// What the castle is made of, from the pictures in `folder`: dressed stone for what is cut to shape, cobbles for the ground, and the coursed stone of the walls for the rest. The
-/// first whose predicate says yes is a face's.
+/// Whether a face is of the pale limestone: the tops of the walls and towers, where the parapets are and the walk and the roofs.
+mod fn is_limestone(s: &structure::Surface) -> bool = s.tag == "parapet" || s.tag == "walk" || s.tag == "roof";
+
+/// What the castle is made of, from the pictures in `folder`: dressed stone for what is cut to shape, cobbles for the ground, rubble for the faces on the inside of the walls, a
+/// dark plinth for the batters at their feet, pale limestone for the parapets, walks and roofs, and the coursed grey stone of the walls for the rest. The first whose predicate
+/// says yes is a face's.
 mod fn castle_palette(folder: string) -> structure::Palette {
     let mut palette = structure::Palette::new()
-    palette.add(string::from("masonry_dressed"), structure::Pictures::files("{folder}/ashlar", 1.6, 0.006, 0.0), is_dressed)
-    palette.add(string::from("masonry_ground"), structure::Pictures::files("{folder}/cobbles", 2.4, 0.05, 0.35), (s) => s.tag == "ground")
-    palette.add(string::from("masonry"), structure::Pictures::files("{folder}/stone", 3.2, 0.06, 0.42), (s) => true)
+    palette.add(string::from("castle_dressed"), structure::Pictures::files("{folder}/ashlar", 1.6, 0.006, 0.0), is_dressed)
+    palette.add(string::from("castle_ground"), structure::Pictures::files("{folder}/cobbles", 2.4, 0.05, 0.35), (s) => s.tag == "ground")
+    palette.add(string::from("castle_rubble"), structure::Pictures::files("{folder}/rubble", 2.4, 0.07, 0.45), (s) => s.tag == "inside")
+    palette.add(string::from("castle_plinth"), structure::Pictures::files("{folder}/plinth", 3.2, 0.06, 0.5), (s) => s.tag == "foot")
+    palette.add(string::from("castle_limestone"), structure::Pictures::files("{folder}/limestone", 3.2, 0.06, 0.3), is_limestone)
+    palette.add(string::from("castle_stone"), structure::Pictures::files("{folder}/stone", 3.2, 0.06, 0.42), (s) => true)
     palette
 }
 
