@@ -162,3 +162,15 @@ fn a_gatehouse_has_a_passage_through_it_from_its_back_gate_to_its_front() {
     assert(count(&built, GROUND) >= 2, "its floor")
     assert(wound_as_they_face(&built, STONE), "the stone")
 }
+
+@test
+fn putlog_holes_are_not_cut_where_an_arrow_loop_is() {
+    let mut plan = small_castle()
+    plan.details.push(wall_loops())
+    plan.details.push(tower_loops())
+    let loops_only = plan.build(palette())
+    plan.details.push(putlog_holes())
+    let both = plan.build(palette())
+    assert(count(&both, STONE) > count(&loops_only, STONE), "the holes are more faces")
+    assert(wound_as_they_face(&both, STONE), "the stone")
+}
