@@ -1,0 +1,306 @@
+// Structures in a scene: profiles swept round outlines, their flat faces, and the cuts made in them.
+
+/// Something solid that isn't swept: the ground it stands on (a polygon) and how high it is. For `Scene::occupied`: stairs, a block.
+pub struct Solid {
+    pub footprint: List<Vec2>,
+    pub top: f32,
+}
+
+/// A profile swept round a closed outline (its line), going the positive way round (`positive`, `Structure::new`). Where `open` of a side is above 0 the structure is open from the
+/// ground up to that height along it, a gate's way through.
+pub struct Structure {
+    pub name: string,
+    pub outline: List<Vec2>,
+    pub open: List<f32>,
+    pub profile: Profile,
+}
+
+impl Structure {
+    /// A structure of `profile` round `outline`, either way round, with no way through.
+    pub fn new(name: string, outline: List<Vec2>, profile: Profile) -> Structure {
+        let path = positive(&outline)
+        let mut open: List<f32> = List::with_capacity(path.len)
+        for i in 0..path.len { open.push(0.0) }
+        Structure { name, outline: path, open, profile }
+    }
+
+    /// Whether the structure is solid at `p`, at height `y`: by how far `p` is out of the outline (in, if it is inside) and where the profile crosses that height (an even number
+    /// of places for a wall, solid between two of them; an odd number for a tower, solid inside the last).
+    pub fn occupies(&self, p: Vec2, y: f32) -> bool {
+        let far = distance_to(&self.outline, p)
+        let d = if contains(&self.outline, p) { -far } else { far }
+        let crossings = self.profile.crossings(y)
+        let mut solid = crossings.len % 2 == 1
+        for c in &crossings {
+            if d < c { return solid }
+            solid = !solid
+        }
+        solid
+    }
+}
+
+/// One flat vertical face of a structure that a `Detail` can be made on: one side of its outline, and a run of its profile that goes straight up (or down) and is of one tag.
+pub struct Facet {
+    pub tag: string,
+    /// Which structure of the scene it is of, and which side of its outline.
+    pub structure: usize,
+    pub side: usize,
+    /// The side's first point, which way it goes, and the way out of the outline from it; and the way out of the stone from the face: the same, or the other way (`sign`: 1 or -1,
+    /// by which way the profile goes up it).
+    pub start: Vec2,
+    pub dir: Vec2,
+    pub outward: Vec2,
+    pub out: Vec2,
+    pub sign: f32,
+    /// How far along the side (from `start`) the face goes, from and to, how far across from the line it is, and between what heights.
+    pub from: f32,
+    pub to: f32,
+    pub x: f32,
+    pub y0: f32,
+    pub y1: f32,
+    /// How far into the stone it is to air again: the distance to the face on the other side (a wall's thickness), or a very great one if there is none (a tower's).
+    pub behind: f32,
+}
+
+impl Facet {
+    /// How far along it the face goes.
+    pub prop length: f32 = self.to - self.from;
+
+    /// The place `s` along the side from its start, `y` up, in the plane of the face (`across` from the line: `self.x` for the face itself).
+    pub fn at(&self, s: f32, y: f32, across: f32) -> Vec3 = lift(self.start + self.dir * s + self.outward * across, y);
+}
+
+/// A hole made in the flat face of a structure: a rectangle in the plane `x` across from the side's line, its middle `s` along the side from its start and `y` up, `half` as wide
+/// and as high.
+@Copy
+pub struct Cut {
+    pub structure: usize,
+    pub side: usize,
+    pub x: f32,
+    pub s: f32,
+    pub y: f32,
+    pub half: Vec2,
+}
+
+/// What is built: the structures, what is made of them, and the holes cut in them.
+pub struct Scene {
+    pub built: Built,
+    pub structures: List<Structure>,
+    pub solids: List<Solid>,
+    pub cuts: List<Cut>,
+    /// Each structure's rings (once built): its outline moved out or in by each point of its profile, at that point's height.
+    pub rings: List<List<List<Vec2>>>,
+}
+
+impl Scene {
+    pub fn new(palette: Palette) -> Scene = Scene { built: Built::new(palette), structures: List::empty(), solids: List::empty(), cuts: List::empty(), rings: List::empty() };
+
+    /// Whether anything of the scene is solid at `p`, `y` up.
+    pub fn occupied(&self, p: Vec2, y: f32) -> bool {
+        for s in &.structures { if s.occupies(p, y) { return true } }
+        for solid in &.solids { if y < solid.top && contains(&solid.footprint, p) { return true } }
+        false
+    }
+
+    /// How far along the side `side` of structure `k` (from its start) its face `across` from the line goes, from and to: the outline moved out to there is shorter or longer, by
+    /// where its neighbours go.
+    pub fn span(&self, k: usize, side: usize, across: f32) -> (f32, f32) {
+        let s = self.structures.get(k) else return (0.0, 0.0)
+        let n = s.outline.len
+        if n == 0 { return (0.0, 0.0) }
+        let moved = offset(&s.outline, across)
+        let start = nth(&s.outline, side, vec2(0.0, 0.0))
+        let dir = (nth(&s.outline, (side + 1) % n, start) - start).normalized
+        ((nth(&moved, side, start) - start).dot(dir), (nth(&moved, (side + 1) % n, start) - start).dot(dir))
+    }
+
+    /// Builds the structures: each of `details` is applied to each flat face of each of them, and then they are swept, with what the details cut out of them. The scene's `built` has
+    /// them, and `rings` their rings.
+    pub fn build(&mut self, details: &List<any Detail>) {
+        for k in 0..self.structures.len {
+            let facets = facets_of(self, k)
+            for facet in &facets {
+                for detail in details { detail.apply(facet, self) }
+            }
+        }
+        for k in 0..self.structures.len {
+            let rings = sweep(&mut .built, &.cuts, &.structures[k], k)
+            .rings.push(rings)
+        }
+    }
+}
+
+/// The flat faces of structure `k`: on each side that isn't a way through, each run of its profile that goes straight up or straight down and is of one tag.
+fn facets_of(scene: &Scene, k: usize) -> List<Facet> {
+    let mut out: List<Facet> = List::empty()
+    let s = scene.structures.get(k) else return out
+    let path = &s.outline
+    let points = &s.profile.points
+    let tags = &s.profile.tags
+    let n = path.len
+    for e in 0..n {
+        if nth(&s.open, e, 0.0) > 0.0 { continue }
+        let f = (e + 1) % n
+        let dir = (path[f] - path[e]).normalized
+        let outward = outward(path[e], path[f])
+        let mut m: usize = 0
+        while m + 1 < points.len {
+            let p = nth(points, m, vec2(0.0, 0.0))
+            let q = nth(points, m + 1, p)
+            if (p.x - q.x).abs() > 0.0001 || (p.y - q.y).abs() < 0.0001 {
+                m += 1
+                continue
+            }
+            // As far as it goes on the same way, of the same tag.
+            let tag = tag_at(tags, m)
+            let up = q.y > p.y
+            let mut last = m + 1
+            while last + 1 < points.len {
+                let a = nth(points, last, p)
+                let b = nth(points, last + 1, a)
+                if (a.x - b.x).abs() > 0.0001 || (b.y > a.y) != up || tag_at(tags, last) != tag { break }
+                last += 1
+            }
+            let end = nth(points, last, p)
+            let sign = if up { 1.0 } else { -1.0 }
+            let mid = (p.y + end.y) * 0.5
+            // Stone is on the left of the way the profile goes, so behind an upward face is the nearest place across the profile below it, behind a downward one the nearest above.
+            let mut behind: f32 = 1000000000.0
+            for c in &s.profile.crossings(mid) {
+                let d = (p.x - c) * sign
+                if d > 0.0001 && d < behind { behind = d }
+            }
+            let (from, to) = scene.span(k, e, p.x)
+            out.push(Facet { tag, structure: k, side: e, start: path[e], dir, outward, out: outward * sign, sign, from, to, x: p.x, y0: p.y.min(end.y), y1: p.y.max(end.y), behind })
+            m = last
+        }
+    }
+    out
+}
+
+/// The `e`th point of the `j`th ring.
+pub fn ring_point(rings: &List<List<Vec2>>, j: usize, e: usize) -> Vec2 {
+    let ring = rings.get(j) else return vec2(0.0, 0.0)
+    nth(ring, e, vec2(0.0, 0.0))
+}
+
+/// A flat face to be put in: where the side it is on starts and goes, how far across from the line it is, how far along the side it goes (`s0` to `s1`), between which heights
+/// (`y0` to `y1`), and where its pictures are: `u` across at the side's start and `v` up at `ya`, going `dv` for each metre up (negative on a face the profile goes down).
+struct Flat {
+    start: Vec2,
+    dir: Vec2,
+    shift: Vec2,
+    s0: f32,
+    s1: f32,
+    y0: f32,
+    y1: f32,
+    u: f32,
+    ya: f32,
+    va: f32,
+    dv: f32,
+    facing: Vec3,
+}
+
+/// The part of a flat face from `sa` to `sb` along and `ya` to `yb` up, if it has any.
+fn flat_piece(built: &mut Built, tag: &string, f: &Flat, sa: f32, sb: f32, ya: f32, yb: f32) {
+    if sb - sa < 0.0003 || yb - ya < 0.0003 { return }
+    let at = (s: f32, y: f32) => lift(f.start + f.dir * s + f.shift, y)
+    let uv = (s: f32, y: f32) => vec2(f.u + s, f.va + (y - f.ya) * f.dv)
+    built.quad(tag, at(sa, ya), at(sb, ya), at(sb, yb), at(sa, yb), uv(sa, ya), uv(sb, ya), uv(sb, yb), uv(sa, yb), f.facing)
+}
+
+/// A flat face with the `cuts` in its plane (those that meet it) cut out of it: the face in slabs from one cut's edge to the next, a slab with no cut in it joined to the next
+/// without one, and each with a cut in it the rest of the slab above and below.
+fn flat_face(built: &mut Built, tag: &string, f: &Flat, cuts: &List<Cut>) {
+    let mut mine: List<Cut> = List::empty()
+    for c in cuts {
+        if c.y + c.half.y > f.y0 + 0.0003 && c.y - c.half.y < f.y1 - 0.0003 && c.s + c.half.x > f.s0 && c.s - c.half.x < f.s1 { mine.push(c) }
+    }
+    let mut edges: List<f32> = List::empty()
+    edges.push(f.s0)
+    edges.push(f.s1)
+    for c in &mine {
+        edges.push((c.s - c.half.x).clamp(f.s0, f.s1))
+        edges.push((c.s + c.half.x).clamp(f.s0, f.s1))
+    }
+    let along = sorted(&edges)
+    let mut clear = f.s0
+    for i in 1..along.len {
+        let a = along[i - 1]
+        let b = along[i]
+        if b - a < 0.0003 { continue }
+        let middle = (a + b) * 0.5
+        // The cuts across the slab, as the heights they go between, lowest first.
+        let mut lows: List<f32> = List::empty()
+        let mut highs: List<Vec2> = List::empty()
+        for c in &mine {
+            if middle > c.s - c.half.x && middle < c.s + c.half.x {
+                lows.push(c.y - c.half.y)
+                highs.push(vec2(c.y - c.half.y, c.y + c.half.y))
+            }
+        }
+        if highs.len == 0 { continue }
+        flat_piece(built, tag, f, clear, a, f.y0, f.y1)
+        let order = sorted(&lows)
+        let mut up = f.y0
+        for low in &order {
+            for h in &highs {
+                if h.x == low {
+                    flat_piece(built, tag, f, a, b, up, h.x)
+                    up = up.max(h.y)
+                }
+            }
+        }
+        flat_piece(built, tag, f, a, b, up, f.y1)
+        clear = b
+    }
+    flat_piece(built, tag, f, clear, f.s1, f.y0, f.y1)
+}
+
+/// `structure`'s profile swept round its outline (`k`th of the scene) into `built`: a face between each two rings along each side, but the stretches of the profile that go
+/// straight up, which have the `cuts` in them cut out. A side whose `open` is above 0 is open from the ground to that height (a stretch that is all below it is left out). The
+/// rings, one for each point of the profile.
+fn sweep(built: &mut Built, cuts: &List<Cut>, structure: &Structure, k: usize) -> List<List<Vec2>> {
+    let path = &structure.outline
+    let section = &structure.profile.points
+    let n = path.len
+    let mut rings: List<List<Vec2>> = List::with_capacity(section.len)
+    for s in section { rings.push(offset(path, s.x)) }
+    let along = distances(path)
+    let up_the = structure.profile.lengths()
+    let up = vec3(0.0, 1.0, 0.0)
+    for e in 0..n {
+        let f = (e + 1) % n
+        let out = outward(path[e], path[f])
+        let out3 = vec3(out.x, 0.0, out.y)
+        let u0 = nth(&along, e, 0.0)
+        let u1 = nth(&along, e + 1, 0.0)
+        let cut = nth(&structure.open, e, 0.0)
+        let mut here: List<Cut> = List::empty()
+        for c in cuts { if c.structure == k && c.side == e { here.push(c) } }
+        for m in 1..section.len {
+            let j = m - 1
+            let p = section[j]
+            let q = section[m]
+            if cut > 0.0 && p.y <= cut + 0.0001 && q.y <= cut + 0.0001 { continue }
+            // Which way the face looks: across the section, away from the stone (which is on the left of the way the section goes).
+            let d = q - p
+            let facing = out3 * d.y + up * (-d.x)
+            let v0 = nth(&up_the, j, 0.0)
+            let v1 = nth(&up_the, m, 0.0)
+            let tag = tag_at(&structure.profile.tags, j)
+            let a = ring_point(&rings, j, e)
+            let b = ring_point(&rings, j, f)
+            if (p.x - q.x).abs() < 0.0001 && (q.y - p.y).abs() > 0.0001 {
+                let mut on: List<Cut> = List::empty()
+                for c in &here { if (c.x - p.x).abs() < 0.0003 { on.push(c) } }
+                let dir = (b - a).normalized
+                let flat = Flat { start: path[e], dir, shift: out * p.x, s0: (a - path[e]).dot(dir), s1: (b - path[e]).dot(dir), y0: p.y.min(q.y), y1: p.y.max(q.y), u: u0, ya: p.y, va: v0, dv: (v1 - v0) / (q.y - p.y), facing }
+                flat_face(built, &tag, &flat, &on)
+                continue
+            }
+            built.quad(&tag, lift(a, p.y), lift(b, p.y), lift(ring_point(&rings, m, f), q.y), lift(ring_point(&rings, m, e), q.y), vec2(u0, v0), vec2(u1, v0), vec2(u1, v1), vec2(u0, v1), facing)
+        }
+    }
+    rings
+}

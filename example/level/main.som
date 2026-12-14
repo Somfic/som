@@ -1,6 +1,6 @@
 use som::io
 use tria
-use masonry
+use structure
 
 // The level a walking character is tried on (`crates/tools/testlevel` writes `level.gltf` and its pictures), drawn by the real-time renderer: a
 // flat floor of concrete tiles that goes to the horizon (5 km each way), and in a row across it, each in a lane of its own and a PBR material of its own, ramps of
@@ -31,24 +31,77 @@ use masonry
 @const FIGURES: [(string, string, Vec3, f32); 0] = []
 
 /// The castle behind the start, its gate towards the lanes, 14 metres back from where the player starts: a curtain wall round a courtyard 24 metres square (its
-/// line, the middle of the wall), a gate in the wall towards the lanes, a flight of stairs up to the walk on either side, square towers at the corners
+/// line, the middle of the wall), a gate in the wall towards the lanes with a gatehouse before it, a flight of stairs up to the walk on either side, square towers at the corners
 /// towards the start and round ones at the back.
-fn castle() -> masonry::Plan {
+fn castle() -> Plan {
     let (x0, x1, z) = (-47.0, -23.0, 12.0)
-    let mut plan = masonry::Plan::new()
+    let mut plan = Plan::new()
     let mut outline: List<Vec2> = List::empty()
     for corner in [vec2(x0, -z), vec2(x1, -z), vec2(x1, z), vec2(x0, z)] { outline.push(corner) }
-    let mut curtain = masonry::Wall::around(outline, masonry::WallStyle::curtain())
+    let mut curtain = Wall::around(outline, WallStyle::curtain())
     curtain.gate(vec2(x1, 0.0), 3.6, 4.6)
     curtain.stairs(vec2(-42.5, z), vec2(1.0, 0.0), 1.6)
     curtain.stairs(vec2(-42.5, -z), vec2(1.0, 0.0), 1.6)
     plan.walls.push(curtain)
-    let style = masonry::TowerStyle::corner()
-    plan.towers.push(masonry::Tower::square(vec2(x1, -z), 3.5, 13.0, style))
-    plan.towers.push(masonry::Tower::square(vec2(x1, z), 3.5, 13.0, style))
-    plan.towers.push(masonry::Tower::round(vec2(x0, -z), 3.8, 20, 14.0, style))
-    plan.towers.push(masonry::Tower::round(vec2(x0, z), 3.8, 20, 14.0, style))
+    let style = TowerStyle::corner()
+    plan.towers.push(Tower::square(vec2(x1, -z), 3.5, 13.0, style))
+    plan.towers.push(Tower::square(vec2(x1, z), 3.5, 13.0, style))
+    plan.towers.push(Tower::round(vec2(x0, -z), 3.8, 20, 14.0, style))
+    plan.towers.push(Tower::round(vec2(x0, z), 3.8, 20, 14.0, style))
+    // The gatehouse in front of the gate: 9 metres across and 5 deep from the wall's face, with a passage through it that the gate in the wall goes on from.
+    plan.towers.push(Tower::gatehouse(vec2(x1 + 1.25 + 2.5, 0.0), vec2(1.0, 0.0), 9.0, 5.0, 12.0, 3.6, 4.6, style))
+    plan.details.push(wall_loops())
+    plan.details.push(tower_loops())
     plan
+}
+
+/// Whether a face is of the dressed stone: what is cut to shape, as a roll, a string course, a coping, a corbel, a cap, a merlon, a quoin, a gate's stones or a frame.
+fn is_dressed(s: &structure::Surface) -> bool {
+    for tag in ["roll", "course", "coping", "cap", "corbel", "merlon", "quoin", "gate", "frame"] {
+        if s.tag == tag { return true }
+    }
+    false
+}
+
+/// What the castle is made of, from the pictures in `folder`: dressed stone for what is cut to shape, cobbles for the ground, and the coursed stone of the walls for the rest. The
+/// first whose predicate says yes is a face's.
+mod fn castle_palette(folder: string) -> structure::Palette {
+    let mut palette = structure::Palette::new()
+    palette.add(string::from("masonry_dressed"), structure::Pictures::files("{folder}/ashlar", 1.6, 0.006, 0.0), is_dressed)
+    palette.add(string::from("masonry_ground"), structure::Pictures::files("{folder}/cobbles", 2.4, 0.05, 0.35), (s) => s.tag == "ground")
+    palette.add(string::from("masonry"), structure::Pictures::files("{folder}/stone", 3.2, 0.06, 0.42), (s) => true)
+    palette
+}
+
+/// Arrow loops through the curtain wall's face, 4.5 metres apart, where nothing is in front of them (a tower) nor behind (the stairs): a slit a hand wide splayed to a metre
+/// on the inside, in a frame of dressed stone.
+mod fn wall_loops() -> structure::Opening {
+    structure::Opening {
+        tag: string::from("opening"),
+        frame_tag: string::from("frame"),
+        when: (s) => s.tag == "outside" && s.behind < 100.0 && s.free_ahead && s.free_behind,
+        pattern: structure::Pattern { spacing: 4.5, margin: 2.2, first: 4.8, step: 3.6, rows: 1, stagger: false },
+        mouth: vec2(0.05, 0.55),
+        end: vec2(0.45, 0.85),
+        depth: 0.8,
+        through: true,
+        frame: 0.22,
+    }
+}
+
+/// Arrow loops in the towers, which are solid: a recess 80 centimetres deep, two rows of them, on every other side of a round one.
+mod fn tower_loops() -> structure::Opening {
+    structure::Opening {
+        tag: string::from("opening"),
+        frame_tag: string::from("frame"),
+        when: (s) => s.tag == "outside" && s.behind > 100.0 && s.free_ahead && (s.length > 3.5 || (s.side as i32 + s.row) % 2 == 0),
+        pattern: structure::Pattern { spacing: 3.0, margin: 1.2, first: 6.0, step: 3.6, rows: 2, stagger: false },
+        mouth: vec2(0.05, 0.55),
+        end: vec2(0.3, 0.75),
+        depth: 0.8,
+        through: false,
+        frame: 0.22,
+    }
 }
 
 /// A file beside this one, when run from the repository or from here, if it is there.
@@ -113,7 +166,7 @@ fn main() {
     }
     // The castle behind the start, built from its plan and put in with the rest of the level, solid as it is.
     let textures = path.replace(&"level.gltf", &"textures")
-    masonry::add(&mut read, &castle().build(), &masonry::Stones::files(textures)) else e => println("couldn't build the castle: {e}")
+    structure::add(&mut read, &castle().build(castle_palette(textures))) else e => println("couldn't build the castle: {e}")
     let mut sim = Simulation::new()
     let (points, corners) = read.solid()
     sim.add_level(&points, &corners)

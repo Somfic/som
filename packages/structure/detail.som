@@ -1,0 +1,150 @@
+// What is done to the flat faces of structures: details, the places they go, and the predicates that say which.
+
+/// What is done to a flat face of a structure: `apply` is called for each (`Scene::build`), once, before any structure is swept, and cuts into it (`scene.cuts`) or builds on
+/// it (`scene.built`), as a program's own details do, or as `Opening` does.
+pub trait Detail {
+    pub fn apply(&self, face: &Facet, scene: &mut Scene);
+}
+
+/// Where along a face a detail goes: columns `spacing` apart along it (a whole number of them, equally, at least `margin` from each end of the face, or one in the middle if
+/// `spacing` is 0), and `rows` rows from the height `first`, `step` apart, the odd rows between the columns of the even ones if `stagger`.
+@Copy
+pub struct Pattern {
+    pub spacing: f32,
+    pub margin: f32,
+    pub first: f32,
+    pub step: f32,
+    pub rows: i32,
+    pub stagger: bool,
+}
+
+/// A place a detail might go, which its predicate (`when`) says yes or no to: where on which face it is, what is in front of it and behind it.
+pub struct Spot {
+    /// The face's tag, and which structure of the scene and which side of its outline it is on.
+    pub tag: string,
+    pub structure: usize,
+    pub side: usize,
+    /// The place in the face, and which way the face looks (out of the stone).
+    pub at: Vec3,
+    pub normal: Vec3,
+    pub height: f32,
+    /// Which row (from 0, the lowest) and which column (from 0, the first along the face) of the pattern it is.
+    pub row: i32,
+    pub column: i32,
+    /// How long the face is, how far along it the place is, and how far it is from the nearer end of it.
+    pub length: f32,
+    pub along: f32,
+    pub edge: f32,
+    /// Whether nothing of the scene is solid a little way out of the face in front of it, and (for a hole through) behind it, a little way past the face on the other side.
+    pub free_ahead: bool,
+    pub free_behind: bool,
+    /// How far through the stone the face is to air again (a very great distance if it is not).
+    pub behind: f32,
+}
+
+/// How far in front of a face, and past the far side of a hole through it, a place must be free of the scene's solids to be.
+@const CLEAR: f32 = 0.4;
+/// How far each way along a face from a place the free places are looked at, over a hole's width.
+@const BROAD: f32 = 0.7;
+
+/// The places `pattern` gives on `face` for a hole of `half` size, each with what is round it known: `reach` past the far side of a hole through (0 for one that doesn't).
+pub fn spots(scene: &Scene, face: &Facet, pattern: &Pattern, half: Vec2, reach: f32) -> List<Spot> {
+    let mut out: List<Spot> = List::empty()
+    let margin = pattern.margin.max(half.x + 0.05)
+    let from = face.from + margin
+    let to = face.to - margin
+    if to < from { return out }
+    let columns = if pattern.spacing > 0.0 { ((to - from) / pattern.spacing).round().max(1.0) as i32 } else { 1 }
+    let cell = (to - from) / columns as f32
+    for row in 0..pattern.rows {
+        let y = pattern.first + row as f32 * pattern.step
+        if y - half.y < face.y0 || y + half.y > face.y1 { continue }
+        let staggered = pattern.stagger && row % 2 == 1
+        let count = if staggered { columns - 1 } else { columns }
+        for column in 0..count {
+            let s = from + (column as f32 + if staggered { 1.0 } else { 0.5 }) * cell
+            let mut ahead = true
+            let mut behind = true
+            for across in [-BROAD, 0.0, BROAD] {
+                let line = face.start + face.dir * (s + across) + face.outward * face.x
+                if scene.occupied(line + face.out * CLEAR, y) { ahead = false }
+                if reach > 0.0 && scene.occupied(line - face.out * reach, y) { behind = false }
+            }
+            let along = s - face.from
+            out.push(Spot { tag: Share::share(&face.tag), structure: face.structure, side: face.side, at: face.at(s, y, face.x), normal: lift(face.out, 0.0), height: y, row, column, length: face.length, along, edge: along.min(face.length - along), free_ahead: ahead, free_behind: behind, behind: face.behind })
+        }
+    }
+    out
+}
+
+/// How deep a frame's stones are set into the face and how far they come out of it, and the gap between them and what they frame.
+@const FRAME_SET: f32 = 0.02;
+@const FRAME_PROUD: f32 = 0.06;
+@const FRAME_GAP: f32 = 0.01;
+
+/// A recess in a face, or a hole right through it, at each place of a pattern that `when` says yes to: its sides slope from a mouth, `mouth` (half its width, half its height), to
+/// its end, `end`, and a face of the tag `tag`. If `through`, and the face has air behind it, it goes through, and the face on the other side has a hole in it too (so the hole is
+/// seen through); if not, it is `depth` deep, and ends in a back. Round its mouth may be a frame of blocks of the tag `frame_tag`, `frame` wide.
+pub struct Opening {
+    pub tag: string,
+    pub frame_tag: string,
+    pub when: fn(&Spot) -> bool,
+    pub pattern: Pattern,
+    pub mouth: Vec2,
+    pub end: Vec2,
+    pub depth: f32,
+    pub through: bool,
+    pub frame: f32,
+}
+
+impl Detail for Opening {
+    fn apply(&self, face: &Facet, scene: &mut Scene) {
+        let through = self.through && face.behind < 1000000.0
+        let reach = if through { face.behind + CLEAR } else { 0.0 }
+        let all = spots(scene, face, &.pattern, .mouth.max(.end), reach)
+        let far = if through { face.behind } else { .depth }
+        let x_far = face.x - face.sign * far
+        let (from_far, to_far) = scene.span(face.structure, face.side, x_far)
+        let along = vec3(face.dir.x, 0.0, face.dir.y)
+        let out = vec3(face.out.x, 0.0, face.out.y)
+        let up = vec3(0.0, 1.0, 0.0)
+        for spot in &all {
+            if !(.when)(spot) { continue }
+            let s = face.from + spot.along
+            let y = spot.height
+            if through && (s - .end.x < from_far + 0.02 || s + .end.x > to_far - 0.02) { continue }
+            let m = .mouth
+            let e = .end
+            scene.cuts.push(Cut { structure: face.structure, side: face.side, x: face.x, s, y, half: m })
+            if through { scene.cuts.push(Cut { structure: face.structure, side: face.side, x: x_far, s, y, half: e }) }
+            // The four sides, from the mouth in the face to the end; and a back, if it doesn't go through.
+            let ml = face.at(s - m.x, y - m.y, face.x)
+            let mr = face.at(s + m.x, y - m.y, face.x)
+            let mtl = face.at(s - m.x, y + m.y, face.x)
+            let mtr = face.at(s + m.x, y + m.y, face.x)
+            let el = face.at(s - e.x, y - e.y, x_far)
+            let er = face.at(s + e.x, y - e.y, x_far)
+            let etl = face.at(s - e.x, y + e.y, x_far)
+            let etr = face.at(s + e.x, y + e.y, x_far)
+            let built = &mut scene.built
+            let sides = [(ml, mr, er, el, up), (mtr, mtl, etl, etr, -up), (mtl, ml, el, etl, along), (mr, mtr, etr, er, -along)]
+            for side in sides {
+                let (a, b, c, d, facing) = side
+                built.quad(&.tag, a, b, c, d, picture(a, facing), picture(b, facing), picture(c, facing), picture(d, facing), facing)
+            }
+            if !through { built.quad(&.tag, el, er, etr, etl, picture(el, out), picture(er, out), picture(etr, out), picture(etl, out), out) }
+            if .frame > 0.0 {
+                let w = .frame
+                let set = FRAME_SET
+                let base = (at: f32, up: f32) => lift(face.start + face.dir * at + face.outward * face.x - face.out * set, up)
+                let reach = m.x + FRAME_GAP + w
+                let size = vec3(w, 2.0 * m.y, set + FRAME_PROUD)
+                built.block(&.frame_tag, base(s - reach, y - m.y), along, out, size)
+                built.block(&.frame_tag, base(s + m.x + FRAME_GAP, y - m.y), along, out, size)
+                let across = vec3(2.0 * reach, w, set + FRAME_PROUD)
+                built.block(&.frame_tag, base(s - reach, y + m.y), along, out, across)
+                built.block(&.frame_tag, base(s - reach, y - m.y - w), along, out, across)
+            }
+        }
+    }
+}
