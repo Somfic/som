@@ -133,6 +133,32 @@ impl Brush {
         brush
     }
 
+    /// A bar of a square section `width` across from `a` to `b`, two of its sides at right angles to `along` (a direction at right angles to the way it goes): every face of it made, for one
+    /// that is seen from every side, a strut or a rafter.
+    pub fn beam(a: Vec3, b: Vec3, along: Vec3, width: f32) -> Brush {
+        let d = (b - a).normalized
+        let side = along.normalized * (width * 0.5)
+        let deep = d.cross(along).normalized * (width * 0.5)
+        let mut corners: List<Vec3> = List::with_capacity(8)
+        for end in [a, b] {
+            corners.push(end - side - deep)
+            corners.push(end + side - deep)
+            corners.push(end + side + deep)
+            corners.push(end - side + deep)
+        }
+        let at = (i: usize) => nth(&corners, i, a)
+        let mut brush = Brush::new()
+        let facings = [-deep, side, deep, -side]
+        for k in 0..4 {
+            let n = (k + 1) % 4
+            let (u, v) = if k % 2 == 0 { (along, d) } else { (deep, d) }
+            brush.quad(at(k), at(n), at(n + 4), at(k + 4), facings[k], u, v, false)
+        }
+        brush.quad(at(0), at(1), at(2), at(3), -d, along, deep, false)
+        brush.quad(at(4), at(7), at(6), at(5), d, along, deep, false)
+        brush
+    }
+
     /// Takes off what is on the outside of `plane`: each face is cut to what is inside it, one wholly outside goes, and what the plane cuts through is closed with a face of its
     /// own, looking the way the plane does. As many faces as before, and the new one, and a face the plane cuts a corner off has one corner more. Nothing for a plane that is
     /// outside the brush.

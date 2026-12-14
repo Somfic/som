@@ -32,6 +32,7 @@ mod fn castle() -> Plan {
     plan.details.push(portcullis())
     plan.details.push(wall_loops())
     plan.details.push(machicolations())
+    plan.details.push(hoarding())
     plan.details.push(corner_stones())
     plan.details.push(junction_stones())
     plan.details.push(tower_windows())
@@ -286,5 +287,27 @@ mod fn tower_windows() -> structure::Window {
         set: 0.2,
         count: 3,
         vary: 0.05,
+    }
+}
+
+/// Timber hoarding on the curtain wall's long sides, north and south, built out of the parapet's outer face over the machicolations: 1.3 metres out from the gallery, 2 high at the
+/// front under a roof that slopes down from the merlons, braced back to the wall's face; with shutters in each bay, and a corner tower's width (and a little) at each end clear.
+mod fn hoarding() -> structure::Hoarding {
+    structure::Hoarding {
+        tag: string::from("timber"),
+        when: (s) => s.tag == "parapet" && s.outer && s.free_ahead && s.behind < 100.0 && s.normal.z.abs() > 0.7,
+        margin: 4.6,
+        floor: 0.0,
+        project: 1.3,
+        height: 2.0,
+        back: 2.6,
+        bay: 1.25,
+        post: 0.16,
+        plank: 0.2,
+        brace: vec2(0.5, 0.5),
+        shutter: 0.5,
+        sill: 0.9,
+        lintel: 1.55,
+        wear: structure::Wear::wood(),
     }
 }

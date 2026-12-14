@@ -153,8 +153,10 @@ impl Part {
         let r = (k: f32) => scatter(o, k + 5.0)
         // By how much of it shows: a stone a few centimetres out has its edges chamfered by a few centimetres, a merlon 60 deep by more. A chip is a few whatever it is.
         let scale = (skin * 12.0).clamp(1.0, 3.0)
-        let slope = wear.slope * scale
-        let off = wear.jitter * scale
+        // Nor more than a thin block (a board) can take: its edges would cross, and the face between them be turned about.
+        let thin = size.x.min(size.y)
+        let slope = (wear.slope * scale).min(thin * 0.3)
+        let off = (wear.jitter * scale).min(thin * 0.15)
         let j = (k: f32) => (r(k) - 0.5) * 2.0 * off
         let jx = (k: f32, kept: f32) => j(k) * (1.0 - kept)
         let (left, right, low, high) = (slope * r(1.0) * (1.0 - keep.x), slope * r(2.0) * (1.0 - keep.y), slope * r(3.0) * (1.0 - keep.z), slope * r(4.0) * (1.0 - keep.w))
