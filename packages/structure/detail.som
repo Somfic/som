@@ -39,10 +39,12 @@ pub struct Spot {
     pub outer: bool,
     /// How high the face goes, over the ground: where its top is.
     pub top: f32,
+    /// How far along its side, from the side's start, it is (`along` is how far along the run).
+    pub s: f32,
     /// Which row (from 0, the lowest) and which column (from 0, the first along the face) of the pattern it is.
     pub row: i32,
     pub column: i32,
-    /// How long the face is, how far along it the place is, and how far it is from the nearer end of it.
+    /// How long the run the face is of is (a face that is one side is a run of its own, `RUN_TURN`), how far along it the place is, and how far it is from the nearer end of it.
     pub length: f32,
     pub along: f32,
     pub edge: f32,
@@ -62,13 +64,35 @@ mod @const CLEAR: f32 = 0.4;
 /// How near another hole a place is not clear of it.
 @const NEAR: f32 = 0.4;
 
-/// The places `pattern` gives on `face` for a hole of `half` size, each with what is round it known: `reach` past the far side of a hole through (0 for one that doesn't).
+/// The place `s` along the side of `face` from its start, `y` up, as a `Spot` (it is the `row`th row and the `column`th column of a pattern), with what is round it known: `half` is
+/// how much of the face it takes up, and `reach` how far past the far side of a hole through it needs to be free (0 for one that doesn't go through).
+pub fn spot_at(scene: &Scene, face: &Facet, half: Vec2, reach: f32, s: f32, y: f32, row: i32, column: i32) -> Spot {
+    let mut ahead = true
+    let mut behind = true
+    for across in [-BROAD, 0.0, BROAD] {
+        let line = face.start + face.dir * (s + across) + face.outward * face.x
+        if scene.occupied(line + face.out * CLEAR, y) { ahead = false }
+        if reach > 0.0 && scene.occupied(line - face.out * reach, y) { behind = false }
+    }
+    let mut clear = true
+    for c in &scene.cuts {
+        if c.structure == face.structure && c.side == face.side && (c.x - face.x).abs() < 0.001 && (c.s - s).abs() < half.x + c.half.x + NEAR && (c.y - y).abs() < half.y + c.half.y + NEAR { clear = false }
+    }
+    let along = face.before + (s - face.from)
+    Spot { tag: Share::share(&face.tag), structure: face.structure, side: face.side, at: face.at(s, y, face.x), normal: lift(face.out, 0.0), height: y, outer: face.sign > 0.0, top: face.y1, row, column, length: face.total, along, s, edge: along.min(face.total - along), free_ahead: ahead, free_behind: behind, clear, behind: face.behind }
+}
+
+/// The places `pattern` gives on `face` for a hole of `half` size, each with what is round it known: `reach` past the far side of a hole through (0 for one that doesn't). They are laid along
+/// the whole run the face is of (its `total` length: a curve is one run, `RUN_TURN`), with the pattern's margin from the ends of the run, and each is a place of the face it is on the side of. A
+/// hole that would cross from one side to the next is moved to be wholly on the one it is of, and left out if the side is too short for it.
 pub fn spots(scene: &Scene, face: &Facet, pattern: &Pattern, half: Vec2, reach: f32) -> List<Spot> {
     let mut out: List<Spot> = List::empty()
     let margin = pattern.margin.max(half.x + 0.05)
-    let from = face.from + margin
-    let to = face.to - margin
+    let from = margin
+    let to = face.total - margin
     if to < from { return out }
+    let room = half.x + 0.02
+    if face.length < room * 2.0 { return out }
     let columns = if pattern.spacing > 0.0 { ((to - from) / pattern.spacing).round().max(1.0) as i32 } else { 1 }
     let cell = (to - from) / columns as f32
     for row in 0..pattern.rows {
@@ -76,26 +100,17 @@ pub fn spots(scene: &Scene, face: &Facet, pattern: &Pattern, half: Vec2, reach: 
         if row_y - half.y < face.y0 || row_y + half.y > face.y1 { continue }
         let staggered = pattern.stagger && row % 2 == 1
         let count = if staggered { columns - 1 } else { columns }
-        let place = vec3(face.structure as f32 * 3.7 + face.side as f32, row as f32 + 0.5, 0.5)
+        let place = vec3(face.structure as f32 * 3.7 + face.run as f32, row as f32 + 0.5, 0.5)
         let drift = (scatter(place, 91.0) - 0.5) * 2.0 * pattern.drift
         for column in 0..count {
             let each = vec3(place.x, place.y, column as f32 + 0.5)
             if scatter(each, 13.0) < pattern.skip { continue }
-            let s = (from + (column as f32 + if staggered { 1.0 } else { 0.5 }) * cell + drift + (scatter(each, 11.0) - 0.5) * 2.0 * pattern.jitter).clamp(from, to)
+            let r = (from + (column as f32 + if staggered { 1.0 } else { 0.5 }) * cell + drift + (scatter(each, 11.0) - 0.5) * 2.0 * pattern.jitter).clamp(from, to)
+            let local = r - face.before
+            if local < 0.0 || local >= face.length { continue }
+            let s = face.from + local.clamp(room, face.length - room)
             let y = (row_y + (scatter(each, 12.0) - 0.5) * 2.0 * pattern.jitter).clamp(face.y0 + half.y, face.y1 - half.y)
-            let mut ahead = true
-            let mut behind = true
-            for across in [-BROAD, 0.0, BROAD] {
-                let line = face.start + face.dir * (s + across) + face.outward * face.x
-                if scene.occupied(line + face.out * CLEAR, y) { ahead = false }
-                if reach > 0.0 && scene.occupied(line - face.out * reach, y) { behind = false }
-            }
-            let mut clear = true
-            for c in &scene.cuts {
-                if c.structure == face.structure && c.side == face.side && (c.x - face.x).abs() < 0.001 && (c.s - s).abs() < half.x + c.half.x + NEAR && (c.y - y).abs() < half.y + c.half.y + NEAR { clear = false }
-            }
-            let along = s - face.from
-            out.push(Spot { tag: Share::share(&face.tag), structure: face.structure, side: face.side, at: face.at(s, y, face.x), normal: lift(face.out, 0.0), height: y, outer: face.sign > 0.0, top: face.y1, row, column, length: face.length, along, edge: along.min(face.length - along), free_ahead: ahead, free_behind: behind, clear, behind: face.behind })
+            out.push(spot_at(scene, face, half, reach, s, y, row, column))
         }
     }
     out

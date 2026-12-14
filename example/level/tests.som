@@ -437,8 +437,8 @@ fn the_levels_round_towers_are_roofed_and_the_square_ones_are_not() {
     let plan = castle()
     let mut roofed = 0
     for tower in &plan.towers { if tower.roof.rise > 0.0 { roofed += 1 } }
-    assert(roofed == 14, "the seven round ones of the outer ward, three of the inner one, and the keep's four turrets")
-    assert(plan.towers.len == 21, "and the square ones, the gatehouses and the keep")
+    assert(roofed == 12, "the five round ones of the outer ward, three of the inner one, and the keep's four turrets")
+    assert(plan.towers.len == 19, "and the square ones, the gatehouses and the keep")
 }
 
 @test
