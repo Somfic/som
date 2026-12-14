@@ -173,8 +173,8 @@ landed with its toe against the first riser.
 
 Hurrying (the sprint held, `Footsteps::hurry`), going forward up stairs whose risers are at most `SKIP_RISE` (22 cm: two of them
 are what a leg lifts the body by in a step), a step takes two treads: the stride is four treads, a foot lands on every second one
-(both feet on the same parity, as a person's do), and the pace is that stride in `SKIP_CYCLE` (0.9 s) instead of two treads in
-a second: 1.3 m/s on 30 cm treads against 0.6. Eased in and out with `skip`, like `stairs`. Higher risers, going backwards or
+(both feet on the same parity, as a person's do), and the pace is that stride in `SKIP_CYCLE` (0.85 s) instead of two treads in
+0.8 s: 1.4 m/s on 30 cm treads against 0.75. Eased in and out with `skip`, like `stairs`. Higher risers, going backwards or
 aside, and walking keep a foot to each tread.
 
 What the research says about each layer, and what is in and what is not:

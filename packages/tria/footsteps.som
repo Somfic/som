@@ -40,10 +40,10 @@
 @const AHEAD: f32 = 1.2
 @const STAIRS_EASE: f32 = 5.0
 
-/// How long a foot's cycle takes going up or down stairs, in seconds: a person's, a step on each tread about every half second.
-@const STAIR_CYCLE: f32 = 1.0
-/// How long a foot's cycle takes taking two treads a step, in seconds (hurrying: a step about every 0.45 s), and how high a riser may be at most for that, in metres: two of them are what the leg has to lift the body by in a step.
-@const SKIP_CYCLE: f32 = 0.9
+/// How long a foot's cycle takes going up or down stairs, in seconds: a person's hurrying a little, a step on each tread about every 0.4 seconds.
+@const STAIR_CYCLE: f32 = 0.8
+/// How long a foot's cycle takes taking two treads a step, in seconds (hurrying: a step about every 0.43 s), and how high a riser may be at most for that, in metres: two of them are what the leg has to lift the body by in a step.
+@const SKIP_CYCLE: f32 = 0.85
 @const SKIP_RISE: f32 = 0.22
 
 /// How far what a step was aimed at has to move, in metres, for the footprint to be chosen again.
