@@ -338,7 +338,7 @@ fn a_chip_is_a_few_centimetres_cut_off_a_corner_and_adds_to_the_geometry() {
         let origin = vec3(k as f32 * 1.7, 0.0, 0.0)
         let mut worn = Part::new()
         worn.rough_block(origin, x, z, size, chipped_always, vec4(0.0, 0.0, 0.0, 0.0), 0.6)
-        assert(worn.triangles == cut.triangles + 4, "four triangles more: the chip's, and one more in each of the three faces by it")
+        assert(worn.triangles >= cut.triangles + 3 && worn.triangles <= cut.triangles + 4, "three or four triangles more: the chip's, and one more in each of the faces by it that is made")
         assert(wound_as_they_face(&worn), "faces look the way they are wound")
         // Nothing is outside the block, and the block's far corners, which the chip doesn't touch, are all there.
         let mut back_corners = 0
@@ -401,4 +401,118 @@ fn darkest_of(built: &Built, i: usize) -> f32 {
     let mut low: f32 = 10.0
     for c in &part.colours { low = low.min(c.x.min(c.y).min(c.z)) }
     low
+}
+
+fn unit_cube() -> Brush {
+    let (x, z) = (vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0))
+    let mut corners: List<Vec3> = List::with_capacity(8)
+    for c in [vec3(0.0, 0.0, 1.0), vec3(1.0, 0.0, 1.0), vec3(1.0, 1.0, 1.0), vec3(0.0, 1.0, 1.0), vec3(0.0, 0.0, 0.0), vec3(1.0, 0.0, 0.0), vec3(1.0, 1.0, 0.0), vec3(0.0, 1.0, 0.0)] { corners.push(c) }
+    Brush::block(&corners, x, z)
+}
+
+/// How many triangles `brush` makes (a fan from the first corner of each face that isn't hidden) and whether they are wound as they face.
+fn made_of(brush: &Brush) -> (usize, bool) {
+    let mut part = Part::new()
+    part.brush(brush, vec2(0.0, 0.0))
+    (part.triangles, wound_as_they_face(&part))
+}
+
+@test
+fn a_plane_cuts_a_corner_off_a_block_and_adds_a_face_and_a_corner_to_each_face_by_it() {
+    let mut cube = unit_cube()
+    assert(cube.count == 6, "six faces")
+    let (whole, _) = made_of(&cube)
+    assert(whole == 10, "five of them made, two triangles each: the bottom stands on something")
+    // The corner at (1, 1, 1), cut off by the plane through the three places 0.2 along its edges.
+    let corner = vec3(1.0, 1.0, 1.0)
+    cube.clip(Plane::through_three(vec3(0.8, 1.0, 1.0), vec3(1.0, 0.8, 1.0), vec3(1.0, 1.0, 0.8), corner))
+    assert(cube.count == 7, "a face more: the cut's")
+    let (chipped, wound) = made_of(&cube)
+    assert(chipped == 14, "the three faces by it are pentagons, three triangles each, one more than before, and the cut one triangle: 10 + 3 + 1")
+    assert(wound, "wound as they face")
+    // Nothing of it is left past the plane: no corner is nearer the cut corner than the plane's.
+    for face in &cube.faces {
+        for p in &face.corners { assert(p.x + p.y + p.z <= 2.8 + 0.0001, "nothing is on the outside of the plane") }
+    }
+}
+
+@test
+fn a_plane_that_is_outside_a_brush_cuts_nothing_and_one_through_the_middle_halves_it() {
+    let mut cube = unit_cube()
+    cube.clip(Plane::through(vec3(5.0, 0.0, 0.0), vec3(1.0, 0.0, 0.0)))
+    assert(cube.count == 6, "no face more")
+    let (whole, _) = made_of(&cube)
+    assert(whole == 10, "as it was")
+    let mut half = unit_cube()
+    half.clip(Plane::through(vec3(0.5, 0.0, 0.0), vec3(1.0, 0.0, 0.0)))
+    assert(half.count == 6 || half.count == 7, "the cut face is the one that is added, and the face on the far side is gone or not")
+    for face in &half.faces {
+        for p in &face.corners { assert(p.x <= 0.5 + 0.0001, "nothing is further than the middle") }
+    }
+    let (_, wound) = made_of(&half)
+    assert(wound, "wound as they face")
+}
+
+@test
+fn two_cuts_one_after_the_other_take_two_corners_off() {
+    let mut cube = unit_cube()
+    for corner in [vec3(1.0, 1.0, 1.0), vec3(0.0, 1.0, 1.0)] {
+        let toward = if corner.x > 0.5 { -1.0 } else { 1.0 }
+        cube.clip(Plane::through_three(corner + vec3(toward * 0.2, 0.0, 0.0), corner + vec3(0.0, -0.2, 0.0), corner + vec3(0.0, 0.0, -0.2), corner))
+    }
+    assert(cube.count == 8, "two faces more")
+    let (_, wound) = made_of(&cube)
+    assert(wound, "wound as they face")
+}
+
+@test
+fn a_chip_is_as_big_on_a_big_block_as_on_a_small_one() {
+    let (x, z) = (vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0))
+    let mut always = Wear::square()
+    always.chip = 1.0
+    always.chip_size = 0.03
+    always.chip_depth = 0.02
+    for size in [vec3(0.3, 0.3, 0.2), vec3(3.0, 3.0, 2.0)] {
+        for k in 0..20 {
+            let mut worn = Part::new()
+            worn.rough_block(vec3(k as f32 * 7.0, 0.0, 0.0), x, z, size, always, vec4(0.0, 0.0, 0.0, 0.0), size.z)
+            // The small face the chip makes: a triangle none of whose edges is as much as 7 centimetres, on a block 30 centimetres across or 3 metres.
+            let mut small = false
+            for t in 0..worn.triangles {
+                let (a, b, c, _) = triangle(&worn, t)
+                if (a - b).length < 0.07 && (b - c).length < 0.07 && (c - a).length < 0.07 { small = true }
+            }
+            assert(small, "a chip a few centimetres across")
+        }
+    }
+}
+
+@test
+fn a_bevel_takes_an_edge_off_the_whole_way_along_it() {
+    let mut cube = unit_cube()
+    // The top front edge, (0, 1, 1) to (1, 1, 1), between the top face (going back from it, -z) and the front (going down, -y), by 10 centimetres.
+    cube.bevel(vec3(0.0, 1.0, 1.0), vec3(1.0, 1.0, 1.0), vec3(0.0, 0.0, -1.0), vec3(0.0, -1.0, 0.0), 0.1)
+    assert(cube.count == 7, "the bevel's face is the one more")
+    let (made, wound) = made_of(&cube)
+    assert(made == 14, "front, top and back two each, the two ends five corners (three triangles) each, and the bevel two: 2 + 2 + 2 + 3 + 3 + 2")
+    assert(wound, "wound as they face")
+    for face in &cube.faces {
+        for p in &face.corners { assert(p.y + p.z <= 1.9 + 0.0001, "nothing is on the far side of the bevel") }
+    }
+    // It is whole the length of the edge: the bevel's face has a corner at each end of it, at x = 0 and at x = 1.
+    let mut at_start = false
+    let mut at_end = false
+    for p in &nth_face(&cube, cube.count - 1).corners {
+        if p.x < 0.0001 { at_start = true }
+        if p.x > 0.9999 { at_end = true }
+    }
+    assert(at_start && at_end, "from one end to the other")
+}
+
+/// The `i`th face of `brush`.
+fn nth_face(brush: &Brush, i: usize) -> BrushFace {
+    let found = brush.faces.get(i) else return BrushFace { corners: List::empty(), facing: vec3(0.0, 0.0, 1.0), u: vec3(1.0, 0.0, 0.0), v: vec3(0.0, 1.0, 0.0), hidden: false }
+    let mut corners: List<Vec3> = List::with_capacity(found.corners.len)
+    for p in &found.corners { corners.push(p) }
+    BrushFace { corners, facing: found.facing, u: found.u, v: found.v, hidden: found.hidden }
 }
