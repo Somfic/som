@@ -237,8 +237,8 @@ pub struct Plan {
     pub walls: List<Wall>,
     pub towers: List<Tower>,
     pub details: List<any structure::Detail>,
-    /// How worn the blocks it is built of are, from 0 (cut square) to 1: the merlons, the quoins and the gate stones, each its own (`structure::Built::wear`).
-    pub wear: f32,
+    /// How worn the blocks it is built of are (`structure::Wear::square()` is cut square): the merlons, the quoins and the gate stones, each its own (`structure::Built::wear`).
+    pub wear: structure::Wear,
 }
 
 /// `points` as a list of its own.
@@ -249,7 +249,7 @@ fn copy(points: &List<Vec2>) -> List<Vec2> {
 }
 
 impl Plan {
-    pub fn new() -> Plan = Plan { walls: List::empty(), towers: List::empty(), details: List::empty(), wear: 0.0 };
+    pub fn new() -> Plan = Plan { walls: List::empty(), towers: List::empty(), details: List::empty(), wear: structure::Wear::square() };
 
     /// What it is built into, of the materials of `palette`: a part for each (`structure::Built`). The walls and then the towers are the scene's structures, in the order they
     /// were put in; the details are made on their faces before they are swept.
