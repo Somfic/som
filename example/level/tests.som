@@ -20,8 +20,14 @@ fn square(half: f32) -> List<Vec2> {
     points
 }
 
-/// The level's palette, from pictures that needn't be there: dressed stone, the ground, and the rest, the parts of what is built in that order.
-fn palette() -> structure::Palette = castle_palette(string::from("none"));
+/// A palette of three materials, from pictures that needn't be there: dressed stone (the level's), the ground, and the rest, the parts of what is built in that order.
+fn palette() -> structure::Palette {
+    let mut palette = structure::Palette::new()
+    palette.add(string::from("dressed"), structure::Pictures::files("none", 1.0, 0.0, 0.0), is_dressed)
+    palette.add(string::from("ground"), structure::Pictures::files("none", 1.0, 0.0, 0.0), (s) => s.tag == "ground")
+    palette.add(string::from("stone"), structure::Pictures::files("none", 1.0, 0.0, 0.0), (s) => true)
+    palette
+}
 @const DRESSED: usize = 0
 @const GROUND: usize = 1
 @const STONE: usize = 2
