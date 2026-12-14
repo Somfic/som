@@ -237,6 +237,8 @@ pub struct Plan {
     pub walls: List<Wall>,
     pub towers: List<Tower>,
     pub details: List<any structure::Detail>,
+    /// How worn the blocks it is built of are, from 0 (cut square) to 1: the merlons, the quoins and the gate stones, each its own (`structure::Built::wear`).
+    pub wear: f32,
 }
 
 /// `points` as a list of its own.
@@ -247,12 +249,13 @@ fn copy(points: &List<Vec2>) -> List<Vec2> {
 }
 
 impl Plan {
-    pub fn new() -> Plan = Plan { walls: List::empty(), towers: List::empty(), details: List::empty() };
+    pub fn new() -> Plan = Plan { walls: List::empty(), towers: List::empty(), details: List::empty(), wear: 0.0 };
 
     /// What it is built into, of the materials of `palette`: a part for each (`structure::Built`). The walls and then the towers are the scene's structures, in the order they
     /// were put in; the details are made on their faces before they are swept.
     pub fn build(&self, palette: structure::Palette) -> structure::Built {
         let mut scene = structure::Scene::new(palette)
+        scene.built.wear = .wear
         for wall in &.walls {
             let (path, cuts) = gated(&wall.outline, &wall.gates)
             let mut profile = wall.style.profile()
@@ -513,8 +516,8 @@ fn gate_stones(built: &mut structure::Built, a: Vec2, b: Vec2, style: &WallStyle
         // Each side's stone, from the edge of the way through out along the face.
         let left = a - dir * long + out * (face - SET_IN)
         let right = b - dir * PROUD + out * (face - SET_IN)
-        built.block(&"gate", lift(left, y), along, out3, vec3(long + PROUD, course - JOINT, SET_IN + PROUD))
-        built.block(&"gate", lift(right, y), along, out3, vec3(long + PROUD, course - JOINT, SET_IN + PROUD))
+        built.block_set(&"gate", lift(left, y), along, out3, vec3(long + PROUD, course - JOINT, SET_IN + PROUD), SET_IN)
+        built.block_set(&"gate", lift(right, y), along, out3, vec3(long + PROUD, course - JOINT, SET_IN + PROUD), SET_IN)
     }
     // Over it, a row of stones from beyond one side to beyond the other, of whole ones about half a metre wide.
     let width = (b - a).length + 1.2
@@ -523,7 +526,7 @@ fn gate_stones(built: &mut structure::Built, a: Vec2, b: Vec2, style: &WallStyle
     let over = 0.7
     for k in 0..(count as i32) {
         let at = a - dir * 0.6 + dir * (k as f32 * each) + out * (face - SET_IN)
-        built.block(&"gate", lift(at, height - PROUD), along, out3, vec3(each - JOINT, over, SET_IN + PROUD * 1.4))
+        built.block_set(&"gate", lift(at, height - PROUD), along, out3, vec3(each - JOINT, over, SET_IN + PROUD * 1.4), SET_IN)
     }
 }
 
@@ -663,10 +666,10 @@ fn quoins(built: &mut structure::Built, path: &List<Vec2>, from: f32, to: f32) {
             let size_y = course - JOINT
             if k % 2 == 0 {
                 let origin = here - leaving * PROUD - out_leaving * SET_IN
-                built.block(&"quoin", lift(origin, y), vec3(leaving.x, 0.0, leaving.y), vec3(out_leaving.x, 0.0, out_leaving.y), vec3(0.75 + PROUD, size_y, SET_IN + PROUD))
+                built.block_set(&"quoin", lift(origin, y), vec3(leaving.x, 0.0, leaving.y), vec3(out_leaving.x, 0.0, out_leaving.y), vec3(0.75 + PROUD, size_y, SET_IN + PROUD), SET_IN)
             } else {
                 let origin = here + coming * PROUD - out_coming * SET_IN
-                built.block(&"quoin", lift(origin, y), vec3(-coming.x, 0.0, -coming.y), vec3(out_coming.x, 0.0, out_coming.y), vec3(0.75 + PROUD, size_y, SET_IN + PROUD))
+                built.block_set(&"quoin", lift(origin, y), vec3(-coming.x, 0.0, -coming.y), vec3(out_coming.x, 0.0, out_coming.y), vec3(0.75 + PROUD, size_y, SET_IN + PROUD), SET_IN)
             }
         }
     }

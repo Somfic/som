@@ -200,3 +200,26 @@ fn weathering_shades_the_faces_in_cells_darker_where_the_rain_runs_and_near_the_
     assert(darkest(&weathered, STONE) < 0.85, "weathered it is darker in places")
     assert(wound_as_they_face(&weathered, STONE), "the stone")
 }
+
+@test
+fn a_worn_castle_has_its_blocks_each_its_own_and_no_more_triangles() {
+    let square_cut = small_castle().build(palette())
+    let mut plan = small_castle()
+    plan.wear = 1.0
+    let worn = plan.build(palette())
+    assert(count(&worn, DRESSED) <= count(&square_cut, DRESSED), "no more triangles than blocks cut square")
+    assert(wound_as_they_face(&worn, DRESSED), "the dressed stone")
+    // The merlons' tops, which are flat at one height in a castle cut square, are not at one height worn.
+    let top = 12.0 + WallStyle::curtain().parapet + 0.9
+    let mut flat_tops = 0
+    for t in 0..count(&square_cut, DRESSED) {
+        let (p, _, _, normal) = triangle(&square_cut, DRESSED, t)
+        if (p.y - top).abs() < 0.001 && normal.y > 0.99 { flat_tops += 1 }
+    }
+    let mut worn_flat = 0
+    for t in 0..count(&worn, DRESSED) {
+        let (p, _, _, normal) = triangle(&worn, DRESSED, t)
+        if (p.y - top).abs() < 0.001 && normal.y > 0.99 { worn_flat += 1 }
+    }
+    assert(worn_flat < flat_tops, "fewer tops at exactly the one height")
+}

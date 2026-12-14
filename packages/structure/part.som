@@ -52,6 +52,26 @@ impl Part {
         }
     }
 
+    /// One triangle, its corners `a`, `b` and `c` with pictures at `ua`, `ub` and `uc`, facing `facing` (or as near it as its corners let it). Nothing for one with no area.
+    pub fn triangle(&mut self, a: Vec3, b: Vec3, c: Vec3, ua: Vec2, ub: Vec2, uc: Vec2, facing: Vec3) {
+        let n = (b - a).cross(c - a)
+        if n.length < 0.0000001 { return }
+        let flip = n.dot(facing) < 0.0
+        let normal = if flip { -n.normalized } else { n.normalized }
+        let first = self.positions.len as u32
+        for p in [a, b, c] { self.positions.push(p) }
+        for u in [ua, ub, uc] { self.uvs.push(u) }
+        for i in 0..3 {
+            self.normals.push(normal)
+            self.colours.push(self.tint)
+        }
+        if flip {
+            for i in [0, 2, 1] { self.indices.push(first + i) }
+        } else {
+            for i in [0, 1, 2] { self.indices.push(first + i) }
+        }
+    }
+
     /// `quad`, each of its corners its own colour (`colours`, round it as the corners are) in place of `tint`: where a face is weathered, darker here and lighter there.
     pub fn quad_coloured(&mut self, a: Vec3, b: Vec3, c: Vec3, d: Vec3, ua: Vec2, ub: Vec2, uc: Vec2, ud: Vec2, facing: Vec3, colours: [Vec4; 4]) {
         let first = self.positions.len
@@ -91,6 +111,118 @@ impl Part {
             }
             t += 3
         }
+    }
+
+    /// A frame of stone round a mouth, one piece: a ring that comes `proud` out of the face (`out` from `centre`, which is on the face, whose stone it is set `set` into), `width`
+    /// wide, round a mouth of `half` (half its width, half its height) whose edge it is straight to. Worn by `wear` (0 for one cut square, 1 for one worn by hand, each its own, by
+    /// where it is): each of its four outer corners is its own distance out and its own height, so it is wider here and narrower there, its outer edge is chamfered down to the face,
+    /// and now and then a corner is broken off, the two faces by it each two triangles that look different ways. Twelve faces, and no gaps for it to come apart at.
+    pub fn frame_ring(&mut self, centre: Vec3, along: Vec3, out: Vec3, half: Vec2, width: f32, set: f32, proud: f32, wear: f32) {
+        let up = vec3(0.0, 1.0, 0.0)
+        let c = centre
+        let r = (k: f32) => hash3(c, k + 40.0)
+        let sx = (k: usize) => if k == 0 || k == 3 { -1.0 } else { 1.0 }
+        let sy = (k: usize) => if k < 2 { -1.0 } else { 1.0 }
+        let place = (x: f32, y: f32, z: f32) => c + along * x + up * y + out * z
+        let chipped = r(40.0) < 0.4 * wear
+        let which = (r(41.0) * 4.0).floor() as usize
+        // The corner `k`'s four places: on the mouth's edge, in front and in the face, and on the ring's outer edge, in front and in the face.
+        let inner_front = (k: usize) => place(sx(k) * half.x, sy(k) * half.y, proud * (1.0 + (r(10.0 + k as f32) - 0.5) * 0.3 * wear))
+        let inner_base = (k: usize) => place(sx(k) * half.x, sy(k) * half.y, -set)
+        let across = (k: usize) => width * (1.0 + (r(20.0 + k as f32) - 0.5) * 0.9 * wear)
+        let high = (k: usize) => width * (1.0 + (r(24.0 + k as f32) - 0.5) * 0.9 * wear)
+        let outer_front = (k: usize) => {
+            let z = proud * (0.8 + 0.4 * wear * r(28.0 + k as f32) + 0.2 * (1.0 - wear))
+            let broken = if chipped && k == which { z * (0.3 + 0.4 * r(42.0)) } else { z }
+            place(sx(k) * (half.x + across(k)), sy(k) * (half.y + high(k)), broken)
+        }
+        let outer_base = (k: usize) => {
+            let chamfer = 0.035 * wear * (0.4 + r(32.0 + k as f32))
+            place(sx(k) * (half.x + across(k) + chamfer), sy(k) * (half.y + high(k) + chamfer), -set)
+        }
+        let shift = vec2(c.x * 0.37 + c.z * 0.61, c.y * 0.53)
+        let uv = (p: Vec3, u: Vec3, v: Vec3) => vec2(p.dot(u), p.dot(v)) + shift
+        let light = 0.78 + 0.4 * hash3(c, 1.0)
+        let warm = (hash3(c, 2.0) - 0.5) * 0.12
+        let before = self.tint
+        self.tint = vec4(light * (1.0 + warm), light, light * (1.0 - warm), 1.0)
+        for k in 0..4 {
+            let n = (k + 1) % 4
+            // Which way the side from corner `k` to the next goes out: down, right, up, left.
+            let side = if k == 0 { -up } else if k == 1 { along } else if k == 2 { up } else { -along }
+            let (u, v) = if k % 2 == 0 { (along, out) } else { (up, out) }
+            let (a, b, d, e) = (inner_front(k), inner_front(n), outer_front(n), outer_front(k))
+            if chipped && (k == which || n == which) {
+                self.triangle(a, b, d, uv(a, along, up), uv(b, along, up), uv(d, along, up), out)
+                self.triangle(a, d, e, uv(a, along, up), uv(d, along, up), uv(e, along, up), out)
+            } else {
+                self.quad(a, b, d, e, uv(a, along, up), uv(b, along, up), uv(d, along, up), uv(e, along, up), out)
+            }
+            // The chamfer, from the ring's outer edge down to the face, and the mouth's edge, down into it.
+            let (f, g) = (outer_base(n), outer_base(k))
+            self.quad(e, d, f, g, uv(e, u, v), uv(d, u, v), uv(f, u, v), uv(g, u, v), side + out * 0.5)
+            let (h, i) = (inner_base(n), inner_base(k))
+            self.quad(a, i, h, b, uv(a, u, v), uv(i, u, v), uv(h, u, v), uv(b, u, v), -side)
+        }
+        self.tint = before
+    }
+
+    /// A block as `block` is (it stands on something, and has no back to see), worn by hand, by `wear` (0 for a block cut square, 1 for a worn one), and no two alike (by where it
+    /// is): its front face's edges slope in, each its own amount, which chamfers them, its corners are a little off, and now and then a corner of the front is broken off, the face
+    /// of two triangles that look different ways. As many faces as a block has, and no more triangles. An edge `keep` says (`keep.x` the left one, `.y` the right, `.z` the low, `.w` the high, 1 for kept) is left true, its corners where a square block has them, for it to meet another block. Only `skin` of the block.s depth, from its front, is worn: what is set into a face is not, so that a chip does not go into the stone it is set in.
+    pub fn rough_block(&mut self, origin: Vec3, along: Vec3, out: Vec3, size: Vec3, wear: f32, keep: Vec4, skin: f32) {
+        let up = vec3(0.0, 1.0, 0.0)
+        let o = origin
+        let r = (k: f32) => hash3(o, k + 5.0)
+        // How far each of the front's four edges slopes in, and how far each corner is out by.
+        // By how much of it shows: a stone 8 centimetres out is worn by a few centimetres, a merlon 60 deep by more.
+        let scale = (skin * 12.0).clamp(1.0, 3.0)
+        let slope = 0.05 * wear * scale
+        let off = 0.012 * wear * scale
+        let j = (k: f32) => (r(k) - 0.5) * 2.0 * off
+        let (left, right, low, high) = (slope * r(1.0) * (1.0 - keep.x), slope * r(2.0) * (1.0 - keep.y), slope * r(3.0) * (1.0 - keep.z), slope * r(4.0) * (1.0 - keep.w))
+        // A corner's own jitter along and up is only by the edges that aren't kept.
+        let jx = (k: f32, kept: f32) => j(k) * (1.0 - kept)
+        let at = (x: f32, y: f32, z: f32) => o + along * x + up * y + out * z
+        let sz = size.z
+        let mut f00 = at(left + jx(10.0, keep.x), low + jx(11.0, keep.z), sz + j(12.0))
+        let mut f10 = at(size.x - right + jx(13.0, keep.y), low + jx(14.0, keep.z), sz + j(15.0))
+        let mut f11 = at(size.x - right + jx(16.0, keep.y), size.y - high + jx(17.0, keep.w), sz + j(18.0))
+        let mut f01 = at(left + jx(19.0, keep.x), size.y - high + jx(20.0, keep.w), sz + j(21.0))
+        let b00 = at(jx(22.0, keep.x), jx(23.0, keep.z), 0.0)
+        let b10 = at(size.x + jx(24.0, keep.y), jx(25.0, keep.z), 0.0)
+        let b11 = at(size.x + jx(26.0, keep.y), size.y + jx(27.0, keep.w), 0.0)
+        let b01 = at(jx(28.0, keep.x), size.y + jx(29.0, keep.w), 0.0)
+        // A corner broken off: pulled back toward the wall.
+        let chipped = r(30.0) < 0.4 * wear
+        let which = (r(31.0) * 4.0).floor()
+        let pull = out * (skin * (0.2 + 0.3 * r(32.0)))
+        if chipped {
+            if which < 1.0 { f00 = f00 - pull } else if which < 2.0 { f10 = f10 - pull } else if which < 3.0 { f11 = f11 - pull } else { f01 = f01 - pull }
+        }
+        let shift = vec2(o.x * 0.37 + o.z * 0.61, o.y * 0.53)
+        let uv = (p: Vec3, u: Vec3, v: Vec3) => vec2(p.dot(u), p.dot(v)) + shift
+        let light = 0.78 + 0.4 * hash3(o, 1.0)
+        let warm = (hash3(o, 2.0) - 0.5) * 0.12
+        let before = self.tint
+        self.tint = vec4(light * (1.0 + warm), light, light * (1.0 - warm), 1.0)
+        // The front: one quad, or two triangles split between the corners either side of the broken one, so that the break has a face of its own.
+        let (fu, fv) = (along, up)
+        if chipped {
+            let corners = [f00, f10, f11, f01]
+            let c = which as usize
+            let (p0, p1, p2, p3) = (corners[(c + 3) % 4], corners[c % 4], corners[(c + 1) % 4], corners[(c + 2) % 4])
+            self.triangle(p0, p1, p2, uv(p0, fu, fv), uv(p1, fu, fv), uv(p2, fu, fv), out)
+            self.triangle(p0, p2, p3, uv(p0, fu, fv), uv(p2, fu, fv), uv(p3, fu, fv), out)
+        } else {
+            self.quad(f00, f10, f11, f01, uv(f00, fu, fv), uv(f10, fu, fv), uv(f11, fu, fv), uv(f01, fu, fv), out)
+        }
+        // The ends, the top and the bottom, from the front back to the wall.
+        self.quad(b00, f00, f01, b01, uv(b00, out, up), uv(f00, out, up), uv(f01, out, up), uv(b01, out, up), -along)
+        self.quad(b10, b11, f11, f10, uv(b10, out, up), uv(b11, out, up), uv(f11, out, up), uv(f10, out, up), along)
+        self.quad(b01, f01, f11, b11, uv(b01, along, out), uv(f01, along, out), uv(f11, along, out), uv(b11, along, out), up)
+        self.quad(b00, b10, f10, f00, uv(b00, along, out), uv(b10, along, out), uv(f10, along, out), uv(f00, along, out), -up)
+        self.tint = before
     }
 
     /// A block: from `origin`, `size.x` along `along`, `size.y` up and `size.z` along `out` (each of length 1, and square to each other), every face but its bottom, which
