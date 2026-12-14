@@ -660,3 +660,58 @@ fn a_wall_that_runs_into_a_tower_has_a_junction_at_each_place_its_inner_face_mee
         }
     }
 }
+
+fn corbels() -> Corbels {
+    Corbels {
+        tag: string::from("corbel"),
+        slot_tag: string::from("slot"),
+        when: (s) => s.tag == "outside" && s.free_ahead,
+        pattern: Pattern { spacing: 1.5, margin: 1.0, first: 5.7, step: 1.0, rows: 1, stagger: false, jitter: 0.0, drift: 0.0, skip: 0.0 },
+        width: 0.35,
+        height: 0.6,
+        project: 0.5,
+        bevel: 0.4,
+        slot: 0.6,
+    }
+}
+
+@test
+fn corbels_hang_from_the_top_of_a_face_with_a_slot_between_each_two() {
+    let mut scene = Scene::new(two_materials())
+    scene.structures.push(Structure::new(string::from("box"), square(5.0), box_profile()))
+    let mut details: List<any Detail> = List::empty()
+    details.push(corbels())
+    scene.build(&details)
+    // Four faces of 12 (the outline of 10 moved out by 1) with a margin of 1 each end, seven brackets a side, 28, each of at least 10 triangles; the 24 slots between them, two triangles each.
+    let with = triangles_in(&scene, 1)
+    let mut bare = Scene::new(two_materials())
+    bare.structures.push(Structure::new(string::from("box"), square(5.0), box_profile()))
+    let nothing: List<any Detail> = List::empty()
+    bare.build(&nothing)
+    assert(with >= triangles_in(&bare, 1) + 28 * 10 + 24 * 2, "twenty-eight brackets and twenty-four slots")
+    assert(wound_in(&scene, 1), "wound as they face")
+    // The slots are dark, and nothing else is.
+    let dark = dark_corners(&scene, 1)
+    assert(dark == 24 * 4, "twenty-four slots of four corners")
+}
+
+@test
+fn a_slot_is_left_out_where_the_brackets_are_too_near_for_one() {
+    let mut scene = Scene::new(two_materials())
+    scene.structures.push(Structure::new(string::from("box"), square(5.0), box_profile()))
+    let mut tight = corbels()
+    tight.pattern.spacing = 0.5
+    let mut details: List<any Detail> = List::empty()
+    details.push(tight)
+    scene.build(&details)
+    let dark = dark_corners(&scene, 1)
+    assert(dark == 0, "no slot between brackets half a metre apart, 35 centimetres wide")
+}
+
+/// How many corners of the `i`th part a scene has built are almost black.
+fn dark_corners(scene: &Scene, i: usize) -> usize {
+    let part = scene.built.parts.get(i) else return 0
+    let mut dark = 0
+    for c in &part.colours { if c.x.max(c.y).max(c.z) < 0.1 { dark += 1 } }
+    dark
+}

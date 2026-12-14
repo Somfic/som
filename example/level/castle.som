@@ -78,11 +78,13 @@ pub struct WallStyle {
     pub merlon: f32,
     pub embrasure: f32,
     pub merlon_height: f32,
+    /// How far the parapet is carried out of the face, over the corbels the program puts under it (`structure::Corbels`): 0 for one in the face's line, with a string course under it.
+    pub machicolation: f32,
 }
 
 impl WallStyle {
     /// A castle's curtain wall: two and a half metres thick, its walk eight metres up behind a parapet of 1.2, a batter at its foot.
-    pub fn curtain() -> WallStyle = WallStyle { thickness: 2.5, walk: 8.0, parapet: 1.2, parapet_thickness: 0.6, foot: 0.6, foot_height: 1.8, inner_foot: 0.25, inner_foot_height: 0.45, merlon: 0.9, embrasure: 0.7, merlon_height: 0.9 };
+    pub fn curtain() -> WallStyle = WallStyle { thickness: 2.5, walk: 8.0, parapet: 1.2, parapet_thickness: 0.6, foot: 0.6, foot_height: 1.8, inner_foot: 0.25, inner_foot_height: 0.45, merlon: 0.9, embrasure: 0.7, merlon_height: 0.9, machicolation: 0.0 };
 
     /// The wall's profile, across (out of the courtyard, from the wall's line) and up: up the outside, over the parapet and along the walk, down the inside.
     pub fn profile(&self) -> structure::Profile {
@@ -97,15 +99,20 @@ impl WallStyle {
         p.to(h + 0.16, foot, "roll")
         p.to(h + 0.16, foot + 0.16, "roll")
         p.to(h, foot + 0.28, "roll")
-        // The face, and a string course under the walk.
+        // The face, and a string course under the walk, or if the parapet is carried out, the underside of what carries it (the `gallery`, which corbels are under).
         p.to(h, walk - 0.4, "outside")
-        p.to(h + 0.14, walk - 0.32, "course")
-        p.to(h + 0.14, walk - 0.12, "course")
-        p.to(h, walk - 0.04, "course")
+        let out = .machicolation
+        if out > 0.0 {
+            p.to(h + out, walk - 0.4, "gallery")
+        } else {
+            p.to(h + 0.14, walk - 0.32, "course")
+            p.to(h + 0.14, walk - 0.12, "course")
+            p.to(h, walk - 0.04, "course")
+        }
         // The parapet, and the walk behind it.
-        p.to(h, top, "parapet")
-        p.to(h - .parapet_thickness, top, "coping")
-        p.to(h - .parapet_thickness, walk, "parapet")
+        p.to(h + out, top, "parapet")
+        p.to(h + out - .parapet_thickness, top, "coping")
+        p.to(h + out - .parapet_thickness, walk, "parapet")
         p.to(-h, walk, "walk")
         // The inside, down to its ledge at the ground.
         p.to(-h, .inner_foot_height + 0.12, "inside")
@@ -375,7 +382,7 @@ fn build_wall(scene: &mut structure::Scene, wall: &Wall, k: usize) {
         gate_stones(built, path[e], path[f], &style, cut)
     }
     // The merlons on the parapet, along the outer face of it.
-    let face = offset(&wall.outline, style.thickness * 0.5)
+    let face = offset(&wall.outline, style.thickness * 0.5 + style.machicolation)
     merlons(built, &face, style.walk + style.parapet, style.parapet_thickness, style.merlon, style.embrasure, style.merlon_height, style.parapet_thickness)
     // The stairs, and the courtyard's cobbles inside the wall's inner face.
     for flight in &wall.stairs { stairs(built, &wall.outline, &style, &flight) }

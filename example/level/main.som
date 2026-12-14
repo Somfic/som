@@ -39,7 +39,10 @@ fn castle() -> Plan {
     let mut plan = Plan::new()
     let mut outline: List<Vec2> = List::empty()
     for corner in [vec2(x0, -z), vec2(x1, -z), vec2(x1, z), vec2(x0, z)] { outline.push(corner) }
-    let mut curtain = Wall::around(outline, WallStyle::curtain())
+    // The parapet carried out half a metre on corbels (`machicolations`).
+    let mut style_of_the_wall = WallStyle::curtain()
+    style_of_the_wall.machicolation = 0.5
+    let mut curtain = Wall::around(outline, style_of_the_wall)
     curtain.gate(vec2(x1, 0.0), 3.6, 4.6)
     curtain.stairs(vec2(-42.5, z), vec2(1.0, 0.0), 1.6)
     curtain.stairs(vec2(-42.5, -z), vec2(1.0, 0.0), 1.6)
@@ -52,6 +55,7 @@ fn castle() -> Plan {
     // The gatehouse in front of the gate: 9 metres across and 5 deep from the wall's face, with a passage through it that the gate in the wall goes on from.
     plan.towers.push(Tower::gatehouse(vec2(x1 + 1.25 + 2.5, 0.0), vec2(1.0, 0.0), 9.0, 5.0, 12.0, 3.6, 4.6, style))
     plan.details.push(wall_loops())
+    plan.details.push(machicolations())
     plan.details.push(corner_stones())
     plan.details.push(junction_stones())
     plan.details.push(tower_loops())
@@ -64,7 +68,7 @@ fn castle() -> Plan {
 
 /// Whether a face is of the dressed stone: what is cut to shape, as a roll, a string course, a coping, a corbel, a cap, a merlon, a quoin, a gate's stones or a frame.
 mod fn is_dressed(s: &structure::Surface) -> bool {
-    for tag in ["roll", "course", "coping", "cap", "corbel", "merlon", "quoin", "gate", "frame"] {
+    for tag in ["roll", "course", "coping", "cap", "corbel", "gallery", "merlon", "quoin", "gate", "frame"] {
         if s.tag == tag { return true }
     }
     false
@@ -82,7 +86,7 @@ mod fn castle_palette(folder: string) -> structure::Palette {
     palette.add(string::from("castle_dressed"), structure::Pictures::files("{folder}/ashlar", 1.6, 0.006, 0.0), is_dressed)
     palette.add(string::from("castle_ground"), structure::Pictures::files("{folder}/cobbles", 2.4, 0.05, 0.35), (s) => s.tag == "ground")
     palette.add(string::from("castle_rubble"), structure::Pictures::files("{folder}/rubble", 2.4, 0.07, 0.45), (s) => s.tag == "inside")
-    palette.add(string::from("castle_plinth"), structure::Pictures::files("{folder}/plinth", 3.2, 0.06, 0.5), (s) => s.tag == "foot")
+    palette.add(string::from("castle_plinth"), structure::Pictures::files("{folder}/plinth", 3.2, 0.06, 0.5), (s) => s.tag == "foot" || s.tag == "slot")
     palette.add(string::from("castle_limestone"), structure::Pictures::files("{folder}/limestone", 3.2, 0.06, 0.3), is_limestone)
     palette.add(string::from("castle_stone"), structure::Pictures::files("{folder}/stone", 3.2, 0.06, 0.42), (s) => true)
     palette
@@ -188,6 +192,22 @@ mod fn junction_stones() -> structure::CornerStones {
         mortar_proud: 0.03,
         long: vec2(0.45, 0.7),
         set: vec2(0.3, 0.45),
+    }
+}
+
+/// Machicolations on the curtain wall: corbels of dressed stone under the gallery that carries the parapet out, every 1.6 metres along the top of the wall's outside, with a dark slot
+/// between each two, where nothing is in front of them (a tower, the gatehouse).
+mod fn machicolations() -> structure::Corbels {
+    structure::Corbels {
+        tag: string::from("corbel"),
+        slot_tag: string::from("slot"),
+        when: (s) => s.tag == "outside" && s.behind < 100.0 && s.free_ahead && s.height > 6.0,
+        pattern: structure::Pattern { spacing: 1.6, margin: 2.4, first: 7.2, step: 1.0, rows: 1, stagger: false, jitter: 0.04, drift: 0.0, skip: 0.0 },
+        width: 0.4,
+        height: 0.8,
+        project: 0.5,
+        bevel: 0.45,
+        slot: 0.7,
     }
 }
 

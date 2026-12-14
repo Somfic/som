@@ -270,3 +270,25 @@ fn stones_go_up_the_edges_where_the_walls_meet_the_towers() {
     assert(count(&with_stones, DRESSED) > count(&plain, DRESSED) + 100, "a stone and a bed of mortar a course, up each edge")
     assert(wound_as_they_face(&with_stones, DRESSED), "the dressed stone")
 }
+
+@test
+fn a_wall_with_its_parapet_carried_out_has_a_gallery_under_it_and_corbels_under_that() {
+    let mut style = WallStyle::curtain()
+    style.machicolation = 0.5
+    let mut plan = Plan::new()
+    plan.walls.push(Wall::around(square(12.0), style))
+    let plain = plan.build(palette())
+    plan.details.push(machicolations())
+    let with_corbels = plan.build(palette())
+    // The gallery's underside, a face looking down at the height of the string course's top, out of the wall's face by the 0.5.
+    let walk = style.walk
+    let mut underside = false
+    for t in 0..count(&plain, DRESSED) {
+        let (a, b, c, normal) = triangle(&plain, DRESSED, t)
+        if normal.y < -0.99 && (a.y - (walk - 0.4)).abs() < 0.0001 && (b.y - (walk - 0.4)).abs() < 0.0001 && (c.y - (walk - 0.4)).abs() < 0.0001 { underside = true }
+    }
+    assert(underside, "a face looking down under the gallery")
+    // Corbels along the wall: tens of them, each of a dozen triangles, in the dressed stone; the slots dark.
+    assert(count(&with_corbels, DRESSED) > count(&plain, DRESSED) + 40 * 10, "corbels all along its sides")
+    assert(wound_as_they_face(&with_corbels, DRESSED), "the dressed stone")
+}
