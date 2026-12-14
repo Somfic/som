@@ -42,6 +42,9 @@
 
 /// How long a foot's cycle takes going up or down stairs, in seconds: a person's, a step on each tread about every half second.
 @const STAIR_CYCLE: f32 = 1.0
+/// How long a foot's cycle takes taking two treads a step, in seconds (hurrying: a step about every 0.45 s), and how high a riser may be at most for that, in metres: two of them are what the leg has to lift the body by in a step.
+@const SKIP_CYCLE: f32 = 0.9
+@const SKIP_RISE: f32 = 0.22
 
 /// How far what a step was aimed at has to move, in metres, for the footprint to be chosen again.
 @const REPLAN: f32 = 0.12
@@ -101,6 +104,12 @@ pub struct Footsteps {
     /// How deep the treads of the stairs ahead are, in metres (the last seen), and how much of a flight of stairs the figure is on or at the foot of, 0 to 1 (eased).
     pub tread: f32,
     pub stairs: f32,
+    /// Whether the figure is in a hurry (0 or 1, set by what steers it: the sprint held): on stairs that are low enough it takes two treads a step, a foot on every second one.
+    pub hurry: f32,
+    /// How much of the way up or down stairs is two treads a step, 0 to 1 (eased).
+    pub skip: f32,
+    /// How high the risers of the stairs ahead are, in metres (the last seen).
+    pub rise: f32,
     /// How many steps have been taken.
     pub taken: u32,
     /// Whether the figure is asked to go (0 or 1, set by what steers it): from standing, a foot lifts at once, the way a person's does, and the body follows it, not the other way round.
@@ -112,7 +121,7 @@ pub struct Footsteps {
 
 impl Footsteps {
     /// The footsteps of `feet`, a model facing `front` in its own space.
-    pub fn of(feet: List<Foot>, front: Vec3) -> Footsteps = Footsteps { feet, front: front.normalized, heading: vec3(0.0, 0.0, 1.0), way: vec3(0.0, 0.0, 0.0), forward: 1.0, half: 0.0, tread: 0.0, stairs: 0.0, taken: 0, want: 0.0, opening: 0.0, placed: false };
+    pub fn of(feet: List<Foot>, front: Vec3) -> Footsteps = Footsteps { feet, front: front.normalized, heading: vec3(0.0, 0.0, 1.0), way: vec3(0.0, 0.0, 0.0), forward: 1.0, half: 0.0, tread: 0.0, stairs: 0.0, hurry: 0.0, skip: 0.0, rise: 0.0, taken: 0, want: 0.0, opening: 0.0, placed: false };
 
     /// Whether foot `i` is in a step.
     pub fn swinging(&self, i: usize) -> bool {
@@ -148,10 +157,14 @@ impl Footsteps {
         if mixed.length > 0.001 { mixed.normalized } else { foot.next_facing }
     }
 
-    /// How fast a full walk is, in metres a second, for a walk that is `full` on the flat: on stairs it is the pace of a person on them, a stride of two treads in `STAIR_CYCLE` seconds.
+    /// How long a stride is on stairs, in metres: two treads, a foot to each, or four when hurrying (a foot to every second one).
+    fn climb(&self) -> f32 = 2.0 * self.tread * (1.0 + self.skip);
+
+    /// How fast a full walk is, in metres a second, for a walk that is `full` on the flat: on stairs it is the pace of a person on them, a stride of two treads in `STAIR_CYCLE` seconds, or of four in `SKIP_CYCLE` when hurrying.
     pub fn pace(&self, full: f32) -> f32 {
         if self.tread <= 0.0 { return full }
-        full + (full.min(2.0 * self.tread / STAIR_CYCLE) - full) * self.stairs
+        let cycle = STAIR_CYCLE + (SKIP_CYCLE - STAIR_CYCLE) * self.skip
+        full + (full.min(self.climb() / cycle) - full) * self.stairs
     }
 
     /// How high above the plane the figure stands on the ground under foot `i` is meant to be now: its footprint's, or how far up or down its step has gone.
@@ -220,15 +233,20 @@ impl Footsteps {
         let second = neutral.get(1)
         if first {
             if second {
-                let depth = tread_depth(world, (*first + *second) * 0.5, way, plane)
-                if depth {
+                let flight = tread_depth(world, (*first + *second) * 0.5, way, plane)
+                if flight {
                     found = 1.0
-                    self.tread = if self.tread > 0.0 { self.tread + (depth - self.tread) * 0.3 } else { depth }
+                    self.tread = if self.tread > 0.0 { self.tread + (flight.depth - self.tread) * 0.3 } else { flight.depth }
+                    self.rise = if self.rise > 0.0 { self.rise + (flight.rise - self.rise) * 0.3 } else { flight.rise }
                 }
             }
         }
-        self.stairs += (found - self.stairs) * (1.0 - (-STAIRS_EASE * dt).exp())
-        let stride = (rules.stride + (rules.stride.min(2.0 * self.tread) - rules.stride) * self.stairs) * shorter
+        let ease = 1.0 - (-STAIRS_EASE * dt).exp()
+        self.stairs += (found - self.stairs) * ease
+        // In a hurry, going forward, up stairs low enough, two treads are taken in a step.
+        let skipping = if self.hurry > 0.5 && self.forward > 0.5 && self.rise <= SKIP_RISE { 1.0 } else { 0.0 }
+        self.skip += (skipping - self.skip) * ease
+        let stride = (rules.stride + (rules.stride.min(self.climb()) - rules.stride) * self.stairs) * shorter
         self.half = stride * rules.duty * 0.5
         let half = self.half
         let reach = SETTLE + (half - SETTLE) * moving * moving
@@ -345,11 +363,18 @@ fn snap<W: physics::World>(world: &W, aim: Vec3, heading: Vec3, plane: f32) -> V
     vec3(landing.x, here, landing.z)
 }
 
-/// How deep the treads of the stairs ahead are, in metres, looking from `from` along `heading`: the distance between the first two risers (jumps of the ground) in `AHEAD` metres, if there are two and they are a tread apart.
-fn tread_depth<W: physics::World>(world: &W, from: Vec3, heading: Vec3, plane: f32) -> f32? {
+/// A flight of stairs: how deep its treads are and how high its risers, in metres.
+struct Staircase {
+    depth: f32,
+    rise: f32,
+}
+
+/// The stairs ahead, looking from `from` along `heading`: the distance between the first two risers (jumps of the ground) in `AHEAD` metres, if there are two and they are a tread apart, and how high the second is.
+fn tread_depth<W: physics::World>(world: &W, from: Vec3, heading: Vec3, plane: f32) -> Staircase? {
     let mut before = ground_at(world, from, plane)?
     let mut first: f32 = -1.0
     let mut depth: f32 = -1.0
+    let mut rise: f32 = 0.0
     let samples = (AHEAD / SAMPLE) as i32
     for k in 1..(samples + 1) {
         let s = SAMPLE * k as f32
@@ -359,11 +384,12 @@ fn tread_depth<W: physics::World>(world: &W, from: Vec3, heading: Vec3, plane: f
                 first = s
             } else {
                 depth = s - first
+                rise = (h - before).abs()
                 break
             }
         }
         before = h
     }
-    if depth >= 0.15 && depth <= 0.6 { return depth }
+    if depth >= 0.15 && depth <= 0.6 { return Staircase { depth, rise } }
     none
 }
