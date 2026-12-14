@@ -278,7 +278,7 @@ fn a_wall_with_its_parapet_carried_out_has_a_gallery_under_it_and_corbels_under_
     let mut plan = Plan::new()
     plan.walls.push(Wall::around(square(12.0), style))
     let plain = plan.build(palette())
-    plan.details.push(machicolations())
+    plan.details.push(machicolations(7.2))
     let with_corbels = plan.build(palette())
     // The gallery's underside, a face looking down at the height of the string course's top, out of the wall's face by the 0.5.
     let walk = style.walk
@@ -437,5 +437,15 @@ fn the_levels_round_towers_are_roofed_and_the_square_ones_are_not() {
     let plan = castle()
     let mut roofed = 0
     for tower in &plan.towers { if tower.roof.rise > 0.0 { roofed += 1 } }
-    assert(roofed == 2, "the two round ones at the back")
+    assert(roofed == 14, "the seven round ones of the outer ward, three of the inner one, and the keep's four turrets")
+    assert(plan.towers.len == 21, "and the square ones, the gatehouses and the keep")
+}
+
+@test
+fn the_whole_castle_is_built_wound_as_it_faces_with_a_wall_in_each_ward() {
+    let plan = castle()
+    assert(plan.walls.len == 2, "an outer ward and an inner one")
+    let built = plan.build(palette())
+    assert(count(&built, STONE) > 10000, "a great deal of stone")
+    assert(wound_as_they_face(&built, STONE) && wound_as_they_face(&built, DRESSED) && wound_as_they_face(&built, GROUND), "wound as they face")
 }
