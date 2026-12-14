@@ -516,3 +516,63 @@ fn nth_face(brush: &Brush, i: usize) -> BrushFace {
     for p in &found.corners { corners.push(p) }
     BrushFace { corners, facing: found.facing, u: found.u, v: found.v, hidden: found.hidden }
 }
+
+/// A detail that counts the corners it is asked about, and puts a block at each that `when` says yes to.
+fn square_corners(c: &Corner) -> bool = c.angle > 1.2 && c.angle < 1.9 && c.convex;
+
+fn corner_stones() -> CornerStones {
+    CornerStones {
+        tag: string::from("quoin"),
+        mortar_tag: string::from("mortar"),
+        when: square_corners,
+        course: 0.4,
+        joint: 0.025,
+        proud: 0.05,
+        mortar_proud: 0.03,
+        long: vec2(0.68, 0.95),
+        set: vec2(0.34, 0.5),
+    }
+}
+
+@test
+fn corner_stones_go_up_the_square_corners_of_a_tower_and_not_a_round_ones() {
+    let details_of = (stones: CornerStones) => {
+        let mut scene = Scene::new(two_materials())
+        scene.structures.push(Structure::new(string::from("box"), square(5.0), box_profile()))
+        let mut details: List<any Detail> = List::empty()
+        details.push(stones)
+        scene.build(&details)
+        scene
+    }
+    let with = details_of(corner_stones())
+    let mut no_corners = corner_stones()
+    no_corners.when = (c) => false
+    let without = details_of(no_corners)
+    // The box's profile is a wall of stone and not a tower's (it has an inside, so the corners are a wall's, round a courtyard): the outside faces' four corners are the stone's.
+    assert(triangles_in(&with, 1) > triangles_in(&without, 1) + 100, "a stone and a bed of mortar a course, each of five faces")
+    assert(wound_in(&with, 1), "the rest")
+}
+
+@test
+fn a_corner_is_told_what_it_is_a_square_ones_a_quarter_turn_and_a_round_ones_hardly_any() {
+    // Each corner of a square, and of a 20-sided one, the corner stones asked what turn it is.
+    let mut quarters = 0
+    let mut shallow = 0
+    for corner_count in [4, 20] {
+        let mut ring: List<Vec2> = List::empty()
+        for k in 0..corner_count {
+            let angle = 6.2831855 * k as f32 / corner_count as f32
+            ring.push(vec2(angle.cos(), angle.sin()) * 5.0)
+        }
+        let mut scene = Scene::new(two_materials())
+        scene.structures.push(Structure::new(string::from("round"), ring, box_profile()))
+        let facets = facets_of(&scene, 0)
+        for c in &corners_of(&scene, 0, &facets) {
+            if c.tag != "outside" { continue }
+            if c.angle > 1.2 && c.angle < 1.9 { quarters += 1 }
+            if c.angle < 0.4 { shallow += 1 }
+        }
+    }
+    assert(quarters == 4, "the square one's four")
+    assert(shallow == 20, "the round one's twenty, turning a fifth of a quarter")
+}
