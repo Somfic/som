@@ -379,3 +379,26 @@ fn a_square_block_is_cut_square_whatever_the_wear_and_a_worn_one_is_not() {
     assert(worn == 14, "a chipped block, four triangles more than ten")
     assert(after - worn == 10, "a block cut square, ten triangles")
 }
+
+fn darken(shade: &Shade) -> Vec4 = vec4(0.5, 0.5, 0.5, 1.0);
+
+@test
+fn what_is_put_in_as_blocks_is_shaded_by_where_its_corners_are() {
+    let (x, z) = (vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0))
+    // The same block twice, in a built thing of its own each: once as it is, once shaded to half.
+    let mut plain_built = Built::new(two_materials())
+    plain_built.block(&"quoin", vec3(0.0, 0.0, 0.0), x, z, vec3(0.5, 0.5, 0.2))
+    let mut shaded_built = Built::new(two_materials())
+    shaded_built.shade = darken
+    shaded_built.block(&"quoin", vec3(0.0, 0.0, 0.0), x, z, vec3(0.5, 0.5, 0.2))
+    let (plain, shaded) = (darkest_of(&plain_built, 1), darkest_of(&shaded_built, 1))
+    assert((shaded - plain * 0.5).abs() < 0.0001, "half as light as it was: {shaded} of {plain}")
+}
+
+/// The darkest any corner of the `i`th part of `built` is, of its three colours.
+fn darkest_of(built: &Built, i: usize) -> f32 {
+    let part = built.parts.get(i) else return 1.0
+    let mut low: f32 = 10.0
+    for c in &part.colours { low = low.min(c.x.min(c.y).min(c.z)) }
+    low
+}
