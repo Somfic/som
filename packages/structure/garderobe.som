@@ -16,6 +16,8 @@ pub struct Garderobe {
 }
 
 impl Detail for Garderobe {
+    fn phase(&self) -> Phase { Phase::Claim }
+
     fn apply(&self, face: &Facet, scene: &mut Scene) {
         let half = vec2(.width * 0.5 + 0.1, 0.1)
         let all = spots(scene, face, &.pattern, half, 0.0)

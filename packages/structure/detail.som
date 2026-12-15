@@ -3,7 +3,21 @@
 /// What is done to the flat faces and the corners of structures. `apply` is called for each flat face (`Scene::build`), once, before any structure is swept, and cuts into it
 /// (`scene.cuts`) or builds on it (`scene.built`), as a program's own details do, or as `Opening` does; `corner` for each corner where two faces meet, as `CornerStones` has it; `gap` for each way
 /// through a structure (a `Gap`), as `GateStones` and `ArchStones` have it; `crest` for each top of one (a `Crest`: a parapet's, a walk, a tower's roof), as `Merlons` has it. A detail writes the ones it does something at, and the others do nothing.
+///
+/// When it is made, among the rest, is its `phase`: every detail of one phase is made, on every site, before any of the next, so that the order a program lists them in doesn't matter.
+/// When a detail is made, among the others (`Detail::phase`): those that take up the space before a face or by it first (`Claim`: a buttress, a lean-to, a turret, as a `Solid`), so that
+/// nothing else is made where they are; then those that cut holes (`Cut`: loops, windows), so that what is made next is told where they are (`Spot::clear`, `Scene::cuts`); then the rest
+/// (`Dress`: frames, stones, merlons, weathering, cracks).
+@Eq @Copy
+pub enum Phase {
+    Claim,
+    Cut,
+    Dress,
+}
+
 pub trait Detail {
+    /// When it is made (`Phase`): with what is made in the space before a face, which takes it up, or with the holes cut, or with the rest; the rest if it doesn't say.
+    pub fn phase(&self) -> Phase { Phase::Dress }
     pub fn apply(&self, face: &Facet, scene: &mut Scene) {}
     pub fn corner(&self, corner: &Corner, scene: &mut Scene) {}
     pub fn gap(&self, gap: &Gap, scene: &mut Scene) {}

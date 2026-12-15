@@ -265,39 +265,43 @@ impl Scene {
         ((nth(&moved, side, start) - start).dot(dir), (nth(&moved, (side + 1) % n, start) - start).dot(dir))
     }
 
-    /// Builds the structures: each of `details` in turn is applied to every flat face of them (so that each sees what
-    /// those before it made), then to their corners, their ways through and their tops, and then they are swept, with what the details cut out of them. The scene's `built` has
+    /// Builds the structures: the `details` are made on them a phase at a time (`Detail::phase`), and in a phase each in
+    /// turn on every flat face of them (so that each sees what those before it made), then on their corners, their ways through and their tops; and then they are swept, with what the details cut out of them. The scene's `built` has
     /// them, and `rings` their rings.
     pub fn build(&mut self, details: &List<any Detail>) {
         let mut all: List<List<Facet>> = List::with_capacity(self.structures.len)
         for k in 0..self.structures.len { all.push(facets_of(self, k)) }
-        // Each detail in turn on every face, so that one sees what those before it made anywhere: a building against the inside of a wall before the loops through it.
-        for detail in details {
-            for facets in &all {
-                for facet in facets { detail.apply(facet, self) }
+        // A phase at a time (`Detail::phase`), every site of it: so that what takes up space is there before a hole is cut, and the holes before what is made by them.
+        for phase in [Phase::Claim, Phase::Cut, Phase::Dress] {
+            // Each detail in turn on every face, so that one sees what those before it made anywhere.
+            for detail in details {
+                if detail.phase() != phase { continue }
+                for facets in &all {
+                    for facet in facets { detail.apply(facet, self) }
+                }
             }
-        }
-        for k in 0..all.len {
-            let facets = all.get(k) else continue
-            let corners = corners_of(self, k, facets)
-            for corner in &corners {
-                for detail in details { detail.corner(corner, self) }
+            for k in 0..all.len {
+                let facets = all.get(k) else continue
+                let corners = corners_of(self, k, facets)
+                for corner in &corners {
+                    for detail in details { if detail.phase() == phase { detail.corner(corner, self) } }
+                }
             }
-        }
-        // Where the faces of two structures meet.
-        for corner in &junctions_of(self, &all) {
-            for detail in details { detail.corner(corner, self) }
-        }
-        // The ways through.
-        for k in 0..self.structures.len {
-            for gap in &gaps_of(self, k) {
-                for detail in details { detail.gap(gap, self) }
+            // Where the faces of two structures meet.
+            for corner in &junctions_of(self, &all) {
+                for detail in details { if detail.phase() == phase { detail.corner(corner, self) } }
             }
-        }
-        // The tops.
-        for k in 0..self.structures.len {
-            for crest in &crests_of(self, k) {
-                for detail in details { detail.crest(crest, self) }
+            // The ways through.
+            for k in 0..self.structures.len {
+                for gap in &gaps_of(self, k) {
+                    for detail in details { if detail.phase() == phase { detail.gap(gap, self) } }
+                }
+            }
+            // The tops.
+            for k in 0..self.structures.len {
+                for crest in &crests_of(self, k) {
+                    for detail in details { if detail.phase() == phase { detail.crest(crest, self) } }
+                }
             }
         }
         for k in 0..self.structures.len {

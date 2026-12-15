@@ -133,7 +133,7 @@ mod fn castle_palette(folder: string, weathering: u32) -> structure::Palette {
     palette
 }
 
-/// Chimneys on the keep's flat roof, two of them half way out from its middle, 3 metres over it so that they stand clear of its parapet. Before the merlons, which are not where they are.
+/// Chimneys on the keep's flat roof, two of them half way out from its middle, 3 metres over it so that they stand clear of its parapet.
 mod fn chimneys() -> structure::Chimney {
     structure::Chimney { tag: string::from("outside"), cap_tag: string::from("cap"), when: (c) => c.closed && c.peak == 0.0 && c.y > 20.0, count: 2, reach: 0.55, size: vec2(1.0, 0.8), above: 3.2 }
 }
@@ -204,7 +204,7 @@ mod fn wall_loops() -> structure::Opening {
 }
 
 /// Buttresses on the outer curtain where it looks out and is not breached and the ground before it is free: about every 10 metres, some left out, 1.4 metres wide and 1.5 out at the foot,
-/// in three stages up to two metres under its gallery. Before the garderobes and the loops, which are not where they are.
+/// in three stages up to two metres under its gallery.
 mod fn buttresses() -> structure::Buttress {
     structure::Buttress {
         tag: string::from("outside"),
@@ -219,8 +219,8 @@ mod fn buttresses() -> structure::Buttress {
 }
 
 /// Lean-tos against the insides of the wards' walls, where the ground is free (not where the stairs, a tower or another lean-to are) and it is not breached: about every 8 metres, some left
-/// out, 6 metres long and 3.5 deep, of rubble under a roof of slate from 4.6 metres at the wall down to 2.8 at the front, a door in the middle of the front and a chimney over one end. Before the loops, which are not cut
-/// through into them.
+/// out, 6 metres long and 3.5 deep, of rubble under a roof of slate from 4.6 metres at the wall down to 2.8 at the front, a door in the middle of the front and a chimney over one end.
+/// No loop is cut through into one.
 mod fn lean_tos() -> structure::LeanTo {
     structure::LeanTo {
         tag: string::from("inside"),
@@ -239,7 +239,7 @@ mod fn lean_tos() -> structure::LeanTo {
 }
 
 /// Garderobes on the outer curtain, where it looks out of the castle and is not breached: about every 14 metres, some left out, a box of stone a metre and a quarter wide coming 80
-/// centimetres out of the face from 4.4 metres up, on two corbels, its hole over the ditch and the stain down the wall under it. Before the loops, which are not where it is.
+/// centimetres out of the face from 4.4 metres up, on two corbels, its hole over the ditch and the stain down the wall under it.
 mod fn garderobes() -> structure::Garderobe {
     structure::Garderobe {
         tag: string::from("outside"),
@@ -287,8 +287,8 @@ mod fn putlog_holes() -> structure::Opening {
     }
 }
 
-/// Cracks down the walls' and towers' faces where they are damaged, every metre and a half as likely as it is damaged, down as far as six metres. After the loops and the putlog holes, which
-/// they don't start by.
+/// Cracks down the walls' and towers' faces where they are damaged, every metre and a half as likely as it is damaged, down as far as six metres. Not by a loop or a putlog
+/// hole.
 mod fn cracks() -> structure::Crack = structure::Crack { tag: string::from("outside"), when: (s) => s.tag == "outside" || s.tag == "parapet" || s.tag == "inside", spacing: 1.5, length: 6.0, width: 0.05 };
 
 /// How a place on the castle's faces is weathered, as a colour the stone's is multiplied by: blotches of damp and soot, dirt splashed up from the ground, rain streaks running down
