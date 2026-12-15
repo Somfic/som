@@ -34,6 +34,6 @@ impl Detail for Spur {
         scene.built.brush(&.tag, (tip + top) * 0.5, &wedge)
         let mut footprint: List<Vec2> = List::with_capacity(3)
         for p in [corner.at + out * .reach, corner.at - corner.coming * .width, corner.at + corner.leaving * .width] { footprint.push(p) }
-        scene.solids.push(Solid { footprint: positive(&footprint), top: .height, bottom: 0.0 })
+        scene.solids.push(Solid { footprint: positive(&footprint), top: .height })
     }
 }

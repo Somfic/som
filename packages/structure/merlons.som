@@ -9,15 +9,15 @@ mod @const SHARP: f32 = 0.5
 /// as `Built::block` wears what it puts in. Its top may be cut in a swallowtail (`notch`), and it may have an arrow slit through it (`slit`). Shutters in its embrasures are a detail of their own (`Merlons::shutters`). Where the scene is damaged (`Scene::damage`, at the merlon's top) one is as likely to be broken as it is damaged: gone, or a stump of it, worn as
 /// stone is and more. None is where something of the scene already stands (`Scene::occupied`), a bartizan or a higher tower.
 pub struct Merlons {
-    pub tag: string,
+    pub tag: string = string::from("merlon"),
     pub when: fn(&Crest) -> bool,
     pub width: f32,
     pub gap: f32,
     pub height: f32,
     /// How deep a swallowtail is cut into the top of each, a V from its middle (0 for a flat top), and how big an arrow slit through the middle of each is, half its width and half its
     /// height (none for 0).
-    pub notch: f32,
-    pub slit: Vec2,
+    pub notch: f32 = 0.0,
+    pub slit: Vec2 = vec2(0.0, 0.0),
 }
 
 impl Merlons {

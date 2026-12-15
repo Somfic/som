@@ -40,22 +40,22 @@ fn tube(built: &mut Built, tag: &string, face: &Facet, s0: f32, y0: f32, x0: f32
 /// Made by hand, each is its own: `vary` (from 0 up) is how much, as a fraction, its width and its height are each more or less than they are said, `skew` how many metres its end
 /// is moved off straight in, `bevel` how wide the chamfer round its mouth is (at most half as wide again, or half as wide), and its depth is up to a third more or less than `depth`.
 pub struct Opening {
-    pub tag: string,
-    pub frame_tag: string,
+    pub tag: string = string::from("opening"),
+    pub frame_tag: string = string::from("frame"),
     pub when: fn(&Spot) -> bool,
     pub pattern: Pattern,
     pub mouth: Vec2,
     pub end: Vec2,
     pub depth: f32,
-    pub through: bool,
-    pub frame: f32,
-    pub wear: Wear,
-    pub vary: f32,
-    pub skew: f32,
-    pub bevel: f32,
+    pub through: bool = false,
+    pub frame: f32 = 0.0,
+    pub wear: Wear = Wear::square(),
+    pub vary: f32 = 0.0,
+    pub skew: f32 = 0.0,
+    pub bevel: f32 = 0.0,
     /// The chance (from 0 to 1) that one was blocked up long ago: its mouth filled with stone of the tag `infill_tag`, a few centimetres back, in its frame, and nothing through.
-    pub blocked: f32,
-    pub infill_tag: string,
+    pub blocked: f32 = 0.0,
+    pub infill_tag: string = string::from("infill"),
 }
 
 impl Detail for Opening {

@@ -170,7 +170,7 @@ mod fn flags() -> structure::Flag {
 
 /// Merlons on the tops of the parapets, the walls' and the towers': 90 centimetres wide and high, with gaps of 70 between, fitted to each run between corners. A third of
 /// their embrasures or so have a timber shutter (`shutters`).
-mod fn merlons() -> structure::Merlons = structure::Merlons { tag: string::from("merlon"), when: (c) => c.tag == "coping" && !swallowtailed(c) && !slitted(c), width: 0.9, gap: 0.7, height: 0.9, notch: 0.0, slit: vec2(0.0, 0.0) };
+mod fn merlons() -> structure::Merlons = structure::Merlons { tag: string::from("merlon"), when: (c) => c.tag == "coping" && !swallowtailed(c) && !slitted(c), width: 0.9, gap: 0.7, height: 0.9 };
 
 /// Timber shutters in a third or so of the plain merlons' embrasures, shut or propped open.
 mod fn shutters() -> structure::Shutters = merlons().shutters(0.35, string::from("timber"));
@@ -189,10 +189,8 @@ mod fn slit_merlons() -> structure::Merlons = structure::Merlons { tag: string::
 /// on the inside, in a frame of dressed stone. One in seven or so was blocked up long ago, with rubble.
 mod fn wall_loops() -> structure::Opening {
     structure::Opening {
-        tag: string::from("opening"),
-        frame_tag: string::from("frame"),
         when: (s) => s.tag == "outside" && s.behind < 100.0 && s.free_ahead && s.free_behind,
-        pattern: structure::Pattern { spacing: 4.5, margin: 2.2, first: 4.8, step: 3.6, rows: 1, stagger: false, jitter: 0.0, drift: 0.0, skip: 0.0 },
+        pattern: structure::Pattern { spacing: 4.5, margin: 2.2, first: 4.8, step: 3.6 },
         mouth: vec2(0.05, 0.55),
         end: vec2(0.45, 0.85),
         depth: 0.8,
@@ -200,10 +198,8 @@ mod fn wall_loops() -> structure::Opening {
         frame: 0.22,
         wear: structure::Wear::stone(),
         vary: 0.05,
-        skew: 0.0,
         bevel: 0.02,
         blocked: 0.15,
-        infill_tag: string::from("infill"),
     }
 }
 
@@ -213,7 +209,7 @@ mod fn buttresses() -> structure::Buttress {
     structure::Buttress {
         tag: string::from("outside"),
         when: (s) => s.tag == "outside" && s.exposed && s.behind < 100.0 && s.damage < 0.5 && s.to_gap > 6.0,
-        pattern: structure::Pattern { spacing: 10.0, margin: 4.0, first: 3.0, step: 1.0, rows: 1, stagger: false, jitter: 0.0, drift: 1.5, skip: 0.3 },
+        pattern: structure::Pattern { spacing: 10.0, margin: 4.0, first: 3.0, drift: 1.5, skip: 0.3 },
         width: 1.4,
         depth: 1.5,
         stages: 3,
@@ -231,7 +227,7 @@ mod fn lean_tos() -> structure::LeanTo {
         roof_tag: string::from("slate"),
         timber_tag: string::from("timber"),
         when: (s) => s.tag == "inside" && !s.exposed && s.behind < 100.0 && s.damage < 0.2,
-        pattern: structure::Pattern { spacing: 8.0, margin: 2.5, first: 1.0, step: 1.0, rows: 1, stagger: false, jitter: 0.0, drift: 1.0, skip: 0.2 },
+        pattern: structure::Pattern { spacing: 8.0, margin: 2.5, first: 1.0, drift: 1.0, skip: 0.2 },
         length: 6.0,
         depth: 3.5,
         eaves: 2.8,
@@ -250,7 +246,7 @@ mod fn garderobes() -> structure::Garderobe {
         corbel_tag: string::from("corbel"),
         hole_tag: string::from("slot"),
         when: (s) => s.tag == "outside" && s.exposed && s.behind < 100.0 && s.free_ahead && s.damage < 0.3 && s.to_gap > 8.0,
-        pattern: structure::Pattern { spacing: 14.0, margin: 5.0, first: 4.4, step: 1.0, rows: 1, stagger: false, jitter: 0.0, drift: 2.0, skip: 0.35 },
+        pattern: structure::Pattern { spacing: 14.0, margin: 5.0, first: 4.4, drift: 2.0, skip: 0.35 },
         width: 1.25,
         project: 0.8,
         height: 2.0,
@@ -263,7 +259,7 @@ mod fn garderobes() -> structure::Garderobe {
 mod fn gate_loops() -> structure::Opening {
     let mut loops = wall_loops()
     loops.when = (s) => s.tag == "outside" && s.exposed && s.to_gap < 10.0 && s.behind < 100.0 && s.free_ahead && s.free_behind && s.clear
-    loops.pattern = structure::Pattern { spacing: 2.2, margin: 1.6, first: 2.9, step: 1.0, rows: 1, stagger: false, jitter: 0.0, drift: 0.0, skip: 0.0 }
+    loops.pattern = structure::Pattern { spacing: 2.2, margin: 1.6, first: 2.9 }
     loops.mouth = vec2(0.05, 0.45)
     loops.end = vec2(0.4, 0.6)
     loops
@@ -273,21 +269,14 @@ mod fn gate_loops() -> structure::Opening {
 /// arrow loop or its frame.
 mod fn putlog_holes() -> structure::Opening {
     structure::Opening {
-        tag: string::from("opening"),
-        frame_tag: string::from("frame"),
         when: (s) => s.tag == "outside" && s.free_ahead && s.clear,
         pattern: structure::Pattern { spacing: 1.6, margin: 1.4, first: 2.9, step: 1.6, rows: 4, stagger: true, jitter: 0.14, drift: 0.3, skip: 0.2 },
         mouth: vec2(0.075, 0.075),
         end: vec2(0.06, 0.06),
         depth: 0.3,
-        through: false,
-        frame: 0.0,
-        wear: structure::Wear::square(),
         vary: 0.4,
         skew: 0.025,
         bevel: 0.03,
-        blocked: 0.0,
-        infill_tag: string::from("infill"),
     }
 }
 
@@ -434,7 +423,7 @@ mod fn machicolations(first: f32) -> structure::Corbels {
         tag: string::from("corbel"),
         slot_tag: string::from("slot"),
         when: (s) => s.tag == "outside" && s.behind < 100.0 && s.free_ahead && s.top - s.height < 1.0,
-        pattern: structure::Pattern { spacing: 1.6, margin: 2.4, first, step: 1.0, rows: 1, stagger: false, jitter: 0.04, drift: 0.0, skip: 0.0 },
+        pattern: structure::Pattern { spacing: 1.6, margin: 2.4, first, jitter: 0.04 },
         width: 0.4,
         height: 0.8,
         project: 0.5,
@@ -447,21 +436,16 @@ mod fn machicolations(first: f32) -> structure::Corbels {
 /// blocked up long ago.
 mod fn tower_loops() -> structure::Opening {
     structure::Opening {
-        tag: string::from("opening"),
-        frame_tag: string::from("frame"),
         when: (s) => s.tag == "outside" && s.behind > 100.0 && s.free_ahead && s.clear && (s.length > 3.5 || (s.side as i32 + s.row) % 2 == 0),
-        pattern: structure::Pattern { spacing: 3.0, margin: 1.2, first: 6.0, step: 3.6, rows: 2, stagger: false, jitter: 0.0, drift: 0.0, skip: 0.0 },
+        pattern: structure::Pattern { spacing: 3.0, margin: 1.2, first: 6.0, step: 3.6, rows: 2 },
         mouth: vec2(0.05, 0.55),
         end: vec2(0.3, 0.75),
         depth: 0.8,
-        through: false,
         frame: 0.22,
         wear: structure::Wear::stone(),
         vary: 0.05,
-        skew: 0.0,
         bevel: 0.02,
         blocked: 0.2,
-        infill_tag: string::from("infill"),
     }
 }
 
@@ -548,7 +532,7 @@ mod fn tower_windows() -> structure::Window {
         back_tag: string::from("inside"),
         frame_tag: string::from("frame"),
         when: (s) => s.tag == "outside" && s.behind > 100.0 && s.free_ahead && s.length > 4.5,
-        pattern: structure::Pattern { spacing: 0.0, margin: 1.4, first: 8.0, step: 1.0, rows: 1, stagger: false, jitter: 0.0, drift: 0.0, skip: 0.0 },
+        pattern: structure::Pattern { spacing: 0.0, margin: 1.4, first: 8.0 },
         width: 0.7,
         height: 1.7,
         rise: 0.7,

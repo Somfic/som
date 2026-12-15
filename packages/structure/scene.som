@@ -5,7 +5,7 @@
 pub struct Solid {
     pub footprint: List<Vec2>,
     pub top: f32,
-    pub bottom: f32,
+    pub bottom: f32 = 0.0,
 }
 
 /// A profile swept round a closed outline (its line), going the positive way round (`positive`, `Structure::new`). Where `open` of a side is above 0 the structure is open up to that
@@ -21,7 +21,7 @@ pub struct Structure {
     pub profile: Profile,
     /// How far a roof over its top rises to a peak over the middle of it, if the profile ends off the ground with the stone inside (a tower's): 0 for none, a flat top. What is
     /// under the roof is the program's; the crest of its top says it is there (`Crest::peak`).
-    pub peak: f32,
+    pub peak: f32 = 0.0,
 }
 
 impl Structure {

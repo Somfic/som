@@ -7,9 +7,9 @@ pub struct Gate {
     pub width: f32,
     pub height: f32,
     /// How high its arch rises over its straight sides, to `height` (0 for a gate with a flat top): as much as half its width is a round arch, and more is pointed.
-    pub rise: f32,
+    pub rise: f32 = 0.0,
     /// How high its floor is: 0 for a gate from the ground, or the height of the walk it is a door onto (`walk_doors`). `height` is over the ground all the same.
-    pub sill: f32,
+    pub sill: f32 = 0.0,
 }
 
 /// The wall's outline with a point at each side of each gate, and for each side, how high it is open (0 for not), how high its arch rises and how high it is open from (its sill).
@@ -129,7 +129,7 @@ fn gate_point(outline: &List<Vec2>, gate: &Gate) -> Vec2 {
 /// The passage through a gatehouse, from its back gate to its front: a wall on each side of the way, a ceiling, and a floor of cobbles.
 mod fn passage(built: &mut structure::Built, outline: &List<Vec2>, gates: &List<Gate>) {
     if gates.len != 2 { return }
-    let nothing = Gate { at: ZERO, width: 0.0, height: 0.0, rise: 0.0, sill: 0.0 }
+    let nothing = Gate { at: ZERO, width: 0.0, height: 0.0 }
     let (first, second) = (nth(gates, 0, nothing), nth(gates, 1, nothing))
     let (a, b) = (gate_point(outline, &first), gate_point(outline, &second))
     let length = (b - a).length
