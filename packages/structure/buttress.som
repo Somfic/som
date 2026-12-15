@@ -1,0 +1,67 @@
+// Buttresses: piers of stone against a face, stepping back as they go up.
+
+/// A buttress at each place of `pattern` on a face that `when` says yes to, where the ground in front of the face is free for it: a pier `width` wide from the ground up to `top` under the top of the
+/// face, coming `depth` out of the face at its foot, in `stages` stages, each set back from the one under it (the last a little more than a third as deep as the first) with its top sloping
+/// down and out `slope` to its front, as a set-off sheds the rain. Of the tag `tag`, each stage its own block. What it takes up is a `Solid`, so that what is made after it is not where it is.
+pub struct Buttress {
+    pub tag: string,
+    pub when: fn(&Spot) -> bool,
+    pub pattern: Pattern,
+    pub width: f32,
+    pub depth: f32,
+    pub stages: i32,
+    pub top: f32,
+    pub slope: f32,
+}
+
+impl Buttress {
+    /// How far out of the face the `k`th stage comes.
+    fn depth_of(&self, k: i32) -> f32 = self.depth * (1.0 - 0.6 * k as f32 / self.stages.max(1) as f32);
+
+    /// Whether the ground in front of `face`, `s` along it, is free for one, low down and half way up.
+    fn fits(&self, scene: &Scene, face: &Facet, s: f32, high: f32) -> bool {
+        for fx in [-0.5, 0.0, 0.5] {
+            for fz in [0.3, self.depth + 0.2] {
+                let p = face.start + face.dir * (s + fx * self.width) + face.outward * face.x + face.out * fz
+                if scene.occupied(p, 0.5) || scene.occupied(p, high * 0.5) { return false }
+            }
+        }
+        true
+    }
+}
+
+impl Detail for Buttress {
+    fn apply(&self, face: &Facet, scene: &mut Scene) {
+        let all = spots(scene, face, &.pattern, vec2(.width * 0.5 + 0.1, 0.2), 0.0)
+        let out = vec3(face.out.x, 0.0, face.out.y)
+        let along = vec3(face.dir.x, 0.0, face.dir.y)
+        let high = face.y1 - .top
+        let stages = .stages.max(1)
+        let hw = .width * 0.5
+        if high < 1.0 { return }
+        for spot in &all {
+            if !(.when)(spot) || !self.fits(scene, face, spot.s, high) { continue }
+            let s = spot.s
+            let at = (x: f32, y: f32, z: f32) => face.at(s + x, y, face.x) + out * z
+            let stage = high / stages as f32
+            for k in 0..stages {
+                let (y0, y1) = (stage * k as f32, stage * (k + 1) as f32)
+                let (d, next) = (self.depth_of(k), if k + 1 < stages { self.depth_of(k + 1) } else { 0.12 })
+                let mut corners: List<Vec3> = List::with_capacity(8)
+                for z in [d, -0.05] {
+                    corners.push(at(-hw, y0, z))
+                    corners.push(at(hw, y0, z))
+                    corners.push(at(hw, y1, z))
+                    corners.push(at(-hw, y1, z))
+                }
+                let mut block = Brush::block(&corners, along, out)
+                // The set-off: from the next stage's face at the top, down to the front.
+                block.clip(Plane::through_three(at(-hw, y1, next), at(hw, y1, next), at(0.0, y1 - .slope, d), at(0.0, y1 + 1.0, d)))
+                scene.built.brush(&.tag, at(0.0, (y0 + y1) * 0.5, d * 0.5), &block)
+            }
+            let mut footprint: List<Vec2> = List::with_capacity(4)
+            for (x, z) in [(-hw, 0.0), (hw, 0.0), (hw, .depth), (-hw, .depth)] { footprint.push(face.start + face.dir * (s + x) + face.outward * face.x + face.out * z) }
+            scene.solids.push(Solid { footprint: positive(&footprint), top: high, bottom: 0.0 })
+        }
+    }
+}

@@ -16,7 +16,7 @@ fn roofed_tower(centre: Vec2, radius: f32, sides: usize, top: f32, rise: f32, st
 /// square towers at the two front corners, two sides that go out at an angle, and behind them a half circle of wall, a curve (`structure::arc`) with a round tower where it starts and where it
 /// ends, a big one at the middle and a small one each side of that; a flight of stairs up to the walk on each of the straight sides, and timber hoarding along the walk, curve and all. The inner ward is behind it, a smaller one with a higher wall, of five sides, with a gate towards the outer one that has
 /// a gatehouse of its own, and in it a keep with a round turret at each corner. Where a wall runs into a tower there is a door from its walk into the tower (`Plan::walk_doors`). The square towers' outer corners have
-/// bartizans. Garderobes hang off the outer curtain. Lean-tos stand against the wards' walls inside. Flags fly over the keep, the inner ward's towers and the big round tower. Finials stand on the roofs' peaks, with vanes on the keep's turrets. The south of the curve was breached
+/// bartizans. Buttresses stand against the outer curtain and garderobes hang off it. Lean-tos stand against the wards' walls inside. Flags fly over the keep, the inner ward's towers and the big round tower. Finials stand on the roofs' peaks, with vanes on the keep's turrets. The south of the curve was breached
 /// long ago (`damage`): merlons broken, stones fallen at its foot, soot, and no hoarding left there.
 mod fn castle() -> Plan {
     let mut plan = Plan::new()
@@ -74,6 +74,7 @@ mod fn castle() -> Plan {
     plan.details.push(portcullis())
     plan.details.push(walk_door_ways())
     plan.details.push(walk_door())
+    plan.details.push(buttresses())
     plan.details.push(lean_tos())
     plan.details.push(garderobes())
     plan.details.push(wall_loops())
@@ -176,6 +177,21 @@ mod fn wall_loops() -> structure::Opening {
         vary: 0.05,
         skew: 0.0,
         bevel: 0.02,
+    }
+}
+
+/// Buttresses on the outer curtain where it looks out and is not breached and the ground before it is free: about every 10 metres, some left out, 1.4 metres wide and 1.5 out at the foot,
+/// in three stages up to two metres under its gallery. Before the garderobes and the loops, which are not where they are.
+mod fn buttresses() -> structure::Buttress {
+    structure::Buttress {
+        tag: string::from("outside"),
+        when: (s) => s.tag == "outside" && s.exposed && s.behind < 100.0 && s.damage < 0.5 && s.to_gap > 6.0,
+        pattern: structure::Pattern { spacing: 10.0, margin: 4.0, first: 3.0, step: 1.0, rows: 1, stagger: false, jitter: 0.0, drift: 1.5, skip: 0.3 },
+        width: 1.4,
+        depth: 1.5,
+        stages: 3,
+        top: 2.0,
+        slope: 0.35,
     }
 }
 

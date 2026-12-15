@@ -1488,3 +1488,29 @@ fn a_finial_stands_on_a_peak_and_not_on_a_flat_top() {
     assert((highest_with(4.0) - 13.5).abs() < 0.01, "its spike a metre and a half over the peak at 12")
     assert(highest_with(0.0) < 9.01, "nothing on a flat top")
 }
+
+@test
+fn a_buttress_steps_back_up_a_face_and_stands_where_the_ground_is_free() {
+    let mut details: List<any Detail> = List::empty()
+    details.push(Buttress { tag: string::from("pier"), when: (s) => s.tag == "outside", pattern: Pattern { spacing: 0.0, margin: 1.0, first: 1.0, step: 1.0, rows: 1, stagger: false, jitter: 0.0, drift: 0.0, skip: 0.0 }, width: 1.0, depth: 1.2, stages: 3, top: 1.0, slope: 0.3 })
+    let mut scene = Scene::new(two_materials())
+    scene.structures.push(Structure::new(string::from("box"), square(5.0), box_profile()))
+    // A block standing before the middle of the side at x = 6: no buttress there.
+    let mut footprint: List<Vec2> = List::empty()
+    for p in [vec2(6.0, -1.0), vec2(8.0, -1.0), vec2(8.0, 1.0), vec2(6.0, 1.0)] { footprint.push(p) }
+    scene.solids.push(Solid { footprint, top: 10.0, bottom: 0.0 })
+    scene.build(&details)
+    assert(scene.solids.len == 1 + 3, "on the three sides the block isn't in front of")
+    assert(wound_in(&scene, 1), "wound as they face")
+    // Its top stage, under the face's top, comes out less than its foot.
+    let part = scene.built.parts.get(1) else return
+    let mut foot: f32 = 0.0
+    let mut head: f32 = 0.0
+    for p in &part.positions {
+        if p.z.abs() < 0.6 && p.x < 0.0 {
+            if p.y < 0.01 { foot = foot.max(-p.x) }
+            if p.y > 4.9 { head = head.max(-p.x) }
+        }
+    }
+    assert(foot > 6.1 && head < foot - 0.4 && head > 5.0, "stepping back as it goes up")
+}
