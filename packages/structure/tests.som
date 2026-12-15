@@ -1530,3 +1530,22 @@ fn a_blocked_up_opening_is_filled_in_its_frame_and_goes_through_nothing() {
     for c in &scene.cuts { assert((c.x - 1.0).abs() < 0.0001, "only in the outside") }
     assert(wound_in(&scene, 0) && wound_in(&scene, 1), "wound as they face")
 }
+
+@test
+fn cracks_run_down_a_damaged_face_and_none_down_an_intact_one() {
+    let dark_faces = (damage: fn(Vec3) -> f32) => {
+        let mut details: List<any Detail> = List::empty()
+        details.push(Crack { tag: string::from("outside"), when: (s) => s.tag == "outside", spacing: 1.0, length: 4.0, width: 0.06 })
+        let mut scene = Scene::new(two_materials())
+        scene.damage = damage
+        scene.structures.push(Structure::new(string::from("box"), square(5.0), box_profile()))
+        scene.build(&details)
+        assert(wound_in(&scene, 0), "wound as they face")
+        let part = scene.built.parts.get(0) else return 0
+        let mut dark = 0
+        for c in &part.colours { if c.x < 0.1 { dark += 1 } }
+        dark
+    }
+    assert(dark_faces(intact) == 0, "none where it is intact")
+    assert(dark_faces(ruined) > 4 * 10 * 4, "every metre of every side where it is ruined, down four metres")
+}
