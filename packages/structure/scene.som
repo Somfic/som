@@ -1,9 +1,11 @@
 // Structures in a scene: profiles swept round outlines, their flat faces, and the cuts made in them.
 
-/// Something solid that isn't swept: the ground it stands on (a polygon) and how high it is. For `Scene::occupied`: stairs, a block.
+/// Something solid that isn't swept: the ground it stands on (a polygon), how high it is, and how high it starts (0 for from the ground, or higher for what is carried, a turret on a corner).
+/// For `Scene::occupied`: stairs, a block, a bartizan.
 pub struct Solid {
     pub footprint: List<Vec2>,
     pub top: f32,
+    pub bottom: f32,
 }
 
 /// A profile swept round a closed outline (its line), going the positive way round (`positive`, `Structure::new`). Where `open` of a side is above 0 the structure is open up to that
@@ -204,7 +206,7 @@ impl Scene {
     /// Whether anything of the scene is solid at `p`, `y` up.
     pub fn occupied(&self, p: Vec2, y: f32) -> bool {
         for s in &.structures { if s.occupies(p, y) { return true } }
-        for solid in &.solids { if y < solid.top && contains(&solid.footprint, p) { return true } }
+        for solid in &.solids { if y < solid.top && y >= solid.bottom && contains(&solid.footprint, p) { return true } }
         false
     }
 

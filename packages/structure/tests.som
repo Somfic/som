@@ -210,7 +210,7 @@ fn a_place_in_front_of_which_something_stands_is_not_free() {
     // A block standing before the middle of the side at x = 6: the slit there is blocked.
     let mut footprint: List<Vec2> = List::empty()
     for p in [vec2(6.0, -1.0), vec2(8.0, -1.0), vec2(8.0, 1.0), vec2(6.0, 1.0)] { footprint.push(p) }
-    scene.solids.push(Solid { footprint, top: 10.0 })
+    scene.solids.push(Solid { footprint, top: 10.0, bottom: 0.0 })
     let mut details: List<any Detail> = List::empty()
     details.push(slit())
     scene.build(&details)
@@ -1333,4 +1333,51 @@ fn rubble_lies_at_the_foot_of_a_damaged_face_and_none_at_an_intact_one() {
     }
     assert(fallen(intact) == 0, "none where it is intact")
     assert(fallen(ruined) > 0, "stones out from the foot where it is ruined")
+}
+
+fn bartizan() -> Bartizan {
+    Bartizan { tag: string::from("outside"), corbel_tag: string::from("corbel"), eaves_tag: string::from("course"), roof_tag: string::from("slate"), when: (c) => c.tag == "outside", out: 0.5, radius: 1.6, sides: 10, corbel: 1.0, height: 2.5, eaves: 0.2, rise: 1.8 }
+}
+
+/// How many triangles are in each part of the tower with merlons on its coping, and with or without a bartizan on each corner.
+fn tower_with_bartizans(on: bool) -> (usize, usize) {
+    let mut details: List<any Detail> = List::empty()
+    if on { details.push(bartizan()) }
+    details.push(Merlons { tag: string::from("merlon"), when: (c) => c.tag == "coping", width: 0.9, gap: 0.7, height: 0.9 })
+    let mut scene = Scene::new(two_materials())
+    scene.structures.push(Structure::new(string::from("tower"), square(3.0), tower_profile()))
+    scene.build(&details)
+    let solids = scene.solids.len
+    assert(!on || solids == 4, "a solid where each bartizan is")
+    assert(wound_in(&scene, 0) && wound_in(&scene, 1), "wound as they face")
+    (triangles_in(&scene, 0), triangles_in(&scene, 1))
+}
+
+@test
+fn a_bartizan_is_carried_out_of_each_corner_and_no_merlon_is_where_it_is() {
+    let (bare_outsides, bare_rest) = (tower_with_bartizans(false))
+    let (outsides, rest) = tower_with_bartizans(true)
+    // Its wall is of the outside's tag; the merlons and the rest of it of the second material.
+    assert(outsides >= bare_outsides + 4 * 10 * 2, "a wall of ten sides on each corner")
+    let merlon_triangles = (scene_merlons(true), scene_merlons(false))
+    let (with, without) = merlon_triangles
+    assert(with < without, "fewer merlons, none in the turrets")
+    assert(rest > bare_rest, "corbels, eaves and roofs")
+}
+
+/// How many merlon tops the tower has, with bartizans or not.
+fn scene_merlons(on: bool) -> usize {
+    let mut details: List<any Detail> = List::empty()
+    if on { details.push(bartizan()) }
+    details.push(Merlons { tag: string::from("merlon"), when: (c) => c.tag == "coping", width: 0.9, gap: 0.7, height: 0.9 })
+    let mut scene = Scene::new(two_materials())
+    scene.structures.push(Structure::new(string::from("tower"), square(3.0), tower_profile()))
+    scene.build(&details)
+    let part = scene.built.parts.get(1) else return 0
+    let mut tops = 0
+    for t in 0..part.triangles {
+        let (p, _, _, normal) = triangle(part, t)
+        if (p.y - 9.9).abs() < 0.001 && normal.y > 0.99 { tops += 1 }
+    }
+    tops
 }

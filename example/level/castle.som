@@ -261,7 +261,7 @@ impl Plan {
             let mut profile = wall.style.profile()
             for c in &cuts { if c > 0.0 { profile = profile.with_level(c) } }
             scene.structures.push(structure::Structure { name: string::from("wall"), outline: path, open: cuts, sill: sills, rise: rises, profile, peak: 0.0 })
-            for flight in &wall.stairs { scene.solids.push(structure::Solid { footprint: flight_footprint(&wall.outline, &wall.style, &flight), top: wall.style.walk }) }
+            for flight in &wall.stairs { scene.solids.push(structure::Solid { footprint: flight_footprint(&wall.outline, &wall.style, &flight), top: wall.style.walk, bottom: 0.0 }) }
         }
         for tower in &.towers {
             // Its gates, and a door from each walk that runs into it.

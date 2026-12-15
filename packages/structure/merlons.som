@@ -7,7 +7,7 @@
 /// between, `height` high, fitted (`fit_along`) to the runs of the edge between its sharp corners, one at each end as far in from the corner as the crest is wide; an edge with no
 /// sharp corner (a round tower's) all the way round with gaps as wide between. Each goes straight from where it starts round the edge to where it ends, of the tag `tag`, and is worn
 /// as `Built::block` wears what it puts in. Where the scene is damaged (`Scene::damage`, at the merlon's top) one is as likely to be broken as it is damaged: gone, or a stump of it, worn as
-/// stone is and more.
+/// stone is and more. None is where something of the scene already stands (`Scene::occupied`), a bartizan or a higher tower.
 pub struct Merlons {
     pub tag: string,
     pub when: fn(&Crest) -> bool,
@@ -30,6 +30,8 @@ impl Detail for Merlons {
             let dir = (b - a) / length
             let out = outward(a, b)
             let top = lift((a + b) * 0.5 - out * (depth * 0.5), crest.y + .height)
+            // None where something else already is: a turret on the corner, a tower the wall runs into.
+            if scene.occupied(vec2(top.x, top.z), crest.y + .height * 0.5) { continue }
             let damage = (scene.damage)(top).clamp(0.0, 1.0)
             let seed = scene.built.seed
             let (along3, out3) = (vec3(dir.x, 0.0, dir.y), vec3(out.x, 0.0, out.y))
