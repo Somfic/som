@@ -11,6 +11,8 @@ pub struct Spur {
 }
 
 impl Detail for Spur {
+    fn phase(&self) -> Phase { Phase::Claim }
+
     fn corner(&self, corner: &Corner, scene: &mut Scene) {
         if !corner.convex || !(.when)(corner) { return }
         let way = corner.out_coming + corner.out_leaving

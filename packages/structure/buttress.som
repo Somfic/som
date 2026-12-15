@@ -15,6 +15,8 @@ pub struct Buttress {
 }
 
 impl Detail for Buttress {
+    fn phase(&self) -> Phase { Phase::Claim }
+
     fn apply(&self, face: &Facet, scene: &mut Scene) {
         let all = spots(scene, face, &.pattern, vec2(.width * 0.5 + 0.1, 0.2), 0.0)
         let high = face.y1 - .top
@@ -63,6 +65,8 @@ pub struct CornerButtress {
 }
 
 impl Detail for CornerButtress {
+    fn phase(&self) -> Phase { Phase::Claim }
+
     fn corner(&self, corner: &Corner, scene: &mut Scene) {
         if !corner.convex || !(.when)(corner) { return }
         let hw = .width * 0.5

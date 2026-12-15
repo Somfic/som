@@ -70,6 +70,8 @@ pub struct Window {
 }
 
 impl Detail for Window {
+    fn phase(&self) -> Phase { Phase::Cut }
+
     fn apply(&self, face: &Facet, scene: &mut Scene) {
         let through = self.through && face.behind < 1000000.0
         let reach = if through { face.behind + CLEAR } else { 0.0 }

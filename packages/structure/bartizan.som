@@ -20,6 +20,8 @@ pub struct Bartizan {
 }
 
 impl Detail for Bartizan {
+    fn phase(&self) -> Phase { Phase::Claim }
+
     fn corner(&self, corner: &Corner, scene: &mut Scene) {
         if !corner.convex || !(.when)(corner) { return }
         let way = corner.out_coming + corner.out_leaving

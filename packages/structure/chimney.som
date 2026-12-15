@@ -27,6 +27,8 @@ pub struct Chimney {
 }
 
 impl Detail for Chimney {
+    fn phase(&self) -> Phase { Phase::Claim }
+
     fn crest(&self, crest: &Crest, scene: &mut Scene) {
         if !crest.closed || !(.when)(crest) { return }
         let seed = scene.built.seed

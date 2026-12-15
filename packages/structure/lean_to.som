@@ -28,6 +28,8 @@ impl LeanTo {
 }
 
 impl Detail for LeanTo {
+    fn phase(&self) -> Phase { Phase::Claim }
+
     fn apply(&self, face: &Facet, scene: &mut Scene) {
         let all = spots(scene, face, &.pattern, vec2(.length * 0.5, 0.2), 0.0)
         let out = vec3(face.out.x, 0.0, face.out.y)
