@@ -15,7 +15,8 @@ fn roofed_tower(centre: Vec2, radius: f32, sides: usize, top: f32, rise: f32, st
 /// The outer ward is a curtain wall round a courtyard that is not square (the middle of the wall is its line): a front towards the lanes with a gate in it and a gatehouse before it,
 /// square towers at the two front corners, two sides that go out at an angle, and behind them a half circle of wall, a curve (`structure::arc`) with a round tower where it starts and where it
 /// ends, a big one at the middle and a small one each side of that; a flight of stairs up to the walk on each of the straight sides, and timber hoarding along the walk, curve and all. The inner ward is behind it, a smaller one with a higher wall, of five sides, with a gate towards the outer one that has
-/// a gatehouse of its own, and in it a keep with a round turret at each corner. Where a wall runs into a tower there is a door from its walk into the tower (`Plan::walk_doors`).
+/// a gatehouse of its own, and in it a keep with a round turret at each corner. Where a wall runs into a tower there is a door from its walk into the tower (`Plan::walk_doors`). The south of the curve was breached
+/// long ago (`damage`): merlons broken, stones fallen at its foot, soot, and no hoarding left there.
 mod fn castle() -> Plan {
     let mut plan = Plan::new()
     // The outer ward, front first, going round.
@@ -79,14 +80,16 @@ mod fn castle() -> Plan {
     plan.details.push(tower_loops())
     plan.details.push(putlog_holes())
     plan.details.push(weathering())
+    plan.details.push(rubble())
     plan.wear = structure::Wear::stone()
     plan.shade = weathered
+    plan.damage = damage
     plan
 }
 
-/// Whether a face is of the dressed stone: what is cut to shape, as a roll, a string course, a coping, a corbel, a cap, a merlon, a quoin, a gate's stones or a frame.
+/// Whether a face is of the dressed stone: what is cut to shape, as a roll, a string course, a coping, a corbel, a cap, a merlon, a quoin, a gate's stones, a frame, or a block fallen from them.
 mod fn is_dressed(s: &structure::Surface) -> bool {
-    for tag in ["roll", "course", "coping", "cap", "corbel", "gallery", "merlon", "quoin", "gate", "frame"] {
+    for tag in ["roll", "course", "coping", "cap", "corbel", "gallery", "merlon", "quoin", "gate", "frame", "fallen"] {
         if s.tag == tag { return true }
     }
     false
@@ -168,7 +171,7 @@ mod fn putlog_holes() -> structure::Opening {
 }
 
 /// How a place on the castle's faces is weathered, as a colour the stone's is multiplied by: blotches of damp and soot, dirt splashed up from the ground, rain streaks running down
-/// under every arrow loop and putlog hole and the top of the face, and a green of damp near the ground.
+/// under every arrow loop and putlog hole and the top of the face, and a green of damp near the ground, and soot where it was breached (`damage`).
 mod fn weathered(s: &structure::Shade) -> Vec4 {
     let p = s.at
     // Blotches of damp and soot, large and small.
@@ -186,12 +189,31 @@ mod fn weathered(s: &structure::Shade) -> Vec4 {
     // Under the top of a face (the string course, the coping): streaks of runoff down from it.
     let runs = noise::value(vec3(p.x * 3.0 + p.z * 3.0, p.y * 0.2, 7.0))
     dark += 0.6 * (-s.below_top / 1.8).exp() * runs
+    // Soot where it was burnt, as it is damaged.
+    dark += 0.6 * damage(p)
     // Damp and moss near the ground, and a little where the wall is wet from above.
     // Patchy: only where the noise is high, and thinning with height.
     let patch = ((noise::value(p * 1.4 + vec3(5.0, 0.0, 9.0)) - 0.45) * 3.0).clamp(0.0, 1.0)
     let damp = (-s.height / 1.4).exp() * patch
     let light = (1.0 - dark).clamp(0.3, 1.0)
     vec4(light * (1.0 - 0.22 * damp), light, light * (1.0 - 0.42 * damp), 1.0)
+}
+
+/// Where the castle was breached in a siege long ago: the south of the curve at the back of the outer ward (round where the wall is at three quarters of a turn round the curve's middle, a
+/// little past it), most damaged high up and fading over twelve metres, in patches, and nothing elsewhere.
+mod fn damage(p: Vec3) -> f32 {
+    let turn: f32 = 4.1
+    let breach = vec2(-48.0 + 30.0 * turn.cos(), 30.0 * turn.sin())
+    let near = (1.0 - (vec2(p.x, p.z) - breach).length / 12.0).max(0.0)
+    if near <= 0.0 { return 0.0 }
+    let high = (0.35 + 0.65 * (p.y / 10.0)).clamp(0.0, 1.0)
+    let patches = 0.6 + 0.8 * noise::value(p * 0.5 + vec3(3.0, 0.0, 1.0))
+    (near * 1.6 * high * patches).clamp(0.0, 1.0)
+}
+
+/// Stones fallen at the foot of the walls' and towers' outsides where they are damaged: every 1.5 metres up to eight of them, 30 to 70 centimetres, lying as far as three metres out.
+mod fn rubble() -> structure::Rubble {
+    structure::Rubble { tag: string::from("fallen"), when: (s) => s.tag == "outside" && s.outer, spacing: 1.5, count: 8, size: vec2(0.3, 0.7), spread: 3.0 }
 }
 
 /// The weathering of the walls' and towers' faces, outside, inside and parapets, in cells 40 centimetres across.
@@ -368,7 +390,7 @@ mod fn tower_windows() -> structure::Window {
 mod fn hoarding() -> structure::Hoarding {
     structure::Hoarding {
         tag: string::from("timber"),
-        when: (s) => s.tag == "parapet" && s.outer && s.exposed && s.free_ahead && s.behind < 100.0 && s.height < 9.0 && s.normal.z.abs() > 0.7,
+        when: (s) => s.tag == "parapet" && s.outer && s.exposed && s.damage < 0.25 && s.free_ahead && s.behind < 100.0 && s.height < 9.0 && s.normal.z.abs() > 0.7,
         margin: 4.6,
         floor: 0.0,
         project: 1.3,

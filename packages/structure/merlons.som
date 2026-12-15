@@ -6,7 +6,8 @@
 /// Merlons on each crest that `when` says yes to (the top of a parapet): along its outer edge, as deep into it as it is wide, whole ones of about `width` with gaps of about `gap`
 /// between, `height` high, fitted (`fit_along`) to the runs of the edge between its sharp corners, one at each end as far in from the corner as the crest is wide; an edge with no
 /// sharp corner (a round tower's) all the way round with gaps as wide between. Each goes straight from where it starts round the edge to where it ends, of the tag `tag`, and is worn
-/// as `Built::block` wears what it puts in.
+/// as `Built::block` wears what it puts in. Where the scene is damaged (`Scene::damage`, at the merlon's top) one is as likely to be broken as it is damaged: gone, or a stump of it, worn as
+/// stone is and more.
 pub struct Merlons {
     pub tag: string,
     pub when: fn(&Crest) -> bool,
@@ -28,7 +29,19 @@ impl Detail for Merlons {
             if length < 0.01 { continue }
             let dir = (b - a) / length
             let out = outward(a, b)
-            scene.built.block(&.tag, lift(a - out * depth, crest.y), vec3(dir.x, 0.0, dir.y), vec3(out.x, 0.0, out.y), vec3(length, .height, depth))
+            let top = lift((a + b) * 0.5 - out * (depth * 0.5), crest.y + .height)
+            let damage = (scene.damage)(top).clamp(0.0, 1.0)
+            let seed = scene.built.seed
+            let (along3, out3) = (vec3(dir.x, 0.0, dir.y), vec3(out.x, 0.0, out.y))
+            if seeded(top, 71.0, seed) >= damage {
+                scene.built.block(&.tag, lift(a - out * depth, crest.y), along3, out3, vec3(length, .height, depth))
+                continue
+            }
+            // Broken: gone, or a stump of it, as high as is left.
+            let left = seeded(top, 72.0, seed)
+            if left < 0.4 { continue }
+            let kept = vec4(0.0, 0.0, 1.0, 0.0)
+            scene.built.rough_block(&.tag, lift(a - out * depth, crest.y), along3, out3, vec3(length, .height * (left - 0.3), depth), Wear::stone().scaled(1.0 + 2.0 * damage), kept)
         }
     }
 }

@@ -26,6 +26,8 @@ pub struct Gap {
     pub free_to: bool,
     /// Whether where it goes in at is outside every structure's outline (`Scene::enclosed`): it is a way in from outside the whole of what is built, not one between its courts.
     pub exposed: bool,
+    /// How damaged it is, half way up where it goes in (`Scene::damage`).
+    pub damage: f32,
 }
 
 impl Gap {
@@ -73,7 +75,7 @@ mod fn gaps_of(scene: &Scene, k: usize) -> List<Gap> {
             }
         }
         let (from, to) = (centre + out_of * outer, centre + out_of * inner)
-        out.push(Gap { structure: k, side: e, tag, from, to, dir: -out_of, across, width: (b - a).length, sill, height, spring: if rise > 0.0 { height - rise } else { height }, rise, depth: outer - inner, free_from: !scene.occupied(from + out_of * 0.6, middle), free_to: !scene.occupied(to - out_of * 0.6, middle), exposed: !scene.enclosed(from + out_of * 0.6) })
+        out.push(Gap { structure: k, side: e, tag, from, to, dir: -out_of, across, width: (b - a).length, sill, height, spring: if rise > 0.0 { height - rise } else { height }, rise, depth: outer - inner, free_from: !scene.occupied(from + out_of * 0.6, middle), free_to: !scene.occupied(to - out_of * 0.6, middle), exposed: !scene.enclosed(from + out_of * 0.6), damage: (scene.damage)(lift(from, middle)) })
     }
     out
 }
