@@ -16,7 +16,7 @@ fn roofed_tower(centre: Vec2, radius: f32, sides: usize, top: f32, rise: f32, st
 /// square towers at the two front corners, two sides that go out at an angle, and behind them a half circle of wall, a curve (`structure::arc`) with a round tower where it starts and where it
 /// ends, a big one at the middle and a small one each side of that; a flight of stairs up to the walk on each of the straight sides, and timber hoarding along the walk, curve and all. The inner ward is behind it, a smaller one with a higher wall, of five sides, with a gate towards the outer one that has
 /// a gatehouse of its own, and in it a keep with a round turret at each corner. Where a wall runs into a tower there is a door from its walk into the tower (`Plan::walk_doors`). The square towers' outer corners have
-/// bartizans. The south of the curve was breached
+/// bartizans. Garderobes hang off the outer curtain. The south of the curve was breached
 /// long ago (`damage`): merlons broken, stones fallen at its foot, soot, and no hoarding left there.
 mod fn castle() -> Plan {
     let mut plan = Plan::new()
@@ -70,6 +70,7 @@ mod fn castle() -> Plan {
     plan.details.push(portcullis())
     plan.details.push(walk_door_ways())
     plan.details.push(walk_door())
+    plan.details.push(garderobes())
     plan.details.push(wall_loops())
     plan.details.push(gate_loops())
     plan.details.push(machicolations(7.2))
@@ -138,6 +139,22 @@ mod fn wall_loops() -> structure::Opening {
         vary: 0.05,
         skew: 0.0,
         bevel: 0.02,
+    }
+}
+
+/// Garderobes on the outer curtain, where it looks out of the castle and is not breached: about every 14 metres, some left out, a box of stone a metre and a quarter wide coming 80
+/// centimetres out of the face from 4.4 metres up, on two corbels, its hole over the ditch and the stain down the wall under it. Before the loops, which are not where it is.
+mod fn garderobes() -> structure::Garderobe {
+    structure::Garderobe {
+        tag: string::from("outside"),
+        corbel_tag: string::from("corbel"),
+        hole_tag: string::from("slot"),
+        when: (s) => s.tag == "outside" && s.exposed && s.behind < 100.0 && s.free_ahead && s.damage < 0.3 && s.to_gap > 8.0,
+        pattern: structure::Pattern { spacing: 14.0, margin: 5.0, first: 4.4, step: 1.0, rows: 1, stagger: false, jitter: 0.0, drift: 2.0, skip: 0.35 },
+        width: 1.25,
+        project: 0.8,
+        height: 2.0,
+        corbels: 2,
     }
 }
 
