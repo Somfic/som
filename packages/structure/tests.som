@@ -1391,7 +1391,7 @@ fn streaked(shade: &Shade) -> Vec4 = if shade.drip < 3.0 { vec4(0.4, 0.4, 0.4, 1
 fn a_garderobe_is_carried_out_of_the_face_open_under_and_the_face_under_it_stained() {
     let mut details: List<any Detail> = List::empty()
     details.push(Garderobe { tag: string::from("outside"), corbel_tag: string::from("corbel"), hole_tag: string::from("hole"), when: (s) => s.tag == "outside" && s.exposed, pattern: Pattern { spacing: 0.0, margin: 1.0, first: 3.0, step: 1.0, rows: 1, stagger: false, jitter: 0.0, drift: 0.0, skip: 0.0 }, width: 1.2, project: 0.8, height: 2.0, corbels: 2 })
-    details.push(Weathering { when: (f) => f.tag == "outside", tops: no_tops, resolution: 0.5, shade: streaked })
+    details.push(Weathering { when: (f) => f.tag == "outside", resolution: 0.5, shade: streaked })
     let mut scene = Scene::new(two_materials())
     scene.structures.push(Structure::new(string::from("box"), square(5.0), box_profile()))
     scene.build(&details)
@@ -1644,38 +1644,6 @@ fn dormers_stand_out_of_a_roof_with_a_peak_and_not_out_of_a_flat_one() {
     let bare = Scene::new(two_materials())
     assert(built_with(0.0) < built_with(6.0), "fronts, windows, cheeks and roofs on a roof with a peak")
     assert(triangles_in(&bare, 1) == 0, "nothing before")
-}
-
-/// Darker the nearer the middle of a top, and as it is elsewhere.
-fn worn_middle(shade: &Shade) -> Vec4 {
-    let worn = 1.0 - 0.5 * (-(shade.from_middle / 0.3) * (shade.from_middle / 0.3)).exp()
-    vec4(worn, worn, worn, 1.0)
-}
-
-@test
-fn a_painted_top_is_shaded_in_cells_by_how_far_from_its_middle_they_are() {
-    let mut details: List<any Detail> = List::empty()
-    details.push(Weathering { when: (f) => false, tops: (c) => c.tag == "top", resolution: 0.25, shade: worn_middle })
-    let mut scene = Scene::new(two_materials())
-    scene.structures.push(Structure::new(string::from("box"), square(5.0), box_profile()))
-    scene.build(&details)
-    assert(scene.paints.len == 1, "its top")
-    // The top is two metres across, from 1 out to 1 in: darkest at the middle, as it was at its edges.
-    let part = scene.built.parts.get(1) else return
-    let mut darkest: f32 = 1.0
-    let mut edges = true
-    for i in 0..part.positions.len {
-        let p = part.positions[i]
-        let c = nth(&part.colours, i, vec4(1.0, 1.0, 1.0, 1.0))
-        if (p.y - 6.0).abs() < 0.001 {
-            darkest = darkest.min(c.x)
-            let out_of = p.x.abs().max(p.z.abs())
-            if (out_of - 6.0).abs() < 0.01 && c.x < 0.99 { edges = false }
-        }
-    }
-    assert(darkest < 0.55, "worn along its middle")
-    assert(edges, "and not at its outer edge")
-    assert(wound_in(&scene, 1), "wound as it faces")
 }
 
 @test
