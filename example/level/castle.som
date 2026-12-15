@@ -235,6 +235,9 @@ pub struct Plan {
     pub wear: structure::Wear,
     /// How the blocks and frames are shaded, by where each corner is (`structure::Built::shade`): what weathers the walls.
     pub shade: fn(&structure::Shade) -> Vec4,
+    /// Which of the castles the plan could be it is (`structure::Built::seed`): what is worn, laid by hand and left out at random is drawn from it, so another seed builds the same plan of
+    /// other stones, its holes and its blocks otherwise. 0 is the first.
+    pub seed: f32,
 }
 
 /// `points` as a list of its own.
@@ -245,7 +248,7 @@ fn copy(points: &List<Vec2>) -> List<Vec2> {
 }
 
 impl Plan {
-    pub fn new() -> Plan = Plan { walls: List::empty(), towers: List::empty(), details: List::empty(), wear: structure::Wear::square(), shade: structure::plain };
+    pub fn new() -> Plan = Plan { walls: List::empty(), towers: List::empty(), details: List::empty(), wear: structure::Wear::square(), shade: structure::plain, seed: 0.0 };
 
     /// What it is built into, of the materials of `palette`: a part for each (`structure::Built`). The walls and then the towers are the scene's structures, in the order they
     /// were put in; the details are made on their faces before they are swept.
@@ -253,6 +256,7 @@ impl Plan {
         let mut scene = structure::Scene::new(palette)
         scene.built.wear = .wear
         scene.built.shade = .shade
+        scene.built.reseed(.seed)
         for wall in &.walls {
             let (path, cuts, rises) = gated(&wall.outline, &wall.gates)
             let mut profile = wall.style.profile()

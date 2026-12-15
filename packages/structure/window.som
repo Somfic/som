@@ -80,12 +80,12 @@ impl Detail for Window {
         for spot in &all {
             if !(.when)(spot) { continue }
             let at = vec3(spot.structure as f32 * 3.7 + spot.side as f32, spot.row as f32 + 0.5, spot.column as f32 + 0.5)
-            let half = .width * 0.5 * (1.0 + (scatter(at, 21.0) - 0.5) * 2.0 * .vary)
-            let height = .height * (1.0 + (scatter(at, 22.0) - 0.5) * 2.0 * .vary)
+            let half = .width * 0.5 * (1.0 + (seeded(at, 21.0, scene.built.seed) - 0.5) * 2.0 * .vary)
+            let height = .height * (1.0 + (seeded(at, 22.0, scene.built.seed) - 0.5) * 2.0 * .vary)
             let arch = .rise.max(half)
             let spring = (height - arch).max(0.15)
             let height = spring + arch
-            let far = if through { face.behind } else { .depth * (0.67 + 0.66 * scatter(at, 26.0)) }
+            let far = if through { face.behind } else { .depth * (0.67 + 0.66 * seeded(at, 26.0, scene.built.seed)) }
             let x_far = face.x - face.sign * far
             let end = half * .splay
             // Its end has an arch of its own, as wide as the end is and as high as the mouth's is, or higher.

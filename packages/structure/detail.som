@@ -101,15 +101,15 @@ pub fn spots(scene: &Scene, face: &Facet, pattern: &Pattern, half: Vec2, reach: 
         let staggered = pattern.stagger && row % 2 == 1
         let count = if staggered { columns - 1 } else { columns }
         let place = vec3(face.structure as f32 * 3.7 + face.run as f32, row as f32 + 0.5, 0.5)
-        let drift = (scatter(place, 91.0) - 0.5) * 2.0 * pattern.drift
+        let drift = (seeded(place, 91.0, scene.built.seed) - 0.5) * 2.0 * pattern.drift
         for column in 0..count {
             let each = vec3(place.x, place.y, column as f32 + 0.5)
-            if scatter(each, 13.0) < pattern.skip { continue }
-            let r = (from + (column as f32 + if staggered { 1.0 } else { 0.5 }) * cell + drift + (scatter(each, 11.0) - 0.5) * 2.0 * pattern.jitter).clamp(from, to)
+            if seeded(each, 13.0, scene.built.seed) < pattern.skip { continue }
+            let r = (from + (column as f32 + if staggered { 1.0 } else { 0.5 }) * cell + drift + (seeded(each, 11.0, scene.built.seed) - 0.5) * 2.0 * pattern.jitter).clamp(from, to)
             let local = r - face.before
             if local < 0.0 || local >= face.length { continue }
             let s = face.from + local.clamp(room, face.length - room)
-            let y = (row_y + (scatter(each, 12.0) - 0.5) * 2.0 * pattern.jitter).clamp(face.y0 + half.y, face.y1 - half.y)
+            let y = (row_y + (seeded(each, 12.0, scene.built.seed) - 0.5) * 2.0 * pattern.jitter).clamp(face.y0 + half.y, face.y1 - half.y)
             out.push(spot_at(scene, face, half, reach, s, y, row, column))
         }
     }
