@@ -30,15 +30,8 @@ impl Detail for Corbels {
             let y = spot.height
             let (hw, hh) = (.width * 0.5, .height * 0.5)
             let at = (x: f32, up_y: f32, z: f32) => face.at(s + x, up_y, face.x) + out * z
-            // Its eight corners: the front's (out at the top) low left, low right, high right, high left, and the back's, set a little into the face.
-            let mut corners: List<Vec3> = List::with_capacity(8)
-            for z in [.project, -FRAME_SET] {
-                corners.push(at(-hw, y - hh, z))
-                corners.push(at(hw, y - hh, z))
-                corners.push(at(hw, y + hh, z))
-                corners.push(at(-hw, y + hh, z))
-            }
-            let mut brush = Brush::block(&corners, along, out)
+            // Out at the top, its back set a little into the face.
+            let mut brush = Brush::cuboid(face.at(s, 0.0, face.x), along, out, vec2(-hw, hw), vec2(y - hh, y + hh), vec2(-FRAME_SET, .project))
             // Sloped under: the lower front edge taken off, along the front face (up) and along the bottom (back to the face).
             brush.bevel(at(-hw, y - hh, .project), at(hw, y - hh, .project), up, -out, .bevel)
             scene.built.brush(&.tag, at(0.0, y, 0.0), &brush)
