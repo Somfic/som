@@ -49,7 +49,7 @@ mod fn flight_footprint(path: &List<Vec2>, style: &WallStyle, flight: &Stairs) -
 /// A flight of stairs up the inside of a wall along `path` (its line, the positive way round) to the walk: one solid of stone against the inner face, its treads, its risers,
 /// its end at the top, and its open side a column under each tread, in one plane. Every face's pictures are laid on by where it is in the world, so the stone goes on across
 /// the steps as it would in a flight cut from courses. Each tread is worn: shaded in strips across it by `shade`, told how far from the middle of the flight
-/// each is (`structure::Shade::from_middle`), and its front edge worn back into a slope.
+/// each is (`structure::Shade::from_middle`), and its front edge worn back into a slope. Each corner of a tread tells a look how far from the middle of the flight it is (`structure::Shade::from_middle`), for it to wear it there.
 mod fn stairs(built: &mut structure::Built, path: &List<Vec2>, style: &WallStyle, flight: &Stairs, shade: fn(&structure::Shade) -> Vec4) {
     let (start, dir2, out2, total) = flight_frame(path, style, flight)
     let up = vec3(0.0, 1.0, 0.0)
@@ -64,7 +64,8 @@ mod fn stairs(built: &mut structure::Built, path: &List<Vec2>, style: &WallStyle
     let at = (x: f32, y: f32, z: f32) => origin + dir * x + across * z + up * y
     let face = (built: &mut structure::Built, p: [Vec3; 4], normal: Vec3) => built.quad(&"stairs", p[0], p[1], p[2], p[3], structure::picture(p[0], normal), structure::picture(p[1], normal), structure::picture(p[2], normal), structure::picture(p[3], normal), normal)
     let strips = 6
-    let tint = (p: Vec3, z: f32) => shade(&structure::Shade { tag: string::from("stairs"), at: p, normal: up, height: p.y, drip: 1000000000.0, across: 0.0, below_top: 0.0, above_bottom: 0.0, from_middle: z - width * 0.5 })
+    let told = (z: f32) => vec4(structure::FAR, structure::FAR, structure::FAR, z - width * 0.5)
+    let tint = (p: Vec3, z: f32) => shade(&structure::Shade::told(p, up, told(z)))
     let nose_facing = up * (NOSING * 1.6) - dir * NOSING
     for k in 0..count {
         let x0 = k as f32 * TREAD
@@ -75,9 +76,9 @@ mod fn stairs(built: &mut structure::Built, path: &List<Vec2>, style: &WallStyle
         for j in 0..strips {
             let (z0, z1) = (width * j as f32 / strips as f32, width * (j + 1) as f32 / strips as f32)
             let (a, b, c, d) = (at(front, y, z0), at(x1, y, z0), at(x1, y, z1), at(front, y, z1))
-            built.quad_coloured(&"stairs", a, b, c, d, structure::picture(a, up), structure::picture(b, up), structure::picture(c, up), structure::picture(d, up), up, [tint(a, z0), tint(b, z0), tint(c, z1), tint(d, z1)])
+            built.quad_coloured_told(&"stairs", a, b, c, d, structure::picture(a, up), structure::picture(b, up), structure::picture(c, up), structure::picture(d, up), up, [tint(a, z0), tint(b, z0), tint(c, z1), tint(d, z1)], [told(z0), told(z0), told(z1), told(z1)])
             let (e, f, g, h) = (at(x0, y - NOSING, z0), at(front, y, z0), at(front, y, z1), at(x0, y - NOSING, z1))
-            built.quad_coloured(&"stairs", e, f, g, h, structure::picture(e, up), structure::picture(f, up), structure::picture(g, up), structure::picture(h, up), nose_facing, [tint(e, z0), tint(f, z0), tint(g, z1), tint(h, z1)])
+            built.quad_coloured_told(&"stairs", e, f, g, h, structure::picture(e, up), structure::picture(f, up), structure::picture(g, up), structure::picture(h, up), nose_facing, [tint(e, z0), tint(f, z0), tint(g, z1), tint(h, z1)], [told(z0), told(z0), told(z1), told(z1)])
         }
         face(built, [at(x0, y - riser, 0.0), at(x0, y - NOSING, 0.0), at(x0, y - NOSING, width), at(x0, y - riser, width)], -dir)
     }
