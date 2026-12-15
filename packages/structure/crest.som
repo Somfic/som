@@ -74,7 +74,7 @@ mod fn crests_of(scene: &Scene, k: usize) -> List<Crest> {
     let s = scene.structures.get(k) else return out
     let points = &s.profile.points
     let tags = &s.profile.tags
-    let centre = middle_of(&s.outline)
+    let centre = middle_of(&turning(&s.outline))
     for m in 1..points.len {
         let p = points[m - 1]
         let q = points[m]

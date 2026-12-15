@@ -1719,3 +1719,35 @@ fn what_takes_up_space_is_made_before_the_holes_whatever_order_they_are_listed_i
     assert(cuts_listing(true) == cuts_listing(false), "the same either way")
     assert(cuts_listing(true) == 2 * 2, "slits through the two walls with nothing behind them")
 }
+
+@test
+fn a_roof_rises_from_a_towers_ring_to_a_peak_over_its_middle_and_a_flat_one_fills_it() {
+    let slopes = (peak: f32) => {
+        let mut details: List<any Detail> = List::empty()
+        details.push(Roof { tag: string::from("roof"), ridge_tag: string::from("outside"), when: (c) => true })
+        details.push(FlatRoof { tag: string::from("roof"), when: (c) => true })
+        let mut scene = Scene::new(two_materials())
+        // A door in its side puts two more points in its outline, on a straight line.
+        let mut tower = tower_with_a_door()
+        tower.peak = peak
+        scene.structures.push(tower)
+        scene.build(&details)
+        assert(wound_in(&scene, 1), "wound as they face")
+        let part = scene.built.parts.get(1) else return (0, 0.0)
+        let (mut sloped, mut flat) = (0, false)
+        let mut highest = vec3(0.0, 0.0, 0.0)
+        for t in 0..part.triangles {
+            let (a, b, c, normal) = triangle(part, t)
+            if normal.y > 0.3 && normal.y < 0.99 && a.y.min(b.y).min(c.y) > 7.99 { sloped += 1 }
+            if normal.y > 0.99 && (a.y - 8.0).abs() < 0.001 && (b.y - 8.0).abs() < 0.001 { flat = true }
+            for p in [a, b, c] { if p.y > highest.y { highest = p } }
+        }
+        if peak <= 0.0 { assert(flat, "a flat roof at the top inside the parapet") }
+        (sloped, highest.x.abs() + highest.z.abs())
+    }
+    let (sloped, off_middle) = slopes(4.0)
+    assert(sloped == 4, "a slope to each of its four sides, none for the door's points")
+    assert(off_middle < 0.001, "its peak over the middle")
+    let (on_flat, _) = slopes(0.0)
+    assert(on_flat == 0, "and no slopes over a flat one")
+}

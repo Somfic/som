@@ -65,6 +65,8 @@ mod fn castle() -> Plan {
     plan.towers.push(Tower::square(vec2(kx, 0.0), kz, 24.0, style))
     for (dx, dz) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] { plan.towers.push(roofed_tower(vec2(kx + dx * kz, dz * kz), 1.9, 12, 25.5, 4.5, style)) }
     plan.details.push(chimneys())
+    plan.details.push(roofs())
+    plan.details.push(flat_roofs())
     plan.details.push(merlons())
     plan.details.push(shutters())
     plan.details.push(swallowtails())
@@ -138,6 +140,10 @@ mod fn castle_palette(folder: string, weathering: u32) -> structure::Palette {
 mod fn chimneys() -> structure::Chimney {
     structure::Chimney { tag: string::from("outside"), cap_tag: string::from("cap"), when: (c) => c.closed && c.peak == 0.0 && c.y > 20.0, count: 2, reach: 0.55, size: vec2(1.0, 0.8), above: 3.2 }
 }
+
+/// The towers' roofs: slate rising to a peak over those that have one (`Tower::roofed`), the flat tops of the rest walked on inside their parapets.
+mod fn roofs() -> structure::Roof = structure::Roof { when: (c) => c.name == "tower" };
+mod fn flat_roofs() -> structure::FlatRoof = structure::FlatRoof { when: (c) => c.name == "tower" };
 
 /// Finials on the peaks of the round towers' roofs that have no flag: an iron ball and a spike, a metre and a half over the peak.
 mod fn finials() -> structure::Finial = structure::Finial { tag: string::from("iron"), when: (c) => c.peak <= 9.0 && c.y < 20.0, height: 1.5, ball: 0.12, vane: 0.0, wind: vec2(1.0, 0.3) };
