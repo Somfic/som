@@ -78,7 +78,7 @@ impl Detail for LeanTo {
             }
             built.brush(&.roof_tag, at(0.0, .ridge, depth * 0.5), &Brush::solid(&slab, along, out))
             if .chimney > 0.0 {
-                let x = (hl - 1.0).max(0.0) * if seeded(at(0.0, 0.0, 0.0), LEAN_TO_CHIMNEY, built.seed) < 0.5 { -1.0 } else { 1.0 }
+                let x = (hl - 1.0).max(0.0) * if seeded(at(0.0, 0.0, 0.0), Salt::LeanToChimney, built.seed) < 0.5 { -1.0 } else { 1.0 }
                 stack(built, &.tag, &.tag, at(x, self.roof_at(0.45) - 0.3, 0.45), .ridge + .chimney, vec2(0.8, 0.7), along, out)
             }
             // What it takes up.

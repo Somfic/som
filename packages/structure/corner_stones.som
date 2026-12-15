@@ -32,8 +32,8 @@ impl Detail for CornerStones {
             let size_y = course - .joint
             // Each stone its own length, long along the face it is long on, and its own width on the other, where it ends.
             let place = vec3(here.x * 1.3 + k as f32, y, here.y * 1.7)
-            let long = .long.x + (.long.y - .long.x) * seeded(place, CORNER_LONG, built.seed)
-            let set = .set.x + (.set.y - .set.x) * seeded(place, CORNER_SET, built.seed)
+            let long = .long.x + (.long.y - .long.x) * seeded(place, Salt::CornerLong, built.seed)
+            let set = .set.x + (.set.y - .set.x) * seeded(place, Salt::CornerSet, built.seed)
             let (bed_y, bed_high) = (y - .joint * 0.5, size_y + .joint)
             let (along, out, towards) = if k % 2 == 0 { (leaving, out_leaving, -leaving) } else { (-coming, out_coming, coming) }
             let origin = vec3(here.x, 0.0, here.y) + towards * .proud - out * set
