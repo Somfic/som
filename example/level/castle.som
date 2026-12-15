@@ -236,6 +236,8 @@ pub struct Plan {
     pub walk_doors: bool,
     /// How damaged each place of it is, from 0 as it was built to 1 ruined (`structure::Scene::damage`): what its details are told, and act on. `structure::intact` for none.
     pub damage: fn(Vec3) -> f32,
+    /// How the treads of the stairs are shaded where they are worn (`stairs`), told how far from the middle of the flight a place is: `structure::plain` for not.
+    pub trodden: fn(&structure::Shade) -> Vec4,
 }
 
 /// `points` as a list of its own.
@@ -246,7 +248,7 @@ fn copy(points: &List<Vec2>) -> List<Vec2> {
 }
 
 impl Plan {
-    pub fn new() -> Plan = Plan { walls: List::empty(), towers: List::empty(), details: List::empty(), wear: structure::Wear::square(), shade: structure::plain, seed: 0.0, walk_doors: true, damage: structure::intact };
+    pub fn new() -> Plan = Plan { walls: List::empty(), towers: List::empty(), details: List::empty(), wear: structure::Wear::square(), shade: structure::plain, seed: 0.0, walk_doors: true, damage: structure::intact, trodden: structure::plain };
 
     /// What it is built into, of the materials of `palette`: a part for each (`structure::Built`). The walls and then the towers are the scene's structures, in the order they
     /// were put in; the details are made on their faces before they are swept.
@@ -275,7 +277,7 @@ impl Plan {
             scene.structures.push(structure::Structure { name: string::from("tower"), outline: path, open: cuts, sill: sills, rise: rises, profile, peak: tower.roof.rise })
         }
         scene.build(&.details)
-        for i in 0..self.walls.len { build_wall(&mut scene, &self.walls[i], i) }
+        for i in 0..self.walls.len { build_wall(&mut scene, &self.walls[i], i, .trodden) }
         for i in 0..self.towers.len { build_tower(&mut scene, &self.towers[i], self.walls.len + i) }
         scene.built
     }
@@ -303,7 +305,7 @@ mod fn ring_point(rings: &List<List<Vec2>>, j: usize, e: usize) -> Vec2 = struct
 
 /// What a wall has that a profile swept doesn't: each gate's sides, ceiling and floor and the stones round it, the stairs, and the courtyard's cobbles.
 /// `k`th of the scene's structures, swept (`scene.rings`).
-fn build_wall(scene: &mut structure::Scene, wall: &Wall, k: usize) {
+fn build_wall(scene: &mut structure::Scene, wall: &Wall, k: usize, trodden: fn(&structure::Shade) -> Vec4) {
     let style = wall.style
     let mut path: List<Vec2> = List::empty()
     let mut cuts: List<f32> = List::empty()
@@ -332,7 +334,7 @@ fn build_wall(scene: &mut structure::Scene, wall: &Wall, k: usize) {
         built.quad(&"ground", lift(a, PAVING), lift(b, PAVING), lift(c, PAVING), lift(d, PAVING), a, b, c, d, up)
     }
     // The stairs, and the courtyard's cobbles inside the wall's inner face.
-    for flight in &wall.stairs { stairs(built, &wall.outline, &style, &flight) }
+    for flight in &wall.stairs { stairs(built, &wall.outline, &style, &flight, trodden) }
     fill(built, &"ground", &offset(&wall.outline, -style.thickness * 0.5), PAVING)
 }
 
