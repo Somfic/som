@@ -107,7 +107,7 @@ mod fn is_dressed(s: &structure::Surface) -> bool {
 /// Whether a face is of the pale limestone: the tops of the walls and towers, where the parapets are and the walk and the roofs.
 mod fn is_limestone(s: &structure::Surface) -> bool = s.tag == "parapet" || s.tag == "walk" || s.tag == "roof";
 
-/// What the castle is made of, from the pictures in `folder`: timber and iron for the gate, cloth for the flags and slate for the roofs, lime mortar for the beds under the corner stones and what is between stones, dressed stone for what is cut to shape, cobbles for the ground, rubble for the faces on the inside of the walls, a
+/// What the castle is made of, from the pictures in `folder`: timber and iron for the gate, cloth for the flags and slate for the roofs, lime mortar for the beds under the corner stones and what is between stones, dressed stone for what is cut to shape, cobbles for the ground, rubble for the faces on the inside of the walls and what blocked-up loops were filled with, a
 /// dark plinth for the batters at their feet, pale limestone for the parapets, walks and roofs, and the coursed grey stone of the walls for the rest. The first whose predicate
 /// says yes is a face's.
 mod fn castle_palette(folder: string) -> structure::Palette {
@@ -119,7 +119,7 @@ mod fn castle_palette(folder: string) -> structure::Palette {
     palette.add(string::from("castle_mortar"), structure::Pictures::files("{folder}/mortar", 1.0, 0.01, 0.0), (s) => s.tag == "mortar")
     palette.add(string::from("castle_dressed"), structure::Pictures::files("{folder}/ashlar", 1.6, 0.006, 0.0), is_dressed)
     palette.add(string::from("castle_ground"), structure::Pictures::files("{folder}/cobbles", 2.4, 0.05, 0.35), (s) => s.tag == "ground")
-    palette.add(string::from("castle_rubble"), structure::Pictures::files("{folder}/rubble", 2.4, 0.07, 0.45), (s) => s.tag == "inside")
+    palette.add(string::from("castle_rubble"), structure::Pictures::files("{folder}/rubble", 2.4, 0.07, 0.45), (s) => s.tag == "inside" || s.tag == "infill")
     palette.add(string::from("castle_plinth"), structure::Pictures::files("{folder}/plinth", 3.2, 0.06, 0.5), (s) => s.tag == "foot" || s.tag == "slot")
     palette.add(string::from("castle_limestone"), structure::Pictures::files("{folder}/limestone", 3.2, 0.06, 0.3), is_limestone)
     palette.add(string::from("castle_stone"), structure::Pictures::files("{folder}/stone", 3.2, 0.06, 0.42), (s) => true)
@@ -161,7 +161,7 @@ mod fn flags() -> structure::Flag {
 mod fn merlons() -> structure::Merlons = structure::Merlons { tag: string::from("merlon"), when: (c) => c.tag == "coping", width: 0.9, gap: 0.7, height: 0.9 };
 
 /// Arrow loops through the curtain wall's face, 4.5 metres apart, where nothing is in front of them (a tower) nor behind (the stairs): a slit a hand wide splayed to a metre
-/// on the inside, in a frame of dressed stone.
+/// on the inside, in a frame of dressed stone. One in seven or so was blocked up long ago, with rubble.
 mod fn wall_loops() -> structure::Opening {
     structure::Opening {
         tag: string::from("opening"),
@@ -177,6 +177,8 @@ mod fn wall_loops() -> structure::Opening {
         vary: 0.05,
         skew: 0.0,
         bevel: 0.02,
+        blocked: 0.15,
+        infill_tag: string::from("infill"),
     }
 }
 
@@ -259,6 +261,8 @@ mod fn putlog_holes() -> structure::Opening {
         vary: 0.4,
         skew: 0.025,
         bevel: 0.03,
+        blocked: 0.0,
+        infill_tag: string::from("infill"),
     }
 }
 
@@ -379,7 +383,8 @@ mod fn machicolations(first: f32) -> structure::Corbels {
     }
 }
 
-/// Arrow loops in the towers, which are solid: a recess 80 centimetres deep, two rows of them, on every other side of a round one.
+/// Arrow loops in the towers, which are solid: a recess 80 centimetres deep, two rows of them, on every other side of a round one. One in five was
+/// blocked up long ago.
 mod fn tower_loops() -> structure::Opening {
     structure::Opening {
         tag: string::from("opening"),
@@ -395,6 +400,8 @@ mod fn tower_loops() -> structure::Opening {
         vary: 0.05,
         skew: 0.0,
         bevel: 0.02,
+        blocked: 0.2,
+        infill_tag: string::from("infill"),
     }
 }
 

@@ -4,6 +4,8 @@
 mod @const FRAME_SET: f32 = 0.02;
 mod @const FRAME_PROUD: f32 = 0.06;
 mod @const FRAME_GAP: f32 = 0.01;
+/// How far back in its mouth the stone a blocked opening was filled with is.
+mod @const BLOCK_SET: f32 = 0.04;
 
 /// A frame of one piece (`Part::frame_ring`) of the tag `tag`, `w` wide, round a mouth of `half` (half its width, half its height) at `s` along and `y` up in the plane `x` across from the side's line, in a
 /// face that looks the way `out` is.
@@ -51,6 +53,9 @@ pub struct Opening {
     pub vary: f32,
     pub skew: f32,
     pub bevel: f32,
+    /// The chance (from 0 to 1) that one was blocked up long ago: its mouth filled with stone of the tag `infill_tag`, a few centimetres back, in its frame, and nothing through.
+    pub blocked: f32,
+    pub infill_tag: string,
 }
 
 impl Detail for Opening {
@@ -80,6 +85,18 @@ impl Detail for Opening {
             let (from_far, to_far) = scene.span(face.structure, face.side, x_far)
             if through && (s_end - e.x - .frame - FRAME_GAP < from_far + 0.02 || s_end + e.x + .frame + FRAME_GAP > to_far - 0.02) { continue }
             let rim = m + vec2(bevel, bevel)
+            // Blocked up long ago: the mouth filled but for a few centimetres, with stone of its own, in its frame; nothing goes through.
+            if seeded(at, 27.0, scene.built.seed) < .blocked {
+                scene.cuts.push(Cut { structure: face.structure, side: face.side, x: face.x, s, y, half: rim })
+                let x_fill = face.x - face.sign * BLOCK_SET
+                let built = &mut scene.built
+                tube(built, &.tag, face, s, y, face.x, rim, s, y, x_fill, rim)
+                let (fl, fr) = (face.at(s - rim.x, y - rim.y, x_fill), face.at(s + rim.x, y - rim.y, x_fill))
+                let (ftl, ftr) = (face.at(s - rim.x, y + rim.y, x_fill), face.at(s + rim.x, y + rim.y, x_fill))
+                built.quad(&.infill_tag, fl, fr, ftr, ftl, picture(fl, out), picture(fr, out), picture(ftr, out), picture(ftl, out), out)
+                if .frame > 0.0 { frame(built, &.frame_tag, face, s, y, face.x, face.out, rim, .frame, .wear) }
+                continue
+            }
             scene.cuts.push(Cut { structure: face.structure, side: face.side, x: face.x, s, y, half: rim })
             if through { scene.cuts.push(Cut { structure: face.structure, side: face.side, x: x_far, s: s_end, y: y_end, half: e }) }
             let built = &mut scene.built

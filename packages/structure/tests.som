@@ -169,6 +169,8 @@ fn slit() -> Opening {
         vary: 0.0,
         skew: 0.0,
         bevel: 0.0,
+        blocked: 0.0,
+        infill_tag: string::from("infill"),
     }
 }
 
@@ -1513,4 +1515,18 @@ fn a_buttress_steps_back_up_a_face_and_stands_where_the_ground_is_free() {
         }
     }
     assert(foot > 6.1 && head < foot - 0.4 && head > 5.0, "stepping back as it goes up")
+}
+
+@test
+fn a_blocked_up_opening_is_filled_in_its_frame_and_goes_through_nothing() {
+    let mut details: List<any Detail> = List::empty()
+    let mut blocked = slit()
+    blocked.blocked = 1.0
+    details.push(blocked)
+    let mut scene = Scene::new(two_materials())
+    scene.structures.push(Structure::new(string::from("box"), square(5.0), box_profile()))
+    scene.build(&details)
+    assert(scene.cuts.len == 4, "a mouth in each side's outside, and none in its inside")
+    for c in &scene.cuts { assert((c.x - 1.0).abs() < 0.0001, "only in the outside") }
+    assert(wound_in(&scene, 0) && wound_in(&scene, 1), "wound as they face")
 }
