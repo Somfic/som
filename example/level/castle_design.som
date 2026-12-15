@@ -66,6 +66,7 @@ mod fn castle() -> Plan {
     for (dx, dz) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] { plan.towers.push(roofed_tower(vec2(kx + dx * kz, dz * kz), 1.9, 12, 25.5, 4.5, style)) }
     plan.details.push(chimneys())
     plan.details.push(merlons())
+    plan.details.push(shutters())
     plan.details.push(swallowtails())
     plan.details.push(slit_merlons())
     plan.details.push(dormers())
@@ -168,18 +169,21 @@ mod fn flags() -> structure::Flag {
 }
 
 /// Merlons on the tops of the parapets, the walls' and the towers': 90 centimetres wide and high, with gaps of 70 between, fitted to each run between corners. A third of
-/// their embrasures or so have a timber shutter, shut or propped open.
-mod fn merlons() -> structure::Merlons = structure::Merlons { tag: string::from("merlon"), when: (c) => c.tag == "coping" && !swallowtailed(c) && !slitted(c), width: 0.9, gap: 0.7, height: 0.9, notch: 0.0, slit: vec2(0.0, 0.0), shutters: 0.35, shutter_tag: string::from("timber") };
+/// their embrasures or so have a timber shutter (`shutters`).
+mod fn merlons() -> structure::Merlons = structure::Merlons { tag: string::from("merlon"), when: (c) => c.tag == "coping" && !swallowtailed(c) && !slitted(c), width: 0.9, gap: 0.7, height: 0.9, notch: 0.0, slit: vec2(0.0, 0.0) };
+
+/// Timber shutters in a third or so of the plain merlons' embrasures, shut or propped open.
+mod fn shutters() -> structure::Shutters = merlons().shutters(0.35, string::from("timber"));
 
 /// Whether a top is the inner ward's wall's, whose merlons are cut in a swallowtail, and the keep's, whose have slits through them.
 mod fn swallowtailed(c: &structure::Crest) -> bool = c.name == "wall" && c.y > 10.0;
 mod fn slitted(c: &structure::Crest) -> bool = c.name == "tower" && c.y > 20.0;
 
 /// The inner ward's wall's merlons, cut in a swallowtail 30 centimetres deep.
-mod fn swallowtails() -> structure::Merlons = structure::Merlons { tag: string::from("merlon"), when: (c) => c.tag == "coping" && swallowtailed(c), width: 0.9, gap: 0.7, height: 1.0, notch: 0.3, slit: vec2(0.0, 0.0), shutters: 0.0, shutter_tag: string::from("timber") };
+mod fn swallowtails() -> structure::Merlons = structure::Merlons { tag: string::from("merlon"), when: (c) => c.tag == "coping" && swallowtailed(c), width: 0.9, gap: 0.7, height: 1.0, notch: 0.3, slit: vec2(0.0, 0.0) };
 
 /// The keep's merlons, a little taller, each with an arrow slit through it.
-mod fn slit_merlons() -> structure::Merlons = structure::Merlons { tag: string::from("merlon"), when: (c) => c.tag == "coping" && slitted(c), width: 1.1, gap: 0.7, height: 1.2, notch: 0.0, slit: vec2(0.035, 0.32), shutters: 0.0, shutter_tag: string::from("timber") };
+mod fn slit_merlons() -> structure::Merlons = structure::Merlons { tag: string::from("merlon"), when: (c) => c.tag == "coping" && slitted(c), width: 1.1, gap: 0.7, height: 1.2, notch: 0.0, slit: vec2(0.035, 0.32) };
 
 /// Arrow loops through the curtain wall's face, 4.5 metres apart, where nothing is in front of them (a tower) nor behind (the stairs): a slit a hand wide splayed to a metre
 /// on the inside, in a frame of dressed stone. One in seven or so was blocked up long ago, with rubble.

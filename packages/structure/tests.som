@@ -1197,7 +1197,7 @@ fn a_wall_has_a_crest_along_its_top_and_a_tower_one_inside_its_parapet_too() {
 @test
 fn merlons_stand_on_the_crests_their_predicate_says_and_nowhere_else() {
     let mut details: List<any Detail> = List::empty()
-    details.push(Merlons { tag: string::from("merlon"), when: (c) => c.tag == "coping", width: 0.9, gap: 0.7, height: 0.9, notch: 0.0, slit: vec2(0.0, 0.0), shutters: 0.0, shutter_tag: string::from("timber") })
+    details.push(Merlons { tag: string::from("merlon"), when: (c) => c.tag == "coping", width: 0.9, gap: 0.7, height: 0.9, notch: 0.0, slit: vec2(0.0, 0.0) })
     let mut scene = Scene::new(two_materials())
     scene.structures.push(Structure::new(string::from("box"), square(5.0), box_profile()))
     scene.structures.push(Structure::new(string::from("tower"), square(3.0), tower_profile()))
@@ -1298,7 +1298,7 @@ fn ruined(p: Vec3) -> f32 = 1.0;
 /// How many triangles the timber of the tower's merlons and what fell from its faces is, of a scene whose damage is `damage`.
 fn tower_of_damage(damage: fn(Vec3) -> f32) -> usize {
     let mut details: List<any Detail> = List::empty()
-    details.push(Merlons { tag: string::from("outside"), when: (c) => c.tag == "coping", width: 0.9, gap: 0.7, height: 0.9, notch: 0.0, slit: vec2(0.0, 0.0), shutters: 0.0, shutter_tag: string::from("timber") })
+    details.push(Merlons { tag: string::from("outside"), when: (c) => c.tag == "coping", width: 0.9, gap: 0.7, height: 0.9, notch: 0.0, slit: vec2(0.0, 0.0) })
     let mut scene = Scene::new(two_materials())
     scene.damage = damage
     scene.structures.push(Structure::new(string::from("tower"), square(3.0), tower_profile()))
@@ -1345,7 +1345,7 @@ fn bartizan() -> Bartizan {
 fn tower_with_bartizans(on: bool) -> (usize, usize) {
     let mut details: List<any Detail> = List::empty()
     if on { details.push(bartizan()) }
-    details.push(Merlons { tag: string::from("merlon"), when: (c) => c.tag == "coping", width: 0.9, gap: 0.7, height: 0.9, notch: 0.0, slit: vec2(0.0, 0.0), shutters: 0.0, shutter_tag: string::from("timber") })
+    details.push(Merlons { tag: string::from("merlon"), when: (c) => c.tag == "coping", width: 0.9, gap: 0.7, height: 0.9, notch: 0.0, slit: vec2(0.0, 0.0) })
     let mut scene = Scene::new(two_materials())
     scene.structures.push(Structure::new(string::from("tower"), square(3.0), tower_profile()))
     scene.build(&details)
@@ -1371,7 +1371,7 @@ fn a_bartizan_is_carried_out_of_each_corner_and_no_merlon_is_where_it_is() {
 fn scene_merlons(on: bool) -> usize {
     let mut details: List<any Detail> = List::empty()
     if on { details.push(bartizan()) }
-    details.push(Merlons { tag: string::from("merlon"), when: (c) => c.tag == "coping", width: 0.9, gap: 0.7, height: 0.9, notch: 0.0, slit: vec2(0.0, 0.0), shutters: 0.0, shutter_tag: string::from("timber") })
+    details.push(Merlons { tag: string::from("merlon"), when: (c) => c.tag == "coping", width: 0.9, gap: 0.7, height: 0.9, notch: 0.0, slit: vec2(0.0, 0.0) })
     let mut scene = Scene::new(two_materials())
     scene.structures.push(Structure::new(string::from("tower"), square(3.0), tower_profile()))
     scene.build(&details)
@@ -1593,7 +1593,7 @@ fn buttresses_clasp_each_corner_one_on_each_face() {
 @test
 fn merlons_can_be_cut_in_a_swallowtail_and_have_a_slit_through_them() {
     let mut details: List<any Detail> = List::empty()
-    details.push(Merlons { tag: string::from("merlon"), when: (c) => c.tag == "coping", width: 0.9, gap: 0.7, height: 0.9, notch: 0.3, slit: vec2(0.04, 0.25), shutters: 0.0, shutter_tag: string::from("timber") })
+    details.push(Merlons { tag: string::from("merlon"), when: (c) => c.tag == "coping", width: 0.9, gap: 0.7, height: 0.9, notch: 0.3, slit: vec2(0.04, 0.25) })
     let mut scene = Scene::new(two_materials())
     scene.structures.push(Structure::new(string::from("tower"), square(3.0), tower_profile()))
     scene.build(&details)
@@ -1616,7 +1616,9 @@ fn merlons_can_be_cut_in_a_swallowtail_and_have_a_slit_through_them() {
 fn shutters_hang_in_the_embrasures_between_merlons() {
     let timber = (chance: f32) => {
         let mut details: List<any Detail> = List::empty()
-        details.push(Merlons { tag: string::from("merlon"), when: (c) => c.tag == "coping", width: 0.9, gap: 0.7, height: 0.9, notch: 0.0, slit: vec2(0.0, 0.0), shutters: chance, shutter_tag: string::from("outside") })
+        let merlons = Merlons { tag: string::from("merlon"), when: (c) => c.tag == "coping", width: 0.9, gap: 0.7, height: 0.9, notch: 0.0, slit: vec2(0.0, 0.0) }
+        details.push(merlons.shutters(chance, string::from("outside")))
+        details.push(merlons)
         let mut scene = Scene::new(two_materials())
         scene.structures.push(Structure::new(string::from("tower"), square(3.0), tower_profile()))
         scene.build(&details)

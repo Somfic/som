@@ -1,0 +1,62 @@
+// Shutters: timber boards hung in the embrasures, the gaps between merlons.
+
+/// Where the embrasures are round `crest`'s outer edge, the gaps between the merlons fitted along it (`fit_along`, as `Merlons` fits them, of about `width` with gaps of about `gap`): how far
+/// round the edge each starts and ends, between the end of one merlon and the start of the next in a run.
+pub fn embrasures(crest: &Crest, width: f32, gap: f32) -> List<Vec2> {
+    let mut out: List<Vec2> = List::empty()
+    let units = fit_along(&crest.ring, width, gap, crest.width, SHARP)
+    for i in 1..units.len {
+        let (before, after) = (units[i - 1], units[i])
+        let from = before.start + before.width
+        let wide = after.start - from
+        if wide > 0.2 && wide < gap * 1.6 { out.push(vec2(from, after.start)) }
+    }
+    out
+}
+
+/// A shutter in each embrasure (`embrasures`) of the merlons on each crest that `when` says yes to, as likely as `chance` (from 0 to 1, by the seed): a board of timber of the tag `tag`, hung
+/// from the top of the gap on its outer face, `height` the merlons' height, shut or propped open out from its foot. None where it is damaged, or something else already stands. Made from the
+/// merlons' own sizes with `Merlons::shutters`.
+pub struct Shutters {
+    pub tag: string,
+    pub when: fn(&Crest) -> bool,
+    pub width: f32,
+    pub gap: f32,
+    pub height: f32,
+    pub chance: f32,
+}
+
+impl Detail for Shutters {
+    fn crest(&self, crest: &Crest, scene: &mut Scene) {
+        if crest.closed || !(.when)(crest) { return }
+        let ring = &crest.ring
+        let along = distances(ring)
+        let seed = scene.built.seed
+        let up = vec3(0.0, 1.0, 0.0)
+        for gap in &embrasures(crest, .width, .gap) {
+            let (a, b) = (point_along(ring, &along, gap.x), point_along(ring, &along, gap.y))
+            let length = (b - a).length
+            if length < 0.1 { continue }
+            let dir = (b - a) / length
+            let out = outward(a, b)
+            let middle = lift((a + b) * 0.5, crest.y + .height * 0.5)
+            if seeded(middle, SHUTTER, seed) >= .chance || (scene.damage)(middle) > 0.2 { continue }
+            if scene.occupied((a + b) * 0.5 - out * 0.1, crest.y + .height * 0.5) { continue }
+            // Shut, or propped open out from its foot, as much as sixty degrees.
+            let angle = if seeded(middle, SHUTTER_OPEN, seed) < 0.5 { 0.0 } else { 0.3 + 0.75 * seeded(middle, SHUTTER_ANGLE, seed) }
+            let (along3, out3) = (vec3(dir.x, 0.0, dir.y), vec3(out.x, 0.0, out.y))
+            let down = out3 * angle.sin() - up * angle.cos()
+            let facing = out3 * angle.cos() + up * angle.sin()
+            let (hang, thick, side) = (.height - 0.08, 0.05, 0.03)
+            let hinge = lift(a, crest.y + .height - 0.04)
+            let mut corners: List<Vec3> = List::with_capacity(8)
+            for z in [thick, 0.0] {
+                corners.push(hinge + along3 * side + down * hang + facing * z)
+                corners.push(hinge + along3 * (length - side) + down * hang + facing * z)
+                corners.push(hinge + along3 * (length - side) + facing * z)
+                corners.push(hinge + along3 * side + facing * z)
+            }
+            scene.built.brush(&.tag, hinge + along3 * (length * 0.5), &Brush::solid(&corners, along3, facing))
+        }
+    }
+}
