@@ -67,6 +67,7 @@ mod fn castle() -> Plan {
     plan.details.push(merlons())
     plan.details.push(swallowtails())
     plan.details.push(slit_merlons())
+    plan.details.push(dormers())
     plan.details.push(flags())
     plan.details.push(vanes())
     plan.details.push(finials())
@@ -141,6 +142,9 @@ mod fn finials() -> structure::Finial = structure::Finial { tag: string::from("i
 
 /// On the keep's turrets, finials with a vane too, turned to the wind the flags fly in.
 mod fn vanes() -> structure::Finial = structure::Finial { tag: string::from("iron"), when: (c) => c.y > 20.0, height: 1.8, ball: 0.1, vane: 0.7, wind: vec2(1.0, 0.3) };
+
+/// Dormers on the bigger round towers' roofs: two to each, a metre wide and high under a gable of half a metre, three tenths of the way up from the eaves.
+mod fn dormers() -> structure::Dormer = structure::Dormer { tag: string::from("outside"), roof_tag: string::from("slate"), when: (c) => c.peak >= 7.0, count: 2, width: 1.0, height: 1.0, gable: 0.5, up: 0.3 };
 
 /// What a flag is dyed: the keep's red, the inner ward's blue, and the big round tower's at the back of the outer ward a gold.
 mod fn dye(c: &structure::Crest) -> Vec4 = if c.y > 20.0 { vec4(0.55, 0.06, 0.05, 1.0) } else if c.peak > 0.0 { vec4(0.75, 0.55, 0.12, 1.0) } else { vec4(0.08, 0.14, 0.45, 1.0) };
