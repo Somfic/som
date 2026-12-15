@@ -56,6 +56,10 @@ pub struct Spot {
     pub clear: bool,
     /// How far through the stone the face is to air again (a very great distance if it is not).
     pub behind: f32,
+    /// Whether the place in front of it is outside every structure's outline (`Scene::enclosed`): the face looks out of the whole of what is built, not into a courtyard or at another ward.
+    pub exposed: bool,
+    /// How far it is on the ground from the middle of the nearest way through (`Scene::to_gap`): a gate's.
+    pub to_gap: f32,
 }
 
 /// How far in front of a face, and past the far side of a hole through it, a place must be free of the scene's solids to be.
@@ -79,8 +83,9 @@ pub fn spot_at(scene: &Scene, face: &Facet, half: Vec2, reach: f32, s: f32, y: f
     for c in &scene.cuts {
         if c.structure == face.structure && c.side == face.side && (c.x - face.x).abs() < 0.001 && (c.s - s).abs() < half.x + c.half.x + NEAR && (c.y - y).abs() < half.y + c.half.y + NEAR { clear = false }
     }
+    let line = face.start + face.dir * s + face.outward * face.x
     let along = face.before + (s - face.from)
-    Spot { tag: Share::share(&face.tag), structure: face.structure, side: face.side, at: face.at(s, y, face.x), normal: lift(face.out, 0.0), height: y, outer: face.sign > 0.0, top: face.y1, row, column, length: face.total, along, s, edge: along.min(face.total - along), free_ahead: ahead, free_behind: behind, clear, behind: face.behind }
+    Spot { tag: Share::share(&face.tag), structure: face.structure, side: face.side, at: face.at(s, y, face.x), normal: lift(face.out, 0.0), height: y, outer: face.sign > 0.0, top: face.y1, row, column, length: face.total, along, s, edge: along.min(face.total - along), free_ahead: ahead, free_behind: behind, clear, behind: face.behind, exposed: !scene.enclosed(line + face.out * CLEAR), to_gap: scene.to_gap(line) }
 }
 
 /// The places `pattern` gives on `face` for a hole of `half` size, each with what is round it known: `reach` past the far side of a hole through (0 for one that doesn't). They are laid along

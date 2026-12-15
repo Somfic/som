@@ -479,3 +479,42 @@ fn the_levels_walls_have_doors_from_their_walks_into_their_towers() {
     for tower in &plan.towers { doors += walk_doors(&plan.walls, tower).len }
     assert(doors >= 16, "into each of the towers the walls run into, from both sides")
 }
+
+@test
+fn the_levels_low_loops_are_near_its_gate_and_its_hoarding_looks_out_of_the_castle() {
+    let gated = (loops: bool) => {
+        let mut plan = Plan::new()
+        let mut wall = Wall::around(square(12.0), WallStyle::curtain())
+        wall.gate(vec2(12.0, 0.0), 3.6, 4.4)
+        plan.walls.push(wall)
+        if loops { plan.details.push(gate_loops()) }
+        count(&plan.build(palette()), STONE)
+    }
+    let ungated = (loops: bool) => {
+        let mut plan = Plan::new()
+        plan.walls.push(Wall::around(square(12.0), WallStyle::curtain()))
+        if loops { plan.details.push(gate_loops()) }
+        count(&plan.build(palette()), STONE)
+    }
+    // Loops are cut through: more stone round the holes.
+    assert(gated(true) > gated(false), "loops by the gate")
+    assert(ungated(true) == ungated(false), "and none with no gate")
+    assert(hoarding_looks_out(), "the hoarding only where the parapet looks out of the castle")
+}
+
+/// Whether the level's hoarding is built on a curtain's outer parapet and not on that of a wall inside another.
+fn hoarding_looks_out() -> bool {
+    let timber = (inner: bool) => {
+        let mut only = structure::Palette::new()
+        only.add(string::from("timber"), structure::Pictures::files("none", 1.0, 0.0, 0.0), (s) => s.tag == "timber")
+        only.add(string::from("rest"), structure::Pictures::files("none", 1.0, 0.0, 0.0), (s) => true)
+        let mut plan = Plan::new()
+        let mut style = WallStyle::curtain()
+        style.machicolation = 0.5
+        plan.walls.push(Wall::around(square(40.0), style))
+        if inner { plan.walls.push(Wall::around(square(20.0), style)) }
+        plan.details.push(hoarding())
+        count(&plan.build(only), 0)
+    }
+    timber(false) > 0 && timber(true) == timber(false)
+}
