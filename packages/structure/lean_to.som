@@ -1,0 +1,92 @@
+// Lean-tos: buildings put up against a face, their roofs sloping down from it.
+
+/// A building against a face at each place of `pattern` that `when` says yes to and where the ground in front of the face is free for it (nothing of the scene stands where it would): `length`
+/// along the face and `depth` out of it, its roof sloping down from `ridge` over the ground at the face to `eaves` at its front, and out past its walls a little. Its front and its ends are walls
+/// `wall` thick, of the tag `tag`, the ends sloped at their tops under the roof; in the middle of its front a door `door` wide (none for 0), a timber leaf shut in it, of the tag `timber_tag`; the
+/// roof a slab of the tag `roof_tag`. What it takes up is a `Solid`, so that what is made after it is not where it is, and another lean-to is not put up in it. The place of the pattern is the
+/// middle of its length (its height is only for the pattern to have one on the face).
+pub struct LeanTo {
+    pub tag: string,
+    pub roof_tag: string,
+    pub timber_tag: string,
+    pub when: fn(&Spot) -> bool,
+    pub pattern: Pattern,
+    pub length: f32,
+    pub depth: f32,
+    pub eaves: f32,
+    pub ridge: f32,
+    pub wall: f32,
+    pub door: f32,
+}
+
+impl LeanTo {
+    /// How high its roof's underside is `z` out of the face.
+    pub fn roof_at(&self, z: f32) -> f32 = self.ridge + (self.eaves - self.ridge) * z / self.depth;
+
+    /// Whether the ground in front of `face`, `s` along it, is free for one: nothing stands where it would, low down or up at its eaves.
+    pub fn fits(&self, scene: &Scene, face: &Facet, s: f32) -> bool {
+        for fx in [-0.5, -0.25, 0.0, 0.25, 0.5] {
+            for fz in [0.4, self.depth * 0.5, self.depth + 0.3] {
+                let p = face.start + face.dir * (s + fx * self.length) + face.outward * face.x + face.out * fz
+                if scene.occupied(p, 1.0) || scene.occupied(p, self.eaves) { return false }
+            }
+        }
+        true
+    }
+}
+
+impl Detail for LeanTo {
+    fn apply(&self, face: &Facet, scene: &mut Scene) {
+        let all = spots(scene, face, &.pattern, vec2(.length * 0.5, 0.2), 0.0)
+        let out = vec3(face.out.x, 0.0, face.out.y)
+        let along = vec3(face.dir.x, 0.0, face.dir.y)
+        let (hl, t, depth) = (.length * 0.5, .wall, .depth)
+        for spot in &all {
+            if !(.when)(spot) || !self.fits(scene, face, spot.s) { continue }
+            let s = spot.s
+            let at = (x: f32, y: f32, z: f32) => face.at(s + x, y, face.x) + out * z
+            let built = &mut scene.built
+            // The front, either side of its door and over it.
+            let half_door = .door * 0.5
+            let door_high = (.eaves - 0.5).min(2.1)
+            if .door > 0.0 {
+                built.block(&.tag, at(-hl, 0.0, depth - t), along, out, vec3(hl - half_door, .eaves, t))
+                built.block(&.tag, at(half_door, 0.0, depth - t), along, out, vec3(hl - half_door, .eaves, t))
+                built.block(&.tag, at(-half_door, door_high, depth - t), along, out, vec3(.door, .eaves - door_high, t))
+                built.rough_block(&.timber_tag, at(-half_door + 0.02, 0.02, depth - t * 0.6), along, out, vec3(.door - 0.04, door_high - 0.04, 0.07), Wear::wood(), vec4(0.0, 0.0, 1.0, 0.0))
+            } else {
+                built.block(&.tag, at(-hl, 0.0, depth - t), along, out, vec3(.length, .eaves, t))
+            }
+            // The ends, from the face to the front, their tops sloped as the roof is.
+            for x0 in [-hl, hl - t] {
+                let x1 = x0 + t
+                let zf = depth - t
+                let mut corners: List<Vec3> = List::with_capacity(8)
+                corners.push(at(x0, 0.0, zf))
+                corners.push(at(x1, 0.0, zf))
+                corners.push(at(x1, self.roof_at(zf), zf))
+                corners.push(at(x0, self.roof_at(zf), zf))
+                corners.push(at(x0, 0.0, -0.05))
+                corners.push(at(x1, 0.0, -0.05))
+                corners.push(at(x1, self.roof_at(-0.05), -0.05))
+                corners.push(at(x0, self.roof_at(-0.05), -0.05))
+                built.brush(&.tag, at((x0 + x1) * 0.5, .eaves * 0.5, depth * 0.5), &Brush::block(&corners, along, out))
+            }
+            // The roof: a slab from into the face to past the front, past the ends a little.
+            let (zf, zb, over) = (depth + 0.35, -0.05, 0.25)
+            let mut slab: List<Vec3> = List::with_capacity(8)
+            for z in [zf, zb] {
+                let y = self.roof_at(z)
+                slab.push(at(-hl - over, y, z))
+                slab.push(at(hl + over, y, z))
+                slab.push(at(hl + over, y + 0.14, z))
+                slab.push(at(-hl - over, y + 0.14, z))
+            }
+            built.brush(&.roof_tag, at(0.0, .ridge, depth * 0.5), &Brush::solid(&slab, along, out))
+            // What it takes up.
+            let mut footprint: List<Vec2> = List::with_capacity(4)
+            for (x, z) in [(-hl - over, 0.0), (hl + over, 0.0), (hl + over, zf), (-hl - over, zf)] { footprint.push(face.start + face.dir * (s + x) + face.outward * face.x + face.out * z) }
+            scene.solids.push(Solid { footprint: positive(&footprint), top: .ridge + 0.2, bottom: 0.0 })
+        }
+    }
+}

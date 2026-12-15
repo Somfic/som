@@ -586,3 +586,30 @@ fn the_levels_garderobes_hang_off_the_outer_curtain_and_its_loops_keep_clear_of_
     assert(plan.details.len > 0, "the level has them")
 }
 
+
+@test
+fn the_levels_lean_tos_stand_inside_its_walls_and_no_loop_is_cut_into_one() {
+    let mut plan = Plan::new()
+    plan.walls.push(Wall::around(square(20.0), WallStyle::curtain()))
+    plan.details.push(lean_tos())
+    plan.details.push(wall_loops())
+    let mut slate_only = structure::Palette::new()
+    slate_only.add(string::from("slate"), structure::Pictures::files("none", 1.0, 0.0, 0.0), (s) => s.tag == "slate")
+    slate_only.add(string::from("rest"), structure::Pictures::files("none", 1.0, 0.0, 0.0), (s) => true)
+    let with = plan.build(slate_only)
+    assert(count(&with, 0) > 0, "roofs of slate")
+    assert(wound_as_they_face(&with, 1), "wound as they face")
+    // The loops through the wall (the faces their floors are, looking up), fewer where a lean-to is behind it.
+    let mut bare = Plan::new()
+    bare.walls.push(Wall::around(square(20.0), WallStyle::curtain()))
+    bare.details.push(wall_loops())
+    let loops = (b: &structure::Built) => {
+        let mut n = 0
+        for t in 0..count(b, STONE) {
+            let (p, _, _, normal) = triangle(b, STONE, t)
+            if normal.y > 0.99 && (p.y - 4.25).abs() < 0.06 { n += 1 }
+        }
+        n
+    }
+    assert(loops(&plan.build(palette())) < loops(&bare.build(palette())), "fewer loops, none into a lean-to")
+}

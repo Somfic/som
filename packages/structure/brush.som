@@ -133,6 +133,13 @@ impl Brush {
         brush
     }
 
+    /// `block`, with the face under it shown too: for what is seen from below, as a roof's slab is.
+    pub fn solid(corners: &List<Vec3>, along: Vec3, out: Vec3) -> Brush {
+        let mut brush = Brush::block(corners, along, out)
+        for face in &mut brush.faces { face.hidden = false }
+        brush
+    }
+
     /// A bar of a square section `width` across from `a` to `b`, two of its sides at right angles to `along` (a direction at right angles to the way it goes): every face of it made, for one
     /// that is seen from every side, a strut or a rafter.
     pub fn beam(a: Vec3, b: Vec3, along: Vec3, width: f32) -> Brush {
