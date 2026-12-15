@@ -39,9 +39,7 @@ impl Detail for Chimney {
             let top = crest.top_at(at) + .above
             let (along, out) = (vec3(-way.y, 0.0, way.x), vec3(way.x, 0.0, way.y))
             stack(&mut scene.built, &.tag, &.cap_tag, lift(at, crest.y - 0.3), top, .size, along, out)
-            let mut footprint: List<Vec2> = List::with_capacity(4)
-            for (x, z) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] { footprint.push(at + vec2(-way.y, way.x) * (x * .size.x * 0.5) + way * (z * .size.y * 0.5)) }
-            scene.solids.push(Solid { footprint: positive(&footprint), top, bottom: crest.y - 0.3 })
+            scene.claim(at - way * (.size.y * 0.5), vec2(-way.y, way.x), way, -.size.x * 0.5, .size.x * 0.5, .size.y, crest.y - 0.3, top)
         }
     }
 }
