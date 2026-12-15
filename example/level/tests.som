@@ -51,6 +51,8 @@ fn small_castle() -> Plan {
     plan.towers.push(Tower::square(vec2(12.0, 12.0), 3.0, 12.0, TowerStyle::corner()))
     plan.towers.push(Tower::round(vec2(-12.0, -12.0), 3.0, 16, 12.0, TowerStyle::corner()))
     plan.details.push(merlons())
+    plan.details.push(roofs())
+    plan.details.push(flat_roofs())
     plan
 }
 
@@ -420,6 +422,7 @@ fn a_roofed_tower_has_a_cone_of_slate_over_its_eaves_and_no_parapet() {
     let mut tower = Tower::round(vec2(0.0, 0.0), 3.8, 20, 16.0, TowerStyle::corner())
     tower.roofed(0.6, 7.5)
     plan.towers.push(tower)
+    plan.details.push(roofs())
     plan.details.push(merlons())
     let roofed = plan.build(palette())
     assert((highest(&flat, STONE) - 17.2).abs() < 0.5, "a flat one reaches its parapet")
@@ -644,6 +647,7 @@ fn the_levels_roofs_have_a_finial_on_their_peaks() {
     let mut tower = Tower::round(vec2(0.0, 0.0), 3.8, 20, 16.0, TowerStyle::corner())
     tower.roofed(0.6, 7.5)
     plan.towers.push(tower)
+    plan.details.push(roofs())
     plan.details.push(finials())
     let built = plan.build(palette())
     assert((highest(&built, STONE) - 25.0).abs() < 0.01, "its spike a metre and a half over the point of the roof")

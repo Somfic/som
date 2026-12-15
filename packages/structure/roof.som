@@ -1,0 +1,77 @@
+// Roofs: what covers a structure's top inside its last ring, flat or rising to a peak.
+
+/// A roof over each closed crest that `when` says yes to and that rises to a peak (`Crest::peak`): a face of the tag `tag` (slates) up from each side of its ring (the eaves) to the peak over
+/// its middle, the rows of its pictures along the eaves, and if it has few sides (eight or fewer: a pyramid, not a cone) a ridge of the tag `ridge_tag` up each hip. What is on the peak is
+/// another detail's (`Finial`, `Flag`).
+pub struct Roof {
+    pub tag: string = string::from("slate"),
+    pub ridge_tag: string = string::from("cap"),
+    pub when: fn(&Crest) -> bool,
+}
+
+impl Detail for Roof {
+    fn crest(&self, crest: &Crest, scene: &mut Scene) {
+        if !crest.closed || crest.peak <= 0.0 || !(.when)(crest) { return }
+        let built = &mut scene.built
+        let ring = turning(&crest.ring)
+        let n = ring.len
+        if n < 3 { return }
+        let (top, rise) = (crest.y, crest.peak)
+        let middle = middle_of(&ring)
+        let apex = lift(middle, top + rise)
+        let up = vec3(0.0, 1.0, 0.0)
+        for i in 0..n {
+            let a = ring[i]
+            let b = ring[(i + 1) % n]
+            let (pa, pb) = (lift(a, top), lift(b, top))
+            let edge = (pb - pa).length
+            if edge < 0.01 { continue }
+            let along = (pb - pa) / edge
+            // The slates in their rows as they are on the slope: the apex as far along the eaves as the foot of its perpendicular, and as far up as it is long.
+            let reach = apex - pa
+            let foot = reach.dot(along)
+            let slope = (reach - along * foot).length
+            // Which way it looks: out, and up as much as the slope is steep.
+            let out = lift((a + b) * 0.5, 0.0) - lift(middle, 0.0)
+            let run = out.length
+            let facing = if run > 0.0001 { out / run * rise + up * run } else { up }
+            let mut corners: List<Vec3> = List::with_capacity(3)
+            for c in [pa, pb, apex] { corners.push(c) }
+            let mut uvs: List<Vec2> = List::with_capacity(3)
+            for uv in [vec2(0.0, 0.0), vec2(edge, 0.0), vec2(foot, slope)] { uvs.push(uv) }
+            let mut tris: List<u32> = List::with_capacity(3)
+            for k in [0, 1, 2] { tris.push(k) }
+            built.polygon(&.tag, &corners, &uvs, &tris, facing)
+        }
+        // A ridge up each hip of a roof of few sides (a round tower's cone has none), a little proud of the slates.
+        if n <= 8 {
+            for i in 0..n {
+                let pa = lift(ring[i], top)
+                let way = (apex - pa).normalized
+                let side = vec3(-way.z, 0.0, way.x).normalized
+                built.brush(&.ridge_tag, (pa + apex) * 0.5, &Brush::beam(pa + up * 0.05, apex + up * 0.05, side, 0.14))
+            }
+        }
+    }
+}
+
+/// A flat roof over each closed crest that `when` says yes to and that has no peak (a tower's top inside its parapet): one face of the tag `tag` filling its ring, looking up, to be walked on.
+pub struct FlatRoof {
+    pub tag: string = string::from("roof"),
+    pub when: fn(&Crest) -> bool,
+}
+
+impl Detail for FlatRoof {
+    fn crest(&self, crest: &Crest, scene: &mut Scene) {
+        if !crest.closed || crest.peak > 0.0 || !(.when)(crest) { return }
+        let flat = positive(&crest.ring)
+        let tris = triangles(&flat)
+        let mut corners: List<Vec3> = List::with_capacity(flat.len)
+        let mut uvs: List<Vec2> = List::with_capacity(flat.len)
+        for p in &flat {
+            corners.push(lift(p, crest.y))
+            uvs.push(p)
+        }
+        scene.built.polygon(&.tag, &corners, &uvs, &tris, vec3(0.0, 1.0, 0.0))
+    }
+}

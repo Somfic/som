@@ -197,3 +197,19 @@ pub fn arc(centre: Vec2, radius: f32, from: f32, to: f32, turn: f32) -> List<Vec
     }
     out
 }
+
+/// The points of `points` (closed) at which it turns, leaving out those it goes straight on through (within a thousandth of a radian): what an outline is with the points a gate or a door
+/// put in its sides taken out again, for its middle and its corners.
+pub fn turning(points: &List<Vec2>) -> List<Vec2> {
+    let n = points.len
+    let mut out: List<Vec2> = List::with_capacity(n)
+    for i in 0..n {
+        let (before, here, after) = (points[(i + n - 1) % n], points[i], points[(i + 1) % n])
+        let (u, v) = (here - before, after - here)
+        if u.length < 0.000001 || v.length < 0.000001 { continue }
+        let cross = u.x * v.y - u.y * v.x
+        if cross.abs().atan2(u.dot(v)) > 0.001 { out.push(here) }
+    }
+    if out.len < 3 { for p in points { out.push(p) } }
+    out
+}
