@@ -1,0 +1,47 @@
+// Cracks: fissures that run down a face from its top where it is damaged.
+
+/// Cracks down each face that `when` says yes to (asked of the middle of the face), every `spacing` along it as likely as the scene is damaged at its top there (`Scene::damage`): from the top of
+/// the face down as far as `length` times how damaged it is, wandering from side to side a step at a time, `width` wide at the top and narrowing to a hair, dark, on the face (a few millimetres
+/// out of it), of the tag `tag`. Each its own way by the scene's seed; none where a hole is cut near its top.
+pub struct Crack {
+    pub tag: string,
+    pub when: fn(&Spot) -> bool,
+    pub spacing: f32,
+    pub length: f32,
+    pub width: f32,
+}
+
+/// How long a step of a crack is, and how far out of the face it is drawn.
+@const STEP: f32 = 0.35
+@const LIFT: f32 = 0.004
+
+impl Detail for Crack {
+    fn apply(&self, face: &Facet, scene: &mut Scene) {
+        let middle = spot_at(scene, face, vec2(0.1, 0.1), 0.0, face.from + face.length * 0.5, (face.y0 + face.y1) * 0.5, 0, 0)
+        if !(.when)(&middle) { return }
+        let seed = scene.built.seed
+        let out = vec3(face.out.x, 0.0, face.out.y)
+        let dark = vec4(0.05, 0.05, 0.05, 1.0)
+        let count = (face.length / .spacing.max(0.5)).floor() as i32
+        for k in 0..count {
+            let s0 = face.from + face.length * (k as f32 + 0.5) / count as f32
+            let top = face.at(s0, face.y1, face.x)
+            let damage = (scene.damage)(top).clamp(0.0, 1.0)
+            if seeded(top, 91.0, seed) >= damage { continue }
+            if !spot_at(scene, face, vec2(0.2, 0.3), 0.0, s0, face.y1 - 0.3, 0, 0).clear { continue }
+            let length = (.length * damage).min(face.y1 - face.y0)
+            let steps = (length / STEP).ceil().max(1.0) as i32
+            let mut s = s0
+            for j in 0..steps {
+                let (y_top, y_low) = (face.y1 - j as f32 * STEP, (face.y1 - (j + 1) as f32 * STEP).max(face.y1 - length))
+                let wander = (seeded(vec3(s0, y_top, k as f32), 92.0, seed) - 0.5) * 0.3
+                let next = (s + wander).clamp(face.from + 0.05, face.to - 0.05)
+                let (w_top, w_low) = (.width * (1.0 - j as f32 / steps as f32), .width * (1.0 - (j + 1) as f32 / steps as f32) + 0.004)
+                let at = (x: f32, y: f32) => face.at(x, y, face.x) + out * LIFT
+                let (a, b, c, d) = (at(next - w_low * 0.5, y_low), at(next + w_low * 0.5, y_low), at(s + w_top * 0.5, y_top), at(s - w_top * 0.5, y_top))
+                scene.built.quad_coloured(&.tag, a, b, c, d, picture(a, out), picture(b, out), picture(c, out), picture(d, out), out, [dark, dark, dark, dark])
+                s = next
+            }
+        }
+    }
+}

@@ -17,7 +17,7 @@ fn roofed_tower(centre: Vec2, radius: f32, sides: usize, top: f32, rise: f32, st
 /// ends, a big one at the middle and a small one each side of that; a flight of stairs up to the walk on each of the straight sides, and timber hoarding along the walk, curve and all. The inner ward is behind it, a smaller one with a higher wall, of five sides, with a gate towards the outer one that has
 /// a gatehouse of its own, and in it a keep with a round turret at each corner. Where a wall runs into a tower there is a door from its walk into the tower (`Plan::walk_doors`). The square towers' outer corners have
 /// bartizans. Buttresses stand against the outer curtain and garderobes hang off it. Lean-tos stand against the wards' walls inside. Flags fly over the keep, the inner ward's towers and the big round tower. Finials stand on the roofs' peaks, with vanes on the keep's turrets. The south of the curve was breached
-/// long ago (`damage`): merlons broken, stones fallen at its foot, soot, and no hoarding left there.
+/// long ago (`damage`): merlons broken, cracks down it, stones fallen at its foot, soot, and no hoarding left there.
 mod fn castle() -> Plan {
     let mut plan = Plan::new()
     // The outer ward, front first, going round.
@@ -88,6 +88,7 @@ mod fn castle() -> Plan {
     plan.details.push(tower_windows())
     plan.details.push(tower_loops())
     plan.details.push(putlog_holes())
+    plan.details.push(cracks())
     plan.details.push(weathering())
     plan.details.push(rubble())
     plan.wear = structure::Wear::stone()
@@ -265,6 +266,10 @@ mod fn putlog_holes() -> structure::Opening {
         infill_tag: string::from("infill"),
     }
 }
+
+/// Cracks down the walls' and towers' faces where they are damaged, every metre and a half as likely as it is damaged, down as far as six metres. After the loops and the putlog holes, which
+/// they don't start by.
+mod fn cracks() -> structure::Crack = structure::Crack { tag: string::from("outside"), when: (s) => s.tag == "outside" || s.tag == "parapet" || s.tag == "inside", spacing: 1.5, length: 6.0, width: 0.05 };
 
 /// How a place on the castle's faces is weathered, as a colour the stone's is multiplied by: blotches of damp and soot, dirt splashed up from the ground, rain streaks running down
 /// under every arrow loop and putlog hole and the top of the face, and a green of damp near the ground, and soot where it was breached (`damage`).
