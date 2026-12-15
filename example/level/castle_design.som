@@ -61,6 +61,7 @@ mod fn castle() -> Plan {
     let (kx, kz) = (-55.5, 4.5)
     plan.towers.push(Tower::square(vec2(kx, 0.0), kz, 24.0, style))
     for (dx, dz) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] { plan.towers.push(roofed_tower(vec2(kx + dx * kz, dz * kz), 1.9, 12, 25.5, 4.5, style)) }
+    plan.details.push(merlons())
     plan.details.push(gate_stones())
     plan.details.push(arch_stones())
     plan.details.push(gate_door())
@@ -108,6 +109,9 @@ mod fn castle_palette(folder: string) -> structure::Palette {
     palette.add(string::from("castle_stone"), structure::Pictures::files("{folder}/stone", 3.2, 0.06, 0.42), (s) => true)
     palette
 }
+
+/// Merlons on the tops of the parapets, the walls' and the towers': 90 centimetres wide and high, with gaps of 70 between, fitted to each run between corners.
+mod fn merlons() -> structure::Merlons = structure::Merlons { tag: string::from("merlon"), when: (c) => c.tag == "coping", width: 0.9, gap: 0.7, height: 0.9 };
 
 /// Arrow loops through the curtain wall's face, 4.5 metres apart, where nothing is in front of them (a tower) nor behind (the stairs): a slit a hand wide splayed to a metre
 /// on the inside, in a frame of dressed stone.

@@ -10,7 +10,8 @@
 //! - A `Detail` is what is done to the flat faces of the structures: `apply` is called for each (a `Facet`), and cuts into it (`Scene::cuts`) or builds on it (`Scene::built`). It is
 //!   a trait, so a program writes its own, and `Opening` is one it needn't: a recess or a hole through, at the places a `Pattern` gives and a predicate over each (`Spot`) says yes to.
 //!   It is also called for each corner where two faces meet (a `Corner`: the turn they make, whether it is the stone's, what is round it), as `CornerStones` has it. And for each
-//!   way through a structure (a `Gap`: where it goes in and comes out, how wide and high, its arch), as `GateStones`, `ArchStones`, `Door` and `Portcullis` have it. What is made
+//!   way through a structure (a `Gap`: where it goes in and comes out, how wide and high, its arch), as `GateStones`, `ArchStones`, `Door` and `Portcullis` have it. And for each
+//!   top of one (a `Crest`: a parapet's, a wall-walk, a tower's roof, flat or under a peak), as `Merlons` has it. What is made
 //!   is made of `Brush`es (solids of faces that planes cut chips and bevels off, `Part::rough_block`, `Part::frame_ring`) and worn by hand (`Wear`).
 //!
 //! ```

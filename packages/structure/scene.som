@@ -15,6 +15,9 @@ pub struct Structure {
     /// How far the arch of each way through rises over the straight of its sides (0 for a flat top), for each side as `open` is.
     pub rise: List<f32>,
     pub profile: Profile,
+    /// How far a roof over its top rises to a peak over the middle of it, if the profile ends off the ground with the stone inside (a tower's): 0 for none, a flat top. What is
+    /// under the roof is the program's; the crest of its top says it is there (`Crest::peak`).
+    pub peak: f32,
 }
 
 impl Structure {
@@ -27,7 +30,7 @@ impl Structure {
             open.push(0.0)
             rise.push(0.0)
         }
-        Structure { name, outline: path, open, rise, profile }
+        Structure { name, outline: path, open, rise, profile, peak: 0.0 }
     }
 
     /// Whether the structure is solid at `p`, at height `y`: by how far `p` is out of the outline (in, if it is inside) and where the profile crosses that height (an even number
@@ -206,6 +209,12 @@ impl Scene {
         for k in 0..self.structures.len {
             for gap in &gaps_of(self, k) {
                 for detail in details { detail.gap(gap, self) }
+            }
+        }
+        // The tops.
+        for k in 0..self.structures.len {
+            for crest in &crests_of(self, k) {
+                for detail in details { detail.crest(crest, self) }
             }
         }
         for k in 0..self.structures.len {
