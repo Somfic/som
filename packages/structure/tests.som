@@ -1691,3 +1691,13 @@ fn the_corners_of_a_face_are_told_how_far_under_a_hole_they_are_and_a_walk_how_f
     }
     assert(middles >= 4 * 4, "each corner of the top a metre from its middle")
 }
+
+@test
+fn a_cuboid_is_a_block_between_the_ranges_it_is_given() {
+    let brush = Brush::cuboid(vec3(1.0, 0.0, 2.0), vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0), vec2(-0.5, 0.5), vec2(2.0, 3.0), vec2(-0.1, 0.4))
+    let (triangles, wound) = made_of(&brush)
+    assert(triangles == 10 && wound, "five faces of two triangles, the one it stands on left out")
+    let front = nth_face(&brush, 0)
+    assert(front.facing.z > 0.99, "its first face looks out")
+    for p in &front.corners { assert((p.z - 2.4).abs() < 0.0001 && p.x >= 0.4999 && p.x <= 1.5001 && p.y >= 1.9999 && p.y <= 3.0001, "at the front, within its ranges") }
+}

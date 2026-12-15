@@ -43,14 +43,7 @@ pub fn pier(built: &mut Built, tag: &string, at: Vec2, along: Vec2, out: Vec2, w
     for k in 0..count {
         let (y0, y1) = (stage * k as f32, stage * (k + 1) as f32)
         let (d, next) = (depth_of(k), if k + 1 < count { depth_of(k + 1) } else { 0.12 })
-        let mut corners: List<Vec3> = List::with_capacity(8)
-        for z in [d, -0.05] {
-            corners.push(place(-hw, y0, z))
-            corners.push(place(hw, y0, z))
-            corners.push(place(hw, y1, z))
-            corners.push(place(-hw, y1, z))
-        }
-        let mut block = Brush::block(&corners, along3, out3)
+        let mut block = Brush::cuboid(lift(at, 0.0), along3, out3, vec2(-hw, hw), vec2(y0, y1), vec2(-0.05, d))
         // The set-off: from the next stage's face at the top, down to the front.
         block.clip(Plane::through_three(place(-hw, y1, next), place(hw, y1, next), place(0.0, y1 - slope, d), place(0.0, y1 + 1.0, d)))
         built.brush(tag, place(0.0, (y0 + y1) * 0.5, d * 0.5), &block)

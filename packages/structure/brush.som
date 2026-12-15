@@ -133,6 +133,20 @@ impl Brush {
         brush
     }
 
+    /// A box: from `origin`, `x.x` to `x.y` along `along`, `y.x` to `y.y` up and `z.x` to `z.y` out the way `out` is (`along` and `out` of length 1, across each other on the ground), its
+    /// front the face at `z.y`, as `block` has it.
+    pub fn cuboid(origin: Vec3, along: Vec3, out: Vec3, x: Vec2, y: Vec2, z: Vec2) -> Brush {
+        let up = vec3(0.0, 1.0, 0.0)
+        let mut corners: List<Vec3> = List::with_capacity(8)
+        for depth in [z.y, z.x] {
+            corners.push(origin + along * x.x + up * y.x + out * depth)
+            corners.push(origin + along * x.y + up * y.x + out * depth)
+            corners.push(origin + along * x.y + up * y.y + out * depth)
+            corners.push(origin + along * x.x + up * y.y + out * depth)
+        }
+        Brush::block(&corners, along, out)
+    }
+
     /// `block`, with the face under it shown too: for what is seen from below, as a roof's slab is.
     pub fn solid(corners: &List<Vec3>, along: Vec3, out: Vec3) -> Brush {
         let mut brush = Brush::block(corners, along, out)

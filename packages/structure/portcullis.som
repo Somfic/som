@@ -31,15 +31,7 @@ impl Detail for Portcullis {
             let top = gap.top_at(x) - 0.06
             if top - bottom < 0.3 { continue }
             let at = (dx: f32, y: f32, z: f32) => lift(centre + across * (x + dx) + n * z, y)
-            // The bar's eight corners: the front's (out of the way) low left, low right, high right, high left, then the back's.
-            let mut corners: List<Vec3> = List::with_capacity(8)
-            for z in [.bar * 0.5, -.bar * 0.5] {
-                corners.push(at(-.bar * 0.5, bottom, z))
-                corners.push(at(.bar * 0.5, bottom, z))
-                corners.push(at(.bar * 0.5, top, z))
-                corners.push(at(-.bar * 0.5, top, z))
-            }
-            let mut brush = Brush::block(&corners, across3, n3)
+            let mut brush = Brush::cuboid(lift(centre + across * x, 0.0), across3, n3, vec2(-.bar * 0.5, .bar * 0.5), vec2(bottom, top), vec2(-.bar * 0.5, .bar * 0.5))
             // The point: the lower front and back edges taken off by planes that go from `spike` up the face to the middle of the bar's depth.
             let (fa, fb) = (at(-.bar * 0.5, bottom, .bar * 0.5), at(.bar * 0.5, bottom, .bar * 0.5))
             brush.clip(Plane::through_three(fa + up * .spike, fa - n3 * (.bar * 0.5), fb + up * .spike, fa))
