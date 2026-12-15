@@ -529,3 +529,20 @@ fn the_level_is_breached_at_the_south_of_its_curve_and_nowhere_near_its_gate() {
     assert(damage(vec3(-23.0, 5.0, 0.0)) == 0.0 && damage(vec3(-55.5, 20.0, 0.0)) == 0.0, "the gate and the keep untouched")
     assert(castle().damage(vec3(breach.x, 9.0, breach.y)) == damage(vec3(breach.x, 9.0, breach.y)), "the plan's damage is the level's")
 }
+
+@test
+fn a_square_tower_standing_free_has_a_bartizan_on_each_corner_and_one_by_a_wall_not_there() {
+    let slate = (wall: bool) => {
+        let mut only = structure::Palette::new()
+        only.add(string::from("slate"), structure::Pictures::files("none", 1.0, 0.0, 0.0), (s) => s.tag == "slate")
+        only.add(string::from("rest"), structure::Pictures::files("none", 1.0, 0.0, 0.0), (s) => true)
+        let mut plan = Plan::new()
+        if wall { plan.walls.push(Wall::around(square(12.0), WallStyle::curtain())) }
+        plan.towers.push(Tower::square(vec2(12.0, 12.0), 3.5, 13.0, TowerStyle::corner()))
+        plan.details.push(bartizans())
+        count(&plan.build(only), 0)
+    }
+    let free = slate(false)
+    assert(free > 0 && free % 4 == 0, "a cone on each of its four corners")
+    assert(slate(true) * 4 == free * 3, "and none on the corner inside the courtyard")
+}
