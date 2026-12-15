@@ -103,6 +103,19 @@ seed are the same.
 - **The ways through, swept.** The sides of a way through a wall (`gate_sides` in `example/level/gates.som`) are still
   the castle's: they are the profile's own shape, and belong in the sweep. The stairs up to a walk are the castle's too,
   and could be a claiming detail on a wall's inside.
-- **Building faster.** `Scene::occupied` goes over every structure and solid each time it is asked, and a spot works out
-  everything it can be told (`to_gap`, `exposed`, damage) whether its predicate asks or not: a grid of what is where,
-  and what a spot is told worked out when asked.
+- **Tags as enums.** What a face is (`outside`, `merlon`, `timber`) is a string the program names and the palette and
+  the predicates compare. A program could say its tags as an enum of its own, the structure package taking them
+  through a trait (a tag's name and its material), so that a misspelt tag is an error and not a face of the wrong
+  stone. The level's tests already say what each part is made of as one (`Made`).
+- **Enums and the GPU.** A shader can use an enum, but the host can't give the GPU one in its uniforms or buffers: a
+  struct the GPU is given keeps a number (`Sky::kind`, `scene::Light::kind`, a material's packed kinds), and the program
+  says it by the enum (`SkyKind`, `model::Kind`), turned to its number (`as i32`) where it is handed over.
+
+## How fast it is built
+
+The level's castle (about 80 000 triangles) is built in about 40 ms, compiled; it took 112 ms before each structure
+had a box (`Scene::boxes`) that a place is looked for in first. Profiled (`som run --profile` of a program that builds
+it), most of what is left is the hoarding asking each face's neighbours about themselves (`facets_of` again for each
+face it is built on) and the openings' places asking what is in front and behind (`Scene::occupied`, a few times a
+place). What a spot is told that its predicate may not ask (`to_gap`, `exposed`, the damage) is about 1% of it: not
+worth working out later.
