@@ -399,3 +399,13 @@ fn four_joints_are_packed_two_to_a_word_of_16_bits_each() {
 fn a_skeleton_of_a_few_hundred_joints_is_one_a_corner_can_name() {
     assert(MOST_JOINTS >= 1024, "{MOST_JOINTS} joints")
 }
+
+@test
+fn a_corners_context_is_kept_to_a_256th_from_minus_128_to_128() {
+    for (a, b) in [(0.0, 0.0), (1.5, -2.25), (-127.9, 127.9), (12.0, 0.004)] {
+        let back = unpack_context(pack_context(a, b))
+        assert((back.x - a).abs() <= 1.0 / 512.0 + 0.0001 && (back.y - b).abs() <= 1.0 / 512.0 + 0.0001, "{a} and {b} come back as they were, near enough")
+    }
+    let clamped = unpack_context(pack_context(1000.0, -1000.0))
+    assert(clamped.x > 127.9 && clamped.y < -127.9, "and past the ends as far as it goes")
+}

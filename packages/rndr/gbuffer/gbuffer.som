@@ -352,17 +352,20 @@ pub struct Passed {
     pub handed: f32,
     pub uv1: Vec2,
     pub color: Vec3,
+    /// What the program told of the corners (`model::Mesh::contexts`), for a material's look to read: nought where it told nothing.
+    pub context: Vec4,
 }
 
 /// A corner where the camera sees it: what `Camera::ray` goes through, the other way round.
 @vertex
 pub fn project(c: scene::Corner, draw: &Draw) -> gpu::Vertex<Passed> {
-    projected(draw.view, c.position, c.position, unpack_normal(c.normal), unpack_normal(c.tangent), c.uv, c.uv1, c.part, c.triangle, c.color)
+    let context = vec4(scene::unpack_context(c.context).x, scene::unpack_context(c.context).y, scene::unpack_context(c.context_more).x, scene::unpack_context(c.context_more).y)
+    projected(draw.view, c.position, c.position, unpack_normal(c.normal), unpack_normal(c.tangent), c.uv, c.uv1, c.part, c.triangle, c.color, context)
 }
 
 /// A corner at `position`, which was at `before` a frame before and faces `normal` with its picture's across along `tangent`, as `view` sees it. What `project` and the skinned vertex shader both make: the first
 /// of the corner as it is in the model, the second where its joints have moved it.
-fn projected(view: View, position: Vec3, before: Vec3, normal: Vec3, tangent: Vec3, uv: Vec2, uv1: Vec2, part: u32, triangle: u32, color: u32) -> gpu::Vertex<Passed> {
+fn projected(view: View, position: Vec3, before: Vec3, normal: Vec3, tangent: Vec3, uv: Vec2, uv1: Vec2, part: u32, triangle: u32, color: u32, context: Vec4) -> gpu::Vertex<Passed> {
     let d = position - view.camera.eye
     let across = d.dot(view.camera.right)
     let up = d.dot(view.camera.up)
@@ -372,7 +375,7 @@ fn projected(view: View, position: Vec3, before: Vec3, normal: Vec3, tangent: Ve
     gpu::Vertex {
         // Clip space's `x` and `y` are divided by `depth`, so the jitter is as much of it.
         position: vec4(gpu::Camera::FOCAL * across / view.aspect + view.jitter.x * depth, gpu::Camera::FOCAL * up + view.jitter.y * depth, slope * depth - slope * near, depth),
-        passed: Passed { position, before, normal, uv, part: (part & 2147483647) + 1, triangle, tangent, handed: if part & scene::AGAINST != 0 { -1.0 } else { 1.0 }, uv1, color: scene::unpack_colour(color) },
+        passed: Passed { position, before, normal, uv, part: (part & 2147483647) + 1, triangle, tangent, handed: if part & scene::AGAINST != 0 { -1.0 } else { 1.0 }, uv1, color: scene::unpack_colour(color), context },
     }
 }
 
@@ -429,7 +432,7 @@ pub fn project_skinned(c: scene::SkinnedCorner, d: &SkinnedDraw) -> gpu::Vertex<
     let t = unpack_normal(c.tangent)
     let normal = (m * vec4(n.x, n.y, n.z, 0.0)).xyz.normalized
     let tangent = (m * vec4(t.x, t.y, t.z, 0.0)).xyz.normalized
-    projected(d.draw.view, position, before, normal, tangent, c.uv, c.uv1, c.part + d.part_base, c.triangle, c.color)
+    projected(d.draw.view, position, before, normal, tangent, c.uv, c.uv1, c.part + d.part_base, c.triangle, c.color, vec4(0.0, 0.0, 0.0, 0.0))
 }
 
 /// What a skinned character's pixel is: the same as any surface's.
