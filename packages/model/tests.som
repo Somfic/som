@@ -1,12 +1,12 @@
 // `som test packages/model` runs these, with the rest of the model's.
 
 fn mesh_of(name: string, material: usize) -> Mesh {
-    Mesh { name, material, positions: List::empty(), normals: List::empty(), uvs: List::empty(), uvs1: List::empty(), colours: List::empty(), contexts: List::empty(), indices: List::empty(), joints: List::empty(), weights: List::empty() }
+    Mesh { name, material, positions: List::empty(), normals: List::empty(), uvs: List::empty(), indices: List::empty() }
 }
 
 fn made_of(meshes: List<Mesh>, materials: usize) -> Model {
     let mut all: List<Material> = List::empty()
-    for _ in 0..materials { all.push(Material { pbr: gltf::Material::new(), mask: none, bumps: none, kind: KIND_DEFAULT, kind_map: none, kind_variants: 0, look: 0 }) }
+    for _ in 0..materials { all.push(Material { pbr: gltf::Material::new() }) }
     Model { meshes, materials: all, pictures: List::empty(), lamps: List::empty(), skeleton: none, clips: List::empty() }
 }
 

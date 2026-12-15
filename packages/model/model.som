@@ -37,15 +37,15 @@ pub struct Mesh {
     pub positions: List<Vec3>,
     pub normals: List<Vec3>,
     pub uvs: List<Vec2>,
-    pub uvs1: List<Vec2>,
-    pub colours: List<Vec4>,
+    pub uvs1: List<Vec2> = default(),
+    pub colours: List<Vec4> = default(),
     /// What the program tells the fragment shader of each corner, for a material's look to read (`rndr::gbuffer::Passed::context`): four numbers from -128 to 128, kept to a
     /// 256th. Empty for none: every corner's is nought.
-    pub contexts: List<Vec4>,
+    pub contexts: List<Vec4> = default(),
     pub indices: List<u32>,
     /// Empty for a mesh the skeleton doesn't move: it stays where it is put.
-    pub joints: List<[u32; 4]>,
-    pub weights: List<Vec4>,
+    pub joints: List<[u32; 4]> = default(),
+    pub weights: List<Vec4> = default(),
 }
 
 impl Mesh {
@@ -82,19 +82,19 @@ impl Mesh {
 pub struct Material {
     pub pbr: gltf::Material,
     /// A picture of where the surface is, by its red, apart from the base colour's alpha: an OBJ's `map_d`.
-    pub mask: gltf::TextureRef?,
+    pub mask: gltf::TextureRef? = none,
     /// A picture of the surface's bumps as heights, white high, and how much they count: an OBJ's `bump`.
-    pub bumps: gltf::NormalTexture?,
+    pub bumps: gltf::NormalTexture? = none,
     /// What kind of thing it is (`KIND_SKIN` and the others; 0, `KIND_DEFAULT`, for what isn't said): for a renderer that draws kinds differently, as the toon renderer's looks do (`Model::give_kind`). The materials of skin are made `KIND_SKIN` by
     /// `give_skin`.
-    pub kind: u32,
+    pub kind: u32 = KIND_DEFAULT,
     /// A picture of which kind each place of the surface is (`Model::give_kind_map`): its red is 0 for the material's own `kind` and 1 to 3 (as 0, 85, 170, 255) for the first to the third of `kind_variants`, which has them a byte each. For
     /// what has a few kinds in one material (the lips and the brows and the iris of a face, which share its picture). None for a material of one kind.
-    pub kind_map: gltf::TextureRef?,
-    pub kind_variants: u32,
+    pub kind_map: gltf::TextureRef? = none,
+    pub kind_variants: u32 = 0,
     /// Which of the renderer's looks it is drawn with (`rndr::gbuffer::Rasteriser::add_look`, which gives each its number): 0 for the G-buffer's own. A program's look reads what its
     /// meshes tell of their corners (`Mesh::contexts`).
-    pub look: u32,
+    pub look: u32 = 0,
 }
 
 impl Material {
@@ -262,7 +262,7 @@ impl Model {
         let mut skeleton: anim::Skeleton? = none
         if rig { skeleton = rig.skeleton }
         let mut materials: List<Material> = List::with_capacity(doc.materials.len)
-        for m in doc.materials { materials.push(Material { pbr: m, mask: none, bumps: none, kind: KIND_DEFAULT, kind_map: none, kind_variants: 0, look: 0 }) }
+        for m in doc.materials { materials.push(Material { pbr: m }) }
         Model { meshes, materials, pictures, lamps, skeleton, clips }
     }
 
@@ -344,7 +344,7 @@ impl Model {
             pbr.metallic_factor = 0.0
             let colour = picture_of(&mut pictures, &beside, &m.diffuse_map)
             if colour { pbr.base_color_texture = gltf::TextureRef { index: colour, tex_coord: 0, transform: none } }
-            let mut material = Material { pbr, mask: none, bumps: none, kind: KIND_DEFAULT, kind_map: none, kind_variants: 0, look: 0 }
+            let mut material = Material { pbr }
             let mask = picture_of(&mut pictures, &beside, &m.mask_map)
             if mask { material.mask = gltf::TextureRef { index: mask, tex_coord: 0, transform: none } }
             let normal = picture_of(&mut pictures, &beside, &m.normal_map)
@@ -366,7 +366,7 @@ impl Model {
             // An OBJ's `v` goes up from the bottom.
             let mut uvs: List<Vec2> = List::with_capacity(part.uvs.len)
             for uv in &part.uvs { uvs.push(vec2(uv.x, 1.0 - uv.y)) }
-            meshes.push(Mesh { name: part.name, material: made, positions: part.positions, normals: part.normals, uvs, uvs1: List::empty(), colours: List::empty(), contexts: List::empty(), indices: part.indices, joints: List::empty(), weights: List::empty() })
+            meshes.push(Mesh { name: part.name, material: made, positions: part.positions, normals: part.normals, uvs, indices: part.indices })
         }
         Model { meshes, materials, pictures, lamps: List::empty(), skeleton: none, clips: List::empty() }
     }
@@ -431,7 +431,7 @@ impl Model {
                 pbr.emissive_factor = vec3(1.0, 1.0, 1.0)
                 pbr.base_color_factor = vec4(0.0, 0.0, 0.0, 1.0)
             }
-            materials.push(Material { pbr, mask: none, bumps: none, kind: KIND_DEFAULT, kind_map: none, kind_variants: 0, look: 0 })
+            materials.push(Material { pbr })
             let mut layers = mesh.uvs
             let uvs = layers.remove(0) else List::empty()
             let uvs1 = layers.remove(0) else List::empty()

@@ -32,12 +32,12 @@ pub struct Pattern {
     pub spacing: f32,
     pub margin: f32,
     pub first: f32,
-    pub step: f32,
-    pub rows: i32,
-    pub stagger: bool,
-    pub jitter: f32,
-    pub drift: f32,
-    pub skip: f32,
+    pub step: f32 = 1.0,
+    pub rows: i32 = 1,
+    pub stagger: bool = false,
+    pub jitter: f32 = 0.0,
+    pub drift: f32 = 0.0,
+    pub skip: f32 = 0.0,
 }
 
 /// A place a detail might go, which its predicate (`when`) says yes or no to: where on which face it is, what is in front of it and behind it.
