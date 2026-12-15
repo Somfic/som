@@ -36,7 +36,7 @@ impl Crest {
 }
 
 /// The place on `points` (closed) nearest `p`, along the line from the middle of them through `p` as far as it crosses them: where a ray out of the middle meets the ring.
-fn nearest_on(points: &List<Vec2>, p: Vec2) -> Vec2 {
+mod fn nearest_on(points: &List<Vec2>, p: Vec2) -> Vec2 {
     let n = points.len
     if n == 0 { return p }
     let mut centre = vec2(0.0, 0.0)

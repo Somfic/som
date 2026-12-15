@@ -613,3 +613,15 @@ fn the_levels_lean_tos_stand_inside_its_walls_and_no_loop_is_cut_into_one() {
     }
     assert(loops(&plan.build(palette())) < loops(&bare.build(palette())), "fewer loops, none into a lean-to")
 }
+
+@test
+fn the_levels_chimneys_stand_on_the_keep_and_not_on_a_lower_tower() {
+    let top_of = (height: f32) => {
+        let mut plan = Plan::new()
+        plan.towers.push(Tower::square(vec2(0.0, 0.0), 4.5, height, TowerStyle::corner()))
+        plan.details.push(chimneys())
+        highest(&plan.build(palette()), STONE)
+    }
+    assert(top_of(24.0) > 24.0 + 2.9, "over the keep's roof, clear of its parapet")
+    assert(top_of(14.0) < 14.0 + 1.3, "none on a tower")
+}
