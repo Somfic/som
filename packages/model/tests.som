@@ -1,7 +1,7 @@
 // `som test packages/model` runs these, with the rest of the model's.
 
 fn mesh_of(name: string, material: usize) -> Mesh {
-    Mesh { name, material, positions: List::empty(), normals: List::empty(), uvs: List::empty(), uvs1: List::empty(), colours: List::empty(), indices: List::empty(), joints: List::empty(), weights: List::empty() }
+    Mesh { name, material, positions: List::empty(), normals: List::empty(), uvs: List::empty(), uvs1: List::empty(), colours: List::empty(), contexts: List::empty(), indices: List::empty(), joints: List::empty(), weights: List::empty() }
 }
 
 fn made_of(meshes: List<Mesh>, materials: usize) -> Model {

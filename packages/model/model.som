@@ -39,6 +39,9 @@ pub struct Mesh {
     pub uvs: List<Vec2>,
     pub uvs1: List<Vec2>,
     pub colours: List<Vec4>,
+    /// What the program tells the fragment shader of each corner, for a material's look to read (`rndr::gbuffer::Passed::context`): four numbers from -128 to 128, kept to a
+    /// 256th. Empty for none: every corner's is nought.
+    pub contexts: List<Vec4>,
     pub indices: List<u32>,
     /// Empty for a mesh the skeleton doesn't move: it stays where it is put.
     pub joints: List<[u32; 4]>,
@@ -239,6 +242,7 @@ impl Model {
                     uvs: doc.uvs(&primitive, 0)?,
                     uvs1: doc.uvs(&primitive, 1)?,
                     colours: doc.colors(&primitive)?,
+                    contexts: List::empty(),
                     indices,
                     joints,
                     weights,
@@ -359,7 +363,7 @@ impl Model {
             // An OBJ's `v` goes up from the bottom.
             let mut uvs: List<Vec2> = List::with_capacity(part.uvs.len)
             for uv in &part.uvs { uvs.push(vec2(uv.x, 1.0 - uv.y)) }
-            meshes.push(Mesh { name: part.name, material: made, positions: part.positions, normals: part.normals, uvs, uvs1: List::empty(), colours: List::empty(), indices: part.indices, joints: List::empty(), weights: List::empty() })
+            meshes.push(Mesh { name: part.name, material: made, positions: part.positions, normals: part.normals, uvs, uvs1: List::empty(), colours: List::empty(), contexts: List::empty(), indices: part.indices, joints: List::empty(), weights: List::empty() })
         }
         Model { meshes, materials, pictures, lamps: List::empty(), skeleton: none, clips: List::empty() }
     }
@@ -436,6 +440,7 @@ impl Model {
                 uvs,
                 uvs1,
                 colours: mesh.colours,
+                contexts: List::empty(),
                 indices: mesh.indices,
                 joints: mesh.joints,
                 weights: mesh.weights,

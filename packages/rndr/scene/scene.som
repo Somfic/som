@@ -31,8 +31,8 @@ use rndr::pbr
 @const BUMP: f32 = 4.0
 
 /// What the vertex shader takes: a corner of a triangle, where it is, which way it faces, where in its picture, and which part and triangle of the model that is.
-/// Packed, 48 bytes: the two directions as the octahedron's coordinates in a word (`pack_direction`, which `gbuffer::unpack_normal` reads), the colour a byte a channel,
-/// and whether the picture's down runs against `normal` crossed with its across in the top bit of `part`.
+/// Packed, 56 bytes: the two directions as the octahedron's coordinates in a word (`pack_direction`, which `gbuffer::unpack_normal` reads), the colour a byte a channel,
+/// the context two numbers a word (`pack_context`), and whether the picture's down runs against `normal` crossed with its across in the top bit of `part`.
 pub struct Corner {
     pub position: Vec3,
     pub normal: u32,
@@ -45,6 +45,9 @@ pub struct Corner {
     /// colour the model gives the corner (white where it gives none).
     pub uv1: Vec2,
     pub color: u32,
+    /// What the program tells the fragment shader of the corner (`model::Mesh::contexts`), two numbers to a word (`pack_context`), nought where it tells nothing.
+    pub context: u32,
+    pub context_more: u32,
 }
 
 /// The top bit of a `Corner`'s `part`: down runs against `normal` crossed with `tangent` (`handed` -1), not with it.
@@ -69,6 +72,16 @@ pub fn pack_direction(n: Vec3) -> u32 {
 }
 
 /// `c`, each channel from 0 to 1, a byte each in a word.
+/// Two numbers from -128 to 128 in a word, each kept to a 256th in its 16 bits: the first in the low ones. What a corner's context is kept in (`unpack_context`).
+pub fn pack_context(a: f32, b: f32) -> u32 {
+    let low = ((a.clamp(-128.0, 127.996) + 128.0) * 256.0 + 0.5) as u32
+    let high = ((b.clamp(-128.0, 127.996) + 128.0) * 256.0 + 0.5) as u32
+    low.min(65535) | (high.min(65535) << 16)
+}
+
+/// The two numbers of a word `pack_context` made.
+pub fn unpack_context(word: u32) -> Vec2 = vec2((word & 65535) as f32 / 256.0 - 128.0, (word >> 16) as f32 / 256.0 - 128.0);
+
 pub fn pack_colour(c: Vec3) -> u32 {
     let r = (c.x.clamp(0.0, 1.0) * 255.0 + 0.5) as u32
     let g = (c.y.clamp(0.0, 1.0) * 255.0 + 0.5) as u32
@@ -445,6 +458,8 @@ mod struct Piece {
     /// The second set of coordinates, if the model has one, and a colour for each corner.
     pub uvs1: List<Vec2>,
     pub colors: List<Vec3>,
+    /// What the program tells the fragment shader of each corner (`model::Mesh::contexts`), or none.
+    pub contexts: List<Vec4>,
     pub indices: List<u32>,
 }
 
@@ -736,7 +751,7 @@ mod fn pieces_of(meshes: List<model::Mesh>, plain: usize) -> List<Piece> {
         for uv in &mesh.uvs1 { flipped_two.push(vec2(uv.x, 1.0 - uv.y)) }
         let mut tints: List<Vec3> = List::with_capacity(mesh.colours.len)
         for colour in &mesh.colours { tints.push(vec3(colour.x, colour.y, colour.z)) }
-        pieces.push(Piece { material: mesh.material else plain, positions: mesh.positions, normals: mesh.normals, uvs: flipped, uvs1: flipped_two, colors: tints, indices: mesh.indices })
+        pieces.push(Piece { material: mesh.material else plain, positions: mesh.positions, normals: mesh.normals, uvs: flipped, uvs1: flipped_two, colors: tints, contexts: mesh.contexts, indices: mesh.indices })
     }
     pieces
 }
@@ -890,9 +905,9 @@ mod fn add_tangent(sums: &mut List<Vec3>, hands: &mut List<f32>, at: usize, tang
 mod fn corner_of(part: &Piece, index: u32, flat: Vec3, part_number: u32, triangle: u32, tangent: Vec3, handed: f32) -> Corner {
     let at = index as usize
     let marked = if handed < 0.0 { part_number | AGAINST } else { part_number }
-    let nowhere = Corner { position: vec3(0.0, 0.0, 0.0), normal: pack_direction(flat), uv: vec2(0.0, 0.0), part: marked, triangle, tangent: pack_direction(tangent), uv1: vec2(0.0, 0.0), color: pack_colour(vec3(1.0, 1.0, 1.0)) }
+    let nowhere = Corner { position: vec3(0.0, 0.0, 0.0), normal: pack_direction(flat), uv: vec2(0.0, 0.0), part: marked, triangle, tangent: pack_direction(tangent), uv1: vec2(0.0, 0.0), color: pack_colour(vec3(1.0, 1.0, 1.0)), context: pack_context(0.0, 0.0), context_more: pack_context(0.0, 0.0) }
     let position = part.positions.get(at) else return nowhere
-    Corner { position: *position, normal: pack_direction(normal_of(part, at, flat)), uv: uv_of(part, at), part: marked, triangle, tangent: pack_direction(tangent), uv1: uv1_of(part, at), color: pack_colour(color_of(part, at)) }
+    Corner { position: *position, normal: pack_direction(normal_of(part, at, flat)), uv: uv_of(part, at), part: marked, triangle, tangent: pack_direction(tangent), uv1: uv1_of(part, at), color: pack_colour(color_of(part, at)), context: pack_context(context_of(part, at).x, context_of(part, at).y), context_more: pack_context(context_of(part, at).z, context_of(part, at).w) }
 }
 
 /// Which way across a triangle its picture's across runs, a length of 1, and whether its down
@@ -993,6 +1008,12 @@ fn bake_albedos(gpu: &mut wgpu::Gpu, looks: &List<Look>) -> gpu::TextureArray {
 mod fn color_of(part: &Piece, at: usize) -> Vec3 {
     let color = part.colors.get(at) else return vec3(1.0, 1.0, 1.0)
     *color
+}
+
+/// What the program tells the fragment shader of corner `at`, or nought.
+mod fn context_of(part: &Piece, at: usize) -> Vec4 {
+    let context = part.contexts.get(at) else return vec4(0.0, 0.0, 0.0, 0.0)
+    *context
 }
 
 /// The lights a model places (a glTF's `KHR_lights_punctual`), in the model's space: the sun for a directional
