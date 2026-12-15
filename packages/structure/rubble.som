@@ -31,17 +31,17 @@ impl Detail for Rubble {
             let many = (damage * .count as f32).round() as i32
             for j in 0..many {
                 let place = face.at(s, 0.0, foot) + vec3(j as f32 * 0.37, 0.0, k as f32 * 0.53)
-                let r = (salt: f32) => seeded(place, salt, seed)
-                let size = .size.x + (.size.y - .size.x) * r(81.0)
-                let along = s + (r(82.0) - 0.5) * .spacing
-                let away = .spread * r(83.0) * r(83.5)
-                let angle = r(84.0) * 6.2831855
+                let r = (salt: f32) => seeded(place, RUBBLE + salt, seed)
+                let size = .size.x + (.size.y - .size.x) * r(1.0)
+                let along = s + (r(2.0) - 0.5) * .spacing
+                let away = .spread * r(3.0) * r(3.5)
+                let angle = r(4.0) * 6.2831855
                 let at = face.at(along, 0.0, foot + face.sign * (away + size * 0.5))
                 let turned = vec3(angle.cos(), 0.0, angle.sin())
                 let side = vec3(-turned.z, 0.0, turned.x)
                 // Half sunk into the ground, longer than it is high.
                 let origin = at - turned * (size * 0.5) - side * (size * 0.35) - up * (size * 0.15)
-                scene.built.rough_block(&.tag, origin, turned, side, vec3(size, size * (0.45 + 0.3 * r(85.0)), size * 0.7), Wear::stone().scaled(2.0), vec4(0.0, 0.0, 0.0, 0.0))
+                scene.built.rough_block(&.tag, origin, turned, side, vec3(size, size * (0.45 + 0.3 * r(5.0)), size * 0.7), Wear::stone().scaled(2.0), vec4(0.0, 0.0, 0.0, 0.0))
             }
         }
     }

@@ -187,8 +187,8 @@ impl Built {
         let i = self.index(tag, at, looks)
         let from = self.part_len(i)
         let part = self.parts.get_mut(i) else return
-        let light = 0.78 + 0.4 * seeded(at, 1.0, part.seed)
-        let warm = (seeded(at, 2.0, part.seed) - 0.5) * 0.12
+        let light = 0.78 + 0.4 * seeded(at, LIGHT, part.seed)
+        let warm = (seeded(at, WARM, part.seed) - 0.5) * 0.12
         let before = part.tint
         part.tint = vec4(light * (1.0 + warm), light, light * (1.0 - warm), 1.0)
         part.brush(brush, vec2(at.x * 0.37 + at.z * 0.61, at.y * 0.53))
