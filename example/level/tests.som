@@ -546,3 +546,22 @@ fn a_square_tower_standing_free_has_a_bartizan_on_each_corner_and_one_by_a_wall_
     assert(free > 0 && free % 4 == 0, "a cone on each of its four corners")
     assert(slate(true) * 4 == free * 3, "and none on the corner inside the courtyard")
 }
+
+@test
+fn a_door_onto_a_walk_is_not_a_gate_for_what_is_near_a_gate() {
+    let low = (doors: bool) => {
+        let mut plan = Plan::new()
+        plan.walls.push(Wall::around(square(12.0), WallStyle::curtain()))
+        plan.towers.push(Tower::square(vec2(12.0, 12.0), 3.0, 14.0, TowerStyle::corner()))
+        plan.walk_doors = doors
+        plan.details.push(gate_loops())
+        count(&plan.build(palette()), STONE)
+    }
+    assert(low(true) > 0 && low(false) > 0, "built")
+    // No gate: no low loops, whether the tower has doors from the walk or not; the doors themselves add their stone.
+    let mut bare = Plan::new()
+    bare.walls.push(Wall::around(square(12.0), WallStyle::curtain()))
+    bare.towers.push(Tower::square(vec2(12.0, 12.0), 3.0, 14.0, TowerStyle::corner()))
+    let plain = count(&bare.build(palette()), STONE)
+    assert(low(true) == plain, "no loops by the doors onto the walk")
+}
