@@ -139,6 +139,22 @@ impl Surface {
     /// `anisotropy_amount`.
     pub fn anisotropy_direction(&self) -> Vec3 = unpack_normal(.third.y as u32);
 
+    /// The surface with its colour multiplied by `by` (in linear light): what a look (`Look`) darkens, stains and tints it by. Which of its material's kinds it is stays.
+    pub fn tinted(&self, by: Vec3) -> Surface {
+        let mut s = *self
+        let kept = (.first.x as u32) & 3221225472
+        s.first = words(pack_colour(.albedo() as Vec3 * by) | kept, .first.y as u32, .first.z as u32, .first.w as u32)
+        s
+    }
+
+    /// The surface as rough as `roughness` (from 0, a mirror, to 1): what a look makes wet (smoother) or dusty (rougher).
+    pub fn with_roughness(&self, roughness: f32) -> Surface {
+        let mut s = *self
+        let made = .first.w as u32
+        s.first = words(.first.x as u32, .first.y as u32, .first.z as u32, (made & 4294902015) | (byte(roughness) << 8))
+        s
+    }
+
     /// What the surface here is made of: `base`, the factors of its material, with this pixel's
     /// colour, metal and roughness, and its pictures' share of the rest.
     pub fn params(&self, base: pbr::Params) -> pbr::Params {
@@ -188,7 +204,7 @@ impl Surface {
 }
 
 /// `c`, each colour from 0 to 1, in a word: 10 bits of each.
-fn pack_colour(c: Vec3) -> u32 {
+mod fn pack_colour(c: Vec3) -> u32 {
     let r = (c.x.clamp(0.0, 1.0) * 1023.0 + 0.5) as u32
     let g = (c.y.clamp(0.0, 1.0) * 1023.0 + 0.5) as u32
     let b = (c.z.clamp(0.0, 1.0) * 1023.0 + 0.5) as u32
@@ -207,7 +223,7 @@ fn pack_rgb8(c: Vec3) -> u32 {
 fn unpack_rgb8(word: u32) -> Color<ColorSpace::Linear> = linear((word & 255) as f32 / 255.0, ((word >> 8) & 255) as f32 / 255.0, ((word >> 16) & 255) as f32 / 255.0);
 
 /// Four words as a render target's item.
-fn words(a: u32, b: u32, c: u32, d: u32) -> Vec4i = Vector::new([a as i32, b as i32, c as i32, d as i32]);
+mod fn words(a: u32, b: u32, c: u32, d: u32) -> Vec4i = Vector::new([a as i32, b as i32, c as i32, d as i32]);
 
 /// `c`, each colour from 0 to 1, in 16 bits: 5, 6 and 5.
 fn pack_565(c: Vec3) -> u32 {
@@ -221,7 +237,7 @@ fn pack_565(c: Vec3) -> u32 {
 fn byte(x: f32) -> u32 = (x.clamp(0.0, 1.0) * 255.0 + 0.5) as u32;
 
 /// `metallic`, `roughness` and `occlusion`, each from 0 to 1, in a word, a byte each.
-fn pack_made(metallic: f32, roughness: f32, occlusion: f32) -> u32 {
+mod fn pack_made(metallic: f32, roughness: f32, occlusion: f32) -> u32 {
     let m = (metallic.clamp(0.0, 1.0) * 255.0 + 0.5) as u32
     let r = (roughness.clamp(0.0, 1.0) * 255.0 + 0.5) as u32
     let o = (occlusion.clamp(0.0, 1.0) * 255.0 + 0.5) as u32
@@ -744,12 +760,30 @@ impl Draw {
     }
 }
 
-/// Draws each of `meshes`, as its `skins` say, into `image`.
-fn draw_meshes(gpu: &mut wgpu::Gpu, material: &mut wgpu::Material<scene::Corner, Draw>, image: &mut gpu::Image<Surface>, meshes: &List<wgpu::Mesh<scene::Corner>>, skins: &List<scene::Skin>, view: View) {
-    for i in 0..meshes.len {
-        let mesh = meshes.get(i) else continue
-        let skin = skins.get(i) else continue
-        material.draw_to(gpu, image, mesh, Draw::of(skin, view))
+/// A look: a fragment shader a material is drawn with in place of the G-buffer's own (`surface`), as a program writes it. It is a `@fragment` taking what `project` passes and the
+/// material's `Draw`, as `surface` does, and giving a `Surface`: most often `surface`'s, changed (`Surface::tinted`, `Surface::with_roughness`) by what it works out from where the pixel is
+/// (`Passed::position`) and what the program told of the corners (`Passed::context`, from `model::Mesh::contexts`).
+///
+/// ```
+/// @fragment
+/// fn mossy(p: gbuffer::Passed, d: &gbuffer::Draw) -> gbuffer::Surface = gbuffer::surface(p, d).tinted(vec3(0.8, 1.0, 0.8));
+/// let look = rasteriser.add_look(gbuffer::Look::of(mossy))   // a material whose `look` is this number is drawn with it
+/// ```
+///
+/// The real-time and the toon renderers both draw what the G-buffer holds, so a look is theirs too. A part drawn lit as it is drawn (glass, with what is behind it) is drawn as `surface` has it.
+pub struct Look {
+    drawn: wgpu::Material<scene::Corner, Draw>,
+    /// The same, drawn after a prepass (`Rasteriser::after`).
+    after: wgpu::Material<scene::Corner, Draw>,
+}
+
+impl Look {
+    /// The look of `fragment`, its corners where `project` puts them, as every part's are, so that the prepass's depths are its depths.
+    pub fn of<F: fn(Passed, &Draw) -> Surface>(fragment: F) -> Look {
+        let drawn = wgpu::Material::targets(project, fragment)
+        let mut after = wgpu::Material::targets(project, fragment)
+        after.after_prepass()
+        Look { drawn, after }
     }
 }
 
@@ -765,6 +799,8 @@ pub struct Rasteriser {
     skinned: wgpu::Material<scene::SkinnedCorner, SkinnedDraw>,
     /// 1 if the pictures of which kind each place is are looked up as it draws (`View::kinds`): set by the pass that draws, from what the frame wants.
     pub kinds: f32,
+    /// The looks a program gave it (`add_look`), the first being look 1.
+    looks: List<Look>,
 }
 
 impl Rasteriser {
@@ -775,7 +811,26 @@ impl Rasteriser {
         let mut depths = wgpu::Material::depth(project)
         depths.mirror(&after)
         let skinned = wgpu::Material::targets(project_skinned, surface_skinned)
-        Rasteriser { drawn, after, depths, skinned, kinds: 0.0 }
+        Rasteriser { drawn, after, depths, skinned, kinds: 0.0, looks: List::empty() }
+    }
+
+    /// Draws each material whose `look` is the number it gives (1 for the first, and so on) with `look` from now on (`Look`). A material whose look it hasn't been given is drawn
+    /// as `surface` has it.
+    pub fn add_look(&mut self, look: Look) -> u32 {
+        self.looks.push(look)
+        self.looks.len as u32
+    }
+
+    /// Draws `mesh` as `skin` says into `image`: with the look it names, or the G-buffer's own; as it is drawn after a prepass if `after`.
+    fn draw_one(&mut self, gpu: &mut wgpu::Gpu, image: &mut gpu::Image<Surface>, mesh: &wgpu::Mesh<scene::Corner>, skin: &scene::Skin, view: View, after: bool) {
+        if skin.look > 0 {
+            let look = self.looks.get_mut((skin.look - 1) as usize)
+            if look {
+                if after { look.after.draw_to(gpu, image, mesh, Draw::of(skin, view)) } else { look.drawn.draw_to(gpu, image, mesh, Draw::of(skin, view)) }
+                return
+            }
+        }
+        if after { self.after.draw_to(gpu, image, mesh, Draw::of(skin, view)) } else { self.drawn.draw_to(gpu, image, mesh, Draw::of(skin, view)) }
     }
 
     /// The view `camera` and `jitter` make of a picture the size of `image`.
@@ -805,11 +860,7 @@ impl Rasteriser {
         for i in 0..model.meshes.len {
             let mesh = model.meshes.get(i) else continue
             let skin = model.skins.get(i) else continue
-            if skin.masked {
-                self.drawn.draw_to(gpu, image, mesh, Draw::of(skin, view))
-            } else {
-                self.after.draw_to(gpu, image, mesh, Draw::of(skin, view))
-            }
+            self.draw_one(gpu, image, mesh, skin, view, !skin.masked)
         }
     }
 
@@ -844,7 +895,11 @@ impl Rasteriser {
             jitter: vec2(jitter.x * 2.0 / width, -jitter.y * 2.0 / height),
             kinds: self.kinds,
         }
-        draw_meshes(gpu, &mut self.drawn, image, &model.meshes, &model.skins, view)
+        for i in 0..model.meshes.len {
+            let mesh = model.meshes.get(i) else continue
+            let skin = model.skins.get(i) else continue
+            self.draw_one(gpu, image, mesh, skin, view, false)
+        }
     }
 }
 

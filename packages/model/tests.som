@@ -6,7 +6,7 @@ fn mesh_of(name: string, material: usize) -> Mesh {
 
 fn made_of(meshes: List<Mesh>, materials: usize) -> Model {
     let mut all: List<Material> = List::empty()
-    for _ in 0..materials { all.push(Material { pbr: gltf::Material::new(), mask: none, bumps: none, kind: KIND_DEFAULT, kind_map: none, kind_variants: 0 }) }
+    for _ in 0..materials { all.push(Material { pbr: gltf::Material::new(), mask: none, bumps: none, kind: KIND_DEFAULT, kind_map: none, kind_variants: 0, look: 0 }) }
     Model { meshes, materials: all, pictures: List::empty(), lamps: List::empty(), skeleton: none, clips: List::empty() }
 }
 
