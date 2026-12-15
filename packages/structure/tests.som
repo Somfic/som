@@ -1574,3 +1574,18 @@ fn a_spur_rises_from_the_ground_out_in_front_of_a_corner_to_its_face() {
     assert(furthest > 4.3 && furthest < 4.5, "out the way between the faces, two metres from the corner")
     assert((highest - 3.0).abs() < 0.001, "up to three metres")
 }
+
+@test
+fn buttresses_clasp_each_corner_one_on_each_face() {
+    let mut details: List<any Detail> = List::empty()
+    details.push(CornerButtress { tag: string::from("pier"), when: (c) => c.tag == "outside", width: 0.9, depth: 1.0, stages: 2, height: 4.0, slope: 0.3 })
+    let mut scene = Scene::new(two_materials())
+    scene.structures.push(Structure::new(string::from("tower"), square(3.0), tower_profile()))
+    scene.build(&details)
+    assert(scene.solids.len == 8, "two at each of the four corners")
+    assert(wound_in(&scene, 1), "wound as they face")
+    // Each flush with its corner: nothing past the corner along the face it is on, and its foot a metre out.
+    for solid in &scene.solids {
+        for p in &solid.footprint { assert(p.x.abs() < 4.001 && p.y.abs() < 4.001 && (p.x.abs() > 2.999 || p.y.abs() > 2.999), "against the faces, by the corners") }
+    }
+}
