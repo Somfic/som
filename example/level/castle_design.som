@@ -63,6 +63,7 @@ mod fn castle() -> Plan {
     let (kx, kz) = (-55.5, 4.5)
     plan.towers.push(Tower::square(vec2(kx, 0.0), kz, 24.0, style))
     for (dx, dz) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] { plan.towers.push(roofed_tower(vec2(kx + dx * kz, dz * kz), 1.9, 12, 25.5, 4.5, style)) }
+    plan.details.push(chimneys())
     plan.details.push(merlons())
     plan.details.push(gate_stones())
     plan.details.push(arch_stones())
@@ -120,6 +121,11 @@ mod fn castle_palette(folder: string) -> structure::Palette {
     palette
 }
 
+/// Chimneys on the keep's flat roof, two of them half way out from its middle, 3 metres over it so that they stand clear of its parapet. Before the merlons, which are not where they are.
+mod fn chimneys() -> structure::Chimney {
+    structure::Chimney { tag: string::from("outside"), cap_tag: string::from("cap"), when: (c) => c.closed && c.peak == 0.0 && c.y > 20.0, count: 2, reach: 0.55, size: vec2(1.0, 0.8), above: 3.2 }
+}
+
 /// Merlons on the tops of the parapets, the walls' and the towers': 90 centimetres wide and high, with gaps of 70 between, fitted to each run between corners.
 mod fn merlons() -> structure::Merlons = structure::Merlons { tag: string::from("merlon"), when: (c) => c.tag == "coping", width: 0.9, gap: 0.7, height: 0.9 };
 
@@ -144,7 +150,7 @@ mod fn wall_loops() -> structure::Opening {
 }
 
 /// Lean-tos against the insides of the wards' walls, where the ground is free (not where the stairs, a tower or another lean-to are) and it is not breached: about every 8 metres, some left
-/// out, 6 metres long and 3.5 deep, of rubble under a roof of slate from 4.6 metres at the wall down to 2.8 at the front, a door in the middle of the front. Before the loops, which are not cut
+/// out, 6 metres long and 3.5 deep, of rubble under a roof of slate from 4.6 metres at the wall down to 2.8 at the front, a door in the middle of the front and a chimney over one end. Before the loops, which are not cut
 /// through into them.
 mod fn lean_tos() -> structure::LeanTo {
     structure::LeanTo {
@@ -159,6 +165,7 @@ mod fn lean_tos() -> structure::LeanTo {
         ridge: 4.6,
         wall: 0.5,
         door: 1.1,
+        chimney: 1.2,
     }
 }
 

@@ -1400,7 +1400,7 @@ fn a_garderobe_is_carried_out_of_the_face_open_under_and_the_face_under_it_stain
 }
 
 fn lean_to() -> LeanTo {
-    LeanTo { tag: string::from("outside"), roof_tag: string::from("slate"), timber_tag: string::from("timber"), when: (s) => s.tag == "inside" && !s.exposed, pattern: Pattern { spacing: 0.0, margin: 0.2, first: 1.0, step: 1.0, rows: 1, stagger: false, jitter: 0.0, drift: 0.0, skip: 0.0 }, length: 4.0, depth: 2.5, eaves: 2.6, ridge: 4.0, wall: 0.4, door: 1.0 }
+    LeanTo { tag: string::from("outside"), roof_tag: string::from("slate"), timber_tag: string::from("timber"), when: (s) => s.tag == "inside" && !s.exposed, pattern: Pattern { spacing: 0.0, margin: 0.2, first: 1.0, step: 1.0, rows: 1, stagger: false, jitter: 0.0, drift: 0.0, skip: 0.0 }, length: 4.0, depth: 2.5, eaves: 2.6, ridge: 4.0, wall: 0.4, door: 1.0, chimney: 1.0 }
 }
 
 @test
@@ -1421,4 +1421,26 @@ fn a_lean_to_goes_up_against_a_courtyards_face_where_the_ground_is_free_and_not_
         if normal.y < -0.5 && a.y > 2.5 { under = true }
     }
     assert(under, "the roof's underside")
+}
+
+@test
+fn a_chimney_stands_clear_of_the_roof_where_it_is_flat_or_a_cone() {
+    let highest_with = (peak: f32) => {
+        let mut details: List<any Detail> = List::empty()
+        details.push(Chimney { tag: string::from("stack"), cap_tag: string::from("stack"), when: (c) => c.closed, count: 1, reach: 0.5, size: vec2(0.8, 0.6), above: 1.5 })
+        let mut scene = Scene::new(two_materials())
+        let mut tower = Structure::new(string::from("tower"), square(3.0), tower_profile())
+        tower.peak = peak
+        scene.structures.push(tower)
+        scene.build(&details)
+        assert(scene.solids.len == 1, "a solid where it is")
+        assert(wound_in(&scene, 1), "wound as it faces")
+        let part = scene.built.parts.get(1) else return 0.0
+        let mut top: f32 = 0.0
+        for p in &part.positions { top = top.max(p.y) }
+        top
+    }
+    // The roof inside the parapet is at 8, its ring 2.6 from the middle: half way out a cone of 4 is 2 over it there.
+    assert((highest_with(0.0) - 9.5).abs() < 0.01, "1.5 over a flat roof")
+    assert(highest_with(4.0) > 11.4 && highest_with(4.0) < 11.6, "and 1.5 over a cone where it goes through")
 }
