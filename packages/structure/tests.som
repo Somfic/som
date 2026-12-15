@@ -1627,3 +1627,21 @@ fn shutters_hang_in_the_embrasures_between_merlons() {
     // Each board is a block of six faces, two triangles each: twelve or more for each of the embrasures of a side, two or more to a side.
     assert(timber(1.0) >= bare + 4 * 2 * 12, "a shutter in every embrasure")
 }
+
+@test
+fn dormers_stand_out_of_a_roof_with_a_peak_and_not_out_of_a_flat_one() {
+    let built_with = (peak: f32) => {
+        let mut details: List<any Detail> = List::empty()
+        details.push(Dormer { tag: string::from("dormer"), roof_tag: string::from("dormer"), when: (c) => true, count: 2, width: 0.9, height: 0.9, gable: 0.45, up: 0.3 })
+        let mut scene = Scene::new(two_materials())
+        let mut tower = Structure::new(string::from("tower"), square(3.0), tower_profile())
+        tower.peak = peak
+        scene.structures.push(tower)
+        scene.build(&details)
+        assert(wound_in(&scene, 1), "wound as they face")
+        triangles_in(&scene, 1)
+    }
+    let bare = Scene::new(two_materials())
+    assert(built_with(0.0) < built_with(6.0), "fronts, windows, cheeks and roofs on a roof with a peak")
+    assert(triangles_in(&bare, 1) == 0, "nothing before")
+}
