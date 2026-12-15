@@ -278,7 +278,7 @@ impl Controls {
     /// What the `at`th thing is called in the list, and the key that picks it.
     fn label(at: usize) -> string {
         let key = if at < 9 { "{at + 1}" } else if at == 9 { "0" } else { " " }
-        let name = if at == REAL_TIME { string::from("real time") } else if at == PATH_TRACING { string::from("path tracing") } else if at == LIGHT_INDIRECT { string::from("real time: indirect light") } else if at == LIGHT_OCCLUSION { string::from("real time: occlusion") } else if at == OVERDRAW { string::from("real time: overdraw") } else if at == LAYERS { string::from("real time: triangles over each pixel") } else { debug::Inspector::name((at - 2) as i32) }
+        let name = if at == REAL_TIME { string::from("real time") } else if at == PATH_TRACING { string::from("path tracing") } else if at == LIGHT_INDIRECT { string::from("real time: indirect light") } else if at == LIGHT_OCCLUSION { string::from("real time: occlusion") } else if at == OVERDRAW { string::from("real time: overdraw") } else if at == LAYERS { string::from("real time: triangles over each pixel") } else { debug::Map::at((at - 2) as i32).name() }
         "{key}  {name}"
     }
 
@@ -936,7 +936,7 @@ fn main() {
             rows = passes.report(&mut gpu, &frame)
         } else {
             let shown_model = frame.models.get(frame.at) else break
-            inspector.show(&mut gpu, shown_model, frame.camera, (controls.mode - 2) as i32)
+            inspector.show(&mut gpu, shown_model, frame.camera, debug::Map::at((controls.mode - 2) as i32))
             rows = inspector.rows(&mut gpu)
         }
         if bench {
