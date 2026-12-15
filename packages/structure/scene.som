@@ -189,13 +189,14 @@ impl Scene {
         false
     }
 
-    /// How far `p` (on the ground) is from the middle of the nearest way through any structure (`Gap`), or a very great distance if there is none.
+    /// How far `p` (on the ground) is from the middle of the nearest way through any structure from the ground (a `Gap` with no sill: a gate, not a door onto a walk), or a very
+    /// great distance if there is none.
     pub fn to_gap(&self, p: Vec2) -> f32 {
         let mut best: f32 = 1000000000.0
         for s in &.structures {
             let n = s.outline.len
             for e in 0..n {
-                if nth(&s.open, e, 0.0) <= 0.0 { continue }
+                if nth(&s.open, e, 0.0) <= 0.0 || nth(&s.sill, e, 0.0) > 0.0 { continue }
                 let middle = (s.outline[e] + s.outline[(e + 1) % n]) * 0.5
                 best = best.min((middle - p).length)
             }
