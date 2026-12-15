@@ -1549,3 +1549,28 @@ fn cracks_run_down_a_damaged_face_and_none_down_an_intact_one() {
     assert(dark_faces(intact) == 0, "none where it is intact")
     assert(dark_faces(ruined) > 4 * 10 * 4, "every metre of every side where it is ruined, down four metres")
 }
+
+@test
+fn a_spur_rises_from_the_ground_out_in_front_of_a_corner_to_its_face() {
+    let mut details: List<any Detail> = List::empty()
+    details.push(Spur { tag: string::from("spur"), when: (c) => c.tag == "outside" && c.convex, reach: 2.0, height: 3.0, width: 1.2 })
+    let mut scene = {
+        let mut palette = Palette::new()
+        palette.add(string::from("spur"), Pictures::files("x", 1.0, 0.0, 0.0), (s) => s.tag == "spur")
+        palette.add(string::from("rest"), Pictures::files("y", 1.0, 0.0, 0.0), (s) => true)
+        Scene::new(palette)
+    }
+    scene.structures.push(Structure::new(string::from("tower"), square(3.0), tower_profile()))
+    scene.build(&details)
+    assert(scene.solids.len == 4, "one at each of its four corners")
+    assert(wound_in(&scene, 0), "wound as they face")
+    let part = scene.built.parts.get(0) else return
+    let mut furthest: f32 = 0.0
+    let mut highest: f32 = 0.0
+    for p in &part.positions {
+        furthest = furthest.max(p.x.abs().max(p.z.abs()))
+        highest = highest.max(p.y)
+    }
+    assert(furthest > 4.3 && furthest < 4.5, "out the way between the faces, two metres from the corner")
+    assert((highest - 3.0).abs() < 0.001, "up to three metres")
+}
