@@ -157,6 +157,7 @@ fn arrow_loops_are_cut_through_the_wall_where_nothing_is_in_front_of_them_or_beh
 fn a_gatehouse_has_a_passage_through_it_from_its_back_gate_to_its_front() {
     let mut plan = Plan::new()
     plan.towers.push(Tower::gatehouse(vec2(0.0, 0.0), vec2(1.0, 0.0), 9.0, 5.0, 12.0, 3.6, 4.6, 0.0, TowerStyle::corner()))
+    plan.details.push(passages())
     let built = plan.build(palette())
     // The passage's walls are 5 metres long and 4.6 high, looking into the way: a face at each side of it, 1.8 metres from its middle.
     let mut left = false
