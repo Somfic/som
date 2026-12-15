@@ -16,9 +16,17 @@ use wgpu
 pub @const SKY: Color<ColorSpace::Linear> = linear(0.45, 0.6, 0.9) * 0.9
 pub @const GROUND: Color<ColorSpace::Linear> = linear(0.25, 0.22, 0.2) * 0.9
 
-/// The ways to make a sky, `Sky::kind`.
-pub @const GRADIENT: i32 = 0
-pub @const ATMOSPHERE: i32 = 1
+/// The ways to make a sky (`Sky::kind`): a flat gradient between the sky's colour and the ground's, or the air lit by the sun at an hour. Its number is what `SOM_SKY` and the F1 screen say.
+@Eq @Copy
+pub enum SkyKind {
+    Gradient = 0,
+    Atmosphere = 1,
+}
+
+impl SkyKind {
+    /// The kind numbered `at`: an atmosphere at 1, a gradient at any other.
+    pub fn at(at: i32) -> SkyKind = if at == 1 { SkyKind::Atmosphere } else { SkyKind::Gradient };
+}
 
 /// How big a side of the sky's cube is, how many levels it has (each a half as big, and a rougher surface's) and
 /// how many directions a texel of a filtered level looks in.
@@ -178,7 +186,7 @@ mod fn gradient_light(dir: Vec3) -> Vec3 {
 
 /// The light of a sky of `kind` along `dir`: where nothing is, a ray that escapes finds this.
 mod fn light_of(kind: i32, dir: Vec3, sun: Vec3) -> Vec3 {
-    if kind == ATMOSPHERE { atmosphere_light(dir, sun) } else { gradient_light(dir) }
+    if kind == SkyKind::Atmosphere as i32 { atmosphere_light(dir, sun) } else { gradient_light(dir) }
 }
 
 // ---- The cube, and what's made from it.
@@ -215,7 +223,7 @@ impl Copy for Harmonics {}
 impl Harmonics {
     /// The irradiance of a sky of `kind` with the sun the way `sun` is, over `PROJECTED` by `PROJECTED` directions on
     /// each side of a cube.
-    pub fn of(kind: i32, sun: Vec3) -> Harmonics {
+    pub fn of(kind: SkyKind, sun: Vec3) -> Harmonics {
         let mut sum = [vec3(0.0, 0.0, 0.0); 9]
         for face in 0..6 {
             for row in 0..PROJECTED {
@@ -228,7 +236,7 @@ impl Harmonics {
                     let spread = 1.0 + s * s + t * t
                     let weight = 4.0 / (PROJECTED * PROJECTED) as f32 / (spread * spread.sqrt())
                     let d = way.normalized
-                    let seen = light_of(kind, d, sun) * weight
+                    let seen = light_of(kind as i32, d, sun) * weight
                     let basis = basis(d)
                     for i in 0..9 {
                         sum[i] = sum[i] + seen * basis[i]
@@ -278,7 +286,7 @@ pub struct Sky {
     /// taken: red where it's low.
     pub sun: Vec3,
     pub sun_light: Color<ColorSpace::Linear>,
-    /// `GRADIENT` or `ATMOSPHERE`.
+    /// How it was made: a `SkyKind`'s number, as the GPU is given it.
     pub kind: i32,
     /// The air, which light has to go through (`Fog`): none until `SkyMaker::set_fog` says.
     pub fog: Fog,
@@ -406,9 +414,9 @@ impl SkyMaker {
             made: wgpu::Material::new(square, made),
             filter: wgpu::Material::new(square, filtered),
             mesh: gpu.mesh(&corners, &[0, 1, 2, 0, 2, 3]),
-            sky: Sky { cube, harmonics: Harmonics::of(GRADIENT, sun), sun, sun_light: SUN_LIGHT, kind: GRADIENT, fog: Fog::off() },
+            sky: Sky { cube, harmonics: Harmonics::of(SkyKind::Gradient, sun), sun, sun_light: SUN_LIGHT, kind: SkyKind::Gradient as i32, fog: Fog::off() },
         }
-        maker.make(gpu, GRADIENT, vec3(0.3, 1.0, 0.15).normalized)
+        maker.make(gpu, SkyKind::Gradient, vec3(0.3, 1.0, 0.15).normalized)
         maker
     }
 
@@ -422,19 +430,19 @@ impl SkyMaker {
 
     /// Makes a sky of `kind` with the sun the way `towards_sun` is, which then is what `sky` gives: for a gradient
     /// the sun is where it's said and as warm as it always was, for an atmosphere it's as the air leaves it.
-    pub fn make(&mut self, gpu: &mut wgpu::Gpu, kind: i32, towards_sun: Vec3) {
+    pub fn make(&mut self, gpu: &mut wgpu::Gpu, kind: SkyKind, towards_sun: Vec3) {
         let sun = towards_sun.normalized
         for face in 0..6 {
             // The cube it draws into isn't bound too: a texture can't be read and drawn to in one pass.
-            self.made.draw_to_face(gpu, &self.source, face, 0, &self.mesh, Side { face, roughness: 0.0, kind, sun, source: self.sky.cube })
+            self.made.draw_to_face(gpu, &self.source, face, 0, &self.mesh, Side { face, roughness: 0.0, kind: kind as i32, sun, source: self.sky.cube })
         }
         for level in 0..SKY_LEVELS {
             let roughness = level as f32 / (SKY_LEVELS - 1) as f32
             for face in 0..6 {
-                self.filter.draw_to_face(gpu, &self.sky.cube, face, level, &self.mesh, Side { face, roughness, kind, sun, source: self.source })
+                self.filter.draw_to_face(gpu, &self.sky.cube, face, level, &self.mesh, Side { face, roughness, kind: kind as i32, sun, source: self.source })
             }
         }
-        let sun_light = if kind == ATMOSPHERE { Sky::sun_light_through_air(sun) } else { SUN_LIGHT }
-        self.sky = Sky { cube: self.sky.cube, harmonics: Harmonics::of(kind, sun), sun, sun_light, kind, fog: self.sky.fog }
+        let sun_light = if kind == SkyKind::Atmosphere { Sky::sun_light_through_air(sun) } else { SUN_LIGHT }
+        self.sky = Sky { cube: self.sky.cube, harmonics: Harmonics::of(kind, sun), sun, sun_light, kind: kind as i32, fog: self.sky.fog }
     }
 }
