@@ -78,7 +78,7 @@ impl Game {
         let mut cx = cx
         // `SOM_STYLE=toon` starts in the toon renderer (`toon::passes`): flat bands and ink lines, in place of the physically based picture. The F1 screen's Graphics card swaps them while it runs.
         let style: string? = io::get_env("SOM_STYLE")
-        let renderers = Renderers::new(&mut cx.gpu, if style == "toon" { TOON } else { REALISTIC })
+        let renderers = Renderers::new(&mut cx.gpu, if style == "toon" { Renderer::Toon } else { Renderer::Realistic })
         // What the interface makes is its own, in what the memory panel says.
         cx.gpu.set_owner(string::from("interface"))
         let mut ui = cui::Ui::themed(&mut window, CuiThemeMode::Dark)
@@ -308,7 +308,7 @@ impl Game {
         t = self.lap(6, t)
         // Told again by the pass looked at, if it runs.
         self.viewer.width = 0
-        if self.swap_at > 0 && self.frames == self.swap_at { self.dev.renderer = if self.dev.renderer == TOON { REALISTIC } else { TOON } }
+        if self.swap_at > 0 && self.frames == self.swap_at { self.dev.renderer = if self.dev.renderer == Renderer::Toon { Renderer::Realistic } else { Renderer::Toon } }
         // The renderer the F1 screen says draws; a pass looked at was of the one before.
         let wanted = self.dev.renderer
         if self.renderers.pick(&mut self.cx.gpu, wanted) { self.dev.watched = none }

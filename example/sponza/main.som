@@ -573,7 +573,7 @@ fn main() {
     air.read_env()
     // `SOM_STYLE=toon` starts in the toon renderer (`toon::passes`): flat bands and ink lines. The Graphics card on the F1 screen swaps them while it runs.
     let style_text: string? = io::get_env("SOM_STYLE")
-    let mut renderers = Renderers::new(&mut gpu, if style_text == "toon" { TOON } else { REALISTIC })
+    let mut renderers = Renderers::new(&mut gpu, if style_text == "toon" { Renderer::Toon } else { Renderer::Realistic })
     gpu.set_owner(string::from("interface"))
     let mut inspector = debug::Inspector::new(&mut gpu)
 
