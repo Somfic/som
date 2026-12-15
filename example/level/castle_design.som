@@ -1,6 +1,7 @@
 // The castle's design: its plan, what it is made of, and each detail it has, with the predicate that says where.
 
 use som::noise
+use tria
 use structure
 
 /// A round tower `radius` to its corners, `sides` of them, with its eaves at `top` and a roof of slate `rise` over them.
@@ -94,12 +95,9 @@ mod fn castle() -> Plan {
     plan.details.push(tower_loops())
     plan.details.push(putlog_holes())
     plan.details.push(cracks())
-    plan.details.push(weathering())
     plan.details.push(rubble())
     plan.wear = structure::Wear::stone()
-    plan.shade = weathered
     plan.damage = damage
-    plan.trodden = weathered
     plan
 }
 
@@ -116,8 +114,9 @@ mod fn is_limestone(s: &structure::Surface) -> bool = s.tag == "parapet" || s.ta
 
 /// What the castle is made of, from the pictures in `folder`: timber and iron for the gate, cloth for the flags and slate for the roofs, lime mortar for the beds under the corner stones and what is between stones, dressed stone for what is cut to shape, cobbles for the ground, rubble for the faces on the inside of the walls and what blocked-up loops were filled with, a
 /// dark plinth for the batters at their feet, pale limestone for the parapets, walks and roofs, and the coursed grey stone of the walls for the rest. The first whose predicate
-/// says yes is a face's.
-mod fn castle_palette(folder: string) -> structure::Palette {
+/// says yes is a face's. The stone of it all, but the ground, is drawn with the look `weathering` (`weathered_stone`), weathered as
+/// it is drawn.
+mod fn castle_palette(folder: string, weathering: u32) -> structure::Palette {
     let mut palette = structure::Palette::new()
     palette.add(string::from("castle_timber"), structure::Pictures::files("{folder}/timber", 1.0, 0.008, 0.0), (s) => s.tag == "timber")
     palette.add(string::from("castle_iron"), structure::Pictures::files("{folder}/iron", 0.5, 0.004, 0.0), (s) => s.tag == "iron")
@@ -130,6 +129,7 @@ mod fn castle_palette(folder: string) -> structure::Palette {
     palette.add(string::from("castle_plinth"), structure::Pictures::files("{folder}/plinth", 3.2, 0.06, 0.5), (s) => s.tag == "foot" || s.tag == "slot")
     palette.add(string::from("castle_limestone"), structure::Pictures::files("{folder}/limestone", 3.2, 0.06, 0.3), is_limestone)
     palette.add(string::from("castle_stone"), structure::Pictures::files("{folder}/stone", 3.2, 0.06, 0.42), (s) => true)
+    for stone in ["castle_mortar", "castle_dressed", "castle_rubble", "castle_plinth", "castle_limestone", "castle_stone"] { palette.give_look(&string::from(stone), weathering) }
     palette
 }
 
@@ -342,7 +342,15 @@ mod fn rubble() -> structure::Rubble {
     structure::Rubble { tag: string::from("fallen"), when: (s) => s.tag == "outside" && s.outer, spacing: 1.5, count: 8, size: vec2(0.3, 0.7), spread: 3.0 }
 }
 
-/// The weathering of the walls' and towers' faces, outside, inside and parapets, and of the walks along their tops, in cells 40 centimetres across.
+/// The castle's stone, weathered as it is drawn: the G-buffer's surface, its colour multiplied by `weathered` for the place, told what is round it by the corners of its face (a hole
+/// above, the top of the face, the middle of a walk). The look the castle's palette draws its stone with.
+@fragment
+mod fn weathered_stone(p: gbuffer::Passed, d: &gbuffer::Draw) -> gbuffer::Surface {
+    let told = structure::Shade::told(p.position, p.normal.normalized, p.context)
+    gbuffer::surface(p, d).tinted(weathered(&told).xyz)
+}
+
+/// The weathering of the walls' and towers' faces, outside, inside and parapets, and of the walks along their tops, painted on the CPU: for a renderer that has no looks (the path tracer), where `weathered_stone` is not drawn, in cells 40 centimetres across.
 mod fn weathering() -> structure::Weathering {
     structure::Weathering { when: (f) => f.tag == "outside" || f.tag == "inside" || f.tag == "parapet" || f.tag == "foot", tops: (c) => c.tag == "walk", resolution: 0.4, shade: weathered }
 }

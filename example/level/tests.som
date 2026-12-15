@@ -656,3 +656,16 @@ fn the_levels_roofs_have_a_finial_on_their_peaks() {
     assert((highest(&built, STONE) - 25.0).abs() < 0.01, "its spike a metre and a half over the point of the roof")
     assert(wound_as_they_face(&built, STONE), "wound as they face")
 }
+
+@test
+fn the_levels_stone_is_drawn_with_the_weathering_look_and_its_ground_and_timber_are_not() {
+    let palette = castle_palette(string::from("textures"), 7)
+    for m in &palette.materials {
+        let weathered = m.name != "castle_timber" && m.name != "castle_iron" && m.name != "castle_cloth" && m.name != "castle_slate" && m.name != "castle_ground"
+        assert(m.look == (if weathered { 7 } else { 0 }), "{m.name}")
+    }
+    // The look's own sum, on the CPU: a place under a hole is darker than one beside it.
+    let under = weathered(&structure::Shade::told(vec3(0.0, 5.0, 0.0), vec3(1.0, 0.0, 0.0), vec4(0.5, 0.0, 3.0, structure::FAR)))
+    let beside = weathered(&structure::Shade::told(vec3(0.0, 5.0, 0.0), vec3(1.0, 0.0, 0.0), vec4(structure::FAR, structure::FAR, 3.0, structure::FAR)))
+    assert(under.y < beside.y, "the rain runs down under a hole")
+}
