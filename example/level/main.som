@@ -269,7 +269,7 @@ fn main() {
             // `SOM_KIND_MAP=file.png`: a grey picture of which kind each place of his head is (0, 85, 170 and 255), to try the maps of kinds: his own, then metal, eyes and hair.
             let kind_map: string? = io::get_env("SOM_KIND_MAP")
             if kind_map {
-                let given = read.give_kind_map(&string::from("t_dante_head_d"), kind_map, [model::KIND_METAL, model::KIND_EYES, model::KIND_HAIR])
+                let given = read.give_kind_map(&string::from("t_dante_head_d"), kind_map, [model::Kind::Metal, model::Kind::Eyes, model::Kind::Hair])
                 println("kind map: given to {given} materials, of {read.meshes.len} meshes")
             }
             let legs = human::Joints::of_skeleton(&read.skeleton, if xps { human::Joints::xps() } else if knight { human::Joints::humanoid() } else { human::Joints::base_mesh() })

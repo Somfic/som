@@ -85,10 +85,10 @@ pub struct Material {
     pub mask: gltf::TextureRef? = none,
     /// A picture of the surface's bumps as heights, white high, and how much they count: an OBJ's `bump`.
     pub bumps: gltf::NormalTexture? = none,
-    /// What kind of thing it is (`KIND_SKIN` and the others; 0, `KIND_DEFAULT`, for what isn't said): for a renderer that draws kinds differently, as the toon renderer's looks do (`Model::give_kind`). The materials of skin are made `KIND_SKIN` by
+    /// What kind of thing it is (`Kind`): for a renderer that draws kinds differently, as the toon renderer's looks do (`Model::give_kind`). The materials of skin are made `Kind::Skin` by
     /// `give_skin`.
-    pub kind: u32 = KIND_DEFAULT,
-    /// A picture of which kind each place of the surface is (`Model::give_kind_map`): its red is 0 for the material's own `kind` and 1 to 3 (as 0, 85, 170, 255) for the first to the third of `kind_variants`, which has them a byte each. For
+    pub kind: Kind = Kind::Default,
+    /// A picture of which kind each place of the surface is (`Model::give_kind_map`): its red is 0 for the material's own `kind` and 1 to 3 (as 0, 85, 170, 255) for the first to the third of `kind_variants`, which has them a byte each (each a `Kind`'s number). For
     /// what has a few kinds in one material (the lips and the brows and the iris of a face, which share its picture). None for a material of one kind.
     pub kind_map: gltf::TextureRef? = none,
     pub kind_variants: u32 = 0,
@@ -99,16 +99,20 @@ pub struct Material {
 
 impl Material {
     /// The four kinds a place of this material can be, a byte each, the material's own first: what the renderer is given, which a pixel picks from by what the map says there. The one kind four times for a material with no map.
-    pub fn packed_kind(&self) -> u32 = if self.kind_map { (self.kind & 255) | ((self.kind_variants & 16777215) << 8) } else { (self.kind & 255) * 16843009 };
+    pub fn packed_kind(&self) -> u32 = if self.kind_map { ((self.kind as u32) & 255) | ((self.kind_variants & 16777215) << 8) } else { ((self.kind as u32) & 255) * 16843009 };
 }
 
-/// The kinds of material, which a program says by mesh name (`Model::give_kind`) and a renderer can draw differently: what isn't said, skin, hair, cloth, metal, and eyes.
-pub @const KIND_DEFAULT: u32 = 0
-pub @const KIND_SKIN: u32 = 1
-pub @const KIND_HAIR: u32 = 2
-pub @const KIND_CLOTH: u32 = 3
-pub @const KIND_METAL: u32 = 4
-pub @const KIND_EYES: u32 = 5
+/// The kinds of material, which a program says by mesh name (`Model::give_kind`) and a renderer can draw differently: what isn't said, skin, hair, cloth, metal, and eyes. Its number is its
+/// place in a renderer's table of them (`KINDS`), and what the renderer is given (`Material::packed_kind`).
+@Eq @Copy
+pub enum Kind {
+    Default = 0,
+    Skin = 1,
+    Hair = 2,
+    Cloth = 3,
+    Metal = 4,
+    Eyes = 5,
+}
 /// How many kinds there are room for in a renderer's table of them.
 pub @const KINDS: usize = 8
 
@@ -268,7 +272,7 @@ impl Model {
 
     /// Gives the materials of the meshes whose name has `mesh` in it a map of which kind each place is: the picture at `path` (a grey picture, 0 for the material's own kind and 85, 170 and 255 for `kinds`, the three that
     /// can be put in it: nearest, so what is painted is what is looked up). How many materials it was given to; 0 if the picture can't be read.
-    pub fn give_kind_map(&mut self, mesh: &string, path: string, kinds: [u32; 3]) -> i32 {
+    pub fn give_kind_map(&mut self, mesh: &string, path: string, kinds: [Kind; 3]) -> i32 {
         let picture = picture_of(&mut self.pictures, &string::from(""), &path) else return 0
         // A picture that was named but isn't a readable one is no map: the materials keep the kind they have.
         let loaded = self.pictures.get(picture) else return 0
@@ -283,14 +287,14 @@ impl Model {
         for i in which {
             let material = self.materials.get_mut(i) else continue
             material.kind_map = gltf::TextureRef { index: picture, tex_coord: 0, transform: none }
-            material.kind_variants = (kinds[0] & 255) | ((kinds[1] & 255) << 8) | ((kinds[2] & 255) << 16)
+            material.kind_variants = (kinds[0] as u32) | ((kinds[1] as u32) << 8) | ((kinds[2] as u32) << 16)
             made += 1
         }
         made
     }
 
-    /// Makes the materials of the meshes whose name has `mesh` in it that kind of thing (`KIND_EYES`, `KIND_HAIR`, ...), which a renderer can draw differently. How many materials it made.
-    pub fn give_kind(&mut self, mesh: &string, kind: u32) -> i32 {
+    /// Makes the materials of the meshes whose name has `mesh` in it that kind of thing (`Kind::Eyes`, `Kind::Hair`, ...), which a renderer can draw differently. How many materials it made.
+    pub fn give_kind(&mut self, mesh: &string, kind: Kind) -> i32 {
         let mut which: List<usize> = List::empty()
         for m in &self.meshes {
             if !m.name.contains(mesh) { continue }
@@ -321,7 +325,7 @@ impl Model {
             let material = self.materials.get_mut(i) else continue
             material.pbr.scatter = gltf::Scatter { multiscatter_color_factor: skin.colour, multiscatter_color_texture: none, scatter_anisotropy: 0.0, scatter_strength_factor: skin.strength, tail: skin.tail }
             // Each colour keeps `exp(-mean / distance)` of its light over the mean distance, which is a mean free path of `distance`.
-            material.kind = KIND_SKIN
+            material.kind = Kind::Skin
             material.pbr.volume = gltf::Volume { thickness_factor: skin.thickness, thickness_texture: none, attenuation_distance: mean, attenuation_color: vec3((-mean / skin.distance.x).exp(), (-mean / skin.distance.y).exp(), (-mean / skin.distance.z).exp()) }
             made += 1
         }
