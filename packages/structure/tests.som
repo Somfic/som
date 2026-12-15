@@ -1138,3 +1138,27 @@ fn a_hoarding_is_built_along_a_curve_a_piece_to_each_side_and_closed_at_its_ends
     assert(triangles_in(&scene, 1) > 5000, "timber the length of the curve")
     assert(wound_in(&scene, 1) && wound_in(&scene, 0), "wound as they face")
 }
+
+/// Where the corners of a worn block are, built from `seed`.
+fn worn_block_from(seed: f32) -> List<Vec3> {
+    let mut built = Built::new(two_materials())
+    built.wear = Wear::stone()
+    built.reseed(seed)
+    built.block(&"outside", vec3(3.0, 0.0, 1.0), vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0), vec3(0.8, 0.4, 0.4))
+    let mut out: List<Vec3> = List::empty()
+    let part = built.parts.get(0) else return out
+    for p in &part.positions { out.push(p) }
+    out
+}
+
+@test
+fn a_block_built_from_another_seed_is_worn_otherwise_and_from_the_same_one_the_same() {
+    let (first, again, other) = (worn_block_from(0.0), worn_block_from(0.0), worn_block_from(1.0))
+    let differ = (a: &List<Vec3>, b: &List<Vec3>) => {
+        if a.len != b.len { return true }
+        for i in 0..a.len { if (a[i] - b[i]).length > 0.0001 { return true } }
+        false
+    }
+    assert(!differ(&first, &again), "the same seed, the same block")
+    assert(differ(&first, &other), "another, another")
+}

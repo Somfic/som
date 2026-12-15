@@ -75,13 +75,21 @@ pub struct Built {
     /// the corner is (`Shade`, told only what a corner can be: where it is, which way it looks, how high); `plain` for none. What weathers the walls can weather these too, which
     /// stand out from them.
     pub shade: fn(&Shade) -> Vec4,
+    /// Which of the ways a plan could be built it is: what is worn, shaded and laid by hand is drawn from it (`seeded`). Set with `reseed`, which gives it to the parts too.
+    pub seed: f32,
 }
 
 impl Built {
     pub fn new(palette: Palette) -> Built {
         let mut parts: List<Part> = List::with_capacity(palette.materials.len)
         for m in &palette.materials { parts.push(Part::new()) }
-        Built { palette, parts, wear: Wear::square(), shade: plain }
+        Built { palette, parts, wear: Wear::square(), shade: plain, seed: 0.0 }
+    }
+
+    /// Built from `seed`: it and each of its parts.
+    pub fn reseed(&mut self, seed: f32) {
+        .seed = seed
+        for part in &mut .parts { part.seed = seed }
     }
 
     /// How many corners the `i`th part has.
@@ -165,8 +173,8 @@ impl Built {
         let i = self.index(tag, at, looks)
         let from = self.part_len(i)
         let part = self.parts.get_mut(i) else return
-        let light = 0.78 + 0.4 * scatter(at, 1.0)
-        let warm = (scatter(at, 2.0) - 0.5) * 0.12
+        let light = 0.78 + 0.4 * seeded(at, 1.0, part.seed)
+        let warm = (seeded(at, 2.0, part.seed) - 0.5) * 0.12
         let before = part.tint
         part.tint = vec4(light * (1.0 + warm), light, light * (1.0 - warm), 1.0)
         part.brush(brush, vec2(at.x * 0.37 + at.z * 0.61, at.y * 0.53))

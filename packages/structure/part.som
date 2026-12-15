@@ -12,10 +12,12 @@ pub struct Part {
     pub indices: List<u32>,
     /// The colour the corners put in now are given: white, but for a block's (`block`), which is shaded a little differently from the next.
     pub tint: Vec4,
+    /// Which of the ways it could be worn and shaded it is (`seeded`): 0, or the seed of what it is built into (`Built::reseed`).
+    pub seed: f32,
 }
 
 impl Part {
-    pub fn new() -> Part = Part { positions: List::empty(), normals: List::empty(), uvs: List::empty(), colours: List::empty(), indices: List::empty(), tint: vec4(1.0, 1.0, 1.0, 1.0) };
+    pub fn new() -> Part = Part { positions: List::empty(), normals: List::empty(), uvs: List::empty(), colours: List::empty(), indices: List::empty(), tint: vec4(1.0, 1.0, 1.0, 1.0), seed: 0.0 };
 
     /// How many triangles it has.
     pub prop triangles: usize = self.indices.len / 3;
@@ -97,7 +99,8 @@ impl Part {
     pub fn frame_ring(&mut self, centre: Vec3, along: Vec3, out: Vec3, half: Vec2, width: f32, set: f32, proud: f32, wear: Wear) {
         let up = vec3(0.0, 1.0, 0.0)
         let c = centre
-        let r = (k: f32) => scatter(c, k + 40.0)
+        let seed = self.seed
+        let r = (k: f32) => seeded(c, k + 40.0, seed)
         let sx = (k: usize) => if k == 0 || k == 3 { -1.0 } else { 1.0 }
         let sy = (k: usize) => if k < 2 { -1.0 } else { 1.0 }
         let place = (x: f32, y: f32, z: f32) => c + along * x + up * y + out * z
@@ -134,8 +137,8 @@ impl Part {
             brush.clip(Plane::through_three(along_one, along_other, back, w))
         }
         let shift = vec2(c.x * 0.37 + c.z * 0.61, c.y * 0.53)
-        let light = 0.78 + 0.4 * scatter(c, 1.0)
-        let warm = (scatter(c, 2.0) - 0.5) * 0.12
+        let light = 0.78 + 0.4 * seeded(c, 1.0, self.seed)
+        let warm = (seeded(c, 2.0, self.seed) - 0.5) * 0.12
         let before = self.tint
         self.tint = vec4(light * (1.0 + warm), light, light * (1.0 - warm), 1.0)
         self.brush(&brush, shift)
@@ -150,7 +153,8 @@ impl Part {
     pub fn rough_block(&mut self, origin: Vec3, along: Vec3, out: Vec3, size: Vec3, wear: Wear, keep: Vec4, skin: f32) {
         let up = vec3(0.0, 1.0, 0.0)
         let o = origin
-        let r = (k: f32) => scatter(o, k + 5.0)
+        let seed = self.seed
+        let r = (k: f32) => seeded(o, k + 5.0, seed)
         // By how much of it shows: a stone a few centimetres out has its edges chamfered by a few centimetres, a merlon 60 deep by more. A chip is a few whatever it is.
         let scale = (skin * 12.0).clamp(1.0, 3.0)
         // Nor more than a thin block (a board) can take: its edges would cross, and the face between them be turned about.
@@ -195,8 +199,8 @@ impl Part {
             brush.clip(Plane::through_three(on_width, on_height, on_depth, corner))
         }
         let shift = vec2(o.x * 0.37 + o.z * 0.61, o.y * 0.53)
-        let light = 0.78 + 0.4 * scatter(o, 1.0)
-        let warm = (scatter(o, 2.0) - 0.5) * 0.12
+        let light = 0.78 + 0.4 * seeded(o, 1.0, self.seed)
+        let warm = (seeded(o, 2.0, self.seed) - 0.5) * 0.12
         let before = self.tint
         self.tint = vec4(light * (1.0 + warm), light, light * (1.0 - warm), 1.0)
         self.brush(&brush, shift)
@@ -244,8 +248,8 @@ impl Part {
         // Where its pictures start: from where it is, so that blocks in a row aren't the same.
         let shift = vec2(o.x * 0.37 + o.z * 0.61, o.y * 0.53)
         let at = (u: f32, v: f32) => vec2(u, v) + shift
-        let light = 0.78 + 0.4 * scatter(o, 1.0)
-        let warm = (scatter(o, 2.0) - 0.5) * 0.12
+        let light = 0.78 + 0.4 * seeded(o, 1.0, self.seed)
+        let warm = (seeded(o, 2.0, self.seed) - 0.5) * 0.12
         let before = self.tint
         self.tint = vec4(light * (1.0 + warm), light, light * (1.0 - warm), 1.0)
         // Out, in, the two ends and the top.
