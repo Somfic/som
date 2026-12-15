@@ -1,7 +1,7 @@
 // A portcullis: a grid of iron bars in the way through a gap, pointed at their lower ends, raised or lowered.
 
 /// A grid of iron bars of the tag `tag` in each gap that `when` says yes to: `inset` along the way from where it goes in, bars `bar` thick every `spacing` across the way, and
-/// crossbars every `rails`, the shape of the opening (to its arch, if it has one). Raised so that its lower end is `raised` metres up (0 for lowered to the ground), each bar with a point
+/// crossbars every `rails`, the shape of the opening (to its arch, if it has one). Raised so that its lower end is `raised` metres over the gap's floor (0 for lowered to it), each bar with a point
 /// `spike` long. Cut square, as what is forged is.
 pub struct Portcullis {
     pub tag: string,
@@ -23,7 +23,7 @@ impl Detail for Portcullis {
         let (across3, n3, up) = (vec3(across.x, 0.0, across.y), vec3(n.x, 0.0, n.y), vec3(0.0, 1.0, 0.0))
         let centre = gap.from + u * .inset
         let half = gap.width * 0.5
-        let bottom = .raised.max(0.04)
+        let bottom = gap.sill + .raised.max(0.04)
         let count = ((gap.width - 0.3) / .spacing).floor().max(1.0)
         // The bars, down from the arch to a point, each at its own height as the opening is high there.
         for j in 0..(count as i32 + 1) {

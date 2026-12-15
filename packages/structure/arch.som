@@ -39,6 +39,21 @@ pub fn arch_way(built: &mut Built, a: Vec2, b: Vec2, width: f32, spring: f32, he
     let u = (b - a) / length
     let n = vec2(-u.y, u.x)
     let half = width * 0.5
+    arch_underside(built, a, b, width, spring, height)
+    // The faces at the ends over the spring: each half of the arch with the corner of the old cut it leaves.
+    for end in 0..2 {
+        let (t, sign) = if end == 0 { (0.0, -1.0) } else { (length, 1.0) }
+        arch_spandrels(built, if end == 0 { tag_a } else { tag_b }, lift(a + u * t, 0.0), vec3(n.x, 0.0, n.y), vec3(u.x, 0.0, u.y) * sign, half, spring, height)
+    }
+}
+
+/// The underside of an arched way from `a` to `b` (as `arch_way`): a strip of faces along it, each looking in toward the middle of the arch's springs, of the tag `passage`.
+pub fn arch_underside(built: &mut Built, a: Vec2, b: Vec2, width: f32, spring: f32, height: f32) {
+    let length = (b - a).length
+    if length < 0.01 { return }
+    let u = (b - a) / length
+    let n = vec2(-u.y, u.x)
+    let half = width * 0.5
     let steps: i32 = 6
     let points = arch_points(half, spring, height - spring, steps)
     let world = (x: f32, y: f32, t: f32) => lift(a + n * x + u * t, y)
@@ -51,11 +66,6 @@ pub fn arch_way(built: &mut Built, a: Vec2, b: Vec2, width: f32, spring: f32, he
         let facing = (n3 * (0.0 - middle.x) + up * (spring - middle.y)).normalized
         let (c0, c1, c2, c3) = (world(p.x, p.y, 0.0), world(q.x, q.y, 0.0), world(q.x, q.y, length), world(p.x, p.y, length))
         built.quad(&"passage", c0, c1, c2, c3, picture(c0, facing), picture(c1, facing), picture(c2, facing), picture(c3, facing), facing)
-    }
-    // The faces at the ends over the spring: each half of the arch with the corner of the old cut it leaves.
-    for end in 0..2 {
-        let (t, sign) = if end == 0 { (0.0, -1.0) } else { (length, 1.0) }
-        arch_spandrels(built, if end == 0 { tag_a } else { tag_b }, lift(a + u * t, 0.0), n3, vec3(u.x, 0.0, u.y) * sign, half, spring, height)
     }
 }
 

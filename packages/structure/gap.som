@@ -1,6 +1,6 @@
 // Gaps: the ways through a structure, as sites a detail can be made on.
 
-/// A way through a structure that a `Detail` can be made on: a side of its outline that is open from the ground (`Structure::open`), a gate. It goes from where it opens in the face on the
+/// A way through a structure that a `Detail` can be made on: a side of its outline that is open (`Structure::open`), from the ground, a gate, or from a sill, a door onto a walk. It goes from where it opens in the face on the
 /// outside, `from`, to where it leaves it on the other side, `to` (the same place, for a way into a solid, as a gatehouse's front is: the way through it is between two of these).
 pub struct Gap {
     pub structure: usize,
@@ -13,8 +13,10 @@ pub struct Gap {
     pub to: Vec2,
     pub dir: Vec2,
     pub across: Vec2,
-    /// How wide it is, how high (to the top of its arch, if it has one), how high the straight of its sides goes (the spring of the arch, or the height again) and how far its arch rises.
+    /// How wide it is, how high its floor is (0 for the ground, or its sill), how high its top is (to the top of its arch, if it has one), how high the straight of its sides goes (the
+    /// spring of the arch, or the height again) and how far its arch rises. All the heights are over the ground.
     pub width: f32,
+    pub sill: f32,
     pub height: f32,
     pub spring: f32,
     pub rise: f32,
@@ -38,7 +40,7 @@ impl Gap {
     pub fn half_width_at(&self, y: f32) -> f32 = if self.rise > 0.0 { arch_half_width(y, self.width * 0.5, self.spring, self.rise) } else { self.width * 0.5 };
 }
 
-/// The gaps of structure `k`: each side of its outline that is open from the ground.
+/// The gaps of structure `k`: each side of its outline that is open.
 mod fn gaps_of(scene: &Scene, k: usize) -> List<Gap> {
     let mut out: List<Gap> = List::empty()
     let s = scene.structures.get(k) else return out
@@ -47,13 +49,15 @@ mod fn gaps_of(scene: &Scene, k: usize) -> List<Gap> {
     for e in 0..n {
         let height = nth(&s.open, e, 0.0)
         if height <= 0.0 { continue }
+        let sill = nth(&s.sill, e, 0.0)
+        let middle = (sill + height) * 0.5
         let a = nth(&s.outline, e, vec2(0.0, 0.0))
         let b = nth(&s.outline, (e + 1) % n, a)
         let centre = (a + b) * 0.5
         let across = (b - a).normalized
         let out_of = outward(a, b)
         // Where the profile crosses half way up the way: the outermost is the face it goes in at, the innermost the one it comes out at (the same one, if there is only one).
-        let crossings = s.profile.crossings(height * 0.5)
+        let crossings = s.profile.crossings(middle)
         if crossings.len == 0 { continue }
         let outer = nth(&crossings, crossings.len - 1, 0.0)
         let inner = nth(&crossings, 0, outer)
@@ -61,14 +65,13 @@ mod fn gaps_of(scene: &Scene, k: usize) -> List<Gap> {
         let mut tag = string::from("")
         for m in 1..s.profile.points.len {
             let (p, q) = (nth(&s.profile.points, m - 1, vec2(0.0, 0.0)), nth(&s.profile.points, m, vec2(0.0, 0.0)))
-            if (p.y - height * 0.5) * (q.y - height * 0.5) < 0.0 {
-                let x = p.x + (q.x - p.x) * (height * 0.5 - p.y) / (q.y - p.y)
+            if (p.y - middle) * (q.y - middle) < 0.0 {
+                let x = p.x + (q.x - p.x) * (middle - p.y) / (q.y - p.y)
                 if (x - outer).abs() < 0.0001 { tag = tag_at(&s.profile.tags, m - 1) }
             }
         }
         let (from, to) = (centre + out_of * outer, centre + out_of * inner)
-        let middle = height * 0.5
-        out.push(Gap { structure: k, side: e, tag, from, to, dir: -out_of, across, width: (b - a).length, height, spring: if rise > 0.0 { height - rise } else { height }, rise, depth: outer - inner, free_from: !scene.occupied(from + out_of * 0.6, middle), free_to: !scene.occupied(to - out_of * 0.6, middle) })
+        out.push(Gap { structure: k, side: e, tag, from, to, dir: -out_of, across, width: (b - a).length, sill, height, spring: if rise > 0.0 { height - rise } else { height }, rise, depth: outer - inner, free_from: !scene.occupied(from + out_of * 0.6, middle), free_to: !scene.occupied(to - out_of * 0.6, middle) })
     }
     out
 }

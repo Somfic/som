@@ -1,6 +1,6 @@
 // Gate stones: the dressed stones up each side of a gap, long and short in turn, and a row over it if it has a flat top.
 
-/// Stones up each side of the gaps that `when` says yes to, on the face it goes in at: from the height `start` up to the top of the straight of its sides, a course each, long and short in
+/// Stones up each side of the gaps that `when` says yes to, on the face it goes in at: from the height `start` (or its sill, if that is higher) up to the top of the straight of its sides, a course each, long and short in
 /// turn (`long.y`, then `long.x` metres along the face from the edge of the way), `proud` out of the face and set `set` into it; and if `lintel`, over a gap with a flat top, a row of
 /// whole stones about half a metre wide from beyond one side to beyond the other. An arched gap has its own ring (`ArchStones`) over its stones. Cut square.
 pub struct GateStones {
@@ -20,14 +20,15 @@ impl Detail for GateStones {
         if !(.when)(gap) { return }
         let built = &mut scene.built
         let top = gap.spring
-        let courses = ((top - .start) / .course).floor().max(0.0) as i32
-        let course = if courses > 0 { (top - .start) / courses as f32 } else { .course }
+        let start = .start.max(gap.sill)
+        let courses = ((top - start) / .course).floor().max(0.0) as i32
+        let course = if courses > 0 { (top - start) / courses as f32 } else { .course }
         let out = -gap.dir
         let (along3, out3) = (vec3(gap.across.x, 0.0, gap.across.y), vec3(out.x, 0.0, out.y))
         let half = gap.width * 0.5
         let (left_edge, right_edge) = (gap.from - gap.across * half, gap.from + gap.across * half)
         for k in 0..courses {
-            let y = .start + k as f32 * course
+            let y = start + k as f32 * course
             let long = if k % 2 == 0 { .long.y } else { .long.x }
             // Each side's stone, from the edge of the way out along the face.
             let left = left_edge - gap.across * long - out * .set

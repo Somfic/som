@@ -1213,3 +1213,59 @@ fn merlons_stand_on_the_crests_their_predicate_says_and_nowhere_else() {
     assert(on_the_wall == 0, "none on the wall")
     assert(wound_in(&scene, 1), "wound as they face")
 }
+
+/// A tower 3 metres each way from its middle with a door on its side at x = 3, a metre wide, from a sill 5 up to 7.2 under a round arch.
+fn tower_with_a_door() -> Structure {
+    let mut outline: List<Vec2> = List::empty()
+    for p in [vec2(-3.0, -3.0), vec2(3.0, -3.0), vec2(3.0, -0.5), vec2(3.0, 0.5), vec2(3.0, 3.0), vec2(-3.0, 3.0)] { outline.push(p) }
+    let mut tower = Structure::new(string::from("tower"), outline, tower_profile().with_level(5.0).with_level(7.2))
+    if tower.open.len > 2 && tower.sill.len > 2 && tower.rise.len > 2 {
+        tower.open[2] = 7.2
+        tower.sill[2] = 5.0
+        tower.rise[2] = 0.5
+    }
+    tower
+}
+
+@test
+fn a_door_from_a_sill_is_a_gap_into_the_solid_with_its_floor_at_the_sill() {
+    let mut scene = Scene::new(two_materials())
+    scene.structures.push(tower_with_a_door())
+    let gaps = gaps_of(&scene, 0)
+    assert(gaps.len == 1, "the door")
+    let door = gaps.get(0) else return
+    assert(door.sill == 5.0 && door.height == 7.2 && (door.spring - 6.7).abs() < 0.0001, "from its sill to its arch")
+    assert(!door.through && door.arched && door.free_from, "into the solid, arched, nothing in front")
+    assert(door.tag == "outside", "in the outside")
+}
+
+@test
+fn a_door_from_a_sill_leaves_the_face_whole_under_it_and_a_recess_goes_into_it() {
+    let mut details: List<any Detail> = List::empty()
+    details.push(Recess { tag: string::from("passage"), back_tag: string::from("back"), when: (g) => g.sill > 0.0, depth: 1.0 })
+    let mut scene = Scene::new(two_materials())
+    scene.structures.push(tower_with_a_door())
+    scene.build(&details)
+    // The outside of the door's side: under the sill and over the arch (and the corners over the spring, filled), and nothing between the sill and the spring.
+    let part = scene.built.parts.get(0) else return
+    let (mut under, mut between) = (false, false)
+    for t in 0..part.triangles {
+        let (a, b, c, normal) = triangle(part, t)
+        let middle = (a + b + c) / 3.0
+        if normal.x > 0.99 && (middle.x - 3.0).abs() < 0.001 && middle.z.abs() < 0.5 {
+            if middle.y < 5.0 { under = true }
+            if middle.y > 5.01 && middle.y < 6.69 { between = true }
+        }
+    }
+    assert(under, "the face under the sill")
+    assert(!between, "and none where the door is")
+    // The recess: its floor at the sill, a metre into the tower.
+    let rest = scene.built.parts.get(1) else return
+    let mut floor = false
+    for t in 0..rest.triangles {
+        let (a, _, _, normal) = triangle(rest, t)
+        if normal.y > 0.99 && (a.y - 5.0).abs() < 0.001 && a.x <= 3.0001 && a.x >= 1.999 { floor = true }
+    }
+    assert(floor, "a floor at the sill")
+    assert(wound_in(&scene, 0) && wound_in(&scene, 1), "wound as they face")
+}
