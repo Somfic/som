@@ -1,0 +1,46 @@
+// Salts: what each thing drawn at random (`seeded`) is drawn with, in one list, a block of numbers to each, so that no two things drawn at the same place draw the same number.
+
+/// How light and how warm a block, a frame or a brush is (`Part`, `Built::brush`): the same for each, as they are of one stone.
+mod @const LIGHT: f32 = 1.0
+mod @const WARM: f32 = 2.0
+/// Where a pattern's places are moved by hand (`spots`): along, up, left out, and a row's drift.
+mod @const PATTERN_ALONG: f32 = 11.0
+mod @const PATTERN_UP: f32 = 12.0
+mod @const PATTERN_SKIP: f32 = 13.0
+mod @const PATTERN_DRIFT: f32 = 14.0
+/// An opening's (`Opening`): how much wider and higher, its chamfer, how its end is moved (two), how deep, and whether it was blocked up.
+mod @const OPENING_WIDE: f32 = 21.0
+mod @const OPENING_HIGH: f32 = 22.0
+mod @const OPENING_BEVEL: f32 = 23.0
+mod @const OPENING_SLIP_ALONG: f32 = 24.0
+mod @const OPENING_SLIP_UP: f32 = 25.0
+mod @const OPENING_DEPTH: f32 = 26.0
+mod @const OPENING_BLOCKED: f32 = 27.0
+/// A window's (`Window`): how much wider and higher, and how deep.
+mod @const WINDOW_WIDE: f32 = 31.0
+mod @const WINDOW_HIGH: f32 = 32.0
+mod @const WINDOW_DEPTH: f32 = 33.0
+/// How uneven a hoarding's planks are at their tops (`Hoarding`).
+mod @const HOARDING_PLANK: f32 = 41.0
+/// Which way round a tower a chimney stands (`Chimney`), and which end of a lean-to it is at (`LeanTo`).
+mod @const CHIMNEY_ANGLE: f32 = 51.0
+mod @const LEAN_TO_CHIMNEY: f32 = 52.0
+/// How long a corner stone is, and how far it is set (`CornerStones`).
+mod @const CORNER_LONG: f32 = 61.0
+mod @const CORNER_SET: f32 = 62.0
+/// Whether a merlon is broken, how much of it is left, whether an embrasure has a shutter, whether it is open and how far (`Merlons`).
+mod @const MERLON_BROKEN: f32 = 71.0
+mod @const MERLON_LEFT: f32 = 72.0
+mod @const SHUTTER: f32 = 73.0
+mod @const SHUTTER_OPEN: f32 = 74.0
+mod @const SHUTTER_ANGLE: f32 = 75.0
+/// A fallen stone's (`Rubble`): these and the four after (its size, where along, how far out, how turned, how high).
+mod @const RUBBLE: f32 = 80.0
+/// Which way round a roof its dormers are (`Dormer`), how a flag ripples (`Flag`), whether a crack runs down a face and how it wanders (`Crack`).
+mod @const DORMER_ANGLE: f32 = 91.0
+mod @const FLAG_PHASE: f32 = 92.0
+mod @const CRACK: f32 = 93.0
+mod @const CRACK_WANDER: f32 = 94.0
+/// How a block is worn by hand (`Part::rough_block`): these and the forty after; how a frame is (`Part::frame_ring`): these and the fifty after.
+mod @const WORN_BLOCK: f32 = 100.0
+mod @const WORN_FRAME: f32 = 200.0

@@ -42,10 +42,10 @@ impl Merlons {
             let dir = (b - a) / length
             let out = outward(a, b)
             let middle = lift((a + b) * 0.5, crest.y + .height * 0.5)
-            if seeded(middle, 73.0, seed) >= .shutters || (scene.damage)(middle) > 0.2 { continue }
+            if seeded(middle, SHUTTER, seed) >= .shutters || (scene.damage)(middle) > 0.2 { continue }
             if scene.occupied((a + b) * 0.5 - out * 0.1, crest.y + .height * 0.5) { continue }
             // Shut, or propped open out from its foot, as much as sixty degrees.
-            let angle = if seeded(middle, 74.0, seed) < 0.5 { 0.0 } else { 0.3 + 0.75 * seeded(middle, 75.0, seed) }
+            let angle = if seeded(middle, SHUTTER_OPEN, seed) < 0.5 { 0.0 } else { 0.3 + 0.75 * seeded(middle, SHUTTER_ANGLE, seed) }
             let (along3, out3) = (vec3(dir.x, 0.0, dir.y), vec3(out.x, 0.0, out.y))
             let down = out3 * angle.sin() - up * angle.cos()
             let facing = out3 * angle.cos() + up * angle.sin()
@@ -112,7 +112,7 @@ impl Detail for Merlons {
             let damage = (scene.damage)(top).clamp(0.0, 1.0)
             let seed = scene.built.seed
             let (along3, out3) = (vec3(dir.x, 0.0, dir.y), vec3(out.x, 0.0, out.y))
-            if seeded(top, 71.0, seed) >= damage {
+            if seeded(top, MERLON_BROKEN, seed) >= damage {
                 if .notch <= 0.0 && .slit.x <= 0.0 {
                     scene.built.block(&.tag, lift(a - out * depth, crest.y), along3, out3, vec3(length, .height, depth))
                 } else {
@@ -121,7 +121,7 @@ impl Detail for Merlons {
                 continue
             }
             // Broken: gone, or a stump of it, as high as is left.
-            let left = seeded(top, 72.0, seed)
+            let left = seeded(top, MERLON_LEFT, seed)
             if left < 0.4 { continue }
             let kept = vec4(0.0, 0.0, 1.0, 0.0)
             scene.built.rough_block(&.tag, lift(a - out * depth, crest.y), along3, out3, vec3(length, .height * (left - 0.3), depth), Wear::stone().scaled(1.0 + 2.0 * damage), kept)

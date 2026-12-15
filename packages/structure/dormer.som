@@ -18,7 +18,7 @@ impl Detail for Dormer {
     fn crest(&self, crest: &Crest, scene: &mut Scene) {
         if !crest.closed || crest.peak <= 0.0 || !(.when)(crest) { return }
         let seed = scene.built.seed
-        let first = seeded(lift(crest.centre, crest.y), 81.0, seed) * 6.2831855
+        let first = seeded(lift(crest.centre, crest.y), DORMER_ANGLE, seed) * 6.2831855
         let upward = vec3(0.0, 1.0, 0.0)
         let hw = .width * 0.5
         for k in 0..(.count.max(0)) {

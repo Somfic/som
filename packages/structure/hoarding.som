@@ -92,7 +92,7 @@ impl Detail for Hoarding {
             for k in 0..count {
                 let f = (i as f32 + k as f32 / count as f32) / bays as f32
                 let centre = (k as f32 + 0.5) / count as f32
-                let uneven = (seeded(at(f, 0.0, reach), 31.0, built.seed) - 0.5) * 0.08
+                let uneven = (seeded(at(f, 0.0, reach), HOARDING_PLANK, built.seed) - 0.5) * 0.08
                 let origin = at(f, 0.0, reach - 0.05) + along * 0.004
                 let size = vec3(width - 0.008, 0.0, 0.05)
                 if .shutter > 0.0 && centre > 0.5 - .shutter * 0.5 && centre < 0.5 + .shutter * 0.5 {

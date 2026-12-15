@@ -114,7 +114,7 @@ impl Part {
         let up = vec3(0.0, 1.0, 0.0)
         let c = centre
         let seed = self.seed
-        let r = (k: f32) => seeded(c, k + 40.0, seed)
+        let r = (k: f32) => seeded(c, k + WORN_FRAME, seed)
         let sx = (k: usize) => if k == 0 || k == 3 { -1.0 } else { 1.0 }
         let sy = (k: usize) => if k < 2 { -1.0 } else { 1.0 }
         let place = (x: f32, y: f32, z: f32) => c + along * x + up * y + out * z
@@ -151,8 +151,8 @@ impl Part {
             brush.clip(Plane::through_three(along_one, along_other, back, w))
         }
         let shift = vec2(c.x * 0.37 + c.z * 0.61, c.y * 0.53)
-        let light = 0.78 + 0.4 * seeded(c, 1.0, self.seed)
-        let warm = (seeded(c, 2.0, self.seed) - 0.5) * 0.12
+        let light = 0.78 + 0.4 * seeded(c, LIGHT, self.seed)
+        let warm = (seeded(c, WARM, self.seed) - 0.5) * 0.12
         let before = self.tint
         self.tint = vec4(light * (1.0 + warm), light, light * (1.0 - warm), 1.0)
         self.brush(&brush, shift)
@@ -168,7 +168,7 @@ impl Part {
         let up = vec3(0.0, 1.0, 0.0)
         let o = origin
         let seed = self.seed
-        let r = (k: f32) => seeded(o, k + 5.0, seed)
+        let r = (k: f32) => seeded(o, k + WORN_BLOCK, seed)
         // By how much of it shows: a stone a few centimetres out has its edges chamfered by a few centimetres, a merlon 60 deep by more. A chip is a few whatever it is.
         let scale = (skin * 12.0).clamp(1.0, 3.0)
         // Nor more than a thin block (a board) can take: its edges would cross, and the face between them be turned about.
@@ -213,8 +213,8 @@ impl Part {
             brush.clip(Plane::through_three(on_width, on_height, on_depth, corner))
         }
         let shift = vec2(o.x * 0.37 + o.z * 0.61, o.y * 0.53)
-        let light = 0.78 + 0.4 * seeded(o, 1.0, self.seed)
-        let warm = (seeded(o, 2.0, self.seed) - 0.5) * 0.12
+        let light = 0.78 + 0.4 * seeded(o, LIGHT, self.seed)
+        let warm = (seeded(o, WARM, self.seed) - 0.5) * 0.12
         let before = self.tint
         self.tint = vec4(light * (1.0 + warm), light, light * (1.0 - warm), 1.0)
         self.brush(&brush, shift)
@@ -262,8 +262,8 @@ impl Part {
         // Where its pictures start: from where it is, so that blocks in a row aren't the same.
         let shift = vec2(o.x * 0.37 + o.z * 0.61, o.y * 0.53)
         let at = (u: f32, v: f32) => vec2(u, v) + shift
-        let light = 0.78 + 0.4 * seeded(o, 1.0, self.seed)
-        let warm = (seeded(o, 2.0, self.seed) - 0.5) * 0.12
+        let light = 0.78 + 0.4 * seeded(o, LIGHT, self.seed)
+        let warm = (seeded(o, WARM, self.seed) - 0.5) * 0.12
         let before = self.tint
         self.tint = vec4(light * (1.0 + warm), light, light * (1.0 - warm), 1.0)
         // Out, in, the two ends and the top.

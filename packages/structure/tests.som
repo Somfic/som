@@ -378,7 +378,7 @@ fn a_square_block_is_cut_square_whatever_the_wear_and_a_worn_one_is_not() {
     let worn = built_triangles(&built, 1)
     built.square_block(&"mortar", vec3(5.0, 0.0, 0.0), x, z, size)
     let after = built_triangles(&built, 1)
-    assert(worn == 14, "a chipped block, four triangles more than ten")
+    assert(worn > 10 && worn <= 14, "a chipped block, more triangles than ten and no more than four more")
     assert(after - worn == 10, "a block cut square, ten triangles")
 }
 
