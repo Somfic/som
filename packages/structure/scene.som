@@ -118,6 +118,8 @@ pub struct Corner {
     pub free: bool,
     /// Whether the place a little way out of the corner is outside every structure's outline (`Scene::enclosed`): the corner looks out of the whole of what is built.
     pub exposed: bool,
+    /// How damaged the corner is half way up it (`Scene::damage`).
+    pub damage: f32,
 }
 
 /// A hole made in the flat face of a structure: a rectangle in the plane `x` across from the side's line, its middle `s` along the side from its start and `y` up, `half` as wide
@@ -168,10 +170,16 @@ pub struct Scene {
     pub paints: List<Paint>,
     /// Each structure's rings (once built): its outline moved out or in by each point of its profile, at that point's height.
     pub rings: List<List<List<Vec2>>>,
+    /// How damaged each place is, from 0, as it was built, to 1, ruined: told to every site's predicate (`Spot::damage`, `Corner::damage`, `Gap::damage`) and acted on by details
+    /// (`Merlons`, broken or gone; `Rubble`, fallen at a face's foot). `intact` for none.
+    pub damage: fn(Vec3) -> f32,
 }
 
+/// Nothing damaged anywhere: what a scene's damage is (`Scene::damage`) until the program says otherwise.
+pub fn intact(p: Vec3) -> f32 = 0.0;
+
 impl Scene {
-    pub fn new(palette: Palette) -> Scene = Scene { built: Built::new(palette), structures: List::empty(), solids: List::empty(), cuts: List::empty(), paints: List::empty(), rings: List::empty() };
+    pub fn new(palette: Palette) -> Scene = Scene { built: Built::new(palette), structures: List::empty(), solids: List::empty(), cuts: List::empty(), paints: List::empty(), rings: List::empty(), damage: intact };
 
     /// Whether `p` (on the ground) is inside the outline of any structure: a ward's courtyard, a tower. A place in front of a face that is not looks out of the whole of what is built.
     pub fn enclosed(&self, p: Vec2) -> bool {
@@ -406,7 +414,7 @@ mod fn corners_of(scene: &Scene, k: usize, facets: &List<Facet>) -> List<Corner>
             let convex = (cross > 0.0) == (leaving.sign > 0.0)
             let middle = (y0 + y1) * 0.5
             let free = !scene.occupied(at + (leaving.out + coming.out).normalized * CLEAR, middle)
-            out.push(Corner { tag: Share::share(&leaving.tag), other: Share::share(&coming.tag), joins: false, structure: k, index: leaving.side, at, x: leaving.x, coming: coming.dir, leaving: leaving.dir, out_coming: coming.out, out_leaving: leaving.out, y0, y1, angle, convex, behind: leaving.behind.min(coming.behind), free, exposed: !scene.enclosed(at + (leaving.out + coming.out).normalized * CLEAR) })
+            out.push(Corner { tag: Share::share(&leaving.tag), other: Share::share(&coming.tag), joins: false, structure: k, index: leaving.side, at, x: leaving.x, coming: coming.dir, leaving: leaving.dir, out_coming: coming.out, out_leaving: leaving.out, y0, y1, angle, convex, behind: leaving.behind.min(coming.behind), free, exposed: !scene.enclosed(at + (leaving.out + coming.out).normalized * CLEAR), damage: (scene.damage)(lift(at, middle)) })
         }
     }
     out
@@ -456,7 +464,7 @@ mod fn junction(scene: &Scene, a: &Facet, b: &Facet) -> Corner? {
     let toward_b = if other_b.occupies(at + b.dir * 0.6 + b.out * 0.1, middle) { -b.dir } else { b.dir }
     let angle = (toward_a.x * toward_b.y - toward_a.y * toward_b.x).abs().atan2(toward_a.dot(toward_b))
     let free = !scene.occupied(at + (a.out + b.out).normalized * CLEAR, middle)
-    Corner { tag: Share::share(&a.tag), other: Share::share(&b.tag), joins: true, structure: a.structure, index: a.side, at, x: a.x, coming: -toward_b, leaving: toward_a, out_coming: b.out, out_leaving: a.out, y0, y1, angle, convex: false, behind: a.behind.min(b.behind), free, exposed: !scene.enclosed(at + (a.out + b.out).normalized * CLEAR) }
+    Corner { tag: Share::share(&a.tag), other: Share::share(&b.tag), joins: true, structure: a.structure, index: a.side, at, x: a.x, coming: -toward_b, leaving: toward_a, out_coming: b.out, out_leaving: a.out, y0, y1, angle, convex: false, behind: a.behind.min(b.behind), free, exposed: !scene.enclosed(at + (a.out + b.out).normalized * CLEAR), damage: (scene.damage)(lift(at, middle)) }
 }
 
 /// The `e`th point of the `j`th ring.

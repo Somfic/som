@@ -1,0 +1,48 @@
+// Rubble: stones fallen from a damaged face, lying at its foot.
+
+/// Stones fallen at the foot of each face that `when` says yes to (asked of the middle of the face), where the face above is damaged (`Scene::damage`, at its top): every `spacing` along the
+/// face, as many as `count` times how damaged it is over there, each a block of `size` (its smallest and its largest) worn as stone is by more, lying on the ground turned any way, out from where the
+/// structure meets the ground as far as `spread`, of the tag `tag`. Nothing where it isn't damaged.
+pub struct Rubble {
+    pub tag: string,
+    pub when: fn(&Spot) -> bool,
+    pub spacing: f32,
+    pub count: i32,
+    pub size: Vec2,
+    pub spread: f32,
+}
+
+impl Detail for Rubble {
+    fn apply(&self, face: &Facet, scene: &mut Scene) {
+        let spot = spot_at(scene, face, vec2(0.1, 0.1), 0.0, face.from + face.length * 0.5, (face.y0 + face.y1) * 0.5, 0, 0)
+        if !(.when)(&spot) { return }
+        // Where the structure meets the ground on the side the face looks: the outermost or the innermost of its profile's points there.
+        let found = scene.structures.get(face.structure) else return
+        let mut foot = face.x
+        for p in &found.profile.points {
+            if p.y < 0.01 && (p.x - foot) * face.sign > 0.0 { foot = p.x }
+        }
+        let seed = scene.built.seed
+        let up = vec3(0.0, 1.0, 0.0)
+        let steps = (face.length / .spacing.max(0.1)).floor().max(1.0) as i32
+        for k in 0..steps {
+            let s = face.from + face.length * (k as f32 + 0.5) / steps as f32
+            let damage = (scene.damage)(face.at(s, face.y1, face.x)).clamp(0.0, 1.0)
+            let many = (damage * .count as f32).round() as i32
+            for j in 0..many {
+                let place = face.at(s, 0.0, foot) + vec3(j as f32 * 0.37, 0.0, k as f32 * 0.53)
+                let r = (salt: f32) => seeded(place, salt, seed)
+                let size = .size.x + (.size.y - .size.x) * r(81.0)
+                let along = s + (r(82.0) - 0.5) * .spacing
+                let away = .spread * r(83.0) * r(83.5)
+                let angle = r(84.0) * 6.2831855
+                let at = face.at(along, 0.0, foot + face.sign * (away + size * 0.5))
+                let turned = vec3(angle.cos(), 0.0, angle.sin())
+                let side = vec3(-turned.z, 0.0, turned.x)
+                // Half sunk into the ground, longer than it is high.
+                let origin = at - turned * (size * 0.5) - side * (size * 0.35) - up * (size * 0.15)
+                scene.built.rough_block(&.tag, origin, turned, side, vec3(size, size * (0.45 + 0.3 * r(85.0)), size * 0.7), Wear::stone().scaled(2.0), vec4(0.0, 0.0, 0.0, 0.0))
+            }
+        }
+    }
+}

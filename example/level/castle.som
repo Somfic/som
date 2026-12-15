@@ -234,6 +234,8 @@ pub struct Plan {
     /// Whether each tower a wall runs into has a door from the wall's walk into it (`walk_doors`), where the walk meets it, for a detail on the way into it to make (`structure::Recess`,
     /// `structure::Door`, of gaps with a sill).
     pub walk_doors: bool,
+    /// How damaged each place of it is, from 0 as it was built to 1 ruined (`structure::Scene::damage`): what its details are told, and act on. `structure::intact` for none.
+    pub damage: fn(Vec3) -> f32,
 }
 
 /// `points` as a list of its own.
@@ -244,7 +246,7 @@ fn copy(points: &List<Vec2>) -> List<Vec2> {
 }
 
 impl Plan {
-    pub fn new() -> Plan = Plan { walls: List::empty(), towers: List::empty(), details: List::empty(), wear: structure::Wear::square(), shade: structure::plain, seed: 0.0, walk_doors: true };
+    pub fn new() -> Plan = Plan { walls: List::empty(), towers: List::empty(), details: List::empty(), wear: structure::Wear::square(), shade: structure::plain, seed: 0.0, walk_doors: true, damage: structure::intact };
 
     /// What it is built into, of the materials of `palette`: a part for each (`structure::Built`). The walls and then the towers are the scene's structures, in the order they
     /// were put in; the details are made on their faces before they are swept.
@@ -253,6 +255,7 @@ impl Plan {
         scene.built.wear = .wear
         scene.built.shade = .shade
         scene.built.reseed(.seed)
+        scene.damage = .damage
         for wall in &.walls {
             let (path, cuts, rises, sills) = gated(&wall.outline, &wall.gates)
             let mut profile = wall.style.profile()
