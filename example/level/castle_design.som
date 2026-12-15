@@ -16,7 +16,7 @@ fn roofed_tower(centre: Vec2, radius: f32, sides: usize, top: f32, rise: f32, st
 /// square towers at the two front corners, two sides that go out at an angle, and behind them a half circle of wall, a curve (`structure::arc`) with a round tower where it starts and where it
 /// ends, a big one at the middle and a small one each side of that; a flight of stairs up to the walk on each of the straight sides, and timber hoarding along the walk, curve and all. The inner ward is behind it, a smaller one with a higher wall, of five sides, with a gate towards the outer one that has
 /// a gatehouse of its own, and in it a keep with a round turret at each corner. Where a wall runs into a tower there is a door from its walk into the tower (`Plan::walk_doors`). The square towers' outer corners have
-/// bartizans. Buttresses stand against the outer curtain and garderobes hang off it. Lean-tos stand against the wards' walls inside. Flags fly over the keep, the inner ward's towers and the big round tower. Finials stand on the roofs' peaks, with vanes on the keep's turrets. The south of the curve was breached
+/// bartizans. Spurs stand at the round towers' feet. Buttresses stand against the outer curtain and garderobes hang off it. Lean-tos stand against the wards' walls inside. Flags fly over the keep, the inner ward's towers and the big round tower. Finials stand on the roofs' peaks, with vanes on the keep's turrets. The south of the curve was breached
 /// long ago (`damage`): merlons broken, cracks down it, stones fallen at its foot, soot, and no hoarding left there.
 mod fn castle() -> Plan {
     let mut plan = Plan::new()
@@ -84,6 +84,7 @@ mod fn castle() -> Plan {
     plan.details.push(hoarding())
     plan.details.push(corner_stones())
     plan.details.push(bartizans())
+    plan.details.push(spurs())
     plan.details.push(junction_stones())
     plan.details.push(tower_windows())
     plan.details.push(tower_loops())
@@ -355,6 +356,10 @@ mod fn bartizans() -> structure::Bartizan {
         rise: 2.4,
     }
 }
+
+/// Spurs at the foot of the round towers that look out of the castle: on one corner in five, with nothing in front of it, a wedge from two metres out on the ground up to the face 4.5
+/// metres up.
+mod fn spurs() -> structure::Spur = structure::Spur { tag: string::from("foot"), when: (c) => c.tag == "outside" && c.convex && c.angle < 0.5 && c.behind > 100.0 && c.free && c.exposed && c.index % 5 == 0, reach: 2.0, height: 4.5, width: 1.4 };
 
 /// Stones up the edge where a wall's inside meets the tower it runs into: smaller than the corner stones, long on the wall and then on the tower in turn, toothed into the one face
 /// and then the other, so that the two don't just run into each other.
