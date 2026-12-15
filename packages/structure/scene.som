@@ -197,6 +197,10 @@ pub struct Scene {
     /// How damaged each place is, from 0, as it was built, to 1, ruined: told to every site's predicate (`Spot::damage`, `Corner::damage`, `Gap::damage`) and acted on by details
     /// (`Merlons`, broken or gone; `Rubble`, fallen at a face's foot). `intact` for none.
     pub damage: fn(Vec3) -> f32,
+    /// Each structure's box on the ground, as far out of its outline as its profile goes (its least x and y, then its most), and how high it goes (`box_of`): what is looked at
+    /// before the structure itself, which most places and most other structures are far from. Worked out as it is built.
+    pub boxes: List<Vec4> = default(),
+    pub tops: List<f32> = default(),
 }
 
 /// Nothing damaged anywhere: what a scene's damage is (`Scene::damage`) until the program says otherwise.
@@ -248,7 +252,15 @@ impl Scene {
 
     /// Whether anything of the scene is solid at `p`, `y` up.
     pub fn occupied(&self, p: Vec2, y: f32) -> bool {
-        for s in &.structures { if s.occupies(p, y) { return true } }
+        for k in 0..self.structures.len {
+            // Outside its box, or over it, a place is not in it, and its outline needn't be looked at.
+            let found = self.boxes.get(k)
+            if found {
+                let b = *found
+                if p.x < b.x || p.x > b.z || p.y < b.y || p.y > b.w || y > nth(&self.tops, k, 1000000000.0) { continue }
+            }
+            if self.structures[k].occupies(p, y) { return true }
+        }
         for solid in &.solids { if y < solid.top && y >= solid.bottom && contains(&solid.footprint, p) { return true } }
         false
     }
@@ -269,6 +281,13 @@ impl Scene {
     /// turn on every flat face of them (so that each sees what those before it made), then on their corners, their ways through and their tops; and then they are swept, with what the details cut out of them. The scene's `built` has
     /// them, and `rings` their rings.
     pub fn build(&mut self, details: &List<any Detail>) {
+        self.boxes = List::with_capacity(self.structures.len)
+        self.tops = List::with_capacity(self.structures.len)
+        for s in &.structures {
+            let (found, top) = box_of(s)
+            self.boxes.push(found)
+            self.tops.push(top)
+        }
         let mut all: List<List<Facet>> = List::with_capacity(self.structures.len)
         for k in 0..self.structures.len { all.push(facets_of(self, k)) }
         // A phase at a time (`Detail::phase`), every site of it: so that what takes up space is there before a hole is cut, and the holes before what is made by them.
@@ -479,6 +498,8 @@ mod fn junctions_of(scene: &Scene, all: &List<List<Facet>>) -> List<Corner> {
     let mut out: List<Corner> = List::empty()
     for i in 0..all.len {
         for j in (i + 1)..all.len {
+            // Two structures whose boxes don't meet have no faces that do.
+            if !boxes_meet(scene, i, j) { continue }
             let (here, there) = (all.get(i) else continue, all.get(j) else continue)
             for a in here {
                 for b in there {
@@ -715,4 +736,28 @@ fn sweep(built: &mut Built, cuts: &List<Cut>, drips: &List<Cut>, paints: &List<P
         }
     }
     rings
+}
+
+/// The box on the ground `s` takes up, as far out of its outline as its profile goes, its least x and y and then its most; and how high it goes.
+mod fn box_of(s: &Structure) -> (Vec4, f32) {
+    let mut reach: f32 = 0.0
+    let mut top: f32 = 0.0
+    for p in &s.profile.points {
+        reach = reach.max(p.x.abs())
+        top = top.max(p.y)
+    }
+    let mut least = vec2(1000000000.0, 1000000000.0)
+    let mut most = vec2(-1000000000.0, -1000000000.0)
+    for o in &s.outline {
+        least = vec2(least.x.min(o.x), least.y.min(o.y))
+        most = vec2(most.x.max(o.x), most.y.max(o.y))
+    }
+    (vec4(least.x - reach, least.y - reach, most.x + reach, most.y + reach), top)
+}
+
+/// Whether the boxes of the `i`th and the `j`th structure meet (or, if they aren't worked out yet, whether they may).
+mod fn boxes_meet(scene: &Scene, i: usize, j: usize) -> bool {
+    let a = scene.boxes.get(i) else return true
+    let b = scene.boxes.get(j) else return true
+    a.x <= b.z && b.x <= a.z && a.y <= b.w && b.y <= a.w
 }
