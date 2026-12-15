@@ -1269,3 +1269,24 @@ fn a_door_from_a_sill_leaves_the_face_whole_under_it_and_a_recess_goes_into_it()
     assert(floor, "a floor at the sill")
     assert(wound_in(&scene, 0) && wound_in(&scene, 1), "wound as they face")
 }
+
+@test
+fn a_place_on_a_face_knows_whether_it_looks_out_of_everything_and_how_far_the_way_through_is() {
+    let mut scene = Scene::new(two_materials())
+    scene.structures.push(Structure::new(string::from("box"), square(5.0), box_profile()))
+    scene.structures.push(tower_with_a_door())
+    assert(scene.enclosed(vec2(0.0, 0.0)) && !scene.enclosed(vec2(9.0, 0.0)), "in the courtyard, and outside it")
+    assert((scene.to_gap(vec2(3.0, 4.0)) - 4.0).abs() < 0.001, "four metres from the door")
+    let mut outside = 0
+    let mut inside = 0
+    for face in &facets_of(&scene, 0) {
+        let spot = spot_at(&scene, face, vec2(0.1, 0.1), 0.0, face.from + face.length * 0.5, 3.0, 0, 0)
+        if face.tag == "outside" && spot.exposed { outside += 1 }
+        if face.tag == "inside" && !spot.exposed { inside += 1 }
+    }
+    assert(outside == 4, "the wall's outsides look out")
+    assert(inside == 4, "its insides look into its courtyard")
+    let gaps = gaps_of(&scene, 1)
+    let door = gaps.get(0) else return
+    assert(!door.exposed, "the tower's door is in the courtyard")
+}

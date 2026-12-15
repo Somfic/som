@@ -69,6 +69,7 @@ mod fn castle() -> Plan {
     plan.details.push(walk_door_ways())
     plan.details.push(walk_door())
     plan.details.push(wall_loops())
+    plan.details.push(gate_loops())
     plan.details.push(machicolations(7.2))
     plan.details.push(machicolations(8.7))
     plan.details.push(hoarding())
@@ -133,6 +134,17 @@ mod fn wall_loops() -> structure::Opening {
         skew: 0.0,
         bevel: 0.02,
     }
+}
+
+/// More arrow loops low down in the walls near a gate, which look out of the whole castle (not into a ward): a row at 2.9 metres, every 2.2, splayed less, through the wall where nothing is in front or
+/// behind and no hole is near, within 10 metres of the way through, to flank it.
+mod fn gate_loops() -> structure::Opening {
+    let mut loops = wall_loops()
+    loops.when = (s) => s.tag == "outside" && s.exposed && s.to_gap < 10.0 && s.behind < 100.0 && s.free_ahead && s.free_behind && s.clear
+    loops.pattern = structure::Pattern { spacing: 2.2, margin: 1.6, first: 2.9, step: 1.0, rows: 1, stagger: false, jitter: 0.0, drift: 0.0, skip: 0.0 }
+    loops.mouth = vec2(0.05, 0.45)
+    loops.end = vec2(0.4, 0.6)
+    loops
 }
 
 /// Putlog holes: the square holes the scaffolding's poles went into, in a staggered grid every 1.6 metres on the outside of the walls and towers, a hand deep, where there is no
@@ -356,7 +368,7 @@ mod fn tower_windows() -> structure::Window {
 mod fn hoarding() -> structure::Hoarding {
     structure::Hoarding {
         tag: string::from("timber"),
-        when: (s) => s.tag == "parapet" && s.outer && s.free_ahead && s.behind < 100.0 && s.height < 9.0 && s.normal.z.abs() > 0.7,
+        when: (s) => s.tag == "parapet" && s.outer && s.exposed && s.free_ahead && s.behind < 100.0 && s.height < 9.0 && s.normal.z.abs() > 0.7,
         margin: 4.6,
         floor: 0.0,
         project: 1.3,
