@@ -49,7 +49,7 @@ pub struct Spot {
     pub length: f32,
     pub along: f32,
     pub edge: f32,
-    /// Whether nothing of the scene is solid a little way out of the face in front of it, and (for a hole through) behind it, a little way past the face on the other side.
+    /// Whether nothing of the scene is solid a little way out of the face in front of it, and (for a hole through) behind it, a little way past the face on the other side, from the bottom of the hole to its top.
     pub free_ahead: bool,
     pub free_behind: bool,
     /// Whether no hole already cut in this face (by a detail before this one) is near it: a hole's width and a little more.
@@ -79,7 +79,8 @@ pub fn spot_at(scene: &Scene, face: &Facet, half: Vec2, reach: f32, s: f32, y: f
     for across in [-BROAD, 0.0, BROAD] {
         let line = face.start + face.dir * (s + across) + face.outward * face.x
         if scene.occupied(line + face.out * CLEAR, y) { ahead = false }
-        if reach > 0.0 && scene.occupied(line - face.out * reach, y) { behind = false }
+        // Behind a hole through, across its height: its far mouth is as high as it is.
+        for up in [-half.y, 0.0, half.y] { if reach > 0.0 && scene.occupied(line - face.out * reach, y + up) { behind = false } }
     }
     let mut clear = true
     for c in &scene.cuts {

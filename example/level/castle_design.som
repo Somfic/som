@@ -16,7 +16,7 @@ fn roofed_tower(centre: Vec2, radius: f32, sides: usize, top: f32, rise: f32, st
 /// square towers at the two front corners, two sides that go out at an angle, and behind them a half circle of wall, a curve (`structure::arc`) with a round tower where it starts and where it
 /// ends, a big one at the middle and a small one each side of that; a flight of stairs up to the walk on each of the straight sides, and timber hoarding along the walk, curve and all. The inner ward is behind it, a smaller one with a higher wall, of five sides, with a gate towards the outer one that has
 /// a gatehouse of its own, and in it a keep with a round turret at each corner. Where a wall runs into a tower there is a door from its walk into the tower (`Plan::walk_doors`). The square towers' outer corners have
-/// bartizans. Garderobes hang off the outer curtain. The south of the curve was breached
+/// bartizans. Garderobes hang off the outer curtain. Lean-tos stand against the wards' walls inside. The south of the curve was breached
 /// long ago (`damage`): merlons broken, stones fallen at its foot, soot, and no hoarding left there.
 mod fn castle() -> Plan {
     let mut plan = Plan::new()
@@ -70,6 +70,7 @@ mod fn castle() -> Plan {
     plan.details.push(portcullis())
     plan.details.push(walk_door_ways())
     plan.details.push(walk_door())
+    plan.details.push(lean_tos())
     plan.details.push(garderobes())
     plan.details.push(wall_loops())
     plan.details.push(gate_loops())
@@ -139,6 +140,25 @@ mod fn wall_loops() -> structure::Opening {
         vary: 0.05,
         skew: 0.0,
         bevel: 0.02,
+    }
+}
+
+/// Lean-tos against the insides of the wards' walls, where the ground is free (not where the stairs, a tower or another lean-to are) and it is not breached: about every 8 metres, some left
+/// out, 6 metres long and 3.5 deep, of rubble under a roof of slate from 4.6 metres at the wall down to 2.8 at the front, a door in the middle of the front. Before the loops, which are not cut
+/// through into them.
+mod fn lean_tos() -> structure::LeanTo {
+    structure::LeanTo {
+        tag: string::from("inside"),
+        roof_tag: string::from("slate"),
+        timber_tag: string::from("timber"),
+        when: (s) => s.tag == "inside" && !s.exposed && s.behind < 100.0 && s.damage < 0.2,
+        pattern: structure::Pattern { spacing: 8.0, margin: 2.5, first: 1.0, step: 1.0, rows: 1, stagger: false, jitter: 0.0, drift: 1.0, skip: 0.2 },
+        length: 6.0,
+        depth: 3.5,
+        eaves: 2.8,
+        ridge: 4.6,
+        wall: 0.5,
+        door: 1.1,
     }
 }
 

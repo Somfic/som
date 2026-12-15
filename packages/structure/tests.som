@@ -1398,3 +1398,27 @@ fn a_garderobe_is_carried_out_of_the_face_open_under_and_the_face_under_it_stain
     assert(darkest_of(&scene.built, 0) < 0.5, "the face stained under it")
     assert(wound_in(&scene, 0) && wound_in(&scene, 1), "wound as they face")
 }
+
+fn lean_to() -> LeanTo {
+    LeanTo { tag: string::from("outside"), roof_tag: string::from("slate"), timber_tag: string::from("timber"), when: (s) => s.tag == "inside" && !s.exposed, pattern: Pattern { spacing: 0.0, margin: 0.2, first: 1.0, step: 1.0, rows: 1, stagger: false, jitter: 0.0, drift: 0.0, skip: 0.0 }, length: 4.0, depth: 2.5, eaves: 2.6, ridge: 4.0, wall: 0.4, door: 1.0 }
+}
+
+@test
+fn a_lean_to_goes_up_against_a_courtyards_face_where_the_ground_is_free_and_not_in_another() {
+    let mut details: List<any Detail> = List::empty()
+    details.push(lean_to())
+    let mut scene = Scene::new(two_materials())
+    scene.structures.push(Structure::new(string::from("box"), square(5.0), box_profile()))
+    scene.build(&details)
+    // The courtyard is 8 metres across: one against the first side, none against the next, where it would be in the first, one against the side across from it.
+    assert(scene.solids.len == 2, "two, the second and the fourth left out")
+    assert(wound_in(&scene, 0) && wound_in(&scene, 1), "wound as they face")
+    // The roof's underside is seen, looking down.
+    let rest = scene.built.parts.get(1) else return
+    let mut under = false
+    for t in 0..rest.triangles {
+        let (a, _, _, normal) = triangle(rest, t)
+        if normal.y < -0.5 && a.y > 2.5 { under = true }
+    }
+    assert(under, "the roof's underside")
+}

@@ -225,16 +225,20 @@ impl Scene {
         ((nth(&moved, side, start) - start).dot(dir), (nth(&moved, (side + 1) % n, start) - start).dot(dir))
     }
 
-    /// Builds the structures: each of `details` is applied to each flat face of each of them, and then they are swept, with what the details cut out of them. The scene's `built` has
+    /// Builds the structures: each of `details` in turn is applied to every flat face of them (so that each sees what
+    /// those before it made), then to their corners, their ways through and their tops, and then they are swept, with what the details cut out of them. The scene's `built` has
     /// them, and `rings` their rings.
     pub fn build(&mut self, details: &List<any Detail>) {
         let mut all: List<List<Facet>> = List::with_capacity(self.structures.len)
         for k in 0..self.structures.len { all.push(facets_of(self, k)) }
+        // Each detail in turn on every face, so that one sees what those before it made anywhere: a building against the inside of a wall before the loops through it.
+        for detail in details {
+            for facets in &all {
+                for facet in facets { detail.apply(facet, self) }
+            }
+        }
         for k in 0..all.len {
             let facets = all.get(k) else continue
-            for facet in facets {
-                for detail in details { detail.apply(facet, self) }
-            }
             let corners = corners_of(self, k, facets)
             for corner in &corners {
                 for detail in details { detail.corner(corner, self) }
