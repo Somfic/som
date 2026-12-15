@@ -1,0 +1,34 @@
+// Merlons: whole blocks fitted along the outer edge of a crest.
+
+/// How far a corner turns before it stops a run of merlons, in radians: a round tower's many shallow ones don't.
+@const SHARP: f32 = 0.5
+
+/// Merlons on each crest that `when` says yes to (the top of a parapet): along its outer edge, as deep into it as it is wide, whole ones of about `width` with gaps of about `gap`
+/// between, `height` high, fitted (`fit_along`) to the runs of the edge between its sharp corners, one at each end as far in from the corner as the crest is wide; an edge with no
+/// sharp corner (a round tower's) all the way round with gaps as wide between. Each goes straight from where it starts round the edge to where it ends, of the tag `tag`, and is worn
+/// as `Built::block` wears what it puts in.
+pub struct Merlons {
+    pub tag: string,
+    pub when: fn(&Crest) -> bool,
+    pub width: f32,
+    pub gap: f32,
+    pub height: f32,
+}
+
+impl Detail for Merlons {
+    fn crest(&self, crest: &Crest, scene: &mut Scene) {
+        if crest.closed || !(.when)(crest) { return }
+        let ring = &crest.ring
+        let along = distances(ring)
+        let depth = crest.width
+        for unit in &fit_along(ring, .width, .gap, depth, SHARP) {
+            let a = point_along(ring, &along, unit.start)
+            let b = point_along(ring, &along, unit.start + unit.width)
+            let length = (b - a).length
+            if length < 0.01 { continue }
+            let dir = (b - a) / length
+            let out = outward(a, b)
+            scene.built.block(&.tag, lift(a - out * depth, crest.y), vec3(dir.x, 0.0, dir.y), vec3(out.x, 0.0, out.y), vec3(length, .height, depth))
+        }
+    }
+}

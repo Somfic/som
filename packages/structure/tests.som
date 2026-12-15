@@ -1162,3 +1162,54 @@ fn a_block_built_from_another_seed_is_worn_otherwise_and_from_the_same_one_the_s
     assert(!differ(&first, &again), "the same seed, the same block")
     assert(differ(&first, &other), "another, another")
 }
+
+/// A tower 3 metres each way from its middle, 8 high to a parapet that is 1 high and 40 centimetres thick, which goes down inside to its flat roof.
+fn tower_profile() -> Profile {
+    let mut p = Profile::from(0.0, 0.0)
+    p.to(0.0, 9.0, "outside")
+    p.to(-0.4, 9.0, "coping")
+    p.to(-0.4, 8.0, "parapet")
+    p
+}
+
+@test
+fn a_wall_has_a_crest_along_its_top_and_a_tower_one_inside_its_parapet_too() {
+    let mut scene = Scene::new(two_materials())
+    scene.structures.push(Structure::new(string::from("box"), square(5.0), box_profile()))
+    let mut tower = Structure::new(string::from("tower"), square(3.0), tower_profile())
+    tower.peak = 4.0
+    scene.structures.push(tower)
+    let walls = crests_of(&scene, 0)
+    assert(walls.len == 1, "a wall's profile comes down again: its top, and no roof")
+    let top = walls.get(0) else return
+    assert(top.tag == "top" && !top.closed && (top.y - 6.0).abs() < 0.0001 && (top.width - 2.0).abs() < 0.0001, "the top, two metres wide at six")
+    let towers = crests_of(&scene, 1)
+    assert(towers.len == 2, "the coping and the roof")
+    let roof = towers.get(1) else return
+    assert(roof.closed && (roof.y - 8.0).abs() < 0.0001 && roof.peak == 4.0, "a roof inside the parapet, under a peak")
+    assert((roof.top_at(vec2(0.0, 0.0)) - 12.0).abs() < 0.001, "the peak over the middle")
+    assert((roof.top_at(vec2(2.6, 0.0)) - 8.0).abs() < 0.001, "and the eaves at its ring")
+    assert((roof.top_at(vec2(1.3, 0.0)) - 10.0).abs() < 0.001, "half way, half as high")
+}
+
+@test
+fn merlons_stand_on_the_crests_their_predicate_says_and_nowhere_else() {
+    let mut details: List<any Detail> = List::empty()
+    details.push(Merlons { tag: string::from("merlon"), when: (c) => c.tag == "coping", width: 0.9, gap: 0.7, height: 0.9 })
+    let mut scene = Scene::new(two_materials())
+    scene.structures.push(Structure::new(string::from("box"), square(5.0), box_profile()))
+    scene.structures.push(Structure::new(string::from("tower"), square(3.0), tower_profile()))
+    scene.build(&details)
+    // The tops of the merlons, on the tower's coping at 9 and none on the wall's top at 6.
+    let part = scene.built.parts.get(1) else return
+    let mut tops = 0
+    let mut on_the_wall = 0
+    for t in 0..part.triangles {
+        let (p, _, _, normal) = triangle(part, t)
+        if (p.y - 9.9).abs() < 0.001 && normal.y > 0.99 { tops += 1 }
+        if (p.y - 6.9).abs() < 0.001 && normal.y > 0.99 { on_the_wall += 1 }
+    }
+    assert(tops >= 2 * 4 * 2, "two or more on each of the tower's four sides, two triangles on top of each")
+    assert(on_the_wall == 0, "none on the wall")
+    assert(wound_in(&scene, 1), "wound as they face")
+}

@@ -50,6 +50,7 @@ fn small_castle() -> Plan {
     plan.walls.push(wall)
     plan.towers.push(Tower::square(vec2(12.0, 12.0), 3.0, 12.0, TowerStyle::corner()))
     plan.towers.push(Tower::round(vec2(-12.0, -12.0), 3.0, 16, 12.0, TowerStyle::corner()))
+    plan.details.push(merlons())
     plan
 }
 
@@ -105,10 +106,11 @@ fn the_stairs_climb_no_more_than_a_riser_at_a_time() {
 fn a_round_tower_has_merlons_all_the_way_round() {
     let mut plan = Plan::new()
     plan.towers.push(Tower::round(vec2(0.0, 0.0), 3.0, 20, 10.0, TowerStyle::corner()))
+    plan.details.push(merlons())
     let built = plan.build(palette())
     let style = TowerStyle::corner()
     // The tops of the merlons, each a face looking up at the merlons' height.
-    let top = 10.0 + style.parapet + style.merlon_height
+    let top = 10.0 + style.parapet + merlons().height
     let mut faces: usize = 0
     for t in 0..count(&built, DRESSED) {
         let (p, _, _, normal) = triangle(&built, DRESSED, t)
@@ -413,11 +415,13 @@ fn highest(built: &structure::Built, i: usize) -> f32 {
 fn a_roofed_tower_has_a_cone_of_slate_over_its_eaves_and_no_parapet() {
     let mut open = Plan::new()
     open.towers.push(Tower::round(vec2(0.0, 0.0), 3.8, 20, 16.0, TowerStyle::corner()))
+    open.details.push(merlons())
     let flat = open.build(palette())
     let mut plan = Plan::new()
     let mut tower = Tower::round(vec2(0.0, 0.0), 3.8, 20, 16.0, TowerStyle::corner())
     tower.roofed(0.6, 7.5)
     plan.towers.push(tower)
+    plan.details.push(merlons())
     let roofed = plan.build(palette())
     assert((highest(&flat, STONE) - 17.2).abs() < 0.5, "a flat one reaches its parapet")
     assert(highest(&roofed, STONE) > 24.5 && highest(&roofed, STONE) < 25.5, "a roofed one, its spike over the point of its roof")

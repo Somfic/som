@@ -8,7 +8,7 @@
 //! program's, in the palette it builds with, by a predicate over the tag.
 //!
 //! The faces are big and flat, for a stone material looked into by parallax occlusion mapping (`SOM_materials_height`); where an edge is seen against the sky or catches the light it
-//! is real stone instead: merlons fitted to each run of parapet, and stones round a gate. Corner stones (`structure::CornerStones`) are the program's, as the other details are. Everything is to be
+//! is real stone instead: merlons fitted to each run of parapet (`structure::Merlons`), and stones round a gate. Corner stones (`structure::CornerStones`) are the program's, as the other details are. Everything is to be
 //! walked on: stairs of solid stone up to the wall-walk, the walk, the towers' tops, and the courtyard's cobbles. What else is on the walls (arrow loops, putlog holes, ...) is the
 //! program's `details` (`structure::Detail`) on the plan.
 //!
@@ -69,17 +69,13 @@ pub struct WallStyle {
     /// How far the inside's ledge at the ground comes out, and how high it is.
     pub inner_foot: f32,
     pub inner_foot_height: f32,
-    /// The merlons on the parapet: how wide, how far apart and how high (each run is fitted with whole ones, a merlon at each end).
-    pub merlon: f32,
-    pub embrasure: f32,
-    pub merlon_height: f32,
     /// How far the parapet is carried out of the face, over the corbels the program puts under it (`structure::Corbels`): 0 for one in the face's line, with a string course under it.
     pub machicolation: f32,
 }
 
 impl WallStyle {
     /// A castle's curtain wall: two and a half metres thick, its walk eight metres up behind a parapet of 1.2, a batter at its foot.
-    pub fn curtain() -> WallStyle = WallStyle { thickness: 2.5, walk: 8.0, parapet: 1.2, parapet_thickness: 0.6, foot: 0.6, foot_height: 1.8, inner_foot: 0.25, inner_foot_height: 0.45, merlon: 0.9, embrasure: 0.7, merlon_height: 0.9, machicolation: 0.0 };
+    pub fn curtain() -> WallStyle = WallStyle { thickness: 2.5, walk: 8.0, parapet: 1.2, parapet_thickness: 0.6, foot: 0.6, foot_height: 1.8, inner_foot: 0.25, inner_foot_height: 0.45, machicolation: 0.0 };
 
     /// The wall's profile, across (out of the courtyard, from the wall's line) and up: up the outside, over the parapet and along the walk, down the inside.
     pub fn profile(&self) -> structure::Profile {
@@ -117,7 +113,7 @@ impl WallStyle {
     }
 }
 
-/// How a tower is made: its foot, the corbels that carry its parapet out, the parapet and its merlons, in metres.
+/// How a tower is made: its foot, the corbels that carry its parapet out and the parapet, in metres (the merlons on it are the program's, `structure::Merlons`).
 @Copy
 pub struct TowerStyle {
     pub foot: f32,
@@ -127,14 +123,11 @@ pub struct TowerStyle {
     pub corbel_drop: f32,
     pub parapet: f32,
     pub parapet_thickness: f32,
-    pub merlon: f32,
-    pub embrasure: f32,
-    pub merlon_height: f32,
 }
 
 impl TowerStyle {
     /// A tower at a corner of the curtain: a batter, a parapet carried 40 centimetres out.
-    pub fn corner() -> TowerStyle = TowerStyle { foot: 0.7, foot_height: 2.2, corbel: 0.4, corbel_drop: 1.8, parapet: 1.2, parapet_thickness: 0.55, merlon: 0.9, embrasure: 0.7, merlon_height: 0.9 };
+    pub fn corner() -> TowerStyle = TowerStyle { foot: 0.7, foot_height: 2.2, corbel: 0.4, corbel_drop: 1.8, parapet: 1.2, parapet_thickness: 0.55 };
 
     /// The tower's profile, out of its outline and up, to the top `top` metres up: up the outside, out on the corbels, up the parapet, over it and down to the roof.
     pub fn profile(&self, top: f32) -> structure::Profile {
@@ -261,14 +254,14 @@ impl Plan {
             let (path, cuts, rises) = gated(&wall.outline, &wall.gates)
             let mut profile = wall.style.profile()
             for c in &cuts { if c > 0.0 { profile = profile.with_level(c) } }
-            scene.structures.push(structure::Structure { name: string::from("wall"), outline: path, open: cuts, rise: rises, profile })
+            scene.structures.push(structure::Structure { name: string::from("wall"), outline: path, open: cuts, rise: rises, profile, peak: 0.0 })
             for flight in &wall.stairs { scene.solids.push(structure::Solid { footprint: flight_footprint(&wall.outline, &wall.style, &flight), top: wall.style.walk }) }
         }
         for tower in &.towers {
             let (path, cuts, rises) = gated(&tower.outline, &tower.gates)
             let mut profile = if tower.roof.rise > 0.0 { tower.style.roofed_profile(tower.top, tower.roof.eaves) } else { tower.style.profile(tower.top) }
             for c in &cuts { if c > 0.0 { profile = profile.with_level(c) } }
-            scene.structures.push(structure::Structure { name: string::from("tower"), outline: path, open: cuts, rise: rises, profile })
+            scene.structures.push(structure::Structure { name: string::from("tower"), outline: path, open: cuts, rise: rises, profile, peak: tower.roof.rise })
         }
         scene.build(&.details)
         for i in 0..self.walls.len { build_wall(&mut scene, &self.walls[i], i) }
@@ -297,7 +290,7 @@ fn fill(built: &mut structure::Built, tag: &string, ring: &List<Vec2>, y: f32) {
 /// The `e`th point of the `j`th ring.
 mod fn ring_point(rings: &List<List<Vec2>>, j: usize, e: usize) -> Vec2 = structure::ring_point(rings, j, e);
 
-/// What a wall has that a profile swept doesn't: each gate's sides, ceiling and floor and the stones round it, the merlons on the parapet, the stairs, and the courtyard's cobbles.
+/// What a wall has that a profile swept doesn't: each gate's sides, ceiling and floor and the stones round it, the stairs, and the courtyard's cobbles.
 /// `k`th of the scene's structures, swept (`scene.rings`).
 fn build_wall(scene: &mut structure::Scene, wall: &Wall, k: usize) {
     let style = wall.style
@@ -326,9 +319,6 @@ fn build_wall(scene: &mut structure::Scene, wall: &Wall, k: usize) {
         let (c, d) = (nth(&inner_face, f, ZERO), nth(&inner_face, e, ZERO))
         built.quad(&"ground", lift(a, PAVING), lift(b, PAVING), lift(c, PAVING), lift(d, PAVING), a, b, c, d, up)
     }
-    // The merlons on the parapet, along the outer face of it.
-    let face = offset(&wall.outline, style.thickness * 0.5 + style.machicolation)
-    merlons(built, &face, style.walk + style.parapet, style.parapet_thickness, style.merlon, style.embrasure, style.merlon_height, style.parapet_thickness)
     // The stairs, and the courtyard's cobbles inside the wall's inner face.
     for flight in &wall.stairs { stairs(built, &wall.outline, &style, &flight) }
     fill(built, &"ground", &offset(&wall.outline, -style.thickness * 0.5), PAVING)
@@ -341,8 +331,7 @@ fn build_wall(scene: &mut structure::Scene, wall: &Wall, k: usize) {
 
 
 
-/// What a tower has that a profile swept doesn't: the sides of its gates, if it is a gatehouse the passage between them, its roof, walked on, inside the parapet, the merlons on the
-/// parapet. `k`th of the scene's structures, swept (`scene.rings`).
+/// What a tower has that a profile swept doesn't: the sides of its gates, if it is a gatehouse the passage between them, its roof, walked on, inside the parapet (or of slate, `roof`). `k`th of the scene's structures, swept (`scene.rings`).
 fn build_tower(scene: &mut structure::Scene, tower: &Tower, k: usize) {
     let style = tower.style
     let mut path: List<Vec2> = List::empty()
@@ -365,7 +354,5 @@ fn build_tower(scene: &mut structure::Scene, tower: &Tower, k: usize) {
         return
     }
     fill(built, &"roof", &offset(&tower.outline, style.corbel - style.parapet_thickness), tower.top)
-    let face = offset(&tower.outline, style.corbel)
-    merlons(built, &face, tower.top + style.parapet, style.parapet_thickness, style.merlon, style.embrasure, style.merlon_height, style.parapet_thickness)
 }
 

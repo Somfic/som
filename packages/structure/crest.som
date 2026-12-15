@@ -1,0 +1,97 @@
+// Crests: the tops of structures, as sites a detail can be made on.
+
+/// A top of a structure that a `Detail` can be made on: a stretch of its profile that is flat and looks up (the top of a parapet, a wall-walk), all the way round its outline; or, where the
+/// profile ends up off the ground with the stone inside its last ring (a tower's), the top inside that ring (`closed`): its roof, flat or under a roof that rises to a peak (`Structure::peak`).
+pub struct Crest {
+    /// The stretch's tag, or for a closed one the tag of the last stretch, which comes up (or down) to it.
+    pub tag: string,
+    /// Which structure of the scene it is of, and that structure's name.
+    pub structure: usize,
+    pub name: string,
+    /// How high it is.
+    pub y: f32,
+    /// How far across from the line its outer edge is and its inner one: for a closed one, the outer is its last ring's and the inner is far in.
+    pub outer: f32,
+    pub inner: f32,
+    pub closed: bool,
+    /// The structure's outline (its line, going the positive way round), the ring of the crest's outer edge (the outline moved out by `outer`), and the middle of the outline.
+    pub outline: List<Vec2>,
+    pub ring: List<Vec2>,
+    pub centre: Vec2,
+    /// How far a roof over a closed one rises from it to its peak, over `centre`: 0 for a flat top.
+    pub peak: f32,
+}
+
+impl Crest {
+    /// How wide it is, from its outer edge to its inner: for a closed one, as far as from its ring to the middle.
+    pub prop width: f32 = self.outer - self.inner;
+
+    /// How high its top is at `p` (on the ground): its height, and under a roof that rises to a peak, the roof's, which is a cone from the ring to the peak over the middle.
+    pub fn top_at(&self, p: Vec2) -> f32 {
+        if self.peak <= 0.0 { return self.y }
+        let reach = (nearest_on(&self.ring, p) - self.centre).length
+        if reach < 0.0001 { return self.y + self.peak }
+        self.y + self.peak * (1.0 - ((p - self.centre).length / reach).min(1.0))
+    }
+}
+
+/// The place on `points` (closed) nearest `p`, along the line from the middle of them through `p` as far as it crosses them: where a ray out of the middle meets the ring.
+fn nearest_on(points: &List<Vec2>, p: Vec2) -> Vec2 {
+    let n = points.len
+    if n == 0 { return p }
+    let mut centre = vec2(0.0, 0.0)
+    for q in points { centre = centre + q }
+    centre = centre / n as f32
+    let way = p - centre
+    if way.length < 0.0001 { return points[0] }
+    let dir = way.normalized
+    let mut best: f32 = 1000000000.0
+    for i in 0..n {
+        let a = points[i]
+        let b = points[(i + 1) % n]
+        let d = b - a
+        let denom = dir.x * d.y - dir.y * d.x
+        if denom.abs() < 0.000001 { continue }
+        let diff = a - centre
+        let t = (diff.x * d.y - diff.y * d.x) / denom
+        let u = (diff.x * dir.y - diff.y * dir.x) / denom
+        if t > 0.0 && u >= -0.0001 && u <= 1.0001 && t < best { best = t }
+    }
+    if best > 999999999.0 { return points[0] }
+    centre + dir * best
+}
+
+/// The middle of `points`: where they are on average.
+pub fn middle_of(points: &List<Vec2>) -> Vec2 {
+    let mut sum = vec2(0.0, 0.0)
+    for p in points { sum = sum + p }
+    if points.len == 0 { sum } else { sum / points.len as f32 }
+}
+
+/// The crests of structure `k`: each stretch of its profile that is flat and looks up, and the top inside its last ring if it ends off the ground.
+mod fn crests_of(scene: &Scene, k: usize) -> List<Crest> {
+    let mut out: List<Crest> = List::empty()
+    let s = scene.structures.get(k) else return out
+    let points = &s.profile.points
+    let tags = &s.profile.tags
+    let centre = middle_of(&s.outline)
+    for m in 1..points.len {
+        let p = points[m - 1]
+        let q = points[m]
+        // Stone is on the left of the way the profile goes, so a flat stretch that goes in (across less) looks up.
+        if (p.y - q.y).abs() > 0.0001 || q.x >= p.x - 0.0001 { continue }
+        let mut outline: List<Vec2> = List::with_capacity(s.outline.len)
+        for o in &s.outline { outline.push(o) }
+        out.push(Crest { tag: tag_at(tags, m - 1), structure: k, name: Share::share(&s.name), y: p.y, outer: p.x, inner: q.x, closed: false, outline, ring: offset(&s.outline, p.x), centre, peak: 0.0 })
+    }
+    if points.len < 2 { return out }
+    let last = points[points.len - 1]
+    if last.y > 0.0001 {
+        let mut outline: List<Vec2> = List::with_capacity(s.outline.len)
+        for o in &s.outline { outline.push(o) }
+        let ring = offset(&s.outline, last.x)
+        let reach = (nearest_on(&ring, centre + vec2(1.0, 0.0)) - centre).length
+        out.push(Crest { tag: tag_at(tags, points.len - 2), structure: k, name: Share::share(&s.name), y: last.y, outer: last.x, inner: last.x - reach, closed: true, outline, ring, centre, peak: s.peak })
+    }
+    out
+}
