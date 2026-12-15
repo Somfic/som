@@ -2,13 +2,34 @@
 // what the pass made into a target of its own, so that what is shown is what that pass left, not what the passes after it have
 // done to the same image. A panel shows the target (`Viewer::target`), as big as what is shown (`width` and `height`).
 
-/// How a colour output is turned to what a screen shows: which of its numbers, and the film curve or not.
+/// Which of a colour output's numbers is shown: all three as a colour, one of them as grey, or its weight. Its number is its place among them (`CHANNELS`, `Channel::at`) and what the
+/// shader is given.
+@Eq @Copy
+pub enum Channel {
+    Colour = 0,
+    Red = 1,
+    Green = 2,
+    Blue = 3,
+    Weight = 4,
+}
+
+impl Channel {
+    /// The channel at `at` among them; the colour past the last.
+    pub fn at(at: i32) -> Channel {
+        for channel in [Channel::Colour, Channel::Red, Channel::Green, Channel::Blue, Channel::Weight] {
+            if channel as i32 == at { return channel }
+        }
+        Channel::Colour
+    }
+}
+
+/// How many channels there are.
 pub @const CHANNELS: i32 = 5
-pub @const CHANNEL_COLOUR: i32 = 0
-pub @const CHANNEL_RED: i32 = 1
-pub @const CHANNEL_GREEN: i32 = 2
-pub @const CHANNEL_BLUE: i32 = 3
-pub @const CHANNEL_WEIGHT: i32 = 4
+/// The channels' numbers, as the shader that shows them compares them.
+@const RED: i32 = Channel::Red as i32
+@const GREEN: i32 = Channel::Green as i32
+@const BLUE: i32 = Channel::Blue as i32
+@const WEIGHT: i32 = Channel::Weight as i32
 
 /// A corner of the quad the output is drawn on, across the whole target.
 struct ViewSpot {
@@ -39,17 +60,17 @@ fn view_colour(uv: Vec2, u: &Look) -> Vec4 {
     let y = ((uv.y * u.height) as i32).clamp(0, u.height as i32 - 1)
     let item = u.image.get(vec2i(x, y))
     let mut shown = vec3(item.x, item.y, item.z) / item.w.max(1.0)
-    if u.channel == CHANNEL_RED { shown = vec3(item.x, item.x, item.x) }
-    if u.channel == CHANNEL_GREEN { shown = vec3(item.y, item.y, item.y) }
-    if u.channel == CHANNEL_BLUE { shown = vec3(item.z, item.z, item.z) }
-    if u.channel == CHANNEL_WEIGHT { shown = vec3(item.w, item.w, item.w) }
+    if u.channel == RED { shown = vec3(item.x, item.x, item.x) }
+    if u.channel == GREEN { shown = vec3(item.y, item.y, item.y) }
+    if u.channel == BLUE { shown = vec3(item.z, item.z, item.z) }
+    if u.channel == WEIGHT { shown = vec3(item.w, item.w, item.w) }
     let light = (shown * u.scale) as Color<Linear>
     let screen = if u.curve == 1 { light.aces().to_screen() as Vec3 } else { light.to_screen() as Vec3 }
     vec4(screen.x, screen.y, screen.z, 1.0)
 }
 
 
-/// What the G-buffer draw is told: what each pixel sees, the camera, and which map of it (`debug::ALBEDO` and the rest).
+/// What the G-buffer draw is told: what each pixel sees, the camera, and which map of it (a `Map`'s number).
 struct SurfacesLook {
     pub surfaces: gpu::Image<gbuffer::Surface>,
     pub camera: gpu::Camera,
@@ -93,11 +114,14 @@ fn view_depth(uv: Vec2, u: &DepthLook) -> Vec4 {
     vec4(d, d, d, 1.0)
 }
 
-/// What is shown: an image of light, what each pixel sees, or a shadow map.
-pub @const KIND_NOTHING: i32 = 0
-pub @const KIND_COLOUR: i32 = 1
-pub @const KIND_SURFACES: i32 = 2
-pub @const KIND_DEPTH: i32 = 3
+/// What is shown: nothing, an image of light, what each pixel sees, or a shadow map.
+@Eq @Copy
+pub enum Showing {
+    Nothing,
+    Colour,
+    Surfaces,
+    Depth,
+}
 /// The most pixels across or down the picture of an output is made at.
 @const MOST_PIXELS: i32 = 4096
 
@@ -112,12 +136,12 @@ pub struct Viewer {
     pub names: List<string>,
     /// Which of the outputs is shown (its place in `names`), and how: the channel, the stops the light is brightened by, and the film curve.
     pub which: i32,
-    pub channel: i32,
+    pub channel: Channel,
     pub stops: f32,
     pub curve: bool,
-    /// What the output shown is (`KIND_COLOUR` and the rest), and, for what each pixel sees, which map of it (`ALBEDO` and the rest).
-    pub kind: i32,
-    pub map: i32,
+    /// What the output shown is, and, for what each pixel sees, which map of it.
+    pub kind: Showing,
+    pub map: Map,
     colour: wgpu::Material<ViewSpot, Look>,
     surfaces: wgpu::Material<ViewSpot, SurfacesLook>,
     depth: wgpu::Material<ViewSpot, DepthLook>,
@@ -134,11 +158,11 @@ impl Viewer {
             pass: string::from(""),
             names: List::empty(),
             which: 0,
-            channel: CHANNEL_COLOUR,
+            channel: Channel::Colour,
             stops: 0.0,
             curve: true,
-            kind: KIND_NOTHING,
-            map: ALBEDO,
+            kind: Showing::Nothing,
+            map: Map::Albedo,
             colour: wgpu::Material::new(view_corner, view_colour),
             surfaces: wgpu::Material::new(view_surfaces_corner, view_surfaces),
             depth: wgpu::Material::new(view_depth_corner, view_depth),
@@ -164,7 +188,7 @@ impl pipeline::Observer for Viewer {
         if outputs.len == 0 {
             self.width = 0
             self.height = 0
-            self.kind = KIND_NOTHING
+            self.kind = Showing::Nothing
             return
         }
         let pick = self.which.clamp(0, outputs.len as i32 - 1)
@@ -172,27 +196,27 @@ impl pipeline::Observer for Viewer {
         match &out.shown {
             pipeline::Shown::Colour(shown) => {
                 let image = pipeline::alias(shown)
-                self.kind = KIND_COLOUR
+                self.kind = Showing::Colour
                 self.fit(gpu, image.width as i32, image.height as i32)
                 let look = Look {
                     image,
                     width: image.width as f32,
                     height: image.height as f32,
                     scale: (self.stops * 0.6931472).exp(),
-                    channel: self.channel,
+                    channel: self.channel as i32,
                     curve: if self.curve { 1 } else { 0 },
                 }
                 self.colour.draw_target(gpu, &mut self.target, &self.mesh, look)
             }
             pipeline::Shown::Surfaces(shown, camera) => {
                 let surfaces = pipeline::alias(shown)
-                self.kind = KIND_SURFACES
+                self.kind = Showing::Surfaces
                 self.fit(gpu, surfaces.width as i32, surfaces.height as i32)
-                let look = SurfacesLook { surfaces, camera, width: shown.width as f32, height: shown.height as f32, map: self.map }
+                let look = SurfacesLook { surfaces, camera, width: shown.width as f32, height: shown.height as f32, map: self.map as i32 }
                 self.surfaces.draw_target(gpu, &mut self.target, &self.mesh, look)
             }
             pipeline::Shown::Depth(shown) => {
-                self.kind = KIND_DEPTH
+                self.kind = Showing::Depth
                 self.fit(gpu, shown.width, shown.height)
                 let look = DepthLook { depth: shown, width: shown.width as f32, height: shown.height as f32 }
                 self.depth.draw_target(gpu, &mut self.target, &self.mesh, look)

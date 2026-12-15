@@ -724,19 +724,19 @@ fn output_panel(ctx: CuiCtx, dev: &mut Dev, viewer: &mut debug::Viewer, viewer_i
         cui_box_end(ctx)
     }
     // How it's shown, by what it is.
-    if viewer.kind == debug::KIND_COLOUR {
+    if viewer.kind == debug::Showing::Colour {
         let channels: [cstr; 5] = ["Colour", "Red", "Green", "Blue", "Weight"]
-        let mut channel = viewer.channel
+        let mut channel = viewer.channel as i32
         let mut segmented: CuiSegmentedOpts = zeroed()
         segmented.size = CuiControlSize::Sm
-        if cui_segmented_ex(ctx, "channel", &channels[0] as *, 5, &mut channel, &segmented) { viewer.channel = channel }
+        if cui_segmented_ex(ctx, "channel", &channels[0] as *, 5, &mut channel, &segmented) { viewer.channel = debug::Channel::at(channel) }
         let mut stops_opts: CuiSliderOpts = zeroed()
         stops_opts.show_value = true
         stops_opts.format = "%.1f"
         stops_opts.step = 0.5
         cui_slider_ex(ctx, "Stops", &mut viewer.stops, -8.0, 8.0, &stops_opts)
         cui_checkbox_ex(ctx, "Film curve", &mut viewer.curve, &zeroed())
-    } else if viewer.kind == debug::KIND_SURFACES {
+    } else if viewer.kind == debug::Showing::Surfaces {
         // Which map of what each pixel sees.
         let mut maps: CuiBox = zeroed()
         maps.dir = CuiDir::Row
@@ -745,12 +745,12 @@ fn output_panel(ctx: CuiCtx, dev: &mut Dev, viewer: &mut debug::Viewer, viewer_i
         maps.wrap = true
         cui_box_begin(ctx, &maps)
         for m in 0..debug::MAPS {
-            let name = debug::Inspector::name(m as i32)
+            let name = debug::Map::at(m as i32).name()
             cui_push_id_int(ctx, 100 + m as i32)
             let mut pick: CuiButtonOpts = zeroed()
             pick.size = CuiControlSize::Sm
-            pick.selected = viewer.map == m as i32
-            if cui_button_ex(ctx, name.c_str, &pick) { viewer.map = m as i32 }
+            pick.selected = viewer.map as i32 == m as i32
+            if cui_button_ex(ctx, name.c_str, &pick) { viewer.map = debug::Map::at(m as i32) }
             cui_pop_id(ctx)
         }
         cui_box_end(ctx)

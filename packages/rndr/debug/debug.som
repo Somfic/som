@@ -9,7 +9,7 @@
 //! let mut inspector = debug::Inspector::new(&mut gpu)
 //! while window.frame() {
 //!     gpu.frame(&window)
-//!     inspector.show(&mut gpu, &model, camera, debug::NORMALS)
+//!     inspector.show(&mut gpu, &model, camera, debug::Map::Normals)
 //!     gpu.present()
 //! }
 //! ```
@@ -21,17 +21,55 @@ use rndr::gbuffer
 use rndr::post
 use rndr::pipeline
 
-/// What there is to show, by number: `Inspector::name` says what each is called.
-pub @const ALBEDO: i32 = 0
-pub @const NORMALS: i32 = 1
-pub @const DEPTH: i32 = 2
-pub @const PARTS: i32 = 3
-pub @const TRIANGLES: i32 = 4
-pub @const ROUGHNESS: i32 = 5
-pub @const METALLIC: i32 = 6
-pub @const OCCLUSION: i32 = 7
-pub @const EMISSIVE: i32 = 8
-pub @const MOTION: i32 = 9
+/// What there is to show of what each pixel sees (`Inspector::show`, `Viewer::map`): its number is its place among them (`MAPS`, `Map::at`) and what a shader is given.
+@Eq @Copy
+pub enum Map {
+    Albedo = 0,
+    Normals = 1,
+    Depth = 2,
+    Parts = 3,
+    Triangles = 4,
+    Roughness = 5,
+    Metallic = 6,
+    Occlusion = 7,
+    Emissive = 8,
+    Motion = 9,
+}
+
+impl Map {
+    /// The map at `at` among them; the albedo past the last.
+    pub fn at(at: i32) -> Map {
+        for map in [Map::Albedo, Map::Normals, Map::Depth, Map::Parts, Map::Triangles, Map::Roughness, Map::Metallic, Map::Occlusion, Map::Emissive, Map::Motion] {
+            if map as i32 == at { return map }
+        }
+        Map::Albedo
+    }
+
+    /// What it is called.
+    pub fn name(self) -> string {
+        if self == Map::Albedo { return string::from("albedo") }
+        if self == Map::Normals { return string::from("normals") }
+        if self == Map::Depth { return string::from("depth") }
+        if self == Map::Parts { return string::from("parts") }
+        if self == Map::Triangles { return string::from("triangles") }
+        if self == Map::Roughness { return string::from("roughness") }
+        if self == Map::Metallic { return string::from("metallic") }
+        if self == Map::Occlusion { return string::from("occlusion") }
+        if self == Map::Emissive { return string::from("emissive") }
+        string::from("motion")
+    }
+}
+
+/// The maps' numbers, as the shader that shows them compares them.
+@const ALBEDO: i32 = Map::Albedo as i32
+@const NORMALS: i32 = Map::Normals as i32
+@const DEPTH: i32 = Map::Depth as i32
+@const TRIANGLES: i32 = Map::Triangles as i32
+@const ROUGHNESS: i32 = Map::Roughness as i32
+@const METALLIC: i32 = Map::Metallic as i32
+@const OCCLUSION: i32 = Map::Occlusion as i32
+@const EMISSIVE: i32 = Map::Emissive as i32
+@const MOTION: i32 = Map::Motion as i32
 
 /// How many there are.
 pub @const MAPS: usize = 10
@@ -94,20 +132,6 @@ impl Inspector {
     }
 
     /// What `map` is called, on the screen.
-    pub fn name(map: i32) -> string {
-        if map == ALBEDO { return string::from("albedo") }
-        if map == NORMALS { return string::from("normals") }
-        if map == DEPTH { return string::from("depth") }
-        if map == PARTS { return string::from("parts") }
-        if map == TRIANGLES { return string::from("triangles") }
-        if map == ROUGHNESS { return string::from("roughness") }
-        if map == METALLIC { return string::from("metallic") }
-        if map == OCCLUSION { return string::from("occlusion") }
-        if map == EMISSIVE { return string::from("emissive") }
-        if map == MOTION { return string::from("motion") }
-        string::from("")
-    }
-
     /// How long each step of the last frames took on the GPU, in milliseconds, as the GPU has said (a frame
     /// or so behind): a stage with a row for each, for a panel to show.
     pub fn rows(&mut self, gpu: &mut wgpu::Gpu) -> List<pipeline::StageRow> {
@@ -125,7 +149,8 @@ impl Inspector {
     }
 
     /// Shows `map` of `model` as `camera` sees it, over the whole window.
-    pub fn show(&mut self, gpu: &mut wgpu::Gpu, model: &scene::Model, camera: gpu::Camera, map: i32) {
+    pub fn show(&mut self, gpu: &mut wgpu::Gpu, model: &scene::Model, camera: gpu::Camera, map: Map) {
+        let map = map as i32
         gpu.fit(&mut self.surfaces)
         gpu.fit(&mut self.picture)
         self.rasteriser.draw(gpu, model, &mut self.surfaces, camera, vec2(0.0, 0.0))
