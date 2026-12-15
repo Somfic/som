@@ -16,7 +16,7 @@ fn roofed_tower(centre: Vec2, radius: f32, sides: usize, top: f32, rise: f32, st
 /// square towers at the two front corners, two sides that go out at an angle, and behind them a half circle of wall, a curve (`structure::arc`) with a round tower where it starts and where it
 /// ends, a big one at the middle and a small one each side of that; a flight of stairs up to the walk on each of the straight sides, and timber hoarding along the walk, curve and all. The inner ward is behind it, a smaller one with a higher wall, of five sides, with a gate towards the outer one that has
 /// a gatehouse of its own, and in it a keep with a round turret at each corner. Where a wall runs into a tower there is a door from its walk into the tower (`Plan::walk_doors`). The square towers' outer corners have
-/// bartizans. Spurs stand at the round towers' feet. Buttresses clasp the square ones' corners. Buttresses stand against the outer curtain and garderobes hang off it. Lean-tos stand against the wards' walls inside. Flags fly over the keep, the inner ward's towers and the big round tower. Finials stand on the roofs' peaks, with vanes on the keep's turrets. The south of the curve was breached
+/// bartizans. Spurs stand at the round towers' feet. Buttresses clasp the square ones' corners. Buttresses stand against the outer curtain and garderobes hang off it. Lean-tos stand against the wards' walls inside. Flags fly over the keep, the inner ward's towers and the big round tower. Finials stand on the roofs' peaks, with vanes on the keep's turrets. The inner ward's merlons are swallowtailed, the keep's have slits. The south of the curve was breached
 /// long ago (`damage`): merlons broken, cracks down it, stones fallen at its foot, soot, and no hoarding left there.
 mod fn castle() -> Plan {
     let mut plan = Plan::new()
@@ -65,6 +65,8 @@ mod fn castle() -> Plan {
     for (dx, dz) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] { plan.towers.push(roofed_tower(vec2(kx + dx * kz, dz * kz), 1.9, 12, 25.5, 4.5, style)) }
     plan.details.push(chimneys())
     plan.details.push(merlons())
+    plan.details.push(swallowtails())
+    plan.details.push(slit_merlons())
     plan.details.push(flags())
     plan.details.push(vanes())
     plan.details.push(finials())
@@ -161,7 +163,17 @@ mod fn flags() -> structure::Flag {
 }
 
 /// Merlons on the tops of the parapets, the walls' and the towers': 90 centimetres wide and high, with gaps of 70 between, fitted to each run between corners.
-mod fn merlons() -> structure::Merlons = structure::Merlons { tag: string::from("merlon"), when: (c) => c.tag == "coping", width: 0.9, gap: 0.7, height: 0.9 };
+mod fn merlons() -> structure::Merlons = structure::Merlons { tag: string::from("merlon"), when: (c) => c.tag == "coping" && !swallowtailed(c) && !slitted(c), width: 0.9, gap: 0.7, height: 0.9, notch: 0.0, slit: vec2(0.0, 0.0) };
+
+/// Whether a top is the inner ward's wall's, whose merlons are cut in a swallowtail, and the keep's, whose have slits through them.
+mod fn swallowtailed(c: &structure::Crest) -> bool = c.name == "wall" && c.y > 10.0;
+mod fn slitted(c: &structure::Crest) -> bool = c.name == "tower" && c.y > 20.0;
+
+/// The inner ward's wall's merlons, cut in a swallowtail 30 centimetres deep.
+mod fn swallowtails() -> structure::Merlons = structure::Merlons { tag: string::from("merlon"), when: (c) => c.tag == "coping" && swallowtailed(c), width: 0.9, gap: 0.7, height: 1.0, notch: 0.3, slit: vec2(0.0, 0.0) };
+
+/// The keep's merlons, a little taller, each with an arrow slit through it.
+mod fn slit_merlons() -> structure::Merlons = structure::Merlons { tag: string::from("merlon"), when: (c) => c.tag == "coping" && slitted(c), width: 1.1, gap: 0.7, height: 1.2, notch: 0.0, slit: vec2(0.035, 0.32) };
 
 /// Arrow loops through the curtain wall's face, 4.5 metres apart, where nothing is in front of them (a tower) nor behind (the stairs): a slit a hand wide splayed to a metre
 /// on the inside, in a frame of dressed stone. One in seven or so was blocked up long ago, with rubble.
