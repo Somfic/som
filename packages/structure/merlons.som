@@ -72,7 +72,7 @@ impl Detail for Merlons {
             let damage = (scene.damage)(top).clamp(0.0, 1.0)
             let seed = scene.built.seed
             let (along3, out3) = (vec3(dir.x, 0.0, dir.y), vec3(out.x, 0.0, out.y))
-            if seeded(top, MERLON_BROKEN, seed) >= damage {
+            if seeded(top, Salt::MerlonBroken, seed) >= damage {
                 if .notch <= 0.0 && .slit.x <= 0.0 {
                     scene.built.block(&.tag, lift(a - out * depth, crest.y), along3, out3, vec3(length, .height, depth))
                 } else {
@@ -81,7 +81,7 @@ impl Detail for Merlons {
                 continue
             }
             // Broken: gone, or a stump of it, as high as is left.
-            let left = seeded(top, MERLON_LEFT, seed)
+            let left = seeded(top, Salt::MerlonLeft, seed)
             if left < 0.4 { continue }
             let kept = vec4(0.0, 0.0, 1.0, 0.0)
             scene.built.rough_block(&.tag, lift(a - out * depth, crest.y), along3, out3, vec3(length, .height * (left - 0.3), depth), Wear::stone().scaled(1.0 + 2.0 * damage), kept)

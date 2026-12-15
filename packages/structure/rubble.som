@@ -31,7 +31,7 @@ impl Detail for Rubble {
             let many = (damage * .count as f32).round() as i32
             for j in 0..many {
                 let place = face.at(s, 0.0, foot) + vec3(j as f32 * 0.37, 0.0, k as f32 * 0.53)
-                let r = (salt: f32) => seeded(place, RUBBLE + salt, seed)
+                let r = (salt: f32) => seeded_nth(place, Salt::Rubble, salt, seed)
                 let size = .size.x + (.size.y - .size.x) * r(1.0)
                 let along = s + (r(2.0) - 0.5) * .spacing
                 let away = .spread * r(3.0) * r(3.5)
