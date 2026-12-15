@@ -295,7 +295,6 @@ fn a_wall_with_its_parapet_carried_out_has_a_gallery_under_it_and_corbels_under_
     assert(wound_as_they_face(&with_corbels, DRESSED), "the dressed stone")
 }
 
-
 @test
 fn a_gate_with_an_arch_has_its_underside_curve_up_and_a_ring_of_stones_round_it() {
     let mut flat = Plan::new()
@@ -565,3 +564,25 @@ fn a_door_onto_a_walk_is_not_a_gate_for_what_is_near_a_gate() {
     let plain = count(&bare.build(palette()), STONE)
     assert(low(true) == plain, "no loops by the doors onto the walk")
 }
+
+@test
+fn the_levels_garderobes_hang_off_the_outer_curtain_and_its_loops_keep_clear_of_them() {
+    let plan = castle()
+    let mut only = Plan::new()
+    let mut wall = Wall::around(square(30.0), WallStyle::curtain())
+    wall.gate(vec2(30.0, 0.0), 3.6, 4.4)
+    only.walls.push(wall)
+    only.details.push(garderobes())
+    only.details.push(wall_loops())
+    let built = only.build(palette())
+    assert(wound_as_they_face(&built, STONE) && wound_as_they_face(&built, DRESSED), "wound as they face")
+    // The holes under them: dark faces looking down, at 4.4.
+    let mut holes = 0
+    for t in 0..count(&built, STONE) {
+        let (p, _, _, normal) = triangle(&built, STONE, t)
+        if normal.y < -0.99 && (p.y - 4.397).abs() < 0.01 { holes += 1 }
+    }
+    assert(holes >= 2 * 3, "three or more of them round a curtain 60 metres a side")
+    assert(plan.details.len > 0, "the level has them")
+}
+
