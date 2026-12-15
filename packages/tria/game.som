@@ -147,6 +147,10 @@ impl Game {
         air
     }
 
+    /// Draws each material whose `look` (`model::Material::look`) is the number this gives with `look`, a fragment shader the program wrote (`gbuffer::Look`), in the real-time and the toon
+    /// renderers alike. Given before the materials are put in the level, so that they can name it.
+    pub fn look(&mut self, look: gbuffer::Look) -> u32 = self.cx.frame.gbuffer.rasteriser.add_look(look);
+
     /// Runs the game until its window is closed (or Escape is pressed, or the picture `SOM_SHOT` asks for is saved).
     pub fn run(&mut self) {
         while self.window.frame() {
