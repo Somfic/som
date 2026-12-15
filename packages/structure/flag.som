@@ -1,0 +1,53 @@
+// Flags: a pole on a top, and a cloth flying from it in the wind.
+
+/// A flag on each closed crest that `when` says yes to (a tower's top): a pole of the tag `pole_tag`, `pole` thick, up from the middle of it (from the peak of a roof over it) `height` over it, and
+/// at the top of the pole a cloth of the tag `cloth_tag`, `size` (how far it flies out, and how high it is at the pole), dyed the colour `dye` says for the crest, flying the way `wind` (on the ground)
+/// is and rippling in `waves` waves across it that grow from the pole to its end, `ripple` metres at their most, and drooping a little at its end. Each flag ripples its own way, by the scene's seed.
+pub struct Flag {
+    pub pole_tag: string,
+    pub cloth_tag: string,
+    pub when: fn(&Crest) -> bool,
+    pub dye: fn(&Crest) -> Vec4,
+    pub height: f32,
+    pub pole: f32,
+    pub size: Vec2,
+    pub wind: Vec2,
+    pub waves: f32,
+    pub ripple: f32,
+}
+
+/// How many pieces a cloth is cut into, along it and up it.
+@const ALONG: i32 = 16
+@const UP: i32 = 4
+
+impl Detail for Flag {
+    fn crest(&self, crest: &Crest, scene: &mut Scene) {
+        if !crest.closed || !(.when)(crest) { return }
+        let foot = crest.top_at(crest.centre)
+        let top = foot + .height
+        let base = lift(crest.centre, foot - 0.3)
+        scene.built.square_block(&.pole_tag, base - vec3(.pole * 0.5, 0.0, .pole * 0.5), vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0), vec3(.pole, top - foot + 0.3, .pole))
+        // The cloth: from the pole down-wind, its top a little under the pole's.
+        let way2 = if .wind.length > 0.0001 { .wind.normalized } else { vec2(1.0, 0.0) }
+        let way = vec3(way2.x, 0.0, way2.y)
+        let side = vec3(-way2.y, 0.0, way2.x)
+        let phase = seeded(base, 61.0, scene.built.seed) * 6.2831855
+        let colour = (.dye)(crest)
+        let place = (i: i32, j: i32) => {
+            let (u, v) = (i as f32 / ALONG as f32, j as f32 / UP as f32)
+            let wave = (u * .waves * 6.2831855 + phase).sin() * .ripple * u
+            let droop = 0.15 * .size.y * u * u
+            lift(crest.centre, top - 0.1 - .size.y + .size.y * v - droop) + way * (.pole * 0.5 + .size.x * u) + side * wave
+        }
+        for i in 0..ALONG {
+            for j in 0..UP {
+                let (a, b, c, d) = (place(i, j), place(i + 1, j), place(i + 1, j + 1), place(i, j + 1))
+                let uv = (p: i32, q: i32) => vec2(.size.x * p as f32 / ALONG as f32, .size.y * q as f32 / UP as f32)
+                // Both of its sides.
+                for facing in [side, -side] {
+                    scene.built.quad_coloured(&.cloth_tag, a, b, c, d, uv(i, j), uv(i + 1, j), uv(i + 1, j + 1), uv(i, j + 1), facing, [colour, colour, colour, colour])
+                }
+            }
+        }
+    }
+}

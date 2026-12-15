@@ -16,7 +16,7 @@ fn roofed_tower(centre: Vec2, radius: f32, sides: usize, top: f32, rise: f32, st
 /// square towers at the two front corners, two sides that go out at an angle, and behind them a half circle of wall, a curve (`structure::arc`) with a round tower where it starts and where it
 /// ends, a big one at the middle and a small one each side of that; a flight of stairs up to the walk on each of the straight sides, and timber hoarding along the walk, curve and all. The inner ward is behind it, a smaller one with a higher wall, of five sides, with a gate towards the outer one that has
 /// a gatehouse of its own, and in it a keep with a round turret at each corner. Where a wall runs into a tower there is a door from its walk into the tower (`Plan::walk_doors`). The square towers' outer corners have
-/// bartizans. Garderobes hang off the outer curtain. Lean-tos stand against the wards' walls inside. The south of the curve was breached
+/// bartizans. Garderobes hang off the outer curtain. Lean-tos stand against the wards' walls inside. Flags fly over the keep, the inner ward's towers and the big round tower. The south of the curve was breached
 /// long ago (`damage`): merlons broken, stones fallen at its foot, soot, and no hoarding left there.
 mod fn castle() -> Plan {
     let mut plan = Plan::new()
@@ -65,6 +65,7 @@ mod fn castle() -> Plan {
     for (dx, dz) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] { plan.towers.push(roofed_tower(vec2(kx + dx * kz, dz * kz), 1.9, 12, 25.5, 4.5, style)) }
     plan.details.push(chimneys())
     plan.details.push(merlons())
+    plan.details.push(flags())
     plan.details.push(gate_stones())
     plan.details.push(arch_stones())
     plan.details.push(gate_door())
@@ -103,13 +104,14 @@ mod fn is_dressed(s: &structure::Surface) -> bool {
 /// Whether a face is of the pale limestone: the tops of the walls and towers, where the parapets are and the walk and the roofs.
 mod fn is_limestone(s: &structure::Surface) -> bool = s.tag == "parapet" || s.tag == "walk" || s.tag == "roof";
 
-/// What the castle is made of, from the pictures in `folder`: timber and iron for the gate and slate for the roofs, lime mortar for the beds under the corner stones and what is between stones, dressed stone for what is cut to shape, cobbles for the ground, rubble for the faces on the inside of the walls, a
+/// What the castle is made of, from the pictures in `folder`: timber and iron for the gate, cloth for the flags and slate for the roofs, lime mortar for the beds under the corner stones and what is between stones, dressed stone for what is cut to shape, cobbles for the ground, rubble for the faces on the inside of the walls, a
 /// dark plinth for the batters at their feet, pale limestone for the parapets, walks and roofs, and the coursed grey stone of the walls for the rest. The first whose predicate
 /// says yes is a face's.
 mod fn castle_palette(folder: string) -> structure::Palette {
     let mut palette = structure::Palette::new()
     palette.add(string::from("castle_timber"), structure::Pictures::files("{folder}/timber", 1.0, 0.008, 0.0), (s) => s.tag == "timber")
     palette.add(string::from("castle_iron"), structure::Pictures::files("{folder}/iron", 0.5, 0.004, 0.0), (s) => s.tag == "iron")
+    palette.add(string::from("castle_cloth"), structure::Pictures::files("{folder}/cloth", 0.5, 0.002, 0.0), (s) => s.tag == "cloth")
     palette.add(string::from("castle_slate"), structure::Pictures::files("{folder}/slate", 1.0, 0.02, 0.5), (s) => s.tag == "slate")
     palette.add(string::from("castle_mortar"), structure::Pictures::files("{folder}/mortar", 1.0, 0.01, 0.0), (s) => s.tag == "mortar")
     palette.add(string::from("castle_dressed"), structure::Pictures::files("{folder}/ashlar", 1.6, 0.006, 0.0), is_dressed)
@@ -124,6 +126,26 @@ mod fn castle_palette(folder: string) -> structure::Palette {
 /// Chimneys on the keep's flat roof, two of them half way out from its middle, 3 metres over it so that they stand clear of its parapet. Before the merlons, which are not where they are.
 mod fn chimneys() -> structure::Chimney {
     structure::Chimney { tag: string::from("outside"), cap_tag: string::from("cap"), when: (c) => c.closed && c.peak == 0.0 && c.y > 20.0, count: 2, reach: 0.55, size: vec2(1.0, 0.8), above: 3.2 }
+}
+
+/// What a flag is dyed: the keep's red, the inner ward's blue, and the big round tower's at the back of the outer ward a gold.
+mod fn dye(c: &structure::Crest) -> Vec4 = if c.y > 20.0 { vec4(0.55, 0.06, 0.05, 1.0) } else if c.peak > 0.0 { vec4(0.75, 0.55, 0.12, 1.0) } else { vec4(0.08, 0.14, 0.45, 1.0) };
+
+/// Flags on the tops of the keep and the inner ward's square towers, and over the peak of the big round tower at the back: a pole of timber four metres up, a cloth two metres long and
+/// one and a quarter high flying east in three waves.
+mod fn flags() -> structure::Flag {
+    structure::Flag {
+        pole_tag: string::from("timber"),
+        cloth_tag: string::from("cloth"),
+        when: (c) => c.closed && ((c.peak == 0.0 && c.y > 15.0) || c.peak > 9.0),
+        dye,
+        height: 4.0,
+        pole: 0.1,
+        size: vec2(2.0, 1.25),
+        wind: vec2(1.0, 0.3),
+        waves: 1.5,
+        ripple: 0.18,
+    }
 }
 
 /// Merlons on the tops of the parapets, the walls' and the towers': 90 centimetres wide and high, with gaps of 70 between, fitted to each run between corners.

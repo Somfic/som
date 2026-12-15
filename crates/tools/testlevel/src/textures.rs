@@ -550,6 +550,31 @@ fn slate() -> Set {
     })
 }
 
+/// Woven wool for a flag: a plain weave of threads a hundred and twenty to the metre, over and under, each thread a little thicker or thinner along it, the cloth pale (a flag's colour is its
+/// dye, which is laid over it) and darker where it has faded and frayed in patches. A half metre across.
+fn cloth() -> Set {
+    const THREADS: f32 = 60.0;
+    draw_deep("cloth", 256, 0.5, 0.002, |x, y| {
+        let (u, v) = (x * THREADS, y * THREADS);
+        let (along, up) = (u.fract(), v.fract());
+        // Which thread is over: the warp where the two are even together, the weft where they are not.
+        let warp_over = ((u.floor() as i32 + v.floor() as i32) % 2) == 0;
+        let rise = |t: f32| (t * std::f32::consts::PI).sin();
+        let over = if warp_over { rise(along) } else { rise(up) };
+        let slub = noise(x, y, 60, 3, 151);
+        let wear = ((fbm(x, y, 5, 5, 3, 152) - 0.6) * 4.0).clamp(0.0, 1.0);
+        let shade = 0.62 * (0.85 + 0.15 * over) * (0.92 + 0.16 * slub) * (1.0 - 0.25 * wear);
+        Texel {
+            colour: [shade * 1.02, shade, shade * 0.93],
+            height: 0.3 + 0.5 * over + 0.1 * slub,
+            roughness: 0.95,
+            metal: 0.0,
+            occlusion: 0.75 + 0.25 * over,
+            stone: 0.0,
+        }
+    })
+}
+
 /// Every surface of the level, in the order the materials take them.
 pub fn all() -> Vec<Set> {
     vec![floor(), painted_ribs(), tread_plate(), planks(), board_concrete()]
@@ -558,7 +583,7 @@ pub fn all() -> Vec<Set> {
 /// The surfaces the level's castle is built of, which the level's file doesn't use: the walls' coursed stone, in the grey of the walls, the pale limestone of the parapets and the
 /// dark plinth, rubble for the faces nobody sees much of, the dressed stone of the details, and the cobbles of the ground. Written beside the others.
 pub fn castle() -> Vec<Set> {
-    vec![coursed("stone", 0.125, 0.5), coursed("limestone", 0.2, 0.9), coursed("plinth", 0.07, 0.2), rubble(), mortar(), timber(), iron(), slate(), ashlar(), cobbles()]
+    vec![coursed("stone", 0.125, 0.5), coursed("limestone", 0.2, 0.9), coursed("plinth", 0.07, 0.2), rubble(), mortar(), timber(), iron(), slate(), cloth(), ashlar(), cobbles()]
 }
 
 /// A picture of `size` by `size` pixels of three bytes each, as a PNG, its pixels deflated.
