@@ -14,10 +14,12 @@ pub struct Part {
     pub tint: Vec4,
     /// Which of the ways it could be worn and shaded it is (`seeded`): 0, or the seed of what it is built into (`Built::reseed`).
     pub seed: f32,
+    /// What each corner tells a look of where it is (`Shade::context`): nothing, but for the faces that are told more (`quad_told`).
+    pub contexts: List<Vec4>,
 }
 
 impl Part {
-    pub fn new() -> Part = Part { positions: List::empty(), normals: List::empty(), uvs: List::empty(), colours: List::empty(), indices: List::empty(), tint: vec4(1.0, 1.0, 1.0, 1.0), seed: 0.0 };
+    pub fn new() -> Part = Part { positions: List::empty(), normals: List::empty(), uvs: List::empty(), colours: List::empty(), indices: List::empty(), tint: vec4(1.0, 1.0, 1.0, 1.0), seed: 0.0, contexts: List::empty() };
 
     /// How many triangles it has.
     pub prop triangles: usize = self.indices.len / 3;
@@ -43,6 +45,7 @@ impl Part {
         for i in 0..4 {
             self.normals.push(normal)
             self.colours.push(self.tint)
+            self.contexts.push(Shade::nothing())
         }
         if flip {
             for i in [0, 2, 1, 0, 3, 2] { self.indices.push(first + i) }
@@ -55,6 +58,26 @@ impl Part {
     pub fn quad_coloured(&mut self, a: Vec3, b: Vec3, c: Vec3, d: Vec3, ua: Vec2, ub: Vec2, uc: Vec2, ud: Vec2, facing: Vec3, colours: [Vec4; 4]) {
         let first = self.positions.len
         self.quad(a, b, c, d, ua, ub, uc, ud, facing)
+        if self.positions.len != first + 4 { return }
+        for i in 0..4 {
+            if first + i < self.colours.len { self.colours[first + i] = colours[i] }
+        }
+    }
+
+    /// `quad`, each of its corners telling a look (`Shade::context`) what `told` says of it, round it as the corners are.
+    pub fn quad_told(&mut self, a: Vec3, b: Vec3, c: Vec3, d: Vec3, ua: Vec2, ub: Vec2, uc: Vec2, ud: Vec2, facing: Vec3, told: [Vec4; 4]) {
+        let first = self.positions.len
+        self.quad(a, b, c, d, ua, ub, uc, ud, facing)
+        if self.positions.len != first + 4 { return }
+        for i in 0..4 {
+            if first + i < self.contexts.len { self.contexts[first + i] = told[i] }
+        }
+    }
+
+    /// `quad_told`, each of its corners its own colour too (`colours`), as `quad_coloured` has them.
+    pub fn quad_coloured_told(&mut self, a: Vec3, b: Vec3, c: Vec3, d: Vec3, ua: Vec2, ub: Vec2, uc: Vec2, ud: Vec2, facing: Vec3, colours: [Vec4; 4], told: [Vec4; 4]) {
+        let first = self.positions.len
+        self.quad_told(a, b, c, d, ua, ub, uc, ud, facing, told)
         if self.positions.len != first + 4 { return }
         for i in 0..4 {
             if first + i < self.colours.len { self.colours[first + i] = colours[i] }
@@ -76,6 +99,7 @@ impl Part {
             self.uvs.push(nth(uvs, i, vec2(0.0, 0.0)))
             self.normals.push(normal)
             self.colours.push(self.tint)
+            self.contexts.push(Shade::nothing())
         }
         let mut t: usize = 0
         while t + 2 < triangles.len {

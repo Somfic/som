@@ -1677,3 +1677,49 @@ fn a_painted_top_is_shaded_in_cells_by_how_far_from_its_middle_they_are() {
     assert(edges, "and not at its outer edge")
     assert(wound_in(&scene, 1), "wound as it faces")
 }
+
+@test
+fn a_shade_tells_a_corner_what_a_look_is_told_of_it() {
+    let s = Shade::told(vec3(1.0, 2.0, 3.0), vec3(0.0, 0.0, 1.0), vec4(0.5, -0.25, 3.0, FAR))
+    assert(s.height == 2.0 && s.drip == 0.5 && s.across == -0.25 && s.below_top == 3.0 && s.from_middle == FAR, "as it was told")
+    let back = s.context()
+    assert(back.x == 0.5 && back.y == -0.25 && back.z == 3.0 && back.w == FAR, "and tells it again")
+    let nothing = Shade::told(vec3(0.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), Shade::nothing())
+    assert(nothing.drip == FAR && nothing.below_top == FAR, "nothing round it")
+}
+
+@test
+fn the_corners_of_a_face_are_told_how_far_under_a_hole_they_are_and_a_walk_how_far_from_its_middle() {
+    let mut details: List<any Detail> = List::empty()
+    let mut hole = slit()
+    hole.frame = 0.0
+    hole.through = false
+    details.push(hole)
+    let mut scene = Scene::new(two_materials())
+    scene.structures.push(Structure::new(string::from("box"), square(5.0), box_profile()))
+    scene.build(&details)
+    // The outsides, at x = 6 and the others: the slit at 3 up, half a metre high, so its foot is at 2.5.
+    let part = scene.built.parts.get(0) else return
+    assert(part.contexts.len == part.positions.len, "a context for each corner")
+    let (mut at_the_foot, mut far_aside) = (false, false)
+    for i in 0..part.positions.len {
+        let p = part.positions[i]
+        let c = nth(&part.contexts, i, Shade::nothing())
+        if (p.x - 6.0).abs() < 0.001 && p.z.abs() < 0.06 && (p.y - 2.5).abs() < 0.001 && c.x.abs() < 0.001 { at_the_foot = true }
+        if (p.x - 6.0).abs() < 0.001 && p.z.abs() > 1.5 && p.y < 2.0 && c.x == FAR { far_aside = true }
+        // Under the slit's foot, a corner is told how far under it, the top of the face 6 up.
+        if (p.x - 6.0).abs() < 0.001 && p.z.abs() < 0.06 && p.y < 2.4 { assert((c.x - (2.5 - p.y)).abs() < 0.001, "{c.x} under the slit at {p.y}") }
+        if (p.x - 6.0).abs() < 0.001 { assert((c.z - (6.0 - p.y)).abs() < 0.001 || c.z == FAR, "below the top") }
+    }
+    assert(at_the_foot, "a corner at the slit's foot is told it is right under it")
+    assert(far_aside, "and one well to the side of it is told nothing")
+    // The top, two metres across from 1 out to 1 in: its edges a metre either side of its middle.
+    let rest = scene.built.parts.get(1) else return
+    let mut middles = 0
+    for i in 0..rest.positions.len {
+        let p = rest.positions[i]
+        let c = nth(&rest.contexts, i, Shade::nothing())
+        if (p.y - 6.0).abs() < 0.001 && (c.w.abs() - 1.0).abs() < 0.001 { middles += 1 }
+    }
+    assert(middles >= 4 * 4, "each corner of the top a metre from its middle")
+}

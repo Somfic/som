@@ -136,20 +136,35 @@ pub struct Cut {
     pub half: Vec2,
 }
 
-/// What a weathering's function (`Weathering::shade`) is told of a place on a face: where it is, which way the face looks, and what is round it: how far below the nearest hole
-/// above it (within a hole's width and a little more) it is, and how far across from that hole's middle (`drip`, very great and 0 if there is none), how far it is below the top of the
-/// face and above its bottom.
+/// What a weathering's function is told of a place: where it is, which way it looks, how high, and what is round it: how far below the nearest hole above it (within a hole's width and a
+/// little more, `DRIP`) it is and how far across from that hole's middle (`drip` and `across`), how far below the top of its face (`below_top`), and on a flat top, a walk or a tread, how
+/// far across from the middle of it (`from_middle`). What is not so is `FAR`. It holds numbers and nothing else, so that the same function can run on the CPU, for what is painted
+/// (`Weathering`) or a block shaded (`Built::shade`), and in a fragment shader, a material's look, which is told it from the corners round the pixel (`Shade::told`, from
+/// `model::Mesh::contexts`, which the faces of a scene are swept with).
+@Copy
 pub struct Shade {
-    pub tag: string,
     pub at: Vec3,
     pub normal: Vec3,
     pub height: f32,
     pub drip: f32,
     pub across: f32,
     pub below_top: f32,
-    pub above_bottom: f32,
-    /// On a flat top that is painted (`Paint::top`), how far across it the place is from the middle of it, out (positive) or in: where a walk is worn, along its middle. 0 elsewhere.
     pub from_middle: f32,
+}
+
+/// What a `Shade` is told of what is not so (no hole above, no top): as far as a corner's context goes.
+pub @const FAR: f32 = 127.0;
+
+impl Shade {
+    /// What a corner is told of where it is when nothing is round it: no hole above it, no top over it, not on a top.
+    pub fn nothing() -> Vec4 = vec4(FAR, FAR, FAR, FAR);
+
+    /// What a place `at`, looking along `normal`, is told by what its corners told of it (`context`): how far below a hole and across from it, below the top of its face, and from the
+    /// middle of a top.
+    pub fn told(at: Vec3, normal: Vec3, context: Vec4) -> Shade = Shade { at, normal, height: at.y, drip: context.x, across: context.y, below_top: context.z, from_middle: context.w };
+
+    /// What a corner tells of it, for a look to be told (`told`): each kept to `FAR`.
+    pub fn context(&self) -> Vec4 = vec4(self.drip.min(FAR), self.across.clamp(-FAR, FAR), self.below_top.min(FAR), self.from_middle.clamp(-FAR, FAR));
 }
 
 /// A face to be painted: the side of a structure, the plane across from its line, the heights it goes between, and how it is shaded: in cells `resolution` wide and high, each corner
@@ -504,12 +519,13 @@ struct Flat {
     facing: Vec3,
 }
 
-/// What the first of `paints` says a place of a face is shaded: `s` along the side and `y` up, with the nearest of the `cuts` above it told (how far below it, and how far across).
-fn shade_at(paint: &Paint, tag: &string, f: &Flat, cuts: &List<Cut>, s: f32, y: f32) -> Vec4 {
-    let mut drip: f32 = 1000000000.0
-    let mut across: f32 = 0.0
-    for c in cuts {
-        if (s - c.s).abs() < c.half.x + DRIP && y < c.y - c.half.y + 0.0001 {
+/// What a place of a face is told (`Shade::context`), `s` along its side and `y` up: of the nearest of `marks` above it (the holes in the face, and what runs down as from one, `Scene::drips`)
+/// that it is within the width of and `DRIP` more, how far below it and how far across from its middle; and how far below `top`, the top of the face. It is not on a top.
+fn told_at(marks: &List<Cut>, top: f32, s: f32, y: f32) -> Vec4 {
+    let mut drip = FAR
+    let mut across = FAR
+    for c in marks {
+        if (s - c.s).abs() <= c.half.x + DRIP + 0.0001 && y < c.y - c.half.y + 0.0001 {
             let d = c.y - c.half.y - y
             if d < drip {
                 drip = d
@@ -517,23 +533,24 @@ fn shade_at(paint: &Paint, tag: &string, f: &Flat, cuts: &List<Cut>, s: f32, y: 
             }
         }
     }
-    let at = lift(f.start + f.dir * s + f.shift, y)
-    (paint.shade)(&Shade { tag: Share::share(tag), at, normal: f.facing.normalized, height: y, drip, across, below_top: paint.y1 - y, above_bottom: y - paint.y0, from_middle: 0.0 })
+    vec4(drip.min(FAR), across.clamp(-FAR, FAR), (top - y).min(FAR), FAR)
 }
 
 /// How far each side of a hole a place is still below it, to be told so (`Shade::drip`).
 @const DRIP: f32 = 0.6;
 
-/// The part of a flat face from `sa` to `sb` along and `ya` to `yb` up, if it has any: one face, or if there is something to paint it (`paints`), cells of the size it says, each
-/// corner of which has the colour that says (`shade_at`).
-fn flat_piece(built: &mut Built, tag: &string, f: &Flat, sa: f32, sb: f32, ya: f32, yb: f32, paints: &List<Paint>, painted: usize, cuts: &List<Cut>) {
+/// The part of a flat face from `sa` to `sb` along and `ya` to `yb` up, if it has any: one face, each of its corners told what is round it (`told_at`, for a material's look), or if there is
+/// something to paint it (`paints`), cells of the size it says, each corner of which has the colour that says.
+fn flat_piece(built: &mut Built, tag: &string, f: &Flat, sa: f32, sb: f32, ya: f32, yb: f32, paints: &List<Paint>, painted: usize, marks: &List<Cut>) {
     if sb - sa < 0.0003 || yb - ya < 0.0003 { return }
     let at = (s: f32, y: f32) => lift(f.start + f.dir * s + f.shift, y)
     let uv = (s: f32, y: f32) => vec2(f.u + s, f.va + (y - f.ya) * f.dv)
+    let told = (s: f32, y: f32) => told_at(marks, f.y1, s, y)
     let paint = paints.get(painted) else {
-        built.quad(tag, at(sa, ya), at(sb, ya), at(sb, yb), at(sa, yb), uv(sa, ya), uv(sb, ya), uv(sb, yb), uv(sa, yb), f.facing)
+        built.quad_told(tag, at(sa, ya), at(sb, ya), at(sb, yb), at(sa, yb), uv(sa, ya), uv(sb, ya), uv(sb, yb), uv(sa, yb), f.facing, [told(sa, ya), told(sb, ya), told(sb, yb), told(sa, yb)])
         return
     }
+    let shade = (s: f32, y: f32) => (paint.shade)(&Shade::told(at(s, y), f.facing.normalized, told_at(marks, paint.y1, s, y)))
     let nx = ((sb - sa) / paint.resolution).ceil().clamp(1.0, 200.0) as i32
     let ny = ((yb - ya) / paint.resolution).ceil().clamp(1.0, 200.0) as i32
     for i in 0..nx {
@@ -542,30 +559,33 @@ fn flat_piece(built: &mut Built, tag: &string, f: &Flat, sa: f32, sb: f32, ya: f
         for j in 0..ny {
             let y0 = ya + (yb - ya) * j as f32 / ny as f32
             let y1 = ya + (yb - ya) * (j + 1) as f32 / ny as f32
-            let colours = [shade_at(paint, tag, f, cuts, s0, y0), shade_at(paint, tag, f, cuts, s1, y0), shade_at(paint, tag, f, cuts, s1, y1), shade_at(paint, tag, f, cuts, s0, y1)]
-            built.quad_coloured(tag, at(s0, y0), at(s1, y0), at(s1, y1), at(s0, y1), uv(s0, y0), uv(s1, y0), uv(s1, y1), uv(s0, y1), f.facing, colours)
+            built.quad_coloured(tag, at(s0, y0), at(s1, y0), at(s1, y1), at(s0, y1), uv(s0, y0), uv(s1, y0), uv(s1, y1), uv(s0, y1), f.facing, [shade(s0, y0), shade(s1, y0), shade(s1, y1), shade(s0, y1)])
         }
     }
 }
 
-
-/// A flat face with the `cuts` in its plane (those that meet it) cut out of it, and shaded by what runs down from them and from the `drips` on it: the face in slabs from one cut's edge to the next, a slab with no cut in it joined to the next
-/// without one, and each with a cut in it the rest of the slab above and below.
+/// A flat face with the `cuts` in its plane (those that meet it) cut out of it, and told (or painted) what runs down from them and from the `drips` on it. It is cut into slabs at each
+/// hole's sides and at the sides of what runs down under each hole and mark (a hole's width and `DRIP` more), and the slabs under a hole or a mark into pieces at its foot, so that what each
+/// corner is told changes evenly across each piece, as a look is told it between them: a slab with neither joined to the next without either, and a hole left out.
 fn flat_face(built: &mut Built, tag: &string, f: &Flat, cuts: &List<Cut>, drips: &List<Cut>, paints: &List<Paint>, painted: usize) {
     let mut mine: List<Cut> = List::empty()
     for c in cuts {
         if c.y + c.half.y > f.y0 + 0.0003 && c.y - c.half.y < f.y1 - 0.0003 && c.s + c.half.x > f.s0 && c.s - c.half.x < f.s1 { mine.push(c) }
     }
-    // What the weathering is told of: the holes, and the marks that run down as they do.
-    let mut shading: List<Cut> = List::with_capacity(mine.len + drips.len)
-    for c in &mine { shading.push(c) }
-    for c in drips { shading.push(c) }
+    // What runs down: the holes, and the marks that run down as they do.
+    let mut marks: List<Cut> = List::with_capacity(mine.len + drips.len)
+    for c in &mine { marks.push(c) }
+    for c in drips { marks.push(c) }
     let mut edges: List<f32> = List::empty()
     edges.push(f.s0)
     edges.push(f.s1)
     for c in &mine {
         edges.push((c.s - c.half.x).clamp(f.s0, f.s1))
         edges.push((c.s + c.half.x).clamp(f.s0, f.s1))
+    }
+    for c in &marks {
+        edges.push((c.s - c.half.x - DRIP).clamp(f.s0, f.s1))
+        edges.push((c.s + c.half.x + DRIP).clamp(f.s0, f.s1))
     }
     let along = sorted(&edges)
     let mut clear = f.s0
@@ -574,31 +594,37 @@ fn flat_face(built: &mut Built, tag: &string, f: &Flat, cuts: &List<Cut>, drips:
         let b = along[i]
         if b - a < 0.0003 { continue }
         let middle = (a + b) * 0.5
-        // The cuts across the slab, as the heights they go between, lowest first.
-        let mut lows: List<f32> = List::empty()
-        let mut highs: List<Vec2> = List::empty()
+        // The heights the slab is cut at: the bottoms and tops of the holes across it, and the feet of what runs down it.
+        let mut levels: List<f32> = List::empty()
+        let mut holed = false
         for c in &mine {
             if middle > c.s - c.half.x && middle < c.s + c.half.x {
-                lows.push(c.y - c.half.y)
-                highs.push(vec2(c.y - c.half.y, c.y + c.half.y))
+                levels.push((c.y - c.half.y).clamp(f.y0, f.y1))
+                levels.push((c.y + c.half.y).clamp(f.y0, f.y1))
+                holed = true
             }
         }
-        if highs.len == 0 { continue }
-        flat_piece(built, tag, f, clear, a, f.y0, f.y1, paints, painted, &shading)
-        let order = sorted(&lows)
-        let mut up = f.y0
-        for low in &order {
-            for h in &highs {
-                if h.x == low {
-                    flat_piece(built, tag, f, a, b, up, h.x, paints, painted, &shading)
-                    up = up.max(h.y)
-                }
-            }
+        for c in &marks {
+            let foot = c.y - c.half.y
+            if (middle - c.s).abs() < c.half.x + DRIP && foot > f.y0 && foot < f.y1 { levels.push(foot) }
         }
-        flat_piece(built, tag, f, a, b, up, f.y1, paints, painted, &shading)
+        if !holed && levels.len == 0 { continue }
+        flat_piece(built, tag, f, clear, a, f.y0, f.y1, paints, painted, &marks)
+        levels.push(f.y0)
+        levels.push(f.y1)
+        let heights = sorted(&levels)
+        for k in 1..heights.len {
+            let (low, high) = (heights[k - 1], heights[k])
+            let half_way = (low + high) * 0.5
+            let mut in_a_hole = false
+            for c in &mine {
+                if middle > c.s - c.half.x && middle < c.s + c.half.x && half_way > c.y - c.half.y && half_way < c.y + c.half.y { in_a_hole = true }
+            }
+            if !in_a_hole { flat_piece(built, tag, f, a, b, low, high, paints, painted, &marks) }
+        }
         clear = b
     }
-    flat_piece(built, tag, f, clear, f.s1, f.y0, f.y1, paints, painted, &shading)
+    flat_piece(built, tag, f, clear, f.s1, f.y0, f.y1, paints, painted, &marks)
 }
 
 /// `structure`'s profile swept round its outline (`k`th of the scene) into `built`: a face between each two rings along each side, but the stretches of the profile that go
@@ -673,6 +699,12 @@ fn sweep(built: &mut Built, cuts: &List<Cut>, drips: &List<Cut>, paints: &List<P
                     continue
                 }
             }
+            // A flat top tells its corners how far across from its middle they are, for a look to wear it along there (`Shade::from_middle`).
+            if (p.y - q.y).abs() < 0.0001 {
+                let (inner, outer) = (vec4(FAR, FAR, FAR, (p.x - q.x) * 0.5), vec4(FAR, FAR, FAR, (q.x - p.x) * 0.5))
+                built.quad_told(&tag, lift(a, p.y), lift(b, p.y), lift(ring_point(&rings, m, f), q.y), lift(ring_point(&rings, m, e), q.y), vec2(u0, v0), vec2(u1, v0), vec2(u1, v1), vec2(u0, v1), facing, [inner, inner, outer, outer])
+                continue
+            }
             built.quad(&tag, lift(a, p.y), lift(b, p.y), lift(ring_point(&rings, m, f), q.y), lift(ring_point(&rings, m, e), q.y), vec2(u0, v0), vec2(u1, v0), vec2(u1, v1), vec2(u0, v1), facing)
         }
     }
@@ -692,7 +724,7 @@ fn painted_top(built: &mut Built, tag: &string, paint: &Paint, c: [Vec3; 4], xs:
     let uv = (i: f32, j: f32) => uvs[0] + (uvs[1] - uvs[0]) * i + ((uvs[3] + (uvs[2] - uvs[3]) * i) - (uvs[0] + (uvs[1] - uvs[0]) * i)) * j
     let colour = (i: f32, j: f32) => {
         let p = at(i, j)
-        (paint.shade)(&Shade { tag: Share::share(tag), at: p, normal: facing.normalized, height: p.y, drip: 1000000000.0, across: 0.0, below_top: 0.0, above_bottom: 0.0, from_middle: xs.x + (xs.y - xs.x) * j - middle })
+        (paint.shade)(&Shade::told(p, facing.normalized, vec4(FAR, FAR, FAR, xs.x + (xs.y - xs.x) * j - middle)))
     }
     for a in 0..na {
         let (i0, i1) = (a as f32 / na as f32, (a + 1) as f32 / na as f32)
