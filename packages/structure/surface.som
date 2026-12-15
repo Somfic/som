@@ -105,7 +105,7 @@ impl Built {
         for k in from..part.positions.len {
             let at = nth(&part.positions, k, vec3(0.0, 0.0, 0.0))
             let normal = nth(&part.normals, k, vec3(0.0, 1.0, 0.0))
-            let told = Shade { tag: Share::share(tag), at, normal, height: at.y, drip: 1000000000.0, across: 0.0, below_top: 1000000000.0, above_bottom: 1000000000.0 }
+            let told = Shade { tag: Share::share(tag), at, normal, height: at.y, drip: 1000000000.0, across: 0.0, below_top: 1000000000.0, above_bottom: 1000000000.0, from_middle: 0.0 }
             let was = nth(&part.colours, k, vec4(1.0, 1.0, 1.0, 1.0))
             if k < part.colours.len { part.colours[k] = was * shade(&told) }
         }

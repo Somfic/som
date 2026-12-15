@@ -1,16 +1,26 @@
 // Weathering: the faces' stains, damp and soot, as colours the material's are multiplied by.
 
-/// The weathering of the faces `when` says yes to: they are shaded in cells `resolution` wide and high, each corner of a cell the colour `shade` says it is (it is multiplied by the
-/// material's, so it darkens, stains and tints), by what is told of the place (`Shade`): where it is, how high, and how far below a hole or the top of its face.
+/// The weathering of the faces `when` says yes to, and of the flat tops `tops` says yes to (a walk, not a tower's roof inside its last ring, which isn't swept): they are shaded in cells `resolution`
+/// wide and high (across and along, on a top), each corner of a cell the colour `shade` says it is (it is multiplied by the material's, so it darkens, stains and tints), by what is told of
+/// the place (`Shade`): where it is, how high, how far below a hole or the top of its face, and on a top how far from the middle of it, where it is worn.
 pub struct Weathering {
     pub when: fn(&Facet) -> bool,
+    pub tops: fn(&Crest) -> bool,
     pub resolution: f32,
     pub shade: fn(&Shade) -> Vec4,
 }
 
+/// No top: for a weathering of faces alone.
+pub fn no_tops(crest: &Crest) -> bool = false;
+
 impl Detail for Weathering {
     fn apply(&self, face: &Facet, scene: &mut Scene) {
         if !(.when)(face) { return }
-        scene.paints.push(Paint { structure: face.structure, side: face.side, x: face.x, y0: face.y0, y1: face.y1, resolution: .resolution, shade: .shade })
+        scene.paints.push(Paint { structure: face.structure, side: face.side, x: face.x, y0: face.y0, y1: face.y1, top: false, outer: face.x, resolution: .resolution, shade: .shade })
+    }
+
+    fn crest(&self, crest: &Crest, scene: &mut Scene) {
+        if crest.closed || !(.tops)(crest) { return }
+        scene.paints.push(Paint { structure: crest.structure, side: 0, x: crest.inner, y0: crest.y, y1: crest.y, top: true, outer: crest.outer, resolution: .resolution, shade: .shade })
     }
 }
