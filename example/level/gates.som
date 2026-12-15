@@ -8,10 +8,12 @@ pub struct Gate {
     pub height: f32,
     /// How high its arch rises over its straight sides, to `height` (0 for a gate with a flat top): as much as half its width is a round arch, and more is pointed.
     pub rise: f32,
+    /// How high its floor is: 0 for a gate from the ground, or the height of the walk it is a door onto (`walk_doors`). `height` is over the ground all the same.
+    pub sill: f32,
 }
 
-/// The wall's outline with a point at each side of each gate, and for each side, how high it is open from the ground (0 for not).
-mod fn gated(outline: &List<Vec2>, gates: &List<Gate>) -> (List<Vec2>, List<f32>, List<f32>) {
+/// The wall's outline with a point at each side of each gate, and for each side, how high it is open (0 for not), how high its arch rises and how high it is open from (its sill).
+mod fn gated(outline: &List<Vec2>, gates: &List<Gate>) -> (List<Vec2>, List<f32>, List<f32>, List<f32>) {
     let path = outline
     let n = path.len
     // The gates on each side, in order along it, each with how far along it is as its `at.x`.
@@ -22,11 +24,12 @@ mod fn gated(outline: &List<Vec2>, gates: &List<Gate>) -> (List<Vec2>, List<f32>
         let list = on.get_mut(side) else continue
         let mut k: usize = 0
         while k < list.len && nth(list, k, g).at.x < along { k += 1 }
-        list.insert(k, Gate { at: vec2(along, 0.0), width: g.width, height: g.height, rise: g.rise })
+        list.insert(k, Gate { at: vec2(along, 0.0), width: g.width, height: g.height, rise: g.rise, sill: g.sill })
     }
     let mut points: List<Vec2> = List::empty()
     let mut cuts: List<f32> = List::empty()
     let mut rises: List<f32> = List::empty()
+    let mut sills: List<f32> = List::empty()
     for i in 0..n {
         let a = path[i]
         let b = path[(i + 1) % n]
@@ -34,17 +37,20 @@ mod fn gated(outline: &List<Vec2>, gates: &List<Gate>) -> (List<Vec2>, List<f32>
         points.push(a)
         cuts.push(0.0)
         rises.push(0.0)
+        sills.push(0.0)
         let here = on.get(i) else continue
         for g in here {
             points.push(a + dir * (g.at.x - g.width * 0.5))
             cuts.push(g.height)
             rises.push(g.rise)
+            sills.push(g.sill)
             points.push(a + dir * (g.at.x + g.width * 0.5))
             cuts.push(0.0)
             rises.push(0.0)
+            sills.push(0.0)
         }
     }
-    (points, cuts, rises)
+    (points, cuts, rises, sills)
 }
 
 /// A gate through the side `e` of `path` (`cut` high): the profile's shape below the cut on each side of the way through, and its ceiling, from where the outside of the profile
@@ -123,7 +129,7 @@ fn gate_point(outline: &List<Vec2>, gate: &Gate) -> Vec2 {
 /// The passage through a gatehouse, from its back gate to its front: a wall on each side of the way, a ceiling, and a floor of cobbles.
 mod fn passage(built: &mut structure::Built, outline: &List<Vec2>, gates: &List<Gate>) {
     if gates.len != 2 { return }
-    let nothing = Gate { at: ZERO, width: 0.0, height: 0.0, rise: 0.0 }
+    let nothing = Gate { at: ZERO, width: 0.0, height: 0.0, rise: 0.0, sill: 0.0 }
     let (first, second) = (nth(gates, 0, nothing), nth(gates, 1, nothing))
     let (a, b) = (gate_point(outline, &first), gate_point(outline, &second))
     let length = (b - a).length
@@ -144,4 +150,42 @@ mod fn passage(built: &mut structure::Built, outline: &List<Vec2>, gates: &List<
         built.quad(&"passage", lift(la, height), lift(lb, height), lift(rb, height), lift(ra, height), la, lb, rb, ra, -up)
     }
     built.quad(&"ground", lift(la, PAVING), lift(lb, PAVING), lift(rb, PAVING), lift(ra, PAVING), la, lb, rb, ra, up)
+}
+
+/// How wide a door onto a walk is at most, and how high it is over the walk, to the top of its round arch.
+@const DOOR_WIDTH: f32 = 1.0
+@const DOOR_HEIGHT: f32 = 2.2
+
+/// The doors from the walks of `walls` into `tower`: one wherever the line of a wall runs into the tower's outline (where its walk does), on the side of the tower it crosses, as wide as fits on that
+/// side (at most `DOOR_WIDTH`) and as near the crossing as it can be, from the walk `DOOR_HEIGHT` up to the top of a round arch. None where the tower isn't high enough over the walk for one
+/// under its corbels or its eaves.
+mod fn walk_doors(walls: &List<Wall>, tower: &Tower) -> List<Gate> {
+    let mut out: List<Gate> = List::empty()
+    let ring = &tower.outline
+    let n = ring.len
+    for wall in walls {
+        let walk = wall.style.walk
+        if tower.top - 2.0 < walk + DOOR_HEIGHT { continue }
+        let line = &wall.outline
+        let m = line.len
+        for i in 0..m {
+            let (a, b) = (line[i], line[(i + 1) % m])
+            for j in 0..n {
+                let (c, d) = (ring[j], ring[(j + 1) % n])
+                let (ab, cd) = (b - a, d - c)
+                let denom = ab.x * cd.y - ab.y * cd.x
+                if denom.abs() < 0.000001 { continue }
+                let diff = c - a
+                let t = (diff.x * cd.y - diff.y * cd.x) / denom
+                let s = (diff.x * ab.y - diff.y * ab.x) / denom
+                if t < 0.0 || t > 1.0 || s < 0.0 || s > 1.0 { continue }
+                let length = cd.length
+                let width = DOOR_WIDTH.min(length - 0.1)
+                if width < 0.6 { continue }
+                let along = (s * length).clamp(width * 0.5 + 0.05, length - width * 0.5 - 0.05)
+                out.push(Gate { at: c + cd / length * along, width, height: walk + DOOR_HEIGHT, rise: width * 0.5, sill: walk })
+            }
+        }
+    }
+    out
 }

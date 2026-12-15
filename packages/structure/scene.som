@@ -6,12 +6,14 @@ pub struct Solid {
     pub top: f32,
 }
 
-/// A profile swept round a closed outline (its line), going the positive way round (`positive`, `Structure::new`). Where `open` of a side is above 0 the structure is open from the
-/// ground up to that height along it, a gate's way through.
+/// A profile swept round a closed outline (its line), going the positive way round (`positive`, `Structure::new`). Where `open` of a side is above 0 the structure is open up to that
+/// height along it, from the ground, a gate's way through, or from its `sill`, a door at the height of a walk.
 pub struct Structure {
     pub name: string,
     pub outline: List<Vec2>,
     pub open: List<f32>,
+    /// How high the way through each side is open from (0 for from the ground), for each side as `open` is.
+    pub sill: List<f32>,
     /// How far the arch of each way through rises over the straight of its sides (0 for a flat top), for each side as `open` is.
     pub rise: List<f32>,
     pub profile: Profile,
@@ -26,11 +28,13 @@ impl Structure {
         let path = positive(&outline)
         let mut open: List<f32> = List::with_capacity(path.len)
         let mut rise: List<f32> = List::with_capacity(path.len)
+        let mut sill: List<f32> = List::with_capacity(path.len)
         for i in 0..path.len {
             open.push(0.0)
             rise.push(0.0)
+            sill.push(0.0)
         }
-        Structure { name, outline: path, open, rise, profile, peak: 0.0 }
+        Structure { name, outline: path, open, sill, rise, profile, peak: 0.0 }
     }
 
     /// Whether the structure is solid at `p`, at height `y`: by how far `p` is out of the outline (in, if it is inside) and where the profile crosses that height (an even number
@@ -550,7 +554,7 @@ fn flat_face(built: &mut Built, tag: &string, f: &Flat, cuts: &List<Cut>, paints
 }
 
 /// `structure`'s profile swept round its outline (`k`th of the scene) into `built`: a face between each two rings along each side, but the stretches of the profile that go
-/// straight up, which have the `cuts` in them cut out. A side whose `open` is above 0 is open from the ground to that height (a stretch that is all below it is left out). The
+/// straight up, which have the `cuts` in them cut out. A side whose `open` is above 0 is open from its sill (the ground, or `sill`) to that height (a stretch that is all between them is left out). The
 /// rings, one for each point of the profile.
 fn sweep(built: &mut Built, cuts: &List<Cut>, paints: &List<Paint>, structure: &Structure, k: usize) -> List<List<Vec2>> {
     let path = &structure.outline
@@ -568,13 +572,14 @@ fn sweep(built: &mut Built, cuts: &List<Cut>, paints: &List<Paint>, structure: &
         let u0 = nth(&along, e, 0.0)
         let u1 = nth(&along, e + 1, 0.0)
         let cut = nth(&structure.open, e, 0.0)
+        let sill = nth(&structure.sill, e, 0.0)
         let mut here: List<Cut> = List::empty()
         for c in cuts { if c.structure == k && c.side == e { here.push(c) } }
         for m in 1..section.len {
             let j = m - 1
             let p = section[j]
             let q = section[m]
-            if cut > 0.0 && p.y <= cut + 0.0001 && q.y <= cut + 0.0001 { continue }
+            if cut > 0.0 && p.y <= cut + 0.0001 && q.y <= cut + 0.0001 && p.y >= sill - 0.0001 && q.y >= sill - 0.0001 { continue }
             // Which way the face looks: across the section, away from the stone (which is on the left of the way the section goes).
             let d = q - p
             let facing = out3 * d.y + up * (-d.x)

@@ -15,7 +15,7 @@ fn roofed_tower(centre: Vec2, radius: f32, sides: usize, top: f32, rise: f32, st
 /// The outer ward is a curtain wall round a courtyard that is not square (the middle of the wall is its line): a front towards the lanes with a gate in it and a gatehouse before it,
 /// square towers at the two front corners, two sides that go out at an angle, and behind them a half circle of wall, a curve (`structure::arc`) with a round tower where it starts and where it
 /// ends, a big one at the middle and a small one each side of that; a flight of stairs up to the walk on each of the straight sides, and timber hoarding along the walk, curve and all. The inner ward is behind it, a smaller one with a higher wall, of five sides, with a gate towards the outer one that has
-/// a gatehouse of its own, and in it a keep with a round turret at each corner.
+/// a gatehouse of its own, and in it a keep with a round turret at each corner. Where a wall runs into a tower there is a door from its walk into the tower (`Plan::walk_doors`).
 mod fn castle() -> Plan {
     let mut plan = Plan::new()
     // The outer ward, front first, going round.
@@ -66,6 +66,8 @@ mod fn castle() -> Plan {
     plan.details.push(arch_stones())
     plan.details.push(gate_door())
     plan.details.push(portcullis())
+    plan.details.push(walk_door_ways())
+    plan.details.push(walk_door())
     plan.details.push(wall_loops())
     plan.details.push(machicolations(7.2))
     plan.details.push(machicolations(8.7))
@@ -294,11 +296,29 @@ mod fn gate_door() -> structure::Door {
     }
 }
 
+/// The ways from the walks into the towers (`walk_doors`): a recess a metre deep into the tower, its floor at the walk.
+mod fn walk_door_ways() -> structure::Recess = structure::Recess { tag: string::from("passage"), back_tag: string::from("passage"), when: (g) => g.sill > 0.0, depth: 1.0 };
+
+/// A door shut in each way from a walk into a tower, half a metre in: timber leaves with iron straps.
+mod fn walk_door() -> structure::Door {
+    structure::Door {
+        tag: string::from("timber"),
+        iron_tag: string::from("iron"),
+        when: (g) => g.sill > 0.0,
+        inset: 0.5,
+        thickness: 0.08,
+        plank: 0.18,
+        open: 0.0,
+        straps: 2,
+        wear: structure::Wear::wood(),
+    }
+}
+
 /// A portcullis in the gatehouse's front, raised into the arch: a grid of iron bars pointed at their lower ends.
 mod fn portcullis() -> structure::Portcullis {
     structure::Portcullis {
         tag: string::from("iron"),
-        when: (g) => g.free_from && !g.through,
+        when: (g) => g.free_from && !g.through && g.sill == 0.0,
         inset: 0.7,
         bar: 0.06,
         spacing: 0.28,

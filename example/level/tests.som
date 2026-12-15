@@ -453,3 +453,29 @@ fn the_whole_castle_is_built_wound_as_it_faces_with_a_wall_in_each_ward() {
     assert(count(&built, STONE) > 10000, "a great deal of stone")
     assert(wound_as_they_face(&built, STONE) && wound_as_they_face(&built, DRESSED) && wound_as_they_face(&built, GROUND), "wound as they face")
 }
+
+@test
+fn a_wall_that_runs_into_a_high_enough_tower_has_a_door_from_its_walk_into_it() {
+    let mut plan = Plan::new()
+    plan.walls.push(Wall::around(square(12.0), WallStyle::curtain()))
+    let high = Tower::square(vec2(12.0, 12.0), 3.0, 14.0, TowerStyle::corner())
+    let low = Tower::square(vec2(-12.0, -12.0), 3.0, 10.0, TowerStyle::corner())
+    let doors = walk_doors(&plan.walls, &high)
+    assert(doors.len == 2, "one from each wall that runs into it")
+    for d in &doors { assert(d.sill == WallStyle::curtain().walk && d.width <= 1.0 && d.rise > 0.0, "from the walk, under a round arch") }
+    assert(walk_doors(&plan.walls, &low).len == 0, "none into a tower too low for one")
+    plan.towers.push(high)
+    plan.towers.push(low)
+    plan.details.push(walk_door_ways())
+    plan.details.push(walk_door())
+    let built = plan.build(palette())
+    assert(wound_as_they_face(&built, STONE) && wound_as_they_face(&built, DRESSED), "wound as they face")
+}
+
+@test
+fn the_levels_walls_have_doors_from_their_walks_into_their_towers() {
+    let plan = castle()
+    let mut doors = 0
+    for tower in &plan.towers { doors += walk_doors(&plan.walls, tower).len }
+    assert(doors >= 16, "into each of the towers the walls run into, from both sides")
+}

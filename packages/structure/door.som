@@ -1,6 +1,6 @@
 // Doors: timber leaves hung in the way through a gap, each plank its own, with straps of iron across them.
 
-/// A pair of leaves hung in each gap that `when` says yes to: at the jambs, `inset` along the way from where it goes in, as high as the opening is (to its arch, if it has one), `thickness`
+/// A pair of leaves hung in each gap that `when` says yes to: on its floor, at the jambs, `inset` along the way from where it goes in, as high as the opening is (to its arch, if it has one), `thickness`
 /// through, of planks about `plank` wide, each a block of its own worn by `wear` (the chips along the grain of wood: `Wear::wood()`), the tag `tag`; and across each leaf `straps` bands of
 /// iron of the tag `iron_tag`, cut square. `open` is how far they are swung on their hinges into the way, from 0 shut to 1 a quarter turn, back against the sides of it.
 pub struct Door {
@@ -24,7 +24,7 @@ impl Detail for Door {
         let angle = .open.clamp(0.0, 1.0) * 1.5707964
         let count = (half / .plank).round().max(1.0)
         let width = half / count
-        let floor = 0.04
+        let floor = gap.sill + 0.04
         for side in [-1.0, 1.0] {
             // Shut, a leaf runs from its hinge at the jamb across the way to the middle; open, it swings about the hinge into the way, to lie along it.
             let shut = -across * side
@@ -46,7 +46,7 @@ impl Detail for Door {
             }
             // The straps, a few heights up the straight of the leaf, the width of it.
             for k in 0..(.straps) {
-                let y = 0.45 + (gap.spring - 0.8) * (k as f32 + 0.5) / .straps as f32
+                let y = gap.sill + 0.45 + (gap.spring - gap.sill - 0.8) * (k as f32 + 0.5) / .straps as f32
                 let origin = hinge - facing * (.thickness * 0.5 + 0.012)
                 built.square_block(&.iron_tag, lift(origin, y), leaf3, facing3, vec3(half, 0.14, .thickness + 0.024))
             }
