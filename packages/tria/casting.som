@@ -148,14 +148,14 @@ impl ecs::Inspect for Casting {
     }
 }
 
-/// Gives the skin of a figure by the names its meshes have the material of human skin (`model::Skin::human`, which is also the kind of material it is, `model::KIND_SKIN`): Dante's head and his bare upper body, which is his neck, chest and
-/// arms. His eyes are of the kind that is drawn without a line (`model::KIND_EYES`), and what he wears of cloth. Others are left as they are.
+/// Gives the skin of a figure by the names its meshes have the material of human skin (`model::Skin::human`, which is also the kind of material it is, `model::Kind::Skin`): Dante's head and his bare upper body, which is his neck, chest and
+/// arms. His eyes are of the kind that is drawn without a line (`model::Kind::Eyes`), and what he wears of cloth. Others are left as they are.
 pub fn give_skin(read: &mut model::Model) {
     for name in ["t_dante_head_d", "t_dante_naked_upperbody_d"] { read.give_skin(&string::from(name), &model::Skin::human()) }
-    for name in ["t_dante_caruncles_d", "t_dante_eye_demon_d"] { read.give_kind(&string::from(name), model::KIND_EYES) }
+    for name in ["t_dante_caruncles_d", "t_dante_eye_demon_d"] { read.give_kind(&string::from(name), model::Kind::Eyes) }
     // His hair is cards of its own (`t_dante_DT_white_dm`, strands on transparency), so it has the kind of hair and a look of its own.
-    for name in ["t_dante_DT_white_dm"] { read.give_kind(&string::from(name), model::KIND_HAIR) }
-    for name in ["t_dante_jacket_d", "t_dante_vest_d", "t_dante_lowerBody_d"] { read.give_kind(&string::from(name), model::KIND_CLOTH) }
+    for name in ["t_dante_DT_white_dm"] { read.give_kind(&string::from(name), model::Kind::Hair) }
+    for name in ["t_dante_jacket_d", "t_dante_vest_d", "t_dante_lowerBody_d"] { read.give_kind(&string::from(name), model::Kind::Cloth) }
 }
 
 /// Makes the figure `e` the model at `path`: its skin, its ragdoll (of the weight it had, none if it had none) and its place are made again, and what hung from it (a shirt) goes. An interaction it is a part of is told, to

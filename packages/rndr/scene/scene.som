@@ -368,7 +368,7 @@ pub struct Material {
     /// `Model::triangle_uvs`.
     pub layer: u32,
     pub first: u32,
-    /// What kind of thing it is (`model::KIND_SKIN` and the others), which a renderer can draw differently: four of them, a byte each (`model::Material::packed_kind`), the material's own first and then the ones a map of kinds picks
+    /// What kind of thing it is (`model::Kind::Skin` and the others), which a renderer can draw differently: four of them, a byte each (`model::Material::packed_kind`), the material's own first and then the ones a map of kinds picks
     /// from (`gbuffer::Surface::kind_of` is the one a pixel has).
     pub kind: u32,
 }

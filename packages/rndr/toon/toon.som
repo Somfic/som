@@ -20,7 +20,7 @@ use rndr::post
 use rndr::realtime
 use rndr::realtime::renderer
 
-/// How one kind of material looks (`model::KIND_SKIN` and the others; `realtime::ToonStyle`, the frame's, is what the picture shares): the colour its shade is of (a tint on its colour, which a painted shadow has), how much of a blob of highlight it has and of a rim
+/// How one kind of material looks (`model::Kind::Skin` and the others; `realtime::ToonStyle`, the frame's, is what the picture shares): the colour its shade is of (a tint on its colour, which a painted shadow has), how much of a blob of highlight it has and of a rim
 /// of light where it turns from the eye (each a share of a full one: skin has no highlight), and its ink line: its colour and how many pixels wide (0 for none: eyes are drawn without). The line of a surface in front of another is
 /// the one in front's.
 @Copy
