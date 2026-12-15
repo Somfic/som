@@ -99,6 +99,7 @@ mod fn castle() -> Plan {
     plan.wear = structure::Wear::stone()
     plan.shade = weathered
     plan.damage = damage
+    plan.trodden = weathered
     plan
 }
 
@@ -309,8 +310,8 @@ mod fn weathered(s: &structure::Shade) -> Vec4 {
     // Under the top of a face (the string course, the coping): streaks of runoff down from it.
     let runs = noise::value(vec3(p.x * 3.0 + p.z * 3.0, p.y * 0.2, 7.0))
     dark += 0.6 * (-s.below_top / 1.8).exp() * runs
-    // A walk worn along its middle by the feet that went along it, in patches.
-    if s.tag == "walk" {
+    // A walk, or a flight of stairs, worn along its middle by the feet that went along it, in patches.
+    if s.tag == "walk" || s.tag == "stairs" {
         let middle = s.from_middle / 0.55
         dark += 0.28 * (-middle * middle).exp() * (0.6 + 0.8 * noise::value(vec3(p.x * 1.3, 0.0, p.z * 1.3)))
     }

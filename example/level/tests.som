@@ -42,6 +42,13 @@ fn wound_as_they_face(built: &structure::Built, i: usize) -> bool {
     true
 }
 
+/// The level's merlons with no shutters in their embrasures, whose timber is in the test palette's stone.
+fn bare_merlons() -> structure::Merlons {
+    let mut plain = merlons()
+    plain.shutters = 0.0
+    plain
+}
+
 fn small_castle() -> Plan {
     let mut plan = Plan::new()
     let mut wall = Wall::around(square(12.0), WallStyle::curtain())
@@ -50,7 +57,7 @@ fn small_castle() -> Plan {
     plan.walls.push(wall)
     plan.towers.push(Tower::square(vec2(12.0, 12.0), 3.0, 12.0, TowerStyle::corner()))
     plan.towers.push(Tower::round(vec2(-12.0, -12.0), 3.0, 16, 12.0, TowerStyle::corner()))
-    plan.details.push(merlons())
+    plan.details.push(bare_merlons())
     plan
 }
 
@@ -86,7 +93,7 @@ fn the_stairs_climb_no_more_than_a_riser_at_a_time() {
     let mut only = structure::Palette::new()
     only.add(string::from("stairs"), structure::Pictures::files("none", 1.0, 0.0, 0.0), (s) => true)
     let mut built = structure::Built::new(only)
-    stairs(&mut built, &wall.outline, &wall.style, flight)
+    stairs(&mut built, &wall.outline, &wall.style, flight, structure::plain)
     // The tops of the steps, in order of height: each step's top no more than a riser over the one before.
     let mut tops: List<f32> = List::empty()
     for t in 0..count(&built, 0) {
@@ -414,13 +421,13 @@ fn highest(built: &structure::Built, i: usize) -> f32 {
 fn a_roofed_tower_has_a_cone_of_slate_over_its_eaves_and_no_parapet() {
     let mut open = Plan::new()
     open.towers.push(Tower::round(vec2(0.0, 0.0), 3.8, 20, 16.0, TowerStyle::corner()))
-    open.details.push(merlons())
+    open.details.push(bare_merlons())
     let flat = open.build(palette())
     let mut plan = Plan::new()
     let mut tower = Tower::round(vec2(0.0, 0.0), 3.8, 20, 16.0, TowerStyle::corner())
     tower.roofed(0.6, 7.5)
     plan.towers.push(tower)
-    plan.details.push(merlons())
+    plan.details.push(bare_merlons())
     let roofed = plan.build(palette())
     assert((highest(&flat, STONE) - 17.2).abs() < 0.5, "a flat one reaches its parapet")
     assert((highest(&roofed, STONE) - 23.5).abs() < 0.01, "a roofed one, its point 7.5 over its eaves (what is on the point is a finial, the program's)")
