@@ -175,9 +175,6 @@ pub struct Paint {
     pub x: f32,
     pub y0: f32,
     pub y1: f32,
-    /// Whether it is a flat top (a walk), all the way round the structure at the height `y0` from `x` across to `outer`, and not an upright face (`side`, `x`, `y0` to `y1`).
-    pub top: bool,
-    pub outer: f32,
     pub resolution: f32,
     pub shade: fn(&Shade) -> Vec4,
 }
@@ -673,31 +670,13 @@ fn sweep(built: &mut Built, cuts: &List<Cut>, drips: &List<Cut>, paints: &List<P
                 let mut painted = paints.len
                 for i in 0..paints.len {
                     let q = &paints[i]
-                    if !q.top && q.structure == k && q.side == e && (q.x - p.x).abs() < 0.0003 && q.y1 > flat.y0 && q.y0 < flat.y1 {
+                    if q.structure == k && q.side == e && (q.x - p.x).abs() < 0.0003 && q.y1 > flat.y0 && q.y0 < flat.y1 {
                         painted = i
                         break
                     }
                 }
                 flat_face(built, &tag, &flat, &on, &marks, paints, painted)
                 continue
-            }
-            // A flat top that is painted (`Paint::top`) is shaded in cells, across it and along it.
-            if (p.y - q.y).abs() < 0.0001 {
-                let middle = (p.x + q.x) * 0.5
-                let mut painted = paints.len
-                for i in 0..paints.len {
-                    let t = &paints[i]
-                    if t.top && t.structure == k && (t.y0 - p.y).abs() < 0.001 && middle > t.x.min(t.outer) - 0.0001 && middle < t.x.max(t.outer) + 0.0001 {
-                        painted = i
-                        break
-                    }
-                }
-                let paint = paints.get(painted)
-                if paint {
-                    let corners = [lift(a, p.y), lift(b, p.y), lift(ring_point(&rings, m, f), q.y), lift(ring_point(&rings, m, e), q.y)]
-                    painted_top(built, &tag, paint, corners, vec2(p.x, q.x), [vec2(u0, v0), vec2(u1, v0), vec2(u1, v1), vec2(u0, v1)], facing)
-                    continue
-                }
             }
             // A flat top tells its corners how far across from its middle they are, for a look to wear it along there (`Shade::from_middle`).
             if (p.y - q.y).abs() < 0.0001 {
@@ -709,28 +688,4 @@ fn sweep(built: &mut Built, cuts: &List<Cut>, drips: &List<Cut>, paints: &List<P
         }
     }
     rings
-}
-
-/// A flat top swept from the corners `c` (two along its side at the across `xs.x`, and back along it at `xs.y`), whose pictures are at `uvs`, painted by `paint`: in cells `resolution` across and
-/// along, each corner the colour its shade says, told how far across from the middle of the painted top it is (`Shade::from_middle`).
-fn painted_top(built: &mut Built, tag: &string, paint: &Paint, c: [Vec3; 4], xs: Vec2, uvs: [Vec2; 4], facing: Vec3) {
-    let across = (xs.y - xs.x).abs()
-    let along = (c[1] - c[0]).length.max((c[2] - c[3]).length)
-    let na = (along / paint.resolution).ceil().clamp(1.0, 200.0) as i32
-    let nx = (across / paint.resolution).ceil().clamp(1.0, 200.0) as i32
-    let middle = (paint.x + paint.outer) * 0.5
-    // The place `i` of the way along and `j` of the way across, and its picture.
-    let at = (i: f32, j: f32) => c[0] + (c[1] - c[0]) * i + ((c[3] + (c[2] - c[3]) * i) - (c[0] + (c[1] - c[0]) * i)) * j
-    let uv = (i: f32, j: f32) => uvs[0] + (uvs[1] - uvs[0]) * i + ((uvs[3] + (uvs[2] - uvs[3]) * i) - (uvs[0] + (uvs[1] - uvs[0]) * i)) * j
-    let colour = (i: f32, j: f32) => {
-        let p = at(i, j)
-        (paint.shade)(&Shade::told(p, facing.normalized, vec4(FAR, FAR, FAR, xs.x + (xs.y - xs.x) * j - middle)))
-    }
-    for a in 0..na {
-        let (i0, i1) = (a as f32 / na as f32, (a + 1) as f32 / na as f32)
-        for b in 0..nx {
-            let (j0, j1) = (b as f32 / nx as f32, (b + 1) as f32 / nx as f32)
-            built.quad_coloured(tag, at(i0, j0), at(i1, j0), at(i1, j1), at(i0, j1), uv(i0, j0), uv(i1, j0), uv(i1, j1), uv(i0, j1), facing, [colour(i0, j0), colour(i1, j0), colour(i1, j1), colour(i0, j1)])
-        }
-    }
 }

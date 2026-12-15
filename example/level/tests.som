@@ -93,7 +93,7 @@ fn the_stairs_climb_no_more_than_a_riser_at_a_time() {
     let mut only = structure::Palette::new()
     only.add(string::from("stairs"), structure::Pictures::files("none", 1.0, 0.0, 0.0), (s) => true)
     let mut built = structure::Built::new(only)
-    stairs(&mut built, &wall.outline, &wall.style, flight, structure::plain)
+    stairs(&mut built, &wall.outline, &wall.style, flight)
     // The tops of the steps, in order of height: each step's top no more than a riser over the one before.
     let mut tops: List<f32> = List::empty()
     for t in 0..count(&built, 0) {
