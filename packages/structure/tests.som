@@ -1468,3 +1468,23 @@ fn a_flag_flies_from_a_pole_over_a_top_dyed_as_it_is_said_and_down_wind() {
     assert(dyed, "dyed red")
     assert(wound_in(&scene, 0) && wound_in(&scene, 1), "wound as they face")
 }
+
+@test
+fn a_finial_stands_on_a_peak_and_not_on_a_flat_top() {
+    let highest_with = (peak: f32) => {
+        let mut details: List<any Detail> = List::empty()
+        details.push(Finial { tag: string::from("iron"), when: (c) => true, height: 1.5, ball: 0.12, vane: 0.6, wind: vec2(1.0, 0.0) })
+        let mut scene = Scene::new(two_materials())
+        let mut tower = Structure::new(string::from("tower"), square(3.0), tower_profile())
+        tower.peak = peak
+        scene.structures.push(tower)
+        scene.build(&details)
+        assert(wound_in(&scene, 1), "wound as it faces")
+        let part = scene.built.parts.get(1) else return 0.0
+        let mut top: f32 = 0.0
+        for p in &part.positions { top = top.max(p.y) }
+        top
+    }
+    assert((highest_with(4.0) - 13.5).abs() < 0.01, "its spike a metre and a half over the peak at 12")
+    assert(highest_with(0.0) < 9.01, "nothing on a flat top")
+}

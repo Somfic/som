@@ -27,7 +27,8 @@ impl TowerStyle {
 }
 
 /// The roof of a tower round `outline`: a face of slates up from each side of the eaves (the outline moved out by `eaves`, at the height `top`) to the point `rise` over the middle of it,
-/// their rows along the eaves, and, if there are few sides, a ridge of dressed stone up each hip; and a spike of iron on the point.
+/// their rows along the eaves, and, if there are few sides, a ridge of dressed stone up each hip. What is on its point is the program's
+/// (`structure::Finial`).
 mod fn roof(built: &mut structure::Built, outline: &List<Vec2>, top: f32, eaves: f32, rise: f32) {
     let ring = offset(outline, eaves)
     let n = ring.len
@@ -73,6 +74,4 @@ mod fn roof(built: &mut structure::Built, outline: &List<Vec2>, top: f32, eaves:
             built.brush(&"cap", (pa + apex) * 0.5, &structure::Brush::beam(pa + up * 0.05, apex + up * 0.05, side, 0.14))
         }
     }
-    // The spike on the point.
-    built.brush(&"iron", apex + up * 0.4, &structure::Brush::beam(apex - up * 0.3, apex + up * 1.4, vec3(1.0, 0.0, 0.0), 0.1))
 }
