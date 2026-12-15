@@ -62,9 +62,7 @@ impl Detail for Garderobe {
             }
             // What runs down the face under it, and what it takes up.
             scene.drips.push(Cut { structure: face.structure, side: face.side, x: face.x, s, y: bottom, half: vec2(hw - 0.12, 0.0) })
-            let mut footprint: List<Vec2> = List::with_capacity(4)
-            for (x, z) in [(-hw, 0.0), (hw, 0.0), (hw, .project), (-hw, .project)] { footprint.push(face.start + face.dir * (s + x) + face.outward * face.x + face.out * z) }
-            scene.solids.push(Solid { footprint: positive(&footprint), top: top + 0.45, bottom: bottom - 0.6 })
+            scene.claim(face.line_at(s), face.dir, face.out, -hw, hw, .project, bottom - 0.6, top + 0.45)
         }
     }
 }

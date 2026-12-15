@@ -25,16 +25,6 @@ impl LeanTo {
     /// How high its roof's underside is `z` out of the face.
     pub fn roof_at(&self, z: f32) -> f32 = self.ridge + (self.eaves - self.ridge) * z / self.depth;
 
-    /// Whether the ground in front of `face`, `s` along it, is free for one: nothing stands where it would, low down or up at its eaves.
-    pub fn fits(&self, scene: &Scene, face: &Facet, s: f32) -> bool {
-        for fx in [-0.5, -0.25, 0.0, 0.25, 0.5] {
-            for fz in [0.4, self.depth * 0.5, self.depth + 0.3] {
-                let p = face.start + face.dir * (s + fx * self.length) + face.outward * face.x + face.out * fz
-                if scene.occupied(p, 1.0) || scene.occupied(p, self.eaves) { return false }
-            }
-        }
-        true
-    }
 }
 
 impl Detail for LeanTo {
@@ -44,7 +34,7 @@ impl Detail for LeanTo {
         let along = vec3(face.dir.x, 0.0, face.dir.y)
         let (hl, t, depth) = (.length * 0.5, .wall, .depth)
         for spot in &all {
-            if !(.when)(spot) || !self.fits(scene, face, spot.s) { continue }
+            if !(.when)(spot) || !scene.free_before(face, spot.s, .length, .depth, 1.0, .eaves) { continue }
             let s = spot.s
             let at = (x: f32, y: f32, z: f32) => face.at(s + x, y, face.x) + out * z
             let built = &mut scene.built
@@ -90,9 +80,7 @@ impl Detail for LeanTo {
                 stack(built, &.tag, &.tag, at(x, self.roof_at(0.45) - 0.3, 0.45), .ridge + .chimney, vec2(0.8, 0.7), along, out)
             }
             // What it takes up.
-            let mut footprint: List<Vec2> = List::with_capacity(4)
-            for (x, z) in [(-hl - over, 0.0), (hl + over, 0.0), (hl + over, zf), (-hl - over, zf)] { footprint.push(face.start + face.dir * (s + x) + face.outward * face.x + face.out * z) }
-            scene.solids.push(Solid { footprint: positive(&footprint), top: .ridge + 0.2, bottom: 0.0 })
+            scene.claim(face.line_at(s), face.dir, face.out, -hl - over, hl + over, zf, 0.0, .ridge + 0.2)
         }
     }
 }

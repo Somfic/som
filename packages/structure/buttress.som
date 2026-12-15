@@ -14,19 +14,6 @@ pub struct Buttress {
     pub slope: f32,
 }
 
-impl Buttress {
-    /// Whether the ground in front of `face`, `s` along it, is free for one, low down and half way up.
-    fn fits(&self, scene: &Scene, face: &Facet, s: f32, high: f32) -> bool {
-        for fx in [-0.5, 0.0, 0.5] {
-            for fz in [0.3, self.depth + 0.2] {
-                let p = face.start + face.dir * (s + fx * self.width) + face.outward * face.x + face.out * fz
-                if scene.occupied(p, 0.5) || scene.occupied(p, high * 0.5) { return false }
-            }
-        }
-        true
-    }
-}
-
 impl Detail for Buttress {
     fn apply(&self, face: &Facet, scene: &mut Scene) {
         let all = spots(scene, face, &.pattern, vec2(.width * 0.5 + 0.1, 0.2), 0.0)
@@ -35,12 +22,10 @@ impl Detail for Buttress {
         let hw = .width * 0.5
         if high < 1.0 { return }
         for spot in &all {
-            if !(.when)(spot) || !self.fits(scene, face, spot.s, high) { continue }
+            if !(.when)(spot) || !scene.free_before(face, spot.s, .width, .depth, 0.5, high * 0.5) { continue }
             let s = spot.s
-            pier(&mut scene.built, &.tag, face.start + face.dir * s + face.outward * face.x, face.dir, face.out, .width, .depth, stages, high, .slope)
-            let mut footprint: List<Vec2> = List::with_capacity(4)
-            for (x, z) in [(-hw, 0.0), (hw, 0.0), (hw, .depth), (-hw, .depth)] { footprint.push(face.start + face.dir * (s + x) + face.outward * face.x + face.out * z) }
-            scene.solids.push(Solid { footprint: positive(&footprint), top: high, bottom: 0.0 })
+            pier(&mut scene.built, &.tag, face.line_at(s), face.dir, face.out, .width, .depth, stages, high, .slope)
+            scene.claim(face.line_at(s), face.dir, face.out, -hw, hw, .depth, 0.0, high)
         }
     }
 }
@@ -91,9 +76,7 @@ impl Detail for CornerButtress {
         // On the face that leaves the corner, and on the one that comes to it, each its side at the corner.
         for (middle, along, out) in [(corner.at + corner.leaving * hw, corner.leaving, corner.out_leaving), (corner.at - corner.coming * hw, corner.coming, corner.out_coming)] {
             pier(&mut scene.built, &.tag, middle, along, out, .width, .depth, .stages, .height, .slope)
-            let mut footprint: List<Vec2> = List::with_capacity(4)
-            for (x, z) in [(-hw, 0.0), (hw, 0.0), (hw, .depth), (-hw, .depth)] { footprint.push(middle + along * x + out * z) }
-            scene.solids.push(Solid { footprint: positive(&footprint), top: .height, bottom: 0.0 })
+            scene.claim(middle, along, out, -hw, hw, .depth, 0.0, .height)
         }
     }
 }

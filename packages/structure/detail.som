@@ -77,7 +77,7 @@ pub fn spot_at(scene: &Scene, face: &Facet, half: Vec2, reach: f32, s: f32, y: f
     let mut ahead = true
     let mut behind = true
     for across in [-BROAD, 0.0, BROAD] {
-        let line = face.start + face.dir * (s + across) + face.outward * face.x
+        let line = face.line_at(s + across)
         if scene.occupied(line + face.out * CLEAR, y) { ahead = false }
         // Behind a hole through, across its height: its far mouth is as high as it is.
         for up in [-half.y, 0.0, half.y] { if reach > 0.0 && scene.occupied(line - face.out * reach, y + up) { behind = false } }
@@ -86,7 +86,7 @@ pub fn spot_at(scene: &Scene, face: &Facet, half: Vec2, reach: f32, s: f32, y: f
     for c in &scene.cuts {
         if c.structure == face.structure && c.side == face.side && (c.x - face.x).abs() < 0.001 && (c.s - s).abs() < half.x + c.half.x + NEAR && (c.y - y).abs() < half.y + c.half.y + NEAR { clear = false }
     }
-    let line = face.start + face.dir * s + face.outward * face.x
+    let line = face.line_at(s)
     let along = face.before + (s - face.from)
     Spot { tag: Share::share(&face.tag), structure: face.structure, side: face.side, at: face.at(s, y, face.x), normal: lift(face.out, 0.0), height: y, outer: face.sign > 0.0, top: face.y1, row, column, length: face.total, along, s, edge: along.min(face.total - along), free_ahead: ahead, free_behind: behind, clear, behind: face.behind, exposed: !scene.enclosed(line + face.out * CLEAR), to_gap: scene.to_gap(line), damage: (scene.damage)(face.at(s, y, face.x)) }
 }

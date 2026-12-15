@@ -86,6 +86,9 @@ impl Facet {
     /// How far along it the face goes.
     pub prop length: f32 = self.to - self.from;
 
+    /// The place on the ground `s` along the side from its start, in the plane of the face.
+    pub fn line_at(&self, s: f32) -> Vec2 = self.start + self.dir * s + self.outward * self.x;
+
     /// The place `s` along the side from its start, `y` up, in the plane of the face (`across` from the line: `self.x` for the face itself).
     pub fn at(&self, s: f32, y: f32, across: f32) -> Vec3 = lift(self.start + self.dir * s + self.outward * across, y);
 }
@@ -221,6 +224,26 @@ impl Scene {
             }
         }
         best
+    }
+
+    /// Takes up the box on the ground from `at`, `from` to `to` along `along` and out to `depth` the way `out` is (both of length 1), from `bottom` up to `top`: a `Solid`, which
+    /// what is made after it finds there (`occupied`) and is not made in.
+    pub fn claim(&mut self, at: Vec2, along: Vec2, out: Vec2, from: f32, to: f32, depth: f32, bottom: f32, top: f32) {
+        let mut footprint: List<Vec2> = List::with_capacity(4)
+        for (x, z) in [(from, 0.0), (to, 0.0), (to, depth), (from, depth)] { footprint.push(at + along * x + out * z) }
+        .solids.push(Solid { footprint: positive(&footprint), top, bottom })
+    }
+
+    /// Whether the ground in front of `face`, `width` wide round the place `s` along it and `depth` out of it, is free of what the scene has, low down at `low` and higher at `high`:
+    /// for something to be built there, against the face.
+    pub fn free_before(&self, face: &Facet, s: f32, width: f32, depth: f32, low: f32, high: f32) -> bool {
+        for fx in [-0.5, -0.25, 0.0, 0.25, 0.5] {
+            for fz in [0.3, depth * 0.5, depth + 0.25] {
+                let p = face.line_at(s + fx * width) + face.out * fz
+                if .occupied(p, low) || .occupied(p, high) { return false }
+            }
+        }
+        true
     }
 
     /// Whether anything of the scene is solid at `p`, `y` up.
