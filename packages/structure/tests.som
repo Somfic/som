@@ -1444,3 +1444,27 @@ fn a_chimney_stands_clear_of_the_roof_where_it_is_flat_or_a_cone() {
     assert((highest_with(0.0) - 9.5).abs() < 0.01, "1.5 over a flat roof")
     assert(highest_with(4.0) > 11.4 && highest_with(4.0) < 11.6, "and 1.5 over a cone where it goes through")
 }
+
+fn red(c: &Crest) -> Vec4 = vec4(0.6, 0.05, 0.05, 1.0);
+
+@test
+fn a_flag_flies_from_a_pole_over_a_top_dyed_as_it_is_said_and_down_wind() {
+    let mut details: List<any Detail> = List::empty()
+    details.push(Flag { pole_tag: string::from("pole"), cloth_tag: string::from("outside"), when: (c) => c.closed, dye: red, height: 3.0, pole: 0.1, size: vec2(2.0, 1.2), wind: vec2(1.0, 0.0), waves: 1.5, ripple: 0.2 })
+    let mut scene = Scene::new(two_materials())
+    scene.structures.push(Structure::new(string::from("tower"), square(3.0), tower_profile()))
+    scene.build(&details)
+    // The cloth is in the first part (of the outsides' tag here), the tower's outsides with it.
+    let part = scene.built.parts.get(0) else return
+    let mut furthest: f32 = 0.0
+    let mut dyed = false
+    for i in 0..part.positions.len {
+        let p = part.positions[i]
+        if p.y > 9.5 { furthest = furthest.max(p.x) }
+        let c = nth(&part.colours, i, vec4(1.0, 1.0, 1.0, 1.0))
+        if p.y > 9.5 && c.x > 0.55 && c.y < 0.1 { dyed = true }
+    }
+    assert(furthest > 1.9, "flying two metres east of the pole")
+    assert(dyed, "dyed red")
+    assert(wound_in(&scene, 0) && wound_in(&scene, 1), "wound as they face")
+}
