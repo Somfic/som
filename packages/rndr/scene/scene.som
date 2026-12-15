@@ -416,6 +416,8 @@ pub struct Skin {
     pub aniso_textured: f32,
     /// 1 if the material has a map of which kind each place of it is (`layers.kind_map`), 0 if it hasn't.
     pub kind_mapped: f32,
+    /// Which of the rasteriser's looks it is drawn with (`model::Material::look`): 0 for the G-buffer's own.
+    pub look: u32,
     /// How high the surface is at each point, in its red: white the triangle's surface, black `depth` metres in from it. What
     /// parallax occlusion mapping finds the bricks and mortar of a wall in, at a slant, without triangles for them. A `depth` of 0 has none.
     pub height: gpu::Texture,
@@ -505,6 +507,7 @@ impl Skin {
             aniso_rotation: 0.0,
             aniso_textured: 0.0,
             kind_mapped: 0.0,
+            look: 0,
             height: white,
             depth: 0.0,
             variation: 0.0,
@@ -1206,6 +1209,7 @@ mod fn looks_of(gpu: &mut wgpu::Gpu, read: &model::Model) -> List<Look> {
         skin.layers.kind_map = layer_texture(gpu, read, &mut kept, made.kind_map, white)
         skin.places.kind_map = layer_place(made.kind_map)
         skin.kind_mapped = if made.kind_map { 1.0 } else { 0.0 }
+        skin.look = made.look
         let stretched = material.anisotropy
         if stretched {
             params.anisotropy = stretched.strength
