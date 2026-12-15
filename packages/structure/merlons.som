@@ -6,7 +6,7 @@
 /// Merlons on each crest that `when` says yes to (the top of a parapet): along its outer edge, as deep into it as it is wide, whole ones of about `width` with gaps of about `gap`
 /// between, `height` high, fitted (`fit_along`) to the runs of the edge between its sharp corners, one at each end as far in from the corner as the crest is wide; an edge with no
 /// sharp corner (a round tower's) all the way round with gaps as wide between. Each goes straight from where it starts round the edge to where it ends, of the tag `tag`, and is worn
-/// as `Built::block` wears what it puts in. Its top may be cut in a swallowtail (`notch`), and it may have an arrow slit through it (`slit`). Where the scene is damaged (`Scene::damage`, at the merlon's top) one is as likely to be broken as it is damaged: gone, or a stump of it, worn as
+/// as `Built::block` wears what it puts in. Its top may be cut in a swallowtail (`notch`), and it may have an arrow slit through it (`slit`). Its embrasures may have shutters (`shutters`). Where the scene is damaged (`Scene::damage`, at the merlon's top) one is as likely to be broken as it is damaged: gone, or a stump of it, worn as
 /// stone is and more. None is where something of the scene already stands (`Scene::occupied`), a bartizan or a higher tower.
 pub struct Merlons {
     pub tag: string,
@@ -18,9 +18,50 @@ pub struct Merlons {
     /// height (none for 0).
     pub notch: f32,
     pub slit: Vec2,
+    /// The chance (from 0 to 1) that an embrasure, the gap between two merlons, has a shutter of timber of the tag `shutter_tag` in it: a board hung from the top of the gap on its outer face, shut or
+    /// propped open out from the foot, by the seed. None where it is damaged.
+    pub shutters: f32,
+    pub shutter_tag: string,
 }
 
 impl Merlons {
+    /// The shutters in the embrasures between `units` (`fit_along`) on `crest`'s outer edge: each between the end of one and the start of the next in a run.
+    fn shutters_on(&self, scene: &mut Scene, crest: &Crest, units: &List<Fitted>) {
+        let ring = &crest.ring
+        let along = distances(ring)
+        let seed = scene.built.seed
+        let up = vec3(0.0, 1.0, 0.0)
+        for i in 1..units.len {
+            let (before, after) = (units[i - 1], units[i])
+            let from = before.start + before.width
+            let gap = after.start - from
+            if gap < 0.2 || gap > .gap * 1.6 { continue }
+            let (a, b) = (point_along(ring, &along, from), point_along(ring, &along, after.start))
+            let length = (b - a).length
+            if length < 0.1 { continue }
+            let dir = (b - a) / length
+            let out = outward(a, b)
+            let middle = lift((a + b) * 0.5, crest.y + .height * 0.5)
+            if seeded(middle, 73.0, seed) >= .shutters || (scene.damage)(middle) > 0.2 { continue }
+            if scene.occupied((a + b) * 0.5 - out * 0.1, crest.y + .height * 0.5) { continue }
+            // Shut, or propped open out from its foot, as much as sixty degrees.
+            let angle = if seeded(middle, 74.0, seed) < 0.5 { 0.0 } else { 0.3 + 0.75 * seeded(middle, 75.0, seed) }
+            let (along3, out3) = (vec3(dir.x, 0.0, dir.y), vec3(out.x, 0.0, out.y))
+            let down = out3 * angle.sin() - up * angle.cos()
+            let facing = out3 * angle.cos() + up * angle.sin()
+            let (hang, thick, side) = (.height - 0.08, 0.05, 0.03)
+            let hinge = lift(a, crest.y + .height - 0.04)
+            let mut corners: List<Vec3> = List::with_capacity(8)
+            for z in [thick, 0.0] {
+                corners.push(hinge + along3 * side + down * hang + facing * z)
+                corners.push(hinge + along3 * (length - side) + down * hang + facing * z)
+                corners.push(hinge + along3 * (length - side) + facing * z)
+                corners.push(hinge + along3 * side + facing * z)
+            }
+            scene.built.brush(&.shutter_tag, hinge + along3 * (length * 0.5), &Brush::solid(&corners, along3, facing))
+        }
+    }
+
     /// One merlon from `origin` (its low back corner), `length` along `along` and `depth` out the way `out` is, with its swallowtail and its slit: its halves either side of the slit each with
     /// the top of its half of the V taken off, and under and over the slit the stone between them. Each piece a block of its own (`Built::brush`).
     fn shaped(&self, built: &mut Built, origin: Vec3, along: Vec3, out: Vec3, length: f32, depth: f32) {
@@ -65,7 +106,9 @@ impl Detail for Merlons {
         let ring = &crest.ring
         let along = distances(ring)
         let depth = crest.width
-        for unit in &fit_along(ring, .width, .gap, depth, SHARP) {
+        let units = fit_along(ring, .width, .gap, depth, SHARP)
+        if .shutters > 0.0 { self.shutters_on(scene, crest, &units) }
+        for unit in &units {
             let a = point_along(ring, &along, unit.start)
             let b = point_along(ring, &along, unit.start + unit.width)
             let length = (b - a).length
