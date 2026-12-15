@@ -80,6 +80,7 @@ mod fn castle() -> Plan {
     plan.details.push(gate_door())
     plan.details.push(portcullis())
     plan.details.push(walk_door_ways())
+    plan.details.push(passages())
     plan.details.push(walk_door())
     plan.details.push(buttresses())
     plan.details.push(lean_tos())
@@ -497,6 +498,9 @@ mod fn gate_door() -> structure::Door {
         wear: structure::Wear::wood(),
     }
 }
+
+/// The passages through the gatehouses, from the way in at the back to the one at the front, floored with cobbles.
+mod fn passages() -> structure::Passage = structure::Passage { when: (g) => true };
 
 /// The ways from the walks into the towers (`walk_doors`): a recess a metre deep into the tower, its floor at the walk.
 mod fn walk_door_ways() -> structure::Recess = structure::Recess { tag: string::from("passage"), back_tag: string::from("passage"), when: (g) => g.sill > 0.0, depth: 1.0 };

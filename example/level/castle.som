@@ -344,7 +344,7 @@ fn build_wall(scene: &mut structure::Scene, wall: &Wall, k: usize) {
 
 
 
-// What a tower has that a profile swept doesn't: the sides of its gates, and if it is a gatehouse the passage between them. Its roof is the program's (`structure::Roof`,
+// What a tower has that a profile swept doesn't: the sides of its gates. Its passage, if it is a gatehouse (`structure::Passage`), and its roof are the program's (`structure::Roof`,
 /// `structure::FlatRoof`). `k`th of the scene's structures, swept (`scene.rings`).
 fn build_tower(scene: &mut structure::Scene, tower: &Tower, k: usize) {
     let mut path: List<Vec2> = List::empty()
@@ -365,6 +365,5 @@ fn build_tower(scene: &mut structure::Scene, tower: &Tower, k: usize) {
         // A door onto a walk, from its sill, is the program's to make (`structure::Recess`).
         if cut > 0.0 && nth(&sills, e, 0.0) <= 0.0 { gate_sides(built, rings, &section, &path, e, cut, nth(&rises, e, 0.0)) }
     }
-    passage(built, &tower.outline, &tower.gates)
 }
 

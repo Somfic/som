@@ -116,42 +116,6 @@ mod fn gate_sides(built: &mut structure::Built, rings: &List<List<Vec2>>, sectio
 }
 
 
-/// Where a gate is on `outline`: its place on the side nearest it.
-fn gate_point(outline: &List<Vec2>, gate: &Gate) -> Vec2 {
-    let n = outline.len
-    if n == 0 { return ZERO }
-    let (side, along) = nearest_side(outline, gate.at)
-    let a = nth(outline, side, ZERO)
-    let b = nth(outline, (side + 1) % n, a)
-    a + (b - a).normalized * along
-}
-
-/// The passage through a gatehouse, from its back gate to its front: a wall on each side of the way, a ceiling, and a floor of cobbles.
-mod fn passage(built: &mut structure::Built, outline: &List<Vec2>, gates: &List<Gate>) {
-    if gates.len != 2 { return }
-    let nothing = Gate { at: ZERO, width: 0.0, height: 0.0 }
-    let (first, second) = (nth(gates, 0, nothing), nth(gates, 1, nothing))
-    let (a, b) = (gate_point(outline, &first), gate_point(outline, &second))
-    let length = (b - a).length
-    if length < 0.01 { return }
-    let dir = (b - a) / length
-    let side = vec2(-dir.y, dir.x) * (first.width * 0.5)
-    let height = first.height
-    let up = vec3(0.0, 1.0, 0.0)
-    let side3 = vec3(side.x, 0.0, side.y).normalized
-    let (la, lb, ra, rb) = (a + side, b + side, a - side, b - side)
-    // Each wall, from the floor to the ceiling (or to the spring of the arch) and along the way, looking into it; the ceiling looking down, or the arch's underside.
-    let straight = if first.rise > 0.0 { height - first.rise } else { height }
-    built.quad(&"passage", lift(la, 0.0), lift(lb, 0.0), lift(lb, straight), lift(la, straight), vec2(0.0, 0.0), vec2(length, 0.0), vec2(length, straight), vec2(0.0, straight), -side3)
-    built.quad(&"passage", lift(ra, 0.0), lift(rb, 0.0), lift(rb, straight), lift(ra, straight), vec2(0.0, 0.0), vec2(length, 0.0), vec2(length, straight), vec2(0.0, straight), side3)
-    if first.rise > 0.0 {
-        structure::arch_way(built, a, b, first.width, straight, height, &"outside", &"outside")
-    } else {
-        built.quad(&"passage", lift(la, height), lift(lb, height), lift(rb, height), lift(ra, height), la, lb, rb, ra, -up)
-    }
-    built.quad(&"ground", lift(la, PAVING), lift(lb, PAVING), lift(rb, PAVING), lift(ra, PAVING), la, lb, rb, ra, up)
-}
-
 /// How wide a door onto a walk is at most, and how high it is over the walk, to the top of its round arch.
 @const DOOR_WIDTH: f32 = 1.0
 @const DOOR_HEIGHT: f32 = 2.2
