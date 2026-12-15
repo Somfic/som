@@ -14,7 +14,7 @@
 //! It is Godot's third person shooter demo's player (`player.gd`, `player_input.gd`) as far as it goes, so the two can be compared: the walk is a velocity along the ground that eases to the keys (`MOTION_EASE`), the figure turns to
 //! where it goes (`TURN_EASE`), a jump is 5 metres a second, and the camera is 2.4 metres behind a point 1.6 metres up, tipped 20 degrees down, that the mouse turns (0.001 of a radian a point; up to 89.9 degrees up and 70 down).
 //!
-//! With a `FirstPerson` that is on, the camera is at the figure's eyes instead (`V` goes between the two).
+//! With a `FirstPerson` that is on, the camera is at the figure's eyes instead (`V` goes between the two, or between the eyes and a free camera).
 //!
 //! The yaw and the facing are angles as `Fly`'s are: 0 looks along +x, and the way it turns up is towards +z. Space jumps, Tab gives the mouse back, and the figure is wherever its body is: the entity's `Transform` is set.
 
@@ -181,7 +181,7 @@ impl Behaviour for Player {
         let dt = cx.time.fixed_delta
         let mut strafe: f32 = 0.0
         let mut ahead: f32 = 0.0
-        if !cx.input.typing {
+        if !cx.input.typing && !free_camera(world, me) {
             if cx.input.held(sdl::Key::D) { strafe += 1.0 }
             if cx.input.held(sdl::Key::A) { strafe -= 1.0 }
             if cx.input.held(sdl::Key::W) { ahead += 1.0 }
@@ -275,6 +275,11 @@ impl Behaviour for Player {
 
     /// Each frame: where the mouse turns the camera, a jump asked for, and where the figure is drawn.
     fn update(&mut self, me: ecs::Entity, world: &mut ecs::World, cx: &mut Context) {
+        // While the camera is flown free (`FirstPerson::free`), the keys and the mouse are its, and the figure stands.
+        if free_camera(world, me) {
+            self.aim = false
+            return
+        }
         if cx.input.typed(sdl::Key::Tab) { self.captured = !self.captured }
         cx.input.grabbed = self.captured
         if self.captured {
@@ -306,6 +311,7 @@ impl Behaviour for Player {
     fn late_update(&mut self, me: ecs::Entity, world: &mut ecs::World, cx: &mut Context) {
         // Seen in the first person, the camera is at its eyes (`FirstPerson`), once the figure is posed; unless it has fallen.
         if first_person(world, me) && !self.limp { return }
+        if free_camera(world, me) { return }
         let mut pivot = self.pivot
         // A ragdoll is drawn where the physics had it after this frame's steps, and the body waited on where it had it before them: the camera goes where the figure is drawn, or the figure shakes in the picture by a step or two as the frames take a different number of them.
         if self.limp {

@@ -1,4 +1,4 @@
-// The player in the first person: the camera at the eyes of the figure the player walks, looking where the mouse has it. `V` goes between it and the third person.
+// The player in the first person: the camera at the eyes of the figure the player walks, looking where the mouse has it. `V` goes between it and the third person, or the free camera.
 
 /// How far up and ahead of the head's joint the eyes are, in metres: the joint is where the skull sits on the neck.
 @const EYES_UP: f32 = 0.09
@@ -14,10 +14,14 @@
 @const HEAD_HIDDEN: f32 = 0.001
 
 /// The component of a `Player` seen in the first person, if `on`: the camera at its figure's eyes (as its gait and its ragdoll have the head this frame), turned by the mouse as the
-/// third person's is, and the figure facing where it looks, stepping sideways and back as it does with the right mouse button held. Its head isn't drawn. `V` turns it on and off.
+/// third person's is, and the figure facing where it looks, stepping sideways and back as it does with the right mouse button held. Its head isn't drawn. `V` turns it on and off: off, the
+/// player is seen in the third person, or if `free`, the camera (the `Eye`) is let go of and flown about as `Fly` flies one (W, A, S, D, the mouse, Space and Shift up and down, Ctrl
+/// faster), from where the eyes were, and the figure stands where it is, the keys not its own.
 /// A script after `Physical`, so that the head is where it is drawn.
 pub struct FirstPerson {
     pub on: bool,
+    /// Whether off is the free camera, and not the third person.
+    pub free: bool,
     /// Where the eyes are from the figure's place, eased (`EYES_SETTLE`); none until the first frame.
     eyes: Vec3?,
     /// The size the head had, while it is drawn shrunk.
@@ -25,7 +29,7 @@ pub struct FirstPerson {
 }
 
 impl FirstPerson {
-    pub fn new(on: bool) -> FirstPerson = FirstPerson { on, eyes: none, head_size: none };
+    pub fn new(on: bool) -> FirstPerson = FirstPerson { on, free: false, eyes: none, head_size: none };
 }
 
 impl ecs::Inspect for FirstPerson {
@@ -34,6 +38,7 @@ impl ecs::Inspect for FirstPerson {
     fn inspect(&mut self, v: &mut any ecs::Visitor) {
         let plain = ecs::Look::plain()
         v.boolean("first person", &mut self.on, &plain)
+        v.boolean("free camera when off", &mut self.free, &plain)
     }
 }
 
@@ -43,11 +48,31 @@ pub fn first_person(world: &ecs::World, me: ecs::Entity) -> bool {
     if f { f.on } else { false }
 }
 
+/// Whether the player `me` has let the camera go, to be flown free (`FirstPerson::free`, and off).
+pub fn free_camera(world: &ecs::World, me: ecs::Entity) -> bool {
+    let f = world.get<FirstPerson>(me)
+    if f { f.free && !f.on } else { false }
+}
+
 impl Behaviour for FirstPerson {
     fn update(&mut self, me: ecs::Entity, world: &mut ecs::World, cx: &mut Context) {
         if cx.input.typed(sdl::Key::V) {
             self.on = !self.on
             self.eyes = none
+            // Let go of, the camera flies from where it is, with the mouse; taken back, it is the player's again, at the eyes.
+            if self.free {
+                let seen = world.first<Eye>() else return
+                let camera = world.get_mut<Eye>(seen) else return
+                camera.fly.heading = heading(camera.fly.camera)
+                camera.fly.flying = !self.on
+            }
+        }
+        if self.free && !self.on {
+            let seen = world.first<Eye>() else return
+            let camera = world.get_mut<Eye>(seen) else return
+            let keyboard = !cx.input.typing
+            camera.fly.step(&mut cx.input, cx.time.delta, keyboard)
+            cx.input.grabbed = camera.fly.flying
         }
     }
 

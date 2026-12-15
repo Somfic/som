@@ -13,7 +13,7 @@ use structure
 // `SOM_SHAFTS=250` and `SOM_BREAKUP=100` set them to start with: a low sun has long shadows. `SOM_SHOT=level.png` saves the picture after `SOM_FRAMES` frames (60 if it isn't said) and quits, with the debug screen hidden unless `SOM_UI=1`.
 // The man is a ragdoll: it falls onto the level (the level's triangles are solid in a Jolt world) and its joints are pulled to NASA's neutral body posture. The left mouse picks up a bone of it
 // and carries it about; G puts gravity on and off (in zero g it drifts to the posture), and the Physics entity in the Scene panel has the same, with how strong the joints' tension is.
-// It starts before the castle's gate, the player facing it and seen through his eyes (`V` puts the camera behind him, `SOM_THIRD_PERSON=1` starts there), with the debug screen hidden (F1); `SOM_VIEW=lanes` looks at the ramps and stairs as it used to start.
+// It starts before the castle's gate, the player facing it and seen through his eyes (`V` lets the camera go to fly free, W, A, S, D, the mouse, Space and Shift, and takes it back; `SOM_THIRD_PERSON=1` starts behind him, `V` going between that and his eyes), with the debug screen hidden (F1); `SOM_VIEW=lanes` looks at the ramps and stairs as it used to start.
 // `SOM_SELECT=Man` picks that entity in the Scene panel (F1) at the start. `SOM_VIEW=side` looks along the lanes, from the end, at the ramps and stairs in profile; `SOM_VIEW=tunnel` from inside the ceiling's tunnel;
 // `SOM_VIEW=close` at the ramps and stairs from the floor in front of them, where their materials show; `SOM_VIEW=high` over the floor, from sixty
 // metres up. `SOM_VIEW=castle` at the castle behind the start, its walls of stone looked into (parallax occlusion mapping); `SOM_VIEW=wall` along its front wall,
@@ -342,8 +342,11 @@ fn main() {
                 world.add(player, Torch::new())
             }
             world.add(player, Physical::new())
+            // `V` lets the camera go, to fly about the level free, and takes it back to his eyes; `SOM_THIRD_PERSON=1` starts behind him instead, `V` going between the two.
             let third: string? = io::get_env("SOM_THIRD_PERSON")
-            world.add(player, FirstPerson::new(third != "1"))
+            let mut eyes = FirstPerson::new(third != "1")
+            eyes.free = third != "1"
+            world.add(player, eyes)
             walks = true
         }
     }
