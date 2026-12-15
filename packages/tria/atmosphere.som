@@ -14,8 +14,8 @@ use som::io
 
 /// The sky and the air, as set, and the sky and fog made from them.
 pub struct Atmosphere {
-    /// The sky (`scene::GRADIENT` or `scene::ATMOSPHERE`) and, for an atmosphere, the hour of the day, 0 to 24: the scene's own sun is the sun at noon.
-    pub kind: i32,
+    /// The sky (`scene::SkyKind`) and, for an atmosphere, the hour of the day, 0 to 24: the scene's own sun is the sun at noon.
+    pub kind: scene::SkyKind,
     pub hour: f32,
     /// How much light the air takes from one end of the scene to the other, never less than `scene::HAZE_LEAST` (`scene::Fog::haze`).
     pub haze: f32,
@@ -25,20 +25,20 @@ pub struct Atmosphere {
     pub breakup: f32,
     maker: scene::SkyMaker,
     /// What the sky and the fog were last made for, to know when they have to be again.
-    sky_for: (i32, f32, Vec3),
+    sky_for: (scene::SkyKind, f32, Vec3),
     fog_for: (f32, f32, Vec3, Vec3),
 }
 
 impl Atmosphere {
     /// An atmosphere at noon, with a light haze that gives the sun faint shafts.
     pub fn new(gpu: &mut wgpu::Gpu) -> Atmosphere = Atmosphere {
-        kind: scene::ATMOSPHERE,
+        kind: scene::SkyKind::Atmosphere,
         hour: 12.0,
         haze: 0.15,
         shafts: 2.5,
         breakup: 0.5,
         maker: scene::SkyMaker::new(gpu),
-        sky_for: (-1, -1.0, vec3(0.0, 0.0, 0.0)),
+        sky_for: (scene::SkyKind::Gradient, -1.0, vec3(0.0, 0.0, 0.0)),
         fog_for: (-1.0, -1.0, vec3(0.0, 0.0, 0.0), vec3(0.0, 0.0, 0.0)),
     };
 
@@ -49,7 +49,7 @@ impl Atmosphere {
         let sky: string? = io::get_env("SOM_SKY")
         if sky {
             let n: i32? = i32::parse(sky)
-            if n { self.kind = n }
+            if n { self.kind = scene::SkyKind::at(n) }
         }
         let hour: string? = io::get_env("SOM_HOUR")
         if hour {
@@ -82,7 +82,7 @@ impl Atmosphere {
         let mut changed = false
         let sky_now = (self.kind, self.hour, towards_sun)
         if sky_now != self.sky_for {
-            let sun = if self.kind == scene::ATMOSPHERE { scene::Sky::sun_at(towards_sun, self.hour) } else { towards_sun }
+            let sun = if self.kind == scene::SkyKind::Atmosphere { scene::Sky::sun_at(towards_sun, self.hour) } else { towards_sun }
             self.maker.make(gpu, self.kind, sun)
             self.sky_for = sky_now
             changed = true

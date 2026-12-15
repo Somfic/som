@@ -1109,9 +1109,9 @@ pub fn atmosphere_card(ctx: CuiCtx, dev: &mut Dev, air: &mut Atmosphere) {
         let mut skies: [cstr; 2] = zeroed()
         skies[0] = "gradient".c_str
         skies[1] = "atmosphere".c_str
-        let mut sky_at = air.kind
-        if cui_prop_enum_ex(ctx, "Sky", &skies[0] as *, 2, &mut sky_at, &plain) { air.kind = sky_at }
-        if air.kind == scene::ATMOSPHERE {
+        let mut sky_at = air.kind as i32
+        if cui_prop_enum_ex(ctx, "Sky", &skies[0] as *, 2, &mut sky_at, &plain) { air.kind = scene::SkyKind::at(sky_at) }
+        if air.kind == scene::SkyKind::Atmosphere {
             let mut hour = air.hour
             let mut time: CuiPropOpts = zeroed()
             time.min = 0.0

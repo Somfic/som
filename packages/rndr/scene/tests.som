@@ -101,15 +101,15 @@ fn the_sun_rises_where_the_scene_puts_it_at_noon() {
 
 @test
 fn the_harmonics_of_the_atmosphere_follow_the_sun() {
-    let by_day = Harmonics::of(ATMOSPHERE, sun_over(1.0))
-    let by_night = Harmonics::of(ATMOSPHERE, sun_over(-0.6))
+    let by_day = Harmonics::of(SkyKind::Atmosphere, sun_over(1.0))
+    let by_night = Harmonics::of(SkyKind::Atmosphere, sun_over(-0.6))
     let day = by_day.irradiance(vec3(0.0, 1.0, 0.0))
     let night = by_night.irradiance(vec3(0.0, 1.0, 0.0))
     assert(day.z > night.z * 10.0, "day {day.z}, night {night.z}")
 }
 
 /// What a surface facing `n` gets from the sky, divided by pi, by adding up the sky over a fine grid of directions.
-fn irradiance_by_summing(kind: i32, sun: Vec3, n: Vec3) -> Vec3 {
+fn irradiance_by_summing(kind: SkyKind, sun: Vec3, n: Vec3) -> Vec3 {
     let steps = 64
     let mut total = vec3(0.0, 0.0, 0.0)
     for face in 0..6 {
@@ -122,7 +122,7 @@ fn irradiance_by_summing(kind: i32, sun: Vec3, n: Vec3) -> Vec3 {
                 let weight = 4.0 / (steps * steps) as f32 / (spread * spread.sqrt())
                 let d = Sky::face_direction(face, uv).normalized
                 let facing = d.dot(n).max(0.0)
-                total = total + light_of(kind, d, sun) * (weight * facing / f32::PI)
+                total = total + light_of(kind as i32, d, sun) * (weight * facing / f32::PI)
             }
         }
     }
@@ -133,13 +133,13 @@ fn irradiance_by_summing(kind: i32, sun: Vec3, n: Vec3) -> Vec3 {
 fn the_harmonics_give_the_irradiance_summing_the_sky_does() {
     let sun = sun_over(0.9)
     let ways = [vec3(0.0, 1.0, 0.0), vec3(0.0, -1.0, 0.0), vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, -1.0), vec3(0.577, 0.577, 0.577)]
-    for kind in 0..2 {
+    for kind in [SkyKind::Gradient, SkyKind::Atmosphere] {
         let harmonics = Harmonics::of(kind, sun)
         for i in 0..ways.len {
             let n = ways[i].normalized
             let got = harmonics.irradiance(n)
             let want = irradiance_by_summing(kind, sun, n)
-            assert((got.x - want.x).abs() < 0.06 * want.x + 0.01 && (got.z - want.z).abs() < 0.06 * want.z + 0.01, "kind {kind}, facing {n.x} {n.y} {n.z}: {got.x} {got.y} {got.z}, summed {want.x} {want.y} {want.z}")
+            assert((got.x - want.x).abs() < 0.06 * want.x + 0.01 && (got.z - want.z).abs() < 0.06 * want.z + 0.01, "kind {kind as i32}, facing {n.x} {n.y} {n.z}: {got.x} {got.y} {got.z}, summed {want.x} {want.y} {want.z}")
         }
     }
 }

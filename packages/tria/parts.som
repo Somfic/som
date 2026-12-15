@@ -93,9 +93,9 @@ impl ecs::Inspect for Atmosphere {
         let mut skies: List<string> = List::empty()
         skies.push(string::from("gradient"))
         skies.push(string::from("atmosphere"))
-        let mut picked = if self.kind == scene::ATMOSPHERE { 1 } else { 0 }
+        let mut picked = self.kind as usize
         v.choice("sky", &skies, &mut picked, &sky)
-        self.kind = if picked == 1 { scene::ATMOSPHERE } else { scene::GRADIENT }
+        self.kind = scene::SkyKind::at(picked as i32)
         v.float("hour", &mut self.hour, &hour)
         v.float("haze", &mut self.haze, &haze)
         v.float("shafts", &mut self.shafts, &shafts)
