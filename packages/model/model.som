@@ -42,6 +42,8 @@ pub struct Mesh {
     /// What the program tells the fragment shader of each corner, for a material's look to read (`rndr::gbuffer::Passed::context`): four numbers from -128 to 128, kept to a
     /// 256th. Empty for none: every corner's is nought.
     pub contexts: List<Vec4> = default(),
+    /// Four more numbers the program tells of each corner, as `contexts` (`rndr::gbuffer::Passed::context_more`). Empty for none.
+    pub contexts_more: List<Vec4> = default(),
     pub indices: List<u32>,
     /// Empty for a mesh the skeleton doesn't move: it stays where it is put.
     pub joints: List<[u32; 4]> = default(),

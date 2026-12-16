@@ -562,6 +562,9 @@ struct Flat {
     va: f32,
     dv: f32,
     facing: Vec3,
+    /// Whether the outline turns sharply at the start of its side and at its end (`EDGE_TURN`): where the face has an edge to tell of.
+    sharp_start: bool,
+    sharp_end: bool,
 }
 
 /// What a place of a face is told (`Shade::context`), `s` along its side and `y` up: of the nearest of `marks` above it (the holes in the face, and what runs down as from one, `Scene::drips`)
@@ -591,8 +594,10 @@ fn flat_piece(built: &mut Built, tag: &string, f: &Flat, sa: f32, sb: f32, ya: f
     let at = (s: f32, y: f32) => lift(f.start + f.dir * s + f.shift, y)
     let uv = (s: f32, y: f32) => vec2(f.u + s, f.va + (y - f.ya) * f.dv)
     let told = (s: f32, y: f32) => told_at(marks, f.y1, s, y)
+    // How far a place is from the face's edges: from the start of its side and from its end, where the outline turns there, and above its bottom.
+    let edges = (s: f32, y: f32) => vec4(if f.sharp_start { (s - f.s0).min(FAR) } else { FAR }, if f.sharp_end { (f.s1 - s).min(FAR) } else { FAR }, (y - f.y0).min(FAR), FAR)
     let paint = paints.get(painted) else {
-        built.quad_told(tag, at(sa, ya), at(sb, ya), at(sb, yb), at(sa, yb), uv(sa, ya), uv(sb, ya), uv(sb, yb), uv(sa, yb), f.facing, [told(sa, ya), told(sb, ya), told(sb, yb), told(sa, yb)])
+        built.quad_edged(tag, at(sa, ya), at(sb, ya), at(sb, yb), at(sa, yb), uv(sa, ya), uv(sb, ya), uv(sb, yb), uv(sa, yb), f.facing, [told(sa, ya), told(sb, ya), told(sb, yb), told(sa, yb)], [edges(sa, ya), edges(sb, ya), edges(sb, yb), edges(sa, yb)])
         return
     }
     let shade = (s: f32, y: f32) => (paint.shade)(&Shade::told(at(s, y), f.facing.normalized, told_at(marks, paint.y1, s, y)))
@@ -713,7 +718,7 @@ fn sweep(built: &mut Built, cuts: &List<Cut>, drips: &List<Cut>, paints: &List<P
                 let mut marks: List<Cut> = List::empty()
                 for c in drips { if c.structure == k && c.side == e && (c.x - p.x).abs() < 0.0003 { marks.push(c) } }
                 let dir = (b - a).normalized
-                let flat = Flat { start: path[e], dir, shift: out * p.x, s0: (a - path[e]).dot(dir), s1: (b - path[e]).dot(dir), y0: p.y.min(q.y), y1: p.y.max(q.y), u: u0, ya: p.y, va: v0, dv: (v1 - v0) / (q.y - p.y), facing }
+                let flat = Flat { start: path[e], dir, shift: out * p.x, s0: (a - path[e]).dot(dir), s1: (b - path[e]).dot(dir), y0: p.y.min(q.y), y1: p.y.max(q.y), u: u0, ya: p.y, va: v0, dv: (v1 - v0) / (q.y - p.y), facing, sharp_start: turn_at(path, e) > EDGE_TURN, sharp_end: turn_at(path, f) > EDGE_TURN }
                 // Which of the paints is on it, if any: the first.
                 let mut painted = paints.len
                 for i in 0..paints.len {
@@ -760,4 +765,17 @@ mod fn boxes_meet(scene: &Scene, i: usize, j: usize) -> bool {
     let a = scene.boxes.get(i) else return true
     let b = scene.boxes.get(j) else return true
     a.x <= b.z && b.x <= a.z && a.y <= b.w && b.y <= a.w
+}
+
+/// How far an outline turns at a point for the faces either side to have an edge there to tell of (`Built::quad_edged`): 0.6 radians, 34 degrees. A square or an eight-sided tower's
+/// corners are edges; a round tower's twelve or twenty sides, which turn 0.52 and 0.31, are not, nor a curve's.
+pub @const EDGE_TURN: f32 = 0.6;
+
+/// How far the closed outline `path` turns at its point `i`, in radians: 0 going straight on.
+mod fn turn_at(path: &List<Vec2>, i: usize) -> f32 {
+    let n = path.len
+    if n < 3 || i >= n { return 0.0 }
+    let (u, v) = (path[i] - path[(i + n - 1) % n], path[(i + 1) % n] - path[i])
+    if u.length < 0.000001 || v.length < 0.000001 { return 0.0 }
+    (u.x * v.y - u.y * v.x).abs().atan2(u.dot(v))
 }

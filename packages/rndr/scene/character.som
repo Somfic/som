@@ -398,7 +398,7 @@ fn worn_corners(skin: &Skin, positions: List<Vec3>, normals: List<Vec3>, indices
     for j in joints { held.push(packed_joints(j)) }
     let mut shares: List<u32> = List::with_capacity(weights.len)
     for w in weights { shares.push(packed_weights(w)) }
-    let piece = Piece { material: 0, positions, normals, uvs: List::empty(), uvs1: List::empty(), colors: List::empty(), contexts: List::empty(), indices }
+    let piece = Piece { material: 0, positions, normals, uvs: List::empty(), uvs1: List::empty(), colors: List::empty(), contexts: List::empty(), contexts_more: List::empty(), indices }
     skinned_corners(&piece, skin, &held, &shares)
 }
 

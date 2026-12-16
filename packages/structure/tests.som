@@ -1776,3 +1776,26 @@ fn a_passage_goes_through_a_solid_from_a_way_in_to_the_one_facing_it_once() {
     assert(walls == 2 * 2, "a wall each side of the way, once")
     assert(wound_in(&scene, 1), "wound as they face")
 }
+
+@test
+fn the_corners_of_a_face_are_told_how_far_its_edges_are_where_the_outline_turns_sharply() {
+    let edges_of = (outline: List<Vec2>) => {
+        let mut scene = Scene::new(two_materials())
+        scene.structures.push(Structure::new(string::from("tower"), outline, tower_profile()))
+        let details: List<any Detail> = List::empty()
+        scene.build(&details)
+        let part = scene.built.parts.get(0) else return (false, false)
+        let (mut at_an_edge, mut told) = (false, false)
+        for i in 0..part.positions.len {
+            let e = nth(&part.contexts_more, i, Shade::nothing())
+            if e.x < 0.001 || e.y < 0.001 { at_an_edge = true }
+            if e.x < FAR || e.y < FAR { told = true }
+            assert((e.z - part.positions[i].y).abs() < 0.001, "above the bottom, which is the ground")
+        }
+        (at_an_edge, told)
+    }
+    let (square_edge, square_told) = edges_of(square(3.0))
+    assert(square_edge && square_told, "a square tower's faces have edges at its corners")
+    let (round_edge, round_told) = edges_of(polygon(vec2(0.0, 0.0), 3.0, 20, 0.0))
+    assert(!round_edge && !round_told, "a round one's have none")
+}
