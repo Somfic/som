@@ -421,7 +421,7 @@ pub struct Skin {
     /// Which of the rasteriser's looks it is drawn with (`model::Material::look`): 0 for the G-buffer's own.
     pub look: u32,
     /// What the material tells its look (`model::Material::look_numbers`).
-    pub look_numbers: [Vec4; 2],
+    pub look_numbers: [Vec4; 4],
     /// What fills the seams between the pieces of a tiled look (`model::Material::seam`), and 1 if it has a picture of it, 0 if its seams are only darker.
     pub seam: gpu::Texture,
     pub seamed: f32,
@@ -516,7 +516,7 @@ impl Skin {
             aniso_textured: 0.0,
             kind_mapped: 0.0,
             look: 0,
-            look_numbers: [vec4(0.0, 0.0, 0.0, 0.0), vec4(0.0, 0.0, 0.0, 0.0)],
+            look_numbers: [vec4(0.0, 0.0, 0.0, 0.0), vec4(0.0, 0.0, 0.0, 0.0), vec4(0.0, 0.0, 0.0, 0.0), vec4(0.0, 0.0, 0.0, 0.0)],
             seam: white,
             seamed: 0.0,
             height: white,

@@ -378,6 +378,9 @@ pub struct Draw {
     /// What the material tells its look, if it has one (`model::Material::look_numbers`): the first four numbers and the last four.
     pub told: Vec4,
     pub told_more: Vec4,
+    /// And the last eight (the rim's, for a look that has one).
+    pub told_third: Vec4,
+    pub told_fourth: Vec4,
     /// What fills the seams of a tiled look, if `seamed` is 1 (`scene::Skin::seam`).
     pub seam: gpu::Texture,
     pub seamed: f32,
@@ -789,6 +792,8 @@ impl Draw {
             variation: skin.variation,
             told: skin.look_numbers[0],
             told_more: skin.look_numbers[1],
+            told_third: skin.look_numbers[2],
+            told_fourth: skin.look_numbers[3],
             seam: skin.seam,
             seamed: skin.seamed,
             places: skin.places,
