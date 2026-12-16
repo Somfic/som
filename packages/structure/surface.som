@@ -32,6 +32,8 @@ pub struct Material {
     pub when: fn(&Surface) -> bool,
     /// Which of the renderer's looks it is drawn with (`model::Material::look`): 0 for none, or the number a look was given, which reads what the faces' corners tell (`Shade::told`).
     pub look: u32,
+    /// What it tells its look (`model::Material::look_numbers`): how its stones are laid, for one (`Bond::numbers`).
+    pub look_numbers: [Vec4; 2] = [vec4(0.0, 0.0, 0.0, 0.0), vec4(0.0, 0.0, 0.0, 0.0)],
 }
 
 /// The materials of a structure, each with the predicate over a face's `Surface` that says it is made of it: a face is of the first whose predicate says yes (or of the first, if
@@ -51,6 +53,11 @@ impl Palette {
     /// The material called `name` drawn with the renderer's look `look` (`Material::look`).
     pub fn give_look(&mut self, name: &string, look: u32) {
         for m in &mut .materials { if m.name == name { m.look = look } }
+    }
+
+    /// The material called `name` tells its look `numbers` (`Material::look_numbers`).
+    pub fn tell_look(&mut self, name: &string, numbers: [Vec4; 2]) {
+        for m in &mut .materials { if m.name == name { m.look_numbers = numbers } }
     }
 
     /// Which material `surface` is of: its place in `materials`.
@@ -216,7 +223,7 @@ impl Built {
 }
 
 /// The material of `pictures`, which are at `first` to `first + 3` among the model's.
-fn material_of(first: usize, name: string, pictures: &Pictures, look: u32) -> model::Material {
+fn material_of(first: usize, name: string, pictures: &Pictures, look: u32, look_numbers: [Vec4; 2]) -> model::Material {
     let mut pbr = model::gltf::Material::new()
     pbr.name = name
     pbr.base_color_texture = model::gltf::TextureRef { index: first, tex_coord: 0, transform: none }
@@ -226,7 +233,7 @@ fn material_of(first: usize, name: string, pictures: &Pictures, look: u32) -> mo
     pbr.normal_texture = model::gltf::NormalTexture { index: first + 1, tex_coord: 0, scale: 1.0, transform: none }
     pbr.occlusion_texture = model::gltf::OcclusionTexture { index: first + 2, tex_coord: 0, strength: 1.0, transform: none }
     pbr.height = model::gltf::Height { texture: model::gltf::TextureRef { index: first + 3, tex_coord: 0, transform: none }, depth: pictures.depth, variation: pictures.variation }
-    model::Material { pbr, look }
+    model::Material { pbr, look, look_numbers }
 }
 
 /// `part` as a mesh of `material`, its pictures' coordinates from metres to the material's.
@@ -255,7 +262,7 @@ pub fn add(into: &mut model::Model, built: &Built) -> ! {
             into.pictures.push(model::Picture { name: Share::share(path), image: read })
         }
         let index = into.materials.len
-        into.materials.push(material_of(first, Share::share(&material.name), pictures, material.look))
+        into.materials.push(material_of(first, Share::share(&material.name), pictures, material.look, material.look_numbers))
         into.meshes.push(mesh_of(Share::share(&material.name), part, index, pictures.metres))
     }
 }
