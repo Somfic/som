@@ -20,7 +20,7 @@ impl Rubble {
     }
 }
 
-impl Tiling for Rubble {
+impl Pattern for Rubble {
     fn piece(&self, place: Place) -> Piece {
         let at = place.at
         let cell_size = vec2(self.size * self.long, self.size)

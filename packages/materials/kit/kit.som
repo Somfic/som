@@ -2,7 +2,7 @@
 
 use rndr::gbuffer
 use structure
-use materials::procedural_textures
+use materials::patterns
 use materials::painting
 use som::noise
 use som::gpu

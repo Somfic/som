@@ -1,7 +1,7 @@
 // Numbers: what a material tells its look of how its surface is laid.
 
-/// Sixteen numbers a material tells its look (`model::Material::look_numbers`): fifteen for how its surface is laid, each tiling and rim taking as many as it has (`Tiling::count`) from
-/// where it is told to start (`Tiling::tell`, `told`), so that one laid in another (`Rimmed`) has its own after the other's, and the last, how many metres its pictures cover (`metres`).
+/// Sixteen numbers a material tells its look (`model::Material::look_numbers`): fifteen for how its surface is laid, each pattern and rim taking as many as it has (`Pattern::count`) from
+/// where it is told to start (`Pattern::tell`, `told`), so that one laid in another (`Rimmed`) has its own after the other's, and the last, how many metres its pictures cover (`metres`).
 @Copy
 pub struct Numbers {
     pub first: Vec4,
@@ -45,5 +45,5 @@ impl Numbers {
 
 fn put(v: Vec4, k: u32, value: f32) -> Vec4 = if k == 0 { vec4(value, v.y, v.z, v.w) } else if k == 1 { vec4(v.x, value, v.z, v.w) } else if k == 2 { vec4(v.x, v.y, value, v.w) } else { vec4(v.x, v.y, v.z, value) };
 
-/// What a material tells its look of `tiling`, its pictures covering `metres` metres: the tiling's numbers from the first.
-pub fn laid<T: Tiling>(tiling: &T, metres: f32) -> Numbers = tiling.tell(Numbers::zero(), 0).with_metres(metres);
+/// What a material tells its look of `pattern`, its pictures covering `metres` metres: the pattern's numbers from the first.
+pub fn laid<T: Pattern>(pattern: &T, metres: f32) -> Numbers = pattern.tell(Numbers::zero(), 0).with_metres(metres);

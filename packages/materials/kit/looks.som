@@ -7,9 +7,9 @@ pub fn weathered<W: Weather>(p: gbuffer::Passed, d: &gbuffer::Draw) -> gbuffer::
     gbuffer::surface(p, d).tinted(tint)
 }
 
-/// A material laid in pieces as `T` lays it (`gbuffer::tiled`, with the edges the structure tells), weathered as `W` says.
+/// A material laid in pieces as `T` lays it (`kit::tiled`, with the edges the structure tells), weathered as `W` says.
 @fragment
-pub fn laid_weathered<T: procedural_textures::Tiling, W: Weather>(p: gbuffer::Passed, d: &gbuffer::Draw) -> gbuffer::Surface {
+pub fn laid_weathered<T: patterns::Pattern, W: Weather>(p: gbuffer::Passed, d: &gbuffer::Draw) -> gbuffer::Surface {
     let tint = W::shade(&structure::Shade::told(p.position, p.normal.normalized, p.context)).xyz
     let edges = edges(p.context_more)
     tiled<T>(p, d, edges).tinted(tint)
@@ -17,4 +17,4 @@ pub fn laid_weathered<T: procedural_textures::Tiling, W: Weather>(p: gbuffer::Pa
 
 /// How far a place is from the edges of its face, by what the corners of a structure's faces told of them (`more`, `gbuffer::Passed::context_more`, as `structure::Built::quad_edged`
 /// tells them): from the start and the end of its side where the outline turns sharply there, above its bottom and below its top, `structure::FAR` where there is no edge.
-pub fn edges(more: Vec4) -> procedural_textures::Edges = procedural_textures::Edges { start: more.x, end: more.y, bottom: more.z, top: more.w };
+pub fn edges(more: Vec4) -> patterns::Edges = patterns::Edges { start: more.x, end: more.y, bottom: more.z, top: more.w };

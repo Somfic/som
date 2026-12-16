@@ -1,14 +1,14 @@
 // A material of the library, and a scene's kit of them.
 
 /// What something is made of: its name, its pictures (`pictures`: what they are called and how big; painted as the program starts by `painter`, or read from their files), the look
-/// it is drawn with (`look`: none for the renderer's own), what it tells that look of how it is laid (`laid`, `procedural_textures::laid`), and the picture of what fills its seams
+/// it is drawn with (`look`: none for the renderer's own), what it tells that look of how it is laid (`laid`, `patterns::laid`), and the picture of what fills its seams
 /// (`seam`, painted by `seam_painter` or read from that file; none for seams that are only darker).
 pub struct Material {
     pub name: string,
     pub pictures: structure::Pictures,
     pub painter: painting::Painter? = none,
     pub look: Shader? = none,
-    pub laid: procedural_textures::Numbers = procedural_textures::Numbers::zero(),
+    pub laid: patterns::Numbers = patterns::Numbers::zero(),
     pub seam: string = string::from(""),
     pub seam_painter: painting::Painter? = none,
 }

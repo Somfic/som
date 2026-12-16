@@ -18,7 +18,7 @@ impl Planks {
     fn rows(&self) -> Ashlar = Ashlar { course: self.width, vary: self.vary, length: self.length, spread: self.spread, joint: self.gap };
 }
 
-impl Tiling for Planks {
+impl Pattern for Planks {
     fn piece(&self, place: Place) -> Piece {
         let at = place.at
         // Upright, its boards run up the surface: the place turned so that they run along it, which is the grain either way.

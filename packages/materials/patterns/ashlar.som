@@ -20,7 +20,7 @@ impl Ashlar {
     fn joint_at(&self, j: f32, k: f32) -> f32 = (j + hash(vec2(k, 0.0), 2.0) + (hash(vec2(j, k), 3.0) - 0.5) * self.spread.clamp(0.0, 0.95)) * self.length;
 }
 
-impl Tiling for Ashlar {
+impl Pattern for Ashlar {
     fn piece(&self, place: Place) -> Piece {
         let at = place.at
         // The course: the one whose lines the place is between, of the one it would be in were they all alike and those either side.

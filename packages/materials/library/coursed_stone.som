@@ -2,17 +2,17 @@
 
 /// Coursed stone, laid as `laid` lays it (courses of stones and quoins up the sharp corners: `ashlar_with_quoins`), each stone filled with a stone's face (`stone_face`), in joints of
 /// mortar (`mortar`), weathered as `W` says.
-pub fn coursed_stone<W: kit::Weather>(laid: procedural_textures::Rimmed<procedural_textures::Ashlar, procedural_textures::Quoins>) -> kit::Material = kit::Material {
-    look: kit::Shader { make: () => gbuffer::Look::of(kit::laid_weathered<procedural_textures::Rimmed<procedural_textures::Ashlar, procedural_textures::Quoins>, W>) },
-    laid: procedural_textures::laid(&laid, 1.0),
+pub fn coursed_stone<W: kit::Weather>(laid: patterns::Rimmed<patterns::Ashlar, patterns::Quoins>) -> kit::Material = kit::Material {
+    look: kit::Shader { make: () => gbuffer::Look::of(kit::laid_weathered<patterns::Rimmed<patterns::Ashlar, patterns::Quoins>, W>) },
+    laid: patterns::laid(&laid, 1.0),
     ..kit::Material::painted(string::from("coursed_stone"), stone_face()).seamed(mortar_painter())
 };
 
 /// Courses of about 42 centimetres, each its own height, of stones about 85 long, each its own length, in joints of two and a half; quoins up the sharp corners, a course to every half
 /// metre, 75 and 40 centimetres into each face in turn, in fine joints.
-pub fn ashlar_with_quoins() -> procedural_textures::Rimmed<procedural_textures::Ashlar, procedural_textures::Quoins> = procedural_textures::Rimmed {
-    inner: procedural_textures::Ashlar { course: 0.42, vary: 0.3, length: 0.85, spread: 0.55, joint: 0.025 },
-    rim: procedural_textures::Quoins { course: 0.5, long: 0.75, short: 0.4, joint: 0.012 },
+pub fn ashlar_with_quoins() -> patterns::Rimmed<patterns::Ashlar, patterns::Quoins> = patterns::Rimmed {
+    inner: patterns::Ashlar { course: 0.42, vary: 0.3, length: 0.85, spread: 0.55, joint: 0.025 },
+    rim: patterns::Quoins { course: 0.5, long: 0.75, short: 0.4, joint: 0.012 },
 };
 
 /// A wall of coursed stone painted whole, joints and all, `shade` light and `warm` yellow, 3.2 metres across: courses 40 centimetres high, each half a stone along from the one below,

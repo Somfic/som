@@ -374,7 +374,7 @@ pub struct Draw {
     pub depth: f32,
     /// How much each stone the height picture's green tells apart differs in shade from the next (`scene::Skin::variation`).
     pub variation: f32,
-    /// What the material tells its look, if it has one (`model::Material::look_numbers`), four at a time: how it is laid, for a tiled look (`procedural_textures::Numbers`).
+    /// What the material tells its look, if it has one (`model::Material::look_numbers`), four at a time: how it is laid, for a tiled look (`patterns::Numbers`).
     pub told: Vec4,
     pub told_more: Vec4,
     pub told_third: Vec4,
