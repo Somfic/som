@@ -1799,3 +1799,21 @@ fn the_corners_of_a_face_are_told_how_far_its_edges_are_where_the_outline_turns_
     let (round_edge, round_told) = edges_of(polygon(vec2(0.0, 0.0), 3.0, 20, 0.0))
     assert(!round_edge && !round_told, "a round one's have none")
 }
+
+@test
+fn pictures_the_program_drew_are_put_in_the_model_with_no_files_read() {
+    let grey = (n: f32) => image::Image::of(4, 4, &[vec4(n, n, n, 1.0); 16])
+    let mut palette = Palette::new()
+    let pictures = Pictures { drawn: Drawn { colour: grey(0.5), normal: grey(0.5), surface: grey(1.0), height: grey(1.0) }, ..Pictures::files("nowhere/drawn", 1.0, 0.0, 0.0) }
+    palette.materials.push(Material { name: string::from("drawn"), pictures, when: (s) => true, look: 0, seam: string::from("nowhere/seam"), seam_drawn: grey(0.2) })
+    let mut scene = Scene::new(palette)
+    scene.structures.push(Structure::new(string::from("tower"), square(3.0), tower_profile()))
+    let details: List<any Detail> = List::empty()
+    scene.build(&details)
+    let mut into = model::Model { meshes: List::empty(), materials: List::empty(), pictures: List::empty(), lamps: List::empty(), skeleton: none, clips: List::empty() }
+    add(&mut into, &scene.built) else e => assert(false, "nothing read, so nothing fails: {e}")
+    assert(into.pictures.len == 5, "its four and its seam's")
+    let first = into.pictures.get(0) else return
+    let image = &first.image else return
+    assert(image.width == 4, "as it was drawn")
+}
