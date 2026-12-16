@@ -420,6 +420,9 @@ pub struct Skin {
     pub look: u32,
     /// What the material tells its look (`model::Material::look_numbers`).
     pub look_numbers: [Vec4; 2],
+    /// What fills the seams between the pieces of a tiled look (`model::Material::seam`), and 1 if it has a picture of it, 0 if its seams are only darker.
+    pub seam: gpu::Texture,
+    pub seamed: f32,
     /// How high the surface is at each point, in its red: white the triangle's surface, black `depth` metres in from it. What
     /// parallax occlusion mapping finds the bricks and mortar of a wall in, at a slant, without triangles for them. A `depth` of 0 has none.
     pub height: gpu::Texture,
@@ -511,6 +514,8 @@ impl Skin {
             kind_mapped: 0.0,
             look: 0,
             look_numbers: [vec4(0.0, 0.0, 0.0, 0.0), vec4(0.0, 0.0, 0.0, 0.0)],
+            seam: white,
+            seamed: 0.0,
             height: white,
             depth: 0.0,
             variation: 0.0,
@@ -1214,6 +1219,14 @@ mod fn looks_of(gpu: &mut wgpu::Gpu, read: &model::Model) -> List<Look> {
         skin.kind_mapped = if made.kind_map { 1.0 } else { 0.0 }
         skin.look = made.look
         skin.look_numbers = made.look_numbers
+        let seam_of = made.seam
+        if seam_of {
+            let got = kept_picture(gpu, read, &mut kept, seam_of.index, wgpu::PICTURE_COLOUR)
+            if got {
+                skin.seam = got.texture
+                skin.seamed = 1.0
+            }
+        }
         let stretched = material.anisotropy
         if stretched {
             params.anisotropy = stretched.strength
