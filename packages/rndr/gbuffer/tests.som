@@ -118,3 +118,15 @@ fn a_rasteriser_numbers_the_looks_it_is_given_from_one() {
     assert(rasteriser.add_look(Look::of(half_and_smooth)) == 1, "the first")
     assert(rasteriser.add_look(Look::of(surface)) == 2, "the second")
 }
+
+/// A look of a wall of stones in courses, and one of upright boards: the same helper for each kind of tiling.
+@fragment
+fn stonework(p: Passed, d: &Draw) -> Surface = tiled<procedural_textures::Ashlar>(p, d);
+@fragment
+fn boarding(p: Passed, d: &Draw) -> Surface = tiled<procedural_textures::Planks>(p, d);
+
+@test
+fn a_tiled_look_is_a_fragment_shader_for_each_kind_of_tiling() {
+    let mut rasteriser = Rasteriser::new()
+    assert(rasteriser.add_look(Look::of(stonework)) == 1 && rasteriser.add_look(Look::of(boarding)) == 2, "both made, each its own")
+}

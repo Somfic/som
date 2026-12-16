@@ -4,6 +4,7 @@ Package {
         local("../anim"),
         local("../image"),
         local("../model"),
+        local("../procedural_textures"),
         local("../wgpu")
     ]
 }
