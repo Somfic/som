@@ -1,0 +1,7 @@
+// Dressed stone: stone cut to shape, for courses, copings, corbels, frames and gates
+
+/// Dressed stone: stone cut to shape, for courses, copings, corbels, frames and gates, from the pictures in `folder` (`ashlar`), weathered as `W` says.
+pub fn dressed_stone<W: Weather>(folder: string) -> Material = Material {
+    look: Shader { make: () => gbuffer::Look::of(weathered<W>) },
+    ..Material::pictured(string::from("dressed_stone"), structure::Pictures::files("{folder}/ashlar", 1.6, 0.006, 0.0))
+};

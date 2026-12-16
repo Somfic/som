@@ -1,0 +1,7 @@
+// Mortar: lime mortar, the beds under corner stones and what is between stones
+
+/// Mortar: lime mortar, the beds under corner stones and what is between stones, from the pictures in `folder` (`mortar`), weathered as `W` says.
+pub fn mortar<W: Weather>(folder: string) -> Material = Material {
+    look: Shader { make: () => gbuffer::Look::of(weathered<W>) },
+    ..Material::pictured(string::from("mortar"), structure::Pictures::files("{folder}/mortar", 1.0, 0.01, 0.0))
+};

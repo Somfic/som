@@ -1,0 +1,7 @@
+Package {
+    name: "materials"
+    uses: [
+        local("../rndr"),
+        local("../structure")
+    ]
+}

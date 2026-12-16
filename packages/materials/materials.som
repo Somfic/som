@@ -1,0 +1,20 @@
+//! Materials: a library of what things are made of, for any scene to build with. A material is its pictures, the look it is drawn with and what it tells that look (how it is laid, what
+//! fills its seams), one file each: `coursed_stone`, `rubble`, `dressed_stone`, `plinth`, `limestone`, `mortar`, `timber`, `iron`, `cloth`, `slate`, `cobbles`.
+//!
+//! - **What a scene says** is which faces are of which material (`Kit::add`, a predicate over a face, as a `structure::Palette` picks), where the pictures are (`folder`), how a
+//!   material is laid where it can be (`coursed_stone`'s courses and quoins, `rubble`'s stones), and how its stone weathers (`Weather`: `Aged`, `Clean`, or the scene's own).
+//! - **The tilings** are `procedural_textures`: which piece of a surface laid in pieces each place is on, and how far from its edges, arithmetic alone, for the CPU and the GPU alike.
+//! - **The looks** are generic fragment shaders (`weathered`, `laid_weathered`, both drawing with `tiled`), one made for each material that has one (`Kit::palette`, which gives them to the renderer).
+//!
+//! ```
+//! let mut kit = materials::Kit::new()
+//! kit.add(materials::timber(folder), (s) => s.tag == "timber")
+//! kit.add(materials::coursed_stone<materials::Aged>(folder, materials::ashlar_with_quoins()), (s) => true)
+//! let palette = kit.palette(&mut rasteriser)
+//! ```
+
+use rndr::gbuffer
+use structure
+use materials::procedural_textures
+use som::noise
+use som::gpu

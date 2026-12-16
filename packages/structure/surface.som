@@ -57,9 +57,9 @@ impl Palette {
         for m in &mut .materials { if m.name == name { m.look = look } }
     }
 
-    /// The material called `name` tells its look `numbers` (`Material::look_numbers`): how it is laid, say (`procedural_textures::laid`).
-    pub fn tell_look(&mut self, name: &string, numbers: procedural_textures::Numbers) {
-        for m in &mut .materials { if m.name == name { m.look_numbers = numbers.all() } }
+    /// The material called `name` tells its look `numbers` (`Material::look_numbers`): how it is laid, say (`materials::procedural_textures::Numbers`).
+    pub fn tell_look(&mut self, name: &string, numbers: [Vec4; 4]) {
+        for m in &mut .materials { if m.name == name { m.look_numbers = numbers } }
     }
 
     /// The seams of the material called `name`, as a look lays it in pieces, filled with the picture `file` (the mortar between its stones, say).

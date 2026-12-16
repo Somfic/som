@@ -116,32 +116,31 @@ mod fn is_dressed(s: &structure::Surface) -> bool {
 /// Whether a face is of the pale limestone: the tops of the walls and towers, where the parapets are and the walk and the roofs.
 mod fn is_limestone(s: &structure::Surface) -> bool = s.tag == "parapet" || s.tag == "walk" || s.tag == "roof";
 
-/// What the castle is made of, from the pictures in `folder`: timber and iron for the gate, cloth for the flags and slate for the roofs, lime mortar for the beds under the corner stones and what is between stones, dressed stone for what is cut to shape, cobbles for the ground, rubble for the faces on the inside of the walls and what blocked-up loops were filled with, a
-/// dark plinth for the batters at their feet, pale limestone for the parapets, walks and roofs, and the coursed grey stone of the walls for the rest. The first whose predicate
-/// says yes is a face's. The stone of it all, but the ground, is drawn with the look `weathering` (`weathered_stone`), weathered as
-/// it is drawn; the walls' coursed stone with `stonework` (`weathered_ashlar`), its stones laid as it is drawn (`walls`), each filled with a stone's face, in joints of mortar, with quoins up its sharp corners (`corners`); the rubble of the walls' insides with `rubblework` (`weathered_rubble`, `inside`), stones of no set shape.
-mod fn castle_palette(folder: string, weathering: u32, stonework: u32, rubblework: u32) -> structure::Palette {
-    let mut palette = structure::Palette::new()
-    palette.add(string::from("castle_timber"), structure::Pictures::files("{folder}/timber", 1.0, 0.008, 0.0), (s) => s.tag == "timber")
-    palette.add(string::from("castle_iron"), structure::Pictures::files("{folder}/iron", 0.5, 0.004, 0.0), (s) => s.tag == "iron")
-    palette.add(string::from("castle_cloth"), structure::Pictures::files("{folder}/cloth", 0.5, 0.002, 0.0), (s) => s.tag == "cloth")
-    palette.add(string::from("castle_slate"), structure::Pictures::files("{folder}/slate", 1.0, 0.02, 0.5), (s) => s.tag == "slate")
-    palette.add(string::from("castle_mortar"), structure::Pictures::files("{folder}/mortar", 1.0, 0.01, 0.0), (s) => s.tag == "mortar")
-    palette.add(string::from("castle_dressed"), structure::Pictures::files("{folder}/ashlar", 1.6, 0.006, 0.0), is_dressed)
-    palette.add(string::from("castle_ground"), structure::Pictures::files("{folder}/cobbles", 2.4, 0.05, 0.35), (s) => s.tag == "ground")
-    palette.add(string::from("castle_rubble"), structure::Pictures::files("{folder}/stone_face", 1.0, 0.04, 0.0), (s) => s.tag == "inside" || s.tag == "infill")
-    palette.add(string::from("castle_plinth"), structure::Pictures::files("{folder}/plinth", 3.2, 0.06, 0.5), (s) => s.tag == "foot" || s.tag == "slot")
-    palette.add(string::from("castle_limestone"), structure::Pictures::files("{folder}/limestone", 3.2, 0.06, 0.3), is_limestone)
-    palette.add(string::from("castle_stone"), structure::Pictures::files("{folder}/stone_face", 1.0, 0.04, 0.0), (s) => true)
-    for stone in ["castle_mortar", "castle_dressed", "castle_rubble", "castle_plinth", "castle_limestone", "castle_stone"] { palette.give_look(&string::from(stone), weathering) }
-    palette.give_look(&string::from("castle_stone"), stonework)
-    palette.give_seam(&string::from("castle_stone"), "{folder}/mortar_colour.png")
-    palette.give_look(&string::from("castle_rubble"), rubblework)
-    palette.give_seam(&string::from("castle_rubble"), "{folder}/mortar_colour.png")
-    palette.tell_look(&string::from("castle_rubble"), procedural_textures::laid(&inside(), 1.0))
-    // How its stones are laid, and how many metres its face's pictures cover (the eighth number, the look's).
-    palette.tell_look(&string::from("castle_stone"), procedural_textures::laid(&procedural_textures::Rimmed { inner: walls(), rim: corners() }, 1.0))
-    palette
+/// What the castle is made of, from the library (`materials`), its pictures in `folder`: timber and iron for the gate, cloth for the flags and slate for the roofs, lime mortar for the
+/// beds under the corner stones and what is between stones, dressed stone for what is cut to shape, cobbles for the ground, rubble for the faces on the inside of the walls and what
+/// blocked-up loops were filled with, a dark plinth for the batters at their feet, pale limestone for the parapets, walks and roofs, and coursed stone with quoins for the rest. The
+/// first that says yes is a face's. Its stone is weathered as the castle weathers (`Castle`), as it is drawn.
+mod fn castle_materials(folder: string) -> materials::Kit {
+    let mut kit = materials::Kit::new()
+    kit.add(materials::timber(folder), (s) => s.tag == "timber")
+    kit.add(materials::iron(folder), (s) => s.tag == "iron")
+    kit.add(materials::cloth(folder), (s) => s.tag == "cloth")
+    kit.add(materials::slate(folder), (s) => s.tag == "slate")
+    kit.add(materials::mortar<Castle>(folder), (s) => s.tag == "mortar")
+    kit.add(materials::dressed_stone<Castle>(folder), is_dressed)
+    kit.add(materials::cobbles(folder), (s) => s.tag == "ground")
+    kit.add(materials::rubble<Castle>(folder, materials::wall_rubble()), (s) => s.tag == "inside" || s.tag == "infill")
+    kit.add(materials::plinth<Castle>(folder), (s) => s.tag == "foot" || s.tag == "slot")
+    kit.add(materials::limestone<Castle>(folder), is_limestone)
+    kit.add(materials::coursed_stone<Castle>(folder, materials::ashlar_with_quoins()), (s) => true)
+    kit
+}
+
+/// How the castle's stone weathers (`weathered`).
+struct Castle {}
+
+impl materials::Weather for Castle {
+    fn shade(s: &structure::Shade) -> Vec4 = weathered(s);
 }
 
 /// Chimneys on the keep's flat roof, two of them half way out from its middle, 3 metres over it so that they stand clear of its parapet.
@@ -298,39 +297,9 @@ mod fn putlog_holes() -> structure::Opening {
 /// hole.
 mod fn cracks() -> structure::Crack = structure::Crack { tag: string::from("outside"), when: (s) => s.tag == "outside" || s.tag == "parapet" || s.tag == "inside", spacing: 1.5, length: 6.0, width: 0.05 };
 
-/// How a place on the castle's faces is weathered, as a colour the stone's is multiplied by: blotches of damp and soot, dirt splashed up from the ground, rain streaks running down
-/// under every arrow loop and putlog hole and the top of the face, and a green of damp near the ground, and soot where it was breached (`damage`), and the walks worn along their middles.
-mod fn weathered(s: &structure::Shade) -> Vec4 {
-    let p = s.at
-    // Blotches of damp and soot, large and small.
-    let blotch = noise::value(p * 0.45) * 0.55 + noise::value(p * 1.6) * 0.3 + noise::value(p * 4.5) * 0.15
-    let mut dark = (blotch - 0.5) * 0.7
-    // Dirt splashed up from the ground, fading with height.
-    dark += 0.5 * (-s.height / 2.6).exp()
-    // Rain running down under a hole: a streak a little wider than the hole, broken up, fading as it runs.
-    if s.drip < 12.0 {
-        let width = (1.0 - s.across.abs() / 0.7).max(0.0)
-        let width = width * width
-        let broken = 0.3 + 1.4 * noise::value(vec3(p.x * 9.0 + p.z * 9.0, p.y * 0.25, 3.0))
-        dark += 1.3 * width * (1.0 - s.drip / 12.0) * broken
-    }
-    // Under the top of a face (the string course, the coping): streaks of runoff down from it.
-    let runs = noise::value(vec3(p.x * 3.0 + p.z * 3.0, p.y * 0.2, 7.0))
-    dark += 0.6 * (-s.below_top / 1.8).exp() * runs
-    // A walk, or a flight of stairs, worn along its middle by the feet that went along it, in patches: what is told how far from the middle of a top it is.
-    if s.from_middle.abs() < 100.0 {
-        let middle = s.from_middle / 0.55
-        dark += 0.28 * (-middle * middle).exp() * (0.6 + 0.8 * noise::value(vec3(p.x * 1.3, 0.0, p.z * 1.3)))
-    }
-    // Soot where it was burnt, as it is damaged.
-    dark += 0.6 * damage(p)
-    // Damp and moss near the ground, and a little where the wall is wet from above.
-    // Patchy: only where the noise is high, and thinning with height.
-    let patch = ((noise::value(p * 1.4 + vec3(5.0, 0.0, 9.0)) - 0.45) * 3.0).clamp(0.0, 1.0)
-    let damp = (-s.height / 1.4).exp() * patch
-    let light = (1.0 - dark).clamp(0.3, 1.0)
-    vec4(light * (1.0 - 0.22 * damp), light, light * (1.0 - 0.42 * damp), 1.0)
-}
+/// How a place on the castle's stone is weathered, as a colour the stone's is multiplied by: as old stone is (`materials::aged`: damp, soot, dirt splashed up, rain streaks under its
+/// holes and tops, walks worn along their middles), and burnt where it was breached (`damage`).
+mod fn weathered(s: &structure::Shade) -> Vec4 = materials::sooted(materials::aged(s), damage(s.at));
 
 /// Where the castle was breached in a siege long ago: the south of the curve at the back of the outer ward (round where the wall is at three quarters of a turn round the curve's middle, a
 /// little past it), most damaged high up and fading over twelve metres, in patches, and nothing elsewhere.
@@ -349,38 +318,7 @@ mod fn rubble() -> structure::Rubble {
     structure::Rubble { tag: string::from("fallen"), when: (s) => s.tag == "outside" && s.outer, spacing: 1.5, count: 8, size: vec2(0.3, 0.7), spread: 3.0 }
 }
 
-/// The castle's stone, weathered as it is drawn: the G-buffer's surface, its colour multiplied by `weathered` for the place, told what is round it by the corners of its face (a hole
-/// above, the top of the face, the middle of a walk). The look the castle's palette draws its stone with.
-@fragment
-mod fn weathered_stone(p: gbuffer::Passed, d: &gbuffer::Draw) -> gbuffer::Surface {
-    let told = structure::Shade::told(p.position, p.normal.normalized, p.context)
-    gbuffer::surface(p, d).tinted(weathered(&told).xyz)
-}
-
-/// How the walls' stones are laid: in courses of about 42 centimetres, each its own height, of stones about 85 long, each its own length, in joints of two and a half.
-mod fn walls() -> procedural_textures::Ashlar = procedural_textures::Ashlar { course: 0.42, vary: 0.3, length: 0.85, spread: 0.55, joint: 0.025 };
-
-/// The quoins up the walls' sharp corners: a course to every half metre, 75 and 40 centimetres into each face in turn, in fine joints.
-mod fn corners() -> procedural_textures::Quoins = procedural_textures::Quoins { course: 0.5, long: 0.75, short: 0.4, joint: 0.012 };
-
-/// How the rubble of the walls' insides is laid: stones of no set shape about 30 centimetres apart, half as long again as they are high, in joints of three.
-mod fn inside() -> procedural_textures::Rubble = procedural_textures::Rubble { size: 0.3, long: 1.5, irregular: 0.9, joint: 0.03 };
-
-/// The rubble of the walls' insides, laid as it is drawn (`inside`) and weathered as the rest.
-@fragment
-mod fn weathered_rubble(p: gbuffer::Passed, d: &gbuffer::Draw) -> gbuffer::Surface {
-    let told = structure::Shade::told(p.position, p.normal.normalized, p.context)
-    gbuffer::tiled<procedural_textures::Rubble>(p, d, structure::Shade::edges(p.context_more)).tinted(weathered(&told).xyz)
-}
-
-/// The walls' coursed stone, laid as it is drawn (`gbuffer::tiled`, as `walls` lays it with quoins up its sharp corners as `corners` lays them, each stone filled with a stone's face) and weathered as `weathered_stone` weathers the rest.
-@fragment
-mod fn weathered_ashlar(p: gbuffer::Passed, d: &gbuffer::Draw) -> gbuffer::Surface {
-    let told = structure::Shade::told(p.position, p.normal.normalized, p.context)
-    gbuffer::tiled<procedural_textures::Rimmed<procedural_textures::Ashlar, procedural_textures::Quoins>>(p, d, structure::Shade::edges(p.context_more)).tinted(weathered(&told).xyz)
-}
-
-/// The weathering of the walls' and towers' faces, outside, inside and parapets, painted on the CPU: for a renderer that has no looks (the path tracer), where `weathered_stone` is not drawn, in cells 40 centimetres across.
+/// The weathering of the walls' and towers' faces, outside, inside and parapets, painted on the CPU: for a renderer that has no looks (the path tracer), where the looks are not drawn, in cells 40 centimetres across.
 mod fn weathering() -> structure::Weathering {
     structure::Weathering { when: (f) => f.tag == "outside" || f.tag == "inside" || f.tag == "parapet" || f.tag == "foot", resolution: 0.4, shade: weathered }
 }

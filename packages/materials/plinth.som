@@ -1,0 +1,7 @@
+// Plinth: dark heavy stone at the feet of walls
+
+/// Plinth: dark heavy stone at the feet of walls, from the pictures in `folder` (`plinth`), weathered as `W` says.
+pub fn plinth<W: Weather>(folder: string) -> Material = Material {
+    look: Shader { make: () => gbuffer::Look::of(weathered<W>) },
+    ..Material::pictured(string::from("plinth"), structure::Pictures::files("{folder}/plinth", 3.2, 0.06, 0.5))
+};

@@ -1,0 +1,4 @@
+// Cloth: flags and awnings
+
+/// Cloth: flags and awnings, from the pictures in `folder` (`cloth`).
+pub fn cloth(folder: string) -> Material = Material::pictured(string::from("cloth"), structure::Pictures::files("{folder}/cloth", 0.5, 0.002, 0.0));
