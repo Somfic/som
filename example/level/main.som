@@ -104,7 +104,6 @@ fn main() {
         return
     }
     // The castle behind the start, built from its plan and put in with the rest of the level, solid as it is.
-    let textures = path.replace(&"level.gltf", &"textures")
     // `SOM_SEED=3` builds it of other stones, its holes and blocks laid otherwise.
     let mut plan = castle()
     let seed: string? = io::get_env("SOM_SEED")
@@ -113,7 +112,7 @@ fn main() {
         plan.seed = n as f32
     }
     // What it is made of, from the library of materials, each drawn with its look (its stone weathered and laid in pieces as it is drawn).
-    let palette = castle_materials(textures).palette(&mut game.cx.frame.gbuffer.rasteriser)
+    let palette = castle_materials().palette(&mut game.cx.frame.gbuffer.rasteriser)
     structure::add(&mut read, &plan.build(palette)) else e => println("couldn't build the castle: {e}")
     let mut sim = Simulation::new()
     let (points, corners) = read.solid()
