@@ -1,0 +1,37 @@
+// Quoins: stones up an edge, long and short in turn, one to a course.
+
+/// Stones up an edge (a corner of a tower, the side of a doorway), one to each course `course` metres high, `long` metres in from the edge and then `short`, in turn, with joints `joint`
+/// wide between them and where they meet the rest of the wall. A stone is told along its length from the edge (`Piece::at.x`) and up it second.
+@Copy
+pub struct Quoins {
+    pub course: f32,
+    pub long: f32,
+    pub short: f32,
+    pub joint: f32 = 0.012,
+}
+
+impl Quoins {
+    /// Which course the place `along` the edge is in, from the bottom.
+    fn course_of(&self, along: f32) -> f32 = (along / self.course.max(0.01)).floor();
+}
+
+impl Rim for Quoins {
+    fn reach(&self, along: f32) -> f32 {
+        let k = self.course_of(along)
+        if k - (k / 2.0).floor() * 2.0 < 0.5 { self.long } else { self.short }
+    }
+
+    fn piece(&self, along: f32, from: f32) -> Piece {
+        let k = self.course_of(along)
+        let reach = self.reach(along)
+        let (bottom, top) = (k * self.course, (k + 1.0) * self.course)
+        // No joint at the edge itself: the stone is the corner.
+        Piece { id: vec2(k, 0.0), at: vec2(from, along - bottom), size: vec2(reach, self.course), edge: (reach - from).min(along - bottom).min(top - along) }
+    }
+
+    fn seam(&self) -> f32 = self.joint;
+
+    fn numbers(&self) -> [Vec4; 2] = [vec4(self.course, self.long, self.short, self.joint), vec4(0.0, 0.0, 0.0, 0.0)];
+
+    fn from_numbers(first: Vec4, more: Vec4) -> Quoins = Quoins { course: first.x, long: first.y, short: first.z, joint: first.w };
+}

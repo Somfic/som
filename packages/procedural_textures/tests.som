@@ -112,3 +112,22 @@ fn nth_run(runs: &List<i32>, i: usize) -> i32 {
     let got = runs.get(i) else return 0
     *got
 }
+
+@test
+fn quoins_go_up_an_edge_long_and_short_in_turn_and_the_wall_stops_where_they_do() {
+    let corner = Quoins { course: 0.4, long: 0.7, short: 0.35 }
+    let wall = Ashlar { course: 0.4, length: 0.8 }
+    // Long in the first course, short in the next.
+    assert(corner.reach(0.2) == 0.7 && corner.reach(0.6) == 0.35 && corner.reach(1.0) == 0.7, "long and short in turn")
+    let (quoin, in_rim) = rimmed(&wall, &corner, vec2(5.0, 0.2), 0.2, 0.3)
+    assert(in_rim && quoin.size.x == 0.7 && (quoin.at.x - 0.3).abs() < 0.0001, "a long one, told from the edge")
+    assert((quoin.edge - 0.2).abs() < 0.0001, "half way up its course, its top and bottom joints the nearest: {quoin.edge}")
+    let (near_end, _) = rimmed(&wall, &corner, vec2(5.0, 0.2), 0.2, 0.65)
+    assert((near_end.edge - 0.05).abs() < 0.0001, "and near its end, the joint where the wall begins")
+    let (past, in_it) = rimmed(&wall, &corner, vec2(5.0, 0.6), 0.6, 0.4)
+    assert(!in_it && past.edge <= 0.05 + 0.0001, "past a short one, the wall's stone, its edge where the quoin ends")
+    let (beside, _) = rimmed(&wall, &corner, vec2(5.0, 0.2), 0.2, 0.69)
+    assert(beside.id.y >= 100000.0, "a quoin is told from the wall's stones")
+    let again = Quoins::from_numbers(corner.numbers()[0], corner.numbers()[1])
+    assert(again.long == corner.long && again.short == corner.short && again.course == corner.course, "the same quoins from their numbers")
+}

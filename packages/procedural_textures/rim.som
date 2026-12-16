@@ -1,0 +1,25 @@
+// Rims: bands of pieces of their own along an edge of a surface, the rest of it tiled.
+
+/// What lies along an edge of a surface in pieces of its own, as quoins up a corner do (`Quoins`): how far from the edge it reaches at each place along it (`reach`), which piece of it a place
+/// is on (`piece`: `along` the edge and `from` it, within its reach), how wide its seams are, and the numbers it is (seven, as a `Tiling`'s; the eighth is the look's). The rest of the
+/// surface is a tiling's (`rimmed`). What each kind of rim is, is a file of its own.
+pub trait Rim {
+    pub fn reach(&self, along: f32) -> f32;
+    pub fn piece(&self, along: f32, from: f32) -> Piece;
+    pub fn seam(&self) -> f32;
+    pub fn numbers(&self) -> [Vec4; 2];
+    pub fn from_numbers(first: Vec4, more: Vec4) -> Self;
+}
+
+/// The piece a place is on, of a surface laid by `inner` (at `at`, as a tiling is asked) with `rim` along an edge `from` metres away and `along` it: the rim's where the place is within its
+/// reach, and the tiling's past it, cut off where the rim ends (its edge no further from the place than the rim is). Whether it is the rim's. A rim's pieces are told from the tiling's
+/// (`Piece::id`), so that each is its own.
+pub fn rimmed<I: Tiling, R: Rim>(inner: &I, rim: &R, at: Vec2, along: f32, from: f32) -> (Piece, bool) {
+    let reach = rim.reach(along)
+    if from < reach {
+        let piece = rim.piece(along, from)
+        return (Piece { id: piece.id + vec2(0.0, 100000.0), at: piece.at, size: piece.size, edge: piece.edge }, true)
+    }
+    let piece = inner.piece(at)
+    (Piece { id: piece.id, at: piece.at, size: piece.size, edge: piece.edge.min(from - reach) }, false)
+}
