@@ -236,12 +236,14 @@ fn material_of(first: usize, name: string, pictures: &Pictures, look: u32, look_
     model::Material { pbr, look, look_numbers }
 }
 
-/// `part` as a mesh of `material`, its pictures' coordinates from metres to the material's.
+/// `part` as a mesh of `material`, its pictures' coordinates from metres to the material's, and in metres as its second.
 fn mesh_of(name: string, part: &Part, material: usize, metres: f32) -> model::Mesh {
     let mut mesh = model::Mesh { name, material, positions: List::empty(), normals: List::empty(), uvs: List::empty(), indices: List::empty() }
     for p in &part.positions { mesh.positions.push(p) }
     for n in &part.normals { mesh.normals.push(n) }
     for u in &part.uvs { mesh.uvs.push(u / metres) }
+    // The second coordinates are the same in metres: where on its surface a corner is, for a look that works out what covers it there (`rndr::gbuffer::tiled`).
+    for u in &part.uvs { mesh.uvs1.push(u) }
     for c in &part.colours { mesh.colours.push(c) }
     for c in &part.contexts { mesh.contexts.push(c) }
     for i in &part.indices { mesh.indices.push(i) }
