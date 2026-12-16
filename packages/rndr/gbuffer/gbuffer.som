@@ -794,7 +794,7 @@ impl Look {
 }
 
 /// The surface of a material covered in pieces as `T` lays them (`procedural_textures::Tiling`, from the material's numbers, `Draw::told`): its pictures read in each piece from a place of
-/// their own (the piece's, so that no two are alike), and the seams between pieces darkened. Where a place is on the surface, in metres, is how far along it its second coordinates say
+/// their own (the piece's, so that no two are alike), each piece its own shade, and the seams between pieces darkened. Where a place is on the surface, in metres, is how far along it its second coordinates say
 /// (`model::Mesh::uvs1`, as a structure gives them) and how high it is; how many metres a picture covers is the material's eighth number (`Draw::told_more.w`). What a look draws for a
 /// tiled material, as it is or changed:
 ///
@@ -812,11 +812,13 @@ pub fn tiled<T: procedural_textures::Tiling>(p: Passed, draw: &Draw) -> Surface 
     let mut q = p
     q.uv = vec2(local.x, 1.0 - local.y)
     let made = surface(q, draw)
-    // The seams, darkened across their width, from the middle out.
+    // Each piece a little lighter or darker and warmer or cooler than the next, and the seams darkened across their width, from the middle out.
+    let light = 0.88 + 0.24 * piece.random(3.0)
+    let warm = (piece.random(4.0) - 0.5) * 0.1
     let seam = tiling.seam().max(0.0001)
     let into = (piece.edge / (seam * 0.5)).clamp(0.0, 1.0)
-    let shade = 0.35 + 0.65 * into * into * (3.0 - 2.0 * into)
-    made.tinted(vec3(shade, shade, shade))
+    let shade = (0.35 + 0.65 * into * into * (3.0 - 2.0 * into)) * light
+    made.tinted(vec3(shade * (1.0 + warm), shade, shade * (1.0 - warm)))
 }
 
 /// What draws a `scene::Model` into a G-buffer: the vertex and fragment shaders, made once, and
