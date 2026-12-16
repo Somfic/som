@@ -1,6 +1,7 @@
 //! The library's materials, a file each: what each is drawn with, how it is laid, and how its pictures are painted.
 
 use materials::kit
+use materials::looks
 use materials::painting
 use materials::patterns
 use rndr::gbuffer

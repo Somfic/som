@@ -1,8 +1,8 @@
 // Rubble: walls of stones of no set shape.
 
 /// Rubble, laid as `laid` lays it (`wall_rubble`), each stone filled with a stone's face (`stone_face`), in joints of mortar (`mortar`), weathered as `W` says.
-pub fn rubble<W: kit::Weather>(laid: patterns::Rubble) -> kit::Material = kit::Material {
-    look: kit::Shader { make: () => gbuffer::Look::of(kit::laid_weathered<patterns::Rubble, W>) },
+pub fn rubble<W: looks::Weather>(laid: patterns::Rubble) -> kit::Material = kit::Material {
+    look: kit::Shader { make: () => gbuffer::Look::of(looks::laid_weathered<patterns::Rubble, W>) },
     laid: patterns::laid(&laid, 1.0),
     ..kit::Material::painted(string::from("rubble"), stone_face()).seamed(mortar_painter())
 };

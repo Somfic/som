@@ -10,7 +10,7 @@ fn quoined(p: gbuffer::Passed, d: &gbuffer::Draw) -> gbuffer::Surface {
 }
 
 @test
-fn a_tiled_look_is_a_fragment_shader_for_each_kind_of_tiling() {
+fn a_tiled_look_is_a_fragment_shader_for_each_kind_of_pattern() {
     let mut rasteriser = gbuffer::Rasteriser::new()
     assert(rasteriser.add_look(gbuffer::Look::of(stonework)) == 1 && rasteriser.add_look(gbuffer::Look::of(boarding)) == 2 && rasteriser.add_look(gbuffer::Look::of(quoined)) == 3, "each made, each its own")
 }
