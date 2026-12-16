@@ -1,4 +1,4 @@
-// `som test packages/procedural_textures` runs these.
+// `som test packages/patterns` runs these.
 
 fn wall() -> Ashlar = Ashlar { course: 0.4, vary: 0.3, length: 0.8, spread: 0.5, joint: 0.012 }
 

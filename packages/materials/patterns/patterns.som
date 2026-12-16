@@ -1,0 +1,16 @@
+//! Patterns: how a surface is laid in pieces, worked out from where a place on it is: which piece it is on, where in it, and how far from its edge and the joint there. Not what a
+//! piece looks like, which is painted (`painting`); a look puts the two together (`kit::tiled`). Arithmetic alone, so the same function runs on the CPU, where it can be tested and
+//! a program can lay real blocks to it, and in a fragment shader, where a look draws it per pixel.
+//!
+//! - A `Pattern` says which piece covers a place: the stones of a wall in their courses (`Ashlar`), the boards of a floor, the sheets pasted over a window. It gives the `Piece` there:
+//!   which one it is, where in it the place is, in its own way across and along (a board's grain), how big it is, and how far the place is from its edge, where the joint or the seam is.
+//! - A pattern is a few numbers (`Pattern::count`, `tell`, `told`: `Numbers`), so that a material can say which of its kind it is (`laid`, `model::Material::look_numbers`), and one look draws every
+//!   material of the kind, each its own size.
+//!
+//! ```
+//! let wall = patterns::Ashlar { course: 0.4, vary: 0.25, length: 0.8, spread: 0.5, joint: 0.012 }
+//! let piece = wall.piece(patterns::Place::at(vec2(3.2, 1.7)))              // along the wall and up it, in metres
+//! if piece.edge < wall.joint { /* in the mortar */ }
+//! ```
+//!
+//! Places are in metres: `x` along the surface and `y` up it.

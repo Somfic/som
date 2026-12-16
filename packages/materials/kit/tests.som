@@ -1,12 +1,12 @@
-/// A look of a wall of stones in courses, one of upright boards, and one of stones with quoins up their corners: the same helper for each kind of tiling.
+/// A look of a wall of stones in courses, one of upright boards, and one of stones with quoins up their corners: the same helper for each kind of pattern.
 @fragment
-fn stonework(p: gbuffer::Passed, d: &gbuffer::Draw) -> gbuffer::Surface = tiled<procedural_textures::Ashlar>(p, d, procedural_textures::Edges::far());
+fn stonework(p: gbuffer::Passed, d: &gbuffer::Draw) -> gbuffer::Surface = tiled<patterns::Ashlar>(p, d, patterns::Edges::far());
 @fragment
-fn boarding(p: gbuffer::Passed, d: &gbuffer::Draw) -> gbuffer::Surface = tiled<procedural_textures::Planks>(p, d, procedural_textures::Edges::far());
+fn boarding(p: gbuffer::Passed, d: &gbuffer::Draw) -> gbuffer::Surface = tiled<patterns::Planks>(p, d, patterns::Edges::far());
 @fragment
 fn quoined(p: gbuffer::Passed, d: &gbuffer::Draw) -> gbuffer::Surface {
     let edges = edges(p.context_more)
-    tiled<procedural_textures::Rimmed<procedural_textures::Ashlar, procedural_textures::Quoins>>(p, d, edges)
+    tiled<patterns::Rimmed<patterns::Ashlar, patterns::Quoins>>(p, d, edges)
 }
 
 @test

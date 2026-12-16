@@ -5,7 +5,7 @@
 //! - `kit`: what a material is (`Material`), a scene's kit of them (`Kit`: which faces are of which, made into a `structure::Palette` with their looks given to the renderer), how stone
 //!   weathers (`Weather`: `Aged`, `Clean`, or the scene's own), and the looks, generic fragment shaders (`weathered`, `laid_weathered`, drawing with `tiled`).
 //! - `painting`: a material's pictures painted as the program starts, from what each pixel is (`Painter`, `Texel`), with noise that tiles.
-//! - `procedural_textures`: which piece of a surface laid in pieces each place is on, and how far from its edges, arithmetic alone, for the CPU and the GPU alike.
+//! - `patterns`: which piece of a surface laid in pieces each place is on, and how far from its edges, arithmetic alone, for the CPU and the GPU alike.
 //!
 //! ```
 //! let mut kit = materials::kit::Kit::new()
@@ -17,4 +17,4 @@
 pub use materials::kit
 pub use materials::library
 pub use materials::painting
-pub use materials::procedural_textures
+pub use materials::patterns

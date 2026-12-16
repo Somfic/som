@@ -1,6 +1,6 @@
-// Tilings: what piece covers a place of a surface.
+// Patterns: what piece covers a place of a surface.
 
-/// The piece a place of a surface is on (`Tiling::piece`): which one it is (`id`: the same for every place on it, and no other's, as two whole numbers), where in it the place is from its
+/// The piece a place of a surface is on (`Pattern::piece`): which one it is (`id`: the same for every place on it, and no other's, as two whole numbers), where in it the place is from its
 /// corner (`at`, in metres, along the piece and up it, its own way), how big it is (`size`), how far the place is from its nearest edge (`edge`, in metres: 0 on the edge, where a joint is), and
 /// how wide the seam round it is (`seam`: a place nearer than half of it to the edge is in it).
 @Copy
@@ -17,10 +17,10 @@ impl Piece {
     pub fn random(&self, salt: f32) -> f32 = hash(self.id, salt);
 }
 
-/// What covers a surface in pieces: which piece covers each place of it (`piece`: where the place is, in metres along the surface and up it, and how far from its edges, for a tiling that minds them),
+/// What covers a surface in pieces: which piece covers each place of it (`piece`: where the place is, in metres along the surface and up it, and how far from its edges, for a pattern that minds them),
 /// and the numbers it is, for a material to say which of its kind it is: how many
-/// (`count`), told from the number `from` on (`tell`, and `told` the other way; `Numbers`). What each kind of tiling is, is a file of its own.
-pub trait Tiling {
+/// (`count`), told from the number `from` on (`tell`, and `told` the other way; `Numbers`). What each kind of pattern is, is a file of its own.
+pub trait Pattern {
     pub fn piece(&self, place: Place) -> Piece;
     pub fn count() -> u32;
     pub fn tell(&self, into: Numbers, from: u32) -> Numbers;

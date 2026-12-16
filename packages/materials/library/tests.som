@@ -13,7 +13,7 @@ fn a_kit_is_a_palette_its_looks_made_once_for_each_material_that_has_one() {
     assert(stone.seam == "materials/mortar_colour" && wood.seam == "", "the mortar in its joints")
     let (drawn, joints) = (&stone.pictures.drawn else return, &stone.seam_drawn else return)
     assert(drawn.colour.width == 512 && joints.width == 512, "painted, the stone's face and the mortar")
-    let laid = procedural_textures::Numbers::of(stone.look_numbers)
+    let laid = patterns::Numbers::of(stone.look_numbers)
     assert(laid.get(0) == 0.42 && laid.metres() == 1.0, "and how it is laid")
     assert(palette.pick(&structure::Surface { tag: string::from("foot"), normal: vec3(1.0, 0.0, 0.0), at: vec3(0.0, 0.0, 0.0) }) == 1, "picked as a palette picks")
 }

@@ -34,36 +34,36 @@ fragment shaders (`weathered<W>`, `laid_weathered<T, W>`), weathered as the scen
 its own (the castle's is aged, and sooted where it was breached). Each material's pictures are
 painted as the program starts (`painting::Painter`: what each pixel is, from noise that tiles), each painter once
 however many materials use it, so a material needs no files. In folders: `library` (the materials), `kit` (Material,
-Kit, Weather, the looks), `painting`, `procedural_textures`.
+Kit, Weather, the looks), `painting`, `patterns`.
 
-## Procedural textures: surfaces covered in pieces
+## Patterns: surfaces covered in pieces
 
-`materials::procedural_textures` (`packages/materials/procedural_textures`) works out what covers a surface from where a place on it is, with no picture to
+`materials::patterns` (`packages/materials/patterns`) works out what covers a surface from where a place on it is, with no picture to
 repeat. It is arithmetic alone, so the same function runs on the CPU (tested there) and in a fragment shader.
 
-- **`Tiling`** says which piece covers a `Place`, which is where the place is plus how far it is from the surface's
+- **`Pattern`** says which piece covers a `Place`, which is where the place is plus how far it is from the surface's
   `Edges` (start and end of its side, bottom, top). The piece says which one it is, where in it the place is in its own
   way (a board's grain), how big it is, how far the place is from its edge, and how wide the seam there is.
 - **Numbers**: a material tells its look sixteen numbers (`Numbers`): fifteen for laying it, the last the metres its
   pictures cover. Each kind says how many it takes (`count`) and reads and writes them from an offset (`tell`, `told`),
-  so kinds laid in one another each have their own. `laid(&tiling, metres)` makes them for a material.
+  so kinds laid in one another each have their own. `laid(&pattern, metres)` makes them for a material.
 - **One file per kind**: `ashlar.som` (stones in courses, each course its own height and each stone its own length),
   `planks.som` (boards along their grain, laid along a surface or up it), `rubble.som` (stones of no set shape, each the
   many-sided piece nearest a point of its own).
 - **Rims**: a `Rim` is a band of pieces of its own along an edge (`quoins.som`: long and short stones in turn up a
   corner, the other way round on its other side). `Rimmed { inner, rim, along }` lays a rim along the sides, the bottom
-  or the top of a surface and the inner tiling past it, and is a `Tiling` itself, so rims nest: quoins up the corners
+  or the top of a surface and the inner pattern past it, and is a `Pattern` itself, so rims nest: quoins up the corners
   and a plinth along the bottom is a `Rimmed` in a `Rimmed`.
-- **The look** is one generic helper in the library, `materials::tiled<T: Tiling>(p, draw, edges)`: the material's own
+- **The look** is one generic helper in the library, `materials::kit::tiled<T: Pattern>(p, draw, edges)`: the material's own
   pictures read in each piece from a place of its own, each piece its own shade, its edge rounded over (the bumps bent,
   less light in), and the seams filled with the material's seam picture (`model::Material::seam`) or darkened. Far off,
   where a pixel covers as much as a seam is wide, the seams and edges fade to their average. The renderer and
-  structures know nothing of tilings: the library reads the edges a structure tells (`materials::edges`). A look is one line, with anything of its own after (the castle
-  weathers it): `materials::tiled<Rimmed<Ashlar, Quoins>>(p, d, materials::edges(p.context_more))`.
+  structures know nothing of patterns: the library reads the edges a structure tells (`materials::kit::edges`). A look is one line, with anything of its own after (the castle
+  weathers it): `materials::kit::tiled<Rimmed<Ashlar, Quoins>>(p, d, materials::kit::edges(p.context_more))`.
 - **Where the edges come from**: each corner of a structure's upright face tells how far it is from the start and end
   of its side, where the outline turns sharply there (`EDGE_TURN`: a square tower's corners, not a round one's sides),
   above its bottom and below its top (`model::Mesh::contexts_more`, `gbuffer::Passed::context_more`);
-  `materials::edges` reads them.
+  `materials::kit::edges` reads them.
 - **Per material**: which look, its numbers and its seam picture (`structure::Palette::give_look`, `tell_look`,
   `give_seam`). Where a place is on a structure's surface comes from its second coordinates, which a structure gives in
   metres (`model::Mesh::uvs1`), and from how high it is, so courses are level across walls and towers.
@@ -85,7 +85,7 @@ What is next:
    larger stones at the corners, by a field over the place or a channel of the corners' context.
 4. **Blocks laid to the courses**: corner stones, gate stones and merlons from the same `Ashlar` the look draws (the CPU side),
    so the real stones line up with the drawn ones.
-5. **The rest of the castle's stone**: the batters, parapets and dressed trims, each its own tiling and numbers.
+5. **The rest of the castle's stone**: the batters, parapets and dressed trims, each its own pattern and numbers.
 6. **The path tracer** draws no looks; it keeps the pictures.
 
 ## Building the castle while compiling

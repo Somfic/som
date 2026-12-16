@@ -2,6 +2,6 @@
 
 use materials::kit
 use materials::painting
-use materials::procedural_textures
+use materials::patterns
 use rndr::gbuffer
 use structure
