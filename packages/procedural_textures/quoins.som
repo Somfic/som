@@ -1,6 +1,6 @@
 // Quoins: stones up an edge, long and short in turn, one to a course.
 
-/// Stones up an edge (a corner of a tower, the side of a doorway), one to each course `course` metres high, `long` metres in from the edge and then `short`, in turn, with joints `joint`
+/// Stones up an edge (a corner of a tower, the side of a doorway), one to each course `course` metres high, `long` metres in from the edge and then `short`, in turn (and the other way round on the other side of a corner), with joints `joint`
 /// wide between them and where they meet the rest of the wall. A stone is told along its length from the edge (`Piece::at.x`) and up it second.
 @Copy
 pub struct Quoins {
@@ -16,14 +16,14 @@ impl Quoins {
 }
 
 impl Rim for Quoins {
-    fn reach(&self, along: f32) -> f32 {
-        let k = self.course_of(along)
+    fn reach(&self, along: f32, side: f32) -> f32 {
+        let k = self.course_of(along) + side
         if k - (k / 2.0).floor() * 2.0 < 0.5 { self.long } else { self.short }
     }
 
-    fn piece(&self, along: f32, from: f32) -> Piece {
+    fn piece(&self, along: f32, from: f32, side: f32) -> Piece {
         let k = self.course_of(along)
-        let reach = self.reach(along)
+        let reach = self.reach(along, side)
         let (bottom, top) = (k * self.course, (k + 1.0) * self.course)
         // No joint at the edge itself: the stone is the corner.
         Piece { id: vec2(k, 0.0), at: vec2(from, along - bottom), size: vec2(reach, self.course), edge: (reach - from).min(along - bottom).min(top - along) }

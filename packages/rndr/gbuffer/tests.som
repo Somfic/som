@@ -130,3 +130,12 @@ fn a_tiled_look_is_a_fragment_shader_for_each_kind_of_tiling() {
     let mut rasteriser = Rasteriser::new()
     assert(rasteriser.add_look(Look::of(stonework)) == 1 && rasteriser.add_look(Look::of(boarding)) == 2, "both made, each its own")
 }
+
+@fragment
+fn quoined(p: Passed, d: &Draw) -> Surface = rimmed<procedural_textures::Ashlar, procedural_textures::Quoins>(p, d);
+
+@test
+fn a_rimmed_look_is_a_fragment_shader_for_a_tiling_and_a_rim() {
+    let mut rasteriser = Rasteriser::new()
+    assert(rasteriser.add_look(Look::of(quoined)) == 1, "made")
+}
