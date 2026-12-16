@@ -27,6 +27,7 @@ use som::gpu
 use wgpu
 use rndr::scene
 use rndr::pbr
+use procedural_textures
 
 /// What the G-buffer holds for each pixel: where the nearest surface is, which way it faces,
 /// what colour it is (in linear light), which part of the model and which of its triangles it is,
@@ -790,6 +791,32 @@ impl Look {
         after.after_prepass()
         Look { drawn, after }
     }
+}
+
+/// The surface of a material covered in pieces as `T` lays them (`procedural_textures::Tiling`, from the material's numbers, `Draw::told`): its pictures read in each piece from a place of
+/// their own (the piece's, so that no two are alike), and the seams between pieces darkened. Where a place is on the surface, in metres, is how far along it its second coordinates say
+/// (`model::Mesh::uvs1`, as a structure gives them) and how high it is; how many metres a picture covers is the material's eighth number (`Draw::told_more.w`). What a look draws for a
+/// tiled material, as it is or changed:
+///
+/// ```
+/// @fragment
+/// fn stonework(p: gbuffer::Passed, d: &gbuffer::Draw) -> gbuffer::Surface = gbuffer::tiled<procedural_textures::Ashlar>(p, d);
+/// ```
+pub fn tiled<T: procedural_textures::Tiling>(p: Passed, draw: &Draw) -> Surface {
+    let tiling = T::from_numbers(draw.told, vec4(draw.told_more.x, draw.told_more.y, draw.told_more.z, 0.0))
+    let metres = draw.told_more.w.max(0.01)
+    let piece = tiling.piece(vec2(p.uv1.x, p.position.y))
+    // The pictures from a place of the piece's own, in the piece's own way, in the coordinates the vertex shader passes (the picture's up turned to run down).
+    let start = vec2(piece.random(1.0), piece.random(2.0)) * 4.0
+    let local = piece.at / metres + start
+    let mut q = p
+    q.uv = vec2(local.x, 1.0 - local.y)
+    let made = surface(q, draw)
+    // The seams, darkened across their width, from the middle out.
+    let seam = tiling.seam().max(0.0001)
+    let into = (piece.edge / (seam * 0.5)).clamp(0.0, 1.0)
+    let shade = 0.35 + 0.65 * into * into * (3.0 - 2.0 * into)
+    made.tinted(vec3(shade, shade, shade))
 }
 
 /// What draws a `scene::Model` into a G-buffer: the vertex and fragment shaders, made once, and
