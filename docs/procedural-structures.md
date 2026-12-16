@@ -24,9 +24,19 @@ castle: its plan, its palette and every detail it has).
   (`Shade::told`). The level's stone is weathered this way, per pixel, by the same function that runs on the CPU
   (`weathered`).
 
+## A library of materials
+
+`packages/materials` is what things are made of, for any scene: one file per material (`coursed_stone`, `rubble`,
+`dressed_stone`, `plinth`, `limestone`, `mortar`, `timber`, `iron`, `cloth`, `slate`, `cobbles`), each its pictures, its
+look, how it is laid and what fills its seams. A scene puts them in a `Kit` with which faces are of each, and
+`Kit::palette` makes their looks for the renderer and the palette a structure is built with. The looks are generic
+fragment shaders (`weathered<W>`, `laid_weathered<T, W>`), weathered as the scene's `Weather` says: `Aged`, `Clean`, or
+its own (the castle's is aged, and sooted where it was breached). The pictures are still files drawn ahead by `testlevel`;
+next they are made at startup by generators in the library, one per material, so a material needs no folder.
+
 ## Procedural textures: surfaces covered in pieces
 
-`packages/procedural_textures` works out what covers a surface from where a place on it is, with no picture to
+`materials::procedural_textures` (`packages/materials/procedural_textures`) works out what covers a surface from where a place on it is, with no picture to
 repeat. It is arithmetic alone, so the same function runs on the CPU (tested there) and in a fragment shader.
 
 - **`Tiling`** says which piece covers a `Place`, which is where the place is plus how far it is from the surface's
@@ -42,16 +52,16 @@ repeat. It is arithmetic alone, so the same function runs on the CPU (tested the
   corner, the other way round on its other side). `Rimmed { inner, rim, along }` lays a rim along the sides, the bottom
   or the top of a surface and the inner tiling past it, and is a `Tiling` itself, so rims nest: quoins up the corners
   and a plinth along the bottom is a `Rimmed` in a `Rimmed`.
-- **The look** is one generic helper in the renderer, `gbuffer::tiled<T: Tiling>(p, draw, edges)`: the material's own
+- **The look** is one generic helper in the library, `materials::tiled<T: Tiling>(p, draw, edges)`: the material's own
   pictures read in each piece from a place of its own, each piece its own shade, its edge rounded over (the bumps bent,
   less light in), and the seams filled with the material's seam picture (`model::Material::seam`) or darkened. Far off,
-  where a pixel covers as much as a seam is wide, the seams and edges fade to their average. The renderer knows nothing
-  of structures: the program hands it the edges. A look is one line, with anything of its own after (the castle
-  weathers it): `gbuffer::tiled<Rimmed<Ashlar, Quoins>>(p, d, structure::Shade::edges(p.context_more))`.
+  where a pixel covers as much as a seam is wide, the seams and edges fade to their average. The renderer and
+  structures know nothing of tilings: the library reads the edges a structure tells (`materials::edges`). A look is one line, with anything of its own after (the castle
+  weathers it): `materials::tiled<Rimmed<Ashlar, Quoins>>(p, d, materials::edges(p.context_more))`.
 - **Where the edges come from**: each corner of a structure's upright face tells how far it is from the start and end
   of its side, where the outline turns sharply there (`EDGE_TURN`: a square tower's corners, not a round one's sides),
   above its bottom and below its top (`model::Mesh::contexts_more`, `gbuffer::Passed::context_more`);
-  `structure::Shade::edges` reads them.
+  `materials::edges` reads them.
 - **Per material**: which look, its numbers and its seam picture (`structure::Palette::give_look`, `tell_look`,
   `give_seam`). Where a place is on a structure's surface comes from its second coordinates, which a structure gives in
   metres (`model::Mesh::uvs1`), and from how high it is, so courses are level across walls and towers.
