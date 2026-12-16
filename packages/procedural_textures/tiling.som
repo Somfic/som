@@ -15,10 +15,12 @@ impl Piece {
     pub fn random(&self, salt: f32) -> f32 = hash(self.id, salt);
 }
 
-/// What covers a surface in pieces: which piece covers each place of it (`piece`, at a place in metres, along the surface and up it), and the numbers it is (`numbers`, eight, for a
-/// material to say which of its kind it is; `from_numbers` the other way). What each kind of tiling is, is a file of its own.
+/// What covers a surface in pieces: which piece covers each place of it (`piece`, at a place in metres, along the surface and up it), how wide the seams between pieces are (`seam`: a
+/// place nearer than half of it to a piece's edge is in one), and the numbers it is (`numbers`, for a material to say which of its kind it is; `from_numbers` the other way): seven of
+/// its own, the eighth (`more.w`) being the look's, which a tiling leaves nought. What each kind of tiling is, is a file of its own.
 pub trait Tiling {
     pub fn piece(&self, at: Vec2) -> Piece;
+    pub fn seam(&self) -> f32;
     pub fn numbers(&self) -> [Vec4; 2];
     pub fn from_numbers(first: Vec4, more: Vec4) -> Self;
 }

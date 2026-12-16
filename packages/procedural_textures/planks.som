@@ -25,6 +25,8 @@ impl Tiling for Planks {
         self.rows().piece(along)
     }
 
+    fn seam(&self) -> f32 = self.gap;
+
     fn numbers(&self) -> [Vec4; 2] = [vec4(self.width, self.vary, self.length, self.spread), vec4(self.gap, if self.upright { 1.0 } else { 0.0 }, 0.0, 0.0)];
 
     fn from_numbers(first: Vec4, more: Vec4) -> Planks = Planks { width: first.x, vary: first.y, length: first.z, spread: first.w, gap: more.x, upright: more.y > 0.5 };

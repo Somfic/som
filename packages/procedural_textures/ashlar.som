@@ -34,6 +34,8 @@ impl Tiling for Ashlar {
         Piece { id: vec2(j, k), at: vec2(at.x - left, at.y - bottom), size: vec2(right - left, top - bottom), edge }
     }
 
+    fn seam(&self) -> f32 = self.joint;
+
     fn numbers(&self) -> [Vec4; 2] = [vec4(self.course, self.vary, self.length, self.spread), vec4(self.joint, 0.0, 0.0, 0.0)];
 
     fn from_numbers(first: Vec4, more: Vec4) -> Ashlar = Ashlar { course: first.x, vary: first.y, length: first.z, spread: first.w, joint: more.x };
