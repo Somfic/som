@@ -18,6 +18,16 @@ pub struct Pictures {
     pub metres: f32,
     pub depth: f32,
     pub variation: f32,
+    /// The pictures already drawn (a material's, made as the program starts), in place of the files: the files' names are then only what they are called.
+    pub drawn: Drawn? = none,
+}
+
+/// A material's pictures drawn by the program: its colour, normal map, occlusion-roughness-metalness and heights, as `Pictures`' files would be.
+pub struct Drawn {
+    pub colour: image::Image,
+    pub normal: image::Image,
+    pub surface: image::Image,
+    pub height: image::Image,
 }
 
 impl Pictures {
@@ -36,6 +46,8 @@ pub struct Material {
     pub look_numbers: [Vec4; 4] = [vec4(0.0, 0.0, 0.0, 0.0), vec4(0.0, 0.0, 0.0, 0.0), vec4(0.0, 0.0, 0.0, 0.0), vec4(0.0, 0.0, 0.0, 0.0)],
     /// The picture of what fills the seams of a look that lays it in pieces (`model::Material::seam`): a file, or none for seams that are only darker.
     pub seam: string = string::from(""),
+    /// Or the picture of what fills the seams already drawn, in place of the file (`seam` then only its name).
+    pub seam_drawn: image::Image? = none,
 }
 
 /// The materials of a structure, each with the predicate over a face's `Surface` that says it is made of it: a face is of the first whose predicate says yes (or of the first, if
@@ -275,19 +287,36 @@ pub fn add(into: &mut model::Model, built: &Built) -> ! {
         let material = built.palette.materials.get(i) else continue
         let pictures = &material.pictures
         let first = into.pictures.len
-        for path in [&pictures.colour, &pictures.normal, &pictures.surface, &pictures.height] {
-            let read = image::Image::load(Share::share(path))?
-            into.pictures.push(model::Picture { name: Share::share(path), image: read })
-        }
+        put_pictures(into, pictures)?
         // And the picture of what fills its seams, if it has one.
         let mut seam: usize? = none
         if material.seam.len > 0 {
-            let read = image::Image::load(Share::share(&material.seam))?
             seam = into.pictures.len
-            into.pictures.push(model::Picture { name: Share::share(&material.seam), image: read })
+            into.pictures.push(model::Picture { name: Share::share(&material.seam), image: seam_picture(material)? })
         }
         let index = into.materials.len
         into.materials.push(material_of(first, Share::share(&material.name), pictures, material.look, material.look_numbers, seam))
         into.meshes.push(mesh_of(Share::share(&material.name), part, index, pictures.metres))
     }
+}
+
+/// Puts `pictures` in `into`: copies of them as the program drew them, or read from their files.
+fn put_pictures(into: &mut model::Model, pictures: &Pictures) -> ! {
+    let drawn = &pictures.drawn else {
+        for path in [&pictures.colour, &pictures.normal, &pictures.surface, &pictures.height] {
+            let read = image::Image::load(Share::share(path))?
+            into.pictures.push(model::Picture { name: Share::share(path), image: read })
+        }
+        return
+    }
+    into.pictures.push(model::Picture { name: Share::share(&pictures.colour), image: drawn.colour.copy() })
+    into.pictures.push(model::Picture { name: Share::share(&pictures.normal), image: drawn.normal.copy() })
+    into.pictures.push(model::Picture { name: Share::share(&pictures.surface), image: drawn.surface.copy() })
+    into.pictures.push(model::Picture { name: Share::share(&pictures.height), image: drawn.height.copy() })
+}
+
+/// The picture of what fills `material`'s seams: a copy of it as the program drew it, or read from its file.
+fn seam_picture(material: &Material) -> image::Image! {
+    let drawn = &material.seam_drawn else return image::Image::load(Share::share(&material.seam))
+    drawn.copy()
 }

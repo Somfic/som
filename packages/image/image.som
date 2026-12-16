@@ -179,6 +179,14 @@ impl Image {
         Image { width, height, channels: 4, data }
     }
 
+    /// The same picture, its pixels copied.
+    pub fn copy(&self) -> Image {
+        let count = if .width > 0 && .height > 0 { (.width * .height) as usize } else { 0 }
+        let data = c::calloc(count.max(1), 4)
+        if count > 0 { c::memcpy(data, .data, count * 4) }
+        Image { width: .width, height: .height, channels: .channels, data }
+    }
+
     /// `width` by `height` pixels of `pixels`, bytes red first as a texture has them: a copy.
     pub fn from_rgba8(width: i32, height: i32, pixels: &[u32]) -> Image {
         let count = if width > 0 && height > 0 { (width * height) as usize } else { 0 };
