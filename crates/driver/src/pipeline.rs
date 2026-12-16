@@ -156,6 +156,12 @@ impl<'a> Passes<'a> {
         let precompiled_too = self.library.is_none();
         let proven = time("prove", || som_prove::prove_all(ast, names, typed, precompiled_too));
         self.warnings.extend(proven.needless_casts.into_iter().map(Warning::NeedlessCast));
+        let own = own_files(ast);
+        self.warnings.extend(
+            (proven.settled.into_iter())
+                .filter(|s| own.contains(s.span.source.identifier()))
+                .map(Warning::SettledCondition),
+        );
         typed.mark_fits(proven.fits);
         self.report(proven.errors.into_iter().map(Error::Prove))?;
         if !self.errors.is_empty() {
@@ -712,19 +718,25 @@ pub(crate) fn check_bodies(
     }
 }
 
-/// The program's own `From::from` calls whose argument would be converted without them, in
-/// the order they're written: not those in another package's code, nor copies of it made for
-/// the program's types. A package checked as the program is its own library too, where
-/// `materials::kit` names it, so its files are found by its name.
-fn needless_froms(ast: &som_ast::Ast, typed: &som_typeck::Typed) -> Vec<Warning> {
+/// The files of the program's own code: not another package's, nor the standard library's.
+/// A package checked as the program is its own library too, where `materials::kit` names
+/// it, so its files are found by its name.
+fn own_files(ast: &som_ast::Ast) -> std::collections::HashSet<&str> {
     let own: std::collections::HashSet<&str> = (ast.modules.iter_with_ids())
         .filter(|(id, _)| id.unit() == ast.unit)
         .map(|(_, module)| &*module.unit)
         .collect();
-    let files: std::collections::HashSet<&str> = (ast.modules.iter())
+    (ast.modules.iter())
         .filter(|module| own.contains(&*module.unit))
         .flat_map(|module| module.files.iter().map(|f| f.identifier()))
-        .collect();
+        .collect()
+}
+
+/// The program's own `From::from` calls whose argument would be converted without them, in
+/// the order they're written: not those in another package's code, nor copies of it made for
+/// the program's types.
+fn needless_froms(ast: &som_ast::Ast, typed: &som_typeck::Typed) -> Vec<Warning> {
+    let files = own_files(ast);
     let mut calls: Vec<_> = (typed.needless_froms())
         .filter(|&call| files.contains(ast.exprs.span(call).source.identifier()))
         .filter_map(|call| {
