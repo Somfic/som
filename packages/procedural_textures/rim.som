@@ -1,44 +1,66 @@
-// Rims: bands of pieces of their own along an edge of a surface, the rest of it tiled.
+// Rims: bands of pieces of their own along an edge of a surface, the rest of it laid by another tiling (`Rimmed`).
 
 /// What lies along an edge of a surface in pieces of its own, as quoins up a corner do (`Quoins`): how far from the edge it reaches at each place along it (`reach`), which piece of it a place
-/// is on (`piece`: `along` the edge and `from` it, within its reach), how wide its seams are, and the numbers it is, as a `Tiling`'s. `side` is which end
-/// of its face the edge is, 0 or 1: at a corner one face's end meets the next one's start, so a rim can lay the two sides of it in turn. The rest of the surface is a tiling's (`rimmed`).
-/// What each kind of rim is, is a file of its own.
+/// is on (`piece`: `along` the edge and `from` it, within its reach), and the numbers it is, as a `Tiling`'s. `side` is which end of its face the edge is, 0 or 1: at a corner one face's
+/// end meets the next one's start, so a rim can lay the two sides of it in turn. What each kind of rim is, is a file of its own.
 pub trait Rim {
     pub fn reach(&self, along: f32, side: f32) -> f32;
     pub fn piece(&self, along: f32, from: f32, side: f32) -> Piece;
-    pub fn seam(&self) -> f32;
     pub fn count() -> u32;
     pub fn tell(&self, into: Numbers, from: u32) -> Numbers;
     pub fn told(numbers: &Numbers, from: u32) -> Self;
 }
 
-/// The piece `place` is on, of a surface laid by `inner` with `rim` along the nearer of the edges at the start and the end of its side, laid up the edge by how high the place is: the
-/// rim's where the place is within its reach, and the tiling's past it, cut off where the rim ends (its edge no further from the place than the rim is). A rim's pieces are told from the
-/// tiling's (`Piece::id`, its second number 100000 more), so that each is its own.
-pub fn rimmed<I: Tiling, R: Rim>(inner: &I, rim: &R, place: Place) -> Piece {
-    let at_start = place.edges.start <= place.edges.end
-    let from = if at_start { place.edges.start } else { place.edges.end }
-    let side = if at_start { 0.0 } else { 1.0 }
-    let along = place.at.y
-    let reach = rim.reach(along, side)
-    if from < reach {
-        let piece = rim.piece(along, from, side)
-        return Piece { id: piece.id + vec2(0.0, 100000.0), at: piece.at, size: piece.size, edge: piece.edge }
-    }
-    let piece = inner.piece(place)
-    Piece { id: piece.id, at: piece.at, size: piece.size, edge: piece.edge.min(from - reach) }
+/// Which edges of a surface a rim lies along (`Place::edges`): the nearer of the start and end of its side, laid up them by how high a place is (quoins up a corner); or its bottom or its
+/// top, laid along them (a plinth course, a course under a coping).
+@Copy
+@Eq
+pub enum Along {
+    Sides,
+    Bottom,
+    Top,
 }
 
-/// No rim: a surface tiled to its edges.
-@Copy
-pub struct Bare {}
+impl Along {
+    /// The edges a number says (`as u32` the other way), the sides for any other.
+    pub fn of(number: f32) -> Along = if number > 1.5 { Along::Top } else if number > 0.5 { Along::Bottom } else { Along::Sides };
+}
 
-impl Rim for Bare {
-    fn reach(&self, along: f32, side: f32) -> f32 = 0.0;
-    fn piece(&self, along: f32, from: f32, side: f32) -> Piece = Piece { id: vec2(0.0, 0.0), at: vec2(from, along), size: vec2(1.0, 1.0), edge: 1.0 };
-    fn seam(&self) -> f32 = 0.0;
-    fn count() -> u32 = 0;
-    fn tell(&self, into: Numbers, from: u32) -> Numbers = into;
-    fn told(numbers: &Numbers, from: u32) -> Bare = Bare {};
+/// A surface laid by `inner` with `rim` along its edges `along`: the rim's piece where a place is within its reach of the edge, and the inner tiling's past it, cut off where the rim ends
+/// (its edge no further from the place than the rim is). It is a tiling itself, so it can be rimmed again: quoins up the corners and a plinth along the bottom,
+/// `Rimmed { inner: Rimmed { inner: walls, rim: quoins }, rim: plinth, along: Along::Bottom }`. A rim's pieces are told from the inner tiling's (`Piece::id`).
+@Copy
+pub struct Rimmed<I, R> {
+    pub inner: I,
+    pub rim: R,
+    pub along: Along = Along::Sides,
+}
+
+impl<I: Tiling, R: Rim> Tiling for Rimmed<I, R> {
+    fn piece(&self, place: Place) -> Piece {
+        let e = place.edges
+        let at_start = e.start <= e.end
+        let sides = self.along == Along::Sides
+        let bottom = self.along == Along::Bottom
+        let from = if sides { if at_start { e.start } else { e.end } } else if bottom { e.bottom } else { e.top }
+        let along = if sides { place.at.y } else { place.at.x }
+        let side = if sides && !at_start { 1.0 } else { 0.0 }
+        let reach = self.rim.reach(along, side)
+        if from < reach {
+            let piece = self.rim.piece(along, from, side)
+            let apart = if sides { 100000.0 } else if bottom { 200000.0 } else { 300000.0 }
+            return Piece { id: piece.id + vec2(0.0, apart), at: piece.at, size: piece.size, edge: piece.edge, seam: piece.seam }
+        }
+        let piece = self.inner.piece(place)
+        Piece { id: piece.id, at: piece.at, size: piece.size, edge: piece.edge.min(from - reach), seam: piece.seam }
+    }
+
+    fn count() -> u32 = I::count() + R::count() + 1;
+
+    fn tell(&self, into: Numbers, from: u32) -> Numbers {
+        let both = self.rim.tell(self.inner.tell(into, from), from + I::count())
+        both.with(from + I::count() + R::count(), self.along as u32 as f32)
+    }
+
+    fn told(numbers: &Numbers, from: u32) -> Rimmed<I, R> = Rimmed { inner: I::told(numbers, from), rim: R::told(numbers, from + I::count()), along: Along::of(numbers.get(from + I::count() + R::count())) };
 }

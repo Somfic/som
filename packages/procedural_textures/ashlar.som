@@ -32,10 +32,8 @@ impl Tiling for Ashlar {
         if at.x < self.joint_at(j, k) { j -= 1.0 } else if at.x >= self.joint_at(j + 1.0, k) { j += 1.0 }
         let (left, right) = (self.joint_at(j, k), self.joint_at(j + 1.0, k))
         let edge = (at.x - left).min(right - at.x).min(at.y - bottom).min(top - at.y)
-        Piece { id: vec2(j, k), at: vec2(at.x - left, at.y - bottom), size: vec2(right - left, top - bottom), edge }
+        Piece { id: vec2(j, k), at: vec2(at.x - left, at.y - bottom), size: vec2(right - left, top - bottom), edge, seam: self.joint }
     }
-
-    fn seam(&self) -> f32 = self.joint;
 
     fn count() -> u32 = 5;
 

@@ -26,8 +26,6 @@ impl Tiling for Planks {
         self.rows().piece(Place::at(along))
     }
 
-    fn seam(&self) -> f32 = self.gap;
-
     fn count() -> u32 = 6;
 
     fn tell(&self, into: Numbers, from: u32) -> Numbers = into.with(from + 0, self.width).with(from + 1, self.vary).with(from + 2, self.length).with(from + 3, self.spread).with(from + 4, self.gap).with(from + 5, if self.upright { 1.0 } else { 0.0 });

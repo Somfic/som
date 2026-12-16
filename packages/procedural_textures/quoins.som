@@ -26,10 +26,8 @@ impl Rim for Quoins {
         let reach = self.reach(along, side)
         let (bottom, top) = (k * self.course, (k + 1.0) * self.course)
         // No joint at the edge itself: the stone is the corner.
-        Piece { id: vec2(k, 0.0), at: vec2(from, along - bottom), size: vec2(reach, self.course), edge: (reach - from).min(along - bottom).min(top - along) }
+        Piece { id: vec2(k, 0.0), at: vec2(from, along - bottom), size: vec2(reach, self.course), edge: (reach - from).min(along - bottom).min(top - along), seam: self.joint }
     }
-
-    fn seam(&self) -> f32 = self.joint;
 
     fn count() -> u32 = 4;
 
