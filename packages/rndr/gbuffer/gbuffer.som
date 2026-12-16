@@ -148,6 +148,21 @@ impl Surface {
         s
     }
 
+    /// The surface with its bumps bent to look the way `normal` does (of length 1): what a look rounds the edge of a piece with.
+    pub fn with_shading_normal(&self, normal: Vec3) -> Surface {
+        let mut s = *self
+        s.first = words(.first.x as u32, .first.y as u32, pack_normal(normal), .first.w as u32)
+        s
+    }
+
+    /// The surface with as much light reaching into it as `occlusion` (from 0, none, to 1, all): what a look darkens a joint with, which ambient light reaches less.
+    pub fn with_occlusion(&self, occlusion: f32) -> Surface {
+        let mut s = *self
+        let made = .first.w as u32
+        s.first = words(.first.x as u32, .first.y as u32, .first.z as u32, (made & 4278255615) | (byte(occlusion) << 16))
+        s
+    }
+
     /// The surface as rough as `roughness` (from 0, a mirror, to 1): what a look makes wet (smoother) or dusty (rougher).
     pub fn with_roughness(&self, roughness: f32) -> Surface {
         let mut s = *self
@@ -794,7 +809,8 @@ impl Look {
 }
 
 /// The surface of a material covered in pieces as `T` lays them (`procedural_textures::Tiling`, from the material's numbers, `Draw::told`): its pictures read in each piece from a place of
-/// their own (the piece's, so that no two are alike), each piece its own shade, and the seams between pieces darkened. Where a place is on the surface, in metres, is how far along it its second coordinates say
+/// their own (the piece's, so that no two are alike), each piece its own shade, its edges rounded over (the bumps bent, less light reaching in) and the seams between pieces darkened. On a face that lies flat,
+/// the pieces are laid by the second coordinates alone. Where a place is on the surface, in metres, is how far along it its second coordinates say
 /// (`model::Mesh::uvs1`, as a structure gives them) and how high it is; how many metres a picture covers is the material's eighth number (`Draw::told_more.w`). What a look draws for a
 /// tiled material, as it is or changed:
 ///
@@ -805,7 +821,11 @@ impl Look {
 pub fn tiled<T: procedural_textures::Tiling>(p: Passed, draw: &Draw) -> Surface {
     let tiling = T::from_numbers(draw.told, vec4(draw.told_more.x, draw.told_more.y, draw.told_more.z, 0.0))
     let metres = draw.told_more.w.max(0.01)
-    let piece = tiling.piece(vec2(p.uv1.x, p.position.y))
+    // Where the place is on the surface: along it and how high it is, on a face that stands up (so that courses are level the world over); across it both ways, on one that lies flat.
+    let n = p.normal.normalized
+    let lying = n.y.abs() > 0.7
+    let at = if lying { vec2(p.uv1.x, -p.uv1.y) } else { vec2(p.uv1.x, p.position.y) }
+    let piece = tiling.piece(at)
     // The pictures from a place of the piece's own, in the piece's own way, in the coordinates the vertex shader passes (the picture's up turned to run down).
     let start = vec2(piece.random(1.0), piece.random(2.0)) * 4.0
     let local = piece.at / metres + start
@@ -818,7 +838,18 @@ pub fn tiled<T: procedural_textures::Tiling>(p: Passed, draw: &Draw) -> Surface 
     let seam = tiling.seam().max(0.0001)
     let into = (piece.edge / (seam * 0.5)).clamp(0.0, 1.0)
     let shade = (0.35 + 0.65 * into * into * (3.0 - 2.0 * into)) * light
-    made.tinted(vec3(shade * (1.0 + warm), shade, shade * (1.0 - warm)))
+    // Its edge rounded over into the seam: the bumps bent away from its middle (the way the edge is nearer, from two places a step off), the more the nearer the edge, and less
+    // light reaching in.
+    let round = (seam * 1.5).max(0.02)
+    let step: f32 = 0.002
+    let towards = vec2(tiling.piece(at + vec2(step, 0.0)).edge - piece.edge, tiling.piece(at + vec2(0.0, step)).edge - piece.edge) / step
+    let near = 1.0 - (piece.edge / round).clamp(0.0, 1.0)
+    let across = if lying { vec3(1.0, 0.0, 0.0) } else { vec3(-n.z, 0.0, n.x) }
+    let up = if lying { vec3(0.0, 0.0, -1.0) } else { vec3(0.0, 1.0, 0.0) }
+    let bend = (across * towards.x + up * towards.y) * (near * near * 0.8)
+    let bent = made.shading_normal() - bend
+    let shaped = made.with_shading_normal(if bent.length > 0.0001 { bent.normalized } else { made.shading_normal() }).with_occlusion(made.occlusion() * (1.0 - 0.5 * near))
+    shaped.tinted(vec3(shade * (1.0 + warm), shade, shade * (1.0 - warm)))
 }
 
 /// What draws a `scene::Model` into a G-buffer: the vertex and fragment shaders, made once, and
