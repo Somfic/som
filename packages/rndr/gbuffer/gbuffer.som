@@ -375,10 +375,9 @@ pub struct Draw {
     pub depth: f32,
     /// How much each stone the height picture's green tells apart differs in shade from the next (`scene::Skin::variation`).
     pub variation: f32,
-    /// What the material tells its look, if it has one (`model::Material::look_numbers`): the first four numbers and the last four.
+    /// What the material tells its look, if it has one (`model::Material::look_numbers`), four at a time: how it is laid, for a tiled look (`procedural_textures::Numbers`).
     pub told: Vec4,
     pub told_more: Vec4,
-    /// And the last eight (the rim's, for a look that has one).
     pub told_third: Vec4,
     pub told_fourth: Vec4,
     /// What fills the seams of a tiled look, if `seamed` is 1 (`scene::Skin::seam`).
@@ -832,22 +831,17 @@ impl Look {
 /// their own (the piece's, so that no two are alike), each piece its own shade, its edges rounded over (the bumps bent, less light reaching in), and the seams between pieces darkened, or filled with the
 /// material's picture of what fills them (`Draw::seam`). On a face that lies flat,
 /// the pieces are laid by the second coordinates alone. Far off, where a pixel covers as much as a seam is wide, the seams and edges fade to what they are on average. Where a place is on the surface, in metres, is how far along it its second coordinates say
-/// (`model::Mesh::uvs1`, as a structure gives them) and how high it is; how many metres a picture covers is the material's eighth number (`Draw::told_more.w`). What a look draws for a
-/// tiled material, as it is or changed:
+/// (`model::Mesh::uvs1`, as a structure gives them) and how high it is; how many metres a picture covers is the material's last number (`procedural_textures::Numbers::metres`). How far a place
+/// is from the surface's edges is `edges`, as what made the surface tells (`structure::Shade::edges`), for a tiling with a rim along them (`procedural_textures::Rimmed`). What a look draws
+/// for a tiled material, as it is or changed:
 ///
 /// ```
 /// @fragment
-/// fn stonework(p: gbuffer::Passed, d: &gbuffer::Draw) -> gbuffer::Surface = gbuffer::tiled<procedural_textures::Ashlar>(p, d);
+/// fn stonework(p: gbuffer::Passed, d: &gbuffer::Draw) -> gbuffer::Surface = gbuffer::tiled<procedural_textures::Ashlar>(p, d, procedural_textures::Edges::far());
 /// ```
-pub fn tiled<T: procedural_textures::Tiling>(p: Passed, draw: &Draw, edges: procedural_textures::Edges) -> Surface = rimmed<T, procedural_textures::Bare>(p, draw, edges);
-
-/// `tiled`, with a rim along the nearer of the edges at the start and end of the side (`edges`, how far the place is from them, as what made the surface tells: `structure::Shade::edges`),
-/// laid as the material's numbers say after the tiling's (`procedural_textures::Numbers`): quoins up a tower's corners, say. The rim is laid
-/// along the edge by how high the place is, from the nearer edge; the tiling stops where it does. A face that lies flat has none.
-pub fn rimmed<T: procedural_textures::Tiling, R: procedural_textures::Rim>(p: Passed, draw: &Draw, edges: procedural_textures::Edges) -> Surface {
+pub fn tiled<T: procedural_textures::Tiling>(p: Passed, draw: &Draw, edges: procedural_textures::Edges) -> Surface {
     let numbers = procedural_textures::Numbers { first: draw.told, second: draw.told_more, third: draw.told_third, fourth: draw.told_fourth }
     let tiling = T::told(&numbers, 0)
-    let rim = R::told(&numbers, T::count())
     let metres = numbers.metres().max(0.01)
     // Where the place is on the surface: along it and how high it is, on a face that stands up (so that courses are level the world over); across it both ways, on one that lies flat.
     let n = p.normal.normalized
@@ -857,8 +851,7 @@ pub fn rimmed<T: procedural_textures::Tiling, R: procedural_textures::Rim>(p: Pa
     let (across_screen, down_screen) = (gpu::changes(at.x), gpu::changes(at.y))
     let pixel = vec2(across_screen.x, down_screen.x).length.max(vec2(across_screen.y, down_screen.y).length)
     let place = procedural_textures::Place { at, edges: if lying { procedural_textures::Edges::far() } else { edges } }
-    let piece = procedural_textures::rimmed(&tiling, &rim, place)
-    let in_rim = piece.id.y >= 50000.0
+    let piece = tiling.piece(place)
     // The pictures from a place of the piece's own, in the piece's own way, in the coordinates the vertex shader passes (the picture's up turned to run down).
     let start = vec2(piece.random(1.0), piece.random(2.0)) * 4.0
     let local = piece.at / metres + start
@@ -868,7 +861,7 @@ pub fn rimmed<T: procedural_textures::Tiling, R: procedural_textures::Rim>(p: Pa
     // Each piece a little lighter or darker and warmer or cooler than the next, and the seams darkened across their width, from the middle out.
     let light = 0.88 + 0.24 * piece.random(3.0)
     let warm = (piece.random(4.0) - 0.5) * 0.1
-    let seam = (if in_rim { rim.seam() } else { tiling.seam() }).max(0.0001)
+    let seam = piece.seam.max(0.0001)
     let far = ((pixel - seam * 0.5) / seam).clamp(0.0, 1.0)
     let into = (piece.edge / (seam * 0.5)).clamp(0.0, 1.0)
     let shade = (0.35 + 0.65 * into * into * (3.0 - 2.0 * into) + (0.6 - 0.35) * far * (1.0 - into)) * light
@@ -876,8 +869,8 @@ pub fn rimmed<T: procedural_textures::Tiling, R: procedural_textures::Rim>(p: Pa
     // light reaching in.
     let round = (seam * 1.5).max(0.02)
     let step: f32 = 0.002
-    let beside = procedural_textures::rimmed(&tiling, &rim, place.moved(vec2(step, 0.0)))
-    let above = procedural_textures::rimmed(&tiling, &rim, place.moved(vec2(0.0, step)))
+    let beside = tiling.piece(place.moved(vec2(step, 0.0)))
+    let above = tiling.piece(place.moved(vec2(0.0, step)))
     let towards = vec2(beside.edge - piece.edge, above.edge - piece.edge) / step
     let near = (1.0 - (piece.edge / round).clamp(0.0, 1.0)) * (1.0 - far)
     let across = if lying { vec3(1.0, 0.0, 0.0) } else { vec3(-n.z, 0.0, n.x) }

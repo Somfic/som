@@ -140,7 +140,7 @@ mod fn castle_palette(folder: string, weathering: u32, stonework: u32, rubblewor
     palette.give_seam(&string::from("castle_rubble"), "{folder}/mortar_colour.png")
     palette.tell_look(&string::from("castle_rubble"), procedural_textures::laid(&inside(), 1.0))
     // How its stones are laid, and how many metres its face's pictures cover (the eighth number, the look's).
-    palette.tell_look(&string::from("castle_stone"), corners().tell(procedural_textures::laid(&walls(), 1.0), procedural_textures::Ashlar::count()))
+    palette.tell_look(&string::from("castle_stone"), procedural_textures::laid(&procedural_textures::Rimmed { inner: walls(), rim: corners() }, 1.0))
     palette
 }
 
@@ -373,11 +373,11 @@ mod fn weathered_rubble(p: gbuffer::Passed, d: &gbuffer::Draw) -> gbuffer::Surfa
     gbuffer::tiled<procedural_textures::Rubble>(p, d, structure::Shade::edges(p.context_more)).tinted(weathered(&told).xyz)
 }
 
-/// The walls' coursed stone, laid as it is drawn (`gbuffer::rimmed`, as `walls` lays it with quoins up its sharp corners as `corners` lays them, each stone filled with a stone's face) and weathered as `weathered_stone` weathers the rest.
+/// The walls' coursed stone, laid as it is drawn (`gbuffer::tiled`, as `walls` lays it with quoins up its sharp corners as `corners` lays them, each stone filled with a stone's face) and weathered as `weathered_stone` weathers the rest.
 @fragment
 mod fn weathered_ashlar(p: gbuffer::Passed, d: &gbuffer::Draw) -> gbuffer::Surface {
     let told = structure::Shade::told(p.position, p.normal.normalized, p.context)
-    gbuffer::rimmed<procedural_textures::Ashlar, procedural_textures::Quoins>(p, d, structure::Shade::edges(p.context_more)).tinted(weathered(&told).xyz)
+    gbuffer::tiled<procedural_textures::Rimmed<procedural_textures::Ashlar, procedural_textures::Quoins>>(p, d, structure::Shade::edges(p.context_more)).tinted(weathered(&told).xyz)
 }
 
 /// The weathering of the walls' and towers' faces, outside, inside and parapets, painted on the CPU: for a renderer that has no looks (the path tracer), where `weathered_stone` is not drawn, in cells 40 centimetres across.

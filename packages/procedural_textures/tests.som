@@ -119,14 +119,14 @@ fn quoins_go_up_an_edge_long_and_short_in_turn_and_the_wall_stops_where_they_do(
     // Long in the first course, short in the next.
     assert(corner.reach(0.2, 0.0) == 0.7 && corner.reach(0.6, 0.0) == 0.35 && corner.reach(1.0, 0.0) == 0.7, "long and short in turn")
     assert(corner.reach(0.2, 1.0) == 0.35 && corner.reach(0.6, 1.0) == 0.7, "and the other way round on the other side of the corner")
-    let quoin = rimmed(&wall, &corner, from_the_start(vec2(5.0, 0.2), 0.3))
+    let quoin = Rimmed { inner: wall, rim: corner }.piece(from_the_start(vec2(5.0, 0.2), 0.3))
     assert(quoin.id.y >= 100000.0 && quoin.size.x == 0.7 && (quoin.at.x - 0.3).abs() < 0.0001, "a long one, told from the edge")
     assert((quoin.edge - 0.2).abs() < 0.0001, "half way up its course, its top and bottom joints the nearest: {quoin.edge}")
-    let near_end = rimmed(&wall, &corner, from_the_start(vec2(5.0, 0.2), 0.65))
+    let near_end = Rimmed { inner: wall, rim: corner }.piece(from_the_start(vec2(5.0, 0.2), 0.65))
     assert((near_end.edge - 0.05).abs() < 0.0001, "and near its end, the joint where the wall begins")
-    let past = rimmed(&wall, &corner, from_the_start(vec2(5.0, 0.6), 0.4))
+    let past = Rimmed { inner: wall, rim: corner }.piece(from_the_start(vec2(5.0, 0.6), 0.4))
     assert(past.id.y < 100000.0 && past.edge <= 0.05 + 0.0001, "past a short one, the wall's stone, its edge where the quoin ends")
-    let beside = rimmed(&wall, &corner, from_the_start(vec2(5.0, 0.2), 0.69))
+    let beside = Rimmed { inner: wall, rim: corner }.piece(from_the_start(vec2(5.0, 0.2), 0.69))
     assert(beside.id.y >= 100000.0, "a quoin is told from the wall's stones")
     let again = Quoins::told(&corner.tell(Numbers::zero(), 3), 3)
     assert(again.long == corner.long && again.short == corner.short && again.course == corner.course, "the same quoins from their numbers")
@@ -150,4 +150,20 @@ fn numbers_are_told_from_where_they_start_and_the_last_is_the_pictures_metres() 
     let after = Quoins { course: 0.5, long: 0.7, short: 0.3 }.tell(numbers, Ashlar::count())
     assert(Ashlar::told(&after, 0).joint == 0.02 && Quoins::told(&after, Ashlar::count()).long == 0.7, "one after the other, each its own")
     assert(Numbers::of(after.all()).get(6) == 0.7, "kept as a material keeps them")
+}
+
+@test
+fn a_rimmed_surface_is_a_tiling_so_it_can_be_rimmed_again() {
+    let quoined = Rimmed { inner: Ashlar { course: 0.4, length: 0.8 }, rim: Quoins { course: 0.4, long: 0.7, short: 0.35 } }
+    let plinthed = Rimmed { inner: quoined, rim: Quoins { course: 0.6, long: 0.5, short: 0.5, joint: 0.03 }, along: Along::Bottom }
+    let low = Place { at: vec2(3.0, 0.3), edges: Edges { start: 2.0, end: 4.0, bottom: 0.3, top: 5.0 } }
+    let corner = Place { at: vec2(3.0, 2.2), edges: Edges { start: 0.2, end: 4.0, bottom: 2.2, top: 3.0 } }
+    let wall = Place { at: vec2(3.0, 2.2), edges: Edges { start: 2.0, end: 4.0, bottom: 2.2, top: 3.0 } }
+    assert(plinthed.piece(low).id.y >= 200000.0 && plinthed.piece(low).seam == 0.03, "the plinth along the bottom, its own joints")
+    let q = plinthed.piece(corner).id.y
+    assert(q >= 100000.0 && q < 200000.0, "the quoins up the corner above it")
+    assert(plinthed.piece(wall).id.y < 100000.0, "and the wall's stones in the middle")
+    let again: Rimmed<Rimmed<Ashlar, Quoins>, Quoins> = Rimmed::told(&plinthed.tell(Numbers::zero(), 0), 0)
+    assert(again.along == Along::Bottom && again.inner.rim.long == 0.7 && again.rim.joint == 0.03, "the same from its numbers")
+    assert(Rimmed { inner: Ashlar { course: 0.4, length: 0.8 }, rim: Quoins { course: 0.4, long: 0.7, short: 0.35 } }.tell(Numbers::zero(), 0).get(9) == 0.0, "the sides are nought")
 }

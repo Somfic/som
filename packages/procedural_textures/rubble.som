@@ -52,10 +52,8 @@ impl Tiling for Rubble {
         }
         // Where in the stone, from a corner a stone's size from its point.
         let size = cell_size * 1.5
-        Piece { id: nearest, at: at - mine + size * 0.5, size, edge: edge.max(0.0) }
+        Piece { id: nearest, at: at - mine + size * 0.5, size, edge: edge.max(0.0), seam: self.joint }
     }
-
-    fn seam(&self) -> f32 = self.joint;
 
     fn count() -> u32 = 4;
 

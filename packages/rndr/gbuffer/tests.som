@@ -132,7 +132,7 @@ fn a_tiled_look_is_a_fragment_shader_for_each_kind_of_tiling() {
 }
 
 @fragment
-fn quoined(p: Passed, d: &Draw) -> Surface = rimmed<procedural_textures::Ashlar, procedural_textures::Quoins>(p, d, procedural_textures::Edges { start: p.context_more.x, end: p.context_more.y, bottom: p.context_more.z, top: p.context_more.w });
+fn quoined(p: Passed, d: &Draw) -> Surface = tiled<procedural_textures::Rimmed<procedural_textures::Ashlar, procedural_textures::Quoins>>(p, d, procedural_textures::Edges { start: p.context_more.x, end: p.context_more.y, bottom: p.context_more.z, top: p.context_more.w });
 
 @test
 fn a_rimmed_look_is_a_fragment_shader_for_a_tiling_and_a_rim() {
