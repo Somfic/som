@@ -1,0 +1,31 @@
+// Planks: boards side by side, each its own width and length, their ends where they fall, laid along a surface or up it.
+
+/// Boards side by side: each about `width` metres wide, more or less by `vary` of it, and about `length` long, more or less by `spread` of it, their ends where each row's fall (not over
+/// one another), with a `gap` between two. Laid along the surface, or up it if `upright` (a door, a shutter, a fence): either way a place on one is told where it is along the board first
+/// (`Piece::at.x`, the grain) and across it second.
+@Copy
+pub struct Planks {
+    pub width: f32,
+    pub vary: f32 = 0.0,
+    pub length: f32,
+    pub spread: f32 = 0.0,
+    pub gap: f32 = 0.004,
+    pub upright: bool = false,
+}
+
+impl Planks {
+    /// The rows of boards as stones in courses (`Ashlar`): a row a course, a board a stone, the gap the joint.
+    fn rows(&self) -> Ashlar = Ashlar { course: self.width, vary: self.vary, length: self.length, spread: self.spread, joint: self.gap };
+}
+
+impl Tiling for Planks {
+    fn piece(&self, at: Vec2) -> Piece {
+        // Upright, its boards run up the surface: the place turned so that they run along it, which is the grain either way.
+        let along = if self.upright { vec2(at.y, -at.x) } else { at }
+        self.rows().piece(along)
+    }
+
+    fn numbers(&self) -> [Vec4; 2] = [vec4(self.width, self.vary, self.length, self.spread), vec4(self.gap, if self.upright { 1.0 } else { 0.0 }, 0.0, 0.0)];
+
+    fn from_numbers(first: Vec4, more: Vec4) -> Planks = Planks { width: first.x, vary: first.y, length: first.z, spread: first.w, gap: more.x, upright: more.y > 0.5 };
+}
