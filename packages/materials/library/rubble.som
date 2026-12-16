@@ -1,10 +1,10 @@
 // Rubble: walls of stones of no set shape.
 
 /// Rubble, laid as `laid` lays it (`wall_rubble`), each stone filled with a stone's face from the pictures in `folder` (`stone_face`), in joints of mortar, weathered as `W` says.
-pub fn rubble<W: Weather>(folder: string, laid: procedural_textures::Rubble) -> Material = Material {
+pub fn rubble<W: kit::Weather>(folder: string, laid: procedural_textures::Rubble) -> kit::Material = kit::Material {
     name: string::from("rubble"),
     pictures: structure::Pictures::files("{folder}/stone_face", 1.0, 0.04, 0.0),
-    look: Shader { make: () => gbuffer::Look::of(laid_weathered<procedural_textures::Rubble, W>) },
+    look: kit::Shader { make: () => gbuffer::Look::of(kit::laid_weathered<procedural_textures::Rubble, W>) },
     laid: procedural_textures::laid(&laid, 1.0),
     seam: "{folder}/mortar_colour.png",
 };

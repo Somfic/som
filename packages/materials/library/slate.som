@@ -1,0 +1,4 @@
+// Slate: roofs of overlapping slates
+
+/// Slate: roofs of overlapping slates, from the pictures in `folder` (`slate`).
+pub fn slate(folder: string) -> kit::Material = kit::Material::pictured(string::from("slate"), structure::Pictures::files("{folder}/slate", 1.0, 0.02, 0.5));

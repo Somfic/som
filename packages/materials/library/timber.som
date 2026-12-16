@@ -1,4 +1,4 @@
 // Timber: boards and beams, for gates, shutters and hoardings
 
 /// Timber: boards and beams, for gates, shutters and hoardings, from the pictures in `folder` (`timber`).
-pub fn timber(folder: string) -> Material = Material::pictured(string::from("timber"), structure::Pictures::files("{folder}/timber", 1.0, 0.008, 0.0));
+pub fn timber(folder: string) -> kit::Material = kit::Material::pictured(string::from("timber"), structure::Pictures::files("{folder}/timber", 1.0, 0.008, 0.0));

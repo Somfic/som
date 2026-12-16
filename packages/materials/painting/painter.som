@@ -1,0 +1,83 @@
+// Painting: a material's pictures drawn as the program starts, from what each pixel of them is.
+
+/// What a pixel of a material is, before it is turned into pictures: its colour (linear), how high it is (from 0, deepest, to 1, the face), how rough and how metal, how open (1, down to 0
+/// in a crack), and which stone it is in (a number over 0 up to 1 its neighbours don't share; 0 for joints and for what isn't stones), for the renderer to shade each its own.
+@Copy
+pub struct Texel {
+    pub colour: Vec3,
+    pub height: f32,
+    pub roughness: f32 = 0.9,
+    pub metal: f32 = 0.0,
+    pub occlusion: f32 = 1.0,
+    pub stone: f32 = 0.0,
+}
+
+/// How a material's pictures are drawn: `size` pixels each way, covering `metres`, `depth` metres from its highest to its deepest, the renderer shading each stone `variation` apart,
+/// and what each pixel is (`texel`, at its place from 0 up to 1 each way, which wraps: the pictures tile). `name` is what they are called.
+pub struct Painter {
+    pub name: string,
+    pub size: i32,
+    pub metres: f32,
+    pub depth: f32,
+    pub variation: f32 = 0.0,
+    pub texel: fn(f32, f32) -> Texel,
+}
+
+impl Painter {
+    /// The pictures, drawn: the colour (sRGB), the normal map (the slope of the heights, green up, so that the bumps and the shading agree), occlusion, roughness and metalness in red,
+    /// green and blue, and the heights (in red and blue, and which stone in green).
+    pub fn paint(&self) -> structure::Drawn {
+        let n = .size
+        let count = (n * n) as usize
+        let mut heights: List<f32> = List::with_capacity(count)
+        let mut colour: List<u32> = List::with_capacity(count)
+        let mut surface: List<u32> = List::with_capacity(count)
+        let mut height: List<u32> = List::with_capacity(count)
+        for y in 0..n {
+            for x in 0..n {
+                let t = (.texel)(x as f32 / n as f32, y as f32 / n as f32)
+                heights.push(t.height)
+                colour.push(pack(screen(t.colour.x), screen(t.colour.y), screen(t.colour.z)))
+                surface.push(pack(t.occlusion, t.roughness, t.metal))
+                height.push(pack(t.height, t.stone, t.height))
+            }
+        }
+        // A slope is taken over two pixels, each `metres / size` across, and a height of 1 is `depth` deep.
+        let strength = .depth * n as f32 / (2.0 * .metres)
+        let at = (x: i32, y: i32) => height_at(&heights, (wrapped(y, n) * n + wrapped(x, n)) as usize)
+        let mut normal: List<u32> = List::with_capacity(count)
+        for y in 0..n {
+            for x in 0..n {
+                let across = (at(x + 1, y) - at(x - 1, y)) * strength
+                let down = (at(x, y + 1) - at(x, y - 1)) * strength
+                let d = vec3(-across, down, 1.0).normalized
+                normal.push(pack(d.x * 0.5 + 0.5, d.y * 0.5 + 0.5, d.z * 0.5 + 0.5))
+            }
+        }
+        structure::Drawn { colour: image::Image::from_rgba8(n, n, colour.as_slice()), normal: image::Image::from_rgba8(n, n, normal.as_slice()), surface: image::Image::from_rgba8(n, n, surface.as_slice()), height: image::Image::from_rgba8(n, n, height.as_slice()) }
+    }
+
+    /// The pictures as a material has them, drawn (`paint`), called after the painter.
+    pub fn pictures(&self) -> structure::Pictures = structure::Pictures { drawn: self.paint(), ..self.unpainted() };
+
+    /// The same, not drawn yet: only what they are called and how big.
+    pub fn unpainted(&self) -> structure::Pictures = structure::Pictures { colour: "materials/{.name}_colour", normal: "materials/{.name}_normal", surface: "materials/{.name}_surface", height: "materials/{.name}_height", metres: .metres, depth: .depth, variation: .variation };
+}
+
+/// `v` from 0 to 1 as a byte, past either end the nearest.
+fn byte(v: f32) -> u32 = (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u32;
+
+/// Three numbers from 0 to 1 as a pixel's red, green and blue, opaque.
+fn pack(r: f32, g: f32, b: f32) -> u32 = byte(r) | (byte(g) << 8) | (byte(b) << 16) | (255 << 24);
+
+/// Light (linear) as the screen takes it: sRGB.
+fn screen(linear: f32) -> f32 {
+    let c = linear.clamp(0.0, 1.0)
+    if c <= 0.0031308 { c * 12.92 } else { 1.055 * c.pow(1.0 / 2.4) - 0.055 }
+}
+
+/// The `i`th of `heights`, or 0 past the end.
+fn height_at(heights: &List<f32>, i: usize) -> f32 {
+    let h = heights.get(i) else return 0.0
+    *h
+}

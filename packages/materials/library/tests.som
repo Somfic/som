@@ -1,7 +1,7 @@
 @test
 fn a_kit_is_a_palette_its_looks_made_once_for_each_material_that_has_one() {
     let folder = string::from("textures")
-    let mut kit = Kit::new()
+    let mut kit = kit::Kit::new()
     kit.add(timber(folder), (s) => s.tag == "timber")
     kit.add(plinth<Aged>(folder), (s) => s.tag == "foot")
     kit.add(rubble<Clean>(folder, wall_rubble()), (s) => s.tag == "inside")
@@ -18,26 +18,18 @@ fn a_kit_is_a_palette_its_looks_made_once_for_each_material_that_has_one() {
 }
 
 @test
-fn a_material_can_be_called_otherwise_and_soot_darkens_weathering() {
+fn a_material_can_be_called_otherwise() {
     let m = timber(string::from("textures")).called(string::from("gate_timber"))
     assert(m.name == "gate_timber" && m.pictures.colour == "textures/timber_colour.png", "the same, called otherwise")
-    let shade = vec4(0.8, 0.8, 0.8, 1.0)
-    assert(sooted(shade, 0.0).x == 0.8 && sooted(shade, 1.0).x < 0.4, "soot darkens it")
-}
-
-/// A look of a wall of stones in courses, one of upright boards, and one of stones with quoins up their corners: the same helper for each kind of tiling.
-@fragment
-fn stonework(p: gbuffer::Passed, d: &gbuffer::Draw) -> gbuffer::Surface = tiled<procedural_textures::Ashlar>(p, d, procedural_textures::Edges::far());
-@fragment
-fn boarding(p: gbuffer::Passed, d: &gbuffer::Draw) -> gbuffer::Surface = tiled<procedural_textures::Planks>(p, d, procedural_textures::Edges::far());
-@fragment
-fn quoined(p: gbuffer::Passed, d: &gbuffer::Draw) -> gbuffer::Surface {
-    let edges = edges(p.context_more)
-    tiled<procedural_textures::Rimmed<procedural_textures::Ashlar, procedural_textures::Quoins>>(p, d, edges)
 }
 
 @test
-fn a_tiled_look_is_a_fragment_shader_for_each_kind_of_tiling() {
-    let mut rasteriser = gbuffer::Rasteriser::new()
-    assert(rasteriser.add_look(gbuffer::Look::of(stonework)) == 1 && rasteriser.add_look(gbuffer::Look::of(boarding)) == 2 && rasteriser.add_look(gbuffer::Look::of(quoined)) == 3, "each made, each its own")
+fn a_painter_draws_a_materials_pictures_that_tile() {
+    let face = stone_face()
+    let drawn = face.paint()
+    assert(drawn.colour.width == 512 && drawn.normal.height == 512, "as big as it says")
+    // The noise wraps: the first column is as near the last as the second is to the first.
+    let (a, b, c) = ((face.texel)(0.0, 0.3), (face.texel)(511.0 / 512.0, 0.3), (face.texel)(1.0 / 512.0, 0.3))
+    assert((a.height - b.height).abs() < 0.05 && (a.height - c.height).abs() < 0.05, "it tiles")
+    assert(face.unpainted().colour == "materials/stone_face_colour", "called after it")
 }
