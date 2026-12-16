@@ -31,7 +31,9 @@ impl Rim for Quoins {
 
     fn seam(&self) -> f32 = self.joint;
 
-    fn numbers(&self) -> [Vec4; 2] = [vec4(self.course, self.long, self.short, self.joint), vec4(0.0, 0.0, 0.0, 0.0)];
+    fn count() -> u32 = 4;
 
-    fn from_numbers(first: Vec4, more: Vec4) -> Quoins = Quoins { course: first.x, long: first.y, short: first.z, joint: first.w };
+    fn tell(&self, into: Numbers, from: u32) -> Numbers = into.with(from + 0, self.course).with(from + 1, self.long).with(from + 2, self.short).with(from + 3, self.joint);
+
+    fn told(numbers: &Numbers, from: u32) -> Quoins = Quoins { course: numbers.get(from + 0), long: numbers.get(from + 1), short: numbers.get(from + 2), joint: numbers.get(from + 3) };
 }

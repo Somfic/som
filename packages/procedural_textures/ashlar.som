@@ -37,7 +37,9 @@ impl Tiling for Ashlar {
 
     fn seam(&self) -> f32 = self.joint;
 
-    fn numbers(&self) -> [Vec4; 2] = [vec4(self.course, self.vary, self.length, self.spread), vec4(self.joint, 0.0, 0.0, 0.0)];
+    fn count() -> u32 = 5;
 
-    fn from_numbers(first: Vec4, more: Vec4) -> Ashlar = Ashlar { course: first.x, vary: first.y, length: first.z, spread: first.w, joint: more.x };
+    fn tell(&self, into: Numbers, from: u32) -> Numbers = into.with(from + 0, self.course).with(from + 1, self.vary).with(from + 2, self.length).with(from + 3, self.spread).with(from + 4, self.joint);
+
+    fn told(numbers: &Numbers, from: u32) -> Ashlar = Ashlar { course: numbers.get(from + 0), vary: numbers.get(from + 1), length: numbers.get(from + 2), spread: numbers.get(from + 3), joint: numbers.get(from + 4) };
 }

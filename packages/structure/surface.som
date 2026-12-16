@@ -32,7 +32,7 @@ pub struct Material {
     pub when: fn(&Surface) -> bool,
     /// Which of the renderer's looks it is drawn with (`model::Material::look`): 0 for none, or the number a look was given, which reads what the faces' corners tell (`Shade::told`).
     pub look: u32,
-    /// What it tells its look (`model::Material::look_numbers`): how its pieces are laid and the rim along its edges (`tell_look`, `tell_rim`).
+    /// What it tells its look (`model::Material::look_numbers`): how its pieces are laid, as `procedural_textures::Numbers` holds them (`tell_look`).
     pub look_numbers: [Vec4; 4] = [vec4(0.0, 0.0, 0.0, 0.0), vec4(0.0, 0.0, 0.0, 0.0), vec4(0.0, 0.0, 0.0, 0.0), vec4(0.0, 0.0, 0.0, 0.0)],
     /// The picture of what fills the seams of a look that lays it in pieces (`model::Material::seam`): a file, or none for seams that are only darker.
     pub seam: string = string::from(""),
@@ -57,24 +57,9 @@ impl Palette {
         for m in &mut .materials { if m.name == name { m.look = look } }
     }
 
-    /// The material called `name` tells its look `numbers` (`Material::look_numbers`).
-    pub fn tell_look(&mut self, name: &string, numbers: [Vec4; 2]) {
-        for m in &mut .materials {
-            if m.name == name {
-                m.look_numbers[0] = numbers[0]
-                m.look_numbers[1] = numbers[1]
-            }
-        }
-    }
-
-    /// The material called `name` tells its look the rim along its edges, `numbers` (the last eight of `Material::look_numbers`: `procedural_textures::Rim::numbers`).
-    pub fn tell_rim(&mut self, name: &string, numbers: [Vec4; 2]) {
-        for m in &mut .materials {
-            if m.name == name {
-                m.look_numbers[2] = numbers[0]
-                m.look_numbers[3] = numbers[1]
-            }
-        }
+    /// The material called `name` tells its look `numbers` (`Material::look_numbers`): how it is laid, say (`procedural_textures::laid`).
+    pub fn tell_look(&mut self, name: &string, numbers: procedural_textures::Numbers) {
+        for m in &mut .materials { if m.name == name { m.look_numbers = numbers.all() } }
     }
 
     /// The seams of the material called `name`, as a look lays it in pieces, filled with the picture `file` (the mortar between its stones, say).
