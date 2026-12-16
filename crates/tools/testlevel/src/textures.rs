@@ -195,6 +195,25 @@ fn coursed(name: &'static str, shade: f32, warm: f32) -> Set {
     })
 }
 
+/// The face of one stone, with no joints, courses or mortar: chisel-dressed, broad facets with finer tooling over them, pitted, and damp in patches, in the colours of `coursed`'s stone of
+/// the same `shade` and `warm`. What a look that lays its own stones (`rndr::gbuffer::tiled`) fills each with, from a place of the stone's own. A metre across.
+fn stone_face(name: &'static str, shade: f32, warm: f32) -> Set {
+    draw_deep(name, 512, 1.0, STONE_DEPTH, |x, y| {
+        let face = 0.65 * fbm(x, y, 3, 3, 3, 54) + 0.35 * fbm(x, y, 14, 14, 3, 65);
+        let pits = ((fbm(x, y, 10, 10, 3, 55) - 0.72) * 9.0).clamp(0.0, 1.0);
+        let damp = ((fbm(x, y, 2, 2, 3, 62) - 0.55) * 3.0).clamp(0.0, 1.0);
+        let grain = (0.6 + 0.8 * face - 0.2 * pits) * (0.8 + 0.4 * fbm(x, y, 1, 1, 3, 64));
+        Texel {
+            colour: [shade * (0.95 + 0.15 * warm) * grain * (1.0 - 0.3 * damp), shade * (0.92 + 0.06 * warm) * grain * (1.0 - 0.15 * damp), shade * (0.85 - 0.05 * warm) * grain * (1.0 - 0.3 * damp)],
+            height: (0.62 + 0.45 * (face - 0.5) - 0.1 * pits).clamp(0.3, 1.0),
+            roughness: (0.72 + 0.2 * pits - 0.15 * face + 0.1 * damp).clamp(0.45, 1.0),
+            metal: 0.0,
+            occlusion: 1.0 - 0.4 * pits,
+            stone: 0.0,
+        }
+    })
+}
+
 /// Concrete tiles a metre square, their joints sunk, lighter and darker ones in a checker so that a size can be read off them. Two metres
 /// across: two tiles by two.
 fn floor() -> Set {
@@ -583,7 +602,7 @@ pub fn all() -> Vec<Set> {
 /// The surfaces the level's castle is built of, which the level's file doesn't use: the walls' coursed stone, in the grey of the walls, the pale limestone of the parapets and the
 /// dark plinth, rubble for the faces nobody sees much of, the dressed stone of the details, and the cobbles of the ground. Written beside the others.
 pub fn castle() -> Vec<Set> {
-    vec![coursed("stone", 0.125, 0.5), coursed("limestone", 0.2, 0.9), coursed("plinth", 0.07, 0.2), rubble(), mortar(), timber(), iron(), slate(), cloth(), ashlar(), cobbles()]
+    vec![stone_face("stone_face", 0.125, 0.5), coursed("stone", 0.125, 0.5), coursed("limestone", 0.2, 0.9), coursed("plinth", 0.07, 0.2), rubble(), mortar(), timber(), iron(), slate(), cloth(), ashlar(), cobbles()]
 }
 
 /// A picture of `size` by `size` pixels of three bytes each, as a PNG, its pixels deflated.
