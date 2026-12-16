@@ -21,7 +21,8 @@ impl Ashlar {
 }
 
 impl Tiling for Ashlar {
-    fn piece(&self, at: Vec2) -> Piece {
+    fn piece(&self, place: Place) -> Piece {
+        let at = place.at
         // The course: the one whose lines the place is between, of the one it would be in were they all alike and those either side.
         let mut k = (at.y / self.course).floor()
         if at.y < self.line(k) { k -= 1.0 } else if at.y >= self.line(k + 1.0) { k += 1.0 }

@@ -19,10 +19,11 @@ impl Planks {
 }
 
 impl Tiling for Planks {
-    fn piece(&self, at: Vec2) -> Piece {
+    fn piece(&self, place: Place) -> Piece {
+        let at = place.at
         // Upright, its boards run up the surface: the place turned so that they run along it, which is the grain either way.
         let along = if self.upright { vec2(at.y, -at.x) } else { at }
-        self.rows().piece(along)
+        self.rows().piece(Place::at(along))
     }
 
     fn seam(&self) -> f32 = self.gap;

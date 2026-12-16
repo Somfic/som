@@ -373,14 +373,14 @@ mod fn inside() -> procedural_textures::Rubble = procedural_textures::Rubble { s
 @fragment
 mod fn weathered_rubble(p: gbuffer::Passed, d: &gbuffer::Draw) -> gbuffer::Surface {
     let told = structure::Shade::told(p.position, p.normal.normalized, p.context)
-    gbuffer::tiled<procedural_textures::Rubble>(p, d).tinted(weathered(&told).xyz)
+    gbuffer::tiled<procedural_textures::Rubble>(p, d, structure::Shade::edges(p.context_more)).tinted(weathered(&told).xyz)
 }
 
 /// The walls' coursed stone, laid as it is drawn (`gbuffer::rimmed`, as `walls` lays it with quoins up its sharp corners as `corners` lays them, each stone filled with a stone's face) and weathered as `weathered_stone` weathers the rest.
 @fragment
 mod fn weathered_ashlar(p: gbuffer::Passed, d: &gbuffer::Draw) -> gbuffer::Surface {
     let told = structure::Shade::told(p.position, p.normal.normalized, p.context)
-    gbuffer::rimmed<procedural_textures::Ashlar, procedural_textures::Quoins>(p, d).tinted(weathered(&told).xyz)
+    gbuffer::rimmed<procedural_textures::Ashlar, procedural_textures::Quoins>(p, d, structure::Shade::edges(p.context_more)).tinted(weathered(&told).xyz)
 }
 
 /// The weathering of the walls' and towers' faces, outside, inside and parapets, painted on the CPU: for a renderer that has no looks (the path tracer), where `weathered_stone` is not drawn, in cells 40 centimetres across.

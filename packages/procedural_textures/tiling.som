@@ -15,15 +15,45 @@ impl Piece {
     pub fn random(&self, salt: f32) -> f32 = hash(self.id, salt);
 }
 
-/// What covers a surface in pieces: which piece covers each place of it (`piece`, at a place in metres, along the surface and up it), how wide the seams between pieces are (`seam`: a
+/// What covers a surface in pieces: which piece covers each place of it (`piece`: where the place is, in metres along the surface and up it, and how far from its edges, for a tiling that minds them), how wide the seams between pieces are (`seam`: a
 /// place nearer than half of it to a piece's edge is in one), and the numbers it is (`numbers`, for a material to say which of its kind it is; `from_numbers` the other way): seven of
 /// its own, the eighth (`more.w`) being the look's, which a tiling leaves nought. What each kind of tiling is, is a file of its own.
 pub trait Tiling {
-    pub fn piece(&self, at: Vec2) -> Piece;
+    pub fn piece(&self, place: Place) -> Piece;
     pub fn seam(&self) -> f32;
     pub fn numbers(&self) -> [Vec4; 2];
     pub fn from_numbers(first: Vec4, more: Vec4) -> Self;
 }
 
 /// A number from 0 up to 1 for the place `p` (whole numbers, most often) and `salt`, the same each time and nothing like the one a place over.
+/// How far a place of a surface is from its edges, in metres: from the start of the side it is on and from its end (along the surface), above its bottom and below its top. A long way
+/// (`Edges::far`) where it has no edge there, or none is told: a tower's round sides, say. Which edges a surface has is told by what made it (`structure::Shade::edges`, the corners of a structure's faces).
+@Copy
+pub struct Edges {
+    pub start: f32,
+    pub end: f32,
+    pub bottom: f32,
+    pub top: f32,
+}
+
+impl Edges {
+    /// No edges anywhere near.
+    pub fn far() -> Edges = Edges { start: 1000.0, end: 1000.0, bottom: 1000.0, top: 1000.0 };
+}
+
+/// A place of a surface: where it is (`at`, in metres, along the surface and up it) and how far from its edges (`edges`).
+@Copy
+pub struct Place {
+    pub at: Vec2,
+    pub edges: Edges,
+}
+
+impl Place {
+    /// The place `at`, with no edges near it.
+    pub fn at(at: Vec2) -> Place = Place { at, edges: Edges::far() };
+
+    /// The place `by` metres from this one (along the surface and up it): its edges as far as they then are, the start and the bottom further, the end and the top nearer.
+    pub fn moved(&self, by: Vec2) -> Place = Place { at: self.at + by, edges: Edges { start: self.edges.start + by.x, end: self.edges.end - by.x, bottom: self.edges.bottom + by.y, top: self.edges.top - by.y } };
+}
+
 pub fn hash(p: Vec2, salt: f32) -> f32 = ((p.x * 12.9898 + p.y * 78.233 + salt * 37.719).sin() * 43758.547).fract();

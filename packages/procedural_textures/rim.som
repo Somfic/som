@@ -12,16 +12,20 @@ pub trait Rim {
     pub fn from_numbers(first: Vec4, more: Vec4) -> Self;
 }
 
-/// The piece a place is on, of a surface laid by `inner` (at `at`, as a tiling is asked) with `rim` along an edge `from` metres away and `along` it, at the `side` end of its face: the
+/// The piece `place` is on, of a surface laid by `inner` with `rim` along the nearer of the edges at the start and the end of its side, laid up the edge by how high the place is: the
 /// rim's where the place is within its reach, and the tiling's past it, cut off where the rim ends (its edge no further from the place than the rim is). A rim's pieces are told from the
 /// tiling's (`Piece::id`, its second number 100000 more), so that each is its own.
-pub fn rimmed<I: Tiling, R: Rim>(inner: &I, rim: &R, at: Vec2, along: f32, from: f32, side: f32) -> Piece {
+pub fn rimmed<I: Tiling, R: Rim>(inner: &I, rim: &R, place: Place) -> Piece {
+    let at_start = place.edges.start <= place.edges.end
+    let from = if at_start { place.edges.start } else { place.edges.end }
+    let side = if at_start { 0.0 } else { 1.0 }
+    let along = place.at.y
     let reach = rim.reach(along, side)
     if from < reach {
         let piece = rim.piece(along, from, side)
         return Piece { id: piece.id + vec2(0.0, 100000.0), at: piece.at, size: piece.size, edge: piece.edge }
     }
-    let piece = inner.piece(at)
+    let piece = inner.piece(place)
     Piece { id: piece.id, at: piece.at, size: piece.size, edge: piece.edge.min(from - reach) }
 }
 

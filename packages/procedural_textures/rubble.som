@@ -21,7 +21,8 @@ impl Rubble {
 }
 
 impl Tiling for Rubble {
-    fn piece(&self, at: Vec2) -> Piece {
+    fn piece(&self, place: Place) -> Piece {
+        let at = place.at
         let cell_size = vec2(self.size * self.long, self.size)
         let home = vec2((at.x / cell_size.x).floor(), (at.y / cell_size.y).floor())
         // The nearest point, among the cells round the place's own.
