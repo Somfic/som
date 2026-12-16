@@ -74,3 +74,41 @@ fn upright_planks_run_up_the_surface_and_a_place_on_one_is_told_along_its_grain(
     let again = Planks::from_numbers(door.numbers()[0], door.numbers()[1])
     assert(again.upright && again.width == door.width, "the same planks from their numbers")
 }
+
+@test
+fn rubble_stones_are_of_no_set_shape_and_their_edges_are_halfway_to_the_next() {
+    let wall = Rubble { size: 0.35, long: 1.4, irregular: 0.9, joint: 0.02 }
+    let mut sides_differ = false
+    for i in 0..50 {
+        for k in 0..30 {
+            let at = vec2(i as f32 * 0.071, k as f32 * 0.053)
+            let piece = wall.piece(at)
+            assert(piece.edge >= 0.0 && piece.edge < 0.35 * 1.4, "{at.x} {at.y}: an edge as near as a stone is big: {piece.edge}")
+            // A step towards the edge stays on the stone, or crosses to another just past it.
+            let point = at - piece.at + piece.size * 0.5
+            assert(wall.piece(point).id.x == piece.id.x && wall.piece(point).id.y == piece.id.y, "its point is on it")
+        }
+    }
+    // Not boxes: along a row of places the stones change at no set spacing.
+    let mut last = wall.piece(vec2(0.0, 0.5)).id
+    let mut since: i32 = 0
+    let mut runs: List<i32> = List::empty()
+    for i in 1..300 {
+        let id = wall.piece(vec2(i as f32 * 0.01, 0.5)).id
+        since += 1
+        if id.x != last.x || id.y != last.y {
+            runs.push(since)
+            since = 0
+        }
+        last = id
+    }
+    for r in &runs { if (r - nth_run(&runs, 0)).abs() > 3 { sides_differ = true } }
+    assert(sides_differ, "stones of their own sizes")
+    let again = Rubble::from_numbers(wall.numbers()[0], wall.numbers()[1])
+    assert(again.piece(vec2(1.0, 1.0)).id.x == wall.piece(vec2(1.0, 1.0)).id.x, "the same stones from their numbers")
+}
+
+fn nth_run(runs: &List<i32>, i: usize) -> i32 {
+    let got = runs.get(i) else return 0
+    *got
+}
