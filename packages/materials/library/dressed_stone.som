@@ -1,8 +1,8 @@
 // Dressed stone: stone cut to shape, for courses, copings, corbels, frames and gates.
 
 /// Stone cut to shape, weathered as `W` says.
-pub fn dressed_stone<W: kit::Weather>() -> kit::Material = kit::Material {
-    look: kit::Shader { make: () => gbuffer::Look::of(kit::weathered<W>) },
+pub fn dressed_stone<W: looks::Weather>() -> kit::Material = kit::Material {
+    look: kit::Shader { make: () => gbuffer::Look::of(looks::weathered<W>) },
     ..kit::Material::painted(string::from("dressed_stone"), painting::Painter { name: string::from("dressed_stone"), size: 512, metres: 1.6, depth: 0.006, texel: tooled })
 };
 

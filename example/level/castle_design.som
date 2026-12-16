@@ -139,7 +139,7 @@ mod fn castle_materials() -> materials::kit::Kit {
 /// How the castle's stone weathers (`weathered`).
 struct Castle {}
 
-impl materials::kit::Weather for Castle {
+impl materials::looks::Weather for Castle {
     fn shade(s: &structure::Shade) -> Vec4 = weathered(s);
 }
 
@@ -297,9 +297,9 @@ mod fn putlog_holes() -> structure::Opening {
 /// hole.
 mod fn cracks() -> structure::Crack = structure::Crack { tag: string::from("outside"), when: (s) => s.tag == "outside" || s.tag == "parapet" || s.tag == "inside", spacing: 1.5, length: 6.0, width: 0.05 };
 
-/// How a place on the castle's stone is weathered, as a colour the stone's is multiplied by: as old stone is (`materials::kit::aged`: damp, soot, dirt splashed up, rain streaks under its
+/// How a place on the castle's stone is weathered, as a colour the stone's is multiplied by: as old stone is (`materials::looks::aged`: damp, soot, dirt splashed up, rain streaks under its
 /// holes and tops, walks worn along their middles), and burnt where it was breached (`damage`).
-mod fn weathered(s: &structure::Shade) -> Vec4 = materials::kit::sooted(materials::kit::aged(s), damage(s.at));
+mod fn weathered(s: &structure::Shade) -> Vec4 = materials::looks::sooted(materials::looks::aged(s), damage(s.at));
 
 /// Where the castle was breached in a siege long ago: the south of the curve at the back of the outer ward (round where the wall is at three quarters of a turn round the curve's middle, a
 /// little past it), most damaged high up and fading over twelve metres, in patches, and nothing elsewhere.

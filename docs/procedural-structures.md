@@ -33,8 +33,9 @@ look, how it is laid and what fills its seams. A scene puts them in a `Kit` with
 fragment shaders (`weathered<W>`, `laid_weathered<T, W>`), weathered as the scene's `Weather` says: `Aged`, `Clean`, or
 its own (the castle's is aged, and sooted where it was breached). Each material's pictures are
 painted as the program starts (`painting::Painter`: what each pixel is, from noise that tiles), each painter once
-however many materials use it, so a material needs no files. In folders: `library` (the materials), `kit` (Material,
-Kit, Weather, the looks), `painting`, `patterns`.
+however many materials use it, so a material needs no files. In folders: `patterns` (where the pieces of a surface are),
+`painting` (what a piece looks like), `looks` (the two put together, and weathered), `library` (the materials) and `kit`
+(Material and Kit).
 
 ## Patterns: surfaces covered in pieces
 
@@ -54,16 +55,16 @@ repeat. It is arithmetic alone, so the same function runs on the CPU (tested the
   corner, the other way round on its other side). `Rimmed { inner, rim, along }` lays a rim along the sides, the bottom
   or the top of a surface and the inner pattern past it, and is a `Pattern` itself, so rims nest: quoins up the corners
   and a plinth along the bottom is a `Rimmed` in a `Rimmed`.
-- **The look** is one generic helper in the library, `materials::kit::tiled<T: Pattern>(p, draw, edges)`: the material's own
+- **The look** is one generic helper in the library, `materials::looks::tiled<T: Pattern>(p, draw, edges)`: the material's own
   pictures read in each piece from a place of its own, each piece its own shade, its edge rounded over (the bumps bent,
   less light in), and the seams filled with the material's seam picture (`model::Material::seam`) or darkened. Far off,
   where a pixel covers as much as a seam is wide, the seams and edges fade to their average. The renderer and
-  structures know nothing of patterns: the library reads the edges a structure tells (`materials::kit::edges`). A look is one line, with anything of its own after (the castle
-  weathers it): `materials::kit::tiled<Rimmed<Ashlar, Quoins>>(p, d, materials::kit::edges(p.context_more))`.
+  structures know nothing of patterns: the library reads the edges a structure tells (`materials::looks::edges`). A look is one line, with anything of its own after (the castle
+  weathers it): `materials::looks::tiled<Rimmed<Ashlar, Quoins>>(p, d, materials::looks::edges(p.context_more))`.
 - **Where the edges come from**: each corner of a structure's upright face tells how far it is from the start and end
   of its side, where the outline turns sharply there (`EDGE_TURN`: a square tower's corners, not a round one's sides),
   above its bottom and below its top (`model::Mesh::contexts_more`, `gbuffer::Passed::context_more`);
-  `materials::kit::edges` reads them.
+  `materials::looks::edges` reads them.
 - **Per material**: which look, its numbers and its seam picture (`structure::Palette::give_look`, `tell_look`,
   `give_seam`). Where a place is on a structure's surface comes from its second coordinates, which a structure gives in
   metres (`model::Mesh::uvs1`), and from how high it is, so courses are level across walls and towers.

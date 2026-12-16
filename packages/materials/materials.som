@@ -2,19 +2,21 @@
 //!
 //! - `library`: the materials, a file each (`coursed_stone`, `rubble`, `dressed_stone`, `plinth`, `limestone`, `mortar`, `timber`, `iron`, `cloth`, `slate`, `cobbles`): what each is
 //!   drawn with, how it is laid, and how its pictures are painted.
-//! - `kit`: what a material is (`Material`), a scene's kit of them (`Kit`: which faces are of which, made into a `structure::Palette` with their looks given to the renderer), how stone
-//!   weathers (`Weather`: `Aged`, `Clean`, or the scene's own), and the looks, generic fragment shaders (`weathered`, `laid_weathered`, drawing with `tiled`).
+//! - `kit`: what a material is (`Material`), and a scene's kit of them (`Kit`: which faces are of which, made into a `structure::Palette`, their pictures painted and their
+//!   looks given to the renderer).
+//! - `looks`: how a material is drawn, a pattern and its painted pictures put together (`tiled`), weathered as a scene says (`Weather`: `Aged`, `Clean`, or its own).
 //! - `painting`: a material's pictures painted as the program starts, from what each pixel is (`Painter`, `Texel`), with noise that tiles.
 //! - `patterns`: which piece of a surface laid in pieces each place is on, and how far from its edges, arithmetic alone, for the CPU and the GPU alike.
 //!
 //! ```
 //! let mut kit = materials::kit::Kit::new()
 //! kit.add(materials::library::timber(), (s) => s.tag == "timber")
-//! kit.add(materials::library::coursed_stone<materials::kit::Aged>(materials::library::ashlar_with_quoins()), (s) => true)
+//! kit.add(materials::library::coursed_stone<materials::looks::Aged>(materials::library::ashlar_with_quoins()), (s) => true)
 //! let palette = kit.palette(&mut rasteriser)
 //! ```
 
 pub use materials::kit
+pub use materials::looks
 pub use materials::library
 pub use materials::painting
 pub use materials::patterns

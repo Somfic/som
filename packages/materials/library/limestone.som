@@ -1,8 +1,8 @@
 // Limestone: pale stone for parapets, walks and roofs.
 
 /// Pale coursed limestone, painted whole (`coursed_wall`), weathered as `W` says.
-pub fn limestone<W: kit::Weather>() -> kit::Material = kit::Material {
-    look: kit::Shader { make: () => gbuffer::Look::of(kit::weathered<W>) },
+pub fn limestone<W: looks::Weather>() -> kit::Material = kit::Material {
+    look: kit::Shader { make: () => gbuffer::Look::of(looks::weathered<W>) },
     ..kit::Material::painted(string::from("limestone"), painting::Painter { name: string::from("limestone"), size: 1024, metres: 3.2, depth: 0.06, variation: 0.3, texel: pale })
 };
 
