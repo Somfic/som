@@ -137,6 +137,7 @@ fn warnings(main: &Path) -> Vec<String> {
             | Warning::CantRun(_)
             | Warning::NeedlessCast(_)
             | Warning::NeedlessFrom { .. }
+            | Warning::SettledCondition(_)
             | Warning::NeedlessParens(_)
             | Warning::NeedlessSemicolon(_)
             | Warning::NeedlessComma(_)

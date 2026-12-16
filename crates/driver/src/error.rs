@@ -98,6 +98,9 @@ pub enum Warning {
         call: som_base::Span,
         arg: som_base::Span,
     },
+    /// A condition that's always true, or never, from what's known where it's worked out:
+    /// `if i < xs.len` where that's known already, `x >= 0` of a `u8`.
+    SettledCondition(som_prove::conditions::Settled),
     /// `(a * b) + c`: parentheses, the whole group, that change nothing about how it reads.
     /// Likewise only shown faded.
     NeedlessParens(som_base::Span),
@@ -132,6 +135,7 @@ impl Warning {
             Warning::CantRun(w) => format!("{w:?}"),
             Warning::NeedlessCast(_) => "NeedlessCast".to_string(),
             Warning::NeedlessFrom { .. } => "NeedlessFrom".to_string(),
+            Warning::SettledCondition(_) => "SettledCondition".to_string(),
             Warning::NeedlessParens(_) => "NeedlessParens".to_string(),
             Warning::NeedlessSemicolon(_) => "NeedlessSemicolon".to_string(),
             Warning::NeedlessComma(_) => "NeedlessComma".to_string(),
@@ -168,6 +172,7 @@ impl Warning {
                         given,
                     ))
             }
+            Warning::SettledCondition(settled) => settled_diagnostic(settled),
             Warning::NeedlessSemicolon(span) => Diagnostic::hint("this `;` isn't needed")
                 .with_label(Label::primary(span.clone(), "the statement ends here without it"))
                 .with_fix(Fix::replace(msg!["remove the `;`"], span.clone(), String::new())),
@@ -247,6 +252,37 @@ fn parens_of(group: &som_base::Span) -> (som_base::Span, som_base::Span) {
         som_base::Span::from_range(start..start + 1, source.clone()),
         som_base::Span::from_range(end - 1..end, source),
     )
+}
+
+/// Said of a condition that's always true, or never: what it means for what it's part of.
+fn settled_diagnostic(settled: &som_prove::conditions::Settled) -> Diagnostic {
+    use som_prove::conditions::Kind;
+    let label = match settled.truth {
+        true => "what's known here says it always holds",
+        false => "what's known here says it never holds",
+    };
+    let (message, hint) = match (settled.kind, settled.truth) {
+        (Kind::If, true) => ("this condition is always true", "what it guards always runs: the check isn't needed"),
+        (Kind::If, false) => ("this condition is never true", "what it guards never runs"),
+        (Kind::ElseIf, true) => (
+            "this `else if` is always true",
+            "the branches before it leave only this case: it can be a plain `else`",
+        ),
+        (Kind::ElseIf, false) => ("this `else if` is never true", "the branches before it cover every case: it never runs"),
+        (Kind::While, true) => ("this loop's condition is always true", "it only ends at a `break` or `return`: it can be a `loop`"),
+        (Kind::While, false) => ("this loop's condition is never true", "the loop never runs"),
+        (Kind::Side, true) => ("this side of the `&&` is always true", "the other side alone says the same"),
+        (Kind::Side, false) => ("this side of the `||` is never true", "the other side alone says the same"),
+        (Kind::Value, true) => ("this is always true", "it's the same as `true`"),
+        (Kind::Value, false) => ("this is never true", "it's the same as `false`"),
+    };
+    let mut d = Diagnostic::warning(message)
+        .with_label(Label::primary(settled.span.clone(), label))
+        .with_hint(hint);
+    if let Some(fix) = &settled.fix {
+        d = d.with_fix(fix.clone());
+    }
+    d
 }
 
 /// What `call` has around `arg`: `string::from(` and `)`.

@@ -107,7 +107,21 @@ impl Prover<'_> {
                 then,
                 otherwise,
             } => {
+                // `if c @unreachable;` says `c` never holds, which is its point.
+                let unreachable = |s: &Id<Stmt>| {
+                    matches!(&self.ast.stmts[*s], Stmt::Expr(e) if matches!(self.ast.exprs[*e], Expr::Unreachable | Expr::Fail(_)))
+                };
+                let guard = matches!(&then[..], [only] if unreachable(only));
+                self.judging += usize::from(guard);
                 self.expr(*condition);
+                self.judging -= usize::from(guard);
+                let part = match otherwise {
+                    None => crate::conditions::Part::If,
+                    Some(_) => crate::conditions::Part::IfElse,
+                };
+                if !guard {
+                    self.judge(*condition, part);
+                }
                 let before = self.facts.clone();
                 let cond = self.cond(*condition, true, &as_is);
                 self.facts.assume(&cond);
@@ -139,6 +153,9 @@ impl Prover<'_> {
             }
             Stmt::While { condition, body } => {
                 let condition = *condition;
+                // Known to go round at least once: after it, things are as the body leaves them.
+                let entered = self.cond(condition, true, &as_is);
+                let runs = self.facts.holds(&entered);
                 let held = self.loop_invariants(body, &|p| {
                     let cond = p.cond(condition, true, &as_is);
                     p.facts.assume(&cond);
@@ -147,11 +164,19 @@ impl Prover<'_> {
                 // `while *slots.at(slot) != 0` with `slot < slots.capacity` kept by the body.
                 held.iter().for_each(|cond| self.facts.assume(cond));
                 self.expr(condition);
+                self.judge(condition, crate::conditions::Part::While);
+                // Going through the body changes what was known before it in place, `at >= 0`
+                // made `at >= 1` by `at += 1`: so it is after going round at least once, but
+                // one that may not go round at all is only what holds either way.
+                let top = self.facts.clone();
                 let mut breaks = Vec::new();
                 self.branch(condition, true, |p| {
                     held.iter().for_each(|cond| p.facts.assume(cond));
                     breaks = p.loop_body(body);
                 });
+                if !runs {
+                    self.facts.join(&top);
+                }
                 // `while i < n { … }` ends with `i >= n`, or where a `break` leaves it sooner.
                 let cond = self.cond(condition, false, &as_is);
                 let mut ended = self.facts.clone();
@@ -173,6 +198,10 @@ impl Prover<'_> {
                 held.iter().for_each(|cond| self.facts.assume(cond));
                 let before = self.facts.clone();
                 let breaks = self.loop_body(body);
+                // As the body leaves it if it goes round at least once: see `while`'s.
+                if !self.goes_round(iterable) {
+                    self.facts.join(&before);
+                }
                 self.facts.forget_since(mark);
                 self.assume_counted_after(id, iterable, body, &counters);
                 let mut ended = self.facts.clone();
@@ -511,7 +540,19 @@ impl Prover<'_> {
     fn loop_body(&mut self, body: &[Id<Stmt>]) -> Vec<Facts<Place>> {
         self.loops.push(crate::LoopExits::default());
         self.stmts(body, false);
-        self.loops.pop().unwrap_or_default().breaks
+        let exits = self.loops.pop().unwrap_or_default();
+        // Left as a time round ends: at its end, if it gets there, or at a `continue`.
+        let mut ends = exits.continues;
+        if !self.flow().leaves(body) {
+            ends.push(self.facts.clone());
+        }
+        if let Some(mut ended) = ends.pop() {
+            for end in &ends {
+                ended.join(end);
+            }
+            self.facts = ended;
+        }
+        exits.breaks
     }
 
     /// `for i in a..b` of numbers, a few times round: what's known after going round each
@@ -600,6 +641,28 @@ impl Prover<'_> {
             after.join(&exit);
         }
         self.facts = after;
+    }
+
+    /// Whether a `for` over `iterable` is known to go round at least once: a range whose
+    /// start is known to be below its end.
+    fn goes_round(&mut self, iterable: Id<Expr>) -> bool {
+        let Expr::Range {
+            start,
+            end: Some(end),
+            inclusive,
+        } = self.ast.exprs[iterable]
+        else {
+            return false;
+        };
+        let start = match start {
+            Some(start) => self.known_value(start),
+            None => Some(Value::number(0)),
+        };
+        let (Some(start), Some((end, _))) = (start, self.value_of(end, &as_is)) else {
+            return false;
+        };
+        let below = if inclusive { Compare::LessOrEqual } else { Compare::Less };
+        self.facts.holds(&Cond::compare(&start, below, &end))
     }
 
     /// Runs `f` where `condition` is `truth`.
@@ -892,7 +955,15 @@ impl Prover<'_> {
             | Expr::BitNot(inner)
             | Expr::Deref(inner) => self.expr(*inner),
             Expr::Binary { op, lhs, rhs } => {
+                // A comparison, `&&` or `||` wherever it's worked out, the outermost: its
+                // sides are judged with it.
+                let judged = op.is_comparison() || matches!(op, BinOp::And | BinOp::Or);
+                if judged && self.judging == 0 {
+                    self.judge(id, crate::conditions::Part::Value);
+                }
+                self.judging += usize::from(judged);
                 self.binary(*op, *lhs, *rhs);
+                self.judging -= usize::from(judged);
                 self.note_fits(id, *op, *lhs, *rhs);
             }
             Expr::Neg(inner) => {
@@ -913,6 +984,9 @@ impl Prover<'_> {
                     self.note_closure_facts(id, func, 0, None, args);
                 }
                 let mut lent = Vec::new();
+                // `assert(i < n)` says what's known, which is its point.
+                let asserting = usize::from(self.is_assert(id));
+                self.judging += asserting;
                 for &arg in args {
                     match self.ast.exprs[arg] {
                         Expr::Borrow {
@@ -925,6 +999,7 @@ impl Prover<'_> {
                         _ => self.expr(arg),
                     }
                 }
+                self.judging -= asserting;
                 if let Some(func) = self.callee(id) {
                     self.check_call(id, func, 0, None, args);
                 } else if let Some(def) = self.names.expr(id) {
@@ -1020,6 +1095,7 @@ impl Prover<'_> {
                 otherwise,
             } => {
                 self.expr(*condition);
+                self.judge(*condition, crate::conditions::Part::Conditional { whole: id, then: *then, otherwise: *otherwise });
                 let before = self.facts.clone();
                 let cond = self.cond(*condition, true, &as_is);
                 self.facts.assume(&cond);

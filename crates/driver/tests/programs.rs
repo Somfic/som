@@ -160,6 +160,62 @@ fn froms_converting_what_would_be_anyway_are_needless() {
     );
 }
 
+/// The conditions that are always true or never, each as `line:true|false:condition`.
+fn settled_conditions(source: &str) -> Vec<String> {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("main.som");
+    std::fs::write(&file, source).unwrap();
+    let analysis = analyze(&program_root(&file), &Options::default());
+    assert!(analysis.errors.is_empty(), "{:?}", analysis.errors);
+    (analysis.warnings.iter())
+        .filter_map(|w| match w {
+            som_driver::Warning::SettledCondition(s) => {
+                Some(format!("{}:{}:{}", s.span.start.line, s.truth, s.span.get_text()))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn conditions_known_already_are_settled() {
+    let settled = settled_conditions(
+        "fn get(xs: &[i32], i: usize) -> i32 {\n\
+             if i >= xs.len { return 0; }\n\
+             if i < xs.len { xs[i] } else { 0 }\n\
+         }\n\
+         fn sign(n: i32) -> i32 {\n\
+             if n < 0 { -1 } else if n == 0 { 0 } else if n > 0 { 1 } else { 2 }\n\
+         }\n\
+         fn byte(b: u8) -> bool = b >= 0\n\
+         fn both(i: i32, n: i32) -> bool = i < n && i < n + 1\n\
+         fn counted(n: i32) -> i32 {\n\
+             let mut total = 0\n\
+             for i in 0..2 {\n\
+                 if i == 0 { total += 1 } else { total += 2 }\n\
+             }\n\
+             let debug = false\n\
+             if debug { total += 100 }\n\
+             while true { break; }\n\
+             if n > 3 { total += 1 }\n\
+             assert(total >= 0, \"counted\")\n\
+             total\n\
+         }\n\
+         fn main() -> i32 = get([1, 2], 1) + sign(3) + (if byte(1) && both(1, 2) { 1 } else { 0 }) + counted(5)\n",
+    );
+    // Not `i == 0` in a loop gone round twice, a flag set once, `while true`, what isn't known,
+    // nor what an `assert` says.
+    assert_eq!(
+        settled,
+        [
+            "3:true:i < xs.len",
+            "6:true:n > 0",
+            "8:true:b >= 0",
+            "9:true:i < n + 1",
+        ]
+    );
+}
+
 #[test]
 fn casts_that_convert_nothing_are_needless() {
     let casts = needless_casts(

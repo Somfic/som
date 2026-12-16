@@ -9,6 +9,7 @@
 //! lent as `&mut`, or given to a method taking `&mut self`.
 
 mod called;
+pub mod conditions;
 mod calls;
 mod bounds;
 mod changes;
@@ -46,6 +47,8 @@ pub struct Proven {
     pub needless_casts: Vec<Span>,
     /// The plain `+`, `-` and `*` that never go past an end of their type.
     pub fits: Vec<Id<Expr>>,
+    /// The conditions that are always true, or never.
+    pub settled: Vec<conditions::Settled>,
 }
 
 /// `prove`, with what else it finds. With `precompiled_too`, the standard library's
@@ -71,6 +74,8 @@ pub fn prove_all(ast: &Ast, names: &Names, typed: &Typed, precompiled_too: bool)
             prover.place_ints.clear();
             prover.impl_block = names.impl_of(id);
             prover.proving = Some(id);
+            prover.quiet = typed.is_per_instance(id)
+                || (names.impl_of(id)).is_some_and(|i| typed.impls[i].attribute.is_some());
             prover.assume_requires(id);
             prover.expr(body);
             // A body that's a value, not a block: `fn add(&mut self, v: T) = self.push(v);`.
@@ -100,6 +105,7 @@ pub fn prove_all(ast: &Ast, names: &Names, typed: &Typed, precompiled_too: bool)
     needless.sort_by_key(|span| (span.source.identifier().to_string(), span.start_offset));
     let fits = (prover.fits.iter()).filter(|&(_, &fits)| fits).map(|(&expr, _)| expr).collect();
     Proven {
+        settled: prover.settled(),
         errors: prover.errors,
         needless_casts: needless,
         fits,
@@ -274,6 +280,16 @@ struct Prover<'a> {
     /// Closures written at a call for a parameter with a `@contract kernel(i) => …`: what
     /// holds of their parameters in their bodies.
     closure_facts: HashMap<Id<Expr>, Vec<facts::Cond<Place>>>,
+    /// Each condition judged → what it was every time it was, and where it is.
+    conditions: HashMap<Id<Expr>, (Option<conditions::Seen>, conditions::At)>,
+    /// How many comparisons, `&&`s and `||`s, or `assert`s, are being gone through, one
+    /// inside another: only the outermost is judged, its sides with it, and nothing in an
+    /// `assert`.
+    judging: usize,
+    /// Conditions of the function being proven aren't judged: one written for every type
+    /// marked with an attribute, or proven for each instance, is proven here with stand-ins
+    /// (an enum with no variants), which say nothing of what it does for a real one.
+    quiet: bool,
 }
 
 /// What's known where a loop's time round ends early, `continue`, and where it's left, `break`.
@@ -318,6 +334,9 @@ impl<'a> Prover<'a> {
             loops: Vec::new(),
             writes: RefCell::default(),
             closure_facts: HashMap::new(),
+            conditions: HashMap::new(),
+            judging: 0,
+            quiet: false,
             each_time: false,
         }
     }
