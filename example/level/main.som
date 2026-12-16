@@ -114,7 +114,8 @@ fn main() {
     // Its stone is weathered as it is drawn, by a look of its own.
     let weathering = game.look(gbuffer::Look::of(weathered_stone))
     let stonework = game.look(gbuffer::Look::of(weathered_ashlar))
-    structure::add(&mut read, &plan.build(castle_palette(textures, weathering, stonework))) else e => println("couldn't build the castle: {e}")
+    let rubblework = game.look(gbuffer::Look::of(weathered_rubble))
+    structure::add(&mut read, &plan.build(castle_palette(textures, weathering, stonework, rubblework))) else e => println("couldn't build the castle: {e}")
     let mut sim = Simulation::new()
     let (points, corners) = read.solid()
     sim.add_level(&points, &corners)
