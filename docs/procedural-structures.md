@@ -24,74 +24,43 @@ castle: its plan, its palette and every detail it has).
   (`Shade::told`). The level's stone is weathered this way, per pixel, by the same function that runs on the CPU
   (`weathered`).
 
-## Masonry drawn as it is shaded
+## Procedural textures: surfaces covered in pieces
 
-Today the coursed stone, the ashlar, the rubble and the plinth are pictures drawn once by `testlevel` (the Rust tool),
-saved as PNGs and repeated over every face: every course is the same height and every stone the same length, wherever
-it is. A *masonry look* would lay the courses out per pixel instead, so that a program can say what its walls are built
-of, and how.
+`packages/procedural_textures` works out what covers a surface from where a place on it is, with no picture to
+repeat. It is arithmetic alone, so the same function runs on the CPU (tested there) and in a fragment shader.
 
-- **Where the stones are.** A face already has its coordinates as masonry wants them: how far along the outline
-  (`u`, the sweep's) and how far up the profile (`v`). The look works out which course a pixel is in, which stone of
-  the course (each course offset from the one under it), and how far it is from a joint; a hash of the course and the
-  stone gives each stone its own shade, as `stone_shade` does for the pictures now.
-- **What each stone is.** Inside a stone, the look samples an ordinary picture at the stone's own coordinates (from its
-  corner, a stone across), so a brick, an ashlar block or a field stone keeps the detail of a drawn or photographed
-  surface. "Bricks made from this material" is which picture fills them.
-- **Where it changes.** Courses lower and stones longer near the ground, bands of another stone at a string course,
-  larger stones at the corners, closer joints in the dressed parts: a field over the place (as `damage` is) or a value
-  the corners tell (a channel of the context), read by the look.
-- **The same plan on the CPU.** The coursing is a function of a few numbers, as the weathering is, so the CPU can ask
-  the same function where a course is: quoins, gate stones and merlons laid to the courses the look draws, and
-  blocks that stand out of the face (`Part::rough_block`) at the places of real stones.
+- **`Tiling`** says which piece covers a place (`piece`): which one it is, where in it the place is in the piece's own
+  way (a board's grain), how big it is, and how far the place is from its edge, where the seam is (`seam` says how wide).
+  A tiling is seven numbers (`numbers`, `from_numbers`), so a material can say which of its kind it is.
+- **One file per kind**: `ashlar.som` (stones in courses, each course its own height and each stone its own length),
+  `planks.som` (boards along their grain, laid along a surface or up it), `rubble.som` (stones of no set shape, each the
+  many-sided piece nearest a point of its own).
+- **The look** is one generic helper in the renderer, `gbuffer::tiled<T: Tiling>(p, draw)`: the material's own pictures
+  read in each piece from a place of its own, each piece its own shade, its edge rounded over (the bumps bent, less light
+  in), and the seams filled with the material's seam picture (`model::Material::seam`) or darkened. Far off, where a
+  pixel covers as much as a seam is wide, the seams and edges fade to their average. A program's look is one line, with
+  anything of its own after (the castle weathers it): `gbuffer::tiled<procedural_textures::Ashlar>(p, d)`.
+- **Per material**: which look, its tiling's numbers and how many metres its pictures cover
+  (`structure::Palette::give_look`, `tell_look`, `give_seam`; the eighth number is the pictures' metres). Where a place is
+  on a structure's surface comes from its second coordinates, which a structure gives in metres (`model::Mesh::uvs1`),
+  and from how high it is, so courses are level across walls and towers.
+- **In the level**: the walls' coursed stone is `Ashlar` and their insides `Rubble`, each filled with a plain stone face
+  (`testlevel`'s `stone_face`, a stone's surface with no joints) and pointed with the mortar's picture.
 
-Not every stone can be laid by the look. Where the stones *are* the shape (steps, corner stones, an arch's stones, merlons,
-a gate's jambs), the builder knows where each one begins and ends, and the look can't find that out from a face's
-coordinates. So there are two ways a stone is laid, drawn by the one look:
+What is next:
 
-- **Laid by the look**: the long plain faces of walls and towers, as above.
-- **Laid by the builder**: each face of a stone tells the look which stone it is (a number, hashed for its shade as
-  the look's own stones are) and where it is on that stone (coordinates from the stone's corner). The look shades it
-  by that number, fills it with the picture at those coordinates, and draws the joint near its edges. The faces of one
-  stone tell the same number, so they are one stone.
-
-The stairs (`example/level/stairs.som`) are where this shows today: each face's picture is laid by where it is in the
-world (`structure::picture`), so the stone runs over the steps as if they weren't there. Laid by the builder, a step
-is one block: its tread (every strip), its worn front edge and its riser one stone, the joint where the riser meets
-the tread below. The open side, now a face from the ground to each tread, is the step's end (a riser high, a tread
-long) over a base the look lays, its course the riser (`style.walk / steps`), so that the courses of the base meet the
-steps. A wide flight could be two or three blocks across, their joints staggered from one step to the next.
-
-The corner stones (`CornerStones`) are laid by the builder already, but each course at its own height (`course`), not
-the wall's: a stone can stand half a course off the joints beside it. They would ask `Coursing` where the courses are.
-The wall's own stones longer near a corner is the look's, given how far the nearest corner is along `u`.
-
-What is missing:
-
-1. **A material's own numbers.** A look is given the material's pictures and factors (`gbuffer::Draw`), and nothing of
-   its own. One masonry look for "small red bricks" and "large grey ashlar" needs a few numbers per material: the
-   course's height and how much it varies, a stone's length, the joint's width and depth, which picture fills the
-   stones, how much each stone's shade differs. That is a small block in `model::Material`, `scene::Skin` and `Draw`,
-   given by the palette (`structure::Material`).
-2. **Far away.** A procedural joint has no mipmaps: it shimmers in the distance. The look fades the joints and the
-   shade of each stone to the average by how big a pixel is (`gpu::changes` of the coordinates), as a filtered
-   picture would.
-3. **Depth.** The pictures' heights drive parallax occlusion (`SOM_materials_height`). A drawn course needs its height
-   worked out in the parallax loop too: the same function, called a few times more a pixel.
-4. **The path tracer** draws no looks; it would keep drawing the pictures.
-5. **Room in a corner of a mesh.** A stone the builder lays tells a number and two coordinates, and a face laid by the
-   look how far its nearest corner is; the four numbers a corner tells (`model::Mesh::contexts`) are all taken (under a
-   hole, across from it, below the top, from the middle of a walk). A second four, or `uv1` on a structure's meshes if
-   nothing else wants it there: to be settled first, as it is what the builders and the look agree on.
-6. **Seams at the joints.** A stone's own coordinates jump at each joint, and a picture looked up by how they change
-   from a pixel to the next would take its smallest mipmap there, a line along every joint. The look takes how far the
-   face's coordinates change (`Changes`), as `stone_shade` does, and each stone starts at its own place in the picture
-   (by its hash), so that stones side by side don't show the same piece of it.
-
-The steps: room in a corner for what a stone tells; a block of numbers per material for its look;
-`structure::Coursing` (the function, on both sides, and tests of where it puts the joints); a masonry look in the
-level, its stone drawn with it, compared against the pictures, with the far-away fade from the start; the stairs laid
-by their builder, and the corner stones to the courses; then parallax.
+1. **More kinds**: `brick.som` (a bond of headers and stretchers), `sheets.som` (overlapping sheets turned a little,
+   newspapers over a window, posters, shingles: the top one where they overlap), `hexagons.som`, `herringbone.som`,
+   `flagstones.som` and `cobbles.som` (`rubble`'s way, flat), and planks with their own grain picture.
+2. **Depth in the joints**: the joints are shaded as sunk but parallax doesn't see them; the height the parallax loop
+   reads could be the piece's own (higher to its middle, by its edge distance), for stones that stand out of their
+   mortar at a slant and pillowed rubble.
+3. **Coursing that changes over a wall**: lower courses and longer stones near the ground, bands of another stone,
+   larger stones at the corners, by a field over the place or a channel of the corners' context.
+4. **Blocks laid to the courses**: quoins, gate stones and merlons from the same `Ashlar` the look draws (the CPU side),
+   so the real stones line up with the drawn ones.
+5. **The rest of the castle's stone**: the batters, parapets and dressed trims, each its own tiling and numbers.
+6. **The path tracer** draws no looks; it keeps the pictures.
 
 ## Building the castle while compiling
 
