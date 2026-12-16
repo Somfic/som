@@ -16,13 +16,14 @@ impl Piece {
 }
 
 /// What covers a surface in pieces: which piece covers each place of it (`piece`: where the place is, in metres along the surface and up it, and how far from its edges, for a tiling that minds them), how wide the seams between pieces are (`seam`: a
-/// place nearer than half of it to a piece's edge is in one), and the numbers it is (`numbers`, for a material to say which of its kind it is; `from_numbers` the other way): seven of
-/// its own, the eighth (`more.w`) being the look's, which a tiling leaves nought. What each kind of tiling is, is a file of its own.
+/// place nearer than half of it to a piece's edge is in one), and the numbers it is, for a material to say which of its kind it is: how many
+/// (`count`), told from the number `from` on (`tell`, and `told` the other way; `Numbers`). What each kind of tiling is, is a file of its own.
 pub trait Tiling {
     pub fn piece(&self, place: Place) -> Piece;
     pub fn seam(&self) -> f32;
-    pub fn numbers(&self) -> [Vec4; 2];
-    pub fn from_numbers(first: Vec4, more: Vec4) -> Self;
+    pub fn count() -> u32;
+    pub fn tell(&self, into: Numbers, from: u32) -> Numbers;
+    pub fn told(numbers: &Numbers, from: u32) -> Self;
 }
 
 /// A number from 0 up to 1 for the place `p` (whole numbers, most often) and `salt`, the same each time and nothing like the one a place over.

@@ -1,15 +1,16 @@
 // Rims: bands of pieces of their own along an edge of a surface, the rest of it tiled.
 
 /// What lies along an edge of a surface in pieces of its own, as quoins up a corner do (`Quoins`): how far from the edge it reaches at each place along it (`reach`), which piece of it a place
-/// is on (`piece`: `along` the edge and `from` it, within its reach), how wide its seams are, and the numbers it is (seven, as a `Tiling`'s; the eighth is the look's). `side` is which end
+/// is on (`piece`: `along` the edge and `from` it, within its reach), how wide its seams are, and the numbers it is, as a `Tiling`'s. `side` is which end
 /// of its face the edge is, 0 or 1: at a corner one face's end meets the next one's start, so a rim can lay the two sides of it in turn. The rest of the surface is a tiling's (`rimmed`).
 /// What each kind of rim is, is a file of its own.
 pub trait Rim {
     pub fn reach(&self, along: f32, side: f32) -> f32;
     pub fn piece(&self, along: f32, from: f32, side: f32) -> Piece;
     pub fn seam(&self) -> f32;
-    pub fn numbers(&self) -> [Vec4; 2];
-    pub fn from_numbers(first: Vec4, more: Vec4) -> Self;
+    pub fn count() -> u32;
+    pub fn tell(&self, into: Numbers, from: u32) -> Numbers;
+    pub fn told(numbers: &Numbers, from: u32) -> Self;
 }
 
 /// The piece `place` is on, of a surface laid by `inner` with `rim` along the nearer of the edges at the start and the end of its side, laid up the edge by how high the place is: the
@@ -37,6 +38,7 @@ impl Rim for Bare {
     fn reach(&self, along: f32, side: f32) -> f32 = 0.0;
     fn piece(&self, along: f32, from: f32, side: f32) -> Piece = Piece { id: vec2(0.0, 0.0), at: vec2(from, along), size: vec2(1.0, 1.0), edge: 1.0 };
     fn seam(&self) -> f32 = 0.0;
-    fn numbers(&self) -> [Vec4; 2] = [vec4(0.0, 0.0, 0.0, 0.0), vec4(0.0, 0.0, 0.0, 0.0)];
-    fn from_numbers(first: Vec4, more: Vec4) -> Bare = Bare {};
+    fn count() -> u32 = 0;
+    fn tell(&self, into: Numbers, from: u32) -> Numbers = into;
+    fn told(numbers: &Numbers, from: u32) -> Bare = Bare {};
 }

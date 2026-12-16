@@ -3,7 +3,7 @@
 //!
 //! - A `Tiling` says which piece covers a place: the stones of a wall in their courses (`Ashlar`), the boards of a floor, the sheets pasted over a window. It gives the `Piece` there:
 //!   which one it is, where in it the place is, in its own way across and along (a board's grain), how big it is, and how far the place is from its edge, where the joint or the seam is.
-//! - A tiling is a few numbers (`Tiling::numbers`), so that a material can say which of its kind it is (eight of them, `model::Material::look_numbers`), and one look draws every
+//! - A tiling is a few numbers (`Tiling::count`, `tell`, `told`: `Numbers`), so that a material can say which of its kind it is (`laid`, `model::Material::look_numbers`), and one look draws every
 //!   material of the kind, each its own size.
 //!
 //! ```

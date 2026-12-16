@@ -49,8 +49,7 @@ fn the_joints_of_a_course_fall_between_those_under_it() {
 @test
 fn an_ashlar_wall_is_the_same_wall_from_its_numbers() {
     let w = wall()
-    let numbers = w.numbers()
-    let again = Ashlar::from_numbers(numbers[0], numbers[1])
+    let again = Ashlar::told(&w.tell(Numbers::zero(), 3), 3)
     let (a, b) = (w.piece(Place::at(vec2(1.7, 2.3))), again.piece(Place::at(vec2(1.7, 2.3))))
     assert(a.id.x == b.id.x && a.id.y == b.id.y && a.edge == b.edge && again.joint == w.joint, "the same stones")
 }
@@ -71,7 +70,7 @@ fn upright_planks_run_up_the_surface_and_a_place_on_one_is_told_along_its_grain(
         last = id
     }
     assert(boards == 6 || boards == 7, "about six boards across a metre: {boards}")
-    let again = Planks::from_numbers(door.numbers()[0], door.numbers()[1])
+    let again = Planks::told(&door.tell(Numbers::zero(), 3), 3)
     assert(again.upright && again.width == door.width, "the same planks from their numbers")
 }
 
@@ -104,7 +103,7 @@ fn rubble_stones_are_of_no_set_shape_and_their_edges_are_halfway_to_the_next() {
     }
     for r in &runs { if (r - nth_run(&runs, 0)).abs() > 3 { sides_differ = true } }
     assert(sides_differ, "stones of their own sizes")
-    let again = Rubble::from_numbers(wall.numbers()[0], wall.numbers()[1])
+    let again = Rubble::told(&wall.tell(Numbers::zero(), 3), 3)
     assert(again.piece(Place::at(vec2(1.0, 1.0))).id.x == wall.piece(Place::at(vec2(1.0, 1.0))).id.x, "the same stones from their numbers")
 }
 
@@ -129,7 +128,7 @@ fn quoins_go_up_an_edge_long_and_short_in_turn_and_the_wall_stops_where_they_do(
     assert(past.id.y < 100000.0 && past.edge <= 0.05 + 0.0001, "past a short one, the wall's stone, its edge where the quoin ends")
     let beside = rimmed(&wall, &corner, from_the_start(vec2(5.0, 0.2), 0.69))
     assert(beside.id.y >= 100000.0, "a quoin is told from the wall's stones")
-    let again = Quoins::from_numbers(corner.numbers()[0], corner.numbers()[1])
+    let again = Quoins::told(&corner.tell(Numbers::zero(), 3), 3)
     assert(again.long == corner.long && again.short == corner.short && again.course == corner.course, "the same quoins from their numbers")
 }
 
@@ -141,4 +140,14 @@ fn a_place_moved_is_as_far_from_its_edges_as_it_then_is() {
     let place = Place { at: vec2(1.0, 2.0), edges: Edges { start: 0.5, end: 3.0, bottom: 2.0, top: 1.0 } }
     let moved = place.moved(vec2(0.25, -0.5))
     assert(moved.edges.start == 0.75 && moved.edges.end == 2.75 && moved.edges.bottom == 1.5 && moved.edges.top == 1.5, "nearer the end and the bottom")
+}
+
+@test
+fn numbers_are_told_from_where_they_start_and_the_last_is_the_pictures_metres() {
+    let wall = Ashlar { course: 0.4, length: 0.8, joint: 0.02 }
+    let numbers = laid(&wall, 1.5)
+    assert(numbers.get(0) == 0.4 && numbers.get(4) == 0.02 && numbers.metres() == 1.5, "from the first, and the metres last")
+    let after = Quoins { course: 0.5, long: 0.7, short: 0.3 }.tell(numbers, Ashlar::count())
+    assert(Ashlar::told(&after, 0).joint == 0.02 && Quoins::told(&after, Ashlar::count()).long == 0.7, "one after the other, each its own")
+    assert(Numbers::of(after.all()).get(6) == 0.7, "kept as a material keeps them")
 }

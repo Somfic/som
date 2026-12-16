@@ -57,7 +57,9 @@ impl Tiling for Rubble {
 
     fn seam(&self) -> f32 = self.joint;
 
-    fn numbers(&self) -> [Vec4; 2] = [vec4(self.size, self.long, self.irregular, self.joint), vec4(0.0, 0.0, 0.0, 0.0)];
+    fn count() -> u32 = 4;
 
-    fn from_numbers(first: Vec4, more: Vec4) -> Rubble = Rubble { size: first.x, long: first.y, irregular: first.z, joint: first.w };
+    fn tell(&self, into: Numbers, from: u32) -> Numbers = into.with(from + 0, self.size).with(from + 1, self.long).with(from + 2, self.irregular).with(from + 3, self.joint);
+
+    fn told(numbers: &Numbers, from: u32) -> Rubble = Rubble { size: numbers.get(from + 0), long: numbers.get(from + 1), irregular: numbers.get(from + 2), joint: numbers.get(from + 3) };
 }

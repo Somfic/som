@@ -1,0 +1,49 @@
+// Numbers: what a material tells its look of how its surface is laid.
+
+/// Sixteen numbers a material tells its look (`model::Material::look_numbers`): fifteen for how its surface is laid, each tiling and rim taking as many as it has (`Tiling::count`) from
+/// where it is told to start (`Tiling::tell`, `told`), so that one laid in another (`Rimmed`) has its own after the other's, and the last, how many metres its pictures cover (`metres`).
+@Copy
+pub struct Numbers {
+    pub first: Vec4,
+    pub second: Vec4,
+    pub third: Vec4,
+    pub fourth: Vec4,
+}
+
+/// How many numbers there are for laying a surface: all but the last, the pictures' metres.
+pub @const ROOM: u32 = 15;
+
+impl Numbers {
+    /// Every number nought.
+    pub fn zero() -> Numbers = Numbers { first: vec4(0.0, 0.0, 0.0, 0.0), second: vec4(0.0, 0.0, 0.0, 0.0), third: vec4(0.0, 0.0, 0.0, 0.0), fourth: vec4(0.0, 0.0, 0.0, 0.0) };
+
+    /// The sixteen as a material keeps them.
+    pub fn of(all: [Vec4; 4]) -> Numbers = Numbers { first: all[0], second: all[1], third: all[2], fourth: all[3] };
+
+    pub fn all(&self) -> [Vec4; 4] = [self.first, self.second, self.third, self.fourth];
+
+    /// Number `i`, from 0 up to 15.
+    pub fn get(&self, i: u32) -> f32 {
+        let four = if i < 4 { self.first } else if i < 8 { self.second } else if i < 12 { self.third } else { self.fourth }
+        let k = i % 4
+        if k == 0 { four.x } else if k == 1 { four.y } else if k == 2 { four.z } else { four.w }
+    }
+
+    /// These numbers, number `i` being `value` (none past the sixteenth).
+    pub fn with(&self, i: u32, value: f32) -> Numbers {
+        let mut n = *self
+        let k = i % 4
+        if i < 4 { n.first = put(n.first, k, value) } else if i < 8 { n.second = put(n.second, k, value) } else if i < 12 { n.third = put(n.third, k, value) } else if i < 16 { n.fourth = put(n.fourth, k, value) }
+        n
+    }
+
+    /// How many metres the pictures a look reads in each piece cover.
+    pub fn metres(&self) -> f32 = self.fourth.w;
+
+    pub fn with_metres(&self, metres: f32) -> Numbers = self.with(ROOM, metres);
+}
+
+fn put(v: Vec4, k: u32, value: f32) -> Vec4 = if k == 0 { vec4(value, v.y, v.z, v.w) } else if k == 1 { vec4(v.x, value, v.z, v.w) } else if k == 2 { vec4(v.x, v.y, value, v.w) } else { vec4(v.x, v.y, v.z, value) };
+
+/// What a material tells its look of `tiling`, its pictures covering `metres` metres: the tiling's numbers from the first.
+pub fn laid<T: Tiling>(tiling: &T, metres: f32) -> Numbers = tiling.tell(Numbers::zero(), 0).with_metres(metres);

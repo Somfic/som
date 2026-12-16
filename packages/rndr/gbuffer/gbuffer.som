@@ -842,12 +842,13 @@ impl Look {
 pub fn tiled<T: procedural_textures::Tiling>(p: Passed, draw: &Draw, edges: procedural_textures::Edges) -> Surface = rimmed<T, procedural_textures::Bare>(p, draw, edges);
 
 /// `tiled`, with a rim along the nearer of the edges at the start and end of the side (`edges`, how far the place is from them, as what made the surface tells: `structure::Shade::edges`),
-/// laid as the material's last eight numbers say (`Draw::told_third`, `told_fourth`: `procedural_textures::Rim::numbers`): quoins up a tower's corners, say. The rim is laid
+/// laid as the material's numbers say after the tiling's (`procedural_textures::Numbers`): quoins up a tower's corners, say. The rim is laid
 /// along the edge by how high the place is, from the nearer edge; the tiling stops where it does. A face that lies flat has none.
 pub fn rimmed<T: procedural_textures::Tiling, R: procedural_textures::Rim>(p: Passed, draw: &Draw, edges: procedural_textures::Edges) -> Surface {
-    let tiling = T::from_numbers(draw.told, vec4(draw.told_more.x, draw.told_more.y, draw.told_more.z, 0.0))
-    let rim = R::from_numbers(draw.told_third, vec4(draw.told_fourth.x, draw.told_fourth.y, draw.told_fourth.z, 0.0))
-    let metres = draw.told_more.w.max(0.01)
+    let numbers = procedural_textures::Numbers { first: draw.told, second: draw.told_more, third: draw.told_third, fourth: draw.told_fourth }
+    let tiling = T::told(&numbers, 0)
+    let rim = R::told(&numbers, T::count())
+    let metres = numbers.metres().max(0.01)
     // Where the place is on the surface: along it and how high it is, on a face that stands up (so that courses are level the world over); across it both ways, on one that lies flat.
     let n = p.normal.normalized
     let lying = n.y.abs() > 0.7

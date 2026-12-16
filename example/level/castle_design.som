@@ -138,12 +138,9 @@ mod fn castle_palette(folder: string, weathering: u32, stonework: u32, rubblewor
     palette.give_seam(&string::from("castle_stone"), "{folder}/mortar_colour.png")
     palette.give_look(&string::from("castle_rubble"), rubblework)
     palette.give_seam(&string::from("castle_rubble"), "{folder}/mortar_colour.png")
-    let random = inside().numbers()
-    palette.tell_look(&string::from("castle_rubble"), [random[0], vec4(random[1].x, random[1].y, random[1].z, 1.0)])
+    palette.tell_look(&string::from("castle_rubble"), procedural_textures::laid(&inside(), 1.0))
     // How its stones are laid, and how many metres its face's pictures cover (the eighth number, the look's).
-    let laid = walls().numbers()
-    palette.tell_look(&string::from("castle_stone"), [laid[0], vec4(laid[1].x, laid[1].y, laid[1].z, 1.0)])
-    palette.tell_rim(&string::from("castle_stone"), corners().numbers())
+    palette.tell_look(&string::from("castle_stone"), corners().tell(procedural_textures::laid(&walls(), 1.0), procedural_textures::Ashlar::count()))
     palette
 }
 
