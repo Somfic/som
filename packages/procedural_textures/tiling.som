@@ -1,0 +1,27 @@
+// Tilings: what piece covers a place of a surface.
+
+/// The piece a place of a surface is on (`Tiling::piece`): which one it is (`id`: the same for every place on it, and no other's, as two whole numbers), where in it the place is from its
+/// corner (`at`, in metres, along the piece and up it, its own way), how big it is (`size`), and how far the place is from its nearest edge (`edge`, in metres: 0 on the edge, where a joint is).
+@Copy
+pub struct Piece {
+    pub id: Vec2,
+    pub at: Vec2,
+    pub size: Vec2,
+    pub edge: f32,
+}
+
+impl Piece {
+    /// A number from 0 up to 1 for this piece and `salt`, the same all over it and nothing like a neighbour's: what makes each piece its own (its shade, where its picture starts).
+    pub fn random(&self, salt: f32) -> f32 = hash(self.id, salt);
+}
+
+/// What covers a surface in pieces: which piece covers each place of it (`piece`, at a place in metres, along the surface and up it), and the numbers it is (`numbers`, eight, for a
+/// material to say which of its kind it is; `from_numbers` the other way). What each kind of tiling is, is a file of its own.
+pub trait Tiling {
+    pub fn piece(&self, at: Vec2) -> Piece;
+    pub fn numbers(&self) -> [Vec4; 2];
+    pub fn from_numbers(first: Vec4, more: Vec4) -> Self;
+}
+
+/// A number from 0 up to 1 for the place `p` (whole numbers, most often) and `salt`, the same each time and nothing like the one a place over.
+pub fn hash(p: Vec2, salt: f32) -> f32 = ((p.x * 12.9898 + p.y * 78.233 + salt * 37.719).sin() * 43758.547).fract();
