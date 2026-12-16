@@ -2,6 +2,7 @@ Package {
     name: "level"
     uses: [
         local("../../packages/tria"),
-        local("../../packages/structure")
+        local("../../packages/structure"),
+        local("../../packages/procedural_textures")
     ]
 }
