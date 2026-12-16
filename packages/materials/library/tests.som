@@ -1,17 +1,18 @@
 @test
 fn a_kit_is_a_palette_its_looks_made_once_for_each_material_that_has_one() {
-    let folder = string::from("textures")
     let mut kit = kit::Kit::new()
-    kit.add(timber(folder), (s) => s.tag == "timber")
-    kit.add(plinth<Aged>(folder), (s) => s.tag == "foot")
-    kit.add(rubble<Clean>(folder, wall_rubble()), (s) => s.tag == "inside")
-    kit.add(coursed_stone<Aged>(folder, ashlar_with_quoins()), (s) => true)
+    kit.add(timber(), (s) => s.tag == "timber")
+    kit.add(plinth<kit::Aged>(), (s) => s.tag == "foot")
+    kit.add(rubble<kit::Clean>(wall_rubble()), (s) => s.tag == "inside")
+    kit.add(coursed_stone<kit::Aged>(ashlar_with_quoins()), (s) => true)
     let mut looks = gbuffer::Rasteriser::new()
     let palette = kit.palette(&mut looks)
     assert(palette.materials.len == 4 && kit.len() == 4, "each of them")
     let (wood, foot, inside, stone) = (&palette.materials[0], &palette.materials[1], &palette.materials[2], &palette.materials[3])
     assert(wood.look == 0 && foot.look == 1 && inside.look == 2 && stone.look == 3, "a look for each that has one, numbered as the renderer numbers them")
-    assert(stone.seam == "textures/mortar_colour.png" && wood.seam == "", "the mortar's picture in its joints")
+    assert(stone.seam == "materials/mortar_colour" && wood.seam == "", "the mortar in its joints")
+    let (drawn, joints) = (&stone.pictures.drawn else return, &stone.seam_drawn else return)
+    assert(drawn.colour.width == 512 && joints.width == 512, "painted, the stone's face and the mortar")
     let laid = procedural_textures::Numbers::of(stone.look_numbers)
     assert(laid.get(0) == 0.42 && laid.metres() == 1.0, "and how it is laid")
     assert(palette.pick(&structure::Surface { tag: string::from("foot"), normal: vec3(1.0, 0.0, 0.0), at: vec3(0.0, 0.0, 0.0) }) == 1, "picked as a palette picks")
@@ -19,8 +20,8 @@ fn a_kit_is_a_palette_its_looks_made_once_for_each_material_that_has_one() {
 
 @test
 fn a_material_can_be_called_otherwise() {
-    let m = timber(string::from("textures")).called(string::from("gate_timber"))
-    assert(m.name == "gate_timber" && m.pictures.colour == "textures/timber_colour.png", "the same, called otherwise")
+    let m = timber().called(string::from("gate_timber"))
+    assert(m.name == "gate_timber" && m.pictures.colour == "materials/timber_colour", "the same, called otherwise")
 }
 
 @test
@@ -32,4 +33,13 @@ fn a_painter_draws_a_materials_pictures_that_tile() {
     let (a, b, c) = ((face.texel)(0.0, 0.3), (face.texel)(511.0 / 512.0, 0.3), (face.texel)(1.0 / 512.0, 0.3))
     assert((a.height - b.height).abs() < 0.05 && (a.height - c.height).abs() < 0.05, "it tiles")
     assert(face.unpainted().colour == "materials/stone_face_colour", "called after it")
+}
+
+@test
+fn every_painter_paints_its_pictures() {
+    for m in [timber(), iron(), cloth(), slate(), cobbles(), mortar<kit::Clean>(), dressed_stone<kit::Clean>(), plinth<kit::Clean>(), limestone<kit::Clean>()] {
+        let painter = &m.painter else { assert(false, "{m.name} is painted"); return }
+        let t = (painter.texel)(0.37, 0.61)
+        assert(t.height >= -0.5 && t.height <= 1.5 && t.colour.x >= 0.0 && t.roughness > 0.0, "{m.name}: a pixel of it")
+    }
 }

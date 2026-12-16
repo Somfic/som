@@ -1,4 +1,22 @@
-// Timber: boards and beams, for gates, shutters and hoardings
+// Timber: boards and beams, for gates, shutters and hoardings.
 
-/// Timber: boards and beams, for gates, shutters and hoardings, from the pictures in `folder` (`timber`).
-pub fn timber(folder: string) -> kit::Material = kit::Material::pictured(string::from("timber"), structure::Pictures::files("{folder}/timber", 1.0, 0.008, 0.0));
+/// Dark oak.
+pub fn timber() -> kit::Material = kit::Material::painted(string::from("timber"), painting::Painter { name: string::from("timber"), size: 512, metres: 1.0, depth: 0.008, texel: oak });
+
+/// Dark oak, a metre across, the grain running up it, with knots and the fine splits of old wood, weathered grey in places.
+fn oak(x: f32, y: f32) -> painting::Texel {
+    let grain = painting::tiling_fbm(x, y, 48, 3, 4, 121)
+    let coarse = painting::tiling_fbm(x, y, 10, 2, 3, 122)
+    let fine = painting::tiling_noise(x, y, 220, 14, 123)
+    let split = ((painting::tiling_noise(x, y, 60, 4, 124) - 0.86) * 12.0).clamp(0.0, 1.0)
+    let knot = ((painting::tiling_fbm(x, y, 5, 5, 3, 125) - 0.7) * 9.0).clamp(0.0, 1.0)
+    let weather = ((painting::tiling_fbm(x, y, 4, 3, 3, 126) - 0.5) * 2.0).clamp(0.0, 1.0)
+    let wood = 0.15 * (0.7 + 0.6 * grain) * (0.9 + 0.2 * fine) * (1.0 - 0.45 * split) * (1.0 - 0.35 * knot)
+    let base = vec3(wood, wood * 0.66, wood * 0.4)
+    painting::Texel {
+        colour: base + (vec3(wood * 0.85, wood * 0.85, wood * 0.85) - base) * (0.8 * weather),
+        height: 0.5 + 0.4 * (grain - 0.5) - 0.6 * split + 0.3 * knot + 0.2 * (coarse - 0.5),
+        roughness: (0.75 + 0.2 * fine + 0.15 * weather).clamp(0.4, 1.0),
+        occlusion: 1.0 - 0.7 * split - 0.3 * knot,
+    }
+}

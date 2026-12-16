@@ -31,8 +31,10 @@ castle: its plan, its palette and every detail it has).
 look, how it is laid and what fills its seams. A scene puts them in a `Kit` with which faces are of each, and
 `Kit::palette` makes their looks for the renderer and the palette a structure is built with. The looks are generic
 fragment shaders (`weathered<W>`, `laid_weathered<T, W>`), weathered as the scene's `Weather` says: `Aged`, `Clean`, or
-its own (the castle's is aged, and sooted where it was breached). The pictures are still files drawn ahead by `testlevel`;
-next they are made at startup by generators in the library, one per material, so a material needs no folder.
+its own (the castle's is aged, and sooted where it was breached). Each material's pictures are
+painted as the program starts (`painting::Painter`: what each pixel is, from noise that tiles), each painter once
+however many materials use it, so a material needs no files. In folders: `library` (the materials), `kit` (Material,
+Kit, Weather, the looks), `painting`, `procedural_textures`.
 
 ## Procedural textures: surfaces covered in pieces
 

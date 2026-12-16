@@ -116,23 +116,23 @@ mod fn is_dressed(s: &structure::Surface) -> bool {
 /// Whether a face is of the pale limestone: the tops of the walls and towers, where the parapets are and the walk and the roofs.
 mod fn is_limestone(s: &structure::Surface) -> bool = s.tag == "parapet" || s.tag == "walk" || s.tag == "roof";
 
-/// What the castle is made of, from the library (`materials`), its pictures in `folder`: timber and iron for the gate, cloth for the flags and slate for the roofs, lime mortar for the
+/// What the castle is made of, from the library (`materials`), its pictures painted as the program starts: timber and iron for the gate, cloth for the flags and slate for the roofs, lime mortar for the
 /// beds under the corner stones and what is between stones, dressed stone for what is cut to shape, cobbles for the ground, rubble for the faces on the inside of the walls and what
 /// blocked-up loops were filled with, a dark plinth for the batters at their feet, pale limestone for the parapets, walks and roofs, and coursed stone with quoins for the rest. The
 /// first that says yes is a face's. Its stone is weathered as the castle weathers (`Castle`), as it is drawn.
-mod fn castle_materials(folder: string) -> materials::kit::Kit {
+mod fn castle_materials() -> materials::kit::Kit {
     let mut kit = materials::kit::Kit::new()
-    kit.add(materials::library::timber(folder), (s) => s.tag == "timber")
-    kit.add(materials::library::iron(folder), (s) => s.tag == "iron")
-    kit.add(materials::library::cloth(folder), (s) => s.tag == "cloth")
-    kit.add(materials::library::slate(folder), (s) => s.tag == "slate")
-    kit.add(materials::library::mortar<Castle>(folder), (s) => s.tag == "mortar")
-    kit.add(materials::library::dressed_stone<Castle>(folder), is_dressed)
-    kit.add(materials::library::cobbles(folder), (s) => s.tag == "ground")
-    kit.add(materials::library::rubble<Castle>(folder, materials::library::wall_rubble()), (s) => s.tag == "inside" || s.tag == "infill")
-    kit.add(materials::library::plinth<Castle>(folder), (s) => s.tag == "foot" || s.tag == "slot")
-    kit.add(materials::library::limestone<Castle>(folder), is_limestone)
-    kit.add(materials::library::coursed_stone<Castle>(folder, materials::library::ashlar_with_quoins()), (s) => true)
+    kit.add(materials::library::timber(), (s) => s.tag == "timber")
+    kit.add(materials::library::iron(), (s) => s.tag == "iron")
+    kit.add(materials::library::cloth(), (s) => s.tag == "cloth")
+    kit.add(materials::library::slate(), (s) => s.tag == "slate")
+    kit.add(materials::library::mortar<Castle>(), (s) => s.tag == "mortar")
+    kit.add(materials::library::dressed_stone<Castle>(), is_dressed)
+    kit.add(materials::library::cobbles(), (s) => s.tag == "ground")
+    kit.add(materials::library::rubble<Castle>(materials::library::wall_rubble()), (s) => s.tag == "inside" || s.tag == "infill")
+    kit.add(materials::library::plinth<Castle>(), (s) => s.tag == "foot" || s.tag == "slot")
+    kit.add(materials::library::limestone<Castle>(), is_limestone)
+    kit.add(materials::library::coursed_stone<Castle>(materials::library::ashlar_with_quoins()), (s) => true)
     kit
 }
 

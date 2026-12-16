@@ -1,7 +1,23 @@
-// Mortar: lime mortar, the beds under corner stones and what is between stones
+// Mortar: lime mortar, the beds under corner stones and what is between stones.
 
-/// Mortar: lime mortar, the beds under corner stones and what is between stones, from the pictures in `folder` (`mortar`), weathered as `W` says.
-pub fn mortar<W: kit::Weather>(folder: string) -> kit::Material = kit::Material {
+/// Lime mortar, weathered as `W` says.
+pub fn mortar<W: kit::Weather>() -> kit::Material = kit::Material {
     look: kit::Shader { make: () => gbuffer::Look::of(kit::weathered<W>) },
-    ..kit::Material::pictured(string::from("mortar"), structure::Pictures::files("{folder}/mortar", 1.0, 0.01, 0.0))
+    ..kit::Material::painted(string::from("mortar"), mortar_painter())
 };
+
+/// Lime mortar, a metre across: pale, sandy and rough, grainy where it has crumbled. What fills the joints of what is laid in stones too (`kit::Material::seamed`).
+pub fn mortar_painter() -> painting::Painter = painting::Painter { name: string::from("mortar"), size: 512, metres: 1.0, depth: 0.01, texel: lime };
+
+fn lime(x: f32, y: f32) -> painting::Texel {
+    let grain = painting::tiling_fbm(x, y, 40, 40, 3, 111)
+    let fine = painting::tiling_noise(x, y, 200, 200, 112)
+    let crumble = ((painting::tiling_fbm(x, y, 12, 12, 3, 113) - 0.6) * 4.0).clamp(0.0, 1.0)
+    let shade = 0.1 * (0.75 + 0.5 * grain) * (0.9 + 0.2 * fine)
+    painting::Texel {
+        colour: vec3(shade * 1.1, shade, shade * 0.78) * (1.0 - 0.25 * crumble),
+        height: 0.55 + 0.25 * (grain - 0.5) + 0.1 * (fine - 0.5) - 0.3 * crumble,
+        roughness: 0.95,
+        occlusion: 0.8 + 0.2 * (1.0 - crumble),
+    }
+}

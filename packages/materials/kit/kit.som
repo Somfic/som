@@ -6,3 +6,4 @@ use materials::procedural_textures
 use materials::painting
 use som::noise
 use som::gpu
+use image
