@@ -10,8 +10,14 @@ use crate::unify::VarKind;
 impl Checker<'_> {
     pub(super) fn expect(&mut self, expr: Id<Expr>, expected: TypeId, expected_from: Option<Span>) {
         self.hints.expected = Some(expected);
+        // What it is decided before `expr` is looked at, not by it: `List` of `let a: List =
+        // …`, what it holds left to follow.
+        let decided = !matches!(self.u.shallow_ty(expected), Ty::Var(_) | Ty::Error);
         let found = self.infer(expr);
         self.expect_found(expr, expected, found, expected_from);
+        if decided {
+            self.note_needless_from(expr, expected);
+        }
     }
 
     /// `expect`, of `expr` already inferred as `found`.

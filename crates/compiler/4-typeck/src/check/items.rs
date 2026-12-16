@@ -564,6 +564,7 @@ impl Checker<'_> {
         }
         // What it returns is what its value is expected to be: it can choose an overload.
         self.hints.expected = Some(ret);
+        let decided = !matches!(self.u.shallow_ty(ret), Ty::Var(_) | Ty::Error);
         let body_ty = self.infer(body);
         // A body without a final value is fine if no path gets to its end: every one returns.
         if let Expr::Block { stmts, value: None } = &self.ast.exprs[body] {
@@ -600,6 +601,14 @@ impl Checker<'_> {
             };
             let from = func.returns.map(|t| self.ast.types.span(t).clone());
             self.mismatch_at(at, ret, body_ty, from);
+        } else if decided {
+            let value = match &self.ast.exprs[body] {
+                Expr::Block {
+                    value: Some(value), ..
+                } => *value,
+                _ => body,
+            };
+            self.note_needless_from(value, ret);
         }
     }
 

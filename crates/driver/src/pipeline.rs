@@ -130,6 +130,7 @@ impl<'a> Passes<'a> {
         if self.errors.is_empty() {
             let unused = crate::unused::find(&ast, &names, &typed);
             self.warnings.extend(unused.into_iter().map(Warning::Unused));
+            self.warnings.extend(needless_froms(&ast, &typed));
         }
 
         Ok(Front {
@@ -709,4 +710,36 @@ pub(crate) fn check_bodies(
             errors
         }
     }
+}
+
+/// The program's own `From::from` calls whose argument would be converted without them, in
+/// the order they're written: not those in another package's code, nor copies of it made for
+/// the program's types. A package checked as the program is its own library too, where
+/// `materials::kit` names it, so its files are found by its name.
+fn needless_froms(ast: &som_ast::Ast, typed: &som_typeck::Typed) -> Vec<Warning> {
+    let own: std::collections::HashSet<&str> = (ast.modules.iter_with_ids())
+        .filter(|(id, _)| id.unit() == ast.unit)
+        .map(|(_, module)| &*module.unit)
+        .collect();
+    let files: std::collections::HashSet<&str> = (ast.modules.iter())
+        .filter(|module| own.contains(&*module.unit))
+        .flat_map(|module| module.files.iter().map(|f| f.identifier()))
+        .collect();
+    let mut calls: Vec<_> = (typed.needless_froms())
+        .filter(|&call| files.contains(ast.exprs.span(call).source.identifier()))
+        .filter_map(|call| {
+            let som_ast::Expr::Call { args, .. } = &ast.exprs[call] else {
+                return None;
+            };
+            let (call, arg) = (ast.exprs.span(call).clone(), ast.exprs.span(args[0]).clone());
+            let within = arg.start_offset > call.start_offset
+                && arg.start_offset + arg.length < call.start_offset + call.length;
+            within.then_some((call, arg))
+        })
+        .collect();
+    calls.sort_by_key(|(call, _)| (call.source.identifier().to_string(), call.start_offset));
+    calls.dedup_by_key(|(call, _)| (call.source.identifier().to_string(), call.start_offset));
+    (calls.into_iter())
+        .map(|(call, arg)| Warning::NeedlessFrom { call, arg })
+        .collect()
 }

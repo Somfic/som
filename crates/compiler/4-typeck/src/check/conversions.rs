@@ -1,6 +1,6 @@
 use som_ast::{Expr, Id};
 use som_lang::LangTrait;
-use som_resolve::DefId;
+use som_resolve::{DefId, DefKind};
 
 use super::Checker;
 use crate::impls::{self};
@@ -8,6 +8,44 @@ use crate::ty::{Ty, TypeId};
 use crate::unify::VarKind;
 
 impl Checker<'_> {
+    /// Notes `expr` if it's a `From::from` call whose argument alone becomes `expected`,
+    /// decided before it: `string::from("a")` where a `string` is expected, the literal being
+    /// one there, or `List::from([1, 2])`, converted there by the one `From` there is.
+    pub(super) fn note_needless_from(&mut self, expr: Id<Expr>, expected: TypeId) {
+        let Expr::Call { args, .. } = &self.ast.exprs[expr] else {
+            return;
+        };
+        let (&[arg], Some(from)) = (&args[..], self.names.lang(LangTrait::From)) else {
+            return;
+        };
+        let def = (self.records.callees.get(&expr).copied()).or_else(|| self.names.expr(expr));
+        let Some(DefKind::Func(func)) = def.map(|d| &self.names.def(d).kind) else {
+            return;
+        };
+        let func = *func;
+        let of_from = match self.names.impl_of(func) {
+            Some(i) => self.impls[i].trait_ == Some(from),
+            None => self.trait_of(func) == Some(from),
+        };
+        let (Some(found), Some(given)) = (self.exprs[expr], self.exprs[arg]) else {
+            return;
+        };
+        let expected = self.u.shallow(expected);
+        if !of_from || self.u.shallow(found) != expected {
+            return;
+        }
+        let needless = match (&self.ast.exprs[arg], self.u.get(expected)) {
+            (Expr::Str(_), ty) => *ty == Ty::CStr || expected == self.u.table.text,
+            (Expr::Int(_), ty) => matches!(ty, Ty::Int(_) | Ty::Float(_)),
+            (Expr::Float(_), ty) => matches!(ty, Ty::Float(_)),
+            (Expr::Char(_) | Expr::Bool(_), _) => false,
+            _ => self.could_convert(expected, given),
+        };
+        if needless {
+            self.records.needless_froms.insert(expr);
+        }
+    }
+
     /// Whether `expr`, of type `found`, becomes the struct `expected` through its `From`
     /// implementation: `let list: List<i32> = [1, 2, 3]` is `List::from([1, 2, 3])`. Records it
     /// if so. Only one step, only into a struct that's known, and only when exactly one
