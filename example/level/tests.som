@@ -679,7 +679,7 @@ fn the_levels_roofs_have_a_finial_on_their_peaks() {
 
 @test
 fn the_levels_stone_is_drawn_with_the_weathering_look_and_its_ground_and_timber_are_not() {
-    let palette = castle_palette(string::from("textures"), 7, 7)
+    let palette = castle_palette(string::from("textures"), 7, 7, 7)
     for m in &palette.materials {
         let weathered = m.name != "castle_timber" && m.name != "castle_iron" && m.name != "castle_cloth" && m.name != "castle_slate" && m.name != "castle_ground"
         assert(m.look == (if weathered { 7 } else { 0 }), "{m.name}")
