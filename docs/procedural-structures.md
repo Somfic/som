@@ -44,7 +44,14 @@ repeat. It is arithmetic alone, so the same function runs on the CPU (tested the
   (`structure::Palette::give_look`, `tell_look`, `give_seam`; the eighth number is the pictures' metres). Where a place is
   on a structure's surface comes from its second coordinates, which a structure gives in metres (`model::Mesh::uvs1`),
   and from how high it is, so courses are level across walls and towers.
-- **In the level**: the walls' coursed stone is `Ashlar` and their insides `Rubble`, each filled with a plain stone face
+- **Rims**: a `Rim` is a band of pieces of its own along an edge of a surface (`rim.som`; `quoins.som`, long and short
+  stones in turn up a corner, the other way round on its other side; `Bare`, none). `gbuffer::rimmed<T, R>` is `tiled`
+  with one, the tiling stopping where it does; `tiled` is `rimmed` with `Bare`. The edges come from the structure: each
+  corner of an upright face tells how far it is from the start and end of its side, where the outline turns sharply
+  there (`EDGE_TURN`: a square tower's corners, not a round one's sides), and above its bottom
+  (`model::Mesh::contexts_more`, `gbuffer::Passed::context_more`). A material's last eight look numbers are its rim's
+  (`Palette::tell_rim`).
+- **In the level**: the walls' coursed stone is `Ashlar` with `Quoins` up its sharp corners, and their insides `Rubble`, each filled with a plain stone face
   (`testlevel`'s `stone_face`, a stone's surface with no joints) and pointed with the mortar's picture.
 
 What is next:
@@ -52,12 +59,15 @@ What is next:
 1. **More kinds**: `brick.som` (a bond of headers and stretchers), `sheets.som` (overlapping sheets turned a little,
    newspapers over a window, posters, shingles: the top one where they overlap), `hexagons.som`, `herringbone.som`,
    `flagstones.som` and `cobbles.som` (`rubble`'s way, flat), and planks with their own grain picture.
+   More rims: a border round a sheet or a panel's frame, a worn or darker band at the foot of a wall (the third edge
+   number, above the bottom, is told but not used yet), drawn jambs round openings (the cuts' edges are not told yet),
+   and a course of long stones under a top.
 2. **Depth in the joints**: the joints are shaded as sunk but parallax doesn't see them; the height the parallax loop
    reads could be the piece's own (higher to its middle, by its edge distance), for stones that stand out of their
    mortar at a slant and pillowed rubble.
 3. **Coursing that changes over a wall**: lower courses and longer stones near the ground, bands of another stone,
    larger stones at the corners, by a field over the place or a channel of the corners' context.
-4. **Blocks laid to the courses**: quoins, gate stones and merlons from the same `Ashlar` the look draws (the CPU side),
+4. **Blocks laid to the courses**: corner stones, gate stones and merlons from the same `Ashlar` the look draws (the CPU side),
    so the real stones line up with the drawn ones.
 5. **The rest of the castle's stone**: the batters, parapets and dressed trims, each its own tiling and numbers.
 6. **The path tracer** draws no looks; it keeps the pictures.
