@@ -351,6 +351,9 @@ pub struct Draw {
     pub depth: f32,
     /// How much each stone the height picture's green tells apart differs in shade from the next (`scene::Skin::variation`).
     pub variation: f32,
+    /// What the material tells its look, if it has one (`model::Material::look_numbers`): the first four numbers and the last four.
+    pub told: Vec4,
+    pub told_more: Vec4,
     /// Where each of the pictures is on the surface.
     pub places: scene::Places,
 }
@@ -755,6 +758,8 @@ impl Draw {
             height: skin.height,
             depth: skin.depth,
             variation: skin.variation,
+            told: skin.look_numbers[0],
+            told_more: skin.look_numbers[1],
             places: skin.places,
         }
     }

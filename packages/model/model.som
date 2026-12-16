@@ -95,6 +95,8 @@ pub struct Material {
     /// Which of the renderer's looks it is drawn with (`rndr::gbuffer::Rasteriser::add_look`, which gives each its number): 0 for the G-buffer's own. A program's look reads what its
     /// meshes tell of their corners (`Mesh::contexts`).
     pub look: u32 = 0,
+    /// What the material tells its look, eight numbers whose meaning is the look's: how its stones are laid, say (`structure::Bond`). Nought for a material whose look reads none.
+    pub look_numbers: [Vec4; 2] = [vec4(0.0, 0.0, 0.0, 0.0), vec4(0.0, 0.0, 0.0, 0.0)],
 }
 
 impl Material {
