@@ -119,7 +119,7 @@ mod fn is_limestone(s: &structure::Surface) -> bool = s.tag == "parapet" || s.ta
 /// What the castle is made of, from the pictures in `folder`: timber and iron for the gate, cloth for the flags and slate for the roofs, lime mortar for the beds under the corner stones and what is between stones, dressed stone for what is cut to shape, cobbles for the ground, rubble for the faces on the inside of the walls and what blocked-up loops were filled with, a
 /// dark plinth for the batters at their feet, pale limestone for the parapets, walks and roofs, and the coursed grey stone of the walls for the rest. The first whose predicate
 /// says yes is a face's. The stone of it all, but the ground, is drawn with the look `weathering` (`weathered_stone`), weathered as
-/// it is drawn; the walls' coursed stone with `stonework` (`weathered_ashlar`), its stones laid as it is drawn (`walls`), each filled with a stone's face, in joints of mortar; the rubble of the walls' insides with `rubblework` (`weathered_rubble`, `inside`), stones of no set shape.
+/// it is drawn; the walls' coursed stone with `stonework` (`weathered_ashlar`), its stones laid as it is drawn (`walls`), each filled with a stone's face, in joints of mortar, with quoins up its sharp corners (`corners`); the rubble of the walls' insides with `rubblework` (`weathered_rubble`, `inside`), stones of no set shape.
 mod fn castle_palette(folder: string, weathering: u32, stonework: u32, rubblework: u32) -> structure::Palette {
     let mut palette = structure::Palette::new()
     palette.add(string::from("castle_timber"), structure::Pictures::files("{folder}/timber", 1.0, 0.008, 0.0), (s) => s.tag == "timber")
@@ -143,6 +143,7 @@ mod fn castle_palette(folder: string, weathering: u32, stonework: u32, rubblewor
     // How its stones are laid, and how many metres its face's pictures cover (the eighth number, the look's).
     let laid = walls().numbers()
     palette.tell_look(&string::from("castle_stone"), [laid[0], vec4(laid[1].x, laid[1].y, laid[1].z, 1.0)])
+    palette.tell_rim(&string::from("castle_stone"), corners().numbers())
     palette
 }
 
@@ -362,6 +363,9 @@ mod fn weathered_stone(p: gbuffer::Passed, d: &gbuffer::Draw) -> gbuffer::Surfac
 /// How the walls' stones are laid: in courses of about 42 centimetres, each its own height, of stones about 85 long, each its own length, in joints of two and a half.
 mod fn walls() -> procedural_textures::Ashlar = procedural_textures::Ashlar { course: 0.42, vary: 0.3, length: 0.85, spread: 0.55, joint: 0.025 };
 
+/// The quoins up the walls' sharp corners: a course to every half metre, 75 and 40 centimetres into each face in turn, in fine joints.
+mod fn corners() -> procedural_textures::Quoins = procedural_textures::Quoins { course: 0.5, long: 0.75, short: 0.4, joint: 0.012 };
+
 /// How the rubble of the walls' insides is laid: stones of no set shape about 30 centimetres apart, half as long again as they are high, in joints of three.
 mod fn inside() -> procedural_textures::Rubble = procedural_textures::Rubble { size: 0.3, long: 1.5, irregular: 0.9, joint: 0.03 };
 
@@ -372,11 +376,11 @@ mod fn weathered_rubble(p: gbuffer::Passed, d: &gbuffer::Draw) -> gbuffer::Surfa
     gbuffer::tiled<procedural_textures::Rubble>(p, d).tinted(weathered(&told).xyz)
 }
 
-/// The walls' coursed stone, laid as it is drawn (`gbuffer::tiled`, as `walls` lays it, each stone filled with a stone's face) and weathered as `weathered_stone` weathers the rest.
+/// The walls' coursed stone, laid as it is drawn (`gbuffer::rimmed`, as `walls` lays it with quoins up its sharp corners as `corners` lays them, each stone filled with a stone's face) and weathered as `weathered_stone` weathers the rest.
 @fragment
 mod fn weathered_ashlar(p: gbuffer::Passed, d: &gbuffer::Draw) -> gbuffer::Surface {
     let told = structure::Shade::told(p.position, p.normal.normalized, p.context)
-    gbuffer::tiled<procedural_textures::Ashlar>(p, d).tinted(weathered(&told).xyz)
+    gbuffer::rimmed<procedural_textures::Ashlar, procedural_textures::Quoins>(p, d).tinted(weathered(&told).xyz)
 }
 
 /// The weathering of the walls' and towers' faces, outside, inside and parapets, painted on the CPU: for a renderer that has no looks (the path tracer), where `weathered_stone` is not drawn, in cells 40 centimetres across.
