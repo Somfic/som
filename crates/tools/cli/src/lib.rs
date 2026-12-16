@@ -1,3 +1,4 @@
+mod fix;
 mod format;
 mod profile;
 mod progress;
@@ -85,6 +86,10 @@ enum Command {
         /// The program: a .som file, or a directory of them
         #[arg(default_value = ".")]
         path: PathBuf,
+        /// Apply the suggested fixes: each one of what it says that has a single fix, in the
+        /// program's own files, hints only with `--hints`. What's left is shown
+        #[arg(long)]
+        fix: bool,
         #[command(flatten)]
         check: CheckArgs,
     },
@@ -298,6 +303,11 @@ enum ReleaseCommand {
 
 #[derive(Args)]
 struct CheckArgs {
+    /// Also show hints: what isn't wrong but could be better, like a call that isn't needed.
+    /// With `--fix`, they're fixed too
+    #[arg(long)]
+    hints: bool,
+
     /// Time every function, and print where the time went when the program ends, with a
     /// trace of it for https://ui.perfetto.dev. `@if PROFILING { … }` is code for this alone
     #[arg(long)]
@@ -573,7 +583,7 @@ pub fn main(args: impl IntoIterator<Item = String>) -> ExitCode {
         },
         #[cfg(debug_assertions)]
         Command::GenerateLibc { cc } => generate_libc(cc),
-        Command::Check { path, check } => {
+        Command::Check { path, fix, check } => {
             let targets = targets(&check);
             if !emits_apart(&check, &targets) {
                 return ExitCode::FAILURE;
@@ -582,12 +592,18 @@ pub fn main(args: impl IntoIterator<Item = String>) -> ExitCode {
             for target in &targets {
                 let output = default_output(&path, target);
                 progress::start(format!("checking {}", program_name(&output)), &output);
-                let checked = compile(&path, &check, target, &output, false);
+                let (checked, said) = match fix {
+                    true => ui::kept(|| compile(&path, &check, target, &output, false)),
+                    false => (compile(&path, &check, target, &output, false), Vec::new()),
+                };
                 let took = progress::finish(checked.is_some());
+                if fix {
+                    fix::apply(said, &path);
+                }
                 match checked {
                     Some(_) => {
                         let took = took.map(|took| shown(&took)).unwrap_or_default();
-                        ui::success("checked", msg![program_for(&path, target), took]);
+                        ui::success("checked", msg![program_for(&path, target), took, ui::tally()]);
                     }
                     None => ok = false,
                 }
@@ -1070,6 +1086,7 @@ fn release_changelog(api: &ApiArgs, base: Option<&str>) -> ExitCode {
 
 /// What `args` say to check for `target` with: its tests, with `test`.
 fn options(args: &CheckArgs, target: &Target, test: bool) -> Options {
+    ui::show_hints(args.hints);
     let toolchain = Toolchain {
         cc: args.cc.clone().unwrap_or_else(toolchain::c_compiler),
         target: target.clone(),
@@ -1142,8 +1159,8 @@ fn compile(
             return None;
         }
     };
-    for warning in checked.warnings.iter().filter(|w| !w.is_needless()) {
-        ui::diagnostic(&warning.to_diagnostic());
+    for warning in &checked.warnings {
+        ui::warning(warning);
     }
     for e in emits {
         ok &= match e.stage {
@@ -1248,18 +1265,21 @@ fn write(emit: &Emit, output: &Path, contents: &str) -> bool {
 /// A program's errors, then a summary like rustc's.
 fn report(path: &Path, failed: Failed) {
     let Failed { errors, warnings } = failed;
-    for warning in warnings.iter().filter(|w| !w.is_needless()) {
-        ui::diagnostic(&warning.to_diagnostic());
+    for warning in &warnings {
+        ui::warning(warning);
     }
     for error in &errors {
         ui::diagnostic(&error.to_diagnostic());
     }
-    let plural = if errors.len() == 1 { "" } else { "s" };
+    let tally = ui::tally();
     ui::error(msg![
         "could not compile ",
         message::path(path.display()),
-        format!(" due to {} error{plural}", errors.len()),
+        " due to ",
+        message::tally(message::Tally::Errors, errors.len()),
+        tally,
     ]);
+    ui::tally();
 }
 
 /// Runs what builds the C libraries of the package at `path` and the packages it uses, their
@@ -1269,7 +1289,7 @@ fn build_extern(path: &Path, build: &BuildArgs, target: &Target) -> bool {
     match som_driver::build_packages(path, &options, build.allow_build) {
         Ok(warnings) => {
             for warning in &warnings {
-                ui::diagnostic(&warning.to_diagnostic());
+                ui::warning(warning);
             }
             true
         }

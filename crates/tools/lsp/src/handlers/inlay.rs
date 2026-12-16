@@ -20,9 +20,7 @@ pub(crate) fn inlay_hints(a: &Analysis, file: &str) -> Vec<InlayHint> {
     hints.extend(annotation_hints(a, file));
     hints.extend(optional_condition_hints(a, file));
     hints.extend(out_type_hints(a, file));
-    // Before the conversions, which go at the same place.
     hints.extend(parameter_hints(a, file));
-    hints.extend(conversion_hints(a, file));
     hints.extend(constant_call_hints(a, file));
     hints
 }
@@ -225,44 +223,6 @@ fn worth_naming(a: &Analysis, arg: Id<Expr>, param: &str) -> bool {
         _ => false,
     };
     !made_up && !same
-}
-
-/// A value converted through `From`, which the source doesn't show: `List::from([1, 2])`.
-fn conversion_hints(a: &Analysis, file: &str) -> Vec<InlayHint> {
-    let mut hints = Vec::new();
-    for (id, _) in a.ast.exprs.iter() {
-        let Some((func, &[target, source, ..])) = a.typed.conversion(id) else {
-            continue;
-        };
-        let span = a.ast.exprs.span(id);
-        if span.source.identifier() != file {
-            continue;
-        }
-        // `let evens: List<i32> = numbers.where(…)`: collected, which reads as meant without
-        // a `.collect()` shown.
-        if a.names.lang_func(som_lang::LangFunc::CollectInto) == Some(func) {
-            continue;
-        }
-        let Ty::Struct(def, _) = a.typed.ty(target) else {
-            continue;
-        };
-        let tooltip = format!(
-            "converted to `{}` by its `From<{}>`",
-            ty(a, target),
-            ty(a, source)
-        );
-        let range = convert::span_to_range(span);
-        for (position, label) in [
-            (range.start, format!("{}::from(", a.names.def(*def).name)),
-            (range.end, ")".to_string()),
-        ] {
-            hints.push(InlayHint {
-                tooltip: Some(InlayHintTooltip::String(tooltip.clone())),
-                ..hint(position, label)
-            });
-        }
-    }
-    hints
 }
 
 /// What a call that could be worked out while compiling gives: `count_primes(100) = 25`.

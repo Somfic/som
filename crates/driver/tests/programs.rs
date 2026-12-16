@@ -111,6 +111,55 @@ fn needless_casts(source: &str) -> Vec<String> {
         .collect()
 }
 
+/// The `From::from` calls an editor shows faded, each as `line:call`: each argument would be
+/// converted without its call.
+fn needless_froms(source: &str) -> Vec<String> {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("main.som");
+    std::fs::write(&file, source).unwrap();
+    let analysis = analyze(&program_root(&file), &Options::default());
+    assert!(analysis.errors.is_empty(), "{:?}", analysis.errors);
+    (analysis.warnings.iter())
+        .filter_map(|w| match w {
+            som_driver::Warning::NeedlessFrom { call, .. } => {
+                Some(format!("{}:{}", call.start.line, call.get_text()))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn froms_converting_what_would_be_anyway_are_needless() {
+    let froms = needless_froms(
+        "struct A { name: string }\n\
+         fn named() -> string = string::from(\"a\")\n\
+         fn take(s: string) -> usize = s.len\n\
+         fn main() -> i32 {\n\
+             let a = A { name: string::from(\"b\") }\n\
+             let list: List = List::from([1, 2])\n\
+             let mut names: List<string> = List::empty()\n\
+             names.push(string::from(\"c\"))\n\
+             let loose = string::from(\"d\")\n\
+             let joined = string::from(\"e/\") + loose\n\
+             (take(string::from(\"f\")) + a.name.len + named().len + list.len + names.len + joined.len) as i32\n\
+         }\n",
+    );
+    // Not `loose`, whose type the call decides, nor the `+`'s left side, which isn't expected
+    // to be anything.
+    assert_eq!(
+        froms,
+        [
+            "2:string::from(\"a\")",
+            "5:string::from(\"b\")",
+            // What it holds left to follow from the array, as it would without the call.
+            "6:List::from([1, 2])",
+            "8:string::from(\"c\")",
+            "11:string::from(\"f\")",
+        ]
+    );
+}
+
 #[test]
 fn casts_that_convert_nothing_are_needless() {
     let casts = needless_casts(

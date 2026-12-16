@@ -92,6 +92,12 @@ pub enum Warning {
     /// ` as u16` of `let wide: u16 = byte as u16`: it would be converted without it. Shown
     /// faded in an editor, not said when compiling.
     NeedlessCast(som_base::Span),
+    /// `string::from("a")` where a `string` is expected: `"a"` becomes one without it. The
+    /// call, then its argument. Said when compiling too, and its call shown faded.
+    NeedlessFrom {
+        call: som_base::Span,
+        arg: som_base::Span,
+    },
     /// `(a * b) + c`: parentheses, the whole group, that change nothing about how it reads.
     /// Likewise only shown faded.
     NeedlessParens(som_base::Span),
@@ -125,6 +131,7 @@ impl Warning {
             Warning::Unavailable(w) => format!("{w:?}"),
             Warning::CantRun(w) => format!("{w:?}"),
             Warning::NeedlessCast(_) => "NeedlessCast".to_string(),
+            Warning::NeedlessFrom { .. } => "NeedlessFrom".to_string(),
             Warning::NeedlessParens(_) => "NeedlessParens".to_string(),
             Warning::NeedlessSemicolon(_) => "NeedlessSemicolon".to_string(),
             Warning::NeedlessComma(_) => "NeedlessComma".to_string(),
@@ -151,6 +158,16 @@ impl Warning {
                     span.clone(),
                     String::new(),
                 )),
+            Warning::NeedlessFrom { call, arg } => {
+                let (around, given) = (around(call, arg), arg.get_text().to_string());
+                Diagnostic::hint(msg![code(call_name(call, arg)), " isn't needed"])
+                    .with_label(Label::primary(around[0].clone(), "it's converted without it"))
+                    .with_fix(Fix::replace(
+                        msg!["write ", code(given.clone()), " alone"],
+                        call.clone(),
+                        given,
+                    ))
+            }
             Warning::NeedlessSemicolon(span) => Diagnostic::hint("this `;` isn't needed")
                 .with_label(Label::primary(span.clone(), "the statement ends here without it"))
                 .with_fix(Fix::replace(msg!["remove the `;`"], span.clone(), String::new())),
@@ -202,6 +219,7 @@ impl Warning {
                 let (open, close) = parens_of(group);
                 vec![open, close]
             }
+            Warning::NeedlessFrom { call, arg } => around(call, arg).to_vec(),
             _ => Vec::new(),
         }
     }
@@ -229,6 +247,22 @@ fn parens_of(group: &som_base::Span) -> (som_base::Span, som_base::Span) {
         som_base::Span::from_range(start..start + 1, source.clone()),
         som_base::Span::from_range(end - 1..end, source),
     )
+}
+
+/// What `call` has around `arg`: `string::from(` and `)`.
+fn around(call: &som_base::Span, arg: &som_base::Span) -> [som_base::Span; 2] {
+    let (start, end) = (call.start_offset, call.start_offset + call.length);
+    let (inner, after) = (arg.start_offset, arg.start_offset + arg.length);
+    [
+        som_base::Span::from_range(start..inner, call.source.clone()),
+        som_base::Span::from_range(after..end, call.source.clone()),
+    ]
+}
+
+/// `string::from` of `string::from("a")`.
+fn call_name(call: &som_base::Span, arg: &som_base::Span) -> String {
+    let before = &around(call, arg)[0];
+    before.get_text().trim_end().trim_end_matches('(').trim_end().to_string()
 }
 
 fn as_warning(mut diagnostic: Diagnostic) -> Diagnostic {

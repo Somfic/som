@@ -13,7 +13,7 @@ use std::sync::OnceLock;
 
 use owo_colors::{OwoColorize, Style};
 use som_base::diagnostics::*;
-use som_base::message::{Kind, Part};
+use som_base::message::{Kind, Part, Tally};
 use som_base::{Diagnostic, Message, Severity};
 
 pub use diagnostic::{Highlighter, RenderOptions, plain};
@@ -69,6 +69,11 @@ pub fn message(message: &Message, options: RenderOptions) -> String {
             Part::Type(s) => out.push_str(&paint(s, YELLOW, Style::new())),
             Part::Path(s) => out.push_str(&paint(s, LAVENDER, Style::new())),
             Part::Command(s) => out.push_str(&paint(s, SKY, Style::new())),
+            Part::Tally(kind, s) => out.push_str(&paint(s, match kind {
+                Tally::Errors => RED,
+                Tally::Warnings => YELLOW,
+                Tally::Hints => BLUE,
+            }, Style::new().bold())),
             Part::Name(kind, s) => out.push_str(&match kind {
                 Kind::Var => paint(s, TEXT, Style::new().bold()),
                 Kind::Func => paint(s, BLUE, Style::new()),

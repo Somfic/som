@@ -289,6 +289,9 @@ pub(crate) struct Records {
     pub(crate) failure_arms: HashMap<Id<Expr>, FailureArms>,
     /// `&mut T`s used where a `&T` is expected: each lent as `&*r`.
     pub(crate) downgraded: HashSet<Id<Expr>>,
+    /// `From::from` calls whose argument becomes what's expected there without them:
+    /// `string::from("a")` where a `string` is expected.
+    pub(crate) needless_froms: HashSet<Id<Expr>>,
     /// Reads of an optional place inside `if x { … }`: they read the value it holds.
     pub(crate) narrowed_reads: HashSet<Id<Expr>>,
     /// Operands read through the references they are, with how many: `self * self` of a
@@ -659,6 +662,12 @@ impl Typed {
         self.conversions
             .get(&expr)
             .map(|(d, args)| (*d, args.as_slice()))
+    }
+
+    /// `From::from` calls whose argument alone becomes what's expected where they are:
+    /// `string::from("a")` where a `string` is expected.
+    pub fn needless_froms(&self) -> impl Iterator<Item = Id<Expr>> + '_ {
+        self.records.needless_froms.iter().copied()
     }
 
     /// `Cast`'s `cast`, which `expr`, an `as`, calls, with its type arguments: the type it

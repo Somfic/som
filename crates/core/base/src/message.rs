@@ -16,6 +16,15 @@ pub enum Part {
     Path(String),
     /// A shell command, flag or environment variable.
     Command(String),
+    /// How many errors, warnings or hints, `2 warnings`: in their colour, and plain without.
+    Tally(Tally, String),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tally {
+    Errors,
+    Warnings,
+    Hints,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,6 +46,17 @@ macro_rules! msg {
         $(message.push($part);)*
         message
     }};
+}
+
+/// `2 warnings`, `1 error`: `count` of `what`, said as one or many.
+pub fn tally(kind: Tally, count: usize) -> Part {
+    let what = match kind {
+        Tally::Errors => "error",
+        Tally::Warnings => "warning",
+        Tally::Hints => "hint",
+    };
+    let plural = if count == 1 { "" } else { "s" };
+    Part::Tally(kind, format!("{count} {what}{plural}"))
 }
 
 pub fn code(s: impl Display) -> Part {
@@ -131,7 +151,7 @@ impl Message {
         let mut out = String::new();
         for part in &self.0 {
             match part {
-                Part::Text(s) => out.push_str(s),
+                Part::Text(s) | Part::Tally(_, s) => out.push_str(s),
                 _ => {
                     out.push('`');
                     out.push_str(part.content());
@@ -169,6 +189,7 @@ impl Part {
             | Part::Type(s)
             | Part::Path(s)
             | Part::Command(s)
+            | Part::Tally(_, s)
             | Part::Name(_, s) => s,
         }
     }
