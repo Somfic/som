@@ -839,8 +839,14 @@ impl Look {
 /// @fragment
 /// fn stonework(p: gbuffer::Passed, d: &gbuffer::Draw) -> gbuffer::Surface = gbuffer::tiled<procedural_textures::Ashlar>(p, d);
 /// ```
-pub fn tiled<T: procedural_textures::Tiling>(p: Passed, draw: &Draw) -> Surface {
+pub fn tiled<T: procedural_textures::Tiling>(p: Passed, draw: &Draw) -> Surface = rimmed<T, procedural_textures::Bare>(p, draw);
+
+/// `tiled`, with a rim along the edges a structure tells its faces have (`Passed::context_more`: how far from the start of the side and from its end, where the outline turns
+/// sharply), laid as the material's last eight numbers say (`Draw::told_third`, `told_fourth`: `procedural_textures::Rim::numbers`): quoins up a tower's corners, say. The rim is laid
+/// along the edge by how high the place is, from the nearer edge; the tiling stops where it does. A face that lies flat has none.
+pub fn rimmed<T: procedural_textures::Tiling, R: procedural_textures::Rim>(p: Passed, draw: &Draw) -> Surface {
     let tiling = T::from_numbers(draw.told, vec4(draw.told_more.x, draw.told_more.y, draw.told_more.z, 0.0))
+    let rim = R::from_numbers(draw.told_third, vec4(draw.told_fourth.x, draw.told_fourth.y, draw.told_fourth.z, 0.0))
     let metres = draw.told_more.w.max(0.01)
     // Where the place is on the surface: along it and how high it is, on a face that stands up (so that courses are level the world over); across it both ways, on one that lies flat.
     let n = p.normal.normalized
@@ -849,7 +855,14 @@ pub fn tiled<T: procedural_textures::Tiling>(p: Passed, draw: &Draw) -> Surface 
     // How much of the surface a pixel covers: as much as a seam is wide or more, and the seams and edges fade to what they are on average, so they don't shimmer far off.
     let (across_screen, down_screen) = (gpu::changes(at.x), gpu::changes(at.y))
     let pixel = vec2(across_screen.x, down_screen.x).length.max(vec2(across_screen.y, down_screen.y).length)
-    let piece = tiling.piece(at)
+    // Which edge is nearer, how far and which way along the surface it is: the start of the side the nearer, or its end, the other side of a corner.
+    let at_start = p.context_more.x <= p.context_more.y
+    let from = if lying { 1000.0 } else if at_start { p.context_more.x } else { p.context_more.y }
+    let side = if at_start { 0.0 } else { 1.0 }
+    let way = if at_start { 1.0 } else { -1.0 }
+    let along = p.position.y
+    let piece = procedural_textures::rimmed(&tiling, &rim, at, along, from, side)
+    let in_rim = piece.id.y >= 50000.0
     // The pictures from a place of the piece's own, in the piece's own way, in the coordinates the vertex shader passes (the picture's up turned to run down).
     let start = vec2(piece.random(1.0), piece.random(2.0)) * 4.0
     let local = piece.at / metres + start
@@ -859,7 +872,7 @@ pub fn tiled<T: procedural_textures::Tiling>(p: Passed, draw: &Draw) -> Surface 
     // Each piece a little lighter or darker and warmer or cooler than the next, and the seams darkened across their width, from the middle out.
     let light = 0.88 + 0.24 * piece.random(3.0)
     let warm = (piece.random(4.0) - 0.5) * 0.1
-    let seam = tiling.seam().max(0.0001)
+    let seam = (if in_rim { rim.seam() } else { tiling.seam() }).max(0.0001)
     let far = ((pixel - seam * 0.5) / seam).clamp(0.0, 1.0)
     let into = (piece.edge / (seam * 0.5)).clamp(0.0, 1.0)
     let shade = (0.35 + 0.65 * into * into * (3.0 - 2.0 * into) + (0.6 - 0.35) * far * (1.0 - into)) * light
@@ -867,7 +880,9 @@ pub fn tiled<T: procedural_textures::Tiling>(p: Passed, draw: &Draw) -> Surface 
     // light reaching in.
     let round = (seam * 1.5).max(0.02)
     let step: f32 = 0.002
-    let towards = vec2(tiling.piece(at + vec2(step, 0.0)).edge - piece.edge, tiling.piece(at + vec2(0.0, step)).edge - piece.edge) / step
+    let beside = procedural_textures::rimmed(&tiling, &rim, at + vec2(step, 0.0), along, from + way * step, side)
+    let above = procedural_textures::rimmed(&tiling, &rim, at + vec2(0.0, step), if lying { along } else { along + step }, from, side)
+    let towards = vec2(beside.edge - piece.edge, above.edge - piece.edge) / step
     let near = (1.0 - (piece.edge / round).clamp(0.0, 1.0)) * (1.0 - far)
     let across = if lying { vec3(1.0, 0.0, 0.0) } else { vec3(-n.z, 0.0, n.x) }
     let up = if lying { vec3(0.0, 0.0, -1.0) } else { vec3(0.0, 1.0, 0.0) }
