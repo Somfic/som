@@ -1,0 +1,18 @@
+// Coursed stone: walls of squared stones in courses, with quoins up their sharp corners.
+
+/// Coursed stone, laid as `laid` lays it (courses of stones and quoins up the sharp corners: `ashlar_with_quoins`), each stone filled with a stone's face from the pictures in `folder`
+/// (`stone_face`), in joints of mortar (`mortar_colour.png`), weathered as `W` says.
+pub fn coursed_stone<W: Weather>(folder: string, laid: procedural_textures::Rimmed<procedural_textures::Ashlar, procedural_textures::Quoins>) -> Material = Material {
+    name: string::from("coursed_stone"),
+    pictures: structure::Pictures::files("{folder}/stone_face", 1.0, 0.04, 0.0),
+    look: Shader { make: () => gbuffer::Look::of(laid_weathered<procedural_textures::Rimmed<procedural_textures::Ashlar, procedural_textures::Quoins>, W>) },
+    laid: procedural_textures::laid(&laid, 1.0),
+    seam: "{folder}/mortar_colour.png",
+};
+
+/// Courses of about 42 centimetres, each its own height, of stones about 85 long, each its own length, in joints of two and a half; quoins up the sharp corners, a course to every half
+/// metre, 75 and 40 centimetres into each face in turn, in fine joints.
+pub fn ashlar_with_quoins() -> procedural_textures::Rimmed<procedural_textures::Ashlar, procedural_textures::Quoins> = procedural_textures::Rimmed {
+    inner: procedural_textures::Ashlar { course: 0.42, vary: 0.3, length: 0.85, spread: 0.55, joint: 0.025 },
+    rim: procedural_textures::Quoins { course: 0.5, long: 0.75, short: 0.4, joint: 0.012 },
+};

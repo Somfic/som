@@ -166,10 +166,6 @@ impl Shade {
     /// middle of a top.
     pub fn told(at: Vec3, normal: Vec3, context: Vec4) -> Shade = Shade { at, normal, height: at.y, drip: context.x, across: context.y, below_top: context.z, from_middle: context.w };
 
-    /// How far a place is from the edges of its face, by what its corners told of them (`more`, `gbuffer::Passed::context_more`, as `Built::quad_edged` tells them): from the start and the
-    /// end of its side where the outline turns sharply there, above its bottom and below its top, `FAR` where there is no edge. For a tiled look to lay a rim along them.
-    pub fn edges(more: Vec4) -> procedural_textures::Edges = procedural_textures::Edges { start: more.x, end: more.y, bottom: more.z, top: more.w };
-
     /// What a corner tells of it, for a look to be told (`told`): each kept to `FAR`.
     pub fn context(&self) -> Vec4 = vec4(self.drip.min(FAR), self.across.clamp(-FAR, FAR), self.below_top.min(FAR), self.from_middle.clamp(-FAR, FAR));
 }

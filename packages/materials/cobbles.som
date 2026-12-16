@@ -1,0 +1,4 @@
+// Cobbles: a paved ground of rounded stones
+
+/// Cobbles: a paved ground of rounded stones, from the pictures in `folder` (`cobbles`).
+pub fn cobbles(folder: string) -> Material = Material::pictured(string::from("cobbles"), structure::Pictures::files("{folder}/cobbles", 2.4, 0.05, 0.35));

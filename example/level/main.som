@@ -1,6 +1,7 @@
 use som::io
 use tria
 use structure
+use materials
 
 // The level a walking character is tried on (`crates/tools/testlevel` writes `level.gltf` and its pictures), drawn by the real-time renderer: a
 // flat floor of concrete tiles that goes to the horizon (5 km each way), and in a row across it, each in a lane of its own and a PBR material of its own, ramps of
@@ -111,11 +112,9 @@ fn main() {
         let n = i32::parse(seed) else 0
         plan.seed = n as f32
     }
-    // Its stone is weathered as it is drawn, by a look of its own.
-    let weathering = game.look(gbuffer::Look::of(weathered_stone))
-    let stonework = game.look(gbuffer::Look::of(weathered_ashlar))
-    let rubblework = game.look(gbuffer::Look::of(weathered_rubble))
-    structure::add(&mut read, &plan.build(castle_palette(textures, weathering, stonework, rubblework))) else e => println("couldn't build the castle: {e}")
+    // What it is made of, from the library of materials, each drawn with its look (its stone weathered and laid in pieces as it is drawn).
+    let palette = castle_materials(textures).palette(&mut game.cx.frame.gbuffer.rasteriser)
+    structure::add(&mut read, &plan.build(palette)) else e => println("couldn't build the castle: {e}")
     let mut sim = Simulation::new()
     let (points, corners) = read.solid()
     sim.add_level(&points, &corners)

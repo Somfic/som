@@ -1,0 +1,4 @@
+// Iron: bands, studs and grilles
+
+/// Iron: bands, studs and grilles, from the pictures in `folder` (`iron`).
+pub fn iron(folder: string) -> Material = Material::pictured(string::from("iron"), structure::Pictures::files("{folder}/iron", 0.5, 0.004, 0.0));

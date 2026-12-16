@@ -3,6 +3,6 @@ Package {
     uses: [
         local("../../packages/tria"),
         local("../../packages/structure"),
-        local("../../packages/procedural_textures")
+        local("../../packages/materials")
     ]
 }

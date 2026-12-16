@@ -1,0 +1,66 @@
+// A material of the library, and a scene's kit of them.
+
+/// What something is made of: its name, its pictures, the look it is drawn with (`look`: none for the renderer's own), what it tells that look of how it is laid (`laid`,
+/// `procedural_textures::laid`), and the picture of what fills its seams (`seam`: a file, or none for seams that are only darker).
+pub struct Material {
+    pub name: string,
+    pub pictures: structure::Pictures,
+    pub look: Shader? = none,
+    pub laid: procedural_textures::Numbers = procedural_textures::Numbers::zero(),
+    pub seam: string = string::from(""),
+}
+
+/// How a look is made (`gbuffer::Look::of` a fragment shader), when a kit gives it to the renderer.
+pub struct Shader {
+    pub make: fn() -> gbuffer::Look,
+}
+
+impl Material {
+    /// A material of `pictures` alone, drawn as the renderer draws any.
+    pub fn pictured(name: string, pictures: structure::Pictures) -> Material = Material { name, pictures };
+
+    /// The same material, called `name` (for two of it in one scene, laid otherwise).
+    pub fn called(self, name: string) -> Material = Material { name, ..self };
+}
+
+/// The materials a scene is made of, each with which faces are (`when`, over a face's `structure::Surface`): a face is of the first that says yes, so the particular go before the
+/// general.
+pub struct Kit {
+    entries: List<Entry>,
+}
+
+struct Entry {
+    material: Material,
+    when: fn(&structure::Surface) -> bool,
+}
+
+impl Kit {
+    pub fn new() -> Kit = Kit { entries: List::empty() };
+
+    /// `material`, for the faces `when` says yes to.
+    pub fn add(&mut self, material: Material, when: fn(&structure::Surface) -> bool) {
+        .entries.push(Entry { material, when })
+    }
+
+    /// How many materials it has.
+    pub fn len(&self) -> usize = .entries.len;
+
+    /// The palette a structure is built with: each material, its look made and given to `looks` (the renderer's rasteriser) and numbered as it numbers them.
+    pub fn palette(&self, looks: &mut gbuffer::Rasteriser) -> structure::Palette {
+        let mut palette = structure::Palette::new()
+        for e in &.entries {
+            let m = &e.material
+            let look = made(m, looks)
+            palette.materials.push(structure::Material { name: Share::share(&m.name), pictures: copied(&m.pictures), when: e.when, look, look_numbers: m.laid.all(), seam: Share::share(&m.seam) })
+        }
+        palette
+    }
+}
+
+/// The number `looks` gives the look `m` is drawn with, made for it, or 0 for none.
+fn made(m: &Material, looks: &mut gbuffer::Rasteriser) -> u32 {
+    let shader = &m.look else return 0
+    looks.add_look((shader.make)())
+}
+
+fn copied(p: &structure::Pictures) -> structure::Pictures = structure::Pictures { colour: Share::share(&p.colour), normal: Share::share(&p.normal), surface: Share::share(&p.surface), height: Share::share(&p.height), metres: p.metres, depth: p.depth, variation: p.variation };
