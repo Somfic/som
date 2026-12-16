@@ -148,6 +148,14 @@ impl Surface {
         s
     }
 
+    /// The surface of the colour `colour` (in linear light) in place of its own: what a look fills a seam with. Which of its material's kinds it is stays.
+    pub fn with_albedo(&self, colour: Vec3) -> Surface {
+        let mut s = *self
+        let kept = (.first.x as u32) & 3221225472
+        s.first = words(pack_colour(colour) | kept, .first.y as u32, .first.z as u32, .first.w as u32)
+        s
+    }
+
     /// The surface with its bumps bent to look the way `normal` does (of length 1): what a look rounds the edge of a piece with.
     pub fn with_shading_normal(&self, normal: Vec3) -> Surface {
         let mut s = *self
@@ -370,6 +378,9 @@ pub struct Draw {
     /// What the material tells its look, if it has one (`model::Material::look_numbers`): the first four numbers and the last four.
     pub told: Vec4,
     pub told_more: Vec4,
+    /// What fills the seams of a tiled look, if `seamed` is 1 (`scene::Skin::seam`).
+    pub seam: gpu::Texture,
+    pub seamed: f32,
     /// Where each of the pictures is on the surface.
     pub places: scene::Places,
 }
@@ -776,6 +787,8 @@ impl Draw {
             variation: skin.variation,
             told: skin.look_numbers[0],
             told_more: skin.look_numbers[1],
+            seam: skin.seam,
+            seamed: skin.seamed,
             places: skin.places,
         }
     }
@@ -809,7 +822,8 @@ impl Look {
 }
 
 /// The surface of a material covered in pieces as `T` lays them (`procedural_textures::Tiling`, from the material's numbers, `Draw::told`): its pictures read in each piece from a place of
-/// their own (the piece's, so that no two are alike), each piece its own shade, its edges rounded over (the bumps bent, less light reaching in) and the seams between pieces darkened. On a face that lies flat,
+/// their own (the piece's, so that no two are alike), each piece its own shade, its edges rounded over (the bumps bent, less light reaching in), and the seams between pieces darkened, or filled with the
+/// material's picture of what fills them (`Draw::seam`). On a face that lies flat,
 /// the pieces are laid by the second coordinates alone. Where a place is on the surface, in metres, is how far along it its second coordinates say
 /// (`model::Mesh::uvs1`, as a structure gives them) and how high it is; how many metres a picture covers is the material's eighth number (`Draw::told_more.w`). What a look draws for a
 /// tiled material, as it is or changed:
@@ -849,7 +863,12 @@ pub fn tiled<T: procedural_textures::Tiling>(p: Passed, draw: &Draw) -> Surface 
     let bend = (across * towards.x + up * towards.y) * (near * near * 0.8)
     let bent = made.shading_normal() - bend
     let shaped = made.with_shading_normal(if bent.length > 0.0001 { bent.normalized } else { made.shading_normal() }).with_occlusion(made.occlusion() * (1.0 - 0.5 * near))
-    shaped.tinted(vec3(shade * (1.0 + warm), shade, shade * (1.0 - warm)))
+    let tinted = shaped.tinted(vec3(shade * (1.0 + warm), shade, shade * (1.0 - warm)))
+    if draw.seamed < 0.5 { return tinted }
+    // A seam with a picture of what fills it: that picture in it, read where the place is on the surface (one mortar from joint to joint), the piece's colour fading into it.
+    let filling = draw.seam.sample(at / metres).rgb.to_linear() as Vec3
+    let kept = into * into * (3.0 - 2.0 * into)
+    tinted.with_albedo(filling * light * (1.0 - kept) + (made.albedo() as Vec3) * vec3(light * (1.0 + warm), light, light * (1.0 - warm)) * kept)
 }
 
 /// What draws a `scene::Model` into a G-buffer: the vertex and fragment shaders, made once, and
