@@ -30,6 +30,7 @@
 
 use model
 use image
+use procedural_textures
 
 /// The `i`th of `list`, or `otherwise` if it hasn't one: for lists whose lengths agree, which the prover can't see.
 mod fn nth<T: Copy>(list: &List<T>, i: usize, otherwise: T) -> T {

@@ -166,6 +166,10 @@ impl Shade {
     /// middle of a top.
     pub fn told(at: Vec3, normal: Vec3, context: Vec4) -> Shade = Shade { at, normal, height: at.y, drip: context.x, across: context.y, below_top: context.z, from_middle: context.w };
 
+    /// How far a place is from the edges of its face, by what its corners told of them (`more`, `gbuffer::Passed::context_more`, as `Built::quad_edged` tells them): from the start and the
+    /// end of its side where the outline turns sharply there, above its bottom and below its top, `FAR` where there is no edge. For a tiled look to lay a rim along them.
+    pub fn edges(more: Vec4) -> procedural_textures::Edges = procedural_textures::Edges { start: more.x, end: more.y, bottom: more.z, top: more.w };
+
     /// What a corner tells of it, for a look to be told (`told`): each kept to `FAR`.
     pub fn context(&self) -> Vec4 = vec4(self.drip.min(FAR), self.across.clamp(-FAR, FAR), self.below_top.min(FAR), self.from_middle.clamp(-FAR, FAR));
 }
@@ -594,8 +598,8 @@ fn flat_piece(built: &mut Built, tag: &string, f: &Flat, sa: f32, sb: f32, ya: f
     let at = (s: f32, y: f32) => lift(f.start + f.dir * s + f.shift, y)
     let uv = (s: f32, y: f32) => vec2(f.u + s, f.va + (y - f.ya) * f.dv)
     let told = (s: f32, y: f32) => told_at(marks, f.y1, s, y)
-    // How far a place is from the face's edges: from the start of its side and from its end, where the outline turns there, and above its bottom.
-    let edges = (s: f32, y: f32) => vec4(if f.sharp_start { (s - f.s0).min(FAR) } else { FAR }, if f.sharp_end { (f.s1 - s).min(FAR) } else { FAR }, (y - f.y0).min(FAR), FAR)
+    // How far a place is from the face's edges: from the start of its side and from its end, where the outline turns there, and above its bottom and below its top.
+    let edges = (s: f32, y: f32) => vec4(if f.sharp_start { (s - f.s0).min(FAR) } else { FAR }, if f.sharp_end { (f.s1 - s).min(FAR) } else { FAR }, (y - f.y0).min(FAR), (f.y1 - y).min(FAR))
     let paint = paints.get(painted) else {
         built.quad_edged(tag, at(sa, ya), at(sb, ya), at(sb, yb), at(sa, yb), uv(sa, ya), uv(sb, ya), uv(sb, yb), uv(sa, yb), f.facing, [told(sa, ya), told(sb, ya), told(sb, yb), told(sa, yb)], [edges(sa, ya), edges(sb, ya), edges(sb, yb), edges(sa, yb)])
         return

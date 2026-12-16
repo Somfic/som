@@ -121,9 +121,9 @@ fn a_rasteriser_numbers_the_looks_it_is_given_from_one() {
 
 /// A look of a wall of stones in courses, and one of upright boards: the same helper for each kind of tiling.
 @fragment
-fn stonework(p: Passed, d: &Draw) -> Surface = tiled<procedural_textures::Ashlar>(p, d);
+fn stonework(p: Passed, d: &Draw) -> Surface = tiled<procedural_textures::Ashlar>(p, d, procedural_textures::Edges::far());
 @fragment
-fn boarding(p: Passed, d: &Draw) -> Surface = tiled<procedural_textures::Planks>(p, d);
+fn boarding(p: Passed, d: &Draw) -> Surface = tiled<procedural_textures::Planks>(p, d, procedural_textures::Edges::far());
 
 @test
 fn a_tiled_look_is_a_fragment_shader_for_each_kind_of_tiling() {
@@ -132,7 +132,7 @@ fn a_tiled_look_is_a_fragment_shader_for_each_kind_of_tiling() {
 }
 
 @fragment
-fn quoined(p: Passed, d: &Draw) -> Surface = rimmed<procedural_textures::Ashlar, procedural_textures::Quoins>(p, d);
+fn quoined(p: Passed, d: &Draw) -> Surface = rimmed<procedural_textures::Ashlar, procedural_textures::Quoins>(p, d, procedural_textures::Edges { start: p.context_more.x, end: p.context_more.y, bottom: p.context_more.z, top: p.context_more.w });
 
 @test
 fn a_rimmed_look_is_a_fragment_shader_for_a_tiling_and_a_rim() {

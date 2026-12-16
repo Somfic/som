@@ -2,6 +2,7 @@ Package {
     name: "structure"
     uses: [
         local("../model"),
+        local("../procedural_textures"),
         local("../image")
     ]
 }
