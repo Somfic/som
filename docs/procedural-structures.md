@@ -45,6 +45,27 @@ of, and how.
   the same function where a course is: quoins, gate stones and merlons laid to the courses the look draws, and
   blocks that stand out of the face (`Part::rough_block`) at the places of real stones.
 
+Not every stone can be laid by the look. Where the stones *are* the shape (steps, corner stones, an arch's stones, merlons,
+a gate's jambs), the builder knows where each one begins and ends, and the look can't find that out from a face's
+coordinates. So there are two ways a stone is laid, drawn by the one look:
+
+- **Laid by the look**: the long plain faces of walls and towers, as above.
+- **Laid by the builder**: each face of a stone tells the look which stone it is (a number, hashed for its shade as
+  the look's own stones are) and where it is on that stone (coordinates from the stone's corner). The look shades it
+  by that number, fills it with the picture at those coordinates, and draws the joint near its edges. The faces of one
+  stone tell the same number, so they are one stone.
+
+The stairs (`example/level/stairs.som`) are where this shows today: each face's picture is laid by where it is in the
+world (`structure::picture`), so the stone runs over the steps as if they weren't there. Laid by the builder, a step
+is one block: its tread (every strip), its worn front edge and its riser one stone, the joint where the riser meets
+the tread below. The open side, now a face from the ground to each tread, is the step's end (a riser high, a tread
+long) over a base the look lays, its course the riser (`style.walk / steps`), so that the courses of the base meet the
+steps. A wide flight could be two or three blocks across, their joints staggered from one step to the next.
+
+The corner stones (`CornerStones`) are laid by the builder already, but each course at its own height (`course`), not
+the wall's: a stone can stand half a course off the joints beside it. They would ask `Coursing` where the courses are.
+The wall's own stones longer near a corner is the look's, given how far the nearest corner is along `u`.
+
 What is missing:
 
 1. **A material's own numbers.** A look is given the material's pictures and factors (`gbuffer::Draw`), and nothing of
@@ -58,10 +79,19 @@ What is missing:
 3. **Depth.** The pictures' heights drive parallax occlusion (`SOM_materials_height`). A drawn course needs its height
    worked out in the parallax loop too: the same function, called a few times more a pixel.
 4. **The path tracer** draws no looks; it would keep drawing the pictures.
+5. **Room in a corner of a mesh.** A stone the builder lays tells a number and two coordinates, and a face laid by the
+   look how far its nearest corner is; the four numbers a corner tells (`model::Mesh::contexts`) are all taken (under a
+   hole, across from it, below the top, from the middle of a walk). A second four, or `uv1` on a structure's meshes if
+   nothing else wants it there: to be settled first, as it is what the builders and the look agree on.
+6. **Seams at the joints.** A stone's own coordinates jump at each joint, and a picture looked up by how they change
+   from a pixel to the next would take its smallest mipmap there, a line along every joint. The look takes how far the
+   face's coordinates change (`Changes`), as `stone_shade` does, and each stone starts at its own place in the picture
+   (by its hash), so that stones side by side don't show the same piece of it.
 
-The steps: a block of numbers per material for its look; `structure::Coursing` (the function, on both sides, and tests
-of where it puts the joints); a masonry look in the level, its stone drawn with it, compared against the pictures;
-the far-away fade; then parallax.
+The steps: room in a corner for what a stone tells; a block of numbers per material for its look;
+`structure::Coursing` (the function, on both sides, and tests of where it puts the joints); a masonry look in the
+level, its stone drawn with it, compared against the pictures, with the far-away fade from the start; the stairs laid
+by their builder, and the corner stones to the courses; then parallax.
 
 ## Building the castle while compiling
 
