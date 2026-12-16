@@ -57,6 +57,75 @@ jobs:
           path: ${{ runner.temp }}/som-corpus-cache
           key: corpus-${{ runner.os }}-${{ github.sha }}-${{ github.run_attempt }}
 
+  # The code laid out the one way and with every suggested fix applied, hints too, committed
+  # back by the bot. Only on a push, once the tests pass: a fork's pull request can't be
+  # pushed to. A push with the job's own token starts no new run, so its commit doesn't come
+  # back here; each program is checked again after it's fixed instead.
+  tidy:
+    name: tidy
+    needs: [test]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      SOM_CC: clang
+      # What's laid out and fixed: not tests/corpus, whose programs are written as they are
+      # on purpose.
+      TIDY: std packages example
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install clang
+        run: command -v clang > /dev/null || { sudo apt-get update && sudo apt-get install -y --no-install-recommends clang; }
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: debug
+          save-if: false
+
+      - run: cargo build -p som-cli
+
+      - name: Format
+        run: ./target/debug/som format $TIDY
+
+      # Each program on its own, std first. One that doesn't check here (a C library this
+      # runner hasn't) is left as it is: a fix for an error could be a guess. One that stops
+      # checking once fixed is put back.
+      - name: Apply suggested fixes
+        run: |
+          som=./target/debug/som
+          for dir in std packages/*/ example/*/; do
+            dir=${dir%/}
+            [ "$dir" = std ] || [ -f "$dir/@package.som" ] || [ -f "$dir/main.som" ] || continue
+            if ! "$som" check "$dir" > /dev/null 2>&1; then
+              echo "::notice::$dir doesn't check here, left as it is"
+              continue
+            fi
+            "$som" check --hints --fix "$dir"
+            "$som" format "$dir"
+            if ! "$som" check "$dir" > /dev/null 2>&1; then
+              echo "::warning::$dir doesn't check once fixed, put back"
+              git checkout -- "$dir"
+            fi
+          done
+
+      - name: Commit
+        run: |
+          git add -A -- $TIDY
+          if git diff --cached --quiet; then
+            echo "Nothing to tidy."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "tidy: format, and apply suggested fixes"
+          # Someone may have pushed since: on top of theirs.
+          git pull --rebase origin "$GITHUB_REF_NAME"
+          git push origin "HEAD:$GITHUB_REF_NAME"
+
   # What a pull request changes in what std lets others use, compared with the code of the
   # branch it's into, as a comment on it and in the job summary.
   api:
