@@ -1,0 +1,44 @@
+// Noise that tiles: what the painters (`Painter`) draw a material's grain, pits and damp with, the same each time.
+
+/// A number from 0 up to 1 from three whole numbers, always the same: what a lattice point of the noise is.
+pub fn lattice(x: i32, y: i32, seed: u32) -> f32 {
+    let mut h = (x as u32 *% 668265261) ^ (y as u32 *% 374761393) ^ (seed *% 2654435769)
+    h = h ^ (h >> 15)
+    h = h *% 2246822507
+    h = h ^ (h >> 13)
+    h = h *% 3266489909
+    h = h ^ (h >> 16)
+    (h & 16777215) as f32 / 16777216.0
+}
+
+/// `i` wrapped round to 0 up to `n` (0 for no `n`).
+pub fn wrapped(i: i32, n: i32) -> i32 {
+    if n <= 0 { return 0 }
+    ((i % n) + n) % n
+}
+
+/// Smooth noise from 0 to 1 over `cells_x` by `cells_y` cells, `x` and `y` from 0 to 1 across a picture, which wraps: the cell after the last is the first, so the picture tiles.
+pub fn tiling_noise(x: f32, y: f32, cells_x: i32, cells_y: i32, seed: u32) -> f32 {
+    let (fx, fy) = (x * cells_x as f32, y * cells_y as f32)
+    let (ix, iy) = (fx.floor() as i32, fy.floor() as i32)
+    let (tx, ty) = (fx - ix as f32, fy - iy as f32)
+    let (sx, sy) = (tx * tx * (3.0 - 2.0 * tx), ty * ty * (3.0 - 2.0 * ty))
+    let (x0, x1, y0, y1) = (wrapped(ix, cells_x), wrapped(ix + 1, cells_x), wrapped(iy, cells_y), wrapped(iy + 1, cells_y))
+    let (a, b, c, d) = (lattice(x0, y0, seed), lattice(x1, y0, seed), lattice(x0, y1, seed), lattice(x1, y1, seed))
+    let top = a + (b - a) * sx
+    let bottom = c + (d - c) * sx
+    top + (bottom - top) * sy
+}
+
+/// Noise of several sizes, each twice as fine and half as strong as the one before: from 0 to 1, mostly near the middle.
+pub fn tiling_fbm(x: f32, y: f32, cells_x: i32, cells_y: i32, octaves: u32, seed: u32) -> f32 {
+    let (mut sum, mut strength, mut total) = (0.0, 1.0, 0.0)
+    let mut scale: i32 = 1
+    for o in 0..octaves {
+        sum += strength * tiling_noise(x, y, cells_x * scale, cells_y * scale, seed + o)
+        total += strength
+        strength *= 0.5
+        scale *= 2
+    }
+    sum / total
+}

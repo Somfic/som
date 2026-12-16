@@ -1,0 +1,7 @@
+// Limestone: pale stone for parapets, walks and roofs
+
+/// Limestone: pale stone for parapets, walks and roofs, from the pictures in `folder` (`limestone`), weathered as `W` says.
+pub fn limestone<W: kit::Weather>(folder: string) -> kit::Material = kit::Material {
+    look: kit::Shader { make: () => gbuffer::Look::of(kit::weathered<W>) },
+    ..kit::Material::pictured(string::from("limestone"), structure::Pictures::files("{folder}/limestone", 3.2, 0.06, 0.3))
+};

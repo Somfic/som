@@ -1,0 +1,8 @@
+//! What a material is (`Material`), a scene's kit of them (`Kit`), how stone weathers (`Weather`), and the looks materials are drawn with (`weathered`, `laid_weathered`, `tiled`).
+
+use rndr::gbuffer
+use structure
+use materials::procedural_textures
+use materials::painting
+use som::noise
+use som::gpu

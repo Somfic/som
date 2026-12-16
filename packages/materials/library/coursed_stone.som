@@ -2,10 +2,10 @@
 
 /// Coursed stone, laid as `laid` lays it (courses of stones and quoins up the sharp corners: `ashlar_with_quoins`), each stone filled with a stone's face from the pictures in `folder`
 /// (`stone_face`), in joints of mortar (`mortar_colour.png`), weathered as `W` says.
-pub fn coursed_stone<W: Weather>(folder: string, laid: procedural_textures::Rimmed<procedural_textures::Ashlar, procedural_textures::Quoins>) -> Material = Material {
+pub fn coursed_stone<W: kit::Weather>(folder: string, laid: procedural_textures::Rimmed<procedural_textures::Ashlar, procedural_textures::Quoins>) -> kit::Material = kit::Material {
     name: string::from("coursed_stone"),
     pictures: structure::Pictures::files("{folder}/stone_face", 1.0, 0.04, 0.0),
-    look: Shader { make: () => gbuffer::Look::of(laid_weathered<procedural_textures::Rimmed<procedural_textures::Ashlar, procedural_textures::Quoins>, W>) },
+    look: kit::Shader { make: () => gbuffer::Look::of(kit::laid_weathered<procedural_textures::Rimmed<procedural_textures::Ashlar, procedural_textures::Quoins>, W>) },
     laid: procedural_textures::laid(&laid, 1.0),
     seam: "{folder}/mortar_colour.png",
 };

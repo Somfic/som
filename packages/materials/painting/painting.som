@@ -1,0 +1,4 @@
+//! Painting: a material's pictures drawn as the program starts, from what each pixel of them is (`Painter`, `Texel`), with noise that tiles (`tiling_noise`, `tiling_fbm`).
+
+use structure
+use image
