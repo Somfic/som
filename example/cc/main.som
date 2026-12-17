@@ -35,19 +35,19 @@ fn main() {
     }
 
     let mut c = Compiler {
-        tokens: tokenize(&source),
-        pos: 0,
-        end: token(Kind::End, "end of input", 0, 0),
-        text: List::empty(),
-        body: List::empty(),
-        strings: List::empty(),
-        locals: List::empty(),
-        scopes: List::empty(),
-        frame: 0,
-        labels: 0,
-        function: "",
-        breaks: List::empty(),
-        continues: List::empty(),
+        tokens: tokenize(&source)
+        pos: 0
+        end: token(Kind::End, "end of input", 0, 0)
+        text: List::empty()
+        body: List::empty()
+        strings: List::empty()
+        locals: List::empty()
+        scopes: List::empty()
+        frame: 0
+        labels: 0
+        function: ""
+        breaks: List::empty()
+        continues: List::empty()
     }
     c.program()
 

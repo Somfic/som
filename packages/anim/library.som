@@ -16,46 +16,46 @@ use som::io
 
 /// One animation of a library, as it is listed.
 pub struct Listing {
-    pub name: string,
+    pub name: string
     /// Who it is for, as the file says: `a0` and `a1` are the two people of an animation for two, `x` a pose, anything else the name of what it moves (a bed, a door).
-    pub actor: string,
+    pub actor: string
     /// What it is called without the actor: the animations that are played together have the same one.
-    pub group: string,
+    pub group: string
     /// The file it is in, by its name without the folder and the `.package`.
-    pub file: string,
-    pub seconds: f32,
+    pub file: string
+    pub seconds: f32
 }
 
 /// The animations of a folder, or a file.
 pub struct Library {
-    pub path: string,
-    pub listings: List<Listing>,
+    pub path: string
+    pub listings: List<Listing>
     /// How many animations the files have that this can't read (a version of the format it doesn't know), and so aren't listed.
-    pub skipped: usize,
-    packages: List<dbpf::Package>,
+    pub skipped: usize
+    packages: List<dbpf::Package>
     /// Where each listing's clip is: which package, and which of its resources.
-    homes: List<usize>,
-    clips: List<usize>,
-    names: sims4::Names,
+    homes: List<usize>
+    clips: List<usize>
+    names: sims4::Names
     /// The body the humanoid clips are of, when a rig of one has been read, and how many bones it has.
-    body: take::Rest?,
-    body_bones: usize,
+    body: take::Rest?
+    body_bones: usize
 }
 
 impl Library {
     /// The animations in the folder at `path`, or in the file if it is one (a name that ends in `.package`): each file in a folder with the name of one is read, those with animations listed and those
     /// with rigs learned from. None of the motion is read.
-    pub fn open(path: string) -> Library! {
+    pub fn open(path: string) -> Library!{
         let mut library = Library {
-            path: Share::share(&path),
-            listings: List::empty(),
-            skipped: 0,
-            packages: List::empty(),
-            homes: List::empty(),
-            clips: List::empty(),
-            names: sims4::Names::new(),
-            body: none,
-            body_bones: 0,
+            path: Share::share(&path)
+            listings: List::empty()
+            skipped: 0
+            packages: List::empty()
+            homes: List::empty()
+            clips: List::empty()
+            names: sims4::Names::new()
+            body: none
+            body_bones: 0
         }
         if path.ends_with(&".package") {
             library.add(path)?
@@ -71,24 +71,35 @@ impl Library {
     }
 
     /// Whether a body to play the humanoid animations on has been found: a rig with a pelvis, in one of the files.
-    pub prop has_body: bool = self.body_bones > 0;
+    pub prop has_body: bool = self.body_bones > 0
 
     /// The package in the file at `path`: its animations listed, and its rigs learned.
-    fn add(&mut self, path: string) -> ! {
+    fn add(&mut self, path: string) -> !{
         let package = dbpf::Package::open(Share::share(&path))?
         let home = self.packages.len
         let file = file_name(&path)
         for h in package.of_kind(dbpf::CLIP_HEADER) {
             let header_entry = package.entries.get(h) else continue
             // The clip it says of: the same group and instance.
-            let clip = package.find(dbpf::Key { kind: dbpf::CLIP, group: header_entry.key.group, instance: header_entry.key.instance }) else continue
+            let clip = package.find(
+                dbpf::Key { kind: dbpf::CLIP, group: header_entry.key.group, instance: header_entry.key.instance }
+            )
+                else continue
             let bytes = package.read(header_entry)?
             let header = sims4::header(bytes.as_slice()) else {
                 self.skipped += 1
                 continue
             }
             let group = group_of(&header.name, &header.actor)
-            self.listings.push(Listing { name: header.name, actor: header.actor, group, file: Share::share(&file), seconds: header.seconds })
+            self.listings.push(
+                Listing {
+                    name: header.name
+                    actor: header.actor
+                    group
+                    file: Share::share(&file)
+                    seconds: header.seconds
+                }
+            )
             self.homes.push(home)
             self.clips.push(clip)
         }
@@ -109,7 +120,7 @@ impl Library {
     }
 
     /// The animation that is listing `i`, with its bones named and, for one of a body, the body at rest.
-    pub fn take(&self, i: usize) -> take::Take! {
+    pub fn take(&self, i: usize) -> take::Take!{
         let home = self.homes.get(i) else fail "the library has no animation {i}: it has {self.clips.len}"
         let package = self.packages.get(*home) else fail "the library's animation {i} isn't in a package it has"
         let at = self.clips.get(i) else fail "the library has no animation {i}: it has {self.clips.len}"
@@ -161,17 +172,22 @@ fn group_of(name: &string, actor: &string) -> string {
 
 /// The animations of one thing that are played together: each person's, by the actor they are for, in order (`a0` before `a1`), so that the first is the first person's.
 pub struct Group {
-    pub name: string,
+    pub name: string
     /// The listings of the people in it, in the order of their actors: who plays which, by their place.
-    pub members: List<usize>,
+    pub members: List<usize>
     /// How long the longest of them is, in seconds.
-    pub seconds: f32,
+    pub seconds: f32
     /// The file the first of them is in.
-    pub file: string,
+    pub file: string
 }
 
 /// Whether `actor` is a person's: of the actors a clip is for, the ones that are bodies and not what they use.
-fn is_person(actor: &string) -> bool = *actor == "a0" || *actor == "a1" || *actor == "a2" || *actor == "a3" || *actor == "x" || *actor == "y";
+fn is_person(actor: &string) -> bool = *actor == "a0"
+    || *actor == "a1"
+    || *actor == "a2"
+    || *actor == "a3"
+    || *actor == "x"
+    || *actor == "y"
 
 impl Library {
     /// The animations of people, put together by what they are of: one `Group` for each, the people in it in order of their actors. An animation of what a person uses (a bed, a door) isn't in one.
@@ -197,7 +213,9 @@ impl Library {
                 place.insert(Share::share(&l.group), found.len)
                 let mut members: List<usize> = List::empty()
                 members.push(i)
-                found.push(Group { name: Share::share(&l.group), members, seconds: l.seconds, file: Share::share(&l.file) })
+                found.push(
+                    Group { name: Share::share(&l.group), members, seconds: l.seconds, file: Share::share(&l.file) }
+                )
             }
         }
         found

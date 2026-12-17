@@ -13,8 +13,8 @@
 
 /// Where a person's feet and the crown of their head are, in the model's world (what `Pose::places` has, up being y): what a height is measured from.
 pub struct Stature {
-    pub floor: f32,
-    pub top: f32,
+    pub floor: f32
+    pub top: f32
 }
 
 impl Stature {
@@ -33,7 +33,7 @@ impl Stature {
     }
 
     /// How tall, in the model's units.
-    pub prop height: f32 = self.top - self.floor;
+    pub prop height: f32 = self.top - self.floor
 }
 
 /// Where joint `name` is in `places`; none if the rig has no joint called that.
@@ -88,18 +88,45 @@ pub fn factors(skeleton: &anim::Skeleton, joints: &Joints, stature: &Stature, he
     let mut f: List<f32> = List::with_capacity(skeleton.count)
     for _ in 0..skeleton.count { f.push(k) }
 
-    let thigh = mixed(k, THIGH * height, both(between(skeleton, &places, &joints.left_hip, &joints.left_knee), between(skeleton, &places, &joints.right_hip, &joints.right_knee)), by)
+    let thigh = mixed(
+        k
+        THIGH * height
+        both(
+            between(skeleton, &places, &joints.left_hip, &joints.left_knee)
+            between(skeleton, &places, &joints.right_hip, &joints.right_knee)
+        )
+        by
+    )
     set(skeleton, &mut f, &joints.left_hip, thigh)
     set(skeleton, &mut f, &joints.right_hip, thigh)
-    let shank = mixed(k, SHANK * height, both(between(skeleton, &places, &joints.left_knee, &joints.left_ankle), between(skeleton, &places, &joints.right_knee, &joints.right_ankle)), by)
+    let shank = mixed(
+        k
+        SHANK * height
+        both(
+            between(skeleton, &places, &joints.left_knee, &joints.left_ankle)
+            between(skeleton, &places, &joints.right_knee, &joints.right_ankle)
+        )
+        by
+    )
     set(skeleton, &mut f, &joints.left_knee, shank)
     set(skeleton, &mut f, &joints.right_knee, shank)
-    let upper = mixed(k, UPPER_ARM * height, both(between(skeleton, &places, &joints.left_shoulder, &joints.left_elbow), between(skeleton, &places, &joints.right_shoulder, &joints.right_elbow)), by)
+    let upper = mixed(
+        k
+        UPPER_ARM * height
+        both(
+            between(skeleton, &places, &joints.left_shoulder, &joints.left_elbow)
+            between(skeleton, &places, &joints.right_shoulder, &joints.right_elbow)
+        )
+        by
+    )
     set(skeleton, &mut f, &joints.left_shoulder, upper)
     set(skeleton, &mut f, &joints.right_shoulder, upper)
 
     // The forearm is from the elbow to the first joint below it: the wrist.
-    let forearm = both(forearm_of(skeleton, &places, &joints.left_elbow), forearm_of(skeleton, &places, &joints.right_elbow))
+    let forearm = both(
+        forearm_of(skeleton, &places, &joints.left_elbow)
+        forearm_of(skeleton, &places, &joints.right_elbow)
+    )
     let fore = mixed(k, FOREARM * height, forearm, by)
     set(skeleton, &mut f, &joints.left_elbow, fore)
     set(skeleton, &mut f, &joints.right_elbow, fore)

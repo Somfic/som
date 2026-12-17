@@ -3,8 +3,8 @@
 /// A cross-section: points across (out of the outline's line, in below 0) and up, the first at the ground on the outside and the rest on up and over and down the inside, so
 /// that the stone is on the left of the way it goes; and a `tag` for each stretch from a point to the next, what that stretch is of the structure.
 pub struct Profile {
-    pub points: List<Vec2>,
-    pub tags: List<string>,
+    pub points: List<Vec2>
+    pub tags: List<string>
 }
 
 impl Profile {
@@ -34,7 +34,10 @@ impl Profile {
 
     /// The profile with a point wherever it crosses the height `h`, between the two it crosses between: for a cut of that height to have an edge to stop at.
     pub fn with_level(&self, h: f32) -> Profile {
-        let mut out = Profile { points: List::with_capacity(self.points.len + 2), tags: List::with_capacity(self.tags.len + 2) }
+        let mut out = Profile {
+            points: List::with_capacity(self.points.len + 2)
+            tags: List::with_capacity(self.tags.len + 2)
+        }
         for j in 0..self.points.len {
             let p = self.points[j]
             out.points.push(p)

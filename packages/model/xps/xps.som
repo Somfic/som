@@ -33,57 +33,57 @@ use som::io
 
 /// A point of the skeleton: where it is in the model as built, and the bone it hangs from.
 pkg struct Bone {
-    pkg name: string,
+    pkg name: string
     /// Its parent's place among the bones, -1 for one that hangs from nothing.
-    pkg parent: i32,
-    pkg position: Vec3,
+    pkg parent: i32
+    pkg position: Vec3
 }
 
 /// A picture a mesh is drawn with: its file, as named (only the name: a folder in front is
 /// taken off), and the UV layer it is laid by. Which slot it fills (colour, light map, normal
 /// map, …) is said by the mesh's name and the texture's place, as XNALara's render groups have it.
 pkg struct Texture {
-    pkg file: string,
-    pkg uv_layer: u32,
+    pkg file: string
+    pkg uv_layer: u32
 }
 
 /// A mesh: its own vertices, and three of them for each triangle.
 pkg struct Mesh {
     /// Its name, which in XNALara starts with its render group (`"1_hair"`) and says how it
     /// is drawn.
-    pkg name: string,
-    pkg textures: List<Texture>,
-    pkg positions: List<Vec3>,
-    pkg normals: List<Vec3>,
+    pkg name: string
+    pkg textures: List<Texture>
+    pkg positions: List<Vec3>
+    pkg normals: List<Vec3>
     /// Each vertex's colour, from 0 to 1.
-    pkg colours: List<Vec4>,
+    pkg colours: List<Vec4>
     /// Each UV layer's texture coordinates, one for each vertex.
-    pkg uvs: List<List<Vec2>>,
+    pkg uvs: List<List<Vec2>>
     /// Each vertex's four bones, by their place among the model's bones, and how much each
     /// moves it. Empty if the model has no bones.
-    pkg joints: List<[u32; 4]>,
-    pkg weights: List<Vec4>,
-    pkg indices: List<u32>,
+    pkg joints: List < [u32; 4] >
+    pkg weights: List<Vec4>
+    pkg indices: List<u32>
 }
 
 /// A model: its bones and its meshes.
 pkg struct Xps {
     /// The version the header says, `(0, 0)` for a `.mesh` without one.
-    pkg version: (u32, u32),
-    pkg bones: List<Bone>,
-    pkg meshes: List<Mesh>,
+    pkg version: (u32, u32)
+    pkg bones: List<Bone>
+    pkg meshes: List<Mesh>
 }
 
 impl Xps {
     /// The model in the file at `path`.
-    pkg fn load(path: string) -> Xps! {
+    pkg fn load(path: string) -> Xps!{
         let text = io::File::read(path)?
         Xps::parse(text.bytes)
     }
 
     /// The model in a file's `bytes`: a `.xps`, told by its header, or a `.mesh` without one.
     /// Bytes after the last mesh are an error, for they mean it was read wrongly.
-    pkg fn parse(bytes: &[u8]) -> Xps! {
+    pkg fn parse(bytes: &[u8]) -> Xps!{
         let mut at: usize = 0
         let mut version = (0, 0)
         let headed = (u32_at(bytes, 0) else 0) == MAGIC
@@ -117,7 +117,9 @@ impl Xps {
         }
         for i in 0..bones.len {
             let bone = bones.get(i) else continue
-            if bone.parent >= bones.len as i32 { fail "bone {i}, `{bone.name}`, hangs from bone {bone.parent}, which isn't there (the file has {bones.len})" }
+            if bone.parent >= bones.len as i32 {
+                fail "bone {i}, `{bone.name}`, hangs from bone {bone.parent}, which isn't there (the file has {bones.len})"
+            }
         }
 
         let mesh_count = count_at(bytes, &mut at, 12, "meshes")?
@@ -134,7 +136,7 @@ impl Xps {
     /// The bones as a skeleton, each joint called by its bone's name and placed where it is in
     /// the model as built, without a turn. The joints are in the order the file has the bones, but
     /// that a bone listed before its parent follows it (`parse` has put them so).
-    pkg fn skeleton(&self) -> anim::Skeleton! {
+    pkg fn skeleton(&self) -> anim::Skeleton!{
         let mut names: List<string> = List::with_capacity(self.bones.len)
         let mut parents: List<i32> = List::with_capacity(self.bones.len)
         let mut bind: List<Transform> = List::with_capacity(self.bones.len)
@@ -166,7 +168,7 @@ impl Xps {
 }
 
 /// The bones with each after the one it hangs from, which a skeleton needs and some files (Nero's and Nico's, from the games' own rigs) don't have: the file's order, but for a bone listed before its parent, which follows it. The bones a mesh's vertices are moved by are numbered again to match. Fails if bones hang from each other in a circle.
-fn parents_first(bones: List<Bone>, meshes: &mut List<Mesh>) -> List<Bone>! {
+fn parents_first(bones: List<Bone>, meshes: &mut List<Mesh>) -> List<Bone> !{
     let count = bones.len
     let mut late = false
     for i in 0..count {
@@ -222,7 +224,7 @@ fn parents_first(bones: List<Bone>, meshes: &mut List<Mesh>) -> List<Bone>! {
 
 /// The mesh at `at`, of a model with `bones` bones: with a tangent for each UV layer of each
 /// vertex if `tangents`, and as many bones for each as it says if `variable`, else four.
-fn mesh_at(bytes: &[u8], at: &mut usize, bones: usize, tangents: bool, variable: bool) -> Mesh! {
+fn mesh_at(bytes: &[u8], at: &mut usize, bones: usize, tangents: bool, variable: bool) -> Mesh!{
     let name = text_at(bytes, at)?
     let layers = count_at(bytes, at, 0, "UV layers of mesh `{name}`")?
     if layers > 8 { fail "mesh `{name}` says it has {layers} UV layers, at byte {*at - 4}" }
@@ -238,14 +240,14 @@ fn mesh_at(bytes: &[u8], at: &mut usize, bones: usize, tangents: bool, variable:
     let count = count_at(bytes, at, least, "vertices of mesh `{name}`")?
     let mut mesh = Mesh {
         name,
-        textures,
-        positions: List::with_capacity(count),
-        normals: List::with_capacity(count),
-        colours: List::with_capacity(count),
-        uvs: List::with_capacity(layers),
-        joints: List::empty(),
-        weights: List::empty(),
-        indices: List::empty(),
+        textures
+        positions: List::with_capacity(count)
+        normals: List::with_capacity(count)
+        colours: List::with_capacity(count)
+        uvs: List::with_capacity(layers)
+        joints: List::empty()
+        weights: List::empty()
+        indices: List::empty()
     }
     for _ in 0..layers { mesh.uvs.push(List::with_capacity(count)) }
     for _ in 0..count {
@@ -273,7 +275,9 @@ fn mesh_at(bytes: &[u8], at: &mut usize, bones: usize, tangents: bool, variable:
     mesh.indices = List::with_capacity(triangles * 3)
     for _ in 0..triangles * 3 {
         let index = u32_from(bytes, at)?
-        if index as usize >= count { fail "mesh `{mesh.name}`: a triangle has vertex {index}, and the mesh has {count}, at byte {*at - 4}" }
+        if index as usize >= count {
+            fail "mesh `{mesh.name}`: a triangle has vertex {index}, and the mesh has {count}, at byte {*at - 4}"
+        }
         mesh.indices.push(index)
     }
     mesh
@@ -282,7 +286,7 @@ fn mesh_at(bytes: &[u8], at: &mut usize, bones: usize, tangents: bool, variable:
 /// The bones that move a vertex, at `at`, of a model with `bones` bones: four, or as many as
 /// the file says if `variable`, of which the four weighing most are kept and made to add up to
 /// 1 (a vertex nothing moves is the first bone's). A bone that isn't there fails.
-fn influence_at(bytes: &[u8], at: &mut usize, bones: usize, variable: bool) -> ([u32; 4], Vec4)! {
+fn influence_at(bytes: &[u8], at: &mut usize, bones: usize, variable: bool) -> ([u32; 4], Vec4)!{
     let mut n: usize = 4
     if variable {
         let said = i16_at(bytes, at)?
@@ -292,7 +296,9 @@ fn influence_at(bytes: &[u8], at: &mut usize, bones: usize, variable: bool) -> (
     let mut which: List<u32> = List::with_capacity(n)
     for _ in 0..n {
         let bone = i16_at(bytes, at)?
-        if bone < 0 || bone as usize >= bones { fail "a vertex is moved by bone {bone}, and the model has {bones}, at byte {*at - 2}" }
+        if bone < 0 || bone as usize >= bones {
+            fail "a vertex is moved by bone {bone}, and the model has {bones}, at byte {*at - 2}"
+        }
         which.push(bone as u32)
     }
     let mut how: List<f32> = List::with_capacity(n)
@@ -339,39 +345,39 @@ fn u32_at(bytes: &[u8], at: usize) -> u32? {
 }
 
 /// The byte at `at`, and `at` moved past it.
-fn byte_at(bytes: &[u8], at: &mut usize) -> u8! {
+fn byte_at(bytes: &[u8], at: &mut usize) -> u8!{
     let b = bytes.get(*at) else fail "the file is cut short at byte {*at}"
     *at += 1
     b
 }
 
 /// The little-endian `u32` at `at`, and `at` moved past it.
-fn u32_from(bytes: &[u8], at: &mut usize) -> u32! {
+fn u32_from(bytes: &[u8], at: &mut usize) -> u32!{
     let v = u32_at(bytes, *at) else fail "the file is cut short at byte {*at}, inside a number"
     *at += 4
     v
 }
 
 /// The little-endian `u16` at `at`, and `at` moved past it.
-fn u16_at(bytes: &[u8], at: &mut usize) -> u32! {
+fn u16_at(bytes: &[u8], at: &mut usize) -> u32!{
     let a = byte_at(bytes, at)?
     let b = byte_at(bytes, at)?
     (a as u32) | ((b as u32) << 8)
 }
 
 /// The little-endian `i16` at `at`, and `at` moved past it.
-fn i16_at(bytes: &[u8], at: &mut usize) -> i32! {
+fn i16_at(bytes: &[u8], at: &mut usize) -> i32!{
     let v = u16_at(bytes, at)? as i32
     if v >= 32768 { v - 65536 } else { v }
 }
 
 /// The little-endian `f32` at `at`, and `at` moved past it.
-fn f32_at(bytes: &[u8], at: &mut usize) -> f32! {
+fn f32_at(bytes: &[u8], at: &mut usize) -> f32!{
     let mut bits = u32_from(bytes, at)?
     (&mut bits as *f32).take(0)
 }
 
-fn vec3_at(bytes: &[u8], at: &mut usize) -> Vec3! {
+fn vec3_at(bytes: &[u8], at: &mut usize) -> Vec3!{
     let x = f32_at(bytes, at)?
     let y = f32_at(bytes, at)?
     let z = f32_at(bytes, at)?
@@ -380,21 +386,25 @@ fn vec3_at(bytes: &[u8], at: &mut usize) -> Vec3! {
 
 /// A count at `at` of things each at least `least` bytes long, and `at` moved past it: more
 /// than the rest of the file could hold fails, naming `what`.
-fn count_at(bytes: &[u8], at: &mut usize, least: usize, what: string) -> usize! {
+fn count_at(bytes: &[u8], at: &mut usize, least: usize, what: string) -> usize!{
     let count = u32_from(bytes, at)? as usize
-    if least > 0 && count > (bytes.len - *at) / least { fail "the file says it has {count} {what}, at byte {*at - 4}, more than the {bytes.len - *at} bytes left can hold" }
+    if least > 0 && count > (bytes.len - *at) / least {
+        fail "the file says it has {count} {what}, at byte {*at - 4}, more than the {bytes.len - *at} bytes left can hold"
+    }
     count
 }
 
 /// Moves `at` past `n` bytes of `what`, if they are there.
-fn skip(bytes: &[u8], at: &mut usize, n: usize, what: string) -> ! {
-    if n > bytes.len - *at { fail "the file is cut short inside {what}, at byte {*at}: {n} bytes are needed and {bytes.len - *at} are left" }
+fn skip(bytes: &[u8], at: &mut usize, n: usize, what: string) -> !{
+    if n > bytes.len - *at {
+        fail "the file is cut short inside {what}, at byte {*at}: {n} bytes are needed and {bytes.len - *at} are left"
+    }
     *at += n
 }
 
 /// The text at `at`, its length before it in one byte, or two when the first is 128 or more
 /// (seven bits from each, the first byte's low), and `at` moved past it.
-fn text_at(bytes: &[u8], at: &mut usize) -> string! {
+fn text_at(bytes: &[u8], at: &mut usize) -> string!{
     let first = byte_at(bytes, at)? as usize
     let mut length = first
     if first >= 128 {
@@ -411,22 +421,22 @@ fn text_at(bytes: &[u8], at: &mut usize) -> string! {
 @Copy @Eq
 pkg enum Slot {
     /// Its colour, and in a group drawn with alpha, its alpha.
-    Colour,
+    Colour
     /// Light baked in: where it's shaded by what's around it.
-    Light,
+    Light
     /// Its normal map, made for DirectX: green is down.
-    Bump,
+    Bump
     /// Where `Bump1` and `Bump2` count, by its red and green.
-    Mask,
+    Mask
     /// Normal maps of fine detail, repeated over the mesh.
-    Bump1,
-    Bump2,
+    Bump1
+    Bump2
     /// How much it shines, by colour.
-    Specular,
+    Specular
     /// A picture of what's around it, reflected.
-    Environment,
+    Environment
     /// Where it glows, by colour.
-    Emission,
+    Emission
 }
 
 /// The render group the XNALara mesh called `name` is in: the number its name starts with (`"25_hair"`), none if it doesn't start with one or with one XNALara hasn't.

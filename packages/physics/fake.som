@@ -13,64 +13,81 @@
 //! - A bone touches the floor where the lowest point of its shape is within the margin asked of it:
 //!   one point, below its middle.
 
-
 /// Where the bodies of ragdolls are numbered from, past the floor and whatever else a test makes.
 @const RAGDOLL_BODIES: u32 = 1000000
 
 struct Bone {
-    pose: Transform,
+    pose: Transform
     /// Which bone it hangs from (-1 for the root), and where its joint is on it, in that bone's own space as it was made.
-    parent: i32,
-    joint: Vec3,
-    target: Quat,
-    strength: f32,
+    parent: i32
+    joint: Vec3
+    target: Quat
+    strength: f32
     /// The velocity it is carried at, which moves a root.
-    carried: Vec3,
-    shape: Shape,
-    offset: Transform,
-    velocity: Vec3,
-    spin: Vec3,
+    carried: Vec3
+    shape: Shape
+    offset: Transform
+    velocity: Vec3
+    spin: Vec3
 }
 
 impl Bone {
     /// Where its shape's middle is in the world.
-    fn centre(&self) -> Vec3 = self.pose.position + self.pose.rotation.rotate(self.offset.position);
+    fn centre(&self) -> Vec3 = self.pose.position + self.pose.rotation.rotate(self.offset.position)
 }
 /// A character of the fake world: where its feet are and how fast it goes, and whether it is in the world still.
 struct Walker {
-    position: Vec3,
-    velocity: Vec3,
-    ground: Ground,
-    alive: bool,
+    position: Vec3
+    velocity: Vec3
+    ground: Ground
+    alive: bool
 }
 
 impl Walker {
     /// What a character that isn't there is: nowhere, still, in the air.
-    fn gone() -> Walker = Walker { position: vec3(0.0, 0.0, 0.0), velocity: vec3(0.0, 0.0, 0.0), ground: Ground::Air, alive: false };
+    fn gone() -> Walker = Walker {
+        position: vec3(0.0, 0.0, 0.0)
+        velocity: vec3(0.0, 0.0, 0.0)
+        ground: Ground::Air
+        alive: false
+    }
 
     fn state(&self) -> CharacterState {
         let standing = self.ground == Ground::Standing
-        CharacterState { position: self.position, velocity: self.velocity, ground: self.ground, ground_normal: if standing { vec3(0.0, 1.0, 0.0) } else { vec3(0.0, 0.0, 0.0) }, ground_velocity: vec3(0.0, 0.0, 0.0) }
+        CharacterState {
+            position: self.position
+            velocity: self.velocity
+            ground: self.ground
+            ground_normal: if standing { vec3(0.0, 1.0, 0.0) } else { vec3(0.0, 0.0, 0.0) }
+            ground_velocity: vec3(0.0, 0.0, 0.0)
+        }
     }
 }
 
 /// The fake world.
 pub struct FakeWorld {
     /// How high the floor is.
-    pub floor: f32,
+    pub floor: f32
     /// How many times `step` has been called.
-    pub steps: u32,
+    pub steps: u32
     /// How many seconds `step` has been given in all.
-    pub time: f32,
+    pub time: f32
     /// What `set_gravity` was last given: nothing falls here, so it's only to be read back.
-    pub gravity: Vec3,
-    ragdolls: List<List<Bone>>,
-    characters: List<Walker>,
+    pub gravity: Vec3
+    ragdolls: List<List<Bone>>
+    characters: List<Walker>
 }
 
 impl FakeWorld {
     /// A world with its floor `height` up and nothing else.
-    pub fn flat(height: f32) -> FakeWorld = FakeWorld { floor: height, steps: 0, time: 0.0, gravity: vec3(0.0, -9.81, 0.0), ragdolls: List::empty(), characters: List::empty() };
+    pub fn flat(height: f32) -> FakeWorld = FakeWorld {
+        floor: height
+        steps: 0
+        time: 0.0
+        gravity: vec3(0.0, -9.81, 0.0)
+        ragdolls: List::empty()
+        characters: List::empty()
+    }
 }
 
 impl World for FakeWorld {
@@ -97,7 +114,9 @@ impl World for FakeWorld {
         bone.carried = velocity
     }
 
-    fn ragdoll_body(&self, id: RagdollId, bone: usize) -> BodyId = BodyId { index: RAGDOLL_BODIES + id.index * 256 + bone as u32 };
+    fn ragdoll_body(&self, id: RagdollId, bone: usize) -> BodyId = BodyId {
+        index: RAGDOLL_BODIES + id.index * 256 + bone as u32
+    }
 
     fn ragdoll_bone(&self, body: BodyId) -> (RagdollId, usize)? {
         if body.index < RAGDOLL_BODIES { return none }
@@ -142,15 +161,10 @@ impl World for FakeWorld {
         if ray.dir.y >= 0.0 { return none }
         let t = (self.floor - ray.origin.y) / ray.dir.y
         if t < 0.0 || t > ray.length { return none }
-        RayHit {
-            distance: t,
-            point: ray.at(t),
-            normal: vec3(0.0, 1.0, 0.0),
-            body: BodyId { index: 0 },
-        }
+        RayHit { distance: t, point: ray.at(t), normal: vec3(0.0, 1.0, 0.0), body: BodyId { index: 0 } }
     }
 
-    fn ground_ray(&self, ray: Ray) -> RayHit? = self.ray(ray);
+    fn ground_ray(&self, ray: Ray) -> RayHit? = self.ray(ray)
 
     fn sweep(&self, shape: Shape, from: Transform, motion: Vec3) -> SweepHit? {
         if motion.y >= 0.0 { return none }
@@ -162,9 +176,9 @@ impl World for FakeWorld {
         let at = from.position + motion * fraction
         SweepHit {
             fraction,
-            point: vec3(at.x, self.floor, at.z),
-            normal: vec3(0.0, 1.0, 0.0),
-            body: BodyId { index: 0 },
+            point: vec3(at.x, self.floor, at.z)
+            normal: vec3(0.0, 1.0, 0.0)
+            body: BodyId { index: 0 }
         }
     }
 
@@ -173,7 +187,18 @@ impl World for FakeWorld {
         for b in 0..pose.len {
             let made = desc.bones.get(b) else break
             let here = pose[b]
-            let mut bone = Bone { pose: here, parent: -1, joint: vec3(0.0, 0.0, 0.0), target: Quat::identity(), strength: 0.0, carried: vec3(0.0, 0.0, 0.0), shape: made.shape, offset: made.offset, velocity: vec3(0.0, 0.0, 0.0), spin: vec3(0.0, 0.0, 0.0) }
+            let mut bone = Bone {
+                pose: here
+                parent: -1
+                joint: vec3(0.0, 0.0, 0.0)
+                target: Quat::identity()
+                strength: 0.0
+                carried: vec3(0.0, 0.0, 0.0)
+                shape: made.shape
+                offset: made.offset
+                velocity: vec3(0.0, 0.0, 0.0)
+                spin: vec3(0.0, 0.0, 0.0)
+            }
             let above = made.parent
             if above && above < b {
                 let up = pose[above]
@@ -231,7 +256,15 @@ impl World for FakeWorld {
             let turn = bone.pose.rotation * bone.offset.rotation
             let bottom = centre.y - bone.shape.reach(turn.inverse.rotate(vec3(0.0, -1.0, 0.0)))
             if bottom - self.floor > margin { continue }
-            into.push(Contact { bone: b, point: vec3(centre.x, self.floor, centre.z), normal: vec3(0.0, 1.0, 0.0), depth: self.floor - bottom, body: BodyId { index: 0 } })
+            into.push(
+                Contact {
+                    bone: b
+                    point: vec3(centre.x, self.floor, centre.z)
+                    normal: vec3(0.0, 1.0, 0.0)
+                    depth: self.floor - bottom
+                    body: BodyId { index: 0 }
+                }
+            )
         }
     }
 

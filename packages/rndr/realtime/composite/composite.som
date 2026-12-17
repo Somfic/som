@@ -15,4 +15,3 @@ use rndr::realtime
 use rndr::realtime::shadows
 use rndr::realtime::indirect
 use rndr::realtime::direct
-

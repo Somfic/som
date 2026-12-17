@@ -45,37 +45,47 @@ mod fn nth<T: Copy>(list: &List<T>, i: usize, otherwise: T) -> T {
 }
 
 /// `p` on the ground, `y` up.
-mod fn lift(p: Vec2, y: f32) -> Vec3 = structure::lift(p, y);
-mod fn positive(points: &List<Vec2>) -> List<Vec2> = structure::positive(points);
-mod fn outward(a: Vec2, b: Vec2) -> Vec2 = structure::outward(a, b);
-mod fn offset(points: &List<Vec2>, by: f32) -> List<Vec2> = structure::offset(points, by);
-mod fn distances(points: &List<Vec2>) -> List<f32> = structure::distances(points);
-mod fn nearest_side(points: &List<Vec2>, at: Vec2) -> (usize, f32) = structure::nearest_side(points, at);
-mod fn area(points: &List<Vec2>) -> f32 = structure::area(points);
-mod fn triangles(points: &List<Vec2>) -> List<u32> = structure::triangles(points);
+mod fn lift(p: Vec2, y: f32) -> Vec3 = structure::lift(p, y)
+mod fn positive(points: &List<Vec2>) -> List<Vec2> = structure::positive(points)
+mod fn outward(a: Vec2, b: Vec2) -> Vec2 = structure::outward(a, b)
+mod fn offset(points: &List<Vec2>, by: f32) -> List<Vec2> = structure::offset(points, by)
+mod fn distances(points: &List<Vec2>) -> List<f32> = structure::distances(points)
+mod fn nearest_side(points: &List<Vec2>, at: Vec2) -> (usize, f32) = structure::nearest_side(points, at)
+mod fn area(points: &List<Vec2>) -> f32 = structure::area(points)
+mod fn triangles(points: &List<Vec2>) -> List<u32> = structure::triangles(points)
 
 /// How a wall is made: how thick it is and how high its walk, and the shapes of its foot, its ledges and its parapet, in metres.
 @Copy
 pub struct WallStyle {
-    pub thickness: f32,
+    pub thickness: f32
     /// How high the wall-walk is over the ground.
-    pub walk: f32,
+    pub walk: f32
     /// How high the parapet is over the walk, and how thick.
-    pub parapet: f32,
-    pub parapet_thickness: f32,
+    pub parapet: f32
+    pub parapet_thickness: f32
     /// How far the outside's sloped foot (its batter) comes out at the ground, and how high it goes.
-    pub foot: f32,
-    pub foot_height: f32,
+    pub foot: f32
+    pub foot_height: f32
     /// How far the inside's ledge at the ground comes out, and how high it is.
-    pub inner_foot: f32,
-    pub inner_foot_height: f32,
+    pub inner_foot: f32
+    pub inner_foot_height: f32
     /// How far the parapet is carried out of the face, over the corbels the program puts under it (`structure::Corbels`): 0 for one in the face's line, with a string course under it.
-    pub machicolation: f32,
+    pub machicolation: f32
 }
 
 impl WallStyle {
     /// A castle's curtain wall: two and a half metres thick, its walk eight metres up behind a parapet of 1.2, a batter at its foot.
-    pub fn curtain() -> WallStyle = WallStyle { thickness: 2.5, walk: 8.0, parapet: 1.2, parapet_thickness: 0.6, foot: 0.6, foot_height: 1.8, inner_foot: 0.25, inner_foot_height: 0.45, machicolation: 0.0 };
+    pub fn curtain() -> WallStyle = WallStyle {
+        thickness: 2.5
+        walk: 8.0
+        parapet: 1.2
+        parapet_thickness: 0.6
+        foot: 0.6
+        foot_height: 1.8
+        inner_foot: 0.25
+        inner_foot_height: 0.45
+        machicolation: 0.0
+    }
 
     /// The wall's profile, across (out of the courtyard, from the wall's line) and up: up the outside, over the parapet and along the walk, down the inside.
     pub fn profile(&self) -> structure::Profile {
@@ -116,18 +126,25 @@ impl WallStyle {
 /// How a tower is made: its foot, the corbels that carry its parapet out and the parapet, in metres (the merlons on it are the program's, `structure::Merlons`).
 @Copy
 pub struct TowerStyle {
-    pub foot: f32,
-    pub foot_height: f32,
+    pub foot: f32
+    pub foot_height: f32
     /// How far the parapet is carried out of the face on its corbels, and how far under the top they start.
-    pub corbel: f32,
-    pub corbel_drop: f32,
-    pub parapet: f32,
-    pub parapet_thickness: f32,
+    pub corbel: f32
+    pub corbel_drop: f32
+    pub parapet: f32
+    pub parapet_thickness: f32
 }
 
 impl TowerStyle {
     /// A tower at a corner of the curtain: a batter, a parapet carried 40 centimetres out.
-    pub fn corner() -> TowerStyle = TowerStyle { foot: 0.7, foot_height: 2.2, corbel: 0.4, corbel_drop: 1.8, parapet: 1.2, parapet_thickness: 0.55 };
+    pub fn corner() -> TowerStyle = TowerStyle {
+        foot: 0.7
+        foot_height: 2.2
+        corbel: 0.4
+        corbel_drop: 1.8
+        parapet: 1.2
+        parapet_thickness: 0.55
+    }
 
     /// The tower's profile, out of its outline and up, to the top `top` metres up: up the outside, out on the corbels, up the parapet, over it and down to the roof.
     pub fn profile(&self, top: f32) -> structure::Profile {
@@ -148,46 +165,53 @@ impl TowerStyle {
     }
 }
 
-
-
 /// A wall round a closed outline (its line, through the middle of it), with its gates and stairs.
 pub struct Wall {
-    pub outline: List<Vec2>,
-    pub style: WallStyle,
-    pub gates: List<Gate>,
-    pub stairs: List<Stairs>,
+    pub outline: List<Vec2>
+    pub style: WallStyle
+    pub gates: List<Gate>
+    pub stairs: List<Stairs>
 }
 
 impl Wall {
     /// A wall along `outline`, closed, either way round.
-    pub fn around(outline: List<Vec2>, style: WallStyle) -> Wall = Wall { outline: positive(&outline), style, gates: List::empty(), stairs: List::empty() };
+    pub fn around(outline: List<Vec2>, style: WallStyle) -> Wall = Wall {
+        outline: positive(&outline)
+        style
+        gates: List::empty()
+        stairs: List::empty()
+    }
 
     /// A gate through it, on the side nearest `at`, there along it, `width` wide and `height` high.
-    pub fn gate(&mut self, at: Vec2, width: f32, height: f32) = self.gates.push(Gate { at, width, height });
+    pub fn gate(&mut self, at: Vec2, width: f32, height: f32) = self.gates.push(Gate { at, width, height })
 
     /// A gate with an arch over it: as `gate`, `height` its apex, and `rise` how far the arch rises over its straight sides (as much as half its width is round, more is pointed).
-    pub fn arched_gate(&mut self, at: Vec2, width: f32, height: f32, rise: f32) = self.gates.push(Gate { at, width, height, rise });
+    pub fn arched_gate(&mut self, at: Vec2, width: f32, height: f32, rise: f32) = self.gates.push(
+        Gate { at, width, height, rise }
+    )
 
     /// Stairs up its inside to the walk, starting on the side nearest `from`, there along it, and going the way along it that `toward` is nearer, `width` wide.
-    pub fn stairs(&mut self, from: Vec2, toward: Vec2, width: f32) = self.stairs.push(Stairs { from, toward, width });
+    pub fn stairs(&mut self, from: Vec2, toward: Vec2, width: f32) = self.stairs.push(Stairs { from, toward, width })
 }
 
 /// A tower: a closed outline, how high its roof is (the parapet over it), and how it is made.
 pub struct Tower {
-    pub outline: List<Vec2>,
-    pub top: f32,
-    pub style: TowerStyle,
+    pub outline: List<Vec2>
+    pub top: f32
+    pub style: TowerStyle
     /// Its ways through: a gatehouse has two, the one on its front and the one on its back, between which there is a passage.
-    pub gates: List<Gate>,
+    pub gates: List<Gate>
     /// Its roof, if it has one (`Tower::roof`): over its eaves, which are at its top, in place of a flat roof inside a parapet.
-    pub roof: Roof,
+    pub roof: Roof
 }
 
 impl Tower {
     /// A square tower round `centre`, `half` each way from it along the world's axes.
     pub fn square(centre: Vec2, half: f32, top: f32, style: TowerStyle) -> Tower {
         let mut points: List<Vec2> = List::empty()
-        for corner in [vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, 1.0)] { points.push(centre + corner * half) }
+        for corner in [vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, 1.0)] {
+            points.push(centre + corner * half)
+        }
         Tower { outline: positive(&points), top, style, gates: List::empty(), roof: Roof { eaves: 0.0, rise: 0.0 } }
     }
 
@@ -203,10 +227,22 @@ impl Tower {
 
     /// A gatehouse: a square tower `width` along the wall and `depth` through it, round `centre`, its front the way `out` (unit) is, with a passage through it from its back to its front,
     /// `way` wide and `height` high (to the apex of its arch, which rises `rise` over its straight sides, 0 for a flat top), that a gate in the wall behind it goes on from.
-    pub fn gatehouse(centre: Vec2, out: Vec2, width: f32, depth: f32, top: f32, way: f32, height: f32, rise: f32, style: TowerStyle) -> Tower {
+    pub fn gatehouse(
+        centre: Vec2
+        out: Vec2
+        width: f32
+        depth: f32
+        top: f32
+        way: f32
+        height: f32
+        rise: f32
+        style: TowerStyle
+    ) -> Tower {
         let side = vec2(-out.y, out.x)
         let mut points: List<Vec2> = List::empty()
-        for corner in [vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, 1.0)] { points.push(centre + out * (corner.x * depth * 0.5) + side * (corner.y * width * 0.5)) }
+        for corner in [vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, 1.0)] {
+            points.push(centre + out * (corner.x * depth * 0.5) + side * (corner.y * width * 0.5))
+        }
         let mut gates: List<Gate> = List::empty()
         gates.push(Gate { at: centre + out * (depth * 0.5), width: way, height, rise })
         gates.push(Gate { at: centre - out * (depth * 0.5), width: way, height, rise })
@@ -216,27 +252,27 @@ impl Tower {
 
 impl Tower {
     /// A roof of slate over it: its top is the eaves, carried `eaves` out of its wall, and the roof rises `rise` over them, to a point, with no parapet.
-    pub fn roofed(&mut self, eaves: f32, rise: f32) = self.roof = Roof { eaves, rise };
+    pub fn roofed(&mut self, eaves: f32, rise: f32) = self.roof = Roof { eaves, rise }
 }
 
 /// A castle: its walls and its towers, and the details made on their faces (`structure::Detail`: arrow loops, putlog holes, whatever the program writes).
 pub struct Plan {
-    pub walls: List<Wall>,
-    pub towers: List<Tower>,
-    pub details: List<any structure::Detail>,
+    pub walls: List<Wall>
+    pub towers: List<Tower>
+    pub details: List<any structure::Detail>
     /// How worn the blocks it is built of are (`structure::Wear::square()` is cut square): the merlons and the gate stones, each its own (`structure::Built::wear`).
-    pub wear: structure::Wear,
+    pub wear: structure::Wear
     /// How the blocks and frames are shaded on the CPU, by where each corner is (`structure::Built::shade`): what weathers the walls for a renderer that draws no looks (`structure::Weathering`);
     /// `structure::plain` where a material's look weathers them as they are drawn.
-    pub shade: fn(&structure::Shade) -> Vec4,
+    pub shade: fn(&structure::Shade) -> Vec4
     /// Which of the castles the plan could be it is (`structure::Built::seed`): what is worn, laid by hand and left out at random is drawn from it, so another seed builds the same plan of
     /// other stones, its holes and its blocks otherwise. 0 is the first.
-    pub seed: f32,
+    pub seed: f32
     /// Whether each tower a wall runs into has a door from the wall's walk into it (`walk_doors`), where the walk meets it, for a detail on the way into it to make (`structure::Recess`,
     /// `structure::Door`, of gaps with a sill).
-    pub walk_doors: bool,
+    pub walk_doors: bool
     /// How damaged each place of it is, from 0 as it was built to 1 ruined (`structure::Scene::damage`): what its details are told, and act on. `structure::intact` for none.
-    pub damage: fn(Vec3) -> f32,
+    pub damage: fn(Vec3) -> f32
 }
 
 /// `points` as a list of its own.
@@ -247,7 +283,16 @@ fn copy(points: &List<Vec2>) -> List<Vec2> {
 }
 
 impl Plan {
-    pub fn new() -> Plan = Plan { walls: List::empty(), towers: List::empty(), details: List::empty(), wear: structure::Wear::square(), shade: structure::plain, seed: 0.0, walk_doors: true, damage: structure::intact };
+    pub fn new() -> Plan = Plan {
+        walls: List::empty()
+        towers: List::empty()
+        details: List::empty()
+        wear: structure::Wear::square()
+        shade: structure::plain
+        seed: 0.0
+        walk_doors: true
+        damage: structure::intact
+    }
 
     /// What it is built into, of the materials of `palette`: a part for each (`structure::Built`). The walls and then the towers are the scene's structures, in the order they
     /// were put in; the details are made on their faces before they are swept.
@@ -261,8 +306,25 @@ impl Plan {
             let (path, cuts, rises, sills) = gated(&wall.outline, &wall.gates)
             let mut profile = wall.style.profile()
             for c in &cuts { if c > 0.0 { profile = profile.with_level(c) } }
-            scene.structures.push(structure::Structure { name: string::from("wall"), outline: path, open: cuts, sill: sills, rise: rises, profile, peak: 0.0 })
-            for flight in &wall.stairs { scene.solids.push(structure::Solid { footprint: flight_footprint(&wall.outline, &wall.style, &flight), top: wall.style.walk }) }
+            scene.structures.push(
+                structure::Structure {
+                    name: string::from("wall")
+                    outline: path
+                    open: cuts
+                    sill: sills
+                    rise: rises
+                    profile
+                    peak: 0.0
+                }
+            )
+            for flight in &wall.stairs {
+                scene.solids.push(
+                    structure::Solid {
+                        footprint: flight_footprint(&wall.outline, &wall.style, &flight)
+                        top: wall.style.walk
+                    }
+                )
+            }
         }
         for tower in &.towers {
             // Its gates, and a door from each walk that runs into it.
@@ -270,10 +332,22 @@ impl Plan {
             for g in &tower.gates { gates.push(g) }
             if .walk_doors { for g in &walk_doors(&.walls, tower) { gates.push(g) } }
             let (path, cuts, rises, sills) = gated(&tower.outline, &gates)
-            let mut profile = if tower.roof.rise > 0.0 { tower.style.roofed_profile(tower.top, tower.roof.eaves) } else { tower.style.profile(tower.top) }
+            let mut profile = if tower.roof.rise > 0.0 {
+                tower.style.roofed_profile(tower.top, tower.roof.eaves)
+            } else { tower.style.profile(tower.top) }
             for c in &cuts { if c > 0.0 { profile = profile.with_level(c) } }
             for s in &sills { if s > 0.0 { profile = profile.with_level(s) } }
-            scene.structures.push(structure::Structure { name: string::from("tower"), outline: path, open: cuts, sill: sills, rise: rises, profile, peak: tower.roof.rise })
+            scene.structures.push(
+                structure::Structure {
+                    name: string::from("tower")
+                    outline: path
+                    open: cuts
+                    sill: sills
+                    rise: rises
+                    profile
+                    peak: tower.roof.rise
+                }
+            )
         }
         scene.build(&.details)
         for i in 0..self.walls.len { build_wall(&mut scene, &self.walls[i], i) }
@@ -295,12 +369,8 @@ fn fill(built: &mut structure::Built, tag: &string, ring: &List<Vec2>, y: f32) {
     built.polygon(tag, &corners, &uvs, &tris, vec3(0.0, 1.0, 0.0))
 }
 
-
-
-
-
 /// The `e`th point of the `j`th ring.
-mod fn ring_point(rings: &List<List<Vec2>>, j: usize, e: usize) -> Vec2 = structure::ring_point(rings, j, e);
+mod fn ring_point(rings: &List<List<Vec2>>, j: usize, e: usize) -> Vec2 = structure::ring_point(rings, j, e)
 
 /// What a wall has that a profile swept doesn't: each gate's sides, ceiling and floor and the stones round it, the stairs, and the courtyard's cobbles.
 /// `k`th of the scene's structures, swept (`scene.rings`).
@@ -337,13 +407,6 @@ fn build_wall(scene: &mut structure::Scene, wall: &Wall, k: usize) {
     fill(built, &"ground", &offset(&wall.outline, -style.thickness * 0.5), PAVING)
 }
 
-
-
-
-
-
-
-
 // What a tower has that a profile swept doesn't: the sides of its gates. Its passage, if it is a gatehouse (`structure::Passage`), and its roof are the program's (`structure::Roof`,
 /// `structure::FlatRoof`). `k`th of the scene's structures, swept (`scene.rings`).
 fn build_tower(scene: &mut structure::Scene, tower: &Tower, k: usize) {
@@ -363,7 +426,8 @@ fn build_tower(scene: &mut structure::Scene, tower: &Tower, k: usize) {
     for e in 0..path.len {
         let cut = nth(&cuts, e, 0.0)
         // A door onto a walk, from its sill, is the program's to make (`structure::Recess`).
-        if cut > 0.0 && nth(&sills, e, 0.0) <= 0.0 { gate_sides(built, rings, &section, &path, e, cut, nth(&rises, e, 0.0)) }
+        if cut > 0.0 && nth(&sills, e, 0.0) <= 0.0 {
+            gate_sides(built, rings, &section, &path, e, cut, nth(&rises, e, 0.0))
+        }
     }
 }
-

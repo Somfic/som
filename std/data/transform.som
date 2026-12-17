@@ -3,32 +3,32 @@
 /// Where something is, which way it faces and how big it is: scaled first, then turned, then
 /// moved. The scale is one number for all three axes, so a turn and a stretch never shear.
 pub struct Transform {
-    pub position: Vec3,
-    pub rotation: Quat,
+    pub position: Vec3
+    pub rotation: Quat
     /// How many times bigger than it was: 1 for the same size. Not 0, which has no inverse.
-    pub scale: f32,
+    pub scale: f32
 }
 
 impl Copy for Transform {}
 
 impl Transform {
     /// At `position`, facing `rotation`, at its own size.
-    pub fn new(position: Vec3, rotation: Quat) -> Transform = Transform { position, rotation, scale: 1.0 };
+    pub fn new(position: Vec3, rotation: Quat) -> Transform = Transform { position, rotation, scale: 1.0 }
 
     /// At `position`, facing `rotation`, `scale` times as big.
-    pub fn scaled(position: Vec3, rotation: Quat, scale: f32) -> Transform = Transform { position, rotation, scale };
+    pub fn scaled(position: Vec3, rotation: Quat, scale: f32) -> Transform = Transform { position, rotation, scale }
 
     /// Where it is, with no turn.
-    pub fn at(position: Vec3) -> Transform = Transform::new(position, Quat::identity());
+    pub fn at(position: Vec3) -> Transform = Transform::new(position, Quat::identity())
 
     /// Nowhere, facing no way, at its own size.
-    pub fn identity() -> Transform = Transform::at(vec3(0.0, 0.0, 0.0));
+    pub fn identity() -> Transform = Transform::at(vec3(0.0, 0.0, 0.0))
 
     /// A point of its own space, as the world has it.
-    pub fn point(&self, p: Vec3) -> Vec3 = .rotation.rotate(p * .scale) + .position;
+    pub fn point(&self, p: Vec3) -> Vec3 = .rotation.rotate(p * .scale) + .position
 
     /// A direction of its own space, scaled and turned and not moved.
-    pub fn direction(&self, d: Vec3) -> Vec3 = .rotation.rotate(d * .scale);
+    pub fn direction(&self, d: Vec3) -> Vec3 = .rotation.rotate(d * .scale)
 
     /// The way back: `t.inverse * t` is `identity()`.
     pub prop inverse: Transform {
@@ -42,10 +42,10 @@ impl Transform {
 /// `a.point(b.point(p))`.
 impl Multiply for Transform {
     fn multiply(&self, other: &Transform) -> Transform = Transform {
-        position: self.point(other.position),
-        rotation: self.rotation * other.rotation,
-        scale: self.scale * other.scale,
-    };
+        position: self.point(other.position)
+        rotation: self.rotation * other.rotation
+        scale: self.scale * other.scale
+    }
 }
 
 /// `t as Mat4`: the matrix that places `vec4(p, 1.0)` as `t.point(p)` does.
@@ -53,10 +53,10 @@ impl From<Transform> for Matrix<4, 4> {
     fn from(t: Transform) -> Mat4 {
         let r: Mat4 = t.rotation as Mat4
         mat4(
-            r.columns[0] * t.scale,
-            r.columns[1] * t.scale,
-            r.columns[2] * t.scale,
-            vec4(t.position.x, t.position.y, t.position.z, 1.0),
+            r.columns[0] * t.scale
+            r.columns[1] * t.scale
+            r.columns[2] * t.scale
+            vec4(t.position.x, t.position.y, t.position.z, 1.0)
         )
     }
 }

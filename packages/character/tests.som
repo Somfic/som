@@ -127,14 +127,20 @@ fn on_jolt_a_character_walks_up_a_step_and_down_again_and_stays_on_the_ground() 
     for _ in 0..90 { me.step(&mut world, vec3(2.0, 0.0, 0.0), false, DT) }
     assert(near(me.position.y, 0.3) && me.on_floor, "on the step: {me.position.y}")
     for _ in 0..90 { me.step(&mut world, vec3(2.0, 0.0, 0.0), false, DT) }
-    assert(near(me.position.y, 0.0) && me.on_floor, "down again and still on the ground, not in the air: {me.position.y}")
+    assert(
+        near(me.position.y, 0.0) && me.on_floor
+        "down again and still on the ground, not in the air: {me.position.y}"
+    )
 }
 
 @test
 fn on_jolt_a_character_standing_on_a_slope_stays_where_it_is() {
     // A slope of 25 degrees, rising towards +x: a slope it can stand on (the capsule's own limit is 45).
     let mut world = jolt::World::with_threads(0)
-    world.add_static(physics::Shape::Cuboid(vec3(50.0, 0.5, 50.0)), Transform::new(vec3(0.0, -0.5, 0.0), Quat::from_axis_angle(vec3(0.0, 0.0, 1.0), 0.436)))
+    world.add_static(
+        physics::Shape::Cuboid(vec3(50.0, 0.5, 50.0))
+        Transform::new(vec3(0.0, -0.5, 0.0), Quat::from_axis_angle(vec3(0.0, 0.0, 1.0), 0.436))
+    )
     let mut me = Character::new(&mut world, &physics::CharacterDesc::person(), vec3(0.0, -0.3, 0.0))
     for _ in 0..60 { me.step(&mut world, vec3(0.0, 0.0, 0.0), false, DT) }
     assert(me.on_floor, "it stands on the slope")

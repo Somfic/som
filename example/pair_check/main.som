@@ -5,7 +5,6 @@ use anim::take
 // Whether two people of an animation are put where it puts them: for each animation for two, the distance between their hips at some moments, as the animation's own rig has it and as it comes out on Dante (which is `size` times as tall),
 // the way up between them and the distance along the floor. A mismatch is a place that isn't where the animation has it.
 
-
 fn main() {
     check("")
     arms("khlas_mast_test")
@@ -83,7 +82,17 @@ fn dump(wanted: string) {
         let take = library.take(*m) else continue
         let rest = &take.rest else continue
         println("{wanted}: person 1, {take.name}")
-        for name in ["b__ROOT__", "b__ROOT_bind__", "b__Pelvis__", "b__Spine0__", "b__Spine1__", "b__Spine2__", "b__Neck__", "b__Head__", "b__L_Thigh__"] {
+        for name in [
+            "b__ROOT__"
+            "b__ROOT_bind__"
+            "b__Pelvis__"
+            "b__Spine0__"
+            "b__Spine1__"
+            "b__Spine2__"
+            "b__Neck__"
+            "b__Head__"
+            "b__L_Thigh__"
+        ] {
             let key = string::from(name)
             let track = take.track(&key)
             let mut at_rest = vec3(0.0, 0.0, 0.0)
@@ -96,7 +105,9 @@ fn dump(wanted: string) {
             }
             if track {
                 let mut mid = take::position_at(&track.positions, take.duration * 0.5, &mut 0)
-                println("  position {name}: {track.positions.len} keys; rest ({(at_rest.x * 100.0).round() / 100.0}, {(at_rest.y * 100.0).round() / 100.0}, {(at_rest.z * 100.0).round() / 100.0}), halfway ({(mid.x * 100.0).round() / 100.0}, {(mid.y * 100.0).round() / 100.0}, {(mid.z * 100.0).round() / 100.0})")
+                println(
+                    "  position {name}: {track.positions.len} keys; rest ({(at_rest.x * 100.0).round() / 100.0}, {(at_rest.y * 100.0).round() / 100.0}, {(at_rest.z * 100.0).round() / 100.0}), halfway ({(mid.x * 100.0).round() / 100.0}, {(mid.y * 100.0).round() / 100.0}, {(mid.z * 100.0).round() / 100.0})"
+                )
             } else {
                 println("  {name}: no track")
             }
@@ -197,11 +208,15 @@ fn check(only: string) {
                 let off_dst = ha.position - da.position
                 let up_src = (off_src.y / off_src.length.max(0.0001)).asin() * 57.29578
                 let up_dst = (off_dst.y / off_dst.length.max(0.0001)).asin() * 57.29578
-                println("    {g.name} t={(time * 10.0).round() / 10.0}: first person head from hips {(off_src.length * 100.0).round() / 100.0} m at {up_src.round()} deg in the rig, {(off_dst.length * 100.0).round() / 100.0} m at {up_dst.round()} deg on Dante")
+                println(
+                    "    {g.name} t={(time * 10.0).round() / 10.0}: first person head from hips {(off_src.length * 100.0).round() / 100.0} m at {up_src.round()} deg in the rig, {(off_dst.length * 100.0).round() / 100.0} m at {up_dst.round()} deg on Dante"
+                )
             }
         }
         if worst > 0.25 { off += 1 }
-        println("{g.name}: hips off by {(worst * 100.0).round() / 100.0} m; heads come to {(closest_src * 100.0).round() / 100.0} m in the rig, {(closest_dst * 100.0).round() / 100.0} on Dante")
+        println(
+            "{g.name}: hips off by {(worst * 100.0).round() / 100.0} m; heads come to {(closest_src * 100.0).round() / 100.0} m in the rig, {(closest_dst * 100.0).round() / 100.0} on Dante"
+        )
     }
     println("{off} of {checked} groups off by more than a quarter of a metre")
 }

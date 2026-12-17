@@ -5,89 +5,99 @@
 //! module of their own, named in full, `wgsl::sin`: not `som::gpu`'s, whose items the prelude
 //! names without a qualifier, where a bare `sin(x)` would be one only the GPU has.
 
-use som::gpu;
+use som::gpu
 
 extern "wgsl" {
     /// Texture `texture`'s colour at `uv`, filtered, at its full size: sampled with the
     /// sampler the host binds.
-    pub fn textureSample(texture: &gpu::Texture, uv: Vector<2, f32>) -> Vector<4, f32>;
+    pub fn textureSample(texture: &gpu::Texture, uv: Vector<2, f32>) -> Vector<4, f32>
     /// Texture `texture`'s colour at `uv`, blended between the pixels and mipmap levels nearest
     /// it, as far across as a pixel of what's drawn is, from the sampler that repeats the texture
     /// past its edges: for a fragment shader, where every pixel of a triangle gets here.
-    pub fn textureSampleSmooth(texture: &gpu::Texture, uv: Vector<2, f32>) -> Vector<4, f32>;
+    pub fn textureSampleSmooth(texture: &gpu::Texture, uv: Vector<2, f32>) -> Vector<4, f32>
     /// Texture `texture`'s colour at `uv`, blended as `textureSampleSmooth`'s is, but of the
     /// mipmap level `lod`, 0 the whole picture, 1 half as far across, and between: anywhere.
-    pub fn textureSampleLod(texture: &gpu::Texture, uv: Vector<2, f32>, lod: f32) -> Vector<4, f32>;
+    pub fn textureSampleLod(texture: &gpu::Texture, uv: Vector<2, f32>, lod: f32) -> Vector<4, f32>
     /// Texture `texture`'s colour at `uv`, blended as `textureSampleSmooth`'s is, at the level a pixel
     /// `ddx` across and `ddy` down the screen asks for, what `uv` changes by from one to the next: anywhere
     /// in a fragment shader, in a loop or a branch too.
-    pub fn textureSampleGrad(texture: &gpu::Texture, uv: Vector<2, f32>, ddx: Vector<2, f32>, ddy: Vector<2, f32>) -> Vector<4, f32>;
+    pub fn textureSampleGrad(
+        texture: &gpu::Texture
+        uv: Vector<2, f32>
+        ddx: Vector<2, f32>
+        ddy: Vector<2, f32>
+    ) -> Vector<4, f32>
     /// Texture `texture`'s pixel at column and row `at`, of mipmap level `lod`, unfiltered.
-    pub fn textureLoad(texture: &gpu::Texture, at: [i32; 2], lod: i32) -> Vector<4, f32>;
+    pub fn textureLoad(texture: &gpu::Texture, at: [i32; 2], lod: i32) -> Vector<4, f32>
     /// Layer `layer` of texture array `texture`'s colour at `uv`, filtered, at its full size.
-    pub fn textureSampleArray(texture: &gpu::TextureArray, uv: Vector<2, f32>, layer: i32) -> Vector<4, f32>;
+    pub fn textureSampleArray(texture: &gpu::TextureArray, uv: Vector<2, f32>, layer: i32) -> Vector<4, f32>
     /// Layer `layer` of texture array `texture`'s colour at `uv`, smoothed as `textureSampleSmooth`'s is.
-    pub fn textureSampleArraySmooth(texture: &gpu::TextureArray, uv: Vector<2, f32>, layer: i32) -> Vector<4, f32>;
+    pub fn textureSampleArraySmooth(texture: &gpu::TextureArray, uv: Vector<2, f32>, layer: i32) -> Vector<4, f32>
     /// Layer `layer` of texture array `texture`'s colour at `uv`, of mipmap level `lod`.
-    pub fn textureSampleArrayLod(texture: &gpu::TextureArray, uv: Vector<2, f32>, layer: i32, lod: f32) -> Vector<4, f32>;
+    pub fn textureSampleArrayLod(
+        texture: &gpu::TextureArray
+        uv: Vector<2, f32>
+        layer: i32
+        lod: f32
+    ) -> Vector<4, f32>
     /// Cube `texture`'s colour looking from its middle along `dir`, at its full size.
-    pub fn textureSampleCube(texture: &gpu::Cube, dir: Vector<3, f32>) -> Vector<4, f32>;
+    pub fn textureSampleCube(texture: &gpu::Cube, dir: Vector<3, f32>) -> Vector<4, f32>
     /// Cube `texture`'s colour along `dir`, smoothed as `textureSampleSmooth`'s is.
-    pub fn textureSampleCubeSmooth(texture: &gpu::Cube, dir: Vector<3, f32>) -> Vector<4, f32>;
+    pub fn textureSampleCubeSmooth(texture: &gpu::Cube, dir: Vector<3, f32>) -> Vector<4, f32>
     /// Cube `texture`'s colour along `dir`, of mipmap level `lod`.
-    pub fn textureSampleCubeLod(texture: &gpu::Cube, dir: Vector<3, f32>, lod: f32) -> Vector<4, f32>;
+    pub fn textureSampleCubeLod(texture: &gpu::Cube, dir: Vector<3, f32>, lod: f32) -> Vector<4, f32>
     /// How much of the light reaches the point `reference` from the light, at `uv` of layer `layer` of
     /// depth map `map`: 1 where nothing nearer is drawn, 0 where something is, blended between the
     /// four pixels nearest.
-    pub fn textureSampleCompare(map: &gpu::DepthMap, uv: Vector<2, f32>, layer: i32, reference: f32) -> f32;
+    pub fn textureSampleCompare(map: &gpu::DepthMap, uv: Vector<2, f32>, layer: i32, reference: f32) -> f32
     /// Depth map `map`'s depth at column and row `at` of layer `layer`, unfiltered.
-    pub fn textureLoadDepth(map: &gpu::DepthMap, at: [i32; 2], layer: i32) -> f32;
+    pub fn textureLoadDepth(map: &gpu::DepthMap, at: [i32; 2], layer: i32) -> f32
     /// How many pixels across and down texture `texture`'s mipmap level `lod` is.
-    pub fn textureDimensions(texture: &gpu::Texture, lod: i32) -> [i32; 2];
-    pub fn sin(x: f32) -> f32;
-    pub fn cos(x: f32) -> f32;
-    pub fn tan(x: f32) -> f32;
-    pub fn asin(x: f32) -> f32;
-    pub fn acos(x: f32) -> f32;
-    pub fn atan(x: f32) -> f32;
+    pub fn textureDimensions(texture: &gpu::Texture, lod: i32) -> [i32; 2]
+    pub fn sin(x: f32) -> f32
+    pub fn cos(x: f32) -> f32
+    pub fn tan(x: f32) -> f32
+    pub fn asin(x: f32) -> f32
+    pub fn acos(x: f32) -> f32
+    pub fn atan(x: f32) -> f32
     /// The angle of `(x, y)`.
-    pub fn atan2(y: f32, x: f32) -> f32;
-    pub fn sinh(x: f32) -> f32;
-    pub fn cosh(x: f32) -> f32;
-    pub fn tanh(x: f32) -> f32;
-    pub fn asinh(x: f32) -> f32;
-    pub fn acosh(x: f32) -> f32;
-    pub fn atanh(x: f32) -> f32;
-    pub fn pow(x: f32, y: f32) -> f32;
-    pub fn exp(x: f32) -> f32;
-    pub fn exp2(x: f32) -> f32;
+    pub fn atan2(y: f32, x: f32) -> f32
+    pub fn sinh(x: f32) -> f32
+    pub fn cosh(x: f32) -> f32
+    pub fn tanh(x: f32) -> f32
+    pub fn asinh(x: f32) -> f32
+    pub fn acosh(x: f32) -> f32
+    pub fn atanh(x: f32) -> f32
+    pub fn pow(x: f32, y: f32) -> f32
+    pub fn exp(x: f32) -> f32
+    pub fn exp2(x: f32) -> f32
     /// The natural logarithm.
-    pub fn log(x: f32) -> f32;
-    pub fn log2(x: f32) -> f32;
-    pub fn sqrt(x: f32) -> f32;
+    pub fn log(x: f32) -> f32
+    pub fn log2(x: f32) -> f32
+    pub fn sqrt(x: f32) -> f32
     /// `1 / sqrt(x)`, faster.
-    pub fn inverseSqrt(x: f32) -> f32;
-    pub fn abs(x: f32) -> f32;
+    pub fn inverseSqrt(x: f32) -> f32
+    pub fn abs(x: f32) -> f32
     /// -1, 0 or 1.
-    pub fn sign(x: f32) -> f32;
-    pub fn floor(x: f32) -> f32;
-    pub fn ceil(x: f32) -> f32;
-    pub fn trunc(x: f32) -> f32;
-    pub fn round(x: f32) -> f32;
+    pub fn sign(x: f32) -> f32
+    pub fn floor(x: f32) -> f32
+    pub fn ceil(x: f32) -> f32
+    pub fn trunc(x: f32) -> f32
+    pub fn round(x: f32) -> f32
     /// `x - floor(x)`.
-    pub fn fract(x: f32) -> f32;
-    pub fn min(x: f32, y: f32) -> f32;
-    pub fn max(x: f32, y: f32) -> f32;
-    pub fn clamp(x: f32, low: f32, high: f32) -> f32;
+    pub fn fract(x: f32) -> f32
+    pub fn min(x: f32, y: f32) -> f32
+    pub fn max(x: f32, y: f32) -> f32
+    pub fn clamp(x: f32, low: f32, high: f32) -> f32
     /// From `x` at 0 to `y` at 1.
-    pub fn mix(x: f32, y: f32, t: f32) -> f32;
+    pub fn mix(x: f32, y: f32, t: f32) -> f32
     /// 0 below `edge`, 1 from it on.
-    pub fn step(edge: f32, x: f32) -> f32;
-    pub fn smoothstep(low: f32, high: f32, x: f32) -> f32;
+    pub fn step(edge: f32, x: f32) -> f32
+    pub fn smoothstep(low: f32, high: f32, x: f32) -> f32
     /// How fast `x` changes from one pixel to the next, across the screen. Fragment shaders only.
-    pub fn dpdx(x: f32) -> f32;
+    pub fn dpdx(x: f32) -> f32
     /// How fast `x` changes from one pixel to the next, down the screen. Fragment shaders only.
-    pub fn dpdy(x: f32) -> f32;
+    pub fn dpdy(x: f32) -> f32
     /// `abs(dpdx(x)) + abs(dpdy(x))`: for edges that stay sharp at any size.
-    pub fn fwidth(x: f32) -> f32;
+    pub fn fwidth(x: f32) -> f32
 }

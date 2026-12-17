@@ -3,11 +3,11 @@
 
 /// The product of two quaternions (x, y, z, w).
 fn quat_times(a: Vec4, b: Vec4) -> Vec4 = vec4(
-    a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
-    a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
-    a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
-    a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z,
-);
+    a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y
+    a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x
+    a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w
+    a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z
+)
 
 /// The turn of the matrix whose columns, of length 1, are `x`, `y` and `z`, as a quaternion (x, y, z, w).
 fn quat_of_axes(x: Vec3, y: Vec3, z: Vec3) -> Vec4 {
@@ -46,10 +46,18 @@ pub fn blend_dual(a: Mat4, wa: f32, b: Mat4, wb: f32, c: Mat4, wc: f32, d: Mat4,
     let (qc, sc) = turn_and_size(c)
     let (qd, sd) = turn_and_size(d)
     // Each joint's dual part: half of where it puts the origin, as a quaternion with no turn, times its turn.
-    let da = quat_times(vec4((a * vec4(0.0, 0.0, 0.0, 1.0)).x * 0.5, (a * vec4(0.0, 0.0, 0.0, 1.0)).y * 0.5, (a * vec4(0.0, 0.0, 0.0, 1.0)).z * 0.5, 0.0), qa)
-    let db = quat_times(vec4((b * vec4(0.0, 0.0, 0.0, 1.0)).x * 0.5, (b * vec4(0.0, 0.0, 0.0, 1.0)).y * 0.5, (b * vec4(0.0, 0.0, 0.0, 1.0)).z * 0.5, 0.0), qb)
-    let dc = quat_times(vec4((c * vec4(0.0, 0.0, 0.0, 1.0)).x * 0.5, (c * vec4(0.0, 0.0, 0.0, 1.0)).y * 0.5, (c * vec4(0.0, 0.0, 0.0, 1.0)).z * 0.5, 0.0), qc)
-    let dd = quat_times(vec4((d * vec4(0.0, 0.0, 0.0, 1.0)).x * 0.5, (d * vec4(0.0, 0.0, 0.0, 1.0)).y * 0.5, (d * vec4(0.0, 0.0, 0.0, 1.0)).z * 0.5, 0.0), qd)
+    let da = quat_times(vec4((a * vec4(0.0, 0.0, 0.0, 1.0)).x * 0.5, (a * vec4(0.0, 0.0, 0.0, 1.0)).y * 0.5, (
+        a * vec4(0.0, 0.0, 0.0, 1.0)
+    ).z * 0.5, 0.0), qa)
+    let db = quat_times(vec4((b * vec4(0.0, 0.0, 0.0, 1.0)).x * 0.5, (b * vec4(0.0, 0.0, 0.0, 1.0)).y * 0.5, (
+        b * vec4(0.0, 0.0, 0.0, 1.0)
+    ).z * 0.5, 0.0), qb)
+    let dc = quat_times(vec4((c * vec4(0.0, 0.0, 0.0, 1.0)).x * 0.5, (c * vec4(0.0, 0.0, 0.0, 1.0)).y * 0.5, (
+        c * vec4(0.0, 0.0, 0.0, 1.0)
+    ).z * 0.5, 0.0), qc)
+    let dd = quat_times(vec4((d * vec4(0.0, 0.0, 0.0, 1.0)).x * 0.5, (d * vec4(0.0, 0.0, 0.0, 1.0)).y * 0.5, (
+        d * vec4(0.0, 0.0, 0.0, 1.0)
+    ).z * 0.5, 0.0), qd)
     // A quaternion and its negative are the same turn: each is taken the way round that is nearer the first's, which is what the blend goes toward.
     let nb = if qb.dot(qa) < 0.0 { -1.0 } else { 1.0 }
     let nc = if qc.dot(qa) < 0.0 { -1.0 } else { 1.0 }
@@ -62,14 +70,20 @@ pub fn blend_dual(a: Mat4, wa: f32, b: Mat4, wb: f32, c: Mat4, wc: f32, d: Mat4,
     let size = sa * wa + sb * wb + sc * wc + sd * wd
     // Where it puts the origin: twice the dual part times the conjugate of the turn.
     let t = quat_times(e, vec4(-r.x, -r.y, -r.z, r.w)) * 2.0
-    let x = vec4(1.0 - 2.0 * (r.y * r.y + r.z * r.z), 2.0 * (r.x * r.y + r.z * r.w), 2.0 * (r.x * r.z - r.y * r.w), 0.0) * size
-    let y = vec4(2.0 * (r.x * r.y - r.z * r.w), 1.0 - 2.0 * (r.x * r.x + r.z * r.z), 2.0 * (r.y * r.z + r.x * r.w), 0.0) * size
-    let z = vec4(2.0 * (r.x * r.z + r.y * r.w), 2.0 * (r.y * r.z - r.x * r.w), 1.0 - 2.0 * (r.x * r.x + r.y * r.y), 0.0) * size
+    let x = vec4(1.0 - 2.0 * (r.y * r.y + r.z * r.z), 2.0 * (r.x * r.y + r.z * r.w), 2.0 * (r.x * r.z - r.y * r.w), 0.0)
+        * size
+    let y = vec4(2.0 * (r.x * r.y - r.z * r.w), 1.0 - 2.0 * (r.x * r.x + r.z * r.z), 2.0 * (r.y * r.z + r.x * r.w), 0.0)
+        * size
+    let z = vec4(2.0 * (r.x * r.z + r.y * r.w), 2.0 * (r.y * r.z - r.x * r.w), 1.0 - 2.0 * (r.x * r.x + r.y * r.y), 0.0)
+        * size
     mat4(x, y, z, vec4(t.x, t.y, t.z, 1.0))
 }
 
 /// The matrices `a` to `d`, each by its weight, added: the plain way to blend what moves a vertex, which a joint turning by a half turn about its own axis folds the skin in on.
-pub fn blend_linear(a: Mat4, wa: f32, b: Mat4, wb: f32, c: Mat4, wc: f32, d: Mat4, wd: f32) -> Mat4 = a * wa + b * wb + c * wc + d * wd;
+pub fn blend_linear(a: Mat4, wa: f32, b: Mat4, wb: f32, c: Mat4, wc: f32, d: Mat4, wd: f32) -> Mat4 = a * wa
+    + b * wb
+    + c * wc
+    + d * wd
 
 /// The matrix the vertex held by `joints` (in the skeleton's order) by `weights` is moved by, from `palette` (`Pose::palette`): its joints' matrices blended as dual quaternions if `dual`, which keeps a twisted limb round, and
 /// added if not. The weights are taken as shares of their sum.
@@ -80,6 +94,8 @@ pub fn skin_matrix(palette: &List<Mat4>, joints: [u32; 4], weights: Vec4, dual: 
     let b = *(palette.get(joints[1] as usize) else return one)
     let c = *(palette.get(joints[2] as usize) else return one)
     let d = *(palette.get(joints[3] as usize) else return one)
-    if dual { return blend_dual(a, weights.x / total, b, weights.y / total, c, weights.z / total, d, weights.w / total) }
+    if dual {
+        return blend_dual(a, weights.x / total, b, weights.y / total, c, weights.z / total, d, weights.w / total)
+    }
     blend_linear(a, weights.x / total, b, weights.y / total, c, weights.z / total, d, weights.w / total)
 }

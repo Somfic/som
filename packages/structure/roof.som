@@ -4,9 +4,9 @@
 /// its middle, the rows of its pictures along the eaves, and if it has few sides (eight or fewer: a pyramid, not a cone) a ridge of the tag `ridge_tag` up each hip. What is on the peak is
 /// another detail's (`Finial`, `Flag`).
 pub struct Roof {
-    pub tag: string = string::from("slate"),
-    pub ridge_tag: string = string::from("cap"),
-    pub when: fn(&Crest) -> bool,
+    pub tag: string = string::from("slate")
+    pub ridge_tag: string = string::from("cap")
+    pub when: fn(&Crest) -> bool
 }
 
 impl Detail for Roof {
@@ -57,8 +57,8 @@ impl Detail for Roof {
 
 /// A flat roof over each closed crest that `when` says yes to and that has no peak (a tower's top inside its parapet): one face of the tag `tag` filling its ring, looking up, to be walked on.
 pub struct FlatRoof {
-    pub tag: string = string::from("roof"),
-    pub when: fn(&Crest) -> bool,
+    pub tag: string = string::from("roof")
+    pub when: fn(&Crest) -> bool
 }
 
 impl Detail for FlatRoof {

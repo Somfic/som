@@ -1,4 +1,1 @@
-Package {
-    name: "voxels"
-    uses: [local("../../packages/sdl"), local("../../packages/wgpu")]
-}
+Package { name: "voxels", uses: [local("../../packages/sdl"), local("../../packages/wgpu")] }

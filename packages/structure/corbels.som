@@ -5,15 +5,15 @@
 /// of that width, `project` deep and in the underside of what they carry, of the tag `slot_tag`: the openings a machicolation drops things through. The top of each is at the
 /// top of the face they are on (the place of the pattern is its middle). Made as a brush, each its own by where it is.
 pub struct Corbels {
-    pub tag: string,
-    pub slot_tag: string,
-    pub when: fn(&Spot) -> bool,
-    pub pattern: Pattern,
-    pub width: f32,
-    pub height: f32,
-    pub project: f32,
-    pub bevel: f32,
-    pub slot: f32,
+    pub tag: string
+    pub slot_tag: string
+    pub when: fn(&Spot) -> bool
+    pub pattern: Pattern
+    pub width: f32
+    pub height: f32
+    pub project: f32
+    pub bevel: f32
+    pub slot: f32
 }
 
 impl Detail for Corbels {
@@ -31,7 +31,14 @@ impl Detail for Corbels {
             let (hw, hh) = (.width * 0.5, .height * 0.5)
             let at = (x: f32, up_y: f32, z: f32) => face.at(s + x, up_y, face.x) + out * z
             // Out at the top, its back set a little into the face.
-            let mut brush = Brush::cuboid(face.at(s, 0.0, face.x), along, out, vec2(-hw, hw), vec2(y - hh, y + hh), vec2(-FRAME_SET, .project))
+            let mut brush = Brush::cuboid(
+                face.at(s, 0.0, face.x)
+                along
+                out
+                vec2(-hw, hw)
+                vec2(y - hh, y + hh)
+                vec2(-FRAME_SET, .project)
+            )
             // Sloped under: the lower front edge taken off, along the front face (up) and along the bottom (back to the face).
             brush.bevel(at(-hw, y - hh, .project), at(hw, y - hh, .project), up, -out, .bevel)
             scene.built.brush(&.tag, at(0.0, y, 0.0), &brush)
@@ -40,10 +47,28 @@ impl Detail for Corbels {
                 let half = ((s - last_s) * 0.5 - hw - 0.08).min(.slot * 0.5)
                 if half > 0.02 {
                     let below = face.y1 - 0.004
-                    let (a, b) = (face.at(middle - half, below, face.x) + out * 0.1, face.at(middle + half, below, face.x) + out * 0.1)
-                    let (c, d) = (face.at(middle + half, below, face.x) + out * (.project - 0.08), face.at(middle - half, below, face.x) + out * (.project - 0.08))
+                    let (a, b) = (
+                        face.at(middle - half, below, face.x) + out * 0.1
+                        face.at(middle + half, below, face.x) + out * 0.1
+                    )
+                    let (c, d) = (
+                        face.at(middle + half, below, face.x) + out * (.project - 0.08)
+                        face.at(middle - half, below, face.x) + out * (.project - 0.08)
+                    )
                     let dark = vec4(0.04, 0.04, 0.04, 1.0)
-                    scene.built.quad_coloured(&.slot_tag, a, b, c, d, picture(a, -up), picture(b, -up), picture(c, -up), picture(d, -up), -up, [dark, dark, dark, dark])
+                    scene.built.quad_coloured(
+                        &.slot_tag
+                        a
+                        b
+                        c
+                        d
+                        picture(a, -up)
+                        picture(b, -up)
+                        picture(c, -up)
+                        picture(d, -up)
+                        -up
+                        [dark, dark, dark, dark]
+                    )
                 }
             }
             last_row = spot.row

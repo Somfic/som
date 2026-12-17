@@ -4,14 +4,14 @@
 /// crossbars every `rails`, the shape of the opening (to its arch, if it has one). Raised so that its lower end is `raised` metres over the gap's floor (0 for lowered to it), each bar with a point
 /// `spike` long. Cut square, as what is forged is.
 pub struct Portcullis {
-    pub tag: string,
-    pub when: fn(&Gap) -> bool,
-    pub inset: f32,
-    pub bar: f32,
-    pub spacing: f32,
-    pub rails: f32,
-    pub raised: f32,
-    pub spike: f32,
+    pub tag: string
+    pub when: fn(&Gap) -> bool
+    pub inset: f32
+    pub bar: f32
+    pub spacing: f32
+    pub rails: f32
+    pub raised: f32
+    pub spike: f32
 }
 
 impl Detail for Portcullis {
@@ -31,7 +31,14 @@ impl Detail for Portcullis {
             let top = gap.top_at(x) - 0.06
             if top - bottom < 0.3 { continue }
             let at = (dx: f32, y: f32, z: f32) => lift(centre + across * (x + dx) + n * z, y)
-            let mut brush = Brush::cuboid(lift(centre + across * x, 0.0), across3, n3, vec2(-.bar * 0.5, .bar * 0.5), vec2(bottom, top), vec2(-.bar * 0.5, .bar * 0.5))
+            let mut brush = Brush::cuboid(
+                lift(centre + across * x, 0.0)
+                across3
+                n3
+                vec2(-.bar * 0.5, .bar * 0.5)
+                vec2(bottom, top)
+                vec2(-.bar * 0.5, .bar * 0.5)
+            )
             // The point: the lower front and back edges taken off by planes that go from `spike` up the face to the middle of the bar's depth.
             let (fa, fb) = (at(-.bar * 0.5, bottom, .bar * 0.5), at(.bar * 0.5, bottom, .bar * 0.5))
             brush.clip(Plane::through_three(fa + up * .spike, fa - n3 * (.bar * 0.5), fb + up * .spike, fa))

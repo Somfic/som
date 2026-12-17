@@ -8,68 +8,177 @@
 //! The angles are the report's, clinical ones: flexion, abduction, plantar extension. `fit` turns them into each joint's rest in a skeleton, for the joints a human skeleton calls by name (`Joints`), if its bind pose is a person
 //! standing with the joints' own frames along the body's (`ragdoll::BodyAxes`), which is how a ragdoll's skeleton is made.
 
-
 /// A posture, in degrees, as Table 1 of the report has it: what each joint is bent by from the person standing straight with the arms down.
 @Copy
 pub struct Posture {
     /// The thigh swung forward, and away from the middle.
-    pub hip_flexion: f32,
-    pub hip_abduction: f32,
+    pub hip_flexion: f32
+    pub hip_abduction: f32
     /// The shin folded back.
-    pub knee_flexion: f32,
+    pub knee_flexion: f32
     /// The foot pointed away, toes down.
-    pub ankle_plantar: f32,
+    pub ankle_plantar: f32
     /// The trunk bent forward at the waist, and the head at the neck.
-    pub waist_flexion: f32,
-    pub neck_flexion: f32,
+    pub waist_flexion: f32
+    pub neck_flexion: f32
     /// The arm raised forward, and out to the side, and turned inward about itself (medial rotation).
-    pub shoulder_flexion: f32,
-    pub shoulder_abduction: f32,
-    pub shoulder_rotation: f32,
+    pub shoulder_flexion: f32
+    pub shoulder_abduction: f32
+    pub shoulder_rotation: f32
     /// The forearm folded forward.
-    pub elbow_flexion: f32,
+    pub elbow_flexion: f32
 }
 
 impl Posture {
     /// The posture the MSIS publishes: Skylab's, from 12 people.
     pub fn msis() -> Posture = Posture {
-        hip_flexion: 50.0, hip_abduction: 18.5, knee_flexion: 50.0, ankle_plantar: 21.0, waist_flexion: 0.0, neck_flexion: 24.0,
-        shoulder_flexion: 36.0, shoulder_abduction: 50.0, shoulder_rotation: 86.6, elbow_flexion: 90.0,
-    };
+        hip_flexion: 50.0
+        hip_abduction: 18.5
+        knee_flexion: 50.0
+        ankle_plantar: 21.0
+        waist_flexion: 0.0
+        neck_flexion: 24.0
+        shoulder_flexion: 36.0
+        shoulder_abduction: 50.0
+        shoulder_rotation: 86.6
+        elbow_flexion: 90.0
+    }
 
     /// A person standing with the arms hanging by the sides, a little out from the body, the elbows a little bent: what `standing_pose` puts the arms in. The legs, trunk and head it leaves as the model was built.
     pub fn standing() -> Posture = Posture {
-        hip_flexion: 0.0, hip_abduction: 0.0, knee_flexion: 0.0, ankle_plantar: 0.0, waist_flexion: 0.0, neck_flexion: 0.0,
-        shoulder_flexion: 0.0, shoulder_abduction: 8.0, shoulder_rotation: 0.0, elbow_flexion: 10.0,
-    };
+        hip_flexion: 0.0
+        hip_abduction: 0.0
+        knee_flexion: 0.0
+        ankle_plantar: 0.0
+        waist_flexion: 0.0
+        neck_flexion: 0.0
+        shoulder_flexion: 0.0
+        shoulder_abduction: 8.0
+        shoulder_rotation: 0.0
+        elbow_flexion: 10.0
+    }
 
     /// A person falling forward braces: the arms out in front and down to meet the ground, the elbows a little bent to give, the chin tucked, the hips and knees a little bent. Not from a report: the usual teaching of how to fall.
     pub fn brace_forward() -> Posture = Posture {
-        hip_flexion: 25.0, hip_abduction: 12.0, knee_flexion: 35.0, ankle_plantar: 10.0, waist_flexion: 10.0, neck_flexion: 35.0,
-        shoulder_flexion: 85.0, shoulder_abduction: 18.0, shoulder_rotation: 0.0, elbow_flexion: 25.0,
-    };
+        hip_flexion: 25.0
+        hip_abduction: 12.0
+        knee_flexion: 35.0
+        ankle_plantar: 10.0
+        waist_flexion: 10.0
+        neck_flexion: 35.0
+        shoulder_flexion: 85.0
+        shoulder_abduction: 18.0
+        shoulder_rotation: 0.0
+        elbow_flexion: 25.0
+    }
 
     /// A person falling backward tucks the chin so the head doesn't hit, and puts the arms out low to the sides to slap the ground, the hips and knees bent: the usual teaching of how to fall.
     pub fn brace_back() -> Posture = Posture {
-        hip_flexion: 40.0, hip_abduction: 15.0, knee_flexion: 55.0, ankle_plantar: 10.0, waist_flexion: 20.0, neck_flexion: 45.0,
-        shoulder_flexion: 10.0, shoulder_abduction: 40.0, shoulder_rotation: 0.0, elbow_flexion: 8.0,
-    };
+        hip_flexion: 40.0
+        hip_abduction: 15.0
+        knee_flexion: 55.0
+        ankle_plantar: 10.0
+        waist_flexion: 20.0
+        neck_flexion: 45.0
+        shoulder_flexion: 10.0
+        shoulder_abduction: 40.0
+        shoulder_rotation: 0.0
+        elbow_flexion: 8.0
+    }
 
     /// The six STS-57 crew members', each joint the mean of the two sides where the report has both.
     pub fn crew() -> List<Posture> {
         let mut all: List<Posture> = List::with_capacity(6)
         // Crew 1.
-        all.push(Posture { hip_flexion: 33.0, hip_abduction: 6.0, knee_flexion: 50.0, ankle_plantar: 6.5, waist_flexion: 13.0, neck_flexion: 16.0, shoulder_flexion: 47.5, shoulder_abduction: 32.5, shoulder_rotation: 59.5, elbow_flexion: 78.0 })
+        all.push(
+            Posture {
+                hip_flexion: 33.0
+                hip_abduction: 6.0
+                knee_flexion: 50.0
+                ankle_plantar: 6.5
+                waist_flexion: 13.0
+                neck_flexion: 16.0
+                shoulder_flexion: 47.5
+                shoulder_abduction: 32.5
+                shoulder_rotation: 59.5
+                elbow_flexion: 78.0
+            }
+        )
         // Crew 2.
-        all.push(Posture { hip_flexion: 31.0, hip_abduction: 18.0, knee_flexion: 85.0, ankle_plantar: 14.75, waist_flexion: 0.0, neck_flexion: 18.0, shoulder_flexion: 65.5, shoulder_abduction: 26.25, shoulder_rotation: 43.25, elbow_flexion: 49.0 })
+        all.push(
+            Posture {
+                hip_flexion: 31.0
+                hip_abduction: 18.0
+                knee_flexion: 85.0
+                ankle_plantar: 14.75
+                waist_flexion: 0.0
+                neck_flexion: 18.0
+                shoulder_flexion: 65.5
+                shoulder_abduction: 26.25
+                shoulder_rotation: 43.25
+                elbow_flexion: 49.0
+            }
+        )
         // Crew 3.
-        all.push(Posture { hip_flexion: 33.0, hip_abduction: 15.25, knee_flexion: 50.0, ankle_plantar: 29.5, waist_flexion: 1.0, neck_flexion: 16.0, shoulder_flexion: 29.0, shoulder_abduction: 28.0, shoulder_rotation: 74.0, elbow_flexion: 59.0 })
+        all.push(
+            Posture {
+                hip_flexion: 33.0
+                hip_abduction: 15.25
+                knee_flexion: 50.0
+                ankle_plantar: 29.5
+                waist_flexion: 1.0
+                neck_flexion: 16.0
+                shoulder_flexion: 29.0
+                shoulder_abduction: 28.0
+                shoulder_rotation: 74.0
+                elbow_flexion: 59.0
+            }
+        )
         // Crew 4.
-        all.push(Posture { hip_flexion: 33.0, hip_abduction: 15.75, knee_flexion: 50.0, ankle_plantar: 25.5, waist_flexion: 0.0, neck_flexion: 5.0, shoulder_flexion: 34.0, shoulder_abduction: 40.5, shoulder_rotation: 74.25, elbow_flexion: 92.5 })
+        all.push(
+            Posture {
+                hip_flexion: 33.0
+                hip_abduction: 15.75
+                knee_flexion: 50.0
+                ankle_plantar: 25.5
+                waist_flexion: 0.0
+                neck_flexion: 5.0
+                shoulder_flexion: 34.0
+                shoulder_abduction: 40.5
+                shoulder_rotation: 74.25
+                elbow_flexion: 92.5
+            }
+        )
         // Crew 5.
-        all.push(Posture { hip_flexion: 29.0, hip_abduction: 4.0, knee_flexion: 44.0, ankle_plantar: 15.0, waist_flexion: 0.0, neck_flexion: 7.0, shoulder_flexion: 58.5, shoulder_abduction: 34.5, shoulder_rotation: 26.0, elbow_flexion: 79.0 })
+        all.push(
+            Posture {
+                hip_flexion: 29.0
+                hip_abduction: 4.0
+                knee_flexion: 44.0
+                ankle_plantar: 15.0
+                waist_flexion: 0.0
+                neck_flexion: 7.0
+                shoulder_flexion: 58.5
+                shoulder_abduction: 34.5
+                shoulder_rotation: 26.0
+                elbow_flexion: 79.0
+            }
+        )
         // Crew 6.
-        all.push(Posture { hip_flexion: 12.0, hip_abduction: 6.5, knee_flexion: 11.5, ankle_plantar: 38.0, waist_flexion: 2.0, neck_flexion: 16.0, shoulder_flexion: 36.0, shoulder_abduction: 29.5, shoulder_rotation: 49.0, elbow_flexion: 57.5 })
+        all.push(
+            Posture {
+                hip_flexion: 12.0
+                hip_abduction: 6.5
+                knee_flexion: 11.5
+                ankle_plantar: 38.0
+                waist_flexion: 2.0
+                neck_flexion: 16.0
+                shoulder_flexion: 36.0
+                shoulder_abduction: 29.5
+                shoulder_rotation: 49.0
+                elbow_flexion: 57.5
+            }
+        )
         all
     }
 
@@ -111,16 +220,28 @@ impl Posture {
     }
 
     /// The knee: the shin folded back.
-    pub fn knee(&self, axes: &ragdoll::BodyAxes) -> Quat = Quat::from_axis_angle(axes.left, self.knee_flexion.to_radians());
+    pub fn knee(&self, axes: &ragdoll::BodyAxes) -> Quat = Quat::from_axis_angle(
+        axes.left
+        self.knee_flexion.to_radians()
+    )
 
     /// The ankle: the foot's toes down.
-    pub fn ankle(&self, axes: &ragdoll::BodyAxes) -> Quat = Quat::from_axis_angle(axes.left, self.ankle_plantar.to_radians());
+    pub fn ankle(&self, axes: &ragdoll::BodyAxes) -> Quat = Quat::from_axis_angle(
+        axes.left
+        self.ankle_plantar.to_radians()
+    )
 
     /// The waist: the trunk bent forward.
-    pub fn waist(&self, axes: &ragdoll::BodyAxes) -> Quat = Quat::from_axis_angle(axes.left, self.waist_flexion.to_radians());
+    pub fn waist(&self, axes: &ragdoll::BodyAxes) -> Quat = Quat::from_axis_angle(
+        axes.left
+        self.waist_flexion.to_radians()
+    )
 
     /// The neck: the head bent forward.
-    pub fn neck(&self, axes: &ragdoll::BodyAxes) -> Quat = Quat::from_axis_angle(axes.left, self.neck_flexion.to_radians());
+    pub fn neck(&self, axes: &ragdoll::BodyAxes) -> Quat = Quat::from_axis_angle(
+        axes.left
+        self.neck_flexion.to_radians()
+    )
 
     /// The shoulder: the arm turned in about itself, then out to the side, then raised forward. (The report doesn't say in what order its angles were measured: this is the order that
     /// puts an arm that is turned in, out and forward where a person's rests.)
@@ -133,7 +254,10 @@ impl Posture {
     }
 
     /// The elbow: the forearm folded forward.
-    pub fn elbow(&self, axes: &ragdoll::BodyAxes) -> Quat = Quat::from_axis_angle(axes.left, -self.elbow_flexion.to_radians());
+    pub fn elbow(&self, axes: &ragdoll::BodyAxes) -> Quat = Quat::from_axis_angle(
+        axes.left
+        -self.elbow_flexion.to_radians()
+    )
 }
 
 /// A limb hanging down, turned out from the middle of the body by `angle` degrees: about the way it faces, the left one one way and the right the other.
@@ -148,17 +272,41 @@ fn away(axes: &ragdoll::BodyAxes, side: ragdoll::Side, angle: f32) -> Quat {
 impl Posture {
     /// Gives each of `joints` the posture as its rest, pulled to by `tension`: `limits[i].neutral` is the joint's bind rotation turned by the posture's angle for it, and its dead band is `tolerance`'s angle for it, in a `Limits` for each joint of
     /// `skeleton` (made `free` where there is none yet). The joint frames are taken to be along the body's in the bind pose (`ragdoll::BodyAxes`): a rig whose frames aren't needs its own offsets.
-    pub fn fit(&self, skeleton: &anim::Skeleton, joints: &Joints, axes: &ragdoll::BodyAxes, tolerance: &Posture, tension: f32, limits: &mut List<anim::Limits>) {
+    pub fn fit(
+        &self
+        skeleton: &anim::Skeleton
+        joints: &Joints
+        axes: &ragdoll::BodyAxes
+        tolerance: &Posture
+        tension: f32
+        limits: &mut List<anim::Limits>
+    ) {
         while limits.len < skeleton.count { limits.push(anim::Limits::free()) }
-        self.set(skeleton, &joints.left_hip, self.hip(axes, ragdoll::Side::Left), tolerance.hip_flexion.max(tolerance.hip_abduction).to_radians(), tension, limits)
-        self.set(skeleton, &joints.right_hip, self.hip(axes, ragdoll::Side::Right), tolerance.hip_flexion.max(tolerance.hip_abduction).to_radians(), tension, limits)
+        self.set(
+            skeleton
+            &joints.left_hip
+            self.hip(axes, ragdoll::Side::Left)
+            tolerance.hip_flexion.max(tolerance.hip_abduction).to_radians()
+            tension
+            limits
+        )
+        self.set(
+            skeleton
+            &joints.right_hip
+            self.hip(axes, ragdoll::Side::Right)
+            tolerance.hip_flexion.max(tolerance.hip_abduction).to_radians()
+            tension
+            limits
+        )
         self.set(skeleton, &joints.left_knee, self.knee(axes), tolerance.knee_flexion.to_radians(), tension, limits)
         self.set(skeleton, &joints.right_knee, self.knee(axes), tolerance.knee_flexion.to_radians(), tension, limits)
         self.set(skeleton, &joints.left_ankle, self.ankle(axes), tolerance.ankle_plantar.to_radians(), tension, limits)
         self.set(skeleton, &joints.right_ankle, self.ankle(axes), tolerance.ankle_plantar.to_radians(), tension, limits)
         self.set(skeleton, &joints.waist, self.waist(axes), tolerance.waist_flexion.to_radians(), tension, limits)
         self.set(skeleton, &joints.neck, self.neck(axes), tolerance.neck_flexion.to_radians(), tension, limits)
-        let arm = tolerance.shoulder_flexion.max(tolerance.shoulder_abduction).max(tolerance.shoulder_rotation).to_radians()
+        let arm = tolerance.shoulder_flexion.max(tolerance.shoulder_abduction).max(
+            tolerance.shoulder_rotation
+        ).to_radians()
         self.set(skeleton, &joints.left_shoulder, self.shoulder(axes, ragdoll::Side::Left), arm, tension, limits)
         self.set(skeleton, &joints.right_shoulder, self.shoulder(axes, ragdoll::Side::Right), arm, tension, limits)
         self.set(skeleton, &joints.left_elbow, self.elbow(axes), tolerance.elbow_flexion.to_radians(), tension, limits)
@@ -166,7 +314,15 @@ impl Posture {
     }
 
     /// The joint called `name`, if the skeleton has one, at rest `turn` from how it was built, not pulled within `band` of it.
-    fn set(&self, skeleton: &anim::Skeleton, name: &string, turn: Quat, band: f32, tension: f32, limits: &mut List<anim::Limits>) {
+    fn set(
+        &self
+        skeleton: &anim::Skeleton
+        name: &string
+        turn: Quat
+        band: f32
+        tension: f32
+        limits: &mut List<anim::Limits>
+    ) {
         let at = skeleton.index_of(name) else return
         let bind = skeleton.bind.get(at) else return
         let limit = limits.get_mut(at) else return
@@ -178,7 +334,12 @@ impl Posture {
 
 /// Where the bone of joint `i` points in the bind pose: from the joint to its first child, or for one with none, on from the way it hangs from its parent. Not of length 1 (it is the bone), and `i` may be a joint with
 /// no bone at all, which gives nothing.
-fn bone_of(skeleton: &anim::Skeleton, bind: &List<Transform>, i: usize) -> Vec3 = bone_toward(skeleton, bind, i, vec3(0.0, 0.0, 0.0));
+fn bone_of(skeleton: &anim::Skeleton, bind: &List<Transform>, i: usize) -> Vec3 = bone_toward(
+    skeleton
+    bind
+    i
+    vec3(0.0, 0.0, 0.0)
+)
 
 /// `bone_of`, but of the joint's children the one that goes the way `way` does, when it has several and `way` isn't nothing: the waist of a rig whose chest is skinned to collar bones has them as children before the neck, and a trunk
 /// that is led by the way a collar bone points is rolled on its side.
@@ -217,7 +378,16 @@ impl Posture {
     /// folded back from it by the knee's, the foot's toes down by the ankle's, the upper arm raised and out by the shoulder's, the forearm folded forward from it by the elbow's, the trunk and neck bent forward), and each joint's rest is the turn
     /// that takes the way its bone points in the bind pose (`bind`: `Pose::places`) to that, which leaves its twist as the bind pose had it. The joints it doesn't speak of keep their bind rotation, carried round with their parents. Every joint of `skeleton`
     /// gets a rest in `limits` (a `Limits` for each, made if there isn't one); the dead band and tension are for the posture's joints.
-    pub fn fit_by_directions(&self, skeleton: &anim::Skeleton, bind: &List<Transform>, joints: &Joints, axes: &ragdoll::BodyAxes, tolerance: &Posture, tension: f32, limits: &mut List<anim::Limits>) {
+    pub fn fit_by_directions(
+        &self
+        skeleton: &anim::Skeleton
+        bind: &List<Transform>
+        joints: &Joints
+        axes: &ragdoll::BodyAxes
+        tolerance: &Posture
+        tension: f32
+        limits: &mut List<anim::Limits>
+    ) {
         let count = skeleton.count
         while limits.len < count { limits.push(anim::Limits::free()) }
         // The way each bone the posture speaks of points, by joint, and how far from it the joint isn't pulled.
@@ -229,7 +399,9 @@ impl Posture {
         }
         let down = -axes.up
         let legs = tolerance.hip_flexion.max(tolerance.hip_abduction).to_radians()
-        let arm = tolerance.shoulder_flexion.max(tolerance.shoulder_abduction).max(tolerance.shoulder_rotation).to_radians()
+        let arm = tolerance.shoulder_flexion.max(tolerance.shoulder_abduction).max(
+            tolerance.shoulder_rotation
+        ).to_radians()
         for side in [ragdoll::Side::Left, ragdoll::Side::Right] {
             let left = side == ragdoll::Side::Left
             let thigh = self.hip(axes, side).rotate(down)
@@ -240,15 +412,52 @@ impl Posture {
             let upper = self.shoulder(axes, side).rotate(down)
             let fold = upper.cross(axes.forward).normalized
             let fore = Quat::from_axis_angle(fold, self.elbow_flexion.to_radians()).rotate(upper)
-            self.lead(skeleton, if left { &joints.left_hip } else { &joints.right_hip }, thigh, legs, &mut wants, &mut bands)
-            self.lead(skeleton, if left { &joints.left_knee } else { &joints.right_knee }, shin, tolerance.knee_flexion.to_radians(), &mut wants, &mut bands)
-            self.lead(skeleton, if left { &joints.left_ankle } else { &joints.right_ankle }, foot, tolerance.ankle_plantar.to_radians(), &mut wants, &mut bands)
-            self.lead(skeleton, if left { &joints.left_shoulder } else { &joints.right_shoulder }, upper, arm, &mut wants, &mut bands)
-            self.lead(skeleton, if left { &joints.left_elbow } else { &joints.right_elbow } , fore, tolerance.elbow_flexion.to_radians(), &mut wants, &mut bands)
+            self.lead(
+                skeleton
+                if left { &joints.left_hip } else { &joints.right_hip }
+                thigh
+                legs
+                &mut wants
+                &mut bands
+            )
+            self.lead(
+                skeleton
+                if left { &joints.left_knee } else { &joints.right_knee }
+                shin
+                tolerance.knee_flexion.to_radians()
+                &mut wants
+                &mut bands
+            )
+            self.lead(
+                skeleton
+                if left { &joints.left_ankle } else { &joints.right_ankle }
+                foot
+                tolerance.ankle_plantar.to_radians()
+                &mut wants
+                &mut bands
+            )
+            self.lead(
+                skeleton
+                if left { &joints.left_shoulder } else { &joints.right_shoulder }
+                upper
+                arm
+                &mut wants
+                &mut bands
+            )
+            self.lead(
+                skeleton
+                if left { &joints.left_elbow } else { &joints.right_elbow }
+                fore
+                tolerance.elbow_flexion.to_radians()
+                &mut wants
+                &mut bands
+            )
         }
         let trunk = Quat::from_axis_angle(axes.left, self.waist_flexion.to_radians()).rotate(axes.up)
         self.lead(skeleton, &joints.waist, trunk, tolerance.waist_flexion.to_radians(), &mut wants, &mut bands)
-        let head = Quat::from_axis_angle(axes.left, (self.waist_flexion + self.neck_flexion).to_radians()).rotate(axes.up)
+        let head = Quat::from_axis_angle(axes.left, (self.waist_flexion + self.neck_flexion).to_radians()).rotate(
+            axes.up
+        )
         self.lead(skeleton, &joints.neck, head, tolerance.neck_flexion.to_radians(), &mut wants, &mut bands)
         // Each joint's rotation in the model at rest, parents first.
         let mut turned: List<Quat> = List::with_capacity(count)
@@ -284,7 +493,15 @@ impl Posture {
     }
 
     /// Notes that joint `name` is led by the posture: its bone points `way`, and the joint isn't pulled within `band` of it.
-    fn lead(&self, skeleton: &anim::Skeleton, name: &string, way: Vec3, band: f32, wants: &mut List<Vec3>, bands: &mut List<f32>) {
+    fn lead(
+        &self
+        skeleton: &anim::Skeleton
+        name: &string
+        way: Vec3
+        band: f32
+        wants: &mut List<Vec3>
+        bands: &mut List<f32>
+    ) {
         let at = skeleton.index_of(name) else return
         let w = wants.get_mut(at) else return
         *w = way

@@ -1,24 +1,24 @@
 /// A key and its value. The key is only read: changed in place, the map couldn't find it.
 pub struct Pair<K, V> {
-    key: K,
+    key: K
     pub value: V
 }
 
 impl<K, V> Pair<K, V> {
-    pub prop key = &.key;
+    pub prop key = &.key
 }
 
 /// A slot's low 32 bits: its entry's index + 1, or 0 for an empty slot.
-@const INDEX: u64 = 0xffff_ffff;
+@const INDEX: u64 = 0xffff_ffff
 /// A slot's high 32 bits: the top of its key's hash, so most keys that aren't it are told
 /// apart without looking at the entry.
-@const TAG: u64 = 0xffff_ffff_0000_0000;
+@const TAG: u64 = 0xffff_ffff_0000_0000
 
 /// Keys to values, in the order they were first given. The entries are in a list; an open
 /// table of slots, a power of two of them, finds one by its key's hash.
 pub struct Map<K, V> {
-    slots: Alloc<u64>,
-    entries: List<Pair<K, V>>,
+    slots: Alloc<u64>
+    entries: List<Pair<K, V>>
 }
 
 impl<K: Eq + Hash, V> Map<K, V> {
@@ -29,33 +29,33 @@ impl<K: Eq + Hash, V> Map<K, V> {
     /// Room for `size` entries before it grows.
     pub fn with_capacity(size: usize) -> Self {
         // At least 16 slots, at most three quarters full.
-        let mut slots: usize = 16;
+        let mut slots: usize = 16
         while slots - slots / 4 < size {
-            slots = slots * 2;
+            slots = slots * 2
         }
         Self { slots: Alloc::filled(slots, 0), entries: List::with_capacity(size) }
     }
 
     pub fn get_pair(&self, key: &K) -> &Pair<K, V>? {
-        let slot = .find_slot(key, hash_of(key));
-        let held = *.slots.at(slot) & INDEX;
+        let slot = .find_slot(key, hash_of(key))
+        let held = *.slots.at(slot) & INDEX
         if held == 0 {
-            return none;
+            return none
         }
         .entries.get((held - 1) as usize)
     }
 
     pub fn get_pair_mut(&mut self, key: &K) -> &mut Pair<K, V>? {
-        let slot = .find_slot(key, hash_of(key));
-        let held = *.slots.at(slot) & INDEX;
+        let slot = .find_slot(key, hash_of(key))
+        let held = *.slots.at(slot) & INDEX
         if held == 0 {
-            return none;
+            return none
         }
         .entries.get_mut((held - 1) as usize)
     }
 
     pub fn get(&self, key: &K) -> &V? {
-        let pair = .get_pair(key);
+        let pair = .get_pair(key)
         if pair {
             &pair.value
         } else {
@@ -64,7 +64,7 @@ impl<K: Eq + Hash, V> Map<K, V> {
     }
 
     pub fn get_mut(&mut self, key: &K) -> &mut V? {
-        let pair = .get_pair_mut(key);
+        let pair = .get_pair_mut(key)
         if pair {
             &mut pair.value
         } else {
@@ -74,31 +74,31 @@ impl<K: Eq + Hash, V> Map<K, V> {
 
     /// `size` slots, a power of two, each entry put back in one.
     fn grow(&mut self, size: usize) {
-        .slots = Alloc::filled(size, 0);
+        .slots = Alloc::filled(size, 0)
         for i in 0..self.entries.len {
             let hash = {
-                let entry = .entries.get(i) else @unreachable;
+                let entry = .entries.get(i) else @unreachable
                 hash_of(&entry.key)
-            };
-            let slot = .empty_slot(hash);
-            .slots.put_at(slot, (hash & TAG) | (i + 1) as u64);
+            }
+            let slot = .empty_slot(hash)
+            .slots.put_at(slot, (hash & TAG) | (i + 1) as u64)
         }
     }
 
     pub fn insert(&mut self, key: K, value: V) {
         if .entries.len >= .slots.capacity - .slots.capacity / 4 {
-            .grow(.slots.capacity * 2);
+            .grow(.slots.capacity * 2)
         }
-        let hash = hash_of(&key);
-        let slot = .find_slot(&key, hash);
-        let held = *.slots.at(slot) & INDEX;
+        let hash = hash_of(&key)
+        let slot = .find_slot(&key, hash)
+        let held = *.slots.at(slot) & INDEX
         if held != 0 {
             // Overwrite the existing entry.
-            let entry = .entries.get_mut((held - 1) as usize) else @unreachable;
-            entry.value = value;
+            let entry = .entries.get_mut((held - 1) as usize) else @unreachable
+            entry.value = value
         } else {
-            .entries.push(Pair { key, value });
-            .slots.put_at(slot, (hash & TAG) | .entries.len as u64);
+            .entries.push(Pair { key, value })
+            .slots.put_at(slot, (hash & TAG) | .entries.len as u64)
         }
     }
 
@@ -107,32 +107,32 @@ impl<K: Eq + Hash, V> Map<K, V> {
     @contract result < .slots.capacity, "a slot in it"
     fn find_slot(&self, key: &K, hash: u64) -> usize {
         // with_capacity makes at least 16 slots
-        if .slots.capacity == 0 @unreachable;
-        let mask = .slots.capacity - 1;
-        let mut slot = hash as usize & mask;
+        if .slots.capacity == 0 @unreachable
+        let mask = .slots.capacity - 1
+        let mut slot = hash as usize & mask
         loop {
-            let held = *.slots.at(slot);
+            let held = *.slots.at(slot)
             if held == 0 {
-                return slot;
+                return slot
             }
             if held & TAG == hash & TAG {
-                let entry = .entries.get((held & INDEX) as usize - 1) else @unreachable;
+                let entry = .entries.get((held & INDEX) as usize - 1) else @unreachable
                 if entry.key == *key {
-                    return slot;
+                    return slot
                 }
             }
-            slot = (slot + 1) & mask;
+            slot = (slot + 1) & mask
         }
     }
 
     /// The first empty slot from where `hash` says: where a key not in it goes.
     @contract result < .slots.capacity, "a slot in it"
     fn empty_slot(&self, hash: u64) -> usize {
-        if .slots.capacity == 0 @unreachable;
-        let mask = .slots.capacity - 1;
-        let mut slot = hash as usize & mask;
+        if .slots.capacity == 0 @unreachable
+        let mask = .slots.capacity - 1
+        let mut slot = hash as usize & mask
         while *.slots.at(slot) != 0 {
-            slot = (slot + 1) & mask;
+            slot = (slot + 1) & mask
         }
         slot
     }
@@ -140,25 +140,25 @@ impl<K: Eq + Hash, V> Map<K, V> {
 
 /// `key`'s hash, as the map places it.
 fn hash_of<K: Hash>(key: &K) -> u64 {
-    let mut hasher = Hasher::new();
-    Hash::hash(key, &mut hasher);
+    let mut hasher = Hasher::new()
+    Hash::hash(key, &mut hasher)
     hasher.finish
 }
 
 impl<K, V> Sized for Map<K, V> {
-    prop len = .entries.len;
+    prop len = .entries.len
 }
 
 /// `for pair in &map`: each key and value, in the order they were first given.
 impl<K, V> IterRef for Map<K, V> {
-    type Iter = IndexIter<List<Pair<K, V>>>;
+    type Iter = IndexIter<List<Pair<K, V>>>
 
-    fn iter(&self) -> IndexIter<List<Pair<K, V>>> = IndexIter::of(&.entries);
+    fn iter(&self) -> IndexIter<List<Pair<K, V>>> = IndexIter::of(&.entries)
 }
 
 /// `for pair in &mut map`: each value to change, `pair.value += 1`; the keys stay as they are.
 impl<K, V> IterMut for Map<K, V> {
-    type Iter = IndexIterMut<List<Pair<K, V>>>;
+    type Iter = IndexIterMut<List<Pair<K, V>>>
 
-    fn iter_mut(&mut self) -> IndexIterMut<List<Pair<K, V>>> = IndexIterMut::of(&mut .entries);
+    fn iter_mut(&mut self) -> IndexIterMut<List<Pair<K, V>>> = IndexIterMut::of(&mut .entries)
 }

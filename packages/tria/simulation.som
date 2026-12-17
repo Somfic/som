@@ -14,105 +14,105 @@
 
 /// A ragdoll in a simulation: the entity it is the pose of, its bodies in the physics, and the tension that pulls its joints.
 pub struct Doll {
-    pub entity: ecs::Entity,
-    pub id: physics::RagdollId,
-    pub tension: ragdoll::Tension,
+    pub entity: ecs::Entity
+    pub id: physics::RagdollId
+    pub tension: ragdoll::Tension
     /// How heavy each of its bodies is, in kilograms, by bone: what a pull on one is made by.
-    pub masses: List<f32>,
+    pub masses: List<f32>
     /// How much of its own joints' tension is used (times the simulation's), and how wide a share of the crew's spread each joint is left alone in: what its `Ragdoll` component says.
-    pub weight: f32,
-    pub tolerance: f32,
+    pub weight: f32
+    pub tolerance: f32
     /// Who it is, by how much it weighs and whether the body is a woman's or a man's: what its bodies' masses are made by, and made again by when it changes.
-    pub build: human::Build,
+    pub build: human::Build
     /// Where it was put, which it is put back at when it is made again, and the points of the model each of its bones holds, which its bodies are fitted to.
-    pub start: Transform,
-    pub points: List<List<Vec3>>,
+    pub start: Transform
+    pub points: List<List<Vec3>>
     /// The same points by the mesh of the model they are of (`model::Model::bone_points_by_mesh`), and whether each of those meshes is drawn: the points above are those of the ones that are, and are made again when one is shown or hidden.
-    pub parts: List<List<List<Vec3>>>,
-    pub shown: List<bool>,
+    pub parts: List<List<List<Vec3>>>
+    pub shown: List<bool>
     /// The skeleton and the points as the model has them, before any height was given (`resize`): what a height and a blend are always made from, so that the same ones are the same body whatever came before.
-    pub modelled: anim::Skeleton,
-    pub modelled_points: List<List<Vec3>>,
-    pub modelled_parts: List<List<List<Vec3>>>,
+    pub modelled: anim::Skeleton
+    pub modelled_points: List<List<Vec3>>
+    pub modelled_parts: List<List<List<Vec3>>>
     /// How tall it is made, in metres, and how much of the way to a person's proportions (0 to 1; `human::factors`).
-    pub height: f32,
-    pub blend: f32,
+    pub height: f32
+    pub blend: f32
     /// What the skeleton calls the joints that matter to a body (`human::Joints`), and the body it is (`human::morphology`), made again when the build is.
-    pub joints: human::Joints,
-    pub morphology: ragdoll::Morphology,
+    pub joints: human::Joints
+    pub morphology: ragdoll::Morphology
     /// The shape of each bone's body, for drawing it.
-    pub colliders: List<Collider>,
+    pub colliders: List<Collider>
     /// The sources of the pose its joints are pulled to, blended over its neutral posture (the fall reflex, "fall", and what is added: an animation, a posture), and what they are told of its body each step.
-    pub layers: ragdoll::Layers,
-    pub view: ragdoll::View,
+    pub layers: ragdoll::Layers
+    pub view: ragdoll::View
     /// Whether it is hung up by its neck where the neck was when it was put there, to try it out on its feet without it falling (`hang`), and whether the neck is held now.
-    pub hang: bool,
-    hung: bool,
+    pub hang: bool
+    hung: bool
     /// Where its hips are held in the world, if they are (`hold_hips`): a ragdoll in a scene that an animation places, free in what the animation leaves be. And whether they have been, to let go when they are not wanted.
-    goal: Transform?,
-    goal_held: bool,
+    goal: Transform?
+    goal_held: bool
     /// Where the bones an animation moves are held in the world (`hold_bones`), by joint, and which of them are: kinematic bodies that nothing pushes off the animation, with the rest of the body hanging from them. And whether any were last step, to let go.
-    bones: List<Transform>,
-    bones_on: List<bool>,
-    bones_held: bool,
+    bones: List<Transform>
+    bones_on: List<bool>
+    bones_held: bool
     /// How far each held bone has come to its place since it was last let go (0 to 1): a foot put down is brought to where the animation has it over `PIN_EASE`, not set there, which would whip the leg and everything the body has on it.
-    pin_ease: List<f32>,
+    pin_ease: List<f32>
     /// The bodies' places before the last step that was taken, in the world (`snapshot`): what a frame that falls between two steps is blended from.
-    earlier: List<Transform>,
+    earlier: List<Transform>
     /// Whether the figure is drawn by something else that takes what this ragdoll does as one of its poses (`Physical`), and not by the simulation, which shows it as it is otherwise (`pose_of`).
-    overlay: bool,
+    overlay: bool
     /// The places in the world its bones are softly pulled to (`reach`).
-    reaches: List<Reach>,
+    reaches: List<Reach>
     /// Whether its hips are held by a soft spring and not pinned (`soften_hips`), how fast the place they are held at goes, and how far from it, and turned from it, they are after the last step.
     /// What it carries, and where on it.
-    loads: List<Load>,
-    soft: bool,
-    goal_velocity: Vec3,
-    deviation: Vec3,
-    turned: Quat,
+    loads: List<Load>
+    soft: bool
+    goal_velocity: Vec3
+    deviation: Vec3
+    turned: Quat
 }
 
 /// A place in the world a bone of a ragdoll is pulled to, softly (`Simulation::reach`): a hand to a button, a head to where a walk has it, at `strength` of what the pull can be, from 0 to 1.
 /// A weight carried on a bone of a ragdoll, in kilograms (`Simulation::set_load`): it counts in where the body's centre of mass is, without being a body of its own.
 pub struct Load {
-    pub bone: usize,
-    pub kilos: f32,
+    pub bone: usize
+    pub kilos: f32
 }
 
 pub struct Reach {
-    pub bone: usize,
-    pub target: Vec3,
+    pub bone: usize
+    pub target: Vec3
     /// How fast the place moves, in metres a second: a goal that goes with a walking body brakes the bone against that and not against standing still.
-    pub velocity: Vec3,
-    pub strength: f32,
+    pub velocity: Vec3
+    pub strength: f32
 }
 
 /// A bone's body as a capsule: how round and how long its straight part is (`half` either side of its middle), and where the middle is from the bone's origin.
 pub struct Collider {
-    pub radius: f32,
-    pub half: f32,
-    pub offset: Transform,
+    pub radius: f32
+    pub half: f32
+    pub offset: Transform
     /// The points of its hull, in the bone's own space, if it has one (and then that is its shape, not the capsule), and which of them are joined to draw it.
-    pub hull: List<Vec3>,
-    pub edges: List<(usize, usize)>,
+    pub hull: List<Vec3>
+    pub edges: List<(usize, usize)>
 }
 
 /// A bone of a ragdoll held by the mouse: which, how far along the ray it was taken, and where it is carried to.
 pub struct Held {
-    pub doll: usize,
-    pub bone: usize,
-    pub body: physics::BodyId,
-    pub distance: f32,
-    pub target: Vec3,
+    pub doll: usize
+    pub bone: usize
+    pub body: physics::BodyId
+    pub distance: f32
+    pub target: Vec3
     /// Where it was taken from the body's own place, in the world: what the body is kept from the target by, so the bone isn't taken by its middle.
-    pub offset: Vec3,
+    pub offset: Vec3
 }
 
 /// What a doll's bodies make of a pose: the entity, and the pose of its skeleton, and where its root is.
 pub struct Shown {
-    pub entity: ecs::Entity,
-    pub pose: anim::Pose,
-    pub centre: Vec3,
+    pub entity: ecs::Entity
+    pub pose: anim::Pose
+    pub centre: Vec3
 }
 
 /// The ragdoll `desc` made in `pose`, if there is a transform for each bone.
@@ -145,49 +145,66 @@ pub fn reach_colour(reach: f32) -> Vec4 {
 
 /// What a ragdoll is, now, for its component to show.
 pub struct Report {
-    pub bones: usize,
-    pub mass: f32,
-    pub held: string,
-    pub root: Vec3,
+    pub bones: usize
+    pub mass: f32
+    pub held: string
+    pub root: Vec3
 }
 
 /// The component of a ragdoll's entity: what can be changed of it, and what is so. The ragdoll itself is in the `Simulation`, which steps all of them with the world (one thing can't be borrowed twice): this is what the Properties
 /// panel shows and edits, and the level copies it into the simulation each frame and the simulation's report back.
 pub struct Ragdoll {
     /// How much of its joints' tension is used, 0 to 1: 0 is limp.
-    pub tension: f32,
+    pub tension: f32
     /// How wide a share of the crew's spread of NASA's neutral body posture each joint is left alone in: 0 pulls to the one posture exactly, 1 leaves a joint anywhere the crew's differ.
-    pub tolerance: f32,
+    pub tolerance: f32
     /// How much the person weighs, in kilograms, and whether the body is a woman's or a man's: the weight is shared out among the parts of the body as theirs is (`human::Segment`). Changing either makes the ragdoll again, standing where it began.
-    pub kilos: f32,
-    pub woman: bool,
+    pub kilos: f32
+    pub woman: bool
     /// How tall the person is, in metres, and how much of the way the parts of the body are to the lengths a person's are (`human::factors`) from the ones the model has: 0 keeps its proportions and only makes it bigger or smaller, 1 is the table's. 0 for a height is as the model was made. Changing either makes the ragdoll again, standing where it began.
-    pub height: f32,
-    pub proportions: f32,
-    pub bones: usize,
-    pub held: string,
-    pub root: Vec3,
+    pub height: f32
+    pub proportions: f32
+    pub bones: usize
+    pub held: string
+    pub root: Vec3
     /// Whether the bodies the physics has for its bones are drawn over the picture, as translucent capsules, seen through the body: what it collides with.
-    pub show_colliders: bool,
+    pub show_colliders: bool
     /// Whether the bones are drawn over the picture: a line from each joint to its parent's and a ball at each joint, green at its rest, yellow halfway to its limit, red at it and bigger past it; the bone held is ringed. and its bone ringed.
-    pub show_bones: bool,
+    pub show_bones: bool
     /// Whether it braces for the ground when it falls: the arms out, the chin tucked (the "fall" source of its pose).
-    pub reflexes: bool,
+    pub reflexes: bool
     /// Whether it keeps itself on its feet: it stands, and steps to catch itself when pushed (the "balance" source of its pose).
-    pub balance: bool,
+    pub balance: bool
     /// Whether it hangs by its neck where it was put, to try it out on its feet without it falling (`Simulation::hang`): a debugging aid.
-    pub hang: bool,
+    pub hang: bool
     /// How much of its animation its joints are pulled to, from 0, none, to 1 (the "animation" source, if it has one): blended with the ragdoll, by how hard they pull.
-    pub animation: f32,
+    pub animation: f32
     /// Whether the skin is blended between the joints as dual quaternions, which keeps a twisted arm round, or by adding their matrices, which folds it in (`Character::dual`).
-    pub dual_skinning: bool,
+    pub dual_skinning: bool
 }
 
 impl Ragdoll {
     /// A man of a child's size, as the figure is.
-    pub fn new() -> Ragdoll = Ragdoll { tension: 1.0, tolerance: TOLERANCE, kilos: 40.0, woman: false, height: 0.0, proportions: 0.0, bones: 0, held: string::from(""), root: vec3(0.0, 0.0, 0.0), show_colliders: false, show_bones: false, reflexes: false, balance: true, hang: false, animation: 0.0, dual_skinning: true };
+    pub fn new() -> Ragdoll = Ragdoll {
+        tension: 1.0
+        tolerance: TOLERANCE
+        kilos: 40.0
+        woman: false
+        height: 0.0
+        proportions: 0.0
+        bones: 0
+        held: string::from("")
+        root: vec3(0.0, 0.0, 0.0)
+        show_colliders: false
+        show_bones: false
+        reflexes: false
+        balance: true
+        hang: false
+        animation: 0.0
+        dual_skinning: true
+    }
 
-    pub fn build(&self) -> human::Build = human::Build { kilos: self.kilos, woman: self.woman };
+    pub fn build(&self) -> human::Build = human::Build { kilos: self.kilos, woman: self.woman }
 }
 
 /// How much of the pull of the joints to NASA's neutral posture (a posture of no weight: arms out and forward, knees bent) is used with gravity on, of what it is without: a person lying down has their arms by their sides and their legs where
@@ -233,25 +250,25 @@ impl Ragdoll {
 @const WEIGHT: f32 = 1.0
 
 pub struct Simulation {
-    pub world: jolt::World,
-    pub dolls: List<Doll>,
+    pub world: jolt::World
+    pub dolls: List<Doll>
     /// Whether the world pulls things down: off is zero g.
-    pub gravity: bool,
+    pub gravity: bool
     /// How much of the tension of every joint is used, 0 to 1: 0 is limp.
-    pub weight: f32,
+    pub weight: f32
     /// What the world's gravity is set to, for knowing when `gravity` changed.
-    applied: bool,
+    applied: bool
     /// Time given to `advance` that hasn't been stepped through yet.
-    owed: f32,
+    owed: f32
     /// How far into the next step the clock is, 0 to 1, after the last `advance`: what a frame drawn between two steps blends by (`poses_drawn`).
-    alpha: f32,
+    alpha: f32
     /// How long the last frame was, in seconds: what a goal's speed is worked out over (`reach`).
-    frame_seconds: f32,
+    frame_seconds: f32
     /// The bone the mouse has hold of, if it has one.
-    pub held: Held?,
+    pub held: Held?
     /// The count of the world's clock the ragdolls' components were last looked at (`World::changed`), and whether the mouse was down in the viewport the frame before: what its `Behaviour` keeps between frames.
-    ragdolls_seen: u64,
-    mouse_was_down: bool,
+    ragdolls_seen: u64
+    mouse_was_down: bool
 }
 
 impl Simulation {
@@ -259,7 +276,19 @@ impl Simulation {
     pub fn new() -> Simulation {
         let mut world = jolt::World::new()
         physics::World::set_gravity(&mut world, vec3(0.0, -EARTH, 0.0))
-        Simulation { world, dolls: List::empty(), gravity: true, weight: WEIGHT, applied: true, owed: 0.0, alpha: 1.0, frame_seconds: 0.016, held: none, ragdolls_seen: 0, mouse_was_down: false }
+        Simulation {
+            world,
+            dolls: List::empty()
+            gravity: true
+            weight: WEIGHT
+            applied: true
+            owed: 0.0
+            alpha: 1.0
+            frame_seconds: 0.016
+            held: none
+            ragdolls_seen: 0
+            mouse_was_down: false
+        }
     }
 
     /// The level, solid: its triangles in the world (`Gltf::triangles`), which don't move.
@@ -269,7 +298,15 @@ impl Simulation {
 
     /// A ragdoll for `entity`, made from `skeleton` (standing in its bind pose, its joints called what `joints` says) with its root moved to `at`, pulled to the neutral body posture. `points` are the points of the model
     /// each bone holds (`bone_points_of`), which its capsule is fitted to; none, and a bone has the shape one usually has. False if it couldn't be made.
-    pub fn add_doll(&mut self, entity: ecs::Entity, skeleton: &anim::Skeleton, at: Transform, points: &List<List<Vec3>>, build: &human::Build, joints: &human::Joints) -> bool {
+    pub fn add_doll(
+        &mut self
+        entity: ecs::Entity
+        skeleton: &anim::Skeleton
+        at: Transform
+        points: &List<List<Vec3>>
+        build: &human::Build
+        joints: &human::Joints
+    ) -> bool {
         let bind = skeleton.bind_pose().places(skeleton)
         let axes = ragdoll::BodyAxes::y_up_facing_z()
         let morphology = human::morphology(skeleton, &bind, joints, &axes, build)
@@ -279,7 +316,15 @@ impl Simulation {
         let made = doll_made(&mut self.world, &desc, placed.as_slice()) else return false
         let id = made
         let mut limits: List<anim::Limits> = List::empty()
-        human::Posture::msis().fit_by_directions(skeleton, &bind, joints, &axes, &human::Posture::tolerance().scaled(TOLERANCE), 0.35, &mut limits)
+        human::Posture::msis().fit_by_directions(
+            skeleton
+            &bind
+            joints
+            &axes
+            &human::Posture::tolerance().scaled(TOLERANCE)
+            0.35
+            &mut limits
+        )
         let mut tension = ragdoll::Tension::new(skeleton.copy(), limits)
         tension.weight = self.weight
         tension.set_capacities(ragdoll::capacities(&desc, skeleton, &bind, &morphology))
@@ -290,7 +335,47 @@ impl Simulation {
         if stature { height = stature.height }
         let mut layers = reflexes_of(skeleton, joints)
         if false { layers.add(balance_of(skeleton, joints, &morphology, tension.capacities()), 0.0) }
-        self.dolls.push(Doll { entity, id, tension, masses, weight: 1.0, tolerance: TOLERANCE, build: human::Build { kilos: build.kilos, woman: build.woman }, start: at, points: copied(points), parts: List::empty(), shown: List::empty(), modelled: skeleton.copy(), modelled_points: copied(points), modelled_parts: List::empty(), height, blend: 0.0, joints: joints.copy(), morphology, colliders: colliders_of(&desc), layers, view: blank_view(), hang: false, hung: false, goal: none, goal_held: false, bones: List::empty(), bones_on: List::empty(), bones_held: false, pin_ease: List::empty(), earlier: List::empty(), overlay: false, reaches: List::empty(), loads: List::empty(), soft: false, goal_velocity: vec3(0.0, 0.0, 0.0), deviation: vec3(0.0, 0.0, 0.0), turned: Quat::identity() })
+        self.dolls.push(
+            Doll {
+                entity,
+                id
+                tension
+                masses
+                weight: 1.0
+                tolerance: TOLERANCE
+                build: human::Build { kilos: build.kilos, woman: build.woman }
+                start: at
+                points: copied(points)
+                parts: List::empty()
+                shown: List::empty()
+                modelled: skeleton.copy()
+                modelled_points: copied(points)
+                modelled_parts: List::empty()
+                height
+                blend: 0.0
+                joints: joints.copy()
+                morphology
+                colliders: colliders_of(&desc)
+                layers
+                view: blank_view()
+                hang: false
+                hung: false
+                goal: none
+                goal_held: false
+                bones: List::empty()
+                bones_on: List::empty()
+                bones_held: false
+                pin_ease: List::empty()
+                earlier: List::empty()
+                overlay: false
+                reaches: List::empty()
+                loads: List::empty()
+                soft: false
+                goal_velocity: vec3(0.0, 0.0, 0.0)
+                deviation: vec3(0.0, 0.0, 0.0)
+                turned: Quat::identity()
+            }
+        )
         true
     }
 
@@ -299,7 +384,14 @@ impl Simulation {
         let hit = physics::World::ray(&self.world, ray) else return false
         let found = physics::World::ragdoll_bone(&self.world, hit.body) else return false
         let origin = self.world.transform_of(hit.body).position
-        self.held = Held { doll: found[0].index as usize, bone: found[1], body: hit.body, distance: hit.distance, target: hit.point, offset: hit.point - origin }
+        self.held = Held {
+            doll: found[0].index as usize
+            bone: found[1]
+            body: hit.body
+            distance: hit.distance
+            target: hit.point
+            offset: hit.point - origin
+        }
         for d in &self.dolls { physics::World::wake(&mut self.world, d.id) }
         true
     }
@@ -307,7 +399,14 @@ impl Simulation {
     /// Moves what is held to where `ray` is, as far along it as it was taken. Nothing if nothing is held.
     pub fn drag(&mut self, ray: physics::Ray) {
         let held = &self.held else return
-        let moved = Held { doll: held.doll, bone: held.bone, body: held.body, distance: held.distance, target: ray.at(held.distance), offset: held.offset }
+        let moved = Held {
+            doll: held.doll
+            bone: held.bone
+            body: held.body
+            distance: held.distance
+            target: ray.at(held.distance)
+            offset: held.offset
+        }
         self.held = moved
     }
 
@@ -429,7 +528,9 @@ impl Simulation {
             for part in &d.modelled_parts { parts.push(moved(part, &was, &now)) }
             d.parts = parts
             // What is shown of the parts, or the model's own points if it was given none.
-            d.points = if d.parts.len > 0 && d.shown.len == d.parts.len { shown_points(&d.parts, &d.shown, to.count) } else { moved(&d.modelled_points, &was, &now) }
+            d.points = if d.parts.len > 0 && d.shown.len == d.parts.len {
+                shown_points(&d.parts, &d.shown, to.count)
+            } else { moved(&d.modelled_points, &was, &now) }
             d.tension.skeleton = to.copy()
             d.height = height
             d.blend = blend
@@ -453,7 +554,15 @@ impl Simulation {
                 let skeleton = d.tension.skeleton.copy()
                 let bind = skeleton.bind_pose().places(&skeleton)
                 let mut limits: List<anim::Limits> = List::empty()
-                human::Posture::msis().fit_by_directions(&skeleton, &bind, &d.joints, &ragdoll::BodyAxes::y_up_facing_z(), &human::Posture::tolerance().scaled(d.tolerance), 0.35, &mut limits)
+                human::Posture::msis().fit_by_directions(
+                    &skeleton
+                    &bind
+                    &d.joints
+                    &ragdoll::BodyAxes::y_up_facing_z()
+                    &human::Posture::tolerance().scaled(d.tolerance)
+                    0.35
+                    &mut limits
+                )
                 d.tension.set_limits(limits)
             }
         }
@@ -516,7 +625,7 @@ impl Simulation {
     }
 
     /// Which way and how hard the world pulls now.
-    pub fn gravity_now(&self) -> Vec3 = vec3(0.0, if self.applied { -EARTH } else { 0.0 }, 0.0);
+    pub fn gravity_now(&self) -> Vec3 = vec3(0.0, if self.applied { -EARTH } else { 0.0 }, 0.0)
 
     /// The world `dt` seconds on: gravity as it is set, each doll pulled by its joints' tension, then the step.
     pub fn step(&mut self, dt: f32) {
@@ -535,7 +644,22 @@ impl Simulation {
             let bind = d.tension.skeleton.bind_pose().places(&d.tension.skeleton)
             let was = bind.get(0) else continue
             let model = place.rotation * was.rotation.inverse
-            d.view = ragdoll::View { current: List::empty(), speed: self.world.velocity_of(root).length, height: ground_below(&self.world, place.position), down: model.inverse.rotate(vec3(0.0, -1.0, 0.0)), forward: vec3(0.0, 0.0, 1.0), seconds: dt, stand: ragdoll::Stand::read(&self.world, d.id, &d.tension.skeleton, &d.morphology, d.masses.as_slice(), self.gravity_now()) }
+            d.view = ragdoll::View {
+                current: List::empty()
+                speed: self.world.velocity_of(root).length
+                height: ground_below(&self.world, place.position)
+                down: model.inverse.rotate(vec3(0.0, -1.0, 0.0))
+                forward: vec3(0.0, 0.0, 1.0)
+                seconds: dt
+                stand: ragdoll::Stand::read(
+                    &self.world
+                    d.id
+                    &d.tension.skeleton
+                    &d.morphology
+                    d.masses.as_slice()
+                    self.gravity_now()
+                )
+            }
             d.tension.relax_layered(&mut self.world, d.id, &mut d.layers, &mut d.view)
         }
         self.pull_held(dt)
@@ -751,7 +875,15 @@ impl Simulation {
             if d.entity != entity { continue }
             let count = d.tension.skeleton.count
             let mut moving: List<physics::Motion> = List::with_capacity(count)
-            for _ in 0..count { moving.push(physics::Motion { centre: vec3(0.0, 0.0, 0.0), velocity: vec3(0.0, 0.0, 0.0), spin: vec3(0.0, 0.0, 0.0) }) }
+            for _ in 0..count {
+                moving.push(
+                    physics::Motion {
+                        centre: vec3(0.0, 0.0, 0.0)
+                        velocity: vec3(0.0, 0.0, 0.0)
+                        spin: vec3(0.0, 0.0, 0.0)
+                    }
+                )
+            }
             physics::World::read_motion(&self.world, d.id, moving.as_slice_mut())
             let mut total: f32 = 0.0
             let mut place = vec3(0.0, 0.0, 0.0)
@@ -769,7 +901,9 @@ impl Simulation {
                 place = place + at.centre * l.kilos
                 speed = speed + at.velocity * l.kilos
             }
-            if total > 0.0 { return physics::Motion { centre: place / total, velocity: speed / total, spin: vec3(0.0, 0.0, 0.0) } }
+            if total > 0.0 {
+                return physics::Motion { centre: place / total, velocity: speed / total, spin: vec3(0.0, 0.0, 0.0) }
+            }
             return none
         }
         none
@@ -887,7 +1021,11 @@ impl Simulation {
             let d = self.dolls.get_mut(i) else continue
             if d.entity != entity { continue }
             let mut kept: List<Reach> = List::with_capacity(d.reaches.len)
-            for r in &d.reaches { if r.bone != bone { kept.push(Reach { bone: r.bone, target: r.target, velocity: r.velocity, strength: r.strength }) } }
+            for r in &d.reaches {
+                if r.bone != bone {
+                    kept.push(Reach { bone: r.bone, target: r.target, velocity: r.velocity, strength: r.strength })
+                }
+            }
             d.reaches = kept
             return
         }
@@ -919,7 +1057,8 @@ impl Simulation {
                 let body = physics::World::ragdoll_body(&self.world, d.id, r.bone)
                 let here = self.world.transform_of(body).position
                 let speed = self.world.velocity_of(body)
-                let mut force = ((r.target - here) * REACH_STIFFNESS + (r.velocity - speed) * REACH_DAMPING) * r.strength
+                let mut force = ((r.target - here) * REACH_STIFFNESS + (r.velocity - speed) * REACH_DAMPING)
+                    * r.strength
                 let most = REACH_MOST * r.strength
                 if force.length > most { force = force.normalized * most }
                 physics::World::push(&mut self.world, body, force * dt, here)
@@ -954,7 +1093,9 @@ impl Simulation {
                     physics::World::place(&mut self.world, body, *place)
                     let driven = d.bones_on.get(j)
                     let is_held = if driven { *driven } else { false }
-                    physics::World::isolate(&mut self.world, body, if is_held { physics::Role::Held } else { physics::Role::Free })
+                    physics::World::isolate(&mut self.world, body, if is_held { physics::Role::Held } else {
+                        physics::Role::Free
+                    })
                 }
             }
             for j in 0..count {
@@ -979,7 +1120,10 @@ impl Simulation {
                     if ease < 1.0 {
                         let here = self.world.transform_of(body)
                         let k = ease * ease * (3.0 - 2.0 * ease)
-                        let eased = Transform::new(here.position + (place.position - here.position) * k, here.rotation.nlerp(place.rotation, k))
+                        let eased = Transform::new(
+                            here.position + (place.position - here.position) * k
+                            here.rotation.nlerp(place.rotation, k)
+                        )
                         physics::World::pin(&mut self.world, body, eased, dt)
                     } else {
                         physics::World::pin(&mut self.world, body, *place, dt)
@@ -1022,13 +1166,25 @@ impl Simulation {
             d.goal_held = true
             let count = d.tension.skeleton.count
             let mut moving: List<physics::Motion> = List::with_capacity(count)
-            for _ in 0..count { moving.push(physics::Motion { centre: vec3(0.0, 0.0, 0.0), velocity: vec3(0.0, 0.0, 0.0), spin: vec3(0.0, 0.0, 0.0) }) }
+            for _ in 0..count {
+                moving.push(
+                    physics::Motion {
+                        centre: vec3(0.0, 0.0, 0.0)
+                        velocity: vec3(0.0, 0.0, 0.0)
+                        spin: vec3(0.0, 0.0, 0.0)
+                    }
+                )
+            }
             physics::World::read_motion(&self.world, d.id, moving.as_slice_mut())
             let motion = moving.get(*parent as usize) else continue
             let at = self.world.transform_of(body)
             let off = goal.position - at.position
             let slow = motion.velocity - d.goal_velocity
-            let force = vec3(off.x * PELVIS_LEVEL - slow.x * PELVIS_LEVEL_BRAKE, off.y * PELVIS_UP - motion.velocity.y * PELVIS_UP_BRAKE, off.z * PELVIS_LEVEL - slow.z * PELVIS_LEVEL_BRAKE)
+            let force = vec3(
+                off.x * PELVIS_LEVEL - slow.x * PELVIS_LEVEL_BRAKE
+                off.y * PELVIS_UP - motion.velocity.y * PELVIS_UP_BRAKE
+                off.z * PELVIS_LEVEL - slow.z * PELVIS_LEVEL_BRAKE
+            )
             physics::World::push(&mut self.world, body, force * dt, motion.centre)
             // How far it is turned from where it should be, as an axis times an angle, and the torque that turns it back.
             let wrong = goal.rotation * at.rotation.inverse
@@ -1036,12 +1192,16 @@ impl Simulation {
             let w = (wrong.w * sign).clamp(-1.0, 1.0)
             let angle = 2.0 * w.acos()
             let sine = (1.0 - w * w).max(0.0).sqrt()
-            let axis = if sine > 0.0001 { vec3(wrong.x * sign, wrong.y * sign, wrong.z * sign) / sine } else { vec3(0.0, 0.0, 0.0) }
+            let axis = if sine > 0.0001 { vec3(wrong.x * sign, wrong.y * sign, wrong.z * sign) / sine } else {
+                vec3(0.0, 0.0, 0.0)
+            }
             let torque = axis * (angle * PELVIS_TURN) - motion.spin * PELVIS_TURN_BRAKE
             let impulse = torque * dt
             if impulse.length > 0.00001 {
                 // A couple: equal and opposite impulses either side of the middle, across the way it is to turn.
-                let across = if impulse.normalized.dot(vec3(0.0, 1.0, 0.0)).abs() < 0.9 { impulse.cross(vec3(0.0, 1.0, 0.0)).normalized } else { impulse.cross(vec3(1.0, 0.0, 0.0)).normalized }
+                let across = if impulse.normalized.dot(vec3(0.0, 1.0, 0.0)).abs() < 0.9 {
+                    impulse.cross(vec3(0.0, 1.0, 0.0)).normalized
+                } else { impulse.cross(vec3(1.0, 0.0, 0.0)).normalized }
                 let arm = 0.15
                 let each = impulse.cross(across) * (0.5 / arm)
                 physics::World::push(&mut self.world, body, each, motion.centre + across * arm)
@@ -1072,7 +1232,10 @@ impl Simulation {
             let way = goal.position - here.position
             let most = HANG_SPEED * dt
             let position = if way.length > most { here.position + way.normalized * most } else { goal.position }
-            let rotation = here.rotation.nlerp(goal.rotation, (most / way.length.max(most)).min(1.0).max(HANG_TURN * dt))
+            let rotation = here.rotation.nlerp(
+                goal.rotation
+                (most / way.length.max(most)).min(1.0).max(HANG_TURN * dt)
+            )
             physics::World::wake(&mut self.world, d.id)
             physics::World::pin(&mut self.world, body, Transform::new(position, rotation), dt)
             d.hung = true
@@ -1185,7 +1348,12 @@ impl Simulation {
                         for e in &c.edges {
                             let a = c.hull.get(e[0]) else continue
                             let b = c.hull.get(e[1]) else continue
-                            gizmos.line(here.position + here.rotation.rotate(*a), here.position + here.rotation.rotate(*b), colour, true)
+                            gizmos.line(
+                                here.position + here.rotation.rotate(*a)
+                                here.position + here.rotation.rotate(*b)
+                                colour
+                                true
+                            )
                         }
                     } else {
                         let middle = here.position + here.rotation.rotate(c.offset.position)
@@ -1218,10 +1386,10 @@ impl Simulation {
     }
 
     /// What each doll's bodies make of its skeleton's pose now: each joint's rotation from its parent's, as the bodies have them, its place from its parent as it was built, and the root where its body is.
-    pub fn poses(&self) -> List<Shown> = self.posed(false);
+    pub fn poses(&self) -> List<Shown> = self.posed(false)
 
     /// As `poses`, blended between where the bodies were before the last step and where they are by how far into the next one the clock is: what is drawn, so that a frame that has taken no step, one or two of them does not move a figure by none, one or two steps' worth.
-    pub fn poses_drawn(&self) -> List<Shown> = self.posed(true);
+    pub fn poses_drawn(&self) -> List<Shown> = self.posed(true)
 
     fn posed(&self, blend: bool) -> List<Shown> {
         let mut out: List<Shown> = List::empty()
@@ -1235,7 +1403,11 @@ impl Simulation {
                 for i in 0..count {
                     let was = d.earlier.get(i) else continue
                     let now = read.get_mut(i) else continue
-                    *now = Transform::scaled(was.position + (now.position - was.position) * self.alpha, was.rotation.slerp(now.rotation, self.alpha), now.scale)
+                    *now = Transform::scaled(
+                        was.position + (now.position - was.position) * self.alpha
+                        was.rotation.slerp(now.rotation, self.alpha)
+                        now.scale
+                    )
                 }
             }
             let mut locals: List<Transform> = List::with_capacity(count)
@@ -1246,10 +1418,18 @@ impl Simulation {
                 if *parent < 0 {
                     // Where the root is in the skeleton's own space, which a file may give in other units than the world's (centimetres, with a scale in the origin). Its own scale is the bone's: the origin's isn't passed down to the joints below.
                     let at = skeleton.origin.inverse.point(here.position)
-                    locals.push(Transform::scaled(at, (skeleton.origin.rotation.inverse * here.rotation).normalized, bind.scale))
+                    locals.push(
+                        Transform::scaled(at, (skeleton.origin.rotation.inverse * here.rotation).normalized, bind.scale)
+                    )
                 } else {
                     let above = read.get(*parent as usize) else break
-                    locals.push(Transform::scaled(bind.position, (above.rotation.inverse * here.rotation).normalized, bind.scale))
+                    locals.push(
+                        Transform::scaled(
+                            bind.position
+                            (above.rotation.inverse * here.rotation).normalized
+                            bind.scale
+                        )
+                    )
                 }
             }
             let root = read.get(0) else continue
@@ -1260,13 +1440,31 @@ impl Simulation {
 }
 
 impl ecs::Inspect for Simulation {
-    fn icon() -> string = string::from("zap");
+    fn icon() -> string = string::from("zap")
 
     fn inspect(&mut self, v: &mut any ecs::Visitor) {
         let plain = ecs::Look::plain()
-        let on = ecs::Look::of(none, none, none, none, none, none, ecs::Tooltip::of("G toggles it: off is zero gravity, where a ragdoll drifts to the neutral body posture"), none).named(none, ecs::Group::of("World"))
+        let on = ecs::Look::of(
+            none
+            none
+            none
+            none
+            none
+            none
+            ecs::Tooltip::of("G toggles it: off is zero gravity, where a ragdoll drifts to the neutral body posture")
+            none
+        ).named(none, ecs::Group::of("World"))
         v.boolean("gravity", &mut self.gravity, &on)
-        let pull = ecs::Look::of(none, none, none, ecs::Slider::of(0.0, 1.0), ecs::Step::of(0.01), none, ecs::Tooltip::of("how much of its joints' tension a ragdoll uses: 0 is limp"), none).named(none, ecs::Group::of("Joints"))
+        let pull = ecs::Look::of(
+            none
+            none
+            none
+            ecs::Slider::of(0.0, 1.0)
+            ecs::Step::of(0.01)
+            none
+            ecs::Tooltip::of("how much of its joints' tension a ragdoll uses: 0 is limp")
+            none
+        ).named(none, ecs::Group::of("Joints"))
         v.float("tension", &mut self.weight, &pull)
         v.label("ragdolls", "{self.dolls.len}", &plain)
     }
@@ -1274,7 +1472,7 @@ impl ecs::Inspect for Simulation {
 
 /// The points of the skinned model `read` that each bone of its skeleton holds, for a ragdoll's capsules: the vertices each moves by a third of its weight or more (`model::Model::bone_points`). None for a
 /// bone, or for all of them, if it has no skeleton.
-pub fn bone_points_of(read: &model::Model) -> List<List<Vec3>> = read.bone_points(0.3);
+pub fn bone_points_of(read: &model::Model) -> List<List<Vec3>> = read.bone_points(0.3)
 
 /// How much of a vertex's weight the joints a shirt covers must hold for it to be the shirt's, and how far the shirt stands off the skin, in metres: not at all. A skin made in high detail is creased finer than a centimetre (the
 /// navel, the armpits, the folds of the shorts), and pushed out along its normals, a fifth of its triangles turned over: the cloth keeps itself off the skin (`cloth::Worn`'s backstop) instead.
@@ -1285,40 +1483,143 @@ pub fn bone_points_of(read: &model::Model) -> List<List<Vec3>> = read.bone_point
 pub fn shirt_of(read: &model::Model, joints: &human::Joints) -> cloth::Garment? {
     let skeleton = &read.skeleton else return none
     let skin = read.skin() else return none
-    let body = cloth::Body { positions: skin.positions, normals: skin.normals, indices: skin.indices, joints: skin.joints, weights: skin.weights, palette: skin.palette }
+    let body = cloth::Body {
+        positions: skin.positions
+        normals: skin.normals
+        indices: skin.indices
+        joints: skin.joints
+        weights: skin.weights
+        palette: skin.palette
+    }
     cloth::Garment::cut(&body, &human::shirt(skeleton, joints), SHIRT_LEAST, SHIRT_OFFSET)
 }
 
 impl ecs::Inspect for Ragdoll {
-    fn icon() -> string = string::from("activity");
+    fn icon() -> string = string::from("activity")
 
     fn inspect(&mut self, v: &mut any ecs::Visitor) {
         let plain = ecs::Look::plain()
-        let pull = ecs::Look::of(none, none, none, ecs::Slider::of(0.0, 1.0), ecs::Step::of(0.01), none, ecs::Tooltip::of("how much of this ragdoll's joints' tension is used: 0 is limp"), none).named(none, ecs::Group::of("Posture"))
+        let pull = ecs::Look::of(
+            none
+            none
+            none
+            ecs::Slider::of(0.0, 1.0)
+            ecs::Step::of(0.01)
+            none
+            ecs::Tooltip::of("how much of this ragdoll's joints' tension is used: 0 is limp")
+            none
+        ).named(none, ecs::Group::of("Posture"))
         v.float("tension", &mut self.tension, &pull)
-        let band = ecs::Look::of(none, none, none, ecs::Slider::of(0.0, 1.0), ecs::Step::of(0.01), none, ecs::Tooltip::of("how wide a share of the crew's spread of NASA's neutral body posture a joint is left alone in"), none).named(none, ecs::Group::of("Posture"))
+        let band = ecs::Look::of(
+            none
+            none
+            none
+            ecs::Slider::of(0.0, 1.0)
+            ecs::Step::of(0.01)
+            none
+            ecs::Tooltip::of(
+                "how wide a share of the crew's spread of NASA's neutral body posture a joint is left alone in"
+            )
+            none
+        ).named(none, ecs::Group::of("Posture"))
         v.float("tolerance", &mut self.tolerance, &band)
         let info = ecs::Look::plain().named(none, ecs::Group::of("Body"))
-        let heavy = ecs::Look::of(none, none, none, ecs::Slider::of(5.0, 150.0), ecs::Step::of(1.0), none, ecs::Tooltip::of("how much the person weighs, in kilograms: shared out among the parts of the body as a person's is"), none).named(none, ecs::Group::of("Body"))
+        let heavy = ecs::Look::of(
+            none
+            none
+            none
+            ecs::Slider::of(5.0, 150.0)
+            ecs::Step::of(1.0)
+            none
+            ecs::Tooltip::of(
+                "how much the person weighs, in kilograms: shared out among the parts of the body as a person's is"
+            )
+            none
+        ).named(none, ecs::Group::of("Body"))
         v.float("kilos", &mut self.kilos, &heavy)
         v.boolean("woman", &mut self.woman, &info)
-        let tall = ecs::Look::of(none, none, none, ecs::Slider::of(0.5, 2.5), ecs::Step::of(0.01), ecs::Suffix::of(" m"), ecs::Tooltip::of("how tall the person is: the bones and the skin are made longer or shorter for it"), none).named(none, ecs::Group::of("Body"))
+        let tall = ecs::Look::of(
+            none
+            none
+            none
+            ecs::Slider::of(0.5, 2.5)
+            ecs::Step::of(0.01)
+            ecs::Suffix::of(" m")
+            ecs::Tooltip::of("how tall the person is: the bones and the skin are made longer or shorter for it")
+            none
+        ).named(none, ecs::Group::of("Body"))
         v.float("height", &mut self.height, &tall)
-        let shaped = ecs::Look::of(none, none, none, ecs::Slider::of(0.0, 1.0), ecs::Step::of(0.01), none, ecs::Tooltip::of("how much of the way the thighs, shins, arms, trunk and head are made the lengths a person of that height has (Drillis and Contini): 0 keeps the model's own proportions"), none).named(none, ecs::Group::of("Body"))
+        let shaped = ecs::Look::of(
+            none
+            none
+            none
+            ecs::Slider::of(0.0, 1.0)
+            ecs::Step::of(0.01)
+            none
+            ecs::Tooltip::of(
+                "how much of the way the thighs, shins, arms, trunk and head are made the lengths a person of that height has (Drillis and Contini): 0 keeps the model's own proportions"
+            )
+            none
+        ).named(none, ecs::Group::of("Body"))
         v.float("proportions", &mut self.proportions, &shaped)
         v.label("bones", "{self.bones}", &info)
-        v.vec3("root", &mut self.root, &ecs::Look::of(none, none, none, none, none, none, none, ecs::Readonly::of()).named(none, ecs::Group::of("Body")))
+        v.vec3(
+            "root"
+            &mut self.root
+            &ecs::Look::of(none, none, none, none, none, none, none, ecs::Readonly::of()).named(
+                none
+                ecs::Group::of("Body")
+            )
+        )
         v.label("held", if self.held.len > 0 { Share::share(&self.held) } else { string::from("nothing") }, &info)
-        let debug = ecs::Look::of(none, none, none, none, none, none, ecs::Tooltip::of("drawn over the picture, seen through the body"), none).named(none, ecs::Group::of("Debug"))
+        let debug = ecs::Look::of(
+            none
+            none
+            none
+            none
+            none
+            none
+            ecs::Tooltip::of("drawn over the picture, seen through the body")
+            none
+        ).named(none, ecs::Group::of("Debug"))
         v.boolean("show colliders", &mut self.show_colliders, &debug)
         v.boolean("show bones", &mut self.show_bones, &debug)
-        let poses = ecs::Look::of(none, none, none, none, none, none, ecs::Tooltip::of("what the joints are pulled to, blended: the fall reflex, an animation"), none).named(none, ecs::Group::of("Poses"))
+        let poses = ecs::Look::of(
+            none
+            none
+            none
+            none
+            none
+            none
+            ecs::Tooltip::of("what the joints are pulled to, blended: the fall reflex, an animation")
+            none
+        ).named(none, ecs::Group::of("Poses"))
         v.boolean("reflexes", &mut self.reflexes, &poses)
         v.boolean("balance", &mut self.balance, &poses)
         v.boolean("hang", &mut self.hang, &poses)
-        let blend = ecs::Look::of(none, none, none, ecs::Slider::of(0.0, 1.0), ecs::Step::of(0.01), none, ecs::Tooltip::of("how much of the animation the joints are pulled to: 0 is the ragdoll alone"), none).named(none, ecs::Group::of("Poses"))
+        let blend = ecs::Look::of(
+            none
+            none
+            none
+            ecs::Slider::of(0.0, 1.0)
+            ecs::Step::of(0.01)
+            none
+            ecs::Tooltip::of("how much of the animation the joints are pulled to: 0 is the ragdoll alone")
+            none
+        ).named(none, ecs::Group::of("Poses"))
         v.float("animation", &mut self.animation, &blend)
-        let skin = ecs::Look::of(none, none, none, none, none, none, ecs::Tooltip::of("dual quaternion skinning keeps a twisted arm round; off adds the joints' matrices, which folds it in"), none).named(none, ecs::Group::of("Skin"))
+        let skin = ecs::Look::of(
+            none
+            none
+            none
+            none
+            none
+            none
+            ecs::Tooltip::of(
+                "dual quaternion skinning keeps a twisted arm round; off adds the joints' matrices, which folds it in"
+            )
+            none
+        ).named(none, ecs::Group::of("Skin"))
         v.boolean("dual quaternion skinning", &mut self.dual_skinning, &skin)
     }
 }
@@ -1338,8 +1639,10 @@ fn colliders_of(desc: &physics::RagdollDesc) -> List<Collider> {
             }
         }
         match b.shape {
-            physics::Shape::Capsule { radius, half_height } => out.push(Collider { radius, half: half_height, offset: b.offset, hull, edges }),
-            _ => out.push(Collider { radius: 0.01, half: 0.0, offset: b.offset, hull, edges }),
+            physics::Shape::Capsule { radius, half_height } => out.push(
+                Collider { radius, half: half_height, offset: b.offset, hull, edges }
+            )
+            _ => out.push(Collider { radius: 0.01, half: 0.0, offset: b.offset, hull, edges })
         }
     }
     out
@@ -1383,12 +1686,30 @@ fn copied(points: &List<List<Vec3>>) -> List<List<Vec3>> {
 }
 
 /// What a doll's sources are told before there has been a step.
-fn blank_view() -> ragdoll::View = ragdoll::View { current: List::empty(), speed: 0.0, height: none, down: vec3(0.0, -1.0, 0.0), forward: vec3(0.0, 0.0, 1.0), seconds: 0.0, stand: none };
+fn blank_view() -> ragdoll::View = ragdoll::View {
+    current: List::empty()
+    speed: 0.0
+    height: none
+    down: vec3(0.0, -1.0, 0.0)
+    forward: vec3(0.0, 0.0, 1.0)
+    seconds: 0.0
+    stand: none
+}
 
 /// What keeps a ragdoll of `skeleton` on its feet, its body `morphology` with muscles `capacities`: it stands as a person does, and steps when a push would tip it over (the "balance" source, `Ragdoll::balance`).
-fn balance_of(skeleton: &anim::Skeleton, joints: &human::Joints, morphology: &ragdoll::Morphology, capacities: &List<ragdoll::Capacity>) -> ragdoll::Balance {
+fn balance_of(
+    skeleton: &anim::Skeleton
+    joints: &human::Joints
+    morphology: &ragdoll::Morphology
+    capacities: &List<ragdoll::Capacity>
+) -> ragdoll::Balance {
     let axes = ragdoll::BodyAxes::y_up_facing_z()
-    ragdoll::Balance::new(string::from("balance"), human::standing_pose(skeleton, joints, &axes), morphology.copy(), capacities)
+    ragdoll::Balance::new(
+        string::from("balance")
+        human::standing_pose(skeleton, joints, &axes)
+        morphology.copy()
+        capacities
+    )
 }
 
 /// The sources a ragdoll starts with: the fall reflex, which braces it when it falls, none of it used to start with (`Ragdoll::reflexes`).
@@ -1403,7 +1724,8 @@ fn ground_below(world: &jolt::World, from: Vec3) -> f32? {
     let mut origin = from
     let mut gone: f32 = 0.0
     for _ in 0..8 {
-        let hit = physics::World::ray(world, physics::Ray::new(origin, vec3(0.0, -1.0, 0.0), 6.0 - gone)) else return none
+        let hit = physics::World::ray(world, physics::Ray::new(origin, vec3(0.0, -1.0, 0.0), 6.0 - gone))
+            else return none
         gone += hit.distance
         let body = physics::World::ragdoll_bone(world, hit.body)
         if !body { return gone }

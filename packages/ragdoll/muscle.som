@@ -27,21 +27,21 @@
 /// What a joint's muscles are, for a body: how stiff they are at full strength, what they are as heavy to turn as, how much they can turn with and how much of that they use whatever the pose is.
 pub struct Capacity {
     /// Newton metres a radian that hold what the joint carries within `SAG` with `MARGIN` to spare.
-    pub stiffness: f32,
+    pub stiffness: f32
     /// Kilograms metres squared the two sides of the joint weigh turning against each other: what its damping is made from, and what bounds its stiffness.
-    pub inertia: f32,
+    pub inertia: f32
     /// The leg (an index into the morphology's limbs) the joint is one of, or hangs from the end of, if it is; and what its two sides weigh turning against each other when that leg is off the ground and turns only itself.
-    pub leg: usize?,
-    pub free: f32,
+    pub leg: usize?
+    pub free: f32
     /// The most newton metres the joint's muscles turn it with.
-    pub limit: f32,
+    pub limit: f32
     /// What the joint's bone weighs, in kilograms, and where its body has that weight, in the bone's own space (`Tension::support`).
-    pub mass: f32,
-    pub centre: Vec3,
+    pub mass: f32
+    pub centre: Vec3
     /// Whether the joint's bone is the end of its leg (`leg`), what the leg stands on: its own joint, the ankle, is turned by how the body balances and not held up.
-    pub foot: bool,
+    pub foot: bool
     /// How much of its stiffness a joint uses when it is not off its rest at all, from 0 to 1: the joints of the spine and the neck hold the chest and the head up, and a knee lets go.
-    pub tone: f32,
+    pub tone: f32
 }
 
 impl Capacity {
@@ -56,7 +56,9 @@ impl Capacity {
     pub fn swinging(&self, strength: f32) -> physics::Muscle {
         let swing = 2.0 * f32::PI * STABLE_HZ
         // As stiff as follows where it is pulled at `TRACK` at least, which holding it up wouldn't take: a foot swung to where it lands lags it otherwise.
-        let stiffness = (strength * self.stiffness).max(strength * self.free * TRACK * TRACK).min(self.free * swing * swing)
+        let stiffness = (strength * self.stiffness).max(strength * self.free * TRACK * TRACK).min(
+            self.free * swing * swing
+        )
         physics::Muscle { stiffness, damping: SWING_DAMPING * (stiffness * self.free).sqrt(), limit: self.limit }
     }
 }
@@ -91,8 +93,8 @@ pub fn load_on(desc: &physics::RagdollDesc, skeleton: &anim::Skeleton, bind: &Li
 
 /// Where a bone's body has its weight, in the bone's own space, and how heavy it is to swing about there, in kilograms metres squared.
 mod struct Mass {
-    mod centre: Vec3,
-    mod inertia: f32,
+    mod centre: Vec3
+    mod inertia: f32
 }
 
 /// The `Mass` of bone `i`'s body as a backend makes it: of its hull, if it has one (`RagdollDesc::hulls`), and else its capsule. A hull is taken as a solid as round as a cylinder, along the bone, as long and as wide each way as
@@ -103,7 +105,11 @@ mod fn mass_of(desc: &physics::RagdollDesc, i: usize) -> Mass {
     if hull && hull.len > 0 {
         // The capsule's frame: its y is along the bone.
         let turn = bone.offset.rotation
-        let axes = [turn.rotate(vec3(0.0, 1.0, 0.0)), turn.rotate(vec3(1.0, 0.0, 0.0)), turn.rotate(vec3(0.0, 0.0, 1.0))]
+        let axes = [
+            turn.rotate(vec3(0.0, 1.0, 0.0))
+            turn.rotate(vec3(1.0, 0.0, 0.0))
+            turn.rotate(vec3(0.0, 0.0, 1.0))
+        ]
         let mut lows: [f32; 3] = [1000000.0, 1000000.0, 1000000.0]
         let mut highs: [f32; 3] = [-1000000.0, -1000000.0, -1000000.0]
         for p in hull {
@@ -116,7 +122,9 @@ mod fn mass_of(desc: &physics::RagdollDesc, i: usize) -> Mass {
         let long = highs[0] - lows[0]
         let a = highs[1] - lows[1]
         let b = highs[2] - lows[2]
-        let centre = axes[0] * ((lows[0] + highs[0]) * 0.5) + axes[1] * ((lows[1] + highs[1]) * 0.5) + axes[2] * ((lows[2] + highs[2]) * 0.5)
+        let centre = axes[0] * ((lows[0] + highs[0]) * 0.5) + axes[1] * ((lows[1] + highs[1]) * 0.5) + axes[2] * ((
+            lows[2] + highs[2]
+        ) * 0.5)
         return Mass { centre, inertia: bone.mass * (long * long / 12.0 + a.min(b) * a.min(b) / 16.0) }
     }
     let inertia = match bone.shape {
@@ -124,8 +132,8 @@ mod fn mass_of(desc: &physics::RagdollDesc, i: usize) -> Mass {
         physics::Shape::Capsule { radius, half_height } => {
             let long = 2.0 * (half_height + radius)
             bone.mass * (long * long / 12.0 + radius * radius / 4.0)
-        },
-        _ => bone.mass * 0.01,
+        }
+        _ => bone.mass * 0.01
     }
     Mass { centre: bone.offset.position, inertia }
 }
@@ -147,7 +155,13 @@ pub fn stance_load_on(desc: &physics::RagdollDesc, skeleton: &anim::Skeleton, bi
 }
 
 /// How heavy to turn about joint `i` the bodies on one side of it are, in kilograms metres squared: those that hang from it (`hanging`), or all the others. Each is its own inertia and its mass as far out as its middle is (`mass_of`).
-fn side_inertia(desc: &physics::RagdollDesc, skeleton: &anim::Skeleton, bind: &List<Transform>, i: usize, hanging: bool) -> f32 {
+fn side_inertia(
+    desc: &physics::RagdollDesc
+    skeleton: &anim::Skeleton
+    bind: &List<Transform>
+    i: usize
+    hanging: bool
+) -> f32 {
     let joint = bind.get(i) else return 0.0
     let mut inertia: f32 = 0.0
     for j in 0..desc.bones.len {
@@ -161,7 +175,8 @@ fn side_inertia(desc: &physics::RagdollDesc, skeleton: &anim::Skeleton, bind: &L
 }
 
 /// Whether joint `i` is one of a leg's, or of what hangs from its end (a foot's toes): one that holds the body up when it stands on it.
-fn in_leg(skeleton: &anim::Skeleton, morphology: &Morphology, i: usize) -> bool = leg_of(skeleton, morphology, i) != none;
+fn in_leg(skeleton: &anim::Skeleton, morphology: &Morphology, i: usize) -> bool = leg_of(skeleton, morphology, i)
+    != none
 
 /// The leg (an index into `morphology`'s limbs) joint `i` is one of, or hangs from the end of, if it is.
 fn leg_of(skeleton: &anim::Skeleton, morphology: &Morphology, i: usize) -> usize? {
@@ -177,7 +192,12 @@ fn leg_of(skeleton: &anim::Skeleton, morphology: &Morphology, i: usize) -> usize
 
 /// The muscles of a body of the `desc`, standing in `bind`, as `morphology` says it is: for each joint what holds the weight it carries (what hangs from it, `load_on`, and for a leg's joint the body it holds up, `stance_load_on`), what it can at
 /// most turn with (its part's strength, or a few times that weight if it isn't known), and its part's tone.
-pub fn capacities(desc: &physics::RagdollDesc, skeleton: &anim::Skeleton, bind: &List<Transform>, morphology: &Morphology) -> List<Capacity> {
+pub fn capacities(
+    desc: &physics::RagdollDesc
+    skeleton: &anim::Skeleton
+    bind: &List<Transform>
+    morphology: &Morphology
+) -> List<Capacity> {
     let mut out: List<Capacity> = List::with_capacity(desc.bones.len)
     for i in 0..desc.bones.len {
         let mut load = load_on(desc, skeleton, bind, i)
@@ -209,7 +229,19 @@ pub fn capacities(desc: &physics::RagdollDesc, skeleton: &anim::Skeleton, bind: 
             }
         }
         let bone = desc.bones.get(i) else break
-        out.push(Capacity { stiffness, inertia, leg, free, limit, tone, mass: bone.mass, centre: mass_of(desc, i).centre, foot })
+        out.push(
+            Capacity {
+                stiffness,
+                inertia
+                leg
+                free
+                limit
+                tone
+                mass: bone.mass
+                centre: mass_of(desc, i).centre
+                foot
+            }
+        )
     }
     out
 }

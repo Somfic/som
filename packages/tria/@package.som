@@ -1,20 +1,20 @@
 Package {
     name: "tria"
     uses: [
-        local("../anim"),
-        local("../character"),
-        local("../cloth"),
-        local("../cui"),
-        local("../ecs"),
-        local("../human"),
-        local("../ik"),
-        local("../image"),
-        local("../jolt"),
-        local("../model"),
-        local("../physics"),
-        local("../ragdoll"),
-        local("../rndr"),
-        local("../sdl"),
+        local("../anim")
+        local("../character")
+        local("../cloth")
+        local("../cui")
+        local("../ecs")
+        local("../human")
+        local("../ik")
+        local("../image")
+        local("../jolt")
+        local("../model")
+        local("../physics")
+        local("../ragdoll")
+        local("../rndr")
+        local("../sdl")
         local("../wgpu")
     ]
 }

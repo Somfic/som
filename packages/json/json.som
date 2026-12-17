@@ -29,28 +29,28 @@ use som::mem
 /// One JSON value. An array is its values in order; an object is its members in the order
 /// they were written.
 pub enum Value {
-    Null,
-    Bool(bool),
-    Number(f64),
-    Text(string),
-    Array(List<Value>),
-    Object(List<Member>),
+    Null
+    Bool(bool)
+    Number(f64)
+    Text(string)
+    Array(List<Value>)
+    Object(List<Member>)
 }
 
 /// A member of an object: its key, and what it holds.
 pub struct Member {
-    pub key: string,
-    pub value: Value,
+    pub key: string
+    pub value: Value
 }
 
 /// Why a document isn't JSON, and where: `offset` is the byte (from 0, counting a byte order
 /// mark and the bytes of any part of a document that was given), `line` and `column` count
 /// from 1, the column in characters, so they point at what an editor shows.
 pub struct ParseError {
-    pub message: string,
-    pub offset: usize,
-    pub line: usize,
-    pub column: usize,
+    pub message: string
+    pub offset: usize
+    pub line: usize
+    pub column: usize
 }
 
 impl ParseError {
@@ -66,26 +66,26 @@ impl Display for ParseError {
 impl Value {
     /// Whether it is `null`.
     pub prop is_null: bool = match self {
-        Null => true,
-        _ => false,
+        Null => true
+        _ => false
     }
 
     /// What kind of value it is, as JSON says it: `"null"`, `"boolean"`, `"number"`, `"string"`,
     /// `"array"` or `"object"`.
     pub prop kind: string = match self {
-        Null => string::from("null"),
-        Bool(_) => string::from("boolean"),
-        Number(_) => string::from("number"),
-        Text(_) => string::from("string"),
-        Array(_) => string::from("array"),
-        Object(_) => string::from("object"),
+        Null => string::from("null")
+        Bool(_) => string::from("boolean")
+        Number(_) => string::from("number")
+        Text(_) => string::from("string")
+        Array(_) => string::from("array")
+        Object(_) => string::from("object")
     }
 
     /// How many values an array has, or members an object: 0 for anything else.
     pub prop len: usize = match self {
-        Array(items) => items.len,
-        Object(members) => members.len,
-        _ => 0,
+        Array(items) => items.len
+        Object(members) => members.len
+        _ => 0
     }
 
     /// The value of the member `key` of an object. `none` if it isn't an object or has no such
@@ -96,8 +96,8 @@ impl Value {
                 let i = last_member(members, key) else return none
                 let member = members.get(i) else return none
                 &member.value
-            },
-            _ => none,
+            }
+            _ => none
         }
     }
 
@@ -108,8 +108,8 @@ impl Value {
                 let i = last_member(members, &key) else return none
                 let member = members.get(i) else return none
                 &member.value
-            },
-            _ => none,
+            }
+            _ => none
         }
     }
 
@@ -125,28 +125,28 @@ impl Value {
     /// The value at `index` of an array. `none` if it isn't an array or is shorter.
     pub fn at(&self, index: usize) -> &Value? {
         match self {
-            Array(items) => items.get(index),
-            _ => none,
+            Array(items) => items.get(index)
+            _ => none
         }
     }
 
     /// An array's values, in order. `none` if it isn't an array.
     pub fn items(&self) -> &[Value]? = match self {
-        Array(items) => items.as_slice(),
-        _ => none,
+        Array(items) => items.as_slice()
+        _ => none
     }
 
     /// An object's members, in the order they were written, a repeated key as often as it was
     /// written. `none` if it isn't an object.
     pub fn members(&self) -> &[Member]? = match self {
-        Object(members) => members.as_slice(),
-        _ => none,
+        Object(members) => members.as_slice()
+        _ => none
     }
 
     /// The number, if it is one.
     pub fn as_f64(&self) -> f64? = match self {
-        Number(n) => n,
-        _ => none,
+        Number(n) => n
+        _ => none
     }
 
     /// The number as an `i64`, if it is one with no fraction that fits.
@@ -174,14 +174,14 @@ impl Value {
 
     /// The `true` or `false`, if it is one.
     pub fn as_bool(&self) -> bool? = match self {
-        Bool(b) => b,
-        _ => none,
+        Bool(b) => b
+        _ => none
     }
 
     /// The text, if it is a string.
     pub fn as_str(&self) -> &string? = match self {
-        Text(text) => text,
-        _ => none,
+        Text(text) => text
+        _ => none
     }
 
     /// The number in the member `key`: `none` if there is no such member, or it isn't a number.
@@ -253,12 +253,12 @@ impl Value {
 /// Equal if the same kind, and the same inside: the members of an object in the same order.
 impl Eq for Value {
     fn eq(self: &Value, other: &Value) -> bool = match self {
-        Null => match other { Null => true, _ => false },
-        Bool(a) => match other { Bool(b) => a == b, _ => false },
-        Number(a) => match other { Number(b) => a == b, _ => false },
-        Text(a) => match other { Text(b) => a == b, _ => false },
-        Array(a) => match other { Array(b) => same_items(a, b), _ => false },
-        Object(a) => match other { Object(b) => same_members(a, b), _ => false },
+        Null => match other { Null => true, _ => false }
+        Bool(a) => match other { Bool(b) => a == b, _ => false }
+        Number(a) => match other { Number(b) => a == b, _ => false }
+        Text(a) => match other { Text(b) => a == b, _ => false }
+        Array(a) => match other { Array(b) => same_items(a, b), _ => false }
+        Object(a) => match other { Object(b) => same_members(a, b), _ => false }
     }
 }
 
@@ -293,8 +293,8 @@ fn same_members(a: &List<Member>, b: &List<Member>) -> bool {
 /// Where the reader is in the document, and a buffer it keeps to make strings with escapes and
 /// numbers it can't convert by itself in, so there is no allocation for each.
 struct Cursor {
-    at: usize,
-    scratch: List<u8>,
+    at: usize
+    scratch: List<u8>
 }
 
 /// The document `text` writes. A byte order mark in front and space after it are fine; any
@@ -529,9 +529,13 @@ fn read_escape(bytes: &[u8], cur: &mut Cursor, at: usize) -> usize!ParseError {
     let first = hex4(bytes, at + 2) else fail error(bytes, at, "'\\u' needs four hex digits")
     if first >= 0xD800 && first <= 0xDBFF {
         // A high surrogate: a low one has to follow, and they are one character.
-        if peek(bytes, at + 6) != 92 || peek(bytes, at + 7) != 117 { fail error(bytes, at, "a high surrogate has to be followed by a low one") }
+        if peek(bytes, at + 6) != 92 || peek(bytes, at + 7) != 117 {
+            fail error(bytes, at, "a high surrogate has to be followed by a low one")
+        }
         let second = hex4(bytes, at + 8) else fail error(bytes, at + 6, "'\\u' needs four hex digits")
-        if second < 0xDC00 || second > 0xDFFF { fail error(bytes, at, "a high surrogate has to be followed by a low one") }
+        if second < 0xDC00 || second > 0xDFFF {
+            fail error(bytes, at, "a high surrogate has to be followed by a low one")
+        }
         push_utf8(&mut cur.scratch, 0x10000 + ((first - 0xD800) << 10) + (second - 0xDC00))
         return at + 12
     }
@@ -595,7 +599,10 @@ fn utf8_len(bytes: &[u8], at: usize) -> usize {
     if first >= 0xF0 && first <= 0xF4 {
         let low: u8 = if first == 0xF0 { 0x90 } else { 0x80 }
         let high: u8 = if first == 0xF4 { 0x8F } else { 0xBF }
-        if second < low || second > high || !is_continuation(peek(bytes, at + 2)) || !is_continuation(peek(bytes, at + 3)) { return 0 }
+        if second < low
+            || second > high
+            || !is_continuation(peek(bytes, at + 2))
+            || !is_continuation(peek(bytes, at + 3)) { return 0 }
         return 4
     }
     0
@@ -603,11 +610,29 @@ fn utf8_len(bytes: &[u8], at: usize) -> usize {
 
 /// The powers of ten a double holds exactly, 10^0 to 10^22.
 @const POWERS: [f64; 23] = [
-    1.0, 10.0, 100.0, 1000.0, 10000.0, 100000.0, 1000000.0, 10000000.0, 100000000.0,
-    1000000000.0, 10000000000.0, 100000000000.0, 1000000000000.0, 10000000000000.0,
-    100000000000000.0, 1000000000000000.0, 10000000000000000.0, 100000000000000000.0,
-    1000000000000000000.0, 10000000000000000000.0, 100000000000000000000.0,
-    1000000000000000000000.0, 10000000000000000000000.0,
+    1.0
+    10.0
+    100.0
+    1000.0
+    10000.0
+    100000.0
+    1000000.0
+    10000000.0
+    100000000.0
+    1000000000.0
+    10000000000.0
+    100000000000.0
+    1000000000000.0
+    10000000000000.0
+    100000000000000.0
+    1000000000000000.0
+    10000000000000000.0
+    100000000000000000.0
+    1000000000000000000.0
+    10000000000000000000.0
+    100000000000000000000.0
+    1000000000000000000000.0
+    10000000000000000000000.0
 ]
 
 /// The number that starts at the cursor: `-`, digits with no leading zero, a fraction, an
@@ -643,7 +668,9 @@ fn read_number(bytes: &[u8], cur: &mut Cursor) -> f64!ParseError {
     cur.at = i
     let value = convert(bytes, start, i, plain, &mut cur.scratch)
     // Past what a double holds: written out it would be `inf`, which JSON has no way to say.
-    if value > 1.7976931348623157e308 || value < -1.7976931348623157e308 { fail error(bytes, start, "the number is too large") }
+    if value > 1.7976931348623157e308 || value < -1.7976931348623157e308 {
+        fail error(bytes, start, "the number is too large")
+    }
     value
 }
 
@@ -714,10 +741,10 @@ fn convert(bytes: &[u8], start: usize, end: usize, plain: bool, scratch: &mut Li
 /// `pretty`.
 fn write_value(value: &Value, out: &mut List<u8>, pretty: bool, level: usize) {
     match value {
-        Null => push_text(out, "null".bytes),
-        Bool(b) => if b { push_text(out, "true".bytes) } else { push_text(out, "false".bytes) },
-        Number(n) => write_number(out, n),
-        Text(text) => write_string(out, text),
+        Null => push_text(out, "null".bytes)
+        Bool(b) => if b { push_text(out, "true".bytes) } else { push_text(out, "false".bytes) }
+        Number(n) => write_number(out, n)
+        Text(text) => write_string(out, text)
         Array(items) => {
             if items.is_empty {
                 push_text(out, "[]".bytes)
@@ -732,7 +759,7 @@ fn write_value(value: &Value, out: &mut List<u8>, pretty: bool, level: usize) {
             }
             if pretty { new_line(out, level) }
             out.push(93)
-        },
+        }
         Object(members) => {
             if members.is_empty {
                 push_text(out, "{{}}".bytes)
@@ -750,7 +777,7 @@ fn write_value(value: &Value, out: &mut List<u8>, pretty: bool, level: usize) {
             }
             if pretty { new_line(out, level) }
             out.push(125)
-        },
+        }
     }
 }
 

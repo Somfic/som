@@ -10,41 +10,75 @@
 
 /// A mesh made coarser: which of the mesh's vertices are kept, in order, and its triangles, three to each, numbering the kept ones.
 pub struct Simplified {
-    pub kept: List<usize>,
-    pub indices: List<u32>,
+    pub kept: List<usize>
+    pub indices: List<u32>
 }
 
 /// The error of moving a point off the planes it was on, as a symmetric 4 by 4: `p A p + 2 b·p + c`, the sum of the squares of its distances from each plane, weighed by each plane's area.
 @Copy
 struct Quadric {
-    xx: f32,
-    xy: f32,
-    xz: f32,
-    yy: f32,
-    yz: f32,
-    zz: f32,
-    bx: f32,
-    by: f32,
-    bz: f32,
-    c: f32,
+    xx: f32
+    xy: f32
+    xz: f32
+    yy: f32
+    yz: f32
+    zz: f32
+    bx: f32
+    by: f32
+    bz: f32
+    c: f32
 }
 
 impl Quadric {
-    fn zero() -> Quadric = Quadric { xx: 0.0, xy: 0.0, xz: 0.0, yy: 0.0, yz: 0.0, zz: 0.0, bx: 0.0, by: 0.0, bz: 0.0, c: 0.0 };
+    fn zero() -> Quadric = Quadric {
+        xx: 0.0
+        xy: 0.0
+        xz: 0.0
+        yy: 0.0
+        yz: 0.0
+        zz: 0.0
+        bx: 0.0
+        by: 0.0
+        bz: 0.0
+        c: 0.0
+    }
 
     /// The plane through `p` facing `n` (length 1), weighed by `w`.
     fn plane(n: Vec3, p: Vec3, w: f32) -> Quadric {
         let d = -n.dot(p)
-        Quadric { xx: w * n.x * n.x, xy: w * n.x * n.y, xz: w * n.x * n.z, yy: w * n.y * n.y, yz: w * n.y * n.z, zz: w * n.z * n.z, bx: w * d * n.x, by: w * d * n.y, bz: w * d * n.z, c: w * d * d }
+        Quadric {
+            xx: w * n.x * n.x
+            xy: w * n.x * n.y
+            xz: w * n.x * n.z
+            yy: w * n.y * n.y
+            yz: w * n.y * n.z
+            zz: w * n.z * n.z
+            bx: w * d * n.x
+            by: w * d * n.y
+            bz: w * d * n.z
+            c: w * d * d
+        }
     }
 
     fn plus(self, o: Quadric) -> Quadric = Quadric {
-        xx: self.xx + o.xx, xy: self.xy + o.xy, xz: self.xz + o.xz, yy: self.yy + o.yy, yz: self.yz + o.yz, zz: self.zz + o.zz,
-        bx: self.bx + o.bx, by: self.by + o.by, bz: self.bz + o.bz, c: self.c + o.c,
-    };
+        xx: self.xx + o.xx
+        xy: self.xy + o.xy
+        xz: self.xz + o.xz
+        yy: self.yy + o.yy
+        yz: self.yz + o.yz
+        zz: self.zz + o.zz
+        bx: self.bx + o.bx
+        by: self.by + o.by
+        bz: self.bz + o.bz
+        c: self.c + o.c
+    }
 
     fn error(self, p: Vec3) -> f32 {
-        let ap = vec3(self.xx * p.x + self.xy * p.y + self.xz * p.z, self.xy * p.x + self.yy * p.y + self.yz * p.z, self.xz * p.x + self.yz * p.y + self.zz * p.z)
+        let ap = vec3(
+            self.xx * p.x + self.xy * p.y + self.xz * p.z
+            self.xy * p.x + self.yy * p.y + self.yz * p.z
+            self.xz * p.x + self.yz * p.y + self.zz * p.z
+        )
         p.dot(ap) + 2.0 * (self.bx * p.x + self.by * p.y + self.bz * p.z) + self.c
     }
 }
@@ -52,9 +86,9 @@ impl Quadric {
 /// A fold of vertex `from` into its neighbour `into`, and what it costs.
 @Copy
 struct Fold {
-    from: usize,
-    into: usize,
-    cost: f32,
+    from: usize
+    into: usize
+    cost: f32
 }
 
 /// How much more an edge with one triangle weighs than the triangle does: what keeps a cut where it is.
@@ -64,24 +98,49 @@ struct Fold {
 @const LEAST_TURN: f32 = 0.2
 
 /// `positions` and their triangles `indices` (three each), with as few triangles as `target` or as near to it as folds that keep the rules allow.
-pub fn simplify(positions: &List<Vec3>, indices: &List<u32>, target: usize) -> Simplified = simplified(positions, &List::empty(), indices, target, (a: usize, b: usize) => true);
+pub fn simplify(positions: &List<Vec3>, indices: &List<u32>, target: usize) -> Simplified = simplified(
+    positions
+    &List::empty()
+    indices
+    target
+    (a: usize, b: usize) => true
+)
 
 /// `simplify`, and no fold may leave a triangle facing against its corners' `normals` (one for each of `positions`): a skin creased finer than the triangles that are left (the folds of a garment, a navel) is otherwise spanned by triangles
 /// that face into it, and what takes a triangle's facing for which way is out (a cloth drawn by them, a surface pushed out of) is turned inside out there.
-pub fn simplify_facing(positions: &List<Vec3>, normals: &List<Vec3>, indices: &List<u32>, target: usize) -> Simplified = simplified(positions, normals, indices, target, (a: usize, b: usize) => true);
+pub fn simplify_facing(
+    positions: &List<Vec3>
+    normals: &List<Vec3>
+    indices: &List<u32>
+    target: usize
+) -> Simplified = simplified(positions, normals, indices, target, (a: usize, b: usize) => true)
 
 /// `simplify_facing`, and only vertices `joins(a, b)` says may be one are folded together: a skin's, only those its joints carry alike. A fold across where an arm meets the trunk leaves a triangle with a corner on each, which
 /// when the arm is raised is stretched across the chest.
-pub fn simplify_joining<F: fn(usize, usize) -> bool>(positions: &List<Vec3>, normals: &List<Vec3>, indices: &List<u32>, target: usize, joins: F) -> Simplified = simplified(positions, normals, indices, target, joins);
+pub fn simplify_joining<F: fn(usize, usize) -> bool>(
+    positions: &List<Vec3>
+    normals: &List<Vec3>
+    indices: &List<u32>
+    target: usize
+    joins: F
+) -> Simplified = simplified(positions, normals, indices, target, joins)
 
-fn simplified<F: fn(usize, usize) -> bool>(positions: &List<Vec3>, normals: &List<Vec3>, indices: &List<u32>, target: usize, joins: F) -> Simplified {
+fn simplified<F: fn(usize, usize) -> bool>(
+    positions: &List<Vec3>
+    normals: &List<Vec3>
+    indices: &List<u32>
+    target: usize
+    joins: F
+) -> Simplified {
     let count = positions.len
-    let mut triangles: List<[usize; 3]> = List::with_capacity(indices.len / 3)
+    let mut triangles: List < [usize; 3] > = List::with_capacity(indices.len / 3)
     for t in 0..indices.len / 3 {
         let a = indices.get(3 * t) else break
         let b = indices.get(3 * t + 1) else break
         let c = indices.get(3 * t + 2) else break
-        if *a as usize >= count || *b as usize >= count || *c as usize >= count || a == b || b == c || a == c { continue }
+        if *a as usize >= count || *b as usize >= count || *c as usize >= count || a == b || b == c || a == c {
+            continue
+        }
         triangles.push([*a as usize, *b as usize, *c as usize])
     }
     let mut alive: List<bool> = List::with_capacity(triangles.len)
@@ -109,8 +168,12 @@ fn simplified<F: fn(usize, usize) -> bool>(positions: &List<Vec3>, normals: &Lis
         let mut done = 0
         for fold in &folds {
             if living <= target { break }
-            if flag(&touched, fold.from) || flag(&touched, fold.into) || flag(&gone, fold.from) || flag(&gone, fold.into) { continue }
-            if !joins(fold.from, fold.into) || !can_fold(positions, normals, &triangles, &alive, &around, fold.from, fold.into) { continue }
+            if flag(&touched, fold.from)
+                || flag(&touched, fold.into)
+                || flag(&gone, fold.from)
+                || flag(&gone, fold.into) { continue }
+            if !joins(fold.from, fold.into)
+                || !can_fold(positions, normals, &triangles, &alive, &around, fold.from, fold.into) { continue }
             // Every triangle with both dies; the rest of `from`'s go to `into`.
             let mine = around.get(fold.from) else continue
             let mut moving: List<usize> = List::empty()
@@ -174,7 +237,7 @@ fn flag(list: &List<bool>, i: usize) -> bool {
 }
 
 /// Each vertex's quadric: the planes of the triangles round it, by their areas, and for an edge only one triangle has, a plane across the edge, standing up from the triangle, that keeps the edge where it is.
-fn quadrics_of(positions: &List<Vec3>, triangles: &List<[usize; 3]>, around: &List<List<usize>>) -> List<Quadric> {
+fn quadrics_of(positions: &List<Vec3>, triangles: &List < [usize; 3] >, around: &List<List<usize>>) -> List<Quadric> {
     let mut out: List<Quadric> = List::with_capacity(positions.len)
     for _ in 0..positions.len { out.push(Quadric::zero()) }
     for t in 0..triangles.len {
@@ -212,7 +275,7 @@ fn quadrics_of(positions: &List<Vec3>, triangles: &List<[usize; 3]>, around: &Li
 }
 
 /// How many triangles have both `p` and `r`.
-fn shared(triangles: &List<[usize; 3]>, around: &List<List<usize>>, p: usize, r: usize) -> usize {
+fn shared(triangles: &List < [usize; 3] >, around: &List<List<usize>>, p: usize, r: usize) -> usize {
     let mine = around.get(p) else return 0
     let mut n = 0
     for t in mine {
@@ -223,7 +286,12 @@ fn shared(triangles: &List<[usize; 3]>, around: &List<List<usize>>, p: usize, r:
 }
 
 /// Each living edge's cheaper fold, one end into the other, cheapest first.
-fn folds_of(positions: &List<Vec3>, triangles: &List<[usize; 3]>, alive: &List<bool>, quadrics: &List<Quadric>) -> List<Fold> {
+fn folds_of(
+    positions: &List<Vec3>
+    triangles: &List < [usize; 3] >
+    alive: &List<bool>
+    quadrics: &List<Quadric>
+) -> List<Fold> {
     let mut folds: List<Fold> = List::empty()
     for t in 0..triangles.len {
         let live = alive.get(t) else break
@@ -241,7 +309,9 @@ fn folds_of(positions: &List<Vec3>, triangles: &List<[usize; 3]>, alive: &List<b
             let both = qp.plus(qr)
             let into_r = both.error(pr)
             let into_p = both.error(pp)
-            folds.push(if into_r <= into_p { Fold { from: p, into: r, cost: into_r } } else { Fold { from: r, into: p, cost: into_p } })
+            folds.push(if into_r <= into_p { Fold { from: p, into: r, cost: into_r } } else {
+                Fold { from: r, into: p, cost: into_p }
+            })
         }
     }
     folds.sort((f: &Fold) => f.cost)
@@ -250,7 +320,15 @@ fn folds_of(positions: &List<Vec3>, triangles: &List<[usize; 3]>, alive: &List<b
 
 // Whether `from` can be folded into `into`: the neighbours they have in common are only the ones across the triangles they share (else the mesh would pinch), and no triangle of `from`'s turns over or nearly, nor faces against
 /// its corners' `normals` (if there are any).
-fn can_fold(positions: &List<Vec3>, normals: &List<Vec3>, triangles: &List<[usize; 3]>, alive: &List<bool>, around: &List<List<usize>>, from: usize, into: usize) -> bool {
+fn can_fold(
+    positions: &List<Vec3>
+    normals: &List<Vec3>
+    triangles: &List < [usize; 3] >
+    alive: &List<bool>
+    around: &List<List<usize>>
+    from: usize
+    into: usize
+) -> bool {
     let theirs = neighbours(triangles, alive, around, into)
     let mine = neighbours(triangles, alive, around, from)
     let mut common = 0
@@ -297,7 +375,7 @@ fn can_fold(positions: &List<Vec3>, normals: &List<Vec3>, triangles: &List<[usiz
 }
 
 /// Whether `v` is on an edge that only one living triangle has: a cut, a hem.
-fn on_edge(triangles: &List<[usize; 3]>, alive: &List<bool>, around: &List<List<usize>>, v: usize) -> bool {
+fn on_edge(triangles: &List < [usize; 3] >, alive: &List<bool>, around: &List<List<usize>>, v: usize) -> bool {
     let near = neighbours(triangles, alive, around, v)
     let list = around.get(v) else return false
     for n in &near {
@@ -314,7 +392,12 @@ fn on_edge(triangles: &List<[usize; 3]>, alive: &List<bool>, around: &List<List<
 }
 
 /// The vertices that share a living triangle with `v`, once each.
-fn neighbours(triangles: &List<[usize; 3]>, alive: &List<bool>, around: &List<List<usize>>, v: usize) -> List<usize> {
+fn neighbours(
+    triangles: &List < [usize; 3] >
+    alive: &List<bool>
+    around: &List<List<usize>>
+    v: usize
+) -> List<usize> {
     let mut out: List<usize> = List::empty()
     let list = around.get(v) else return out
     for t in list {

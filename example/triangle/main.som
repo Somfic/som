@@ -7,17 +7,17 @@ use wgpu
 
 /// A corner of the triangle, as the mesh holds it.
 struct Point {
-    pub pos: Vec2,
-    pub colour: Color,
+    pub pos: Vec2
+    pub colour: Color
 }
 
 fn main() {
     let mut window = sdl::Window::open("triangle", 800, 600)
     let mut gpu = wgpu::Gpu::open(&window)
     let corners = [
-        Point { pos: vec2(0.0, 0.6), colour: Color::RED },
-        Point { pos: vec2(-0.6, -0.6), colour: Color::GREEN },
-        Point { pos: vec2(0.6, -0.6), colour: Color::BLUE },
+        Point { pos: vec2(0.0, 0.6), colour: Color::RED }
+        Point { pos: vec2(-0.6, -0.6), colour: Color::GREEN }
+        Point { pos: vec2(0.6, -0.6), colour: Color::BLUE }
     ]
     let triangle = gpu.mesh(&corners, &[0, 1, 2])
     let mut material = wgpu::Material::plain(vertex, fragment)

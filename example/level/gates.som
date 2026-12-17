@@ -3,13 +3,13 @@
 /// A way through a wall: where on the wall it is (the side nearest), how wide and how high.
 @Copy
 pub struct Gate {
-    pub at: Vec2,
-    pub width: f32,
-    pub height: f32,
+    pub at: Vec2
+    pub width: f32
+    pub height: f32
     /// How high its arch rises over its straight sides, to `height` (0 for a gate with a flat top): as much as half its width is a round arch, and more is pointed.
-    pub rise: f32 = 0.0,
+    pub rise: f32 = 0.0
     /// How high its floor is: 0 for a gate from the ground, or the height of the walk it is a door onto (`walk_doors`). `height` is over the ground all the same.
-    pub sill: f32 = 0.0,
+    pub sill: f32 = 0.0
 }
 
 /// The wall's outline with a point at each side of each gate, and for each side, how high it is open (0 for not), how high its arch rises and how high it is open from (its sill).
@@ -55,7 +55,15 @@ mod fn gated(outline: &List<Vec2>, gates: &List<Gate>) -> (List<Vec2>, List<f32>
 
 /// A gate through the side `e` of `path` (`cut` high): the profile's shape below the cut on each side of the way through, and its ceiling, from where the outside of the profile
 /// crosses the cut to where the inside does.
-mod fn gate_sides(built: &mut structure::Built, rings: &List<List<Vec2>>, section: &List<Vec2>, path: &List<Vec2>, e: usize, cut: f32, rise: f32) {
+mod fn gate_sides(
+    built: &mut structure::Built
+    rings: &List<List<Vec2>>
+    section: &List<Vec2>
+    path: &List<Vec2>
+    e: usize
+    cut: f32
+    rise: f32
+) {
     let n = path.len
     if e >= n { return }
     let up = vec3(0.0, 1.0, 0.0)
@@ -110,11 +118,21 @@ mod fn gate_sides(built: &mut structure::Built, rings: &List<List<Vec2>>, sectio
             let inner_middle = (ring_point(rings, inner, e) + ring_point(rings, inner, f)) * 0.5
             structure::arch_way(built, outer_middle, inner_middle, width, cut - rise, cut, &"outside", &"inside")
         } else {
-            built.quad(&"passage", lift(ring_point(rings, outer, e), cut), lift(ring_point(rings, outer, f), cut), lift(ring_point(rings, inner, f), cut), lift(ring_point(rings, inner, e), cut), vec2(0.0, 0.0), vec2(width, 0.0), vec2(width, deep), vec2(0.0, deep), -up)
+            built.quad(
+                &"passage"
+                lift(ring_point(rings, outer, e), cut)
+                lift(ring_point(rings, outer, f), cut)
+                lift(ring_point(rings, inner, f), cut)
+                lift(ring_point(rings, inner, e), cut)
+                vec2(0.0, 0.0)
+                vec2(width, 0.0)
+                vec2(width, deep)
+                vec2(0.0, deep)
+                -up
+            )
         }
     }
 }
-
 
 /// How wide a door onto a walk is at most, and how high it is over the walk, to the top of its round arch.
 @const DOOR_WIDTH: f32 = 1.0
@@ -147,7 +165,15 @@ mod fn walk_doors(walls: &List<Wall>, tower: &Tower) -> List<Gate> {
                 let width = DOOR_WIDTH.min(length - 0.1)
                 if width < 0.6 { continue }
                 let along = (s * length).clamp(width * 0.5 + 0.05, length - width * 0.5 - 0.05)
-                out.push(Gate { at: c + cd / length * along, width, height: walk + DOOR_HEIGHT, rise: width * 0.5, sill: walk })
+                out.push(
+                    Gate {
+                        at: c + cd / length * along
+                        width
+                        height: walk + DOOR_HEIGHT
+                        rise: width * 0.5
+                        sill: walk
+                    }
+                )
             }
         }
     }

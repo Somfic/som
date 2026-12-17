@@ -83,7 +83,7 @@ fn package(shared: bool, compression: u32, count: u32) -> List<u8> {
 }
 
 /// The package `bytes` written to a file of its own, opened, and the file removed.
-fn opened(name: string, bytes: &List<u8>) -> Package! {
+fn opened(name: string, bytes: &List<u8>) -> Package!{
     let path = temp_path(name)
     io::File::write(Share::share(&path), string::from_bytes(bytes.as_slice())) else e => @fail("writing {path}: {e}")
     let read = Package::open(Share::share(&path))
@@ -93,8 +93,8 @@ fn opened(name: string, bytes: &List<u8>) -> Package! {
 
 /// The message opening `bytes` as a package fails with.
 fn refused(name: string, bytes: &List<u8>) -> string = match opened(name, bytes) {
-    fail e => "{e}",
-    _ => @fail("the package should be refused"),
+    fail e => "{e}"
+    _ => @fail("the package should be refused")
 }
 
 @test
@@ -106,9 +106,15 @@ fn lists_the_resources_and_reads_each_one() {
     let read = Package::open(Share::share(&path)) else e => @fail("{e}")
     assert(read.entries.len == 2, "{read.entries.len}")
     let first = read.entries.get(0) else return
-    assert(first.key.kind == 7 && first.key.group == 1 && first.key.instance == 0x0000000500000006, "{first.key.instance}")
+    assert(
+        first.key.kind == 7 && first.key.group == 1 && first.key.instance == 0x0000000500000006
+        "{first.key.instance}"
+    )
     let second = read.entries.get(1) else return
-    assert(second.key.kind == 8 && second.key.group == 2 && second.key.instance == 0x0000000A0000000B, "{second.key.instance}")
+    assert(
+        second.key.kind == 8 && second.key.group == 2 && second.key.instance == 0x0000000A0000000B
+        "{second.key.instance}"
+    )
     let a = read.read(first) else e => @fail("{e}")
     assert(a.len == 3 && a[0] == 97 && a[2] == 99, "{a.len}")
     let b = read.read(second) else e => @fail("{e}")

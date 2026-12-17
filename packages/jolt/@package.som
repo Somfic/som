@@ -13,7 +13,7 @@ Package {
     // strength, a temp allocator and the once-a-process setup. Not Jolt's compute backends for
     // DirectX, Metal and Vulkan, which need their own SDKs.
     uses: [
-        local("../physics"),
+        local("../physics")
         Dependency::Extern {
             url: "github.com/jrouwe/JoltPhysics"
             at: "cf16769bb0ede9c45d57d06068ff0689e9702f5c"
@@ -22,7 +22,7 @@ Package {
             skip: ["Jolt/Compute/DX12/**", "Jolt/Compute/MTL/**", "Jolt/Compute/VK/**"]
             defines: defines()
             flags: flags()
-        },
+        }
         Dependency::Extern {
             url: "github.com/amerkoleci/joltc"
             at: "add2fadd57f06468c1a5f70d0833ad6cf669a95d"
@@ -34,6 +34,6 @@ Package {
             headers: ["include"]
             defines: defines()
             flags: flags()
-        },
+        }
     ]
 }

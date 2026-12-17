@@ -45,54 +45,54 @@
 /// What a material is made of, as glTF says, with a texture's part left to the caller: the
 /// factors.
 pub struct Params {
-    pub albedo: Color<ColorSpace::Linear>,
-    pub metallic: f32,
-    pub roughness: f32,
+    pub albedo: Color<ColorSpace::Linear>
+    pub metallic: f32
+    pub roughness: f32
     /// What light slows to inside it: 1.5 makes 4% of every colour reflected head-on.
-    pub ior: f32,
+    pub ior: f32
     /// How much of that is reflected at all, and of which colours: 1 and white leave it be.
-    pub specular: f32,
-    pub specular_color: Color<ColorSpace::Linear>,
+    pub specular: f32
+    pub specular_color: Color<ColorSpace::Linear>
     /// How much of a clear coat there is, 0 to 1, and how rough it is.
-    pub coat: f32,
-    pub coat_roughness: f32,
+    pub coat: f32
+    pub coat_roughness: f32
     /// The colour of a sheen, black for none, and how rough it is.
-    pub sheen_color: Color<ColorSpace::Linear>,
-    pub sheen_roughness: f32,
+    pub sheen_color: Color<ColorSpace::Linear>
+    pub sheen_roughness: f32
     /// How much of a thin film there is on it, 0 to 1, what it's made of (its `ior`), and how thick
     /// it is, in nanometres: between a least and a most, as far between as `film_thickness_at`
     /// says, 0 to 1.
-    pub film: f32,
-    pub film_ior: f32,
-    pub film_thickness_least: f32,
-    pub film_thickness_most: f32,
-    pub film_thickness_at: f32,
+    pub film: f32
+    pub film_ior: f32
+    pub film_thickness_least: f32
+    pub film_thickness_most: f32
+    pub film_thickness_at: f32
     /// How much of the light that isn't reflected goes through, 0 to 1; and how thick a volume it
     /// is, which says it's a solid if it's over 0.
-    pub transmission: f32,
-    pub volume_thickness: f32,
+    pub transmission: f32
+    pub volume_thickness: f32
     /// What a path inside the solid keeps of each colour after `attenuation_distance` of it (a
     /// very large one for none).
-    pub attenuation_color: Color<ColorSpace::Linear>,
-    pub attenuation_distance: f32,
+    pub attenuation_color: Color<ColorSpace::Linear>
+    pub attenuation_distance: f32
     /// How far the `ior` is spread over the colours: 0 for none, 1 about like crown glass.
-    pub dispersion: f32,
+    pub dispersion: f32
     /// How much the shine is stretched along a direction, 0 to 1, which only a `Brdf` given one
     /// (`with_tangent`) uses.
-    pub anisotropy: f32,
+    pub anisotropy: f32
     /// What scatters what goes through: how much (0 to 1, none at 0), the colour it comes out as
     /// after scattering many times, which replaces the base colour's for what goes through, and how
     /// far forward (-1 to 1) each scatter sends it.
-    pub scatter_strength: f32,
-    pub scatter_color: Color<ColorSpace::Linear>,
-    pub scatter_anisotropy: f32,
+    pub scatter_strength: f32
+    pub scatter_color: Color<ColorSpace::Linear>
+    pub scatter_anisotropy: f32
     /// How much of the light that scatters under the surface goes by a second, wider profile, 0 to 1 (`Scattering::tail`): skin's light goes both near and far, which one profile of one width does not. The real-time
     /// renderer's own, which no glTF says.
-    pub scatter_tail: f32,
+    pub scatter_tail: f32
     /// How much of the light a surface doesn't reflect it sends through diffusely and out of the other side, 0 to 1 (`KHR_materials_diffuse_transmission`),
     /// in what colour. The path tracer leaves it out; the real-time renderer's `Scattering` has it.
-    pub diffuse_transmission: f32,
-    pub diffuse_transmission_color: Color<ColorSpace::Linear>,
+    pub diffuse_transmission: f32
+    pub diffuse_transmission_color: Color<ColorSpace::Linear>
 }
 
 impl Copy for Params {}
@@ -103,32 +103,32 @@ impl Params {
     pub fn plain(albedo: Color<ColorSpace::Linear>, metallic: f32, roughness: f32) -> Params {
         Params {
             albedo,
-            metallic,
-            roughness,
-            ior: 1.5,
-            specular: 1.0,
-            specular_color: linear(1.0, 1.0, 1.0),
-            coat: 0.0,
-            coat_roughness: 0.0,
-            sheen_color: linear(0.0, 0.0, 0.0),
-            sheen_roughness: 0.0,
-            film: 0.0,
-            film_ior: 1.3,
-            film_thickness_least: 100.0,
-            film_thickness_most: 400.0,
-            film_thickness_at: 1.0,
-            transmission: 0.0,
-            volume_thickness: 0.0,
-            attenuation_color: linear(1.0, 1.0, 1.0),
-            attenuation_distance: 1000000000000000000000000000000.0,
-            dispersion: 0.0,
-            anisotropy: 0.0,
-            scatter_strength: 0.0,
-            scatter_color: linear(1.0, 1.0, 1.0),
-            scatter_anisotropy: 0.0,
-            scatter_tail: 0.0,
-            diffuse_transmission: 0.0,
-            diffuse_transmission_color: linear(1.0, 1.0, 1.0),
+            metallic
+            roughness
+            ior: 1.5
+            specular: 1.0
+            specular_color: linear(1.0, 1.0, 1.0)
+            coat: 0.0
+            coat_roughness: 0.0
+            sheen_color: linear(0.0, 0.0, 0.0)
+            sheen_roughness: 0.0
+            film: 0.0
+            film_ior: 1.3
+            film_thickness_least: 100.0
+            film_thickness_most: 400.0
+            film_thickness_at: 1.0
+            transmission: 0.0
+            volume_thickness: 0.0
+            attenuation_color: linear(1.0, 1.0, 1.0)
+            attenuation_distance: 1000000000000000000000000000000.0
+            dispersion: 0.0
+            anisotropy: 0.0
+            scatter_strength: 0.0
+            scatter_color: linear(1.0, 1.0, 1.0)
+            scatter_anisotropy: 0.0
+            scatter_tail: 0.0
+            diffuse_transmission: 0.0
+            diffuse_transmission_color: linear(1.0, 1.0, 1.0)
         }
     }
 }
@@ -138,7 +138,9 @@ impl Params {
     /// exponent of its `exp(-k * distance)`.
     pub fn absorption(&self) -> Color<ColorSpace::Linear> {
         let d = .attenuation_distance.max(0.000001)
-        linear(-(.attenuation_color.r.max(0.0001)).ln() / d, -(.attenuation_color.g.max(0.0001)).ln() / d, -(.attenuation_color.b.max(0.0001)).ln() / d)
+        linear(-(.attenuation_color.r.max(0.0001)).ln() / d, -(.attenuation_color.g.max(0.0001)).ln() / d, -(
+            .attenuation_color.b.max(0.0001)
+        ).ln() / d)
     }
 }
 
@@ -147,20 +149,20 @@ impl Params {
 /// Of the same `Params` the path tracer follows through the solid by rays.
 pub struct Scattering {
     /// How much of the matte light is scattered under the surface before it's let out, 0 to 1: 0 for what only lets light through, or lets none.
-    pub blur: f32,
+    pub blur: f32
     /// How far light goes under the surface before it scatters, of each colour: the mean free path, in the model's units.
-    pub distance: Color<ColorSpace::Linear>,
+    pub distance: Color<ColorSpace::Linear>
     /// The shape of the profile of the light that comes out round where it went in, of each colour (Burley's `s`, from the colour the scattering adds up to).
-    pub shape: Color<ColorSpace::Linear>,
+    pub shape: Color<ColorSpace::Linear>
     /// How much of the light that falls on the back goes through, 0 to 1, and how much of each colour of it is kept over the thickness `thickness`, 0 where it isn't said.
-    pub through: f32,
-    pub kept: Color<ColorSpace::Linear>,
+    pub through: f32
+    pub kept: Color<ColorSpace::Linear>
     /// How thick the solid is, in the model's units: 0 where it isn't said.
-    pub thickness: f32,
+    pub thickness: f32
     /// The colour the scattering adds up to (`scatter_color`), of each colour, from 0 to 1: the albedo of the profile.
-    pub colour: Color<ColorSpace::Linear>,
+    pub colour: Color<ColorSpace::Linear>
     /// How much of what scatters under the surface goes by a profile `TAIL_SPREAD` times as wide, 0 to 1.
-    pub tail: f32,
+    pub tail: f32
 }
 
 impl Copy for Scattering {}
@@ -186,7 +188,16 @@ impl Params {
         // Most materials scatter nothing, which is found before any of the rest is worked out.
         if .scatter_strength <= 0.0 && .diffuse_transmission <= 0.0 {
             let one = linear(1.0, 1.0, 1.0)
-            return Scattering { blur: 0.0, distance: one, shape: one, through: 0.0, kept: one, thickness: 0.0, colour: one, tail: 0.0 }
+            return Scattering {
+                blur: 0.0
+                distance: one
+                shape: one
+                through: 0.0
+                kept: one
+                thickness: 0.0
+                colour: one
+                tail: 0.0
+            }
         }
         let metal = .metallic.clamp(0.0, 1.0)
         let k = .absorption()
@@ -196,7 +207,11 @@ impl Params {
         let scatters = strength > 0.0 && mean > 0.00001 && solid
         let thickness = .volume_thickness.max(0.0)
         let floor = mean * FARTHEST_SHARE
-        let colour = linear(.scatter_color.r.clamp(0.0, 0.999), .scatter_color.g.clamp(0.0, 0.999), .scatter_color.b.clamp(0.0, 0.999))
+        let colour = linear(
+            .scatter_color.r.clamp(0.0, 0.999)
+            .scatter_color.g.clamp(0.0, 0.999)
+            .scatter_color.b.clamp(0.0, 0.999)
+        )
         let by_transmission = .diffuse_transmission.clamp(0.0, 1.0) * (1.0 - metal)
         // What scatters and is thick enough to say lets some through, as thick as it is, in the colour it scatters to.
         let by_scattering = if scatters && thickness > 0.0 { strength } else { 0.0 }
@@ -204,18 +219,23 @@ impl Params {
         let tint = if by_transmission >= by_scattering {
             .diffuse_transmission_color
         } else {
-            linear(1.0 + (.scatter_color.r - 1.0) * strength, 1.0 + (.scatter_color.g - 1.0) * strength, 1.0 + (.scatter_color.b - 1.0) * strength)
+            linear(
+                1.0 + (.scatter_color.r - 1.0) * strength
+                1.0 + (.scatter_color.g - 1.0) * strength
+                1.0 + (.scatter_color.b - 1.0) * strength
+            )
         }
-        Scattering {
-            blur: if scatters { strength } else { 0.0 },
-            distance: if scatters { linear(1.0 / k.r.max(floor), 1.0 / k.g.max(floor), 1.0 / k.b.max(floor)) } else { linear(1.0, 1.0, 1.0) },
-            shape: linear(profile_shape(colour.r), profile_shape(colour.g), profile_shape(colour.b)),
-            through,
-            kept: linear((-k.r * thickness).exp() * tint.r, (-k.g * thickness).exp() * tint.g, (-k.b * thickness).exp() * tint.b),
-            thickness,
-            colour,
-            tail: .scatter_tail.clamp(0.0, 0.95),
-        }
+        Scattering { blur: if scatters { strength } else { 0.0 }, distance: if scatters {
+            linear(1.0 / k.r.max(floor), 1.0 / k.g.max(floor), 1.0 / k.b.max(floor))
+        } else {
+            linear(1.0, 1.0, 1.0)
+        }, shape: linear(
+            profile_shape(colour.r)
+            profile_shape(colour.g)
+            profile_shape(colour.b)
+        ), through, kept: linear((-k.r * thickness).exp() * tint.r, (-k.g * thickness).exp() * tint.g, (
+            -k.b * thickness
+        ).exp() * tint.b), thickness, colour, tail: .scatter_tail.clamp(0.0, 0.95) }
     }
 
     /// The material as the real-time renderer's surfaces have it: a solid that scatters light under its surface is as matte as it looks (its colour the base colour's times what the
@@ -226,7 +246,11 @@ impl Params {
         let mut p = *self
         // A solid that lets light through (a transmission) is the colour it scatters to; what is opaque already has its colour, which the scattering only blurs.
         if scattering.blur > 0.0 && .transmission > 0.0 {
-            let tint = linear(1.0 + (.scatter_color.r - 1.0) * scattering.blur, 1.0 + (.scatter_color.g - 1.0) * scattering.blur, 1.0 + (.scatter_color.b - 1.0) * scattering.blur)
+            let tint = linear(
+                1.0 + (.scatter_color.r - 1.0) * scattering.blur
+                1.0 + (.scatter_color.g - 1.0) * scattering.blur
+                1.0 + (.scatter_color.b - 1.0) * scattering.blur
+            )
             p.albedo = p.albedo * tint
             p.transmission = 0.0
         }
@@ -239,7 +263,12 @@ impl Scattering {
     /// How much of the light of a lamp the direction `to_light` away from a surface facing `normal` (to the eye) goes through the surface's back and comes out of the front,
     /// as diffuse transmission does: the cosine on the back, what the colour of the surface (`albedo`) and the thickness (`kept`) leave of it, and the share that goes through. In
     /// the same light a `Lit` is.
-    pub fn lit_through(&self, albedo: Color<ColorSpace::Linear>, normal: Vec3, to_light: Vec3) -> Color<ColorSpace::Linear> {
+    pub fn lit_through(
+        &self
+        albedo: Color<ColorSpace::Linear>
+        normal: Vec3
+        to_light: Vec3
+    ) -> Color<ColorSpace::Linear> {
         let back = (-normal.dot(to_light)).clamp(0.0, 1.0)
         albedo * .kept * (.through * back)
     }
@@ -249,31 +278,31 @@ impl Scattering {
 /// Black where the path ends: it went into the surface. `shine` is whether it went by a shine,
 /// not the matte.
 pub struct Bounce {
-    pub dir: Vec3,
-    pub weight: Color<ColorSpace::Linear>,
-    pub shine: bool,
+    pub dir: Vec3
+    pub weight: Color<ColorSpace::Linear>
+    pub shine: bool
     /// Whether it goes through to the other side of the surface; and if it does and the surface is a
     /// solid, whether that's into it (`enters`) or out of it (`through` and not `enters`, for a
     /// path that was inside).
-    pub through: bool,
-    pub enters: bool,
+    pub through: bool
+    pub enters: bool
     /// Which colour a dispersed path is, 0 red, 1 green, 2 blue: -1 for one that isn't.
-    pub channel: i32,
+    pub channel: i32
 }
 
 /// What of the light from one way a surface sends to another, in the matte and in the shine: the
 /// matte's is its colour's, so it's divided by it to leave how much light fell, and the shine's
 /// isn't, so a highlight is as bright as the light is however dark the surface's colour.
 pub struct Lit {
-    pub matte: Color<ColorSpace::Linear>,
-    pub shine: Color<ColorSpace::Linear>,
+    pub matte: Color<ColorSpace::Linear>
+    pub shine: Color<ColorSpace::Linear>
 }
 
 impl Copy for Lit {}
 
 impl Lit {
     /// Both.
-    pub fn total(&self) -> Color<ColorSpace::Linear> = .matte + .shine;
+    pub fn total(&self) -> Color<ColorSpace::Linear> = .matte + .shine
 }
 
 /// How a matte surface sends light back: the same everywhere (`Lambert`), or, as Disney's does, a little more towards the way the light came
@@ -286,35 +315,35 @@ impl Copy for Diffuse {}
 /// What a surface does to light.
 pub struct Brdf {
     /// What the matte part keeps of each colour.
-    pub matte: Color<ColorSpace::Linear>,
+    pub matte: Color<ColorSpace::Linear>
     /// What the shine reflects of each colour head-on, and at a glance.
-    pub f0: Color<ColorSpace::Linear>,
-    pub f90: f32,
+    pub f0: Color<ColorSpace::Linear>
+    pub f90: f32
     /// How wide the lobe is: `roughness` squared.
-    pub alpha: f32,
-    pub coat: f32,
-    pub coat_alpha: f32,
-    pub sheen: Color<ColorSpace::Linear>,
-    pub sheen_alpha: f32,
-    pub film: f32,
-    pub film_ior: f32,
-    pub film_thickness: f32,
+    pub alpha: f32
+    pub coat: f32
+    pub coat_alpha: f32
+    pub sheen: Color<ColorSpace::Linear>
+    pub sheen_alpha: f32
+    pub film: f32
+    pub film_ior: f32
+    pub film_thickness: f32
     /// What a dielectric part keeps of each colour, before transmission takes its share.
-    pub dielectric: Color<ColorSpace::Linear>,
+    pub dielectric: Color<ColorSpace::Linear>
     /// The share of that which goes through; whether it's into a solid; the `ior` and its spread.
-    pub transmission: f32,
-    pub solid: bool,
-    pub ior: f32,
-    pub dispersion: f32,
+    pub transmission: f32
+    pub solid: bool
+    pub ior: f32
+    pub dispersion: f32
     /// How much the lobe is stretched, and along which way (a length of 0 for none given).
-    pub aniso: f32,
-    pub tangent: Vec3,
+    pub aniso: f32
+    pub tangent: Vec3
     /// What what goes through comes out as, and how it's scattered.
-    pub through_tint: Color<ColorSpace::Linear>,
-    pub scatter_strength: f32,
-    pub scatter_anisotropy: f32,
+    pub through_tint: Color<ColorSpace::Linear>
+    pub scatter_strength: f32
+    pub scatter_anisotropy: f32
     /// How the matte part sends light back, which `lit_by` goes by: Burley's unless `with_diffuse` says otherwise.
-    pub diffuse: Diffuse,
+    pub diffuse: Diffuse
 }
 
 impl Copy for Bounce {}
@@ -329,35 +358,40 @@ impl Brdf {
         let sheen_rough = p.sheen_roughness.clamp(0.0, 1.0)
         let reach = (p.ior - 1.0) / (p.ior + 1.0)
         let head_on = reach * reach
-        let dielectric = linear((head_on * p.specular_color.r).min(1.0), (head_on * p.specular_color.g).min(1.0), (head_on * p.specular_color.b).min(1.0))
+        let dielectric = linear((head_on * p.specular_color.r).min(1.0), (head_on * p.specular_color.g).min(1.0), (
+            head_on * p.specular_color.b
+        ).min(1.0))
         let transmission = p.transmission.clamp(0.0, 1.0) * (1.0 - metal)
         Brdf {
-            matte: p.albedo * ((1.0 - metal) * (1.0 - transmission)),
-            dielectric: p.albedo * (1.0 - metal),
-            transmission,
-            solid: p.volume_thickness > 0.0,
-            ior: p.ior.max(1.0),
-            dispersion: p.dispersion.max(0.0),
-            aniso: p.anisotropy.clamp(0.0, 1.0),
-            tangent: vec3(0.0, 0.0, 0.0),
+            matte: p.albedo * ((1.0 - metal) * (1.0 - transmission))
+            dielectric: p.albedo * (1.0 - metal)
+            transmission
+            solid: p.volume_thickness > 0.0
+            ior: p.ior.max(1.0)
+            dispersion: p.dispersion.max(0.0)
+            aniso: p.anisotropy.clamp(0.0, 1.0)
+            tangent: vec3(0.0, 0.0, 0.0)
             through_tint: if p.volume_thickness > 0.0 || p.scatter_strength <= 0.0 {
                 p.albedo * (1.0 - metal)
             } else {
                 (p.albedo + (p.scatter_color - p.albedo) * p.scatter_strength.clamp(0.0, 1.0)) * (1.0 - metal)
-            },
-            scatter_strength: p.scatter_strength.clamp(0.0, 1.0),
-            scatter_anisotropy: p.scatter_anisotropy.clamp(-0.9999, 0.9999),
-            f0: dielectric * (1.0 - metal) + p.albedo * metal,
-            f90: p.specular * (1.0 - metal) + metal,
-            alpha: (rough * rough).max(LEAST_ALPHA),
-            coat: p.coat.clamp(0.0, 1.0),
-            coat_alpha: (coat_rough * coat_rough).max(LEAST_ALPHA),
-            sheen: p.sheen_color,
-            sheen_alpha: (sheen_rough * sheen_rough).max(LEAST_SHEEN_ALPHA),
-            film: p.film.clamp(0.0, 1.0),
-            film_ior: p.film_ior.max(1.0),
-            film_thickness: (p.film_thickness_least + (p.film_thickness_most - p.film_thickness_least) * p.film_thickness_at.clamp(0.0, 1.0)).max(0.0),
-            diffuse: Diffuse::Burley,
+            }
+            scatter_strength: p.scatter_strength.clamp(0.0, 1.0)
+            scatter_anisotropy: p.scatter_anisotropy.clamp(-0.9999, 0.9999)
+            f0: dielectric * (1.0 - metal) + p.albedo * metal
+            f90: p.specular * (1.0 - metal) + metal
+            alpha: (rough * rough).max(LEAST_ALPHA)
+            coat: p.coat.clamp(0.0, 1.0)
+            coat_alpha: (coat_rough * coat_rough).max(LEAST_ALPHA)
+            sheen: p.sheen_color
+            sheen_alpha: (sheen_rough * sheen_rough).max(LEAST_SHEEN_ALPHA)
+            film: p.film.clamp(0.0, 1.0)
+            film_ior: p.film_ior.max(1.0)
+            film_thickness: (
+                p.film_thickness_least
+                    + (p.film_thickness_most - p.film_thickness_least) * p.film_thickness_at.clamp(0.0, 1.0)
+            ).max(0.0)
+            diffuse: Diffuse::Burley
         }
     }
 
@@ -388,7 +422,7 @@ impl Brdf {
     }
 
     /// Whether the highlight is stretched: it has a way and some strength.
-    fn stretched(&self) -> bool = .aniso > 0.0 && .tangent.dot(.tangent) > 0.0001;
+    fn stretched(&self) -> bool = .aniso > 0.0 && .tangent.dot(.tangent) > 0.0001
 
     /// How wide the lobe is along its way to stretch (the first) and across it (the second).
     fn alphas(&self) -> Vec2 {
@@ -414,7 +448,7 @@ impl Brdf {
 
     /// How much of the light a clear coat takes, at `cos` to the normal, of what it covers: all of it
     /// but what the coat reflects.
-    fn covered(&self, cos: f32) -> f32 = 1.0 - .coat * coat_fresnel(cos);
+    fn covered(&self, cos: f32) -> f32 = 1.0 - .coat * coat_fresnel(cos)
 
     /// How much of what's under a sheen is left of it, for light leaving at `cos_l` and seen at
     /// `cos_v`: the sheen takes its albedo at each angle, and the more of the two is the one that
@@ -446,12 +480,16 @@ impl Brdf {
         let nh = n.dot(h).max(0.0)
         // What lies under the coat and the sheen is what they leave of it.
         let under = .covered(cos_v) * .unsheened(cos_v, cos_l)
-        let spread = if .stretched() { .stretched_lobe(n, v, l, h, cos_l, cos_v, nh) } else { lobe(nh, cos_l, cos_v, .alpha) }
+        let spread = if .stretched() { .stretched_lobe(n, v, l, h, cos_l, cos_v, nh) } else {
+            lobe(nh, cos_l, cos_v, .alpha)
+        }
         let base = (f * .multiscattered(cos_v)) * (spread * under)
-        let matte = (.matte * (linear(1.0, 1.0, 1.0) - f)) * (cos_l * under * .diffuse_share(cos_l, cos_v, l.dot(h).max(0.0)))
+        let matte = (.matte * (linear(1.0, 1.0, 1.0) - f))
+            * (cos_l * under * .diffuse_share(cos_l, cos_v, l.dot(h).max(0.0)))
         let mut shine = base
         if .coat > 0.0 {
-            shine += linear(1.0, 1.0, 1.0) * (.coat * coat_fresnel(v.dot(h).max(0.0)) * lobe(nh, cos_l, cos_v, .coat_alpha))
+            shine += linear(1.0, 1.0, 1.0)
+                * (.coat * coat_fresnel(v.dot(h).max(0.0)) * lobe(nh, cos_l, cos_v, .coat_alpha))
         }
         if .sheen.r + .sheen.g + .sheen.b > 0.0 {
             // Charlie's lobe, seen from the middle: sin to a power, and Ashikhmin's visibility.
@@ -486,14 +524,18 @@ impl Brdf {
     pub fn sample(&self, n: Vec3, v: Vec3, channel: i32, rng: &mut Random) -> Bounce {
         let cos_v = n.dot(v)
         let black = linear(0.0, 0.0, 0.0)
-        if cos_v <= 0.0 { return Bounce { dir: n, weight: black, shine: false, through: false, enters: false, channel } }
+        if cos_v <= 0.0 {
+            return Bounce { dir: n, weight: black, shine: false, through: false, enters: false, channel }
+        }
         // The coat, when there is one, is picked now and then, at most a quarter of the time.
         let coat_picked = .coat * 0.25
         if coat_picked > 0.0 && rng.next() < coat_picked {
             let h = facet(n, v, .coat_alpha, rng)
             let dir = h * (2.0 * v.dot(h)) - v
             let cos_l = n.dot(dir)
-            if cos_l <= 0.0 { return Bounce { dir: n, weight: black, shine: true, through: false, enters: false, channel } }
+            if cos_l <= 0.0 {
+                return Bounce { dir: n, weight: black, shine: true, through: false, enters: false, channel }
+            }
             let a2 = .coat_alpha * .coat_alpha
             let kept = .coat * coat_fresnel(v.dot(h).max(0.0)) * smith(cos_l, a2) / coat_picked
             return Bounce { dir, weight: linear(kept, kept, kept), shine: true, through: false, enters: false, channel }
@@ -502,7 +544,9 @@ impl Brdf {
         let covered = .covered(cos_v)
         let matte_light = luminance(.dielectric)
         let shine_light = luminance(.f0)
-        let shines = if matte_light < 0.0001 { 1.0 } else { (shine_light / (shine_light + matte_light)).clamp(LEAST_SHINE, MOST_SHINE) }
+        let shines = if matte_light < 0.0001 { 1.0 } else {
+            (shine_light / (shine_light + matte_light)).clamp(LEAST_SHINE, MOST_SHINE)
+        }
         if rng.next() >= shines {
             // What isn't reflected is let through by `transmission` of it, and the rest is spread
             // about the normal, as a matte surface does. Either keeps the dielectric colour: the
@@ -512,7 +556,14 @@ impl Brdf {
                 return .transmit(n, v, .through_tint * (share * .unsheened(cos_v, cos_v)), channel, rng)
             }
             let dir = (n + rng.direction()).normalized
-            return Bounce { dir, weight: .dielectric * (share * .unsheened(cos_v, n.dot(dir))), shine: false, through: false, enters: false, channel }
+            return Bounce {
+                dir,
+                weight: .dielectric * (share * .unsheened(cos_v, n.dot(dir)))
+                shine: false
+                through: false
+                enters: false
+                channel
+            }
         }
         let t = if .stretched() { .along(n) } else { any_tangent(n) }
         let b = n.cross(t)
@@ -522,7 +573,15 @@ impl Brdf {
         let cos_l = n.dot(dir)
         if cos_l <= 0.0 { return Bounce { dir: n, weight: black, shine: true, through: false, enters: false, channel } }
         let f = .fresnel(v.dot(h).max(0.0))
-        let hidden = 2.0 / (1.0 + (1.0 + (a.x * a.x * t.dot(dir) * t.dot(dir) + a.y * a.y * b.dot(dir) * b.dot(dir)) / (cos_l * cos_l)).sqrt())
+        let hidden = 2.0
+            / (
+                1.0
+                    + (
+                        1.0
+                            + (a.x * a.x * t.dot(dir) * t.dot(dir) + a.y * a.y * b.dot(dir) * b.dot(dir))
+                                / (cos_l * cos_l)
+                    ).sqrt()
+            )
         let kept = (f * .multiscattered(cos_v)) * (hidden * covered * .unsheened(cos_v, cos_l) / (shines * rest))
         Bounce { dir, weight: kept, shine: true, through: false, enters: false, channel }
     }
@@ -540,8 +599,12 @@ impl Brdf {
         let black = linear(0.0, 0.0, 0.0)
         if !.solid {
             // A scattering sheet sends it on turned, in a cone about straight on.
-            let straight = if .scatter_strength > 0.0 && rng.next() < .scatter_strength { turned(-v, .scatter_anisotropy, rng) } else { -v }
-            if n.dot(straight) >= 0.0 { return Bounce { dir: n, weight: black, shine: true, through: true, enters: false, channel } }
+            let straight = if .scatter_strength > 0.0 && rng.next() < .scatter_strength {
+                turned(-v, .scatter_anisotropy, rng)
+            } else { -v }
+            if n.dot(straight) >= 0.0 {
+                return Bounce { dir: n, weight: black, shine: true, through: true, enters: false, channel }
+            }
             return Bounce { dir: straight, weight: kept, shine: true, through: true, enters: false, channel }
         }
         let mut colour = channel
@@ -549,11 +612,17 @@ impl Brdf {
         if .dispersion > 0.0 && colour < 0 {
             colour = (rng.next() * 3.0) as i32
             if colour > 2 { colour = 2 }
-            weight = linear(if colour == 0 { kept.r * 3.0 } else { 0.0 }, if colour == 1 { kept.g * 3.0 } else { 0.0 }, if colour == 2 { kept.b * 3.0 } else { 0.0 })
+            weight = linear(
+                if colour == 0 { kept.r * 3.0 } else { 0.0 }
+                if colour == 1 { kept.g * 3.0 } else { 0.0 }
+                if colour == 2 { kept.b * 3.0 } else { 0.0 }
+            )
         }
         let h = facet(n, v, .alpha, rng)
         let bent = refract(-v, h, 1.0 / .ior_of(colour))
-        if bent.w < 0.5 || n.dot(bent.xyz) >= 0.0 { return Bounce { dir: n, weight: black, shine: true, through: true, enters: true, channel: colour } }
+        if bent.w < 0.5 || n.dot(bent.xyz) >= 0.0 {
+            return Bounce { dir: n, weight: black, shine: true, through: true, enters: true, channel: colour }
+        }
         Bounce { dir: bent.xyz, weight, shine: true, through: true, enters: true, channel: colour }
     }
 
@@ -569,11 +638,15 @@ impl Brdf {
         let reflected = dielectric_fresnel(cos_i, ior)
         if rng.next() < reflected {
             let dir = h * (2.0 * v.dot(h)) - v
-            if n.dot(dir) <= 0.0 { return Bounce { dir: n, weight: black, shine: true, through: false, enters: false, channel } }
+            if n.dot(dir) <= 0.0 {
+                return Bounce { dir: n, weight: black, shine: true, through: false, enters: false, channel }
+            }
             return Bounce { dir, weight: white, shine: true, through: false, enters: false, channel }
         }
         let bent = refract(-v, h, ior)
-        if bent.w < 0.5 || n.dot(bent.xyz) >= 0.0 { return Bounce { dir: n, weight: black, shine: true, through: true, enters: false, channel } }
+        if bent.w < 0.5 || n.dot(bent.xyz) >= 0.0 {
+            return Bounce { dir: n, weight: black, shine: true, through: true, enters: false, channel }
+        }
         Bounce { dir: bent.xyz, weight: white, shine: true, through: true, enters: false, channel }
     }
 }
@@ -583,15 +656,15 @@ impl Brdf {
 pub struct Medium {
     /// How much light is lost to absorbing and to scattering together, of each colour, for each
     /// unit of distance.
-    pub extinction: Color<ColorSpace::Linear>,
+    pub extinction: Color<ColorSpace::Linear>
     /// How much of what's lost to either is scattered, not absorbed, of each colour.
-    pub albedo: Color<ColorSpace::Linear>,
+    pub albedo: Color<ColorSpace::Linear>
     /// How far forward each scatter sends light.
-    pub anisotropy: f32,
+    pub anisotropy: f32
     /// The mean of `extinction`, which lengths are picked by.
-    pub mean: f32,
+    pub mean: f32
     /// Whether it scatters at all: it takes light and has some strength.
-    pub scatters: bool,
+    pub scatters: bool
 }
 
 impl Copy for Medium {}
@@ -606,21 +679,29 @@ impl Medium {
         let strength = p.scatter_strength.clamp(0.0, 1.0)
         Medium {
             extinction,
-            albedo: linear(albedo_of(p.scatter_color.r) * strength, albedo_of(p.scatter_color.g) * strength, albedo_of(p.scatter_color.b) * strength),
-            anisotropy: p.scatter_anisotropy.clamp(-0.9999, 0.9999),
-            mean,
-            scatters: strength > 0.0 && mean > 0.00001,
+            albedo: linear(
+                albedo_of(p.scatter_color.r) * strength
+                albedo_of(p.scatter_color.g) * strength
+                albedo_of(p.scatter_color.b) * strength
+            )
+            anisotropy: p.scatter_anisotropy.clamp(-0.9999, 0.9999)
+            mean
+            scatters: strength > 0.0 && mean > 0.00001
         }
     }
 
     /// How far a path goes before it's scattered: picked as if every colour lost light at the mean
     /// rate, which `scattered` and `passed` make up for.
-    pub fn flight(&self, rng: &mut Random) -> f32 = -(1.0 - rng.next()).ln() / .mean;
+    pub fn flight(&self, rng: &mut Random) -> f32 = -(1.0 - rng.next()).ln() / .mean
 
     /// How much of its light a path keeps, of each colour, if it's scattered after `s`.
     pub fn scattered(&self, s: f32) -> Color<ColorSpace::Linear> {
         let rate = (-.mean * s).exp() * .mean
-        linear(.albedo.r * .extinction.r * (-.extinction.r * s).exp() / rate, .albedo.g * .extinction.g * (-.extinction.g * s).exp() / rate, .albedo.b * .extinction.b * (-.extinction.b * s).exp() / rate)
+        linear(
+            .albedo.r * .extinction.r * (-.extinction.r * s).exp() / rate
+            .albedo.g * .extinction.g * (-.extinction.g * s).exp() / rate
+            .albedo.b * .extinction.b * (-.extinction.b * s).exp() / rate
+        )
     }
 
     /// How much it keeps, of each colour, if it goes `t` and isn't scattered.
@@ -630,7 +711,7 @@ impl Medium {
     }
 
     /// The way a path going `dir` goes on after a scatter.
-    pub fn turn(&self, dir: Vec3, rng: &mut Random) -> Vec3 = turned(dir, .anisotropy, rng);
+    pub fn turn(&self, dir: Vec3, rng: &mut Random) -> Vec3 = turned(dir, .anisotropy, rng)
 }
 
 /// The single-scatter albedo of a medium that, scattered in many times, comes out the colour `c`
@@ -760,13 +841,13 @@ fn lobe(nh: f32, cos_l: f32, cos_v: f32, alpha: f32) -> f32 {
 
 /// How much of a surface's microfacets, looked at from `cos` off its normal, aren't hidden behind
 /// others: the one-sided Smith term for GGX of width squared `a2`.
-fn smith(cos: f32, a2: f32) -> f32 = 2.0 * cos / (cos + (a2 + (1.0 - a2) * cos * cos).sqrt());
+fn smith(cos: f32, a2: f32) -> f32 = 2.0 * cos / (cos + (a2 + (1.0 - a2) * cos * cos).sqrt())
 
 /// How much a clear coat reflects at `cos` to its normal.
-fn coat_fresnel(cos: f32) -> f32 = COAT + (1.0 - COAT) * (1.0 - cos).clamp(0.0, 1.0).pow(5.0);
+fn coat_fresnel(cos: f32) -> f32 = COAT + (1.0 - COAT) * (1.0 - cos).clamp(0.0, 1.0).pow(5.0)
 
 /// How much Schlick says is reflected at `cos` by a surface that reflects `f0` head-on.
-fn schlick(f0: f32, cos: f32) -> f32 = f0 + (1.0 - f0) * (1.0 - cos).clamp(0.0, 1.0).pow(5.0);
+fn schlick(f0: f32, cos: f32) -> f32 = f0 + (1.0 - f0) * (1.0 - cos).clamp(0.0, 1.0).pow(5.0)
 
 /// How much of each colour a thin film of `thickness` nanometres and a refractive index of
 /// `film_ior`, over a base that reflects `f0` head-on, reflects light at `cos` to the normal: the
@@ -787,9 +868,17 @@ fn film_fresnel(film_ior: f32, f0: Vec3, thickness: f32, cos1: f32) -> Vec3 {
     let r23 = vec3(film_r23(f0.x, ior2, cos2), film_r23(f0.y, ior2, cos2), film_r23(f0.z, ior2, cos2))
     let phi = vec3(phi21 + film_turn(f0.x, ior2), phi21 + film_turn(f0.y, ior2), phi21 + film_turn(f0.z, ior2))
     let opd = 2.0 * ior2 * thickness * cos2
-    let r123 = vec3((r12 * r23.x).clamp(0.00001, 0.9999), (r12 * r23.y).clamp(0.00001, 0.9999), (r12 * r23.z).clamp(0.00001, 0.9999))
+    let r123 = vec3(
+        (r12 * r23.x).clamp(0.00001, 0.9999)
+        (r12 * r23.y).clamp(0.00001, 0.9999)
+        (r12 * r23.z).clamp(0.00001, 0.9999)
+    )
     let root = vec3(r123.x.sqrt(), r123.y.sqrt(), r123.z.sqrt())
-    let rs = vec3(t121 * t121 * r23.x / (1.0 - r123.x), t121 * t121 * r23.y / (1.0 - r123.y), t121 * t121 * r23.z / (1.0 - r123.z))
+    let rs = vec3(
+        t121 * t121 * r23.x / (1.0 - r123.x)
+        t121 * t121 * r23.y / (1.0 - r123.y)
+        t121 * t121 * r23.z / (1.0 - r123.z)
+    )
     let mut total = vec3(r12 + rs.x, r12 + rs.y, r12 + rs.z)
     // The first two bounces inside the film, further ones being too faint to see.
     let mut cm = vec3(rs.x - t121, rs.y - t121, rs.z - t121)
@@ -828,31 +917,47 @@ fn film_turn(f0: f32, ior2: f32) -> f32 {
 /// phase by `shift`, as red, green and blue: a few gaussians fitted to the CIE curves.
 fn sensitivity(opd: f32, shift: Vec3) -> Vec3 {
     let phase = 2.0 * f32::PI * opd * 0.000000001
-    let x = 0.00000000000054856 * (2.0 * f32::PI * 4327800000.0).sqrt() * (1681000.0 * phase + shift.x).cos() * (-4327800000.0 * phase * phase).exp()
-    let x2 = 0.00000000000009747 * (2.0 * f32::PI * 4528200000.0).sqrt() * (2239900.0 * phase + shift.x).cos() * (-4528200000.0 * phase * phase).exp()
-    let y = 0.00000000000044201 * (2.0 * f32::PI * 9304600000.0).sqrt() * (1795300.0 * phase + shift.y).cos() * (-9304600000.0 * phase * phase).exp()
-    let z = 0.00000000000052481 * (2.0 * f32::PI * 6612100000.0).sqrt() * (2208400.0 * phase + shift.z).cos() * (-6612100000.0 * phase * phase).exp()
+    let x = 0.00000000000054856
+        * (2.0 * f32::PI * 4327800000.0).sqrt()
+        * (1681000.0 * phase + shift.x).cos()
+        * (-4327800000.0 * phase * phase).exp()
+    let x2 = 0.00000000000009747
+        * (2.0 * f32::PI * 4528200000.0).sqrt()
+        * (2239900.0 * phase + shift.x).cos()
+        * (-4528200000.0 * phase * phase).exp()
+    let y = 0.00000000000044201
+        * (2.0 * f32::PI * 9304600000.0).sqrt()
+        * (1795300.0 * phase + shift.y).cos()
+        * (-9304600000.0 * phase * phase).exp()
+    let z = 0.00000000000052481
+        * (2.0 * f32::PI * 6612100000.0).sqrt()
+        * (2208400.0 * phase + shift.z).cos()
+        * (-6612100000.0 * phase * phase).exp()
     let cx = (x + x2) / 0.00000010685
     let cy = y / 0.00000010685
     let cz = z / 0.00000010685
-    vec3(3.2404542 * cx - 1.5371385 * cy - 0.4985314 * cz, -0.969266 * cx + 1.8760108 * cy + 0.041556 * cz, 0.0556434 * cx - 0.2040259 * cy + 1.0572252 * cz)
+    vec3(
+        3.2404542 * cx - 1.5371385 * cy - 0.4985314 * cz
+        -0.969266 * cx + 1.8760108 * cy + 0.041556 * cz
+        0.0556434 * cx - 0.2040259 * cy + 1.0572252 * cz
+    )
 }
 
 /// How bright a colour looks: green counts most.
-fn luminance(c: Color<ColorSpace::Linear>) -> f32 = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+fn luminance(c: Color<ColorSpace::Linear>) -> f32 = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
 
 /// What a surface does to light from everywhere at once, as a sky gives it: the split sum, the
 /// light on it from every way times what it keeps of it, worked out in two parts, one for its
 /// matte part and one for its shine. `Brdf::environment` makes it.
 pub struct Ambient {
     /// What its matte part multiplies the sky's irradiance, divided by pi, by.
-    pub matte: Color<ColorSpace::Linear>,
+    pub matte: Color<ColorSpace::Linear>
     /// What its shine multiplies the sky reflected, at `roughness`, by.
-    pub shine: Color<ColorSpace::Linear>,
-    pub roughness: f32,
+    pub shine: Color<ColorSpace::Linear>
+    pub roughness: f32
     /// What its clear coat multiplies the sky reflected, at `coat_roughness`, by; 0 for no coat.
-    pub coat: f32,
-    pub coat_roughness: f32,
+    pub coat: f32
+    pub coat_roughness: f32
 }
 
 impl Copy for Ambient {}
@@ -887,17 +992,28 @@ impl Brdf {
     pub fn environment(&self, cos_v: f32) -> Ambient {
         let roughness = self.alpha.sqrt()
         let fit = split_sum_fit(cos_v, roughness)
-        let shine = linear(split_sum(self.f0.r, self.f90, fit), split_sum(self.f0.g, self.f90, fit), split_sum(self.f0.b, self.f90, fit))
+        let shine = linear(
+            split_sum(self.f0.r, self.f90, fit)
+            split_sum(self.f0.g, self.f90, fit)
+            split_sum(self.f0.b, self.f90, fit)
+        )
         // A clear coat is a dielectric over the rest: it reflects its share, and what's under gets what it leaves.
         let coat_roughness = self.coat_alpha.sqrt()
-        let coat = if self.coat > 0.0 { self.coat * split_sum(COAT, 1.0, split_sum_fit(cos_v, coat_roughness)) } else { 0.0 }
+        let coat = if self.coat > 0.0 { self.coat * split_sum(COAT, 1.0, split_sum_fit(cos_v, coat_roughness)) } else {
+            0.0
+        }
         let under = 1.0 - coat
         Ambient {
-            matte: linear(self.matte.r * (1.0 - shine.r), self.matte.g * (1.0 - shine.g), self.matte.b * (1.0 - shine.b)) * under,
-            shine: shine * under,
-            roughness,
-            coat,
-            coat_roughness,
+            matte: linear(
+                self.matte.r * (1.0 - shine.r)
+                self.matte.g * (1.0 - shine.g)
+                self.matte.b * (1.0 - shine.b)
+            )
+                * under
+            shine: shine * under
+            roughness
+            coat
+            coat_roughness
         }
     }
 }

@@ -33,7 +33,12 @@ fn objects(count: usize) -> List<u8> {
     out.push(91)
     for i in 0..count {
         if i > 0 { out.push(44) }
-        push_text(&mut out, quoted("{{'id': {i}, 'name': 'node {i}', 'pos': [{i}.5, -2.25, 3.125e2], 'tags': ['a', 'b\\n\\u00e9'], 'on': true, 'none': null}}"))
+        push_text(
+            &mut out
+            quoted(
+                "{{'id': {i}, 'name': 'node {i}', 'pos': [{i}.5, -2.25, 3.125e2], 'tags': ['a', 'b\\n\\u00e9'], 'on': true, 'none': null}}"
+            )
+        )
     }
     out.push(93)
     out
@@ -47,9 +52,9 @@ fn numbers(count: usize) -> List<u8> {
         if i > 0 { out.push(44) }
         // Whole, with a fraction, and with an exponent, in turn.
         let k = i % 3
-        if k == 0 { push_text(&mut out, "{i}") }
-        else if k == 1 { push_text(&mut out, "-{i}.{i % 1000}") }
-        else { push_text(&mut out, "{i}.25e-3") }
+        if k == 0 { push_text(&mut out, "{i}") } else if k == 1 { push_text(&mut out, "-{i}.{i % 1000}") } else {
+            push_text(&mut out, "{i}.25e-3")
+        }
     }
     out.push(93)
     out
@@ -61,8 +66,9 @@ fn strings(count: usize) -> List<u8> {
     out.push(91)
     for i in 0..count {
         if i > 0 { out.push(44) }
-        if i % 3 == 0 { push_text(&mut out, quoted("'line {i}\\nsecond \\\"quoted\\\" \\u00e9\\ud83d\\ude00 end'")) }
-        else { push_text(&mut out, quoted("'plain text number {i} with nothing to unescape'")) }
+        if i % 3 == 0 {
+            push_text(&mut out, quoted("'line {i}\\nsecond \\\"quoted\\\" \\u00e9\\ud83d\\ude00 end'"))
+        } else { push_text(&mut out, quoted("'plain text number {i} with nothing to unescape'")) }
     }
     out.push(93)
     out

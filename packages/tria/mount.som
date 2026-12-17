@@ -3,9 +3,9 @@
 /// The component of a camera that rides on a bone of its parent entity's character: on `bone`, `offset` metres from it, looking at it. With `turns` the offset is in the bone's own frame, and the camera turns as the
 /// bone does (a camera strapped to it); without, the offset is the world's, and it only goes where the bone goes (one that follows it), which keeps a picture of a fall steady.
 pub struct Mount {
-    pub bone: string,
-    pub offset: Vec3,
-    pub turns: bool,
+    pub bone: string
+    pub offset: Vec3
+    pub turns: bool
 }
 
 impl ecs::Inspect for Mount {
@@ -13,9 +13,27 @@ impl ecs::Inspect for Mount {
 
     fn inspect(&mut self, v: &mut any ecs::Visitor) {
         let plain = ecs::Look::plain()
-        let bone = ecs::Look::of(none, none, none, none, none, none, ecs::Tooltip::of("the bone of the parent's character it rides on"), none)
+        let bone = ecs::Look::of(
+            none
+            none
+            none
+            none
+            none
+            none
+            ecs::Tooltip::of("the bone of the parent's character it rides on")
+            none
+        )
         v.text("bone", &mut self.bone, &bone)
-        let offset = ecs::Look::of(none, none, none, none, ecs::Step::of(0.05), ecs::Suffix::of("m"), ecs::Tooltip::of("where it is from the bone: in the bone's frame if it turns, else the world's"), none)
+        let offset = ecs::Look::of(
+            none
+            none
+            none
+            none
+            ecs::Step::of(0.05)
+            ecs::Suffix::of("m")
+            ecs::Tooltip::of("where it is from the bone: in the bone's frame if it turns, else the world's")
+            none
+        )
         v.vec3("offset", &mut self.offset, &offset)
         v.boolean("turns with it", &mut self.turns, &plain)
     }

@@ -11,14 +11,17 @@ fn the_froxel_slices_grow_from_the_eye_to_where_the_air_ends() {
     assert(last > first * 100.0, "the first is {first} long and the last {last}")
 }
 
-fn near_enough(a: f32, b: f32) -> bool = (a - b).abs() < 0.001 * b.max(1.0);
+fn near_enough(a: f32, b: f32) -> bool = (a - b).abs() < 0.001 * b.max(1.0)
 
 @test
 fn a_higher_quality_grid_is_finer_in_every_way() {
     let (lw, lh, ld) = froxel_grid(realtime::Quality::Low)
     let (mw, mh, md) = froxel_grid(realtime::Quality::Medium)
     let (hw, hh, hd) = froxel_grid(realtime::Quality::High)
-    assert(lw < mw && mw < hw && lh < mh && mh < hh && ld < md && md < hd, "the grids are {lw}x{lh}x{ld}, {mw}x{mh}x{md} and {hw}x{hh}x{hd}")
+    assert(
+        lw < mw && mw < hw && lh < mh && mh < hh && ld < md && md < hd
+        "the grids are {lw}x{lh}x{ld}, {mw}x{mh}x{md} and {hw}x{hh}x{hd}"
+    )
 }
 
 @test
@@ -30,7 +33,10 @@ fn a_lamps_halo_is_brightest_through_the_lamp_and_the_same_either_side() {
     let angle: f32 = 0.05
     let left = lamp_halo(&fog, lamp, eye, vec3(-angle.sin(), 0.0, -angle.cos()), 8.0, 0.0)
     let right = lamp_halo(&fog, lamp, eye, vec3(angle.sin(), 0.0, -angle.cos()), 8.0, 0.0)
-    assert(through.g > left.g && through.g > right.g, "through the lamp it's {through.g}, either side {left.g} and {right.g}")
+    assert(
+        through.g > left.g && through.g > right.g
+        "through the lamp it's {through.g}, either side {left.g} and {right.g}"
+    )
     assert((left.g - right.g).abs() < 0.001 * left.g, "the sides are {left.g} and {right.g}")
     let short = lamp_halo(&fog, lamp, eye, vec3(0.0, 0.0, -1.0), 2.0, 0.0)
     assert(short.g < through.g * 0.5, "a ray that stops short of the lamp has {short.g} of {through.g}")
@@ -49,7 +55,10 @@ fn a_froxel_looks_where_the_picture_it_is_read_at_is() {
         let at = camera.project(camera.eye + dir, across, down)
         let want_x = (x as f32 + 0.5) / 160.0 * across
         let want_y = (y as f32 + 0.5) / 90.0 * down
-        assert((at.x - want_x).abs() < 0.01 && (at.y - want_y).abs() < 0.01, "froxel {x}, {y} is at {at.x}, {at.y} and not {want_x}, {want_y}")
+        assert(
+            (at.x - want_x).abs() < 0.01 && (at.y - want_y).abs() < 0.01
+            "froxel {x}, {y} is at {at.x}, {at.y} and not {want_x}, {want_y}"
+        )
     }
 }
 

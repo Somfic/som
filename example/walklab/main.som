@@ -8,70 +8,97 @@ use tria
 /// What a walk is set up as: whether there are stairs on the way (the level's, 15 centimetre risers and 30 deep, from x = 4 for ten treads, then a landing), how much of the balance the ragdoll finds (`Physical::physical`) and steers by the real centre of mass (`centre`),
 /// the kilograms carried in the right hand, how fast the keys send him, and how many frames to walk, from a standstill at x = 0 along +x, the keys held from the 60th.
 struct Setup {
-    stairs: bool,
-    physical: f32,
-    centre: f32,
-    load: f32,
-    speed: f32,
-    frames: u32,
-    ragdoll: bool,
-    legs: bool,
-    weight: f32,
-    strength: f32,
-    arms: f32,
-    hands: f32,
-    lift_k: f32,
-    yaw_k: f32,
-    twist_k: f32,
-    sway_k: f32,
-    hold_k: f32,
-    release: u32,
-    turn: f32,
-    turn_from: u32,
-    aim: bool,
-    dir: u32,
-    cast: bool,
-    sprint: bool,
-    crouch: bool,
-    run_speed: f32,
+    stairs: bool
+    physical: f32
+    centre: f32
+    load: f32
+    speed: f32
+    frames: u32
+    ragdoll: bool
+    legs: bool
+    weight: f32
+    strength: f32
+    arms: f32
+    hands: f32
+    lift_k: f32
+    yaw_k: f32
+    twist_k: f32
+    sway_k: f32
+    hold_k: f32
+    release: u32
+    turn: f32
+    turn_from: u32
+    aim: bool
+    dir: u32
+    cast: bool
+    sprint: bool
+    crouch: bool
+    run_speed: f32
 }
 
 impl Setup {
     /// A walk on the flat, as the level has it.
-    fn flat() -> Setup = Setup { stairs: false, physical: 0.0, centre: 0.0, load: 0.0, speed: 1.8, frames: 400, ragdoll: true, legs: true, weight: 1.0, strength: 1.0, arms: 0.4, hands: 0.1, lift_k: 1.0, yaw_k: 1.0, twist_k: 1.0, sway_k: 1.0, hold_k: 1.0, release: 0, turn: 0.0, turn_from: 150, aim: false, dir: 0, cast: false, sprint: false, crouch: false, run_speed: 4.5 };
+    fn flat() -> Setup = Setup {
+        stairs: false
+        physical: 0.0
+        centre: 0.0
+        load: 0.0
+        speed: 1.8
+        frames: 400
+        ragdoll: true
+        legs: true
+        weight: 1.0
+        strength: 1.0
+        arms: 0.4
+        hands: 0.1
+        lift_k: 1.0
+        yaw_k: 1.0
+        twist_k: 1.0
+        sway_k: 1.0
+        hold_k: 1.0
+        release: 0
+        turn: 0.0
+        turn_from: 150
+        aim: false
+        dir: 0
+        cast: false
+        sprint: false
+        crouch: false
+        run_speed: 4.5
+    }
 }
 
 /// A figure walking in its world, ready to be stepped by frames.
 struct Lab {
-    sprint: bool,
-    aim: bool,
-    dir: u32,
-    release: u32,
-    turn: f32,
-    turn_from: u32,
-    world: ecs::World,
-    scripts: Scripts,
-    cx: Context,
-    who: ecs::Entity,
-    physics: ecs::Entity,
+    sprint: bool
+    aim: bool
+    dir: u32
+    release: u32
+    turn: f32
+    turn_from: u32
+    world: ecs::World
+    scripts: Scripts
+    cx: Context
+    who: ecs::Entity
+    physics: ecs::Entity
 }
 
 /// What of a figure is where, in the world, in a frame: the joints of its legs, its pelvis, head, shoulders and hands, which way it goes, and which feet are in a step.
 struct Snap {
-    hips: [Vec3; 2],
-    knees: [Vec3; 2],
-    ankles: [Vec3; 2],
-    shoulders: [Vec3; 2],
-    hands: [Vec3; 2],
-    elbows: [Vec3; 2],
-    pelvis: Vec3,
-    head: Vec3,
-    body: Vec3,
-    plane: f32,
-    heading: Vec3,
-    right: Vec3,
-    swinging: [bool; 2],
-    arm: f32,
+    hips: [Vec3; 2]
+    knees: [Vec3; 2]
+    ankles: [Vec3; 2]
+    shoulders: [Vec3; 2]
+    hands: [Vec3; 2]
+    elbows: [Vec3; 2]
+    pelvis: Vec3
+    head: Vec3
+    body: Vec3
+    plane: f32
+    heading: Vec3
+    right: Vec3
+    swinging: [bool; 2]
+    arm: f32
 }
 
 /// The file of Dante, if it is in the repository.
@@ -110,12 +137,26 @@ fn lab(setup: &Setup) -> Lab? {
     if setup.stairs {
         for i in 0..10 {
             let high = 0.15 * (i + 1) as f32
-            sim.world.add_static(physics::Shape::Cuboid(vec3(0.15, high * 0.5, 5.0)), Transform::at(vec3(4.15 + 0.3 * i as f32, high * 0.5, 0.0)))
+            sim.world.add_static(
+                physics::Shape::Cuboid(vec3(0.15, high * 0.5, 5.0))
+                Transform::at(vec3(4.15 + 0.3 * i as f32, high * 0.5, 0.0))
+            )
         }
         sim.world.add_static(physics::Shape::Cuboid(vec3(20.0, 0.75, 5.0)), Transform::at(vec3(27.0, 0.75, 0.0)))
     }
     let start = vec3(0.0, 0.0, 0.0)
-    let body = character::Character::new(&mut sim.world, &physics::CharacterDesc { radius: 0.3, height: 2.0, mass: 80.0, max_slope: 0.8726646, step_height: 0.4, push: 100.0 }, start)
+    let body = character::Character::new(
+        &mut sim.world
+        &physics::CharacterDesc {
+            radius: 0.3
+            height: 2.0
+            mass: 80.0
+            max_slope: 0.8726646
+            step_height: 0.4
+            push: 100.0
+        }
+        start
+    )
     let mut doll = Ragdoll::new()
     doll.kilos = 80.0
     doll.reflexes = false
@@ -172,7 +213,19 @@ fn lab(setup: &Setup) -> Lab? {
     if setup.cast { scripts.add<Castings>() }
     let mut cx = Context::new(gpu, FIXED_STEP)
     cx.time.delta = FIXED_STEP
-    Lab { sprint: setup.sprint, aim: setup.aim, dir: setup.dir, release: setup.release, turn: setup.turn, turn_from: setup.turn_from, world, scripts, cx, who, physics: physics_entity }
+    Lab {
+        sprint: setup.sprint
+        aim: setup.aim
+        dir: setup.dir
+        release: setup.release
+        turn: setup.turn
+        turn_from: setup.turn_from
+        world
+        scripts
+        cx
+        who
+        physics: physics_entity
+    }
 }
 
 /// One frame of the loop: the keys held from the 60th, the fixed step, the update, each figure put where its entity is (what the loop does between update and late update), and the late update.
@@ -248,18 +301,33 @@ fn snap(lab: &Lab, joints: &human::Joints) -> Snap? {
     let ends = sim.end_effectors(lab.who)
     let head = (place * *drawn.get(*ends.get(0)?)?).position
     let heading = gait.footsteps.heading
-    Snap { hips, knees, ankles, shoulders, hands, elbows, pelvis, head, body: player.body.position, plane: actor.character.place.position.y, heading, right: heading.cross(vec3(0.0, 1.0, 0.0)), swinging, arm }
+    Snap {
+        hips,
+        knees
+        ankles
+        shoulders
+        hands
+        elbows
+        pelvis
+        head
+        body: player.body.position
+        plane: actor.character.place.position.y
+        heading
+        right: heading.cross(vec3(0.0, 1.0, 0.0))
+        swinging
+        arm
+    }
 }
 
 /// How far a quantity ranges: its lowest and highest.
 struct Span {
-    low: f32,
-    high: f32,
-    n: u32,
+    low: f32
+    high: f32
+    n: u32
 }
 
 impl Span {
-    fn new() -> Span = Span { low: 0.0, high: 0.0, n: 0 };
+    fn new() -> Span = Span { low: 0.0, high: 0.0, n: 0 }
 
     fn push(&mut self, v: f32) {
         if self.n == 0 || v < self.low { self.low = v }
@@ -267,7 +335,7 @@ impl Span {
         self.n += 1
     }
 
-    fn width(&self) -> f32 = self.high - self.low;
+    fn width(&self) -> f32 = self.high - self.low
 }
 
 /// The angle in degrees between the way from `at` to `a` and the way from `at` to `b`.
@@ -280,34 +348,34 @@ fn between(at: Vec3, a: Vec3, b: Vec3) -> f32 {
 /// What a steady walk measured, by what the references (docs/procedural-locomotion.md) give: the speed, steps a minute, the stride and step length, the step width, the share of the cycle a foot is on the ground and both are, the knee's peak bend in a step and standing, the hip's range
 /// (flexed forward positive), the pelvis's turn and tilt, how far the pelvis rises and falls and goes sideways, and how far the arms swing (a shoulder's angle).
 struct Cycle {
-    speed: f32,
-    cadence: f32,
-    stride: f32,
-    step: f32,
-    width: f32,
-    stance: f32,
-    double: f32,
-    knee_swing: f32,
-    knee_stance: f32,
-    hip_flex: f32,
-    hip_ext: f32,
-    pelvis_turn: f32,
-    chest_turn: f32,
-    chest_tilt: f32,
-    pelvis_tilt: f32,
-    rise: f32,
-    sway: f32,
-    arm: f32,
-    elbow: f32,
-    elbow_low: f32,
-    elbow_high: f32,
-    abduction: f32,
-    hand_ahead: f32,
-    head_rise: f32,
-    flight: f32,
-    trunk: f32,
-    hips: f32,
-    steps: u32,
+    speed: f32
+    cadence: f32
+    stride: f32
+    step: f32
+    width: f32
+    stance: f32
+    double: f32
+    knee_swing: f32
+    knee_stance: f32
+    hip_flex: f32
+    hip_ext: f32
+    pelvis_turn: f32
+    chest_turn: f32
+    chest_tilt: f32
+    pelvis_tilt: f32
+    rise: f32
+    sway: f32
+    arm: f32
+    elbow: f32
+    elbow_low: f32
+    elbow_high: f32
+    abduction: f32
+    hand_ahead: f32
+    head_rise: f32
+    flight: f32
+    trunk: f32
+    hips: f32
+    steps: u32
 }
 
 /// A steady walk of `setup`, measured over the frames after the first 240, if Dante is here.
@@ -409,7 +477,9 @@ fn cycle(setup: &Setup) -> Cycle? {
         head.push(s.head.y)
         // How far a hand goes along the body's way from its shoulder, as an angle of the arm.
         let mut swing = Span::new()
-        for i in 0..2 { swing.push((((s.hands[i] - s.shoulders[i]).dot(s.heading)) / s.arm).clamp(-1.0, 1.0).asin() * 57.29578) }
+        for i in 0..2 {
+            swing.push((((s.hands[i] - s.shoulders[i]).dot(s.heading)) / s.arm).clamp(-1.0, 1.0).asin() * 57.29578)
+        }
         arm.push(swing.high)
         arm.push(swing.low)
         for i in 0..2 {
@@ -427,28 +497,34 @@ fn cycle(setup: &Setup) -> Cycle? {
     let seconds = measured / 60.0
     let feet_count = 2.0
     Cycle {
-        speed: (last - first).dot(vec3(1.0, 0.0, 0.0)) / seconds,
-        cadence: landings as f32 / seconds * 60.0,
-        stride: if stride_n > 0.0 { strides / stride_n } else { 0.0 },
-        step: if step_n > 0.0 { steps_len / step_n } else { 0.0 },
-        width: if step_n > 0.0 { widths / step_n } else { 0.0 },
-        stance: stance_frames / (measured * feet_count),
-        double: double_frames / measured,
-        knee_swing, knee_stance,
-        hip_flex: hip.high, hip_ext: -hip.low,
-        pelvis_turn: turn.width(), chest_turn: chest.width(), chest_tilt: chest_roll.width(), pelvis_tilt: tilt.width(),
-        rise: rise.width(), sway: sway.width(),
-        arm: arm.width(),
-        elbow: elbow_sum / elbow_n,
-        elbow_low: elbow_span.low,
-        elbow_high: elbow_span.high,
-        abduction: abduction_sum / elbow_n,
-        hand_ahead: ahead_sum / elbow_n,
-        head_rise: head.width(),
-        flight: flight_frames / measured,
-        trunk: trunk_sum / measured,
-        hips: hips_sum / measured,
-        steps: landings,
+        speed: (last - first).dot(vec3(1.0, 0.0, 0.0)) / seconds
+        cadence: landings as f32 / seconds * 60.0
+        stride: if stride_n > 0.0 { strides / stride_n } else { 0.0 }
+        step: if step_n > 0.0 { steps_len / step_n } else { 0.0 }
+        width: if step_n > 0.0 { widths / step_n } else { 0.0 }
+        stance: stance_frames / (measured * feet_count)
+        double: double_frames / measured
+        knee_swing
+        knee_stance
+        hip_flex: hip.high
+        hip_ext: -hip.low
+        pelvis_turn: turn.width()
+        chest_turn: chest.width()
+        chest_tilt: chest_roll.width()
+        pelvis_tilt: tilt.width()
+        rise: rise.width()
+        sway: sway.width()
+        arm: arm.width()
+        elbow: elbow_sum / elbow_n
+        elbow_low: elbow_span.low
+        elbow_high: elbow_span.high
+        abduction: abduction_sum / elbow_n
+        hand_ahead: ahead_sum / elbow_n
+        head_rise: head.width()
+        flight: flight_frames / measured
+        trunk: trunk_sum / measured
+        hips: hips_sum / measured
+        steps: landings
     }
 }
 
@@ -490,14 +566,14 @@ fn against_normal(c: &Cycle) -> string {
 /// What a walk came to: how low the drawn ankles went (over the floor at the plane they stand on), the most a drawn ankle moved in a frame, how far a knee was from the line of its leg sideways, the capture point's sideways error over the feet that stand (root mean square),
 /// how far a hand swung over the steps and how far the head swung sideways of the pelvis, and the footprints made on the stairs: how many, and how many were in the middle of a tread.
 struct Walk {
-    lowest: f32,
-    jump: f32,
-    knee: f32,
-    off: f32,
-    hand: f32,
-    head: f32,
-    treads: u32,
-    middles: u32,
+    lowest: f32
+    jump: f32
+    knee: f32
+    off: f32
+    hand: f32
+    head: f32
+    treads: u32
+    middles: u32
 }
 
 /// Dante walked as `setup` says, and what came of it, none if his files are not here.
@@ -539,7 +615,9 @@ fn walk(setup: &Setup) -> Walk? {
                 if x > 4.1 && x < 6.9 {
                     treads += 1
                     let across = (x - 4.0) / 0.3 - (((x - 4.0) / 0.3) as i32) as f32
-                    if across > 0.15 && across < 0.85 && (foot.previous.y - tread_height(x)).abs() < 0.03 { middles += 1 }
+                    if across > 0.15 && across < 0.85 && (foot.previous.y - tread_height(x)).abs() < 0.03 {
+                        middles += 1
+                    }
                 }
             }
             was[i] = s.swinging[i]
@@ -560,11 +638,22 @@ fn walk(setup: &Setup) -> Walk? {
             head.push((s.head - s.pelvis).dot(s.right))
         }
     }
-    Walk { lowest, jump, knee, off: if off_n > 0.0 { (off_sum / off_n).sqrt() } else { 0.0 }, hand: hand.width(), head: head.width(), treads, middles }
+    Walk {
+        lowest,
+        jump
+        knee
+        off: if off_n > 0.0 { (off_sum / off_n).sqrt() } else { 0.0 }
+        hand: hand.width()
+        head: head.width()
+        treads
+        middles
+    }
 }
 
 /// What a walk came to, in a line.
-fn said(w: &Walk) -> string = "lowest ankle {w.lowest} m, the most an ankle moved in a frame {w.jump} m, a knee off its leg by at most {w.knee} m, the capture point off the feet by {w.off} m (rms), a hand swung {w.hand} m, the head {w.head} m, on the stairs {w.middles} of {w.treads} footprints in the middle of a tread";
+fn said(
+    w: &Walk
+) -> string = "lowest ankle {w.lowest} m, the most an ankle moved in a frame {w.jump} m, a knee off its leg by at most {w.knee} m, the capture point off the feet by {w.off} m (rms), a hand swung {w.hand} m, the head {w.head} m, on the stairs {w.middles} of {w.treads} footprints in the middle of a tread"
 
 @test
 fn dante_walks_the_flat_with_his_feet_on_the_floor_his_knees_in_line_and_no_ankle_jumping() {
@@ -641,16 +730,16 @@ fn lab_leg_trace() {
 
 /// The head over a steady walk, in the world and by the heading (+x), and how it moves: its range up and down, sideways and along, its acceleration (root mean square and the most) against the pelvis's, and its jitter, how far it is from the average of the five frames about it: what shakes the picture of someone who looks through his eyes.
 struct Head {
-    rise: f32,
-    sway: f32,
-    surge: f32,
-    pelvis_sway: f32,
-    lean: f32,
-    accel: [f32; 3],
-    pelvis_accel: [f32; 3],
-    peak: f32,
-    jitter: f32,
-    trace: string,
+    rise: f32
+    sway: f32
+    surge: f32
+    pelvis_sway: f32
+    lean: f32
+    accel: [f32; 3]
+    pelvis_accel: [f32; 3]
+    peak: f32
+    jitter: f32
+    trace: string
 }
 
 /// How a position moves, as its root-mean-square acceleration along each axis (x, y, z) in metres a second squared, from frames a sixtieth of a second apart.
@@ -752,16 +841,16 @@ fn head_of(setup: &Setup) -> Head? {
         lean_high = lean_high.max(h.z - p.z)
     }
     Head {
-        pelvis_sway: pelvis_high - pelvis_low,
-        lean: lean_high - lean_low,
-        rise: high.y - low.y,
-        sway: high.z - low.z,
-        surge: high.x - low.x,
-        accel: accelerations(&heads),
-        pelvis_accel: accelerations(&pelvises),
-        peak,
-        jitter: if jitter_n > 0.0 { (jitter_sum / jitter_n).sqrt() } else { 0.0 },
-        trace,
+        pelvis_sway: pelvis_high - pelvis_low
+        lean: lean_high - lean_low
+        rise: high.y - low.y
+        sway: high.z - low.z
+        surge: high.x - low.x
+        accel: accelerations(&heads)
+        pelvis_accel: accelerations(&pelvises)
+        peak
+        jitter: if jitter_n > 0.0 { (jitter_sum / jitter_n).sqrt() } else { 0.0 }
+        trace
     }
 }
 
@@ -776,7 +865,9 @@ fn lab_head() {
         let h = head_of(&setup) else return
         text = "{text}\nkeys at {speed} m/s, physical {physical}: head range up {h.rise} m, sideways {h.sway} m, along {h.surge} m (about the steady walk); acceleration rms along/up/sideways {h.accel[0]} {h.accel[1]} {h.accel[2]} m/s2 (pelvis {h.pelvis_accel[0]} {h.pelvis_accel[1]} {h.pelvis_accel[2]}), peak {h.peak} m/s2; jitter (off the mean of five frames) {h.jitter * 1000.0} mm"
     }
-    io::println("people (CMU mocap, 1.0 to 1.3 m/s, docs/walk-reference): head range sideways 0.045 to 0.10 m (usually 0.055 to 0.065), over the pelvis sideways 0.005 to 0.02 m; acceleration rms along 3 to 6, up 3 to 7, sideways 1.7 to 4 m/s2; jitter 0.7 to 1.3 mm")
+    io::println(
+        "people (CMU mocap, 1.0 to 1.3 m/s, docs/walk-reference): head range sideways 0.045 to 0.10 m (usually 0.055 to 0.065), over the pelvis sideways 0.005 to 0.02 m; acceleration rms along 3 to 6, up 3 to 7, sideways 1.7 to 4 m/s2; jitter 0.7 to 1.3 mm"
+    )
     io::println("head:{text}")
 }
 
@@ -810,31 +901,31 @@ fn physical_of(args: &List<string>) -> f32 {
 fn main() {
     let args = io::args()
     let what = if args.len > 1 { args[1] } else { string::from("walk") }
-    if what == "walk" { lab_walk_against_normal() }
-    else if what == "sweep" { lab_balance_sweep() }
-    else if what == "leg" { lab_leg_trace() }
-    else if what == "head" { lab_head() }
-    else if what == "bare" { lab_head_bare() }
-    else if what == "knobs" { lab_head_knobs() }
-    else if what == "spine" { lab_spine(physical_of(&args)) }
-    else if what == "lean" { lab_lean(physical_of(&args), if args.len > 3 { 1.0 } else { 0.0 }) }
-    else if what == "arms" { lab_arms() }
-    else if what == "start" { lab_start() }
-    else if what == "posture" { lab_posture() }
-    else if what == "tune" { lab_tune() }
-    else if what == "chain" { lab_chain() }
-    else if what == "stop" { lab_stop() }
-    else if what == "turn" { lab_turn() }
-    else if what == "limp" { lab_limp() }
-    else if what == "strafe" { lab_strafe() }
-    else if what == "models" { lab_models() }
-    else if what == "look" { lab_look(if args.len > 2 { Share::share(&args[2]) } else { string::from("example/level/characters/ManBaseRigged.glb") }) }
-    else if what == "switch" { lab_switch(physical_of(&args) as usize, if args.len > 3 { (physical_of_at(&args, 3)) as usize } else { 1 }) }
-    else if what == "parts" { lab_parts() }
-    else if what == "stance" { lab_stance() }
-    else if what == "run" { lab_run() }
-    else if what == "trace" { lab_head_trace(physical_of(&args)) }
-    else { io::println("walk, sweep, leg, head or trace") }
+    if what == "walk" { lab_walk_against_normal() } else if what == "sweep" {
+        lab_balance_sweep()
+    } else if what == "leg" { lab_leg_trace() } else if what == "head" { lab_head() } else if what == "bare" {
+        lab_head_bare()
+    } else if what == "knobs" { lab_head_knobs() } else if what == "spine" {
+        lab_spine(physical_of(&args))
+    } else if what == "lean" {
+        lab_lean(physical_of(&args), if args.len > 3 { 1.0 } else { 0.0 })
+    } else if what == "arms" { lab_arms() } else if what == "start" { lab_start() } else if what == "posture" {
+        lab_posture()
+    } else if what == "tune" { lab_tune() } else if what == "chain" { lab_chain() } else if what == "stop" {
+        lab_stop()
+    } else if what == "turn" { lab_turn() } else if what == "limp" { lab_limp() } else if what == "strafe" {
+        lab_strafe()
+    } else if what == "models" { lab_models() } else if what == "look" {
+        lab_look(if args.len > 2 { Share::share(&args[2]) } else {
+            string::from("example/level/characters/ManBaseRigged.glb")
+        })
+    } else if what == "switch" {
+        lab_switch(physical_of(&args) as usize, if args.len > 3 { (physical_of_at(&args, 3)) as usize } else { 1 })
+    } else if what == "parts" { lab_parts() } else if what == "stance" { lab_stance() } else if what == "run" {
+        lab_run()
+    } else if what == "trace" { lab_head_trace(physical_of(&args)) } else {
+        io::println("walk, sweep, leg, head or trace")
+    }
 }
 
 /// What the head does with each layer left out, to find which one moves it by jumps: the gait alone; with the feet placed; with the ragdoll over it.
@@ -855,7 +946,13 @@ fn lab_head_bare() {
 /// What the head does as the ragdoll's share of the drawn pose (`weight`), how hard its muscles pull (`strength`) and how much of the balance it finds (`physical`) are changed: a table, to see what the shaking is made of.
 fn lab_head_knobs() {
     let mut text = string::from("")
-    for (physical, weight, strength) in [(0.0, 1.0, 1.0), (0.25, 1.0, 1.0), (0.5, 1.0, 1.0), (0.75, 1.0, 1.0), (1.0, 1.0, 1.0)] {
+    for (physical, weight, strength) in [
+        (0.0, 1.0, 1.0)
+        (0.25, 1.0, 1.0)
+        (0.5, 1.0, 1.0)
+        (0.75, 1.0, 1.0)
+        (1.0, 1.0, 1.0)
+    ] {
         let mut setup = Setup::flat()
         setup.physical = physical
         setup.weight = weight
@@ -894,7 +991,9 @@ fn lab_spine(weight: f32) {
             if k < last.len { last[k] = r.rotation }
         }
         let g = lab.world.get<Gait>(lab.who) else continue
-        if frame >= 250 && frame < 300 { text = "{text}\n  {frame}: feet {g.swinging(0)} {g.swinging(1)}; spine joints and head, deg turned in the frame:{line}" }
+        if frame >= 250 && frame < 300 {
+            text = "{text}\n  {frame}: feet {g.swinging(0)} {g.swinging(1)}; spine joints and head, deg turned in the frame:{line}"
+        }
     }
     io::println("spine:{text}")
 }
@@ -904,7 +1003,9 @@ fn dante_head_does_not_shake_as_he_walks_with_a_foot_landing_every_half_second()
     let mut setup = Setup::flat()
     setup.frames = 600
     let h = head_of(&setup) else return
-    io::println("head: acceleration rms {h.accel[0]} {h.accel[1]} {h.accel[2]} m/s2, peak {h.peak}, jitter {h.jitter * 1000.0} mm")
+    io::println(
+        "head: acceleration rms {h.accel[0]} {h.accel[1]} {h.accel[2]} m/s2, peak {h.peak}, jitter {h.jitter * 1000.0} mm"
+    )
     // Before the pins on landing were eased in and what is drawn of the ragdoll low-passed, 512 and 11.
     assert(h.peak < 60.0, "the head's most acceleration, m/s2: {h.peak}")
     assert(h.jitter < 0.004, "the head off the mean of the five frames about it, m: {h.jitter}")
@@ -990,7 +1091,10 @@ fn dante_does_not_run_ahead_of_his_feet_as_he_starts_to_walk_and_swings_his_arms
     }
     // Before: 0.45 m ahead of the feet, the first foot lifted after 0.28 s with the body going at 1.7 m/s; then 0.25 and 0.3 s, and now a foot first, 0.16 at the most.
     assert(lead.high < 0.2, "the body is ahead of the feet by at most: {lead.high}")
-    assert(first_step >= 0 && first_step < 4, "the first foot lifts as the keys go down, before the body goes: frame {first_step}")
+    assert(
+        first_step >= 0 && first_step < 4
+        "the first foot lifts as the keys go down, before the body goes: frame {first_step}"
+    )
     let mut walk = Setup::flat()
     walk.speed = 1.3
     walk.frames = 700
@@ -1001,7 +1105,13 @@ fn dante_does_not_run_ahead_of_his_feet_as_he_starts_to_walk_and_swings_his_arms
 /// How far the trunk leans forward (the way from the pelvis to the head against the vertical, degrees, forward positive), standing and in a steady walk: its mean and range, for the ragdoll's share and its balance as set: a table.
 fn lab_posture() {
     let mut text = string::from("")
-    for (physical, weight, speed) in [(0.5, 1.0, 1.8), (0.0, 1.0, 1.8), (0.5, 0.0, 1.8), (0.5, 1.0, 1.3), (0.5, 1.0, 0.0)] {
+    for (physical, weight, speed) in [
+        (0.5, 1.0, 1.8)
+        (0.0, 1.0, 1.8)
+        (0.5, 0.0, 1.8)
+        (0.5, 1.0, 1.3)
+        (0.5, 1.0, 0.0)
+    ] {
         let mut setup = Setup::flat()
         setup.physical = physical
         setup.weight = weight
@@ -1304,7 +1414,14 @@ fn dante_falls_as_a_ragdoll_when_let_go_and_stands_up_and_walks_when_taken_back(
 /// Going each way with the camera looking along +x (the right mouse button held): forward, back, left, right and the diagonals: how fast he goes, the cadence, how long a step is along the way he goes and how far aside, how far the feet cross, how much the trunk leans along and across, the head's range and the knee's bend.
 fn lab_strafe() {
     let mut text = string::from("")
-    for (dir, name) in [(0, "forward"), (1, "backward"), (2, "left"), (3, "right"), (4, "forward and right"), (5, "backward and left")] {
+    for (dir, name) in [
+        (0, "forward")
+        (1, "backward")
+        (2, "left")
+        (3, "right")
+        (4, "forward and right")
+        (5, "backward and left")
+    ] {
         let mut setup = Setup::flat()
         setup.aim = true
         setup.dir = dir
@@ -1411,14 +1528,19 @@ fn lab_models() {
         let drawn = actor.character.pose.places(&actor.character.skeleton)
         let mut head_up: f32 = -9.0
         let mut waist_up: f32 = -9.0
-        if gait.head { let h = drawn.get(gait.head); if h { head_up = (place * *h).position.y - actor.character.place.position.y } }
+        if gait.head {
+            let h = drawn.get(gait.head)
+            if h { head_up = (place * *h).position.y - actor.character.place.position.y }
+        }
         let w = gait.waist()
         if w { let h = drawn.get(w); if h { waist_up = (place * *h).position.y - actor.character.place.position.y } }
         let by_sim = actor.driven
         let mut apart: f32 = 0.0
         let f0 = gait.footsteps.feet.get(0)
         let f1 = gait.footsteps.feet.get(1)
-        if f0 { if f1 { apart = (f1.previous - f0.previous).dot(gait.footsteps.heading.cross(vec3(0.0, 1.0, 0.0))).abs() } }
+        if f0 {
+            if f1 { apart = (f1.previous - f0.previous).dot(gait.footsteps.heading.cross(vec3(0.0, 1.0, 0.0))).abs() }
+        }
         text = "{text}\n  model {k}: made {made}, {actor.character.skeleton.count} joints (had {before}), the body went {walking.body.position.x - at_switch} m and the gait took {gait.taken() - steps_then} steps after, {actor.character.extent_high.y - actor.character.extent_low.y} m tall; the feet land {apart} m apart sideways; at the end his head is {head_up} m up and his waist {waist_up}, drawn by the simulation {by_sim}"
     }
     io::println("models:{text}")
@@ -1461,7 +1583,10 @@ fn the_player_can_be_made_another_model_while_walking_and_walks_on_in_it() {
     let actor = lab.world.get<Actor>(lab.who) else return
     let walking = lab.world.get<Player>(lab.who) else return
     let gait = lab.world.get<Gait>(lab.who) else return
-    assert(actor.character.skeleton.count != before, "he is another model: {actor.character.skeleton.count} joints, he had {before}")
+    assert(
+        actor.character.skeleton.count != before
+        "he is another model: {actor.character.skeleton.count} joints, he had {before}"
+    )
     assert(gait.taken() - steps_then >= 5, "the new gait steps: {gait.taken() - steps_then}")
     assert(walking.body.position.x - at_switch > 3.0, "and he goes on: {walking.body.position.x - at_switch} m")
     // Whatever the model's own stance, he walks with his feet where a person's go: 0.10 to 0.12 m apart, not as wide as his legs stand.
@@ -1472,7 +1597,10 @@ fn the_player_can_be_made_another_model_while_walking_and_walks_on_in_it() {
     let head = gait.head else return
     let places = actor.character.pose.places(&actor.character.skeleton)
     let h = places.get(head) else return
-    assert((actor.character.place * *h).position.y > 1.0, "he stands on the ground in his new model, his head at: {(actor.character.place * *h).position.y}")
+    assert(
+        (actor.character.place * *h).position.y > 1.0
+        "he stands on the ground in his new model, his head at: {(actor.character.place * *h).position.y}"
+    )
 }
 
 @test
@@ -1518,8 +1646,20 @@ fn lab_look(path: string) {
     let skeleton = &own
     let places = skeleton.bind_pose().places(skeleton)
     io::println("origin scale {skeleton.origin.scale}")
-    io::println("model {skeleton.count} joints, origin {skeleton.origin.position.x} {skeleton.origin.position.y} {skeleton.origin.position.z} turn {skeleton.origin.rotation.x} {skeleton.origin.rotation.y} {skeleton.origin.rotation.z} {skeleton.origin.rotation.w}")
-    for (label, name) in [("left hip", &joints.left_hip), ("left knee", &joints.left_knee), ("left ankle", &joints.left_ankle), ("right hip", &joints.right_hip), ("left shoulder", &joints.left_shoulder), ("left elbow", &joints.left_elbow), ("head", &joints.head), ("waist", &joints.waist), ("neck", &joints.neck)] {
+    io::println(
+        "model {skeleton.count} joints, origin {skeleton.origin.position.x} {skeleton.origin.position.y} {skeleton.origin.position.z} turn {skeleton.origin.rotation.x} {skeleton.origin.rotation.y} {skeleton.origin.rotation.z} {skeleton.origin.rotation.w}"
+    )
+    for (label, name) in [
+        ("left hip", &joints.left_hip)
+        ("left knee", &joints.left_knee)
+        ("left ankle", &joints.left_ankle)
+        ("right hip", &joints.right_hip)
+        ("left shoulder", &joints.left_shoulder)
+        ("left elbow", &joints.left_elbow)
+        ("head", &joints.head)
+        ("waist", &joints.waist)
+        ("neck", &joints.neck)
+    ] {
         let at = skeleton.index_of(name)
         if at {
             let p = places.get(at) else continue
@@ -1534,8 +1674,13 @@ fn lab_look(path: string) {
     let p0 = places.get(0)
     if p0 { io::println("  root joint place {p0.position.x} {p0.position.y} {p0.position.z}") }
     let hipsat = skeleton.index_of(&joints.left_hip)
-    if hipsat { let par = skeleton.parents.get(hipsat); if par { io::println("  the left hip's parent is joint {par}") } }
-    io::println("  names: {skeleton.names.get(0)} {skeleton.names.get(1)} {skeleton.names.get(2)} {skeleton.names.get(3)} {skeleton.names.get(4)}")
+    if hipsat {
+        let par = skeleton.parents.get(hipsat)
+        if par { io::println("  the left hip's parent is joint {par}") }
+    }
+    io::println(
+        "  names: {skeleton.names.get(0)} {skeleton.names.get(1)} {skeleton.names.get(2)} {skeleton.names.get(3)} {skeleton.names.get(4)}"
+    )
 }
 
 /// The model at index `k` of the list picked as the player's at the 200th frame, and what happens to it every 5 frames after: the head and waist drawn, the root joint, the gait's sink and the ragdoll's hips body.
@@ -1551,7 +1696,9 @@ fn lab_switch(k: usize, back: usize) {
             c.chosen = if frame == 200 { k } else { back }
         }
         advance(&mut lab, frame)
-        if (frame >= 198 && frame < 214 && frame % 3 == 0) || (frame >= 298 && frame < 330 && frame % 3 == 0) || frame == 419 {
+        if (frame >= 198 && frame < 214 && frame % 3 == 0)
+            || (frame >= 298 && frame < 330 && frame % 3 == 0)
+            || frame == 419 {
             let actor = lab.world.get<Actor>(lab.who) else continue
             let gait = lab.world.get<Gait>(lab.who) else continue
             let sim = lab.world.get<Simulation>(lab.physics) else continue
@@ -1635,7 +1782,12 @@ fn lab_stance() {
 /// A run and a crouched walk measured as the walk is, against the CMU clips (docs/walk-reference): at the speeds he is asked to go at, with the left shift held or crouched: speed, cadence, stride, how much of the time neither foot is down, the knee and hip, the hips' rise, the trunk's lean, the elbows and the arms' swing.
 fn lab_run() {
     let mut text = string::from("")
-    for (name, sprint, crouch, speed) in [("walking", false, false, 1.8), ("running at 3.5", true, false, 3.5), ("running at 4.5", true, false, 4.5), ("crouched", false, true, 1.8)] {
+    for (name, sprint, crouch, speed) in [
+        ("walking", false, false, 1.8)
+        ("running at 3.5", true, false, 3.5)
+        ("running at 4.5", true, false, 4.5)
+        ("crouched", false, true, 1.8)
+    ] {
         let mut setup = Setup::flat()
         setup.sprint = sprint
         setup.crouch = crouch

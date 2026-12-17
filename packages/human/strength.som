@@ -34,4 +34,4 @@ mod fn measured_strength(joints: &Joints, name: &string) -> f32? {
 }
 
 /// How strong a person of `kilos` is next to one of `MEASURED_KILOS`: strength goes as the area of a muscle's section, which goes as weight to the power of two thirds.
-mod fn strength_of(kilos: f32) -> f32 = (kilos / MEASURED_KILOS).pow(0.6666667);
+mod fn strength_of(kilos: f32) -> f32 = (kilos / MEASURED_KILOS).pow(0.6666667)

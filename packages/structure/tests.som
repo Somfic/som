@@ -25,7 +25,9 @@ fn an_outline_either_way_round_is_made_positive() {
 @test
 fn an_outline_moved_out_keeps_its_sides_that_far_from_where_they_were() {
     let bigger = offset(&square(2.0), 0.5)
-    for p in &bigger { assert((p.x.abs() - 2.5).abs() < 0.0001 && (p.y.abs() - 2.5).abs() < 0.0001, "each corner on the bigger square") }
+    for p in &bigger {
+        assert((p.x.abs() - 2.5).abs() < 0.0001 && (p.y.abs() - 2.5).abs() < 0.0001, "each corner on the bigger square")
+    }
     assert((area(&bigger) - 25.0).abs() < 0.001, "the area of the bigger square")
 }
 
@@ -33,7 +35,9 @@ fn an_outline_moved_out_keeps_its_sides_that_far_from_where_they_were() {
 fn an_outline_cut_into_triangles_covers_its_area() {
     // An L: one corner turning the other way.
     let mut l: List<Vec2> = List::empty()
-    for p in [vec2(0.0, 0.0), vec2(3.0, 0.0), vec2(3.0, 1.0), vec2(1.0, 1.0), vec2(1.0, 3.0), vec2(0.0, 3.0)] { l.push(p) }
+    for p in [vec2(0.0, 0.0), vec2(3.0, 0.0), vec2(3.0, 1.0), vec2(1.0, 1.0), vec2(1.0, 3.0), vec2(0.0, 3.0)] {
+        l.push(p)
+    }
     let tris = triangles(&l)
     assert(tris.len == 12, "four triangles")
     let mut covered: f32 = 0.0
@@ -55,12 +59,21 @@ fn an_outline_cut_into_triangles_covers_its_area() {
 fn a_face_is_wound_to_look_the_way_it_is_said_to() {
     let mut part = Part::new()
     let o = vec2(0.0, 0.0)
-    part.quad(vec3(0.0, 0.0, 0.0), vec3(1.0, 0.0, 0.0), vec3(1.0, 1.0, 0.0), vec3(0.0, 1.0, 0.0), o, o, o, o, vec3(0.0, 0.0, -1.0))
+    part.quad(
+        vec3(0.0, 0.0, 0.0)
+        vec3(1.0, 0.0, 0.0)
+        vec3(1.0, 1.0, 0.0)
+        vec3(0.0, 1.0, 0.0)
+        o
+        o
+        o
+        o
+        vec3(0.0, 0.0, -1.0)
+    )
     let (a, b, c, normal) = triangle(&part, 0)
     assert((b - a).cross(c - a).z < 0.0, "wound towards -z")
     assert(normal.z < -0.99, "its normal that way")
 }
-
 
 /// Every face of what's built has its winding and its normal agree.
 fn wound_as_they_face(part: &Part) -> bool {
@@ -95,7 +108,7 @@ fn wound_in(scene: &Scene, i: usize) -> bool {
     wound_as_they_face(part)
 }
 
-fn is_wall(s: &Surface) -> bool = s.tag == "outside";
+fn is_wall(s: &Surface) -> bool = s.tag == "outside"
 
 /// A palette of two materials, the second for what the predicate says yes to, and the first for the rest.
 fn two_materials() -> Palette {
@@ -156,13 +169,13 @@ fn a_wall_is_solid_between_its_faces_and_nothing_else_is() {
 /// A hole through the walls' faces at their middle: a slit a hand wide that goes to 80 centimetres on the inside, in a frame.
 fn slit() -> Opening {
     Opening {
-        when: (s) => s.tag == "outside" && s.free_ahead,
-        pattern: Pattern { spacing: 0.0, margin: 1.0, first: 3.0 },
-        mouth: vec2(0.05, 0.5),
-        end: vec2(0.4, 0.8),
-        depth: 0.5,
-        through: true,
-        frame: 0.2,
+        when: (s) => s.tag == "outside" && s.free_ahead
+        pattern: Pattern { spacing: 0.0, margin: 1.0, first: 3.0 }
+        mouth: vec2(0.05, 0.5)
+        end: vec2(0.4, 0.8)
+        depth: 0.5
+        through: true
+        frame: 0.2
     }
 }
 
@@ -245,7 +258,10 @@ fn worn_blocks_are_each_their_own_and_have_no_more_triangles_than_a_cut_one() {
         assert(worn.triangles <= cut.triangles + 4, "no more than a chip's four triangles more than a block cut square")
         let first_n = nth(&worn.normals, 0, vec3(0.0, 0.0, 1.0))
         let fourth_n = nth(&worn.normals, 3, vec3(0.0, 0.0, 1.0))
-        assert(wound_as_they_face(&worn), "its faces look the way they are wound: k {k} tris {worn.triangles} nz0 {first_n.z} nz3 {fourth_n.z}")
+        assert(
+            wound_as_they_face(&worn)
+            "its faces look the way they are wound: k {k} tris {worn.triangles} nz0 {first_n.z} nz3 {fourth_n.z}"
+        )
         // The front face's first corner, from the block's: how far it is off the square.
         let corner = nth(&worn.positions, 0, origin) - origin
         if (corner - vec3(0.0, 0.0, 0.08)).length > 0.005 { differing += 1 }
@@ -279,7 +295,11 @@ fn a_worn_block_keeps_the_edges_it_is_told_to_for_the_one_it_meets() {
             if p.y > top - 0.2 { assert((p.y - top).abs() < 0.00001, "the top corners are at the top") }
         }
         assert((highest - top).abs() < 0.00001, "the top is kept")
-        for p in &worn.positions { if p.x < origin.x + 0.1 { assert((p.x - origin.x).abs() < 0.00001, "the left corners are where they would be") } }
+        for p in &worn.positions {
+            if p.x < origin.x + 0.1 {
+                assert((p.x - origin.x).abs() < 0.00001, "the left corners are where they would be")
+            }
+        }
     }
 }
 
@@ -332,13 +352,19 @@ fn a_chip_is_a_few_centimetres_cut_off_a_corner_and_adds_to_the_geometry() {
         let origin = vec3(k as f32 * 1.7, 0.0, 0.0)
         let mut worn = Part::new()
         worn.rough_block(origin, x, z, size, chipped_always, vec4(0.0, 0.0, 0.0, 0.0), 0.6)
-        assert(worn.triangles >= cut.triangles + 3 && worn.triangles <= cut.triangles + 4, "three or four triangles more: the chip's, and one more in each of the faces by it that is made")
+        assert(
+            worn.triangles >= cut.triangles + 3 && worn.triangles <= cut.triangles + 4
+            "three or four triangles more: the chip's, and one more in each of the faces by it that is made"
+        )
         assert(wound_as_they_face(&worn), "faces look the way they are wound")
         // Nothing is outside the block, and the block's far corners, which the chip doesn't touch, are all there.
         let mut back_corners = 0
         for p in &worn.positions {
             let q = p - origin
-            assert(q.x > -0.0001 && q.x < 0.9001 && q.y > -0.0001 && q.y < 0.9001 && q.z > -0.0001 && q.z < 0.6001, "nothing outside the block")
+            assert(
+                q.x > -0.0001 && q.x < 0.9001 && q.y > -0.0001 && q.y < 0.9001 && q.z > -0.0001 && q.z < 0.6001
+                "nothing outside the block"
+            )
             if q.z < 0.0001 && (q.x < 0.0001 || q.x > 0.8999) && (q.y < 0.0001 || q.y > 0.8999) { back_corners += 1 }
         }
         assert(back_corners >= 4, "the back's corners are where they are")
@@ -374,7 +400,7 @@ fn a_square_block_is_cut_square_whatever_the_wear_and_a_worn_one_is_not() {
     assert(after - worn == 10, "a block cut square, ten triangles")
 }
 
-fn darken(shade: &Shade) -> Vec4 = vec4(0.5, 0.5, 0.5, 1.0);
+fn darken(shade: &Shade) -> Vec4 = vec4(0.5, 0.5, 0.5, 1.0)
 
 @test
 fn what_is_put_in_as_blocks_is_shaded_by_where_its_corners_are() {
@@ -400,7 +426,16 @@ fn darkest_of(built: &Built, i: usize) -> f32 {
 fn unit_cube() -> Brush {
     let (x, z) = (vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0))
     let mut corners: List<Vec3> = List::with_capacity(8)
-    for c in [vec3(0.0, 0.0, 1.0), vec3(1.0, 0.0, 1.0), vec3(1.0, 1.0, 1.0), vec3(0.0, 1.0, 1.0), vec3(0.0, 0.0, 0.0), vec3(1.0, 0.0, 0.0), vec3(1.0, 1.0, 0.0), vec3(0.0, 1.0, 0.0)] { corners.push(c) }
+    for c in [
+        vec3(0.0, 0.0, 1.0)
+        vec3(1.0, 0.0, 1.0)
+        vec3(1.0, 1.0, 1.0)
+        vec3(0.0, 1.0, 1.0)
+        vec3(0.0, 0.0, 0.0)
+        vec3(1.0, 0.0, 0.0)
+        vec3(1.0, 1.0, 0.0)
+        vec3(0.0, 1.0, 0.0)
+    ] { corners.push(c) }
     Brush::block(&corners, x, z)
 }
 
@@ -422,7 +457,10 @@ fn a_plane_cuts_a_corner_off_a_block_and_adds_a_face_and_a_corner_to_each_face_b
     cube.clip(Plane::through_three(vec3(0.8, 1.0, 1.0), vec3(1.0, 0.8, 1.0), vec3(1.0, 1.0, 0.8), corner))
     assert(cube.count == 7, "a face more: the cut's")
     let (chipped, wound) = made_of(&cube)
-    assert(chipped == 14, "the three faces by it are pentagons, three triangles each, one more than before, and the cut one triangle: 10 + 3 + 1")
+    assert(
+        chipped == 14
+        "the three faces by it are pentagons, three triangles each, one more than before, and the cut one triangle: 10 + 3 + 1"
+    )
     assert(wound, "wound as they face")
     // Nothing of it is left past the plane: no corner is nearer the cut corner than the plane's.
     for face in &cube.faces {
@@ -439,7 +477,10 @@ fn a_plane_that_is_outside_a_brush_cuts_nothing_and_one_through_the_middle_halve
     assert(whole == 10, "as it was")
     let mut half = unit_cube()
     half.clip(Plane::through(vec3(0.5, 0.0, 0.0), vec3(1.0, 0.0, 0.0)))
-    assert(half.count == 6 || half.count == 7, "the cut face is the one that is added, and the face on the far side is gone or not")
+    assert(
+        half.count == 6 || half.count == 7
+        "the cut face is the one that is added, and the face on the far side is gone or not"
+    )
     for face in &half.faces {
         for p in &face.corners { assert(p.x <= 0.5 + 0.0001, "nothing is further than the middle") }
     }
@@ -452,7 +493,14 @@ fn two_cuts_one_after_the_other_take_two_corners_off() {
     let mut cube = unit_cube()
     for corner in [vec3(1.0, 1.0, 1.0), vec3(0.0, 1.0, 1.0)] {
         let toward = if corner.x > 0.5 { -1.0 } else { 1.0 }
-        cube.clip(Plane::through_three(corner + vec3(toward * 0.2, 0.0, 0.0), corner + vec3(0.0, -0.2, 0.0), corner + vec3(0.0, 0.0, -0.2), corner))
+        cube.clip(
+            Plane::through_three(
+                corner + vec3(toward * 0.2, 0.0, 0.0)
+                corner + vec3(0.0, -0.2, 0.0)
+                corner + vec3(0.0, 0.0, -0.2)
+                corner
+            )
+        )
     }
     assert(cube.count == 8, "two faces more")
     let (_, wound) = made_of(&cube)
@@ -488,7 +536,10 @@ fn a_bevel_takes_an_edge_off_the_whole_way_along_it() {
     cube.bevel(vec3(0.0, 1.0, 1.0), vec3(1.0, 1.0, 1.0), vec3(0.0, 0.0, -1.0), vec3(0.0, -1.0, 0.0), 0.1)
     assert(cube.count == 7, "the bevel's face is the one more")
     let (made, wound) = made_of(&cube)
-    assert(made == 14, "front, top and back two each, the two ends five corners (three triangles) each, and the bevel two: 2 + 2 + 2 + 3 + 3 + 2")
+    assert(
+        made == 14
+        "front, top and back two each, the two ends five corners (three triangles) each, and the bevel two: 2 + 2 + 2 + 3 + 3 + 2"
+    )
     assert(wound, "wound as they face")
     for face in &cube.faces {
         for p in &face.corners { assert(p.y + p.z <= 1.9 + 0.0001, "nothing is on the far side of the bevel") }
@@ -505,26 +556,33 @@ fn a_bevel_takes_an_edge_off_the_whole_way_along_it() {
 
 /// The `i`th face of `brush`.
 fn nth_face(brush: &Brush, i: usize) -> BrushFace {
-    let found = brush.faces.get(i) else return BrushFace { corners: List::empty(), facing: vec3(0.0, 0.0, 1.0), u: vec3(1.0, 0.0, 0.0), v: vec3(0.0, 1.0, 0.0), hidden: false }
+    let found = brush.faces.get(i)
+        else return BrushFace {
+            corners: List::empty()
+            facing: vec3(0.0, 0.0, 1.0)
+            u: vec3(1.0, 0.0, 0.0)
+            v: vec3(0.0, 1.0, 0.0)
+            hidden: false
+        }
     let mut corners: List<Vec3> = List::with_capacity(found.corners.len)
     for p in &found.corners { corners.push(p) }
     BrushFace { corners, facing: found.facing, u: found.u, v: found.v, hidden: found.hidden }
 }
 
 /// A detail that counts the corners it is asked about, and puts a block at each that `when` says yes to.
-fn square_corners(c: &Corner) -> bool = c.angle > 1.2 && c.angle < 1.9 && c.convex;
+fn square_corners(c: &Corner) -> bool = c.angle > 1.2 && c.angle < 1.9 && c.convex
 
 fn corner_stones() -> CornerStones {
     CornerStones {
-        tag: string::from("quoin"),
-        mortar_tag: string::from("mortar"),
-        when: square_corners,
-        course: 0.4,
-        joint: 0.025,
-        proud: 0.05,
-        mortar_proud: 0.03,
-        long: vec2(0.68, 0.95),
-        set: vec2(0.34, 0.5),
+        tag: string::from("quoin")
+        mortar_tag: string::from("mortar")
+        when: square_corners
+        course: 0.4
+        joint: 0.025
+        proud: 0.05
+        mortar_proud: 0.03
+        long: vec2(0.68, 0.95)
+        set: vec2(0.34, 0.5)
     }
 }
 
@@ -543,7 +601,10 @@ fn corner_stones_go_up_the_square_corners_of_a_tower_and_not_a_round_ones() {
     no_corners.when = (c) => false
     let without = details_of(no_corners)
     // The box's profile is a wall of stone and not a tower's (it has an inside, so the corners are a wall's, round a courtyard): the outside faces' four corners are the stone's.
-    assert(triangles_in(&with, 1) > triangles_in(&without, 1) + 100, "a stone and a bed of mortar a course, each of five faces")
+    assert(
+        triangles_in(&with, 1) > triangles_in(&without, 1) + 100
+        "a stone and a bed of mortar a course, each of five faces"
+    )
     assert(wound_in(&with, 1), "the rest")
 }
 
@@ -643,7 +704,9 @@ fn a_wall_that_runs_into_a_tower_has_a_junction_at_each_place_its_inner_face_mee
     let found = junctions_of(&scene, &all)
     let mut inside_meets_outside = 0
     for c in &found {
-        if c.joins && !c.convex && c.tag == "inside" && c.other == "outside" && (c.at.x - 4.0).abs() < 0.01 && ((c.at.y - 1.5).abs() < 0.01 || (c.at.y + 1.5).abs() < 0.01) { inside_meets_outside += 1 }
+        if c.joins && !c.convex && c.tag == "inside" && c.other == "outside" && (c.at.x - 4.0).abs() < 0.01 && ((
+            c.at.y - 1.5
+        ).abs() < 0.01 || (c.at.y + 1.5).abs() < 0.01) { inside_meets_outside += 1 }
     }
     assert(inside_meets_outside == 2, "one where the tower's north side meets the wall's inside, and one its south")
     for c in &found {
@@ -657,15 +720,15 @@ fn a_wall_that_runs_into_a_tower_has_a_junction_at_each_place_its_inner_face_mee
 
 fn corbels() -> Corbels {
     Corbels {
-        tag: string::from("corbel"),
-        slot_tag: string::from("slot"),
-        when: (s) => s.tag == "outside" && s.free_ahead,
-        pattern: Pattern { spacing: 1.5, margin: 1.0, first: 5.7 },
-        width: 0.35,
-        height: 0.6,
-        project: 0.5,
-        bevel: 0.4,
-        slot: 0.6,
+        tag: string::from("corbel")
+        slot_tag: string::from("slot")
+        when: (s) => s.tag == "outside" && s.free_ahead
+        pattern: Pattern { spacing: 1.5, margin: 1.0, first: 5.7 }
+        width: 0.35
+        height: 0.6
+        project: 0.5
+        bevel: 0.4
+        slot: 0.6
     }
 }
 
@@ -760,11 +823,29 @@ fn an_open_side_is_a_gap_with_where_it_goes_in_and_comes_out_and_how_high_its_ar
 }
 
 fn stones() -> GateStones {
-    GateStones { tag: string::from("gate"), when: (g) => g.through, start: 0.5, course: 0.4, joint: 0.025, proud: 0.05, set: 0.4, long: vec2(0.4, 0.7), lintel: true }
+    GateStones {
+        tag: string::from("gate")
+        when: (g) => g.through
+        start: 0.5
+        course: 0.4
+        joint: 0.025
+        proud: 0.05
+        set: 0.4
+        long: vec2(0.4, 0.7)
+        lintel: true
+    }
 }
 
 fn ring() -> ArchStones {
-    ArchStones { tag: string::from("gate"), when: (g) => g.free_from, thickness: 0.4, proud: 0.06, set: 0.2, count: 4, inside: true }
+    ArchStones {
+        tag: string::from("gate")
+        when: (g) => g.free_from
+        thickness: 0.4
+        proud: 0.06
+        set: 0.2
+        count: 4
+        inside: true
+    }
 }
 
 /// The triangles of the rest of a gated wall with `detail` made on its gap.
@@ -790,7 +871,10 @@ fn gate_stones_go_up_both_sides_of_a_gap_and_over_it_if_it_has_a_flat_top() {
     assert(gated_with(4.0, 0.0, stones()) >= bare_gated(4.0, 0.0) + 26 * 10, "stones up each side and over it")
     // An arched gap's straight sides end at its spring, so fewer courses, and nothing over it.
     let arched = gated_with(4.6, 2.2, stones())
-    assert(arched >= bare_gated(4.6, 2.2) + 2 * 4 * 10 && arched < bare_gated(4.6, 2.2) + 26 * 10, "four courses a side, and no row over it")
+    assert(
+        arched >= bare_gated(4.6, 2.2) + 2 * 4 * 10 && arched < bare_gated(4.6, 2.2) + 26 * 10
+        "four courses a side, and no row over it"
+    )
 }
 
 @test
@@ -800,8 +884,8 @@ fn a_ring_of_stones_goes_round_an_arch_at_each_face_and_not_round_a_flat_top() {
     assert(gated_with(4.6, 0.0, ring()) == bare_gated(4.6, 0.0), "none round a flat top")
 }
 
-fn is_timber(s: &Surface) -> bool = s.tag == "timber";
-fn is_iron(s: &Surface) -> bool = s.tag == "iron";
+fn is_timber(s: &Surface) -> bool = s.tag == "timber"
+fn is_iron(s: &Surface) -> bool = s.tag == "iron"
 
 /// Timber in the first part, iron in the second, the rest in the third.
 fn door_materials() -> Palette {
@@ -813,7 +897,17 @@ fn door_materials() -> Palette {
 }
 
 fn door(open: f32) -> Door {
-    Door { tag: string::from("timber"), iron_tag: string::from("iron"), when: (g) => g.through, inset: 0.6, thickness: 0.1, plank: 0.22, open, straps: 3, wear: Wear::wood() }
+    Door {
+        tag: string::from("timber")
+        iron_tag: string::from("iron")
+        when: (g) => g.through
+        inset: 0.6
+        thickness: 0.1
+        plank: 0.22
+        open
+        straps: 3
+        wear: Wear::wood()
+    }
 }
 
 /// The wall of `gated_wall`, with `detail` made on its gap, in the palette of timber and iron.
@@ -870,7 +964,16 @@ fn the_planks_of_a_door_are_as_high_as_the_arch_is_where_each_is() {
 }
 
 fn portcullis(raised: f32) -> Portcullis {
-    Portcullis { tag: string::from("iron"), when: (g) => g.through, inset: 0.5, bar: 0.06, spacing: 0.28, rails: 0.55, raised, spike: 0.12 }
+    Portcullis {
+        tag: string::from("iron")
+        when: (g) => g.through
+        inset: 0.5
+        bar: 0.06
+        spacing: 0.28
+        rails: 0.55
+        raised
+        spike: 0.12
+    }
 }
 
 @test
@@ -893,32 +996,38 @@ fn a_gap_says_how_high_it_is_across_it_and_how_wide_at_a_height() {
     assert((gap.top_at(1.8) - 2.4).abs() < 0.001 && (gap.top_at(-1.8) - 2.4).abs() < 0.001, "the spring at the edges")
     assert(gap.top_at(0.9) > 2.4 && gap.top_at(0.9) < 4.6, "between")
     assert((gap.half_width_at(1.0) - 1.8).abs() < 0.001, "the whole width up to the spring")
-    assert(gap.half_width_at(4.0) < 1.5 && gap.half_width_at(4.5) < gap.half_width_at(4.0) && gap.half_width_at(4.58) < 0.3, "narrower over it, to the apex")
+    assert(
+        gap.half_width_at(4.0) < 1.5 && gap.half_width_at(4.5) < gap.half_width_at(4.0) && gap.half_width_at(4.58) < 0.3
+        "narrower over it, to the apex"
+    )
     let flat = gated_wall(4.6, 0.0)
     let flats = gaps_of(&flat, 0)
     let flat_gap = flats.get(0) else return
-    assert((flat_gap.top_at(0.7) - 4.6).abs() < 0.001 && (flat_gap.half_width_at(4.5) - 1.8).abs() < 0.001, "a flat top is as high and wide all across")
+    assert(
+        (flat_gap.top_at(0.7) - 4.6).abs() < 0.001 && (flat_gap.half_width_at(4.5) - 1.8).abs() < 0.001
+        "a flat top is as high and wide all across"
+    )
 }
 
 /// A window 70 centimetres wide and 1.6 high at the middle of each side of the wall, at 3 metres, pointed, splayed to twice as wide, a hole through if `through`.
 fn lancet(through: bool) -> Window {
     Window {
-        tag: string::from("opening"),
-        back_tag: string::from("inside"),
-        frame_tag: string::from("frame"),
-        when: (s) => s.tag == "outside" && s.free_ahead,
-        pattern: Pattern { spacing: 0.0, margin: 1.0, first: 3.0 },
-        width: 0.7,
-        height: 1.6,
-        rise: 0.7,
-        splay: 2.0,
-        depth: 0.6,
-        through,
-        frame: 0.2,
-        proud: 0.05,
-        set: 0.2,
-        count: 3,
-        vary: 0.0,
+        tag: string::from("opening")
+        back_tag: string::from("inside")
+        frame_tag: string::from("frame")
+        when: (s) => s.tag == "outside" && s.free_ahead
+        pattern: Pattern { spacing: 0.0, margin: 1.0, first: 3.0 }
+        width: 0.7
+        height: 1.6
+        rise: 0.7
+        splay: 2.0
+        depth: 0.6
+        through
+        frame: 0.2
+        proud: 0.05
+        set: 0.2
+        count: 3
+        vary: 0.0
     }
 }
 
@@ -936,7 +1045,10 @@ fn a_window_is_cut_across_the_whole_of_its_arch_and_the_corners_over_it_filled()
     let scene = windowed(lancet(false))
     assert(scene.cuts.len == 4, "a hole in the outside of each side")
     for c in &scene.cuts {
-        assert((c.half.x - 0.35).abs() < 0.0001 && (c.half.y - 0.8).abs() < 0.0001, "as wide as its mouth and as high as its apex")
+        assert(
+            (c.half.x - 0.35).abs() < 0.0001 && (c.half.y - 0.8).abs() < 0.0001
+            "as wide as its mouth and as high as its apex"
+        )
         assert((c.y - 3.0).abs() < 0.0001, "its middle where the pattern says")
     }
     // Filled over the arch: two corners on each of the four sides, in the faces of the outsides (the first part).
@@ -978,21 +1090,21 @@ fn a_window_whose_predicate_says_no_leaves_the_face_whole() {
 /// A gallery of timber on the middle of each side of the wall (but 2 metres from each end), from 2 metres up, where `when` says.
 fn gallery(when: fn(&Spot) -> bool) -> Hoarding {
     Hoarding {
-        tag: string::from("timber"),
-        when,
-        margin: 2.0,
-        floor: 2.0,
-        project: 1.2,
-        height: 2.0,
-        back: 2.6,
-        bay: 1.25,
-        post: 0.16,
-        plank: 0.2,
-        brace: vec2(0.4, 0.4),
-        shutter: 0.5,
-        sill: 0.9,
-        lintel: 1.55,
-        wear: Wear::square(),
+        tag: string::from("timber")
+        when
+        margin: 2.0
+        floor: 2.0
+        project: 1.2
+        height: 2.0
+        back: 2.6
+        bay: 1.25
+        post: 0.16
+        plank: 0.2
+        brace: vec2(0.4, 0.4)
+        shutter: 0.5
+        sill: 0.9
+        lintel: 1.55
+        wear: Wear::square()
     }
 }
 
@@ -1010,7 +1122,10 @@ fn a_hoarding_is_a_gallery_of_joists_posts_planks_and_a_roof_along_each_face_it_
     let nothing = hoarded((s) => false)
     let scene = hoarded((s) => s.outer && s.tag == "outside")
     // Eight bays of 1.25 metres on a side of 10 less 4: five, and six posts and joists to each; 20 posts, 20 joists and 20 rafters, planks up the front and boards on the floor.
-    assert(triangles_in(&scene, 1) >= triangles_in(&nothing, 1) + 4 * (6 * 3 * 8 + 5 * 6 * 5 * 2), "posts, joists, boards")
+    assert(
+        triangles_in(&scene, 1) >= triangles_in(&nothing, 1) + 4 * (6 * 3 * 8 + 5 * 6 * 5 * 2)
+        "posts, joists, boards"
+    )
     assert(wound_in(&scene, 1) && wound_in(&scene, 0), "wound as they face")
 }
 
@@ -1024,7 +1139,10 @@ fn a_hoarding_is_built_out_of_the_face_that_looks_out_and_not_of_the_one_that_lo
     for p in &part.positions { farthest = farthest.max(p.x.abs().max(p.z.abs())) }
     let other = into.built.parts.get(1) else return
     for p in &other.positions { inwards = inwards.max(p.x.abs().max(p.z.abs())) }
-    assert(farthest > 7.0 && farthest < 7.6, "the gallery sticks out of the outsides, 1.2 metres, and a roof a little more")
+    assert(
+        farthest > 7.0 && farthest < 7.6
+        "the gallery sticks out of the outsides, 1.2 metres, and a roof a little more"
+    )
     assert(inwards < 6.01, "and the other is built into the courtyard, nothing of it outside the wall")
 }
 
@@ -1034,13 +1152,21 @@ fn a_thin_board_worn_by_hand_keeps_its_faces_the_way_they_face() {
     let mut part = Part::new()
     for k in 0..40 {
         let origin = vec3(k as f32 * 0.37, 7.6 + k as f32 * 0.11, -13.0 + k as f32 * 0.53)
-        part.rough_block(origin, vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0), vec3(1.2, 0.05, 0.19), Wear::wood(), vec4(0.0, 0.0, 0.0, 0.0), 0.19)
+        part.rough_block(
+            origin
+            vec3(1.0, 0.0, 0.0)
+            vec3(0.0, 0.0, 1.0)
+            vec3(1.2, 0.05, 0.19)
+            Wear::wood()
+            vec4(0.0, 0.0, 0.0, 0.0)
+            0.19
+        )
     }
     assert(wound_as_they_face(&part), "each face looks the way it is wound")
 }
 
 /// A half disc of `radius` round the origin: an arc from the x axis round to the other side, and the straight side that closes it.
-fn half_disc(radius: f32) -> List<Vec2> = arc(vec2(0.0, 0.0), radius, 0.0, 3.1415927, ARC_TURN);
+fn half_disc(radius: f32) -> List<Vec2> = arc(vec2(0.0, 0.0), radius, 0.0, 3.1415927, ARC_TURN)
 
 fn curved_scene(details: List<any Detail>) -> Scene {
     let mut scene = Scene::new(two_materials())
@@ -1056,7 +1182,10 @@ fn an_arc_is_points_on_a_circle_that_turn_less_than_a_run_does() {
     for p in &points { assert((p.length - 20.0).abs() < 0.001, "each on the circle") }
     let first = nth(&points, 0, vec2(0.0, 0.0))
     let last = nth(&points, points.len - 1, vec2(0.0, 0.0))
-    assert((first - vec2(20.0, 0.0)).length < 0.001 && (last - vec2(-20.0, 0.0)).length < 0.001, "from one end to the other")
+    assert(
+        (first - vec2(20.0, 0.0)).length < 0.001 && (last - vec2(-20.0, 0.0)).length < 0.001
+        "from one end to the other"
+    )
     assert(ARC_TURN < RUN_TURN, "an arc's turns are a run's")
 }
 
@@ -1116,9 +1245,11 @@ fn a_pattern_runs_along_the_whole_of_a_curve_and_each_hole_is_whole_on_its_side(
     for c in &scene.cuts {
         if c.side >= 18 || (c.x - 1.0).abs() > 0.001 { continue }
         on_the_arc += 1
-        for f in &faces { if f.side == c.side && f.tag == "outside" {
-            assert(c.s - c.half.x >= f.from - 0.0001 && c.s + c.half.x <= f.to + 0.0001, "inside the side's face")
-        } }
+        for f in &faces {
+            if f.side == c.side && f.tag == "outside" {
+                assert(c.s - c.half.x >= f.from - 0.0001 && c.s + c.half.x <= f.to + 0.0001, "inside the side's face")
+            }
+        }
     }
     // The run is about 63 metres of the arc's outside less a metre at each end, a place every three metres or so: 20 or 21, and some sides have none.
     assert(on_the_arc >= 17 && on_the_arc <= 22, "the pattern's spacing is kept along the curve, not each side its own")
@@ -1176,7 +1307,10 @@ fn a_wall_has_a_crest_along_its_top_and_a_tower_one_inside_its_parapet_too() {
     let walls = crests_of(&scene, 0)
     assert(walls.len == 1, "a wall's profile comes down again: its top, and no roof")
     let top = walls.get(0) else return
-    assert(top.tag == "top" && !top.closed && (top.y - 6.0).abs() < 0.0001 && (top.width - 2.0).abs() < 0.0001, "the top, two metres wide at six")
+    assert(
+        top.tag == "top" && !top.closed && (top.y - 6.0).abs() < 0.0001 && (top.width - 2.0).abs() < 0.0001
+        "the top, two metres wide at six"
+    )
     let towers = crests_of(&scene, 1)
     assert(towers.len == 2, "the coping and the roof")
     let roof = towers.get(1) else return
@@ -1189,7 +1323,9 @@ fn a_wall_has_a_crest_along_its_top_and_a_tower_one_inside_its_parapet_too() {
 @test
 fn merlons_stand_on_the_crests_their_predicate_says_and_nowhere_else() {
     let mut details: List<any Detail> = List::empty()
-    details.push(Merlons { tag: string::from("merlon"), when: (c) => c.tag == "coping", width: 0.9, gap: 0.7, height: 0.9 })
+    details.push(
+        Merlons { tag: string::from("merlon"), when: (c) => c.tag == "coping", width: 0.9, gap: 0.7, height: 0.9 }
+    )
     let mut scene = Scene::new(two_materials())
     scene.structures.push(Structure::new(string::from("box"), square(5.0), box_profile()))
     scene.structures.push(Structure::new(string::from("tower"), square(3.0), tower_profile()))
@@ -1211,7 +1347,9 @@ fn merlons_stand_on_the_crests_their_predicate_says_and_nowhere_else() {
 /// A tower 3 metres each way from its middle with a door on its side at x = 3, a metre wide, from a sill 5 up to 7.2 under a round arch.
 fn tower_with_a_door() -> Structure {
     let mut outline: List<Vec2> = List::empty()
-    for p in [vec2(-3.0, -3.0), vec2(3.0, -3.0), vec2(3.0, -0.5), vec2(3.0, 0.5), vec2(3.0, 3.0), vec2(-3.0, 3.0)] { outline.push(p) }
+    for p in [vec2(-3.0, -3.0), vec2(3.0, -3.0), vec2(3.0, -0.5), vec2(3.0, 0.5), vec2(3.0, 3.0), vec2(-3.0, 3.0)] {
+        outline.push(p)
+    }
     let mut tower = Structure::new(string::from("tower"), outline, tower_profile().with_level(5.0).with_level(7.2))
     if tower.open.len > 2 && tower.sill.len > 2 && tower.rise.len > 2 {
         tower.open[2] = 7.2
@@ -1236,7 +1374,9 @@ fn a_door_from_a_sill_is_a_gap_into_the_solid_with_its_floor_at_the_sill() {
 @test
 fn a_door_from_a_sill_leaves_the_face_whole_under_it_and_a_recess_goes_into_it() {
     let mut details: List<any Detail> = List::empty()
-    details.push(Recess { tag: string::from("passage"), back_tag: string::from("back"), when: (g) => g.sill > 0.0, depth: 1.0 })
+    details.push(
+        Recess { tag: string::from("passage"), back_tag: string::from("back"), when: (g) => g.sill > 0.0, depth: 1.0 }
+    )
     let mut scene = Scene::new(two_materials())
     scene.structures.push(tower_with_a_door())
     scene.build(&details)
@@ -1285,12 +1425,14 @@ fn a_place_on_a_face_knows_whether_it_looks_out_of_everything_and_how_far_the_wa
     assert(!door.exposed, "the tower's door is in the courtyard")
 }
 
-fn ruined(p: Vec3) -> f32 = 1.0;
+fn ruined(p: Vec3) -> f32 = 1.0
 
 /// How many triangles the timber of the tower's merlons and what fell from its faces is, of a scene whose damage is `damage`.
 fn tower_of_damage(damage: fn(Vec3) -> f32) -> usize {
     let mut details: List<any Detail> = List::empty()
-    details.push(Merlons { tag: string::from("outside"), when: (c) => c.tag == "coping", width: 0.9, gap: 0.7, height: 0.9 })
+    details.push(
+        Merlons { tag: string::from("outside"), when: (c) => c.tag == "coping", width: 0.9, gap: 0.7, height: 0.9 }
+    )
     let mut scene = Scene::new(two_materials())
     scene.damage = damage
     scene.structures.push(Structure::new(string::from("tower"), square(3.0), tower_profile()))
@@ -1314,7 +1456,16 @@ fn where_it_is_damaged_merlons_are_broken_or_gone_and_its_sites_are_told() {
 fn rubble_lies_at_the_foot_of_a_damaged_face_and_none_at_an_intact_one() {
     let fallen = (damage: fn(Vec3) -> f32) => {
         let mut details: List<any Detail> = List::empty()
-        details.push(Rubble { tag: string::from("outside"), when: (s) => s.tag == "outside", spacing: 1.5, count: 4, size: vec2(0.3, 0.6), spread: 2.0 })
+        details.push(
+            Rubble {
+                tag: string::from("outside")
+                when: (s) => s.tag == "outside"
+                spacing: 1.5
+                count: 4
+                size: vec2(0.3, 0.6)
+                spread: 2.0
+            }
+        )
         let mut scene = Scene::new(two_materials())
         scene.damage = damage
         scene.structures.push(Structure::new(string::from("box"), square(5.0), box_profile()))
@@ -1330,14 +1481,29 @@ fn rubble_lies_at_the_foot_of_a_damaged_face_and_none_at_an_intact_one() {
 }
 
 fn bartizan() -> Bartizan {
-    Bartizan { tag: string::from("outside"), corbel_tag: string::from("corbel"), eaves_tag: string::from("course"), roof_tag: string::from("slate"), when: (c) => c.tag == "outside", out: 0.5, radius: 1.6, sides: 10, corbel: 1.0, height: 2.5, eaves: 0.2, rise: 1.8 }
+    Bartizan {
+        tag: string::from("outside")
+        corbel_tag: string::from("corbel")
+        eaves_tag: string::from("course")
+        roof_tag: string::from("slate")
+        when: (c) => c.tag == "outside"
+        out: 0.5
+        radius: 1.6
+        sides: 10
+        corbel: 1.0
+        height: 2.5
+        eaves: 0.2
+        rise: 1.8
+    }
 }
 
 /// How many triangles are in each part of the tower with merlons on its coping, and with or without a bartizan on each corner.
 fn tower_with_bartizans(on: bool) -> (usize, usize) {
     let mut details: List<any Detail> = List::empty()
     if on { details.push(bartizan()) }
-    details.push(Merlons { tag: string::from("merlon"), when: (c) => c.tag == "coping", width: 0.9, gap: 0.7, height: 0.9 })
+    details.push(
+        Merlons { tag: string::from("merlon"), when: (c) => c.tag == "coping", width: 0.9, gap: 0.7, height: 0.9 }
+    )
     let mut scene = Scene::new(two_materials())
     scene.structures.push(Structure::new(string::from("tower"), square(3.0), tower_profile()))
     scene.build(&details)
@@ -1363,7 +1529,9 @@ fn a_bartizan_is_carried_out_of_each_corner_and_no_merlon_is_where_it_is() {
 fn scene_merlons(on: bool) -> usize {
     let mut details: List<any Detail> = List::empty()
     if on { details.push(bartizan()) }
-    details.push(Merlons { tag: string::from("merlon"), when: (c) => c.tag == "coping", width: 0.9, gap: 0.7, height: 0.9 })
+    details.push(
+        Merlons { tag: string::from("merlon"), when: (c) => c.tag == "coping", width: 0.9, gap: 0.7, height: 0.9 }
+    )
     let mut scene = Scene::new(two_materials())
     scene.structures.push(Structure::new(string::from("tower"), square(3.0), tower_profile()))
     scene.build(&details)
@@ -1377,12 +1545,24 @@ fn scene_merlons(on: bool) -> usize {
 }
 
 /// Dark where something runs down from above, and as it is elsewhere.
-fn streaked(shade: &Shade) -> Vec4 = if shade.drip < 3.0 { vec4(0.4, 0.4, 0.4, 1.0) } else { vec4(1.0, 1.0, 1.0, 1.0) };
+fn streaked(shade: &Shade) -> Vec4 = if shade.drip < 3.0 { vec4(0.4, 0.4, 0.4, 1.0) } else { vec4(1.0, 1.0, 1.0, 1.0) }
 
 @test
 fn a_garderobe_is_carried_out_of_the_face_open_under_and_the_face_under_it_stained() {
     let mut details: List<any Detail> = List::empty()
-    details.push(Garderobe { tag: string::from("outside"), corbel_tag: string::from("corbel"), hole_tag: string::from("hole"), when: (s) => s.tag == "outside" && s.exposed, pattern: Pattern { spacing: 0.0, margin: 1.0, first: 3.0 }, width: 1.2, project: 0.8, height: 2.0, corbels: 2 })
+    details.push(
+        Garderobe {
+            tag: string::from("outside")
+            corbel_tag: string::from("corbel")
+            hole_tag: string::from("hole")
+            when: (s) => s.tag == "outside" && s.exposed
+            pattern: Pattern { spacing: 0.0, margin: 1.0, first: 3.0 }
+            width: 1.2
+            project: 0.8
+            height: 2.0
+            corbels: 2
+        }
+    )
     details.push(Weathering { when: (f) => f.tag == "outside", resolution: 0.5, shade: streaked })
     let mut scene = Scene::new(two_materials())
     scene.structures.push(Structure::new(string::from("box"), square(5.0), box_profile()))
@@ -1394,7 +1574,13 @@ fn a_garderobe_is_carried_out_of_the_face_open_under_and_the_face_under_it_stain
 }
 
 fn lean_to() -> LeanTo {
-    LeanTo { tag: string::from("outside"), roof_tag: string::from("slate"), timber_tag: string::from("timber"), when: (s) => s.tag == "inside" && !s.exposed, pattern: Pattern { spacing: 0.0, margin: 0.2, first: 1.0 }, length: 4.0, depth: 2.5, eaves: 2.6, ridge: 4.0, wall: 0.4, door: 1.0, chimney: 1.0 }
+    LeanTo { tag: string::from("outside"), roof_tag: string::from("slate"), timber_tag: string::from("timber"), when: (
+        s
+    ) => s.tag == "inside" && !s.exposed, pattern: Pattern {
+        spacing: 0.0
+        margin: 0.2
+        first: 1.0
+    }, length: 4.0, depth: 2.5, eaves: 2.6, ridge: 4.0, wall: 0.4, door: 1.0, chimney: 1.0 }
 }
 
 @test
@@ -1421,7 +1607,17 @@ fn a_lean_to_goes_up_against_a_courtyards_face_where_the_ground_is_free_and_not_
 fn a_chimney_stands_clear_of_the_roof_where_it_is_flat_or_a_cone() {
     let highest_with = (peak: f32) => {
         let mut details: List<any Detail> = List::empty()
-        details.push(Chimney { tag: string::from("stack"), cap_tag: string::from("stack"), when: (c) => c.closed, count: 1, reach: 0.5, size: vec2(0.8, 0.6), above: 1.5 })
+        details.push(
+            Chimney {
+                tag: string::from("stack")
+                cap_tag: string::from("stack")
+                when: (c) => c.closed
+                count: 1
+                reach: 0.5
+                size: vec2(0.8, 0.6)
+                above: 1.5
+            }
+        )
         let mut scene = Scene::new(two_materials())
         let mut tower = Structure::new(string::from("tower"), square(3.0), tower_profile())
         tower.peak = peak
@@ -1439,12 +1635,25 @@ fn a_chimney_stands_clear_of_the_roof_where_it_is_flat_or_a_cone() {
     assert(highest_with(4.0) > 11.4 && highest_with(4.0) < 11.6, "and 1.5 over a cone where it goes through")
 }
 
-fn red(c: &Crest) -> Vec4 = vec4(0.6, 0.05, 0.05, 1.0);
+fn red(c: &Crest) -> Vec4 = vec4(0.6, 0.05, 0.05, 1.0)
 
 @test
 fn a_flag_flies_from_a_pole_over_a_top_dyed_as_it_is_said_and_down_wind() {
     let mut details: List<any Detail> = List::empty()
-    details.push(Flag { pole_tag: string::from("pole"), cloth_tag: string::from("outside"), when: (c) => c.closed, dye: red, height: 3.0, pole: 0.1, size: vec2(2.0, 1.2), wind: vec2(1.0, 0.0), waves: 1.5, ripple: 0.2 })
+    details.push(
+        Flag {
+            pole_tag: string::from("pole")
+            cloth_tag: string::from("outside")
+            when: (c) => c.closed
+            dye: red
+            height: 3.0
+            pole: 0.1
+            size: vec2(2.0, 1.2)
+            wind: vec2(1.0, 0.0)
+            waves: 1.5
+            ripple: 0.2
+        }
+    )
     let mut scene = Scene::new(two_materials())
     scene.structures.push(Structure::new(string::from("tower"), square(3.0), tower_profile()))
     scene.build(&details)
@@ -1467,7 +1676,16 @@ fn a_flag_flies_from_a_pole_over_a_top_dyed_as_it_is_said_and_down_wind() {
 fn a_finial_stands_on_a_peak_and_not_on_a_flat_top() {
     let highest_with = (peak: f32) => {
         let mut details: List<any Detail> = List::empty()
-        details.push(Finial { tag: string::from("iron"), when: (c) => true, height: 1.5, ball: 0.12, vane: 0.6, wind: vec2(1.0, 0.0) })
+        details.push(
+            Finial {
+                tag: string::from("iron")
+                when: (c) => true
+                height: 1.5
+                ball: 0.12
+                vane: 0.6
+                wind: vec2(1.0, 0.0)
+            }
+        )
         let mut scene = Scene::new(two_materials())
         let mut tower = Structure::new(string::from("tower"), square(3.0), tower_profile())
         tower.peak = peak
@@ -1486,7 +1704,18 @@ fn a_finial_stands_on_a_peak_and_not_on_a_flat_top() {
 @test
 fn a_buttress_steps_back_up_a_face_and_stands_where_the_ground_is_free() {
     let mut details: List<any Detail> = List::empty()
-    details.push(Buttress { tag: string::from("pier"), when: (s) => s.tag == "outside", pattern: Pattern { spacing: 0.0, margin: 1.0, first: 1.0 }, width: 1.0, depth: 1.2, stages: 3, top: 1.0, slope: 0.3 })
+    details.push(
+        Buttress {
+            tag: string::from("pier")
+            when: (s) => s.tag == "outside"
+            pattern: Pattern { spacing: 0.0, margin: 1.0, first: 1.0 }
+            width: 1.0
+            depth: 1.2
+            stages: 3
+            top: 1.0
+            slope: 0.3
+        }
+    )
     let mut scene = Scene::new(two_materials())
     scene.structures.push(Structure::new(string::from("box"), square(5.0), box_profile()))
     // A block standing before the middle of the side at x = 6: no buttress there.
@@ -1527,7 +1756,15 @@ fn a_blocked_up_opening_is_filled_in_its_frame_and_goes_through_nothing() {
 fn cracks_run_down_a_damaged_face_and_none_down_an_intact_one() {
     let dark_faces = (damage: fn(Vec3) -> f32) => {
         let mut details: List<any Detail> = List::empty()
-        details.push(Crack { tag: string::from("outside"), when: (s) => s.tag == "outside", spacing: 1.0, length: 4.0, width: 0.06 })
+        details.push(
+            Crack {
+                tag: string::from("outside")
+                when: (s) => s.tag == "outside"
+                spacing: 1.0
+                length: 4.0
+                width: 0.06
+            }
+        )
         let mut scene = Scene::new(two_materials())
         scene.damage = damage
         scene.structures.push(Structure::new(string::from("box"), square(5.0), box_profile()))
@@ -1545,7 +1782,15 @@ fn cracks_run_down_a_damaged_face_and_none_down_an_intact_one() {
 @test
 fn a_spur_rises_from_the_ground_out_in_front_of_a_corner_to_its_face() {
     let mut details: List<any Detail> = List::empty()
-    details.push(Spur { tag: string::from("spur"), when: (c) => c.tag == "outside" && c.convex, reach: 2.0, height: 3.0, width: 1.2 })
+    details.push(
+        Spur {
+            tag: string::from("spur")
+            when: (c) => c.tag == "outside" && c.convex
+            reach: 2.0
+            height: 3.0
+            width: 1.2
+        }
+    )
     let mut scene = {
         let mut palette = Palette::new()
         palette.add(string::from("spur"), Pictures::files("x", 1.0, 0.0, 0.0), (s) => s.tag == "spur")
@@ -1570,7 +1815,17 @@ fn a_spur_rises_from_the_ground_out_in_front_of_a_corner_to_its_face() {
 @test
 fn buttresses_clasp_each_corner_one_on_each_face() {
     let mut details: List<any Detail> = List::empty()
-    details.push(CornerButtress { tag: string::from("pier"), when: (c) => c.tag == "outside", width: 0.9, depth: 1.0, stages: 2, height: 4.0, slope: 0.3 })
+    details.push(
+        CornerButtress {
+            tag: string::from("pier")
+            when: (c) => c.tag == "outside"
+            width: 0.9
+            depth: 1.0
+            stages: 2
+            height: 4.0
+            slope: 0.3
+        }
+    )
     let mut scene = Scene::new(two_materials())
     scene.structures.push(Structure::new(string::from("tower"), square(3.0), tower_profile()))
     scene.build(&details)
@@ -1578,14 +1833,29 @@ fn buttresses_clasp_each_corner_one_on_each_face() {
     assert(wound_in(&scene, 1), "wound as they face")
     // Each flush with its corner: nothing past the corner along the face it is on, and its foot a metre out.
     for solid in &scene.solids {
-        for p in &solid.footprint { assert(p.x.abs() < 4.001 && p.y.abs() < 4.001 && (p.x.abs() > 2.999 || p.y.abs() > 2.999), "against the faces, by the corners") }
+        for p in &solid.footprint {
+            assert(
+                p.x.abs() < 4.001 && p.y.abs() < 4.001 && (p.x.abs() > 2.999 || p.y.abs() > 2.999)
+                "against the faces, by the corners"
+            )
+        }
     }
 }
 
 @test
 fn merlons_can_be_cut_in_a_swallowtail_and_have_a_slit_through_them() {
     let mut details: List<any Detail> = List::empty()
-    details.push(Merlons { tag: string::from("merlon"), when: (c) => c.tag == "coping", width: 0.9, gap: 0.7, height: 0.9, notch: 0.3, slit: vec2(0.04, 0.25) })
+    details.push(
+        Merlons {
+            tag: string::from("merlon")
+            when: (c) => c.tag == "coping"
+            width: 0.9
+            gap: 0.7
+            height: 0.9
+            notch: 0.3
+            slit: vec2(0.04, 0.25)
+        }
+    )
     let mut scene = Scene::new(two_materials())
     scene.structures.push(Structure::new(string::from("tower"), square(3.0), tower_profile()))
     scene.build(&details)
@@ -1608,7 +1878,13 @@ fn merlons_can_be_cut_in_a_swallowtail_and_have_a_slit_through_them() {
 fn shutters_hang_in_the_embrasures_between_merlons() {
     let timber = (chance: f32) => {
         let mut details: List<any Detail> = List::empty()
-        let merlons = Merlons { tag: string::from("merlon"), when: (c) => c.tag == "coping", width: 0.9, gap: 0.7, height: 0.9 }
+        let merlons = Merlons {
+            tag: string::from("merlon")
+            when: (c) => c.tag == "coping"
+            width: 0.9
+            gap: 0.7
+            height: 0.9
+        }
         details.push(merlons.shutters(chance, string::from("outside")))
         details.push(merlons)
         let mut scene = Scene::new(two_materials())
@@ -1626,7 +1902,18 @@ fn shutters_hang_in_the_embrasures_between_merlons() {
 fn dormers_stand_out_of_a_roof_with_a_peak_and_not_out_of_a_flat_one() {
     let built_with = (peak: f32) => {
         let mut details: List<any Detail> = List::empty()
-        details.push(Dormer { tag: string::from("dormer"), roof_tag: string::from("dormer"), when: (c) => true, count: 2, width: 0.9, height: 0.9, gable: 0.45, up: 0.3 })
+        details.push(
+            Dormer {
+                tag: string::from("dormer")
+                roof_tag: string::from("dormer")
+                when: (c) => true
+                count: 2
+                width: 0.9
+                height: 0.9
+                gable: 0.45
+                up: 0.3
+            }
+        )
         let mut scene = Scene::new(two_materials())
         let mut tower = Structure::new(string::from("tower"), square(3.0), tower_profile())
         tower.peak = peak
@@ -1643,7 +1930,10 @@ fn dormers_stand_out_of_a_roof_with_a_peak_and_not_out_of_a_flat_one() {
 @test
 fn a_shade_tells_a_corner_what_a_look_is_told_of_it() {
     let s = Shade::told(vec3(1.0, 2.0, 3.0), vec3(0.0, 0.0, 1.0), vec4(0.5, -0.25, 3.0, FAR))
-    assert(s.height == 2.0 && s.drip == 0.5 && s.across == -0.25 && s.below_top == 3.0 && s.from_middle == FAR, "as it was told")
+    assert(
+        s.height == 2.0 && s.drip == 0.5 && s.across == -0.25 && s.below_top == 3.0 && s.from_middle == FAR
+        "as it was told"
+    )
     let back = s.context()
     assert(back.x == 0.5 && back.y == -0.25 && back.z == 3.0 && back.w == FAR, "and tells it again")
     let nothing = Shade::told(vec3(0.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), Shade::nothing())
@@ -1667,10 +1957,14 @@ fn the_corners_of_a_face_are_told_how_far_under_a_hole_they_are_and_a_walk_how_f
     for i in 0..part.positions.len {
         let p = part.positions[i]
         let c = nth(&part.contexts, i, Shade::nothing())
-        if (p.x - 6.0).abs() < 0.001 && p.z.abs() < 0.06 && (p.y - 2.5).abs() < 0.001 && c.x.abs() < 0.001 { at_the_foot = true }
+        if (p.x - 6.0).abs() < 0.001 && p.z.abs() < 0.06 && (p.y - 2.5).abs() < 0.001 && c.x.abs() < 0.001 {
+            at_the_foot = true
+        }
         if (p.x - 6.0).abs() < 0.001 && p.z.abs() > 1.5 && p.y < 2.0 && c.x == FAR { far_aside = true }
         // Under the slit's foot, a corner is told how far under it, the top of the face 6 up.
-        if (p.x - 6.0).abs() < 0.001 && p.z.abs() < 0.06 && p.y < 2.4 { assert((c.x - (2.5 - p.y)).abs() < 0.001, "{c.x} under the slit at {p.y}") }
+        if (p.x - 6.0).abs() < 0.001 && p.z.abs() < 0.06 && p.y < 2.4 {
+            assert((c.x - (2.5 - p.y)).abs() < 0.001, "{c.x} under the slit at {p.y}")
+        }
         if (p.x - 6.0).abs() < 0.001 { assert((c.z - (6.0 - p.y)).abs() < 0.001 || c.z == FAR, "below the top") }
     }
     assert(at_the_foot, "a corner at the slit's foot is told it is right under it")
@@ -1688,12 +1982,24 @@ fn the_corners_of_a_face_are_told_how_far_under_a_hole_they_are_and_a_walk_how_f
 
 @test
 fn a_cuboid_is_a_block_between_the_ranges_it_is_given() {
-    let brush = Brush::cuboid(vec3(1.0, 0.0, 2.0), vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0), vec2(-0.5, 0.5), vec2(2.0, 3.0), vec2(-0.1, 0.4))
+    let brush = Brush::cuboid(
+        vec3(1.0, 0.0, 2.0)
+        vec3(1.0, 0.0, 0.0)
+        vec3(0.0, 0.0, 1.0)
+        vec2(-0.5, 0.5)
+        vec2(2.0, 3.0)
+        vec2(-0.1, 0.4)
+    )
     let (triangles, wound) = made_of(&brush)
     assert(triangles == 10 && wound, "five faces of two triangles, the one it stands on left out")
     let front = nth_face(&brush, 0)
     assert(front.facing.z > 0.99, "its first face looks out")
-    for p in &front.corners { assert((p.z - 2.4).abs() < 0.0001 && p.x >= 0.4999 && p.x <= 1.5001 && p.y >= 1.9999 && p.y <= 3.0001, "at the front, within its ranges") }
+    for p in &front.corners {
+        assert(
+            (p.z - 2.4).abs() < 0.0001 && p.x >= 0.4999 && p.x <= 1.5001 && p.y >= 1.9999 && p.y <= 3.0001
+            "at the front, within its ranges"
+        )
+    }
 }
 
 /// The holes cut through the box's walls, with a lean-to against their insides, listing the slits first or the lean-to first.
@@ -1755,7 +2061,16 @@ fn a_roof_rises_from_a_towers_ring_to_a_peak_over_its_middle_and_a_flat_one_fill
 @test
 fn a_passage_goes_through_a_solid_from_a_way_in_to_the_one_facing_it_once() {
     let mut outline: List<Vec2> = List::empty()
-    for p in [vec2(-3.0, -3.0), vec2(-0.5, -3.0), vec2(0.5, -3.0), vec2(3.0, -3.0), vec2(3.0, 3.0), vec2(0.5, 3.0), vec2(-0.5, 3.0), vec2(-3.0, 3.0)] { outline.push(p) }
+    for p in [
+        vec2(-3.0, -3.0)
+        vec2(-0.5, -3.0)
+        vec2(0.5, -3.0)
+        vec2(3.0, -3.0)
+        vec2(3.0, 3.0)
+        vec2(0.5, 3.0)
+        vec2(-0.5, 3.0)
+        vec2(-3.0, 3.0)
+    ] { outline.push(p) }
     let mut tower = Structure::new(string::from("gatehouse"), outline, tower_profile().with_level(3.0))
     // The ways in on its two sides at y = -3 and y = 3, a metre wide and three high, facing each other.
     for e in [1, 5] {
@@ -1804,13 +2119,32 @@ fn the_corners_of_a_face_are_told_how_far_its_edges_are_where_the_outline_turns_
 fn pictures_the_program_drew_are_put_in_the_model_with_no_files_read() {
     let grey = (n: f32) => image::Image::of(4, 4, &[vec4(n, n, n, 1.0); 16])
     let mut palette = Palette::new()
-    let pictures = Pictures { drawn: Drawn { colour: grey(0.5), normal: grey(0.5), surface: grey(1.0), height: grey(1.0) }, ..Pictures::files("nowhere/drawn", 1.0, 0.0, 0.0) }
-    palette.materials.push(Material { name: string::from("drawn"), pictures, when: (s) => true, look: 0, seam: string::from("nowhere/seam"), seam_drawn: grey(0.2) })
+    let pictures = Pictures {
+        drawn: Drawn { colour: grey(0.5), normal: grey(0.5), surface: grey(1.0), height: grey(1.0) }
+        ..Pictures::files("nowhere/drawn", 1.0, 0.0, 0.0)
+    }
+    palette.materials.push(
+        Material {
+            name: string::from("drawn")
+            pictures
+            when: (s) => true
+            look: 0
+            seam: string::from("nowhere/seam")
+            seam_drawn: grey(0.2)
+        }
+    )
     let mut scene = Scene::new(palette)
     scene.structures.push(Structure::new(string::from("tower"), square(3.0), tower_profile()))
     let details: List<any Detail> = List::empty()
     scene.build(&details)
-    let mut into = model::Model { meshes: List::empty(), materials: List::empty(), pictures: List::empty(), lamps: List::empty(), skeleton: none, clips: List::empty() }
+    let mut into = model::Model {
+        meshes: List::empty()
+        materials: List::empty()
+        pictures: List::empty()
+        lamps: List::empty()
+        skeleton: none
+        clips: List::empty()
+    }
     add(&mut into, &scene.built) else e => assert(false, "nothing read, so nothing fails: {e}")
     assert(into.pictures.len == 5, "its four and its seam's")
     let first = into.pictures.get(0) else return

@@ -31,18 +31,6 @@ use materials
 /// `[("Dante", "dante/xps.xps", vec3(-4.5, 0.4, 0.8), 80.0), ("Dante 2", "dante/xps.xps", vec3(-3.0, 0.4, 0.8), 80.0)]`, ragdolls dropped from a little way up.
 @const FIGURES: [(string, string, Vec3, f32); 0] = []
 
-
-
-
-
-
-
-
-
-
-
-
-
 /// A file beside this one, when run from the repository or from here, if it is there.
 fn beside(name: string) -> string? {
     if name.starts_with(&"/") { return if io::File::exists(name) { name } else { none } }
@@ -96,7 +84,9 @@ fn main() {
     // The debug screen starts hidden: F1 shows it.
     game.dev.shown = false
     game.cx.gpu.set_owner(string::from("level"))
-    game.status = string::from("drag the ragdoll with the left mouse, P to push it, H to hang it up, G for zero gravity")
+    game.status = string::from(
+        "drag the ragdoll with the left mouse, P to push it, H to hang it up, G for zero gravity"
+    )
     game.screenshot_file = string::from("level.png")
     // The level, read once: as solid, for what falls on it, its triangles in a physics world that the ragdolls are in too, and then drawn.
     let mut read = model::Model::load(path) else e => {
@@ -151,7 +141,10 @@ fn main() {
         // An XPS figure is dressed already: no shirt over its clothes.
         let shirt = if kilos > 0.0 && !xps { shirt_of(&read, &joints) } else { none }
         let body = if kilos > 0.0 { wearer_of(&read) } else { none }
-        let made = scene::Character::of(&mut game.cx.gpu, read) else e => { println("couldn't load {name}: {e}"); continue }
+        let made = scene::Character::of(&mut game.cx.gpu, read) else e => {
+            println("couldn't load {name}: {e}")
+            continue
+        }
         println("{name}: {made.triangles} triangles, {made.skeleton.count} joints, {made.clips.len} clips")
         let person = world.spawn()
         world.add(person, ecs::Name::of(name))
@@ -160,7 +153,9 @@ fn main() {
             // Made from the skeleton, standing where it is put, and let go.
             let mut made_ragdoll = Ragdoll::new()
             made_ragdoll.kilos = kilos
-            if !sim.add_doll(person, &made.skeleton, Transform::at(at), &points, &made_ragdoll.build(), &joints) { println("couldn't make a ragdoll of {name}") }
+            if !sim.add_doll(person, &made.skeleton, Transform::at(at), &points, &made_ragdoll.build(), &joints) {
+                println("couldn't make a ragdoll of {name}")
+            }
             sim.set_parts(person, by_part)
             // Its own first animation is a source of the pose its joints are pulled to, which the component blends in (none of it to start with).
             let clip = made.clips.get(0)
@@ -222,20 +217,44 @@ fn main() {
     // Before the castle, looking at its gate; `SOM_VIEW=lanes` from the flat floor before the features, up, looking along the lanes at them.
     let view: string? = io::get_env("SOM_VIEW")
     let mut camera = gpu::Camera::looking(vec3(-12.0, 1.7, 0.0), vec3(-24.0, 3.0, 0.0)).range(0.05, 12000.0)
-    if view == "lanes" { camera = gpu::Camera::looking(vec3(-14.0, 5.5, 0.0), vec3(6.0, 0.3, 0.0)).range(0.05, 12000.0) }
+    if view == "lanes" {
+        camera = gpu::Camera::looking(vec3(-14.0, 5.5, 0.0), vec3(6.0, 0.3, 0.0)).range(0.05, 12000.0)
+    }
     if view == "side" { camera = gpu::Camera::looking(vec3(8.5, 1.6, -18.0), vec3(8.5, 1.2, 0.0)).range(0.05, 12000.0) }
-    if view == "high" { camera = gpu::Camera::looking(vec3(-14.0, 60.0, 0.0), vec3(500.0, 40.0, 0.0)).range(0.05, 12000.0) }
-    if view == "close" { camera = gpu::Camera::looking(vec3(1.0, 1.7, -3.0), vec3(8.0, 0.6, -3.0)).range(0.05, 12000.0) }
+    if view == "high" {
+        camera = gpu::Camera::looking(vec3(-14.0, 60.0, 0.0), vec3(500.0, 40.0, 0.0)).range(0.05, 12000.0)
+    }
+    if view == "close" {
+        camera = gpu::Camera::looking(vec3(1.0, 1.7, -3.0), vec3(8.0, 0.6, -3.0)).range(0.05, 12000.0)
+    }
     if view == "man" { camera = gpu::Camera::looking(vec3(-3.0, 1.5, 2.2), vec3(-6.0, 1.0, 0.0)).range(0.05, 12000.0) }
-    if view == "man close" { camera = gpu::Camera::looking(vec3(-4.2, 1.3, 2.0), vec3(-4.9, 0.15, 0.7)).range(0.05, 12000.0) }
-    if view == "tunnel" { camera = gpu::Camera::looking(vec3(3.0, 0.9, 9.0), vec3(12.0, 0.9, 9.0)).range(0.05, 12000.0) }
-    if view == "castle" { camera = gpu::Camera::looking(vec3(-12.0, 2.0, 9.0), vec3(-24.0, 4.0, -2.0)).range(0.05, 12000.0) }
-    if view == "wall" { camera = gpu::Camera::looking(vec3(-19.5, 1.7, 5.0), vec3(-21.5, 2.5, -6.0)).range(0.05, 12000.0) }
-    if view == "stairs" { camera = gpu::Camera::looking(vec3(-30.0, 1.7, 3.0), vec3(-38.0, 3.5, 10.5)).range(0.05, 12000.0) }
-    if view == "courtyard" { camera = gpu::Camera::looking(vec3(-27.0, 1.7, 2.0), vec3(-44.0, 4.0, -8.0)).range(0.05, 12000.0) }
-    if view == "above" { camera = gpu::Camera::looking(vec3(-6.0, 42.0, 40.0), vec3(-48.0, 4.0, -2.0)).range(0.05, 12000.0) }
-    if view == "breach" { camera = gpu::Camera::looking(vec3(-52.0, 6.0, -45.0), vec3(-67.0, 6.0, -22.0)).range(0.05, 12000.0) }
-    if view == "walk" { camera = gpu::Camera::looking(vec3(-23.3, 9.7, 5.0), vec3(-23.0, 9.0, 13.0)).range(0.05, 12000.0) }
+    if view == "man close" {
+        camera = gpu::Camera::looking(vec3(-4.2, 1.3, 2.0), vec3(-4.9, 0.15, 0.7)).range(0.05, 12000.0)
+    }
+    if view == "tunnel" {
+        camera = gpu::Camera::looking(vec3(3.0, 0.9, 9.0), vec3(12.0, 0.9, 9.0)).range(0.05, 12000.0)
+    }
+    if view == "castle" {
+        camera = gpu::Camera::looking(vec3(-12.0, 2.0, 9.0), vec3(-24.0, 4.0, -2.0)).range(0.05, 12000.0)
+    }
+    if view == "wall" {
+        camera = gpu::Camera::looking(vec3(-19.5, 1.7, 5.0), vec3(-21.5, 2.5, -6.0)).range(0.05, 12000.0)
+    }
+    if view == "stairs" {
+        camera = gpu::Camera::looking(vec3(-30.0, 1.7, 3.0), vec3(-38.0, 3.5, 10.5)).range(0.05, 12000.0)
+    }
+    if view == "courtyard" {
+        camera = gpu::Camera::looking(vec3(-27.0, 1.7, 2.0), vec3(-44.0, 4.0, -8.0)).range(0.05, 12000.0)
+    }
+    if view == "above" {
+        camera = gpu::Camera::looking(vec3(-6.0, 42.0, 40.0), vec3(-48.0, 4.0, -2.0)).range(0.05, 12000.0)
+    }
+    if view == "breach" {
+        camera = gpu::Camera::looking(vec3(-52.0, 6.0, -45.0), vec3(-67.0, 6.0, -22.0)).range(0.05, 12000.0)
+    }
+    if view == "walk" {
+        camera = gpu::Camera::looking(vec3(-23.3, 9.7, 5.0), vec3(-23.0, 9.0, 13.0)).range(0.05, 12000.0)
+    }
     let camera_entity = world.spawn()
     world.add(camera_entity, ecs::Name::of("Camera"))
     world.add(camera_entity, Eye { fly: Fly::new(camera, SPEED) })
@@ -245,7 +264,10 @@ fn main() {
             let name = world.get<ecs::Name>(e) else continue
             if name.text == "Man" {
                 world.set_parent(camera_entity, e)
-                world.add(camera_entity, Mount { bone: string::from("Hips"), offset: vec3(0.9, 1.1, 0.9), turns: false })
+                world.add(
+                    camera_entity
+                    Mount { bone: string::from("Hips"), offset: vec3(0.9, 1.1, 0.9), turns: false }
+                )
             }
         }
     }
@@ -269,15 +291,26 @@ fn main() {
             // `SOM_KIND_MAP=file.png`: a grey picture of which kind each place of his head is (0, 85, 170 and 255), to try the maps of kinds: his own, then metal, eyes and hair.
             let kind_map: string? = io::get_env("SOM_KIND_MAP")
             if kind_map {
-                let given = read.give_kind_map(&string::from("t_dante_head_d"), kind_map, [model::Kind::Metal, model::Kind::Eyes, model::Kind::Hair])
+                let given = read.give_kind_map(
+                    &string::from("t_dante_head_d")
+                    kind_map
+                    [model::Kind::Metal, model::Kind::Eyes, model::Kind::Hair]
+                )
                 println("kind map: given to {given} materials, of {read.meshes.len} meshes")
             }
-            let legs = human::Joints::of_skeleton(&read.skeleton, if xps { human::Joints::xps() } else if knight { human::Joints::humanoid() } else { human::Joints::base_mesh() })
+            let legs = human::Joints::of_skeleton(&read.skeleton, if xps { human::Joints::xps() } else if knight {
+                human::Joints::humanoid()
+            } else { human::Joints::base_mesh() })
             // What his ragdoll is made of, taken from the model before it becomes the figure.
             let points = bone_points_of(&read)
             let by_part = read.bone_points_by_mesh(0.3)
-            let made = scene::Character::of(&mut game.cx.gpu, read) else e => { println("couldn't make the player: {e}"); return }
-            println("player: {made.triangles} triangles, {made.skeleton.count} joints, {made.extent_high.y - made.extent_low.y} m tall")
+            let made = scene::Character::of(&mut game.cx.gpu, read) else e => {
+                println("couldn't make the player: {e}")
+                return
+            }
+            println(
+                "player: {made.triangles} triangles, {made.skeleton.count} joints, {made.extent_high.y - made.extent_low.y} m tall"
+            )
             let mut gait = Gait::of(&made.skeleton, &legs, front)
             // A torch in his left hand, if his hand has fingers to hold it with: his arm raised to carry it, his fingers round it, its weight on that side.
             // `SOM_TORCH=0` leaves it out.
@@ -295,8 +328,21 @@ fn main() {
             doll.balance = false
             {
                 let s = world.get_mut<Simulation>(physics) else return
-                body = character::Character::new(&mut s.world, &physics::CharacterDesc { radius: 0.3, height: 2.0, mass: 80.0, max_slope: 0.8726646, step_height: 0.4, push: 100.0 }, start)
-                if !s.add_doll(player, &made.skeleton, Transform::at(start), &points, &doll.build(), &legs) { println("couldn't make a ragdoll of the player") }
+                body = character::Character::new(
+                    &mut s.world
+                    &physics::CharacterDesc {
+                        radius: 0.3
+                        height: 2.0
+                        mass: 80.0
+                        max_slope: 0.8726646
+                        step_height: 0.4
+                        push: 100.0
+                    }
+                    start
+                )
+                if !s.add_doll(player, &made.skeleton, Transform::at(start), &points, &doll.build(), &legs) {
+                    println("couldn't make a ragdoll of the player")
+                }
                 // Out of the capsule's way from the first step, and drawn by `Physical` and not by the simulation.
                 s.set_role(player, physics::Role::Free)
                 s.set_overlay(player, true)

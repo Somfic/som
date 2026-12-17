@@ -10,28 +10,43 @@
 /// How a body stands, at one moment.
 pub struct Stand {
     /// The centre of mass of the whole body, in the world, and how fast it moves.
-    pub centre: Vec3,
-    pub velocity: Vec3,
+    pub centre: Vec3
+    pub velocity: Vec3
     /// Up, against gravity, length 1, how hard gravity pulls, in metres a second each second, and how heavy the whole body is, in kilograms.
-    pub up: Vec3,
-    pub pull: f32,
-    pub kilos: f32,
+    pub up: Vec3
+    pub pull: f32
+    pub kilos: f32
     /// What it stands on: the corners of the convex hull of where it touches ground that faces up, on the plane through them square to `up`, counter-clockwise looked at from above. Empty if it stands on nothing.
-    pub support: List<Vec3>,
+    pub support: List<Vec3>
     /// For each of the morphology's limbs, whether it is planted: whether its end, or what hangs from it (a toe), touches the ground.
-    pub planted: List<bool>,
+    pub planted: List<bool>
     /// Where the centre of mass would come to rest above if the body stepped there now, on the ground's plane: the capture point of an inverted pendulum as tall as the centre is above the ground, none if it stands on nothing
     /// or there is no gravity.
-    pub capture: Vec3?,
+    pub capture: Vec3?
     /// How far inside what it stands on the capture point is, in metres, less than 0 outside: a body whose margin goes below 0 has to step or it falls. None with no capture point.
-    pub margin: f32?,
+    pub margin: f32?
 }
 
 impl Stand {
     /// How the ragdoll `id` of `world` stands now: its bodies weigh `masses` (by bone), it is the body `morphology` says of `skeleton`, and gravity is `gravity`.
-    pub fn read<W: physics::World>(world: &W, id: physics::RagdollId, skeleton: &anim::Skeleton, morphology: &Morphology, masses: &[f32], gravity: Vec3) -> Stand {
+    pub fn read<W: physics::World>(
+        world: &W
+        id: physics::RagdollId
+        skeleton: &anim::Skeleton
+        morphology: &Morphology
+        masses: &[f32]
+        gravity: Vec3
+    ) -> Stand {
         let mut motion: List<physics::Motion> = List::with_capacity(masses.len)
-        for _ in 0..masses.len { motion.push(physics::Motion { centre: vec3(0.0, 0.0, 0.0), velocity: vec3(0.0, 0.0, 0.0), spin: vec3(0.0, 0.0, 0.0) }) }
+        for _ in 0..masses.len {
+            motion.push(
+                physics::Motion {
+                    centre: vec3(0.0, 0.0, 0.0)
+                    velocity: vec3(0.0, 0.0, 0.0)
+                    spin: vec3(0.0, 0.0, 0.0)
+                }
+            )
+        }
         world.read_motion(id, motion.as_slice_mut())
         let mut contacts: List<physics::Contact> = List::empty()
         world.ragdoll_contacts(id, TOUCHING, &mut contacts)
@@ -39,7 +54,14 @@ impl Stand {
     }
 
     /// How a body stands whose bodies weigh `masses` and move as `motion` says (one each, by bone), touching things where `contacts` say, under `gravity`: of the body `morphology` says of `skeleton`.
-    pub fn of(skeleton: &anim::Skeleton, morphology: &Morphology, masses: &[f32], motion: &[physics::Motion], contacts: &[physics::Contact], gravity: Vec3) -> Stand {
+    pub fn of(
+        skeleton: &anim::Skeleton
+        morphology: &Morphology
+        masses: &[f32]
+        motion: &[physics::Motion]
+        contacts: &[physics::Contact]
+        gravity: Vec3
+    ) -> Stand {
         let mut weight: f32 = 0.0
         let mut centre = vec3(0.0, 0.0, 0.0)
         let mut velocity = vec3(0.0, 0.0, 0.0)
@@ -162,7 +184,7 @@ fn hull_on_plane(points: &List<Vec3>, up: Vec3) -> List<Vec3> {
 }
 
 /// Twice the area of the triangle `a`, `b`, `c` on the plane, more than 0 if it turns counter-clockwise.
-fn turn(a: Vec3, b: Vec3, c: Vec3) -> f32 = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+fn turn(a: Vec3, b: Vec3, c: Vec3) -> f32 = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
 
 /// How far `point` is inside the convex polygon `corners` (counter-clockwise from above, about `up`), seen along `up`, in metres: the distance to its nearest edge, less than 0 outside. One corner is a point, and two a line, which
 /// nothing is inside.

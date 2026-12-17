@@ -5,47 +5,47 @@
 @Eq @Copy
 pub enum Salt {
     /// How light and how warm a block, a frame or a brush is (`Part`, `Built::brush`): the same for each, as they are of one stone.
-    Light = 1,
-    Warm = 2,
+    Light = 1
+    Warm = 2
     /// Where a pattern's places are moved by hand (`spots`): along, up, left out, and a row's drift.
-    PatternAlong = 11,
-    PatternUp = 12,
-    PatternSkip = 13,
-    PatternDrift = 14,
+    PatternAlong = 11
+    PatternUp = 12
+    PatternSkip = 13
+    PatternDrift = 14
     /// An opening's (`Opening`): how much wider and higher, its chamfer, how its end is moved (two), how deep, and whether it was blocked up.
-    OpeningWide = 21,
-    OpeningHigh = 22,
-    OpeningBevel = 23,
-    OpeningSlipAlong = 24,
-    OpeningSlipUp = 25,
-    OpeningDepth = 26,
-    OpeningBlocked = 27,
+    OpeningWide = 21
+    OpeningHigh = 22
+    OpeningBevel = 23
+    OpeningSlipAlong = 24
+    OpeningSlipUp = 25
+    OpeningDepth = 26
+    OpeningBlocked = 27
     /// A window's (`Window`): how much wider and higher, and how deep.
-    WindowWide = 31,
-    WindowHigh = 32,
-    WindowDepth = 33,
+    WindowWide = 31
+    WindowHigh = 32
+    WindowDepth = 33
     /// How uneven a hoarding's planks are at their tops (`Hoarding`).
-    HoardingPlank = 41,
+    HoardingPlank = 41
     /// Which way round a tower a chimney stands (`Chimney`), and which end of a lean-to it is at (`LeanTo`).
-    ChimneyAngle = 51,
-    LeanToChimney = 52,
+    ChimneyAngle = 51
+    LeanToChimney = 52
     /// How long a corner stone is, and how far it is set (`CornerStones`).
-    CornerLong = 61,
-    CornerSet = 62,
+    CornerLong = 61
+    CornerSet = 62
     /// Whether a merlon is broken and how much of it is left (`Merlons`); whether an embrasure has a shutter, whether it is open and how far (`Shutters`).
-    MerlonBroken = 71,
-    MerlonLeft = 72,
-    Shutter = 73,
-    ShutterOpen = 74,
-    ShutterAngle = 75,
+    MerlonBroken = 71
+    MerlonLeft = 72
+    Shutter = 73
+    ShutterOpen = 74
+    ShutterAngle = 75
     /// A fallen stone's (`Rubble`): this and the five after (its size, where along, how far out, how turned, how high).
-    Rubble = 80,
+    Rubble = 80
     /// Which way round a roof its dormers are (`Dormer`), how a flag ripples (`Flag`), whether a crack runs down a face and how it wanders (`Crack`).
-    DormerAngle = 91,
-    FlagPhase = 92,
-    Crack = 93,
-    CrackWander = 94,
+    DormerAngle = 91
+    FlagPhase = 92
+    Crack = 93
+    CrackWander = 94
     /// How a block is worn by hand (`Part::rough_block`): this and the forty after; how a frame is (`Part::frame_ring`): this and the fifty after.
-    WornBlock = 100,
-    WornFrame = 200,
+    WornBlock = 100
+    WornFrame = 200
 }

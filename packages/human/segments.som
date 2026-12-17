@@ -2,29 +2,29 @@
 
 /// Who a person is: how much they weigh, and whether the body is a woman's or a man's, which is how the weight is shared out among the parts of the body.
 pub struct Build {
-    pub kilos: f32,
-    pub woman: bool,
+    pub kilos: f32
+    pub woman: bool
 }
 
 impl Build {
-    pub fn man(kilos: f32) -> Build = Build { kilos, woman: false };
+    pub fn man(kilos: f32) -> Build = Build { kilos, woman: false }
 
-    pub fn woman(kilos: f32) -> Build = Build { kilos, woman: true };
+    pub fn woman(kilos: f32) -> Build = Build { kilos, woman: true }
 }
 
 /// A part of the body that has a weight of its own, which the weight of a person is shared out by.
 @Copy @Eq
 pub enum Segment {
-    Hand,
-    Forearm,
-    UpperArm,
-    Foot,
-    Shank,
-    Thigh,
+    Hand
+    Forearm
+    UpperArm
+    Foot
+    Shank
+    Thigh
     /// The head and the neck.
-    HeadAndNeck,
+    HeadAndNeck
     /// The trunk without the head and neck: the pelvis, the abdomen and the chest.
-    Trunk,
+    Trunk
 }
 
 impl Segment {
@@ -34,25 +34,25 @@ impl Segment {
     pub fn fraction(self, woman: bool) -> f32 {
         if woman {
             match self {
-                Segment::Hand => 0.0050,
-                Segment::Forearm => 0.0157,
-                Segment::UpperArm => 0.0290,
-                Segment::Foot => 0.0133,
-                Segment::Shank => 0.0535,
-                Segment::Thigh => 0.1175,
-                Segment::HeadAndNeck => 0.0820,
-                Segment::Trunk => 0.4500,
+                Segment::Hand => 0.0050
+                Segment::Forearm => 0.0157
+                Segment::UpperArm => 0.0290
+                Segment::Foot => 0.0133
+                Segment::Shank => 0.0535
+                Segment::Thigh => 0.1175
+                Segment::HeadAndNeck => 0.0820
+                Segment::Trunk => 0.4500
             }
         } else {
             match self {
-                Segment::Hand => 0.0065,
-                Segment::Forearm => 0.0187,
-                Segment::UpperArm => 0.0325,
-                Segment::Foot => 0.0143,
-                Segment::Shank => 0.0475,
-                Segment::Thigh => 0.1050,
-                Segment::HeadAndNeck => 0.0826,
-                Segment::Trunk => 0.4684,
+                Segment::Hand => 0.0065
+                Segment::Forearm => 0.0187
+                Segment::UpperArm => 0.0325
+                Segment::Foot => 0.0143
+                Segment::Shank => 0.0475
+                Segment::Thigh => 0.1050
+                Segment::HeadAndNeck => 0.0826
+                Segment::Trunk => 0.4684
             }
         }
     }
@@ -69,7 +69,9 @@ mod fn segment_of(skeleton: &anim::Skeleton, joints: &Joints, i: usize) -> (Segm
         if *name == joints.left_hip || *name == joints.right_hip { return (Segment::Thigh, at as usize * 2) }
         if *name == joints.left_knee || *name == joints.right_knee { return (Segment::Shank, at as usize * 2) }
         if *name == joints.left_ankle || *name == joints.right_ankle { return (Segment::Foot, at as usize * 2) }
-        if *name == joints.left_shoulder || *name == joints.right_shoulder { return (Segment::UpperArm, at as usize * 2) }
+        if *name == joints.left_shoulder || *name == joints.right_shoulder {
+            return (Segment::UpperArm, at as usize * 2)
+        }
         if *name == joints.left_elbow || *name == joints.right_elbow {
             if own { return (Segment::Forearm, at as usize * 2) }
             // The hand is what hangs from the elbow: all of it, one weight.
@@ -82,7 +84,6 @@ mod fn segment_of(skeleton: &anim::Skeleton, joints: &Joints, i: usize) -> (Segm
     }
     (Segment::Trunk, skeleton.count * 2)
 }
-
 
 /// How much a shirt covers each joint of `skeleton`, whose rig calls its joints what `joints` says, in the skeleton's order (what `cloth::Garment::cut` takes): all of the trunk and the upper arms, and
 /// nothing of the rest.

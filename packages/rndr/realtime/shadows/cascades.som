@@ -52,7 +52,11 @@ pub fn slice_sphere(eye: Vec3, forward: Vec3, across: f32, up: f32, near: f32, f
 /// along the way to the sun. The middle is moved to a grid of the pixels, so the same part of the world is in the same pixel as the camera moves; `scene_middle` and `scene_radius` are
 /// the sphere round everything that can cast a shadow, so the box goes as far toward the sun as that does (all of it is drawn) and as far from it as the slice's sphere does, which a far
 /// slice has parts of beyond the casters: what's deeper than the box is outside it, and in no shadow. The box's depth is on the grid too, so it doesn't change for a camera that stays in a cell.
-pub fn fit_sphere(middle: Vec3, radius: f32, scene_middle: Vec3, scene_radius: f32, towards: Vec3, size: i32) -> (Mat4, f32, f32) {
+pub fn fit_sphere(middle: Vec3, radius: f32, scene_middle: Vec3, scene_radius: f32, towards: Vec3, size: i32) -> (
+    Mat4
+    f32
+    f32
+) {
     let way = towards.normalized
     let upwards = if way.y.abs() > 0.99 { vec3(0.0, 0.0, 1.0) } else { vec3(0.0, 1.0, 0.0) }
     let right = view_right(way)
@@ -76,7 +80,14 @@ pub fn fit_sphere(middle: Vec3, radius: f32, scene_middle: Vec3, scene_radius: f
 /// Where the cascades are seen from for `camera`, which sees `aspect` as wide as it is high, with the sun `towards` it, each cascade `size` pixels across: slices of what it sees from its near plane
 /// to as far as a shadow of the casters can reach, or its far plane, each a multiple of the one before (`split_distances`). `low` and `high` are the box round what casts a shadow, the model and the characters, which says how far toward the sun the
 /// cascades go, and not where they are: a slice of the camera's view is a cascade whether or not the model is in it.
-pub fn fit_cascades(camera: gpu::Camera, aspect: f32, low: Vec3, high: Vec3, towards: Vec3, size: i32) -> realtime::SunCascades {
+pub fn fit_cascades(
+    camera: gpu::Camera
+    aspect: f32
+    low: Vec3
+    high: Vec3
+    towards: Vec3
+    size: i32
+) -> realtime::SunCascades {
     let middle = (low + high) * 0.5
     let radius = ((high - low).length * 0.5).max(1.0)
     // As far as a shadow can reach, and no farther: what the casters can throw as long a shadow as is no more than their height over the slope of the sun's light, so past
@@ -123,7 +134,7 @@ fn view_right(way: Vec3) -> Vec3 {
     (-way).cross(upwards).normalized
 }
 
-fn view_up(way: Vec3) -> Vec3 = view_right(way).cross(-way);
+fn view_up(way: Vec3) -> Vec3 = view_right(way).cross(-way)
 
 /// How much of the sun reaches `point` (seen at `clip` of cascade `i`, its surface facing `normal`), from the map, in `x`, and in `y` how wide the penumbra is there, its
 /// radius in the world. The penumbra is as wide as the sun's disc makes it at that distance from what is in the way: sharp where something touches, softer the further the surface
@@ -131,7 +142,16 @@ fn view_up(way: Vec3) -> Vec3 = view_right(way).cross(-way);
 /// disc as wide as the penumbra. Both go by the plane the surface is in, not the depth at the point, or a surface at a slant would shade itself. It does no more than the shadow
 /// needs: the search reaches no further than the widest penumbra the cascade can have (a coarse cascade has none: one comparison), a point with everything round it in the way is in
 /// the dark without a filter, and a narrow penumbra takes as many places as it has room for.
-fn look_up(map: &gpu::DepthMap, cascades: &realtime::SunCascades, i: i32, clip: Vec4, point: Vec3, normal: Vec3, step: f32, turn: Vec2) -> Vec2 {
+fn look_up(
+    map: &gpu::DepthMap
+    cascades: &realtime::SunCascades
+    i: i32
+    clip: Vec4
+    point: Vec3
+    normal: Vec3
+    step: f32
+    turn: Vec2
+) -> Vec2 {
     let size = 1.0 / step
     let texel = cascades.texel(i)
     let uv = vec2(clip.x * 0.5 + 0.5, 0.5 - clip.y * 0.5)
@@ -189,7 +209,14 @@ fn look_up(map: &gpu::DepthMap, cascades: &realtime::SunCascades, i: i32, clip: 
 /// How much of the sun reaches `point`, in `x`, 0 to 1, from the cascades, and in `y` how wide the penumbra is there (its radius in the world): the first cascade it is inside of, and
 /// where it is near its edge a little of the next, which is where its own cascade stops being the best. 1 and no penumbra where it's inside none.
 /// `turn` is how far, in radians, the points the map is looked up at are turned, in `x` the search for what is in the way and in `y` the filter: different for each pixel, or negative for one from the point.
-pub fn cascaded_look(map: &gpu::DepthMap, cascades: &realtime::SunCascades, step: f32, point: Vec3, normal: Vec3, turn: Vec2) -> Vec2 {
+pub fn cascaded_look(
+    map: &gpu::DepthMap
+    cascades: &realtime::SunCascades
+    step: f32
+    point: Vec3
+    normal: Vec3
+    turn: Vec2
+) -> Vec2 {
     // Far enough in that the widest penumbra stays in the map.
     let edge = (MAX_RADIUS + 1.0) * step
     let mut chosen = -1
@@ -218,18 +245,25 @@ pub fn cascaded_look(map: &gpu::DepthMap, cascades: &realtime::SunCascades, step
 }
 
 /// `cascaded_look`'s share of the sun alone.
-pub fn cascaded_visible(map: &gpu::DepthMap, cascades: &realtime::SunCascades, step: f32, point: Vec3, normal: Vec3, turn: Vec2) -> f32 = cascaded_look(map, cascades, step, point, normal, turn).x;
+pub fn cascaded_visible(
+    map: &gpu::DepthMap
+    cascades: &realtime::SunCascades
+    step: f32
+    point: Vec3
+    normal: Vec3
+    turn: Vec2
+) -> f32 = cascaded_look(map, cascades, step, point, normal, turn).x
 
 /// Draws the model from the sun for each cascade, again only for those that have what they were drawn with different: their view (the camera has moved
 /// by a pixel's worth, or the sun has), the model, or the map itself.
 pub struct SunCascadeMaps {
-    material: wgpu::Material<scene::Silhouette, Shadow>,
-    skinned: wgpu::Material<scene::SkinnedCorner, SkinnedShadow>,
-    time: wgpu::Span,
-    drawn: List<Mat4>,
-    drawn_size: i32,
-    seen: realtime::Fingerprint,
-    idle: bool,
+    material: wgpu::Material<scene::Silhouette, Shadow>
+    skinned: wgpu::Material<scene::SkinnedCorner, SkinnedShadow>
+    time: wgpu::Span
+    drawn: List<Mat4>
+    drawn_size: i32
+    seen: realtime::Fingerprint
+    idle: bool
 }
 
 impl SunCascadeMaps {
@@ -237,13 +271,13 @@ impl SunCascadeMaps {
         let mut drawn: List<Mat4> = List::empty()
         for _ in 0..realtime::CASCADES { drawn.push(Mat4::identity()) }
         SunCascadeMaps {
-            material: wgpu::Material::depth(from_the_sun),
-            skinned: wgpu::Material::depth(from_the_sun_skinned),
-            time: wgpu::Span::new(gpu),
-            drawn,
-            drawn_size: 0,
-            seen: realtime::Fingerprint { triangles: 0, parts: 0, low: vec3(0.0, 0.0, 0.0), high: vec3(0.0, 0.0, 0.0) },
-            idle: false,
+            material: wgpu::Material::depth(from_the_sun)
+            skinned: wgpu::Material::depth(from_the_sun_skinned)
+            time: wgpu::Span::new(gpu)
+            drawn
+            drawn_size: 0
+            seen: realtime::Fingerprint { triangles: 0, parts: 0, low: vec3(0.0, 0.0, 0.0), high: vec3(0.0, 0.0, 0.0) }
+            idle: false
         }
     }
 }
@@ -251,11 +285,18 @@ impl SunCascadeMaps {
 impl pipeline::Pass<realtime::Frame> for SunCascadeMaps {
     fn outputs(&self, frame: &realtime::Frame) -> List<pipeline::Output> {
         let mut list: List<pipeline::Output> = List::empty()
-        list.push(pipeline::Output { name: string::from("sun cascades"), shown: pipeline::Shown::Depth(frame.shadows.cascade_map) })
+        list.push(
+            pipeline::Output {
+                name: string::from("sun cascades")
+                shown: pipeline::Shown::Depth(frame.shadows.cascade_map)
+            }
+        )
         list
     }
     fn name(&self) -> string = string::from("sun cascades")
-    fn runs(&self, frame: &realtime::Frame) -> bool = frame.shadows.shadowed && frame.draws_shadow_maps() && frame.settings.shadows.is_cascaded()
+    fn runs(&self, frame: &realtime::Frame) -> bool = frame.shadows.shadowed
+        && frame.draws_shadow_maps()
+        && frame.settings.shadows.is_cascaded()
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {
         let model = frame.model.at(0)
         let now = realtime::Fingerprint::of(model)

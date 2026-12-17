@@ -28,22 +28,22 @@ use som::mem
 /// The writing half of the format, which `to_bytes` makes: the bytes written so far. A value
 /// is written by `Serialize::serialize(&value, &mut binary)`; `to_bytes` does that.
 pub struct Binary {
-    out: List<u8>,
+    out: List<u8>
 }
 
 /// The reading half, which `from_bytes` makes: the bytes, how far has been read, and the
 /// structs, lists and maps being read (innermost last): a list has how many elements are
 /// left, a struct how many fields it has and how many it has given.
 struct BinaryReader {
-    data: *u8,
-    len: usize,
-    at: usize,
-    frames: List<usize>,
+    data: *u8
+    len: usize
+    at: usize
+    frames: List<usize>
 }
 
 impl Binary {
     /// `value`, as bytes.
-    pub fn to_bytes<T: Serialize>(value: &T) -> List<u8>!Error {
+    pub fn to_bytes<T: Serialize>(value: &T) -> List<u8> !Error {
         let mut writer = Binary { out: List::empty() }
         Serialize::serialize(value, &mut writer)?
         writer.out
@@ -98,7 +98,9 @@ impl BinaryReader {
     /// The next `n` bytes, which are then read.
     fn take(&mut self, n: usize) -> &[u8]!Error {
         if n > .len - .at {
-            fail Error::new("the input ends at byte {.len}: {n} bytes were needed at byte {.at}, and {.len - .at} are left")
+            fail Error::new(
+                "the input ends at byte {.len}: {n} bytes were needed at byte {.at}, and {.len - .at} are left"
+            )
         }
         let start = .at
         .at += n
@@ -300,7 +302,7 @@ impl Deserializer for BinaryReader {
         string::from_bytes(got)
     }
 
-    fn bytes(&mut self) -> List<u8>!Error {
+    fn bytes(&mut self) -> List<u8> !Error {
         let n = .read_length(&"bytes")?
         let got = .take(n)?
         let mut data: List<u8> = List::with_capacity(n)

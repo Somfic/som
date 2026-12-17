@@ -6,7 +6,9 @@
 /// past.
 
 fn reads_faces_as_triangles() -> i32 {
-    let text = string::from("# a comment\nmtllib scene.mtl\nv 0 0 0\nv 1.5 0 0\nv 0 -2.5e1 0\nv +1 1 .5\no first\nusemtl stone\nvt 0 0\nvn 0 0 1\nf 1 2 3\ng second\nf 1/1/1 2//1 4/1 -2\n\r\ng empty\n")
+    let text = string::from(
+        "# a comment\nmtllib scene.mtl\nv 0 0 0\nv 1.5 0 0\nv 0 -2.5e1 0\nv +1 1 .5\no first\nusemtl stone\nvt 0 0\nvn 0 0 1\nf 1 2 3\ng second\nf 1/1/1 2//1 4/1 -2\n\r\ng empty\n"
+    )
     let model = Model::parse(&text)
     if model.parts.len != 2 { return 1 }
     if model.triangles != 3 { return 2 }
@@ -35,7 +37,9 @@ fn reads_faces_as_triangles_back() {
 /// it was, and everything else is read past.
 
 fn reads_materials() -> i32 {
-    let text = string::from("# a library\nnewmtl leaf\n\tNs 10.0000\n\tKd 0.5 0.25 1\n\tmap_Kd textures\\leaf_diff.png\n\tmap_d textures\\leaf_mask.png\n\tmap_bump textures\\leaf_bump.png\nnewmtl plain\n\tKd 1 1 1\n\tbump bumps.png\nnewmtl bare\n")
+    let text = string::from(
+        "# a library\nnewmtl leaf\n\tNs 10.0000\n\tKd 0.5 0.25 1\n\tmap_Kd textures\\leaf_diff.png\n\tmap_d textures\\leaf_mask.png\n\tmap_bump textures\\leaf_bump.png\nnewmtl plain\n\tKd 1 1 1\n\tbump bumps.png\nnewmtl bare\n"
+    )
     let materials = parse_materials(&text)
     if materials.len != 3 { return 1 }
 
@@ -67,7 +71,9 @@ fn reads_materials_back() {
 /// A `usemtl` starts a part, and stays in force across `o` and `g`; `mtllib` names the library.
 
 fn reads_normals_uvs_and_materials() -> i32 {
-    let text = string::from("mtllib scene.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nv 1 1 0\nvt 0 0 0\nvt 1 0 0\nvt 0 1 0\nvn 0 0 1\nvn 0 0 -1\ng wall\nusemtl brick\nf 1/1/1 2/2/1 3/3/1\nf 2/2/1 4/3/2 3/3/1\nusemtl glass\nf 1 2 3\ng floor\nf 1//1 2 3//2\ng same\nf 1 2 3\n")
+    let text = string::from(
+        "mtllib scene.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nv 1 1 0\nvt 0 0 0\nvt 1 0 0\nvt 0 1 0\nvn 0 0 1\nvn 0 0 -1\ng wall\nusemtl brick\nf 1/1/1 2/2/1 3/3/1\nf 2/2/1 4/3/2 3/3/1\nusemtl glass\nf 1 2 3\ng floor\nf 1//1 2 3//2\ng same\nf 1 2 3\n"
+    )
     let model = Model::parse(&text)
     if model.library != "scene.mtl" { return 1 }
     // `wall` with brick, `wall` with glass, `floor` with glass, `same` with glass.

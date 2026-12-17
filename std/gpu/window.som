@@ -6,25 +6,25 @@
 @Eq
 pub enum WindowKind {
     /// A canvas on a web page: the graphics library finds it itself.
-    Canvas,
+    Canvas
     /// macOS: `window` is a `CAMetalLayer`.
-    Metal,
+    Metal
     /// Windows: `display` is the `HINSTANCE`, `window` the `HWND`.
-    Win32,
+    Win32
     /// Linux on Wayland: `display` is the `wl_display`, `window` the `wl_surface`.
-    Wayland,
+    Wayland
     /// Linux on X11: `display` is the `Display`, `number` the `Window`.
-    Xlib,
+    Xlib
 }
 
 impl Copy for WindowKind {}
 
 /// What the system calls a window: what a graphics library makes a surface to draw to it from.
 pub struct WindowHandle {
-    pub kind: WindowKind,
-    pub display: *,
-    pub window: *,
-    pub number: u64,
+    pub kind: WindowKind
+    pub display: *
+    pub window: *
+    pub number: u64
 }
 
 impl Copy for WindowHandle {}
@@ -32,9 +32,9 @@ impl Copy for WindowHandle {}
 /// A window a GPU can draw to.
 pub trait Window {
     /// What the system calls it.
-    pub fn handle(&self) -> WindowHandle;
+    pub fn handle(&self) -> WindowHandle
     /// How big it is in pixels, across and down: what's drawn to it is as big.
-    pub fn pixels(&self) -> Vec2i;
+    pub fn pixels(&self) -> Vec2i
     /// How big it is in points, the size it was opened with: fewer than its pixels on a high density screen.
-    pub fn points(&self) -> Vec2i;
+    pub fn points(&self) -> Vec2i
 }

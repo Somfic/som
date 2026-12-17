@@ -4,12 +4,12 @@ use som::mem
 
 /// The entities that have a `T`, each with its `T` to read: `world.query<T>()`.
 pub struct Query<T> {
-    column: &Column<T>?,
-    index: usize,
+    column: &Column<T>?
+    index: usize
 }
 
 impl<T> Iterator for Query<T> {
-    type Item = (Entity, &T);
+    type Item = (Entity, &T)
 
     fn next(&mut self) -> (Entity, &T)? {
         let column = .column?
@@ -21,13 +21,13 @@ impl<T> Iterator for Query<T> {
 
 /// The entities that have a `T`, each with its `T` to change: `world.query_mut<T>()`.
 pub struct QueryMut<T> {
-    column: &mut Column<T>?,
-    index: usize,
-    stamp: u64,
+    column: &mut Column<T>?
+    index: usize
+    stamp: u64
 }
 
 impl<T> Iterator for QueryMut<T> {
-    type Item = (Entity, &mut T);
+    type Item = (Entity, &mut T)
 
     fn next(&mut self) -> (Entity, &mut T)? {
         let column = &mut .column?
@@ -51,15 +51,15 @@ impl World {
 
 /// The entities that have an `A` and a `B`, each with both to read: `world.query_both<A, B>()`.
 pub struct QueryBoth<A, B> {
-    a: &Column<A>?,
-    b: &Column<B>?,
-    index: usize,
+    a: &Column<A>?
+    b: &Column<B>?
+    index: usize
     /// How many entities have both, if the two are grouped: the first that many of each column, in the same order.
-    shared: usize?,
+    shared: usize?
 }
 
 impl<A, B> Iterator for QueryBoth<A, B> {
-    type Item = (Entity, &A, &B);
+    type Item = (Entity, &A, &B)
 
     fn next(&mut self) -> (Entity, &A, &B)? {
         let a = .a?
@@ -82,16 +82,16 @@ impl<A, B> Iterator for QueryBoth<A, B> {
 
 /// The entities that have an `A` and a `B`, each with its `A` to change and its `B` to read: `world.query_mut_with<A, B>()`.
 pub struct QueryMutWith<A, B> {
-    a: &mut Column<A>?,
-    b: &Column<B>?,
-    index: usize,
-    stamp: u64,
+    a: &mut Column<A>?
+    b: &Column<B>?
+    index: usize
+    stamp: u64
     /// How many entities have both, if the two are grouped (`QueryBoth::shared`).
-    shared: usize?,
+    shared: usize?
 }
 
 impl<A, B> Iterator for QueryMutWith<A, B> {
-    type Item = (Entity, &mut A, &B);
+    type Item = (Entity, &mut A, &B)
 
     fn next(&mut self) -> (Entity, &mut A, &B)? {
         let a = &mut .a?
@@ -114,7 +114,12 @@ impl<A, B> Iterator for QueryMutWith<A, B> {
 
 impl World {
     /// The entities that have a component of type `A` and one of type `B`, each with both to read, in the order they got the `A`, or the order of their group if the two are grouped (`group`).
-    pub fn query_both<A: Inspect, B: Inspect>(&self) -> QueryBoth<A, B> = QueryBoth { a: self.column<A>(), b: self.column<B>(), index: 0, shared: self.grouped<A, B>() }
+    pub fn query_both<A: Inspect, B: Inspect>(&self) -> QueryBoth<A, B> = QueryBoth {
+        a: self.column<A>()
+        b: self.column<B>()
+        index: 0
+        shared: self.grouped<A, B>()
+    }
 
     /// The entities that have a component of type `A` and one of type `B`, each with its `A` to change and its `B` to read, in the order they got the `A`, or the order of their group if the two are grouped (`group`). Each `A` gone through counts as written (`changed`).
     pub fn query_mut_with<A: Inspect, B: Inspect>(&mut self) -> QueryMutWith<A, B> {

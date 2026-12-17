@@ -30,36 +30,36 @@ pub @const FIXED_STEP: f32 = 1.0 / 60.0
 
 /// A game: the window, what behaviours are lent (`Context`: the time, the input, the GPU and the frame that is drawn), the entities, and the kinds of behaviour that are called over them.
 pub struct Game {
-    pub window: sdl::Window,
-    pub cx: Context,
-    pub world: ecs::World,
-    pub scripts: Scripts,
+    pub window: sdl::Window
+    pub cx: Context
+    pub world: ecs::World
+    pub scripts: Scripts
     /// The F1 screen, and the interface it is drawn with.
-    pub dev: Dev,
-    pub ui: cui::Ui,
+    pub dev: Dev
+    pub ui: cui::Ui
     /// What is said at the left end of the F1 screen's status bar.
-    pub status: string,
+    pub status: string
     /// Where `P` and the screen's menu save the picture.
-    pub screenshot_file: string,
-    renderers: Renderers,
-    viewer: debug::Viewer,
-    viewer_image: usize,
-    viewer_texture: u32,
-    shadow_image: usize,
+    pub screenshot_file: string
+    renderers: Renderers
+    viewer: debug::Viewer
+    viewer_image: usize
+    viewer_texture: u32
+    shadow_image: usize
     /// Time not yet taken in fixed steps.
-    owed: f32,
+    owed: f32
     /// How long the frames have taken lately, in milliseconds, smoothed for the status bar.
-    ms: f32,
+    ms: f32
     /// Whether the mouse is the camera's: what the window was last made, for the input's `grabbed` to be seen to change.
-    grabbed: bool,
+    grabbed: bool
     /// `SOM_SHOT=file.png`: a picture is saved after `SOM_FRAMES` frames (60) and the program ends, with the F1 screen hidden unless `SOM_UI=1`.
-    shot: string?,
-    shot_after: u32,
+    shot: string?
+    shot_after: u32
     /// `SOM_SWAP=30`: the renderer is swapped (`Dev::renderer`) once, at that frame: to try the swap without the mouse.
-    swap_at: u32,
-    frames: u32,
+    swap_at: u32
+    frames: u32
     /// What each phase of a frame took the CPU, in milliseconds, eased over the frames (`lap`): for the CPU panel.
-    cpu: List<f32>,
+    cpu: List<f32>
 }
 
 impl Game {
@@ -114,26 +114,26 @@ impl Game {
         let world = ecs::World::new()
         let mut game = Game {
             window,
-            cx,
-            world,
-            scripts: Scripts::new(),
-            dev,
-            ui,
-            status: string::from(""),
-            screenshot_file: string::from("screenshot.png"),
-            renderers,
-            viewer,
-            viewer_image,
-            viewer_texture,
-            shadow_image,
-            owed: 0.0,
-            ms: 0.0,
-            grabbed: false,
-            shot,
-            shot_after,
-            swap_at,
-            frames: 0,
-            cpu,
+            cx
+            world
+            scripts: Scripts::new()
+            dev
+            ui
+            status: string::from("")
+            screenshot_file: string::from("screenshot.png")
+            renderers
+            viewer
+            viewer_image
+            viewer_texture
+            shadow_image
+            owed: 0.0
+            ms: 0.0
+            grabbed: false
+            shot
+            shot_after
+            swap_at
+            frames: 0
+            cpu
         }
         let air = game.make_air()
         game
@@ -149,7 +149,7 @@ impl Game {
 
     /// Draws each material whose `look` (`model::Material::look`) is the number this gives with `look`, a fragment shader the program wrote (`gbuffer::Look`), in the real-time and the toon
     /// renderers alike. Given before the materials are put in the level, so that they can name it.
-    pub fn look(&mut self, look: gbuffer::Look) -> u32 = self.cx.frame.gbuffer.rasteriser.add_look(look);
+    pub fn look(&mut self, look: gbuffer::Look) -> u32 = self.cx.frame.gbuffer.rasteriser.add_look(look)
 
     /// Runs the game until its window is closed (or Escape is pressed, or the picture `SOM_SHOT` asks for is saved).
     pub fn run(&mut self) {
@@ -225,17 +225,38 @@ impl Game {
 
     /// What the phases and the behaviours cost, as rows for the F1 screen's CPU panel.
     fn publish_cpu(&mut self) {
-        let names = ["window and GPU", "input", "fixed steps", "behaviours: update", "animation", "behaviours: late update", "frame to renderer", "renderer: encode", "renderer: report", "interface, screenshot", "present: waiting for the GPU"]
+        let names = [
+            "window and GPU"
+            "input"
+            "fixed steps"
+            "behaviours: update"
+            "animation"
+            "behaviours: late update"
+            "frame to renderer"
+            "renderer: encode"
+            "renderer: report"
+            "interface, screenshot"
+            "present: waiting for the GPU"
+        ]
         let mut phases: List<CpuRow> = List::empty()
         for i in 0..names.len {
             let ms = self.cpu.get(i) else continue
-            phases.push(CpuRow { name: string::from(names[i]), ms: *ms, detail: string::from(""), waiting: i == PHASES - 1 })
+            phases.push(
+                CpuRow { name: string::from(names[i]), ms: *ms, detail: string::from(""), waiting: i == PHASES - 1 }
+            )
         }
         self.dev.cpu_phases = phases
         let mut kinds: List<CpuRow> = List::empty()
         for cost in &self.scripts.costs() {
             let total = cost.update + cost.late_update + cost.fixed_update
-            kinds.push(CpuRow { name: Share::share(&cost.name), ms: total, detail: "{hundredths(cost.update)}  {hundredths(cost.late_update)}  {hundredths(cost.fixed_update)} ms", waiting: false })
+            kinds.push(
+                CpuRow {
+                    name: Share::share(&cost.name)
+                    ms: total
+                    detail: "{hundredths(cost.update)}  {hundredths(cost.late_update)}  {hundredths(cost.fixed_update)} ms"
+                    waiting: false
+                }
+            )
         }
         self.dev.cpu_behaviours = kinds
     }
@@ -256,7 +277,9 @@ impl Game {
         if self.grabbed { self.window.events = List::empty() }
         // The picture is drawn in the viewport, where it was in the last layout, or over the whole window with the screen hidden.
         let area = self.dev.area(&self.ui, &self.cx.gpu)
-        if self.dev.shown { self.cx.gpu.draw_in(area[0], area[1], area[2], area[3]) } else { self.cx.gpu.draw_in_window() }
+        if self.dev.shown { self.cx.gpu.draw_in(area[0], area[1], area[2], area[3]) } else {
+            self.cx.gpu.draw_in_window()
+        }
 
         // The geometry, the camera and the air.
         let level = self.world.first<Level>()
@@ -308,7 +331,9 @@ impl Game {
         t = self.lap(6, t)
         // Told again by the pass looked at, if it runs.
         self.viewer.width = 0
-        if self.swap_at > 0 && self.frames == self.swap_at { self.dev.renderer = if self.dev.renderer == Renderer::Toon { Renderer::Realistic } else { Renderer::Toon } }
+        if self.swap_at > 0 && self.frames == self.swap_at {
+            self.dev.renderer = if self.dev.renderer == Renderer::Toon { Renderer::Realistic } else { Renderer::Toon }
+        }
         // The renderer the F1 screen says draws; a pass looked at was of the one before.
         let wanted = self.dev.renderer
         if self.renderers.pick(&mut self.cx.gpu, wanted) { self.dev.watched = none }
@@ -328,19 +353,29 @@ impl Game {
                 self.viewer_texture = self.viewer.target.colour.id
             }
             let facts = Facts {
-                ms: self.ms,
-                area,
-                model: (triangles, parts),
-                realtime: true,
-                options: true,
-                flying,
-                drag_to_fly: false,
-                status: "{self.status}",
+                ms: self.ms
+                area
+                model: (triangles, parts)
+                realtime: true
+                options: true
+                flying
+                drag_to_fly: false
+                status: "{self.status}"
             }
             asked = self.dev.begin(&mut self.ui, &facts)
             self.dev.scene_panel(&mut self.ui, &mut self.world)
             let a = self.world.get_mut<Atmosphere>(air) else return false
-            self.dev.end(&mut self.ui, &mut self.cx.frame, a, &mut self.viewer, self.viewer_image, self.shadow_image, &facts, &rows, &memory)
+            self.dev.end(
+                &mut self.ui
+                &mut self.cx.frame
+                a
+                &mut self.viewer
+                self.viewer_image
+                self.shadow_image
+                &facts
+                &rows
+                &memory
+            )
             self.ui.end_over(&mut self.window, &mut self.cx.gpu)
         }
         if asked.fly && eye {
@@ -348,7 +383,9 @@ impl Game {
             e.fly.flying = !e.fly.flying
             self.grab(e.fly.flying)
         }
-        if (!typing && self.window.pressed(sdl::Key::P)) || asked.screenshot { self.cx.gpu.screenshot(self.screenshot_file) }
+        if (!typing && self.window.pressed(sdl::Key::P)) || asked.screenshot {
+            self.cx.gpu.screenshot(self.screenshot_file)
+        }
         self.frames += 1
         let shot = self.shot
         if shot && self.frames == self.shot_after { self.cx.gpu.screenshot(shot) }

@@ -12,7 +12,10 @@ fn heading_is_the_angle_from_the_x_axis_and_the_tip() {
     let looking_along_x = heading(start())
     assert(near(looking_along_x.x, 0.0) && near(looking_along_x.y, 0.0), "{looking_along_x.x}, {looking_along_x.y}")
     let up_and_along_z = heading(gpu::Camera::looking(vec3(0.0, 0.0, 0.0), vec3(0.0, 1.0, 1.0)))
-    assert(near(up_and_along_z.x, 1.5707964) && near(up_and_along_z.y, 0.7853982), "{up_and_along_z.x}, {up_and_along_z.y}")
+    assert(
+        near(up_and_along_z.x, 1.5707964) && near(up_and_along_z.y, 0.7853982)
+        "{up_and_along_z.x}, {up_and_along_z.y}"
+    )
 }
 
 @test
@@ -56,11 +59,29 @@ fn a_time_is_said_to_the_hundredth() {
 
 @test
 fn the_lists_numbers_make_the_settings_they_name() {
-    assert(quality_of(0) == realtime::Quality::Low && quality_of(1) == realtime::Quality::Medium && quality_of(2) == realtime::Quality::High, "qualities")
+    assert(
+        quality_of(0) == realtime::Quality::Low
+            && quality_of(1) == realtime::Quality::Medium
+            && quality_of(2) == realtime::Quality::High
+        "qualities"
+    )
     assert(prepass_of(0) == realtime::Prepass::Off && prepass_of(1) == realtime::Prepass::On, "prepass")
-    assert(direct_lighting_of(1) == realtime::DirectLighting::Forward && direct_lighting_of(0) == realtime::DirectLighting::Deferred, "direct lighting")
-    assert(anti_aliasing_of(1) == post::AntiAliasing::Off && anti_aliasing_of(2) == post::AntiAliasing::Fxaa, "anti-aliasing")
-    assert(tonemap_of(0) == post::Tonemap::Agx && tonemap_of(1) == post::Tonemap::Aces && tonemap_of(2) == post::Tonemap::Reinhard && tonemap_of(3) == post::Tonemap::Off, "tonemap")
+    assert(
+        direct_lighting_of(1) == realtime::DirectLighting::Forward
+            && direct_lighting_of(0) == realtime::DirectLighting::Deferred
+        "direct lighting"
+    )
+    assert(
+        anti_aliasing_of(1) == post::AntiAliasing::Off && anti_aliasing_of(2) == post::AntiAliasing::Fxaa
+        "anti-aliasing"
+    )
+    assert(
+        tonemap_of(0) == post::Tonemap::Agx
+            && tonemap_of(1) == post::Tonemap::Aces
+            && tonemap_of(2) == post::Tonemap::Reinhard
+            && tonemap_of(3) == post::Tonemap::Off
+        "tonemap"
+    )
 }
 
 @test
@@ -76,10 +97,20 @@ fn the_lists_places_and_the_settings_numbers_are_each_others_inverse() {
 
 @test
 fn angles_give_the_turn_they_were_made_from() {
-    let angles = [vec3(0.0, 0.0, 0.0), vec3(30.0, 0.0, 0.0), vec3(0.0, 90.0, 0.0), vec3(0.0, 0.0, 45.0), vec3(20.0, -70.0, 15.0), vec3(-45.0, 170.0, -30.0)]
+    let angles = [
+        vec3(0.0, 0.0, 0.0)
+        vec3(30.0, 0.0, 0.0)
+        vec3(0.0, 90.0, 0.0)
+        vec3(0.0, 0.0, 45.0)
+        vec3(20.0, -70.0, 15.0)
+        vec3(-45.0, 170.0, -30.0)
+    ]
     for a in angles {
         let back = euler(from_euler(a))
-        assert(near(back.x, a.x) && near(back.y, a.y) && near(back.z, a.z), "{a.x}, {a.y}, {a.z} came back as {back.x}, {back.y}, {back.z}")
+        assert(
+            near(back.x, a.x) && near(back.y, a.y) && near(back.z, a.z)
+            "{a.x}, {a.y}, {a.z} came back as {back.x}, {back.y}, {back.z}"
+        )
     }
 }
 
@@ -150,9 +181,36 @@ fn leg_limits() -> List<anim::Limits> {
 
 fn leg_bodies() -> physics::RagdollDesc {
     let mut bones: List<physics::BoneDesc> = List::empty()
-    bones.push(physics::BoneDesc { name: string::from("pelvis"), parent: none, shape: physics::Shape::Capsule { radius: 0.1, half_height: 0.1 }, offset: Transform::identity(), mass: 10.0, joint: physics::Joint::Fixed })
-    bones.push(physics::BoneDesc { name: string::from("thigh"), parent: 0, shape: physics::Shape::Capsule { radius: 0.08, half_height: 0.15 }, offset: Transform::at(vec3(0.0, -0.25, 0.0)), mass: 6.0, joint: physics::Joint::SwingTwist { swing: 1.0, twist_min: -0.5, twist_max: 0.5 } })
-    bones.push(physics::BoneDesc { name: string::from("shin"), parent: 1, shape: physics::Shape::Capsule { radius: 0.06, half_height: 0.15 }, offset: Transform::at(vec3(0.0, -0.25, 0.0)), mass: 4.0, joint: physics::Joint::Hinge { axis: vec3(1.0, 0.0, 0.0), min: -2.0, max: 0.0 } })
+    bones.push(
+        physics::BoneDesc {
+            name: string::from("pelvis")
+            parent: none
+            shape: physics::Shape::Capsule { radius: 0.1, half_height: 0.1 }
+            offset: Transform::identity()
+            mass: 10.0
+            joint: physics::Joint::Fixed
+        }
+    )
+    bones.push(
+        physics::BoneDesc {
+            name: string::from("thigh")
+            parent: 0
+            shape: physics::Shape::Capsule { radius: 0.08, half_height: 0.15 }
+            offset: Transform::at(vec3(0.0, -0.25, 0.0))
+            mass: 6.0
+            joint: physics::Joint::SwingTwist { swing: 1.0, twist_min: -0.5, twist_max: 0.5 }
+        }
+    )
+    bones.push(
+        physics::BoneDesc {
+            name: string::from("shin")
+            parent: 1
+            shape: physics::Shape::Capsule { radius: 0.06, half_height: 0.15 }
+            offset: Transform::at(vec3(0.0, -0.25, 0.0))
+            mass: 4.0
+            joint: physics::Joint::Hinge { axis: vec3(1.0, 0.0, 0.0), min: -2.0, max: 0.0 }
+        }
+    )
     physics::RagdollDesc { bones, hulls: List::empty(), carried: List::empty(), secondary: List::empty() }
 }
 
@@ -209,7 +267,10 @@ fn without_the_tension_a_ragdoll_in_zero_gravity_stays_as_it_was_made() {
     for _ in 0..300 { physics::World::step(&mut world, 1.0 / 60.0) }
     let mut read = straight_leg()
     physics::World::read_pose(&world, id, read.as_slice_mut())
-    assert(leg_turn(&read, 1) < 0.05 && leg_turn(&read, 2) < 0.05, "straight still: {leg_turn(&read, 1)} {leg_turn(&read, 2)}")
+    assert(
+        leg_turn(&read, 1) < 0.05 && leg_turn(&read, 2) < 0.05
+        "straight still: {leg_turn(&read, 1)} {leg_turn(&read, 2)}"
+    )
 }
 
 // The Khronos RiggedFigure as a ragdoll in the level's simulation, if it is downloaded (`example/level/download.sh`).
@@ -247,14 +308,40 @@ fn the_figure_in_zero_gravity_is_pulled_toward_the_neutral_posture_and_holds_tog
     let mut sim = Simulation::new()
     sim.gravity = false
     let who = ecs::Entity { index: 0, generation: 0 }
-    assert(sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 2.0, 0.0)), &figure_points(), &human::Build::man(40.0), &human::Joints::figure()), "a ragdoll from the skeleton")
+    assert(
+        sim.add_doll(
+            who
+            &skeleton
+            Transform::at(vec3(0.0, 2.0, 0.0))
+            &figure_points()
+            &human::Build::man(40.0)
+            &human::Joints::figure()
+        )
+        "a ragdoll from the skeleton"
+    )
     let straight = sim.poses()
     let first = straight.get(0) else @fail("no pose")
-    assert(bend(&skeleton, &first.pose, string::from("leg_joint_L_1"), string::from("leg_joint_L_2"), string::from("leg_joint_L_3")) < 25.0, "it starts with nearly straight legs")
+    assert(
+        bend(
+            &skeleton
+            &first.pose
+            string::from("leg_joint_L_1")
+            string::from("leg_joint_L_2")
+            string::from("leg_joint_L_3")
+        )
+            < 25.0
+        "it starts with nearly straight legs"
+    )
     for _ in 0..900 { sim.step(1.0 / 60.0) }
     let after = sim.poses()
     let now = after.get(0) else @fail("no pose")
-    let knee = bend(&skeleton, &now.pose, string::from("leg_joint_L_1"), string::from("leg_joint_L_2"), string::from("leg_joint_L_3"))
+    let knee = bend(
+        &skeleton
+        &now.pose
+        string::from("leg_joint_L_1")
+        string::from("leg_joint_L_2")
+        string::from("leg_joint_L_3")
+    )
     assert(knee > 30.0 && knee < 70.0, "the knee came toward its 50 degrees: {knee}")
     // And it is whole: its root is where a floating thing in a room is, not flung away or gone to nothing.
     assert(now.centre.length < 10.0 && now.centre.y > 0.0, "{now.centre.x} {now.centre.y} {now.centre.z}")
@@ -266,7 +353,17 @@ fn the_figure_falls_onto_the_floor_with_gravity_and_comes_to_rest_above_it() {
     let mut sim = Simulation::new()
     sim.world.add_static(physics::Shape::Cuboid(vec3(50.0, 0.5, 50.0)), Transform::at(vec3(0.0, -0.5, 0.0)))
     let who = ecs::Entity { index: 0, generation: 0 }
-    assert(sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 1.0, 0.0)), &figure_points(), &human::Build::man(40.0), &human::Joints::figure()), "a ragdoll from the skeleton")
+    assert(
+        sim.add_doll(
+            who
+            &skeleton
+            Transform::at(vec3(0.0, 1.0, 0.0))
+            &figure_points()
+            &human::Build::man(40.0)
+            &human::Joints::figure()
+        )
+        "a ragdoll from the skeleton"
+    )
     for _ in 0..600 { sim.step(1.0 / 60.0) }
     let after = sim.poses()
     let now = after.get(0) else @fail("no pose")
@@ -279,7 +376,17 @@ fn a_ragdoll_hung_up_by_its_neck_stays_where_it_was_put_and_let_go_falls_to_the_
     let mut sim = Simulation::new()
     sim.world.add_static(physics::Shape::Cuboid(vec3(50.0, 0.5, 50.0)), Transform::at(vec3(0.0, -0.5, 0.0)))
     let who = ecs::Entity { index: 0, generation: 0 }
-    assert(sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 1.0, 0.0)), &figure_points(), &human::Build::man(40.0), &human::Joints::figure()), "a ragdoll")
+    assert(
+        sim.add_doll(
+            who
+            &skeleton
+            Transform::at(vec3(0.0, 1.0, 0.0))
+            &figure_points()
+            &human::Build::man(40.0)
+            &human::Joints::figure()
+        )
+        "a ragdoll"
+    )
     let start = sim.poses()
     let put = start.get(0) else @fail("no pose")
     let high = put.centre.y
@@ -302,10 +409,26 @@ fn a_ragdoll_is_taken_hold_of_by_a_ray_that_hits_a_bone_and_pulled_to_where_the_
     sim.gravity = false
     sim.weight = 0.0
     let who = ecs::Entity { index: 0, generation: 0 }
-    assert(sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 1.0, 0.0)), &figure_points(), &human::Build::man(40.0), &human::Joints::figure()), "a ragdoll")
+    assert(
+        sim.add_doll(
+            who
+            &skeleton
+            Transform::at(vec3(0.0, 1.0, 0.0))
+            &figure_points()
+            &human::Build::man(40.0)
+            &human::Joints::figure()
+        )
+        "a ragdoll"
+    )
     // A ray straight down from above, through the middle of the figure: it hits a bone.
-    assert(!sim.grab(physics::Ray::new(vec3(30.0, 5.0, 30.0), vec3(0.0, -1.0, 0.0), 100.0)), "a ray that misses holds nothing")
-    assert(sim.grab(physics::Ray::new(vec3(0.0, 5.0, 0.0), vec3(0.0, -1.0, 0.0), 100.0)), "a ray through it holds a bone")
+    assert(
+        !sim.grab(physics::Ray::new(vec3(30.0, 5.0, 30.0), vec3(0.0, -1.0, 0.0), 100.0))
+        "a ray that misses holds nothing"
+    )
+    assert(
+        sim.grab(physics::Ray::new(vec3(0.0, 5.0, 0.0), vec3(0.0, -1.0, 0.0), 100.0))
+        "a ray through it holds a bone"
+    )
     let before = sim.poses()
     let start = before.get(0) else @fail("no pose")
     let low = start.centre.y
@@ -326,7 +449,17 @@ fn a_ragdoll_whose_build_changes_is_made_again_to_weigh_what_the_new_one_does() 
     let skeleton = rigged_figure() else return
     let mut sim = Simulation::new()
     let who = ecs::Entity { index: 0, generation: 0 }
-    assert(sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 1.0, 0.0)), &figure_points(), &human::Build::man(40.0), &human::Joints::figure()), "a ragdoll")
+    assert(
+        sim.add_doll(
+            who
+            &skeleton
+            Transform::at(vec3(0.0, 1.0, 0.0))
+            &figure_points()
+            &human::Build::man(40.0)
+            &human::Joints::figure()
+        )
+        "a ragdoll"
+    )
     let mut light: f32 = 0.0
     {
         let first = sim.dolls.get(0) else @fail("no doll")
@@ -360,7 +493,14 @@ fn head_droop_hanging_by_the_chest(kilos: f32, muscles: bool) -> f32 {
     let skeleton = rigged_figure() else return 0.0
     let mut sim = Simulation::new()
     let who = ecs::Entity { index: 0, generation: 0 }
-    sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 2.0, 0.0)), &figure_points(), &human::Build::man(kilos), &human::Joints::figure())
+    sim.add_doll(
+        who
+        &skeleton
+        Transform::at(vec3(0.0, 2.0, 0.0))
+        &figure_points()
+        &human::Build::man(kilos)
+        &human::Joints::figure()
+    )
     if !muscles {
         let d = sim.dolls.get_mut(0) else return 0.0
         d.tension.set_capacities(List::empty())
@@ -374,7 +514,14 @@ fn head_droop_hanging_by_the_chest(kilos: f32, muscles: bool) -> f32 {
     for _ in 0..skeleton.count { places.push(Transform::identity()) }
     physics::World::read_pose(&sim.world, doll.id, places.as_slice_mut())
     let start = places.get(chest) else return 0.0
-    sim.held = Held { doll: 0, bone: chest, body, distance: 1.0, target: start.position + vec3(0.0, 0.5, 0.0), offset: vec3(0.0, 0.0, 0.0) }
+    sim.held = Held {
+        doll: 0
+        bone: chest
+        body
+        distance: 1.0
+        target: start.position + vec3(0.0, 0.5, 0.0)
+        offset: vec3(0.0, 0.0, 0.0)
+    }
     for _ in 0..120 { sim.advance(1.0 / 60.0) }
     let after = sim.dolls.get(0) else return 0.0
     physics::World::read_pose(&sim.world, after.id, places.as_slice_mut())
@@ -400,7 +547,14 @@ fn restlessness_hanging_by_the_chest(kilos: f32, settle: f32, muscles: bool) -> 
     let skeleton = rigged_figure() else return 0.0
     let mut sim = Simulation::new()
     let who = ecs::Entity { index: 0, generation: 0 }
-    sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 2.0, 0.0)), &figure_points(), &human::Build::man(kilos), &human::Joints::figure())
+    sim.add_doll(
+        who
+        &skeleton
+        Transform::at(vec3(0.0, 2.0, 0.0))
+        &figure_points()
+        &human::Build::man(kilos)
+        &human::Joints::figure()
+    )
     let chest = bone_named(&skeleton, string::from("torso_joint_3")) else return 0.0
     let doll = sim.dolls.get(0) else return 0.0
     let id = doll.id
@@ -413,7 +567,14 @@ fn restlessness_hanging_by_the_chest(kilos: f32, settle: f32, muscles: bool) -> 
     for _ in 0..skeleton.count { places.push(Transform::identity()) }
     physics::World::read_pose(&sim.world, id, places.as_slice_mut())
     let start = places.get(chest) else return 0.0
-    sim.held = Held { doll: 0, bone: chest, body, distance: 1.0, target: start.position + vec3(0.0, 0.5, 0.0), offset: vec3(0.0, 0.0, 0.0) }
+    sim.held = Held {
+        doll: 0
+        bone: chest
+        body
+        distance: 1.0
+        target: start.position + vec3(0.0, 0.5, 0.0)
+        offset: vec3(0.0, 0.0, 0.0)
+    }
     for _ in 0..(settle * 60.0) as i32 { sim.advance(1.0 / 60.0) }
     let mut before: List<Transform> = List::with_capacity(skeleton.count)
     for _ in 0..skeleton.count { before.push(Transform::identity()) }
@@ -440,7 +601,6 @@ fn a_figure_hung_by_its_chest_comes_to_rest_with_muscles_nearly_as_calmly_as_wit
     assert(with < old * 2.0, "nearly as calm: {with} against {old}")
 }
 
-
 /// Grab3D's base mesh of a man (CC0), if it is downloaded: its skeleton and the points each bone holds.
 fn man_base() -> (anim::Skeleton, List<List<Vec3>>)? {
     let path = "example/level/ManBaseRigged.glb"
@@ -459,7 +619,17 @@ fn the_man_base_mesh_makes_a_ragdoll_of_80_kilos_with_specks_for_its_helper_bone
     let mut sim = Simulation::new()
     sim.world.add_static(physics::Shape::Cuboid(vec3(50.0, 0.5, 50.0)), Transform::at(vec3(0.0, -0.5, 0.0)))
     let who = ecs::Entity { index: 0, generation: 0 }
-    assert(sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 0.4, 0.0)), &points, &human::Build::man(80.0), &human::Joints::base_mesh()), "a ragdoll from the skeleton")
+    assert(
+        sim.add_doll(
+            who
+            &skeleton
+            Transform::at(vec3(0.0, 0.4, 0.0))
+            &points
+            &human::Build::man(80.0)
+            &human::Joints::base_mesh()
+        )
+        "a ragdoll from the skeleton"
+    )
     let doll = sim.dolls.get(0) else @fail("no doll")
     let mut sum: f32 = 0.0
     for m in &doll.masses { sum += m }
@@ -473,7 +643,10 @@ fn the_man_base_mesh_makes_a_ragdoll_of_80_kilos_with_specks_for_its_helper_bone
     for _ in 0..360 { sim.advance(1.0 / 60.0) }
     let after = sim.poses()
     let now = after.get(0) else @fail("no pose")
-    assert(now.centre.y > 0.05 && now.centre.y < 1.0, "the pelvis has come down to the floor and is above it: {now.centre.y}")
+    assert(
+        now.centre.y > 0.05 && now.centre.y < 1.0
+        "the pelvis has come down to the floor and is above it: {now.centre.y}"
+    )
     assert(now.centre.y == now.centre.y, "and is somewhere")
 }
 
@@ -485,7 +658,17 @@ fn the_man_base_meshs_pose_is_in_the_worlds_units_though_its_file_is_in_centimet
     let mut sim = Simulation::new()
     sim.gravity = false
     let who = ecs::Entity { index: 0, generation: 0 }
-    assert(sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 0.0, 0.0)), &points, &human::Build::man(80.0), &human::Joints::base_mesh()), "a ragdoll")
+    assert(
+        sim.add_doll(
+            who
+            &skeleton
+            Transform::at(vec3(0.0, 0.0, 0.0))
+            &points
+            &human::Build::man(80.0)
+            &human::Joints::base_mesh()
+        )
+        "a ragdoll"
+    )
     let shown = sim.poses()
     let now = shown.get(0) else @fail("no pose")
     let places = now.pose.places(&skeleton)
@@ -506,7 +689,14 @@ fn most_off_rest_carrying(bone: string, target: Vec3) -> List<f32> {
     let mut sim = Simulation::new()
     sim.gravity = false
     let who = ecs::Entity { index: 0, generation: 0 }
-    sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 0.0, 0.0)), &points, &human::Build::man(80.0), &human::Joints::base_mesh())
+    sim.add_doll(
+        who
+        &skeleton
+        Transform::at(vec3(0.0, 0.0, 0.0))
+        &points
+        &human::Build::man(80.0)
+        &human::Joints::base_mesh()
+    )
     let grabbed = bone_named(&skeleton, bone) else return List::empty()
     let doll = sim.dolls.get(0) else return List::empty()
     let id = doll.id
@@ -567,15 +757,20 @@ fn a_bone_the_chest_is_skinned_past_still_weighs_what_a_body_does_so_its_joints_
     let points = made[1]
     let mut sim = Simulation::new()
     let who = ecs::Entity { index: 0, generation: 0 }
-    sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 0.0, 0.0)), &points, &human::Build::man(80.0), &human::Joints::base_mesh())
+    sim.add_doll(
+        who
+        &skeleton
+        Transform::at(vec3(0.0, 0.0, 0.0))
+        &points
+        &human::Build::man(80.0)
+        &human::Joints::base_mesh()
+    )
     let doll = sim.dolls.get(0) else @fail("no doll")
     let waist = bone_named(&skeleton, string::from("Spine")) else @fail("no waist")
     let m = doll.masses.get(waist) else @fail("no mass")
     // It holds no vertex (the shoulders do), but the chest hangs from it.
     assert(*m > 1.0, "the waist weighs more than a helper: {*m}")
 }
-
-
 
 @test
 fn a_joint_is_green_at_its_rest_yellow_halfway_and_red_at_its_limit_and_past_it() {
@@ -596,17 +791,32 @@ fn a_joint_is_green_at_its_rest_yellow_halfway_and_red_at_its_limit_and_past_it(
     }
 }
 
-
 @test
 fn the_man_base_meshs_neutral_posture_is_the_same_on_both_sides() {
     let made = man_base() else return
     let skeleton = made[0]
     let bind = skeleton.bind_pose().places(&skeleton)
     let mut limits: List<anim::Limits> = List::empty()
-    human::Posture::msis().fit_by_directions(&skeleton, &bind, &human::Joints::base_mesh(), &ragdoll::BodyAxes::y_up_facing_z(), &human::Posture::tolerance().scaled(0.2), 0.35, &mut limits)
+    human::Posture::msis().fit_by_directions(
+        &skeleton
+        &bind
+        &human::Joints::base_mesh()
+        &ragdoll::BodyAxes::y_up_facing_z()
+        &human::Posture::tolerance().scaled(0.2)
+        0.35
+        &mut limits
+    )
     let places = skeleton.neutral_pose(&limits).places(&skeleton)
     let hips = places.get(0) else @fail("no hips")
-    let pairs = [("LeftShoulder", "RightShoulder"), ("LeftArm", "RightArm"), ("LeftForeArm", "RightForeArm"), ("LeftHand", "RightHand"), ("LeftUpLeg", "RightUpLeg"), ("LeftLeg", "RightLeg"), ("LeftFoot", "RightFoot")]
+    let pairs = [
+        ("LeftShoulder", "RightShoulder")
+        ("LeftArm", "RightArm")
+        ("LeftForeArm", "RightForeArm")
+        ("LeftHand", "RightHand")
+        ("LeftUpLeg", "RightUpLeg")
+        ("LeftLeg", "RightLeg")
+        ("LeftFoot", "RightFoot")
+    ]
     for pair in pairs {
         let l = bone_named(&skeleton, string::from(pair[0])) else @fail("no left")
         let r = bone_named(&skeleton, string::from(pair[1])) else @fail("no right")
@@ -615,7 +825,10 @@ fn the_man_base_meshs_neutral_posture_is_the_same_on_both_sides() {
         let a = pl.position - hips.position
         let b = pr.position - hips.position
         // Mirrored across the body's middle: the same height and depth, the same distance out the other way.
-        assert((a.x + b.x).abs() < 0.04 && (a.y - b.y).abs() < 0.04 && (a.z - b.z).abs() < 0.04, "{pair[0]} ({a.x}, {a.y}, {a.z}) and {pair[1]} ({b.x}, {b.y}, {b.z}) aren't mirrors")
+        assert(
+            (a.x + b.x).abs() < 0.04 && (a.y - b.y).abs() < 0.04 && (a.z - b.z).abs() < 0.04
+            "{pair[0]} ({a.x}, {a.y}, {a.z}) and {pair[1]} ({b.x}, {b.y}, {b.z}) aren't mirrors"
+        )
     }
 }
 
@@ -624,7 +837,14 @@ fn a_ragdoll_with_gravity_is_pulled_to_its_neutral_posture_by_a_tenth_of_what_it
     let skeleton = rigged_figure() else return
     let mut sim = Simulation::new()
     let who = ecs::Entity { index: 0, generation: 0 }
-    sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 1.0, 0.0)), &figure_points(), &human::Build::man(40.0), &human::Joints::figure())
+    sim.add_doll(
+        who
+        &skeleton
+        Transform::at(vec3(0.0, 1.0, 0.0))
+        &figure_points()
+        &human::Build::man(40.0)
+        &human::Joints::figure()
+    )
     sim.advance(1.0 / 30.0)
     let with = sim.dolls.get(0) else @fail("no doll")
     assert(near(with.tension.rest_pull, 0.1), "with gravity: {with.tension.rest_pull}")
@@ -634,33 +854,47 @@ fn a_ragdoll_with_gravity_is_pulled_to_its_neutral_posture_by_a_tenth_of_what_it
     assert(near(without.tension.rest_pull, 1.0), "in zero gravity: {without.tension.rest_pull}")
 }
 
-
 @test
 fn the_man_base_meshs_joints_have_the_roles_a_body_has_and_the_collar_bones_and_helpers_have_none() {
     let made = man_base() else return
     let skeleton = made[0]
     let joints = human::Joints::base_mesh()
-    let roles = [("LeftUpLeg", "hip"), ("RightUpLeg", "hip"), ("LeftArm", "shoulder"), ("RightArm", "shoulder"), ("Spine02", "spine"), ("Spine01", "spine"), ("Spine", "spine"), ("neck", "neck"), ("Head", "head"), ("LeftFoot", "ankle"), ("LeftShoulder", "spine"), ("Hips", "other"), ("LeftHand", "other"), ("head_end", "other")]
+    let roles = [
+        ("LeftUpLeg", "hip")
+        ("RightUpLeg", "hip")
+        ("LeftArm", "shoulder")
+        ("RightArm", "shoulder")
+        ("Spine02", "spine")
+        ("Spine01", "spine")
+        ("Spine", "spine")
+        ("neck", "neck")
+        ("Head", "head")
+        ("LeftFoot", "ankle")
+        ("LeftShoulder", "spine")
+        ("Hips", "other")
+        ("LeftHand", "other")
+        ("head_end", "other")
+    ]
     for pair in roles {
         let at = bone_named(&skeleton, string::from(pair[0])) else @fail("no bone")
         let role = match human::role_of(&skeleton, &joints, at) {
-            human::Role::Hip => "hip",
-            human::Role::Shoulder => "shoulder",
-            human::Role::Spine => "spine",
-            human::Role::Neck => "neck",
-            human::Role::Head => "head",
-            human::Role::Ankle => "ankle",
-            human::Role::Other => "other",
+            human::Role::Hip => "hip"
+            human::Role::Shoulder => "shoulder"
+            human::Role::Spine => "spine"
+            human::Role::Neck => "neck"
+            human::Role::Head => "head"
+            human::Role::Ankle => "ankle"
+            human::Role::Other => "other"
         }
         assert(role == pair[1], "{pair[0]} is a {role}, not a {pair[1]}")
     }
 }
 
 /// How far in front of the man's hips, along the way he faces, his hands are `at` seconds into a fall from 3 metres, tipped forward 50 degrees (or backward, for a negative `tip`), with the fall reflex's weight `reflex`: the mean of the two hands.
-fn hands_ahead(tip: f32, reflex: f32, at: f32) -> f32 = hands_position(tip, reflex, at)[0];
+fn hands_ahead(tip: f32, reflex: f32, at: f32) -> f32 = hands_position(tip, reflex, at)[0]
 
 /// How far out to the sides of the hips, along the way his left is, the man's hands are, as `hands_ahead` does (the mean of the distance of each from the middle).
-fn hands_out(tip: f32, reflex: f32, at: f32) -> f32 = hands_position(tip, reflex, at)[1];
+fn hands_out(tip: f32, reflex: f32, at: f32) -> f32 = hands_position(tip, reflex, at)[1]
 
 fn hands_position(tip: f32, reflex: f32, at: f32) -> (f32, f32) {
     let made = man_base() else return (0.0, 0.0)
@@ -670,7 +904,14 @@ fn hands_position(tip: f32, reflex: f32, at: f32) -> (f32, f32) {
     sim.world.add_static(physics::Shape::Cuboid(vec3(50.0, 0.5, 50.0)), Transform::at(vec3(0.0, -0.5, 0.0)))
     let who = ecs::Entity { index: 0, generation: 0 }
     let turn = Quat::from_axis_angle(vec3(1.0, 0.0, 0.0), tip)
-    sim.add_doll(who, &skeleton, Transform::new(vec3(0.0, 3.0, 0.0), turn), &points, &human::Build::man(80.0), &human::Joints::base_mesh())
+    sim.add_doll(
+        who
+        &skeleton
+        Transform::new(vec3(0.0, 3.0, 0.0), turn)
+        &points
+        &human::Build::man(80.0)
+        &human::Joints::base_mesh()
+    )
     sim.set_layer_weight(who, string::from("fall"), reflex)
     let doll = sim.dolls.get(0) else return (0.0, 0.0)
     let id = doll.id
@@ -695,16 +936,21 @@ fn hands_position(tip: f32, reflex: f32, at: f32) -> (f32, f32) {
     both
 }
 
-
 @test
 fn a_man_falling_forward_puts_his_hands_out_in_front_and_one_falling_backward_does_not_with_the_fall_reflex_and_not_without() {
     let forward_with = hands_ahead(0.9, 1.0, 0.35)
     let forward_without = hands_ahead(0.9, 0.0, 0.35)
-    assert(forward_with > forward_without + 0.15, "falling forward, hands ahead of the hips by {forward_with} with the reflex and {forward_without} without")
+    assert(
+        forward_with > forward_without + 0.15
+        "falling forward, hands ahead of the hips by {forward_with} with the reflex and {forward_without} without"
+    )
     // Falling backward he doesn't reach in front of him: the arms go out to the sides, low.
     let out_with = hands_out(-0.9, 1.0, 0.35)
     let out_without = hands_out(-0.9, 0.0, 0.35)
-    assert(out_with > out_without + 0.05, "falling backward, hands out to the sides by {out_with} with the reflex and {out_without} without")
+    assert(
+        out_with > out_without + 0.05
+        "falling backward, hands out to the sides by {out_with} with the reflex and {out_without} without"
+    )
 }
 
 @test
@@ -712,7 +958,14 @@ fn a_ragdoll_has_a_fall_reflex_that_is_off_to_start_with_and_sources_can_be_adde
     let skeleton = rigged_figure() else return
     let mut sim = Simulation::new()
     let who = ecs::Entity { index: 0, generation: 0 }
-    sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 1.0, 0.0)), &figure_points(), &human::Build::man(40.0), &human::Joints::figure())
+    sim.add_doll(
+        who
+        &skeleton
+        Transform::at(vec3(0.0, 1.0, 0.0))
+        &figure_points()
+        &human::Build::man(40.0)
+        &human::Joints::figure()
+    )
     let doll = sim.dolls.get(0) else @fail("no doll")
     assert(doll.layers.weight_of(&string::from("fall")) == 0.0, "the reflex is there, and off")
     let mut ragdoll_component = Ragdoll::new()
@@ -734,7 +987,14 @@ fn a_ragdolls_animation_can_be_replaced_and_keeps_its_weight() {
     let skeleton = rigged_figure() else return
     let mut sim = Simulation::new()
     let who = ecs::Entity { index: 0, generation: 0 }
-    sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 1.0, 0.0)), &figure_points(), &human::Build::man(40.0), &human::Joints::figure())
+    sim.add_doll(
+        who
+        &skeleton
+        Transform::at(vec3(0.0, 1.0, 0.0))
+        &figure_points()
+        &human::Build::man(40.0)
+        &human::Joints::figure()
+    )
     let mut still: List<Transform> = List::empty()
     for _ in 0..skeleton.count { still.push(Transform::identity()) }
     let first = anim::Clip { name: string::from("first"), fps: 30.0, frames: 1, joints: skeleton.count, locals: still }
@@ -753,7 +1013,11 @@ fn a_ragdolls_animation_can_be_replaced_and_keeps_its_weight() {
     let other = ecs::Entity { index: 7, generation: 0 }
     let mut nothing: List<Transform> = List::empty()
     for _ in 0..skeleton.count { nothing.push(Transform::identity()) }
-    sim.replace_animation(other, anim::Clip { name: string::from("none"), fps: 30.0, frames: 1, joints: skeleton.count, locals: nothing }, 0.9)
+    sim.replace_animation(
+        other
+        anim::Clip { name: string::from("none"), fps: 30.0, frames: 1, joints: skeleton.count, locals: nothing }
+        0.9
+    )
     assert(sim.dolls.len == 1, "a ragdoll was made of nothing")
 }
 
@@ -776,7 +1040,14 @@ fn arms_off_the_clip(weight: f32, seconds: f32) -> f32 {
     let mut sim = Simulation::new()
     sim.gravity = false
     let who = ecs::Entity { index: 0, generation: 0 }
-    sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 3.0, 0.0)), &points, &human::Build::man(80.0), &human::Joints::base_mesh())
+    sim.add_doll(
+        who
+        &skeleton
+        Transform::at(vec3(0.0, 3.0, 0.0))
+        &points
+        &human::Build::man(80.0)
+        &human::Joints::base_mesh()
+    )
     sim.add_animation(who, clip.copy(), 0.9)
     sim.set_layer_weight(who, string::from("animation"), weight)
     let doll = sim.dolls.get(0) else return 0.0
@@ -821,7 +1092,17 @@ fn the_man_lying_on_the_floor_is_known_to_stand_on_it_low_and_still_with_his_cen
     let mut sim = Simulation::new()
     sim.world.add_static(physics::Shape::Cuboid(vec3(50.0, 0.5, 50.0)), Transform::at(vec3(0.0, -0.5, 0.0)))
     let who = ecs::Entity { index: 0, generation: 0 }
-    assert(sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 0.4, 0.0)), &points, &human::Build::man(80.0), &human::Joints::base_mesh()), "a ragdoll from the skeleton")
+    assert(
+        sim.add_doll(
+            who
+            &skeleton
+            Transform::at(vec3(0.0, 0.4, 0.0))
+            &points
+            &human::Build::man(80.0)
+            &human::Joints::base_mesh()
+        )
+        "a ragdoll from the skeleton"
+    )
     for _ in 0..240 { sim.advance(1.0 / 60.0) }
     let doll = sim.dolls.get(0) else @fail("no doll")
     let stand = &doll.view.stand else @fail("the sources aren't told how he stands")
@@ -845,10 +1126,24 @@ fn the_man_held_to_his_standing_pose_holds_his_weight_up_with_every_joint_where_
     sim.world.add_static(physics::Shape::Cuboid(vec3(50.0, 0.5, 50.0)), Transform::at(vec3(0.0, -0.5, 0.0)))
     let who = ecs::Entity { index: 0, generation: 0 }
     let joints = human::Joints::base_mesh()
-    assert(sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 0.005 - lowest, 0.0)), &points, &human::Build::man(80.0), &joints), "a ragdoll from the skeleton")
+    assert(
+        sim.add_doll(
+            who
+            &skeleton
+            Transform::at(vec3(0.0, 0.005 - lowest, 0.0))
+            &points
+            &human::Build::man(80.0)
+            &joints
+        )
+        "a ragdoll from the skeleton"
+    )
     let axes = ragdoll::BodyAxes::y_up_facing_z()
     let pose = human::standing_pose(&skeleton, &joints, &axes)
-    sim.add_layer(who, ragdoll::PoseSource::of(string::from("stand"), human::standing_pose(&skeleton, &joints, &axes), 1.0), 1.0)
+    sim.add_layer(
+        who
+        ragdoll::PoseSource::of(string::from("stand"), human::standing_pose(&skeleton, &joints, &axes), 1.0)
+        1.0
+    )
     sim.advance(1.0 / 60.0)
     let first = sim.dolls.get(0) else @fail("no doll")
     let start = &first.view.stand else @fail("no stand")
@@ -859,7 +1154,18 @@ fn the_man_held_to_his_standing_pose_holds_his_weight_up_with_every_joint_where_
     let height = stand.height() else @fail("not standing")
     assert(tall - height < 0.03, "he doesn't sag under his weight: {tall} then {height}")
     // Every joint of the legs and trunk is within a few degrees of where it is told, holding up what is above it.
-    for name in ["LeftUpLeg", "LeftLeg", "LeftFoot", "RightUpLeg", "RightLeg", "RightFoot", "Spine02", "Spine01", "Spine", "neck"] {
+    for name in [
+        "LeftUpLeg"
+        "LeftLeg"
+        "LeftFoot"
+        "RightUpLeg"
+        "RightLeg"
+        "RightFoot"
+        "Spine02"
+        "Spine01"
+        "Spine"
+        "neck"
+    ] {
         let at = bone_named(&skeleton, string::from(name)) else @fail("no {name}")
         let parent = skeleton.parents.get(at) else @fail("no parent")
         let here = doll.view.current.get(at) else @fail("no pose")
@@ -882,14 +1188,30 @@ fn shoved(balance: bool, push: f32) -> (f32, f32?)? {
     sim.world.add_static(physics::Shape::Cuboid(vec3(50.0, 0.5, 50.0)), Transform::at(vec3(0.0, -0.5, 0.0)))
     let who = ecs::Entity { index: 0, generation: 0 }
     let joints = human::Joints::base_mesh()
-    if !sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 0.005 - lowest, 0.0)), &points, &human::Build::man(80.0), &joints) { return none }
+    if !sim.add_doll(
+        who
+        &skeleton
+        Transform::at(vec3(0.0, 0.005 - lowest, 0.0))
+        &points
+        &human::Build::man(80.0)
+        &joints
+    ) { return none }
     let axes = ragdoll::BodyAxes::y_up_facing_z()
     let doll = sim.dolls.get(0) else return none
     if balance {
-        let keeping = ragdoll::Balance::new(string::from("balance"), human::standing_pose(&skeleton, &joints, &axes), doll.morphology.copy(), doll.tension.capacities())
+        let keeping = ragdoll::Balance::new(
+            string::from("balance")
+            human::standing_pose(&skeleton, &joints, &axes)
+            doll.morphology.copy()
+            doll.tension.capacities()
+        )
         sim.add_layer(who, keeping, 1.0)
     } else {
-        sim.add_layer(who, ragdoll::PoseSource::of(string::from("stand"), human::standing_pose(&skeleton, &joints, &axes), 1.0), 1.0)
+        sim.add_layer(
+            who
+            ragdoll::PoseSource::of(string::from("stand"), human::standing_pose(&skeleton, &joints, &axes), 1.0)
+            1.0
+        )
     }
     for _ in 0..60 { sim.advance(1.0 / 60.0) }
     let first = sim.dolls.get(0) else return none
@@ -962,7 +1284,10 @@ fn the_man_has_a_shirt_from_his_knees_to_his_neck_with_both_arms_in_it() {
         if at.x < -0.3 { right = true }
     }
     assert(shirt.triangles > 1000, "a shirt of some size: {shirt.triangles} triangles, {shirt.vertices} vertices")
-    assert(low > knee_at.position.y && high < head_at.position.y, "from {low} to {high}, between the knee at {knee_at.position.y} and the head at {head_at.position.y}")
+    assert(
+        low > knee_at.position.y && high < head_at.position.y
+        "from {low} to {high}, between the knee at {knee_at.position.y} and the head at {head_at.position.y}"
+    )
     assert(left && right, "both arms in it")
 }
 
@@ -1013,7 +1338,17 @@ fn hiding_a_part_of_the_figure_makes_its_ragdoll_again_fitted_to_what_is_left() 
     let chest = bone_named(&skeleton, string::from("torso_joint_3")) else return
     let mut sim = Simulation::new()
     let who = ecs::Entity { index: 0, generation: 0 }
-    assert(sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 2.0, 0.0)), &all, &human::Build::man(80.0), &human::Joints::figure()), "made")
+    assert(
+        sim.add_doll(
+            who
+            &skeleton
+            Transform::at(vec3(0.0, 2.0, 0.0))
+            &all
+            &human::Build::man(80.0)
+            &human::Joints::figure()
+        )
+        "made"
+    )
     let count = parts.len
     sim.set_parts(who, parts)
     let wide = doll_radius(&sim, chest)
@@ -1063,8 +1398,28 @@ fn a_ragdoll_can_be_taken_out_and_made_again_of_another_body() {
     let mut sim = Simulation::new()
     let who = ecs::Entity { index: 0, generation: 0 }
     let other = ecs::Entity { index: 1, generation: 0 }
-    assert(sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 1.0, 0.0)), &figure_points(), &human::Build::man(40.0), &human::Joints::figure()), "the first")
-    assert(sim.add_doll(other, &skeleton, Transform::at(vec3(3.0, 1.0, 0.0)), &figure_points(), &human::Build::man(40.0), &human::Joints::figure()), "the second")
+    assert(
+        sim.add_doll(
+            who
+            &skeleton
+            Transform::at(vec3(0.0, 1.0, 0.0))
+            &figure_points()
+            &human::Build::man(40.0)
+            &human::Joints::figure()
+        )
+        "the first"
+    )
+    assert(
+        sim.add_doll(
+            other
+            &skeleton
+            Transform::at(vec3(3.0, 1.0, 0.0))
+            &figure_points()
+            &human::Build::man(40.0)
+            &human::Joints::figure()
+        )
+        "the second"
+    )
     assert(sim.dolls.len == 2, "{sim.dolls.len}")
     sim.remove_doll(who)
     assert(sim.dolls.len == 1, "{sim.dolls.len} after one is taken out")
@@ -1073,7 +1428,17 @@ fn a_ragdoll_can_be_taken_out_and_made_again_of_another_body() {
     // An entity with none is left be, and the one taken out can be made again.
     sim.remove_doll(who)
     assert(sim.dolls.len == 1, "nothing to take out")
-    assert(sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 1.0, 0.0)), &figure_points(), &human::Build::man(40.0), &human::Joints::figure()), "again")
+    assert(
+        sim.add_doll(
+            who
+            &skeleton
+            Transform::at(vec3(0.0, 1.0, 0.0))
+            &figure_points()
+            &human::Build::man(40.0)
+            &human::Joints::figure()
+        )
+        "again"
+    )
     assert(sim.dolls.len == 2, "{sim.dolls.len}")
     // And they still step.
     for _ in 0..30 { sim.advance(1.0 / 60.0) }
@@ -1084,10 +1449,18 @@ fn a_ragdoll_can_be_taken_out_and_made_again_of_another_body() {
 fn a_model_file_is_told_by_its_ending_and_listed_by_where_it_is_in_its_folder() {
     assert(is_model(&string::from("xps.xps")) && is_model(&string::from("man.glb")), "xps and glb are models")
     assert(is_model(&string::from("a.mesh")) && is_model(&string::from("level.gltf")), "mesh and gltf are")
-    assert(!is_model(&string::from("t_dante_vest_d.png")) && !is_model(&string::from("Thumbs.db")) && !is_model(&string::from("notes")), "pictures and the rest aren't")
+    assert(
+        !is_model(&string::from("t_dante_vest_d.png"))
+            && !is_model(&string::from("Thumbs.db"))
+            && !is_model(&string::from("notes"))
+        "pictures and the rest aren't"
+    )
     // Named for where it is in the folder, without its ending: a model in a folder of its own is the folder and the file.
     let folder = string::from("example/level/characters")
-    assert(label_of(&folder, &string::from("example/level/characters/dante/xps.xps")) == "dante/xps", "folder of its own")
+    assert(
+        label_of(&folder, &string::from("example/level/characters/dante/xps.xps")) == "dante/xps"
+        "folder of its own"
+    )
     assert(label_of(&folder, &string::from("example/level/characters/CesiumMan.glb")) == "CesiumMan", "loose")
     assert(label_of(&folder, &string::from("example/level/characters/a/b.gltf")) == "a/b", "gltf")
     // A path that isn't in the folder keeps all its name.
@@ -1132,7 +1505,17 @@ fn a_person_given_a_height_is_that_tall_from_the_model_as_it_was_made_whatever_c
     let skeleton = rigged_figure() else return
     let mut sim = Simulation::new()
     let who = ecs::Entity { index: 0, generation: 0 }
-    assert(sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 1.0, 0.0)), &figure_points(), &human::Build::man(40.0), &human::Joints::figure()), "a ragdoll")
+    assert(
+        sim.add_doll(
+            who
+            &skeleton
+            Transform::at(vec3(0.0, 1.0, 0.0))
+            &figure_points()
+            &human::Build::man(40.0)
+            &human::Joints::figure()
+        )
+        "a ragdoll"
+    )
     let modelled = sim.modelled_height(who) else @fail("no height")
     assert(modelled > 0.5 && modelled < 3.0, "the model is a person's size: {modelled}")
     assert((doll_height(&sim) - modelled).abs() < 0.001, "it starts as modelled")
@@ -1144,7 +1527,10 @@ fn a_person_given_a_height_is_that_tall_from_the_model_as_it_was_made_whatever_c
     // A person's proportions at a height are as tall as that too, and made from the model, not from the taller.
     let shaped = sim.resize(who, modelled, 1.0) else @fail("not shaped")
     assert(shaped.count == skeleton.count, "the same joints")
-    assert((doll_height(&sim) - modelled).abs() < modelled * 0.05, "as tall as modelled again: {doll_height(&sim)} of {modelled}")
+    assert(
+        (doll_height(&sim) - modelled).abs() < modelled * 0.05
+        "as tall as modelled again: {doll_height(&sim)} of {modelled}"
+    )
     let back = sim.resize(who, modelled, 0.0) else @fail("not made as it was")
     assert(back.count == skeleton.count, "the same joints")
     assert((doll_height(&sim) - modelled).abs() < 0.001, "as it was made: {doll_height(&sim)} of {modelled}")
@@ -1158,7 +1544,17 @@ fn a_ragdoll_with_its_hips_held_is_where_they_are_held_and_hangs_from_them_and_l
     let mut sim = Simulation::new()
     sim.world.add_static(physics::Shape::Cuboid(vec3(50.0, 0.5, 50.0)), Transform::at(vec3(0.0, -0.5, 0.0)))
     let who = ecs::Entity { index: 0, generation: 0 }
-    assert(sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 1.0, 0.0)), &figure_points(), &human::Build::man(40.0), &human::Joints::figure()), "a ragdoll")
+    assert(
+        sim.add_doll(
+            who
+            &skeleton
+            Transform::at(vec3(0.0, 1.0, 0.0))
+            &figure_points()
+            &human::Build::man(40.0)
+            &human::Joints::figure()
+        )
+        "a ragdoll"
+    )
     let hips = sim.hips_of(who) else @fail("no hips")
     let bind = skeleton.bind_pose().places(&skeleton)
     let rest = bind.get(hips) else @fail("no place")
@@ -1170,7 +1566,10 @@ fn a_ragdoll_with_its_hips_held_is_where_they_are_held_and_hangs_from_them_and_l
     let first = held.get(0) else @fail("no pose")
     let places = first.pose.places(&skeleton)
     let at = places.get(hips) else @fail("no hips place")
-    assert((at.position.x - 3.0 - rest.position.x).abs() < 0.2, "the hips are where they are held along: {at.position.x}")
+    assert(
+        (at.position.x - 3.0 - rest.position.x).abs() < 0.2
+        "the hips are where they are held along: {at.position.x}"
+    )
     assert((at.position.y - 1.5 - rest.position.y).abs() < 0.2, "and up: {at.position.y}")
     // Let go of, they fall.
     sim.hold_hips(who, none)
@@ -1187,8 +1586,28 @@ fn two_ragdolls_held_by_an_animation_in_the_same_place_do_not_push_each_other_ab
     sim.world.add_static(physics::Shape::Cuboid(vec3(50.0, 0.5, 50.0)), Transform::at(vec3(0.0, -0.5, 0.0)))
     let a = ecs::Entity { index: 0, generation: 0 }
     let b = ecs::Entity { index: 1, generation: 0 }
-    assert(sim.add_doll(a, &skeleton, Transform::at(vec3(0.0, 1.0, 0.0)), &figure_points(), &human::Build::man(40.0), &human::Joints::figure()), "a ragdoll")
-    assert(sim.add_doll(b, &skeleton, Transform::at(vec3(0.0, 1.0, 0.0)), &figure_points(), &human::Build::man(40.0), &human::Joints::figure()), "another")
+    assert(
+        sim.add_doll(
+            a
+            &skeleton
+            Transform::at(vec3(0.0, 1.0, 0.0))
+            &figure_points()
+            &human::Build::man(40.0)
+            &human::Joints::figure()
+        )
+        "a ragdoll"
+    )
+    assert(
+        sim.add_doll(
+            b
+            &skeleton
+            Transform::at(vec3(0.0, 1.0, 0.0))
+            &figure_points()
+            &human::Build::man(40.0)
+            &human::Joints::figure()
+        )
+        "another"
+    )
     // Held where they were put, both of them, through each other: held bodies are the animation's, and nothing of one is the other's to push.
     let bind = skeleton.bind_pose().places(&skeleton)
     for who in [a, b] {
@@ -1205,8 +1624,14 @@ fn two_ragdolls_held_by_an_animation_in_the_same_place_do_not_push_each_other_ab
     let root = bind.get(0) else @fail("no root")
     for k in 0..2 {
         let pose = after.get(k) else @fail("no pose {k}")
-        assert(pose.centre.x == pose.centre.x && pose.centre.y == pose.centre.y, "ragdoll {k} is at {pose.centre.x} {pose.centre.y}")
-        assert((pose.centre.y - 1.0 - root.position.y).abs() < 0.3, "ragdoll {k} stayed where it was held: {pose.centre.y}")
+        assert(
+            pose.centre.x == pose.centre.x && pose.centre.y == pose.centre.y
+            "ragdoll {k} is at {pose.centre.x} {pose.centre.y}"
+        )
+        assert(
+            (pose.centre.y - 1.0 - root.position.y).abs() < 0.3
+            "ragdoll {k} stayed where it was held: {pose.centre.y}"
+        )
     }
 }
 
@@ -1215,17 +1640,17 @@ fn two_ragdolls_held_by_an_animation_in_the_same_place_do_not_push_each_other_ab
 /// A component that counts the moments it is called at, and writes to its own entity's other component, to see that both can be reached while it is lent out.
 @Inspect
 struct Counting {
-    started: i32,
-    updated: i32,
-    stepped: i32,
-    late: i32,
+    started: i32
+    updated: i32
+    stepped: i32
+    late: i32
     /// What `updated` was when `late_update` was called last: `late_update` comes after `update`.
-    updated_at_late: i32,
+    updated_at_late: i32
 }
 
 @Inspect
 struct Tally {
-    total: i32,
+    total: i32
 }
 
 impl Behaviour for Counting {
@@ -1254,7 +1679,7 @@ impl Behaviour for Counting {
 /// Spawns another entity with a `Counting` when it updates, once.
 @Inspect
 struct Spawner {
-    done: bool,
+    done: bool
 }
 
 impl Behaviour for Spawner {
@@ -1266,7 +1691,7 @@ impl Behaviour for Spawner {
     }
 }
 
-fn counting() -> Counting = Counting { started: 0, updated: 0, stepped: 0, late: 0, updated_at_late: 0 };
+fn counting() -> Counting = Counting { started: 0, updated: 0, stepped: 0, late: 0, updated_at_late: 0 }
 
 @test
 fn a_behaviour_is_started_once_and_updated_each_frame() {
@@ -1297,7 +1722,10 @@ fn a_physics_step_calls_fixed_update_and_not_update() {
     scripts.step(&mut world, &mut cx)
     scripts.step(&mut world, &mut cx)
     let c = world.get<Counting>(e) else @fail("lost its component")
-    assert(c.stepped == 2 && c.updated == 0 && c.started == 0, "stepped {c.stepped}, updated {c.updated}, started {c.started}")
+    assert(
+        c.stepped == 2 && c.updated == 0 && c.started == 0
+        "stepped {c.stepped}, updated {c.updated}, started {c.started}"
+    )
 }
 
 @test
@@ -1341,9 +1769,9 @@ fn a_despawned_entity_is_no_longer_called() {
 /// Reads what it is given: the time passed, the key it waits for, and asks for the mouse.
 @Inspect
 struct Listening {
-    seconds: f32,
-    jumped: bool,
-    held: bool,
+    seconds: f32
+    jumped: bool
+    held: bool
 }
 
 impl Behaviour for Listening {
@@ -1414,13 +1842,29 @@ fn a_camera_flown_by_input_takes_the_mouse_with_tab_flies_with_w_and_gives_it_ba
 
 /// Two legs on a pelvis, 1 metre up: thigh and shin 50 and 40 centimetres, bent a little forward at the knee (+z) so that the way it bends is told, ankles 10 centimetres off the floor.
 fn leg_rig() -> anim::Skeleton {
-    let names = [string::from("hips"), string::from("thigh.L"), string::from("shin.L"), string::from("foot.L"), string::from("thigh.R"), string::from("shin.R"), string::from("foot.R")]
+    let names = [
+        string::from("hips")
+        string::from("thigh.L")
+        string::from("shin.L")
+        string::from("foot.L")
+        string::from("thigh.R")
+        string::from("shin.R")
+        string::from("foot.R")
+    ]
     let mut n: List<string> = List::empty()
     for name in names { n.push(name) }
     let mut parents: List<i32> = List::empty()
     for p in [-1, 0, 1, 2, 0, 4, 5] { parents.push(p) }
     let mut bind: List<Transform> = List::empty()
-    for at in [vec3(0.0, 1.0, 0.0), vec3(-0.1, 0.0, 0.0), vec3(0.0, -0.5, 0.05), vec3(0.0, -0.4, -0.05), vec3(0.1, 0.0, 0.0), vec3(0.0, -0.5, 0.05), vec3(0.0, -0.4, -0.05)] { bind.push(Transform::at(at)) }
+    for at in [
+        vec3(0.0, 1.0, 0.0)
+        vec3(-0.1, 0.0, 0.0)
+        vec3(0.0, -0.5, 0.05)
+        vec3(0.0, -0.4, -0.05)
+        vec3(0.1, 0.0, 0.0)
+        vec3(0.0, -0.5, 0.05)
+        vec3(0.0, -0.4, -0.05)
+    ] { bind.push(Transform::at(at)) }
     anim::Skeleton::from_locals(n, parents, bind)
 }
 
@@ -1447,7 +1891,13 @@ fn at_joint(rig: &anim::Skeleton, pose: &anim::Pose, name: string) -> Vec3 {
 }
 
 /// Frames of the animation (the bind pose, as `animate` gives it) and the feet placed on it, until they have settled.
-fn settle<W: physics::World>(feet: &mut FootPlacement, world: &W, rig: &anim::Skeleton, pose: &mut anim::Pose, frames: u32) {
+fn settle<W: physics::World>(
+    feet: &mut FootPlacement
+    world: &W
+    rig: &anim::Skeleton
+    pose: &mut anim::Pose
+    frames: u32
+) {
     for _ in 0..frames {
         *pose = rig.bind_pose()
         feet.place(world, rig, pose, Transform::identity(), 1.0 / 60.0)
@@ -1464,7 +1914,11 @@ fn a_rigs_feet_are_found_by_the_names_of_its_legs_and_stand_where_the_model_does
     let world = physics::FakeWorld::flat(0.0)
     let mut pose = rig.bind_pose()
     settle(&mut feet, &world, &rig, &mut pose, 60)
-    assert(close(at_joint(&rig, &pose, string::from("foot.L")).y, 0.1) && close(at_joint(&rig, &pose, string::from("foot.R")).y, 0.1), "feet where they were")
+    assert(
+        close(at_joint(&rig, &pose, string::from("foot.L")).y, 0.1)
+            && close(at_joint(&rig, &pose, string::from("foot.R")).y, 0.1)
+        "feet where they were"
+    )
     assert(close(at_joint(&rig, &pose, string::from("hips")).y, 1.0), "the hips too")
     // A rig with no such legs has no feet to place.
     let none_found = FootPlacement::of(&rig, &human::Joints::xps())
@@ -1478,15 +1932,29 @@ fn both_feet_go_up_with_ground_that_is_higher_and_the_hips_go_down_with_ground_t
     let higher = physics::FakeWorld::flat(0.1)
     let mut pose = rig.bind_pose()
     settle(&mut feet, &higher, &rig, &mut pose, 120)
-    assert(close(at_joint(&rig, &pose, string::from("foot.L")).y, 0.2) && close(at_joint(&rig, &pose, string::from("foot.R")).y, 0.2), "feet on the higher ground: {at_joint(&rig, &pose, string::from("foot.L")).y}")
-    assert(close(at_joint(&rig, &pose, string::from("hips")).y, 1.0), "the hips where they were: {at_joint(&rig, &pose, string::from("hips")).y}")
+    assert(
+        close(at_joint(&rig, &pose, string::from("foot.L")).y, 0.2)
+            && close(at_joint(&rig, &pose, string::from("foot.R")).y, 0.2)
+        "feet on the higher ground: {at_joint(&rig, &pose, string::from("foot.L")).y}"
+    )
+    assert(
+        close(at_joint(&rig, &pose, string::from("hips")).y, 1.0)
+        "the hips where they were: {at_joint(&rig, &pose, string::from("hips")).y}"
+    )
 
     let mut other = FootPlacement::of(&rig, &leg_joints()) else @fail("no legs found")
     let lower = physics::FakeWorld::flat(-0.1)
     let mut low_pose = rig.bind_pose()
     settle(&mut other, &lower, &rig, &mut low_pose, 120)
-    assert(close(at_joint(&rig, &low_pose, string::from("foot.L")).y, 0.0) && close(at_joint(&rig, &low_pose, string::from("foot.R")).y, 0.0), "feet on the lower ground")
-    assert(close(at_joint(&rig, &low_pose, string::from("hips")).y, 0.9), "the hips down by as much, the legs as they were: {at_joint(&rig, &low_pose, string::from("hips")).y}")
+    assert(
+        close(at_joint(&rig, &low_pose, string::from("foot.L")).y, 0.0)
+            && close(at_joint(&rig, &low_pose, string::from("foot.R")).y, 0.0)
+        "feet on the lower ground"
+    )
+    assert(
+        close(at_joint(&rig, &low_pose, string::from("hips")).y, 0.9)
+        "the hips down by as much, the legs as they were: {at_joint(&rig, &low_pose, string::from("hips")).y}"
+    )
 }
 
 @test
@@ -1502,8 +1970,14 @@ fn a_foot_the_animation_has_lifted_is_not_pulled_down_to_the_ground_and_the_othe
         ik::two_bone(&rig, &mut pose, 1, 2, 3, vec3(-0.1, 0.4, 0.0), knee)
         feet.place(&world, &rig, &mut pose, Transform::identity(), 1.0 / 60.0)
     }
-    assert(close(at_joint(&rig, &pose, string::from("foot.L")).y, 0.4), "swinging, as the animation has it: {at_joint(&rig, &pose, string::from("foot.L")).y}")
-    assert(close(at_joint(&rig, &pose, string::from("foot.R")).y, 0.2), "planted on the higher ground: {at_joint(&rig, &pose, string::from("foot.R")).y}")
+    assert(
+        close(at_joint(&rig, &pose, string::from("foot.L")).y, 0.4)
+        "swinging, as the animation has it: {at_joint(&rig, &pose, string::from("foot.L")).y}"
+    )
+    assert(
+        close(at_joint(&rig, &pose, string::from("foot.R")).y, 0.2)
+        "planted on the higher ground: {at_joint(&rig, &pose, string::from("foot.R")).y}"
+    )
 }
 
 @test
@@ -1519,7 +1993,10 @@ fn a_foot_is_kept_from_going_through_ground_that_is_higher_than_it_swings_over()
         ik::two_bone(&rig, &mut pose, 1, 2, 3, vec3(-0.1, 0.3, 0.0), knee)
         feet.place(&world, &rig, &mut pose, Transform::identity(), 1.0 / 60.0)
     }
-    assert(at_joint(&rig, &pose, string::from("foot.L")).y > 0.3 + 0.1 * 0.9 - 0.005, "over the ground: {at_joint(&rig, &pose, string::from("foot.L")).y}")
+    assert(
+        at_joint(&rig, &pose, string::from("foot.L")).y > 0.3 + 0.1 * 0.9 - 0.005
+        "over the ground: {at_joint(&rig, &pose, string::from("foot.L")).y}"
+    )
 }
 
 @test
@@ -1529,7 +2006,11 @@ fn feet_are_left_as_they_were_where_there_is_no_ground_to_reach_or_none_of_it_is
     let far = physics::FakeWorld::flat(-5.0)
     let mut pose = rig.bind_pose()
     settle(&mut feet, &far, &rig, &mut pose, 60)
-    assert(close(at_joint(&rig, &pose, string::from("foot.L")).y, 0.1) && close(at_joint(&rig, &pose, string::from("hips")).y, 1.0), "no ground under it")
+    assert(
+        close(at_joint(&rig, &pose, string::from("foot.L")).y, 0.1)
+            && close(at_joint(&rig, &pose, string::from("hips")).y, 1.0)
+        "no ground under it"
+    )
     let near_ground = physics::FakeWorld::flat(0.1)
     feet.weight = 0.0
     settle(&mut feet, &near_ground, &rig, &mut pose, 60)
@@ -1546,9 +2027,18 @@ fn on_a_step_under_one_foot_it_goes_up_and_the_other_stays_and_over_a_drop_the_h
     world.add_static(physics::Shape::Cuboid(vec3(1.0, 0.075, 5.0)), Transform::at(vec3(-1.0, 0.075, 0.0)))
     let mut pose = rig.bind_pose()
     settle(&mut feet, &world, &rig, &mut pose, 120)
-    assert((at_joint(&rig, &pose, string::from("foot.L")).y - 0.25).abs() < 0.02, "left on the step: {at_joint(&rig, &pose, string::from("foot.L")).y}")
-    assert((at_joint(&rig, &pose, string::from("foot.R")).y - 0.1).abs() < 0.02, "right on the floor: {at_joint(&rig, &pose, string::from("foot.R")).y}")
-    assert((at_joint(&rig, &pose, string::from("hips")).y - 1.0).abs() < 0.02, "the hips stay: {at_joint(&rig, &pose, string::from("hips")).y}")
+    assert(
+        (at_joint(&rig, &pose, string::from("foot.L")).y - 0.25).abs() < 0.02
+        "left on the step: {at_joint(&rig, &pose, string::from("foot.L")).y}"
+    )
+    assert(
+        (at_joint(&rig, &pose, string::from("foot.R")).y - 0.1).abs() < 0.02
+        "right on the floor: {at_joint(&rig, &pose, string::from("foot.R")).y}"
+    )
+    assert(
+        (at_joint(&rig, &pose, string::from("hips")).y - 1.0).abs() < 0.02
+        "the hips stay: {at_joint(&rig, &pose, string::from("hips")).y}"
+    )
 
     // The floor 20 centimetres down under the left foot, the right on a block at the figure's own level: the hips go down by the lowest.
     let mut other = FootPlacement::of(&rig, &leg_joints()) else @fail("no legs found")
@@ -1557,9 +2047,18 @@ fn on_a_step_under_one_foot_it_goes_up_and_the_other_stays_and_over_a_drop_the_h
     drop.add_static(physics::Shape::Cuboid(vec3(1.0, 0.1, 5.0)), Transform::at(vec3(1.0, -0.1, 0.0)))
     let mut low = rig.bind_pose()
     settle(&mut other, &drop, &rig, &mut low, 120)
-    assert((at_joint(&rig, &low, string::from("foot.L")).y - -0.1).abs() < 0.02, "left down in the drop: {at_joint(&rig, &low, string::from("foot.L")).y}")
-    assert((at_joint(&rig, &low, string::from("foot.R")).y - 0.1).abs() < 0.02, "right where it was: {at_joint(&rig, &low, string::from("foot.R")).y}")
-    assert((at_joint(&rig, &low, string::from("hips")).y - 0.8).abs() < 0.02, "the hips down 20 cm: {at_joint(&rig, &low, string::from("hips")).y}")
+    assert(
+        (at_joint(&rig, &low, string::from("foot.L")).y - -0.1).abs() < 0.02
+        "left down in the drop: {at_joint(&rig, &low, string::from("foot.L")).y}"
+    )
+    assert(
+        (at_joint(&rig, &low, string::from("foot.R")).y - 0.1).abs() < 0.02
+        "right where it was: {at_joint(&rig, &low, string::from("foot.R")).y}"
+    )
+    assert(
+        (at_joint(&rig, &low, string::from("hips")).y - 0.8).abs() < 0.02
+        "the hips down 20 cm: {at_joint(&rig, &low, string::from("hips")).y}"
+    )
 }
 
 @test
@@ -1568,7 +2067,10 @@ fn a_planted_foot_is_tilted_to_the_slope_it_stands_on() {
     let mut feet = FootPlacement::of(&rig, &leg_joints()) else @fail("no legs found")
     // A slope of 0.3 radians, rising towards +x, under both feet.
     let mut world = jolt::World::with_threads(0)
-    world.add_static(physics::Shape::Cuboid(vec3(50.0, 0.5, 50.0)), Transform::new(vec3(0.0, -0.5, 0.0), Quat::from_axis_angle(vec3(0.0, 0.0, 1.0), 0.3)))
+    world.add_static(
+        physics::Shape::Cuboid(vec3(50.0, 0.5, 50.0))
+        Transform::new(vec3(0.0, -0.5, 0.0), Quat::from_axis_angle(vec3(0.0, 0.0, 1.0), 0.3))
+    )
     let mut pose = rig.bind_pose()
     settle(&mut feet, &world, &rig, &mut pose, 180)
     let places = pose.places(&rig)
@@ -1585,12 +2087,41 @@ fn a_planted_foot_is_tilted_to_the_slope_it_stands_on() {
 /// The leg rig with a spine and two arms let out to the sides, as a model is made: a shoulder 20 cm and an elbow 30 cm from it, a hand 30 more.
 fn walker_rig() -> anim::Skeleton {
     let mut n: List<string> = List::empty()
-    for name in ["hips", "thigh.L", "shin.L", "foot.L", "thigh.R", "shin.R", "foot.R", "spine", "upper.L", "fore.L", "hand.L", "upper.R", "fore.R", "hand.R"] { n.push(string::from(name)) }
+    for name in [
+        "hips"
+        "thigh.L"
+        "shin.L"
+        "foot.L"
+        "thigh.R"
+        "shin.R"
+        "foot.R"
+        "spine"
+        "upper.L"
+        "fore.L"
+        "hand.L"
+        "upper.R"
+        "fore.R"
+        "hand.R"
+    ] { n.push(string::from(name)) }
     let mut parents: List<i32> = List::empty()
     for p in [-1, 0, 1, 2, 0, 4, 5, 0, 7, 8, 9, 7, 11, 12] { parents.push(p) }
     let mut bind: List<Transform> = List::empty()
-    for at in [vec3(0.0, 1.0, 0.0), vec3(-0.1, 0.0, 0.0), vec3(0.0, -0.5, 0.05), vec3(0.0, -0.4, -0.05), vec3(0.1, 0.0, 0.0), vec3(0.0, -0.5, 0.05), vec3(0.0, -0.4, -0.05),
-        vec3(0.0, 0.4, 0.0), vec3(-0.2, 0.2, 0.0), vec3(-0.3, 0.0, 0.0), vec3(-0.3, 0.0, 0.0), vec3(0.2, 0.2, 0.0), vec3(0.3, 0.0, 0.0), vec3(0.3, 0.0, 0.0)] { bind.push(Transform::at(at)) }
+    for at in [
+        vec3(0.0, 1.0, 0.0)
+        vec3(-0.1, 0.0, 0.0)
+        vec3(0.0, -0.5, 0.05)
+        vec3(0.0, -0.4, -0.05)
+        vec3(0.1, 0.0, 0.0)
+        vec3(0.0, -0.5, 0.05)
+        vec3(0.0, -0.4, -0.05)
+        vec3(0.0, 0.4, 0.0)
+        vec3(-0.2, 0.2, 0.0)
+        vec3(-0.3, 0.0, 0.0)
+        vec3(-0.3, 0.0, 0.0)
+        vec3(0.2, 0.2, 0.0)
+        vec3(0.3, 0.0, 0.0)
+        vec3(0.3, 0.0, 0.0)
+    ] { bind.push(Transform::at(at)) }
     anim::Skeleton::from_locals(n, parents, bind)
 }
 
@@ -1605,12 +2136,29 @@ fn walker_joints() -> human::Joints {
 }
 
 /// `frames` frames of 1/60 second of the gait going at `speed` along the ground (the model faces +z, and the body goes along with it), on it or in the air.
-fn gait_frames(gait: &mut Gait, rig: &anim::Skeleton, pose: &mut anim::Pose, body: &mut Transform, speed: f32, on_floor: bool, frames: u32) {
+fn gait_frames(
+    gait: &mut Gait
+    rig: &anim::Skeleton
+    pose: &mut anim::Pose
+    body: &mut Transform
+    speed: f32
+    on_floor: bool
+    frames: u32
+) {
     gait_frames_over(gait, &physics::FakeWorld::flat(0.0), rig, pose, body, speed, on_floor, frames)
 }
 
 /// The same, over the ground `world` has.
-fn gait_frames_over<W: physics::World>(gait: &mut Gait, world: &W, rig: &anim::Skeleton, pose: &mut anim::Pose, body: &mut Transform, speed: f32, on_floor: bool, frames: u32) {
+fn gait_frames_over<W: physics::World>(
+    gait: &mut Gait
+    world: &W
+    rig: &anim::Skeleton
+    pose: &mut anim::Pose
+    body: &mut Transform
+    speed: f32
+    on_floor: bool
+    frames: u32
+) {
     for _ in 0..frames {
         *body = Transform::new(body.position + vec3(0.0, 0.0, speed / 60.0), body.rotation)
         gait.place(world, rig, pose, *body, speed, on_floor, 1.0 / 60.0)
@@ -1618,7 +2166,9 @@ fn gait_frames_over<W: physics::World>(gait: &mut Gait, world: &W, rig: &anim::S
 }
 
 /// Where the joint called `name` is in the world, the body being at `body`.
-fn in_world(rig: &anim::Skeleton, pose: &anim::Pose, body: Transform, name: string) -> Vec3 = body.point(at_joint(rig, pose, name));
+fn in_world(rig: &anim::Skeleton, pose: &anim::Pose, body: Transform, name: string) -> Vec3 = body.point(
+    at_joint(rig, pose, name)
+)
 
 @test
 fn a_figure_at_rest_has_its_feet_where_it_was_made_and_its_arms_let_down() {
@@ -1627,14 +2177,21 @@ fn a_figure_at_rest_has_its_feet_where_it_was_made_and_its_arms_let_down() {
     let mut pose = rig.bind_pose()
     let mut body = Transform::identity()
     gait_frames(&mut gait, &rig, &mut pose, &mut body, 0.0, true, 30)
-    assert(close(at_joint(&rig, &pose, string::from("foot.L")).y, 0.1) && close(at_joint(&rig, &pose, string::from("foot.R")).y, 0.1), "feet on the floor")
+    assert(
+        close(at_joint(&rig, &pose, string::from("foot.L")).y, 0.1)
+            && close(at_joint(&rig, &pose, string::from("foot.R")).y, 0.1)
+        "feet on the floor"
+    )
     assert(close(at_joint(&rig, &pose, string::from("hips")).y, 1.0), "the hips where they were")
     // The elbow is below the shoulder now, not out beside it as the model was made.
     let shoulder = at_joint(&rig, &pose, string::from("upper.L"))
     let elbow = at_joint(&rig, &pose, string::from("fore.L"))
     assert(elbow.y < shoulder.y - 0.25, "the arm hangs: {shoulder.y} {elbow.y}")
     assert(gait.taken() == 0, "no step was taken")
-    assert(gait.shift.abs() < 0.001 && gait.tilt.abs() < 0.001 && gait.counter.abs() < 0.001, "and nothing sways: {gait.shift} {gait.tilt} {gait.counter}")
+    assert(
+        gait.shift.abs() < 0.001 && gait.tilt.abs() < 0.001 && gait.counter.abs() < 0.001
+        "and nothing sways: {gait.shift} {gait.tilt} {gait.counter}"
+    )
 }
 
 @test
@@ -1658,7 +2215,10 @@ fn steps_come_by_how_far_the_figure_goes_and_a_slower_walk_takes_fewer_in_the_ti
     gait_frames(&mut slow, &rig, &mut b, &mut at_b, 0.7, true, 60)
     let slow_warm = slow.taken()
     gait_frames(&mut slow, &rig, &mut b, &mut at_b, 0.7, true, 120)
-    assert(slow.taken() - slow_warm <= first, "slower, no more steps in the time: {slow.taken() - slow_warm} against {first}")
+    assert(
+        slow.taken() - slow_warm <= first
+        "slower, no more steps in the time: {slow.taken() - slow_warm} against {first}"
+    )
     // In the air it is not stepping.
     let before = quick.taken()
     gait_frames(&mut quick, &rig, &mut a, &mut at_a, 1.4, false, 30)
@@ -1721,7 +2281,10 @@ fn a_foot_is_lifted_in_its_step_and_the_hips_go_down_as_the_feet_go_apart() {
     assert(lowest > 0.1 - 0.01, "and the stance has it on the floor: {lowest}")
     // Walked with the knees bent, and rising and falling by about `bob` as the feet come together and go apart.
     assert(hips_low < 1.0 - 0.03, "the hips are down: {hips_low}")
-    assert(hips_high - hips_low > gait.bob * 0.5 && hips_high - hips_low < gait.bob * 2.0, "and rise and fall by about {gait.bob}: {hips_low} to {hips_high}")
+    assert(
+        hips_high - hips_low > gait.bob * 0.5 && hips_high - hips_low < gait.bob * 2.0
+        "and rise and fall by about {gait.bob}: {hips_low} to {hips_high}"
+    )
 }
 
 @test
@@ -1755,9 +2318,16 @@ fn the_arms_swing_with_the_opposite_leg_and_the_feet_are_tucked_in_the_air_and_c
 
     // In the air.
     gait_frames(&mut gait, &rig, &mut pose, &mut body, 1.4, false, 90)
-    assert(at_joint(&rig, &pose, string::from("foot.L")).y > 0.1 + gait.tuck * 0.8 && at_joint(&rig, &pose, string::from("foot.R")).y > 0.1 + gait.tuck * 0.8, "tucked")
+    assert(
+        at_joint(&rig, &pose, string::from("foot.L")).y > 0.1 + gait.tuck * 0.8
+            && at_joint(&rig, &pose, string::from("foot.R")).y > 0.1 + gait.tuck * 0.8
+        "tucked"
+    )
     gait_frames(&mut gait, &rig, &mut pose, &mut body, 0.0, true, 120)
-    assert(close(at_joint(&rig, &pose, string::from("foot.L")).y, 0.1), "down and standing again: {at_joint(&rig, &pose, string::from("foot.L")).y}")
+    assert(
+        close(at_joint(&rig, &pose, string::from("foot.L")).y, 0.1)
+        "down and standing again: {at_joint(&rig, &pose, string::from("foot.L")).y}"
+    )
 }
 
 @test
@@ -1794,11 +2364,17 @@ fn a_figure_that_stops_brings_its_feet_under_it_and_one_turned_on_the_spot_steps
     let left = at_joint(&rig, &pose, string::from("foot.L"))
     let right = at_joint(&rig, &pose, string::from("foot.R"))
     assert(!gait.swinging(0) && !gait.swinging(1), "both down")
-    assert((left.z - rest.z).abs() < 0.12 && (right.z - rest.z).abs() < 0.12, "under it, give or take a settle: {left.z} {right.z} from {rest.z}")
+    assert(
+        (left.z - rest.z).abs() < 0.12 && (right.z - rest.z).abs() < 0.12
+        "under it, give or take a settle: {left.z} {right.z} from {rest.z}"
+    )
     // Turned on the spot half way round, a degree and a half a frame: it steps to keep its feet under it.
     let taken = gait.taken()
     for k in 0..120 {
-        body = Transform::new(body.position, Quat::from_axis_angle(vec3(0.0, 1.0, 0.0), 3.1415927 * (k as f32 + 1.0) / 120.0))
+        body = Transform::new(
+            body.position
+            Quat::from_axis_angle(vec3(0.0, 1.0, 0.0), 3.1415927 * (k as f32 + 1.0) / 120.0)
+        )
         gait.place(&physics::FakeWorld::flat(0.0), &rig, &mut pose, body, 0.0, true, 1.0 / 60.0)
     }
     assert(gait.taken() > taken + 1, "it stepped round: {gait.taken()} after {taken}")
@@ -1830,7 +2406,10 @@ fn the_robot_turns_the_short_way_round_to_where_it_goes() {
     assert(near_2cm(turned_towards(0.0, 1.0, 0.5), 0.5), "halfway")
     // From just under a half turn to just over: a little, not nearly the whole way round.
     assert(near_2cm(turned_towards(3.0, -3.0, 1.0), -3.0 + TAU), "across the seam: {turned_towards(3.0, -3.0, 1.0)}")
-    assert(near_2cm(turned_towards(1.0, 2.0, 0.0), 1.0) && near_2cm(turned_towards(1.0, 2.0, 5.0), 2.0), "by is kept between none and all")
+    assert(
+        near_2cm(turned_towards(1.0, 2.0, 0.0), 1.0) && near_2cm(turned_towards(1.0, 2.0, 5.0), 2.0)
+        "by is kept between none and all"
+    )
 }
 
 @test
@@ -1853,14 +2432,14 @@ fn robot_body() -> physics::CharacterDesc {
 
 /// A player on a floor of Jolt's, and what it takes to run its behaviours without a window: the world, the scripts, and a context.
 struct PlayStage {
-    world: ecs::World,
-    scripts: Scripts,
-    cx: Context,
-    player: ecs::Entity,
-    camera: ecs::Entity,
+    world: ecs::World
+    scripts: Scripts
+    cx: Context
+    player: ecs::Entity
+    camera: ecs::Entity
 }
 
-fn play_stage() -> PlayStage = play_stage_with(robot_body(), 0.0);
+fn play_stage() -> PlayStage = play_stage_with(robot_body(), 0.0)
 
 /// The same, with the player made as `desc` has it, and a flight of six steps each `rise` metres higher than the one before and 40 centimetres deep, from x = 3 up to x = 5.4 and a landing beyond it, if `rise` isn't 0.
 fn play_stage_with(desc: physics::CharacterDesc, rise: f32) -> PlayStage {
@@ -1869,11 +2448,17 @@ fn play_stage_with(desc: physics::CharacterDesc, rise: f32) -> PlayStage {
     if rise > 0.0 {
         for i in 0..6 {
             let high = rise * (i + 1) as f32
-            physics.world.add_static(physics::Shape::Cuboid(vec3(0.2, high * 0.5, 5.0)), Transform::at(vec3(3.2 + 0.4 * i as f32, high * 0.5, 0.0)))
+            physics.world.add_static(
+                physics::Shape::Cuboid(vec3(0.2, high * 0.5, 5.0))
+                Transform::at(vec3(3.2 + 0.4 * i as f32, high * 0.5, 0.0))
+            )
         }
         // A landing at the top, long enough to walk about on.
         let top = rise * 6.0
-        physics.world.add_static(physics::Shape::Cuboid(vec3(20.0, top * 0.5, 5.0)), Transform::at(vec3(25.4, top * 0.5, 0.0)))
+        physics.world.add_static(
+            physics::Shape::Cuboid(vec3(20.0, top * 0.5, 5.0))
+            Transform::at(vec3(25.4, top * 0.5, 0.0))
+        )
     }
     let body = character::Character::new(&mut physics.world, &desc, vec3(0.0, 0.0, 0.0))
     let mut world = ecs::World::new()
@@ -1883,7 +2468,12 @@ fn play_stage_with(desc: physics::CharacterDesc, rise: f32) -> PlayStage {
     world.add(player, Transform::at(vec3(0.0, 0.0, 0.0)))
     let mut who = Player::new(body)
     who.walk_speed = 3.2
-    who.clips = Clips { idle: string::from("Idle-cycle"), run: string::from("running_nogun-cycle"), rising: string::from("jump_2_upwards-cycle"), falling: string::from("jump_4_falling-cycle") }
+    who.clips = Clips {
+        idle: string::from("Idle-cycle")
+        run: string::from("running_nogun-cycle")
+        rising: string::from("jump_2_upwards-cycle")
+        falling: string::from("jump_4_falling-cycle")
+    }
     world.add(player, who)
     let camera = world.spawn()
     world.add(camera, Eye { fly: Fly::new(gpu::Camera::looking(vec3(-3.0, 2.0, 0.0), vec3(0.0, 1.0, 0.0)), 1.0) })
@@ -1910,7 +2500,10 @@ fn the_player_stands_on_the_floor_and_the_camera_is_put_behind_it() {
     assert(p.body.on_floor && near_2cm(p.body.position.y, 0.0), "it stands: {p.body.position.y}")
     let cam = s.world.get<Eye>(s.camera) else @fail("no camera")
     // Looking along +x: the camera is behind it, at -x, over its head.
-    assert(cam.fly.camera.eye.x < -2.0 && cam.fly.camera.eye.y > 1.6, "behind and above: {cam.fly.camera.eye.x} {cam.fly.camera.eye.y}")
+    assert(
+        cam.fly.camera.eye.x < -2.0 && cam.fly.camera.eye.y > 1.6
+        "behind and above: {cam.fly.camera.eye.x} {cam.fly.camera.eye.y}"
+    )
     assert(cam.fly.camera.forward.x > 0.5, "looking along +x: {cam.fly.camera.forward.x}")
 }
 
@@ -1943,7 +2536,6 @@ fn space_jumps_once_and_the_player_lands() {
     assert(q.body.on_floor && near_2cm(q.body.position.y, 0.0), "down again: {q.body.position.y}")
 }
 
-
 /// `frames` frames of the player going ahead (W held), after the stage has had time to find its feet.
 fn play_walk_ahead(s: &mut PlayStage, frames: u32) {
     let mut keys = Input::idle()
@@ -1958,7 +2550,10 @@ fn the_round_bottom_of_the_capsule_walks_up_steps_of_15_centimetres_and_down_aga
     play_run(&mut s, Input::idle(), 30)
     play_walk_ahead(&mut s, 240)
     let up = s.world.get<Player>(s.player) else @fail("no player")
-    assert(up.body.position.x > 5.6 && near_2cm(up.body.position.y, 0.9), "on top of the flight: {up.body.position.x} {up.body.position.y}")
+    assert(
+        up.body.position.x > 5.6 && near_2cm(up.body.position.y, 0.9)
+        "on top of the flight: {up.body.position.x} {up.body.position.y}"
+    )
     assert(up.body.on_floor, "standing on it")
 
     // Turned round, it goes down the six steps without leaving the ground for more than a few frames in all.
@@ -1977,7 +2572,10 @@ fn the_round_bottom_of_the_capsule_walks_up_steps_of_15_centimetres_and_down_aga
         if !c.body.on_floor { airborne += 1 }
     }
     let down = s.world.get<Player>(s.player) else @fail("no player")
-    assert(down.body.position.x < 2.6 && near_2cm(down.body.position.y, 0.0), "down on the floor: {down.body.position.x} {down.body.position.y}")
+    assert(
+        down.body.position.x < 2.6 && near_2cm(down.body.position.y, 0.0)
+        "down on the floor: {down.body.position.x} {down.body.position.y}"
+    )
     assert(airborne < 12, "stuck to the steps going down: {airborne} frames in the air")
 }
 
@@ -1988,7 +2586,10 @@ fn steps_of_25_centimetres_stop_the_player_unless_it_has_a_step_height() {
     play_walk_ahead(&mut blocked, 240)
     let p = blocked.world.get<Player>(blocked.player) else @fail("no player")
     // The first riser is at x = 3 and the capsule half a metre across: it stops about 2.5.
-    assert(p.body.position.x < 2.7 && near_2cm(p.body.position.y, 0.0), "stopped at the first riser: {p.body.position.x} {p.body.position.y}")
+    assert(
+        p.body.position.x < 2.7 && near_2cm(p.body.position.y, 0.0)
+        "stopped at the first riser: {p.body.position.x} {p.body.position.y}"
+    )
 
     let mut desc = robot_body()
     desc.step_height = 0.3
@@ -1996,7 +2597,10 @@ fn steps_of_25_centimetres_stop_the_player_unless_it_has_a_step_height() {
     play_run(&mut climbing, Input::idle(), 30)
     play_walk_ahead(&mut climbing, 240)
     let q = climbing.world.get<Player>(climbing.player) else @fail("no player")
-    assert(q.body.position.x > 5.6 && near_2cm(q.body.position.y, 1.5), "on top of it: {q.body.position.x} {q.body.position.y}")
+    assert(
+        q.body.position.x > 5.6 && near_2cm(q.body.position.y, 1.5)
+        "on top of it: {q.body.position.x} {q.body.position.y}"
+    )
 }
 
 /// Where `bone` of the first ragdoll of `sim` is in the world.
@@ -2019,7 +2623,14 @@ fn floating_figure() -> (Simulation, ecs::Entity, usize)? {
     let mut sim = Simulation::new()
     sim.gravity = false
     let who = ecs::Entity { index: 0, generation: 0 }
-    if !sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 2.0, 0.0)), &figure_points(), &human::Build::man(40.0), &human::Joints::figure()) { return none }
+    if !sim.add_doll(
+        who
+        &skeleton
+        Transform::at(vec3(0.0, 2.0, 0.0))
+        &figure_points()
+        &human::Build::man(40.0)
+        &human::Joints::figure()
+    ) { return none }
     let reachable = sim.end_effectors(who)
     let head = reachable.get(0) else return none
     (sim, who, *head)
@@ -2097,7 +2708,10 @@ fn a_figure_drawn_over_its_ragdoll_keeps_the_roots_place_of_the_base_and_turns_e
     let shown = blended(&anim::Pose { locals: base }, &anim::Pose { locals: ragdoll }, 0.5)
     let root = shown.locals.get(0) else @fail("no root")
     let joint = shown.locals.get(1) else @fail("no joint")
-    assert((root.position - vec3(1.0, 2.0, 3.0)).length < 0.0001, "the root stays where the base has it: {root.position.x} {root.position.y} {root.position.z}")
+    assert(
+        (root.position - vec3(1.0, 2.0, 3.0)).length < 0.0001
+        "the root stays where the base has it: {root.position.x} {root.position.y} {root.position.z}"
+    )
     assert((joint.position - vec3(0.0, 1.0, 0.0)).length < 0.0001, "and so does a joint's place: it is the base's")
     let half = Quat::identity().slerp(Quat::from_axis_angle(vec3(0.0, 0.0, 1.0), 1.0), 0.5)
     assert(joint.rotation.dot(half).abs() > 0.9999, "half of the way to the ragdoll's turn")
@@ -2110,11 +2724,16 @@ fn the_feet_go_on_a_narrower_base_than_standing_and_keep_clear_of_each_other_as_
     let mut pose = rig.bind_pose()
     let mut body = Transform::identity()
     gait_frames(&mut gait, &rig, &mut pose, &mut body, 1.4, true, 90)
-    let rest = (at_joint(&rig, &gait.base, string::from("foot.L")).x - at_joint(&rig, &gait.base, string::from("foot.R")).x).abs()
+    let rest = (
+        at_joint(&rig, &gait.base, string::from("foot.L")).x - at_joint(&rig, &gait.base, string::from("foot.R")).x
+    ).abs()
     let mut closest: f32 = 9.0
     for _ in 0..240 {
         gait_frames(&mut gait, &rig, &mut pose, &mut body, 1.4, true, 1)
-        let apart = (in_world(&rig, &pose, body, string::from("foot.L")).x - in_world(&rig, &pose, body, string::from("foot.R")).x).abs()
+        let apart = (
+            in_world(&rig, &pose, body, string::from("foot.L")).x
+                - in_world(&rig, &pose, body, string::from("foot.R")).x
+        ).abs()
         closest = closest.min(apart)
     }
     // A walk puts one foot nearly in front of the other, a person's step width (7 to 13 centimetres between the feet) and not the hips' width, but they never cross or touch.
@@ -2225,7 +2844,10 @@ fn the_arms_swing_further_the_faster_the_figure_goes() {
 fn an_arm_that_carries_a_weight_swings_less_and_the_pelvis_goes_to_the_other_side_of_it() {
     let empty = walk_swing(1.4, 0.0)
     let loaded = walk_swing(1.4, 10.0)
-    assert(loaded[0] < empty[0] * 0.7, "the right arm swings less with 10 kilograms in it: {loaded[0]} against {empty[0]}")
+    assert(
+        loaded[0] < empty[0] * 0.7
+        "the right arm swings less with 10 kilograms in it: {loaded[0]} against {empty[0]}"
+    )
     assert(loaded[1] > empty[1] * 0.85, "and the other arm swings as it did: {loaded[1]} against {empty[1]}")
     // The right is -x in this rig, so the pelvis goes to +x: the left, away from what pulls the weight to the right.
     assert(loaded[2] - empty[2] > 0.004, "the pelvis goes the other way: {loaded[2]} against {empty[2]}")
@@ -2260,7 +2882,9 @@ fn the_pelvis_turns_with_the_steps_the_chest_turns_back_and_the_pelvis_goes_over
         // On one foot: the pelvis is over toward that foot, from the middle of the hips.
         if gait.swinging(0) != gait.swinging(1) {
             single += 1
-            let stance = if gait.swinging(0) { at_joint(&rig, &pose, string::from("foot.R")).x } else { at_joint(&rig, &pose, string::from("foot.L")).x }
+            let stance = if gait.swinging(0) { at_joint(&rig, &pose, string::from("foot.R")).x } else {
+                at_joint(&rig, &pose, string::from("foot.L")).x
+            }
             if (at_joint(&rig, &pose, string::from("hips")).x > 0.0) == (stance > 0.0) { over += 1 }
         }
     }
@@ -2298,7 +2922,10 @@ fn four_stairs() -> jolt::World {
     world.add_static(physics::Shape::Cuboid(vec3(50.0, 0.5, 50.0)), Transform::at(vec3(0.0, -0.5, 0.0)))
     for i in 0..4 {
         let high = 0.15 * (i + 1) as f32
-        world.add_static(physics::Shape::Cuboid(vec3(2.5, high * 0.5, 0.15)), Transform::at(vec3(0.0, high * 0.5, 1.15 + 0.3 * i as f32)))
+        world.add_static(
+            physics::Shape::Cuboid(vec3(2.5, high * 0.5, 0.15))
+            Transform::at(vec3(0.0, high * 0.5, 1.15 + 0.3 * i as f32))
+        )
     }
     world.add_static(physics::Shape::Cuboid(vec3(2.5, 0.3, 5.0)), Transform::at(vec3(0.0, 0.3, 7.2)))
     world
@@ -2350,7 +2977,9 @@ fn a_gait_over_stairs_lands_each_foot_in_the_middle_of_a_tread_with_a_step_the_l
                     quickest = quickest.min(frame - last_landing)
                     let along = (z - 1.0) / 0.3
                     let across = along - (along as i32) as f32
-                    if across > 0.15 && across < 0.85 && (foot.previous.y - stair_height(z)).abs() < 0.02 { on_treads += 1 }
+                    if across > 0.15 && across < 0.85 && (foot.previous.y - stair_height(z)).abs() < 0.02 {
+                        on_treads += 1
+                    }
                 }
             }
             if was[i] && !swinging { last_landing = frame }
@@ -2364,14 +2993,16 @@ fn a_gait_over_stairs_lands_each_foot_in_the_middle_of_a_tread_with_a_step_the_l
     assert(quickest > 15, "with a step on each tread no quicker than a quarter of a second: {quickest} frames")
 }
 
-
 /// A world of the floor, ten stairs 17 cm up and 30 cm deep from z = 1, and a landing after them.
 fn ten_stairs() -> jolt::World {
     let mut world = jolt::World::with_threads(0)
     world.add_static(physics::Shape::Cuboid(vec3(50.0, 0.5, 50.0)), Transform::at(vec3(0.0, -0.5, 0.0)))
     for i in 0..10 {
         let high = 0.17 * (i + 1) as f32
-        world.add_static(physics::Shape::Cuboid(vec3(2.5, high * 0.5, 0.15)), Transform::at(vec3(0.0, high * 0.5, 1.15 + 0.3 * i as f32)))
+        world.add_static(
+            physics::Shape::Cuboid(vec3(2.5, high * 0.5, 0.15))
+            Transform::at(vec3(0.0, high * 0.5, 1.15 + 0.3 * i as f32))
+        )
     }
     world.add_static(physics::Shape::Cuboid(vec3(2.5, 0.85, 5.0)), Transform::at(vec3(0.0, 0.85, 9.2)))
     world
@@ -2409,7 +3040,10 @@ fn treads_climbed(hurry: f32) -> (List<i32>, f32) {
                 if z > 1.05 && z < 3.85 {
                     let along = (z - 1.0) / 0.3
                     let across = along - (along as i32) as f32
-                    assert(across > 0.15 && across < 0.85 && (foot.previous.y - tall_stair_height(z)).abs() < 0.02, "in the middle of a tread, at its height: {z}")
+                    assert(
+                        across > 0.15 && across < 0.85 && (foot.previous.y - tall_stair_height(z)).abs() < 0.02
+                        "in the middle of a tread, at its height: {z}"
+                    )
                     treads.push(along as i32)
                 }
             }
@@ -2437,7 +3071,10 @@ fn a_figure_in_a_hurry_takes_two_stairs_at_a_step_and_one_that_is_not_takes_each
 @test
 fn a_step_up_clears_the_edge_by_rising_early_and_one_down_goes_down_late() {
     assert(height_progress(0.0, true) == 0.0 && height_progress(1.0, true) == 1.0, "the ends")
-    assert(height_progress(0.5, true) > 0.8, "up: most of the way by the middle of the step: {height_progress(0.5, true)}")
+    assert(
+        height_progress(0.5, true) > 0.8
+        "up: most of the way by the middle of the step: {height_progress(0.5, true)}"
+    )
     assert(height_progress(0.5, false) < 0.4, "down: not far by the middle: {height_progress(0.5, false)}")
     assert(height_progress(1.0, false) == 1.0, "and all of it by the end")
 }
@@ -2458,10 +3095,16 @@ fn hips_held_by_a_soft_spring_go_where_they_are_held_and_can_be_turned_there_but
         soft.step(1.0 / 60.0)
         pinned.step(1.0 / 60.0)
     }
-    assert((bone_at(&soft, hips) - goal.position).length < 0.06, "soft: it got there: {(bone_at(&soft, hips) - goal.position).length} off")
+    assert(
+        (bone_at(&soft, hips) - goal.position).length < 0.06
+        "soft: it got there: {(bone_at(&soft, hips) - goal.position).length} off"
+    )
     let (off, turn) = soft.hips_deviation(who)
     assert(off.length < 0.06, "and says how far it is from it: {off.length}")
-    assert(2.0 * turn.w.abs().min(1.0).acos() < 0.25, "not turned far from it, pulled along by the body as it goes: {turn.w}")
+    assert(
+        2.0 * turn.w.abs().min(1.0).acos() < 0.25
+        "not turned far from it, pulled along by the body as it goes: {turn.w}"
+    )
     assert((bone_at(&pinned, hips) - goal.position).length < 0.01, "pinned: exactly there")
     let (none_off, none_turn) = pinned.hips_deviation(who)
     assert(none_off.length == 0.0 && none_turn.w > 0.9999, "and with no deviation")
@@ -2510,7 +3153,10 @@ fn hips_held_by_a_soft_spring_are_turned_back_to_where_they_are_held_turned() {
         soft.step(1.0 / 60.0)
     }
     let (off, turn) = soft.hips_deviation(who)
-    assert(2.0 * turn.w.abs().min(1.0).acos() < 0.1, "turned to it, give or take: {2.0 * turn.w.abs().min(1.0).acos()} rad off")
+    assert(
+        2.0 * turn.w.abs().min(1.0).acos() < 0.1
+        "turned to it, give or take: {2.0 * turn.w.abs().min(1.0).acos()} rad off"
+    )
     assert(off.length < 0.03, "and where it was: {off.length}")
 }
 
@@ -2571,7 +3217,10 @@ fn a_weight_in_a_hand_moves_the_centre_of_mass_toward_it_by_what_it_weighs() {
     // It moves by the weight over the weight of all, of the way from the centre to the hand.
     let expected = (hand - without) * (10.0 / (body + 10.0))
     // (the weight is put at the middle of the hand's body and the hand is measured at its joint, so give or take a fifth)
-    assert(((with - without) - expected).length < expected.length * 0.25, "toward the hand by its share: {(with - without).length} against {expected.length}")
+    assert(
+        ((with - without) - expected).length < expected.length * 0.25
+        "toward the hand by its share: {(with - without).length} against {expected.length}"
+    )
     assert((with - without).normalized.dot(expected.normalized) > 0.95, "and the way of it")
     // And taking it off puts the centre back.
     sim.set_load(who, right, 0.0)
@@ -2621,7 +3270,17 @@ fn a_frame_between_two_steps_draws_the_ragdoll_between_where_it_was_and_where_it
     let skeleton = rigged_figure() else return
     let mut sim = Simulation::new()
     let who = ecs::Entity { index: 0, generation: 0 }
-    assert(sim.add_doll(who, &skeleton, Transform::at(vec3(0.0, 6.0, 0.0)), &figure_points(), &human::Build::man(40.0), &human::Joints::figure()), "a ragdoll")
+    assert(
+        sim.add_doll(
+            who
+            &skeleton
+            Transform::at(vec3(0.0, 6.0, 0.0))
+            &figure_points()
+            &human::Build::man(40.0)
+            &human::Joints::figure()
+        )
+        "a ragdoll"
+    )
     // It falls. A whole step and a half of time: one step is taken, and the clock is half way into the next.
     for _ in 0..30 { sim.advance(1.0 / 60.0) }
     let before = sim.poses()
@@ -2632,6 +3291,9 @@ fn a_frame_between_two_steps_draws_the_ragdoll_between_where_it_was_and_where_it
     let e = exact.get(0) else @fail("no pose")
     let d = drawn.get(0) else @fail("no pose")
     // Drawn, it is between where it was before the frame (one step back from now) and where it is now, and not where it is now.
-    assert(d.centre.y > e.centre.y && d.centre.y < a.centre.y + 0.001, "drawn between: before {a.centre.y}, drawn {d.centre.y}, now {e.centre.y}")
+    assert(
+        d.centre.y > e.centre.y && d.centre.y < a.centre.y + 0.001
+        "drawn between: before {a.centre.y}, drawn {d.centre.y}, now {e.centre.y}"
+    )
     assert(a.centre.y - e.centre.y > 0.0, "and it has fallen: {a.centre.y} {e.centre.y}")
 }

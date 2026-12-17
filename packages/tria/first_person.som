@@ -19,17 +19,17 @@
 /// faster), from where the eyes were, and the figure stands where it is, the keys not its own.
 /// A script after `Physical`, so that the head is where it is drawn.
 pub struct FirstPerson {
-    pub on: bool,
+    pub on: bool
     /// Whether off is the free camera, and not the third person.
-    pub free: bool,
+    pub free: bool
     /// Where the eyes are from the figure's place, eased (`EYES_SETTLE`); none until the first frame.
-    eyes: Vec3?,
+    eyes: Vec3?
     /// The size the head had, while it is drawn shrunk.
-    head_size: f32?,
+    head_size: f32?
 }
 
 impl FirstPerson {
-    pub fn new(on: bool) -> FirstPerson = FirstPerson { on, free: false, eyes: none, head_size: none };
+    pub fn new(on: bool) -> FirstPerson = FirstPerson { on, free: false, eyes: none, head_size: none }
 }
 
 impl ecs::Inspect for FirstPerson {

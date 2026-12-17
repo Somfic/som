@@ -3,25 +3,25 @@
 /// Something solid that isn't swept: the ground it stands on (a polygon), how high it is, and how high it starts (0 for from the ground, or higher for what is carried, a turret on a corner).
 /// For `Scene::occupied`: stairs, a block, a bartizan.
 pub struct Solid {
-    pub footprint: List<Vec2>,
-    pub top: f32,
-    pub bottom: f32 = 0.0,
+    pub footprint: List<Vec2>
+    pub top: f32
+    pub bottom: f32 = 0.0
 }
 
 /// A profile swept round a closed outline (its line), going the positive way round (`positive`, `Structure::new`). Where `open` of a side is above 0 the structure is open up to that
 /// height along it, from the ground, a gate's way through, or from its `sill`, a door at the height of a walk.
 pub struct Structure {
-    pub name: string,
-    pub outline: List<Vec2>,
-    pub open: List<f32>,
+    pub name: string
+    pub outline: List<Vec2>
+    pub open: List<f32>
     /// How high the way through each side is open from (0 for from the ground), for each side as `open` is.
-    pub sill: List<f32>,
+    pub sill: List<f32>
     /// How far the arch of each way through rises over the straight of its sides (0 for a flat top), for each side as `open` is.
-    pub rise: List<f32>,
-    pub profile: Profile,
+    pub rise: List<f32>
+    pub profile: Profile
     /// How far a roof over its top rises to a peak over the middle of it, if the profile ends off the ground with the stone inside (a tower's): 0 for none, a flat top. What is
     /// under the roof is the program's; the crest of its top says it is there (`Crest::peak`).
-    pub peak: f32 = 0.0,
+    pub peak: f32 = 0.0
 }
 
 impl Structure {
@@ -56,87 +56,87 @@ impl Structure {
 
 /// One flat vertical face of a structure that a `Detail` can be made on: one side of its outline, and a run of its profile that goes straight up (or down) and is of one tag.
 pub struct Facet {
-    pub tag: string,
+    pub tag: string
     /// Which structure of the scene it is of, and which side of its outline.
-    pub structure: usize,
-    pub side: usize,
+    pub structure: usize
+    pub side: usize
     /// The side's first point, which way it goes, and the way out of the outline from it; and the way out of the stone from the face: the same, or the other way (`sign`: 1 or -1,
     /// by which way the profile goes up it).
-    pub start: Vec2,
-    pub dir: Vec2,
-    pub outward: Vec2,
-    pub out: Vec2,
-    pub sign: f32,
+    pub start: Vec2
+    pub dir: Vec2
+    pub outward: Vec2
+    pub out: Vec2
+    pub sign: f32
     /// How far along the side (from `start`) the face goes, from and to, how far across from the line it is, and between what heights.
-    pub from: f32,
-    pub to: f32,
-    pub x: f32,
-    pub y0: f32,
-    pub y1: f32,
+    pub from: f32
+    pub to: f32
+    pub x: f32
+    pub y0: f32
+    pub y1: f32
     /// The run of sides it is part of (see `RUN_TURN`): the first side of the run, how far along the run (the faces of its sides one after the other, each from where its neighbour ends) this
     /// face starts, and how long the run is. A face that is not part of a longer one is a run of its own: `before` 0 and `total` its length.
-    pub run: usize,
-    pub before: f32,
-    pub total: f32,
+    pub run: usize
+    pub before: f32
+    pub total: f32
     /// How far into the stone it is to air again: the distance to the face on the other side (a wall's thickness), or a very great one if there is none (a tower's).
-    pub behind: f32,
+    pub behind: f32
 }
 
 impl Facet {
     /// How far along it the face goes.
-    pub prop length: f32 = self.to - self.from;
+    pub prop length: f32 = self.to - self.from
 
     /// The place on the ground `s` along the side from its start, in the plane of the face.
-    pub fn line_at(&self, s: f32) -> Vec2 = self.start + self.dir * s + self.outward * self.x;
+    pub fn line_at(&self, s: f32) -> Vec2 = self.start + self.dir * s + self.outward * self.x
 
     /// The place `s` along the side from its start, `y` up, in the plane of the face (`across` from the line: `self.x` for the face itself).
-    pub fn at(&self, s: f32, y: f32, across: f32) -> Vec3 = lift(self.start + self.dir * s + self.outward * across, y);
+    pub fn at(&self, s: f32, y: f32, across: f32) -> Vec3 = lift(self.start + self.dir * s + self.outward * across, y)
 }
 
 /// A corner of a structure that a `Detail` can be made on: where two flat faces of it meet, of one tag and one plane across from the line, the faces of two sides of its outline that
 /// meet at a vertex of it, and the heights they share.
 pub struct Corner {
-    pub tag: string,
+    pub tag: string
     /// The tag of the other face: the same, for a corner of one structure's own; and whether it is where the faces of two structures meet (a wall and a tower it runs into), the one
     /// that comes to it being the other's.
-    pub other: string,
-    pub joins: bool,
-    pub structure: usize,
+    pub other: string
+    pub joins: bool
+    pub structure: usize
     /// Which vertex of the outline it is at, and where the corner of the faces is: on the plane `x` across from the line (the vertices of the outline moved out or in by `x`).
-    pub index: usize,
-    pub at: Vec2,
-    pub x: f32,
+    pub index: usize
+    pub at: Vec2
+    pub x: f32
     /// The directions (of length 1) of the side that comes to it and the side that leaves it, and the ways out of the stone of their faces.
-    pub coming: Vec2,
-    pub leaving: Vec2,
-    pub out_coming: Vec2,
-    pub out_leaving: Vec2,
+    pub coming: Vec2
+    pub leaving: Vec2
+    pub out_coming: Vec2
+    pub out_leaving: Vec2
     /// The heights between which the faces both are.
-    pub y0: f32,
-    pub y1: f32,
+    pub y0: f32
+    pub y1: f32
     /// How far the faces turn here, from the one to the other, in radians: 0 for faces in a line, a quarter turn (1.5708) for a square corner. And whether it is a corner of the
     /// stone (the faces' outsides make less than a half turn: a tower's corner) and not one into it (a courtyard's).
-    pub angle: f32,
-    pub convex: bool,
+    pub angle: f32
+    pub convex: bool
     /// How far into the stone it is to air again (a very great distance if it is not: a tower's), and whether nothing of the scene is solid a little way out of the corner.
-    pub behind: f32,
-    pub free: bool,
+    pub behind: f32
+    pub free: bool
     /// Whether the place a little way out of the corner is outside every structure's outline (`Scene::enclosed`): the corner looks out of the whole of what is built.
-    pub exposed: bool,
+    pub exposed: bool
     /// How damaged the corner is half way up it (`Scene::damage`).
-    pub damage: f32,
+    pub damage: f32
 }
 
 /// A hole made in the flat face of a structure: a rectangle in the plane `x` across from the side's line, its middle `s` along the side from its start and `y` up, `half` as wide
 /// and as high.
 @Copy
 pub struct Cut {
-    pub structure: usize,
-    pub side: usize,
-    pub x: f32,
-    pub s: f32,
-    pub y: f32,
-    pub half: Vec2,
+    pub structure: usize
+    pub side: usize
+    pub x: f32
+    pub s: f32
+    pub y: f32
+    pub half: Vec2
 }
 
 /// What a weathering's function is told of a place: where it is, which way it looks, how high, and what is round it: how far below the nearest hole above it (within a hole's width and a
@@ -146,68 +146,90 @@ pub struct Cut {
 /// `model::Mesh::contexts`, which the faces of a scene are swept with).
 @Copy
 pub struct Shade {
-    pub at: Vec3,
-    pub normal: Vec3,
-    pub height: f32,
-    pub drip: f32,
-    pub across: f32,
-    pub below_top: f32,
-    pub from_middle: f32,
+    pub at: Vec3
+    pub normal: Vec3
+    pub height: f32
+    pub drip: f32
+    pub across: f32
+    pub below_top: f32
+    pub from_middle: f32
 }
 
 /// What a `Shade` is told of what is not so (no hole above, no top): as far as a corner's context goes.
-pub @const FAR: f32 = 127.0;
+pub @const FAR: f32 = 127.0
 
 impl Shade {
     /// What a corner is told of where it is when nothing is round it: no hole above it, no top over it, not on a top.
-    pub fn nothing() -> Vec4 = vec4(FAR, FAR, FAR, FAR);
+    pub fn nothing() -> Vec4 = vec4(FAR, FAR, FAR, FAR)
 
     /// What a place `at`, looking along `normal`, is told by what its corners told of it (`context`): how far below a hole and across from it, below the top of its face, and from the
     /// middle of a top.
-    pub fn told(at: Vec3, normal: Vec3, context: Vec4) -> Shade = Shade { at, normal, height: at.y, drip: context.x, across: context.y, below_top: context.z, from_middle: context.w };
+    pub fn told(at: Vec3, normal: Vec3, context: Vec4) -> Shade = Shade {
+        at,
+        normal
+        height: at.y
+        drip: context.x
+        across: context.y
+        below_top: context.z
+        from_middle: context.w
+    }
 
     /// What a corner tells of it, for a look to be told (`told`): each kept to `FAR`.
-    pub fn context(&self) -> Vec4 = vec4(self.drip.min(FAR), self.across.clamp(-FAR, FAR), self.below_top.min(FAR), self.from_middle.clamp(-FAR, FAR));
+    pub fn context(&self) -> Vec4 = vec4(
+        self.drip.min(FAR)
+        self.across.clamp(-FAR, FAR)
+        self.below_top.min(FAR)
+        self.from_middle.clamp(-FAR, FAR)
+    )
 }
 
 /// A face to be painted: the side of a structure, the plane across from its line, the heights it goes between, and how it is shaded: in cells `resolution` wide and high, each corner
 /// of which is the colour `shade` says (a colour that is multiplied by the material's).
 pub struct Paint {
-    pub structure: usize,
-    pub side: usize,
-    pub x: f32,
-    pub y0: f32,
-    pub y1: f32,
-    pub resolution: f32,
-    pub shade: fn(&Shade) -> Vec4,
+    pub structure: usize
+    pub side: usize
+    pub x: f32
+    pub y0: f32
+    pub y1: f32
+    pub resolution: f32
+    pub shade: fn(&Shade) -> Vec4
 }
 
 /// What is built: the structures, what is made of them, and the holes cut in them.
 pub struct Scene {
-    pub built: Built,
-    pub structures: List<Structure>,
-    pub solids: List<Solid>,
-    pub cuts: List<Cut>,
+    pub built: Built
+    pub structures: List<Structure>
+    pub solids: List<Solid>
+    pub cuts: List<Cut>
     /// The faces to be painted (`Weathering`), shaded as they are swept.
-    pub paints: List<Paint>,
+    pub paints: List<Paint>
     /// Marks on faces that the weathering is told run down from as from a hole (`Shade::drip`), with no hole cut: under a chute, a spout.
-    pub drips: List<Cut>,
+    pub drips: List<Cut>
     /// Each structure's rings (once built): its outline moved out or in by each point of its profile, at that point's height.
-    pub rings: List<List<List<Vec2>>>,
+    pub rings: List<List<List<Vec2>>>
     /// How damaged each place is, from 0, as it was built, to 1, ruined: told to every site's predicate (`Spot::damage`, `Corner::damage`, `Gap::damage`) and acted on by details
     /// (`Merlons`, broken or gone; `Rubble`, fallen at a face's foot). `intact` for none.
-    pub damage: fn(Vec3) -> f32,
+    pub damage: fn(Vec3) -> f32
     /// Each structure's box on the ground, as far out of its outline as its profile goes (its least x and y, then its most), and how high it goes (`box_of`): what is looked at
     /// before the structure itself, which most places and most other structures are far from. Worked out as it is built.
-    pub boxes: List<Vec4> = default(),
-    pub tops: List<f32> = default(),
+    pub boxes: List<Vec4> = default()
+    pub tops: List<f32> = default()
 }
 
 /// Nothing damaged anywhere: what a scene's damage is (`Scene::damage`) until the program says otherwise.
-pub fn intact(p: Vec3) -> f32 = 0.0;
+pub fn intact(p: Vec3) -> f32 = 0.0
 
 impl Scene {
-    pub fn new(palette: Palette) -> Scene = Scene { built: Built::new(palette), structures: List::empty(), solids: List::empty(), cuts: List::empty(), paints: List::empty(), drips: List::empty(), rings: List::empty(), damage: intact };
+    pub fn new(palette: Palette) -> Scene = Scene {
+        built: Built::new(palette)
+        structures: List::empty()
+        solids: List::empty()
+        cuts: List::empty()
+        paints: List::empty()
+        drips: List::empty()
+        rings: List::empty()
+        damage: intact
+    }
 
     /// Whether `p` (on the ground) is inside the outline of any structure: a ward's courtyard, a tower. A place in front of a face that is not looks out of the whole of what is built.
     pub fn enclosed(&self, p: Vec2) -> bool {
@@ -371,7 +393,27 @@ mod fn facets_of(scene: &Scene, k: usize) -> List<Facet> {
                 if d > 0.0001 && d < behind { behind = d }
             }
             let (from, to) = scene.span(k, e, p.x)
-            out.push(Facet { tag, structure: k, side: e, start: path[e], dir, outward, out: outward * sign, sign, from, to, x: p.x, y0: p.y.min(end.y), y1: p.y.max(end.y), run: e, before: 0.0, total: to - from, behind })
+            out.push(
+                Facet {
+                    tag,
+                    structure: k
+                    side: e
+                    start: path[e]
+                    dir
+                    outward
+                    out: outward * sign
+                    sign
+                    from
+                    to
+                    x: p.x
+                    y0: p.y.min(end.y)
+                    y1: p.y.max(end.y)
+                    run: e
+                    before: 0.0
+                    total: to - from
+                    behind
+                }
+            )
             m = last
         }
     }
@@ -381,7 +423,7 @@ mod fn facets_of(scene: &Scene, k: usize) -> List<Facet> {
 
 /// How far the outline turns at a corner for the faces of the two sides not to be a run: sides that turn less than this from one to the next (0.2 radians, 11 degrees) are one run,
 /// which is how a curve is made, of sides that are each a little way along it (`arc`). A tower of twenty sides is not one: it turns 0.31 at each.
-pub @const RUN_TURN: f32 = 0.2;
+pub @const RUN_TURN: f32 = 0.2
 
 /// Whether the face `b` carries on from the face `a`: it is of the next side, of the same stretch of the profile (tag, plane, heights, way), and the outline turns less than `RUN_TURN` from one to the
 /// other. `n` is how many sides the outline has.
@@ -416,8 +458,8 @@ fn link_runs(facets: &mut List<Facet>, n: usize) {
             }
         }
     }
-    let side_of = (list: &List<Facet>, i: usize) => { let f = list.get(i) else return 0; f.side };
-    let length_of = (list: &List<Facet>, i: usize) => { let f = list.get(i) else return 0.0; f.length };
+    let side_of = (list: &List<Facet>, i: usize) => { let f = list.get(i) else return 0; f.side }
+    let length_of = (list: &List<Facet>, i: usize) => { let f = list.get(i) else return 0.0; f.length }
     // A run that goes all the way round has no start: it is cut at its lowest side.
     for i in 0..count {
         // Going back from it comes round to it again, if it is in one.
@@ -475,7 +517,9 @@ mod fn corners_of(scene: &Scene, k: usize, facets: &List<Facet>) -> List<Corner>
     for leaving in facets {
         let coming_side = (leaving.side + n - 1) % n
         for coming in facets {
-            if coming.side != coming_side || coming.tag != leaving.tag || (coming.x - leaving.x).abs() > 0.0001 { continue }
+            if coming.side != coming_side || coming.tag != leaving.tag || (coming.x - leaving.x).abs() > 0.0001 {
+                continue
+            }
             let (y0, y1) = (leaving.y0.max(coming.y0), leaving.y1.min(coming.y1))
             if y1 - y0 < 0.1 { continue }
             let at = nth(&offset(&s.outline, leaving.x), leaving.side, vec2(0.0, 0.0))
@@ -486,7 +530,29 @@ mod fn corners_of(scene: &Scene, k: usize, facets: &List<Facet>) -> List<Corner>
             let convex = (cross > 0.0) == (leaving.sign > 0.0)
             let middle = (y0 + y1) * 0.5
             let free = !scene.occupied(at + (leaving.out + coming.out).normalized * CLEAR, middle)
-            out.push(Corner { tag: Share::share(&leaving.tag), other: Share::share(&coming.tag), joins: false, structure: k, index: leaving.side, at, x: leaving.x, coming: coming.dir, leaving: leaving.dir, out_coming: coming.out, out_leaving: leaving.out, y0, y1, angle, convex, behind: leaving.behind.min(coming.behind), free, exposed: !scene.enclosed(at + (leaving.out + coming.out).normalized * CLEAR), damage: (scene.damage)(lift(at, middle)) })
+            out.push(
+                Corner {
+                    tag: Share::share(&leaving.tag)
+                    other: Share::share(&coming.tag)
+                    joins: false
+                    structure: k
+                    index: leaving.side
+                    at
+                    x: leaving.x
+                    coming: coming.dir
+                    leaving: leaving.dir
+                    out_coming: coming.out
+                    out_leaving: leaving.out
+                    y0
+                    y1
+                    angle
+                    convex
+                    behind: leaving.behind.min(coming.behind)
+                    free
+                    exposed: !scene.enclosed(at + (leaving.out + coming.out).normalized * CLEAR)
+                    damage: (scene.damage)(lift(at, middle))
+                }
+            )
         }
     }
     out
@@ -507,7 +573,11 @@ mod fn junctions_of(scene: &Scene, all: &List<List<Facet>>) -> List<Corner> {
                     // Where two sides of one structure meet the other's face at a vertex of it, once.
                     let mut seen = false
                     for c in &out {
-                        if c.structure == found.structure && c.joins && (c.at - found.at).length < 0.15 && (c.y0 - found.y0).abs() < 0.01 && (c.y1 - found.y1).abs() < 0.01 { seen = true }
+                        if c.structure == found.structure
+                            && c.joins
+                            && (c.at - found.at).length < 0.15
+                            && (c.y0 - found.y0).abs() < 0.01
+                            && (c.y1 - found.y1).abs() < 0.01 { seen = true }
                     }
                     if !seen { out.push(found) }
                 }
@@ -527,18 +597,43 @@ mod fn junction(scene: &Scene, a: &Facet, b: &Facet) -> Corner? {
     let sa = (diff.x * b.dir.y - diff.y * b.dir.x) / denom
     let sb = (diff.x * a.dir.y - diff.y * a.dir.x) / denom
     let tolerance = 0.05
-    if sa < a.from - tolerance || sa > a.to + tolerance || sb < b.from - tolerance || sb > b.to + tolerance { return none }
+    if sa < a.from - tolerance || sa > a.to + tolerance || sb < b.from - tolerance || sb > b.to + tolerance {
+        return none
+    }
     let (y0, y1) = (a.y0.max(b.y0), a.y1.min(b.y1))
     if y1 - y0 < 0.1 { return none }
     let at = pa + a.dir * sa
     let middle = (y0 + y1) * 0.5
-    let (other_a, other_b) = (scene.structures.get(b.structure) else return none, scene.structures.get(a.structure) else return none)
+    let (other_a, other_b) = (
+        scene.structures.get(b.structure) else return none
+        scene.structures.get(a.structure) else return none
+    )
     // Each face goes on from the place the way the other structure doesn't cover it: it is stone there, if it is.
     let toward_a = if other_a.occupies(at + a.dir * 0.6 + a.out * 0.1, middle) { -a.dir } else { a.dir }
     let toward_b = if other_b.occupies(at + b.dir * 0.6 + b.out * 0.1, middle) { -b.dir } else { b.dir }
     let angle = (toward_a.x * toward_b.y - toward_a.y * toward_b.x).abs().atan2(toward_a.dot(toward_b))
     let free = !scene.occupied(at + (a.out + b.out).normalized * CLEAR, middle)
-    Corner { tag: Share::share(&a.tag), other: Share::share(&b.tag), joins: true, structure: a.structure, index: a.side, at, x: a.x, coming: -toward_b, leaving: toward_a, out_coming: b.out, out_leaving: a.out, y0, y1, angle, convex: false, behind: a.behind.min(b.behind), free, exposed: !scene.enclosed(at + (a.out + b.out).normalized * CLEAR), damage: (scene.damage)(lift(at, middle)) }
+    Corner {
+        tag: Share::share(&a.tag)
+        other: Share::share(&b.tag)
+        joins: true
+        structure: a.structure
+        index: a.side
+        at
+        x: a.x
+        coming: -toward_b
+        leaving: toward_a
+        out_coming: b.out
+        out_leaving: a.out
+        y0
+        y1
+        angle
+        convex: false
+        behind: a.behind.min(b.behind)
+        free
+        exposed: !scene.enclosed(at + (a.out + b.out).normalized * CLEAR)
+        damage: (scene.damage)(lift(at, middle))
+    }
 }
 
 /// The `e`th point of the `j`th ring.
@@ -550,21 +645,21 @@ pub fn ring_point(rings: &List<List<Vec2>>, j: usize, e: usize) -> Vec2 {
 /// A flat face to be put in: where the side it is on starts and goes, how far across from the line it is, how far along the side it goes (`s0` to `s1`), between which heights
 /// (`y0` to `y1`), and where its pictures are: `u` across at the side's start and `v` up at `ya`, going `dv` for each metre up (negative on a face the profile goes down).
 struct Flat {
-    start: Vec2,
-    dir: Vec2,
-    shift: Vec2,
-    s0: f32,
-    s1: f32,
-    y0: f32,
-    y1: f32,
-    u: f32,
-    ya: f32,
-    va: f32,
-    dv: f32,
-    facing: Vec3,
+    start: Vec2
+    dir: Vec2
+    shift: Vec2
+    s0: f32
+    s1: f32
+    y0: f32
+    y1: f32
+    u: f32
+    ya: f32
+    va: f32
+    dv: f32
+    facing: Vec3
     /// Whether the outline turns sharply at the start of its side and at its end (`EDGE_TURN`): where the face has an edge to tell of.
-    sharp_start: bool,
-    sharp_end: bool,
+    sharp_start: bool
+    sharp_end: bool
 }
 
 /// What a place of a face is told (`Shade::context`), `s` along its side and `y` up: of the nearest of `marks` above it (the holes in the face, and what runs down as from one, `Scene::drips`)
@@ -585,22 +680,50 @@ fn told_at(marks: &List<Cut>, top: f32, s: f32, y: f32) -> Vec4 {
 }
 
 /// How far each side of a hole a place is still below it, to be told so (`Shade::drip`).
-@const DRIP: f32 = 0.6;
+@const DRIP: f32 = 0.6
 
 /// The part of a flat face from `sa` to `sb` along and `ya` to `yb` up, if it has any: one face, each of its corners told what is round it (`told_at`, for a material's look), or if there is
 /// something to paint it (`paints`), cells of the size it says, each corner of which has the colour that says.
-fn flat_piece(built: &mut Built, tag: &string, f: &Flat, sa: f32, sb: f32, ya: f32, yb: f32, paints: &List<Paint>, painted: usize, marks: &List<Cut>) {
+fn flat_piece(
+    built: &mut Built
+    tag: &string
+    f: &Flat
+    sa: f32
+    sb: f32
+    ya: f32
+    yb: f32
+    paints: &List<Paint>
+    painted: usize
+    marks: &List<Cut>
+) {
     if sb - sa < 0.0003 || yb - ya < 0.0003 { return }
     let at = (s: f32, y: f32) => lift(f.start + f.dir * s + f.shift, y)
     let uv = (s: f32, y: f32) => vec2(f.u + s, f.va + (y - f.ya) * f.dv)
     let told = (s: f32, y: f32) => told_at(marks, f.y1, s, y)
     // How far a place is from the face's edges: from the start of its side and from its end, where the outline turns there, and above its bottom and below its top.
-    let edges = (s: f32, y: f32) => vec4(if f.sharp_start { (s - f.s0).min(FAR) } else { FAR }, if f.sharp_end { (f.s1 - s).min(FAR) } else { FAR }, (y - f.y0).min(FAR), (f.y1 - y).min(FAR))
+    let edges = (s: f32, y: f32) => vec4(if f.sharp_start { (s - f.s0).min(FAR) } else { FAR }, if f.sharp_end {
+        (f.s1 - s).min(FAR)
+    } else { FAR }, (y - f.y0).min(FAR), (f.y1 - y).min(FAR))
     let paint = paints.get(painted) else {
-        built.quad_edged(tag, at(sa, ya), at(sb, ya), at(sb, yb), at(sa, yb), uv(sa, ya), uv(sb, ya), uv(sb, yb), uv(sa, yb), f.facing, [told(sa, ya), told(sb, ya), told(sb, yb), told(sa, yb)], [edges(sa, ya), edges(sb, ya), edges(sb, yb), edges(sa, yb)])
+        built.quad_edged(
+            tag
+            at(sa, ya)
+            at(sb, ya)
+            at(sb, yb)
+            at(sa, yb)
+            uv(sa, ya)
+            uv(sb, ya)
+            uv(sb, yb)
+            uv(sa, yb)
+            f.facing
+            [told(sa, ya), told(sb, ya), told(sb, yb), told(sa, yb)]
+            [edges(sa, ya), edges(sb, ya), edges(sb, yb), edges(sa, yb)]
+        )
         return
     }
-    let shade = (s: f32, y: f32) => (paint.shade)(&Shade::told(at(s, y), f.facing.normalized, told_at(marks, paint.y1, s, y)))
+    let shade = (s: f32, y: f32) => (paint.shade)(
+        &Shade::told(at(s, y), f.facing.normalized, told_at(marks, paint.y1, s, y))
+    )
     let nx = ((sb - sa) / paint.resolution).ceil().clamp(1.0, 200.0) as i32
     let ny = ((yb - ya) / paint.resolution).ceil().clamp(1.0, 200.0) as i32
     for i in 0..nx {
@@ -609,7 +732,19 @@ fn flat_piece(built: &mut Built, tag: &string, f: &Flat, sa: f32, sb: f32, ya: f
         for j in 0..ny {
             let y0 = ya + (yb - ya) * j as f32 / ny as f32
             let y1 = ya + (yb - ya) * (j + 1) as f32 / ny as f32
-            built.quad_coloured(tag, at(s0, y0), at(s1, y0), at(s1, y1), at(s0, y1), uv(s0, y0), uv(s1, y0), uv(s1, y1), uv(s0, y1), f.facing, [shade(s0, y0), shade(s1, y0), shade(s1, y1), shade(s0, y1)])
+            built.quad_coloured(
+                tag
+                at(s0, y0)
+                at(s1, y0)
+                at(s1, y1)
+                at(s0, y1)
+                uv(s0, y0)
+                uv(s1, y0)
+                uv(s1, y1)
+                uv(s0, y1)
+                f.facing
+                [shade(s0, y0), shade(s1, y0), shade(s1, y1), shade(s0, y1)]
+            )
         }
     }
 }
@@ -617,10 +752,21 @@ fn flat_piece(built: &mut Built, tag: &string, f: &Flat, sa: f32, sb: f32, ya: f
 /// A flat face with the `cuts` in its plane (those that meet it) cut out of it, and told (or painted) what runs down from them and from the `drips` on it. It is cut into slabs at each
 /// hole's sides and at the sides of what runs down under each hole and mark (a hole's width and `DRIP` more), and the slabs under a hole or a mark into pieces at its foot, so that what each
 /// corner is told changes evenly across each piece, as a look is told it between them: a slab with neither joined to the next without either, and a hole left out.
-fn flat_face(built: &mut Built, tag: &string, f: &Flat, cuts: &List<Cut>, drips: &List<Cut>, paints: &List<Paint>, painted: usize) {
+fn flat_face(
+    built: &mut Built
+    tag: &string
+    f: &Flat
+    cuts: &List<Cut>
+    drips: &List<Cut>
+    paints: &List<Paint>
+    painted: usize
+) {
     let mut mine: List<Cut> = List::empty()
     for c in cuts {
-        if c.y + c.half.y > f.y0 + 0.0003 && c.y - c.half.y < f.y1 - 0.0003 && c.s + c.half.x > f.s0 && c.s - c.half.x < f.s1 { mine.push(c) }
+        if c.y + c.half.y > f.y0 + 0.0003
+            && c.y - c.half.y < f.y1 - 0.0003
+            && c.s + c.half.x > f.s0
+            && c.s - c.half.x < f.s1 { mine.push(c) }
     }
     // What runs down: the holes, and the marks that run down as they do.
     let mut marks: List<Cut> = List::with_capacity(mine.len + drips.len)
@@ -668,7 +814,10 @@ fn flat_face(built: &mut Built, tag: &string, f: &Flat, cuts: &List<Cut>, drips:
             let half_way = (low + high) * 0.5
             let mut in_a_hole = false
             for c in &mine {
-                if middle > c.s - c.half.x && middle < c.s + c.half.x && half_way > c.y - c.half.y && half_way < c.y + c.half.y { in_a_hole = true }
+                if middle > c.s - c.half.x
+                    && middle < c.s + c.half.x
+                    && half_way > c.y - c.half.y
+                    && half_way < c.y + c.half.y { in_a_hole = true }
             }
             if !in_a_hole { flat_piece(built, tag, f, a, b, low, high, paints, painted, &marks) }
         }
@@ -680,7 +829,14 @@ fn flat_face(built: &mut Built, tag: &string, f: &Flat, cuts: &List<Cut>, drips:
 /// `structure`'s profile swept round its outline (`k`th of the scene) into `built`: a face between each two rings along each side, but the stretches of the profile that go
 /// straight up, which have the `cuts` in them cut out. A side whose `open` is above 0 is open from its sill (the ground, or `sill`) to that height (a stretch that is all between them is left out). The
 /// rings, one for each point of the profile.
-fn sweep(built: &mut Built, cuts: &List<Cut>, drips: &List<Cut>, paints: &List<Paint>, structure: &Structure, k: usize) -> List<List<Vec2>> {
+fn sweep(
+    built: &mut Built
+    cuts: &List<Cut>
+    drips: &List<Cut>
+    paints: &List<Paint>
+    structure: &Structure
+    k: usize
+) -> List<List<Vec2>> {
     let path = &structure.outline
     let section = &structure.profile.points
     let n = path.len
@@ -703,7 +859,9 @@ fn sweep(built: &mut Built, cuts: &List<Cut>, drips: &List<Cut>, paints: &List<P
             let j = m - 1
             let p = section[j]
             let q = section[m]
-            if cut > 0.0 && p.y <= cut + 0.0001 && q.y <= cut + 0.0001 && p.y >= sill - 0.0001 && q.y >= sill - 0.0001 { continue }
+            if cut > 0.0 && p.y <= cut + 0.0001 && q.y <= cut + 0.0001 && p.y >= sill - 0.0001 && q.y >= sill - 0.0001 {
+                continue
+            }
             // Which way the face looks: across the section, away from the stone (which is on the left of the way the section goes).
             let d = q - p
             let facing = out3 * d.y + up * (-d.x)
@@ -718,12 +876,31 @@ fn sweep(built: &mut Built, cuts: &List<Cut>, drips: &List<Cut>, paints: &List<P
                 let mut marks: List<Cut> = List::empty()
                 for c in drips { if c.structure == k && c.side == e && (c.x - p.x).abs() < 0.0003 { marks.push(c) } }
                 let dir = (b - a).normalized
-                let flat = Flat { start: path[e], dir, shift: out * p.x, s0: (a - path[e]).dot(dir), s1: (b - path[e]).dot(dir), y0: p.y.min(q.y), y1: p.y.max(q.y), u: u0, ya: p.y, va: v0, dv: (v1 - v0) / (q.y - p.y), facing, sharp_start: turn_at(path, e) > EDGE_TURN, sharp_end: turn_at(path, f) > EDGE_TURN }
+                let flat = Flat {
+                    start: path[e]
+                    dir
+                    shift: out * p.x
+                    s0: (a - path[e]).dot(dir)
+                    s1: (b - path[e]).dot(dir)
+                    y0: p.y.min(q.y)
+                    y1: p.y.max(q.y)
+                    u: u0
+                    ya: p.y
+                    va: v0
+                    dv: (v1 - v0) / (q.y - p.y)
+                    facing
+                    sharp_start: turn_at(path, e) > EDGE_TURN
+                    sharp_end: turn_at(path, f) > EDGE_TURN
+                }
                 // Which of the paints is on it, if any: the first.
                 let mut painted = paints.len
                 for i in 0..paints.len {
                     let q = &paints[i]
-                    if q.structure == k && q.side == e && (q.x - p.x).abs() < 0.0003 && q.y1 > flat.y0 && q.y0 < flat.y1 {
+                    if q.structure == k
+                        && q.side == e
+                        && (q.x - p.x).abs() < 0.0003
+                        && q.y1 > flat.y0
+                        && q.y0 < flat.y1 {
                         painted = i
                         break
                     }
@@ -734,10 +911,33 @@ fn sweep(built: &mut Built, cuts: &List<Cut>, drips: &List<Cut>, paints: &List<P
             // A flat top tells its corners how far across from its middle they are, for a look to wear it along there (`Shade::from_middle`).
             if (p.y - q.y).abs() < 0.0001 {
                 let (inner, outer) = (vec4(FAR, FAR, FAR, (p.x - q.x) * 0.5), vec4(FAR, FAR, FAR, (q.x - p.x) * 0.5))
-                built.quad_told(&tag, lift(a, p.y), lift(b, p.y), lift(ring_point(&rings, m, f), q.y), lift(ring_point(&rings, m, e), q.y), vec2(u0, v0), vec2(u1, v0), vec2(u1, v1), vec2(u0, v1), facing, [inner, inner, outer, outer])
+                built.quad_told(
+                    &tag
+                    lift(a, p.y)
+                    lift(b, p.y)
+                    lift(ring_point(&rings, m, f), q.y)
+                    lift(ring_point(&rings, m, e), q.y)
+                    vec2(u0, v0)
+                    vec2(u1, v0)
+                    vec2(u1, v1)
+                    vec2(u0, v1)
+                    facing
+                    [inner, inner, outer, outer]
+                )
                 continue
             }
-            built.quad(&tag, lift(a, p.y), lift(b, p.y), lift(ring_point(&rings, m, f), q.y), lift(ring_point(&rings, m, e), q.y), vec2(u0, v0), vec2(u1, v0), vec2(u1, v1), vec2(u0, v1), facing)
+            built.quad(
+                &tag
+                lift(a, p.y)
+                lift(b, p.y)
+                lift(ring_point(&rings, m, f), q.y)
+                lift(ring_point(&rings, m, e), q.y)
+                vec2(u0, v0)
+                vec2(u1, v0)
+                vec2(u1, v1)
+                vec2(u0, v1)
+                facing
+            )
         }
     }
     rings
@@ -769,7 +969,7 @@ mod fn boxes_meet(scene: &Scene, i: usize, j: usize) -> bool {
 
 /// How far an outline turns at a point for the faces either side to have an edge there to tell of (`Built::quad_edged`): 0.6 radians, 34 degrees. A square or an eight-sided tower's
 /// corners are edges; a round tower's twelve or twenty sides, which turn 0.52 and 0.31, are not, nor a curve's.
-pub @const EDGE_TURN: f32 = 0.6;
+pub @const EDGE_TURN: f32 = 0.6
 
 /// How far the closed outline `path` turns at its point `i`, in radians: 0 going straight on.
 mod fn turn_at(path: &List<Vec2>, i: usize) -> f32 {

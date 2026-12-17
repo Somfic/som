@@ -5,26 +5,26 @@
 /// how wide the seam round it is (`seam`: a place nearer than half of it to the edge is in it).
 @Copy
 pub struct Piece {
-    pub id: Vec2,
-    pub at: Vec2,
-    pub size: Vec2,
-    pub edge: f32,
-    pub seam: f32,
+    pub id: Vec2
+    pub at: Vec2
+    pub size: Vec2
+    pub edge: f32
+    pub seam: f32
 }
 
 impl Piece {
     /// A number from 0 up to 1 for this piece and `salt`, the same all over it and nothing like a neighbour's: what makes each piece its own (its shade, where its picture starts).
-    pub fn random(&self, salt: f32) -> f32 = hash(self.id, salt);
+    pub fn random(&self, salt: f32) -> f32 = hash(self.id, salt)
 }
 
 /// What covers a surface in pieces: which piece covers each place of it (`piece`: where the place is, in metres along the surface and up it, and how far from its edges, for a pattern that minds them),
 /// and the numbers it is, for a material to say which of its kind it is: how many
 /// (`count`), told from the number `from` on (`tell`, and `told` the other way; `Numbers`). What each kind of pattern is, is a file of its own.
 pub trait Pattern {
-    pub fn piece(&self, place: Place) -> Piece;
-    pub fn count() -> u32;
-    pub fn tell(&self, into: Numbers, from: u32) -> Numbers;
-    pub fn told(numbers: &Numbers, from: u32) -> Self;
+    pub fn piece(&self, place: Place) -> Piece
+    pub fn count() -> u32
+    pub fn tell(&self, into: Numbers, from: u32) -> Numbers
+    pub fn told(numbers: &Numbers, from: u32) -> Self
 }
 
 /// A number from 0 up to 1 for the place `p` (whole numbers, most often) and `salt`, the same each time and nothing like the one a place over.
@@ -32,30 +32,38 @@ pub trait Pattern {
 /// (`Edges::far`) where it has no edge there, or none is told: a tower's round sides, say. Which edges a surface has is told by what made it (`structure::Shade::edges`, the corners of a structure's faces).
 @Copy
 pub struct Edges {
-    pub start: f32,
-    pub end: f32,
-    pub bottom: f32,
-    pub top: f32,
+    pub start: f32
+    pub end: f32
+    pub bottom: f32
+    pub top: f32
 }
 
 impl Edges {
     /// No edges anywhere near.
-    pub fn far() -> Edges = Edges { start: 1000.0, end: 1000.0, bottom: 1000.0, top: 1000.0 };
+    pub fn far() -> Edges = Edges { start: 1000.0, end: 1000.0, bottom: 1000.0, top: 1000.0 }
 }
 
 /// A place of a surface: where it is (`at`, in metres, along the surface and up it) and how far from its edges (`edges`).
 @Copy
 pub struct Place {
-    pub at: Vec2,
-    pub edges: Edges,
+    pub at: Vec2
+    pub edges: Edges
 }
 
 impl Place {
     /// The place `at`, with no edges near it.
-    pub fn at(at: Vec2) -> Place = Place { at, edges: Edges::far() };
+    pub fn at(at: Vec2) -> Place = Place { at, edges: Edges::far() }
 
     /// The place `by` metres from this one (along the surface and up it): its edges as far as they then are, the start and the bottom further, the end and the top nearer.
-    pub fn moved(&self, by: Vec2) -> Place = Place { at: self.at + by, edges: Edges { start: self.edges.start + by.x, end: self.edges.end - by.x, bottom: self.edges.bottom + by.y, top: self.edges.top - by.y } };
+    pub fn moved(&self, by: Vec2) -> Place = Place {
+        at: self.at + by
+        edges: Edges {
+            start: self.edges.start + by.x
+            end: self.edges.end - by.x
+            bottom: self.edges.bottom + by.y
+            top: self.edges.top - by.y
+        }
+    }
 }
 
-pub fn hash(p: Vec2, salt: f32) -> f32 = ((p.x * 12.9898 + p.y * 78.233 + salt * 37.719).sin() * 43758.547).fract();
+pub fn hash(p: Vec2, salt: f32) -> f32 = ((p.x * 12.9898 + p.y * 78.233 + salt * 37.719).sin() * 43758.547).fract()

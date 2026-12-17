@@ -1,4 +1,1 @@
-Package {
-    name: "wgpu"
-    uses: [local("../image")]
-}
+Package { name: "wgpu", uses: [local("../image")] }

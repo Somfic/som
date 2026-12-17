@@ -39,7 +39,9 @@ mod fn within(tied: Anchor, x: Vec3) -> Vec3 {
     let mut out = x
     let off = out - tied.target
     let length = off.length
-    if length > tied.limit { out = tied.target + (if length > 0.0 { off / length } else { vec3(0.0, 0.0, 0.0) }) * tied.limit }
+    if length > tied.limit {
+        out = tied.target + (if length > 0.0 { off / length } else { vec3(0.0, 0.0, 0.0) }) * tied.limit
+    }
     let back = tied.backstop else return out
     if tied.radius > 0.0 {
         // The sphere touches where the plane would, inside it.
@@ -148,7 +150,9 @@ fn membrane_at<S: Sheet>(sheet: &S, tri: Triangle, i: u32, material: Material) -
     let s00 = 2.0 * mu * shape.g00 + lambda * trace
     let s01 = 2.0 * mu * shape.g01
     let s11 = 2.0 * mu * shape.g11 + lambda * trace
-    let b = if i == tri.b { vec2(tri.r00, tri.r01) } else if i == tri.c { vec2(tri.r10, tri.r11) } else { vec2(-(tri.r00 + tri.r10), -(tri.r01 + tri.r11)) }
+    let b = if i == tri.b { vec2(tri.r00, tri.r01) } else if i == tri.c { vec2(tri.r10, tri.r11) } else {
+        vec2(-(tri.r00 + tri.r10), -(tri.r01 + tri.r11))
+    }
     // The gradient, rest_area P b with P = F S.
     let p0 = shape.c0 * s00 + shape.c1 * s01
     let p1 = shape.c0 * s01 + shape.c1 * s11
@@ -158,7 +162,11 @@ fn membrane_at<S: Sheet>(sheet: &S, tri: Triangle, i: u32, material: Material) -
     let along = b.x * (s00 * b.x + s01 * b.y) + b.y * (s01 * b.x + s11 * b.y)
     let one: Mat3 = Matrix::identity()
     let reach = b.x * b.x + b.y * b.y
-    let hessian = (one * along.max(0.0) + Mat3::outer(f, f) * (mu + lambda) + (Mat3::outer(shape.c0, shape.c0) + Mat3::outer(shape.c1, shape.c1)) * (mu * reach)) * tri.rest_area
+    let hessian = (
+        one * along.max(0.0)
+            + Mat3::outer(f, f) * (mu + lambda)
+            + (Mat3::outer(shape.c0, shape.c0) + Mat3::outer(shape.c1, shape.c1)) * (mu * reach)
+    ) * tri.rest_area
     return (gradient, hessian)
 }
 

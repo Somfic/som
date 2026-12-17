@@ -9,16 +9,16 @@
 use som::io
 
 enum Cell {
-    Nil,
-    True,
-    Num(i64),
-    Sym(string),
-    Str(string),
-    Cons(usize, usize),
+    Nil
+    True
+    Num(i64)
+    Sym(string)
+    Str(string)
+    Cons(usize, usize)
     /// A function written in som, by its position in `BUILTINS`.
-    Builtin(usize),
+    Builtin(usize)
     /// Parameters, body (a list of expressions), and the environment it closes over.
-    Lambda(usize, usize, usize),
+    Lambda(usize, usize, usize)
 }
 
 /// What a cell is, without what it holds: matching on this borrows nothing.
@@ -26,8 +26,8 @@ enum Cell {
 enum Kind { Nil, True, Num, Sym, Str, Cons, Builtin, Lambda }
 
 struct Env {
-    vars: Map<string, usize>,
-    parent: usize?,
+    vars: Map<string, usize>
+    parent: usize?
 }
 
 @const NIL: usize = 0
@@ -35,28 +35,42 @@ struct Env {
 @const GLOBAL: usize = 0
 
 @const BUILTINS: [cstr; 22] = [
-    "+", "-", "*", "/", "mod", "=", "<", ">", "<=", ">=",
-    "cons", "car", "cdr", "list", "null?", "pair?", "number?", "eq?",
-    "not", "display", "newline", "length",
+    "+"
+    "-"
+    "*"
+    "/"
+    "mod"
+    "="
+    "<"
+    ">"
+    "<="
+    ">="
+    "cons"
+    "car"
+    "cdr"
+    "list"
+    "null?"
+    "pair?"
+    "number?"
+    "eq?"
+    "not"
+    "display"
+    "newline"
+    "length"
 ]
 
 struct Lisp {
-    cells: List<Cell>,
-    envs: List<Env>,
+    cells: List<Cell>
+    envs: List<Env>
     /// What `at` gives for a position with no cell, which never happens.
-    missing: Cell,
+    missing: Cell
     /// The first error since the last top-level expression: everything unwinds to it.
-    error: string?,
+    error: string?
 }
 
 impl Lisp {
     fn new() -> Lisp {
-        let mut lisp = Lisp {
-            cells: List::empty(),
-            envs: List::empty(),
-            missing: Cell::Nil,
-            error: none,
-        }
+        let mut lisp = Lisp { cells: List::empty(), envs: List::empty(), missing: Cell::Nil, error: none }
         lisp.alloc(Cell::Nil)
         lisp.alloc(Cell::True)
         lisp.envs.push(Env { vars: Map::empty(), parent: none })
@@ -76,21 +90,21 @@ impl Lisp {
 
     fn at(&self, x: usize) -> &Cell {
         match self.cells.get(x) {
-            none => &self.missing,
-            cell => cell,
+            none => &self.missing
+            cell => cell
         }
     }
 
     fn kind(&self, x: usize) -> Kind {
         match self.at(x) {
-            Cell::Nil => Kind::Nil,
-            Cell::True => Kind::True,
-            Cell::Num(_) => Kind::Num,
-            Cell::Sym(_) => Kind::Sym,
-            Cell::Str(_) => Kind::Str,
-            Cell::Cons(_, _) => Kind::Cons,
-            Cell::Builtin(_) => Kind::Builtin,
-            Cell::Lambda(_, _, _) => Kind::Lambda,
+            Cell::Nil => Kind::Nil
+            Cell::True => Kind::True
+            Cell::Num(_) => Kind::Num
+            Cell::Sym(_) => Kind::Sym
+            Cell::Str(_) => Kind::Str
+            Cell::Cons(_, _) => Kind::Cons
+            Cell::Builtin(_) => Kind::Builtin
+            Cell::Lambda(_, _, _) => Kind::Lambda
         }
     }
 
@@ -113,9 +127,9 @@ impl Lisp {
     /// A symbol's or string's text.
     fn text(&self, x: usize) -> string {
         match self.at(x) {
-            Cell::Sym(s) => Share::share(s),
-            Cell::Str(s) => Share::share(s),
-            _ => "",
+            Cell::Sym(s) => Share::share(s)
+            Cell::Str(s) => Share::share(s)
+            _ => ""
         }
     }
 
@@ -147,7 +161,7 @@ impl Lisp {
     fn define(&mut self, env: usize, name: string, value: usize) {
         match self.envs.get_mut(env) {
             none => {}
-            e => e.vars.insert(name, value),
+            e => e.vars.insert(name, value)
         }
     }
 
@@ -213,7 +227,7 @@ impl Lisp {
     fn read(&mut self, tokens: &List<string>, pos: &mut usize) -> usize {
         let token = match tokens.get(*pos) {
             none => { return self.give_up("unexpected end of input") }
-            t => Share::share(t),
+            t => Share::share(t)
         }
         *pos = *pos + 1
         if token == "(" {
@@ -221,7 +235,7 @@ impl Lisp {
             loop {
                 let next = match tokens.get(*pos) {
                     none => { return self.give_up("missing `)`") }
-                    t => Share::share(t),
+                    t => Share::share(t)
                 }
                 if next == ")" {
                     *pos = *pos + 1
@@ -267,8 +281,8 @@ impl Lisp {
         if token == "#t" { return TRUE }
         if token == "#f" || token == "nil" { return NIL }
         match i64::parse(Share::share(&token)) {
-            none => self.alloc(Cell::Sym(token)),
-            n => self.num(n),
+            none => self.alloc(Cell::Sym(token))
+            n => self.num(n)
         }
     }
 
@@ -452,11 +466,9 @@ impl Lisp {
                 if (name == "/" || name == "mod") && n == 0 {
                     return self.give_up("division by zero")
                 }
-                if name == "+" { total = total + n }
-                else if name == "-" { total = total - n }
-                else if name == "*" { total = total * n }
-                else if name == "/" && n != 0 { total = total / n }
-                else if n != 0 { total = total % n }
+                if name == "+" { total = total + n } else if name == "-" { total = total - n } else if name == "*" {
+                    total = total * n
+                } else if name == "/" && n != 0 { total = total / n } else if n != 0 { total = total % n }
                 rest = self.cdr(rest)
             }
             return self.num(total)
@@ -468,8 +480,11 @@ impl Lisp {
             let x = self.number(a)
             let y = self.number(b)
             return self.boolean(
-                (name == "=" && x == y) || (name == "<" && x < y) || (name == ">" && x > y)
-                    || (name == "<=" && x <= y) || (name == ">=" && x >= y),
+                (name == "=" && x == y)
+                    || (name == "<" && x < y)
+                    || (name == ">" && x > y)
+                    || (name == "<=" && x <= y)
+                    || (name == ">=" && x >= y)
             )
         }
         if name == "cons" { return self.cons(a, b) }
@@ -514,13 +529,13 @@ impl Lisp {
 
     fn show(&self, x: usize) -> string {
         match self.at(x) {
-            Cell::Nil => "()",
-            Cell::True => "#t",
-            Cell::Num(n) => n.to_string(),
-            Cell::Sym(s) => Share::share(s),
-            Cell::Str(s) => "\"" + Share::share(s) + "\"",
-            Cell::Builtin(op) => "<builtin " + string::from_c(BUILTINS[op % BUILTINS.len]) + ">",
-            Cell::Lambda(_, _, _) => "<lambda>",
+            Cell::Nil => "()"
+            Cell::True => "#t"
+            Cell::Num(n) => n.to_string()
+            Cell::Sym(s) => Share::share(s)
+            Cell::Str(s) => "\"" + Share::share(s) + "\""
+            Cell::Builtin(op) => "<builtin " + string::from_c(BUILTINS[op % BUILTINS.len]) + ">"
+            Cell::Lambda(_, _, _) => "<lambda>"
             Cell::Cons(_, _) => {
                 let mut shown: string = "("
                 let mut at = x
@@ -592,10 +607,9 @@ fn depth(source: &string) -> i64 {
             if c == 10 { in_comment = false }
         } else if in_string {
             if c == 34 { in_string = false }
-        } else if c == 34 { in_string = true }
-        else if c == 59 { in_comment = true }
-        else if c == 40 { d = d + 1 }
-        else if c == 41 { d = d - 1 }
+        } else if c == 34 { in_string = true } else if c == 59 { in_comment = true } else if c == 40 {
+            d = d + 1
+        } else if c == 41 { d = d - 1 }
     }
     d
 }

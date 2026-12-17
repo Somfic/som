@@ -15,7 +15,14 @@ impl pipeline::Pass<realtime::Frame> for Display {
         let counts = frame.inspect.overdraw.colour
         let tonemap = frame.shown_tonemap() as u32
         if frame.view == realtime::SHOW_INDIRECT {
-            gpu.fullscreen((frag) => post::finish_at(diffuse.sample(frag.uv) + specular.sample(frag.uv), &exposed.value, post::Tonemap::numbered(tonemap), frag.position.xy))
+            gpu.fullscreen(
+                (frag) => post::finish_at(
+                    diffuse.sample(frag.uv) + specular.sample(frag.uv)
+                    &exposed.value
+                    post::Tonemap::numbered(tonemap)
+                    frag.position.xy
+                )
+            )
         } else if frame.view == realtime::SHOW_OCCLUSION {
             gpu.fullscreen((frag) => post::plain(occlusion.sample(frag.uv)))
         } else if frame.view == realtime::SHOW_OVERDRAW || frame.view == realtime::SHOW_LAYERS {
@@ -25,7 +32,17 @@ impl pipeline::Pass<realtime::Frame> for Display {
             // Graded as it is shown (`post::Grade`: none unless the settings say), which costs the pixels nothing more.
             let grade = frame.settings.post.grade
             let aspect = picture.width as f32 / (picture.height as f32).max(1.0)
-            gpu.fullscreen((frag) => post::finish_graded(post::smooth_at(&*picture, frag.uv.x * picture.width as f32, frag.uv.y * picture.height as f32), &exposed.value, post::Tonemap::numbered(tonemap), grade, frag.position.xy, frag.uv, aspect))
+            gpu.fullscreen(
+                (frag) => post::finish_graded(
+                    post::smooth_at(&*picture, frag.uv.x * picture.width as f32, frag.uv.y * picture.height as f32)
+                    &exposed.value
+                    post::Tonemap::numbered(tonemap)
+                    grade
+                    frag.position.xy
+                    frag.uv
+                    aspect
+                )
+            )
         }
     }
 }

@@ -22,11 +22,22 @@
 @const SCREEN_BLUR_SHARE: f32 = 0.5
 
 /// How many steps a march takes at most, at `quality`.
-mod fn picture_steps(quality: realtime::Quality) -> i32 = if quality == realtime::Quality::Low { 24 } else if quality == realtime::Quality::Medium { 48 } else { 96 };
+mod fn picture_steps(quality: realtime::Quality) -> i32 = if quality == realtime::Quality::Low {
+    24
+} else if quality == realtime::Quality::Medium { 48 } else { 96 }
 
 /// How far in front of the surface the ray is at `f` of the way from `a` to `b` (screen places and depths, `k0` and `k1` their one over the depth): the
 /// ray's depth less the depth of what the G-buffer has there. A great way in front where the ray is off the screen, or the sky is.
-fn picture_gap(surfaces: &gpu::Image<gbuffer::Surface>, camera: gpu::Camera, eye: Vec3, a: Vec3, b: Vec3, k0: f32, k1: f32, f: f32) -> f32 {
+fn picture_gap(
+    surfaces: &gpu::Image<gbuffer::Surface>
+    camera: gpu::Camera
+    eye: Vec3
+    a: Vec3
+    b: Vec3
+    k0: f32
+    k1: f32
+    f: f32
+) -> f32 {
     let x = a.x + (b.x - a.x) * f
     let y = a.y + (b.y - a.y) * f
     if x < 0.0 || y < 0.0 || x >= surfaces.width as f32 || y >= surfaces.height as f32 { return -1.0e9 }
@@ -38,7 +49,21 @@ fn picture_gap(surfaces: &gpu::Image<gbuffer::Surface>, camera: gpu::Camera, eye
 
 /// The light `g`'s reflection finds on the screen: where the ray along it meets a surface the G-buffer has, the light that surface sent out
 /// in the frame before (`picture`), in `x`, `y` and `z`, and in `w` how sure it is, 0 for nothing found.
-fn picture_light(g: gbuffer::Surface, materials: &gpu::Buffer<scene::Material>, eye: Vec3, surfaces: &gpu::Image<gbuffer::Surface>, previous: &gpu::Image<gbuffer::Surface>, picture: &gpu::Image<Vec4>, camera: gpu::Camera, last_camera: gpu::Camera, reach: f32, lift: f32, steps: i32, p: Vec2i, frame: u32) -> Vec4 {
+fn picture_light(
+    g: gbuffer::Surface
+    materials: &gpu::Buffer<scene::Material>
+    eye: Vec3
+    surfaces: &gpu::Image<gbuffer::Surface>
+    previous: &gpu::Image<gbuffer::Surface>
+    picture: &gpu::Image<Vec4>
+    camera: gpu::Camera
+    last_camera: gpu::Camera
+    reach: f32
+    lift: f32
+    steps: i32
+    p: Vec2i
+    frame: u32
+) -> Vec4 {
     let dark = vec4(0.0, 0.0, 0.0, 0.0)
     if g.part == 0 { return dark }
     let r = receiver_of(g, materials, eye)
@@ -114,7 +139,21 @@ fn picture_light(g: gbuffer::Surface, materials: &gpu::Buffer<scene::Material>, 
 
 /// The specular light of `g`: its shine's share of what the screen showed (`hit`, from `picture_light`), by how sure that is, and of the sky and the
 /// room where it isn't, and what its coat keeps of the sky, seen from `eye`; `scale` of the sky's.
-fn picture_reflected_light(g: gbuffer::Surface, hit: Vec4, kept: Vec4, materials: &gpu::Buffer<scene::Material>, eye: Vec3, scale: f32, sky: &scene::Sky, grid: realtime::Grid, scene: &ray::Traced, irradiance: &gpu::Image<Vec4>, depth: &gpu::Image<Vec4>, lift: f32, how: u32) -> Vec4 {
+fn picture_reflected_light(
+    g: gbuffer::Surface
+    hit: Vec4
+    kept: Vec4
+    materials: &gpu::Buffer<scene::Material>
+    eye: Vec3
+    scale: f32
+    sky: &scene::Sky
+    grid: realtime::Grid
+    scene: &ray::Traced
+    irradiance: &gpu::Image<Vec4>
+    depth: &gpu::Image<Vec4>
+    lift: f32
+    how: u32
+) -> Vec4 {
     if g.part == 0 { return vec4(0.0, 0.0, 0.0, 0.0) }
     let parts = sky_parts(g, kept, materials, eye, sky, grid, scene, irradiance, depth, lift, how)
     let r = receiver_of(g, materials, eye)
@@ -127,25 +166,41 @@ fn picture_reflected_light(g: gbuffer::Surface, hit: Vec4, kept: Vec4, materials
 /// Specular light from the frame before's picture, one march a pixel, over the sky's where it finds nothing. The world probes the sky's room is
 /// made of are kept up (`ProbeUpdate`), and it runs after them.
 pub struct ScreenReflection {
-    trace: wgpu::Kernel<Vec4>,
-    apply: wgpu::Kernel<Vec4>,
-    hits: gpu::Image<Vec4>,
-    held: Held,
+    trace: wgpu::Kernel<Vec4>
+    apply: wgpu::Kernel<Vec4>
+    hits: gpu::Image<Vec4>
+    held: Held
 }
 
 impl ScreenReflection {
-    pub fn new(gpu: &mut wgpu::Gpu) -> ScreenReflection = ScreenReflection { trace: wgpu::Kernel::empty(), apply: wgpu::Kernel::empty(), hits: gpu.image(1, 1), held: Held { materials: gpu.buffer(1) } };
+    pub fn new(gpu: &mut wgpu::Gpu) -> ScreenReflection = ScreenReflection {
+        trace: wgpu::Kernel::empty()
+        apply: wgpu::Kernel::empty()
+        hits: gpu.image(1, 1)
+        held: Held { materials: gpu.buffer(1) }
+    }
 }
 
 impl pipeline::Pass<realtime::Frame> for ScreenReflection {
-    fn outputs(&self, frame: &realtime::Frame) -> List<pipeline::Output> = realtime::showing(string::from("specular"), &frame.indirect.specular)
+    fn outputs(&self, frame: &realtime::Frame) -> List<pipeline::Output> = realtime::showing(
+        string::from("specular")
+        &frame.indirect.specular
+    )
     fn name(&self) -> string = string::from("screen space")
-    fn runs(&self, frame: &realtime::Frame) -> bool = match frame.settings.reflections { realtime::Reflections::ScreenSpace(_) => true, _ => false }
+    fn runs(&self, frame: &realtime::Frame) -> bool = match frame.settings.reflections {
+        realtime::Reflections::ScreenSpace(_) => true
+        _ => false
+    }
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {
         let model = frame.model.at(0)
-        let quality = match frame.settings.reflections { realtime::Reflections::ScreenSpace(quality) => quality, _ => realtime::Quality::High }
+        let quality = match frame.settings.reflections {
+            realtime::Reflections::ScreenSpace(quality) => quality
+            _ => realtime::Quality::High
+        }
         let steps = picture_steps(quality)
-        let how = if quality == realtime::Quality::Low { SKY_BY_OCCLUSION } else if quality == realtime::Quality::Medium { SKY_BY_PROBES } else { SKY_BY_RAYS }
+        let how = if quality == realtime::Quality::Low {
+            SKY_BY_OCCLUSION
+        } else if quality == realtime::Quality::Medium { SKY_BY_PROBES } else { SKY_BY_RAYS }
         self.held.materials = realtime::handle(&frame.materials)
         gpu.fit_points(&mut self.hits)
         let reach = (model.focus_high - model.focus_low).length * SCREEN_REACH
@@ -159,7 +214,25 @@ impl pipeline::Pass<realtime::Frame> for ScreenReflection {
             let surfaces = &frame.gbuffer.surfaces
             let previous = &frame.gbuffer.previous
             let picture = &frame.output.finished
-            self.trace.fill(gpu, &mut self.hits, (p) => picture_light(surfaces.get(p), &held.materials, eye, &*surfaces, &*previous, &*picture, camera, last_camera, reach, lift, steps, p, counter))
+            self.trace.fill(
+                gpu
+                &mut self.hits
+                (p) => picture_light(
+                    surfaces.get(p)
+                    &held.materials
+                    eye
+                    &*surfaces
+                    &*previous
+                    &*picture
+                    camera
+                    last_camera
+                    reach
+                    lift
+                    steps
+                    p
+                    counter
+                )
+            )
         }
         {
             let held = &self.held
@@ -172,8 +245,27 @@ impl pipeline::Pass<realtime::Frame> for ScreenReflection {
             let grid = frame.indirect.grid
             let scale = frame.ambient
             let sky = frame.sky
-            self.apply.fill(gpu, &mut frame.indirect.specular, (p) => picture_reflected_light(surfaces.get(p), hits.get(p), occlusion.get(p), &held.materials, eye, scale, &sky, grid, &rays.scene, &*irradiance, &*depth, lift, how))
+            self.apply.fill(
+                gpu
+                &mut frame.indirect.specular
+                (p) => picture_reflected_light(
+                    surfaces.get(p)
+                    hits.get(p)
+                    occlusion.get(p)
+                    &held.materials
+                    eye
+                    scale
+                    &sky
+                    grid
+                    &rays.scene
+                    &*irradiance
+                    &*depth
+                    lift
+                    how
+                )
+            )
         }
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.trace.time_ms(gpu) + self.apply.time_ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.trace.time_ms(gpu)
+        + self.apply.time_ms(gpu)
 }

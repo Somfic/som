@@ -114,11 +114,15 @@ fn play(only: string, first: usize, count: usize) {
                     bad += 1
                     let m = mask.get(j) else continue
                     let name = Share::share(skeleton.names.get(j) else continue)
-                    if *m >= 0.5 && first_moved.len == 0 { first_moved = name } else if *m < 0.5 && first_free.len == 0 { first_free = name }
+                    if *m >= 0.5 && first_moved.len == 0 {
+                        first_moved = name
+                    } else if *m < 0.5 && first_free.len == 0 { first_free = name }
                 }
                 if bad > 0 {
                     broken = true
-                    println("  frame {f}: person {k + 1} has {bad} joints at NaN; first moved: [{first_moved}] first free: [{first_free}]")
+                    println(
+                        "  frame {f}: person {k + 1} has {bad} joints at NaN; first moved: [{first_moved}] first free: [{first_free}]"
+                    )
                 }
             }
         }
@@ -163,7 +167,9 @@ fn play(only: string, first: usize, count: usize) {
             let h1 = wanted.get(hip) else continue
             let h2 = got.get(hip) else continue
             let hips_off = (h1.position - h2.position).length
-            println("  t={time}: person {k + 1} the {moved} joints the clip moves are {total / moved.max(1) as f32} m from the animation on average, {worst} at worst; the {free} it leaves be go as far as {free_worst} m; hips {hips_off} m off; worst moved joint: {worst_name}")
+            println(
+                "  t={time}: person {k + 1} the {moved} joints the clip moves are {total / moved.max(1) as f32} m from the animation on average, {worst} at worst; the {free} it leaves be go as far as {free_worst} m; hips {hips_off} m off; worst moved joint: {worst_name}"
+            )
         }
     }
     println("  worst of all: {worst_all} m")

@@ -8,14 +8,28 @@ fn a_kit_is_a_palette_its_looks_made_once_for_each_material_that_has_one() {
     let mut looks = gbuffer::Rasteriser::new()
     let palette = kit.palette(&mut looks)
     assert(palette.materials.len == 4 && kit.len() == 4, "each of them")
-    let (wood, foot, inside, stone) = (&palette.materials[0], &palette.materials[1], &palette.materials[2], &palette.materials[3])
-    assert(wood.look == 0 && foot.look == 1 && inside.look == 2 && stone.look == 3, "a look for each that has one, numbered as the renderer numbers them")
+    let (wood, foot, inside, stone) = (
+        &palette.materials[0]
+        &palette.materials[1]
+        &palette.materials[2]
+        &palette.materials[3]
+    )
+    assert(
+        wood.look == 0 && foot.look == 1 && inside.look == 2 && stone.look == 3
+        "a look for each that has one, numbered as the renderer numbers them"
+    )
     assert(stone.seam == "materials/mortar_colour" && wood.seam == "", "the mortar in its joints")
     let (drawn, joints) = (&stone.pictures.drawn else return, &stone.seam_drawn else return)
     assert(drawn.colour.width == 512 && joints.width == 512, "painted, the stone's face and the mortar")
     let laid = patterns::Numbers::of(stone.look_numbers)
     assert(laid.get(0) == 0.42 && laid.metres() == 1.0, "and how it is laid")
-    assert(palette.pick(&structure::Surface { tag: string::from("foot"), normal: vec3(1.0, 0.0, 0.0), at: vec3(0.0, 0.0, 0.0) }) == 1, "picked as a palette picks")
+    assert(
+        palette.pick(
+            &structure::Surface { tag: string::from("foot"), normal: vec3(1.0, 0.0, 0.0), at: vec3(0.0, 0.0, 0.0) }
+        )
+            == 1
+        "picked as a palette picks"
+    )
 }
 
 @test
@@ -37,7 +51,17 @@ fn a_painter_draws_a_materials_pictures_that_tile() {
 
 @test
 fn every_painter_paints_its_pictures() {
-    for m in [timber(), iron(), cloth(), slate(), cobbles(), mortar<looks::Clean>(), dressed_stone<looks::Clean>(), plinth<looks::Clean>(), limestone<looks::Clean>()] {
+    for m in [
+        timber()
+        iron()
+        cloth()
+        slate()
+        cobbles()
+        mortar<looks::Clean>()
+        dressed_stone<looks::Clean>()
+        plinth<looks::Clean>()
+        limestone<looks::Clean>()
+    ] {
         let painter = &m.painter else { assert(false, "{m.name} is painted"); return }
         let t = (painter.texel)(0.37, 0.61)
         assert(t.height >= -0.5 && t.height <= 1.5 && t.colour.x >= 0.0 && t.roughness > 0.0, "{m.name}: a pixel of it")

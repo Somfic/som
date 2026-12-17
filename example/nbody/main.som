@@ -73,14 +73,14 @@ use som::mem
 /// merge has lit it, dying away; `spark_age` how long ago, on the wall's clock, it last took
 /// another in, throwing off sparks, if it has, `sparks` how bright that was.
 pub struct Body {
-    pub pos: Vec2,
-    pub vel: Vec2,
-    pub mass: f32,
-    pub nearest: Near,
-    pub shown: f32,
-    pub flash: f32,
-    pub spark_age: f32?,
-    pub sparks: f32,
+    pub pos: Vec2
+    pub vel: Vec2
+    pub mass: f32
+    pub nearest: Near
+    pub shown: f32
+    pub flash: f32
+    pub spark_age: f32?
+    pub sparks: f32
 }
 
 impl Copy for Body {}
@@ -89,16 +89,16 @@ impl Copy for Body {}
 /// merged, the one it slides into, or the star, which swallowed it.
 @Copy @Eq
 enum Near {
-    Nothing,
-    Body(u32),
-    Star,
+    Nothing
+    Body(u32)
+    Star
 }
 
 impl Near {
     /// The body it is, if it's one.
     fn body(&self) -> usize? = match *self {
-        Near::Body(i) => i as usize,
-        _ => none,
+        Near::Body(i) => i as usize
+        _ => none
     }
 }
 
@@ -141,7 +141,16 @@ fn circular_start(seed_x: u32, seed_y: u32, radius: f32, mass: f32, error: f32) 
     let along = circular * (1.0 + error * SPEED_ERROR * (2.0 * hash(seed_x, seed_y, 901) - 1.0))
     let outward = circular * error * RADIAL_ERROR * (2.0 * hash(seed_x, seed_y, 902) - 1.0)
     let vel = vec2(-around.y, around.x) * along + around * outward
-    Body { pos: around * radius, vel, mass, nearest: Near::Nothing, shown: mass, flash: 0.0, spark_age: none, sparks: 0.0 }
+    Body {
+        pos: around * radius
+        vel
+        mass
+        nearest: Near::Nothing
+        shown: mass
+        flash: 0.0
+        spark_age: none
+        sparks: 0.0
+    }
 }
 
 /// Body `i` of a new disk: the protoplanets first, then grains, fewer of them farther out.
@@ -176,14 +185,14 @@ fn merged(heavier: Body, lighter: Body) -> Body {
     let mass = heavier.mass + lighter.mass
     let reduced = heavier.mass * lighter.mass / mass
     Body {
-        pos: heavier.pos,
-        vel: (heavier.vel * heavier.mass + lighter.vel * lighter.mass) / mass,
-        mass,
-        nearest: heavier.nearest,
-        shown: heavier.shown,
-        flash: heavier.flash.max(reduced.sqrt().min(MOST_FLASH)),
-        spark_age: heavier.spark_age,
-        sparks: heavier.sparks,
+        pos: heavier.pos
+        vel: (heavier.vel * heavier.mass + lighter.vel * lighter.mass) / mass
+        mass
+        nearest: heavier.nearest
+        shown: heavier.shown
+        flash: heavier.flash.max(reduced.sqrt().min(MOST_FLASH))
+        spark_age: heavier.spark_age
+        sparks: heavier.sparks
     }
 }
 
@@ -201,12 +210,30 @@ fn after_merge(index: usize, me: Body, other: Body) -> Body {
     if me.mass > other.mass || (me.mass == other.mass && index < partner) {
         return merged(me, other)
     }
-    Body { pos: me.pos, vel: me.vel, mass: 0.0, nearest: me.nearest, shown: me.shown, flash: 0.0, spark_age: me.spark_age, sparks: me.sparks }
+    Body {
+        pos: me.pos
+        vel: me.vel
+        mass: 0.0
+        nearest: me.nearest
+        shown: me.shown
+        flash: 0.0
+        spark_age: me.spark_age
+        sparks: me.sparks
+    }
 }
 
 /// Nothing, out of the way.
 fn gone() -> Body {
-    Body { pos: vec2(1000000.0, 1000000.0), vel: vec2(0.0, 0.0), mass: 0.0, nearest: Near::Nothing, shown: 0.0, flash: 0.0, spark_age: none, sparks: 0.0 }
+    Body {
+        pos: vec2(1000000.0, 1000000.0)
+        vel: vec2(0.0, 0.0)
+        mass: 0.0
+        nearest: Near::Nothing
+        shown: 0.0
+        flash: 0.0
+        spark_age: none
+        sparks: 0.0
+    }
 }
 
 /// A body taken in: on toward the one that took it, `into` (the star, if it fell in), fading,
@@ -226,7 +253,16 @@ fn slide_in(taken: Body, into: Body, visual_step_s: f32) -> Body {
         destination = into.pos
     }
     let pos = taken.pos + (destination - taken.pos) * (1.0 - (-SLIDE_RATE * visual_step_s).exp())
-    Body { pos, vel: vec2(0.0, 0.0), mass: 0.0, nearest: taken.nearest, shown, flash, spark_age: older(taken.spark_age, visual_step_s), sparks: taken.sparks }
+    Body {
+        pos,
+        vel: vec2(0.0, 0.0)
+        mass: 0.0
+        nearest: taken.nearest
+        shown
+        flash
+        spark_age: older(taken.spark_age, visual_step_s)
+        sparks: taken.sparks
+    }
 }
 
 /// How `me` is pulled by the star.
@@ -237,14 +273,22 @@ fn star_pull(me: Body) -> Vec2 {
 
 /// `age` seconds, `by` on.
 fn older(age: f32?, by: f32) -> f32? = match age {
-    none => none,
-    a => a + by,
+    none => none
+    a => a + by
 }
 
 /// Body `index`, `me`, a step on, `pulled` so, its nearest now `nearest`, and `partner` its
 /// nearest of the step before: merged with it if they hold together, swallowed if it falls
 /// into the star, sliding into what took it if something did.
-fn advanced(index: usize, me: Body, partner: Body, pulled: Vec2, nearest: Near, step_s: f32, visual_step_s: f32) -> Body {
+fn advanced(
+    index: usize
+    me: Body
+    partner: Body
+    pulled: Vec2
+    nearest: Near
+    step_s: f32
+    visual_step_s: f32
+) -> Body {
     let mut body = after_merge(index, me, partner)
     // It took another in: sparks fly off it.
     body.spark_age = older(body.spark_age, visual_step_s)
@@ -260,7 +304,13 @@ fn advanced(index: usize, me: Body, partner: Body, pulled: Vec2, nearest: Near, 
         body.nearest = nearest
         // Fallen into the star: it flares in the body's colour.
         if body.pos.dot(body.pos) < STAR_RADIUS * STAR_RADIUS {
-            body = Body { flash: body.mass.sqrt().min(MOST_FLASH), vel: vec2(0.0, 0.0), mass: 0.0, nearest: Near::Star, ..body }
+            body = Body {
+                flash: body.mass.sqrt().min(MOST_FLASH)
+                vel: vec2(0.0, 0.0)
+                mass: 0.0
+                nearest: Near::Star
+                ..body
+            }
         }
         return body
     }
@@ -278,10 +328,10 @@ fn advanced(index: usize, me: Body, partner: Body, pulled: Vec2, nearest: Near, 
 /// seen there in one word, for the atomic max to keep the two together.
 @Room @Clear
 struct Cells {
-    pub light: gpu::Atomic<f32>,
-    pub tinted: gpu::Atomic<f32>,
-    pub shadow: gpu::Atomic<f32>,
-    pub lens: gpu::Atomic<u32>,
+    pub light: gpu::Atomic<f32>
+    pub tinted: gpu::Atomic<f32>
+    pub shadow: gpu::Atomic<f32>
+    pub lens: gpu::Atomic<u32>
 }
 
 /// The most cells the grid has: a bigger window has cells of more than a pixel.
@@ -343,10 +393,10 @@ struct Cells {
 /// The cells over the window: its corner, in pixels from the window's middle; how many
 /// across and down; how many to a pixel; and the disk's outer radius, in pixels.
 pub struct Grid {
-    pub origin: Vec2,
-    pub area: gpu::Area,
-    pub cells_per_px: f32,
-    pub reach_px: f32,
+    pub origin: Vec2
+    pub area: gpu::Area
+    pub cells_per_px: f32
+    pub reach_px: f32
 }
 
 impl Copy for Grid {}
@@ -360,12 +410,9 @@ fn grid_of(window: Vec2) -> Grid {
     if pixels > MAX_CELLS as f32 {
         cells_per_px = (MAX_CELLS as f32 / pixels).sqrt() * 0.99
     }
-    Grid {
-        origin: window * -0.5,
-        area: gpu::Area { width: (window.x * cells_per_px).ceil() as u32, height: (window.y * cells_per_px).ceil() as u32 },
-        cells_per_px,
-        reach_px,
-    }
+    Grid { origin: window * -0.5, area: gpu::Area { width: (window.x * cells_per_px).ceil() as u32, height: (
+        window.y * cells_per_px
+    ).ceil() as u32 }, cells_per_px, reach_px }
 }
 
 /// Where a point `p` pixels from the window's middle falls among the cells, a cell's middle
@@ -545,17 +592,17 @@ fn dust_colour(light: f32, tinted: f32, shadow: f32) -> Vec3 {
 /// What a body's pull from the others comes to as they're gone through: the force so far,
 /// and the nearest with mass yet, how far away squared.
 struct Pull {
-    pub force: Vec2,
-    pub nearest: Near,
-    pub apart: f32,
+    pub force: Vec2
+    pub nearest: Near
+    pub apart: f32
 }
 
 impl Copy for Pull {}
 
 /// What the others' pull needs of a body: where it is and how heavy.
 struct Mass {
-    pub at: Vec2,
-    pub mass: f32,
+    pub at: Vec2
+    pub mass: f32
 }
 
 impl Copy for Mass {}
@@ -579,7 +626,12 @@ fn advance(index: usize, bodies: &gpu::Buffer<Body>, step_s: f32, visual_step_s:
     let me = bodies.get(index)
     let start = Pull { force: star_pull(me), nearest: Near::Nothing, apart: 1.0e12 }
     let mass = (b: Body) => Mass { at: b.pos, mass: b.mass }
-    let pull = gpu::tiled(bodies, mass, start, (pull: Pull, j: usize, other: Mass) => pulled_by(pull, index, me, j, other))
+    let pull = gpu::tiled(
+        bodies
+        mass
+        start
+        (pull: Pull, j: usize, other: Mass) => pulled_by(pull, index, me, j, other)
+    )
     let partner = bodies.get(me.nearest.body() else index)
     advanced(index, me, partner, pull.force, pull.nearest, step_s, visual_step_s)
 }
@@ -588,19 +640,27 @@ fn advance(index: usize, bodies: &gpu::Buffer<Body>, step_s: f32, visual_step_s:
 /// bright in the middle, its tint (0 a grain, 1 a planet), how its brightness falls off toward
 /// its edge, and, for a ball, how round it is and which way the star is.
 pub struct Dot {
-    pub at: Vec2,
-    pub across: f32,
-    pub shine: f32,
-    pub tint: f32,
-    pub power: f32,
-    pub lit_by: Vec2,
-    pub roundness: f32,
+    pub at: Vec2
+    pub across: f32
+    pub shine: f32
+    pub tint: f32
+    pub power: f32
+    pub lit_by: Vec2
+    pub roundness: f32
 }
 
 impl Copy for Dot {}
 
 /// A flat dot falling off evenly, given where, how wide and how bright with `..`.
-@const FLAT: Dot = Dot { at: vec2(0.0, 0.0), across: 1.0, shine: 0.0, tint: 0.0, power: 1.0, lit_by: vec2(0.0, 0.0), roundness: 0.0 }
+@const FLAT: Dot = Dot {
+    at: vec2(0.0, 0.0)
+    across: 1.0
+    shine: 0.0
+    tint: 0.0
+    power: 1.0
+    lit_by: vec2(0.0, 0.0)
+    roundness: 0.0
+}
 
 /// The cells within `reach` of `at` along a side of the grid `cells` long: from the first,
 /// `x`, up to (not with) the last, `y`.
@@ -677,7 +737,15 @@ fn count_body(cells: &Cells, g: Grid, index: u32, body: Body, seen_s: f32) {
     let at = cell_index(g, on_screen(g, body.pos))
     let from_star = at - cell_index(g, vec2(0.0, 0.0))
     let away = from_star * (1.0 / from_star.length.max(0.001))
-    let dot = Dot { at, across, shine, tint, lit_by: -away, roundness: across.smoothstep(ROUND_FROM_CELLS, ROUND_BY_CELLS), ..FLAT }
+    let dot = Dot {
+        at,
+        across
+        shine
+        tint
+        lit_by: -away
+        roundness: across.smoothstep(ROUND_FROM_CELLS, ROUND_BY_CELLS)
+        ..FLAT
+    }
     // A streak of where it was a moment ago, fading behind it.
     let streak = on_screen(g, body.vel) * (DISK_SECONDS_PER_SECOND * STREAK_S * g.cells_per_px)
     let samples = (streak.length / (across * STREAK_OVERLAP)).ceil().clamp(1.0, MOST_STREAK_SAMPLES) as i32
@@ -697,7 +765,11 @@ fn count_body(cells: &Cells, g: Grid, index: u32, body: Body, seen_s: f32) {
     if body.flash > GONE_FLASH {
         let flare = if body.nearest == Near::Star { STAR_FLARE_SCALE } else { 1.0 }
         let wide = across + GLOW_CELLS_PER_FLASH * body.flash * flare
-        splat(cells, g, Dot { at, across: wide, shine: GLOW_SHINE_PER_FLASH * body.flash * shown, tint, power: 2.0, ..FLAT })
+        splat(
+            cells
+            g
+            Dot { at, across: wide, shine: GLOW_SHINE_PER_FLASH * body.flash * shown, tint, power: 2.0, ..FLAT }
+        )
     }
     // The sparks its last merge threw off, flying out and slowing.
     let age = body.spark_age

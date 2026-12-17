@@ -16,109 +16,122 @@
 /// built with, and what builds anything else.
 pub struct Package {
     /// What `use` names it by: `json` for `use json`.
-    pub name: string,
+    pub name: string
     /// One line on what it's for.
-    pub about: string = "",
+    pub about: string = ""
     /// Its licence, as SPDX writes it: `MIT`, `Apache-2.0`.
-    pub license: string = "",
+    pub license: string = ""
     /// What it uses, each where to find it: other packages, and C code.
-    pub uses: List<Dependency> = default(),
+    pub uses: List<Dependency> = default()
     /// The programs that build what `uses` doesn't say how to: run in order before it's linked,
     /// each from the package's folder.
-    pub build: List<Command> = default(),
+    pub build: List<Command> = default()
 }
 
 /// A program to run: `make` with `-C libs/cui`.
 pub struct Command {
-    pub program: string,
-    pub args: List<string> = default(),
+    pub program: string
+    pub args: List<string> = default()
     /// Where it's run, relative to the `@package.som`.
-    pub folder: string = ".",
+    pub folder: string = "."
 }
 
 /// What a package uses, and where it's found.
 pub enum Dependency {
     /// A package in a folder of this computer, relative to the `@package.som`: `../anim`.
-    Local { path: string },
+    Local { path: string }
     /// A package in a git repository, at a tag, branch or commit: `github.com/Somfic/som-libs`, `v1`.
-    Git { url: string, at: string },
+    Git { url: string, at: string }
     /// C or C++ code of a git repository, compiled with the package and linked into whatever uses it, as
     /// `use <name>`. Fetched at the commit `@package.lock` says, as a `Git` one is.
     Extern {
         /// As `Git` says it.
-        url: string,
-        at: string,
+        url: string
+        at: string
         /// What `use` calls it: the repository's name if it says nothing. Several that say
         /// the same are one library, which is how one is made of more than one repository.
-        name: string = "",
+        name: string = ""
         /// The header `use <name>` imports, as `from` says it: `SDL3/SDL.h`; `<name>.h` if it says
         /// nothing, found anywhere in the library's folder.
-        header: string = "",
+        header: string = ""
         /// What's compiled of the repository, as globs from its folder: `src/*.c`, `**/*.cpp`.
-        sources: List<string> = default(),
+        sources: List<string> = default()
         /// Of those, what isn't, as globs too.
-        skip: List<string> = default(),
+        skip: List<string> = default()
         /// C of this package, relative to the `@package.som`, compiled with the library: what makes
         /// it usable from som, the glue.
-        glue: List<string> = default(),
+        glue: List<string> = default()
         /// Where `#include` looks in the repository, relative to its folder: the folder itself if it
         /// says nothing, and nowhere in it with `[]`.
-        include: List<string> = ["."],
+        include: List<string> = ["."]
         /// Directories of the repository whose headers are the library's own: `use extern` takes the
         /// constants and types of what they declare, as of the headers in a folder named like the
         /// library. `include`, for a header that is in no such folder.
-        headers: List<string> = default(),
+        headers: List<string> = default()
         /// `-D` for each: `NDEBUG`, `CUI_BUILDING=1`.
-        defines: List<string> = default(),
+        defines: List<string> = default()
         /// More flags for the C compiler: `-O3`, `-fno-exceptions`.
-        flags: List<string> = default(),
+        flags: List<string> = default()
         /// Unified diffs applied to it, relative to the `@package.som` (`git diff` writes them): what
         /// the package changes of the code, kept as files, not as a copy of the code.
-        patches: List<string> = default(),
-    },
+        patches: List<string> = default()
+    }
 }
 
 /// The package in the folder `path`, relative to the `@package.som`: `local("../anim")`.
-pub fn local(path: string) -> Dependency = Dependency::Local { path };
+pub fn local(path: string) -> Dependency = Dependency::Local { path }
 
 /// The package in the git repository at `url`, at the tag, branch or commit `at`:
 /// `git("github.com/Somfic/som-libs", "v1")`.
-pub fn git(url: string, at: string) -> Dependency = Dependency::Git { url, at };
+pub fn git(url: string, at: string) -> Dependency = Dependency::Git { url, at }
 
 /// `program` run with `args`, from the package's folder: `run("make", ["-C", "libs/cui"])`.
-pub fn run(program: string, args: List<string>) -> Command = Command { program, args };
+pub fn run(program: string, args: List<string>) -> Command = Command { program, args }
 
 impl Package {
     /// As the compiler reads it: a line for each of its parts, `name json`, its texts with
     /// `\`, line breaks and spaces escaped, `\\`, `\n` and `\s`, so each is one word. A C
     /// dependency's settings follow its line, one each, as `extern.sources a b`.
     pub prop written: string {
-        let mut out = "name {word(&.name)}\nabout {word(&.about)}\nlicense {word(&.license)}\n";
+        let mut out = "name {word(&.name)}\nabout {word(&.about)}\nlicense {word(&.license)}\n"
         for i in 0..self.uses.len {
             out += match &self.uses[i] {
-                Dependency::Local { path } => "local {word(path)}\n",
-                Dependency::Git { url, at } => "git {word(url)} {word(at)}\n",
-                Dependency::Extern { url, at, name, header, sources, skip, glue, include, headers, defines, flags, patches } => {
-                    let mut c = "extern {word(url)} {word(at)} {word(name)} {word(header)}\n";
-                    c += words("sources", sources);
-                    c += words("skip", skip);
-                    c += words("glue", glue);
-                    c += words("include", include);
-                    c += words("headers", headers);
-                    c += words("defines", defines);
-                    c += words("flags", flags);
-                    c += words("patches", patches);
+                Dependency::Local { path } => "local {word(path)}\n"
+                Dependency::Git { url, at } => "git {word(url)} {word(at)}\n"
+                Dependency::Extern {
+                    url,
+                    at
+                    name
+                    header
+                    sources
+                    skip
+                    glue
+                    include
+                    headers
+                    defines
+                    flags
+                    patches
+                } => {
+                    let mut c = "extern {word(url)} {word(at)} {word(name)} {word(header)}\n"
+                    c += words("sources", sources)
+                    c += words("skip", skip)
+                    c += words("glue", glue)
+                    c += words("include", include)
+                    c += words("headers", headers)
+                    c += words("defines", defines)
+                    c += words("flags", flags)
+                    c += words("patches", patches)
                     c
                 }
-            };
+            }
         }
         for i in 0..self.build.len {
-            let step = &self.build[i];
-            out += "build {word(&step.folder)} {word(&step.program)}";
+            let step = &self.build[i]
+            out += "build {word(&step.folder)} {word(&step.program)}"
             for j in 0..step.args.len {
-                out += " {word(&step.args[j])}";
+                out += " {word(&step.args[j])}"
             }
-            out += "\n";
+            out += "\n"
         }
         out
     }
@@ -127,14 +140,14 @@ impl Package {
 /// `extern.key a b`: the words of `items` after the key, or nothing if there are none.
 fn words(key: string, items: &List<string>) -> string {
     if items.len == 0 {
-        return "";
+        return ""
     }
-    let mut out = "extern.{key}";
+    let mut out = "extern.{key}"
     for i in 0..items.len {
-        out += " {word(&items[i])}";
+        out += " {word(&items[i])}"
     }
     out + "\n"
 }
 
 /// `value` as one word: `a\sb` for `a b`.
-fn word(value: &string) -> string = value.replace(&"\\", &"\\\\").replace(&"\n", &"\\n").replace(&" ", &"\\s");
+fn word(value: &string) -> string = value.replace(&"\\", &"\\\\").replace(&"\n", &"\\n").replace(&" ", &"\\s")

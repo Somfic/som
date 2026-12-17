@@ -16,15 +16,17 @@ impl Copy for Tonemap {}
 
 impl Tonemap {
     /// The curve numbered `n` (`Tonemap as u32`): what a shader is given, as a uniform can't be an enum. AgX for a number that isn't one.
-    pub fn numbered(n: u32) -> Tonemap = if n == 1 { Tonemap::Aces } else if n == 2 { Tonemap::Reinhard } else if n == 3 { Tonemap::Off } else { Tonemap::Agx };
+    pub fn numbered(n: u32) -> Tonemap = if n == 1 { Tonemap::Aces } else if n == 2 {
+        Tonemap::Reinhard
+    } else if n == 3 { Tonemap::Off } else { Tonemap::Agx }
 
     /// `light` eased by the curve.
     pub fn apply(self, light: Color<Linear>) -> Color<Linear> = match self {
-        Tonemap::Agx => light.agx(),
-        Tonemap::Aces => light.aces(),
-        Tonemap::Reinhard => light.reinhard(),
-        Tonemap::Off => light.clamp(0.0, 1.0),
-    };
+        Tonemap::Agx => light.agx()
+        Tonemap::Aces => light.aces()
+        Tonemap::Reinhard => light.reinhard()
+        Tonemap::Off => light.clamp(0.0, 1.0)
+    }
 }
 
 /// A pixel of `light` as it's shown: multiplied by the exposure (`Exposure::value`) and divided by

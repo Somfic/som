@@ -93,12 +93,22 @@ fn main() {
     let mut who = Player::new(body)
     // What the demo's own player does: its run cycle travels 3.2 metres a second, and these are its clips.
     who.walk_speed = 3.2
-    who.clips = Clips { idle: string::from("Idle-cycle"), run: string::from("running_nogun-cycle"), rising: string::from("jump_2_upwards-cycle"), falling: string::from("jump_4_falling-cycle") }
+    who.clips = Clips {
+        idle: string::from("Idle-cycle")
+        run: string::from("running_nogun-cycle")
+        rising: string::from("jump_2_upwards-cycle")
+        falling: string::from("jump_4_falling-cycle")
+    }
     world.add(player, who)
     // The camera the player's behaviour places each frame.
     let camera = world.spawn()
     world.add(camera, ecs::Name::of("Camera"))
-    world.add(camera, Eye { fly: Fly::new(gpu::Camera::looking(vec3(-12.0, 3.0, 0.0), vec3(-8.0, 1.6, 0.0)).range(0.05, 1000.0), 4.0) })
+    world.add(
+        camera
+        Eye {
+            fly: Fly::new(gpu::Camera::looking(vec3(-12.0, 3.0, 0.0), vec3(-8.0, 1.6, 0.0)).range(0.05, 1000.0), 4.0)
+        }
+    )
 
     game.scripts.add<Player>()
     game.scripts.add<FootPlacement>()

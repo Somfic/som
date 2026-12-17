@@ -183,7 +183,7 @@ pub fn distance_to(points: &List<Vec2>, p: Vec2) -> f32 {
 }
 
 /// How much an arc's sides turn from one to the next, at most (`arc`): ten degrees, which is less than a run's (`RUN_TURN`), so the sides of an arc are one run.
-pub @const ARC_TURN: f32 = 0.17454;
+pub @const ARC_TURN: f32 = 0.17454
 
 /// The points of an arc of the circle of `radius` round `centre`, from the angle `from` to the angle `to` (radians; the angle is from the plan's x towards its y, so to go the other way
 /// round `to` is below `from`): both its ends, and between them as many as keep the outline from turning more than `turn` (`ARC_TURN`) at each, evenly. Put in an outline between two straight

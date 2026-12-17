@@ -12,8 +12,17 @@
 /// @fragment
 /// fn stonework(p: gbuffer::Passed, d: &gbuffer::Draw) -> gbuffer::Surface = materials::kit::tiled<patterns::Ashlar>(p, d, patterns::Edges::far());
 /// ```
-pub fn tiled<T: patterns::Pattern>(p: gbuffer::Passed, draw: &gbuffer::Draw, edges: patterns::Edges) -> gbuffer::Surface {
-    let numbers = patterns::Numbers { first: draw.told, second: draw.told_more, third: draw.told_third, fourth: draw.told_fourth }
+pub fn tiled<T: patterns::Pattern>(
+    p: gbuffer::Passed
+    draw: &gbuffer::Draw
+    edges: patterns::Edges
+) -> gbuffer::Surface {
+    let numbers = patterns::Numbers {
+        first: draw.told
+        second: draw.told_more
+        third: draw.told_third
+        fourth: draw.told_fourth
+    }
     let pattern = T::told(&numbers, 0)
     let metres = numbers.metres().max(0.01)
     // Where the place is on the surface: along it and how high it is, on a face that stands up (so that courses are level the world over); across it both ways, on one that lies flat.
@@ -50,11 +59,16 @@ pub fn tiled<T: patterns::Pattern>(p: gbuffer::Passed, draw: &gbuffer::Draw, edg
     let up = if lying { vec3(0.0, 0.0, -1.0) } else { vec3(0.0, 1.0, 0.0) }
     let bend = (across * towards.x + up * towards.y) * (near * near * 0.8)
     let bent = made.shading_normal() - bend
-    let shaped = made.with_shading_normal(if bent.length > 0.0001 { bent.normalized } else { made.shading_normal() }).with_occlusion(made.occlusion() * (1.0 - 0.5 * near))
+    let shaped = made.with_shading_normal(
+        if bent.length > 0.0001 { bent.normalized } else { made.shading_normal() }
+    ).with_occlusion(made.occlusion() * (1.0 - 0.5 * near))
     let tinted = shaped.tinted(vec3(shade * (1.0 + warm), shade, shade * (1.0 - warm)))
     if draw.seamed < 0.5 { return tinted }
     // A seam with a picture of what fills it: that picture in it, read where the place is on the surface (one mortar from joint to joint), the piece's colour fading into it.
     let filling = draw.seam.sample(at / metres).rgb.to_linear() as Vec3
     let kept = (into * into * (3.0 - 2.0 * into)).max(far)
-    tinted.with_albedo(filling * light * (1.0 - kept) + (made.albedo() as Vec3) * vec3(light * (1.0 + warm), light, light * (1.0 - warm)) * kept)
+    tinted.with_albedo(
+        filling * light * (1.0 - kept)
+            + (made.albedo() as Vec3) * vec3(light * (1.0 + warm), light, light * (1.0 - warm)) * kept
+    )
 }

@@ -12,20 +12,20 @@ use ik
 
 /// A leg being swung: which limb, how long it has swung and how long the swing is, in seconds, where its end was in the world when it lifted and how it was turned, and where it is to land.
 mod struct Swing {
-    pub limb: usize,
-    pub time: f32,
-    pub length: f32,
-    pub from: Vec3,
-    pub turned: Quat,
-    pub to: Vec3,
+    pub limb: usize
+    pub time: f32
+    pub length: f32
+    pub from: Vec3
+    pub turned: Quat
+    pub to: Vec3
     /// How far to the side of the way the body falls its end was from the middle of what it stood on when it lifted: what it keeps of that where it lands.
-    pub side: Vec3,
+    pub side: Vec3
     /// Whether it is a step that closes the body's stance, back to what its posture has, and not one that catches it.
-    pub closing: bool,
+    pub closing: bool
     /// Whether its end has been off the ground yet: it hasn't landed till it has.
-    pub lifted: bool,
+    pub lifted: bool
     /// Whether the body's weight has been shifted off it and it is lifted: till then `time` is how long it has been shifting.
-    pub shifted: bool,
+    pub shifted: bool
 }
 
 impl Copy for Swing {}
@@ -61,7 +61,15 @@ mod fn pose_of(skeleton: &anim::Skeleton, current: &List<Transform>) -> anim::Po
 
 /// The leg `limb` of a body at `current` turned so its end is at `target` in the world, turned `turned`, as rotations for each of its joints put in `locals` (relative to each one's parent). A three-joint leg is solved
 /// exactly, its knee bending the way it bends now or, straight, the way its hinge folds it; a longer one by FABRIK.
-mod fn reach(skeleton: &anim::Skeleton, morphology: &Morphology, current: &List<Transform>, limb: &Limb, target: Vec3, turned: Quat, locals: &mut List<Transform>) {
+mod fn reach(
+    skeleton: &anim::Skeleton
+    morphology: &Morphology
+    current: &List<Transform>
+    limb: &Limb
+    target: Vec3
+    turned: Quat
+    locals: &mut List<Transform>
+) {
     let mut pose = pose_of(skeleton, current)
     let end = limb.end() else return
     if limb.chain.len == 3 {
@@ -79,8 +87,10 @@ mod fn reach(skeleton: &anim::Skeleton, morphology: &Morphology, current: &List<
             let bind = skeleton.bind_pose().places(skeleton)
             let thigh_bind = bind.get(*root) else return
             match part.articulation {
-                Articulation::Hinge { fold, min, max } => bend = -(top.rotation * thigh_bind.rotation.inverse).rotate(fold),
-                _ => {},
+                Articulation::Hinge { fold, min, max } => bend = -(top.rotation * thigh_bind.rotation.inverse).rotate(
+                    fold
+                )
+                _ => {}
             }
         }
         ik::two_bone(skeleton, &mut pose, *root, *mid, end, target, knee.position + bend.normalized)

@@ -4,7 +4,10 @@ use som::io
 // and picking another makes the figure that model, where it stands: its skin, its ragdoll and the animations an interaction has retargeted onto it are made again for the new skeleton.
 
 /// Whether a file called `name` is a model this reads.
-mod fn is_model(name: &string) -> bool = name.ends_with(&".xps") || name.ends_with(&".mesh") || name.ends_with(&".glb") || name.ends_with(&".gltf");
+mod fn is_model(name: &string) -> bool = name.ends_with(&".xps")
+    || name.ends_with(&".mesh")
+    || name.ends_with(&".glb")
+    || name.ends_with(&".gltf")
 
 /// The models in the folder at `folder`: the ones in it, and those in each folder in it (a model comes with its pictures, which are in the folder it is in): their paths, in order. A name that can't be listed as a folder is a file.
 fn models_in(folder: &string) -> List<string> {
@@ -61,21 +64,21 @@ mod fn hidden_from(text: &string, count: usize) -> List<bool> {
 }
 
 /// Where the choice of which meshes of the model at `path` are hidden is kept: beside it, as `<model>.hidden`. A file like Nero's has every costume, weapon and form in it at once (an XPS has no variants, only meshes), and which are the ones to draw is for the person to say, once.
-mod fn hidden_file(path: &string) -> string = "{path}.hidden";
+mod fn hidden_file(path: &string) -> string = "{path}.hidden"
 
 /// The component of a figure whose model is picked from folders: what it lists, which is picked, and which it is.
 pub struct Casting {
-    files: List<string>,
-    labels: List<string>,
+    files: List<string>
+    labels: List<string>
     /// Which of the files is picked.
-    pub chosen: usize,
+    pub chosen: usize
     /// Which of them the figure is made of now, one past it; 0 if it is made of something that isn't in them.
-    applied: usize,
+    applied: usize
     /// What became of the last pick, to say.
-    status: string,
+    status: string
     /// Which of the figure's meshes were hidden when last looked at, to tell a change from the same, and whether the file beside the model has been read for this model.
-    parts: List<bool>,
-    parts_read: bool,
+    parts: List<bool>
+    parts_read: bool
 }
 
 impl Casting {
@@ -95,11 +98,13 @@ impl Casting {
             if *f == *current { applied = i + 1 }
         }
         let chosen = if applied > 0 { applied - 1 } else { 0 }
-        Casting { files, labels, chosen, applied, status: string::from(if applied > 0 { "pick a model" } else { "its model isn't in the folders" }), parts: List::empty(), parts_read: false }
+        Casting { files, labels, chosen, applied, status: string::from(if applied > 0 { "pick a model" } else {
+            "its model isn't in the folders"
+        }), parts: List::empty(), parts_read: false }
     }
 
     /// How many models there are to pick from.
-    pub prop count: usize = self.files.len;
+    pub prop count: usize = self.files.len
 
     /// How model `i` is called in the list.
     pub fn label(&self, i: usize) -> string? {
@@ -108,7 +113,7 @@ impl Casting {
     }
 
     /// What became of the last pick, in words.
-    pub prop said: string = Share::share(&self.status);
+    pub prop said: string = Share::share(&self.status)
 
     /// The path of the model the figure is made of, if it is one of those listed.
     fn current(&self) -> string? {
@@ -141,7 +146,16 @@ impl ecs::Inspect for Casting {
 
     fn inspect(&mut self, v: &mut any ecs::Visitor) {
         let plain = ecs::Look::plain()
-        let pick = ecs::Look::of(none, none, none, none, none, none, ecs::Tooltip::of("which model this figure is: picking another makes it that, where it stands"), none)
+        let pick = ecs::Look::of(
+            none
+            none
+            none
+            none
+            none
+            none
+            ecs::Tooltip::of("which model this figure is: picking another makes it that, where it stands")
+            none
+        )
         v.choice("model", &self.labels, &mut self.chosen, &pick)
         v.label("now", Share::share(&self.status), &plain)
         v.label("listed", "{self.files.len} in the folders", &plain)
@@ -151,16 +165,22 @@ impl ecs::Inspect for Casting {
 /// Gives the skin of a figure by the names its meshes have the material of human skin (`model::Skin::human`, which is also the kind of material it is, `model::Kind::Skin`): Dante's head and his bare upper body, which is his neck, chest and
 /// arms. His eyes are of the kind that is drawn without a line (`model::Kind::Eyes`), and what he wears of cloth. Others are left as they are.
 pub fn give_skin(read: &mut model::Model) {
-    for name in ["t_dante_head_d", "t_dante_naked_upperbody_d"] { read.give_skin(&string::from(name), &model::Skin::human()) }
-    for name in ["t_dante_caruncles_d", "t_dante_eye_demon_d"] { read.give_kind(&string::from(name), model::Kind::Eyes) }
+    for name in ["t_dante_head_d", "t_dante_naked_upperbody_d"] {
+        read.give_skin(&string::from(name), &model::Skin::human())
+    }
+    for name in ["t_dante_caruncles_d", "t_dante_eye_demon_d"] {
+        read.give_kind(&string::from(name), model::Kind::Eyes)
+    }
     // His hair is cards of its own (`t_dante_DT_white_dm`, strands on transparency), so it has the kind of hair and a look of its own.
     for name in ["t_dante_DT_white_dm"] { read.give_kind(&string::from(name), model::Kind::Hair) }
-    for name in ["t_dante_jacket_d", "t_dante_vest_d", "t_dante_lowerBody_d"] { read.give_kind(&string::from(name), model::Kind::Cloth) }
+    for name in ["t_dante_jacket_d", "t_dante_vest_d", "t_dante_lowerBody_d"] {
+        read.give_kind(&string::from(name), model::Kind::Cloth)
+    }
 }
 
 /// Makes the figure `e` the model at `path`: its skin, its ragdoll (of the weight it had, none if it had none) and its place are made again, and what hung from it (a shirt) goes. An interaction it is a part of is told, to
 /// retarget its animation again for the new skeleton. Fails, and leaves the figure what it was, if the model can't be read or has no skeleton.
-fn recast(world: &mut ecs::World, gpu: &mut wgpu::Gpu, e: ecs::Entity, path: &string) -> string! {
+fn recast(world: &mut ecs::World, gpu: &mut wgpu::Gpu, e: ecs::Entity, path: &string) -> string!{
     let mut read = model::Model::load(Share::share(path))?
     give_skin(&mut read)
     let xps = path.ends_with(&".xps") || path.ends_with(&".mesh")
@@ -205,7 +225,9 @@ fn recast(world: &mut ecs::World, gpu: &mut wgpu::Gpu, e: ecs::Entity, path: &st
         {
             let sim = world.get_mut<Simulation>(*sim_entity) else fail "no simulation to put the ragdoll in"
             sim.remove_doll(e)
-            if !sim.add_doll(e, &made.skeleton, Transform::at(at.position), &points, &made_ragdoll.build(), &joints) { fail "no ragdoll could be made of it" }
+            if !sim.add_doll(e, &made.skeleton, Transform::at(at.position), &points, &made_ragdoll.build(), &joints) {
+                fail "no ragdoll could be made of it"
+            }
             sim.set_parts(e, by_part)
             if walked {
                 sim.set_role(e, physics::Role::Free)
@@ -248,8 +270,8 @@ pub fn drive_castings(world: &mut ecs::World, gpu: &mut wgpu::Gpu, seen: &mut u6
         let result = recast(world, gpu, e, &path)
         let c = world.get_mut<Casting>(e) else continue
         match result {
-            fail err => c.done("couldn't make it {path}: {err}", false),
-            said => c.done(said, true),
+            fail err => c.done("couldn't make it {path}: {err}", false)
+            said => c.done(said, true)
         }
     }
     // Which meshes of each figure are hidden: read from the file beside its model when it is made (or first seen), and written there when it is changed in Properties, so the choice is kept.
@@ -304,7 +326,8 @@ fn keep_parts(world: &mut ecs::World, e: ecs::Entity) {
     }
     // A change the person made (not the first look, which only learns what is hidden) is kept.
     if changed && read {
-        io::File::write(Share::share(&file), hidden_text(&now)) else e => println("couldn't keep which meshes are hidden: {e}")
+        io::File::write(Share::share(&file), hidden_text(&now))
+            else e => println("couldn't keep which meshes are hidden: {e}")
     }
     let c = world.get_mut<Casting>(e) else return
     c.parts = now

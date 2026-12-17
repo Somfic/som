@@ -2,28 +2,60 @@
 
 /// A stack of stone of the tag `tag` from `base` (the middle of its foot) up to `top`, `size` along `along` and across it (`out`, the other way on the ground), under a cap of the tag `cap_tag` a
 /// little wider than it, with the dark of its flue in the top of the cap.
-pub fn stack(built: &mut Built, tag: &string, cap_tag: &string, base: Vec3, top: f32, size: Vec2, along: Vec3, out: Vec3) {
+pub fn stack(
+    built: &mut Built
+    tag: &string
+    cap_tag: &string
+    base: Vec3
+    top: f32
+    size: Vec2
+    along: Vec3
+    out: Vec3
+) {
     let up = vec3(0.0, 1.0, 0.0)
     if top - base.y < 0.1 { return }
     let corner = (x: f32, z: f32, y: f32) => vec3(base.x, y, base.z) + along * x + out * z
     built.block(tag, corner(-size.x * 0.5, -size.y * 0.5, base.y), along, out, vec3(size.x, top - 0.2 - base.y, size.y))
-    built.square_block(cap_tag, corner(-size.x * 0.5 - 0.06, -size.y * 0.5 - 0.06, top - 0.2), along, out, vec3(size.x + 0.12, 0.2, size.y + 0.12))
+    built.square_block(
+        cap_tag
+        corner(-size.x * 0.5 - 0.06, -size.y * 0.5 - 0.06, top - 0.2)
+        along
+        out
+        vec3(size.x + 0.12, 0.2, size.y + 0.12)
+    )
     let dark = vec4(0.02, 0.02, 0.02, 1.0)
-    let (a, b, c, d) = (corner(-size.x * 0.3, -size.y * 0.3, top + 0.002), corner(size.x * 0.3, -size.y * 0.3, top + 0.002), corner(size.x * 0.3, size.y * 0.3, top + 0.002), corner(-size.x * 0.3, size.y * 0.3, top + 0.002))
-    built.quad_coloured(cap_tag, a, b, c, d, picture(a, up), picture(b, up), picture(c, up), picture(d, up), up, [dark, dark, dark, dark])
+    let (a, b, c, d) = (
+        corner(-size.x * 0.3, -size.y * 0.3, top + 0.002)
+        corner(size.x * 0.3, -size.y * 0.3, top + 0.002)
+        corner(size.x * 0.3, size.y * 0.3, top + 0.002)
+        corner(-size.x * 0.3, size.y * 0.3, top + 0.002)
+    )
+    built.quad_coloured(
+        cap_tag
+        a
+        b
+        c
+        d
+        picture(a, up)
+        picture(b, up)
+        picture(c, up)
+        picture(d, up)
+        up
+        [dark, dark, dark, dark]
+    )
 }
 
 /// Chimneys on each closed crest that `when` says yes to (a tower's roof, flat or under a peak): `count` stacks, each `reach` of the way from the middle of it to its ring, at an angle round it drawn
 /// from the scene's seed, `size` along and across, rising `above` over the roof where it stands (`Crest::top_at`), so that one through a cone is as much over it as one on a flat roof. Of the tags
 /// `tag` and `cap_tag` (`stack`). Each is a `Solid`, so that what is made after it on the crest (its merlons) is not where it is.
 pub struct Chimney {
-    pub tag: string,
-    pub cap_tag: string,
-    pub when: fn(&Crest) -> bool,
-    pub count: i32,
-    pub reach: f32,
-    pub size: Vec2,
-    pub above: f32,
+    pub tag: string
+    pub cap_tag: string
+    pub when: fn(&Crest) -> bool
+    pub count: i32
+    pub reach: f32
+    pub size: Vec2
+    pub above: f32
 }
 
 impl Detail for Chimney {
@@ -41,7 +73,16 @@ impl Detail for Chimney {
             let top = crest.top_at(at) + .above
             let (along, out) = (vec3(-way.y, 0.0, way.x), vec3(way.x, 0.0, way.y))
             stack(&mut scene.built, &.tag, &.cap_tag, lift(at, crest.y - 0.3), top, .size, along, out)
-            scene.claim(at - way * (.size.y * 0.5), vec2(-way.y, way.x), way, -.size.x * 0.5, .size.x * 0.5, .size.y, crest.y - 0.3, top)
+            scene.claim(
+                at - way * (.size.y * 0.5)
+                vec2(-way.y, way.x)
+                way
+                -.size.x * 0.5
+                .size.x * 0.5
+                .size.y
+                crest.y - 0.3
+                top
+            )
         }
     }
 }

@@ -4,23 +4,23 @@
 /// in a crack), and which stone it is in (a number over 0 up to 1 its neighbours don't share; 0 for joints and for what isn't stones), for the renderer to shade each its own.
 @Copy
 pub struct Texel {
-    pub colour: Vec3,
-    pub height: f32,
-    pub roughness: f32 = 0.9,
-    pub metal: f32 = 0.0,
-    pub occlusion: f32 = 1.0,
-    pub stone: f32 = 0.0,
+    pub colour: Vec3
+    pub height: f32
+    pub roughness: f32 = 0.9
+    pub metal: f32 = 0.0
+    pub occlusion: f32 = 1.0
+    pub stone: f32 = 0.0
 }
 
 /// How a material's pictures are drawn: `size` pixels each way, covering `metres`, `depth` metres from its highest to its deepest, the renderer shading each stone `variation` apart,
 /// and what each pixel is (`texel`, at its place from 0 up to 1 each way, which wraps: the pictures tile). `name` is what they are called.
 pub struct Painter {
-    pub name: string,
-    pub size: i32,
-    pub metres: f32,
-    pub depth: f32,
-    pub variation: f32 = 0.0,
-    pub texel: fn(f32, f32) -> Texel,
+    pub name: string
+    pub size: i32
+    pub metres: f32
+    pub depth: f32
+    pub variation: f32 = 0.0
+    pub texel: fn(f32, f32) -> Texel
 }
 
 impl Painter {
@@ -54,21 +54,34 @@ impl Painter {
                 normal.push(pack(d.x * 0.5 + 0.5, d.y * 0.5 + 0.5, d.z * 0.5 + 0.5))
             }
         }
-        structure::Drawn { colour: image::Image::from_rgba8(n, n, colour.as_slice()), normal: image::Image::from_rgba8(n, n, normal.as_slice()), surface: image::Image::from_rgba8(n, n, surface.as_slice()), height: image::Image::from_rgba8(n, n, height.as_slice()) }
+        structure::Drawn {
+            colour: image::Image::from_rgba8(n, n, colour.as_slice())
+            normal: image::Image::from_rgba8(n, n, normal.as_slice())
+            surface: image::Image::from_rgba8(n, n, surface.as_slice())
+            height: image::Image::from_rgba8(n, n, height.as_slice())
+        }
     }
 
     /// The pictures as a material has them, drawn (`paint`), called after the painter.
-    pub fn pictures(&self) -> structure::Pictures = structure::Pictures { drawn: self.paint(), ..self.unpainted() };
+    pub fn pictures(&self) -> structure::Pictures = structure::Pictures { drawn: self.paint(), ..self.unpainted() }
 
     /// The same, not drawn yet: only what they are called and how big.
-    pub fn unpainted(&self) -> structure::Pictures = structure::Pictures { colour: "materials/{.name}_colour", normal: "materials/{.name}_normal", surface: "materials/{.name}_surface", height: "materials/{.name}_height", metres: .metres, depth: .depth, variation: .variation };
+    pub fn unpainted(&self) -> structure::Pictures = structure::Pictures {
+        colour: "materials/{.name}_colour"
+        normal: "materials/{.name}_normal"
+        surface: "materials/{.name}_surface"
+        height: "materials/{.name}_height"
+        metres: .metres
+        depth: .depth
+        variation: .variation
+    }
 }
 
 /// `v` from 0 to 1 as a byte, past either end the nearest.
-fn byte(v: f32) -> u32 = (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u32;
+fn byte(v: f32) -> u32 = (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u32
 
 /// Three numbers from 0 to 1 as a pixel's red, green and blue, opaque.
-fn pack(r: f32, g: f32, b: f32) -> u32 = byte(r) | (byte(g) << 8) | (byte(b) << 16) | (255 << 24);
+fn pack(r: f32, g: f32, b: f32) -> u32 = byte(r) | (byte(g) << 8) | (byte(b) << 16) | (255 << 24)
 
 /// Light (linear) as the screen takes it: sRGB.
 fn screen(linear: f32) -> f32 {

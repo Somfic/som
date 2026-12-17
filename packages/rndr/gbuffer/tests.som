@@ -33,11 +33,11 @@ fn a_surface_that_stays_put_is_where_it_was_and_has_not_moved() {
     assert(!gpu::Seen::moved(&s), "a millionth of a unit isn't")
 }
 
-fn matrix_of(position: Vec3, turn: Quat, scale: f32) -> Mat4 = Transform::scaled(position, turn, scale) as Mat4;
+fn matrix_of(position: Vec3, turn: Quat, scale: f32) -> Mat4 = Transform::scaled(position, turn, scale) as Mat4
 
-fn apply(m: Mat4, p: Vec3) -> Vec3 = (m * vec4(p.x, p.y, p.z, 1.0)).xyz;
+fn apply(m: Mat4, p: Vec3) -> Vec3 = (m * vec4(p.x, p.y, p.z, 1.0)).xyz
 
-fn close(a: Vec3, b: Vec3) -> bool = (a - b).length < 0.001;
+fn close(a: Vec3, b: Vec3) -> bool = (a - b).length < 0.001
 
 @test
 fn blending_one_joint_as_dual_quaternions_is_that_joint() {
@@ -46,7 +46,10 @@ fn blending_one_joint_as_dual_quaternions_is_that_joint() {
     let other = matrix_of(vec3(9.0, 9.0, 9.0), Quat::identity(), 1.0)
     let blended = blend_dual(m, 1.0, other, 0.0, other, 0.0, other, 0.0)
     let p = vec3(0.4, -0.2, 0.9)
-    assert(close(apply(blended, p), apply(m, p)), "the joint's own: {apply(blended, p).x} {apply(blended, p).y} {apply(blended, p).z} against {apply(m, p).x} {apply(m, p).y} {apply(m, p).z}")
+    assert(
+        close(apply(blended, p), apply(m, p))
+        "the joint's own: {apply(blended, p).x} {apply(blended, p).y} {apply(blended, p).z} against {apply(m, p).x} {apply(m, p).y} {apply(m, p).z}"
+    )
     // Its size too.
     let big = matrix_of(vec3(0.0, 1.0, 0.0), turn, 2.0)
     assert(close(apply(blend_dual(big, 1.0, other, 0.0, other, 0.0, other, 0.0), p), apply(big, p)), "its size")
@@ -96,20 +99,34 @@ fn a_vertex_held_by_joints_that_turn_a_little_is_nearly_the_same_either_way() {
 
 /// A look that makes everything half as bright and smooth: a fragment shader of the G-buffer's, changed.
 @fragment
-fn half_and_smooth(p: Passed, d: &Draw) -> Surface = surface(p, d).tinted(vec3(0.5, 0.5, 0.5)).with_roughness(0.0);
+fn half_and_smooth(p: Passed, d: &Draw) -> Surface = surface(p, d).tinted(vec3(0.5, 0.5, 0.5)).with_roughness(0.0)
 
 @test
 fn a_surface_tinted_is_its_colour_times_the_tint_and_keeps_the_rest() {
     let mut s = Surface::sky()
     s.part = 3
-    s.first = words(pack_colour(vec3(0.8, 0.6, 0.4)) | (2 << 30), pack_normal(vec3(0.0, 1.0, 0.0)), pack_normal(vec3(0.0, 1.0, 0.0)), pack_made(0.25, 0.5, 0.75))
+    s.first = words(
+        pack_colour(vec3(0.8, 0.6, 0.4)) | (2 << 30)
+        pack_normal(vec3(0.0, 1.0, 0.0))
+        pack_normal(vec3(0.0, 1.0, 0.0))
+        pack_made(0.25, 0.5, 0.75)
+    )
     let t = s.tinted(vec3(0.5, 1.0, 0.25))
     let c = t.albedo()
-    assert((c.r - 0.4).abs() < 0.002 && (c.g - 0.6).abs() < 0.002 && (c.b - 0.1).abs() < 0.002, "the colour times the tint")
+    assert(
+        (c.r - 0.4).abs() < 0.002 && (c.g - 0.6).abs() < 0.002 && (c.b - 0.1).abs() < 0.002
+        "the colour times the tint"
+    )
     assert(t.variant() == 2 && t.part == 3, "which kind it is, and its part, as they were")
-    assert((t.roughness() - 0.5).abs() < 0.01 && (t.metallic() - 0.25).abs() < 0.01 && (t.occlusion() - 0.75).abs() < 0.01, "and what it's made of")
+    assert(
+        (t.roughness() - 0.5).abs() < 0.01 && (t.metallic() - 0.25).abs() < 0.01 && (t.occlusion() - 0.75).abs() < 0.01
+        "and what it's made of"
+    )
     let r = s.with_roughness(0.1)
-    assert((r.roughness() - 0.1).abs() < 0.01 && (r.metallic() - 0.25).abs() < 0.01 && (r.occlusion() - 0.75).abs() < 0.01, "rougher or smoother, and the rest as it was")
+    assert(
+        (r.roughness() - 0.1).abs() < 0.01 && (r.metallic() - 0.25).abs() < 0.01 && (r.occlusion() - 0.75).abs() < 0.01
+        "rougher or smoother, and the rest as it was"
+    )
 }
 
 @test
@@ -118,4 +135,3 @@ fn a_rasteriser_numbers_the_looks_it_is_given_from_one() {
     assert(rasteriser.add_look(Look::of(half_and_smooth)) == 1, "the first")
     assert(rasteriser.add_look(Look::of(surface)) == 2, "the second")
 }
-

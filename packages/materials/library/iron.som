@@ -1,7 +1,10 @@
 // Iron: bands, studs and grilles.
 
 /// Wrought iron.
-pub fn iron() -> kit::Material = kit::Material::painted(string::from("iron"), painting::Painter { name: string::from("iron"), size: 256, metres: 0.5, depth: 0.004, texel: wrought });
+pub fn iron() -> kit::Material = kit::Material::painted(
+    string::from("iron")
+    painting::Painter { name: string::from("iron"), size: 256, metres: 0.5, depth: 0.004, texel: wrought }
+)
 
 /// Wrought iron, half a metre across: near black, hammered, pitted with rust here and there.
 fn wrought(x: f32, y: f32) -> painting::Texel {
@@ -12,10 +15,10 @@ fn wrought(x: f32, y: f32) -> painting::Texel {
     let metal = vec3(shade, shade * 1.03, shade * 1.1)
     let rusty = vec3(0.13, 0.055, 0.025) * (0.6 + 0.8 * hammer)
     painting::Texel {
-        colour: metal + (rusty - metal) * rust,
-        height: 0.5 + 0.4 * (hammer - 0.5) - 0.7 * pit + 0.2 * rust,
-        roughness: (0.5 + 0.3 * hammer + 0.35 * rust).clamp(0.3, 1.0),
-        metal: 0.85 * (1.0 - rust),
-        occlusion: 1.0 - 0.5 * pit,
+        colour: metal + (rusty - metal) * rust
+        height: 0.5 + 0.4 * (hammer - 0.5) - 0.7 * pit + 0.2 * rust
+        roughness: (0.5 + 0.3 * hammer + 0.35 * rust).clamp(0.3, 1.0)
+        metal: 0.85 * (1.0 - rust)
+        occlusion: 1.0 - 0.5 * pit
     }
 }

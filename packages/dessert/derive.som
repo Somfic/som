@@ -63,7 +63,7 @@ fn shortened(full: string) -> string {
 /// Which of a struct's fields have been read: what is dropped if a later one fails, and what
 /// is missing once the input has ended.
 mod struct Seen {
-    flags: List<bool>,
+    flags: List<bool>
 }
 
 impl Seen {
@@ -179,7 +179,7 @@ mod trait Fill {
                                 true
                             },
                         }
-                        _ => false,
+                        _ => false
                     }
                     if !more {
                         break
@@ -239,7 +239,7 @@ mod trait Fill {
                             v(b)
                         },
                     }
-                    _ => @unreachable,
+                    _ => @unreachable
                 }
             }
         }
@@ -248,13 +248,13 @@ mod trait Fill {
         fn fill<D: Deserializer>(value: &mut T, seen: &mut Seen, d: &mut D) -> !Error {
             loop {
                 match d.next_field()? {
-                    End => break,
+                    End => break
                     Unknown(key) => {
                         match d.skip_value() {
-                            fail Error { message, steps } => fail Error::in_field(message, steps, &key),
-                            _ => {},
+                            fail Error { message, steps } => fail Error::in_field(message, steps, &key)
+                            _ => {}
                         }
-                    },
+                    }
                     Known(i) => {
                         @for (k, f) in T {
                             if i == k {
@@ -265,7 +265,7 @@ mod trait Fill {
                                 seen.set(k)
                             }
                         }
-                    },
+                    }
                 }
             }
             @for (k, f) in T {
@@ -301,8 +301,8 @@ mod trait Fill {
                     Fill::drop_read(&mut value, &seen)
                     mem::forget(value)
                     fail e
-                },
-                _ => {},
+                }
+                _ => {}
             }
             value
         }
@@ -387,7 +387,7 @@ mod trait Fill {
                                 true
                             },
                         }
-                        _ => false,
+                        _ => false
                     }
                     if !more {
                         break
@@ -447,7 +447,7 @@ mod trait Fill {
                             v(b)
                         },
                     }
-                    _ => @unreachable,
+                    _ => @unreachable
                 }
             }
         }
@@ -456,13 +456,13 @@ mod trait Fill {
         fn fill<D: Deserializer>(value: &mut T, seen: &mut Seen, d: &mut D) -> !Error {
             loop {
                 match d.next_field()? {
-                    End => break,
+                    End => break
                     Unknown(key) => {
                         match d.skip_value() {
-                            fail Error { message, steps } => fail Error::in_field(message, steps, &key),
-                            _ => {},
+                            fail Error { message, steps } => fail Error::in_field(message, steps, &key)
+                            _ => {}
                         }
-                    },
+                    }
                     Known(i) => {
                         @for (k, f) in T {
                             if i == k {
@@ -473,7 +473,7 @@ mod trait Fill {
                                 seen.set(k)
                             }
                         }
-                    },
+                    }
                 }
             }
             @for (k, f) in T {
@@ -509,8 +509,8 @@ mod trait Fill {
                     Fill::drop_read(&mut value, &seen)
                     mem::forget(value)
                     fail e
-                },
-                _ => {},
+                }
+                _ => {}
             }
             value
         }

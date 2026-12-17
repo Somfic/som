@@ -4,15 +4,15 @@
 /// wide between them and where they meet the rest of the wall. A stone is told along its length from the edge (`Piece::at.x`) and up it second.
 @Copy
 pub struct Quoins {
-    pub course: f32,
-    pub long: f32,
-    pub short: f32,
-    pub joint: f32 = 0.012,
+    pub course: f32
+    pub long: f32
+    pub short: f32
+    pub joint: f32 = 0.012
 }
 
 impl Quoins {
     /// Which course the place `along` the edge is in, from the bottom.
-    fn course_of(&self, along: f32) -> f32 = (along / self.course.max(0.01)).floor();
+    fn course_of(&self, along: f32) -> f32 = (along / self.course.max(0.01)).floor()
 }
 
 impl Rim for Quoins {
@@ -26,12 +26,26 @@ impl Rim for Quoins {
         let reach = self.reach(along, side)
         let (bottom, top) = (k * self.course, (k + 1.0) * self.course)
         // No joint at the edge itself: the stone is the corner.
-        Piece { id: vec2(k, 0.0), at: vec2(from, along - bottom), size: vec2(reach, self.course), edge: (reach - from).min(along - bottom).min(top - along), seam: self.joint }
+        Piece {
+            id: vec2(k, 0.0)
+            at: vec2(from, along - bottom)
+            size: vec2(reach, self.course)
+            edge: (reach - from).min(along - bottom).min(top - along)
+            seam: self.joint
+        }
     }
 
-    fn count() -> u32 = 4;
+    fn count() -> u32 = 4
 
-    fn tell(&self, into: Numbers, from: u32) -> Numbers = into.with(from + 0, self.course).with(from + 1, self.long).with(from + 2, self.short).with(from + 3, self.joint);
+    fn tell(&self, into: Numbers, from: u32) -> Numbers = into.with(from + 0, self.course).with(
+        from + 1
+        self.long
+    ).with(from + 2, self.short).with(from + 3, self.joint)
 
-    fn told(numbers: &Numbers, from: u32) -> Quoins = Quoins { course: numbers.get(from + 0), long: numbers.get(from + 1), short: numbers.get(from + 2), joint: numbers.get(from + 3) };
+    fn told(numbers: &Numbers, from: u32) -> Quoins = Quoins {
+        course: numbers.get(from + 0)
+        long: numbers.get(from + 1)
+        short: numbers.get(from + 2)
+        joint: numbers.get(from + 3)
+    }
 }

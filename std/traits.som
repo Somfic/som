@@ -1,16 +1,14 @@
-
-
 /// Holds a value that's never dropped on its own: whatever holds the `Manual` drops what
 /// needs dropping. An array's iterator holds the array in one, and drops only the elements it
 /// hasn't given away.
 pub struct Manual<T> {
-    pub value: T,
+    pub value: T
 }
 
 /// Can be made from a `T`, which becomes one wherever it's given and a `Self` is expected:
 /// `let list: List<i32> = [1, 2, 3]` is `List::from([1, 2, 3])`.
 pub trait From<T> {
-    fn from(value: T) -> Self;
+    fn from(value: T) -> Self
 }
 
 /// `value as T` of what the language doesn't convert itself, as numbers are: a type of your
@@ -18,62 +16,62 @@ pub trait From<T> {
 /// converts on its own, so it's for conversions that shouldn't happen unasked, like losing
 /// something. Where a type has both, `as` is its `Cast`.
 pub trait Cast<T> {
-    fn cast(self) -> T;
+    fn cast(self) -> T
 }
 
 /// `value as? T`: a `T` if `value` is one, and `none` if it isn't. A reference to an `any` can be
 /// asked for a reference to what it holds, `animal as? &Dog`, and has this built in; a type of
 /// your own can say what it is `as?` of, a `Shape` of a `Circle`.
 pub trait Downcast<T> {
-    fn downcast(self) -> T?;
+    fn downcast(self) -> T?
 }
 
 /// What a value starts as when none is given: `0`, `false`, empty text, an empty list.
 pub trait Default {
-    fn default() -> Self;
+    fn default() -> Self
 }
 
 @for T in [u8, u16, u32, u64, u128, usize, i8, i16, i32, i64, i128, isize] {
     impl Default for T {
-        fn default() -> T = 0;
+        fn default() -> T = 0
     }
 }
 
 @for T in [f32, f64] {
     impl Default for T {
-        fn default() -> T = 0.0;
+        fn default() -> T = 0.0
     }
 }
 
 impl Default for bool {
-    fn default() -> bool = false;
+    fn default() -> bool = false
 }
 
 /// What a value of the type expected here starts as: `let s: string = default()` is `""`, and
 /// a field's default can be `= default()` for any type that has one.
-pub fn default<T: Default>() -> T = T::default();
+pub fn default<T: Default>() -> T = T::default()
 
 /// What multiplying starts from, which leaves what it's multiplied by as it is: `1`.
 pub trait One {
-    fn one() -> Self;
+    fn one() -> Self
 }
 
 @for T in [u8, u16, u32, u64, u128, usize, i8, i16, i32, i64, i128, isize] {
     impl One for T {
-        fn one() -> T = 1;
+        fn one() -> T = 1
     }
 }
 
 @for T in [f32, f64] {
     impl One for T {
-        fn one() -> T = 1.0;
+        fn one() -> T = 1.0
     }
 }
 
 /// `a + b`: `Other` is what's on the right, `Output` what comes out. Both are `Self`
 /// unless an implementation says: `impl Add<f32> for Vector`.
 pub trait Add<Other = Self, Output = Self> {
-    fn add(self: &Self, other: &Other) -> Output;
+    fn add(self: &Self, other: &Other) -> Output
 }
 
 /// `a += b`, and `a = a + b` with `a` on both sides: `b` added to `a` where it is, rather
@@ -81,30 +79,30 @@ pub trait Add<Other = Self, Output = Self> {
 /// `string` appends in place when nothing else shares it. Used only where it gives what
 /// `Add` would, so the two have to agree.
 pub trait AddTo<Other = Self> {
-    fn add_to(self: &mut Self, other: &Other);
+    fn add_to(self: &mut Self, other: &Other)
 }
 
 /// `a - b`: `Other` is what's on the right, `Output` what comes out. Both are `Self`
 /// unless an implementation says: `impl Subtract<f32> for Vector`.
 pub trait Subtract<Other = Self, Output = Self> {
-    fn subtract(self: &Self, other: &Other) -> Output;
+    fn subtract(self: &Self, other: &Other) -> Output
 }
 
 /// `a * b`: `Other` is what's on the right, `Output` what comes out. Both are `Self`
 /// unless an implementation says: `impl Multiply<f32> for Vector`.
 pub trait Multiply<Other = Self, Output = Self> {
-    fn multiply(self: &Self, other: &Other) -> Output;
+    fn multiply(self: &Self, other: &Other) -> Output
 }
 
 /// `a / b`: `Other` is what's on the right, `Output` what comes out. Both are `Self`
 /// unless an implementation says: `impl Divide<f32> for Vector`.
 pub trait Divide<Other = Self, Output = Self> {
-    fn divide(self: &Self, other: &Other) -> Output;
+    fn divide(self: &Self, other: &Other) -> Output
 }
 
 /// `-a`: `Output` is what comes out, `Self` unless an implementation says.
 pub trait Negate<Output = Self> {
-    fn negate(self: &Self) -> Output;
+    fn negate(self: &Self) -> Output
 }
 
 /// Which of two values comes first. The language relies on the variants' order.
@@ -113,7 +111,7 @@ pub enum Ordering { Less, Equal, Greater }
 
 /// Can be compared with `<`, `>`, `<=` and `>=`: `a < b` is `a.compare(&b) == Less`.
 pub trait Compare {
-    fn compare(self: &Self, other: &Self) -> Ordering;
+    fn compare(self: &Self, other: &Self) -> Ordering
 }
 
 /// Copied rather than moved: using a value leaves it usable. Numbers, `bool`, pointers and
@@ -128,22 +126,22 @@ pub attribute Copy
 }
 
 pub trait Sized {
-    pub prop len: usize;
-    pub prop is_empty = .len == 0;
+    pub prop len: usize
+    pub prop is_empty = .len == 0
 }
 
 /// Shown as text: what `{x}` in `"total: {x}"` writes. Measured first, so the text it's
 /// written into is made once, at its full length.
 pub trait Display {
     /// How many bytes its text takes.
-    prop display_len: usize;
+    prop display_len: usize
 
     /// Writes its text at `to`, which has room for `display_len` bytes. It may write a zero
     /// byte after them, which what's written next covers.
-    fn display(self: &Self, to: *u8);
+    fn display(self: &Self, to: *u8)
 
     /// Its text, as a `string` of its own: `"{self}"`.
-    pub fn to_string(self: &Self) -> string = "{self}";
+    pub fn to_string(self: &Self) -> string = "{self}"
 }
 
 /// Copied by calling `share` rather than moved: using a value leaves it usable, and the
@@ -151,7 +149,7 @@ pub trait Display {
 /// reference-counted pointer does: `share` counts one more, and `Drop` one fewer.
 /// Copies happen without it being written, so `share` should be cheap.
 pub trait Share {
-    fn share(self: &Self) -> Self;
+    fn share(self: &Self) -> Self
 }
 
 /// Drops `value` now, rather than when its scope ends: moving it here ends it.
@@ -161,12 +159,12 @@ pub fn drop<T>(value: T) {}
 /// replaced, or the temporary holding it isn't needed any more. Not when it's been moved.
 /// What it holds is dropped after, by itself.
 pub trait Drop {
-    fn drop(self: &mut Self);
+    fn drop(self: &mut Self)
 }
 
 /// Can be compared with `==` and `!=`.
 pub trait Eq {
-    fn eq(self: &Self, other: &Self) -> bool;
+    fn eq(self: &Self, other: &Self) -> bool
 }
 
 pub attribute Eq
@@ -181,7 +179,7 @@ pub attribute Eq
                     v(theirs) => {
                         @for f in v {
                             if mine.f != theirs.f {
-                                return false;
+                                return false
                             }
                         }
                         true
@@ -189,7 +187,7 @@ pub attribute Eq
                     _ => false,
                 },
             }
-        };
+        }
     }
 }
 
@@ -203,25 +201,25 @@ pub trait Integer: Copy + Compare + Eq + Add {}
 
 // The widths not listed one by one above: `u4`, `i12`.
 impl<T: Integer> Default for T {
-    fn default() -> T = 0 as T;
+    fn default() -> T = 0 as T
 }
 
 impl<T: Integer> One for T {
-    fn one() -> T = 1 as T;
+    fn one() -> T = 1 as T
 }
 
 /// An enum is shown as its variant's name, `ClearScreen`; what the variant holds isn't. One
 /// that implements `Display` itself is shown its own way.
 impl<T: enum> Display for T {
-    prop display_len: usize = match self { @for v in T { v => @name(v).len, } };
-    fn display(&self, to: *u8) = match self { @for v in T { v => @name(v).display(to), } };
+    prop display_len: usize = match self { @for v in T { v => @name(v).len, } }
+    fn display(&self, to: *u8) = match self { @for v in T { v => @name(v).display(to), } }
 }
 
 /// Two arrays are equal if each item is.
 impl<T: Eq, N: usize> Eq for [T; N] {
     fn eq(&self, other: &[T; N]) -> bool {
         for i in 0..N if self[i] != other[i] {
-            return false;
+            return false
         }
         true
     }

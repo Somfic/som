@@ -12,8 +12,8 @@ Package {
     //                         `strong_labels`, `cui_inspector_group_ex` with a `detail`, and
     //                         `cui_prop_enum_pair_ex`
     uses: [
-        local("../sdl"),
-        local("../wgpu"),
+        local("../sdl")
+        local("../wgpu")
         Dependency::Extern {
             url: "github.com/yappologistic/CUI"
             at: "0b8113f89134d5fc6771d4e97c1be76959261a81"
@@ -25,6 +25,6 @@ Package {
             defines: ["CUI_BUILDING"]
             flags: ["-std=gnu99"]
             patches: ["patches/host-callbacks.patch", "patches/inspector.patch"]
-        },
+        }
     ]
 }

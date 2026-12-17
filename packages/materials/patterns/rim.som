@@ -4,11 +4,11 @@
 /// is on (`piece`: `along` the edge and `from` it, within its reach), and the numbers it is, as a `Pattern`'s. `side` is which end of its face the edge is, 0 or 1: at a corner one face's
 /// end meets the next one's start, so a rim can lay the two sides of it in turn. What each kind of rim is, is a file of its own.
 pub trait Rim {
-    pub fn reach(&self, along: f32, side: f32) -> f32;
-    pub fn piece(&self, along: f32, from: f32, side: f32) -> Piece;
-    pub fn count() -> u32;
-    pub fn tell(&self, into: Numbers, from: u32) -> Numbers;
-    pub fn told(numbers: &Numbers, from: u32) -> Self;
+    pub fn reach(&self, along: f32, side: f32) -> f32
+    pub fn piece(&self, along: f32, from: f32, side: f32) -> Piece
+    pub fn count() -> u32
+    pub fn tell(&self, into: Numbers, from: u32) -> Numbers
+    pub fn told(numbers: &Numbers, from: u32) -> Self
 }
 
 /// Which edges of a surface a rim lies along (`Place::edges`): the nearer of the start and end of its side, laid up them by how high a place is (quoins up a corner); or its bottom or its
@@ -16,14 +16,16 @@ pub trait Rim {
 @Copy
 @Eq
 pub enum Along {
-    Sides,
-    Bottom,
-    Top,
+    Sides
+    Bottom
+    Top
 }
 
 impl Along {
     /// The edges a number says (`as u32` the other way), the sides for any other.
-    pub fn of(number: f32) -> Along = if number > 1.5 { Along::Top } else if number > 0.5 { Along::Bottom } else { Along::Sides };
+    pub fn of(number: f32) -> Along = if number > 1.5 { Along::Top } else if number > 0.5 { Along::Bottom } else {
+        Along::Sides
+    }
 }
 
 /// A surface laid by `inner` with `rim` along its edges `along`: the rim's piece where a place is within its reach of the edge, and the inner pattern's past it, cut off where the rim ends
@@ -31,9 +33,9 @@ impl Along {
 /// `Rimmed { inner: Rimmed { inner: walls, rim: quoins }, rim: plinth, along: Along::Bottom }`. A rim's pieces are told from the inner pattern's (`Piece::id`).
 @Copy
 pub struct Rimmed<I, R> {
-    pub inner: I,
-    pub rim: R,
-    pub along: Along = Along::Sides,
+    pub inner: I
+    pub rim: R
+    pub along: Along = Along::Sides
 }
 
 impl<I: Pattern, R: Rim> Pattern for Rimmed<I, R> {
@@ -49,18 +51,28 @@ impl<I: Pattern, R: Rim> Pattern for Rimmed<I, R> {
         if from < reach {
             let piece = self.rim.piece(along, from, side)
             let apart = if sides { 100000.0 } else if bottom { 200000.0 } else { 300000.0 }
-            return Piece { id: piece.id + vec2(0.0, apart), at: piece.at, size: piece.size, edge: piece.edge, seam: piece.seam }
+            return Piece {
+                id: piece.id + vec2(0.0, apart)
+                at: piece.at
+                size: piece.size
+                edge: piece.edge
+                seam: piece.seam
+            }
         }
         let piece = self.inner.piece(place)
         Piece { id: piece.id, at: piece.at, size: piece.size, edge: piece.edge.min(from - reach), seam: piece.seam }
     }
 
-    fn count() -> u32 = I::count() + R::count() + 1;
+    fn count() -> u32 = I::count() + R::count() + 1
 
     fn tell(&self, into: Numbers, from: u32) -> Numbers {
         let both = self.rim.tell(self.inner.tell(into, from), from + I::count())
         both.with(from + I::count() + R::count(), self.along as u32 as f32)
     }
 
-    fn told(numbers: &Numbers, from: u32) -> Rimmed<I, R> = Rimmed { inner: I::told(numbers, from), rim: R::told(numbers, from + I::count()), along: Along::of(numbers.get(from + I::count() + R::count())) };
+    fn told(numbers: &Numbers, from: u32) -> Rimmed<I, R> = Rimmed {
+        inner: I::told(numbers, from)
+        rim: R::told(numbers, from + I::count())
+        along: Along::of(numbers.get(from + I::count() + R::count()))
+    }
 }

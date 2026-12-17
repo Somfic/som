@@ -3,8 +3,8 @@
 /// How a tower is roofed: how far its eaves are carried out of the wall, and how high the roof rises over them (0 for none: the tower's top is flat, inside a parapet).
 @Copy
 pub struct Roof {
-    pub eaves: f32,
-    pub rise: f32,
+    pub eaves: f32
+    pub rise: f32
 }
 
 impl TowerStyle {

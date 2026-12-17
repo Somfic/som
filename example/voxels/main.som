@@ -26,20 +26,20 @@ use wgpu
 /// Where the eye is and which way it looks; and the column the heights kept start at.
 @Copy
 struct View {
-    eye: Vec3,
-    forward: Vec3,
-    right: Vec3,
-    up: Vec3,
-    corner: Vec2i,
+    eye: Vec3
+    forward: Vec3
+    right: Vec3
+    up: Vec3
+    corner: Vec2i
 }
 
 /// What a ray met: how far, which cell, which way the face it went in by faces, and how high
 /// the ground is in that column.
 struct Hit {
-    t: f32,
-    cell: Vec3,
-    normal: Vec3,
-    ground: f32,
+    t: f32
+    cell: Vec3
+    normal: Vec3
+    ground: f32
 }
 
 /// The terrain's height at column (`x`, `z`): rolling hills, a few waves on top of each other.
@@ -61,8 +61,8 @@ fn block(c: Vec3, ground: f32) -> Block {
 
 /// The heights kept: each column's, and each block of columns' highest, from column `corner`.
 struct Land {
-    heights: gpu::Image<f32>,
-    tops: gpu::Image<f32>,
+    heights: gpu::Image<f32>
+    tops: gpu::Image<f32>
 }
 
 /// The first cell `dir` meets from `origin` that isn't empty, within `STEPS` of it.

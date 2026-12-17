@@ -115,32 +115,84 @@ fn simple_iter() {
 fn fragmented_iter() {
     let mut world = ecs::World::new()
     for _ in 0..20 {
-        let e = world.spawn(); world.add(e, Fa { value: 0.0 }); world.add(e, Data { value: 1.0 })
-        let e = world.spawn(); world.add(e, Fb { value: 0.0 }); world.add(e, Data { value: 1.0 })
-        let e = world.spawn(); world.add(e, Fc { value: 0.0 }); world.add(e, Data { value: 1.0 })
-        let e = world.spawn(); world.add(e, Fd { value: 0.0 }); world.add(e, Data { value: 1.0 })
-        let e = world.spawn(); world.add(e, Fe { value: 0.0 }); world.add(e, Data { value: 1.0 })
-        let e = world.spawn(); world.add(e, Ff { value: 0.0 }); world.add(e, Data { value: 1.0 })
-        let e = world.spawn(); world.add(e, Fg { value: 0.0 }); world.add(e, Data { value: 1.0 })
-        let e = world.spawn(); world.add(e, Fh { value: 0.0 }); world.add(e, Data { value: 1.0 })
-        let e = world.spawn(); world.add(e, Fi { value: 0.0 }); world.add(e, Data { value: 1.0 })
-        let e = world.spawn(); world.add(e, Fj { value: 0.0 }); world.add(e, Data { value: 1.0 })
-        let e = world.spawn(); world.add(e, Fk { value: 0.0 }); world.add(e, Data { value: 1.0 })
-        let e = world.spawn(); world.add(e, Fl { value: 0.0 }); world.add(e, Data { value: 1.0 })
-        let e = world.spawn(); world.add(e, Fm { value: 0.0 }); world.add(e, Data { value: 1.0 })
-        let e = world.spawn(); world.add(e, Fn { value: 0.0 }); world.add(e, Data { value: 1.0 })
-        let e = world.spawn(); world.add(e, Fo { value: 0.0 }); world.add(e, Data { value: 1.0 })
-        let e = world.spawn(); world.add(e, Fp { value: 0.0 }); world.add(e, Data { value: 1.0 })
-        let e = world.spawn(); world.add(e, Fq { value: 0.0 }); world.add(e, Data { value: 1.0 })
-        let e = world.spawn(); world.add(e, Fr { value: 0.0 }); world.add(e, Data { value: 1.0 })
-        let e = world.spawn(); world.add(e, Fs { value: 0.0 }); world.add(e, Data { value: 1.0 })
-        let e = world.spawn(); world.add(e, Ft { value: 0.0 }); world.add(e, Data { value: 1.0 })
-        let e = world.spawn(); world.add(e, Fu { value: 0.0 }); world.add(e, Data { value: 1.0 })
-        let e = world.spawn(); world.add(e, Fv { value: 0.0 }); world.add(e, Data { value: 1.0 })
-        let e = world.spawn(); world.add(e, Fw { value: 0.0 }); world.add(e, Data { value: 1.0 })
-        let e = world.spawn(); world.add(e, Fx { value: 0.0 }); world.add(e, Data { value: 1.0 })
-        let e = world.spawn(); world.add(e, Fy { value: 0.0 }); world.add(e, Data { value: 1.0 })
-        let e = world.spawn(); world.add(e, Fz { value: 0.0 }); world.add(e, Data { value: 1.0 })
+        let e = world.spawn()
+        world.add(e, Fa { value: 0.0 })
+        world.add(e, Data { value: 1.0 })
+        let e = world.spawn()
+        world.add(e, Fb { value: 0.0 })
+        world.add(e, Data { value: 1.0 })
+        let e = world.spawn()
+        world.add(e, Fc { value: 0.0 })
+        world.add(e, Data { value: 1.0 })
+        let e = world.spawn()
+        world.add(e, Fd { value: 0.0 })
+        world.add(e, Data { value: 1.0 })
+        let e = world.spawn()
+        world.add(e, Fe { value: 0.0 })
+        world.add(e, Data { value: 1.0 })
+        let e = world.spawn()
+        world.add(e, Ff { value: 0.0 })
+        world.add(e, Data { value: 1.0 })
+        let e = world.spawn()
+        world.add(e, Fg { value: 0.0 })
+        world.add(e, Data { value: 1.0 })
+        let e = world.spawn()
+        world.add(e, Fh { value: 0.0 })
+        world.add(e, Data { value: 1.0 })
+        let e = world.spawn()
+        world.add(e, Fi { value: 0.0 })
+        world.add(e, Data { value: 1.0 })
+        let e = world.spawn()
+        world.add(e, Fj { value: 0.0 })
+        world.add(e, Data { value: 1.0 })
+        let e = world.spawn()
+        world.add(e, Fk { value: 0.0 })
+        world.add(e, Data { value: 1.0 })
+        let e = world.spawn()
+        world.add(e, Fl { value: 0.0 })
+        world.add(e, Data { value: 1.0 })
+        let e = world.spawn()
+        world.add(e, Fm { value: 0.0 })
+        world.add(e, Data { value: 1.0 })
+        let e = world.spawn()
+        world.add(e, Fn { value: 0.0 })
+        world.add(e, Data { value: 1.0 })
+        let e = world.spawn()
+        world.add(e, Fo { value: 0.0 })
+        world.add(e, Data { value: 1.0 })
+        let e = world.spawn()
+        world.add(e, Fp { value: 0.0 })
+        world.add(e, Data { value: 1.0 })
+        let e = world.spawn()
+        world.add(e, Fq { value: 0.0 })
+        world.add(e, Data { value: 1.0 })
+        let e = world.spawn()
+        world.add(e, Fr { value: 0.0 })
+        world.add(e, Data { value: 1.0 })
+        let e = world.spawn()
+        world.add(e, Fs { value: 0.0 })
+        world.add(e, Data { value: 1.0 })
+        let e = world.spawn()
+        world.add(e, Ft { value: 0.0 })
+        world.add(e, Data { value: 1.0 })
+        let e = world.spawn()
+        world.add(e, Fu { value: 0.0 })
+        world.add(e, Data { value: 1.0 })
+        let e = world.spawn()
+        world.add(e, Fv { value: 0.0 })
+        world.add(e, Data { value: 1.0 })
+        let e = world.spawn()
+        world.add(e, Fw { value: 0.0 })
+        world.add(e, Data { value: 1.0 })
+        let e = world.spawn()
+        world.add(e, Fx { value: 0.0 })
+        world.add(e, Data { value: 1.0 })
+        let e = world.spawn()
+        world.add(e, Fy { value: 0.0 })
+        world.add(e, Data { value: 1.0 })
+        let e = world.spawn()
+        world.add(e, Fz { value: 0.0 })
+        world.add(e, Data { value: 1.0 })
     }
     let mut best = u64::MAX
     for _ in 0..RUNS {
@@ -195,21 +247,23 @@ fn get() {
 /// A thing that moves, with what it has as fields.
 @Copy
 struct Mover {
-    transform: Transform,
-    position: Position,
-    rotation: Rotation,
-    velocity: Velocity,
+    transform: Transform
+    position: Position
+    rotation: Rotation
+    velocity: Velocity
 }
 
 fn plain_movers() -> List<Mover> {
     let mut movers: List<Mover> = List::empty()
     for _ in 0..COUNT {
-        movers.push(Mover {
-            transform: Transform { value: vec4(1.0, 0.0, 0.0, 0.0) },
-            position: Position { value: vec3(1.0, 0.0, 0.0) },
-            rotation: Rotation { value: vec3(1.0, 0.0, 0.0) },
-            velocity: Velocity { value: vec3(1.0, 0.0, 0.0) },
-        })
+        movers.push(
+            Mover {
+                transform: Transform { value: vec4(1.0, 0.0, 0.0, 0.0) }
+                position: Position { value: vec3(1.0, 0.0, 0.0) }
+                rotation: Rotation { value: vec3(1.0, 0.0, 0.0) }
+                velocity: Velocity { value: vec3(1.0, 0.0, 0.0) }
+            }
+        )
     }
     movers
 }
@@ -241,8 +295,8 @@ fn plain_iter() {
 /// One of 26 kinds of thing, said by a number, each with its `Data`: what the ecs keeps as 26 component types.
 @Copy
 struct Thing {
-    kind: u32,
-    data: Data,
+    kind: u32
+    data: Data
 }
 
 fn plain_fragmented_iter() {
@@ -263,8 +317,8 @@ fn plain_fragmented_iter() {
 /// A thing that has an `A`, and a `B` some of the time.
 @Copy
 struct Holder {
-    a: A,
-    b: B?,
+    a: A
+    b: B?
 }
 
 fn plain_add_remove() {
@@ -364,8 +418,8 @@ fn query_both() {
 /// A thing with a place, and a speed half of the time.
 @Copy
 struct Drifter {
-    position: Position,
-    velocity: Velocity?,
+    position: Position
+    velocity: Velocity?
 }
 
 /// `COUNT` entities with a place, every other one with a speed too: the query skips those without.
@@ -377,10 +431,9 @@ fn query_half() {
         world.add(e, Position { value: vec3(1.0, 0.0, 0.0) })
         let moves = i % 2 == 0
         if moves { world.add(e, Velocity { value: vec3(1.0, 0.0, 0.0) }) }
-        drifters.push(Drifter {
-            position: Position { value: vec3(1.0, 0.0, 0.0) },
-            velocity: if moves { Velocity { value: vec3(1.0, 0.0, 0.0) } } else { none },
-        })
+        drifters.push(Drifter { position: Position { value: vec3(1.0, 0.0, 0.0) }, velocity: if moves {
+            Velocity { value: vec3(1.0, 0.0, 0.0) }
+        } else { none } })
     }
     let mut best = u64::MAX
     let mut plain_best = u64::MAX

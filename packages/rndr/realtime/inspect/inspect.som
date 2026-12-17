@@ -14,4 +14,3 @@ use rndr::pipeline
 use rndr::realtime
 use rndr::realtime::surfaces
 use rndr::realtime::indirect
-

@@ -11,24 +11,24 @@ use som::mem
 /// Writes `value` as what a field called `name` holds: a failure then says where.
 mod fn write_field<V: Serialize, S: Serializer>(value: &V, name: &string, s: &mut S) -> !Error {
     match Serialize::serialize(value, s) {
-        fail Error { message, steps } => fail Error::in_field(message, steps, name),
-        _ => {},
+        fail Error { message, steps } => fail Error::in_field(message, steps, name)
+        _ => {}
     }
 }
 
 /// Writes `value` as element `at`.
 mod fn write_element<V: Serialize, S: Serializer>(value: &V, at: usize, s: &mut S) -> !Error {
     match Serialize::serialize(value, s) {
-        fail Error { message, steps } => fail Error::in_index(message, steps, at),
-        _ => {},
+        fail Error { message, steps } => fail Error::in_index(message, steps, at)
+        _ => {}
     }
 }
 
 /// Writes `value` as what the variant `name` holds.
 mod fn write_variant<V: Serialize, S: Serializer>(value: &V, name: &string, s: &mut S) -> !Error {
     match Serialize::serialize(value, s) {
-        fail Error { message, steps } => fail Error::in_variant(message, steps, name),
-        _ => {},
+        fail Error { message, steps } => fail Error::in_variant(message, steps, name)
+        _ => {}
     }
 }
 
@@ -36,16 +36,16 @@ mod fn write_variant<V: Serialize, S: Serializer>(value: &V, name: &string, s: &
 /// A failure says it was in field `name`.
 mod fn read_field<F: Deserialize, D: Deserializer>(slot: &mut F, name: &string, d: &mut D) -> !Error {
     match F::deserialize(d) {
-        fail Error { message, steps } => fail Error::in_field(message, steps, name),
-        value => (slot as *F).put(0, value),
+        fail Error { message, steps } => fail Error::in_field(message, steps, name)
+        value => (slot as *F).put(0, value)
     }
 }
 
 /// Reads a `F` from `d` as element `at`.
 mod fn read_element<F: Deserialize, D: Deserializer>(at: usize, d: &mut D) -> F!Error {
     match F::deserialize(d) {
-        fail Error { message, steps } => fail Error::in_index(message, steps, at),
-        value => value,
+        fail Error { message, steps } => fail Error::in_index(message, steps, at)
+        value => value
     }
 }
 
@@ -53,8 +53,8 @@ mod fn read_element<F: Deserialize, D: Deserializer>(at: usize, d: &mut D) -> F!
 /// failure says it was in the variant `name`.
 mod fn read_only<F: Deserialize, D: Deserializer>(slot: &mut (F?), name: &string, d: &mut D) -> !Error {
     match F::deserialize(d) {
-        fail Error { message, steps } => fail Error::in_variant(message, steps, name),
-        value => *slot = value,
+        fail Error { message, steps } => fail Error::in_variant(message, steps, name)
+        value => *slot = value
     }
 }
 
@@ -62,8 +62,8 @@ mod fn read_only<F: Deserialize, D: Deserializer>(slot: &mut (F?), name: &string
 mod fn read_tuple_element<F: Deserialize, D: Deserializer>(slot: &mut (F?), at: usize, d: &mut D) -> !Error {
     d.tuple_element()?
     match F::deserialize(d) {
-        fail Error { message, steps } => fail Error::in_index(message, steps, at),
-        value => *slot = value,
+        fail Error { message, steps } => fail Error::in_index(message, steps, at)
+        value => *slot = value
     }
 }
 
@@ -76,8 +76,8 @@ mod fn write_tuple_element<V: Serialize, S: Serializer>(value: &V, at: usize, s:
 /// What a missing field of type `F` is, said as in field `name` when it isn't anything.
 mod fn missing_field<F: Deserialize>(slot: &mut F, name: &string) -> !Error {
     match F::missing() {
-        fail _ => fail Error::missing_field(name),
-        value => (slot as *F).put(0, value),
+        fail _ => fail Error::missing_field(name)
+        value => (slot as *F).put(0, value)
     }
 }
 
@@ -94,7 +94,10 @@ impl Deserialize for bool {
 
 @for T in [u8, u16, u32, u64] {
     impl Serialize for T {
-        fn serialize<S: Serializer>(&self, s: &mut S) -> !Error = s.unsigned(*self as u64, (mem::size_of<T>() * 8) as u32)
+        fn serialize<S: Serializer>(&self, s: &mut S) -> !Error = s.unsigned(
+            *self as u64
+            (mem::size_of<T>() * 8) as u32
+        )
     }
 
     impl Deserialize for T {
@@ -217,7 +220,7 @@ impl<T: Serialize> Serialize for List<T> {
 }
 
 impl<T: Deserialize> Deserialize for List<T> {
-    fn deserialize<D: Deserializer>(d: &mut D) -> List<T>!Error {
+    fn deserialize<D: Deserializer>(d: &mut D) -> List<T> !Error {
         let known = d.begin_seq()?
         let mut list: List<T> = List::with_capacity(known else 0)
         let mut at: usize = 0
@@ -237,11 +240,11 @@ impl<T: Deserialize> Deserialize for List<T> {
 impl<T: Serialize> Serialize for T? {
     fn serialize<S: Serializer>(&self, s: &mut S) -> !Error {
         match self {
-            none => s.absent(),
+            none => s.absent()
             held => {
                 s.present()?
                 Serialize::serialize(held, s)
-            },
+            }
         }
     }
 }
@@ -288,12 +291,12 @@ impl<T: Deserialize, N: usize> Deserialize for [T; N] {
                     }
                     mem::forget(array)
                     fail e
-                },
+                }
                 value => {
                     let item: T = value
                     (&mut array[i] as *T).put(0, item)
                     read += 1
-                },
+                }
             }
         }
         d.end_tuple()?
@@ -324,7 +327,7 @@ impl<K: Serialize + Eq + Hash, V: Serialize> Serialize for Map<K, V> {
 
 /// A key given twice is an error, not the last one winning.
 impl<K: Deserialize + Eq + Hash, V: Deserialize> Deserialize for Map<K, V> {
-    fn deserialize<D: Deserializer>(d: &mut D) -> Map<K, V>!Error {
+    fn deserialize<D: Deserializer>(d: &mut D) -> Map<K, V> !Error {
         let known = d.begin_map()?
         let mut map: Map<K, V> = Map::with_capacity(known else 0)
         let mut at: usize = 0
@@ -383,7 +386,7 @@ mod fn read_tuple<F: Deserialize, D: Deserializer>(at: usize, d: &mut D) -> F!Er
 }
 
 impl<A: Deserialize, B: Deserialize> Deserialize for Tuple2<(), (), A, B> {
-    fn deserialize<D: Deserializer>(d: &mut D) -> Tuple2<(), (), A, B>!Error {
+    fn deserialize<D: Deserializer>(d: &mut D) -> Tuple2<(), (), A, B> !Error {
         d.begin_tuple(2)?
         let a: A = read_tuple(0, d)?
         let b: B = read_tuple(1, d)?
@@ -393,7 +396,7 @@ impl<A: Deserialize, B: Deserialize> Deserialize for Tuple2<(), (), A, B> {
 }
 
 impl<A: Deserialize, B: Deserialize, C: Deserialize> Deserialize for Tuple3<(), (), (), A, B, C> {
-    fn deserialize<D: Deserializer>(d: &mut D) -> Tuple3<(), (), (), A, B, C>!Error {
+    fn deserialize<D: Deserializer>(d: &mut D) -> Tuple3<(), (), (), A, B, C> !Error {
         d.begin_tuple(3)?
         let a: A = read_tuple(0, d)?
         let b: B = read_tuple(1, d)?
@@ -404,7 +407,7 @@ impl<A: Deserialize, B: Deserialize, C: Deserialize> Deserialize for Tuple3<(), 
 }
 
 impl<A: Deserialize, B: Deserialize, C: Deserialize, E: Deserialize> Deserialize for Tuple4<(), (), (), (), A, B, C, E> {
-    fn deserialize<D: Deserializer>(d: &mut D) -> Tuple4<(), (), (), (), A, B, C, E>!Error {
+    fn deserialize<D: Deserializer>(d: &mut D) -> Tuple4<(), (), (), (), A, B, C, E> !Error {
         d.begin_tuple(4)?
         let a: A = read_tuple(0, d)?
         let b: B = read_tuple(1, d)?

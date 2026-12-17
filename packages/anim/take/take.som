@@ -4,20 +4,20 @@
 
 /// What a joint's value is at a time, in seconds from the take's start. Between two keys it is blended; before the first and after the last it is the first and the last.
 pub struct Key<T> {
-    pub time: f32,
-    pub value: T,
+    pub time: f32
+    pub value: T
 }
 
 /// What one joint does: its turn, its place and its size, each as the file keys them, which can be a few keys or one for every frame, or none for what the file leaves at rest.
 pub struct Track {
     /// The joint's name in the rig the file was made for: what a skeleton's joint is found by. A joint the file only names by a number is called `#` and the number.
-    pub joint: string,
-    pub hash: u32,
+    pub joint: string
+    pub hash: u32
     /// Its turn from its parent, in the joint's own place: a joint's rotation, not the change from rest.
-    pub rotations: List<Key<Quat>>,
+    pub rotations: List<Key<Quat>>
     /// Where it is from its parent, in the units the file has.
-    pub positions: List<Key<Vec3>>,
-    pub scales: List<Key<f32>>,
+    pub positions: List<Key<Vec3>>
+    pub scales: List<Key<f32>>
 }
 
 impl Rest {
@@ -34,34 +34,48 @@ impl Rest {
 }
 
 impl Track {
-    pub fn new(joint: string, hash: u32) -> Track = Track { joint, hash, rotations: List::empty(), positions: List::empty(), scales: List::empty() };
+    pub fn new(joint: string, hash: u32) -> Track = Track {
+        joint,
+        hash
+        rotations: List::empty()
+        positions: List::empty()
+        scales: List::empty()
+    }
 }
 
 /// A rig at rest: its joints, each after the one it hangs from, with where each is from its parent. A skeleton without what skins need (`Skeleton::from_locals` adds that).
 pub struct Rest {
-    pub names: List<string>,
-    pub parents: List<i32>,
-    pub locals: List<Transform>,
+    pub names: List<string>
+    pub parents: List<i32>
+    pub locals: List<Transform>
 }
 
 /// An animation: the tracks of the joints it moves.
 pub struct Take {
-    pub name: string,
+    pub name: string
     /// Who it is for, when the file says (a Sims clip is for `a0`, `a1`, an object's rig, ...): clips that play together have different actors and one name before it.
-    pub actor: string,
+    pub actor: string
     /// How long it is, in seconds.
-    pub duration: f32,
-    pub tracks: List<Track>,
+    pub duration: f32
+    pub tracks: List<Track>
     /// The rig the file was made for, with the places its joints have at rest, if the file (or what it came with) has it: what a motion is a change from, which finding it on another
     /// skeleton needs.
-    pub rest: Rest?,
+    pub rest: Rest?
 }
 
 impl Take {
     /// The track of the joint called `joint`.
     pub fn track(&self, joint: &string) -> Track? {
         for t in &self.tracks {
-            if t.joint == *joint { return Track { joint: Share::share(&t.joint), hash: t.hash, rotations: copy_keys(&t.rotations), positions: copy_keys(&t.positions), scales: copy_keys(&t.scales) } }
+            if t.joint == *joint {
+                return Track {
+                    joint: Share::share(&t.joint)
+                    hash: t.hash
+                    rotations: copy_keys(&t.rotations)
+                    positions: copy_keys(&t.positions)
+                    scales: copy_keys(&t.scales)
+                }
+            }
         }
         none
     }

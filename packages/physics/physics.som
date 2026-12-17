@@ -27,19 +27,17 @@
 //! - `FakeWorld` (`fake.som`): a backend for tests, a flat floor and bodies that go where they're told, so what is
 //!   written against `World` can be tested without an engine.
 
-
-
 /// A body in a world: what a query says it met. Made by the backend, so only a hit hands one
 /// out.
 pub struct BodyId {
-    pub index: u32,
+    pub index: u32
 }
 
 impl Copy for BodyId {}
 
 /// A ragdoll in a world: what `add_ragdoll` gives back, to `drive` and `read_pose` it by.
 pub struct RagdollId {
-    pub index: u32,
+    pub index: u32
 }
 
 impl Copy for RagdollId {}
@@ -47,31 +45,31 @@ impl Copy for RagdollId {}
 /// A ray: from `origin` along `dir` (which doesn't have to be length 1), up to `length` along it,
 /// in lengths of `dir`.
 pub struct Ray {
-    pub origin: Vec3,
-    pub dir: Vec3,
-    pub length: f32,
+    pub origin: Vec3
+    pub dir: Vec3
+    pub length: f32
 }
 
 impl Copy for Ray {}
 
 impl Ray {
     /// From `origin` along `dir`, `length` of it.
-    pub fn new(origin: Vec3, dir: Vec3, length: f32) -> Ray = Ray { origin, dir, length };
+    pub fn new(origin: Vec3, dir: Vec3, length: f32) -> Ray = Ray { origin, dir, length }
 
     /// Where it is `t` along.
-    pub fn at(&self, t: f32) -> Vec3 = .origin + .dir * t;
+    pub fn at(&self, t: f32) -> Vec3 = .origin + .dir * t
 }
 
 /// What a ray met first.
 pub struct RayHit {
     /// How far along the ray, in lengths of its `dir`.
-    pub distance: f32,
+    pub distance: f32
     /// Where it met it.
-    pub point: Vec3,
+    pub point: Vec3
     /// Which way the surface faces there, length 1, towards the ray.
-    pub normal: Vec3,
+    pub normal: Vec3
     /// What it met.
-    pub body: BodyId,
+    pub body: BodyId
 }
 
 impl Copy for RayHit {}
@@ -79,12 +77,12 @@ impl Copy for RayHit {}
 /// A shape to sweep or to make a body of, centred on its own origin. A capsule's axis is its y.
 pub enum Shape {
     /// All round, of `radius`.
-    Sphere(f32),
+    Sphere(f32)
     /// A box of half its size along each axis: `Cuboid(vec3(0.5, 0.5, 0.5))` is a metre cube.
-    Cuboid(Vec3),
+    Cuboid(Vec3)
     /// A cylinder of `radius` with a half sphere on each end, its straight part `half_height` each
     /// way from the middle: the whole is `2 * (half_height + radius)` tall.
-    Capsule { radius: f32, half_height: f32 },
+    Capsule { radius: f32, half_height: f32 }
 }
 
 impl Copy for Shape {}
@@ -94,9 +92,9 @@ impl Shape {
     /// the shape, which is how far a sweep along `-dir` can go before it touches a floor.
     pub fn reach(&self, dir: Vec3) -> f32 {
         match *self {
-            Sphere(radius) => radius,
-            Cuboid(half) => half.x * dir.x.abs() + half.y * dir.y.abs() + half.z * dir.z.abs(),
-            Capsule { radius, half_height } => half_height * dir.y.abs() + radius,
+            Sphere(radius) => radius
+            Cuboid(half) => half.x * dir.x.abs() + half.y * dir.y.abs() + half.z * dir.z.abs()
+            Capsule { radius, half_height } => half_height * dir.y.abs() + radius
         }
     }
 }
@@ -104,27 +102,27 @@ impl Shape {
 /// Where a shape swept through the world first touched something.
 pub struct SweepHit {
     /// How far along the motion it got, from 0 (already touching) to 1 (the whole motion).
-    pub fraction: f32,
+    pub fraction: f32
     /// The point of what it met that the shape touched.
-    pub point: Vec3,
+    pub point: Vec3
     /// Which way what it met faces there, length 1, towards the shape.
-    pub normal: Vec3,
+    pub normal: Vec3
     /// What it met.
-    pub body: BodyId,
+    pub body: BodyId
 }
 
 impl Copy for SweepHit {}
 
 /// How a body of a ragdoll takes part in collisions while an animation holds the ragdoll (`World::isolate`): not held, one of the animation's, or one it leaves be.
 pub enum Role {
-    Off,
-    Held,
-    Free,
+    Off
+    Held
+    Free
 }
 
 /// A character in a world: what `add_character` gives back, to `move_character` and `character_state` it by.
 pub struct CharacterId {
-    pub index: u32,
+    pub index: u32
 }
 
 impl Copy for CharacterId {}
@@ -133,47 +131,54 @@ impl Copy for CharacterId {}
 /// it can, stays on the ground it walks down a slope on, and is carried by what it stands on. It pushes what moves, as hard as `push` lets it, and isn't pushed back.
 pub struct CharacterDesc {
     /// How wide it is, as the radius of the capsule, in metres.
-    pub radius: f32,
+    pub radius: f32
     /// How tall it is, from its feet to the top of its head, in metres: more than twice the radius.
-    pub height: f32,
+    pub height: f32
     /// How much it weighs, in kilograms: what it presses a body it stands on with, and pushes one by.
-    pub mass: f32,
+    pub mass: f32
     /// How steep a slope it can stand on, in radians from level: it slides down steeper.
-    pub max_slope: f32,
+    pub max_slope: f32
     /// How high a step it walks up without jumping, in metres. 0 for none.
-    pub step_height: f32,
+    pub step_height: f32
     /// How hard it can push what moves, in newtons.
-    pub push: f32,
+    pub push: f32
 }
 
 impl CharacterDesc {
     /// A grown person: 1.8 metres tall and 0.6 wide, 80 kilograms, who stands on slopes of up to 50 degrees and walks up steps of 40 centimetres.
-    pub fn person() -> CharacterDesc = CharacterDesc { radius: 0.3, height: 1.8, mass: 80.0, max_slope: 0.8726646, step_height: 0.4, push: 100.0 };
+    pub fn person() -> CharacterDesc = CharacterDesc {
+        radius: 0.3
+        height: 1.8
+        mass: 80.0
+        max_slope: 0.8726646
+        step_height: 0.4
+        push: 100.0
+    }
 }
 
 /// What a character is on.
 @Copy @Eq
 pub enum Ground {
     /// On ground it can stand on: level enough.
-    Standing,
+    Standing
     /// Touching ground that is too steep to stand on, which it slides down.
-    Steep,
+    Steep
     /// Touching something that doesn't hold it up (a wall).
-    Unsupported,
+    Unsupported
     /// Touching nothing under it.
-    Air,
+    Air
 }
 
 /// Where a character is and what it is doing, after the last `move_character`.
 pub struct CharacterState {
     /// Where its feet are.
-    pub position: Vec3,
+    pub position: Vec3
     /// How fast it is going, in metres a second, once what it met has been taken out of what it was given.
-    pub velocity: Vec3,
-    pub ground: Ground,
+    pub velocity: Vec3
+    pub ground: Ground
     /// Which way the ground it is on faces (length 1), and how fast that ground is going: what carries it. Only when it is `Standing` or `Steep`.
-    pub ground_normal: Vec3,
-    pub ground_velocity: Vec3,
+    pub ground_normal: Vec3
+    pub ground_velocity: Vec3
 }
 
 impl Copy for CharacterState {}
@@ -182,17 +187,26 @@ impl Copy for CharacterState {}
 /// its zero is where the pose given to `add_ragdoll` has the two.
 pub enum Joint {
     /// No give at all.
-    Fixed,
+    Fixed
     /// Turns about `axis`, a direction of the parent's space, from `min` to `max` radians: a knee
     /// or an elbow.
-    Hinge { axis: Vec3, min: f32, max: f32 },
+    Hinge { axis: Vec3, min: f32, max: f32 }
     /// Swings off the parent's axis `swing` radians at most in any direction, and twists about
     /// its own from `twist_min` to `twist_max`: a shoulder or a hip.
-    SwingTwist { swing: f32, twist_min: f32, twist_max: f32 },
+    SwingTwist { swing: f32, twist_min: f32, twist_max: f32 }
     /// Swings and twists by a person's ranges, which are not the same either way (a hip goes 120 degrees forward and 20 back): `bone` is the way the bone points, `flex_axis` an axis across it (the other, `flex_axis` crossed with `bone`,
     /// is across both), both in the parent's space. `flex_min` to `flex_max` is how far it turns about `flex_axis`, `side_min` to `side_max` about the one across both, and `twist_min` to `twist_max` about the bone,
     /// each from the pose the ragdoll was made in, by the right hand rule, in radians: they needn't have 0 in them (a joint made bent already).
-    Ball { bone: Vec3, flex_axis: Vec3, flex_min: f32, flex_max: f32, side_min: f32, side_max: f32, twist_min: f32, twist_max: f32 },
+    Ball {
+        bone: Vec3
+        flex_axis: Vec3
+        flex_min: f32
+        flex_max: f32
+        side_min: f32
+        side_max: f32
+        twist_min: f32
+        twist_max: f32
+    }
 }
 
 impl Copy for Joint {}
@@ -200,26 +214,26 @@ impl Copy for Joint {}
 /// One bone's body.
 pub struct BoneDesc {
     /// What the skeleton calls it.
-    pub name: string,
+    pub name: string
     /// Which bone it hangs from, by its place in `RagdollDesc::bones`, which has to come before
     /// this one: none for the root.
-    pub parent: usize?,
+    pub parent: usize?
     /// The body's shape.
-    pub shape: Shape,
+    pub shape: Shape
     /// Where the shape is, from the bone's origin: a thigh's capsule is halfway to the knee.
-    pub offset: Transform,
+    pub offset: Transform
     /// Its mass in kilograms.
-    pub mass: f32,
+    pub mass: f32
     /// How it hangs from its parent; for the root, nothing is read.
-    pub joint: Joint,
+    pub joint: Joint
 }
 
 /// What pulls a bone's joint to the pose it is driven to, as a muscle does: a spring of `stiffness` newton metres for each radian it is off, damped by `damping`, that cannot
 /// turn the joint with more than `limit` newton metres however far it is off. A `stiffness` of 0 is no muscle at all (limp).
 pub struct Muscle {
-    pub stiffness: f32,
-    pub damping: f32,
-    pub limit: f32,
+    pub stiffness: f32
+    pub damping: f32
+    pub limit: f32
 }
 
 impl Copy for Muscle {}
@@ -227,34 +241,34 @@ impl Copy for Muscle {}
 /// How a body moves: where its middle (its centre of mass) is, how fast that goes in metres a second, and how fast it turns, in radians a second about the axis it turns on.
 @Copy
 pub struct Motion {
-    pub centre: Vec3,
-    pub velocity: Vec3,
-    pub spin: Vec3,
+    pub centre: Vec3
+    pub velocity: Vec3
+    pub spin: Vec3
 }
 
 /// Where a bone of a ragdoll touches something that isn't the ragdoll: a point on what it touches, which way that faces there (length 1, toward the bone), how far the bone is into it (less than 0 for a gap), and what it is.
 @Copy
 pub struct Contact {
-    pub bone: usize,
-    pub point: Vec3,
-    pub normal: Vec3,
-    pub depth: f32,
-    pub body: BodyId,
+    pub bone: usize
+    pub point: Vec3
+    pub normal: Vec3
+    pub depth: f32
+    pub body: BodyId
 }
 
 /// A ragdoll: the bodies of a skeleton's bones, parents before their children.
 pub struct RagdollDesc {
-    pub bones: List<BoneDesc>,
+    pub bones: List<BoneDesc>
     /// For each bone, in its place in `bones` and in the bone's own space (from its origin, turned as it is), the points of a convex hull that is its body's shape in place of `BoneDesc::shape`: of what it is the shape of, as closely as a
     /// few points can say. Empty for a bone with no hull (or none for any: an empty list). A backend that can't make hulls uses the shape.
-    pub hulls: List<List<Vec3>>,
+    pub hulls: List<List<Vec3>>
     /// For each bone, whether it has no body of its own but is carried by the bone above it that has one, as it was placed on it: a rig's bone welded to a limb's (a twist bone), a speck, a root under the hips that holds no skin.
     /// A backend needn't make a body for it (Jolt doesn't: bodies of next to no weight fixed to others are what a solver can't hold still); it is read where it is on what carries it, driven by nothing and turned by nothing.
     /// Empty for none.
-    pub carried: List<bool>,
+    pub carried: List<bool>
     /// For each bone, whether it hangs from the body but is no part of it: a coat, a strap, a tail. It has a body of its own and swings, falls and is shoved like the rest, but it collides with the level alone and weighs next to nothing, so what it does never moves the body it hangs from.
     /// Empty for none.
-    pub secondary: List<bool>,
+    pub secondary: List<bool>
 }
 
 /// What every backend gives. A world holds bodies that move by `step`, answers questions about
@@ -263,91 +277,91 @@ pub struct RagdollDesc {
 pub trait World {
     /// Which way the world pulls everything, and how hard, in metres a second each second: `(0, -9.81, 0)` by default, nothing in zero gravity.
     /// A body a backend has put to sleep stays asleep when this changes (`wake` a ragdoll): set it before there is anything, or while what it is for is moving.
-    pub fn set_gravity(&mut self, gravity: Vec3);
+    pub fn set_gravity(&mut self, gravity: Vec3)
 
     /// The world `dt` seconds on, which is more than 0. A backend may take it in smaller steps; the program keeps `dt`
     /// the same from frame to frame.
-    pub fn step(&mut self, dt: f32);
+    pub fn step(&mut self, dt: f32)
 
     /// The first thing the ray meets, none if it meets nothing in its length.
-    pub fn ray(&self, ray: Ray) -> RayHit?;
+    pub fn ray(&self, ray: Ray) -> RayHit?
 
     /// The first thing the ray meets that is not a bone of a ragdoll, none if it meets nothing else in its length: what a foot stands on or a camera is stopped by, which a figure's own bodies, round the line from its ankle or its head, are not.
-    pub fn ground_ray(&self, ray: Ray) -> RayHit?;
+    pub fn ground_ray(&self, ray: Ray) -> RayHit?
 
     /// The first thing `shape`, placed at `from`, meets as it moves by `motion` (a vector, so its
     /// length is how far), none if it gets all the way.
-    pub fn sweep(&self, shape: Shape, from: Transform, motion: Vec3) -> SweepHit?;
+    pub fn sweep(&self, shape: Shape, from: Transform, motion: Vec3) -> SweepHit?
 
     /// A ragdoll as `desc` has it, its bones placed at `pose` in the world, a transform for each.
     @require pose.len == desc.bones.len, "a transform for each bone"
-    pub fn add_ragdoll(&mut self, desc: &RagdollDesc, pose: &[Transform]) -> RagdollId;
+    pub fn add_ragdoll(&mut self, desc: &RagdollDesc, pose: &[Transform]) -> RagdollId
 
     /// How each bone's joint should be turned now, `turns` its rotation from its parent's (the root's, which has no joint, isn't read), and how hard to pull it there:
     /// each bone's `strength` from 0, no pull at all (limp), to 1, as hard as the backend's
     /// joints go.
     @require turns.len == strength.len, "a strength for each bone's turn"
-    pub fn drive(&mut self, id: RagdollId, turns: &[Quat], strength: &[f32]);
+    pub fn drive(&mut self, id: RagdollId, turns: &[Quat], strength: &[f32])
 
     /// What pulls each bone's joint to the pose it was last driven to, in place of its `strength`'s spring (a bone that had none, `strength` 0, stays limp whatever its muscle is): in newton metres,
     /// as the strength of a person's is, not a share of what a backend's joints go to. Call it after `drive`, which sets the pose.
-    pub fn set_muscles(&mut self, id: RagdollId, muscles: &[Muscle]);
+    pub fn set_muscles(&mut self, id: RagdollId, muscles: &[Muscle])
 
     /// Turns each of the ragdoll `id`'s joints by a torque, for the next `step` only: `torques` one for each bone, in newton metres about the world's axes, each turning its bone by it and its parent by as much the other way, as
     /// a muscle across the joint does (the root's, which has no joint, isn't read). On top of what `drive` pulls the joints with: what holds a body up against its weight where a spring would sag first.
-    pub fn turn(&mut self, id: RagdollId, torques: &[Vec3]);
+    pub fn turn(&mut self, id: RagdollId, torques: &[Vec3])
 
     /// Pushes `body` by `impulse` (kilograms times metres a second: a body of 5 kg pushed by 5 goes 1 metre a second the faster) at `at`, a point in the world, which turns it if it isn't at its middle.
-    pub fn push(&mut self, body: BodyId, impulse: Vec3, at: Vec3);
+    pub fn push(&mut self, body: BodyId, impulse: Vec3, at: Vec3)
 
     /// Gives `body` the velocity `velocity` (metres a second) and no turn, and wakes it if it was asleep: what a body that is carried is moved by, each step, to where it is carried to; it is still a body of the world and is stopped by what it meets.
-    pub fn carry(&mut self, body: BodyId, velocity: Vec3);
+    pub fn carry(&mut self, body: BodyId, velocity: Vec3)
 
     /// Has `body` take part in collisions as `role` says: a body of a ragdoll held by an animation is `Held` (the animation's: nothing moves it) or `Free` (what it leaves be: a cape), and a free body collides with the level and with held ones, so that a cape
     /// lies on the body it hangs from, but not with other free ones, nor does a held one with a held one, which is what two people an animation puts in contact would otherwise push each other about by. `Off` is as any moving body.
-    pub fn isolate(&mut self, body: BodyId, role: Role);
+    pub fn isolate(&mut self, body: BodyId, role: Role)
 
     /// Puts `body` at `at` at once, at rest, and wakes it: a body started where something else has it, not carried there at the speed that covers the way in one step.
-    pub fn place(&mut self, body: BodyId, at: Transform);
+    pub fn place(&mut self, body: BodyId, at: Transform)
 
     /// Holds `body` still in the air, at `at` (or moving there over the next step of `dt` seconds), where nothing moves it: what a body hung up is kept at, each step, and what hangs from it by its joints hangs. `none` lets it go,
     /// a body of the world again, as it was.
-    pub fn pin(&mut self, body: BodyId, at: Transform?, dt: f32);
+    pub fn pin(&mut self, body: BodyId, at: Transform?, dt: f32)
 
     /// The body of bone `bone` of ragdoll `id`: what a hit on it (`RayHit::body`) is, to push it by.
-    pub fn ragdoll_body(&self, id: RagdollId, bone: usize) -> BodyId;
+    pub fn ragdoll_body(&self, id: RagdollId, bone: usize) -> BodyId
 
     /// Takes a ragdoll out of the world: its bodies are gone, and its id answers nothing from then on (the other ids stay what they were).
-    pub fn remove_ragdoll(&mut self, id: RagdollId);
+    pub fn remove_ragdoll(&mut self, id: RagdollId)
 
     /// The ragdoll and bone `body` is, if it is a bone of one: what a ray that hits a ragdoll says it hit.
-    pub fn ragdoll_bone(&self, body: BodyId) -> (RagdollId, usize)?;
+    pub fn ragdoll_bone(&self, body: BodyId) -> (RagdollId, usize)?
 
     /// Wakes the ragdoll if the backend has put it to sleep (it does, when nothing moves it for a while): for when the world it is in changes, its gravity or what it rests on.
-    pub fn wake(&mut self, id: RagdollId);
+    pub fn wake(&mut self, id: RagdollId)
 
     /// Where each bone is now, written to `into`, a transform for each.
-    pub fn read_pose(&self, id: RagdollId, into: &mut [Transform]);
+    pub fn read_pose(&self, id: RagdollId, into: &mut [Transform])
 
     /// How each bone's body moves now, written to `into`, one for each.
-    pub fn read_motion(&self, id: RagdollId, into: &mut [Motion]);
+    pub fn read_motion(&self, id: RagdollId, into: &mut [Motion])
 
     /// Where the ragdoll's bodies touch something other than the ragdoll, or come within `margin` metres of it, added to `into`: the points a body rests on, a few for each thing it touches (the corners of a foot flat on a floor).
-    pub fn ragdoll_contacts(&self, id: RagdollId, margin: f32, into: &mut List<Contact>);
+    pub fn ragdoll_contacts(&self, id: RagdollId, margin: f32, into: &mut List<Contact>)
 
     /// A character as `desc` has it, standing with its feet at `at`, upright. It isn't a body that `step` moves: it goes where `move_character` takes it.
-    pub fn add_character(&mut self, desc: &CharacterDesc, at: Vec3) -> CharacterId;
+    pub fn add_character(&mut self, desc: &CharacterDesc, at: Vec3) -> CharacterId
 
     /// Takes the character `id` `dt` seconds (more than 0) on, going at `velocity` metres a second, as far as it can: it slides along what it meets, walks up a step or a slope it can, stays on the ground
     /// where it goes down, and is carried by what it stands on. Gravity is the program's to put in `velocity`, so it can say how a jump goes. What it is now, once it has moved.
-    pub fn move_character(&mut self, id: CharacterId, velocity: Vec3, dt: f32) -> CharacterState;
+    pub fn move_character(&mut self, id: CharacterId, velocity: Vec3, dt: f32) -> CharacterState
 
     /// What the character `id` is, as it was left by the last `move_character`.
-    pub fn character_state(&self, id: CharacterId) -> CharacterState;
+    pub fn character_state(&self, id: CharacterId) -> CharacterState
 
     /// Puts the character `id` with its feet at `at` at once, standing still: for where it starts, or is sent to.
-    pub fn place_character(&mut self, id: CharacterId, at: Vec3);
+    pub fn place_character(&mut self, id: CharacterId, at: Vec3)
 
     /// Takes a character out of the world: its id answers nothing from then on (the other ids stay what they were).
-    pub fn remove_character(&mut self, id: CharacterId);
+    pub fn remove_character(&mut self, id: CharacterId)
 }

@@ -30,37 +30,37 @@ use som::mem
 
 /// One line of the CPU panel: what takes the CPU's time in a frame, in milliseconds, eased over the frames. A row that only waits (for the GPU) isn't work and isn't counted in the total.
 pub struct CpuRow {
-    pub name: string,
-    pub ms: f32,
+    pub name: string
+    pub ms: f32
     /// What more there is to say of it, in a line: a behaviour's moments.
-    pub detail: string,
-    pub waiting: bool,
+    pub detail: string
+    pub waiting: bool
 }
 
 /// What's said of the frame that the panels show, each frame.
 pub struct Facts {
     /// How long the frame took, in milliseconds.
-    pub ms: f32,
+    pub ms: f32
     /// The picture's size in pixels, where it's drawn.
-    pub area: (i32, i32, i32, i32),
+    pub area: (i32, i32, i32, i32)
     /// How many triangles and parts the model has, if it has one.
-    pub model: (usize, usize)?,
+    pub model: (usize, usize)?
     /// Whether the passes are the real-time renderer's: it has settings on its stages, and its passes can be looked at.
-    pub realtime: bool,
+    pub realtime: bool
     /// Whether the stages have settings at all (the path tracer has the resolution's).
-    pub options: bool,
+    pub options: bool
     /// Whether the camera is flown by the mouse, and whether the program lets a right drag in the viewport fly it (the hint at the right end of the status bar says so).
-    pub flying: bool,
-    pub drag_to_fly: bool,
+    pub flying: bool
+    pub drag_to_fly: bool
     /// What's shown at the left end of the status bar: the scene, the file.
-    pub status: string,
+    pub status: string
 }
 
 /// What the F1 screen asks for this frame, as the keys ask for it.
 pub struct Asked {
-    pub screenshot: bool,
+    pub screenshot: bool
     /// The camera's flight is to be started or stopped.
-    pub fly: bool,
+    pub fly: bool
 }
 
 /// `ms` milliseconds to the hundredth, `0.28`.
@@ -83,58 +83,91 @@ pub fn spent(ms: f32?) -> string = if ms { "{hundredths(ms)} ms" } else { string
 /// The dev UI's own state between frames: whether it shows at all (F1), which of its panels are
 /// open, which of the inspector's groups are, and the viewport's place in the layout.
 pub struct Dev {
-    pub shown: bool,
-    pub inspector: bool,
+    pub shown: bool
+    pub inspector: bool
     /// Whether the Performance panel is open (the pipeline and the VRAM in it).
-    pub pipeline: bool,
+    pub pipeline: bool
     /// Whether the CPU panel is open, and what it lists: the phases of a frame and the behaviours, which the program that owns the loop fills in each frame.
-    pub cpu: bool,
-    pub cpu_phases: List<CpuRow>,
-    pub cpu_behaviours: List<CpuRow>,
-    pub show_skipped: bool,
+    pub cpu: bool
+    pub cpu_phases: List<CpuRow>
+    pub cpu_behaviours: List<CpuRow>
+    pub show_skipped: bool
     /// Which stages of the pipeline's panel are folded open, by their number: a stage that isn't here yet is open.
-    pub stage_open: List<bool>,
+    pub stage_open: List<bool>
     /// The pass of the real-time pipeline whose outputs are looked at, none for none, whether the panel of them is open,
     /// and how that picture is zoomed and panned.
-    pub watched: pipeline::Place?,
+    pub watched: pipeline::Place?
     /// Whether the dialog showing what that pass made is open.
-    pub output: bool,
-    pub output_view: CuiImageView,
+    pub output: bool
+    pub output_view: CuiImageView
     /// Whether the Graphics and the Atmosphere cards are open, and whether the program draws the Inspector panel itself.
-    pub graphics_open: bool,
-    pub atmosphere_open: bool,
-    pub own_inspector: bool,
+    pub graphics_open: bool
+    pub atmosphere_open: bool
+    pub own_inspector: bool
     /// How big the UI is, as `cui::Ui::set_zoom` has it: an editor's is compact.
-    pub zoom: f32,
+    pub zoom: f32
     /// GTAO's settings and the sky reflections' quality as they were last picked: what they come back as when the
     /// technique is picked again.
-    pub gtao: realtime::Gtao,
-    pub sky_quality: realtime::Quality,
-    pub shadow_quality: realtime::Quality,
-    pub shadow_softness: f32,
-    pub shadow_denoise: bool,
-    pub glass_quality: realtime::Quality,
+    pub gtao: realtime::Gtao
+    pub sky_quality: realtime::Quality
+    pub shadow_quality: realtime::Quality
+    pub shadow_softness: f32
+    pub shadow_denoise: bool
+    pub glass_quality: realtime::Quality
     /// Which renderer draws (`Renderers`): the F1 screen's Graphics card has the choice, and the program tells the renderers by it each frame.
-    pub renderer: Renderer,
-    pub subsurface_quality: realtime::Quality,
-    pub volume_quality: realtime::Quality,
+    pub renderer: Renderer
+    pub subsurface_quality: realtime::Quality
+    pub volume_quality: realtime::Quality
     /// Which preset the GPU was given (`realtime::gpu_quality`), with its name: the line under the Preset row.
-    pub preset_line: string,
+    pub preset_line: string
     /// The box filling the viewport panel, whose rectangle in the last layout is where the
     /// picture's drawn: 0 before the first layout, or while the panel isn't showing.
-    pub viewport: u32,
+    pub viewport: u32
     /// The Scene panel (`with_scene`, `scene_panel`): whether the program has one, whether it is open, the entity picked in its tree, which of the tree's
     /// nodes are folded shut, and which component cards are ("entity:component").
-    pub scene_wanted: bool,
-    pub scene: bool,
-    pub properties: bool,
-    pub selected: ecs::Entity,
-    closed_nodes: List<ecs::Entity>,
-    folded: List<string>,
+    pub scene_wanted: bool
+    pub scene: bool
+    pub properties: bool
+    pub selected: ecs::Entity
+    closed_nodes: List<ecs::Entity>
+    folded: List<string>
 }
 
 impl Dev {
-    pub fn new(gpu: &wgpu::Gpu) -> Dev = Dev { preset_line: preset_line(gpu), shown: true, inspector: true, pipeline: true, cpu: true, cpu_phases: List::empty(), cpu_behaviours: List::empty(), show_skipped: false, stage_open: List::empty(), watched: none, output: true, output_view: zeroed(), graphics_open: true, atmosphere_open: true, own_inspector: false, zoom: 1.0, gtao: realtime::Gtao::default(), sky_quality: realtime::Quality::High, shadow_quality: realtime::Quality::High, shadow_softness: 1.0, shadow_denoise: false, glass_quality: realtime::Quality::Medium, renderer: Renderer::Realistic, subsurface_quality: realtime::Quality::Medium, volume_quality: realtime::Quality::Medium, viewport: 0, scene_wanted: false, scene: true, properties: true, selected: ecs::Entity::nobody(), closed_nodes: List::empty(), folded: List::empty() }
+    pub fn new(gpu: &wgpu::Gpu) -> Dev = Dev {
+        preset_line: preset_line(gpu)
+        shown: true
+        inspector: true
+        pipeline: true
+        cpu: true
+        cpu_phases: List::empty()
+        cpu_behaviours: List::empty()
+        show_skipped: false
+        stage_open: List::empty()
+        watched: none
+        output: true
+        output_view: zeroed()
+        graphics_open: true
+        atmosphere_open: true
+        own_inspector: false
+        zoom: 1.0
+        gtao: realtime::Gtao::default()
+        sky_quality: realtime::Quality::High
+        shadow_quality: realtime::Quality::High
+        shadow_softness: 1.0
+        shadow_denoise: false
+        glass_quality: realtime::Quality::Medium
+        renderer: Renderer::Realistic
+        subsurface_quality: realtime::Quality::Medium
+        volume_quality: realtime::Quality::Medium
+        viewport: 0
+        scene_wanted: false
+        scene: true
+        properties: true
+        selected: ecs::Entity::nobody()
+        closed_nodes: List::empty()
+        folded: List::empty()
+    }
 
     /// Where the viewport was in the last layout, in pixels: across, down, width and height. The
     /// whole window when the UI's hidden or hasn't been laid out yet.
@@ -180,7 +213,15 @@ pub fn choose(ctx: CuiCtx, label: cstr, names: &[cstr], at: i32) -> i32 {
 }
 
 /// Like `choose`, with the list of what `sub_names` are beside it, in the same row, `sub` picked now and after, when `with_sub`: a technique and its quality.
-fn choose_with(ctx: CuiCtx, label: cstr, names: &[cstr], at: i32, sub_names: &[cstr], sub: &mut i32, with_sub: bool) -> i32 {
+fn choose_with(
+    ctx: CuiCtx
+    label: cstr
+    names: &[cstr]
+    at: i32
+    sub_names: &[cstr]
+    sub: &mut i32
+    with_sub: bool
+) -> i32 {
     let first = names.get_ref(0) else return at
     let sub_first = sub_names.get_ref(0) else return at
     let mut chosen = at
@@ -192,30 +233,68 @@ fn choose_with(ctx: CuiCtx, label: cstr, names: &[cstr], at: i32, sub_names: &[c
 
 /// The graphics settings' enums from their numbers (`as i32` gives them), as the inspector's lists and the `SOM_*` variables have
 /// them, with what a variant holds: anything else is the first.
-pub fn ambient_occlusion_of(n: i32, gtao: realtime::Gtao) -> realtime::AmbientOcclusion = if n == 1 { realtime::AmbientOcclusion::Gtao(gtao) } else if n == 2 { realtime::AmbientOcclusion::RayTraced } else if n == 3 { realtime::AmbientOcclusion::Ssao } else { realtime::AmbientOcclusion::MaterialMaps }
-pub fn global_illumination_of(n: i32) -> realtime::GlobalIllumination = if n == 1 { realtime::GlobalIllumination::LightProbes } else if n == 2 { realtime::GlobalIllumination::ScreenProbes } else if n == 3 { realtime::GlobalIllumination::RayTraced } else if n == 4 { realtime::GlobalIllumination::Off } else { realtime::GlobalIllumination::Sky }
-pub fn reflections_of(n: i32, quality: realtime::Quality) -> realtime::Reflections = if n == 1 { realtime::Reflections::RayTraced } else if n == 2 { realtime::Reflections::Off } else if n == 3 { realtime::Reflections::ScreenSpace(quality) } else { realtime::Reflections::Sky(quality) }
+pub fn ambient_occlusion_of(n: i32, gtao: realtime::Gtao) -> realtime::AmbientOcclusion = if n == 1 {
+    realtime::AmbientOcclusion::Gtao(gtao)
+} else if n == 2 { realtime::AmbientOcclusion::RayTraced } else if n == 3 { realtime::AmbientOcclusion::Ssao } else {
+    realtime::AmbientOcclusion::MaterialMaps
+}
+pub fn global_illumination_of(n: i32) -> realtime::GlobalIllumination = if n == 1 {
+    realtime::GlobalIllumination::LightProbes
+} else if n == 2 { realtime::GlobalIllumination::ScreenProbes } else if n == 3 {
+    realtime::GlobalIllumination::RayTraced
+} else if n == 4 { realtime::GlobalIllumination::Off } else { realtime::GlobalIllumination::Sky }
+pub fn reflections_of(n: i32, quality: realtime::Quality) -> realtime::Reflections = if n == 1 {
+    realtime::Reflections::RayTraced
+} else if n == 2 { realtime::Reflections::Off } else if n == 3 { realtime::Reflections::ScreenSpace(quality) } else {
+    realtime::Reflections::Sky(quality)
+}
 /// The reflections list shows Screen space second, after Sky: where in it a technique's number is, and the number at a place.
 mod fn reflection_place(n: i32) -> i32 = if n == 3 { 1 } else if n == 1 { 2 } else if n == 2 { 3 } else { 0 }
-mod fn reflection_number(place: i32) -> i32 = if place == 1 { 3 } else if place == 2 { 1 } else if place == 3 { 2 } else { 0 }
-pub fn shadows_of(n: i32, map: realtime::Quality, softness: f32, denoise: bool) -> realtime::Shadows = if n == 1 { realtime::Shadows::RayTraced } else if n == 2 { realtime::Shadows::Off } else if n == 3 { realtime::Shadows::Cascaded(realtime::Cascades { quality: map, softness, denoise }) } else { realtime::Shadows::Map(map) }
+mod fn reflection_number(place: i32) -> i32 = if place == 1 { 3 } else if place == 2 { 1 } else if place == 3 {
+    2
+} else { 0 }
+pub fn shadows_of(n: i32, map: realtime::Quality, softness: f32, denoise: bool) -> realtime::Shadows = if n == 1 {
+    realtime::Shadows::RayTraced
+} else if n == 2 { realtime::Shadows::Off } else if n == 3 {
+    realtime::Shadows::Cascaded(realtime::Cascades { quality: map, softness, denoise })
+} else { realtime::Shadows::Map(map) }
 /// The shadows list shows Cascaded second, after Shadow map: the same order as the reflections list has its third technique in.
 mod fn shadow_place(n: i32) -> i32 = reflection_place(n)
 mod fn shadow_number(place: i32) -> i32 = reflection_number(place)
-pub fn volumetrics_of(n: i32, grid: realtime::Quality) -> realtime::Volumetrics = if n == 1 { realtime::Volumetrics::Fog } else if n == 2 { realtime::Volumetrics::Froxel(grid) } else { realtime::Volumetrics::Off }
-pub fn direct_lighting_of(n: i32) -> realtime::DirectLighting = if n == 1 { realtime::DirectLighting::Forward } else { realtime::DirectLighting::Deferred }
+pub fn volumetrics_of(n: i32, grid: realtime::Quality) -> realtime::Volumetrics = if n == 1 {
+    realtime::Volumetrics::Fog
+} else if n == 2 { realtime::Volumetrics::Froxel(grid) } else { realtime::Volumetrics::Off }
+pub fn direct_lighting_of(n: i32) -> realtime::DirectLighting = if n == 1 { realtime::DirectLighting::Forward } else {
+    realtime::DirectLighting::Deferred
+}
 pub fn diffuse_of(n: i32) -> pbr::Diffuse = if n == 1 { pbr::Diffuse::Burley } else { pbr::Diffuse::Lambert }
 pub fn prepass_of(n: i32) -> realtime::Prepass = if n == 0 { realtime::Prepass::Off } else { realtime::Prepass::On }
-pub fn anti_aliasing_of(n: i32) -> post::AntiAliasing = if n == 1 { post::AntiAliasing::Off } else if n == 2 { post::AntiAliasing::Fxaa } else { post::AntiAliasing::Temporal }
+pub fn anti_aliasing_of(n: i32) -> post::AntiAliasing = if n == 1 { post::AntiAliasing::Off } else if n == 2 {
+    post::AntiAliasing::Fxaa
+} else { post::AntiAliasing::Temporal }
 /// A list that has what is numbered 2 second, before Off (1): FXAA after Temporal, ray traced glass after screen space.
 mod fn off_last_place(n: i32) -> i32 = if n == 2 { 1 } else if n == 1 { 2 } else { 0 }
 mod fn off_last_number(place: i32) -> i32 = if place == 1 { 2 } else if place == 2 { 1 } else { 0 }
-pub fn bloom_blur_of(n: i32) -> post::BloomBlur = if n == 1 { post::BloomBlur::Gaussian } else { post::BloomBlur::DualKawase }
-pub fn tonemap_of(n: i32) -> post::Tonemap = if n == 1 { post::Tonemap::Aces } else if n == 2 { post::Tonemap::Reinhard } else if n == 3 { post::Tonemap::Off } else { post::Tonemap::Agx }
-pub fn render_scale_of(n: i32) -> resolution::RenderScale = if n == 1 { resolution::RenderScale::ThreeQuarters } else if n == 2 { resolution::RenderScale::Half } else { resolution::RenderScale::Full }
-pub fn glass_of(n: i32, quality: realtime::Quality) -> realtime::Glass = if n == 1 { realtime::Glass::Off } else if n == 2 { realtime::Glass::RayTraced(quality) } else { realtime::Glass::ScreenSpace }
-pub fn subsurface_of(n: i32, quality: realtime::Quality) -> realtime::Subsurface = if n == 1 { realtime::Subsurface::Translucency } else if n == 2 { realtime::Subsurface::ScreenSpace(quality) } else if n == 3 { realtime::Subsurface::RayTraced(quality) } else { realtime::Subsurface::Off }
-pub fn quality_of(n: i32) -> realtime::Quality = if n == 1 { realtime::Quality::Medium } else if n == 2 { realtime::Quality::High } else { realtime::Quality::Low }
+pub fn bloom_blur_of(n: i32) -> post::BloomBlur = if n == 1 { post::BloomBlur::Gaussian } else {
+    post::BloomBlur::DualKawase
+}
+pub fn tonemap_of(n: i32) -> post::Tonemap = if n == 1 { post::Tonemap::Aces } else if n == 2 {
+    post::Tonemap::Reinhard
+} else if n == 3 { post::Tonemap::Off } else { post::Tonemap::Agx }
+pub fn render_scale_of(n: i32) -> resolution::RenderScale = if n == 1 {
+    resolution::RenderScale::ThreeQuarters
+} else if n == 2 { resolution::RenderScale::Half } else { resolution::RenderScale::Full }
+pub fn glass_of(n: i32, quality: realtime::Quality) -> realtime::Glass = if n == 1 {
+    realtime::Glass::Off
+} else if n == 2 { realtime::Glass::RayTraced(quality) } else { realtime::Glass::ScreenSpace }
+pub fn subsurface_of(n: i32, quality: realtime::Quality) -> realtime::Subsurface = if n == 1 {
+    realtime::Subsurface::Translucency
+} else if n == 2 { realtime::Subsurface::ScreenSpace(quality) } else if n == 3 {
+    realtime::Subsurface::RayTraced(quality)
+} else { realtime::Subsurface::Off }
+pub fn quality_of(n: i32) -> realtime::Quality = if n == 1 { realtime::Quality::Medium } else if n == 2 {
+    realtime::Quality::High
+} else { realtime::Quality::Low }
 
 /// A size that takes what room there is.
 pub fn grow() -> CuiSize = CuiSize { kind: CuiSizeKind::Grow, value: 1.0 }
@@ -239,7 +318,15 @@ fn ambient_occlusion_options(ctx: CuiCtx, dev: &mut Dev, rt: &mut realtime::Fram
     let ao_names: [cstr; 4] = ["Material maps", "GTAO", "Ray traced", "SSAO"]
     match s.ambient_occlusion { realtime::AmbientOcclusion::Gtao(g) => { dev.gtao = g }, _ => {} }
     let mut ao_quality = dev.gtao.quality as i32
-    let ao = choose_with(ctx, "Ambient occlusion", &ao_names, s.ambient_occlusion as i32, &qualities, &mut ao_quality, s.ambient_occlusion as i32 == 1)
+    let ao = choose_with(
+        ctx
+        "Ambient occlusion"
+        &ao_names
+        s.ambient_occlusion as i32
+        &qualities
+        &mut ao_quality
+        s.ambient_occlusion as i32 == 1
+    )
     dev.gtao.quality = quality_of(ao_quality)
     if ao == 1 {
         cui_push_id(ctx, "ao")
@@ -261,8 +348,12 @@ fn global_illumination_options(ctx: CuiCtx, dev: &mut Dev, rt: &mut realtime::Fr
     let mut s = rt.settings
     let plain: CuiPropOpts = zeroed()
     let gi_names: [cstr; 5] = ["Sky", "Light probes", "Screen probes", "Ray traced", "Off"]
-    s.global_illumination = global_illumination_of(choose(ctx, "Global illumination", &gi_names, s.global_illumination as i32))
-    if s.global_illumination == realtime::GlobalIllumination::LightProbes { cui_prop_bool_ex(ctx, "Show probes", &mut rt.inspect.show_probes, &plain) }
+    s.global_illumination = global_illumination_of(
+        choose(ctx, "Global illumination", &gi_names, s.global_illumination as i32)
+    )
+    if s.global_illumination == realtime::GlobalIllumination::LightProbes {
+        cui_prop_bool_ex(ctx, "Show probes", &mut rt.inspect.show_probes, &plain)
+    }
     rt.settings = s
 }
 
@@ -271,10 +362,24 @@ fn reflection_options(ctx: CuiCtx, dev: &mut Dev, rt: &mut realtime::Frame) {
     let mut s = rt.settings
     let qualities: [cstr; 3] = ["Low", "Medium", "High"]
     let reflection_names: [cstr; 4] = ["Sky", "Screen space", "Ray traced", "Off"]
-    match s.reflections { realtime::Reflections::Sky(q) => { dev.sky_quality = q }, realtime::Reflections::ScreenSpace(q) => { dev.sky_quality = q }, _ => {} }
+    match s.reflections {
+        realtime::Reflections::Sky(q) => { dev.sky_quality = q }
+        realtime::Reflections::ScreenSpace(q) => { dev.sky_quality = q }
+        _ => {}
+    }
     let mut sky_quality = dev.sky_quality as i32
     let picked = s.reflections as i32
-    let reflections = reflection_number(choose_with(ctx, "Reflections", &reflection_names, reflection_place(picked), &qualities, &mut sky_quality, picked == 0 || picked == 3))
+    let reflections = reflection_number(
+        choose_with(
+            ctx
+            "Reflections"
+            &reflection_names
+            reflection_place(picked)
+            &qualities
+            &mut sky_quality
+            picked == 0 || picked == 3
+        )
+    )
     dev.sky_quality = quality_of(sky_quality)
     s.reflections = reflections_of(reflections, dev.sky_quality)
     rt.settings = s
@@ -285,10 +390,28 @@ fn shadow_options(ctx: CuiCtx, dev: &mut Dev, rt: &mut realtime::Frame) {
     let mut s = rt.settings
     let qualities: [cstr; 3] = ["Low", "Medium", "High"]
     let shadow_names: [cstr; 4] = ["Shadow map", "Cascaded shadow map", "Ray traced", "Off"]
-    match s.shadows { realtime::Shadows::Map(q) => { dev.shadow_quality = q }, realtime::Shadows::Cascaded(c) => { dev.shadow_quality = c.quality; dev.shadow_softness = c.softness; dev.shadow_denoise = c.denoise }, _ => {} }
+    match s.shadows {
+        realtime::Shadows::Map(q) => { dev.shadow_quality = q }
+        realtime::Shadows::Cascaded(c) => {
+            dev.shadow_quality = c.quality
+            dev.shadow_softness = c.softness
+            dev.shadow_denoise = c.denoise
+        }
+        _ => {}
+    }
     let mut shadow_quality = dev.shadow_quality as i32
     let picked = s.shadows as i32
-    let shadows = shadow_number(choose_with(ctx, "Shadows", &shadow_names, shadow_place(picked), &qualities, &mut shadow_quality, picked == 0 || picked == 3))
+    let shadows = shadow_number(
+        choose_with(
+            ctx
+            "Shadows"
+            &shadow_names
+            shadow_place(picked)
+            &qualities
+            &mut shadow_quality
+            picked == 0 || picked == 3
+        )
+    )
     dev.shadow_quality = quality_of(shadow_quality)
     if shadows == 3 {
         cui_push_id(ctx, "shadows")
@@ -316,7 +439,15 @@ fn volumetrics_options(ctx: CuiCtx, dev: &mut Dev, rt: &mut realtime::Frame) {
     match s.volumetrics { realtime::Volumetrics::Froxel(q) => { dev.volume_quality = q }, _ => {} }
     let mut volume_quality = dev.volume_quality as i32
     let volume_picked = s.volumetrics as i32
-    let volumetrics = choose_with(ctx, "Volumetrics", &volume_names, volume_picked, &qualities, &mut volume_quality, volume_picked == 2)
+    let volumetrics = choose_with(
+        ctx
+        "Volumetrics"
+        &volume_names
+        volume_picked
+        &qualities
+        &mut volume_quality
+        volume_picked == 2
+    )
     dev.volume_quality = quality_of(volume_quality)
     s.volumetrics = volumetrics_of(volumetrics, dev.volume_quality)
     rt.settings = s
@@ -346,7 +477,9 @@ fn post_slider(ctx: CuiCtx, label: cstr, value: &mut f32, min: f32, max: f32, st
 fn anti_aliasing_options(ctx: CuiCtx, dev: &mut Dev, rt: &mut realtime::Frame) {
     let mut s = rt.settings
     let aa_names: [cstr; 3] = ["Temporal", "FXAA", "Off"]
-    s.post.anti_aliasing = anti_aliasing_of(off_last_number(choose(ctx, "Anti-aliasing", &aa_names, off_last_place(s.post.anti_aliasing as i32))))
+    s.post.anti_aliasing = anti_aliasing_of(
+        off_last_number(choose(ctx, "Anti-aliasing", &aa_names, off_last_place(s.post.anti_aliasing as i32)))
+    )
     let tonemap_names: [cstr; 4] = ["AgX", "ACES", "Reinhard", "Off"]
     s.post.tonemap = tonemap_of(choose(ctx, "Tonemap", &tonemap_names, s.post.tonemap as i32))
     post_slider(ctx, "Bloom", &mut s.post.bloom.intensity, 0.0, 1.5, 0.01)
@@ -391,7 +524,17 @@ fn glass_options(ctx: CuiCtx, dev: &mut Dev, rt: &mut realtime::Frame) {
     match s.glass { realtime::Glass::RayTraced(q) => { dev.glass_quality = q }, _ => {} }
     let mut glass_quality = dev.glass_quality as i32
     let glass_picked = s.glass as i32
-    let glass = off_last_number(choose_with(ctx, "Glass", &glass_names, off_last_place(glass_picked), &qualities, &mut glass_quality, glass_picked == 2))
+    let glass = off_last_number(
+        choose_with(
+            ctx
+            "Glass"
+            &glass_names
+            off_last_place(glass_picked)
+            &qualities
+            &mut glass_quality
+            glass_picked == 2
+        )
+    )
     dev.glass_quality = quality_of(glass_quality)
     s.glass = glass_of(glass, dev.glass_quality)
     rt.settings = s
@@ -403,8 +546,8 @@ fn subsurface_options(ctx: CuiCtx, dev: &mut Dev, rt: &mut realtime::Frame) {
     let qualities: [cstr; 3] = ["Low", "Medium", "High"]
     let names: [cstr; 4] = ["Off", "Translucency", "Screen space", "Ray traced"]
     match s.subsurface {
-        realtime::Subsurface::ScreenSpace(q) => { dev.subsurface_quality = q },
-        realtime::Subsurface::RayTraced(q) => { dev.subsurface_quality = q },
+        realtime::Subsurface::ScreenSpace(q) => { dev.subsurface_quality = q }
+        realtime::Subsurface::RayTraced(q) => { dev.subsurface_quality = q }
         _ => {}
     }
     let mut quality = dev.subsurface_quality as i32
@@ -437,7 +580,9 @@ fn preset_options(ctx: CuiCtx, dev: &mut Dev, rt: &mut realtime::Frame) {
 /// Which preset `gpu` starts with, and what it's called.
 fn preset_line(gpu: &wgpu::Gpu) -> string {
     let quality = realtime::gpu_quality(gpu)
-    let preset = if quality == realtime::Quality::High { "High" } else if quality == realtime::Quality::Medium { "Medium" } else { "Low" }
+    let preset = if quality == realtime::Quality::High { "High" } else if quality == realtime::Quality::Medium {
+        "Medium"
+    } else { "Low" }
     let name = if gpu.name == "" { string::from("this GPU") } else { "the {gpu.name}" }
     "{preset} for {name}"
 }
@@ -597,7 +742,14 @@ fn pass_line(ctx: CuiCtx, row: &pipeline::Row, most: f32, can_view: bool, dev: &
 /// The pipeline: how fast frames come, `ms` milliseconds each; where the GPU spends them, stage by stage in the order they
 /// run, each a group that folds with its time, and in it its passes (each of the pipeline's `rows` with its time and a bar of how much of the
 /// frame it is, and, for the ones that weren't wanted this frame, a dimmed line if `dev.show_skipped`); and what's drawn.
-fn pipeline_panel(ctx: CuiCtx, dev: &mut Dev, viewer: &mut debug::Viewer, rt: &mut realtime::Frame, facts: &Facts, rows: &List<pipeline::StageRow>) {
+fn pipeline_panel(
+    ctx: CuiCtx
+    dev: &mut Dev
+    viewer: &mut debug::Viewer
+    rt: &mut realtime::Frame
+    facts: &Facts
+    rows: &List<pipeline::StageRow>
+) {
     let ms = facts.ms
     let fps = if ms > 0.0 { (1000.0 / ms + 0.5) as i32 } else { 0 }
     let area = facts.area
@@ -691,7 +843,6 @@ fn pipeline_panel(ctx: CuiCtx, dev: &mut Dev, viewer: &mut debug::Viewer, rt: &m
     }
 }
 
-
 /// What the pass picked in the pipeline's panel made (`viewer`, which the pipeline told as the pass ran): which of its outputs, how the numbers are
 /// turned to colours, and the picture, which zooms and pans.
 fn output_panel(ctx: CuiCtx, dev: &mut Dev, viewer: &mut debug::Viewer, viewer_image: usize) {
@@ -729,7 +880,9 @@ fn output_panel(ctx: CuiCtx, dev: &mut Dev, viewer: &mut debug::Viewer, viewer_i
         let mut channel = viewer.channel as i32
         let mut segmented: CuiSegmentedOpts = zeroed()
         segmented.size = CuiControlSize::Sm
-        if cui_segmented_ex(ctx, "channel", &channels[0] as *, 5, &mut channel, &segmented) { viewer.channel = debug::Channel::at(channel) }
+        if cui_segmented_ex(ctx, "channel", &channels[0] as *, 5, &mut channel, &segmented) {
+            viewer.channel = debug::Channel::at(channel)
+        }
         let mut stops_opts: CuiSliderOpts = zeroed()
         stops_opts.show_value = true
         stops_opts.format = "%.1f"
@@ -759,7 +912,15 @@ fn output_panel(ctx: CuiCtx, dev: &mut Dev, viewer: &mut debug::Viewer, viewer_i
     let mut picture: CuiImageViewerOpts = zeroed()
     picture.width = grow()
     picture.height = grow()
-    cui_image_viewer_ex(ctx, "output picture", viewer_image, viewer.width, viewer.height, &mut dev.output_view, &picture)
+    cui_image_viewer_ex(
+        ctx
+        "output picture"
+        viewer_image
+        viewer.width
+        viewer.height
+        &mut dev.output_view
+        &picture
+    )
 }
 /// What the GPU holds, from `Gpu::memory`: in all, by what it's for (a meter and a line each) and by whose it is (the scene, the pass, the interface), the
 /// most first. The ray tracing hardware's own structures aren't in it: wgpu doesn't say how big they are.
@@ -876,7 +1037,18 @@ impl Dev {
     }
 
     /// The whole screen, with no panel of the program's own: `begin`, and `end`. What the menus ask for comes back.
-    pub fn show(&mut self, ui: &mut cui::Ui, rt: &mut realtime::Frame, air: &mut Atmosphere, viewer: &mut debug::Viewer, viewer_image: usize, shadow_image: usize, facts: &Facts, rows: &List<pipeline::StageRow>, memory: &List<wgpu::Held>) -> Asked {
+    pub fn show(
+        &mut self
+        ui: &mut cui::Ui
+        rt: &mut realtime::Frame
+        air: &mut Atmosphere
+        viewer: &mut debug::Viewer
+        viewer_image: usize
+        shadow_image: usize
+        facts: &Facts
+        rows: &List<pipeline::StageRow>
+        memory: &List<wgpu::Held>
+    ) -> Asked {
         let asked = self.begin(ui, facts)
         self.end(ui, rt, air, viewer, viewer_image, shadow_image, facts, rows, memory)
         asked
@@ -994,7 +1166,18 @@ impl Dev {
 
     /// Ends the screen: the Inspector (the renderer's settings), unless the program draws its own, the Pipeline, the VRAM and what a pass made,
     /// and the status bar.
-    pub fn end(&mut self, ui: &mut cui::Ui, rt: &mut realtime::Frame, air: &mut Atmosphere, viewer: &mut debug::Viewer, viewer_image: usize, shadow_image: usize, facts: &Facts, rows: &List<pipeline::StageRow>, memory: &List<wgpu::Held>) {
+    pub fn end(
+        &mut self
+        ui: &mut cui::Ui
+        rt: &mut realtime::Frame
+        air: &mut Atmosphere
+        viewer: &mut debug::Viewer
+        viewer_image: usize
+        shadow_image: usize
+        facts: &Facts
+        rows: &List<pipeline::StageRow>
+        memory: &List<wgpu::Held>
+    ) {
         let ctx = ui.ctx
         if !self.own_inspector && cui_dock_panel_begin_ex(ctx, "Settings", &mut self.inspector, &zeroed()) {
             scrolled(ctx, "settings scroll")
@@ -1058,7 +1241,11 @@ impl Dev {
         let item: CuiStatusItemOpts = zeroed()
         if facts.status.len > 0 { cui_status_bar_text_ex(ctx, facts.status.c_str, &item) }
         cui_status_bar_spacer(ctx)
-        let hint = if facts.flying { "flying: wasd  space  shift  ctrl faster  (Esc or release stops)" } else if facts.drag_to_fly { "right drag in the viewport or Tab to fly  F1 hides the UI" } else { "Tab to fly  F1 hides the UI" }
+        let hint = if facts.flying {
+            "flying: wasd  space  shift  ctrl faster  (Esc or release stops)"
+        } else if facts.drag_to_fly { "right drag in the viewport or Tab to fly  F1 hides the UI" } else {
+            "Tab to fly  F1 hides the UI"
+        }
         cui_status_bar_text_ex(ctx, hint.c_str, &item)
         cui_status_bar_end(ctx)
         cui_box_end(ctx)
@@ -1110,7 +1297,9 @@ pub fn atmosphere_card(ctx: CuiCtx, dev: &mut Dev, air: &mut Atmosphere) {
         skies[0] = "gradient".c_str
         skies[1] = "atmosphere".c_str
         let mut sky_at = air.kind as i32
-        if cui_prop_enum_ex(ctx, "Sky", &skies[0] as *, 2, &mut sky_at, &plain) { air.kind = scene::SkyKind::at(sky_at) }
+        if cui_prop_enum_ex(ctx, "Sky", &skies[0] as *, 2, &mut sky_at, &plain) {
+            air.kind = scene::SkyKind::at(sky_at)
+        }
         if air.kind == scene::SkyKind::Atmosphere {
             let mut hour = air.hour
             let mut time: CuiPropOpts = zeroed()

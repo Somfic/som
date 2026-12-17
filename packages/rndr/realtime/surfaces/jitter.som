@@ -6,4 +6,7 @@ pub fn jitter_of(counter: u32) -> Vec2 {
 }
 
 /// How far, in the clip space a view is moved in, a jitter of `pixels` over a picture `width` by `height` is.
-pub fn jitter_in_clip(pixels: Vec2, width: f32, height: f32) -> Vec2 = vec2(pixels.x * 2.0 / width, -pixels.y * 2.0 / height);
+pub fn jitter_in_clip(pixels: Vec2, width: f32, height: f32) -> Vec2 = vec2(
+    pixels.x * 2.0 / width
+    -pixels.y * 2.0 / height
+)

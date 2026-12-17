@@ -80,90 +80,90 @@
 
 /// One arm: the joint it swings from, which side of the body it is on (1 the figure's right, -1 its left), how far out from the middle of the body its shoulder is, how far from the shoulder its weight is, and how long it is (the hand's distance).
 struct Swing {
-    shoulder: usize,
-    elbow: usize,
-    side: f32,
-    offset: f32,
-    centre: f32,
-    length: f32,
+    shoulder: usize
+    elbow: usize
+    side: f32
+    offset: f32
+    centre: f32
+    length: f32
 }
 
 /// The gait of a figure: how it walks, and where its feet are.
 pub struct Gait {
     /// Where its feet stand and will stand.
-    pub footsteps: Footsteps,
-    swings: List<Swing>,
+    pub footsteps: Footsteps
+    swings: List<Swing>
     /// The joint the legs hang from, which bobs and leans.
-    pelvis: usize,
+    pelvis: usize
     /// What the figure is when it stands still: the bind pose with its arms down.
-    pub base: anim::Pose,
+    pub base: anim::Pose
     /// The way the model faces, a direction of the model's own space, and how the figure's right is from it.
-    front: Vec3,
-    right: Vec3,
+    front: Vec3
+    right: Vec3
     /// How far a leg goes in a cycle of the gait, in metres: one foot's stance and swing together, the figure's two steps.
-    pub stride: f32,
+    pub stride: f32
     /// How much of the cycle a foot is on the ground for.
-    pub duty: f32,
+    pub duty: f32
     /// How high a foot is lifted in its step, how far the pelvis rises and falls in a step, and how far it leans forward at a walk (radians).
-    pub lift: f32,
-    pub bob: f32,
-    pub lean: f32,
+    pub lift: f32
+    pub bob: f32
+    pub lean: f32
     /// How much the person weighs, in kilograms: what the legs' and arms' weights, and so their swing, are worked out from.
-    pub kilos: f32,
+    pub kilos: f32
     /// How much of the legs' angular momentum about the vertical the arms and the trunk give back, 0 to 1: the feet on the ground take the rest. How far the pelvis turns with the steps at a full stride (radians), how much of that the chest turns back (1 is as far as the pelvis the other way), and how much of what puts the centre of mass off the feet the pelvis and the trunk move to make up.
-    pub cancel: f32,
-    pub yaw: f32,
-    pub twist: f32,
-    pub sway: f32,
+    pub cancel: f32
+    pub yaw: f32
+    pub twist: f32
+    pub sway: f32
     /// How far the pelvis drops on the side of the leg that is in a step, radians (a person's hip line tilts 11 to 15 degrees over a stride, which is this and what the rest of the body adds), and how far it has now (eased); the trunk turns back against it, upright.
-    pub roll: f32,
-    rolled: f32,
+    pub roll: f32
+    rolled: f32
     /// How much lower the hips are than the legs need for being on both feet, eased: a person's go down and up about 4 centimetres over a step.
-    dip: f32,
+    dip: f32
     /// The same for a run, as a spring (a hip does not jump to its height as a flight starts), and how fast it moves.
-    spring: f32,
-    spring_speed: f32,
+    spring: f32
+    spring_speed: f32
     /// How far ahead of where a steady walk would have the hips they are, along the way he goes: they go faster than the walk on both feet and slower over the one that stands, so over a step they are ahead and behind by a centimetre or two (the head's own fore-and-aft: a person's goes 3 to 4.5 centimetres). Worked out from how long the feet have been down.
-    lead: f32,
+    lead: f32
     /// How much of the pelvis's drop the trunk turns back against (the rest rolls with it a little, as a person's shoulders tilt 4 to 7 degrees).
-    pub hold: f32,
+    pub hold: f32
     /// How much of a run his gait is, 0 to 1 (worked out from how fast he goes, eased), and how crouched he is (the same), and whether he is asked to be.
-    pub run: f32,
-    crouch: f32,
-    pub crouching: bool,
+    pub run: f32
+    crouch: f32
+    pub crouching: bool
     /// How fast the way he goes is turning, radians a second about the way up (positive to the left), eased, and the way he went the frame before.
-    turning: f32,
-    went: Vec3,
+    turning: f32
+    went: Vec3
     /// How much of the arms' swing, the chest's and head's turning back, the pelvis's sway and the trunk's lean is worked out here, 0 to 1: the rest is left to the ragdoll over this, whose own weights and joints find it (`Physical::physical`).
-    pub balance: f32,
+    pub balance: f32
     /// How fast the figure goes at a full walk, in metres a second: slower, the steps are shorter.
-    pub full_speed: f32,
+    pub full_speed: f32
     /// How far a foot is tucked up in the air, in metres.
-    pub tuck: f32,
+    pub tuck: f32
     /// How far apart sideways the feet land beyond where they rest, in metres at a full walk, and how far a step bows outward at its middle: so a foot never goes past the other one close to it.
-    pub width: f32,
+    pub width: f32
     /// How far in from under the hip the feet are when he stands still (from the model's own stance, which is wider on some models), and walking: `width`.
-    pub stand: f32,
+    pub stand: f32
     /// How fast the gait comes and goes, as `1 - e^(-ease * seconds)` of the way each frame.
-    pub ease: f32,
+    pub ease: f32
     /// How much of a walk it is now (0 to 1), and how much in the air (0 to 1): eased.
-    pub moving: f32,
-    pub air: f32,
+    pub moving: f32
+    pub air: f32
     /// How far the pelvis is let down so that the legs reach the feet where they are, in metres: eased.
-    pub sink: f32,
+    pub sink: f32
     /// The weights carried in the left and the right hand, in kilograms (`carry`).
-    loads: [f32; 2],
+    loads: [f32; 2]
     /// How far the arms are swung, as a share of the swing the legs ask for (it goes round by what the legs' momentum asks, forward on the right arm when positive and back on the left), how far the pelvis has gone sideways, and how far the trunk leans (positive to the right): eased.
-    pub counter: f32,
-    pub shift: f32,
-    pub tilt: f32,
+    pub counter: f32
+    pub shift: f32
+    pub tilt: f32
     /// The middle of the hips, where the vertical the body turns about goes, the joints of the spine from the waist up to the one below the neck, and the head.
-    axis: Vec3,
-    pub spine: List<usize>,
-    pub head: usize?,
+    axis: Vec3
+    pub spine: List<usize>
+    pub head: usize?
     /// Where each leg's weight was the frame before, and whether there was one.
-    coms: List<Vec3>,
-    seen: bool,
+    coms: List<Vec3>
+    seen: bool
 }
 
 impl Gait {
@@ -177,7 +177,10 @@ impl Gait {
         let mut feet: List<Foot> = List::empty()
         let mut hips: List<usize> = List::empty()
         let mut length: f32 = 0.0
-        for names in [(&joints.left_hip, &joints.left_knee, &joints.left_ankle), (&joints.right_hip, &joints.right_knee, &joints.right_ankle)] {
+        for names in [
+            (&joints.left_hip, &joints.left_knee, &joints.left_ankle)
+            (&joints.right_hip, &joints.right_knee, &joints.right_ankle)
+        ] {
             let hip = skeleton.index_of(names[0])?
             let knee = skeleton.index_of(names[1])?
             let ankle = skeleton.index_of(names[2])?
@@ -186,7 +189,26 @@ impl Gait {
             let a = places.get(ankle)?
             length = (k.position - h.position).length + (a.position - k.position).length
             let nowhere = vec3(0.0, 0.0, 0.0)
-            feet.push(Foot { hip, knee, ankle, rest: a.position, hip_at: h.position, knee_at: k.position, ankle_rot: a.rotation, length, side: 0.0, swinging: false, previous: nowhere, next: nowhere, through: 0.0, aim: nowhere, facing: ahead, next_facing: ahead })
+            feet.push(
+                Foot {
+                    hip,
+                    knee
+                    ankle
+                    rest: a.position
+                    hip_at: h.position
+                    knee_at: k.position
+                    ankle_rot: a.rotation
+                    length
+                    side: 0.0
+                    swinging: false
+                    previous: nowhere
+                    next: nowhere
+                    through: 0.0
+                    aim: nowhere
+                    facing: ahead
+                    next_facing: ahead
+                }
+            )
             hips.push(hip)
         }
         let pelvis = common_ancestor(skeleton, *hips.get(0)?, *hips.get(1)?)?
@@ -205,35 +227,49 @@ impl Gait {
             let s = skeleton.index_of(names[0])
             let e = skeleton.index_of(names[1])
             if s {
-              if e {
-                let now = hung.places(skeleton)
-                let from = now.get(s)?
-                let to = now.get(e)?
-                let side = if (from.position - centre.position).dot(right) >= 0.0 { 1.0 } else { -1.0 }
-                let wanted = right * (side * 0.1) - up - ahead * 0.08
-                ik::turn_joint(skeleton, &mut hung, s, ik::turn_between(to.position - from.position, wanted))
-                // And the forearm along it, straight, as an arm let go of hangs: a model made with its elbows bent (a relaxed pose) has them straight in a figure that stands still.
-                let turned = hung.places(skeleton)
-                let elbow_at = turned.get(e)?
-                let mut hand: usize? = none
-                for k in 0..skeleton.count {
-                    let above = skeleton.parents.get(k)?
-                    if *above == e as i32 { hand = k }
+                if e {
+                    let now = hung.places(skeleton)
+                    let from = now.get(s)?
+                    let to = now.get(e)?
+                    let side = if (from.position - centre.position).dot(right) >= 0.0 { 1.0 } else { -1.0 }
+                    let wanted = right * (side * 0.1) - up - ahead * 0.08
+                    ik::turn_joint(skeleton, &mut hung, s, ik::turn_between(to.position - from.position, wanted))
+                    // And the forearm along it, straight, as an arm let go of hangs: a model made with its elbows bent (a relaxed pose) has them straight in a figure that stands still.
+                    let turned = hung.places(skeleton)
+                    let elbow_at = turned.get(e)?
+                    let mut hand: usize? = none
+                    for k in 0..skeleton.count {
+                        let above = skeleton.parents.get(k)?
+                        if *above == e as i32 { hand = k }
+                    }
+                    if hand {
+                        let at_hand = turned.get(hand)?
+                        ik::turn_joint(
+                            skeleton
+                            &mut hung
+                            e
+                            ik::turn_between(at_hand.position - elbow_at.position, wanted)
+                        )
+                    }
+                    // How long it is and how far out its shoulder is, for what its swing weighs.
+                    let all = hung.places(skeleton)
+                    let shoulder_at = all.get(s)?
+                    let mut reach: f32 = 0.6
+                    if hand {
+                        let at_hand = all.get(hand)?
+                        reach = (at_hand.position - shoulder_at.position).length
+                    }
+                    swings.push(
+                        Swing {
+                            shoulder: s
+                            elbow: e
+                            side
+                            offset: (shoulder_at.position - centre.position).dot(right).abs()
+                            centre: reach * 0.45
+                            length: reach
+                        }
+                    )
                 }
-                if hand {
-                    let at_hand = turned.get(hand)?
-                    ik::turn_joint(skeleton, &mut hung, e, ik::turn_between(at_hand.position - elbow_at.position, wanted))
-                }
-                // How long it is and how far out its shoulder is, for what its swing weighs.
-                let all = hung.places(skeleton)
-                let shoulder_at = all.get(s)?
-                let mut reach: f32 = 0.6
-                if hand {
-                    let at_hand = all.get(hand)?
-                    reach = (at_hand.position - shoulder_at.position).length
-                }
-                swings.push(Swing { shoulder: s, elbow: e, side, offset: (shoulder_at.position - centre.position).dot(right).abs(), centre: reach * 0.45, length: reach })
-              }
             }
         }
         // The spine, from the waist to the joint below the neck, and the head: what turns against the pelvis.
@@ -279,7 +315,54 @@ impl Gait {
             if meeting { pelvis = meeting }
         }
         let footsteps = Footsteps::of(feet, ahead)
-        Gait { footsteps, swings, pelvis, base: hung, front: ahead, right, stride: length * 1.4, duty: 0.62, lift: length * 0.18, bob: 0.03, lean: 0.02, kilos: 70.0, cancel: 0.3, yaw: 0.15, twist: 0.9, sway: 0.7, roll: 0.12, rolled: 0.0, dip: 0.0, spring: 0.0, spring_speed: 0.0, lead: 0.0, hold: 0.55, run: 0.0, crouch: 0.0, crouching: false, turning: 0.0, went: vec3(0.0, 0.0, 1.0), balance: 1.0, full_speed: 1.4, tuck: length * 0.2, width, stand, ease: 10.0, moving: 0.0, air: 0.0, sink: 0.0, loads: [0.0, 0.0], counter: 0.0, shift: 0.0, tilt: 0.0, axis, spine, head, coms, seen: false }
+        Gait {
+            footsteps,
+            swings
+            pelvis
+            base: hung
+            front: ahead
+            right
+            stride: length * 1.4
+            duty: 0.62
+            lift: length * 0.18
+            bob: 0.03
+            lean: 0.02
+            kilos: 70.0
+            cancel: 0.3
+            yaw: 0.15
+            twist: 0.9
+            sway: 0.7
+            roll: 0.12
+            rolled: 0.0
+            dip: 0.0
+            spring: 0.0
+            spring_speed: 0.0
+            lead: 0.0
+            hold: 0.55
+            run: 0.0
+            crouch: 0.0
+            crouching: false
+            turning: 0.0
+            went: vec3(0.0, 0.0, 1.0)
+            balance: 1.0
+            full_speed: 1.4
+            tuck: length * 0.2
+            width
+            stand
+            ease: 10.0
+            moving: 0.0
+            air: 0.0
+            sink: 0.0
+            loads: [0.0, 0.0]
+            counter: 0.0
+            shift: 0.0
+            tilt: 0.0
+            axis
+            spine
+            head
+            coms
+            seen: false
+        }
     }
 
     /// Where leg `i`'s knee is to be bent toward, in the model, the leg going from `hip` to `ankle`: out in front of the middle of it, the way the foot points, as a knee goes (an ankle does not turn much against the shin).
@@ -293,7 +376,7 @@ impl Gait {
     }
 
     /// How many kilograms are carried in the right hand (`right`) or the left (`carry`).
-    pub fn load(&self, right: bool) -> f32 = if right { self.loads[1] } else { self.loads[0] };
+    pub fn load(&self, right: bool) -> f32 = if right { self.loads[1] } else { self.loads[0] }
 
     /// The joints the arms swing from.
     pub fn shoulders(&self) -> List<usize> {
@@ -320,19 +403,21 @@ impl Gait {
     }
 
     /// How high over `plane`, the ground the figure stands on, the ground under foot `i` is meant to be now: where its footprint is, or how far up or down its step has gone. What foot placement takes the animation to expect of the ground.
-    pub fn expected(&self, i: usize, plane: f32) -> f32 = self.footsteps.expected(i, plane);
+    pub fn expected(&self, i: usize, plane: f32) -> f32 = self.footsteps.expected(i, plane)
 
     /// Whether leg `i` (0 the left, 1 the right) is on the ground: on a footprint, and the figure is not in the air.
-    pub fn on_ground(&self, i: usize) -> bool = !self.footsteps.swinging(i) && self.air < 0.5;
+    pub fn on_ground(&self, i: usize) -> bool = !self.footsteps.swinging(i) && self.air < 0.5
 
     /// Whether leg `i` (0 the left, 1 the right) is in a step.
-    pub fn swinging(&self, i: usize) -> bool = self.footsteps.swinging(i);
+    pub fn swinging(&self, i: usize) -> bool = self.footsteps.swinging(i)
 
     /// How many steps have been taken.
-    pub fn taken(&self) -> u32 = self.footsteps.taken;
+    pub fn taken(&self) -> u32 = self.footsteps.taken
 
     /// How long a stride is on the flat going at `speed`, `run` (0 to 1) of a run: what a foot's cycle is, in metres.
-    fn flat_stride(&self, speed: f32, run: f32) -> f32 = (self.stride + (self.stride * RUN_STRIDE * (speed.max(RUN_TO) / 3.5).pow(0.75) - self.stride) * run) * (1.0 - CROUCH_STRIDE * self.crouch);
+    fn flat_stride(&self, speed: f32, run: f32) -> f32 = (
+        self.stride + (self.stride * RUN_STRIDE * (speed.max(RUN_TO) / 3.5).pow(0.75) - self.stride) * run
+    ) * (1.0 - CROUCH_STRIDE * self.crouch)
 
     /// How fast the figure goes, in metres a second, when it is asked to go at `asked` on the flat: on stairs, the step rate that is at that speed (a foot's cycle is its stride's time) with the shorter stride they allow.
     pub fn pace(&self, asked: f32) -> f32 {
@@ -342,7 +427,16 @@ impl Gait {
 
     /// The figure's pose `dt` seconds on, in `pose` (the model's joints, written over whatever it had): the figure at `at` in the world standing on `world`'s ground (its place, which what is on the ground is kept still against), going along it at `speed`
     /// metres a second, on it or not.
-    pub fn place<W: physics::World>(&mut self, world: &W, skeleton: &anim::Skeleton, pose: &mut anim::Pose, at: Transform, speed: f32, on_floor: bool, dt: f32) {
+    pub fn place<W: physics::World>(
+        &mut self
+        world: &W
+        skeleton: &anim::Skeleton
+        pose: &mut anim::Pose
+        at: Transform
+        speed: f32
+        on_floor: bool
+        dt: f32
+    ) {
         let mut locals: List<Transform> = List::with_capacity(self.base.locals.len)
         for l in &self.base.locals { locals.push(l) }
         *pose = anim::Pose { locals }
@@ -364,7 +458,14 @@ impl Gait {
         self.run += (run_wanted - self.run) * follow
         self.crouch += ((if self.crouching { 1.0 } else { 0.0 }) - self.crouch) * (1.0 - (-CROUCH_EASE * dt).exp())
         let run = self.run
-        let rules = StepRules { run, stride: self.flat_stride(speed, run), duty: self.duty + (RUN_DUTY - self.duty) * run, width: self.width - RUN_NARROW * run, stand: self.stand, full_speed: self.full_speed }
+        let rules = StepRules {
+            run,
+            stride: self.flat_stride(speed, run)
+            duty: self.duty + (RUN_DUTY - self.duty) * run
+            width: self.width - RUN_NARROW * run
+            stand: self.stand
+            full_speed: self.full_speed
+        }
         self.footsteps.update(world, to_world, at.position.y, speed, self.moving, flying, &rules, dt)
         let half = self.footsteps.half
         // Each foot, in the model: its sole across the ground from one footprint to the next, with the arc the step has above it and the bow outward, and the ankle above that. And how far along the body's way it is from where it rests: the arms swing with the feet.
@@ -376,7 +477,9 @@ impl Gait {
             let mut sole = self.footsteps.sole(i)
             if foot.swinging {
                 let arc = (3.1415927 * foot.through.clamp(0.0, 1.0).pow(ARC_EARLY)).sin().pow(ARC_NARROW)
-                sole = sole + up * (self.lift * (1.0 + RUN_LIFT * self.run) * (0.4 + 0.6 * self.moving) * arc) + right_now * (foot.side * BOW * self.moving * arc)
+                sole = sole
+                    + up * (self.lift * (1.0 + RUN_LIFT * self.run) * (0.4 + 0.6 * self.moving) * arc)
+                    + right_now * (foot.side * BOW * self.moving * arc)
             }
             let ankle = to_model.point(sole + up * foot.rest.y)
             feet.push(ankle)
@@ -437,7 +540,10 @@ impl Gait {
         let grounded = 1.0 - self.air
         let settle = 1.0 - (-BALANCE_EASE * dt).exp()
         self.shift += ((-self.sway * off).clamp(-MOST_SWAY, MOST_SWAY) * grounded * self.balance - self.shift) * settle
-        self.tilt += ((-self.sway * LEAN_SHARE * off / TRUNK_HEIGHT).clamp(-MOST_LEAN, MOST_LEAN) * grounded * self.balance - self.tilt) * settle
+        self.tilt += (
+            (-self.sway * LEAN_SHARE * off / TRUNK_HEIGHT).clamp(-MOST_LEAN, MOST_LEAN) * grounded * self.balance
+                - self.tilt
+        ) * settle
         // The pelvis turns with the steps: the right way round when the right leg is forward.
         let mut forward_right: f32 = 0.0
         for i in 0..self.footsteps.feet.len {
@@ -447,7 +553,8 @@ impl Gait {
         }
         let mut swing_side: f32 = 0.0
         for foot in &self.footsteps.feet { if foot.swinging { swing_side += foot.side } }
-        self.rolled += (self.roll * swing_side.clamp(-1.0, 1.0) * walking - self.rolled) * (1.0 - (-ROLL_EASE * dt).exp())
+        self.rolled += (self.roll * swing_side.clamp(-1.0, 1.0) * walking - self.rolled)
+            * (1.0 - (-ROLL_EASE * dt).exp())
         // How fast the body is turning: the signed angle from the way it went to the way it goes, about the way up.
         let now = self.footsteps.heading
         let rate = self.went.cross(now).y.atan2(self.went.dot(now)) / dt.max(0.001)
@@ -486,30 +593,55 @@ impl Gait {
         self.dip += (dip_to - self.dip) * (1.0 - (-DIP_EASE * dt).exp())
         // A run's hips follow flight and stance as a critically damped spring does, whose acceleration has no jump in it.
         let flight_to = (if flight { -RUN_FLIGHT } else { RUN_STANCE })
-        self.spring_speed += (RUN_OMEGA * RUN_OMEGA * (flight_to - self.spring) - 2.0 * RUN_OMEGA * self.spring_speed) * dt
+        self.spring_speed += (RUN_OMEGA * RUN_OMEGA * (flight_to - self.spring) - 2.0 * RUN_OMEGA * self.spring_speed)
+            * dt
         self.spring += self.spring_speed * dt
         let wanted = (need * (1.0 - self.air)).max(crouch).max(0.0).min(most)
-        self.lead += (LEAD_RATE * (self.dip / BOUNCE - LEAD_MEAN) * walking * (1.0 - self.run) - self.lead * LEAD_LEAK) * dt
+        self.lead += (LEAD_RATE * (self.dip / BOUNCE - LEAD_MEAN) * walking * (1.0 - self.run) - self.lead * LEAD_LEAK)
+            * dt
         let leg_long = if first_leg { first_leg.length } else { 0.9 }
         let down_to = wanted + self.crouch * CROUCH_DEPTH * leg_long / 0.9
         self.sink += (down_to - self.sink) * (1.0 - (-SINK_EASE * dt).exp())
-        ik::move_joint(skeleton, pose, self.pelvis, vec3(0.0, -(self.sink + self.dip * (1.0 - self.run) + self.spring * self.run), 0.0) + self.right * self.shift + front * self.lead)
-        ik::turn_joint(skeleton, pose, self.pelvis, Quat::from_axis_angle(self.right, -(self.lean + RUN_LEAN * self.run) * walking * self.footsteps.forward.max(0.0)) * Quat::from_axis_angle(up, psi + PELVIS_LEAD * lead) * Quat::from_axis_angle(front, self.rolled))
+        ik::move_joint(skeleton, pose, self.pelvis, vec3(0.0, -(
+            self.sink + self.dip * (1.0 - self.run) + self.spring * self.run
+        ), 0.0) + self.right * self.shift + front * self.lead)
+        ik::turn_joint(
+            skeleton
+            pose
+            self.pelvis
+            Quat::from_axis_angle(
+                self.right
+                -(self.lean + RUN_LEAN * self.run) * walking * self.footsteps.forward.max(0.0)
+            )
+                * Quat::from_axis_angle(up, psi + PELVIS_LEAD * lead)
+                * Quat::from_axis_angle(front, self.rolled)
+        )
         // The chest turns back against the pelvis, the head back against the chest, and the trunk leans against what would put the weight off the feet.
         let spine_joints = self.spine.len
         for k in 0..spine_joints {
             let joint = self.spine.get(k) else continue
-            let mut turn = Quat::from_axis_angle(up, (-(1.0 + self.twist) * psi * self.balance + (SHOULDER_LEAD - PELVIS_LEAD) * lead) / spine_joints as f32)
-            if k == 0 { turn = Quat::from_axis_angle(self.right, -CROUCH_LEAN * self.crouch) * Quat::from_axis_angle(front, self.tilt - self.rolled * self.hold + bank) * turn }
+            let mut turn = Quat::from_axis_angle(up, (
+                -(1.0 + self.twist) * psi * self.balance + (SHOULDER_LEAD - PELVIS_LEAD) * lead
+            ) / spine_joints as f32)
+            if k == 0 {
+                turn = Quat::from_axis_angle(self.right, -CROUCH_LEAN * self.crouch)
+                    * Quat::from_axis_angle(front, self.tilt - self.rolled * self.hold + bank)
+                    * turn
+            }
             ik::turn_joint(skeleton, pose, *joint, turn)
         }
         let heading = self.head
-        if heading { ik::turn_joint(skeleton, pose, heading, Quat::from_axis_angle(up, self.twist * psi * self.balance)) }
+        if heading {
+            ik::turn_joint(skeleton, pose, heading, Quat::from_axis_angle(up, self.twist * psi * self.balance))
+        }
         // Each foot to where its step has it, or tucked up if the figure is in the air.
         for i in 0..self.footsteps.feet.len {
             let foot = self.footsteps.feet.get(i) else continue
             let walked = feet.get(i) else continue
-            let tucked = foot.rest + self.right * (foot.side * self.stand) + up * self.tuck + front * (if i == 0 { 0.1 } else { -0.1 })
+            let tucked = foot.rest
+                + self.right * (foot.side * self.stand)
+                + up * self.tuck
+                + front * (if i == 0 { 0.1 } else { -0.1 })
             let target = *walked + (tucked - *walked) * self.air
             let hip_now = foot.hip_at + self.right * self.shift - up * self.sink
             let pole = self.pole(i, hip_now, target, to_model)
@@ -536,14 +668,20 @@ impl Gait {
             let swung = arm.side * (free / (free + load * arm.length)) * self.counter * grounded
             ik::turn_joint(skeleton, pose, arm.shoulder, Quat::from_axis_angle(self.right, swung))
             // The elbow is bent a little standing, about 25 degrees walking, and more as the arm swings forward: a person's is 14 to 39 over a stride at a walk.
-            let bent = (ELBOW_STILL + (ELBOW_WALK - ELBOW_STILL) * walking + (ELBOW_RUN - ELBOW_WALK) * self.run + CROUCH_ELBOW * self.crouch + ELBOW_FOLLOW * swung).max(0.05)
+            let bent = (
+                ELBOW_STILL
+                    + (ELBOW_WALK - ELBOW_STILL) * walking
+                    + (ELBOW_RUN - ELBOW_WALK) * self.run
+                    + CROUCH_ELBOW * self.crouch
+                    + ELBOW_FOLLOW * swung
+            ).max(0.05)
             ik::turn_joint(skeleton, pose, arm.elbow, Quat::from_axis_angle(self.right, bent))
         }
     }
 }
 
 impl ecs::Inspect for Gait {
-    fn icon() -> string = string::from("user");
+    fn icon() -> string = string::from("user")
 
     fn inspect(&mut self, v: &mut any ecs::Visitor) {
         let plain = ecs::Look::plain()
@@ -582,7 +720,15 @@ impl Behaviour for Gait {
             let physics = world.get<Simulation>(sim)
             if physics {
                 let at = actor.character.place
-                self.place(&physics.world, &actor.character.skeleton, &mut actor.character.pose, at, speed, on_floor, cx.time.delta)
+                self.place(
+                    &physics.world
+                    &actor.character.skeleton
+                    &mut actor.character.pose
+                    at
+                    speed
+                    on_floor
+                    cx.time.delta
+                )
             }
         }
         world.put(me, actor)

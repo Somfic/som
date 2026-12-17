@@ -3,13 +3,13 @@
 /// A ring of wedges of stone round the arch of each gap that `when` says yes to, on the face it goes in at and, if `inside` and it goes through, the one it comes out at: `count` to a
 /// half of the arch, each `thickness` from the arch out, `proud` out of the face and set `set` into it. Cut square.
 pub struct ArchStones {
-    pub tag: string,
-    pub when: fn(&Gap) -> bool,
-    pub thickness: f32,
-    pub proud: f32,
-    pub set: f32,
-    pub count: i32,
-    pub inside: bool,
+    pub tag: string
+    pub when: fn(&Gap) -> bool
+    pub thickness: f32
+    pub proud: f32
+    pub set: f32
+    pub count: i32
+    pub inside: bool
 }
 
 impl Detail for ArchStones {
@@ -23,7 +23,20 @@ impl Detail for ArchStones {
         for end in 0..2 {
             if end == 1 && !(.inside && gap.through) { continue }
             let (t, sign) = if end == 0 { (0.0, -1.0) } else { (length, 1.0) }
-            arch_ring(built, &.tag, lift(gap.from + u * t, 0.0), n3, u3 * sign, gap.width * 0.5, gap.spring, gap.height - gap.spring, .thickness, .proud, .set, .count)
+            arch_ring(
+                built
+                &.tag
+                lift(gap.from + u * t, 0.0)
+                n3
+                u3 * sign
+                gap.width * 0.5
+                gap.spring
+                gap.height - gap.spring
+                .thickness
+                .proud
+                .set
+                .count
+            )
         }
     }
 }

@@ -39,9 +39,9 @@ mod @const SCREEN_RAYS: i32 = 8
 
 /// How many pixels across a tile of `level` is, and how many rays across and down a probe on it sends (the numbers `SCREEN_TILE` and `SCREEN_RAYS` say, halved
 /// for each level, and the rays only for the last: written out so that nothing divides by what it can not know is not 0).
-mod fn tile_of(level: i32) -> i32 = if level <= 0 { 16 } else if level == 1 { 8 } else { 4 };
+mod fn tile_of(level: i32) -> i32 = if level <= 0 { 16 } else if level == 1 { 8 } else { 4 }
 
-mod fn rays_of(level: i32) -> i32 = if level <= 0 { 8 } else if level == 1 { 4 } else { 2 };
+mod fn rays_of(level: i32) -> i32 = if level <= 0 { 8 } else if level == 1 { 4 } else { 2 }
 
 /// How many tiles of `tile` pixels it takes to cover `pixels` pixels.
 mod fn tiles_for(pixels: i32, tile: i32) -> i32 {
@@ -51,7 +51,14 @@ mod fn tiles_for(pixels: i32, tile: i32) -> i32 {
 
 /// The pixel that tile `tx`, `ty` of `level` has its probe on: the middle one, or if that's the sky, the first of the four round it that isn't.
 /// The middle one if all are.
-fn probe_pixel(surfaces: &gpu::Image<gbuffer::Surface>, tx: i32, ty: i32, width: i32, height: i32, level: i32) -> Vec2i {
+fn probe_pixel(
+    surfaces: &gpu::Image<gbuffer::Surface>
+    tx: i32
+    ty: i32
+    width: i32
+    height: i32
+    level: i32
+) -> Vec2i {
     let tile = tile_of(level)
     let half = tile / 2
     let quarter = tile / 4
@@ -74,7 +81,16 @@ fn probe_pixel(surfaces: &gpu::Image<gbuffer::Surface>, tx: i32, ty: i32, width:
 
 /// Whether tile `tx`, `ty` of `level` has a probe: on a surface, for the first level; where `placed1` and `placed2` (what `place_probe` made)
 /// say there's one, for the others.
-fn has_probe(surfaces: &gpu::Image<gbuffer::Surface>, placed1: &gpu::Image<Vec4>, placed2: &gpu::Image<Vec4>, tx: i32, ty: i32, width: i32, height: i32, level: i32) -> bool {
+fn has_probe(
+    surfaces: &gpu::Image<gbuffer::Surface>
+    placed1: &gpu::Image<Vec4>
+    placed2: &gpu::Image<Vec4>
+    tx: i32
+    ty: i32
+    width: i32
+    height: i32
+    level: i32
+) -> bool {
     if level == 0 { return surfaces.get(probe_pixel(surfaces, tx, ty, width, height, 0)).part != 0 }
     if level == 1 { return placed1.get(vec2i(tx, ty)).x > 0.5 }
     placed2.get(vec2i(tx, ty)).x > 0.5
@@ -82,7 +98,16 @@ fn has_probe(surfaces: &gpu::Image<gbuffer::Surface>, placed1: &gpu::Image<Vec4>
 
 /// The surface that tile `tx`, `ty` of `level` has its probe on, if it has a probe (`has_probe`): the sky (part 0) if not. One lookup of what `has_probe` and `probe_pixel` ask for
 /// separately, which a pixel or a texel does for every probe round it.
-fn probe_on(surfaces: &gpu::Image<gbuffer::Surface>, placed1: &gpu::Image<Vec4>, placed2: &gpu::Image<Vec4>, tx: i32, ty: i32, width: i32, height: i32, level: i32) -> gbuffer::Surface {
+fn probe_on(
+    surfaces: &gpu::Image<gbuffer::Surface>
+    placed1: &gpu::Image<Vec4>
+    placed2: &gpu::Image<Vec4>
+    tx: i32
+    ty: i32
+    width: i32
+    height: i32
+    level: i32
+) -> gbuffer::Surface {
     if level == 1 && placed1.get(vec2i(tx, ty)).x <= 0.5 { return gbuffer::Surface::sky() }
     if level >= 2 && placed2.get(vec2i(tx, ty)).x <= 0.5 { return gbuffer::Surface::sky() }
     surfaces.get(probe_pixel(surfaces, tx, ty, width, height, level))
@@ -122,7 +147,20 @@ fn screen_turn(tx: i32, ty: i32, level: i32, counter: u32) -> Vec2 {
 /// and `last` the surfaces and `last_camera` the camera: that of the probes of the frame before's tiles that the surface was seen in (`gpu::Reprojection::of`:
 /// the pixel itself where the camera hasn't moved), each as much as its pixel is, and only if its probe is on the same surface and had something. The light
 /// in `x`, `y` and `z` and in `w` how many times it's been found; 0 where there's nothing.
-fn screen_history(before: &gpu::Image<Vec4>, last: &gpu::Image<gbuffer::Surface>, last_camera: gpu::Camera, camera: gpu::Camera, g: gbuffer::Surface, pix: Vec2i, n: Vec3, a: i32, b: i32, width: i32, height: i32, level: i32) -> Vec4 {
+fn screen_history(
+    before: &gpu::Image<Vec4>
+    last: &gpu::Image<gbuffer::Surface>
+    last_camera: gpu::Camera
+    camera: gpu::Camera
+    g: gbuffer::Surface
+    pix: Vec2i
+    n: Vec3
+    a: i32
+    b: i32
+    width: i32
+    height: i32
+    level: i32
+) -> Vec4 {
     let there = gpu::Reprojection::of(last, last_camera, camera, &g, pix)
     let away = (g.position - camera.eye).length.max(0.0001)
     let tile = tile_of(level)
@@ -138,7 +176,9 @@ fn screen_history(before: &gpu::Image<Vec4>, last: &gpu::Image<gbuffer::Surface>
             let ptx = q.x / tile
             let pty = q.y / tile
             let probe = last.get(probe_pixel(last, ptx, pty, width, height, level))
-            if probe.part != 0 && facing(probe, last_camera.eye).dot(n) > 0.9 && n.dot(probe.position - g.position).abs() / away < 0.01 {
+            if probe.part != 0
+                && facing(probe, last_camera.eye).dot(n) > 0.9
+                && n.dot(probe.position - g.position).abs() / away < 0.01 {
                 let old = before.get(vec2i(ptx * rays + a, pty * rays + b))
                 if old.w > 0.0 {
                     mean = mean + vec3(old.x, old.y, old.z) * w
@@ -148,13 +188,39 @@ fn screen_history(before: &gpu::Image<Vec4>, last: &gpu::Image<gbuffer::Surface>
             }
         }
     }
-    if weight > 0.001 { vec4(mean.x / weight, mean.y / weight, mean.z / weight, count / weight) } else { vec4(0.0, 0.0, 0.0, 0.0) }
+    if weight > 0.001 { vec4(mean.x / weight, mean.y / weight, mean.z / weight, count / weight) } else {
+        vec4(0.0, 0.0, 0.0, 0.0)
+    }
 }
 
 /// Texel `p` of the atlas of the probes of `level`: the light along its ray, from the probe on its tile's surface (a tile with none is dark, 0 in
 /// `w`), averaged into what its probe had in the frame before (`screen_history`) unless `fresh`. In `x`, `y` and `z` the light, in `w` how many
 /// times it's been found. `retuned` is that the sun has moved.
-fn traced_screen_probe(p: Vec2i, level: i32, before: &gpu::Image<Vec4>, last: &gpu::Image<gbuffer::Surface>, last_camera: gpu::Camera, surfaces: &gpu::Image<gbuffer::Surface>, placed1: &gpu::Image<Vec4>, placed2: &gpu::Image<Vec4>, width: i32, height: i32, camera: gpu::Camera, counter: u32, fresh: bool, retuned: bool, grid: realtime::Grid, scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, lamps: &gpu::Buffer<scene::Light>, looks: &tracing::Looks, sky: &scene::Sky, irradiance: &gpu::Image<Vec4>, depth: &gpu::Image<Vec4>, lift: f32) -> Vec4 {
+fn traced_screen_probe(
+    p: Vec2i
+    level: i32
+    before: &gpu::Image<Vec4>
+    last: &gpu::Image<gbuffer::Surface>
+    last_camera: gpu::Camera
+    surfaces: &gpu::Image<gbuffer::Surface>
+    placed1: &gpu::Image<Vec4>
+    placed2: &gpu::Image<Vec4>
+    width: i32
+    height: i32
+    camera: gpu::Camera
+    counter: u32
+    fresh: bool
+    retuned: bool
+    grid: realtime::Grid
+    scene: &ray::Traced
+    materials: &gpu::Buffer<scene::Material>
+    lamps: &gpu::Buffer<scene::Light>
+    looks: &tracing::Looks
+    sky: &scene::Sky
+    irradiance: &gpu::Image<Vec4>
+    depth: &gpu::Image<Vec4>
+    lift: f32
+) -> Vec4 {
     let dark = vec4(0.0, 0.0, 0.0, 0.0)
     let rays = rays_of(level)
     let tile = tile_of(level)
@@ -170,7 +236,9 @@ fn traced_screen_probe(p: Vec2i, level: i32, before: &gpu::Image<Vec4>, last: &g
     let n = facing(g, eye)
     let a = p.x % rays
     let b = p.y % rays
-    let old = if fresh { dark } else { screen_history(before, last, last_camera, camera, g, pix, n, a, b, width, height, level) }
+    let old = if fresh { dark } else {
+        screen_history(before, last, last_camera, camera, g, pix, n, a, b, width, height, level)
+    }
     let count = if retuned { old.w.min(SCREEN_RETUNED) } else { old.w }
     // A first level probe with little history sends more rays, each somewhere else in its texel: what a probe that has just been uncovered, with nothing to take from, has. (The finer levels' probes come and go with where the coarse ones don't cover, and have few rays to begin with: they don't.)
     let bursts = if level > 0 { 1 } else if count < 1.0 { NEW_BURST } else if count < YOUNG { YOUNG_BURST } else { 1 }
@@ -180,7 +248,20 @@ fn traced_screen_probe(p: Vec2i, level: i32, before: &gpu::Image<Vec4>, last: &g
         let turn = screen_turn(tx, ty, level, counter + 7919 * burst as u32)
         let dir = screen_direction(n, a, b, turn.x, turn.y, rays)
         let mut rng = Random::new(p.x as u32, p.y as u32 + 9000 + 10000 * level as u32, counter + 7919 * burst as u32)
-        let found = tracing::arriving(scene, materials, lamps, looks, origin, dir, sky, sky.sun, lift, 1, false, &mut rng)
+        let found = tracing::arriving(
+            scene
+            materials
+            lamps
+            looks
+            origin
+            dir
+            sky
+            sky.sun
+            lift
+            1
+            false
+            &mut rng
+        )
         let mut light = found.light as Vec3
         if found.hit {
             let near = found.point + found.normal * (grid.spacing * 0.1)
@@ -196,7 +277,9 @@ fn traced_screen_probe(p: Vec2i, level: i32, before: &gpu::Image<Vec4>, last: &g
     let sample = total / samples
     // What it found counts for as many rays as it sent.
     let share = (samples / (count + samples)).max(SCREEN_LEAST)
-    let kept = if count > 0.0 { vec3(old.x, old.y, old.z) + (sample - vec3(old.x, old.y, old.z)) * share } else { sample }
+    let kept = if count > 0.0 { vec3(old.x, old.y, old.z) + (sample - vec3(old.x, old.y, old.z)) * share } else {
+        sample
+    }
     vec4(kept.x, kept.y, kept.z, count + samples)
 }
 
@@ -216,7 +299,17 @@ fn traced_screen_probe(p: Vec2i, level: i32, before: &gpu::Image<Vec4>, last: &g
 /// it is) counts as much as it's near, as the probe itself does, and the light is the average of them. A probe's 64 rays are too few for it to be smooth, and the probes beside it, on
 /// the same wall, face the same way, so their texel is the same direction: it is what turns a probe's noise into a smooth change from one to the next, over a surface that's lit alike,
 /// and keeps an edge, where the neighbours are other surfaces. A texel of no probe is as it is.
-fn filtered_probe(p: Vec2i, level: i32, atlas: &gpu::Image<Vec4>, placed1: &gpu::Image<Vec4>, placed2: &gpu::Image<Vec4>, surfaces: &gpu::Image<gbuffer::Surface>, width: i32, height: i32, eye: Vec3) -> Vec4 {
+fn filtered_probe(
+    p: Vec2i
+    level: i32
+    atlas: &gpu::Image<Vec4>
+    placed1: &gpu::Image<Vec4>
+    placed2: &gpu::Image<Vec4>
+    surfaces: &gpu::Image<gbuffer::Surface>
+    width: i32
+    height: i32
+    eye: Vec3
+) -> Vec4 {
     let own = atlas.get(p)
     let rays = rays_of(level)
     let tile = tile_of(level)
@@ -264,7 +357,22 @@ fn filtered_probe(p: Vec2i, level: i32, atlas: &gpu::Image<Vec4>, placed1: &gpu:
 /// the 4 round it that exist as much as its tile's middle is near, and as much as it's the same surface (the way it faces, how far off the pixel's plane it is). With
 /// `want_light` the light that comes to `m` from each one's rays in `atlas` (cosine weighted, so each ray counts for what it lights, which is how a probe
 /// whose normal isn't `m`'s can light it); without, only the weight, which says whether the probes cover the pixel.
-fn level_gather(g: gbuffer::Surface, n: Vec3, m: Vec3, p: Vec2i, level: i32, atlas: &gpu::Image<Vec4>, placed1: &gpu::Image<Vec4>, placed2: &gpu::Image<Vec4>, surfaces: &gpu::Image<gbuffer::Surface>, width: i32, height: i32, eye: Vec3, counter: u32, want_light: bool) -> Vec4 {
+fn level_gather(
+    g: gbuffer::Surface
+    n: Vec3
+    m: Vec3
+    p: Vec2i
+    level: i32
+    atlas: &gpu::Image<Vec4>
+    placed1: &gpu::Image<Vec4>
+    placed2: &gpu::Image<Vec4>
+    surfaces: &gpu::Image<gbuffer::Surface>
+    width: i32
+    height: i32
+    eye: Vec3
+    counter: u32
+    want_light: bool
+) -> Vec4 {
     let away = (g.position - eye).length
     let tile = tile_of(level)
     let rays = rays_of(level)
@@ -316,7 +424,16 @@ fn level_gather(g: gbuffer::Surface, n: Vec3, m: Vec3, p: Vec2i, level: i32, atl
 
 /// Whether tile `tx`, `ty` of `level` (1 or 2) wants a probe: 1 if the middle pixel of it is something, and the probes of the levels before aren't enough of it
 /// (`SCREEN_ENOUGH`); in `x`. Level 1 asks of the first level's probes, level 2 of the first's and level 1's, which `placed1` says where they are.
-fn place_probe(p: Vec2i, level: i32, surfaces: &gpu::Image<gbuffer::Surface>, placed1: &gpu::Image<Vec4>, placed2: &gpu::Image<Vec4>, width: i32, height: i32, eye: Vec3) -> Vec4 {
+fn place_probe(
+    p: Vec2i
+    level: i32
+    surfaces: &gpu::Image<gbuffer::Surface>
+    placed1: &gpu::Image<Vec4>
+    placed2: &gpu::Image<Vec4>
+    width: i32
+    height: i32
+    eye: Vec3
+) -> Vec4 {
     let empty = vec4(0.0, 0.0, 0.0, 0.0)
     let tile = tile_of(level)
     if p.x >= tiles_for(width, tile) || p.y >= tiles_for(height, tile) { return empty }
@@ -336,7 +453,27 @@ fn place_probe(p: Vec2i, level: i32, surfaces: &gpu::Image<gbuffer::Surface>, pl
 /// The light, divided by pi, that comes to the surface `g` at pixel `p` from the screen probes round it, for the surface's matte part to keep: the first
 /// level's, or if they aren't enough of it (`SCREEN_ENOUGH`) the next level's, and the next, or the most of them there was; and with the weight they
 /// left over, some of the world probes' light.
-fn screen_light(g: gbuffer::Surface, p: Vec2i, light0: &gpu::Image<Vec4>, light1: &gpu::Image<Vec4>, light2: &gpu::Image<Vec4>, placed1: &gpu::Image<Vec4>, placed2: &gpu::Image<Vec4>, surfaces: &gpu::Image<gbuffer::Surface>, width: i32, height: i32, eye: Vec3, counter: u32, grid: realtime::Grid, scene: &ray::Traced, irradiance: &gpu::Image<Vec4>, depth: &gpu::Image<Vec4>, materials: &gpu::Buffer<scene::Material>, lift: f32, sky: &scene::Sky) -> Vec4 {
+fn screen_light(
+    g: gbuffer::Surface
+    p: Vec2i
+    light0: &gpu::Image<Vec4>
+    light1: &gpu::Image<Vec4>
+    light2: &gpu::Image<Vec4>
+    placed1: &gpu::Image<Vec4>
+    placed2: &gpu::Image<Vec4>
+    surfaces: &gpu::Image<gbuffer::Surface>
+    width: i32
+    height: i32
+    eye: Vec3
+    counter: u32
+    grid: realtime::Grid
+    scene: &ray::Traced
+    irradiance: &gpu::Image<Vec4>
+    depth: &gpu::Image<Vec4>
+    materials: &gpu::Buffer<scene::Material>
+    lift: f32
+    sky: &scene::Sky
+) -> Vec4 {
     if g.part == 0 { return vec4(0.0, 0.0, 0.0, 1.0) }
     let r = receiver_of(g, materials, eye)
     let m = r.shading
@@ -347,7 +484,22 @@ fn screen_light(g: gbuffer::Surface, p: Vec2i, light0: &gpu::Image<Vec4>, light1
         let finer = level_gather(g, n, m, p, 1, light1, placed1, placed2, surfaces, width, height, eye, counter, true)
         if finer.w > best.w { best = finer }
         if best.w < SCREEN_ENOUGH {
-            let finest = level_gather(g, n, m, p, 2, light2, placed1, placed2, surfaces, width, height, eye, counter, true)
+            let finest = level_gather(
+                g
+                n
+                m
+                p
+                2
+                light2
+                placed1
+                placed2
+                surfaces
+                width
+                height
+                eye
+                counter
+                true
+            )
             if finest.w > best.w { best = finest }
         }
     }
@@ -368,61 +520,65 @@ fn screen_light(g: gbuffer::Surface, p: Vec2i, light0: &gpu::Image<Vec4>, light1
 /// after them. What each pixel gathers is averaged over frames and blurred a little over its surface, as `bounce.som`'s is
 /// (`Accumulator`), which is what keeps a pixel near the edge of something from changing as the probes it takes change.
 pub struct ScreenProbes {
-    accumulator: Accumulator,
-    apply: wgpu::Kernel<Vec4>,
-    raw: gpu::Image<Vec4>,
-    light: gpu::Image<Vec4>,
+    accumulator: Accumulator
+    apply: wgpu::Kernel<Vec4>
+    raw: gpu::Image<Vec4>
+    light: gpu::Image<Vec4>
     /// The picture of the light each level's probes keep, a frame before and now, and where level 1 and 2's probes are.
-    history0: gpu::History<Vec4>,
-    history1: gpu::History<Vec4>,
-    history2: gpu::History<Vec4>,
-    placed1: gpu::Image<Vec4>,
-    placed2: gpu::Image<Vec4>,
+    history0: gpu::History<Vec4>
+    history1: gpu::History<Vec4>
+    history2: gpu::History<Vec4>
+    placed1: gpu::Image<Vec4>
+    placed2: gpu::Image<Vec4>
     /// The first level's atlas with each probe's light shared with its neighbours' (`filtered_probe`), which the pixels gather from; the histories keep what the probes found, not this.
-    shared0: gpu::Image<Vec4>,
-    share0: wgpu::Kernel<Vec4>,
-    place1: wgpu::Kernel<Vec4>,
-    place2: wgpu::Kernel<Vec4>,
-    trace0: wgpu::Kernel<Vec4>,
-    trace1: wgpu::Kernel<Vec4>,
-    trace2: wgpu::Kernel<Vec4>,
-    gather: wgpu::Kernel<Vec4>,
-    seen: realtime::Fingerprint,
-    sun: Vec3,
-    kind: i32,
+    shared0: gpu::Image<Vec4>
+    share0: wgpu::Kernel<Vec4>
+    place1: wgpu::Kernel<Vec4>
+    place2: wgpu::Kernel<Vec4>
+    trace0: wgpu::Kernel<Vec4>
+    trace1: wgpu::Kernel<Vec4>
+    trace2: wgpu::Kernel<Vec4>
+    gather: wgpu::Kernel<Vec4>
+    seen: realtime::Fingerprint
+    sun: Vec3
+    kind: i32
 }
 
 impl ScreenProbes {
     pub fn new(gpu: &mut wgpu::Gpu) -> ScreenProbes {
         ScreenProbes {
-            accumulator: Accumulator::new(gpu),
-            apply: wgpu::Kernel::empty(),
-            raw: gpu.image(1, 1),
-            light: gpu.image(1, 1),
-            history0: gpu::History::new(gpu.image(1, 1), gpu.image(1, 1)),
-            history1: gpu::History::new(gpu.image(1, 1), gpu.image(1, 1)),
-            history2: gpu::History::new(gpu.image(1, 1), gpu.image(1, 1)),
-            placed1: gpu.image(1, 1),
-            placed2: gpu.image(1, 1),
-            shared0: gpu.image(1, 1),
-            share0: wgpu::Kernel::empty(),
-            place1: wgpu::Kernel::empty(),
-            place2: wgpu::Kernel::empty(),
-            trace0: wgpu::Kernel::empty(),
-            trace1: wgpu::Kernel::empty(),
-            trace2: wgpu::Kernel::empty(),
-            gather: wgpu::Kernel::empty(),
-            seen: realtime::Fingerprint { triangles: 0, parts: 0, low: vec3(0.0, 0.0, 0.0), high: vec3(0.0, 0.0, 0.0) },
-            sun: vec3(0.0, 1.0, 0.0),
-            kind: 0,
+            accumulator: Accumulator::new(gpu)
+            apply: wgpu::Kernel::empty()
+            raw: gpu.image(1, 1)
+            light: gpu.image(1, 1)
+            history0: gpu::History::new(gpu.image(1, 1), gpu.image(1, 1))
+            history1: gpu::History::new(gpu.image(1, 1), gpu.image(1, 1))
+            history2: gpu::History::new(gpu.image(1, 1), gpu.image(1, 1))
+            placed1: gpu.image(1, 1)
+            placed2: gpu.image(1, 1)
+            shared0: gpu.image(1, 1)
+            share0: wgpu::Kernel::empty()
+            place1: wgpu::Kernel::empty()
+            place2: wgpu::Kernel::empty()
+            trace0: wgpu::Kernel::empty()
+            trace1: wgpu::Kernel::empty()
+            trace2: wgpu::Kernel::empty()
+            gather: wgpu::Kernel::empty()
+            seen: realtime::Fingerprint { triangles: 0, parts: 0, low: vec3(0.0, 0.0, 0.0), high: vec3(0.0, 0.0, 0.0) }
+            sun: vec3(0.0, 1.0, 0.0)
+            kind: 0
         }
     }
 }
 
 impl pipeline::Pass<realtime::Frame> for ScreenProbes {
-    fn outputs(&self, frame: &realtime::Frame) -> List<pipeline::Output> = realtime::showing(string::from("diffuse"), &frame.indirect.diffuse)
+    fn outputs(&self, frame: &realtime::Frame) -> List<pipeline::Output> = realtime::showing(
+        string::from("diffuse")
+        &frame.indirect.diffuse
+    )
     fn name(&self) -> string = string::from("screen probes")
-    fn runs(&self, frame: &realtime::Frame) -> bool = frame.settings.global_illumination == realtime::GlobalIllumination::ScreenProbes
+    fn runs(&self, frame: &realtime::Frame) -> bool = frame.settings.global_illumination
+        == realtime::GlobalIllumination::ScreenProbes
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {
         let model = frame.model.at(0)
         frame.ready_to_trace(gpu)
@@ -452,12 +608,20 @@ impl pipeline::Pass<realtime::Frame> for ScreenProbes {
         {
             let surfaces = &frame.gbuffer.surfaces
             let unused = &self.placed2
-            self.place1.fill(gpu, &mut self.placed1, (p) => place_probe(p, 1, &*surfaces, &*unused, &*unused, width, height, eye))
+            self.place1.fill(
+                gpu
+                &mut self.placed1
+                (p) => place_probe(p, 1, &*surfaces, &*unused, &*unused, width, height, eye)
+            )
         }
         {
             let surfaces = &frame.gbuffer.surfaces
             let first = &self.placed1
-            self.place2.fill(gpu, &mut self.placed2, (p) => place_probe(p, 2, &*surfaces, &*first, &*first, width, height, eye))
+            self.place2.fill(
+                gpu
+                &mut self.placed2
+                (p) => place_probe(p, 2, &*surfaces, &*first, &*first, width, height, eye)
+            )
         }
         {
             let held = &frame.rays
@@ -468,7 +632,35 @@ impl pipeline::Pass<realtime::Frame> for ScreenProbes {
             let irradiance = &frame.indirect.cache.irradiance
             let depth = &frame.indirect.cache.depth
             let before = &self.history0.before
-            self.trace0.fill(gpu, &mut self.history0.now, (p) => traced_screen_probe(p, 0, &*before, &*last, last_camera, &*surfaces, &*first, &*second, width, height, camera, counter, fresh, retuned, grid, &held.scene, &held.materials, &held.lamps, &held.looks, &sky, &*irradiance, &*depth, lift))
+            self.trace0.fill(
+                gpu
+                &mut self.history0.now
+                (p) => traced_screen_probe(
+                    p
+                    0
+                    &*before
+                    &*last
+                    last_camera
+                    &*surfaces
+                    &*first
+                    &*second
+                    width
+                    height
+                    camera
+                    counter
+                    fresh
+                    retuned
+                    grid
+                    &held.scene
+                    &held.materials
+                    &held.lamps
+                    &held.looks
+                    &sky
+                    &*irradiance
+                    &*depth
+                    lift
+                )
+            )
         }
         {
             let held = &frame.rays
@@ -479,7 +671,35 @@ impl pipeline::Pass<realtime::Frame> for ScreenProbes {
             let irradiance = &frame.indirect.cache.irradiance
             let depth = &frame.indirect.cache.depth
             let before = &self.history1.before
-            self.trace1.fill(gpu, &mut self.history1.now, (p) => traced_screen_probe(p, 1, &*before, &*last, last_camera, &*surfaces, &*first, &*second, width, height, camera, counter, fresh, retuned, grid, &held.scene, &held.materials, &held.lamps, &held.looks, &sky, &*irradiance, &*depth, lift))
+            self.trace1.fill(
+                gpu
+                &mut self.history1.now
+                (p) => traced_screen_probe(
+                    p
+                    1
+                    &*before
+                    &*last
+                    last_camera
+                    &*surfaces
+                    &*first
+                    &*second
+                    width
+                    height
+                    camera
+                    counter
+                    fresh
+                    retuned
+                    grid
+                    &held.scene
+                    &held.materials
+                    &held.lamps
+                    &held.looks
+                    &sky
+                    &*irradiance
+                    &*depth
+                    lift
+                )
+            )
         }
         {
             let held = &frame.rays
@@ -490,7 +710,35 @@ impl pipeline::Pass<realtime::Frame> for ScreenProbes {
             let irradiance = &frame.indirect.cache.irradiance
             let depth = &frame.indirect.cache.depth
             let before = &self.history2.before
-            self.trace2.fill(gpu, &mut self.history2.now, (p) => traced_screen_probe(p, 2, &*before, &*last, last_camera, &*surfaces, &*first, &*second, width, height, camera, counter, fresh, retuned, grid, &held.scene, &held.materials, &held.lamps, &held.looks, &sky, &*irradiance, &*depth, lift))
+            self.trace2.fill(
+                gpu
+                &mut self.history2.now
+                (p) => traced_screen_probe(
+                    p
+                    2
+                    &*before
+                    &*last
+                    last_camera
+                    &*surfaces
+                    &*first
+                    &*second
+                    width
+                    height
+                    camera
+                    counter
+                    fresh
+                    retuned
+                    grid
+                    &held.scene
+                    &held.materials
+                    &held.lamps
+                    &held.looks
+                    &sky
+                    &*irradiance
+                    &*depth
+                    lift
+                )
+            )
         }
         self.history0.end(frame.counter)
         self.history1.end(frame.counter)
@@ -500,7 +748,11 @@ impl pipeline::Pass<realtime::Frame> for ScreenProbes {
             let first = &self.placed1
             let second = &self.placed2
             let atlas = &self.history0.before
-            self.share0.fill(gpu, &mut self.shared0, (p) => filtered_probe(p, 0, &*atlas, &*first, &*second, &*surfaces, width, height, eye))
+            self.share0.fill(
+                gpu
+                &mut self.shared0
+                (p) => filtered_probe(p, 0, &*atlas, &*first, &*second, &*surfaces, width, height, eye)
+            )
         }
         {
             let held = &frame.rays
@@ -514,20 +766,68 @@ impl pipeline::Pass<realtime::Frame> for ScreenProbes {
             let depth = &frame.indirect.cache.depth
             gpu.fit_points(&mut self.raw)
             gpu.fit_points(&mut self.light)
-            self.gather.fill(gpu, &mut self.raw, (p) => screen_light(surfaces.get(p), p, &*light0, &*light1, &*light2, &*first, &*second, &*surfaces, width, height, eye, counter, grid, &held.scene, &*irradiance, &*depth, &held.materials, lift, &sky))
+            self.gather.fill(
+                gpu
+                &mut self.raw
+                (p) => screen_light(
+                    surfaces.get(p)
+                    p
+                    &*light0
+                    &*light1
+                    &*light2
+                    &*first
+                    &*second
+                    &*surfaces
+                    width
+                    height
+                    eye
+                    counter
+                    grid
+                    &held.scene
+                    &*irradiance
+                    &*depth
+                    &held.materials
+                    lift
+                    &sky
+                )
+            )
         }
-        self.accumulator.resolve(gpu, model, frame.counter, camera, &frame.gbuffer.surfaces, &frame.gbuffer.previous, last_camera, &self.raw, &mut self.light, 0.0, false, HISTORY)
+        self.accumulator.resolve(
+            gpu
+            model
+            frame.counter
+            camera
+            &frame.gbuffer.surfaces
+            &frame.gbuffer.previous
+            last_camera
+            &self.raw
+            &mut self.light
+            0.0
+            false
+            HISTORY
+        )
         {
             let held = &frame.rays
             let surfaces = &frame.gbuffer.surfaces
             let light = &self.light
             let occlusion = &frame.indirect.occlusion
             let scale = frame.ambient
-            self.apply.fill(gpu, &mut frame.indirect.diffuse, (p) => lit_by_bounce(surfaces.get(p), light.get(p), occlusion.get(p), &held.materials, eye, scale))
+            self.apply.fill(
+                gpu
+                &mut frame.indirect.diffuse
+                (p) => lit_by_bounce(surfaces.get(p), light.get(p), occlusion.get(p), &held.materials, eye, scale)
+            )
         }
     }
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? {
-        self.place1.time_ms(gpu) + self.place2.time_ms(gpu) + self.share0.time_ms(gpu) + self.trace0.time_ms(gpu) + self.trace1.time_ms(gpu) + self.trace2.time_ms(gpu)
-            + self.gather.time_ms(gpu) + self.accumulator.ms(gpu) + self.apply.time_ms(gpu)
+        self.place1.time_ms(gpu)
+            + self.place2.time_ms(gpu)
+            + self.share0.time_ms(gpu)
+            + self.trace0.time_ms(gpu)
+            + self.trace1.time_ms(gpu)
+            + self.trace2.time_ms(gpu)
+            + self.gather.time_ms(gpu)
+            + self.accumulator.ms(gpu)
+            + self.apply.time_ms(gpu)
     }
 }

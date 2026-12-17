@@ -5,17 +5,23 @@
 /// (`Piece::at.x`, the grain) and across it second.
 @Copy
 pub struct Planks {
-    pub width: f32,
-    pub vary: f32 = 0.0,
-    pub length: f32,
-    pub spread: f32 = 0.0,
-    pub gap: f32 = 0.004,
-    pub upright: bool = false,
+    pub width: f32
+    pub vary: f32 = 0.0
+    pub length: f32
+    pub spread: f32 = 0.0
+    pub gap: f32 = 0.004
+    pub upright: bool = false
 }
 
 impl Planks {
     /// The rows of boards as stones in courses (`Ashlar`): a row a course, a board a stone, the gap the joint.
-    fn rows(&self) -> Ashlar = Ashlar { course: self.width, vary: self.vary, length: self.length, spread: self.spread, joint: self.gap };
+    fn rows(&self) -> Ashlar = Ashlar {
+        course: self.width
+        vary: self.vary
+        length: self.length
+        spread: self.spread
+        joint: self.gap
+    }
 }
 
 impl Pattern for Planks {
@@ -26,9 +32,21 @@ impl Pattern for Planks {
         self.rows().piece(Place::at(along))
     }
 
-    fn count() -> u32 = 6;
+    fn count() -> u32 = 6
 
-    fn tell(&self, into: Numbers, from: u32) -> Numbers = into.with(from + 0, self.width).with(from + 1, self.vary).with(from + 2, self.length).with(from + 3, self.spread).with(from + 4, self.gap).with(from + 5, if self.upright { 1.0 } else { 0.0 });
+    fn tell(&self, into: Numbers, from: u32) -> Numbers = into.with(from + 0, self.width).with(
+        from + 1
+        self.vary
+    ).with(from + 2, self.length).with(from + 3, self.spread).with(from + 4, self.gap).with(from + 5, if self.upright {
+        1.0
+    } else { 0.0 })
 
-    fn told(numbers: &Numbers, from: u32) -> Planks = Planks { width: numbers.get(from + 0), vary: numbers.get(from + 1), length: numbers.get(from + 2), spread: numbers.get(from + 3), gap: numbers.get(from + 4), upright: numbers.get(from + 5) > 0.5 };
+    fn told(numbers: &Numbers, from: u32) -> Planks = Planks {
+        width: numbers.get(from + 0)
+        vary: numbers.get(from + 1)
+        length: numbers.get(from + 2)
+        spread: numbers.get(from + 3)
+        gap: numbers.get(from + 4)
+        upright: numbers.get(from + 5) > 0.5
+    }
 }

@@ -2,8 +2,18 @@
 
 /// Dark coursed stone for the feet of walls, painted whole (`coursed_wall`), weathered as `W` says.
 pub fn plinth<W: looks::Weather>() -> kit::Material = kit::Material {
-    look: kit::Shader { make: () => gbuffer::Look::of(looks::weathered<W>) },
-    ..kit::Material::painted(string::from("plinth"), painting::Painter { name: string::from("plinth"), size: 1024, metres: 3.2, depth: 0.06, variation: 0.5, texel: dark })
-};
+    look: kit::Shader { make: () => gbuffer::Look::of(looks::weathered<W>) }
+    ..kit::Material::painted(
+        string::from("plinth")
+        painting::Painter {
+            name: string::from("plinth")
+            size: 1024
+            metres: 3.2
+            depth: 0.06
+            variation: 0.5
+            texel: dark
+        }
+    )
+}
 
-fn dark(x: f32, y: f32) -> painting::Texel = coursed_wall(x, y, 0.07, 0.2);
+fn dark(x: f32, y: f32) -> painting::Texel = coursed_wall(x, y, 0.07, 0.2)

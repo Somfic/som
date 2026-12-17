@@ -104,7 +104,7 @@ mod fn direct_stage(gpu: &mut wgpu::Gpu) -> pipeline::Stage<realtime::Frame> {
 }
 
 /// Whether the model has anything that scatters light under its surface or lets it through, this frame.
-mod fn has_scattering(frame: &realtime::Frame) -> bool = subsurface::has_scattering(frame);
+mod fn has_scattering(frame: &realtime::Frame) -> bool = subsurface::has_scattering(frame)
 
 /// What light going in under the surface of what scatters it does to the direct light: blurred over the surface, or traced through it.
 mod fn subsurface_stage(gpu: &mut wgpu::Gpu) -> pipeline::Stage<realtime::Frame> {
@@ -134,7 +134,7 @@ mod fn composite_stage(gpu: &mut wgpu::Gpu) -> pipeline::Stage<realtime::Frame> 
 }
 
 /// Whether the model has any glass to draw this frame.
-mod fn has_glass(frame: &realtime::Frame) -> bool = frame.model.at(0).glass.len > 0;
+mod fn has_glass(frame: &realtime::Frame) -> bool = frame.model.at(0).glass.len > 0
 
 /// What is drawn over the picture, showing what is behind it.
 mod fn transparency_stage(gpu: &mut wgpu::Gpu) -> pipeline::Stage<realtime::Frame> {
@@ -164,7 +164,11 @@ mod fn post_stage(gpu: &mut wgpu::Gpu) -> pipeline::Stage<realtime::Frame> {
 }
 
 /// Whether anything of the renderer itself is looked at this frame: a view of how many times pixels are drawn, the shadow map, the probes.
-mod fn is_inspecting(frame: &realtime::Frame) -> bool = frame.view == realtime::SHOW_OVERDRAW || frame.view == realtime::SHOW_LAYERS || frame.inspect.show_shadow_map || frame.inspect.show_probes || !frame.inspect.gizmos.is_empty;
+mod fn is_inspecting(frame: &realtime::Frame) -> bool = frame.view == realtime::SHOW_OVERDRAW
+    || frame.view == realtime::SHOW_LAYERS
+    || frame.inspect.show_shadow_map
+    || frame.inspect.show_probes
+    || !frame.inspect.gizmos.is_empty
 
 /// What is drawn to look at the renderer itself, not part of a picture: each only when asked for.
 pub fn inspect_stage(gpu: &mut wgpu::Gpu) -> pipeline::Stage<realtime::Frame> {

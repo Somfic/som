@@ -1,4 +1,1 @@
-Package {
-    name: "fibonacci"
-    uses: [local("../../packages/wgpu")]
-}
+Package { name: "fibonacci", uses: [local("../../packages/wgpu")] }

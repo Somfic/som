@@ -1,23 +1,56 @@
 // An opening: a recess in a face, or a hole through it, in a frame of dressed stone.
 
 /// How deep a frame's stones are set into the face and how far they come out of it, and the gap between them and what they frame.
-mod @const FRAME_SET: f32 = 0.02;
-mod @const FRAME_PROUD: f32 = 0.06;
-mod @const FRAME_GAP: f32 = 0.01;
+mod @const FRAME_SET: f32 = 0.02
+mod @const FRAME_PROUD: f32 = 0.06
+mod @const FRAME_GAP: f32 = 0.01
 /// How far back in its mouth the stone a blocked opening was filled with is.
-mod @const BLOCK_SET: f32 = 0.04;
+mod @const BLOCK_SET: f32 = 0.04
 
 /// A frame of one piece (`Part::frame_ring`) of the tag `tag`, `w` wide, round a mouth of `half` (half its width, half its height) at `s` along and `y` up in the plane `x` across from the side's line, in a
 /// face that looks the way `out` is.
-fn frame(built: &mut Built, tag: &string, face: &Facet, s: f32, y: f32, x: f32, out: Vec2, half: Vec2, w: f32, wear: Wear) {
+fn frame(
+    built: &mut Built
+    tag: &string
+    face: &Facet
+    s: f32
+    y: f32
+    x: f32
+    out: Vec2
+    half: Vec2
+    w: f32
+    wear: Wear
+) {
     let along = vec3(face.dir.x, 0.0, face.dir.y)
     let centre = lift(face.start + face.dir * s + face.outward * x, y)
-    built.frame_ring(tag, centre, along, vec3(out.x, 0.0, out.y), half + vec2(FRAME_GAP, FRAME_GAP), w, FRAME_SET, FRAME_PROUD, wear)
+    built.frame_ring(
+        tag
+        centre
+        along
+        vec3(out.x, 0.0, out.y)
+        half + vec2(FRAME_GAP, FRAME_GAP)
+        w
+        FRAME_SET
+        FRAME_PROUD
+        wear
+    )
 }
 
 /// The four sides of a tube from one rectangle to another, each looking into it: the rectangle `half0` (half its width, half its height) at `s0` along, `y0` up in the plane `x0`
 /// across from the side's line, to `half1` at `s1`, `y1`, `x1`.
-fn tube(built: &mut Built, tag: &string, face: &Facet, s0: f32, y0: f32, x0: f32, half0: Vec2, s1: f32, y1: f32, x1: f32, half1: Vec2) {
+fn tube(
+    built: &mut Built
+    tag: &string
+    face: &Facet
+    s0: f32
+    y0: f32
+    x0: f32
+    half0: Vec2
+    s1: f32
+    y1: f32
+    x1: f32
+    half1: Vec2
+) {
     let along = vec3(face.dir.x, 0.0, face.dir.y)
     let up = vec3(0.0, 1.0, 0.0)
     let (ml, mr) = (face.at(s0 - half0.x, y0 - half0.y, x0), face.at(s0 + half0.x, y0 - half0.y, x0))
@@ -27,7 +60,18 @@ fn tube(built: &mut Built, tag: &string, face: &Facet, s0: f32, y0: f32, x0: f32
     let sides = [(ml, mr, er, el, up), (mtr, mtl, etl, etr, -up), (mtl, ml, el, etl, along), (mr, mtr, etr, er, -along)]
     for side in sides {
         let (a, b, c, d, facing) = side
-        built.quad(tag, a, b, c, d, picture(a, facing), picture(b, facing), picture(c, facing), picture(d, facing), facing)
+        built.quad(
+            tag
+            a
+            b
+            c
+            d
+            picture(a, facing)
+            picture(b, facing)
+            picture(c, facing)
+            picture(d, facing)
+            facing
+        )
     }
 }
 
@@ -40,22 +84,22 @@ fn tube(built: &mut Built, tag: &string, face: &Facet, s0: f32, y0: f32, x0: f32
 /// Made by hand, each is its own: `vary` (from 0 up) is how much, as a fraction, its width and its height are each more or less than they are said, `skew` how many metres its end
 /// is moved off straight in, `bevel` how wide the chamfer round its mouth is (at most half as wide again, or half as wide), and its depth is up to a third more or less than `depth`.
 pub struct Opening {
-    pub tag: string = string::from("opening"),
-    pub frame_tag: string = string::from("frame"),
-    pub when: fn(&Spot) -> bool,
-    pub pattern: Pattern,
-    pub mouth: Vec2,
-    pub end: Vec2,
-    pub depth: f32,
-    pub through: bool = false,
-    pub frame: f32 = 0.0,
-    pub wear: Wear = Wear::square(),
-    pub vary: f32 = 0.0,
-    pub skew: f32 = 0.0,
-    pub bevel: f32 = 0.0,
+    pub tag: string = string::from("opening")
+    pub frame_tag: string = string::from("frame")
+    pub when: fn(&Spot) -> bool
+    pub pattern: Pattern
+    pub mouth: Vec2
+    pub end: Vec2
+    pub depth: f32
+    pub through: bool = false
+    pub frame: f32 = 0.0
+    pub wear: Wear = Wear::square()
+    pub vary: f32 = 0.0
+    pub skew: f32 = 0.0
+    pub bevel: f32 = 0.0
     /// The chance (from 0 to 1) that one was blocked up long ago: its mouth filled with stone of the tag `infill_tag`, a few centimetres back, in its frame, and nothing through.
-    pub blocked: f32 = 0.0,
-    pub infill_tag: string = string::from("infill"),
+    pub blocked: f32 = 0.0
+    pub infill_tag: string = string::from("infill")
 }
 
 impl Detail for Opening {
@@ -70,14 +114,22 @@ impl Detail for Opening {
         let out = vec3(face.out.x, 0.0, face.out.y)
         for spot in &all {
             if !(.when)(spot) { continue }
-            let at = vec3(spot.structure as f32 * 3.7 + spot.side as f32, spot.row as f32 + 0.5, spot.column as f32 + 0.5)
+            let at = vec3(
+                spot.structure as f32 * 3.7 + spot.side as f32
+                spot.row as f32 + 0.5
+                spot.column as f32 + 0.5
+            )
             let wide = 1.0 + (seeded(at, Salt::OpeningWide, scene.built.seed) - 0.5) * 2.0 * .vary
             let high = 1.0 + (seeded(at, Salt::OpeningHigh, scene.built.seed) - 0.5) * 2.0 * .vary
             let m = vec2(.mouth.x * wide, .mouth.y * high)
             let e = vec2(.end.x * wide, .end.y * high)
             let bevel = .bevel * (0.5 + seeded(at, Salt::OpeningBevel, scene.built.seed))
-            let slip = vec2((seeded(at, Salt::OpeningSlipAlong, scene.built.seed) - 0.5) * 2.0 * .skew, (seeded(at, Salt::OpeningSlipUp, scene.built.seed) - 0.5) * 2.0 * .skew)
-            let far = if through { face.behind } else { .depth * (0.67 + 0.66 * seeded(at, Salt::OpeningDepth, scene.built.seed)) }
+            let slip = vec2((seeded(at, Salt::OpeningSlipAlong, scene.built.seed) - 0.5) * 2.0 * .skew, (
+                seeded(at, Salt::OpeningSlipUp, scene.built.seed) - 0.5
+            ) * 2.0 * .skew)
+            let far = if through { face.behind } else {
+                .depth * (0.67 + 0.66 * seeded(at, Salt::OpeningDepth, scene.built.seed))
+            }
             let x_far = face.x - face.sign * far
             let x_in = face.x - face.sign * bevel
             let s = spot.s
@@ -85,7 +137,11 @@ impl Detail for Opening {
             // Where its end is, moved off straight in by the skew; and, for a hole through, on the other side of the wall it must be inside the face.
             let (s_end, y_end) = (s + slip.x, y + slip.y)
             let (from_far, to_far) = scene.span(face.structure, face.side, x_far)
-            if through && (s_end - e.x - .frame - FRAME_GAP < from_far + 0.02 || s_end + e.x + .frame + FRAME_GAP > to_far - 0.02) { continue }
+            if through
+                && (
+                    s_end - e.x - .frame - FRAME_GAP < from_far + 0.02
+                        || s_end + e.x + .frame + FRAME_GAP > to_far - 0.02
+                ) { continue }
             let rim = m + vec2(bevel, bevel)
             // Blocked up long ago: the mouth filled but for a few centimetres, with stone of its own, in its frame; nothing goes through.
             if seeded(at, Salt::OpeningBlocked, scene.built.seed) < .blocked {
@@ -95,12 +151,27 @@ impl Detail for Opening {
                 tube(built, &.tag, face, s, y, face.x, rim, s, y, x_fill, rim)
                 let (fl, fr) = (face.at(s - rim.x, y - rim.y, x_fill), face.at(s + rim.x, y - rim.y, x_fill))
                 let (ftl, ftr) = (face.at(s - rim.x, y + rim.y, x_fill), face.at(s + rim.x, y + rim.y, x_fill))
-                built.quad(&.infill_tag, fl, fr, ftr, ftl, picture(fl, out), picture(fr, out), picture(ftr, out), picture(ftl, out), out)
+                built.quad(
+                    &.infill_tag
+                    fl
+                    fr
+                    ftr
+                    ftl
+                    picture(fl, out)
+                    picture(fr, out)
+                    picture(ftr, out)
+                    picture(ftl, out)
+                    out
+                )
                 if .frame > 0.0 { frame(built, &.frame_tag, face, s, y, face.x, face.out, rim, .frame, .wear) }
                 continue
             }
             scene.cuts.push(Cut { structure: face.structure, side: face.side, x: face.x, s, y, half: rim })
-            if through { scene.cuts.push(Cut { structure: face.structure, side: face.side, x: x_far, s: s_end, y: y_end, half: e }) }
+            if through {
+                scene.cuts.push(
+                    Cut { structure: face.structure, side: face.side, x: x_far, s: s_end, y: y_end, half: e }
+                )
+            }
             let built = &mut scene.built
             // The chamfer round the mouth, the sides in to the end, and a back, if it doesn't go through.
             if bevel > 0.0005 { tube(built, &.tag, face, s, y, face.x, rim, s, y, x_in, m) }
@@ -108,7 +179,18 @@ impl Detail for Opening {
             if !through {
                 let (el, er) = (face.at(s_end - e.x, y_end - e.y, x_far), face.at(s_end + e.x, y_end - e.y, x_far))
                 let (etl, etr) = (face.at(s_end - e.x, y_end + e.y, x_far), face.at(s_end + e.x, y_end + e.y, x_far))
-                built.quad(&.tag, el, er, etr, etl, picture(el, out), picture(er, out), picture(etr, out), picture(etl, out), out)
+                built.quad(
+                    &.tag
+                    el
+                    er
+                    etr
+                    etl
+                    picture(el, out)
+                    picture(er, out)
+                    picture(etr, out)
+                    picture(etl, out)
+                    out
+                )
             }
             if .frame > 0.0 {
                 frame(built, &.frame_tag, face, s, y, face.x, face.out, rim, .frame, .wear)

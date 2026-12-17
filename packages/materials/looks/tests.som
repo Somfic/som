@@ -1,8 +1,16 @@
 /// A look of a wall of stones in courses, one of upright boards, and one of stones with quoins up their corners: the same helper for each kind of pattern.
 @fragment
-fn stonework(p: gbuffer::Passed, d: &gbuffer::Draw) -> gbuffer::Surface = tiled<patterns::Ashlar>(p, d, patterns::Edges::far());
+fn stonework(p: gbuffer::Passed, d: &gbuffer::Draw) -> gbuffer::Surface = tiled<patterns::Ashlar>(
+    p
+    d
+    patterns::Edges::far()
+)
 @fragment
-fn boarding(p: gbuffer::Passed, d: &gbuffer::Draw) -> gbuffer::Surface = tiled<patterns::Planks>(p, d, patterns::Edges::far());
+fn boarding(p: gbuffer::Passed, d: &gbuffer::Draw) -> gbuffer::Surface = tiled<patterns::Planks>(
+    p
+    d
+    patterns::Edges::far()
+)
 @fragment
 fn quoined(p: gbuffer::Passed, d: &gbuffer::Draw) -> gbuffer::Surface {
     let edges = edges(p.context_more)
@@ -12,9 +20,13 @@ fn quoined(p: gbuffer::Passed, d: &gbuffer::Draw) -> gbuffer::Surface {
 @test
 fn a_tiled_look_is_a_fragment_shader_for_each_kind_of_pattern() {
     let mut rasteriser = gbuffer::Rasteriser::new()
-    assert(rasteriser.add_look(gbuffer::Look::of(stonework)) == 1 && rasteriser.add_look(gbuffer::Look::of(boarding)) == 2 && rasteriser.add_look(gbuffer::Look::of(quoined)) == 3, "each made, each its own")
+    assert(
+        rasteriser.add_look(gbuffer::Look::of(stonework)) == 1
+            && rasteriser.add_look(gbuffer::Look::of(boarding)) == 2
+            && rasteriser.add_look(gbuffer::Look::of(quoined)) == 3
+        "each made, each its own"
+    )
 }
-
 
 @test
 fn soot_darkens_weathering() {

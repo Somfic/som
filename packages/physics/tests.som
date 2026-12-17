@@ -19,22 +19,26 @@ fn drop_height<W: World>(world: &W, at: Vec3, radius: f32) -> f32? {
 /// A ragdoll of two bones, one above the other, as a skeleton would give.
 fn two_bones() -> RagdollDesc {
     let mut bones: List<BoneDesc> = List::empty()
-    bones.push(BoneDesc {
-        name: string::from("pelvis"),
-        parent: none,
-        shape: Shape::Capsule { radius: 0.1, half_height: 0.1 },
-        offset: Transform::identity(),
-        mass: 10.0,
-        joint: Joint::Fixed,
-    })
-    bones.push(BoneDesc {
-        name: string::from("thigh"),
-        parent: 0,
-        shape: Shape::Capsule { radius: 0.08, half_height: 0.2 },
-        offset: Transform::at(vec3(0.0, -0.2, 0.0)),
-        mass: 6.0,
-        joint: Joint::Hinge { axis: vec3(1.0, 0.0, 0.0), min: 0.0, max: 2.0 },
-    })
+    bones.push(
+        BoneDesc {
+            name: string::from("pelvis")
+            parent: none
+            shape: Shape::Capsule { radius: 0.1, half_height: 0.1 }
+            offset: Transform::identity()
+            mass: 10.0
+            joint: Joint::Fixed
+        }
+    )
+    bones.push(
+        BoneDesc {
+            name: string::from("thigh")
+            parent: 0
+            shape: Shape::Capsule { radius: 0.08, half_height: 0.2 }
+            offset: Transform::at(vec3(0.0, -0.2, 0.0))
+            mass: 6.0
+            joint: Joint::Hinge { axis: vec3(1.0, 0.0, 0.0), min: 0.0, max: 2.0 }
+        }
+    )
     RagdollDesc { bones, hulls: List::empty(), carried: List::empty(), secondary: List::empty() }
 }
 

@@ -1,7 +1,17 @@
 // Slate: roofs of overlapping slates.
 
 /// Roof slates.
-pub fn slate() -> kit::Material = kit::Material::painted(string::from("slate"), painting::Painter { name: string::from("slate"), size: 512, metres: 1.0, depth: 0.02, variation: 0.5, texel: slates });
+pub fn slate() -> kit::Material = kit::Material::painted(
+    string::from("slate")
+    painting::Painter {
+        name: string::from("slate")
+        size: 512
+        metres: 1.0
+        depth: 0.02
+        variation: 0.5
+        texel: slates
+    }
+)
 
 /// Rows of slates a quarter of a metre wide with a fifth of each showing, every row half a slate along from the one below, each its own blue-grey, its lower edge raised over the row under
 /// it and sloping up into the shadow of the row over it, a sunk joint between two, lichen in patches. A metre across: the rows along the picture, the slope up it.
@@ -20,19 +30,23 @@ fn slates(x: f32, y: f32) -> painting::Texel {
     let lip = (local / 0.06).clamp(0.0, 1.0).sqrt()
     let slope = 1.0 - 0.7 * local.pow(0.7)
     let layers = painting::tiling_fbm(x, y, 3, 40, 3, 141)
-    let tilt = (painting::lattice(ix, iy, 142) - 0.5) * 0.2 * (across - 0.5) + (painting::lattice(ix, iy, 143) - 0.5) * 0.1
+    let tilt = (painting::lattice(ix, iy, 142) - 0.5) * 0.2 * (across - 0.5)
+        + (painting::lattice(ix, iy, 143) - 0.5) * 0.1
     let height = 0.12 + (0.55 * slope * lip + 0.12 * (layers - 0.5) + tilt) * side
-    let lichen = ((painting::tiling_fbm(x, y, 9, 9, 3, 144) - 0.64) * 5.0).clamp(0.0, 1.0) * (0.4 + 0.6 * painting::lattice(ix, iy, 145))
+    let lichen = ((painting::tiling_fbm(x, y, 9, 9, 3, 144) - 0.64) * 5.0).clamp(0.0, 1.0)
+        * (0.4 + 0.6 * painting::lattice(ix, iy, 145))
     let own = 0.75 + 0.5 * painting::lattice(ix, iy, 146)
     let shade = 0.045 * own * (0.8 + 0.4 * layers) * (0.85 + 0.15 * slope)
     let slate_colour = vec3(shade * 0.9, shade, shade * 1.15)
     let lichen_colour = vec3(0.09, 0.1, 0.05) * (0.6 + 0.8 * layers)
-    if from_side < 0.004 { return painting::Texel { colour: vec3(0.01, 0.01, 0.012), height, roughness: 0.9, occlusion: 0.3 } }
-    painting::Texel {
-        colour: slate_colour + (lichen_colour - slate_colour) * (lichen * 0.7),
-        height,
-        roughness: (0.45 + 0.25 * layers + 0.3 * lichen).clamp(0.3, 1.0),
-        occlusion: (0.35 + 0.65 * (1.0 - local * local)) * side.max(0.6),
-        stone: 0.05 + 0.95 * painting::lattice(ix, iy, 147),
+    if from_side < 0.004 {
+        return painting::Texel { colour: vec3(0.01, 0.01, 0.012), height, roughness: 0.9, occlusion: 0.3 }
     }
+    painting::Texel { colour: slate_colour + (lichen_colour - slate_colour) * (lichen * 0.7), height, roughness: (
+        0.45 + 0.25 * layers + 0.3 * lichen
+    ).clamp(
+        0.3
+        1.0
+    ), occlusion: (0.35 + 0.65 * (1.0 - local * local))
+        * side.max(0.6), stone: 0.05 + 0.95 * painting::lattice(ix, iy, 147) }
 }

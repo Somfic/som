@@ -14,14 +14,14 @@ extern {
 @const WIN = 5
 
 struct Game {
-    ball_x: i32,
-    ball_y: i32,
-    vel_x: i32,
-    vel_y: i32,
-    left: i32,
-    right: i32,
-    score_l: i32,
-    score_r: i32,
+    ball_x: i32
+    ball_y: i32
+    vel_x: i32
+    vel_y: i32
+    left: i32
+    right: i32
+    score_l: i32
+    score_r: i32
 }
 
 fn read_key() -> i32 {
@@ -135,9 +135,14 @@ fn main() {
     print("\x1b[2J\x1b[?25l")
 
     let mut g = Game {
-        ball_x: 0, ball_y: 0, vel_x: 0, vel_y: 0,
-        left: H / 2 - PADDLE / 2, right: H / 2 - PADDLE / 2,
-        score_l: 0, score_r: 0,
+        ball_x: 0
+        ball_y: 0
+        vel_x: 0
+        vel_y: 0
+        left: H / 2 - PADDLE / 2
+        right: H / 2 - PADDLE / 2
+        score_l: 0
+        score_r: 0
     }
     serve(&mut g, 1)
 

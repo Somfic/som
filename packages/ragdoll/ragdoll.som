@@ -31,27 +31,27 @@ use physics
 /// What a world is told to drive a ragdoll by: how each joint should be turned, and how hard to pull it there.
 pub struct Plan {
     /// Each joint's turn from its parent (`physics::World::drive`); the root's, which has no joint, is none at all.
-    pub turns: List<Quat>,
-    pub strengths: List<f32>,
+    pub turns: List<Quat>
+    pub strengths: List<f32>
     /// What pulls each joint, if the tension has the body's muscles (`set_capacities`): empty if not, and the strengths are all there is.
-    pub muscles: List<physics::Muscle>,
+    pub muscles: List<physics::Muscle>
 }
 
 /// A skeleton's joints with their limits, which pull a ragdoll to its neutral posture.
 pub struct Tension {
     /// The skeleton the ragdoll's bones are of, in the same order.
-    pub skeleton: anim::Skeleton,
+    pub skeleton: anim::Skeleton
     /// A `Limits` for each joint, in the skeleton's order. A joint without one is pulled by nothing.
-    pub limits: List<anim::Limits>,
+    pub limits: List<anim::Limits>
     /// How much of every joint's pull is used, from 1, all of it, to 0, none, which is limp: a ragdoll can be let go of slowly, or held to its posture to be carried.
-    pub weight: f32,
+    pub weight: f32
     /// How much of each joint's pull to its rest, inside its limits, is used (`Limits::pull_scaled`), from 1 to 0: what a ragdoll in zero gravity is pulled to its posture by, and one lying down isn't, whose arms go where they are put. The soft
     /// zone before a limit is always used, and a joint with a tone (`Capacity::tone`) holds it whatever this is.
-    pub rest_pull: f32,
+    pub rest_pull: f32
     /// The pose of every joint at its rest: what the bones are driven to.
-    neutral: anim::Pose,
+    neutral: anim::Pose
     /// What each joint's muscles are, if it is known (`capacities`), in the skeleton's order; none, and a joint is pulled only by `strengths`' share of what a backend's joints go to.
-    capacities: List<Capacity>,
+    capacities: List<Capacity>
 }
 
 impl Tension {
@@ -67,7 +67,7 @@ impl Tension {
     }
 
     /// Its joints' muscles (`set_capacities`), in the skeleton's order: empty if it hasn't been given them.
-    pub fn capacities(&self) -> &List<Capacity> = &self.capacities;
+    pub fn capacities(&self) -> &List<Capacity> = &self.capacities
 
     /// The tension of a skeleton whose joints have `limits`, all of it used.
     pub fn new(skeleton: anim::Skeleton, limits: List<anim::Limits>) -> Tension {
@@ -109,7 +109,7 @@ impl Tension {
 
     /// How each joint should be turned and how hard to pull it, to go as `layer` says (a rotation for each joint and how hard its muscle pulls to it: `Layers::blend`): a joint's muscles are as stiff as
     /// that share of what they can be.
-    pub fn plan_layer(&self, layer: &Layer) -> Plan = self.plan_standing(layer, &List::empty());
+    pub fn plan_layer(&self, layer: &Layer) -> Plan = self.plan_standing(layer, &List::empty())
 
     /// As `plan_layer`, for a body whose legs are planted as `planted` says (one for each of its morphology's limbs, `Stand::planted`): a leg off the ground turns only itself, so its muscles are damped by that
     /// (`Capacity::swinging`), and a leg that swings isn't held back by the weight of the body it isn't holding up.
@@ -153,7 +153,13 @@ impl Tension {
 
     /// Reads the ragdoll `id`'s pose from `world` and drives it to what `layers` put over its neutral posture say (`Layers::blend`): an animation, a pose, a reflex, by their weights. `view` is what they are told of the body, whose `current` this fills in.
     /// Once a frame, before `step`.
-    pub fn relax_layered<W: physics::World>(&self, world: &mut W, id: physics::RagdollId, layers: &mut Layers, view: &mut View) {
+    pub fn relax_layered<W: physics::World>(
+        &self
+        world: &mut W
+        id: physics::RagdollId
+        layers: &mut Layers
+        view: &mut View
+    ) {
         view.current = self.read(world, id)
         let base = self.rest_layer(view.current.as_slice())
         let blended = layers.blend(&self.skeleton, view, base)
@@ -232,7 +238,9 @@ impl Tension {
         let second = soles.get(1)
         if soles.len == 2 && first && second {
             let along = (*first - *second) - up * (*first - *second).dot(up)
-            let share = if along.length > 0.000001 { ((middle - *second).dot(along) / along.dot(along)).clamp(0.0, 1.0) } else { 0.5 }
+            let share = if along.length > 0.000001 {
+                ((middle - *second).dot(along) / along.dot(along)).clamp(0.0, 1.0)
+            } else { 0.5 }
             shares.push(share)
             shares.push(1.0 - share)
         } else {

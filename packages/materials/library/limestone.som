@@ -2,8 +2,18 @@
 
 /// Pale coursed limestone, painted whole (`coursed_wall`), weathered as `W` says.
 pub fn limestone<W: looks::Weather>() -> kit::Material = kit::Material {
-    look: kit::Shader { make: () => gbuffer::Look::of(looks::weathered<W>) },
-    ..kit::Material::painted(string::from("limestone"), painting::Painter { name: string::from("limestone"), size: 1024, metres: 3.2, depth: 0.06, variation: 0.3, texel: pale })
-};
+    look: kit::Shader { make: () => gbuffer::Look::of(looks::weathered<W>) }
+    ..kit::Material::painted(
+        string::from("limestone")
+        painting::Painter {
+            name: string::from("limestone")
+            size: 1024
+            metres: 3.2
+            depth: 0.06
+            variation: 0.3
+            texel: pale
+        }
+    )
+}
 
-fn pale(x: f32, y: f32) -> painting::Texel = coursed_wall(x, y, 0.2, 0.9);
+fn pale(x: f32, y: f32) -> painting::Texel = coursed_wall(x, y, 0.2, 0.9)

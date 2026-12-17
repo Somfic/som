@@ -7,7 +7,7 @@ fn near(a: f32, b: f32) -> bool = (a - b).abs() < 0.0001
 fn strip() -> Body {
     let mut positions: List<Vec3> = List::empty()
     let mut normals: List<Vec3> = List::empty()
-    let mut joints: List<[u32; 4]> = List::empty()
+    let mut joints: List < [u32; 4] > = List::empty()
     let mut weights: List<Vec4> = List::empty()
     for row in 0..3 {
         for column in 0..3 {
@@ -87,7 +87,9 @@ fn sheet(n: usize, size: f32, corner: Vec3, across: Vec3, down: Vec3) -> (List<V
     let mut positions: List<Vec3> = List::empty()
     for row in 0..n {
         for column in 0..n {
-            positions.push(corner + across * (size * column as f32 / (n - 1) as f32) + down * (size * row as f32 / (n - 1) as f32))
+            positions.push(
+                corner + across * (size * column as f32 / (n - 1) as f32) + down * (size * row as f32 / (n - 1) as f32)
+            )
         }
     }
     let mut indices: List<u32> = List::empty()
@@ -149,7 +151,9 @@ fn a_vertex_is_pushed_as_the_energy_falls_and_stiffens_as_the_push_grows() {
     for i in [0, 13, 40, 44, 80] {
         let (force, hessian) = cloth.vertex_force(i, &target, &still, dt, &colliders, &free)
         for axis in 0..3 {
-            let step = if axis == 0 { vec3(h, 0.0, 0.0) } else if axis == 1 { vec3(0.0, h, 0.0) } else { vec3(0.0, 0.0, h) }
+            let step = if axis == 0 { vec3(h, 0.0, 0.0) } else if axis == 1 { vec3(0.0, h, 0.0) } else {
+                vec3(0.0, 0.0, h)
+            }
             let at = cloth.positions.get(i) else @fail("no vertex")
             let x = *at
             let p = cloth.positions.get_mut(i) else @fail("no vertex")
@@ -165,11 +169,17 @@ fn a_vertex_is_pushed_as_the_energy_falls_and_stiffens_as_the_push_grows() {
             // The force is the energy falling: minus its slope, each way.
             let slope = (up - down) / (2.0 * h)
             let said = [force.x, force.y, force.z][axis]
-            assert((said + slope).abs() < 0.02 * (1.0 + slope.abs()), "vertex {i} axis {axis}: force {said}, slope of the energy {slope}")
+            assert(
+                (said + slope).abs() < 0.02 * (1.0 + slope.abs())
+                "vertex {i} axis {axis}: force {said}, slope of the energy {slope}"
+            )
             // The Hessian is how fast the force changes, where nothing is squashed (this sheet is stretched).
             let change = (pushed_down - pushed_up) / (2.0 * h)
             let column = hessian.columns[axis]
-            assert((change - column).length < 0.02 * (1.0 + column.length), "vertex {i} axis {axis}: Hessian {column.x} {column.y} {column.z}, change of the force {change.x} {change.y} {change.z}")
+            assert(
+                (change - column).length < 0.02 * (1.0 + column.length)
+                "vertex {i} axis {axis}: Hessian {column.x} {column.y} {column.z}, change of the force {change.x} {change.y} {change.z}"
+            )
         }
     }
 }
@@ -266,7 +276,10 @@ fn waistband(slack: f32, limit: f32) -> Cloth {
     for i in 0..9 {
         let p = cloth.positions.get(i) else break
         let target = *p
-        cloth.anchor(i, Anchor { target, slack, stiffness: 2000.0, limit, normal: vec3(0.0, 0.0, 0.0), backstop: none, radius: 0.0 })
+        cloth.anchor(
+            i
+            Anchor { target, slack, stiffness: 2000.0, limit, normal: vec3(0.0, 0.0, 0.0), backstop: none, radius: 0.0 }
+        )
     }
     cloth
 }
@@ -337,7 +350,10 @@ fn the_nearest_point_of_a_triangle_is_on_its_face_an_edge_or_a_corner() {
     let b = vec3(1.0, 0.0, 0.0)
     let c = vec3(0.0, 1.0, 0.0)
     let (face, w) = closest_on_triangle(vec3(0.25, 0.25, 0.7), a, b, c)
-    assert((face - vec3(0.25, 0.25, 0.0)).length < 0.00001 && (w.x + w.y + w.z - 1.0).abs() < 0.00001, "above the face: {face.x} {face.y} {face.z}")
+    assert(
+        (face - vec3(0.25, 0.25, 0.0)).length < 0.00001 && (w.x + w.y + w.z - 1.0).abs() < 0.00001
+        "above the face: {face.x} {face.y} {face.z}"
+    )
     let (edge, _) = closest_on_triangle(vec3(0.5, -0.4, 0.2), a, b, c)
     assert((edge - vec3(0.5, 0.0, 0.0)).length < 0.00001, "past the edge ab: {edge.x} {edge.y} {edge.z}")
     let (corner, cw) = closest_on_triangle(vec3(1.5, -0.5, 0.0), a, b, c)
@@ -349,7 +365,13 @@ fn the_nearest_point_of_a_triangle_is_on_its_face_an_edge_or_a_corner() {
 /// The triangles of a box from `low` to `high`, each facing out.
 fn box_mesh(low: Vec3, high: Vec3) -> Surface {
     let mut positions: List<Vec3> = List::empty()
-    for i in 0..8 { positions.push(vec3(if i % 2 == 0 { low.x } else { high.x }, if (i / 2) % 2 == 0 { low.y } else { high.y }, if i / 4 == 0 { low.z } else { high.z })) }
+    for i in 0..8 {
+        positions.push(
+            vec3(if i % 2 == 0 { low.x } else { high.x }, if (i / 2) % 2 == 0 { low.y } else { high.y }, if i / 4 == 0 {
+                low.z
+            } else { high.z })
+        )
+    }
     let quads = [[0, 1, 3, 2], [4, 6, 7, 5], [0, 4, 5, 1], [2, 3, 7, 6], [0, 2, 6, 4], [1, 5, 7, 3]]
     let middle = (low + high) * 0.5
     let mut indices: List<u32> = List::empty()
@@ -359,7 +381,9 @@ fn box_mesh(low: Vec3, high: Vec3) -> Surface {
             let pb = positions.get(tri[1]) else continue
             let pc = positions.get(tri[2]) else continue
             let out = (*pb - *pa).cross(*pc - *pa).dot(*pa - middle) > 0.0
-            if out { for k in [tri[0], tri[1], tri[2]] { indices.push(k as u32) } } else { for k in [tri[0], tri[2], tri[1]] { indices.push(k as u32) } }
+            if out { for k in [tri[0], tri[1], tri[2]] { indices.push(k as u32) } } else {
+                for k in [tri[0], tri[2], tri[1]] { indices.push(k as u32) }
+            }
         }
     }
     Surface::new(positions, indices)
@@ -413,7 +437,9 @@ fn a_floor_of_triangles_that_rises_carries_the_cloth_on_it_and_never_goes_throug
         let floor = obstacles.surfaces.get_mut(0) else @fail("no surface")
         floor.move_to(floor_corners(height.min(0.5), 0.0))
         cloth.step(1.0 / 60.0, vec3(0.0, -9.81, 0.0), 10, &obstacles)
-        for p in &cloth.positions { assert(p.y >= height.min(0.5) - 0.0001, "step {s}: through the floor at {height}: {p.y}") }
+        for p in &cloth.positions {
+            assert(p.y >= height.min(0.5) - 0.0001, "step {s}: through the floor at {height}: {p.y}")
+        }
     }
     let middle = cloth.positions.get(40) else @fail("no vertex")
     assert(middle.y > 0.5 && middle.y < 0.51, "on the floor half a metre up: {middle.y}")
@@ -446,7 +472,7 @@ fn a_floor_of_triangles_that_slides_drags_the_cloth_along_by_its_friction() {
 fn apron() -> Garment {
     let made = sheet(5, 0.5, vec3(0.0, 1.0, 0.0), vec3(1.0, 0.0, 0.0), vec3(0.0, -1.0, 0.0))
     let mut normals: List<Vec3> = List::empty()
-    let mut joints: List<[u32; 4]> = List::empty()
+    let mut joints: List < [u32; 4] > = List::empty()
     let mut weights: List<Vec4> = List::empty()
     for _ in 0..made[0].len {
         normals.push(vec3(0.0, 0.0, 1.0))
@@ -502,8 +528,9 @@ fn a_garment_worn_goes_with_the_body_its_pinned_row_exactly_and_the_rest_within_
             let p = worn.cloth.positions.get(i) else @fail("no vertex")
             let c = carried.get(i) else @fail("no vertex")
             let off = (*p - *c).length
-            if i < 5 { assert(off < 0.00001, "step {s}: the pinned row is carried exactly: {off}") }
-            else { assert(off <= 0.05 + 0.00001, "step {s}: vertex {i} within its looseness: {off}") }
+            if i < 5 { assert(off < 0.00001, "step {s}: the pinned row is carried exactly: {off}") } else {
+                assert(off <= 0.05 + 0.00001, "step {s}: vertex {i} within its looseness: {off}")
+            }
         }
     }
 }
@@ -520,7 +547,10 @@ fn a_garment_placed_is_where_the_body_is_and_still() {
     // A step from there doesn't take the jump for a motion: the middle hardly moves.
     worn.step(&garment, &moved_by(vec3(3.0, 0.0, 0.0)), 1.0 / 60.0, vec3(0.0, -9.81, 0.0), 10, &Obstacles::nothing())
     let after = worn.cloth.positions.get(12) else @fail("no vertex")
-    assert((*after - vec3(3.25, 0.75, 0.005)).length < 0.01, "it stays near: {(*after - vec3(3.25, 0.75, 0.005)).length}")
+    assert(
+        (*after - vec3(3.25, 0.75, 0.005)).length < 0.01
+        "it stays near: {(*after - vec3(3.25, 0.75, 0.005)).length}"
+    )
 }
 
 @test
@@ -531,7 +561,14 @@ fn a_garment_worn_never_goes_further_into_the_body_than_its_backstop_however_har
     worn.backstop = 0.01
     worn.place(&garment, &moved_by(vec3(0.0, 0.0, 0.0)))
     for _ in 0..60 {
-        worn.step(&garment, &moved_by(vec3(0.0, 0.0, 0.0)), 1.0 / 60.0, vec3(0.0, 0.0, -30.0), 10, &Obstacles::nothing())
+        worn.step(
+            &garment
+            &moved_by(vec3(0.0, 0.0, 0.0))
+            1.0 / 60.0
+            vec3(0.0, 0.0, -30.0)
+            10
+            &Obstacles::nothing()
+        )
         for p in &worn.cloth.positions { assert(p.z >= -0.01 - 0.00001, "into the body past its backstop: {p.z}") }
     }
     let middle = worn.cloth.positions.get(12) else @fail("no vertex")
@@ -593,7 +630,18 @@ fn a_backstop_sphere_holds_a_vertex_out_over_its_target_and_lets_it_round_off_be
     let mut cloth = hanging_sheet()
     // Vertex 12, the middle, held to where it is with a backstop facing +z, as a sphere 10 cm across inside.
     let target = *(cloth.positions.get(12) else @fail("no vertex"))
-    cloth.anchor(12, Anchor { target, slack: 1.0, stiffness: 0.0, limit: 1.0, normal: vec3(0.0, 0.0, 1.0), backstop: 0.0, radius: 0.1 })
+    cloth.anchor(
+        12
+        Anchor {
+            target,
+            slack: 1.0
+            stiffness: 0.0
+            limit: 1.0
+            normal: vec3(0.0, 0.0, 1.0)
+            backstop: 0.0
+            radius: 0.1
+        }
+    )
     // Pushed 3 cm in, straight over its target: back out to it.
     let p = cloth.positions.get_mut(12) else @fail("no vertex")
     *p = target + vec3(0.0, 0.0, -0.03)
@@ -617,7 +665,10 @@ fn a_vertex_is_tethered_as_far_as_it_hangs_along_the_cloth_from_the_nearest_root
     // The top row hangs from nothing; the bottom corner, a metre straight down from the one above it.
     assert(!cloth.tether_of(0), "a root isn't tethered")
     let corner = cloth.tether_of(20) else @fail("the corner isn't tethered")
-    assert(corner.root == 0 && (corner.length - 1.05).abs() < 0.0001, "the corner: root {corner.root}, length {corner.length}")
+    assert(
+        corner.root == 0 && (corner.length - 1.05).abs() < 0.0001
+        "the corner: root {corner.root}, length {corner.length}"
+    )
     // Pulled 3 metres down, it is put back within reach of its root.
     let p = cloth.positions.get_mut(20) else @fail("no vertex")
     *p = vec3(0.0, -3.0, 0.0)
@@ -660,7 +711,10 @@ fn a_garment_worn_is_tethered_only_where_it_hangs_too_loose_for_its_limit() {
     for i in 0..25 { assert(!close.cloth.tether_of(i), "{i} tethered") }
     let cape = worn_apron(0.3)
     let hem = cape.cloth.tether_of(22) else @fail("the hem isn't tethered")
-    assert(hem.root == 2 && (hem.length - 0.5 * 1.05).abs() < 0.0001, "the hem from above it: root {hem.root}, length {hem.length}")
+    assert(
+        hem.root == 2 && (hem.length - 0.5 * 1.05).abs() < 0.0001
+        "the hem from above it: root {hem.root}, length {hem.length}"
+    )
 }
 
 @test
@@ -704,7 +758,18 @@ fn a_vertex_held_to_the_body_stays_within_its_limit_whatever_a_collider_pushes_i
     let mut cloth = hanging_sheet()
     for i in 0..5 { cloth.pin(i) }
     let target = *(cloth.positions.get(12) else @fail("no vertex"))
-    cloth.anchor(12, Anchor { target, slack: 0.0, stiffness: 2000.0, limit: 0.05, normal: vec3(0.0, 0.0, 1.0), backstop: 0.0, radius: 0.0 })
+    cloth.anchor(
+        12
+        Anchor {
+            target,
+            slack: 0.0
+            stiffness: 2000.0
+            limit: 0.05
+            normal: vec3(0.0, 0.0, 1.0)
+            backstop: 0.0
+            radius: 0.0
+        }
+    )
     let wall = Obstacles::shape(Collider::Plane { point: vec3(0.0, 0.0, 0.2), normal: vec3(0.0, 0.0, 1.0) })
     cloth.step(1.0 / 60.0, vec3(0.0, -9.81, 0.0), 10, &wall)
     let held = *(cloth.positions.get(12) else @fail("no vertex"))
@@ -734,7 +799,18 @@ fn a_cloth_swept_on_the_gpu_goes_where_it_does_on_the_cpu() {
         cloth.pin(0)
         cloth.pin(8)
         let target = *(cloth.positions.get(40) else @fail("no vertex"))
-        cloth.anchor(40, Anchor { target, slack: 0.01, stiffness: 2000.0, limit: 0.05, normal: vec3(0.0, 0.0, 1.0), backstop: 0.0, radius: 0.0 })
+        cloth.anchor(
+            40
+            Anchor {
+                target,
+                slack: 0.01
+                stiffness: 2000.0
+                limit: 0.05
+                normal: vec3(0.0, 0.0, 1.0)
+                backstop: 0.0
+                radius: 0.0
+            }
+        )
     }
     let mut on = GpuCloth::new(&mut gpu, &on_cpu)
     let mut shapes: List<Collider> = List::empty()
@@ -756,7 +832,7 @@ fn a_cloth_swept_on_the_gpu_goes_where_it_does_on_the_cpu() {
 fn two_jointed_skin() -> Garment {
     let made = sheet(11, 1.0, vec3(0.0, 1.0, 0.0), vec3(1.0, 0.0, 0.0), vec3(0.0, -1.0, 0.0))
     let mut normals: List<Vec3> = List::empty()
-    let mut joints: List<[u32; 4]> = List::empty()
+    let mut joints: List < [u32; 4] > = List::empty()
     let mut weights: List<Vec4> = List::empty()
     for p in &made[0] {
         let right = ((p.x - 0.4) / 0.2).clamp(0.0, 1.0)
@@ -822,7 +898,12 @@ fn a_body_moved_on_the_gpu_is_where_the_cpu_has_it_and_touched_where_the_cpu_tou
         let a = w else @fail("no touch")
         let b = g else @fail("point {i}: touched on the CPU and not the GPU")
         touched += 1
-        assert((a.point - b.point).length < 0.0001 && (a.normal - b.normal).length < 0.0001 && (a.moved - b.moved).length < 0.0001, "point {i} touched otherwise")
+        assert(
+            (a.point - b.point).length < 0.0001
+                && (a.normal - b.normal).length < 0.0001
+                && (a.moved - b.moved).length < 0.0001
+            "point {i} touched otherwise"
+        )
     }
     assert(touched > 50, "only {touched} touched")
 }
@@ -913,8 +994,12 @@ fn a_garment_worn_on_the_gpu_is_drawn_where_it_is_on_the_cpu() {
         let mut apart: f32 = 0.0
         let mut turned: f32 = 0.0
         for i in 0..want.len {
-            apart = apart.max((*(want.get(i) else @fail("no vertex")) - *(positions.get(i) else @fail("no vertex"))).length)
-            turned = turned.max((*(facing.get(i) else @fail("no vertex")) - *(normals.get(i) else @fail("no vertex"))).length)
+            apart = apart.max(
+                (*(want.get(i) else @fail("no vertex")) - *(positions.get(i) else @fail("no vertex"))).length
+            )
+            turned = turned.max(
+                (*(facing.get(i) else @fail("no vertex")) - *(normals.get(i) else @fail("no vertex"))).length
+            )
         }
         // The slack and the limit are edges: a vertex right on one goes one way on the CPU and the other on the GPU now and then, by a rounding, and that step's cloth differs by a little. Every other matches.
         assert(apart < 0.001 && turned < 0.01, "step {s}: drawn {apart} apart, facing {turned} apart")

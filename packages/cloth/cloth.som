@@ -8,22 +8,22 @@
 /// The skin of a body, as the file has it: where each vertex is (in the mesh's own space), which way it faces, the triangles, and the four joints that hold each vertex (in the skeleton's order)
 /// and how much. `palette` is each joint's matrix in the pose the mesh was made in, which takes a vertex from the mesh's space to the world's: what tells how big a metre is in the mesh.
 pub struct Body {
-    pub positions: List<Vec3>,
-    pub normals: List<Vec3>,
-    pub indices: List<u32>,
-    pub joints: List<[u32; 4]>,
-    pub weights: List<Vec4>,
-    pub palette: List<Mat4>,
+    pub positions: List<Vec3>
+    pub normals: List<Vec3>
+    pub indices: List<u32>
+    pub joints: List < [u32; 4] >
+    pub weights: List<Vec4>
+    pub palette: List<Mat4>
 }
 
 /// A garment: where each vertex is at rest, in the mesh space of the body it was made for, which way it faces, its triangles, and the joints that hold each vertex and how much, as the body's skin
 /// is held (what moves it when it is drawn skinned).
 pub struct Garment {
-    pub positions: List<Vec3>,
-    pub normals: List<Vec3>,
-    pub indices: List<u32>,
-    pub joints: List<[u32; 4]>,
-    pub weights: List<Vec4>,
+    pub positions: List<Vec3>
+    pub normals: List<Vec3>
+    pub indices: List<u32>
+    pub joints: List < [u32; 4] >
+    pub weights: List<Vec4>
 }
 
 impl Garment {
@@ -39,7 +39,13 @@ impl Garment {
             kept.push(if coverage(*j, *w, covered) >= least { 0 } else { -1 })
         }
         // The triangles all of whose vertices are kept, and the vertices numbered again as they come.
-        let mut garment = Garment { positions: List::empty(), normals: List::empty(), indices: List::empty(), joints: List::empty(), weights: List::empty() }
+        let mut garment = Garment {
+            positions: List::empty()
+            normals: List::empty()
+            indices: List::empty()
+            joints: List::empty()
+            weights: List::empty()
+        }
         for t in 0..body.indices.len / 3 {
             let a = body.indices.get(3 * t) else break
             let b = body.indices.get(3 * t + 1) else break
@@ -78,7 +84,13 @@ impl Garment {
 
     /// Another the same as this, for what keeps its own (what simulates it, which can't hold on to a world's).
     pub fn copy(&self) -> Garment {
-        let mut out = Garment { positions: List::with_capacity(self.vertices), normals: List::with_capacity(self.vertices), indices: List::with_capacity(self.indices.len), joints: List::with_capacity(self.vertices), weights: List::with_capacity(self.vertices) }
+        let mut out = Garment {
+            positions: List::with_capacity(self.vertices)
+            normals: List::with_capacity(self.vertices)
+            indices: List::with_capacity(self.indices.len)
+            joints: List::with_capacity(self.vertices)
+            weights: List::with_capacity(self.vertices)
+        }
         for p in &self.positions { out.positions.push(p) }
         for n in &self.normals { out.normals.push(n) }
         for i in &self.indices { out.indices.push(i) }
@@ -88,10 +100,10 @@ impl Garment {
     }
 
     /// How many vertices it has.
-    pub prop vertices: usize = self.positions.len;
+    pub prop vertices: usize = self.positions.len
 
     /// How many triangles it has.
-    pub prop triangles: usize = self.indices.len / 3;
+    pub prop triangles: usize = self.indices.len / 3
 }
 
 /// How much of a vertex held by `joints` with `weights` is covered, from 0 to 1, when `covered` says how much each joint is.

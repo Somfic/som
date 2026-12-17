@@ -133,7 +133,10 @@ fn check(seen: &List<Vec4>, scene: &ray::Scene) {
             let want = summary(packed.trace(pixel(x as f32, y as f32)))
             let got = seen.get(y * WIDTH + x) else continue
             if want.w == 1.0 { hits += 1 }
-            let same = want.w == got.w && want.y == got.y && want.z == got.z && (want.x - got.x).abs() <= 0.001 * want.x.max(1.0)
+            let same = want.w == got.w
+                && want.y == got.y
+                && want.z == got.z
+                && (want.x - got.x).abs() <= 0.001 * want.x.max(1.0)
             if same { agree += 1 }
         }
     }

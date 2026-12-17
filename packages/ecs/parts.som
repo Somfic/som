@@ -3,15 +3,15 @@
 /// What an entity is called, in a tree of them.
 @Inspect
 pub struct Name {
-    pub text: string,
+    pub text: string
 }
 
 impl Name {
-    pub fn of(text: string) -> Name = Name { text };
+    pub fn of(text: string) -> Name = Name { text }
 }
 
 /// What an entity hangs from: set by `World::set_parent`, read by `parent_of`, `children` and `roots`.
 @Inspect
 pub struct Parent {
-    pub entity: Entity,
+    pub entity: Entity
 }

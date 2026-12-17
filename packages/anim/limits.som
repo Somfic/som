@@ -16,20 +16,20 @@
 /// How far a joint can go, and where it likes to be. The angles are in radians; a rotation is the joint's own, from its parent.
 pub struct Limits {
     /// Where it rests: its rotation from its parent when nothing is turning it. What the tension pulls to.
-    pub neutral: Quat,
+    pub neutral: Quat
     /// The bone's own axis, in the joint's space: a twist is a turn about it, a swing is what moves it.
-    pub axis: Vec3,
+    pub axis: Vec3
     /// The most the axis swings off the rest, in any direction.
-    pub swing: f32,
+    pub swing: f32
     /// The most it twists about itself each way off the rest: `twist_min` is 0 or below, `twist_max` 0 or above.
-    pub twist_min: f32,
-    pub twist_max: f32,
+    pub twist_min: f32
+    pub twist_max: f32
     /// Where the soft zone begins, as a share of the way to the limit (`reach`): 0.7 is stiffer through the last third. 1 is no soft zone.
-    pub soft: f32,
+    pub soft: f32
     /// How hard the joint pulls to the rest past the dead band, from 0, not at all, to 1, as hard as a drive goes.
-    pub tension: f32,
+    pub tension: f32
     /// How far from the rest, in radians, nothing pulls at all: a posture is a range and not one point, and a joint inside it is left where it is.
-    pub dead_band: f32,
+    pub dead_band: f32
 }
 
 impl Copy for Limits {}
@@ -39,7 +39,16 @@ impl Copy for Limits {}
 
 impl Limits {
     /// A joint that goes anywhere and pulls to nothing: about the y axis, free to swing and twist the whole way round.
-    pub fn free() -> Limits = Limits { neutral: Quat::identity(), axis: vec3(0.0, 1.0, 0.0), swing: 3.1415927, twist_min: -3.1415927, twist_max: 3.1415927, soft: 1.0, tension: 0.0, dead_band: 0.0 };
+    pub fn free() -> Limits = Limits {
+        neutral: Quat::identity()
+        axis: vec3(0.0, 1.0, 0.0)
+        swing: 3.1415927
+        twist_min: -3.1415927
+        twist_max: 3.1415927
+        soft: 1.0
+        tension: 0.0
+        dead_band: 0.0
+    }
 
     /// `rotation` as how far it swings and how far it twists off the rest: the swing from 0 up, the twist signed, positive the way `from_axis_angle` turns about the bone's axis.
     pub fn turn(&self, rotation: Quat) -> (f32, f32) {
@@ -59,7 +68,7 @@ impl Limits {
 
     /// How hard to pull a joint that has turned to `rotation` toward its rest, 0 to 1: nothing inside the dead band (faded in over its width, so a joint at its edge isn't pulled by a jump), `tension` past it,
     /// and from `tension` up to 1 across the soft zone as `reach` goes from `soft` to 1, smoothly, so the joint eases into its limit.
-    pub fn pull(&self, rotation: Quat) -> f32 = self.pull_scaled(rotation, 1.0);
+    pub fn pull(&self, rotation: Quat) -> f32 = self.pull_scaled(rotation, 1.0)
 
     /// `pull`, with the part of it that is the tension (the pull to the rest, inside the limits) taken as `scale` of what it is: 1 is as it is, 0 is none of it, and the pull through the soft zone before a limit is all there is.
     /// For a joint that is not to hold its rest against what it carries (a person lying down) but is still to be stopped at a limit.
@@ -79,18 +88,23 @@ impl Limits {
         let off = self.neutral.inverse * rotation
         let (swing, twist) = off.swing_twist(self.axis)
         let swing_angle = angle_of(swing)
-        let kept_swing = if swing_angle > self.swing && swing_angle > 0.00001 { Quat::identity().slerp(swing, self.swing / swing_angle) } else { swing }
+        let kept_swing = if swing_angle > self.swing && swing_angle > 0.00001 {
+            Quat::identity().slerp(swing, self.swing / swing_angle)
+        } else { swing }
         let twist_angle = signed_angle_about(twist, self.axis).clamp(self.twist_min, self.twist_max)
         let kept_twist = Quat::from_axis_angle(self.axis, twist_angle)
         self.neutral * (kept_swing * kept_twist)
     }
 
     /// `rotation` a share `amount` of the way to the rest, 0 where it is and 1 at the rest.
-    pub fn toward_neutral(&self, rotation: Quat, amount: f32) -> Quat = rotation.slerp(self.neutral, amount.clamp(0.0, 1.0));
+    pub fn toward_neutral(&self, rotation: Quat, amount: f32) -> Quat = rotation.slerp(
+        self.neutral
+        amount.clamp(0.0, 1.0)
+    )
 }
 
 /// 0 at 0, 1 at 1, and flat at both: a ramp with no corner at either end.
-fn smooth(x: f32) -> f32 = x * x * (3.0 - 2.0 * x);
+fn smooth(x: f32) -> f32 = x * x * (3.0 - 2.0 * x)
 
 /// How far a turn goes, from 0 to pi, whichever way it's written (a quaternion and its negation are the one turn).
 fn angle_of(q: Quat) -> f32 {

@@ -4,12 +4,12 @@
 /// round at a third of the way up and a spike to its top, turned round eight sides (`turned`); and if `vane` is above 0, a vane that long at two thirds of the way up, a plate pointing the way
 /// `wind` (on the ground) blows. All of the tag `tag`.
 pub struct Finial {
-    pub tag: string,
-    pub when: fn(&Crest) -> bool,
-    pub height: f32,
-    pub ball: f32,
-    pub vane: f32,
-    pub wind: Vec2,
+    pub tag: string
+    pub when: fn(&Crest) -> bool
+    pub height: f32
+    pub ball: f32
+    pub vane: f32
+    pub wind: Vec2
 }
 
 impl Detail for Finial {
@@ -40,7 +40,13 @@ impl Detail for Finial {
             let way2 = if .wind.length > 0.0001 { .wind.normalized } else { vec2(1.0, 0.0) }
             let (way, across) = (vec3(way2.x, 0.0, way2.y), vec3(-way2.y, 0.0, way2.x))
             let y = apex + .height * 2.0 / 3.0
-            scene.built.square_block(&.tag, lift(crest.centre, y) - way * (.vane * 0.35) - across * 0.006, way, across, vec3(.vane, 0.22, 0.012))
+            scene.built.square_block(
+                &.tag
+                lift(crest.centre, y) - way * (.vane * 0.35) - across * 0.006
+                way
+                across
+                vec3(.vane, 0.22, 0.012)
+            )
         }
     }
 }

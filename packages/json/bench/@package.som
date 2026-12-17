@@ -1,4 +1,1 @@
-Package {
-    name: "bench"
-    uses: [local("..")]
-}
+Package { name: "bench", uses: [local("..")] }

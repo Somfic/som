@@ -14,26 +14,30 @@ pub @const TILES_ACROSS: usize = 64
 /// What the probes keep, and what finds it: the light and the depth of each probe, as pictures laid side by side, and each ray's
 /// light and how far it went, row by row for the probes looked at this frame.
 pub struct Cache {
-    pub irradiance: gpu::Image<Vec4>,
-    pub depth: gpu::Image<Vec4>,
-    pub rays: gpu::Image<Vec4>,
+    pub irradiance: gpu::Image<Vec4>
+    pub depth: gpu::Image<Vec4>
+    pub rays: gpu::Image<Vec4>
 }
 
 impl Cache {
     pub fn new(gpu: &mut wgpu::Gpu) -> Cache {
         let across = TILES_ACROSS as i32 * TILE
         let down = (MOST_PROBES / TILES_ACROSS) as i32 * TILE
-        Cache { irradiance: gpu.image(across, down), depth: gpu.image(across, down), rays: gpu.image(PROBE_RAYS as i32, MOST_PROBES as i32) }
+        Cache {
+            irradiance: gpu.image(across, down)
+            depth: gpu.image(across, down)
+            rays: gpu.image(PROBE_RAYS as i32, MOST_PROBES as i32)
+        }
     }
 }
 
 /// Where the probes are: through a box, `across` of them along one side, `up` and `deep` along the others, `spacing` apart from `low`.
 pub struct Grid {
-    pub low: Vec3,
-    pub spacing: f32,
-    pub across: i32,
-    pub up: i32,
-    pub deep: i32,
+    pub low: Vec3
+    pub spacing: f32
+    pub across: i32
+    pub up: i32
+    pub deep: i32
 }
 
 impl Copy for Grid {}
@@ -47,7 +51,13 @@ impl Grid {
         let mut spacing = longest / (PROBES_LONG - 1.0)
         let mut grid = Grid { low, spacing, across: 2, up: 2, deep: 2 }
         for _ in 0..40 {
-            grid = Grid { low, spacing, across: (size.x / spacing) as i32 + 2, up: (size.y / spacing) as i32 + 2, deep: (size.z / spacing) as i32 + 2 }
+            grid = Grid {
+                low,
+                spacing
+                across: (size.x / spacing) as i32 + 2
+                up: (size.y / spacing) as i32 + 2
+                deep: (size.z / spacing) as i32 + 2
+            }
             if grid.count() <= MOST_PROBES { break }
             spacing = spacing * 1.1
         }
@@ -55,7 +65,7 @@ impl Grid {
     }
 
     /// How many probes.
-    pub fn count(&self) -> usize = (self.across * self.up * self.deep) as usize;
+    pub fn count(&self) -> usize = (self.across * self.up * self.deep) as usize
 
     /// The place of the probe `x` across, `y` up and `z` deep, from 0, kept within the grid.
     pub fn index(&self, x: i32, y: i32, z: i32) -> usize {
@@ -77,5 +87,5 @@ impl Grid {
     }
 
     /// How far a depth texel remembers: beyond what a probe's neighbours are, a distance is all the same.
-    pub fn far(&self) -> f32 = self.spacing * 2.6;
+    pub fn far(&self) -> f32 = self.spacing * 2.6
 }

@@ -22,11 +22,9 @@ use wgpu
     /// Sends SDL a mouse button going down or up at (`x`, `y`), as if it was pressed.
     fn click(x: f32, y: f32, down: bool) {
         let mut raw: [u32; 32] = zeroed()
-        let event = SDLMouseButtonEvent {
-            type_: if down { SDLEventType::MouseButtonDown } else { SDLEventType::MouseButtonUp },
-            reserved: 0, timestamp: 0, window_id: 0, which: 0,
-            button: 1, down, clicks: 1, padding: 0, x, y,
-        }
+        let event = SDLMouseButtonEvent { type_: if down { SDLEventType::MouseButtonDown } else {
+            SDLEventType::MouseButtonUp
+        }, reserved: 0, timestamp: 0, window_id: 0, which: 0, button: 1, down, clicks: 1, padding: 0, x, y }
         (&mut raw as *SDLMouseButtonEvent).put(0, event)
         sdl_push_event(&mut raw as *)
     }
@@ -34,8 +32,16 @@ use wgpu
     fn moved(x: f32, y: f32) {
         let mut raw: [u32; 32] = zeroed()
         let event = SDLMouseMotionEvent {
-            type_: SDLEventType::MouseMotion,
-            reserved: 0, timestamp: 0, window_id: 0, which: 0, state: 0, x, y, xrel: 0.0, yrel: 0.0,
+            type_: SDLEventType::MouseMotion
+            reserved: 0
+            timestamp: 0
+            window_id: 0
+            which: 0
+            state: 0
+            x
+            y
+            xrel: 0.0
+            yrel: 0.0
         }
         (&mut raw as *SDLMouseMotionEvent).put(0, event)
         sdl_push_event(&mut raw as *)
@@ -44,9 +50,17 @@ use wgpu
     fn key(scancode: u32, mods: u16, down: bool) {
         let mut raw: [u32; 32] = zeroed()
         let event = SDLKeyboardEvent {
-            type_: if down { SDLEventType::KeyDown } else { SDLEventType::KeyUp },
-            reserved: 0, timestamp: 0, window_id: 0, which: 0, scancode: scancode as SDLScancode, key: 0,
-            mod_: mods, raw: 0, down, repeat: false,
+            type_: if down { SDLEventType::KeyDown } else { SDLEventType::KeyUp }
+            reserved: 0
+            timestamp: 0
+            window_id: 0
+            which: 0
+            scancode: scancode as SDLScancode
+            key: 0
+            mod_: mods
+            raw: 0
+            down
+            repeat: false
         }
         (&mut raw as *SDLKeyboardEvent).put(0, event)
         sdl_push_event(&mut raw as *)

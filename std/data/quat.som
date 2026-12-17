@@ -5,17 +5,17 @@
 /// axis times its sine. Right-handed, like `Mat4::rotation_y`: a positive angle turns z towards x
 /// about y. Every function here keeps it length 1, so there is no `normalize` to call between.
 pub struct Quat {
-    pub x: f32,
-    pub y: f32,
-    pub z: f32,
-    pub w: f32,
+    pub x: f32
+    pub y: f32
+    pub z: f32
+    pub w: f32
 }
 
 impl Copy for Quat {}
 
 impl Quat {
     /// No turn.
-    pub fn identity() -> Quat = Quat { x: 0.0, y: 0.0, z: 0.0, w: 1.0 };
+    pub fn identity() -> Quat = Quat { x: 0.0, y: 0.0, z: 0.0, w: 1.0 }
 
     /// Turned by `angle` radians about `axis`, which doesn't have to be length 1.
     pub fn from_axis_angle(axis: Vec3, angle: f32) -> Quat {
@@ -25,7 +25,7 @@ impl Quat {
     }
 
     /// The turn undone: `q.inverse * q` is `identity()`.
-    pub prop inverse: Quat = Quat { x: -.x, y: -.y, z: -.z, w: .w };
+    pub prop inverse: Quat = Quat { x: -.x, y: -.y, z: -.z, w: .w }
 
     /// `v` turned.
     pub fn rotate(&self, v: Vec3) -> Vec3 {
@@ -42,17 +42,17 @@ impl Quat {
 
     /// How much alike two turns are: 1 for the same, -1 for the same turn the long way round
     /// (`q` and its negation face the same way).
-    pub fn dot(&self, other: Quat) -> f32 = .x * other.x + .y * other.y + .z * other.z + .w * other.w;
+    pub fn dot(&self, other: Quat) -> f32 = .x * other.x + .y * other.y + .z * other.z + .w * other.w
 
     /// From `self` to `to` by `t`, straight and then made length 1. Takes the short way round:
     /// where the two are on opposite sides (`dot` below 0), `to` is flipped first.
     pub fn nlerp(&self, to: Quat, t: f32) -> Quat {
         let sign = if self.dot(to) < 0.0 { -1.0 } else { 1.0 }
         Quat {
-            x: .x + (to.x * sign - .x) * t,
-            y: .y + (to.y * sign - .y) * t,
-            z: .z + (to.z * sign - .z) * t,
-            w: .w + (to.w * sign - .w) * t,
+            x: .x + (to.x * sign - .x) * t
+            y: .y + (to.y * sign - .y) * t
+            z: .z + (to.z * sign - .z) * t
+            w: .w + (to.w * sign - .w) * t
         }.normalized
     }
 
@@ -71,10 +71,10 @@ impl Quat {
         let from_by = ((1.0 - t) * angle).sin() / sine
         let to_by = (t * angle).sin() / sine * sign
         Quat {
-            x: .x * from_by + to.x * to_by,
-            y: .y * from_by + to.y * to_by,
-            z: .z * from_by + to.z * to_by,
-            w: .w * from_by + to.w * to_by,
+            x: .x * from_by + to.x * to_by
+            y: .y * from_by + to.y * to_by
+            z: .z * from_by + to.z * to_by
+            w: .w * from_by + to.w * to_by
         }.normalized
     }
 
@@ -89,7 +89,7 @@ impl Quat {
         let length = along.dot(along) + .w * .w
         if length < 0.000001 { return (*self, Quat::identity()) }
         let twist = Quat { x: along.x, y: along.y, z: along.z, w: .w }.normalized
-        let swing = *self * twist.inverse;
+        let swing = *self * twist.inverse
         (swing, twist)
     }
 }
@@ -101,10 +101,10 @@ impl Multiply for Quat {
         let a = *self
         let b = *other
         Quat {
-            x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
-            y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
-            z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
-            w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z,
+            x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y
+            y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x
+            z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w
+            w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z
         }.normalized
     }
 }
@@ -156,10 +156,10 @@ impl From<Quat> for Matrix<4, 4> {
         let wy = q.w * y2
         let wz = q.w * z2
         mat4(
-            vec4(1.0 - (yy + zz), xy + wz, xz - wy, 0.0),
-            vec4(xy - wz, 1.0 - (xx + zz), yz + wx, 0.0),
-            vec4(xz + wy, yz - wx, 1.0 - (xx + yy), 0.0),
-            vec4(0.0, 0.0, 0.0, 1.0),
+            vec4(1.0 - (yy + zz), xy + wz, xz - wy, 0.0)
+            vec4(xy - wz, 1.0 - (xx + zz), yz + wx, 0.0)
+            vec4(xz + wy, yz - wx, 1.0 - (xx + yy), 0.0)
+            vec4(0.0, 0.0, 0.0, 1.0)
         )
     }
 }

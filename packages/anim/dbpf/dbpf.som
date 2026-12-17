@@ -30,32 +30,32 @@ pub @const RIG: u32 = 0x8EAF13DE
 
 /// What a resource is called: its kind, its group, and its instance, which for an animation is the FNV-64 of its name.
 pub struct Key {
-    pub kind: u32,
-    pub group: u32,
-    pub instance: u64,
+    pub kind: u32
+    pub group: u32
+    pub instance: u64
 }
 
 impl Copy for Key {}
 
 /// A resource in a package: its key, where its bytes are and how they are kept.
 pub struct Entry {
-    pub key: Key,
-    position: usize,
-    size: usize,
+    pub key: Key
+    position: usize
+    size: usize
     /// How many bytes it is once unpacked.
-    pub unpacked: usize,
-    compression: u32,
+    pub unpacked: usize
+    compression: u32
 }
 
 /// A package: its file and the resources the index lists.
 pub struct Package {
-    pub path: string,
-    pub entries: List<Entry>,
+    pub path: string
+    pub entries: List<Entry>
 }
 
 impl Package {
     /// The package in the file at `path`: its header and its index, none of the resources.
-    pub fn open(path: string) -> Package! {
+    pub fn open(path: string) -> Package!{
         let mut file = io::File::open(Share::share(&path))?
         let size = file.len()?
         if size < 96 { fail "{path}: {size} bytes are too few for a package, which has a header of 96" }
@@ -72,7 +72,9 @@ impl Package {
         let index_size = r.read_u32()? as usize
         r.seek(0x40)?
         let index_at = r.read_u32()? as usize
-        if index_at > size || index_size > size - index_at { fail "{path}: its index, {index_size} bytes from byte {index_at}, is outside the {size} bytes it has" }
+        if index_at > size || index_size > size - index_at {
+            fail "{path}: its index, {index_size} bytes from byte {index_at}, is outside the {size} bytes it has"
+        }
         let index = file.read_at(index_at, index_size)?
         let entries = Package::index_of(index.as_slice(), count, size) else e => fail "{path}: {e}"
         Package { path, entries }
@@ -80,7 +82,7 @@ impl Package {
 
     /// The entries of an index of `count` of them, in a file of `file_size` bytes: first flags that say which of the key's three words are the same for all of them (and then are given
     /// once, first), then for each entry the rest of its key, where its bytes are, how many they are packed and unpacked, and how they are packed.
-    fn index_of(index: &[u8], count: usize, file_size: usize) -> List<Entry>! {
+    fn index_of(index: &[u8], count: usize, file_size: usize) -> List<Entry> !{
         let mut r = bytes::Reader::new(index)
         let flags = r.read_u32()?
         let mut shared: [u32; 3] = [0, 0, 0]
@@ -93,7 +95,9 @@ impl Package {
         }
         // What an entry is at the least: what isn't shared of its key, an instance's low word, and four words more.
         let least = (3 - given) * 4 + 4 + 16
-        if count > r.left / least { fail "its index says it has {count} resources, more than its {r.left} bytes can hold" }
+        if count > r.left / least {
+            fail "its index says it has {count} resources, more than its {r.left} bytes can hold"
+        }
         let mut entries: List<Entry> = List::with_capacity(count)
         for _ in 0..count {
             let mut words: [u32; 3] = shared
@@ -107,7 +111,9 @@ impl Package {
             let unpacked = r.read_u32()? as usize
             let compression = r.read_u16()? as u32
             r.skip(2)?
-            if position > file_size || size > file_size - position { fail "a resource, {words[0]}, is {size} bytes from byte {position}, outside the {file_size} bytes the file has" }
+            if position > file_size || size > file_size - position {
+                fail "a resource, {words[0]}, is {size} bytes from byte {position}, outside the {file_size} bytes the file has"
+            }
             let key = Key { kind: words[0], group: words[1], instance: ((words[2] as u64) << 32) | low as u64 }
             entries.push(Entry { key, position, size, unpacked, compression })
         }
@@ -128,19 +134,25 @@ impl Package {
     pub fn find(&self, key: Key) -> usize? {
         for i in 0..self.entries.len {
             let entry = self.entries.get(i) else continue
-            if entry.key.kind == key.kind && entry.key.group == key.group && entry.key.instance == key.instance { return i }
+            if entry.key.kind == key.kind && entry.key.group == key.group && entry.key.instance == key.instance {
+                return i
+            }
         }
         none
     }
 
     /// The bytes of `entry`, unpacked: only those are read from the file.
-    pub fn read(&self, entry: &Entry) -> List<u8>! {
+    pub fn read(&self, entry: &Entry) -> List<u8> !{
         let mut file = io::File::open(Share::share(&self.path))?
         let packed = file.read_at(entry.position, entry.size)?
         if entry.compression == STORED { return packed }
-        if entry.compression != ZLIB { fail "{self.path}: a resource is packed in a way, {entry.compression}, that isn't read: only none and zlib are" }
+        if entry.compression != ZLIB {
+            fail "{self.path}: a resource is packed in a way, {entry.compression}, that isn't read: only none and zlib are"
+        }
         let out = compress::unzlib(packed.as_slice()) else e => fail "{self.path}: {e}"
-        if out.len != entry.unpacked { fail "{self.path}: a resource that its index says is {entry.unpacked} bytes unpacked is {out.len}" }
+        if out.len != entry.unpacked {
+            fail "{self.path}: a resource that its index says is {entry.unpacked} bytes unpacked is {out.len}"
+        }
         out
     }
 }

@@ -4,15 +4,15 @@
 /// turn (`long.y`, then `long.x` metres along the face from the edge of the way), `proud` out of the face and set `set` into it; and if `lintel`, over a gap with a flat top, a row of
 /// whole stones about half a metre wide from beyond one side to beyond the other. An arched gap has its own ring (`ArchStones`) over its stones. Cut square.
 pub struct GateStones {
-    pub tag: string,
-    pub when: fn(&Gap) -> bool,
-    pub start: f32,
-    pub course: f32,
-    pub joint: f32,
-    pub proud: f32,
-    pub set: f32,
-    pub long: Vec2,
-    pub lintel: bool,
+    pub tag: string
+    pub when: fn(&Gap) -> bool
+    pub start: f32
+    pub course: f32
+    pub joint: f32
+    pub proud: f32
+    pub set: f32
+    pub long: Vec2
+    pub lintel: bool
 }
 
 impl Detail for GateStones {
@@ -33,8 +33,22 @@ impl Detail for GateStones {
             // Each side's stone, from the edge of the way out along the face.
             let left = left_edge - gap.across * long - out * .set
             let right = right_edge - gap.across * .proud - out * .set
-            built.block_set(&.tag, lift(left, y), along3, out3, vec3(long + .proud, course - .joint, .set + .proud), .set)
-            built.block_set(&.tag, lift(right, y), along3, out3, vec3(long + .proud, course - .joint, .set + .proud), .set)
+            built.block_set(
+                &.tag
+                lift(left, y)
+                along3
+                out3
+                vec3(long + .proud, course - .joint, .set + .proud)
+                .set
+            )
+            built.block_set(
+                &.tag
+                lift(right, y)
+                along3
+                out3
+                vec3(long + .proud, course - .joint, .set + .proud)
+                .set
+            )
         }
         if !.lintel || gap.arched { return }
         // Over it, a row of stones from beyond one side to beyond the other.
@@ -43,7 +57,14 @@ impl Detail for GateStones {
         let each = width / count
         for k in 0..(count as i32) {
             let at = left_edge - gap.across * 0.6 + gap.across * (k as f32 * each) - out * .set
-            built.block_set(&.tag, lift(at, gap.height - .proud), along3, out3, vec3(each - .joint, 0.7, .set + .proud * 1.4), .set)
+            built.block_set(
+                &.tag
+                lift(at, gap.height - .proud)
+                along3
+                out3
+                vec3(each - .joint, 0.7, .set + .proud * 1.4)
+                .set
+            )
         }
     }
 }

@@ -18,37 +18,43 @@ use rndr::realtime::indirect
 /// Makes `frame.output.subsurface`: for each pixel of what scatters light, the change the blur makes to the direct light (the matte light of the places round it on the surface, by the profile of
 /// what it is made of, less its own), averaged over the last few frames (the few places a pixel reads are different each frame, so that they average out).
 pub struct Diffusion {
-    matte: wgpu::Kernel<Vec4>,
-    gather: wgpu::Kernel<Vec4>,
-    smooth: wgpu::Kernel<Vec4>,
-    settle: wgpu::Kernel<Vec4>,
-    light: gpu::Image<Vec4>,
-    raw: gpu::Image<Vec4>,
-    smoothed: gpu::Image<Vec4>,
-    held: direct::LightHeld,
-    seen: realtime::Fingerprint,
+    matte: wgpu::Kernel<Vec4>
+    gather: wgpu::Kernel<Vec4>
+    smooth: wgpu::Kernel<Vec4>
+    settle: wgpu::Kernel<Vec4>
+    light: gpu::Image<Vec4>
+    raw: gpu::Image<Vec4>
+    smoothed: gpu::Image<Vec4>
+    held: direct::LightHeld
+    seen: realtime::Fingerprint
 }
 
 impl Diffusion {
     pub fn new(gpu: &mut wgpu::Gpu) -> Diffusion {
         Diffusion {
-            matte: wgpu::Kernel::empty(),
-            gather: wgpu::Kernel::empty(),
-            smooth: wgpu::Kernel::empty(),
-            settle: wgpu::Kernel::empty(),
-            light: gpu.image(1, 1),
-            raw: gpu.image(1, 1),
-            smoothed: gpu.image(1, 1),
-            held: direct::LightHeld { materials: gpu.buffer(1), lights: gpu.buffer(1) },
-            seen: realtime::Fingerprint { triangles: 0, parts: 0, low: vec3(0.0, 0.0, 0.0), high: vec3(0.0, 0.0, 0.0) },
+            matte: wgpu::Kernel::empty()
+            gather: wgpu::Kernel::empty()
+            smooth: wgpu::Kernel::empty()
+            settle: wgpu::Kernel::empty()
+            light: gpu.image(1, 1)
+            raw: gpu.image(1, 1)
+            smoothed: gpu.image(1, 1)
+            held: direct::LightHeld { materials: gpu.buffer(1), lights: gpu.buffer(1) }
+            seen: realtime::Fingerprint { triangles: 0, parts: 0, low: vec3(0.0, 0.0, 0.0), high: vec3(0.0, 0.0, 0.0) }
         }
     }
 }
 
 impl pipeline::Pass<realtime::Frame> for Diffusion {
-    fn outputs(&self, frame: &realtime::Frame) -> List<pipeline::Output> = realtime::showing(string::from("scattered"), &frame.output.subsurface.before)
+    fn outputs(&self, frame: &realtime::Frame) -> List<pipeline::Output> = realtime::showing(
+        string::from("scattered")
+        &frame.output.subsurface.before
+    )
     fn name(&self) -> string = string::from("screen space")
-    fn runs(&self, frame: &realtime::Frame) -> bool = match frame.settings.subsurface { realtime::Subsurface::ScreenSpace(_) => true, _ => false }
+    fn runs(&self, frame: &realtime::Frame) -> bool = match frame.settings.subsurface {
+        realtime::Subsurface::ScreenSpace(_) => true
+        _ => false
+    }
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {
         let model = frame.model.at(0)
         let now = realtime::Fingerprint::of(model)
@@ -73,12 +79,35 @@ impl pipeline::Pass<realtime::Frame> for Diffusion {
         let rays = &frame.rays
         let surfaces = &frame.gbuffer.surfaces
         let previous = &frame.gbuffer.previous
-        let sun_seen = if frame.shadows.sun_filtered { &frame.shadows.sun_history.before } else { &frame.shadows.sun_seen }
+        let sun_seen = if frame.shadows.sun_filtered { &frame.shadows.sun_history.before } else {
+            &frame.shadows.sun_seen
+        }
         let sky_light = &frame.indirect.diffuse
-        self.matte.fill(gpu, &mut self.light, (p) => matte_at(surfaces.get(p), eye, &held.materials, &held.lights, &lighting, &rays.scene, sun_seen.get(p).x, p, counter, deferred, &*sky_light, true))
+        self.matte.fill(
+            gpu
+            &mut self.light
+            (p) => matte_at(
+                surfaces.get(p)
+                eye
+                &held.materials
+                &held.lights
+                &lighting
+                &rays.scene
+                sun_seen.get(p).x
+                p
+                counter
+                deferred
+                &*sky_light
+                true
+            )
+        )
         {
             let matte = &self.light
-            self.gather.fill(gpu, &mut self.raw, (p) => gathered(p, &*matte, &*surfaces, &held.materials, camera, taps, counter))
+            self.gather.fill(
+                gpu
+                &mut self.raw
+                (p) => gathered(p, &*matte, &*surfaces, &held.materials, camera, taps, counter)
+            )
         }
         {
             let raw = &self.raw
@@ -87,10 +116,28 @@ impl pipeline::Pass<realtime::Frame> for Diffusion {
         {
             let raw = &self.smoothed
             let before = &frame.output.subsurface.before
-            self.settle.fill(gpu, &mut frame.output.subsurface.now, (p) => indirect::accumulated(change_at(&*raw, p), &*before, &*previous, surfaces.get(p), last_camera, camera, p, fresh, 0.0, HISTORY))
+            self.settle.fill(
+                gpu
+                &mut frame.output.subsurface.now
+                (p) => indirect::accumulated(
+                    change_at(&*raw, p)
+                    &*before
+                    &*previous
+                    surfaces.get(p)
+                    last_camera
+                    camera
+                    p
+                    fresh
+                    0.0
+                    HISTORY
+                )
+            )
         }
         frame.output.subsurface.end(frame.counter)
         frame.output.scattered = true
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.matte.time_ms(gpu) + self.gather.time_ms(gpu) + self.smooth.time_ms(gpu) + self.settle.time_ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.matte.time_ms(gpu)
+        + self.gather.time_ms(gpu)
+        + self.smooth.time_ms(gpu)
+        + self.settle.time_ms(gpu)
 }

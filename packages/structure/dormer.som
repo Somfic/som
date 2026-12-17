@@ -4,14 +4,14 @@
 /// standing `up` of the way from the eaves to the peak, `height` high to its eaves and a gable `gable` over that, with a dark window in it; its cheeks back from the front to where its eaves meet
 /// the roof, and over it two slopes from its eaves to its ridge, back to where its ridge meets the roof. Its front and cheeks of the tag `tag`, its roof of `roof_tag`.
 pub struct Dormer {
-    pub tag: string,
-    pub roof_tag: string,
-    pub when: fn(&Crest) -> bool,
-    pub count: i32,
-    pub width: f32,
-    pub height: f32,
-    pub gable: f32,
-    pub up: f32,
+    pub tag: string
+    pub roof_tag: string
+    pub when: fn(&Crest) -> bool
+    pub count: i32
+    pub width: f32
+    pub height: f32
+    pub gable: f32
+    pub up: f32
 }
 
 impl Detail for Dormer {
@@ -39,7 +39,9 @@ impl Detail for Dormer {
             let built = &mut scene.built
             // The front: up its sides to its eaves and to the top of its gable.
             let mut outline: List<Vec2> = List::with_capacity(5)
-            for p in [vec2(-hw, bottom), vec2(hw, bottom), vec2(hw, eaves), vec2(0.0, ridge), vec2(-hw, eaves)] { outline.push(p) }
+            for p in [vec2(-hw, bottom), vec2(hw, bottom), vec2(hw, eaves), vec2(0.0, ridge), vec2(-hw, eaves)] {
+                outline.push(p)
+            }
             let ordered = positive(&outline)
             let tris = triangles(&ordered)
             let mut corners: List<Vec3> = List::with_capacity(5)
@@ -53,13 +55,41 @@ impl Detail for Dormer {
             // The window, dark, a little out of the front.
             let dark = vec4(0.03, 0.03, 0.035, 1.0)
             let (wx, wy0, wy1) = (hw * 0.45, bottom + .height * 0.2, eaves - .height * 0.1)
-            let (a, b, c, d) = (at(front + 0.01, -wx, wy0), at(front + 0.01, wx, wy0), at(front + 0.01, wx, wy1), at(front + 0.01, -wx, wy1))
-            built.quad_coloured(&.tag, a, b, c, d, picture(a, u3), picture(b, u3), picture(c, u3), picture(d, u3), u3, [dark, dark, dark, dark])
+            let (a, b, c, d) = (
+                at(front + 0.01, -wx, wy0)
+                at(front + 0.01, wx, wy0)
+                at(front + 0.01, wx, wy1)
+                at(front + 0.01, -wx, wy1)
+            )
+            built.quad_coloured(
+                &.tag
+                a
+                b
+                c
+                d
+                picture(a, u3)
+                picture(b, u3)
+                picture(c, u3)
+                picture(d, u3)
+                u3
+                [dark, dark, dark, dark]
+            )
             // The cheeks: from the front at its foot and its eaves back to where its eaves meet the roof.
             for x in [-hw, hw] {
                 let facing = side3 * if x < 0.0 { -1.0 } else { 1.0 }
                 let (p, q, r) = (at(front, x, bottom), at(front, x, eaves), at(back_eaves, x, eaves))
-                built.quad(&.tag, p, q, r, r, picture(p, facing), picture(q, facing), picture(r, facing), picture(r, facing), facing)
+                built.quad(
+                    &.tag
+                    p
+                    q
+                    r
+                    r
+                    picture(p, facing)
+                    picture(q, facing)
+                    picture(r, facing)
+                    picture(r, facing)
+                    facing
+                )
             }
             // Its roof: a slope each side from a little past its eaves up to its ridge, back to where they meet the roof.
             let over = 0.12
@@ -68,7 +98,18 @@ impl Detail for Dormer {
                 let facing = side3 * (sign * .gable) + upward * (hw + over)
                 let (p, q) = (at(front + over, x, eaves - over * .gable / hw), at(front + over, 0.0, ridge))
                 let (r, s) = (at(back_ridge, 0.0, ridge), at(back_eaves, x, eaves - over * .gable / hw))
-                built.quad(&.roof_tag, p, q, r, s, vec2(0.0, 0.0), vec2(hw + over, 0.0), vec2(hw + over, front - back_ridge), vec2(0.0, front - back_eaves), facing)
+                built.quad(
+                    &.roof_tag
+                    p
+                    q
+                    r
+                    s
+                    vec2(0.0, 0.0)
+                    vec2(hw + over, 0.0)
+                    vec2(hw + over, front - back_ridge)
+                    vec2(0.0, front - back_eaves)
+                    facing
+                )
             }
         }
     }

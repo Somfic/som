@@ -16,4 +16,3 @@ use rndr::realtime::surfaces
 use rndr::realtime::indirect
 use rndr::realtime::direct
 use rndr::realtime::composite
-

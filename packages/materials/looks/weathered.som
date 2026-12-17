@@ -17,4 +17,9 @@ pub fn laid_weathered<T: patterns::Pattern, W: Weather>(p: gbuffer::Passed, d: &
 
 /// How far a place is from the edges of its face, by what the corners of a structure's faces told of them (`more`, `gbuffer::Passed::context_more`, as `structure::Built::quad_edged`
 /// tells them): from the start and the end of its side where the outline turns sharply there, above its bottom and below its top, `structure::FAR` where there is no edge.
-pub fn edges(more: Vec4) -> patterns::Edges = patterns::Edges { start: more.x, end: more.y, bottom: more.z, top: more.w };
+pub fn edges(more: Vec4) -> patterns::Edges = patterns::Edges {
+    start: more.x
+    end: more.y
+    bottom: more.z
+    top: more.w
+}

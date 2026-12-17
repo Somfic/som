@@ -13,18 +13,39 @@ pub struct Tuple3<N0, N1, N2, A, B, C> { pub 0: A, pub 1: B, pub 2: C }
 pub struct Tuple4<N0, N1, N2, N3, A, B, C, D> { pub 0: A, pub 1: B, pub 2: C, pub 3: D }
 @Copy @Eq @Hash
 pub struct Tuple5<N0, N1, N2, N3, N4, A, B, C, D, E> {
-    pub 0: A, pub 1: B, pub 2: C, pub 3: D, pub 4: E
+    pub 0: A
+    pub 1: B
+    pub 2: C
+    pub 3: D
+    pub 4: E
 }
 @Copy @Eq @Hash
 pub struct Tuple6<N0, N1, N2, N3, N4, N5, A, B, C, D, E, F> {
-    pub 0: A, pub 1: B, pub 2: C, pub 3: D, pub 4: E, pub 5: F
+    pub 0: A
+    pub 1: B
+    pub 2: C
+    pub 3: D
+    pub 4: E
+    pub 5: F
 }
 @Copy @Eq @Hash
 pub struct Tuple7<N0, N1, N2, N3, N4, N5, N6, A, B, C, D, E, F, G> {
-    pub 0: A, pub 1: B, pub 2: C, pub 3: D, pub 4: E, pub 5: F, pub 6: G
+    pub 0: A
+    pub 1: B
+    pub 2: C
+    pub 3: D
+    pub 4: E
+    pub 5: F
+    pub 6: G
 }
 @Copy @Eq @Hash
 pub struct Tuple8<N0, N1, N2, N3, N4, N5, N6, N7, A, B, C, D, E, F, G, H> {
-    pub 0: A, pub 1: B, pub 2: C, pub 3: D, pub 4: E, pub 5: F, pub 6: G, pub 7: H
+    pub 0: A
+    pub 1: B
+    pub 2: C
+    pub 3: D
+    pub 4: E
+    pub 5: F
+    pub 6: G
+    pub 7: H
 }
-

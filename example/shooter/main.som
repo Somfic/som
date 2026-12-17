@@ -19,60 +19,304 @@ use wgpu
 
 /// The level, a row of cells at a time: 0 is floor, anything else a wall of that kind.
 fn level() -> gpu::Grid {
-    gpu::Grid::of(SIZE, SIZE, &[
-        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
-        1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 1,
-        1, 0, 1, 1, 1, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 1,
-        1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 1,
-        1, 0, 1, 0, 2, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 1,
-        1, 0, 0, 0, 2, 0, 0, 0, 0, 0, 3, 3, 0, 0, 0, 1,
-        1, 0, 0, 0, 2, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 1,
-        1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1,
-        1, 0, 0, 0, 0, 0, 0, 2, 2, 0, 0, 0, 0, 0, 0, 1,
-        1, 0, 0, 3, 3, 0, 0, 0, 0, 0, 0, 2, 2, 0, 0, 1,
-        1, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 1,
-        1, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 1,
-        1, 0, 2, 2, 0, 0, 0, 1, 1, 0, 0, 0, 0, 3, 3, 1,
-        1, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 1,
-        1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1,
-        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
-    ])
+    gpu::Grid::of(
+        SIZE
+        SIZE
+        &[
+            1
+            1
+            1
+            1
+            1
+            1
+            1
+            1
+            1
+            1
+            1
+            1
+            1
+            1
+            1
+            1
+            1
+            0
+            0
+            0
+            0
+            0
+            0
+            0
+            2
+            0
+            0
+            0
+            0
+            0
+            0
+            1
+            1
+            0
+            1
+            1
+            1
+            0
+            0
+            0
+            2
+            0
+            0
+            0
+            3
+            0
+            0
+            1
+            1
+            0
+            1
+            0
+            0
+            0
+            0
+            0
+            0
+            0
+            0
+            0
+            3
+            0
+            0
+            1
+            1
+            0
+            1
+            0
+            2
+            2
+            2
+            0
+            0
+            0
+            0
+            0
+            0
+            0
+            0
+            1
+            1
+            0
+            0
+            0
+            2
+            0
+            0
+            0
+            0
+            0
+            3
+            3
+            0
+            0
+            0
+            1
+            1
+            0
+            0
+            0
+            2
+            0
+            0
+            0
+            0
+            0
+            3
+            0
+            0
+            0
+            0
+            1
+            1
+            1
+            1
+            0
+            0
+            0
+            0
+            0
+            0
+            0
+            0
+            0
+            0
+            1
+            1
+            1
+            1
+            0
+            0
+            0
+            0
+            0
+            0
+            2
+            2
+            0
+            0
+            0
+            0
+            0
+            0
+            1
+            1
+            0
+            0
+            3
+            3
+            0
+            0
+            0
+            0
+            0
+            0
+            2
+            2
+            0
+            0
+            1
+            1
+            0
+            0
+            3
+            0
+            0
+            0
+            0
+            0
+            0
+            0
+            0
+            2
+            0
+            0
+            1
+            1
+            0
+            0
+            0
+            0
+            0
+            0
+            1
+            1
+            0
+            0
+            0
+            0
+            0
+            0
+            1
+            1
+            0
+            2
+            2
+            0
+            0
+            0
+            1
+            1
+            0
+            0
+            0
+            0
+            3
+            3
+            1
+            1
+            0
+            2
+            0
+            0
+            0
+            0
+            0
+            0
+            0
+            0
+            0
+            0
+            0
+            3
+            1
+            1
+            0
+            0
+            0
+            0
+            0
+            0
+            0
+            0
+            0
+            0
+            0
+            0
+            0
+            0
+            1
+            1
+            1
+            1
+            1
+            1
+            1
+            1
+            1
+            1
+            1
+            1
+            1
+            1
+            1
+            1
+            1
+        ]
+    )
 }
 
 struct Enemy {
-    pos: Vec2,
-    health: i32,
+    pos: Vec2
+    health: i32
     /// From 1 just after it's shot, down to 0.
-    pain: f32,
+    pain: f32
     /// 0 while alive, rising to 1 as it dies.
-    dying: f32,
+    dying: f32
     /// Until it can bite again.
-    cooldown: f32,
+    cooldown: f32
 }
 
 impl Copy for Enemy {}
 
 struct Game {
-    level: gpu::Grid,
-    camera: Camera,
-    enemies: [Enemy; MONSTERS],
-    health: i32,
-    hurt: f32,
-    flash: f32,
-    reload: f32,
-    time: f32,
+    level: gpu::Grid
+    camera: Camera
+    enemies: [Enemy; MONSTERS]
+    health: i32
+    hurt: f32
+    flash: f32
+    reload: f32
+    time: f32
 }
 
 fn new_game(level: gpu::Grid) -> Game {
     let mut g = Game {
         level,
-        camera: Camera { pos: vec2(1.5, 1.5), dir: vec2(1.0, 0.0), plane: vec2(0.0, 0.89) },
-        enemies: [Enemy { pos: vec2(0.0, 0.0), health: 3, pain: 0.0, dying: 0.0, cooldown: 0.0 }; MONSTERS],
-        health: 100,
-        hurt: 0.0,
-        flash: 0.0,
-        reload: 0.0,
-        time: 0.0,
+        camera: Camera { pos: vec2(1.5, 1.5), dir: vec2(1.0, 0.0), plane: vec2(0.0, 0.89) }
+        enemies: [Enemy { pos: vec2(0.0, 0.0), health: 3, pain: 0.0, dying: 0.0, cooldown: 0.0 }; MONSTERS]
+        health: 100
+        hurt: 0.0
+        flash: 0.0
+        reload: 0.0
+        time: 0.0
     }
     restart(&mut g)
     g
@@ -81,8 +325,14 @@ fn new_game(level: gpu::Grid) -> Game {
 /// Everything back as it was at the start, in the same level.
 fn restart(g: &mut Game) {
     let spots = [
-        vec2(6.5, 2.5), vec2(13.5, 1.5), vec2(10.5, 4.5), vec2(5.5, 9.5),
-        vec2(13.5, 9.5), vec2(3.5, 13.5), vec2(9.5, 13.5), vec2(13.5, 14.5),
+        vec2(6.5, 2.5)
+        vec2(13.5, 1.5)
+        vec2(10.5, 4.5)
+        vec2(5.5, 9.5)
+        vec2(13.5, 9.5)
+        vec2(3.5, 13.5)
+        vec2(9.5, 13.5)
+        vec2(13.5, 14.5)
     ]
     for i in 0..MONSTERS {
         g.enemies[i] = Enemy { pos: spots[i], health: 3, pain: 0.0, dying: 0.0, cooldown: 0.0 }
@@ -105,8 +355,10 @@ fn solid(g: &Game, x: f32, y: f32) -> bool {
 
 /// Whether something at `at`, `RADIUS` across, would be inside a wall.
 fn blocked(g: &Game, at: Vec2) -> bool {
-    solid(g, at.x - RADIUS, at.y - RADIUS) || solid(g, at.x + RADIUS, at.y - RADIUS)
-        || solid(g, at.x - RADIUS, at.y + RADIUS) || solid(g, at.x + RADIUS, at.y + RADIUS)
+    solid(g, at.x - RADIUS, at.y - RADIUS)
+        || solid(g, at.x + RADIUS, at.y - RADIUS)
+        || solid(g, at.x - RADIUS, at.y + RADIUS)
+        || solid(g, at.x + RADIUS, at.y + RADIUS)
 }
 
 /// `from` moved by `by`, sliding along walls rather than stopping at them.
@@ -223,14 +475,7 @@ fn scene(g: &Game) -> Scene {
         let e = g.enemies[i]
         monsters[i] = Monster { at: e.pos, pain: e.pain, dying: e.dying }
     }
-    Scene {
-        camera: g.camera,
-        map: g.level.texture,
-        monsters,
-        time: g.time,
-        hurt: g.hurt,
-        flash: g.flash,
-    }
+    Scene { camera: g.camera, map: g.level.texture, monsters, time: g.time, hurt: g.hurt, flash: g.flash }
 }
 
 /// The gun and what's written over the halls.

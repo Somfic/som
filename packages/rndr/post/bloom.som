@@ -21,19 +21,25 @@ impl Copy for BloomBlur {}
 @Copy @Eq
 pub struct Bloom {
     /// How much of the glow is added: 0 for none (and the pass doesn't run), about 0.1 to 0.3 for a haze round the bright, 1 for as much as there is.
-    pub intensity: f32,
+    pub intensity: f32
     /// How bright light has to be, as it is shown (1 is as bright as a screen goes), to glow, and how soft the start of it is (the range below the threshold in which it glows a little).
-    pub threshold: f32,
-    pub knee: f32,
+    pub threshold: f32
+    pub knee: f32
     /// How far the glow reaches: the share of each blurrier picture that is added to the one above, 0 for a tight glow to near 1 for one that spreads across the picture.
-    pub scatter: f32,
+    pub scatter: f32
     /// How the glow is blurred.
-    pub blur: BloomBlur,
+    pub blur: BloomBlur
 }
 
 impl Bloom {
     /// No bloom, with the dual Kawase blur for when there is.
-    pub fn default() -> Bloom = Bloom { intensity: 0.0, threshold: 1.0, knee: 0.5, scatter: 0.65, blur: BloomBlur::DualKawase };
+    pub fn default() -> Bloom = Bloom {
+        intensity: 0.0
+        threshold: 1.0
+        knee: 0.5
+        scatter: 0.65
+        blur: BloomBlur::DualKawase
+    }
 }
 
 /// How many pictures there are in the chain, each half the size of the one before.
@@ -43,7 +49,7 @@ impl Bloom {
 mod @const MOST_GLOW: f32 = 32.0
 
 /// How bright a colour is: its brightest colour, which is what makes light too bright for a screen.
-fn peak(c: Vec3) -> f32 = c.x.max(c.y.max(c.z));
+fn peak(c: Vec3) -> f32 = c.x.max(c.y.max(c.z))
 
 /// What of `colour`, light as it is shown, is bright enough to glow: all of it above `threshold`, and below it a share that goes from nothing to all over `knee` (a soft start, not an edge at the threshold).
 pub fn bright_part(colour: Vec3, threshold: f32, knee: f32) -> Vec3 {
@@ -66,7 +72,7 @@ pub fn chain_weight(scatter: f32) -> f32 {
 }
 
 /// The light at `x`, `y` in pixels of `image` (a whole number and a half is the middle of a pixel) between the four pixels round it.
-fn sampled(image: &gpu::Image<Vec4>, x: f32, y: f32) -> Vec4 = smooth_at(image, x, y);
+fn sampled(image: &gpu::Image<Vec4>, x: f32, y: f32) -> Vec4 = smooth_at(image, x, y)
 
 /// What of the light at a place of the picture the chain starts from is bright enough to glow, if `first` (which the chain's first picture is made of), in the picture's own light: made what the exposure shows, kept, and given back.
 mod fn kept_of(tap: Vec4, first: bool, by: f32, threshold: f32, knee: f32) -> Vec3 {
@@ -81,7 +87,14 @@ mod fn kept_of(tap: Vec4, first: bool, by: f32, threshold: f32, knee: f32) -> Ve
 }
 
 /// The pixel `p` of a picture half the size of `source` by the dual Kawase blur: the middle of the 2 by 2 of it that it covers, four times, and the four corners of that, half a pixel out (each linearly filtered, so each is four places of `source`), over 8.
-fn kawase_down_at(source: &gpu::Image<Vec4>, p: Vec2i, first: bool, exposure: &gpu::Buffer<f32>, threshold: f32, knee: f32) -> Vec4 {
+fn kawase_down_at(
+    source: &gpu::Image<Vec4>
+    p: Vec2i
+    first: bool
+    exposure: &gpu::Buffer<f32>
+    threshold: f32
+    knee: f32
+) -> Vec4 {
     let by = exposure.clamped(0).max(0.00001)
     let x = 2.0 * p.x as f32 + 1.0
     let y = 2.0 * p.y as f32 + 1.0
@@ -96,16 +109,29 @@ fn kawase_down_at(source: &gpu::Image<Vec4>, p: Vec2i, first: bool, exposure: &g
 }
 
 /// The pixel `p` of a picture half the size of `source` by 13 places of it round the 2 by 2 it covers, the middle ones weighted most (Jimenez's, for a blur that doesn't flicker as it moves): what the Gaussian blur's chain is made by.
-fn box_down_at(source: &gpu::Image<Vec4>, p: Vec2i, first: bool, exposure: &gpu::Buffer<f32>, threshold: f32, knee: f32) -> Vec4 {
+fn box_down_at(
+    source: &gpu::Image<Vec4>
+    p: Vec2i
+    first: bool
+    exposure: &gpu::Buffer<f32>
+    threshold: f32
+    knee: f32
+) -> Vec4 {
     let by = exposure.clamped(0).max(0.00001)
     let x = 2.0 * p.x as f32 + 1.0
     let y = 2.0 * p.y as f32 + 1.0
     let mut total = vec3(0.0, 0.0, 0.0)
     for k in 0..13 {
         // The place in the 4 by 4 round the middle, in pixels of `source`, and its weight.
-        let dx = if k == 0 || k == 3 || k == 6 { -2.0 } else if k == 2 || k == 5 || k == 8 { 2.0 } else if k == 9 || k == 11 { -1.0 } else if k == 10 || k == 12 { 1.0 } else { 0.0 }
-        let dy = if k == 0 || k == 1 || k == 2 { -2.0 } else if k == 6 || k == 7 || k == 8 { 2.0 } else if k == 9 || k == 10 { -1.0 } else if k == 11 || k == 12 { 1.0 } else { 0.0 }
-        let weight = if k >= 9 { 0.125 } else if k == 4 { 0.125 } else if k == 0 || k == 2 || k == 6 || k == 8 { 0.03125 } else { 0.0625 }
+        let dx = if k == 0 || k == 3 || k == 6 { -2.0 } else if k == 2 || k == 5 || k == 8 {
+            2.0
+        } else if k == 9 || k == 11 { -1.0 } else if k == 10 || k == 12 { 1.0 } else { 0.0 }
+        let dy = if k == 0 || k == 1 || k == 2 { -2.0 } else if k == 6 || k == 7 || k == 8 {
+            2.0
+        } else if k == 9 || k == 10 { -1.0 } else if k == 11 || k == 12 { 1.0 } else { 0.0 }
+        let weight = if k >= 9 { 0.125 } else if k == 4 { 0.125 } else if k == 0 || k == 2 || k == 6 || k == 8 {
+            0.03125
+        } else { 0.0625 }
         total = total + kept_of(sampled(source, x + dx, y + dy), first, by, threshold, knee) * weight
     }
     vec4(total.x, total.y, total.z, 1.0)
@@ -118,8 +144,12 @@ fn kawase_up_at(coarse: &gpu::Image<Vec4>, fine: &gpu::Image<Vec4>, p: Vec2i, sc
     let mut spread = vec4(0.0, 0.0, 0.0, 0.0)
     for k in 0..8 {
         // The first four are the places straight out, the others the corners.
-        let dx = if k == 0 { -1.0 } else if k == 1 { 1.0 } else if k == 4 || k == 6 { -0.5 } else if k == 5 || k == 7 { 0.5 } else { 0.0 }
-        let dy = if k == 2 { -1.0 } else if k == 3 { 1.0 } else if k == 4 || k == 5 { -0.5 } else if k == 6 || k == 7 { 0.5 } else { 0.0 }
+        let dx = if k == 0 { -1.0 } else if k == 1 { 1.0 } else if k == 4 || k == 6 { -0.5 } else if k == 5 || k == 7 {
+            0.5
+        } else { 0.0 }
+        let dy = if k == 2 { -1.0 } else if k == 3 { 1.0 } else if k == 4 || k == 5 { -0.5 } else if k == 6 || k == 7 {
+            0.5
+        } else { 0.0 }
         let weight = if k < 4 { 1.0 } else { 2.0 }
         spread = spread + sampled(coarse, x + dx, y + dy) * weight
     }
@@ -167,17 +197,17 @@ fn glowed_at(picture: &gpu::Image<Vec4>, glow: &gpu::Image<Vec4>, p: Vec2i, inte
 
 /// Adds the glow of what is bright to the picture of light.
 pub struct BloomPass {
-    down: List<gpu::Image<Vec4>>,
-    up: List<gpu::Image<Vec4>>,
+    down: List<gpu::Image<Vec4>>
+    up: List<gpu::Image<Vec4>>
     /// What the Gaussian blur of each picture of the chain goes through between its two passes: only the size of the chain's pictures, and only made when that blur is picked.
-    across: List<gpu::Image<Vec4>>,
-    down_kernels: List<wgpu::Kernel<Vec4>>,
-    up_kernels: List<wgpu::Kernel<Vec4>>,
-    across_kernels: List<wgpu::Kernel<Vec4>>,
-    down_again_kernels: List<wgpu::Kernel<Vec4>>,
-    compose: wgpu::Kernel<Vec4>,
-    back: wgpu::Kernel<Vec4>,
-    glowed: gpu::Image<Vec4>,
+    across: List<gpu::Image<Vec4>>
+    down_kernels: List<wgpu::Kernel<Vec4>>
+    up_kernels: List<wgpu::Kernel<Vec4>>
+    across_kernels: List<wgpu::Kernel<Vec4>>
+    down_again_kernels: List<wgpu::Kernel<Vec4>>
+    compose: wgpu::Kernel<Vec4>
+    back: wgpu::Kernel<Vec4>
+    glowed: gpu::Image<Vec4>
 }
 
 impl BloomPass {
@@ -198,7 +228,18 @@ impl BloomPass {
             across_kernels.push(wgpu::Kernel::empty())
             down_again_kernels.push(wgpu::Kernel::empty())
         }
-        BloomPass { down, up, across, down_kernels, up_kernels, across_kernels, down_again_kernels, compose: wgpu::Kernel::empty(), back: wgpu::Kernel::empty(), glowed: gpu.image(1, 1) }
+        BloomPass {
+            down,
+            up
+            across
+            down_kernels
+            up_kernels
+            across_kernels
+            down_again_kernels
+            compose: wgpu::Kernel::empty()
+            back: wgpu::Kernel::empty()
+            glowed: gpu.image(1, 1)
+        }
     }
 }
 
@@ -237,7 +278,9 @@ impl<F: Target> pipeline::Pass<F> for BloomPass {
             {
                 let kernel = self.down_kernels.get_mut(i) else continue
                 let target = self.down.get_mut(i) else continue
-                kernel.fill(gpu, target, (p) => if gaussian { box_down_at(&source, p, first, &exposure, threshold, knee) } else { kawase_down_at(&source, p, first, &exposure, threshold, knee) })
+                kernel.fill(gpu, target, (p) => if gaussian {
+                    box_down_at(&source, p, first, &exposure, threshold, knee)
+                } else { kawase_down_at(&source, p, first, &exposure, threshold, knee) })
             }
             if gaussian {
                 let level = handle_of(self.down.get(i) else continue)
@@ -255,11 +298,15 @@ impl<F: Target> pipeline::Pass<F> for BloomPass {
         // Up the chain: each made of its own and `scatter` of the one under it, which is the last one's own.
         for k in 0..LEVELS - 1 {
             let i = LEVELS - 2 - k
-            let coarse = if i == LEVELS - 2 { handle_of(self.down.get(LEVELS - 1) else continue) } else { handle_of(self.up.get(i + 1) else continue) }
+            let coarse = if i == LEVELS - 2 { handle_of(self.down.get(LEVELS - 1) else continue) } else {
+                handle_of(self.up.get(i + 1) else continue)
+            }
             let fine = handle_of(self.down.get(i) else continue)
             let kernel = self.up_kernels.get_mut(i) else continue
             let target = self.up.get_mut(i) else continue
-            kernel.fill(gpu, target, (p) => if gaussian { tent_up_at(&coarse, &fine, p, scatter) } else { kawase_up_at(&coarse, &fine, p, scatter) })
+            kernel.fill(gpu, target, (p) => if gaussian { tent_up_at(&coarse, &fine, p, scatter) } else {
+                kawase_up_at(&coarse, &fine, p, scatter)
+            })
         }
         let glow = handle_of(self.up.get(0) else return)
         let intensity = settings.intensity / chain_weight(scatter)

@@ -10,9 +10,9 @@
 /// (`Dress`: frames, stones, merlons, weathering, cracks).
 @Eq @Copy
 pub enum Phase {
-    Claim,
-    Cut,
-    Dress,
+    Claim
+    Cut
+    Dress
 }
 
 pub trait Detail {
@@ -29,61 +29,61 @@ pub trait Detail {
 /// `jitter` metres along and up, each row by up to `drift` along (together, as a course is), and a place is left out with the chance `skip` (from 0 to 1). Always the same ones.
 @Copy
 pub struct Pattern {
-    pub spacing: f32,
-    pub margin: f32,
-    pub first: f32,
-    pub step: f32 = 1.0,
-    pub rows: i32 = 1,
-    pub stagger: bool = false,
-    pub jitter: f32 = 0.0,
-    pub drift: f32 = 0.0,
-    pub skip: f32 = 0.0,
+    pub spacing: f32
+    pub margin: f32
+    pub first: f32
+    pub step: f32 = 1.0
+    pub rows: i32 = 1
+    pub stagger: bool = false
+    pub jitter: f32 = 0.0
+    pub drift: f32 = 0.0
+    pub skip: f32 = 0.0
 }
 
 /// A place a detail might go, which its predicate (`when`) says yes or no to: where on which face it is, what is in front of it and behind it.
 pub struct Spot {
     /// The face's tag, and which structure of the scene and which side of its outline it is on.
-    pub tag: string,
-    pub structure: usize,
-    pub side: usize,
+    pub tag: string
+    pub structure: usize
+    pub side: usize
     /// The place in the face, and which way the face looks (out of the stone).
-    pub at: Vec3,
-    pub normal: Vec3,
-    pub height: f32,
+    pub at: Vec3
+    pub normal: Vec3
+    pub height: f32
     /// Whether the face looks out of the structure, away from the middle of its outline (a wall's outside, a parapet's outer face), and not into it.
-    pub outer: bool,
+    pub outer: bool
     /// How high the face goes, over the ground: where its top is.
-    pub top: f32,
+    pub top: f32
     /// How far along its side, from the side's start, it is (`along` is how far along the run).
-    pub s: f32,
+    pub s: f32
     /// Which row (from 0, the lowest) and which column (from 0, the first along the face) of the pattern it is.
-    pub row: i32,
-    pub column: i32,
+    pub row: i32
+    pub column: i32
     /// How long the run the face is of is (a face that is one side is a run of its own, `RUN_TURN`), how far along it the place is, and how far it is from the nearer end of it.
-    pub length: f32,
-    pub along: f32,
-    pub edge: f32,
+    pub length: f32
+    pub along: f32
+    pub edge: f32
     /// Whether nothing of the scene is solid a little way out of the face in front of it, and (for a hole through) behind it, a little way past the face on the other side, from the bottom of the hole to its top.
-    pub free_ahead: bool,
-    pub free_behind: bool,
+    pub free_ahead: bool
+    pub free_behind: bool
     /// Whether no hole already cut in this face (by a detail before this one) is near it: a hole's width and a little more.
-    pub clear: bool,
+    pub clear: bool
     /// How far through the stone the face is to air again (a very great distance if it is not).
-    pub behind: f32,
+    pub behind: f32
     /// Whether the place in front of it is outside every structure's outline (`Scene::enclosed`): the face looks out of the whole of what is built, not into a courtyard or at another ward.
-    pub exposed: bool,
+    pub exposed: bool
     /// How far it is on the ground from the middle of the nearest way through (`Scene::to_gap`): a gate's.
-    pub to_gap: f32,
+    pub to_gap: f32
     /// How damaged the place is (`Scene::damage`): 0 as it was built, up to 1 ruined.
-    pub damage: f32,
+    pub damage: f32
 }
 
 /// How far in front of a face, and past the far side of a hole through it, a place must be free of the scene's solids to be.
-mod @const CLEAR: f32 = 0.4;
+mod @const CLEAR: f32 = 0.4
 /// How far each way along a face from a place the free places are looked at, over a hole's width.
-@const BROAD: f32 = 0.7;
+@const BROAD: f32 = 0.7
 /// How near another hole a place is not clear of it.
-@const NEAR: f32 = 0.4;
+@const NEAR: f32 = 0.4
 
 /// The place `s` along the side of `face` from its start, `y` up, as a `Spot` (it is the `row`th row and the `column`th column of a pattern), with what is round it known: `half` is
 /// how much of the face it takes up, and `reach` how far past the far side of a hole through it needs to be free (0 for one that doesn't go through).
@@ -94,15 +94,43 @@ pub fn spot_at(scene: &Scene, face: &Facet, half: Vec2, reach: f32, s: f32, y: f
         let line = face.line_at(s + across)
         if scene.occupied(line + face.out * CLEAR, y) { ahead = false }
         // Behind a hole through, across its height: its far mouth is as high as it is.
-        for up in [-half.y, 0.0, half.y] { if reach > 0.0 && scene.occupied(line - face.out * reach, y + up) { behind = false } }
+        for up in [-half.y, 0.0, half.y] {
+            if reach > 0.0 && scene.occupied(line - face.out * reach, y + up) { behind = false }
+        }
     }
     let mut clear = true
     for c in &scene.cuts {
-        if c.structure == face.structure && c.side == face.side && (c.x - face.x).abs() < 0.001 && (c.s - s).abs() < half.x + c.half.x + NEAR && (c.y - y).abs() < half.y + c.half.y + NEAR { clear = false }
+        if c.structure == face.structure
+            && c.side == face.side
+            && (c.x - face.x).abs() < 0.001
+            && (c.s - s).abs() < half.x + c.half.x + NEAR
+            && (c.y - y).abs() < half.y + c.half.y + NEAR { clear = false }
     }
     let line = face.line_at(s)
     let along = face.before + (s - face.from)
-    Spot { tag: Share::share(&face.tag), structure: face.structure, side: face.side, at: face.at(s, y, face.x), normal: lift(face.out, 0.0), height: y, outer: face.sign > 0.0, top: face.y1, row, column, length: face.total, along, s, edge: along.min(face.total - along), free_ahead: ahead, free_behind: behind, clear, behind: face.behind, exposed: !scene.enclosed(line + face.out * CLEAR), to_gap: scene.to_gap(line), damage: (scene.damage)(face.at(s, y, face.x)) }
+    Spot {
+        tag: Share::share(&face.tag)
+        structure: face.structure
+        side: face.side
+        at: face.at(s, y, face.x)
+        normal: lift(face.out, 0.0)
+        height: y
+        outer: face.sign > 0.0
+        top: face.y1
+        row
+        column
+        length: face.total
+        along
+        s
+        edge: along.min(face.total - along)
+        free_ahead: ahead
+        free_behind: behind
+        clear
+        behind: face.behind
+        exposed: !scene.enclosed(line + face.out * CLEAR)
+        to_gap: scene.to_gap(line)
+        damage: (scene.damage)(face.at(s, y, face.x))
+    }
 }
 
 /// The places `pattern` gives on `face` for a hole of `half` size, each with what is round it known: `reach` past the far side of a hole through (0 for one that doesn't). They are laid along
@@ -128,11 +156,19 @@ pub fn spots(scene: &Scene, face: &Facet, pattern: &Pattern, half: Vec2, reach: 
         for column in 0..count {
             let each = vec3(place.x, place.y, column as f32 + 0.5)
             if seeded(each, Salt::PatternSkip, scene.built.seed) < pattern.skip { continue }
-            let r = (from + (column as f32 + if staggered { 1.0 } else { 0.5 }) * cell + drift + (seeded(each, Salt::PatternAlong, scene.built.seed) - 0.5) * 2.0 * pattern.jitter).clamp(from, to)
+            let r = (
+                from
+                    + (column as f32 + if staggered { 1.0 } else { 0.5 }) * cell
+                    + drift
+                    + (seeded(each, Salt::PatternAlong, scene.built.seed) - 0.5) * 2.0 * pattern.jitter
+            ).clamp(from, to)
             let local = r - face.before
             if local < 0.0 || local >= face.length { continue }
             let s = face.from + local.clamp(room, face.length - room)
-            let y = (row_y + (seeded(each, Salt::PatternUp, scene.built.seed) - 0.5) * 2.0 * pattern.jitter).clamp(face.y0 + half.y, face.y1 - half.y)
+            let y = (row_y + (seeded(each, Salt::PatternUp, scene.built.seed) - 0.5) * 2.0 * pattern.jitter).clamp(
+                face.y0 + half.y
+                face.y1 - half.y
+            )
             out.push(spot_at(scene, face, half, reach, s, y, row, column))
         }
     }

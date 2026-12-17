@@ -5,11 +5,11 @@
 
 /// The geometry a scene is drawn from, as an entity has it: a loaded model and what it is made of.
 pub struct Level {
-    pub model: scene::Model,
+    pub model: scene::Model
 }
 
 impl ecs::Inspect for Level {
-    fn icon() -> string = string::from("box");
+    fn icon() -> string = string::from("box")
 
     fn inspect(&mut self, v: &mut any ecs::Visitor) {
         let look = ecs::Look::plain()
@@ -22,18 +22,18 @@ impl ecs::Inspect for Level {
 /// A figure that moves by its joints: a skinned `Character` and the clip it plays. Where it stands is the entity's `Transform`, which the
 /// program puts into `character.place` before the figure is shown.
 pub struct Actor {
-    pub character: scene::Character,
+    pub character: scene::Character
     /// Whether something posed the character this frame (a ragdoll, an interaction), so the loop doesn't move it by its own clip: set by what poses it, and clear again once the frame is drawn.
-    pub driven: bool,
+    pub driven: bool
 }
 
 impl Actor {
     /// A figure that plays its own clip.
-    pub fn of(character: scene::Character) -> Actor = Actor { character, driven: false };
+    pub fn of(character: scene::Character) -> Actor = Actor { character, driven: false }
 }
 
 impl ecs::Inspect for Actor {
-    fn icon() -> string = string::from("user");
+    fn icon() -> string = string::from("user")
 
     fn inspect(&mut self, v: &mut any ecs::Visitor) {
         let plain = ecs::Look::plain()
@@ -41,14 +41,32 @@ impl ecs::Inspect for Actor {
         v.label("triangles", "{self.character.triangles}", &plain)
         let mut clip = self.character.clip as i32
         let last = (self.character.clips.len as i32 - 1).max(0)
-        let which = ecs::Look::of(ecs::Min::of(0.0), ecs::Max::of(last as f32), none, none, none, none, ecs::Tooltip::of("which of the file's animations plays"), none)
+        let which = ecs::Look::of(
+            ecs::Min::of(0.0)
+            ecs::Max::of(last as f32)
+            none
+            none
+            none
+            none
+            ecs::Tooltip::of("which of the file's animations plays")
+            none
+        )
         v.int("clip", &mut clip, &which)
         self.character.clip = clip.clamp(0, last) as usize
         let seconds = ecs::Look::of(ecs::Min::of(0.0), none, none, none, none, ecs::Suffix::of("s"), none, none)
         v.float("time", &mut self.character.time, &seconds)
         v.boolean("looped", &mut self.character.looped, &plain)
         // Each of its meshes, drawn or not: a figure with its coat off, whose ragdoll the level fits to what is left (`Simulation::show_parts`).
-        let part = ecs::Look::of(none, none, none, none, none, none, ecs::Tooltip::of("drawn, and part of the shape its ragdoll is fitted to"), none).named(none, ecs::Group::of("Parts"))
+        let part = ecs::Look::of(
+            none
+            none
+            none
+            none
+            none
+            none
+            ecs::Tooltip::of("drawn, and part of the shape its ragdoll is fitted to")
+            none
+        ).named(none, ecs::Group::of("Parts"))
         for i in 0..self.character.parts {
             let name = self.character.names.get(i) else break
             let mut shown = self.character.shows(i)
@@ -60,17 +78,44 @@ impl ecs::Inspect for Actor {
 
 /// The camera a program flies, as an entity has it: where it is, how far it sees, and how fast it flies.
 pub struct Eye {
-    pub fly: Fly,
+    pub fly: Fly
 }
 
 impl ecs::Inspect for Eye {
-    fn icon() -> string = string::from("camera");
+    fn icon() -> string = string::from("camera")
 
     fn inspect(&mut self, v: &mut any ecs::Visitor) {
         let plain = ecs::Look::plain()
-        let near = ecs::Look::of(ecs::Min::of(0.001), none, none, none, none, ecs::Suffix::of("m"), ecs::Tooltip::of("the nearest it draws"), none).named(none, ecs::Group::of("Lens"))
-        let far = ecs::Look::of(ecs::Min::of(1.0), none, none, none, none, ecs::Suffix::of("m"), ecs::Tooltip::of("the farthest it draws"), none).named(none, ecs::Group::of("Lens"))
-        let speed = ecs::Look::of(ecs::Min::of(0.0), none, none, none, none, ecs::Suffix::of("m/s"), ecs::Tooltip::of("how fast it flies"), none).named(none, ecs::Group::of("Flight"))
+        let near = ecs::Look::of(
+            ecs::Min::of(0.001)
+            none
+            none
+            none
+            none
+            ecs::Suffix::of("m")
+            ecs::Tooltip::of("the nearest it draws")
+            none
+        ).named(none, ecs::Group::of("Lens"))
+        let far = ecs::Look::of(
+            ecs::Min::of(1.0)
+            none
+            none
+            none
+            none
+            ecs::Suffix::of("m")
+            ecs::Tooltip::of("the farthest it draws")
+            none
+        ).named(none, ecs::Group::of("Lens"))
+        let speed = ecs::Look::of(
+            ecs::Min::of(0.0)
+            none
+            none
+            none
+            none
+            ecs::Suffix::of("m/s")
+            ecs::Tooltip::of("how fast it flies")
+            none
+        ).named(none, ecs::Group::of("Flight"))
         v.vec3("position", &mut self.fly.camera.eye, &plain)
         v.float("near", &mut self.fly.camera.near, &near)
         v.float("far", &mut self.fly.camera.far, &far)
@@ -81,13 +126,49 @@ impl ecs::Inspect for Eye {
 
 /// The air: the hour of the day, the haze, the light shafts and the clouds. A change is picked up by the program's next `update`.
 impl ecs::Inspect for Atmosphere {
-    fn icon() -> string = string::from("sun");
+    fn icon() -> string = string::from("sun")
 
     fn inspect(&mut self, v: &mut any ecs::Visitor) {
-        let hour = ecs::Look::of(none, none, ecs::Range::of(0..24), none, none, ecs::Suffix::of("h"), ecs::Tooltip::of("the sun's place in the sky, for an atmosphere"), none).named(none, ecs::Group::of("Sun"))
-        let haze = ecs::Look::of(ecs::Min::of(0.0), none, none, none, ecs::Step::of(0.01), none, ecs::Tooltip::of("how much light the air takes from one end of the scene to the other"), none).named(none, ecs::Group::of("Air"))
-        let shafts = ecs::Look::of(ecs::Min::of(0.0), none, none, none, ecs::Step::of(0.1), none, ecs::Tooltip::of("how much more than it is the light in the air is"), none).named(none, ecs::Group::of("Air"))
-        let breakup = ecs::Look::of(none, none, none, ecs::Slider::of(0.0, 1.0), ecs::Step::of(0.01), none, ecs::Tooltip::of("how much the air is broken up into clouds"), none).named(none, ecs::Group::of("Air"))
+        let hour = ecs::Look::of(
+            none
+            none
+            ecs::Range::of(0..24)
+            none
+            none
+            ecs::Suffix::of("h")
+            ecs::Tooltip::of("the sun's place in the sky, for an atmosphere")
+            none
+        ).named(none, ecs::Group::of("Sun"))
+        let haze = ecs::Look::of(
+            ecs::Min::of(0.0)
+            none
+            none
+            none
+            ecs::Step::of(0.01)
+            none
+            ecs::Tooltip::of("how much light the air takes from one end of the scene to the other")
+            none
+        ).named(none, ecs::Group::of("Air"))
+        let shafts = ecs::Look::of(
+            ecs::Min::of(0.0)
+            none
+            none
+            none
+            ecs::Step::of(0.1)
+            none
+            ecs::Tooltip::of("how much more than it is the light in the air is")
+            none
+        ).named(none, ecs::Group::of("Air"))
+        let breakup = ecs::Look::of(
+            none
+            none
+            none
+            ecs::Slider::of(0.0, 1.0)
+            ecs::Step::of(0.01)
+            none
+            ecs::Tooltip::of("how much the air is broken up into clouds")
+            none
+        ).named(none, ecs::Group::of("Air"))
         // Which sky: a list of the two, by their numbers.
         let sky = ecs::Look::plain().named(none, ecs::Group::of("Sun"))
         let mut skies: List<string> = List::empty()

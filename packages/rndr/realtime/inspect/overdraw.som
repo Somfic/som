@@ -13,7 +13,7 @@ fn counted(p: gbuffer::Passed, draw: &gbuffer::Draw) -> Vec4 {
 
 /// Each pixel of every triangle over it, counted once, masked or not.
 @fragment
-fn layered(p: gbuffer::Passed, draw: &gbuffer::Draw) -> Vec4 = vec4(1.0, 0.0, 0.0, 0.0);
+fn layered(p: gbuffer::Passed, draw: &gbuffer::Draw) -> Vec4 = vec4(1.0, 0.0, 0.0, 0.0)
 
 /// Draws the model again, as the G-buffer does, adding 1 to a pixel for each fragment drawn there, into
 /// `frame.inspect.overdraw`. For `SHOW_OVERDRAW`, with the depth test in the order the meshes are drawn: the fragments
@@ -21,8 +21,8 @@ fn layered(p: gbuffer::Passed, draw: &gbuffer::Draw) -> Vec4 = vec4(1.0, 0.0, 0.
 /// triangle over the pixel, which is as many as could be shaded, and what drawing nearest first or a depth
 /// prepass would bring down to 1. The glass, drawn after, isn't counted.
 pub struct Overdraw {
-    tested: wgpu::Material<scene::Corner, gbuffer::Draw>,
-    every: wgpu::Material<scene::Corner, gbuffer::Draw>,
+    tested: wgpu::Material<scene::Corner, gbuffer::Draw>
+    every: wgpu::Material<scene::Corner, gbuffer::Draw>
 }
 
 impl Overdraw {
@@ -38,7 +38,8 @@ impl Overdraw {
 
 impl pipeline::Pass<realtime::Frame> for Overdraw {
     fn name(&self) -> string = string::from("overdraw")
-    fn runs(&self, frame: &realtime::Frame) -> bool = frame.view == realtime::SHOW_OVERDRAW || frame.view == realtime::SHOW_LAYERS
+    fn runs(&self, frame: &realtime::Frame) -> bool = frame.view == realtime::SHOW_OVERDRAW
+        || frame.view == realtime::SHOW_LAYERS
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {
         // As big as the G-buffer, which `Prepare` sized.
         let (width, height) = (frame.gbuffer.surfaces.width as i32, frame.gbuffer.surfaces.height as i32)
@@ -46,7 +47,12 @@ impl pipeline::Pass<realtime::Frame> for Overdraw {
             frame.inspect.overdraw = gpu.target(width, height, 1, true)
         }
         let model = frame.model.at(0)
-        let seen = gbuffer::View { camera: frame.camera, aspect: width as f32 / height as f32, jitter: surfaces::jitter_in_clip(frame.gbuffer.jitter, width as f32, height as f32), kinds: 0.0 }
+        let seen = gbuffer::View {
+            camera: frame.camera
+            aspect: width as f32 / height as f32
+            jitter: surfaces::jitter_in_clip(frame.gbuffer.jitter, width as f32, height as f32)
+            kinds: 0.0
+        }
         let material = if frame.view == realtime::SHOW_OVERDRAW { &mut self.tested } else { &mut self.every }
         for i in 0..model.meshes.len {
             let mesh = model.meshes.get(i) else continue
@@ -62,7 +68,15 @@ impl pipeline::Pass<realtime::Frame> for Overdraw {
 /// orange (4), red (6) and white (10 and over).
 pub fn heat(count: f32) -> Vec4 {
     if count < 0.5 { return vec4(0.0, 0.0, 0.0, 1.0) }
-    let stops: [Vec3; 7] = [vec3(0.05, 0.1, 0.45), vec3(0.1, 0.75, 0.2), vec3(0.95, 0.9, 0.1), vec3(1.0, 0.55, 0.05), vec3(1.0, 0.3, 0.05), vec3(0.85, 0.05, 0.05), vec3(1.0, 1.0, 1.0)]
+    let stops: [Vec3; 7] = [
+        vec3(0.05, 0.1, 0.45)
+        vec3(0.1, 0.75, 0.2)
+        vec3(0.95, 0.9, 0.1)
+        vec3(1.0, 0.55, 0.05)
+        vec3(1.0, 0.3, 0.05)
+        vec3(0.85, 0.05, 0.05)
+        vec3(1.0, 1.0, 1.0)
+    ]
     let at: [f32; 7] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 10.0]
     let mut colour = stops[6]
     for i in 0..6 {

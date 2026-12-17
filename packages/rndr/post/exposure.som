@@ -33,11 +33,11 @@ use wgpu
 pub struct Exposure {
     /// What was measured last: item 0 the sum of the samples' brightness in steps, item 1 how
     /// many samples.
-    sums: gpu::Atomic<u32>,
+    sums: gpu::Atomic<u32>
     /// The exposure, one item: 1 to begin with. A shader that captures `&exposure.value` passes
     /// it to `finish`: it can't read one through a reference to the `Exposure` itself, or a
     /// buffer a call gave.
-    pub value: gpu::Buffer<f32>,
+    pub value: gpu::Buffer<f32>
 }
 
 impl Exposure {
@@ -50,7 +50,7 @@ impl Exposure {
 
     /// What the light is multiplied by. In a kernel or a shader that owns the `Exposure`: it's
     /// read from where it's kept, on the GPU.
-    pub fn get(&self) -> f32 = .value.clamped(0);
+    pub fn get(&self) -> f32 = .value.clamped(0)
 
     /// Measures `picture` and moves the exposure towards what lights it right, as far as
     /// `seconds` since the last time takes it. A few samples of it are looked at, not all, and
@@ -75,8 +75,8 @@ impl Exposure {
                 steps += ((stops - LOWEST).clamp(0.0, 30.0) * STEPS) as u32
             }
             if 1 < sums.len {
-                sums.add(0, steps);
-                sums.add(1, columns as u32);
+                sums.add(0, steps)
+                sums.add(1, columns as u32)
             }
         })
         // The one item, moved towards the exposure that makes the average pixel `KEY`: the

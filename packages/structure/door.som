@@ -4,15 +4,15 @@
 /// through, of planks about `plank` wide, each a block of its own worn by `wear` (the chips along the grain of wood: `Wear::wood()`), the tag `tag`; and across each leaf `straps` bands of
 /// iron of the tag `iron_tag`, cut square. `open` is how far they are swung on their hinges into the way, from 0 shut to 1 a quarter turn, back against the sides of it.
 pub struct Door {
-    pub tag: string,
-    pub iron_tag: string,
-    pub when: fn(&Gap) -> bool,
-    pub inset: f32,
-    pub thickness: f32,
-    pub plank: f32,
-    pub open: f32,
-    pub straps: i32,
-    pub wear: Wear,
+    pub tag: string
+    pub iron_tag: string
+    pub when: fn(&Gap) -> bool
+    pub inset: f32
+    pub thickness: f32
+    pub plank: f32
+    pub open: f32
+    pub straps: i32
+    pub wear: Wear
 }
 
 impl Detail for Door {
@@ -42,7 +42,15 @@ impl Detail for Door {
                 let x = side * (half - (start + width * 0.5))
                 let top = gap.top_at(x) - 0.05
                 let origin = hinge + leaf * start - facing * (.thickness * 0.5)
-                built.rough_block(&.tag, lift(origin, floor), leaf3, facing3, vec3(width - 0.008, top - floor, .thickness), .wear, kept)
+                built.rough_block(
+                    &.tag
+                    lift(origin, floor)
+                    leaf3
+                    facing3
+                    vec3(width - 0.008, top - floor, .thickness)
+                    .wear
+                    kept
+                )
             }
             // The straps, a few heights up the straight of the leaf, the width of it.
             for k in 0..(.straps) {

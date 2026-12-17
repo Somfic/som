@@ -11,15 +11,15 @@ use wgpu
 
 /// A corner of the quad every check draws.
 struct Corner {
-    pub position: Vec2,
+    pub position: Vec2
 }
 
 fn quad(gpu: &mut wgpu::Gpu, half: f32) -> wgpu::Mesh<Corner> {
     let corners = [
-        Corner { position: vec2(-half, -half) },
-        Corner { position: vec2(half, -half) },
-        Corner { position: vec2(half, half) },
-        Corner { position: vec2(-half, half) },
+        Corner { position: vec2(-half, -half) }
+        Corner { position: vec2(half, -half) }
+        Corner { position: vec2(half, half) }
+        Corner { position: vec2(-half, half) }
     ]
     gpu.mesh(&corners, &[0, 1, 2, 0, 2, 3])
 }
@@ -33,11 +33,11 @@ fn report(name: string, ok: bool) -> bool {
 // --- Instancing: one mesh, drawn once for each of the places in a buffer.
 
 struct Spots {
-    pub offsets: gpu::Buffer<Vec2>,
+    pub offsets: gpu::Buffer<Vec2>
 }
 
 struct Which {
-    pub number: u32,
+    pub number: u32
 }
 
 impl Copy for Which {}
@@ -75,7 +75,7 @@ fn check_instancing(gpu: &mut wgpu::Gpu) -> bool {
 
 /// How far from the light the slab is: a vertex's depth, 0 near and 1 far.
 struct Level {
-    pub z: f32,
+    pub z: f32
 }
 
 @vertex
@@ -86,10 +86,10 @@ fn at_depth(c: Corner, level: &Level) -> gpu::Vertex<f32> {
 /// A slab across the whole height and from `left` to `right` across.
 fn slab(gpu: &mut wgpu::Gpu, left: f32, right: f32) -> wgpu::Mesh<Corner> {
     let corners = [
-        Corner { position: vec2(left, -1.0) },
-        Corner { position: vec2(right, -1.0) },
-        Corner { position: vec2(right, 1.0) },
-        Corner { position: vec2(left, 1.0) },
+        Corner { position: vec2(left, -1.0) }
+        Corner { position: vec2(right, -1.0) }
+        Corner { position: vec2(right, 1.0) }
+        Corner { position: vec2(left, 1.0) }
     ]
     gpu.mesh(&corners, &[0, 1, 2, 0, 2, 3])
 }
@@ -137,7 +137,7 @@ fn check_depth_maps(gpu: &mut wgpu::Gpu) -> bool {
 
 /// A colour to paint a whole picture, whichever it's drawn to.
 struct Paint {
-    pub colour: Vec4,
+    pub colour: Vec4
 }
 
 @vertex
@@ -146,7 +146,12 @@ fn everywhere(c: Corner, paint: &Paint) -> gpu::Vertex<f32> {
 }
 
 @fragment
-fn paint_it(n: f32, paint: &Paint) -> Color<Translucent> = rgba(paint.colour.x, paint.colour.y, paint.colour.z, paint.colour.w)
+fn paint_it(n: f32, paint: &Paint) -> Color<Translucent> = rgba(
+    paint.colour.x
+    paint.colour.y
+    paint.colour.z
+    paint.colour.w
+)
 
 /// Whether `got` is the colour `want`, to a hundredth.
 fn near(got: Vec4, want: Vec4) -> bool = (got - want).length < 0.02
@@ -165,7 +170,9 @@ fn check_texture_arrays(gpu: &mut wgpu::Gpu) -> bool {
     let mut seen: gpu::Image<Vec4> = gpu.image(WIDTH, HEIGHT)
     gpu.fill(&mut seen, (p) => {
         let layer = p.x / 20
-        if p.y < HEIGHT as i32 / 2 { filled.sample(vec2(0.5, 0.5), layer) as Vec4 } else { lit.sample(vec2(0.5, 0.5), layer) as Vec4 }
+        if p.y < HEIGHT as i32 / 2 { filled.sample(vec2(0.5, 0.5), layer) as Vec4 } else {
+            lit.sample(vec2(0.5, 0.5), layer) as Vec4
+        }
     })
     let mut back: [Vec4; WIDTH * HEIGHT] = mem::zeroed()
     gpu.read(&seen, &mut back)
@@ -177,8 +184,15 @@ fn check_texture_arrays(gpu: &mut wgpu::Gpu) -> bool {
     // Light of 3 is kept, as a byte couldn't: the second layer, and the first, nothing drawn.
     let light = back[bottom + 30]
     let empty = back[bottom + 10]
-    println("  layers: {first.x} {first.y}, {second.x}, {third.y}; light {light.x} {light.y} {light.z}; empty {empty.x}")
-    near(first, vec4(1.0, 0.0, 0.0, 1.0)) && near(second, vec4(0.0, 0.0, 0.0, 0.0)) && near(third, vec4(0.0, 1.0, 0.0, 1.0)) && light.x > 2.9 && light.x < 3.1 && near(empty, vec4(0.0, 0.0, 0.0, 0.0))
+    println(
+        "  layers: {first.x} {first.y}, {second.x}, {third.y}; light {light.x} {light.y} {light.z}; empty {empty.x}"
+    )
+    near(first, vec4(1.0, 0.0, 0.0, 1.0))
+        && near(second, vec4(0.0, 0.0, 0.0, 0.0))
+        && near(third, vec4(0.0, 1.0, 0.0, 1.0))
+        && light.x > 2.9
+        && light.x < 3.1
+        && near(empty, vec4(0.0, 0.0, 0.0, 0.0))
 }
 
 /// Six sides drawn each its own colour, and looked at along each way; and a second level of one side
@@ -188,8 +202,12 @@ fn check_cubes(gpu: &mut wgpu::Gpu) -> bool {
     let everything = quad(gpu, 1.0)
     let mut material = wgpu::Material::new(everywhere, paint_it)
     let colours = [
-        vec4(1.0, 0.0, 0.0, 1.0), vec4(0.0, 1.0, 0.0, 1.0), vec4(0.0, 0.0, 1.0, 1.0),
-        vec4(1.0, 1.0, 0.0, 1.0), vec4(0.0, 1.0, 1.0, 1.0), vec4(1.0, 0.0, 1.0, 1.0),
+        vec4(1.0, 0.0, 0.0, 1.0)
+        vec4(0.0, 1.0, 0.0, 1.0)
+        vec4(0.0, 0.0, 1.0, 1.0)
+        vec4(1.0, 1.0, 0.0, 1.0)
+        vec4(0.0, 1.0, 1.0, 1.0)
+        vec4(1.0, 0.0, 1.0, 1.0)
     ]
     for face in 0..6 {
         material.draw_to_face(gpu, &cube, face as i32, 0, &everything, Paint { colour: colours[face] })
@@ -199,7 +217,11 @@ fn check_cubes(gpu: &mut wgpu::Gpu) -> bool {
     let mut seen: gpu::Image<Vec4> = gpu.image(6, 2)
     gpu.fill(&mut seen, (p) => {
         let way = p.x
-        let dir = if way == 0 { vec3(1.0, 0.1, 0.1) } else if way == 1 { vec3(-1.0, 0.1, 0.1) } else if way == 2 { vec3(0.1, 1.0, 0.1) } else if way == 3 { vec3(0.1, -1.0, 0.1) } else if way == 4 { vec3(0.1, 0.1, 1.0) } else { vec3(0.1, 0.1, -1.0) }
+        let dir = if way == 0 { vec3(1.0, 0.1, 0.1) } else if way == 1 { vec3(-1.0, 0.1, 0.1) } else if way == 2 {
+            vec3(0.1, 1.0, 0.1)
+        } else if way == 3 { vec3(0.1, -1.0, 0.1) } else if way == 4 { vec3(0.1, 0.1, 1.0) } else {
+            vec3(0.1, 0.1, -1.0)
+        }
         // The first row looks at the whole picture, the second at its second level.
         if p.y == 0 { cube.sample(dir) as Vec4 } else { cube.sample_lod(dir, 1.0) as Vec4 }
     })
@@ -221,8 +243,8 @@ fn check_cubes(gpu: &mut wgpu::Gpu) -> bool {
 
 /// A colour and how far from the camera the triangles are drawn.
 struct Painted {
-    pub colour: Vec4,
-    pub depth: f32,
+    pub colour: Vec4
+    pub depth: f32
 }
 
 @vertex
@@ -258,7 +280,11 @@ fn partial(pixels: &[f32; 256]) -> i32 {
 /// first has pixels between, and the targets are drawn to with a depth test, the nearer red hiding
 /// the farther green whichever is drawn first.
 fn check_targets(gpu: &mut wgpu::Gpu) -> bool {
-    let corners = [Corner { position: vec2(-1.0, -1.0) }, Corner { position: vec2(1.0, -1.0) }, Corner { position: vec2(-1.0, 1.0) }]
+    let corners = [
+        Corner { position: vec2(-1.0, -1.0) }
+        Corner { position: vec2(1.0, -1.0) }
+        Corner { position: vec2(-1.0, 1.0) }
+    ]
     let triangle = gpu.mesh(&corners, &[0, 1, 2])
     let mut smooth = gpu.target(16, 16, 4, false)
     let mut jagged = gpu.target(16, 16, 1, false)

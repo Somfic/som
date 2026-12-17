@@ -1,4 +1,1 @@
-Package {
-    name: "chip8"
-    uses: [local("../../packages/sdl"), local("../../packages/wgpu")]
-}
+Package { name: "chip8", uses: [local("../../packages/sdl"), local("../../packages/wgpu")] }

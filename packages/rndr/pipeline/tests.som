@@ -1,11 +1,11 @@
 // `som test packages/rndr` runs these, with the rest of the engine's: what a slot wants and is called, and where a pass is, which need no GPU.
 
 struct Toy {
-    wanted: i32,
+    wanted: i32
 }
 
 struct Technique {
-    which: i32,
+    which: i32
 }
 
 impl Pass<Toy> for Technique {
@@ -51,9 +51,9 @@ fn a_slot_is_called_what_it_is_until_a_technique_has_run() {
     assert(slot.name() == "step", "it is called {slot.name()}")
 }
 
-fn never(frame: &Toy) -> bool = false;
+fn never(frame: &Toy) -> bool = false
 
-fn when_two(frame: &Toy) -> bool = frame.wanted == 2;
+fn when_two(frame: &Toy) -> bool = frame.wanted == 2
 
 @test
 fn a_stage_is_wanted_by_every_frame_unless_it_says_otherwise() {

@@ -24,22 +24,33 @@ use rndr::pipeline
 /// What there is to show of what each pixel sees (`Inspector::show`, `Viewer::map`): its number is its place among them (`MAPS`, `Map::at`) and what a shader is given.
 @Eq @Copy
 pub enum Map {
-    Albedo = 0,
-    Normals = 1,
-    Depth = 2,
-    Parts = 3,
-    Triangles = 4,
-    Roughness = 5,
-    Metallic = 6,
-    Occlusion = 7,
-    Emissive = 8,
-    Motion = 9,
+    Albedo = 0
+    Normals = 1
+    Depth = 2
+    Parts = 3
+    Triangles = 4
+    Roughness = 5
+    Metallic = 6
+    Occlusion = 7
+    Emissive = 8
+    Motion = 9
 }
 
 impl Map {
     /// The map at `at` among them; the albedo past the last.
     pub fn at(at: i32) -> Map {
-        for map in [Map::Albedo, Map::Normals, Map::Depth, Map::Parts, Map::Triangles, Map::Roughness, Map::Metallic, Map::Occlusion, Map::Emissive, Map::Motion] {
+        for map in [
+            Map::Albedo
+            Map::Normals
+            Map::Depth
+            Map::Parts
+            Map::Triangles
+            Map::Roughness
+            Map::Metallic
+            Map::Occlusion
+            Map::Emissive
+            Map::Motion
+        ] {
             if map as i32 == at { return map }
         }
         Map::Albedo
@@ -120,15 +131,20 @@ mod fn shown(camera: gpu::Camera, g: gbuffer::Surface, map: i32) -> Vec4 {
 
 /// What shows a map of a scene: the rasteriser that draws its G-buffer, and the images between.
 pub struct Inspector {
-    rasteriser: gbuffer::Rasteriser,
-    surfaces: gpu::Image<gbuffer::Surface>,
-    picture: gpu::Image<Vec4>,
-    map: wgpu::Kernel<Vec4>,
+    rasteriser: gbuffer::Rasteriser
+    surfaces: gpu::Image<gbuffer::Surface>
+    picture: gpu::Image<Vec4>
+    map: wgpu::Kernel<Vec4>
 }
 
 impl Inspector {
     pub fn new(gpu: &mut wgpu::Gpu) -> Inspector {
-        Inspector { rasteriser: gbuffer::Rasteriser::new(), surfaces: gpu.image(1, 1), picture: gpu.image(1, 1), map: wgpu::Kernel::empty() }
+        Inspector {
+            rasteriser: gbuffer::Rasteriser::new()
+            surfaces: gpu.image(1, 1)
+            picture: gpu.image(1, 1)
+            map: wgpu::Kernel::empty()
+        }
     }
 
     /// What `map` is called, on the screen.
@@ -139,12 +155,38 @@ impl Inspector {
         let raster = gpu.draw_ms(&self.surfaces)
         let pack = gpu.pack_ms(&self.surfaces)
         let map = self.map.time_ms(gpu)
-        rows.push(pipeline::Row { name: string::from("raster"), id: string::from("raster"), place: pipeline::Place { stage: 0, pass: 0 }, ran: true, ms: raster })
-        rows.push(pipeline::Row { name: string::from("pack"), id: string::from("pack"), place: pipeline::Place { stage: 0, pass: 1 }, ran: true, ms: pack })
-        rows.push(pipeline::Row { name: string::from("map"), id: string::from("map"), place: pipeline::Place { stage: 0, pass: 2 }, ran: true, ms: map })
+        rows.push(
+            pipeline::Row {
+                name: string::from("raster")
+                id: string::from("raster")
+                place: pipeline::Place { stage: 0, pass: 0 }
+                ran: true
+                ms: raster
+            }
+        )
+        rows.push(
+            pipeline::Row {
+                name: string::from("pack")
+                id: string::from("pack")
+                place: pipeline::Place { stage: 0, pass: 1 }
+                ran: true
+                ms: pack
+            }
+        )
+        rows.push(
+            pipeline::Row {
+                name: string::from("map")
+                id: string::from("map")
+                place: pipeline::Place { stage: 0, pass: 2 }
+                ran: true
+                ms: map
+            }
+        )
         let ms = raster + pack + map
         let mut stages: List<pipeline::StageRow> = List::empty()
-        stages.push(pipeline::StageRow { name: string::from("G-buffer view"), stage: 0, wanted: true, ran: true, ms, rows })
+        stages.push(
+            pipeline::StageRow { name: string::from("G-buffer view"), stage: 0, wanted: true, ran: true, ms, rows }
+        )
         stages
     }
 

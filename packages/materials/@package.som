@@ -1,8 +1,1 @@
-Package {
-    name: "materials"
-    uses: [
-        local("../image"),
-        local("../rndr"),
-        local("../structure")
-    ]
-}
+Package { name: "materials", uses: [local("../image"), local("../rndr"), local("../structure")] }

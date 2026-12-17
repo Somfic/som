@@ -33,7 +33,9 @@
 pub @const TORCH_KILOS: f32 = 1.0
 
 /// The rotation whose axes are `x`, `y` and `z` (of length 1, square to each other, and right-handed).
-fn turn_of_axes(x: Vec3, y: Vec3, z: Vec3) -> Quat = (mat4(vec4(x.x, x.y, x.z, 0.0), vec4(y.x, y.y, y.z, 0.0), vec4(z.x, z.y, z.z, 0.0), vec4(0.0, 0.0, 0.0, 1.0)) as Quat).normalized;
+fn turn_of_axes(x: Vec3, y: Vec3, z: Vec3) -> Quat = (
+    mat4(vec4(x.x, x.y, x.z, 0.0), vec4(y.x, y.y, y.z, 0.0), vec4(z.x, z.y, z.z, 0.0), vec4(0.0, 0.0, 0.0, 1.0)) as Quat
+).normalized
 
 /// `v` without its part along `along` (of length 1), of length 1: what is left square to it. `fallback` where nothing is.
 fn square_to(v: Vec3, along: Vec3, fallback: Vec3) -> Vec3 {
@@ -51,26 +53,26 @@ fn off_line(p: Vec3, at: Vec3, axis: Vec3) -> f32 {
 /// `x`, up the handle along `y`, which runs from the little finger to the index, and `z` across, the palm on the side `palm` says); and where the hand is held, from the shoulder, in the figure's own directions.
 /// A script before `Physical`.
 pub struct Grip {
-    pub on: bool,
-    shoulder: usize,
-    elbow: usize,
-    hand: usize,
+    pub on: bool
+    shoulder: usize
+    elbow: usize
+    hand: usize
     /// Each finger's joints, from the hand out, the thumb last.
-    fingers: List<List<usize>>,
+    fingers: List<List<usize>>
     /// Where what is held is in the hand's space, and how it is turned: `x` the way the fingers go, `y` up the handle, `z` their cross.
-    pub frame: Transform,
+    pub frame: Transform
     /// Which side of the hand, along the frame's `z`, the palm is: 1 or -1.
-    palm: f32,
+    palm: f32
     /// Which way the model faces as it is loaded, in its own space.
-    front: Vec3,
+    front: Vec3
     /// Which side the hand is: 1 for the left, -1 for the right.
-    side: f32,
+    side: f32
     /// Where the wrist is held from the shoulder, in metres: ahead, up and out to its side.
-    pub reach: Vec3,
+    pub reach: Vec3
     /// How far the handle leans forward from upright, radians.
-    pub lean: f32,
+    pub lean: f32
     /// How thick what is held is: the radius the fingers wrap.
-    pub radius: f32,
+    pub radius: f32
 }
 
 impl Grip {
@@ -89,7 +91,20 @@ impl Grip {
             }
             fingers.push(chain)
         }
-        let mut grip = Grip { on: true, shoulder, elbow, hand, fingers, frame: Transform::identity(), palm: 1.0, front: front.normalized, side: if side == "Left" { 1.0 } else { -1.0 }, reach: vec3(0.3, -0.16, 0.08), lean: 0.25, radius: HANDLE }
+        let mut grip = Grip {
+            on: true
+            shoulder
+            elbow
+            hand
+            fingers
+            frame: Transform::identity()
+            palm: 1.0
+            front: front.normalized
+            side: if side == "Left" { 1.0 } else { -1.0 }
+            reach: vec3(0.3, -0.16, 0.08)
+            lean: 0.25
+            radius: HANDLE
+        }
         grip.find_frame(skeleton)
         grip
     }
@@ -130,8 +145,8 @@ impl Grip {
     }
 
     /// The hand's joint, and whether it is the left.
-    pub fn hand_joint(&self) -> usize = self.hand;
-    pub fn left(&self) -> bool = self.side > 0.0;
+    pub fn hand_joint(&self) -> usize = self.hand
+    pub fn left(&self) -> bool = self.side > 0.0
 
     /// Where what is held is in the model, in `pose`.
     pub fn held(&self, skeleton: &anim::Skeleton, pose: &anim::Pose) -> Transform {
@@ -147,7 +162,16 @@ impl ecs::Inspect for Grip {
     fn inspect(&mut self, v: &mut any ecs::Visitor) {
         let plain = ecs::Look::plain()
         v.boolean("holding", &mut self.on, &plain)
-        let metres = ecs::Look::of(none, none, none, none, ecs::Step::of(0.01), ecs::Suffix::of("m"), ecs::Tooltip::of("where the wrist is from the shoulder: ahead, up, out"), none)
+        let metres = ecs::Look::of(
+            none
+            none
+            none
+            none
+            ecs::Step::of(0.01)
+            ecs::Suffix::of("m")
+            ecs::Tooltip::of("where the wrist is from the shoulder: ahead, up, out")
+            none
+        )
         v.vec3("reach", &mut self.reach, &metres)
         v.float("lean", &mut self.lean, &plain)
     }
@@ -174,7 +198,15 @@ impl Behaviour for Grip {
         let shoulder = (place * *(places.get(self.shoulder) else return)).position
         let wrist = shoulder + forward * self.reach.x + up * self.reach.y + out * self.reach.z
         let pole = shoulder - up * 0.6 + out * 0.5 - forward * 0.2
-        ik::two_bone(skeleton, &mut actor.character.pose, self.shoulder, self.elbow, self.hand, in_model.point(wrist), in_model.point(pole))
+        ik::two_bone(
+            skeleton
+            &mut actor.character.pose
+            self.shoulder
+            self.elbow
+            self.hand
+            in_model.point(wrist)
+            in_model.point(pole)
+        )
         self.turn_hand(skeleton, &mut actor.character.pose, place)
         // The fingers, each joint curled round the handle, the hand out, until the next is against it.
         let held = self.held(skeleton, &actor.character.pose)
@@ -190,7 +222,16 @@ impl Behaviour for Grip {
 
 /// Joint `joint`, the `k`th of `chain`, turned about `axis` (the handle's, through `at`, in the model) the way that brings what it carries nearer the handle, as far as puts it `reach` from the handle's middle or
 /// as near as it gets: the next joint, or for the last, its tip, as far past it as the joint before is behind it.
-fn curl(skeleton: &anim::Skeleton, pose: &mut anim::Pose, chain: &List<usize>, k: usize, joint: usize, at: Vec3, axis: Vec3, reach: f32) {
+fn curl(
+    skeleton: &anim::Skeleton
+    pose: &mut anim::Pose
+    chain: &List<usize>
+    k: usize
+    joint: usize
+    at: Vec3
+    axis: Vec3
+    reach: f32
+) {
     let carried = (p: &anim::Pose) => {
         let places = p.places(skeleton)
         let here = (places.get(joint) else return vec3(0.0, 0.0, 0.0)).position
@@ -233,20 +274,28 @@ fn curl(skeleton: &anim::Skeleton, pose: &mut anim::Pose, chain: &List<usize>, k
 /// The component of a figure that carries a burning torch in the hand its `Grip` holds with: the torch a mesh the hand's bone holds, put on the first frame; its flame a glowing mesh that flickers; and a light where
 /// it burns (`Lamp`). A script after `Physical`, so the light is where the hand is drawn.
 pub struct Torch {
-    pub lit: bool,
+    pub lit: bool
     /// How bright the flame's light is (at a metre), and its colour.
-    pub brightness: f32,
-    pub colour: Vec3,
+    pub brightness: f32
+    pub colour: Vec3
     /// How far its light reaches, metres.
-    pub range: f32,
+    pub range: f32
     /// The flame's mesh among the character's (`Character::wear`), once it is put on.
-    flame: usize?,
-    worn: bool,
-    time: f32,
+    flame: usize?
+    worn: bool
+    time: f32
 }
 
 impl Torch {
-    pub fn new() -> Torch = Torch { lit: true, brightness: 1.6, colour: vec3(1.0, 0.55, 0.2), range: 14.0, flame: none, worn: false, time: 0.0 }
+    pub fn new() -> Torch = Torch {
+        lit: true
+        brightness: 1.6
+        colour: vec3(1.0, 0.55, 0.2)
+        range: 14.0
+        flame: none
+        worn: false
+        time: 0.0
+    }
 }
 
 impl ecs::Inspect for Torch {
@@ -330,7 +379,9 @@ fn torch_normals(points: &List<Vec3>, triangles: &List<u32>) -> List<Vec3> {
 }
 
 /// Smooth noise of time, from -1 to 1: sines of a few unrelated speeds.
-fn flicker(t: f32, seed: f32) -> f32 = ((t * 9.1 + seed).sin() * 0.5 + (t * 15.7 + seed * 2.3).sin() * 0.3 + (t * 23.3 + seed * 4.1).sin() * 0.2);
+fn flicker(t: f32, seed: f32) -> f32 = (
+    (t * 9.1 + seed).sin() * 0.5 + (t * 15.7 + seed * 2.3).sin() * 0.3 + (t * 23.3 + seed * 4.1).sin() * 0.2
+)
 
 /// The flame at time `t`, in the grip's frame: a teardrop over the head, swelling and licking up, each ring swaying.
 fn flame_shape(t: f32) -> (List<Vec3>, List<u32>) {
@@ -341,7 +392,11 @@ fn flame_shape(t: f32) -> (List<Vec3>, List<u32>) {
         let up = (k as f32 + 0.5) / FLAME_RINGS as f32
         // Wide low, to a point: a teardrop.
         let wide = FLAME_WIDE * (up * 3.14159).sin().sqrt() * (1.0 - up * 0.6)
-        let sway = vec3(flicker(t, 3.0 + k as f32 * 0.7) * 0.012 * up, 0.0, flicker(t, 7.0 + k as f32 * 0.9) * 0.012 * up)
+        let sway = vec3(
+            flicker(t, 3.0 + k as f32 * 0.7) * 0.012 * up
+            0.0
+            flicker(t, 7.0 + k as f32 * 0.9) * 0.012 * up
+        )
         let mut r = ring(bottom + up * tall, wide, k as i32, 0.18, t + 0.001)
         for i in 0..r.len {
             let p = r.get_mut(i) else continue
@@ -374,12 +429,19 @@ fn handle_shape() -> (List<Vec3>, List<u32>, List<Vec3>, List<u32>) {
 }
 
 /// `points` and their `normals` in the grip's frame, put in the space of the character's own mesh where `grip` holds them: what `Character::wear` takes, each held by the hand alone.
-fn in_mesh(points: &List<Vec3>, normals: &List<Vec3>, skeleton: &anim::Skeleton, grip: &Grip) -> (List<Vec3>, List<Vec3>, List<[u32; 4]>, List<Vec4>) {
-    let inverse_bind = *(skeleton.inverse_bind.get(grip.hand) else return (List::empty(), List::empty(), List::empty(), List::empty()))
+fn in_mesh(points: &List<Vec3>, normals: &List<Vec3>, skeleton: &anim::Skeleton, grip: &Grip) -> (
+    List<Vec3>
+    List<Vec3>
+    List < [u32; 4] >
+    List<Vec4>
+) {
+    let inverse_bind = *(
+        skeleton.inverse_bind.get(grip.hand) else return (List::empty(), List::empty(), List::empty(), List::empty())
+    )
     let mesh_of_hand = inverse_bind.inverse() else return (List::empty(), List::empty(), List::empty(), List::empty())
     let mut ps: List<Vec3> = List::with_capacity(points.len)
     let mut ns: List<Vec3> = List::with_capacity(points.len)
-    let mut joints: List<[u32; 4]> = List::with_capacity(points.len)
+    let mut joints: List < [u32; 4] > = List::with_capacity(points.len)
     let mut weights: List<Vec4> = List::with_capacity(points.len)
     for i in 0..points.len {
         let p = *(points.get(i) else break)
@@ -401,7 +463,20 @@ impl Behaviour for Torch {
         let mut grip: Grip? = none
         {
             let g = world.get<Grip>(me) else return
-            grip = Grip { on: g.on, shoulder: g.shoulder, elbow: g.elbow, hand: g.hand, fingers: List::empty(), frame: g.frame, palm: g.palm, front: g.front, side: g.side, reach: g.reach, lean: g.lean, radius: g.radius }
+            grip = Grip {
+                on: g.on
+                shoulder: g.shoulder
+                elbow: g.elbow
+                hand: g.hand
+                fingers: List::empty()
+                frame: g.frame
+                palm: g.palm
+                front: g.front
+                side: g.side
+                reach: g.reach
+                lean: g.lean
+                radius: g.radius
+            }
         }
         let held = grip else return
         let mut light: scene::Light? = none
@@ -434,7 +509,12 @@ impl Behaviour for Torch {
             let burning = in_world * Transform::at(vec3(0.0, ABOVE + FLAME_TALL * 0.35, 0.0))
             let strength = self.brightness * (0.85 + 0.15 * flicker(self.time * 1.4, 5.0))
             let sway = vec3(flicker(self.time, 17.0), 0.0, flicker(self.time, 19.0)) * 0.01
-            light = scene::Light::point(burning.position + sway, linear(self.colour.x, self.colour.y, self.colour.z), strength, self.range)
+            light = scene::Light::point(
+                burning.position + sway
+                linear(self.colour.x, self.colour.y, self.colour.z)
+                strength
+                self.range
+            )
         }
         let lit = light else return
         if !world.get<Lamp>(me) { world.add(me, Lamp { light: lit, on: true }) }

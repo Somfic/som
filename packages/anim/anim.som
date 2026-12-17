@@ -23,21 +23,21 @@ use anim::sims4
 /// The joints of a skinned model, parents first: a joint's parent is a lower number, so a pose is turned into places in one pass.
 pub struct Skeleton {
     /// What each joint is called: how a clip, a ragdoll or a game finds one.
-    pub names: List<string>,
+    pub names: List<string>
     /// Each joint's parent, by its place in the lists, or -1 for one that hangs from nothing (the root).
-    pub parents: List<i32>,
+    pub parents: List<i32>
     /// Where each is from its parent when the model is built.
-    pub bind: List<Transform>,
+    pub bind: List<Transform>
     /// What takes a vertex in the model as it is built to the space of the joint that holds it: the inverse of the joint's own place then.
-    pub inverse_bind: List<Mat4>,
+    pub inverse_bind: List<Mat4>
     /// Where the model's space is in the world the file puts it in: the places of whatever the root joints hang from. A palette includes it, so
     /// a vertex moved by it is in the file's world, as the specification has it.
-    pub origin: Transform,
+    pub origin: Transform
 }
 
 impl Skeleton {
     /// How many joints.
-    pub prop count: usize = self.names.len;
+    pub prop count: usize = self.names.len
 
     /// The joint called `name`.
     pub fn index_of(&self, name: &string) -> usize? {
@@ -104,7 +104,7 @@ impl Skeleton {
 
 /// Where each joint of a skeleton is: a `Transform` from its parent's place, in the skeleton's order.
 pub struct Pose {
-    pub locals: List<Transform>,
+    pub locals: List<Transform>
 }
 
 impl Pose {
@@ -146,7 +146,13 @@ impl Pose {
                 locals.push(*a)
                 continue
             }
-            locals.push(Transform { position: a.position.mix(b.position, by), rotation: a.rotation.nlerp(b.rotation, by), scale: a.scale + (b.scale - a.scale) * by })
+            locals.push(
+                Transform {
+                    position: a.position.mix(b.position, by)
+                    rotation: a.rotation.nlerp(b.rotation, by)
+                    scale: a.scale + (b.scale - a.scale) * by
+                }
+            )
         }
         Pose { locals }
     }
@@ -168,12 +174,12 @@ impl Pose {
 /// Poses over time, at a fixed rate: `frames` of `joints` transforms each, one after another, `fps` of them to the second. Drawn at a fixed rate from
 /// whatever a file keys, so finding a pose is one lookup, whatever the file's interpolation was.
 pub struct Clip {
-    pub name: string,
-    pub fps: f32,
-    pub frames: usize,
-    pub joints: usize,
+    pub name: string
+    pub fps: f32
+    pub frames: usize
+    pub joints: usize
     /// The frames' transforms: `frames * joints` of them, frame by frame.
-    pub locals: List<Transform>,
+    pub locals: List<Transform>
 }
 
 impl Clip {
@@ -229,7 +235,9 @@ impl Clip {
                 let now = after.bind.get(j) else { locals.push(*t); continue }
                 let parent = before.parents.get(j) else { locals.push(*t); continue }
                 let mut position = t.position
-                if *parent < 0 && was.position.length > 0.000001 { position = position * (now.position.length / was.position.length) }
+                if *parent < 0 && was.position.length > 0.000001 {
+                    position = position * (now.position.length / was.position.length)
+                }
                 locals.push(Transform { position, rotation: t.rotation, scale: t.scale * now.scale / was.scale })
             }
         }
@@ -237,7 +245,7 @@ impl Clip {
     }
 
     /// How long it is, in seconds: from the first frame to the last.
-    pub prop duration: f32 = if self.fps > 0.0 && self.frames > 1 { (self.frames - 1) as f32 / self.fps } else { 0.0 };
+    pub prop duration: f32 = if self.fps > 0.0 && self.frames > 1 { (self.frames - 1) as f32 / self.fps } else { 0.0 }
 
     /// Writes into `pose` where each joint is `time` seconds in. `looped` carries on from the start after the end, and otherwise the end is where it stays; a time
     /// before the start is the start. Between two frames, a joint's place and size are between theirs and its turn is the short way between.
@@ -267,9 +275,9 @@ impl Clip {
             let b = self.locals.get(second * self.joints + j) else continue
             let slot = pose.locals.get_mut(j) else continue
             *slot = Transform {
-                position: a.position.mix(b.position, by),
-                rotation: a.rotation.nlerp(b.rotation, by),
-                scale: a.scale + (b.scale - a.scale) * by,
+                position: a.position.mix(b.position, by)
+                rotation: a.rotation.nlerp(b.rotation, by)
+                scale: a.scale + (b.scale - a.scale) * by
             }
         }
     }
