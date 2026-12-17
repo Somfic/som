@@ -56,6 +56,8 @@ impl Lowerer<'_> {
 
     /// The struct `any trait_<args>` is.
     pub(super) fn any_struct(&mut self, trait_: DefId, args: Vec<TypeId>) {
+        // What it adds to the program isn't in a body: one that makes it isn't saved.
+        self.uncacheable = true;
         let pointer = self.mir.types.pointer;
         let unit = self.mir.types.unit;
         let number = self.mir.types.intern(Ty::Int(IntTy::U64));
@@ -129,6 +131,7 @@ impl Lowerer<'_> {
     /// For a value of type `ty` made an `any` of type `any_ty`: the functions it holds, after
     /// its value and type. Each takes where the `any` keeps the value, as a `*`.
     fn any_functions(&mut self, ty: TypeId, any_ty: TypeId) -> Vec<Operand> {
+        self.uncacheable = true;
         let (trait_, args) = self.any_of(any_ty).expect("an any");
         let mut functions = vec![self.any_drop(ty)];
         let this: Vec<TypeId> = std::iter::once(ty).chain(args.iter().copied()).collect();
@@ -232,7 +235,7 @@ impl Lowerer<'_> {
     }
 
     /// What an `any`'s drop glue does itself: calls the function it holds for it.
-    pub(super) fn any_glue(&mut self, ty: TypeId) -> FuncId {
+    pub(super) fn create_any_glue(&mut self, ty: TypeId) -> FuncId {
         let unit = self.mir.types.unit;
         let reference = self.mir.types.intern(Ty::Ref {
             mutable: true,
@@ -264,6 +267,7 @@ impl Lowerer<'_> {
     /// The number an `any` holds to say it's a `ty`: `mem::type_id<ty>()`, so an `any`'s can be
     /// compared with one, and is the same while compiling as in the program.
     fn type_number(&mut self, ty: TypeId) -> i128 {
+        self.uncacheable = true;
         self.make_structs_in(ty);
         let n = self.mir.type_id(ty);
         self.mir.any_types.insert(n, ty);

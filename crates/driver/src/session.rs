@@ -23,7 +23,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use crate::{Error, Failed, Options, load, pipeline, stdlib, targets, timings, toolchain};
 
 /// Changed whenever what's written changes in a way the compiler's own stamp wouldn't show.
-const FORMAT: u32 = 3;
+const FORMAT: u32 = 4;
 
 /// The standard library, and packages after it, loaded and checked for a system: a session
 /// of units, for programs checked after them ([`crate::check_on`]) without checking them
@@ -38,6 +38,9 @@ pub struct Session {
     units: Vec<String>,
     /// How many types the standard library has: what every session's types begin with.
     std_types: usize,
+    /// What each library's check lowered, saved with it: what a program reaches of them is taken
+    /// as it is, not lowered again (see `som_lower`'s `cache`). The standard library's isn't.
+    pub(crate) lowered: Vec<Arc<som_lower::Saved>>,
 }
 
 /// What's written of the standard library's [`Session`]: all but what's made again for the
@@ -109,6 +112,7 @@ impl Session {
             typeck,
             toolchain: options.toolchain.clone(),
             units: vec![som_ast::STD_UNIT.to_string()],
+            lowered: Vec::new(),
         })
     }
 
@@ -143,16 +147,22 @@ impl Session {
             return Err(failed(errors));
         }
         // Its own functions' bodies, once, here: not in every program that uses it.
-        let errors = timings::time_in(Some(name), "functions", || {
-            pipeline::check_bodies(&ast, &resolved.names, &mut typed, pointer_bytes)
+        let lowered = timings::time_in(Some(name), "functions", || {
+            pipeline::check_bodies(
+                &ast,
+                &resolved.names,
+                &mut typed,
+                pointer_bytes,
+                &self.lowered,
+            )
         });
-        if !errors.is_empty() {
-            return Err(failed(errors));
-        }
+        let lowered = lowered.map_err(failed)?;
         let mut units = self.units.clone();
         units.push(name.clone());
         let mut typeck = typeck.expect("kept");
         typeck.mark_fits(typed.all_fits());
+        let mut all = self.lowered.clone();
+        all.push(Arc::new(lowered));
         Ok(Session {
             ast,
             resolved,
@@ -160,6 +170,7 @@ impl Session {
             toolchain: toolchain.clone(),
             units,
             std_types: self.std_types,
+            lowered: all,
         })
     }
 
@@ -173,10 +184,13 @@ impl Session {
             resolved: self.resolved.part(unit),
             typeck: self.typeck.part(unit),
         };
+        let empty = som_lower::Saved::default();
+        let lowered = self.lowered.last().map_or(&empty, |l| &**l);
         let (body, table) = sources::writing(|| {
             let mut body = codec.serialize(&self.units)?;
             body.extend(codec.serialize(self.typeck.table())?);
             body.extend(codec.serialize(&part)?);
+            body.extend(codec.serialize(lowered)?);
             Ok::<_, bincode::Error>(body)
         });
         let mut bytes = codec
@@ -217,6 +231,16 @@ impl Session {
             renumbered.ids_of(self.typeck.table_mut().take_in(&types, same));
             let part: Part =
                 renumbering::reading(renumbered, || codec.deserialize_from(&mut rest)).ok()?;
+            // Its types are its own table's, not the session's: only its units are renumbered.
+            let lowered: som_lower::Saved = renumbering::reading(
+                Renumbering {
+                    units,
+                    ..Renumbering::default()
+                },
+                || codec.deserialize_from(&mut rest),
+            )
+            .ok()?;
+            self.lowered.push(Arc::new(lowered));
             self.ast.absorb(part.ast);
             self.resolved.absorb(part.resolved);
             self.typeck.absorb(part.typeck);
@@ -614,6 +638,7 @@ fn read(path: &Path, stamp: &str, options: &Options) -> Option<Session> {
         typeck: saved.typeck,
         toolchain: options.toolchain.clone(),
         units: vec![som_ast::STD_UNIT.to_string()],
+        lowered: Vec::new(),
     })
 }
 

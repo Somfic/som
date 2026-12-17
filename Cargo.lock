@@ -1304,6 +1304,7 @@ dependencies = [
 name = "som_lower"
 version = "0.1.0"
 dependencies = [
+ "serde",
  "som_ast",
  "som_base",
  "som_lang",
@@ -1335,6 +1336,7 @@ dependencies = [
 name = "som_mir"
 version = "0.1.0"
 dependencies = [
+ "serde",
  "som_ast",
  "som_base",
  "som_lang",
