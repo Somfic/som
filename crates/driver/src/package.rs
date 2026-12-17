@@ -77,6 +77,12 @@ pub fn package_file(folder: &Path) -> Option<PathBuf> {
 /// What the `@package.som` at `file` says its package is: worked out while compiling, after
 /// the standard library alone.
 pub fn package(file: &Path, options: &Options) -> Result<Package, Failed> {
+    let text = package_text(file, options)?;
+    Ok(read(&text).unwrap_or_else(|| panic!("`Package::written` wrote what isn't read: {text:?}")))
+}
+
+/// What the `@package.som` at `file` gives as `@package text`: its package, written.
+fn package_text(file: &Path, options: &Options) -> Result<String, Failed> {
     let failed = |errors: Vec<Error>| Failed {
         errors,
         warnings: Vec::new(),
@@ -106,8 +112,7 @@ pub fn package(file: &Path, options: &Options) -> Result<Package, Failed> {
     let span = mir.funcs[func].span.clone();
     let (value, errors) = som_comptime::call(mir, func, &[], som_lang::PACKAGE_FILE, &span);
     match value {
-        Some(som_mir::ConstKind::Str(text)) => Ok(read(&text)
-            .unwrap_or_else(|| panic!("`Package::written` wrote what isn't read: {text:?}"))),
+        Some(som_mir::ConstKind::Str(text)) => Ok(text.to_string()),
         _ => Err(failed(errors.into_iter().map(Error::Comptime).collect())),
     }
 }
@@ -579,6 +584,75 @@ pub(crate) fn name(folder: &Path, options: &Options) -> Option<String> {
         .map(|package| package.name)
 }
 
+/// The package the `@package.som` at `file`, which says `text` now, was worked out to be, as
+/// saved in its folder's `.build`; or worked out now and saved there, for the next process
+/// that asks: working it out is checking it, after the standard library. `None` if it has
+/// errors, for [`package`] to say.
+fn saved_package(file: &Path, text: &str, options: &Options) -> Option<Package> {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    // Unsaved changes are worked out each time.
+    if options.overlay.contains_key(file) {
+        return None;
+    }
+    let target = &options.toolchain.target;
+    let folder = file.parent().unwrap_or(Path::new("."));
+    let saved = crate::toolchain::build_dir(folder, target).join("package.text");
+    let mut h = DefaultHasher::new();
+    (crate::this_build(), env!("CARGO_PKG_VERSION")).hash(&mut h);
+    (text, format!("{target:?}")).hash(&mut h);
+    // What it can say is what the standard library's `Package` has.
+    std_files().hash(&mut h);
+    let stamp = format!("// som package {:016x}", h.finish());
+    if !options.no_cache
+        && let Ok(written) = std::fs::read_to_string(&saved)
+        && let Some((first, rest)) = written.split_once('\n')
+        && first == stamp
+        && let Some(package) = read(rest)
+    {
+        return Some(package);
+    }
+    let written = package_text(file, options).ok()?;
+    let package = read(&written)
+        .unwrap_or_else(|| panic!("`Package::written` wrote what isn't read: {written:?}"));
+    // Not being able to save it only means working it out again next time.
+    let _ = std::fs::create_dir_all(saved.parent().unwrap_or(folder))
+        .and_then(|()| std::fs::write(&saved, format!("{stamp}\n{written}")));
+    Some(package)
+}
+
+/// The standard library's files, by path, size and time, read once: a change to one is
+/// a change to what a package's `@package.som` can say. `None` if there's none.
+fn std_files() -> &'static Option<Vec<(PathBuf, u64, Option<std::time::SystemTime>)>> {
+    static FILES: std::sync::OnceLock<Option<Vec<(PathBuf, u64, Option<std::time::SystemTime>)>>> =
+        std::sync::OnceLock::new();
+    FILES.get_or_init(|| {
+        fn walk(dir: &Path, files: &mut Vec<(PathBuf, u64, Option<std::time::SystemTime>)>) {
+            let Ok(entries) = std::fs::read_dir(dir) else {
+                return;
+            };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    if path
+                        .file_name()
+                        .is_some_and(|n| n != crate::toolchain::BUILD_DIR)
+                    {
+                        walk(&path, files);
+                    }
+                } else if load::is_source(&path)
+                    && let Ok(meta) = entry.metadata()
+                {
+                    files.push((path, meta.len(), meta.modified().ok()));
+                }
+            }
+        }
+        let mut files = Vec::new();
+        walk(crate::stdlib::root()?, &mut files);
+        files.sort();
+        Some(files)
+    })
+}
+
 /// [`package`], worked out once for each file's text and system: the loader asks again for
 /// each library it declares, and loads a program more than once.
 fn cached(file: &Path, options: &Options) -> Result<Package, Vec<Error>> {
@@ -591,7 +665,7 @@ fn cached(file: &Path, options: &Options) -> Result<Package, Vec<Error>> {
         None => std::fs::read_to_string(file).unwrap_or_default(),
     };
     let mut h = DefaultHasher::new();
-    (file, text, format!("{:?}", options.toolchain.target)).hash(&mut h);
+    (file, &text, format!("{:?}", options.toolchain.target)).hash(&mut h);
     let key = h.finish();
     if let Some(package) = CACHE
         .lock()
@@ -600,7 +674,10 @@ fn cached(file: &Path, options: &Options) -> Result<Package, Vec<Error>> {
     {
         return Ok(package);
     }
-    let package = package(file, options).map_err(|failed| failed.errors)?;
+    let package = match saved_package(file, &text, options) {
+        Some(package) => package,
+        None => package(file, options).map_err(|failed| failed.errors)?,
+    };
     if let Ok(mut cache) = CACHE.lock() {
         cache
             .get_or_insert_with(HashMap::new)

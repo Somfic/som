@@ -1320,10 +1320,32 @@ fn build_one(path: &Path, output: Option<&Path>, build: &BuildArgs, target: &Tar
     }
     let output = output.map_or_else(|| default_output(path, target), Path::to_path_buf);
     progress::start(format!("building {}", program_name(&output)), &output);
-    let built = build_extern(path, build, target)
+    let started = std::time::SystemTime::now();
+    let extern_built = build_extern(path, build, target);
+    let key = fresh_key(build, target);
+    let exe = target.executable(&output);
+    // Nothing's changed since it was built: building it again would make the same.
+    if extern_built
+        && let Some(key) = &key
+        && som_driver::fresh::up_to_date(&output, &exe, key)
+    {
+        progress::finish(true);
+        ui::success("built", msg![message::path(exe.display()), " (up to date)"]);
+        return target.os() != toolchain::Os::Web || page(&exe).is_some();
+    }
+    let built = extern_built
         .then(|| compile(path, &build.check, target, &output, false))
         .flatten()
-        .and_then(|checked| build_to(&checked, &output, build));
+        .and_then(|checked| {
+            let exe = build_to(&checked, &output, build)?;
+            // Not if it said anything, which building it again says again.
+            if let Some(key) = &key
+                && !checked.warnings.iter().any(ui::shown)
+            {
+                som_driver::fresh::record(&checked, &output, &exe, key, started);
+            }
+            Some(exe)
+        });
     let took = progress::finish(built.is_some());
     let Some(exe) = built else {
         return false;
@@ -1331,6 +1353,18 @@ fn build_one(path: &Path, output: Option<&Path>, build: &BuildArgs, target: &Tar
     let took = took.map(|took| shown(&took)).unwrap_or_default();
     ui::success("built", msg![message::path(exe.display()), took]);
     target.os() != toolchain::Os::Web || page(&exe).is_some()
+}
+
+/// How a program's built for `target` with `build`, for whether it's up to date
+/// ([`som_driver::fresh`]): `None` if it's to be built again whatever, as with `--no-cache`,
+/// or `--emit`, which writes what only building it again gives.
+fn fresh_key(build: &BuildArgs, target: &Target) -> Option<String> {
+    if build.check.no_cache || !build.check.emit.is_empty() {
+        return None;
+    }
+    let options = options(&build.check, target, false);
+    let hints = if build.check.hints { "hints" } else { "" };
+    Some(som_driver::fresh::key(&options, &[&build.optimization.0.flag(), hints]))
 }
 
 /// What there is to build at `path`: the package it is, or else those in the
