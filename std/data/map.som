@@ -42,7 +42,7 @@ impl<K: Eq + Hash, V> Map<K, V> {
         if held == 0 {
             return none
         }
-        .entries.get((held - 1) as usize)
+        .entries.get((held - 1))
     }
 
     pub fn get_pair_mut(&mut self, key: &K) -> &mut Pair<K, V>? {
@@ -51,7 +51,7 @@ impl<K: Eq + Hash, V> Map<K, V> {
         if held == 0 {
             return none
         }
-        .entries.get_mut((held - 1) as usize)
+        .entries.get_mut((held - 1))
     }
 
     pub fn get(&self, key: &K) -> &V? {
@@ -81,7 +81,7 @@ impl<K: Eq + Hash, V> Map<K, V> {
                 hash_of(&entry.key)
             }
             let slot = .empty_slot(hash)
-            .slots.put_at(slot, (hash & TAG) | (i + 1) as u64)
+            .slots.put_at(slot, hash & TAG | (i + 1))
         }
     }
 
@@ -94,11 +94,11 @@ impl<K: Eq + Hash, V> Map<K, V> {
         let held = *.slots.at(slot) & INDEX
         if held != 0 {
             // Overwrite the existing entry.
-            let entry = .entries.get_mut((held - 1) as usize) else @unreachable
+            let entry = .entries.get_mut((held - 1)) else @unreachable
             entry.value = value
         } else {
             .entries.push(Pair { key, value })
-            .slots.put_at(slot, (hash & TAG) | .entries.len as u64)
+            .slots.put_at(slot, hash & TAG | .entries.len)
         }
     }
 
@@ -121,7 +121,7 @@ impl<K: Eq + Hash, V> Map<K, V> {
                     return slot
                 }
             }
-            slot = (slot + 1) & mask
+            slot = slot + 1 & mask
         }
     }
 
@@ -132,7 +132,7 @@ impl<K: Eq + Hash, V> Map<K, V> {
         let mask = .slots.capacity - 1
         let mut slot = hash as usize & mask
         while *.slots.at(slot) != 0 {
-            slot = (slot + 1) & mask
+            slot = slot + 1 & mask
         }
         slot
     }

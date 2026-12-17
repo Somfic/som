@@ -42,7 +42,7 @@ impl<T> Drop for Rc<T> {
 
         if shared.count <= 0 {
             // last reference got dropped, free
-            let last = self.ptr.take(0)
+            let _last = self.ptr.take(0)
             self.ptr.free()
         }
     }

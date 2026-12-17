@@ -96,22 +96,9 @@ impl Package {
         let mut out = "name {word(&.name)}\nabout {word(&.about)}\nlicense {word(&.license)}\n"
         for i in 0..self.uses.len {
             out += match &self.uses[i] {
-                Dependency::Local { path } => "local {word(path)}\n"
-                Dependency::Git { url, at } => "git {word(url)} {word(at)}\n"
-                Dependency::Extern {
-                    url,
-                    at
-                    name
-                    header
-                    sources
-                    skip
-                    glue
-                    include
-                    headers
-                    defines
-                    flags
-                    patches
-                } => {
+                Local { path } => "local {word(path)}\n"
+                Git { url, at } => "git {word(url)} {word(at)}\n"
+                Extern { url, at, name, header, sources, skip, glue, include, headers, defines, flags, patches } => {
                     let mut c = "extern {word(url)} {word(at)} {word(name)} {word(header)}\n"
                     c += words("sources", sources)
                     c += words("skip", skip)

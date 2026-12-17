@@ -34,7 +34,7 @@ impl<C: usize, R: usize> Matrix<C, R> {
                 return c.components[row]
             }
         }
-        @fail("outside the matrix")
+        @fail "outside the matrix"
     }
 
     /// Its rows as columns: `R` columns of `C`.

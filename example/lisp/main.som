@@ -97,14 +97,14 @@ impl Lisp {
 
     fn kind(&self, x: usize) -> Kind {
         match self.at(x) {
-            Cell::Nil => Kind::Nil
-            Cell::True => Kind::True
-            Cell::Num(_) => Kind::Num
-            Cell::Sym(_) => Kind::Sym
-            Cell::Str(_) => Kind::Str
-            Cell::Cons(_, _) => Kind::Cons
-            Cell::Builtin(_) => Kind::Builtin
-            Cell::Lambda(_, _, _) => Kind::Lambda
+            Nil => Kind::Nil
+            True => Kind::True
+            Num(_) => Kind::Num
+            Sym(_) => Kind::Sym
+            Str(_) => Kind::Str
+            Cons(_, _) => Kind::Cons
+            Builtin(_) => Kind::Builtin
+            Lambda(_, _, _) => Kind::Lambda
         }
     }
 
@@ -113,28 +113,28 @@ impl Lisp {
     fn boolean(&self, b: bool) -> usize = if b { TRUE } else { NIL }
 
     fn car(&self, x: usize) -> usize {
-        match self.at(x) { Cell::Cons(a, _) => a, _ => NIL }
+        match self.at(x) { Cons(a, _) => a, _ => NIL }
     }
 
     fn cdr(&self, x: usize) -> usize {
-        match self.at(x) { Cell::Cons(_, d) => d, _ => NIL }
+        match self.at(x) { Cons(_, d) => d, _ => NIL }
     }
 
     fn number(&self, x: usize) -> i64 {
-        match self.at(x) { Cell::Num(n) => n, _ => 0 }
+        match self.at(x) { Num(n) => n, _ => 0 }
     }
 
     /// A symbol's or string's text.
     fn text(&self, x: usize) -> string {
         match self.at(x) {
-            Cell::Sym(s) => Share::share(s)
-            Cell::Str(s) => Share::share(s)
+            Sym(s) => Share::share(s)
+            Str(s) => Share::share(s)
             _ => ""
         }
     }
 
     fn is_symbol(&self, x: usize, name: string) -> bool {
-        match self.at(x) { Cell::Sym(s) => *s == name, _ => false }
+        match self.at(x) { Sym(s) => *s == name, _ => false }
     }
 
     fn length(&self, list: usize) -> i64 {
@@ -296,8 +296,8 @@ impl Lisp {
         loop {
             if self.failed() { return NIL }
             match self.kind(x) {
-                Kind::Sym => { return self.lookup(env, self.text(x)) }
-                Kind::Cons => {}
+                Sym => { return self.lookup(env, self.text(x)) }
+                Cons => {}
                 _ => { return x }
             }
             let head = self.car(x)
@@ -396,8 +396,8 @@ impl Lisp {
             let values = self.list_of(&values)
 
             match self.at(f) {
-                Cell::Builtin(op) => { return self.builtin(op, values) }
-                Cell::Lambda(params, body, closed) => {
+                Builtin(op) => { return self.builtin(op, values) }
+                Lambda(params, body, closed) => {
                     env = self.bind(params, values, closed)
                     x = self.begin(body, env)
                 }
@@ -480,11 +480,11 @@ impl Lisp {
             let x = self.number(a)
             let y = self.number(b)
             return self.boolean(
-                (name == "=" && x == y)
-                    || (name == "<" && x < y)
-                    || (name == ">" && x > y)
-                    || (name == "<=" && x <= y)
-                    || (name == ">=" && x >= y)
+                name == "=" && x == y
+                    || name == "<" && x < y
+                    || name == ">" && x > y
+                    || name == "<=" && x <= y
+                    || name == ">=" && x >= y
             )
         }
         if name == "cons" { return self.cons(a, b) }
@@ -529,14 +529,14 @@ impl Lisp {
 
     fn show(&self, x: usize) -> string {
         match self.at(x) {
-            Cell::Nil => "()"
-            Cell::True => "#t"
-            Cell::Num(n) => n.to_string()
-            Cell::Sym(s) => Share::share(s)
-            Cell::Str(s) => "\"" + Share::share(s) + "\""
-            Cell::Builtin(op) => "<builtin " + string::from_c(BUILTINS[op % BUILTINS.len]) + ">"
-            Cell::Lambda(_, _, _) => "<lambda>"
-            Cell::Cons(_, _) => {
+            Nil => "()"
+            True => "#t"
+            Num(n) => n.to_string()
+            Sym(s) => Share::share(s)
+            Str(s) => "\"" + Share::share(s) + "\""
+            Builtin(op) => "<builtin " + string::from_c(BUILTINS[op % BUILTINS.len]) + ">"
+            Lambda(_, _, _) => "<lambda>"
+            Cons(_, _) => {
                 let mut shown: string = "("
                 let mut at = x
                 let mut first = true

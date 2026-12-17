@@ -71,7 +71,7 @@ struct Light { position: Vec3, color: Vec3 }
 /// Where `ray` first meets `shape`, past `EPSILON`.
 fn intersect(shape: &Shape, ray: Ray) -> f64? {
     match shape {
-        Shape::Sphere { center, radius, .. } => {
+        Sphere { center, radius, .. } => {
             let oc = ray.origin - center
             let b = oc.dot(ray.dir)
             let c = oc.dot(oc) - radius * radius
@@ -84,7 +84,7 @@ fn intersect(shape: &Shape, ray: Ray) -> f64? {
             if far > EPSILON { return far }
             none
         }
-        Shape::Plane { point, normal, .. } => {
+        Plane { point, normal, .. } => {
             let denom = normal.dot(ray.dir)
             if c::fabs(denom) < EPSILON { return none }
             let t = (point - ray.origin).dot(normal) / denom
@@ -103,18 +103,13 @@ fn hit(scene: &[Shape], ray: Ray) -> Hit? {
                 nearest = t
                 let point = ray.at(t)
                 best = match shape {
-                    Shape::Sphere { center, material, .. } => Hit {
+                    Sphere { center, material, .. } => Hit {
                         t: t
                         point: point
                         normal: (point - center).normalized()
                         material: material
                     }
-                    Shape::Plane { normal, material, .. } => Hit {
-                        t: t
-                        point: point
-                        normal: normal
-                        material: material
-                    }
+                    Plane { normal, material, .. } => Hit { t: t, point: point, normal: normal, material: material }
                 }
             }
         }
@@ -124,7 +119,7 @@ fn hit(scene: &[Shape], ray: Ray) -> Hit? {
 
 fn surface_color(h: &Hit) -> Vec3 {
     if !h.material.checkered { return h.material.color }
-    let cx = (c::floor(h.point.x) as i64) + (c::floor(h.point.z) as i64)
+    let cx = c::floor(h.point.x) as i64 + c::floor(h.point.z) as i64
     if cx % 2 == 0 { h.material.color } else { h.material.color * 0.3 }
 }
 

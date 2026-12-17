@@ -4,7 +4,7 @@ impl Compiler {
     // --- Declarations ---
 
     mod fn program(&mut self) {
-        while self.kind() != Kind::End {
+        while self.kind() != End {
             self.function()
         }
     }
@@ -69,7 +69,7 @@ impl Compiler {
         self.expect("{{")
         self.enter_scope()
         while !self.is("}}") {
-            if self.kind() == Kind::End { compile_error(self.line(), "expected `}}`") }
+            if self.kind() == End { compile_error(self.line(), "expected `}}`") }
             self.statement()
         }
         self.expect("}}")

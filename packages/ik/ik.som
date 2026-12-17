@@ -37,7 +37,7 @@ pub fn turn_between(from: Vec3, to: Vec3) -> Quat {
 fn set_rotation(skeleton: &anim::Skeleton, pose: &mut anim::Pose, places: &List<Transform>, joint: usize, world: Quat) {
     let parent = skeleton.parents.get(joint) else return
     let above = if *parent < 0 { skeleton.origin.rotation } else {
-        let p = places.get(*parent as usize) else return
+        let p = places.get(*parent) else return
         p.rotation
     }
     let local = pose.locals.get_mut(joint) else return
@@ -238,7 +238,7 @@ pub fn move_joint(skeleton: &anim::Skeleton, pose: &mut anim::Pose, joint: usize
     let wanted = here.position + by
     let mut inside = wanted
     if *parent >= 0 {
-        let above = places.get(*parent as usize) else return
+        let above = places.get(*parent) else return
         inside = above.inverse.point(wanted)
     } else {
         // The root is placed in the skeleton's own units, which a file may give in centimetres (a scale in the origin).

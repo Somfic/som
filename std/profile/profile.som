@@ -14,12 +14,12 @@ extern {
 /// `bytes` of `what`, `"buffers"` or `"uniforms"`, copied to the GPU: the profile tells how
 /// much of each a frame.
 pub fn sent(what: cstr, bytes: usize) {
-    som_profile_transfer(what, 0, bytes as u64)
+    som_profile_transfer(what, 0, bytes)
 }
 
 /// `bytes` of `what` copied back from the GPU.
 pub fn read_back(what: cstr, bytes: usize) {
-    som_profile_transfer(what, 1, bytes as u64)
+    som_profile_transfer(what, 1, bytes)
 }
 
 /// A frame shown: the profile tells the GPU's passes per frame, and how long one took.

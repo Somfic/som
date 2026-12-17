@@ -11,9 +11,9 @@ fn quarter() -> f32 = 1.5707964
 /// A hip, a knee 1 m below it, an ankle 1 m below that: a chain along -y, built standing, the hip 2 m up.
 fn leg() -> Skeleton {
     let mut names: List<string> = List::empty()
-    names.push(string::from("hip"))
-    names.push(string::from("knee"))
-    names.push(string::from("ankle"))
+    names.push("hip")
+    names.push("knee")
+    names.push("ankle")
     let mut parents: List<i32> = List::empty()
     parents.push(-1)
     parents.push(0)
@@ -121,7 +121,7 @@ fn walk() -> Clip {
             Transform::new(vec3(0.0, 0.0, 0.0), Quat::from_axis_angle(vec3(0.0, 1.0, 0.0), quarter() * f as f32))
         )
     }
-    Clip { name: string::from("walk"), fps: 2.0, frames: 3, joints: 2, locals }
+    Clip { name: "walk", fps: 2.0, frames: 3, joints: 2, locals }
 }
 
 fn posed(clip: &Clip, time: f32, looped: bool) -> Pose {
@@ -185,7 +185,7 @@ fn the_turn_goes_the_short_way_between_frames() {
     // 10 degrees, then 350: 20 degrees back, not 340 forward.
     locals.push(Transform::new(vec3(0.0, 0.0, 0.0), Quat::from_axis_angle(vec3(0.0, 1.0, 0.0), 0.1745329)))
     locals.push(Transform::new(vec3(0.0, 0.0, 0.0), Quat::from_axis_angle(vec3(0.0, 1.0, 0.0), 6.1086524)))
-    let clip = Clip { name: string::from("flip"), fps: 1.0, frames: 2, joints: 1, locals }
+    let clip = Clip { name: "flip", fps: 1.0, frames: 2, joints: 1, locals }
     let pose = posed(&clip, 0.5, false)
     let a = pose.locals.get(0) else return
     assert(near3(a.rotation.rotate(vec3(0.0, 0.0, 1.0)), vec3(0.0, 0.0, 1.0)), "half way is no turn")
@@ -193,7 +193,7 @@ fn the_turn_goes_the_short_way_between_frames() {
 
 @test
 fn an_empty_clip_leaves_the_pose_be() {
-    let clip = Clip { name: string::from("none"), fps: 30.0, frames: 0, joints: 0, locals: List::empty() }
+    let clip = Clip { name: "none", fps: 30.0, frames: 0, joints: 0, locals: List::empty() }
     let skeleton = leg()
     let mut pose = skeleton.bind_pose()
     clip.sample(1.0, true, &mut pose)
@@ -316,7 +316,7 @@ fn clamping_is_about_the_rest_not_the_identity() {
     assert(back.dot(Quat::identity()).abs() > 0.99999, "the identity is 0.5 from the rest, inside 1")
     // 1.8 past the rest is past the limit, and comes back to it from the rest.
     let far = l.clamped(swung(2.3))
-    let (swing, twist) = l.turn(far)
+    let (swing, _twist) = l.turn(far)
     assert(near(swing, 1.0), "{swing}")
 }
 
@@ -325,7 +325,7 @@ fn toward_neutral_goes_that_share_of_the_way() {
     let mut l = shoulder()
     l.neutral = swung(0.4)
     let halfway = l.toward_neutral(Quat::identity(), 0.5)
-    let (swing, twist) = Limits::free().turn(halfway)
+    let (swing, _twist) = Limits::free().turn(halfway)
     assert(near(swing, 0.2), "{swing}")
     assert(l.toward_neutral(swung(1.0), 1.0).dot(swung(0.4)).abs() > 0.99999, "all the way is the rest")
     assert(l.toward_neutral(swung(1.0), 0.0).dot(swung(1.0)).abs() > 0.99999, "none is where it is")
@@ -342,8 +342,8 @@ fn the_neutral_pose_has_each_joint_at_its_rest_and_its_own_place() {
     }
     let pose = skeleton.neutral_pose(&limits)
     for i in 0..3 {
-        let place = pose.locals.get(i) else @fail("no joint {i}")
-        let b = skeleton.bind.get(i) else @fail("no bind {i}")
+        let place = pose.locals.get(i) else @fail "no joint {i}"
+        let b = skeleton.bind.get(i) else @fail "no bind {i}"
         assert(place.rotation.dot(swung(0.1 * (i + 1) as f32)).abs() > 0.99999, "joint {i} at its rest")
         assert(near3(place.position, b.position), "and where it hangs from its parent")
     }
@@ -353,13 +353,13 @@ fn the_neutral_pose_has_each_joint_at_its_rest_and_its_own_place() {
 fn a_pose_run_through_the_limits_has_none_past_them() {
     let skeleton = leg()
     let mut limits: List<Limits> = List::empty()
-    for i in 0..3 { limits.push(shoulder()) }
+    for _i in 0..3 { limits.push(shoulder()) }
     let mut pose = skeleton.bind_pose()
-    let knee = pose.locals.get_mut(1) else @fail("no knee")
+    let knee = pose.locals.get_mut(1) else @fail "no knee"
     knee.rotation = swung(2.5)
     pose.clamp_to(&limits)
-    let after = pose.locals.get(1) else @fail("no knee")
-    let (swing, twist) = shoulder().turn(after.rotation)
+    let after = pose.locals.get(1) else @fail "no knee"
+    let (swing, _twist) = shoulder().turn(after.rotation)
     assert(near(swing, 1.0), "the knee is at the limit: {swing}")
 }
 
@@ -443,16 +443,16 @@ fn target_skeleton() -> Skeleton {
 
 /// A take of the small body: its left upper arm turned `swing` radians about z (up from the side), and its hips moved by `travel` metres along x over one second.
 fn take_of(swing: f32, travel: f32) -> take::Take {
-    let mut arm = take::Track::new(string::from("b__L_UpperArm__"), 1)
+    let mut arm = take::Track::new("b__L_UpperArm__", 1)
     arm.rotations.push(take::Key { time: 0.0, value: Quat::from_axis_angle(vec3(0.0, 0.0, 1.0), swing) })
     arm.rotations.push(take::Key { time: 1.0, value: Quat::from_axis_angle(vec3(0.0, 0.0, 1.0), swing) })
-    let mut hips = take::Track::new(string::from("b__ROOT_bind__"), 2)
+    let mut hips = take::Track::new("b__ROOT_bind__", 2)
     hips.positions.push(take::Key { time: 0.0, value: vec3(0.0, 1.0, 0.0) })
     hips.positions.push(take::Key { time: 1.0, value: vec3(travel, 1.0, 0.0) })
     let mut tracks: List<take::Track> = List::empty()
     tracks.push(arm)
     tracks.push(hips)
-    take::Take { name: string::from("swing"), actor: string::from("a0"), duration: 1.0, tracks, rest: rig_at_rest() }
+    take::Take { name: "swing", actor: "a0", duration: 1.0, tracks, rest: rig_at_rest() }
 }
 
 /// The clip of `take_of` on the turned body, sampled at `time`, and where each of the body's joints is in the world then.
@@ -463,7 +463,7 @@ fn played_take(motion: &take::Take, time: f32) -> List<Transform> {
     let skeleton = target_skeleton()
     let rest = rig_at_rest()
     let map = JointMap::humanoid(&rest, &skeleton)
-    let clip = Clip::from_take(motion, &skeleton, &map) else e => @fail("{e}")
+    let clip = Clip::from_take(motion, &skeleton, &map) else e => @fail "{e}"
     let mut pose = skeleton.bind_pose()
     clip.sample(time, false, &mut pose)
     pose.places(&skeleton)
@@ -476,10 +476,10 @@ fn joints_are_matched_by_the_part_of_the_body_they_are() {
     let map = JointMap::humanoid(&rest, &skeleton)
     // All eight: the hips, both thighs, the foot, the head, the arm, the elbow (the forearm) and the corner of the mouth.
     assert(map.parts.len == 9, "{map.parts.len}")
-    let from_rig = map.find(&"hips", true) else @fail("no hips in the rig")
-    let from_skeleton = map.find(&"hips", false) else @fail("no hips in the skeleton")
+    let from_rig = map.find(&"hips", true) else @fail "no hips in the rig"
+    let from_skeleton = map.find(&"hips", false) else @fail "no hips in the skeleton"
     assert(from_rig == 0 && from_skeleton == 0, "{from_rig} {from_skeleton}")
-    let arm = map.find(&"arm.l", false) else @fail("no arm")
+    let arm = map.find(&"arm.l", false) else @fail "no arm"
     assert(arm == 5, "{arm}")
 }
 
@@ -504,13 +504,13 @@ fn an_arm_swung_up_swings_up_in_the_bodys_own_frame() {
     let rest = played(0.0, 0.0, 0.0)
     let shoulder = rest.get(5) else return
     let elbow = rest.get(6) else return
-    let along = (elbow.position - shoulder.position)
+    let along = elbow.position - shoulder.position
     assert(near3(along, vec3(0.0, 0.0, -0.6)), "{along.x} {along.y} {along.z}")
     // Swung a quarter about the take's z, which lifts what was along x to along y, it is straight up from the shoulder, as long.
     let up = played(1.5707964, 0.0, 0.5)
     let shoulder = up.get(5) else return
     let elbow = up.get(6) else return
-    let along = (elbow.position - shoulder.position)
+    let along = elbow.position - shoulder.position
     assert(near3(along, vec3(0.0, 0.6, 0.0)), "{along.x} {along.y} {along.z}")
 }
 
@@ -526,7 +526,7 @@ fn the_hips_travel_as_far_as_the_takes_do_times_how_much_longer_the_legs_are() {
     // Joints that aren't matched, or aren't moved, go with what they hang from: the left foot is still 2 m below the thigh.
     let thigh = end.get(1) else return
     let foot = end.get(3) else return
-    assert(near((thigh.position.y - foot.position.y), 2.0), "{thigh.position.y}")
+    assert(near(thigh.position.y - foot.position.y, 2.0), "{thigh.position.y}")
 }
 
 @test
@@ -538,11 +538,11 @@ fn a_take_without_its_rig_at_rest_or_a_skeleton_with_no_body_is_refused() {
     bare.rest = none
     match Clip::from_take(&bare, &skeleton, &map) {
         fail e => { let m = "{e}"; assert(m.contains(&"no rig at rest"), "message: {m}") }
-        _ => @fail("a take with no rig at rest played")
+        _ => @fail "a take with no rig at rest played"
     }
     // A skeleton of joints no body part is called.
     let mut names: List<string> = List::empty()
-    names.push(string::from("a"))
+    names.push("a")
     let mut parents: List<i32> = List::empty()
     parents.push(-1)
     let mut locals: List<Transform> = List::empty()
@@ -553,11 +553,11 @@ fn a_take_without_its_rig_at_rest_or_a_skeleton_with_no_body_is_refused() {
     assert(JointMap::empty().parts.len == 0, "an empty map has parts")
     match Clip::from_take(&take_of(0.0, 0.0), &skeleton, &JointMap::empty()) {
         fail e => { let m = "{e}"; assert(m.contains(&"no part of a body"), "message: {m}") }
-        _ => ("an empty map played")
+        _ => "an empty map played"
     }
     match Clip::from_take(&take_of(0.0, 0.0), &nothing, &none_matched) {
         fail e => { let m = "{e}"; assert(m.contains(&"no part of a body"), "message: {m}") }
-        _ => @fail("a skeleton with no body played")
+        _ => @fail "a skeleton with no body played"
     }
 }
 
@@ -566,7 +566,7 @@ fn a_take_without_its_rig_at_rest_or_a_skeleton_with_no_body_is_refused() {
 fn sims_library() -> Library? {
     let folder: string = "example/level/sims"
     if !io::File::exists(Share::share(&folder)) { return none }
-    let library = Library::open(folder) else e => @fail("{e}")
+    let library = Library::open(folder) else e => @fail "{e}"
     if library.listings.len == 0 || !library.has_body { return none }
     library
 }
@@ -611,10 +611,10 @@ fn a_take_is_of_named_bones_with_the_body_at_rest() {
         let l = library.listings.get(i) else continue
         if l.actor == "a0" { person = i; break }
     }
-    let found = library.take(person) else e => @fail("{e}")
-    let has_body = &found.rest else @fail("a person's take has no body at rest")
+    let found = library.take(person) else e => @fail "{e}"
+    let has_body = &found.rest else @fail "a person's take has no body at rest"
     assert(has_body.names.len > 100, "{has_body.names.len}")
-    let pelvis = found.track(&string::from("b__Pelvis__")) else @fail("no pelvis")
+    let pelvis = found.track(&string::from("b__Pelvis__")) else @fail "no pelvis"
     assert(pelvis.rotations.len > 1, "{pelvis.rotations.len}")
     // Not a name, but a number, for what no rig has: none of a person's bones.
     let mut nameless = 0
@@ -630,18 +630,18 @@ fn a_take_played_on_the_rig_it_was_made_for_turns_each_joint_as_the_take_does() 
         let l = library.listings.get(i) else continue
         if l.actor == "a0" && l.seconds > 3.0 { person = i; break }
     }
-    let found = library.take(person) else e => @fail("{e}")
-    let rest = &found.rest else @fail("no body at rest")
+    let found = library.take(person) else e => @fail "{e}"
+    let rest = &found.rest else @fail "no body at rest"
     let body = rest.copy()
     let skeleton = Skeleton::from_locals(body.names, body.parents, body.locals)
     let map = JointMap::humanoid(rest, &skeleton)
     assert(map.parts.len > 12, "{map.parts.len}")
-    let clip = Clip::from_take(&found, &skeleton, &map) else e => @fail("{e}")
+    let clip = Clip::from_take(&found, &skeleton, &map) else e => @fail "{e}"
     assert(clip.joints == skeleton.count && clip.frames > 90, "{clip.frames}")
     let mut pose = skeleton.bind_pose()
     clip.sample(1.0, false, &mut pose)
     for name in ["b__L_Forearm__", "b__R_Calf__", "b__Spine1__", "b__Head__"] {
-        let joint = skeleton.index_of(&string::from(name)) else @fail("no {name}")
+        let joint = skeleton.index_of(&string::from(name)) else @fail "no {name}"
         let track = found.track(&string::from(name)) else continue
         let mut cursor: usize = 0
         let want = take::rotation_at(&track.rotations, 1.0, &mut cursor)
@@ -661,7 +661,7 @@ fn the_coverage_counts_what_is_driven_and_names_what_is_left_out() {
     let mut motion = take_of(1.0, 0.0)
     // A bone of the face and two of a hand, each turned, and one with no key at all.
     for name in ["b__CAS_NoseTip__", "b__L_Index1__", "b__L_Pinky2__", "b__L_Brow__"] {
-        let mut track = take::Track::new(string::from(name), 9)
+        let mut track = take::Track::new(name, 9)
         if name != "b__L_Brow__" { track.rotations.push(take::Key { time: 0.0, value: Quat::identity() }) }
         motion.tracks.push(track)
     }
@@ -686,7 +686,7 @@ fn the_coverage_counts_what_is_driven_and_names_what_is_left_out() {
 fn a_corner_of_the_mouth_moves_as_far_as_the_takes_does_times_the_size_in_the_bodys_own_frame() {
     // The take's corner of the mouth, 1 cm along its x over the second (where it is from the head at rest: 0.03, 0.05, 0.1).
     let mut motion = take_of(0.0, 0.0)
-    let mut mouth = take::Track::new(string::from("b__L_Mouth__"), 3)
+    let mut mouth = take::Track::new("b__L_Mouth__", 3)
     mouth.positions.push(take::Key { time: 0.0, value: vec3(0.03, 0.05, 0.1) })
     mouth.positions.push(take::Key { time: 1.0, value: vec3(0.04, 0.05, 0.1) })
     motion.tracks.push(mouth)
@@ -739,12 +739,12 @@ fn the_fingers_of_the_two_rigs_are_matched_knuckle_to_knuckle_by_which_finger_th
     let map = JointMap::humanoid(&rest, &skeleton)
     // The hand and the five fingers' bones; not the slot, nor the bone with no part.
     assert(map.parts.len == 5, "{map.parts.len}")
-    let index_source = map.find(&"finger.Index1.l", true) else @fail("no index finger in the rig")
-    let index_target = map.find(&"finger.Index1.l", false) else @fail("no index finger in the skeleton")
+    let index_source = map.find(&"finger.Index1.l", true) else @fail "no index finger in the rig"
+    let index_target = map.find(&"finger.Index1.l", false) else @fail "no index finger in the skeleton"
     assert(index_source == 2 && index_target == 2, "{index_source} {index_target}")
-    let thumb = map.find(&"finger.Thumb0.l", false) else @fail("no thumb")
+    let thumb = map.find(&"finger.Thumb0.l", false) else @fail "no thumb"
     assert(thumb == 3, "{thumb}")
-    let little = map.find(&"finger.Pinky2.l", false) else @fail("no little finger")
+    let little = map.find(&"finger.Pinky2.l", false) else @fail "no little finger"
     assert(little == 4, "{little}")
 }
 
@@ -810,7 +810,7 @@ fn animations_of_people_are_grouped_by_what_they_are_of_in_the_order_of_their_ac
 fn a_pelvis_carried_from_the_root_carries_the_body_as_far_in_the_bodys_frame_and_size() {
     // Some animations keep the root where it is and move the body by the pelvis's place from it: 0.5 m along the take's x over the second.
     let mut motion = take_of(0.0, 0.0)
-    let mut pelvis = take::Track::new(string::from("b__Pelvis__"), 4)
+    let mut pelvis = take::Track::new("b__Pelvis__", 4)
     pelvis.positions.push(take::Key { time: 0.0, value: vec3(0.0, -0.05, 0.0) })
     pelvis.positions.push(take::Key { time: 1.0, value: vec3(0.5, -0.05, 0.0) })
     motion.tracks.push(pelvis)
@@ -838,7 +838,7 @@ fn a_limb_points_where_the_takes_does_whichever_way_its_own_bone_rests() {
     let skeleton = Skeleton::from_locals(names, parents, hung)
     let rest = rig_at_rest()
     let map = JointMap::humanoid(&rest, &skeleton)
-    let clip = Clip::from_take(&take_of(1.5707964, 0.0), &skeleton, &map) else e => @fail("{e}")
+    let clip = Clip::from_take(&take_of(1.5707964, 0.0), &skeleton, &map) else e => @fail "{e}"
     let mut pose = skeleton.bind_pose()
     clip.sample(0.5, false, &mut pose)
     let places = pose.places(&skeleton)
@@ -881,11 +881,11 @@ fn a_skeleton_with_no_pelvis_has_its_hips_carried_by_the_takes_pelvis() {
     assert(map.has(&"hips") && map.has(&"thigh.l") && map.has(&"forearm.l"), "the body isn't mapped by Nero's names")
     assert(!map.has(&"pelvis"), "there is no pelvis in it")
     let mut motion = take_of(0.0, 0.0)
-    let mut pelvis = take::Track::new(string::from("b__Pelvis__"), 4)
+    let mut pelvis = take::Track::new("b__Pelvis__", 4)
     pelvis.positions.push(take::Key { time: 0.0, value: vec3(0.0, -0.05, 0.0) })
     pelvis.positions.push(take::Key { time: 1.0, value: vec3(0.5, -0.05, 0.0) })
     motion.tracks.push(pelvis)
-    let clip = Clip::from_take(&motion, &skeleton, &map) else e => @fail("{e}")
+    let clip = Clip::from_take(&motion, &skeleton, &map) else e => @fail "{e}"
     let mut at_start = skeleton.bind_pose()
     clip.sample(0.0, false, &mut at_start)
     let mut at_end = skeleton.bind_pose()
@@ -901,9 +901,9 @@ fn a_skeleton_with_no_pelvis_has_its_hips_carried_by_the_takes_pelvis() {
 /// `leg()` with each joint's bind scale and the hip's height as given: what a skeleton stretched is.
 fn leg_stretched(hip_height: f32, knee: f32) -> Skeleton {
     let mut made = leg()
-    let hip = made.bind.get_mut(0) else @fail("no hip")
+    let hip = made.bind.get_mut(0) else @fail "no hip"
     *hip = Transform::at(vec3(0.0, hip_height, 0.0))
-    let shin = made.bind.get_mut(1) else @fail("no knee")
+    let shin = made.bind.get_mut(1) else @fail "no knee"
     *shin = Transform::scaled(vec3(0.0, -1.0, 0.0), Quat::identity(), knee)
     made
 }
@@ -919,17 +919,17 @@ fn a_clip_stretched_scales_each_joint_and_the_roots_place() {
         locals.push(Transform::at(vec3(0.0, -1.0, 0.0)))
         locals.push(Transform::at(vec3(0.0, -1.0, 0.0)))
     }
-    let clip = Clip { name: string::from("walk"), fps: 1.0, frames: 2, joints: 3, locals }
+    let clip = Clip { name: "walk", fps: 1.0, frames: 2, joints: 3, locals }
     let longer = clip.stretched(&before, &after)
     assert(longer.frames == 2 && longer.joints == 3 && longer.name == "walk", "its shape is kept")
     // The hip is 1.5 times as high and goes 1.5 times as far (its place is from the origin, and the bind hip is 1.5 times as far from it).
-    let high = longer.locals.get(3) else @fail("no hip")
+    let high = longer.locals.get(3) else @fail "no hip"
     assert(near3(high.position, vec3(0.0, 3.0, 1.5)), "{high.position.x} {high.position.y} {high.position.z}")
     assert(near(high.scale, 1.0), "the hip's own scale")
     // The knee takes the scale of the bind knee, and keeps the place it was keyed to.
-    let knee = longer.locals.get(4) else @fail("no knee")
+    let knee = longer.locals.get(4) else @fail "no knee"
     assert(near(knee.scale, 1.5) && near3(knee.position, vec3(0.0, -1.0, 0.0)), "{knee.scale}")
-    let ankle = longer.locals.get(5) else @fail("no ankle")
+    let ankle = longer.locals.get(5) else @fail "no ankle"
     assert(near(ankle.scale, 1.0), "{ankle.scale}")
 }
 
@@ -939,7 +939,7 @@ fn a_clip_moves_the_joints_it_changes_and_leaves_be_the_ones_it_holds_at_rest() 
     let skeleton = target_skeleton()
     let rest = rig_at_rest()
     let map = JointMap::humanoid(&rest, &skeleton)
-    let clip = Clip::from_take(&take_of(1.5707964, 0.5), &skeleton, &map) else e => @fail("{e}")
+    let clip = Clip::from_take(&take_of(1.5707964, 0.5), &skeleton, &map) else e => @fail "{e}"
     let moves = clip.moves_in(&skeleton)
     assert(moves.len == skeleton.count, "a share for each joint: {moves.len}")
     let arm = moves.get(5) else return
@@ -957,13 +957,13 @@ fn a_joint_the_clip_has_nothing_for_that_carries_what_it_moves_is_driven_too() {
     let bind = skeleton.bind_pose()
     let mut locals: List<Transform> = List::empty()
     for _ in 0..2 { for t in &bind.locals { locals.push(t) } }
-    let slot = locals.get_mut(skeleton.count + 6) else @fail("no elbow")
+    let slot = locals.get_mut(skeleton.count + 6) else @fail "no elbow"
     slot.rotation = Quat::from_axis_angle(vec3(0.0, 0.0, 1.0), 0.8) * slot.rotation
-    let clip = Clip { name: string::from("elbow"), fps: 30.0, frames: 2, joints: skeleton.count, locals }
+    let clip = Clip { name: "elbow", fps: 30.0, frames: 2, joints: skeleton.count, locals }
     let moves = clip.moves_in(&skeleton)
     let expected = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0]
     for j in 0..expected.len {
-        let m = moves.get(j) else @fail("no share for {j}")
+        let m = moves.get(j) else @fail "no share for {j}"
         assert(*m == expected[j], "joint {j}: {*m}")
     }
 }

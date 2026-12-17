@@ -13,7 +13,7 @@ fn read(text: string) -> Value {
     let json = quoted(text)
     parse(&json) else e => {
         assert(false, "{json} didn't parse: {e}")
-        Value::Null
+        Null
     }
 }
 
@@ -89,13 +89,13 @@ fn is_null_value(value: &Value?) -> bool {
 
 /// `read`, for text that is kept.
 fn read(text: &string) -> Value {
-    let copy = text.slice(0, text.len) else string::from("")
+    let copy = text.slice(0, text.len) else ""
     read(copy)
 }
 
 /// `is_text`, for text that is kept.
 fn is_text(value: &Value?, want: &string) -> bool {
-    let copy = want.slice(0, want.len) else string::from("")
+    let copy = want.slice(0, want.len) else ""
     is_text(value, copy)
 }
 
@@ -173,21 +173,21 @@ fn reads_all_kinds_of_whitespace() {
     assert(spaced.len == 3)
     let object = read("\n{{\r\n\t'a'\t:\t1\r\n,\n'b' : [ ] }}\r\n")
     assert(object.len == 2)
-    assert(is_number(object.get("a") else &Value::Null, 1.0))
+    assert(is_number(object.get("a") else &Null, 1.0))
     // Space is these four bytes only.
     rejects_bytes(bytes_of("[1,\u{b}2]").as_slice(), 3, 1, 4, "expected a value")
 }
 
 @test
 fn tolerates_a_byte_order_mark() {
-    let mut bytes = bytes_of("{{\"a\": 1}}")
+    let bytes = bytes_of("{{\"a\": 1}}")
     let mut with_mark: List<u8> = List::empty()
     with_mark.push(0xEF)
     with_mark.push(0xBB)
     with_mark.push(0xBF)
     for b in bytes.as_slice() { with_mark.push(b) }
-    let v = parse_bytes(with_mark.as_slice()) else e => Value::Null
-    assert(is_number(v.get("a") else &Value::Null, 1.0))
+    let v = parse_bytes(with_mark.as_slice()) else _e => Null
+    assert(is_number(v.get("a") else &Null, 1.0))
     // Offsets count the mark; the column doesn't.
     let mut bad = List::empty()
     bad.push(0xEF)
@@ -424,7 +424,7 @@ fn rejects_invalid_utf8() {
     rejects_bytes([34, 0xF5, 0x80, 0x80, 0x80, 34], 1, 1, 2, "invalid UTF-8 in a string")
     rejects_bytes([34, 0xFF, 34], 1, 1, 2, "invalid UTF-8 in a string")
     // The edges that are fine.
-    let ok = parse_bytes([34, 0xED, 0x9F, 0xBF, 0xF4, 0x8F, 0xBF, 0xBF, 0xC2, 0x80, 34]) else e => Value::Null
+    let ok = parse_bytes([34, 0xED, 0x9F, 0xBF, 0xF4, 0x8F, 0xBF, 0xBF, 0xC2, 0x80, 34]) else _e => Null
     assert(len_of_text(&ok) == 9)
     // Outside a string it is no value.
     rejects_bytes([0xC3, 0xA9], 0, 1, 1, "expected a value")
@@ -487,7 +487,7 @@ fn limits_how_deep_it_nests() {
     let mut ok: List<u8> = List::empty()
     for _ in 0..512 { ok.push(91) }
     for _ in 0..512 { ok.push(93) }
-    let fine = parse_bytes(ok.as_slice()) else e => Value::Null
+    let fine = parse_bytes(ok.as_slice()) else _e => Null
     assert(fine.kind == "array")
     let mut levels = 1
     let mut inside = &fine
@@ -520,8 +520,8 @@ fn limits_how_deep_it_nests() {
 @test
 fn keeps_the_last_of_a_repeated_key() {
     let doc = read("{{'a': 1, 'b': 2, 'a': 3, 'a': 4}}")
-    assert(is_number(doc.get("a") else &Value::Null, 4.0))
-    assert(is_number(doc.get("b") else &Value::Null, 2.0))
+    assert(is_number(doc.get("a") else &Null, 4.0))
+    assert(is_number(doc.get("b") else &Null, 2.0))
     // All of them are there to go through, in order.
     assert(doc.len == 4)
     let members = doc.members() else return assert(false, "no members")
@@ -544,7 +544,7 @@ fn keeps_the_order_members_were_written_in() {
     for i in 0..keys.len {
         assert(members[i].key == keys[i], "member {i}")
     }
-    assert(is_number(doc.get("") else &Value::Null, 4.0))
+    assert(is_number(doc.get("") else &Null, 4.0))
 }
 
 @test
@@ -600,11 +600,11 @@ fn missing(value: &Value?) -> bool {
 
 @test
 fn writes_every_kind_compactly() {
-    assert(Value::Null.to_string() == "null")
-    assert(Value::Bool(true).to_string() == "true")
-    assert(Value::Bool(false).to_string() == "false")
-    assert(Value::Number(12.0).to_string() == "12")
-    assert(Value::Text("hi").to_string() == @quoted("'hi'"))
+    assert(Null.to_string() == "null")
+    assert(Bool(true).to_string() == "true")
+    assert(Bool(false).to_string() == "false")
+    assert(Number(12.0).to_string() == "12")
+    assert(Text("hi").to_string() == @quoted("'hi'"))
     assert(read("[ 1 , [ ] , {{ }} , 'x' ]").to_string() == @quoted("[1,[],{{}},'x']"))
     assert(read("{{ 'a' : 1 , 'b' : [ true , null ] }}").to_string() == @quoted("{{'a':1,'b':[true,null]}}"))
     // As text, it is what `to_string` gives.
@@ -615,12 +615,12 @@ fn writes_every_kind_compactly() {
 
 @test
 fn writes_with_escapes() {
-    let v = Value::Text("q\" b\\ s/ \u{8}\u{c}\n\r\t \u{1} \u{1f} \u{7f} \u{e9} \u{20ac} \u{1f600}")
+    let v = Text("q\" b\\ s/ \u{8}\u{c}\n\r\t \u{1} \u{1f} \u{7f} \u{e9} \u{20ac} \u{1f600}")
     let written = v.to_string()
     let want = @quoted("'q\\\" b\\\\ s/ \\b\\f\\n\\r\\t \\u0001 \\u001f \u{7f} \u{e9} \u{20ac} \u{1f600}'")
     assert(written == want, written)
     // And back.
-    let again = parse(&written) else e => Value::Null
+    let again = parse(&written) else _e => Null
     assert(again == v)
     // Keys are escaped as strings are.
     let o = read("{{'a\\nb\\\"': 1}}")
@@ -670,27 +670,27 @@ fn writes_numbers_as_short_as_they_read_back() {
         "1.7976931348623157e+308"
     ]
     for i in 0..cases.len {
-        let written = Value::Number(cases[i]).to_string()
+        let written = Number(cases[i]).to_string()
         let back = read(&written).as_f64() else 0.5
         assert(back == cases[i], "{written} reads back as {back}")
     }
     for i in 0..9 {
-        assert(Value::Number(cases[i]).to_string() == texts[i], texts[i])
+        assert(Number(cases[i]).to_string() == texts[i], texts[i])
     }
-    assert(Value::Number(1.0 / 3.0).to_string() == "0.3333333333333333")
-    assert(Value::Number(0.1 + 0.2).to_string() == "0.30000000000000004")
+    assert(Number(1.0 / 3.0).to_string() == "0.3333333333333333")
+    assert(Number(0.1 + 0.2).to_string() == "0.30000000000000004")
     // A whole number has no fraction, and minus zero keeps its sign.
-    assert(Value::Number(-0.0).to_string() == "-0")
-    assert(Value::Number(7.0).to_string() == "7")
+    assert(Number(-0.0).to_string() == "-0")
+    assert(Number(7.0).to_string() == "7")
     // What JSON has no number for is `null`.
     let nan = 0.0 / 0.0
     let inf = 1.0 / 0.0
-    assert(Value::Number(nan).to_string() == "null")
-    assert(Value::Number(inf).to_string() == "null")
-    assert(Value::Number(-inf).to_string() == "null")
+    assert(Number(nan).to_string() == "null")
+    assert(Number(inf).to_string() == "null")
+    assert(Number(-inf).to_string() == "null")
     // Past 2^53 it is the shortest digits that read back the same.
     for n in [9007199254740994.0, 1e16, 123456789012345680.0, 0.1 + 0.7, 2.0e-10] {
-        let written = Value::Number(n).to_string()
+        let written = Number(n).to_string()
         assert(read(&written).as_f64() == n, written)
     }
 }
@@ -724,12 +724,12 @@ fn round_trips_through_the_writer() {
     for text in texts {
         let v = read(&text)
         let compact = v.to_string()
-        let back = parse(&compact) else e => Value::Null
+        let back = parse(&compact) else _e => Null
         assert(back == v, compact)
         // The text it writes is as it would write it again.
         assert(back.to_string() == compact, compact)
         let pretty = v.to_pretty_string()
-        let back_pretty = parse(&pretty) else e => Value::Null
+        let back_pretty = parse(&pretty) else _e => Null
         assert(back_pretty == v, pretty)
         assert(back_pretty.to_string() == compact, pretty)
     }
@@ -766,25 +766,25 @@ fn reads_a_part_of_a_buffer_as_a_glb_chunk_is() {
     file.push(32)
     for k in 0..50 { file.push(0xFF - k as u8) }
     let chunk = file.as_slice().slice(start..end) else return assert(false, "no chunk")
-    let v = parse_bytes(chunk) else e => Value::Null
-    assert(is_text(v.get("name") else &Value::Null, "chunk"))
+    let v = parse_bytes(chunk) else _e => Null
+    assert(is_text(v.get("name") else &Null, "chunk"))
     assert(len_of(v.get("list")) == 3)
 
     // With its padding spaces.
     let padded = file.as_slice().slice(start..end + 2) else return assert(false, "no padded chunk")
-    let again = parse_bytes(padded) else e => Value::Null
+    let again = parse_bytes(padded) else _e => Null
     assert(again == v)
 
     // Reaching into the binary part is an error, counted from where the chunk started.
     let too_far = file.as_slice().slice(start..end + 3) else return assert(false, "no chunk")
-    rejects_bytes(too_far, doc.len + 2, 1, doc.len as usize + 3, "unexpected data after the value")
+    rejects_bytes(too_far, doc.len + 2, 1, doc.len + 3, "unexpected data after the value")
     // A chunk cut short.
     let short = file.as_slice().slice(start..end - 2) else return assert(false, "no short chunk")
     rejects_bytes(
         short
         doc.len - 2
         1
-        doc.len as usize - 1
+        doc.len - 1
         "expected ',' or ']' after an array element, found the end of the input"
     )
     // An empty one.
@@ -805,7 +805,7 @@ fn displays_an_error_with_where_it_is() {
     let reason = parse(&"{{\"a\" 1}}") else e => {
         let shown = "{e}"
         assert(shown == "expected ':' after an object key at line 1, column 6", shown)
-        Value::Null
+        Null
     }
     assert(reason.is_null)
 }
@@ -835,7 +835,7 @@ fn reads_two_megabytes() {
     assert(bytes.len > 2000000, "{bytes.len} bytes")
     let doc = parse_bytes(bytes.as_slice()) else e => {
         assert(false, "{e}")
-        Value::Null
+        Null
     }
     assert(doc.len == count)
     for i in [0, 1, 12345, count - 1] {
@@ -864,10 +864,10 @@ fn reads_two_megabytes() {
     // It writes and reads back the same, in both forms.
     let compact = doc.to_string()
     assert(compact.len > 2000000)
-    let again = parse(&compact) else e => Value::Null
+    let again = parse(&compact) else _e => Null
     assert(again == doc)
     let pretty = doc.to_pretty_string()
-    let from_pretty = parse(&pretty) else e => Value::Null
+    let from_pretty = parse(&pretty) else _e => Null
     assert(from_pretty == doc)
 }
 
@@ -883,7 +883,7 @@ fn reads_one_huge_string_array_and_object() {
         for b in n.bytes { array.push(b) }
     }
     array.push(93)
-    let numbers = parse_bytes(array.as_slice()) else e => Value::Null
+    let numbers = parse_bytes(array.as_slice()) else _e => Null
     assert(numbers.len == 200000)
     assert(usize_of(numbers.at(199999)) == 199999)
 
@@ -895,7 +895,7 @@ fn reads_one_huge_string_array_and_object() {
         for b in member.bytes { object.push(b) }
     }
     object.push(125)
-    let keys = parse_bytes(object.as_slice()) else e => Value::Null
+    let keys = parse_bytes(object.as_slice()) else _e => Null
     assert(keys.len == 50000)
     assert(keys.get_usize("key0") == 0)
     assert(keys.get_usize("key49999") == 49999)
@@ -906,7 +906,7 @@ fn reads_one_huge_string_array_and_object() {
         for b in "ab\\n\\u00e9".bytes { text.push(b) }
     }
     text.push(34)
-    let long = parse_bytes(text.as_slice()) else e => Value::Null
+    let long = parse_bytes(text.as_slice()) else _e => Null
     let s = long.as_str() else return assert(false, "not a string")
     assert(s.len == 300000 * 5)
 }
@@ -974,7 +974,7 @@ fn accessor(v: &Value) -> Accessor? {
 
 fn material(v: &Value) -> Material {
     let mut made = Material {
-        name: string::from("")
+        name: ""
         colour: [1.0; 4]
         metallic: 1.0
         roughness: 1.0
@@ -1095,7 +1095,7 @@ fn reads_a_gltf_document_as_a_loader_does() {
     let second = primitive(second_value) else return assert(false, "primitive 1")
     assert(second.position == 4 && second.normal == 0 && second.indices == 5)
     assert(second.material == 0 && second.mode == 4)
-    assert(primitive(&Value::Null) == none)
+    assert(primitive(&Null) == none)
 
     // The accessors, which say how to read the buffer views.
     let accessors = doc.get("accessors") else return assert(false, "no accessors")
@@ -1116,7 +1116,7 @@ fn reads_a_gltf_document_as_a_loader_does() {
     let wide = accessor(wide_value) else return assert(false, "accessor 5")
     assert(wide.component == 5125 && wide.offset == 72)
     // One that isn't an accessor.
-    assert(accessor(&Value::Null) == none)
+    assert(accessor(&Null) == none)
 
     // The views, and the buffer they are in.
     let views = doc.get("bufferViews") else return assert(false, "no views")
@@ -1144,7 +1144,7 @@ fn reads_a_gltf_document_as_a_loader_does() {
     assert(red.texture == 1)
     assert(red.double_sided)
     // Defaults for what a material leaves out.
-    let plain = material(&Value::Null)
+    let plain = material(&Null)
     assert(plain.metallic == 1.0 && plain.texture == none && !plain.double_sided)
 
     // Extensions are a list of names.
@@ -1152,7 +1152,7 @@ fn reads_a_gltf_document_as_a_loader_does() {
     assert(is_text(used.at(0), "KHR_materials_unlit"))
     assert(missing(doc.get("extensionsRequired")))
     // The whole document reads back from what it writes.
-    let again = parse(&doc.to_pretty_string()) else e => Value::Null
+    let again = parse(&doc.to_pretty_string()) else _e => Null
     assert(again == doc)
 }
 

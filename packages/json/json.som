@@ -168,7 +168,7 @@ impl Value {
         let n = self.as_f64() else return none
         if n != n.trunc() || n < 0.0 || n >= 18446744073709551616.0 { return none }
         let whole = n as u64
-        if whole > usize::MAX as u64 { return none }
+        if whole > usize::MAX { return none }
         whole as usize
     }
 
@@ -345,7 +345,7 @@ fn error(bytes: &[u8], at: usize, message: string) -> ParseError {
         if b == 10 {
             line += 1
             column = 1
-        } else if (b & 0xC0) != 0x80 {
+        } else if b & 0xC0 != 0x80 {
             // Not the middle of a multi-byte character.
             column += 1
         }
@@ -362,23 +362,23 @@ fn read_value(bytes: &[u8], cur: &mut Cursor, depth: usize) -> Value!ParseError 
     if b == 91 { return read_array(bytes, cur, depth) }
     if b == 34 {
         let text = read_string(bytes, cur)?
-        return Value::Text(text)
+        return Text(text)
     }
     if b == 45 || is_digit(b) {
         let n = read_number(bytes, cur)?
-        return Value::Number(n)
+        return Number(n)
     }
     if b == 116 {
         expect_word(bytes, cur, "true")?
-        return Value::Bool(true)
+        return Bool(true)
     }
     if b == 102 {
         expect_word(bytes, cur, "false")?
-        return Value::Bool(false)
+        return Bool(false)
     }
     if b == 110 {
         expect_word(bytes, cur, "null")?
-        return Value::Null
+        return Null
     }
     fail error(bytes, cur.at, "expected a value")
 }
@@ -400,7 +400,7 @@ fn read_array(bytes: &[u8], cur: &mut Cursor, depth: usize) -> Value!ParseError 
     skip_space(bytes, cur)
     if peek(bytes, cur.at) == 93 {
         cur.at += 1
-        return Value::Array(items)
+        return Array(items)
     }
     loop {
         let item = read_value(bytes, cur, depth + 1)?
@@ -415,11 +415,10 @@ fn read_array(bytes: &[u8], cur: &mut Cursor, depth: usize) -> Value!ParseError 
         } else if b == 93 {
             cur.at += 1
             break
-        } else {
-            fail error(bytes, cur.at, "expected ',' or ']' after an array element")
         }
+        fail error(bytes, cur.at, "expected ',' or ']' after an array element")
     }
-    Value::Array(items)
+    Array(items)
 }
 
 fn read_object(bytes: &[u8], cur: &mut Cursor, depth: usize) -> Value!ParseError {
@@ -429,7 +428,7 @@ fn read_object(bytes: &[u8], cur: &mut Cursor, depth: usize) -> Value!ParseError
     skip_space(bytes, cur)
     if peek(bytes, cur.at) == 125 {
         cur.at += 1
-        return Value::Object(members)
+        return Object(members)
     }
     loop {
         if peek(bytes, cur.at) != 34 { fail error(bytes, cur.at, "expected a string as an object key") }
@@ -450,11 +449,10 @@ fn read_object(bytes: &[u8], cur: &mut Cursor, depth: usize) -> Value!ParseError
         } else if b == 125 {
             cur.at += 1
             break
-        } else {
-            fail error(bytes, cur.at, "expected ',' or '}}' after an object member")
         }
+        fail error(bytes, cur.at, "expected ',' or '}}' after an object member")
     }
-    Value::Object(members)
+    Object(members)
 }
 
 /// The string that starts at the cursor's `"`, moving the cursor past its closing one. One with
@@ -477,7 +475,8 @@ fn read_string(bytes: &[u8], cur: &mut Cursor) -> string!ParseError {
             }
             push_range(&mut cur.scratch, bytes, run, i)
             return string::from_bytes(cur.scratch.as_slice())
-        } else if b == 92 {
+        }
+        if b == 92 {
             // A backslash that ends the document starts nothing.
             if i + 1 >= bytes.len { fail error(bytes, open, "unterminated string") }
             escaped = true
@@ -486,7 +485,8 @@ fn read_string(bytes: &[u8], cur: &mut Cursor) -> string!ParseError {
             run = i
         } else if b < 32 {
             fail error(bytes, i, "a control character in a string has to be escaped")
-        } else if b < 128 {
+        }
+        if b < 128 {
             i += 1
         } else {
             let size = utf8_len(bytes, i)
@@ -536,7 +536,7 @@ fn read_escape(bytes: &[u8], cur: &mut Cursor, at: usize) -> usize!ParseError {
         if second < 0xDC00 || second > 0xDFFF {
             fail error(bytes, at, "a high surrogate has to be followed by a low one")
         }
-        push_utf8(&mut cur.scratch, 0x10000 + ((first - 0xD800) << 10) + (second - 0xDC00))
+        push_utf8(&mut cur.scratch, 0x10000 + (first - 0xD800 << 10) + (second - 0xDC00))
         return at + 12
     }
     if first >= 0xDC00 && first <= 0xDFFF { fail error(bytes, at, "a low surrogate has to come after a high one") }
@@ -564,19 +564,19 @@ fn hex_digit(b: u8) -> u32? {
 /// Puts the character `code` at the end of `out`, as UTF-8.
 fn push_utf8(out: &mut List<u8>, code: u32) {
     if code < 0x80 {
-        out.push(code as u8)
+        out.push(code)
     } else if code < 0x800 {
-        out.push((0xC0 | (code >> 6)) as u8)
-        out.push((0x80 | (code & 0x3F)) as u8)
+        out.push((0xC0 | code >> 6) as u8)
+        out.push((0x80 | code & 0x3F) as u8)
     } else if code < 0x10000 {
-        out.push((0xE0 | (code >> 12)) as u8)
-        out.push((0x80 | ((code >> 6) & 0x3F)) as u8)
-        out.push((0x80 | (code & 0x3F)) as u8)
+        out.push((0xE0 | code >> 12) as u8)
+        out.push((0x80 | code >> 6 & 0x3F) as u8)
+        out.push((0x80 | code & 0x3F) as u8)
     } else {
-        out.push((0xF0 | (code >> 18)) as u8)
-        out.push((0x80 | ((code >> 12) & 0x3F)) as u8)
-        out.push((0x80 | ((code >> 6) & 0x3F)) as u8)
-        out.push((0x80 | (code & 0x3F)) as u8)
+        out.push((0xF0 | code >> 18) as u8)
+        out.push((0x80 | code >> 12 & 0x3F) as u8)
+        out.push((0x80 | code >> 6 & 0x3F) as u8)
+        out.push((0x80 | code & 0x3F) as u8)
     }
 }
 
@@ -694,7 +694,7 @@ fn convert(bytes: &[u8], start: usize, end: usize, plain: bool, scratch: &mut Li
             if digits != 0 || b != 48 {
                 count += 1
                 // 19 digits is the most a `u64` always has room for.
-                if count <= 19 { digits = digits * 10 + (b - 48) as u64 }
+                if count <= 19 { digits = digits * 10 + (b - 48) }
             }
             if seen_point { after_point += 1 }
             i += 1
@@ -708,31 +708,31 @@ fn convert(bytes: &[u8], start: usize, end: usize, plain: bool, scratch: &mut Li
             let down = peek(bytes, i) == 45
             if peek(bytes, i) == 45 || peek(bytes, i) == 43 { i += 1 }
             while i < end {
-                if power < 100000 { power = power * 10 + (peek(bytes, i) - 48) as i32 }
+                if power < 100000 { power = power * 10 + (peek(bytes, i) - 48) }
                 i += 1
             }
             if down { power = -power }
         }
     }
     let sign: f64 = if negative { -1.0 } else { 1.0 }
-    if plain && count <= 19 { return sign * (digits as f64) }
+    if plain && count <= 19 { return sign * digits as f64 }
     if count <= 15 {
         let exponent = power - after_point
-        if exponent == 0 { return sign * (digits as f64) }
+        if exponent == 0 { return sign * digits as f64 }
         if exponent > 0 && exponent <= 22 {
             let scale = POWERS.get(exponent as usize) else 1.0
-            return sign * (digits as f64) * scale
+            return sign * digits as f64 * scale
         }
         if exponent < 0 && exponent >= -22 {
             let scale = POWERS.get((0 - exponent) as usize) else 1.0
-            return sign * (digits as f64) / scale
+            return sign * digits as f64 / scale
         }
     }
     scratch.clear()
     push_range(scratch, bytes, start, end)
     scratch.push(0)
     let mut stop: * = mem::null()
-    c::strtod((scratch.as_slice() as *) as cstr, &mut stop)
+    c::strtod(scratch.as_slice() as *as cstr, &mut stop)
 }
 
 // Writing
@@ -832,7 +832,7 @@ fn write_number(out: &mut List<u8>, n: f64) {
         return
     }
     if n == n.trunc() && n.abs() <= 9007199254740992.0 {
-        if n < 0.0 || (n == 0.0 && 1.0 / n < 0.0) { out.push(45) }
+        if n < 0.0 || n == 0.0 && 1.0 / n < 0.0 { out.push(45) }
         let mut whole = n.abs() as u64
         // The digits, last first.
         let mut reversed: List<u8> = List::with_capacity(20)
@@ -854,7 +854,7 @@ fn write_number(out: &mut List<u8>, n: f64) {
     for precision in 15..18 {
         size = c::snprintf(&mut room[0], 40, "%.*g", precision as i32, n) as usize
         let mut stop: * = mem::null()
-        let back = c::strtod((&room[0] as *) as cstr, &mut stop)
+        let back = c::strtod(&room[0] as *as cstr, &mut stop)
         if back == n { break }
     }
     for k in 0..size {

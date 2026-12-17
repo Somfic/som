@@ -5,7 +5,7 @@
     impl T {
         /// A space, a tab, or a line break: `' '`, `'\t'`, `'\n'`, `'\r'`, and the vertical
         /// tab and form feed.
-        pub fn is_whitespace(self) -> bool = self == ' ' || (self >= '\t' && self <= '\r')
+        pub fn is_whitespace(self) -> bool = self == ' ' || self >= '\t' && self <= '\r'
 
         /// `'0'` to `'9'`.
         pub fn is_digit(self) -> bool = self >= '0' && self <= '9'
@@ -34,10 +34,10 @@ impl char {
     pub fn is_alpha(self) -> bool = self.is_lower() || self.is_upper()
 
     /// `'A'` to `'Z'`, or `'À'` to `'Þ'` but `'×'`.
-    pub fn is_upper(self) -> bool = (self >= 'A' && self <= 'Z') || (self >= 'À' && self <= 'Þ' && self != '×')
+    pub fn is_upper(self) -> bool = self >= 'A' && self <= 'Z' || self >= 'À' && self <= 'Þ' && self != '×'
 
     /// `'a'` to `'z'`, or `'ß'` to `'ÿ'` but `'÷'`.
-    pub fn is_lower(self) -> bool = (self >= 'a' && self <= 'z') || (self >= 'ß' && self <= 'ÿ' && self != '÷')
+    pub fn is_lower(self) -> bool = self >= 'a' && self <= 'z' || self >= 'ß' && self <= 'ÿ' && self != '÷'
 
     /// `'é'` as `'É'`; anything without an uppercase form, `'ß'`, `'ÿ'`, as it is.
     pub fn to_upper(self) -> char {
@@ -75,9 +75,9 @@ impl Display for char {
         }
         // The first byte says how many follow; each after it holds 6 bits.
         let mark: u32 = if len == 2 { 0xC0 } else if len == 3 { 0xE0 } else { 0xF0 }
-        to.put(0, (mark | (code >> (6 * (len - 1) as u32))) as u8)
+        to.put(0, (mark | code >> 6 * (len - 1) as u32) as u8)
         for i in 1..len {
-            to.put(i, (0x80 | ((code >> (6 * (len - 1 - i) as u32)) & 0x3F)) as u8)
+            to.put(i, (0x80 | code >> 6 * (len - 1 - i) as u32 & 0x3F) as u8)
         }
     }
 }

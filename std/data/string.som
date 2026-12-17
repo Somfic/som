@@ -181,7 +181,7 @@ impl Drop for string {
     fn drop(&mut self) {
         // `zeroed()` is a string with nothing behind it, which can be assigned over: nothing to
         // give back.
-        if (.view as *) == mem::null() {
+        if .view as * == mem::null() {
             return
         }
         let view = .view.at_mut(0)
@@ -267,12 +267,12 @@ impl Compare for string {
         let shared = .len.min(other.len)
         let bytes = c::memcmp(.data as *, other.data as *, shared)
         if bytes < 0 {
-            return Ordering::Less
+            return Less
         }
         if bytes > 0 {
-            return Ordering::Greater
+            return Greater
         }
-        if .len < other.len { Ordering::Less } else if .len > other.len { Ordering::Greater } else { Ordering::Equal }
+        if .len < other.len { Less } else if .len > other.len { Greater } else { Equal }
     }
 }
 
@@ -315,7 +315,7 @@ fn write_decimal(n: u64, to: *u8, start: usize, len: usize) {
     let mut at = start + len
     while at > start {
         at = at - 1
-        to.put(at, (48 + rest % 10) as u8)
+        to.put(at, (48 + rest % 10))
         rest = rest / 10
     }
 }
@@ -338,13 +338,13 @@ fn write_wide_decimal(n: u128, to: *u8, start: usize, len: usize) {
     let mut at = start + len
     while at > start {
         at = at - 1
-        to.put(at, (48 + rest % 10) as u8)
+        to.put(at, (48 + rest % 10))
         rest = rest / 10
     }
 }
 
 /// How far `n` is from 0, as a `u128`: `i128::MIN`'s too.
-fn wide_magnitude(n: i128) -> u128 = if n < 0 { (0 as u128) -% (n as u128) } else n as u128
+fn wide_magnitude(n: i128) -> u128 = if n < 0 { 0 as u128 -% n as u128 } else n as u128
 
 impl Display for u128 {
     prop display_len: usize = wide_decimal_len(*self)
@@ -373,7 +373,7 @@ impl<T: Integer> Display for T {
 }
 
 /// How far `n` is from 0, as a `u64`: `i64::MIN`'s too, which no `i64` holds.
-fn magnitude(n: i64) -> u64 = if n < 0 { (0 as u64) -% (n as u64) } else n as u64
+fn magnitude(n: i64) -> u64 = if n < 0 { 0 as u64 -% n as u64 } else n as u64
 
 impl Display for i64 {
     prop display_len: usize = decimal_len(magnitude(*self)) + (if *self < 0 1 else 0)
@@ -455,7 +455,7 @@ impl Display for string {
 }
 
 impl Display for cstr {
-    prop display_len: usize = c::strlen(*self) as usize
+    prop display_len: usize = c::strlen(*self)
     fn display(&self, to: *u8) { c::memcpy(to as *, *self as *, .display_len) }
 }
 
@@ -568,7 +568,7 @@ impl Iterator for Chars {
                 .at = .at + i
                 return '\u{FFFD}'
             }
-            code = (code << 6) | (next & 0x3F)
+            code = code << 6 | next & 0x3F
         }
         .at = .at + width
         code as char

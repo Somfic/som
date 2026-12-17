@@ -9,8 +9,8 @@ pub struct Random {
 /// `x` scrambled: close inputs give far apart outputs.
 fn scramble(x: u32) -> u32 {
     let h = x *% 747796405 +% 2891336453
-    let w = ((h >> ((h >> 28) + 4)) ^ h) *% 277803737
-    (w >> 22) ^ w
+    let w = (h >> (h >> 28) + 4 ^ h) *% 277803737
+    w >> 22 ^ w
 }
 
 impl Random {

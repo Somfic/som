@@ -24,7 +24,7 @@ struct ErrorData {
 
 impl Drop for Error {
     fn drop(&mut self) {
-        let data = .data.take(0)
+        let _data = .data.take(0)
         .data.free()
     }
 }
@@ -66,7 +66,7 @@ fn error_text(error: Error) -> string = error.text()
 /// What `fn main() -> !` exits with: 0, or 1 having said why it failed.
 fn main_exit(outcome: Outcome<()>) -> i32 {
     match outcome {
-        Outcome::Ok(done) => 0
+        Outcome::Ok(_done) => 0
         Outcome::Failed(error) => {
             let text = "error: {error}"
             c::fflush(mem::null())

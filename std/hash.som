@@ -18,7 +18,7 @@ impl Hasher {
     }
 
     pub fn write(&mut self, byte: u8) {
-        .state = (.state ^ byte as u64) *% 0x0000_0100_0000_01b3
+        .state = (.state ^ byte) *% 0x0000_0100_0000_01b3
     }
 
     /// Eight bytes at a time, as `u64`s, then what's left over as one more.
@@ -34,7 +34,7 @@ impl Hasher {
             let mut rest: u64 = 0
             let mut shift: u64 = 0
             while at < bytes.len {
-                rest = rest | (bytes[at] as u64) << shift
+                rest = rest | bytes[at] << shift
                 shift = shift + 8
                 at = at + 1
             }
@@ -45,16 +45,16 @@ impl Hasher {
     /// All 8 bytes at once: rotated, mixed in and multiplied, as FxHash does. `finish`
     /// mixes the bits well enough after.
     pub fn write(&mut self, n: u64) {
-        .state = (((.state << 5) | (.state >> 59)) ^ n) *% 0x517c_c1b7_2722_0a95
+        .state = ((.state << 5 | .state >> 59) ^ n) *% 0x517c_c1b7_2722_0a95
     }
 }
 
 fn mix(mut h: u64) -> u64 {
-    h = h ^ (h >> 33)
+    h = h ^ h >> 33
     h = h *% 0xff51_afd7_ed55_8ccd
-    h = h ^ (h >> 33)
+    h = h ^ h >> 33
     h = h *% 0xc4ce_b9fe_1a85_ec53
-    h ^ (h >> 33)
+    h ^ h >> 33
 }
 
 pub trait Hash {

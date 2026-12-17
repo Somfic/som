@@ -112,7 +112,7 @@ fn letter_o(x: f64, y: f64) -> bool = ring(x, y, 12.5, H / 2.0 - 0.5, 13.0, H / 
 fn letter_m(x: f64, y: f64) -> bool {
     let w = 40.0
     let middle = w / 2.0 - THICK / 2.0
-    if y >= H / 2.0 && ((x >= 0.0 && x < THICK) || (x >= middle && x < middle + THICK) || (x >= w - THICK && x < w)) {
+    if y >= H / 2.0 && (x >= 0.0 && x < THICK || x >= middle && x < middle + THICK || x >= w - THICK && x < w) {
         return true
     }
     let r = (w / 2.0 + THICK / 2.0) / 2.0
@@ -319,7 +319,7 @@ impl Rom {
             }
         }
         for fixup in self.fixups.as_slice() {
-            let word = ((*(self.code.get(fixup.at) else &0)) & 0xF000) | (*(self.labels.get(fixup.label) else &0))
+            let word = *(self.code.get(fixup.at) else &0) & 0xF000 | *(self.labels.get(fixup.label) else &0)
             let at = 2 * fixup.at
             if at + 1 < made.len {
                 made[at] = (word >> 8) as u8
@@ -335,7 +335,7 @@ fn bits(row: &[u8]) -> u8 {
     let mut b = 0 as u8
     let mut k = 0 as u8
     for c in row {
-        if c == '#' as u8 { b = b | (0x80 as u8 >> k) }
+        if c == '#' as u8 { b = b | 0x80 >> k }
         k += 1
     }
     b
@@ -385,7 +385,7 @@ while by < logo.height {
         for row in 0..4 {
             for k in 0..4 {
                 if logo.at(bx + k, by + row) {
-                    rows[row] = rows[row] | (0x80 as u8 >> k as u8)
+                    rows[row] = rows[row] | 0x80 >> k as u8
                     any = true
                 }
             }
@@ -406,9 +406,9 @@ let block_table = r.data(blocks)
 // one pixel of every block, the blocks in the order an 8-bit LFSR counts (1..255, those past
 // the last block skipped), and which pixel from a shuffled 16, moved on by the block's number.
 let mut order: List<u8> = List::empty()
-for k in 0..16 { order.push(k as u8) }
+for k in 0..16 { order.push(k) }
 for k in 0..15 {
-    let other = k + random.below((16 - k) as u32) as usize
+    let other = k + random.below((16 - k)) as usize
     let a = *(order.get(k) else &0)
     let b = *(order.get(other) else &0)
     if k < order.len && other < order.len { order[k] = b; order[other] = a }
@@ -450,7 +450,7 @@ for cy in 3..SUB_Y - 6 {
 let mut chosen: List<i32> = List::empty()
 let mut tries = 0
 while chosen.len < 16 && tries < 4000 && spots.len > 0 {
-    let spot = *(spots.get(random.below(spots.len as u32) as usize) else &0)
+    let spot = *(spots.get(random.below(spots.len as u32)) else &0)
     let mut apart = true
     for other in chosen.as_slice() {
         if (spot % 128 - other % 128).abs() + (spot / 128 - other / 128).abs() < 14 { apart = false }

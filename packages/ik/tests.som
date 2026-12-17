@@ -82,7 +82,7 @@ fn two_bone_works_on_a_limb_whose_parents_are_turned_and_whose_bones_differ() {
     // The hip is under a turned root: everything is turned a quarter about z, and the lower bone is 2.
     let mut skeleton = chain_along_x(3)
     skeleton.origin = Transform::new(vec3(0.0, 3.0, 0.0), Quat::from_axis_angle(vec3(0.0, 0.0, 1.0), 1.5707964))
-    let lower = skeleton.bind.get_mut(2) else @fail("no joint")
+    let lower = skeleton.bind.get_mut(2) else @fail "no joint"
     lower.position = vec3(2.0, 0.0, 0.0)
     let mut pose = skeleton.bind_pose()
     let target = vec3(1.0, 4.0, 0.5)
@@ -150,7 +150,7 @@ fn fabrik_stretches_a_chain_straight_at_a_target_it_cant_reach() {
 fn fabrik_keeps_each_joint_inside_its_limits_so_a_chain_that_cant_bend_far_enough_stops_short() {
     let skeleton = chain_along_x(4)
     let mut limits: List<anim::Limits> = List::empty()
-    for i in 0..4 {
+    for _i in 0..4 {
         let mut l = anim::Limits::free()
         // Each joint swings a tenth of a radian off the way it points at rest, the bone's own axis along x.
         l.axis = vec3(1.0, 0.0, 0.0)
@@ -161,7 +161,7 @@ fn fabrik_keeps_each_joint_inside_its_limits_so_a_chain_that_cant_bend_far_enoug
     let reached = fabrik(&skeleton, &mut pose, &all_of(4), vec3(0.0, 3.0, 0.0), &limits, 30)
     assert(!reached, "a target at right angles can't be had by joints that bend a tenth of a radian")
     for i in 0..3 {
-        let local = pose.locals.get(i) else @fail("no joint")
+        let local = pose.locals.get(i) else @fail "no joint"
         assert(
             limits[i].reach(local.rotation) < 1.05
             "joint {i} stayed in its limit: {limits[i].reach(local.rotation)}"

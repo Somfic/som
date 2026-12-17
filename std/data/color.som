@@ -26,7 +26,7 @@ pub enum Alpha {
 }
 
 /// How many numbers a colour is: three, and the alpha.
-pub fn channels(alpha: Alpha) -> usize = if alpha == Alpha::Translucent 4 else 3
+pub fn channels(alpha: Alpha) -> usize = if alpha == Translucent 4 else 3
 
 /// How a colour's amounts are meant.
 pub enum ColorSpace {
@@ -40,8 +40,8 @@ pub enum ColorSpace {
 
 pub fn rgb(r: f32, g: f32, b: f32) -> Color = vec3(r, g, b) as Color
 pub fn rgb(hex: u32) -> Color = vec3(
-    ((hex >> 16) & 255) as f32 / 255.0
-    ((hex >> 8) & 255) as f32 / 255.0
+    (hex >> 16 & 255) as f32 / 255.0
+    (hex >> 8 & 255) as f32 / 255.0
     (hex & 255) as f32 / 255.0
 ) as Color
 pub fn rgba(r: f32, g: f32, b: f32, a: f32) -> Color<Translucent> = vec4(r, g, b, a) as Color<Translucent>
@@ -106,13 +106,13 @@ impl Color {
 
     /// The light the screen gives off for it: each channel to the power of 2.2, the way a
     /// screen's brightness goes. To work out lighting with a colour that was written down.
-    pub fn to_linear(&self) -> Color<Linear> = (self.max(0.0).pow(2.2) as Vec3) as Color<Linear>
+    pub fn to_linear(&self) -> Color<Linear> = self.max(0.0).pow(2.2) as Vec3 as Color<Linear>
 }
 
 impl Color<Linear> {
     /// The light as the screen shows it: each channel to the power of 1 / 2.2, the way a
     /// screen's brightness goes. Last, after any tone mapping.
-    pub fn to_screen(&self) -> Color = (self.max(0.0).pow(1.0 / 2.2) as Vec3) as Color
+    pub fn to_screen(&self) -> Color = self.max(0.0).pow(1.0 / 2.2) as Vec3 as Color
 
     /// Light of any brightness eased into 0 to 1 (Reinhard): `c / (c + 1)`, dim light kept as
     /// it is and the brightest only nearing white.
@@ -122,7 +122,7 @@ impl Color<Linear> {
     /// than `reinhard`, the brightest going to white.
     pub fn aces(&self) -> Color<Linear> {
         let c = *self
-        ((c * (c * 2.51 + 0.03)) / (c * (c * 2.43 + 0.59) + 0.14)).clamp(0.0, 1.0)
+        (c * (c * 2.51 + 0.03) / (c * (c * 2.43 + 0.59) + 0.14)).clamp(0.0, 1.0)
     }
 
     /// Light of any brightness eased into 0 to 1 the way Blender's AgX does (Troy Sobotka's, with the curve fitted by a
@@ -143,7 +143,7 @@ impl Color<Linear> {
             -0.0528969 * x + 1.1519 * y - 0.0989612 * z
             -0.0529716 * x - 0.0980435 * y + 1.15107 * z
         )
-        ((shown.max(0.0).pow(2.2)) as Vec3) as Color<Linear>
+        shown.max(0.0).pow(2.2) as Vec3 as Color<Linear>
     }
 }
 
@@ -167,12 +167,12 @@ impl<A: Alpha, S: ColorSpace> Color<A, S> {
     // Red, green and blue alone: always there, but written in a region over `A`, so each
     // instance's indexing is checked with how many numbers it is known.
     @for (i0, p0) in [r, g, b] {
-        @if i0 < 3 || A == Alpha::Translucent {
+        @if i0 < 3 || A == Translucent {
             pub prop @ident(p0): f32 = (*self as Vector<@channels(A), f32>).components[i0]
         }
     }
 
-    @if A == Alpha::Translucent {
+    @if A == Translucent {
         /// How opaque it is: 0 not at all, 1 fully.
         pub prop a: f32 = (*self as Vector<@channels(A), f32>).components[3]
     }
@@ -182,21 +182,21 @@ impl<A: Alpha, S: ColorSpace> Color<A, S> {
     // alpha. One naming `a`, index 3, is only a translucent colour's.
     @for (i0, p0) in [r, g, b, a] {
         @for (i1, p1) in [r, g, b, a] {
-            @if (i0 < 3 && i1 < 3) || A == Alpha::Translucent {
+            @if i0 < 3 && i1 < 3 || A == Translucent {
                 pub prop @ident(p0, p1): Vec2 = {
                     let c = (*self as Vector<@channels(A), f32>).components
                     vec2(c[i0], c[i1])
                 }
             }
             @for (i2, p2) in [r, g, b, a] {
-                @if (i0 < 3 && i1 < 3 && i2 < 3) || A == Alpha::Translucent {
+                @if i0 < 3 && i1 < 3 && i2 < 3 || A == Translucent {
                     pub prop @ident(p0, p1, p2): Color<Opaque, S> = {
                         let c = (*self as Vector<@channels(A), f32>).components
                         vec3(c[i0], c[i1], c[i2]) as Color<Opaque, S>
                     }
                 }
                 @for (i3, p3) in [r, g, b, a] {
-                    @if (i0 < 3 && i1 < 3 && i2 < 3 && i3 < 3) || A == Alpha::Translucent {
+                    @if i0 < 3 && i1 < 3 && i2 < 3 && i3 < 3 || A == Translucent {
                         pub prop @ident(p0, p1, p2, p3): Color<Translucent, S> = {
                             let c = (*self as Vector<@channels(A), f32>).components
                             vec4(c[i0], c[i1], c[i2], c[i3]) as Color<Translucent, S>

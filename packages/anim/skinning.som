@@ -90,10 +90,10 @@ pub fn blend_linear(a: Mat4, wa: f32, b: Mat4, wb: f32, c: Mat4, wc: f32, d: Mat
 pub fn skin_matrix(palette: &List<Mat4>, joints: [u32; 4], weights: Vec4, dual: bool) -> Mat4 {
     let total = (weights.x + weights.y + weights.z + weights.w).max(0.00001)
     let one: Mat4 = Matrix::identity()
-    let a = *(palette.get(joints[0] as usize) else return one)
-    let b = *(palette.get(joints[1] as usize) else return one)
-    let c = *(palette.get(joints[2] as usize) else return one)
-    let d = *(palette.get(joints[3] as usize) else return one)
+    let a = *(palette.get(joints[0]) else return one)
+    let b = *(palette.get(joints[1]) else return one)
+    let c = *(palette.get(joints[2]) else return one)
+    let d = *(palette.get(joints[3]) else return one)
     if dual {
         return blend_dual(a, weights.x / total, b, weights.y / total, c, weights.z / total, d, weights.w / total)
     }
