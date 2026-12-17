@@ -2,29 +2,39 @@
 
 /// What a skeleton calls the joints that have a posture: a name for each, which `fit` looks up. `Joints::humanoid()` is the common rig naming.
 pub struct Joints {
-    pub left_hip: string,
-    pub right_hip: string,
-    pub left_knee: string,
-    pub right_knee: string,
-    pub left_ankle: string,
-    pub right_ankle: string,
-    pub waist: string,
-    pub neck: string,
+    pub left_hip: string
+    pub right_hip: string
+    pub left_knee: string
+    pub right_knee: string
+    pub left_ankle: string
+    pub right_ankle: string
+    pub waist: string
+    pub neck: string
     /// The joint the head is: its face, eyes and jaw hang from it, and turn with it as one.
-    pub head: string,
-    pub left_shoulder: string,
-    pub right_shoulder: string,
-    pub left_elbow: string,
-    pub right_elbow: string,
+    pub head: string
+    pub left_shoulder: string
+    pub right_shoulder: string
+    pub left_elbow: string
+    pub right_elbow: string
 }
 
 impl Joints {
     /// The names a humanoid rig usually has (Mixamo's, without its prefix).
     pub fn humanoid() -> Joints = Joints {
-        left_hip: string::from("LeftUpLeg"), right_hip: string::from("RightUpLeg"), left_knee: string::from("LeftLeg"), right_knee: string::from("RightLeg"),
-        left_ankle: string::from("LeftFoot"), right_ankle: string::from("RightFoot"), waist: string::from("Spine"), neck: string::from("Neck"), head: string::from("Head"),
-        left_shoulder: string::from("LeftArm"), right_shoulder: string::from("RightArm"), left_elbow: string::from("LeftForeArm"), right_elbow: string::from("RightForeArm"),
-    };
+        left_hip: string::from("LeftUpLeg")
+        right_hip: string::from("RightUpLeg")
+        left_knee: string::from("LeftLeg")
+        right_knee: string::from("RightLeg")
+        left_ankle: string::from("LeftFoot")
+        right_ankle: string::from("RightFoot")
+        waist: string::from("Spine")
+        neck: string::from("Neck")
+        head: string::from("Head")
+        left_shoulder: string::from("LeftArm")
+        right_shoulder: string::from("RightArm")
+        left_elbow: string::from("LeftForeArm")
+        right_elbow: string::from("RightForeArm")
+    }
 }
 
 /// The names other rigs give them: for a rig that has names `Joints::humanoid()` doesn't, as RiggedFigure's.
@@ -38,24 +48,54 @@ impl Joints {
 
     /// XNALara's (XPS) rig: words apart and lowercase, `leg left thigh`, `arm left elbow`, the upper arm `arm left shoulder 2` (its 1 is the collarbone), and `spine 1` the first above the hips.
     pub fn xps() -> Joints = Joints {
-        left_hip: string::from("leg left thigh"), right_hip: string::from("leg right thigh"), left_knee: string::from("leg left knee"), right_knee: string::from("leg right knee"),
-        left_ankle: string::from("leg left ankle"), right_ankle: string::from("leg right ankle"), waist: string::from("spine 1"), neck: string::from("head neck lower"), head: string::from("head neck upper"),
-        left_shoulder: string::from("arm left shoulder 2"), right_shoulder: string::from("arm right shoulder 2"), left_elbow: string::from("arm left elbow"), right_elbow: string::from("arm right elbow"),
-    };
+        left_hip: string::from("leg left thigh")
+        right_hip: string::from("leg right thigh")
+        left_knee: string::from("leg left knee")
+        right_knee: string::from("leg right knee")
+        left_ankle: string::from("leg left ankle")
+        right_ankle: string::from("leg right ankle")
+        waist: string::from("spine 1")
+        neck: string::from("head neck lower")
+        head: string::from("head neck upper")
+        left_shoulder: string::from("arm left shoulder 2")
+        right_shoulder: string::from("arm right shoulder 2")
+        left_elbow: string::from("arm left elbow")
+        right_elbow: string::from("arm right elbow")
+    }
 
     /// Nero's (the Devil May Cry rig, also XNALara): `body lower` the hips, `leg left leg1` the thigh, `arm left arm1` the upper arm, `head neck` and `head head` above `body spine1`.
     pub fn nero() -> Joints = Joints {
-        left_hip: string::from("leg left leg1"), right_hip: string::from("leg right leg1"), left_knee: string::from("leg left leg2"), right_knee: string::from("leg right leg2"),
-        left_ankle: string::from("leg left foot"), right_ankle: string::from("leg right foot"), waist: string::from("body spine1"), neck: string::from("head neck"), head: string::from("head head"),
-        left_shoulder: string::from("arm left arm1"), right_shoulder: string::from("arm right arm1"), left_elbow: string::from("arm left arm2"), right_elbow: string::from("arm right arm2"),
-    };
+        left_hip: string::from("leg left leg1")
+        right_hip: string::from("leg right leg1")
+        left_knee: string::from("leg left leg2")
+        right_knee: string::from("leg right leg2")
+        left_ankle: string::from("leg left foot")
+        right_ankle: string::from("leg right foot")
+        waist: string::from("body spine1")
+        neck: string::from("head neck")
+        head: string::from("head head")
+        left_shoulder: string::from("arm left arm1")
+        right_shoulder: string::from("arm right arm1")
+        left_elbow: string::from("arm left arm2")
+        right_elbow: string::from("arm right arm2")
+    }
 
     /// Nico's (the game's own names): `Hip`, `Waist`, `L Thigh`, `L Shin`, `L UpperArm`, `L Forearm`, `Neck` and `Head`.
     pub fn nico() -> Joints = Joints {
-        left_hip: string::from("L Thigh"), right_hip: string::from("R Thigh"), left_knee: string::from("L Shin"), right_knee: string::from("R Shin"),
-        left_ankle: string::from("L Foot"), right_ankle: string::from("R Foot"), waist: string::from("Waist"), neck: string::from("Neck"), head: string::from("Head"),
-        left_shoulder: string::from("L UpperArm"), right_shoulder: string::from("R UpperArm"), left_elbow: string::from("L Forearm"), right_elbow: string::from("R Forearm"),
-    };
+        left_hip: string::from("L Thigh")
+        right_hip: string::from("R Thigh")
+        left_knee: string::from("L Shin")
+        right_knee: string::from("R Shin")
+        left_ankle: string::from("L Foot")
+        right_ankle: string::from("R Foot")
+        waist: string::from("Waist")
+        neck: string::from("Neck")
+        head: string::from("Head")
+        left_shoulder: string::from("L UpperArm")
+        right_shoulder: string::from("R UpperArm")
+        left_elbow: string::from("L Forearm")
+        right_elbow: string::from("R Forearm")
+    }
 
     /// The names a skeleton uses, told by a joint only that rig has; `fallback` if it is none of those known.
     pub fn of_skeleton(skeleton: &(anim::Skeleton?), fallback: Joints) -> Joints {
@@ -70,27 +110,53 @@ impl Joints {
 
     /// Another the same as this: for what keeps its own, as a doll does.
     pub fn copy(&self) -> Joints = Joints {
-        left_hip: Share::share(&self.left_hip), right_hip: Share::share(&self.right_hip), left_knee: Share::share(&self.left_knee), right_knee: Share::share(&self.right_knee),
-        left_ankle: Share::share(&self.left_ankle), right_ankle: Share::share(&self.right_ankle), waist: Share::share(&self.waist), neck: Share::share(&self.neck), head: Share::share(&self.head),
-        left_shoulder: Share::share(&self.left_shoulder), right_shoulder: Share::share(&self.right_shoulder), left_elbow: Share::share(&self.left_elbow), right_elbow: Share::share(&self.right_elbow),
-    };
+        left_hip: Share::share(&self.left_hip)
+        right_hip: Share::share(&self.right_hip)
+        left_knee: Share::share(&self.left_knee)
+        right_knee: Share::share(&self.right_knee)
+        left_ankle: Share::share(&self.left_ankle)
+        right_ankle: Share::share(&self.right_ankle)
+        waist: Share::share(&self.waist)
+        neck: Share::share(&self.neck)
+        head: Share::share(&self.head)
+        left_shoulder: Share::share(&self.left_shoulder)
+        right_shoulder: Share::share(&self.right_shoulder)
+        left_elbow: Share::share(&self.left_elbow)
+        right_elbow: Share::share(&self.right_elbow)
+    }
 
     /// RiggedFigure's, the Khronos sample humanoid: a torso of three joints, a neck of two, an arm and a leg each of three (and a foot).
     pub fn figure() -> Joints = Joints {
-        left_hip: string::from("leg_joint_L_1"), right_hip: string::from("leg_joint_R_1"), left_knee: string::from("leg_joint_L_2"), right_knee: string::from("leg_joint_R_2"),
-        left_ankle: string::from("leg_joint_L_3"), right_ankle: string::from("leg_joint_R_3"), waist: string::from("torso_joint_2"), neck: string::from("neck_joint_1"), head: string::from("neck_joint_2"),
-        left_shoulder: string::from("arm_joint_L_1"), right_shoulder: string::from("arm_joint_R_1"), left_elbow: string::from("arm_joint_L_2"), right_elbow: string::from("arm_joint_R_2"),
-    };
+        left_hip: string::from("leg_joint_L_1")
+        right_hip: string::from("leg_joint_R_1")
+        left_knee: string::from("leg_joint_L_2")
+        right_knee: string::from("leg_joint_R_2")
+        left_ankle: string::from("leg_joint_L_3")
+        right_ankle: string::from("leg_joint_R_3")
+        waist: string::from("torso_joint_2")
+        neck: string::from("neck_joint_1")
+        head: string::from("neck_joint_2")
+        left_shoulder: string::from("arm_joint_L_1")
+        right_shoulder: string::from("arm_joint_R_1")
+        left_elbow: string::from("arm_joint_L_2")
+        right_elbow: string::from("arm_joint_R_2")
+    }
 }
 
 /// How wide a joint swings and how far it twists, by which joint of the person it is, going by `joints`' names: the shoulders and hips round, the spine and neck little, the rest a middling amount.
 mod fn range_of(skeleton: &anim::Skeleton, joints: &Joints, i: usize) -> ragdoll::Articulation {
     let name = skeleton.names.get(i) else return ragdoll::Articulation::Loose { swing: 0.8, twist: 0.5 }
-    if *name == joints.left_shoulder || *name == joints.right_shoulder { return ragdoll::Articulation::Loose { swing: 1.9, twist: 1.2 } }
-    if *name == joints.left_hip || *name == joints.right_hip { return ragdoll::Articulation::Loose { swing: 1.5, twist: 0.7 } }
+    if *name == joints.left_shoulder || *name == joints.right_shoulder {
+        return ragdoll::Articulation::Loose { swing: 1.9, twist: 1.2 }
+    }
+    if *name == joints.left_hip || *name == joints.right_hip {
+        return ragdoll::Articulation::Loose { swing: 1.5, twist: 0.7 }
+    }
     if *name == joints.waist { return ragdoll::Articulation::Loose { swing: 0.5, twist: 0.4 } }
     if *name == joints.neck { return ragdoll::Articulation::Loose { swing: 0.7, twist: 0.6 } }
-    if *name == joints.left_ankle || *name == joints.right_ankle { return ragdoll::Articulation::Loose { swing: 0.6, twist: 0.3 } }
+    if *name == joints.left_ankle || *name == joints.right_ankle {
+        return ragdoll::Articulation::Loose { swing: 0.6, twist: 0.3 }
+    }
     ragdoll::Articulation::Loose { swing: 0.6, twist: 0.4 }
 }
 
@@ -107,4 +173,3 @@ mod fn hinge_of(skeleton: &anim::Skeleton, joints: &Joints, i: usize, forward: V
     if *name == joints.left_elbow || *name == joints.right_elbow { return forward }
     none
 }
-

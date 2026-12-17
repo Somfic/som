@@ -20,7 +20,9 @@ impl pipeline::Pass<realtime::Frame> for Prepare {
         frame.gbuffer.still = frame.camera.same_view(&frame.gbuffer.seen)
         frame.gbuffer.last_camera = frame.gbuffer.seen
         frame.gbuffer.seen = frame.camera
-        frame.gbuffer.jitter = if frame.settings.post.anti_aliasing == post::AntiAliasing::Temporal { surfaces::jitter_of(frame.counter) } else { vec2(0.0, 0.0) }
+        frame.gbuffer.jitter = if frame.settings.post.anti_aliasing == post::AntiAliasing::Temporal {
+            surfaces::jitter_of(frame.counter)
+        } else { vec2(0.0, 0.0) }
         if frame.lights.len > realtime::MOST_LIGHTS { @fail("too many lights") }
         let count = frame.lights.len
         frame.shadows.sun = count as u32
@@ -51,15 +53,24 @@ impl pipeline::Pass<realtime::Frame> for Prepare {
                 frame.shadows.texel = size * (realtime::SHADOW_SIZE as f32 / map_size as f32)
                 if frame.settings.shadows.is_cascaded() {
                     let cascade_size = realtime::cascade_size(frame.settings.shadows)
-                    if frame.shadows.cascade_map.width != cascade_size { frame.shadows.cascade_map = gpu.depth_map(cascade_size, cascade_size, realtime::CASCADES) }
+                    if frame.shadows.cascade_map.width != cascade_size {
+                        frame.shadows.cascade_map = gpu.depth_map(cascade_size, cascade_size, realtime::CASCADES)
+                    }
                     let aspect = frame.gbuffer.surfaces.width as f32 / (frame.gbuffer.surfaces.height as f32).max(1.0)
-                    let mut cascades = shadows::fit_cascades(frame.camera, aspect, low, high, -lamp.direction, cascade_size)
+                    let mut cascades = shadows::fit_cascades(
+                        frame.camera
+                        aspect
+                        low
+                        high
+                        -lamp.direction
+                        cascade_size
+                    )
                     match frame.settings.shadows {
                         realtime::Shadows::Cascaded(settings) => {
                             cascades.softness = settings.softness.max(0.0)
                             cascades.search_taps = settings.search_taps()
                             cascades.taps = settings.filter_taps()
-                        },
+                        }
                         _ => {}
                     }
                     frame.shadows.cascades = cascades

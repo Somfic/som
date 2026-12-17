@@ -1,6 +1,6 @@
 // `som test packages/rndr` runs these, with the rest of the engine's.
 
-fn gizmo_near(a: f32, b: f32) -> bool = (a - b).abs() < 0.0005;
+fn gizmo_near(a: f32, b: f32) -> bool = (a - b).abs() < 0.0005
 
 @test
 fn a_ray_meets_a_ball_where_its_surface_is_and_misses_one_beside_it() {
@@ -26,7 +26,10 @@ fn a_ray_meets_a_capsule_on_its_straight_part_on_its_ends_and_not_beside_it() {
     let beyond = capsule_hit(vec3(0.0, 5.0, 5.0), vec3(0.0, 0.0, -1.0), a, b, 1.0)
     assert(beyond < 0.0, "a ray past the end, higher than the ball, misses")
     let rounded = capsule_hit(vec3(0.0, 2.9, 5.0), vec3(0.0, 0.0, -1.0), a, b, 1.0)
-    assert(rounded > 4.0 && rounded < 5.0, "the ray past the straight part, through the ball on the end, meets it further than the side: {rounded}")
+    assert(
+        rounded > 4.0 && rounded < 5.0
+        "the ray past the straight part, through the ball on the end, meets it further than the side: {rounded}"
+    )
     let along = capsule_hit(vec3(0.0, 5.0, 0.0), vec3(0.0, -1.0, 0.0), a, b, 1.0)
     assert(gizmo_near(along, 2.0), "straight down its length meets the top ball: {along}")
 }
@@ -37,4 +40,3 @@ fn a_capsule_with_both_ends_at_one_place_is_a_ball() {
     let t = capsule_hit(vec3(1.0, 2.0, 10.0), vec3(0.0, 0.0, -1.0), c, c, 0.5)
     assert(gizmo_near(t, 6.5), "{t}")
 }
-

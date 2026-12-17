@@ -5,18 +5,18 @@
 /// over it, and over that the eaves come out `eaves` under a roof that rises `rise` to a point. Of the tags `corbel_tag` (the cone), `tag` (the wall), `eaves_tag` and `roof_tag`. What it
 /// stands in is a `Solid` of the scene once it is built, so that what is made after it (merlons on the top it stands by) is not where it is.
 pub struct Bartizan {
-    pub tag: string,
-    pub corbel_tag: string,
-    pub eaves_tag: string,
-    pub roof_tag: string,
-    pub when: fn(&Corner) -> bool,
-    pub out: f32,
-    pub radius: f32,
-    pub sides: usize,
-    pub corbel: f32,
-    pub height: f32,
-    pub eaves: f32,
-    pub rise: f32,
+    pub tag: string
+    pub corbel_tag: string
+    pub eaves_tag: string
+    pub roof_tag: string
+    pub when: fn(&Corner) -> bool
+    pub out: f32
+    pub radius: f32
+    pub sides: usize
+    pub corbel: f32
+    pub height: f32
+    pub eaves: f32
+    pub rise: f32
 }
 
 impl Detail for Bartizan {
@@ -39,6 +39,8 @@ impl Detail for Bartizan {
         profile.to(.eaves, base + .height + 0.15, Share::share(&.eaves_tag))
         profile.to(middle, base + .height + 0.15 + .rise, Share::share(&.roof_tag))
         turned(&mut scene.built, &ring, &profile)
-        scene.solids.push(Solid { footprint: offset(&ring, .eaves), top: base + .height + 0.15 + .rise, bottom: base - .corbel })
+        scene.solids.push(
+            Solid { footprint: offset(&ring, .eaves), top: base + .height + 0.15 + .rise, bottom: base - .corbel }
+        )
     }
 }

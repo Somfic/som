@@ -18,12 +18,12 @@ impl Copy for AntiAliasing {}
 /// What temporal antialiasing goes by: where each surface was in the frame before (the G-buffer of this frame and of the one before's, and where the camera was), how the frame is looked through (`jitter`), and
 /// whether the camera is still.
 pub struct Motion {
-    pub camera: gpu::Camera,
-    pub last_camera: gpu::Camera,
-    pub jitter: Vec2,
-    pub still: bool,
-    pub surfaces: gpu::Image<gbuffer::Surface>,
-    pub previous: gpu::Image<gbuffer::Surface>,
+    pub camera: gpu::Camera
+    pub last_camera: gpu::Camera
+    pub jitter: Vec2
+    pub still: bool
+    pub surfaces: gpu::Image<gbuffer::Surface>
+    pub previous: gpu::Image<gbuffer::Surface>
 }
 
 /// What the passes here ask of a frame: its pictures (the light drawn, in linear amounts, which `picture` is; and `finished`, what is shown, which the passes make of it), the exposure
@@ -54,10 +54,14 @@ pub trait Target {
 }
 
 /// A copy of the handle of `image`, which a kernel is given to read while the frame is borrowed to write: the same picture on the GPU.
-mod fn handle_of<T>(image: &gpu::Image<T>) -> gpu::Image<T> = gpu::Image { id: image.id, width: image.width, height: image.height };
+mod fn handle_of<T>(image: &gpu::Image<T>) -> gpu::Image<T> = gpu::Image {
+    id: image.id
+    width: image.width
+    height: image.height
+}
 
 /// A copy of the handle of `buffer`.
-mod fn buffer_of<T>(buffer: &gpu::Buffer<T>) -> gpu::Buffer<T> = gpu::Buffer { id: buffer.id, len: buffer.len };
+mod fn buffer_of<T>(buffer: &gpu::Buffer<T>) -> gpu::Buffer<T> = gpu::Buffer { id: buffer.id, len: buffer.len }
 
 /// What a pass that made `image` says it made, for a viewer to draw.
 fn showing(name: string, image: &gpu::Image<Vec4>) -> List<pipeline::Output> {
@@ -68,11 +72,11 @@ fn showing(name: string, image: &gpu::Image<Vec4>) -> List<pipeline::Output> {
 
 /// Measures the picture for the exposure.
 pub struct Expose {
-    time: wgpu::Span,
+    time: wgpu::Span
 }
 
 impl Expose {
-    pub fn new(gpu: &wgpu::Gpu) -> Expose = Expose { time: wgpu::Span::new(gpu) };
+    pub fn new(gpu: &wgpu::Gpu) -> Expose = Expose { time: wgpu::Span::new(gpu) }
 }
 
 impl<F: Target> pipeline::Pass<F> for Expose {
@@ -96,11 +100,11 @@ impl<F: Target> pipeline::Pass<F> for Expose {
 
 /// The picture, as it is.
 pub struct NoAntialias {
-    kernel: wgpu::Kernel<Vec4>,
+    kernel: wgpu::Kernel<Vec4>
 }
 
 impl NoAntialias {
-    pub fn new() -> NoAntialias = NoAntialias { kernel: wgpu::Kernel::empty() };
+    pub fn new() -> NoAntialias = NoAntialias { kernel: wgpu::Kernel::empty() }
 }
 
 impl<F: Target> pipeline::Pass<F> for NoAntialias {
@@ -117,17 +121,17 @@ impl<F: Target> pipeline::Pass<F> for NoAntialias {
 /// Each frame blended with the one before's, a surface from where it was (`antialiased`, with the jitter taken in), and looking
 /// through a different place in each pixel each frame (the G-buffer's jitter), so the edges come to be smooth.
 pub struct TemporalAntialias {
-    history: gpu::History<Vec4>,
-    smooth: wgpu::Kernel<Vec4>,
-    publish: wgpu::Kernel<Vec4>,
+    history: gpu::History<Vec4>
+    smooth: wgpu::Kernel<Vec4>
+    publish: wgpu::Kernel<Vec4>
 }
 
 impl TemporalAntialias {
     pub fn new(gpu: &mut wgpu::Gpu) -> TemporalAntialias {
         TemporalAntialias {
-            history: gpu::History::new(gpu.image(1, 1), gpu.image(1, 1)),
-            smooth: wgpu::Kernel::empty(),
-            publish: wgpu::Kernel::empty(),
+            history: gpu::History::new(gpu.image(1, 1), gpu.image(1, 1))
+            smooth: wgpu::Kernel::empty()
+            publish: wgpu::Kernel::empty()
         }
     }
 }
@@ -150,7 +154,11 @@ impl<F: Target> pipeline::Pass<F> for TemporalAntialias {
             let before = &self.history.before
             let last = &motion.previous
             let surfaces = &motion.surfaces
-            self.smooth.fill(gpu, &mut self.history.now, (p) => antialiased(&picture, &*before, &*last, last_camera, camera, surfaces.get(p), p, jitter, blend))
+            self.smooth.fill(
+                gpu
+                &mut self.history.now
+                (p) => antialiased(&picture, &*before, &*last, last_camera, camera, surfaces.get(p), p, jitter, blend)
+            )
         }
         self.history.end(counter)
         {
@@ -217,8 +225,12 @@ fn fxaa(picture: &gpu::Image<Vec4>, exposure: &gpu::Buffer<f32>, tonemap: Tonema
     let way = vec2((along.x * scale).clamp(-FXAA_SPAN, FXAA_SPAN), (along.y * scale).clamp(-FXAA_SPAN, FXAA_SPAN))
     let x = p.x as f32 + 0.5
     let y = p.y as f32 + 0.5
-    let near = (smooth_at(picture, x - way.x / 6.0, y - way.y / 6.0) + smooth_at(picture, x + way.x / 6.0, y + way.y / 6.0)) * 0.5
-    let far = near * 0.5 + (smooth_at(picture, x - way.x * 0.5, y - way.y * 0.5) + smooth_at(picture, x + way.x * 0.5, y + way.y * 0.5)) * 0.25
+    let near = (
+        smooth_at(picture, x - way.x / 6.0, y - way.y / 6.0) + smooth_at(picture, x + way.x / 6.0, y + way.y / 6.0)
+    ) * 0.5
+    let far = near * 0.5
+        + (smooth_at(picture, x - way.x * 0.5, y - way.y * 0.5) + smooth_at(picture, x + way.x * 0.5, y + way.y * 0.5))
+            * 0.25
     let wide = shown_brightness(far, exposure, tonemap)
     let done = if wide < least || wide > most { near } else { far }
     vec4(done.x, done.y, done.z, here.w)
@@ -226,11 +238,11 @@ fn fxaa(picture: &gpu::Image<Vec4>, exposure: &gpu::Buffer<f32>, tonemap: Tonema
 
 /// The picture with its edges smoothed by FXAA: one frame's worth of pixels, so it needs nothing from the frame before and works while the camera moves.
 pub struct FxaaAntialias {
-    kernel: wgpu::Kernel<Vec4>,
+    kernel: wgpu::Kernel<Vec4>
 }
 
 impl FxaaAntialias {
-    pub fn new() -> FxaaAntialias = FxaaAntialias { kernel: wgpu::Kernel::empty() };
+    pub fn new() -> FxaaAntialias = FxaaAntialias { kernel: wgpu::Kernel::empty() }
 }
 
 impl<F: Target> pipeline::Pass<F> for FxaaAntialias {

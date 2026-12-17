@@ -5,15 +5,15 @@ use som::mem
 /// Two columns, `a` and `b`, by their place among a world's, whose first `len` values are of the entities that have both, the same entity at the same place in each.
 @Copy
 mod struct Grouping {
-    a: usize,
-    b: usize,
-    len: usize,
+    a: usize
+    b: usize
+    len: usize
 }
 
 impl World {
     /// Keeps the entities that have an `A` and a `B` together at the front of both columns, so `query_both<A, B>` and `query_mut_with<A, B>` (or with `B` and `A`) go through them as quickly as
     /// through a list of both. Each of `A` and `B` can be in one group: fails if one already is, or if they're the same type. Adding or taking away an `A` or a `B` costs a little more, a swap in each.
-    pub fn group<A: Inspect, B: Inspect>(&mut self) -> ! {
+    pub fn group<A: Inspect, B: Inspect>(&mut self) -> !{
         let a_id = mem::type_id<A>()
         let b_id = mem::type_id<B>()
         if a_id == b_id { fail "`{mem::type_name<A>()}` can't be grouped with itself" }

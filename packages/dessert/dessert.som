@@ -74,31 +74,31 @@ use som::mem
 /// number, found a string`.
 pub struct Error {
     /// What went wrong, without where.
-    pub message: string,
+    pub message: string
     /// The steps of the path, outermost first, each one character of its kind and then its
     /// text, and a byte 31 after it: `f` a field, `i` an index, `v` a variant.
     /// One text and not a list, because the compiler stops (`no copy of struct`) where a
     /// failure with a `List` of its own is matched by its fields, as the derive does to add a
     /// step; `segments` has them as `Segment`s.
-    mod steps: string,
+    mod steps: string
 }
 
 /// One step of the way to the value that failed.
 pub enum Segment {
     /// A struct's field, or a variant's: `mode`.
-    Field(string),
+    Field(string)
     /// An element of a list, an array or a tuple: `[2]`.
-    Index(usize),
+    Index(usize)
     /// An enum's variant: `Circle`.
-    Variant(string),
+    Variant(string)
 }
 
 impl Segment {
     /// This step as written in a path: `.mode`, `[2]`.
     fn text(&self) -> string = match self {
-        Field(name) => ".{name}",
-        Index(at) => "[{at}]",
-        Variant(name) => ".{name}",
+        Field(name) => ".{name}"
+        Index(at) => "[{at}]"
+        Variant(name) => ".{name}"
     }
 }
 
@@ -111,11 +111,11 @@ impl Error {
 
     /// `expected a number, found a string`: `wanted` and `found` each with its article.
     pub fn expected(wanted: &string, found: &string) -> Error =
-        Error::new("expected {wanted}, found {found}")
+    Error::new("expected {wanted}, found {found}")
 
     /// `257 doesn't fit in a u8`.
     pub fn doesnt_fit(value: &string, into: &string) -> Error =
-        Error::new("{value} doesn't fit in a {into}")
+    Error::new("{value} doesn't fit in a {into}")
 
     /// `missing field `port``.
     pub fn missing_field(name: &string) -> Error = Error::new("missing field `{name}`")
@@ -132,15 +132,15 @@ impl Error {
     /// This failure, one step further out: it happened in field `name` of what the caller is
     /// reading or writing.
     mod fn in_field(message: &string, steps: &string, name: &string) -> Error =
-        Error::stepped(message, steps, "f{name}")
+    Error::stepped(message, steps, "f{name}")
 
     /// This failure, in element `at`.
     mod fn in_index(message: &string, steps: &string, at: usize) -> Error =
-        Error::stepped(message, steps, "i{at}")
+    Error::stepped(message, steps, "i{at}")
 
     /// This failure, in what a variant holds.
     mod fn in_variant(message: &string, steps: &string, name: &string) -> Error =
-        Error::stepped(message, steps, "v{name}")
+    Error::stepped(message, steps, "v{name}")
 
     fn stepped(message: &string, steps: &string, step: string) -> Error {
         let mut all: List<u8> = List::with_capacity(step.len + steps.len + 1)
@@ -178,9 +178,9 @@ mod fn path_of(steps: &string) -> string {
         if first {
             // A path starts with its first field's name, not a dot.
             match segment {
-                Field(name) => text = Share::share(name),
-                Variant(name) => text = Share::share(name),
-                _ => text = segment.text(),
+                Field(name) => text = Share::share(name)
+                Variant(name) => text = Share::share(name)
+                _ => text = segment.text()
             }
         } else {
             text = text + segment.text()
@@ -220,11 +220,11 @@ impl Error {
 /// What `Deserializer::next_field` found.
 pub enum Field {
     /// The struct has no more fields: it is read, and the format has gone past its end.
-    End,
+    End
     /// The next field, by its place in the names `begin_struct` was given.
-    Known(usize),
+    Known(usize)
     /// A field with a name the struct has none by: the caller reads it with `skip_value`.
-    Unknown(string),
+    Unknown(string)
 }
 
 /// What a format writes values into. A value calls these in order and the format turns them
@@ -298,7 +298,7 @@ pub trait Deserializer {
     pub fn float32(&mut self) -> f32!Error
     pub fn float64(&mut self) -> f64!Error
     pub fn text(&mut self) -> string!Error
-    pub fn bytes(&mut self) -> List<u8>!Error
+    pub fn bytes(&mut self) -> List<u8> !Error
     /// Whether an optional has a value. If it does, the value is read next.
     pub fn option(&mut self) -> bool!Error
     pub fn unit(&mut self) -> !Error
@@ -355,7 +355,7 @@ pub attribute Deserialize
 /// A list of bytes written as bytes, `Serializer::bytes`, rather than as a list of numbers:
 /// a `List<u8>` can't be, since it is a list of `u8` and is written as one.
 pub struct Bytes {
-    pub data: List<u8>,
+    pub data: List<u8>
 }
 
 impl Bytes {

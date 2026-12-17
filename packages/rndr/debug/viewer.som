@@ -6,11 +6,11 @@
 /// shader is given.
 @Eq @Copy
 pub enum Channel {
-    Colour = 0,
-    Red = 1,
-    Green = 2,
-    Blue = 3,
-    Weight = 4,
+    Colour = 0
+    Red = 1
+    Green = 2
+    Blue = 3
+    Weight = 4
 }
 
 impl Channel {
@@ -33,24 +33,27 @@ pub @const CHANNELS: i32 = 5
 
 /// A corner of the quad the output is drawn on, across the whole target.
 struct ViewSpot {
-    pub position: Vec2,
+    pub position: Vec2
 }
 
 /// What the colour draw is told: the image, and how to turn it to colours.
 struct Look {
-    pub image: gpu::Image<Vec4>,
-    pub width: f32,
-    pub height: f32,
+    pub image: gpu::Image<Vec4>
+    pub width: f32
+    pub height: f32
     /// What the light is multiplied by, 2 to the power of the stops asked for.
-    pub scale: f32,
-    pub channel: i32,
+    pub scale: f32
+    pub channel: i32
     /// 1 for the film curve (ACES) on the light, 0 for it as it is, cut off at 1.
-    pub curve: i32,
+    pub curve: i32
 }
 
 @vertex
 fn view_corner(c: ViewSpot, u: &Look) -> gpu::Vertex<Vec2> {
-    gpu::Vertex { position: vec4(c.position.x, c.position.y, 0.0, 1.0), passed: vec2(c.position.x * 0.5 + 0.5, 0.5 - c.position.y * 0.5) }
+    gpu::Vertex {
+        position: vec4(c.position.x, c.position.y, 0.0, 1.0)
+        passed: vec2(c.position.x * 0.5 + 0.5, 0.5 - c.position.y * 0.5)
+    }
 }
 
 /// The pixel of the image at `uv`, as its channel says, for a screen.
@@ -69,14 +72,13 @@ fn view_colour(uv: Vec2, u: &Look) -> Vec4 {
     vec4(screen.x, screen.y, screen.z, 1.0)
 }
 
-
 /// What the G-buffer draw is told: what each pixel sees, the camera, and which map of it (a `Map`'s number).
 struct SurfacesLook {
-    pub surfaces: gpu::Image<gbuffer::Surface>,
-    pub camera: gpu::Camera,
-    pub width: f32,
-    pub height: f32,
-    pub map: i32,
+    pub surfaces: gpu::Image<gbuffer::Surface>
+    pub camera: gpu::Camera
+    pub width: f32
+    pub height: f32
+    pub map: i32
 }
 
 @fragment
@@ -90,19 +92,25 @@ fn view_surfaces(uv: Vec2, u: &SurfacesLook) -> Vec4 {
 
 /// What the depth draw is told: the shadow map.
 struct DepthLook {
-    pub depth: gpu::DepthMap,
-    pub width: f32,
-    pub height: f32,
+    pub depth: gpu::DepthMap
+    pub width: f32
+    pub height: f32
 }
 
 @vertex
 fn view_depth_corner(c: ViewSpot, u: &DepthLook) -> gpu::Vertex<Vec2> {
-    gpu::Vertex { position: vec4(c.position.x, c.position.y, 0.0, 1.0), passed: vec2(c.position.x * 0.5 + 0.5, 0.5 - c.position.y * 0.5) }
+    gpu::Vertex {
+        position: vec4(c.position.x, c.position.y, 0.0, 1.0)
+        passed: vec2(c.position.x * 0.5 + 0.5, 0.5 - c.position.y * 0.5)
+    }
 }
 
 @vertex
 fn view_surfaces_corner(c: ViewSpot, u: &SurfacesLook) -> gpu::Vertex<Vec2> {
-    gpu::Vertex { position: vec4(c.position.x, c.position.y, 0.0, 1.0), passed: vec2(c.position.x * 0.5 + 0.5, 0.5 - c.position.y * 0.5) }
+    gpu::Vertex {
+        position: vec4(c.position.x, c.position.y, 0.0, 1.0)
+        passed: vec2(c.position.x * 0.5 + 0.5, 0.5 - c.position.y * 0.5)
+    }
 }
 
 /// A pixel of the map: how far from the light, near it dark and far light, white where nothing was drawn.
@@ -117,10 +125,10 @@ fn view_depth(uv: Vec2, u: &DepthLook) -> Vec4 {
 /// What is shown: nothing, an image of light, what each pixel sees, or a shadow map.
 @Eq @Copy
 pub enum Showing {
-    Nothing,
-    Colour,
-    Surfaces,
-    Depth,
+    Nothing
+    Colour
+    Surfaces
+    Depth
 }
 /// The most pixels across or down the picture of an output is made at.
 @const MOST_PIXELS: i32 = 4096
@@ -128,45 +136,50 @@ pub enum Showing {
 /// A viewer: what to show of the outputs of the pass it's told of, and the picture it makes of it.
 pub struct Viewer {
     /// The picture of what is shown: `width` by `height`, which is as big as the output is.
-    pub target: wgpu::Target,
-    pub width: i32,
-    pub height: i32,
+    pub target: wgpu::Target
+    pub width: i32
+    pub height: i32
     /// The pass whose outputs these are, and what each is called.
-    pub pass: string,
-    pub names: List<string>,
+    pub pass: string
+    pub names: List<string>
     /// Which of the outputs is shown (its place in `names`), and how: the channel, the stops the light is brightened by, and the film curve.
-    pub which: i32,
-    pub channel: Channel,
-    pub stops: f32,
-    pub curve: bool,
+    pub which: i32
+    pub channel: Channel
+    pub stops: f32
+    pub curve: bool
     /// What the output shown is, and, for what each pixel sees, which map of it.
-    pub kind: Showing,
-    pub map: Map,
-    colour: wgpu::Material<ViewSpot, Look>,
-    surfaces: wgpu::Material<ViewSpot, SurfacesLook>,
-    depth: wgpu::Material<ViewSpot, DepthLook>,
-    mesh: wgpu::Mesh<ViewSpot>,
+    pub kind: Showing
+    pub map: Map
+    colour: wgpu::Material<ViewSpot, Look>
+    surfaces: wgpu::Material<ViewSpot, SurfacesLook>
+    depth: wgpu::Material<ViewSpot, DepthLook>
+    mesh: wgpu::Mesh<ViewSpot>
 }
 
 impl Viewer {
     pub fn new(gpu: &mut wgpu::Gpu) -> Viewer {
-        let corners = [ViewSpot { position: vec2(-1.0, -1.0) }, ViewSpot { position: vec2(1.0, -1.0) }, ViewSpot { position: vec2(1.0, 1.0) }, ViewSpot { position: vec2(-1.0, 1.0) }]
+        let corners = [
+            ViewSpot { position: vec2(-1.0, -1.0) }
+            ViewSpot { position: vec2(1.0, -1.0) }
+            ViewSpot { position: vec2(1.0, 1.0) }
+            ViewSpot { position: vec2(-1.0, 1.0) }
+        ]
         Viewer {
-            target: gpu.target(1, 1, 1, false),
-            width: 0,
-            height: 0,
-            pass: string::from(""),
-            names: List::empty(),
-            which: 0,
-            channel: Channel::Colour,
-            stops: 0.0,
-            curve: true,
-            kind: Showing::Nothing,
-            map: Map::Albedo,
-            colour: wgpu::Material::new(view_corner, view_colour),
-            surfaces: wgpu::Material::new(view_surfaces_corner, view_surfaces),
-            depth: wgpu::Material::new(view_depth_corner, view_depth),
-            mesh: gpu.mesh(&corners, &[0, 1, 2, 0, 2, 3]),
+            target: gpu.target(1, 1, 1, false)
+            width: 0
+            height: 0
+            pass: string::from("")
+            names: List::empty()
+            which: 0
+            channel: Channel::Colour
+            stops: 0.0
+            curve: true
+            kind: Showing::Nothing
+            map: Map::Albedo
+            colour: wgpu::Material::new(view_corner, view_colour)
+            surfaces: wgpu::Material::new(view_surfaces_corner, view_surfaces)
+            depth: wgpu::Material::new(view_depth_corner, view_depth)
+            mesh: gpu.mesh(&corners, &[0, 1, 2, 0, 2, 3])
         }
     }
 
@@ -198,21 +211,22 @@ impl pipeline::Observer for Viewer {
                 let image = pipeline::alias(shown)
                 self.kind = Showing::Colour
                 self.fit(gpu, image.width as i32, image.height as i32)
-                let look = Look {
-                    image,
-                    width: image.width as f32,
-                    height: image.height as f32,
-                    scale: (self.stops * 0.6931472).exp(),
-                    channel: self.channel as i32,
-                    curve: if self.curve { 1 } else { 0 },
-                }
+                let look = Look { image, width: image.width as f32, height: image.height as f32, scale: (
+                    self.stops * 0.6931472
+                ).exp(), channel: self.channel as i32, curve: if self.curve { 1 } else { 0 } }
                 self.colour.draw_target(gpu, &mut self.target, &self.mesh, look)
             }
             pipeline::Shown::Surfaces(shown, camera) => {
                 let surfaces = pipeline::alias(shown)
                 self.kind = Showing::Surfaces
                 self.fit(gpu, surfaces.width as i32, surfaces.height as i32)
-                let look = SurfacesLook { surfaces, camera, width: shown.width as f32, height: shown.height as f32, map: self.map as i32 }
+                let look = SurfacesLook {
+                    surfaces,
+                    camera
+                    width: shown.width as f32
+                    height: shown.height as f32
+                    map: self.map as i32
+                }
                 self.surfaces.draw_target(gpu, &mut self.target, &self.mesh, look)
             }
             pipeline::Shown::Depth(shown) => {

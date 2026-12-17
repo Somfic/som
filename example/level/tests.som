@@ -24,9 +24,17 @@ fn square(half: f32) -> List<Vec2> {
 /// the woodwork (timber, iron and cloth), the roofing (slate), and the rest, the stone of the walls.
 fn palette() -> structure::Palette {
     let mut palette = structure::Palette::new()
-    palette.add(string::from("dressed"), structure::Pictures::files("none", 1.0, 0.0, 0.0), (s) => is_dressed(s) || s.tag == "mortar")
+    palette.add(
+        string::from("dressed")
+        structure::Pictures::files("none", 1.0, 0.0, 0.0)
+        (s) => is_dressed(s) || s.tag == "mortar"
+    )
     palette.add(string::from("ground"), structure::Pictures::files("none", 1.0, 0.0, 0.0), (s) => s.tag == "ground")
-    palette.add(string::from("woodwork"), structure::Pictures::files("none", 1.0, 0.0, 0.0), (s) => s.tag == "timber" || s.tag == "iron" || s.tag == "cloth")
+    palette.add(
+        string::from("woodwork")
+        structure::Pictures::files("none", 1.0, 0.0, 0.0)
+        (s) => s.tag == "timber" || s.tag == "iron" || s.tag == "cloth"
+    )
     palette.add(string::from("roofing"), structure::Pictures::files("none", 1.0, 0.0, 0.0), (s) => s.tag == "slate")
     palette.add(string::from("stone"), structure::Pictures::files("none", 1.0, 0.0, 0.0), (s) => true)
     palette
@@ -34,25 +42,31 @@ fn palette() -> structure::Palette {
 /// What a part of what is built with `palette()` is made of: each is the part at its place.
 @Eq @Copy
 enum Made {
-    Dressed,
-    Ground,
-    Woodwork,
-    Roofing,
-    Stone,
+    Dressed
+    Ground
+    Woodwork
+    Roofing
+    Stone
 }
 
 impl Made {
     /// Its part's place among the parts of what is built.
-    fn part(self) -> usize = if self == Made::Dressed { 0 } else if self == Made::Ground { 1 } else if self == Made::Woodwork { 2 } else if self == Made::Roofing { 3 } else { 4 };
+    fn part(self) -> usize = if self == Made::Dressed { 0 } else if self == Made::Ground {
+        1
+    } else if self == Made::Woodwork { 2 } else if self == Made::Roofing { 3 } else { 4 }
 }
 
 /// The corners of the `t`th triangle of what is `made` of that, and the normal of its first; how many triangles it has; whether they are wound as they face; the darkest any corner is,
 /// and the highest: of the part of what was built with `palette()` that it is.
-fn triangle(built: &structure::Built, made: Made, t: usize) -> (Vec3, Vec3, Vec3, Vec3) = triangle_at(built, made.part(), t);
-fn count(built: &structure::Built, made: Made) -> usize = count_at(built, made.part());
-fn wound_as_they_face(built: &structure::Built, made: Made) -> bool = wound_at(built, made.part());
-fn darkest(built: &structure::Built, made: Made) -> f32 = darkest_at(built, made.part());
-fn highest(built: &structure::Built, made: Made) -> f32 = highest_at(built, made.part());
+fn triangle(built: &structure::Built, made: Made, t: usize) -> (Vec3, Vec3, Vec3, Vec3) = triangle_at(
+    built
+    made.part()
+    t
+)
+fn count(built: &structure::Built, made: Made) -> usize = count_at(built, made.part())
+fn wound_as_they_face(built: &structure::Built, made: Made) -> bool = wound_at(built, made.part())
+fn darkest(built: &structure::Built, made: Made) -> f32 = darkest_at(built, made.part())
+fn highest(built: &structure::Built, made: Made) -> f32 = highest_at(built, made.part())
 
 /// Every face of what's built has its winding and its normal agree.
 fn wound_at(built: &structure::Built, i: usize) -> bool {
@@ -178,7 +192,9 @@ fn arrow_loops_are_cut_through_the_wall_where_nothing_is_in_front_of_them_or_beh
 @test
 fn a_gatehouse_has_a_passage_through_it_from_its_back_gate_to_its_front() {
     let mut plan = Plan::new()
-    plan.towers.push(Tower::gatehouse(vec2(0.0, 0.0), vec2(1.0, 0.0), 9.0, 5.0, 12.0, 3.6, 4.6, 0.0, TowerStyle::corner()))
+    plan.towers.push(
+        Tower::gatehouse(vec2(0.0, 0.0), vec2(1.0, 0.0), 9.0, 5.0, 12.0, 3.6, 4.6, 0.0, TowerStyle::corner())
+    )
     plan.details.push(passages())
     let built = plan.build(palette())
     // The passage's walls are 5 metres long and 4.6 high, looking into the way: a face at each side of it, 1.8 metres from its middle.
@@ -234,7 +250,11 @@ fn a_worn_castle_has_its_blocks_each_its_own_and_no_more_triangles() {
     let mut plan = small_castle()
     plan.wear = structure::Wear::stone()
     let worn = plan.build(palette())
-    assert(count(&worn, Made::Dressed) >= count(&square_cut, Made::Dressed) && count(&worn, Made::Dressed) * 10 <= count(&square_cut, Made::Dressed) * 13, "a chip here and there, a few triangles, and no more")
+    assert(
+        count(&worn, Made::Dressed) >= count(&square_cut, Made::Dressed)
+            && count(&worn, Made::Dressed) * 10 <= count(&square_cut, Made::Dressed) * 13
+        "a chip here and there, a few triangles, and no more"
+    )
     assert(wound_as_they_face(&worn, Made::Dressed), "the dressed stone")
     // The merlons' tops, which are flat at one height in a castle cut square, are not at one height worn.
     let top = 12.0 + WallStyle::curtain().parapet + 0.9
@@ -278,14 +298,20 @@ fn the_levels_corner_stones_go_up_a_square_tower_and_not_a_round_one() {
     square_tower.details.push(corner_stones())
     let with_stones = square_tower.build(palette())
     // A stone and a bed of mortar, a course each: four corners of 15 courses or so, ten triangles each. Mortar goes to the dressed part of the test palette too.
-    assert(count(&with_stones, Made::Dressed) > count(&plain, Made::Dressed) + 4 * 10 * 10, "stones up the four corners")
+    assert(
+        count(&with_stones, Made::Dressed) > count(&plain, Made::Dressed) + 4 * 10 * 10
+        "stones up the four corners"
+    )
     assert(wound_as_they_face(&with_stones, Made::Dressed), "the dressed stone")
     let mut round_tower = Plan::new()
     round_tower.towers.push(Tower::round(vec2(0.0, 0.0), 3.0, 20, 12.0, TowerStyle::corner()))
     let bare = round_tower.build(palette())
     round_tower.details.push(corner_stones())
     let still_bare = round_tower.build(palette())
-    assert(count(&still_bare, Made::Dressed) == count(&bare, Made::Dressed), "none on a round one: its corners turn too little")
+    assert(
+        count(&still_bare, Made::Dressed) == count(&bare, Made::Dressed)
+        "none on a round one: its corners turn too little"
+    )
 }
 
 @test
@@ -294,7 +320,10 @@ fn stones_go_up_the_edges_where_the_walls_meet_the_towers() {
     let mut plan = small_castle()
     plan.details.push(junction_stones())
     let with_stones = plan.build(palette())
-    assert(count(&with_stones, Made::Dressed) > count(&plain, Made::Dressed) + 100, "a stone and a bed of mortar a course, up each edge")
+    assert(
+        count(&with_stones, Made::Dressed) > count(&plain, Made::Dressed) + 100
+        "a stone and a bed of mortar a course, up each edge"
+    )
     assert(wound_as_they_face(&with_stones, Made::Dressed), "the dressed stone")
 }
 
@@ -312,7 +341,10 @@ fn a_wall_with_its_parapet_carried_out_has_a_gallery_under_it_and_corbels_under_
     let mut underside = false
     for t in 0..count(&plain, Made::Dressed) {
         let (a, b, c, normal) = triangle(&plain, Made::Dressed, t)
-        if normal.y < -0.99 && (a.y - (walk - 0.4)).abs() < 0.0001 && (b.y - (walk - 0.4)).abs() < 0.0001 && (c.y - (walk - 0.4)).abs() < 0.0001 { underside = true }
+        if normal.y < -0.99
+            && (a.y - (walk - 0.4)).abs() < 0.0001
+            && (b.y - (walk - 0.4)).abs() < 0.0001
+            && (c.y - (walk - 0.4)).abs() < 0.0001 { underside = true }
     }
     assert(underside, "a face looking down under the gallery")
     // Corbels along the wall: tens of them, each of a dozen triangles, in the dressed stone; the slots dark.
@@ -339,11 +371,19 @@ fn a_gate_with_an_arch_has_its_underside_curve_up_and_a_ring_of_stones_round_it(
         let mut leaning = 0
         for t in 0..count(b, Made::Dressed) {
             let (a, _, _, normal) = triangle(b, Made::Dressed, t)
-            if a.y > 2.3 && a.y < 5.0 && a.z.abs() < 3.0 && normal.y.abs() > 0.15 && normal.y.abs() < 0.97 && normal.x.abs() < 0.97 { leaning += 1 }
+            if a.y > 2.3
+                && a.y < 5.0
+                && a.z.abs() < 3.0
+                && normal.y.abs() > 0.15
+                && normal.y.abs() < 0.97
+                && normal.x.abs() < 0.97 { leaning += 1 }
         }
         leaning
     }
-    assert(leaning_stones(&arched_built) >= 16 && leaning_stones(&flat_built) == 0, "a ring of wedges round the arch at each face")
+    assert(
+        leaning_stones(&arched_built) >= 16 && leaning_stones(&flat_built) == 0
+        "a ring of wedges round the arch at each face"
+    )
     assert(wound_as_they_face(&arched_built, Made::Stone), "the stone")
     assert(wound_as_they_face(&arched_built, Made::Dressed), "the dressed stone")
     // The underside has faces that lean: looking down and in, between the spring and the apex, not the flat top's at one height.
@@ -367,7 +407,10 @@ fn the_levels_gate_stones_go_up_the_sides_of_a_gate_and_over_a_flat_top() {
     plan.details.push(gate_stones())
     let with_stones = plan.build(palette())
     // Six courses from the batter to the top, a stone each side, and a row over it: 22 blocks or so, ten triangles each.
-    assert(count(&with_stones, Made::Dressed) >= count(&bare, Made::Dressed) + 20 * 10, "stones up each side and over it")
+    assert(
+        count(&with_stones, Made::Dressed) >= count(&bare, Made::Dressed) + 20 * 10
+        "stones up each side and over it"
+    )
     assert(wound_as_they_face(&with_stones, Made::Dressed), "the dressed stone")
 }
 
@@ -384,7 +427,9 @@ fn the_levels_door_hangs_in_the_walls_gate_and_its_portcullis_in_the_gatehouse()
     assert(count(&doored, Made::Woodwork) >= count(&bare, Made::Woodwork) + 16 * 10 + 6 * 10, "planks and straps")
     assert(wound_as_they_face(&doored, Made::Woodwork), "wound as they face")
     let mut house = Plan::new()
-    house.towers.push(Tower::gatehouse(vec2(0.0, 0.0), vec2(1.0, 0.0), 9.0, 5.0, 12.0, 3.6, 4.6, 2.2, TowerStyle::corner()))
+    house.towers.push(
+        Tower::gatehouse(vec2(0.0, 0.0), vec2(1.0, 0.0), 9.0, 5.0, 12.0, 3.6, 4.6, 2.2, TowerStyle::corner())
+    )
     let plain = house.build(palette())
     house.details.push(portcullis())
     let barred = house.build(palette())
@@ -405,7 +450,10 @@ fn the_levels_windows_are_arched_recesses_in_the_towers_wide_faces_and_not_in_a_
     walled.walls.push(Wall::around(square(12.0), WallStyle::curtain()))
     let walls_bare = walled.build(palette())
     walled.details.push(tower_windows())
-    assert(count(&walled.build(palette()), Made::Stone) == count(&walls_bare, Made::Stone), "a wall has air behind it: no recess")
+    assert(
+        count(&walled.build(palette()), Made::Stone) == count(&walls_bare, Made::Stone)
+        "a wall has air behind it: no recess"
+    )
 }
 
 @test
@@ -449,9 +497,17 @@ fn a_roofed_tower_has_a_cone_of_slate_over_its_eaves_and_no_parapet() {
     plan.details.push(merlons())
     let roofed = plan.build(palette())
     assert((highest(&flat, Made::Stone) - 17.2).abs() < 0.5, "a flat one reaches its parapet")
-    assert((highest(&roofed, Made::Roofing) - 23.5).abs() < 0.01, "a roofed one, its point 7.5 over its eaves (what is on the point is a finial, the program's)")
+    assert(
+        (highest(&roofed, Made::Roofing) - 23.5).abs() < 0.01
+        "a roofed one, its point 7.5 over its eaves (what is on the point is a finial, the program's)"
+    )
     assert(count(&roofed, Made::Dressed) < count(&flat, Made::Dressed), "no merlons, which are the dressed stone")
-    assert(wound_as_they_face(&roofed, Made::Stone) && wound_as_they_face(&roofed, Made::Dressed) && wound_as_they_face(&roofed, Made::Roofing), "wound as they face")
+    assert(
+        wound_as_they_face(&roofed, Made::Stone)
+            && wound_as_they_face(&roofed, Made::Dressed)
+            && wound_as_they_face(&roofed, Made::Roofing)
+        "wound as they face"
+    )
     // A face of slates to each of the twenty sides.
     let mut up = 0
     for t in 0..count(&roofed, Made::Roofing) {
@@ -476,7 +532,12 @@ fn the_whole_castle_is_built_wound_as_it_faces_with_a_wall_in_each_ward() {
     assert(plan.walls.len == 2, "an outer ward and an inner one")
     let built = plan.build(palette())
     assert(count(&built, Made::Stone) > 10000, "a great deal of stone")
-    assert(wound_as_they_face(&built, Made::Stone) && wound_as_they_face(&built, Made::Dressed) && wound_as_they_face(&built, Made::Ground), "wound as they face")
+    assert(
+        wound_as_they_face(&built, Made::Stone)
+            && wound_as_they_face(&built, Made::Dressed)
+            && wound_as_they_face(&built, Made::Ground)
+        "wound as they face"
+    )
 }
 
 @test
@@ -487,7 +548,12 @@ fn a_wall_that_runs_into_a_high_enough_tower_has_a_door_from_its_walk_into_it() 
     let low = Tower::square(vec2(-12.0, -12.0), 3.0, 10.0, TowerStyle::corner())
     let doors = walk_doors(&plan.walls, &high)
     assert(doors.len == 2, "one from each wall that runs into it")
-    for d in &doors { assert(d.sill == WallStyle::curtain().walk && d.width <= 1.0 && d.rise > 0.0, "from the walk, under a round arch") }
+    for d in &doors {
+        assert(
+            d.sill == WallStyle::curtain().walk && d.width <= 1.0 && d.rise > 0.0
+            "from the walk, under a round arch"
+        )
+    }
     assert(walk_doors(&plan.walls, &low).len == 0, "none into a tower too low for one")
     plan.towers.push(high)
     plan.towers.push(low)
@@ -549,10 +615,18 @@ fn the_level_is_breached_at_the_south_of_its_curve_and_nowhere_near_its_gate() {
     let turn: f32 = 4.1
     let breach = vec2(-48.0 + 30.0 * turn.cos(), 30.0 * turn.sin())
     let mut most: f32 = 0.0
-    for dx in [-2.0, 0.0, 2.0] { for dz in [-2.0, 0.0, 2.0] { most = most.max(damage(vec3(breach.x + dx, 9.0, breach.y + dz))) } }
+    for dx in [-2.0, 0.0, 2.0] {
+        for dz in [-2.0, 0.0, 2.0] { most = most.max(damage(vec3(breach.x + dx, 9.0, breach.y + dz))) }
+    }
     assert(most > 0.5, "badly damaged high up at the breach")
-    assert(damage(vec3(-23.0, 5.0, 0.0)) == 0.0 && damage(vec3(-55.5, 20.0, 0.0)) == 0.0, "the gate and the keep untouched")
-    assert(castle().damage(vec3(breach.x, 9.0, breach.y)) == damage(vec3(breach.x, 9.0, breach.y)), "the plan's damage is the level's")
+    assert(
+        damage(vec3(-23.0, 5.0, 0.0)) == 0.0 && damage(vec3(-55.5, 20.0, 0.0)) == 0.0
+        "the gate and the keep untouched"
+    )
+    assert(
+        castle().damage(vec3(breach.x, 9.0, breach.y)) == damage(vec3(breach.x, 9.0, breach.y))
+        "the plan's damage is the level's"
+    )
 }
 
 @test
@@ -611,7 +685,6 @@ fn the_levels_garderobes_hang_off_the_outer_curtain_and_its_loops_keep_clear_of_
     assert(holes >= 2 * 3, "three or more of them round a curtain 60 metres a side")
     assert(plan.details.len > 0, "the level has them")
 }
-
 
 @test
 fn the_levels_lean_tos_stand_inside_its_walls_and_no_loop_is_cut_into_one() {
@@ -673,7 +746,10 @@ fn the_levels_roofs_have_a_finial_on_their_peaks() {
     plan.details.push(roofs())
     plan.details.push(finials())
     let built = plan.build(palette())
-    assert((highest(&built, Made::Woodwork) - 25.0).abs() < 0.01, "its spike a metre and a half over the point of the roof")
+    assert(
+        (highest(&built, Made::Woodwork) - 25.0).abs() < 0.01
+        "its spike a metre and a half over the point of the roof"
+    )
     assert(wound_as_they_face(&built, Made::Woodwork), "wound as they face")
 }
 
@@ -681,11 +757,23 @@ fn the_levels_roofs_have_a_finial_on_their_peaks() {
 fn the_levels_stone_is_drawn_with_the_weathering_look_and_its_ground_and_timber_are_not() {
     let palette = castle_materials().palette(&mut gbuffer::Rasteriser::new())
     for m in &palette.materials {
-        let weathered = m.name != "timber" && m.name != "iron" && m.name != "cloth" && m.name != "slate" && m.name != "cobbles"
+        let weathered = m.name != "timber"
+            && m.name != "iron"
+            && m.name != "cloth"
+            && m.name != "slate"
+            && m.name != "cobbles"
         assert((m.look > 0) == weathered, "{m.name}")
     }
     // The look's own sum, on the CPU: a place under a hole is darker than one beside it.
-    let under = weathered(&structure::Shade::told(vec3(0.0, 5.0, 0.0), vec3(1.0, 0.0, 0.0), vec4(0.5, 0.0, 3.0, structure::FAR)))
-    let beside = weathered(&structure::Shade::told(vec3(0.0, 5.0, 0.0), vec3(1.0, 0.0, 0.0), vec4(structure::FAR, structure::FAR, 3.0, structure::FAR)))
+    let under = weathered(
+        &structure::Shade::told(vec3(0.0, 5.0, 0.0), vec3(1.0, 0.0, 0.0), vec4(0.5, 0.0, 3.0, structure::FAR))
+    )
+    let beside = weathered(
+        &structure::Shade::told(
+            vec3(0.0, 5.0, 0.0)
+            vec3(1.0, 0.0, 0.0)
+            vec4(structure::FAR, structure::FAR, 3.0, structure::FAR)
+        )
+    )
     assert(under.y < beside.y, "the rain runs down under a hole")
 }

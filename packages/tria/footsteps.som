@@ -57,70 +57,86 @@ mod fn height_progress(t: f32, up: bool) -> f32 {
 /// What a walk is, for the footsteps: how far a leg goes in a cycle, how much of it a foot is on the ground for, how far apart sideways the feet land beyond where they rest, and how fast the figure goes at a full walk.
 pub struct StepRules {
     /// How much of a run it is, 0 (a walk) to 1: the feet leave the ground one after the other with a time between when neither is on it.
-    pub run: f32,
+    pub run: f32
     /// How far in from under the hip the feet stand when the figure stands still, metres: what puts them where a person's are whatever the model's own stance (`Gait::stand`).
-    pub stand: f32,
-    pub stride: f32,
-    pub duty: f32,
-    pub width: f32,
-    pub full_speed: f32,
+    pub stand: f32
+    pub stride: f32
+    pub duty: f32
+    pub width: f32
+    pub full_speed: f32
 }
 
 /// One foot: its leg's joints and where they rest in the model, which side of the body it is on (1 the figure's right, -1 its left), and where it is: on the footprint `previous`, or in a step from there to `next`, `through` of the way.
 pub struct Foot {
-    pub hip: usize,
-    pub knee: usize,
-    pub ankle: usize,
-    pub rest: Vec3,
-    pub hip_at: Vec3,
-    pub knee_at: Vec3,
+    pub hip: usize
+    pub knee: usize
+    pub ankle: usize
+    pub rest: Vec3
+    pub hip_at: Vec3
+    pub knee_at: Vec3
     /// How the ankle is turned in the model at rest, standing on the ground: what which way the foot points is measured from.
-    pub ankle_rot: Quat,
-    pub length: f32,
-    pub side: f32,
-    pub swinging: bool,
-    pub previous: Vec3,
-    pub next: Vec3,
-    pub through: f32,
+    pub ankle_rot: Quat
+    pub length: f32
+    pub side: f32
+    pub swinging: bool
+    pub previous: Vec3
+    pub next: Vec3
+    pub through: f32
     /// What the step's footprint was aimed at, in the world: it is chosen again if this moves.
-    pub aim: Vec3,
+    pub aim: Vec3
     /// Which way the foot points on its footprint, and which way it will point on the next (length 1, along the ground, in the world): a foot keeps pointing the way it landed while the body turns over it, and the knee goes the way the foot does.
-    pub facing: Vec3,
-    pub next_facing: Vec3,
+    pub facing: Vec3
+    pub next_facing: Vec3
 }
 
 /// The feet of a figure, and where they stand and will stand.
 pub struct Footsteps {
-    pub feet: List<Foot>,
+    pub feet: List<Foot>
     /// The way the model faces, in its own space, and the way the figure goes along the ground now, in the world (length 1).
-    front: Vec3,
-    pub heading: Vec3,
+    front: Vec3
+    pub heading: Vec3
     /// Which way the figure goes along the ground, in the world, if it is not the way it faces (a strafe, a walk backwards): set by what steers it, zero for the way it faces; and how much of its way is forward, -1 to 1.
-    pub way: Vec3,
-    pub forward: f32,
+    pub way: Vec3
+    pub forward: f32
     /// Half the length of a step now: the stride's, or a flight of stairs' (eased).
-    pub half: f32,
+    pub half: f32
     /// How deep the treads of the stairs ahead are, in metres (the last seen), and how much of a flight of stairs the figure is on or at the foot of, 0 to 1 (eased).
-    pub tread: f32,
-    pub stairs: f32,
+    pub tread: f32
+    pub stairs: f32
     /// Whether the figure is in a hurry (0 or 1, set by what steers it: the sprint held): on stairs that are low enough it takes two treads a step, a foot on every second one.
-    pub hurry: f32,
+    pub hurry: f32
     /// How much of the way up or down stairs is two treads a step, 0 to 1 (eased).
-    pub skip: f32,
+    pub skip: f32
     /// How high the risers of the stairs ahead are, in metres (the last seen).
-    pub rise: f32,
+    pub rise: f32
     /// How many steps have been taken.
-    pub taken: u32,
+    pub taken: u32
     /// Whether the figure is asked to go (0 or 1, set by what steers it): from standing, a foot lifts at once, the way a person's does, and the body follows it, not the other way round.
-    pub want: f32,
+    pub want: f32
     /// How much of a stride the first step from standing goes while the walk has not picked up speed: until that foot lands.
-    opening: f32,
-    placed: bool,
+    opening: f32
+    placed: bool
 }
 
 impl Footsteps {
     /// The footsteps of `feet`, a model facing `front` in its own space.
-    pub fn of(feet: List<Foot>, front: Vec3) -> Footsteps = Footsteps { feet, front: front.normalized, heading: vec3(0.0, 0.0, 1.0), way: vec3(0.0, 0.0, 0.0), forward: 1.0, half: 0.0, tread: 0.0, stairs: 0.0, hurry: 0.0, skip: 0.0, rise: 0.0, taken: 0, want: 0.0, opening: 0.0, placed: false };
+    pub fn of(feet: List<Foot>, front: Vec3) -> Footsteps = Footsteps {
+        feet,
+        front: front.normalized
+        heading: vec3(0.0, 0.0, 1.0)
+        way: vec3(0.0, 0.0, 0.0)
+        forward: 1.0
+        half: 0.0
+        tread: 0.0
+        stairs: 0.0
+        hurry: 0.0
+        skip: 0.0
+        rise: 0.0
+        taken: 0
+        want: 0.0
+        opening: 0.0
+        placed: false
+    }
 
     /// Whether foot `i` is in a step.
     pub fn swinging(&self, i: usize) -> bool {
@@ -157,7 +173,7 @@ impl Footsteps {
     }
 
     /// How long a stride is on stairs, in metres: two treads, a foot to each, or four when hurrying (a foot to every second one).
-    fn climb(&self) -> f32 = 2.0 * self.tread * (1.0 + self.skip);
+    fn climb(&self) -> f32 = 2.0 * self.tread * (1.0 + self.skip)
 
     /// How fast a walk is, in metres a second, that is `full` on the flat with a foot's cycle there of `cycle` seconds: on stairs it is the stride they allow (two treads, or four when hurrying) in the same time, no shorter than `STAIR_CYCLE`: the step rate of the flat, as far as a person's legs go.
     pub fn pace(&self, full: f32, cycle: f32) -> f32 {
@@ -166,11 +182,21 @@ impl Footsteps {
     }
 
     /// How high above the plane the figure stands on the ground under foot `i` is meant to be now: its footprint's, or how far up or down its step has gone.
-    pub fn expected(&self, i: usize, plane: f32) -> f32 = self.sole(i).y - plane;
+    pub fn expected(&self, i: usize, plane: f32) -> f32 = self.sole(i).y - plane
 
     /// The feet `dt` seconds on, the figure at `to_world` (the model's place in the world) with the ground it stands on at `plane`, going at `speed` along the way it faces, `moving` (0 to 1) of a full walk, in the air or not: steps go on and land, and a
     /// foot that has trailed too far behind lifts, if the other is down, the one furthest first, its next footprint chosen from the ground `world` has.
-    pub fn update<W: physics::World>(&mut self, world: &W, to_world: Transform, plane: f32, speed: f32, moving: f32, flying: bool, rules: &StepRules, dt: f32) {
+    pub fn update<W: physics::World>(
+        &mut self
+        world: &W
+        to_world: Transform
+        plane: f32
+        speed: f32
+        moving: f32
+        flying: bool
+        rules: &StepRules
+        dt: f32
+    ) {
         let up = vec3(0.0, 1.0, 0.0)
         let facing = to_world.direction(self.front)
         let level_facing = facing - up * facing.dot(up)
@@ -234,7 +260,9 @@ impl Footsteps {
                 let flight = tread_depth(world, (*first + *second) * 0.5, way, plane)
                 if flight {
                     found = 1.0
-                    self.tread = if self.tread > 0.0 { self.tread + (flight.depth - self.tread) * 0.3 } else { flight.depth }
+                    self.tread = if self.tread > 0.0 { self.tread + (flight.depth - self.tread) * 0.3 } else {
+                        flight.depth
+                    }
                     self.rise = if self.rise > 0.0 { self.rise + (flight.rise - self.rise) * 0.3 } else { flight.rise }
                 }
             }
@@ -269,7 +297,9 @@ impl Footsteps {
             // It will land pointing the way the figure then faces.
             foot.next_facing = heading
             let remaining = step_time * (1.0 - foot.through)
-            let aim = *n + way * (speed * remaining + half * push) + right * (foot.side * (rules.width - rules.stand) * push)
+            let aim = *n
+                + way * (speed * remaining + half * push)
+                + right * (foot.side * (rules.width - rules.stand) * push)
             if (aim - foot.aim).length > REPLAN {
                 foot.aim = aim
                 foot.next = snap(world, aim, way, plane)
@@ -311,7 +341,9 @@ impl Footsteps {
             let n = neutral.get(lifts) else return
             let foot = self.feet.get_mut(lifts) else return
             let pushed = self.opening.max(moving)
-            let aim = *n + way * (speed * step_time + half * pushed) + right * (foot.side * (rules.width - rules.stand) * pushed)
+            let aim = *n
+                + way * (speed * step_time + half * pushed)
+                + right * (foot.side * (rules.width - rules.stand) * pushed)
             foot.swinging = true
             foot.through = 0.0
             foot.aim = aim
@@ -324,7 +356,9 @@ impl Footsteps {
 
 /// How high the ground is at `at` (its x and z), looked for from `GROUND_UP` over `plane` down `GROUND_DOWN` under it, none if there is none there.
 fn ground_at<W: physics::World>(world: &W, at: Vec3, plane: f32) -> f32? {
-    let hit = world.ground_ray(physics::Ray::new(vec3(at.x, plane + GROUND_UP, at.z), vec3(0.0, -1.0, 0.0), GROUND_UP + GROUND_DOWN))?
+    let hit = world.ground_ray(
+        physics::Ray::new(vec3(at.x, plane + GROUND_UP, at.z), vec3(0.0, -1.0, 0.0), GROUND_UP + GROUND_DOWN)
+    )?
     hit.point.y
 }
 
@@ -363,8 +397,8 @@ fn snap<W: physics::World>(world: &W, aim: Vec3, heading: Vec3, plane: f32) -> V
 
 /// A flight of stairs: how deep its treads are and how high its risers, in metres.
 struct Staircase {
-    depth: f32,
-    rise: f32,
+    depth: f32
+    rise: f32
 }
 
 /// The stairs ahead, looking from `from` along `heading`: the distance between the first two risers (jumps of the ground) in `AHEAD` metres, if there are two and they are a tread apart, and how high the second is.

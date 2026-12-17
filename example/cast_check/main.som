@@ -69,11 +69,17 @@ fn drift(path: string, base_only: bool) {
     let e = world.spawn()
     let mut sim = Simulation::new()
     sim.gravity = false
-    if !sim.add_doll(e, skeleton, Transform::at(vec3(0.0, 1.0, 0.0)), &points, &Ragdoll::new().build(), &joints) { return }
+    if !sim.add_doll(e, skeleton, Transform::at(vec3(0.0, 1.0, 0.0)), &points, &Ragdoll::new().build(), &joints) {
+        return
+    }
     sim.set_parts(e, by_part)
     if base_only {
         let mut shown: List<bool> = List::empty()
-        for mesh in &read.meshes { shown.push(!(mesh.name.starts_with(&"wp") || mesh.name.starts_with(&"pl0010") || mesh.name.contains(&"_c00_"))) }
+        for mesh in &read.meshes {
+            shown.push(!(
+                mesh.name.starts_with(&"wp") || mesh.name.starts_with(&"pl0010") || mesh.name.contains(&"_c00_")
+            ))
+        }
         sim.show_parts(e, &shown)
     }
     let head = skeleton.index_of(&joints.head) else return
@@ -131,5 +137,7 @@ fn drift(path: string, base_only: bool) {
         if angle > most { most = angle }
     }
     println("  joints turned more than 86 degrees from their bind: {turned}; the most {most} rad")
-    println("  bones whose length changed by more than 5 cm: {far} of {skeleton.count}; the worst, {worst_name}, {worst} m")
+    println(
+        "  bones whose length changed by more than 5 cm: {far} of {skeleton.count}; the worst, {worst_name}, {worst} m"
+    )
 }

@@ -3,28 +3,38 @@
 
 /// One material's triangles: flat faces, each with its own corners, so a corner's normal is its face's.
 pub struct Part {
-    pub positions: List<Vec3>,
-    pub normals: List<Vec3>,
+    pub positions: List<Vec3>
+    pub normals: List<Vec3>
     /// Where each corner is in the pictures, in metres: across and up the face.
-    pub uvs: List<Vec2>,
+    pub uvs: List<Vec2>
     /// Each corner's colour, which its material's is multiplied by: `tint` when it was put in.
-    pub colours: List<Vec4>,
-    pub indices: List<u32>,
+    pub colours: List<Vec4>
+    pub indices: List<u32>
     /// The colour the corners put in now are given: white, but for a block's (`block`), which is shaded a little differently from the next.
-    pub tint: Vec4,
+    pub tint: Vec4
     /// Which of the ways it could be worn and shaded it is (`seeded`): 0, or the seed of what it is built into (`Built::reseed`).
-    pub seed: f32,
+    pub seed: f32
     /// What each corner tells a look of where it is (`Shade::context`): nothing, but for the faces that are told more (`quad_told`).
-    pub contexts: List<Vec4>,
+    pub contexts: List<Vec4>
     /// And what each corner tells of the edges of its face (`Built::quad_edged`): how far from the start of its side, from its end and above its bottom, `FAR` for nothing.
-    pub contexts_more: List<Vec4>,
+    pub contexts_more: List<Vec4>
 }
 
 impl Part {
-    pub fn new() -> Part = Part { positions: List::empty(), normals: List::empty(), uvs: List::empty(), colours: List::empty(), indices: List::empty(), tint: vec4(1.0, 1.0, 1.0, 1.0), seed: 0.0, contexts: List::empty(), contexts_more: List::empty() };
+    pub fn new() -> Part = Part {
+        positions: List::empty()
+        normals: List::empty()
+        uvs: List::empty()
+        colours: List::empty()
+        indices: List::empty()
+        tint: vec4(1.0, 1.0, 1.0, 1.0)
+        seed: 0.0
+        contexts: List::empty()
+        contexts_more: List::empty()
+    }
 
     /// How many triangles it has.
-    pub prop triangles: usize = self.indices.len / 3;
+    pub prop triangles: usize = self.indices.len / 3
 
     /// A flat face of four corners, `a` to `d` round it, whose pictures are at `ua` to `ud`, facing `facing` (or as near it as its corners let it: the way round is made to
     /// agree). Nothing for a face with no area. Two of its corners can be the same: a triangle.
@@ -58,7 +68,19 @@ impl Part {
     }
 
     /// `quad`, each of its corners its own colour (`colours`, round it as the corners are) in place of `tint`: where a face is weathered, darker here and lighter there.
-    pub fn quad_coloured(&mut self, a: Vec3, b: Vec3, c: Vec3, d: Vec3, ua: Vec2, ub: Vec2, uc: Vec2, ud: Vec2, facing: Vec3, colours: [Vec4; 4]) {
+    pub fn quad_coloured(
+        &mut self
+        a: Vec3
+        b: Vec3
+        c: Vec3
+        d: Vec3
+        ua: Vec2
+        ub: Vec2
+        uc: Vec2
+        ud: Vec2
+        facing: Vec3
+        colours: [Vec4; 4]
+    ) {
         let first = self.positions.len
         self.quad(a, b, c, d, ua, ub, uc, ud, facing)
         if self.positions.len != first + 4 { return }
@@ -68,7 +90,19 @@ impl Part {
     }
 
     /// `quad`, each of its corners telling a look (`Shade::context`) what `told` says of it, round it as the corners are.
-    pub fn quad_told(&mut self, a: Vec3, b: Vec3, c: Vec3, d: Vec3, ua: Vec2, ub: Vec2, uc: Vec2, ud: Vec2, facing: Vec3, told: [Vec4; 4]) {
+    pub fn quad_told(
+        &mut self
+        a: Vec3
+        b: Vec3
+        c: Vec3
+        d: Vec3
+        ua: Vec2
+        ub: Vec2
+        uc: Vec2
+        ud: Vec2
+        facing: Vec3
+        told: [Vec4; 4]
+    ) {
         let first = self.positions.len
         self.quad(a, b, c, d, ua, ub, uc, ud, facing)
         if self.positions.len != first + 4 { return }
@@ -78,7 +112,20 @@ impl Part {
     }
 
     /// `quad_told`, each of its corners telling the edges of its face too (`edges`, round it as the corners are: `contexts_more`).
-    pub fn quad_edged(&mut self, a: Vec3, b: Vec3, c: Vec3, d: Vec3, ua: Vec2, ub: Vec2, uc: Vec2, ud: Vec2, facing: Vec3, told: [Vec4; 4], edges: [Vec4; 4]) {
+    pub fn quad_edged(
+        &mut self
+        a: Vec3
+        b: Vec3
+        c: Vec3
+        d: Vec3
+        ua: Vec2
+        ub: Vec2
+        uc: Vec2
+        ud: Vec2
+        facing: Vec3
+        told: [Vec4; 4]
+        edges: [Vec4; 4]
+    ) {
         let first = self.positions.len
         self.quad_told(a, b, c, d, ua, ub, uc, ud, facing, told)
         if self.positions.len != first + 4 { return }
@@ -124,7 +171,17 @@ impl Part {
     /// wide, round a mouth of `half` (half its width, half its height) whose edge it is straight to. Worn by `wear`, each its own by where it is: its four outer corners are a little
     /// more or less out, so it is a little wider here and narrower there, its outer edge is chamfered down to the face, and now and then a corner of its outer edge has a chip, a few
     /// centimetres cut off it by a plane (`Brush::clip`). Twelve faces, and no gaps for it to come apart at.
-    pub fn frame_ring(&mut self, centre: Vec3, along: Vec3, out: Vec3, half: Vec2, width: f32, set: f32, proud: f32, wear: Wear) {
+    pub fn frame_ring(
+        &mut self
+        centre: Vec3
+        along: Vec3
+        out: Vec3
+        half: Vec2
+        width: f32
+        set: f32
+        proud: f32
+        wear: Wear
+    ) {
         let up = vec3(0.0, 1.0, 0.0)
         let c = centre
         let seed = self.seed
@@ -138,7 +195,11 @@ impl Part {
         let inner_base = (k: usize) => place(sx(k) * half.x, sy(k) * half.y, -set)
         let across = (k: usize) => width * (1.0 + (r(20.0 + k as f32) - 0.5) * wear.widths)
         let high = (k: usize) => width * (1.0 + (r(24.0 + k as f32) - 0.5) * wear.widths)
-        let outer_front = (k: usize) => place(sx(k) * (half.x + across(k)), sy(k) * (half.y + high(k)), proud + wobble(28.0 + k as f32))
+        let outer_front = (k: usize) => place(
+            sx(k) * (half.x + across(k))
+            sy(k) * (half.y + high(k))
+            proud + wobble(28.0 + k as f32)
+        )
         let outer_base = (k: usize) => {
             let chamfer = wear.slope * 0.7 * (0.4 + r(32.0 + k as f32))
             place(sx(k) * (half.x + across(k) + chamfer), sy(k) * (half.y + high(k) + chamfer), -set)
@@ -191,7 +252,12 @@ impl Part {
         let off = (wear.jitter * scale).min(thin * 0.15)
         let j = (k: f32) => (r(k) - 0.5) * 2.0 * off
         let jx = (k: f32, kept: f32) => j(k) * (1.0 - kept)
-        let (left, right, low, high) = (slope * r(1.0) * (1.0 - keep.x), slope * r(2.0) * (1.0 - keep.y), slope * r(3.0) * (1.0 - keep.z), slope * r(4.0) * (1.0 - keep.w))
+        let (left, right, low, high) = (
+            slope * r(1.0) * (1.0 - keep.x)
+            slope * r(2.0) * (1.0 - keep.y)
+            slope * r(3.0) * (1.0 - keep.z)
+            slope * r(4.0) * (1.0 - keep.w)
+        )
         let at = (x: f32, y: f32, z: f32) => o + along * x + up * y + out * z
         let sz = size.z
         // Its eight corners: the front's four, low left, low right, high right, high left, and then the back's.
@@ -281,11 +347,51 @@ impl Part {
         let before = self.tint
         self.tint = vec4(light * (1.0 + warm), light, light * (1.0 - warm), 1.0)
         // Out, in, the two ends and the top.
-        self.quad(o + z, o + x + z, o + x + y + z, o + y + z, at(0.0, 0.0), at(size.x, 0.0), at(size.x, size.y), at(0.0, size.y), out)
+        self.quad(
+            o + z
+            o + x + z
+            o + x + y + z
+            o + y + z
+            at(0.0, 0.0)
+            at(size.x, 0.0)
+            at(size.x, size.y)
+            at(0.0, size.y)
+            out
+        )
         self.quad(o, o + y, o + x + y, o + x, at(0.0, 0.0), at(0.0, size.y), at(size.x, size.y), at(size.x, 0.0), -out)
-        self.quad(o, o + z, o + y + z, o + y, at(0.0, 0.0), at(size.z, 0.0), at(size.z, size.y), at(0.0, size.y), -along)
-        self.quad(o + x, o + x + y, o + x + y + z, o + x + z, at(0.0, 0.0), at(0.0, size.y), at(size.z, size.y), at(size.z, 0.0), along)
-        self.quad(o + y, o + y + z, o + x + y + z, o + x + y, at(0.0, 0.0), at(0.0, size.z), at(size.x, size.z), at(size.x, 0.0), up)
+        self.quad(
+            o
+            o + z
+            o + y + z
+            o + y
+            at(0.0, 0.0)
+            at(size.z, 0.0)
+            at(size.z, size.y)
+            at(0.0, size.y)
+            -along
+        )
+        self.quad(
+            o + x
+            o + x + y
+            o + x + y + z
+            o + x + z
+            at(0.0, 0.0)
+            at(0.0, size.y)
+            at(size.z, size.y)
+            at(size.z, 0.0)
+            along
+        )
+        self.quad(
+            o + y
+            o + y + z
+            o + x + y + z
+            o + x + y
+            at(0.0, 0.0)
+            at(0.0, size.z)
+            at(size.x, size.z)
+            at(size.x, 0.0)
+            up
+        )
         self.tint = before
     }
 }

@@ -41,7 +41,16 @@ pub fn capsule_hit(origin: Vec3, dir: Vec3, a: Vec3, b: Vec3, radius: f32) -> f3
 @const BEHIND: f32 = 0.5
 
 /// Pixel `p`, which `old` is, with the gizmos over it: the nearest one in front of what is seen there (`g`) shaded as a rounded thing, and one behind it that is drawn through what hides it (the colliders in a body), faintly.
-fn gizmo_pixel(old: Vec4, g: gbuffer::Surface, p: Vec2i, camera: gpu::Camera, across: f32, down: f32, shapes: &gpu::Buffer<realtime::GizmoShape>, count: u32) -> Vec4 {
+fn gizmo_pixel(
+    old: Vec4
+    g: gbuffer::Surface
+    p: Vec2i
+    camera: gpu::Camera
+    across: f32
+    down: f32
+    shapes: &gpu::Buffer<realtime::GizmoShape>
+    count: u32
+) -> Vec4 {
     let dir = camera.pixel_direction(p.x as f32, p.y as f32, across, down)
     let wall = if g.part == 0 { 1000000.0 } else { (g.position - camera.eye).length }
     let mut front_t: f32 = 1000000.0
@@ -67,7 +76,12 @@ fn gizmo_pixel(old: Vec4, g: gbuffer::Surface, p: Vec2i, camera: gpu::Camera, ac
     if behind_i >= 0 {
         let s = shapes.clamped(behind_i as usize)
         let a = s.colour.w * BEHIND
-        shown = vec4(shown.x * (1.0 - a) + s.colour.x * a, shown.y * (1.0 - a) + s.colour.y * a, shown.z * (1.0 - a) + s.colour.z * a, 1.0)
+        shown = vec4(
+            shown.x * (1.0 - a) + s.colour.x * a
+            shown.y * (1.0 - a) + s.colour.y * a
+            shown.z * (1.0 - a) + s.colour.z * a
+            1.0
+        )
     }
     if front_i >= 0 {
         let s = shapes.clamped(front_i as usize)
@@ -78,18 +92,23 @@ fn gizmo_pixel(old: Vec4, g: gbuffer::Surface, p: Vec2i, camera: gpu::Camera, ac
         let n = (at - (s.a.xyz + ba * along)) / s.a.w.max(0.0001)
         let lit = 0.55 + 0.45 * n.dot(-dir).max(0.0)
         let a = s.colour.w
-        shown = vec4(shown.x * (1.0 - a) + s.colour.x * lit * a, shown.y * (1.0 - a) + s.colour.y * lit * a, shown.z * (1.0 - a) + s.colour.z * lit * a, 1.0)
+        shown = vec4(
+            shown.x * (1.0 - a) + s.colour.x * lit * a
+            shown.y * (1.0 - a) + s.colour.y * lit * a
+            shown.z * (1.0 - a) + s.colour.z * lit * a
+            1.0
+        )
     }
     shown
 }
 
 /// Draws the frame's gizmos (`Gizmos`) over the picture, the ones in front of what is seen solid and the ones that are drawn through it faint behind it.
 pub struct GizmoOverlay {
-    kernel: wgpu::Kernel<Vec4>,
+    kernel: wgpu::Kernel<Vec4>
 }
 
 impl GizmoOverlay {
-    pub fn new() -> GizmoOverlay = GizmoOverlay { kernel: wgpu::Kernel::empty() };
+    pub fn new() -> GizmoOverlay = GizmoOverlay { kernel: wgpu::Kernel::empty() }
 }
 
 impl pipeline::Pass<realtime::Frame> for GizmoOverlay {
@@ -103,7 +122,11 @@ impl pipeline::Pass<realtime::Frame> for GizmoOverlay {
         let camera = frame.camera
         let across = frame.output.finished.width as f32
         let down = frame.output.finished.height as f32
-        self.kernel.update(gpu, &mut frame.output.finished, (p, old) => gizmo_pixel(old, surfaces.get(p), p, camera, across, down, &*shapes, count))
+        self.kernel.update(
+            gpu
+            &mut frame.output.finished
+            (p, old) => gizmo_pixel(old, surfaces.get(p), p, camera, across, down, &*shapes, count)
+        )
     }
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.kernel.time_ms(gpu)
 }

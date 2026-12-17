@@ -184,8 +184,8 @@ fn a_rig_at_rest_is_its_names_parents_and_places_from_the_parent() {
 }
 
 fn refused_rig(bytes: &List<u8>) -> string = match Rig::parse(bytes.as_slice()) {
-    fail e => "{e}",
-    _ => @fail("the rig should be refused"),
+    fail e => "{e}"
+    _ => @fail("the rig should be refused")
 }
 
 @test
@@ -218,9 +218,15 @@ fn a_clip_is_a_take_of_the_bones_it_turns_and_moves_by_their_names() {
     // Two bones: the arm and the one no rig names; the IK channel makes none.
     assert(take.tracks.len == 2, "{take.tracks.len}")
     let arm = take.track(&string::from("b__Arm__")) else @fail("no track for the arm")
-    assert(arm.hash == 0xBBBB && arm.rotations.len == 2 && arm.positions.len == 1 && arm.scales.len == 0, "{arm.rotations.len}")
+    assert(
+        arm.hash == 0xBBBB && arm.rotations.len == 2 && arm.positions.len == 1 && arm.scales.len == 0
+        "{arm.rotations.len}"
+    )
     let first = arm.rotations.get(0) else return
-    assert(near(first.time, 0.0) && near(first.value.z, 0.7071) && near(first.value.w, 0.7071) && near(first.value.x, 0.0), "{first.value.z}")
+    assert(
+        near(first.time, 0.0) && near(first.value.z, 0.7071) && near(first.value.w, 0.7071) && near(first.value.x, 0.0)
+        "{first.value.z}"
+    )
     let second = arm.rotations.get(1) else return
     // 30 ticks of 1/30 s, with the first number's sign from the flags.
     assert(near(second.time, 1.0) && near(second.value.x, -0.7071) && near(second.value.w, 0.7071), "{second.value.x}")
@@ -236,8 +242,8 @@ fn a_clip_is_a_take_of_the_bones_it_turns_and_moves_by_their_names() {
 }
 
 fn refused_clip(bytes: &List<u8>) -> string = match clip(bytes.as_slice(), &names()) {
-    fail e => "{e}",
-    _ => @fail("the clip should be refused"),
+    fail e => "{e}"
+    _ => @fail("the clip should be refused")
 }
 
 @test

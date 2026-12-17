@@ -11,8 +11,8 @@ pub @const FASTER: f32 = 4.0
 
 /// A camera and the way it looks, as `heading` says.
 pub struct Flight {
-    pub camera: gpu::Camera,
-    pub heading: Vec2,
+    pub camera: gpu::Camera
+    pub heading: Vec2
 }
 
 /// Which way `camera` looks as the angle it's turned from the x axis about the way up, and how far
@@ -31,23 +31,26 @@ pub fn flown(camera: gpu::Camera, heading: Vec2, turned: Vec2, by: Vec3) -> Flig
     let forward = vec3(pitch.cos() * yaw.cos(), pitch.sin(), pitch.cos() * yaw.sin())
     let right = forward.cross(vec3(0.0, 1.0, 0.0)).normalized
     let eye = camera.eye + right * by.x + vec3(0.0, 1.0, 0.0) * by.y + forward * by.z
-    Flight { camera: gpu::Camera::looking(eye, eye + forward).range(camera.near, camera.far), heading: vec2(yaw, pitch) }
+    Flight {
+        camera: gpu::Camera::looking(eye, eye + forward).range(camera.near, camera.far)
+        heading: vec2(yaw, pitch)
+    }
 }
 
 /// A camera flown by the keyboard and mouse: Tab gives the mouse to it (Escape takes it back), which W, A, S
 /// and D then fly (Space up, Shift down, Control `FASTER`).
 pub struct Fly {
-    pub camera: gpu::Camera,
-    pub heading: Vec2,
+    pub camera: gpu::Camera
+    pub heading: Vec2
     /// Whether the mouse is the camera's.
-    pub flying: bool,
+    pub flying: bool
     /// How fast it flies, in the model's units a second.
-    pub speed: f32,
+    pub speed: f32
 }
 
 impl Fly {
     /// Flying from `camera`, `speed` units a second, with the mouse its own again.
-    pub fn new(camera: gpu::Camera, speed: f32) -> Fly = Fly { camera, heading: heading(camera), flying: false, speed };
+    pub fn new(camera: gpu::Camera, speed: f32) -> Fly = Fly { camera, heading: heading(camera), flying: false, speed }
 
     /// Gives the mouse to the camera, or takes it back.
     pub fn toggle(&mut self, window: &mut sdl::Window) {

@@ -14,8 +14,8 @@ pub enum AmbientOcclusion { MaterialMaps = 0, Gtao(Gtao) = 1, RayTraced = 2, Ssa
 /// in full).
 @Eq
 pub struct Gtao {
-    pub quality: Quality,
-    pub strength: f32,
+    pub quality: Quality
+    pub strength: f32
 }
 
 /// The light each pixel's matte part gets from everywhere else: the sky's irradiance (`environment.som`); light probes, a grid
@@ -42,24 +42,24 @@ pub enum Shadows { Map(Quality) = 0, RayTraced = 1, Off = 2, Cascaded(Cascades) 
 /// How many pixels across and down the sun's shadow map is for `shadows`: `SHADOW_SIZE`, and half that for `Quality::Low`.
 pub fn shadow_map_size(shadows: Shadows) -> i32 {
     match shadows {
-        Shadows::Map(quality) => if quality == Quality::Low { SHADOW_SIZE / 2 } else { SHADOW_SIZE },
-        _ => SHADOW_SIZE,
+        Shadows::Map(quality) => if quality == Quality::Low { SHADOW_SIZE / 2 } else { SHADOW_SIZE }
+        _ => SHADOW_SIZE
     }
 }
 
 /// How many pixels each way beside a point a shadow map is looked up over, to soften the edge: 0 for one lookup, 1 for 3 by 3.
 pub fn shadow_filter(shadows: Shadows) -> i32 {
     match shadows {
-        Shadows::Map(quality) => if quality == Quality::High { 1 } else { 0 },
-        _ => 0,
+        Shadows::Map(quality) => if quality == Quality::High { 1 } else { 0 }
+        _ => 0
     }
 }
 
 /// How many pixels across and down each of the sun's cascades is for `shadows`: `CASCADE_SIZE`, and half that for `Quality::Low`.
 pub fn cascade_size(shadows: Shadows) -> i32 {
     match shadows {
-        Shadows::Cascaded(cascades) => if cascades.quality == Quality::Low { CASCADE_SIZE / 2 } else { CASCADE_SIZE },
-        _ => CASCADE_SIZE,
+        Shadows::Cascaded(cascades) => if cascades.quality == Quality::Low { CASCADE_SIZE / 2 } else { CASCADE_SIZE }
+        _ => CASCADE_SIZE
     }
 }
 
@@ -102,10 +102,10 @@ pub enum Subsurface { Off = 0, Translucency = 1, ScreenSpace(Quality) = 2, RayTr
 /// so a shadow is sharp where it starts and softer the further it goes. 0 for sharp edges throughout.
 @Eq
 pub struct Cascades {
-    pub quality: Quality,
-    pub softness: f32,
+    pub quality: Quality
+    pub softness: f32
     /// Whether the soft shadow is found once for each pixel in a pass of its own and blurred where it is soft (`shadows/soft.som`), which needs fewer places looked up for each pixel, and not in the lighting; with deferred lighting.
-    pub denoise: bool,
+    pub denoise: bool
 }
 
 /// How much a technique that comes in more than one cost spends: what each means is the technique's to say.
@@ -128,20 +128,20 @@ impl Copy for Quality {}
 /// What the picture is made with: a technique for each part of it, each holding the settings of its own it has.
 @Eq
 pub struct GraphicsSettings {
-    pub ambient_occlusion: AmbientOcclusion,
-    pub global_illumination: GlobalIllumination,
-    pub reflections: Reflections,
-    pub shadows: Shadows,
-    pub volumetrics: Volumetrics,
-    pub direct_lighting: DirectLighting,
+    pub ambient_occlusion: AmbientOcclusion
+    pub global_illumination: GlobalIllumination
+    pub reflections: Reflections
+    pub shadows: Shadows
+    pub volumetrics: Volumetrics
+    pub direct_lighting: DirectLighting
     /// How the lights' own light is sent back by a matte surface: Lambert's, or Burley's (`pbr::Diffuse`). The light from everywhere else stays Lambert's.
-    pub diffuse: pbr::Diffuse,
-    pub render_scale: resolution::RenderScale,
-    pub prepass: Prepass,
-    pub glass: Glass,
-    pub subsurface: Subsurface,
+    pub diffuse: pbr::Diffuse
+    pub render_scale: resolution::RenderScale
+    pub prepass: Prepass
+    pub glass: Glass
+    pub subsurface: Subsurface
     /// What is done to the picture once it is drawn: the antialiasing, the film curve the light is shown through, the bloom and the colour grade (`post::Settings`).
-    pub post: post::Settings,
+    pub post: post::Settings
 }
 
 impl Copy for GraphicsSettings {}
@@ -150,68 +150,90 @@ impl Copy for GraphicsSettings {}
 @Copy @Eq
 pub struct ToonStyle {
     /// How many bands the light is in: 2 is lit and in shade, more are steps between.
-    pub bands: i32,
+    pub bands: i32
     /// Where on the cosine of the angle to the light the first band ends (0 to 1), and how soft the steps are, on the same scale: 0 for a hard edge.
-    pub threshold: f32,
-    pub softness: f32,
+    pub threshold: f32
+    pub softness: f32
     /// How much of the surface's bumps (its normal map) the bands see, 0 to 1: a painted shadow doesn't follow every grain of a floor, so little.
-    pub bump: f32,
+    pub bump: f32
     /// How much a surface must be in front of another (a share of how far it is) and how sharp a crease must be (1 less the cosine of the angle between the normals) to have a line.
-    pub depth_edge: f32,
-    pub crease: f32,
+    pub depth_edge: f32
+    pub crease: f32
     /// How much the colour of what is in shade follows the colour of the sky (its hue, which the sky's light gives each way a surface faces): 0 for the look's own shade, 1 for all of it. A sunset's shadows are its sky's.
-    pub ambient: f32,
+    pub ambient: f32
 }
 
 impl ToonStyle {
     /// Two bands with a soft edge, lines at what stands in front of something and at sharp creases, and shade that half follows the sky.
-    pub fn default() -> ToonStyle = ToonStyle { bands: 2, threshold: 0.35, softness: 0.03, bump: 0.2, depth_edge: 0.02, crease: 0.35, ambient: 0.5 };
+    pub fn default() -> ToonStyle = ToonStyle {
+        bands: 2
+        threshold: 0.35
+        softness: 0.03
+        bump: 0.2
+        depth_edge: 0.02
+        crease: 0.35
+        ambient: 0.5
+    }
 }
 
 impl Shadows {
     /// Whether there are no shadows.
-    pub fn is_off(self) -> bool = match self { Shadows::Off => true, _ => false };
+    pub fn is_off(self) -> bool = match self { Shadows::Off => true, _ => false }
 
     /// Whether the shadows are found by rays.
-    pub fn is_traced(self) -> bool = match self { Shadows::RayTraced => true, _ => false };
+    pub fn is_traced(self) -> bool = match self { Shadows::RayTraced => true, _ => false }
 
     /// Whether the sun's shadow map is in cascades.
-    pub fn is_cascaded(self) -> bool = match self { Shadows::Cascaded(_) => true, _ => false };
+    pub fn is_cascaded(self) -> bool = match self { Shadows::Cascaded(_) => true, _ => false }
 }
 
 impl Glass {
     /// Whether the glass isn't drawn.
-    pub fn is_off(self) -> bool = match self { Glass::Off => true, _ => false };
+    pub fn is_off(self) -> bool = match self { Glass::Off => true, _ => false }
 
     /// Whether the glass is refracted by rays.
-    pub fn is_traced(self) -> bool = match self { Glass::RayTraced(_) => true, _ => false };
+    pub fn is_traced(self) -> bool = match self { Glass::RayTraced(_) => true, _ => false }
 }
 
 impl Subsurface {
     /// Whether the light that goes through a thin part is found while the lights light it (`direct::lit_by_lights`): by the techniques that can't see through the
     /// surface, since the ones with rays do it by tracing.
-    pub fn is_lit_through(self) -> bool = match self { Subsurface::Translucency => true, Subsurface::ScreenSpace(_) => true, _ => false };
+    pub fn is_lit_through(self) -> bool = match self {
+        Subsurface::Translucency => true
+        Subsurface::ScreenSpace(_) => true
+        _ => false
+    }
 
     /// Whether the lights' matte light is blurred over the picture afterwards (`subsurface::Diffusion`).
-    pub fn is_blurred(self) -> bool = match self { Subsurface::ScreenSpace(_) => true, Subsurface::RayTraced(_) => true, _ => false };
+    pub fn is_blurred(self) -> bool = match self {
+        Subsurface::ScreenSpace(_) => true
+        Subsurface::RayTraced(_) => true
+        _ => false
+    }
 
     /// Whether light is traced through what scatters.
-    pub fn is_traced(self) -> bool = match self { Subsurface::RayTraced(_) => true, _ => false };
+    pub fn is_traced(self) -> bool = match self { Subsurface::RayTraced(_) => true, _ => false }
 
     /// How many paths a pixel traces through what scatters: what `quality` spends.
     pub fn rays(self) -> i32 {
         match self {
-            Subsurface::RayTraced(quality) => if quality == Quality::Low { 1 } else if quality == Quality::Medium { 2 } else { 4 },
-            _ => 0,
+            Subsurface::RayTraced(quality) => if quality == Quality::Low { 1 } else if quality == Quality::Medium {
+                2
+            } else { 4 }
+            _ => 0
         }
     }
 
     /// How many places a pixel's blur reads: what `quality` spends.
     pub fn taps(self) -> i32 {
         match self {
-            Subsurface::ScreenSpace(quality) => if quality == Quality::Low { 8 } else if quality == Quality::Medium { 16 } else { 32 },
-            Subsurface::RayTraced(quality) => if quality == Quality::Low { 8 } else if quality == Quality::Medium { 12 } else { 24 },
-            _ => 0,
+            Subsurface::ScreenSpace(quality) => if quality == Quality::Low { 8 } else if quality == Quality::Medium {
+                16
+            } else { 32 }
+            Subsurface::RayTraced(quality) => if quality == Quality::Low { 8 } else if quality == Quality::Medium {
+                12
+            } else { 24 }
+            _ => 0
         }
     }
 }
@@ -219,22 +241,22 @@ impl Subsurface {
 impl GraphicsSettings {
     /// Everything at its best: what a frame starts with on a GPU that traces rays in hardware (`for_gpu`).
     pub fn default() -> GraphicsSettings = GraphicsSettings {
-        ambient_occlusion: AmbientOcclusion::Gtao(Gtao::default()),
-        global_illumination: GlobalIllumination::LightProbes,
-        reflections: Reflections::RayTraced,
-        shadows: Shadows::Cascaded(Cascades { quality: Quality::High, softness: 1.0, denoise: false }),
-        volumetrics: Volumetrics::Froxel(Quality::Medium),
-        direct_lighting: DirectLighting::Deferred,
-        diffuse: pbr::Diffuse::Burley,
-        render_scale: resolution::RenderScale::Full,
-        prepass: Prepass::On,
-        glass: Glass::ScreenSpace,
-        subsurface: Subsurface::ScreenSpace(Quality::Medium),
-        post: post::Settings::default(),
-    };
+        ambient_occlusion: AmbientOcclusion::Gtao(Gtao::default())
+        global_illumination: GlobalIllumination::LightProbes
+        reflections: Reflections::RayTraced
+        shadows: Shadows::Cascaded(Cascades { quality: Quality::High, softness: 1.0, denoise: false })
+        volumetrics: Volumetrics::Froxel(Quality::Medium)
+        direct_lighting: DirectLighting::Deferred
+        diffuse: pbr::Diffuse::Burley
+        render_scale: resolution::RenderScale::Full
+        prepass: Prepass::On
+        glass: Glass::ScreenSpace
+        subsurface: Subsurface::ScreenSpace(Quality::Medium)
+        post: post::Settings::default()
+    }
 
     /// What a frame starts with on `gpu`: the settings for as much as `gpu_quality` says it can be asked to do.
-    pub fn for_gpu(gpu: &wgpu::Gpu) -> GraphicsSettings = GraphicsSettings::for_quality(gpu_quality(gpu));
+    pub fn for_gpu(gpu: &wgpu::Gpu) -> GraphicsSettings = GraphicsSettings::for_quality(gpu_quality(gpu))
 
     /// What a frame starts with on a GPU that can be asked to do as much as `quality`: with `High`, `default`, rays
     /// for the reflections; with `Medium`, nothing traced a pixel (the reflections from the picture, the shadows from
@@ -244,20 +266,20 @@ impl GraphicsSettings {
         if quality == Quality::High { return GraphicsSettings::default() }
         if quality == Quality::Medium {
             return GraphicsSettings {
-                reflections: Reflections::ScreenSpace(Quality::Medium),
-                shadows: Shadows::Cascaded(Cascades::default()),
-                volumetrics: Volumetrics::Froxel(Quality::Low),
+                reflections: Reflections::ScreenSpace(Quality::Medium)
+                shadows: Shadows::Cascaded(Cascades::default())
+                volumetrics: Volumetrics::Froxel(Quality::Low)
                 ..GraphicsSettings::default()
-            };
+            }
         }
         GraphicsSettings {
-            ambient_occlusion: AmbientOcclusion::Ssao,
-            global_illumination: GlobalIllumination::Sky,
-            reflections: Reflections::Sky(Quality::Low),
-            shadows: Shadows::Cascaded(Cascades { quality: Quality::Low, softness: 1.0, denoise: false }),
-            volumetrics: Volumetrics::Fog,
-            subsurface: Subsurface::Translucency,
-            render_scale: resolution::RenderScale::ThreeQuarters,
+            ambient_occlusion: AmbientOcclusion::Ssao
+            global_illumination: GlobalIllumination::Sky
+            reflections: Reflections::Sky(Quality::Low)
+            shadows: Shadows::Cascaded(Cascades { quality: Quality::Low, softness: 1.0, denoise: false })
+            volumetrics: Volumetrics::Fog
+            subsurface: Subsurface::Translucency
+            render_scale: resolution::RenderScale::ThreeQuarters
             ..GraphicsSettings::default()
         }
     }
@@ -278,28 +300,34 @@ impl GraphicsSettings {
 /// Apple GPU; `Low` on the rest, a GPU that is a part of the processor, the processor itself, or one that doesn't say
 /// (the web's).
 pub fn gpu_quality(gpu: &wgpu::Gpu) -> Quality {
-    let asked: string? = io::get_env("SOM_GRAPHICS");
+    let asked: string? = io::get_env("SOM_GRAPHICS")
     if asked == "low" { return Quality::Low }
     if asked == "medium" { return Quality::Medium }
     if asked == "high" { return Quality::High }
     if gpu.ray_queries { return Quality::High }
-    if gpu.name.contains(&string::from("Apple M1")) || gpu.name.contains(&string::from("Apple M2")) { return Quality::Low }
+    if gpu.name.contains(&string::from("Apple M1")) || gpu.name.contains(&string::from("Apple M2")) {
+        return Quality::Low
+    }
     if gpu.kind == wgpu::GpuKind::Discrete || gpu.name.contains(&string::from("Apple")) { return Quality::Medium }
     Quality::Low
 }
 
 impl Gtao {
     /// What GTAO starts with, picked.
-    pub fn default() -> Gtao = Gtao { quality: Quality::Medium, strength: 1.0 };
+    pub fn default() -> Gtao = Gtao { quality: Quality::Medium, strength: 1.0 }
 }
 
 impl Cascades {
     /// What the cascades start with.
-    pub fn default() -> Cascades = Cascades { quality: Quality::Medium, softness: 1.0, denoise: false };
+    pub fn default() -> Cascades = Cascades { quality: Quality::Medium, softness: 1.0, denoise: false }
 
     /// How many of the map's depths are read for each pixel to find what is in the way.
-    pub fn search_taps(&self) -> i32 = if self.quality == Quality::Low { 6 } else if self.quality == Quality::Medium { 10 } else { 16 };
+    pub fn search_taps(&self) -> i32 = if self.quality == Quality::Low { 6 } else if self.quality == Quality::Medium {
+        10
+    } else { 16 }
 
     /// How many places the map is compared at for each pixel in a penumbra.
-    pub fn filter_taps(&self) -> i32 = if self.quality == Quality::Low { 8 } else if self.quality == Quality::Medium { 16 } else { 32 };
+    pub fn filter_taps(&self) -> i32 = if self.quality == Quality::Low { 8 } else if self.quality == Quality::Medium {
+        16
+    } else { 32 }
 }

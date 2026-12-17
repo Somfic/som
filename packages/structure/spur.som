@@ -3,11 +3,11 @@
 /// A spur at each corner that `when` says yes to (a round tower's, one in so many): a wedge of the tag `tag` from a point on the ground `reach` out from the corner, the way between its faces,
 /// up its two sloping sides to a point on the corner `height` up, and back along the ground to the line of the faces `width` either side of the corner. What it takes up is a `Solid`.
 pub struct Spur {
-    pub tag: string,
-    pub when: fn(&Corner) -> bool,
-    pub reach: f32,
-    pub height: f32,
-    pub width: f32,
+    pub tag: string
+    pub when: fn(&Corner) -> bool
+    pub reach: f32
+    pub height: f32
+    pub width: f32
 }
 
 impl Detail for Spur {
@@ -33,7 +33,9 @@ impl Detail for Spur {
         wedge.quad(left, top, right, right, -u, lift(corner.leaving, 0.0), up, true)
         scene.built.brush(&.tag, (tip + top) * 0.5, &wedge)
         let mut footprint: List<Vec2> = List::with_capacity(3)
-        for p in [corner.at + out * .reach, corner.at - corner.coming * .width, corner.at + corner.leaving * .width] { footprint.push(p) }
+        for p in [corner.at + out * .reach, corner.at - corner.coming * .width, corner.at + corner.leaving * .width] {
+            footprint.push(p)
+        }
         scene.solids.push(Solid { footprint: positive(&footprint), top: .height })
     }
 }

@@ -117,7 +117,9 @@ fn walk() -> Clip {
     let mut locals: List<Transform> = List::empty()
     for f in 0..3 {
         locals.push(Transform::at(vec3(f as f32, 0.0, 0.0)))
-        locals.push(Transform::new(vec3(0.0, 0.0, 0.0), Quat::from_axis_angle(vec3(0.0, 1.0, 0.0), quarter() * f as f32)))
+        locals.push(
+            Transform::new(vec3(0.0, 0.0, 0.0), Quat::from_axis_angle(vec3(0.0, 1.0, 0.0), quarter() * f as f32))
+        )
     }
     Clip { name: string::from("walk"), fps: 2.0, frames: 3, joints: 2, locals }
 }
@@ -214,10 +216,10 @@ fn shoulder() -> Limits {
 }
 
 /// A swing of `angle` radians, off the y axis towards z: the way a bone's axis moves.
-fn swung(angle: f32) -> Quat = Quat::from_axis_angle(vec3(1.0, 0.0, 0.0), angle);
+fn swung(angle: f32) -> Quat = Quat::from_axis_angle(vec3(1.0, 0.0, 0.0), angle)
 
 /// A twist of `angle` radians about the y axis.
-fn twisted(angle: f32) -> Quat = Quat::from_axis_angle(vec3(0.0, 1.0, 0.0), angle);
+fn twisted(angle: f32) -> Quat = Quat::from_axis_angle(vec3(0.0, 1.0, 0.0), angle)
 
 @test
 fn a_joint_at_rest_is_not_pulled_and_has_not_reached_anything() {
@@ -248,7 +250,10 @@ fn reach_is_the_share_of_the_way_to_the_limit_of_whichever_is_further() {
     assert(near(l.reach(swung(0.5)), 0.5), "half the swing")
     assert(near(l.reach(twisted(0.25)), 0.5), "half the twist, to the limit on its side")
     assert(near(l.reach(twisted(-0.25)), 0.5), "and the other way")
-    assert(l.reach(swung(0.5) * twisted(0.45)) > 0.85, "the twist is the further: {l.reach(swung(0.5) * twisted(0.45))}")
+    assert(
+        l.reach(swung(0.5) * twisted(0.45)) > 0.85
+        "the twist is the further: {l.reach(swung(0.5) * twisted(0.45))}"
+    )
     assert(l.reach(swung(1.5)) > 1.4, "past it is over 1")
 }
 
@@ -377,15 +382,15 @@ fn text(s: &string) -> string = Share::share(s)
 /// The body: hips 1 m up, thighs 0.1 m to each side of them, a left ankle 1 m below its thigh, a head 0.7 m above the hips, and a left arm 0.2 m out and 0.5 up, its elbow 0.3 further out.
 fn body(names: [string; 9], turned: bool, size: f32) -> (List<string>, List<i32>, List<Transform>) {
     let joints: [(i32, Vec3); 9] = [
-        (-1, vec3(0.0, 1.0, 0.0)),
-        (0, vec3(0.1, 0.0, 0.0)),
-        (0, vec3(-0.1, 0.0, 0.0)),
-        (1, vec3(0.0, -1.0, 0.0)),
-        (0, vec3(0.0, 0.7, 0.0)),
-        (0, vec3(0.2, 0.5, 0.0)),
-        (5, vec3(0.3, 0.0, 0.0)),
-        (4, vec3(0.03, 0.05, 0.1)),
-        (0, vec3(0.0, -0.05, 0.0)),
+        (-1, vec3(0.0, 1.0, 0.0))
+        (0, vec3(0.1, 0.0, 0.0))
+        (0, vec3(-0.1, 0.0, 0.0))
+        (1, vec3(0.0, -1.0, 0.0))
+        (0, vec3(0.0, 0.7, 0.0))
+        (0, vec3(0.2, 0.5, 0.0))
+        (5, vec3(0.3, 0.0, 0.0))
+        (4, vec3(0.03, 0.05, 0.1))
+        (0, vec3(0.0, -0.05, 0.0))
     ]
     let quarter = Quat::from_axis_angle(vec3(0.0, 1.0, 0.0), 1.5707964)
     let mut out_names: List<string> = List::empty()
@@ -402,9 +407,29 @@ fn body(names: [string; 9], turned: bool, size: f32) -> (List<string>, List<i32>
     (out_names, parents, locals)
 }
 
-fn sims_names() -> [string; 9] = ["b__ROOT_bind__", "b__L_Thigh__", "b__R_Thigh__", "b__L_Foot__", "b__Head__", "b__L_UpperArm__", "b__L_Forearm__", "b__L_Mouth__", "b__Pelvis__"]
+fn sims_names() -> [string; 9] = [
+    "b__ROOT_bind__"
+    "b__L_Thigh__"
+    "b__R_Thigh__"
+    "b__L_Foot__"
+    "b__Head__"
+    "b__L_UpperArm__"
+    "b__L_Forearm__"
+    "b__L_Mouth__"
+    "b__Pelvis__"
+]
 
-fn xps_names() -> [string; 9] = ["root hips", "leg left thigh", "leg right thigh", "leg left ankle", "head neck upper", "arm left shoulder 2", "arm left elbow", "head lip left corner", "pelvis"]
+fn xps_names() -> [string; 9] = [
+    "root hips"
+    "leg left thigh"
+    "leg right thigh"
+    "leg left ankle"
+    "head neck upper"
+    "arm left shoulder 2"
+    "arm left elbow"
+    "head lip left corner"
+    "pelvis"
+]
 
 fn rig_at_rest() -> take::Rest {
     let (names, parents, locals) = body(sims_names(), false, 1.0)
@@ -466,7 +491,10 @@ fn a_take_with_no_motion_leaves_the_body_as_built() {
     for i in 0..bind.len {
         let a = bind.get(i) else continue
         let b = moved.get(i) else continue
-        assert(near3(a.position, b.position), "joint {i}: {a.position.x} {a.position.y} {a.position.z} against {b.position.x} {b.position.y} {b.position.z}")
+        assert(
+            near3(a.position, b.position)
+            "joint {i}: {a.position.x} {a.position.y} {a.position.z} against {b.position.x} {b.position.y} {b.position.z}"
+        )
     }
 }
 
@@ -552,7 +580,10 @@ fn a_library_lists_its_animations_and_the_ones_played_together() {
     // Each says which file it is in, by its name.
     for i in 0..library.listings.len {
         let l = library.listings.get(i) else continue
-        assert(l.file.len > 0 && !l.file.ends_with(&".package") && !l.file.contains(&"/"), "listing {i} is in file `{l.file}`")
+        assert(
+            l.file.len > 0 && !l.file.ends_with(&".package") && !l.file.contains(&"/")
+            "listing {i} is in file `{l.file}`"
+        )
     }
     let mut first: usize = library.listings.len
     for i in 0..library.listings.len {
@@ -615,7 +646,10 @@ fn a_take_played_on_the_rig_it_was_made_for_turns_each_joint_as_the_take_does() 
         let mut cursor: usize = 0
         let want = take::rotation_at(&track.rotations, 1.0, &mut cursor)
         let got = pose.locals.get(joint) else return
-        assert(want.dot(got.rotation).abs() > 0.999, "{name}: {want.x} {want.y} {want.z} {want.w} against {got.rotation.x} {got.rotation.y} {got.rotation.z} {got.rotation.w}")
+        assert(
+            want.dot(got.rotation).abs() > 0.999
+            "{name}: {want.x} {want.y} {want.z} {want.w} against {got.rotation.x} {got.rotation.y} {got.rotation.z} {got.rotation.w}"
+        )
     }
 }
 
@@ -686,10 +720,21 @@ fn hand_of(names: [string; 6]) -> (List<string>, List<i32>, List<Transform>) {
 @test
 fn the_fingers_of_the_two_rigs_are_matched_knuckle_to_knuckle_by_which_finger_they_are() {
     // The Sims: the hand, an index finger's first two bones, a thumb's first, a little finger's third.
-    let (names, parents, locals) = hand_of(["b__L_Hand__", "b__L_Index0__", "b__L_Index1__", "b__L_Thumb0__", "b__L_Pinky2__", "b__L_Ring_slot"])
+    let (names, parents, locals) = hand_of(
+        ["b__L_Hand__", "b__L_Index0__", "b__L_Index1__", "b__L_Thumb0__", "b__L_Pinky2__", "b__L_Ring_slot"]
+    )
     let rest = take::Rest { names, parents, locals }
     // XNALara: the wrist, finger 2a and 2b, 1a, 5c, and the extra bone before the little finger's.
-    let (names, parents, locals) = hand_of(["arm left wrist", "arm left finger 2a", "arm left finger 2b", "arm left finger 1a", "arm left finger 5c", "unused l_pinky_00"])
+    let (names, parents, locals) = hand_of(
+        [
+            "arm left wrist"
+            "arm left finger 2a"
+            "arm left finger 2b"
+            "arm left finger 1a"
+            "arm left finger 5c"
+            "unused l_pinky_00"
+        ]
+    )
     let skeleton = Skeleton::from_locals(names, parents, locals)
     let map = JointMap::humanoid(&rest, &skeleton)
     // The hand and the five fingers' bones; not the slot, nor the bone with no part.
@@ -717,7 +762,10 @@ fn two_poses_are_blended_joint_by_joint_from_the_first_to_the_other() {
     let a = same.locals.get(1) else return
     assert(near(a.rotation.w, 1.0) && near(a.position.z, 0.0), "0 is the first: {a.position.z}")
     let b = all.locals.get(1) else return
-    assert(near(b.rotation.dot(Quat::from_axis_angle(vec3(1.0, 0.0, 0.0), 1.0)).abs(), 1.0) && near(b.position.z, 0.5), "1 is the other: {b.position.z}")
+    assert(
+        near(b.rotation.dot(Quat::from_axis_angle(vec3(1.0, 0.0, 0.0), 1.0)).abs(), 1.0) && near(b.position.z, 0.5)
+        "1 is the other: {b.position.z}"
+    )
     let c = half.locals.get(1) else return
     // Half way: the turn is half the angle, and the place half of the way.
     assert(near(c.position.z, 0.25), "{c.position.z}")
@@ -815,7 +863,17 @@ fn the_joints_of_a_face_are_told_from_the_rest_of_the_body() {
 @test
 fn a_skeleton_with_no_pelvis_has_its_hips_carried_by_the_takes_pelvis() {
     // Nero's rig: the hips are `body lower` and there is no pelvis under it, so where a take puts the body by its pelvis is where the hips go.
-    let nero: [string; 9] = ["body lower", "leg left leg1", "leg right leg1", "leg left foot", "head head", "arm left arm1", "arm left arm2", "head mouth corner left", "body spine1"]
+    let nero: [string; 9] = [
+        "body lower"
+        "leg left leg1"
+        "leg right leg1"
+        "leg left foot"
+        "head head"
+        "arm left arm1"
+        "arm left arm2"
+        "head mouth corner left"
+        "body spine1"
+    ]
     let (names, parents, locals) = body(nero, true, 2.0)
     let skeleton = Skeleton::from_locals(names, parents, locals)
     let rest = rig_at_rest()
@@ -839,7 +897,6 @@ fn a_skeleton_with_no_pelvis_has_its_hips_carried_by_the_takes_pelvis() {
     let moved = b.position - a.position
     assert(near3(moved, vec3(0.0, 0.0, -1.0)), "{moved.x} {moved.y} {moved.z}")
 }
-
 
 /// `leg()` with each joint's bind scale and the hip's height as given: what a skeleton stretched is.
 fn leg_stretched(hip_height: f32, knee: f32) -> Skeleton {

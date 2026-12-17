@@ -4,27 +4,27 @@
 /// profile ends up off the ground with the stone inside its last ring (a tower's), the top inside that ring (`closed`): its roof, flat or under a roof that rises to a peak (`Structure::peak`).
 pub struct Crest {
     /// The stretch's tag, or for a closed one the tag of the last stretch, which comes up (or down) to it.
-    pub tag: string,
+    pub tag: string
     /// Which structure of the scene it is of, and that structure's name.
-    pub structure: usize,
-    pub name: string,
+    pub structure: usize
+    pub name: string
     /// How high it is.
-    pub y: f32,
+    pub y: f32
     /// How far across from the line its outer edge is and its inner one: for a closed one, the outer is its last ring's and the inner is far in.
-    pub outer: f32,
-    pub inner: f32,
-    pub closed: bool,
+    pub outer: f32
+    pub inner: f32
+    pub closed: bool
     /// The structure's outline (its line, going the positive way round), the ring of the crest's outer edge (the outline moved out by `outer`), and the middle of the outline.
-    pub outline: List<Vec2>,
-    pub ring: List<Vec2>,
-    pub centre: Vec2,
+    pub outline: List<Vec2>
+    pub ring: List<Vec2>
+    pub centre: Vec2
     /// How far a roof over a closed one rises from it to its peak, over `centre`: 0 for a flat top.
-    pub peak: f32,
+    pub peak: f32
 }
 
 impl Crest {
     /// How wide it is, from its outer edge to its inner: for a closed one, as far as from its ring to the middle.
-    pub prop width: f32 = self.outer - self.inner;
+    pub prop width: f32 = self.outer - self.inner
 
     /// How high its top is at `p` (on the ground): its height, and under a roof that rises to a peak, the roof's, which is a cone from the ring to the peak over the middle.
     pub fn top_at(&self, p: Vec2) -> f32 {
@@ -82,7 +82,21 @@ mod fn crests_of(scene: &Scene, k: usize) -> List<Crest> {
         if (p.y - q.y).abs() > 0.0001 || q.x >= p.x - 0.0001 { continue }
         let mut outline: List<Vec2> = List::with_capacity(s.outline.len)
         for o in &s.outline { outline.push(o) }
-        out.push(Crest { tag: tag_at(tags, m - 1), structure: k, name: Share::share(&s.name), y: p.y, outer: p.x, inner: q.x, closed: false, outline, ring: offset(&s.outline, p.x), centre, peak: 0.0 })
+        out.push(
+            Crest {
+                tag: tag_at(tags, m - 1)
+                structure: k
+                name: Share::share(&s.name)
+                y: p.y
+                outer: p.x
+                inner: q.x
+                closed: false
+                outline
+                ring: offset(&s.outline, p.x)
+                centre
+                peak: 0.0
+            }
+        )
     }
     if points.len < 2 { return out }
     let last = points[points.len - 1]
@@ -91,7 +105,21 @@ mod fn crests_of(scene: &Scene, k: usize) -> List<Crest> {
         for o in &s.outline { outline.push(o) }
         let ring = offset(&s.outline, last.x)
         let reach = (nearest_on(&ring, centre + vec2(1.0, 0.0)) - centre).length
-        out.push(Crest { tag: tag_at(tags, points.len - 2), structure: k, name: Share::share(&s.name), y: last.y, outer: last.x, inner: last.x - reach, closed: true, outline, ring, centre, peak: s.peak })
+        out.push(
+            Crest {
+                tag: tag_at(tags, points.len - 2)
+                structure: k
+                name: Share::share(&s.name)
+                y: last.y
+                outer: last.x
+                inner: last.x - reach
+                closed: true
+                outline
+                ring
+                centre
+                peak: s.peak
+            }
+        )
     }
     out
 }

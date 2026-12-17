@@ -1,4 +1,1 @@
-Package {
-    name: "raytrace"
-    uses: [local("../../packages/sdl"), local("../../packages/wgpu")]
-}
+Package { name: "raytrace", uses: [local("../../packages/sdl"), local("../../packages/wgpu")] }

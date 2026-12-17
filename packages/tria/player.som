@@ -88,65 +88,90 @@ mod fn camera_eye(pivot: Vec3, yaw: f32, pitch: f32, arm: f32) -> Vec3 {
 
 /// The animations a figure that has clips plays, by the clips' names: standing, going, and in the air going up and coming down. (Godot's tree blends the first two by how fast it goes.)
 pub struct Clips {
-    pub idle: string,
-    pub run: string,
-    pub rising: string,
-    pub falling: string,
+    pub idle: string
+    pub run: string
+    pub rising: string
+    pub falling: string
 }
 
 /// The player: what the character is in the world, where the camera and the figure are turned, and how it is made to move.
 pub struct Player {
-    pub body: character::Character,
+    pub body: character::Character
     /// Where the mouse has the camera looking, along the ground and up (below 0: down).
-    pub yaw: f32,
-    pub pitch: f32,
+    pub yaw: f32
+    pub pitch: f32
     /// Which way the figure faces, as `yaw` is.
-    pub facing: f32,
+    pub facing: f32
     /// How fast it goes with the keys held all the way, in metres a second.
-    pub walk_speed: f32,
+    pub walk_speed: f32
     /// How fast he goes with the left shift held (a run, which the gait makes of it), and crouched (C), and how fast that is now, eased: what he is asked to go at changes at a person's acceleration.
-    pub run_speed: f32,
-    pub crouched: bool,
-    cruise: f32,
+    pub run_speed: f32
+    pub crouched: bool
+    cruise: f32
     /// Which way the model faces in its own space, as `yaw` is: `PI / 2` for one made to look along +z, 0 for one along +x.
-    pub front: f32,
+    pub front: f32
     /// How high the point the camera turns about is over the feet, and how far back it is from it, in metres.
-    pub pivot_height: f32,
-    pub arm: f32,
+    pub pivot_height: f32
+    pub arm: f32
     /// The closest and the furthest the wheel takes the camera, in metres, and how far it is now (it goes to `arm` eased; 0 until the first frame).
-    pub arm_least: f32,
-    pub arm_most: f32,
-    arm_now: f32,
+    pub arm_least: f32
+    pub arm_most: f32
+    arm_now: f32
     /// The animations of the figure, if it has clips to play.
-    pub clips: Clips?,
+    pub clips: Clips?
     /// How fast it is going along the ground, in metres a second, as the body has gone (eased): what a `Gait` steps by.
-    pub speed: f32,
+    pub speed: f32
     /// What the keys ask for, eased: across (right is 1) and ahead.
-    motion: Vec2,
+    motion: Vec2
     /// Whether a jump was asked for since the last step of the physics.
-    jump: bool,
+    jump: bool
     /// Whether the mouse is the camera's, which Tab changes.
-    captured: bool,
+    captured: bool
     /// Whether the figure is a ragdoll and falls (R, to go back and forth): it is not walked then, and the camera stays with it.
-    pub limp: bool,
+    pub limp: bool
     /// Whether the figure faces where the camera looks and goes any way from there (the right mouse button held): sideways and backwards, with steps to suit, and not turned round to go.
-    pub aim: bool,
-    start: Vec3,
+    pub aim: bool
+    start: Vec3
     /// The extra speed it is asked to go at on stairs, in metres a second, so that it goes at their pace in fact (`BOOST_RATE`).
-    boost: f32,
+    boost: f32
     /// The animation that plays, by name, so it is only started again when another is wanted.
-    pub playing: string,
+    pub playing: string
 }
 
 impl Player {
     /// A player whose body is `body`, standing where it was made, looking along +x: a model made to look along +z, going 3.5 metres a second, its camera 2.4 metres back from a point 1.6 metres up, with no clips.
     pub fn new(body: character::Character) -> Player {
         let start = body.position
-        Player { run_speed: 4.5, crouched: false, cruise: 0.0, limp: false, aim: false, body, yaw: 0.0, pitch: 0.0, facing: 0.0, walk_speed: 3.5, front: PI * 0.5, pivot_height: 1.6, arm: 2.4, arm_least: 0.8, arm_most: 8.0, arm_now: 0.0, clips: none, speed: 0.0, boost: 0.0, motion: vec2(0.0, 0.0), jump: false, captured: true, start, playing: string::from("") }
+        Player {
+            run_speed: 4.5
+            crouched: false
+            cruise: 0.0
+            limp: false
+            aim: false
+            body
+            yaw: 0.0
+            pitch: 0.0
+            facing: 0.0
+            walk_speed: 3.5
+            front: PI * 0.5
+            pivot_height: 1.6
+            arm: 2.4
+            arm_least: 0.8
+            arm_most: 8.0
+            arm_now: 0.0
+            clips: none
+            speed: 0.0
+            boost: 0.0
+            motion: vec2(0.0, 0.0)
+            jump: false
+            captured: true
+            start
+            playing: string::from("")
+        }
     }
 
     /// The point the camera is turned about, at the player's head.
-    pub prop pivot: Vec3 = self.body.position + vec3(0.0, self.pivot_height, 0.0);
+    pub prop pivot: Vec3 = self.body.position + vec3(0.0, self.pivot_height, 0.0)
 
     /// The animation of what it is doing, if it has clips: the jump going up or coming down, running when it is asked to go, standing otherwise. "" for none.
     pub fn animation(&self) -> string {
@@ -159,7 +184,7 @@ impl Player {
 }
 
 impl ecs::Inspect for Player {
-    fn icon() -> string = string::from("user");
+    fn icon() -> string = string::from("user")
 
     fn inspect(&mut self, v: &mut any ecs::Visitor) {
         let plain = ecs::Look::plain()
@@ -196,7 +221,9 @@ impl Behaviour for Player {
         if wanted.length > self.motion.length && change.length > most {
             self.motion = self.motion + change * (most / change.length)
         } else if wanted.length < self.motion.length - 0.001 {
-            self.motion = if change.length > braking { self.motion + change * (braking / change.length) } else { wanted }
+            self.motion = if change.length > braking { self.motion + change * (braking / change.length) } else {
+                wanted
+            }
         } else {
             self.motion = self.motion + change * ease
         }
@@ -204,7 +231,9 @@ impl Behaviour for Player {
         // On a flight of stairs it goes at the pace of a person on them, which the footsteps know.
         // How fast he is asked to go: a walk, a run with the left shift held, a crouched walk; and what he goes at follows that at a person's acceleration.
         let sprinting = !cx.input.typing && cx.input.held(sdl::Key::LeftShift) && !self.crouched
-        let asked = if self.crouched { self.walk_speed * CROUCH_SPEED } else if sprinting { self.run_speed } else { self.walk_speed }
+        let asked = if self.crouched { self.walk_speed * CROUCH_SPEED } else if sprinting { self.run_speed } else {
+            self.walk_speed
+        }
         if self.cruise <= 0.0 { self.cruise = self.walk_speed }
         let change = (if asked > self.cruise { RUN_ACCEL } else { RUN_DECEL }) * dt
         self.cruise += (asked - self.cruise).clamp(-change, change)
@@ -226,7 +255,10 @@ impl Behaviour for Player {
         }
         // On stairs the body is asked for more than the pace until it goes at it; off them, no more.
         if on_stairs && going.length > 0.001 {
-            self.boost = (self.boost + (limit * going.length - self.speed) * BOOST_RATE * dt).clamp(0.0, BOOST_MOST * limit)
+            self.boost = (self.boost + (limit * going.length - self.speed) * BOOST_RATE * dt).clamp(
+                0.0
+                BOOST_MOST * limit
+            )
         } else {
             self.boost -= self.boost * (BOOST_LEAK * dt).min(1.0)
         }
@@ -246,8 +278,14 @@ impl Behaviour for Player {
             gait_now.footsteps.want = if going.length > 0.001 { 1.0 } else { 0.0 }
             gait_now.footsteps.hurry = if sprinting { 1.0 } else { 0.0 }
             gait_now.crouching = self.crouched
-            gait_now.footsteps.way = if self.aim && going.length > 0.001 { going.normalized } else { vec3(0.0, 0.0, 0.0) }
-            if going.length > 0.001 && self.speed < WAIT_SPEED && self.body.on_floor && !gait_now.swinging(0) && !gait_now.swinging(1) { waiting = true }
+            gait_now.footsteps.way = if self.aim && going.length > 0.001 { going.normalized } else {
+                vec3(0.0, 0.0, 0.0)
+            }
+            if going.length > 0.001
+                && self.speed < WAIT_SPEED
+                && self.body.on_floor
+                && !gait_now.swinging(0)
+                && !gait_now.swinging(1) { waiting = true }
         }
         // A ragdoll is not walked: the body waits on the ground under it (so the camera stays with it, and it has a place to stand up at).
         if self.limp {
@@ -258,7 +296,9 @@ impl Behaviour for Player {
             if there {
                 let c = there
                 let mut base = c.y - 0.9
-                let down = physics.world.ground_ray(physics::Ray::new(vec3(c.x, c.y + 0.3, c.z), vec3(0.0, -1.0, 0.0), 6.0))
+                let down = physics.world.ground_ray(
+                    physics::Ray::new(vec3(c.x, c.y + 0.3, c.z), vec3(0.0, -1.0, 0.0), 6.0)
+                )
                 if down { base = down.point.y }
                 self.body.place(&mut physics.world, vec3(c.x, base, c.z))
             }
@@ -268,7 +308,9 @@ impl Behaviour for Player {
         self.body.step(&mut physics.world, going * (if waiting { 0.0 } else { limit + self.boost }), jump, dt)
         // How fast it really goes, along the ground (a step up a riser costs some of what the keys ask for): what a gait steps by.
         let moved = self.body.position - before
-        let level = if going.length > 0.001 { (moved.dot(going.normalized) / dt).max(0.0) } else { vec3(moved.x, 0.0, moved.z).length / dt }
+        let level = if going.length > 0.001 { (moved.dot(going.normalized) / dt).max(0.0) } else {
+            vec3(moved.x, 0.0, moved.z).length / dt
+        }
         self.speed += (level - self.speed) * (MOTION_EASE * dt).min(1.0)
         if self.body.position.y < FALL_LIMIT { self.body.place(&mut physics.world, self.start) }
     }

@@ -53,23 +53,34 @@ pub fn radius_for(u: f32, v: f32, distance: f32, shape: f32) -> f32 {
 }
 
 /// The distance of the colour number `channel` (0, 1 or 2 for red, green or blue) of `c`.
-pub fn of_channel(c: Color<ColorSpace::Linear>, channel: i32) -> f32 = if channel == 0 { c.r } else if channel == 1 { c.g } else { c.b };
+pub fn of_channel(c: Color<ColorSpace::Linear>, channel: i32) -> f32 = if channel == 0 { c.r } else if channel == 1 {
+    c.g
+} else { c.b }
 
 /// `profile` of a material that has a tail (`pbr::Scattering::tail`): a share `tail` of its light goes by the second profile, `pbr::TAIL_SPREAD` times as wide.
-pub fn profile_mixed(r: f32, distance: f32, shape: f32, tail: f32) -> f32 = (1.0 - tail) * profile(r, distance, shape) + tail * profile(r, distance * pbr::TAIL_SPREAD, shape);
+pub fn profile_mixed(r: f32, distance: f32, shape: f32, tail: f32) -> f32 = (1.0 - tail) * profile(r, distance, shape)
+    + tail * profile(r, distance * pbr::TAIL_SPREAD, shape)
 
 /// `radial_pdf` of the two profiles of a material with a tail.
-pub fn radial_pdf_mixed(r: f32, distance: f32, shape: f32, tail: f32) -> f32 = (1.0 - tail) * radial_pdf(r, distance, shape) + tail * radial_pdf(r, distance * pbr::TAIL_SPREAD, shape);
+pub fn radial_pdf_mixed(r: f32, distance: f32, shape: f32, tail: f32) -> f32 = (1.0 - tail)
+    * radial_pdf(r, distance, shape)
+    + tail * radial_pdf(r, distance * pbr::TAIL_SPREAD, shape)
 
 /// How far a place's profile goes, from a number from 0 up to 1 (`wide`) that is below `tail` for that share of places: the wide profile's, else the first's.
-pub fn lobe_distance(distance: f32, wide: f32, tail: f32) -> f32 = if wide < tail { distance * pbr::TAIL_SPREAD } else { distance };
+pub fn lobe_distance(distance: f32, wide: f32, tail: f32) -> f32 = if wide < tail { distance * pbr::TAIL_SPREAD } else {
+    distance
+}
 
 /// The square root of what the matte light is of the colour of what `params` say, of each colour, never near 0. The light is divided by it before it is blurred and multiplied by it after: the colour is half before the
 /// light goes under the surface and half after, so that the light's colour bleeds and what is painted on the surface (pores, freckles, veins) isn't washed out with it.
 pub fn root_of(params: pbr::Params) -> Vec3 {
     let looks = params.diffused()
     let kept = 1.0 - looks.metallic.clamp(0.0, 1.0)
-    vec3((looks.albedo.r * kept).max(0.02).sqrt(), (looks.albedo.g * kept).max(0.02).sqrt(), (looks.albedo.b * kept).max(0.02).sqrt())
+    vec3(
+        (looks.albedo.r * kept).max(0.02).sqrt()
+        (looks.albedo.g * kept).max(0.02).sqrt()
+        (looks.albedo.b * kept).max(0.02).sqrt()
+    )
 }
 
 /// Whether any of `materials` scatters light, or lets it through.
@@ -92,11 +103,25 @@ pub fn has_scattering(frame: &realtime::Frame) -> bool {
 }
 
 /// The pixel `p` of the picture of `width` by `height`, which is `distance` from the eye: where in the world.
-pub fn placed(camera: gpu::Camera, p: Vec2i, distance: f32, width: f32, height: f32) -> Vec3 = camera.eye + camera.pixel_direction(p.x as f32, p.y as f32, width, height) * distance;
+pub fn placed(camera: gpu::Camera, p: Vec2i, distance: f32, width: f32, height: f32) -> Vec3 = camera.eye
+    + camera.pixel_direction(p.x as f32, p.y as f32, width, height) * distance
 
 /// The matte part of the lights' light on the pixel `p`, if what it shows scatters light under its surface (nothing, in `w` 0, if it doesn't), and in `w` how far it is from the eye. What
 /// `gathered` blurs. Found the way the direct light was (`direct::matte_light`).
-pub fn matte_at(g: gbuffer::Surface, eye: Vec3, materials: &gpu::Buffer<scene::Material>, lights: &gpu::Buffer<realtime::Caster>, lighting: &direct::Lighting, scene: &ray::Traced, sun_seen: f32, p: Vec2i, frame: u32, deferred: bool, indirect: &gpu::Image<Vec4>, with_sky: bool) -> Vec4 {
+pub fn matte_at(
+    g: gbuffer::Surface
+    eye: Vec3
+    materials: &gpu::Buffer<scene::Material>
+    lights: &gpu::Buffer<realtime::Caster>
+    lighting: &direct::Lighting
+    scene: &ray::Traced
+    sun_seen: f32
+    p: Vec2i
+    frame: u32
+    deferred: bool
+    indirect: &gpu::Image<Vec4>
+    with_sky: bool
+) -> Vec4 {
     if g.part == 0 { return vec4(0.0, 0.0, 0.0, 0.0) }
     let params = g.params(materials.clamped((g.part - 1) as usize).params)
     if params.scattering().blur <= 0.0 { return vec4(0.0, 0.0, 0.0, 0.0) }
@@ -111,7 +136,13 @@ pub fn matte_at(g: gbuffer::Surface, eye: Vec3, materials: &gpu::Buffer<scene::M
 }
 
 /// `matte_at` for the light from everywhere else alone: what the matte part gets of the sky, the probes and the bounces (`indirect`), for the light that the rays of `traced.som` don't find to be blurred by the whole profile.
-pub fn indirect_at(g: gbuffer::Surface, eye: Vec3, materials: &gpu::Buffer<scene::Material>, indirect: &gpu::Image<Vec4>, p: Vec2i) -> Vec4 {
+pub fn indirect_at(
+    g: gbuffer::Surface
+    eye: Vec3
+    materials: &gpu::Buffer<scene::Material>
+    indirect: &gpu::Image<Vec4>
+    p: Vec2i
+) -> Vec4 {
     if g.part == 0 { return vec4(0.0, 0.0, 0.0, 0.0) }
     let params = g.params(materials.clamped((g.part - 1) as usize).params)
     if params.scattering().blur <= 0.0 { return vec4(0.0, 0.0, 0.0, 0.0) }
@@ -123,7 +154,15 @@ pub fn indirect_at(g: gbuffer::Surface, eye: Vec3, materials: &gpu::Buffer<scene
 /// The change the scattering makes to the light of the pixel `p`, from `matte` (`matte_at`): the light of the places round it on the surface, picked by the odds of the diffusion profile of what
 /// the pixel is made of (`taps` of them, each of the colours' profiles in turn, since they go different distances) and weighed by what the profile makes of how far each is on the surface,
 /// less the light the pixel has itself. A place that isn't of something that scatters is left out, as the pixel's own is put in its place.
-pub fn gathered(p: Vec2i, matte: &gpu::Image<Vec4>, surfaces: &gpu::Image<gbuffer::Surface>, materials: &gpu::Buffer<scene::Material>, camera: gpu::Camera, taps: i32, frame: u32) -> Vec4 {
+pub fn gathered(
+    p: Vec2i
+    matte: &gpu::Image<Vec4>
+    surfaces: &gpu::Image<gbuffer::Surface>
+    materials: &gpu::Buffer<scene::Material>
+    camera: gpu::Camera
+    taps: i32
+    frame: u32
+) -> Vec4 {
     let here = matte.get(p)
     if here.w <= 0.0 { return vec4(0.0, 0.0, 0.0, 0.0) }
     let width = matte.width as f32
@@ -146,7 +185,16 @@ pub fn gathered(p: Vec2i, matte: &gpu::Image<Vec4>, surfaces: &gpu::Image<gbuffe
         let channel = i % 3
         let v = noise::shifted(i as f32 * 0.7548776662, random.x)
         let u = noise::shifted(i as f32 * 0.5698402910, random.y)
-        let radius = radius_for(u, v, lobe_distance(of_channel(s.distance, channel), noise::shifted(i as f32 * 0.3819660113, random.x * 0.5 + 0.17), s.tail), of_channel(s.shape, channel))
+        let radius = radius_for(
+            u
+            v
+            lobe_distance(
+                of_channel(s.distance, channel)
+                noise::shifted(i as f32 * 0.3819660113, random.x * 0.5 + 0.17)
+                s.tail
+            )
+            of_channel(s.shape, channel)
+        )
         let reach = (radius / pixel).min(MOST_REACH)
         let flat = (reach * pixel).max(0.00001)
         let angle = random.x * f32::TAU + i as f32 * f32::TAU * noise::GOLDEN
@@ -161,14 +209,22 @@ pub fn gathered(p: Vec2i, matte: &gpu::Image<Vec4>, surfaces: &gpu::Image<gbuffe
             on_surface = (placed(camera, q, other.w, width, height) - origin).length
         }
         // How likely the place was to be picked (the three profiles' odds, a third each, over the area of a ring) against how much light the profile says comes from it.
-        let odds = (radial_pdf_mixed(flat, s.distance.r, s.shape.r, s.tail) + radial_pdf_mixed(flat, s.distance.g, s.shape.g, s.tail) + radial_pdf_mixed(flat, s.distance.b, s.shape.b, s.tail)) / (6.0 * f32::PI * flat)
+        let odds = (
+            radial_pdf_mixed(flat, s.distance.r, s.shape.r, s.tail)
+                + radial_pdf_mixed(flat, s.distance.g, s.shape.g, s.tail)
+                + radial_pdf_mixed(flat, s.distance.b, s.shape.b, s.tail)
+        ) / (6.0 * f32::PI * flat)
         let wr = profile_mixed(on_surface, s.distance.r, s.shape.r, s.tail) / odds
         let wg = profile_mixed(on_surface, s.distance.g, s.shape.g, s.tail) / odds
         let wb = profile_mixed(on_surface, s.distance.b, s.shape.b, s.tail) / odds
         total = total + vec3(sample.x * wr, sample.y * wg, sample.z * wb)
         weight = weight + vec3(wr, wg, wb)
     }
-    let blurred = vec3(total.x / weight.x.max(0.00001), total.y / weight.y.max(0.00001), total.z / weight.z.max(0.00001))
+    let blurred = vec3(
+        total.x / weight.x.max(0.00001)
+        total.y / weight.y.max(0.00001)
+        total.z / weight.z.max(0.00001)
+    )
     let delta = (blurred - centre) * s.blur
     vec4(delta.x * root.x, delta.y * root.y, delta.z * root.z, 1.0)
 }
@@ -186,16 +242,36 @@ pub fn profile_multiple(r: f32, distance: f32, shape: f32, albedo: f32, alpha: f
     let full = profile(r, distance, shape) * albedo
     let at = r.max(0.00001)
     let s0 = 5.434
-    let once = alpha * 0.19577 * s0 * ((-s0 * at / distance).exp() + (-s0 * at / (3.0 * distance)).exp()) / (8.0 * f32::PI * distance * at)
+    let once = alpha
+        * 0.19577
+        * s0
+        * ((-s0 * at / distance).exp() + (-s0 * at / (3.0 * distance)).exp())
+        / (8.0 * f32::PI * distance * at)
     (full - once).max(0.0)
 }
 
 /// `profile_multiple` of the two profiles of a material with a tail.
-pub fn profile_multiple_mixed(r: f32, distance: f32, shape: f32, albedo: f32, alpha: f32, tail: f32) -> f32 = (1.0 - tail) * profile_multiple(r, distance, shape, albedo, alpha) + tail * profile_multiple(r, distance * pbr::TAIL_SPREAD, shape, albedo, alpha);
+pub fn profile_multiple_mixed(r: f32, distance: f32, shape: f32, albedo: f32, alpha: f32, tail: f32) -> f32 = (
+    1.0 - tail
+) * profile_multiple(
+    r
+    distance
+    shape
+    albedo
+    alpha
+) + tail * profile_multiple(r, distance * pbr::TAIL_SPREAD, shape, albedo, alpha)
 
 /// `gathered`, for the light that is scattered more than once only: the same places, by the same odds, weighed by `profile_multiple` over the colour (the profile of the light the matte colour keeps) and not made to add up
 /// to the light there is, since the rest of it is what `traced.som` adds. The change from what the pixel has to what the places round it give, times how much of the surface scatters.
-pub fn gathered_multiple(p: Vec2i, matte: &gpu::Image<Vec4>, surfaces: &gpu::Image<gbuffer::Surface>, materials: &gpu::Buffer<scene::Material>, camera: gpu::Camera, taps: i32, frame: u32) -> Vec4 {
+pub fn gathered_multiple(
+    p: Vec2i
+    matte: &gpu::Image<Vec4>
+    surfaces: &gpu::Image<gbuffer::Surface>
+    materials: &gpu::Buffer<scene::Material>
+    camera: gpu::Camera
+    taps: i32
+    frame: u32
+) -> Vec4 {
     let here = matte.get(p)
     if here.w <= 0.0 { return vec4(0.0, 0.0, 0.0, 0.0) }
     let width = matte.width as f32
@@ -216,7 +292,16 @@ pub fn gathered_multiple(p: Vec2i, matte: &gpu::Image<Vec4>, surfaces: &gpu::Ima
         let channel = i % 3
         let v = noise::shifted(i as f32 * 0.7548776662, random.x)
         let u = noise::shifted(i as f32 * 0.5698402910, random.y)
-        let radius = radius_for(u, v, lobe_distance(of_channel(s.distance, channel), noise::shifted(i as f32 * 0.3819660113, random.x * 0.5 + 0.17), s.tail), of_channel(s.shape, channel))
+        let radius = radius_for(
+            u
+            v
+            lobe_distance(
+                of_channel(s.distance, channel)
+                noise::shifted(i as f32 * 0.3819660113, random.x * 0.5 + 0.17)
+                s.tail
+            )
+            of_channel(s.shape, channel)
+        )
         let reach = (radius / pixel).min(MOST_REACH)
         let flat = (reach * pixel).max(0.00001)
         let angle = random.x * f32::TAU + i as f32 * f32::TAU * noise::GOLDEN
@@ -230,10 +315,17 @@ pub fn gathered_multiple(p: Vec2i, matte: &gpu::Image<Vec4>, surfaces: &gpu::Ima
             sample = vec3(other.x, other.y, other.z)
             on_surface = (placed(camera, q, other.w, width, height) - origin).length
         }
-        let odds = (radial_pdf_mixed(flat, s.distance.r, s.shape.r, s.tail) + radial_pdf_mixed(flat, s.distance.g, s.shape.g, s.tail) + radial_pdf_mixed(flat, s.distance.b, s.shape.b, s.tail)) / (6.0 * f32::PI * flat)
-        let wr = profile_multiple_mixed(on_surface, s.distance.r, s.shape.r, s.colour.r, alpha.x, s.tail) / (s.colour.r * odds)
-        let wg = profile_multiple_mixed(on_surface, s.distance.g, s.shape.g, s.colour.g, alpha.y, s.tail) / (s.colour.g * odds)
-        let wb = profile_multiple_mixed(on_surface, s.distance.b, s.shape.b, s.colour.b, alpha.z, s.tail) / (s.colour.b * odds)
+        let odds = (
+            radial_pdf_mixed(flat, s.distance.r, s.shape.r, s.tail)
+                + radial_pdf_mixed(flat, s.distance.g, s.shape.g, s.tail)
+                + radial_pdf_mixed(flat, s.distance.b, s.shape.b, s.tail)
+        ) / (6.0 * f32::PI * flat)
+        let wr = profile_multiple_mixed(on_surface, s.distance.r, s.shape.r, s.colour.r, alpha.x, s.tail)
+            / (s.colour.r * odds)
+        let wg = profile_multiple_mixed(on_surface, s.distance.g, s.shape.g, s.colour.g, alpha.y, s.tail)
+            / (s.colour.g * odds)
+        let wb = profile_multiple_mixed(on_surface, s.distance.b, s.shape.b, s.colour.b, alpha.z, s.tail)
+            / (s.colour.b * odds)
         total = total + vec3(sample.x * wr, sample.y * wg, sample.z * wb)
     }
     let multiple = total / taps.max(1) as f32
@@ -247,7 +339,13 @@ mod @const SMOOTH_REACH: f32 = 3.5
 
 /// The pixel `p` of `from` averaged with the places round it that are of the same surface: a few places on a spiral, turned differently by each pixel, as near the plane the pixel is in as a hundredth of how far it is from the eye and
 /// facing the way it does. The few places a pixel reads of the light round it (and the few rays it traces) leave grain that this takes out of, before the frames are averaged, which takes out what is left of it.
-pub fn smoothed(p: Vec2i, from: &gpu::Image<Vec4>, surfaces: &gpu::Image<gbuffer::Surface>, eye: Vec3, frame: u32) -> Vec4 {
+pub fn smoothed(
+    p: Vec2i
+    from: &gpu::Image<Vec4>
+    surfaces: &gpu::Image<gbuffer::Surface>
+    eye: Vec3
+    frame: u32
+) -> Vec4 {
     let here = surfaces.get(p)
     let centre = from.get(p)
     if here.part == 0 { return centre }

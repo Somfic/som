@@ -1,7 +1,10 @@
 // Timber: boards and beams, for gates, shutters and hoardings.
 
 /// Dark oak.
-pub fn timber() -> kit::Material = kit::Material::painted(string::from("timber"), painting::Painter { name: string::from("timber"), size: 512, metres: 1.0, depth: 0.008, texel: oak });
+pub fn timber() -> kit::Material = kit::Material::painted(
+    string::from("timber")
+    painting::Painter { name: string::from("timber"), size: 512, metres: 1.0, depth: 0.008, texel: oak }
+)
 
 /// Dark oak, a metre across, the grain running up it, with knots and the fine splits of old wood, weathered grey in places.
 fn oak(x: f32, y: f32) -> painting::Texel {
@@ -14,9 +17,9 @@ fn oak(x: f32, y: f32) -> painting::Texel {
     let wood = 0.15 * (0.7 + 0.6 * grain) * (0.9 + 0.2 * fine) * (1.0 - 0.45 * split) * (1.0 - 0.35 * knot)
     let base = vec3(wood, wood * 0.66, wood * 0.4)
     painting::Texel {
-        colour: base + (vec3(wood * 0.85, wood * 0.85, wood * 0.85) - base) * (0.8 * weather),
-        height: 0.5 + 0.4 * (grain - 0.5) - 0.6 * split + 0.3 * knot + 0.2 * (coarse - 0.5),
-        roughness: (0.75 + 0.2 * fine + 0.15 * weather).clamp(0.4, 1.0),
-        occlusion: 1.0 - 0.7 * split - 0.3 * knot,
+        colour: base + (vec3(wood * 0.85, wood * 0.85, wood * 0.85) - base) * (0.8 * weather)
+        height: 0.5 + 0.4 * (grain - 0.5) - 0.6 * split + 0.3 * knot + 0.2 * (coarse - 0.5)
+        roughness: (0.75 + 0.2 * fine + 0.15 * weather).clamp(0.4, 1.0)
+        occlusion: 1.0 - 0.7 * split - 0.3 * knot
     }
 }

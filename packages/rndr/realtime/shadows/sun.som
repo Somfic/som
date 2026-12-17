@@ -6,7 +6,7 @@ pub @const DEPTH_BIAS: f32 = 0.0004
 
 /// What the shadow pass is told: where a point is from the sun.
 mod struct Shadow {
-    pub view: Mat4,
+    pub view: Mat4
 }
 
 @vertex
@@ -16,10 +16,10 @@ mod fn from_the_sun(c: scene::Silhouette, s: &Shadow) -> gpu::Vertex<f32> {
 
 /// What the shadow pass is told of a skinned character: where a point is from the sun, where the character is in the world, and the matrices of its joints.
 mod struct SkinnedShadow {
-    pub view: Mat4,
-    pub instance: Mat4,
-    pub palette: gpu::Buffer<Mat4>,
-    pub dual: u32,
+    pub view: Mat4
+    pub instance: Mat4
+    pub palette: gpu::Buffer<Mat4>
+    pub dual: u32
 }
 
 /// A corner of a skinned mesh from the sun, once the joints that hold it have moved it.
@@ -30,14 +30,32 @@ mod fn from_the_sun_skinned(c: scene::SkinnedCorner, s: &SkinnedShadow) -> gpu::
 }
 
 /// Draws the depths of each of `characters` as `view` sees them into layer `layer` of `map`, over what's there.
-mod fn draw_characters_from(material: &mut wgpu::Material<scene::SkinnedCorner, SkinnedShadow>, gpu: &mut wgpu::Gpu, map: &gpu::DepthMap, layer: i32, characters: &List<*scene::Character>, view: Mat4) {
+mod fn draw_characters_from(
+    material: &mut wgpu::Material<scene::SkinnedCorner, SkinnedShadow>
+    gpu: &mut wgpu::Gpu
+    map: &gpu::DepthMap
+    layer: i32
+    characters: &List<*scene::Character>
+    view: Mat4
+) {
     for pointer in characters {
         let character = pointer.at(0)
         let instance = character.matrix()
         for i in 0..character.meshes.len {
             if !character.shows(i) { continue }
             let mesh = character.meshes.get(i) else continue
-            material.draw_depth(gpu, map, layer, mesh, SkinnedShadow { view, instance, palette: gpu::Buffer { id: character.palette.id, len: character.palette.len }, dual: if character.dual { 1 } else { 0 } })
+            material.draw_depth(
+                gpu
+                map
+                layer
+                mesh
+                SkinnedShadow {
+                    view,
+                    instance
+                    palette: gpu::Buffer { id: character.palette.id, len: character.palette.len }
+                    dual: if character.dual { 1 } else { 0 }
+                }
+            )
         }
     }
 }
@@ -57,27 +75,27 @@ pub fn sun_view(low: Vec3, high: Vec3, towards: Vec3) -> (Mat4, f32) {
 /// Draws the model from the sun, for the shadow it casts, again only when the map has what it was drawn with different: the sun's view, the model, or
 /// the map itself (another size). A map that isn't drawn keeps what it holds.
 pub struct ShadowMap {
-    material: wgpu::Material<scene::Silhouette, Shadow>,
-    skinned: wgpu::Material<scene::SkinnedCorner, SkinnedShadow>,
-    time: wgpu::Span,
-    drawn: bool,
-    drawn_view: Mat4,
-    drawn_size: i32,
-    seen: realtime::Fingerprint,
-    idle: bool,
+    material: wgpu::Material<scene::Silhouette, Shadow>
+    skinned: wgpu::Material<scene::SkinnedCorner, SkinnedShadow>
+    time: wgpu::Span
+    drawn: bool
+    drawn_view: Mat4
+    drawn_size: i32
+    seen: realtime::Fingerprint
+    idle: bool
 }
 
 impl ShadowMap {
     pub fn new(gpu: &wgpu::Gpu) -> ShadowMap {
         ShadowMap {
-            material: wgpu::Material::depth(from_the_sun),
-            skinned: wgpu::Material::depth(from_the_sun_skinned),
-            time: wgpu::Span::new(gpu),
-            drawn: false,
-            drawn_view: Mat4::identity(),
-            drawn_size: 0,
-            seen: realtime::Fingerprint { triangles: 0, parts: 0, low: vec3(0.0, 0.0, 0.0), high: vec3(0.0, 0.0, 0.0) },
-            idle: false,
+            material: wgpu::Material::depth(from_the_sun)
+            skinned: wgpu::Material::depth(from_the_sun_skinned)
+            time: wgpu::Span::new(gpu)
+            drawn: false
+            drawn_view: Mat4::identity()
+            drawn_size: 0
+            seen: realtime::Fingerprint { triangles: 0, parts: 0, low: vec3(0.0, 0.0, 0.0), high: vec3(0.0, 0.0, 0.0) }
+            idle: false
         }
     }
 }
@@ -85,17 +103,25 @@ impl ShadowMap {
 impl pipeline::Pass<realtime::Frame> for ShadowMap {
     fn outputs(&self, frame: &realtime::Frame) -> List<pipeline::Output> {
         let mut list: List<pipeline::Output> = List::empty()
-        list.push(pipeline::Output { name: string::from("sun shadow map"), shown: pipeline::Shown::Depth(frame.shadows.map) })
+        list.push(
+            pipeline::Output { name: string::from("sun shadow map"), shown: pipeline::Shown::Depth(frame.shadows.map) }
+        )
         list
     }
     fn name(&self) -> string = string::from("shadow")
-    fn runs(&self, frame: &realtime::Frame) -> bool = frame.shadows.shadowed && frame.draws_shadow_maps() && !frame.settings.shadows.is_cascaded()
+    fn runs(&self, frame: &realtime::Frame) -> bool = frame.shadows.shadowed
+        && frame.draws_shadow_maps()
+        && !frame.settings.shadows.is_cascaded()
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {
         let model = frame.model.at(0)
         let view = frame.shadows.sun_view
         let now = realtime::Fingerprint::of(model)
         // A map with a character in it is drawn each frame: it moves.
-        if self.drawn && self.drawn_view == view && self.drawn_size == frame.shadows.map.width && self.seen.is(&now) && frame.characters.len == 0 { self.idle = true; return }
+        if self.drawn
+            && self.drawn_view == view
+            && self.drawn_size == frame.shadows.map.width
+            && self.seen.is(&now)
+            && frame.characters.len == 0 { self.idle = true; return }
         self.idle = false
         self.time.begin(gpu)
         self.material.draw_depth(gpu, &frame.shadows.map, 0, &model.depth, Shadow { view })

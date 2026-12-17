@@ -4,8 +4,8 @@
 /// to is the outside, which is taken off.
 @Copy
 pub struct Plane {
-    pub normal: Vec3,
-    pub d: f32,
+    pub normal: Vec3
+    pub d: f32
 }
 
 impl Plane {
@@ -23,21 +23,21 @@ impl Plane {
     }
 
     /// How far `p` is out of the plane: more than 0 outside it, less than 0 inside.
-    pub fn distance(&self, p: Vec3) -> f32 = self.normal.dot(p) - self.d;
+    pub fn distance(&self, p: Vec3) -> f32 = self.normal.dot(p) - self.d
 }
 
 /// One face of a brush: its corners in order round it, which way it looks (out of the solid), how its pictures are laid on (`u` across it and `v` up it, in metres from the world's
 /// origin) and whether it is left out when the brush is made, as the one a block stands on is: it is cut all the same.
 pub struct BrushFace {
-    pub corners: List<Vec3>,
-    pub facing: Vec3,
-    pub u: Vec3,
-    pub v: Vec3,
-    pub hidden: bool,
+    pub corners: List<Vec3>
+    pub facing: Vec3
+    pub u: Vec3
+    pub v: Vec3
+    pub hidden: bool
 }
 
 /// How near a plane a place is on it: a little, and a little more for a place far from the world's origin, where a number is less exact.
-fn near(p: Vec3) -> f32 = 0.00001 + 0.0000005 * (p.x.abs() + p.y.abs() + p.z.abs());
+fn near(p: Vec3) -> f32 = 0.00001 + 0.0000005 * (p.x.abs() + p.y.abs() + p.z.abs())
 
 /// `p` put in `list` if it has no place in it that is the same one.
 fn add_once(list: &mut List<Vec3>, p: Vec3) {
@@ -92,11 +92,11 @@ fn is_convex(corners: &List<Vec3>, normal: Vec3) -> bool {
 /// A solid made of faces, that planes cut parts off (`clip`): a block, a frame, any solid that is flat-faced, and where a plane cuts it, convex: what is cut off a corner or an edge of
 /// it is one cut, and cuts can follow one another. Made into triangles by `Part::brush`. Not for what has to be cut into, as a face is by a hole: that is a `Cut`.
 pub struct Brush {
-    pub faces: List<BrushFace>,
+    pub faces: List<BrushFace>
 }
 
 impl Brush {
-    pub fn new() -> Brush = Brush { faces: List::empty() };
+    pub fn new() -> Brush = Brush { faces: List::empty() }
 
     /// A face of corners `a`, `b`, `c` and `d` round it, looking the way `facing` says, as near as its corners let it: it looks the way they say, which is true of a face that isn'"'"'t flat, in
     /// the middle of what it leans to.
@@ -113,7 +113,9 @@ impl Brush {
             let q = nth(&corners, (i + 1) % 4, a)
             n = n + vec3((p.y - q.y) * (p.z + q.z), (p.z - q.z) * (p.x + q.x), (p.x - q.x) * (p.y + q.y))
         }
-        let looks = if n.length < 0.0000001 { facing } else if n.dot(facing) < 0.0 { -n.normalized } else { n.normalized }
+        let looks = if n.length < 0.0000001 { facing } else if n.dot(facing) < 0.0 { -n.normalized } else {
+            n.normalized
+        }
         .faces.push(BrushFace { corners, facing: looks, u, v, hidden })
     }
 
@@ -206,7 +208,9 @@ impl Brush {
                 }
             }
             let corners = without_repeats(&inside)
-            if corners.len >= 3 { kept.push(BrushFace { corners, facing: face.facing, u: face.u, v: face.v, hidden: face.hidden }) }
+            if corners.len >= 3 {
+                kept.push(BrushFace { corners, facing: face.facing, u: face.u, v: face.v, hidden: face.hidden })
+            }
         }
         if on.len >= 3 {
             // Round the middle of them, in the order they go round it.
@@ -249,5 +253,5 @@ impl Brush {
     }
 
     /// How many faces it has, the cut ones too.
-    pub prop count: usize = self.faces.len;
+    pub prop count: usize = self.faces.len
 }

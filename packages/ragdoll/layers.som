@@ -4,29 +4,29 @@
 /// What a source is told of the body it is asking things of, each step.
 pub struct View {
     /// Each joint's body in the world now, a transform for each.
-    pub current: List<Transform>,
+    pub current: List<Transform>
     /// How fast the root is moving, in metres a second, and how far it is above the ground (none for nothing below it).
-    pub speed: f32,
-    pub height: f32?,
+    pub speed: f32
+    pub height: f32?
     /// Which way down is, in the root's own frame (length 1), and which way the body faces in it.
-    pub down: Vec3,
-    pub forward: Vec3,
+    pub down: Vec3
+    pub forward: Vec3
     /// How long the step is, in seconds.
-    pub seconds: f32,
+    pub seconds: f32
     /// How it stands (`Stand`): where its centre of mass is, what it stands on, which limbs are planted. None if it isn't known.
-    pub stand: Stand?,
+    pub stand: Stand?
 }
 
 /// What one source asks for: a rotation for each joint (`pose`, local to the parent), how much of each it is deciding (`blend`, from 0 to 1), and how hard the muscles pull to it (`strength`, from 0 to 1, a share of what they can).
 pub struct Layer {
-    pub pose: anim::Pose,
-    pub blend: List<f32>,
-    pub strength: List<f32>,
+    pub pose: anim::Pose
+    pub blend: List<f32>
+    pub strength: List<f32>
     /// The legs (indices into the morphology's limbs) it lifts off the ground, whatever touches it yet: their muscles turn only the leg, not the body it would stand under (`Tension::plan_standing`).
-    pub lifted: List<usize>,
+    pub lifted: List<usize>
     /// What it turns each joint by on top of its pull, a torque for each bone in newton metres about the world's axes (`physics::World::turn`), or empty for none: what holds a trunk upright in the world, which a spring to a
     /// joint's parent can't.
-    pub torques: List<Vec3>,
+    pub torques: List<Vec3>
 }
 
 impl Layer {
@@ -62,21 +62,21 @@ pub trait Source {
 
 /// A source of a ragdoll's pose, as `Layers` keeps it: what it is called, how much of it is used (0 to 1), and for which joints (a share from 0 to 1 for each, in the skeleton's order; empty for every joint).
 struct Entry {
-    source: any Source,
-    name: string,
-    weight: f32,
-    mask: List<f32>,
+    source: any Source
+    name: string
+    weight: f32
+    mask: List<f32>
 }
 
 /// The sources of a ragdoll, with how much of each is used.
 pub struct Layers {
-    entries: List<Entry>,
+    entries: List<Entry>
     /// The legs (limbs of the morphology) that are held off the ground whatever the sources say (`set_lifted`): added to the ones they lift.
-    held_up: List<usize>,
+    held_up: List<usize>
 }
 
 impl Layers {
-    pub fn new() -> Layers = Layers { entries: List::empty(), held_up: List::empty() };
+    pub fn new() -> Layers = Layers { entries: List::empty(), held_up: List::empty() }
 
     /// Says which legs (limbs of the morphology) are off the ground now, from something that knows (a gait): their muscles turn only the leg, as for one a source lifts. None for none.
     pub fn set_lifted(&mut self, limbs: List<usize>) {
@@ -101,7 +101,7 @@ impl Layers {
     }
 
     /// How many sources there are.
-    pub prop count: usize = self.entries.len;
+    pub prop count: usize = self.entries.len
 
     fn place_of(&self, name: &string) -> usize? {
         for i in 0..self.entries.len {
@@ -205,20 +205,25 @@ impl Layers {
 
 /// A pose as a source: a posture (arms up, a crouch), or any pose, at a strength, held until it is given another (`put`). It has no clock.
 pub struct PoseSource {
-    name: string,
-    pub pose: anim::Pose,
-    strength: f32,
+    name: string
+    pub pose: anim::Pose
+    strength: f32
     /// A share of the strength for each joint (`Source::put_strength`), none for all of it.
-    loose: List<f32>,
+    loose: List<f32>
 }
 
 impl PoseSource {
     /// `pose` held at `strength`, called `name`.
-    pub fn of(name: string, pose: anim::Pose, strength: f32) -> PoseSource = PoseSource { name, pose, strength, loose: List::empty() };
+    pub fn of(name: string, pose: anim::Pose, strength: f32) -> PoseSource = PoseSource {
+        name,
+        pose
+        strength
+        loose: List::empty()
+    }
 }
 
 impl Source for PoseSource {
-    fn name(&self) -> string = Share::share(&self.name);
+    fn name(&self) -> string = Share::share(&self.name)
 
     /// A pose given to it each frame replaces the one it held: what a game that works out its own pose (a gait, with the feet put on the ground) has the muscles pull to.
     fn put(&mut self, pose: &anim::Pose) {
@@ -250,24 +255,31 @@ impl Source for PoseSource {
 
 /// An animation clip as a source: played at `speed` times its own, looped or not, and what it asks of each joint is where the clip has it. Its first joint (the root, which a clip moves through the world) is left to the physics.
 pub struct ClipSource {
-    name: string,
-    clip: anim::Clip,
-    time: f32,
-    speed: f32,
-    looped: bool,
-    strength: f32,
+    name: string
+    clip: anim::Clip
+    time: f32
+    speed: f32
+    looped: bool
+    strength: f32
 }
 
 impl ClipSource {
     /// `clip` played from its start, called `name`, at `strength`.
-    pub fn of(name: string, clip: anim::Clip, speed: f32, looped: bool, strength: f32) -> ClipSource = ClipSource { name, clip, time: 0.0, speed, looped, strength };
+    pub fn of(name: string, clip: anim::Clip, speed: f32, looped: bool, strength: f32) -> ClipSource = ClipSource {
+        name,
+        clip
+        time: 0.0
+        speed
+        looped
+        strength
+    }
 
     /// Where in the clip it is, in seconds.
-    pub fn at(&self) -> f32 = self.time;
+    pub fn at(&self) -> f32 = self.time
 }
 
 impl Source for ClipSource {
-    fn name(&self) -> string = Share::share(&self.name);
+    fn name(&self) -> string = Share::share(&self.name)
 
     fn seek(&mut self, seconds: f32) {
         self.time = seconds

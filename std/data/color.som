@@ -14,51 +14,54 @@
 /// Each is written by its variant, in either order, the other left to its default:
 /// `Color<Translucent>`, `Color<Linear>`, `Color<Linear, Translucent>`.
 pub type Color<A: Alpha = Alpha::Opaque, S: ColorSpace = ColorSpace::Screen> =
-    distinct Vector<@channels(A), f32>;
+distinct Vector<@channels(A), f32>
 
 /// Whether a colour says how opaque it is.
 @Copy @Eq @Hash
 pub enum Alpha {
     /// Red, green and blue: drawn over whatever is there.
-    Opaque,
+    Opaque
     /// Red, green, blue and alpha, how opaque it is: blended with what is there by it.
-    Translucent,
+    Translucent
 }
 
 /// How many numbers a colour is: three, and the alpha.
-pub fn channels(alpha: Alpha) -> usize = if alpha == Alpha::Translucent 4 else 3;
+pub fn channels(alpha: Alpha) -> usize = if alpha == Alpha::Translucent 4 else 3
 
 /// How a colour's amounts are meant.
 pub enum ColorSpace {
     /// Light as it is: twice the amount is twice the light, so lights add and scale as they
     /// do in the world. What lighting is worked out in, then tone mapped and shown.
-    Linear,
+    Linear
     /// What the screen shows: a screen's brightness goes as each amount to the power of 2.2,
     /// so half the amount looks about half as bright. What colours are written in.
-    Screen,
+    Screen
 }
 
-
-pub fn rgb(r: f32, g: f32, b: f32) -> Color = vec3(r, g, b) as Color;
-pub fn rgb(hex: u32) -> Color = vec3(((hex >> 16) & 255) as f32 / 255.0, ((hex >> 8) & 255) as f32 / 255.0, (hex & 255) as f32 / 255.0) as Color;
-pub fn rgba(r: f32, g: f32, b: f32, a: f32) -> Color<Translucent> = vec4(r, g, b, a) as Color<Translucent>;
-pub fn rgba(color: Color, a: f32) -> Color<Translucent> = color.with_alpha(a);
+pub fn rgb(r: f32, g: f32, b: f32) -> Color = vec3(r, g, b) as Color
+pub fn rgb(hex: u32) -> Color = vec3(
+    ((hex >> 16) & 255) as f32 / 255.0
+    ((hex >> 8) & 255) as f32 / 255.0
+    (hex & 255) as f32 / 255.0
+) as Color
+pub fn rgba(r: f32, g: f32, b: f32, a: f32) -> Color<Translucent> = vec4(r, g, b, a) as Color<Translucent>
+pub fn rgba(color: Color, a: f32) -> Color<Translucent> = color.with_alpha(a)
 
 /// Light in physical amounts of red, green and blue: see `ColorSpace::Linear`.
-pub fn linear(r: f32, g: f32, b: f32) -> Color<Linear> = vec3(r, g, b) as Color<Linear>;
+pub fn linear(r: f32, g: f32, b: f32) -> Color<Linear> = vec3(r, g, b) as Color<Linear>
 
 /// A colour from its hue, how saturated it is and how bright. `hue` is in turns: 0 is red, a
 /// third green, two thirds blue, and 1 red again, so a hue that keeps counting up goes round
 /// and round: `hsv(t, 1.0, 1.0)` goes through every hue as `t` does. `saturation` and `value`
 /// are from 0 to 1: no saturation is a grey, no value black.
 pub fn hsv(hue: f32, saturation: f32, value: f32) -> Color {
-    let pure = rgb(hue_channel(hue, 0.0), hue_channel(hue, 2.0 / 3.0), hue_channel(hue, 1.0 / 3.0));
+    let pure = rgb(hue_channel(hue, 0.0), hue_channel(hue, 2.0 / 3.0), hue_channel(hue, 1.0 / 3.0))
     Color::WHITE.mix(pure, saturation) * value
 }
 
 /// How much of one channel a hue has: all of it within a sixth of a turn of the channel's
 /// own hue, none of it beyond a third, and a ramp between.
-fn hue_channel(hue: f32, offset: f32) -> f32 = (((hue + offset).fract() * 6.0 - 3.0).abs() - 1.0).clamp(0.0, 1.0);
+fn hue_channel(hue: f32, offset: f32) -> f32 = (((hue + offset).fract() * 6.0 - 3.0).abs() - 1.0).clamp(0.0, 1.0)
 
 /// A colour by how light it looks, how colourful it is and its hue, in OKLCH. `lightness` is
 /// from 0, black, to 1, white; `chroma` from 0, a grey, to about 0.3 for the most colourful the
@@ -66,59 +69,59 @@ fn hue_channel(hue: f32, offset: f32) -> f32 = (((hue + offset).fract() * 6.0 - 
 /// as light as each other, so going round them doesn't brighten at yellow and darken at blue.
 /// What the screen can't show is clipped to what it can.
 pub fn oklch(lightness: f32, chroma: f32, hue: f32) -> Color {
-    let angle = hue * 2.0 * f32::PI;
-    let a = chroma * angle.cos();
-    let b = chroma * angle.sin();
+    let angle = hue * 2.0 * f32::PI
+    let a = chroma * angle.cos()
+    let b = chroma * angle.sin()
     // OKLab to linear light, by Björn Ottosson's matrices: to the cone responses, cubed, then
     // to red, green and blue.
-    let l = lightness + 0.3963377774 * a + 0.2158037573 * b;
-    let m = lightness - 0.1055613458 * a - 0.0638541728 * b;
-    let s = lightness - 0.0894841775 * a - 1.2914855480 * b;
-    let l = l * l * l;
-    let m = m * m * m;
-    let s = s * s * s;
+    let l = lightness + 0.3963377774 * a + 0.2158037573 * b
+    let m = lightness - 0.1055613458 * a - 0.0638541728 * b
+    let s = lightness - 0.0894841775 * a - 1.2914855480 * b
+    let l = l * l * l
+    let m = m * m * m
+    let s = s * s * s
     let light = rgb(
-        4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
-        -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
-        -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s,
-    );
+        4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s
+        -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s
+        -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s
+    )
     (light.min(1.0) as Color<Linear>).to_screen()
 }
 
 impl Color {
-    pub @const BLACK: Color = rgb(0.0, 0.0, 0.0);
-    pub @const WHITE: Color = rgb(1.0, 1.0, 1.0);
-    pub @const GREY: Color = rgb(0.5, 0.5, 0.5);
-    pub @const RED: Color = rgb(1.0, 0.0, 0.0);
-    pub @const GREEN: Color = rgb(0.0, 1.0, 0.0);
-    pub @const BLUE: Color = rgb(0.0, 0.0, 1.0);
-    pub @const YELLOW: Color = rgb(1.0, 1.0, 0.0);
-    pub @const CYAN: Color = rgb(0.0, 1.0, 1.0);
-    pub @const MAGENTA: Color = rgb(1.0, 0.0, 1.0);
-    pub @const ORANGE: Color = rgb(1.0, 0.5, 0.0);
-    pub @const PURPLE: Color = rgb(0.5, 0.0, 1.0);
-    pub @const PINK: Color = rgb(1.0, 0.4, 0.7);
-    pub @const BROWN: Color = rgb(0.55, 0.35, 0.15);
-    pub @const TRANSPARENT: Color<Translucent> = rgba(0.0, 0.0, 0.0, 0.0);
+    pub @const BLACK: Color = rgb(0.0, 0.0, 0.0)
+    pub @const WHITE: Color = rgb(1.0, 1.0, 1.0)
+    pub @const GREY: Color = rgb(0.5, 0.5, 0.5)
+    pub @const RED: Color = rgb(1.0, 0.0, 0.0)
+    pub @const GREEN: Color = rgb(0.0, 1.0, 0.0)
+    pub @const BLUE: Color = rgb(0.0, 0.0, 1.0)
+    pub @const YELLOW: Color = rgb(1.0, 1.0, 0.0)
+    pub @const CYAN: Color = rgb(0.0, 1.0, 1.0)
+    pub @const MAGENTA: Color = rgb(1.0, 0.0, 1.0)
+    pub @const ORANGE: Color = rgb(1.0, 0.5, 0.0)
+    pub @const PURPLE: Color = rgb(0.5, 0.0, 1.0)
+    pub @const PINK: Color = rgb(1.0, 0.4, 0.7)
+    pub @const BROWN: Color = rgb(0.55, 0.35, 0.15)
+    pub @const TRANSPARENT: Color<Translucent> = rgba(0.0, 0.0, 0.0, 0.0)
 
     /// The light the screen gives off for it: each channel to the power of 2.2, the way a
     /// screen's brightness goes. To work out lighting with a colour that was written down.
-    pub fn to_linear(&self) -> Color<Linear> = (self.max(0.0).pow(2.2) as Vec3) as Color<Linear>;
+    pub fn to_linear(&self) -> Color<Linear> = (self.max(0.0).pow(2.2) as Vec3) as Color<Linear>
 }
 
 impl Color<Linear> {
     /// The light as the screen shows it: each channel to the power of 1 / 2.2, the way a
     /// screen's brightness goes. Last, after any tone mapping.
-    pub fn to_screen(&self) -> Color = (self.max(0.0).pow(1.0 / 2.2) as Vec3) as Color;
+    pub fn to_screen(&self) -> Color = (self.max(0.0).pow(1.0 / 2.2) as Vec3) as Color
 
     /// Light of any brightness eased into 0 to 1 (Reinhard): `c / (c + 1)`, dim light kept as
     /// it is and the brightest only nearing white.
-    pub fn reinhard(&self) -> Color<Linear> = *self / (*self + 1.0);
+    pub fn reinhard(&self) -> Color<Linear> = *self / (*self + 1.0)
 
     /// Light of any brightness eased into 0 to 1 as film would (ACES, fitted): more contrast
     /// than `reinhard`, the brightest going to white.
     pub fn aces(&self) -> Color<Linear> {
-        let c = *self;
+        let c = *self
         ((c * (c * 2.51 + 0.03)) / (c * (c * 2.43 + 0.59) + 0.14)).clamp(0.0, 1.0)
     }
 
@@ -136,9 +139,9 @@ impl Color<Linear> {
         let z = agx_curve(b)
         // The curve gives what a screen shows; back to light, which `to_screen` makes it again.
         let shown = vec3(
-            1.19688 * x - 0.0980209 * y - 0.0990297 * z,
-            -0.0528969 * x + 1.1519 * y - 0.0989612 * z,
-            -0.0529716 * x - 0.0980435 * y + 1.15107 * z,
+            1.19688 * x - 0.0980209 * y - 0.0990297 * z
+            -0.0528969 * x + 1.1519 * y - 0.0989612 * z
+            -0.0529716 * x - 0.0980435 * y + 1.15107 * z
         )
         ((shown.max(0.0).pow(2.2)) as Vec3) as Color<Linear>
     }
@@ -153,25 +156,25 @@ fn agx_curve(light: f32) -> f32 {
 }
 
 impl<A: Alpha, S: ColorSpace> Color<A, S> {
-    pub use Vector::{mix, clamp, abs, min, max, min_component, max_component, pow, sqrt};
+    pub use Vector::{ mix, clamp, abs, min, max, min_component, max_component, pow, sqrt }
 
     /// How bright it looks: green looks brightest, blue least.
-    pub prop luminance: f32 = .r * 0.2126 + .g * 0.7152 + .b * 0.0722;
+    pub prop luminance: f32 = .r * 0.2126 + .g * 0.7152 + .b * 0.0722
 
     /// The same colour, `alpha` opaque.
-    pub fn with_alpha(&self, alpha: f32) -> Color<Translucent, S> = vec4(.r, .g, .b, alpha) as Color<Translucent, S>;
+    pub fn with_alpha(&self, alpha: f32) -> Color<Translucent, S> = vec4(.r, .g, .b, alpha) as Color<Translucent, S>
 
     // Red, green and blue alone: always there, but written in a region over `A`, so each
     // instance's indexing is checked with how many numbers it is known.
     @for (i0, p0) in [r, g, b] {
         @if i0 < 3 || A == Alpha::Translucent {
-            pub prop @ident(p0): f32 = (*self as Vector<@channels(A), f32>).components[i0];
+            pub prop @ident(p0): f32 = (*self as Vector<@channels(A), f32>).components[i0]
         }
     }
 
     @if A == Alpha::Translucent {
         /// How opaque it is: 0 not at all, 1 fully.
-        pub prop a: f32 = (*self as Vector<@channels(A), f32>).components[3];
+        pub prop a: f32 = (*self as Vector<@channels(A), f32>).components[3]
     }
 
     // Its channels in any order: two as a vector of them, `c.rg`; three as a colour, `c.bgr`,
@@ -181,23 +184,23 @@ impl<A: Alpha, S: ColorSpace> Color<A, S> {
         @for (i1, p1) in [r, g, b, a] {
             @if (i0 < 3 && i1 < 3) || A == Alpha::Translucent {
                 pub prop @ident(p0, p1): Vec2 = {
-                    let c = (*self as Vector<@channels(A), f32>).components;
+                    let c = (*self as Vector<@channels(A), f32>).components
                     vec2(c[i0], c[i1])
-                };
+                }
             }
             @for (i2, p2) in [r, g, b, a] {
                 @if (i0 < 3 && i1 < 3 && i2 < 3) || A == Alpha::Translucent {
                     pub prop @ident(p0, p1, p2): Color<Opaque, S> = {
-                        let c = (*self as Vector<@channels(A), f32>).components;
+                        let c = (*self as Vector<@channels(A), f32>).components
                         vec3(c[i0], c[i1], c[i2]) as Color<Opaque, S>
-                    };
+                    }
                 }
                 @for (i3, p3) in [r, g, b, a] {
                     @if (i0 < 3 && i1 < 3 && i2 < 3 && i3 < 3) || A == Alpha::Translucent {
                         pub prop @ident(p0, p1, p2, p3): Color<Translucent, S> = {
-                            let c = (*self as Vector<@channels(A), f32>).components;
+                            let c = (*self as Vector<@channels(A), f32>).components
                             vec4(c[i0], c[i1], c[i2], c[i3]) as Color<Translucent, S>
-                        };
+                        }
                     }
                 }
             }

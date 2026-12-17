@@ -40,7 +40,10 @@ fn the_probe_grid_has_a_probe_at_each_place_it_names() {
                 let i = grid.index(x, y, z)
                 let at = grid.position(i)
                 let want = grid.low + vec3(x as f32, y as f32, z as f32) * grid.spacing
-                assert(near(at.x, want.x) && near(at.y, want.y) && near(at.z, want.z), "probe {x} {y} {z} is at {at.x} {at.y} {at.z}")
+                assert(
+                    near(at.x, want.x) && near(at.y, want.y) && near(at.z, want.z)
+                    "probe {x} {y} {z} is at {at.x} {at.y} {at.z}"
+                )
             }
         }
     }
@@ -63,12 +66,22 @@ fn a_big_model_has_probes_spaced_wider_to_stay_within_the_most() {
 
 @test
 fn a_direction_comes_back_from_the_square_it_is_mapped_to() {
-    for d in [vec3(0.0, 0.0, 1.0), vec3(0.0, 0.0, -1.0), vec3(1.0, 0.0, 0.0), vec3(-0.3, 0.8, -0.5), vec3(0.6, -0.2, -0.9), vec3(-0.7, -0.7, 0.1)] {
+    for d in [
+        vec3(0.0, 0.0, 1.0)
+        vec3(0.0, 0.0, -1.0)
+        vec3(1.0, 0.0, 0.0)
+        vec3(-0.3, 0.8, -0.5)
+        vec3(0.6, -0.2, -0.9)
+        vec3(-0.7, -0.7, 0.1)
+    ] {
         let n = d.normalized
         let uv = oct_encode(n)
         assert(uv.x.abs() <= 1.0001 && uv.y.abs() <= 1.0001, "{n.x} {n.y} {n.z} is at {uv.x} {uv.y}")
         let back = oct_decode(uv.x, uv.y)
-        assert(near(back.x, n.x) && near(back.y, n.y) && near(back.z, n.z), "{n.x} {n.y} {n.z} comes back as {back.x} {back.y} {back.z}")
+        assert(
+            near(back.x, n.x) && near(back.y, n.y) && near(back.z, n.z)
+            "{n.x} {n.y} {n.z} comes back as {back.x} {back.y} {back.z}"
+        )
     }
 }
 
@@ -137,7 +150,13 @@ fn a_turned_screen_probe_still_faces_the_same_way() {
 
 @test
 fn tiles_cover_every_pixel() {
-    assert(tiles_for(1, SCREEN_TILE) == 1 && tiles_for(SCREEN_TILE, SCREEN_TILE) == 1 && tiles_for(SCREEN_TILE + 1, SCREEN_TILE) == 2 && tiles_for(1280, SCREEN_TILE) * SCREEN_TILE >= 1280, "{tiles_for(1280, SCREEN_TILE)}")
+    assert(
+        tiles_for(1, SCREEN_TILE) == 1
+            && tiles_for(SCREEN_TILE, SCREEN_TILE) == 1
+            && tiles_for(SCREEN_TILE + 1, SCREEN_TILE) == 2
+            && tiles_for(1280, SCREEN_TILE) * SCREEN_TILE >= 1280
+        "{tiles_for(1280, SCREEN_TILE)}"
+    )
 }
 
 @test

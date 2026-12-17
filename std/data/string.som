@@ -1,83 +1,84 @@
-use som::c;
-use som::mem;
+use som::c
+use som::mem
 
 pub struct string {
-    view: *StringView,
+    view: *StringView
 }
 
 /// Room for a `StringView`, at the start of a string's block: its three words at their
 /// widest. Written out rather than `mem::size_of`, which isn't known yet where a constant
 /// in a type is worked out.
-@const HEADER: usize = 24;
+@const HEADER: usize = 24
 
 struct StringView {
     /// How many copies of the `string` share it.
-    count: usize,
+    count: usize
     /// How many bytes follow it, not counting the zero byte after them.
-    len: usize,
+    len: usize
     /// How many bytes there's room for, not counting the zero byte: more than `len` once
     /// it's been appended to in place.
-    capacity: usize,
+    capacity: usize
 }
 
 impl string {
     fn with_len(len: usize) -> Self {
-        let mut raw = null<u8>();
+        let mut raw = null<u8>()
         // The block, the bytes, and the zero byte after them.
-        raw.resize(HEADER + len + 1);
-        let view = raw as *StringView;
-        view.put(0, StringView { count: 1, len, capacity: len });
-        let text = Self { view };
-        text.data.put(len, 0);
+        raw.resize(HEADER + len + 1)
+        let view = raw as *StringView
+        view.put(0, StringView { count: 1, len, capacity: len })
+        let text = Self { view }
+        text.data.put(len, 0)
         text
     }
 
-    prop data = .view.at(1) as *u8;
+    prop data = .view.at(1) as *u8
 
     /// A copy of `bytes`, as text.
     pub fn from_bytes(bytes: &[u8]) -> Self {
-        let copy = string::with_len(bytes.len);
-        let mut i = 0;
+        let copy = string::with_len(bytes.len)
+        let mut i = 0
         for byte in bytes {
-            copy.data.put(i, byte);
-            i = i + 1;
+            copy.data.put(i, byte)
+            i = i + 1
         }
         copy
     }
 
     /// A copy of the bytes C's `text` has, up to its zero byte.
     pub fn from_c(text: cstr) -> Self {
-        let len = c::strlen(text) as usize;
-        let copy = string::with_len(len);
-        c::memcpy(copy.data as *, text as *, len);
+        let len = c::strlen(text) as usize
+        let copy = string::with_len(len)
+        c::memcpy(copy.data as *, text as *, len)
         copy
     }
 
     /// Its bytes, lent: a view of them, not a copy.
-    pub prop bytes: &[u8] = .data.view(.len);
+    pub prop bytes: &[u8] = .data.view(.len)
 
     /// Its bytes, for C, which reads up to the zero byte after them. Valid as long as
     /// this copy of it is.
-    pub prop c_str: cstr = .data as cstr;
+    pub prop c_str: cstr = .data as cstr
 
     /// The byte at `index`, or `none` past its end.
     pub fn get(&self, index: usize) -> u8? {
         if index >= .len {
-            return none;
+            return none
         }
         .data.take(index)
     }
 
     /// Its characters, read from its UTF-8 bytes: `text.chars().count(c => c.is_digit())`.
-    pub fn chars(&self) -> Chars = Chars { text: Share::share(self), at: 0 };
+    pub fn chars(&self) -> Chars = Chars { text: Share::share(self), at: 0 }
 
     /// Whether `part`'s bytes are somewhere in it, one after another.
     pub fn contains(&self, part: &string) -> bool {
         if part.len > .len {
-            return false;
+            return false
         }
-        for start in 0..(.len - part.len + 1) if c::memcmp((.data as *u8).at(start) as *, part.data as *, part.len) == 0 {
-            return true;
+        for start in 0..(.len - part.len + 1) if c::memcmp((.data as *u8).at(start) as *, part.data as *, part.len)
+            == 0 {
+            return true
         }
         false
     }
@@ -85,7 +86,7 @@ impl string {
     /// Whether it begins with `part`'s bytes: `"/a/b".starts_with(&"/")`.
     pub fn starts_with(&self, part: &string) -> bool {
         if part.len > .len {
-            return false;
+            return false
         }
         c::memcmp(.data as *, part.data as *, part.len) == 0
     }
@@ -93,7 +94,7 @@ impl string {
     /// Whether it ends with `part`'s bytes: `"rig.xps".ends_with(&".xps")`.
     pub fn ends_with(&self, part: &string) -> bool {
         if part.len > .len {
-            return false;
+            return false
         }
         c::memcmp((.data as *u8).at(.len - part.len) as *, part.data as *, part.len) == 0
     }
@@ -101,10 +102,10 @@ impl string {
     /// The bytes from `start` up to `end`, copied; `none` if they aren't all there.
     pub fn slice(&self, start: usize, end: usize) -> Self? {
         if start > end || end > .len {
-            return none;
+            return none
         }
-        let copy = string::with_len(end - start);
-        c::memcpy(copy.data as *, .data.at(start) as *u8 as *, end - start);
+        let copy = string::with_len(end - start)
+        c::memcpy(copy.data as *, .data.at(start) as *u8 as *, end - start)
         copy
     }
 
@@ -113,53 +114,53 @@ impl string {
     /// `from` isn't in it or is empty.
     pub fn replace(&self, from: &string, to: &string) -> Self {
         if from.len == 0 || from.len > .len {
-            return Share::share(self);
+            return Share::share(self)
         }
-        let mut out = "";
-        let mut kept: usize = 0;
-        let mut at: usize = 0;
+        let mut out = ""
+        let mut kept: usize = 0
+        let mut at: usize = 0
         while at + from.len <= .len {
             if c::memcmp((.data as *u8).at(at) as *, from.data as *, from.len) == 0 {
-                out += &(self.slice(kept, at) else "");
-                out += to;
-                at = at + from.len;
-                kept = at;
+                out += &(self.slice(kept, at) else "")
+                out += to
+                at = at + from.len
+                kept = at
             } else {
-                at = at + 1;
+                at = at + 1
             }
         }
         if kept == 0 {
-            return Share::share(self);
+            return Share::share(self)
         }
-        out += &(self.slice(kept, .len) else "");
+        out += &(self.slice(kept, .len) else "")
         out
     }
 
     /// Without the spaces, tabs and line breaks at its start and end: `"  hi\n".trim()` is
     /// `"hi"`. The same text, shared, not copied, if there are none.
-    pub fn trim(&self) -> Self = self.trimmed(true, true);
+    pub fn trim(&self) -> Self = self.trimmed(true, true)
 
     /// Without the spaces, tabs and line breaks at its start.
-    pub fn trim_start(&self) -> Self = self.trimmed(true, false);
+    pub fn trim_start(&self) -> Self = self.trimmed(true, false)
 
     /// Without the spaces, tabs and line breaks at its end.
-    pub fn trim_end(&self) -> Self = self.trimmed(false, true);
+    pub fn trim_end(&self) -> Self = self.trimmed(false, true)
 
     fn trimmed(&self, start: bool, end: bool) -> Self {
-        let mut from: usize = 0;
-        let mut to = .len;
+        let mut from: usize = 0
+        let mut to = .len
         if start {
             while from < to && .data.take(from).is_whitespace() {
-                from = from + 1;
+                from = from + 1
             }
         }
         if end {
             while to > from && .data.take(to - 1).is_whitespace() {
-                to = to - 1;
+                to = to - 1
             }
         }
         if from == 0 && to == .len {
-            return Share::share(self);
+            return Share::share(self)
         }
         self.slice(from, to) else string::with_len(0)
     }
@@ -167,10 +168,10 @@ impl string {
 
 impl Share for string {
     fn share(&self) -> Self {
-        let view = .view.at_mut(0);
+        let view = .view.at_mut(0)
         // A literal's count is `usize::MAX`: it's part of the program, never counted.
         if view.count != usize::MAX {
-            view.count = view.count + 1;
+            view.count = view.count + 1
         }
         Self { view: .view }
     }
@@ -181,25 +182,25 @@ impl Drop for string {
         // `zeroed()` is a string with nothing behind it, which can be assigned over: nothing to
         // give back.
         if (.view as *) == mem::null() {
-            return;
+            return
         }
-        let view = .view.at_mut(0);
+        let view = .view.at_mut(0)
         // A literal's: part of the program, never freed.
         if view.count == usize::MAX {
-            return;
+            return
         }
-        view.count = view.count - 1;
+        view.count = view.count - 1
         if view.count == 0 {
-            (.view as *u8).free();
+            (.view as *u8).free()
         }
     }
 }
 
 impl Add for string {
     fn add(&self, other: &Self) -> Self {
-        let joined = string::with_len(.len + other.len);
-        c::memcpy(joined.data as *, .data as *, .len);
-        c::memcpy(joined.data.at(.len) as *u8 as *, other.data as *, other.len);
+        let joined = string::with_len(.len + other.len)
+        c::memcpy(joined.data as *, .data as *, .len)
+        c::memcpy(joined.data.at(.len) as *u8 as *, other.data as *, other.len)
         joined
     }
 }
@@ -208,49 +209,49 @@ impl Add for string {
 /// this one becomes a joined copy, as `text + more` would make.
 impl AddTo for string {
     fn add_to(&mut self, other: &Self) {
-        let len = .len + other.len;
-        let count = .view.at(0).count;
-        let capacity = .view.at(0).capacity;
+        let len = .len + other.len
+        let count = .view.at(0).count
+        let capacity = .view.at(0).capacity
         if count != 1 {
-            *self = self + other;
-            return;
+            *self = self + other
+            return
         }
         if len > capacity {
-            let room = usize::max(len, capacity * 2);
-            let mut raw = .view as *u8;
-            raw.resize(HEADER + room + 1);
-            .view = raw as *StringView;
-            let view = .view.at_mut(0);
-            view.capacity = room;
+            let room = usize::max(len, capacity * 2)
+            let mut raw = .view as *u8
+            raw.resize(HEADER + room + 1)
+            .view = raw as *StringView
+            let view = .view.at_mut(0)
+            view.capacity = room
         }
-        c::memcpy(.data.at(.len) as *u8 as *, other.data as *, other.len);
-        let view = .view.at_mut(0);
-        view.len = len;
-        .data.put(len, 0);
+        c::memcpy(.data.at(.len) as *u8 as *, other.data as *, other.len)
+        let view = .view.at_mut(0)
+        view.len = len
+        .data.put(len, 0)
     }
 }
 
 /// The text `times` times over: `"ab" * 3` is `"ababab"`.
 impl Multiply<usize> for string {
     fn multiply(&self, times: &usize) -> Self {
-        let repeated = string::with_len(.len * *times);
+        let repeated = string::with_len(.len * *times)
         for i in 0..*times {
-            c::memcpy(repeated.data.at(i * .len) as *u8 as *, .data as *, .len);
+            c::memcpy(repeated.data.at(i * .len) as *u8 as *, .data as *, .len)
         }
         repeated
     }
 }
 
 impl Default for string {
-    fn default() -> string = "";
+    fn default() -> string = ""
 }
 
 /// What `let text: string = letters.map(…);` collects characters with: each written on the
 /// end, as its UTF-8 bytes.
 impl Collect<char> for string {
-    fn init() -> Self = "";
+    fn init() -> Self = ""
 
-    fn add(&mut self, value: char) { *self += "{value}"; }
+    fn add(&mut self, value: char) { *self += "{value}" }
 }
 
 impl Eq for string {
@@ -263,13 +264,13 @@ impl Eq for string {
 /// one it starts: `"app" < "apple"`.
 impl Compare for string {
     fn compare(&self, other: &Self) -> Ordering {
-        let shared = .len.min(other.len);
-        let bytes = c::memcmp(.data as *, other.data as *, shared);
+        let shared = .len.min(other.len)
+        let bytes = c::memcmp(.data as *, other.data as *, shared)
         if bytes < 0 {
-            return Ordering::Less;
+            return Ordering::Less
         }
         if bytes > 0 {
-            return Ordering::Greater;
+            return Ordering::Greater
         }
         if .len < other.len { Ordering::Less } else if .len > other.len { Ordering::Greater } else { Ordering::Equal }
     }
@@ -277,89 +278,89 @@ impl Compare for string {
 
 /// C's text as som's: a copy. It's what lets `failure.at.function == "pick"` compare them.
 impl From<cstr> for string {
-    fn from(text: cstr) -> Self = string::from_c(text);
+    fn from(text: cstr) -> Self = string::from_c(text)
 }
 
 impl Hash for string {
     fn hash(&self, hasher: &mut Hasher) {
-        hasher.write(.bytes);
-        hasher.write(.len as u64);
+        hasher.write(.bytes)
+        hasher.write(.len as u64)
     }
 }
 
 impl Sized for string {
-    prop len = .view.at(0).len;
+    prop len = .view.at(0).len
 }
 
 impl Index for string {
-    type Item = u8;
+    type Item = u8
 
-    fn at(&self, i: usize) -> &u8 = .data.at(i);
+    fn at(&self, i: usize) -> &u8 = .data.at(i)
 }
 
 /// How many digits `n` has, in base 10.
 fn decimal_len(n: u64) -> usize {
-    let mut len: usize = 1;
-    let mut rest = n;
+    let mut len: usize = 1
+    let mut rest = n
     while rest >= 10 {
-        rest = rest / 10;
-        len = len + 1;
+        rest = rest / 10
+        len = len + 1
     }
     len
 }
 
 /// Writes `n`'s `len` digits at `to`, from byte `start` on: the last first, working back.
 fn write_decimal(n: u64, to: *u8, start: usize, len: usize) {
-    let mut rest = n;
-    let mut at = start + len;
+    let mut rest = n
+    let mut at = start + len
     while at > start {
-        at = at - 1;
-        to.put(at, (48 + rest % 10) as u8);
-        rest = rest / 10;
+        at = at - 1
+        to.put(at, (48 + rest % 10) as u8)
+        rest = rest / 10
     }
 }
 
 /// How many digits `n` has, in base 10: as `decimal_len`, for the 128-bit types, whose
 /// division is slower.
 fn wide_decimal_len(n: u128) -> usize {
-    let mut len: usize = 1;
-    let mut rest = n;
+    let mut len: usize = 1
+    let mut rest = n
     while rest >= 10 {
-        rest = rest / 10;
-        len = len + 1;
+        rest = rest / 10
+        len = len + 1
     }
     len
 }
 
 /// Writes `n`'s `len` digits at `to`, from byte `start` on, as `write_decimal`.
 fn write_wide_decimal(n: u128, to: *u8, start: usize, len: usize) {
-    let mut rest = n;
-    let mut at = start + len;
+    let mut rest = n
+    let mut at = start + len
     while at > start {
-        at = at - 1;
-        to.put(at, (48 + rest % 10) as u8);
-        rest = rest / 10;
+        at = at - 1
+        to.put(at, (48 + rest % 10) as u8)
+        rest = rest / 10
     }
 }
 
 /// How far `n` is from 0, as a `u128`: `i128::MIN`'s too.
-fn wide_magnitude(n: i128) -> u128 = if n < 0 { (0 as u128) -% (n as u128) } else n as u128;
+fn wide_magnitude(n: i128) -> u128 = if n < 0 { (0 as u128) -% (n as u128) } else n as u128
 
 impl Display for u128 {
-    prop display_len: usize = wide_decimal_len(*self);
-    fn display(&self, to: *u8) { write_wide_decimal(*self, to, 0, wide_decimal_len(*self)); }
+    prop display_len: usize = wide_decimal_len(*self)
+    fn display(&self, to: *u8) { write_wide_decimal(*self, to, 0, wide_decimal_len(*self)) }
 }
 
 impl Display for i128 {
-    prop display_len: usize = wide_decimal_len(wide_magnitude(*self)) + (if *self < 0 1 else 0);
+    prop display_len: usize = wide_decimal_len(wide_magnitude(*self)) + (if *self < 0 1 else 0)
 
     fn display(&self, to: *u8) {
-        let digits = wide_decimal_len(wide_magnitude(*self));
+        let digits = wide_decimal_len(wide_magnitude(*self))
         if *self < 0 {
-            to.put(0, 45);
-            write_wide_decimal(wide_magnitude(*self), to, 1, digits);
+            to.put(0, 45)
+            write_wide_decimal(wide_magnitude(*self), to, 1, digits)
         } else {
-            write_wide_decimal(wide_magnitude(*self), to, 0, digits);
+            write_wide_decimal(wide_magnitude(*self), to, 0, digits)
         }
     }
 }
@@ -367,159 +368,159 @@ impl Display for i128 {
 /// The widths not listed one by one: `u4`, `i12`, as the number they are. Every one up to
 /// `u127` fits in an `i128`.
 impl<T: Integer> Display for T {
-    prop display_len: usize = (*self as i128).display_len;
-    fn display(&self, to: *u8) { (*self as i128).display(to); }
+    prop display_len: usize = (*self as i128).display_len
+    fn display(&self, to: *u8) { (*self as i128).display(to) }
 }
 
 /// How far `n` is from 0, as a `u64`: `i64::MIN`'s too, which no `i64` holds.
-fn magnitude(n: i64) -> u64 = if n < 0 { (0 as u64) -% (n as u64) } else n as u64;
+fn magnitude(n: i64) -> u64 = if n < 0 { (0 as u64) -% (n as u64) } else n as u64
 
 impl Display for i64 {
-    prop display_len: usize = decimal_len(magnitude(*self)) + (if *self < 0 1 else 0);
+    prop display_len: usize = decimal_len(magnitude(*self)) + (if *self < 0 1 else 0)
 
     fn display(&self, to: *u8) {
-        let digits = decimal_len(magnitude(*self));
+        let digits = decimal_len(magnitude(*self))
         if *self < 0 {
-            to.put(0, 45);
-            write_decimal(magnitude(*self), to, 1, digits);
+            to.put(0, 45)
+            write_decimal(magnitude(*self), to, 1, digits)
         } else {
-            write_decimal(magnitude(*self), to, 0, digits);
+            write_decimal(magnitude(*self), to, 0, digits)
         }
     }
 }
 
 impl Display for u64 {
-    prop display_len: usize = decimal_len(*self);
-    fn display(&self, to: *u8) { write_decimal(*self, to, 0, decimal_len(*self)); }
+    prop display_len: usize = decimal_len(*self)
+    fn display(&self, to: *u8) { write_decimal(*self, to, 0, decimal_len(*self)) }
 }
 
 impl Display for f64 {
     prop display_len: usize {
-        let mut room: [i8; 1] = [0];
+        let mut room: [i8; 1] = [0]
         c::snprintf(&mut room[0], 1, "%g", *self) as usize
     }
     fn display(&self, to: *u8) {
-        c::snprintf((to as *i8).at_mut(0), .display_len + 1, "%g", *self);
+        c::snprintf((to as *i8).at_mut(0), .display_len + 1, "%g", *self)
     }
 }
 
 impl Display for i8 {
-    prop display_len: usize = (*self as i64).display_len;
-    fn display(&self, to: *u8) { (*self as i64).display(to); }
+    prop display_len: usize = (*self as i64).display_len
+    fn display(&self, to: *u8) { (*self as i64).display(to) }
 }
 impl Display for i16 {
-    prop display_len: usize = (*self as i64).display_len;
-    fn display(&self, to: *u8) { (*self as i64).display(to); }
+    prop display_len: usize = (*self as i64).display_len
+    fn display(&self, to: *u8) { (*self as i64).display(to) }
 }
 impl Display for i32 {
-    prop display_len: usize = (*self as i64).display_len;
-    fn display(&self, to: *u8) { (*self as i64).display(to); }
+    prop display_len: usize = (*self as i64).display_len
+    fn display(&self, to: *u8) { (*self as i64).display(to) }
 }
 impl Display for isize {
-    prop display_len: usize = (*self as i64).display_len;
-    fn display(&self, to: *u8) { (*self as i64).display(to); }
+    prop display_len: usize = (*self as i64).display_len
+    fn display(&self, to: *u8) { (*self as i64).display(to) }
 }
 impl Display for u8 {
-    prop display_len: usize = (*self as u64).display_len;
-    fn display(&self, to: *u8) { (*self as u64).display(to); }
+    prop display_len: usize = (*self as u64).display_len
+    fn display(&self, to: *u8) { (*self as u64).display(to) }
 }
 impl Display for u16 {
-    prop display_len: usize = (*self as u64).display_len;
-    fn display(&self, to: *u8) { (*self as u64).display(to); }
+    prop display_len: usize = (*self as u64).display_len
+    fn display(&self, to: *u8) { (*self as u64).display(to) }
 }
 impl Display for u32 {
-    prop display_len: usize = (*self as u64).display_len;
-    fn display(&self, to: *u8) { (*self as u64).display(to); }
+    prop display_len: usize = (*self as u64).display_len
+    fn display(&self, to: *u8) { (*self as u64).display(to) }
 }
 impl Display for usize {
-    prop display_len: usize = (*self as u64).display_len;
-    fn display(&self, to: *u8) { (*self as u64).display(to); }
+    prop display_len: usize = (*self as u64).display_len
+    fn display(&self, to: *u8) { (*self as u64).display(to) }
 }
 impl Display for f32 {
-    prop display_len: usize = (*self as f64).display_len;
-    fn display(&self, to: *u8) { (*self as f64).display(to); }
+    prop display_len: usize = (*self as f64).display_len
+    fn display(&self, to: *u8) { (*self as f64).display(to) }
 }
 
 impl Display for bool {
-    prop display_len: usize = if *self 4 else 5;
+    prop display_len: usize = if *self 4 else 5
     fn display(&self, to: *u8) {
-        let text = if *self "true" else "false";
-        text.display(to);
+        let text = if *self "true" else "false"
+        text.display(to)
     }
 }
 
 impl Display for string {
-    prop display_len: usize = .len;
-    fn display(&self, to: *u8) { c::memcpy(to as *, .data as *, .len); }
+    prop display_len: usize = .len
+    fn display(&self, to: *u8) { c::memcpy(to as *, .data as *, .len) }
 }
 
 impl Display for cstr {
-    prop display_len: usize = c::strlen(*self) as usize;
-    fn display(&self, to: *u8) { c::memcpy(to as *, *self as *, .display_len); }
+    prop display_len: usize = c::strlen(*self) as usize
+    fn display(&self, to: *u8) { c::memcpy(to as *, *self as *, .display_len) }
 }
 
 /// What it refers to: `println(&value)` shows `value` without giving it up.
 impl<T: Display> Display for &T {
-    prop display_len: usize = (*self).display_len;
-    fn display(&self, to: *u8) { (*self).display(to); }
+    prop display_len: usize = (*self).display_len
+    fn display(&self, to: *u8) { (*self).display(to) }
 }
 
 /// Each value, between brackets: `[1, 2, 3]`.
 impl<T: Display, N: usize> Display for [T; N] {
     prop display_len: usize {
-        let mut len: usize = 2;
+        let mut len: usize = 2
         for i in 0..N {
-            if i > 0 { len += 2; }
-            len += self[i].display_len;
+            if i > 0 { len += 2 }
+            len += self[i].display_len
         }
         len
     }
 
     fn display(&self, to: *u8) {
-        to.put(0, 91);
-        let mut at: usize = 1;
+        to.put(0, 91)
+        let mut at: usize = 1
         for i in 0..N {
             if i > 0 {
-                to.put(at, 44);
-                to.put(at + 1, 32);
-                at += 2;
+                to.put(at, 44)
+                to.put(at + 1, 32)
+                at += 2
             }
-            Display::display(&self[i], to.at(at) as *u8);
-            at += self[i].display_len;
+            Display::display(&self[i], to.at(at) as *u8)
+            at += self[i].display_len
         }
-        to.put(at, 93);
+        to.put(at, 93)
     }
 }
 
 /// What an optional holds, or `none`.
 impl<T: Display> Display for T? {
     prop display_len: usize = match self {
-        none => 4,
-        held => held.display_len,
-    };
+        none => 4
+        held => held.display_len
+    }
     fn display(&self, to: *u8) {
         match self {
-            none => "none".display(to),
-            held => held.display(to),
-        };
+            none => "none".display(to)
+            held => held.display(to)
+        }
     }
 }
 
 impl string {
     /// Room for an interpolated string's `len` bytes, which `write_piece` and `write_shown`
     /// fill in, in order.
-    fn interpolated(len: usize) -> string = string::with_len(len);
+    fn interpolated(len: usize) -> string = string::with_len(len)
 
     /// Writes the text `piece` at byte `at` of a string being made. Gives where it ends.
     fn write_piece(&self, at: usize, piece: string) -> usize {
-        c::memcpy(.data.at(at) as *u8 as *, piece.data as *, piece.len);
+        c::memcpy(.data.at(at) as *u8 as *, piece.data as *, piece.len)
         at + piece.len
     }
 
     /// Writes `value`, `len` bytes of it, at byte `at` of a string being made. Gives where it
     /// ends.
     fn write_shown<T: Display>(&self, at: usize, value: &T, len: usize) -> usize {
-        Display::display(value, .data.at(at) as *u8);
+        Display::display(value, .data.at(at) as *u8)
         at + len
     }
 }
@@ -527,49 +528,49 @@ impl string {
 /// A string's characters, one after another, read from its UTF-8 bytes. A byte that doesn't
 /// start a character, or one cut short, is `'\u{FFFD}'`, the replacement character.
 pub struct Chars {
-    mod text: string,
-    mod at: usize,
+    mod text: string
+    mod at: usize
 }
 
 impl Iterator for Chars {
-    type Item = char;
+    type Item = char
 
     fn next(&mut self) -> char? {
-        let len = .text.len;
+        let len = .text.len
         if .at >= len {
-            return none;
+            return none
         }
-        let data = .text.data;
-        let first = data.take(.at) as u32;
+        let data = .text.data
+        let first = data.take(.at) as u32
         // The first byte says how many follow, and holds the character's highest bits.
-        let mut width: usize = 1;
-        let mut code = first;
+        let mut width: usize = 1
+        let mut code = first
         if first >= 0xF0 {
-            width = 4;
-            code = first & 0x07;
+            width = 4
+            code = first & 0x07
         } else if first >= 0xE0 {
-            width = 3;
-            code = first & 0x0F;
+            width = 3
+            code = first & 0x0F
         } else if first >= 0xC0 {
-            width = 2;
-            code = first & 0x1F;
+            width = 2
+            code = first & 0x1F
         } else if first >= 0x80 {
-            .at = .at + 1;
-            return '\u{FFFD}';
+            .at = .at + 1
+            return '\u{FFFD}'
         }
         if .at + width > len {
-            .at = len;
-            return '\u{FFFD}';
+            .at = len
+            return '\u{FFFD}'
         }
         for i in 1..width {
-            let next = data.take(.at + i) as u32;
+            let next = data.take(.at + i) as u32
             if next & 0xC0 != 0x80 {
-                .at = .at + i;
-                return '\u{FFFD}';
+                .at = .at + i
+                return '\u{FFFD}'
             }
-            code = (code << 6) | (next & 0x3F);
+            code = (code << 6) | (next & 0x3F)
         }
-        .at = .at + width;
+        .at = .at + width
         code as char
     }
 }

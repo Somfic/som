@@ -35,24 +35,24 @@ use anim::take
 
 /// A bone of a rig, at rest.
 pub struct Bone {
-    pub name: string,
+    pub name: string
     /// The FNV-32 of its name, as a clip says which bone a channel is of.
-    pub hash: u32,
+    pub hash: u32
     /// Its parent's place among the bones, -1 for one that hangs from nothing.
-    pub parent: i32,
-    pub position: Vec3,
-    pub rotation: Quat,
-    pub scale: f32,
+    pub parent: i32
+    pub position: Vec3
+    pub rotation: Quat
+    pub scale: f32
 }
 
 /// A rig: its bones, each after the one it hangs from.
 pub struct Rig {
-    pub bones: List<Bone>,
+    pub bones: List<Bone>
 }
 
 impl Rig {
     /// The rig a `RIG` resource's `bytes` hold: version 3, which is 3.1 in all that have been seen. What is after the bones (the chains the game solves IK for) isn't read.
-    pub fn parse(bytes: &[u8]) -> Rig! {
+    pub fn parse(bytes: &[u8]) -> Rig!{
         let mut r = bytes::Reader::new(bytes)
         let major = r.read_u32()?
         let minor = r.read_u32()?
@@ -99,12 +99,12 @@ impl Rig {
 
 /// What a hash of a bone's name is called: the names of the bones of the rigs it has been given.
 pub struct Names {
-    hashes: List<u32>,
-    names: List<string>,
+    hashes: List<u32>
+    names: List<string>
 }
 
 impl Names {
-    pub fn new() -> Names = Names { hashes: List::empty(), names: List::empty() };
+    pub fn new() -> Names = Names { hashes: List::empty(), names: List::empty() }
 
     /// The bones of `rig`, each by its hash, those it didn't have already.
     pub fn add(&mut self, rig: &Rig) {
@@ -130,32 +130,32 @@ impl Names {
 
 /// A channel's entry in a clip's table: where its frames are, the bone, what turns its numbers into values, how many frames, and what they are.
 struct Channel {
-    at: usize,
-    hash: u32,
-    offset: f32,
-    scale: f32,
-    frames: usize,
-    kind: u8,
-    target: u8,
+    at: usize
+    hash: u32
+    offset: f32
+    scale: f32
+    frames: usize
+    kind: u8
+    target: u8
 }
 
 /// What a clip says of itself before its motion, which a `CLIP` and its header resource (`CLHD`, one for each) both start with: so a package can list its animations without unpacking them.
 pub struct Header {
-    pub name: string,
+    pub name: string
     /// The rig it is for: `a0` and `a1` for the two people of a clip for two, `x` for a pose, an object's own name for a prop.
-    pub actor: string,
-    pub seconds: f32,
+    pub actor: string
+    pub seconds: f32
 }
 
 /// The `Header` in the bytes of a `CLIP` or a `CLHD`.
-pub fn header(bytes: &[u8]) -> Header! {
+pub fn header(bytes: &[u8]) -> Header!{
     let mut r = bytes::Reader::new(bytes)
     let (_, seconds, name, actor) = prefix(&mut r)?
     Header { name, actor, seconds }
 }
 
 /// The start of a clip: its version (14, or 18, which is 14 with eight bytes more after its events), its length, and the names of it and of its rig.
-fn prefix(r: &mut bytes::Reader) -> (u32, f32, string, string)! {
+fn prefix(r: &mut bytes::Reader) -> (u32, f32, string, string)!{
     let version = r.read_u32()?
     if version != 14 && version != 18 { fail "a clip of version {version} isn't read: only 14 and 18 are" }
     // Its flags.
@@ -171,7 +171,7 @@ fn prefix(r: &mut bytes::Reader) -> (u32, f32, string, string)! {
 }
 
 /// The `Take` a `CLIP` resource's `bytes` hold, its bones named by `names`. The clip's outer version is 14 or 18, and the body it holds is of version 2: others aren't read.
-pub fn clip(bytes: &[u8], names: &Names) -> take::Take! {
+pub fn clip(bytes: &[u8], names: &Names) -> take::Take!{
     let mut r = bytes::Reader::new(bytes)
     let (version, outer, name, actor) = prefix(&mut r)?
     // Namespaces, the slots of IK targets and events: none of them is what moves a bone.
@@ -208,7 +208,7 @@ pub fn clip(bytes: &[u8], names: &Names) -> take::Take! {
 }
 
 /// The tracks of a clip's body: the table of channels, and the frames each points to.
-fn tracks_of(body: &[u8], names: &Names) -> List<take::Track>! {
+fn tracks_of(body: &[u8], names: &Names) -> List<take::Track> !{
     let mut r = bytes::Reader::new(body)
     let magic = r.text(8)?
     if magic != BODY_MAGIC { fail "a clip's body starts with `{magic}`, and not `_pilC3S_`" }
@@ -223,7 +223,9 @@ fn tracks_of(body: &[u8], names: &Names) -> List<take::Track>! {
     // The palette's size, then where the table is, where the palette is, and where the names are.
     r.skip(4)?
     let table = r.read_u32()? as usize
-    if table > body.len || count > (body.len - table) / 20 { fail "a clip's body says it has {count} channels at byte {table}, more than its {body.len} bytes can hold" }
+    if table > body.len || count > (body.len - table) / 20 {
+        fail "a clip's body says it has {count} channels at byte {table}, more than its {body.len} bytes can hold"
+    }
     let mut channels: List<Channel> = List::with_capacity(count)
     r.seek(table)?
     for _ in 0..count {

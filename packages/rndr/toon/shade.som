@@ -40,7 +40,19 @@ mod fn follows_sky(sky_light: Vec3, ambient: f32) -> Vec3 {
 
 /// The colour of the pixel `p` of the picture `across` by `down`, which `g` is what the G-buffer has of: the sky where there is nothing, otherwise the surface's colour in the band the lights put it in, with a
 /// blob of highlight and a rim.
-fn toon_light(g: gbuffer::Surface, p: Vec2i, camera: gpu::Camera, across: f32, down: f32, materials: &gpu::Buffer<scene::Material>, looks: &gpu::Buffer<Look>, lights: &gpu::Buffer<realtime::Caster>, lighting: &direct::Lighting, sky: &scene::Sky, style: realtime::ToonStyle) -> Vec4 {
+fn toon_light(
+    g: gbuffer::Surface
+    p: Vec2i
+    camera: gpu::Camera
+    across: f32
+    down: f32
+    materials: &gpu::Buffer<scene::Material>
+    looks: &gpu::Buffer<Look>
+    lights: &gpu::Buffer<realtime::Caster>
+    lighting: &direct::Lighting
+    sky: &scene::Sky
+    style: realtime::ToonStyle
+) -> Vec4 {
     if g.part == 0 {
         let looking = camera.pixel_direction(p.x as f32, p.y as f32, across, down)
         let light = sky.cube.sample_lod(looking, 0.0) as Vec4
@@ -77,7 +89,9 @@ fn toon_light(g: gbuffer::Surface, p: Vec2i, camera: gpu::Camera, across: f32, d
         let facing = band.dot(l)
         if reach <= 0.0 || facing <= 0.0 { continue }
         let mut seen = 1.0
-        if lamp.kind != scene::DIRECTIONAL && caster.layer >= 0 { seen = shadows::local_visible(&lighting.local, caster, g.position, flat) }
+        if lamp.kind != scene::DIRECTIONAL && caster.layer >= 0 {
+            seen = shadows::local_visible(&lighting.local, caster, g.position, flat)
+        }
         if i == lighting.sun { seen = seen * direct::unshadowed_turned(lighting, g.position, flat, -1.0) }
         let strength = (lamp.intensity * reach / reference).min(1.0)
         let share = ramp(facing * seen, style.bands, style.threshold, style.softness) * strength
@@ -94,7 +108,11 @@ fn toon_light(g: gbuffer::Surface, p: Vec2i, camera: gpu::Camera, across: f32, d
     let lit = vec3(albedo.x * lit_tint.x, albedo.y * lit_tint.y, albedo.z * lit_tint.z)
     // What is in shade is lit by the sky, so it is the sky's colour as far as the style says: the hue of the light the sky gives the way the surface faces, as much of it as `ambient` is, and no brighter or darker than the look's own.
     let follow = follows_sky(sky.harmonics.irradiance(band), style.ambient)
-    let shade = vec3(albedo.x * look.shade.x * follow.x, albedo.y * look.shade.y * follow.y, albedo.z * look.shade.z * follow.z)
+    let shade = vec3(
+        albedo.x * look.shade.x * follow.x
+        albedo.y * look.shade.y * follow.y
+        albedo.z * look.shade.z * follow.z
+    )
     let mut result = shade + (lit - shade) * lit_share
     // A highlight on a surface that is smooth, in the light's colour; a rim where the surface turns away from the eye, on the lit side.
     result = result + lit_tint * (look.highlight * blob.min(1.0) * (1.0 - rough))
@@ -106,17 +124,24 @@ fn toon_light(g: gbuffer::Surface, p: Vec2i, camera: gpu::Camera, across: f32, d
 
 /// Lights every pixel in bands, into `frame.output.direct`.
 pub struct Shade {
-    kernel: wgpu::Kernel<Vec4>,
-    held: direct::LightHeld,
-    looks: gpu::Buffer<Look>,
+    kernel: wgpu::Kernel<Vec4>
+    held: direct::LightHeld
+    looks: gpu::Buffer<Look>
 }
 
 impl Shade {
-    pub fn new(gpu: &mut wgpu::Gpu, looks: &List<Look>) -> Shade = Shade { kernel: wgpu::Kernel::empty(), held: direct::LightHeld { materials: gpu.buffer(1), lights: gpu.buffer(1) }, looks: gpu.upload(looks.as_slice()) };
+    pub fn new(gpu: &mut wgpu::Gpu, looks: &List<Look>) -> Shade = Shade {
+        kernel: wgpu::Kernel::empty()
+        held: direct::LightHeld { materials: gpu.buffer(1), lights: gpu.buffer(1) }
+        looks: gpu.upload(looks.as_slice())
+    }
 }
 
 impl pipeline::Pass<realtime::Frame> for Shade {
-    fn outputs(&self, frame: &realtime::Frame) -> List<pipeline::Output> = realtime::showing(string::from("lit"), &frame.output.direct)
+    fn outputs(&self, frame: &realtime::Frame) -> List<pipeline::Output> = realtime::showing(
+        string::from("lit")
+        &frame.output.direct
+    )
     fn name(&self) -> string = string::from("shade")
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {
         // A toon picture is the colours it is drawn in, which is what a screen shows: no film curve (and the setting isn't changed, so the renderer can be swapped for another).
@@ -133,7 +158,23 @@ impl pipeline::Pass<realtime::Frame> for Shade {
         let looks = &self.looks
         let across = frame.output.direct.width as f32
         let down = frame.output.direct.height as f32
-        self.kernel.fill(gpu, &mut frame.output.direct, (p) => toon_light(surfaces.get(p), p, camera, across, down, &held.materials, &*looks, &held.lights, &lighting, &sky, style))
+        self.kernel.fill(
+            gpu
+            &mut frame.output.direct
+            (p) => toon_light(
+                surfaces.get(p)
+                p
+                camera
+                across
+                down
+                &held.materials
+                &*looks
+                &held.lights
+                &lighting
+                &sky
+                style
+            )
+        )
     }
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.kernel.time_ms(gpu)
 }

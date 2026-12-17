@@ -19,31 +19,36 @@ use rndr::toon
 /// Which renderer draws (`Dev::renderer`): the physically based real-time one, or the toon one. Its number is its place in `renderer_names`, for the F1 screen to pick from.
 @Eq @Copy
 pub enum Renderer {
-    Realistic = 0,
-    Toon = 1,
+    Realistic = 0
+    Toon = 1
 }
 
 impl Renderer {
     /// The renderer at `at` in `renderer_names`: the toon one at 1, and the real-time one at any other.
-    pub fn at(at: i32) -> Renderer = if at == 1 { Renderer::Toon } else { Renderer::Realistic };
+    pub fn at(at: i32) -> Renderer = if at == 1 { Renderer::Toon } else { Renderer::Realistic }
 }
 
 /// What the F1 screen calls each.
-pub fn renderer_names() -> [cstr; 2] = ["Realistic", "Toon"];
+pub fn renderer_names() -> [cstr; 2] = ["Realistic", "Toon"]
 
 pub struct Renderers {
-    realistic: pipeline::Pipeline<realtime::Frame>,
+    realistic: pipeline::Pipeline<realtime::Frame>
     /// Nothing until the toon renderer is first picked.
-    toon: pipeline::Pipeline<realtime::Frame>,
-    toon_made: bool,
+    toon: pipeline::Pipeline<realtime::Frame>
+    toon_made: bool
     /// Which draws.
-    pub active: Renderer,
+    pub active: Renderer
 }
 
 impl Renderers {
     /// The real-time renderer made, and `first` drawing, made too if it is the toon one.
     pub fn new(gpu: &mut wgpu::Gpu, first: Renderer) -> Renderers {
-        let mut made = Renderers { realistic: renderer::passes(gpu), toon: pipeline::Pipeline::new(), toon_made: false, active: Renderer::Realistic }
+        let mut made = Renderers {
+            realistic: renderer::passes(gpu)
+            toon: pipeline::Pipeline::new()
+            toon_made: false
+            active: Renderer::Realistic
+        }
         made.pick(gpu, first)
         made
     }
@@ -64,5 +69,7 @@ impl Renderers {
     }
 
     /// The pipeline that draws.
-    pub fn passes(&mut self) -> &mut pipeline::Pipeline<realtime::Frame> = if self.active == Renderer::Toon { &mut self.toon } else { &mut self.realistic };
+    pub fn passes(&mut self) -> &mut pipeline::Pipeline<realtime::Frame> = if self.active == Renderer::Toon {
+        &mut self.toon
+    } else { &mut self.realistic }
 }

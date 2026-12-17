@@ -7,7 +7,14 @@
 
 /// The light the air scatters into the ray from `eye` along `dir` (a length of 1) for `distance` from `lamp` alone: its inverse-square light along the ray in
 /// closed form, nothing looked up, so as sharp as the pixel is and finite at the lamp itself (`softened`), and as if nothing were in its way.
-mod fn lamp_halo(fog: &scene::Fog, lamp: scene::Light, eye: Vec3, dir: Vec3, distance: f32, clock: f32) -> Color<Linear> {
+mod fn lamp_halo(
+    fog: &scene::Fog
+    lamp: scene::Light
+    eye: Vec3
+    dir: Vec3
+    distance: f32
+    clock: f32
+) -> Color<Linear> {
     // From the nearest the ray comes to it, `across` away, `into` along the ray, to either end.
     let to = lamp.position - eye
     let into = to.dot(dir)
@@ -17,7 +24,14 @@ mod fn lamp_halo(fog: &scene::Fog, lamp: scene::Light, eye: Vec3, dir: Vec3, dis
     let at = eye + dir * into.clamp(0.0, distance)
     let away = lamp.position - at
     let towards = away / away.length.max(0.0001)
-    let mut share = fog.density_at(at.y) * fog.breakup_at(at, clock) * fog.albedo * along / softened * fog.phase(towards.dot(dir)) * lamp.intensity * fog.shafts
+    let mut share = fog.density_at(at.y)
+        * fog.breakup_at(at, clock)
+        * fog.albedo
+        * along
+        / softened
+        * fog.phase(towards.dot(dir))
+        * lamp.intensity
+        * fog.shafts
     if lamp.range > 0.0 {
         let ratio = (softened / lamp.range).min(1.0)
         let window = (1.0 - ratio * ratio * ratio * ratio).max(0.0)
@@ -28,7 +42,16 @@ mod fn lamp_halo(fog: &scene::Fog, lamp: scene::Light, eye: Vec3, dir: Vec3, dis
 }
 
 /// The haloes of the `count` lights that aren't the sun (`sun` being its place among them) together (`lamp_halo`).
-fn lamp_halos(fog: &scene::Fog, lights: &gpu::Buffer<realtime::Caster>, count: u32, sun: u32, eye: Vec3, dir: Vec3, distance: f32, clock: f32) -> Color<Linear> {
+fn lamp_halos(
+    fog: &scene::Fog
+    lights: &gpu::Buffer<realtime::Caster>
+    count: u32
+    sun: u32
+    eye: Vec3
+    dir: Vec3
+    distance: f32
+    clock: f32
+) -> Color<Linear> {
     let mut light = linear(0.0, 0.0, 0.0)
     for i in 0..count {
         if i == sun { continue }
@@ -42,7 +65,15 @@ fn lamp_halos(fog: &scene::Fog, lights: &gpu::Buffer<realtime::Caster>, count: u
 /// A place on the ray from `eye` along `dir` for `distance`, picked as likely as the light of `lamp` is there (equiangular sampling: its inverse-square light
 /// along the ray, which is what `lamp_halo` adds up), by `u`, 0 up to 1, and short of the surface the ray ends at by `lift`. The light that gets to the lamp from
 /// the places picked, averaged, is the share of the halo the shadows leave, and it is the same weight at each place, so only what is in the way adds noise.
-mod fn halo_sample(fog: &scene::Fog, lamp: scene::Light, eye: Vec3, dir: Vec3, distance: f32, lift: f32, u: f32) -> Vec3 {
+mod fn halo_sample(
+    fog: &scene::Fog
+    lamp: scene::Light
+    eye: Vec3
+    dir: Vec3
+    distance: f32
+    lift: f32
+    u: f32
+) -> Vec3 {
     let to = lamp.position - eye
     let into = to.dot(dir)
     let nearest = to - dir * into
@@ -58,7 +89,18 @@ mod fn halo_sample(fog: &scene::Fog, lamp: scene::Light, eye: Vec3, dir: Vec3, d
 /// shadows take their share of the halo, over the frames, and the edge of one isn't an edge but a slope. The place is looked up by the lamp's shadow map or by a
 /// ray as `lighting` has it for the lamps that have a shadow, and by a ray for the others (a lamp behind a wall has no halo in front of it, shadow or not). A halo
 /// that isn't worth a lookup (less than `floor`, what the picture has to be seen against) is left out. Nothing is shaded where shadows are off.
-fn seen_halos(fog: &scene::Fog, lights: &gpu::Buffer<realtime::Caster>, lighting: &direct::Lighting, scene: &ray::Traced, eye: Vec3, dir: Vec3, distance: f32, clock: f32, floor: f32, u: f32) -> Color<Linear> {
+fn seen_halos(
+    fog: &scene::Fog
+    lights: &gpu::Buffer<realtime::Caster>
+    lighting: &direct::Lighting
+    scene: &ray::Traced
+    eye: Vec3
+    dir: Vec3
+    distance: f32
+    clock: f32
+    floor: f32
+    u: f32
+) -> Color<Linear> {
     let mut light = linear(0.0, 0.0, 0.0)
     let lift = fog.range * 0.002
     for i in 0..lighting.count {
@@ -71,7 +113,9 @@ fn seen_halos(fog: &scene::Fog, lights: &gpu::Buffer<realtime::Caster>, lighting
             // Not worth a lookup, and not worth showing: left out, not left unshaded, which a lamp behind a wall would show.
             if halo.r + halo.g + halo.b <= floor { continue }
             let point = halo_sample(fog, lamp, eye, dir, distance, lift, noise::shifted(u, i as f32 * noise::GOLDEN))
-            halo = halo * (if caster.layer >= 0 { lamp_seen(lighting, scene, caster, point) } else { lamp_by_trace(scene, caster, point) })
+            halo = halo * (if caster.layer >= 0 { lamp_seen(lighting, scene, caster, point) } else {
+                lamp_by_trace(scene, caster, point)
+            })
         }
         light += halo
     }
@@ -81,7 +125,16 @@ fn seen_halos(fog: &scene::Fog, lights: &gpu::Buffer<realtime::Caster>, lighting
 /// What the air does to the ray from `eye` along `dir` (a length of 1) for `distance`: in `x`, `y` and `z` the light it scatters into the ray, in `w` how
 /// much of the light at the end of the ray gets through it. The sun's and the sky's light as if nothing were in their way, and a halo for each of the
 /// `count` lights that isn't the sun, `sun` being the sun's place among them.
-pub fn analytic_air(sky: &scene::Sky, lights: &gpu::Buffer<realtime::Caster>, count: u32, sun: u32, scale: f32, eye: Vec3, dir: Vec3, distance: f32) -> Vec4 {
+pub fn analytic_air(
+    sky: &scene::Sky
+    lights: &gpu::Buffer<realtime::Caster>
+    count: u32
+    sun: u32
+    scale: f32
+    eye: Vec3
+    dir: Vec3
+    distance: f32
+) -> Vec4 {
     // The exact integrals go by the height alone: this air is calm, whatever the world's breaks up into (the grid follows it).
     let mut fog = sky.fog
     fog.breakup = 0.0
@@ -93,7 +146,8 @@ pub fn analytic_air(sky: &scene::Sky, lights: &gpu::Buffer<realtime::Caster>, co
     let middle = eye + dir * fog.distance_at(eye, dir, total * 0.5)
     let to_sun = fog.transmittance(middle, sky.sun, fog.range)
     let ambient = sky.harmonics.irradiance(vec3(0.0, 1.0, 0.0))
-    let mut light = sky.sun_light * (fog.phase(sky.sun.dot(dir)) * to_sun * fog.shafts) + linear(ambient.x, ambient.y, ambient.z) * scale
+    let mut light = sky.sun_light * (fog.phase(sky.sun.dot(dir)) * to_sun * fog.shafts)
+        + linear(ambient.x, ambient.y, ambient.z) * scale
     light = light * (taken * fog.albedo)
     // The lamps' haloes.
     light += lamp_halos(&fog, lights, count, sun, eye, dir, distance, 0.0)
@@ -103,17 +157,23 @@ pub fn analytic_air(sky: &scene::Sky, lights: &gpu::Buffer<realtime::Caster>, co
 /// What the air does to the picture, where it's no more than the analytic air (`analytic_air`): each pixel's light takes its share of what gets
 /// through, and gains what's scattered. Over the picture once it's put together, before the glass is drawn over it.
 pub struct AnalyticFog {
-    kernel: wgpu::Kernel<Vec4>,
+    kernel: wgpu::Kernel<Vec4>
 }
 
 impl AnalyticFog {
-    pub fn new() -> AnalyticFog = AnalyticFog { kernel: wgpu::Kernel::empty() };
+    pub fn new() -> AnalyticFog = AnalyticFog { kernel: wgpu::Kernel::empty() }
 }
 
 impl pipeline::Pass<realtime::Frame> for AnalyticFog {
-    fn outputs(&self, frame: &realtime::Frame) -> List<pipeline::Output> = realtime::showing(string::from("picture"), &frame.output.picture)
+    fn outputs(&self, frame: &realtime::Frame) -> List<pipeline::Output> = realtime::showing(
+        string::from("picture")
+        &frame.output.picture
+    )
     fn name(&self) -> string = string::from("analytic")
-    fn runs(&self, frame: &realtime::Frame) -> bool = frame.sky.fog.is_on() && match frame.settings.volumetrics { realtime::Volumetrics::Fog => true, _ => false }
+    fn runs(&self, frame: &realtime::Frame) -> bool = frame.sky.fog.is_on() && match frame.settings.volumetrics {
+        realtime::Volumetrics::Fog => true
+        _ => false
+    }
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {
         frame.output.air = true
         let surfaces = &frame.gbuffer.surfaces
@@ -143,19 +203,24 @@ impl pipeline::Pass<realtime::Frame> for AnalyticFog {
 // the window's, and the shafts are only as sharp as its froxels are.
 
 /// How many froxels across, down and deep the grid is, at `quality`.
-mod fn froxel_grid(quality: realtime::Quality) -> (i32, i32, i32) = if quality == realtime::Quality::Low { (80, 45, 48) } else if quality == realtime::Quality::Medium { (160, 90, 64) } else { (240, 135, 96) };
+mod fn froxel_grid(quality: realtime::Quality) -> (i32, i32, i32) = if quality == realtime::Quality::Low {
+    (80, 45, 48)
+} else if quality == realtime::Quality::Medium { (160, 90, 64) } else { (240, 135, 96) }
 
 /// How far along a ray slice `k` of `depth` starts, from `near` to `far`: each longer than the one before by as much as the next is than it.
-mod fn slice_start(k: i32, depth: i32, near: f32, far: f32) -> f32 = near * (far / near).pow(k as f32 / depth.max(1) as f32);
+mod fn slice_start(k: i32, depth: i32, near: f32, far: f32) -> f32 = near
+    * (far / near).pow(k as f32 / depth.max(1) as f32)
 
 /// How far along the slices `distance` is, continuous: slice `k` starts at `k` and ends at `k + 1` (`slice_start` the other way round).
-mod fn slice_at(distance: f32, depth: i32, near: f32, far: f32) -> f32 = depth as f32 * (distance / near).max(1.0).ln() / (far / near).ln();
+mod fn slice_at(distance: f32, depth: i32, near: f32, far: f32) -> f32 = depth as f32
+    * (distance / near).max(1.0).ln()
+    / (far / near).ln()
 
 /// The way through the grid's column `x`, row `y` (the middle of a froxel is a whole number), a length of 1, for a picture `across` by `down` pixels: the
 /// froxel is that share of the picture across and down it, whatever the shape of the picture, so this is by its aspect and not the grid's, which
 /// is what `air_at` reads it by.
 mod fn froxel_direction(camera: gpu::Camera, x: f32, y: f32, width: i32, height: i32, across: f32, down: f32) -> Vec3 =
-    camera.pixel_direction((x + 0.5) / width as f32 * across - 0.5, (y + 0.5) / height as f32 * down - 0.5, across, down);
+camera.pixel_direction((x + 0.5) / width as f32 * across - 0.5, (y + 0.5) / height as f32 * down - 0.5, across, down)
 
 /// How much of this frame's grid there is in what the air is settled to, where the camera is still (every frame looks through another place in each
 /// froxel, so the average of many is the froxel), where it has moved (the old grid is looked up from where it was, between its froxels, which blurs it a
@@ -195,14 +260,36 @@ fn lamp_by_trace(scene: &ray::Traced, caster: realtime::Caster, point: Vec3) -> 
 /// How much of a lamp's light gets to `point`, 0 to 1, if it has a shadow (only the brightest lamps at the camera do): from its map, or by a ray.
 fn lamp_seen(lighting: &direct::Lighting, scene: &ray::Traced, caster: realtime::Caster, point: Vec3) -> f32 {
     if caster.layer < 0 || lighting.mode == realtime::SHADOWS_OFF { return 1.0 }
-    if lighting.mode == realtime::SHADOWS_BY_MAP { return shadows::local_visible(&lighting.local, caster, point, vec3(0.0, 0.0, 0.0)) }
+    if lighting.mode == realtime::SHADOWS_BY_MAP {
+        return shadows::local_visible(&lighting.local, caster, point, vec3(0.0, 0.0, 0.0))
+    }
     lamp_by_trace(scene, caster, point)
 }
 
 /// The froxel at `p` (the grid's columns side by side, `height` rows of each slice, a slice under another): the light the air scatters there for each
 /// unit of length in `x`, `y` and `z`, and in `w` how much light it takes for each (`sigma`). The sun's as far as it gets (the lamps are each pixel's: `seen_halos`), the
 /// air's own ambient light from the probes where there are some (and the sky's where there are not).
-fn inject_froxel(p: Vec2i, width: i32, height: i32, depth: i32, across: f32, down: f32, sequence: Vec3, clock: f32, near: f32, far: f32, camera: gpu::Camera, sky: &scene::Sky, lighting: &direct::Lighting, scene: &ray::Traced, irradiance: &gpu::Image<Vec4>, probe_depth: &gpu::Image<Vec4>, grid: realtime::Grid, scale: f32, probes: bool) -> Vec4 {
+fn inject_froxel(
+    p: Vec2i
+    width: i32
+    height: i32
+    depth: i32
+    across: f32
+    down: f32
+    sequence: Vec3
+    clock: f32
+    near: f32
+    far: f32
+    camera: gpu::Camera
+    sky: &scene::Sky
+    lighting: &direct::Lighting
+    scene: &ray::Traced
+    irradiance: &gpu::Image<Vec4>
+    probe_depth: &gpu::Image<Vec4>
+    grid: realtime::Grid
+    scale: f32
+    probes: bool
+) -> Vec4 {
     let rows = height.max(1)
     if rows == 0 { return vec4(0.0, 0.0, 0.0, 0.0) }
     let y = p.y % rows
@@ -213,7 +300,15 @@ fn inject_froxel(p: Vec2i, width: i32, height: i32, depth: i32, across: f32, dow
     let across_it = noise::shifted(sequence.x, rng.next())
     let down_it = noise::shifted(sequence.y, rng.next())
     let along_it = noise::shifted(sequence.z, rng.next())
-    let dir = froxel_direction(camera, p.x as f32 + across_it - 0.5, y as f32 + down_it - 0.5, width, height, across, down)
+    let dir = froxel_direction(
+        camera
+        p.x as f32 + across_it - 0.5
+        y as f32 + down_it - 0.5
+        width
+        height
+        across
+        down
+    )
     let start = slice_start(z, depth, near, far)
     let end = slice_start(z + 1, depth, near, far)
     let point = camera.eye + dir * (start + (end - start) * along_it)
@@ -223,13 +318,24 @@ fn inject_froxel(p: Vec2i, width: i32, height: i32, depth: i32, across: f32, dow
     let mut light = linear(0.0, 0.0, 0.0)
     let seen = sun_seen(lighting, scene, point, sky.sun)
     if seen > 0.0 {
-        light += sky.sun_light * (fog.phase(sky.sun.dot(dir)) * seen * fog.transmittance(point, sky.sun, fog.range) * fog.shafts)
+        light += sky.sun_light
+            * (fog.phase(sky.sun.dot(dir)) * seen * fog.transmittance(point, sky.sun, fog.range) * fog.shafts)
     }
     // The lamps are not here: each pixel has the halo of every lamp (`seen_halos`), exact and as sharp as the pixel, which a grid of froxels (one point of the
     // inverse-square light each, a dozen pixels across) is neither, and shadowed by what is in the way of it.
     let mut round = sky.harmonics.irradiance(vec3(0.0, 1.0, 0.0))
     if probes {
-        let found = indirect::probe_sample(point, vec3(0.0, 1.0, 0.0), vec3(0.0, 1.0, 0.0), false, grid, scene, false, irradiance, probe_depth)
+        let found = indirect::probe_sample(
+            point
+            vec3(0.0, 1.0, 0.0)
+            vec3(0.0, 1.0, 0.0)
+            false
+            grid
+            scene
+            false
+            irradiance
+            probe_depth
+        )
         if found.weight > 0.0 { round = found.light }
     }
     light += linear(round.x, round.y, round.z) * scale
@@ -261,10 +367,20 @@ fn integrate_froxel(p: Vec2i, scattered: &gpu::Image<Vec4>, height: i32, depth: 
 
 /// Whether the grid's column, whose surface is `reach` from the eye (as far as the air goes, for the sky), is air up to `distance`, the pixel's: not if a
 /// surface is in the way a good way short of it, for what's in the froxels past a surface is the inside of it, which no light comes to.
-mod fn column_is_open(reach: f32, distance: f32) -> bool = reach >= distance * 0.9;
+mod fn column_is_open(reach: f32, distance: f32) -> bool = reach >= distance * 0.9
 
 /// How far from the eye the surface (or the sky: as far as the air goes) is at the middle of grid column `xi`, row `yi`, from the G-buffer.
-fn column_reach(surfaces: &gpu::Image<gbuffer::Surface>, eye: Vec3, xi: i32, yi: i32, width: i32, height: i32, across: f32, down: f32, far: f32) -> f32 {
+fn column_reach(
+    surfaces: &gpu::Image<gbuffer::Surface>
+    eye: Vec3
+    xi: i32
+    yi: i32
+    width: i32
+    height: i32
+    across: f32
+    down: f32
+    far: f32
+) -> f32 {
     let px = (((xi as f32 + 0.5) / width as f32 * across) as i32).clamp(0, across as i32 - 1)
     let py = (((yi as f32 + 0.5) / height as f32 * down) as i32).clamp(0, down as i32 - 1)
     let g = surfaces.get(vec2i(px, py))
@@ -280,7 +396,9 @@ fn sample_column(integrated: &gpu::Image<Vec4>, rows: i32, depth: i32, xi: i32, 
         let weight = if dk == 1 { fk } else { 1.0 - fk }
         if weight <= 0.0 { continue }
         let ki = k0 as i32 + dk
-        let cell = if ki < 0 { vec4(0.0, 0.0, 0.0, 1.0) } else { integrated.get(vec2i(xi, yi + ki.min(depth - 1) * rows)) }
+        let cell = if ki < 0 { vec4(0.0, 0.0, 0.0, 1.0) } else {
+            integrated.get(vec2i(xi, yi + ki.min(depth - 1) * rows))
+        }
         total = total + cell * weight
     }
     total
@@ -289,7 +407,21 @@ fn sample_column(integrated: &gpu::Image<Vec4>, rows: i32, depth: i32, xi: i32, 
 /// What the air does to a pixel's light at column (`u`, `v`) in froxels, `distance` from the eye: the integrated grid to that depth, between the four
 /// columns round it. Not those whose surface is nearer (`column_is_open`): a column past the edge of something near has the inside of it in its froxels,
 /// and a pixel beside the edge would be dark by as much as it takes from that column. If none is open, each is taken as far as its own surface goes.
-fn air_at(integrated: &gpu::Image<Vec4>, surfaces: &gpu::Image<gbuffer::Surface>, eye: Vec3, width: i32, height: i32, depth: i32, across: f32, down: f32, near: f32, far: f32, u: f32, v: f32, distance: f32) -> Vec4 {
+fn air_at(
+    integrated: &gpu::Image<Vec4>
+    surfaces: &gpu::Image<gbuffer::Surface>
+    eye: Vec3
+    width: i32
+    height: i32
+    depth: i32
+    across: f32
+    down: f32
+    near: f32
+    far: f32
+    u: f32
+    v: f32
+    distance: f32
+) -> Vec4 {
     let rows = height.max(1)
     let x0 = u.floor()
     let y0 = v.floor()
@@ -332,7 +464,9 @@ fn sample_grid(grid: &gpu::Image<Vec4>, width: i32, height: i32, depth: i32, u: 
         let dx = corner & 1
         let dy = (corner >> 1) & 1
         let dk = (corner >> 2) & 1
-        let weight = (if dx == 1 { fx } else { 1.0 - fx }) * (if dy == 1 { fy } else { 1.0 - fy }) * (if dk == 1 { fk } else { 1.0 - fk })
+        let weight = (if dx == 1 { fx } else { 1.0 - fx })
+            * (if dy == 1 { fy } else { 1.0 - fy })
+            * (if dk == 1 { fk } else { 1.0 - fk })
         if weight <= 0.0 { continue }
         let xi = (x0 as i32 + dx).clamp(0, width - 1)
         let yi = (y0 as i32 + dy).clamp(0, rows - 1)
@@ -345,7 +479,21 @@ fn sample_grid(grid: &gpu::Image<Vec4>, width: i32, height: i32, depth: i32, u: 
 /// Froxel `p` of what's injected this frame (`current`) with what the frames before found (`before`, a grid made from `last_camera`) in it: `blend` of
 /// this one's, the rest of what was in the same place in the world, as the old grid has it. Where that place wasn't in the old grid there's nothing to
 /// take, and it's this one's alone.
-fn settled(p: Vec2i, current: &gpu::Image<Vec4>, before: &gpu::Image<Vec4>, width: i32, height: i32, depth: i32, across: f32, down: f32, near: f32, far: f32, camera: gpu::Camera, last_camera: gpu::Camera, blend: f32) -> Vec4 {
+fn settled(
+    p: Vec2i
+    current: &gpu::Image<Vec4>
+    before: &gpu::Image<Vec4>
+    width: i32
+    height: i32
+    depth: i32
+    across: f32
+    down: f32
+    near: f32
+    far: f32
+    camera: gpu::Camera
+    last_camera: gpu::Camera
+    blend: f32
+) -> Vec4 {
     let now = current.get(p)
     if blend >= 1.0 { return now }
     let rows = height.max(1)
@@ -361,7 +509,12 @@ fn settled(p: Vec2i, current: &gpu::Image<Vec4>, before: &gpu::Image<Vec4>, widt
     let v = was.y / down * height as f32 - 0.5
     let k = slice_at((point - last_camera.eye).length, depth, near, far) - 0.5
     let half = 0.5
-    if u < -half || v < -half || k < -half || u > width as f32 - half || v > height as f32 - half || k > depth as f32 - half { return now }
+    if u < -half
+        || v < -half
+        || k < -half
+        || u > width as f32 - half
+        || v > height as f32 - half
+        || k > depth as f32 - half { return now }
     let old = sample_grid(before, width, height, depth, u, v, k)
     old + (now - old) * blend
 }
@@ -370,30 +523,30 @@ fn settled(p: Vec2i, current: &gpu::Image<Vec4>, before: &gpu::Image<Vec4>, widt
 /// share of what gets through to what it sees (or as far as the air reaches, for the sky), and gains what the air scatters on the way. What's injected
 /// is a different sample of each froxel every frame, which `history` averages (`settled`) into the grid that is integrated.
 pub struct FroxelFog {
-    inject: wgpu::Kernel<Vec4>,
-    settle: wgpu::Kernel<Vec4>,
-    integrate: wgpu::Kernel<Vec4>,
-    apply: wgpu::Kernel<Vec4>,
-    scattered: gpu::Image<Vec4>,
-    history: gpu::History<Vec4>,
-    integrated: gpu::Image<Vec4>,
-    sun: Vec3,
+    inject: wgpu::Kernel<Vec4>
+    settle: wgpu::Kernel<Vec4>
+    integrate: wgpu::Kernel<Vec4>
+    apply: wgpu::Kernel<Vec4>
+    scattered: gpu::Image<Vec4>
+    history: gpu::History<Vec4>
+    integrated: gpu::Image<Vec4>
+    sun: Vec3
     /// Seconds the air has been drawn for: where the breakup has drifted to.
-    clock: f32,
+    clock: f32
 }
 
 impl FroxelFog {
     pub fn new(gpu: &mut wgpu::Gpu) -> FroxelFog = FroxelFog {
-        inject: wgpu::Kernel::empty(),
-        settle: wgpu::Kernel::empty(),
-        integrate: wgpu::Kernel::empty(),
-        apply: wgpu::Kernel::empty(),
-        scattered: gpu.image(1, 1),
-        history: gpu::History::new(gpu.image(1, 1), gpu.image(1, 1)),
-        integrated: gpu.image(1, 1),
-        sun: vec3(0.0, 1.0, 0.0),
-        clock: 0.0,
-    };
+        inject: wgpu::Kernel::empty()
+        settle: wgpu::Kernel::empty()
+        integrate: wgpu::Kernel::empty()
+        apply: wgpu::Kernel::empty()
+        scattered: gpu.image(1, 1)
+        history: gpu::History::new(gpu.image(1, 1), gpu.image(1, 1))
+        integrated: gpu.image(1, 1)
+        sun: vec3(0.0, 1.0, 0.0)
+        clock: 0.0
+    }
 }
 
 impl pipeline::Pass<realtime::Frame> for FroxelFog {
@@ -404,9 +557,15 @@ impl pipeline::Pass<realtime::Frame> for FroxelFog {
         list
     }
     fn name(&self) -> string = string::from("froxels")
-    fn runs(&self, frame: &realtime::Frame) -> bool = frame.sky.fog.is_on() && match frame.settings.volumetrics { realtime::Volumetrics::Froxel(_) => true, _ => false }
+    fn runs(&self, frame: &realtime::Frame) -> bool = frame.sky.fog.is_on() && match frame.settings.volumetrics {
+        realtime::Volumetrics::Froxel(_) => true
+        _ => false
+    }
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {
-        let quality = match frame.settings.volumetrics { realtime::Volumetrics::Froxel(quality) => quality, _ => realtime::Quality::Medium }
+        let quality = match frame.settings.volumetrics {
+            realtime::Volumetrics::Froxel(quality) => quality
+            _ => realtime::Quality::Medium
+        }
         let (width, height, depth) = froxel_grid(quality)
         let rows = (height * depth) as usize
         if self.scattered.width != width as usize || self.scattered.height != rows {
@@ -419,7 +578,9 @@ impl pipeline::Pass<realtime::Frame> for FroxelFog {
         // With nothing to take from, what's injected is all there is, and so for a change of light.
         let sun_moved = frame.sky.sun.dot(self.sun) < 0.99999
         self.sun = frame.sky.sun
-        let blend = if history_gone { 1.0 } else if sun_moved { AIR_BLEND_LIT_ANEW } else if frame.gbuffer.still { AIR_BLEND_STILL } else { AIR_BLEND_MOVING }
+        let blend = if history_gone { 1.0 } else if sun_moved { AIR_BLEND_LIT_ANEW } else if frame.gbuffer.still {
+            AIR_BLEND_STILL
+        } else { AIR_BLEND_MOVING }
         let last_camera = frame.gbuffer.last_camera
         self.clock += frame.seconds
         let clock = self.clock
@@ -442,18 +603,64 @@ impl pipeline::Pass<realtime::Frame> for FroxelFog {
             let rays = &frame.rays
             let irradiance = &frame.indirect.cache.irradiance
             let probe_depth = &frame.indirect.cache.depth
-            self.inject.fill(gpu, &mut self.scattered, (p) => inject_froxel(p, width, height, depth, across, down, sequence, clock, near, far, camera, &sky, &lighting, &rays.scene, &*irradiance, &*probe_depth, grid, scale, probes))
+            self.inject.fill(
+                gpu
+                &mut self.scattered
+                (p) => inject_froxel(
+                    p
+                    width
+                    height
+                    depth
+                    across
+                    down
+                    sequence
+                    clock
+                    near
+                    far
+                    camera
+                    &sky
+                    &lighting
+                    &rays.scene
+                    &*irradiance
+                    &*probe_depth
+                    grid
+                    scale
+                    probes
+                )
+            )
         }
         {
             let current = &self.scattered
             let before = &self.history.before
-            self.settle.fill(gpu, &mut self.history.now, (p) => settled(p, &*current, &*before, width, height, depth, across, down, near, far, camera, last_camera, blend))
+            self.settle.fill(
+                gpu
+                &mut self.history.now
+                (p) => settled(
+                    p
+                    &*current
+                    &*before
+                    width
+                    height
+                    depth
+                    across
+                    down
+                    near
+                    far
+                    camera
+                    last_camera
+                    blend
+                )
+            )
         }
         self.history.end(frame.counter)
         frame.output.air = true
         {
             let settled_grid = &self.history.before
-            self.integrate.fill(gpu, &mut self.integrated, (p) => integrate_froxel(p, &*settled_grid, height, depth, near, far))
+            self.integrate.fill(
+                gpu
+                &mut self.integrated
+                (p) => integrate_froxel(p, &*settled_grid, height, depth, near, far)
+            )
         }
         {
             let surfaces = &frame.gbuffer.surfaces
@@ -466,14 +673,47 @@ impl pipeline::Pass<realtime::Frame> for FroxelFog {
                 let distance = if g.part == 0 { far } else { (g.position - camera.eye).length }
                 let u = (p.x as f32 + 0.5) / across * width as f32 - 0.5
                 let v = (p.y as f32 + 0.5) / down * height as f32 - 0.5
-                let air = air_at(&*integrated, &*surfaces, camera.eye, width, height, depth, across, down, near, far, u, v, distance)
+                let air = air_at(
+                    &*integrated
+                    &*surfaces
+                    camera.eye
+                    width
+                    height
+                    depth
+                    across
+                    down
+                    near
+                    far
+                    u
+                    v
+                    distance
+                )
                 // The lamps' haloes, exact at the pixel and shaded; a halo that is less than a three-hundredth of the pixel's own light isn't worth a lookup.
                 let floor = (was.x + was.y + was.z) * 0.003 + 0.0001
                 let turn = noise::per_frame(vec2(p.x as f32, p.y as f32), counter)
-                let halos = seen_halos(&sky.fog, &*lights, &lighting, &rays.scene, camera.eye, dir, distance, clock, floor, turn)
-                vec4(was.x * air.w + air.x + halos.r, was.y * air.w + air.y + halos.g, was.z * air.w + air.z + halos.b, was.w)
+                let halos = seen_halos(
+                    &sky.fog
+                    &*lights
+                    &lighting
+                    &rays.scene
+                    camera.eye
+                    dir
+                    distance
+                    clock
+                    floor
+                    turn
+                )
+                vec4(
+                    was.x * air.w + air.x + halos.r
+                    was.y * air.w + air.y + halos.g
+                    was.z * air.w + air.z + halos.b
+                    was.w
+                )
             })
         }
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.inject.time_ms(gpu) + self.settle.time_ms(gpu) + self.integrate.time_ms(gpu) + self.apply.time_ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.inject.time_ms(gpu)
+        + self.settle.time_ms(gpu)
+        + self.integrate.time_ms(gpu)
+        + self.apply.time_ms(gpu)
 }

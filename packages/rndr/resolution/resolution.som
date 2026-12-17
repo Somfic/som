@@ -10,5 +10,7 @@ impl Copy for RenderScale {}
 
 impl RenderScale {
     /// The share of the window's size, each way.
-    pub fn share(self) -> f32 = if self == RenderScale::Half { 0.5 } else if self == RenderScale::ThreeQuarters { 0.75 } else { 1.0 };
+    pub fn share(self) -> f32 = if self == RenderScale::Half { 0.5 } else if self == RenderScale::ThreeQuarters {
+        0.75
+    } else { 1.0 }
 }

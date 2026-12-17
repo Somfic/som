@@ -6,14 +6,24 @@
 /// For a renderer that draws no looks (the path tracer): where one does, a material's look is told the same of each place by the corners of its face (`Shade::told`) and works it out as
 /// it is drawn, per pixel and with no cells, from the same function.
 pub struct Weathering {
-    pub when: fn(&Facet) -> bool,
-    pub resolution: f32,
-    pub shade: fn(&Shade) -> Vec4,
+    pub when: fn(&Facet) -> bool
+    pub resolution: f32
+    pub shade: fn(&Shade) -> Vec4
 }
 
 impl Detail for Weathering {
     fn apply(&self, face: &Facet, scene: &mut Scene) {
         if !(.when)(face) { return }
-        scene.paints.push(Paint { structure: face.structure, side: face.side, x: face.x, y0: face.y0, y1: face.y1, resolution: .resolution, shade: .shade })
+        scene.paints.push(
+            Paint {
+                structure: face.structure
+                side: face.side
+                x: face.x
+                y0: face.y0
+                y1: face.y1
+                resolution: .resolution
+                shade: .shade
+            }
+        )
     }
 }

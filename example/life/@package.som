@@ -1,4 +1,1 @@
-Package {
-    name: "life"
-    uses: [local("../../packages/sdl"), local("../../packages/wgpu")]
-}
+Package { name: "life", uses: [local("../../packages/sdl"), local("../../packages/wgpu")] }

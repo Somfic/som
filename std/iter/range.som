@@ -3,27 +3,27 @@
 /// stops at `255` rather than wrapping around.
 @Eq
 pub struct Range<T: Integer> {
-    pub start: T,
-    pub end: T,
+    pub start: T
+    pub end: T
     /// `start..=end`: `end` is in it too, until it's been given.
-    mod inclusive: bool,
+    mod inclusive: bool
 }
 
 /// Copies, as the integers in it do: looping over a range leaves it as it was.
 impl<T: Integer> Copy for Range<T> {}
 
 impl<T: Integer> Iterator for Range<T> {
-    type Item = T;
+    type Item = T
 
     fn next(&mut self) -> T? {
         if .start < .end {
-            let value = .start;
-            .start = value + 1 as T;
-            return value;
+            let value = .start
+            .start = value + 1 as T
+            return value
         }
         if .inclusive && .start == .end {
-            .inclusive = false;
-            return .start;
+            .inclusive = false
+            return .start
         }
         none
     }

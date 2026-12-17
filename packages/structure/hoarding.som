@@ -7,27 +7,36 @@
 /// slopes down from `back` high at the face; and the ends of a run closed. Each plank, post and joist is its own, worn by `wear` (the chips along the grain of wood: `Wear::wood()`), of the
 /// tag `tag`.
 pub struct Hoarding {
-    pub tag: string,
-    pub when: fn(&Spot) -> bool,
-    pub margin: f32,
-    pub floor: f32,
-    pub project: f32,
-    pub height: f32,
-    pub back: f32,
-    pub bay: f32,
-    pub post: f32,
-    pub plank: f32,
-    pub brace: Vec2,
-    pub shutter: f32,
-    pub sill: f32,
-    pub lintel: f32,
-    pub wear: Wear,
+    pub tag: string
+    pub when: fn(&Spot) -> bool
+    pub margin: f32
+    pub floor: f32
+    pub project: f32
+    pub height: f32
+    pub back: f32
+    pub bay: f32
+    pub post: f32
+    pub plank: f32
+    pub brace: Vec2
+    pub shutter: f32
+    pub sill: f32
+    pub lintel: f32
+    pub wear: Wear
 }
 
 impl Detail for Hoarding {
     fn apply(&self, face: &Facet, scene: &mut Scene) {
         // Asked of the middle of this side's face.
-        let spot = spot_at(scene, face, vec2(0.1, 0.1), 0.0, face.from + face.length * 0.5, face.y0 + .floor + 0.5, 0, 0)
+        let spot = spot_at(
+            scene
+            face
+            vec2(0.1, 0.1)
+            0.0
+            face.from + face.length * 0.5
+            face.y0 + .floor + 0.5
+            0
+            0
+        )
         if !(.when)(&spot) { return }
         let reach = .project
         // A run is built a side at a time, each side's piece of it as far along as the sides' faces go at each plane out of the face, so that the planes meet and nothing is between them.
@@ -40,7 +49,16 @@ impl Detail for Hoarding {
         let mut closed_start = starts
         let mut closed_end = ends
         for other in &facets_of(scene, face.structure) {
-            let neighbour = spot_at(scene, other, vec2(0.1, 0.1), 0.0, other.from + other.length * 0.5, other.y0 + .floor + 0.5, 0, 0)
+            let neighbour = spot_at(
+                scene
+                other
+                vec2(0.1, 0.1)
+                0.0
+                other.from + other.length * 0.5
+                other.y0 + .floor + 0.5
+                0
+                0
+            )
             if carries_on(other, face, n) && !(.when)(&neighbour) { closed_start = true }
             if carries_on(face, other, n) && !(.when)(&neighbour) { closed_end = true }
         }
@@ -65,14 +83,41 @@ impl Detail for Hoarding {
             if i == 0 && !closed_start { continue }
             let f = i as f32 / bays as f32
             // A joist across, back into the face, and a strut from the front of it back down to the face.
-            built.brush(&.tag, at(f, -0.07, reach * 0.5), &Brush::beam(at(f, -0.07, -0.3), at(f, -0.07, reach + 0.15), along, 0.14))
-            if .brace.y > 0.0 { built.brush(&.tag, at(f, -0.3, reach * 0.5), &Brush::beam(at(f, -0.12, reach - 0.1), at(f, -.brace.y, -.brace.x), along, 0.12)) }
+            built.brush(
+                &.tag
+                at(f, -0.07, reach * 0.5)
+                &Brush::beam(at(f, -0.07, -0.3), at(f, -0.07, reach + 0.15), along, 0.14)
+            )
+            if .brace.y > 0.0 {
+                built.brush(
+                    &.tag
+                    at(f, -0.3, reach * 0.5)
+                    &Brush::beam(at(f, -0.12, reach - 0.1), at(f, -.brace.y, -.brace.x), along, 0.12)
+                )
+            }
             // The post at the front, a little proud of the planks between, and the rafter from the face over its top to past it.
-            built.rough_block(&.tag, at(f, deck, reach - .post + 0.03) - along * (.post * 0.5), along, out, vec3(.post, .height, .post), .wear, kept)
-            built.brush(&.tag, at(f, .back, reach * 0.5), &Brush::beam(at(f, .back - 0.05, -0.05), at(f, .height + 0.08, reach + 0.3), along, 0.12))
+            built.rough_block(
+                &.tag
+                at(f, deck, reach - .post + 0.03) - along * (.post * 0.5)
+                along
+                out
+                vec3(.post, .height, .post)
+                .wear
+                kept
+            )
+            built.brush(
+                &.tag
+                at(f, .back, reach * 0.5)
+                &Brush::beam(at(f, .back - 0.05, -0.05), at(f, .height + 0.08, reach + 0.3), along, 0.12)
+            )
         }
         // The floor: its underside, and boards along the face on the joists, a row of them from the face to the front.
-        let (a, b, c, d) = (at(0.0, -0.01, 0.0), at(1.0, -0.01, 0.0), at(1.0, -0.01, reach + 0.1), at(0.0, -0.01, reach + 0.1))
+        let (a, b, c, d) = (
+            at(0.0, -0.01, 0.0)
+            at(1.0, -0.01, 0.0)
+            at(1.0, -0.01, reach + 0.1)
+            at(0.0, -0.01, reach + 0.1)
+        )
         built.quad(&.tag, a, b, c, d, picture(a, -up), picture(b, -up), picture(c, -up), picture(d, -up), -up)
         let rows = (reach / .plank).ceil().max(1.0) as i32
         let row = reach / rows as f32
@@ -81,7 +126,15 @@ impl Detail for Hoarding {
             for r in 0..rows {
                 let z = r as f32 * row
                 let long = (hi(z + row * 0.5) - lo(z + row * 0.5)) / bays as f32
-                built.rough_block(&.tag, at(f, 0.0, z) + along * 0.004, along, out, vec3(long - 0.008, deck, row - 0.008), .wear, kept)
+                built.rough_block(
+                    &.tag
+                    at(f, 0.0, z) + along * 0.004
+                    along
+                    out
+                    vec3(long - 0.008, deck, row - 0.008)
+                    .wear
+                    kept
+                )
             }
         }
         // The planks of the front, up from the floor between the posts, with a gap in each bay where there is a shutter.
@@ -96,10 +149,34 @@ impl Detail for Hoarding {
                 let origin = at(f, 0.0, reach - 0.05) + along * 0.004
                 let size = vec3(width - 0.008, 0.0, 0.05)
                 if .shutter > 0.0 && centre > 0.5 - .shutter * 0.5 && centre < 0.5 + .shutter * 0.5 {
-                    built.rough_block(&.tag, origin + up * deck, along, out, vec3(size.x, .sill - deck, size.z), .wear, kept)
-                    built.rough_block(&.tag, origin + up * .lintel, along, out, vec3(size.x, .height + uneven - .lintel + deck, size.z), .wear, kept)
+                    built.rough_block(
+                        &.tag
+                        origin + up * deck
+                        along
+                        out
+                        vec3(size.x, .sill - deck, size.z)
+                        .wear
+                        kept
+                    )
+                    built.rough_block(
+                        &.tag
+                        origin + up * .lintel
+                        along
+                        out
+                        vec3(size.x, .height + uneven - .lintel + deck, size.z)
+                        .wear
+                        kept
+                    )
                 } else {
-                    built.rough_block(&.tag, origin + up * deck, along, out, vec3(size.x, .height + uneven, size.z), .wear, kept)
+                    built.rough_block(
+                        &.tag
+                        origin + up * deck
+                        along
+                        out
+                        vec3(size.x, .height + uneven, size.z)
+                        .wear
+                        kept
+                    )
                 }
             }
         }
@@ -109,16 +186,48 @@ impl Detail for Hoarding {
         let length = hi(reach * 0.5) - lo(reach * 0.5) + before + after
         for over in [0.07, -0.07] {
             let (p, q) = (at(0.0, .back + over, -0.05) - along * before, at(1.0, .back + over, -0.05) + along * after)
-            let (r, t) = (at(1.0, .height + 0.08 + over, reach + 0.3) + along * after, at(0.0, .height + 0.08 + over, reach + 0.3) - along * before)
+            let (r, t) = (
+                at(1.0, .height + 0.08 + over, reach + 0.3) + along * after
+                at(0.0, .height + 0.08 + over, reach + 0.3) - along * before
+            )
             let facing = if over > 0.0 { up } else { -up }
-            built.quad(&.tag, p, q, r, t, vec2(0.0, 0.0), vec2(length, 0.0), vec2(length, slope), vec2(0.0, slope), facing)
+            built.quad(
+                &.tag
+                p
+                q
+                r
+                t
+                vec2(0.0, 0.0)
+                vec2(length, 0.0)
+                vec2(length, slope)
+                vec2(0.0, slope)
+                facing
+            )
         }
         // The ends of the run, closed from the face to the front, as high as the roof is where each is.
         for end in 0..2 {
             if (end == 0 && !closed_start) || (end == 1 && !closed_end) { continue }
-            let (f, push, facing) = if end == 0 { (0.0, -(.post * 0.5 + 0.01), -along) } else { (1.0, .post * 0.5 + 0.01, along) }
-            let (p, q, r, t) = (at(f, deck, 0.0) + along * push, at(f, deck, reach) + along * push, at(f, .height, reach) + along * push, at(f, .back - 0.05, 0.0) + along * push)
-            built.quad(&.tag, p, q, r, t, picture(p, facing), picture(q, facing), picture(r, facing), picture(t, facing), facing)
+            let (f, push, facing) = if end == 0 { (0.0, -(.post * 0.5 + 0.01), -along) } else {
+                (1.0, .post * 0.5 + 0.01, along)
+            }
+            let (p, q, r, t) = (
+                at(f, deck, 0.0) + along * push
+                at(f, deck, reach) + along * push
+                at(f, .height, reach) + along * push
+                at(f, .back - 0.05, 0.0) + along * push
+            )
+            built.quad(
+                &.tag
+                p
+                q
+                r
+                t
+                picture(p, facing)
+                picture(q, facing)
+                picture(r, facing)
+                picture(t, facing)
+                facing
+            )
         }
     }
 }

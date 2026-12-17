@@ -1,4 +1,1 @@
-Package {
-    name: "pair_physics"
-    uses: [local("../../packages/tria")]
-}
+Package { name: "pair_physics", uses: [local("../../packages/tria")] }

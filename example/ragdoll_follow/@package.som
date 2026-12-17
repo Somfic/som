@@ -1,4 +1,1 @@
-Package {
-    name: "ragdoll_follow"
-    uses: [local("../../packages/tria")]
-}
+Package { name: "ragdoll_follow", uses: [local("../../packages/tria")] }

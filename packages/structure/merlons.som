@@ -9,27 +9,41 @@ mod @const SHARP: f32 = 0.5
 /// as `Built::block` wears what it puts in. Its top may be cut in a swallowtail (`notch`), and it may have an arrow slit through it (`slit`). Shutters in its embrasures are a detail of their own (`Merlons::shutters`). Where the scene is damaged (`Scene::damage`, at the merlon's top) one is as likely to be broken as it is damaged: gone, or a stump of it, worn as
 /// stone is and more. None is where something of the scene already stands (`Scene::occupied`), a bartizan or a higher tower.
 pub struct Merlons {
-    pub tag: string = string::from("merlon"),
-    pub when: fn(&Crest) -> bool,
-    pub width: f32,
-    pub gap: f32,
-    pub height: f32,
+    pub tag: string = string::from("merlon")
+    pub when: fn(&Crest) -> bool
+    pub width: f32
+    pub gap: f32
+    pub height: f32
     /// How deep a swallowtail is cut into the top of each, a V from its middle (0 for a flat top), and how big an arrow slit through the middle of each is, half its width and half its
     /// height (none for 0).
-    pub notch: f32 = 0.0,
-    pub slit: Vec2 = vec2(0.0, 0.0),
+    pub notch: f32 = 0.0
+    pub slit: Vec2 = vec2(0.0, 0.0)
 }
 
 impl Merlons {
     /// Shutters in the embrasures between these merlons (`Shutters`), as likely as `chance`, of the tag `tag`.
-    pub fn shutters(&self, chance: f32, tag: string) -> Shutters = Shutters { tag, when: self.when, width: self.width, gap: self.gap, height: self.height, chance };
+    pub fn shutters(&self, chance: f32, tag: string) -> Shutters = Shutters {
+        tag,
+        when: self.when
+        width: self.width
+        gap: self.gap
+        height: self.height
+        chance
+    }
 
     /// One merlon from `origin` (its low back corner), `length` along `along` and `depth` out the way `out` is, with its swallowtail and its slit: its halves either side of the slit each with
     /// the top of its half of the V taken off, and under and over the slit the stone between them. Each piece a block of its own (`Built::brush`).
     fn shaped(&self, built: &mut Built, origin: Vec3, along: Vec3, out: Vec3, length: f32, depth: f32) {
         let up = vec3(0.0, 1.0, 0.0)
         let at = (x: f32, y: f32, z: f32) => origin + along * x + up * y + out * z
-        let piece = (x0: f32, x1: f32, y0: f32, y1: f32) => Brush::cuboid(origin, along, out, vec2(x0, x1), vec2(y0, y1), vec2(0.0, depth))
+        let piece = (x0: f32, x1: f32, y0: f32, y1: f32) => Brush::cuboid(
+            origin
+            along
+            out
+            vec2(x0, x1)
+            vec2(y0, y1)
+            vec2(0.0, depth)
+        )
         let middle = length * 0.5
         let h = .height
         let half = .slit.x.max(0.0).min(middle - 0.05)
@@ -41,14 +55,29 @@ impl Merlons {
             let mut block = piece(x0, x1, 0.0, h)
             if notch > 0.0 {
                 // The top of this half of the V off: the plane down from the top, `wide` out from the middle, to the bottom of the V at the middle.
-                block.clip(Plane::through_three(at(middle + side * wide, h, 0.0), at(middle + side * wide, h, depth), at(middle, h - notch, 0.0), at(middle, h + 1.0, 0.0)))
+                block.clip(
+                    Plane::through_three(
+                        at(middle + side * wide, h, 0.0)
+                        at(middle + side * wide, h, depth)
+                        at(middle, h - notch, 0.0)
+                        at(middle, h + 1.0, 0.0)
+                    )
+                )
             }
             built.brush(&.tag, at((x0 + x1) * 0.5, h * 0.5, depth * 0.5), &block)
         }
         if half > 0.0 {
             let (low, high) = (h * 0.5 - .slit.y, (h * 0.5 + .slit.y).min(h - notch))
-            if low > 0.01 { built.brush(&.tag, at(middle, low * 0.5, depth * 0.5), &piece(middle - half, middle + half, 0.0, low)) }
-            if h - notch - high > 0.01 { built.brush(&.tag, at(middle, (high + h) * 0.5, depth * 0.5), &piece(middle - half, middle + half, high, h - notch)) }
+            if low > 0.01 {
+                built.brush(&.tag, at(middle, low * 0.5, depth * 0.5), &piece(middle - half, middle + half, 0.0, low))
+            }
+            if h - notch - high > 0.01 {
+                built.brush(
+                    &.tag
+                    at(middle, (high + h) * 0.5, depth * 0.5)
+                    &piece(middle - half, middle + half, high, h - notch)
+                )
+            }
         }
     }
 }
@@ -84,7 +113,15 @@ impl Detail for Merlons {
             let left = seeded(top, Salt::MerlonLeft, seed)
             if left < 0.4 { continue }
             let kept = vec4(0.0, 0.0, 1.0, 0.0)
-            scene.built.rough_block(&.tag, lift(a - out * depth, crest.y), along3, out3, vec3(length, .height * (left - 0.3), depth), Wear::stone().scaled(1.0 + 2.0 * damage), kept)
+            scene.built.rough_block(
+                &.tag
+                lift(a - out * depth, crest.y)
+                along3
+                out3
+                vec3(length, .height * (left - 0.3), depth)
+                Wear::stone().scaled(1.0 + 2.0 * damage)
+                kept
+            )
         }
     }
 }

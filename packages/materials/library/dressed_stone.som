@@ -2,9 +2,12 @@
 
 /// Stone cut to shape, weathered as `W` says.
 pub fn dressed_stone<W: looks::Weather>() -> kit::Material = kit::Material {
-    look: kit::Shader { make: () => gbuffer::Look::of(looks::weathered<W>) },
-    ..kit::Material::painted(string::from("dressed_stone"), painting::Painter { name: string::from("dressed_stone"), size: 512, metres: 1.6, depth: 0.006, texel: tooled })
-};
+    look: kit::Shader { make: () => gbuffer::Look::of(looks::weathered<W>) }
+    ..kit::Material::painted(
+        string::from("dressed_stone")
+        painting::Painter { name: string::from("dressed_stone"), size: 512, metres: 1.6, depth: 0.006, texel: tooled }
+    )
+}
 
 /// Its face, 1.6 metres across: broad and gentle, the chisel's slanting strokes in bands a few centimetres wide, worn and pitted in places.
 fn tooled(x: f32, y: f32) -> painting::Texel {
@@ -16,10 +19,10 @@ fn tooled(x: f32, y: f32) -> painting::Texel {
     let wear = ((painting::tiling_fbm(x, y, 10, 10, 3, 75) - 0.6) * 5.0).clamp(0.0, 1.0)
     let pits = ((painting::tiling_fbm(x, y, 40, 40, 3, 76) - 0.74) * 10.0).clamp(0.0, 1.0)
     let shade = 0.19 * (0.85 + 0.3 * broad) * (0.94 + 0.08 * strokes) * (1.0 - 0.35 * pits) * (1.0 - 0.15 * wear)
-    painting::Texel {
-        colour: vec3(shade, shade * 0.94, shade * 0.84),
-        height: (0.7 + 0.12 * (broad - 0.5) + 0.08 * strokes * (1.0 - wear) + 0.04 * fine - 0.25 * pits).clamp(0.0, 1.0),
-        roughness: (0.62 + 0.15 * fine + 0.2 * pits - 0.1 * wear).clamp(0.4, 1.0),
-        occlusion: 1.0 - 0.5 * pits,
-    }
+    painting::Texel { colour: vec3(shade, shade * 0.94, shade * 0.84), height: (
+        0.7 + 0.12 * (broad - 0.5) + 0.08 * strokes * (1.0 - wear) + 0.04 * fine - 0.25 * pits
+    ).clamp(
+        0.0
+        1.0
+    ), roughness: (0.62 + 0.15 * fine + 0.2 * pits - 0.1 * wear).clamp(0.4, 1.0), occlusion: 1.0 - 0.5 * pits }
 }

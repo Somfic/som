@@ -18,14 +18,14 @@ pub @const BC5: u32 = 2
 
 /// What a picture compressed is: its levels, each a row of blocks after another, as the GPU reads them.
 pub struct Blocks {
-    pub format: u32,
-    pub width: i32,
-    pub height: i32,
-    pub levels: List<List<u8>>,
+    pub format: u32
+    pub width: i32
+    pub height: i32
+    pub levels: List<List<u8>>
 }
 
 /// How many bytes a block of `format` takes.
-pub fn block_bytes(format: u32) -> usize = if format == BC1 { 8 } else { 16 };
+pub fn block_bytes(format: u32) -> usize = if format == BC1 { 8 } else { 16 }
 
 /// How many levels a picture `width` by `height` has, down to the one that's 4 across or down.
 pub fn block_levels(width: i32, height: i32) -> i32 {
@@ -114,7 +114,7 @@ fn encode_level(px: &[u8], w: i32, h: i32, format: u32) -> List<u8> {
 }
 
 /// Channel `channel` of the pixel `i` of a block.
-fn texel(block: &[u8], i: usize, channel: usize) -> i32 = (block.get(i * 4 + channel) else 0) as i32;
+fn texel(block: &[u8], i: usize, channel: usize) -> i32 = (block.get(i * 4 + channel) else 0) as i32
 
 /// One channel of a block of 16 pixels: its largest and smallest as endpoints, and 3 bits a pixel for which of the 8 values from one to the other
 /// is nearest. 8 bytes.
@@ -215,7 +215,11 @@ fn bc1_block(block: &[u8], out: &mut List<u8>) {
     if axis.length < 0.001 { axis = vec3(1.0, 1.0, 1.0) }
     axis = axis.normalized
     for _ in 0..4 {
-        let v = vec3(xx * axis.x + xy * axis.y + xz * axis.z, xy * axis.x + yy * axis.y + yz * axis.z, xz * axis.x + yz * axis.y + zz * axis.z)
+        let v = vec3(
+            xx * axis.x + xy * axis.y + xz * axis.z
+            xy * axis.x + yy * axis.y + yz * axis.z
+            xz * axis.x + yz * axis.y + zz * axis.z
+        )
         let len = v.length
         if len > 0.0001 { axis = v * (1.0 / len) }
     }

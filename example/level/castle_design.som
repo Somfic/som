@@ -45,10 +45,14 @@ mod fn castle() -> Plan {
     plan.towers.push(roofed_tower(at(9), 5.2, 24, 18.0, 10.0, style))
     for k in [6, 12] { plan.towers.push(roofed_tower(at(k), 2.6, 12, 13.5, 5.0, style)) }
     // The gatehouse in front of the gate: 9 metres across and 5 deep from the wall's face, with a passage through it that the gate in the wall goes on from.
-    plan.towers.push(Tower::gatehouse(vec2(-23.0 + 1.25 + 2.5, 0.0), vec2(1.0, 0.0), 9.0, 5.0, 12.0, 3.6, 4.6, 2.2, style))
+    plan.towers.push(
+        Tower::gatehouse(vec2(-23.0 + 1.25 + 2.5, 0.0), vec2(1.0, 0.0), 9.0, 5.0, 12.0, 3.6, 4.6, 2.2, style)
+    )
     // The inner ward, five sides, its wall a little higher.
     let mut inner: List<Vec2> = List::empty()
-    for corner in [vec2(-46.0, -10.0), vec2(-46.0, 10.0), vec2(-60.0, 14.0), vec2(-68.0, 0.0), vec2(-60.0, -14.0)] { inner.push(corner) }
+    for corner in [vec2(-46.0, -10.0), vec2(-46.0, 10.0), vec2(-60.0, 14.0), vec2(-68.0, 0.0), vec2(-60.0, -14.0)] {
+        inner.push(corner)
+    }
     let mut inner_style = WallStyle::curtain()
     inner_style.machicolation = 0.5
     inner_style.walk = 9.5
@@ -59,11 +63,15 @@ mod fn castle() -> Plan {
     for side in [-10.0, 10.0] { plan.towers.push(Tower::square(vec2(-46.0, side), 2.8, 16.0, style)) }
     for side in [-14.0, 14.0] { plan.towers.push(roofed_tower(vec2(-60.0, side), 3.0, 16, 16.0, 6.5, style)) }
     plan.towers.push(roofed_tower(vec2(-68.0, 0.0), 3.4, 20, 17.0, 8.0, style))
-    plan.towers.push(Tower::gatehouse(vec2(-46.0 + 1.4 + 2.0, 0.0), vec2(1.0, 0.0), 7.0, 4.0, 14.0, 3.2, 4.2, 2.0, style))
+    plan.towers.push(
+        Tower::gatehouse(vec2(-46.0 + 1.4 + 2.0, 0.0), vec2(1.0, 0.0), 7.0, 4.0, 14.0, 3.2, 4.2, 2.0, style)
+    )
     // The keep, a square tower with a round turret at each corner.
     let (kx, kz) = (-55.5, 4.5)
     plan.towers.push(Tower::square(vec2(kx, 0.0), kz, 24.0, style))
-    for (dx, dz) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] { plan.towers.push(roofed_tower(vec2(kx + dx * kz, dz * kz), 1.9, 12, 25.5, 4.5, style)) }
+    for (dx, dz) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+        plan.towers.push(roofed_tower(vec2(kx + dx * kz, dz * kz), 1.9, 12, 25.5, 4.5, style))
+    }
     plan.details.push(chimneys())
     plan.details.push(roofs())
     plan.details.push(flat_roofs())
@@ -114,7 +122,7 @@ mod fn is_dressed(s: &structure::Surface) -> bool {
 }
 
 /// Whether a face is of the pale limestone: the tops of the walls and towers, where the parapets are and the walk and the roofs.
-mod fn is_limestone(s: &structure::Surface) -> bool = s.tag == "parapet" || s.tag == "walk" || s.tag == "roof";
+mod fn is_limestone(s: &structure::Surface) -> bool = s.tag == "parapet" || s.tag == "walk" || s.tag == "roof"
 
 /// What the castle is made of, from the library (`materials`), its pictures painted as the program starts: timber and iron for the gate, cloth for the flags and slate for the roofs, lime mortar for the
 /// beds under the corner stones and what is between stones, dressed stone for what is cut to shape, cobbles for the ground, rubble for the faces on the inside of the walls and what
@@ -129,7 +137,10 @@ mod fn castle_materials() -> materials::kit::Kit {
     kit.add(materials::library::mortar<Castle>(), (s) => s.tag == "mortar")
     kit.add(materials::library::dressed_stone<Castle>(), is_dressed)
     kit.add(materials::library::cobbles(), (s) => s.tag == "ground")
-    kit.add(materials::library::rubble<Castle>(materials::library::wall_rubble()), (s) => s.tag == "inside" || s.tag == "infill")
+    kit.add(
+        materials::library::rubble<Castle>(materials::library::wall_rubble())
+        (s) => s.tag == "inside" || s.tag == "infill"
+    )
     kit.add(materials::library::plinth<Castle>(), (s) => s.tag == "foot" || s.tag == "slot")
     kit.add(materials::library::limestone<Castle>(), is_limestone)
     kit.add(materials::library::coursed_stone<Castle>(materials::library::ashlar_with_quoins()), (s) => true)
@@ -140,79 +151,126 @@ mod fn castle_materials() -> materials::kit::Kit {
 struct Castle {}
 
 impl materials::looks::Weather for Castle {
-    fn shade(s: &structure::Shade) -> Vec4 = weathered(s);
+    fn shade(s: &structure::Shade) -> Vec4 = weathered(s)
 }
 
 /// Chimneys on the keep's flat roof, two of them half way out from its middle, 3 metres over it so that they stand clear of its parapet.
 mod fn chimneys() -> structure::Chimney {
-    structure::Chimney { tag: string::from("outside"), cap_tag: string::from("cap"), when: (c) => c.closed && c.peak == 0.0 && c.y > 20.0, count: 2, reach: 0.55, size: vec2(1.0, 0.8), above: 3.2 }
+    structure::Chimney {
+        tag: string::from("outside")
+        cap_tag: string::from("cap")
+        when: (c) => c.closed && c.peak == 0.0 && c.y > 20.0
+        count: 2
+        reach: 0.55
+        size: vec2(1.0, 0.8)
+        above: 3.2
+    }
 }
 
 /// The towers' roofs: slate rising to a peak over those that have one (`Tower::roofed`), the flat tops of the rest walked on inside their parapets.
-mod fn roofs() -> structure::Roof = structure::Roof { when: (c) => c.name == "tower" };
-mod fn flat_roofs() -> structure::FlatRoof = structure::FlatRoof { when: (c) => c.name == "tower" };
+mod fn roofs() -> structure::Roof = structure::Roof { when: (c) => c.name == "tower" }
+mod fn flat_roofs() -> structure::FlatRoof = structure::FlatRoof { when: (c) => c.name == "tower" }
 
 /// Finials on the peaks of the round towers' roofs that have no flag: an iron ball and a spike, a metre and a half over the peak.
-mod fn finials() -> structure::Finial = structure::Finial { tag: string::from("iron"), when: (c) => c.peak <= 9.0 && c.y < 20.0, height: 1.5, ball: 0.12, vane: 0.0, wind: vec2(1.0, 0.3) };
+mod fn finials() -> structure::Finial = structure::Finial {
+    tag: string::from("iron")
+    when: (c) => c.peak <= 9.0 && c.y < 20.0
+    height: 1.5
+    ball: 0.12
+    vane: 0.0
+    wind: vec2(1.0, 0.3)
+}
 
 /// On the keep's turrets, finials with a vane too, turned to the wind the flags fly in.
-mod fn vanes() -> structure::Finial = structure::Finial { tag: string::from("iron"), when: (c) => c.y > 20.0, height: 1.8, ball: 0.1, vane: 0.7, wind: vec2(1.0, 0.3) };
+mod fn vanes() -> structure::Finial = structure::Finial {
+    tag: string::from("iron")
+    when: (c) => c.y > 20.0
+    height: 1.8
+    ball: 0.1
+    vane: 0.7
+    wind: vec2(1.0, 0.3)
+}
 
 /// Dormers on the bigger round towers' roofs: two to each, a metre wide and high under a gable of half a metre, three tenths of the way up from the eaves.
-mod fn dormers() -> structure::Dormer = structure::Dormer { tag: string::from("outside"), roof_tag: string::from("slate"), when: (c) => c.peak >= 7.0, count: 2, width: 1.0, height: 1.0, gable: 0.5, up: 0.3 };
+mod fn dormers() -> structure::Dormer = structure::Dormer {
+    tag: string::from("outside")
+    roof_tag: string::from("slate")
+    when: (c) => c.peak >= 7.0
+    count: 2
+    width: 1.0
+    height: 1.0
+    gable: 0.5
+    up: 0.3
+}
 
 /// What a flag is dyed: the keep's red, the inner ward's blue, and the big round tower's at the back of the outer ward a gold.
-mod fn dye(c: &structure::Crest) -> Vec4 = if c.y > 20.0 { vec4(0.55, 0.06, 0.05, 1.0) } else if c.peak > 0.0 { vec4(0.75, 0.55, 0.12, 1.0) } else { vec4(0.08, 0.14, 0.45, 1.0) };
+mod fn dye(c: &structure::Crest) -> Vec4 = if c.y > 20.0 { vec4(0.55, 0.06, 0.05, 1.0) } else if c.peak > 0.0 {
+    vec4(0.75, 0.55, 0.12, 1.0)
+} else { vec4(0.08, 0.14, 0.45, 1.0) }
 
 /// Flags on the tops of the keep and the inner ward's square towers, and over the peak of the big round tower at the back: a pole of timber four metres up, a cloth two metres long and
 /// one and a quarter high flying east in three waves.
 mod fn flags() -> structure::Flag {
-    structure::Flag {
-        pole_tag: string::from("timber"),
-        cloth_tag: string::from("cloth"),
-        when: (c) => c.closed && ((c.peak == 0.0 && c.y > 15.0) || c.peak > 9.0),
-        dye,
-        height: 4.0,
-        pole: 0.1,
-        size: vec2(2.0, 1.25),
-        wind: vec2(1.0, 0.3),
-        waves: 1.5,
-        ripple: 0.18,
-    }
+    structure::Flag { pole_tag: string::from("timber"), cloth_tag: string::from("cloth"), when: (c) => c.closed && ((
+        c.peak == 0.0 && c.y > 15.0
+    ) || c.peak
+        > 9.0), dye, height: 4.0, pole: 0.1, size: vec2(2.0, 1.25), wind: vec2(1.0, 0.3), waves: 1.5, ripple: 0.18 }
 }
 
 /// Merlons on the tops of the parapets, the walls' and the towers': 90 centimetres wide and high, with gaps of 70 between, fitted to each run between corners. A third of
 /// their embrasures or so have a timber shutter (`shutters`).
-mod fn merlons() -> structure::Merlons = structure::Merlons { tag: string::from("merlon"), when: (c) => c.tag == "coping" && !swallowtailed(c) && !slitted(c), width: 0.9, gap: 0.7, height: 0.9 };
+mod fn merlons() -> structure::Merlons = structure::Merlons {
+    tag: string::from("merlon")
+    when: (c) => c.tag == "coping" && !swallowtailed(c) && !slitted(c)
+    width: 0.9
+    gap: 0.7
+    height: 0.9
+}
 
 /// Timber shutters in a third or so of the plain merlons' embrasures, shut or propped open.
-mod fn shutters() -> structure::Shutters = merlons().shutters(0.35, string::from("timber"));
+mod fn shutters() -> structure::Shutters = merlons().shutters(0.35, string::from("timber"))
 
 /// Whether a top is the inner ward's wall's, whose merlons are cut in a swallowtail, and the keep's, whose have slits through them.
-mod fn swallowtailed(c: &structure::Crest) -> bool = c.name == "wall" && c.y > 10.0;
-mod fn slitted(c: &structure::Crest) -> bool = c.name == "tower" && c.y > 20.0;
+mod fn swallowtailed(c: &structure::Crest) -> bool = c.name == "wall" && c.y > 10.0
+mod fn slitted(c: &structure::Crest) -> bool = c.name == "tower" && c.y > 20.0
 
 /// The inner ward's wall's merlons, cut in a swallowtail 30 centimetres deep.
-mod fn swallowtails() -> structure::Merlons = structure::Merlons { tag: string::from("merlon"), when: (c) => c.tag == "coping" && swallowtailed(c), width: 0.9, gap: 0.7, height: 1.0, notch: 0.3, slit: vec2(0.0, 0.0) };
+mod fn swallowtails() -> structure::Merlons = structure::Merlons {
+    tag: string::from("merlon")
+    when: (c) => c.tag == "coping" && swallowtailed(c)
+    width: 0.9
+    gap: 0.7
+    height: 1.0
+    notch: 0.3
+    slit: vec2(0.0, 0.0)
+}
 
 /// The keep's merlons, a little taller, each with an arrow slit through it.
-mod fn slit_merlons() -> structure::Merlons = structure::Merlons { tag: string::from("merlon"), when: (c) => c.tag == "coping" && slitted(c), width: 1.1, gap: 0.7, height: 1.2, notch: 0.0, slit: vec2(0.035, 0.32) };
+mod fn slit_merlons() -> structure::Merlons = structure::Merlons {
+    tag: string::from("merlon")
+    when: (c) => c.tag == "coping" && slitted(c)
+    width: 1.1
+    gap: 0.7
+    height: 1.2
+    notch: 0.0
+    slit: vec2(0.035, 0.32)
+}
 
 /// Arrow loops through the curtain wall's face, 4.5 metres apart, where nothing is in front of them (a tower) nor behind (the stairs): a slit a hand wide splayed to a metre
 /// on the inside, in a frame of dressed stone. One in seven or so was blocked up long ago, with rubble.
 mod fn wall_loops() -> structure::Opening {
     structure::Opening {
-        when: (s) => s.tag == "outside" && s.behind < 100.0 && s.free_ahead && s.free_behind,
-        pattern: structure::Pattern { spacing: 4.5, margin: 2.2, first: 4.8, step: 3.6 },
-        mouth: vec2(0.05, 0.55),
-        end: vec2(0.45, 0.85),
-        depth: 0.8,
-        through: true,
-        frame: 0.22,
-        wear: structure::Wear::stone(),
-        vary: 0.05,
-        bevel: 0.02,
-        blocked: 0.15,
+        when: (s) => s.tag == "outside" && s.behind < 100.0 && s.free_ahead && s.free_behind
+        pattern: structure::Pattern { spacing: 4.5, margin: 2.2, first: 4.8, step: 3.6 }
+        mouth: vec2(0.05, 0.55)
+        end: vec2(0.45, 0.85)
+        depth: 0.8
+        through: true
+        frame: 0.22
+        wear: structure::Wear::stone()
+        vary: 0.05
+        bevel: 0.02
+        blocked: 0.15
     }
 }
 
@@ -220,14 +278,14 @@ mod fn wall_loops() -> structure::Opening {
 /// in three stages up to two metres under its gallery.
 mod fn buttresses() -> structure::Buttress {
     structure::Buttress {
-        tag: string::from("outside"),
-        when: (s) => s.tag == "outside" && s.exposed && s.behind < 100.0 && s.damage < 0.5 && s.to_gap > 6.0,
-        pattern: structure::Pattern { spacing: 10.0, margin: 4.0, first: 3.0, drift: 1.5, skip: 0.3 },
-        width: 1.4,
-        depth: 1.5,
-        stages: 3,
-        top: 2.0,
-        slope: 0.35,
+        tag: string::from("outside")
+        when: (s) => s.tag == "outside" && s.exposed && s.behind < 100.0 && s.damage < 0.5 && s.to_gap > 6.0
+        pattern: structure::Pattern { spacing: 10.0, margin: 4.0, first: 3.0, drift: 1.5, skip: 0.3 }
+        width: 1.4
+        depth: 1.5
+        stages: 3
+        top: 2.0
+        slope: 0.35
     }
 }
 
@@ -236,18 +294,18 @@ mod fn buttresses() -> structure::Buttress {
 /// No loop is cut through into one.
 mod fn lean_tos() -> structure::LeanTo {
     structure::LeanTo {
-        tag: string::from("inside"),
-        roof_tag: string::from("slate"),
-        timber_tag: string::from("timber"),
-        when: (s) => s.tag == "inside" && !s.exposed && s.behind < 100.0 && s.damage < 0.2,
-        pattern: structure::Pattern { spacing: 8.0, margin: 2.5, first: 1.0, drift: 1.0, skip: 0.2 },
-        length: 6.0,
-        depth: 3.5,
-        eaves: 2.8,
-        ridge: 4.6,
-        wall: 0.5,
-        door: 1.1,
-        chimney: 1.2,
+        tag: string::from("inside")
+        roof_tag: string::from("slate")
+        timber_tag: string::from("timber")
+        when: (s) => s.tag == "inside" && !s.exposed && s.behind < 100.0 && s.damage < 0.2
+        pattern: structure::Pattern { spacing: 8.0, margin: 2.5, first: 1.0, drift: 1.0, skip: 0.2 }
+        length: 6.0
+        depth: 3.5
+        eaves: 2.8
+        ridge: 4.6
+        wall: 0.5
+        door: 1.1
+        chimney: 1.2
     }
 }
 
@@ -255,15 +313,20 @@ mod fn lean_tos() -> structure::LeanTo {
 /// centimetres out of the face from 4.4 metres up, on two corbels, its hole over the ditch and the stain down the wall under it.
 mod fn garderobes() -> structure::Garderobe {
     structure::Garderobe {
-        tag: string::from("outside"),
-        corbel_tag: string::from("corbel"),
-        hole_tag: string::from("slot"),
-        when: (s) => s.tag == "outside" && s.exposed && s.behind < 100.0 && s.free_ahead && s.damage < 0.3 && s.to_gap > 8.0,
-        pattern: structure::Pattern { spacing: 14.0, margin: 5.0, first: 4.4, drift: 2.0, skip: 0.35 },
-        width: 1.25,
-        project: 0.8,
-        height: 2.0,
-        corbels: 2,
+        tag: string::from("outside")
+        corbel_tag: string::from("corbel")
+        hole_tag: string::from("slot")
+        when: (s) => s.tag == "outside"
+            && s.exposed
+            && s.behind < 100.0
+            && s.free_ahead
+            && s.damage < 0.3
+            && s.to_gap > 8.0
+        pattern: structure::Pattern { spacing: 14.0, margin: 5.0, first: 4.4, drift: 2.0, skip: 0.35 }
+        width: 1.25
+        project: 0.8
+        height: 2.0
+        corbels: 2
     }
 }
 
@@ -271,7 +334,13 @@ mod fn garderobes() -> structure::Garderobe {
 /// behind and no hole is near, within 10 metres of the way through, to flank it.
 mod fn gate_loops() -> structure::Opening {
     let mut loops = wall_loops()
-    loops.when = (s) => s.tag == "outside" && s.exposed && s.to_gap < 10.0 && s.behind < 100.0 && s.free_ahead && s.free_behind && s.clear
+    loops.when = (s) => s.tag == "outside"
+        && s.exposed
+        && s.to_gap < 10.0
+        && s.behind < 100.0
+        && s.free_ahead
+        && s.free_behind
+        && s.clear
     loops.pattern = structure::Pattern { spacing: 2.2, margin: 1.6, first: 2.9 }
     loops.mouth = vec2(0.05, 0.45)
     loops.end = vec2(0.4, 0.6)
@@ -282,24 +351,40 @@ mod fn gate_loops() -> structure::Opening {
 /// arrow loop or its frame.
 mod fn putlog_holes() -> structure::Opening {
     structure::Opening {
-        when: (s) => s.tag == "outside" && s.free_ahead && s.clear,
-        pattern: structure::Pattern { spacing: 1.6, margin: 1.4, first: 2.9, step: 1.6, rows: 4, stagger: true, jitter: 0.14, drift: 0.3, skip: 0.2 },
-        mouth: vec2(0.075, 0.075),
-        end: vec2(0.06, 0.06),
-        depth: 0.3,
-        vary: 0.4,
-        skew: 0.025,
-        bevel: 0.03,
+        when: (s) => s.tag == "outside" && s.free_ahead && s.clear
+        pattern: structure::Pattern {
+            spacing: 1.6
+            margin: 1.4
+            first: 2.9
+            step: 1.6
+            rows: 4
+            stagger: true
+            jitter: 0.14
+            drift: 0.3
+            skip: 0.2
+        }
+        mouth: vec2(0.075, 0.075)
+        end: vec2(0.06, 0.06)
+        depth: 0.3
+        vary: 0.4
+        skew: 0.025
+        bevel: 0.03
     }
 }
 
 /// Cracks down the walls' and towers' faces where they are damaged, every metre and a half as likely as it is damaged, down as far as six metres. Not by a loop or a putlog
 /// hole.
-mod fn cracks() -> structure::Crack = structure::Crack { tag: string::from("outside"), when: (s) => s.tag == "outside" || s.tag == "parapet" || s.tag == "inside", spacing: 1.5, length: 6.0, width: 0.05 };
+mod fn cracks() -> structure::Crack = structure::Crack {
+    tag: string::from("outside")
+    when: (s) => s.tag == "outside" || s.tag == "parapet" || s.tag == "inside"
+    spacing: 1.5
+    length: 6.0
+    width: 0.05
+}
 
 /// How a place on the castle's stone is weathered, as a colour the stone's is multiplied by: as old stone is (`materials::looks::aged`: damp, soot, dirt splashed up, rain streaks under its
 /// holes and tops, walks worn along their middles), and burnt where it was breached (`damage`).
-mod fn weathered(s: &structure::Shade) -> Vec4 = materials::looks::sooted(materials::looks::aged(s), damage(s.at));
+mod fn weathered(s: &structure::Shade) -> Vec4 = materials::looks::sooted(materials::looks::aged(s), damage(s.at))
 
 /// Where the castle was breached in a siege long ago: the south of the curve at the back of the outer ward (round where the wall is at three quarters of a turn round the curve's middle, a
 /// little past it), most damaged high up and fading over twelve metres, in patches, and nothing elsewhere.
@@ -315,26 +400,37 @@ mod fn damage(p: Vec3) -> f32 {
 
 /// Stones fallen at the foot of the walls' and towers' outsides where they are damaged: every 1.5 metres up to eight of them, 30 to 70 centimetres, lying as far as three metres out.
 mod fn rubble() -> structure::Rubble {
-    structure::Rubble { tag: string::from("fallen"), when: (s) => s.tag == "outside" && s.outer, spacing: 1.5, count: 8, size: vec2(0.3, 0.7), spread: 3.0 }
+    structure::Rubble {
+        tag: string::from("fallen")
+        when: (s) => s.tag == "outside" && s.outer
+        spacing: 1.5
+        count: 8
+        size: vec2(0.3, 0.7)
+        spread: 3.0
+    }
 }
 
 /// The weathering of the walls' and towers' faces, outside, inside and parapets, painted on the CPU: for a renderer that has no looks (the path tracer), where the looks are not drawn, in cells 40 centimetres across.
 mod fn weathering() -> structure::Weathering {
-    structure::Weathering { when: (f) => f.tag == "outside" || f.tag == "inside" || f.tag == "parapet" || f.tag == "foot", resolution: 0.4, shade: weathered }
+    structure::Weathering {
+        when: (f) => f.tag == "outside" || f.tag == "inside" || f.tag == "parapet" || f.tag == "foot"
+        resolution: 0.4
+        shade: weathered
+    }
 }
 
 /// Corner stones up the square towers' corners: long and short in turn, each a course high and its own length, cut square and set in mortar, whatever is worn.
 mod fn corner_stones() -> structure::CornerStones {
     structure::CornerStones {
-        tag: string::from("quoin"),
-        mortar_tag: string::from("mortar"),
-        when: (c) => c.tag == "outside" && c.convex && c.angle > 1.2 && c.angle < 1.9 && c.behind > 100.0 && c.free,
-        course: 0.4,
-        joint: 0.025,
-        proud: 0.05,
-        mortar_proud: 0.03,
-        long: vec2(0.68, 0.95),
-        set: vec2(0.34, 0.5),
+        tag: string::from("quoin")
+        mortar_tag: string::from("mortar")
+        when: (c) => c.tag == "outside" && c.convex && c.angle > 1.2 && c.angle < 1.9 && c.behind > 100.0 && c.free
+        course: 0.4
+        joint: 0.025
+        proud: 0.05
+        mortar_proud: 0.03
+        long: vec2(0.68, 0.95)
+        set: vec2(0.34, 0.5)
     }
 }
 
@@ -342,18 +438,26 @@ mod fn corner_stones() -> structure::CornerStones {
 /// dressed stone, ten sides 1.25 metres round, its wall four metres up over the tower's corbels, under a cone of slate. Not where the castle was breached.
 mod fn bartizans() -> structure::Bartizan {
     structure::Bartizan {
-        tag: string::from("outside"),
-        corbel_tag: string::from("corbel"),
-        eaves_tag: string::from("course"),
-        roof_tag: string::from("slate"),
-        when: (c) => c.tag == "outside" && c.convex && c.angle > 1.2 && c.angle < 1.9 && c.behind > 100.0 && c.free && c.exposed && c.y1 > 9.0 && c.damage < 0.5,
-        out: 0.7,
-        radius: 1.25,
-        sides: 10,
-        corbel: 1.2,
-        height: 4.2,
-        eaves: 0.25,
-        rise: 2.4,
+        tag: string::from("outside")
+        corbel_tag: string::from("corbel")
+        eaves_tag: string::from("course")
+        roof_tag: string::from("slate")
+        when: (c) => c.tag == "outside"
+            && c.convex
+            && c.angle > 1.2
+            && c.angle < 1.9
+            && c.behind > 100.0
+            && c.free
+            && c.exposed
+            && c.y1 > 9.0
+            && c.damage < 0.5
+        out: 0.7
+        radius: 1.25
+        sides: 10
+        corbel: 1.2
+        height: 4.2
+        eaves: 0.25
+        rise: 2.4
     }
 }
 
@@ -361,33 +465,52 @@ mod fn bartizans() -> structure::Bartizan {
 /// stages. Not where it was breached.
 mod fn corner_buttresses() -> structure::CornerButtress {
     structure::CornerButtress {
-        tag: string::from("outside"),
-        when: (c) => c.tag == "outside" && c.convex && c.angle > 1.2 && c.angle < 1.9 && c.behind > 100.0 && c.free && c.exposed && c.damage < 0.5,
-        width: 1.0,
-        depth: 1.1,
-        stages: 2,
-        height: 6.0,
-        slope: 0.35,
+        tag: string::from("outside")
+        when: (c) => c.tag == "outside"
+            && c.convex
+            && c.angle > 1.2
+            && c.angle < 1.9
+            && c.behind > 100.0
+            && c.free
+            && c.exposed
+            && c.damage < 0.5
+        width: 1.0
+        depth: 1.1
+        stages: 2
+        height: 6.0
+        slope: 0.35
     }
 }
 
 /// Spurs at the foot of the round towers that look out of the castle: on one corner in five, with nothing in front of it, a wedge from two metres out on the ground up to the face 4.5
 /// metres up.
-mod fn spurs() -> structure::Spur = structure::Spur { tag: string::from("foot"), when: (c) => c.tag == "outside" && c.convex && c.angle < 0.5 && c.behind > 100.0 && c.free && c.exposed && c.index % 5 == 0, reach: 2.0, height: 4.5, width: 1.4 };
+mod fn spurs() -> structure::Spur = structure::Spur {
+    tag: string::from("foot")
+    when: (c) => c.tag == "outside"
+        && c.convex
+        && c.angle < 0.5
+        && c.behind > 100.0
+        && c.free
+        && c.exposed
+        && c.index % 5 == 0
+    reach: 2.0
+    height: 4.5
+    width: 1.4
+}
 
 /// Stones up the edge where a wall's inside meets the tower it runs into: smaller than the corner stones, long on the wall and then on the tower in turn, toothed into the one face
 /// and then the other, so that the two don't just run into each other.
 mod fn junction_stones() -> structure::CornerStones {
     structure::CornerStones {
-        tag: string::from("quoin"),
-        mortar_tag: string::from("mortar"),
-        when: (c) => c.joins && !c.convex && c.tag == "inside" && c.other == "outside" && c.angle > 1.0 && c.free,
-        course: 0.4,
-        joint: 0.025,
-        proud: 0.05,
-        mortar_proud: 0.03,
-        long: vec2(0.45, 0.7),
-        set: vec2(0.3, 0.45),
+        tag: string::from("quoin")
+        mortar_tag: string::from("mortar")
+        when: (c) => c.joins && !c.convex && c.tag == "inside" && c.other == "outside" && c.angle > 1.0 && c.free
+        course: 0.4
+        joint: 0.025
+        proud: 0.05
+        mortar_proud: 0.03
+        long: vec2(0.45, 0.7)
+        set: vec2(0.3, 0.45)
     }
 }
 
@@ -395,15 +518,15 @@ mod fn junction_stones() -> structure::CornerStones {
 /// metres up (0.8 under the gallery: a wall's walk is 0.4 over it and its face goes up to it), with a dark slot between each two, where nothing is in front of them (a tower, the gatehouse).
 mod fn machicolations(first: f32) -> structure::Corbels {
     structure::Corbels {
-        tag: string::from("corbel"),
-        slot_tag: string::from("slot"),
-        when: (s) => s.tag == "outside" && s.behind < 100.0 && s.free_ahead && s.top - s.height < 1.0,
-        pattern: structure::Pattern { spacing: 1.6, margin: 2.4, first, jitter: 0.04 },
-        width: 0.4,
-        height: 0.8,
-        project: 0.5,
-        bevel: 0.45,
-        slot: 0.7,
+        tag: string::from("corbel")
+        slot_tag: string::from("slot")
+        when: (s) => s.tag == "outside" && s.behind < 100.0 && s.free_ahead && s.top - s.height < 1.0
+        pattern: structure::Pattern { spacing: 1.6, margin: 2.4, first, jitter: 0.04 }
+        width: 0.4
+        height: 0.8
+        project: 0.5
+        bevel: 0.45
+        slot: 0.7
     }
 }
 
@@ -411,94 +534,103 @@ mod fn machicolations(first: f32) -> structure::Corbels {
 /// blocked up long ago.
 mod fn tower_loops() -> structure::Opening {
     structure::Opening {
-        when: (s) => s.tag == "outside" && s.behind > 100.0 && s.free_ahead && s.clear && (s.length > 3.5 || (s.side as i32 + s.row) % 2 == 0),
-        pattern: structure::Pattern { spacing: 3.0, margin: 1.2, first: 6.0, step: 3.6, rows: 2 },
-        mouth: vec2(0.05, 0.55),
-        end: vec2(0.3, 0.75),
-        depth: 0.8,
-        frame: 0.22,
-        wear: structure::Wear::stone(),
-        vary: 0.05,
-        bevel: 0.02,
-        blocked: 0.2,
+        when: (s) => s.tag == "outside"
+            && s.behind > 100.0
+            && s.free_ahead
+            && s.clear
+            && (s.length > 3.5 || (s.side as i32 + s.row) % 2 == 0)
+        pattern: structure::Pattern { spacing: 3.0, margin: 1.2, first: 6.0, step: 3.6, rows: 2 }
+        mouth: vec2(0.05, 0.55)
+        end: vec2(0.3, 0.75)
+        depth: 0.8
+        frame: 0.22
+        wear: structure::Wear::stone()
+        vary: 0.05
+        bevel: 0.02
+        blocked: 0.2
     }
 }
 
 /// Stones up each side of the curtain wall's gate, long and short in turn, on its outside: from where the batter ends to the spring of the arch, each a course high, cut square.
 mod fn gate_stones() -> structure::GateStones {
     structure::GateStones {
-        tag: string::from("gate"),
-        when: (g) => g.through,
-        start: 2.08,
-        course: 0.4,
-        joint: 0.025,
-        proud: 0.05,
-        set: 0.4,
-        long: vec2(0.4, 0.7),
-        lintel: true,
+        tag: string::from("gate")
+        when: (g) => g.through
+        start: 2.08
+        course: 0.4
+        joint: 0.025
+        proud: 0.05
+        set: 0.4
+        long: vec2(0.4, 0.7)
+        lintel: true
     }
 }
 
 /// A ring of wedge stones round every arched way through, on each face of the wall's gate (outside, and inside), and on the gatehouse's front, where nothing is in front of it.
 mod fn arch_stones() -> structure::ArchStones {
     structure::ArchStones {
-        tag: string::from("gate"),
-        when: (g) => g.free_from,
-        thickness: 0.4,
-        proud: 0.06,
-        set: 0.2,
-        count: 4,
-        inside: true,
+        tag: string::from("gate")
+        when: (g) => g.free_from
+        thickness: 0.4
+        proud: 0.06
+        set: 0.2
+        count: 4
+        inside: true
     }
 }
 
 /// The gate's doors: timber leaves with iron straps hung in the curtain wall's gate, a little in from its outside, swung right back against the sides of the way.
 mod fn gate_door() -> structure::Door {
     structure::Door {
-        tag: string::from("timber"),
-        iron_tag: string::from("iron"),
-        when: (g) => g.through,
-        inset: 1.6,
-        thickness: 0.1,
-        plank: 0.22,
-        open: 1.0,
-        straps: 3,
-        wear: structure::Wear::wood(),
+        tag: string::from("timber")
+        iron_tag: string::from("iron")
+        when: (g) => g.through
+        inset: 1.6
+        thickness: 0.1
+        plank: 0.22
+        open: 1.0
+        straps: 3
+        wear: structure::Wear::wood()
     }
 }
 
 /// The passages through the gatehouses, from the way in at the back to the one at the front, floored with cobbles.
-mod fn passages() -> structure::Passage = structure::Passage { when: (g) => true };
+mod fn passages() -> structure::Passage = structure::Passage { when: (g) => true }
 
 /// The ways from the walks into the towers (`walk_doors`): a recess a metre deep into the tower, its floor at the walk.
-mod fn walk_door_ways() -> structure::Recess = structure::Recess { tag: string::from("passage"), back_tag: string::from("passage"), when: (g) => g.sill > 0.0, depth: 1.0 };
+mod fn walk_door_ways() -> structure::Recess = structure::Recess {
+    tag: string::from("passage")
+    back_tag: string::from("passage")
+    when: (g) => g.sill > 0.0
+    depth: 1.0
+}
 
 /// A door shut in each way from a walk into a tower, half a metre in: timber leaves with iron straps.
 mod fn walk_door() -> structure::Door {
     structure::Door {
-        tag: string::from("timber"),
-        iron_tag: string::from("iron"),
-        when: (g) => g.sill > 0.0,
-        inset: 0.5,
-        thickness: 0.08,
-        plank: 0.18,
-        open: 0.0,
-        straps: 2,
-        wear: structure::Wear::wood(),
+        tag: string::from("timber")
+        iron_tag: string::from("iron")
+        when: (g) => g.sill > 0.0
+        inset: 0.5
+        thickness: 0.08
+        plank: 0.18
+        open: 0.0
+        straps: 2
+        wear: structure::Wear::wood()
     }
 }
 
 /// A portcullis in the gatehouse's front, raised into the arch: a grid of iron bars pointed at their lower ends.
 mod fn portcullis() -> structure::Portcullis {
     structure::Portcullis {
-        tag: string::from("iron"),
-        when: (g) => g.free_from && !g.through && g.sill == 0.0,
-        inset: 0.7,
-        bar: 0.06,
-        spacing: 0.28,
-        rails: 0.55,
-        raised: 3.1,
-        spike: 0.12,
+        tag: string::from("iron")
+        when: (g) => g.free_from && !g.through && g.sill == 0.0
+        inset: 0.7
+        bar: 0.06
+        spacing: 0.28
+        rails: 0.55
+        raised: 3.1
+        spike: 0.12
     }
 }
 
@@ -506,22 +638,22 @@ mod fn portcullis() -> structure::Portcullis {
 /// recess a metre deep, in a ring of dressed stone with stones up its sides and a sill.
 mod fn tower_windows() -> structure::Window {
     structure::Window {
-        tag: string::from("opening"),
-        back_tag: string::from("inside"),
-        frame_tag: string::from("frame"),
-        when: (s) => s.tag == "outside" && s.behind > 100.0 && s.free_ahead && s.length > 4.5,
-        pattern: structure::Pattern { spacing: 0.0, margin: 1.4, first: 8.0 },
-        width: 0.7,
-        height: 1.7,
-        rise: 0.7,
-        splay: 2.0,
-        depth: 1.0,
-        through: false,
-        frame: 0.22,
-        proud: 0.06,
-        set: 0.2,
-        count: 3,
-        vary: 0.05,
+        tag: string::from("opening")
+        back_tag: string::from("inside")
+        frame_tag: string::from("frame")
+        when: (s) => s.tag == "outside" && s.behind > 100.0 && s.free_ahead && s.length > 4.5
+        pattern: structure::Pattern { spacing: 0.0, margin: 1.4, first: 8.0 }
+        width: 0.7
+        height: 1.7
+        rise: 0.7
+        splay: 2.0
+        depth: 1.0
+        through: false
+        frame: 0.22
+        proud: 0.06
+        set: 0.2
+        count: 3
+        vary: 0.05
     }
 }
 
@@ -529,20 +661,27 @@ mod fn tower_windows() -> structure::Window {
 /// front under a roof that slopes down from the merlons, braced back to the wall's face; with shutters in each bay, and a corner tower's width (and a little) at each end clear.
 mod fn hoarding() -> structure::Hoarding {
     structure::Hoarding {
-        tag: string::from("timber"),
-        when: (s) => s.tag == "parapet" && s.outer && s.exposed && s.damage < 0.25 && s.free_ahead && s.behind < 100.0 && s.height < 9.0 && s.normal.z.abs() > 0.7,
-        margin: 4.6,
-        floor: 0.0,
-        project: 1.3,
-        height: 2.0,
-        back: 2.6,
-        bay: 1.25,
-        post: 0.16,
-        plank: 0.2,
-        brace: vec2(0.5, 0.5),
-        shutter: 0.5,
-        sill: 0.9,
-        lintel: 1.55,
-        wear: structure::Wear::wood(),
+        tag: string::from("timber")
+        when: (s) => s.tag == "parapet"
+            && s.outer
+            && s.exposed
+            && s.damage < 0.25
+            && s.free_ahead
+            && s.behind < 100.0
+            && s.height < 9.0
+            && s.normal.z.abs() > 0.7
+        margin: 4.6
+        floor: 0.0
+        project: 1.3
+        height: 2.0
+        back: 2.6
+        bay: 1.25
+        post: 0.16
+        plank: 0.2
+        brace: vec2(0.5, 0.5)
+        shutter: 0.5
+        sill: 0.9
+        lintel: 1.55
+        wear: structure::Wear::wood()
     }
 }

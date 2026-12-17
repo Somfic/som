@@ -14,82 +14,84 @@
 
 /// The component of the scene entity of an interaction.
 pub struct Interaction {
-    library: anim::Library,
-    groups: List<anim::Group>,
+    library: anim::Library
+    groups: List<anim::Group>
     /// What a name has to have in it for the animation to be listed.
-    pub search: string,
+    pub search: string
     /// What `search` was when the list was made, and whether it was.
-    searched: string,
-    narrowed: bool,
+    searched: string
+    narrowed: bool
     /// How many people are to play it (the figures under the scene), which the list is of: the animations for that many. 0 is not known, and any number does.
-    pub people: usize,
+    pub people: usize
     /// What the list was made for: the search and the number of people.
-    listed_for: usize,
+    listed_for: usize
     /// Every group that matches, a page of them listed, which page it is (from 0) and what each is called in the list. The list starts with an entry that is none of them.
-    matches: List<usize>,
-    pub page: usize,
-    shown: List<usize>,
-    labels: List<string>,
+    matches: List<usize>
+    pub page: usize
+    shown: List<usize>
+    labels: List<string>
     /// Which of the list is picked.
-    pub chosen: usize,
+    pub chosen: usize
     /// The group that was last given out, one past it: 0 before there was one.
-    given: usize,
+    given: usize
     /// Asked to play the picked one again, from the start.
-    again: bool,
+    again: bool
     /// How far into the animation it is, in seconds, and whether it goes on, goes round, and how fast.
-    pub time: f32,
-    pub playing: bool,
-    pub looped: bool,
-    pub speed: f32,
+    pub time: f32
+    pub playing: bool
+    pub looped: bool
+    pub speed: f32
     /// How free the joints the animation leaves be (a coat's tails) are, from 0, turning with what they hang from, to 1, swinging on their ragdoll's physics. What the animation moves is held where it has it whatever this is.
-    pub follow: f32,
+    pub follow: f32
     /// How much of the animation a face is played at, from 0, a still face, to 1, as the animation has it: the animations of The Sims are made to be read from far, and are too much close to.
-    pub face: f32,
+    pub face: f32
     /// The joints of each person's face, by person, which `face` is applied to.
-    faces: List<List<usize>>,
+    faces: List<List<usize>>
     /// For each person, how much the clip moves each of their joints (0 or 1): the joints it leaves be are the ragdoll's whatever `follow` is, and the ragdoll is pulled by the animation only where it moves them.
-    moves: List<List<f32>>,
+    moves: List<List<f32>>
     /// How long the animation that was given out is, in seconds.
-    length: f32,
+    length: f32
     /// What became of the last pick, and how much of it each person plays, to say.
-    status: string,
-    report_names: List<string>,
-    report_values: List<string>,
+    status: string
+    report_names: List<string>
+    report_values: List<string>
 }
 
 impl Interaction {
     /// The animations of the files in the folder at `folder` (`Library::open`), put together by what they are of. Fails if no file has the rig the animations are of: the mod's own package, which has it, goes in the folder too.
-    pub fn open(folder: string) -> Interaction! {
+    pub fn open(folder: string) -> Interaction!{
         let library = anim::Library::open(Share::share(&folder))?
-        if !library.has_body { fail "{folder}: no file in it has the rig the animations are of: put the mod's own package (the WickedWhims one) in it" }
+        if !library.has_body {
+            fail "{folder}: no file in it has the rig the animations are of: put the mod's own package (the WickedWhims one) in it"
+        }
         let groups = library.groups()
         let mut made = Interaction {
             library,
-            groups,
-            search: string::from(""),
-            searched: string::from(""),
-            narrowed: false,
-            people: 0,
-            listed_for: 0,
-            matches: List::empty(),
-            page: 0,
-            shown: List::empty(),
-            labels: List::empty(),
-            chosen: 0,
-            given: 0,
-            again: false,
-            time: 0.0,
-            playing: true,
-            looped: true,
-            speed: 1.0,
-            follow: 1.0,
-            face: 0.5,
-            faces: List::empty(),
-            moves: List::empty(),
-            length: 0.0,
-            status: string::from("pick an animation"),
-            report_names: List::empty(),
-            report_values: List::empty(),
+            groups
+            search: string::from("")
+            searched: string::from("")
+            narrowed: false
+            people: 0
+            listed_for: 0
+            matches: List::empty()
+            page: 0
+            shown: List::empty()
+            labels: List::empty()
+            chosen: 0
+            given: 0
+            again: false
+            time: 0.0
+            playing: true
+            looped: true
+            speed: 1.0
+            follow: 1.0
+            face: 0.5
+            faces: List::empty()
+            moves: List::empty()
+            length: 0.0
+            status: string::from("pick an animation")
+            report_names: List::empty()
+            report_values: List::empty()
         }
         made.narrow()
         made
@@ -120,7 +122,7 @@ impl Interaction {
     }
 
     /// How many pages the matches make: at least one.
-    pub prop pages: usize = pages_of(self.matches.len);
+    pub prop pages: usize = pages_of(self.matches.len)
 
     /// The list of the page that is shown: its first entry picks nothing, and then each group on the page. `picked` is the group that is picked, if it is on the page, and so is where the pick is put.
     fn fill(&mut self, picked: usize) {
@@ -150,7 +152,7 @@ impl Interaction {
     }
 
     /// How many animations the list holds, after the search and for this many people.
-    pub prop count: usize = self.matches.len;
+    pub prop count: usize = self.matches.len
 
     /// The animation that is picked, if it is another than the one last given out (or it was asked to be played again): the clip of each person in it on the skeleton of each of the figures, `skeletons`, in order, from the
     /// start (the clock is put to 0). A figure with no person to play (the animation is for fewer) has no clip, and the list is as long as there are people to play. None if nothing is new, or what went wrong is said in the panel.
@@ -219,7 +221,7 @@ impl Interaction {
 }
 
 /// How many pages `total` matches make, at least one.
-pub fn pages_of(total: usize) -> usize = if total == 0 { 1 } else { (total + PAGE - 1) / PAGE };
+pub fn pages_of(total: usize) -> usize = if total == 0 { 1 } else { (total + PAGE - 1) / PAGE }
 
 /// Where a clock at `time` is after `by` seconds more, of an animation `length` seconds long, and whether it still goes: at the end it goes round if it is to `loop`, and otherwise stops there.
 pub fn clock_after(time: f32, by: f32, length: f32, looped: bool) -> (f32, bool) {
@@ -234,34 +236,114 @@ impl ecs::Inspect for Interaction {
 
     fn inspect(&mut self, v: &mut any ecs::Visitor) {
         let plain = ecs::Look::plain()
-        let search = ecs::Look::of(none, none, none, none, none, none, ecs::Tooltip::of("only the animations with this in their names, or the names of their files, are listed"), none)
+        let search = ecs::Look::of(
+            none
+            none
+            none
+            none
+            none
+            none
+            ecs::Tooltip::of("only the animations with this in their names, or the names of their files, are listed")
+            none
+        )
         v.text("search", &mut self.search, &search)
         self.narrow()
-        let pick = ecs::Look::of(none, none, none, none, none, none, ecs::Tooltip::of("what the figures under this play, each its own person's of it"), none)
+        let pick = ecs::Look::of(
+            none
+            none
+            none
+            none
+            none
+            none
+            ecs::Tooltip::of("what the figures under this play, each its own person's of it")
+            none
+        )
         v.choice("animation", &self.labels, &mut self.chosen, &pick)
         if v.action("play", "play again") { self.again = true }
         v.label("now", Share::share(&self.status), &plain)
         // The page of the list that is shown: turning it shows others, and picks nothing.
         let mut page = self.page as i32 + 1
         let last = pages_of(self.matches.len) as i32
-        let turn = ecs::Look::of(ecs::Min::of(1.0), ecs::Max::of(last as f32), none, none, none, none, ecs::Tooltip::of("the list is a page of this many at a time: turn to see the others, or search"), none)
+        let turn = ecs::Look::of(
+            ecs::Min::of(1.0)
+            ecs::Max::of(last as f32)
+            none
+            none
+            none
+            none
+            ecs::Tooltip::of("the list is a page of this many at a time: turn to see the others, or search")
+            none
+        )
         v.int("page", &mut page, &turn)
         if page - 1 != self.page as i32 { self.turn_to((page.clamp(1, last) - 1) as usize) }
         let who = if self.people > 0 { "for {self.people}" } else { "of any number of people" }
-        v.label("listed", "{self.matches.len} animations {who}, of {self.groups.len}; page {self.page + 1} of {last}", &plain)
+        v.label(
+            "listed"
+            "{self.matches.len} animations {who}, of {self.groups.len}; page {self.page + 1} of {last}"
+            &plain
+        )
         let clock = ecs::Group::of("Clock")
         let playing = ecs::Look::plain().named(none, clock)
         v.boolean("playing", &mut self.playing, &playing)
         v.boolean("loop", &mut self.looped, &playing)
-        let seconds = ecs::Look::of(ecs::Min::of(0.0), ecs::Max::of(if self.length > 0.0 { self.length } else { 1.0 }), none, none, none, ecs::Suffix::of("s"), ecs::Tooltip::of("how far into the animation they are: drag to go to a moment"), none).named(none, ecs::Group::of("Clock"))
+        let seconds = ecs::Look::of(
+            ecs::Min::of(0.0)
+            ecs::Max::of(if self.length > 0.0 { self.length } else { 1.0 })
+            none
+            none
+            none
+            ecs::Suffix::of("s")
+            ecs::Tooltip::of("how far into the animation they are: drag to go to a moment")
+            none
+        ).named(none, ecs::Group::of("Clock"))
         v.float("time", &mut self.time, &seconds)
-        let speed = ecs::Look::of(ecs::Min::of(0.0), ecs::Max::of(4.0), none, ecs::Slider::of(0.0, 4.0), ecs::Step::of(0.05), none, ecs::Tooltip::of("how fast: 1 is as it was made"), none).named(none, ecs::Group::of("Clock"))
+        let speed = ecs::Look::of(
+            ecs::Min::of(0.0)
+            ecs::Max::of(4.0)
+            none
+            ecs::Slider::of(0.0, 4.0)
+            ecs::Step::of(0.05)
+            none
+            ecs::Tooltip::of("how fast: 1 is as it was made")
+            none
+        ).named(none, ecs::Group::of("Clock"))
         v.float("speed", &mut self.speed, &speed)
-        let follow = ecs::Look::of(none, none, none, ecs::Slider::of(0.0, 1.0), ecs::Step::of(0.01), none, ecs::Tooltip::of("how free the joints the animation leaves be (a coat's tails, what a clip doesn't move) are: 0 they turn with what they hang from, 1 they swing free by the ragdoll's physics; what the animation moves is held where it has it either way"), none).named(none, ecs::Group::of("Poses"))
+        let follow = ecs::Look::of(
+            none
+            none
+            none
+            ecs::Slider::of(0.0, 1.0)
+            ecs::Step::of(0.01)
+            none
+            ecs::Tooltip::of(
+                "how free the joints the animation leaves be (a coat's tails, what a clip doesn't move) are: 0 they turn with what they hang from, 1 they swing free by the ragdoll's physics; what the animation moves is held where it has it either way"
+            )
+            none
+        ).named(none, ecs::Group::of("Poses"))
         v.float("follow", &mut self.follow, &follow)
-        let face = ecs::Look::of(none, none, none, ecs::Slider::of(0.0, 1.0), ecs::Step::of(0.01), none, ecs::Tooltip::of("how much of the animation the faces play: 0 is a still face, 1 as the animation has it, which is a lot close up"), none).named(none, ecs::Group::of("Poses"))
+        let face = ecs::Look::of(
+            none
+            none
+            none
+            ecs::Slider::of(0.0, 1.0)
+            ecs::Step::of(0.01)
+            none
+            ecs::Tooltip::of(
+                "how much of the animation the faces play: 0 is a still face, 1 as the animation has it, which is a lot close up"
+            )
+            none
+        ).named(none, ecs::Group::of("Poses"))
         v.float("face", &mut self.face, &face)
-        let shown = ecs::Look::of(none, none, none, none, none, none, ecs::Tooltip::of("how much of the animation is played on each figure"), none).named(none, ecs::Group::of("Retargeting"))
+        let shown = ecs::Look::of(
+            none
+            none
+            none
+            none
+            none
+            none
+            ecs::Tooltip::of("how much of the animation is played on each figure")
+            none
+        ).named(none, ecs::Group::of("Retargeting"))
         for i in 0..self.report_names.len {
             let name = self.report_names.get(i) else continue
             let value = self.report_values.get(i) else continue
@@ -273,7 +355,13 @@ impl ecs::Inspect for Interaction {
 /// Plays each interaction in `world` for a frame of `seconds`: gives the figures that hang from its entity the clips of what is picked, and poses each of them from its clip at the interaction's time, blended with its ragdoll's pose (in `dolls`) by
 /// how much it follows the animation. The figure's place is the scene's. Returns the figures it posed, which a program doesn't pose again itself.
 /// The simulation is the one the ragdolls are in, which a behaviour of its own (it is lent out of the world while it runs) is given.
-pub fn drive_interactions(world: &mut ecs::World, gpu: &mut wgpu::Gpu, simulation: &mut Simulation, dolls: &List<Shown>, seconds: f32) -> List<ecs::Entity> {
+pub fn drive_interactions(
+    world: &mut ecs::World
+    gpu: &mut wgpu::Gpu
+    simulation: &mut Simulation
+    dolls: &List<Shown>
+    seconds: f32
+) -> List<ecs::Entity> {
     let mut posed: List<ecs::Entity> = List::empty()
     for scene in world.with<Interaction>() {
         // The figures, in order, and what they are posed on.
@@ -423,7 +511,15 @@ pub fn drive_interactions(world: &mut ecs::World, gpu: &mut wgpu::Gpu, simulatio
 }
 
 /// Holds ragdoll `e` to its animation at `time`: its hips where the animation has them (`origin` the scene's place), and each bone `held` of the animation's, where `holding` says it is.
-fn hold_to_animation(simulation: &mut Simulation, e: ecs::Entity, time: f32, places: &List<Transform>, origin: Transform, held: &List<Transform>, holding: &List<bool>) {
+fn hold_to_animation(
+    simulation: &mut Simulation
+    e: ecs::Entity
+    time: f32
+    places: &List<Transform>
+    origin: Transform
+    held: &List<Transform>
+    holding: &List<bool>
+) {
     simulation.seek_animation(e, time)
     let hip = simulation.hips_of(e) else return
     let place = places.get(hip) else return

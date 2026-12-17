@@ -35,31 +35,31 @@ mod fn now_ns() -> u64 {
 @Copy
 pub struct Time {
     /// How long the last frame took, in seconds.
-    pub delta: f32,
+    pub delta: f32
     /// How long a step of the physics is, in seconds: what `fixed_update` is called for, as many times as fit in the frame.
-    pub fixed_delta: f32,
+    pub fixed_delta: f32
     /// How long it has been since the game started, in seconds.
-    pub elapsed: f32,
+    pub elapsed: f32
     /// How many frames have been, from 0.
-    pub frame: u64,
+    pub frame: u64
 }
 
 impl Time {
     /// The start of a game whose physics steps are `fixed_delta` seconds.
-    pub fn start(fixed_delta: f32) -> Time = Time { delta: 0.0, fixed_delta, elapsed: 0.0, frame: 0 };
+    pub fn start(fixed_delta: f32) -> Time = Time { delta: 0.0, fixed_delta, elapsed: 0.0, frame: 0 }
 }
 
 /// What a behaviour is lent along with the world for a call: how long things have taken, what the player is doing, the GPU, which a behaviour that makes or changes what is drawn needs, and the frame that is drawn, which one
 /// can add gizmos to. It owns them, so lending it with the world is two plain borrows.
 pub struct Context {
-    pub time: Time,
+    pub time: Time
     /// What the player is doing. A behaviour can change `grabbed`, whether the mouse is the camera's, which the loop makes so after it.
-    pub input: Input,
-    pub gpu: wgpu::Gpu,
-    pub frame: realtime::Frame,
+    pub input: Input
+    pub gpu: wgpu::Gpu
+    pub frame: realtime::Frame
     /// Where the picture is drawn in the window, in pixels: across, down, width and height; and whether the mouse is over it, not over the interface: what a click in the world is told by.
-    pub viewport: (i32, i32, i32, i32),
-    pub over_viewport: bool,
+    pub viewport: (i32, i32, i32, i32)
+    pub over_viewport: bool
 }
 
 impl Context {
@@ -67,7 +67,14 @@ impl Context {
     pub fn new(gpu: wgpu::Gpu, fixed_delta: f32) -> Context {
         let mut gpu = gpu
         let frame = realtime::Frame::new(&mut gpu)
-        Context { time: Time::start(fixed_delta), input: Input::idle(), gpu, frame, viewport: (0, 0, 0, 0), over_viewport: false }
+        Context {
+            time: Time::start(fixed_delta)
+            input: Input::idle()
+            gpu
+            frame
+            viewport: (0, 0, 0, 0)
+            over_viewport: false
+        }
     }
 }
 
@@ -90,29 +97,29 @@ pub trait Behaviour {
 /// The moment of a frame that is called.
 @Copy @Eq
 pub enum Moment {
-    Start,
-    Update,
-    FixedUpdate,
-    LateUpdate,
+    Start
+    Update
+    FixedUpdate
+    LateUpdate
 }
 
 /// One kind of behaviour: how to call it over a world, and the count of the world's clock at which it last looked for new ones.
 struct Script {
-    call: fn(&mut ecs::World, &mut Context, Moment, &mut u64),
-    seen: u64,
+    call: fn(&mut ecs::World, &mut Context, Moment, &mut u64)
+    seen: u64
     /// What the kind is called, and what each of its moments costs the CPU in milliseconds, eased over the frames.
-    name: string,
-    update_ms: f32,
-    late_ms: f32,
-    fixed_ms: f32,
+    name: string
+    update_ms: f32
+    late_ms: f32
+    fixed_ms: f32
 }
 
 /// What a kind of behaviour costs the CPU in a frame, in milliseconds, eased over the frames: each of its moments.
 pub struct Cost {
-    pub name: string,
-    pub update: f32,
-    pub late_update: f32,
-    pub fixed_update: f32,
+    pub name: string
+    pub update: f32
+    pub late_update: f32
+    pub fixed_update: f32
 }
 
 /// How much of the way each frame takes the costs to what it cost.
@@ -140,16 +147,18 @@ fn lend<T: ecs::Inspect + Behaviour>(world: &mut ecs::World, e: ecs::Entity, cx:
 
 /// The kinds of behaviour a game has, which it calls each frame.
 pub struct Scripts {
-    kinds: List<Script>,
+    kinds: List<Script>
 }
 
 impl Scripts {
     /// No kinds of behaviour.
-    pub fn new() -> Scripts = Scripts { kinds: List::empty() };
+    pub fn new() -> Scripts = Scripts { kinds: List::empty() }
 
     /// Calls `T` from now on, over every entity that has one, after the kinds added before it.
     pub fn add<T: ecs::Inspect + Behaviour>(&mut self) {
-        self.kinds.push(Script { call: call<T>, seen: 0, name: mem::type_name<T>(), update_ms: 0.0, late_ms: 0.0, fixed_ms: 0.0 })
+        self.kinds.push(
+            Script { call: call<T>, seen: 0, name: mem::type_name<T>(), update_ms: 0.0, late_ms: 0.0, fixed_ms: 0.0 }
+        )
     }
 
     /// One frame's `update`: each kind in turn starts what is new and updates all of it, and then `late_update` of each.
@@ -176,7 +185,16 @@ impl Scripts {
     /// What each kind costs the CPU a frame, in the order they were added: the F1 screen's CPU panel.
     pub fn costs(&self) -> List<Cost> {
         let mut out: List<Cost> = List::empty()
-        for kind in &self.kinds { out.push(Cost { name: Share::share(&kind.name), update: kind.update_ms, late_update: kind.late_ms, fixed_update: kind.fixed_ms }) }
+        for kind in &self.kinds {
+            out.push(
+                Cost {
+                    name: Share::share(&kind.name)
+                    update: kind.update_ms
+                    late_update: kind.late_ms
+                    fixed_update: kind.fixed_ms
+                }
+            )
+        }
         out
     }
 

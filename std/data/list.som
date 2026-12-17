@@ -1,15 +1,15 @@
-use som::mem;
+use som::mem
 
 @contract .len <= .mem.capacity
 pub struct List<T> {
-    mem: Alloc<T>,
-    len: usize,
+    mem: Alloc<T>
+    len: usize
 }
 
 impl<T> List<T> {
-    pub prop is_empty = .len == 0;
-    prop capacity = .mem.capacity;
-    prop is_full = .len == .capacity;
+    pub prop is_empty = .len == 0
+    prop capacity = .mem.capacity
+    prop is_full = .len == .capacity
 
     @effect .len = 0
     pub fn empty() -> Self {
@@ -24,33 +24,33 @@ impl<T> List<T> {
     @effect .len += 1
     @unchanged each
     pub fn push(&mut self, value: T) {
-        if .is_full self.mem.grow();
-        .mem.put_at(.len, value);
-        .len = .len + 1;
+        if .is_full self.mem.grow()
+        .mem.put_at(.len, value)
+        .len = .len + 1
     }
 
     @effect .len -= 1
     @unchanged each
     pub fn pop(&mut self) -> T? {
         if .len == 0 {
-            return none;
+            return none
         }
-        .len = .len - 1;
+        .len = .len - 1
         .mem.take_at(.len)
     }
 
     /// Puts `value` at `i`, the ones from there on each moving up a place: the order is kept. An `i` past the end puts it at the end.
     @effect .len += 1
     pub fn insert(&mut self, i: usize, value: T) {
-        let at = if i > .len { .len } else { i };
-        .push(value);
-        let mut k = .len - 1;
+        let at = if i > .len { .len } else { i }
+        .push(value)
+        let mut k = .len - 1
         while k > at {
-            let below = .mem.take_at(k - 1);
-            let above = .mem.take_at(k);
-            .mem.put_at(k - 1, above);
-            .mem.put_at(k, below);
-            k = k - 1;
+            let below = .mem.take_at(k - 1)
+            let above = .mem.take_at(k)
+            .mem.put_at(k - 1, above)
+            .mem.put_at(k, below)
+            k = k - 1
         }
     }
 
@@ -58,14 +58,14 @@ impl<T> List<T> {
     /// order is kept. `none` if there's no `i`th.
     pub fn remove(&mut self, i: usize) -> T? {
         if i >= .len {
-            return none;
+            return none
         }
-        let out = .mem.take_at(i);
+        let out = .mem.take_at(i)
         for k in i..(.len - 1) {
-            let next = .mem.take_at(k + 1);
-            .mem.put_at(k, next);
+            let next = .mem.take_at(k + 1)
+            .mem.put_at(k, next)
         }
-        .len = .len - 1;
+        .len = .len - 1
         out
     }
 
@@ -73,34 +73,34 @@ impl<T> List<T> {
     /// `remove` where the order doesn't matter. `none` if there's no `i`th.
     pub fn swap_remove(&mut self, i: usize) -> T? {
         if i >= .len {
-            return none;
+            return none
         }
-        let last = .len - 1;
-        let out = .mem.take_at(i);
+        let last = .len - 1
+        let out = .mem.take_at(i)
         if i != last {
-            let moved = .mem.take_at(last);
-            .mem.put_at(i, moved);
+            let moved = .mem.take_at(last)
+            .mem.put_at(i, moved)
         }
-        .len = last;
+        .len = last
         out
     }
 
     /// Keeps only the values `keep` says to, in their order; the others are dropped.
     pub fn retain<F: fn(&T) -> bool>(&mut self, keep: F) {
-        let mut kept: usize = 0;
+        let mut kept: usize = 0
         for i in 0..self.len {
-            let value = .mem.take_at(i);
+            let value = .mem.take_at(i)
             if keep(&value) {
-                .mem.put_at(kept, value);
-                kept += 1;
+                .mem.put_at(kept, value)
+                kept += 1
             } else {
-                drop(value);
+                drop(value)
             }
         }
-        .len = kept;
+        .len = kept
     }
 
-    pub prop slice = .mem.slice(.len);
+    pub prop slice = .mem.slice(.len)
 
     pub fn as_slice(&self) -> &[T] {
         .mem.slice(.len)
@@ -115,68 +115,68 @@ impl<T> List<T> {
     @unchanged each
     pub fn clear(&mut self) {
         for i in 0..self.len {
-            drop(.mem.take_at(i));
+            drop(.mem.take_at(i))
         }
-        .len = 0;
+        .len = 0
     }
 }
 
 impl<T: Copy> List<T> {
     /// A list of its own with the same values, in the same order.
-    pub fn copied(&self) -> List<T> = List::from(self.as_slice());
+    pub fn copied(&self) -> List<T> = List::from(self.as_slice())
 }
 
 impl<T> Sized for List<T> {
-    prop len = .len;
+    prop len = .len
 }
 
 impl<T> Index for List<T> {
-    type Item = T;
+    type Item = T
 
-    fn at(&self, index: usize) -> &T = .mem.at(index);
+    fn at(&self, index: usize) -> &T = .mem.at(index)
 }
 
 impl<T> IndexMut for List<T> {
-    fn at_mut(&mut self, i: usize) -> &mut T = .mem.at_mut(i);
+    fn at_mut(&mut self, i: usize) -> &mut T = .mem.at_mut(i)
 }
 
 impl<T> Default for List<T> {
-    fn default() -> List<T> = List::empty();
+    fn default() -> List<T> = List::empty()
 }
 
 impl<T> Collect<T> for List<T> {
-    fn init() -> Self = List::empty();
+    fn init() -> Self = List::empty()
 
-    fn add(&mut self, value: T) = self.push(value);
+    fn add(&mut self, value: T) = self.push(value)
 }
 
 impl<T: Copy> Collect<&T> for List<T> {
-    fn init() -> Self = List::empty();
+    fn init() -> Self = List::empty()
 
-    fn add(&mut self, value: &T) = self.push(*value);
+    fn add(&mut self, value: &T) = self.push(*value)
 }
 
 @contract .next <= .list.len
 pub struct ListIntoIter<T> {
-    list: List<T>,
-    next: usize,
+    list: List<T>
+    next: usize
 }
 
 impl<T> IterOwned for List<T> {
-    type Iter = ListIntoIter<T>;
+    type Iter = ListIntoIter<T>
 
-    fn into_iter(self) -> ListIntoIter<T> = ListIntoIter { list: self, next: 0 };
+    fn into_iter(self) -> ListIntoIter<T> = ListIntoIter { list: self, next: 0 }
 }
 
 impl<T> Iterator for ListIntoIter<T> {
-    type Item = T;
+    type Item = T
 
     fn next(&mut self) -> T? {
         if .next == .list.len {
-            return none;
+            return none
         }
-        let value = .list.mem.take_at(.next);
-        .next = .next + 1;
+        let value = .list.mem.take_at(.next)
+        .next = .next + 1
         value
     }
 }
@@ -185,26 +185,26 @@ impl<T> Drop for ListIntoIter<T> {
     /// Drops the values it hasn't given away; the list then has none left to drop.
     fn drop(&mut self) {
         for i in .next..self.list.len {
-            drop(.list.mem.take_at(i));
+            drop(.list.mem.take_at(i))
         }
-        .list.len = 0;
-        .next = 0;
+        .list.len = 0
+        .next = 0
     }
 }
 
 impl<T> Drop for List<T> {
     fn drop(&mut self) {
-        .clear();
+        .clear()
     }
 }
 
-impl<T, N: usize> From<[T; N]> for List<T> {
+impl<T, N: usize> From < [T; N] > for List<T> {
     @effect .len = N
     fn from(values: [T; N]) -> List<T> {
-        let mut list = List::with_capacity(N);
+        let mut list = List::with_capacity(N)
 
         for value in values {
-            list.push(value);
+            list.push(value)
         }
 
         list
@@ -215,9 +215,9 @@ impl<T, N: usize> From<[T; N]> for List<T> {
 impl<T: Copy> From<&[T]> for List<T> {
     @effect .len = items.len
     fn from(items: &[T]) -> List<T> {
-        let mut list: List<T> = List::with_capacity(items.len);
+        let mut list: List<T> = List::with_capacity(items.len)
         for item in items {
-            list.push(item);
+            list.push(item)
         }
         list
     }

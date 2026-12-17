@@ -2,9 +2,11 @@ Package {
     name: "image"
     // stb_image v2.30 and stb_image_write v1.16, public domain: `stb.c` compiles both once, and
     // `stb.h` is the one header som imports.
-    uses: [Dependency::Extern {
-        url: "github.com/nothings/stb"
-        at: "013ac3beddff3dbffafd5177e7972067cd2b5083"
-        glue: ["stb.c"]
-    }]
+    uses: [
+        Dependency::Extern {
+            url: "github.com/nothings/stb"
+            at: "013ac3beddff3dbffafd5177e7972067cd2b5083"
+            glue: ["stb.c"]
+        }
+    ]
 }

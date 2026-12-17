@@ -1,7 +1,17 @@
 // Cobbles: a paved ground of rounded stones.
 
 /// Cobbles set in sand.
-pub fn cobbles() -> kit::Material = kit::Material::painted(string::from("cobbles"), painting::Painter { name: string::from("cobbles"), size: 1024, metres: 2.4, depth: 0.05, variation: 0.35, texel: river_stones });
+pub fn cobbles() -> kit::Material = kit::Material::painted(
+    string::from("cobbles")
+    painting::Painter {
+        name: string::from("cobbles")
+        size: 1024
+        metres: 2.4
+        depth: 0.05
+        variation: 0.35
+        texel: river_stones
+    }
+)
 
 /// Rounded stones from a river, about 15 centimetres apart, each its own size and shape (the cells of a jittered grid), domed, set in sand. 2.4 metres across.
 fn river_stones(x: f32, y: f32) -> painting::Texel {
@@ -16,7 +26,10 @@ fn river_stones(x: f32, y: f32) -> painting::Texel {
         for dx in [-2, -1, 0, 1, 2] {
             let (cx, cy) = (ix + dx, iy + dy)
             let (wx, wy) = (painting::wrapped(cx, cells), painting::wrapped(cy, cells))
-            let (sx, sy) = (cx as f32 + 0.2 + 0.6 * painting::lattice(wx, wy, 81), cy as f32 + 0.2 + 0.6 * painting::lattice(wx, wy, 82))
+            let (sx, sy) = (
+                cx as f32 + 0.2 + 0.6 * painting::lattice(wx, wy, 81)
+                cy as f32 + 0.2 + 0.6 * painting::lattice(wx, wy, 82)
+            )
             let d = ((px - sx) * (px - sx) + (py - sy) * (py - sy)).sqrt()
             if d < first {
                 second = first
@@ -42,10 +55,10 @@ fn river_stones(x: f32, y: f32) -> painting::Texel {
     let sand_colour = vec3(0.16, 0.14, 0.105) * (0.75 + 0.5 * painting::tiling_fbm(x, y, 48, 48, 3, 88))
     let blend = if in_sand { 0.0 } else { (round * 1.5).min(1.0) }
     painting::Texel {
-        colour: sand_colour + (stone_colour - sand_colour) * blend,
-        height,
-        roughness: if in_sand { 0.95 } else { (0.55 + 0.25 * (1.0 - round) + 0.1 * lump).clamp(0.35, 1.0) },
-        occlusion: if in_sand { 0.5 } else { 0.55 + 0.45 * round },
-        stone: if in_sand { 0.0 } else { 0.05 + 0.95 * painting::lattice(nx, ny, 89) },
+        colour: sand_colour + (stone_colour - sand_colour) * blend
+        height
+        roughness: if in_sand { 0.95 } else { (0.55 + 0.25 * (1.0 - round) + 0.1 * lump).clamp(0.35, 1.0) }
+        occlusion: if in_sand { 0.5 } else { 0.55 + 0.45 * round }
+        stone: if in_sand { 0.0 } else { 0.05 + 0.95 * painting::lattice(nx, ny, 89) }
     }
 }

@@ -6,25 +6,24 @@
 /// roof a slab of the tag `roof_tag`. What it takes up is a `Solid`, so that what is made after it is not where it is, and another lean-to is not put up in it. The place of the pattern is the
 /// middle of its length (its height is only for the pattern to have one on the face).
 pub struct LeanTo {
-    pub tag: string,
-    pub roof_tag: string,
-    pub timber_tag: string,
-    pub when: fn(&Spot) -> bool,
-    pub pattern: Pattern,
-    pub length: f32,
-    pub depth: f32,
-    pub eaves: f32,
-    pub ridge: f32,
-    pub wall: f32,
-    pub door: f32,
+    pub tag: string
+    pub roof_tag: string
+    pub timber_tag: string
+    pub when: fn(&Spot) -> bool
+    pub pattern: Pattern
+    pub length: f32
+    pub depth: f32
+    pub eaves: f32
+    pub ridge: f32
+    pub wall: f32
+    pub door: f32
     /// A chimney up against the face over one end of it (`stack`, of its walls' tag), rising this far over the ridge: 0 for none.
-    pub chimney: f32,
+    pub chimney: f32
 }
 
 impl LeanTo {
     /// How high its roof's underside is `z` out of the face.
-    pub fn roof_at(&self, z: f32) -> f32 = self.ridge + (self.eaves - self.ridge) * z / self.depth;
-
+    pub fn roof_at(&self, z: f32) -> f32 = self.ridge + (self.eaves - self.ridge) * z / self.depth
 }
 
 impl Detail for LeanTo {
@@ -47,7 +46,15 @@ impl Detail for LeanTo {
                 built.block(&.tag, at(-hl, 0.0, depth - t), along, out, vec3(hl - half_door, .eaves, t))
                 built.block(&.tag, at(half_door, 0.0, depth - t), along, out, vec3(hl - half_door, .eaves, t))
                 built.block(&.tag, at(-half_door, door_high, depth - t), along, out, vec3(.door, .eaves - door_high, t))
-                built.rough_block(&.timber_tag, at(-half_door + 0.02, 0.02, depth - t * 0.6), along, out, vec3(.door - 0.04, door_high - 0.04, 0.07), Wear::wood(), vec4(0.0, 0.0, 1.0, 0.0))
+                built.rough_block(
+                    &.timber_tag
+                    at(-half_door + 0.02, 0.02, depth - t * 0.6)
+                    along
+                    out
+                    vec3(.door - 0.04, door_high - 0.04, 0.07)
+                    Wear::wood()
+                    vec4(0.0, 0.0, 1.0, 0.0)
+                )
             } else {
                 built.block(&.tag, at(-hl, 0.0, depth - t), along, out, vec3(.length, .eaves, t))
             }
@@ -78,8 +85,19 @@ impl Detail for LeanTo {
             }
             built.brush(&.roof_tag, at(0.0, .ridge, depth * 0.5), &Brush::solid(&slab, along, out))
             if .chimney > 0.0 {
-                let x = (hl - 1.0).max(0.0) * if seeded(at(0.0, 0.0, 0.0), Salt::LeanToChimney, built.seed) < 0.5 { -1.0 } else { 1.0 }
-                stack(built, &.tag, &.tag, at(x, self.roof_at(0.45) - 0.3, 0.45), .ridge + .chimney, vec2(0.8, 0.7), along, out)
+                let x = (hl - 1.0).max(0.0) * if seeded(at(0.0, 0.0, 0.0), Salt::LeanToChimney, built.seed) < 0.5 {
+                    -1.0
+                } else { 1.0 }
+                stack(
+                    built
+                    &.tag
+                    &.tag
+                    at(x, self.roof_at(0.45) - 0.3, 0.45)
+                    .ridge + .chimney
+                    vec2(0.8, 0.7)
+                    along
+                    out
+                )
             }
             // What it takes up.
             scene.claim(face.line_at(s), face.dir, face.out, -hl - over, hl + over, zf, 0.0, .ridge + 0.2)

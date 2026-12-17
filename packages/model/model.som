@@ -31,28 +31,30 @@ use model::xps
 /// three indices each, and, if the model has a skeleton and the mesh is moved by it, the four joints that hold each vertex (as the
 /// skeleton counts them) and how much each does. Texture coordinates are as glTF's are, `v` down from the top.
 pub struct Mesh {
-    pub name: string,
+    pub name: string
     /// Its place among the model's materials; none for a mesh drawn plain white.
-    pub material: usize?,
-    pub positions: List<Vec3>,
-    pub normals: List<Vec3>,
-    pub uvs: List<Vec2>,
-    pub uvs1: List<Vec2> = default(),
-    pub colours: List<Vec4> = default(),
+    pub material: usize?
+    pub positions: List<Vec3>
+    pub normals: List<Vec3>
+    pub uvs: List<Vec2>
+    pub uvs1: List<Vec2> = default()
+    pub colours: List<Vec4> = default()
     /// What the program tells the fragment shader of each corner, for a material's look to read (`rndr::gbuffer::Passed::context`): four numbers from -128 to 128, kept to a
     /// 256th. Empty for none: every corner's is nought.
-    pub contexts: List<Vec4> = default(),
+    pub contexts: List<Vec4> = default()
     /// Four more numbers the program tells of each corner, as `contexts` (`rndr::gbuffer::Passed::context_more`). Empty for none.
-    pub contexts_more: List<Vec4> = default(),
-    pub indices: List<u32>,
+    pub contexts_more: List<Vec4> = default()
+    pub indices: List<u32>
     /// Empty for a mesh the skeleton doesn't move: it stays where it is put.
-    pub joints: List<[u32; 4]> = default(),
-    pub weights: List<Vec4> = default(),
+    pub joints: List < [u32; 4] > = default()
+    pub weights: List<Vec4> = default()
 }
 
 impl Mesh {
     /// Whether the skeleton moves it.
-    pub prop skinned: bool = self.joints.len > 0 && self.joints.len == self.positions.len && self.weights.len == self.positions.len;
+    pub prop skinned: bool = self.joints.len > 0
+        && self.joints.len == self.positions.len
+        && self.weights.len == self.positions.len
 
     /// Adds the points of its skin, where skinning puts them in the bind pose of `skeleton`, to the list of each joint that holds them by at least `least` (`Model::bone_points`). Nothing for a mesh the skeleton doesn't move.
     fn add_bone_points(&self, skeleton: &anim::Skeleton, least: f32, by: &mut List<List<Vec3>>) {
@@ -82,43 +84,50 @@ impl Mesh {
 /// A material: glTF's, every texture of it (`TextureRef::index`) a place among the model's pictures, and what an OBJ has
 /// that glTF doesn't.
 pub struct Material {
-    pub pbr: gltf::Material,
+    pub pbr: gltf::Material
     /// A picture of where the surface is, by its red, apart from the base colour's alpha: an OBJ's `map_d`.
-    pub mask: gltf::TextureRef? = none,
+    pub mask: gltf::TextureRef? = none
     /// A picture of the surface's bumps as heights, white high, and how much they count: an OBJ's `bump`.
-    pub bumps: gltf::NormalTexture? = none,
+    pub bumps: gltf::NormalTexture? = none
     /// What kind of thing it is (`Kind`): for a renderer that draws kinds differently, as the toon renderer's looks do (`Model::give_kind`). The materials of skin are made `Kind::Skin` by
     /// `give_skin`.
-    pub kind: Kind = Kind::Default,
+    pub kind: Kind = Kind::Default
     /// A picture of which kind each place of the surface is (`Model::give_kind_map`): its red is 0 for the material's own `kind` and 1 to 3 (as 0, 85, 170, 255) for the first to the third of `kind_variants`, which has them a byte each (each a `Kind`'s number). For
     /// what has a few kinds in one material (the lips and the brows and the iris of a face, which share its picture). None for a material of one kind.
-    pub kind_map: gltf::TextureRef? = none,
-    pub kind_variants: u32 = 0,
+    pub kind_map: gltf::TextureRef? = none
+    pub kind_variants: u32 = 0
     /// Which of the renderer's looks it is drawn with (`rndr::gbuffer::Rasteriser::add_look`, which gives each its number): 0 for the G-buffer's own. A program's look reads what its
     /// meshes tell of their corners (`Mesh::contexts`).
-    pub look: u32 = 0,
+    pub look: u32 = 0
     /// A picture of what fills the seams between the pieces a look lays the material in (`materials::looks::tiled`): the mortar between stones, the grout between tiles. None for seams
     /// that are only darker.
-    pub seam: gltf::TextureRef? = none,
+    pub seam: gltf::TextureRef? = none
     /// What the material tells its look, sixteen numbers whose meaning is the look's: how its pieces are laid (`patterns::Pattern`, the first eight) and the rim along its edges (`patterns::Rim`, the last eight), say. Nought for a material whose look reads none.
-    pub look_numbers: [Vec4; 4] = [vec4(0.0, 0.0, 0.0, 0.0), vec4(0.0, 0.0, 0.0, 0.0), vec4(0.0, 0.0, 0.0, 0.0), vec4(0.0, 0.0, 0.0, 0.0)],
+    pub look_numbers: [Vec4; 4] = [
+        vec4(0.0, 0.0, 0.0, 0.0)
+        vec4(0.0, 0.0, 0.0, 0.0)
+        vec4(0.0, 0.0, 0.0, 0.0)
+        vec4(0.0, 0.0, 0.0, 0.0)
+    ]
 }
 
 impl Material {
     /// The four kinds a place of this material can be, a byte each, the material's own first: what the renderer is given, which a pixel picks from by what the map says there. The one kind four times for a material with no map.
-    pub fn packed_kind(&self) -> u32 = if self.kind_map { ((self.kind as u32) & 255) | ((self.kind_variants & 16777215) << 8) } else { ((self.kind as u32) & 255) * 16843009 };
+    pub fn packed_kind(&self) -> u32 = if self.kind_map {
+        ((self.kind as u32) & 255) | ((self.kind_variants & 16777215) << 8)
+    } else { ((self.kind as u32) & 255) * 16843009 }
 }
 
 /// The kinds of material, which a program says by mesh name (`Model::give_kind`) and a renderer can draw differently: what isn't said, skin, hair, cloth, metal, and eyes. Its number is its
 /// place in a renderer's table of them (`KINDS`), and what the renderer is given (`Material::packed_kind`).
 @Eq @Copy
 pub enum Kind {
-    Default = 0,
-    Skin = 1,
-    Hair = 2,
-    Cloth = 3,
-    Metal = 4,
-    Eyes = 5,
+    Default = 0
+    Skin = 1
+    Hair = 2
+    Cloth = 3
+    Metal = 4
+    Eyes = 5
 }
 /// How many kinds there are room for in a renderer's table of them.
 pub @const KINDS: usize = 8
@@ -126,25 +135,25 @@ pub @const KINDS: usize = 8
 /// A picture a material uses, decoded: none if its file couldn't be read, and the material is drawn without it.
 pub struct Picture {
     /// Where it came from, for what a program says of it: a file's name, or the texture's place in a glTF.
-    pub name: string,
-    pub image: image::Image?,
+    pub name: string
+    pub image: image::Image?
 }
 
 /// A light placed in the model, glTF's, as `KHR_lights_punctual` has it: it looks along -Z of `world`.
 pub struct Lamp {
-    pub light: gltf::Light,
-    pub world: Mat4,
+    pub light: gltf::Light
+    pub world: Mat4
 }
 
 /// A model: its meshes, what they're made of, the pictures that are of, its lights, and its skeleton and the clips that animate it, if
 /// it has one.
 pub struct Model {
-    pub meshes: List<Mesh>,
-    pub materials: List<Material>,
-    pub pictures: List<Picture>,
-    pub lamps: List<Lamp>,
-    pub skeleton: anim::Skeleton?,
-    pub clips: List<anim::Clip>,
+    pub meshes: List<Mesh>
+    pub materials: List<Material>
+    pub pictures: List<Picture>
+    pub lamps: List<Lamp>
+    pub skeleton: anim::Skeleton?
+    pub clips: List<anim::Clip>
 }
 
 /// What a material of human skin is made of, as the real-time renderer scatters light in it (`realtime::Subsurface`, `pbr::Params::scattering`): the colour the light scatters to, how far it goes before it scatters
@@ -152,23 +161,29 @@ pub struct Model {
 /// thin parts are (an ear), which lets light through. In metres.
 @Copy
 pub struct Skin {
-    pub colour: Vec3,
-    pub distance: Vec3,
-    pub strength: f32,
-    pub tail: f32,
-    pub thickness: f32,
+    pub colour: Vec3
+    pub distance: Vec3
+    pub strength: f32
+    pub tail: f32
+    pub thickness: f32
 }
 
 impl Skin {
     /// Light human skin: the distances of the Jensen et al. measurements (a few millimetres, red three and a half times as far as blue) widened for the way the layers of skin add up, a profile that is a fifth wider,
     /// most of the matte light scattered, and an ear's thickness.
-    pub fn human() -> Skin = Skin { colour: vec3(0.9, 0.7, 0.6), distance: vec3(0.008, 0.0032, 0.002), strength: 0.85, tail: 0.2, thickness: 0.012 };
+    pub fn human() -> Skin = Skin {
+        colour: vec3(0.9, 0.7, 0.6)
+        distance: vec3(0.008, 0.0032, 0.002)
+        strength: 0.85
+        tail: 0.2
+        thickness: 0.012
+    }
 }
 
 impl Model {
     /// The model in the file at `path`, by how its name ends: `.glb` and `.gltf` a glTF, `.xps` and `.mesh` an XNALara model,
     /// anything else an OBJ.
-    pub fn load(path: string) -> Model! {
+    pub fn load(path: string) -> Model!{
         if ends_with(&path, ".glb") || ends_with(&path, ".gltf") {
             let doc = gltf::Gltf::load(path)?
             return Model::from_gltf(doc) else e => fail "{path}: {e}"
@@ -184,7 +199,7 @@ impl Model {
     /// that mirrors, and the lights it places. The first skin is the skeleton, with every animation as a clip, and a mesh it
     /// moves is left where the skeleton has it, as glTF says, with its joints counted as the skeleton does; a mesh of another
     /// skin is placed as any other. A picture for each texture, in the file's order, as the materials count them.
-    pub fn from_gltf(doc: gltf::Gltf) -> Model! {
+    pub fn from_gltf(doc: gltf::Gltf) -> Model!{
         let scene = doc.scene else 0
         let mut pictures: List<Picture> = List::with_capacity(doc.textures.len)
         for t in 0..doc.textures.len {
@@ -238,36 +253,48 @@ impl Model {
                     indices.push(if flips { *c } else { *b })
                     indices.push(if flips { *b } else { *c })
                 }
-                let mut joints: List<[u32; 4]> = List::empty()
+                let mut joints: List < [u32; 4] > = List::empty()
                 let mut weights: List<Vec4> = List::empty()
                 if skinned {
                     let held = doc.joints(&primitive)?
                     weights = doc.weights(&primitive)?
-                    if held.len != positions.len || weights.len != positions.len { fail "a primitive of a skinned mesh has no JOINTS_0 and WEIGHTS_0" }
+                    if held.len != positions.len || weights.len != positions.len {
+                        fail "a primitive of a skinned mesh has no JOINTS_0 and WEIGHTS_0"
+                    }
                     if !rig { continue }
                     // The numbers of the file's joints are the skin's; the skeleton's are in another order.
                     for j in &held { joints.push(rig.remap(j)) }
                 }
-                meshes.push(Mesh {
-                    name: Share::share(&node.name),
-                    material: primitive.material,
-                    positions,
-                    normals,
-                    uvs: doc.uvs(&primitive, 0)?,
-                    uvs1: doc.uvs(&primitive, 1)?,
-                    colours: doc.colors(&primitive)?,
-                    contexts: List::empty(),
-                    indices,
-                    joints,
-                    weights,
-                })
+                meshes.push(
+                    Mesh {
+                        name: Share::share(&node.name)
+                        material: primitive.material
+                        positions
+                        normals
+                        uvs: doc.uvs(&primitive, 0)?
+                        uvs1: doc.uvs(&primitive, 1)?
+                        colours: doc.colors(&primitive)?
+                        contexts: List::empty()
+                        indices
+                        joints
+                        weights
+                    }
+                )
             }
         }
 
         let mut lamps: List<Lamp> = List::empty()
         for placed in &doc.light_instances(scene)? {
             let light = doc.lights.get(placed.light) else continue
-            let copy = gltf::Light { name: Share::share(&light.name), kind: light.kind, color: light.color, intensity: light.intensity, range: light.range, inner_cone: light.inner_cone, outer_cone: light.outer_cone }
+            let copy = gltf::Light {
+                name: Share::share(&light.name)
+                kind: light.kind
+                color: light.color
+                intensity: light.intensity
+                range: light.range
+                inner_cone: light.inner_cone
+                outer_cone: light.outer_cone
+            }
             lamps.push(Lamp { light: copy, world: placed.world })
         }
         let mut skeleton: anim::Skeleton? = none
@@ -330,10 +357,23 @@ impl Model {
         let mut made = 0
         for i in which {
             let material = self.materials.get_mut(i) else continue
-            material.pbr.scatter = gltf::Scatter { multiscatter_color_factor: skin.colour, multiscatter_color_texture: none, scatter_anisotropy: 0.0, scatter_strength_factor: skin.strength, tail: skin.tail }
+            material.pbr.scatter = gltf::Scatter {
+                multiscatter_color_factor: skin.colour
+                multiscatter_color_texture: none
+                scatter_anisotropy: 0.0
+                scatter_strength_factor: skin.strength
+                tail: skin.tail
+            }
             // Each colour keeps `exp(-mean / distance)` of its light over the mean distance, which is a mean free path of `distance`.
             material.kind = Kind::Skin
-            material.pbr.volume = gltf::Volume { thickness_factor: skin.thickness, thickness_texture: none, attenuation_distance: mean, attenuation_color: vec3((-mean / skin.distance.x).exp(), (-mean / skin.distance.y).exp(), (-mean / skin.distance.z).exp()) }
+            material.pbr.volume = gltf::Volume {
+                thickness_factor: skin.thickness
+                thickness_texture: none
+                attenuation_distance: mean
+                attenuation_color: vec3((-mean / skin.distance.x).exp(), (-mean / skin.distance.y).exp(), (
+                    -mean / skin.distance.z
+                ).exp())
+            }
             made += 1
         }
         made
@@ -342,7 +382,7 @@ impl Model {
     /// The OBJ file at `path`, a mesh for each of its parts, and the materials of its `mtllib`, found beside it, their pictures
     /// read from the files they name, beside it too: each matte (not metal, as rough as can be) in its diffuse colour, with
     /// its picture, its mask, its normal map or else its bumps. A part whose material isn't there is plain white.
-    pub fn from_obj(path: string) -> Model! {
+    pub fn from_obj(path: string) -> Model!{
         let read = obj::Model::read(path) else fail "reading the model"
         let beside = folder(&path)
         let found = obj::read_materials(beside + read.library) else fail "reading the model's materials"
@@ -360,10 +400,22 @@ impl Model {
             if mask { material.mask = gltf::TextureRef { index: mask, tex_coord: 0, transform: none } }
             let normal = picture_of(&mut pictures, &beside, &m.normal_map)
             if normal {
-                material.pbr.normal_texture = gltf::NormalTexture { index: normal, tex_coord: 0, scale: m.bump_scale, transform: none }
+                material.pbr.normal_texture = gltf::NormalTexture {
+                    index: normal
+                    tex_coord: 0
+                    scale: m.bump_scale
+                    transform: none
+                }
             } else {
                 let heights = picture_of(&mut pictures, &beside, &m.bump_map)
-                if heights { material.bumps = gltf::NormalTexture { index: heights, tex_coord: 0, scale: m.bump_scale, transform: none } }
+                if heights {
+                    material.bumps = gltf::NormalTexture {
+                        index: heights
+                        tex_coord: 0
+                        scale: m.bump_scale
+                        transform: none
+                    }
+                }
             }
             materials.push(material)
         }
@@ -377,7 +429,16 @@ impl Model {
             // An OBJ's `v` goes up from the bottom.
             let mut uvs: List<Vec2> = List::with_capacity(part.uvs.len)
             for uv in &part.uvs { uvs.push(vec2(uv.x, 1.0 - uv.y)) }
-            meshes.push(Mesh { name: part.name, material: made, positions: part.positions, normals: part.normals, uvs, indices: part.indices })
+            meshes.push(
+                Mesh {
+                    name: part.name
+                    material: made
+                    positions: part.positions
+                    normals: part.normals
+                    uvs
+                    indices: part.indices
+                }
+            )
         }
         Model { meshes, materials, pictures, lamps: List::empty(), skeleton: none, clips: List::empty() }
     }
@@ -387,7 +448,7 @@ impl Model {
     /// its alpha where the group is drawn with it (hair, lashes); its light map as occlusion; its normal map, turned from DirectX's way to glTF's; its
     /// specular colour; what glows. A group that shines is somewhat rough (`XPS_ROUGHNESS`), one that doesn't, wholly; a shadeless one glows its colour.
     /// Its detail normal maps and their mask, and its environment map, aren't used, and it has no clips.
-    pub fn from_xps(read: xps::Xps, beside: &string) -> Model! {
+    pub fn from_xps(read: xps::Xps, beside: &string) -> Model!{
         let skeleton = read.skeleton()?
         let mut pictures: List<Picture> = List::empty()
         let mut materials: List<Material> = List::with_capacity(read.meshes.len)
@@ -416,8 +477,13 @@ impl Model {
                     xps::Slot::Colour => {
                         pbr.base_color_texture = at
                         label = stem(&texture.file)
-                    },
-                    xps::Slot::Light => pbr.occlusion_texture = gltf::OcclusionTexture { index: picture, tex_coord: texture.uv_layer as usize, strength: 1.0, transform: none },
+                    }
+                    xps::Slot::Light => pbr.occlusion_texture = gltf::OcclusionTexture {
+                        index: picture
+                        tex_coord: texture.uv_layer as usize
+                        strength: 1.0
+                        transform: none
+                    }
                     xps::Slot::Bump => {
                         // Made for DirectX: turned to glTF's way once, when it's first read.
                         if picture >= had {
@@ -426,14 +492,24 @@ impl Model {
                                 if read.image { read.image.flip_green() }
                             }
                         }
-                        pbr.normal_texture = gltf::NormalTexture { index: picture, tex_coord: texture.uv_layer as usize, scale: 1.0, transform: none }
-                    },
-                    xps::Slot::Specular => pbr.specular = gltf::Specular { factor: 1.0, texture: none, color_factor: vec3(1.0, 1.0, 1.0), color_texture: at },
+                        pbr.normal_texture = gltf::NormalTexture {
+                            index: picture
+                            tex_coord: texture.uv_layer as usize
+                            scale: 1.0
+                            transform: none
+                        }
+                    }
+                    xps::Slot::Specular => pbr.specular = gltf::Specular {
+                        factor: 1.0
+                        texture: none
+                        color_factor: vec3(1.0, 1.0, 1.0)
+                        color_texture: at
+                    }
                     xps::Slot::Emission => {
                         pbr.emissive_texture = at
                         pbr.emissive_factor = vec3(1.0, 1.0, 1.0)
-                    },
-                    _ => {},
+                    }
+                    _ => {}
                 }
             }
             // Drawn as its colour is, whatever light falls on it: glowing its colour, over black.
@@ -446,19 +522,21 @@ impl Model {
             let mut layers = mesh.uvs
             let uvs = layers.remove(0) else List::empty()
             let uvs1 = layers.remove(0) else List::empty()
-            meshes.push(Mesh {
-                name: label,
-                material: materials.len - 1,
-                positions: mesh.positions,
-                normals: mesh.normals,
-                uvs,
-                uvs1,
-                colours: mesh.colours,
-                contexts: List::empty(),
-                indices: mesh.indices,
-                joints: mesh.joints,
-                weights: mesh.weights,
-            })
+            meshes.push(
+                Mesh {
+                    name: label
+                    material: materials.len - 1
+                    positions: mesh.positions
+                    normals: mesh.normals
+                    uvs
+                    uvs1
+                    colours: mesh.colours
+                    contexts: List::empty()
+                    indices: mesh.indices
+                    joints: mesh.joints
+                    weights: mesh.weights
+                }
+            )
         }
         Model { meshes, materials, pictures, lamps: List::empty(), skeleton, clips: List::empty() }
     }
@@ -468,11 +546,20 @@ impl Model {
     /// bind pose. None if it has no skeleton.
     pub fn skin(&self) -> gltf::SkinnedMesh? {
         let skeleton = &self.skeleton else return none
-        let mut out = gltf::SkinnedMesh { positions: List::empty(), normals: List::empty(), indices: List::empty(), joints: List::empty(), weights: List::empty(), palette: skeleton.bind_pose().palette(skeleton) }
+        let mut out = gltf::SkinnedMesh {
+            positions: List::empty()
+            normals: List::empty()
+            indices: List::empty()
+            joints: List::empty()
+            weights: List::empty()
+            palette: skeleton.bind_pose().palette(skeleton)
+        }
         for mesh in &.meshes {
             if !mesh.skinned { continue }
             let mut facing: List<Vec3> = List::with_capacity(mesh.positions.len)
-            if mesh.normals.len == mesh.positions.len { for n in &mesh.normals { facing.push(n) } } else { facing = gltf::summed_normals(&mesh.positions, &mesh.indices) }
+            if mesh.normals.len == mesh.positions.len { for n in &mesh.normals { facing.push(n) } } else {
+                facing = gltf::summed_normals(&mesh.positions, &mesh.indices)
+            }
             let first = out.positions.len as u32
             for t in 0..mesh.indices.len / 3 {
                 let ia = *(mesh.indices.get(3 * t) else break)
@@ -572,8 +659,8 @@ fn picture_of(pictures: &mut List<Picture>, beside: &string, name: &string) -> u
         if p.name == *name { return i }
     }
     let read: image::Image? = match image::Image::load(*beside + *name) {
-        fail _ => none,
-        loaded => loaded,
+        fail _ => none
+        loaded => loaded
     }
     pictures.push(Picture { name: Share::share(name), image: read })
     pictures.len - 1

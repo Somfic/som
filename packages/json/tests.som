@@ -30,9 +30,9 @@ fn rejects_bytes(bytes: &[u8], offset: usize, line: usize, column: usize, messag
             assert(at == offset, "{message}: offset {at}, wanted {offset}")
             assert(row == line, "{message}: line {row}, wanted {line}")
             assert(col == column, "{message}: column {col}, wanted {column}")
-        },
-        fail e => assert(false, "not a ParseError: {e}"),
-        _ => assert(false, "this should not parse: {message}"),
+        }
+        fail e => assert(false, "not a ParseError: {e}")
+        _ => assert(false, "this should not parse: {message}")
     }
 }
 
@@ -631,8 +631,44 @@ fn writes_with_escapes() {
 
 @test
 fn writes_numbers_as_short_as_they_read_back() {
-    let cases: [f64; 17] = [0.0, 1.0, -1.0, 100.0, 1.5, -2.25, 0.1, 0.5, 1e-7, 3.0e10, 12345.678, 9007199254740992.0, -9007199254740992.0, 1e21, 1.5e300, 5e-324, 1.7976931348623157e308]
-    let texts: [string; 17] = ["0", "1", "-1", "100", "1.5", "-2.25", "0.1", "0.5", "1e-07", "30000000000", "12345.678", "9007199254740992", "-9007199254740992", "1e+21", "1.5e+300", "4.9406564584124654e-324", "1.7976931348623157e+308"]
+    let cases: [f64; 17] = [
+        0.0
+        1.0
+        -1.0
+        100.0
+        1.5
+        -2.25
+        0.1
+        0.5
+        1e-7
+        3.0e10
+        12345.678
+        9007199254740992.0
+        -9007199254740992.0
+        1e21
+        1.5e300
+        5e-324
+        1.7976931348623157e308
+    ]
+    let texts: [string; 17] = [
+        "0"
+        "1"
+        "-1"
+        "100"
+        "1.5"
+        "-2.25"
+        "0.1"
+        "0.5"
+        "1e-07"
+        "30000000000"
+        "12345.678"
+        "9007199254740992"
+        "-9007199254740992"
+        "1e+21"
+        "1.5e+300"
+        "4.9406564584124654e-324"
+        "1.7976931348623157e+308"
+    ]
     for i in 0..cases.len {
         let written = Value::Number(cases[i]).to_string()
         let back = read(&written).as_f64() else 0.5
@@ -662,7 +698,9 @@ fn writes_numbers_as_short_as_they_read_back() {
 @test
 fn writes_with_two_spaces_of_indent() {
     let doc = read("{{'a': 1, 'b': [1, 2, {{'c': null}}], 'd': {{}}, 'e': [], 'f': {{'g': 'h'}}}}")
-    let want = @quoted("{{\n  'a': 1,\n  'b': [\n    1,\n    2,\n    {{\n      'c': null\n    }}\n  ],\n  'd': {{}},\n  'e': [],\n  'f': {{\n    'g': 'h'\n  }}\n}}")
+    let want = @quoted(
+        "{{\n  'a': 1,\n  'b': [\n    1,\n    2,\n    {{\n      'c': null\n    }}\n  ],\n  'd': {{}},\n  'e': [],\n  'f': {{\n    'g': 'h'\n  }}\n}}"
+    )
     let got = doc.to_pretty_string()
     assert(got == want, got)
     assert(read("[]").to_pretty_string() == "[]")
@@ -676,12 +714,12 @@ fn writes_with_two_spaces_of_indent() {
 @test
 fn round_trips_through_the_writer() {
     let texts: [string; 6] = [
-        "null",
-        "[1, 2.5, -3e-5, 'a\\nb', true, false, null, [], {{}}]",
-        "{{'a': {{'b': {{'c': [1, {{'d': 'e\\u00e9\\ud83d\\ude00'}}]}}}}, 'x': 0.1, 'y': 1e300}}",
-        "'\\u0000\\u001f \\\" \\\\ / \u{20ac}'",
-        "[[[[[[[[[[1]]]]]]]]]]",
-        "{{'': '', ' ': ' ', 'dup': 1, 'dup': 2}}",
+        "null"
+        "[1, 2.5, -3e-5, 'a\\nb', true, false, null, [], {{}}]"
+        "{{'a': {{'b': {{'c': [1, {{'d': 'e\\u00e9\\ud83d\\ude00'}}]}}}}, 'x': 0.1, 'y': 1e300}}"
+        "'\\u0000\\u001f \\\" \\\\ / \u{20ac}'"
+        "[[[[[[[[[[1]]]]]]]]]]"
+        "{{'': '', ' ': ' ', 'dup': 1, 'dup': 2}}"
     ]
     for text in texts {
         let v = read(&text)
@@ -742,7 +780,13 @@ fn reads_a_part_of_a_buffer_as_a_glb_chunk_is() {
     rejects_bytes(too_far, doc.len + 2, 1, doc.len as usize + 3, "unexpected data after the value")
     // A chunk cut short.
     let short = file.as_slice().slice(start..end - 2) else return assert(false, "no short chunk")
-    rejects_bytes(short, doc.len - 2, 1, doc.len as usize - 1, "expected ',' or ']' after an array element, found the end of the input")
+    rejects_bytes(
+        short
+        doc.len - 2
+        1
+        doc.len as usize - 1
+        "expected ',' or ']' after an array element, found the end of the input"
+    )
     // An empty one.
     let nothing = file.as_slice().slice(start..start) else return assert(false, "no empty chunk")
     rejects_bytes(nothing, 0, 1, 1, "expected a value, found the end of the input")
@@ -755,8 +799,8 @@ fn displays_an_error_with_where_it_is() {
         fail e => {
             let shown = "{e}"
             assert(shown == "expected ',' or ']' after an array element at line 3, column 5", shown)
-        },
-        _ => assert(false, "should fail"),
+        }
+        _ => assert(false, "should fail")
     }
     let reason = parse(&"{{\"a\" 1}}") else e => {
         let shown = "{e}"
@@ -775,7 +819,9 @@ fn big_document(count: usize) -> List<u8> {
     out.push(91)
     for i in 0..count {
         if i > 0 { out.push(44) }
-        let item = quoted("{{'id': {i}, 'name': 'node {i}', 'pos': [{i}.5, -2.25, 3.125e2], 'tags': ['a', 'b\\n\\u00e9'], 'on': true, 'none': null}}")
+        let item = quoted(
+            "{{'id': {i}, 'name': 'node {i}', 'pos': [{i}.5, -2.25, 3.125e2], 'tags': ['a', 'b\\n\\u00e9'], 'on': true, 'none': null}}"
+        )
         for b in item.bytes { out.push(b) }
     }
     out.push(93)
@@ -869,32 +915,32 @@ fn reads_one_huge_string_array_and_object() {
 
 /// What a loader makes of a mesh primitive: where its attributes are among the accessors.
 struct Primitive {
-    position: usize,
-    normal: usize,
-    uv: usize,
-    indices: usize,
-    material: usize,
-    mode: u32,
+    position: usize
+    normal: usize
+    uv: usize
+    indices: usize
+    material: usize
+    mode: u32
 }
 
 /// How to read a run of numbers out of a buffer view.
 struct Accessor {
-    view: usize,
-    offset: usize,
-    component: u32,
-    count: usize,
-    kind: string,
-    min: List<f64>,
-    max: List<f64>,
+    view: usize
+    offset: usize
+    component: u32
+    count: usize
+    kind: string
+    min: List<f64>
+    max: List<f64>
 }
 
 struct Material {
-    name: string,
-    colour: [f64; 4],
-    metallic: f64,
-    roughness: f64,
-    texture: usize?,
-    double_sided: bool,
+    name: string
+    colour: [f64; 4]
+    metallic: f64
+    roughness: f64
+    texture: usize?
+    double_sided: bool
 }
 
 /// The primitive in `v`: none if it has no position or no indices.
@@ -927,7 +973,14 @@ fn accessor(v: &Value) -> Accessor? {
 }
 
 fn material(v: &Value) -> Material {
-    let mut made = Material { name: string::from(""), colour: [1.0; 4], metallic: 1.0, roughness: 1.0, texture: none, double_sided: false }
+    let mut made = Material {
+        name: string::from("")
+        colour: [1.0; 4]
+        metallic: 1.0
+        roughness: 1.0
+        texture: none
+        double_sided: false
+    }
     let name = v.get_str("name")
     if name { made.name = Share::share(name) }
     made.double_sided = v.get_bool("doubleSided") else false

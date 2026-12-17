@@ -11,7 +11,7 @@ pub fn polygon(centre: Vec2, radius: f32, sides: usize, start: f32) -> List<Vec2
 }
 
 /// How far a regular polygon of `sides` sides, `radius` to its corners, is across from its middle to its sides: how far in a profile turned round it goes to come to its middle.
-pub fn inradius(radius: f32, sides: usize) -> f32 = radius * (3.1415927 / sides.max(3) as f32).cos();
+pub fn inradius(radius: f32, sides: usize) -> f32 = radius * (3.1415927 / sides.max(3) as f32).cos()
 
 /// `profile` turned round `ring` (a closed outline going the positive way round), as `Scene::build` sweeps a structure's: each stretch of it a ring of faces, its tag the stretch's, the stone on the
 /// left of the way it goes. A point of it across as far in as the sides are from the middle (`inradius`, for a regular polygon) is the middle: a stretch to it is a cone, a point or a roof over it.
@@ -47,7 +47,18 @@ pub fn turned(built: &mut Built, ring: &List<Vec2>, profile: &Profile) {
             let tag = tag_at(&profile.tags, j)
             let (a, b) = (ring_point(&rings, j, e), ring_point(&rings, j, f))
             let (c, g) = (ring_point(&rings, m, f), ring_point(&rings, m, e))
-            built.quad(&tag, lift(a, p.y), lift(b, p.y), lift(c, q.y), lift(g, q.y), vec2(u0, v0), vec2(u1, v0), vec2(u1, v1), vec2(u0, v1), facing)
+            built.quad(
+                &tag
+                lift(a, p.y)
+                lift(b, p.y)
+                lift(c, q.y)
+                lift(g, q.y)
+                vec2(u0, v0)
+                vec2(u1, v0)
+                vec2(u1, v1)
+                vec2(u0, v1)
+                facing
+            )
         }
     }
 }

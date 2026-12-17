@@ -4,17 +4,26 @@
 /// face, as many as `count` times how damaged it is over there, each a block of `size` (its smallest and its largest) worn as stone is by more, lying on the ground turned any way, out from where the
 /// structure meets the ground as far as `spread`, of the tag `tag`. Nothing where it isn't damaged.
 pub struct Rubble {
-    pub tag: string,
-    pub when: fn(&Spot) -> bool,
-    pub spacing: f32,
-    pub count: i32,
-    pub size: Vec2,
-    pub spread: f32,
+    pub tag: string
+    pub when: fn(&Spot) -> bool
+    pub spacing: f32
+    pub count: i32
+    pub size: Vec2
+    pub spread: f32
 }
 
 impl Detail for Rubble {
     fn apply(&self, face: &Facet, scene: &mut Scene) {
-        let spot = spot_at(scene, face, vec2(0.1, 0.1), 0.0, face.from + face.length * 0.5, (face.y0 + face.y1) * 0.5, 0, 0)
+        let spot = spot_at(
+            scene
+            face
+            vec2(0.1, 0.1)
+            0.0
+            face.from + face.length * 0.5
+            (face.y0 + face.y1) * 0.5
+            0
+            0
+        )
         if !(.when)(&spot) { return }
         // Where the structure meets the ground on the side the face looks: the outermost or the innermost of its profile's points there.
         let found = scene.structures.get(face.structure) else return
@@ -41,7 +50,15 @@ impl Detail for Rubble {
                 let side = vec3(-turned.z, 0.0, turned.x)
                 // Half sunk into the ground, longer than it is high.
                 let origin = at - turned * (size * 0.5) - side * (size * 0.35) - up * (size * 0.15)
-                scene.built.rough_block(&.tag, origin, turned, side, vec3(size, size * (0.45 + 0.3 * r(5.0)), size * 0.7), Wear::stone().scaled(2.0), vec4(0.0, 0.0, 0.0, 0.0))
+                scene.built.rough_block(
+                    &.tag
+                    origin
+                    turned
+                    side
+                    vec3(size, size * (0.45 + 0.3 * r(5.0)), size * 0.7)
+                    Wear::stone().scaled(2.0)
+                    vec4(0.0, 0.0, 0.0, 0.0)
+                )
             }
         }
     }

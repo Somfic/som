@@ -39,7 +39,10 @@ fn every_kind_of_material_has_a_look_and_skin_has_no_highlight_and_eyes_no_line(
     let metal = looks.get(model::Kind::Metal as usize) else @fail("no look for metal")
     assert(skin.highlight == 0.0, "skin has no highlight")
     assert(eyes.line_width == 0.0, "eyes have no line")
-    assert(plain.line_width > 0.0 && metal.highlight > plain.highlight, "a plain material has a line and metal a stronger highlight")
+    assert(
+        plain.line_width > 0.0 && metal.highlight > plain.highlight
+        "a plain material has a line and metal a stronger highlight"
+    )
     assert(skin.shade.x > skin.shade.z, "skin's shadow is warm: red over blue")
 }
 
@@ -54,7 +57,10 @@ fn shade_follows_the_sky_by_its_hue_as_far_as_ambient_says_and_not_by_how_bright
     // The same hue twice as bright and a tenth as bright is the same shade.
     let bright = follows_sky(blue * 2.0, 1.0)
     let dim = follows_sky(blue * 0.1, 1.0)
-    assert((bright - dim).length < 0.0001 && (bright - all).length < 0.0001, "brightness is not hue: {bright.x} {dim.x} {all.x}")
+    assert(
+        (bright - dim).length < 0.0001 && (bright - all).length < 0.0001
+        "brightness is not hue: {bright.x} {dim.x} {all.x}"
+    )
     // A grey sky and a black one change nothing, and a very coloured one is held to a range.
     assert((follows_sky(vec3(0.7, 0.7, 0.7), 1.0) - vec3(1.0, 1.0, 1.0)).length < 0.0001, "grey is no change")
     assert((follows_sky(vec3(0.0, 0.0, 0.0), 1.0) - vec3(1.0, 1.0, 1.0)).length < 0.0001, "black is no change")

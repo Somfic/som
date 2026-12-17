@@ -1,4 +1,1 @@
-Package {
-    name: "cast_check"
-    uses: [local("../../packages/tria")]
-}
+Package { name: "cast_check", uses: [local("../../packages/tria")] }

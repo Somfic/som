@@ -7,25 +7,25 @@ use model::simplify
 /// How a garment is worn: carried as the skin it was cut from is (`Skinned`, nothing simulated), or simulated by vertex block descent (`Vbd`, on the CPU for now), tied to where the skin carries it.
 @Choice @Eq @Copy
 pub enum Technique {
-    Skinned,
-    Vbd,
+    Skinned
+    Vbd
 }
 
 /// Where a garment's cloth is simulated: on the GPU, where it is drawn from with nothing copied back, or on the CPU, which the GPU's kernels are checked against. Not a quality: both give the same cloth.
 @Choice @Eq @Copy
 pub enum Device {
-    Gpu,
-    Cpu,
+    Gpu
+    Cpu
 }
 
 /// The component of a garment's entity: its mesh, in the mesh space of the character that wears it (the entity's parent's `Actor`), and its colour.
 pub struct Garment {
-    pub shape: cloth::Garment,
-    pub colour: Color,
+    pub shape: cloth::Garment
+    pub colour: Color
 }
 
 impl ecs::Inspect for Garment {
-    fn icon() -> string = string::from("shirt");
+    fn icon() -> string = string::from("shirt")
 
     fn inspect(&mut self, v: &mut any ecs::Visitor) {
         let plain = ecs::Look::plain()
@@ -37,41 +37,106 @@ impl ecs::Inspect for Garment {
 
 // The component of a garment's entity: how it is worn. Changing how fine its cloth is or how loose makes the cloth again, where the character is; the rest takes from the next step.
 pub struct Clothing {
-    pub technique: Technique,
+    pub technique: Technique
     /// Where it is simulated (`Device`).
-    pub device: Device,
+    pub device: Device
     /// How many triangles the cloth that is simulated has: the garment's are many more, and are drawn hung from it.
-    pub triangles: usize,
+    pub triangles: usize
     /// How many sweeps of block descent a step takes.
-    pub iterations: usize,
+    pub iterations: usize
     /// How far, in metres, the lowest of it may hang from where the skin carries it: the highest is held to it, and what is between may go a share of this as far down as it is.
-    pub looseness: f32,
+    pub looseness: f32
     /// What is drawn to look into it: the cloth that is simulated in place of the garment hung from it, the coarse body it is held out of in place of the skin, and a mark at each of the cloth's vertices that is under
     /// the body (red) or touching it (yellow).
-    pub show_cloth: bool,
-    pub show_body: bool,
-    pub show_contacts: bool,
+    pub show_cloth: bool
+    pub show_body: bool
+    pub show_contacts: bool
 }
 
 impl Clothing {
-    pub fn new() -> Clothing = Clothing { technique: Technique::Vbd, device: Device::Gpu, triangles: 2000, iterations: 10, looseness: 0.06, show_cloth: false, show_body: false, show_contacts: false };
+    pub fn new() -> Clothing = Clothing {
+        technique: Technique::Vbd
+        device: Device::Gpu
+        triangles: 2000
+        iterations: 10
+        looseness: 0.06
+        show_cloth: false
+        show_body: false
+        show_contacts: false
+    }
 }
 
 impl ecs::Inspect for Clothing {
-    fn icon() -> string = string::from("wind");
+    fn icon() -> string = string::from("wind")
 
     fn inspect(&mut self, v: &mut any ecs::Visitor) {
-        let how = ecs::Look::of(none, none, none, none, none, none, ecs::Tooltip::of("skinned carries it as the skin is; VBD simulates it"), none)
+        let how = ecs::Look::of(
+            none
+            none
+            none
+            none
+            none
+            none
+            ecs::Tooltip::of("skinned carries it as the skin is; VBD simulates it")
+            none
+        )
         self.technique.show("technique", &how, v)
-        let on = ecs::Look::of(none, none, none, none, none, none, ecs::Tooltip::of("where its cloth is simulated: the GPU, or the CPU, which gives the same cloth"), none)
+        let on = ecs::Look::of(
+            none
+            none
+            none
+            none
+            none
+            none
+            ecs::Tooltip::of("where its cloth is simulated: the GPU, or the CPU, which gives the same cloth")
+            none
+        )
         self.device.show("device", &on, v)
-        let fine = ecs::Look::of(none, none, none, ecs::Slider::of(200.0, 8000.0), ecs::Step::of(100.0), none, ecs::Tooltip::of("how many triangles the cloth that is simulated has"), none)
+        let fine = ecs::Look::of(
+            none
+            none
+            none
+            ecs::Slider::of(200.0, 8000.0)
+            ecs::Step::of(100.0)
+            none
+            ecs::Tooltip::of("how many triangles the cloth that is simulated has")
+            none
+        )
         self.triangles.show("triangles", &fine, v)
-        let sweeps = ecs::Look::of(none, none, none, ecs::Slider::of(1.0, 40.0), ecs::Step::of(1.0), none, ecs::Tooltip::of("sweeps of block descent a step: more is stiffer and slower"), none)
+        let sweeps = ecs::Look::of(
+            none
+            none
+            none
+            ecs::Slider::of(1.0, 40.0)
+            ecs::Step::of(1.0)
+            none
+            ecs::Tooltip::of("sweeps of block descent a step: more is stiffer and slower")
+            none
+        )
         self.iterations.show("iterations", &sweeps, v)
-        let loose = ecs::Look::of(none, none, none, ecs::Slider::of(0.0, 0.3), ecs::Step::of(0.005), none, ecs::Tooltip::of("how far, in metres, its hem may hang from where the skin carries it"), none)
+        let loose = ecs::Look::of(
+            none
+            none
+            none
+            ecs::Slider::of(0.0, 0.3)
+            ecs::Step::of(0.005)
+            none
+            ecs::Tooltip::of("how far, in metres, its hem may hang from where the skin carries it")
+            none
+        )
         v.float("looseness", &mut self.looseness, &loose)
-        let debug = ecs::Look::of(none, none, none, none, none, none, ecs::Tooltip::of("drawn to look into the cloth: its coarse mesh, the coarse body it lies on, and where it touches it"), none).named(none, ecs::Group::of("Debug"))
+        let debug = ecs::Look::of(
+            none
+            none
+            none
+            none
+            none
+            none
+            ecs::Tooltip::of(
+                "drawn to look into the cloth: its coarse mesh, the coarse body it lies on, and where it touches it"
+            )
+            none
+        ).named(none, ecs::Group::of("Debug"))
         v.boolean("show cloth", &mut self.show_cloth, &debug)
         v.boolean("show body", &mut self.show_body, &debug)
         v.boolean("show contacts", &mut self.show_contacts, &debug)
@@ -80,12 +145,12 @@ impl ecs::Inspect for Clothing {
 
 /// The component of a character that wears clothes: its skin made coarse, a few thousand triangles, which they are held out of, and its skin as it is, which they are drawn outside of (`Worn::lie_on`).
 pub struct Wearer {
-    pub body: cloth::Garment,
-    pub skin: cloth::Garment,
+    pub body: cloth::Garment
+    pub skin: cloth::Garment
 }
 
 impl ecs::Inspect for Wearer {
-    fn icon() -> string = string::from("person-standing");
+    fn icon() -> string = string::from("person-standing")
 
     fn inspect(&mut self, v: &mut any ecs::Visitor) {
         v.label("body", "{self.body.triangles} triangles", &ecs::Look::plain())
@@ -99,15 +164,33 @@ impl ecs::Inspect for Wearer {
 /// The wearer of the skinned model `read`: its skin, welded and made coarse. None if it has no skeleton.
 pub fn wearer_of(read: &model::Model) -> Wearer? {
     let skin = read.skin() else return none
-    let whole = cloth::Garment { positions: skin.positions, normals: skin.normals, indices: skin.indices, joints: skin.joints, weights: skin.weights }
+    let whole = cloth::Garment {
+        positions: skin.positions
+        normals: skin.normals
+        indices: skin.indices
+        joints: skin.joints
+        weights: skin.weights
+    }
     let body = coarse(&whole, BODY_TRIANGLES)
     Wearer { body, skin: whole }
 }
 
 /// `garment` with as few as `triangles` triangles, welded: its vertices the ones of it that are kept.
 fn coarse(garment: &cloth::Garment, triangles: usize) -> cloth::Garment {
-    let made = simplify::simplify_joining(&garment.positions, &garment.normals, &simplify::weld(&garment.positions, &garment.indices, 0.000001), triangles, (a: usize, b: usize) => carried_alike(garment, a, b))
-    let mut out = cloth::Garment { positions: List::empty(), normals: List::empty(), indices: made.indices, joints: List::empty(), weights: List::empty() }
+    let made = simplify::simplify_joining(
+        &garment.positions
+        &garment.normals
+        &simplify::weld(&garment.positions, &garment.indices, 0.000001)
+        triangles
+        (a: usize, b: usize) => carried_alike(garment, a, b)
+    )
+    let mut out = cloth::Garment {
+        positions: List::empty()
+        normals: List::empty()
+        indices: made.indices
+        joints: List::empty()
+        weights: List::empty()
+    }
     for k in &made.kept {
         let p = garment.positions.get(k) else continue
         let n = garment.normals.get(k) else continue
@@ -123,37 +206,37 @@ fn coarse(garment: &cloth::Garment, triangles: usize) -> cloth::Garment {
 
 /// A garment being worn: whose, its mesh and how it is worn as they were when it was dressed, its cloth, and the meshes of its wearer's character it is drawn as: the garment, and its cloth when that is shown.
 struct Dressed {
-    entity: ecs::Entity,
-    wearer: ecs::Entity,
-    garment: cloth::Garment,
-    worn: cloth::Worn,
+    entity: ecs::Entity
+    wearer: ecs::Entity
+    garment: cloth::Garment
+    worn: cloth::Worn
     /// What it was dressed with: a change to either makes it again.
-    triangles: usize,
-    looseness: f32,
+    triangles: usize
+    looseness: f32
     /// What it is stepped and drawn with now.
-    technique: Technique,
-    iterations: usize,
-    show_cloth: bool,
-    show_body: bool,
-    show_contacts: bool,
-    mesh: usize,
-    cloth_mesh: usize?,
+    technique: Technique
+    iterations: usize
+    show_cloth: bool
+    show_body: bool
+    show_contacts: bool
+    mesh: usize
+    cloth_mesh: usize?
     /// Where it is to be simulated, and where its cloth is now: what it was last stepped on, which the other has to be given it before it steps there.
-    device: Device,
-    lives: Device,
+    device: Device
+    lives: Device
     /// Its cloth on the GPU once it is simulated there, and its mesh as the GPU writes it: none or one of each.
-    on_gpu: List<cloth::GpuWorn>,
-    moving: List<scene::MovingMesh>,
+    on_gpu: List<cloth::GpuWorn>
+    moving: List<scene::MovingMesh>
 }
 
 /// A wearer's body as its clothes meet it: its coarse skin, that skin as a surface where the body is (the one obstacle its clothes have), and the mesh of its character it is drawn as when it is shown.
 struct Body {
-    entity: ecs::Entity,
-    shape: cloth::Garment,
-    obstacles: cloth::Obstacles,
-    mesh: usize?,
+    entity: ecs::Entity
+    shape: cloth::Garment
+    obstacles: cloth::Obstacles
+    mesh: usize?
     /// Its coarse skin on the GPU, once a garment of it is simulated there: none or one.
-    on_gpu: List<cloth::GpuSurface>,
+    on_gpu: List<cloth::GpuSurface>
 }
 
 /// How long a step of the clothes is, in seconds.
@@ -168,22 +251,29 @@ struct Body {
 
 /// The clothes of a world being worn: each garment's cloth, and each wearer's body.
 pub struct Wardrobe {
-    dressed: List<Dressed>,
-    bodies: List<Body>,
+    dressed: List<Dressed>
+    bodies: List<Body>
     /// The world's clock when it last looked, which what has changed since is asked against.
-    seen: u64,
-    owed: f32,
+    seen: u64
+    owed: f32
 }
 
 impl Wardrobe {
-    pub fn new() -> Wardrobe = Wardrobe { dressed: List::empty(), bodies: List::empty(), seen: 0, owed: 0.0 };
+    pub fn new() -> Wardrobe = Wardrobe { dressed: List::empty(), bodies: List::empty(), seen: 0, owed: 0.0 }
 
     /// How many garments are being worn.
-    pub prop count: usize = self.dressed.len;
+    pub prop count: usize = self.dressed.len
 
     /// The clothes `seconds` on: each garment whose wearer is one of `poses` (the ragdolls, posed) dressed again if its mesh or how fine or loose it is changed, stepped with its wearer's body where it is, pulled by `gravity`,
     /// and drawn on its wearer's character.
-    pub fn update(&mut self, world: &mut ecs::World, gpu: &mut wgpu::Gpu, poses: &List<Shown>, seconds: f32, gravity: Vec3) {
+    pub fn update(
+        &mut self
+        world: &mut ecs::World
+        gpu: &mut wgpu::Gpu
+        poses: &List<Shown>
+        seconds: f32
+        gravity: Vec3
+    ) {
         // What was taken off (its components taken away, or it despawned), and the bodies of what wears nothing any more.
         let mut off = world.removed<Garment>(self.seen)
         for e in world.removed<Clothing>(self.seen) { off.push(e) }
@@ -317,8 +407,21 @@ impl Wardrobe {
         let bind = actor.character.skeleton.bind_pose().palette(&actor.character.skeleton)
         let rest = cloth::carried_by(&garment, &bind, dual)
         // The cloth: the garment welded and made coarse, each vertex as loose as it is far down the garment.
-        let made = simplify::simplify_joining(&garment.positions, &garment.normals, &simplify::weld(&garment.positions, &garment.indices, 0.000001), triangles, (a: usize, b: usize) => carried_alike(&garment, a, b))
-        let mut worn = cloth::Worn::new(&garment, &palette, made.kept, made.indices, &loosenesses(&rest, looseness), cloth::Material::cotton())
+        let made = simplify::simplify_joining(
+            &garment.positions
+            &garment.normals
+            &simplify::weld(&garment.positions, &garment.indices, 0.000001)
+            triangles
+            (a: usize, b: usize) => carried_alike(&garment, a, b)
+        )
+        let mut worn = cloth::Worn::new(
+            &garment
+            &palette
+            made.kept
+            made.indices
+            &loosenesses(&rest, looseness)
+            cloth::Material::cotton()
+        )
         worn.dual = dual
         worn.place(&garment, &palette)
         // Drawn outside its wearer's skin, where it lies over it at rest.
@@ -326,15 +429,48 @@ impl Wardrobe {
         if w { worn.lie_on(&w.skin, &garment, &bind) }
         // Drawn as a mesh of the wearer, all of it held by the root: its corners are written each frame where the cloth has them, in the root's space.
         if !mesh {
-            let (positions, normals) = in_root(&palette, cloth::carried_by(&garment, &palette, dual), normals_of(&garment, &palette, dual))
+            let (positions, normals) = in_root(
+                &palette
+                cloth::carried_by(&garment, &palette, dual)
+                normals_of(&garment, &palette, dual)
+            )
             let (joints, weights) = all_root(garment.vertices)
             // Its corners written by the CPU or worked out on the GPU, whichever simulates it.
-            let made = actor.character.wear_moving(gpu, positions, normals, indices_of(&garment.indices), &joints, &weights, linear(colour.r, colour.g, colour.b)) else return
+            let made = actor.character.wear_moving(
+                gpu
+                positions
+                normals
+                indices_of(&garment.indices)
+                &joints
+                &weights
+                linear(colour.r, colour.g, colour.b)
+            )
+                else return
             mesh = made.at
             moving.push(made)
         }
         let at = mesh else return
-        self.dressed.push(Dressed { entity: e, wearer, garment, worn, triangles, looseness, technique, iterations, show_cloth, show_body, show_contacts, mesh: at, cloth_mesh: none, device, lives: Device::Cpu, on_gpu: List::empty(), moving })
+        self.dressed.push(
+            Dressed {
+                entity: e
+                wearer
+                garment
+                worn
+                triangles
+                looseness
+                technique
+                iterations
+                show_cloth
+                show_body
+                show_contacts
+                mesh: at
+                cloth_mesh: none
+                device
+                lives: Device::Cpu
+                on_gpu: List::empty()
+                moving
+            }
+        )
         if !self.has_body(wearer) { self.add_body(world, wearer, &palette, dual) }
     }
 
@@ -348,7 +484,15 @@ impl Wardrobe {
         let w = world.get<Wearer>(wearer) else return
         let shape = w.body.copy()
         let surface = cloth::Surface::new(cloth::carried_by(&shape, palette, dual), indices_of(&shape.indices))
-        self.bodies.push(Body { entity: wearer, shape, obstacles: cloth::Obstacles::surface(surface), mesh: none, on_gpu: List::empty() })
+        self.bodies.push(
+            Body {
+                entity: wearer
+                shape
+                obstacles: cloth::Obstacles::surface(surface)
+                mesh: none
+                on_gpu: List::empty()
+            }
+        )
     }
 
     /// Every body moved to where its pose has it, and every garment simulated stepped `dt` on against its wearer's, on the GPU or the CPU as it says.
@@ -429,7 +573,15 @@ impl Wardrobe {
                 if shown {
                     character.rewear(gpu, shown, positions, normals, indices, &joints, &weights)
                 } else {
-                    d.cloth_mesh = character.wear(gpu, positions, normals, indices, &joints, &weights, linear(CLOTH_COLOUR.x, CLOTH_COLOUR.y, CLOTH_COLOUR.z))
+                    d.cloth_mesh = character.wear(
+                        gpu
+                        positions
+                        normals
+                        indices
+                        &joints
+                        &weights
+                        linear(CLOTH_COLOUR.x, CLOTH_COLOUR.y, CLOTH_COLOUR.z)
+                    )
                 }
                 let made = d.cloth_mesh
                 if made { character.hide(made, false) }
@@ -478,7 +630,15 @@ impl Wardrobe {
                 character.rewear(gpu, made, positions, normals, indices, &joints, &weights)
                 character.hide(made, false)
             } else {
-                body.mesh = character.wear(gpu, positions, normals, indices, &joints, &weights, linear(BODY_COLOUR.x, BODY_COLOUR.y, BODY_COLOUR.z))
+                body.mesh = character.wear(
+                    gpu
+                    positions
+                    normals
+                    indices
+                    &joints
+                    &weights
+                    linear(BODY_COLOUR.x, BODY_COLOUR.y, BODY_COLOUR.z)
+                )
             }
         }
     }
@@ -497,8 +657,9 @@ impl Wardrobe {
                     let t = *touch else continue
                     let x = *(d.worn.cloth.positions.get(i) else break)
                     let out = (x - t.point).dot(t.normal)
-                    if out < 0.0 { gizmos.capsule(x, x, 0.006, vec4(1.0, 0.1, 0.1, 0.9), true) }
-                    else if out < thickness { gizmos.capsule(x, x, 0.004, vec4(1.0, 0.85, 0.1, 0.7), true) }
+                    if out < 0.0 {
+                        gizmos.capsule(x, x, 0.006, vec4(1.0, 0.1, 0.1, 0.9), true)
+                    } else if out < thickness { gizmos.capsule(x, x, 0.004, vec4(1.0, 0.85, 0.1, 0.7), true) }
                 }
             }
         }
@@ -562,7 +723,7 @@ fn loosenesses(rest: &List<Vec3>, hem: f32) -> List<f32> {
 
 /// The clothes a world's characters wear, as a component (lent out to update the world, `World::take`): how many garments and bodies it has.
 impl ecs::Inspect for Wardrobe {
-    fn icon() -> string = string::from("shirt");
+    fn icon() -> string = string::from("shirt")
 
     fn inspect(&mut self, v: &mut any ecs::Visitor) {
         let plain = ecs::Look::plain()
@@ -599,8 +760,8 @@ fn in_root(palette: &List<Mat4>, positions: List<Vec3>, normals: List<Vec3>) -> 
 }
 
 /// `count` vertices held all by the root joint.
-fn all_root(count: usize) -> (List<[u32; 4]>, List<Vec4>) {
-    let mut joints: List<[u32; 4]> = List::with_capacity(count)
+fn all_root(count: usize) -> (List < [u32; 4] >, List<Vec4>) {
+    let mut joints: List < [u32; 4] > = List::with_capacity(count)
     let mut weights: List<Vec4> = List::with_capacity(count)
     for _ in 0..count {
         joints.push([0, 0, 0, 0])

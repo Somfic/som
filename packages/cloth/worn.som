@@ -7,41 +7,41 @@ use anim
 /// Where a garment's vertex hangs from the cloth: its triangle, how much of each corner it is (barycentric weights), and how far out along the triangle's facing.
 @Copy
 mod struct Hang {
-    mod triangle: u32,
-    mod weights: Vec3,
-    mod out: f32,
+    mod triangle: u32
+    mod weights: Vec3
+    mod out: f32
 }
 
 /// A garment worn: the coarse cloth that is simulated, which of the garment's vertices each of its vertices is, how loosely each is tied to where the body carries it, and where each of the garment's vertices hangs from it.
 pub struct Worn {
-    pub cloth: Cloth,
+    pub cloth: Cloth
     /// Whether the skin it is tied to is carried by its joints blended as dual quaternions (`anim::skin_matrix`), as the character is drawn: what it is tied to is where the skin is drawn.
-    pub dual: bool,
+    pub dual: bool
     /// How far in from where the skin carries it each vertex may go, in metres, along the skin's facing there: what keeps it out of the body, whatever shoves it. Less than nothing keeps it that far off the skin. None for no such floor.
-    pub backstop: f32?,
+    pub backstop: f32?
     /// For each vertex of the cloth, the garment's vertex it is: what carries it (its joints and weights), and where it rests on the body.
-    pub kept: List<usize>,
+    pub kept: List<usize>
     /// For each vertex of the cloth, how far from where the body carries it it may go before it is pulled back, and how far at most.
-    mod slack: List<f32>,
-    mod limit: List<f32>,
-    mod indices: List<u32>,
-    mod hung: List<Hang>,
+    mod slack: List<f32>
+    mod limit: List<f32>
+    mod indices: List<u32>
+    mod hung: List<Hang>
     /// Which way the cloth faces at each of its vertices at rest, in the garment's mesh space: its own triangles round it, summed, and not the skin's normal there, which across a crease the cloth spans can lean far off
     /// it. What it is put off the skin along, and its backstop faces: pushed along the skin's instead, a cloth's triangles that span a crease turned over.
-    mod rest_facing: List<Vec3>,
+    mod rest_facing: List<Vec3>
     /// That facing where the body last was (`tie`): which way round the cloth's triangles are taken to face, whichever way they are wound.
-    mod facing_now: List<Vec3>,
+    mod facing_now: List<Vec3>
     /// The skin under the garment (`lie_on`): the triangles of it nearest the garment's vertices at rest, as a garment of their own carried as the skin is, and for each of the garment's vertices, where on them it lies over, none where
     /// nothing is near. What a drawn vertex is kept outside of: the skin drawn at full detail bulges between the coarse cloth's vertices.
-    mod under: Garment,
-    mod over: List<Over?>,
+    mod under: Garment
+    mod over: List<Over?>
 }
 
 /// Where on the skin a garment's vertex lies over: a triangle of `Worn::under` and how much of each of its corners.
 @Copy
 mod struct Over {
-    mod triangle: u32,
-    mod weights: Vec3,
+    mod triangle: u32
+    mod weights: Vec3
 }
 
 /// How far outside the skin under it a drawn vertex is kept, in metres: enough that the skin, drawn between its vertices, doesn't show through.
@@ -75,7 +75,14 @@ mod struct Over {
 impl Worn {
     /// `garment`, whose vertices are where `palette` carries them (a matrix for each joint, `Pose::palette`), simulated as the coarse cloth of its vertices `kept` and their triangles `indices` (numbering the kept, three each:
     /// `model::simplify` of the welded garment) in `material`. Each of the cloth's vertices may go `loose[v]` metres from where the body carries its garment vertex `v` (a third of that freely, then pulled back).
-    pub fn new(garment: &Garment, palette: &List<Mat4>, kept: List<usize>, indices: List<u32>, loose: &List<f32>, material: Material) -> Worn {
+    pub fn new(
+        garment: &Garment
+        palette: &List<Mat4>
+        kept: List<usize>
+        indices: List<u32>
+        loose: &List<f32>
+        material: Material
+    ) -> Worn {
         let carried = carried_by(garment, palette, true)
         let mut positions: List<Vec3> = List::with_capacity(kept.len)
         let mut slack: List<f32> = List::with_capacity(kept.len)
@@ -90,7 +97,26 @@ impl Worn {
         }
         let cloth = Cloth::new(positions, &indices, material)
         let rest_facing = facing_at_rest(garment, &kept, &indices)
-        let mut worn = Worn { cloth, dual: true, backstop: BACKSTOP, kept, slack, limit, indices, hung: List::empty(), rest_facing, facing_now: List::empty(), under: Garment { positions: List::empty(), normals: List::empty(), indices: List::empty(), joints: List::empty(), weights: List::empty() }, over: List::empty() }
+        let mut worn = Worn {
+            cloth,
+            dual: true
+            backstop: BACKSTOP
+            kept
+            slack
+            limit
+            indices
+            hung: List::empty()
+            rest_facing
+            facing_now: List::empty()
+            under: Garment {
+                positions: List::empty()
+                normals: List::empty()
+                indices: List::empty()
+                joints: List::empty()
+                weights: List::empty()
+            }
+            over: List::empty()
+        }
         let facing = worn.facing(garment, palette)
         worn.tie(&carried, &facing)
         // What hangs loose, hung by tethers from what is held close, so it can't sag further than it reaches.
@@ -118,7 +144,13 @@ impl Worn {
         }
         let tree = ray::Tree::build_within(boxes.as_slice(), ray::DEPTH)
         // Only the skin's triangles some vertex lies over are kept, numbered again as they come.
-        let mut under = Garment { positions: List::empty(), normals: List::empty(), indices: List::empty(), joints: List::empty(), weights: List::empty() }
+        let mut under = Garment {
+            positions: List::empty()
+            normals: List::empty()
+            indices: List::empty()
+            joints: List::empty()
+            weights: List::empty()
+        }
         let mut vertex_of: Map<u64, u32> = Map::empty()
         let mut triangle_of: Map<u64, usize> = Map::empty()
         let mut over: List<Over?> = List::with_capacity(at.len)
@@ -181,7 +213,7 @@ impl Worn {
     }
 
     /// The cloth's triangles, three of its vertices each.
-    pub fn indices(&self) -> &List<u32> = &self.indices;
+    pub fn indices(&self) -> &List<u32> = &self.indices
 
     /// Each garment vertex hung from the cloth triangle nearest it, the garment and the cloth both where `carried` puts the garment.
     fn hang(&self, carried: &List<Vec3>) -> List<Hang> {
@@ -258,9 +290,15 @@ impl Worn {
                 // A pin stays one: it has no backstop.
                 self.cloth.move_anchor_facing(i, target, normal, if held.limit > 0.0 { self.backstop } else { none })
             } else if limit <= 0.0 {
-                self.cloth.anchor(i, Anchor { target, slack: 0.0, stiffness: 0.0, limit: 0.0, normal, backstop: none, radius: 0.0 })
+                self.cloth.anchor(
+                    i
+                    Anchor { target, slack: 0.0, stiffness: 0.0, limit: 0.0, normal, backstop: none, radius: 0.0 }
+                )
             } else {
-                self.cloth.anchor(i, Anchor { target, slack, stiffness: TIED, limit, normal, backstop: self.backstop, radius: 0.0 })
+                self.cloth.anchor(
+                    i
+                    Anchor { target, slack, stiffness: TIED, limit, normal, backstop: self.backstop, radius: 0.0 }
+                )
             }
         }
     }
@@ -285,7 +323,15 @@ impl Worn {
     }
 
     /// The cloth `dt` seconds on, its vertices tied to where `palette` carries the garment now, lying on `obstacles` (the body, moved to where it is: `Surface::move_to`).
-    pub fn step(&mut self, garment: &Garment, palette: &List<Mat4>, dt: f32, gravity: Vec3, iterations: usize, obstacles: &Obstacles) {
+    pub fn step(
+        &mut self
+        garment: &Garment
+        palette: &List<Mat4>
+        dt: f32
+        gravity: Vec3
+        iterations: usize
+        obstacles: &Obstacles
+    ) {
         let carried = carried_by(garment, palette, self.dual)
         let facing = self.facing(garment, palette)
         self.tie(&carried, &facing)

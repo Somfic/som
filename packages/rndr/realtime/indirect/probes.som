@@ -39,7 +39,7 @@ mod @const PROBE_MOVED: f32 = 0.99995
 @const DEPTH_SHARPNESS: f32 = 8.0
 
 /// 1 for a number that's not below 0, else -1.
-fn side(x: f32) -> f32 = if x >= 0.0 { 1.0 } else { -1.0 };
+fn side(x: f32) -> f32 = if x >= 0.0 { 1.0 } else { -1.0 }
 
 /// Where a direction (a length of 1) is on the square that maps a sphere: each of x and y from -1 to 1 (an octahedron, unfolded).
 mod fn oct_encode(d: Vec3) -> Vec2 {
@@ -52,11 +52,15 @@ mod fn oct_encode(d: Vec3) -> Vec2 {
 /// The direction (a length of 1) at `x`, `y` of the square, each from -1 to 1: what `oct_encode` is the inverse of.
 mod fn oct_decode(x: f32, y: f32) -> Vec3 {
     let z = 1.0 - x.abs() - y.abs()
-    if z < 0.0 { vec3((1.0 - y.abs()) * side(x), (1.0 - x.abs()) * side(y), z).normalized } else { vec3(x, y, z).normalized }
+    if z < 0.0 { vec3((1.0 - y.abs()) * side(x), (1.0 - x.abs()) * side(y), z).normalized } else {
+        vec3(x, y, z).normalized
+    }
 }
 
 /// Where probe `i`'s picture starts in an atlas, in texels.
-fn tile_origin(i: usize) -> Vec2i = vec2i(((i % realtime::TILES_ACROSS) as i32) * realtime::TILE, ((i / realtime::TILES_ACROSS) as i32) * realtime::TILE);
+fn tile_origin(i: usize) -> Vec2i = vec2i(((i % realtime::TILES_ACROSS) as i32) * realtime::TILE, (
+    (i / realtime::TILES_ACROSS) as i32
+) * realtime::TILE)
 
 /// The texel that a step off the edge of a picture lands on: the square is an unfolded octahedron, so what is past one side is
 /// the other half of that side, turned over.
@@ -94,29 +98,49 @@ pub fn tile_sample(atlas: &gpu::Image<Vec4>, i: usize, dir: Vec3) -> Vec4 {
     let b = tile_texel(x0 as i32 + 1, y0 as i32)
     let c = tile_texel(x0 as i32, y0 as i32 + 1)
     let d = tile_texel(x0 as i32 + 1, y0 as i32 + 1)
-    let top = atlas.get(vec2i(base.x + a.x, base.y + a.y)) * (1.0 - fx) + atlas.get(vec2i(base.x + b.x, base.y + b.y)) * fx
-    let bottom = atlas.get(vec2i(base.x + c.x, base.y + c.y)) * (1.0 - fx) + atlas.get(vec2i(base.x + d.x, base.y + d.y)) * fx
+    let top = atlas.get(vec2i(base.x + a.x, base.y + a.y)) * (1.0 - fx)
+        + atlas.get(vec2i(base.x + b.x, base.y + b.y)) * fx
+    let bottom = atlas.get(vec2i(base.x + c.x, base.y + c.y)) * (1.0 - fx)
+        + atlas.get(vec2i(base.x + d.x, base.y + d.y)) * fx
     top * (1.0 - fy) + bottom * fy
 }
 
 /// What the probes round a surface at `point` facing `n` say: the light, divided by pi, that comes to it, how open to the sky it is along `look` (a length of 1:
 /// 1 where all the rays that way got away, 0 where none; only found `with_open`), and how much they count for (0 if none can see it).
 mod struct ProbeSample {
-    pub light: Vec3,
-    mod open: f32,
-    pub weight: f32,
+    pub light: Vec3
+    mod open: f32
+    pub weight: f32
 }
 
 /// The light, divided by pi, that comes to a surface at `point` facing `n`, from the probes round it, and in `w` how much they
 /// count for (0 if none can see it). A probe the surface faces counts for more than one behind it, and one that the depths say
 /// is behind something (Chebyshev's bound on how likely it is that a ray from it that way goes so far) for none.
-mod fn probe_irradiance(point: Vec3, n: Vec3, grid: realtime::Grid, scene: &ray::Traced, by_ray: bool, irradiance: &gpu::Image<Vec4>, depth: &gpu::Image<Vec4>) -> Vec4 {
+mod fn probe_irradiance(
+    point: Vec3
+    n: Vec3
+    grid: realtime::Grid
+    scene: &ray::Traced
+    by_ray: bool
+    irradiance: &gpu::Image<Vec4>
+    depth: &gpu::Image<Vec4>
+) -> Vec4 {
     let s = probe_sample(point, n, n, false, grid, scene, by_ray, irradiance, depth)
     vec4(s.light.x, s.light.y, s.light.z, s.weight)
 }
 
 /// What the probes round a surface at `point` facing `n` say (`ProbeSample`), as likely as they can see it: near, facing it, and the depths letting them (and, with `by_ray`, a ray to them).
-pub fn probe_sample(point: Vec3, n: Vec3, look: Vec3, with_open: bool, grid: realtime::Grid, scene: &ray::Traced, by_ray: bool, irradiance: &gpu::Image<Vec4>, depth: &gpu::Image<Vec4>) -> ProbeSample {
+pub fn probe_sample(
+    point: Vec3
+    n: Vec3
+    look: Vec3
+    with_open: bool
+    grid: realtime::Grid
+    scene: &ray::Traced
+    by_ray: bool
+    irradiance: &gpu::Image<Vec4>
+    depth: &gpu::Image<Vec4>
+) -> ProbeSample {
     let cell = (point - grid.low) / grid.spacing
     let bx = (cell.x.floor() as i32).clamp(0, grid.across - 2)
     let by = (cell.y.floor() as i32).clamp(0, grid.up - 2)
@@ -135,7 +159,9 @@ pub fn probe_sample(point: Vec3, n: Vec3, look: Vec3, with_open: bool, grid: rea
         let dx = corner & 1
         let dy = (corner >> 1) & 1
         let dz = (corner >> 2) & 1
-        let along = (if dx == 1 { fx } else { 1.0 - fx }) * (if dy == 1 { fy } else { 1.0 - fy }) * (if dz == 1 { fz } else { 1.0 - fz })
+        let along = (if dx == 1 { fx } else { 1.0 - fx })
+            * (if dy == 1 { fy } else { 1.0 - fy })
+            * (if dz == 1 { fz } else { 1.0 - fz })
         let i = grid.index(bx + dx, by + dy, bz + dz)
         let to = grid.position(i) - point
         let far = to.length
@@ -176,7 +202,11 @@ pub fn probe_sample(point: Vec3, n: Vec3, look: Vec3, with_open: bool, grid: rea
     // Those a ray found, and a little of the others: with none found it's all of the others, and a pixel at the edge of something doesn't jump to nothing.
     let all = weights + loose_weights * LOOSE_SHARE
     if all > 0.0 {
-        ProbeSample { light: (total + loose_total * LOOSE_SHARE) / all, open: (open_total + loose_open * LOOSE_SHARE) / all, weight: all }
+        ProbeSample {
+            light: (total + loose_total * LOOSE_SHARE) / all
+            open: (open_total + loose_open * LOOSE_SHARE) / all
+            weight: all
+        }
     } else {
         ProbeSample { light: vec3(0.0, 0.0, 0.0), open: 1.0, weight: 0.0 }
     }
@@ -201,13 +231,28 @@ mod fn probe_ray(i: usize, k: u32, counter: u32) -> Vec3 {
 }
 
 /// Which probe row `row` of the rays' picture is, when every `stride`th probe is looked at, from the `phase`th.
-mod fn looked_at(row: i32, stride: u32, phase: u32) -> usize = row as usize * stride as usize + phase as usize;
+mod fn looked_at(row: i32, stride: u32, phase: u32) -> usize = row as usize * stride as usize + phase as usize
 
 /// The light of ray `p.x` of the row `p.y` of the rays' picture, and in `w` how far it went (to `far`): the ray of the probe that the row is,
 /// if it's one looked at. What a surface it meets gives out and what the probes hold there, lit by what falls on it. Where no probe can say (`held.w` is 0),
 /// it's the sky's, once the probes hold something (`seeded`): the first frame's depths are empty, so no probe sees anything, and the sky's light, which knows nothing of what is
 /// in the way, would seed every probe in a room many times too bright, and the average take as many frames to forget it.
-fn traced_ray(p: Vec2i, grid: realtime::Grid, stride: u32, phase: u32, counter: u32, scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, lamps: &gpu::Buffer<scene::Light>, looks: &tracing::Looks, sky: &scene::Sky, irradiance: &gpu::Image<Vec4>, depth: &gpu::Image<Vec4>, lift: f32, seeded: bool) -> Vec4 {
+fn traced_ray(
+    p: Vec2i
+    grid: realtime::Grid
+    stride: u32
+    phase: u32
+    counter: u32
+    scene: &ray::Traced
+    materials: &gpu::Buffer<scene::Material>
+    lamps: &gpu::Buffer<scene::Light>
+    looks: &tracing::Looks
+    sky: &scene::Sky
+    irradiance: &gpu::Image<Vec4>
+    depth: &gpu::Image<Vec4>
+    lift: f32
+    seeded: bool
+) -> Vec4 {
     let i = looked_at(p.y, stride, phase)
     if i >= grid.count() { return vec4(0.0, 0.0, 0.0, 0.0) }
     let k = p.x as u32
@@ -219,7 +264,9 @@ fn traced_ray(p: Vec2i, grid: realtime::Grid, stride: u32, phase: u32, counter: 
     if found.hit {
         let near = found.point + found.normal * (grid.spacing * 0.1)
         let held = probe_irradiance(near, found.normal, grid, scene, false, irradiance, depth)
-        let more = if held.w > 0.0 { held.xyz } else if seeded { sky.harmonics.irradiance(found.normal) } else { vec3(0.0, 0.0, 0.0) }
+        let more = if held.w > 0.0 { held.xyz } else if seeded { sky.harmonics.irradiance(found.normal) } else {
+            vec3(0.0, 0.0, 0.0)
+        }
         let matte = found.matte as Vec3
         light = light + vec3(matte.x * more.x, matte.y * more.y, matte.z * more.z)
     }
@@ -233,12 +280,25 @@ fn traced_ray(p: Vec2i, grid: realtime::Grid, stride: u32, phase: u32, counter: 
 /// squarely each is along it, or for `depth` the distance and the distance squared, weighted by that to a high power. `old` is
 /// what it held, `fresh` that it's of no use, `retuned` that the sun has moved. A texel of a probe not looked at this frame, or past the
 /// grid's end, is left as it is.
-fn averaged(p: Vec2i, old: Vec4, rays: &gpu::Image<Vec4>, grid: realtime::Grid, stride: u32, phase: u32, counter: u32, fresh: bool, retuned: bool, depth: bool) -> Vec4 {
+fn averaged(
+    p: Vec2i
+    old: Vec4
+    rays: &gpu::Image<Vec4>
+    grid: realtime::Grid
+    stride: u32
+    phase: u32
+    counter: u32
+    fresh: bool
+    retuned: bool
+    depth: bool
+) -> Vec4 {
     let i = (p.x / realtime::TILE) as usize + (p.y / realtime::TILE) as usize * realtime::TILES_ACROSS
     if i >= grid.count() || stride == 0 { return old }
     if (i % stride as usize) != phase as usize && !fresh { return old }
     let row = (i / stride as usize) as i32
-    let dir = oct_decode(((p.x % realtime::TILE) as f32 + 0.5) / realtime::TILE as f32 * 2.0 - 1.0, ((p.y % realtime::TILE) as f32 + 0.5) / realtime::TILE as f32 * 2.0 - 1.0)
+    let dir = oct_decode(((p.x % realtime::TILE) as f32 + 0.5) / realtime::TILE as f32 * 2.0 - 1.0, (
+        (p.y % realtime::TILE) as f32 + 0.5
+    ) / realtime::TILE as f32 * 2.0 - 1.0)
     let mut sum = vec4(0.0, 0.0, 0.0, 0.0)
     let mut weights: f32 = 0.0
     for k in 0..PROBE_RAYS {
@@ -248,7 +308,9 @@ fn averaged(p: Vec2i, old: Vec4, rays: &gpu::Image<Vec4>, grid: realtime::Grid, 
         if w > 0.0 {
             let reached = ray.w.min(grid.far())
             let got_away = if ray.w > grid.far() * 1.0001 { 1.0 } else { 0.0 }
-            sum = sum + (if depth { vec4(reached, reached * reached, got_away, 0.0) } else { vec4(ray.x, ray.y, ray.z, 0.0) }) * w
+            sum = sum + (if depth { vec4(reached, reached * reached, got_away, 0.0) } else {
+                vec4(ray.x, ray.y, ray.z, 0.0)
+            }) * w
             weights += w
         }
     }
@@ -266,7 +328,19 @@ fn averaged(p: Vec2i, old: Vec4, rays: &gpu::Image<Vec4>, grid: realtime::Grid, 
 
 /// The light that comes to the surface `g` from the probes round it, what its matte part keeps of it, `scale` of it and darkened by what it
 /// keeps of the sky (`kept`).
-fn probe_light(g: gbuffer::Surface, kept: Vec4, irradiance: &gpu::Image<Vec4>, depth: &gpu::Image<Vec4>, grid: realtime::Grid, scene: &ray::Traced, materials: &gpu::Buffer<scene::Material>, eye: Vec3, lift: f32, scale: f32, sky: &scene::Sky) -> Vec4 {
+fn probe_light(
+    g: gbuffer::Surface
+    kept: Vec4
+    irradiance: &gpu::Image<Vec4>
+    depth: &gpu::Image<Vec4>
+    grid: realtime::Grid
+    scene: &ray::Traced
+    materials: &gpu::Buffer<scene::Material>
+    eye: Vec3
+    lift: f32
+    scale: f32
+    sky: &scene::Sky
+) -> Vec4 {
     if g.part == 0 { return vec4(0.0, 0.0, 0.0, 0.0) }
     let r = receiver_of(g, materials, eye)
     let n = r.shading
@@ -285,22 +359,27 @@ fn probe_light(g: gbuffer::Surface, kept: Vec4, irradiance: &gpu::Image<Vec4>, d
 /// Finds the light of the probes with rays: a share of them each frame, all of them when the model is another or this
 /// wasn't run the frame before.
 pub struct ProbeUpdate {
-    trace: wgpu::Kernel<Vec4>,
-    light: wgpu::Kernel<Vec4>,
-    depth: wgpu::Kernel<Vec4>,
-    seen: realtime::Fingerprint,
-    at: u32,
-    warm: u32,
-    sun: Vec3,
-    kind: i32,
+    trace: wgpu::Kernel<Vec4>
+    light: wgpu::Kernel<Vec4>
+    depth: wgpu::Kernel<Vec4>
+    seen: realtime::Fingerprint
+    at: u32
+    warm: u32
+    sun: Vec3
+    kind: i32
 }
 
 impl ProbeUpdate {
     pub fn new() -> ProbeUpdate {
         ProbeUpdate {
-            trace: wgpu::Kernel::empty(), light: wgpu::Kernel::empty(), depth: wgpu::Kernel::empty(),
-            seen: realtime::Fingerprint { triangles: 0, parts: 0, low: vec3(0.0, 0.0, 0.0), high: vec3(0.0, 0.0, 0.0) },
-            at: 0, warm: 0, sun: vec3(0.0, 1.0, 0.0), kind: 0,
+            trace: wgpu::Kernel::empty()
+            light: wgpu::Kernel::empty()
+            depth: wgpu::Kernel::empty()
+            seen: realtime::Fingerprint { triangles: 0, parts: 0, low: vec3(0.0, 0.0, 0.0), high: vec3(0.0, 0.0, 0.0) }
+            at: 0
+            warm: 0
+            sun: vec3(0.0, 1.0, 0.0)
+            kind: 0
         }
     }
 }
@@ -321,7 +400,9 @@ impl pipeline::Pass<realtime::Frame> for ProbeUpdate {
         let fresh = changed || self.at + 1 != frame.counter
         if changed {
             frame.indirect.grid = realtime::Grid::around(model.focus_low, model.focus_high)
-            som::io::println("light probes: {frame.indirect.grid.count()} in a grid of {frame.indirect.grid.across} by {frame.indirect.grid.up} by {frame.indirect.grid.deep}, {frame.indirect.grid.spacing} apart")
+            som::io::println(
+                "light probes: {frame.indirect.grid.count()} in a grid of {frame.indirect.grid.across} by {frame.indirect.grid.up} by {frame.indirect.grid.deep}, {frame.indirect.grid.spacing} apart"
+            )
         }
         let retuned = frame.sky.sun.dot(self.sun) < PROBE_MOVED || frame.sky.kind != self.kind
         // A new model or sky, or a sun that has moved, has every probe looked at each frame for a few: what the screen probes do for a probe that is new.
@@ -341,34 +422,70 @@ impl pipeline::Pass<realtime::Frame> for ProbeUpdate {
             let held = &frame.rays
             let irradiance = &frame.indirect.cache.irradiance
             let depth = &frame.indirect.cache.depth
-            self.trace.fill(gpu, &mut frame.indirect.cache.rays, (p) => traced_ray(p, grid, stride, phase, counter, &held.scene, &held.materials, &held.lamps, &held.looks, &sky, &*irradiance, &*depth, lift, !fresh))
+            self.trace.fill(
+                gpu
+                &mut frame.indirect.cache.rays
+                (p) => traced_ray(
+                    p
+                    grid
+                    stride
+                    phase
+                    counter
+                    &held.scene
+                    &held.materials
+                    &held.lamps
+                    &held.looks
+                    &sky
+                    &*irradiance
+                    &*depth
+                    lift
+                    !fresh
+                )
+            )
         }
         {
             let rays = &frame.indirect.cache.rays
-            self.light.update(gpu, &mut frame.indirect.cache.irradiance, (p, old) => averaged(p, old, &*rays, grid, stride, phase, counter, fresh, retuned, false))
+            self.light.update(
+                gpu
+                &mut frame.indirect.cache.irradiance
+                (p, old) => averaged(p, old, &*rays, grid, stride, phase, counter, fresh, retuned, false)
+            )
         }
         {
             let rays = &frame.indirect.cache.rays
-            self.depth.update(gpu, &mut frame.indirect.cache.depth, (p, old) => averaged(p, old, &*rays, grid, stride, phase, counter, fresh, retuned, true))
+            self.depth.update(
+                gpu
+                &mut frame.indirect.cache.depth
+                (p, old) => averaged(p, old, &*rays, grid, stride, phase, counter, fresh, retuned, true)
+            )
         }
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.trace.time_ms(gpu) + self.light.time_ms(gpu) + self.depth.time_ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.trace.time_ms(gpu)
+        + self.light.time_ms(gpu)
+        + self.depth.time_ms(gpu)
 }
 
 /// Diffuse light from the model, from the probes: each pixel looks them up.
 pub struct ProbeLight {
-    kernel: wgpu::Kernel<Vec4>,
-    held: Held,
+    kernel: wgpu::Kernel<Vec4>
+    held: Held
 }
 
 impl ProbeLight {
-    pub fn new(gpu: &mut wgpu::Gpu) -> ProbeLight = ProbeLight { kernel: wgpu::Kernel::empty(), held: Held { materials: gpu.buffer(1) } };
+    pub fn new(gpu: &mut wgpu::Gpu) -> ProbeLight = ProbeLight {
+        kernel: wgpu::Kernel::empty()
+        held: Held { materials: gpu.buffer(1) }
+    }
 }
 
 impl pipeline::Pass<realtime::Frame> for ProbeLight {
-    fn outputs(&self, frame: &realtime::Frame) -> List<pipeline::Output> = realtime::showing(string::from("diffuse"), &frame.indirect.diffuse)
+    fn outputs(&self, frame: &realtime::Frame) -> List<pipeline::Output> = realtime::showing(
+        string::from("diffuse")
+        &frame.indirect.diffuse
+    )
     fn name(&self) -> string = string::from("light probes")
-    fn runs(&self, frame: &realtime::Frame) -> bool = frame.settings.global_illumination == realtime::GlobalIllumination::LightProbes
+    fn runs(&self, frame: &realtime::Frame) -> bool = frame.settings.global_illumination
+        == realtime::GlobalIllumination::LightProbes
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {
         let model = frame.model.at(0)
         self.held.materials = realtime::handle(&frame.materials)
@@ -383,7 +500,23 @@ impl pipeline::Pass<realtime::Frame> for ProbeLight {
         let lift = (model.focus_high - model.focus_low).length * 0.00001
         let scale = frame.ambient
         let sky = frame.sky
-        self.kernel.fill(gpu, &mut frame.indirect.diffuse, (p) => probe_light(surfaces.get(p), occlusion.get(p), &*irradiance, &*depth, grid, &rays.scene, &held.materials, eye, lift, scale, &sky))
+        self.kernel.fill(
+            gpu
+            &mut frame.indirect.diffuse
+            (p) => probe_light(
+                surfaces.get(p)
+                occlusion.get(p)
+                &*irradiance
+                &*depth
+                grid
+                &rays.scene
+                &held.materials
+                eye
+                lift
+                scale
+                &sky
+            )
+        )
     }
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.kernel.time_ms(gpu)
 }

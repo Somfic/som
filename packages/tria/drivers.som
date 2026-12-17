@@ -12,11 +12,11 @@
 
 /// Remakes figures whose `Casting` was changed (a model picked in Properties), each frame. An entity of its own has it; it keeps the count of the world's clock it last looked at.
 pub struct Castings {
-    seen: u64,
+    seen: u64
 }
 
 impl Castings {
-    pub fn new() -> Castings = Castings { seen: 0 };
+    pub fn new() -> Castings = Castings { seen: 0 }
 }
 
 impl ecs::Inspect for Castings {
@@ -60,7 +60,16 @@ impl Behaviour for Simulation {
         let (x0, y0, wide, high) = cx.viewport
         let down = cx.input.left && !cx.input.grabbed && cx.over_viewport
         let m = cx.input.mouse
-        let ray = physics::Ray::new(looking.eye, looking.pixel_direction(m.x * cx.gpu.width as f32 - x0 as f32, m.y * cx.gpu.height as f32 - y0 as f32, wide as f32, high as f32), 100.0)
+        let ray = physics::Ray::new(
+            looking.eye
+            looking.pixel_direction(
+                m.x * cx.gpu.width as f32 - x0 as f32
+                m.y * cx.gpu.height as f32 - y0 as f32
+                wide as f32
+                high as f32
+            )
+            100.0
+        )
         if down && !self.mouse_was_down { self.grab(ray) }
         if down && self.mouse_was_down { self.drag(ray) }
         if !cx.input.left { self.let_go() }

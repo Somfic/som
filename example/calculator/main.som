@@ -17,9 +17,9 @@ use extern "raylib"
 @const K_DIV: i32 = 47
 @const K_PCT: i32 = 37
 @const K_EQ: i32 = 61
-@const K_CLEAR: i32 = 67  // 'C'
-@const K_DEL: i32 = 68    // 'D'
-@const K_NEG: i32 = 78    // 'N'
+@const K_CLEAR: i32 = 67 // 'C'
+@const K_DEL: i32 = 68 // 'D'
+@const K_NEG: i32 = 78 // 'N'
 
 @const MAX_DIGITS: i32 = 15
 
@@ -29,16 +29,16 @@ enum Kind { Digit, Func, Oper }
 struct Btn { label: cstr, key: i32, kind: Kind }
 
 struct Calc {
-    acc: f64,          // left operand, waiting for `op`
+    acc: f64, // left operand, waiting for `op`
     op: Op,
-    cur: f64,          // value shown when not entering
-    entering: bool,    // the user is typing a number
-    mant: i64,         // typed digits, as an integer
-    frac: i32,         // how many of them follow the dot
+    cur: f64, // value shown when not entering
+    entering: bool, // the user is typing a number
+    mant: i64, // typed digits, as an integer
+    frac: i32, // how many of them follow the dot
     dot: bool,
     neg: bool,
     error: bool,
-    flash: i32,        // key of the button to light up
+    flash: i32, // key of the button to light up
     flash_t: i32,
 }
 
@@ -211,7 +211,6 @@ fn press(c: &mut Calc, key: i32) {
 
 fn rgb(r: u8, g: u8, b: u8) -> Color { Color { r: r, g: g, b: b, a: 255 } }
 
-
 fn btn_color(kind: Kind, hover: bool, down: bool) -> Color {
     let base = match kind {
         Kind::Digit => { rgb(52, 54, 64) }
@@ -280,7 +279,6 @@ fn main() {
     raylib::set_exit_key(KeyboardKey::Null as i32)
     raylib::set_target_fps(60)
 
-
     while !raylib::window_should_close() {
         let mouse = raylib::get_mouse_position()
         let white = rgb(240, 240, 245)
@@ -295,11 +293,11 @@ fn main() {
         // Input: typed characters.
         let mut ch = raylib::get_char_pressed()
         while ch > 0 {
-            if ch == 120 || ch == 88 { press(&mut c, K_MUL) }       // x X
+            if ch == 120 || ch == 88 { press(&mut c, K_MUL) } // x X
             else if ch == 99 || ch == 67 { press(&mut c, K_CLEAR) } // c C
-            else if ch == 44 { press(&mut c, K_DOT) }               // ,
+            else if ch == 44 { press(&mut c, K_DOT) } // ,
             else if (ch >= 48 && ch <= 57) || ch == K_DOT || ch == K_ADD || ch == K_SUB
-                 || ch == K_MUL || ch == K_DIV || ch == K_PCT || ch == K_EQ {
+                || ch == K_MUL || ch == K_DIV || ch == K_PCT || ch == K_EQ {
                 press(&mut c, ch)
             }
             ch = raylib::get_char_pressed()
@@ -322,8 +320,8 @@ fn main() {
             draw_right(line.c_str, right, 30, 24, 10, dim)
         }
         let main_text: string = if c.error { "Error" }
-            else if c.entering { entry_text(&c) }
-            else { fmt(c.cur) }
+        else if c.entering { entry_text(&c) }
+        else { fmt(c.cur) }
         draw_right(main_text.c_str, right, 76, 52, 16, if c.error { rgb(240, 90, 80) } else { white })
 
         // Buttons.

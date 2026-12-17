@@ -19,13 +19,13 @@ pub @const GROUND: Color<ColorSpace::Linear> = linear(0.25, 0.22, 0.2) * 0.9
 /// The ways to make a sky (`Sky::kind`): a flat gradient between the sky's colour and the ground's, or the air lit by the sun at an hour. Its number is what `SOM_SKY` and the F1 screen say.
 @Eq @Copy
 pub enum SkyKind {
-    Gradient = 0,
-    Atmosphere = 1,
+    Gradient = 0
+    Atmosphere = 1
 }
 
 impl SkyKind {
     /// The kind numbered `at`: an atmosphere at 1, a gradient at any other.
-    pub fn at(at: i32) -> SkyKind = if at == 1 { SkyKind::Atmosphere } else { SkyKind::Gradient };
+    pub fn at(at: i32) -> SkyKind = if at == 1 { SkyKind::Atmosphere } else { SkyKind::Gradient }
 }
 
 /// How big a side of the sky's cube is, how many levels it has (each a half as big, and a rougher surface's) and
@@ -111,7 +111,7 @@ fn sun_left(r: f32, mu_s: f32) -> Vec3 {
     vec3((-depth.x).exp(), (-depth.y).exp(), (-depth.z).exp())
 }
 
-fn rayleigh_phase(nu: f32) -> f32 = 3.0 / (16.0 * f32::PI) * (1.0 + nu * nu);
+fn rayleigh_phase(nu: f32) -> f32 = 3.0 / (16.0 * f32::PI) * (1.0 + nu * nu)
 
 /// Cornette-Shanks, for the glow round the sun.
 fn mie_phase(nu: f32) -> f32 {
@@ -147,10 +147,13 @@ fn scattered(dir: Vec3, sun: Vec3) -> Vec3 {
         let e = extinction(d)
         let here = (vec3(-e.x, -e.y, -e.z) * step)
         let step_through = vec3(here.x.exp(), here.y.exp(), here.z.exp())
-        let scatter = vec3(5.802e-6, 13.558e-6, 33.1e-6) * (d.x * rayleigh_phase(nu)) + vec3(3.996e-6, 3.996e-6, 3.996e-6) * (d.y * mie_phase(nu))
+        let scatter = vec3(5.802e-6, 13.558e-6, 33.1e-6) * (d.x * rayleigh_phase(nu))
+            + vec3(3.996e-6, 3.996e-6, 3.996e-6) * (d.y * mie_phase(nu))
         let sunlit = sun_left(rt, mu_s)
         // What's scattered here, of what arrives, less what's lost to the eye before the end of the step.
-        let kept = vec3((1.0 - step_through.x) / e.x.max(0.0000001), (1.0 - step_through.y) / e.y.max(0.0000001), (1.0 - step_through.z) / e.z.max(0.0000001))
+        let kept = vec3((1.0 - step_through.x) / e.x.max(0.0000001), (1.0 - step_through.y) / e.y.max(0.0000001), (
+            1.0 - step_through.z
+        ) / e.z.max(0.0000001))
         seen = seen + through * scatter * sunlit * kept * (SUN_TOP * f32::PI)
         through = through * step_through
         before = at
@@ -207,15 +210,15 @@ fn face_direction(face: i32, uv: Vec2) -> Vec3 {
 /// The sky's irradiance, divided by pi, as 9 coefficients of the spherical harmonics, each already
 /// times what a cosine lobe keeps of its band, so a normal's is their sum times the basis.
 pub struct Harmonics {
-    pub c0: Vec3,
-    pub c1: Vec3,
-    pub c2: Vec3,
-    pub c3: Vec3,
-    pub c4: Vec3,
-    pub c5: Vec3,
-    pub c6: Vec3,
-    pub c7: Vec3,
-    pub c8: Vec3,
+    pub c0: Vec3
+    pub c1: Vec3
+    pub c2: Vec3
+    pub c3: Vec3
+    pub c4: Vec3
+    pub c5: Vec3
+    pub c6: Vec3
+    pub c7: Vec3
+    pub c8: Vec3
 }
 
 impl Copy for Harmonics {}
@@ -247,9 +250,15 @@ impl Harmonics {
         // What a cosine lobe keeps of each band, over pi: 1, 2/3 and 1/4.
         let keep = [1.0, 0.6666667, 0.6666667, 0.6666667, 0.25, 0.25, 0.25, 0.25, 0.25]
         Harmonics {
-            c0: sum[0] * keep[0], c1: sum[1] * keep[1], c2: sum[2] * keep[2],
-            c3: sum[3] * keep[3], c4: sum[4] * keep[4], c5: sum[5] * keep[5],
-            c6: sum[6] * keep[6], c7: sum[7] * keep[7], c8: sum[8] * keep[8],
+            c0: sum[0] * keep[0]
+            c1: sum[1] * keep[1]
+            c2: sum[2] * keep[2]
+            c3: sum[3] * keep[3]
+            c4: sum[4] * keep[4]
+            c5: sum[5] * keep[5]
+            c6: sum[6] * keep[6]
+            c7: sum[7] * keep[7]
+            c8: sum[8] * keep[8]
         }
     }
 
@@ -257,39 +266,46 @@ impl Harmonics {
     /// surface multiplies by what it keeps. Anywhere, in a shader too.
     pub fn irradiance(&self, n: Vec3) -> Vec3 {
         let b = basis(n)
-        self.c0 * b[0] + self.c1 * b[1] + self.c2 * b[2] + self.c3 * b[3] + self.c4 * b[4]
-            + self.c5 * b[5] + self.c6 * b[6] + self.c7 * b[7] + self.c8 * b[8]
+        self.c0 * b[0]
+            + self.c1 * b[1]
+            + self.c2 * b[2]
+            + self.c3 * b[3]
+            + self.c4 * b[4]
+            + self.c5 * b[5]
+            + self.c6 * b[6]
+            + self.c7 * b[7]
+            + self.c8 * b[8]
     }
 }
 
 /// The 9 spherical harmonics, bands 0 to 2, along `d`, a length of 1.
 fn basis(d: Vec3) -> [f32; 9] {
     [
-        0.282095,
-        0.488603 * d.y,
-        0.488603 * d.z,
-        0.488603 * d.x,
-        1.092548 * d.x * d.y,
-        1.092548 * d.y * d.z,
-        0.315392 * (3.0 * d.z * d.z - 1.0),
-        1.092548 * d.x * d.z,
-        0.546274 * (d.x * d.x - d.y * d.y),
+        0.282095
+        0.488603 * d.y
+        0.488603 * d.z
+        0.488603 * d.x
+        1.092548 * d.x * d.y
+        1.092548 * d.y * d.z
+        0.315392 * (3.0 * d.z * d.z - 1.0)
+        1.092548 * d.x * d.z
+        0.546274 * (d.x * d.x - d.y * d.y)
     ]
 }
 
 /// A sky, ready to look up: its cube (level 0 the sky itself, each after it filtered for a rougher surface, which a
 /// shine looks up), its irradiance, and the sun that goes with it. What a renderer holds a copy of.
 pub struct Sky {
-    pub cube: gpu::Cube,
-    pub harmonics: Harmonics,
+    pub cube: gpu::Cube
+    pub harmonics: Harmonics
     /// Which way the sun is, a length of 1, and the light it gives a matte surface facing it, with the air's share
     /// taken: red where it's low.
-    pub sun: Vec3,
-    pub sun_light: Color<ColorSpace::Linear>,
+    pub sun: Vec3
+    pub sun_light: Color<ColorSpace::Linear>
     /// How it was made: a `SkyKind`'s number, as the GPU is given it.
-    pub kind: i32,
+    pub kind: i32
     /// The air, which light has to go through (`Fog`): none until `SkyMaker::set_fog` says.
-    pub fog: Fog,
+    pub fog: Fog
 }
 
 impl Copy for Sky {}
@@ -297,7 +313,7 @@ impl Copy for Sky {}
 impl Sky {
     /// Where side `face` of a cube looks (0 to 5: +x, -x, +y, -y, +z, -z) at `uv`, each from 0 to 1 across and
     /// down it: not a length of 1.
-    pub fn face_direction(face: i32, uv: Vec2) -> Vec3 = face_direction(face, uv);
+    pub fn face_direction(face: i32, uv: Vec2) -> Vec3 = face_direction(face, uv)
 
     /// How much of each colour of the sun's light gets through the air to the ground, the sun the way `sun` is:
     /// what makes a low sun red.
@@ -323,21 +339,24 @@ impl Sky {
 /// Which side of a cube is drawn, how rough the surface its level is for, and the sky it's from: the way to the
 /// sun and which kind, for the first drawing; the first cube, for the others.
 struct Side {
-    pub face: i32,
-    pub roughness: f32,
-    pub kind: i32,
-    pub sun: Vec3,
-    pub source: gpu::Cube,
+    pub face: i32
+    pub roughness: f32
+    pub kind: i32
+    pub sun: Vec3
+    pub source: gpu::Cube
 }
 
 /// A corner of the quad a side is drawn on.
 struct Square {
-    pub position: Vec2,
+    pub position: Vec2
 }
 
 @vertex
 fn square(c: Square, s: &Side) -> gpu::Vertex<Vec2> {
-    gpu::Vertex { position: vec4(c.position.x, c.position.y, 0.0, 1.0), passed: vec2(c.position.x * 0.5 + 0.5, 0.5 - c.position.y * 0.5) }
+    gpu::Vertex {
+        position: vec4(c.position.x, c.position.y, 0.0, 1.0)
+        passed: vec2(c.position.x * 0.5 + 0.5, 0.5 - c.position.y * 0.5)
+    }
 }
 
 /// A pixel of a side of the first cube: the sky itself along its direction.
@@ -395,33 +414,45 @@ fn filtered(uv: Vec2, s: &Side) -> Vec4 {
 /// What makes skies: the cubes and what draws into them, kept, so a sky can be made again (a new time of day) without
 /// making them again. `sky` is what's been made last.
 pub struct SkyMaker {
-    source: gpu::Cube,
-    made: wgpu::Material<Square, Side>,
-    filter: wgpu::Material<Square, Side>,
-    mesh: wgpu::Mesh<Square>,
-    sky: Sky,
+    source: gpu::Cube
+    made: wgpu::Material<Square, Side>
+    filter: wgpu::Material<Square, Side>
+    mesh: wgpu::Mesh<Square>
+    sky: Sky
 }
 
 impl SkyMaker {
     /// A maker of skies, with a gradient made.
     pub fn new(gpu: &mut wgpu::Gpu) -> SkyMaker {
-        let corners = [Square { position: vec2(-1.0, -1.0) }, Square { position: vec2(1.0, -1.0) }, Square { position: vec2(1.0, 1.0) }, Square { position: vec2(-1.0, 1.0) }]
+        let corners = [
+            Square { position: vec2(-1.0, -1.0) }
+            Square { position: vec2(1.0, -1.0) }
+            Square { position: vec2(1.0, 1.0) }
+            Square { position: vec2(-1.0, 1.0) }
+        ]
         let source = gpu.cube(SKY_SIZE, 1, true)
         let cube = gpu.cube(SKY_SIZE, SKY_LEVELS, true)
         let sun = vec3(0.0, 1.0, 0.0)
         let mut maker = SkyMaker {
             source,
-            made: wgpu::Material::new(square, made),
-            filter: wgpu::Material::new(square, filtered),
-            mesh: gpu.mesh(&corners, &[0, 1, 2, 0, 2, 3]),
-            sky: Sky { cube, harmonics: Harmonics::of(SkyKind::Gradient, sun), sun, sun_light: SUN_LIGHT, kind: SkyKind::Gradient as i32, fog: Fog::off() },
+            made: wgpu::Material::new(square, made)
+            filter: wgpu::Material::new(square, filtered)
+            mesh: gpu.mesh(&corners, &[0, 1, 2, 0, 2, 3])
+            sky: Sky {
+                cube,
+                harmonics: Harmonics::of(SkyKind::Gradient, sun)
+                sun
+                sun_light: SUN_LIGHT
+                kind: SkyKind::Gradient as i32
+                fog: Fog::off()
+            }
         }
         maker.make(gpu, SkyKind::Gradient, vec3(0.3, 1.0, 0.15).normalized)
         maker
     }
 
     /// The sky made last.
-    pub fn sky(&self) -> Sky = self.sky;
+    pub fn sky(&self) -> Sky = self.sky
 
     /// The air the sky made from here on has, and the one made last: it changes nothing else, so a new fog is no new sky to draw.
     pub fn set_fog(&mut self, fog: Fog) {
@@ -434,15 +465,36 @@ impl SkyMaker {
         let sun = towards_sun.normalized
         for face in 0..6 {
             // The cube it draws into isn't bound too: a texture can't be read and drawn to in one pass.
-            self.made.draw_to_face(gpu, &self.source, face, 0, &self.mesh, Side { face, roughness: 0.0, kind: kind as i32, sun, source: self.sky.cube })
+            self.made.draw_to_face(
+                gpu
+                &self.source
+                face
+                0
+                &self.mesh
+                Side { face, roughness: 0.0, kind: kind as i32, sun, source: self.sky.cube }
+            )
         }
         for level in 0..SKY_LEVELS {
             let roughness = level as f32 / (SKY_LEVELS - 1) as f32
             for face in 0..6 {
-                self.filter.draw_to_face(gpu, &self.sky.cube, face, level, &self.mesh, Side { face, roughness, kind: kind as i32, sun, source: self.source })
+                self.filter.draw_to_face(
+                    gpu
+                    &self.sky.cube
+                    face
+                    level
+                    &self.mesh
+                    Side { face, roughness, kind: kind as i32, sun, source: self.source }
+                )
             }
         }
         let sun_light = if kind == SkyKind::Atmosphere { Sky::sun_light_through_air(sun) } else { SUN_LIGHT }
-        self.sky = Sky { cube: self.sky.cube, harmonics: Harmonics::of(kind, sun), sun, sun_light, kind: kind as i32, fog: self.sky.fog }
+        self.sky = Sky {
+            cube: self.sky.cube
+            harmonics: Harmonics::of(kind, sun)
+            sun
+            sun_light
+            kind: kind as i32
+            fog: self.sky.fog
+        }
     }
 }

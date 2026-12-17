@@ -4,10 +4,10 @@
 /// it: a wall each side of the way, from the floor to the spring of its arch, the arch's underside (`arch_way`, the corners over it of the faces it goes in at) or a flat ceiling, of the tag `tag`, and
 /// a floor of the tag `floor_tag`, `floor` over the ground. Made once for the two, by the first of them.
 pub struct Passage {
-    pub tag: string = string::from("passage"),
-    pub floor_tag: string = string::from("ground"),
-    pub floor: f32 = 0.04,
-    pub when: fn(&Gap) -> bool,
+    pub tag: string = string::from("passage")
+    pub floor_tag: string = string::from("ground")
+    pub floor: f32 = 0.04
+    pub when: fn(&Gap) -> bool
 }
 
 impl Passage {
@@ -39,13 +39,57 @@ impl Detail for Passage {
         let built = &mut scene.built
         // Each wall, from the floor to the ceiling (or to the spring of the arch) and along the way, looking into it; the ceiling looking down, or the arch's underside.
         let straight = gap.spring
-        built.quad(&.tag, lift(la, 0.0), lift(lb, 0.0), lift(lb, straight), lift(la, straight), vec2(0.0, 0.0), vec2(length, 0.0), vec2(length, straight), vec2(0.0, straight), -side3)
-        built.quad(&.tag, lift(ra, 0.0), lift(rb, 0.0), lift(rb, straight), lift(ra, straight), vec2(0.0, 0.0), vec2(length, 0.0), vec2(length, straight), vec2(0.0, straight), side3)
+        built.quad(
+            &.tag
+            lift(la, 0.0)
+            lift(lb, 0.0)
+            lift(lb, straight)
+            lift(la, straight)
+            vec2(0.0, 0.0)
+            vec2(length, 0.0)
+            vec2(length, straight)
+            vec2(0.0, straight)
+            -side3
+        )
+        built.quad(
+            &.tag
+            lift(ra, 0.0)
+            lift(rb, 0.0)
+            lift(rb, straight)
+            lift(ra, straight)
+            vec2(0.0, 0.0)
+            vec2(length, 0.0)
+            vec2(length, straight)
+            vec2(0.0, straight)
+            side3
+        )
         if gap.arched {
             arch_way(built, a, b, gap.width, straight, gap.height, &gap.tag, &other.tag)
         } else {
-            built.quad(&.tag, lift(la, gap.height), lift(lb, gap.height), lift(rb, gap.height), lift(ra, gap.height), la, lb, rb, ra, -up)
+            built.quad(
+                &.tag
+                lift(la, gap.height)
+                lift(lb, gap.height)
+                lift(rb, gap.height)
+                lift(ra, gap.height)
+                la
+                lb
+                rb
+                ra
+                -up
+            )
         }
-        built.quad(&.floor_tag, lift(la, .floor), lift(lb, .floor), lift(rb, .floor), lift(ra, .floor), la, lb, rb, ra, up)
+        built.quad(
+            &.floor_tag
+            lift(la, .floor)
+            lift(lb, .floor)
+            lift(rb, .floor)
+            lift(ra, .floor)
+            la
+            lb
+            rb
+            ra
+            up
+        )
     }
 }

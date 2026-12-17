@@ -93,30 +93,34 @@ impl Compiler {
     mod fn equality(&mut self) {
         self.relational()
         loop {
-            if self.eat("==") { self.push(); self.relational(); self.compare("eq") }
-            else if self.eat("!=") { self.push(); self.relational(); self.compare("ne") }
-            else { break }
+            if self.eat("==") { self.push(); self.relational(); self.compare("eq") } else if self.eat("!=") {
+                self.push()
+                self.relational()
+                self.compare("ne")
+            } else { break }
         }
     }
 
     mod fn relational(&mut self) {
         self.additive()
         loop {
-            if self.eat("<") { self.push(); self.additive(); self.compare("lt") }
-            else if self.eat("<=") { self.push(); self.additive(); self.compare("le") }
-            else if self.eat(">") { self.push(); self.additive(); self.compare("gt") }
-            else if self.eat(">=") { self.push(); self.additive(); self.compare("ge") }
-            else { break }
+            if self.eat("<") { self.push(); self.additive(); self.compare("lt") } else if self.eat("<=") {
+                self.push()
+                self.additive()
+                self.compare("le")
+            } else if self.eat(">") { self.push(); self.additive(); self.compare("gt") } else if self.eat(">=") {
+                self.push()
+                self.additive()
+                self.compare("ge")
+            } else { break }
         }
     }
 
     /// `x0 = x1 op x0`.
     mod fn arithmetic(&mut self, op: string) {
-        if op == "+" { self.emit("add x0, x1, x0") }
-        else if op == "-" { self.emit("sub x0, x1, x0") }
-        else if op == "*" { self.emit("mul x0, x1, x0") }
-        else if op == "/" { self.emit("sdiv x0, x1, x0") }
-        else {
+        if op == "+" { self.emit("add x0, x1, x0") } else if op == "-" {
+            self.emit("sub x0, x1, x0")
+        } else if op == "*" { self.emit("mul x0, x1, x0") } else if op == "/" { self.emit("sdiv x0, x1, x0") } else {
             self.emit("sdiv x2, x1, x0")
             self.emit("msub x0, x2, x0, x1")
         }
@@ -204,7 +208,7 @@ impl Compiler {
                     self.load(&name)
                 }
             }
-            _ => compile_error(line, "expected an expression, found `" + self.text() + "`"),
+            _ => compile_error(line, "expected an expression, found `" + self.text() + "`")
         }
     }
 

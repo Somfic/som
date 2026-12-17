@@ -2,28 +2,28 @@
 
 @Inspect
 struct Position {
-    x: f32,
-    y: f32,
+    x: f32
+    y: f32
 }
 
 @Inspect
 struct Health {
-    hp: i32,
-    alive: bool,
+    hp: i32
+    alive: bool
 }
 
 @Inspect
 struct Appearance {
-    name: string,
-    tint: Vec3,
-    turn: Quat,
-    place: Position,
+    name: string
+    tint: Vec3
+    turn: Quat
+    place: Position
 }
 
 /// A visitor that writes down what it is shown, one line for each: `begin`, the fields as `name = value`, `end`.
 struct Notes {
-    lines: List<string>,
-    depth: i32,
+    lines: List<string>
+    depth: i32
 }
 
 impl Visitor for Notes {
@@ -35,12 +35,22 @@ impl Visitor for Notes {
     fn text(&mut self, name: string, value: &mut string, look: &Look) { self.lines.push("{name} = {*value}") }
     fn label(&mut self, name: string, text: string, look: &Look) { self.lines.push("{name} is {text}") }
     fn vec2(&mut self, name: string, value: &mut Vec2, look: &Look) { self.lines.push("{name} = {value.x}, {value.y}") }
-    fn vec3(&mut self, name: string, value: &mut Vec3, look: &Look) { self.lines.push("{name} = {value.x}, {value.y}, {value.z}") }
-    fn vec4(&mut self, name: string, value: &mut Vec4, look: &Look) { self.lines.push("{name} = {value.x}, {value.y}, {value.z}, {value.w}") }
-    fn color(&mut self, name: string, value: &mut Color, look: &Look) { let v = *value as Vec3; self.lines.push("{name} = {v.x}, {v.y}, {v.z}") }
-    fn color_alpha(&mut self, name: string, value: &mut Color<Translucent>, look: &Look) { let v = *value as Vec4; self.lines.push("{name} = {v.x}, {v.y}, {v.z}, {v.w}") }
+    fn vec3(&mut self, name: string, value: &mut Vec3, look: &Look) {
+        self.lines.push("{name} = {value.x}, {value.y}, {value.z}")
+    }
+    fn vec4(&mut self, name: string, value: &mut Vec4, look: &Look) {
+        self.lines.push("{name} = {value.x}, {value.y}, {value.z}, {value.w}")
+    }
+    fn color(&mut self, name: string, value: &mut Color, look: &Look) {
+        let v = *value as Vec3
+        self.lines.push("{name} = {v.x}, {v.y}, {v.z}")
+    }
+    fn color_alpha(&mut self, name: string, value: &mut Color<Translucent>, look: &Look) {
+        let v = *value as Vec4
+        self.lines.push("{name} = {v.x}, {v.y}, {v.z}, {v.w}")
+    }
     fn choice(&mut self, name: string, names: &List<string>, index: &mut usize, look: &Look) {}
-    fn action(&mut self, name: string, label: string) -> bool = false;
+    fn action(&mut self, name: string, label: string) -> bool = false
     fn rotation(&mut self, name: string, value: &mut Quat, look: &Look) { self.lines.push("{name} turns") }
 }
 
@@ -61,12 +71,12 @@ impl Visitor for Changer {
     fn color(&mut self, name: string, value: &mut Color, look: &Look) {}
     fn color_alpha(&mut self, name: string, value: &mut Color<Translucent>, look: &Look) {}
     fn choice(&mut self, name: string, names: &List<string>, index: &mut usize, look: &Look) {}
-    fn action(&mut self, name: string, label: string) -> bool = false;
+    fn action(&mut self, name: string, label: string) -> bool = false
     fn rotation(&mut self, name: string, value: &mut Quat, look: &Look) {}
 }
 
 fn lines_of(visitor: &any Visitor) -> List<string> {
-    let notes = visitor as? &Notes else return List::empty()
+    let notes = visitor as ? &Notes else return List::empty()
     let mut out: List<string> = List::empty()
     for line in &notes.lines { out.push(Share::share(line)) }
     out
@@ -246,7 +256,15 @@ fn a_visitor_is_shown_each_component_and_its_fields() {
 fn fields_of_every_kind_and_structs_in_structs_are_shown() {
     let mut world = World::new()
     let e = world.spawn()
-    world.add(e, Appearance { name: string::from("red"), tint: vec3(1.0, 0.5, 0.0), turn: Quat::identity(), place: Position { x: 3.0, y: 4.0 } })
+    world.add(
+        e
+        Appearance {
+            name: string::from("red")
+            tint: vec3(1.0, 0.5, 0.0)
+            turn: Quat::identity()
+            place: Position { x: 3.0, y: 4.0 }
+        }
+    )
     let mut notes: any Visitor = Notes { lines: List::empty(), depth: 0 }
     world.inspect(e, &mut notes)
     let lines = lines_of(&notes)
@@ -254,7 +272,12 @@ fn fields_of_every_kind_and_structs_in_structs_are_shown() {
     assert(has_line(&lines, string::from("tint = 1, 0.5, 0")), "vec3")
     assert(has_line(&lines, string::from("turn turns")), "rotation")
     // The struct in it is a group of its own, `place`, with its fields.
-    assert(has_line(&lines, string::from("begin place")) && has_line(&lines, string::from("x = 3")) && has_line(&lines, string::from("y = 4")), "nested")
+    assert(
+        has_line(&lines, string::from("begin place"))
+            && has_line(&lines, string::from("x = 3"))
+            && has_line(&lines, string::from("y = 4"))
+        "nested"
+    )
 }
 
 @test
@@ -279,7 +302,10 @@ fn a_transform_is_a_component_that_shows_its_place_turn_and_size() {
     let mut notes: any Visitor = Notes { lines: List::empty(), depth: 0 }
     world.inspect(e, &mut notes)
     let lines = lines_of(&notes)
-    assert(has_line(&lines, string::from("position = 1, 2, 3")) && has_line(&lines, string::from("scale = 1")), "transform")
+    assert(
+        has_line(&lines, string::from("position = 1, 2, 3")) && has_line(&lines, string::from("scale = 1"))
+        "transform"
+    )
 }
 
 @test
@@ -296,7 +322,7 @@ fn an_entity_shows_as_where_it_is() {
 
 /// A visitor that writes down how each field was to be shown: `name: min max slider step suffix tooltip readonly`.
 struct Looks {
-    lines: List<string>,
+    lines: List<string>
 }
 
 impl Looks {
@@ -324,7 +350,7 @@ impl Visitor for Looks {
     fn color(&mut self, name: string, value: &mut Color, look: &Look) { self.note(name, look) }
     fn color_alpha(&mut self, name: string, value: &mut Color<Translucent>, look: &Look) { self.note(name, look) }
     fn choice(&mut self, name: string, names: &List<string>, index: &mut usize, look: &Look) {}
-    fn action(&mut self, name: string, label: string) -> bool = false;
+    fn action(&mut self, name: string, label: string) -> bool = false
     fn rotation(&mut self, name: string, value: &mut Quat, look: &Look) { self.note(name, look) }
 }
 
@@ -332,27 +358,27 @@ impl Visitor for Looks {
 @Icon("heart")
 struct Vitals {
     @Range(0..100) @Suffix("hp")
-    current: i32,
+    current: i32
     @Min(1) @Max(500) @Tooltip("how much it can have")
-    capacity: f32,
+    capacity: f32
     @Slider(0.0, 1.0) @Step(0.05)
-    fraction: f32,
+    fraction: f32
     @Hidden
-    ticks: u32,
+    ticks: u32
     @Readonly
-    id: i32,
-    plain: f32,
+    id: i32
+    plain: f32
 }
 
 @Inspect
 struct Untitled {
-    n: i32,
+    n: i32
 }
 
 fn looks_of(world: &mut World, e: Entity) -> List<string> {
     let mut visitor: any Visitor = Looks { lines: List::empty() }
     world.inspect(e, &mut visitor)
-    let looks = &visitor as? &Looks else return List::empty()
+    let looks = &visitor as ? &Looks else return List::empty()
     let mut out: List<string> = List::empty()
     for line in &looks.lines { out.push(Share::share(line)) }
     out
@@ -365,7 +391,10 @@ fn a_field_is_shown_as_its_annotations_say() {
     world.add(e, Vitals { current: 5, capacity: 100.0, fraction: 0.5, ticks: 9, id: 3, plain: 1.0 })
     let lines = looks_of(&mut world, e)
     assert(has_line(&lines, string::from("current: 0 100 true - hp - false")), "range and suffix")
-    assert(has_line(&lines, string::from("capacity: 1 500 false - - how much it can have false")), "min, max and tooltip")
+    assert(
+        has_line(&lines, string::from("capacity: 1 500 false - - how much it can have false"))
+        "min, max and tooltip"
+    )
     assert(has_line(&lines, string::from("fraction: 0 1 true 0.05 - - false")), "slider and step")
     assert(has_line(&lines, string::from("id: - - false - - - true")), "read only")
     assert(has_line(&lines, string::from("plain: - - false - - - false")), "nothing said of it")
@@ -381,7 +410,7 @@ fn a_hidden_field_is_not_shown() {
     for line in &lines { assert(!line.contains(&"ticks"), "ticks") }
 }
 
-fn icon_of<T: Inspect>() -> string = T::icon();
+fn icon_of<T: Inspect>() -> string = T::icon()
 
 @test
 fn a_type_has_the_icon_it_is_annotated_with() {
@@ -400,7 +429,7 @@ fn bounds_clamp_a_number() {
 @Inspect
 @Icon("camera")
 struct Lens {
-    zoom: f32,
+    zoom: f32
 }
 
 @test
@@ -425,13 +454,13 @@ fn a_component_group_is_begun_with_its_icon() {
     world.add(e, Lens { zoom: 2.0 })
     let mut visitor: any Visitor = Icons { seen: List::empty() }
     world.inspect(e, &mut visitor)
-    let icons = &visitor as? &Icons else return
+    let icons = &visitor as ? &Icons else return
     assert(icons.seen.len == 1 && icons.seen[0] == "camera", "{icons.seen.len}")
 }
 
 /// A visitor that writes down the icon each group begins with.
 struct Icons {
-    seen: List<string>,
+    seen: List<string>
 }
 
 impl Visitor for Icons {
@@ -448,13 +477,13 @@ impl Visitor for Icons {
     fn color(&mut self, name: string, value: &mut Color, look: &Look) {}
     fn color_alpha(&mut self, name: string, value: &mut Color<Translucent>, look: &Look) {}
     fn choice(&mut self, name: string, names: &List<string>, index: &mut usize, look: &Look) {}
-    fn action(&mut self, name: string, label: string) -> bool = false;
+    fn action(&mut self, name: string, label: string) -> bool = false
     fn rotation(&mut self, name: string, value: &mut Quat, look: &Look) {}
 }
 
 /// A visitor that writes down the title and group each field is shown with: `title [group]`.
 struct Titles {
-    lines: List<string>,
+    lines: List<string>
 }
 
 impl Titles {
@@ -478,19 +507,19 @@ impl Visitor for Titles {
     fn color(&mut self, name: string, value: &mut Color, look: &Look) { self.note(name, look) }
     fn color_alpha(&mut self, name: string, value: &mut Color<Translucent>, look: &Look) { self.note(name, look) }
     fn choice(&mut self, name: string, names: &List<string>, index: &mut usize, look: &Look) {}
-    fn action(&mut self, name: string, label: string) -> bool = false;
+    fn action(&mut self, name: string, label: string) -> bool = false
     fn rotation(&mut self, name: string, value: &mut Quat, look: &Look) { self.note(name, look) }
 }
 
 @Inspect
 struct Tuning {
     @Group("Movement")
-    walk_speed: f32,
+    walk_speed: f32
     @Group("Movement")
-    run_speed: f32,
+    run_speed: f32
     @Label("Max HP") @Group("Combat")
-    max_health: i32,
-    plain_field: i32,
+    max_health: i32
+    plain_field: i32
 }
 
 @test
@@ -500,7 +529,7 @@ fn a_field_is_titled_by_its_label_or_its_name_made_readable_and_grouped() {
     world.add(e, Tuning { walk_speed: 1.0, run_speed: 3.0, max_health: 10, plain_field: 0 })
     let mut visitor: any Visitor = Titles { lines: List::empty() }
     world.inspect(e, &mut visitor)
-    let titles = &visitor as? &Titles else return
+    let titles = &visitor as ? &Titles else return
     let lines = &titles.lines
     assert(has_line(lines, string::from("Walk speed [Movement]")), "an unlabelled field in a group")
     assert(has_line(lines, string::from("Run speed [Movement]")), "and the next in it")
@@ -518,8 +547,8 @@ fn a_name_is_made_readable_by_a_capital_and_spaces() {
 
 @Inspect
 struct Paint {
-    wall: Color,
-    glass: Color<Translucent>,
+    wall: Color
+    glass: Color<Translucent>
 }
 
 @test
@@ -542,15 +571,15 @@ enum Grade { Low = 3, Medium = 7, High }
 
 @Inspect
 struct Mover {
-    gait: Gait,
-    grade: Grade,
-    speed: f32,
+    gait: Gait
+    grade: Grade
+    speed: f32
 }
 
 /// A visitor that takes the choice at `pick` for each list it's shown, and writes down the names and where it was.
 struct Chooser {
-    pick: usize,
-    seen: List<string>,
+    pick: usize
+    seen: List<string>
 }
 
 impl Visitor for Chooser {
@@ -573,7 +602,7 @@ impl Visitor for Chooser {
         self.seen.push("{line}at {*index}")
         if self.pick < names.len { *index = self.pick }
     }
-    fn action(&mut self, name: string, label: string) -> bool = false;
+    fn action(&mut self, name: string, label: string) -> bool = false
 }
 
 @test
@@ -584,9 +613,12 @@ fn an_enum_marked_choice_is_a_list_of_its_variants_with_the_one_it_is_picked() {
     // Asked for the one it is already, it keeps it, and says what there is: the names as they're written, and where it is, which isn't what a number written for it says.
     let mut visitor: any Visitor = Chooser { pick: 99, seen: List::empty() }
     world.inspect(e, &mut visitor)
-    let chooser = &visitor as? &Chooser else return
+    let chooser = &visitor as ? &Chooser else return
     assert(has_line(&chooser.seen, string::from("gait: Walk Run Fly at 1")), "the gait")
-    assert(has_line(&chooser.seen, string::from("grade: Low Medium High at 2")), "the grade, by place and not by the 3, 7 and 8 it is written with")
+    assert(
+        has_line(&chooser.seen, string::from("grade: Low Medium High at 2"))
+        "the grade, by place and not by the 3, 7 and 8 it is written with"
+    )
 }
 
 @test
@@ -603,15 +635,15 @@ fn picking_from_the_list_makes_that_variant_of_the_enum() {
 
 @Inspect
 struct Limits {
-    cap: f32?,
-    steps: List<i32>,
+    cap: f32?
+    steps: List<i32>
 }
 
 /// A visitor that writes down what it's shown, flips each switch if `flip`, and presses the button called `press`.
 struct Edits {
-    lines: List<string>,
-    flip: bool,
-    press: string,
+    lines: List<string>
+    flip: bool
+    press: string
 }
 
 impl Visitor for Edits {
@@ -641,7 +673,7 @@ impl Visitor for Edits {
 fn edited(world: &mut World, e: Entity, flip: bool, press: string) -> List<string> {
     let mut visitor: any Visitor = Edits { lines: List::empty(), flip, press }
     world.inspect(e, &mut visitor)
-    let edits = &visitor as? &Edits else return List::empty()
+    let edits = &visitor as ? &Edits else return List::empty()
     let mut out: List<string> = List::empty()
     for line in &edits.lines { out.push(Share::share(line)) }
     out
@@ -658,7 +690,12 @@ fn an_optional_is_a_switch_and_the_value_when_it_has_one() {
     let with = world.spawn()
     world.add(with, Limits { cap: 2.5, steps: List::empty() })
     let shown = edited(&mut world, with, false, string::from(""))
-    assert(has_line(&shown, string::from("cap is true")) && has_line(&shown, string::from("begin cap")) && has_line(&shown, string::from("value = 2.5")), "a switch, on, and the value in a group")
+    assert(
+        has_line(&shown, string::from("cap is true"))
+            && has_line(&shown, string::from("begin cap"))
+            && has_line(&shown, string::from("value = 2.5"))
+        "a switch, on, and the value in a group"
+    )
 }
 
 @test
@@ -683,8 +720,16 @@ fn a_list_shows_its_elements_and_two_buttons_add_and_take_the_last_away() {
     steps.push(9)
     world.add(e, Limits { cap: none, steps })
     let lines = edited(&mut world, e, false, string::from(""))
-    assert(has_line(&lines, string::from("count has 2")) && has_line(&lines, string::from("0 = 4")) && has_line(&lines, string::from("1 = 9")), "its count and elements")
-    assert(has_line(&lines, string::from("button add")) && has_line(&lines, string::from("button remove")), "both buttons")
+    assert(
+        has_line(&lines, string::from("count has 2"))
+            && has_line(&lines, string::from("0 = 4"))
+            && has_line(&lines, string::from("1 = 9"))
+        "its count and elements"
+    )
+    assert(
+        has_line(&lines, string::from("button add")) && has_line(&lines, string::from("button remove"))
+        "both buttons"
+    )
     edited(&mut world, e, false, string::from("add"))
     let added = world.get<Limits>(e) else @fail("no limits")
     assert(added.steps.len == 3 && added.steps[2] == 0, "one more, a default")
@@ -700,9 +745,9 @@ fn a_list_shows_its_elements_and_two_buttons_add_and_take_the_last_away() {
 
 /// A visitor that changes every flag it is shown, if `flip`, and says so only if `honest`.
 struct Flipper {
-    flip: bool,
-    honest: bool,
-    changed: bool,
+    flip: bool
+    honest: bool
+    changed: bool
 }
 
 impl Visitor for Flipper {
@@ -725,7 +770,7 @@ impl Visitor for Flipper {
     fn color_alpha(&mut self, name: string, value: &mut Color<Translucent>, look: &Look) {}
     fn rotation(&mut self, name: string, value: &mut Quat, look: &Look) {}
     fn choice(&mut self, name: string, names: &List<string>, index: &mut usize, look: &Look) {}
-    fn action(&mut self, name: string, label: string) -> bool = false;
+    fn action(&mut self, name: string, label: string) -> bool = false
     fn edited(&mut self) -> bool {
         let was = self.changed
         self.changed = false

@@ -11,8 +11,8 @@ pub fn lights(sky: &scene::Sky, model: &scene::Model, sun: bool) -> List<scene::
 
 /// The component of an entity that gives light, as a torch does: `light` is in the world, and is in the frame while `on`. What sets it keeps it where it is (`Torch`).
 pub struct Lamp {
-    pub light: scene::Light,
-    pub on: bool,
+    pub light: scene::Light
+    pub on: bool
 }
 
 impl ecs::Inspect for Lamp {

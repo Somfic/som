@@ -5,20 +5,20 @@ use som::gpu::ray
 
 /// A surface of triangles whose corners move: `move_to` each step before the cloth's, even if it is still, so it knows how far it went.
 pub struct Surface {
-    pub positions: List<Vec3>,
-    mod indices: List<u32>,
+    pub positions: List<Vec3>
+    mod indices: List<u32>
     /// Where each corner was the step before.
-    mod before: List<Vec3>,
+    mod before: List<Vec3>
     /// A tree over its triangles, built where they started and fitted again where they are.
-    mod tree: ray::Tree,
+    mod tree: ray::Tree
 }
 
 /// A surface read by place: its corners now and the step before, its triangles (three corners each), and its tree. A `Surface`'s lists on the CPU and its buffers on the GPU (`GpuSurface`): both find what a cloth's vertex touches
 /// with the same code (`touch_near`).
 mod trait Skin: ray::Nodes {
-    pub fn corner(&self, i: u32) -> Vec3?;
-    pub fn corner_before(&self, i: u32) -> Vec3?;
-    pub fn index(&self, k: u32) -> u32?;
+    pub fn corner(&self, i: u32) -> Vec3?
+    pub fn corner_before(&self, i: u32) -> Vec3?
+    pub fn index(&self, k: u32) -> u32?
 }
 
 impl ray::Nodes for Surface {
@@ -87,9 +87,9 @@ mod fn touch_near<S: Skin>(skin: &S, p: Vec3, reach: f32) -> Touch? {
 /// Where a cloth vertex touches a surface, as a plane for the step: the nearest point of it, which way is out there (its triangle's front, the way its corners go round anticlockwise), and how far that point moved this step.
 @Copy
 pub struct Touch {
-    pub point: Vec3,
-    pub normal: Vec3,
-    pub moved: Vec3,
+    pub point: Vec3
+    pub normal: Vec3
+    pub moved: Vec3
 }
 
 impl Surface {
@@ -97,7 +97,12 @@ impl Surface {
     pub fn new(positions: List<Vec3>, indices: List<u32>) -> Surface {
         let mut before: List<Vec3> = List::with_capacity(positions.len)
         for p in &positions { before.push(p) }
-        let mut made = Surface { positions, indices, before, tree: ray::Tree { nodes: List::empty(), order: List::empty() } }
+        let mut made = Surface {
+            positions,
+            indices
+            before
+            tree: ray::Tree { nodes: List::empty(), order: List::empty() }
+        }
         made.tree = ray::Tree::build_within(made.boxes().as_slice(), ray::DEPTH)
         made
     }
@@ -113,7 +118,7 @@ impl Surface {
         self.tree.refit(boxes.as_slice())
     }
 
-    pub prop triangles: usize = self.indices.len / 3;
+    pub prop triangles: usize = self.indices.len / 3
 
     /// How far its corner that moved furthest went this step, in metres.
     pub fn furthest_move(&self) -> f32 {
@@ -127,7 +132,7 @@ impl Surface {
     }
 
     /// Its triangles, three corners each.
-    pub fn indices(&self) -> &List<u32> = &self.indices;
+    pub fn indices(&self) -> &List<u32> = &self.indices
 
     /// The box round each triangle where it is now.
     fn boxes(&self) -> List<ray::Bounds> {

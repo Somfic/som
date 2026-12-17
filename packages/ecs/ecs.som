@@ -37,38 +37,46 @@ use som::mem
 /// A thing in a world: a number, and how many things have had it before, so that one kept after it's gone isn't the next to have the number.
 @Copy @Eq
 pub struct Entity {
-    pub index: u32,
-    pub generation: u32,
+    pub index: u32
+    pub generation: u32
 }
 
 impl Entity {
     /// No entity at all: not alive in any world.
-    pub fn nobody() -> Entity = Entity { index: 4294967295, generation: 0 };
+    pub fn nobody() -> Entity = Entity { index: 4294967295, generation: 0 }
 
     /// Whether this is `Entity::nobody()`.
-    pub prop is_nobody: bool = self.index == 4294967295;
+    pub prop is_nobody: bool = self.index == 4294967295
 }
 
 /// The entities of a program, and the components they have.
 pub struct World {
     /// How many entities have had each number, and whether each is alive now.
-    generations: List<u32>,
-    alive: List<bool>,
+    generations: List<u32>
+    alive: List<bool>
     /// The numbers that were despawned and can be used again.
-    free: List<u32>,
+    free: List<u32>
     /// The column of each component type, in the order they were made, which is the order an entity's components are shown in.
-    columns: List<any Storage>,
+    columns: List<any Storage>
     /// Which of `columns` each component type's is, by its `type_id`.
-    kinds: Kinds,
+    kinds: Kinds
     /// Pairs of columns that keep the entities that have both at their front (`group`).
-    groups: List<Grouping>,
+    groups: List<Grouping>
     /// How many times a component has been written: each write is the next number, which the value is stamped with, so what was written after a moment is what has a higher one than the count was then.
-    clock: u64,
+    clock: u64
 }
 
 impl World {
     /// A world with nothing in it.
-    pub fn new() -> World = World { generations: List::empty(), alive: List::empty(), free: List::empty(), columns: List::empty(), kinds: Kinds::empty(), groups: List::empty(), clock: 0 };
+    pub fn new() -> World = World {
+        generations: List::empty()
+        alive: List::empty()
+        free: List::empty()
+        columns: List::empty()
+        kinds: Kinds::empty()
+        groups: List::empty()
+        clock: 0
+    }
 
     /// A new entity, with no components.
     pub fn spawn(&mut self) -> Entity {
@@ -154,14 +162,14 @@ impl World {
     mod fn column<T: Inspect>(&self) -> &Column<T>? {
         let at = self.kinds.find(mem::type_id<T>())?
         let storage = self.columns.get(at)?
-        storage as? &Column<T>
+        storage as ? &Column<T>
     }
 
     /// The column of type `T`, to change, if one was made.
     mod fn column_mut<T: Inspect>(&mut self) -> &mut Column<T>? {
         let at = self.kinds.find(mem::type_id<T>())?
         let storage = self.columns.get_mut(at)?
-        storage as? &mut Column<T>
+        storage as ? &mut Column<T>
     }
 
     /// The column of type `T`, to change, made if there was none: none only if the column at its place isn't one of `T` (which can't be).
@@ -175,7 +183,7 @@ impl World {
             self.columns.len - 1
         }
         let storage = self.columns.get_mut(at)?
-        storage as? &mut Column<T>
+        storage as ? &mut Column<T>
     }
 
     /// The column of the type whose `type_id` is `id`, without its type, if one was made.
@@ -243,7 +251,7 @@ impl World {
 
     /// How many times a component has been written, `add` and `get_mut` and an edit through `inspect` (a visitor that says it changed something) each counting one. What a system keeps to ask what changed since it last ran:
     /// it asks `changed` with the clock it kept, and keeps the clock as it is when it is done, which leaves out its own writes. A clock of 0 is before anything: every component is changed since.
-    pub fn clock(&self) -> u64 = self.clock;
+    pub fn clock(&self) -> u64 = self.clock
 
     /// The entities whose component of type `T` was written after `since`, a clock `clock` gave: a new component is written, so a system asking from 0 sees all of them. They are "maybe changed": `get_mut` marks without knowing what is done with it.
     pub fn changed<T: Inspect>(&self, since: u64) -> List<Entity> {

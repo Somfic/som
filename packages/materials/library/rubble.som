@@ -2,10 +2,10 @@
 
 /// Rubble, laid as `laid` lays it (`wall_rubble`), each stone filled with a stone's face (`stone_face`), in joints of mortar (`mortar`), weathered as `W` says.
 pub fn rubble<W: looks::Weather>(laid: patterns::Rubble) -> kit::Material = kit::Material {
-    look: kit::Shader { make: () => gbuffer::Look::of(looks::laid_weathered<patterns::Rubble, W>) },
-    laid: patterns::laid(&laid, 1.0),
+    look: kit::Shader { make: () => gbuffer::Look::of(looks::laid_weathered<patterns::Rubble, W>) }
+    laid: patterns::laid(&laid, 1.0)
     ..kit::Material::painted(string::from("rubble"), stone_face()).seamed(mortar_painter())
-};
+}
 
 /// Stones about 30 centimetres apart, half as long again as they are high, in joints of three.
-pub fn wall_rubble() -> patterns::Rubble = patterns::Rubble { size: 0.3, long: 1.5, irregular: 0.9, joint: 0.03 };
+pub fn wall_rubble() -> patterns::Rubble = patterns::Rubble { size: 0.3, long: 1.5, irregular: 0.9, joint: 0.03 }

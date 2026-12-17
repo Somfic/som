@@ -3,21 +3,21 @@
 /// How a scene's stone weathers: a colour it is multiplied by at a place, by what the corners of its face told of what is round it (`structure::Shade`: a hole above, the top of the
 /// face, the middle of a walk, how high). A look is made for each (`weathered<W>`), so a scene can have weather of its own: `Aged` and burnt where it was breached, say.
 pub trait Weather {
-    pub fn shade(s: &structure::Shade) -> Vec4;
+    pub fn shade(s: &structure::Shade) -> Vec4
 }
 
 /// Not weathered at all.
 pub struct Clean {}
 
 impl Weather for Clean {
-    fn shade(s: &structure::Shade) -> Vec4 = vec4(1.0, 1.0, 1.0, 1.0);
+    fn shade(s: &structure::Shade) -> Vec4 = vec4(1.0, 1.0, 1.0, 1.0)
 }
 
 /// Old stone: `aged`.
 pub struct Aged {}
 
 impl Weather for Aged {
-    fn shade(s: &structure::Shade) -> Vec4 = aged(s);
+    fn shade(s: &structure::Shade) -> Vec4 = aged(s)
 }
 
 /// How old stone is weathered: blotches of damp and soot, dirt splashed up from the ground, rain streaks running down under every hole and the top of the face, a green of damp near the

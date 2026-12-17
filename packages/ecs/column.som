@@ -33,28 +33,36 @@ mod trait Storage {
 /// Whose a value in a column is, and when it was written and when it came: kept together, so taking a value away moves one of these and the value.
 @Copy
 struct Row {
-    entity: Entity,
+    entity: Entity
     /// When the value was last written: the world's count of its writes then.
-    stamp: u64,
+    stamp: u64
     /// When the value came, where its entity had none: a value written again keeps it.
-    added: u64,
+    added: u64
 }
 
 /// A sparse set: `sparse[number]` is where an entity's value is in `values`, which are together, with `rows` saying whose each is.
 mod struct Column<T> {
-    sparse: List<i32>,
-    rows: List<Row>,
-    values: List<T>,
+    sparse: List<i32>
+    rows: List<Row>
+    values: List<T>
     /// Who had a value taken away, and when, in the order it happened: what `removed` is asked of.
-    gone: List<Entity>,
-    gone_at: List<u64>,
+    gone: List<Entity>
+    gone_at: List<u64>
     /// The values lent out (`World::take`) and when each had come, which it keeps when it is put back (`World::put`): a value lent is neither taken away nor added.
-    lent: List<Entity>,
-    lent_added: List<u64>,
+    lent: List<Entity>
+    lent_added: List<u64>
 }
 
 impl<T> Column<T> {
-    mod fn empty() -> Column<T> = Column { sparse: List::empty(), rows: List::empty(), values: List::empty(), gone: List::empty(), gone_at: List::empty(), lent: List::empty(), lent_added: List::empty() };
+    mod fn empty() -> Column<T> = Column {
+        sparse: List::empty()
+        rows: List::empty()
+        values: List::empty()
+        gone: List::empty()
+        gone_at: List::empty()
+        lent: List::empty()
+        lent_added: List::empty()
+    }
 
     /// Where `e`'s value is in `values`, if it has one: its number leads there, and the entity there is this one and not an earlier one of the number.
     mod fn slot(&self, e: Entity) -> usize? {
@@ -180,9 +188,9 @@ impl<T> Column<T> {
 }
 
 impl<T: Inspect> Storage for Column<T> {
-    fn name(&self) -> string = mem::type_name<T>();
+    fn name(&self) -> string = mem::type_name<T>()
 
-    fn icon(&self) -> string = T::icon();
+    fn icon(&self) -> string = T::icon()
 
     fn has(&self, e: Entity) -> bool {
         let found = self.slot(e)
@@ -232,7 +240,7 @@ impl<T: Inspect> Storage for Column<T> {
         out
     }
 
-    fn slot_of(&self, e: Entity) -> usize? = self.slot(e);
+    fn slot_of(&self, e: Entity) -> usize? = self.slot(e)
 
     fn entity_at(&self, slot: usize) -> Entity? {
         let row = self.rows.get(slot)?

@@ -16,134 +16,152 @@
 //! }
 //! ```
 
-
 /// `@Min(0.0)`: the number is not below it.
 pub struct Min {
-    pub value: f32,
+    pub value: f32
 }
 
 impl Min {
-    pub fn of(value: f32) -> Min = Min { value };
+    pub fn of(value: f32) -> Min = Min { value }
 }
 
 /// `@Max(1.0)`: the number is not above it.
 pub struct Max {
-    pub value: f32,
+    pub value: f32
 }
 
 impl Max {
-    pub fn of(value: f32) -> Max = Max { value };
+    pub fn of(value: f32) -> Max = Max { value }
 }
 
 /// `@Range(0..10)`: the number is from 0 to 10, shown as a slider. For whole numbers; `@Slider(0.0, 1.0)` is the same for any.
 pub struct Range {
-    pub low: f32,
-    pub high: f32,
+    pub low: f32
+    pub high: f32
 }
 
 impl Range {
-    pub fn of(range: som::iter::Range<i32>) -> Range = Range { low: range.start as f32, high: range.end as f32 };
+    pub fn of(range: som::iter::Range<i32>) -> Range = Range { low: range.start as f32, high: range.end as f32 }
 }
 
 /// `@Slider(0.0, 1.0)`: the number is from the first to the second, shown as a slider.
 pub struct Slider {
-    pub low: f32,
-    pub high: f32,
+    pub low: f32
+    pub high: f32
 }
 
 impl Slider {
-    pub fn of(low: f32, high: f32) -> Slider = Slider { low, high };
+    pub fn of(low: f32, high: f32) -> Slider = Slider { low, high }
 }
 
 /// `@Step(0.5)`: how much dragging or the arrow keys change it by.
 pub struct Step {
-    pub value: f32,
+    pub value: f32
 }
 
 impl Step {
-    pub fn of(value: f32) -> Step = Step { value };
+    pub fn of(value: f32) -> Step = Step { value }
 }
 
 /// `@Suffix("m")`: a unit after the number.
 pub struct Suffix {
-    pub text: string,
+    pub text: string
 }
 
 impl Suffix {
-    pub fn of(text: string) -> Suffix = Suffix { text };
+    pub fn of(text: string) -> Suffix = Suffix { text }
 }
 
 /// `@Tooltip("how far it sees")`: what's said when the mouse rests on the field's name.
 pub struct Tooltip {
-    pub text: string,
+    pub text: string
 }
 
 impl Tooltip {
-    pub fn of(text: string) -> Tooltip = Tooltip { text };
+    pub fn of(text: string) -> Tooltip = Tooltip { text }
 }
 
 /// `@Label("Max health")`: what the field is called where it's shown, in place of its name made readable (`max_health` is "Max health").
 pub struct Label {
-    pub text: string,
+    pub text: string
 }
 
 impl Label {
-    pub fn of(text: string) -> Label = Label { text };
+    pub fn of(text: string) -> Label = Label { text }
 }
 
 /// `@Group("Movement")`: the field is shown under a heading of that name, with the fields after it that are in the same group.
 pub struct Group {
-    pub name: string,
+    pub name: string
 }
 
 impl Group {
-    pub fn of(name: string) -> Group = Group { name };
+    pub fn of(name: string) -> Group = Group { name }
 }
 
 /// `@Hidden`: the field isn't shown.
 pub struct Hidden {}
 
 impl Hidden {
-    pub fn of() -> Hidden = Hidden {};
+    pub fn of() -> Hidden = Hidden {}
 }
 
 /// `@Readonly`: the field is shown and not changed.
 pub struct Readonly {}
 
 impl Readonly {
-    pub fn of() -> Readonly = Readonly {};
+    pub fn of() -> Readonly = Readonly {}
 }
 
 /// `@Icon("camera")` above a struct: the picture a component or an entity has in a list of them, by its name in the user interface's icons (`Inspect::icon`).
 pub struct Icon {
-    pub name: string,
+    pub name: string
 }
 
 impl Icon {
-    pub fn of(name: string) -> Icon = Icon { name };
+    pub fn of(name: string) -> Icon = Icon { name }
 }
 
 /// How one field is shown: the bounds its number has, whether it's a slider, its step, unit and tooltip, and whether it can be changed.
 pub struct Look {
-    pub min: f32?,
-    pub max: f32?,
-    pub slider: bool,
-    pub step: f32?,
-    pub suffix: string?,
-    pub tooltip: string?,
-    pub readonly: bool,
+    pub min: f32?
+    pub max: f32?
+    pub slider: bool
+    pub step: f32?
+    pub suffix: string?
+    pub tooltip: string?
+    pub readonly: bool
     /// What it's called where it's shown, if it's said: else `title` makes its name readable.
-    pub label: string?,
+    pub label: string?
     /// The heading of the group it's in, if it's in one.
-    pub group: string?,
+    pub group: string?
 }
 
 impl Look {
     /// A field with nothing said of it.
-    pub fn plain() -> Look = Look { min: none, max: none, slider: false, step: none, suffix: none, tooltip: none, readonly: false, label: none, group: none };
+    pub fn plain() -> Look = Look {
+        min: none
+        max: none
+        slider: false
+        step: none
+        suffix: none
+        tooltip: none
+        readonly: false
+        label: none
+        group: none
+    }
 
     /// What a field's annotations make of it: where the derive reads each (`@annotation(f, Min)`) and gives it, or `none`.
-    pub fn of(min: Min?, max: Max?, range: Range?, slider: Slider?, step: Step?, suffix: Suffix?, tooltip: Tooltip?, readonly: Readonly?) -> Look {
+    pub fn of(
+        min: Min?
+        max: Max?
+        range: Range?
+        slider: Slider?
+        step: Step?
+        suffix: Suffix?
+        tooltip: Tooltip?
+        readonly: Readonly?
+    ) -> Look {
         let mut look = Look::plain()
         if min { look.min = min.value }
         if max { look.max = max.value }
@@ -179,7 +197,7 @@ impl Look {
     }
 
     /// Whether the field is annotated `@Hidden`.
-    pub fn hides(hidden: Hidden?) -> bool = hidden != none;
+    pub fn hides(hidden: Hidden?) -> bool = hidden != none
 
     /// `value` as the field's bounds leave it: not below its minimum, not above its maximum.
     pub fn bounded(&self, value: f32) -> f32 {

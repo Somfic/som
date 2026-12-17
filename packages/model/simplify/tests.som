@@ -3,7 +3,9 @@
 /// A square grid `n` vertices a side, 1 across, at height `z`, facing +z: two triangles a square.
 fn grid(n: usize, z: f32, positions: &mut List<Vec3>, indices: &mut List<u32>) {
     let first = positions.len as u32
-    for row in 0..n { for column in 0..n { positions.push(vec3(column as f32 / (n - 1) as f32, row as f32 / (n - 1) as f32, z)) } }
+    for row in 0..n {
+        for column in 0..n { positions.push(vec3(column as f32 / (n - 1) as f32, row as f32 / (n - 1) as f32, z)) }
+    }
     for row in 0..n - 1 {
         for column in 0..n - 1 {
             let at = first + (row * n + column) as u32
@@ -87,7 +89,9 @@ fn ball(rings: usize) -> (List<Vec3>, List<u32>) {
     for a in 0..around { for i in [0, at(1, a + 1), at(1, a)] { indices.push(i) } }
     for r in 1..rings {
         for a in 0..around {
-            for i in [at(r, a), at(r, a + 1), at(r + 1, a + 1), at(r, a), at(r + 1, a + 1), at(r + 1, a)] { indices.push(i) }
+            for i in [at(r, a), at(r, a + 1), at(r + 1, a + 1), at(r, a), at(r + 1, a + 1), at(r + 1, a)] {
+                indices.push(i)
+            }
         }
     }
     for a in 0..around { for i in [at(rings, a), at(rings, a + 1), bottom] { indices.push(i) } }
@@ -170,7 +174,9 @@ fn a_mesh_simplified_by_its_facing_leaves_no_triangle_facing_against_its_corners
         let x = p.x - 0.5
         // A V-shaped crease: the sides lean toward it.
         p.z = (x.abs() * 0.4).min(0.01) - 0.01
-        normals.push(if x.abs() * 0.4 < 0.01 { vec3(if x < 0.0 { 0.4 } else { -0.4 }, 0.0, 1.0).normalized } else { vec3(0.0, 0.0, 1.0) })
+        normals.push(if x.abs() * 0.4 < 0.01 { vec3(if x < 0.0 { 0.4 } else { -0.4 }, 0.0, 1.0).normalized } else {
+            vec3(0.0, 0.0, 1.0)
+        })
     }
     let out = simplify_facing(&positions, &normals, &indices, 40)
     for t in 0..out.indices.len / 3 {

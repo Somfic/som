@@ -96,7 +96,9 @@ fn a_gradient_is_close_in_bc1() {
             for y in 0..4 {
                 for x in 0..4 {
                     for channel in 0..3 {
-                        let want = (pixels.as_slice().get(((((by * 4 + y) * 16 + bx * 4 + x) * 4) + channel) as usize) else 0) as i32
+                        let want = (
+                            pixels.as_slice().get(((((by * 4 + y) * 16 + bx * 4 + x) * 4) + channel) as usize) else 0
+                        ) as i32
                         let got = bc1_channel(level.as_slice(), ((by * 4 + bx) * 8) as usize, x, y, channel)
                         worst = worst.max((got - want).abs())
                     }
@@ -128,7 +130,10 @@ fn blocks_kept_in_a_file_come_back_the_same() {
     let pixels = test_pixels(16, 16, (x: i32, y: i32) => (x * 16, y * 16, x * y, 255))
     let made = encode_cached(pixels.as_slice(), 16, 16, BC1, ".build/test_blocks")
     let again = encode_cached(pixels.as_slice(), 16, 16, BC1, ".build/test_blocks")
-    assert(made.levels.len == again.levels.len && made.width == again.width && made.format == again.format, "the blocks came back different in kind")
+    assert(
+        made.levels.len == again.levels.len && made.width == again.width && made.format == again.format
+        "the blocks came back different in kind"
+    )
     for l in 0..made.levels.len {
         let a = made.levels.get(l) else return
         let b = again.levels.get(l) else return

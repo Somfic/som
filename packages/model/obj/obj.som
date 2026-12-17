@@ -15,39 +15,39 @@ use som::io
 /// triangle, by their places among them. A vertex is a point with the texture coordinate and
 /// normal a corner gives it, so a point seen with two normals is two vertices.
 pkg struct Part {
-    pkg name: string,
+    pkg name: string
     /// The `usemtl` it was made with, `""` if none.
-    pkg material: string,
-    pkg positions: List<Vec3>,
+    pkg material: string
+    pkg positions: List<Vec3>
     /// Each vertex's normal, as the file wrote it. Empty if no corner of the part has one;
     /// else one for each vertex, `(0, 0, 0)` for a corner without.
-    pkg normals: List<Vec3>,
+    pkg normals: List<Vec3>
     /// Each vertex's texture coordinate, `u` and `v`. Empty if no corner has one; else one for
     /// each vertex, `(0, 0)` for a corner without.
-    pkg uvs: List<Vec2>,
-    pkg indices: List<u32>,
+    pkg uvs: List<Vec2>
+    pkg indices: List<u32>
 }
 
 /// A model's parts, each with the triangles of its faces.
 pkg struct Model {
     /// The file its `mtllib` names, which says what each part's material looks like; `""` if it
     /// names none.
-    pkg library: string,
-    pkg parts: List<Part>,
+    pkg library: string
+    pkg parts: List<Part>
 }
 
 /// What a face's corner `p/t/n` names, each counted from 0: `NONE` for a `t` or `n` it leaves
 /// out.
 @Copy @Eq @Hash
 struct Corner {
-    point: u32,
-    uv: u32,
-    normal: u32,
+    point: u32
+    uv: u32
+    normal: u32
 }
 
 impl Model {
     /// The model in the file at `path`.
-    pkg fn read(path: string) -> Model! {
+    pkg fn read(path: string) -> Model!{
         let text = io::File::read(path)?
         Model::parse(&text)
     }
@@ -109,7 +109,11 @@ impl Model {
                     i = skip_spaces(bytes, i, end)
                     if i >= end { break }
                     let next = word_end(bytes, i, end)
-                    let named = corner(bytes, i, next, points.len, uvs.len, normals.len) else { whole = false; i = next; continue }
+                    let named = corner(bytes, i, next, points.len, uvs.len, normals.len) else {
+                        whole = false
+                        i = next
+                        continue
+                    }
                     face.push(named)
                     i = next
                 }
@@ -148,17 +152,25 @@ impl Model {
     /// Adds the part `name`, made of `material`, of the triangles `corners` makes of `points`,
     /// `uvs` and `normals`, with a vertex for each corner that isn't another's: none if it has no
     /// triangles.
-    fn add(&mut self, name: &string, material: &string, corners: &List<Corner>, points: &List<Vec3>, uvs: &List<Vec2>, normals: &List<Vec3>) {
+    fn add(
+        &mut self
+        name: &string
+        material: &string
+        corners: &List<Corner>
+        points: &List<Vec3>
+        uvs: &List<Vec2>
+        normals: &List<Vec3>
+    ) {
         if corners.is_empty { return }
         let own_name = name.slice(0, name.len) else return
         let own_material = material.slice(0, material.len) else return
         let mut part = Part {
-            name: own_name,
-            material: own_material,
-            positions: List::empty(),
-            normals: List::empty(),
-            uvs: List::empty(),
-            indices: List::with_capacity(corners.len),
+            name: own_name
+            material: own_material
+            positions: List::empty()
+            normals: List::empty()
+            uvs: List::empty()
+            indices: List::with_capacity(corners.len)
         }
         // Where each corner is among the part's vertices, once it has one.
         let mut seen: Map<Corner, u32> = Map::with_capacity(corners.len)
@@ -325,29 +337,29 @@ fn number(bytes: &[u8], at: &mut usize, end: usize) -> f32 {
 /// models draw with, the rest read past. A file name is as written, `""` if there is none,
 /// its backslashes slashes.
 pkg struct Material {
-    pkg name: string,
+    pkg name: string
     /// `Kd`, how much of its red, green and blue the surface gives back: `(1, 1, 1)` if the file
     /// doesn't say.
-    pkg diffuse: Color<Linear>,
+    pkg diffuse: Color<Linear>
     /// `map_Kd`: a picture the diffuse colour is taken from, over the surface by its texture
     /// coordinates.
-    pkg diffuse_map: string,
+    pkg diffuse_map: string
     /// `map_d`: a picture of where the surface is there, its white, and where it isn't: leaves
     /// and chains.
-    pkg mask_map: string,
+    pkg mask_map: string
     /// `map_bump`, or `bump`: a picture of the surface's bumps, a height at each point: white
     /// is high.
-    pkg bump_map: string,
+    pkg bump_map: string
     /// `norm`, or `map_Kn`: a picture of which way the surface faces at each point, as a normal
     /// map has it: red, green and blue the way across, up and out of it, from -1 to 1.
-    pkg normal_map: string,
+    pkg normal_map: string
     /// How much the surface's bumps matter, the `-bm` of the line that names their picture: 1 if
     /// it has none.
-    pkg bump_scale: f32,
+    pkg bump_scale: f32
 }
 
 /// The materials in the `.mtl` file at `path`, in the order it makes them.
-pkg fn read_materials(path: string) -> List<Material>! {
+pkg fn read_materials(path: string) -> List<Material> !{
     let text = io::File::read(path)?
     parse_materials(&text)
 }
@@ -365,15 +377,17 @@ pkg fn parse_materials(text: &string) -> List<Material> {
         let keyword = text.slice(i, word) else string::from("")
         let value = skip_spaces(bytes, word, end)
         if keyword == "newmtl" {
-            materials.push(Material {
-                name: rest(text, value, end),
-                diffuse: linear(1.0, 1.0, 1.0),
-                diffuse_map: string::from(""),
-                mask_map: string::from(""),
-                bump_map: string::from(""),
-                normal_map: string::from(""),
-                bump_scale: 1.0,
-            })
+            materials.push(
+                Material {
+                    name: rest(text, value, end)
+                    diffuse: linear(1.0, 1.0, 1.0)
+                    diffuse_map: string::from("")
+                    mask_map: string::from("")
+                    bump_map: string::from("")
+                    normal_map: string::from("")
+                    bump_scale: 1.0
+                }
+            )
         } else if materials.len > 0 {
             let last = materials.get_mut(materials.len - 1)
             if last {

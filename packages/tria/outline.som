@@ -24,18 +24,18 @@ pub fn from_euler(degrees: Vec3) -> Quat {
 /// What is drawn of one entity's components: each is a card, `begin` at the top of a component opens it and the groups in it make
 /// their fields' labels longer, `position.x`.
 struct Rows {
-    ctx: CuiCtx,
+    ctx: CuiCtx
     /// Which cards are folded, as `Dev` keeps them, put here while the rows are made: "entity:component".
-    folded: List<string>,
-    entity: u32,
+    folded: List<string>
+    entity: u32
     /// The groups being shown, from the component down.
-    path: List<string>,
+    path: List<string>
     /// Whether the card the rows are in is open.
-    drawn: bool,
+    drawn: bool
     /// The group the last field was in: "" for none.
-    group: string,
+    group: string
     /// Whether a row changed a value, or a button was pressed, since `edited` was last asked: what tells a world a component was edited and not only drawn.
-    changed: bool,
+    changed: bool
 }
 
 impl Rows {
@@ -183,7 +183,12 @@ impl ecs::Visitor for Rows {
         let c = *value as Vec4
         let mut picked = CuiColor { r: byte_of(c.x), g: byte_of(c.y), b: byte_of(c.z), a: byte_of(c.w) }
         if cui_prop_color_ex(self.ctx, self.path_label(name, look).c_str, &mut picked, &opts) {
-            let made = vec4(picked.r as f32 / 255.0, picked.g as f32 / 255.0, picked.b as f32 / 255.0, picked.a as f32 / 255.0)
+            let made = vec4(
+                picked.r as f32 / 255.0
+                picked.g as f32 / 255.0
+                picked.b as f32 / 255.0
+                picked.a as f32 / 255.0
+            )
             *value = made as Color<Translucent>
             self.changed = true
         }
@@ -271,7 +276,7 @@ impl Rows {
 }
 
 /// A number from 0 to 1 as a byte of a colour: 255 for all of it.
-fn byte_of(v: f32) -> u8 = (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+fn byte_of(v: f32) -> u8 = (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8
 
 /// A component type's name as its card says it: without the module, `Transform` for `std::data::Transform`.
 fn short_type(full: string) -> string {
@@ -356,8 +361,19 @@ impl Dev {
             cui_box_begin(ctx, &stack)
             if !self.selected.is_nobody {
                 cui_label(ctx, self.name_of(world, self.selected).c_str)
-                cui_muted(ctx, "entity {self.selected.index}, {world.components_of(self.selected).len} components".c_str)
-                let mut rows: any ecs::Visitor = Rows { ctx, folded: List::empty(), entity: self.selected.index, path: List::empty(), drawn: false, group: string::from(""), changed: false }
+                cui_muted(
+                    ctx
+                    "entity {self.selected.index}, {world.components_of(self.selected).len} components".c_str
+                )
+                let mut rows: any ecs::Visitor = Rows {
+                    ctx,
+                    folded: List::empty()
+                    entity: self.selected.index
+                    path: List::empty()
+                    drawn: false
+                    group: string::from("")
+                    changed: false
+                }
                 self.show_components(&mut rows, world)
             } else {
                 cui_muted(ctx, "Pick an entity in the Scene panel to see its components.".c_str)
@@ -370,10 +386,10 @@ impl Dev {
 
     /// Shows the picked entity's components to `rows`, with the folded cards `Dev` keeps handed to it and taken back.
     fn show_components(&mut self, rows: &mut any ecs::Visitor, world: &mut ecs::World) {
-        let this = rows as? &mut Rows else return
+        let this = rows as ? &mut Rows else return
         mem::swap(&mut self.folded, &mut this.folded)
         world.inspect(self.selected, rows)
-        let back = rows as? &mut Rows else return
+        let back = rows as ? &mut Rows else return
         mem::swap(&mut self.folded, &mut back.folded)
     }
 }

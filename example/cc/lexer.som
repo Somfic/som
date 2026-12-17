@@ -26,11 +26,11 @@ mod fn token(kind: Kind, text: string, value: i64, line: i64) -> Token {
 
 /// The value of the escape `\c`.
 mod fn escape(c: u8) -> i64 {
-    if c == 110 { 10 }        // \n
-    else if c == 116 { 9 }    // \t
-    else if c == 114 { 13 }   // \r
-    else if c == 48 { 0 }     // \0
-    else { c as i64 }         // \\, \', \"
+    if c == 110 { 10 } // \n
+    else if c == 116 { 9 } // \t
+    else if c == 114 { 13 } // \r
+    else if c == 48 { 0 } // \0
+    else { c as i64 } // \\, \', \"
 }
 
 mod fn tokenize(src: &string) -> List<Token> {
@@ -127,4 +127,3 @@ mod fn tokenize(src: &string) -> List<Token> {
     tokens.push(token(Kind::End, "end of input", 0, line))
     tokens
 }
-

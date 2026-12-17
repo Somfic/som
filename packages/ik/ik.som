@@ -61,7 +61,15 @@ fn position_of(skeleton: &anim::Skeleton, pose: &anim::Pose, joint: usize) -> Ve
 /// An arm or a leg, `root`, `mid` and `tip` joints (the shoulder, elbow and wrist; the hip, knee and ankle) with `mid` below `root` and `tip` below `mid`: turns the root and the middle so that the tip is at `target`
 /// in the model, solved exactly. `pole` is a place the bend points toward (the knee toward a point in front of the leg): it picks which way the elbow or knee goes of the many that reach. A target
 /// farther than the limb reaches, or nearer than a bent limb can fold to, gets the nearest it can: straight toward it, or as folded as it goes. Whether the target was reached.
-pub fn two_bone(skeleton: &anim::Skeleton, pose: &mut anim::Pose, root: usize, mid: usize, tip: usize, target: Vec3, pole: Vec3) -> bool {
+pub fn two_bone(
+    skeleton: &anim::Skeleton
+    pose: &mut anim::Pose
+    root: usize
+    mid: usize
+    tip: usize
+    target: Vec3
+    pole: Vec3
+) -> bool {
     let places = pose.places(skeleton)
     let r = places.get(root) else return false
     let m = places.get(mid) else return false
@@ -86,7 +94,9 @@ pub fn two_bone(skeleton: &anim::Skeleton, pose: &mut anim::Pose, root: usize, m
         let now = m.position - start
         across = now - way * now.dot(way)
     }
-    if across.length < 0.000001 { across = if way.x.abs() < 0.9 { way.cross(vec3(1.0, 0.0, 0.0)) } else { way.cross(vec3(0.0, 1.0, 0.0)) } }
+    if across.length < 0.000001 {
+        across = if way.x.abs() < 0.9 { way.cross(vec3(1.0, 0.0, 0.0)) } else { way.cross(vec3(0.0, 1.0, 0.0)) }
+    }
     let side = across.normalized
     let bent = start + (way * cosine + side * sine) * upper
     turn_joint(skeleton, pose, root, turn_between(m.position - start, bent - start))
@@ -114,7 +124,14 @@ pub fn aim(skeleton: &anim::Skeleton, pose: &mut anim::Pose, joint: usize, axis:
 /// A chain of joints `chain`, from the root to the tip, each a child of the one before (a spine and a neck, a tail, a hand reaching), turned so that the tip is at `target` in the model, or as near as it comes. Found by FABRIK: the
 /// chain is reached from its tip to the target and then back out from its root, over and over, and its joints turned to the bones' new ways, each then kept within its `limits` (a `Limits` for each joint of the skeleton, or none:
 /// `List::empty()`), so what the pose can't be in isn't where it ends. At most `iterations` times over, fewer when the tip is there. Whether it is.
-pub fn fabrik(skeleton: &anim::Skeleton, pose: &mut anim::Pose, chain: &List<usize>, target: Vec3, limits: &List<anim::Limits>, iterations: i32) -> bool {
+pub fn fabrik(
+    skeleton: &anim::Skeleton
+    pose: &mut anim::Pose
+    chain: &List<usize>
+    target: Vec3
+    limits: &List<anim::Limits>
+    iterations: i32
+) -> bool {
     let count = chain.len
     if count < 2 { return false }
     let places = pose.places(skeleton)
@@ -170,7 +187,7 @@ pub fn fabrik(skeleton: &anim::Skeleton, pose: &mut anim::Pose, chain: &List<usi
 }
 
 /// One pass of FABRIK over `points` (the chain's joints' places, root first, the tip last) with `lengths` between them: the tip put at `target` and each joint before it pulled to its bone's length from the one after, and then
-/// the root put back at `root` and each joint after it pushed out to its length from the one before. A target past the chain's `total` reach has the chain stretched straight at it. 
+/// the root put back at `root` and each joint after it pushed out to its length from the one before. A target past the chain's `total` reach has the chain stretched straight at it.
 fn reach_pass(points: &mut List<Vec3>, lengths: &List<f32>, target: Vec3, root: Vec3, total: f32) {
     let count = points.len
     if (target - root).length >= total {

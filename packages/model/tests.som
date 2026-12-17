@@ -1,13 +1,27 @@
 // `som test packages/model` runs these, with the rest of the model's.
 
 fn mesh_of(name: string, material: usize) -> Mesh {
-    Mesh { name, material, positions: List::empty(), normals: List::empty(), uvs: List::empty(), indices: List::empty() }
+    Mesh {
+        name,
+        material
+        positions: List::empty()
+        normals: List::empty()
+        uvs: List::empty()
+        indices: List::empty()
+    }
 }
 
 fn made_of(meshes: List<Mesh>, materials: usize) -> Model {
     let mut all: List<Material> = List::empty()
     for _ in 0..materials { all.push(Material { pbr: gltf::Material::new() }) }
-    Model { meshes, materials: all, pictures: List::empty(), lamps: List::empty(), skeleton: none, clips: List::empty() }
+    Model {
+        meshes,
+        materials: all
+        pictures: List::empty()
+        lamps: List::empty()
+        skeleton: none
+        clips: List::empty()
+    }
 }
 
 @test
@@ -22,13 +36,21 @@ fn the_meshes_named_get_the_material_of_skin_and_the_others_are_left_as_they_are
     let scatter = head.pbr.scatter else @fail("the head doesn't scatter")
     let volume = head.pbr.volume else @fail("the head has no volume")
     let skin = Skin::human()
-    assert(scatter.tail == skin.tail && scatter.scatter_strength_factor == skin.strength && scatter.multiscatter_color_factor == skin.colour, "what the preset says")
+    assert(
+        scatter.tail == skin.tail
+            && scatter.scatter_strength_factor == skin.strength
+            && scatter.multiscatter_color_factor == skin.colour
+        "what the preset says"
+    )
     assert_eq(volume.thickness_factor, skin.thickness, "its thin parts' thickness")
     // The mean free path of each colour is the preset's: the light kept over the mean distance is exp(-mean / distance).
     let mean = (skin.distance.x + skin.distance.y + skin.distance.z) / 3.0
     let distance = volume.attenuation_distance else @fail("no distance")
     assert((distance - mean).abs() < 0.00001, "the mean distance {distance}")
-    assert(((-volume.attenuation_color.x.ln()) / distance - 1.0 / skin.distance.x).abs() < 0.5, "red's mean free path is {1.0 / ((-volume.attenuation_color.x.ln()) / distance)}")
+    assert(
+        ((-volume.attenuation_color.x.ln()) / distance - 1.0 / skin.distance.x).abs() < 0.5
+        "red's mean free path is {1.0 / ((-volume.attenuation_color.x.ln()) / distance)}"
+    )
     assert(volume.attenuation_color.x > volume.attenuation_color.z, "red goes further than blue")
     let jacket = model.materials.get(1) else @fail("no jacket material")
     assert(jacket.pbr.scatter == none && jacket.pbr.volume == none, "the jacket is as it was")
@@ -54,7 +76,10 @@ fn skin_is_the_kind_of_skin_and_a_kind_can_be_given_by_name() {
     let head = model.materials.get(0) else @fail("no head material")
     let eyes = model.materials.get(1) else @fail("no eye material")
     let jacket = model.materials.get(2) else @fail("no jacket material")
-    assert(head.kind == Kind::Skin && eyes.kind == Kind::Eyes && jacket.kind == Kind::Default, "each its kind: {head.kind}, {eyes.kind}, {jacket.kind}")
+    assert(
+        head.kind == Kind::Skin && eyes.kind == Kind::Eyes && jacket.kind == Kind::Default
+        "each its kind: {head.kind}, {eyes.kind}, {jacket.kind}"
+    )
     assert((Kind::Eyes as usize) < KINDS && (Kind::Metal as usize) < KINDS, "the kinds fit a renderer's table")
 }
 

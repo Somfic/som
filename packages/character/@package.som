@@ -1,4 +1,1 @@
-Package {
-    name: "character"
-    uses: [local("../jolt"), local("../physics")]
-}
+Package { name: "character", uses: [local("../jolt"), local("../physics")] }

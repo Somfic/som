@@ -7,11 +7,11 @@ pkg @const CLIP_FPS: f32 = 30.0
 
 /// A skin made into a skeleton, and how the file's numbers for its joints are the skeleton's.
 pkg struct Rig {
-    pkg skeleton: anim::Skeleton,
+    pkg skeleton: anim::Skeleton
     /// The node each joint of the skeleton is, in the skeleton's order: where an animation's channels find it.
-    pkg nodes: List<usize>,
+    pkg nodes: List<usize>
     /// The joint of the skeleton for each place in the skin's `joints`: what a vertex's `JOINTS_0` numbers go through to be the skeleton's.
-    pkg of_skin_joint: List<usize>,
+    pkg of_skin_joint: List<usize>
 }
 
 impl Rig {
@@ -46,15 +46,20 @@ fn placed(m: Mat4) -> Transform {
     let nx = x * (1.0 / sx)
     let ny = y * (1.0 / sy)
     let nz = z * (1.0 / sz)
-    let turn = mat4(vec4(nx.x, nx.y, nx.z, 0.0), vec4(ny.x, ny.y, ny.z, 0.0), vec4(nz.x, nz.y, nz.z, 0.0), vec4(0.0, 0.0, 0.0, 1.0))
+    let turn = mat4(
+        vec4(nx.x, nx.y, nx.z, 0.0)
+        vec4(ny.x, ny.y, ny.z, 0.0)
+        vec4(nz.x, nz.y, nz.z, 0.0)
+        vec4(0.0, 0.0, 0.0, 1.0)
+    )
     Transform { position: m.columns[3].xyz, rotation: turn as Quat, scale: (sx + sy + sz) / 3.0 }
 }
 
 /// The values of one property of one joint, by time.
 struct Curve {
-    times: List<f32>,
-    values: List<f32>,
-    interpolation: Interpolation,
+    times: List<f32>
+    values: List<f32>
+    interpolation: Interpolation
 }
 
 /// The place in `times` before `t`, the one after, and how far between them `t` is, from 0 to 1: before the first time it is the first, and after the last the last.
@@ -86,7 +91,12 @@ fn pick(values: &List<f32>, at: usize, k: usize, n: usize) -> f32 {
 }
 
 /// `n` numbers of `values` from place `at`, as a `Vec4`: the rest 0.
-fn take(values: &List<f32>, at: usize, n: usize) -> Vec4 = vec4(pick(values, at, 0, n), pick(values, at, 1, n), pick(values, at, 2, n), pick(values, at, 3, n));
+fn take(values: &List<f32>, at: usize, n: usize) -> Vec4 = vec4(
+    pick(values, at, 0, n)
+    pick(values, at, 1, n)
+    pick(values, at, 2, n)
+    pick(values, at, 3, n)
+)
 
 /// The value of key `k` of `curve`, `n` numbers of it: a cubic spline has an in tangent, the value and an out tangent for each.
 fn key_value(curve: &Curve, k: usize, n: usize) -> Vec4 {
@@ -119,7 +129,10 @@ fn curve_at(curve: &Curve, t: f32, n: usize) -> Vec4 {
             let m1 = take(&curve.values, (b * 3) * n, n) * gap
             let s2 = s * s
             let s3 = s2 * s
-            out = p0 * (2.0 * s3 - 3.0 * s2 + 1.0) + m0 * (s3 - 2.0 * s2 + s) + p1 * (-2.0 * s3 + 3.0 * s2) + m1 * (s3 - s2)
+            out = p0 * (2.0 * s3 - 3.0 * s2 + 1.0)
+                + m0 * (s3 - 2.0 * s2 + s)
+                + p1 * (-2.0 * s3 + 3.0 * s2)
+                + m1 * (s3 - s2)
         }
         // Step: the value before, which `out` already is.
     }
@@ -132,9 +145,9 @@ fn curve_at(curve: &Curve, t: f32, n: usize) -> Vec4 {
 
 /// The three properties of a joint an animation moves, each if it does.
 struct Tracks {
-    translation: List<Curve>,
-    rotation: List<Curve>,
-    scale: List<Curve>,
+    translation: List<Curve>
+    rotation: List<Curve>
+    scale: List<Curve>
 }
 
 /// How deep node `n` is in the tree of nodes: how many parents it has.
@@ -184,7 +197,7 @@ impl Gltf {
     /// places, and the inverse bind matrices. A joint hangs from the nearest of its ancestors that is a joint; a joint that has none is a root, and the places of
     /// the nodes above the roots are the skeleton's `origin`, which its palette includes, as the specification has a skin's vertices in the world. Fails if the skin
     /// names a node that isn't there, or one twice.
-    pkg fn rig(&self, skin: usize) -> Rig! {
+    pkg fn rig(&self, skin: usize) -> Rig!{
         let found = self.skins.get(skin) else fail "there is no skin {skin} (the file has {self.skins.len})"
         let inverse = self.inverse_bind_matrices(found)?
         let parents = self.parents()
@@ -194,7 +207,8 @@ impl Gltf {
         for _ in 0..self.nodes.len { place.push(-1) }
         for k in 0..count {
             let node = found.joints.get(k) else continue
-            let slot = place.get_mut(*node) else fail "skin {skin}: joint {k} is node {node}, which isn't there (the file has {self.nodes.len})"
+            let slot = place.get_mut(*node)
+                else fail "skin {skin}: joint {k} is node {node}, which isn't there (the file has {self.nodes.len})"
             if *slot >= 0 { fail "skin {skin}: node {node} is a joint twice" }
             *slot = k as i32
         }
@@ -258,7 +272,9 @@ impl Gltf {
             if parent_joint < 0 {
                 // A root. The origin is where what is above the first of them is; the roots are from there.
                 if !have_origin {
-                    origin = placed(if *first_up >= 0 { self.world_of(*first_up as usize, &parents) } else { Mat4::identity() })
+                    origin = placed(if *first_up >= 0 { self.world_of(*first_up as usize, &parents) } else {
+                        Mat4::identity()
+                    })
                     have_origin = true
                 }
                 bind.push(placed((origin.inverse as Mat4) * matrix))
@@ -275,11 +291,14 @@ impl Gltf {
 
     /// Animation `animation` of `rig`'s joints as a clip, resampled to `CLIP_FPS`: each joint's place, turn and size at each frame, from the channels that
     /// move its node, and from its bind pose for what no channel moves. Fails if a sampler reads wrongly.
-    pkg fn clip(&self, animation: usize, rig: &Rig) -> anim::Clip! {
-        let found = self.animations.get(animation) else fail "there is no animation {animation} (the file has {self.animations.len})"
+    pkg fn clip(&self, animation: usize, rig: &Rig) -> anim::Clip!{
+        let found = self.animations.get(animation)
+            else fail "there is no animation {animation} (the file has {self.animations.len})"
         let joints = rig.skeleton.count
         let mut tracks: List<Tracks> = List::empty()
-        for _ in 0..joints { tracks.push(Tracks { translation: List::empty(), rotation: List::empty(), scale: List::empty() }) }
+        for _ in 0..joints {
+            tracks.push(Tracks { translation: List::empty(), rotation: List::empty(), scale: List::empty() })
+        }
         let mut duration: f32 = 0.0
         for channel in &found.channels {
             let node = channel.node else continue
@@ -292,9 +311,11 @@ impl Gltf {
             if last { duration = duration.max(*last) }
             let curve = Curve { times, values, interpolation: sampler.interpolation }
             let track = tracks.get_mut(joint) else continue
-            if channel.path == ChannelPath::Translation { track.translation.push(curve) }
-            else if channel.path == ChannelPath::Rotation { track.rotation.push(curve) }
-            else { track.scale.push(curve) }
+            if channel.path == ChannelPath::Translation {
+                track.translation.push(curve)
+            } else if channel.path == ChannelPath::Rotation { track.rotation.push(curve) } else {
+                track.scale.push(curve)
+            }
         }
         let frames = (duration * CLIP_FPS).ceil() as usize + 1
         let mut locals: List<Transform> = List::with_capacity(frames * joints)
@@ -327,7 +348,7 @@ impl Gltf {
     }
 
     /// Every animation that moves a joint of `rig`, as clips, in the file's order.
-    pkg fn clips(&self, rig: &Rig) -> List<anim::Clip>! {
+    pkg fn clips(&self, rig: &Rig) -> List<anim::Clip> !{
         let mut out: List<anim::Clip> = List::empty()
         for a in 0..self.animations.len {
             let found = self.animations.get(a) else continue
@@ -347,7 +368,7 @@ impl Gltf {
     /// that holds `j` by at least `least` of its weight (0 to 1: 0.5 is the vertices it holds more than all the others together; 0.3 takes in those it shares). A vertex can be in several. What shows which part of the body each
     /// bone is: a ragdoll's bodies are fitted to it.
     /// Fails for a primitive without its joints and weights.
-    pkg fn bone_points(&self, rig: &Rig, least: f32) -> List<List<Vec3>>! {
+    pkg fn bone_points(&self, rig: &Rig, least: f32) -> List<List<Vec3>> !{
         let count = rig.skeleton.count
         // Where skinning puts a vertex in the bind pose, which is in the file's world whatever units the mesh and the joints are in: through the joints that hold it, by their weights.
         let palette = rig.skeleton.bind_pose().palette(&rig.skeleton)
@@ -362,7 +383,9 @@ impl Gltf {
                 let positions = self.positions(&primitive)?
                 let joints = self.joints(&primitive)?
                 let weights = self.weights(&primitive)?
-                if joints.len != positions.len || weights.len != positions.len { fail "a primitive of a skinned mesh has no JOINTS_0 and WEIGHTS_0" }
+                if joints.len != positions.len || weights.len != positions.len {
+                    fail "a primitive of a skinned mesh has no JOINTS_0 and WEIGHTS_0"
+                }
                 for i in 0..positions.len {
                     let p = positions.get(i) else continue
                     let j = joints.get(i) else continue
@@ -391,18 +414,25 @@ impl Gltf {
 /// The skin of a skinned model as one mesh: every triangle of the primitives of the nodes that use skin 0, their vertices where the file has them (in the mesh's own space), which way each faces, the four
 /// joints that hold each (counted as the rig's skeleton counts them) and how much, and each joint's matrix in the bind pose (`Pose::palette`), which takes a vertex to the file's world.
 pub struct SkinnedMesh {
-    pub positions: List<Vec3>,
-    pub normals: List<Vec3>,
-    pub indices: List<u32>,
-    pub joints: List<[u32; 4]>,
-    pub weights: List<Vec4>,
-    pub palette: List<Mat4>,
+    pub positions: List<Vec3>
+    pub normals: List<Vec3>
+    pub indices: List<u32>
+    pub joints: List < [u32; 4] >
+    pub weights: List<Vec4>
+    pub palette: List<Mat4>
 }
 
 impl Gltf {
     /// The skin of `rig`'s meshes, all of it one mesh (`SkinnedMesh`). A primitive with no normals is given the sum of the triangles' that meet at each vertex. Each triangle is wound to face the way its corners' normals do: a file's mirrored half is often wound the other way, which a renderer that draws both sides of a triangle never shows, and what takes a triangle's facing from its winding (a cloth's, a surface it lies on) would be turned inside out there. Fails for a primitive without its joints and weights.
-    pkg fn skinned_mesh(&self, rig: &Rig) -> SkinnedMesh! {
-        let mut out = SkinnedMesh { positions: List::empty(), normals: List::empty(), indices: List::empty(), joints: List::empty(), weights: List::empty(), palette: rig.skeleton.bind_pose().palette(&rig.skeleton) }
+    pkg fn skinned_mesh(&self, rig: &Rig) -> SkinnedMesh!{
+        let mut out = SkinnedMesh {
+            positions: List::empty()
+            normals: List::empty()
+            indices: List::empty()
+            joints: List::empty()
+            weights: List::empty()
+            palette: rig.skeleton.bind_pose().palette(&rig.skeleton)
+        }
         for node in &self.nodes {
             if node.skin != 0 { continue }
             let at = node.mesh else continue
@@ -414,7 +444,9 @@ impl Gltf {
                 let joints = self.joints(&primitive)?
                 let weights = self.weights(&primitive)?
                 let indices = self.indices(&primitive)?
-                if joints.len != positions.len || weights.len != positions.len { fail "a primitive of a skinned mesh has no JOINTS_0 and WEIGHTS_0" }
+                if joints.len != positions.len || weights.len != positions.len {
+                    fail "a primitive of a skinned mesh has no JOINTS_0 and WEIGHTS_0"
+                }
                 if normals.len != positions.len { normals = summed_normals(&positions, &indices) }
                 let first = out.positions.len as u32
                 for t in 0..indices.len / 3 {

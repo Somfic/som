@@ -24,7 +24,9 @@ fn bone_ends(skeleton: &anim::Skeleton, bind: &List<Transform>) -> List<Vec3> {
             if *up != i as i32 { continue }
             let child = bind.get(j) else break
             let along = child.position - place.position
-            let how = if incoming.length > 0.00001 && along.length > 0.00001 { along.normalized.dot(incoming.normalized) } else { -1.0 }
+            let how = if incoming.length > 0.00001 && along.length > 0.00001 {
+                along.normalized.dot(incoming.normalized)
+            } else { -1.0 }
             if !found || how > best {
                 end = child.position
                 best = how
@@ -54,7 +56,12 @@ pub fn bone_directions(skeleton: &anim::Skeleton, bind: &List<Transform>) -> Lis
 /// The bodies of a ragdoll for `skeleton`, which is standing in the pose `bind` (a transform in the model for each joint, `Pose::places`), of the body `morphology` says: its weight shared out by its segments and, within one, by how
 /// big each bone is, each joint hung as its part's articulation says. Bones are capsules along the line from a joint to its first child; a joint with none, a hand or a toe, is a short one carried on in the way of the bone before it.
 /// `points` are what each bone holds of the skin, for the capsules and hulls to fit (none for any, and each bone is the shape a bone usually has).
-pub fn body_fitted(skeleton: &anim::Skeleton, bind: &List<Transform>, morphology: &Morphology, points: &List<List<Vec3>>) -> physics::RagdollDesc {
+pub fn body_fitted(
+    skeleton: &anim::Skeleton
+    bind: &List<Transform>
+    morphology: &Morphology
+    points: &List<List<Vec3>>
+) -> physics::RagdollDesc {
     let count = skeleton.count
     let ends = bone_ends(skeleton, bind)
     let directions = bone_directions(skeleton, bind)
@@ -91,7 +98,9 @@ pub fn body_fitted(skeleton: &anim::Skeleton, bind: &List<Transform>, morphology
         let place = bind.get(i) else break
         let length = lengths.get(i) else break
         let direction = directions.get(i) else break
-        let fit = if helper_at(&helpers, i) { speck(*length) } else { capsule_over(points.get(i), place.position, *direction, *length) }
+        let fit = if helper_at(&helpers, i) { speck(*length) } else {
+            capsule_over(points.get(i), place.position, *direction, *length)
+        }
         fits.push(fit)
     }
     // A bone that holds no vertex of its own but has others hanging from it (a waist the chest is skinned past) is as thick as the bones round it, not the thin shape a bone usually has: a few kilograms in a capsule
@@ -164,8 +173,8 @@ pub fn body_fitted(skeleton: &anim::Skeleton, bind: &List<Transform>, morphology
                         Articulation::Hinge { fold, min, max } => {
                             let built = built_flex(*above_direction, *direction, fold)
                             articulation = Articulation::Hinge { fold, min: min - built, max: max - built }
-                        },
-                        _ => {},
+                        }
+                        _ => {}
                     }
                 }
                 joint = articulation.joint(*direction, up.rotation)
@@ -178,14 +187,16 @@ pub fn body_fitted(skeleton: &anim::Skeleton, bind: &List<Transform>, morphology
         // A speck (a welded bone, a bare root) has no body of its own: it rides on what carries it.
         riding.push(helper_at(&helpers, i))
         hanging.push(apart)
-        bones.push(physics::BoneDesc {
-            name: Share::share(name),
-            parent: above,
-            shape: physics::Shape::Capsule { radius: fit.radius, half_height: fit.half },
-            offset,
-            mass,
-            joint,
-        })
+        bones.push(
+            physics::BoneDesc {
+                name: Share::share(name)
+                parent: above
+                shape: physics::Shape::Capsule { radius: fit.radius, half_height: fit.half }
+                offset
+                mass
+                joint
+            }
+        )
     }
     physics::RagdollDesc { bones, hulls, carried: riding, secondary: hanging }
 }
@@ -276,7 +287,12 @@ fn mark_up(skeleton: &anim::Skeleton, marks: &mut List<bool>, from: usize) {
 
 /// The joints of `morphology`'s skeleton that hang from the body without being part of it (`Morphology::secondary`): ones with a body of their own (`carriers_of`) that neither a limb's chain nor a rigid joint's reaches (the head's: a neck is body) and that the library doesn't hold in posture
 /// (`held`, a flag for each joint: a finger, a wrist). A coat, a strap. For a body with no limbs it is none: nothing is known of its frame.
-pub fn hanging_from(skeleton: &anim::Skeleton, bind: &List<Transform>, morphology: &Morphology, held: &List<bool>) -> List<usize> {
+pub fn hanging_from(
+    skeleton: &anim::Skeleton
+    bind: &List<Transform>
+    morphology: &Morphology
+    held: &List<bool>
+) -> List<usize> {
     let mut out: List<usize> = List::empty()
     if morphology.limbs.len == 0 { return out }
     let mut body = structural_of(skeleton, morphology)
@@ -366,7 +382,7 @@ fn beside(skeleton: &anim::Skeleton, bind: &List<Transform>, structural: &List<b
 /// The points each bone holds of the skin (`points`, one list for each, or none at all) with those of the bones it carries (`carriers`) added: what its body is fitted to.
 fn carried_points(points: &List<List<Vec3>>, carriers: &List<usize>) -> List<List<Vec3>> {
     let mut out: List<List<Vec3>> = List::with_capacity(points.len)
-    if points.len != carriers.len { 
+    if points.len != carriers.len {
         for held in points {
             let mut copy: List<Vec3> = List::with_capacity(held.len)
             for p in held { copy.push(p) }
@@ -419,7 +435,7 @@ fn helper_at(helpers: &List<bool>, i: usize) -> bool {
 }
 
 /// The capsule of a helper bone: a speck at its middle.
-fn speck(length: f32) -> Fit = Fit { radius: 0.01, half: 0.005, middle: length * 0.5 };
+fn speck(length: f32) -> Fit = Fit { radius: 0.01, half: 0.005, middle: length * 0.5 }
 
 /// The directions a hull is fitted by: from the middle of a cube to its 26 corners, edges and faces.
 fn hull_directions() -> List<Vec3> {
@@ -501,9 +517,9 @@ fn hull_of(held: &List<Vec3>?, place: Transform) -> List<Vec3> {
 
 /// A capsule fitted to some points: how wide, how long its straight part is, and where its middle is along the bone from the joint.
 struct Fit {
-    radius: f32,
-    half: f32,
-    middle: f32,
+    radius: f32
+    half: f32
+    middle: f32
 }
 
 /// The fewest points a bone must hold to be fitted to them: with fewer it has the shape a bone usually has.
@@ -512,7 +528,11 @@ struct Fit {
 /// The capsule for a bone from `joint` along `axis` (length 1), `length` long to its end: where `held`, the points it holds (none, or too few), has them, as far along the bone as they go, and round it
 /// as far as most of them are (a little less than the furthest, the points being the corners of a low model's surface); else one of a fifth of the bone's length across.
 fn capsule_over(held: &List<Vec3>?, joint: Vec3, axis: Vec3, length: f32) -> Fit {
-    let usual = Fit { radius: (length * 0.2).clamp(0.02, 0.06), half: (length * 0.5 - (length * 0.2).clamp(0.02, 0.06)).max(0.005), middle: length * 0.5 }
+    let usual = Fit {
+        radius: (length * 0.2).clamp(0.02, 0.06)
+        half: (length * 0.5 - (length * 0.2).clamp(0.02, 0.06)).max(0.005)
+        middle: length * 0.5
+    }
     let points = held else return usual
     if points.len < FEWEST { return usual }
     // How far each point is along the bone and from it. The furthest are not the body: a hem, a blend of two bones' vertices, a bit of cloth. So the length is where most of them are, and the radius is how far a share of them are from the line.
@@ -540,7 +560,11 @@ fn capsule_over(held: &List<Vec3>?, joint: Vec3, axis: Vec3, length: f32) -> Fit
 }
 
 /// How much room a capsule takes: its straight part (`2 * half` long) of `radius` across and a ball of the same on each end.
-fn capsule_volume(radius: f32, half: f32) -> f32 = f32::PI * radius * radius * (2.0 * half + 1.3333334 * radius);
+fn capsule_volume(radius: f32, half: f32) -> f32 = f32::PI * radius * radius * (2.0 * half + 1.3333334 * radius)
 
 /// `body_fitted` for a skeleton whose bones' points aren't known: each bone the shape a bone usually has.
-pub fn body_of(skeleton: &anim::Skeleton, bind: &List<Transform>, morphology: &Morphology) -> physics::RagdollDesc = body_fitted(skeleton, bind, morphology, &List::empty());
+pub fn body_of(
+    skeleton: &anim::Skeleton
+    bind: &List<Transform>
+    morphology: &Morphology
+) -> physics::RagdollDesc = body_fitted(skeleton, bind, morphology, &List::empty())

@@ -2,9 +2,9 @@
 //! writing instructions, and finding variables.
 
 mod struct Local {
-    mod name: string,
+    mod name: string
     /// How far below the frame pointer it's kept.
-    mod offset: i64,
+    mod offset: i64
 }
 
 /// Functions that take a variable number of arguments after a fixed number of them:
@@ -13,24 +13,24 @@ mod @const VARIADIC: [cstr; 4] = ["printf", "sprintf", "snprintf", "scanf"]
 mod @const FIXED: [i64; 4] = [1, 2, 3, 1]
 
 mod struct Compiler {
-    mod tokens: List<Token>,
-    mod pos: usize,
+    mod tokens: List<Token>
+    mod pos: usize
     /// What `peek` gives past the end, which never happens: the last token is `End`.
-    mod end: Token,
+    mod end: Token
     /// Finished functions.
-    mod text: List<string>,
+    mod text: List<string>
     /// The function being compiled, which goes after its prologue once its frame is known.
-    mod body: List<string>,
-    mod strings: List<string>,
-    mod locals: List<Local>,
+    mod body: List<string>
+    mod strings: List<string>
+    mod locals: List<Local>
     /// How many of `locals` each enclosing block started with.
-    mod scopes: List<usize>,
-    mod frame: i64,
-    mod labels: i64,
-    mod function: string,
+    mod scopes: List<usize>
+    mod frame: i64
+    mod labels: i64
+    mod function: string
     /// Where `break` and `continue` go, innermost last.
-    mod breaks: List<string>,
-    mod continues: List<string>,
+    mod breaks: List<string>
+    mod continues: List<string>
 }
 
 impl Compiler {

@@ -9,9 +9,9 @@ use wgpu
 
 /// What `stripes` is told each frame: each field a uniform.
 struct Stripes {
-    pub time: f32,
-    pub tint: Color<Translucent>,
-    pub image: gpu::Texture,
+    pub time: f32
+    pub tint: Color<Translucent>
+    pub image: gpu::Texture
 }
 
 /// `image` at `uv`, rippling with `time`.
@@ -35,12 +35,7 @@ fn main() {
     checked(&mut gpu)
 
     // A grid of cell kinds, and a checkerboard: textures the shaders sample.
-    let mut grid = gpu::Grid::of(4, 4, &[
-        1, 0, 0, 2,
-        0, 3, 0, 0,
-        0, 0, 3, 0,
-        2, 0, 0, 1,
-    ])
+    let mut grid = gpu::Grid::of(4, 4, &[1, 0, 0, 2, 0, 3, 0, 0, 0, 0, 3, 0, 2, 0, 0, 1])
     gpu.load_grid(&mut grid)
     let checks = gpu.texture(64, 64, (x: i32, y: i32) => {
         if (x / 8 + y / 8) % 2 == 0 { rgba(1.0, 1.0, 1.0, 1.0) } else { rgba(0.16, 0.16, 0.16, 1.0) }
@@ -77,11 +72,14 @@ fn main() {
         })
 
         // A `@fragment` function, given its struct of uniforms.
-        striped.draw(&mut gpu, 520.0 * k, 80.0 * k, 400.0 * k, 400.0 * k, Stripes {
-            time,
-            tint: rgba(0.4, 0.8, 1.0, 1.0),
-            image: checks,
-        })
+        striped.draw(
+            &mut gpu
+            520.0 * k
+            80.0 * k
+            400.0 * k
+            400.0 * k
+            Stripes { time, tint: rgba(0.4, 0.8, 1.0, 1.0), image: checks }
+        )
 
         let white = rgba(1.0, 1.0, 1.0, 1.0)
         labels.text(&mut gpu, 40.0, 40.0, 24.0, "a closure", white)

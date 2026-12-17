@@ -16,24 +16,24 @@ pub trait Seen {
     pub fn is_sky(&self) -> bool
 
     /// Where it was a frame before, if it moves: a character's skin, a thing carried by. Where it is, for what stays where it is, which is what it is unless this says.
-    pub fn before(&self) -> Vec3 = self.place();
+    pub fn before(&self) -> Vec3 = self.place()
 
     /// Whether it moved since the frame before: if it did, where it was in the picture isn't where the camera's own movement says (nor the same, if the camera hasn't moved).
-    pub fn moved(&self) -> bool = false;
+    pub fn moved(&self) -> bool = false
 }
 
 /// How much two surfaces' directions have to agree for one to be the other a frame on: the dot
 /// product of their normals.
-@const SAME_WAY: f32 = 0.9;
+@const SAME_WAY: f32 = 0.9
 
 /// How far a surface may be from the plane of the one it's taken for, as a fraction of how far
 /// it is from the camera: it's the same surface, so it hardly is at all.
-@const SAME_PLANE: f32 = 0.003;
+@const SAME_PLANE: f32 = 0.003
 
 /// And as a fraction of how far apart the two are: the normal they have isn't the surface's own,
 /// but smoothed between the corners of a triangle, so on a round column it leans off the way the
 /// surface goes by as much as the corners' normals differ.
-@const SAME_SLOPE: f32 = 0.35;
+@const SAME_SLOPE: f32 = 0.35
 
 /// A surface reprojected into the picture of the frame before, where it was: the four pixels round the place
 /// whose surface is the same one (`same_surface`: the same way round, in the same plane), and how much of the place is
@@ -41,33 +41,34 @@ pub trait Seen {
 /// there, weighs 0; where all four do, there is nowhere to take from (`total` is 0): the surface is new to the
 /// picture, or was hidden, or the camera has turned from it.
 pub struct Reprojection {
-    pub pixels: [Vec2i; 4],
-    pub weights: [f32; 4],
+    pub pixels: [Vec2i; 4]
+    pub weights: [f32; 4]
 }
 
 impl Reprojection {
     /// No pixels: a surface that wasn't there.
-    pub fn nowhere() -> Reprojection = Reprojection { pixels: [vec2i(0, 0); 4], weights: [0.0; 4] };
+    pub fn nowhere() -> Reprojection = Reprojection { pixels: [vec2i(0, 0); 4], weights: [0.0; 4] }
 
     /// The pixel `p` itself, whole: where the camera hasn't moved, a pixel is what it was.
     pub fn exact(p: Vec2i) -> Reprojection {
-        let mut found = Reprojection::nowhere();
-        found.pixels[0] = p;
-        found.weights[0] = 1.0;
+        let mut found = Reprojection::nowhere()
+        found.pixels[0] = p
+        found.weights[0] = 1.0
         found
     }
 
     /// All the weights added: how much of the surface there is to take from, up to 1.
-    pub fn total(&self) -> f32 = self.weights[0] + self.weights[1] + self.weights[2] + self.weights[3];
+    pub fn total(&self) -> f32 = self.weights[0] + self.weights[1] + self.weights[2] + self.weights[3]
 
     /// Whether pixel `q` of `last` is where the surface `here`, `depth` from the camera, was a frame before:
     /// a surface the same way round and in the same plane, as it was then.
     pub fn same_surface<S: Seen>(last: &Image<S>, here: &S, q: Vec2i, depth: f32) -> bool {
-        let there = last.get(q);
-        if there.is_sky() { return false; }
-        let normal = there.facing();
-        let apart = here.before() - there.place();
-        here.facing().dot(normal) > SAME_WAY && normal.dot(apart).abs() < SAME_PLANE * depth + SAME_SLOPE * apart.length + 0.0001
+        let there = last.get(q)
+        if there.is_sky() { return false }
+        let normal = there.facing()
+        let apart = here.before() - there.place()
+        here.facing().dot(normal) > SAME_WAY
+            && normal.dot(apart).abs() < SAME_PLANE * depth + SAME_SLOPE * apart.length + 0.0001
     }
 
     /// `find`, unless the camera hasn't moved (`now` looks as `from` did) and the surface hasn't (`moved`): then it's `exact(p)`, `p` being the pixel `here` is of,
@@ -81,8 +82,15 @@ impl Reprojection {
 
     /// `of`, for a surface seen through a picture that looks through somewhere else in each pixel (`shift`: how far, in pixels right and down,
     /// the picture is moved from where its pixels' middles are): the place the surface was is moved by it, to where the middle of the pixel was.
-    pub fn of_shifted<S: Seen>(last: &Image<S>, from: Camera, now: Camera, here: &S, p: Vec2i, shift: Vec2) -> Reprojection {
-        if now.same_view(&from) && !here.moved() { return Reprojection::exact(p); }
+    pub fn of_shifted<S: Seen>(
+        last: &Image<S>
+        from: Camera
+        now: Camera
+        here: &S
+        p: Vec2i
+        shift: Vec2
+    ) -> Reprojection {
+        if now.same_view(&from) && !here.moved() { return Reprojection::exact(p) }
         Reprojection::find_shifted(last, from, here, shift)
     }
 
@@ -95,27 +103,27 @@ impl Reprojection {
     /// `find`, with the place moved `shift` pixels right and down: a surface is found by where it is, and a pixel that looks through somewhere
     /// else than its middle (`shift` is how far) shows what is `shift` before it, so the pixel's own middle is `shift` after.
     pub fn find_shifted<S: Seen>(last: &Image<S>, from: Camera, here: &S, shift: Vec2) -> Reprojection {
-        let width = last.width as f32;
-        let height = last.height as f32;
-        let c = from.project(here.before(), width, height);
-        let x = c.x + shift.x;
-        let y = c.y + shift.y;
-        if !(c.z > 0.0 && x >= 0.0 && y >= 0.0 && x < width && y < height) { return Reprojection::nowhere(); }
+        let width = last.width as f32
+        let height = last.height as f32
+        let c = from.project(here.before(), width, height)
+        let x = c.x + shift.x
+        let y = c.y + shift.y
+        if !(c.z > 0.0 && x >= 0.0 && y >= 0.0 && x < width && y < height) { return Reprojection::nowhere() }
         // Pixel centres are at a half; the place is between four of them.
-        let fx = x - 0.5;
-        let fy = y - 0.5;
-        let ix = fx.floor();
-        let iy = fy.floor();
-        let ax = fx - ix;
-        let ay = fy - iy;
-        let mut found = Reprojection::nowhere();
+        let fx = x - 0.5
+        let fy = y - 0.5
+        let ix = fx.floor()
+        let iy = fy.floor()
+        let ax = fx - ix
+        let ay = fy - iy
+        let mut found = Reprojection::nowhere()
         for i in 0..4 {
-            let dx = (i % 2) as i32;
-            let dy = (i / 2) as i32;
-            let q = vec2i(ix as i32 + dx, iy as i32 + dy);
-            let w = (if dx == 0 { 1.0 - ax } else { ax }) * (if dy == 0 { 1.0 - ay } else { ay });
-            found.pixels[i] = q;
-            if w > 0.0 && Reprojection::same_surface(last, here, q, c.z) { found.weights[i] = w; }
+            let dx = (i % 2) as i32
+            let dy = (i / 2) as i32
+            let q = vec2i(ix as i32 + dx, iy as i32 + dy)
+            let w = (if dx == 0 { 1.0 - ax } else { ax }) * (if dy == 0 { 1.0 - ay } else { ay })
+            found.pixels[i] = q
+            if w > 0.0 && Reprojection::same_surface(last, here, q, c.z) { found.weights[i] = w }
         }
         found
     }

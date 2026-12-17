@@ -1,4 +1,4 @@
-use som::c;
+use som::c
 
 /// What a `File` is for: `Read`, what `open` gives, or `Write`, what `create` and `append`
 /// give. Reading one opened to write is an error while compiling, not a failure as it runs.
@@ -6,70 +6,70 @@ pub enum FileMode { Read, Write }
 
 /// A file on disk, to read or to write. `File` alone is one to read.
 pub struct File<M: FileMode = Read> {
-    ptr: *,
-    path: string,
+    ptr: *
+    path: string
 }
 
 impl File<Read> {
     /// `path`, to read.
-    pub fn open(path: string) -> File<Read>! = File::opened(path, "rb");
+    pub fn open(path: string) -> File<Read> ! = File::opened(path, "rb")
 
     /// Everything from here to the end.
-    pub fn read_all(&mut self) -> string! {
-        let mut bytes: List<u8> = List::empty();
-        let chunk: *u8 = c::malloc(4096) as *u8;
+    pub fn read_all(&mut self) -> string!{
+        let mut bytes: List<u8> = List::empty()
+        let chunk: *u8 = c::malloc(4096) as *u8
         loop {
-            let n = c::fread(chunk as *, 1, 4096, .ptr);
+            let n = c::fread(chunk as *, 1, 4096, .ptr)
             for i in 0..n as usize {
-                bytes.push(chunk.take(i));
+                bytes.push(chunk.take(i))
             }
             if n < 4096 {
-                break;
+                break
             }
         }
-        c::free(chunk as *);
+        c::free(chunk as *)
         if c::ferror(.ptr) != 0 {
-            fail IoError::last(.path);
+            fail IoError::last(.path)
         }
         string::from_bytes(bytes.as_slice())
     }
 
     /// How many bytes the file has, wherever it is read to.
-    pub fn len(&mut self) -> usize! {
+    pub fn len(&mut self) -> usize!{
         @if WINDOWS {
-            if c::_fseeki64(.ptr, 0, c::SEEK_END) != 0 { fail IoError::last(Share::share(&.path)); }
-            let end = c::_ftelli64(.ptr);
-            if end < 0 { fail IoError::last(Share::share(&.path)); }
+            if c::_fseeki64(.ptr, 0, c::SEEK_END) != 0 { fail IoError::last(Share::share(&.path)) }
+            let end = c::_ftelli64(.ptr)
+            if end < 0 { fail IoError::last(Share::share(&.path)) }
             end as usize
         } else {
-            if c::fseeko(.ptr, 0, c::SEEK_END) != 0 { fail IoError::last(Share::share(&.path)); }
-            let end = c::ftello(.ptr);
-            if end < 0 { fail IoError::last(Share::share(&.path)); }
+            if c::fseeko(.ptr, 0, c::SEEK_END) != 0 { fail IoError::last(Share::share(&.path)) }
+            let end = c::ftello(.ptr)
+            if end < 0 { fail IoError::last(Share::share(&.path)) }
             end as usize
         }
     }
 
     /// The `length` bytes that start `offset` bytes into the file, without reading the rest: for a file too big to hold. Fewer bytes than that are in the file past `offset` fails.
-    pub fn read_at(&mut self, offset: usize, length: usize) -> List<u8>! {
+    pub fn read_at(&mut self, offset: usize, length: usize) -> List<u8> !{
         @if WINDOWS {
-            if c::_fseeki64(.ptr, offset as i64, c::SEEK_SET) != 0 { fail IoError::last(Share::share(&.path)); }
+            if c::_fseeki64(.ptr, offset as i64, c::SEEK_SET) != 0 { fail IoError::last(Share::share(&.path)) }
         } else {
-            if c::fseeko(.ptr, offset as i64, c::SEEK_SET) != 0 { fail IoError::last(Share::share(&.path)); }
+            if c::fseeko(.ptr, offset as i64, c::SEEK_SET) != 0 { fail IoError::last(Share::share(&.path)) }
         }
-        let mut bytes: List<u8> = List::with_capacity(length);
-        let chunk: *u8 = c::malloc(65536) as *u8;
-        let mut left = length;
+        let mut bytes: List<u8> = List::with_capacity(length)
+        let chunk: *u8 = c::malloc(65536) as *u8
+        let mut left = length
         while left > 0 {
-            let want = if left < 65536 { left } else { 65536 };
-            let n = c::fread(chunk as *, 1, want, .ptr) as usize;
-            for i in 0..n { bytes.push(chunk.take(i)); }
-            left -= n;
-            if n < want { break; }
+            let want = if left < 65536 { left } else { 65536 }
+            let n = c::fread(chunk as *, 1, want, .ptr) as usize
+            for i in 0..n { bytes.push(chunk.take(i)) }
+            left -= n
+            if n < want { break }
         }
-        c::free(chunk as *);
+        c::free(chunk as *)
         if left > 0 {
-            if c::ferror(.ptr) != 0 { fail IoError::last(Share::share(&.path)); }
-            fail "{.path} has only {length - left} bytes from byte {offset}, and {length} were asked for";
+            if c::ferror(.ptr) != 0 { fail IoError::last(Share::share(&.path)) }
+            fail "{.path} has only {length - left} bytes from byte {offset}, and {length} were asked for"
         }
         bytes
     }
@@ -86,41 +86,41 @@ impl File<Read> {
 
 impl File<Write> {
     /// `path`, to write, emptied first; made if it isn't there.
-    pub fn create(path: string) -> File<Write>! = File::opened(path, "wb");
+    pub fn create(path: string) -> File<Write> ! = File::opened(path, "wb")
 
     /// `path`, to write at its end; made if it isn't there.
-    pub fn append(path: string) -> File<Write>! = File::opened(path, "ab");
+    pub fn append(path: string) -> File<Write> ! = File::opened(path, "ab")
 
     /// Writes `value`, as text. It's in the file once this returns: a failure to write it
     /// is this one's, not lost when the file is closed.
-    pub fn write<T: Display>(&mut self, value: T) -> ! {
-        let text = value.to_string();
-        let written = c::fwrite(text.c_str as *, 1, text.len, .ptr);
+    pub fn write<T: Display>(&mut self, value: T) -> !{
+        let text = value.to_string()
+        let written = c::fwrite(text.c_str as *, 1, text.len, .ptr)
         if written < text.len || c::fflush(.ptr) != 0 {
-            fail IoError::last(.path);
+            fail IoError::last(.path)
         }
     }
 }
 
 impl<M: FileMode> File<M> {
-    fn opened(path: string, mode: cstr) -> File<M>! {
-        let ptr = c::fopen(path.c_str, mode);
+    fn opened(path: string, mode: cstr) -> File<M> !{
+        let ptr = c::fopen(path.c_str, mode)
         if ptr == som::mem::null() {
-            fail IoError::last(path);
+            fail IoError::last(path)
         }
         File { ptr, path }
     }
 
     /// Where it is on disk.
-    pub fn path(&self) -> &string = &.path;
+    pub fn path(&self) -> &string = &.path
 
     /// Closes it, failing if the system couldn't: what dropping it does, but saying so.
-    pub fn close(self) -> ! {
-        let mut file = self;
-        let closed = c::fclose(file.ptr);
-        file.ptr = som::mem::null();
+    pub fn close(self) -> !{
+        let mut file = self
+        let closed = c::fclose(file.ptr)
+        file.ptr = som::mem::null()
         if closed != 0 {
-            fail IoError::last(Share::share(&file.path));
+            fail IoError::last(Share::share(&file.path))
         }
     }
 }
@@ -129,28 +129,28 @@ impl<M: FileMode> File<M> {
 impl<M: FileMode> Drop for File<M> {
     fn drop(&mut self) {
         if .ptr != som::mem::null() {
-            c::fclose(.ptr);
+            c::fclose(.ptr)
         }
     }
 }
 
 impl File {
     /// Everything in the file at `path`.
-    pub fn read(path: string) -> string! {
-        let mut file = File::open(path)?;
+    pub fn read(path: string) -> string!{
+        let mut file = File::open(path)?
         file.read_all()
     }
 
     /// Makes the file at `path` hold `value`, as text, and only that.
-    pub fn write<T: Display>(path: string, value: T) -> ! {
-        let mut file = File::create(path)?;
+    pub fn write<T: Display>(path: string, value: T) -> !{
+        let mut file = File::create(path)?
         file.write(value)
     }
 
     /// How many bytes the file at `path` has. Worked out while compiling, as in a type, a file
     /// that can't be read stops it, saying why.
     pub fn size(path: string) -> usize {
-        let text = File::read(path) else e => @fail("{e}");
+        let text = File::read(path) else e => @fail("{e}")
         text.len
     }
 
@@ -158,41 +158,41 @@ impl File {
     /// `@const ROM = File::embed("roms/pong.ch8");`. A relative path is from the file
     /// that calls it; a file that can't be read stops compiling, saying why.
     pub fn embed(path: string) -> [u8; @File::size(path)] {
-        let text = File::read(path) else e => @fail("{e}");
-        let mut bytes = [0 as u8; @File::size(path)];
+        let text = File::read(path) else e => @fail("{e}")
+        let mut bytes = [0 as u8; @File::size(path)]
         for i in 0..bytes.len {
-            bytes[i] = text.bytes.get(i) else 0;
+            bytes[i] = text.bytes.get(i) else 0
         }
         bytes
     }
 }
 
 struct Lines {
-    file: &mut File<Read>,
-    buf: *,
-    cap: usize,
+    file: &mut File<Read>
+    buf: *
+    cap: usize
 }
 
 impl Iterator for Lines {
-    type Item = string;
+    type Item = string
 
     fn next(self: &mut Lines) -> Item? {
-        let mut n: isize = 0;
+        let mut n: isize = 0
         @if WINDOWS {
-            n = .read_line();
+            n = .read_line()
         } else {
-            n = c::getline(&mut .buf, &mut .cap, .file.ptr);
+            n = c::getline(&mut .buf, &mut .cap, .file.ptr)
         }
 
         if n < 0 {
             // end of file, or an error
-            return none;
+            return none
         }
 
-        let mut len = n as usize;
-        let bytes = .buf as *u8;
+        let mut len = n as usize
+        let bytes = .buf as *u8
         if len > 0 && bytes.take(len - 1) == 10 {
-            len = len - 1; // drop trailing '\n'
+            len = len - 1 // drop trailing '\n'
         }
 
         string::from_bytes(bytes.view(len))
@@ -203,24 +203,24 @@ impl Lines {
     /// What `getline` does, which Windows doesn't have: the next line into `buf`, with its
     /// `\n`, growing it as needed; its length, or -1 at the end of the file.
     fn read_line(&mut self) -> isize {
-        let mut len: usize = 0;
+        let mut len: usize = 0
         loop {
-            let ch = c::fgetc(.file.ptr);
+            let ch = c::fgetc(.file.ptr)
             if ch < 0 {
-                break;
+                break
             }
             if len + 1 >= .cap {
-                .cap = if .cap == 0 { 128 } else { .cap * 2 };
-                .buf = c::realloc(.buf, .cap);
+                .cap = if .cap == 0 { 128 } else { .cap * 2 }
+                .buf = c::realloc(.buf, .cap)
             }
-            (.buf as *u8).put(len, ch as u8);
-            len = len + 1;
+            (.buf as *u8).put(len, ch as u8)
+            len = len + 1
             if ch == 10 {
-                break;
+                break
             }
         }
         if len == 0 {
-            return -1;
+            return -1
         }
         len as isize
     }
@@ -228,6 +228,6 @@ impl Lines {
 
 impl Drop for Lines {
     fn drop(&mut self) {
-        c::free(.buf);
+        c::free(.buf)
     }
 }

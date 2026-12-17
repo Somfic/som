@@ -1,4 +1,1 @@
-Package {
-    name: "cloth"
-    uses: [local("../anim"), local("../wgpu")]
-}
+Package { name: "cloth", uses: [local("../anim"), local("../wgpu")] }

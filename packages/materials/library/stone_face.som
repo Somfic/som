@@ -2,9 +2,15 @@
 
 /// The face of one stone, a metre across, with no joints: chisel-dressed, broad facets with finer tooling over them, pitted, and damp in patches; grey, a little warm. What a look that
 /// lays its own stones (`tiled`) fills each with, from a place of the stone's own.
-pub fn stone_face() -> painting::Painter = painting::Painter { name: string::from("stone_face"), size: 512, metres: 1.0, depth: 0.04, texel: grey_stone_face };
+pub fn stone_face() -> painting::Painter = painting::Painter {
+    name: string::from("stone_face")
+    size: 512
+    metres: 1.0
+    depth: 0.04
+    texel: grey_stone_face
+}
 
-fn grey_stone_face(x: f32, y: f32) -> painting::Texel = face_of_stone(x, y, 0.125, 0.5);
+fn grey_stone_face(x: f32, y: f32) -> painting::Texel = face_of_stone(x, y, 0.125, 0.5)
 
 /// A stone's face at `x`, `y`, as light as `shade` and as yellow as `warm`.
 mod fn face_of_stone(x: f32, y: f32, shade: f32, warm: f32) -> painting::Texel {
@@ -13,9 +19,13 @@ mod fn face_of_stone(x: f32, y: f32, shade: f32, warm: f32) -> painting::Texel {
     let damp = ((painting::tiling_fbm(x, y, 2, 2, 3, 62) - 0.55) * 3.0).clamp(0.0, 1.0)
     let grain = (0.6 + 0.8 * face - 0.2 * pits) * (0.8 + 0.4 * painting::tiling_fbm(x, y, 1, 1, 3, 64))
     painting::Texel {
-        colour: vec3(shade * (0.95 + 0.15 * warm) * grain * (1.0 - 0.3 * damp), shade * (0.92 + 0.06 * warm) * grain * (1.0 - 0.15 * damp), shade * (0.85 - 0.05 * warm) * grain * (1.0 - 0.3 * damp)),
-        height: (0.62 + 0.45 * (face - 0.5) - 0.1 * pits).clamp(0.3, 1.0),
-        roughness: (0.72 + 0.2 * pits - 0.15 * face + 0.1 * damp).clamp(0.45, 1.0),
-        occlusion: 1.0 - 0.4 * pits,
+        colour: vec3(
+            shade * (0.95 + 0.15 * warm) * grain * (1.0 - 0.3 * damp)
+            shade * (0.92 + 0.06 * warm) * grain * (1.0 - 0.15 * damp)
+            shade * (0.85 - 0.05 * warm) * grain * (1.0 - 0.3 * damp)
+        )
+        height: (0.62 + 0.45 * (face - 0.5) - 0.1 * pits).clamp(0.3, 1.0)
+        roughness: (0.72 + 0.2 * pits - 0.15 * face + 0.1 * damp).clamp(0.45, 1.0)
+        occlusion: 1.0 - 0.4 * pits
     }
 }

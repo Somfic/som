@@ -112,7 +112,7 @@ impl Compiler {
             self.expect(";")
             let target = match self.breaks.get(self.breaks.len - 1) {
                 none => { compile_error(line, "`break` outside a loop"); "" }
-                l => *l,
+                l => *l
             }
             self.emit("b " + target)
         } else if self.is("continue") {
@@ -121,11 +121,10 @@ impl Compiler {
             self.expect(";")
             let target = match self.continues.get(self.continues.len - 1) {
                 none => { compile_error(line, "`continue` outside a loop"); "" }
-                l => *l,
+                l => *l
             }
             self.emit("b " + target)
-        } else if self.eat(";") {
-        } else {
+        } else if self.eat(";") {} else {
             self.expr()
             self.expect(";")
         }

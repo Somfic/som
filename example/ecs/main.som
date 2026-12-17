@@ -10,9 +10,7 @@ struct Transform {
     pub velocity: Vec3
 }
 
-
-
-trait Component { }
+trait Component {}
 pub attribute Component
 @for T in @attribute(Component) {
     impl Component for T where T: @fields Copy {}

@@ -1,7 +1,1 @@
-Package {
-    name: "structure"
-    uses: [
-        local("../model"),
-        local("../image")
-    ]
-}
+Package { name: "structure", uses: [local("../model"), local("../image")] }

@@ -2,11 +2,11 @@
 /// cheap. The G-buffer pass then shades a pixel once, for the surface that is seen, where it would have shaded it for each surface drawn
 /// over it that was nearer later. What is cut out by a mask is left out, and drawn by the G-buffer pass as it is without this.
 pub struct DepthPrepass {
-    time: wgpu::Span,
+    time: wgpu::Span
 }
 
 impl DepthPrepass {
-    pub fn new(gpu: &wgpu::Gpu) -> DepthPrepass = DepthPrepass { time: wgpu::Span::new(gpu) };
+    pub fn new(gpu: &wgpu::Gpu) -> DepthPrepass = DepthPrepass { time: wgpu::Span::new(gpu) }
 }
 
 impl pipeline::Pass<realtime::Frame> for DepthPrepass {

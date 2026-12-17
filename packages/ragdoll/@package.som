@@ -1,8 +1,1 @@
-Package {
-    name: "ragdoll"
-    uses: [
-        local("../anim"),
-        local("../ik"),
-        local("../physics")
-    ]
-}
+Package { name: "ragdoll", uses: [local("../anim"), local("../ik"), local("../physics")] }

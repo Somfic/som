@@ -79,7 +79,12 @@ fn ten_boxes_stacked_stay_stacked() {
     let mut world = floor_world()
     let mut ids: List<physics::BodyId> = List::empty()
     for i in 0..10 {
-        ids.push(world.add_dynamic(physics::Shape::Cuboid(vec3(0.5, 0.5, 0.5)), Transform::at(vec3(0.0, 0.5 + 1.0 * i as f32, 0.0))))
+        ids.push(
+            world.add_dynamic(
+                physics::Shape::Cuboid(vec3(0.5, 0.5, 0.5))
+                Transform::at(vec3(0.0, 0.5 + 1.0 * i as f32, 0.0))
+            )
+        )
     }
     for _ in 0..300 { world.step(1.0 / 60.0) }
     let top = ids.get(9) else return
@@ -119,30 +124,36 @@ fn an_empty_mesh_isnt_made() {
 /// A pelvis, a thigh hung from it by a swing and twist, and a shin on a hinge: a leg, standing, `height` up.
 fn leg() -> physics::RagdollDesc {
     let mut bones: List<physics::BoneDesc> = List::empty()
-    bones.push(physics::BoneDesc {
-        name: string::from("pelvis"),
-        parent: none,
-        shape: physics::Shape::Capsule { radius: 0.1, half_height: 0.1 },
-        offset: Transform::identity(),
-        mass: 10.0,
-        joint: physics::Joint::Fixed,
-    })
-    bones.push(physics::BoneDesc {
-        name: string::from("thigh"),
-        parent: 0,
-        shape: physics::Shape::Capsule { radius: 0.08, half_height: 0.15 },
-        offset: Transform::at(vec3(0.0, -0.25, 0.0)),
-        mass: 6.0,
-        joint: physics::Joint::SwingTwist { swing: 1.0, twist_min: -0.5, twist_max: 0.5 },
-    })
-    bones.push(physics::BoneDesc {
-        name: string::from("shin"),
-        parent: 1,
-        shape: physics::Shape::Capsule { radius: 0.06, half_height: 0.15 },
-        offset: Transform::at(vec3(0.0, -0.25, 0.0)),
-        mass: 4.0,
-        joint: physics::Joint::Hinge { axis: vec3(1.0, 0.0, 0.0), min: -2.0, max: 0.0 },
-    })
+    bones.push(
+        physics::BoneDesc {
+            name: string::from("pelvis")
+            parent: none
+            shape: physics::Shape::Capsule { radius: 0.1, half_height: 0.1 }
+            offset: Transform::identity()
+            mass: 10.0
+            joint: physics::Joint::Fixed
+        }
+    )
+    bones.push(
+        physics::BoneDesc {
+            name: string::from("thigh")
+            parent: 0
+            shape: physics::Shape::Capsule { radius: 0.08, half_height: 0.15 }
+            offset: Transform::at(vec3(0.0, -0.25, 0.0))
+            mass: 6.0
+            joint: physics::Joint::SwingTwist { swing: 1.0, twist_min: -0.5, twist_max: 0.5 }
+        }
+    )
+    bones.push(
+        physics::BoneDesc {
+            name: string::from("shin")
+            parent: 1
+            shape: physics::Shape::Capsule { radius: 0.06, half_height: 0.15 }
+            offset: Transform::at(vec3(0.0, -0.25, 0.0))
+            mass: 4.0
+            joint: physics::Joint::Hinge { axis: vec3(1.0, 0.0, 0.0), min: -2.0, max: 0.0 }
+        }
+    )
     physics::RagdollDesc { bones, hulls: List::empty(), carried: List::empty(), secondary: List::empty() }
 }
 
@@ -300,7 +311,8 @@ fn a_ragdolls_bones_and_their_bodies_are_each_others() {
         assert(found[0].index == id.index && found[1] == bone, "bone {bone} came back as {found[1]}")
     }
     // The floor isn't a bone of anything.
-    let hit = physics::World::ray(&world, physics::Ray::new(vec3(10.0, 5.0, 0.0), vec3(0.0, -1.0, 0.0), 20.0)) else @fail("no floor under it")
+    let hit = physics::World::ray(&world, physics::Ray::new(vec3(10.0, 5.0, 0.0), vec3(0.0, -1.0, 0.0), 20.0))
+        else @fail("no floor under it")
     assert(physics::World::ragdoll_bone(&world, hit.body) == none, "the floor")
 }
 
@@ -318,22 +330,35 @@ fn a_push_sets_a_body_moving_the_way_it_was_pushed() {
 /// A pelvis and a thigh hung from it by a ball joint with the ranges `flex_min` to `flex_max` about x (the bone points down, so a turn about x swings it back or forward), `side_min` to `side_max` across that, none in twist.
 fn ball_leg(flex_min: f32, flex_max: f32, side_min: f32, side_max: f32) -> physics::RagdollDesc {
     let mut bones: List<physics::BoneDesc> = List::empty()
-    bones.push(physics::BoneDesc {
-        name: string::from("pelvis"),
-        parent: none,
-        shape: physics::Shape::Capsule { radius: 0.05, half_height: 0.01 },
-        offset: Transform::identity(),
-        mass: 2000.0,
-        joint: physics::Joint::Fixed,
-    })
-    bones.push(physics::BoneDesc {
-        name: string::from("thigh"),
-        parent: 0,
-        shape: physics::Shape::Capsule { radius: 0.08, half_height: 0.15 },
-        offset: Transform::at(vec3(0.0, -0.25, 0.0)),
-        mass: 6.0,
-        joint: physics::Joint::Ball { bone: vec3(0.0, -1.0, 0.0), flex_axis: vec3(1.0, 0.0, 0.0), flex_min, flex_max, side_min, side_max, twist_min: -0.1, twist_max: 0.1 },
-    })
+    bones.push(
+        physics::BoneDesc {
+            name: string::from("pelvis")
+            parent: none
+            shape: physics::Shape::Capsule { radius: 0.05, half_height: 0.01 }
+            offset: Transform::identity()
+            mass: 2000.0
+            joint: physics::Joint::Fixed
+        }
+    )
+    bones.push(
+        physics::BoneDesc {
+            name: string::from("thigh")
+            parent: 0
+            shape: physics::Shape::Capsule { radius: 0.08, half_height: 0.15 }
+            offset: Transform::at(vec3(0.0, -0.25, 0.0))
+            mass: 6.0
+            joint: physics::Joint::Ball {
+                bone: vec3(0.0, -1.0, 0.0)
+                flex_axis: vec3(1.0, 0.0, 0.0)
+                flex_min
+                flex_max
+                side_min
+                side_max
+                twist_min: -0.1
+                twist_max: 0.1
+            }
+        }
+    )
     physics::RagdollDesc { bones, hulls: List::empty(), carried: List::empty(), secondary: List::empty() }
 }
 
@@ -364,7 +389,10 @@ fn a_ball_joint_stops_a_swing_where_its_range_does_and_not_the_same_either_way()
     // Made turned a quarter about x, so that the bone points along +z or -z and gravity pulls it toward the other side's end of the range.
     let to_flexed = bone_hanging_against(&desc, vec3(1.0, 0.0, 0.0), -1.5707964)
     let to_extended = bone_hanging_against(&desc, vec3(1.0, 0.0, 0.0), 1.5707964)
-    assert(to_flexed.z < -0.8 && to_flexed.z > -0.97, "hung against flexion, the bone went to 1.2 (z of -0.93): {to_flexed.z}")
+    assert(
+        to_flexed.z < -0.8 && to_flexed.z > -0.97
+        "hung against flexion, the bone went to 1.2 (z of -0.93): {to_flexed.z}"
+    )
     assert(to_extended.z > 0.2 && to_extended.z < 0.4, "hung against extension, to 0.3 (z of 0.30): {to_extended.z}")
     // Across: made turned about z.
     let out = bone_hanging_against(&desc, vec3(0.0, 0.0, 1.0), 1.5707964)
@@ -388,14 +416,16 @@ fn a_body_with_a_hull_rests_on_the_hull_and_not_on_the_capsule_it_would_have_had
     let mut world = floor_world()
     let mut bones: List<physics::BoneDesc> = List::empty()
     // A capsule 0.5 round, which would rest 0.5 up; a hull that is a flat box 0.1 deep, which rests 0.05 up.
-    bones.push(physics::BoneDesc {
-        name: string::from("slab"),
-        parent: none,
-        shape: physics::Shape::Capsule { radius: 0.5, half_height: 0.1 },
-        offset: Transform::identity(),
-        mass: 10.0,
-        joint: physics::Joint::Fixed,
-    })
+    bones.push(
+        physics::BoneDesc {
+            name: string::from("slab")
+            parent: none
+            shape: physics::Shape::Capsule { radius: 0.5, half_height: 0.1 }
+            offset: Transform::identity()
+            mass: 10.0
+            joint: physics::Joint::Fixed
+        }
+    )
     let mut corners: List<Vec3> = List::empty()
     for x in [-0.3, 0.3] {
         for y in [-0.05, 0.05] {
@@ -412,13 +442,25 @@ fn a_body_with_a_hull_rests_on_the_hull_and_not_on_the_capsule_it_would_have_had
     let mut read = pose
     physics::World::read_pose(&world, id, read.as_slice_mut())
     let slab = read.get(0) else return
-    assert(slab.position.y > 0.03 && slab.position.y < 0.12, "it lies on the hull, 0.05 up and not 0.5: {slab.position.y}")
+    assert(
+        slab.position.y > 0.03 && slab.position.y < 0.12
+        "it lies on the hull, 0.05 up and not 0.5: {slab.position.y}"
+    )
 }
 
 /// A ragdoll of one body, a box 0.2 wide and 0.3 long, its middle `height` up: a foot on its own.
 fn foot(world: &mut World, height: f32) -> physics::RagdollId {
     let mut bones: List<physics::BoneDesc> = List::empty()
-    bones.push(physics::BoneDesc { name: string::from("foot"), parent: none, shape: physics::Shape::Cuboid(vec3(0.1, 0.04, 0.15)), offset: Transform::identity(), mass: 2.0, joint: physics::Joint::Fixed })
+    bones.push(
+        physics::BoneDesc {
+            name: string::from("foot")
+            parent: none
+            shape: physics::Shape::Cuboid(vec3(0.1, 0.04, 0.15))
+            offset: Transform::identity()
+            mass: 2.0
+            joint: physics::Joint::Fixed
+        }
+    )
     let desc = physics::RagdollDesc { bones, hulls: List::empty(), carried: List::empty(), secondary: List::empty() }
     let mut pose: List<Transform> = List::empty()
     pose.push(Transform::at(vec3(0.0, height, 0.0)))
@@ -436,11 +478,17 @@ fn a_foot_flat_on_the_floor_touches_it_at_its_four_corners() {
     let mut low = vec3(1.0, 1.0, 1.0)
     let mut high = vec3(-1.0, -1.0, -1.0)
     for c in &contacts {
-        assert(c.bone == 0 && c.point.y.abs() < 0.02 && c.normal.y > 0.99, "on the floor, which faces up: {c.point.y} {c.normal.y}")
+        assert(
+            c.bone == 0 && c.point.y.abs() < 0.02 && c.normal.y > 0.99
+            "on the floor, which faces up: {c.point.y} {c.normal.y}"
+        )
         low = vec3(low.x.min(c.point.x), 0.0, low.z.min(c.point.z))
         high = vec3(high.x.max(c.point.x), 0.0, high.z.max(c.point.z))
     }
-    assert(near(high.x - low.x, 0.2) && near(high.z - low.z, 0.3), "as wide and long as the foot: {high.x - low.x} {high.z - low.z}")
+    assert(
+        near(high.x - low.x, 0.2) && near(high.z - low.z, 0.3)
+        "as wide and long as the foot: {high.x - low.x} {high.z - low.z}"
+    )
 }
 
 @test
@@ -477,7 +525,11 @@ fn a_falling_ragdolls_bodies_move_down_as_fast_as_gravity_has_made_them_and_thei
     let id = made_leg(&mut world, 5.0) else @fail("no leg")
     for _ in 0..30 { world.step(1.0 / 60.0) }
     let mut motion: List<physics::Motion> = List::empty()
-    for _ in 0..3 { motion.push(physics::Motion { centre: vec3(0.0, 0.0, 0.0), velocity: vec3(0.0, 0.0, 0.0), spin: vec3(0.0, 0.0, 0.0) }) }
+    for _ in 0..3 {
+        motion.push(
+            physics::Motion { centre: vec3(0.0, 0.0, 0.0), velocity: vec3(0.0, 0.0, 0.0), spin: vec3(0.0, 0.0, 0.0) }
+        )
+    }
     physics::World::read_motion(&world, id, motion.as_slice_mut())
     let mut pose = leg_pose(0.0)
     physics::World::read_pose(&world, id, pose.as_slice_mut())
@@ -495,7 +547,13 @@ fn a_falling_ragdolls_bodies_move_down_as_fast_as_gravity_has_made_them_and_thei
 // A character: a capsule that is given a velocity each step, and slides along what it meets.
 
 /// One step of a character that has gravity put in its velocity by the program: it falls at `g` until it stands, and goes `across` the while. What it is then.
-fn walk(world: &mut World, id: physics::CharacterId, state: physics::CharacterState, across: Vec3, dt: f32) -> physics::CharacterState {
+fn walk(
+    world: &mut World
+    id: physics::CharacterId
+    state: physics::CharacterState
+    across: Vec3
+    dt: f32
+) -> physics::CharacterState {
     let standing = state.ground == physics::Ground::Standing
     let fall = if standing { 0.0 } else { state.velocity.y - 9.81 * dt }
     physics::World::move_character(world, id, vec3(across.x, fall, across.z), dt)
@@ -513,7 +571,10 @@ fn a_character_dropped_on_the_floor_lands_and_stands() {
     for _ in 0..120 { state = walk(&mut world, id, state, vec3(0.0, 0.0, 0.0), 1.0 / 60.0) }
     assert(state.ground == physics::Ground::Standing, "it should stand on the floor")
     assert(near(state.position.y, 0.0), "its feet are on the floor: {state.position.y}")
-    assert(near(state.position.x, 1.0) && near(state.position.z, -1.0), "it fell straight down: {state.position.x} {state.position.z}")
+    assert(
+        near(state.position.x, 1.0) && near(state.position.z, -1.0)
+        "it fell straight down: {state.position.x} {state.position.z}"
+    )
     assert(near(state.ground_normal.y, 1.0), "the floor faces up: {state.ground_normal.y}")
 }
 
@@ -524,7 +585,10 @@ fn a_character_that_is_given_a_velocity_goes_that_far_and_stays_on_the_floor() {
     for _ in 0..30 { state = walk(&mut world, id, state, vec3(0.0, 0.0, 0.0), 1.0 / 60.0) }
     for _ in 0..60 { state = walk(&mut world, id, state, vec3(3.0, 0.0, 0.0), 1.0 / 60.0) }
     assert(near(state.position.x, 3.0), "three metres in a second: {state.position.x}")
-    assert(near(state.position.y, 0.0) && state.ground == physics::Ground::Standing, "still on the floor: {state.position.y}")
+    assert(
+        near(state.position.y, 0.0) && state.ground == physics::Ground::Standing
+        "still on the floor: {state.position.y}"
+    )
 }
 
 @test
@@ -542,7 +606,10 @@ fn a_character_walks_up_a_step_it_can_and_is_stopped_by_a_wall_it_cant() {
     for _ in 0..150 { state = walk(&mut world, id, state, vec3(2.0, 0.0, 0.0), 1.0 / 60.0) }
     // The step ends at x = 4: it walks down it and stays on the floor, and the wall's face is at x = 6, where its capsule (0.3 across) stops short of it and doesn't climb it.
     assert(state.position.x < 6.0 - 0.25 && state.position.x > 5.4, "stopped by the wall: {state.position.x}")
-    assert(near(state.position.y, 0.0) && state.ground == physics::Ground::Standing, "down the step and on the floor, not up the wall: {state.position.y}")
+    assert(
+        near(state.position.y, 0.0) && state.ground == physics::Ground::Standing
+        "down the step and on the floor, not up the wall: {state.position.y}"
+    )
 }
 
 @test

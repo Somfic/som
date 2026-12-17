@@ -18,7 +18,7 @@ pub attribute Choice
             while i < MOST_VARIANTS {
                 let found: T? = match i {
                     @for (k, v) in T { k => v, }
-                    _ => none,
+                    _ => none
                 }
                 let variant = found else break
                 let called: string = match variant {
@@ -32,7 +32,7 @@ pub attribute Choice
             if index != was {
                 let picked: T? = match index {
                     @for (k, v) in T { k => v, }
-                    _ => none,
+                    _ => none
                 }
                 if picked { *self = picked }
             }

@@ -2,10 +2,10 @@ use som::gpu
 
 /// Where the player looks from: the game's own, and part of what the shader captures.
 mod struct Camera {
-    pub pos: Vec2,
-    pub dir: Vec2,
+    pub pos: Vec2
+    pub dir: Vec2
     /// From the middle of the screen to its right edge, in the world.
-    pub plane: Vec2,
+    pub plane: Vec2
 }
 
 impl Copy for Camera {}
@@ -26,13 +26,13 @@ impl Camera {
 /// Where a ray first meets a wall.
 mod struct Hit {
     /// Distance to it, square to the camera: no fisheye.
-    pub dist: f32,
+    pub dist: f32
     /// Its kind, from the map.
-    pub kind: i32,
+    pub kind: i32
     /// Where across the wall, from 0 to 1.
-    pub along: f32,
+    pub along: f32
     /// Whether it faces north or south, rather than east or west.
-    pub across: bool,
+    pub across: bool
 }
 
 /// Steps cell by cell from `pos` along `ray` to the first wall (a DDA). The same on both
@@ -198,24 +198,24 @@ fn monster(uv: Vec2, time: f32, pain: f32, dying: f32, lit: f32) -> Color<Transl
 /// A monster as the shader draws it: where it is, from 1 just after it's shot down to 0
 /// (`pain`), and from 0 while alive to 1 once it's gone (`dying`).
 mod struct Monster {
-    pub at: Vec2,
-    pub pain: f32,
-    pub dying: f32,
+    pub at: Vec2
+    pub pain: f32
+    pub dying: f32
 }
 
 impl Copy for Monster {}
 
 /// What the halls look like this frame: what the shader closure captures.
 mod struct Scene {
-    pub camera: Camera,
+    pub camera: Camera
     /// The level, `Game::level` on the GPU.
-    pub map: gpu::Texture,
-    pub monsters: [Monster; 8],
-    pub time: f32,
+    pub map: gpu::Texture
+    pub monsters: [Monster; 8]
+    pub time: f32
     /// From 1 just after the player is hit, down to 0.
-    pub hurt: f32,
+    pub hurt: f32
     /// From 1 just after a shot, down to 0: the muzzle flash lights the halls.
-    pub flash: f32,
+    pub flash: f32
 }
 
 impl Copy for Scene {}

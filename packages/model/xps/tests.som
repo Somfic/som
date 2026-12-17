@@ -106,8 +106,8 @@ fn parse(file: &List<u8>) -> Xps {
 
 /// The message `parse` fails with for `file`; the test fails if it reads.
 fn refused(file: &List<u8>) -> string = match Xps::parse(file.as_slice()) {
-    fail e => "{e}",
-    _ => @fail("the file should be refused"),
+    fail e => "{e}"
+    _ => @fail("the file should be refused")
 }
 
 fn near(a: f32, b: f32) -> bool = (a - b).abs() < 0.0001
@@ -135,7 +135,10 @@ fn check_triangle(model: &Xps, what: string) {
     let j = mesh.joints.get(1) else @fail("{what}: no joints")
     assert_eq(j[0], 1, "{what}: the second vertex is the arm's")
     let shared = mesh.weights.get(2) else @fail("{what}: no weights")
-    assert(near(shared.x, 0.5) && near(shared.y, 0.5) && near(shared.z + shared.w, 0.0), "{what}: the shared vertex weighs {shared.x}, {shared.y}, {shared.z}, {shared.w}")
+    assert(
+        near(shared.x, 0.5) && near(shared.y, 0.5) && near(shared.z + shared.w, 0.0)
+        "{what}: the shared vertex weighs {shared.x}, {shared.y}, {shared.z}, {shared.w}"
+    )
     assert_eq(mesh.indices.len, 3, "{what}: indices")
     assert_eq(model.triangles, 1, "{what}: triangles")
 }
@@ -283,15 +286,27 @@ fn keeps_the_four_bones_that_weigh_most_and_makes_them_add_up_to_1() {
     let joints = mesh.joints.get(0) else @fail("no joints")
     let weights = mesh.weights.get(0) else @fail("no weights")
     // 0.3, 0.25, 0.2, and the first of the two 0.1s: 0.85 in all.
-    assert(joints[0] == 1 && joints[1] == 4 && joints[2] == 3 && joints[3] == 0, "the bones are {joints[0]}, {joints[1]}, {joints[2]}, {joints[3]}")
+    assert(
+        joints[0] == 1 && joints[1] == 4 && joints[2] == 3 && joints[3] == 0
+        "the bones are {joints[0]}, {joints[1]}, {joints[2]}, {joints[3]}"
+    )
     assert(near(weights.x, 0.3 / 0.85) && near(weights.w, 0.1 / 0.85), "the weights")
 }
 
 @test
 fn a_mesh_in_an_alpha_render_group_is_cut_out_by_its_colours_alpha_and_one_in_another_is_not() {
-    assert(drawn_with_alpha(&string::from("25_Material175_1_0_0")) && drawn_with_alpha(&string::from("7_caruncles")), "the hair's group and the eyes' corners' are drawn with alpha")
-    assert(!drawn_with_alpha(&string::from("24_Material168_1_0_0")) && !drawn_with_alpha(&string::from("2_eye")), "a body's isn't")
-    assert(!drawn_with_alpha(&string::from("hair")) && !drawn_with_alpha(&string::from("12345_x")), "a name without a group, or no group XNALara has, isn't")
+    assert(
+        drawn_with_alpha(&string::from("25_Material175_1_0_0")) && drawn_with_alpha(&string::from("7_caruncles"))
+        "the hair's group and the eyes' corners' are drawn with alpha"
+    )
+    assert(
+        !drawn_with_alpha(&string::from("24_Material168_1_0_0")) && !drawn_with_alpha(&string::from("2_eye"))
+        "a body's isn't"
+    )
+    assert(
+        !drawn_with_alpha(&string::from("hair")) && !drawn_with_alpha(&string::from("12345_x"))
+        "a name without a group, or no group XNALara has, isn't"
+    )
 }
 
 @test

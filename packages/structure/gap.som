@@ -3,45 +3,49 @@
 /// A way through a structure that a `Detail` can be made on: a side of its outline that is open (`Structure::open`), from the ground, a gate, or from a sill, a door onto a walk. It goes from where it opens in the face on the
 /// outside, `from`, to where it leaves it on the other side, `to` (the same place, for a way into a solid, as a gatehouse's front is: the way through it is between two of these).
 pub struct Gap {
-    pub structure: usize,
-    pub side: usize,
+    pub structure: usize
+    pub side: usize
     /// The tag of the faces it is cut in.
-    pub tag: string,
+    pub tag: string
     /// The middle of the way, on the ground, in the face it goes in at and the one it comes out at; the direction of the way from one to the other (of length 1), and the direction across
     /// it, along the side.
-    pub from: Vec2,
-    pub to: Vec2,
-    pub dir: Vec2,
-    pub across: Vec2,
+    pub from: Vec2
+    pub to: Vec2
+    pub dir: Vec2
+    pub across: Vec2
     /// How wide it is, how high its floor is (0 for the ground, or its sill), how high its top is (to the top of its arch, if it has one), how high the straight of its sides goes (the
     /// spring of the arch, or the height again) and how far its arch rises. All the heights are over the ground.
-    pub width: f32,
-    pub sill: f32,
-    pub height: f32,
-    pub spring: f32,
-    pub rise: f32,
+    pub width: f32
+    pub sill: f32
+    pub height: f32
+    pub spring: f32
+    pub rise: f32
     /// How far it goes through (0 for one that is into a solid), and whether nothing of the scene is solid a little way out of each end of it.
-    pub depth: f32,
-    pub free_from: bool,
-    pub free_to: bool,
+    pub depth: f32
+    pub free_from: bool
+    pub free_to: bool
     /// Whether where it goes in at is outside every structure's outline (`Scene::enclosed`): it is a way in from outside the whole of what is built, not one between its courts.
-    pub exposed: bool,
+    pub exposed: bool
     /// How damaged it is, half way up where it goes in (`Scene::damage`).
-    pub damage: f32,
+    pub damage: f32
 }
 
 impl Gap {
     /// Whether it goes through something that has a far side, as a wall's gate does.
-    pub prop through: bool = self.depth > 0.01;
+    pub prop through: bool = self.depth > 0.01
 
     /// Whether its top is an arch.
-    pub prop arched: bool = self.rise > 0.0;
+    pub prop arched: bool = self.rise > 0.0
 
     /// How high the opening is `x` across from the middle of it: its height, for a flat top, and for an arch the arch's.
-    pub fn top_at(&self, x: f32) -> f32 = if self.rise > 0.0 { arch_top(x, self.width * 0.5, self.spring, self.rise) } else { self.height };
+    pub fn top_at(&self, x: f32) -> f32 = if self.rise > 0.0 {
+        arch_top(x, self.width * 0.5, self.spring, self.rise)
+    } else { self.height }
 
     /// How far across from the middle of it the opening goes at the height `y`: half its width, and over the spring of an arch less.
-    pub fn half_width_at(&self, y: f32) -> f32 = if self.rise > 0.0 { arch_half_width(y, self.width * 0.5, self.spring, self.rise) } else { self.width * 0.5 };
+    pub fn half_width_at(&self, y: f32) -> f32 = if self.rise > 0.0 {
+        arch_half_width(y, self.width * 0.5, self.spring, self.rise)
+    } else { self.width * 0.5 }
 }
 
 /// The gaps of structure `k`: each side of its outline that is open.
@@ -75,7 +79,27 @@ mod fn gaps_of(scene: &Scene, k: usize) -> List<Gap> {
             }
         }
         let (from, to) = (centre + out_of * outer, centre + out_of * inner)
-        out.push(Gap { structure: k, side: e, tag, from, to, dir: -out_of, across, width: (b - a).length, sill, height, spring: if rise > 0.0 { height - rise } else { height }, rise, depth: outer - inner, free_from: !scene.occupied(from + out_of * 0.6, middle), free_to: !scene.occupied(to - out_of * 0.6, middle), exposed: !scene.enclosed(from + out_of * 0.6), damage: (scene.damage)(lift(from, middle)) })
+        out.push(
+            Gap {
+                structure: k
+                side: e
+                tag
+                from
+                to
+                dir: -out_of
+                across
+                width: (b - a).length
+                sill
+                height
+                spring: if rise > 0.0 { height - rise } else { height }
+                rise
+                depth: outer - inner
+                free_from: !scene.occupied(from + out_of * 0.6, middle)
+                free_to: !scene.occupied(to - out_of * 0.6, middle)
+                exposed: !scene.enclosed(from + out_of * 0.6)
+                damage: (scene.damage)(lift(from, middle))
+            }
+        )
     }
     out
 }

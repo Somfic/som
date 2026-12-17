@@ -25,21 +25,21 @@ use physics
 
 /// A character in a world, and how it moves: what it was last seen to be, how it falls and jumps, and how long ago it left the ground.
 pub struct Character {
-    pub id: physics::CharacterId,
+    pub id: physics::CharacterId
     /// What the world said of it after its last step.
-    pub state: physics::CharacterState,
+    pub state: physics::CharacterState
     /// How hard it is pulled down, in metres a second each second.
-    pub gravity: f32,
+    pub gravity: f32
     /// How fast a jump sends it up, in metres a second: a jump goes `jump_speed * jump_speed / (2 * gravity)` metres high.
-    pub jump_speed: f32,
+    pub jump_speed: f32
     /// How long after it left the ground it can still jump, in seconds.
-    pub coyote: f32,
+    pub coyote: f32
     /// How fast it is going up (negative: down), which is its own and not the world's: gravity and jumps are put in it.
-    pub rising: f32,
+    pub rising: f32
     /// How long it has been since it last had ground under it, in seconds: 0 while it has.
-    pub airborne: f32,
+    pub airborne: f32
     /// Whether it jumped since it last stood: not to jump again in the air.
-    jumped: bool,
+    jumped: bool
 }
 
 impl Character {
@@ -51,14 +51,20 @@ impl Character {
     }
 
     /// Whether it is standing on something.
-    pub prop on_floor: bool = self.state.ground == physics::Ground::Standing;
+    pub prop on_floor: bool = self.state.ground == physics::Ground::Standing
 
     /// Where its feet are.
-    pub prop position: Vec3 = self.state.position;
+    pub prop position: Vec3 = self.state.position
 
     /// One step of `dt` seconds (more than 0) in which it goes `along` (a velocity in metres a second along the ground: its `y` isn't read) and jumps if it `jump`s and can. The step of the physics is the
     /// world's own (`World::step`), which a program takes alongside; this is what the character does of it. What the world says it is.
-    pub fn step<W: physics::World>(&mut self, world: &mut W, along: Vec3, jump: bool, dt: f32) -> physics::CharacterState {
+    pub fn step<W: physics::World>(
+        &mut self
+        world: &mut W
+        along: Vec3
+        jump: bool
+        dt: f32
+    ) -> physics::CharacterState {
         let standing = self.on_floor
         if standing {
             self.airborne = 0.0
