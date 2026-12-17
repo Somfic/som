@@ -120,7 +120,7 @@ impl<'a> Lowerer<'a> {
         Some(self.instance(func, args))
     }
 
-    pub(super) fn instance(&mut self, func: Id<Func>, type_args: Vec<TypeId>) -> FuncId {
+    pub(super) fn create_instance(&mut self, func: Id<Func>, type_args: Vec<TypeId>) -> FuncId {
         // A trait's method, for an `any`: through the function it holds for it.
         if let Some(id) = self.any_call(func, &type_args) {
             return id;
@@ -296,7 +296,7 @@ impl<'a> Lowerer<'a> {
 
     /// `c`'s initializer, run while compiling. One in a generic function can use its
     /// parameters, so there's one for each instance.
-    pub(super) fn init(&mut self, c: Id<som_ast::Const>, owner: Owner) -> FuncId {
+    pub(super) fn create_init(&mut self, c: Id<som_ast::Const>, owner: Owner) -> FuncId {
         let owner = match owner {
             Some((_, args)) if args.is_empty() => None,
             _ if self.item_consts.contains(&c) => None,

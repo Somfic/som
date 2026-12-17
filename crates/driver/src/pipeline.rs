@@ -7,6 +7,7 @@ use som_mir::Mir;
 use som_resolve::{Names, Scopes};
 use som_typeck::{TypeCall, TypeError, Typed, Value};
 use std::collections::HashSet;
+use std::sync::Arc;
 use std::path::PathBuf;
 
 use crate::imports::suggest_imports;
@@ -179,9 +180,13 @@ impl<'a> Passes<'a> {
         }
 
         let pointer_bytes = self.options.toolchain.target.pointer_bytes();
-        let lowered = time("lower", || lower_rounds(ast, names, typed, pointer_bytes));
+        // What the libraries' checks lowered, taken as it is.
+        let saved = self.library.map_or(&[][..], |l| &l.lowered[..]);
+        let lowered = time("lower", || {
+            lower_rounds(ast, names, typed, pointer_bytes, saved, false)
+        });
         let mut mir = match lowered {
-            Ok(mir) => mir,
+            Ok((mir, _)) => mir,
             Err(instance_errors) => {
                 self.report(instance_errors)?;
                 som_lower::lower(ast, names, typed)
@@ -403,12 +408,14 @@ fn lower_rounds(
     names: &Names,
     typed: &mut Typed,
     pointer_bytes: usize,
-) -> Result<Mir, Vec<Error>> {
+    saved: &[Arc<som_lower::Saved>],
+    save: bool,
+) -> Result<(Mir, Option<som_lower::Saved>), Vec<Error>> {
     loop {
-        let mir = lower_instances(ast, names, typed)?;
+        let (mir, own) = lower_instances(ast, names, typed, saved, save)?;
         let mut waiting = mir.types.unknown_calls().to_vec();
         if waiting.is_empty() {
-            return Ok(mir);
+            return Ok((mir, own));
         }
         while !waiting.is_empty() {
             let (worked, found) = work_out_calls(ast, names, typed, &waiting, pointer_bytes)?;
@@ -619,7 +626,13 @@ fn mentions_unknown(mir: &Mir) -> bool {
 
 /// Lowers the program, checking each instance of a function checked for each instance as
 /// it's reached: its errors, each saying which instance, if any.
-fn lower_instances(ast: &Ast, names: &Names, typed: &Typed) -> Result<Mir, Vec<Error>> {
+fn lower_instances(
+    ast: &Ast,
+    names: &Names,
+    typed: &Typed,
+    saved: &[Arc<som_lower::Saved>],
+    save: bool,
+) -> Result<(Mir, Option<som_lower::Saved>), Vec<Error>> {
     let mut seen = HashSet::new();
     let mut errors = Vec::new();
     let mut say = |name: &str, used_at: &som_base::Span, inner: Error| {
@@ -633,7 +646,7 @@ fn lower_instances(ast: &Ast, names: &Names, typed: &Typed) -> Result<Mir, Vec<E
             });
         }
     };
-    match som_lower::lower_checked(ast, names, typed) {
+    match som_lower::lower_checked_with(ast, names, typed, saved, save) {
         Err(instances) => {
             for instance in instances {
                 for error in instance.errors {
@@ -641,7 +654,7 @@ fn lower_instances(ast: &Ast, names: &Names, typed: &Typed) -> Result<Mir, Vec<E
                 }
             }
         }
-        Ok((mir, instances)) => {
+        Ok((mir, instances, own)) => {
             // Each instance proven, with its parameters known: what's in its `@if`s.
             let regions = typed.region_spans(ast);
             for instance in &instances {
@@ -658,7 +671,7 @@ fn lower_instances(ast: &Ast, names: &Names, typed: &Typed) -> Result<Mir, Vec<E
                 }
             }
             if errors.is_empty() {
-                return Ok(mir);
+                return Ok((mir, own));
             }
         }
     }
@@ -706,31 +719,34 @@ fn borrow_errors(ast: &Ast, names: &Names, typed: &Typed, mir: &Mir) -> Vec<Borr
 /// each instance checked, borrow-checked, and what it runs while compiling run, as a
 /// program's are. What it uses was checked when it was, and what it uses of that is lowered
 /// where it's reached.
+/// Its errors, if any; or else what it lowered, to be saved with it for the programs that
+/// use it (see `som_lower`'s `cache`), having taken what `saved`, the libraries it uses,
+/// lowered.
 pub(crate) fn check_bodies(
     ast: &Ast,
     names: &Names,
     typed: &mut Typed,
     pointer_bytes: usize,
-) -> Vec<Error> {
+    saved: &[Arc<som_lower::Saved>],
+) -> Result<som_lower::Saved, Vec<Error>> {
     let proven = som_prove::prove_all(ast, names, typed, false);
     typed.mark_fits(proven.fits);
     let proved: Vec<Error> = (proven.errors.into_iter()).map(Error::Prove).collect();
     if !proved.is_empty() {
-        return proved;
+        return Err(proved);
     }
-    match lower_rounds(ast, names, typed, pointer_bytes) {
-        Err(errors) => errors,
-        Ok(mut mir) => {
-            let mut errors: Vec<Error> = (borrow_errors(ast, names, typed, &mir).into_iter())
-                .map(Error::Borrow)
-                .collect();
-            // What's worked out while compiling, `@assert(…)` among it.
-            if errors.is_empty() {
-                mir.pointer_bytes = pointer_bytes;
-                errors.extend(som_comptime::run(&mut mir).into_iter().map(Error::Comptime));
-            }
-            errors
-        }
+    let (mut mir, own) = lower_rounds(ast, names, typed, pointer_bytes, saved, true)?;
+    let mut errors: Vec<Error> = (borrow_errors(ast, names, typed, &mir).into_iter())
+        .map(Error::Borrow)
+        .collect();
+    // What's worked out while compiling, `@assert(…)` among it.
+    if errors.is_empty() {
+        mir.pointer_bytes = pointer_bytes;
+        errors.extend(som_comptime::run(&mut mir).into_iter().map(Error::Comptime));
+    }
+    match errors.is_empty() {
+        true => Ok(own.unwrap_or_default()),
+        false => Err(errors),
     }
 }
 

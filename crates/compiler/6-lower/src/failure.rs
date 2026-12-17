@@ -12,7 +12,7 @@ const OVERFLOWED: &str = "som::overflowed";
 impl Lowerer<'_> {
     /// What `@fail` and `@unreachable` call with a `Failure`: the standard library's
     /// `print_failure`, then its `halt`.
-    pub(super) fn failed(&mut self) -> Option<FuncId> {
+    pub(super) fn create_failed(&mut self) -> Option<FuncId> {
         if let Some(failed) = self.failed {
             return failed;
         }
@@ -25,7 +25,7 @@ impl Lowerer<'_> {
     }
 
     /// The same as `failed`, for overflow: tracking where it was called from leaves it out.
-    pub(super) fn overflowed(&mut self) -> Option<FuncId> {
+    pub(super) fn create_overflowed(&mut self) -> Option<FuncId> {
         if let Some(overflowed) = self.overflowed {
             return overflowed;
         }

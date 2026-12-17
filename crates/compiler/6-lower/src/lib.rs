@@ -5,6 +5,7 @@
 mod add_to;
 mod builder;
 mod builtins;
+mod cache;
 mod call;
 mod caller;
 mod closures;
@@ -26,6 +27,7 @@ mod testing;
 mod traits;
 mod uniforms;
 
+pub use cache::Saved;
 use instances::Subst;
 use som_ast::{Ast, Func, Id, Item, Span, Stmt};
 use som_lang::LangTrait;
@@ -49,7 +51,21 @@ pub fn lower_checked(
     names: &Names,
     typed: &Typed,
 ) -> Result<(Mir, Vec<CheckedInstance>), Vec<InstanceErrors>> {
+    lower_checked_with(ast, names, typed, &[], false).map(|(mir, checked, _)| (mir, checked))
+}
+
+/// [`lower_checked`], taking what `saved` has lowered of what it reaches instead of lowering
+/// it again: the libraries' it's checked after. With `save`, what it lowered itself is given
+/// too, to be saved with it.
+pub fn lower_checked_with(
+    ast: &Ast,
+    names: &Names,
+    typed: &Typed,
+    saved: &[std::sync::Arc<Saved>],
+    save: bool,
+) -> Result<(Mir, Vec<CheckedInstance>, Option<Saved>), Vec<InstanceErrors>> {
     let mut lowerer = Lowerer::new(ast, names, typed);
+    lowerer.cache = cache::Cache::new(saved, ast.profiling, save);
     lowerer.run();
     if !lowerer.instance_errors.is_empty() {
         return Err(lowerer.instance_errors);
@@ -74,7 +90,8 @@ pub fn lower_checked(
             values,
         });
     }
-    Ok((lowerer.mir, checked))
+    let saved = save.then(|| lowerer.saved());
+    Ok((lowerer.mir, checked, saved))
 }
 
 /// For the prover to prove.
@@ -129,7 +146,7 @@ pub fn lower_generic(ast: &Ast, names: &Names, typed: &Typed) -> Mir {
 
 /// Which copy of a function is lowered: each `@if GPU` and `@if GPU_SUPPORTS_RAY_QUERIES`
 /// takes the branch for it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Side {
     Cpu,
     Gpu,
@@ -198,6 +215,11 @@ struct Lowerer<'a> {
     /// Lowering generic functions with stand-ins, for the borrow checker: a trait's method
     /// called on one has no implementation to be.
     stand_ins: bool,
+    /// What libraries' checks lowered, and what this one records of its own to save.
+    cache: cache::Cache,
+    /// Whether the body being lowered now made something no body holds (an `any`'s
+    /// functions): then it isn't saved.
+    uncacheable: bool,
 }
 
 impl<'a> Lowerer<'a> {
@@ -232,6 +254,8 @@ impl<'a> Lowerer<'a> {
             closure_instances: HashMap::new(),
             closure_functions: HashMap::new(),
             stand_ins: false,
+            cache: cache::Cache::default(),
+            uncacheable: false,
         }
     }
 
@@ -427,6 +451,17 @@ impl<'a> Lowerer<'a> {
                 _ => Side::Cpu,
             };
             self.set_side(side);
+            // As a library's check lowered it: the same in every program (see `cache`).
+            if let Some((func, args)) = cache::instance_of(&job)
+                && let Some(body) = self.saved_body(func, args)
+            {
+                self.mir.funcs[func_id].body = Some(body);
+                continue;
+            }
+            let saving = (self.cache.saving)
+                .then(|| cache::instance_of(&job).map(|(func, args)| (func, args.to_vec())))
+                .flatten();
+            self.uncacheable = false;
             let body = match job {
                 Job::Func(func, type_args)
                     if self.typed.is_per_instance(func)
@@ -444,6 +479,12 @@ impl<'a> Lowerer<'a> {
                     FnBuilder::for_closure(self, closure, args).build_closure(closure, false)
                 }
             };
+            // As it's built: what's done to every body once they're all built (the callers'
+            // locations passed) is done to it again in each program.
+            if let Some((func, args)) = saving {
+                let kept = (!self.uncacheable).then(|| body.clone());
+                self.cache.built.push((func_id, side, func, args, kept));
+            }
             self.mir.funcs[func_id].body = Some(body);
         }
 

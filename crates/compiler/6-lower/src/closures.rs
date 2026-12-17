@@ -76,7 +76,7 @@ impl<'a> Lowerer<'a> {
     }
 
     /// For a closure's struct type: the function its body is, for its type arguments.
-    pub(super) fn closure_instance(&mut self, ty: TypeId) -> Option<FuncId> {
+    pub(super) fn create_closure_instance(&mut self, ty: TypeId) -> Option<FuncId> {
         let Ty::Struct(def, args) = self.mir.types.get(ty).clone() else {
             return None;
         };
@@ -126,7 +126,7 @@ impl<'a> Lowerer<'a> {
     /// For the struct type of a closure that captures nothing: its body as a function of its
     /// own, taking only its parameters, for its address to be given where a `fn(…)` is
     /// expected, as C takes a callback.
-    pub(super) fn closure_function(&mut self, ty: TypeId) -> Option<FuncId> {
+    pub(super) fn create_closure_function(&mut self, ty: TypeId) -> Option<FuncId> {
         let Ty::Struct(def, args) = self.mir.types.get(ty).clone() else {
             return None;
         };

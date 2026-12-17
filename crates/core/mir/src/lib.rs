@@ -267,6 +267,7 @@ pub struct Function {
     pub prop: bool,
 }
 
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct Body {
     pub locals: Arena<LocalDecl>,
     pub arg_count: usize,
@@ -281,6 +282,69 @@ pub struct Body {
 }
 
 impl Body {
+    /// Every type it names, `ty`'s, and every function, `func`'s, made what they say: for
+    /// moving it from one program's tables to another's.
+    pub fn map_ids(
+        &mut self,
+        ty: &mut impl FnMut(TypeId) -> TypeId,
+        func: &mut impl FnMut(FuncId) -> FuncId,
+    ) {
+        fn constant(
+            c: &mut Const,
+            ty: &mut impl FnMut(TypeId) -> TypeId,
+            func: &mut impl FnMut(FuncId) -> FuncId,
+        ) {
+            c.ty = ty(c.ty);
+            match &mut c.kind {
+                ConstKind::Func(f) | ConstKind::Pending(f) => *f = func(*f),
+                ConstKind::Aggregate(items) => {
+                    for item in items {
+                        constant(item, ty, func);
+                    }
+                }
+                _ => {}
+            }
+        }
+        fn operand(
+            o: &mut Operand,
+            ty: &mut impl FnMut(TypeId) -> TypeId,
+            func: &mut impl FnMut(FuncId) -> FuncId,
+        ) {
+            if let Operand::Const(c) = o {
+                constant(c, ty, func);
+            }
+        }
+        for local in self.locals.iter_mut() {
+            local.ty = ty(local.ty);
+        }
+        for block in self.blocks.iter_mut() {
+            for statement in &mut block.stmts {
+                match &mut statement.kind {
+                    StatementKind::Assign(_, rvalue) => {
+                        match rvalue {
+                            Rvalue::Array { ty: t, .. }
+                            | Rvalue::Repeat { ty: t, .. }
+                            | Rvalue::MakeSlice { ty: t, .. }
+                            | Rvalue::Cast { ty: t, .. }
+                            | Rvalue::Struct { ty: t, .. }
+                            | Rvalue::Intrinsic { ty: t, .. } => *t = ty(*t),
+                            Rvalue::Call { func: f, .. } => *f = func(*f),
+                            _ => {}
+                        }
+                        for o in rvalue.operands_mut() {
+                            operand(o, ty, func);
+                        }
+                    }
+                    StatementKind::Drop { glue, .. } => *glue = func(*glue),
+                    StatementKind::StorageLive(_) | StatementKind::StorageDead(_) => {}
+                }
+            }
+            if let TerminatorKind::Branch { condition, .. } = &mut block.terminator.kind {
+                operand(condition, ty, func);
+            }
+        }
+    }
+
     pub fn operands(&self) -> Vec<&Operand> {
         let mut found = Vec::new();
         for block in self.blocks.iter() {
@@ -389,6 +453,7 @@ impl Body {
     }
 }
 
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct LocalDecl {
     pub ty: TypeId,
     /// Temporaries have none.
@@ -397,11 +462,13 @@ pub struct LocalDecl {
     pub span: Span,
 }
 
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct Block {
     pub stmts: Vec<Statement>,
     pub terminator: Terminator,
 }
 
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct Statement {
     pub kind: StatementKind,
     pub span: Span,
@@ -410,6 +477,7 @@ pub struct Statement {
     pub reads: Vec<(Place, Span)>,
 }
 
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub enum StatementKind {
     Assign(Place, Rvalue),
     StorageLive(Local),
@@ -423,11 +491,13 @@ pub enum StatementKind {
     },
 }
 
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct Terminator {
     pub kind: TerminatorKind,
     pub span: Span,
 }
 
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub enum TerminatorKind {
     Goto(BlockId),
     Branch {
@@ -451,7 +521,7 @@ impl TerminatorKind {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Place {
     pub local: Local,
     pub projection: Vec<Projection>,
@@ -483,7 +553,7 @@ impl Place {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Projection {
     /// An optional's `.0` is whether it holds a value and `.1` the value; a slice
     /// reference's `.0` is where its elements start and `.1` how many there are.
@@ -493,6 +563,7 @@ pub enum Projection {
     Index(Local),
 }
 
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub enum Rvalue {
     Use(Operand),
     Ref {
@@ -632,7 +703,7 @@ impl Rvalue {
 }
 
 /// What an `Rvalue::Intrinsic` does, given its arguments: a pointer `p` to `T`s, then the rest.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Intrinsic {
     /// `p, count`: room for `count` `T`s, moved from where `p` points (or new, if it's null).
     Resize,
@@ -657,7 +728,7 @@ impl Intrinsic {
     }
 }
 
-#[derive(Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub enum Operand {
     Copy(Place),
     /// The place may not be used again until it's reassigned.
@@ -674,13 +745,13 @@ impl Operand {
     }
 }
 
-#[derive(Clone, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, PartialEq)]
 pub struct Const {
     pub kind: ConstKind,
     pub ty: TypeId,
 }
 
-#[derive(Clone, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, PartialEq)]
 pub enum ConstKind {
     Int(i128),
     Float(f64),

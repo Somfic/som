@@ -10,3 +10,4 @@ som_base = { path = "../base" }
 som_ast = { path = "../ast" }
 som_resolve = { path = "../../compiler/3-resolve" }
 som_typeck = { path = "../../compiler/4-typeck" }
+serde = { version = "1", features = ["derive", "rc"] }

@@ -30,7 +30,7 @@ enum Shape {
 
 impl Lowerer<'_> {
     /// `None` if nothing needs doing.
-    pub(super) fn drop_glue(&mut self, ty: TypeId) -> Option<FuncId> {
+    pub(super) fn create_drop_glue(&mut self, ty: TypeId) -> Option<FuncId> {
         if let Some(&glue) = self.drop_glues.get(&ty) {
             return glue;
         }
