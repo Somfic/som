@@ -21,11 +21,16 @@ pub fn show_hints(shown: bool) {
 /// Shows `warning`, unless it's a hint and hints aren't asked for: one that's nothing wrong,
 /// only better written otherwise, like a needless call or `;`.
 pub fn warning(warning: &som_driver::Warning) {
-    let diagnostic = warning.to_diagnostic();
-    let hint = warning.is_needless() || matches!(diagnostic.severity, som_base::diagnostics::Severity::Hint);
-    if !hint || HINTS.load(std::sync::atomic::Ordering::Relaxed) {
-        self::diagnostic(&diagnostic);
+    if shown(warning) {
+        self::diagnostic(&warning.to_diagnostic());
     }
+}
+
+/// Whether [`warning`] shows `warning`.
+pub fn shown(warning: &som_driver::Warning) -> bool {
+    let hint = warning.is_needless()
+        || matches!(warning.to_diagnostic().severity, som_base::diagnostics::Severity::Hint);
+    !hint || HINTS.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 thread_local! {

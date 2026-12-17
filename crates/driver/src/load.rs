@@ -1010,7 +1010,7 @@ fn nearby_modules(name: &str, folder: &Path) -> Vec<String> {
 }
 
 /// A file of the program's: `@package.som` says what the package is, and isn't one.
-fn is_source(path: &Path) -> bool {
+pub(crate) fn is_source(path: &Path) -> bool {
     path.extension()
         .is_some_and(|e| e == toolchain::SOURCE_EXTENSION)
         && path.file_name().is_none_or(|n| n != som_lang::PACKAGE_FILE)
