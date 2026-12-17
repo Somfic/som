@@ -326,7 +326,8 @@ pub fn next_version(version: &str, changes: &[Change]) -> Option<String> {
     let breaking = changes.iter().any(|change| match change {
         Change::Removed(_) => true,
         Change::Changed { old, new } => {
-            !only_adds_defaults(&old.line, &new.line) && !only_relaxes_contracts(&old.line, &new.line)
+            !only_adds_defaults(&old.line, &new.line)
+                && !only_relaxes_contracts(&old.line, &new.line)
         }
         Change::Added(_) => adds_to_existing_trait(change, changes),
     });
@@ -356,7 +357,9 @@ fn only_adds_defaults(old: &str, new: &str) -> bool {
         && (old_fields.iter().zip(&new_fields)).all(|(o, n)| {
             o == n
                 || (o == ".." && n == ".. = …")
-                || (!has_default(o) && n.strip_prefix(o.as_str()).is_some_and(|r| r.starts_with(" = ")))
+                || (!has_default(o)
+                    && n.strip_prefix(o.as_str())
+                        .is_some_and(|r| r.starts_with(" = ")))
         })
 }
 
@@ -364,19 +367,30 @@ fn only_adds_defaults(old: &str, new: &str) -> bool {
 /// a `@require` taken away, or a `@contract` added, and nothing else changed. What called it
 /// still can, and still gets what it was promised.
 fn only_relaxes_contracts(old: &str, new: &str) -> bool {
-    let (Some((old_sig, old_parts)), Some((new_sig, new_parts))) = (clauses(old), clauses(new)) else {
+    let (Some((old_sig, old_parts)), Some((new_sig, new_parts))) = (clauses(old), clauses(new))
+    else {
         return false;
     };
     let of = |parts: &[(String, String)], kind: &str| -> Vec<String> {
-        (parts.iter()).filter(|(k, _)| k == kind).map(|(_, text)| text.clone()).collect()
+        (parts.iter())
+            .filter(|(k, _)| k == kind)
+            .map(|(_, text)| text.clone())
+            .collect()
     };
     let others = |parts: &[(String, String)]| -> Vec<(String, String)> {
-        (parts.iter()).filter(|(k, _)| k != "@require" && k != "@contract").cloned().collect()
+        (parts.iter())
+            .filter(|(k, _)| k != "@require" && k != "@contract")
+            .cloned()
+            .collect()
     };
     old_sig == new_sig
         && others(&old_parts) == others(&new_parts)
-        && of(&new_parts, "@require").iter().all(|r| of(&old_parts, "@require").contains(r))
-        && of(&old_parts, "@contract").iter().all(|c| of(&new_parts, "@contract").contains(c))
+        && of(&new_parts, "@require")
+            .iter()
+            .all(|r| of(&old_parts, "@require").contains(r))
+        && of(&old_parts, "@contract")
+            .iter()
+            .all(|c| of(&new_parts, "@contract").contains(c))
 }
 
 /// `fn halve(n: i32) -> i32 @require n > 0 @contract result < n`: its signature, then each
@@ -421,7 +435,11 @@ fn struct_fields(line: &str) -> Option<(&str, Vec<String>, &str)> {
         }
     }
     let close = close?;
-    Some((&line[..open], split_fields(&line[open + 1..close]), &line[close + 1..]))
+    Some((
+        &line[..open],
+        split_fields(&line[open + 1..close]),
+        &line[close + 1..],
+    ))
 }
 
 /// `pub x: List<A, B> = f(1, 2), ..`: each field, split at the commas between them. In a
@@ -461,7 +479,9 @@ fn split_fields(body: &str) -> Vec<String> {
 
 /// Whether a field, as `split_fields` gives it, has a default: ` = ` outside its type's `<>`.
 fn has_default(field: &str) -> bool {
-    split_fields(field).first().is_some_and(|f| f.contains(" = "))
+    split_fields(field)
+        .first()
+        .is_some_and(|f| f.contains(" = "))
 }
 
 /// Whether `text` can be a prerelease's label or build metadata: letters, digits, `-` and
@@ -710,7 +730,8 @@ trait Show {
     #[test]
     fn an_owner_keeps_its_generics_and_supertraits_in_the_diff() {
         let before = "trait Show<T>: Base {\n    fn show(self: &Self)\n}\n";
-        let after = "trait Show<T>: Base {\n    fn show(self: &Self)\n    fn hide(self: &Self)\n}\n";
+        let after =
+            "trait Show<T>: Base {\n    fn show(self: &Self)\n    fn hide(self: &Self)\n}\n";
         assert_eq!(
             plain_diff(&api_changes(before, after)),
             "program\n trait Show<T>: Base {\n+    fn hide(self: &Self)\n }\n"
@@ -721,17 +742,27 @@ trait Show {
     fn a_trait_gone_from_a_type_is_breaking_and_one_added_is_not() {
         let one = "struct P { x: i32 }\nimpl Eq for P\n";
         let two = "struct P { x: i32 }\nimpl Eq for P\nimpl Copy for P\n";
-        assert_eq!(next_version("1.2.3", &api_changes(one, two)).as_deref(), Some("1.3.0"));
-        assert_eq!(next_version("1.2.3", &api_changes(two, one)).as_deref(), Some("2.0.0"));
+        assert_eq!(
+            next_version("1.2.3", &api_changes(one, two)).as_deref(),
+            Some("1.3.0")
+        );
+        assert_eq!(
+            next_version("1.2.3", &api_changes(two, one)).as_deref(),
+            Some("2.0.0")
+        );
         let add = |of: &str| format!("impl Add<{of}> for Meters\n");
         let changes = api_changes(&add("Meters"), &add("Seconds"));
-        assert!(matches!(&changes[..], [Change::Removed(_), Change::Added(_)]));
+        assert!(matches!(
+            &changes[..],
+            [Change::Removed(_), Change::Added(_)]
+        ));
     }
 
     #[test]
     fn a_method_added_to_a_trait_with_a_body_is_not_breaking() {
         let before = "trait Show {\n    fn show(self: &Self)\n}\n";
-        let with = |line: &str| format!("trait Show {{\n    fn show(self: &Self)\n    {line}\n}}\n");
+        let with =
+            |line: &str| format!("trait Show {{\n    fn show(self: &Self)\n    {line}\n}}\n");
         let defaulted = api_changes(before, &with("fn hide(self: &Self) = …"));
         assert_eq!(next_version("1.2.3", &defaulted).as_deref(), Some("1.3.0"));
         let required = api_changes(before, &with("fn hide(self: &Self)"));
@@ -740,9 +771,8 @@ trait Show {
 
     #[test]
     fn a_default_added_is_not_breaking_but_one_changed_or_gone_is() {
-        let bump = |before: &str, after: &str| {
-            next_version("1.2.3", &api_changes(before, after)).unwrap()
-        };
+        let bump =
+            |before: &str, after: &str| next_version("1.2.3", &api_changes(before, after)).unwrap();
         let plain = "struct P { x: List<A, B>, y: i32, .. } @contract .y > 0\n";
         let given = "struct P { x: List<A, B> = f(1, \"a, b\"), y: i32, .. } @contract .y > 0\n";
         assert_eq!(bump(plain, given), "1.3.0");
@@ -762,12 +792,26 @@ trait Show {
     fn asking_less_or_promising_more_is_not_breaking() {
         let was = "fn halve(n: i32) -> i32 @require n > 0 @contract result < n\n";
         let minor = |now: &str| next_version("1.0.0", &api_changes(was, now)).unwrap();
-        assert_eq!(minor("fn halve(n: i32) -> i32 @contract result < n\n"), "1.1.0");
-        assert_eq!(minor("fn halve(n: i32) -> i32 @require n > 0 @contract result < n @contract result >= 0\n"), "1.1.0");
+        assert_eq!(
+            minor("fn halve(n: i32) -> i32 @contract result < n\n"),
+            "1.1.0"
+        );
+        assert_eq!(
+            minor(
+                "fn halve(n: i32) -> i32 @require n > 0 @contract result < n @contract result >= 0\n"
+            ),
+            "1.1.0"
+        );
         // Asking more, promising less, or both at once.
-        assert_eq!(minor("fn halve(n: i32) -> i32 @require n > 1 @contract result < n\n"), "2.0.0");
+        assert_eq!(
+            minor("fn halve(n: i32) -> i32 @require n > 1 @contract result < n\n"),
+            "2.0.0"
+        );
         assert_eq!(minor("fn halve(n: i32) -> i32 @require n > 0\n"), "2.0.0");
-        assert_eq!(minor("fn halve(n: i64) -> i32 @contract result < n\n"), "2.0.0");
+        assert_eq!(
+            minor("fn halve(n: i64) -> i32 @contract result < n\n"),
+            "2.0.0"
+        );
     }
 
     #[test]
@@ -927,8 +971,7 @@ trait Show {
         let new = api_changes("", "trait Show\nimpl Show {\n}\n");
         assert!(!new.iter().any(|c| adds_to_existing_trait(c, &new)));
         let dump = "trait Show {\n    fn show(self: &Self)\n}\n";
-        let grown =
-            "trait Show {\n    fn show(self: &Self)\n    fn hide(self: &Self)\n}\n";
+        let grown = "trait Show {\n    fn show(self: &Self)\n    fn hide(self: &Self)\n}\n";
         let brand_new = api_changes("fn f()\n", &format!("fn f()\n{dump}"));
         assert_eq!(next_version("1.2.3", &brand_new).as_deref(), Some("1.3.0"));
         let added_to = api_changes(dump, grown);
@@ -985,7 +1028,8 @@ trait Show {
             "program\n-trait Show<T>: Base {\n-    fn show(self: &Self)\n-}\n"
         );
         // A method added to a trait that's there is context, and says what it asks of others.
-        let grown = "trait Show<T>: Base {\n    fn show(self: &Self)\n    fn hide(self: &Self)\n}\n";
+        let grown =
+            "trait Show<T>: Base {\n    fn show(self: &Self)\n    fn hide(self: &Self)\n}\n";
         let text = changelog(&api_changes(dump, grown), &[]);
         assert!(
             text.contains("\n trait Show<T>: Base {\n+    fn hide(self: &Self)\n }\n"),
@@ -1043,4 +1087,3 @@ Added to a trait: what implements it has to write it, unless it has a body.
         assert_eq!(changelog(&[], &[]), "");
     }
 }
-

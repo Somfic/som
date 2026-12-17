@@ -60,8 +60,13 @@ fn built(dir: &Path, source: &str) -> i32 {
     let file = dir.join("main.som");
     std::fs::write(&file, source).unwrap();
     let checked = check(&file, &Default::default()).expect("it compiles");
-    let exe = build_units(&checked, UNITS, &dir.join("program"), &BuildOptions::default())
-        .unwrap_or_else(|e| panic!("it builds: {:?}", e));
+    let exe = build_units(
+        &checked,
+        UNITS,
+        &dir.join("program"),
+        &BuildOptions::default(),
+    )
+    .unwrap_or_else(|e| panic!("it builds: {:?}", e));
     run(&checked, &exe, &[]).unwrap().code().expect("it exits")
 }
 
@@ -125,15 +130,26 @@ fn main() -> i32 {
 }
 ";
     std::fs::write(dir.path().join("main.som"), source).unwrap();
-    let checked = check(dir.path(), &Default::default())
-        .unwrap_or_else(|_| panic!("the program checks"));
+    let checked =
+        check(dir.path(), &Default::default()).unwrap_or_else(|_| panic!("the program checks"));
     let units = som_codegen::emit_c_units(&checked.mir, 4).unwrap();
     let copies = (units.iter())
-        .filter(|u| u.source.lines().any(|l| l.starts_with("static inline") && l.contains("Steps_next(")))
+        .filter(|u| {
+            u.source
+                .lines()
+                .any(|l| l.starts_with("static inline") && l.contains("Steps_next("))
+        })
         .count();
     assert!(copies >= 1, "a unit that calls `next` has it to inline");
     let defined = (units.iter())
-        .filter(|u| u.source.lines().any(|l| !l.starts_with("static") && l.contains(" Steps_next(") && l.ends_with('{')))
+        .filter(|u| {
+            u.source
+                .lines()
+                .any(|l| !l.starts_with("static") && l.contains(" Steps_next(") && l.ends_with('{'))
+        })
         .count();
-    assert_eq!(defined, 0, "and no unit has it to be called from the others");
+    assert_eq!(
+        defined, 0,
+        "and no unit has it to be called from the others"
+    );
 }

@@ -65,7 +65,8 @@ impl<'a> Passes<'a> {
     pub fn front(&mut self, mut ast: Ast) -> Result<Front, Stopped> {
         let toolchain = &self.options.toolchain;
         // Missing functions and mismatched ones are reported together.
-        let (libraries, library_errors) = time("c libraries", || libraries::check(&mut ast, toolchain));
+        let (libraries, library_errors) =
+            time("c libraries", || libraries::check(&mut ast, toolchain));
         let (header_errors, header_warnings) =
             time("c headers", || headers::check_declarations(&ast, toolchain));
         self.warnings
@@ -102,8 +103,12 @@ impl<'a> Passes<'a> {
             None => som_resolve::resolve_unit(&ast),
         });
         let (names, scopes) = resolved.into_parts();
-        self.warnings
-            .extend(names.needless_qualifiers().into_iter().map(Warning::NeedlessQualifier));
+        self.warnings.extend(
+            names
+                .needless_qualifiers()
+                .into_iter()
+                .map(Warning::NeedlessQualifier),
+        );
         suggest_imports(&ast, &mut resolve_errors, self.options);
         let inferred = targets::infer(&ast, &names);
         let cant_run = targets::check_entries(&ast, &names, &inferred, checking);
@@ -123,13 +128,15 @@ impl<'a> Passes<'a> {
             Some(library) => Rounds::After(&library.typeck),
             None => Rounds::Whole,
         };
-        let (typed, type_errors, _) =
-            time("typecheck", || typecheck_unit_rounds(&ast, &names, pointer_bytes, rounds));
+        let (typed, type_errors, _) = time("typecheck", || {
+            typecheck_unit_rounds(&ast, &names, pointer_bytes, rounds)
+        });
         self.report(type_errors)?;
         // Only of a program without errors: one with them may not have been checked through.
         if self.errors.is_empty() {
             let unused = crate::unused::find(&ast, &names, &typed);
-            self.warnings.extend(unused.into_iter().map(Warning::Unused));
+            self.warnings
+                .extend(unused.into_iter().map(Warning::Unused));
             self.warnings.extend(needless_froms(&ast, &typed));
         }
 
@@ -154,8 +161,11 @@ impl<'a> Passes<'a> {
         } = front;
         // Without the standard library precompiled, which of its `+`s fit is found now too.
         let precompiled_too = self.library.is_none();
-        let proven = time("prove", || som_prove::prove_all(ast, names, typed, precompiled_too));
-        self.warnings.extend(proven.needless_casts.into_iter().map(Warning::NeedlessCast));
+        let proven = time("prove", || {
+            som_prove::prove_all(ast, names, typed, precompiled_too)
+        });
+        self.warnings
+            .extend(proven.needless_casts.into_iter().map(Warning::NeedlessCast));
         let own = own_files(ast);
         self.warnings.extend(
             (proven.settled.into_iter())
@@ -221,11 +231,7 @@ impl Passes<'_> {
                     if mir.ray_queries.contains(&entry) {
                         name.push_str("_ray_queries");
                     }
-                    shaders.push(crate::Shader {
-                        name,
-                        stage,
-                        wgsl,
-                    });
+                    shaders.push(crate::Shader { name, stage, wgsl });
                 }
                 Err(found) => errors.extend(found.into_iter().map(Error::Shader)),
             }
@@ -331,7 +337,13 @@ pub(crate) fn typecheck_unit_rounds(
         };
         waiting.retain(|call| !known.calls.contains_key(call));
         let mut calls = checked.needed_calls.clone();
-        calls.extend(waiting.iter().filter(|&w| !calls.contains(w)).cloned().collect::<Vec<_>>());
+        calls.extend(
+            waiting
+                .iter()
+                .filter(|&w| !calls.contains(w))
+                .cloned()
+                .collect::<Vec<_>>(),
+        );
         if (checked.needed.is_empty() && calls.is_empty()) || !checked.errors.is_empty() {
             let errors = checked.errors.into_iter().map(Error::Type).collect();
             return (checked.typed, errors, base);
@@ -358,7 +370,9 @@ pub(crate) fn typecheck_unit_rounds(
             Err(errors) => return (checked.typed, errors, base),
         }
         for call in found {
-            if !known.calls.contains_key(&call) && !calls.contains(&call) && !waiting.contains(&call)
+            if !known.calls.contains_key(&call)
+                && !calls.contains(&call)
+                && !waiting.contains(&call)
             {
                 waiting.push(call);
                 progress = true;
@@ -372,7 +386,9 @@ pub(crate) fn typecheck_unit_rounds(
                     span: name.span.clone(),
                 })
             });
-            let calls = calls.iter().map(|call| call_cycle(names, &checked.typed, call));
+            let calls = calls
+                .iter()
+                .map(|call| call_cycle(names, &checked.typed, call));
             let errors = consts.chain(calls).collect();
             return (checked.typed, errors, base);
         }
@@ -743,7 +759,10 @@ fn needless_froms(ast: &som_ast::Ast, typed: &som_typeck::Typed) -> Vec<Warning>
             let som_ast::Expr::Call { args, .. } = &ast.exprs[call] else {
                 return None;
             };
-            let (call, arg) = (ast.exprs.span(call).clone(), ast.exprs.span(args[0]).clone());
+            let (call, arg) = (
+                ast.exprs.span(call).clone(),
+                ast.exprs.span(args[0]).clone(),
+            );
             let within = arg.start_offset > call.start_offset
                 && arg.start_offset + arg.length < call.start_offset + call.length;
             within.then_some((call, arg))

@@ -92,7 +92,10 @@ pub fn import(
                     })
                     .collect();
                 ast.modules[module].items.push(Item::Use(Use {
-                    path: SomPath { segments, variant: None },
+                    path: SomPath {
+                        segments,
+                        variant: None,
+                    },
                     alias: None,
                     public: false,
                 }));
@@ -128,7 +131,7 @@ pub fn import(
                         span: span.clone(),
                     })
                     .collect(),
-                    variant: None,
+                variant: None,
             };
             ast.modules[module].items.push(Item::Use(Use {
                 path,
@@ -178,7 +181,9 @@ impl HeaderImport<'_> {
     fn into_module(self, ast: &mut Ast, module: som_ast::ModuleId, errors: &mut Vec<LoadError>) {
         // Cached under the library's own name, not the `extern::` it's called in the program.
         let module_name = ast.modules[module].name.clone();
-        let plain = module_name.strip_prefix(som_lang::EXTERN_MODULE_PREFIX).unwrap_or(&module_name);
+        let plain = module_name
+            .strip_prefix(som_lang::EXTERN_MODULE_PREFIX)
+            .unwrap_or(&module_name);
         let (text, path) = match self.import(plain) {
             Ok(loaded) => loaded,
             Err(error) => {
@@ -207,7 +212,8 @@ impl HeaderImport<'_> {
         let own_folder = (self.library.filter(|l| !som_lang::is_js_module(l)))
             .zip(written_in)
             .and_then(|(library, dir)| crate::extern_dir::find(library, dir));
-        let own = (own_folder.as_ref()).and_then(|folder| crate::extern_dir::header(folder, self.header));
+        let own =
+            (own_folder.as_ref()).and_then(|folder| crate::extern_dir::header(folder, self.header));
         let found = beside
             .or(own)
             .ok_or(())
@@ -217,10 +223,9 @@ impl HeaderImport<'_> {
             span: self.span.clone(),
             searched,
         })?;
-        let library_file = (self.library)
-            .and_then(|library| {
-                libraries::find(library, written_in, self.root, self.toolchain).ok()
-            });
+        let library_file = (self.library).and_then(|library| {
+            libraries::find(library, written_in, self.root, self.toolchain).ok()
+        });
         let cache = cache::Cache::new(
             self.root,
             &self.toolchain.target,
@@ -267,7 +272,9 @@ impl HeaderImport<'_> {
         let json = clang::syntax_tree(path, self.root, self.toolchain)?;
         // What the macros stand for, worked out by clang: those through macros taking
         // arguments, `WGPU_BUFFER_DESCRIPTOR_INIT`, too.
-        let own_dirs = crate::extern_dir::containing(path).map(|folder| crate::extern_dir::own_header_dirs(&folder)).unwrap_or_default();
+        let own_dirs = crate::extern_dir::containing(path)
+            .map(|folder| crate::extern_dir::own_header_dirs(&folder))
+            .unwrap_or_default();
         let values = macros::values(&preprocessed, header, &own_dirs);
         let probes = clang::probe(path, &values, self.root, self.toolchain);
         Ok(emit::generate(
@@ -289,7 +296,9 @@ fn folder_named(header: &str, found: &Path) -> String {
     let stem = Path::new(header).file_stem();
     let folder = found.parent().and_then(Path::file_name);
     match (header.contains('/'), stem, folder) {
-        (false, Some(stem), Some(folder)) if stem == folder => format!("{}/{header}", folder.to_string_lossy()),
+        (false, Some(stem), Some(folder)) if stem == folder => {
+            format!("{}/{header}", folder.to_string_lossy())
+        }
         _ => header.to_string(),
     }
 }

@@ -282,9 +282,7 @@ impl LibraryError {
                     (Some(command), _) => d
                         .with_hint(looked)
                         .with_hint(msg!["it isn't built yet: ", m::code(command)]),
-                    (None, Some(close)) => {
-                        d.with_hint(msg!["did you mean ", m::path(close), "?"])
-                    }
+                    (None, Some(close)) => d.with_hint(msg!["did you mean ", m::path(close), "?"]),
                     (None, None) => d
                         .with_hint(looked)
                         .with_hint("install it, or put it next to your program"),
@@ -651,10 +649,11 @@ fn is_wasm(data: &[u8]) -> bool {
     }
     matches!(FileKind::parse(data), Ok(FileKind::Archive))
         && ArchiveFile::parse(data).is_ok_and(|archive| {
-            archive
-                .members()
-                .flatten()
-                .any(|member| member.data(data).is_ok_and(|bytes| bytes.starts_with(MAGIC)))
+            archive.members().flatten().any(|member| {
+                member
+                    .data(data)
+                    .is_ok_and(|bytes| bytes.starts_with(MAGIC))
+            })
         })
 }
 

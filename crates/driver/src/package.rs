@@ -65,7 +65,8 @@ pub enum Dependency {
 
 /// Whether `file` is a package's `@package.som`.
 pub fn is_package_file(file: &Path) -> bool {
-    file.file_name().is_some_and(|n| n == som_lang::PACKAGE_FILE)
+    file.file_name()
+        .is_some_and(|n| n == som_lang::PACKAGE_FILE)
 }
 
 /// The `@package.som` in `folder`, if there is one.
@@ -85,7 +86,8 @@ pub fn package(file: &Path, options: &Options) -> Result<Package, Failed> {
         let (_, errors) = load::load_std(&options.toolchain);
         return Err(failed(errors.into_iter().map(Error::Load).collect()));
     };
-    let (ast, errors) = load::load_package_on(&library.ast, file, &options.toolchain, &options.overlay);
+    let (ast, errors) =
+        load::load_package_on(&library.ast, file, &options.toolchain, &options.overlay);
     if !errors.is_empty() {
         return Err(failed(errors.into_iter().map(Error::Load).collect()));
     }
@@ -168,7 +170,9 @@ fn read(text: &str) -> Option<Package> {
                     "extern.headers" => code.headers = given,
                     "extern.defines" => code.defines = given,
                     "extern.flags" => code.flags = given,
-                    "extern.patches" => code.patches = given.into_iter().map(PathBuf::from).collect(),
+                    "extern.patches" => {
+                        code.patches = given.into_iter().map(PathBuf::from).collect()
+                    }
                     _ => return None,
                 }
             }
@@ -217,7 +221,11 @@ pub(crate) struct Found {
 /// The packages the `@package.som` in `folder` says it uses: a `local` one where it says, a
 /// `git` one where it's fetched to, at the commit the `@package.lock` in `root`, the
 /// program's folder, says. Empty if there's no `@package.som`.
-pub(crate) fn dependencies(folder: &Path, root: &Path, options: &Options) -> Result<Vec<Found>, Vec<Error>> {
+pub(crate) fn dependencies(
+    folder: &Path,
+    root: &Path,
+    options: &Options,
+) -> Result<Vec<Found>, Vec<Error>> {
     // `@package.som` checked by its own name has a folder of no name: this one.
     let folder = match folder.as_os_str().is_empty() {
         true => Path::new("."),
@@ -250,7 +258,10 @@ pub(crate) fn dependencies(folder: &Path, root: &Path, options: &Options) -> Res
                 let place = crate::load::tidy(&folder.join(path));
                 match place.is_dir() {
                     true => Ok(place),
-                    false => Err(format!("cannot find folder `{}`: relative to the `@package.som`", path.display())),
+                    false => Err(format!(
+                        "cannot find folder `{}`: relative to the `@package.som`",
+                        path.display()
+                    )),
                 }
             }
             Dependency::Git { url, at } => {
@@ -271,7 +282,11 @@ pub(crate) fn dependencies(folder: &Path, root: &Path, options: &Options) -> Res
             Ok(place) => place,
             Err(message) => {
                 let span = locate(&file, options, &find);
-                errors.push(Error::Load(crate::LoadError::BadDependency { file: file.clone(), message, span }));
+                errors.push(Error::Load(crate::LoadError::BadDependency {
+                    file: file.clone(),
+                    message,
+                    span,
+                }));
                 continue;
             }
         };
@@ -283,7 +298,9 @@ pub(crate) fn dependencies(folder: &Path, root: &Path, options: &Options) -> Res
                     continue;
                 }
             },
-            None => place.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned()),
+            None => place
+                .file_name()
+                .map_or(String::new(), |n| n.to_string_lossy().into_owned()),
         };
         found.push(Found {
             name,
@@ -296,7 +313,6 @@ pub(crate) fn dependencies(folder: &Path, root: &Path, options: &Options) -> Res
         false => Err(errors),
     }
 }
-
 
 /// The packages the program at `path` uses, and its own, in the order they're built: each after
 /// the ones it uses.
@@ -338,13 +354,20 @@ fn in_build_order(root: &Path, options: &Options) -> Result<Vec<(Found, Package)
 /// fetching one shouldn't be running its code: it's said as a warning instead. Nothing is run for
 /// another system: its libraries aren't built here. It's the `extern` pass of the build, when
 /// there's anything to run.
-pub fn build_packages(path: &Path, options: &Options, allow_git: bool) -> Result<Vec<Warning>, Vec<Error>> {
+pub fn build_packages(
+    path: &Path,
+    options: &Options,
+    allow_git: bool,
+) -> Result<Vec<Warning>, Vec<Error>> {
     if options.toolchain.target.is_cross() {
         return Ok(Vec::new());
     }
     let root = load::program_folder(path);
     let order = in_build_order(&root, options)?;
-    if order.iter().all(|(_, package)| package.build.is_empty() && !has_extern(package)) {
+    if order
+        .iter()
+        .all(|(_, package)| package.build.is_empty() && !has_extern(package))
+    {
         return Ok(Vec::new());
     }
     run_steps(&order, allow_git, &options.toolchain)
@@ -352,11 +375,18 @@ pub fn build_packages(path: &Path, options: &Options, allow_git: bool) -> Result
 
 /// Whether `package` is built with C code of a git repository.
 fn has_extern(package: &Package) -> bool {
-    package.uses.iter().any(|used| matches!(used, Dependency::Extern(_)))
+    package
+        .uses
+        .iter()
+        .any(|used| matches!(used, Dependency::Extern(_)))
 }
 
 /// Runs the `build` of each package in `order`.
-fn run_steps(order: &[(Found, Package)], allow_git: bool, toolchain: &crate::Toolchain) -> Result<Vec<Warning>, Vec<Error>> {
+fn run_steps(
+    order: &[(Found, Package)],
+    allow_git: bool,
+    toolchain: &crate::Toolchain,
+) -> Result<Vec<Warning>, Vec<Error>> {
     let mut skipped = Vec::new();
     for (found, package) in order {
         if let Err(failure) = crate::extern_code::compile(&found.folder, package, toolchain) {
@@ -414,7 +444,12 @@ fn timed<T>(group: Option<&str>, work: impl FnOnce() -> T) -> T {
 
 /// `place` with `patches` applied (unified diffs, relative to `folder`): a copy of it in the cache,
 /// made once for these patches as they are now, since what's fetched is shared and never changed.
-pub(crate) fn patched(place: &Path, folder: &Path, patches: &[PathBuf], group: &str) -> Result<PathBuf, String> {
+pub(crate) fn patched(
+    place: &Path,
+    folder: &Path,
+    patches: &[PathBuf],
+    group: &str,
+) -> Result<PathBuf, String> {
     let mut files = Vec::new();
     // FNV-1a, so the same patches are the same folder for as long as there's a cache.
     let mut key: u64 = 0xcbf29ce484222325;
@@ -426,7 +461,8 @@ pub(crate) fn patched(place: &Path, folder: &Path, patches: &[PathBuf], group: &
     mix(place.to_string_lossy().as_bytes());
     for patch in patches {
         let file = folder.join(patch);
-        let text = std::fs::read(&file).map_err(|e| format!("can't read the patch `{}`: {e}", patch.display()))?;
+        let text = std::fs::read(&file)
+            .map_err(|e| format!("can't read the patch `{}`: {e}", patch.display()))?;
         mix(&text);
         files.push(file);
     }
@@ -437,7 +473,8 @@ pub(crate) fn patched(place: &Path, folder: &Path, patches: &[PathBuf], group: &
     let partial = done.with_extension("partial");
     let _ = std::fs::remove_dir_all(&partial);
     let made = crate::timings::time_in(Some(group), "patch", || {
-        let made = copy_tree(place, &partial).map_err(|e| format!("can't copy `{}`: {e}", place.display()));
+        let made = copy_tree(place, &partial)
+            .map_err(|e| format!("can't copy `{}`: {e}", place.display()));
         made.and_then(|()| {
             for (file, patch) in files.iter().zip(patches) {
                 let shown = file.to_string_lossy();
@@ -490,22 +527,30 @@ pub(crate) fn link_to(place: &Path, link: &Path) -> std::io::Result<()> {
 
 #[cfg(not(unix))]
 pub(crate) fn link_to(_: &Path, _: &Path) -> std::io::Result<()> {
-    Err(std::io::Error::other("a link, which this system doesn't give yet"))
+    Err(std::io::Error::other(
+        "a link, which this system doesn't give yet",
+    ))
 }
 
 /// `step` as it's typed: `make -C vendor/cui`.
 fn shown(step: &BuildStep) -> String {
     let mut words = vec![step.program.clone()];
-    words.extend(step.args.iter().map(|a| match a.is_empty() || a.contains(' ') {
-        true => format!("{a:?}"),
-        false => a.clone(),
-    }));
+    words.extend(
+        step.args
+            .iter()
+            .map(|a| match a.is_empty() || a.contains(' ') {
+                true => format!("{a:?}"),
+                false => a.clone(),
+            }),
+    );
     words.join(" ")
 }
 
 /// Whether what's said of fetching is about the tag, branch or commit, not the repository.
 pub(crate) fn blames_at(message: &str) -> bool {
-    message.starts_with("cannot find tag or branch") || message.starts_with("no tag, branch or commit") || message.starts_with("cannot find commit")
+    message.starts_with("cannot find tag or branch")
+        || message.starts_with("no tag, branch or commit")
+        || message.starts_with("cannot find commit")
 }
 
 /// Where a value of the `@package.som` at `file` is written, as text with its quotes: the last of
@@ -529,7 +574,9 @@ pub(crate) fn locate(file: &Path, options: &Options, find: &[String]) -> Option<
 
 /// The name the `@package.som` in `folder` gives its package, if it has one that says.
 pub(crate) fn name(folder: &Path, options: &Options) -> Option<String> {
-    cached(&package_file(folder)?, options).ok().map(|package| package.name)
+    cached(&package_file(folder)?, options)
+        .ok()
+        .map(|package| package.name)
 }
 
 /// [`package`], worked out once for each file's text and system: the loader asks again for
@@ -546,12 +593,18 @@ fn cached(file: &Path, options: &Options) -> Result<Package, Vec<Error>> {
     let mut h = DefaultHasher::new();
     (file, text, format!("{:?}", options.toolchain.target)).hash(&mut h);
     let key = h.finish();
-    if let Some(package) = CACHE.lock().ok().and_then(|c| c.as_ref()?.get(&key).cloned()) {
+    if let Some(package) = CACHE
+        .lock()
+        .ok()
+        .and_then(|c| c.as_ref()?.get(&key).cloned())
+    {
         return Ok(package);
     }
     let package = package(file, options).map_err(|failed| failed.errors)?;
     if let Ok(mut cache) = CACHE.lock() {
-        cache.get_or_insert_with(HashMap::new).insert(key, package.clone());
+        cache
+            .get_or_insert_with(HashMap::new)
+            .insert(key, package.clone());
     }
     Ok(package)
 }
@@ -567,11 +620,21 @@ pub(crate) fn fetch(url: &str, at: &str, root: &Path) -> Result<(PathBuf, String
 
 /// [`fetch`], as steps of `group`, the line of an extern library in the build's progress, if it's
 /// for one: `clone` of it, not `fetch` of the build.
-pub(crate) fn fetch_in(url: &str, at: &str, root: &Path, group: Option<&str>) -> Result<(PathBuf, String), String> {
-    let bare = url.split_once("://").map_or(url, |(_, rest)| rest).trim_end_matches('/');
+pub(crate) fn fetch_in(
+    url: &str,
+    at: &str,
+    root: &Path,
+    group: Option<&str>,
+) -> Result<(PathBuf, String), String> {
+    let bare = url
+        .split_once("://")
+        .map_or(url, |(_, rest)| rest)
+        .trim_end_matches('/');
     let parts: Vec<&str> = bare.split('/').filter(|p| !p.is_empty()).collect();
     if parts.len() < 3 {
-        return Err(format!("cannot find repository `{url}`: say it as `host/owner/repo`, then the folder in it if only that is wanted"));
+        return Err(format!(
+            "cannot find repository `{url}`: say it as `host/owner/repo`, then the folder in it if only that is wanted"
+        ));
     }
     if at.is_empty() {
         return Err("no tag, branch or commit: say which".to_string());
@@ -596,14 +659,19 @@ pub(crate) fn fetch_in(url: &str, at: &str, root: &Path, group: Option<&str>) ->
     let place = inside.iter().fold(checkout, |p, s| p.join(s));
     match place.is_dir() {
         true => Ok((place, repo)),
-        false => Err(format!("cannot find folder `{}`: in the repository", inside.join("/"))),
+        false => Err(format!(
+            "cannot find folder `{}`: in the repository",
+            inside.join("/")
+        )),
     }
 }
 
 /// Where `commit` of `repo` is fetched to.
 fn checkout_of(repo: &str, commit: &str) -> PathBuf {
     let clean = |s: &str| s.replace(|c: char| !c.is_alphanumeric() && c != '-' && c != '.', "_");
-    git_cache().join(repo.split('/').map(clean).collect::<Vec<_>>().join("/")).join(commit)
+    git_cache()
+        .join(repo.split('/').map(clean).collect::<Vec<_>>().join("/"))
+        .join(commit)
 }
 
 /// Where fetched repositories are kept: `$SOM_CACHE/git`, or `~/.cache/som/git`.
@@ -612,7 +680,10 @@ fn git_cache() -> PathBuf {
         Some(cache) => PathBuf::from(cache).join("git"),
         None => {
             let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"));
-            PathBuf::from(home.unwrap_or_default()).join(".cache").join("som").join("git")
+            PathBuf::from(home.unwrap_or_default())
+                .join(".cache")
+                .join("som")
+                .join("git")
         }
     }
 }
@@ -624,11 +695,18 @@ fn git(args: &[&str], dir: Option<&Path>) -> Result<String, String> {
 
 /// [`git`], stopped if it takes longer than `limit`. It never asks for a login: a repository
 /// that needs one, or isn't there (a host says the same of both), is an error.
-fn git_within(args: &[&str], dir: Option<&Path>, limit: std::time::Duration) -> Result<String, String> {
+fn git_within(
+    args: &[&str],
+    dir: Option<&Path>,
+    limit: std::time::Duration,
+) -> Result<String, String> {
     use std::io::Read;
     use std::process::Stdio;
     let mut command = std::process::Command::new("git");
-    command.args(args).env("GIT_TERMINAL_PROMPT", "0").stdin(Stdio::null());
+    command
+        .args(args)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .stdin(Stdio::null());
     command.stdout(Stdio::piped()).stderr(Stdio::piped());
     if let Some(dir) = dir {
         command.current_dir(dir);
@@ -644,8 +722,18 @@ fn git_within(args: &[&str], dir: Option<&Path>, limit: std::time::Duration) -> 
             })
         })
     };
-    let out = read(child.stdout.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
-    let err = read(child.stderr.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
+    let out = read(
+        child
+            .stdout
+            .take()
+            .map(|p| Box::new(p) as Box<dyn Read + Send>),
+    );
+    let err = read(
+        child
+            .stderr
+            .take()
+            .map(|p| Box::new(p) as Box<dyn Read + Send>),
+    );
     let started = std::time::Instant::now();
     let status = loop {
         match child.try_wait() {
@@ -681,10 +769,15 @@ fn unreachable(repo: &str, said: &str) -> String {
 /// What git said, as it means: a host says a repository that isn't there needs a login.
 fn explained(said: &str) -> String {
     let said = said.trim_start_matches("fatal: ").trim();
-    if said.contains("could not read Username") || said.contains("terminal prompts disabled") || said.contains("Repository not found") {
+    if said.contains("could not read Username")
+        || said.contains("terminal prompts disabled")
+        || said.contains("Repository not found")
+    {
         return NEEDS_LOGIN.to_string();
     }
-    if said.contains("Could not resolve host") || said.contains("unable to access") && said.contains("resolve") {
+    if said.contains("Could not resolve host")
+        || said.contains("unable to access") && said.contains("resolve")
+    {
         return "the host can't be reached".to_string();
     }
     said.to_string()
@@ -693,7 +786,8 @@ fn explained(said: &str) -> String {
 /// The commit tag, branch or commit `at` of `remote` is now, asking it: a tag before a branch
 /// of the same name. A commit is written whole, as only a tag or branch can be asked for.
 fn commit_of(remote: &str, at: &str) -> Result<String, String> {
-    let refs = git(&["ls-remote", remote, at], None).map_err(|e| unreachable(remote.trim_start_matches("https://"), &e))?;
+    let refs = git(&["ls-remote", remote, at], None)
+        .map_err(|e| unreachable(remote.trim_start_matches("https://"), &e))?;
     let named = |name: &str| {
         (refs.lines())
             .filter_map(|line| line.split_once('\t'))
@@ -701,12 +795,16 @@ fn commit_of(remote: &str, at: &str) -> Result<String, String> {
             .map(|(commit, _)| commit.to_string())
     };
     let tag = format!("refs/tags/{at}");
-    let found = named(&format!("{tag}^{{}}")).or_else(|| named(&tag)).or_else(|| named(&format!("refs/heads/{at}")));
+    let found = named(&format!("{tag}^{{}}"))
+        .or_else(|| named(&tag))
+        .or_else(|| named(&format!("refs/heads/{at}")));
     match found {
         Some(commit) => Ok(commit),
         None => {
             let repo = remote.trim_start_matches("https://");
-            let names = remote_refs(remote).map(|refs| ref_names(&refs)).unwrap_or_default();
+            let names = remote_refs(remote)
+                .map(|refs| ref_names(&refs))
+                .unwrap_or_default();
             Err(no_such_ref(repo, at, &names))
         }
     }
@@ -714,7 +812,11 @@ fn commit_of(remote: &str, at: &str) -> Result<String, String> {
 
 /// The names of the tags and branches of `refs`.
 fn ref_names(refs: &[(String, String)]) -> Vec<String> {
-    let name = |r: &str| r.strip_prefix("refs/tags/").or_else(|| r.strip_prefix("refs/heads/")).map(str::to_string);
+    let name = |r: &str| {
+        r.strip_prefix("refs/tags/")
+            .or_else(|| r.strip_prefix("refs/heads/"))
+            .map(str::to_string)
+    };
     refs.iter().filter_map(|(_, r)| name(r)).collect()
 }
 
@@ -723,7 +825,9 @@ fn no_such_ref(repo: &str, at: &str, names: &[String]) -> String {
     match som_base::diagnostics::closest_match(at, names, 2) {
         Some(close) => format!("cannot find tag or branch `{at}`: did you mean `{close}`?"),
         None if at.chars().all(|c| c.is_ascii_hexdigit()) && at.len() >= 7 => {
-            format!("cannot find tag or branch `{at}`: a commit is written whole, all 40 characters")
+            format!(
+                "cannot find tag or branch `{at}`: a commit is written whole, all 40 characters"
+            )
         }
         None => format!("cannot find tag or branch `{at}`: in {repo}"),
     }
@@ -743,7 +847,12 @@ fn clone(remote: &str, commit: &str, into: &Path) -> Result<(), String> {
     std::fs::create_dir_all(&partial).map_err(|e| e.to_string())?;
     let target = partial.to_string_lossy().into_owned();
     let alone = git(&["init", "--quiet", &target], None)
-        .and_then(|_| git(&["fetch", "--quiet", "--depth", "1", remote, commit], Some(&partial)))
+        .and_then(|_| {
+            git(
+                &["fetch", "--quiet", "--depth", "1", remote, commit],
+                Some(&partial),
+            )
+        })
         .and_then(|_| git(&["checkout", "--quiet", "FETCH_HEAD"], Some(&partial)));
     if alone.is_err() {
         let _ = std::fs::remove_dir_all(&partial);
@@ -753,7 +862,11 @@ fn clone(remote: &str, commit: &str, into: &Path) -> Result<(), String> {
             let _ = std::fs::remove_dir_all(&partial);
             return Err(match e == NEEDS_LOGIN {
                 true => unreachable(remote.trim_start_matches("https://"), &e),
-                false => format!("cannot fetch `{}` at `{}`: {e}", remote.trim_start_matches("https://"), &commit[..commit.len().min(10)]),
+                false => format!(
+                    "cannot fetch `{}` at `{}`: {e}",
+                    remote.trim_start_matches("https://"),
+                    &commit[..commit.len().min(10)]
+                ),
             });
         }
     }
@@ -796,9 +909,16 @@ pub fn read_lock(root: &Path) -> Vec<Locked> {
 /// `locked` as `@package.lock` is written: a line for each repository and tag or branch, in
 /// order, after one saying what it is.
 fn written_lock(locked: &[Locked]) -> String {
-    let mut text = String::from("# the commit each git package is fetched at: `som package update` fetches them anew\n");
+    let mut text = String::from(
+        "# the commit each git package is fetched at: `som package update` fetches them anew\n",
+    );
     for l in locked {
-        text.push_str(&format!("{} {} {}\n", escaped(&l.repo), escaped(&l.at), escaped(&l.commit)));
+        text.push_str(&format!(
+            "{} {} {}\n",
+            escaped(&l.repo),
+            escaped(&l.at),
+            escaped(&l.commit)
+        ));
     }
     text
 }
@@ -806,7 +926,8 @@ fn written_lock(locked: &[Locked]) -> String {
 /// Writes `locked` as the `@package.lock` in `root`.
 pub(crate) fn write_lock(root: &Path, locked: &[Locked]) -> Result<(), String> {
     let file = root.join(som_lang::LOCK_FILE);
-    std::fs::write(&file, written_lock(locked)).map_err(|e| format!("can't write `{}`: {e}", file.display()))
+    std::fs::write(&file, written_lock(locked))
+        .map_err(|e| format!("can't write `{}`: {e}", file.display()))
 }
 
 /// The commit the `@package.lock` in `root` says `repo` is at for `at`.
@@ -835,7 +956,9 @@ fn lock(root: &Path, repo: &str, at: &str, commit: &str) -> Result<(), String> {
 
 /// `a b` as `a\sb`: what [`unescaped`] reads back.
 fn escaped(text: &str) -> String {
-    text.replace('\\', "\\\\").replace('\n', "\\n").replace(' ', "\\s")
+    text.replace('\\', "\\\\")
+        .replace('\n', "\\n")
+        .replace(' ', "\\s")
 }
 
 /// A repository whose commit `som package update` changed: `from` none if it's new, `to` none if
@@ -853,7 +976,11 @@ pub struct Updated {
 /// any other from the same repository and tag or branch); without, every one, and the lock
 /// then says nothing of the ones nothing uses. If one can't be fetched, the lock is left as
 /// it was.
-pub fn update(path: &Path, toolchain: &crate::Toolchain, names: &[String]) -> Result<Vec<Updated>, Vec<Error>> {
+pub fn update(
+    path: &Path,
+    toolchain: &crate::Toolchain,
+    names: &[String],
+) -> Result<Vec<Updated>, Vec<Error>> {
     let root = load::program_folder(path);
     let before = read_lock(&root);
     let kept = match names.is_empty() {
@@ -861,7 +988,11 @@ pub fn update(path: &Path, toolchain: &crate::Toolchain, names: &[String]) -> Re
         false => {
             let asked = updated_by_name(&root, toolchain, names)?;
             (before.iter())
-                .filter(|l| !asked.iter().any(|(repo, at)| *repo == l.repo && *at == l.at))
+                .filter(|l| {
+                    !asked
+                        .iter()
+                        .any(|(repo, at)| *repo == l.repo && *at == l.at)
+                })
                 .cloned()
                 .collect()
         }
@@ -872,7 +1003,12 @@ pub fn update(path: &Path, toolchain: &crate::Toolchain, names: &[String]) -> Re
     }
     let (_, errors) = load::load(path, toolchain);
     let failed: Vec<Error> = (errors.into_iter())
-        .filter(|e| matches!(e, crate::LoadError::BadDependency { .. } | crate::LoadError::Package(_)))
+        .filter(|e| {
+            matches!(
+                e,
+                crate::LoadError::BadDependency { .. } | crate::LoadError::Package(_)
+            )
+        })
         .map(Error::Load)
         .collect();
     if !failed.is_empty() {
@@ -889,7 +1025,12 @@ pub fn update(path: &Path, toolchain: &crate::Toolchain, names: &[String]) -> Re
     };
     let changed = (after.iter())
         .map(|l| (l, commit(&before, l), Some(l.commit.clone())))
-        .chain(before.iter().filter(|l| commit(&after, l).is_none()).map(|l| (l, Some(l.commit.clone()), None)))
+        .chain(
+            before
+                .iter()
+                .filter(|l| commit(&after, l).is_none())
+                .map(|l| (l, Some(l.commit.clone()), None)),
+        )
         .filter(|(_, from, to)| from != to)
         .map(|(l, from, to)| Updated {
             repo: l.repo.clone(),
@@ -902,19 +1043,30 @@ pub fn update(path: &Path, toolchain: &crate::Toolchain, names: &[String]) -> Re
 
 /// `host/owner/repo` of a git `url`, which may go on to a folder in it.
 fn repo_of(url: &str) -> Option<String> {
-    let bare = url.split_once("://").map_or(url, |(_, rest)| rest).trim_end_matches('/');
+    let bare = url
+        .split_once("://")
+        .map_or(url, |(_, rest)| rest)
+        .trim_end_matches('/');
     let parts: Vec<&str> = bare.split('/').filter(|p| !p.is_empty()).collect();
     Some(parts.get(..3)?.join("/"))
 }
 
 /// What C code is called when it says nothing: the last part of its `url`, `stb`.
 fn repo_name(url: &str) -> String {
-    url.trim_end_matches('/').rsplit('/').next().unwrap_or_default().to_string()
+    url.trim_end_matches('/')
+        .rsplit('/')
+        .next()
+        .unwrap_or_default()
+        .to_string()
 }
 
 /// The repositories and tags or branches the packages `names` are from: each one the
 /// program in `root` uses, or its packages do.
-fn updated_by_name(root: &Path, toolchain: &crate::Toolchain, names: &[String]) -> Result<Vec<(String, String)>, Vec<Error>> {
+fn updated_by_name(
+    root: &Path,
+    toolchain: &crate::Toolchain,
+    names: &[String],
+) -> Result<Vec<(String, String)>, Vec<Error>> {
     let options = Options {
         toolchain: toolchain.clone(),
         ..Default::default()
@@ -960,7 +1112,9 @@ fn updated_by_name(root: &Path, toolchain: &crate::Toolchain, names: &[String]) 
                 }
             }
             false if named.iter().all(|u| u.git.is_none()) => {
-                format!("`{name}` is a local package: it's used as its folder is, and there's nothing to fetch")
+                format!(
+                    "`{name}` is a local package: it's used as its folder is, and there's nothing to fetch"
+                )
             }
             false => {
                 asked.extend(named.iter().filter_map(|u| u.git.clone()));
@@ -989,7 +1143,8 @@ fn bad(root: &Path, message: String) -> Error {
 /// none, or `url` isn't a repository.
 pub fn pinned(url: &str, at: &str, root: &Path) -> Option<(String, bool)> {
     let repo = repo_of(url)?;
-    let commit = locked(root, &repo, at).or_else(|| is_commit(at).then(|| at.to_ascii_lowercase()))?;
+    let commit =
+        locked(root, &repo, at).or_else(|| is_commit(at).then(|| at.to_ascii_lowercase()))?;
     let fetched = checkout_of(&repo, &commit).is_dir();
     Some((commit, fetched))
 }
@@ -1038,25 +1193,40 @@ pub(crate) fn verify(file: &Path, options: &Options) -> Vec<Error> {
     let mut errors = Vec::new();
     let mut say = |find: Vec<String>, message: String| {
         let span = locate(file, options, &find);
-        errors.push(Error::Load(crate::LoadError::BadDependency { file: file.to_path_buf(), message, span }));
+        errors.push(Error::Load(crate::LoadError::BadDependency {
+            file: file.to_path_buf(),
+            message,
+            span,
+        }));
     };
     for used in &package.uses {
         match used {
             Dependency::Local(path) => {
                 if !crate::load::tidy(&folder.join(path)).is_dir() {
-                    let message = format!("cannot find folder `{}`: relative to the `@package.som`", path.display());
+                    let message = format!(
+                        "cannot find folder `{}`: relative to the `@package.som`",
+                        path.display()
+                    );
                     say(vec![path.display().to_string()], message);
                 }
             }
             Dependency::Git { url, at } => {
                 if let Some((at_wrong, message)) = remote_problem(url, at, folder) {
-                    let find = if at_wrong { vec![url.clone(), at.clone()] } else { vec![url.clone()] };
+                    let find = if at_wrong {
+                        vec![url.clone(), at.clone()]
+                    } else {
+                        vec![url.clone()]
+                    };
                     say(find, message);
                 }
             }
             Dependency::Extern(code) => {
                 if let Some((at_wrong, message)) = remote_problem(&code.url, &code.at, folder) {
-                    let find = if at_wrong { vec![code.url.clone(), code.at.clone()] } else { vec![code.url.clone()] };
+                    let find = if at_wrong {
+                        vec![code.url.clone(), code.at.clone()]
+                    } else {
+                        vec![code.url.clone()]
+                    };
                     say(find, message);
                 }
                 let mut missing = crate::extern_code::missing_files(folder, code);
@@ -1076,12 +1246,18 @@ pub(crate) fn verify(file: &Path, options: &Options) -> Vec<Error> {
 /// commit the `@package.lock` in `root` says, or the commit `at` is.
 fn cached_checkout(url: &str, at: &str, root: &Path) -> Option<PathBuf> {
     let repo = repo_of(url)?;
-    let commit = locked(root, &repo, at).or_else(|| is_commit(at).then(|| at.to_ascii_lowercase()))?;
+    let commit =
+        locked(root, &repo, at).or_else(|| is_commit(at).then(|| at.to_ascii_lowercase()))?;
     let inside: Vec<&str> = {
-        let bare = url.split_once("://").map_or(url, |(_, rest)| rest).trim_end_matches('/');
+        let bare = url
+            .split_once("://")
+            .map_or(url, |(_, rest)| rest)
+            .trim_end_matches('/');
         bare.split('/').filter(|p| !p.is_empty()).skip(3).collect()
     };
-    let place = inside.iter().fold(checkout_of(&repo, &commit), |p, s| p.join(s));
+    let place = inside
+        .iter()
+        .fold(checkout_of(&repo, &commit), |p, s| p.join(s));
     place.is_dir().then_some(place)
 }
 
@@ -1089,7 +1265,12 @@ fn cached_checkout(url: &str, at: &str, root: &Path) -> Option<PathBuf> {
 /// `at` that's wrong. Nothing if it's fetched already.
 fn remote_problem(url: &str, at: &str, root: &Path) -> Option<(bool, String)> {
     let Some(repo) = repo_of(url) else {
-        return Some((false, format!("cannot find repository `{url}`: say it as `host/owner/repo`, then the folder in it if only that is wanted")));
+        return Some((
+            false,
+            format!(
+                "cannot find repository `{url}`: say it as `host/owner/repo`, then the folder in it if only that is wanted"
+            ),
+        ));
     };
     if at.is_empty() {
         return Some((true, "no tag, branch or commit: say which".into()));
@@ -1126,19 +1307,29 @@ fn remote_refs(remote: &str) -> Result<Vec<(String, String)>, String> {
     type Known = HashMap<String, (Instant, Result<Vec<(String, String)>, String>)>;
     static REFS: Mutex<Option<Known>> = Mutex::new(None);
     const FOR: Duration = Duration::from_secs(5 * 60);
-    if let Some((when, known)) = REFS.lock().ok().and_then(|r| r.as_ref()?.get(remote).cloned())
+    if let Some((when, known)) = REFS
+        .lock()
+        .ok()
+        .and_then(|r| r.as_ref()?.get(remote).cloned())
         && when.elapsed() < FOR
     {
         return known;
     }
-    let asked = git_within(&["ls-remote", "--heads", "--tags", remote], None, Duration::from_secs(20)).map(|text| {
+    let asked = git_within(
+        &["ls-remote", "--heads", "--tags", remote],
+        None,
+        Duration::from_secs(20),
+    )
+    .map(|text| {
         (text.lines())
             .filter_map(|line| line.split_once('\t'))
             .map(|(commit, name)| (commit.to_string(), name.trim_end_matches("^{}").to_string()))
             .collect::<Vec<_>>()
     });
     if let Ok(mut known) = REFS.lock() {
-        known.get_or_insert_with(HashMap::new).insert(remote.to_string(), (Instant::now(), asked.clone()));
+        known
+            .get_or_insert_with(HashMap::new)
+            .insert(remote.to_string(), (Instant::now(), asked.clone()));
     }
     asked
 }

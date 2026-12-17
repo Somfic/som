@@ -176,7 +176,11 @@ fn static_libraries_are_read_too() {
 fn som_package(dir: &Path, source: &str) {
     std::fs::create_dir_all(dir.join("demo")).unwrap();
     std::fs::write(dir.join("demo/demo.som"), source).unwrap();
-    std::fs::write(dir.join("@package.som"), "Package {\n    name: \"program\"\n    uses: [local(\"demo\")]\n}\n").unwrap();
+    std::fs::write(
+        dir.join("@package.som"),
+        "Package {\n    name: \"program\"\n    uses: [local(\"demo\")]\n}\n",
+    )
+    .unwrap();
 }
 
 /// Runs the program at `main`, and gives its exit code.
@@ -213,10 +217,6 @@ fn a_package_may_use_an_extern_library_named_like_itself() {
         "use extern \"demo\" { fn demo_add(a: i32, b: i32) -> i32; }\npub fn add() -> i32 = demo_add(40, 2);\n",
     );
     let main = dir.path().join("main.som");
-    std::fs::write(
-        &main,
-        "use demo;\nfn main() -> i32 { demo::add() }\n",
-    )
-    .unwrap();
+    std::fs::write(&main, "use demo;\nfn main() -> i32 { demo::add() }\n").unwrap();
     assert_eq!(run_program(dir.path(), &main), Some(42));
 }

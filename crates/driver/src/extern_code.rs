@@ -28,7 +28,10 @@ pub(crate) const EXTERN_DIR: &str = "extern";
 
 /// The folder of library `name` of the package in `package`.
 pub(crate) fn folder_of(package: &Path, name: &str) -> PathBuf {
-    package.join(som_lang::BUILD_DIR).join(EXTERN_DIR).join(name)
+    package
+        .join(som_lang::BUILD_DIR)
+        .join(EXTERN_DIR)
+        .join(name)
 }
 
 /// The C code `package` says it's built with, a library for each name: what it's of, in the order
@@ -58,7 +61,10 @@ pub(crate) fn prepare(folder: &Path, package: &Package, root: &Path) -> Vec<Prob
     let mut problems = Vec::new();
     for (name, parts) in libraries(package) {
         let dir = folder_of(folder, name);
-        let here = |message: String| Problem { find: Vec::new(), message };
+        let here = |message: String| Problem {
+            find: Vec::new(),
+            message,
+        };
         if let Err(e) = std::fs::create_dir_all(&dir) {
             problems.push(here(format!("can't make `{}`: {e}", dir.display())));
             continue;
@@ -74,7 +80,12 @@ pub(crate) fn prepare(folder: &Path, package: &Package, root: &Path) -> Vec<Prob
         });
         let own: Vec<String> = std::iter::once(dir.join("package"))
             .chain(said)
-            .map(|path| std::path::absolute(&path).unwrap_or(path).to_string_lossy().into_owned())
+            .map(|path| {
+                std::path::absolute(&path)
+                    .unwrap_or(path)
+                    .to_string_lossy()
+                    .into_owned()
+            })
             .collect();
         let _ = std::fs::write(dir.join("headers"), own.join("\n") + "\n");
         for (i, part) in parts.iter().enumerate() {
@@ -83,29 +94,47 @@ pub(crate) fn prepare(folder: &Path, package: &Package, root: &Path) -> Vec<Prob
                 find: vec![part.url.clone(), value.to_string()],
                 message,
             };
-            problems.extend(missing_files(folder, part).into_iter().map(|(value, message)| about(&value, message)));
-            let placed = fetch_in(&part.url, &part.at, root, Some(&group)).and_then(|(place, _)| match part.patches.is_empty() {
-                true => Ok(place),
-                false => patched(&place, folder, &part.patches, &group),
-            });
+            problems.extend(
+                missing_files(folder, part)
+                    .into_iter()
+                    .map(|(value, message)| about(&value, message)),
+            );
+            let placed =
+                fetch_in(&part.url, &part.at, root, Some(&group)).and_then(|(place, _)| match part
+                    .patches
+                    .is_empty()
+                {
+                    true => Ok(place),
+                    false => patched(&place, folder, &part.patches, &group),
+                });
             let place = match placed {
                 Ok(place) => place,
                 Err(message) => {
                     // What it says is wrong with `at`, or with a patch, or else with the repository.
-                    let patch = part.patches.iter().find(|p| message.contains(&*p.to_string_lossy()));
+                    let patch = part
+                        .patches
+                        .iter()
+                        .find(|p| message.contains(&*p.to_string_lossy()));
                     let value = match (patch, crate::package::blames_at(&message)) {
                         (Some(patch), _) => patch.to_string_lossy().into_owned(),
                         (None, true) => part.at.clone(),
                         (None, false) => String::new(),
                     };
                     problems.push(match value.is_empty() {
-                        true => Problem { find: vec![part.url.clone()], message },
+                        true => Problem {
+                            find: vec![part.url.clone()],
+                            message,
+                        },
                         false => about(&value, message),
                     });
                     continue;
                 }
             };
-            problems.extend(missing_in(&place, part).into_iter().map(|(value, message)| about(&value, message)));
+            problems.extend(
+                missing_in(&place, part)
+                    .into_iter()
+                    .map(|(value, message)| about(&value, message)),
+            );
             if let Err(message) = link(&dir.join(format!("repo{i}")), &place) {
                 problems.push(here(message));
             }
@@ -116,13 +145,27 @@ pub(crate) fn prepare(folder: &Path, package: &Package, root: &Path) -> Vec<Prob
 
 /// What the package says is in it, and isn't: its glue, and its patches.
 pub(crate) fn missing_files(folder: &Path, part: &ExternCode) -> Vec<(String, String)> {
-    let glue = part.glue.iter().filter(|g| !folder.join(g).is_file()).map(|g| {
-        (g.clone(), format!("cannot find file `{g}`: glue is C or C++ beside the `@package.som`"))
-    });
-    let patches = part.patches.iter().filter(|p| !folder.join(p).is_file()).map(|p| {
-        let shown = p.to_string_lossy().into_owned();
-        (shown.clone(), format!("cannot find patch `{shown}`: relative to the `@package.som`"))
-    });
+    let glue = part
+        .glue
+        .iter()
+        .filter(|g| !folder.join(g).is_file())
+        .map(|g| {
+            (
+                g.clone(),
+                format!("cannot find file `{g}`: glue is C or C++ beside the `@package.som`"),
+            )
+        });
+    let patches = part
+        .patches
+        .iter()
+        .filter(|p| !folder.join(p).is_file())
+        .map(|p| {
+            let shown = p.to_string_lossy().into_owned();
+            (
+                shown.clone(),
+                format!("cannot find patch `{shown}`: relative to the `@package.som`"),
+            )
+        });
     glue.chain(patches).collect()
 }
 
@@ -131,23 +174,41 @@ pub(crate) fn missing_files(folder: &Path, part: &ExternCode) -> Vec<(String, St
 pub(crate) fn missing_in(place: &Path, part: &ExternCode) -> Vec<(String, String)> {
     use std::collections::HashMap;
     static CHECKED: Mutex<Option<HashMap<String, Vec<(String, String)>>>> = Mutex::new(None);
-    let key = format!("{}\0{:?}\0{:?}\0{:?}", place.display(), part.sources, part.include, part.headers);
-    if let Some(known) = CHECKED.lock().ok().and_then(|c| c.as_ref()?.get(&key).cloned()) {
+    let key = format!(
+        "{}\0{:?}\0{:?}\0{:?}",
+        place.display(),
+        part.sources,
+        part.include,
+        part.headers
+    );
+    if let Some(known) = CHECKED
+        .lock()
+        .ok()
+        .and_then(|c| c.as_ref()?.get(&key).cloned())
+    {
         return known;
     }
     let mut missing = Vec::new();
     for pattern in &part.sources {
         if expand(place, std::slice::from_ref(pattern), &[]).is_err() {
-            missing.push((pattern.clone(), format!("no file matches `{pattern}`: in the repository")));
+            missing.push((
+                pattern.clone(),
+                format!("no file matches `{pattern}`: in the repository"),
+            ));
         }
     }
     for folder in part.include.iter().chain(&part.headers) {
         if !place.join(folder).is_dir() {
-            missing.push((folder.clone(), format!("cannot find folder `{folder}`: in the repository")));
+            missing.push((
+                folder.clone(),
+                format!("cannot find folder `{folder}`: in the repository"),
+            ));
         }
     }
     if let Ok(mut checked) = CHECKED.lock() {
-        checked.get_or_insert_with(HashMap::new).insert(key, missing.clone());
+        checked
+            .get_or_insert_with(HashMap::new)
+            .insert(key, missing.clone());
     }
     missing
 }
@@ -159,9 +220,13 @@ fn link(at: &Path, to: &Path) -> Result<(), String> {
     let to = to.as_path();
     match std::fs::read_link(at) {
         Ok(was) if was == to => return Ok(()),
-        Ok(_) => std::fs::remove_file(at).map_err(|e| format!("can't replace `{}`: {e}", at.display()))?,
+        Ok(_) => std::fs::remove_file(at)
+            .map_err(|e| format!("can't replace `{}`: {e}", at.display()))?,
         Err(_) if at.symlink_metadata().is_ok() => {
-            return Err(format!("`{}` is there already, and not a link som made", at.display()));
+            return Err(format!(
+                "`{}` is there already, and not a link som made",
+                at.display()
+            ));
         }
         Err(_) => {}
     }
@@ -178,9 +243,15 @@ pub(crate) struct Failure {
 /// Compiles the libraries of `package`, in `folder`: each file that changed since it was last
 /// compiled (or how: the command is kept with what it made, and the files it read), and archives
 /// them as `lib<name>.a`, unless nothing did.
-pub(crate) fn compile(folder: &Path, package: &Package, toolchain: &Toolchain) -> Result<(), Failure> {
+pub(crate) fn compile(
+    folder: &Path,
+    package: &Package,
+    toolchain: &Toolchain,
+) -> Result<(), Failure> {
     for (name, parts) in libraries(package) {
-        crate::timings::time_in(Some(&group_of(name)), "build", || compile_library(folder, name, &parts, toolchain))?;
+        crate::timings::time_in(Some(&group_of(name)), "build", || {
+            compile_library(folder, name, &parts, toolchain)
+        })?;
     }
     Ok(())
 }
@@ -192,7 +263,12 @@ pub(crate) fn group_of(name: &str) -> String {
 }
 
 /// Compiles library `name`, of `parts`, of the package in `folder`.
-fn compile_library(folder: &Path, name: &str, parts: &[&ExternCode], toolchain: &Toolchain) -> Result<(), Failure> {
+fn compile_library(
+    folder: &Path,
+    name: &str,
+    parts: &[&ExternCode],
+    toolchain: &Toolchain,
+) -> Result<(), Failure> {
     {
         let dir = folder_of(folder, name);
         let mut jobs = Vec::new();
@@ -208,11 +284,12 @@ fn compile_library(folder: &Path, name: &str, parts: &[&ExternCode], toolchain: 
             .collect();
         for (i, part) in parts.iter().enumerate() {
             let place = dir.join(format!("repo{i}"));
-            let mut files = expand(&place, &part.sources, &part.skip).map_err(|message| Failure {
-                command: format!("sources of {}", part.url),
-                status: "failed".into(),
-                output: message,
-            })?;
+            let mut files =
+                expand(&place, &part.sources, &part.skip).map_err(|message| Failure {
+                    command: format!("sources of {}", part.url),
+                    status: "failed".into(),
+                    output: message,
+                })?;
             files.extend(part.glue.iter().map(|glue| dir.join("package").join(glue)));
             jobs.extend(files.into_iter().map(|file| Job { file, part: *part }));
         }
@@ -238,7 +315,8 @@ fn compile_library(folder: &Path, name: &str, parts: &[&ExternCode], toolchain: 
 
 /// Whether `file` is C++: `.cpp`, `.cc`, `.cxx`.
 fn is_cxx(file: &Path) -> bool {
-    file.extension().is_some_and(|e| matches!(e.to_str(), Some("cpp" | "cc" | "cxx" | "c++")))
+    file.extension()
+        .is_some_and(|e| matches!(e.to_str(), Some("cpp" | "cc" | "cxx" | "c++")))
 }
 
 struct Job<'a> {
@@ -251,17 +329,30 @@ fn object_of(dir: &Path, file: &Path) -> PathBuf {
     let relative = file.strip_prefix(dir).unwrap_or(file);
     let slug: String = (relative.to_string_lossy())
         .chars()
-        .map(|c| if c.is_alphanumeric() || c == '.' || c == '-' { c } else { '_' })
+        .map(|c| {
+            if c.is_alphanumeric() || c == '.' || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect();
     dir.join("obj").join(format!("{slug}.o"))
 }
 
 /// Compiles each of `jobs` that's out of date, on every core: whether any was.
-fn run_jobs(toolchain: &Toolchain, jobs: &[Job], objects: &[PathBuf], includes: &[PathBuf]) -> Result<bool, Failure> {
+fn run_jobs(
+    toolchain: &Toolchain,
+    jobs: &[Job],
+    objects: &[PathBuf],
+    includes: &[PathBuf],
+) -> Result<bool, Failure> {
     let next = AtomicUsize::new(0);
     let rebuilt = AtomicUsize::new(0);
     let failed: Mutex<Option<Failure>> = Mutex::new(None);
-    let workers = std::thread::available_parallelism().map_or(2, |n| n.get()).min(jobs.len().max(1));
+    let workers = std::thread::available_parallelism()
+        .map_or(2, |n| n.get())
+        .min(jobs.len().max(1));
     std::thread::scope(|scope| {
         for _ in 0..workers {
             scope.spawn(|| {
@@ -293,17 +384,34 @@ fn run_jobs(toolchain: &Toolchain, jobs: &[Job], objects: &[PathBuf], includes: 
 
 /// Compiles one file, unless its object is newer than it and every file it read, and was made
 /// the same way: whether it did.
-fn compile_one(toolchain: &Toolchain, job: &Job, object: &Path, includes: &[PathBuf]) -> Result<bool, Failure> {
+fn compile_one(
+    toolchain: &Toolchain,
+    job: &Job,
+    object: &Path,
+    includes: &[PathBuf],
+) -> Result<bool, Failure> {
     let mut cmd = match is_cxx(&job.file) {
         true => toolchain.cxx_command(),
         false => toolchain.c_command(),
     };
-    cmd.args(["-c", "-O2", "-fPIC", "-ffunction-sections", "-fdata-sections", "-w"]);
+    cmd.args([
+        "-c",
+        "-O2",
+        "-fPIC",
+        "-ffunction-sections",
+        "-fdata-sections",
+        "-w",
+    ]);
     cmd.args(includes.iter().map(|dir| format!("-I{}", dir.display())));
     cmd.args(job.part.defines.iter().map(|define| format!("-D{define}")));
     cmd.args(&job.part.flags);
     let depfile = object.with_extension("d");
-    cmd.arg("-MMD").arg("-MF").arg(&depfile).arg("-o").arg(object).arg(&job.file);
+    cmd.arg("-MMD")
+        .arg("-MF")
+        .arg(&depfile)
+        .arg("-o")
+        .arg(object)
+        .arg(&job.file);
     let shown = typed(&cmd);
     let kept = object.with_extension("cmd");
     if up_to_date(&job.file, object, &depfile, &kept, &shown) {
@@ -342,7 +450,9 @@ fn up_to_date(source: &Path, object: &Path, depfile: &Path, kept: &Path, shown: 
     };
     let read = std::fs::read_to_string(depfile).unwrap_or_default();
     // `a.o: a.c a.h \` and so on: every word but the target and the line continuations.
-    let reads = read.split_whitespace().filter(|word| *word != "\\" && !word.ends_with(':'));
+    let reads = read
+        .split_whitespace()
+        .filter(|word| *word != "\\" && !word.ends_with(':'));
     std::iter::once(source.to_string_lossy().into_owned())
         .chain(reads.map(str::to_string))
         .all(|file| modified(Path::new(&file)).is_some_and(|time| time <= made))
@@ -354,11 +464,24 @@ fn modified(path: &Path) -> Option<SystemTime> {
 
 /// Archives `objects` as `lib<name>.a` in `dir`, if one of them was made again, or there's none
 /// of that, or it's of other objects than these.
-fn archive(toolchain: &Toolchain, dir: &Path, name: &str, objects: &[PathBuf], rebuilt: bool) -> Result<(), Failure> {
+fn archive(
+    toolchain: &Toolchain,
+    dir: &Path,
+    name: &str,
+    objects: &[PathBuf],
+    rebuilt: bool,
+) -> Result<(), Failure> {
     let library = dir.join(format!("lib{name}.a"));
     let list = dir.join("objects");
-    let listed = objects.iter().map(|o| o.display().to_string()).collect::<Vec<_>>().join("\n");
-    if !rebuilt && library.is_file() && std::fs::read_to_string(&list).ok().as_deref() == Some(listed.as_str()) {
+    let listed = objects
+        .iter()
+        .map(|o| o.display().to_string())
+        .collect::<Vec<_>>()
+        .join("\n");
+    if !rebuilt
+        && library.is_file()
+        && std::fs::read_to_string(&list).ok().as_deref() == Some(listed.as_str())
+    {
         return Ok(());
     }
     let _ = std::fs::remove_file(&library);
@@ -388,10 +511,13 @@ fn expand(place: &Path, sources: &[String], skip: &[String]) -> Result<Vec<PathB
         return Ok(Vec::new());
     }
     let mut all = Vec::new();
-    walk(place, Path::new(""), &mut all).map_err(|e| format!("can't read `{}`: {e}", place.display()))?;
+    walk(place, Path::new(""), &mut all)
+        .map_err(|e| format!("can't read `{}`: {e}", place.display()))?;
     all.sort();
     let wanted = |patterns: &[String], path: &str| {
-        patterns.iter().any(|pattern| glob(pattern.trim_start_matches("./"), path))
+        patterns
+            .iter()
+            .any(|pattern| glob(pattern.trim_start_matches("./"), path))
     };
     let found: Vec<PathBuf> = (all.into_iter())
         .filter(|relative| {
@@ -401,7 +527,11 @@ fn expand(place: &Path, sources: &[String], skip: &[String]) -> Result<Vec<PathB
         .map(|relative| place.join(relative))
         .collect();
     match found.is_empty() {
-        true => Err(format!("{} match nothing in `{}`", sources.join(", "), place.display())),
+        true => Err(format!(
+            "{} match nothing in `{}`",
+            sources.join(", "),
+            place.display()
+        )),
         false => Ok(found),
     }
 }
@@ -433,7 +563,9 @@ fn glob(pattern: &str, path: &str) -> bool {
             None => path.is_empty(),
             Some((&"**", rest)) => (0..=path.len()).any(|skipped| segments(rest, &path[skipped..])),
             Some((first, rest)) => {
-                !path.is_empty() && name(first.as_bytes(), path[0].as_bytes()) && segments(rest, &path[1..])
+                !path.is_empty()
+                    && name(first.as_bytes(), path[0].as_bytes())
+                    && segments(rest, &path[1..])
             }
         }
     }
@@ -453,7 +585,10 @@ fn glob(pattern: &str, path: &str) -> bool {
 /// What a `Command` is as it's typed.
 fn typed(cmd: &Command) -> String {
     let words = std::iter::once(cmd.get_program()).chain(cmd.get_args());
-    words.map(|w| w.to_string_lossy().into_owned()).collect::<Vec<_>>().join(" ")
+    words
+        .map(|w| w.to_string_lossy().into_owned())
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 #[cfg(test)]

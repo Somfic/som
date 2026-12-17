@@ -38,7 +38,8 @@ pub fn locate(
     root: &Path,
     options: &Options,
 ) -> (Option<PathBuf>, Option<PathBuf>) {
-    let library_file = library.and_then(|l| libraries::find(l, Some(root), root, &options.toolchain).ok());
+    let library_file =
+        library.and_then(|l| libraries::find(l, Some(root), root, &options.toolchain).ok());
     let header = header
         .map(str::to_string)
         .or_else(|| library.map(|l| format!("{l}.h")));
@@ -85,7 +86,8 @@ pub(crate) fn suggest_imports(ast: &Ast, errors: &mut [ResolveError], options: &
         if ast.modules.iter().any(|m| *m.name == *module) {
             continue;
         }
-        let found = found.get_or_insert_with(|| importable(&ast.modules[ast.root_module()].path, options));
+        let found =
+            found.get_or_insert_with(|| importable(&ast.modules[ast.root_module()].path, options));
         let Some((line, shown)) = import_line(ast, found, module, item) else {
             continue;
         };

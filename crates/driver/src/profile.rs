@@ -159,7 +159,9 @@ impl Profile {
             }
         }
         let nodes = profile.nodes.len();
-        profile.transfers.retain(|t| t.node.is_none_or(|n| n < nodes));
+        profile
+            .transfers
+            .retain(|t| t.node.is_none_or(|n| n < nodes));
         let valid = |&i: &usize| i < profile.functions.len();
         let parents_first = (profile.nodes.iter().enumerate())
             .all(|(i, node)| node.parent.is_none_or(|p| p < i) && valid(&node.function));
@@ -246,12 +248,19 @@ mod tests {
         assert_eq!(profile.children()[0], vec![1]);
         assert_eq!(profile.passes[0].name, "main.som:20");
         assert_eq!(profile.passes[0].threads, 2048);
-        assert_eq!((profile.passes[0].ran, profile.passes[0].all_threads), (3, 3072));
+        assert_eq!(
+            (profile.passes[0].ran, profile.passes[0].all_threads),
+            (3, 3072)
+        );
         assert_eq!(profile.passes[0].each, "pixel");
         assert_eq!(profile.passes[0].stage, "fragment");
         let tallies = &profile.passes[0].tallies;
         assert!(!tallies[0].looped && tallies[0].function == "shade" && tallies[0].count == 2048);
-        assert!(tallies[1].looped && tallies[1].function == "Map::get<u32, f32>" && tallies[1].place == "map.som:7");
+        assert!(
+            tallies[1].looped
+                && tallies[1].function == "Map::get<u32, f32>"
+                && tallies[1].place == "map.som:7"
+        );
         assert!(!profile.functions[0].c && profile.functions[1].c);
         assert_eq!(profile.folded(), "main 1000\nmain;draw 4000\n");
     }

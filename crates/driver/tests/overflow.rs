@@ -3,8 +3,14 @@
 
 /// The C function named `name` in `c`, from its signature to its closing brace.
 fn function<'c>(c: &'c str, name: &str) -> &'c str {
-    let start = (c.match_indices(&format!(" {name}("))).map(|(at, _)| at)
-        .find(|&at| c[at..].lines().next().is_some_and(|line| line.ends_with('{')))
+    let start = (c.match_indices(&format!(" {name}(")))
+        .map(|(at, _)| at)
+        .find(|&at| {
+            c[at..]
+                .lines()
+                .next()
+                .is_some_and(|line| line.ends_with('{'))
+        })
         .unwrap_or_else(|| panic!("no function `{name}` in\n{c}"));
     let end = c[start..].find("\n}").map_or(c.len(), |end| start + end);
     &c[start..end]
@@ -41,10 +47,25 @@ fn only_what_may_go_past_an_end_is_checked() {
     .unwrap();
     let checked = som_driver::check(&file, &Default::default()).expect("it compiles");
     let c = som_driver::emit_c(&checked).expect("it builds");
-    for fits in ["count", "last", "small", "below", "half", "flip", "som_data_List_push_i32"] {
-        assert!(!function(&c, fits).contains("_overflows_"), "`{fits}` is checked:\n{}", function(&c, fits));
+    for fits in [
+        "count",
+        "last",
+        "small",
+        "below",
+        "half",
+        "flip",
+        "som_data_List_push_i32",
+    ] {
+        assert!(
+            !function(&c, fits).contains("_overflows_"),
+            "`{fits}` is checked:\n{}",
+            function(&c, fits)
+        );
     }
-    assert!(function(&c, "unknown").contains("som_add_overflows_u32"), "{c}");
+    assert!(
+        function(&c, "unknown").contains("som_add_overflows_u32"),
+        "{c}"
+    );
     assert!(function(&c, "neg").contains("som_sub_overflows_i8"), "{c}");
     assert!(function(&c, "any").contains("som_div_overflows_i32"), "{c}");
 }

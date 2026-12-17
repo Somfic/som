@@ -90,7 +90,8 @@ pub struct BuildOptions {
 
 pub fn emit_c(checked: &Checked) -> Result<String, BuildError> {
     let profiling = checked.toolchain.profiling;
-    let mut c = som_codegen::emit_c_with(&checked.mir, profiling).map_err(|e| codegen_error(checked, e))?;
+    let mut c =
+        som_codegen::emit_c_with(&checked.mir, profiling).map_err(|e| codegen_error(checked, e))?;
     // For the web, what its structs are like, for its JavaScript modules to read them: as
     // JSON, from the function it exports as `som_layout` (see `som.js`).
     if checked.toolchain.target.os() == toolchain::Os::Web {
@@ -228,9 +229,11 @@ pub fn build_c(
         let words: Vec<String> = words.map(|a| a.to_string_lossy().into_owned()).collect();
         show(&words.join(" "));
     }
-    let result = crate::timings::time_in(Some("C"), "compile", || cmd.output()).map_err(|e| BuildError::NoCompiler {
-        compiler: compiler.clone(),
-        message: e.to_string(),
+    let result = crate::timings::time_in(Some("C"), "compile", || cmd.output()).map_err(|e| {
+        BuildError::NoCompiler {
+            compiler: compiler.clone(),
+            message: e.to_string(),
+        }
     })?;
     if !result.status.success() {
         return Err(BuildError::CompilerFailed {
@@ -250,7 +253,10 @@ pub(crate) fn link_arguments(checked: &Checked) -> Vec<String> {
     // The exact files that were checked, rather than letting the linker search. JavaScript
     // modules aren't linked: they go beside the program.
     let libraries = checked.libraries.iter().filter(|l| !is_js(l));
-    let mut args: Vec<String> = libraries.clone().map(|l| l.to_string_lossy().into_owned()).collect();
+    let mut args: Vec<String> = libraries
+        .clone()
+        .map(|l| l.to_string_lossy().into_owned())
+        .collect();
     let os = match toolchain.target.os() {
         toolchain::Os::Linux => "linux",
         toolchain::Os::MacOs => "macos",
@@ -270,7 +276,9 @@ pub(crate) fn link_arguments(checked: &Checked) -> Vec<String> {
     }
     args.extend(also);
     args.extend(toolchain.target.link_flags().iter().map(|f| f.to_string()));
-    let mut weak: Vec<String> = som_codegen::weak_symbols(&checked.mir).into_iter().collect();
+    let mut weak: Vec<String> = som_codegen::weak_symbols(&checked.mir)
+        .into_iter()
+        .collect();
     weak.sort();
     args.extend(toolchain.weak_link_flags(&weak));
     args
@@ -342,7 +350,9 @@ pub fn profile_report(checked: &Checked, executable: &Path) -> PathBuf {
 /// the folder it builds in.
 fn profile_trace(checked: &Checked, executable: &Path) -> PathBuf {
     let program = program_file(checked);
-    let dir = program.as_ref().and_then(|file| Path::new(file.identifier()).parent());
+    let dir = program
+        .as_ref()
+        .and_then(|file| Path::new(file.identifier()).parent());
     match dir {
         Some(dir) => {
             let build = toolchain::build_dir(dir, &checked.toolchain.target);
