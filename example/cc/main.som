@@ -37,7 +37,7 @@ fn main() {
     let mut c = Compiler {
         tokens: tokenize(&source)
         pos: 0
-        end: token(Kind::End, "end of input", 0, 0)
+        end: token(End, "end of input", 0, 0)
         text: List::empty()
         body: List::empty()
         strings: List::empty()

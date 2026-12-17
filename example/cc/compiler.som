@@ -49,13 +49,13 @@ impl Compiler {
     /// Whether the next token is the operator or keyword `s`.
     mod fn is(&self, s: string) -> bool {
         let t = self.peek()
-        (t.kind == Kind::Punct || t.kind == Kind::Ident) && t.text == s
+        (t.kind == Punct || t.kind == Ident) && t.text == s
     }
 
     /// Whether the token after the next is `s`.
     mod fn next_is(&self, s: string) -> bool {
         let t = self.at(self.pos + 1)
-        t.kind == Kind::Punct && t.text == s
+        t.kind == Punct && t.text == s
     }
 
     mod fn eat(&mut self, s: string) -> bool {
@@ -73,7 +73,7 @@ impl Compiler {
     }
 
     mod fn name(&mut self) -> string {
-        if self.kind() != Kind::Ident {
+        if self.kind() != Ident {
             compile_error(self.line(), "expected a name, found `" + self.text() + "`")
         }
         let name = self.text()

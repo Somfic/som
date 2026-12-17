@@ -43,19 +43,19 @@ impl Reader {
     pub fn read_u16(&mut self) -> u16!{
         let a = .read_u8()? as u16
         let b = .read_u8()? as u16
-        a | (b << 8)
+        a | b << 8
     }
 
     pub fn read_u32(&mut self) -> u32!{
         let a = .read_u16()? as u32
         let b = .read_u16()? as u32
-        a | (b << 16)
+        a | b << 16
     }
 
     pub fn read_u64(&mut self) -> u64!{
         let a = .read_u32()? as u64
         let b = .read_u32()? as u64
-        a | (b << 32)
+        a | b << 32
     }
 
     pub fn read_i16(&mut self) -> i16! = .read_u16()? as i16

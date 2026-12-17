@@ -7,7 +7,7 @@ pub fn null<T>() -> *T {
     null() as *T
 }
 
-pub fn leave(p: &mut *) {}
+pub fn leave(_p: &mut *) {}
 
 /// A `T` with every byte zero: for a C library's struct, whose fields are then set one by
 /// one, `let mut d: WGPUTextureDescriptor = zeroed(); d.width = 64;`.
@@ -16,7 +16,7 @@ pub fn zeroed<T>() -> T {
     value
 }
 
-fn untouched<T>(value: &mut T) {}
+fn untouched<T>(_value: &mut T) {}
 
 /// How many bytes a `T` takes, as C lays it out: what a C library copying `T`s is told.
 pub fn size_of<T>() -> usize {
@@ -44,7 +44,7 @@ pub fn type_name<T>() -> string {
     ""
 }
 
-pub fn forget<T>(value: T) {}
+pub fn forget<T>(_value: T) {}
 
 /// Swaps what `a` and `b` hold: each takes the other's value, neither dropped.
 pub fn swap<T>(a: &mut T, b: &mut T) {

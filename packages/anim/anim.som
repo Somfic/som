@@ -69,7 +69,7 @@ impl Skeleton {
             let parent = parents.get(i) else continue
             let mut world = *local
             if *parent >= 0 {
-                let above = worlds.get(*parent as usize) else continue
+                let above = worlds.get(*parent) else continue
                 world = *above * *local
             }
             worlds.push(world)
@@ -118,7 +118,7 @@ impl Pose {
                 places.push(skeleton.origin * *local)
             } else {
                 // Parents come first, so the parent is made already.
-                let above = places.get(*parent as usize) else continue
+                let above = places.get(*parent) else continue
                 places.push(*above * *local)
             }
         }
@@ -211,7 +211,7 @@ impl Clip {
             if *here < 0.5 { continue }
             let parent = skeleton.parents.get(j) else continue
             if *parent < 0 { continue }
-            let above = out.get_mut(*parent as usize) else continue
+            let above = out.get_mut(*parent) else continue
             *above = 1.0
         }
         out

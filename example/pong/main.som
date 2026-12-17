@@ -27,7 +27,7 @@ struct Game {
 fn read_key() -> i32 {
     let mut b: u8 = 0
     let n = read(0, &mut b, 1)
-    if n == 1 { return b as i32 }
+    if n == 1 { return b }
     return -1
 }
 
@@ -38,8 +38,8 @@ fn clamp(v: i32, lo: i32, hi: i32) -> i32 {
 }
 
 fn serve(g: &mut Game, dir: i32) {
-    g.ball_x = (W / 2) * SCALE
-    g.ball_y = (H / 2) * SCALE
+    g.ball_x = W / 2 * SCALE
+    g.ball_y = H / 2 * SCALE
     g.vel_x = 60 * dir
     g.vel_y = (random() % 81) as i32 - 40
 }

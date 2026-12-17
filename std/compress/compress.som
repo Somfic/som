@@ -150,9 +150,9 @@ pub fn unzlib(packed: &[u8]) -> List<u8> !{
     if (method * 256 + flags) % 31 != 0 { fail "the zlib data's header is damaged" }
     if flags & 32 != 0 { fail "the zlib data needs a dictionary of its own" }
     let out = inflate_between(packed, 2, packed.len - 4)?
-    let want = ((packed[packed.len - 4] as u32) << 24) | ((packed[packed.len - 3] as u32) << 16) | ((
+    let want = packed[packed.len - 4] as u32 << 24 | packed[packed.len - 3] as u32 << 16 | ((
         packed[packed.len - 2] as u32
-    ) << 8) | (packed[packed.len - 1] as u32)
+    ) << 8) | packed[packed.len - 1]
     let got = adler32(out.as_slice())
     if got != want { fail "the zlib data's checksum is {want}, and what came out has {got}" }
     out
@@ -163,10 +163,10 @@ pub fn adler32(bytes: &[u8]) -> u32 {
     let mut a: u32 = 1
     let mut b: u32 = 0
     for i in 0..bytes.len {
-        a = (a + bytes[i] as u32) % 65521
+        a = (a + bytes[i]) % 65521
         b = (b + a) % 65521
     }
-    (b << 16) | a
+    b << 16 | a
 }
 
 /// Where the next bit is: the byte it is in, and the bits of the bytes taken that haven't been given yet, lowest first (DEFLATE packs from the low bit up).
@@ -186,12 +186,12 @@ impl Bits {
             if self.at >= self.end { fail "the data is cut short at byte {self.at}" }
             let b = bytes.get(self.at) else fail "the data is cut short at byte {self.at}"
             self.at += 1
-            value |= (b as u32) << self.held
+            value |= b << self.held
             self.held += 8
         }
         self.buffer = value >> need
         self.held -= need
-        value & ((1 << need) - 1)
+        value & (1 << need) - 1
     }
 
     /// The next symbol of `code`, read a bit at a time.
@@ -308,7 +308,7 @@ fn dynamic_codes(bytes: &[u8], bits: &mut Bits) -> (Huffman, Huffman)!{
             } else {
                 repeat = 11 + bits.take(bytes, 7)?
             }
-            if lengths.len + repeat as usize > total {
+            if lengths.len + repeat > total {
                 fail "a block's lengths go on past the {total} it has, at byte {bits.at}"
             }
             for _ in 0..repeat { lengths.push(value) }
@@ -333,9 +333,9 @@ fn stored(bytes: &[u8], bits: &mut Bits, out: &mut List<u8>) -> !{
     bits.held = 0
     let at = bits.at
     if at + 4 > bits.end { fail "the data is cut short at byte {at}, inside a stored block's length" }
-    let length = byte_at(bytes, at)? as usize | ((byte_at(bytes, at + 1)? as usize) << 8)
-    let check = byte_at(bytes, at + 2)? as usize | ((byte_at(bytes, at + 3)? as usize) << 8)
-    if length != (check ^ 0xFFFF) {
+    let length = byte_at(bytes, at)? | byte_at(bytes, at + 1)? as usize << 8
+    let check = byte_at(bytes, at + 2)? | byte_at(bytes, at + 3)? as usize << 8
+    if length != check ^ 0xFFFF {
         fail "a stored block's length, {length}, isn't the complement of {check}, at byte {at}"
     }
     if at + 4 + length > bits.end { fail "a stored block of {length} bytes is cut short at byte {at}" }
@@ -348,7 +348,7 @@ fn codes(bytes: &[u8], bits: &mut Bits, out: &mut List<u8>, literals: &Huffman, 
     loop {
         let symbol = bits.symbol(bytes, literals)?
         if symbol < 256 {
-            out.push(symbol as u8)
+            out.push(symbol)
         } else if symbol == 256 {
             return
         } else {

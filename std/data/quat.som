@@ -85,7 +85,7 @@ impl Quat {
     /// `identity()`.
     pub fn swing_twist(&self, axis: Vec3) -> (Quat, Quat) {
         let a = axis.normalized
-        let along = a * (vec3(.x, .y, .z).dot(a))
+        let along = a * vec3(.x, .y, .z).dot(a)
         let length = along.dot(along) + .w * .w
         if length < 0.000001 { return (*self, Quat::identity()) }
         let twist = Quat { x: along.x, y: along.y, z: along.z, w: .w }.normalized

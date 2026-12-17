@@ -123,7 +123,7 @@ impl<T> List<T> {
 
 impl<T: Copy> List<T> {
     /// A list of its own with the same values, in the same order.
-    pub fn copied(&self) -> List<T> = List::from(self.as_slice())
+    pub fn copied(&self) -> List<T> = self.as_slice()
 }
 
 impl<T> Sized for List<T> {

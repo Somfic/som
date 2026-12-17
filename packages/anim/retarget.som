@@ -71,29 +71,29 @@ fn part_names() -> Parts {
         "head"
     ]
     for i in 0..20 { names.add(Share::share(&spine_names[i]), Share::share(&spine_parts[i])) }
-    names.add(string::from("body lower"), string::from("hips"))
-    names.add(string::from("Hip"), string::from("hips"))
-    names.add(string::from("FACIAL LOD1 C Chin"), string::from("face.jaw"))
-    names.add(string::from("Waist"), string::from("spine1"))
-    names.add(string::from("Stomach"), string::from("spine2"))
-    names.add(string::from("Chest"), string::from("spine3"))
-    names.add(string::from("Neck"), string::from("neck"))
-    names.add(string::from("FACIAL LOD1 C LipUpper"), string::from("face.uplip"))
-    names.add(string::from("FACIAL LOD1 C LipLower"), string::from("face.lolip"))
-    names.add(string::from("body spine1"), string::from("spine1"))
-    names.add(string::from("body spine2"), string::from("spine2"))
-    names.add(string::from("body spine3"), string::from("spine3"))
-    names.add(string::from("head neck"), string::from("neck"))
-    names.add(string::from("head head"), string::from("head"))
-    names.add(string::from("head mouth upper center"), string::from("face.uplip"))
-    names.add(string::from("head mouth lower center"), string::from("face.lolip"))
+    names.add("body lower", "hips")
+    names.add("Hip", "hips")
+    names.add("FACIAL LOD1 C Chin", "face.jaw")
+    names.add("Waist", "spine1")
+    names.add("Stomach", "spine2")
+    names.add("Chest", "spine3")
+    names.add("Neck", "neck")
+    names.add("FACIAL LOD1 C LipUpper", "face.uplip")
+    names.add("FACIAL LOD1 C LipLower", "face.lolip")
+    names.add("body spine1", "spine1")
+    names.add("body spine2", "spine2")
+    names.add("body spine3", "spine3")
+    names.add("head neck", "neck")
+    names.add("head head", "head")
+    names.add("head mouth upper center", "face.uplip")
+    names.add("head mouth lower center", "face.lolip")
     // The middle of the face.
-    names.add(string::from("b__Jaw__"), string::from("face.jaw"))
-    names.add(string::from("head jaw"), string::from("face.jaw"))
-    names.add(string::from("b__UpLip__"), string::from("face.uplip"))
-    names.add(string::from("head lip upper middle"), string::from("face.uplip"))
-    names.add(string::from("b__LoLip__"), string::from("face.lolip"))
-    names.add(string::from("head lip lower middle"), string::from("face.lolip"))
+    names.add("b__Jaw__", "face.jaw")
+    names.add("head jaw", "face.jaw")
+    names.add("b__UpLip__", "face.uplip")
+    names.add("head lip upper middle", "face.uplip")
+    names.add("b__LoLip__", "face.lolip")
+    names.add("head lip lower middle", "face.lolip")
     let sides: [string; 2] = ["l", "r"]
     let longs: [string; 2] = ["left", "right"]
     let mixeds: [string; 2] = ["Left", "Right"]
@@ -322,7 +322,7 @@ fn world_places(parents: &List<i32>, locals: &List<Transform>) -> List<Transform
         if *parent < 0 {
             worlds.push(*local)
         } else {
-            let above = worlds.get(*parent as usize) else continue
+            let above = worlds.get(*parent) else continue
             worlds.push(*above * *local)
         }
     }
@@ -467,7 +467,7 @@ impl Clip {
                 let mut local = *base
                 let t = track_of.get(i) else fail "joint {i} has no track"
                 if *t >= 0 {
-                    let track = motion.tracks.get(*t as usize) else fail "track {t} isn't there"
+                    let track = motion.tracks.get(*t) else fail "track {t} isn't there"
                     let cursor = turn_at.get_mut(i) else fail "joint {i} has no cursor"
                     if track.rotations.len > 0 { local.rotation = take::rotation_at(&track.rotations, time, cursor) }
                     let cursor = move_at.get_mut(i) else fail "joint {i} has no cursor"
@@ -478,7 +478,7 @@ impl Clip {
                 if *parent < 0 {
                     source.push(local)
                 } else {
-                    let above = source.get(*parent as usize) else fail "joint {i} comes before its parent"
+                    let above = source.get(*parent) else fail "joint {i} comes before its parent"
                     source.push(*above * local)
                 }
             }
@@ -493,7 +493,7 @@ impl Clip {
                 let matched = from.get(j) else fail "joint {j} has no match"
                 let source_joint = *matched
                 let mut world_turn = rest_turn
-                if parent >= 0 { world_turn = world_of(&worlds, parent as usize)?.rotation * bind.rotation }
+                if parent >= 0 { world_turn = world_of(&worlds, parent)?.rotation * bind.rotation }
                 if source_joint >= 0 {
                     let i = source_joint as usize
                     // How far the rig's joint has turned from rest in the world, as the skeleton's body is turned.
@@ -503,11 +503,11 @@ impl Clip {
                     let aim_to = aim_at.get(j) else fail "joint {j} has no aim"
                     let aim_source = aim_from.get(j) else fail "joint {j} has no aim"
                     if *aim_to >= 0 && *aim_source >= 0 {
-                        let along = world_of(&source, *aim_source as usize)?.position - world_of(&source, i)?.position
+                        let along = world_of(&source, *aim_source)?.position - world_of(&source, i)?.position
                         if along.length > 0.000001 {
                             let wanted = turn.rotate(along.normalized)
                             let at_rest = (
-                                world_of(&target_rest, *aim_to as usize)?.position - world_of(&target_rest, j)?.position
+                                world_of(&target_rest, *aim_to)?.position - world_of(&target_rest, j)?.position
                             ).normalized
                             let (_, twist) = (turn * moved * turn.inverse).swing_twist(at_rest)
                             world_turn = arc(at_rest, wanted) * twist * rest_turn
@@ -516,7 +516,7 @@ impl Clip {
                 }
                 let mut local = Transform::scaled(bind.position, bind.rotation, bind.scale)
                 if parent >= 0 {
-                    let above = world_of(&worlds, parent as usize)?
+                    let above = world_of(&worlds, parent)?
                     local.rotation = above.rotation.inverse * world_turn
                     let is_soft = soft.get(j) else fail "joint {j} has no softness"
                     if *is_soft && source_joint >= 0 {
@@ -526,7 +526,7 @@ impl Clip {
                         if *from_parent >= 0 {
                             let now = world_of(&source_local, i)?.position
                             let at_rest = world_of(&rest.locals, i)?.position
-                            let moved = world_of(&source, *from_parent as usize)?.rotation.rotate(now - at_rest)
+                            let moved = world_of(&source, *from_parent)?.rotation.rotate(now - at_rest)
                             local.position = bind.position + above.rotation.inverse.rotate(turn.rotate(moved) * size)
                         }
                     }
@@ -545,7 +545,7 @@ impl Clip {
                         local.position = world_of(&target_rest, j)?.position + turn.rotate(travel) * size
                     }
                 }
-                let world = if parent >= 0 { world_of(&worlds, parent as usize)? * local } else { local }
+                let world = if parent >= 0 { world_of(&worlds, parent)? * local } else { local }
                 worlds.push(world)
                 locals.push(local)
             }
@@ -571,8 +571,8 @@ pub struct Coverage {
 
 /// What a bone that is no part of the body (`JointMap`) is, by its name: the kinds of what a Sims rig has more than a body.
 fn kind_of(name: &string) -> string {
-    if name.starts_with(&"#") { return string::from("bones no rig names") }
-    if name.contains(&"_slot") || name.contains(&"Target") { return string::from("slots and IK targets") }
+    if name.starts_with(&"#") { return "bones no rig names" }
+    if name.contains(&"_slot") || name.contains(&"Target") { return "slots and IK targets" }
     if name.contains(&"Brow")
         || name.contains(&"Lid")
         || name.contains(&"Mouth")
@@ -586,21 +586,21 @@ fn kind_of(name: &string) -> string {
         || name.contains(&"Tongue")
         || name.contains(&"Teeth")
         || name.contains(&"CAS_")
-        || name.contains(&"Chin") { return string::from("face") }
+        || name.contains(&"Chin") { return "face" }
     if name.contains(&"Thumb")
         || name.contains(&"Index")
         || name.contains(&"_Mid")
         || name.contains(&"Ring")
-        || name.contains(&"Pinky") { return string::from("fingers") }
-    if name.contains(&"Twist") { return string::from("twists") }
+        || name.contains(&"Pinky") { return "fingers" }
+    if name.contains(&"Twist") { return "twists" }
     if name.contains(&"Breast") || name.contains(&"Butt") || name.contains(&"Belly") {
-        return string::from("soft body")
+        return "soft body"
     }
     if name.contains(&"Hair") || name.contains(&"Skirt") || name.contains(&"Cloth") || name.contains(&"Ponytail") {
-        return string::from("hair and clothes")
+        return "hair and clothes"
     }
-    if name.contains(&"ROOT") { return string::from("the roots") }
-    string::from("other bones")
+    if name.contains(&"ROOT") { return "the roots" }
+    "other bones"
 }
 
 impl JointMap {

@@ -5,7 +5,7 @@ pub trait Ordered<Item> {
 }
 
 impl<T: Compare> Ordered<T> for T {
-    fn less(a: &T, b: &T) -> bool = Compare::compare(a, b) == Ordering::Less
+    fn less(a: &T, b: &T) -> bool = Compare::compare(a, b) == Less
 }
 
 /// Putting what's in a list, an array or a slice in order, in place. Stable: values alike
@@ -39,7 +39,7 @@ impl<C: IndexMut> Sort for C {
             let value = self.get(i) else return
             keyed.push(Keyed { key: key(value), place: i })
         }
-        merge_sort(&mut keyed, (a, b) => Compare::compare(&a.key, &b.key) == Ordering::Less)
+        merge_sort(&mut keyed, (a, b) => Compare::compare(&a.key, &b.key) == Less)
         let mut order: List<usize> = List::with_capacity(keyed.len)
         for i in 0..keyed.len {
             let pair = keyed.get(i) else return
@@ -68,7 +68,7 @@ fn merge_sort<C: IndexMut, F: fn(&C::Item, &C::Item) -> bool>(values: &mut C, le
     let mut start: usize = 0
     while start < count {
         let end = (start + RUN).min(count)
-        for i in (start + 1)..end {
+        for i in start + 1..end {
             // Moved out, and the ones before it greater moved up one, until its place is found.
             let held = take_place(values, i)
             let mut at = i

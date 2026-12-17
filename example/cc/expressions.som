@@ -11,7 +11,7 @@ impl Compiler {
 
     mod fn assign(&mut self) {
         // Only variables can be assigned to, so a name and an `=` are enough to tell.
-        if self.kind() == Kind::Ident {
+        if self.kind() == Ident {
             let name = self.text()
             if self.next_is("=") {
                 self.pos = self.pos + 2
@@ -180,19 +180,19 @@ impl Compiler {
             return
         }
         match self.kind() {
-            Kind::Num => {
+            Num => {
                 let value = self.peek().value
                 self.pos = self.pos + 1
                 self.load_number(value)
             }
-            Kind::Str => {
+            Str => {
                 let label = "Lstr" + self.strings.len.to_string()
                 self.strings.push(self.text())
                 self.pos = self.pos + 1
                 self.emit("adrp x0, " + label + "@PAGE")
                 self.emit("add x0, x0, " + label + "@PAGEOFF")
             }
-            Kind::Ident => {
+            Ident => {
                 let name = self.name()
                 if self.is("(") {
                     self.call(name)

@@ -94,7 +94,7 @@ impl<T, N: usize> Array<T, N> {
     @effect .len += 1
     pub fn push(&mut self, value: T) {
         if .len == N {
-            @fail("an Array that's full")
+            @fail "an Array that's full"
         }
         .as_ptr().put(.len, value)
         .len = .len + 1
