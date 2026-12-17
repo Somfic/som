@@ -91,23 +91,30 @@ jobs:
       - name: Format
         run: ./target/debug/som format $TIDY
 
+      # Everything else is checked against std: one that stops checking once laid out would
+      # leave every program "doesn't check here", and be committed. Nothing is, then.
+      - name: Check std once formatted
+        run: ./target/debug/som check std
+
       # Each program on its own, std first. One that doesn't check here (a C library this
       # runner hasn't) is left as it is: a fix for an error could be a guess. One that stops
-      # checking once fixed is put back.
+      # checking once fixed is put back. Either says the start of why.
       - name: Apply suggested fixes
         run: |
           som=./target/debug/som
+          # The first lines of what checking said, as one annotation's text.
+          why() { printf '%s' "$1" | head -n 8 | sed ':a;N;$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g'; }
           for dir in std packages/*/ example/*/; do
             dir=${dir%/}
             [ "$dir" = std ] || [ -f "$dir/@package.som" ] || [ -f "$dir/main.som" ] || continue
-            if ! "$som" check "$dir" > /dev/null 2>&1; then
-              echo "::notice::$dir doesn't check here, left as it is"
+            if ! out=$("$som" check "$dir" 2>&1); then
+              echo "::notice title=$dir left as it is (doesn't check here)::$(why "$out")"
               continue
             fi
             "$som" check --hints --fix "$dir"
             "$som" format "$dir"
-            if ! "$som" check "$dir" > /dev/null 2>&1; then
-              echo "::warning::$dir doesn't check once fixed, put back"
+            if ! out=$("$som" check "$dir" 2>&1); then
+              echo "::warning title=$dir put back (doesn't check once fixed)::$(why "$out")"
               git checkout -- "$dir"
             fi
           done
