@@ -6,7 +6,7 @@
 //! package as `local("../name")`. Each test gives its packages names of its own.
 
 use som_driver::toolchain::{Target, build_dir};
-use som_driver::{Error, Failed, Session, Options};
+use som_driver::{Error, Failed, Options, Session};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -29,7 +29,10 @@ fn packages() -> PathBuf {
 /// The `@package.som` of a package called `name`, using the packages at `uses`.
 fn manifest(name: &str, uses: &[String]) -> String {
     let uses: Vec<String> = uses.iter().map(|u| format!("local(\"{u}\")")).collect();
-    format!("Package {{\n    name: \"{name}\"\n    uses: [{}]\n}}\n", uses.join(", "))
+    format!(
+        "Package {{\n    name: \"{name}\"\n    uses: [{}]\n}}\n",
+        uses.join(", ")
+    )
 }
 
 /// Package `name`, in a folder of that name, from its files, using the packages `uses`.
@@ -101,7 +104,8 @@ fn saved(dir: &Path, name: &str) -> bool {
 #[test]
 fn a_program_after_two_packages_that_use_a_third_checks_and_runs() {
     package(
-        "diamond_base", &[],
+        "diamond_base",
+        &[],
         &[(
             "lib.som",
             "pub struct Counter { pub n: i32 }\n\
@@ -114,7 +118,8 @@ fn a_program_after_two_packages_that_use_a_third_checks_and_runs() {
         )],
     );
     package(
-        "diamond_left", &["diamond_base"],
+        "diamond_left",
+        &["diamond_base"],
         &[(
             "lib.som",
             "use diamond_base;\n\
@@ -125,7 +130,8 @@ fn a_program_after_two_packages_that_use_a_third_checks_and_runs() {
         )],
     );
     package(
-        "diamond_right", &["diamond_base"],
+        "diamond_right",
+        &["diamond_base"],
         &[(
             "lib.som",
             "use diamond_base;\n\
@@ -166,7 +172,8 @@ fn a_program_after_two_packages_that_use_a_third_checks_and_runs() {
 #[test]
 fn arithmetic_in_types_meets_across_packages_that_dont_use_each_other() {
     package(
-        "arith_a", &[],
+        "arith_a",
+        &[],
         &[(
             "lib.som",
             "pub fn cross<A: usize, B: usize>(x: [i32; A], y: [i32; B]) -> [i32; A * B] {\n    \
@@ -176,7 +183,8 @@ fn arithmetic_in_types_meets_across_packages_that_dont_use_each_other() {
         )],
     );
     package(
-        "arith_b", &[],
+        "arith_b",
+        &[],
         &[(
             "lib.som",
             // `B * A`: the same product, written the other way round.
@@ -207,7 +215,10 @@ fn arithmetic_in_types_meets_across_packages_that_dont_use_each_other() {
 /// text.
 fn analyzed(main: &Path, overlay: &[(PathBuf, &str)]) -> som_driver::Analysis {
     let options = Options {
-        overlay: overlay.iter().map(|(p, t)| (p.clone(), t.to_string())).collect(),
+        overlay: overlay
+            .iter()
+            .map(|(p, t)| (p.clone(), t.to_string()))
+            .collect(),
         ..Options::default()
     };
     som_driver::analyze(main, &options)
@@ -215,7 +226,11 @@ fn analyzed(main: &Path, overlay: &[(PathBuf, &str)]) -> som_driver::Analysis {
 
 /// The errors' kinds, each with where it is.
 fn found(analysis: &som_driver::Analysis) -> Vec<String> {
-    analysis.errors.iter().map(|e| format!("{} {}", e.kind(), som_term::plain(&e.to_diagnostic()))).collect()
+    analysis
+        .errors
+        .iter()
+        .map(|e| format!("{} {}", e.kind(), som_term::plain(&e.to_diagnostic())))
+        .collect()
 }
 
 fn package_file(name: &str) -> PathBuf {
@@ -227,31 +242,51 @@ fn package_file(name: &str) -> PathBuf {
 #[test]
 fn a_package_with_a_type_error_is_reported_where_it_is() {
     package(
-        "errs_types", &[],
+        "errs_types",
+        &[],
         &[("lib.som", "pub fn answer() -> i32 {\n    true\n}\n")],
     );
-    let (_dir, main) = program(&["errs_types"], "use errs_types;\n\nfn main() -> i32 = errs_types::answer();\n");
+    let (_dir, main) = program(
+        &["errs_types"],
+        "use errs_types;\n\nfn main() -> i32 = errs_types::answer();\n",
+    );
 
     let errors = found(&analyzed(&main, &[]));
     assert!(
-        errors.iter().any(|e| e.starts_with("Mismatch") && e.contains("errs_types/lib.som:2")),
+        errors
+            .iter()
+            .any(|e| e.starts_with("Mismatch") && e.contains("errs_types/lib.som:2")),
         "{errors:#?}"
     );
     // As `som check` would say it.
     let Err(Failed { errors, .. }) = check_after_libraries(&main) else {
         panic!("a library with an error checked");
     };
-    assert!(describe(&errors).contains("errs_types/lib.som:2"), "{}", describe(&errors));
+    assert!(
+        describe(&errors).contains("errs_types/lib.som:2"),
+        "{}",
+        describe(&errors)
+    );
 }
 
 /// A library with a syntax error is the same.
 #[test]
 fn a_package_that_doesnt_parse_is_reported_where_it_is() {
-    package("errs_syntax", &[], &[("lib.som", "pub fn answer() -> i32 {\n    1 +\n}\n")]);
-    let (_dir, main) = program(&["errs_syntax"], "use errs_syntax;\n\nfn main() -> i32 = errs_syntax::answer();\n");
+    package(
+        "errs_syntax",
+        &[],
+        &[("lib.som", "pub fn answer() -> i32 {\n    1 +\n}\n")],
+    );
+    let (_dir, main) = program(
+        &["errs_syntax"],
+        "use errs_syntax;\n\nfn main() -> i32 = errs_syntax::answer();\n",
+    );
 
     let errors = found(&analyzed(&main, &[]));
-    assert!(errors.iter().any(|e| e.contains("errs_syntax/lib.som")), "{errors:#?}");
+    assert!(
+        errors.iter().any(|e| e.contains("errs_syntax/lib.som")),
+        "{errors:#?}"
+    );
 }
 
 /// A library being edited, with unsaved changes, is checked with the program as it is in the
@@ -261,16 +296,24 @@ fn a_package_that_doesnt_parse_is_reported_where_it_is() {
 fn a_package_being_edited_is_checked_as_it_is_in_the_editor() {
     let good = "pub fn answer() -> i32 {\n    42\n}\n";
     package("edits", &[], &[("lib.som", good)]);
-    let (dir, main) = program(&["edits"], "use edits;\n\nfn main() -> i32 = edits::answer();\n");
+    let (dir, main) = program(
+        &["edits"],
+        "use edits;\n\nfn main() -> i32 = edits::answer();\n",
+    );
     let file = package_file("edits");
 
     // Checked, and saved, as it is on disk.
     assert!(found(&analyzed(&main, &[])).is_empty());
     assert!(saved(dir.path(), "edits"));
 
-    let errors = found(&analyzed(&main, &[(file.clone(), "pub fn answer() -> i32 {\n    true\n}\n")]));
+    let errors = found(&analyzed(
+        &main,
+        &[(file.clone(), "pub fn answer() -> i32 {\n    true\n}\n")],
+    ));
     assert!(
-        errors.iter().any(|e| e.starts_with("Mismatch") && e.contains("edits/lib.som:2")),
+        errors
+            .iter()
+            .any(|e| e.starts_with("Mismatch") && e.contains("edits/lib.som:2")),
         "{errors:#?}"
     );
     // Typed past the end of what it was, so what's saved is out of date, not what's wrong.
@@ -285,16 +328,29 @@ fn a_package_using_one_being_edited_is_checked_with_the_program() {
     let base = "pub fn answer() -> i32 {\n    42\n}\n";
     package("edits_base", &[], &[("lib.som", base)]);
     package(
-        "edits_on_top", &["edits_base"],
-        &[("lib.som", "use edits_base;\n\npub fn twice() -> i32 = edits_base::answer() * 2;\n")],
+        "edits_on_top",
+        &["edits_base"],
+        &[(
+            "lib.som",
+            "use edits_base;\n\npub fn twice() -> i32 = edits_base::answer() * 2;\n",
+        )],
     );
-    let (_dir, main) = program(&["edits_on_top"], "use edits_on_top;\n\nfn main() -> i32 = edits_on_top::twice();\n");
+    let (_dir, main) = program(
+        &["edits_on_top"],
+        "use edits_on_top;\n\nfn main() -> i32 = edits_on_top::twice();\n",
+    );
 
     let errors = found(&analyzed(
         &main,
-        &[(package_file("edits_base"), "pub fn answer() -> i32 {\n    true\n}\n")],
+        &[(
+            package_file("edits_base"),
+            "pub fn answer() -> i32 {\n    true\n}\n",
+        )],
     ));
-    let mismatches: Vec<_> = errors.iter().filter(|e| e.starts_with("Mismatch")).collect();
+    let mismatches: Vec<_> = errors
+        .iter()
+        .filter(|e| e.starts_with("Mismatch"))
+        .collect();
     assert_eq!(mismatches.len(), 1, "{errors:#?}");
     assert!(mismatches[0].contains("edits_base/lib.som:2"));
 }
@@ -303,11 +359,23 @@ fn a_package_using_one_being_edited_is_checked_with_the_program() {
 /// and the ones after it that are fine aren't blamed: only what's wrong is said, once.
 #[test]
 fn a_broken_package_leaves_the_others_as_they_are() {
-    package("chain_first", &[], &[("lib.som", "pub fn one() -> i32 = 1;\n")]);
-    package("chain_broken", &[], &[("lib.som", "pub fn two() -> i32 {\n    \"two\"\n}\n")]);
     package(
-        "chain_last", &["chain_broken"],
-        &[("lib.som", "use chain_broken;\n\npub fn three() -> i32 = chain_broken::two() + 1;\n")],
+        "chain_first",
+        &[],
+        &[("lib.som", "pub fn one() -> i32 = 1;\n")],
+    );
+    package(
+        "chain_broken",
+        &[],
+        &[("lib.som", "pub fn two() -> i32 {\n    \"two\"\n}\n")],
+    );
+    package(
+        "chain_last",
+        &["chain_broken"],
+        &[(
+            "lib.som",
+            "use chain_broken;\n\npub fn three() -> i32 = chain_broken::two() + 1;\n",
+        )],
     );
     let (dir, main) = program(
         &["chain_first", "chain_last"],
@@ -315,9 +383,15 @@ fn a_broken_package_leaves_the_others_as_they_are() {
     );
 
     let errors = found(&analyzed(&main, &[]));
-    let mismatches: Vec<_> = errors.iter().filter(|e| e.starts_with("Mismatch")).collect();
+    let mismatches: Vec<_> = errors
+        .iter()
+        .filter(|e| e.starts_with("Mismatch"))
+        .collect();
     assert_eq!(mismatches.len(), 1, "{errors:#?}");
-    assert!(mismatches[0].contains("chain_broken/lib.som:2"), "{errors:#?}");
+    assert!(
+        mismatches[0].contains("chain_broken/lib.som:2"),
+        "{errors:#?}"
+    );
     assert!(saved(dir.path(), "chain_first"));
     assert!(!saved(dir.path(), "chain_broken"));
     assert!(!saved(dir.path(), "chain_last"));
@@ -336,7 +410,8 @@ fn a_broken_package_leaves_the_others_as_they_are() {
 #[test]
 fn what_the_borrow_checker_finds_in_a_package_is_found_in_a_program_using_it() {
     package(
-        "errs_borrow", &[],
+        "errs_borrow",
+        &[],
         &[(
             "lib.som",
             "pub struct Big { pub a: i32, pub b: i32, pub c: i32 }\n\
@@ -347,27 +422,39 @@ fn what_the_borrow_checker_finds_in_a_package_is_found_in_a_program_using_it() {
         )],
     );
     // Calling only what's fine.
-    let (_dir, main) = program(&["errs_borrow"], "use errs_borrow;\n\nfn main() -> i32 = errs_borrow::fine();\n");
+    let (_dir, main) = program(
+        &["errs_borrow"],
+        "use errs_borrow;\n\nfn main() -> i32 = errs_borrow::fine();\n",
+    );
 
     let errors = found(&analyzed(&main, &[]));
     assert!(
-        errors.iter().any(|e| e.starts_with("UseAfterMove") && e.contains("errs_borrow/lib.som:5")),
+        errors
+            .iter()
+            .any(|e| e.starts_with("UseAfterMove") && e.contains("errs_borrow/lib.som:5")),
         "{errors:#?}"
     );
     assert!(
-        errors.iter().any(|e| e.starts_with("UseAfterMove") && e.contains("errs_borrow/lib.som:9")),
+        errors
+            .iter()
+            .any(|e| e.starts_with("UseAfterMove") && e.contains("errs_borrow/lib.som:9")),
         "{errors:#?}"
     );
     let Err(Failed { errors, .. }) = check_after_libraries(&main) else {
         panic!("a library with a use after a move checked");
     };
-    assert!(describe(&errors).contains("errs_borrow/lib.som:5"), "{}", describe(&errors));
+    assert!(
+        describe(&errors).contains("errs_borrow/lib.som:5"),
+        "{}",
+        describe(&errors)
+    );
 }
 
 #[test]
 fn what_the_prover_finds_in_a_package_is_found_in_a_program_using_it() {
     package(
-        "errs_prove", &[],
+        "errs_prove",
+        &[],
         &[(
             "lib.som",
             "@require b != 0, \"dividing by zero has no answer\"\n\
@@ -376,11 +463,16 @@ fn what_the_prover_finds_in_a_package_is_found_in_a_program_using_it() {
              pub fn fine() -> i32 = 1;\n",
         )],
     );
-    let (_dir, main) = program(&["errs_prove"], "use errs_prove;\n\nfn main() -> i32 = errs_prove::fine();\n");
+    let (_dir, main) = program(
+        &["errs_prove"],
+        "use errs_prove;\n\nfn main() -> i32 = errs_prove::fine();\n",
+    );
 
     let errors = found(&analyzed(&main, &[]));
     assert!(
-        errors.iter().any(|e| e.starts_with("Unproven") && e.contains("errs_prove/lib.som:3")),
+        errors
+            .iter()
+            .any(|e| e.starts_with("Unproven") && e.contains("errs_prove/lib.som:3")),
         "{errors:#?}"
     );
 }
@@ -389,17 +481,23 @@ fn what_the_prover_finds_in_a_package_is_found_in_a_program_using_it() {
 #[test]
 fn an_assert_in_a_package_that_fails_is_found_in_a_program_using_it() {
     package(
-        "errs_assert", &[],
+        "errs_assert",
+        &[],
         &[(
             "lib.som",
             "@assert(1 + 1 == 3, \"arithmetic is broken\");\n\npub fn fine() -> i32 = 1;\n",
         )],
     );
-    let (_dir, main) = program(&["errs_assert"], "use errs_assert;\n\nfn main() -> i32 = errs_assert::fine();\n");
+    let (_dir, main) = program(
+        &["errs_assert"],
+        "use errs_assert;\n\nfn main() -> i32 = errs_assert::fine();\n",
+    );
 
     let errors = found(&analyzed(&main, &[]));
     assert!(
-        errors.iter().any(|e| e.contains("arithmetic is broken") && e.contains("errs_assert/lib.som:1")),
+        errors
+            .iter()
+            .any(|e| e.contains("arithmetic is broken") && e.contains("errs_assert/lib.som:1")),
         "{errors:#?}"
     );
 }
@@ -407,8 +505,16 @@ fn an_assert_in_a_package_that_fails_is_found_in_a_program_using_it() {
 /// A package is the name its `@package.som` gives, whatever its folder is called.
 #[test]
 fn a_package_is_used_by_its_name_not_its_folders() {
-    package_in("renamed_folder", "better", &[], &[("lib.som", "pub fn answer() -> i32 = 42;\n")]);
-    let (_dir, main) = program(&["renamed_folder"], "use better;\n\nfn main() -> i32 = better::answer();\n");
+    package_in(
+        "renamed_folder",
+        "better",
+        &[],
+        &[("lib.som", "pub fn answer() -> i32 = 42;\n")],
+    );
+    let (_dir, main) = program(
+        &["renamed_folder"],
+        "use better;\n\nfn main() -> i32 = better::answer();\n",
+    );
 
     assert_eq!(exit_code(&main), 42);
 }
@@ -416,18 +522,34 @@ fn a_package_is_used_by_its_name_not_its_folders() {
 /// A package `@package.som` doesn't name isn't found, though it's in a folder nearby.
 #[test]
 fn a_package_the_manifest_doesnt_name_isnt_found() {
-    package("unnamed", &[], &[("lib.som", "pub fn answer() -> i32 = 42;\n")]);
-    let (_dir, main) = program(&[], "use unnamed;\n\nfn main() -> i32 = unnamed::answer();\n");
+    package(
+        "unnamed",
+        &[],
+        &[("lib.som", "pub fn answer() -> i32 = 42;\n")],
+    );
+    let (_dir, main) = program(
+        &[],
+        "use unnamed;\n\nfn main() -> i32 = unnamed::answer();\n",
+    );
 
     let errors = found(&analyzed(&main, &[]));
-    assert!(errors.iter().any(|e| e.contains("module `unnamed` not found")), "{errors:#?}");
+    assert!(
+        errors
+            .iter()
+            .any(|e| e.contains("module `unnamed` not found")),
+        "{errors:#?}"
+    );
 }
 
 /// Named in `@package.som`, the rest of the program uses the package by its name: also
 /// from its modules in folders of their own.
 #[test]
 fn a_package_is_used_by_the_modules_below_the_root() {
-    package("shared_lib", &[], &[("lib.som", "pub fn answer() -> i32 = 40;\n")]);
+    package(
+        "shared_lib",
+        &[],
+        &[("lib.som", "pub fn answer() -> i32 = 40;\n")],
+    );
     let (dir, main) = program(
         &["shared_lib"],
         "use shared_lib;\nuse helpers;\n\n\
@@ -450,22 +572,43 @@ fn a_package_where_there_is_no_folder_is_said() {
     let (_dir, main) = program(&["nowhere"], "use nowhere;\n\nfn main() -> i32 = 0;\n");
 
     let errors = found(&analyzed(&main, &[]));
-    assert!(errors.iter().any(|e| e.contains("cannot find folder")), "{errors:#?}");
+    assert!(
+        errors.iter().any(|e| e.contains("cannot find folder")),
+        "{errors:#?}"
+    );
 }
 
 /// A name is one package in a program: two packages that use the same name for different
 /// folders can't be told apart by the program that uses both.
 #[test]
 fn one_name_for_two_folders_is_an_error() {
-    package_in("conflict_one", "shared", &[], &[("lib.som", "pub fn one() -> i32 = 1;\n")]);
-    package_in("conflict_two", "shared", &[], &[("lib.som", "pub fn two() -> i32 = 2;\n")]);
-    package(
-        "conflict_left", &["conflict_one"],
-        &[("lib.som", "use shared;\n\npub fn left() -> i32 = shared::one();\n")],
+    package_in(
+        "conflict_one",
+        "shared",
+        &[],
+        &[("lib.som", "pub fn one() -> i32 = 1;\n")],
+    );
+    package_in(
+        "conflict_two",
+        "shared",
+        &[],
+        &[("lib.som", "pub fn two() -> i32 = 2;\n")],
     );
     package(
-        "conflict_right", &["conflict_two"],
-        &[("lib.som", "use shared;\n\npub fn right() -> i32 = shared::two();\n")],
+        "conflict_left",
+        &["conflict_one"],
+        &[(
+            "lib.som",
+            "use shared;\n\npub fn left() -> i32 = shared::one();\n",
+        )],
+    );
+    package(
+        "conflict_right",
+        &["conflict_two"],
+        &[(
+            "lib.som",
+            "use shared;\n\npub fn right() -> i32 = shared::two();\n",
+        )],
     );
     let (_dir, main) = program(
         &["conflict_left", "conflict_right"],
@@ -475,19 +618,32 @@ fn one_name_for_two_folders_is_an_error() {
     );
 
     let errors = found(&analyzed(&main, &[]));
-    assert!(errors.iter().any(|e| e.contains("package `shared` is two different folders")), "{errors:#?}");
+    assert!(
+        errors
+            .iter()
+            .any(|e| e.contains("package `shared` is two different folders")),
+        "{errors:#?}"
+    );
 }
 
 /// Packages that use each other are an error that says who uses whom.
 #[test]
 fn packages_using_each_other_are_an_error_naming_them() {
     package(
-        "cycle_a", &["cycle_b"],
-        &[("lib.som", "use cycle_b;\n\npub fn a() -> i32 = cycle_b::b();\n")],
+        "cycle_a",
+        &["cycle_b"],
+        &[(
+            "lib.som",
+            "use cycle_b;\n\npub fn a() -> i32 = cycle_b::b();\n",
+        )],
     );
     package(
-        "cycle_b", &["cycle_a"],
-        &[("lib.som", "use cycle_a;\n\npub fn b() -> i32 = cycle_a::a();\n")],
+        "cycle_b",
+        &["cycle_a"],
+        &[(
+            "lib.som",
+            "use cycle_a;\n\npub fn b() -> i32 = cycle_a::a();\n",
+        )],
     );
     let (_dir, main) = program(
         &["cycle_a"],
@@ -496,7 +652,8 @@ fn packages_using_each_other_are_an_error_naming_them() {
 
     let errors = found(&analyzed(&main, &[]));
     assert!(
-        errors.iter().any(|e| e.contains("uses itself") && e.contains("`cycle_a`, which uses `cycle_b`, which uses `cycle_a`")),
+        errors.iter().any(|e| e.contains("uses itself")
+            && e.contains("`cycle_a`, which uses `cycle_b`, which uses `cycle_a`")),
         "{errors:#?}"
     );
 }

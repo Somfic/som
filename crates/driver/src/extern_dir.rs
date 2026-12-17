@@ -20,7 +20,11 @@ pub(crate) fn find(name: &str, folder: &Path) -> Option<PathBuf> {
     let start = std::path::absolute(folder).ok()?;
     start
         .ancestors()
-        .map(|dir| dir.join(som_lang::BUILD_DIR).join(crate::extern_code::EXTERN_DIR).join(name))
+        .map(|dir| {
+            dir.join(som_lang::BUILD_DIR)
+                .join(crate::extern_code::EXTERN_DIR)
+                .join(name)
+        })
         .find(|candidate| candidate.is_dir())
         .map(|found| crate::load::tidy(&found))
 }
@@ -28,14 +32,21 @@ pub(crate) fn find(name: &str, folder: &Path) -> Option<PathBuf> {
 /// The C library folder `path` is inside, the `.build/extern/<name>` nearest up from it.
 pub(crate) fn containing(path: &Path) -> Option<PathBuf> {
     let path = std::path::absolute(path).ok()?;
-    path.ancestors().find(|dir| is_extern(dir)).map(Path::to_path_buf)
+    path.ancestors()
+        .find(|dir| is_extern(dir))
+        .map(Path::to_path_buf)
 }
 
 /// Whether `dir` is made of C code: `.build/extern/<name>`.
 fn is_extern(dir: &Path) -> bool {
     let parent = dir.parent();
-    parent.and_then(Path::file_name).is_some_and(|p| p == crate::extern_code::EXTERN_DIR)
-        && parent.and_then(Path::parent).and_then(Path::file_name).is_some_and(|p| p == som_lang::BUILD_DIR)
+    parent
+        .and_then(Path::file_name)
+        .is_some_and(|p| p == crate::extern_code::EXTERN_DIR)
+        && parent
+            .and_then(Path::parent)
+            .and_then(Path::file_name)
+            .is_some_and(|p| p == som_lang::BUILD_DIR)
 }
 
 /// Where a C library folder's library file is looked for: the folder and its `build/`.
@@ -47,7 +58,10 @@ pub(crate) fn library_dirs(folder: &Path) -> Vec<PathBuf> {
 /// `headers` file says, a path a line: what a package says its C code's `headers` are.
 pub(crate) fn own_header_dirs(folder: &Path) -> Vec<PathBuf> {
     let text = std::fs::read_to_string(folder.join("headers")).unwrap_or_default();
-    text.lines().filter(|line| !line.is_empty()).map(PathBuf::from).collect()
+    text.lines()
+        .filter(|line| !line.is_empty())
+        .map(PathBuf::from)
+        .collect()
 }
 
 /// The flags a C library's folder says the program is linked with besides the library itself:
@@ -126,7 +140,8 @@ mod tests {
     use super::*;
 
     fn folder(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("som-extern-dir-{}-{name}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("som-extern-dir-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir

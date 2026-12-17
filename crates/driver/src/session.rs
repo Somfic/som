@@ -72,18 +72,25 @@ type Unit = (String, PathBuf);
 impl Session {
     /// The standard library for `options`' system, checked now.
     pub fn check(options: &Options) -> Result<Session, Failed> {
-        let (mut ast, errors) = timings::time_in(Some("std"), "parse", || load::load_std(&options.toolchain));
+        let (mut ast, errors) =
+            timings::time_in(Some("std"), "parse", || load::load_std(&options.toolchain));
         if !errors.is_empty() {
             return Err(failed(errors.into_iter().map(Error::Load).collect()));
         }
         ast.settle_enum_value_params(0);
-        let (resolved, errors) = timings::time_in(Some("std"), "resolve", || som_resolve::resolve_unit(&ast));
+        let (resolved, errors) =
+            timings::time_in(Some("std"), "resolve", || som_resolve::resolve_unit(&ast));
         if !errors.is_empty() {
             return Err(failed(errors.into_iter().map(Error::Resolve).collect()));
         }
         let pointer_bytes = options.toolchain.target.pointer_bytes();
         let (typed, errors, typeck) = timings::time_in(Some("std"), "typecheck", || {
-            pipeline::typecheck_unit_rounds(&ast, &resolved.names, pointer_bytes, pipeline::Rounds::Keep)
+            pipeline::typecheck_unit_rounds(
+                &ast,
+                &resolved.names,
+                pointer_bytes,
+                pipeline::Rounds::Keep,
+            )
         });
         if !errors.is_empty() {
             return Err(failed(errors));
@@ -91,7 +98,9 @@ impl Session {
         let mut typeck = typeck.expect("kept");
         // Which of its `+`s need no check, for the programs it's lowered into. What else
         // proving finds is said when it's checked on its own.
-        let proven = timings::time_in(Some("std"), "prove", || som_prove::prove_all(&ast, &resolved.names, &typed, false));
+        let proven = timings::time_in(Some("std"), "prove", || {
+            som_prove::prove_all(&ast, &resolved.names, &typed, false)
+        });
         typeck.mark_fits(proven.fits);
         Ok(Session {
             std_types: typeck.table().count(),
@@ -105,7 +114,12 @@ impl Session {
 
     /// These units, and library `name` in `folder` checked now after them, for the program in
     /// `root`: the last unit.
-    fn then(&self, (name, folder): &Unit, root: &Path, options: &Options) -> Result<Session, Failed> {
+    fn then(
+        &self,
+        (name, folder): &Unit,
+        root: &Path,
+        options: &Options,
+    ) -> Result<Session, Failed> {
         let toolchain = &options.toolchain;
         let (mut ast, errors) = timings::time_in(Some(name), "parse", || {
             load::load_unit_on(&self.ast, name, folder, root, toolchain)
@@ -165,7 +179,9 @@ impl Session {
             body.extend(codec.serialize(&part)?);
             Ok::<_, bincode::Error>(body)
         });
-        let mut bytes = codec.serialize(&table).expect("a table of sources is written");
+        let mut bytes = codec
+            .serialize(&table)
+            .expect("a table of sources is written");
         bytes.extend(body.expect("a unit's part is written"));
         bytes
     }
@@ -199,7 +215,8 @@ impl Session {
             .ok()?;
             let same = self.std_types;
             renumbered.ids_of(self.typeck.table_mut().take_in(&types, same));
-            let part: Part = renumbering::reading(renumbered, || codec.deserialize_from(&mut rest)).ok()?;
+            let part: Part =
+                renumbering::reading(renumbered, || codec.deserialize_from(&mut rest)).ok()?;
             self.ast.absorb(part.ast);
             self.resolved.absorb(part.resolved);
             self.typeck.absorb(part.typeck);
@@ -277,7 +294,8 @@ impl Session {
             Err(failed) => return Some(Built::Failed(failed)),
         };
         // Where it was asked for, as it was named: shown so.
-        let path = toolchain::build_dir(given, &options.toolchain.target).join(format!("{name}.sompkg"));
+        let path =
+            toolchain::build_dir(given, &options.toolchain.target).join(format!("{name}.sompkg"));
         let written = timings::time_in(Some(&name), "save", || {
             std::fs::create_dir_all(path.parent().unwrap_or(&folder))?;
             write_part(&path, &stamp, &checked.part())
@@ -357,8 +375,12 @@ impl Chain {
     /// The libraries that are checked, and kept, before the program: those before the first
     /// with unsaved changes, which is checked with the program, as the ones after it are.
     fn kept(&self, options: &Options) -> &[Member] {
-        let edited = (self.libraries.iter())
-            .position(|l| options.overlay.keys().any(|file| file.starts_with(&l.unit.1)));
+        let edited = (self.libraries.iter()).position(|l| {
+            options
+                .overlay
+                .keys()
+                .any(|file| file.starts_with(&l.unit.1))
+        });
         &self.libraries[..edited.unwrap_or(self.libraries.len())]
     }
 
@@ -375,14 +397,18 @@ impl Chain {
 
     fn saved_or_check(self, options: &Options) -> Option<Session> {
         let std = match timings::time_in(Some("std"), "read", || {
-            (!options.no_cache).then(|| read(&self.std.0, &self.std.1, options)).flatten()
+            (!options.no_cache)
+                .then(|| read(&self.std.0, &self.std.1, options))
+                .flatten()
         }) {
             Some(std) => std,
             None => {
                 let std = Session::check(options).ok()?;
                 // Not being able to save it, in a folder that can't be written to, only means
                 // checking it again next time.
-                let _ = timings::time_in(Some("std"), "save", || write(&self.std.0, &self.std.1, &std));
+                let _ = timings::time_in(Some("std"), "save", || {
+                    write(&self.std.0, &self.std.1, &std)
+                });
                 std
             }
         };
@@ -393,7 +419,9 @@ impl Chain {
         for library in self.kept(options) {
             let (name, _) = &library.unit;
             let saved = timings::time_in(Some(name), "read", || {
-                (!options.no_cache).then(|| read_part(&library.path, &library.stamp)).flatten()
+                (!options.no_cache)
+                    .then(|| read_part(&library.path, &library.stamp))
+                    .flatten()
             });
             let part = match saved {
                 Some(part) => part,
@@ -407,7 +435,9 @@ impl Chain {
                         break;
                     };
                     let part = checked.part();
-                    let _ = timings::time_in(Some(name), "save", || write_part(&library.path, &library.stamp, &part));
+                    let _ = timings::time_in(Some(name), "save", || {
+                        write_part(&library.path, &library.stamp, &part)
+                    });
                     part
                 }
             };
@@ -444,7 +474,10 @@ fn visit(
 ) -> bool {
     // A name is one library, and a library one name: otherwise they're loaded with the
     // program, which says so.
-    if order.iter().any(|((name, folder), _)| (*name == unit.0) != (*folder == unit.1)) {
+    if order
+        .iter()
+        .any(|((name, folder), _)| (*name == unit.0) != (*folder == unit.1))
+    {
         return false;
     }
     if order.iter().any(|((name, _), _)| *name == unit.0) {
@@ -483,8 +516,7 @@ fn visit(
 /// once. Read again later, a rebuild since would be mistaken for this one, and a running
 /// `som lsp` would save what its older code checked as the new build's.
 pub fn this_build() -> &'static Option<(PathBuf, u64, Option<std::time::SystemTime>)> {
-    static BUILD: OnceLock<Option<(PathBuf, u64, Option<std::time::SystemTime>)>> =
-        OnceLock::new();
+    static BUILD: OnceLock<Option<(PathBuf, u64, Option<std::time::SystemTime>)>> = OnceLock::new();
     BUILD.get_or_init(|| {
         let exe = std::env::current_exe().ok()?;
         let meta = std::fs::metadata(&exe).ok()?;
@@ -502,7 +534,11 @@ fn stamp(root: &Path, toolchain: &toolchain::Toolchain) -> String {
     env!("CARGO_PKG_VERSION").hash(&mut h);
     format!("{:?}", toolchain.target).hash(&mut h);
     // The standard library's files, every one.
-    hash_files(root, |path| path.extension().is_some_and(|e| e == "som"), &mut h);
+    hash_files(
+        root,
+        |path| path.extension().is_some_and(|e| e == "som"),
+        &mut h,
+    );
     format!("// som std v{FORMAT} {:016x}", h.finish())
 }
 

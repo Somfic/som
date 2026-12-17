@@ -4,43 +4,46 @@ mod api;
 mod api_diff;
 mod build;
 mod error;
+mod extern_code;
+mod extern_dir;
 mod headers;
 mod imports;
 mod libraries;
-mod extern_dir;
-mod extern_code;
-mod session;
 mod load;
 mod package;
 mod pipeline;
+mod session;
 pub mod stdlib;
 pub use api::{api, sources};
-pub use som_comptime::hide_printing;
 pub use api_diff::{
     Change, DEFAULT_VERSION, INITIAL_VERSION, api_changes, changelog, dump_sources, dump_version,
     file_changes, is_label, next_prerelease, next_version, nothing_to_release, plain_diff, release,
     sources_lines, with_build,
 };
+pub use som_comptime::hide_printing;
 pub mod profile;
 pub mod targets;
 mod tests;
 pub mod timings;
 mod tokens;
+pub mod toolchain;
 mod units;
 pub mod unused;
-pub mod toolchain;
 
 pub use build::{
-    BuildError, BuildOptions, WASM_RUNNER, build, build_c, build_units, command, emit_c, profile_report, run,
-    web_page,
+    BuildError, BuildOptions, WASM_RUNNER, build, build_c, build_units, command, emit_c,
+    profile_report, run, web_page,
 };
 pub use error::{Error, Warning};
 pub use headers::{libc_bindings, origins};
 pub use imports::{Importable, importable, locate};
 pub use libraries::{LibraryError, LibraryWarning, SameAsHeader};
-pub use session::{Built, Session, this_build};
 pub use load::{LoadError, load};
-pub use package::{BuildStep, ExternCode, Dependency, Locked, Package, build_packages, Updated, is_package_file, package, package_file, pinned, read_lock, update};
+pub use package::{
+    BuildStep, Dependency, ExternCode, Locked, Package, Updated, build_packages, is_package_file,
+    package, package_file, pinned, read_lock, update,
+};
+pub use session::{Built, Session, this_build};
 pub use som_lexer::highlight;
 pub use tests::{FailedAt, Failure, Outcome, TestResult, TestRun, TestRunError, run_tests};
 pub use tokens::dump_tokens;
@@ -281,10 +284,13 @@ pub fn analyze(path: &Path, options: &Options) -> Analysis {
 fn analyze_package(file: &Path, options: &Options) -> Analysis {
     let library = Session::std_only(file.parent().unwrap_or(file), options);
     let (ast, errors) = match &library {
-        Some(library) => load::load_package_on(&library.ast, file, &options.toolchain, &options.overlay),
+        Some(library) => {
+            load::load_package_on(&library.ast, file, &options.toolchain, &options.overlay)
+        }
         None => {
             let (std, errors) = load::load_std(&options.toolchain);
-            let (ast, more) = load::load_package_on(&std, file, &options.toolchain, &options.overlay);
+            let (ast, more) =
+                load::load_package_on(&std, file, &options.toolchain, &options.overlay);
             (ast, errors.into_iter().chain(more).collect())
         }
     };
@@ -297,7 +303,12 @@ fn analyze_package(file: &Path, options: &Options) -> Analysis {
 }
 
 /// Every pass on `ast`, going on past errors, after `library` if it's given.
-fn analyze_loaded(ast: Ast, load_errors: Vec<LoadError>, library: Option<&Session>, options: &Options) -> Analysis {
+fn analyze_loaded(
+    ast: Ast,
+    load_errors: Vec<LoadError>,
+    library: Option<&Session>,
+    options: &Options,
+) -> Analysis {
     let mut passes = Passes::new(options, OnError::Continue);
     passes.library = library;
     let continuing = "the pipeline doesn't stop when continuing past errors";

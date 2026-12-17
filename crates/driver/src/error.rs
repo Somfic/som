@@ -165,7 +165,10 @@ impl Warning {
             Warning::NeedlessFrom { call, arg } => {
                 let (around, given) = (around(call, arg), arg.get_text().to_string());
                 Diagnostic::hint(msg![code(call_name(call, arg)), " isn't needed"])
-                    .with_label(Label::primary(around[0].clone(), "it's converted without it"))
+                    .with_label(Label::primary(
+                        around[0].clone(),
+                        "it's converted without it",
+                    ))
                     .with_fix(Fix::replace(
                         msg!["write ", code(given.clone()), " alone"],
                         call.clone(),
@@ -174,11 +177,22 @@ impl Warning {
             }
             Warning::SettledCondition(settled) => settled_diagnostic(settled),
             Warning::NeedlessSemicolon(span) => Diagnostic::hint("this `;` isn't needed")
-                .with_label(Label::primary(span.clone(), "the statement ends here without it"))
-                .with_fix(Fix::replace(msg!["remove the `;`"], span.clone(), String::new())),
+                .with_label(Label::primary(
+                    span.clone(),
+                    "the statement ends here without it",
+                ))
+                .with_fix(Fix::replace(
+                    msg!["remove the `;`"],
+                    span.clone(),
+                    String::new(),
+                )),
             Warning::NeedlessComma(span) => Diagnostic::hint("this `,` isn't needed")
                 .with_label(Label::primary(span.clone(), "it reads the same without it"))
-                .with_fix(Fix::replace(msg!["remove the `,`"], span.clone(), String::new())),
+                .with_fix(Fix::replace(
+                    msg!["remove the `,`"],
+                    span.clone(),
+                    String::new(),
+                )),
             Warning::Unused(u) => u.to_diagnostic(),
             Warning::BuildSkipped { package, command } => Diagnostic::warning(msg![
                 "the git package ",
@@ -195,13 +209,23 @@ impl Warning {
             Warning::NeedlessQualifier(span) => {
                 let written = span.get_text().to_string();
                 Diagnostic::hint(msg![code(written.clone()), " isn't needed"])
-                    .with_label(Label::primary(span.clone(), "the variant's name alone names it"))
-                    .with_fix(Fix::replace(msg!["remove ", code(written)], span.clone(), String::new()))
+                    .with_label(Label::primary(
+                        span.clone(),
+                        "the variant's name alone names it",
+                    ))
+                    .with_fix(Fix::replace(
+                        msg!["remove ", code(written)],
+                        span.clone(),
+                        String::new(),
+                    ))
             }
             Warning::NeedlessParens(group) => {
                 let (open, close) = parens_of(group);
                 Diagnostic::hint("these parentheses aren't needed")
-                    .with_label(Label::primary(open.clone(), "it reads the same without them"))
+                    .with_label(Label::primary(
+                        open.clone(),
+                        "it reads the same without them",
+                    ))
                     .with_label(Label::secondary(close.clone(), ""))
                     .with_fix(Fix {
                         title: msg!["remove the parentheses"],
@@ -262,17 +286,32 @@ fn settled_diagnostic(settled: &som_prove::conditions::Settled) -> Diagnostic {
         false => "what's known here says it never holds",
     };
     let (message, hint) = match (settled.kind, settled.truth) {
-        (Kind::If, true) => ("this condition is always true", "what it guards always runs: the check isn't needed"),
+        (Kind::If, true) => (
+            "this condition is always true",
+            "what it guards always runs: the check isn't needed",
+        ),
         (Kind::If, false) => ("this condition is never true", "what it guards never runs"),
         (Kind::ElseIf, true) => (
             "this `else if` is always true",
             "the branches before it leave only this case: it can be a plain `else`",
         ),
-        (Kind::ElseIf, false) => ("this `else if` is never true", "the branches before it cover every case: it never runs"),
-        (Kind::While, true) => ("this loop's condition is always true", "it only ends at a `break` or `return`: it can be a `loop`"),
+        (Kind::ElseIf, false) => (
+            "this `else if` is never true",
+            "the branches before it cover every case: it never runs",
+        ),
+        (Kind::While, true) => (
+            "this loop's condition is always true",
+            "it only ends at a `break` or `return`: it can be a `loop`",
+        ),
         (Kind::While, false) => ("this loop's condition is never true", "the loop never runs"),
-        (Kind::Side, true) => ("this side of the `&&` is always true", "the other side alone says the same"),
-        (Kind::Side, false) => ("this side of the `||` is never true", "the other side alone says the same"),
+        (Kind::Side, true) => (
+            "this side of the `&&` is always true",
+            "the other side alone says the same",
+        ),
+        (Kind::Side, false) => (
+            "this side of the `||` is never true",
+            "the other side alone says the same",
+        ),
         (Kind::Value, true) => ("this is always true", "it's the same as `true`"),
         (Kind::Value, false) => ("this is never true", "it's the same as `false`"),
     };
@@ -298,7 +337,12 @@ fn around(call: &som_base::Span, arg: &som_base::Span) -> [som_base::Span; 2] {
 /// `string::from` of `string::from("a")`.
 fn call_name(call: &som_base::Span, arg: &som_base::Span) -> String {
     let before = &around(call, arg)[0];
-    before.get_text().trim_end().trim_end_matches('(').trim_end().to_string()
+    before
+        .get_text()
+        .trim_end()
+        .trim_end_matches('(')
+        .trim_end()
+        .to_string()
 }
 
 fn as_warning(mut diagnostic: Diagnostic) -> Diagnostic {

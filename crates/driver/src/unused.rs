@@ -51,17 +51,41 @@ impl Unused {
         let name = code(self.name.clone());
         let (message, label) = match self.kind {
             UnusedKind::UnusedVariable => (msg![name, " is never used"], "nothing reads it"),
-            UnusedKind::NeedlessMut => (msg![name, " doesn't need ", code("mut")], "nothing changes it"),
+            UnusedKind::NeedlessMut => (
+                msg![name, " doesn't need ", code("mut")],
+                "nothing changes it",
+            ),
             UnusedKind::UnusedImport => (msg![name, " isn't used"], "nothing is named through it"),
-            UnusedKind::UnusedFunction => (msg!["function ", name, " is never used"], "nothing calls it"),
-            UnusedKind::UnusedMethod => (msg!["method ", name, " is never used"], "nothing calls it"),
-            UnusedKind::UnusedStruct => (msg!["struct ", name, " is never used"], "nothing names it"),
+            UnusedKind::UnusedFunction => (
+                msg!["function ", name, " is never used"],
+                "nothing calls it",
+            ),
+            UnusedKind::UnusedMethod => {
+                (msg!["method ", name, " is never used"], "nothing calls it")
+            }
+            UnusedKind::UnusedStruct => {
+                (msg!["struct ", name, " is never used"], "nothing names it")
+            }
             UnusedKind::UnusedEnum => (msg!["enum ", name, " is never used"], "nothing names it"),
-            UnusedKind::UnusedVariant => (msg!["variant ", name, " is never used"], "nothing names it"),
-            UnusedKind::UnusedConstant => (msg!["constant ", name, " is never used"], "nothing names it"),
-            UnusedKind::Unreachable => (msg!["this code is never reached"], "what's before it always leaves"),
-            UnusedKind::NeedlessElse => (msg!["this ", code("else"), " isn't needed"], "the branch before it always leaves"),
-            UnusedKind::NeedlessComparison => (msg!["comparing with ", name, " isn't needed"], "it's already a `bool`"),
+            UnusedKind::UnusedVariant => {
+                (msg!["variant ", name, " is never used"], "nothing names it")
+            }
+            UnusedKind::UnusedConstant => (
+                msg!["constant ", name, " is never used"],
+                "nothing names it",
+            ),
+            UnusedKind::Unreachable => (
+                msg!["this code is never reached"],
+                "what's before it always leaves",
+            ),
+            UnusedKind::NeedlessElse => (
+                msg!["this ", code("else"), " isn't needed"],
+                "the branch before it always leaves",
+            ),
+            UnusedKind::NeedlessComparison => (
+                msg!["comparing with ", name, " isn't needed"],
+                "it's already a `bool`",
+            ),
         };
         let mut diagnostic = Diagnostic::hint(message).with_label(Label::primary(at, label));
         if let Some((title, edits)) = &self.fix {
@@ -152,7 +176,13 @@ struct Variable {
     changed: bool,
 }
 
-fn variables(ast: &Ast, names: &Names, typed: &Typed, used: &HashSet<DefId>, found: &mut Vec<Unused>) {
+fn variables(
+    ast: &Ast,
+    names: &Names,
+    typed: &Typed,
+    used: &HashSet<DefId>,
+    found: &mut Vec<Unused>,
+) {
     // What changes a variable in code checked once per instance, an `@if` or `@for` over a
     // generic `T`, is only known while lowering: their `mut`s are left alone.
     let per_instance: Vec<&Span> = (ast.funcs.iter())
@@ -168,7 +198,10 @@ fn variables(ast: &Ast, names: &Names, typed: &Typed, used: &HashSet<DefId>, fou
     // `A { a }`: the field and the binding are named once, so it's left out as `a: _`.
     let shorthand: HashSet<(String, usize)> = (ast.patterns.iter())
         .filter_map(|(_, p)| match p {
-            Pattern::Variant { fields: som_ast::PatternFields::Named { fields, .. }, .. } => Some(fields),
+            Pattern::Variant {
+                fields: som_ast::PatternFields::Named { fields, .. },
+                ..
+            } => Some(fields),
             _ => None,
         })
         .flatten()
@@ -189,7 +222,9 @@ fn variables(ast: &Ast, names: &Names, typed: &Typed, used: &HashSet<DefId>, fou
             DefKind::Param { func, index } if mine(ast, func) => {
                 let f = &ast.funcs[func];
                 // A trait's implementation takes what the trait says, used or not.
-                let in_trait_impl = names.impl_of(func).is_some_and(|i| names.impls[i].trait_.is_some());
+                let in_trait_impl = names
+                    .impl_of(func)
+                    .is_some_and(|i| names.impls[i].trait_.is_some());
                 if f.body.is_none() || f.in_trait || in_trait_impl || f.stage.is_some() {
                     continue;
                 }
@@ -227,7 +262,9 @@ fn variables(ast: &Ast, names: &Names, typed: &Typed, used: &HashSet<DefId>, fou
                 fix: Some((fix.0, vec![(variable.name.clone(), fix.1)])),
                 name,
             });
-        } else if variable.mutable && !variable.changed && !inside(&variable.name)
+        } else if variable.mutable
+            && !variable.changed
+            && !inside(&variable.name)
             && let Some(mutable) = keyword_before(&variable.name, "mut")
         {
             found.push(Unused {
@@ -245,7 +282,10 @@ fn keyword_before(at: &Span, keyword: &str) -> Option<Span> {
     let text = at.source.content();
     let before = text[..at.start_offset].trim_end();
     let start = before.strip_suffix(keyword)?.len();
-    let boundary = before[..start].chars().next_back().is_none_or(|c| !c.is_alphanumeric() && c != '_');
+    let boundary = before[..start]
+        .chars()
+        .next_back()
+        .is_none_or(|c| !c.is_alphanumeric() && c != '_');
     boundary.then(|| Span::from_range(start..at.start_offset, at.source.clone()))
 }
 
@@ -364,9 +404,9 @@ fn expr_leaves(ast: &Ast, expr: Id<Expr>) -> bool {
         Expr::Block { stmts, value } => {
             list_leaves(ast, stmts) || value.is_some_and(|v| expr_leaves(ast, v))
         }
-        Expr::Conditional { then, otherwise, .. } => {
-            expr_leaves(ast, *then) && expr_leaves(ast, *otherwise)
-        }
+        Expr::Conditional {
+            then, otherwise, ..
+        } => expr_leaves(ast, *then) && expr_leaves(ast, *otherwise),
         _ => false,
     }
 }
@@ -389,7 +429,9 @@ fn jumps(ast: &Ast, found: &mut Vec<Unused>) {
             Stmt::Loop { body } | Stmt::While { body, .. } | Stmt::For { body, .. } => {
                 lists.push((body, None))
             }
-            Stmt::If { then, otherwise, .. } => {
+            Stmt::If {
+                then, otherwise, ..
+            } => {
                 lists.push((then, None));
                 if let Some(otherwise) = otherwise {
                     lists.push((otherwise, None));
@@ -425,7 +467,10 @@ fn jumps(ast: &Ast, found: &mut Vec<Unused>) {
             kind: UnusedKind::Unreachable,
             faded: vec![span.clone()],
             name: String::new(),
-            fix: Some(("remove it".into(), vec![(whole_lines(&span), String::new())])),
+            fix: Some((
+                "remove it".into(),
+                vec![(whole_lines(&span), String::new())],
+            )),
         });
     }
 }
@@ -444,11 +489,21 @@ fn whole_lines(span: &Span) -> Span {
 
 /// `if c { return 1 } else { … }`: the `else` and its braces, the `else` body going after the
 /// `if` instead. Not when the body has `let`s, which would then be seen after it.
-fn needless_else(ast: &Ast, id: Id<Stmt>, then: &[Id<Stmt>], otherwise: &[Id<Stmt>]) -> Option<Unused> {
+fn needless_else(
+    ast: &Ast,
+    id: Id<Stmt>,
+    then: &[Id<Stmt>],
+    otherwise: &[Id<Stmt>],
+) -> Option<Unused> {
     if !list_leaves(ast, then) || otherwise.is_empty() {
         return None;
     }
-    let declares = |s: &Id<Stmt>| matches!(ast.stmts[*s], Stmt::Let { .. } | Stmt::Const(_) | Stmt::Use(_));
+    let declares = |s: &Id<Stmt>| {
+        matches!(
+            ast.stmts[*s],
+            Stmt::Let { .. } | Stmt::Const(_) | Stmt::Use(_)
+        )
+    };
     if otherwise.iter().any(declares) {
         return None;
     }
@@ -457,7 +512,10 @@ fn needless_else(ast: &Ast, id: Id<Stmt>, then: &[Id<Stmt>], otherwise: &[Id<Stm
     let first_else = ast.stmts.span(otherwise[0]);
     let source = whole.source.clone();
     let text = source.content();
-    let (then_end, else_start) = (last_then.start_offset + last_then.length, first_else.start_offset);
+    let (then_end, else_start) = (
+        last_then.start_offset + last_then.length,
+        first_else.start_offset,
+    );
     if then_end > else_start || last_then.source.identifier() != whole.source.identifier() {
         return None;
     }
@@ -467,13 +525,23 @@ fn needless_else(ast: &Ast, id: Id<Stmt>, then: &[Id<Stmt>], otherwise: &[Id<Stm
     let after_keyword = keyword + "else".len();
     let at = |range: std::ops::Range<usize>| Span::from_range(range, source.clone());
     // `else if`: only the `else` goes.
-    let Some(open) = text[after_keyword..else_start].find('{').map(|n| after_keyword + n) else {
-        let next = after_keyword + text[after_keyword..].len() - text[after_keyword..].trim_start().len();
+    let Some(open) = text[after_keyword..else_start]
+        .find('{')
+        .map(|n| after_keyword + n)
+    else {
+        let next =
+            after_keyword + text[after_keyword..].len() - text[after_keyword..].trim_start().len();
         return Some(Unused {
             kind: UnusedKind::NeedlessElse,
             faded: vec![at(keyword..after_keyword)],
             name: "else".into(),
-            fix: Some(("remove the `else`".into(), vec![(at(close_then + 1..next), "\n".to_string() + indent_of(text, whole.start_offset))])),
+            fix: Some((
+                "remove the `else`".into(),
+                vec![(
+                    at(close_then + 1..next),
+                    "\n".to_string() + indent_of(text, whole.start_offset),
+                )],
+            )),
         });
     };
     let end = whole.start_offset + whole.length;
@@ -490,14 +558,22 @@ fn needless_else(ast: &Ast, id: Id<Stmt>, then: &[Id<Stmt>], otherwise: &[Id<Stm
         .unwrap_or(0);
     let base = indent_of(text, whole.start_offset);
     let moved: Vec<String> = (lines.iter())
-        .map(|l| format!("{base}{}", l.get(common..).unwrap_or(l.trim_start()).trim_end()))
+        .map(|l| {
+            format!(
+                "{base}{}",
+                l.get(common..).unwrap_or(l.trim_start()).trim_end()
+            )
+        })
         .collect();
     let replacement = format!("\n{}", moved.join("\n"));
     Some(Unused {
         kind: UnusedKind::NeedlessElse,
         faded: vec![at(keyword..open + 1), at(close..end)],
         name: "else".into(),
-        fix: Some(("remove the `else`".into(), vec![(at(close_then + 1..end), replacement)])),
+        fix: Some((
+            "remove the `else`".into(),
+            vec![(at(close_then + 1..end), replacement)],
+        )),
     })
 }
 
@@ -512,7 +588,9 @@ fn indent_of(text: &str, offset: usize) -> &str {
 fn comparisons(ast: &Ast, names: &Names, typed: &Typed, found: &mut Vec<Unused>) {
     let bool_ = typed.table.bool;
     for (id, expr) in ast.exprs.iter() {
-        let Expr::Binary { op, lhs, rhs } = expr else { continue };
+        let Expr::Binary { op, lhs, rhs } = expr else {
+            continue;
+        };
         if !mine(ast, id) {
             continue;
         }
@@ -542,7 +620,10 @@ fn comparisons(ast: &Ast, names: &Names, typed: &Typed, found: &mut Vec<Unused>)
             continue;
         }
         let range = match literal_first {
-            false => value_span.start_offset + value_span.length..literal_span.start_offset + literal_span.length,
+            false => {
+                value_span.start_offset + value_span.length
+                    ..literal_span.start_offset + literal_span.length
+            }
             true => literal_span.start_offset..value_span.start_offset,
         };
         if range.start >= range.end {

@@ -688,10 +688,13 @@ fn declarations_the_header_already_has_are_warned_about() {
             "DeclaredInHeader demo_add demo_pair AddNumbers (all)",
         ]
     );
-    let block = (check(&main, &Options::default()).unwrap().warnings.into_iter())
-        .filter(|w| !w.is_needless())
-        .last()
-        .unwrap();
+    let block = (check(&main, &Options::default())
+        .unwrap()
+        .warnings
+        .into_iter())
+    .filter(|w| !w.is_needless())
+    .last()
+    .unwrap();
     assert!(
         (block.to_diagnostic().hints.iter()).any(|h| h.plain()
             == "imported, they're named in snake_case: `AddNumbers` is `demo::add_numbers`"),
@@ -801,7 +804,11 @@ fn a_header_in_its_own_folder_brings_in_the_constants_of_the_folder() {
         "#define DEMO_MORE 37\n#define DEMO_ICON \"\\xee\\x85\\xb8\"\n",
     )
     .unwrap();
-    std::fs::write(dir.path().join("demo.c"), "int demo_zero(void) { return 0; }").unwrap();
+    std::fs::write(
+        dir.path().join("demo.c"),
+        "int demo_zero(void) { return 0; }",
+    )
+    .unwrap();
     let library = if cfg!(target_os = "macos") {
         "libdemo.dylib"
     } else {
@@ -825,9 +832,15 @@ fn a_header_in_its_own_folder_brings_in_the_constants_of_the_folder() {
         "pub @const DEMO_MORE: i32 = 37;",
         "pub @const DEMO_ICON: cstr = \"\u{e178}\";",
     ] {
-        assert!(generated.contains(expected), "{expected:?} in:\n{generated}");
+        assert!(
+            generated.contains(expected),
+            "{expected:?} in:\n{generated}"
+        );
     }
     let exe =
         som_driver::build(&checked, &dir.path().join("program"), &Default::default()).unwrap();
-    assert_eq!(som_driver::run(&checked, &exe, &[]).unwrap().code(), Some(42));
+    assert_eq!(
+        som_driver::run(&checked, &exe, &[]).unwrap().code(),
+        Some(42)
+    );
 }

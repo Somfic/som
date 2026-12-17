@@ -37,10 +37,18 @@ pub(crate) fn wanted(checked: &Checked) -> Option<usize> {
     if checked.toolchain.profiling || checked.toolchain.target.os() == toolchain::Os::Web {
         return None;
     }
-    if let Some(n) = std::env::var(UNITS_VAR).ok().and_then(|v| v.parse::<usize>().ok()) {
+    if let Some(n) = std::env::var(UNITS_VAR)
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+    {
         return (n > 1).then_some(n);
     }
-    let functions = checked.mir.funcs.iter().filter(|f| f.body.is_some()).count();
+    let functions = checked
+        .mir
+        .funcs
+        .iter()
+        .filter(|f| f.body.is_some())
+        .count();
     (functions >= LARGE).then_some(UNITS)
 }
 
@@ -51,8 +59,10 @@ pub(crate) fn build(
     output: &Path,
     options: &BuildOptions,
 ) -> Result<PathBuf, BuildError> {
-    let units = timings::time_in(Some("C"), "emit", || som_codegen::emit_c_units(&checked.mir, count))
-        .map_err(|e| codegen_error(checked, e))?;
+    let units = timings::time_in(Some("C"), "emit", || {
+        som_codegen::emit_c_units(&checked.mir, count)
+    })
+    .map_err(|e| codegen_error(checked, e))?;
     let toolchain = &checked.toolchain;
     let output = toolchain.target.executable(output);
     let dir = output.parent().unwrap_or(Path::new("."));
@@ -78,11 +88,16 @@ pub(crate) fn build(
     })?;
 
     let mut link = toolchain.c_command();
-    link.arg("-o").arg(&output).args(&objects).args(link_arguments(checked));
+    link.arg("-o")
+        .arg(&output)
+        .args(&objects)
+        .args(link_arguments(checked));
     show(options, &link);
-    let result = timings::time_in(Some("C"), "link", || link.output()).map_err(|e| BuildError::NoCompiler {
-        compiler: toolchain.cc.clone(),
-        message: e.to_string(),
+    let result = timings::time_in(Some("C"), "link", || link.output()).map_err(|e| {
+        BuildError::NoCompiler {
+            compiler: toolchain.cc.clone(),
+            message: e.to_string(),
+        }
     })?;
     if !result.status.success() {
         return Err(BuildError::LinkFailed {
@@ -105,11 +120,16 @@ fn compile_units(
 ) -> Result<Vec<PathBuf>, BuildError> {
     static BUILDS: AtomicUsize = AtomicUsize::new(0);
     let build = BUILDS.fetch_add(1, Ordering::Relaxed);
-    let stem = output.file_name().and_then(|n| n.to_str()).unwrap_or("program");
+    let stem = output
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("program");
     let next = AtomicUsize::new(0);
     let results: Mutex<Vec<Option<Result<PathBuf, BuildError>>>> =
         Mutex::new((0..units.len()).map(|_| None).collect());
-    let workers = std::thread::available_parallelism().map_or(4, |n| n.get()).min(units.len());
+    let workers = std::thread::available_parallelism()
+        .map_or(4, |n| n.get())
+        .min(units.len());
     // The biggest first, so the last to finish is a small one.
     let mut order: Vec<usize> = (0..units.len()).collect();
     order.sort_by_key(|&i| std::cmp::Reverse(units[i].source.len()));
@@ -121,8 +141,11 @@ fn compile_units(
                         return;
                     };
                     let unit = &units[i];
-                    let c_file = std::env::temp_dir()
-                        .join(format!("som-{}-{build}-{stem}-{}.c", std::process::id(), unit.name));
+                    let c_file = std::env::temp_dir().join(format!(
+                        "som-{}-{build}-{stem}-{}.c",
+                        std::process::id(),
+                        unit.name
+                    ));
                     let result = compile_unit(unit, compile, identity, cache, &c_file, options);
                     results.lock().unwrap_or_else(|e| e.into_inner())[i] = Some(result);
                 }
@@ -130,7 +153,10 @@ fn compile_units(
         }
     });
     let results = results.into_inner().unwrap_or_else(|e| e.into_inner());
-    results.into_iter().map(|r| r.expect("every unit was compiled")).collect()
+    results
+        .into_iter()
+        .map(|r| r.expect("every unit was compiled"))
+        .collect()
 }
 
 /// `unit`'s object: the one kept for its text if there is one, or compiled from `c_file`.
@@ -156,7 +182,10 @@ fn compile_unit(
     // Made beside it and renamed, so a build running at the same time never links half of one.
     let made = cache.join(format!(".{key}.{}.o", std::process::id()));
     let mut cmd = Command::new(compile.get_program());
-    cmd.args(compile.get_args()).arg("-o").arg(&made).arg(c_file);
+    cmd.args(compile.get_args())
+        .arg("-o")
+        .arg(&made)
+        .arg(c_file);
     show(options, &cmd);
     let result = cmd.output().map_err(|e| BuildError::NoCompiler {
         compiler: compile.get_program().to_string_lossy().into_owned(),
@@ -208,7 +237,11 @@ fn key(unit: &str, compile: &Command, identity: &str) -> String {
 fn compiler_identity(compile: &Command) -> String {
     let mut cmd = Command::new(compile.get_program());
     // `zig cc` is a program and an argument.
-    cmd.args(compile.get_args().take_while(|a| !a.to_string_lossy().starts_with('-')));
+    cmd.args(
+        compile
+            .get_args()
+            .take_while(|a| !a.to_string_lossy().starts_with('-')),
+    );
     cmd.arg("--version");
     match cmd.output() {
         Ok(out) => String::from_utf8_lossy(&out.stdout).into_owned(),

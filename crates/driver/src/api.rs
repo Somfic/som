@@ -5,8 +5,8 @@
 //! line says `pub`.
 
 use som_ast::{
-    Alias, Ast, BinOp, Bound, BoundOn, Const, Effect, EffectChange, Expr, Field, Func, Generic,
-    Id, Item, Struct, Trait, VariantKind, Visibility, Where,
+    Alias, Ast, BinOp, Bound, BoundOn, Const, Effect, EffectChange, Expr, Field, Func, Generic, Id,
+    Item, Struct, Trait, VariantKind, Visibility, Where,
 };
 use som_base::{Source, Span};
 use som_resolve::{DefId, DefKind, ImplDef, Names, written_type};
@@ -85,21 +85,31 @@ pub fn api(ast: &Ast, names: &Names, typed: &Typed, root: &Path) -> String {
                         .map(|&c| format!("    {}", const_line(ast, names, typed, c)));
                     // `pub use Vec3::{mix, clamp}`: each method it takes, a line of its own.
                     let uses = (block.uses.iter()).flat_map(|used| {
-                        (used.names.iter()).map(move |n| format!("    use {}::{}", used.from, n.name))
+                        (used.names.iter())
+                            .map(move |n| format!("    use {}::{}", used.from, n.name))
                     });
                     let methods: Vec<String> = (consts.chain(uses).chain(
                         (block.methods.iter())
                             .filter(|&&m| public(ast, m))
-                            .map(|&m| format!("    {}", func_line(ast, names, typed, m, &block.generics))),
+                            .map(|&m| {
+                                format!("    {}", func_line(ast, names, typed, m, &block.generics))
+                            }),
                     ))
                     .collect();
                     if !methods.is_empty() {
                         let target = match &block.trait_ {
-                            Some(_) => format!("{} for {}", trait_ref(ast, block), target_text(ast, block, true)),
+                            Some(_) => format!(
+                                "{} for {}",
+                                trait_ref(ast, block),
+                                target_text(ast, block, true)
+                            ),
                             None => target_text(ast, block, true),
                         };
                         let generics = generics_text(ast, &block.generics);
-                        lines.push(format!("impl{generics} {target} {{\n{}\n}}", methods.join("\n")));
+                        lines.push(format!(
+                            "impl{generics} {target} {{\n{}\n}}",
+                            methods.join("\n")
+                        ));
                     }
                 }
                 _ => {}
@@ -162,9 +172,12 @@ fn target_text(ast: &Ast, block: &som_ast::Impl, with_params: bool) -> String {
     if let Some(ty) = block.target_ty {
         return ast.type_text(ty);
     }
-    let args: Vec<String> = block.target_args.iter().map(|&a| ast.type_text(a)).collect();
-    let only_params = (args.iter())
-        .all(|a| block.generics.iter().any(|g| *g.name.name == **a));
+    let args: Vec<String> = block
+        .target_args
+        .iter()
+        .map(|&a| ast.type_text(a))
+        .collect();
+    let only_params = (args.iter()).all(|a| block.generics.iter().any(|g| *g.name.name == **a));
     match args.is_empty() || (only_params && !with_params) {
         true => block.target.to_string(),
         false => format!("{}<{}>", block.target, args.join(", ")),
@@ -227,9 +240,8 @@ fn fields_meet(typed: &Typed, def: DefId, info: &som_typeck::traits::ImplInfo) -
     (fields.types.iter().zip(&fields.seen))
         .filter(|(_, seen)| info.seen_from.as_ref().is_none_or(|seer| seen.by(seer)))
         .all(|(&field, _)| {
-            (info.fields.iter()).all(|&t| {
-                som_typeck::traits::field_has_trait(&typed.impls, &typed.table, t, field)
-            })
+            (info.fields.iter())
+                .all(|&t| som_typeck::traits::field_has_trait(&typed.impls, &typed.table, t, field))
         })
 }
 
@@ -266,7 +278,8 @@ fn func_line(ast: &Ast, names: &Names, typed: &Typed, f: Id<Func>, outer: &[Gene
         .collect();
     // A method's copies of its block's or trait's parameters, `Self` too, come first: the
     // block's line says them.
-    let from_outside = |g: &Generic| &*g.name.name == "Self" || outer.iter().any(|o| o.name.name == g.name.name);
+    let from_outside =
+        |g: &Generic| &*g.name.name == "Self" || outer.iter().any(|o| o.name.name == g.name.name);
     let generics: Vec<String> = (func.written_generics())
         .skip_while(|g| from_outside(g))
         .map(|g| generic_text(ast, g))
@@ -287,8 +300,16 @@ fn func_line(ast: &Ast, names: &Names, typed: &Typed, f: Id<Func>, outer: &[Gene
     };
     // `prop len: usize`: read as a field is, so said as one.
     let mut line = match func.prop {
-        true => format!("{keyword} {}: {}", func.name, ret.strip_prefix(" -> ").unwrap_or("()")),
-        false => format!("{keyword} {}{generics}({}){ret}", func.name, params.join(", ")),
+        true => format!(
+            "{keyword} {}: {}",
+            func.name,
+            ret.strip_prefix(" -> ").unwrap_or("()")
+        ),
+        false => format!(
+            "{keyword} {}{generics}({}){ret}",
+            func.name,
+            params.join(", ")
+        ),
     };
     for w in &func.requires {
         line.push_str(&format!(" @require {}", where_text(ast, w)));
@@ -299,7 +320,11 @@ fn func_line(ast: &Ast, names: &Names, typed: &Typed, f: Id<Func>, outer: &[Gene
     for fact in &func.calls {
         let params: Vec<&str> = fact.params.iter().map(|p| &*p.name).collect();
         let text = where_text(ast, &fact.fact);
-        line.push_str(&format!(" @contract {}({}) => {text}", fact.callee.name, params.join(", ")));
+        line.push_str(&format!(
+            " @contract {}({}) => {text}",
+            fact.callee.name,
+            params.join(", ")
+        ));
     }
     for e in &func.effects {
         line.push_str(&format!(" {}", effect_text(ast, e)));
@@ -309,7 +334,9 @@ fn func_line(ast: &Ast, names: &Names, typed: &Typed, f: Id<Func>, outer: &[Gene
         .filter_map(|&c| match condition(ast, c) {
             Part::Known(true) => None,
             Part::Known(false) => Some("false".into()),
-            Part::Text { text, op } if func.when.len() > 1 => Some(wrapped(text, op, Some(BinOp::And))),
+            Part::Text { text, op } if func.when.len() > 1 => {
+                Some(wrapped(text, op, Some(BinOp::And)))
+            }
             Part::Text { text, .. } => Some(text),
         })
         .collect();
@@ -323,7 +350,10 @@ fn func_line(ast: &Ast, names: &Names, typed: &Typed, f: Id<Func>, outer: &[Gene
 enum Part {
     Known(bool),
     /// With the operator it's made with, which decides where it needs parentheses.
-    Text { text: String, op: Option<BinOp> },
+    Text {
+        text: String,
+        op: Option<BinOp>,
+    },
 }
 
 /// A condition from the expressions it's made of, not the text it's written as: one
@@ -353,8 +383,12 @@ fn condition(ast: &Ast, id: Id<Expr>) -> Part {
                 (BinOp::Or, Part::Known(true), _) | (BinOp::Or, _, Part::Known(true)) => {
                     return Part::Known(true);
                 }
-                (BinOp::And, Part::Known(true), _) | (BinOp::Or, Part::Known(false), _) => return rhs,
-                (BinOp::And, _, Part::Known(true)) | (BinOp::Or, _, Part::Known(false)) => return lhs,
+                (BinOp::And, Part::Known(true), _) | (BinOp::Or, Part::Known(false), _) => {
+                    return rhs;
+                }
+                (BinOp::And, _, Part::Known(true)) | (BinOp::Or, _, Part::Known(false)) => {
+                    return lhs;
+                }
                 _ => {}
             }
             if let (Expr::Int(a), Expr::Int(b)) = (&ast.exprs[left], &ast.exprs[right]) {
@@ -380,11 +414,17 @@ fn condition(ast: &Ast, id: Id<Expr>) -> Part {
                 BinOp::Or => "||",
                 _ => op.symbol(),
             };
-            Part::Text { text: format!("{} {symbol} {}", side(lhs), side(rhs)), op: Some(op) }
+            Part::Text {
+                text: format!("{} {symbol} {}", side(lhs), side(rhs)),
+                op: Some(op),
+            }
         }
         _ => {
             let written = ast.exprs.span(id).get_text();
-            Part::Text { text: written.split_whitespace().collect::<Vec<_>>().join(" "), op: Some(BinOp::Or) }
+            Part::Text {
+                text: written.split_whitespace().collect::<Vec<_>>().join(" "),
+                op: Some(BinOp::Or),
+            }
         }
     }
 }
@@ -485,7 +525,10 @@ fn struct_line(ast: &Ast, names: &Names, s: Id<Struct>) -> String {
     let fact = |def: DefId| match names.def(def).kind {
         DefKind::Func(f) => (ast.funcs[f].body).map(|body| {
             let text = ast.exprs.span(body).get_text();
-            format!(" @contract {}", text.split_whitespace().collect::<Vec<_>>().join(" "))
+            format!(
+                " @contract {}",
+                text.split_whitespace().collect::<Vec<_>>().join(" ")
+            )
         }),
         _ => None,
     };
@@ -519,21 +562,23 @@ fn struct_body(
                     .filter_map(fact)
                     .collect();
                 let shown = match v.kind {
-                VariantKind::Unit => match v.value {
-                    Some(value) => format!("{} = {value}", v.name),
-                    None => v.name.to_string(),
-                },
-                VariantKind::Tuple => {
-                    // `Jump(address: u16)`: with its fields' names, if they have them.
-                    let types: Vec<String> = (v.fields.iter())
-                        .map(|f| match v.named_by_position() {
-                            true => format!("{}: {}", f.name, written_type(ast, names, f.ty)),
-                            false => written_type(ast, names, f.ty),
-                        })
-                        .collect();
-                    format!("{}({})", v.name, types.join(", "))
-                }
-                VariantKind::Named => format!("{} {{ {} }}", v.name, named_fields(ast, names, &v.fields)),
+                    VariantKind::Unit => match v.value {
+                        Some(value) => format!("{} = {value}", v.name),
+                        None => v.name.to_string(),
+                    },
+                    VariantKind::Tuple => {
+                        // `Jump(address: u16)`: with its fields' names, if they have them.
+                        let types: Vec<String> = (v.fields.iter())
+                            .map(|f| match v.named_by_position() {
+                                true => format!("{}: {}", f.name, written_type(ast, names, f.ty)),
+                                false => written_type(ast, names, f.ty),
+                            })
+                            .collect();
+                        format!("{}({})", v.name, types.join(", "))
+                    }
+                    VariantKind::Named => {
+                        format!("{} {{ {} }}", v.name, named_fields(ast, names, &v.fields))
+                    }
                 };
                 format!("{shown}{facts}")
             })
@@ -613,10 +658,17 @@ fn trait_text(ast: &Ast, names: &Names, typed: &Typed, t: Id<Trait>) -> String {
     );
     // ` = …` for one with a body, which what implements the trait needn't write.
     members.extend((tr.methods.iter()).map(|&m| {
-        let default = if ast.funcs[m].body.is_some() { " = …" } else { "" };
+        let default = if ast.funcs[m].body.is_some() {
+            " = …"
+        } else {
+            ""
+        };
         // `pub fn` in a trait: called on values too, `x.next()`.
         let on_values = if ast.funcs[m].on_values { "pub " } else { "" };
-        format!("    {on_values}{}{default}", func_line(ast, names, typed, m, &tr.generics))
+        format!(
+            "    {on_values}{}{default}",
+            func_line(ast, names, typed, m, &tr.generics)
+        )
     }));
     let head = format!(
         "trait {}{}{supers}",

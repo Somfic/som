@@ -70,7 +70,11 @@ fn an_unknown_built_in_in_an_at_for_is_the_only_error() {
     let analysis = analyze(&program_root(&file), &Options::default());
     assert_eq!(analysis.errors.len(), 1, "{:?}", analysis.errors);
     assert!(
-        analysis.errors[0].to_diagnostic().message.plain().contains("unknown built-in"),
+        analysis.errors[0]
+            .to_diagnostic()
+            .message
+            .plain()
+            .contains("unknown built-in"),
         "{:?}",
         analysis.errors
     );
@@ -169,9 +173,12 @@ fn settled_conditions(source: &str) -> Vec<String> {
     assert!(analysis.errors.is_empty(), "{:?}", analysis.errors);
     (analysis.warnings.iter())
         .filter_map(|w| match w {
-            som_driver::Warning::SettledCondition(s) => {
-                Some(format!("{}:{}:{}", s.span.start.line, s.truth, s.span.get_text()))
-            }
+            som_driver::Warning::SettledCondition(s) => Some(format!(
+                "{}:{}:{}",
+                s.span.start.line,
+                s.truth,
+                s.span.get_text()
+            )),
             _ => None,
         })
         .collect()
@@ -333,7 +340,6 @@ fn calls_that_change_little_or_arent_known_are_not_hinted() {
     assert_eq!(hints, []);
 }
 
-
 #[test]
 fn a_call_in_a_test_is_not_hinted() {
     // A test checks what it calls as the program runs it: worked out while compiling, it would
@@ -348,7 +354,10 @@ fn a_call_in_a_test_is_not_hinted() {
         ),
     )
     .unwrap();
-    let options = Options { test: true, ..Options::default() };
+    let options = Options {
+        test: true,
+        ..Options::default()
+    };
     let analysis = analyze(&program_root(&file), &options);
     assert!(analysis.errors.is_empty(), "{:?}", analysis.errors);
     let hinted: Vec<String> = (analysis.warnings.iter())
@@ -357,7 +366,10 @@ fn a_call_in_a_test_is_not_hinted() {
             _ => None,
         })
         .collect();
-    assert!(!hinted.contains(&"count_primes(50)".to_string()), "{hinted:?}");
+    assert!(
+        !hinted.contains(&"count_primes(50)".to_string()),
+        "{hinted:?}"
+    );
 }
 #[test]
 fn a_distinct_value_unwrapped_in_an_index_sum_is_needless() {
@@ -553,7 +565,10 @@ fn unused(files: &[(&str, &str)]) -> Vec<(String, String)> {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, source).unwrap();
     }
-    let analysis = analyze(&program_root(&dir.path().join("main.som")), &Options::default());
+    let analysis = analyze(
+        &program_root(&dir.path().join("main.som")),
+        &Options::default(),
+    );
     assert!(analysis.errors.is_empty(), "{:?}", analysis.errors);
     (analysis.warnings.iter())
         .filter_map(|w| match w {
@@ -566,7 +581,10 @@ fn unused(files: &[(&str, &str)]) -> Vec<(String, String)> {
 }
 
 fn kinds(found: &[(String, String)], kind: &str) -> Vec<String> {
-    (found.iter()).filter(|(k, _)| k == kind).map(|(_, text)| text.clone()).collect()
+    (found.iter())
+        .filter(|(k, _)| k == kind)
+        .map(|(_, text)| text.clone())
+        .collect()
 }
 
 #[test]
@@ -590,7 +608,10 @@ fn variables_nothing_reads_and_muts_nothing_needs_are_unused() {
          }\n",
     )]);
     // Not `_ignored`, nor `outer`, the target of a `break`.
-    assert_eq!(kinds(&found, "UnusedVariable"), ["scale", "r", "spare", "i", "j"]);
+    assert_eq!(
+        kinds(&found, "UnusedVariable"),
+        ["scale", "r", "spare", "i", "j"]
+    );
     // `kept` is only read; `total` and `xs` are changed.
     assert_eq!(kinds(&found, "NeedlessMut"), ["mut "]);
 }
@@ -629,8 +650,9 @@ fn private_items_nothing_names_are_unused() {
         ("UnusedConstant", "SPARE"),
         ("UnusedFunction", "helper"),
     ];
-    let expected: Vec<(String, String)> =
-        (expected.iter()).map(|(k, t)| (k.to_string(), t.to_string())).collect();
+    let expected: Vec<(String, String)> = (expected.iter())
+        .map(|(k, t)| (k.to_string(), t.to_string()))
+        .collect();
     // `Dir` is named only through its constant and variants, `Point` through `new`. `B` is
     // matched, not made, which counts. Not `api`: it's `pub`.
     assert_eq!(items, expected);

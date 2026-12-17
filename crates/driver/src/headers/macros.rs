@@ -107,7 +107,11 @@ pub(super) fn constants(
 /// The library's own definitions that could stand for a value: for clang to work out the
 /// ones this can't, made through macros that take arguments, like `SDL_BUTTON_LMASK`'s
 /// `SDL_BUTTON_MASK(SDL_BUTTON_LEFT)` or `WGPU_BUFFER_DESCRIPTOR_INIT`'s struct.
-pub(super) fn values(preprocessed: &str, header: &str, own_dirs: &[std::path::PathBuf]) -> Vec<String> {
+pub(super) fn values(
+    preprocessed: &str,
+    header: &str,
+    own_dirs: &[std::path::PathBuf],
+) -> Vec<String> {
     (defines(preprocessed).into_iter())
         .filter(|d| library_file(&d.file, header, own_dirs) && !d.body.is_empty())
         .map(|d| d.name)

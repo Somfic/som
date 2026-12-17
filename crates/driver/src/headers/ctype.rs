@@ -248,11 +248,28 @@ impl Converter {
     /// `text` with each typedef replaced by what it names: `FILE *` is `struct __sFILE *`.
     fn c_spelling(&self, text: &str) -> Option<String> {
         const WORDS: &[&str] = &[
-            "const", "volatile", "signed", "unsigned", "char", "short", "int", "long", "float",
-            "double", "void", "_Bool", "struct", "__int128", "__builtin_va_list",
+            "const",
+            "volatile",
+            "signed",
+            "unsigned",
+            "char",
+            "short",
+            "int",
+            "long",
+            "float",
+            "double",
+            "void",
+            "_Bool",
+            "struct",
+            "__int128",
+            "__builtin_va_list",
         ];
-        const NULLABILITY: &[&str] =
-            &["_Nonnull", "_Nullable", "_Nullable_result", "_Null_unspecified"];
+        const NULLABILITY: &[&str] = &[
+            "_Nonnull",
+            "_Nullable",
+            "_Nullable_result",
+            "_Null_unspecified",
+        ];
         let mut text = without_restrict(text);
         for _ in 0..32 {
             let mut changed = false;
@@ -327,7 +344,9 @@ impl Converter {
         // `Callback *`, where `typedef float Callback(void *)` is a function type, not a pointer to one:
         // what C gives a function's address as. It's the function type, `fn(*) -> f32`.
         if let Some(function) = self.function_type(pointee) {
-            return Ok(self.function_pointer(&function).unwrap_or_else(|| POINTER.into()));
+            return Ok(self
+                .function_pointer(&function)
+                .unwrap_or_else(|| POINTER.into()));
         }
         let constant = pointee.starts_with("const ") || pointee.ends_with(" const");
         match self.ty(pointee) {
@@ -692,7 +711,8 @@ mod function_type_tests {
     #[test]
     fn a_pointer_to_a_function_typedef_is_a_function() {
         let mut c = Converter::default();
-        c.typedefs.insert("Visit".into(), "float (void *, const int *)".into());
+        c.typedefs
+            .insert("Visit".into(), "float (void *, const int *)".into());
         assert_eq!(c.param_ty("Visit *").unwrap(), "fn(*, *) -> f32");
         assert_eq!(c.param_ty("const Visit *").unwrap(), "fn(*, *) -> f32");
         // A typedef of a pointer to a function was already one.

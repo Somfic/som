@@ -173,7 +173,11 @@ impl LoadError {
                     false => d,
                 }
             }
-            LoadError::BadDependency { file, message, span } => {
+            LoadError::BadDependency {
+                file,
+                message,
+                span,
+            } => {
                 // `cannot find repository `x`: it needs a login`: what is wrong, then why, which the
                 // underline says where the editor shows only the first.
                 let (title, why) = message.split_once(": ").unwrap_or((message, ""));
@@ -182,11 +186,18 @@ impl LoadError {
                     Some(span) => d.with_label(Label::primary(span.clone(), why.to_string())),
                     None => match why.is_empty() {
                         true => d.with_hint(msg!["in ", m::path(file.display())]),
-                        false => d.with_hint(why.to_string()).with_hint(msg!["in ", m::path(file.display())]),
+                        false => d
+                            .with_hint(why.to_string())
+                            .with_hint(msg!["in ", m::path(file.display())]),
                     },
                 }
             }
-            LoadError::BuildFailed { file, command, status, output } => {
+            LoadError::BuildFailed {
+                file,
+                command,
+                status,
+                output,
+            } => {
                 let mut d = Diagnostic::error(msg![
                     m::command(command),
                     format!(" failed ({status}), building what "),
@@ -201,19 +212,32 @@ impl LoadError {
                 m::code(som_lang::PACKAGE_FILE),
                 " can only use the standard library"
             ])
-            .with_label(Label::primary(span.clone(), msg![m::module(name), " isn't part of it"]))
+            .with_label(Label::primary(
+                span.clone(),
+                msg![m::module(name), " isn't part of it"],
+            ))
             .with_hint(msg![
                 "it's read before the packages it names are found, so it can't use one of them"
             ]),
-            LoadError::PackageConflict { name, first, second, span } => {
-                Diagnostic::error(msg!["package ", m::module(name), " is two different folders"])
-                    .with_label(Label::primary(span.clone(), msg!["here, ", m::path(second.display())]))
-                    .with_hint(msg![
-                        "it was ",
-                        m::path(first.display()),
-                        " before: in a program, a name is one package"
-                    ])
-            }
+            LoadError::PackageConflict {
+                name,
+                first,
+                second,
+                span,
+            } => Diagnostic::error(msg![
+                "package ",
+                m::module(name),
+                " is two different folders"
+            ])
+            .with_label(Label::primary(
+                span.clone(),
+                msg!["here, ", m::path(second.display())],
+            ))
+            .with_hint(msg![
+                "it was ",
+                m::path(first.display()),
+                " before: in a program, a name is one package"
+            ]),
             LoadError::Io { path, message } => Diagnostic::error(msg![
                 "could not read ",
                 m::path(path.display()),
@@ -246,7 +270,9 @@ impl LoadError {
 
 /// Loads the program at `path` (a file or a directory) and everything it uses.
 pub fn load(path: &Path, toolchain: &Toolchain) -> (Ast, Vec<LoadError>) {
-    crate::timings::time("parse", || load_with(path, toolchain, &HashMap::new(), None))
+    crate::timings::time("parse", || {
+        load_with(path, toolchain, &HashMap::new(), None)
+    })
 }
 
 /// Like [`load`], reading files in `overlay` from there instead of from disk: an
@@ -328,7 +354,9 @@ pub fn load_package_on(
     match source {
         Ok(source) => {
             let errors = som_parser::parse_package(Arc::new(source), &mut loader.ast, root);
-            loader.errors.extend(errors.into_iter().map(LoadError::Parse));
+            loader
+                .errors
+                .extend(errors.into_iter().map(LoadError::Parse));
         }
         Err(err) => loader.errors.push(LoadError::Io {
             path: file.to_path_buf(),
@@ -440,7 +468,13 @@ impl Loader {
     fn load_std(&mut self) {
         let root_folder = self.root.clone();
         let std = som_ast::STD_UNIT;
-        self.load_module(som_lang::PRELUDE_MODULE.into(), &root_folder, nowhere(), std, false);
+        self.load_module(
+            som_lang::PRELUDE_MODULE.into(),
+            &root_folder,
+            nowhere(),
+            std,
+            false,
+        );
         let errors = som_parser::expand_reflected(&mut self.ast);
         self.errors.extend(errors.into_iter().map(LoadError::Parse));
         targets::decide(&mut self.ast, self.toolchain.target.os());
@@ -463,7 +497,11 @@ impl Loader {
             self.load_uses(root);
             // A library checked or tested as the program (`som check packages/model`, whose root says
             // `use model::gltf`): the root is the library's own, and sees what it keeps `lib`.
-            let folder = if path.is_dir() { path.to_path_buf() } else { folder_of(path).to_path_buf() };
+            let folder = if path.is_dir() {
+                path.to_path_buf()
+            } else {
+                folder_of(path).to_path_buf()
+            };
             let same = |a: &Path, b: &Path| match (a.canonicalize(), b.canonicalize()) {
                 (Ok(a), Ok(b)) => a == b,
                 _ => a == b,
@@ -638,14 +676,19 @@ impl Loader {
     fn resolve(&self, unit: &str, path: &som_ast::Path, folder: &Path) -> (PathBuf, bool) {
         let mut segments = path.segments.iter();
         let library = path.segments.first().and_then(|first| {
-            self.declared.get(unit).and_then(|libraries| libraries.get(&*first.name))
+            self.declared
+                .get(unit)
+                .and_then(|libraries| libraries.get(&*first.name))
         });
         match library {
             Some(root) => {
                 segments.next();
                 (segments.fold(root.clone(), |p, s| p.join(&*s.name)), true)
             }
-            None => (segments.fold(folder.to_path_buf(), |p, s| p.join(&*s.name)), false),
+            None => (
+                segments.fold(folder.to_path_buf(), |p, s| p.join(&*s.name)),
+                false,
+            ),
         }
     }
 
@@ -661,11 +704,17 @@ impl Loader {
         }
         // A package's own unit is named as its users name it: `use shelf::inner`, in `shelf`.
         let own = (*first.name == *unit)
-            .then(|| self.roots.iter().find(|m| *self.ast.modules[**m].unit == *unit))
+            .then(|| {
+                self.roots
+                    .iter()
+                    .find(|m| *self.ast.modules[**m].unit == *unit)
+            })
             .flatten()
             .map(|m| self.ast.modules[*m].path.clone());
         let home = own.or_else(|| {
-            let home = folder.ancestors().find(|d| crate::package::package_file(d).is_some())?;
+            let home = folder
+                .ancestors()
+                .find(|d| crate::package::package_file(d).is_some())?;
             let name = crate::package::name(home, &self.package_options())?;
             (*name == *first.name).then(|| home.to_path_buf())
         });
@@ -866,7 +915,12 @@ impl Loader {
             self.load_dir(module, folder);
             if name == library {
                 self.declare(module);
-            } else if let Some(root) = self.declared.get(unit).and_then(|d| d.get(library)).cloned() {
+            } else if let Some(root) = self
+                .declared
+                .get(unit)
+                .and_then(|d| d.get(library))
+                .cloned()
+            {
                 // Reached through a module of its own, `use rndr::scene`: what it uses is still
                 // what its `@package.som` says.
                 self.declare_dependencies(library, &root);
@@ -957,6 +1011,7 @@ fn nearby_modules(name: &str, folder: &Path) -> Vec<String> {
 
 /// A file of the program's: `@package.som` says what the package is, and isn't one.
 fn is_source(path: &Path) -> bool {
-    path.extension().is_some_and(|e| e == toolchain::SOURCE_EXTENSION)
+    path.extension()
+        .is_some_and(|e| e == toolchain::SOURCE_EXTENSION)
         && path.file_name().is_none_or(|n| n != som_lang::PACKAGE_FILE)
 }

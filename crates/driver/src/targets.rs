@@ -430,21 +430,39 @@ fn declared(ast: &Ast, module: som_ast::ModuleId) -> Vec<(&str, Span)> {
 }
 
 /// `text` with the whole lines of each span, and the doc comments, `@c_type` and `@weak` above
-/// them, turned to spaces: lines and offsets stay where they were.
+/// them, turned to spaces: lines and offsets stay where they were. An attribute laid out over
+/// lines, `@c_type(` down to `)`, goes as a whole.
 fn blank(text: &str, spans: &[Span]) -> String {
+    let attribute = |line: &str| {
+        line.starts_with(som_lang::Builtin::CType.name())
+            || line.starts_with(som_lang::Builtin::Weak.name())
+    };
+    let line_above = |start: usize| text[..start - 1].rfind('\n').map_or(0, |i| i + 1);
     let mut bytes = text.as_bytes().to_vec();
     for span in spans {
         let mut start = text[..span.start_offset].rfind('\n').map_or(0, |i| i + 1);
         while start > 0 {
-            let above = text[..start - 1].rfind('\n').map_or(0, |i| i + 1);
+            let above = line_above(start);
             let line = text[above..start].trim_start();
-            if !line.starts_with("///")
-                && !line.starts_with(som_lang::Builtin::CType.name())
-                && !line.starts_with(som_lang::Builtin::Weak.name())
-            {
+            if line.starts_with("///") || attribute(line) {
+                start = above;
+                continue;
+            }
+            if line.trim_end() != ")" {
                 break;
             }
-            start = above;
+            // The last line of one laid out over lines: up past its quoted lines to its first.
+            let mut first = above;
+            while first > 0 {
+                first = line_above(first);
+                if !text[first..].trim_start().starts_with('"') {
+                    break;
+                }
+            }
+            if !attribute(text[first..].trim_start()) {
+                break;
+            }
+            start = first;
         }
         let end = span.start_offset + span.length;
         let end = text[end..].find('\n').map_or(text.len(), |i| end + i);
@@ -1025,5 +1043,47 @@ fn chain(ast: &Ast, inferred: &Inferred, need: &Need, system: Systems) -> (Vec<S
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A repeated declaration goes with what's said above it, an attribute laid out over
+    /// lines too (as `som format` lays out a long one), and only that.
+    #[test]
+    fn blank_takes_an_attribute_laid_out_over_lines() {
+        let text = "extern \"c\" {\n    \
+            pub fn kept(\n        a: i32,\n    ) -> i32\n    \
+            /// Its docs.\n    \
+            @c_type(\n        \"int (int)\"\n    )\n    \
+            pub fn repeated(a: i32) -> i32\n}\n";
+        let source = Source::from_raw_at(text, "c.som");
+        let mut ast = Ast::default();
+        let module = ast.add_module(som_lang::LIBC_MODULE, "c.som".into());
+        let _ = som_parser::parse_file(Arc::new(source), &mut ast, module);
+        let spans: Vec<Span> = (declared(&ast, module).into_iter())
+            .filter(|(name, _)| *name == "repeated")
+            .map(|(_, span)| span)
+            .collect();
+        let blanked = blank(text, &spans);
+        assert_eq!(blanked.len(), text.len());
+        let lines: Vec<&str> = blanked.lines().map(str::trim).collect();
+        assert_eq!(
+            lines,
+            [
+                "extern \"c\" {",
+                "pub fn kept(",
+                "a: i32,",
+                ") -> i32",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "}"
+            ]
+        );
     }
 }
