@@ -693,3 +693,51 @@ fn code_after_a_jump_an_else_after_one_and_true_comparisons_are_needless() {
     assert_eq!(kinds(&found, "NeedlessElse"), ["else {", "else"]);
     assert_eq!(kinds(&found, "Unreachable"), ["n + 1"]);
 }
+
+#[test]
+fn a_cast_that_chooses_among_overloads_is_needed() {
+    let casts = needless_casts(
+        "struct Sum { total: u64 }\n\
+         impl Sum {\n\
+             fn add(&mut self, byte: u8) { .total += byte as u64 }\n\
+             fn add(&mut self, n: u64) { .total += n * 2 }\n\
+         }\n\
+         fn main() -> i32 {\n\
+             let mut sum = Sum { total: 0 }\n\
+             let n: u8 = 3\n\
+             sum.add(n as u64)\n\
+             sum.total as i32\n\
+         }\n",
+    );
+    assert!(!casts.contains(&"9:n as u64".to_string()), "{casts:?}");
+}
+
+#[test]
+fn outcomes_variants_keep_their_qualifier() {
+    // Matching a `T!`, a bare `Ok(n)` would be matched against the `i32` it holds.
+    let qualifiers = needless_qualifiers(
+        "fn exit(outcome: Outcome<i32>) -> i32 = match outcome {\n\
+             Outcome::Ok(n) => n,\n\
+             Outcome::Failed(_) => 1,\n\
+         }\n\
+         fn main() -> i32 = exit(Outcome::Ok(3))\n",
+    );
+    assert!(qualifiers.is_empty(), "{qualifiers:?}");
+}
+
+#[test]
+fn parentheses_kept_where_what_is_either_side_would_run_together() {
+    let parens = needless_parens(
+        "struct Row { len: i32 }\n\
+         impl Row {\n\
+             fn last(&self) -> i32 {\n\
+                 let mut k = 0\n\
+                 for i in 0..(.len - 1) { k = i }\n\
+                 k\n\
+             }\n\
+         }\n\
+         fn main() -> i32 = Row { len: 3 }.last()\n",
+    );
+    // `0...len - 1` would read as `...`.
+    assert!(parens.is_empty(), "{parens:?}");
+}

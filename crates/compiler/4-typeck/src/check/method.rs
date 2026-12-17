@@ -126,7 +126,9 @@ impl Checker<'_> {
             .filter(|&d| self.takes_self(d))
             .collect();
         if methods.len() > 1 {
-            return self.overloaded_method(id, &name, def, receiver, receiver_ty, args, expected);
+            let ty = self.overloaded_method(id, &name, def, receiver, receiver_ty, args, expected);
+            self.casts_choose(args);
+            return ty;
         }
         let def = methods.first().copied().unwrap_or(def);
         self.call_method(id, def, &name, receiver, receiver_ty, method, args)

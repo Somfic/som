@@ -1089,14 +1089,18 @@ impl<'a> Resolver<'a> {
     }
 
     /// Notes `path`'s qualifier, `Key::` of `Key::W`, if it names a variant in the program's own
-    /// code: needless if `W` alone would name the same one.
+    /// code: needless if `W` alone would name the same one. Never `Outcome::`: matching a `T!`,
+    /// a bare `Ok(v)` is matched against the `T` it holds.
     fn note_qualifier(&mut self, unit: som_ast::UnitId, path: &Path, def: DefId, needless: bool) {
-        if path.segments.len() < 2
-            || unit != self.ast.unit
-            || !matches!(self.names.def(def).kind, DefKind::Variant { .. })
-        {
+        let DefKind::Variant { strukt, .. } = self.names.def(def).kind else {
+            return;
+        };
+        if path.segments.len() < 2 || unit != self.ast.unit {
             return;
         }
+        let outcome = (self.names.lang_struct(som_lang::LangStruct::Outcome))
+            .map(|outcome| &self.names.def(outcome).kind);
+        let needless = needless && !matches!(outcome, Some(DefKind::Struct(s)) if *s == strukt);
         let start = path.span();
         let qualifier = som_base::Span::from_range(
             start.start_offset..path.name().span.start_offset,

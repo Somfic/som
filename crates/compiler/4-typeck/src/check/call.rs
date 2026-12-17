@@ -38,7 +38,9 @@ impl Checker<'_> {
         if let Some(def) = self.names.expr(id)
             && self.names.overloads(def).len() > 1
         {
-            return self.overloaded_call(id, callee, def, owner_args, written, args, expected);
+            let ty = self.overloaded_call(id, callee, def, owner_args, written, args, expected);
+            self.casts_choose(args);
+            return ty;
         }
         match self.names.expr(id).map(|def| &self.names.def(def).kind) {
             Some(DefKind::Func(func)) => {
@@ -197,6 +199,14 @@ impl Checker<'_> {
     /// function.
     pub(super) fn is_callable(&mut self, ty: TypeId) -> bool {
         self.signature_of(ty).is_some()
+    }
+
+    /// `hasher.write(n as u64)`, of several `write`s: what an argument is converted to chose
+    /// the function, so the conversion is never needless.
+    pub(super) fn casts_choose(&mut self, args: &[Id<Expr>]) {
+        for arg in args {
+            self.records.cast_sites.remove(arg);
+        }
     }
 
     /// A call `callee(args)` naming function `first` and others with its name: the one whose
