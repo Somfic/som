@@ -16,7 +16,7 @@ mod tuple;
 mod ty;
 
 pub use error::ParseError;
-pub use parens::needless_parens;
+pub use parens::{needless_parens, paren_replacement};
 pub use expand::{expand_for_new_structs, expand_reflected};
 
 use som_ast::{Ast, Item, Visibility};

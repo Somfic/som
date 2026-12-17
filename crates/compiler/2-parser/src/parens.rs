@@ -87,8 +87,15 @@ pub fn needless_parens(ast: &Ast) -> Vec<Span> {
             Needs::AtLeast(level) => binds(ast, id) >= level,
             Needs::Kept => false,
         };
-        needless.extend(outer);
-        if innermost_needless {
+        // `0..(.len)` isn't `0...len`: kept where what's either side would run together.
+        let apart = |group: &Span| {
+            let text = group.source.content();
+            let end = group.start_offset + group.length;
+            paren_replacement(text, group.start_offset).is_some()
+                && paren_replacement(text, end - 1).is_some()
+        };
+        needless.extend(outer.filter(apart));
+        if innermost_needless && apart(&groups[0]) {
             needless.push(groups[0].clone());
         }
     }
@@ -206,5 +213,47 @@ fn level(op: BinOp) -> u8 {
         BinOp::Add | BinOp::Subtract => Precedence::ADDITIVE,
         BinOp::Multiply | BinOp::Divide | BinOp::Modulo => Precedence::MULTIPLICATIVE,
         _ => unreachable!("`plain` gives a plain operator"),
+    }
+}
+
+/// What the parenthesis at `at` in `text` becomes when it's left out: nothing, or a space where
+/// a word either side would run into the other (`@fail(why)` is `@fail why`). `None` where
+/// what's either side would read as another symbol without it: `0..(.len)` isn't `0...len`.
+pub fn paren_replacement(text: &str, at: usize) -> Option<&'static str> {
+    let before = text[..at].chars().next_back();
+    let after = text[at + 1..].chars().next();
+    let (Some(before), Some(after)) = (before, after) else {
+        return Some("");
+    };
+    let word = |c: char| c.is_alphanumeric() || matches!(c, '_' | '"' | '\'');
+    let apart =
+        |c: char| c.is_whitespace() || matches!(c, '(' | ')' | '[' | ']' | '{' | '}' | ',' | ';');
+    match (before, after) {
+        (b, a) if apart(b) || apart(a) => Some(""),
+        (b, a) if word(b) && word(a) => Some(" "),
+        (b, a) if word(b) || word(a) => Some(""),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::paren_replacement;
+
+    /// What each parenthesis of the first group in `text` becomes when it's left out.
+    fn left_out(text: &str) -> (Option<&'static str>, Option<&'static str>) {
+        (
+            paren_replacement(text, text.find('(').unwrap()),
+            paren_replacement(text, text.rfind(')').unwrap()),
+        )
+    }
+
+    #[test]
+    fn a_parenthesis_left_out_keeps_what_is_either_side_apart() {
+        assert_eq!(left_out("a + (b * c)"), (Some(""), Some("")));
+        assert_eq!(left_out("@fail(why)"), (Some(" "), Some("")));
+        assert_eq!(left_out("@fail(\"why\")"), (Some(" "), Some("")));
+        assert_eq!(left_out("0..(.len - 1)"), (None, Some("")));
+        assert_eq!(left_out("0..(n - 1)"), (Some(""), Some("")));
     }
 }

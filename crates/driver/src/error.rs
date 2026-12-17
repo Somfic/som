@@ -221,6 +221,15 @@ impl Warning {
             }
             Warning::NeedlessParens(group) => {
                 let (open, close) = parens_of(group);
+                // `@fail(why)` is `@fail why`: a space where words would run together.
+                let text = group.source.content();
+                let left_out = |at: &som_base::Span| {
+                    (som_parser::paren_replacement(text, at.start_offset).unwrap_or("")).to_string()
+                };
+                let edits = vec![
+                    (open.clone(), left_out(&open)),
+                    (close.clone(), left_out(&close)),
+                ];
                 Diagnostic::hint("these parentheses aren't needed")
                     .with_label(Label::primary(
                         open.clone(),
@@ -229,7 +238,7 @@ impl Warning {
                     .with_label(Label::secondary(close.clone(), ""))
                     .with_fix(Fix {
                         title: msg!["remove the parentheses"],
-                        edits: vec![(open, String::new()), (close, String::new())],
+                        edits,
                     })
             }
         }

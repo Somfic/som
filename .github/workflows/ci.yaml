@@ -111,8 +111,10 @@ jobs:
               echo "::notice title=$dir left as it is (doesn't check here)::$(why "$out")"
               continue
             fi
-            "$som" check --hints --fix "$dir"
-            "$som" format "$dir"
+            # Either failing (a fix that leaves a file that doesn't parse) is what the check
+            # after it finds: it's put back, the step goes on.
+            "$som" check --hints --fix "$dir" > /dev/null 2>&1 || true
+            "$som" format "$dir" > /dev/null 2>&1 || true
             if ! out=$("$som" check "$dir" 2>&1); then
               echo "::warning title=$dir put back (doesn't check once fixed)::$(why "$out")"
               git checkout -- "$dir"
