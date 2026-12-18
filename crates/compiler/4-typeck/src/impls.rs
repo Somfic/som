@@ -264,9 +264,19 @@ fn find_impl_within(
             (i, args)
         })
     };
-    let own = impls.with_ids()
-        .filter(|(_, info)| info.blanket.is_none())
+    // A distinct type given as itself, `Color<Linear>`, takes an impl for it before one for
+    // what it's made like, whose operators it has too; anything else takes one for itself
+    // before one for a distinct type made like it, which it may be as a value's type.
+    let given_distinct = table.as_written(ty).is_some();
+    let distinct = |info: &ImplInfo| info.target.is_some_and(|t| table.as_written(t).is_some());
+    let own = (impls.with_ids())
+        .filter(|(_, info)| info.blanket.is_none() && distinct(info) == given_distinct)
         .find_map(|(i, info)| fitting(i, info));
+    let own = own.or_else(|| {
+        (impls.with_ids())
+            .filter(|(_, info)| info.blanket.is_none())
+            .find_map(|(i, info)| fitting(i, info))
+    });
     if own.is_some() {
         return own;
     }

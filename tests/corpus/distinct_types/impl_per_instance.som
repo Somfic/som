@@ -2,13 +2,18 @@
 
 /// Each instance of a distinct type with parameters has its own impl, though `Color` and
 /// `Color<Linear>` are both made like a `Vector` of 3: a generic function given one calls its
-/// impl, as does `@for` over a struct's fields of each.
+/// impl, as does `@for` over a struct's fields of each. One for what they're made like,
+/// written between them, is for a `Vec3` only.
 trait Code {
     pub fn code(&self) -> i32
 }
 
 impl Code for Color {
     fn code(&self) -> i32 = 1
+}
+
+impl Code for Vector<3, f32> {
+    fn code(&self) -> i32 = 9
 }
 
 impl Code for Color<Linear> {
@@ -48,5 +53,6 @@ fn main() -> i32 {
     if method_of(linear(1.0, 0.0, 0.0)) != 2 { return 5 }
     if linear(1.0, 0.0, 0.0).code() != 2 { return 6 }
     if fields_of<Both>() != 21 { return 7 }
+    if code_of<Vec3>() != 9 { return 8 }
     0
 }
