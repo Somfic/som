@@ -1,0 +1,422 @@
+//! Buffers and images of items on the GPU: made, written, read back (at once or later), and the
+//! traits a struct of them is made and cleared by (`Room`, `Clear`).
+
+use som::gpu
+
+/// A window drawn to by the GPU, through WebGPU.
+/// What `gpu.room(len)` makes: a `Buffer` or an `Atomic` of `len` items, or a struct of
+/// them, each its own.
+pub trait Room {
+    fn room(gpu: &mut Gpu, len: usize) -> Self
+}
+
+impl<T> Room for gpu::Buffer<T> {
+    fn room(gpu: &mut Gpu, len: usize) -> gpu::Buffer<T> = gpu.buffer(len)
+}
+
+impl<T> Room for gpu::Atomic<T> {
+    fn room(gpu: &mut Gpu, len: usize) -> gpu::Atomic<T> = gpu.atomics(len)
+}
+
+pub attribute Room
+
+/// A struct of buffers and atomics marked `@Room`: each field made as its type is.
+@for T in @attribute(Room) {
+    impl Room for T where T: @fields Room {
+        fn room(gpu: &mut Gpu, len: usize) -> T = T { @for f in T { f: Room::room(gpu, len), } }
+    }
+}
+
+/// What `gpu.clear(&mut what)` makes 0 again: a `Buffer` or an `Atomic`, or a struct of them.
+pub trait Clear {
+    pub fn clear(&mut self, gpu: &mut Gpu)
+}
+
+impl<T> Clear for gpu::Buffer<T> {
+    fn clear(&mut self, gpu: &mut Gpu) {
+        gpu.zero(self.id)
+    }
+}
+
+impl<T> Clear for gpu::Atomic<T> {
+    fn clear(&mut self, gpu: &mut Gpu) {
+        gpu.zero(self.id)
+    }
+}
+
+pub attribute Clear
+
+/// A struct of buffers and atomics marked `@Clear`: each field.
+@for T in @attribute(Clear) {
+    impl Clear for T where T: @fields Clear {
+        fn clear(&mut self, gpu: &mut Gpu) {
+            @for f in T {
+                self.f.clear(gpu)
+            }
+        }
+    }
+}
+
+impl Gpu {
+    /// `items` on both sides: as they are on the CPU, and a buffer on the GPU they're sent
+    /// to before what's drawn with them, whenever they've changed.
+    pub fn synced<T: Copy, N: usize>(&mut self, items: [T; N]) -> gpu::Synced<T, N> {
+        let id = self.storage((N * size_of<T>()) as u64)
+        gpu::Synced::new(id, items)
+    }
+
+    /// Sends each of `sending`, a `gpu::Synced`'s items, to its buffer, where it's changed
+    /// since it was sent last: after what's recorded, which may read what it held before.
+    mod fn send_changed(&mut self, sending: &[gpu::Sending]) {
+        for s in sending {
+            let at = (s.id - 1) as usize
+            if at >= self.sent_versions.len || self.sent_versions[at] == s.version {
+                continue
+            }
+            self.send()
+            wgpu_queue_write_buffer(self.queue, self.storage_buffer(s.id), 0, s.items, s.size)
+            @if PROFILING { som::profile::sent("synced arrays", s.size as usize) }
+            self.sent_versions[at] = s.version
+        }
+    }
+
+    /// `len` `T`s on the GPU, each with every byte 0: for a kernel to fill.
+    /// Room for one at least, so `clamped` reads within it even when it holds none.
+    pub fn buffer<T>(&mut self, len: usize) -> gpu::Buffer<T> {
+        let id = self.storage((len.max(1) * size_of<T>()) as u64)
+        gpu::Buffer { id, len }
+    }
+
+    /// `len` `T`s on the GPU, `u32`s or `i32`s, each 0, that kernels change all at once.
+    pub fn atomics<T>(&mut self, len: usize) -> gpu::Atomic<T> {
+        let id = self.storage((len.max(1) * size_of<T>()) as u64)
+        gpu::Atomic { id, len }
+    }
+
+    /// Makes every item of `what` 0 again: an `Atomic` or a `Buffer`, or a struct of them.
+    pub fn clear<T: Clear>(&mut self, what: &mut T) {
+        what.clear(self)
+    }
+
+    /// Room for `len` items of each of what a `T` is made of: a `Buffer` or an `Atomic`, or a
+    /// struct of them, every item 0. `let cells: Cells = gpu.room(count);`
+    pub fn room<T: Room>(&mut self, len: usize) -> T = Room::room(self, len)
+
+    /// Makes every byte of storage buffer `id` 0.
+    fn zero(&mut self, id: u32) {
+        let encoder = self.encoder()
+        wgpu_command_encoder_clear_buffer(encoder, self.storage_buffer(id), 0, self.storage_size(id))
+    }
+
+    /// Room on the GPU for `width` × `height` `T`s, row after row: an image of them.
+    pub fn image<T>(&mut self, width: usize, height: usize) -> gpu::Image<T> {
+        let id = self.storage(((width * height).max(1) * size_of<T>()) as u64)
+        let slot = (id - 1) as usize
+        if slot < self.buffer_kind.len { self.buffer_kind[slot] = MEMORY_IMAGES }
+        gpu::Image { id, width, height }
+    }
+
+    /// Makes `image` the window's size, an item for each pixel, if it isn't already: whether
+    /// it was resized, which leaves what was in it gone. Each frame, for an image the window
+    /// shows: `if gpu.fit(&mut sums) { frame = 0; }`.
+    pub fn fit<T>(&mut self, image: &mut gpu::Image<T>) -> bool {
+        let (_, _, width, height) = self.area()
+        self.fit_to(image, width as usize, height as usize)
+    }
+
+    /// Like `fit`, an item for each point rather than each pixel: fewer on a screen with more
+    /// pixels to a point, for an image costly to work out, and `render_scale` of that.
+    pub fn fit_points<T>(&mut self, image: &mut gpu::Image<T>) -> bool {
+        let (_, _, w, h) = self.area()
+        let width = (w as f32 / self.scale * self.render_scale).max(1.0) as usize
+        let height = (h as f32 / self.scale * self.render_scale).max(1.0) as usize
+        self.fit_to(image, width, height)
+    }
+
+    fn fit_to<T>(&mut self, image: &mut gpu::Image<T>, width: usize, height: usize) -> bool {
+        if image.width == width && image.height == height {
+            return false
+        }
+        self.resize(image, width, height)
+        true
+    }
+
+    /// Makes `image` `width` × `height`, what was in it gone: for one the size of the window,
+    /// when it's resized. It keeps its place, so kernels and shaders reading it read the new.
+    pub fn resize<T>(&mut self, image: &mut gpu::Image<T>, width: usize, height: usize) {
+        if image.id == 0 {
+            return
+        }
+        let at = (image.id - 1) as usize
+        if at >= self.buffer_count || at >= MAX_LOADED {
+            return
+        }
+        let size = ((width * height).max(1) * size_of<T>() + 3) / 4 * 4
+        let d = WGPUBufferDescriptor {
+            usage: self.storage
+            size: if size < 4 { 4 } else { size as u64 }
+            ..WGPUBufferDescriptor::INIT
+        }
+        // What's recorded may use the one that's going.
+        self.send()
+        wgpu_buffer_release(self.buffers[at])
+        self.buffers[at] = wgpu_device_create_buffer(self.device, &d)
+        self.remade += 1
+        self.buffer_sizes[at] = d.size
+        image.width = width
+        image.height = height
+    }
+
+    /// `items`, copied onto the GPU.
+    pub fn upload<T>(&mut self, items: &[T]) -> gpu::Buffer<T> {
+        let mut buffer: gpu::Buffer<T> = self.buffer(items.len)
+        self.write(&mut buffer, items)
+        buffer
+    }
+
+    /// Copies `items` into `image`, row after row from its top left.
+    pub fn write<T>(&mut self, image: &mut gpu::Image<T>, items: &[T]) {
+        let mut rows: gpu::Buffer<T> = gpu::Buffer { id: image.id, len: image.len }
+        self.write(&mut rows, items)
+    }
+
+    /// Copies `image`'s items back into `into`, row after row, as many as fit.
+    pub fn read<T>(&mut self, image: &gpu::Image<T>, into: &mut [T]) {
+        let rows: gpu::Buffer<T> = gpu::Buffer { id: image.id, len: image.len }
+        self.read(&rows, into)
+    }
+
+    /// Copies `items` into `buffer`, from its start.
+    pub fn write<T>(&mut self, buffer: &mut gpu::Buffer<T>, items: &[T]) {
+        let size = items.len * size_of<T>()
+        // After what's recorded, which may read what it held before.
+        self.send()
+        wgpu_queue_write_buffer(self.queue, self.storage_buffer(buffer.id), 0, items as *, size)
+        @if PROFILING { som::profile::sent("buffers", size) }
+    }
+
+    /// Copies `buffer`'s items back into `into`, as many as fit: waiting for the GPU to
+    /// finish what it's been given first.
+    pub fn read<T>(&mut self, buffer: &gpu::Buffer<T>, into: &mut [T]) {
+        self.resolve_pending(buffer.id)
+        let count = if into.len < buffer.len { into.len } else { buffer.len }
+        let size = count * size_of<T>()
+        if size == 0 {
+            return
+        }
+        let d = WGPUBufferDescriptor {
+            usage: WGPUBufferUsage::MapRead | WGPUBufferUsage::CopyDst
+            size: size as u64
+            ..WGPUBufferDescriptor::INIT
+        }
+        let staging = wgpu_device_create_buffer(self.device, &d)
+        let encoder = self.encoder()
+        wgpu_command_encoder_copy_buffer_to_buffer(encoder, self.storage_buffer(buffer.id), 0, staging, 0, size as u64)
+        self.send()
+        if !mapped(self.instance, staging, size) {
+            @fail("the GPU's buffer couldn't be read")
+        }
+        memcpy(into as *, wgpu_buffer_get_const_mapped_range(staging, 0, size), size)
+        wgpu_buffer_unmap(staging)
+        wgpu_buffer_release(staging)
+        @if PROFILING { som::profile::read_back("buffers (waited for)", size) }
+        // The GPU's done with all that was sent: a program on the GPU alone, without frames,
+        // hears its passes' times here.
+        @if PROFILING {
+            self.profile_read()
+        }
+    }
+
+    /// Starts reading `buffer` back, after the work given so far, without waiting for it:
+    /// `take` copies its items out once the GPU's done. For what's read every frame, which
+    /// `read` would wait a frame's work for each time: what's taken is a frame or so old.
+    pub fn read_later<T>(&mut self, buffer: &gpu::Buffer<T>) -> gpu::Reading<T> {
+        self.resolve_pending(buffer.id)
+        let at = self.start_reading(self.storage_buffer(buffer.id), buffer.len * size_of<T>())
+        if at >= MAX_READINGS {
+            @fail("too many readings on their way back at once: take one first")
+        }
+        gpu::Reading { id: at as u32, len: buffer.len }
+    }
+
+    /// Starts reading `image` back, row after row, without waiting: see `read_later` of a
+    /// buffer.
+    pub fn read_later<T>(&mut self, image: &gpu::Image<T>) -> gpu::Reading<T> {
+        let rows: gpu::Buffer<T> = gpu::Buffer { id: image.id, len: image.len }
+        self.read_later(&rows)
+    }
+
+    /// Copies `reading`'s items into `into`, as many as fit, if the GPU's done, and gives
+    /// `none`; else gives the reading back, to be taken later. Never waits; sends what's
+    /// recorded if the reading's copy is still in it.
+    ///
+    /// ```
+    /// reading = gpu.take(reading, &mut back) else {
+    ///     // `back` as the buffer was when the reading started.
+    ///     gpu.read_later(&particles)
+    /// }
+    /// ```
+    pub fn take<T>(&mut self, reading: gpu::Reading<T>, into: &mut [T]) -> gpu::Reading<T>? {
+        let count = if into.len < reading.len { into.len } else { reading.len }
+        if !self.finish_reading(reading.id as usize, into as *, count * size_of<T>()) {
+            return reading
+        }
+        @if PROFILING { som::profile::read_back("buffers (taken later)", count * size_of<T>()) }
+        none
+    }
+
+    /// Starts reading `bytes` of `from` back, after the work recorded so far: the slot it's
+    /// in, or `MAX_READINGS` if none is free.
+    mod fn start_reading(&mut self, from: WGPUBufferImpl, bytes: usize) -> usize {
+        let mut at = 0
+        while at < self.readings.len && self.readings[at].state != READ_FREE {
+            at += 1
+        }
+        if at >= self.readings.len {
+            return MAX_READINGS
+        }
+        // Mapped as at least 4 bytes, as wgpu wants.
+        let size = if bytes < 4 { 4 } else { bytes }
+        let mut slot = self.readings[at]
+        if slot.capacity < size {
+            if slot.capacity > 0 {
+                wgpu_buffer_release(slot.staging)
+            }
+            let d = WGPUBufferDescriptor {
+                usage: WGPUBufferUsage::MapRead | WGPUBufferUsage::CopyDst
+                size: size as u64
+                ..WGPUBufferDescriptor::INIT
+            }
+            slot.staging = wgpu_device_create_buffer(self.device, &d)
+            slot.capacity = size
+        }
+        slot.size = size
+        slot.state = READ_RECORDED
+        let encoder = self.encoder()
+        if bytes > 0 {
+            wgpu_command_encoder_copy_buffer_to_buffer(encoder, from, 0, slot.staging, 0, bytes as u64)
+        }
+        self.readings[at] = slot
+        at
+    }
+
+    /// Copies `bytes` of the reading in slot `at` to `into` if the GPU's done: whether it was,
+    /// the slot free again if so.
+    mod fn finish_reading(&mut self, at: usize, into: *, bytes: usize) -> bool {
+        if at < self.readings.len && self.readings[at].state == READ_RECORDED {
+            self.send()
+        }
+        // In a browser, that waits, giving the frame back to the page: there, what's mapped is
+        // called back at each `present` instead.
+        @if !WEB {
+            wgpu_instance_process_events(self.instance)
+        }
+        if at >= self.readings.len {
+            @fail("not a reading of this GPU")
+        }
+        let slot = self.readings[at]
+        if slot.state == READ_FAILED {
+            @fail("the GPU's buffer couldn't be read")
+        }
+        if slot.state != READ_DONE {
+            return false
+        }
+        if bytes > 0 {
+            memcpy(into, wgpu_buffer_get_const_mapped_range(slot.staging, 0, slot.size), bytes)
+        }
+        wgpu_buffer_unmap(slot.staging)
+        self.readings[at].state = READ_FREE
+        true
+    }
+
+    /// A storage buffer of `size` bytes (at least 4), each 0: its `id`.
+    fn storage(&mut self, size: u64) -> u32 {
+        if self.buffer_count >= MAX_LOADED {
+            @fail("too many buffers")
+        }
+        let size = (size + 3) / 4 * 4
+        let d = WGPUBufferDescriptor {
+            usage: self.storage
+            size: if size < 4 { 4 } else { size }
+            ..WGPUBufferDescriptor::INIT
+        }
+        let at = self.buffer_count
+        self.buffers[at] = wgpu_device_create_buffer(self.device, &d)
+        self.buffer_sizes[at] = d.size
+        self.buffer_kind[at] = self.making
+        self.buffer_owner[at] = self.owner
+        self.buffer_count = at + 1
+        self.buffer_count as u32
+    }
+
+    mod fn storage_buffer(&self, id: u32) -> WGPUBufferImpl {
+        let at = (id - 1) as usize
+        if id == 0 || at >= self.buffer_count || at >= self.buffers.len {
+            @fail("a buffer that isn't made")
+        }
+        self.buffers[at]
+    }
+
+    mod fn storage_size(&self, id: u32) -> u64 {
+        let at = (id - 1) as usize
+        if id == 0 || at >= self.buffer_count || at >= self.buffer_sizes.len {
+            @fail("a buffer that isn't made")
+        }
+        self.buffer_sizes[at]
+    }
+}
+
+/// `count` words, each 0.
+/// Where a reading has got to: a free slot, its copy recorded, waiting for the GPU to finish
+/// it, done, or gone wrong.
+@const READ_FREE: u32 = 0
+mod @const READ_RECORDED: u32 = 1
+mod @const READ_MAPPING: u32 = 2
+mod @const READ_DONE: u32 = 3
+mod @const READ_FAILED: u32 = 4
+
+/// A reading: the buffer it's copied into, `size` bytes of it mapped; and where it's got.
+/// The buffer is kept for the slot's next reading, `capacity` bytes, made again only for one
+/// bigger: what's read every frame doesn't make a buffer every frame.
+mod struct ReadSlot {
+    mod staging: WGPUBufferImpl
+    capacity: usize
+    mod size: usize
+    mod state: u32
+}
+
+impl Copy for ReadSlot {}
+
+mod fn free_readings() -> List<ReadSlot> {
+    let mut slots: List<ReadSlot> = List::with_capacity(MAX_READINGS)
+    for _ in 0..MAX_READINGS {
+        slots.push(ReadSlot { staging: zeroed(), capacity: 0, size: 0, state: READ_FREE })
+    }
+    slots
+}
+
+mod fn zeroed_words(count: usize) -> List<u32> {
+    let mut words: List<u32> = List::with_capacity(count)
+    for _ in 0..count {
+        words.push(0)
+    }
+    words
+}
+
+mod fn mapped(instance: WGPUInstanceImpl, buffer: WGPUBufferImpl, size: usize) -> bool {
+    let mut mapped: Waiting<()> = Waiting::new()
+    let asked = WGPUBufferMapCallbackInfo {
+        mode: WGPUCallbackMode::AllowProcessEvents
+        callback: (status, message, mapped, unused) => {
+            Waiting::of(mapped).finish(status == WGPUMapAsyncStatus::Success, ())
+        }
+        userdata1: &mut mapped as *
+        ..WGPUBufferMapCallbackInfo::INIT
+    }
+    wgpu_buffer_map_async(buffer, WGPUMapMode::Read, 0, size, asked)
+    mapped.wait(instance)
+}
+
+extern {
+    mod fn memcpy(to: *, from: *, count: usize) -> *
+}

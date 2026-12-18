@@ -1,0 +1,165 @@
+//! Running kernels: `gpu.fill`, `update` and `each`, each loaded the first time and kept.
+
+use som::gpu
+
+impl Gpu {
+    /// Fills `items`: item `i` is what `kernel` gives for `i`, worked out on the GPU. Loaded
+    /// the first time, and kept, found again by its source. It can read other buffers, but not
+    /// `items`: one that builds on what's there takes another buffer to fill, or is `update`d.
+    /// `i` is below `items.len`, but where the kernel waits at a `gpu::barrier()`, which every
+    /// thread of the last group reaches. To be timed, it's run through a `Span`:
+    /// `span.fill(gpu, …)`.
+    @contract kernel(i) => i < items.len, "a position in it"
+    pub fn fill<T, F: fn(usize) -> T>(&mut self, items: &mut gpu::Buffer<T>, kernel: F) {
+        let mut untimed = Timer::off()
+        self.run(&mut untimed, items.id, items.len, 0, kernel)
+    }
+
+    /// Fills `image`: the item at position `p` is what `kernel` gives for `p`.
+    pub fn fill<T, F: fn(Vec2i) -> T>(&mut self, image: &mut gpu::Image<T>, kernel: F) {
+        let mut untimed = Timer::off()
+        self.run(&mut untimed, image.id, image.len, image.width, kernel)
+    }
+
+    /// Changes each item of `items` where it is: item `i` becomes what `kernel` gives for `i`
+    /// and the item as it was. Each only sees its own, so they can all change at once. `i` is
+    /// below `items.len`, but where the kernel waits at a `gpu::barrier()`, which every thread
+    /// of the last group reaches.
+    @contract kernel(i, item) => i < items.len, "a position in it"
+    pub fn update<T, F: fn(usize, T) -> T>(&mut self, items: &mut gpu::Buffer<T>, kernel: F) {
+        let mut untimed = Timer::off()
+        self.run(&mut untimed, items.id, items.len, 0, kernel)
+    }
+
+    /// Changes each item of `image` where it is: the item at `p` becomes what `kernel` gives
+    /// for `p` and the item as it was.
+    pub fn update<T, F: fn(Vec2i, T) -> T>(&mut self, image: &mut gpu::Image<T>, kernel: F) {
+        let mut untimed = Timer::off()
+        self.run(&mut untimed, image.id, image.len, image.width, kernel)
+    }
+
+    /// Runs `kernel` `count` times, given `0` to `count - 1`, for what it does: to an `Atomic`
+    /// it captures, which many runs change at once. It fills no buffer. Never given `count` or
+    /// more, but where the kernel waits at a `gpu::barrier()`, which every thread of the last
+    /// group reaches.
+    @contract kernel(i) => i < count, "one of the runs"
+    pub fn each<F: fn(usize)>(&mut self, count: usize, kernel: F) {
+        let mut untimed = Timer::off()
+        self.run_each(&mut untimed, count, kernel)
+    }
+
+    /// The kernel whose source is `wgsl`, as far as it's been loaded.
+    fn kernel_state(&self, wgsl: string) -> KernelState = self.kernel_state_at(wgsl.c_str as *)
+
+    /// What was kept of the kernel whose source is at `source`.
+    fn kernel_state_at(&self, source: *) -> KernelState {
+        for cached in self.kernels.as_slice() if cached.source == source {
+            return cached.state
+        }
+        KernelState { loaded: false, pipeline: zeroed(), bindings: zeroed() }
+    }
+
+    fn keep_kernel(&mut self, wgsl: string, state: KernelState) = self.keep_kernel_at(wgsl.c_str as *, state)
+
+    /// Keeps `state` for the kernel whose source is at `source`.
+    fn keep_kernel_at(&mut self, source: *, state: KernelState) {
+        for cached in self.kernels.as_slice_mut() if cached.source == source {
+            cached.state = state
+            return
+        }
+        self.kernels.push(Cached { source, state })
+    }
+}
+
+/// What a kernel keeps once it's loaded, apart from its source.
+mod struct KernelState {
+    loaded: bool
+    pipeline: WGPUComputePipelineImpl
+    bindings: Bindings
+}
+
+impl Copy for KernelState {}
+
+/// Loads the kernel whose WGSL is `wgsl`: one that `fills` a buffer, or one that gives nothing.
+fn load_kernel(gpu: &mut Gpu, wgsl: string, packing: &Packing, fills: bool) -> KernelState {
+    let module = shader_module(gpu, wgsl)
+    let bindings = bindings(gpu, packing, fills)
+    let d = WGPUComputePipelineDescriptor {
+        label: label(wgsl.c_str)
+        layout: bindings.pipeline_layout
+        compute: WGPUComputeState { module, entry_point: view("cs_main"), ..WGPUComputeState::INIT }
+        ..WGPUComputePipelineDescriptor::INIT
+    }
+    KernelState { loaded: true, pipeline: wgpu_device_create_compute_pipeline(gpu.device, &d), bindings }
+}
+
+impl Gpu {
+    /// Runs `kernel` over the `len` items of storage buffer `id`; over an image `width` wide,
+    /// given after its uniforms for it to work out each item's position, or else `0`. Timed by
+    /// `timer`, if it's made.
+    mod fn run<F>(&mut self, timer: &mut Timer, id: u32, len: usize, width: usize, kernel: F) {
+        let mut packing = Packing::new()
+        let into = &mut packing as *
+        gpu::each_uniform(&kernel, (i, name, value) => pack(into, value))
+        if width > 0 {
+            packing.align(4)
+            packing.word(width as u32)
+        }
+        not_read_while_filled(&packing, id)
+        let wgsl = self.kernel_source(&kernel)
+        self.dispatch(timer, wgsl, &packing, id, len)
+    }
+
+    /// Runs `kernel` `count` times, given its index and `count` after its uniforms.
+    mod fn run_each<F>(&mut self, timer: &mut Timer, count: usize, kernel: F) {
+        let mut packing = Packing::new()
+        let into = &mut packing as *
+        gpu::each_uniform(&kernel, (i, name, value) => pack(into, value))
+        packing.align(4)
+        packing.word(count as u32)
+        let wgsl = self.kernel_source(&kernel)
+        self.dispatch(timer, wgsl, &packing, 0, count)
+    }
+
+    /// Runs the kernel whose WGSL is `wgsl` `len` times, with what `packing` holds, filling
+    /// buffer `id` (0 for none): loaded the first time, and kept with the bind group it was
+    /// last given. Timed, in a pass of its own, if `timer` is made.
+    fn dispatch(&mut self, timer: &mut Timer, wgsl: string, packing: &Packing, id: u32, len: usize) {
+        let mut state = self.kernel_state(wgsl)
+        if !state.loaded {
+            state = load_kernel(self, wgsl, packing, id != 0)
+        }
+        let group = state.bindings.group(self, packing, id)
+        self.keep_kernel(wgsl, state)
+        let offset = self.uniforms(&packing.words as *, state.bindings.size as usize)
+        let groups = ((len + 63) / 64) as u32
+        if !timer.made {
+            let pass = self.compute_pass_of(wgsl.c_str, len as u64, state.bindings.tallies)
+            wgpu_compute_pass_encoder_set_pipeline(pass, state.pipeline)
+            wgpu_compute_pass_encoder_set_bind_group(pass, 0, group, 1, &offset)
+            @if PROFILING {
+                wgpu_compute_pass_encoder_set_bind_group(pass, 1, state.bindings.tallies_group, 0, &offset)
+            }
+            wgpu_compute_pass_encoder_dispatch_workgroups(pass, groups, 1, 1)
+            return
+        }
+        // Timed: a pass of its own, its timestamps written at its start and end.
+        let encoder = self.encoder()
+        let writes = timer.writes()
+        let pass_descriptor = WGPUComputePassDescriptor {
+            label: label(wgsl.c_str)
+            timestamp_writes: &writes as *
+            ..WGPUComputePassDescriptor::INIT
+        }
+        let pass = wgpu_command_encoder_begin_compute_pass(encoder, &pass_descriptor)
+        wgpu_compute_pass_encoder_set_pipeline(pass, state.pipeline)
+        wgpu_compute_pass_encoder_set_bind_group(pass, 0, group, 1, &offset)
+        @if PROFILING {
+            wgpu_compute_pass_encoder_set_bind_group(pass, 1, state.bindings.tallies_group, 0, &offset)
+        }
+        wgpu_compute_pass_encoder_dispatch_workgroups(pass, groups, 1, 1)
+        wgpu_compute_pass_encoder_end(pass)
+        wgpu_compute_pass_encoder_release(pass)
+        timer.read_back(self, encoder)
+    }
+}

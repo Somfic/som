@@ -1,0 +1,238 @@
+//! With `--profile`: how long each pass takes on the GPU and how many threads it runs.
+
+/// With `--profile`: each pass recorded is timed on the GPU, and once the GPU says how long
+/// it took, told to the profiler by its shader, whose WGSL starts with where it's written.
+/// Nothing of it is made or used without.
+mod struct GpuProfile {
+    /// Whether the GPU can say: not every one can.
+    mod can: bool
+    /// Two timestamps for each pass, at its start and end, and where they're resolved to.
+    queries: WGPUQuerySetImpl
+    resolved: WGPUBufferImpl
+    /// Each pass recorded since the last `send`, by its shader's WGSL, and how many threads ran
+    /// it: 0 if that isn't known.
+    shaders: [cstr; MAX_PASSES]
+    threads: [u64; MAX_PASSES]
+    count: u32
+    /// The counters of each shader recorded since the last `send`, each once however many
+    /// passes it ran, and how many: what it counted is copied out of them, together, into
+    /// `tallies`, and read back with the timestamps.
+    tallied: [cstr; MAX_TALLIED]
+    tally_buffers: [WGPUBufferImpl; MAX_TALLIED]
+    tallied_count: u32
+    tallies: WGPUBufferImpl
+    /// Those on their way back, a frame's or so each: while the GPU's still drawing one, the
+    /// next is recorded.
+    readings: [ProfileReading; PROFILE_READINGS]
+}
+
+/// How many shaders' counters are read back with each sending's timestamps: those of any
+/// more are read back with the next.
+@const MAX_TALLIED: usize = 16
+
+/// How many sendings' timestamps can be on their way back at once: when every one is, the
+/// next sending's go untold.
+@const PROFILE_READINGS: usize = 6
+
+/// A sending's timestamps on their way back: its passes' shaders, how many, the reading's
+/// slot (one more, 0 for none), and when it was sent, by the profiler's clock.
+struct ProfileReading {
+    shaders: [cstr; MAX_PASSES]
+    threads: [u64; MAX_PASSES]
+    count: u32
+    slot: usize
+    sent: u64
+    /// The shaders whose counters are read back with it, how many, and their reading's slot
+    /// (one more, 0 for none).
+    tallied: [cstr; MAX_TALLIED]
+    tallied_count: u32
+    tally_slot: usize
+}
+
+impl Gpu {
+    /// With `--profile`, ready to time each pass, if the GPU can.
+    fn profiled(mut self) -> Gpu {
+        @if PROFILING {
+            if self.timing {
+                let q = WGPUQuerySetDescriptor {
+                    type_: WGPUQueryType::Timestamp
+                    count: 2 * MAX_PASSES
+                    ..WGPUQuerySetDescriptor::INIT
+                }
+                self.profile.queries = wgpu_device_create_query_set(self.device, &q)
+                let resolved = WGPUBufferDescriptor {
+                    size: 16 * MAX_PASSES as u64
+                    usage: WGPUBufferUsage::QueryResolve | WGPUBufferUsage::CopySrc
+                    ..WGPUBufferDescriptor::INIT
+                }
+                self.profile.resolved = wgpu_device_create_buffer(self.device, &resolved)
+                let tallies = WGPUBufferDescriptor {
+                    size: (MAX_TALLIED * som::profile::TALLIES * 4) as u64
+                    usage: WGPUBufferUsage::CopyDst | WGPUBufferUsage::CopySrc
+                    ..WGPUBufferDescriptor::INIT
+                }
+                self.profile.tallies = wgpu_device_create_buffer(self.device, &tallies)
+                self.profile.can = true
+            }
+        }
+        self
+    }
+
+    /// With `--profile`: `writes` set to time the next pass, of the shader whose WGSL is
+    /// `wgsl`, if the GPU can and there's room. Whether it was. What it counts, in `tallies`, is
+    /// read back with its time.
+    fn profile_pass(
+        &mut self
+        writes: &mut WGPUPassTimestampWrites
+        wgsl: cstr
+        threads: u64
+        tallies: WGPUBufferImpl
+    ) -> bool {
+        if !self.profile.can {
+            return false
+        }
+        if self.profile.count >= MAX_PASSES {
+            som::profile::gpu_untimed(wgsl, threads)
+            return false
+        }
+        let i = self.profile.count
+        self.profile.shaders[i as usize] = wgsl
+        self.profile.threads[i as usize] = threads
+        self.profile.count += 1
+        let mut known = false
+        for k in 0..MAX_TALLIED if k < self.profile.tallied_count as usize && self.profile.tallied[k] as * == wgsl as *{
+            known = true
+        }
+        if !known && (self.profile.tallied_count as usize) < MAX_TALLIED {
+            self.profile.tallied[self.profile.tallied_count as usize] = wgsl
+            self.profile.tally_buffers[self.profile.tallied_count as usize] = tallies
+            self.profile.tallied_count += 1
+        }
+        *writes = WGPUPassTimestampWrites {
+            query_set: self.profile.queries
+            beginning_of_pass_write_index: 2 * i
+            end_of_pass_write_index: 2 * i + 1
+            ..WGPUPassTimestampWrites::INIT
+        }
+        true
+    }
+
+    /// With `--profile`: the `count` passes recorded, which can't be timed, told to the profiler
+    /// still, so it knows how many there were.
+    fn profile_untimed(&self, count: u32) {
+        for i in 0..MAX_PASSES as usize {
+            if i >= count as usize {
+                break
+            }
+            som::profile::gpu_untimed(self.profile.shaders[i], self.profile.threads[i])
+        }
+    }
+
+    /// With `--profile`, before what's recorded is sent: its passes' timestamps read back, unless
+    /// those sent before still are on their way, when these go untold.
+    fn profile_send(&mut self) {
+        let count = self.profile.count
+        self.profile.count = 0
+        if count == 0 {
+            return
+        }
+        let mut free = PROFILE_READINGS
+        for r in 0..PROFILE_READINGS {
+            if self.profile.readings[r].slot == 0 && self.profile.readings[r].tally_slot == 0 {
+                free = r
+                break
+            }
+        }
+        if free >= PROFILE_READINGS {
+            self.profile_untimed(count)
+            return
+        }
+        // Resolved and copied out in this sending, before the next uses the queries again.
+        let encoder = self.pending
+        wgpu_command_encoder_resolve_query_set(encoder, self.profile.queries, 0, 2 * count, self.profile.resolved, 0)
+        let at = self.start_reading(self.profile.resolved, 16 * count as usize)
+        if at >= MAX_READINGS {
+            self.profile_untimed(count)
+            return
+        }
+        // What each shader counted, copied out together and cleared, to count on from 0.
+        let tallied = self.profile.tallied_count as usize
+        self.profile.tallied_count = 0
+        let bytes = som::profile::TALLIES * 4
+        let mut tally_slot: usize = 0
+        if tallied > 0 {
+            for k in 0..MAX_TALLIED if k < tallied {
+                let buffer = self.profile.tally_buffers[k]
+                wgpu_command_encoder_copy_buffer_to_buffer(
+                    encoder
+                    buffer
+                    0
+                    self.profile.tallies
+                    (k * bytes) as u64
+                    bytes as u64
+                )
+                wgpu_command_encoder_clear_buffer(encoder, buffer, 0, bytes as u64)
+            }
+            let reading = self.start_reading(self.profile.tallies, tallied * bytes)
+            if reading < MAX_READINGS {
+                tally_slot = reading + 1
+            }
+        }
+        self.profile.readings[free] = ProfileReading {
+            shaders: self.profile.shaders
+            threads: self.profile.threads
+            count
+            slot: at + 1
+            sent: som::profile::now()
+            tallied: self.profile.tallied
+            tallied_count: tallied as u32
+            tally_slot
+        }
+    }
+
+    /// With `--profile`: the passes read back, if they are, told to the profiler.
+    fn profile_read(&mut self) {
+        for r in 0..PROFILE_READINGS {
+            // What its shaders counted, apart: it may be back before or after the timestamps.
+            let tally_slot = self.profile.readings[r].tally_slot
+            let count = self.profile.readings[r].tallied_count as usize
+            let mut words: [u32; MAX_TALLIED * som::profile::TALLIES] = zeroed()
+            if tally_slot > 0
+                && self.finish_reading(tally_slot - 1, &mut words as *, count * som::profile::TALLIES * 4) {
+                self.profile.readings[r].tally_slot = 0
+                for k in 0..MAX_TALLIED if k < count {
+                    som::profile::gpu_tallies(self.profile.readings[r].tallied[k], &words as *, (
+                        k * som::profile::TALLIES
+                    ) as u64)
+                }
+            }
+            let slot = self.profile.readings[r].slot
+            if slot == 0 {
+                continue
+            }
+            let count = self.profile.readings[r].count
+            let mut ticks: [u64; 2 * MAX_PASSES] = zeroed()
+            if !self.finish_reading(slot - 1, &mut ticks as *, 16 * count as usize) {
+                continue
+            }
+            self.profile.readings[r].slot = 0
+            let period = wgpuQueueGetTimestampPeriod(self.queue) as f64
+            let ns = (t: u64) => (t as f64 * period) as u64
+            let first = ns(ticks[0])
+            let sent = self.profile.readings[r].sent
+            for i in 0..MAX_PASSES as usize {
+                if i >= count as usize {
+                    break
+                }
+                som::profile::gpu_pass(
+                    self.profile.readings[r].shaders[i]
+                    self.profile.readings[r].threads[i]
+                    sent
+                    first
+                    ns(ticks[2 * i])
+                    ns(ticks[2 * i + 1])
+                )
+            }
+        }
+    }
+}

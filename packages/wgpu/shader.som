@@ -1,0 +1,322 @@
+//! Fragment shaders drawn over the window or part of it (`Shader`, `gpu.fullscreen`), and
+//! what every draw is made with: shader modules, blends.
+
+use som::gpu
+
+impl Gpu {
+    /// Draws fragment shader `shader`, a closure taking a `Fragment`, over the whole window, or the part
+    /// of it `draw_in` gave.
+    pub fn fullscreen<P: gpu::Pixel, U: fn(gpu::Fragment) -> P>(&mut self, shader: U) {
+        let wgsl = self.shader_source(&shader)
+        let mut s: Shader<U> = Shader::of(self.shader_state(wgsl), wgsl)
+        s.fullscreen(self, shader)
+        self.keep_shader(wgsl, s.state())
+    }
+
+    /// Draws fragment shader `shader`, a closure taking a `Fragment`, as large as fits in the
+    /// window in the shape of `width` by `height`, in its middle: a 64 by 32 screen in a
+    /// window of any shape, with bars of what's there already beside it or above and below,
+    /// black at the start of a frame. Its `frag.uv` and `frag.size` are of what it's drawn
+    /// in, not the window.
+    pub fn fitted<P: gpu::Pixel, U: fn(gpu::Fragment) -> P>(&mut self, width: f32, height: f32, shader: U) {
+        let (ax, ay, aw, ah) = self.area()
+        let scale = (aw as f32 / width).min(ah as f32 / height)
+        let (w, h) = (width * scale, height * scale)
+        let x = ax as f32 + (aw as f32 - w) / 2.0
+        let y = ay as f32 + (ah as f32 - h) / 2.0
+        let wgsl = self.shader_source(&shader)
+        let mut s: Shader<U> = Shader::of(self.shader_state(wgsl), wgsl)
+        s.draw(self, x, y, w, h, shader)
+        self.keep_shader(wgsl, s.state())
+    }
+
+    fn shader_state(&self, wgsl: string) -> ShaderState {
+        let source = wgsl.c_str as *
+        for cached in self.shaders.as_slice() if cached.source == source {
+            return cached.state
+        }
+        ShaderState { loaded: false, pipeline: zeroed(), bindings: zeroed() }
+    }
+
+    fn keep_shader(&mut self, wgsl: string, state: ShaderState) {
+        let source = wgsl.c_str as *
+        for cached in self.shaders.as_slice_mut() if cached.source == source {
+            cached.state = state
+            return
+        }
+        self.shaders.push(Cached { source, state })
+    }
+}
+
+/// What a GPU debugger (RenderDoc, Nsight, Xcode) calls what's made from the WGSL `wgsl`: its
+/// first line, where the compiler says it's written, `main.som:12`, without the `// `.
+mod fn label(wgsl: cstr) -> WGPUStringView {
+    let text = wgsl as *u8
+    let mut start: usize = 0
+    while text.take(start) == '/' || text.take(start) == ' ' {
+        start += 1
+    }
+    let mut end = start
+    while text.take(end) != '\n' && text.take(end) != 0 {
+        end += 1
+    }
+    WGPUStringView { data: text.at(start) as *u8 as cstr, length: end - start }
+}
+
+mod fn shader_module(gpu: &mut Gpu, wgsl: string) -> WGPUShaderModuleImpl {
+    let source = WGPUShaderSourceWGSL {
+        code: WGPUStringView { data: wgsl.c_str, length: wgsl.len }
+        ..WGPUShaderSourceWGSL::INIT
+    }
+    let d = WGPUShaderModuleDescriptor {
+        next_in_chain: &source as *
+        label: label(wgsl.c_str)
+        ..WGPUShaderModuleDescriptor::INIT
+    }
+    // Without the checks som's own make needless (`KEPT_CHECKS`), where wgpu-native has it.
+    @if !WEB {
+        if wgpuDeviceCreateShaderModuleTrusted as * != null() {
+            return wgpuDeviceCreateShaderModuleTrusted(gpu.device, &d, KEPT_CHECKS)
+        }
+    }
+    wgpu_device_create_shader_module(gpu.device, &d)
+}
+
+/// Drawn over what's there by its alpha.
+mod @const OVER: WGPUBlendState = WGPUBlendState {
+    color: WGPUBlendComponent {
+        operation: WGPUBlendOperation::Add
+        src_factor: WGPUBlendFactor::SrcAlpha
+        dst_factor: WGPUBlendFactor::OneMinusSrcAlpha
+    }
+    alpha: WGPUBlendComponent {
+        operation: WGPUBlendOperation::Add
+        src_factor: WGPUBlendFactor::One
+        dst_factor: WGPUBlendFactor::OneMinusSrcAlpha
+    }
+}
+
+/// Added to what's there.
+mod @const ADD: WGPUBlendState = WGPUBlendState {
+    color: WGPUBlendComponent {
+        operation: WGPUBlendOperation::Add
+        src_factor: WGPUBlendFactor::One
+        dst_factor: WGPUBlendFactor::One
+    }
+    alpha: WGPUBlendComponent {
+        operation: WGPUBlendOperation::Add
+        src_factor: WGPUBlendFactor::One
+        dst_factor: WGPUBlendFactor::One
+    }
+}
+
+/// Laid over what's there by its alpha, its colour already multiplied by it.
+mod @const PREMULTIPLIED: WGPUBlendState = WGPUBlendState {
+    color: WGPUBlendComponent {
+        operation: WGPUBlendOperation::Add
+        src_factor: WGPUBlendFactor::One
+        dst_factor: WGPUBlendFactor::OneMinusSrcAlpha
+    }
+    alpha: WGPUBlendComponent {
+        operation: WGPUBlendOperation::Add
+        src_factor: WGPUBlendFactor::One
+        dst_factor: WGPUBlendFactor::OneMinusSrcAlpha
+    }
+}
+
+/// How what a material draws to a `Target`, a layer or a face meets what's there: `Material::blend`.
+@Copy @Eq
+pub enum Blend {
+    /// Written over it as it is.
+    Written
+    /// Added to it, each channel: a count, each fragment giving 1, or light that adds up.
+    Added
+    /// Laid over it as far as its alpha covers it, its colour already that much of itself
+    /// (premultiplied): what both hides what's behind and gives light of its own, as smoke
+    /// and steam do. Each triangle is laid over those drawn before it, so what overlaps is
+    /// drawn from the back.
+    Over
+}
+
+/// Triangles, both sides drawn.
+mod @const TRIANGLES: WGPUPrimitiveState = WGPUPrimitiveState {
+    topology: WGPUPrimitiveTopology::TriangleList
+    front_face: WGPUFrontFace::Ccw
+    cull_mode: WGPUCullMode::None
+    ..WGPUPrimitiveState::INIT
+}
+
+/// A pass drawing to this frame's view: over what's drawn, or cleared to black if nothing
+/// is yet.
+mod fn frame_attachment(gpu: &mut Gpu) -> WGPURenderPassColorAttachment {
+    let load_op = if gpu.cleared { WGPULoadOp::Load } else { WGPULoadOp::Clear }
+    gpu.cleared = true
+    WGPURenderPassColorAttachment {
+        view: gpu.view
+        load_op
+        store_op: WGPUStoreOp::Store
+        clear_value: WGPUColor { r: 0.0, g: 0.0, b: 0.0, a: if gpu.transparent { 0.0 } else { 1.0 } }
+        ..WGPURenderPassColorAttachment::INIT
+    }
+}
+
+/// A fragment shader drawn with WebGPU, loaded the first time it's drawn: a closure,
+/// `(frag) => …`, whose captures are its uniforms (`Shader::empty()`, each closure written
+/// out its own shader, so one `Shader` draws one); or a function and its struct
+/// of uniforms (`Shader::fragment(stripes)`). What it gives is blended over what's drawn by
+/// its alpha.
+pub struct Shader<U> {
+    loaded: bool
+    shader: gpu::Compiled<U>
+    pipeline: WGPURenderPipelineImpl
+    bindings: Bindings
+    /// Where each draw's start and end are written on the GPU, if the GPU can say: see
+    /// `ms`. Only a shader of your own is timed, one `gpu.fullscreen` keeps can't be asked.
+    timer: Timer
+    can_time: bool
+}
+
+impl<P: gpu::Pixel, U: fn(gpu::Fragment) -> P> Shader<U> {
+    /// For a shader closure, drawn below: the bound is what tells it `frag` is a `Fragment`.
+    /// Nothing is loaded yet: it is, the first time it's drawn.
+    pub fn empty() -> Shader<U> {
+        Shader {
+            loaded: false
+            shader: gpu::Compiled { wgsl: "" }
+            pipeline: zeroed()
+            bindings: zeroed()
+            timer: Timer::off()
+            can_time: true
+        }
+    }
+}
+
+/// What a `Shader` keeps once it's loaded, apart from its source.
+mod struct ShaderState {
+    loaded: bool
+    pipeline: WGPURenderPipelineImpl
+    bindings: Bindings
+}
+
+impl Copy for ShaderState {}
+
+impl<U> Shader<U> {
+    /// The shader `wgsl` is, as far as it was loaded.
+    fn of(state: ShaderState, wgsl: string) -> Shader<U> {
+        Shader {
+            loaded: state.loaded
+            shader: gpu::Compiled { wgsl }
+            pipeline: state.pipeline
+            bindings: state.bindings
+            timer: Timer::off()
+            can_time: false
+        }
+    }
+
+    fn state(&self) -> ShaderState = ShaderState {
+        loaded: self.loaded
+        pipeline: self.pipeline
+        bindings: self.bindings
+    }
+
+    /// Fragment shader `entry`, a function, drawn with a `U` of uniforms.
+    pub fn fragment<P: gpu::Pixel, F: fn(gpu::Fragment, &U) -> P>(entry: F) -> Shader<U> {
+        Shader {
+            loaded: false
+            shader: gpu::Compiled::fragment(entry)
+            pipeline: zeroed()
+            bindings: zeroed()
+            timer: Timer::off()
+            can_time: true
+        }
+    }
+
+    /// The shader, closure `uniforms`, over the whole window, or the part of it `Gpu::draw_in` gave.
+    pub fn fullscreen(&mut self, gpu: &mut Gpu, uniforms: U) {
+        let (x, y, width, height) = gpu.area()
+        self.draw(gpu, x as f32, y as f32, width as f32, height as f32, uniforms)
+    }
+
+    /// The shader, closure `uniforms`, over `width` by `height` pixels at `x`, `y`: its
+    /// `frag.uv` goes from (0, 0) at the top left to (1, 1) at the bottom right.
+    /// Only what's inside the window is drawn: a shader partly outside it is squeezed into
+    /// the part inside.
+    pub fn draw(&mut self, gpu: &mut Gpu, x: f32, y: f32, width: f32, height: f32, uniforms: U) {
+        // WebGPU draws only inside what's drawn to.
+        let left = x.max(0.0)
+        let top = y.max(0.0)
+        let right = (x + width).min(gpu.width as f32)
+        let bottom = (y + height).min(gpu.height as f32)
+        if !gpu.drawing || right <= left || bottom <= top {
+            return
+        }
+        let mut packing = Packing::new()
+        let into = &mut packing as *
+        self.shader.each(&uniforms, (i, name, value) => pack(into, value))
+        if !self.loaded {
+            if self.shader.wgsl.len == 0 {
+                self.shader.wgsl = gpu.shader_source(&uniforms)
+            }
+            self.load(gpu, self.shader.wgsl, &packing)
+        }
+        let group = self.bindings.group(gpu, &packing, 0)
+        let offset = gpu.uniforms(&packing.words as *, self.bindings.size as usize)
+        let encoder = gpu.encoder()
+        let attachment = frame_attachment(gpu)
+        let mut pass_descriptor = WGPURenderPassDescriptor {
+            color_attachment_count: 1
+            color_attachments: &attachment as *
+            ..WGPURenderPassDescriptor::INIT
+        }
+        let pixels = ((right - left) * (bottom - top)) as u64
+        let writes = self.timer.writes()
+        if self.timer.made {
+            pass_descriptor.timestamp_writes = &writes as *
+        }
+        let pass = gpu.render_pass(encoder, &mut pass_descriptor, self.shader.wgsl.c_str, pixels, self.bindings.tallies)
+        wgpu_render_pass_encoder_set_pipeline(pass, self.pipeline)
+        wgpu_render_pass_encoder_set_bind_group(pass, 0, group, 1, &offset)
+        @if PROFILING {
+            wgpu_render_pass_encoder_set_bind_group(pass, 1, self.bindings.tallies_group, 0, &offset)
+        }
+        wgpu_render_pass_encoder_set_viewport(pass, left, top, right - left, bottom - top, 0.0, 1.0)
+        wgpu_render_pass_encoder_draw(pass, 3, 1, 0, 0)
+        wgpu_render_pass_encoder_end(pass)
+        wgpu_render_pass_encoder_release(pass)
+        if self.timer.made {
+            self.timer.read_back(gpu, encoder)
+        }
+    }
+
+    /// How long a recent draw took on the GPU, in milliseconds: the latest the GPU's said,
+    /// without waiting for it, so a frame or so behind. 0 where the GPU can't say, or before
+    /// it's said for any draw.
+    pub fn ms(&mut self, gpu: &mut Gpu) -> f32 = self.timer.ms(gpu)
+
+    fn load(&mut self, gpu: &mut Gpu, wgsl: string, packing: &Packing) {
+        let module = shader_module(gpu, wgsl)
+        self.bindings = bindings(gpu, packing, false)
+        let blend = OVER
+        let target = WGPUColorTargetState { format: gpu.format, blend: &blend as *, ..WGPUColorTargetState::INIT }
+        let fragment = WGPUFragmentState {
+            module,
+            entry_point: view("fs_main")
+            target_count: 1
+            targets: &target as *
+            ..WGPUFragmentState::INIT
+        }
+        let d = WGPURenderPipelineDescriptor {
+            label: label(wgsl.c_str)
+            layout: self.bindings.pipeline_layout
+            vertex: WGPUVertexState { module, entry_point: view("vs_main"), ..WGPUVertexState::INIT }
+            primitive: TRIANGLES
+            fragment: &fragment as *
+            ..WGPURenderPipelineDescriptor::INIT
+        }
+        self.pipeline = wgpu_device_create_render_pipeline(gpu.device, &d)
+        self.loaded = true
+        if self.can_time {
+            self.timer = Timer::on(gpu)
+        }
+    }
+}
