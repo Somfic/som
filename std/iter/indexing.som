@@ -5,7 +5,7 @@ pub trait Index: Sized {
     pub fn at(self: &Self, index: usize) -> &Item
 
     pub fn get(self: &Self, index: usize) -> &Item? {
-        return self.at(index) if index < self.len
+        return .at(index) if index < .len
         none
     }
 }
@@ -17,7 +17,7 @@ pub trait IndexMut: Index {
 
     @unchanged .len
     pub fn get_mut(self: &mut Self, index: usize) -> &mut Self::Item? {
-        return self.at_mut(index) if index < self.len
+        return .at_mut(index) if index < .len
         none
     }
 }

@@ -180,7 +180,7 @@ fn in_leg(skeleton: &anim::Skeleton, morphology: &Morphology, i: usize) -> bool 
 fn leg_of(skeleton: &anim::Skeleton, morphology: &Morphology, i: usize) -> usize? {
     for l in 0..morphology.limbs.len {
         let limb = &morphology.limbs[l]
-        if limb.kind != Leg { continue }
+        continue if limb.kind != Leg
         for j in &limb.chain if j == i { return l }
         let end = limb.end()
         if end { return l if hangs_from(skeleton, i, end) }

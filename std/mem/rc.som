@@ -17,7 +17,7 @@ impl<T> Rc<T> {
         Rc { ptr }
     }
 
-    pub fn get(&self) -> &T = &self.ptr.at(0).value
+    pub fn get(&self) -> &T = &.ptr.at(0).value
 
     pub prop count = .ptr.at(0).count
 }

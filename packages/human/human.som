@@ -125,7 +125,7 @@ fn articulation_of(
 /// Whether joint `i` is the end of an arm in `limbs`: the hand, which its wrist is.
 fn is_wrist(limbs: &List<ragdoll::Limb>, i: usize) -> bool {
     for limb in limbs {
-        if limb.kind != Arm { continue }
+        continue if limb.kind != Arm
         let end = limb.end() else continue
         return true if end == i
     }

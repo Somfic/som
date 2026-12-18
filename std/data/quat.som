@@ -64,7 +64,7 @@ impl Quat {
         cos = cos * sign
         // Close enough that the angle between is nearly 0, where dividing by its sine is dividing
         // by nothing: the straight line is the arc.
-        return self.nlerp(to, t) if cos > 0.9995
+        return .nlerp(to, t) if cos > 0.9995
         let angle = cos.acos()
         let sine = angle.sin()
         let from_by = ((1.0 - t) * angle).sin() / sine

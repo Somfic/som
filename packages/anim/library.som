@@ -141,7 +141,7 @@ impl Library {
         let mut found: List<usize> = List::empty()
         let this = .listings.get(i) else return found
         for j in 0..self.listings.len {
-            let other = .listings.get(j) else continue
+            let other = &.listings[j]
             if other.group == this.group { found.push(j) }
         }
         found
@@ -195,7 +195,7 @@ impl Library {
         let mut found: List<Group> = List::empty()
         let mut place: Map<string, usize> = Map::empty()
         for i in 0..self.listings.len {
-            let l = .listings.get(i) else continue
+            let l = &.listings[i]
             continue if !is_person(&l.actor)
             let at = place.get(&l.group)
             if at {

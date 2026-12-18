@@ -34,15 +34,15 @@ pub fn next_stance(stance: Stance, speed: f32, height: f32?, held: f32) -> Stanc
     if height { clear = height > FALL_HEIGHT }
     match stance {
         Resting => {
-            if speed > FALL_SPEED && clear { return Falling }
+            return Falling if speed > FALL_SPEED && clear
             Resting
         }
         Falling => {
-            if !clear { return Landed }
+            return Landed if !clear
             Falling
         }
         Landed => {
-            if held > LANDED_HOLD + LANDED_RELAX { return Resting }
+            return Resting if held > LANDED_HOLD + LANDED_RELAX
             Landed
         }
     }
@@ -52,27 +52,23 @@ pub fn next_stance(stance: Stance, speed: f32, height: f32?, held: f32) -> Stanc
 pub fn tip_of(down: Vec3, forward: Vec3) -> Tip = if down.dot(forward) >= -0.1 { Forward } else { Backward }
 
 /// How much of its pull to its posture a body has in `stance`, `held` seconds in, when it is `usual` otherwise: all of it while falling and as it lands, and then back to what it is usually over the time it takes to relax.
-pub fn bracing(stance: Stance, held: f32, usual: f32) -> f32 {
-    match stance {
-        Resting => usual
-        Falling => 1.0
-        Landed => {
-            return 1.0 if held <= LANDED_HOLD
-            let along = ((held - LANDED_HOLD) / LANDED_RELAX).clamp(0.0, 1.0)
-            1.0 + (usual - 1.0) * along
-        }
+pub fn bracing(stance: Stance, held: f32, usual: f32) -> f32 = match stance {
+    Resting => usual
+    Falling => 1.0
+    Landed => {
+        return 1.0 if held <= LANDED_HOLD
+        let along = ((held - LANDED_HOLD) / LANDED_RELAX).clamp(0.0, 1.0)
+        1.0 + (usual - 1.0) * along
     }
 }
 
 /// How much of a reflex a body in `stance`, `held` seconds in, has on: all of it falling and as it lands, then less over the time it takes to relax.
-pub fn envelope(stance: Stance, held: f32) -> f32 {
-    match stance {
-        Resting => 0.0
-        Falling => 1.0
-        Landed => {
-            return 1.0 if held <= LANDED_HOLD
-            (1.0 - (held - LANDED_HOLD) / LANDED_RELAX).clamp(0.0, 1.0)
-        }
+pub fn envelope(stance: Stance, held: f32) -> f32 = match stance {
+    Resting => 0.0
+    Falling => 1.0
+    Landed => {
+        return 1.0 if held <= LANDED_HOLD
+        (1.0 - (held - LANDED_HOLD) / LANDED_RELAX).clamp(0.0, 1.0)
     }
 }
 

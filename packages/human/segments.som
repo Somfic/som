@@ -31,29 +31,27 @@ impl Segment {
     /// How much of the body's weight one of this segment is, from 0 to 1 (a person has two of each of the limb's). The numbers are Plagenhoef, Evans and Abdelnour's
     /// ("Anatomical data for analyzing human motion", Research Quarterly for Exercise and Sport, 1983, Table 4: living people, 35 men and 100 women, measured by how much water they displace),
     /// which add up to 1 for each: the trunk's is their whole trunk's less the head and neck's.
-    pub fn fraction(self, woman: bool) -> f32 {
-        if woman {
-            match self {
-                Hand => 0.0050
-                Forearm => 0.0157
-                UpperArm => 0.0290
-                Foot => 0.0133
-                Shank => 0.0535
-                Thigh => 0.1175
-                HeadAndNeck => 0.0820
-                Trunk => 0.4500
-            }
-        } else {
-            match self {
-                Hand => 0.0065
-                Forearm => 0.0187
-                UpperArm => 0.0325
-                Foot => 0.0143
-                Shank => 0.0475
-                Thigh => 0.1050
-                HeadAndNeck => 0.0826
-                Trunk => 0.4684
-            }
+    pub fn fraction(self, woman: bool) -> f32 = if woman {
+        match self {
+            Hand => 0.0050
+            Forearm => 0.0157
+            UpperArm => 0.0290
+            Foot => 0.0133
+            Shank => 0.0535
+            Thigh => 0.1175
+            HeadAndNeck => 0.0820
+            Trunk => 0.4500
+        }
+    } else {
+        match self {
+            Hand => 0.0065
+            Forearm => 0.0187
+            UpperArm => 0.0325
+            Foot => 0.0143
+            Shank => 0.0475
+            Thigh => 0.1050
+            HeadAndNeck => 0.0826
+            Trunk => 0.4684
         }
     }
 }
@@ -66,18 +64,16 @@ mod fn segment_of(skeleton: &anim::Skeleton, joints: &Joints, i: usize) -> (Segm
     while at >= 0 && steps < skeleton.count {
         let name = skeleton.names.get(at) else break
         let own = at as usize == i
-        if *name == joints.left_hip || *name == joints.right_hip { return (Thigh, at as usize * 2) }
-        if *name == joints.left_knee || *name == joints.right_knee { return (Shank, at as usize * 2) }
-        if *name == joints.left_ankle || *name == joints.right_ankle { return (Foot, at as usize * 2) }
-        if *name == joints.left_shoulder || *name == joints.right_shoulder {
-            return (UpperArm, at as usize * 2)
-        }
+        return (Thigh, at as usize * 2) if *name == joints.left_hip || *name == joints.right_hip
+        return (Shank, at as usize * 2) if *name == joints.left_knee || *name == joints.right_knee
+        return (Foot, at as usize * 2) if *name == joints.left_ankle || *name == joints.right_ankle
+        return (UpperArm, at as usize * 2) if *name == joints.left_shoulder || *name == joints.right_shoulder
         if *name == joints.left_elbow || *name == joints.right_elbow {
-            if own { return (Forearm, at as usize * 2) }
+            return (Forearm, at as usize * 2) if own
             // The hand is what hangs from the elbow: all of it, one weight.
             return (Hand, at as usize * 2 + 1)
         }
-        if *name == joints.neck { return (HeadAndNeck, at as usize * 2) }
+        return (HeadAndNeck, at as usize * 2) if *name == joints.neck
         let parent = skeleton.parents.get(at) else break
         at = *parent
         steps += 1

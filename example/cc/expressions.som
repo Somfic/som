@@ -51,7 +51,7 @@ impl Compiler {
     /// `a || b || …`: 1 as soon as one is nonzero, without evaluating the rest.
     mod fn or_else(&mut self) {
         .and_also()
-        return if !self.is("||")
+        return if !.is("||")
         let yes = .label()
         let done = .label()
         .emit("cbnz x0, " + yes)
@@ -69,7 +69,7 @@ impl Compiler {
     /// `a && b && …`: 0 as soon as one is zero, without evaluating the rest.
     mod fn and_also(&mut self) {
         .equality()
-        return if !self.is("&&")
+        return if !.is("&&")
         let no = .label()
         let done = .label()
         .emit("cbz x0, " + no)
@@ -117,11 +117,11 @@ impl Compiler {
     }
 
     /// `x0 = x1 op x0`.
-    mod fn arithmetic(&mut self, op: string) = if op == "+" { self.emit("add x0, x1, x0") } else if op == "-" {
-        self.emit("sub x0, x1, x0")
-    } else if op == "*" { self.emit("mul x0, x1, x0") } else if op == "/" { self.emit("sdiv x0, x1, x0") } else {
-        self.emit("sdiv x2, x1, x0")
-        self.emit("msub x0, x2, x0, x1")
+    mod fn arithmetic(&mut self, op: string) = if op == "+" { .emit("add x0, x1, x0") } else if op == "-" {
+        .emit("sub x0, x1, x0")
+    } else if op == "*" { .emit("mul x0, x1, x0") } else if op == "/" { .emit("sdiv x0, x1, x0") } else {
+        .emit("sdiv x2, x1, x0")
+        .emit("msub x0, x2, x0, x1")
     }
 
     mod fn additive(&mut self) {
@@ -148,24 +148,24 @@ impl Compiler {
         }
     }
 
-    mod fn unary(&mut self) = if self.eat("-") {
-        self.unary()
-        self.emit("neg x0, x0")
-    } else if self.eat("+") {
-        self.unary()
-    } else if self.eat("!") {
-        self.unary()
-        self.emit("cmp x0, #0")
-        self.emit("cset x0, eq")
-    } else if self.is("++") || self.is("--") {
-        let op = self.text()
-        self.pos = self.pos + 1
-        let name = self.name()
-        self.load(&name)
-        self.emit(if op == "++" { "add x0, x0, #1" } else { "sub x0, x0, #1" })
-        self.store(&name)
+    mod fn unary(&mut self) = if .eat("-") {
+        .unary()
+        .emit("neg x0, x0")
+    } else if .eat("+") {
+        .unary()
+    } else if .eat("!") {
+        .unary()
+        .emit("cmp x0, #0")
+        .emit("cset x0, eq")
+    } else if .is("++") || .is("--") {
+        let op = .text()
+        .pos = .pos + 1
+        let name = .name()
+        .load(&name)
+        .emit(if op == "++" { "add x0, x0, #1" } else { "sub x0, x0, #1" })
+        .store(&name)
     } else {
-        self.primary()
+        .primary()
     }
 
     mod fn primary(&mut self) {

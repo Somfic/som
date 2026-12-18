@@ -41,7 +41,7 @@ impl char {
 
     /// `'é'` as `'É'`; anything without an uppercase form, `'ß'`, `'ÿ'`, as it is.
     pub fn to_upper(self) -> char {
-        return (self as u32 - 32) as char if self.is_lower() && self != 'ß' && self != 'ÿ'
+        return (self as u32 - 32) as char if .is_lower() && self != 'ß' && self != 'ÿ'
         self
     }
 

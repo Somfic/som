@@ -27,23 +27,14 @@ pub struct Ranges {
 
 impl Role {
     /// How far a joint of this role goes. The spine's and the neck's are for one of the joints they are made of: the whole is the sum of them.
-    pub fn ranges(self) -> Ranges {
-        match self {
-            Hip => Ranges { flex: 120.0, extend: 20.0, side_in: 30.0, side_out: 45.0, turn_in: 35.0, turn_out: 45.0 }
-            Shoulder => Ranges {
-                flex: 180.0
-                extend: 60.0
-                side_in: 40.0
-                side_out: 150.0
-                turn_in: 70.0
-                turn_out: 90.0
-            }
-            Spine => Ranges { flex: 25.0, extend: 12.0, side_in: 12.0, side_out: 12.0, turn_in: 15.0, turn_out: 15.0 }
-            Neck => Ranges { flex: 25.0, extend: 30.0, side_in: 20.0, side_out: 20.0, turn_in: 35.0, turn_out: 35.0 }
-            Head => Ranges { flex: 25.0, extend: 30.0, side_in: 20.0, side_out: 20.0, turn_in: 40.0, turn_out: 40.0 }
-            Ankle => Ranges { flex: 20.0, extend: 45.0, side_in: 20.0, side_out: 20.0, turn_in: 15.0, turn_out: 15.0 }
-            Other => Ranges { flex: 35.0, extend: 35.0, side_in: 35.0, side_out: 35.0, turn_in: 25.0, turn_out: 25.0 }
-        }
+    pub fn ranges(self) -> Ranges = match self {
+        Hip => Ranges { flex: 120.0, extend: 20.0, side_in: 30.0, side_out: 45.0, turn_in: 35.0, turn_out: 45.0 }
+        Shoulder => Ranges { flex: 180.0, extend: 60.0, side_in: 40.0, side_out: 150.0, turn_in: 70.0, turn_out: 90.0 }
+        Spine => Ranges { flex: 25.0, extend: 12.0, side_in: 12.0, side_out: 12.0, turn_in: 15.0, turn_out: 15.0 }
+        Neck => Ranges { flex: 25.0, extend: 30.0, side_in: 20.0, side_out: 20.0, turn_in: 35.0, turn_out: 35.0 }
+        Head => Ranges { flex: 25.0, extend: 30.0, side_in: 20.0, side_out: 20.0, turn_in: 40.0, turn_out: 40.0 }
+        Ankle => Ranges { flex: 20.0, extend: 45.0, side_in: 20.0, side_out: 20.0, turn_in: 15.0, turn_out: 15.0 }
+        Other => Ranges { flex: 35.0, extend: 35.0, side_in: 35.0, side_out: 35.0, turn_in: 25.0, turn_out: 25.0 }
     }
 }
 
@@ -51,10 +42,10 @@ impl Role {
 /// (the waist and the ones before it) a collar bone, which points to the side and not up, is told from them by `anatomical_joint`, which knows which way a bone points.
 pub fn role_of(skeleton: &anim::Skeleton, joints: &Joints, i: usize) -> Role {
     let name = skeleton.names.get(i) else return Other
-    if *name == joints.left_hip || *name == joints.right_hip { return Hip }
-    if *name == joints.left_shoulder || *name == joints.right_shoulder { return Shoulder }
-    if *name == joints.left_ankle || *name == joints.right_ankle { return Ankle }
-    if *name == joints.neck { return Neck }
+    return Hip if *name == joints.left_hip || *name == joints.right_hip
+    return Shoulder if *name == joints.left_shoulder || *name == joints.right_shoulder
+    return Ankle if *name == joints.left_ankle || *name == joints.right_ankle
+    return Neck if *name == joints.neck
     let part = segment_of(skeleton, joints, i)
     match part[0] {
         HeadAndNeck => {
@@ -62,13 +53,13 @@ pub fn role_of(skeleton: &anim::Skeleton, joints: &Joints, i: usize) -> Role {
             let above = skeleton.parents.get(i) else return Other
             if *above >= 0 {
                 let upper = skeleton.names.get(*above) else return Other
-                if *upper == joints.neck { return Head }
+                return Head if *upper == joints.neck
             }
             Other
         }
         Trunk => {
             let above = skeleton.parents.get(i) else return Other
-            if *above < 0 { return Other }
+            return Other if *above < 0
             Spine
         }
         _ => Other

@@ -74,17 +74,17 @@ fn intersect(shape: &Shape, ray: Ray) -> f64? = match shape {
         let b = oc.dot(ray.dir)
         let c = oc.dot(oc) - radius * radius
         let disc = b * b - c
-        if disc < 0.0 { return none }
+        return none if disc < 0.0
         let root = disc.sqrt()
         let near = -b - root
-        if near > EPSILON { return near }
+        return near if near > EPSILON
         let far = -b + root
-        if far > EPSILON { return far }
+        return far if far > EPSILON
         none
     }
     Plane { point, normal, .. } => {
         let denom = normal.dot(ray.dir)
-        if c::fabs(denom) < EPSILON { return none }
+        return none if c::fabs(denom) < EPSILON
         let t = (point - ray.origin).dot(normal) / denom
         if t > EPSILON { t } else { none }
     }

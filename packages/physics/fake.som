@@ -118,7 +118,7 @@ impl World for FakeWorld {
         return none if body.index < RAGDOLL_BODIES
         let made = body.index - RAGDOLL_BODIES
         let id = RagdollId { index: made / 256 }
-        return none if id.index as usize >= self.ragdolls.len
+        return none if id.index >= .ragdolls.len
         (id, (made % 256) as usize)
     }
 
@@ -246,7 +246,7 @@ impl World for FakeWorld {
             let centre = bone.centre()
             let turn = bone.pose.rotation * bone.offset.rotation
             let bottom = centre.y - bone.shape.reach(turn.inverse.rotate(vec3(0.0, -1.0, 0.0)))
-            continue if bottom - self.floor > margin
+            continue if bottom - .floor > margin
             into.push(
                 Contact {
                     bone: b

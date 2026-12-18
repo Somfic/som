@@ -143,7 +143,7 @@ fn hull_on_plane(points: &List<Vec3>, up: Vec3) -> List<Vec3> {
         while j > 0 {
             let a = &flat[j - 1]
             let b = &flat[j]
-            if a.x < b.x || a.x == b.x && a.y <= b.y { break }
+            break if a.x < b.x || a.x == b.x && a.y <= b.y
             let (x, y) = (*a, *b)
             let low = &mut flat[j - 1]
             *low = y

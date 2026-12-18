@@ -147,7 +147,7 @@ impl<N: usize, T: One + Copy> One for Vector<N, T> {
 }
 
 impl<N: usize, T> From < [T; N] > for Vector<N, T> {
-    fn from(components: [T; N]) -> Self = Vector { components: components }
+    fn from(components: [T; N]) -> Self = Vector { components }
 }
 
 impl<N: usize, T> From<Vector<N, T>> for [T; N] {

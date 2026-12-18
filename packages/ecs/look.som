@@ -192,7 +192,7 @@ impl Look {
 
     /// What the field `name` is called where it's shown: its label, or its name made readable.
     pub fn title(&self, name: string) -> string {
-        return Share::share(&self.label) if self.label
+        return Share::share(&.label) if .label
         humanize(name)
     }
 

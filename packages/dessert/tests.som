@@ -160,9 +160,9 @@ impl TextIn {
         return "an array" if b == 91
         return "an object" if b == 123
         return "unit" if b == 40
-        if b == 45 || b >= 48 && b <= 57 { return "a number" }
-        return "a boolean" if self.looking_at("true") || self.looking_at("false")
-        return "null" if self.looking_at("null")
+        return "a number" if b == 45 || b >= 48 && b <= 57
+        return "a boolean" if .looking_at("true") || .looking_at("false")
+        return "null" if .looking_at("null")
         "something else"
     }
 
@@ -406,9 +406,7 @@ impl Deserializer for TextIn {
         let top = .names.get(.names.len - 1) else fail Error::new("a field with no struct")
         for i in 0..top.len {
             let name = &top[i]
-            if *name == key {
-                return Known(i)
-            }
+            return Known(i) if *name == key
         }
         Unknown(key)
     }
@@ -576,7 +574,7 @@ struct Both { x: i32, label: string }
 struct Hand { x: i32 }
 
 impl Serialize for Hand {
-    fn serialize<S: Serializer>(&self, s: &mut S) -> !Error = s.signed((.x * 2), 32)
+    fn serialize<S: Serializer>(&self, s: &mut S) -> !Error = s.signed(.x * 2, 32)
 }
 
 impl Deserialize for Hand {
@@ -652,22 +650,18 @@ fn u64_binary(bytes: &[u8]) -> u64! = Binary::from_bytes(bytes)
 fn color_binary(bytes: &[u8]) -> Color! = Binary::from_bytes(bytes)
 
 /// Fails the test unless `result` failed, with the text `want` (the path, `: `, the message).
-fn assert_fails<T>(result: T!, want: string) {
-    match result {
-        fail e => assert_failure("{e}", want)
-        _ => @fail "this should have failed with: {want}"
-    }
+fn assert_fails<T>(result: T!, want: string) = match result {
+    fail e => assert_failure("{e}", want)
+    _ => @fail "this should have failed with: {want}"
 }
 
 /// Fails the test unless `result` failed with a message that has `part` in it.
-fn assert_fails_with<T>(result: T!, part: string) {
-    match result {
-        fail e => {
-            let said = "{e}"
-            assert(said.contains(&part), "the failure `{said}` should have `{part}` in it")
-        }
-        _ => @fail "this should have failed with: {part}"
+fn assert_fails_with<T>(result: T!, part: string) = match result {
+    fail e => {
+        let said = "{e}"
+        assert(said.contains(&part), "the failure `{said}` should have `{part}` in it")
     }
+    _ => @fail "this should have failed with: {part}"
 }
 
 fn some_bytes(items: [u8; 4]) -> List<u8> {
@@ -681,11 +675,9 @@ fn some_bytes(items: [u8; 4]) -> List<u8> {
 // ---- Binary: the built-in types, round trip ------------------------------------------------
 
 @test
-fn call_site_shape() {
-    match call_site() {
-        fail e => @fail "{e}"
-        _ => {}
-    }
+fn call_site_shape() = match call_site() {
+    fail e => @fail "{e}"
+    _ => {}
 }
 
 fn call_site() -> !{

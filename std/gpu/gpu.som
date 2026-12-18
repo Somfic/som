@@ -561,7 +561,7 @@ impl Area {
 
     /// The index of column `x`, row `y`, or `none` off the edge.
     pub fn index(&self, x: i32, y: i32) -> usize? {
-        return none if !self.holds(x, y)
+        return none if !.holds(x, y)
         y as usize * .width as usize + x as usize
     }
 
@@ -1050,7 +1050,7 @@ impl Grid {
     /// Puts `value` in cell (`x`, `y`); outside the grid, nowhere. A loaded grid has to be
     /// loaded again for the GPU to see it.
     pub fn set(&mut self, x: i32, y: i32, value: i32) {
-        return if x < 0 || y < 0 || x >= self.width || y >= self.height
+        return if x < 0 || y < 0 || x >= .width || y >= .height
         let at = (y * .width + x) as usize
         if at < .cells.len {
             .cells[at] = value
@@ -1060,9 +1060,9 @@ impl Grid {
 
 impl Cells for Grid {
     fn cell(&self, x: i32, y: i32) -> i32 {
-        return 0 if x < 0 || y < 0 || x >= self.width || y >= self.height
+        return 0 if x < 0 || y < 0 || x >= .width || y >= .height
         let at = (y * .width + x) as usize
-        return self.cells[at] if at < self.cells.len
+        return .cells[at] if at < .cells.len
         0
     }
 }

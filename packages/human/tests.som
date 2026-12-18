@@ -94,12 +94,12 @@ fn six_crew_members_are_in_the_table_each_side_averaged() {
     let crew = Posture::crew()
     assert(crew.len == 6, "six")
     // Crew 2's knees are 83 and 87: 85. Crew 6's are 11 and 12.
-    let two = crew.get(1) else @fail "no crew 2"
-    let six = crew.get(5) else @fail "no crew 6"
+    let two = &crew[1]
+    let six = &crew[5]
     assert(near(two.knee_flexion, 85.0) && near(six.knee_flexion, 11.5), "knees: {two.knee_flexion} {six.knee_flexion}")
     // Crew 3's ankles are 29 and 30; crew 4's shoulders are 33 and 35 of flexion.
-    let three = crew.get(2) else @fail "no crew 3"
-    let four = crew.get(3) else @fail "no crew 4"
+    let three = &crew[2]
+    let four = &crew[3]
     assert(near(three.ankle_plantar, 29.5) && near(four.shoulder_flexion, 34.0), "ankle and shoulder")
 }
 
@@ -202,7 +202,7 @@ fn fitting_a_skeleton_gives_the_named_joints_their_rest_and_leaves_the_others() 
         &mut limits
     )
     assert(limits.len == 6, "a limit for each joint")
-    let knee = limits.get(2) else @fail "no knee"
+    let knee = &limits[2]
     assert(
         knee.neutral.dot(Posture::msis().knee(&ragdoll::BodyAxes::y_up_facing_z())).abs() > 0.9999
         "the knee rests bent 50"
@@ -211,11 +211,11 @@ fn fitting_a_skeleton_gives_the_named_joints_their_rest_and_leaves_the_others() 
         near(knee.dead_band, 36.75.to_radians())
         "and isn't pulled within the crew's spread of it: {knee.dead_band}"
     )
-    let hip = limits.get(1) else @fail "no hip"
+    let hip = &limits[1]
     assert(hip.neutral.dot(Quat::identity()).abs() < 0.99, "the hip is off straight")
     // The root and the one that isn't a joint of a person are as they were.
-    let root = limits.get(0) else @fail "no root"
-    let tail = limits.get(5) else @fail "no tail"
+    let root = &limits[0]
+    let tail = &limits[5]
     assert(root.neutral.dot(Quat::identity()).abs() > 0.9999 && near(root.tension, 0.0), "the root")
     assert(tail.neutral.dot(Quat::identity()).abs() > 0.9999 && near(tail.dead_band, 0.0), "the tail")
 }
@@ -506,9 +506,9 @@ fn the_neck_and_the_waist_hold_to_their_rest_where_nothing_else_does() {
     // Everything at its rest: no limit pulls, and the neck holds.
     let plan = tension.plan(standing(0.4, -0.8).as_slice())
     assert(plan.muscles.len == 3, "a muscle each")
-    let root = plan.muscles.get(0) else @fail "no muscle"
-    let neck = plan.muscles.get(1) else @fail "no muscle"
-    let knee = plan.muscles.get(2) else @fail "no muscle"
+    let root = &plan.muscles[0]
+    let neck = &plan.muscles[1]
+    let knee = &plan.muscles[2]
     assert(near(root.stiffness, 0.0), "the root has none")
     assert(neck.stiffness > 1.0, "the neck holds at its rest: {neck.stiffness}")
     assert(neck.damping > 0.0 && neck.limit > 0.0, "damped, and able to turn it")
@@ -588,18 +588,16 @@ fn named_body() -> anim::Skeleton {
     anim::Skeleton { names, parents, bind, inverse_bind, origin: Transform::identity() }
 }
 
-fn ball_of(joint: physics::Joint) -> (f32, f32, f32, f32, f32, f32) {
-    match joint {
-        Ball { bone: _, flex_axis: _, flex_min, flex_max, side_min, side_max, twist_min, twist_max } => (
-            flex_min
-            flex_max
-            side_min
-            side_max
-            twist_min
-            twist_max
-        )
-        _ => (9.0, 9.0, 9.0, 9.0, 9.0, 9.0)
-    }
+fn ball_of(joint: physics::Joint) -> (f32, f32, f32, f32, f32, f32) = match joint {
+    Ball { bone: _, flex_axis: _, flex_min, flex_max, side_min, side_max, twist_min, twist_max } => (
+        flex_min
+        flex_max
+        side_min
+        side_max
+        twist_min
+        twist_max
+    )
+    _ => (9.0, 9.0, 9.0, 9.0, 9.0, 9.0)
 }
 
 /// The ball joint of joint `i` of `named_body`, whose bone points `direction`, with the body facing z and standing up.
@@ -712,7 +710,7 @@ fn a_persons_leg_is_a_limb_from_the_hip_to_the_ankle_and_its_joints_have_a_perso
     let bind = skeleton.bind_pose().places(&skeleton)
     let body = morphology(&skeleton, &bind, &Joints::humanoid(), &ragdoll::BodyAxes::y_up_facing_z(), &Build::man(70.0))
     assert(body.limbs.len == 1, "only the left leg is there: {body.limbs.len}")
-    let leg = body.limbs.get(0) else @fail "no leg"
+    let leg = &body.limbs[0]
     assert(leg.kind == Leg && leg.side == Left, "a left leg")
     assert(leg.chain.len == 3, "hip, knee and ankle: {leg.chain.len}")
     assert(leg.end() == 3, "it ends at the foot")
@@ -765,7 +763,7 @@ fn a_shirt_covers_the_trunk_and_the_upper_arms() {
     let wanted = [1.0, 0.0, 0.0, 0.0, 1.0, 1.0]
     assert(covered.len == 6, "a share for each joint")
     for i in 0..6 {
-        let c = covered.get(i) else @fail "no share"
+        let c = &covered[i]
         assert(*c == wanted[i], "joint {i} is covered {*c}")
     }
 }

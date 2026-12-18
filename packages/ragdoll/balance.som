@@ -158,7 +158,7 @@ impl Source for Balance {
             .holding = (.holding - seconds / RELEASE).max(0.0)
             if .holding <= 0.0 {
                 for k in 0..self.keeping.len {
-                    let keep = .keeping.get_mut(k) else break
+                    let keep = &mut .keeping[k]
                     *keep = false
                 }
                 .releasing = false
@@ -188,9 +188,9 @@ impl Source for Balance {
         let mut feet: List<Vec3> = List::empty()
         let mut ankles = vec3(0.0, 0.0, 0.0)
         for l in 0..self.morphology.limbs.len {
-            let limb = .morphology.limbs.get(l) else continue
+            let limb = &.morphology.limbs[l]
             let on = stand.planted.get(l) else continue
-            if limb.kind != Leg || !*on { continue }
+            continue if limb.kind != Leg || !*on
             if swinging {
                 continue if l == swinging
             }
@@ -337,7 +337,7 @@ impl Balance {
     /// The joint the first leg hangs from: a pelvis, a horse's hindquarters. None if it has no legs.
     fn girdle(&self, skeleton: &anim::Skeleton) -> usize? {
         for limb in &.morphology.limbs {
-            if limb.kind != Leg { continue }
+            continue if limb.kind != Leg
             let top = limb.chain.get(0) else continue
             let parent = skeleton.parents.get(*top) else continue
             return *parent as usize if *parent >= 0
@@ -472,7 +472,7 @@ impl Balance {
                     *keep = false
                 }
                 for b in 0..self.braced.len {
-                    let braced = .braced.get_mut(b) else break
+                    let braced = &mut .braced[b]
                     *braced = false
                 }
             }
@@ -614,7 +614,7 @@ impl Balance {
     ) {
         let up = stand.up
         .still = if flat(stand.velocity, up).length < STILL_SPEED { .still + view.seconds } else { 0.0 }
-        return if self.swing || legs.len < 2 || self.since < SETTLE
+        return if .swing || legs.len < 2 || .since < SETTLE
         let current = &view.current
         let margin = inside(&stand.support, capture, up)
         let mut chosen: usize? = none
@@ -638,7 +638,7 @@ impl Balance {
                 let l = &legs[i]
                 // The leg that stepped last stays where it went: the others come up to it.
                 if .last {
-                    continue if *l == self.last
+                    continue if *l == .last
                 }
                 let limb = .morphology.limbs.get(*l) else break
                 let end = limb.end() else break

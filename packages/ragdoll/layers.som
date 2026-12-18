@@ -105,7 +105,7 @@ impl Layers {
 
     fn place_of(&self, name: &string) -> usize? {
         for i in 0..self.entries.len {
-            let e = .entries.get(i) else continue
+            let e = &.entries[i]
             return i if e.name == *name
         }
         none
@@ -159,7 +159,7 @@ impl Layers {
         let mut result = base
         for l in &.held_up { result.lifted.push(l) }
         for s in 0..self.entries.len {
-            let entry = .entries.get_mut(s) else continue
+            let entry = &mut .entries[s]
             // A source is asked even at no weight, for what keeps a clock or a state to go on.
             let layer = entry.source.layer(skeleton, view) else continue
             continue if entry.weight <= 0.0
@@ -244,7 +244,7 @@ impl Source for PoseSource {
         let mut layer = Layer::of(anim::Pose { locals }, .strength)
         if .loose.len == layer.strength.len {
             for j in 0..layer.strength.len {
-                let share = .loose.get(j) else break
+                let share = &.loose[j]
                 let pull = &mut layer.strength[j]
                 *pull = *pull * *share
             }

@@ -28,7 +28,7 @@ impl<T: Field + Default> Field for List<T> {
         v.begin(name, "")
         v.label("count", "{.len}", look)
         for i in 0..self.len {
-            let element = .get_mut(i) else continue
+            let element = &mut .[i]
             element.show("{i}", look, v)
         }
         if v.action("add", "Add") { .push(T::default()) }
