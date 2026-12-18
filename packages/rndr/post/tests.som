@@ -76,3 +76,35 @@ fn the_glow_of_one_blazing_pixel_is_capped_and_the_rest_of_the_light_is_kept_in_
     // What is not the first picture of the chain is as it is.
     assert(kept_of(vec4(0.5, 0.25, 0.1, 1.0), false, 1.0, 1.0, 0.5).x == 0.5, "the rest of the chain is untouched")
 }
+
+/// The exposure `adapt_matte` settles on, from a `direct` that is `lit` on the left half of an image and the sky (weight 0) on the right, a `diffuse` that is `lit` on the left
+/// and as bright as `sky_diffuse` on the right, and long enough for it to have settled.
+fn matte_exposure(lit: f32, sky_diffuse: f32, sky_only: bool) -> f32 {
+    let mut gpu = wgpu::Gpu::headless()
+    let mut direct: gpu::Image<Vec4> = gpu.image(16, 16)
+    let mut diffuse: gpu::Image<Vec4> = gpu.image(16, 16)
+    gpu.fill(&mut direct, (p) => if p.x < 8 && !sky_only { vec4(lit * 0.5, lit * 0.5, lit * 0.5, 1.0) } else {
+        vec4(0.0, 0.0, 0.0, 0.0)
+    })
+    gpu.fill(&mut diffuse, (p) => if p.x < 8 { vec4(lit * 0.5, lit * 0.5, lit * 0.5, 1.0) } else {
+        vec4(sky_diffuse, sky_diffuse, sky_diffuse, 1.0)
+    })
+    let mut exposure = Exposure::new(&mut gpu)
+    exposure.adapt_matte(&mut gpu, &direct, &diffuse, 100.0)
+    let mut got: List<f32> = List::empty()
+    got.push(0.0)
+    gpu.read(&exposure.value, got.as_slice_mut())
+    *(got.get(0) else @fail "no exposure")
+}
+
+@test
+fn the_exposure_is_measured_from_the_matte_light_where_something_is_drawn_and_not_from_the_sky() {
+    // The lit half's light, direct and diffuse added, makes the average 0.03: the exposure that makes it `KEY`, 0.12, is 4, whatever the sky's half has.
+    let quiet = matte_exposure(0.03, 0.0, false)
+    assert((quiet - 4.0).abs() < 0.1, "from the lit half: {quiet}")
+    let bright_sky = matte_exposure(0.03, 50.0, false)
+    assert((bright_sky - quiet).abs() < 0.01, "the sky's light isn't measured: {bright_sky}, {quiet}")
+    // With nothing drawn there is nothing to measure, and the exposure stays as it was: 1.
+    let nothing = matte_exposure(0.03, 50.0, true)
+    assert(nothing == 1.0, "nothing drawn: {nothing}")
+}

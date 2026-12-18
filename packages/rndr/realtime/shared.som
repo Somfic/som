@@ -177,6 +177,7 @@ impl post::Target for Frame {
     fn picture_mut(&mut self) -> &mut gpu::Image<Vec4> = &mut self.output.picture
     fn finished(&self) -> &gpu::Image<Vec4> = &self.output.finished
     fn finished_mut(&mut self) -> &mut gpu::Image<Vec4> = &mut self.output.finished
+    fn metered(&self) -> post::Metered = post::Metered { direct: self.output.direct, diffuse: self.indirect.diffuse }
     fn exposure(&mut self) -> &mut post::Exposure = if self.output.flat { &mut self.output.fixed } else {
         &mut self.output.exposure
     }

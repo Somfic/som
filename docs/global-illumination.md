@@ -32,7 +32,7 @@ particular technique; a technique is wired to a *contract*, the image or texture
 | indirect specular | `Image<Vec4>`: the light its shine and coat get | sky (IBL, done), ray traced (done, the default), none (done); reflection probes, SSR |
 | direct | `Image<Vec4>`: the lights' own light, shadowed, and what the surface gives out, its `w` how much of the pixel is drawn | deferred (done, the default), forward (done) |
 | antialiasing | `Image<Vec4>`: the picture, its edges smoothed | temporal (done, the default), none (done) |
-| combine | `Image<Vec4>` the exposure and the display read: direct + indirect diffuse + indirect specular, over the sky | one |
+| combine | `Image<Vec4>` the display reads: direct + indirect diffuse + indirect specular, over the sky (the exposure reads direct + indirect diffuse alone, where something is drawn) | one |
 
 What this buys:
 
