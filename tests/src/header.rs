@@ -8,6 +8,7 @@
 //! // ignore: reason                     known failure, skipped by default
 //! // not on web: reason                 skipped with `SOM_TARGET=web`
 //! // run: tests                         built as `som test` builds it: its `@test`s, not `main`
+//! // fixes: none                        nothing it's told, warning or hint, comes with a fix
 //! ```
 //!
 //! Shared between `build.rs` (to generate tests) and the runner (to check them).
@@ -27,6 +28,8 @@ pub struct Header {
     pub not_on_web: Option<String>,
     /// `// run: tests`.
     pub tests: bool,
+    /// `// fixes: none`: what's written is needed as it is, on every system.
+    pub no_fixes: bool,
 }
 
 impl Header {
@@ -35,6 +38,7 @@ impl Header {
         let mut ignore = None;
         let mut not_on_web = None;
         let mut tests = false;
+        let mut no_fixes = false;
 
         for line in source.lines() {
             let Some(comment) = line.trim().strip_prefix("//") else {
@@ -50,6 +54,8 @@ impl Header {
                 "not on web" => not_on_web = Some(value.to_string()),
                 "run" if value == "tests" => tests = true,
                 "run" => panic!("unknown `// run:` {value:?}; there's only `tests`"),
+                "fixes" if value == "none" => no_fixes = true,
+                "fixes" => panic!("unknown `// fixes:` {value:?}; there's only `none`"),
                 _ => {}
             }
         }
@@ -59,6 +65,7 @@ impl Header {
             ignore,
             not_on_web,
             tests,
+            no_fixes,
         }
     }
 }

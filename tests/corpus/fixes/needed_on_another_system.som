@@ -1,0 +1,61 @@
+// expect: ok
+// fixes: none
+
+/// A function's signature isn't said to be more than it needs where what needs it is in a
+/// branch for another system: a `T!` that fails only there, a `T?` that's `none` only there,
+/// a `&mut` that's changed through only there, or a function called only there.
+
+fn parse(n: i32) -> i32!{
+    @if WINDOWS {
+        if n < 0 { fail "negative" }
+    }
+    @if LINUX {
+        if n < 0 { fail "negative" }
+    }
+    @if MACOS {
+        if n < 0 { fail "negative" }
+    }
+    n
+}
+
+fn find(n: i32) -> i32? {
+    @if WINDOWS {
+        return none if n < 0
+    }
+    @if LINUX {
+        return none if n < 0
+    }
+    @if MACOS {
+        return none if n < 0
+    }
+    n
+}
+
+fn bump(on_windows: &mut i32, on_linux: &mut i32, on_macos: &mut i32) {
+    @if WINDOWS {
+        *on_windows += 1
+    }
+    @if LINUX {
+        *on_linux += 1
+    }
+    @if MACOS {
+        *on_macos += 1
+    }
+}
+
+fn twice(n: i32) -> i32!{
+    let doubled = n * 2
+    @if WINDOWS {
+        return parse(doubled)?
+    }
+    doubled
+}
+
+fn main() -> i32 {
+    let (mut a, mut b, mut c) = (0, 0, 0)
+    bump(&mut a, &mut b, &mut c)
+    let parsed = parse(a + b + c) else 0
+    let found = find(parsed) else 0
+    let doubled = twice(found) else 0
+    doubled - 2
+}

@@ -1,0 +1,48 @@
+// expect: ok
+// fixes: none
+
+/// A variable changed or read only in the branch of an `@if` for another system, or for
+/// another value of a constant, needs its `mut` and its name: there, that branch is the one
+/// compiled. Each system has one here, so whichever this is checked on, the others' aren't.
+
+@const VERBOSE = false
+
+fn flags(extra: u32) -> u32 {
+    let mut on_windows = 1
+    let mut on_linux = 2
+    let mut on_macos = 4
+    let mut on_web = 8
+    let mut verbose = 16
+    @if WINDOWS {
+        on_windows = extra
+    }
+    @if LINUX {
+        on_linux = extra
+    }
+    @if MACOS {
+        on_macos = extra
+    }
+    @if WEB {
+        on_web = extra
+    }
+    @if VERBOSE {
+        verbose = extra
+    }
+    on_windows + on_linux + on_macos + on_web + verbose
+}
+
+fn shown(count: i32) -> i32 {
+    let total = count * 2
+    @if WINDOWS {
+        return total
+    }
+    @if LINUX {
+        return total + 1
+    }
+    @if MACOS {
+        return total + 2
+    }
+    count
+}
+
+fn main() -> i32 = flags(3) as i32 + shown(1)

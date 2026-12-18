@@ -33,6 +33,7 @@ mod tokens;
 pub mod toolchain;
 mod units;
 pub mod unused;
+mod unseen;
 
 pub use build::{
     BuildError, BuildOptions, WASM_RUNNER, build, build_c, build_units, command, emit_c,

@@ -135,7 +135,8 @@ impl<'a> Passes<'a> {
         self.report(type_errors)?;
         // Only of a program without errors: one with them may not have been checked through.
         if self.errors.is_empty() {
-            let unused = crate::unused::find(&ast, &names, &typed);
+            let unseen = crate::unseen::Unseen::new(&ast, &typed);
+            let unused = crate::unused::find(&ast, &names, &typed, &unseen);
             self.warnings
                 .extend(unused.into_iter().map(Warning::Unused));
             let suspicious = crate::suspicious::find(&ast, &names, &typed);
@@ -145,7 +146,7 @@ impl<'a> Passes<'a> {
             self.warnings
                 .extend(shorter.into_iter().map(Warning::Shorter));
             self.warnings.extend(needless_froms(&ast, &typed));
-            let hints = crate::signatures::find(&ast, &names, &typed);
+            let hints = crate::signatures::find(&ast, &names, &typed, &unseen);
             self.warnings
                 .extend(hints.into_iter().map(Warning::Signature));
         }
@@ -178,11 +179,32 @@ impl<'a> Passes<'a> {
         let proven = time("prove", || {
             som_prove::prove_all(ast, names, typed, precompiled_too)
         });
-        self.warnings
-            .extend(proven.needless_casts.into_iter().map(Warning::NeedlessCast));
+        // What's known in a function with a branch for another system, or another constant,
+        // is only what's known here: `n` set only in `@if WINDOWS { n = 5 }` is always `0`.
+        let unseen = crate::unseen::Unseen::new(ast, typed);
+        let elsewhere = |span: &som_base::Span| {
+            crate::unseen::function_around(ast, span).is_some_and(|f| unseen.any_in(&f))
+        };
+        self.warnings.extend(
+            (proven.needless_casts.into_iter())
+                .filter(|span| !elsewhere(span))
+                .map(Warning::NeedlessCast),
+        );
+        // `f() else 0` of an `f` that fails only in `@if WINDOWS { fail … }`.
+        let fails_elsewhere = |found: &som_prove::findings::Found| match found {
+            som_prove::findings::Found::NeedlessElse {
+                never_fails: Some(name),
+                ..
+            } => (ast.funcs.iter()).any(|(f, func)| {
+                f.unit() == ast.unit
+                    && *func.name.name == **name
+                    && unseen.any_in(ast.funcs.span(f))
+            }),
+            _ => false,
+        };
         let own = own_files(ast);
         let settled: Vec<_> = (proven.settled.into_iter())
-            .filter(|s| own.contains(s.span.source.identifier()))
+            .filter(|s| own.contains(s.span.source.identifier()) && !elsewhere(&s.span))
             .collect();
         // What's said of a condition already isn't said again.
         let said = |span: &som_base::Span| {
@@ -193,7 +215,12 @@ impl<'a> Passes<'a> {
         };
         self.warnings.extend(
             (proven.found.into_iter())
-                .filter(|f| own.contains(f.span().source.identifier()) && !said(f.span()))
+                .filter(|f| {
+                    own.contains(f.span().source.identifier())
+                        && !said(f.span())
+                        && !elsewhere(f.span())
+                        && !fails_elsewhere(f)
+                })
                 .map(Warning::Proven),
         );
         self.warnings
@@ -228,9 +255,11 @@ impl<'a> Passes<'a> {
         }
         if self.errors.is_empty() {
             self.warnings.extend(
-                (som_comptime::could_be_const(&mir).into_iter()).map(Warning::CouldBeConst),
+                (som_comptime::could_be_const(&mir).into_iter())
+                    .filter(|w| !elsewhere(&w.span))
+                    .map(Warning::CouldBeConst),
             );
-            let named = crate::signatures::named_constants(ast, names, typed, scopes);
+            let named = crate::signatures::named_constants(ast, names, typed, scopes, &unseen);
             self.warnings
                 .extend(named.into_iter().map(Warning::Signature));
         }

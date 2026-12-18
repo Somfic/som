@@ -11,6 +11,8 @@ use som_base::{Diagnostic, Fix, Label, msg};
 use som_resolve::{DefId, DefKind, Names};
 use som_typeck::Typed;
 
+use crate::unseen::{Unseen, function_around};
+
 #[derive(Clone, Debug)]
 pub struct Unused {
     pub kind: UnusedKind,
@@ -99,12 +101,13 @@ impl Unused {
 }
 
 /// Everything in the program's own code that does nothing, in the order it's written.
-pub(crate) fn find(ast: &Ast, names: &Names, typed: &Typed) -> Vec<Unused> {
+/// Not what a branch left unchecked names: on another system, that branch may use it.
+pub(crate) fn find(ast: &Ast, names: &Names, typed: &Typed, unseen: &Unseen) -> Vec<Unused> {
     let used = used_defs(ast, names, typed);
     let mut found = Vec::new();
-    variables(ast, names, typed, &used, &mut found);
-    items(ast, names, &used, &mut found);
-    imports(ast, names, &mut found);
+    variables(ast, names, typed, &used, unseen, &mut found);
+    items(ast, names, &used, unseen, &mut found);
+    imports(ast, names, unseen, &mut found);
     jumps(ast, &mut found);
     comparisons(ast, names, typed, &mut found);
     // Not in the copies of a library's code made for the program's types.
@@ -181,6 +184,7 @@ fn variables(
     names: &Names,
     typed: &Typed,
     used: &HashSet<DefId>,
+    unseen: &Unseen,
     found: &mut Vec<Unused>,
 ) {
     // What changes a variable in code checked once per instance, an `@if` or `@for` over a
@@ -272,6 +276,11 @@ fn variables(
     }
     for variable in by_span.into_values() {
         let name = variable.name.get_text().to_string();
+        // Read or changed in a branch for another system: `@if MACOS { flags = … }`.
+        let scope = function_around(ast, &variable.name).unwrap_or_else(|| variable.name.clone());
+        if unseen.names_in(&name, &scope) {
+            continue;
+        }
         if !variable.used {
             let fix = match shorthand.contains(&key(&variable.name)) {
                 true => (format!("write `{name}: _`"), format!("{name}: _")),
@@ -310,10 +319,16 @@ fn keyword_before(at: &Span, keyword: &str) -> Option<Span> {
     boundary.then(|| Span::from_range(start..at.start_offset, at.source.clone()))
 }
 
-fn items(ast: &Ast, names: &Names, used: &HashSet<DefId>, found: &mut Vec<Unused>) {
+fn items(
+    ast: &Ast,
+    names: &Names,
+    used: &HashSet<DefId>,
+    unseen: &Unseen,
+    found: &mut Vec<Unused>,
+) {
     let mut add = |kind, name: &som_ast::Ident| {
         // Not what the compiler wrote, like the method an invariant `@contract` becomes.
-        if *name.span.get_text() != *name.name {
+        if *name.span.get_text() != *name.name || unseen.names(&name.name) {
             return;
         }
         found.push(Unused {
@@ -373,8 +388,17 @@ fn items(ast: &Ast, names: &Names, used: &HashSet<DefId>, found: &mut Vec<Unused
     }
 }
 
-fn imports(ast: &Ast, names: &Names, found: &mut Vec<Unused>) {
+fn imports(ast: &Ast, names: &Names, unseen: &Unseen, found: &mut Vec<Unused>) {
     for span in names.unused_imports(ast) {
+        // `use som::c` named only in `@if WINDOWS { c::_putenv_s(…) }`: what it brings in is
+        // called by its last name, or the one after `as`.
+        let text = span.get_text();
+        let named = (text.rsplit(|c: char| !c.is_alphanumeric() && c != '_'))
+            .find(|w| !w.is_empty())
+            .is_some_and(|last| unseen.names_in_file(last, span.source.identifier()));
+        if named {
+            continue;
+        }
         let text = span.source.content();
         // The whole line, if the `use` is all that's on it.
         let line_start = text[..span.start_offset].rfind('\n').map_or(0, |n| n + 1);

@@ -244,9 +244,13 @@ fn stmt_leaves(ast: &Ast, typed: &Typed, stmt: Id<Stmt>) -> bool {
     let list = |stmts: &[Id<Stmt>]| stmts.iter().any(|&s| stmt_leaves(ast, typed, s));
     match &ast.stmts[stmt] {
         Stmt::Return(_) | Stmt::Break(_) => true,
+        // `@if WINDOWS { return … }` leaves only on the systems whose branch it is.
         Stmt::If {
             then, otherwise, ..
-        } => match typed.settled_if(stmt) {
+        } => match typed
+            .settled_if(stmt)
+            .filter(|_| !ast.decided.contains_key(&stmt))
+        {
             Some(true) => list(then),
             Some(false) => otherwise.as_deref().is_some_and(list),
             None => list(then) && otherwise.as_deref().is_some_and(list),

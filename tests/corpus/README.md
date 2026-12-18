@@ -26,4 +26,8 @@ SOM_NO_OPTIMIZE=1 cargo test -p som_corpus  # without the optimizer, which has t
 
 A `// run: tests` line builds the case as `som test` does: it runs its `@test` functions, not `main`.
 
+A `// fixes: none` line checks that nothing the compiler tells of it, warning or hint, comes
+with a fix: what's written is needed as it is, on every system, though checking here sees only
+the branches of its `@if`s for this one.
+
 Adding a test means adding a file; no Rust needed.
