@@ -89,10 +89,11 @@ impl<'a> Lowerer<'a> {
         }
         let sig = self.closure_sig(closure);
         let subst = self.closure_subst(closure, &args);
-        let lent = self.mir.types.intern(Ty::Ref {
-            mutable: false,
-            to: ty,
-        });
+        // Its struct as its values have it: given as a type argument, a distinct type in its
+        // arguments is still itself, for its body's calls.
+        let to = self.made_like(ty);
+        self.make_structs_in(to);
+        let lent = self.mir.types.intern(Ty::Ref { mutable: false, to });
         let mut params = vec![lent];
         for &param in &sig.params {
             let param = subst.apply(&mut self.mir.types, param);

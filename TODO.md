@@ -342,6 +342,9 @@ Found making `Color`'s typestates, alpha and colour space; each worked around in
 matched to parameters by their enum: `Color<Linear>`.)
 - [ ] `impl` on a type alias: `type Light = Color<Linear>; impl Light { … }` says "cannot
       find struct `Light`"; the block has to name what it aliases.
+      A trait's impl too: `impl Code for Vec3` says "`Vector` takes 2 type arguments, but 0
+      were given"; written `impl Code for Vector<3, f32>` (2026-12-18, corpus
+      `distinct_types/impl_per_instance.som`).
 - [ ] Defaults for a plain alias's parameters: `type Light<A: Alpha = Opaque> = Color<A, …>`
       still wants its argument ("takes 1 type argument, but 0 were given"), as a distinct
       type's don't.

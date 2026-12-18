@@ -83,11 +83,20 @@ impl<'a> Lowerer<'a> {
             .collect()
     }
 
+    /// `ty` as a value has it: each distinct type in it what it's made like, `Vector<3, f32>`
+    /// for `Color<Linear>`, as a type argument keeps it ([`Subst::apply_kept`]).
+    pub(super) fn made_like(&mut self, ty: TypeId) -> TypeId {
+        resolve_assoc(&mut self.mir.types, &self.typed.impls, ty, false)
+    }
+
     /// `name<i32, bool>`, or just `name` without type arguments.
-    fn with_type_args(&self, name: String, args: &[TypeId]) -> String {
+    fn with_type_args(&mut self, name: String, args: &[TypeId]) -> String {
         if args.is_empty() {
             return name;
         }
+        // A distinct type kept in one, `Color<Linear>`, as what it's made like, whose structs
+        // are made.
+        let args: Vec<TypeId> = args.iter().map(|&a| self.made_like(a)).collect();
         // `File<Open>`: a variant as the type argument is shown by its name, which only the
         // names know.
         let shown: Vec<String> = (args.iter())
@@ -157,6 +166,9 @@ impl<'a> Lowerer<'a> {
             return id;
         }
         let (_, type_args) = &key;
+        // Its type arguments as values have them, each distinct type what it's made like: for
+        // the structs it makes and a body the compiler writes, as MIR has one type for both.
+        let values: Vec<TypeId> = (type_args.iter()).map(|&t| self.made_like(t)).collect();
         let ast_func = &self.ast.funcs[func];
         let def = self.names.func(func);
 
@@ -174,10 +186,10 @@ impl<'a> Lowerer<'a> {
             name = format!("{owner}::{name}");
         }
         name = self.qualified(def, &name);
-        for &arg in type_args {
+        for &arg in &values {
             self.make_structs_in(arg);
         }
-        let name = self.with_type_args(name, type_args);
+        let name = self.with_type_args(name, &values);
 
         let is_entry = &*ast_func.name.name == som_lang::ENTRY_POINT
             && self.ast.modules[self.names.def(def).module].name.is_empty()
@@ -207,7 +219,7 @@ impl<'a> Lowerer<'a> {
             prop: ast_func.prop,
         });
         let each_uniform = self.names.lang_func(som_lang::LangFunc::EachUniform) == Some(def);
-        if let (true, [uniforms, set]) = (each_uniform, &type_args[..]) {
+        if let (true, [uniforms, set]) = (each_uniform, &values[..]) {
             let span = self.ast.funcs.span(func).clone();
             let body = self.each_uniform_body(*uniforms, *set, span);
             self.mir.funcs[id].body = Some(body);
@@ -228,7 +240,7 @@ impl<'a> Lowerer<'a> {
         ]
         .into_iter()
         .find(|&(lang, _)| self.names.lang_func(lang) == Some(def));
-        if let (Some((_, measure)), Some(&ty)) = (measure, type_args.first()) {
+        if let (Some((_, measure)), Some(&ty)) = (measure, values.first()) {
             self.mir.measures.insert(id, (measure, ty));
         }
         let is = |lang| self.names.lang_func(lang) == Some(def);
@@ -249,7 +261,7 @@ impl<'a> Lowerer<'a> {
             let side = if rays { Side::GpuRayQueries } else { Side::Gpu };
             // A function named where it's asked for, or a closure (or a `&` to one), whose
             // body is the shader, taking its captures: which shader, the request says.
-            let mut given = type_args.first().copied();
+            let mut given = values.first().copied();
             while let Some(Ty::Ref { to, .. }) = given.map(|t| self.mir.types.get(t).clone()) {
                 given = Some(to);
             }
@@ -336,8 +348,8 @@ impl<'a> Lowerer<'a> {
             false => keyword.to_string(),
             true => format!("{keyword} {}", self.qualified(def, &constant.name.name)),
         };
-        let args = owner.as_ref().map_or(&[][..], |(_, args)| args);
-        let name = self.with_type_args(name, args);
+        let args = owner.as_ref().map_or(Vec::new(), |(_, args)| args.clone());
+        let name = self.with_type_args(name, &args);
         let span = self.ast.consts.span(c).clone();
         let id = (self.mir.funcs).alloc(internal_function(name, Vec::new(), ret, span));
         self.queue.push((id, Job::Init(c, owner.clone())));
