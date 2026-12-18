@@ -412,8 +412,8 @@ fn filtered(uv: Vec2, s: &Side) -> Color<ColorSpace::Linear> {
 /// making them again. `sky` is what's been made last.
 pub struct SkyMaker {
     source: gpu::Cube
-    made: wgpu::Material<Square, Side, wgpu::Colour>
-    filter: wgpu::Material<Square, Side, wgpu::Colour>
+    made: wgpu::Material<Square, Side, made::return>
+    filter: wgpu::Material<Square, Side, filtered::return>
     mesh: wgpu::Mesh<Square>
     sky: Sky
 }

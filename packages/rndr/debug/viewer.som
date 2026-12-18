@@ -144,9 +144,9 @@ pub struct Viewer {
     /// What the output shown is, and, for what each pixel sees, which map of it.
     pub kind: Showing
     pub map: Map
-    colour: wgpu::Material<ViewSpot, Look, wgpu::Colour>
-    surfaces: wgpu::Material<ViewSpot, SurfacesLook, wgpu::Colour>
-    depth: wgpu::Material<ViewSpot, DepthLook, wgpu::Colour>
+    colour: wgpu::Material<ViewSpot, Look, view_colour::return>
+    surfaces: wgpu::Material<ViewSpot, SurfacesLook, view_surfaces::return>
+    depth: wgpu::Material<ViewSpot, DepthLook, view_depth::return>
     mesh: wgpu::Mesh<ViewSpot>
 }
 

@@ -91,7 +91,7 @@ fn shade_sprite(g: Glow, u: &Sprites) -> Color<Linear, Translucent> {
 
 /// Draws every pool of particles the frame shows into a target the picture's size, each adding its light, and adds that to the picture.
 pub struct Sprinkle {
-    material: wgpu::Material<Corner, Sprites, wgpu::Colour>
+    material: wgpu::Material<Corner, Sprites, shade_sprite::return>
     square: wgpu::Mesh<Corner>
     target: wgpu::Target
     lay: wgpu::Span

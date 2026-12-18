@@ -4,10 +4,6 @@
 use som::gpu
 use som::gpu::ray
 
-/// What a material made by `Material::new` or `plain` draws: a colour, to the screen, a
-/// `Target`, a `Layer` or a `Face`.
-pub struct Colour {}
-
 /// What a material made by `Material::targets` or `plain_targets` draws: a `T` for each pixel,
 /// to an `Image<T>`.
 pub struct Targets<T> {}
@@ -31,8 +27,12 @@ pub enum DepthTest {
     Off
 }
 
-/// Somewhere a material whose kind is `K` (`Colour`, `Targets<T>` or `DepthOnly`) draws to,
-/// given to `Material::draw`: a material drawn to what it can't draw doesn't compile.
+/// Somewhere a material whose kind is `K` draws to, given to `Material::draw`: a material drawn
+/// to what it can't draw doesn't compile. The kind of one made by `Material::new`, `plain` or
+/// `closures` is the colour its fragment shader gives: a screen colour, `Color` or
+/// `Color<Translucent>`, goes to the screen, a `Target`, a `Layer` or a `Face`; light,
+/// `Color<Linear>`, only to the last three, to be tone mapped before it's shown. The others'
+/// are `Targets<T>` and `DepthOnly`.
 pub trait Destination<K> {
     pub fn place(self) -> Place
 }
@@ -103,11 +103,11 @@ pub struct ImageDepths<T> {
     pub image: gpu::Image<T>
 }
 
-impl Destination<Colour> for Screen {
+impl<A: Alpha> Destination<Color<A>> for Screen {
     fn place(self) -> Place = Place::Screen
 }
 
-impl Destination<Colour> for Clip {
+impl<A: Alpha> Destination<Color<A>> for Clip {
     fn place(self) -> Place = Place::Clip(self)
 }
 
@@ -116,15 +116,15 @@ impl Destination<Colour> for Clip {
 /// (`Target::clear` clears it for the next); the others are drawn over what's there, as the
 /// material's `Blend` says. Multisampled, if the target is, and resolved. A material is drawn
 /// to one kind of target: the same size of sample and format.
-impl Destination<Colour> for &mut Target {
+impl<A: Alpha, S: ColorSpace> Destination<Color<A, S>> for &mut Target {
     fn place(self) -> Place = Place::Target(self as *Target)
 }
 
-impl Destination<Colour> for Layer {
+impl<A: Alpha, S: ColorSpace> Destination<Color<A, S>> for Layer {
     fn place(self) -> Place = Place::Layer(self)
 }
 
-impl Destination<Colour> for Face {
+impl<A: Alpha, S: ColorSpace> Destination<Color<A, S>> for Face {
     fn place(self) -> Place = Place::Face(self)
 }
 
@@ -186,12 +186,9 @@ pub struct Material<A, U, K> {
     equal: bool
 }
 
-impl<A> Material<A, (), Colour> {
+impl<A, P: gpu::Pixel> Material<A, (), P> {
     /// Shaders that take no uniforms: drawn with `()` for them.
-    pub fn plain<S, P: gpu::Pixel, V: fn(A) -> gpu::Vertex<S>, F: fn(S) -> P>(
-        vertex: V
-        fragment: F
-    ) -> Material<A, (), Colour> {
+    pub fn plain<S, V: fn(A) -> gpu::Vertex<S>, F: fn(S) -> P>(vertex: V, fragment: F) -> Material<A, (), P> {
         Material {
             vertex: gpu::vertex(vertex)
             fragment: gpu::fragment(fragment)
@@ -251,7 +248,7 @@ impl<A, T> Material<A, (), Targets<T>> {
     }
 }
 
-impl<A, S, P: gpu::Pixel, V: fn(A) -> gpu::Vertex<S>, F: fn(S) -> P> Material<A, gpu::Shaders<V, F>, Colour> {
+impl<A, S, P: gpu::Pixel, V: fn(A) -> gpu::Vertex<S>, F: fn(S) -> P> Material<A, gpu::Shaders<V, F>, P> {
     /// Shaders written as closures, drawn with a `gpu::Shaders` of them: what each captures
     /// are the uniforms of both. The pair is written out where it's drawn, so each draw
     /// captures what's current, and is compiled the first time it is:
@@ -266,7 +263,7 @@ impl<A, S, P: gpu::Pixel, V: fn(A) -> gpu::Vertex<S>, F: fn(S) -> P> Material<A,
     ///     }
     /// })
     /// ```
-    pub fn closures() -> Material<A, gpu::Shaders<V, F>, Colour> {
+    pub fn closures() -> Material<A, gpu::Shaders<V, F>, P> {
         Material {
             vertex: ""
             fragment: ""
@@ -293,12 +290,9 @@ impl<A, S, P: gpu::Pixel, V: fn(A) -> gpu::Vertex<S>, F: fn(S) -> P> Material<A,
     }
 }
 
-impl<A, U> Material<A, U, Colour> {
+impl<A, U, P: gpu::Pixel> Material<A, U, P> {
     /// `vertex` gives the `S` that `fragment` takes: the types say they go together.
-    pub fn new<S, P: gpu::Pixel, V: fn(A, &U) -> gpu::Vertex<S>, F: fn(S, &U) -> P>(
-        vertex: V
-        fragment: F
-    ) -> Material<A, U, Colour> {
+    pub fn new<S, V: fn(A, &U) -> gpu::Vertex<S>, F: fn(S, &U) -> P>(vertex: V, fragment: F) -> Material<A, U, P> {
         Material {
             vertex: gpu::vertex(vertex)
             fragment: gpu::fragment(fragment)
@@ -327,7 +321,7 @@ impl<A, U> Material<A, U, Colour> {
     /// How what it draws to a `Target`, a `Layer` or a `Face` meets what's there: written over
     /// it as it is (the default), added to it, or laid over it. Given where it's made,
     /// `Material::new(vertex, fragment).blend(Blend::Added)`.
-    pub fn blend(self, blend: Blend) -> Material<A, U, Colour> {
+    pub fn blend(self, blend: Blend) -> Material<A, U, P> {
         let mut made = self
         made.unloaded("blend")
         made.blend = blend
@@ -450,7 +444,7 @@ impl<A, U, K> Material<A, U, K> {
     }
 
     /// `mesh`'s triangles, with `uniforms`, into `into`: the screen, a `Target`, a `Layer`, a
-    /// `Face` or a `Clip` for a material of `Colour`; an `Image<T>` for one of `Targets<T>`;
+    /// `Face` or a `Clip` for a material of a colour; an `Image<T>` for one of `Targets<T>`;
     /// a `DepthLayer` or `ImageDepths` for one of `DepthOnly`. Each says how it's drawn to.
     pub fn draw<D: Destination<K>>(&mut self, gpu: &mut Gpu, into: D, mesh: &Mesh<A>, uniforms: U) {
         self.draw_instanced(gpu, into, mesh, uniforms, 1)

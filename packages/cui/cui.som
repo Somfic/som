@@ -343,7 +343,7 @@ fn mods_of(sdl: u32) -> i32 {
 pub struct Ui {
     /// What the `cui_…` functions take first.
     pub ctx: CuiCtx
-    material: wgpu::Material<Corner, Screen, wgpu::Colour>
+    material: wgpu::Material<Corner, Screen, shade::return>
     /// Room for one `Shared`, on the heap, which CUI's callbacks are told where to find.
     shared: mem::Alloc<Shared>
     /// How many times bigger than the screen's own scale everything is drawn: 1 to begin with.

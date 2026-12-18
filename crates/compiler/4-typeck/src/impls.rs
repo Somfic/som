@@ -170,12 +170,38 @@ pub fn match_type(
             }
         },
         Ty::Error => true,
+        // A distinct type made like another, as lowering's are, `Color<A, S>` like
+        // `Vector<@channels(A), f32>`: given as what it's made like, `Vector<3, f32>`, its
+        // arguments are gone, so what's worked out from them fits any value. Which impl it is
+        // was checked before.
+        _ if table.as_written(pattern).is_some() => {
+            match_made_like(table, pattern, ty, params, bound, resolve)
+        }
         p => match p.zip_children(table.get(ty)) {
             Some(pairs) => {
                 (pairs.into_iter()).all(|(p, t)| match_type(table, p, t, params, bound, resolve))
             }
             None => false,
         },
+    }
+}
+
+/// [`match_type`] for a type made like a distinct one: a value worked out from its parameters
+/// (`@channels(A)`, `N + 1`) fits any.
+fn match_made_like(
+    table: &TypeTable,
+    pattern: TypeId,
+    ty: TypeId,
+    params: &[DefId],
+    bound: &mut [Option<TypeId>],
+    resolve: &dyn Fn(TypeId) -> TypeId,
+) -> bool {
+    match table.get(pattern) {
+        Ty::Call(..) | Ty::Add(..) | Ty::Mul(..) => true,
+        Ty::Param(_) | Ty::Error => match_type(table, pattern, ty, params, bound, resolve),
+        p => p.zip_children(table.get(resolve(ty))).is_some_and(|pairs| {
+            (pairs.into_iter()).all(|(p, t)| match_made_like(table, p, t, params, bound, resolve))
+        }),
     }
 }
 

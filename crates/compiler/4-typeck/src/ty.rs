@@ -421,6 +421,12 @@ impl TypeTable {
         true
     }
 
+    /// What type `id` was written as, if it's a distinct type made like another, as lowering's
+    /// are: `Color<A, S>`, not the `Vector` it's made like.
+    pub fn as_written(&self, id: TypeId) -> Option<&Ty> {
+        self.erased_from.get(&id)
+    }
+
     /// [`TypeTable::unerased`] of this table itself, which isn't kept.
     pub fn into_unerased(mut self) -> TypeTable {
         for (&id, ty) in &self.erased_from {

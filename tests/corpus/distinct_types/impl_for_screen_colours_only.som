@@ -1,0 +1,16 @@
+// expect: error
+
+/// An implementation for screen colours, `Color<A>`, isn't one for light, `Color<Linear>`.
+trait Takes<K> {
+    pub fn takes(self) -> i32
+}
+
+struct Screen {}
+
+impl<A: Alpha> Takes<Color<A>> for Screen {
+    fn takes(self) -> i32 = 2
+}
+
+fn draw<K, D: Takes<K>>(into: D, colour: K) -> i32 = into.takes()
+
+fn main() -> i32 = draw(Screen {}, linear(1.0, 0.0, 0.0))
