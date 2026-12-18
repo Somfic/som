@@ -7,7 +7,7 @@ impl<I: Iterator, O, F: fn(I::Item) -> O> Iterator for Map<I, O, F> {
     type Item = O
 
     fn next(&mut self) -> O? {
-        let item = .inner.next() else return none
+        let item = .inner.next()?
         .transformer(item)
     }
 }

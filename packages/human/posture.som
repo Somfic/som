@@ -215,54 +215,48 @@ impl Posture {
 
     /// The hip: the thigh swung forward, then out to the side.
     pub fn hip(&self, axes: &ragdoll::BodyAxes, side: ragdoll::Side) -> Quat {
-        let flexed = Quat::from_axis_angle(axes.left, -self.hip_flexion.to_radians())
-        away(axes, side, self.hip_abduction) * flexed
+        let flexed = Quat::from_axis_angle(axes.left, -.hip_flexion.to_radians())
+        away(axes, side, .hip_abduction) * flexed
     }
 
     /// The knee: the shin folded back.
-    pub fn knee(&self, axes: &ragdoll::BodyAxes) -> Quat = Quat::from_axis_angle(
-        axes.left
-        self.knee_flexion.to_radians()
-    )
+    pub fn knee(&self, axes: &ragdoll::BodyAxes) -> Quat = Quat::from_axis_angle(axes.left, .knee_flexion.to_radians())
 
     /// The ankle: the foot's toes down.
     pub fn ankle(&self, axes: &ragdoll::BodyAxes) -> Quat = Quat::from_axis_angle(
         axes.left
-        self.ankle_plantar.to_radians()
+        .ankle_plantar.to_radians()
     )
 
     /// The waist: the trunk bent forward.
     pub fn waist(&self, axes: &ragdoll::BodyAxes) -> Quat = Quat::from_axis_angle(
         axes.left
-        self.waist_flexion.to_radians()
+        .waist_flexion.to_radians()
     )
 
     /// The neck: the head bent forward.
-    pub fn neck(&self, axes: &ragdoll::BodyAxes) -> Quat = Quat::from_axis_angle(
-        axes.left
-        self.neck_flexion.to_radians()
-    )
+    pub fn neck(&self, axes: &ragdoll::BodyAxes) -> Quat = Quat::from_axis_angle(axes.left, .neck_flexion.to_radians())
 
     /// The shoulder: the arm turned in about itself, then out to the side, then raised forward. (The report doesn't say in what order its angles were measured: this is the order that
     /// puts an arm that is turned in, out and forward where a person's rests.)
     pub fn shoulder(&self, axes: &ragdoll::BodyAxes, side: ragdoll::Side) -> Quat {
-        let inward = match side { ragdoll::Side::Left => -1.0, ragdoll::Side::Right => 1.0 }
-        let turned = Quat::from_axis_angle(axes.up, inward * self.shoulder_rotation.to_radians())
-        let out = away(axes, side, self.shoulder_abduction)
-        let raised = Quat::from_axis_angle(axes.left, -self.shoulder_flexion.to_radians())
+        let inward = match side { Left => -1.0, Right => 1.0 }
+        let turned = Quat::from_axis_angle(axes.up, inward * .shoulder_rotation.to_radians())
+        let out = away(axes, side, .shoulder_abduction)
+        let raised = Quat::from_axis_angle(axes.left, -.shoulder_flexion.to_radians())
         raised * out * turned
     }
 
     /// The elbow: the forearm folded forward.
     pub fn elbow(&self, axes: &ragdoll::BodyAxes) -> Quat = Quat::from_axis_angle(
         axes.left
-        -self.elbow_flexion.to_radians()
+        -.elbow_flexion.to_radians()
     )
 }
 
 /// A limb hanging down, turned out from the middle of the body by `angle` degrees: about the way it faces, the left one one way and the right the other.
 fn away(axes: &ragdoll::BodyAxes, side: ragdoll::Side, angle: f32) -> Quat {
-    let outward = match side { ragdoll::Side::Left => 1.0, ragdoll::Side::Right => -1.0 }
+    let outward = match side { Left => 1.0, Right => -1.0 }
     Quat::from_axis_angle(axes.forward, outward * angle.to_radians())
 }
 
@@ -282,35 +276,35 @@ impl Posture {
         limits: &mut List<anim::Limits>
     ) {
         while limits.len < skeleton.count { limits.push(anim::Limits::free()) }
-        self.set(
+        .set(
             skeleton
             &joints.left_hip
-            self.hip(axes, ragdoll::Side::Left)
+            .hip(axes, Left)
             tolerance.hip_flexion.max(tolerance.hip_abduction).to_radians()
             tension
             limits
         )
-        self.set(
+        .set(
             skeleton
             &joints.right_hip
-            self.hip(axes, ragdoll::Side::Right)
+            .hip(axes, Right)
             tolerance.hip_flexion.max(tolerance.hip_abduction).to_radians()
             tension
             limits
         )
-        self.set(skeleton, &joints.left_knee, self.knee(axes), tolerance.knee_flexion.to_radians(), tension, limits)
-        self.set(skeleton, &joints.right_knee, self.knee(axes), tolerance.knee_flexion.to_radians(), tension, limits)
-        self.set(skeleton, &joints.left_ankle, self.ankle(axes), tolerance.ankle_plantar.to_radians(), tension, limits)
-        self.set(skeleton, &joints.right_ankle, self.ankle(axes), tolerance.ankle_plantar.to_radians(), tension, limits)
-        self.set(skeleton, &joints.waist, self.waist(axes), tolerance.waist_flexion.to_radians(), tension, limits)
-        self.set(skeleton, &joints.neck, self.neck(axes), tolerance.neck_flexion.to_radians(), tension, limits)
+        .set(skeleton, &joints.left_knee, .knee(axes), tolerance.knee_flexion.to_radians(), tension, limits)
+        .set(skeleton, &joints.right_knee, .knee(axes), tolerance.knee_flexion.to_radians(), tension, limits)
+        .set(skeleton, &joints.left_ankle, .ankle(axes), tolerance.ankle_plantar.to_radians(), tension, limits)
+        .set(skeleton, &joints.right_ankle, .ankle(axes), tolerance.ankle_plantar.to_radians(), tension, limits)
+        .set(skeleton, &joints.waist, .waist(axes), tolerance.waist_flexion.to_radians(), tension, limits)
+        .set(skeleton, &joints.neck, .neck(axes), tolerance.neck_flexion.to_radians(), tension, limits)
         let arm = tolerance.shoulder_flexion.max(tolerance.shoulder_abduction).max(
             tolerance.shoulder_rotation
         ).to_radians()
-        self.set(skeleton, &joints.left_shoulder, self.shoulder(axes, ragdoll::Side::Left), arm, tension, limits)
-        self.set(skeleton, &joints.right_shoulder, self.shoulder(axes, ragdoll::Side::Right), arm, tension, limits)
-        self.set(skeleton, &joints.left_elbow, self.elbow(axes), tolerance.elbow_flexion.to_radians(), tension, limits)
-        self.set(skeleton, &joints.right_elbow, self.elbow(axes), tolerance.elbow_flexion.to_radians(), tension, limits)
+        .set(skeleton, &joints.left_shoulder, .shoulder(axes, Left), arm, tension, limits)
+        .set(skeleton, &joints.right_shoulder, .shoulder(axes, Right), arm, tension, limits)
+        .set(skeleton, &joints.left_elbow, .elbow(axes), tolerance.elbow_flexion.to_radians(), tension, limits)
+        .set(skeleton, &joints.right_elbow, .elbow(axes), tolerance.elbow_flexion.to_radians(), tension, limits)
     }
 
     /// The joint called `name`, if the skeleton has one, at rest `turn` from how it was built, not pulled within `band` of it.
@@ -348,14 +342,14 @@ fn bone_toward(skeleton: &anim::Skeleton, bind: &List<Transform>, i: usize, way:
     let mut found = vec3(0.0, 0.0, 0.0)
     let mut has = false
     let mut best: f32 = -2.0
-    for j in (i + 1)..skeleton.count {
+    for j in i + 1..skeleton.count {
         let parent = skeleton.parents.get(j) else break
         if *parent == i as i32 {
             let child = bind.get(j) else break
             let along = child.position - place.position
             if way.length < 0.00001 || along.length < 0.00001 {
                 if !has { found = along; has = true }
-                if way.length < 0.00001 { break }
+                break if way.length < 0.00001
                 continue
             }
             let how = along.normalized.dot(way.normalized)
@@ -366,10 +360,10 @@ fn bone_toward(skeleton: &anim::Skeleton, bind: &List<Transform>, i: usize, way:
             }
         }
     }
-    if has { return found }
+    return found if has
     let parent = skeleton.parents.get(i) else return vec3(0.0, 0.0, 0.0)
-    if *parent < 0 { return vec3(0.0, 0.0, 0.0) }
-    let above = bind.get(*parent as usize) else return vec3(0.0, 0.0, 0.0)
+    return vec3(0.0, 0.0, 0.0) if *parent < 0
+    let above = bind.get(*parent) else return vec3(0.0, 0.0, 0.0)
     place.position - above.position
 }
 
@@ -402,17 +396,17 @@ impl Posture {
         let arm = tolerance.shoulder_flexion.max(tolerance.shoulder_abduction).max(
             tolerance.shoulder_rotation
         ).to_radians()
-        for side in [ragdoll::Side::Left, ragdoll::Side::Right] {
-            let left = side == ragdoll::Side::Left
-            let thigh = self.hip(axes, side).rotate(down)
+        for side in [Left, Right] {
+            let left = side == Left
+            let thigh = .hip(axes, side).rotate(down)
             // The shin is folded back from the thigh, and the foot is square to the shin and then toes down.
-            let shin = Quat::from_axis_angle(axes.left, self.knee_flexion.to_radians()).rotate(thigh)
+            let shin = Quat::from_axis_angle(axes.left, .knee_flexion.to_radians()).rotate(thigh)
             let square = shin.cross(axes.left).normalized
-            let foot = Quat::from_axis_angle(axes.left, self.ankle_plantar.to_radians()).rotate(square)
-            let upper = self.shoulder(axes, side).rotate(down)
+            let foot = Quat::from_axis_angle(axes.left, .ankle_plantar.to_radians()).rotate(square)
+            let upper = .shoulder(axes, side).rotate(down)
             let fold = upper.cross(axes.forward).normalized
-            let fore = Quat::from_axis_angle(fold, self.elbow_flexion.to_radians()).rotate(upper)
-            self.lead(
+            let fore = Quat::from_axis_angle(fold, .elbow_flexion.to_radians()).rotate(upper)
+            .lead(
                 skeleton
                 if left { &joints.left_hip } else { &joints.right_hip }
                 thigh
@@ -420,7 +414,7 @@ impl Posture {
                 &mut wants
                 &mut bands
             )
-            self.lead(
+            .lead(
                 skeleton
                 if left { &joints.left_knee } else { &joints.right_knee }
                 shin
@@ -428,7 +422,7 @@ impl Posture {
                 &mut wants
                 &mut bands
             )
-            self.lead(
+            .lead(
                 skeleton
                 if left { &joints.left_ankle } else { &joints.right_ankle }
                 foot
@@ -436,7 +430,7 @@ impl Posture {
                 &mut wants
                 &mut bands
             )
-            self.lead(
+            .lead(
                 skeleton
                 if left { &joints.left_shoulder } else { &joints.right_shoulder }
                 upper
@@ -444,7 +438,7 @@ impl Posture {
                 &mut wants
                 &mut bands
             )
-            self.lead(
+            .lead(
                 skeleton
                 if left { &joints.left_elbow } else { &joints.right_elbow }
                 fore
@@ -453,12 +447,10 @@ impl Posture {
                 &mut bands
             )
         }
-        let trunk = Quat::from_axis_angle(axes.left, self.waist_flexion.to_radians()).rotate(axes.up)
-        self.lead(skeleton, &joints.waist, trunk, tolerance.waist_flexion.to_radians(), &mut wants, &mut bands)
-        let head = Quat::from_axis_angle(axes.left, (self.waist_flexion + self.neck_flexion).to_radians()).rotate(
-            axes.up
-        )
-        self.lead(skeleton, &joints.neck, head, tolerance.neck_flexion.to_radians(), &mut wants, &mut bands)
+        let trunk = Quat::from_axis_angle(axes.left, .waist_flexion.to_radians()).rotate(axes.up)
+        .lead(skeleton, &joints.waist, trunk, tolerance.waist_flexion.to_radians(), &mut wants, &mut bands)
+        let head = Quat::from_axis_angle(axes.left, (.waist_flexion + .neck_flexion).to_radians()).rotate(axes.up)
+        .lead(skeleton, &joints.neck, head, tolerance.neck_flexion.to_radians(), &mut wants, &mut bands)
         // Each joint's rotation in the model at rest, parents first.
         let mut turned: List<Quat> = List::with_capacity(count)
         for i in 0..count {
@@ -474,16 +466,16 @@ impl Posture {
                 place.rotation
             } else {
                 // Not led: it keeps its own turn from its parent, which has been moved.
-                let was = bind.get(*parent as usize) else break
-                let moved = turned.get(*parent as usize) else break
+                let was = bind.get(*parent) else break
+                let moved = turned.get(*parent) else break
                 *moved * (was.rotation.inverse * place.rotation)
             }
             turned.push(rest)
             let local = if *parent < 0 { rest } else {
-                let above = turned.get(*parent as usize) else break
+                let above = turned.get(*parent) else break
                 above.inverse * rest
             }
-            let limit = limits.get_mut(i) else break
+            let limit = &mut limits[i]
             limit.neutral = local
             if led {
                 limit.dead_band = band.max(LEAST_BAND)

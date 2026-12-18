@@ -27,13 +27,13 @@ struct Game {
 fn read_key() -> i32 {
     let mut b: u8 = 0
     let n = read(0, &mut b, 1)
-    if n == 1 { return b }
+    return b if n == 1
     return -1
 }
 
 fn clamp(v: i32, lo: i32, hi: i32) -> i32 {
-    if v < lo { return lo }
-    if v > hi { return hi }
+    return lo if v < lo
+    return hi if v > hi
     return v
 }
 
@@ -90,7 +90,7 @@ fn update(g: &mut Game) {
 
 // Simple AI: follow the ball, one step every other frame.
 fn ai(g: &mut Game, frame: i32) {
-    if frame % 2 == 0 { return }
+    return if frame % 2 == 0
     let target = g.ball_y / SCALE - PADDLE / 2
     if g.right < target { g.right = g.right + 1 }
     if g.right > target { g.right = g.right - 1 }

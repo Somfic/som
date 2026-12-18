@@ -29,15 +29,8 @@ impl Role {
     /// How far a joint of this role goes. The spine's and the neck's are for one of the joints they are made of: the whole is the sum of them.
     pub fn ranges(self) -> Ranges {
         match self {
-            Role::Hip => Ranges {
-                flex: 120.0
-                extend: 20.0
-                side_in: 30.0
-                side_out: 45.0
-                turn_in: 35.0
-                turn_out: 45.0
-            }
-            Role::Shoulder => Ranges {
+            Hip => Ranges { flex: 120.0, extend: 20.0, side_in: 30.0, side_out: 45.0, turn_in: 35.0, turn_out: 45.0 }
+            Shoulder => Ranges {
                 flex: 180.0
                 extend: 60.0
                 side_in: 40.0
@@ -45,46 +38,11 @@ impl Role {
                 turn_in: 70.0
                 turn_out: 90.0
             }
-            Role::Spine => Ranges {
-                flex: 25.0
-                extend: 12.0
-                side_in: 12.0
-                side_out: 12.0
-                turn_in: 15.0
-                turn_out: 15.0
-            }
-            Role::Neck => Ranges {
-                flex: 25.0
-                extend: 30.0
-                side_in: 20.0
-                side_out: 20.0
-                turn_in: 35.0
-                turn_out: 35.0
-            }
-            Role::Head => Ranges {
-                flex: 25.0
-                extend: 30.0
-                side_in: 20.0
-                side_out: 20.0
-                turn_in: 40.0
-                turn_out: 40.0
-            }
-            Role::Ankle => Ranges {
-                flex: 20.0
-                extend: 45.0
-                side_in: 20.0
-                side_out: 20.0
-                turn_in: 15.0
-                turn_out: 15.0
-            }
-            Role::Other => Ranges {
-                flex: 35.0
-                extend: 35.0
-                side_in: 35.0
-                side_out: 35.0
-                turn_in: 25.0
-                turn_out: 25.0
-            }
+            Spine => Ranges { flex: 25.0, extend: 12.0, side_in: 12.0, side_out: 12.0, turn_in: 15.0, turn_out: 15.0 }
+            Neck => Ranges { flex: 25.0, extend: 30.0, side_in: 20.0, side_out: 20.0, turn_in: 35.0, turn_out: 35.0 }
+            Head => Ranges { flex: 25.0, extend: 30.0, side_in: 20.0, side_out: 20.0, turn_in: 40.0, turn_out: 40.0 }
+            Ankle => Ranges { flex: 20.0, extend: 45.0, side_in: 20.0, side_out: 20.0, turn_in: 15.0, turn_out: 15.0 }
+            Other => Ranges { flex: 35.0, extend: 35.0, side_in: 35.0, side_out: 35.0, turn_in: 25.0, turn_out: 25.0 }
         }
     }
 }
@@ -92,28 +50,28 @@ impl Role {
 /// What role joint `i` has, going by `joints`' names and where it is in the body: the hips and the shoulders by name, the ankle (the foot's own joint), the neck and what hangs from it (the head), the joints of the trunk
 /// (the waist and the ones before it) a collar bone, which points to the side and not up, is told from them by `anatomical_joint`, which knows which way a bone points.
 pub fn role_of(skeleton: &anim::Skeleton, joints: &Joints, i: usize) -> Role {
-    let name = skeleton.names.get(i) else return Role::Other
-    if *name == joints.left_hip || *name == joints.right_hip { return Role::Hip }
-    if *name == joints.left_shoulder || *name == joints.right_shoulder { return Role::Shoulder }
-    if *name == joints.left_ankle || *name == joints.right_ankle { return Role::Ankle }
-    if *name == joints.neck { return Role::Neck }
+    let name = skeleton.names.get(i) else return Other
+    if *name == joints.left_hip || *name == joints.right_hip { return Hip }
+    if *name == joints.left_shoulder || *name == joints.right_shoulder { return Shoulder }
+    if *name == joints.left_ankle || *name == joints.right_ankle { return Ankle }
+    if *name == joints.neck { return Neck }
     let part = segment_of(skeleton, joints, i)
     match part[0] {
-        Segment::HeadAndNeck => {
+        HeadAndNeck => {
             // What hangs from the neck, by the neck's own joint, is the head.
-            let above = skeleton.parents.get(i) else return Role::Other
+            let above = skeleton.parents.get(i) else return Other
             if *above >= 0 {
-                let upper = skeleton.names.get(*above as usize) else return Role::Other
-                if *upper == joints.neck { return Role::Head }
+                let upper = skeleton.names.get(*above) else return Other
+                if *upper == joints.neck { return Head }
             }
-            Role::Other
+            Other
         }
-        Segment::Trunk => {
-            let above = skeleton.parents.get(i) else return Role::Other
-            if *above < 0 { return Role::Other }
-            Role::Spine
+        Trunk => {
+            let above = skeleton.parents.get(i) else return Other
+            if *above < 0 { return Other }
+            Spine
         }
-        _ => Role::Other
+        _ => Other
     }
 }
 
@@ -134,28 +92,28 @@ pub fn ranged_articulation(
 ) -> ragdoll::Articulation? {
     let mut role = role_of(skeleton, joints, i)
     // A bone of the trunk that points to the side and not up is a collar bone, which has no ranges of its own.
-    if role == Role::Spine && direction.dot(axes.up) < 0.5 { role = Role::Other }
+    if role == Spine && direction.dot(axes.up) < 0.5 { role = Other }
     let r = role.ranges()
     // Which way the bone points in the neutral stance: down for a limb, forward for a foot, up for the spine and the neck.
     let neutral = match role {
-        Role::Hip => -axes.up
-        Role::Shoulder => -axes.up
-        Role::Ankle => axes.forward
-        Role::Spine => axes.up
-        Role::Neck => axes.up
-        Role::Head => axes.up
-        Role::Other => return none
+        Hip => -axes.up
+        Shoulder => -axes.up
+        Ankle => axes.forward
+        Spine => axes.up
+        Neck => axes.up
+        Head => axes.up
+        Other => return none
     }
     // About the left-right axis a turn forward (flexion) is negative for a bone that points down, as a limb does and a foot, whose flexion is toes down (plantar), and positive for one that points up.
     let mut flexes = Span::of(r.flex, r.extend)
-    if role == Role::Spine || role == Role::Neck || role == Role::Head { flexes = flexes.negated() }
+    if role == Spine || role == Neck || role == Head { flexes = flexes.negated() }
     // Across that, for a limb, a turn toward the middle of the body is positive on the left and away from it on the right; a foot's is the other way round.
     let mut sides = Span::of(r.side_out, r.side_in)
-    if role == Role::Ankle { sides = sides.negated() }
+    if role == Ankle { sides = sides.negated() }
     // About the bone itself, in the bone's own frame: the same way for twisting toward the middle as for going away.
     let mut twists = Span::of(r.turn_out, r.turn_in)
     // On the right side of the body, the limbs' ranges across the body, and about the bone, are the other way round.
-    if (role == Role::Hip || role == Role::Shoulder) && !is_left(skeleton, joints, i) {
+    if (role == Hip || role == Shoulder) && !is_left(skeleton, joints, i) {
         sides = sides.negated()
         twists = twists.negated()
     }
@@ -183,5 +141,5 @@ impl Span {
     fn of(below: f32, above: f32) -> Span = Span { low: -below.to_radians(), high: above.to_radians() }
 
     /// The same range the other way round: what went one way goes the other.
-    fn negated(self) -> Span = Span { low: -self.high, high: -self.low }
+    fn negated(self) -> Span = Span { low: -.high, high: -.low }
 }

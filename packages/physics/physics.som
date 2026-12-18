@@ -29,28 +29,25 @@
 
 /// A body in a world: what a query says it met. Made by the backend, so only a hit hands one
 /// out.
+@Copy
 pub struct BodyId {
     pub index: u32
 }
 
-impl Copy for BodyId {}
-
 /// A ragdoll in a world: what `add_ragdoll` gives back, to `drive` and `read_pose` it by.
+@Copy
 pub struct RagdollId {
     pub index: u32
 }
 
-impl Copy for RagdollId {}
-
 /// A ray: from `origin` along `dir` (which doesn't have to be length 1), up to `length` along it,
 /// in lengths of `dir`.
+@Copy
 pub struct Ray {
     pub origin: Vec3
     pub dir: Vec3
     pub length: f32
 }
-
-impl Copy for Ray {}
 
 impl Ray {
     /// From `origin` along `dir`, `length` of it.
@@ -61,6 +58,7 @@ impl Ray {
 }
 
 /// What a ray met first.
+@Copy
 pub struct RayHit {
     /// How far along the ray, in lengths of its `dir`.
     pub distance: f32
@@ -72,9 +70,8 @@ pub struct RayHit {
     pub body: BodyId
 }
 
-impl Copy for RayHit {}
-
 /// A shape to sweep or to make a body of, centred on its own origin. A capsule's axis is its y.
+@Copy
 pub enum Shape {
     /// All round, of `radius`.
     Sphere(f32)
@@ -85,21 +82,18 @@ pub enum Shape {
     Capsule { radius: f32, half_height: f32 }
 }
 
-impl Copy for Shape {}
-
 impl Shape {
     /// How far it reaches along `dir`, a direction of its own space of length 1: the support of
     /// the shape, which is how far a sweep along `-dir` can go before it touches a floor.
-    pub fn reach(&self, dir: Vec3) -> f32 {
-        match *self {
-            Sphere(radius) => radius
-            Cuboid(half) => half.x * dir.x.abs() + half.y * dir.y.abs() + half.z * dir.z.abs()
-            Capsule { radius, half_height } => half_height * dir.y.abs() + radius
-        }
+    pub fn reach(&self, dir: Vec3) -> f32 = match *self {
+        Sphere(radius) => radius
+        Cuboid(half) => half.x * dir.x.abs() + half.y * dir.y.abs() + half.z * dir.z.abs()
+        Capsule { radius, half_height } => half_height * dir.y.abs() + radius
     }
 }
 
 /// Where a shape swept through the world first touched something.
+@Copy
 pub struct SweepHit {
     /// How far along the motion it got, from 0 (already touching) to 1 (the whole motion).
     pub fraction: f32
@@ -111,8 +105,6 @@ pub struct SweepHit {
     pub body: BodyId
 }
 
-impl Copy for SweepHit {}
-
 /// How a body of a ragdoll takes part in collisions while an animation holds the ragdoll (`World::isolate`): not held, one of the animation's, or one it leaves be.
 pub enum Role {
     Off
@@ -121,11 +113,10 @@ pub enum Role {
 }
 
 /// A character in a world: what `add_character` gives back, to `move_character` and `character_state` it by.
+@Copy
 pub struct CharacterId {
     pub index: u32
 }
-
-impl Copy for CharacterId {}
 
 /// What a character is: an upright capsule that walks about the world by being given a velocity, not by being pushed. It slides along what it meets, walks up steps and slopes
 /// it can, stays on the ground it walks down a slope on, and is carried by what it stands on. It pushes what moves, as hard as `push` lets it, and isn't pushed back.
@@ -170,6 +161,7 @@ pub enum Ground {
 }
 
 /// Where a character is and what it is doing, after the last `move_character`.
+@Copy
 pub struct CharacterState {
     /// Where its feet are.
     pub position: Vec3
@@ -181,10 +173,9 @@ pub struct CharacterState {
     pub ground_velocity: Vec3
 }
 
-impl Copy for CharacterState {}
-
 /// How a bone of a ragdoll hangs from its parent. The joint sits at the bone's own origin, and
 /// its zero is where the pose given to `add_ragdoll` has the two.
+@Copy
 pub enum Joint {
     /// No give at all.
     Fixed
@@ -209,8 +200,6 @@ pub enum Joint {
     }
 }
 
-impl Copy for Joint {}
-
 /// One bone's body.
 pub struct BoneDesc {
     /// What the skeleton calls it.
@@ -230,13 +219,12 @@ pub struct BoneDesc {
 
 /// What pulls a bone's joint to the pose it is driven to, as a muscle does: a spring of `stiffness` newton metres for each radian it is off, damped by `damping`, that cannot
 /// turn the joint with more than `limit` newton metres however far it is off. A `stiffness` of 0 is no muscle at all (limp).
+@Copy
 pub struct Muscle {
     pub stiffness: f32
     pub damping: f32
     pub limit: f32
 }
-
-impl Copy for Muscle {}
 
 /// How a body moves: where its middle (its centre of mass) is, how fast that goes in metres a second, and how fast it turns, in radians a second about the axis it turns on.
 @Copy

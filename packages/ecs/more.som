@@ -3,7 +3,7 @@
 
 /// Whether an optional has a value, asked through a reference to it.
 fn has_value<T>(optional: &(T?)) -> bool {
-    let value = optional else return false
+    let _value = optional else return false
     true
 }
 
@@ -16,7 +16,7 @@ impl<T: Field + Default> Field for T? {
         if has && !present { *self = T::default() }
         if !has && present { *self = none }
         let value = self else return
-        v.begin(name, string::from(""))
+        v.begin(name, "")
         value.show("value", look, v)
         v.end()
     }
@@ -25,14 +25,14 @@ impl<T: Field + Default> Field for T? {
 /// A list: how many there are, each in a group of its own, numbered from 0, and the two buttons.
 impl<T: Field + Default> Field for List<T> {
     fn show(&mut self, name: string, look: &Look, v: &mut any Visitor) {
-        v.begin(name, string::from(""))
-        v.label("count", "{self.len}", look)
+        v.begin(name, "")
+        v.label("count", "{.len}", look)
         for i in 0..self.len {
-            let element = self.get_mut(i) else continue
+            let element = .get_mut(i) else continue
             element.show("{i}", look, v)
         }
-        if v.action("add", "Add") { self.push(T::default()) }
-        if self.len > 0 && v.action("remove", "Remove last") { self.pop() }
+        if v.action("add", "Add") { .push(T::default()) }
+        if .len > 0 && v.action("remove", "Remove last") { .pop() }
         v.end()
     }
 }

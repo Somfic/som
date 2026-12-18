@@ -21,28 +21,26 @@ pub trait Sort: IndexMut {
     pub fn sort<K: Compare, F: fn(&Self::Item) -> K>(&mut self, key: F)
 
     /// Swaps the values at places `i` and `j`.
-    @require i < self.len && j < self.len, "places in it"
+    @require i < .len && j < .len, "places in it"
     @unchanged .len, each
     pub fn swap(&mut self, i: usize, j: usize)
 }
 
 impl<C: IndexMut> Sort for C {
-    fn sort<O: Ordered<C::Item>>(&mut self) {
-        merge_sort(self, (a, b) => O::less(a, b))
-    }
+    fn sort<O: Ordered<C::Item>>(&mut self) = merge_sort(self, (a, b) => O::less(a, b))
 
     fn sort<K: Compare, F: fn(&C::Item) -> K>(&mut self, key: F) {
         // Each key worked out once, beside the place its value is at: the pairs sorted by
         // key, then the values moved into the order they say.
-        let mut keyed: List<Keyed<K>> = List::with_capacity(self.len)
+        let mut keyed: List<Keyed<K>> = List::with_capacity(.len)
         for i in 0..self.len {
-            let value = self.get(i) else return
+            let value = .get(i) else return
             keyed.push(Keyed { key: key(value), place: i })
         }
         merge_sort(&mut keyed, (a, b) => Compare::compare(&a.key, &b.key) == Less)
         let mut order: List<usize> = List::with_capacity(keyed.len)
         for i in 0..keyed.len {
-            let pair = keyed.get(i) else return
+            let pair = &keyed[i]
             order.push(pair.place)
         }
         put_in_order(self, &order)
@@ -156,9 +154,7 @@ fn put_place<C: IndexMut>(values: &mut C, i: usize, value: C::Item) {
 
 /// Swaps the values at places `i` and `j` of `values`, if both are in it.
 fn swap_places<C: IndexMut>(values: &mut C, i: usize, j: usize) {
-    if i == j {
-        return
-    }
+    return if i == j
     let a = values.get_mut(i) else return
     let a = a as *C::Item
     let b = values.get_mut(j) else return
@@ -180,17 +176,13 @@ fn put_in_order<C: IndexMut>(values: &mut C, order: &List<usize>) {
     }
     for start in 0..order.len {
         let first = done.get_mut(start) else return
-        if *first {
-            continue
-        }
+        continue if *first
         let mut at = start
         loop {
             let seen = done.get_mut(at) else return
             *seen = true
             let from = place(order, at)
-            if from == start {
-                break
-            }
+            break if from == start
             swap_places(values, at, from)
             at = from
         }

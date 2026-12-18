@@ -135,7 +135,7 @@ fn inflate_between(packed: &[u8], from: usize, to: usize) -> List<u8> !{
         } else {
             fail "a block has the type 3, which isn't one, at byte {bits.at}"
         }
-        if last == 1 { break }
+        break if last == 1
     }
     out
 }
@@ -181,16 +181,16 @@ struct Bits {
 impl Bits {
     /// The next `need` bits, up to 16, as a number with the first of them lowest.
     fn take(&mut self, bytes: &[u8], need: u32) -> u32!{
-        let mut value = self.buffer
-        while self.held < need {
-            if self.at >= self.end { fail "the data is cut short at byte {self.at}" }
-            let b = bytes.get(self.at) else fail "the data is cut short at byte {self.at}"
-            self.at += 1
-            value |= b << self.held
-            self.held += 8
+        let mut value = .buffer
+        while .held < need {
+            if .at >= .end { fail "the data is cut short at byte {.at}" }
+            let b = bytes.get(.at) else fail "the data is cut short at byte {.at}"
+            .at += 1
+            value |= b << .held
+            .held += 8
         }
-        self.buffer = value >> need
-        self.held -= need
+        .buffer = value >> need
+        .held -= need
         value & (1 << need) - 1
     }
 
@@ -200,11 +200,11 @@ impl Bits {
         let mut first: i32 = 0
         let mut index: i32 = 0
         for length in 1..16 {
-            so_far |= self.take(bytes, 1)? as i32
+            so_far |= .take(bytes, 1)? as i32
             let count = code.count[length] as i32
             if so_far - count < first {
                 let at = (index + (so_far - first)) as usize
-                let found = code.symbols.get(at) else fail "a code isn't in its table, at byte {self.at}"
+                let found = code.symbols.get(at) else fail "a code isn't in its table, at byte {.at}"
                 return *found
             }
             index += count
@@ -212,7 +212,7 @@ impl Bits {
             first <<= 1
             so_far <<= 1
         }
-        fail "a code isn't in its table, at byte {self.at}"
+        fail "a code isn't in its table, at byte {.at}"
     }
 }
 
@@ -298,15 +298,14 @@ fn dynamic_codes(bytes: &[u8], bits: &mut Bits) -> (Huffman, Huffman)!{
             lengths.push(symbol)
         } else {
             let mut value: u32 = 0
-            let mut repeat: u32 = 0
-            if symbol == 16 {
+            let mut repeat: u32 = if symbol == 16 {
                 if lengths.len == 0 { fail "a block repeats a length when there is none before it, at byte {bits.at}" }
                 value = lengths[lengths.len - 1]
-                repeat = 3 + bits.take(bytes, 2)?
+                3 + bits.take(bytes, 2)?
             } else if symbol == 17 {
-                repeat = 3 + bits.take(bytes, 3)?
+                3 + bits.take(bytes, 3)?
             } else {
-                repeat = 11 + bits.take(bytes, 7)?
+                11 + bits.take(bytes, 7)?
             }
             if lengths.len + repeat > total {
                 fail "a block's lengths go on past the {total} it has, at byte {bits.at}"

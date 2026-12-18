@@ -106,13 +106,13 @@ impl Color {
 
     /// The light the screen gives off for it: each channel to the power of 2.2, the way a
     /// screen's brightness goes. To work out lighting with a colour that was written down.
-    pub fn to_linear(&self) -> Color<Linear> = self.max(0.0).pow(2.2) as Vec3 as Color<Linear>
+    pub fn to_linear(&self) -> Color<Linear> = .max(0.0).pow(2.2) as Vec3 as Color<Linear>
 }
 
 impl Color<Linear> {
     /// The light as the screen shows it: each channel to the power of 1 / 2.2, the way a
     /// screen's brightness goes. Last, after any tone mapping.
-    pub fn to_screen(&self) -> Color = self.max(0.0).pow(1.0 / 2.2) as Vec3 as Color
+    pub fn to_screen(&self) -> Color = .max(0.0).pow(1.0 / 2.2) as Vec3 as Color
 
     /// Light of any brightness eased into 0 to 1 (Reinhard): `c / (c + 1)`, dim light kept as
     /// it is and the brightest only nearing white.
@@ -130,7 +130,7 @@ impl Color<Linear> {
     /// film does and a saturated light doesn't turn a harsh pure red, green or blue; then each in stops, from 12.47 below middle grey to
     /// 4.03 above, put through an S-curve; then drawn back apart.
     pub fn agx(&self) -> Color<Linear> {
-        let c = self.max(0.0)
+        let c = .max(0.0)
         let r = 0.842479 * c.r + 0.0784336 * c.g + 0.0792237 * c.b
         let g = 0.0423282 * c.r + 0.878469 * c.g + 0.0791661 * c.b
         let b = 0.0423757 * c.r + 0.0784336 * c.g + 0.879143 * c.b

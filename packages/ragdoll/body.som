@@ -13,15 +13,15 @@ fn bone_ends(skeleton: &anim::Skeleton, bind: &List<Transform>) -> List<Vec3> {
         let parent = skeleton.parents.get(i) else break
         let mut incoming = vec3(0.0, 0.0, 0.0)
         if *parent >= 0 {
-            let above = bind.get(*parent as usize) else break
+            let above = bind.get(*parent) else break
             incoming = place.position - above.position
         }
         let mut end = place.position
         let mut found = false
         let mut best: f32 = -2.0
-        for j in (i + 1)..count {
+        for j in i + 1..count {
             let up = skeleton.parents.get(j) else break
-            if *up != i as i32 { continue }
+            continue if *up != i as i32
             let child = bind.get(j) else break
             let along = child.position - place.position
             let how = if incoming.length > 0.00001 && along.length > 0.00001 {
@@ -32,7 +32,7 @@ fn bone_ends(skeleton: &anim::Skeleton, bind: &List<Transform>) -> List<Vec3> {
                 best = how
                 found = true
             }
-            if incoming.length <= 0.00001 { break }
+            break if incoming.length <= 0.00001
         }
         if !found && *parent >= 0 { end = place.position + incoming * 0.5 }
         ends.push(end)
@@ -46,7 +46,7 @@ pub fn bone_directions(skeleton: &anim::Skeleton, bind: &List<Transform>) -> Lis
     let mut out: List<Vec3> = List::with_capacity(ends.len)
     for i in 0..ends.len {
         let place = bind.get(i) else break
-        let end = ends.get(i) else break
+        let end = &ends[i]
         let across = *end - place.position
         out.push(if across.length > 0.00001 { across.normalized } else { vec3(0.0, 1.0, 0.0) })
     }
@@ -110,16 +110,16 @@ pub fn body_fitted(
         for f in &fits { radii.push(f.radius) }
         for i in 0..count {
             let held = points.get(i) else continue
-            if held.len >= FEWEST || helper_at(&helpers, i) { continue }
+            continue if held.len >= FEWEST || helper_at(&helpers, i)
             let mut sum: f32 = 0.0
             let mut n: f32 = 0.0
             let parent = skeleton.parents.get(i) else continue
-            if *parent >= 0 && !helper_at(&helpers, *parent as usize) {
-                let r = radii.get(*parent as usize) else continue
+            if *parent >= 0 && !helper_at(&helpers, *parent) {
+                let r = radii.get(*parent) else continue
                 sum += *r
                 n += 1.0
             }
-            for j in (i + 1)..count {
+            for j in i + 1..count {
                 let above = skeleton.parents.get(j) else break
                 if *above == i as i32 && !helper_at(&helpers, j) {
                     let r = radii.get(j) else break
@@ -147,7 +147,7 @@ pub fn body_fitted(
         // What the body is, as closely as a few points can say, if the bone holds enough of them to say.
         let hull = if helper_at(&helpers, i) { List::empty() } else { hull_of(points.get(i), *place) }
         hulls.push(hull)
-        let name = skeleton.names.get(i) else break
+        let name = &skeleton.names[i]
         let parent = skeleton.parents.get(i) else break
         let direction = directions.get(i) else break
         let mass = masses.get(i) else break
@@ -155,22 +155,22 @@ pub fn body_fitted(
         let local = place.rotation.inverse.rotate(*direction)
         let fit = fits.get(i) else break
         let offset = Transform::new(local * fit.middle, ik::turn_between(vec3(0.0, 1.0, 0.0), local))
-        let mut joint = physics::Joint::Fixed
+        let mut joint = Fixed
         let mut above: usize? = none
         let carrier = carriers.get(i) else break
         if *parent >= 0 {
             above = *parent as usize
-            let up = bind.get(*parent as usize) else break
+            let up = bind.get(*parent) else break
             let part = morphology.parts.get(i) else break
             // Welded, a speck, or hanging from a bare root: fixed to what it hangs from.
             let on_bare_root = bare_root && *parent == 0
             if *carrier == i && !helper_at(&helpers, i) && !on_bare_root {
                 // A hinge is built from the pose the ragdoll is made in, and a rig's elbow or knee may be bent already in it: the range is from straight, not from there.
                 let mut articulation = part.articulation
-                let above_direction = directions.get(*parent as usize)
+                let above_direction = directions.get(*parent)
                 if above_direction {
                     match articulation {
-                        Articulation::Hinge { fold, min, max } => {
+                        Hinge { fold, min, max } => {
                             let built = built_flex(*above_direction, *direction, fold)
                             articulation = Articulation::Hinge { fold, min: min - built, max: max - built }
                         }
@@ -182,7 +182,7 @@ pub fn body_fitted(
         }
         // What hangs from the body without being part of it weighs next to nothing, so the joint that carries it, and the muscle that pulls it, have nothing to drag the body with.
         let mut apart = false
-        for j in &morphology.secondary { if j == i { apart = true } }
+        for j in &morphology.secondary if j == i { apart = true }
         let mass = if apart { mass.min(SECONDARY_MASS) } else { *mass }
         // A speck (a welded bone, a bare root) has no body of its own: it rides on what carries it.
         riding.push(helper_at(&helpers, i))
@@ -205,7 +205,7 @@ pub fn body_fitted(
 mod fn built_flex(above: Vec3, direction: Vec3, fold: Vec3) -> f32 {
     let p = above.normalized
     let across = fold - p * fold.dot(p)
-    if across.length < 0.000001 { return 0.0 }
+    return 0.0 if across.length < 0.000001
     let f = across.normalized
     direction.dot(f).atan2(direction.dot(p))
 }
@@ -232,7 +232,7 @@ fn masses_of(morphology: &Morphology, helpers: &List<bool>, fits: &List<Fit>) ->
             let other = segments.get(j) else break
             if *other == s && !helper_at(helpers, j) { real = true }
         }
-        let fraction = morphology.segments.get(s) else break
+        let fraction = &morphology.segments[s]
         if real { present += *fraction }
     }
     let mut masses: List<f32> = List::with_capacity(count)
@@ -277,9 +277,9 @@ fn mark_up(skeleton: &anim::Skeleton, marks: &mut List<bool>, from: usize) {
     let mut at = from as i32
     let mut steps = 0
     while at >= 0 && steps < skeleton.count {
-        let mark = marks.get_mut(at as usize) else break
+        let mark = marks.get_mut(at) else break
         *mark = true
-        let parent = skeleton.parents.get(at as usize) else break
+        let parent = skeleton.parents.get(at) else break
         at = *parent
         steps += 1
     }
@@ -294,7 +294,7 @@ pub fn hanging_from(
     held: &List<bool>
 ) -> List<usize> {
     let mut out: List<usize> = List::empty()
-    if morphology.limbs.len == 0 { return out }
+    return out if morphology.limbs.len == 0
     let mut body = structural_of(skeleton, morphology)
     for j in &morphology.rigid { mark_up(skeleton, &mut body, j) }
     let carriers = carriers_of(skeleton, bind, morphology)
@@ -344,7 +344,7 @@ pub fn carriers_of(skeleton: &anim::Skeleton, bind: &List<Transform>, morphology
 
 /// Whether joint `i` is one of `morphology`'s rigid joints, which what hangs from it is part of.
 fn is_rigid(morphology: &Morphology, i: usize) -> bool {
-    for j in &morphology.rigid { if j == i { return true } }
+    for j in &morphology.rigid if j == i { return true }
     false
 }
 
@@ -355,20 +355,20 @@ fn beside(skeleton: &anim::Skeleton, bind: &List<Transform>, structural: &List<b
     let x = me.position
     let a = from.position
     for j in 0..skeleton.count {
-        if j == i { continue }
+        continue if j == i
         let up = skeleton.parents.get(j) else break
-        if *up != p as i32 { continue }
+        continue if *up != p as i32
         let firm = structural.get(j) else break
-        if !*firm { continue }
+        continue if !*firm
         let other = bind.get(j) else break
         let b = other.position
-        if (b - x).length < WELD_NEAR { return true }
+        return true if (b - x).length < WELD_NEAR
         let along = b - a
         let long = along.length
-        if long < WELD_NEAR { continue }
+        continue if long < WELD_NEAR
         let t = (x - a).dot(along) / (long * long)
         let off = (x - (a + along * t)).length
-        if t >= -0.05 && t <= WELD_SHORT_OF && off <= WELD_OFF * long { return true }
+        return true if t >= -0.05 && t <= WELD_SHORT_OF && off <= WELD_OFF * long
     }
     false
 }
@@ -392,8 +392,8 @@ fn carried_points(points: &List<List<Vec3>>, carriers: &List<usize>) -> List<Lis
     }
     for _ in 0..points.len { out.push(List::empty()) }
     for i in 0..points.len {
-        let held = points.get(i) else break
-        let carrier = carriers.get(i) else break
+        let held = &points[i]
+        let carrier = &carriers[i]
         let into = out.get_mut(*carrier) else continue
         for p in held { into.push(p) }
     }
@@ -419,10 +419,10 @@ fn helpers_of(skeleton: &anim::Skeleton, points: &List<List<Vec3>>) -> List<bool
         let bare = held.len < FEWEST && *under
         let helper = out.get_mut(i) else continue
         *helper = bare
-        if bare { continue }
+        continue if bare
         let parent = skeleton.parents.get(i) else continue
-        if *parent < 0 { continue }
-        let above = below_bare.get_mut(*parent as usize) else continue
+        continue if *parent < 0
+        let above = below_bare.get_mut(*parent) else continue
         *above = false
     }
     out
@@ -443,7 +443,7 @@ fn hull_directions() -> List<Vec3> {
     for x in -1..2 {
         for y in -1..2 {
             for z in -1..2 {
-                if x == 0 && y == 0 && z == 0 { continue }
+                continue if x == 0 && y == 0 && z == 0
                 out.push(vec3(x as f32, y as f32, z as f32).normalized)
             }
         }
@@ -462,12 +462,12 @@ fn hull_directions() -> List<Vec3> {
 /// nearly the same one. Empty if the bone holds too few to say, or they have no thickness.
 fn hull_of(held: &List<Vec3>?, place: Transform) -> List<Vec3> {
     let points = held else return List::empty()
-    if points.len < HULL_FEWEST { return List::empty() }
+    return List::empty() if points.len < HULL_FEWEST
     let step = points.len / HULL_LOOKED_AT + 1
     let mut local: List<Vec3> = List::with_capacity(points.len / step + 1)
     let mut i = 0
     while i < points.len {
-        let p = points.get(i) else break
+        let p = &points[i]
         local.push(place.rotation.inverse.rotate(p - place.position))
         i += step
     }
@@ -484,7 +484,7 @@ fn hull_of(held: &List<Vec3>?, place: Transform) -> List<Vec3> {
         let mut at = vec3(0.0, 0.0, 0.0)
         for j in 0..local.len {
             let v = values.get(j) else break
-            let q = local.get(j) else break
+            let q = &local[j]
             let off = (*v - *wanted).abs()
             if off < best {
                 best = off
@@ -492,12 +492,12 @@ fn hull_of(held: &List<Vec3>?, place: Transform) -> List<Vec3> {
             }
         }
         let mut seen = false
-        for o in &out { if (o - at).length < 0.004 { seen = true } }
+        for o in &out if (o - at).length < 0.004 { seen = true }
         if !seen { out.push(at) }
     }
-    if out.len < 8 { return List::empty() }
+    return List::empty() if out.len < 8
     // They must have some thickness each way.
-    let mut low = out.get(0) else return List::empty()
+    let low = &out[0]
     let mut lows = *low
     let mut highs = *low
     for o in &out {
@@ -505,7 +505,7 @@ fn hull_of(held: &List<Vec3>?, place: Transform) -> List<Vec3> {
         highs = vec3(highs.x.max(o.x), highs.y.max(o.y), highs.z.max(o.z))
     }
     let across = highs - lows
-    if across.x < 0.01 || across.y < 0.01 || across.z < 0.01 { return List::empty() }
+    return List::empty() if across.x < 0.01 || across.y < 0.01 || across.z < 0.01
     out
 }
 
@@ -534,7 +534,7 @@ fn capsule_over(held: &List<Vec3>?, joint: Vec3, axis: Vec3, length: f32) -> Fit
         middle: length * 0.5
     }
     let points = held else return usual
-    if points.len < FEWEST { return usual }
+    return usual if points.len < FEWEST
     // How far each point is along the bone and from it. The furthest are not the body: a hem, a blend of two bones' vertices, a bit of cloth. So the length is where most of them are, and the radius is how far a share of them are from the line.
     let mut alongs: List<f32> = List::with_capacity(points.len)
     let mut distances: List<f32> = List::with_capacity(points.len)
@@ -553,7 +553,7 @@ fn capsule_over(held: &List<Vec3>?, joint: Vec3, axis: Vec3, length: f32) -> Fit
     let nearly = ((n - 1) as f32 * ROUND_SHARE) as usize
     let widest = distances.get(nearly) else return usual
     let span = *high - *low
-    if span < 0.005 && *widest < 0.005 { return usual }
+    return usual if span < 0.005 && *widest < 0.005
     // Round it by that, but no more than the capsule can be and still be as long as the points: a flat thing is a ball as big as it is long.
     let radius = widest.max(0.01).min((span * 0.5).max(0.02))
     Fit { radius, half: (span * 0.5 - radius).max(0.005), middle: (*low + *high) * 0.5 }

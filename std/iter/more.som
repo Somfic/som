@@ -19,9 +19,7 @@ impl<I: Iterator> Iterator for Take<I> {
     type Item = I::Item
 
     fn next(&mut self) -> I::Item? {
-        if .left == 0 {
-            return none
-        }
+        return none if .left == 0
         .left = .left - 1
         .inner.next()
     }
@@ -38,7 +36,7 @@ impl<I: Iterator> Iterator for Skip<I> {
     fn next(&mut self) -> I::Item? {
         while .left > 0 {
             .left = .left - 1
-            let _skipped = .inner.next() else return none
+            let _skipped = .inner.next()?
         }
         .inner.next()
     }
@@ -54,13 +52,9 @@ impl<I: Iterator, P: Predicate<&I::Item>> Iterator for TakeWhile<I, P> {
     type Item = I::Item
 
     fn next(&mut self) -> I::Item? {
-        if .done {
-            return none
-        }
-        let item = .inner.next() else return none
-        if .predicate(&item) {
-            return item
-        }
+        return none if .done
+        let item = .inner.next()?
+        return item if .predicate(&item)
         .done = true
         none
     }
@@ -77,10 +71,8 @@ impl<I: Iterator, P: Predicate<&I::Item>> Iterator for SkipWhile<I, P> {
 
     fn next(&mut self) -> I::Item? {
         loop {
-            let item = .inner.next() else return none
-            if .skipping && .predicate(&item) {
-                continue
-            }
+            let item = .inner.next()?
+            continue if .skipping && .predicate(&item)
             .skipping = false
             return item
         }
@@ -96,8 +88,8 @@ impl<A: Iterator, B: Iterator> Iterator for Zip<A, B> {
     type Item = Paired<A::Item, B::Item>
 
     fn next(&mut self) -> Paired<A::Item, B::Item>? {
-        let first = .a.next() else return none
-        let second = .b.next() else return none
+        let first = .a.next()?
+        let second = .b.next()?
         Paired { first, second }
     }
 }
@@ -111,7 +103,7 @@ impl<I: Iterator> Iterator for WithIndex<I> {
     type Item = Indexed<I::Item>
 
     fn next(&mut self) -> Indexed<I::Item>? {
-        let value = .inner.next() else return none
+        let value = .inner.next()?
         let index = .index
         .index = .index + 1
         Indexed { index, value }
@@ -130,9 +122,7 @@ impl<A: Iterator, B: Iterator<Item = A::Item>> Iterator for Chain<A, B> {
     fn next(&mut self) -> A::Item? {
         if !.first_done {
             let item = .a.next()
-            if item {
-                return item
-            }
+            return item if item
             .first_done = true
         }
         .b.next()

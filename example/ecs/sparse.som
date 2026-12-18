@@ -10,9 +10,7 @@ pub struct Sparse<K, V> {
 // values: [A, B]
 
 impl<K: Copy + Cast<usize> + Comparable, V> Sparse<K, V> {
-    pub fn empty() -> Self {
-        Sparse { sparse: List::empty(), dense: List::empty(), values: List::empty() }
-    }
+    pub fn empty() -> Self = Sparse { sparse: List::empty(), dense: List::empty(), values: List::empty() }
 
     pub fn insert(&mut self, key: K, value: V) {
         let index = key as usize
@@ -34,28 +32,20 @@ impl<K: Copy + Cast<usize> + Comparable, V> Sparse<K, V> {
 
     pub fn get(&self, key: K) -> &V? {
         let index = key as usize
-        if index >= .sparse.len {
-            return none
-        }
+        return none if index >= .sparse.len
 
         let p = .sparse[index]
-        if !p || p >= .values.len {
-            return none
-        }
+        return none if !p || p >= .values.len
 
         &.values[p]
     }
 
     pub fn remove(&mut self, key: K) -> V? {
         let index = key as usize
-        if index >= .sparse.len {
-            return none
-        }
+        return none if index >= .sparse.len
 
         let p = .sparse[index]
-        if !p || p >= .dense.len {
-            return none
-        }
+        return none if !p || p >= .dense.len
 
         // The last one moves into the gap, `p`.
         let last = .dense.len - 1

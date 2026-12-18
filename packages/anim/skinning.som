@@ -94,8 +94,6 @@ pub fn skin_matrix(palette: &List<Mat4>, joints: [u32; 4], weights: Vec4, dual: 
     let b = *(palette.get(joints[1]) else return one)
     let c = *(palette.get(joints[2]) else return one)
     let d = *(palette.get(joints[3]) else return one)
-    if dual {
-        return blend_dual(a, weights.x / total, b, weights.y / total, c, weights.z / total, d, weights.w / total)
-    }
+    return blend_dual(a, weights.x / total, b, weights.y / total, c, weights.z / total, d, weights.w / total) if dual
     blend_linear(a, weights.x / total, b, weights.y / total, c, weights.z / total, d, weights.w / total)
 }

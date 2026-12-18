@@ -59,8 +59,8 @@ impl ParseError {
 }
 
 impl Display for ParseError {
-    prop display_len: usize = self.text().len
-    fn display(&self, to: *u8) { self.text().display(to) }
+    prop display_len: usize = .text().len
+    fn display(&self, to: *u8) = self.text().display(to)
 }
 
 impl Value {
@@ -90,44 +90,38 @@ impl Value {
 
     /// The value of the member `key` of an object. `none` if it isn't an object or has no such
     /// member. If the document wrote the key more than once, the last one is it.
-    pub fn get(&self, key: &string) -> &Value? {
-        match self {
-            Object(members) => {
-                let i = last_member(members, key) else return none
-                let member = members.get(i) else return none
-                &member.value
-            }
-            _ => none
+    pub fn get(&self, key: &string) -> &Value? = match self {
+        Object(members) => {
+            let i = last_member(members, key) else return none
+            let member = members.get(i) else return none
+            &member.value
         }
+        _ => none
     }
 
     /// `get`, for a key written out: `doc.get("meshes")`.
-    pub fn get(&self, key: string) -> &Value? {
-        match self {
-            Object(members) => {
-                let i = last_member(members, &key) else return none
-                let member = members.get(i) else return none
-                &member.value
-            }
-            _ => none
+    pub fn get(&self, key: string) -> &Value? = match self {
+        Object(members) => {
+            let i = last_member(members, &key) else return none
+            let member = members.get(i) else return none
+            &member.value
         }
+        _ => none
     }
 
     /// Whether an object has a member `key`.
     pub fn has(&self, key: &string) -> bool {
-        let found = self.get(key)
+        let found = .get(key)
         if found { true } else { false }
     }
 
     /// `has`, for a key written out.
-    pub fn has(&self, key: string) -> bool = self.has(&key)
+    pub fn has(&self, key: string) -> bool = .has(&key)
 
     /// The value at `index` of an array. `none` if it isn't an array or is shorter.
-    pub fn at(&self, index: usize) -> &Value? {
-        match self {
-            Array(items) => items.get(index)
-            _ => none
-        }
+    pub fn at(&self, index: usize) -> &Value? = match self {
+        Array(items) => items.get(index)
+        _ => none
     }
 
     /// An array's values, in order. `none` if it isn't an array.
@@ -151,24 +145,24 @@ impl Value {
 
     /// The number as an `i64`, if it is one with no fraction that fits.
     pub fn as_i64(&self) -> i64? {
-        let n = self.as_f64() else return none
-        if n != n.trunc() || n < -9223372036854775808.0 || n >= 9223372036854775808.0 { return none }
+        let n = .as_f64()?
+        return none if n != n.trunc() || n < -9223372036854775808.0 || n >= 9223372036854775808.0
         n as i64
     }
 
     /// The number as a `u32`, if it is one with no fraction that fits.
     pub fn as_u32(&self) -> u32? {
-        let n = self.as_f64() else return none
-        if n != n.trunc() || n < 0.0 || n > 4294967295.0 { return none }
+        let n = .as_f64()?
+        return none if n != n.trunc() || n < 0.0 || n > 4294967295.0
         n as u32
     }
 
     /// The number as a `usize`, if it is one with no fraction that fits: an index or a count.
     pub fn as_usize(&self) -> usize? {
-        let n = self.as_f64() else return none
-        if n != n.trunc() || n < 0.0 || n >= 18446744073709551616.0 { return none }
+        let n = .as_f64()?
+        return none if n != n.trunc() || n < 0.0 || n >= 18446744073709551616.0
         let whole = n as u64
-        if whole > usize::MAX { return none }
+        return none if whole > usize::MAX
         whole as usize
     }
 
@@ -188,47 +182,47 @@ impl Value {
     /// `get_f64`, `get_i64`, `get_u32`, `get_usize`, `get_bool` and `get_str` are `get` and
     /// then `as_f64` and the rest, for the many places one has no use for the `Value` itself.
     pub fn get_f64(&self, key: string) -> f64? {
-        let found = self.get(key) else return none
+        let found = .get(key)?
         found.as_f64()
     }
 
     /// The number in the member `key` as an `i64`, if it is a whole one that fits.
     pub fn get_i64(&self, key: string) -> i64? {
-        let found = self.get(key) else return none
+        let found = .get(key)?
         found.as_i64()
     }
 
     /// The number in the member `key` as a `u32`, if it is a whole one that fits.
     pub fn get_u32(&self, key: string) -> u32? {
-        let found = self.get(key) else return none
+        let found = .get(key)?
         found.as_u32()
     }
 
     /// The number in the member `key` as a `usize`, if it is a whole one that fits.
     pub fn get_usize(&self, key: string) -> usize? {
-        let found = self.get(key) else return none
+        let found = .get(key)?
         found.as_usize()
     }
 
     /// The `true` or `false` in the member `key`.
     pub fn get_bool(&self, key: string) -> bool? {
-        let found = self.get(key) else return none
+        let found = .get(key)?
         found.as_bool()
     }
 
     /// The text in the member `key`.
     pub fn get_str(&self, key: string) -> &string? {
-        let found = self.get(key) else return none
+        let found = .get(key)?
         found.as_str()
     }
 
     /// The numbers of an array, in order: `none` if it isn't an array, or anything in it isn't a
     /// number. A vector, a matrix, a bound, as glTF writes them.
     pub fn f64s(&self) -> List<f64>? {
-        let items = self.items() else return none
+        let items = .items()?
         let mut numbers: List<f64> = List::with_capacity(items.len)
         for item in items {
-            let n = item.as_f64() else return none
+            let n = item.as_f64()?
             numbers.push(n)
         }
         numbers
@@ -264,26 +258,26 @@ impl Eq for Value {
 
 /// The compact JSON.
 impl Display for Value {
-    prop display_len: usize = self.to_string().len
-    fn display(&self, to: *u8) { self.to_string().display(to) }
+    prop display_len: usize = .to_string().len
+    fn display(&self, to: *u8) = self.to_string().display(to)
 }
 
 fn same_items(a: &List<Value>, b: &List<Value>) -> bool {
-    if a.len != b.len { return false }
+    return false if a.len != b.len
     for i in 0..a.len {
-        let x = a.get(i) else return false
-        let y = b.get(i) else return false
-        if *x != *y { return false }
+        let x = &a[i]
+        let y = &b[i]
+        return false if *x != *y
     }
     true
 }
 
 fn same_members(a: &List<Member>, b: &List<Member>) -> bool {
-    if a.len != b.len { return false }
+    return false if a.len != b.len
     for i in 0..a.len {
-        let x = a.get(i) else return false
-        let y = b.get(i) else return false
-        if x.key != y.key || x.value != y.value { return false }
+        let x = &a[i]
+        let y = &b[i]
+        return false if x.key != y.key || x.value != y.value
     }
     true
 }
@@ -325,7 +319,7 @@ fn skip_space(bytes: &[u8], cur: &mut Cursor) {
     let mut i = cur.at
     loop {
         let b = peek(bytes, i)
-        if b != 32 && b != 9 && b != 10 && b != 13 { break }
+        break if b != 32 && b != 9 && b != 10 && b != 13
         i += 1
     }
     cur.at = i
@@ -358,8 +352,8 @@ fn error(bytes: &[u8], at: usize, message: string) -> ParseError {
 /// The value that starts at the cursor, which `depth` arrays and objects are around.
 fn read_value(bytes: &[u8], cur: &mut Cursor, depth: usize) -> Value!ParseError {
     let b = peek(bytes, cur.at)
-    if b == 123 { return read_object(bytes, cur, depth) }
-    if b == 91 { return read_array(bytes, cur, depth) }
+    return read_object(bytes, cur, depth) if b == 123
+    return read_array(bytes, cur, depth) if b == 91
     if b == 34 {
         let text = read_string(bytes, cur)?
         return Text(text)
@@ -387,7 +381,7 @@ fn read_value(bytes: &[u8], cur: &mut Cursor, depth: usize) -> Value!ParseError 
 fn expect_word(bytes: &[u8], cur: &mut Cursor, word: string) -> !ParseError {
     let want = word.bytes
     for k in 0..want.len {
-        let w = want.get(k) else 0
+        let w = want[k]
         if peek(bytes, cur.at + k) != w { fail error(bytes, cur.at + k, "expected '{word}'") }
     }
     cur.at += want.len
@@ -549,36 +543,34 @@ fn read_escape(bytes: &[u8], cur: &mut Cursor, at: usize) -> usize!ParseError {
 fn hex4(bytes: &[u8], at: usize) -> u32? {
     let mut n: u32 = 0
     for k in 0..4 {
-        let digit = hex_digit(peek(bytes, at + k)) else return none
+        let digit = hex_digit(peek(bytes, at + k))?
         n = n * 16 + digit
     }
     n
 }
 
 fn hex_digit(b: u8) -> u32? {
-    if b >= 48 && b <= 57 { return (b - 48) as u32 }
-    if b >= 97 && b <= 102 { return (b - 87) as u32 }
-    if b >= 65 && b <= 70 { return (b - 55) as u32 }
+    return (b - 48) as u32 if b >= 48 && b <= 57
+    return (b - 87) as u32 if b >= 97 && b <= 102
+    return (b - 55) as u32 if b >= 65 && b <= 70
     none
 }
 
 /// Puts the character `code` at the end of `out`, as UTF-8.
-fn push_utf8(out: &mut List<u8>, code: u32) {
-    if code < 0x80 {
-        out.push(code)
-    } else if code < 0x800 {
-        out.push((0xC0 | code >> 6) as u8)
-        out.push((0x80 | code & 0x3F) as u8)
-    } else if code < 0x10000 {
-        out.push((0xE0 | code >> 12) as u8)
-        out.push((0x80 | code >> 6 & 0x3F) as u8)
-        out.push((0x80 | code & 0x3F) as u8)
-    } else {
-        out.push((0xF0 | code >> 18) as u8)
-        out.push((0x80 | code >> 12 & 0x3F) as u8)
-        out.push((0x80 | code >> 6 & 0x3F) as u8)
-        out.push((0x80 | code & 0x3F) as u8)
-    }
+fn push_utf8(out: &mut List<u8>, code: u32) = if code < 0x80 {
+    out.push(code)
+} else if code < 0x800 {
+    out.push((0xC0 | code >> 6) as u8)
+    out.push((0x80 | code & 0x3F) as u8)
+} else if code < 0x10000 {
+    out.push((0xE0 | code >> 12) as u8)
+    out.push((0x80 | code >> 6 & 0x3F) as u8)
+    out.push((0x80 | code & 0x3F) as u8)
+} else {
+    out.push((0xF0 | code >> 18) as u8)
+    out.push((0x80 | code >> 12 & 0x3F) as u8)
+    out.push((0x80 | code >> 6 & 0x3F) as u8)
+    out.push((0x80 | code & 0x3F) as u8)
 }
 
 fn is_continuation(b: u8) -> bool = b >= 0x80 && b <= 0xBF
@@ -594,7 +586,7 @@ fn utf8_len(bytes: &[u8], at: usize) -> usize {
     if first >= 0xE0 && first <= 0xEF {
         let low: u8 = if first == 0xE0 { 0xA0 } else { 0x80 }
         let high: u8 = if first == 0xED { 0x9F } else { 0xBF }
-        if second < low || second > high || !is_continuation(peek(bytes, at + 2)) { return 0 }
+        return 0 if second < low || second > high || !is_continuation(peek(bytes, at + 2))
         return 3
     }
     if first >= 0xF0 && first <= 0xF4 {
@@ -716,16 +708,16 @@ fn convert(bytes: &[u8], start: usize, end: usize, plain: bool, scratch: &mut Li
         }
     }
     let sign: f64 = if negative { -1.0 } else { 1.0 }
-    if plain && count <= 19 { return sign * digits as f64 }
+    return sign * digits as f64 if plain && count <= 19
     if count <= 15 {
         let exponent = power - after_point
-        if exponent == 0 { return sign * digits as f64 }
+        return sign * digits as f64 if exponent == 0
         if exponent > 0 && exponent <= 22 {
-            let scale = POWERS.get(exponent as usize) else 1.0
+            let scale = POWERS[exponent as usize]
             return sign * digits as f64 * scale
         }
         if exponent < 0 && exponent >= -22 {
-            let scale = POWERS.get((0 - exponent) as usize) else 1.0
+            let scale = POWERS[(0 - exponent) as usize]
             return sign * digits as f64 / scale
         }
     }
@@ -740,45 +732,43 @@ fn convert(bytes: &[u8], start: usize, end: usize, plain: bool, scratch: &mut Li
 
 /// Puts `value` at the end of `out`, `level` levels in: indented, a line for each part, if
 /// `pretty`.
-fn write_value(value: &Value, out: &mut List<u8>, pretty: bool, level: usize) {
-    match value {
-        Null => push_text(out, "null".bytes)
-        Bool(b) => if b { push_text(out, "true".bytes) } else { push_text(out, "false".bytes) }
-        Number(n) => write_number(out, n)
-        Text(text) => write_string(out, text)
-        Array(items) => {
-            if items.is_empty {
-                push_text(out, "[]".bytes)
-                return
-            }
-            out.push(91)
-            for i in 0..items.len {
-                let item = items.get(i) else break
-                if i > 0 { out.push(44) }
-                if pretty { new_line(out, level + 1) }
-                write_value(item, out, pretty, level + 1)
-            }
-            if pretty { new_line(out, level) }
-            out.push(93)
+fn write_value(value: &Value, out: &mut List<u8>, pretty: bool, level: usize) = match value {
+    Null => push_text(out, "null".bytes)
+    Bool(b) => if b { push_text(out, "true".bytes) } else { push_text(out, "false".bytes) }
+    Number(n) => write_number(out, n)
+    Text(text) => write_string(out, text)
+    Array(items) => {
+        if items.is_empty {
+            push_text(out, "[]".bytes)
+            return
         }
-        Object(members) => {
-            if members.is_empty {
-                push_text(out, "{{}}".bytes)
-                return
-            }
-            out.push(123)
-            for i in 0..members.len {
-                let member = members.get(i) else break
-                if i > 0 { out.push(44) }
-                if pretty { new_line(out, level + 1) }
-                write_string(out, &member.key)
-                out.push(58)
-                if pretty { out.push(32) }
-                write_value(&member.value, out, pretty, level + 1)
-            }
-            if pretty { new_line(out, level) }
-            out.push(125)
+        out.push(91)
+        for i in 0..items.len {
+            let item = items.get(i) else break
+            if i > 0 { out.push(44) }
+            if pretty { new_line(out, level + 1) }
+            write_value(item, out, pretty, level + 1)
         }
+        if pretty { new_line(out, level) }
+        out.push(93)
+    }
+    Object(members) => {
+        if members.is_empty {
+            push_text(out, "{{}}".bytes)
+            return
+        }
+        out.push(123)
+        for i in 0..members.len {
+            let member = members.get(i) else break
+            if i > 0 { out.push(44) }
+            if pretty { new_line(out, level + 1) }
+            write_string(out, &member.key)
+            out.push(58)
+            if pretty { out.push(32) }
+            write_value(&member.value, out, pretty, level + 1)
+        }
+        if pretty { new_line(out, level) }
+        out.push(125)
     }
 }
 
@@ -856,7 +846,7 @@ fn write_number(out: &mut List<u8>, n: f64) {
         size = c::snprintf(&mut room[0], 40, "%.*g", precision as i32, n) as usize
         let mut stop: * = mem::null()
         let back = c::strtod(&room[0] as * as cstr, &mut stop)
-        if back == n { break }
+        break if back == n
     }
     for k in 0..size {
         out.push((room.get(k) else 48) as u8)
@@ -869,8 +859,8 @@ fn last_member(members: &List<Member>, key: &string) -> usize? {
     let mut i = members.len
     while i > 0 {
         i -= 1
-        let member = members.get(i) else return none
-        if member.key == *key { return i }
+        let member = members.get(i)?
+        return i if member.key == *key
     }
     none
 }

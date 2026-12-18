@@ -33,31 +33,31 @@ pub fn next_stance(stance: Stance, speed: f32, height: f32?, held: f32) -> Stanc
     let mut clear = true
     if height { clear = height > FALL_HEIGHT }
     match stance {
-        Stance::Resting => {
-            if speed > FALL_SPEED && clear { return Stance::Falling }
-            Stance::Resting
+        Resting => {
+            if speed > FALL_SPEED && clear { return Falling }
+            Resting
         }
-        Stance::Falling => {
-            if !clear { return Stance::Landed }
-            Stance::Falling
+        Falling => {
+            if !clear { return Landed }
+            Falling
         }
-        Stance::Landed => {
-            if held > LANDED_HOLD + LANDED_RELAX { return Stance::Resting }
-            Stance::Landed
+        Landed => {
+            if held > LANDED_HOLD + LANDED_RELAX { return Resting }
+            Landed
         }
     }
 }
 
 /// Which way a body that is falling is tipping, from where the ground is in its own frame (`down`, the world's down turned into it, with `forward` the way it faces): toward its front, or its back.
-pub fn tip_of(down: Vec3, forward: Vec3) -> Tip = if down.dot(forward) >= -0.1 { Tip::Forward } else { Tip::Backward }
+pub fn tip_of(down: Vec3, forward: Vec3) -> Tip = if down.dot(forward) >= -0.1 { Forward } else { Backward }
 
 /// How much of its pull to its posture a body has in `stance`, `held` seconds in, when it is `usual` otherwise: all of it while falling and as it lands, and then back to what it is usually over the time it takes to relax.
 pub fn bracing(stance: Stance, held: f32, usual: f32) -> f32 {
     match stance {
-        Stance::Resting => usual
-        Stance::Falling => 1.0
-        Stance::Landed => {
-            if held <= LANDED_HOLD { return 1.0 }
+        Resting => usual
+        Falling => 1.0
+        Landed => {
+            return 1.0 if held <= LANDED_HOLD
             let along = ((held - LANDED_HOLD) / LANDED_RELAX).clamp(0.0, 1.0)
             1.0 + (usual - 1.0) * along
         }
@@ -67,10 +67,10 @@ pub fn bracing(stance: Stance, held: f32, usual: f32) -> f32 {
 /// How much of a reflex a body in `stance`, `held` seconds in, has on: all of it falling and as it lands, then less over the time it takes to relax.
 pub fn envelope(stance: Stance, held: f32) -> f32 {
     match stance {
-        Stance::Resting => 0.0
-        Stance::Falling => 1.0
-        Stance::Landed => {
-            if held <= LANDED_HOLD { return 1.0 }
+        Resting => 0.0
+        Falling => 1.0
+        Landed => {
+            return 1.0 if held <= LANDED_HOLD
             (1.0 - (held - LANDED_HOLD) / LANDED_RELAX).clamp(0.0, 1.0)
         }
     }
@@ -90,38 +90,38 @@ impl FallReflex {
     pub fn new(forward: anim::Pose, back: anim::Pose) -> FallReflex = FallReflex {
         forward,
         back
-        stance: Stance::Resting
-        tip: Tip::Forward
+        stance: Resting
+        tip: Forward
         held: 0.0
     }
 
     /// Which part of a fall the body is in.
-    pub fn stance(&self) -> Stance = self.stance
+    pub fn stance(&self) -> Stance = .stance
 }
 
 impl Source for FallReflex {
-    fn name(&self) -> string = string::from("fall")
+    fn name(&self) -> string = "fall"
 
     fn layer(&mut self, skeleton: &anim::Skeleton, view: &View) -> Layer? {
-        self.held += view.seconds
-        let next = next_stance(self.stance, view.speed, view.height, self.held)
-        if next != self.stance {
+        .held += view.seconds
+        let next = next_stance(.stance, view.speed, view.height, .held)
+        if next != .stance {
             // It starts falling tipping one way or the other, and braces that way until it is done.
-            if next == Stance::Falling { self.tip = tip_of(view.down, view.forward) }
-            self.held = 0.0
-            self.stance = next
+            if next == Falling { .tip = tip_of(view.down, view.forward) }
+            .held = 0.0
+            .stance = next
         }
-        let amount = envelope(self.stance, self.held)
-        if amount <= 0.0 { return none }
-        let source = match self.tip {
-            Tip::Forward => &self.forward
-            Tip::Backward => &self.back
+        let amount = envelope(.stance, .held)
+        return none if amount <= 0.0
+        let source = match .tip {
+            Forward => &.forward
+            Backward => &.back
         }
         let mut locals: List<Transform> = List::with_capacity(source.locals.len)
         for l in &source.locals { locals.push(l) }
         let mut layer = Layer::of(anim::Pose { locals }, 1.0)
         for b in 0..layer.blend.len {
-            let w = layer.blend.get_mut(b) else continue
+            let w = &mut layer.blend[b]
             *w = *w * amount
         }
         layer

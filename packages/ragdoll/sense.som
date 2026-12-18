@@ -80,7 +80,7 @@ impl Stand {
         let mut ground: List<Vec3> = List::empty()
         let mut touching: List<usize> = List::empty()
         for c in contacts {
-            if c.depth < -TOUCHING || c.normal.dot(up) < UPRIGHT { continue }
+            continue if c.depth < -TOUCHING || c.normal.dot(up) < UPRIGHT
             ground.push(c.point)
             touching.push(c.bone)
         }
@@ -89,9 +89,7 @@ impl Stand {
             let mut on = false
             let end = limb.end()
             if end {
-                for bone in &touching {
-                    if hangs_from(skeleton, bone, end) { on = true }
-                }
+                for bone in &touching if hangs_from(skeleton, bone, end) { on = true }
             }
             planted.push(on)
         }
@@ -115,8 +113,8 @@ impl Stand {
 
     /// How far above what it stands on the centre of mass is, none if it stands on nothing.
     pub fn height(&self) -> f32? {
-        let first = self.support.get(0) else return none
-        (self.centre - *first).dot(self.up)
+        let first = .support.get(0)?
+        (.centre - *first).dot(.up)
     }
 }
 
@@ -130,7 +128,7 @@ fn plane_axes(up: Vec3) -> (Vec3, Vec3) {
 /// The convex hull of `points` seen along `up`, counter-clockwise from above (about `up` by the right hand rule), each corner on the plane square to `up` through the points' mean height: Andrew's monotone chain. Fewer than three
 /// points, or all in a line, give the ends of what they span (one or two).
 fn hull_on_plane(points: &List<Vec3>, up: Vec3) -> List<Vec3> {
-    if points.len == 0 { return List::empty() }
+    return List::empty() if points.len == 0
     let axes = plane_axes(up)
     let mut level: f32 = 0.0
     let mut flat: List<Vec3> = List::with_capacity(points.len)
@@ -143,13 +141,13 @@ fn hull_on_plane(points: &List<Vec3>, up: Vec3) -> List<Vec3> {
     for i in 1..flat.len {
         let mut j = i
         while j > 0 {
-            let a = flat.get(j - 1) else break
-            let b = flat.get(j) else break
-            if a.x < b.x || (a.x == b.x && a.y <= b.y) { break }
+            let a = &flat[j - 1]
+            let b = &flat[j]
+            if a.x < b.x || a.x == b.x && a.y <= b.y { break }
             let (x, y) = (*a, *b)
-            let low = flat.get_mut(j - 1) else break
+            let low = &mut flat[j - 1]
             *low = y
-            let high = flat.get_mut(j) else break
+            let high = &mut flat[j]
             *high = x
             j -= 1
         }
@@ -162,9 +160,9 @@ fn hull_on_plane(points: &List<Vec3>, up: Vec3) -> List<Vec3> {
         for k in 0..flat.len {
             let p = flat.get(if pass == 0 { k } else { flat.len - 1 - k }) else break
             while hull.len >= start + 2 {
-                let a = hull.get(hull.len - 2) else break
-                let b = hull.get(hull.len - 1) else break
-                if turn(*a, *b, *p) > 0.0000001 { break }
+                let a = &hull[hull.len - 2]
+                let b = &hull[hull.len - 1]
+                break if turn(*a, *b, *p) > 0.0000001
                 hull.pop()
             }
             hull.push(*p)
@@ -175,7 +173,7 @@ fn hull_on_plane(points: &List<Vec3>, up: Vec3) -> List<Vec3> {
     let mut unique: List<Vec3> = List::with_capacity(hull.len)
     for h in &hull {
         let mut seen = false
-        for u in &unique { if (u - h).length < 0.000001 { seen = true } }
+        for u in &unique if (u - h).length < 0.000001 { seen = true }
         if !seen { unique.push(h) }
     }
     let mut out: List<Vec3> = List::with_capacity(unique.len)
@@ -196,8 +194,8 @@ mod fn inside(corners: &List<Vec3>, point: Vec3, up: Vec3) -> f32 {
     let mut nearest: f32 = 1000000.0
     let mut within = flat.len >= 3
     for i in 0..flat.len {
-        let a = flat.get(i) else break
-        let b = flat.get((i + 1) % flat.len) else break
+        let a = &flat[i]
+        let b = &flat[(i + 1) % flat.len]
         let edge = *b - *a
         let long = edge.length
         let t = if long > 0.000001 { ((p - *a).dot(edge) / (long * long)).clamp(0.0, 1.0) } else { 0.0 }

@@ -23,9 +23,7 @@ impl File<Read> {
             for i in 0..n as usize {
                 bytes.push(chunk.take(i))
             }
-            if n < 4096 {
-                break
-            }
+            break if n < 4096
         }
         c::free(chunk as *)
         if c::ferror(.ptr) != 0 {
@@ -64,7 +62,7 @@ impl File<Read> {
             let n = c::fread(chunk as *, 1, want, .ptr) as usize
             for i in 0..n { bytes.push(chunk.take(i)) }
             left -= n
-            if n < want { break }
+            break if n < want
         }
         c::free(chunk as *)
         if left > 0 {
@@ -75,13 +73,9 @@ impl File<Read> {
     }
 
     /// Each line from here on, without its `\n`.
-    pub fn lines(&mut self) -> Lines {
-        Lines { file: self, buf: som::mem::null(), cap: 0 }
-    }
+    pub fn lines(&mut self) -> Lines = Lines { file: self, buf: som::mem::null(), cap: 0 }
 
-    pub fn exists(path: string) -> bool {
-        c::access(path.c_str, c::F_OK) == 0
-    }
+    pub fn exists(path: string) -> bool = c::access(path.c_str, c::F_OK) == 0
 }
 
 impl File<Write> {
@@ -206,28 +200,20 @@ impl Lines {
         let mut len: usize = 0
         loop {
             let ch = c::fgetc(.file.ptr)
-            if ch < 0 {
-                break
-            }
+            break if ch < 0
             if len + 1 >= .cap {
                 .cap = if .cap == 0 { 128 } else { .cap * 2 }
                 .buf = c::realloc(.buf, .cap)
             }
             (.buf as *u8).put(len, ch as u8)
             len = len + 1
-            if ch == 10 {
-                break
-            }
+            break if ch == 10
         }
-        if len == 0 {
-            return -1
-        }
+        return -1 if len == 0
         len as isize
     }
 }
 
 impl Drop for Lines {
-    fn drop(&mut self) {
-        c::free(.buf)
-    }
+    fn drop(&mut self) = c::free(.buf)
 }

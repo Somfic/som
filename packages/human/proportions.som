@@ -28,25 +28,25 @@ impl Stature {
                 top = top.max(p.y)
             }
         }
-        if top < floor { return none }
+        return none if top < floor
         Stature { floor, top }
     }
 
     /// How tall, in the model's units.
-    pub prop height: f32 = self.top - self.floor
+    pub prop height: f32 = .top - .floor
 }
 
 /// Where joint `name` is in `places`; none if the rig has no joint called that.
 fn joint_at(skeleton: &anim::Skeleton, places: &List<Transform>, name: &string) -> Vec3? {
-    let i = skeleton.index_of(name) else return none
-    let place = places.get(i) else return none
+    let i = skeleton.index_of(name)?
+    let place = places.get(i)?
     place.position
 }
 
 /// How far joint `a` is from joint `b`; none if the rig lacks either.
 fn between(skeleton: &anim::Skeleton, places: &List<Transform>, a: &string, b: &string) -> f32? {
-    let from = joint_at(skeleton, places, a) else return none
-    let to = joint_at(skeleton, places, b) else return none
+    let from = joint_at(skeleton, places, a)?
+    let to = joint_at(skeleton, places, b)?
     (to - from).length
 }
 
@@ -67,7 +67,7 @@ fn middle(skeleton: &anim::Skeleton, places: &List<Transform>, a: &string, b: &s
 /// How many times longer a part that is `now` long has to be: `k` if the whole rig is made that many times bigger, `wanted / now` if it is made the length a person of the height has it, and between them by `by` (0 to 1). `k` if it isn't known how long it is.
 fn mixed(k: f32, wanted: f32, now: f32?, by: f32) -> f32 {
     let n = now else return k
-    if n < 0.000001 { return k }
+    return k if n < 0.000001
     k + (wanted / n - k) * by
 }
 
@@ -141,9 +141,9 @@ pub fn factors(skeleton: &anim::Skeleton, joints: &Joints, stature: &Stature, he
     if neck {
         let mut at = *(skeleton.parents.get(neck) else return f)
         while at >= 0 {
-            let slot = f.get_mut(at as usize) else break
+            let slot = f.get_mut(at) else break
             *slot = spine
-            let parent = skeleton.parents.get(at as usize) else break
+            let parent = skeleton.parents.get(at) else break
             at = *parent
         }
     }
@@ -164,10 +164,10 @@ pub fn factors(skeleton: &anim::Skeleton, joints: &Joints, stature: &Stature, he
 
 /// How long the forearm is, from the elbow called `name` to the first joint below it.
 fn forearm_of(skeleton: &anim::Skeleton, places: &List<Transform>, name: &string) -> f32? {
-    let i = skeleton.index_of(name) else return none
-    let wrist = first_child(skeleton, i) else return none
-    let from = places.get(i) else return none
-    let to = places.get(wrist) else return none
+    let i = skeleton.index_of(name)?
+    let wrist = first_child(skeleton, i)?
+    let from = places.get(i)?
+    let to = places.get(wrist)?
     (to.position - from.position).length
 }
 
@@ -175,7 +175,7 @@ fn forearm_of(skeleton: &anim::Skeleton, places: &List<Transform>, name: &string
 fn first_child(skeleton: &anim::Skeleton, i: usize) -> usize? {
     for j in 0..skeleton.count {
         let parent = skeleton.parents.get(j) else continue
-        if *parent == i as i32 { return j }
+        return j if *parent == i as i32
     }
     none
 }
@@ -191,7 +191,7 @@ pub fn stretched(skeleton: &anim::Skeleton, joints: &Joints, stature: &Stature, 
         let own = factors.get(i) else continue
         let mut by_parent: f32 = 1.0
         if *parent >= 0 {
-            let above = factors.get(*parent as usize) else continue
+            let above = factors.get(*parent) else continue
             by_parent = *above
         }
         let slot = out.bind.get_mut(i) else continue
@@ -210,7 +210,7 @@ pub fn stretched(skeleton: &anim::Skeleton, joints: &Joints, stature: &Stature, 
     let shift = skeleton.origin.rotation.inverse.rotate(vec3(0.0, lift, 0.0)) * (1.0 / skeleton.origin.scale)
     for i in 0..skeleton.count {
         let parent = skeleton.parents.get(i) else continue
-        if *parent >= 0 { continue }
+        continue if *parent >= 0
         let slot = out.bind.get_mut(i) else continue
         slot.position = slot.position + shift
     }

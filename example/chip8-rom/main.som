@@ -112,9 +112,8 @@ fn letter_o(x: f64, y: f64) -> bool = ring(x, y, 12.5, H / 2.0 - 0.5, 13.0, H / 
 fn letter_m(x: f64, y: f64) -> bool {
     let w = 40.0
     let middle = w / 2.0 - THICK / 2.0
-    if y >= H / 2.0 && (x >= 0.0 && x < THICK || x >= middle && x < middle + THICK || x >= w - THICK && x < w) {
-        return true
-    }
+    return true if y >= H / 2.0
+        && (x >= 0.0 && x < THICK || x >= middle && x < middle + THICK || x >= w - THICK && x < w)
     let r = (w / 2.0 + THICK / 2.0) / 2.0
     y < H / 2.0 + 1.0 && (ring(x, y, r, H / 2.0, r, H / 2.0) || ring(x, y, w - r, H / 2.0, r, H / 2.0))
 }
@@ -123,9 +122,7 @@ fn letter_m(x: f64, y: f64) -> bool {
 @const WIDTHS = [25, 26, 40]
 
 fn letter(k: usize, x: f64, y: f64) -> bool {
-    if y < 0.0 || y >= H {
-        return false
-    }
+    return false if y < 0.0 || y >= H
     if k == 0 { letter_s(x, y) } else if k == 1 { letter_o(x, y) } else { letter_m(x, y) }
 }
 
@@ -147,19 +144,15 @@ impl Bitmap {
 
     /// Whether `x`, `y` is lit: not, off its edges.
     fn at(&self, x: i32, y: i32) -> bool {
-        if x < 0 || y < 0 || x >= self.width || y >= self.height {
-            return false
-        }
-        *(self.lit.get((y * self.width + x) as usize) else &false)
+        return false if x < 0 || y < 0 || x >= self.width || y >= self.height
+        *(.lit.get((y * .width + x) as usize) else &false)
     }
 
     fn set(&mut self, x: i32, y: i32, on: bool) {
-        if x < 0 || y < 0 || x >= self.width || y >= self.height {
-            return
-        }
-        let at = (y * self.width + x) as usize
-        if at < self.lit.len {
-            self.lit[at] = on
+        return if x < 0 || y < 0 || x >= self.width || y >= self.height
+        let at = (y * .width + x) as usize
+        if at < .lit.len {
+            .lit[at] = on
         }
     }
 }
@@ -192,9 +185,7 @@ fn logo() -> Bitmap {
     // the stripes, from the letters' top
     let mut top = height
     for y in 0..height {
-        for x in 0..width {
-            if top == height && letters.at(x, y) { top = y }
-        }
+        for x in 0..width if top == height && letters.at(x, y) { top = y }
     }
     for cut in STRIPES {
         for x in 0..width {
@@ -206,12 +197,10 @@ fn logo() -> Bitmap {
     let mut right = 0
     let mut bottom = 0
     for y in 0..height {
-        for x in 0..width {
-            if letters.at(x, y) {
-                left = left.min(x)
-                right = right.max(x)
-                bottom = y
-            }
+        for x in 0..width if letters.at(x, y) {
+            left = left.min(x)
+            right = right.max(x)
+            bottom = y
         }
     }
     let shadow = 3
@@ -255,71 +244,69 @@ struct Rom {
 impl Rom {
     fn new() -> Rom = Rom { code: List::empty(), labels: List::empty(), fixups: List::empty(), blobs: List::empty() }
 
-    fn op(&mut self, word: i32) {
-        self.code.push(word)
-    }
+    fn op(&mut self, word: i32) = self.code.push(word)
 
     fn ops(&mut self, words: &[i32]) {
         for word in words {
-            self.code.push(word)
+            .code.push(word)
         }
     }
 
     /// A label, placed later with `mark`.
     fn new_label(&mut self) -> usize {
-        self.labels.push(-1)
-        self.labels.len - 1
+        .labels.push(-1)
+        .labels.len - 1
     }
 
     /// `label` is here, the next instruction's address.
     fn mark(&mut self, label: usize) {
-        let here = 0x200 + 2 * self.code.len as i32
-        if label < self.labels.len {
-            self.labels[label] = here
+        let here = 0x200 + 2 * .code.len as i32
+        if label < .labels.len {
+            .labels[label] = here
         }
     }
 
     /// A label here.
     fn here(&mut self) -> usize {
-        let label = self.new_label()
-        self.mark(label)
+        let label = .new_label()
+        .mark(label)
         label
     }
 
     /// `opcode` with `label`'s address in its low 12 bits.
     fn refer(&mut self, opcode: i32, label: usize) {
-        self.fixups.push(Fixup { at: self.code.len, label })
-        self.code.push(opcode)
+        .fixups.push(Fixup { at: .code.len, label })
+        .code.push(opcode)
     }
 
-    fn jump(&mut self, label: usize) { self.refer(0x1000, label) }
-    fn call(&mut self, label: usize) { self.refer(0x2000, label) }
-    fn index(&mut self, label: usize) { self.refer(0xA000, label) }
+    fn jump(&mut self, label: usize) = self.refer(0x1000, label)
+    fn call(&mut self, label: usize) = self.refer(0x2000, label)
+    fn index(&mut self, label: usize) = self.refer(0xA000, label)
 
     /// `bytes`, after the instructions: the label of where they are.
     fn data(&mut self, bytes: List<u8>) -> usize {
-        let label = self.new_label()
-        self.blobs.push(Blob { label, bytes })
+        let label = .new_label()
+        .blobs.push(Blob { label, bytes })
         label
     }
 
     /// The program's bytes, from 0x200.
     fn build(&mut self) -> List<u8> {
         let mut made: List<u8> = List::empty()
-        for word in self.code.as_slice() {
+        for word in .code.as_slice() {
             made.push((word >> 8) as u8)
             made.push(word as u8)
         }
-        for blob in self.blobs.as_slice() {
-            if blob.label < self.labels.len {
-                self.labels[blob.label] = 0x200 + made.len as i32
+        for blob in .blobs.as_slice() {
+            if blob.label < .labels.len {
+                .labels[blob.label] = 0x200 + made.len as i32
             }
             for byte in blob.bytes.as_slice() {
                 made.push(byte)
             }
         }
-        for fixup in self.fixups.as_slice() {
-            let word = *(self.code.get(fixup.at) else &0) & 0xF000 | *(self.labels.get(fixup.label) else &0)
+        for fixup in .fixups.as_slice() {
+            let word = *(.code.get(fixup.at) else &0) & 0xF000 | *(.labels.get(fixup.label) else &0)
             let at = 2 * fixup.at
             if at + 1 < made.len {
                 made[at] = (word >> 8) as u8
@@ -345,7 +332,7 @@ fn bits(row: &[u8]) -> u8 {
 fn glyph(c: u8) -> u8 {
     let mut k = 0 as u8
     for g in GLYPHS.bytes {
-        if g == c { return k }
+        return k if g == c
         k += 1
     }
     @fail "no letter `{c as char}` in the subtitle's font"
@@ -358,9 +345,7 @@ fn shared(a: &string, b: &string) -> usize {
     while n < a.len && n < b.len && (a.get(n) else 0) == (b.get(n) else 1) {
         n += 1
     }
-    if n == a.len {
-        return n
-    }
+    return n if n == a.len
     // back to the last space, and past it
     while n > 0 && (a.get(n - 1) else 0) != ' ' as u8 {
         n -= 1
@@ -383,11 +368,9 @@ while by < logo.height {
         let mut rows = [0 as u8; 4]
         let mut any = false
         for row in 0..4 {
-            for k in 0..4 {
-                if logo.at(bx + k, by + row) {
-                    rows[row] = rows[row] | 0x80 >> k as u8
-                    any = true
-                }
+            for k in 0..4 if logo.at(bx + k, by + row) {
+                rows[row] = rows[row] | 0x80 >> k as u8
+                any = true
             }
         }
         if any {
@@ -408,7 +391,7 @@ let block_table = r.data(blocks)
 let mut order: List<u8> = List::empty()
 for k in 0..16 { order.push(k) }
 for k in 0..15 {
-    let other = k + random.below((16 - k)) as usize
+    let other = k + random.below(16 - k) as usize
     let a = *(order.get(k) else &0)
     let b = *(order.get(other) else &0)
     if k < order.len && other < order.len { order[k] = b; order[other] = a }
@@ -437,11 +420,9 @@ for cy in 3..SUB_Y - 6 {
         let mut clear = true
         let mut near = false
         for dy in -7..8 {
-            for dx in -7..8 {
-                if lit_at(cx + dx, cy + dy) {
-                    near = true
-                    if dx >= -4 && dx <= 4 && dy >= -4 && dy <= 4 { clear = false }
-                }
+            for dx in -7..8 if lit_at(cx + dx, cy + dy) {
+                near = true
+                if dx >= -4 && dx <= 4 && dy >= -4 && dy <= 4 { clear = false }
             }
         }
         if clear && near { spots.push(cy * 128 + cx) }
@@ -452,8 +433,8 @@ let mut tries = 0
 while chosen.len < 16 && tries < 4000 && spots.len > 0 {
     let spot = *(spots.get(random.below(spots.len as u32)) else &0)
     let mut apart = true
-    for other in chosen.as_slice() {
-        if (spot % 128 - other % 128).abs() + (spot / 128 - other / 128).abs() < 14 { apart = false }
+    for other in chosen.as_slice() if (spot % 128 - other % 128).abs() + (spot / 128 - other / 128).abs() < 14 {
+        apart = false
     }
     if apart { chosen.push(spot) }
     tries += 1
@@ -461,7 +442,7 @@ while chosen.len < 16 && tries < 4000 && spots.len > 0 {
 if chosen.len < 8 { @fail "only {chosen.len} places for sparkles" }
 let mut places_bytes: List<u8> = List::empty()
 for k in 0..16 {
-    let spot = *(chosen.get(k % chosen.len) else &0)
+    let spot = chosen[k % chosen.len]
     places_bytes.push((spot % 128 - 3) as u8)
     places_bytes.push((spot / 128 - 3) as u8)
 }

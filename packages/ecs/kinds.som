@@ -27,39 +27,39 @@ impl Kinds {
 
     /// The column of the type whose `type_id` is `id`, if it has one.
     mod fn find(&self, id: u64) -> usize? {
-        let mask = self.ids.len - 1
-        let mut at = (id as usize) & mask
+        let mask = .ids.len - 1
+        let mut at = id as usize & mask
         loop {
-            let there = *self.ids.get(at)?
-            if there == id { return *self.columns.get(at)? }
-            if there == 0 { return none }
-            at = (at + 1) & mask
+            let there = *.ids.get(at)?
+            return *self.columns.get(at)? if there == id
+            return none if there == 0
+            at = at + 1 & mask
         }
     }
 
     /// The type whose `type_id` is `id` has the column `column`. It has none yet.
     mod fn add(&mut self, id: u64, column: usize) {
-        if (self.count + 1) * 2 > self.ids.len {
-            let mut bigger = Kinds::with_slots(self.ids.len * 2)
+        if (.count + 1) * 2 > .ids.len {
+            let mut bigger = Kinds::with_slots(.ids.len * 2)
             for i in 0..self.ids.len {
-                let there = *(self.ids.get(i) else continue)
-                let at = *(self.columns.get(i) else continue)
+                let there = *(.ids.get(i) else continue)
+                let at = *(.columns.get(i) else continue)
                 if there != 0 { bigger.add(there, at) }
             }
             *self = bigger
         }
-        let mask = self.ids.len - 1
-        let mut at = (id as usize) & mask
+        let mask = .ids.len - 1
+        let mut at = id as usize & mask
         loop {
-            let there = self.ids.get_mut(at) else return
+            let there = .ids.get_mut(at) else return
             if *there == 0 {
                 *there = id
-                let slot = self.columns.get_mut(at) else return
+                let slot = .columns.get_mut(at) else return
                 *slot = column
-                self.count += 1
+                .count += 1
                 return
             }
-            at = (at + 1) & mask
+            at = at + 1 & mask
         }
     }
 }

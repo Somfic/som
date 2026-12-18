@@ -42,17 +42,13 @@ mod fn short_name<T>() -> string {
 fn shortened(full: string) -> string {
     let bytes = full.bytes
     let mut end = bytes.len
-    for i in 0..bytes.len {
-        if bytes[i] == 60 {
-            end = i
-            break
-        }
+    for i in 0..bytes.len if bytes[i] == 60 {
+        end = i
+        break
     }
     let mut start: usize = 0
     for i in 0..bytes.len {
-        if i >= end {
-            break
-        }
+        break if i >= end
         if bytes[i] == 58 {
             start = i + 1
         }
@@ -76,7 +72,7 @@ impl Seen {
     }
 
     mod fn has(&self, field: usize) -> bool {
-        let found = self.flags.get(field) else return false
+        let found = .flags.get(field) else return false
         *found
     }
 
@@ -181,9 +177,7 @@ mod trait Fill {
                         }
                         _ => false
                     }
-                    if !more {
-                        break
-                    }
+                    break if !more
                     at += 1
                 }
                 let index = d.variant(&enum_name, names.as_slice())?
@@ -389,9 +383,7 @@ mod trait Fill {
                         }
                         _ => false
                     }
-                    if !more {
-                        break
-                    }
+                    break if !more
                     at += 1
                 }
                 let index = d.variant(&enum_name, names.as_slice())?

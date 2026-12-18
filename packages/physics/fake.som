@@ -33,7 +33,7 @@ struct Bone {
 
 impl Bone {
     /// Where its shape's middle is in the world.
-    fn centre(&self) -> Vec3 = self.pose.position + self.pose.rotation.rotate(self.offset.position)
+    fn centre(&self) -> Vec3 = .pose.position + .pose.rotation.rotate(.offset.position)
 }
 /// A character of the fake world: where its feet are and how fast it goes, and whether it is in the world still.
 struct Walker {
@@ -48,19 +48,15 @@ impl Walker {
     fn gone() -> Walker = Walker {
         position: vec3(0.0, 0.0, 0.0)
         velocity: vec3(0.0, 0.0, 0.0)
-        ground: Ground::Air
+        ground: Air
         alive: false
     }
 
     fn state(&self) -> CharacterState {
-        let standing = self.ground == Ground::Standing
-        CharacterState {
-            position: self.position
-            velocity: self.velocity
-            ground: self.ground
-            ground_normal: if standing { vec3(0.0, 1.0, 0.0) } else { vec3(0.0, 0.0, 0.0) }
-            ground_velocity: vec3(0.0, 0.0, 0.0)
-        }
+        let standing = .ground == Standing
+        CharacterState { position: .position, velocity: .velocity, ground: .ground, ground_normal: if standing {
+            vec3(0.0, 1.0, 0.0)
+        } else { vec3(0.0, 0.0, 0.0) }, ground_velocity: vec3(0.0, 0.0, 0.0) }
     }
 }
 
@@ -92,13 +88,13 @@ impl FakeWorld {
 
 impl World for FakeWorld {
     fn set_gravity(&mut self, gravity: Vec3) {
-        self.gravity = gravity
+        .gravity = gravity
     }
 
     fn wake(&mut self, id: RagdollId) {}
 
     fn remove_ragdoll(&mut self, id: RagdollId) {
-        let bones = self.ragdolls.get_mut(id.index as usize) else return
+        let bones = .ragdolls.get_mut(id.index) else return
         *bones = List::empty()
     }
 
@@ -108,8 +104,8 @@ impl World for FakeWorld {
     fn isolate(&mut self, body: BodyId, role: Role) {}
 
     fn carry(&mut self, body: BodyId, velocity: Vec3) {
-        let found = self.ragdoll_bone(body) else return
-        let bones = self.ragdolls.get_mut(found[0].index as usize) else return
+        let found = .ragdoll_bone(body) else return
+        let bones = .ragdolls.get_mut(found[0].index) else return
         let bone = bones.get_mut(found[1]) else return
         bone.carried = velocity
     }
@@ -119,33 +115,33 @@ impl World for FakeWorld {
     }
 
     fn ragdoll_bone(&self, body: BodyId) -> (RagdollId, usize)? {
-        if body.index < RAGDOLL_BODIES { return none }
+        return none if body.index < RAGDOLL_BODIES
         let made = body.index - RAGDOLL_BODIES
         let id = RagdollId { index: made / 256 }
-        if id.index as usize >= self.ragdolls.len { return none }
+        return none if id.index as usize >= self.ragdolls.len
         (id, (made % 256) as usize)
     }
 
     fn step(&mut self, dt: f32) {
-        self.steps += 1
-        self.time += dt
+        .steps += 1
+        .time += dt
         for r in 0..self.ragdolls.len {
-            let bones = &mut self.ragdolls[r]
+            let bones = &mut .ragdolls[r]
             // Parents first, so each bone hangs from where its parent has gone.
             for b in 0..bones.len {
-                let bone = bones.get(b) else break
+                let bone = &bones[b]
                 let was = bone.centre()
                 let turned = bone.pose.rotation
                 let mut moved = bone.pose
                 if bone.parent < 0 {
                     moved.position = moved.position + bone.carried * dt
                 } else {
-                    let above = bones.get(bone.parent as usize) else continue
+                    let above = bones.get(bone.parent) else continue
                     let up = above.pose
                     let turn = (up.rotation.inverse * bone.pose.rotation).nlerp(bone.target, bone.strength)
                     moved = up * Transform::new(bone.joint, turn)
                 }
-                let here = bones.get_mut(b) else break
+                let here = &mut bones[b]
                 here.pose = moved
                 if dt > 0.0 {
                     here.velocity = (here.centre() - was) / dt
@@ -158,34 +154,29 @@ impl World for FakeWorld {
         }
     }
     fn ray(&self, ray: Ray) -> RayHit? {
-        if ray.dir.y >= 0.0 { return none }
-        let t = (self.floor - ray.origin.y) / ray.dir.y
-        if t < 0.0 || t > ray.length { return none }
+        return none if ray.dir.y >= 0.0
+        let t = (.floor - ray.origin.y) / ray.dir.y
+        return none if t < 0.0 || t > ray.length
         RayHit { distance: t, point: ray.at(t), normal: vec3(0.0, 1.0, 0.0), body: BodyId { index: 0 } }
     }
 
-    fn ground_ray(&self, ray: Ray) -> RayHit? = self.ray(ray)
+    fn ground_ray(&self, ray: Ray) -> RayHit? = .ray(ray)
 
     fn sweep(&self, shape: Shape, from: Transform, motion: Vec3) -> SweepHit? {
-        if motion.y >= 0.0 { return none }
+        return none if motion.y >= 0.0
         // How far below its middle the shape goes: its reach along the world's down, in its own space.
         let down = from.rotation.inverse.rotate(vec3(0.0, -1.0, 0.0))
         let bottom = from.position.y - shape.reach(down)
-        let fraction = ((bottom - self.floor) / -motion.y).max(0.0)
-        if fraction > 1.0 { return none }
+        let fraction = ((bottom - .floor) / -motion.y).max(0.0)
+        return none if fraction > 1.0
         let at = from.position + motion * fraction
-        SweepHit {
-            fraction,
-            point: vec3(at.x, self.floor, at.z)
-            normal: vec3(0.0, 1.0, 0.0)
-            body: BodyId { index: 0 }
-        }
+        SweepHit { fraction, point: vec3(at.x, .floor, at.z), normal: vec3(0.0, 1.0, 0.0), body: BodyId { index: 0 } }
     }
 
     fn add_ragdoll(&mut self, desc: &RagdollDesc, pose: &[Transform]) -> RagdollId {
         let mut bones: List<Bone> = List::empty()
         for b in 0..pose.len {
-            let made = desc.bones.get(b) else break
+            let made = &desc.bones[b]
             let here = pose[b]
             let mut bone = Bone {
                 pose: here
@@ -208,12 +199,12 @@ impl World for FakeWorld {
             }
             bones.push(bone)
         }
-        self.ragdolls.push(bones)
-        RagdollId { index: (self.ragdolls.len - 1) as u32 }
+        .ragdolls.push(bones)
+        RagdollId { index: (.ragdolls.len - 1) as u32 }
     }
     /// A muscle of 100 newton metres a radian goes all the way each step, as a strength of 1 does: its stiffness over that is the share of the way, and none at all is limp.
     fn set_muscles(&mut self, id: RagdollId, muscles: &[Muscle]) {
-        let bones = self.ragdolls.get_mut(id.index as usize) else return
+        let bones = .ragdolls.get_mut(id.index) else return
         for b in 0..muscles.len {
             let bone = bones.get_mut(b) else continue
             if bone.strength > 0.0 { bone.strength = (muscles[b].stiffness / 100.0).clamp(0.0, 1.0) }
@@ -224,7 +215,7 @@ impl World for FakeWorld {
     fn turn(&mut self, id: RagdollId, torques: &[Vec3]) {}
 
     fn drive(&mut self, id: RagdollId, turns: &[Quat], strength: &[f32]) {
-        let bones = self.ragdolls.get_mut(id.index as usize) else return
+        let bones = .ragdolls.get_mut(id.index) else return
         for b in 0..turns.len {
             let bone = bones.get_mut(b) else continue
             bone.target = turns[b]
@@ -233,7 +224,7 @@ impl World for FakeWorld {
     }
 
     fn read_pose(&self, id: RagdollId, into: &mut [Transform]) {
-        let bones = self.ragdolls.get(id.index as usize) else return
+        let bones = .ragdolls.get(id.index) else return
         for b in 0..into.len {
             let bone = bones.get(b) else continue
             into[b] = bone.pose
@@ -241,7 +232,7 @@ impl World for FakeWorld {
     }
 
     fn read_motion(&self, id: RagdollId, into: &mut [Motion]) {
-        let bones = self.ragdolls.get(id.index as usize) else return
+        let bones = .ragdolls.get(id.index) else return
         for b in 0..into.len {
             let bone = bones.get(b) else continue
             into[b] = Motion { centre: bone.centre(), velocity: bone.velocity, spin: bone.spin }
@@ -249,19 +240,19 @@ impl World for FakeWorld {
     }
 
     fn ragdoll_contacts(&self, id: RagdollId, margin: f32, into: &mut List<Contact>) {
-        let bones = self.ragdolls.get(id.index as usize) else return
+        let bones = .ragdolls.get(id.index) else return
         for b in 0..bones.len {
-            let bone = bones.get(b) else continue
+            let bone = &bones[b]
             let centre = bone.centre()
             let turn = bone.pose.rotation * bone.offset.rotation
             let bottom = centre.y - bone.shape.reach(turn.inverse.rotate(vec3(0.0, -1.0, 0.0)))
-            if bottom - self.floor > margin { continue }
+            continue if bottom - self.floor > margin
             into.push(
                 Contact {
                     bone: b
-                    point: vec3(centre.x, self.floor, centre.z)
+                    point: vec3(centre.x, .floor, centre.z)
                     normal: vec3(0.0, 1.0, 0.0)
-                    depth: self.floor - bottom
+                    depth: .floor - bottom
                     body: BodyId { index: 0 }
                 }
             )
@@ -269,41 +260,41 @@ impl World for FakeWorld {
     }
 
     fn add_character(&mut self, desc: &CharacterDesc, at: Vec3) -> CharacterId {
-        self.characters.push(Walker { position: at, velocity: vec3(0.0, 0.0, 0.0), ground: Ground::Air, alive: true })
-        CharacterId { index: (self.characters.len - 1) as u32 }
+        .characters.push(Walker { position: at, velocity: vec3(0.0, 0.0, 0.0), ground: Air, alive: true })
+        CharacterId { index: (.characters.len - 1) as u32 }
     }
 
     fn move_character(&mut self, id: CharacterId, velocity: Vec3, dt: f32) -> CharacterState {
-        let floor = self.floor
-        let walker = self.characters.get_mut(id.index as usize) else return Walker::gone().state()
-        if !walker.alive { return Walker::gone().state() }
+        let floor = .floor
+        let walker = .characters.get_mut(id.index) else return Walker::gone().state()
+        return Walker::gone().state() if !walker.alive
         walker.position = walker.position + velocity * dt
         walker.velocity = velocity
         // On the floor unless it is going up, and then it goes through it no further.
         if walker.position.y <= floor && velocity.y <= 0.0 {
             walker.position.y = floor
             walker.velocity.y = 0.0
-            walker.ground = Ground::Standing
+            walker.ground = Standing
         } else {
-            walker.ground = Ground::Air
+            walker.ground = Air
         }
         walker.state()
     }
 
     fn character_state(&self, id: CharacterId) -> CharacterState {
-        let walker = self.characters.get(id.index as usize) else return Walker::gone().state()
-        if !walker.alive { return Walker::gone().state() }
+        let walker = .characters.get(id.index) else return Walker::gone().state()
+        return Walker::gone().state() if !walker.alive
         walker.state()
     }
 
     fn place_character(&mut self, id: CharacterId, at: Vec3) {
-        let walker = self.characters.get_mut(id.index as usize) else return
+        let walker = .characters.get_mut(id.index) else return
         walker.position = at
         walker.velocity = vec3(0.0, 0.0, 0.0)
     }
 
     fn remove_character(&mut self, id: CharacterId) {
-        let walker = self.characters.get_mut(id.index as usize) else return
+        let walker = .characters.get_mut(id.index) else return
         walker.alive = false
     }
 }

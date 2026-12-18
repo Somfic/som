@@ -22,9 +22,7 @@ pub struct Map<K, V> {
 }
 
 impl<K: Eq + Hash, V> Map<K, V> {
-    pub fn empty() -> Self {
-        Self::with_capacity(0)
-    }
+    pub fn empty() -> Self = Self::with_capacity(0)
 
     /// Room for `size` entries before it grows.
     pub fn with_capacity(size: usize) -> Self {
@@ -39,19 +37,15 @@ impl<K: Eq + Hash, V> Map<K, V> {
     pub fn get_pair(&self, key: &K) -> &Pair<K, V>? {
         let slot = .find_slot(key, hash_of(key))
         let held = *.slots.at(slot) & INDEX
-        if held == 0 {
-            return none
-        }
-        .entries.get((held - 1))
+        return none if held == 0
+        .entries.get(held - 1)
     }
 
     pub fn get_pair_mut(&mut self, key: &K) -> &mut Pair<K, V>? {
         let slot = .find_slot(key, hash_of(key))
         let held = *.slots.at(slot) & INDEX
-        if held == 0 {
-            return none
-        }
-        .entries.get_mut((held - 1))
+        return none if held == 0
+        .entries.get_mut(held - 1)
     }
 
     pub fn get(&self, key: &K) -> &V? {
@@ -77,11 +71,11 @@ impl<K: Eq + Hash, V> Map<K, V> {
         .slots = Alloc::filled(size, 0)
         for i in 0..self.entries.len {
             let hash = {
-                let entry = .entries.get(i) else @unreachable
+                let entry = &.entries[i]
                 hash_of(&entry.key)
             }
             let slot = .empty_slot(hash)
-            .slots.put_at(slot, hash & TAG | (i + 1))
+            .slots.put_at(slot, hash & TAG | i + 1)
         }
     }
 
@@ -94,7 +88,7 @@ impl<K: Eq + Hash, V> Map<K, V> {
         let held = *.slots.at(slot) & INDEX
         if held != 0 {
             // Overwrite the existing entry.
-            let entry = .entries.get_mut((held - 1)) else @unreachable
+            let entry = .entries.get_mut(held - 1) else @unreachable
             entry.value = value
         } else {
             .entries.push(Pair { key, value })
@@ -112,14 +106,10 @@ impl<K: Eq + Hash, V> Map<K, V> {
         let mut slot = hash as usize & mask
         loop {
             let held = *.slots.at(slot)
-            if held == 0 {
-                return slot
-            }
+            return slot if held == 0
             if held & TAG == hash & TAG {
                 let entry = .entries.get((held & INDEX) as usize - 1) else @unreachable
-                if entry.key == *key {
-                    return slot
-                }
+                return slot if entry.key == *key
             }
             slot = slot + 1 & mask
         }

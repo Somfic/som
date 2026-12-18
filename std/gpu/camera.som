@@ -5,6 +5,7 @@
 use som::gpu::ray
 
 /// A camera, for a picture of `Camera::ray`s, which a rasteriser draws through the same way.
+@Copy
 pub struct Camera {
     pub eye: Vec3
     pub forward: Vec3
@@ -14,8 +15,6 @@ pub struct Camera {
     pub near: f32
     pub far: f32
 }
-
-impl Copy for Camera {}
 
 impl Camera {
     /// How far a camera's picture is from its eye: what `ray` and `project` go by.
@@ -50,14 +49,12 @@ impl Camera {
     )
 
     /// Whether `other` is where this camera is and looks the same way: a picture from one is the picture from the other.
-    pub fn same_view(&self, other: &Camera) -> bool {
-        .eye.x == other.eye.x
-            && .eye.y == other.eye.y
-            && .eye.z == other.eye.z
-            && .forward.x == other.forward.x
-            && .forward.y == other.forward.y
-            && .forward.z == other.forward.z
-    }
+    pub fn same_view(&self, other: &Camera) -> bool = .eye.x == other.eye.x
+        && .eye.y == other.eye.y
+        && .eye.z == other.eye.z
+        && .forward.x == other.forward.x
+        && .forward.y == other.forward.y
+        && .forward.z == other.forward.z
 
     /// The way the ray through the middle of pixel `x`, `y` of a picture `width` by `height` pixels goes, a
     /// length of 1.

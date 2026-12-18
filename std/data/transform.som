@@ -2,14 +2,13 @@
 
 /// Where something is, which way it faces and how big it is: scaled first, then turned, then
 /// moved. The scale is one number for all three axes, so a turn and a stretch never shear.
+@Copy
 pub struct Transform {
     pub position: Vec3
     pub rotation: Quat
     /// How many times bigger than it was: 1 for the same size. Not 0, which has no inverse.
     pub scale: f32
 }
-
-impl Copy for Transform {}
 
 impl Transform {
     /// At `position`, facing `rotation`, at its own size.
@@ -42,9 +41,9 @@ impl Transform {
 /// `a.point(b.point(p))`.
 impl Multiply for Transform {
     fn multiply(&self, other: &Transform) -> Transform = Transform {
-        position: self.point(other.position)
-        rotation: self.rotation * other.rotation
-        scale: self.scale * other.scale
+        position: .point(other.position)
+        rotation: .rotation * other.rotation
+        scale: .scale * other.scale
     }
 }
 

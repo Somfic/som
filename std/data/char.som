@@ -10,28 +10,28 @@
         /// `'0'` to `'9'`.
         pub fn is_digit(self) -> bool = self >= '0' && self <= '9'
 
-        pub fn is_alphanumeric(self) -> bool = self.is_alpha() || self.is_digit()
+        pub fn is_alphanumeric(self) -> bool = .is_alpha() || .is_digit()
     }
 }
 
 impl u8 {
     /// `'a'` to `'z'`, or `'A'` to `'Z'`.
-    pub fn is_alpha(self) -> bool = self.is_lower() || self.is_upper()
+    pub fn is_alpha(self) -> bool = .is_lower() || .is_upper()
 
     pub fn is_upper(self) -> bool = self >= 'A' && self <= 'Z'
 
     pub fn is_lower(self) -> bool = self >= 'a' && self <= 'z'
 
     /// `'a'` as `'A'`; anything but a lowercase letter as it is.
-    pub fn to_upper(self) -> u8 = if self.is_lower() { self - 32 } else { self }
+    pub fn to_upper(self) -> u8 = if .is_lower() { self - 32 } else { self }
 
     /// `'A'` as `'a'`; anything but an uppercase letter as it is.
-    pub fn to_lower(self) -> u8 = if self.is_upper() { self + 32 } else { self }
+    pub fn to_lower(self) -> u8 = if .is_upper() { self + 32 } else { self }
 }
 
 impl char {
     /// A letter: ASCII's, or Latin-1's, `é`.
-    pub fn is_alpha(self) -> bool = self.is_lower() || self.is_upper()
+    pub fn is_alpha(self) -> bool = .is_lower() || .is_upper()
 
     /// `'A'` to `'Z'`, or `'À'` to `'Þ'` but `'×'`.
     pub fn is_upper(self) -> bool = self >= 'A' && self <= 'Z' || self >= 'À' && self <= 'Þ' && self != '×'
@@ -41,18 +41,16 @@ impl char {
 
     /// `'é'` as `'É'`; anything without an uppercase form, `'ß'`, `'ÿ'`, as it is.
     pub fn to_upper(self) -> char {
-        if self.is_lower() && self != 'ß' && self != 'ÿ' {
-            return (self as u32 - 32) as char
-        }
+        return (self as u32 - 32) as char if self.is_lower() && self != 'ß' && self != 'ÿ'
         self
     }
 
     /// `'É'` as `'é'`; anything but an uppercase letter as it is.
-    pub fn to_lower(self) -> char = if self.is_upper() { (self as u32 + 32) as char } else { self }
+    pub fn to_lower(self) -> char = if .is_upper() { (self as u32 + 32) as char } else { self }
 
     /// `0` to `9` as `'0'` to `'9'`, `10` to `15` as `'A'` to `'F'`.
-    pub fn from_hex(digit: u4) -> char {
-        if digit < 10 { ('0' as u8 + digit as u8) as char } else { ('A' as u8 + digit as u8 - 10) as char }
+    pub fn from_hex(digit: u4) -> char = if digit < 10 { ('0' as u8 + digit as u8) as char } else {
+        ('A' as u8 + digit as u8 - 10) as char
     }
 
     /// How many bytes it takes in UTF-8: 1 to 4.
@@ -64,11 +62,11 @@ impl char {
 
 /// Written as its UTF-8 bytes.
 impl Display for char {
-    prop display_len: usize = self.len_utf8()
+    prop display_len: usize = .len_utf8()
 
     fn display(&self, to: *u8) {
         let code = *self as u32
-        let len = self.len_utf8()
+        let len = .len_utf8()
         if len == 1 {
             to.put(0, code as u8)
             return

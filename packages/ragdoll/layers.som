@@ -80,76 +80,76 @@ impl Layers {
 
     /// Says which legs (limbs of the morphology) are off the ground now, from something that knows (a gait): their muscles turn only the leg, as for one a source lifts. None for none.
     pub fn set_lifted(&mut self, limbs: List<usize>) {
-        self.held_up = limbs
+        .held_up = limbs
     }
 
     /// Adds `source` over the ones before it, with `weight` (0 to 1) of it used and every joint of it.
     pub fn add<S: Source>(&mut self, source: S, weight: f32) {
         let name = source.name()
-        self.entries.push(Entry { source, name, weight, mask: List::empty() })
+        .entries.push(Entry { source, name, weight, mask: List::empty() })
     }
 
     /// Puts `source` in place of the one called what it is, at the same weight and for the same joints: one made again for a body made again. Added at no weight if there is none.
     pub fn replace<S: Source>(&mut self, source: S) {
         let name = source.name()
-        let at = self.place_of(&name) else {
-            self.entries.push(Entry { source, name, weight: 0.0, mask: List::empty() })
+        let at = .place_of(&name) else {
+            .entries.push(Entry { source, name, weight: 0.0, mask: List::empty() })
             return
         }
-        let e = self.entries.get_mut(at) else return
+        let e = .entries.get_mut(at) else return
         e.source = source
     }
 
     /// How many sources there are.
-    pub prop count: usize = self.entries.len
+    pub prop count: usize = .entries.len
 
     fn place_of(&self, name: &string) -> usize? {
         for i in 0..self.entries.len {
-            let e = self.entries.get(i) else continue
-            if e.name == *name { return i }
+            let e = .entries.get(i) else continue
+            return i if e.name == *name
         }
         none
     }
 
     /// How much of the source called `name` is used, none if there is no such source.
     pub fn weight_of(&self, name: &string) -> f32? {
-        let at = self.place_of(name) else return none
-        let e = self.entries.get(at) else return none
+        let at = .place_of(name)?
+        let e = .entries.get(at)?
         e.weight
     }
 
     /// Uses `weight` (0 to 1) of the source called `name`: 0 is none of it, and the ragdoll goes as it did without it.
     pub fn set_weight(&mut self, name: &string, weight: f32) {
-        let at = self.place_of(name) else return
-        let e = self.entries.get_mut(at) else return
+        let at = .place_of(name) else return
+        let e = .entries.get_mut(at) else return
         e.weight = weight.clamp(0.0, 1.0)
     }
 
     /// Puts the source called `name` at `seconds` of its own clock, if it has one.
     pub fn seek(&mut self, name: &string, seconds: f32) {
-        let at = self.place_of(name) else return
-        let e = self.entries.get_mut(at) else return
+        let at = .place_of(name) else return
+        let e = .entries.get_mut(at) else return
         e.source.seek(seconds)
     }
 
     /// Gives the source called `name` the pose `pose` to ask for, if it takes one (`Source::put`).
     pub fn put(&mut self, name: &string, pose: &anim::Pose) {
-        let at = self.place_of(name) else return
-        let e = self.entries.get_mut(at) else return
+        let at = .place_of(name) else return
+        let e = .entries.get_mut(at) else return
         e.source.put(pose)
     }
 
     /// Tells the source called `name` how hard to pull each joint, as a share of its strength (`Source::put_strength`).
     pub fn put_strength(&mut self, name: &string, factors: &List<f32>) {
-        let at = self.place_of(name) else return
-        let e = self.entries.get_mut(at) else return
+        let at = .place_of(name) else return
+        let e = .entries.get_mut(at) else return
         e.source.put_strength(factors)
     }
 
     /// Takes the source called `name` for only the joints `mask` says (a share from 0 to 1 for each, in the skeleton's order): an animation of the arms alone, a posture of the legs. An empty mask is every joint.
     pub fn set_mask(&mut self, name: &string, mask: List<f32>) {
-        let at = self.place_of(name) else return
-        let e = self.entries.get_mut(at) else return
+        let at = .place_of(name) else return
+        let e = .entries.get_mut(at) else return
         e.mask = mask
     }
 
@@ -157,12 +157,12 @@ impl Layers {
     /// as the same share between theirs and the source's.
     pub fn blend(&mut self, skeleton: &anim::Skeleton, view: &View, base: Layer) -> Layer {
         let mut result = base
-        for l in &self.held_up { result.lifted.push(l) }
+        for l in &.held_up { result.lifted.push(l) }
         for s in 0..self.entries.len {
-            let entry = self.entries.get_mut(s) else continue
+            let entry = .entries.get_mut(s) else continue
             // A source is asked even at no weight, for what keeps a clock or a state to go on.
             let layer = entry.source.layer(skeleton, view) else continue
-            if entry.weight <= 0.0 { continue }
+            continue if entry.weight <= 0.0
             let mask = &entry.mask
             for j in 0..result.pose.locals.len {
                 let own = layer.pose.locals.get(j) else continue
@@ -174,8 +174,8 @@ impl Layers {
                     share = share * *m
                 }
                 let share = share.clamp(0.0, 1.0)
-                if share <= 0.0 { continue }
-                let here = result.pose.locals.get_mut(j) else continue
+                continue if share <= 0.0
+                let here = &mut result.pose.locals[j]
                 here.rotation = here.rotation.nlerp(own.rotation, share)
                 let pull = result.strength.get_mut(j) else continue
                 *pull = *pull + (*said - *pull) * share
@@ -188,7 +188,7 @@ impl Layers {
                     for _ in 0..layer.torques.len { result.torques.push(vec3(0.0, 0.0, 0.0)) }
                 }
                 for j in 0..layer.torques.len {
-                    let own = layer.torques.get(j) else break
+                    let own = &layer.torques[j]
                     let mut share = entry.weight
                     if mask.len > 0 {
                         let m = mask.get(j) else continue
@@ -223,29 +223,29 @@ impl PoseSource {
 }
 
 impl Source for PoseSource {
-    fn name(&self) -> string = Share::share(&self.name)
+    fn name(&self) -> string = Share::share(&.name)
 
     /// A pose given to it each frame replaces the one it held: what a game that works out its own pose (a gait, with the feet put on the ground) has the muscles pull to.
     fn put(&mut self, pose: &anim::Pose) {
         let mut locals: List<Transform> = List::with_capacity(pose.locals.len)
         for l in &pose.locals { locals.push(l) }
-        self.pose = anim::Pose { locals }
+        .pose = anim::Pose { locals }
     }
 
     fn put_strength(&mut self, factors: &List<f32>) {
         let mut kept: List<f32> = List::with_capacity(factors.len)
         for f in factors { kept.push(f) }
-        self.loose = kept
+        .loose = kept
     }
 
     fn layer(&mut self, skeleton: &anim::Skeleton, view: &View) -> Layer? {
-        let mut locals: List<Transform> = List::with_capacity(self.pose.locals.len)
-        for l in &self.pose.locals { locals.push(l) }
-        let mut layer = Layer::of(anim::Pose { locals }, self.strength)
-        if self.loose.len == layer.strength.len {
+        let mut locals: List<Transform> = List::with_capacity(.pose.locals.len)
+        for l in &.pose.locals { locals.push(l) }
+        let mut layer = Layer::of(anim::Pose { locals }, .strength)
+        if .loose.len == layer.strength.len {
             for j in 0..layer.strength.len {
-                let share = self.loose.get(j) else break
-                let pull = layer.strength.get_mut(j) else break
+                let share = .loose.get(j) else break
+                let pull = &mut layer.strength[j]
                 *pull = *pull * *share
             }
         }
@@ -275,20 +275,20 @@ impl ClipSource {
     }
 
     /// Where in the clip it is, in seconds.
-    pub fn at(&self) -> f32 = self.time
+    pub fn at(&self) -> f32 = .time
 }
 
 impl Source for ClipSource {
-    fn name(&self) -> string = Share::share(&self.name)
+    fn name(&self) -> string = Share::share(&.name)
 
     fn seek(&mut self, seconds: f32) {
-        self.time = seconds
+        .time = seconds
     }
 
     fn layer(&mut self, skeleton: &anim::Skeleton, view: &View) -> Layer? {
-        self.time += view.seconds * self.speed
+        .time += view.seconds * .speed
         let mut pose = skeleton.bind_pose()
-        self.clip.sample(self.time, self.looped, &mut pose)
-        Layer::of(pose, self.strength)
+        .clip.sample(.time, .looped, &mut pose)
+        Layer::of(pose, .strength)
     }
 }

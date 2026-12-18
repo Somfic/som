@@ -95,7 +95,7 @@ impl Package {
     pub prop written: string {
         let mut out = "name {word(&.name)}\nabout {word(&.about)}\nlicense {word(&.license)}\n"
         for i in 0..self.uses.len {
-            out += match &self.uses[i] {
+            out += match &.uses[i] {
                 Local { path } => "local {word(path)}\n"
                 Git { url, at } => "git {word(url)} {word(at)}\n"
                 Extern { url, at, name, header, sources, skip, glue, include, headers, defines, flags, patches } => {
@@ -113,7 +113,7 @@ impl Package {
             }
         }
         for i in 0..self.build.len {
-            let step = &self.build[i]
+            let step = &.build[i]
             out += "build {word(&step.folder)} {word(&step.program)}"
             for j in 0..step.args.len {
                 out += " {word(&step.args[j])}"
@@ -126,9 +126,7 @@ impl Package {
 
 /// `extern.key a b`: the words of `items` after the key, or nothing if there are none.
 fn words(key: string, items: &List<string>) -> string {
-    if items.len == 0 {
-        return ""
-    }
+    return "" if items.len == 0
     let mut out = "extern.{key}"
     for i in 0..items.len {
         out += " {word(&items[i])}"

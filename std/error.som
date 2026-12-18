@@ -64,19 +64,17 @@ fn error_caused<E: Display>(cause: Error, value: E) -> Error {
 fn error_text(error: Error) -> string = error.text()
 
 /// What `fn main() -> !` exits with: 0, or 1 having said why it failed.
-fn main_exit(outcome: Outcome<()>) -> i32 {
-    match outcome {
-        Outcome::Ok(_done) => 0
-        Outcome::Failed(error) => {
-            let text = "error: {error}"
-            c::fflush(mem::null())
-            @if WINDOWS {
-                c::printf("%s\n", text.c_str)
-            } else {
-                c::dprintf(2, "%s\n", text.c_str)
-            }
-            1
+fn main_exit(outcome: Outcome<()>) -> i32 = match outcome {
+    Outcome::Ok(_done) => 0
+    Outcome::Failed(error) => {
+        let text = "error: {error}"
+        c::fflush(mem::null())
+        @if WINDOWS {
+            c::printf("%s\n", text.c_str)
+        } else {
+            c::dprintf(2, "%s\n", text.c_str)
         }
+        1
     }
 }
 
@@ -97,6 +95,6 @@ impl Error {
 }
 
 impl Display for Error {
-    prop display_len: usize = self.text().len
-    fn display(&self, to: *u8) { self.text().display(to) }
+    prop display_len: usize = .text().len
+    fn display(&self, to: *u8) = self.text().display(to)
 }

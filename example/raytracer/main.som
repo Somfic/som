@@ -8,49 +8,46 @@ extern "c"
 @const EPSILON: f64 = 0.0001
 @const INFINITY: f64 = 1000000000.0
 
+@Copy
 struct Vec3 { x: f64, y: f64, z: f64 }
 
 impl Vec3 {
     @const ZERO = Vec3 { x: 0.0, y: 0.0, z: 0.0 }
 
-    fn new(x: f64, y: f64, z: f64) -> Vec3 = Vec3 { x: x, y: y, z: z }
+    fn new(x: f64, y: f64, z: f64) -> Vec3 = Vec3 { x, y, z }
 
-    fn dot(self, other: Vec3) -> f64 = self.x * other.x + self.y * other.y + self.z * other.z
+    fn dot(self, other: Vec3) -> f64 = .x * other.x + .y * other.y + .z * other.z
 
-    fn length(self) -> f64 = self.dot(self).sqrt()
+    fn length(self) -> f64 = .dot(self).sqrt()
 
-    fn normalized(self) -> Vec3 = self * (1.0 / self.length())
+    fn normalized(self) -> Vec3 = self * (1.0 / .length())
 
     /// Each part times the other's: for mixing colours.
-    fn times(self, other: Vec3) -> Vec3 = Vec3::new(self.x * other.x, self.y * other.y, self.z * other.z)
+    fn times(self, other: Vec3) -> Vec3 = Vec3::new(.x * other.x, .y * other.y, .z * other.z)
 
-    fn reflect(self, normal: Vec3) -> Vec3 = self - normal * (2.0 * self.dot(normal))
+    fn reflect(self, normal: Vec3) -> Vec3 = self - normal * (2.0 * .dot(normal))
 }
 
-impl Copy for Vec3 {}
-impl Copy for Material {}
-impl Copy for Ray {}
-impl Copy for Hit {}
-impl Copy for Light {}
-
 impl Add for Vec3 {
-    fn add(self: &Vec3, other: &Vec3) -> Vec3 = Vec3::new(self.x + other.x, self.y + other.y, self.z + other.z)
+    fn add(self: &Vec3, other: &Vec3) -> Vec3 = Vec3::new(.x + other.x, .y + other.y, .z + other.z)
 }
 
 impl Subtract for Vec3 {
-    fn subtract(self: &Vec3, other: &Vec3) -> Vec3 = Vec3::new(self.x - other.x, self.y - other.y, self.z - other.z)
+    fn subtract(self: &Vec3, other: &Vec3) -> Vec3 = Vec3::new(.x - other.x, .y - other.y, .z - other.z)
 }
 
 impl Multiply<f64> for Vec3 {
-    fn multiply(self: &Vec3, k: &f64) -> Vec3 = Vec3::new(self.x * *k, self.y * *k, self.z * *k)
+    fn multiply(self: &Vec3, k: &f64) -> Vec3 = Vec3::new(.x * *k, .y * *k, .z * *k)
 }
 
+@Copy
 struct Ray { origin: Vec3, dir: Vec3 }
 
 impl Ray {
-    fn at(self, t: f64) -> Vec3 = self.origin + self.dir * t
+    fn at(self, t: f64) -> Vec3 = .origin + .dir * t
 }
 
+@Copy
 struct Material {
     color: Vec3
     /// How much of the light it reflects like a mirror, 0 to 1.
@@ -64,32 +61,32 @@ enum Shape {
     Plane { point: Vec3, normal: Vec3, material: Material }
 }
 
+@Copy
 struct Hit { t: f64, point: Vec3, normal: Vec3, material: Material }
 
+@Copy
 struct Light { position: Vec3, color: Vec3 }
 
 /// Where `ray` first meets `shape`, past `EPSILON`.
-fn intersect(shape: &Shape, ray: Ray) -> f64? {
-    match shape {
-        Sphere { center, radius, .. } => {
-            let oc = ray.origin - center
-            let b = oc.dot(ray.dir)
-            let c = oc.dot(oc) - radius * radius
-            let disc = b * b - c
-            if disc < 0.0 { return none }
-            let root = disc.sqrt()
-            let near = -b - root
-            if near > EPSILON { return near }
-            let far = -b + root
-            if far > EPSILON { return far }
-            none
-        }
-        Plane { point, normal, .. } => {
-            let denom = normal.dot(ray.dir)
-            if c::fabs(denom) < EPSILON { return none }
-            let t = (point - ray.origin).dot(normal) / denom
-            if t > EPSILON { t } else { none }
-        }
+fn intersect(shape: &Shape, ray: Ray) -> f64? = match shape {
+    Sphere { center, radius, .. } => {
+        let oc = ray.origin - center
+        let b = oc.dot(ray.dir)
+        let c = oc.dot(oc) - radius * radius
+        let disc = b * b - c
+        if disc < 0.0 { return none }
+        let root = disc.sqrt()
+        let near = -b - root
+        if near > EPSILON { return near }
+        let far = -b + root
+        if far > EPSILON { return far }
+        none
+    }
+    Plane { point, normal, .. } => {
+        let denom = normal.dot(ray.dir)
+        if c::fabs(denom) < EPSILON { return none }
+        let t = (point - ray.origin).dot(normal) / denom
+        if t > EPSILON { t } else { none }
     }
 }
 
@@ -105,11 +102,11 @@ fn hit(scene: &[Shape], ray: Ray) -> Hit? {
                 best = match shape {
                     Sphere { center, material, .. } => Hit {
                         t: t
-                        point: point
+                        point
                         normal: (point - center).normalized()
-                        material: material
+                        material
                     }
-                    Plane { normal, material, .. } => Hit { t: t, point: point, normal: normal, material: material }
+                    Plane { normal, material, .. } => Hit { t, point, normal, material }
                 }
             }
         }
@@ -118,7 +115,7 @@ fn hit(scene: &[Shape], ray: Ray) -> Hit? {
 }
 
 fn surface_color(h: &Hit) -> Vec3 {
-    if !h.material.checkered { return h.material.color }
+    return h.material.color if !h.material.checkered
     let cx = c::floor(h.point.x) as i64 + c::floor(h.point.z) as i64
     if cx % 2 == 0 { h.material.color } else { h.material.color * 0.3 }
 }
@@ -137,10 +134,10 @@ fn shade(scene: &[Shape], lights: &[Light], ray: Ray, depth: i32) -> Vec3 {
         let distance = to_light.length()
         let dir = to_light.normalized()
         // In shadow if something is between it and the light.
-        let shadow = Ray { origin: h.point + h.normal * EPSILON, dir: dir }
+        let shadow = Ray { origin: h.point + h.normal * EPSILON, dir }
         let s = hit(scene, shadow)
         let blocked = if s { s.t < distance } else { false }
-        if blocked { continue }
+        continue if blocked
         let diffuse = h.normal.dot(dir)
         if diffuse > 0.0 {
             color = color + base.times(light.color) * diffuse
@@ -162,8 +159,8 @@ fn shade(scene: &[Shape], lights: &[Light], ray: Ray, depth: i32) -> Vec3 {
 fn to_byte(v: f64) -> i32 {
     // Gamma 2.
     let c = v.sqrt()
-    if c <= 0.0 { return 0 }
-    if c >= 1.0 { return 255 }
+    return 0 if c <= 0.0
+    return 255 if c >= 1.0
     (c * 255.0) as i32
 }
 

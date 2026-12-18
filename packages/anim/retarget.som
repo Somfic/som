@@ -18,8 +18,8 @@ struct Parts {
 
 impl Parts {
     fn add(&mut self, name: string, part: string) {
-        self.names.push(name)
-        self.parts.push(part)
+        .names.push(name)
+        .parts.push(part)
     }
 }
 
@@ -210,21 +210,21 @@ fn part_names() -> Parts {
 /// The part of a limb that hangs from `part`, if it is one that points at the next: the upper arm at the forearm, the forearm at the hand, the thigh at the calf, the calf at the foot (on the same side).
 fn limb_child(part: &string) -> string? {
     let n = part.len
-    if n < 3 { return none }
-    let side = part.slice(n - 2, n) else return none
-    if side != ".l" && side != ".r" { return none }
-    let stem = part.slice(0, n - 2) else return none
-    if stem == "arm" { return "forearm{side}" }
-    if stem == "forearm" { return "hand{side}" }
-    if stem == "thigh" { return "calf{side}" }
-    if stem == "calf" { return "foot{side}" }
+    return none if n < 3
+    let side = part.slice(n - 2, n)?
+    return none if side != ".l" && side != ".r"
+    let stem = part.slice(0, n - 2)?
+    return "forearm{side}" if stem == "arm"
+    return "hand{side}" if stem == "forearm"
+    return "calf{side}" if stem == "thigh"
+    return "foot{side}" if stem == "calf"
     none
 }
 
 /// The turn that takes the direction `a` to `b` (both length 1) the short way.
 fn arc(a: Vec3, b: Vec3) -> Quat {
     let d = a.dot(b)
-    if d > 0.999999 { return Quat::identity() }
+    return Quat::identity() if d > 0.999999
     if d < -0.999999 {
         // Opposite: half a turn about anything across.
         let mut across = a.cross(vec3(1.0, 0.0, 0.0))
@@ -238,7 +238,7 @@ fn arc(a: Vec3, b: Vec3) -> Quat {
 /// Which part of a body the joint called `name` is, if it is one.
 fn part_of(table: &Parts, name: &string) -> string? {
     for i in 0..table.names.len {
-        let known = table.names.get(i) else continue
+        let known = &table.names[i]
         if *known == *name {
             let part = table.parts.get(i) else continue
             return Share::share(part)
@@ -263,10 +263,10 @@ impl JointMap {
         let table = part_names()
         let mut map = JointMap::empty()
         for j in 0..skeleton.names.len {
-            let name = skeleton.names.get(j) else continue
+            let name = &skeleton.names[j]
             let part = part_of(&table, name) else continue
             for i in 0..rest.names.len {
-                let other = rest.names.get(i) else continue
+                let other = &rest.names[i]
                 let same = part_of(&table, other) else continue
                 if same == part {
                     map.parts.push(part)
@@ -281,9 +281,7 @@ impl JointMap {
 
     /// Whether the map has a joint that is `part`.
     pub fn has(&self, part: &string) -> bool {
-        for p in &self.parts {
-            if p == part { return true }
-        }
+        for p in &.parts if p == part { return true }
         false
     }
 
@@ -291,9 +289,9 @@ impl JointMap {
     pub fn face_joints(&self) -> List<usize> {
         let mut found: List<usize> = List::empty()
         for k in 0..self.parts.len {
-            let part = self.parts.get(k) else continue
-            if !part.starts_with(&"face.") { continue }
-            let j = self.target.get(k) else continue
+            let part = .parts.get(k) else continue
+            continue if !part.starts_with(&"face.")
+            let j = .target.get(k) else continue
             found.push(*j)
         }
         found
@@ -302,10 +300,10 @@ impl JointMap {
     /// The joint of the rig (`from_source`) or of the skeleton that is `part`.
     pub fn find(&self, part: &string, from_source: bool) -> usize? {
         for k in 0..self.parts.len {
-            let p = self.parts.get(k) else continue
+            let p = .parts.get(k) else continue
             if *p == *part {
-                let list = if from_source { &self.source } else { &self.target }
-                let found = list.get(k) else return none
+                let list = if from_source { &.source } else { &.target }
+                let found = list.get(k)?
                 return *found
             }
         }
@@ -317,7 +315,7 @@ impl JointMap {
 fn world_places(parents: &List<i32>, locals: &List<Transform>) -> List<Transform> {
     let mut worlds: List<Transform> = List::with_capacity(locals.len)
     for i in 0..locals.len {
-        let local = locals.get(i) else continue
+        let local = &locals[i]
         let parent = parents.get(i) else continue
         if *parent < 0 {
             worlds.push(*local)
@@ -373,7 +371,7 @@ fn tracks_of(motion: &take::Take, rest: &take::Rest) -> List<i32> {
     for name in &rest.names {
         let mut at: i32 = -1
         for t in 0..motion.tracks.len {
-            let track = motion.tracks.get(t) else continue
+            let track = &motion.tracks[t]
             if track.joint == *name { at = t as i32; break }
         }
         found.push(at)
@@ -400,7 +398,7 @@ impl Clip {
         if !map.has(&"pelvis") {
             let table = part_names()
             for i in 0..rest.names.len {
-                let name = rest.names.get(i) else continue
+                let name = &rest.names[i]
                 let part = part_of(&table, name) else continue
                 if part == "pelvis" {
                     hips_source = i
@@ -414,7 +412,7 @@ impl Clip {
         let mut from: List<i32> = List::with_capacity(skeleton.count)
         for _ in 0..skeleton.count { from.push(-1) }
         for k in 0..map.target.len {
-            let j = map.target.get(k) else continue
+            let j = &map.target[k]
             let i = map.source.get(k) else continue
             let slot = from.get_mut(*j) else continue
             *slot = *i as i32
@@ -423,7 +421,7 @@ impl Clip {
         let mut soft: List<bool> = List::with_capacity(skeleton.count)
         for _ in 0..skeleton.count { soft.push(false) }
         for k in 0..map.target.len {
-            let j = map.target.get(k) else continue
+            let j = &map.target[k]
             let part = map.parts.get(k) else continue
             let slot = soft.get_mut(*j) else continue
             // The face, and the pelvis and the spine, which a rig moves the body with as much as the root: the pelvis and the first of the spine are what carry a body 1 m or more from its root in some clips.
@@ -439,7 +437,7 @@ impl Clip {
         for k in 0..map.target.len {
             let part = map.parts.get(k) else continue
             let next = limb_child(part) else continue
-            let j = map.target.get(k) else continue
+            let j = &map.target[k]
             let to_target = map.find(&next, false) else continue
             let to_source = map.find(&next, true) else continue
             let a = aim_at.get_mut(*j) else continue
@@ -463,7 +461,7 @@ impl Clip {
             let mut source: List<Transform> = List::with_capacity(rest.names.len)
             let mut source_local: List<Transform> = List::with_capacity(rest.names.len)
             for i in 0..rest.names.len {
-                let base = rest.locals.get(i) else fail "joint {i} has no place at rest"
+                let base = &rest.locals[i]
                 let mut local = *base
                 let t = track_of.get(i) else fail "joint {i} has no track"
                 if *t >= 0 {
@@ -474,7 +472,7 @@ impl Clip {
                     if track.positions.len > 0 { local.position = take::position_at(&track.positions, time, cursor) }
                 }
                 source_local.push(local)
-                let parent = rest.parents.get(i) else fail "joint {i} has no parent"
+                let parent = &rest.parents[i]
                 if *parent < 0 {
                     source.push(local)
                 } else {
@@ -571,8 +569,8 @@ pub struct Coverage {
 
 /// What a bone that is no part of the body (`JointMap`) is, by its name: the kinds of what a Sims rig has more than a body.
 fn kind_of(name: &string) -> string {
-    if name.starts_with(&"#") { return "bones no rig names" }
-    if name.contains(&"_slot") || name.contains(&"Target") { return "slots and IK targets" }
+    return "bones no rig names" if name.starts_with(&"#")
+    return "slots and IK targets" if name.contains(&"_slot") || name.contains(&"Target")
     if name.contains(&"Brow")
         || name.contains(&"Lid")
         || name.contains(&"Mouth")
@@ -592,14 +590,13 @@ fn kind_of(name: &string) -> string {
         || name.contains(&"_Mid")
         || name.contains(&"Ring")
         || name.contains(&"Pinky") { return "fingers" }
-    if name.contains(&"Twist") { return "twists" }
-    if name.contains(&"Breast") || name.contains(&"Butt") || name.contains(&"Belly") {
-        return "soft body"
-    }
-    if name.contains(&"Hair") || name.contains(&"Skirt") || name.contains(&"Cloth") || name.contains(&"Ponytail") {
-        return "hair and clothes"
-    }
-    if name.contains(&"ROOT") { return "the roots" }
+    return "twists" if name.contains(&"Twist")
+    return "soft body" if name.contains(&"Breast") || name.contains(&"Butt") || name.contains(&"Belly")
+    return "hair and clothes" if name.contains(&"Hair")
+        || name.contains(&"Skirt")
+        || name.contains(&"Cloth")
+        || name.contains(&"Ponytail")
+    return "the roots" if name.contains(&"ROOT")
     "other bones"
 }
 
@@ -608,7 +605,7 @@ impl JointMap {
     fn driven_names(&self, motion: &take::Take) -> List<string> {
         let mut driven: List<string> = List::empty()
         let rest = &motion.rest else return driven
-        for i in &self.source {
+        for i in &.source {
             let name = rest.names.get(i) else continue
             driven.push(Share::share(name))
         }
@@ -625,14 +622,14 @@ impl JointMap {
             kinds: List::empty()
             counts: List::empty()
             joints: skeleton.count
-            moved: self.target.len
+            moved: .target.len
         }
-        let driven = self.driven_names(motion)
+        let driven = .driven_names(motion)
         for track in &motion.tracks {
-            if track.rotations.len == 0 && track.positions.len == 0 { continue }
+            continue if track.rotations.len == 0 && track.positions.len == 0
             report.bones += 1
             let mut is_driven = false
-            for d in &driven { if *d == track.joint { is_driven = true } }
+            for d in &driven if *d == track.joint { is_driven = true }
             if is_driven {
                 report.driven += 1
                 continue
@@ -640,7 +637,7 @@ impl JointMap {
             let kind = kind_of(&track.joint)
             let mut found = false
             for k in 0..report.kinds.len {
-                let name = report.kinds.get(k) else continue
+                let name = &report.kinds[k]
                 if *name == kind {
                     let count = report.counts.get_mut(k) else continue
                     *count += 1

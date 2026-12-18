@@ -42,7 +42,7 @@ pub trait Inspect {
     pub fn inspect(&mut self, v: &mut any Visitor)
 
     /// The name of the picture it has in a list of components and entities, from `@Icon("camera")` above it: "" for none.
-    pub fn icon() -> string = string::from("")
+    pub fn icon() -> string = ""
 }
 
 pub attribute Inspect
@@ -82,25 +82,25 @@ pub attribute Inspect
 /// A struct of fields that show themselves is a field: its fields in a group of its own.
 impl<T: Inspect> Field for T {
     fn show(&mut self, name: string, look: &Look, v: &mut any Visitor) {
-        v.begin(name, string::from(""))
-        self.inspect(v)
+        v.begin(name, "")
+        .inspect(v)
         v.end()
     }
 }
 
 impl Field for f32 {
-    fn show(&mut self, name: string, look: &Look, v: &mut any Visitor) { v.float(name, self, look) }
+    fn show(&mut self, name: string, look: &Look, v: &mut any Visitor) = v.float(name, self, look)
 }
 
 impl Field for i32 {
-    fn show(&mut self, name: string, look: &Look, v: &mut any Visitor) { v.int(name, self, look) }
+    fn show(&mut self, name: string, look: &Look, v: &mut any Visitor) = v.int(name, self, look)
 }
 
 impl Field for u32 {
     fn show(&mut self, name: string, look: &Look, v: &mut any Visitor) {
         let mut shown = *self as i32
         v.int(name, &mut shown, look)
-        *self = shown.max(0) as u32
+        *self = shown.max(0)
     }
 }
 
@@ -108,45 +108,45 @@ impl Field for usize {
     fn show(&mut self, name: string, look: &Look, v: &mut any Visitor) {
         let mut shown = *self as i32
         v.int(name, &mut shown, look)
-        *self = shown.max(0) as usize
+        *self = shown.max(0)
     }
 }
 
 impl Field for bool {
-    fn show(&mut self, name: string, look: &Look, v: &mut any Visitor) { v.boolean(name, self, look) }
+    fn show(&mut self, name: string, look: &Look, v: &mut any Visitor) = v.boolean(name, self, look)
 }
 
 impl Field for string {
-    fn show(&mut self, name: string, look: &Look, v: &mut any Visitor) { v.text(name, self, look) }
+    fn show(&mut self, name: string, look: &Look, v: &mut any Visitor) = v.text(name, self, look)
 }
 
 impl Field for Vector<2, f32> {
-    fn show(&mut self, name: string, look: &Look, v: &mut any Visitor) { v.vec2(name, self, look) }
+    fn show(&mut self, name: string, look: &Look, v: &mut any Visitor) = v.vec2(name, self, look)
 }
 
 impl Field for Vector<3, f32> {
-    fn show(&mut self, name: string, look: &Look, v: &mut any Visitor) { v.vec3(name, self, look) }
+    fn show(&mut self, name: string, look: &Look, v: &mut any Visitor) = v.vec3(name, self, look)
 }
 
 impl Field for Vector<4, f32> {
-    fn show(&mut self, name: string, look: &Look, v: &mut any Visitor) { v.vec4(name, self, look) }
+    fn show(&mut self, name: string, look: &Look, v: &mut any Visitor) = v.vec4(name, self, look)
 }
 
 impl Field for Color {
-    fn show(&mut self, name: string, look: &Look, v: &mut any Visitor) { v.color(name, self, look) }
+    fn show(&mut self, name: string, look: &Look, v: &mut any Visitor) = v.color(name, self, look)
 }
 
 impl Field for Color<Translucent> {
-    fn show(&mut self, name: string, look: &Look, v: &mut any Visitor) { v.color_alpha(name, self, look) }
+    fn show(&mut self, name: string, look: &Look, v: &mut any Visitor) = v.color_alpha(name, self, look)
 }
 
 impl Field for Quat {
-    fn show(&mut self, name: string, look: &Look, v: &mut any Visitor) { v.rotation(name, self, look) }
+    fn show(&mut self, name: string, look: &Look, v: &mut any Visitor) = v.rotation(name, self, look)
 }
 
 impl Field for Entity {
     fn show(&mut self, name: string, look: &Look, v: &mut any Visitor) {
-        let text = if self.is_nobody { string::from("none") } else { "{self.index}:{self.generation}" }
+        let text = if .is_nobody { string::from("none") } else { "{.index}:{.generation}" }
         v.label(name, text, look)
     }
 }
@@ -155,10 +155,10 @@ impl Field for Entity {
 impl Inspect for Transform {
     fn inspect(&mut self, v: &mut any Visitor) {
         let look = Look::plain()
-        v.vec3("position", &mut self.position, &look)
-        v.rotation("rotation", &mut self.rotation, &look)
-        v.float("scale", &mut self.scale, &look)
+        v.vec3("position", &mut .position, &look)
+        v.rotation("rotation", &mut .rotation, &look)
+        v.float("scale", &mut .scale, &look)
     }
 
-    fn icon() -> string = string::from("move")
+    fn icon() -> string = "move"
 }

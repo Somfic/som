@@ -17,7 +17,7 @@ impl<I: Iterator, T: CopyOf<I::Item>> Iterator for Copies<I, T> {
     type Item = T
 
     fn next(&mut self) -> T? {
-        let item = .inner.next() else return none
+        let item = .inner.next()?
         T::copy_of(item)
     }
 }

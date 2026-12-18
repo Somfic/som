@@ -21,15 +21,15 @@ mod @const WRIST_FLEXION: f32 = 12.2
 /// six men's concentric torque at a constant speed over the joint's range, unsuited, the best of the directions the joint turns in, in pounds feet there (knee extension 110, shoulder extension 55, elbow flexion
 /// and extension 29), and the ankle and hip as other studies have them. The waist, neck and wrist are from the studies of `TRUNK_EXTENSION` and the like.
 mod fn measured_strength(joints: &Joints, name: &string) -> f32? {
-    if *name == joints.left_knee || *name == joints.right_knee { return 110.0 * NEWTON_METRES_A_FOOT_POUND }
-    if *name == joints.left_shoulder || *name == joints.right_shoulder { return 55.0 * NEWTON_METRES_A_FOOT_POUND }
-    if *name == joints.left_elbow || *name == joints.right_elbow { return 29.0 * NEWTON_METRES_A_FOOT_POUND }
+    return 110.0 * NEWTON_METRES_A_FOOT_POUND if *name == joints.left_knee || *name == joints.right_knee
+    return 55.0 * NEWTON_METRES_A_FOOT_POUND if *name == joints.left_shoulder || *name == joints.right_shoulder
+    return 29.0 * NEWTON_METRES_A_FOOT_POUND if *name == joints.left_elbow || *name == joints.right_elbow
     // Not in that paper: rough values for healthy men of that weight, isometric, the strongest way each turns (pushing the toes down, the thigh back), as normative studies put them, about 2 and 2.5 newton metres for each kilogram.
-    if *name == joints.left_ankle || *name == joints.right_ankle { return ANKLE_PLANTAR_FLEXION }
-    if *name == joints.left_hip || *name == joints.right_hip { return HIP_EXTENSION }
+    return ANKLE_PLANTAR_FLEXION if *name == joints.left_ankle || *name == joints.right_ankle
+    return HIP_EXTENSION if *name == joints.left_hip || *name == joints.right_hip
     // The lowest joint of the spine and the neck: the others of the spine have none named, and are as strong as what they hold up asks.
-    if *name == joints.waist { return TRUNK_EXTENSION }
-    if *name == joints.neck { return NECK_EXTENSION }
+    return TRUNK_EXTENSION if *name == joints.waist
+    return NECK_EXTENSION if *name == joints.neck
     none
 }
 

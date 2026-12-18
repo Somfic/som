@@ -96,7 +96,7 @@ impl f32 {
 
     /// The cube root, which a negative number has too.
     pub fn cbrt(self) -> f32 {
-        @if GPU { return self.sign() * self.abs().pow(1.0 / 3.0) } else { return c::cbrtf(self) }
+        @if GPU { return .sign() * .abs().pow(1.0 / 3.0) } else { return c::cbrtf(self) }
     }
 
     /// `1 / sqrt(self)`, which a GPU does faster.
@@ -110,7 +110,7 @@ impl f32 {
     }
 
     /// The logarithm to the base 10.
-    pub fn log10(self) -> f32 = self.log2() * 0.30102999566398119521
+    pub fn log10(self) -> f32 = .log2() * 0.30102999566398119521
 
     /// What's left of `self` once as many whole `other`s as fit are taken away, as C's `fmod`: it has `self`'s sign.
     pub fn rem(self, other: f32) -> f32 {
@@ -122,7 +122,7 @@ impl f32 {
     pub fn modulo(self, other: f32) -> f32 = self - other * (self / other).floor()
 
     /// Kept from 0 to 1.
-    pub fn saturate(self) -> f32 = self.max(0.0).min(1.0)
+    pub fn saturate(self) -> f32 = .max(0.0).min(1.0)
 
     /// e to the power of `self`.
     pub fn exp(self) -> f32 {
@@ -151,7 +151,7 @@ impl f32 {
     }
 
     /// `sign`, by the name integers give it.
-    pub fn signum(self) -> f32 = self.sign()
+    pub fn signum(self) -> f32 = .sign()
 
     /// The nearest whole number at or below it.
     pub fn floor(self) -> f32 {
@@ -179,9 +179,7 @@ impl f32 {
     }
 
     /// What's left after its `floor`: from 0 up to 1.
-    pub fn fract(self) -> f32 {
-        self - self.floor()
-    }
+    pub fn fract(self) -> f32 = self - self.floor()
 
     pub fn min(self, other: f32) -> f32 {
         @if GPU { return wgsl::min(self, other) } else { return c::fminf(self, other) }
@@ -192,19 +190,13 @@ impl f32 {
     }
 
     /// Kept from `low` to `high`.
-    pub fn clamp(self, low: f32, high: f32) -> f32 {
-        self.max(low).min(high)
-    }
+    pub fn clamp(self, low: f32, high: f32) -> f32 = self.max(low).min(high)
 
     /// From `self` to `to` by `t`: `self` at 0, `to` at 1.
-    pub fn mix(self, to: f32, t: f32) -> f32 {
-        self + (to - self) * t
-    }
+    pub fn mix(self, to: f32, t: f32) -> f32 = self + (to - self) * t
 
     /// 0 below `edge`, 1 from it on.
-    pub fn step(self, edge: f32) -> f32 {
-        if self < edge { 0.0 } else { 1.0 }
-    }
+    pub fn step(self, edge: f32) -> f32 = if self < edge { 0.0 } else { 1.0 }
 
     /// From 0 at `low` to 1 at `high`, smoothly: no sudden change at either end.
     pub fn smoothstep(self, low: f32, high: f32) -> f32 {
@@ -222,19 +214,15 @@ impl f64 {
     pub @const LN_2: f64 = 0.69314718055994530942
     pub @const LN_10: f64 = 2.30258509299404568402
 
-    pub fn pow(self, power: f64) -> f64 {
-        c::pow(self, power)
-    }
+    pub fn pow(self, power: f64) -> f64 = c::pow(self, power)
 
-    pub fn sqrt(self) -> f64 {
-        c::sqrt(self)
-    }
+    pub fn sqrt(self) -> f64 = c::sqrt(self)
 
     pub fn abs(self) -> f64 = c::fabs(self)
     /// -1 below zero, 1 above it, and 0 at it.
     pub fn sign(self) -> f64 = if self > 0.0 { 1.0 } else if self < 0.0 { -1.0 } else { self }
     /// `sign`, by the name integers give it.
-    pub fn signum(self) -> f64 = self.sign()
+    pub fn signum(self) -> f64 = .sign()
     pub fn floor(self) -> f64 = c::floor(self)
     pub fn ceil(self) -> f64 = c::ceil(self)
     pub fn round(self) -> f64 = c::round(self)
@@ -245,7 +233,7 @@ impl f64 {
     pub fn log2(self) -> f64 = c::log2(self)
 
     /// What's left after its `floor`: from 0 up to 1.
-    pub fn fract(self) -> f64 = self - self.floor()
+    pub fn fract(self) -> f64 = self - .floor()
 
     /// From `self` to `to` by `t`: `self` at 0, `to` at 1.
     pub fn mix(self, to: f64, t: f64) -> f64 = self + (to - self) * t
@@ -266,27 +254,19 @@ impl f64 {
     pub fn max(self, other: f64) -> f64 = c::fmax(self, other)
 
     /// Kept from `low` to `high`.
-    pub fn clamp(self, low: f64, high: f64) -> f64 = self.max(low).min(high)
+    pub fn clamp(self, low: f64, high: f64) -> f64 = .max(low).min(high)
 
     // the trigonometric sine
-    pub fn sin(rads: f64) -> f64 {
-        c::sin(rads)
-    }
+    pub fn sin(rads: f64) -> f64 = c::sin(rads)
 
     // the hyperbolic sine
-    pub fn sinh(rads: f64) -> f64 {
-        c::sinh(rads)
-    }
+    pub fn sinh(rads: f64) -> f64 = c::sinh(rads)
 
     // the trigonometric cosine
-    pub fn cos(rads: f64) -> f64 {
-        c::cos(rads)
-    }
+    pub fn cos(rads: f64) -> f64 = c::cos(rads)
 
     // the hyperbolic cosine
-    pub fn cosh(rads: f64) -> f64 {
-        c::cosh(rads)
-    }
+    pub fn cosh(rads: f64) -> f64 = c::cosh(rads)
 
     /// The angle whose sine is `self`, from -π/2 to π/2: not a number outside -1 to 1.
     pub fn asin(self) -> f64 = c::asin(self)
@@ -334,17 +314,13 @@ impl f64 {
     pub fn modulo(self, other: f64) -> f64 = self - other * (self / other).floor()
 
     /// Kept from 0 to 1.
-    pub fn saturate(self) -> f64 = self.max(0.0).min(1.0)
+    pub fn saturate(self) -> f64 = .max(0.0).min(1.0)
 
     // the trigonometric tangent
-    pub fn tan(rads: f64) -> f64 {
-        c::tan(rads)
-    }
+    pub fn tan(rads: f64) -> f64 = c::tan(rads)
 
     // the hyperbolic tangent
-    pub fn tanh(rads: f64) -> f64 {
-        c::tanh(rads)
-    }
+    pub fn tanh(rads: f64) -> f64 = c::tanh(rads)
 }
 
 // Every integer's smaller, larger, and kept between two.
@@ -359,7 +335,7 @@ impl f64 {
         pub fn max(self, other: T) -> T = if self > other { self } else { other }
 
         /// Kept from `low` to `high`.
-        pub fn clamp(self, low: T, high: T) -> T = self.max(low).min(high)
+        pub fn clamp(self, low: T, high: T) -> T = .max(low).min(high)
 
         /// Multiplied by itself `power` times: `3.pow(4)` is `81`, and anything to the `0` is `1`.
         pub fn pow(self, power: u32) -> T {
@@ -408,10 +384,8 @@ impl f64 {
 
         /// The smallest number both divide: `4.lcm(6)` is `12`.
         pub fn lcm(self, other: T) -> T {
-            let divisor = self.gcd(other)
-            if divisor == 0 {
-                return 0
-            }
+            let divisor = .gcd(other)
+            return 0 if divisor == 0
             self / divisor * other
         }
     }
@@ -456,10 +430,8 @@ impl f64 {
 
         /// The smallest number both divide: `4.lcm(-6)` is `12`.
         pub fn lcm(self, other: T) -> T {
-            let divisor = self.gcd(other)
-            if divisor == 0 {
-                return 0
-            }
+            let divisor = .gcd(other)
+            return 0 if divisor == 0
             let both = self / divisor * other
             if both < 0 { 0 - both } else { both }
         }

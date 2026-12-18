@@ -192,7 +192,7 @@ impl Look {
 
     /// What the field `name` is called where it's shown: its label, or its name made readable.
     pub fn title(&self, name: string) -> string {
-        if self.label { return Share::share(&self.label) }
+        return Share::share(&self.label) if self.label
         humanize(name)
     }
 
@@ -202,8 +202,8 @@ impl Look {
     /// `value` as the field's bounds leave it: not below its minimum, not above its maximum.
     pub fn bounded(&self, value: f32) -> f32 {
         let mut out = value
-        if self.min { out = out.max(self.min) }
-        if self.max { out = out.min(self.max) }
+        if .min { out = out.max(.min) }
+        if .max { out = out.min(.max) }
         out
     }
 }

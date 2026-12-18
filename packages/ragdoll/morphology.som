@@ -53,12 +53,8 @@ impl Articulation {
     /// The joint that hangs a bone pointing `direction` (length 1) from a parent turned `parent`, both in the pose the ragdoll is made in.
     pub fn joint(self, direction: Vec3, parent: Quat) -> physics::Joint {
         match self {
-            Articulation::Loose { swing, twist } => physics::Joint::SwingTwist {
-                swing,
-                twist_min: -twist
-                twist_max: twist
-            }
-            Articulation::Ranged { neutral, across, flex_min, flex_max, side_min, side_max, twist_min, twist_max } => {
+            Loose { swing, twist } => physics::Joint::SwingTwist { swing, twist_min: -twist, twist_max: twist }
+            Ranged { neutral, across, flex_min, flex_max, side_min, side_max, twist_min, twist_max } => {
                 let along = across.cross(neutral).normalized
                 let flex_axis = ik::turn_between(neutral, direction).rotate(across)
                 // How far the bone already is from the neutral stance about each of the two axes, taken off the ranges.
@@ -79,7 +75,7 @@ impl Articulation {
                     twist_max
                 }
             }
-            Articulation::Hinge { fold, min, max } => physics::Joint::Hinge {
+            Hinge { fold, min, max } => physics::Joint::Hinge {
                 axis: parent.inverse.rotate(direction.cross(fold).normalized)
                 min
                 max
@@ -120,8 +116,8 @@ pub struct Limb {
 impl Limb {
     /// The joint whose body is the limb's end: a foot, a hoof, a hand.
     pub fn end(&self) -> usize? {
-        if self.chain.len == 0 { return none }
-        let last = self.chain.get(self.chain.len - 1) else return none
+        return none if self.chain.len == 0
+        let last = .chain.get(.chain.len - 1)?
         *last
     }
 }
@@ -170,28 +166,28 @@ impl Morphology {
 
     /// Another the same as this.
     pub fn copy(&self) -> Morphology {
-        let mut parts: List<Part> = List::with_capacity(self.parts.len)
-        for p in &self.parts { parts.push(p) }
-        let mut segments: List<f32> = List::with_capacity(self.segments.len)
-        for s in &self.segments { segments.push(s) }
-        let mut limbs: List<Limb> = List::with_capacity(self.limbs.len)
-        for limb in &self.limbs {
+        let mut parts: List<Part> = List::with_capacity(.parts.len)
+        for p in &.parts { parts.push(p) }
+        let mut segments: List<f32> = List::with_capacity(.segments.len)
+        for s in &.segments { segments.push(s) }
+        let mut limbs: List<Limb> = List::with_capacity(.limbs.len)
+        for limb in &.limbs {
             let mut chain: List<usize> = List::with_capacity(limb.chain.len)
             for j in &limb.chain { chain.push(j) }
             limbs.push(Limb { kind: limb.kind, side: limb.side, chain })
         }
-        let mut rigid: List<usize> = List::with_capacity(self.rigid.len)
-        for j in &self.rigid { rigid.push(j) }
-        let mut secondary: List<usize> = List::with_capacity(self.secondary.len)
-        for j in &self.secondary { secondary.push(j) }
-        Morphology { parts, segments, limbs, rigid, secondary, axes: self.axes, kilos: self.kilos }
+        let mut rigid: List<usize> = List::with_capacity(.rigid.len)
+        for j in &.rigid { rigid.push(j) }
+        let mut secondary: List<usize> = List::with_capacity(.secondary.len)
+        for j in &.secondary { secondary.push(j) }
+        Morphology { parts, segments, limbs, rigid, secondary, axes: .axes, kilos: .kilos }
     }
 
     /// Where its limbs of `kind` are in `limbs`.
     pub fn limbs_of(&self, kind: LimbKind) -> List<usize> {
         let mut out: List<usize> = List::empty()
         for i in 0..self.limbs.len {
-            let limb = self.limbs.get(i) else break
+            let limb = .limbs.get(i) else break
             if limb.kind == kind { out.push(i) }
         }
         out

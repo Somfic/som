@@ -47,8 +47,8 @@ pub struct Capacity {
 impl Capacity {
     /// The muscle of this joint pulling with `strength` (0 to 1) of its stiffness, damped critically (`CRITICAL`) for what it turns.
     pub fn muscle(&self, strength: f32) -> physics::Muscle {
-        let stiffness = strength * self.stiffness
-        physics::Muscle { stiffness, damping: CRITICAL * (stiffness * self.inertia).sqrt(), limit: self.limit }
+        let stiffness = strength * .stiffness
+        physics::Muscle { stiffness, damping: CRITICAL * (stiffness * .inertia).sqrt(), limit: .limit }
     }
 
     /// The muscle of this joint pulling with `strength` (0 to 1) of its stiffness, its leg off the ground: it turns only the leg (`free`), so it is damped for that, as stiff as moves it quickly (`TRACK`), and no stiffer
@@ -56,10 +56,8 @@ impl Capacity {
     pub fn swinging(&self, strength: f32) -> physics::Muscle {
         let swing = 2.0 * f32::PI * STABLE_HZ
         // As stiff as follows where it is pulled at `TRACK` at least, which holding it up wouldn't take: a foot swung to where it lands lags it otherwise.
-        let stiffness = (strength * self.stiffness).max(strength * self.free * TRACK * TRACK).min(
-            self.free * swing * swing
-        )
-        physics::Muscle { stiffness, damping: SWING_DAMPING * (stiffness * self.free).sqrt(), limit: self.limit }
+        let stiffness = (strength * .stiffness).max(strength * .free * TRACK * TRACK).min(.free * swing * swing)
+        physics::Muscle { stiffness, damping: SWING_DAMPING * (stiffness * .free).sqrt(), limit: .limit }
     }
 }
 
@@ -68,8 +66,8 @@ mod fn hangs_from(skeleton: &anim::Skeleton, j: usize, i: usize) -> bool {
     let mut at = j as i32
     let mut steps = 0
     while at >= 0 && steps < skeleton.count {
-        if at as usize == i { return true }
-        let parent = skeleton.parents.get(at as usize) else return false
+        return true if at as usize == i
+        let parent = skeleton.parents.get(at) else return false
         at = *parent
         steps += 1
     }
@@ -82,8 +80,8 @@ pub fn load_on(desc: &physics::RagdollDesc, skeleton: &anim::Skeleton, bind: &Li
     let joint = bind.get(i) else return 0.0
     let mut torque: f32 = 0.0
     for j in 0..desc.bones.len {
-        if !hangs_from(skeleton, j, i) { continue }
-        let bone = desc.bones.get(j) else continue
+        continue if !hangs_from(skeleton, j, i)
+        let bone = &desc.bones[j]
         let place = bind.get(j) else continue
         let middle = place.position + place.rotation.rotate(mass_of(desc, j).centre)
         torque += bone.mass * GRAVITY * (middle - joint.position).length
@@ -129,7 +127,7 @@ mod fn mass_of(desc: &physics::RagdollDesc, i: usize) -> Mass {
     }
     let inertia = match bone.shape {
         // A rod with its ends rounded.
-        physics::Shape::Capsule { radius, half_height } => {
+        Capsule { radius, half_height } => {
             let long = 2.0 * (half_height + radius)
             bone.mass * (long * long / 12.0 + radius * radius / 4.0)
         }
@@ -144,13 +142,13 @@ pub fn stance_load_on(desc: &physics::RagdollDesc, skeleton: &anim::Skeleton, bi
     let mut mass: f32 = 0.0
     let mut weighed = vec3(0.0, 0.0, 0.0)
     for j in 0..desc.bones.len {
-        if hangs_from(skeleton, j, i) { continue }
-        let bone = desc.bones.get(j) else continue
+        continue if hangs_from(skeleton, j, i)
+        let bone = &desc.bones[j]
         let place = bind.get(j) else continue
         mass += bone.mass
         weighed = weighed + (place.position + place.rotation.rotate(mass_of(desc, j).centre)) * bone.mass
     }
-    if mass <= 0.0 { return 0.0 }
+    return 0.0 if mass <= 0.0
     mass * GRAVITY * (weighed / mass - joint.position).length
 }
 
@@ -165,8 +163,8 @@ fn side_inertia(
     let joint = bind.get(i) else return 0.0
     let mut inertia: f32 = 0.0
     for j in 0..desc.bones.len {
-        if hangs_from(skeleton, j, i) != hanging { continue }
-        let bone = desc.bones.get(j) else continue
+        continue if hangs_from(skeleton, j, i) != hanging
+        let bone = &desc.bones[j]
         let place = bind.get(j) else continue
         let out = (place.position + place.rotation.rotate(mass_of(desc, j).centre) - joint.position).length
         inertia += mass_of(desc, j).inertia + bone.mass * out * out
@@ -181,11 +179,11 @@ fn in_leg(skeleton: &anim::Skeleton, morphology: &Morphology, i: usize) -> bool 
 /// The leg (an index into `morphology`'s limbs) joint `i` is one of, or hangs from the end of, if it is.
 fn leg_of(skeleton: &anim::Skeleton, morphology: &Morphology, i: usize) -> usize? {
     for l in 0..morphology.limbs.len {
-        let limb = morphology.limbs.get(l) else break
-        if limb.kind != LimbKind::Leg { continue }
-        for j in &limb.chain { if j == i { return l } }
+        let limb = &morphology.limbs[l]
+        if limb.kind != Leg { continue }
+        for j in &limb.chain if j == i { return l }
         let end = limb.end()
-        if end { if hangs_from(skeleton, i, end) { return l } }
+        if end { return l if hangs_from(skeleton, i, end) }
     }
     none
 }
@@ -228,7 +226,7 @@ pub fn capacities(
                 if end { foot = end == i }
             }
         }
-        let bone = desc.bones.get(i) else break
+        let bone = &desc.bones[i]
         out.push(
             Capacity {
                 stiffness,

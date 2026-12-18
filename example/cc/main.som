@@ -30,7 +30,7 @@ fn main() {
     let mut source: string = ""
     loop {
         let line = read_line()
-        if line == none { break }
+        break if line == none
         source = source + line + "\n"
     }
 

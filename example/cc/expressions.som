@@ -5,232 +5,228 @@ impl Compiler {
     // --- Expressions: each leaves its value in x0 ---
 
     mod fn expr(&mut self) {
-        self.assign()
-        while self.eat(",") { self.assign() }
+        .assign()
+        while .eat(",") { .assign() }
     }
 
     mod fn assign(&mut self) {
         // Only variables can be assigned to, so a name and an `=` are enough to tell.
-        if self.kind() == Ident {
-            let name = self.text()
-            if self.next_is("=") {
-                self.pos = self.pos + 2
-                self.assign()
-                self.store(&name)
+        if .kind() == Ident {
+            let name = .text()
+            if .next_is("=") {
+                .pos = .pos + 2
+                .assign()
+                .store(&name)
                 return
             }
-            for op in ["+=", "-=", "*=", "/=", "%="] if self.next_is(op) {
-                self.pos = self.pos + 2
-                self.load(&name)
-                self.push()
-                self.assign()
-                self.pop("x1")
-                self.arithmetic(piece(&op, 0, 1))
-                self.store(&name)
+            for op in ["+=", "-=", "*=", "/=", "%="] if .next_is(op) {
+                .pos = .pos + 2
+                .load(&name)
+                .push()
+                .assign()
+                .pop("x1")
+                .arithmetic(piece(&op, 0, 1))
+                .store(&name)
                 return
             }
         }
-        self.ternary()
+        .ternary()
     }
 
     mod fn ternary(&mut self) {
-        self.or_else()
-        if self.eat("?") {
-            let otherwise = self.label()
-            let done = self.label()
-            self.emit("cbz x0, " + otherwise)
-            self.expr()
-            self.expect(":")
-            self.emit("b " + done)
-            self.place(&otherwise)
-            self.ternary()
-            self.place(&done)
+        .or_else()
+        if .eat("?") {
+            let otherwise = .label()
+            let done = .label()
+            .emit("cbz x0, " + otherwise)
+            .expr()
+            .expect(":")
+            .emit("b " + done)
+            .place(&otherwise)
+            .ternary()
+            .place(&done)
         }
     }
 
     /// `a || b || …`: 1 as soon as one is nonzero, without evaluating the rest.
     mod fn or_else(&mut self) {
-        self.and_also()
-        if !self.is("||") { return }
-        let yes = self.label()
-        let done = self.label()
-        self.emit("cbnz x0, " + yes)
-        while self.eat("||") {
-            self.and_also()
-            self.emit("cbnz x0, " + yes)
+        .and_also()
+        return if !self.is("||")
+        let yes = .label()
+        let done = .label()
+        .emit("cbnz x0, " + yes)
+        while .eat("||") {
+            .and_also()
+            .emit("cbnz x0, " + yes)
         }
-        self.emit("mov x0, #0")
-        self.emit("b " + done)
-        self.place(&yes)
-        self.emit("mov x0, #1")
-        self.place(&done)
+        .emit("mov x0, #0")
+        .emit("b " + done)
+        .place(&yes)
+        .emit("mov x0, #1")
+        .place(&done)
     }
 
     /// `a && b && …`: 0 as soon as one is zero, without evaluating the rest.
     mod fn and_also(&mut self) {
-        self.equality()
-        if !self.is("&&") { return }
-        let no = self.label()
-        let done = self.label()
-        self.emit("cbz x0, " + no)
-        while self.eat("&&") {
-            self.equality()
-            self.emit("cbz x0, " + no)
+        .equality()
+        return if !self.is("&&")
+        let no = .label()
+        let done = .label()
+        .emit("cbz x0, " + no)
+        while .eat("&&") {
+            .equality()
+            .emit("cbz x0, " + no)
         }
-        self.emit("mov x0, #1")
-        self.emit("b " + done)
-        self.place(&no)
-        self.emit("mov x0, #0")
-        self.place(&done)
+        .emit("mov x0, #1")
+        .emit("b " + done)
+        .place(&no)
+        .emit("mov x0, #0")
+        .place(&done)
     }
 
     mod fn compare(&mut self, condition: string) {
-        self.pop("x1")
-        self.emit("cmp x1, x0")
-        self.emit("cset x0, " + condition)
+        .pop("x1")
+        .emit("cmp x1, x0")
+        .emit("cset x0, " + condition)
     }
 
     mod fn equality(&mut self) {
-        self.relational()
+        .relational()
         loop {
-            if self.eat("==") { self.push(); self.relational(); self.compare("eq") } else if self.eat("!=") {
-                self.push()
-                self.relational()
-                self.compare("ne")
+            if .eat("==") { .push(); .relational(); .compare("eq") } else if .eat("!=") {
+                .push()
+                .relational()
+                .compare("ne")
             } else { break }
         }
     }
 
     mod fn relational(&mut self) {
-        self.additive()
+        .additive()
         loop {
-            if self.eat("<") { self.push(); self.additive(); self.compare("lt") } else if self.eat("<=") {
-                self.push()
-                self.additive()
-                self.compare("le")
-            } else if self.eat(">") { self.push(); self.additive(); self.compare("gt") } else if self.eat(">=") {
-                self.push()
-                self.additive()
-                self.compare("ge")
+            if .eat("<") { .push(); .additive(); .compare("lt") } else if .eat("<=") {
+                .push()
+                .additive()
+                .compare("le")
+            } else if .eat(">") { .push(); .additive(); .compare("gt") } else if .eat(">=") {
+                .push()
+                .additive()
+                .compare("ge")
             } else { break }
         }
     }
 
     /// `x0 = x1 op x0`.
-    mod fn arithmetic(&mut self, op: string) {
-        if op == "+" { self.emit("add x0, x1, x0") } else if op == "-" {
-            self.emit("sub x0, x1, x0")
-        } else if op == "*" { self.emit("mul x0, x1, x0") } else if op == "/" { self.emit("sdiv x0, x1, x0") } else {
-            self.emit("sdiv x2, x1, x0")
-            self.emit("msub x0, x2, x0, x1")
-        }
+    mod fn arithmetic(&mut self, op: string) = if op == "+" { self.emit("add x0, x1, x0") } else if op == "-" {
+        self.emit("sub x0, x1, x0")
+    } else if op == "*" { self.emit("mul x0, x1, x0") } else if op == "/" { self.emit("sdiv x0, x1, x0") } else {
+        self.emit("sdiv x2, x1, x0")
+        self.emit("msub x0, x2, x0, x1")
     }
 
     mod fn additive(&mut self) {
-        self.multiplicative()
-        while self.is("+") || self.is("-") {
-            let op = self.text()
-            self.pos = self.pos + 1
-            self.push()
-            self.multiplicative()
-            self.pop("x1")
-            self.arithmetic(op)
+        .multiplicative()
+        while .is("+") || .is("-") {
+            let op = .text()
+            .pos = .pos + 1
+            .push()
+            .multiplicative()
+            .pop("x1")
+            .arithmetic(op)
         }
     }
 
     mod fn multiplicative(&mut self) {
-        self.unary()
-        while self.is("*") || self.is("/") || self.is("%") {
-            let op = self.text()
-            self.pos = self.pos + 1
-            self.push()
-            self.unary()
-            self.pop("x1")
-            self.arithmetic(op)
+        .unary()
+        while .is("*") || .is("/") || .is("%") {
+            let op = .text()
+            .pos = .pos + 1
+            .push()
+            .unary()
+            .pop("x1")
+            .arithmetic(op)
         }
     }
 
-    mod fn unary(&mut self) {
-        if self.eat("-") {
-            self.unary()
-            self.emit("neg x0, x0")
-        } else if self.eat("+") {
-            self.unary()
-        } else if self.eat("!") {
-            self.unary()
-            self.emit("cmp x0, #0")
-            self.emit("cset x0, eq")
-        } else if self.is("++") || self.is("--") {
-            let op = self.text()
-            self.pos = self.pos + 1
-            let name = self.name()
-            self.load(&name)
-            self.emit(if op == "++" { "add x0, x0, #1" } else { "sub x0, x0, #1" })
-            self.store(&name)
-        } else {
-            self.primary()
-        }
+    mod fn unary(&mut self) = if self.eat("-") {
+        self.unary()
+        self.emit("neg x0, x0")
+    } else if self.eat("+") {
+        self.unary()
+    } else if self.eat("!") {
+        self.unary()
+        self.emit("cmp x0, #0")
+        self.emit("cset x0, eq")
+    } else if self.is("++") || self.is("--") {
+        let op = self.text()
+        self.pos = self.pos + 1
+        let name = self.name()
+        self.load(&name)
+        self.emit(if op == "++" { "add x0, x0, #1" } else { "sub x0, x0, #1" })
+        self.store(&name)
+    } else {
+        self.primary()
     }
 
     mod fn primary(&mut self) {
-        let line = self.line()
-        if self.eat("(") {
-            self.expr()
-            self.expect(")")
+        let line = .line()
+        if .eat("(") {
+            .expr()
+            .expect(")")
             return
         }
-        match self.kind() {
+        match .kind() {
             Num => {
-                let value = self.peek().value
-                self.pos = self.pos + 1
-                self.load_number(value)
+                let value = .peek().value
+                .pos = .pos + 1
+                .load_number(value)
             }
             Str => {
-                let label = "Lstr" + self.strings.len.to_string()
-                self.strings.push(self.text())
-                self.pos = self.pos + 1
-                self.emit("adrp x0, " + label + "@PAGE")
-                self.emit("add x0, x0, " + label + "@PAGEOFF")
+                let label = "Lstr" + .strings.len.to_string()
+                .strings.push(.text())
+                .pos = .pos + 1
+                .emit("adrp x0, " + label + "@PAGE")
+                .emit("add x0, x0, " + label + "@PAGEOFF")
             }
             Ident => {
-                let name = self.name()
-                if self.is("(") {
-                    self.call(name)
-                } else if self.is("++") || self.is("--") {
+                let name = .name()
+                if .is("(") {
+                    .call(name)
+                } else if .is("++") || .is("--") {
                     // The value before, with the variable changed.
-                    let op = self.text()
-                    self.pos = self.pos + 1
-                    self.load(&name)
-                    self.emit(if op == "++" { "add x1, x0, #1" } else { "sub x1, x0, #1" })
-                    self.address(&name)
-                    self.emit("str x1, [x9]")
+                    let op = .text()
+                    .pos = .pos + 1
+                    .load(&name)
+                    .emit(if op == "++" { "add x1, x0, #1" } else { "sub x1, x0, #1" })
+                    .address(&name)
+                    .emit("str x1, [x9]")
                 } else {
-                    self.load(&name)
+                    .load(&name)
                 }
             }
-            _ => compile_error(line, "expected an expression, found `" + self.text() + "`")
+            _ => compile_error(line, "expected an expression, found `" + .text() + "`")
         }
     }
 
     /// `f(a, b, …)`: arguments in x0–x7, except those after a variadic function's fixed
     /// ones, which go on the stack, 8 bytes each.
     mod fn call(&mut self, name: string) {
-        self.expect("(")
+        .expect("(")
         let mut count: i64 = 0
-        while !self.is(")") {
-            if count > 0 { self.expect(",") }
-            self.assign()
-            self.push()
+        while !.is(")") {
+            if count > 0 { .expect(",") }
+            .assign()
+            .push()
             count = count + 1
         }
-        self.expect(")")
+        .expect(")")
         if count > 8 {
-            compile_error(self.line(), "calls take at most 8 arguments")
+            compile_error(.line(), "calls take at most 8 arguments")
         }
         let mut i = count
         while i > 0 {
             i = i - 1
-            self.pop("x" + i.to_string())
+            .pop("x" + i.to_string())
         }
 
         let mut fixed = count
@@ -240,14 +236,14 @@ impl Compiler {
         let extra = (count - fixed) * 8
         let space = (extra + 15) / 16 * 16
         if space > 0 {
-            self.emit("sub sp, sp, #" + space.to_string())
+            .emit("sub sp, sp, #" + space.to_string())
             for a in fixed..count {
-                self.emit("str x" + a.to_string() + ", [sp, #" + ((a - fixed) * 8).to_string() + "]")
+                .emit("str x" + a.to_string() + ", [sp, #" + ((a - fixed) * 8).to_string() + "]")
             }
         }
-        self.emit("bl _" + name)
+        .emit("bl _" + name)
         if space > 0 {
-            self.emit("add sp, sp, #" + space.to_string())
+            .emit("add sp, sp, #" + space.to_string())
         }
     }
 }
