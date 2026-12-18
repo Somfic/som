@@ -12,7 +12,7 @@ impl pipeline::Pass<realtime::Frame> for Display {
         let diffuse = &frame.indirect.diffuse
         let specular = &frame.indirect.specular
         let occlusion = &frame.indirect.occlusion
-        let counts = frame.inspect.overdraw.colour
+        let counts = frame.inspect.overdraw
         let tonemap = frame.shown_tonemap() as u32
         if frame.view == realtime::SHOW_INDIRECT {
             gpu.fullscreen(
@@ -26,7 +26,7 @@ impl pipeline::Pass<realtime::Frame> for Display {
         } else if frame.view == realtime::SHOW_OCCLUSION {
             gpu.fullscreen((frag) => post::plain(occlusion.sample(frag.uv)))
         } else if frame.view == realtime::SHOW_OVERDRAW || frame.view == realtime::SHOW_LAYERS {
-            gpu.fullscreen((frag) => post::plain(inspect::heat((counts.sample(frag.uv) as Vec4).x)))
+            gpu.fullscreen((frag) => post::plain(inspect::heat(counts.sample(frag.uv).x)))
         } else {
             // Smoothly between the pixels, which are fewer than the window's when the picture is made at less than its size.
             // Graded as it is shown (`post::Grade`: none unless the settings say), which costs the pixels nothing more.

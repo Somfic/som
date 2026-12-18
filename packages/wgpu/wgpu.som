@@ -224,6 +224,8 @@ pub struct Gpu {
     /// What a material draws to for each image it's drawn to: textures a target each, and a depth
     /// to hide what's behind, the size of the image.
     mod rendered: List<Rendered>
+    /// The textures drawn to (`blank`): their depths, and when they were last drawn to.
+    mod drawables: List<Drawable>
     /// What the GPU holds that no entry of `buffers` or `rendered` says: textures, which are never given back.
     held: List<Held>
     /// Who the things made now belong to, `owners` one past: 0 for the program itself (`set_owner`), and what kind of buffer `storage` makes now.
@@ -620,6 +622,7 @@ impl Gpu {
             has_depth: false
             depth_cleared: false
             rendered: List::empty()
+            drawables: List::empty()
             held: List::empty()
             owners: List::empty()
             owner: 0

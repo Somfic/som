@@ -639,8 +639,8 @@ fn main() {
     let shadow_image = ui.image_of(rt_frame.shadow_picture())
     // What a pass made, looked at (`dev.watched`): the picture of it, and the handle the UI shows it by, made again when the picture is a new target.
     let mut viewer = debug::Viewer::new(&mut gpu)
-    let mut viewer_image: usize = ui.image_of(viewer.target.colour)
-    let mut viewer_texture = viewer.target.colour.id
+    let mut viewer_image: usize = ui.image_of(viewer.target)
+    let mut viewer_texture = viewer.target.id
     // How long a frame takes, averaged over half a second so the number can be read.
     let mut counted_from = window.time()
     let mut counted: u32 = 0
@@ -1085,10 +1085,10 @@ fn main() {
         if dev.shown {
             ui.set_zoom(dev.zoom)
             ui.begin(&window)
-            if viewer.target.colour.id != viewer_texture {
+            if viewer.target.id != viewer_texture {
                 cui_image_destroy(ui.ctx, viewer_image)
-                viewer_image = ui.image_of(viewer.target.colour)
-                viewer_texture = viewer.target.colour.id
+                viewer_image = ui.image_of(viewer.target)
+                viewer_texture = viewer.target.id
             }
             let mut counts: (usize, usize)? = none
             let counted = frame.models.get(frame.at)

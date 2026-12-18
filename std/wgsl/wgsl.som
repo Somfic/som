@@ -10,25 +10,25 @@ use som::gpu
 extern "wgsl" {
     /// Texture `texture`'s colour at `uv`, filtered, at its full size: sampled with the
     /// sampler the host binds.
-    pub fn textureSample(texture: &gpu::Texture, uv: Vector<2, f32>) -> Vector<4, f32>
+    pub fn textureSample<F>(texture: &gpu::Texture<F>, uv: Vector<2, f32>) -> Vector<4, f32>
     /// Texture `texture`'s colour at `uv`, blended between the pixels and mipmap levels nearest
     /// it, as far across as a pixel of what's drawn is, from the sampler that repeats the texture
     /// past its edges: for a fragment shader, where every pixel of a triangle gets here.
-    pub fn textureSampleSmooth(texture: &gpu::Texture, uv: Vector<2, f32>) -> Vector<4, f32>
+    pub fn textureSampleSmooth<F>(texture: &gpu::Texture<F>, uv: Vector<2, f32>) -> Vector<4, f32>
     /// Texture `texture`'s colour at `uv`, blended as `textureSampleSmooth`'s is, but of the
     /// mipmap level `lod`, 0 the whole picture, 1 half as far across, and between: anywhere.
-    pub fn textureSampleLod(texture: &gpu::Texture, uv: Vector<2, f32>, lod: f32) -> Vector<4, f32>
+    pub fn textureSampleLod<F>(texture: &gpu::Texture<F>, uv: Vector<2, f32>, lod: f32) -> Vector<4, f32>
     /// Texture `texture`'s colour at `uv`, blended as `textureSampleSmooth`'s is, at the level a pixel
     /// `ddx` across and `ddy` down the screen asks for, what `uv` changes by from one to the next: anywhere
     /// in a fragment shader, in a loop or a branch too.
-    pub fn textureSampleGrad(
-        texture: &gpu::Texture
+    pub fn textureSampleGrad<F>(
+        texture: &gpu::Texture<F>
         uv: Vector<2, f32>
         ddx: Vector<2, f32>
         ddy: Vector<2, f32>
     ) -> Vector<4, f32>
     /// Texture `texture`'s pixel at column and row `at`, of mipmap level `lod`, unfiltered.
-    pub fn textureLoad(texture: &gpu::Texture, at: [i32; 2], lod: i32) -> Vector<4, f32>
+    pub fn textureLoad<F>(texture: &gpu::Texture<F>, at: [i32; 2], lod: i32) -> Vector<4, f32>
     /// Layer `layer` of texture array `texture`'s colour at `uv`, filtered, at its full size.
     pub fn textureSampleArray(texture: &gpu::TextureArray, uv: Vector<2, f32>, layer: i32) -> Vector<4, f32>
     /// Layer `layer` of texture array `texture`'s colour at `uv`, smoothed as `textureSampleSmooth`'s is.
@@ -53,7 +53,7 @@ extern "wgsl" {
     /// Depth map `map`'s depth at column and row `at` of layer `layer`, unfiltered.
     pub fn textureLoadDepth(map: &gpu::DepthMap, at: [i32; 2], layer: i32) -> f32
     /// How many pixels across and down texture `texture`'s mipmap level `lod` is.
-    pub fn textureDimensions(texture: &gpu::Texture, lod: i32) -> [i32; 2]
+    pub fn textureDimensions<F>(texture: &gpu::Texture<F>, lod: i32) -> [i32; 2]
     pub fn sin(x: f32) -> f32
     pub fn cos(x: f32) -> f32
     pub fn tan(x: f32) -> f32

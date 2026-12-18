@@ -197,6 +197,8 @@ impl Parser<'_> {
         let start = self.current_span();
         self.expect_fn("a function declaration")?;
         let name = self.parse_ident("a function name")?;
+        // WGSL's built-ins take any of a kind, `textureSample` any texture: `<F>` says so.
+        let generics = self.parse_generics(false)?;
         let (params, variadic) = self.parse_params(true)?;
         let returns = if self.void_return() {
             None
@@ -213,6 +215,7 @@ impl Parser<'_> {
             variadic,
             c_type,
             weak,
+            generics,
             ..signature(doc, visibility, name)
         };
         Some(self.ast.funcs.alloc(func, span))

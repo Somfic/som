@@ -281,11 +281,10 @@ fn at_depth_of(c: Corner, p: &Painted) -> gpu::Vertex<f32> = gpu::Vertex {
 
 fn paint_z(n: f32, p: &Painted) -> Color<Translucent> = rgba(p.colour.x, p.colour.y, p.colour.z, p.colour.w)
 
-/// The first red channel of `target`'s pixels, `size` across and down.
-fn reds(gpu: &mut wgpu::Gpu, target: &wgpu::Target, size: usize) -> [f32; 256] {
-    let colour = target.colour
+/// The first red channel of `texture`'s pixels, `size` across and down.
+fn reds(gpu: &mut wgpu::Gpu, texture: gpu::Texture, size: usize) -> [f32; 256] {
     let mut seen: gpu::Image<Vec4> = gpu.image(size, size)
-    gpu.fill(&mut seen, (p) => colour.sample(vec2((p.x as f32 + 0.5) / 16.0, (p.y as f32 + 0.5) / 16.0)) as Vec4)
+    gpu.fill(&mut seen, (p) => texture.sample(vec2((p.x as f32 + 0.5) / 16.0, (p.y as f32 + 0.5) / 16.0)) as Vec4)
     let mut back: [Vec4; 256] = mem::zeroed()
     gpu.read(&seen, &mut back)
     let mut out: [f32; 256] = mem::zeroed()
@@ -310,24 +309,24 @@ fn check_targets(gpu: &mut wgpu::Gpu) -> bool {
         Corner { position: vec2(-1.0, 1.0) }
     ]
     let triangle = gpu.mesh(&corners, &[0, 1, 2])
-    let mut smooth = gpu.target(16, 16, 4, false)
-    let mut jagged = gpu.target(16, 16, 1, false)
+    let mut smooth: gpu::Texture = gpu.blank_multisampled(16, 16)
+    let mut jagged: gpu::Texture = gpu.blank(16, 16)
     let mut multisampled = wgpu::Material::new(at_depth_of, paint_z)
     let mut single = wgpu::Material::new(at_depth_of, paint_z)
     let white = Painted { colour: vec4(1.0, 1.0, 1.0, 1.0), depth: 0.5 }
     multisampled.draw(gpu, &mut smooth, &triangle, white)
     let white_again = Painted { colour: vec4(1.0, 1.0, 1.0, 1.0), depth: 0.5 }
     single.draw(gpu, &mut jagged, &triangle, white_again)
-    let with = partial(&reds(gpu, &smooth, 16))
-    let without = partial(&reds(gpu, &jagged, 16))
+    let with = partial(&reds(gpu, smooth, 16))
+    let without = partial(&reds(gpu, jagged, 16))
     println("  edge pixels: {with} with 4 samples, {without} with 1")
     // Depth: red nearer drawn first, green farther after: red stays.
     let everything = quad(gpu, 1.0)
-    let mut layered = gpu.target(16, 16, 1, false)
+    let mut layered: gpu::Texture = gpu.blank(16, 16)
     let mut depth_test = wgpu::Material::new(at_depth_of, paint_z)
     depth_test.draw(gpu, &mut layered, &everything, Painted { colour: vec4(1.0, 0.0, 0.0, 1.0), depth: 0.2 })
     depth_test.draw(gpu, &mut layered, &everything, Painted { colour: vec4(0.0, 1.0, 0.0, 1.0), depth: 0.8 })
-    let middle = reds(gpu, &layered, 16)[8 * 16 + 8]
+    let middle = reds(gpu, layered, 16)[8 * 16 + 8]
     println("  nearer red kept: {middle}")
     with >= 6 && without == 0 && middle > 0.99
 }
@@ -340,7 +339,7 @@ fn check_targets(gpu: &mut wgpu::Gpu) -> bool {
 /// does, so the nearest, drawn second, is the one seen.
 fn check_closures(gpu: &mut wgpu::Gpu) -> bool {
     let everything = quad(gpu, 1.0)
-    let mut target = gpu.target(16, 16, 1, false)
+    let mut target: gpu::Texture = gpu.blank(16, 16)
     let mut material = wgpu::Material::closures()
     let depths = [0.8, 0.2, 0.5]
     let reds_drawn = [0.25, 0.75, 1.0]
@@ -357,9 +356,43 @@ fn check_closures(gpu: &mut wgpu::Gpu) -> bool {
             }
         )
     }
-    let middle = reds(gpu, &target, 16)[8 * 16 + 8]
+    let middle = reds(gpu, target, 16)[8 * 16 + 8]
     println("  nearest red: {middle}")
     near(vec4(middle, 0.0, 0.0, 0.0), vec4(0.75, 0.0, 0.0, 0.0))
+}
+
+/// Light, well over 1, drawn to a texture of 16-bit floats, and a mask to one of 8 bits: each
+/// read back by a kernel as it was drawn, the light not clipped at 1.
+fn check_formats(gpu: &mut wgpu::Gpu) -> bool {
+    let everything = quad(gpu, 1.0)
+    let mut light = gpu.blank<gpu::f16x4>(16, 16)
+    let mut lit = wgpu::Material::closures()
+    lit.draw(
+        gpu
+        &mut light
+        &everything
+        gpu::Shaders {
+            vertex: (c: Corner) => gpu::Vertex { position: vec4(c.position, 0.5, 1.0), passed: 0.0 }
+            fragment: (n: f32) => linear(3.0, n, 0.0)
+        }
+    )
+    let mut mask = gpu.blank<gpu::unorm8>(16, 16)
+    let mut masked = wgpu::Material::closures()
+    masked.draw(
+        gpu
+        &mut mask
+        &everything
+        gpu::Shaders {
+            vertex: (c: Corner) => gpu::Vertex { position: vec4(c.position, 0.5, 1.0), passed: 0.0 }
+            fragment: (n: f32) => 0.5 + n
+        }
+    )
+    let mut seen: gpu::Image<Vec4> = gpu.image(1, 1)
+    gpu.fill(&mut seen, (p) => vec4(light.get(vec2i(8, 8)).x, mask.get(vec2i(8, 8)), 0.0, 0.0))
+    let mut back: [Vec4; 1] = mem::zeroed()
+    gpu.read(&seen, &mut back)
+    println("  light: {back[0].x}, mask: {back[0].y}")
+    near(back[0], vec4(3.0, 0.5, 0.0, 0.0))
 }
 
 /// Whether to run the check called `name`: all of them, unless `ONLY=name` says one.
@@ -378,6 +411,7 @@ fn main() {
     if selected("arrays") { all = report("texture arrays", check_texture_arrays(&mut gpu)) && all }
     if selected("cubes") { all = report("cubes", check_cubes(&mut gpu)) && all }
     if selected("targets") { all = report("targets and multisampling", check_targets(&mut gpu)) && all }
+    if selected("formats") { all = report("texture formats", check_formats(&mut gpu)) && all }
     if selected("closures") { all = report("closure shaders", check_closures(&mut gpu)) && all }
     if !all { @fail "a check failed" }
 }

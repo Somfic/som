@@ -265,7 +265,7 @@ fn refracted_behind(
 /// picture: where a pane covers part of a pixel, that share of it is the pane's. With `Glass::RayTraced` what shows through is `refracted`, found by rays.
 pub struct Transmission {
     material: wgpu::Material<scene::Corner, Panes, shade_glass::return>
-    target: wgpu::Target
+    target: gpu::Texture<gpu::f16x4>
     lay: wgpu::Span
     refract: wgpu::Span
     copy: wgpu::Span
@@ -277,7 +277,7 @@ impl Transmission {
     pub fn new(gpu: &mut wgpu::Gpu) -> Transmission {
         Transmission {
             material: wgpu::Material::new(place_glass, shade_glass)
-            target: gpu.target(1, 1, 4, true)
+            target: gpu.blank_multisampled(1, 1)
             lay: wgpu::Span::new()
             refract: wgpu::Span::new()
             copy: wgpu::Span::new()
@@ -297,7 +297,7 @@ impl pipeline::Pass<realtime::Frame> for Transmission {
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {
         let (width, height) = (frame.output.picture.width as i32, frame.output.picture.height as i32)
         if self.target.width != width || self.target.height != height {
-            self.target = gpu.target(width, height, 4, true)
+            self.target = gpu.blank_multisampled(width, height)
         }
         let model = frame.model.at(0)
         let traced = frame.settings.glass.is_traced()
@@ -359,12 +359,10 @@ impl pipeline::Pass<realtime::Frame> for Transmission {
             self.material.draw(gpu, &mut self.target, mesh, uniforms)
         }
         self.time.end(gpu)
-        let panes = self.target.colour
-        let across = width as f32
-        let down = height as f32
+        let panes = self.target
         // What the target holds is premultiplied: its alpha is the share of the pixel that is glass.
         self.lay.update(gpu, &mut frame.output.picture, (p, was) => {
-            let pane = panes.sample(vec2((p.x as f32 + 0.5) / across, (p.y as f32 + 0.5) / down)) as Vec4
+            let pane = panes.get(p)
             let kept = 1.0 - pane.w
             vec4(pane.x + was.x * kept, pane.y + was.y * kept, pane.z + was.z * kept, 1.0)
         })
