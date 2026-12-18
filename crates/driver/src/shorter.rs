@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use som_ast::{Ast, BinOp, Child, Expr, Id, Item, Part, Pattern, Span, Stmt};
+use som_ast::{Ast, BinOp, Child, Expr, Id, Item, Part, Pattern, Span, Stmt, TypeExpr};
 use som_base::message::code;
 use som_base::{Diagnostic, Fix, Label, Message, msg};
 use som_resolve::{DefId, DefKind, Names};
@@ -1282,6 +1282,35 @@ impl Cx<'_> {
         found
     }
 
+    /// `impl<T> Copy for Image<T>` of `struct Image<T>`: its parameters are the struct's, in
+    /// order and with the same bounds, so it asks nothing of them that `@Copy` wouldn't.
+    fn same_generics(&self, imp: &som_ast::Impl, strukt: &som_ast::Struct) -> bool {
+        let text = |id| self.ast.types.span(id).get_text().to_string();
+        let bounds = |g: &som_ast::Generic| -> Vec<String> {
+            g.bounds
+                .iter()
+                .map(|b| b.span.get_text().to_string())
+                .collect()
+        };
+        imp.generics.len() == strukt.generics.len()
+            && imp.target_args.len() == strukt.generics.len()
+            && (imp
+                .generics
+                .iter()
+                .zip(&strukt.generics)
+                .zip(&imp.target_args))
+            .all(|((mine, theirs), &arg)| {
+                mine.name.name == theirs.name.name
+                    && mine.signature.is_none()
+                    && theirs.signature.is_none()
+                    && mine.ty.map(text) == theirs.ty.map(text)
+                    && bounds(mine) == bounds(theirs)
+                    && matches!(&self.ast.types[arg], TypeExpr::Named { path, args }
+                            if args.is_empty() && path.segments.len() == 1
+                                && path.segments[0].name == mine.name.name)
+            })
+    }
+
     fn copy_attribute(&self, i: &som_resolve::ImplDef) -> Option<Shorter> {
         let Some(Item::Impl(imp)) = self.ast.modules[i.module].items.get(i.item) else {
             return None;
@@ -1294,14 +1323,12 @@ impl Cx<'_> {
             && imp.consts.is_empty()
             && imp.types.is_empty()
             && imp.uses.is_empty()
-            && imp.generics.is_empty()
-            && imp.target_args.is_empty()
             && imp.target_ty.is_none()
+            && self.same_generics(imp, strukt)
             && imp.attribute.is_none()
             && !imp.optional
             && i.blanket.is_none()
             && mine(self.ast, s)
-            && strukt.generics.is_empty()
             && !strukt.copy
             && !strukt.handle
             && !strukt.attributes.iter().any(|a| &*a.name == "Copy");

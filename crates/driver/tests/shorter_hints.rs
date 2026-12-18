@@ -465,8 +465,9 @@ fn main() -> i32 = show(\"a\", 1).len as i32
 
 #[test]
 fn copy_attribute() {
-    // Not of a generic type, nor of one with a field `@Copy` would need to be `Copy`. The
-    // attribute goes where the type is, in its own file, joining any attributes it has.
+    // Of a generic type only where the impl's parameters are the type's, bounds and all, not
+    // of one with a field `@Copy` would need to be `Copy`. The attribute goes where the type
+    // is, in its own file, joining any attributes it has.
     let main = "\
 impl Copy for Point {}
 
@@ -479,6 +480,10 @@ struct Pair<T> { a: T }
 impl<T: Copy> Copy for Pair<T> {}
 struct Raw { at: * }
 impl Copy for Raw {}
+
+struct Handle<T> { id: u32 }
+
+impl<T> Copy for Handle<T> {}
 fn main() -> i32 {
     let p = Point { x: 1 }
     let q = p
@@ -493,12 +498,20 @@ fn main() -> i32 {
     let files = [("main.som", main), ("point.som", point)];
     assert_eq!(
         found(&files, "CopyAttribute"),
-        ["impl Copy for Point", "impl Copy for Size"]
+        [
+            "impl Copy for Point",
+            "impl Copy for Size",
+            "impl<T> Copy for Handle<T>"
+        ]
     );
     let expected_main = main
         .replace("impl Copy for Point {}\n\n", "")
         .replace("@Eq\n", "@Copy @Eq\n")
-        .replace("\nimpl Copy for Size {}\n", "");
+        .replace("\nimpl Copy for Size {}\n", "")
+        .replace(
+            "struct Handle<T> { id: u32 }\n\nimpl<T> Copy for Handle<T> {}\n",
+            "@Copy\nstruct Handle<T> { id: u32 }\n\n",
+        );
     assert_eq!(
         fixed(&files, "CopyAttribute"),
         [
