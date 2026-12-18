@@ -166,6 +166,7 @@ fn main() {
                 let at = vec3((column as f32 - 2.0) * 2.4, (0.5 - row as f32) * 2.4, 0.0)
                 material.draw(
                     &mut gpu
+                    wgpu::SCREEN
                     &ball
                     Scene {
                         model: Mat4::translation(at) * Mat4::rotation_y(time * 0.3)

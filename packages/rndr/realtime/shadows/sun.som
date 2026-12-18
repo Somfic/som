@@ -31,7 +31,7 @@ mod fn from_the_sun_skinned(c: scene::SkinnedCorner, s: &SkinnedShadow) -> gpu::
 
 /// Draws the depths of each of `characters` as `view` sees them into layer `layer` of `map`, over what's there.
 mod fn draw_characters_from(
-    material: &mut wgpu::Material<scene::SkinnedCorner, SkinnedShadow>
+    material: &mut wgpu::Material<scene::SkinnedCorner, SkinnedShadow, wgpu::DepthOnly>
     gpu: &mut wgpu::Gpu
     map: &gpu::DepthMap
     layer: i32
@@ -44,10 +44,9 @@ mod fn draw_characters_from(
         for i in 0..character.meshes.len {
             if !character.shows(i) { continue }
             let mesh = character.meshes.get(i) else continue
-            material.draw_depth(
+            material.draw(
                 gpu
-                map
-                layer
+                wgpu::DepthLayer { map: *map, layer }
                 mesh
                 SkinnedShadow { view, instance, palette: character.palette, dual: if character.dual { 1 } else { 0 } }
             )
@@ -70,8 +69,8 @@ pub fn sun_view(low: Vec3, high: Vec3, towards: Vec3) -> (Mat4, f32) {
 /// Draws the model from the sun, for the shadow it casts, again only when the map has what it was drawn with different: the sun's view, the model, or
 /// the map itself (another size). A map that isn't drawn keeps what it holds.
 pub struct ShadowMap {
-    material: wgpu::Material<scene::Silhouette, Shadow>
-    skinned: wgpu::Material<scene::SkinnedCorner, SkinnedShadow>
+    material: wgpu::Material<scene::Silhouette, Shadow, wgpu::DepthOnly>
+    skinned: wgpu::Material<scene::SkinnedCorner, SkinnedShadow, wgpu::DepthOnly>
     time: wgpu::Span
     drawn: bool
     drawn_view: Mat4
@@ -117,7 +116,7 @@ impl pipeline::Pass<realtime::Frame> for ShadowMap {
             && frame.characters.len == 0 { self.idle = true; return }
         self.idle = false
         self.time.begin(gpu)
-        self.material.draw_depth(gpu, &frame.shadows.map, 0, &model.depth, Shadow { view })
+        self.material.draw(gpu, wgpu::DepthLayer { map: frame.shadows.map, layer: 0 }, &model.depth, Shadow { view })
         draw_characters_from(&mut self.skinned, gpu, &frame.shadows.map, 0, &frame.characters, view)
         self.time.end(gpu)
         self.drawn = true

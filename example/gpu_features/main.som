@@ -58,7 +58,7 @@ fn check_instancing(gpu: &mut wgpu::Gpu) -> bool {
     gpu.fill(&mut offsets, (i) => vec2(i as f32 * 0.6 - 0.6, 0.0))
     let mut image: gpu::Image<Which> = gpu.image(WIDTH, HEIGHT)
     let mut material = wgpu::Material::targets(put_here, say_which)
-    material.draw_to_instanced(gpu, &mut image, &mesh, Spots { offsets }, 3)
+    material.draw_instanced(gpu, &mut image, &mesh, Spots { offsets }, 3)
     let mut back: [Which; WIDTH * HEIGHT] = mem::zeroed()
     gpu.read(&image, &mut back)
     let row = HEIGHT / 2
@@ -100,7 +100,7 @@ fn check_depth_maps(gpu: &mut wgpu::Gpu) -> bool {
     let left_half = slab(gpu, -1.0, 0.0)
     let map = gpu.depth_map(64, 64, 2)
     let mut material = wgpu::Material::depth(at_depth)
-    material.draw_depth(gpu, &map, 1, &left_half, Level { z: 0.5 })
+    material.draw(gpu, wgpu::DepthLayer { map, layer: 1 }, &left_half, Level { z: 0.5 })
     let mut compared: gpu::Image<f32> = gpu.image(WIDTH, HEIGHT)
     gpu.fill(&mut compared, (p) => {
         let uv = vec2((p.x as f32 + 0.5) / WIDTH as f32, (p.y as f32 + 0.5) / HEIGHT as f32)
@@ -167,7 +167,12 @@ fn check_texture_arrays(gpu: &mut wgpu::Gpu) -> bool {
     let lit = gpu.texture_array(4, 4, 2, 1, true)
     let everything = quad(gpu, 1.0)
     let mut material = wgpu::Material::new(everywhere, paint_it)
-    material.draw_to_layer(gpu, &lit, 1, 0, &everything, Paint { colour: vec4(3.0, 0.5, 0.25, 1.0) })
+    material.draw(
+        gpu
+        wgpu::Layer { array: lit, layer: 1, level: 0 }
+        &everything
+        Paint { colour: vec4(3.0, 0.5, 0.25, 1.0) }
+    )
     let mut seen: gpu::Image<Vec4> = gpu.image(WIDTH, HEIGHT)
     gpu.fill(&mut seen, (p) => {
         let layer = p.x / 20
@@ -211,10 +216,15 @@ fn check_cubes(gpu: &mut wgpu::Gpu) -> bool {
         vec4(1.0, 0.0, 1.0, 1.0)
     ]
     for face in 0..6 {
-        material.draw_to_face(gpu, &cube, face as i32, 0, &everything, Paint { colour: colours[face] })
+        material.draw(
+            gpu
+            wgpu::Face { cube, face: face as i32, level: 0 }
+            &everything
+            Paint { colour: colours[face] }
+        )
     }
     // Face 0's second level, white.
-    material.draw_to_face(gpu, &cube, 0, 1, &everything, Paint { colour: vec4(1.0, 1.0, 1.0, 1.0) })
+    material.draw(gpu, wgpu::Face { cube, face: 0, level: 1 }, &everything, Paint { colour: vec4(1.0, 1.0, 1.0, 1.0) })
     let mut seen: gpu::Image<Vec4> = gpu.image(6, 2)
     gpu.fill(&mut seen, (p) => {
         let way = p.x
@@ -289,9 +299,9 @@ fn check_targets(gpu: &mut wgpu::Gpu) -> bool {
     let mut multisampled = wgpu::Material::new(at_depth_of, paint_z)
     let mut single = wgpu::Material::new(at_depth_of, paint_z)
     let white = Painted { colour: vec4(1.0, 1.0, 1.0, 1.0), depth: 0.5 }
-    multisampled.draw_target(gpu, &mut smooth, &triangle, white)
+    multisampled.draw(gpu, &mut smooth, &triangle, white)
     let white_again = Painted { colour: vec4(1.0, 1.0, 1.0, 1.0), depth: 0.5 }
-    single.draw_target(gpu, &mut jagged, &triangle, white_again)
+    single.draw(gpu, &mut jagged, &triangle, white_again)
     let with = partial(&reds(gpu, &smooth, 16))
     let without = partial(&reds(gpu, &jagged, 16))
     println("  edge pixels: {with} with 4 samples, {without} with 1")
@@ -299,8 +309,8 @@ fn check_targets(gpu: &mut wgpu::Gpu) -> bool {
     let everything = quad(gpu, 1.0)
     let mut layered = gpu.target(16, 16, 1, false)
     let mut depth_test = wgpu::Material::new(at_depth_of, paint_z)
-    depth_test.draw_target(gpu, &mut layered, &everything, Painted { colour: vec4(1.0, 0.0, 0.0, 1.0), depth: 0.2 })
-    depth_test.draw_target(gpu, &mut layered, &everything, Painted { colour: vec4(0.0, 1.0, 0.0, 1.0), depth: 0.8 })
+    depth_test.draw(gpu, &mut layered, &everything, Painted { colour: vec4(1.0, 0.0, 0.0, 1.0), depth: 0.2 })
+    depth_test.draw(gpu, &mut layered, &everything, Painted { colour: vec4(0.0, 1.0, 0.0, 1.0), depth: 0.8 })
     let middle = reds(gpu, &layered, 16)[8 * 16 + 8]
     println("  nearer red kept: {middle}")
     with >= 6 && without == 0 && middle > 0.99

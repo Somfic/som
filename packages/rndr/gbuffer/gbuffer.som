@@ -1036,17 +1036,16 @@ impl Draw {
 ///
 /// The real-time and the toon renderers both draw what the G-buffer holds, so a look is theirs too. A part drawn lit as it is drawn (glass, with what is behind it) is drawn as `surface` has it.
 pub struct Look {
-    drawn: wgpu::Material<scene::Corner, Draw>
+    drawn: wgpu::Material<scene::Corner, Draw, wgpu::Targets<Surface>>
     /// The same, drawn after a prepass (`Rasteriser::after`).
-    after: wgpu::Material<scene::Corner, Draw>
+    after: wgpu::Material<scene::Corner, Draw, wgpu::Targets<Surface>>
 }
 
 impl Look {
     /// The look of `fragment`, its corners where `project` puts them, as every part's are, so that the prepass's depths are its depths.
     pub fn of<F: fn(Passed, &Draw) -> Surface>(fragment: F) -> Look {
         let drawn = wgpu::Material::targets(project, fragment)
-        let mut after = wgpu::Material::targets(project, fragment)
-        after.after_prepass()
+        let after = wgpu::Material::targets(project, fragment).depth_test(wgpu::DepthTest::Equal)
         Look { drawn, after }
     }
 }
@@ -1054,13 +1053,13 @@ impl Look {
 /// What draws a `scene::Model` into a G-buffer: the vertex and fragment shaders, made once, and
 /// loaded the first time it draws.
 pub struct Rasteriser {
-    drawn: wgpu::Material<scene::Corner, Draw>
+    drawn: wgpu::Material<scene::Corner, Draw, wgpu::Targets<Surface>>
     /// The same, drawn after a prepass: only where it is the depth the prepass found (`prepass`).
-    after: wgpu::Material<scene::Corner, Draw>
+    after: wgpu::Material<scene::Corner, Draw, wgpu::Targets<Surface>>
     /// The prepass's: the depths of the model's parts, drawn into the image's depths.
-    depths: wgpu::Material<scene::Corner, Draw>
+    depths: wgpu::Material<scene::Corner, Draw, wgpu::DepthOnly>
     /// The same for a skinned character's meshes, which a vertex shader moves by the matrices of their joints.
-    skinned: wgpu::Material<scene::SkinnedCorner, SkinnedDraw>
+    skinned: wgpu::Material<scene::SkinnedCorner, SkinnedDraw, wgpu::Targets<Surface>>
     /// 1 if the pictures of which kind each place is are looked up as it draws (`View::kinds`): set by the pass that draws, from what the frame wants.
     pub kinds: f32
     /// The looks a program gave it (`add_look`), the first being look 1.
@@ -1070,10 +1069,8 @@ pub struct Rasteriser {
 impl Rasteriser {
     pub fn new() -> Rasteriser {
         let drawn = wgpu::Material::targets(project, surface)
-        let mut after = wgpu::Material::targets(project, surface)
-        after.after_prepass()
-        let mut depths = wgpu::Material::depth(project)
-        depths.mirror(&after)
+        let after = wgpu::Material::targets(project, surface).depth_test(wgpu::DepthTest::Equal)
+        let depths = wgpu::Material::depth(project).mirroring(&after)
         let skinned = wgpu::Material::targets(project_skinned, surface_skinned)
         Rasteriser { drawn, after, depths, skinned, kinds: 0.0, looks: List::empty() }
     }
@@ -1098,14 +1095,14 @@ impl Rasteriser {
         if skin.look > 0 {
             let look = self.looks.get_mut((skin.look - 1) as usize)
             if look {
-                if after { look.after.draw_to(gpu, image, mesh, Draw::of(skin, view)) } else {
-                    look.drawn.draw_to(gpu, image, mesh, Draw::of(skin, view))
+                if after { look.after.draw(gpu, image, mesh, Draw::of(skin, view)) } else {
+                    look.drawn.draw(gpu, image, mesh, Draw::of(skin, view))
                 }
                 return
             }
         }
-        if after { self.after.draw_to(gpu, image, mesh, Draw::of(skin, view)) } else {
-            self.drawn.draw_to(gpu, image, mesh, Draw::of(skin, view))
+        if after { self.after.draw(gpu, image, mesh, Draw::of(skin, view)) } else {
+            self.drawn.draw(gpu, image, mesh, Draw::of(skin, view))
         }
     }
 
@@ -1132,7 +1129,7 @@ impl Rasteriser {
             let mesh = model.meshes.get(i) else continue
             let skin = model.skins.get(i) else continue
             if skin.masked { continue }
-            self.depths.draw_depth_to(gpu, image, mesh, Draw::of(skin, view))
+            self.depths.draw(gpu, wgpu::ImageDepths { image: *image }, mesh, Draw::of(skin, view))
         }
     }
 
@@ -1176,7 +1173,7 @@ impl Rasteriser {
                 if !character.shows(i) { continue }
                 let mesh = character.meshes.get(i) else continue
                 let skin = character.skins.get(i) else continue
-                self.skinned.draw_to(
+                self.skinned.draw(
                     gpu
                     image
                     mesh

@@ -40,7 +40,7 @@ fn depth_shown(uv: Vec2, u: &Preview) -> Vec4 {
 
 /// Draws the shadow map as a picture, `PICTURE_SIZE` across, while `show_shadow_map` asks for it.
 pub struct ShadowPicture {
-    material: wgpu::Material<Spot, Preview>
+    material: wgpu::Material<Spot, Preview, wgpu::Colour>
     mesh: wgpu::Mesh<Spot>
 }
 
@@ -67,7 +67,7 @@ impl pipeline::Pass<realtime::Frame> for ShadowPicture {
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {
         let cascaded = frame.settings.shadows.is_cascaded() && frame.shadows.cascades.count > 0
         let shadows = if cascaded { frame.shadows.cascade_map } else { frame.shadows.map }
-        self.material.draw_target(
+        self.material.draw(
             gpu
             &mut frame.inspect.shadow_map_target
             &self.mesh

@@ -168,8 +168,8 @@ fn unshadowed_caster(light: scene::Light) -> realtime::Caster {
 /// Gives the brightest lamps at the camera a shadow each, as many as there are layers, and draws the shadows again if it's
 /// not the ones drawn.
 pub struct LocalShadows {
-    material: wgpu::Material<scene::Silhouette, LocalView>
-    skinned: wgpu::Material<scene::SkinnedCorner, SkinnedLocalView>
+    material: wgpu::Material<scene::Silhouette, LocalView, wgpu::DepthOnly>
+    skinned: wgpu::Material<scene::SkinnedCorner, SkinnedLocalView, wgpu::DepthOnly>
     time: wgpu::Span
     drawn: List<realtime::Caster>
     seen: realtime::Fingerprint
@@ -178,10 +178,8 @@ pub struct LocalShadows {
 
 impl LocalShadows {
     pub fn new(gpu: &wgpu::Gpu) -> LocalShadows {
-        let mut material = wgpu::Material::depth(from_the_lamp)
-        material.bias(2, 2.0)
-        let mut skinned = wgpu::Material::depth(from_the_lamp_skinned)
-        skinned.bias(2, 2.0)
+        let material = wgpu::Material::depth(from_the_lamp).bias(2, 2.0)
+        let skinned = wgpu::Material::depth(from_the_lamp_skinned).bias(2, 2.0)
         LocalShadows {
             material,
             skinned
@@ -265,10 +263,9 @@ impl pipeline::Pass<realtime::Frame> for LocalShadows {
                     Axes { forward: caster.forward, right: caster.right, up: caster.up }
                 }
                 let scale = if caster.light.kind == scene::POINT { POINT_FACE_SCALE } else { caster.scale }
-                self.material.draw_depth(
+                self.material.draw(
                     gpu
-                    &frame.shadows.local
-                    caster.layer + face
+                    wgpu::DepthLayer { map: frame.shadows.local, layer: caster.layer + face }
                     &model.depth
                     LocalView {
                         eye: caster.light.position
@@ -296,10 +293,9 @@ impl pipeline::Pass<realtime::Frame> for LocalShadows {
                             near: caster.near
                             far: caster.far
                         }
-                        self.skinned.draw_depth(
+                        self.skinned.draw(
                             gpu
-                            &frame.shadows.local
-                            caster.layer + face
+                            wgpu::DepthLayer { map: frame.shadows.local, layer: caster.layer + face }
                             mesh
                             SkinnedLocalView { view, instance, palette, dual: if character.dual { 1 } else { 0 } }
                         )

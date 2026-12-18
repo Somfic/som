@@ -21,17 +21,16 @@ fn layered(p: gbuffer::Passed, draw: &gbuffer::Draw) -> Vec4 = vec4(1.0, 0.0, 0.
 /// triangle over the pixel, which is as many as could be shaded, and what drawing nearest first or a depth
 /// prepass would bring down to 1. The glass, drawn after, isn't counted.
 pub struct Overdraw {
-    tested: wgpu::Material<scene::Corner, gbuffer::Draw>
-    every: wgpu::Material<scene::Corner, gbuffer::Draw>
+    tested: wgpu::Material<scene::Corner, gbuffer::Draw, wgpu::Colour>
+    every: wgpu::Material<scene::Corner, gbuffer::Draw, wgpu::Colour>
 }
 
 impl Overdraw {
     pub fn new() -> Overdraw {
-        let mut tested = wgpu::Material::new(gbuffer::project, counted)
-        tested.adding()
-        let mut every = wgpu::Material::new(gbuffer::project, layered)
-        every.adding()
-        every.flat()
+        let tested = wgpu::Material::new(gbuffer::project, counted).blend(wgpu::Blend::Added)
+        let every = wgpu::Material::new(gbuffer::project, layered).blend(wgpu::Blend::Added).depth_test(
+            wgpu::DepthTest::Off
+        )
         Overdraw { tested, every }
     }
 }
@@ -57,7 +56,7 @@ impl pipeline::Pass<realtime::Frame> for Overdraw {
         for i in 0..model.meshes.len {
             let mesh = model.meshes.get(i) else continue
             let skin = model.skins.get(i) else continue
-            material.draw_target(gpu, &mut frame.inspect.overdraw, mesh, gbuffer::Draw::of(skin, seen))
+            material.draw(gpu, &mut frame.inspect.overdraw, mesh, gbuffer::Draw::of(skin, seen))
         }
         // Nothing drawn still clears it, to no fragments anywhere.
         if model.meshes.len == 0 { frame.inspect.overdraw.clear() }

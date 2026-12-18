@@ -150,9 +150,9 @@ pub struct Viewer {
     /// What the output shown is, and, for what each pixel sees, which map of it.
     pub kind: Showing
     pub map: Map
-    colour: wgpu::Material<ViewSpot, Look>
-    surfaces: wgpu::Material<ViewSpot, SurfacesLook>
-    depth: wgpu::Material<ViewSpot, DepthLook>
+    colour: wgpu::Material<ViewSpot, Look, wgpu::Colour>
+    surfaces: wgpu::Material<ViewSpot, SurfacesLook, wgpu::Colour>
+    depth: wgpu::Material<ViewSpot, DepthLook, wgpu::Colour>
     mesh: wgpu::Mesh<ViewSpot>
 }
 
@@ -214,7 +214,7 @@ impl pipeline::Observer for Viewer {
                 let look = Look { image, width: image.width as f32, height: image.height as f32, scale: (
                     self.stops * 0.6931472
                 ).exp(), channel: self.channel as i32, curve: if self.curve { 1 } else { 0 } }
-                self.colour.draw_target(gpu, &mut self.target, &self.mesh, look)
+                self.colour.draw(gpu, &mut self.target, &self.mesh, look)
             }
             pipeline::Shown::Surfaces(shown, camera) => {
                 let surfaces = shown
@@ -227,13 +227,13 @@ impl pipeline::Observer for Viewer {
                     height: shown.height as f32
                     map: self.map as i32
                 }
-                self.surfaces.draw_target(gpu, &mut self.target, &self.mesh, look)
+                self.surfaces.draw(gpu, &mut self.target, &self.mesh, look)
             }
             pipeline::Shown::Depth(shown) => {
                 self.kind = Showing::Depth
                 self.fit(gpu, shown.width, shown.height)
                 let look = DepthLook { depth: shown, width: shown.width as f32, height: shown.height as f32 }
-                self.depth.draw_target(gpu, &mut self.target, &self.mesh, look)
+                self.depth.draw(gpu, &mut self.target, &self.mesh, look)
             }
         }
     }
