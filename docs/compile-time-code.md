@@ -15,7 +15,7 @@ while compiling, and only its result ends up in the program.
 
 The idea comes from Zig (`comptime`, `inline for`) and Jai (`#run`, `#insert`). Som's
 version is built on what it already has: `const`, value generics like `<N: usize>`, and `@`
-for things the compiler does (`@require`, `@unreachable`).
+for things the compiler does (`@require`, `@impossible`).
 
 ---
 
@@ -216,7 +216,7 @@ The relevant parts as they are now:
 | Pass | What it does with constants |
 |---|---|
 | `1-lexer` | `@name` lexes as `TokenKind::Builtin`. `BUILTINS` lists them, for the parser and the editor |
-| `2-parser` | `expr.rs` turns the `Builtin` token into `@unreachable`. `item.rs` reads `@require` |
+| `2-parser` | `expr.rs` turns the `Builtin` token into `@impossible`. `item.rs` reads `@require` |
 | `3-resolve` | `check_const_expr` allows only literals, operators, casts, constants, arrays and structs; anything else is `ConstNotKnown`. `check_consts` finds `ConstCycle` |
 | `4-typeck` | `const_number` works a constant out from its AST, for array lengths |
 | `5-prove` | `const_int` does the same again, for facts |
@@ -304,7 +304,7 @@ Things that stop evaluation, each with its own error:
 | Error | When |
 |---|---|
 | `ConstCallsExtern` | It calls an `extern "c"` function. Later, an allowlist of pure ones (`sqrt`, `sin`, …) done in Rust |
-| `ConstReachedUnreachable` | It reaches `@unreachable` |
+| `ConstReachedImpossible` | It reaches `@impossible` |
 | `ConstDividedByZero` | It divides by zero, or computes `MIN / -1` |
 | `ConstOutOfBounds` | It reads past an allocation, which only unchecked pointer code can do |
 | `ConstTooLong` | It runs past a step limit (default 10 million MIR statements, `--const-steps` to change) |
@@ -313,10 +313,10 @@ Each error shows the **call stack while compiling**, using the spans MIR stateme
 carry:
 
 ```
-error: this constant reached `@unreachable`
+error: this constant reached `@impossible`
   --> tetris/main.som:52:9
    |
-52 |         @unreachable
+52 |         @impossible
    |         ^^^^^^^^^^^^ reached here
    = while working out `rotate(...)`, called at tetris/main.som:61:20
    = while working out `SHAPES`, at tetris/main.som:67:1
@@ -760,7 +760,7 @@ written on its own among them.
 - **Where a failure is, when the program runs.** While compiling, an error in the standard
   library is said where the program called into it. When the program runs, `assert`'s
   `@fail` says `builtins.som:… in assert`. Planned: standard-library functions with `@fail` or
-  `@unreachable` in them take the caller's `Location` as a hidden last parameter, passed on
+  `@impossible` in them take the caller's `Location` as a hidden last parameter, passed on
   by any that are themselves such functions (Rust's `#[track_caller]`). `Location` would be
   `Copy`, its `file` and `function` `cstr`s.
 - **Names made from an element**: `@for N in 1..4 { fn twice_N() … }` writes `twice_N` four
@@ -783,7 +783,7 @@ New entries in `som_lexer::BUILTINS`, so the editor offers them:
 |---|---|---|
 | `@const` | See above | 1 |
 | `@for`, `@if` | See above | 2 |
-| `@fail("why")` | Stops with a message: when the program runs, it says what failed and where; in a `@const`, an error while compiling (`ConstFailed`). Stands for a value of any type, like `@unreachable` | 1 |
+| `@fail("why")` | Stops with a message: when the program runs, it says what failed and where; in a `@const`, an error while compiling (`ConstFailed`). Stands for a value of any type, like `@impossible` | 1 |
 | `@embed("path")` | A file's bytes (`[u8; _]`) or text (`string`), relative to the source file | 1 |
 | `@variants(E)` | An enum's variants, each with `.name` and `.index` | 3 |
 | `@fields(T)` | A struct's fields, each with `.name` and `.type` | 3 |
@@ -810,7 +810,7 @@ struct definitions, so `@size_of` can use that.
 | `ConstNotKnown` (exists, now also for `@const`, `@for`, `@if`) | resolve | 1 |
 | `ConstCycle` (exists) | resolve | 1 |
 | `ConstCallsExtern` | comptime | 1 |
-| `ConstReachedUnreachable` | comptime | 1 |
+| `ConstReachedImpossible` | comptime | 1 |
 | `ConstDividedByZero` | comptime | 1 |
 | `ConstOutOfBounds` | comptime | 1 |
 | `ConstTooLong` | comptime | 1 |
@@ -1112,7 +1112,7 @@ they're listed here so every error kind has a test:
 | `per_instance.som`: `@const f(N)` in a generic | `exit …` |
 | `local_named.som`: `@const f(n)` with `n` a local | `error ConstNotKnown` |
 | `calls_c.som`: `@const X = c::rand()` | `error ConstCallsExtern` |
-| `reaches_unreachable.som` | `error ConstReachedUnreachable` |
+| `reaches_impossible.som` | `error ConstReachedImpossible` |
 | `divides_by_zero.som` | `error ConstDividedByZero` |
 | `forever.som`: `loop {}` | `error ConstTooLong` |
 | `keeps_a_list.som`: returns a `List` | `error ConstHoldsMemory` |

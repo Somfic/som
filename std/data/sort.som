@@ -108,7 +108,7 @@ fn merge<C: IndexMut, F: fn(&C::Item, &C::Item) -> bool>(
     less: F
 ) {
     let left = middle - start
-    if left > aside.capacity @unreachable
+    if left > aside.capacity @impossible
     for i in 0..left {
         let moved = take_place(values, start + i)
         aside.put_at(i, moved)
@@ -136,18 +136,18 @@ fn merge<C: IndexMut, F: fn(&C::Item, &C::Item) -> bool>(
 }
 
 /// The value at place `i` of `values`, which is in it.
-fn value_at<C: IndexMut>(values: &C, i: usize) -> &C::Item = values.get(i) else @unreachable
+fn value_at<C: IndexMut>(values: &C, i: usize) -> &C::Item = values.get(i) else @impossible
 
 /// Moves the value at place `i` out of `values`, leaving the place empty until one's put in it.
 fn take_place<C: IndexMut>(values: &mut C, i: usize) -> C::Item {
-    let at = values.get_mut(i) else @unreachable
+    let at = values.get_mut(i) else @impossible
     let at = at as *C::Item
     at.take(0)
 }
 
 /// Moves `value` into the empty place `i` of `values`.
 fn put_place<C: IndexMut>(values: &mut C, i: usize, value: C::Item) {
-    let at = values.get_mut(i) else @unreachable
+    let at = values.get_mut(i) else @impossible
     let at = at as *C::Item
     at.put(0, value)
 }

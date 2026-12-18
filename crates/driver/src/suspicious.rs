@@ -261,7 +261,7 @@ fn expr_leaves(ast: &Ast, typed: &Typed, expr: Id<Expr>) -> bool {
         return expr_leaves(ast, typed, copy);
     }
     match &ast.exprs[expr] {
-        Expr::Unreachable | Expr::Fail(_) | Expr::Raise(_) => true,
+        Expr::Impossible | Expr::Fail(_) | Expr::Raise(_) => true,
         Expr::Block { stmts, value } => {
             stmts.iter().any(|&s| stmt_leaves(ast, typed, s))
                 || value.is_some_and(|v| expr_leaves(ast, typed, v))

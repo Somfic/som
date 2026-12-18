@@ -24,7 +24,7 @@ pub enum ComptimeError {
         span: Span,
         trace: Vec<Working>,
     },
-    ConstReachedUnreachable {
+    ConstReachedImpossible {
         span: Span,
         trace: Vec<Working>,
     },
@@ -120,8 +120,8 @@ impl ComptimeError {
                 msg!["calls ", code(function)],
                 trace,
             ),
-            ComptimeError::ConstReachedUnreachable { span, trace } => (
-                Diagnostic::error(msg!["this constant reached ", code("@unreachable")]),
+            ComptimeError::ConstReachedImpossible { span, trace } => (
+                Diagnostic::error(msg!["this constant reached ", code("@impossible")]),
                 span,
                 msg!["reached here"],
                 trace,

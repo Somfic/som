@@ -10,7 +10,7 @@ use som_mir::layout;
 /// `StringView` in the standard library has them.
 const STRING_HEADER_WORDS: usize = 3;
 impl Machine<'_, '_> {
-    /// What a `Failure` value says failed: `@unreachable`, or `@fail`'s message.
+    /// What a `Failure` value says failed: `@impossible`, or `@fail`'s message.
     pub(crate) fn failure(&self, failure: &Value, ty: TypeId, span: &Span) -> Result<Fault, Stop> {
         let (Value::Agg(parts), Ty::Struct(def, args)) = (failure, self.mir().types.get(ty)) else {
             return unsupported("this failure", span);
@@ -18,8 +18,8 @@ impl Machine<'_, '_> {
         let fields = &self.mir().struct_def(*def, args).fields;
         let field =
             |name: &str| (fields.iter().position(|(n, _)| n == name)).and_then(|i| parts.get(i));
-        if let Some(Value::Bool(true)) = field(som_lang::FailureField::Unreachable.name()) {
-            return Ok(Fault::Unreachable);
+        if let Some(Value::Bool(true)) = field(som_lang::FailureField::Impossible.name()) {
+            return Ok(Fault::Impossible);
         }
         match field(som_lang::FailureField::Message.name()) {
             Some(message) => Ok(Fault::Failed(self.string(message, span)?)),

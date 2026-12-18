@@ -153,7 +153,7 @@ fn token_type(visible: &[&Token], i: usize) -> Option<u32> {
         TokenKind::Ident if &*token.text == "string" => TYPE,
         // `u4` and `u12` are names to the lexer, so they aren't reserved, but they're integers.
         TokenKind::Ident if som_lang::Primitive::from_name(&token.text).is_some() => TYPE,
-        // `Self` is the struct an impl block is for. A built-in, `@unreachable`, is coloured
+        // `Self` is the struct an impl block is for. A built-in, `@impossible`, is coloured
         // the same.
         TokenKind::SelfType | TokenKind::Builtin => STRUCT,
         TokenKind::Ident => VARIABLE,

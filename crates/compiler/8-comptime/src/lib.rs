@@ -419,7 +419,7 @@ enum Fault {
     CallsExtern(String),
     /// An extern function that can't be called while compiling, and why.
     Foreign(String, foreign::Missing),
-    Unreachable,
+    Impossible,
     /// With `true`, `MIN / -1`.
     DividedByZero(bool),
     /// A plain `+`, `-` or `*` went past an end of its type: the operator, and the type.
@@ -452,7 +452,7 @@ impl Fault {
                 span,
                 trace,
             },
-            Fault::Unreachable => ComptimeError::ConstReachedUnreachable { span, trace },
+            Fault::Impossible => ComptimeError::ConstReachedImpossible { span, trace },
             Fault::DividedByZero(overflow) => ComptimeError::ConstDividedByZero {
                 overflow,
                 span,

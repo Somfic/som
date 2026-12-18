@@ -10,7 +10,7 @@ const FAILED: &str = "som::failed";
 const OVERFLOWED: &str = "som::overflowed";
 
 impl Lowerer<'_> {
-    /// What `@fail` and `@unreachable` call with a `Failure`: the standard library's
+    /// What `@fail` and `@impossible` call with a `Failure`: the standard library's
     /// `print_failure`, then its `halt`.
     pub(super) fn create_failed(&mut self) -> Option<FuncId> {
         if let Some(failed) = self.failed {
@@ -131,7 +131,7 @@ fn constant(kind: ConstKind, ty: TypeId) -> Operand {
 
 impl FnBuilder<'_, '_> {
     /// Tells `print_failure` what failed, `message` (`None` for
-    /// `@unreachable`), and where, then stops the program.
+    /// `@impossible`), and where, then stops the program.
     pub(super) fn fail(&mut self, message: Option<Operand>, span: Span) {
         let failed = self.l.failed();
         self.fail_with(failed, message, span);
@@ -190,16 +190,16 @@ impl FnBuilder<'_, '_> {
         at: Local,
         span: &Span,
     ) -> Local {
-        let unreachable = message.is_none();
+        let impossible = message.is_none();
         let mut message = message;
         self.lang_struct_value(failure, span, |name, ty| {
             match FailureField::from_name(name) {
                 Some(FailureField::Message) => message.take().unwrap_or_else(|| {
-                    let reached = format!("reached {}", Builtin::Unreachable.name());
+                    let reached = format!("reached {}", Builtin::Impossible.name());
                     constant(ConstKind::Str(reached), ty)
                 }),
                 Some(FailureField::At) => Operand::Move(Place::local(at)),
-                Some(FailureField::Unreachable) => constant(ConstKind::Bool(unreachable), ty),
+                Some(FailureField::Impossible) => constant(ConstKind::Bool(impossible), ty),
                 None => constant(ConstKind::Zeroed, ty),
             }
         })

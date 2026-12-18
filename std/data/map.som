@@ -88,7 +88,7 @@ impl<K: Eq + Hash, V> Map<K, V> {
         let held = *.slots.at(slot) & INDEX
         if held != 0 {
             // Overwrite the existing entry.
-            let entry = .entries.get_mut(held - 1) else @unreachable
+            let entry = .entries.get_mut(held - 1) else @impossible
             entry.value = value
         } else {
             .entries.push(Pair { key, value })
@@ -101,14 +101,14 @@ impl<K: Eq + Hash, V> Map<K, V> {
     @contract result < .slots.capacity, "a slot in it"
     fn find_slot(&self, key: &K, hash: u64) -> usize {
         // with_capacity makes at least 16 slots
-        if .slots.capacity == 0 @unreachable
+        if .slots.capacity == 0 @impossible
         let mask = .slots.capacity - 1
         let mut slot = hash as usize & mask
         loop {
             let held = *.slots.at(slot)
             return slot if held == 0
             if held & TAG == hash & TAG {
-                let entry = .entries.get((held & INDEX) as usize - 1) else @unreachable
+                let entry = .entries.get((held & INDEX) as usize - 1) else @impossible
                 return slot if entry.key == *key
             }
             slot = slot + 1 & mask
@@ -118,7 +118,7 @@ impl<K: Eq + Hash, V> Map<K, V> {
     /// The first empty slot from where `hash` says: where a key not in it goes.
     @contract result < .slots.capacity, "a slot in it"
     fn empty_slot(&self, hash: u64) -> usize {
-        if .slots.capacity == 0 @unreachable
+        if .slots.capacity == 0 @impossible
         let mask = .slots.capacity - 1
         let mut slot = hash as usize & mask
         while *.slots.at(slot) != 0 {

@@ -253,6 +253,44 @@ fn main() {
     if view == "walk" {
         camera = gpu::Camera::looking(vec3(-23.3, 9.7, 5.0), vec3(-23.0, 9.0, 13.0)).range(0.05, 12000.0)
     }
+    // A fire on the ground to the left of the way to the gate, to try the particles by: flames that rise and shrink, and embers that drift up and about.
+    // `SOM_FIRE=0` leaves it out.
+    let fire_text: string? = io::get_env("SOM_FIRE")
+    if fire_text != "0" {
+        let fire = world.spawn()
+        world.add(fire, ecs::Name::of("Fire"))
+        world.add(fire, Transform::at(vec3(-15.0, 0.0, 1.5)))
+        let mut flames = particles::Emit::point(vec3(0.0, 0.05, 0.0), 0)
+        flames.spread = 0.15
+        flames.velocity = vec3(0.0, 0.4, 0.0)
+        flames.scatter = 0.3
+        flames.colour = vec3(4.0, 1.4, 0.3)
+        flames.size = 0.12
+        flames.grow = 0.3
+        flames.life = 0.9
+        flames.life_spread = 0.4
+        flames.drag = 1.5
+        flames.rise = 2.5
+        flames.swirl = 3.0
+        world.add(fire, Emitter::new(600.0, flames))
+        let embers = world.spawn()
+        world.add(embers, ecs::Name::of("Embers"))
+        world.add(embers, Transform::identity())
+        let mut sparks = particles::Emit::point(vec3(0.0, 0.1, 0.0), 0)
+        sparks.spread = 0.2
+        sparks.velocity = vec3(0.0, 1.5, 0.0)
+        sparks.scatter = 1.0
+        sparks.colour = vec3(6.0, 2.0, 0.4)
+        sparks.size = 0.015
+        sparks.life = 2.0
+        sparks.life_spread = 0.5
+        sparks.drag = 0.5
+        sparks.rise = 1.2
+        sparks.swirl = 6.0
+        world.add(embers, Emitter::new(25.0, sparks))
+        world.set_parent(embers, fire)
+    }
+
     let camera_entity = world.spawn()
     world.add(camera_entity, ecs::Name::of("Camera"))
     world.add(camera_entity, Eye { fly: Fly::new(camera, SPEED) })

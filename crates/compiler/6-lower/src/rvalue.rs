@@ -56,7 +56,7 @@ impl FnBuilder<'_, '_> {
             Expr::Not(inner) => Rvalue::Not(self.condition(*inner)),
             // `~x`: `Not` of an integer flips its bits.
             Expr::BitNot(inner) => Rvalue::Not(self.number(*inner)),
-            Expr::Unreachable => self.failing(expr, None),
+            Expr::Impossible => self.failing(expr, None),
             // Only in a `@contract`, which the prover reads and nothing calls.
             Expr::Each(_) => self.failing(expr, None),
             Expr::Fail(message) => self.failing(expr, Some(*message)),
@@ -230,7 +230,7 @@ impl FnBuilder<'_, '_> {
         matches!(self.l.mir.types.get(ty), Ty::Int(int) if int.is_signed())
     }
 
-    /// `@unreachable` and `@fail(message)`. Nothing after runs, so the value is never read:
+    /// `@impossible` and `@fail(message)`. Nothing after runs, so the value is never read:
     /// zeroes stand in.
     fn failing(&mut self, expr: Id<Expr>, message: Option<Id<Expr>>) -> Rvalue {
         let span = self.span(expr);

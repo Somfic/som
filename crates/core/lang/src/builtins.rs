@@ -2,7 +2,7 @@ named_enum! {
     /// The compiler's own `@` words. Any other `@name(…)` is a function called while
     /// compiling.
     pub enum Builtin {
-        Unreachable = "@unreachable",
+        Impossible = "@impossible",
         Fail = "@fail",
         Test = "@test",
         For = "@for",
@@ -32,20 +32,20 @@ impl Builtin {
     /// What an editor shows for it. `None` for what isn't suggested on its own.
     pub fn doc(self) -> Option<&'static str> {
         Some(match self {
-            Builtin::Unreachable => {
+            Builtin::Impossible => {
                 "A place the program can't get to, standing for a value of whatever type is \
-                 expected there: `get(i) else @unreachable`. If it's reached after all, it says \
+                 expected there: `get(i) else @impossible`. If it's reached after all, it says \
                  where, then stops the program."
             }
             Builtin::Fail => {
                 "Stops with a message: `@fail \"no room\"`. When the program runs, it says what \
                  failed and where, then stops it; in a `@const`, it's an error while compiling. \
-                 Like `@unreachable`, it stands for a value of whatever type is expected there."
+                 Like `@impossible`, it stands for a value of whatever type is expected there."
             }
             Builtin::Test => {
                 "On a line above a function: a test, run by `som test` and left out of the \
                  program otherwise. It takes nothing and gives nothing back; it passes unless it \
-                 fails, at `assert`, `@fail` or `@unreachable`."
+                 fails, at `assert`, `@fail` or `@impossible`."
             }
             Builtin::For => {
                 "A loop settled while compiling: `@for i in 0..4 { s = s + v[i]; }` is the body \

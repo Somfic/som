@@ -1,7 +1,7 @@
 // expect: exit 0
 
 /// `@fail "why"` is written as `fail` is, without parentheses; `@fail("why")` is the same.
-/// Like `@unreachable`, it stands for a value of whatever type is expected: here, an arm's.
+/// Like `@impossible`, it stands for a value of whatever type is expected: here, an arm's.
 @Eq
 enum Instruction { ClearScreen, Return }
 

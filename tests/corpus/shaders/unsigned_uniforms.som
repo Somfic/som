@@ -18,7 +18,7 @@ fn main() -> i32 {
         match value {
             gpu::Uniform::Uint(n) => assert(i == 0 && n == 2654435761),
             gpu::Uniform::Numbers(n) => assert(i == 1 && n.ints && n.count == 6),
-            _ => @unreachable,
+            _ => @impossible,
         }
     });
     0

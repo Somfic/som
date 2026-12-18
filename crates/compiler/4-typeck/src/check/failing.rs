@@ -64,7 +64,7 @@ impl Checker<'_> {
         None
     }
 
-    /// `fail value`: never gives a value, like `@unreachable`. `value` is anything shown as
+    /// `fail value`: never gives a value, like `@impossible`. `value` is anything shown as
     /// text, or an `Error` failing again.
     pub(super) fn infer_raise(&mut self, id: Id<Expr>, value: Id<Expr>) -> TypeId {
         let ty = (self.hints.expected_here.take()).unwrap_or_else(|| self.u.fresh(VarKind::Any));
@@ -75,7 +75,7 @@ impl Checker<'_> {
         if self.u.shallow(given) != error {
             self.deferred.displayed.push((value, given));
         }
-        self.deferred.unreachables.push(ty);
+        self.deferred.impossibles.push(ty);
         ty
     }
 

@@ -6,7 +6,7 @@ pub enum Expr {
     /// `f32` in `@if T == f32`. Only a primitive: a name, `T` or `Point`, is an
     /// [`Expr::Var`] the resolver finds a type for.
     Type(Id<TypeExpr>),
-    /// `@fail(message)`: gets no value, like `Unreachable`.
+    /// `@fail(message)`: gets no value, like `Impossible`.
     Fail(Id<Expr>),
     /// `fail value`: the function gives up, failing with `value`, in a function giving a `T!`.
     /// In the `else` of a failure, `fail "reading the port"` says what was being done.
@@ -56,8 +56,8 @@ pub enum Expr {
     /// A literal's minus is part of it: `-1` is `Int(-1)`.
     Neg(Id<Expr>),
     BitNot(Id<Expr>),
-    /// `@unreachable`: a value of whatever type is expected there, as it's never used.
-    Unreachable,
+    /// `@impossible`: a value of whatever type is expected there, as it's never used.
+    Impossible,
     Borrow {
         mutable: bool,
         expr: Id<Expr>,

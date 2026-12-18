@@ -17,7 +17,7 @@ fn main() -> i32 {
     shader.each(&shade, (i, name, value) => {
         match value {
             gpu::Uniform::Matrix(m) => assert(m.count == 4 - 2 * i as i32 && m.size == 4 - i as i32),
-            _ => @unreachable,
+            _ => @impossible,
         }
     });
     0

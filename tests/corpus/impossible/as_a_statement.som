@@ -7,7 +7,7 @@ fn pick(first: bool) -> i32 {
     } else {
         return 2;
     }
-    @unreachable;
+    @impossible;
 }
 
 fn main() -> i32 { pick(false) }

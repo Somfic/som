@@ -11,6 +11,6 @@ impl Box {
 
 fn main() -> i32 {
     let b = Box { v: 7 };
-    let e: i32 = b.get(0) else @unreachable;
+    let e: i32 = b.get(0) else @impossible;
     e
 }

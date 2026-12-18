@@ -871,7 +871,7 @@ fn removing_unreachable_code_takes_its_semicolon_too() {
                       } else {\n\
                           return 2\n\
                       }\n\
-                      @unreachable;\n\
+                      @impossible;\n\
                   }\n\
                   fn main() -> i32 = pick(false) - 2\n";
     let dir = tempfile::tempdir().unwrap();
