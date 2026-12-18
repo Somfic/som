@@ -695,6 +695,36 @@ fn code_after_a_jump_an_else_after_one_and_true_comparisons_are_needless() {
 }
 
 #[test]
+fn an_else_in_a_chain_is_needed_unless_every_branch_before_it_leaves() {
+    let found = unused(&[(
+        "main.som",
+        "fn kind(b: i32) -> i32 {\n\
+             let mut n = 0\n\
+             loop {\n\
+                 if b == 1 {\n\
+                     n += 1\n\
+                 } else if b == 2 {\n\
+                     break\n\
+                 } else {\n\
+                     return -1\n\
+                 }\n\
+                 if b == 3 {\n\
+                     return 3\n\
+                 } else if b == 4 {\n\
+                     return 4\n\
+                 } else {\n\
+                     n += 2\n\
+                 }\n\
+             }\n\
+             n\n\
+         }\n\
+         fn main() -> i32 = kind(2)\n",
+    )]);
+    // Not the first chain's: `return -1` after it would run after `n += 1` too.
+    assert_eq!(kinds(&found, "NeedlessElse"), ["else", "else {"]);
+}
+
+#[test]
 fn a_cast_that_chooses_among_overloads_is_needed() {
     let casts = needless_casts(
         "struct Sum { total: u64 }\n\
@@ -740,4 +770,64 @@ fn parentheses_kept_where_what_is_either_side_would_run_together() {
     );
     // `0...len - 1` would read as `...`.
     assert!(parens.is_empty(), "{parens:?}");
+}
+
+#[test]
+fn an_else_that_decides_what_code_exists_is_needed() {
+    let found = unused(&[(
+        "main.som",
+        "fn pick() -> i32 {\n\
+             @if GPU {\n\
+                 return 1\n\
+             } else {\n\
+                 return 2\n\
+             }\n\
+         }\n\
+         fn main() -> i32 = pick() - 2\n",
+    )]);
+    assert_eq!(kinds(&found, "NeedlessElse"), Vec::<String>::new());
+}
+
+#[test]
+fn the_name_an_at_for_gives_each_variant_is_not_unused() {
+    let found = unused(&[(
+        "main.som",
+        "enum Kind { Red, Green }\n\
+         fn named<T: enum>(k: T) -> usize = match k { @for v in T { v => @name(v).len, } }\n\
+         fn main() -> i32 = named(Kind::Green) as i32 - 5\n",
+    )]);
+    assert_eq!(kinds(&found, "UnusedVariable"), Vec::<String>::new());
+}
+
+#[test]
+fn a_comma_after_a_first_field_named_alone_is_needed() {
+    let commas = needless_commas(
+        "struct P { a: i32, b: i32 }\n\
+         fn main() -> i32 {\n\
+             let a = 1\n\
+             let p = P {\n\
+                 a,\n\
+                 b: 2,\n\
+             }\n\
+             p.a + p.b - 3\n\
+         }\n",
+    );
+    // `P {\n a\n b: 2 }` would read as a block.
+    assert_eq!(commas, [6]);
+}
+
+#[test]
+fn a_cast_whose_value_has_no_type_yet_is_needed() {
+    let casts = needless_casts(
+        "fn main() -> i32 {\n\
+             let made = [10, 20, 30]\n\
+             let mut total = 0\n\
+             for i in 0..3 {\n\
+                 total += made[i as usize] + i\n\
+             }\n\
+             total - 63\n\
+         }\n",
+    );
+    // Without it `i` would be a `usize`, and `+ i` an `i32` and a `usize`.
+    assert_eq!(casts, Vec::<String>::new());
 }

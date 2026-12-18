@@ -238,7 +238,9 @@ impl Prover<'_> {
             }
             enter(self);
             self.loops.push(crate::LoopExits::default());
+            self.trying += 1;
             self.stmts(body, false);
+            self.trying -= 1;
             let mut ends = self.loops.pop().unwrap_or_default().continues;
             if !self.flow().leaves(body) {
                 ends.push(self.facts.clone());

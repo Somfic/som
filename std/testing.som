@@ -13,8 +13,9 @@ fn test_start(failed: &mut i32, name: string, at: Location) -> bool {
     @if WINDOWS || WEB {
         c::printf("%s ... ", name.c_str)
         return true
+    } else {
+        return forked(failed, name, at)
     }
-    return forked(failed, name, at)
 }
 
 /// `test_start` where there's `fork`: the test runs in a child process.
@@ -41,7 +42,7 @@ fn forked(failed: &mut i32, name: string, at: Location) -> bool {
         let line = "crashed: {why}"
         c::printf("%s\n", line.c_str)
     } else if status != 0 {
-        let line = "exited with code {status >> 8 & 255}"
+        let line = "exited with code {(status >> 8) & 255}"
         c::printf("%s\n", line.c_str)
     }
     return finished(failed, name, at, status)

@@ -17,6 +17,11 @@ impl Prover<'_> {
         let Ty::Struct(owner, _) = *self.typed.ty(ty) else {
             return Vec::new();
         };
+        self.contracts_of(owner)
+    }
+
+    /// The properties `@contract` makes of struct `owner`, in order.
+    pub(crate) fn contracts_of(&self, owner: DefId) -> Vec<Id<Func>> {
         let mut found = Vec::new();
         loop {
             let name = format!("{}{}", som_lang::Builtin::Contract.name(), found.len());
@@ -31,7 +36,11 @@ impl Prover<'_> {
     }
 
     /// What invariant `invariant` says of the one at `base`.
-    fn invariant_at(&mut self, invariant: Id<Func>, base: Value<Place>) -> Option<Cond<Place>> {
+    pub(crate) fn invariant_at(
+        &mut self,
+        invariant: Id<Func>,
+        base: Value<Place>,
+    ) -> Option<Cond<Place>> {
         let body = self.ast.funcs[invariant].body?;
         let this = *self.names.params(invariant).first()?;
         let through = move |def: DefId| (def == this).then(|| base.clone());

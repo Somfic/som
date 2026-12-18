@@ -227,6 +227,12 @@ impl Checker<'_> {
                 if let Some(expected) = self.hints.expected_here.take() {
                     self.hints.expected = Some(self.u.intern(Ty::Optional(expected)));
                 }
+                // Inside `if x { … }`: `x` holds a value, so the `else` never runs.
+                if let Some(key) = self.key(*optional)
+                    && self.narrowed.iter().any(|n| n.key.same(&key))
+                {
+                    self.records.narrowed_fallbacks.insert(id);
+                }
                 let ty = self.infer_optional(*optional);
                 // `parse(text) else 0`: a `T!`'s `T`, or the fallback.
                 if let Some(ok) = self.outcome_inner(ty) {

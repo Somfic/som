@@ -268,6 +268,67 @@ impl<P: Clone + PartialEq> Facts<P> {
         self.facts.is_empty()
     }
 
+    /// Whether what's known contradicts itself, which only happens in code that can't run: a
+    /// `bool` place known to be both, or a chain of `a - b <= c` that adds up to less than 0.
+    pub fn contradictory(&self) -> bool {
+        let both = (self.facts.iter()).any(|f| match &f.kind {
+            FactKind::Is(p, v) => (self.facts.iter())
+                .any(|g| matches!(&g.kind, FactKind::Is(q, w) if q == p && w != v)),
+            _ => false,
+        });
+        if both {
+            return true;
+        }
+        let zero = Term::Zero;
+        let mut terms: Vec<&Term<P>> = vec![&zero];
+        let index = |t: &Term<P>, terms: &Vec<&Term<P>>| -> usize {
+            terms.iter().position(|n| *n == t).unwrap_or(terms.len())
+        };
+        let mut edges = Vec::new();
+        for fact in &self.facts {
+            if let FactKind::Le(x, y, c) = &fact.kind {
+                let i = index(x, &terms);
+                if i == terms.len() {
+                    terms.push(x);
+                }
+                let j = index(y, &terms);
+                if j == terms.len() {
+                    terms.push(y);
+                }
+                edges.push((i, j, *c));
+            }
+        }
+        for (i, t) in terms.iter().enumerate() {
+            if let Term::Place(p) = t {
+                if self.unsigned.contains(p) {
+                    edges.push((0, i, 0));
+                }
+                if let Some(&(_, min, max)) = self.limits.iter().find(|(l, ..)| l == p) {
+                    edges.push((i, 0, max));
+                    edges.push((0, i, -min));
+                }
+            }
+        }
+        // Bellman-Ford from every term at once: still shortening after a round per term is
+        // a chain that goes round and adds up to less than 0.
+        let mut dist = vec![0i128; terms.len()];
+        for _ in 0..=terms.len() {
+            let mut shorter = false;
+            for &(x, y, c) in &edges {
+                if let Some(through) = dist[x].checked_add(c)
+                    && through < dist[y]
+                {
+                    dist[y] = through;
+                    shorter = true;
+                }
+            }
+            if !shorter {
+                return false;
+            }
+        }
+        true
+    }
+
     /// Each place something is known of, once.
     pub fn places(&self) -> Vec<P> {
         let mut found: Vec<P> = Vec::new();

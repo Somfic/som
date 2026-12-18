@@ -9,6 +9,57 @@ A **warning** is shown always: the code very likely doesn't do what it reads lik
 is shown with `--hints`: it means the same written more simply. Each should have a fix when
 there's one obvious rewrite, so `som check --fix` (with `--hints` for hints) applies it.
 
+## Done since
+
+Each with one test in `crates/driver/tests/`. A fix only where there's one obvious rewrite.
+
+**Warnings**, from the prover (`5-prove/src/findings.rs`, `prover_hints.rs`):
+- `x + 1` where `x` is always its type's most: it always stops there.
+- `x << k` where `k` is always at least the width: every bit is moved out.
+- `for i in n..0` with `n` never below 0: the loop never runs.
+- A `@require` or `@contract` that can never hold.
+
+**Warnings**, from the code as written (`suspicious.rs`):
+- A loop whose every way through leaves on the first pass. No fix: what was meant isn't known.
+- `(a / b) as f64` of integers: the fraction is gone before the conversion. Not where `a % b`
+  is used too, which says it was meant.
+- `x == 0.0 / 0.0` (never true) and `!=` (always true).
+- A `///` above a statement or at the end of a block: documents nothing.
+- `x & 0`, `x * 0`, `x % 1`, `x | ~0`, `x ^ x`: the same whatever `x` is.
+
+**Hints**, from the prover: a `@require` or `@contract` that always holds; `x else y` where `x`
+always has a value; `xs.get(i) else …` with `i` always in range → `xs[i]`; an `else` that never
+runs.
+
+**Hints**, shorter forms (`shorter.rs`): `for x in xs if c`, `return x if c` (and `break`,
+`continue`), `self.x` → `.x`, `Point { x }`, `fn f() = e`, `!(a < b)` → `a >= b`, `!!x`,
+`let x = if …` for a variable set by both branches, an empty `Drop`, `?` for `else return none`
+and `else e => fail e`, `x else y` for `if x { x } else { y }`, `"{s}"` → `s`, and
+`impl Copy for T {}` → `@Copy` above `T`.
+
+**Hints**, about signatures and calls (`signatures.rs`): a `T!` function that never fails, a
+`T?` one that never gives `none`, a `&mut` parameter nothing changes through, an `any Trait`
+only one type is made into, `xs.where(p).first()` → `xs.first(p)`, `with_index()` whose index
+is never read, `assert(c)` of a `c` known while compiling, and a struct written out that's one
+of its type's constants: `vec4(0, 0, 0, 0)` → `Vec4::ZERO`. Only structs: a number is never
+said to be some constant that happens to have its value.
+
+**Fixes that broke code**, found when CI's tidy applied every hint's fix (`4b1ca6f1`), now
+mended, each with a test:
+- An `else` in an `else if` chain was removed when only the last branch left
+  (`packages/json`).
+- An `@if`'s `else` was removed: it decides which code exists, so `c::sinf` ended up in GPU
+  code (`std/math.som` and others).
+- The `v` of `@for v in T { v => … }` was renamed `_v`, making it match every variant: every
+  enum was shown as its first variant's name.
+- The `,` after a struct literal's first field written alone was removed: `P {⏎ a⏎ b: 2 }`
+  reads as a block.
+- `made[i as usize]` lost its `as`, making `for i in 0..5`'s `i` a `usize`. A conversion of
+  something whose type isn't settled yet is no longer said to be needless.
+- The formatter wrote `x as *as cstr`: a `*` ending a type is now spaced from the next `as`.
+
+CI's tidy job applies warnings' fixes only now, not hints'.
+
 ## Warnings
 
 ### A value assigned and never read
@@ -73,6 +124,10 @@ Each means the same as something simpler. All have one fix.
   obvious.
 - A `#[must_use]`-style attribute: purity is known without it.
 - Naming conventions: check first whether the parser already enforces them.
+- `let _ = e` → `e`: `let _` keeps the value until the end of the scope, which can matter.
+- Merging `match` arms with the same body: som patterns have no `|`.
+- A `pub` item nothing outside uses → `mod`/`pkg`: what's public is the author's choice of
+  API, which no use of it can tell.
 
 ## Making settled conditions smarter still
 

@@ -139,3 +139,11 @@ fn a_variants_field_default_is_laid_out_as_a_structs() {
         "enum Source { Git { url: string, at: string = \"main\" }, Local { path: string } }\n",
     );
 }
+
+#[test]
+fn a_pointer_of_nothing_in_particular_is_apart_from_what_follows() {
+    check(
+        "fn f(x: &u8, w: &W) -> cstr { let at = w as *as *Waiting<T>; x as *as cstr }\n",
+        "fn f(x: &u8, w: &W) -> cstr { let at = w as * as *Waiting<T>; x as * as cstr }\n",
+    );
+}

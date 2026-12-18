@@ -119,6 +119,8 @@ fn warnings(main: &Path) -> Vec<String> {
     (checked.warnings.iter())
         // What only an editor shows, faded, isn't what these are about.
         .filter(|w| !w.is_needless())
+        // Nor what could be written shorter.
+        .filter(|w| !matches!(w, Warning::Shorter(_)))
         .map(|w| match w {
             Warning::Library(LibraryWarning::DeclaredInHeader { functions, all, .. }) => {
                 let names: Vec<&str> = functions.iter().map(|f| f.name.as_str()).collect();
@@ -138,11 +140,15 @@ fn warnings(main: &Path) -> Vec<String> {
             | Warning::NeedlessCast(_)
             | Warning::NeedlessFrom { .. }
             | Warning::SettledCondition(_)
+            | Warning::Proven(_)
             | Warning::NeedlessParens(_)
             | Warning::NeedlessSemicolon(_)
             | Warning::NeedlessComma(_)
             | Warning::NeedlessQualifier(_)
             | Warning::Unused(_)
+            | Warning::Suspicious(_)
+            | Warning::Signature(_)
+            | Warning::Shorter(_)
             | Warning::BuildSkipped { .. } => w.kind(),
         })
         .collect()
@@ -692,7 +698,7 @@ fn declarations_the_header_already_has_are_warned_about() {
         .unwrap()
         .warnings
         .into_iter())
-    .filter(|w| !w.is_needless())
+    .filter(|w| !w.is_needless() && !matches!(w, Warning::Shorter(_)))
     .last()
     .unwrap();
     assert!(
@@ -736,6 +742,8 @@ fn fixed(main: &Path) -> String {
     let checked = check(main, &Options::default()).unwrap_or_else(|e| panic!("{e:?}"));
     let mut edits: Vec<(std::ops::Range<usize>, String)> = (checked.warnings.iter())
         .filter(|w| !w.is_needless())
+        // Nor what could be written shorter.
+        .filter(|w| !matches!(w, Warning::Shorter(_)))
         .flat_map(|w| w.to_diagnostic().fixes.into_iter().take(1))
         .flat_map(|fix| fix.edits)
         .map(|(span, text)| (span.start_offset..span.start_offset + span.length, text))

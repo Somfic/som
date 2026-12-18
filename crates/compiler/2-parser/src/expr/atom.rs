@@ -543,6 +543,9 @@ impl Parser<'_> {
         let mut base = None;
         let mut reflected = Vec::new();
         let mut count = 0;
+        // `P { a, b: 1 }`: the `,` after a first field named alone is how it's told from a
+        // block, `{ a }`, and is needed even on its own line.
+        let (noted, mut alone) = (self.ast.needless_commas.len(), None);
         let fields = self.parse_comma_list(TokenKind::CloseBrace, |p| {
             // `@for f in T { f: …, }`: written out once `T` is known, among the fields.
             if p.at_reflected_for() {
@@ -565,6 +568,9 @@ impl Parser<'_> {
             let value = if p.eat(TokenKind::Colon) {
                 p.parse_expr()?
             } else {
+                if count == 1 {
+                    alone = Some(name.span.start_offset + name.span.length);
+                }
                 let path = Path {
                     segments: vec![name.clone()],
                     variant: None,
@@ -573,6 +579,12 @@ impl Parser<'_> {
             };
             Some(Some((name, value)))
         })?;
+        if let Some(end) = alone
+            && let Some(at) = (noted..self.ast.needless_commas.len())
+                .find(|&i| self.ast.needless_commas[i].span.start_offset == end)
+        {
+            self.ast.needless_commas.remove(at);
+        }
         let fields = fields.into_iter().flatten().collect();
         self.expect(
             TokenKind::CloseBrace,

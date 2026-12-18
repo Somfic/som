@@ -304,7 +304,7 @@ impl Checker<'_> {
             return;
         }
         let side = if cast(self, lhs) { lhs } else { rhs };
-        self.records.cast_sites.insert(side, crate::CastSite::Operand);
+        self.note_cast_site(side, crate::CastSite::Operand);
     }
 
     /// `address as u12 + i as u12` as an index: the conversion of the distinct `address` to
@@ -333,7 +333,7 @@ impl Checker<'_> {
             if let Some((_, _, inner)) = self.distinct_of(from)
                 && self.u.shallow(inner) == self.u.shallow(to)
             {
-                self.records.cast_sites.insert(side, crate::CastSite::Unwrap);
+                self.note_cast_site(side, crate::CastSite::Unwrap);
                 return;
             }
         }
@@ -369,7 +369,7 @@ impl Checker<'_> {
                 if matches!(self.ast.exprs[side], Expr::Cast { .. })
                     && self.u.shallow(ty) == self.u.shallow(to)
                 {
-                    self.records.cast_sites.insert(side, crate::CastSite::Operand);
+                    self.note_cast_site(side, crate::CastSite::Operand);
                 }
             }
             widen(self, lhs, &mut lhs_ty, to);

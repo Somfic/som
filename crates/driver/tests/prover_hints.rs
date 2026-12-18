@@ -1,0 +1,277 @@
+//! What the prover finds besides what's wrong: an operation that always stops the program, a
+//! shift that moves every bit out, a range that's always empty, a `@require` or `@contract`
+//! that never holds or always does, an `else` that never runs, a `get` always inside.
+
+use som_driver::{Analysis, Options, Warning, analyze, program_root};
+
+fn analyzed(dir: &tempfile::TempDir, source: &str) -> Analysis {
+    let file = dir.path().join("main.som");
+    std::fs::write(&file, source).unwrap();
+    analyze(&program_root(&file), &Options::default())
+}
+
+/// What's found, each as `warning|hint Kind line:text`, the text what it's said of.
+fn found(source: &str) -> Vec<String> {
+    let dir = tempfile::tempdir().unwrap();
+    let analysis = analyzed(&dir, source);
+    assert!(analysis.errors.is_empty(), "{:?}", analysis.errors);
+    (analysis.warnings.iter())
+        .filter_map(|w| match w {
+            Warning::Proven(f) => Some(format!(
+                "{} {} {}:{}",
+                match w.to_diagnostic().severity {
+                    som_base::Severity::Warning => "warning",
+                    _ => "hint",
+                },
+                w.kind(),
+                f.span().start.line,
+                f.span().get_text()
+            )),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The source with each fix of what's found applied, which has to check with nothing more
+/// found.
+fn fixed(source: &str) -> String {
+    let dir = tempfile::tempdir().unwrap();
+    let analysis = analyzed(&dir, source);
+    assert!(analysis.errors.is_empty(), "{:?}", analysis.errors);
+    let mut edits: Vec<(std::ops::Range<usize>, String)> = (analysis.warnings.iter())
+        .filter(|w| matches!(w, Warning::Proven(_)))
+        .flat_map(|w| w.to_diagnostic().fixes.into_iter().take(1))
+        .flat_map(|fix| fix.edits)
+        .map(|(span, text)| (span.start_offset..span.start_offset + span.length, text))
+        .collect();
+    edits.sort_by_key(|(range, _)| std::cmp::Reverse(range.start));
+    let mut text = source.to_string();
+    for (range, replacement) in edits {
+        text.replace_range(range, &replacement);
+    }
+    let again = analyzed(&dir, &text);
+    assert!(
+        again.errors.is_empty(),
+        "the fixed program:\n{text}\n{:?}",
+        again.errors
+    );
+    text
+}
+
+#[test]
+fn arithmetic_that_always_goes_past_its_type_stops_the_program() {
+    // Not where it fits some of the time, wraps, or can't run; nor `i * 50 + 100` gone round
+    // three times, which only goes past the last time.
+    let found = found(
+        "fn twice(x: u8) -> u8 {\n\
+             if x > 200 { return x * 2 }\n\
+             if x == 0 { return x - 1 }\n\
+             if x > 100 { return x * 2 }\n\
+             if x == 255 { return x +% 1 }\n\
+             if x > 250 {\n\
+                 if x < 10 { return x * 100 }\n\
+             }\n\
+             let mut total: u8 = 0\n\
+             for i in 0..3 { total = (i as u8) * 50 + 100 }\n\
+             total + 1\n\
+         }\n\
+         fn less(a: u32, b: u32) -> u32 = if a < b { a - b } else { 0 }\n\
+         fn main() -> i32 = twice(3) as i32 + less(1, 2) as i32\n",
+    );
+    assert_eq!(
+        found,
+        [
+            "warning AlwaysStops 2:x * 2",
+            "warning AlwaysStops 3:x - 1",
+            "warning AlwaysStops 13:a - b"
+        ]
+    );
+}
+
+#[test]
+fn a_shift_by_the_width_or_more_moves_every_bit_out() {
+    let found = found(
+        "fn out(x: u32, k: u32) -> u32 {\n\
+             if k >= 32 { return x << k }\n\
+             if k >= 31 { return x >> k }\n\
+             x\n\
+         }\n\
+         fn main() -> i32 = out(1, 2) as i32\n",
+    );
+    assert_eq!(found, ["warning ShiftedOut 2:x << k"]);
+}
+
+#[test]
+fn a_range_known_to_be_empty_never_runs_its_loop() {
+    // Not `0..0`, written to be empty; nor `m..0` of an `m` that can be below 0; nor `a..=b`
+    // of an `a` that's `b`; nor `0..n`.
+    let found = found(
+        "fn down(n: u32, m: i32, a: i32, b: i32) -> i32 {\n\
+             let mut t = 0\n\
+             for i in n..0 { t += i as i32 }\n\
+             for i in 10..0 { t += i }\n\
+             if a >= b {\n\
+                 for i in a..b { t += i }\n\
+             }\n\
+             if a == b {\n\
+                 for i in a..=b { t += i }\n\
+             }\n\
+             for i in 0..0 { t += i }\n\
+             for i in 0..n { t += i as i32 }\n\
+             for i in m..0 { t += i }\n\
+             t\n\
+         }\n\
+         fn main() -> i32 = down(1, -2, 1, 2)\n",
+    );
+    assert_eq!(
+        found,
+        [
+            "warning EmptyRange 3:n..0",
+            "warning EmptyRange 4:10..0",
+            "warning EmptyRange 6:a..b"
+        ]
+    );
+}
+
+#[test]
+fn a_require_or_contract_that_never_holds_is_a_warning() {
+    // Not `n < 10`, which the type leaves possible.
+    let found = found(
+        "@require n < 0, \"below zero\"\n\
+         fn never(n: u32) -> u32 = n\n\
+         @contract .count < 0\n\
+         struct Nothing { count: u32 }\n\
+         @require n < 10\n\
+         fn fine(n: u32) -> u32 = n\n\
+         fn main() -> i32 = fine(1) as i32\n",
+    );
+    assert_eq!(
+        found,
+        [
+            "warning NeverHolds 1:n < 0",
+            "warning NeverHolds 3:.count < 0"
+        ]
+    );
+}
+
+#[test]
+fn a_require_or_contract_that_always_holds_is_removed() {
+    let source = "@require n >= 0\n\
+                  @require m > 3, \"more than three\"\n\
+                  @require m > 2\n\
+                  @contract result >= 0\n\
+                  fn sum(n: u32, m: i32) -> usize = (n as i32 + m) as usize\n\
+                  @contract .count >= 0\n\
+                  @contract .count <= .limit\n\
+                  struct Counter { count: u32, limit: u32 }\n\
+                  fn main() -> i32 {\n\
+                      let c = Counter { count: 0, limit: 1 }\n\
+                      sum(1, 4) as i32 + c.count as i32\n\
+                  }\n";
+    // Not `m > 3`, nor `.count <= .limit`: their types say nothing of them. `m > 2` is said
+    // by `m > 3` before it.
+    assert_eq!(
+        found(source),
+        [
+            "hint AlwaysHolds 1:n >= 0",
+            "hint AlwaysHolds 3:m > 2",
+            "hint AlwaysHolds 4:result >= 0",
+            "hint AlwaysHolds 6:.count >= 0"
+        ]
+    );
+    assert_eq!(
+        fixed(source),
+        "@require m > 3, \"more than three\"\n\
+         fn sum(n: u32, m: i32) -> usize = (n as i32 + m) as usize\n\
+         @contract .count <= .limit\n\
+         struct Counter { count: u32, limit: u32 }\n\
+         fn main() -> i32 {\n\
+             let c = Counter { count: 0, limit: 1 }\n\
+             sum(1, 4) as i32 + c.count as i32\n\
+         }\n"
+    );
+}
+
+#[test]
+fn an_else_that_never_runs_is_removed() {
+    // Not outside the `if`, nor once it's been made `none`; for a `T!`, not of one that can
+    // fail, nor the standard library's, which may one day; and with no fix, as a `T!` without
+    // its `else` is still one.
+    let source = "fn find(n: i32) -> i32? = if n > 0 n else none\n\
+                  fn plain(n: i32) -> i32! = n + 1\n\
+                  fn checked(n: i32) -> i32! {\n\
+                      if n < 0 { fail \"below zero\" }\n\
+                      n\n\
+                  }\n\
+                  fn main() -> i32 {\n\
+                      let mut x = find(3)\n\
+                      let mut t = 0\n\
+                      if x {\n\
+                          t += x else 5\n\
+                      }\n\
+                      t += x else 6\n\
+                      if x {\n\
+                          x = none\n\
+                          t += x else 7\n\
+                      }\n\
+                      t += plain(2) else 0\n\
+                      t += checked(2) else 0\n\
+                      t + (u32::parse(\"3\") else 0) as i32\n\
+                  }\n";
+    assert_eq!(
+        found(source),
+        ["hint NeedlessElse 11:else 5", "hint NeedlessElse 18:else 0"]
+    );
+    let fixed = fixed(source);
+    assert!(fixed.contains("if x {\nt += x\n}"), "{fixed}");
+    assert!(fixed.contains("t += x else 6\n"), "{fixed}");
+    assert!(fixed.contains("t += plain(2) else 0\n"), "{fixed}");
+}
+
+#[test]
+fn a_get_whose_index_is_always_inside_is_an_index() {
+    // Not `i + 1`, which can be the length, nor `9`, which nothing says is inside.
+    let source = "struct Bag { items: List<i32> }\n\
+                  impl Bag {\n\
+                      fn first(&self) -> i32 {\n\
+                          if .items.len > 0 {\n\
+                              return *(.items.get(0) else return 0)\n\
+                          }\n\
+                          0\n\
+                      }\n\
+                  }\n\
+                  fn sum(xs: &[i32]) -> i32 {\n\
+                      let mut t = 0\n\
+                      for i in 0..xs.len {\n\
+                          t += xs.get(i) else 0\n\
+                          t += xs.get(i + 1) else 0\n\
+                      }\n\
+                      t + (xs.get(9) else 0)\n\
+                  }\n\
+                  fn listed(list: &List<i32>, i: usize) -> i32 {\n\
+                      if i < list.len {\n\
+                          let v = list.get(i) else return 0\n\
+                          return *v\n\
+                      }\n\
+                      0\n\
+                  }\n\
+                  fn main() -> i32 {\n\
+                      let mut list: List<i32> = List::empty()\n\
+                      list.push(1)\n\
+                      let bag = Bag { items: List::empty() }\n\
+                      sum(&[1, 2]) + listed(&list, 0) + bag.first()\n\
+                  }\n";
+    assert_eq!(
+        found(source),
+        [
+            "hint GetInRange 5:.items.get(0) else return 0",
+            "hint GetInRange 13:xs.get(i) else 0",
+            "hint GetInRange 20:list.get(i) else return 0"
+        ]
+    );
+    // A copy as it is, a reference lent, and `*(…)` of one the element itself.
+    let fixed = fixed(source);
+    assert!(fixed.contains("return .items[0]\n"), "{fixed}");
+    assert!(fixed.contains("t += xs[i]\n"), "{fixed}");
+    assert!(fixed.contains("let v = &list[i]\n"), "{fixed}");
+}

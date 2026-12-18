@@ -251,7 +251,7 @@ impl Checker<'_> {
             self.hints.expected = Some(index_ty);
             let found = self.infer(index);
             if matches!(self.ast.exprs[index], Expr::Cast { .. }) {
-                self.records.cast_sites.insert(index, crate::CastSite::Index);
+                self.note_cast_site(index, crate::CastSite::Index);
             }
             self.note_unwrapped_in_index(index);
             let distinct_integer = self

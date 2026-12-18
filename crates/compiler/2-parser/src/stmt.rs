@@ -11,6 +11,15 @@ use crate::{Parser, StmtOrExpr};
 const RUST_SOME: &str = "Some";
 
 impl Parser<'_> {
+    /// A `///` above a statement documents nothing; above a `use` or `@const` in a block it
+    /// says what that is.
+    pub(crate) fn note_stray_doc_above_stmt(&mut self) {
+        let declares = self.at(TokenKind::Use) || self.at(TokenKind::Builtin) && self.at_const(0);
+        if !declares {
+            self.note_stray_doc();
+        }
+    }
+
     pub(crate) fn parse_stmt_or_expr(&mut self) -> StmtOrExpr {
         // `pass`, `switch (x) { … }`: other languages' statements, reported and read past.
         let start = self.current_span();
@@ -955,6 +964,7 @@ impl Parser<'_> {
         let mut value = None;
         while !self.at(TokenKind::CloseBrace) && !self.at_eof() {
             let before = self.pos;
+            self.note_stray_doc_above_stmt();
             match self.parse_stmt_or_expr() {
                 StmtOrExpr::Stmt(stmt) => {
                     stmts.push(stmt);
@@ -970,6 +980,8 @@ impl Parser<'_> {
                 StmtOrExpr::Error => self.recover(RecoveryLevel::Statement),
             }
         }
+        // `/// …` with only the `}` after it.
+        self.note_stray_doc();
 
         // Unclosed at the end of the file, as while it's being typed, the block keeps what's in
         // it: `fn main() {` with no `}` yet still declares its variables.

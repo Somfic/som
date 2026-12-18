@@ -115,7 +115,7 @@ impl Prover<'_> {
 
     /// Whether `expr` reads a variable, a parameter or a field of one: `while true` and
     /// `if DEBUG` are as they're meant to be.
-    fn reads_variable(&self, expr: Id<Expr>) -> bool {
+    pub(crate) fn reads_variable(&self, expr: Id<Expr>) -> bool {
         match &self.ast.exprs[expr] {
             Expr::Var(_) => (self.names.expr(expr))
                 .is_some_and(|def| self.names.def(def).kind.is_variable()),

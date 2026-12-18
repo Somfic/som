@@ -1,0 +1,583 @@
+//! What's found besides what's wrong: code that very likely doesn't do what it reads like (an
+//! operation that always stops the program, a shift that moves every bit out, a range with
+//! nothing in it, a `@require` or `@contract` that never holds), and code that could say the
+//! same more simply (a `@require` or `@contract` that always holds, an `else` that never runs,
+//! a `get` whose index is always inside). What's worked out with what's known is only found
+//! if it's so every time it's gone through, and never from code that can't run.
+
+use som_ast::{BinOp, Expr, Func, Id, Overflow, Stmt, Struct};
+use som_base::message::code;
+use som_base::{Fix, Span, msg};
+use som_lang::{LangStruct, LangTrait};
+use som_resolve::DefKind;
+use som_typeck::{ArrayMethod, Ty};
+
+use crate::facts::{Compare, Cond, Value};
+use crate::values::arithmetic_range;
+use crate::{Place, Prover, as_is};
+
+/// Something found in a program that isn't wrong.
+#[derive(Debug, Clone)]
+pub enum Found {
+    /// `x + 1` where `x` is always the most its type holds: wherever it's worked out, it
+    /// goes past an end of its type, and the program stops.
+    AlwaysStops {
+        span: Span,
+        /// The operator, `+`, and the type: `u8`.
+        op: String,
+        ty: String,
+        /// The least and most it would be, if what's known says: past what `ty` holds.
+        range: Option<(i128, i128)>,
+    },
+    /// `x << k` where `k` is always at least the type's width: every bit is moved out.
+    ShiftedOut {
+        span: Span,
+        op: String,
+        ty: String,
+        bits: u32,
+    },
+    /// `for i in n..0` of an `n` never below 0: the loop never runs.
+    EmptyRange {
+        span: Span,
+        start: String,
+        end: String,
+    },
+    /// A `@require` or `@contract` that can never hold, from types or what's said before it.
+    NeverHolds { span: Span, of: Attribute },
+    /// A `@require` or `@contract` that always holds, from types or what's said before it:
+    /// it says nothing. The fix removes its line.
+    AlwaysHolds {
+        span: Span,
+        of: Attribute,
+        fix: Option<Fix>,
+    },
+    /// `x else y` where `x` always holds a value, inside `if x { … }`; or a call of a function
+    /// giving a `T!` that never fails. The span is ` else y`.
+    NeedlessElse {
+        span: Span,
+        /// What's before the `else`, as written.
+        value: String,
+        /// The function that never fails, for a `T!`.
+        never_fails: Option<String>,
+        fix: Option<Fix>,
+    },
+    /// `xs.get(i) else …` where `i` is always inside `xs`: `xs[i]`.
+    GetInRange { span: Span, get: String, fix: Fix },
+}
+
+/// What a `@require` or `@contract` is of.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Attribute {
+    /// A function's `@require`.
+    Require { func: String },
+    /// A function's `@contract`, of what it gives.
+    Contract { func: String },
+    /// A struct's `@contract`, of every one.
+    StructContract { strukt: String },
+}
+
+impl Found {
+    pub fn span(&self) -> &Span {
+        match self {
+            Found::AlwaysStops { span, .. }
+            | Found::ShiftedOut { span, .. }
+            | Found::EmptyRange { span, .. }
+            | Found::NeverHolds { span, .. }
+            | Found::AlwaysHolds { span, .. }
+            | Found::NeedlessElse { span, .. }
+            | Found::GetInRange { span, .. } => span,
+        }
+    }
+}
+
+/// What's seen of something each time it's gone through: `Some(true)` while it's been so
+/// every time.
+fn note<K: std::hash::Hash + Eq>(seen: &mut std::collections::HashMap<K, bool>, key: K, so: bool) {
+    *seen.entry(key).or_insert(true) &= so;
+}
+
+impl Prover<'_> {
+    /// Whether what's found here is noted: not in a function proven with stand-ins, nor
+    /// while only trying what holds each time round a loop.
+    fn noting(&self) -> bool {
+        !self.quiet && self.trying == 0
+    }
+
+    /// `so`, what's found with what's known here, where it says anything: not in code that
+    /// can't run, where anything holds. Only worked out for what would be found.
+    fn telling(&self, so: bool) -> Option<bool> {
+        match so && self.facts.contradictory() {
+            true => None,
+            false => Some(so),
+        }
+    }
+
+    /// `lhs op rhs`, `expr`, of a `+`, `-` or `*` that stops the program where it goes past
+    /// an end of its type: whether it always does. Of variables only: what's of constants
+    /// alone is worked out while compiling.
+    pub(crate) fn note_stops(&mut self, expr: Id<Expr>, op: BinOp, lhs: Id<Expr>, rhs: Id<Expr>) {
+        if op.overflow() != Some(Overflow::Stop) || self.typed.operator_trait(expr).is_some() {
+            return;
+        }
+        let Some(int) = self.int_ty(expr) else {
+            return;
+        };
+        if !self.reads_variable(expr) || !self.noting() {
+            return;
+        }
+        let (min, max) = (int.min(), int.max().min(i128::MAX as u128) as i128);
+        let range = match (self.range_of(lhs), self.range_of(rhs)) {
+            (Some(a), Some(b)) => arithmetic_range(op.plain(), a, b),
+            _ => None,
+        };
+        let past = range.is_some_and(|(least, most)| most < min || least > max);
+        // `a - b` of unsigned numbers where `a` is always below `b`.
+        let below = !past
+            && op == BinOp::Subtract
+            && !int.is_signed()
+            && match (self.known_value(lhs), self.known_value(rhs)) {
+                (Some(a), Some(b)) => self.facts.holds(&Cond::compare(&a, Compare::Less, &b)),
+                _ => false,
+            };
+        let Some(stops) = self.telling(past || below) else {
+            return;
+        };
+        note(&mut self.stops, expr, stops);
+        if past {
+            self.stop_ranges.insert(expr, range);
+        }
+    }
+
+    /// `lhs << rhs` or `lhs >> rhs`, `expr`: whether it always moves every bit out, by at
+    /// least its type's width.
+    pub(crate) fn note_shift(&mut self, expr: Id<Expr>, op: BinOp, rhs: Id<Expr>) {
+        if !matches!(op, BinOp::ShiftLeft | BinOp::ShiftRight)
+            || self.typed.operator_trait(expr).is_some()
+        {
+            return;
+        }
+        let Some(int) = self.int_ty(expr) else {
+            return;
+        };
+        if !self.reads_variable(expr) || !self.noting() {
+            return;
+        }
+        let out = self
+            .range_of(rhs)
+            .is_some_and(|(least, _)| least >= int.bits() as i128);
+        if let Some(out) = self.telling(out) {
+            note(&mut self.shifted_out, expr, out);
+        }
+    }
+
+    /// `for … in iterable`, `stmt`: whether its range is always empty. Of a variable, `n..0`;
+    /// or numbers written out going down, `10..0`.
+    pub(crate) fn note_empty_range(&mut self, stmt: Id<Stmt>, iterable: Id<Expr>) {
+        let Expr::Range {
+            start,
+            end: Some(end),
+            inclusive,
+        } = self.ast.exprs[iterable]
+        else {
+            return;
+        };
+        let reads = start.is_some_and(|s| self.reads_variable(s)) || self.reads_variable(end);
+        let written = start.is_some_and(|s| matches!(self.ast.exprs[s], Expr::Int(_)))
+            && matches!(self.ast.exprs[end], Expr::Int(_));
+        if !(reads || written) || !self.is_integer(end) || !self.noting() {
+            return;
+        }
+        let from = match start {
+            Some(start) => self.known_value(start),
+            None => Some(Value::number(0)),
+        };
+        let below = if inclusive {
+            Compare::LessOrEqual
+        } else {
+            Compare::Less
+        };
+        let empty = match (from, self.known_value(end)) {
+            // `0..0` written out is empty on purpose.
+            (Some(a), Some(b)) if written => {
+                self.facts.holds(&Cond::compare(&a, Compare::Greater, &b))
+            }
+            (Some(a), Some(b)) => self.facts.refuted(&Cond::compare(&a, below, &b)),
+            _ => false,
+        };
+        // From what each can be: `a..b` of an `a` at least 10 and a `b` at most 5.
+        let empty = empty
+            || (!written
+                && match (
+                    start.map_or(Some((0, 0)), |s| self.range_of(s)),
+                    self.range_of(end),
+                ) {
+                    (Some((least, _)), Some((_, most))) => match inclusive {
+                        true => least > most,
+                        false => least >= most,
+                    },
+                    _ => false,
+                });
+        if let Some(empty) = self.telling(empty) {
+            note(&mut self.empty_ranges, stmt, empty);
+        }
+    }
+
+    /// `optional else fallback`, `id`: an `else` that never runs, and a `get` that always has
+    /// a value.
+    pub(crate) fn note_fallback(&mut self, id: Id<Expr>, optional: Id<Expr>) {
+        if self.quiet || self.trying > 0 {
+            return;
+        }
+        if self.typed.is_narrowed_fallback(id) {
+            self.needless_elses.insert(id, None);
+            return;
+        }
+        if let Some(func) = self.never_fails(optional) {
+            self.needless_elses.insert(id, Some(func));
+            return;
+        }
+        if let Some(inside) = self
+            .get_inside(optional)
+            .and_then(|inside| self.telling(inside))
+        {
+            note(&mut self.gets, id, inside);
+        }
+    }
+
+    /// The function `call` calls, if it gives a `T!` and never fails: one of the program's own,
+    /// which says nothing of what it fails with, and implements no trait's method.
+    fn never_fails(&self, call: Id<Expr>) -> Option<Id<Func>> {
+        let func = match self.ast.exprs[call] {
+            Expr::Call { .. } => self.callee(call)?,
+            Expr::MethodCall { .. } => self.method(call)?,
+            _ => return None,
+        };
+        let outcome = self.names.lang_struct(LangStruct::Outcome)?;
+        if !matches!(*self.typed.ty(self.typed.expr(call)), Ty::Struct(def, _) if def == outcome) {
+            return None;
+        }
+        let own = !self
+            .ast
+            .is_precompiled(self.names.def(self.names.func(func)).module);
+        let declared = &self.ast.funcs[func];
+        if !own
+            || declared.in_trait
+            || declared.body.is_none()
+            || self.trait_declaration(func).is_some()
+            || self.typed.failures.declared.contains_key(&func)
+        {
+            return None;
+        }
+        let set = self.typed.failures.sets.get(&func)?;
+        (set.kinds.is_empty() && !set.anything).then_some(func)
+    }
+
+    /// Of `xs.get(i)`, `get` of an array, a slice or what implements `Index`: whether `i` is
+    /// known to be inside `xs`. `None` for anything else.
+    fn get_inside(&mut self, optional: Id<Expr>) -> Option<bool> {
+        let Expr::MethodCall {
+            receiver, ref args, ..
+        } = self.ast.exprs[optional]
+        else {
+            return None;
+        };
+        let &[index] = &args[..] else {
+            return None;
+        };
+        if let Some(method) = self.typed.array_method(optional) {
+            if !matches!(
+                method,
+                ArrayMethod::Get | ArrayMethod::GetRef | ArrayMethod::GetMut
+            ) {
+                return None;
+            }
+            let len = self.len_of(receiver)?;
+            return Some(self.inside_len(index, &len));
+        }
+        let at = self.index_at(optional)?;
+        Some(
+            self.unproven(optional, at, 1, Some(receiver), &[index])
+                .is_empty(),
+        )
+    }
+
+    /// Of a call of `Index`'s `get` or `IndexMut`'s `get_mut`: the trait's `at` or `at_mut`,
+    /// whose `@require` `xs[i]` has to keep.
+    fn index_at(&self, call: Id<Expr>) -> Option<Id<Func>> {
+        let func = self.method(call)?;
+        let declared = self.trait_declaration(func).unwrap_or(func);
+        let name = &*self.ast.funcs[declared].name.name;
+        let (lang, at) = match name {
+            "get" => (LangTrait::Index, "at"),
+            "get_mut" => (LangTrait::IndexMut, "at_mut"),
+            _ => return None,
+        };
+        let DefKind::Trait(t) = self.names.def(self.names.lang(lang)?).kind else {
+            return None;
+        };
+        let methods = &self.ast.traits[t].methods;
+        if !methods.contains(&declared) {
+            return None;
+        }
+        (methods.iter().copied()).find(|&m| &*self.ast.funcs[m].name.name == at)
+    }
+
+    /// Function `func`'s own `@require`s and `@contract`s, each with what its types and the ones
+    /// before it say: one that always holds says nothing, and one that never does means it
+    /// can't be called.
+    pub(crate) fn judge_func_attributes(&mut self, func: Id<Func>) {
+        let ast = self.ast;
+        let declared = &ast.funcs[func];
+        if (declared.requires.is_empty() && declared.ensures.is_empty())
+            || self.trait_declaration(func).is_some()
+        {
+            return;
+        }
+        let name = declared.name.name.to_string();
+        self.facts = crate::facts::Facts::default();
+        self.place_ints.clear();
+        self.impl_block = self.names.impl_of(func);
+        self.proving = Some(func);
+        self.assume_invariants(func);
+        for clause in &declared.requires {
+            let of = Attribute::Require { func: name.clone() };
+            let cond = self.cond(clause.condition, true, &as_is);
+            self.judge_attribute(clause.condition, &cond, of, true);
+            self.facts.assume(&cond);
+        }
+        for clause in &declared.ensures {
+            let of = Attribute::Contract { func: name.clone() };
+            let cond = self.cond(clause.condition, true, &as_is);
+            // One that never holds is wrong wherever it gives a value, which is said there.
+            self.judge_attribute(clause.condition, &cond, of, false);
+            self.facts.assume(&cond);
+        }
+    }
+
+    /// Struct `strukt`'s `@contract`s, each with what its fields' types and the ones before it
+    /// say.
+    pub(crate) fn judge_struct_contracts(&mut self, strukt: Id<Struct>) {
+        let owner = self.names.strukt(strukt);
+        let name = self.ast.structs[strukt].name.name.to_string();
+        let contracts = self.contracts_of(owner);
+        let Some(&this) = contracts
+            .first()
+            .and_then(|&c| self.names.params(c).first())
+        else {
+            return;
+        };
+        self.facts = crate::facts::Facts::default();
+        self.place_ints.clear();
+        self.proving = None;
+        for contract in contracts {
+            self.impl_block = self.names.impl_of(contract);
+            let Some(body) = self.ast.funcs[contract].body else {
+                continue;
+            };
+            let base = Value::place(Place::var(this));
+            let Some(cond) = self.invariant_at(contract, base) else {
+                continue;
+            };
+            let of = Attribute::StructContract {
+                strukt: name.clone(),
+            };
+            self.judge_attribute(body, &cond, of, true);
+            self.facts.assume(&cond);
+        }
+    }
+
+    /// Notes what `cond`, `condition` of a `@require` or `@contract`, is with what's known: if
+    /// it never holds only where `never` is worth saying.
+    fn judge_attribute(
+        &mut self,
+        condition: Id<Expr>,
+        cond: &Cond<Place>,
+        of: Attribute,
+        never: bool,
+    ) {
+        if self.facts.contradictory() || !self.reads_variable(condition) {
+            return;
+        }
+        let span = self.ast.exprs.span(condition).clone();
+        if self.facts.holds(cond) && !self.facts.refuted(cond) {
+            let fix = attribute_line(&span).map(|line| {
+                let text = line.get_text().trim().to_string();
+                Fix::replace(msg!["remove ", code(text)], line, "")
+            });
+            self.found.push(Found::AlwaysHolds { span, of, fix });
+        } else if never && self.facts.refuted(cond) {
+            self.found.push(Found::NeverHolds { span, of });
+        }
+    }
+
+    /// What's found, once everything's been gone through.
+    pub(crate) fn findings(&mut self) -> Vec<Found> {
+        let mut found = std::mem::take(&mut self.found);
+        let text = |p: &Self, e: Id<Expr>| p.ast.exprs.span(e).get_text().to_string();
+        for (&expr, _) in self.stops.iter().filter(|&(_, &so)| so) {
+            let Expr::Binary { op, .. } = self.ast.exprs[expr] else {
+                continue;
+            };
+            found.push(Found::AlwaysStops {
+                span: self.ast.exprs.span(expr).clone(),
+                op: op.symbol().to_string(),
+                ty: self
+                    .int_ty(expr)
+                    .map_or(String::new(), |int| int.name().to_string()),
+                range: self.stop_ranges.get(&expr).copied().flatten(),
+            });
+        }
+        for (&expr, _) in self.shifted_out.iter().filter(|&(_, &so)| so) {
+            let (Expr::Binary { op, .. }, Some(int)) = (&self.ast.exprs[expr], self.int_ty(expr))
+            else {
+                continue;
+            };
+            found.push(Found::ShiftedOut {
+                span: self.ast.exprs.span(expr).clone(),
+                op: op.symbol().to_string(),
+                ty: int.name().to_string(),
+                bits: int.bits(),
+            });
+        }
+        for (&stmt, _) in self.empty_ranges.iter().filter(|&(_, &so)| so) {
+            let som_ast::Stmt::For { iterable, .. } = self.ast.stmts[stmt] else {
+                continue;
+            };
+            let Expr::Range {
+                start,
+                end: Some(end),
+                ..
+            } = self.ast.exprs[iterable]
+            else {
+                continue;
+            };
+            found.push(Found::EmptyRange {
+                span: self.ast.exprs.span(iterable).clone(),
+                start: start.map_or("0".to_string(), |s| text(self, s)),
+                end: text(self, end),
+            });
+        }
+        for (&id, &never_fails) in &self.needless_elses {
+            let Expr::Fallback { optional, .. } = self.ast.exprs[id] else {
+                continue;
+            };
+            let (whole, value) = (self.ast.exprs.span(id), self.ast.exprs.span(optional));
+            let after = value.start_offset + value.length;
+            let removed = Span::from_range(
+                after..whole.start_offset + whole.length,
+                whole.source.clone(),
+            );
+            let shown = removed.get_text().trim_start().len();
+            let span = Span::from_range(
+                whole.start_offset + whole.length - shown..whole.start_offset + whole.length,
+                whole.source.clone(),
+            );
+            // A `T!` without its `else` is still a `T!`: nothing to write instead.
+            let fix = never_fails.is_none().then(|| {
+                Fix::replace(
+                    msg!["remove ", code(span.get_text().to_string())],
+                    removed,
+                    "",
+                )
+            });
+            found.push(Found::NeedlessElse {
+                span,
+                value: value.get_text().to_string(),
+                never_fails: never_fails.map(|f| self.ast.funcs[f].name.name.to_string()),
+                fix,
+            });
+        }
+        for (&id, _) in self.gets.iter().filter(|&(_, &so)| so) {
+            let Expr::Fallback { optional, .. } = self.ast.exprs[id] else {
+                continue;
+            };
+            let Expr::MethodCall {
+                receiver, ref args, ..
+            } = self.ast.exprs[optional]
+            else {
+                continue;
+            };
+            // What `get` gives: a copy, or `&` or `&mut` of the element.
+            let lent = match *self.typed.ty(self.typed.expr(id)) {
+                Ty::Ref { mutable: true, .. } => "&mut ",
+                Ty::Ref { .. } => "&",
+                _ => "",
+            };
+            let indexed = format!(
+                "{}[{}]",
+                self.ast.receiver_text(receiver),
+                text(self, args[0])
+            );
+            let span = self.ast.exprs.span(id).clone();
+            // `*(xs.get(i) else …)`: `xs[i]`, rather than `*(&xs[i])`.
+            let (replaced, index) = match deref_around(&span) {
+                Some(around) if !lent.is_empty() => (around, indexed),
+                _ => (span.clone(), format!("{lent}{indexed}")),
+            };
+            found.push(Found::GetInRange {
+                get: text(self, optional),
+                fix: Fix::replace(msg!["write ", code(index.clone())], replaced, index),
+                span,
+            });
+        }
+        found.sort_by_key(|f| {
+            (
+                f.span().source.identifier().to_string(),
+                f.span().start_offset,
+            )
+        });
+        found
+    }
+}
+
+/// `*(…)` around what's at `span`, written so: the whole of it. Not `a *(…)`, a product.
+fn deref_around(span: &Span) -> Option<Span> {
+    let text = span.source.content();
+    let end = span.start_offset + span.length;
+    let before = text[..span.start_offset]
+        .trim_end()
+        .strip_suffix('(')?
+        .trim_end()
+        .strip_suffix('*')?;
+    let word = before
+        .trim_end()
+        .rsplit(|c: char| !(c.is_alphanumeric() || c == '_'))
+        .next()
+        .unwrap_or("");
+    let keyword = ["return", "in", "else", "if", "while", "match"].contains(&word);
+    let operand = !keyword
+        && before
+            .trim_end()
+            .ends_with(|c: char| c.is_alphanumeric() || "_)]\"'".contains(c));
+    let after = text[end..].len() - text[end..].trim_start().len();
+    if operand || !text[end + after..].starts_with(')') {
+        return None;
+    }
+    Some(Span::from_range(
+        before.len()..end + after + 1,
+        span.source.clone(),
+    ))
+}
+
+/// The line of the `@require` or `@contract` whose condition is at `condition`, with its line
+/// break: what removing it removes. `None` where something else shares the line.
+fn attribute_line(condition: &Span) -> Option<Span> {
+    let text = condition.source.content();
+    let start = text[..condition.start_offset]
+        .rfind('\n')
+        .map_or(0, |n| n + 1);
+    let before = text[start..condition.start_offset].trim();
+    if before != "@require" && before != "@contract" {
+        return None;
+    }
+    let after = condition.start_offset + condition.length;
+    let end = text[after..]
+        .find('\n')
+        .map_or(text.len(), |n| after + n + 1);
+    // Only what it means may follow: `, "a position in it"`.
+    let rest = text[after..end].trim();
+    if !rest.is_empty() && !rest.starts_with(',') {
+        return None;
+    }
+    Some(Span::from_range(start..end, condition.source.clone()))
+}

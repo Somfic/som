@@ -215,6 +215,9 @@ fn variables(
                 Stmt::Let { mutable, .. } | Stmt::For { mutable, .. } => *mutable,
                 _ => continue,
             },
+            // `@for v in T { v => … }`: each copy's `v` is a variant's name the compiler
+            // wrote there, not a name to rename.
+            DefKind::Binding(_) if *d.span.get_text() != *d.name => continue,
             DefKind::Binding(p) if mine(ast, p) => {
                 matches!(ast.patterns[p], Pattern::Binding { mutable: true, .. })
             }
@@ -421,6 +424,31 @@ fn jumps(ast: &Ast, found: &mut Vec<Unused>) {
             lists.push((stmts, *value));
         }
     }
+    // The `if` each `else if` is the `else` of, with that `if`'s own branch.
+    let mut chained: HashMap<Id<Stmt>, (Id<Stmt>, &[Id<Stmt>])> = HashMap::new();
+    for (id, stmt) in ast.stmts.iter() {
+        if let Stmt::If {
+            then,
+            otherwise: Some(otherwise),
+            ..
+        } = stmt
+            && let [only] = otherwise[..]
+            && matches!(ast.stmts[only], Stmt::If { .. })
+        {
+            chained.insert(only, (id, then));
+        }
+    }
+    // `if a { x } else if b { return } else { y }`: `y` going after the chain would run after
+    // `x` too. Only when every branch before it leaves can an `else` in a chain go.
+    let earlier_leave = |mut id: Id<Stmt>| {
+        while let Some(&(parent, then)) = chained.get(&id) {
+            if !list_leaves(ast, then) {
+                return false;
+            }
+            id = parent;
+        }
+        true
+    };
     for (id, stmt) in ast.stmts.iter() {
         if !mine(ast, id) {
             continue;
@@ -435,6 +463,11 @@ fn jumps(ast: &Ast, found: &mut Vec<Unused>) {
                 lists.push((then, None));
                 if let Some(otherwise) = otherwise {
                     lists.push((otherwise, None));
+                    // `@if GPU { return … } else { … }`: the `else` decides what code exists,
+                    // and what's in it may not be there for the other branch's systems.
+                    if ast.settled.contains(&id) || !earlier_leave(id) {
+                        continue;
+                    }
                     if let Some(found_else) = needless_else(ast, id, then, otherwise) {
                         found.push(found_else);
                     }
@@ -476,7 +509,7 @@ fn jumps(ast: &Ast, found: &mut Vec<Unused>) {
 }
 
 /// `span` with the rest of its first and last lines, if nothing else is on them.
-fn whole_lines(span: &Span) -> Span {
+pub(crate) fn whole_lines(span: &Span) -> Span {
     let text = span.source.content();
     let (start, end) = (span.start_offset, span.start_offset + span.length);
     let line_start = text[..start].rfind('\n').map_or(0, |n| n + 1);

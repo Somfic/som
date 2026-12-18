@@ -7,14 +7,15 @@ use som::c
 fn name_at() -> usize {
     @if WINDOWS {
         return 8
-    }
-    @if MACOS {
-        return 21
     } else {
-        @if WEB {
-            return 9
+        @if MACOS {
+            return 21
         } else {
-            return 19
+            @if WEB {
+                return 9
+            } else {
+                return 19
+            }
         }
     }
 }
@@ -23,11 +24,12 @@ fn name_at() -> usize {
 fn open_dir(path: &string) -> *{
     @if MACOS {
         return c::opendir(path.c_str) as *
-    }
-    @if WINDOWS {
-        return c::opendir(path.c_str) as *
     } else {
-        return c::opendir(path.c_str)
+        @if WINDOWS {
+            return c::opendir(path.c_str) as *
+        } else {
+            return c::opendir(path.c_str)
+        }
     }
 }
 
@@ -35,11 +37,12 @@ fn open_dir(path: &string) -> *{
 fn next_entry(dir: *) -> *{
     @if MACOS {
         return c::readdir(dir as c::DIR)
-    }
-    @if WINDOWS {
-        return c::readdir(dir as c::DIR)
     } else {
-        return c::readdir(dir)
+        @if WINDOWS {
+            return c::readdir(dir as c::DIR)
+        } else {
+            return c::readdir(dir)
+        }
     }
 }
 
