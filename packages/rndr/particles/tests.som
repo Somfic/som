@@ -1,0 +1,55 @@
+// `som test packages/rndr` runs these, with the rest of the engine's.
+
+fn near(a: f32, b: f32) -> bool = (a - b).abs() < 0.0001
+
+@test
+fn bursts_are_given_tickets_in_turn_and_cut_to_the_room_there_is() {
+    let mut queued: List<Emit> = List::empty()
+    queued.push(Emit::point(vec3(0.0, 0.0, 0.0), 3))
+    queued.push(Emit::point(vec3(1.0, 0.0, 0.0), 4))
+    queued.push(Emit::point(vec3(2.0, 0.0, 0.0), 5))
+    let (bursts, total) = taken(&queued, 9)
+    assert(total == 9, "the pool's room is all of it: {total}")
+    assert(bursts.len == 3, "each finds some room: {bursts.len}")
+    let first = bursts.get(0) else return
+    let second = bursts.get(1) else return
+    let third = bursts.get(2) else return
+    assert(first.first == 0 && first.count == 3, "the first takes tickets 0 to 2")
+    assert(second.first == 3 && second.count == 4, "the second the next four")
+    assert(third.first == 7 && third.count == 2, "the third the two left: {third.count}")
+    let (full, _) = taken(&queued, 3)
+    assert(full.len == 1, "a pool the first fills leaves the others out: {full.len}")
+    let (all, every) = taken(&queued, 100)
+    let last = all.get(2) else return
+    assert(every == 12 && last.first == 7 && last.count == 5, "with room, each as asked")
+}
+
+@test
+fn a_particle_rises_slows_and_ages() {
+    let mut p = Particle {
+        position: vec3(0.0, 0.0, 0.0)
+        age: 0.0
+        velocity: vec3(1.0, 0.0, 0.0)
+        life: 1.0
+        colour: vec3(1.0, 1.0, 1.0)
+        size: 0.1
+        grow: 1.0
+        drag: 2.0
+        rise: 3.0
+        swirl: 0.0
+    }
+    p = moved(p, 0.1, 0.0)
+    assert(near(p.age, 0.1), "it's older by the step: {p.age}")
+    assert(p.velocity.y > 0.0, "heat pushes it up: {p.velocity.y}")
+    assert(p.velocity.x < 1.0 && p.velocity.x > 0.0, "drag slows it: {p.velocity.x}")
+    assert(p.position.x > 0.0 && p.position.y > 0.0, "it went where it was going")
+}
+
+@test
+fn the_air_swirls_within_one_each_way() {
+    for k in 0..50 {
+        let at = vec3(k as f32 * 0.37, k as f32 * 0.11, k as f32 * -0.23)
+        let s = swirl_at(at, k as f32 * 0.1)
+        assert(s.x.abs() <= 1.0 && s.y.abs() <= 1.0 && s.z.abs() <= 1.0, "the swirl at {k} is too strong")
+    }
+}

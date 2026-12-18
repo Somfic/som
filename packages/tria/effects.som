@@ -1,0 +1,81 @@
+// Particles in the game: one pool the game has (`Context::particles`), which any behaviour emits into, stepped and drawn each frame after the behaviours run; and
+// `Emitter`, the component of an entity that emits a stream of them from where it is.
+
+/// How many particles the game's pool has room for, alive at once.
+pub @const MOST_PARTICLES: usize = 65536
+
+/// The component of an entity that emits particles all the time it's `on`: `rate` a second, each as `burst` says, its line from `burst.from` to `burst.to`
+/// in the entity's own space, so they come from where the entity is in the world and turn with it. `burst.count` isn't used.
+pub struct Emitter {
+    pub on: bool
+    pub rate: f32
+    pub burst: particles::Emit
+    /// What's owed of a particle, from the frames before.
+    owed: f32
+}
+
+impl Emitter {
+    /// `rate` particles a second, as `burst` says.
+    pub fn new(rate: f32, burst: particles::Emit) -> Emitter = Emitter { on: true, rate, burst, owed: 0.0 }
+}
+
+impl ecs::Inspect for Emitter {
+    fn icon() -> string = string::from("sparkles")
+
+    fn inspect(&mut self, v: &mut any ecs::Visitor) {
+        let plain = ecs::Look::plain()
+        v.boolean("on", &mut self.on, &plain)
+        v.float("rate", &mut self.rate, &plain)
+        v.vec3("from", &mut self.burst.from, &plain)
+        v.vec3("to", &mut self.burst.to, &plain)
+        v.float("spread", &mut self.burst.spread, &plain)
+        v.vec3("velocity", &mut self.burst.velocity, &plain)
+        v.float("scatter", &mut self.burst.scatter, &plain)
+        v.vec3("colour", &mut self.burst.colour, &plain)
+        v.float("size", &mut self.burst.size, &plain)
+        v.float("grow", &mut self.burst.grow, &plain)
+        v.float("life", &mut self.burst.life, &plain)
+        v.float("life spread", &mut self.burst.life_spread, &plain)
+        v.float("drag", &mut self.burst.drag, &plain)
+        v.float("rise", &mut self.burst.rise, &plain)
+        v.float("swirl", &mut self.burst.swirl, &plain)
+    }
+}
+
+/// Where `e` is in the world: its `Transform` in its parent's, and so on up; the world's own place for what has none.
+pub fn placed_in_world(world: &ecs::World, e: ecs::Entity) -> Transform {
+    let mut place = Transform::identity()
+    let mut at = e
+    loop {
+        let own = world.get<Transform>(at)
+        if own { place = *own * place }
+        let up = world.parent_of(at) else break
+        at = up
+    }
+    place
+}
+
+/// How many whole particles an emitter of `rate` a second owes after `seconds` more, with `owed` from before, and what's left owed.
+mod fn owing(rate: f32, seconds: f32, owed: f32) -> (u32, f32) {
+    let total = owed + rate.max(0.0) * seconds.max(0.0)
+    let whole = total.floor()
+    (whole as u32, total - whole)
+}
+
+/// What each `Emitter` of `world` that's on owes after `seconds`, emitted into `pool` from where it is.
+pub fn emit_all(world: &mut ecs::World, pool: &mut particles::Particles, seconds: f32) {
+    for e in world.with<Emitter>() {
+        let place = placed_in_world(world, e)
+        let emitter = world.get_mut<Emitter>(e) else continue
+        if !emitter.on { continue }
+        let (count, left) = owing(emitter.rate, seconds, emitter.owed)
+        emitter.owed = left
+        if count == 0 { continue }
+        let mut burst = emitter.burst
+        burst.count = count
+        burst.from = place.point(emitter.burst.from)
+        burst.to = place.point(emitter.burst.to)
+        burst.velocity = place.direction(emitter.burst.velocity)
+        pool.emit(burst)
+    }
+}

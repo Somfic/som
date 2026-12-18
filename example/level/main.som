@@ -262,17 +262,17 @@ fn main() {
         world.add(fire, Transform::at(vec3(-15.0, 0.0, 1.5)))
         let mut flames = particles::Emit::point(vec3(0.0, 0.05, 0.0), 0)
         flames.spread = 0.15
-        flames.velocity = vec3(0.0, 0.4, 0.0)
+        flames.velocity = vec3(0.0, 0.6, 0.0)
         flames.scatter = 0.3
-        flames.colour = vec3(4.0, 1.4, 0.3)
-        flames.size = 0.12
-        flames.grow = 0.3
-        flames.life = 0.9
+        flames.colour = vec3(1.2, 0.4, 0.08)
+        flames.size = 0.15
+        flames.grow = 0.4
+        flames.life = 1.0
         flames.life_spread = 0.4
-        flames.drag = 1.5
-        flames.rise = 2.5
-        flames.swirl = 3.0
-        world.add(fire, Emitter::new(600.0, flames))
+        flames.drag = 1.0
+        flames.rise = 3.5
+        flames.swirl = 2.0
+        world.add(fire, Emitter::new(500.0, flames))
         let embers = world.spawn()
         world.add(embers, ecs::Name::of("Embers"))
         world.add(embers, Transform::identity())

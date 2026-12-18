@@ -22,6 +22,7 @@ use rndr::realtime::shadows
 use rndr::realtime::surfaces
 use rndr::realtime::subsurface
 use rndr::realtime::transparency
+use rndr::realtime::effects
 
 /// The stages of a frame, in order, each with its passes; where a step has more than one technique they are a `pipeline::Slot`.
 pub fn passes(gpu: &mut wgpu::Gpu) -> pipeline::Pipeline<realtime::Frame> {
@@ -36,6 +37,7 @@ pub fn passes(gpu: &mut wgpu::Gpu) -> pipeline::Pipeline<realtime::Frame> {
     passes.add(subsurface_stage(gpu))
     passes.add(composite_stage(gpu))
     passes.add(transparency_stage(gpu))
+    passes.add(effects_stage(gpu))
     passes.add(post_stage(gpu))
     passes.add(inspect_stage(gpu))
     passes.add(present_stage())
