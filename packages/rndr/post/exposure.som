@@ -1,6 +1,7 @@
 //! An exposure that follows how bright the picture is: it measures a spread of pixels, keeps the
 //! average of their brightness in stops (doublings), and settles towards the exposure that makes it a
-//! middle grey, at a rate, not a jump.
+//! middle grey, at a rate, not a jump. A renderer with the matte light of its own (`adapt_matte`) measures that, and not
+//! the picture it ends up in.
 
 use som::gpu
 use som::mem
@@ -55,28 +56,62 @@ impl Exposure {
     /// Measures `picture` and moves the exposure towards what lights it right, as far as
     /// `seconds` since the last time takes it. A few samples of it are looked at, not all, and
     /// all on the GPU: nothing comes back. Not for a picture drawn to by a pass that hasn't been
-    /// sent: it's measured after, in order.
+    /// sent: it's measured after, in order. A pixel with no weight (`w` of 0) has nothing in it, and isn't measured.
     pub fn adapt(&mut self, gpu: &mut wgpu::Gpu, picture: &gpu::Image<Vec4>, seconds: f32) {
-        if picture.len == 0 { return }
+        self.meter(gpu, picture.width, picture.height, seconds, (p) => picture.get(p))
+    }
+
+    /// Like `adapt`, but from the matte light alone: what the lights give each pixel (`direct`, whose weight is how much of the pixel
+    /// is something drawn, 0 where there's only the sky, which isn't measured) and what everywhere else gives its matte part
+    /// (`diffuse`), added. So what is drawn over or into the picture after (the air, glass, glow, the shine) doesn't
+    /// make it look brighter and the exposure darken it to make up for it.
+    pub fn adapt_matte(
+        &mut self
+        gpu: &mut wgpu::Gpu
+        direct: &gpu::Image<Vec4>
+        diffuse: &gpu::Image<Vec4>
+        seconds: f32
+    ) {
+        self.meter(gpu, direct.width, direct.height, seconds, (p) => {
+            let lit = direct.get(p)
+            let matte = diffuse.get(p)
+            vec4(lit.x + matte.x, lit.y + matte.y, lit.z + matte.z, lit.w)
+        })
+    }
+
+    /// `adapt`, for the light `light` gives at a pixel of a picture `width` by `height`.
+    fn meter<L: fn(Vec2i) -> Vec4>(
+        &mut self
+        gpu: &mut wgpu::Gpu
+        width: usize
+        height: usize
+        seconds: f32
+        light: L
+    ) {
+        if width * height == 0 { return }
         // Every `stride`th pixel across and down, so `SAMPLES` or fewer in all.
         let mut stride: usize = 1
-        while (picture.width / stride) * (picture.height / stride) > SAMPLES { stride += 1 }
-        let columns = (picture.width + stride - 1) / stride
-        let rows = (picture.height + stride - 1) / stride
+        while (width / stride) * (height / stride) > SAMPLES { stride += 1 }
+        let columns = (width + stride - 1) / stride
+        let rows = (height + stride - 1) / stride
         gpu.clear(&mut self.sums)
         let sums = &self.sums
-        // A thread for each row sampled: it adds its row up, then once to the sums.
+        // A thread for each row sampled: it adds up the pixels of its row that have anything in them, then once to the sums.
         gpu.each(rows, (row) => {
             let mut steps: u32 = 0
+            let mut counted: u32 = 0
             for column in 0..columns {
-                let light = picture.get(vec2i((column * stride) as i32, (row * stride) as i32))
-                let brightness = (light.x * 0.2126 + light.y * 0.7152 + light.z * 0.0722) / light.w.max(1.0)
-                let stops = brightness.max(0.00001).log2()
-                steps += ((stops - LOWEST).clamp(0.0, 30.0) * STEPS) as u32
+                let seen = light(vec2i((column * stride) as i32, (row * stride) as i32))
+                if seen.w > 0.0 {
+                    let brightness = (seen.x * 0.2126 + seen.y * 0.7152 + seen.z * 0.0722) / seen.w.max(1.0)
+                    let stops = brightness.max(0.00001).log2()
+                    steps += ((stops - LOWEST).clamp(0.0, 30.0) * STEPS) as u32
+                    counted += 1
+                }
             }
             if 1 < sums.len {
                 sums.add(0, steps)
-                sums.add(1, columns as u32)
+                sums.add(1, counted)
             }
         })
         // The one item, moved towards the exposure that makes the average pixel `KEY`: the
