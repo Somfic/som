@@ -901,8 +901,14 @@ fn a_use_that_alone_brings_a_module_in_is_not_unused() {
             "main.som",
             "use som::io\nuse checks\nfn main() { println(\"{area()}\") }\n",
         ),
-        ("parts.som", "use shapes\npub fn area() -> i32 = shapes::area()\n"),
-        ("checks/lib.som", "@test\nfn one_is_one() { assert(1 == 1, \"one\") }\n"),
+        (
+            "parts.som",
+            "use shapes\npub fn area() -> i32 = shapes::area()\n",
+        ),
+        (
+            "checks/lib.som",
+            "@test\nfn one_is_one() { assert(1 == 1, \"one\") }\n",
+        ),
         ("shapes/lib.som", "pub fn area() -> i32 = 1\n"),
     ]);
     assert_eq!(kinds(&found, "UnusedImport"), Vec::<String>::new());

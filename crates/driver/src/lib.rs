@@ -24,14 +24,14 @@ pub use api_diff::{
 };
 pub use som_comptime::hide_printing;
 pub mod profile;
+pub mod shorter;
+pub mod suspicious;
 pub mod targets;
 mod tests;
 pub mod timings;
 mod tokens;
 pub mod toolchain;
 mod units;
-pub mod suspicious;
-pub mod shorter;
 pub mod unused;
 
 pub use build::{
