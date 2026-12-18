@@ -850,7 +850,7 @@ fn main() {
             let dust = dust_colour(sum.x, sum.y, sum.z)
             let k = grid.reach_px / OUTER_RADIUS
             let light = keep_hue(dust) + star(p / k, lit) + starfield(view, t, grid.reach_px, lit)
-            vec4(light.min(1.0), 1.0)
+            light.min(1.0) as Color
         })
         gpu.present()
     }

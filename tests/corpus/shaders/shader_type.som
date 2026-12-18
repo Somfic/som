@@ -11,8 +11,8 @@ struct Uniforms {
 }
 
 @fragment
-fn tinted(frag: Fragment, u: &Uniforms) -> Vector<4, f32> {
-    u.tint * f32::sin(frag.uv.x + u.time)
+fn tinted(frag: Fragment, u: &Uniforms) -> Color<Translucent> {
+    (u.tint * f32::sin(frag.uv.x + u.time)) as Color<Translucent>
 }
 
 fn main() -> i32 {

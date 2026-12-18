@@ -25,9 +25,9 @@ fn brightness(u: &Uniforms, at: Vec2) -> f32 {
 }
 
 @fragment
-fn lit(frag: Fragment, u: &Uniforms) -> Vec4 {
+fn lit(frag: Fragment, u: &Uniforms) -> Color {
     let at = u.camera.pos + u.camera.dir * frag.uv.x;
-    vec4(vec3(1.0, 1.0, 1.0) * brightness(u, at) * u.time, 1.0)
+    (vec3(1.0, 1.0, 1.0) * brightness(u, at) * u.time) as Color
 }
 
 fn main() -> i32 {
@@ -58,6 +58,6 @@ fn main() -> i32 {
     });
     // On the CPU too.
     let c = lit(gpu::Fragment { uv: vec2(0.5, 0.5), color: rgba(1.0, 1.0, 1.0, 1.0), position: vec4(0.0, 0.0, 0.0, 0.0), size: vec2(100.0, 100.0) }, &u);
-    if c.x <= 0.0 { return 3; }
+    if c.r <= 0.0 { return 3; }
     0
 }

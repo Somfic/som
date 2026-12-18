@@ -956,9 +956,9 @@ struct Waves { pub time: f32 }
 /// Runs on the GPU for each pixel. It's compiled to WGSL while compiling, and it's still an
 /// ordinary som function: callable, and testable, on the CPU.
 @fragment
-fn stripes(frag: Fragment, u: &Waves) -> Vec4 {
+fn stripes(frag: Fragment, u: &Waves) -> Color {
     let k = 0.5 + 0.5 * ((frag.uv.x + frag.uv.y) * 10.0 + u.time).sin()
-    vec4(k, k * 0.5, 1.0 - k, 1.0)
+    rgb(k, k * 0.5, 1.0 - k)
 }
 
 let mut window = sdl::Window::open("shaders", 800, 450)
@@ -972,7 +972,7 @@ while window.frame() {
     striped.fullscreen(&mut gpu, Waves { time })
 
     // A closure is a shader too: what it captures, `time`, becomes its uniforms.
-    overlay.draw(&mut gpu, 100.0, 100.0, 200.0, 200.0, (frag) => vec4(1.0, 1.0, 1.0, 0.5 * frag.uv.y * time.sin().abs()))
+    overlay.draw(&mut gpu, 100.0, 100.0, 200.0, 200.0, (frag) => rgba(1.0, 1.0, 1.0, 0.5 * frag.uv.y * time.sin().abs()))
     gpu.present()
 }
 ```

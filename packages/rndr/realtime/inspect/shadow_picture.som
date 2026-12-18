@@ -23,7 +23,7 @@ fn across(c: Spot, u: &Preview) -> gpu::Vertex<Vec2> {
 /// A pixel of the picture: the depth of the map's pixel it lands on, near the sun dark and far light, white
 /// where nothing was drawn.
 @fragment
-fn depth_shown(uv: Vec2, u: &Preview) -> Vec4 {
+fn depth_shown(uv: Vec2, u: &Preview) -> Color {
     let size = realtime::PICTURE_SIZE as f32
     let mut x = (uv.x * size) as i32 * u.stride
     let mut y = (uv.y * size) as i32 * u.stride
@@ -35,7 +35,7 @@ fn depth_shown(uv: Vec2, u: &Preview) -> Vec4 {
         y = ((uv.y * 2.0).fract() * size) as i32 * u.stride
     }
     let depth = u.shadows.load(x, y, layer)
-    vec4(depth, depth, depth, 1.0)
+    rgb(depth, depth, depth)
 }
 
 /// Draws the shadow map as a picture, `PICTURE_SIZE` across, while `show_shadow_map` asks for it.

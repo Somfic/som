@@ -41,7 +41,7 @@ let mut background = wgpu::Shader::empty()
 while window.frame() {
     gpu.frame(&window)
     let time = window.time()
-    background.fullscreen(&mut gpu, (frag) => vec4(frag.uv.x, 0.5 + 0.5 * time.sin(), 0.0, 1.0))
+    background.fullscreen(&mut gpu, (frag) => rgb(frag.uv.x, 0.5 + 0.5 * time.sin(), 0.0))
     gpu.present()
 }
 ```
@@ -57,18 +57,18 @@ capture instead, except a `Buffer` or `Texture`, which is bound the same either 
 Each closure written out is its own shader (its own type), compiled once. `wgpu::Shader`
 loads it the first time it's drawn, which is why `Shader::empty()` is written before the loop
 and the closure inside it. `(frag) =>` needs no type: `empty()` is in an impl bounded by
-`U: fn(Fragment) -> Vec4`. `shader.draw(&mut gpu, x, y, width, height, closure)` draws it over
+`U: fn(Fragment) -> P`, `P` a `gpu::Pixel`. `shader.draw(&mut gpu, x, y, width, height, closure)` draws it over
 part of the window instead (in pixels; `gpu.scale` is pixels to a point).
 
 ## A `@fragment` function and a struct of uniforms
 
 ```som
-struct Stripes { pub time: f32, pub tint: Vec4, pub image: gpu::Texture }
+struct Stripes { pub time: f32, pub tint: Color, pub image: gpu::Texture }
 
 @fragment
-fn stripes(frag: Fragment, u: &Stripes) -> Vec4 {
+fn stripes(frag: Fragment, u: &Stripes) -> Color {
     let k = 0.6 + 0.4 * ((frag.uv.x + frag.uv.y) * 10.0 + u.time).sin()
-    vec4(u.image.sample(frag.uv).rgb * u.tint.rgb * k, 1.0)
+    u.image.sample(frag.uv).rgb * u.tint * k
 }
 
 let mut striped: wgpu::Shader<Stripes> = wgpu::Shader::fragment(stripes)
@@ -138,7 +138,7 @@ fn place(c: Corner, s: &Scene) -> gpu::Vertex<Surface> {
 }
 
 @fragment
-fn shade(surface: Surface, s: &Scene) -> Vec4 { … }
+fn shade(surface: Surface, s: &Scene) -> Color<Linear> { … }
 
 let ball: wgpu::Mesh<Corner> = gpu.mesh(corners.as_slice(), indices.as_slice())
 let mut material = wgpu::Material::new(place, shade)
@@ -477,9 +477,13 @@ WGSL's own; on the CPU, ordinary code.
   from the top left, `frag.from_middle` from the middle, and `frag.centered` from -1 to 1 up
   the height with the width kept square: a ray through it is `vec3(frag.centered, -1.0)`, and
   no `aspect` uniform is needed.
-- **A fragment shader gives** a colour (`gpu::Pixel`): an opaque `Color`, drawn with an alpha
-  of 1, or a `Color<Translucent>` or a `Vec4`, blended by theirs (on the GPU those two are the
-  same `vec4<f32>`). `frag.color`, the colour of what's drawn, is a `Color<Translucent>`. The painter's colours (`rect`, `text`, …) are
+- **A fragment shader gives** a colour (`gpu::Pixel`), in the space of what it's drawn to: a
+  screen colour (`Color`) for the window and pictures shown as they are, light
+  (`Color<Linear>`) for a 16-bit float target a renderer adds light up in. An opaque one is
+  drawn with an alpha of 1; a `Color<Translucent>` or `Color<Linear, Translucent>` is blended
+  by its alpha. A `Vec4` isn't one: it says nothing of which space it's in. (The shader
+  compiler itself takes any vector of three or four floats as a colour, as `distinct` types
+  are gone by then; `wgpu`'s `Pixel` bound is what keeps to colours.) `frag.color`, the colour of what's drawn, is a `Color<Translucent>`. The painter's colours (`rect`, `text`, …) are
   `Color<Translucent>`s.
 - **Made of parts**: `vec4(rgb, 1.0)`, `vec4(xy, zw)`, `vec4(xy, z, w)`, `vec4(x, yzw)`,
   `vec3(x, yz)`, `vec3(v)` for three of one number.
@@ -640,7 +644,7 @@ The translation is MIR → WGSL, function by function:
 
 - A vertex shader written as a closure; a vertex shader without a fragment shader.
 - Instancing, index buffers of `u16`s, more than one vertex buffer, culling.
-- Pixel position and the facing in a fragment shader taking what's passed on.
+- The facing in a fragment shader taking what's passed on (the pixel is `gpu::pixel()`).
 
 ## Next
 
