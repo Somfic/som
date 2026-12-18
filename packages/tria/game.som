@@ -91,8 +91,8 @@ impl Game {
         compact(&mut ui)
         let shadow_image = ui.image_of(cx.frame.shadow_picture())
         let viewer = debug::Viewer::new(&mut cx.gpu)
-        let viewer_image = ui.image_of(viewer.target.colour)
-        let viewer_texture = viewer.target.colour.id
+        let viewer_image = ui.image_of(viewer.target)
+        let viewer_texture = viewer.target.id
         let shot: string? = io::get_env("SOM_SHOT")
         if shot && !io::get_env("SOM_UI") { dev.shown = false }
         let frames_text: string? = io::get_env("SOM_FRAMES")
@@ -350,10 +350,10 @@ impl Game {
         if .dev.shown {
             .ui.set_zoom(.dev.zoom)
             .ui.begin(&.window)
-            if .viewer.target.colour.id != .viewer_texture {
+            if .viewer.target.id != .viewer_texture {
                 cui_image_destroy(.ui.ctx, .viewer_image)
-                .viewer_image = .ui.image_of(.viewer.target.colour)
-                .viewer_texture = .viewer.target.colour.id
+                .viewer_image = .ui.image_of(.viewer.target)
+                .viewer_texture = .viewer.target.id
             }
             let facts = Facts {
                 ms: .ms

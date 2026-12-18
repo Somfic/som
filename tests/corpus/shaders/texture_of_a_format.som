@@ -1,0 +1,29 @@
+// expect: exit 0
+
+/// A texture of any format is a `texture_2d<f32>`, sampled through the same samplers: what its
+/// pixels are read as is its format's, a mask's an `f32`, light's a `Vec4`, a picture's a
+/// colour. `get` is a `textureLoad`, clamped to the texture's size.
+use som::gpu
+
+struct Lit {
+    pub mask: gpu::Texture<gpu::unorm8>,
+    pub light: gpu::Texture<gpu::f16x4>,
+    pub picture: gpu::Texture,
+}
+
+fn shade(frag: Fragment, u: &Lit) -> Color<Translucent> {
+    let shadowed: f32 = u.mask.sample(frag.uv)
+    let light: Vec4 = u.light.get(vec2i(1, 2))
+    let seen: Color<Translucent> = u.picture.sample_smooth(frag.uv)
+    rgba(seen.r * light.x * shadowed, seen.g, seen.b, 1.0)
+}
+
+fn main() -> i32 {
+    let wgsl = gpu::fragment(shade)
+    if !wgsl.contains(&"var tex_mask: texture_2d<f32>;") { return 1 }
+    if !wgsl.contains(&"var tex_light: texture_2d<f32>;") { return 2 }
+    if !wgsl.contains(&"textureLoad(tex_light, ") { return 3 }
+    if !wgsl.contains(&"textureDimensions(tex_light") { return 4 }
+    if !wgsl.contains(&"textureSample(tex_picture, som_sampler_smooth, ") { return 5 }
+    0
+}

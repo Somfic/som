@@ -37,7 +37,7 @@ pub trait Destination<K> {
 pub enum Place {
     Screen
     Clip(Clip)
-    Target(*Target)
+    Texture(u32)
     Layer(Layer)
     Face(Face)
     Depths(DepthLayer)
@@ -108,13 +108,35 @@ impl<A: Alpha> Destination<Color<A>> for Clip {
     fn place(self) -> Place = Place::Clip(self)
 }
 
-/// Nearer pixels hiding those behind, as on a screen, but into a texture a shader reads after.
-/// The first draw to a target each frame clears it to transparent black and the farthest depth
-/// (`Target::clear` clears it for the next); the others are drawn over what's there, as the
-/// material's `Blend` says. Multisampled, if the target is, and resolved. A material is drawn
-/// to one kind of target: the same size of sample and format.
-impl<A: Alpha, S: ColorSpace> Destination<Color<A, S>> for &mut Target {
-    fn place(self) -> Place = Place::Target(self as *Target)
+/// Nearer pixels hiding those behind, as on a screen, but into a texture a shader reads after
+/// (`Gpu::blank`): the colours a screen shows to 8 bits, light only to 16-bit floats, which
+/// can be well over 1; an `f32` to a mask, a `Vec2` to two channels. The first draw to one each
+/// frame clears it to transparent black and the farthest depth (`Gpu::clear` clears it for the
+/// next); the others are drawn over what's there, as the material's `Blend` says.
+/// Multisampled, if the texture is, and resolved. A material is drawn to one kind of texture:
+/// the same samples to a pixel and format.
+impl<A: Alpha> Destination<Color<A>> for &mut gpu::Texture<gpu::unorm8x4> {
+    fn place(self) -> Place = Place::Texture(self.id)
+}
+
+impl<A: Alpha, S: ColorSpace> Destination<Color<A, S>> for &mut gpu::Texture<gpu::f16x4> {
+    fn place(self) -> Place = Place::Texture(self.id)
+}
+
+impl Destination<f32> for &mut gpu::Texture<gpu::unorm8> {
+    fn place(self) -> Place = Place::Texture(self.id)
+}
+
+impl Destination<f32> for &mut gpu::Texture<gpu::f16> {
+    fn place(self) -> Place = Place::Texture(self.id)
+}
+
+impl Destination<Vec2> for &mut gpu::Texture<gpu::unorm8x2> {
+    fn place(self) -> Place = Place::Texture(self.id)
+}
+
+impl Destination<Vec2> for &mut gpu::Texture<gpu::f16x2> {
+    fn place(self) -> Place = Place::Texture(self.id)
 }
 
 impl<A: Alpha, S: ColorSpace> Destination<Color<A, S>> for Layer {
@@ -433,7 +455,7 @@ impl<A, U, K> Material<A, U, K> {
                 self.draw_inner(gpu, mesh, uniforms, 0, mesh.index_count, 0, 0, width, height, times)
             }
             Place::Clip(c) => self.draw_inner(gpu, mesh, uniforms, c.first, c.count, c.x, c.y, c.width, c.height, times)
-            Place::Target(target) => self.draw_target(gpu, target.at_mut(0), mesh, uniforms, times)
+            Place::Texture(id) => self.draw_target(gpu, gpu.drawable_of(id), mesh, uniforms, times)
             Place::Layer(l) => self.draw_to_layer(gpu, &l.array, l.layer, l.level, mesh, uniforms, times)
             Place::Face(f) => self.draw_to_face(gpu, &f.cube, f.face, f.level, mesh, uniforms, times)
             Place::Depths(d) => self.draw_depth(gpu, &d.map, d.layer, mesh, uniforms, times)
@@ -448,15 +470,15 @@ impl<A, U, K> Material<A, U, K> {
         }
     }
 
-    fn draw_target(&mut self, gpu: &mut Gpu, target: &mut Target, mesh: &Mesh<A>, uniforms: U, times: Times) {
+    fn draw_target(&mut self, gpu: &mut Gpu, target: Drawable, mesh: &Mesh<A>, uniforms: U, times: Times) {
         if mesh.index_count == 0 || times.nothing {
             return
         }
-        let format = if target.hdr { WGPUTextureFormat::RGBA16Float } else { WGPUTextureFormat::RGBA8Unorm }
+        let format = target.format
         let mut packing = Packing::new()
         let into = &mut packing as *
         gpu::each_uniform(&uniforms, (i, name, value) => pack(into, value))
-        not_read_while_drawn_to(&packing, target.colour.id, "a target's colour")
+        not_read_while_drawn_to(&packing, target.id, "a texture")
         if !self.loaded {
             self.layered = true
             self.layer_format = format
@@ -470,7 +492,7 @@ impl<A, U, K> Material<A, U, K> {
         let offset = gpu.uniforms(&packing.words as *, self.bindings.size as usize)
         let stamp = gpu.frames + 1
         let first = target.stamp != stamp
-        target.stamp = stamp
+        gpu.drawn_in(target.id, stamp)
         let encoder = gpu.encoder()
         let many = target.samples > 1
         let attachment = WGPURenderPassColorAttachment {

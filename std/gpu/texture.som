@@ -3,27 +3,107 @@
 
 use som::wgsl
 
-/// An image on the GPU, for a shader to sample: a uniform, set like any other. Which one it
-/// is, `id`, is the graphics library's.
+/// How a texture keeps each pixel on the GPU, as its `Texture<F>` says: as 8-bit numbers from
+/// 0 to 1 (`unorm8`, `unorm8x2`, `unorm8x4`), the pictures loaded from files, colours a screen
+/// shows and masks; or as 16-bit floats (`f16`, `f16x2`, `f16x4`), which can be light, well
+/// over 1. One to four channels; a shader reads a pixel as `Value`, the channels it has.
+pub trait Format {
+    /// What a shader reads a pixel as: an `f32`, a `Vec2`, or four channels.
+    type Value
+    /// Which it is, for the graphics library.
+    pub fn texel() -> Texel
+    /// A pixel's `Value`, from the four channels the GPU reads, those it doesn't have 0.
+    pub fn of(channels: Vec4) -> Self::Value
+}
+
+/// The formats a texture's pixels can have, one for each `Format`.
+@Copy @Eq
+pub enum Texel { Unorm8, Unorm8x2, Unorm8x4, F16, F16x2, F16x4 }
+
+/// One 8-bit number from 0 to 1 a pixel: a mask, how much of something there is.
 @Copy
-pub struct Texture {
+pub struct unorm8 {}
+
+/// Two 8-bit numbers from 0 to 1 a pixel.
+@Copy
+pub struct unorm8x2 {}
+
+/// Four 8-bit numbers from 0 to 1 a pixel: a picture, or the colours a screen shows, read as a
+/// `Color<Translucent>`.
+@Copy
+pub struct unorm8x4 {}
+
+/// One 16-bit float a pixel.
+@Copy
+pub struct f16 {}
+
+/// Two 16-bit floats a pixel.
+@Copy
+pub struct f16x2 {}
+
+/// Four 16-bit floats a pixel: light, well over 1 where it's bright, read as a `Vec4`.
+@Copy
+pub struct f16x4 {}
+
+impl Format for unorm8 {
+    type Value = f32
+    fn texel() -> Texel = Texel::Unorm8
+    fn of(channels: Vec4) -> f32 = channels.x
+}
+
+impl Format for unorm8x2 {
+    type Value = Vec2
+    fn texel() -> Texel = Texel::Unorm8x2
+    fn of(channels: Vec4) -> Vec2 = vec2(channels.x, channels.y)
+}
+
+impl Format for unorm8x4 {
+    type Value = Color<Translucent>
+    fn texel() -> Texel = Texel::Unorm8x4
+    fn of(channels: Vec4) -> Color<Translucent> = channels as Color<Translucent>
+}
+
+impl Format for f16 {
+    type Value = f32
+    fn texel() -> Texel = Texel::F16
+    fn of(channels: Vec4) -> f32 = channels.x
+}
+
+impl Format for f16x2 {
+    type Value = Vec2
+    fn texel() -> Texel = Texel::F16x2
+    fn of(channels: Vec4) -> Vec2 = vec2(channels.x, channels.y)
+}
+
+impl Format for f16x4 {
+    type Value = Vec4
+    fn texel() -> Texel = Texel::F16x4
+    fn of(channels: Vec4) -> Vec4 = channels
+}
+
+/// An image on the GPU whose pixels are kept as `F` says, for a shader to sample: a picture
+/// loaded from a file, `unorm8x4`, or one drawn to (`Material::draw`), what a pass draws for
+/// another to read. A uniform, set like any other. Which one it is, `id`, is the graphics
+/// library's.
+@Copy
+pub struct Texture<F: Format = unorm8x4> {
     pub id: u32
     pub width: i32
     pub height: i32
 }
 
-impl Texture {
-    /// Its colour at `uv`, each from 0 to 1 across it: the nearest pixel of the whole picture,
+impl<F: Format> Texture<F> {
+    /// Its pixel at `uv`, each from 0 to 1 across it: the nearest pixel of the whole picture,
     /// the one at the edge past it. Only on the GPU: on the CPU there are no pixels to read.
-    pub fn sample(&self, uv: Vec2) -> Color<Translucent> {
+    pub fn sample(&self, uv: Vec2) -> F::Value {
         @if GPU {
-            return wgsl::textureSample(self, uv) as Color<Translucent>
+            return F::of(wgsl::textureSample(self, uv))
         } else {
             @fail "a texture is only sampled on the GPU"
         }
     }
 
-    /// Its colour at `uv`, smoothed the way a surface seen from far or at a slant needs: blended
+    /// Its pixel at `uv`, smoothed the way a surface seen from far or at a slant needs: blended
     /// between the pixels nearest `uv`, and between the mipmap levels (the picture half as
     /// big, and again) that are as big as a pixel of what's drawn, so a far-off texture is its
     /// average, not whichever pixel it lands on. `uv` can go past 0 to 1: the texture repeats.
@@ -31,34 +111,47 @@ impl Texture {
     /// an `if` that some don't: what's drawn is judged from the pixels beside it. A texture
     /// has mipmap levels if it was loaded from a file, or by `Gpu::load_texture_mipmapped`;
     /// otherwise this is the picture, smoothed.
-    pub fn sample_smooth(&self, uv: Vec2) -> Color<Translucent> {
+    pub fn sample_smooth(&self, uv: Vec2) -> F::Value {
         @if GPU {
-            return wgsl::textureSampleSmooth(self, uv) as Color<Translucent>
+            return F::of(wgsl::textureSampleSmooth(self, uv))
         } else {
             @fail "a texture is only sampled on the GPU"
         }
     }
 
-    /// Its colour at `uv`, smoothed as `sample_smooth` is, but at mipmap level `lod`: 0 the whole
+    /// Its pixel at `uv`, smoothed as `sample_smooth` is, but at mipmap level `lod`: 0 the whole
     /// picture, 1 half as far across, 2 a quarter, and between them blended. Anywhere on the
     /// GPU, in a kernel or a branch too; for what is looked up as far away as `lod` says.
-    pub fn sample_lod(&self, uv: Vec2, lod: f32) -> Color<Translucent> {
+    pub fn sample_lod(&self, uv: Vec2, lod: f32) -> F::Value {
         @if GPU {
-            return wgsl::textureSampleLod(self, uv, lod) as Color<Translucent>
+            return F::of(wgsl::textureSampleLod(self, uv, lod))
         } else {
             @fail "a texture is only sampled on the GPU"
         }
     }
 
-    /// Its colour at `uv`, smoothed as `sample_smooth` is, at the mipmap level for a pixel where `uv`
+    /// Its pixel at `uv`, smoothed as `sample_smooth` is, at the mipmap level for a pixel where `uv`
     /// changes by `ddx` from one to the next across the screen and by `ddy` down it. In a fragment shader,
     /// in a loop or an `if` too: for a place worked out after the pixels beside have gone their own way,
     /// as parallax occlusion mapping's is, looked up as far away as the surface it moved from.
-    pub fn sample_grad(&self, uv: Vec2, ddx: Vec2, ddy: Vec2) -> Color<Translucent> {
+    pub fn sample_grad(&self, uv: Vec2, ddx: Vec2, ddy: Vec2) -> F::Value {
         @if GPU {
-            return wgsl::textureSampleGrad(self, uv, ddx, ddy) as Color<Translucent>
+            return F::of(wgsl::textureSampleGrad(self, uv, ddx, ddy))
         } else {
             @fail "a texture is only sampled on the GPU"
+        }
+    }
+
+    /// Its pixel at `p`, column `p.x` and row `p.y`, as it is, unfiltered: in a kernel too.
+    /// Past an edge, the one at it. Only on the GPU.
+    pub fn get(&self, p: Vec2i) -> F::Value {
+        @if GPU {
+            let size = wgsl::textureDimensions(self, 0)
+            let x = p.x.clamp(0, size[0] - 1)
+            let y = p.y.clamp(0, size[1] - 1)
+            return F::of(wgsl::textureLoad(self, [x, y], 0))
+        } else {
+            @fail "a texture is only read on the GPU"
         }
     }
 }
@@ -204,6 +297,7 @@ impl From<&DepthMap> for Uniform {
     fn from(value: &DepthMap) -> Uniform = Depth(*value)
 }
 
-impl From<&Texture> for Uniform {
-    fn from(value: &Texture) -> Uniform = Texture(*value)
+/// Any texture: what's bound is the texture, whatever its format.
+impl<F: Format> From<&Texture<F>> for Uniform {
+    fn from(value: &Texture<F>) -> Uniform = Texture(Texture { id: value.id, width: value.width, height: value.height })
 }

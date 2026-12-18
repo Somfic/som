@@ -130,7 +130,7 @@ pub enum Showing {
 /// A viewer: what to show of the outputs of the pass it's told of, and the picture it makes of it.
 pub struct Viewer {
     /// The picture of what is shown: `width` by `height`, which is as big as the output is.
-    pub target: wgpu::Target
+    pub target: gpu::Texture
     pub width: i32
     pub height: i32
     /// The pass whose outputs these are, and what each is called.
@@ -159,7 +159,7 @@ impl Viewer {
             ViewSpot { position: vec2(-1.0, 1.0) }
         ]
         Viewer {
-            target: gpu.target(1, 1, 1, false)
+            target: gpu.blank(1, 1)
             width: 0
             height: 0
             pass: ""
@@ -181,7 +181,7 @@ impl Viewer {
     fn fit(&mut self, gpu: &mut wgpu::Gpu, width: i32, height: i32) {
         let w = width.clamp(1, MOST_PIXELS)
         let h = height.clamp(1, MOST_PIXELS)
-        if self.target.width != w || self.target.height != h { self.target = gpu.target(w, h, 1, false) }
+        if self.target.width != w || self.target.height != h { self.target = gpu.blank(w, h) }
         self.width = w
         self.height = h
     }

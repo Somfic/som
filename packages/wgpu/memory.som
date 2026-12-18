@@ -35,6 +35,8 @@ mod fn format_bytes(format: WGPUTextureFormat) -> u64 {
     if format == WGPUTextureFormat::RGBA16Float
         || format == WGPUTextureFormat::RG32Float
         || format == WGPUTextureFormat::RG32Sint { return 8 }
+    if format == WGPUTextureFormat::R8Unorm { return 1 }
+    if format == WGPUTextureFormat::RG8Unorm || format == WGPUTextureFormat::R16Float { return 2 }
     4
 }
 

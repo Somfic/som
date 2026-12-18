@@ -326,9 +326,9 @@ pub struct Inspect {
     pub show_shadow_map: bool
     /// Whether the light probes are drawn as balls over the picture (`ProbeOverlay`), when they are the diffuse light.
     pub show_probes: bool
-    pub shadow_map_target: wgpu::Target
+    pub shadow_map_target: gpu::Texture
     /// How many fragments were drawn to each pixel, in `x`, while the view is `SHOW_OVERDRAW` or `SHOW_LAYERS`.
-    pub overdraw: wgpu::Target
+    pub overdraw: gpu::Texture<gpu::f16x4>
     /// Lines, capsules and balls drawn over the picture, by whatever program has something to look at (`Gizmos`).
     pub gizmos: Gizmos
 }
@@ -338,8 +338,8 @@ impl Inspect {
         Inspect {
             show_shadow_map: false
             show_probes: false
-            shadow_map_target: gpu.target(PICTURE_SIZE, PICTURE_SIZE, 1, false)
-            overdraw: gpu.target(1, 1, 1, true)
+            shadow_map_target: gpu.blank(PICTURE_SIZE, PICTURE_SIZE)
+            overdraw: gpu.blank(1, 1)
             gizmos: Gizmos::new(gpu)
         }
     }
@@ -500,7 +500,7 @@ impl Frame {
     }
 
     /// The picture of the shadow map, which is drawn while `show_shadow_map` is set.
-    pub fn shadow_picture(&self) -> gpu::Texture = self.inspect.shadow_map_target.colour
+    pub fn shadow_picture(&self) -> gpu::Texture = self.inspect.shadow_map_target
 }
 
 /// What a kernel that traces rays is given besides images: a struct of handles alone, as a kernel captures. The model's

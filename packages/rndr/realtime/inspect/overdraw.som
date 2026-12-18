@@ -43,7 +43,7 @@ impl pipeline::Pass<realtime::Frame> for Overdraw {
         // As big as the G-buffer, which `Prepare` sized.
         let (width, height) = (frame.gbuffer.surfaces.width as i32, frame.gbuffer.surfaces.height as i32)
         if frame.inspect.overdraw.width != width || frame.inspect.overdraw.height != height {
-            frame.inspect.overdraw = gpu.target(width, height, 1, true)
+            frame.inspect.overdraw = gpu.blank(width, height)
         }
         let model = frame.model.at(0)
         let seen = gbuffer::View {
@@ -59,7 +59,7 @@ impl pipeline::Pass<realtime::Frame> for Overdraw {
             material.draw(gpu, &mut frame.inspect.overdraw, mesh, gbuffer::Draw::of(skin, seen))
         }
         // Nothing drawn still clears it, to no fragments anywhere.
-        if model.meshes.len == 0 { frame.inspect.overdraw.clear() }
+        if model.meshes.len == 0 { gpu.clear(&frame.inspect.overdraw) }
     }
 }
 

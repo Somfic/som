@@ -198,8 +198,9 @@ that kind:
 
 | kind | destinations |
 |---|---|
-| a screen colour, `Color<A>` | `wgpu::SCREEN`; a `wgpu::Clip` of it (a rectangle and a range of indices, a user interface's); a `&mut Target`; a `wgpu::Layer` of a texture array; a `wgpu::Face` of a cube |
-| light, `Color<A, Linear>` | a `&mut Target`, a `wgpu::Layer` or a `wgpu::Face`, to be tone mapped before it's shown: not the screen |
+| a screen colour, `Color<A>` | `wgpu::SCREEN`; a `wgpu::Clip` of it (a rectangle and a range of indices, a user interface's); a `&mut gpu::Texture<unorm8x4>` or `<f16x4>`; a `wgpu::Layer` of a texture array; a `wgpu::Face` of a cube |
+| light, `Color<A, Linear>` | a `&mut gpu::Texture<f16x4>`, a `wgpu::Layer` or a `wgpu::Face`, to be tone mapped before it's shown: not the screen, nor 8 bits |
+| an `f32`, a `Vec2` | a `&mut gpu::Texture` of one channel (`unorm8`, `f16`: a mask) or two (`unorm8x2`, `f16x2`) |
 | a struct `T` | a `&mut gpu::Image<T>`, the same `T`, each field drawn to a texture of its own and packed into the image's items |
 | `DepthOnly` | a `wgpu::DepthLayer` of a depth map; `wgpu::ImageDepths` of an image, a prepass |
 
@@ -214,6 +215,17 @@ it draws is given where it's made, by value, so there's no later time to change 
 ```som
 let mut sprites = wgpu::Material::new(place_sprite, shade_sprite).blend(wgpu::Blend::Added).depth_test(wgpu::DepthTest::Off)
 sprites.draw_instanced(&mut gpu, &mut target, &square, uniforms, count)
+```
+
+A texture to draw to is made by `gpu.blank<F>(width, height)`, or `gpu.blank_multisampled`
+for 4 samples a pixel, resolved when it's read; it has a depth of its own, and the first
+draw to it each frame clears it (`gpu.clear(&texture)` for the next). A shader reads it as any
+texture, `sample(uv)`, or `get(p)` for a pixel as it is:
+
+```som
+let mut light = gpu.blank_multisampled<gpu::f16x4>(width, height)
+lit.draw(&mut gpu, &mut light, &mesh, uniforms)
+gpu.fill(&mut picture, (p) => light.get(p))
 ```
 
 ### Draws the GPU counts
@@ -232,9 +244,9 @@ sprites.draw_counted(&mut gpu, &mut target, &square, Sprites { alive: pool.alive
 its range of indices is written with the uniforms, and the GPU copies the count in, before the
 draw's pass.
 
-What still fails when it's drawn: the same material to two kinds of target (a `Target` and a
-`Layer`, or targets of different formats or samples), and a texture drawn to and read by the
-same draw.
+What still fails when it's drawn: the same material to two kinds of texture (a `blank` one
+and a `Layer`, or ones of different formats or samples), and a texture drawn to and read by
+the same draw.
 
 `example/spheres` lights a grid of spheres by Cook-Torrance (GGX, Smith, Schlick), from
 smooth to rough, metal and not, all in som.
@@ -587,7 +599,11 @@ operations are std's own code, translated like any other.
 ## Textures
 
 A `gpu::Texture` among the uniforms is a texture to sample: `u.image.sample(uv)` gives its
-colour at `uv` (each from 0 to 1). It's bound on its own, used where it's named, since WGSL
+colour at `uv` (each from 0 to 1), and `get(p)` its pixel at column and row `p`, unfiltered.
+`Texture<F>` says how its pixels are kept, `F` a `gpu::Format`: `unorm8x4`, the default, 8-bit
+numbers from 0 to 1, as pictures loaded from files are, read as a `Color<Translucent>`;
+`unorm8`, `unorm8x2` of one or two channels, read as an `f32` or a `Vec2`; and `f16`, `f16x2`,
+`f16x4`, 16-bit floats, which can be light well over 1, `f16x4` read as a `Vec4`. It's bound on its own, used where it's named, since WGSL
 can't put a texture in a struct; helpers take a `&gpu::Texture`. A struct of the program's own
 among the uniforms can hold one, and reading it there reads the binding. A texture can't be
 kept in a variable or put in another struct, and only the GPU samples one: on the CPU,

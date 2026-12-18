@@ -1,18 +1,27 @@
-//! What a draw goes to besides the window: a `Target`, a texture with a depth, and an
-//! `Image` drawn to, its textures packed into its items.
+//! What a draw goes to besides the window: a texture (`blank`), with a depth, and an `Image`
+//! drawn to, its textures packed into its items.
 
 use som::gpu
 use som::gpu::ray
 
 impl Gpu {
-    /// A target `width` by `height` for `Material::draw` to draw into, with a depth test and `samples`
-    /// samples to a pixel, 4 for multisampling (the edges of triangles smooth) or 1 for none, resolved into
-    /// `colour`, a texture a shader samples, or a kernel reads, once it's drawn. `hdr` makes its pixels 16-bit
-    /// floats that can be light, well over 1, which a tonemap then brings to what a screen shows.
-    pub fn target(&mut self, width: i32, height: i32, samples: u32, hdr: bool) -> Target {
-        let samples: u32 = if samples >= 4 { 4 } else { 1 }
-        let format = if hdr { WGPUTextureFormat::RGBA16Float } else { WGPUTextureFormat::RGBA8Unorm }
-        let size = WGPUExtent3D { width: width as u32, height: height as u32, depth_or_array_layers: 1 }
+    /// A texture `width` by `height` of pixels kept as `F` says, for `Material::draw` to draw
+    /// into, with a depth test, and a shader to read once it's drawn: `gpu.blank<gpu::f16x4>(w, h)`
+    /// for light, `gpu.blank<gpu::unorm8>(w, h)` for a mask. Cleared, to transparent black and
+    /// the farthest depth, by the first draw to it each frame.
+    pub fn blank<F: gpu::Format>(&mut self, width: i32, height: i32) -> gpu::Texture<F> {
+        self.drawable(width, height, 1, texel_format(F::texel()))
+    }
+
+    /// A `blank` texture drawn with 4 samples to a pixel, so the edges of triangles are smooth,
+    /// and resolved to one when it's read.
+    pub fn blank_multisampled<F: gpu::Format>(&mut self, width: i32, height: i32) -> gpu::Texture<F> {
+        self.drawable(width, height, 4, texel_format(F::texel()))
+    }
+
+    /// A texture to draw to, `samples` to a pixel, of `format`.
+    fn drawable<F>(&mut self, width: i32, height: i32, samples: u32, format: WGPUTextureFormat) -> gpu::Texture<F> {
+        let size = WGPUExtent3D { width: width.max(1) as u32, height: height.max(1) as u32, depth_or_array_layers: 1 }
         if self.loaded + 1 > MAX_LOADED {
             @fail("too many textures")
         }
@@ -27,8 +36,8 @@ impl Gpu {
             ..WGPUTextureDescriptor::INIT
         }
         let texture = wgpu_device_create_texture(self.device, &resolved)
-        let pixels = (width as u64) * (height as u64)
-        let colour_bytes: u64 = if hdr { 8 } else { 4 }
+        let pixels = (size.width as u64) * (size.height as u64)
+        let colour_bytes = format_bytes(format)
         self.hold(
             MEMORY_TARGETS
             pixels * colour_bytes
@@ -62,19 +71,60 @@ impl Gpu {
             ..WGPUTextureDescriptor::INIT
         }
         let depth_view = wgpu_texture_create_view(wgpu_device_create_texture(self.device, &depth), &WHOLE_TEXTURE)
-        Target {
-            colour: gpu::Texture { id: (at + 1) as u32, width, height }
-            width
-            height
-            samples
-            hdr
-            resolved: view
-            multisampled
-            depth: depth_view
-            stamp: 0
+        let id = (at + 1) as u32
+        self.drawables.push(Drawable { id, samples, format, resolved: view, multisampled, depth: depth_view, stamp: 0 })
+        gpu::Texture { id, width, height }
+    }
+
+    /// Makes the next draw to `texture` clear it, though it's been drawn to this frame: for one
+    /// drawn again without a frame between, which is what a window's `frame` starts.
+    pub fn clear<F>(&mut self, texture: &gpu::Texture<F>) {
+        for d in self.drawables.as_slice_mut() if d.id == texture.id {
+            d.stamp = 0
+        }
+    }
+
+    /// What's kept for drawing to the texture `id` (`blank`).
+    mod fn drawable_of(&self, id: u32) -> Drawable {
+        for d in self.drawables.as_slice() if d.id == id {
+            return d
+        }
+        @fail("a texture is drawn to when it's made by `Gpu::blank`")
+    }
+
+    /// Marks the texture `id` drawn to in frame `stamp`, a frame plus one.
+    mod fn drawn_in(&mut self, id: u32, stamp: u64) {
+        for d in self.drawables.as_slice_mut() if d.id == id {
+            d.stamp = stamp
         }
     }
 }
+
+/// The format of a texture whose pixels are `texel`.
+mod fn texel_format(texel: gpu::Texel) -> WGPUTextureFormat = match texel {
+    gpu::Texel::Unorm8 => WGPUTextureFormat::R8Unorm
+    gpu::Texel::Unorm8x2 => WGPUTextureFormat::RG8Unorm
+    gpu::Texel::Unorm8x4 => WGPUTextureFormat::RGBA8Unorm
+    gpu::Texel::F16 => WGPUTextureFormat::R16Float
+    gpu::Texel::F16x2 => WGPUTextureFormat::RG16Float
+    gpu::Texel::F16x4 => WGPUTextureFormat::RGBA16Float
+}
+
+/// What's kept of a texture a material draws to (`Gpu::blank`), beside the texture itself.
+mod struct Drawable {
+    mod id: u32
+    mod samples: u32
+    mod format: WGPUTextureFormat
+    /// The texture's own view, which the multisampled one is resolved to.
+    mod resolved: WGPUTextureViewImpl
+    /// What's drawn into: the texture's own view where it's not multisampled.
+    mod multisampled: WGPUTextureViewImpl
+    mod depth: WGPUTextureViewImpl
+    /// The frame, plus one, it was last drawn in: the first draw in a frame clears it.
+    mod stamp: u64
+}
+
+impl Copy for Drawable {}
 
 /// What a field of what a fragment shader gives is drawn to: a texture of one to four
 /// channels, which a field of a number or a vector of them (`f32`, `u32`, `i32`, `Vec2`, `Vec3`,
@@ -224,30 +274,6 @@ mod fn resolve_source(outputs: &Array<Output, MOST_TARGETS>, words: usize) -> st
     }
     wgsl += "}}\n"
     wgsl
-}
-
-/// Somewhere `Material::draw` draws to, with a depth test: made by `Gpu::target`, and read
-/// through `colour`, once resolved, like any texture. `samples` is 4 for multisampling.
-pub struct Target {
-    /// What's drawn, one sample a pixel: a texture a shader samples.
-    pub colour: gpu::Texture
-    pub width: i32
-    pub height: i32
-    pub samples: u32
-    pub hdr: bool
-    mod resolved: WGPUTextureViewImpl
-    mod multisampled: WGPUTextureViewImpl
-    mod depth: WGPUTextureViewImpl
-    /// The frame, plus one, it was last drawn in: the first draw in a frame clears it.
-    mod stamp: u64
-}
-
-impl Target {
-    /// Clears it with the next draw to it, though it's been drawn to this frame: for a target drawn again
-    /// without a frame between, which is what a window's `frame` starts.
-    pub fn clear(&mut self) {
-        self.stamp = 0
-    }
 }
 
 /// What an image's drawn to: its textures, a target each, and a depth, all the image's size,
