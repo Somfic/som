@@ -46,19 +46,19 @@ fn main() {
     let mut clear = false
     while window.frame() {
         gpu.frame(&window)
-        if window.pressed(sdl::Key::Space) {
+        if window.pressed(Space) {
             paused = !paused
         }
-        if window.pressed(sdl::Key::Up) && speed < 8 {
+        if window.pressed(Up) && speed < 8 {
             speed = speed + 1
         }
-        if window.pressed(sdl::Key::Down) && speed > 1 {
+        if window.pressed(Down) && speed > 1 {
             speed = speed - 1
         }
-        if window.pressed(sdl::Key::R) {
+        if window.pressed(R) {
             reseed = true
         }
-        if window.pressed(sdl::Key::C) {
+        if window.pressed(C) {
             clear = true
         }
 
@@ -80,7 +80,7 @@ fn main() {
         if alive || window.right_held() {
             // Each cell only changes by itself: in place.
             gpu.update(&mut now, (p, cell) => {
-                if ((p as Vec2) + vec2(0.5) - brush).length > BRUSH {
+                if (p as Vec2 + vec2(0.5) - brush).length > BRUSH {
                     cell
                 } else if alive {
                     if cell > 0 { cell } else { 1 }

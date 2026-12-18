@@ -119,7 +119,7 @@ fn smoothing(frame: &Frame) -> bool = frame.antialias && frame.moved && frame.ac
 struct Prepare {}
 
 impl pipeline::Pass<Frame> for Prepare {
-    fn name(&self) -> string = string::from("prepare")
+    fn name(&self) -> string = "prepare"
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         // As many pixels of the window's as the resolution says, as the real-time renderer's are, whatever it last made its pictures at.
         gpu.render_scale = frame.render_scale.share() * gpu.scale
@@ -148,7 +148,7 @@ impl pipeline::Pass<Frame> for Prepare {
 struct Raster {}
 
 impl pipeline::Pass<Frame> for Raster {
-    fn name(&self) -> string = string::from("raster")
+    fn name(&self) -> string = "raster"
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         let model = frame.models.get_mut(frame.at) else return
         frame.rasteriser.draw(gpu, model, &mut frame.surfaces, frame.camera, frame.jitter)
@@ -161,7 +161,7 @@ impl pipeline::Pass<Frame> for Raster {
 struct Pack {}
 
 impl pipeline::Pass<Frame> for Pack {
-    fn name(&self) -> string = string::from("pack")
+    fn name(&self) -> string = "pack"
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         gpu.pack(&frame.surfaces)
         gpu.pack(&frame.guide)
@@ -176,7 +176,7 @@ struct Reproject {
 }
 
 impl pipeline::Pass<Frame> for Reproject {
-    fn name(&self) -> string = string::from("reproject")
+    fn name(&self) -> string = "reproject"
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         let surfaces = &frame.surfaces
         let last = &frame.last_surfaces
@@ -199,7 +199,7 @@ struct Trace {
 }
 
 impl pipeline::Pass<Frame> for Trace {
-    fn name(&self) -> string = string::from("trace")
+    fn name(&self) -> string = "trace"
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         let on = frame.uploads.get(frame.at) else return
         let surfaces = &frame.surfaces
@@ -244,7 +244,7 @@ struct Denoise {
 }
 
 impl pipeline::Pass<Frame> for Denoise {
-    fn name(&self) -> string = string::from("denoise")
+    fn name(&self) -> string = "denoise"
     fn runs(&self, frame: &Frame) -> bool = frame.denoise
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         self.denoiser.run(gpu, &frame.sums, &frame.guide, frame.camera, &mut frame.denoised)
@@ -259,7 +259,7 @@ struct Compose {
 }
 
 impl pipeline::Pass<Frame> for Compose {
-    fn name(&self) -> string = string::from("compose")
+    fn name(&self) -> string = "compose"
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         let sums = &frame.sums
         let surfaces = &frame.surfaces
@@ -291,7 +291,7 @@ struct Antialias {
 }
 
 impl pipeline::Pass<Frame> for Antialias {
-    fn name(&self) -> string = string::from("antialias")
+    fn name(&self) -> string = "antialias"
     fn runs(&self, frame: &Frame) -> bool = smoothing(frame)
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         let from = frame.last_camera
@@ -326,7 +326,7 @@ impl pipeline::Pass<Frame> for Antialias {
 struct Expose {}
 
 impl pipeline::Pass<Frame> for Expose {
-    fn name(&self) -> string = string::from("expose")
+    fn name(&self) -> string = "expose"
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         frame.exposure.adapt(gpu, &frame.picture, frame.seconds)
     }
@@ -337,7 +337,7 @@ impl pipeline::Pass<Frame> for Expose {
 struct Settle {}
 
 impl pipeline::Pass<Frame> for Settle {
-    fn name(&self) -> string = string::from("settle")
+    fn name(&self) -> string = "settle"
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         frame.last_camera = frame.camera
         frame.moved = false
@@ -348,7 +348,7 @@ impl pipeline::Pass<Frame> for Settle {
 struct Display {}
 
 impl pipeline::Pass<Frame> for Display {
-    fn name(&self) -> string = string::from("display")
+    fn name(&self) -> string = "display"
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         let exposed = &frame.exposure
         let picture = &frame.picture

@@ -15,6 +15,7 @@ use wgpu
 @const GLASS = 1.5
 
 /// What a surface does with the light that meets it.
+@Copy
 enum Material {
     /// Scatters it every way, keeping `color` of it.
     Diffuse(Color<Linear>)
@@ -26,11 +27,10 @@ enum Material {
     Light(Color<Linear>)
 }
 
-impl Copy for Material {}
-
+@Copy
 struct Ray { origin: Vec3, dir: Vec3 }
-impl Copy for Ray {}
 
+@Copy
 struct Hit {
     t: f32
     point: Vec3
@@ -41,19 +41,17 @@ struct Hit {
     material: Material
 }
 
-impl Copy for Hit {}
-
 fn reflect(d: Vec3, n: Vec3) -> Vec3 = d - n * (2.0 * d.dot(n))
 
 // The scene: a box from x = -1 to 1, y = 0 to 2 and z = -2 to 0, open at the front, with a
 // light in its ceiling and three balls on its floor.
 
 /// A wall of the box: the points `p` with `p.dot(normal) == offset`, `normal` facing in.
+@Copy
 struct Wall { normal: Vec3, offset: f32, color: Color<Linear> }
-impl Copy for Wall {}
 
+@Copy
 struct Ball { centre: Vec3, radius: f32, material: Material }
-impl Copy for Ball {}
 
 @const WALL: Color<Linear> = linear(0.73, 0.73, 0.73)
 
@@ -66,13 +64,13 @@ impl Copy for Ball {}
 ]
 
 @const BALLS: [Ball; 3] = [
-    Ball { centre: vec3(-0.5, 0.35, -1.35), radius: 0.35, material: Material::Diffuse(linear(0.75, 0.75, 0.8)) }
+    Ball { centre: vec3(-0.5, 0.35, -1.35), radius: 0.35, material: Diffuse(linear(0.75, 0.75, 0.8)) }
     Ball {
         centre: vec3(0.45, 0.45, -1.5)
         radius: 0.45
         material: Material::Metal { color: linear(1.0, 0.78, 0.34), fuzz: 0.08 }
     }
-    Ball { centre: vec3(-0.1, 0.3, -0.65), radius: 0.3, material: Material::Glass }
+    Ball { centre: vec3(-0.1, 0.3, -0.65), radius: 0.3, material: Glass }
 ]
 
 /// The light the panel in the middle of the ceiling gives off, from the panel's centre out to
@@ -89,7 +87,7 @@ p.x.abs() < 1.0 + EPSILON && p.y > -EPSILON && p.y < 2.0 + EPSILON && p.z > -2.0
 /// Where `ray` meets the wall of points `p` with `p.dot(n) == d`, if nearer than `nearest`.
 fn wall(ray: Ray, n: Vec3, d: f32, nearest: f32) -> f32? {
     let along = n.dot(ray.dir)
-    if along == 0.0 { return none }
+    return none if along == 0.0
     let t = (d - n.dot(ray.origin)) / along
     if t > EPSILON && t < nearest && in_box(ray.origin + ray.dir * t) { t } else { none }
 }
@@ -99,7 +97,7 @@ fn ball(ray: Ray, c: Vec3, r: f32, nearest: f32) -> f32? {
     let oc = ray.origin - c
     let b = oc.dot(ray.dir)
     let disc = b * b - oc.dot(oc) + r * r
-    if disc < 0.0 { return none }
+    return none if disc < 0.0
     let root = disc.sqrt()
     let mut t = -b - root
     if t < EPSILON { t = -b + root }
@@ -124,7 +122,7 @@ fn hit(ray: Ray) -> Hit? {
             let lit = w.normal.y < 0.0
                 && (p.x - LIGHT_CENTRE.x).abs() < LIGHT_HALF
                 && (p.z - LIGHT_CENTRE.z).abs() < LIGHT_HALF
-            let material = if lit { Material::Light(LIGHT) } else { Material::Diffuse(w.color) }
+            let material = if lit { Light(LIGHT) } else { Diffuse(w.color) }
             best = surface(ray, t, w.normal, material)
         }
     }
@@ -147,9 +145,7 @@ fn through_glass(d: Vec3, h: Hit, rng: &mut Random) -> Vec3 {
     let sin2 = eta * eta * (1.0 - cos * cos)
     let r0 = (1.0 - GLASS) / (1.0 + GLASS)
     let reflects = r0 * r0 + (1.0 - r0 * r0) * (1.0 - cos).pow(5.0)
-    if sin2 > 1.0 || reflects > rng.next() {
-        return reflect(d, h.normal)
-    }
+    return reflect(d, h.normal) if sin2 > 1.0 || reflects > rng.next()
     let across = (d + h.normal * cos) * eta
     across - h.normal * (1.0 - across.dot(across)).abs().sqrt()
 }
@@ -164,10 +160,10 @@ fn direct(h: Hit, color: Color<Linear>, rng: &mut Random) -> Color<Linear> {
     let l = to / far.sqrt()
     // How squarely the surface faces the light, and the panel, facing down, faces back.
     let facing = h.normal.dot(l) * l.y
-    if facing <= 0.0 || h.normal.dot(l) <= 0.0 { return linear(0.0, 0.0, 0.0) }
+    return linear(0.0, 0.0, 0.0) if facing <= 0.0 || h.normal.dot(l) <= 0.0
     let seen = hit(Ray { origin: h.point + h.normal * EPSILON, dir: l }) else return linear(0.0, 0.0, 0.0)
     match seen.material {
-        Material::Light(given) => color / f32::PI * given * (facing * LIGHT_AREA / far)
+        Light(given) => color / f32::PI * given * (facing * LIGHT_AREA / far)
         _ => linear(0.0, 0.0, 0.0)
     }
 }
@@ -184,23 +180,23 @@ fn radiance(start: Ray, rng: &mut Random) -> Color<Linear> {
         let h = hit(ray) else break
         let mut dir = ray.dir
         match h.material {
-            Material::Light(given) => {
+            Light(given) => {
                 if seen_as_is { found += through * given }
                 break
             }
-            Material::Diffuse(color) => {
+            Diffuse(color) => {
                 found += through * direct(h, color, rng)
                 dir = (h.normal + rng.direction()).normalized
                 through *= color
                 seen_as_is = false
             }
-            Material::Metal { color, fuzz } => {
+            Metal { color, fuzz } => {
                 dir = (reflect(ray.dir, h.normal) + rng.direction() * fuzz).normalized
-                if dir.dot(h.normal) <= 0.0 { break }
+                break if dir.dot(h.normal) <= 0.0
                 through *= color
                 seen_as_is = true
             }
-            Material::Glass => {
+            Glass => {
                 dir = through_glass(ray.dir, h, rng)
                 seen_as_is = true
             }

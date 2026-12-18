@@ -34,7 +34,7 @@ impl Part {
     }
 
     /// How many triangles it has.
-    pub prop triangles: usize = self.indices.len / 3
+    pub prop triangles: usize = .indices.len / 3
 
     /// A flat face of four corners, `a` to `d` round it, whose pictures are at `ua` to `ud`, facing `facing` (or as near it as its corners let it: the way round is made to
     /// agree). Nothing for a face with no area. Two of its corners can be the same: a triangle.
@@ -47,23 +47,23 @@ impl Part {
             let q = corners[(i + 1) % 4]
             n = n + vec3((p.y - q.y) * (p.z + q.z), (p.z - q.z) * (p.x + q.x), (p.x - q.x) * (p.y + q.y))
         }
-        if n.length < 0.0000001 { return }
+        return if n.length < 0.0000001
         let mut normal = n.normalized
         let flip = normal.dot(facing) < 0.0
         if flip { normal = -normal }
-        let first = self.positions.len as u32
-        for p in corners { self.positions.push(p) }
-        for u in [ua, ub, uc, ud] { self.uvs.push(u) }
-        for i in 0..4 {
-            self.normals.push(normal)
-            self.colours.push(self.tint)
-            self.contexts.push(Shade::nothing())
-            self.contexts_more.push(Shade::nothing())
+        let first = .positions.len as u32
+        for p in corners { .positions.push(p) }
+        for u in [ua, ub, uc, ud] { .uvs.push(u) }
+        for _i in 0..4 {
+            .normals.push(normal)
+            .colours.push(.tint)
+            .contexts.push(Shade::nothing())
+            .contexts_more.push(Shade::nothing())
         }
         if flip {
-            for i in [0, 2, 1, 0, 3, 2] { self.indices.push(first + i) }
+            for i in [0, 2, 1, 0, 3, 2] { .indices.push(first + i) }
         } else {
-            for i in [0, 1, 2, 0, 2, 3] { self.indices.push(first + i) }
+            for i in [0, 1, 2, 0, 2, 3] { .indices.push(first + i) }
         }
     }
 
@@ -81,12 +81,10 @@ impl Part {
         facing: Vec3
         colours: [Vec4; 4]
     ) {
-        let first = self.positions.len
-        self.quad(a, b, c, d, ua, ub, uc, ud, facing)
-        if self.positions.len != first + 4 { return }
-        for i in 0..4 {
-            if first + i < self.colours.len { self.colours[first + i] = colours[i] }
-        }
+        let first = .positions.len
+        .quad(a, b, c, d, ua, ub, uc, ud, facing)
+        return if self.positions.len != first + 4
+        for i in 0..4 if first + i < self.colours.len { self.colours[first + i] = colours[i] }
     }
 
     /// `quad`, each of its corners telling a look (`Shade::context`) what `told` says of it, round it as the corners are.
@@ -103,12 +101,10 @@ impl Part {
         facing: Vec3
         told: [Vec4; 4]
     ) {
-        let first = self.positions.len
-        self.quad(a, b, c, d, ua, ub, uc, ud, facing)
-        if self.positions.len != first + 4 { return }
-        for i in 0..4 {
-            if first + i < self.contexts.len { self.contexts[first + i] = told[i] }
-        }
+        let first = .positions.len
+        .quad(a, b, c, d, ua, ub, uc, ud, facing)
+        return if self.positions.len != first + 4
+        for i in 0..4 if first + i < self.contexts.len { self.contexts[first + i] = told[i] }
     }
 
     /// `quad_told`, each of its corners telling the edges of its face too (`edges`, round it as the corners are: `contexts_more`).
@@ -126,42 +122,40 @@ impl Part {
         told: [Vec4; 4]
         edges: [Vec4; 4]
     ) {
-        let first = self.positions.len
-        self.quad_told(a, b, c, d, ua, ub, uc, ud, facing, told)
-        if self.positions.len != first + 4 { return }
-        for i in 0..4 {
-            if first + i < self.contexts_more.len { self.contexts_more[first + i] = edges[i] }
-        }
+        let first = .positions.len
+        .quad_told(a, b, c, d, ua, ub, uc, ud, facing, told)
+        return if self.positions.len != first + 4
+        for i in 0..4 if first + i < self.contexts_more.len { self.contexts_more[first + i] = edges[i] }
     }
 
     /// A flat face of any number of corners in a plane, cut into `triangles` (three places among `corners` each), facing `facing`, its pictures at `uvs`.
     pub fn polygon(&mut self, corners: &List<Vec3>, uvs: &List<Vec2>, triangles: &List<u32>, facing: Vec3) {
-        if triangles.len < 3 || uvs.len != corners.len { return }
-        let a = nth(corners, triangles[0] as usize, vec3(0.0, 0.0, 0.0))
-        let b = nth(corners, triangles[1] as usize, vec3(0.0, 0.0, 0.0))
-        let c = nth(corners, triangles[2] as usize, vec3(0.0, 0.0, 0.0))
+        return if triangles.len < 3 || uvs.len != corners.len
+        let a = nth(corners, triangles[0], vec3(0.0, 0.0, 0.0))
+        let b = nth(corners, triangles[1], vec3(0.0, 0.0, 0.0))
+        let c = nth(corners, triangles[2], vec3(0.0, 0.0, 0.0))
         let n = (b - a).cross(c - a)
         let flip = n.dot(facing) < 0.0
         let normal = if facing.length > 0.0 { facing.normalized } else { n.normalized }
-        let first = self.positions.len as u32
+        let first = .positions.len as u32
         for i in 0..corners.len {
-            self.positions.push(corners[i])
-            self.uvs.push(nth(uvs, i, vec2(0.0, 0.0)))
-            self.normals.push(normal)
-            self.colours.push(self.tint)
-            self.contexts.push(Shade::nothing())
-            self.contexts_more.push(Shade::nothing())
+            .positions.push(corners[i])
+            .uvs.push(nth(uvs, i, vec2(0.0, 0.0)))
+            .normals.push(normal)
+            .colours.push(.tint)
+            .contexts.push(Shade::nothing())
+            .contexts_more.push(Shade::nothing())
         }
         let mut t: usize = 0
         while t + 2 < triangles.len {
             if flip {
-                self.indices.push(first + triangles[t])
-                self.indices.push(first + triangles[t + 2])
-                self.indices.push(first + triangles[t + 1])
+                .indices.push(first + triangles[t])
+                .indices.push(first + triangles[t + 2])
+                .indices.push(first + triangles[t + 1])
             } else {
-                self.indices.push(first + triangles[t])
-                self.indices.push(first + triangles[t + 1])
-                self.indices.push(first + triangles[t + 2])
+                .indices.push(first + triangles[t])
+                .indices.push(first + triangles[t + 1])
+                .indices.push(first + triangles[t + 2])
             }
             t += 3
         }
@@ -184,8 +178,8 @@ impl Part {
     ) {
         let up = vec3(0.0, 1.0, 0.0)
         let c = centre
-        let seed = self.seed
-        let r = (k: f32) => seeded_nth(c, Salt::WornFrame, k, seed)
+        let seed = .seed
+        let r = (k: f32) => seeded_nth(c, WornFrame, k, seed)
         let sx = (k: usize) => if k == 0 || k == 3 { -1.0 } else { 1.0 }
         let sy = (k: usize) => if k < 2 { -1.0 } else { 1.0 }
         let place = (x: f32, y: f32, z: f32) => c + along * x + up * y + out * z
@@ -226,12 +220,12 @@ impl Part {
             brush.clip(Plane::through_three(along_one, along_other, back, w))
         }
         let shift = vec2(c.x * 0.37 + c.z * 0.61, c.y * 0.53)
-        let light = 0.78 + 0.4 * seeded(c, Salt::Light, self.seed)
-        let warm = (seeded(c, Salt::Warm, self.seed) - 0.5) * 0.12
-        let before = self.tint
-        self.tint = vec4(light * (1.0 + warm), light, light * (1.0 - warm), 1.0)
-        self.brush(&brush, shift)
-        self.tint = before
+        let light = 0.78 + 0.4 * seeded(c, Light, .seed)
+        let warm = (seeded(c, Warm, .seed) - 0.5) * 0.12
+        let before = .tint
+        .tint = vec4(light * (1.0 + warm), light, light * (1.0 - warm), 1.0)
+        .brush(&brush, shift)
+        .tint = before
     }
 
     /// A block as `block` is (it stands on something: a front, a back, two ends and a top), worn by hand, by `wear`, and no two alike (by where it is): the edges of its front slope
@@ -242,8 +236,8 @@ impl Part {
     pub fn rough_block(&mut self, origin: Vec3, along: Vec3, out: Vec3, size: Vec3, wear: Wear, keep: Vec4, skin: f32) {
         let up = vec3(0.0, 1.0, 0.0)
         let o = origin
-        let seed = self.seed
-        let r = (k: f32) => seeded_nth(o, Salt::WornBlock, k, seed)
+        let seed = .seed
+        let r = (k: f32) => seeded_nth(o, WornBlock, k, seed)
         // By how much of it shows: a stone a few centimetres out has its edges chamfered by a few centimetres, a merlon 60 deep by more. A chip is a few whatever it is.
         let scale = (skin * 12.0).clamp(1.0, 3.0)
         // Nor more than a thin block (a board) can take: its edges would cross, and the face between them be turned about.
@@ -293,41 +287,39 @@ impl Part {
             brush.clip(Plane::through_three(on_width, on_height, on_depth, corner))
         }
         let shift = vec2(o.x * 0.37 + o.z * 0.61, o.y * 0.53)
-        let light = 0.78 + 0.4 * seeded(o, Salt::Light, self.seed)
-        let warm = (seeded(o, Salt::Warm, self.seed) - 0.5) * 0.12
-        let before = self.tint
-        self.tint = vec4(light * (1.0 + warm), light, light * (1.0 - warm), 1.0)
-        self.brush(&brush, shift)
-        self.tint = before
+        let light = 0.78 + 0.4 * seeded(o, Light, .seed)
+        let warm = (seeded(o, Warm, .seed) - 0.5) * 0.12
+        let before = .tint
+        .tint = vec4(light * (1.0 + warm), light, light * (1.0 - warm), 1.0)
+        .brush(&brush, shift)
+        .tint = before
     }
 
     /// A brush made into triangles: each of its faces that isn't hidden, cut into triangles from its first corner, its pictures laid on by where its corners are and moved by `shift`.
     pub fn brush(&mut self, brush: &Brush, shift: Vec2) {
-        for face in &brush.faces {
-            if !face.hidden { self.put(&face.corners, face.u, face.v, shift, face.facing) }
-        }
+        for face in &brush.faces if !face.hidden { self.put(&face.corners, face.u, face.v, shift, face.facing) }
     }
 
     /// A face of any number of corners, in order round it, cut into triangles from its first corner; its pictures laid on by where its corners are, across it by `u`, up it by `v`, moved
     /// by `shift`; facing `facing`.
     fn put(&mut self, corners: &List<Vec3>, u: Vec3, v: Vec3, shift: Vec2, facing: Vec3) {
         let n = corners.len
-        if n < 3 { return }
+        return if n < 3
         let mut uvs: List<Vec2> = List::with_capacity(n)
         for p in corners { uvs.push(vec2(p.dot(u), p.dot(v)) + shift) }
         let mut tris: List<u32> = List::with_capacity((n - 2) * 3)
         let first = nth(corners, 0, vec3(0.0, 0.0, 0.0))
-        for i in 1..(n - 1) {
+        for i in 1..n - 1 {
             // Not a triangle whose three corners are in a line, or next to it: it has no area, and the way round it is wound is noise.
             let (b, c) = (nth(corners, i, first), nth(corners, i + 1, first))
-            if (b - first).length < 0.00001 || (c - first).length < 0.00001 || (c - b).length < 0.00001 { continue }
-            if (b - first).cross(c - first).length <= 0.0001 * (b - first).length * (c - first).length { continue }
+            continue if (b - first).length < 0.00001 || (c - first).length < 0.00001 || (c - b).length < 0.00001
+            continue if (b - first).cross(c - first).length <= 0.0001 * (b - first).length * (c - first).length
             tris.push(0)
             tris.push(i as u32)
             tris.push(i as u32 + 1)
         }
-        if tris.len < 3 { return }
-        self.polygon(corners, &uvs, &tris, facing)
+        return if tris.len < 3
+        .polygon(corners, &uvs, &tris, facing)
     }
 
     /// A block: from `origin`, `size.x` along `along`, `size.y` up and `size.z` along `out` (each of length 1, and square to each other), every face but its bottom, which
@@ -342,12 +334,12 @@ impl Part {
         // Where its pictures start: from where it is, so that blocks in a row aren't the same.
         let shift = vec2(o.x * 0.37 + o.z * 0.61, o.y * 0.53)
         let at = (u: f32, v: f32) => vec2(u, v) + shift
-        let light = 0.78 + 0.4 * seeded(o, Salt::Light, self.seed)
-        let warm = (seeded(o, Salt::Warm, self.seed) - 0.5) * 0.12
-        let before = self.tint
-        self.tint = vec4(light * (1.0 + warm), light, light * (1.0 - warm), 1.0)
+        let light = 0.78 + 0.4 * seeded(o, Light, .seed)
+        let warm = (seeded(o, Warm, .seed) - 0.5) * 0.12
+        let before = .tint
+        .tint = vec4(light * (1.0 + warm), light, light * (1.0 - warm), 1.0)
         // Out, in, the two ends and the top.
-        self.quad(
+        .quad(
             o + z
             o + x + z
             o + x + y + z
@@ -358,19 +350,9 @@ impl Part {
             at(0.0, size.y)
             out
         )
-        self.quad(o, o + y, o + x + y, o + x, at(0.0, 0.0), at(0.0, size.y), at(size.x, size.y), at(size.x, 0.0), -out)
-        self.quad(
-            o
-            o + z
-            o + y + z
-            o + y
-            at(0.0, 0.0)
-            at(size.z, 0.0)
-            at(size.z, size.y)
-            at(0.0, size.y)
-            -along
-        )
-        self.quad(
+        .quad(o, o + y, o + x + y, o + x, at(0.0, 0.0), at(0.0, size.y), at(size.x, size.y), at(size.x, 0.0), -out)
+        .quad(o, o + z, o + y + z, o + y, at(0.0, 0.0), at(size.z, 0.0), at(size.z, size.y), at(0.0, size.y), -along)
+        .quad(
             o + x
             o + x + y
             o + x + y + z
@@ -381,7 +363,7 @@ impl Part {
             at(size.z, 0.0)
             along
         )
-        self.quad(
+        .quad(
             o + y
             o + y + z
             o + x + y + z
@@ -392,6 +374,6 @@ impl Part {
             at(size.x, 0.0)
             up
         )
-        self.tint = before
+        .tint = before
     }
 }

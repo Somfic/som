@@ -29,10 +29,10 @@ impl NoDiffuse {
 
 impl pipeline::Pass<realtime::Frame> for NoDiffuse {
     fn outputs(&self, frame: &realtime::Frame) -> List<pipeline::Output> = realtime::showing(
-        string::from("diffuse")
+        "diffuse"
         &frame.indirect.diffuse
     )
-    fn name(&self) -> string = string::from("none")
+    fn name(&self) -> string = "none"
     fn runs(&self, frame: &realtime::Frame) -> bool = frame.settings.global_illumination
         == realtime::GlobalIllumination::Off
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {
@@ -52,10 +52,10 @@ impl NoSpecular {
 
 impl pipeline::Pass<realtime::Frame> for NoSpecular {
     fn outputs(&self, frame: &realtime::Frame) -> List<pipeline::Output> = realtime::showing(
-        string::from("specular")
+        "specular"
         &frame.indirect.specular
     )
-    fn name(&self) -> string = string::from("none")
+    fn name(&self) -> string = "none"
     fn runs(&self, frame: &realtime::Frame) -> bool = match frame.settings.reflections {
         realtime::Reflections::Off => true
         _ => false

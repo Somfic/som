@@ -73,10 +73,10 @@ impl SunRays {
 
 impl pipeline::Pass<realtime::Frame> for SunRays {
     fn outputs(&self, frame: &realtime::Frame) -> List<pipeline::Output> = realtime::showing(
-        string::from("sun seen")
+        "sun seen"
         &frame.shadows.sun_seen
     )
-    fn name(&self) -> string = string::from("sun rays")
+    fn name(&self) -> string = "sun rays"
     fn runs(&self, frame: &realtime::Frame) -> bool = frame.shadows.shadowed
         && frame.shadow_mode() == realtime::SHADOWS_BY_RAYS
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {

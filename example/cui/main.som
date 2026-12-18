@@ -84,7 +84,7 @@ use wgpu
 
     /// What `CUI_TEST=1` does, a frame at a time: clicks, typing, a copy and a paste, saying what
     /// SDL has made of the pointer, the text input and the clipboard.
-    fn script(frames: i32, window: &mut sdl::Window) {
+    fn script(frames: i32, window: &sdl::Window) {
         // Where things are at zoom 1, in pixels: a zoom moves them.
         let mut k = window.scale()
         let zoom: string? = io::get_env("CUI_ZOOM")
@@ -205,7 +205,7 @@ fn main() {
         ui.end(&mut window, &mut gpu)
         frames += 1
 
-        if test { script(frames, &mut window) }
+        if test { script(frames, &window) }
         if shot {
             if frames == 40 { gpu.screenshot(shot) }
             if frames == 42 { gpu.present(); break }

@@ -36,15 +36,14 @@ struct Spots {
     pub offsets: gpu::Buffer<Vec2>
 }
 
+@Copy
 struct Which {
     pub number: u32
 }
 
-impl Copy for Which {}
-
 @vertex
 fn put_here(c: Corner, spots: &Spots) -> gpu::Vertex<Which> {
-    let offset = spots.offsets.clamped(gpu::instance() as usize)
+    let offset = spots.offsets.clamped(gpu::instance())
     gpu::Vertex { position: vec4(c.position + offset, 0.0, 1.0), passed: Which { number: gpu::instance() + 1 } }
 }
 
@@ -79,8 +78,9 @@ struct Level {
 }
 
 @vertex
-fn at_depth(c: Corner, level: &Level) -> gpu::Vertex<f32> {
-    gpu::Vertex { position: vec4(c.position, level.z, 1.0), passed: 0.0 }
+fn at_depth(c: Corner, level: &Level) -> gpu::Vertex<f32> = gpu::Vertex {
+    position: vec4(c.position, level.z, 1.0)
+    passed: 0.0
 }
 
 /// A slab across the whole height and from `left` to `right` across.
@@ -141,8 +141,9 @@ struct Paint {
 }
 
 @vertex
-fn everywhere(c: Corner, paint: &Paint) -> gpu::Vertex<f32> {
-    gpu::Vertex { position: vec4(c.position, 0.0, 1.0), passed: 0.0 }
+fn everywhere(c: Corner, paint: &Paint) -> gpu::Vertex<f32> = gpu::Vertex {
+    position: vec4(c.position, 0.0, 1.0)
+    passed: 0.0
 }
 
 @fragment
@@ -228,11 +229,9 @@ fn check_cubes(gpu: &mut wgpu::Gpu) -> bool {
     let mut back: [Vec4; 12] = mem::zeroed()
     gpu.read(&seen, &mut back)
     let mut all = true
-    for face in 0..6 {
-        if !near(back[face], colours[face]) {
-            println("  face {face}: {back[face].x} {back[face].y} {back[face].z}")
-            all = false
-        }
+    for face in 0..6 if !near(back[face], colours[face]) {
+        println("  face {face}: {back[face].x} {back[face].y} {back[face].z}")
+        all = false
     }
     // The second level: face 0's is white; the others' were never drawn.
     println("  second level: +x {back[6].x} {back[6].y} {back[6].z}, -x {back[7].x}")
@@ -248,8 +247,9 @@ struct Painted {
 }
 
 @vertex
-fn at_depth_of(c: Corner, p: &Painted) -> gpu::Vertex<f32> {
-    gpu::Vertex { position: vec4(c.position, p.depth, 1.0), passed: 0.0 }
+fn at_depth_of(c: Corner, p: &Painted) -> gpu::Vertex<f32> = gpu::Vertex {
+    position: vec4(c.position, p.depth, 1.0)
+    passed: 0.0
 }
 
 @fragment
@@ -270,9 +270,7 @@ fn reds(gpu: &mut wgpu::Gpu, target: &wgpu::Target, size: usize) -> [f32; 256] {
 /// How many pixels are neither empty nor full: the edges, which multisampling gives a share.
 fn partial(pixels: &[f32; 256]) -> i32 {
     let mut count = 0
-    for i in 0..256 {
-        if pixels[i] > 0.15 && pixels[i] < 0.85 { count += 1 }
-    }
+    for i in 0..256 if pixels[i] > 0.15 && pixels[i] < 0.85 { count += 1 }
     count
 }
 
@@ -311,7 +309,7 @@ fn check_targets(gpu: &mut wgpu::Gpu) -> bool {
 /// Whether to run the check called `name`: all of them, unless `ONLY=name` says one.
 fn selected(name: string) -> bool {
     let only: string? = io::get_env("ONLY")
-    if !only { return true }
+    return true if !only
     only.contains(&name)
 }
 
@@ -323,5 +321,5 @@ fn main() {
     if selected("arrays") { all = report("texture arrays", check_texture_arrays(&mut gpu)) && all }
     if selected("cubes") { all = report("cubes", check_cubes(&mut gpu)) && all }
     if selected("targets") { all = report("targets and multisampling", check_targets(&mut gpu)) && all }
-    if !all { @fail("a check failed") }
+    if !all { @fail "a check failed" }
 }

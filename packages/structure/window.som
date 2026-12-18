@@ -45,7 +45,7 @@ fn dress(
     let (out3, up) = (vec3(out.x, 0.0, out.y), vec3(0.0, 1.0, 0.0))
     let origin = face.at(s, y0, x)
     arch_spandrels(built, tag, origin, along, out3, half, spring, height)
-    if frame <= 0.0 { return }
+    return if frame <= 0.0
     arch_ring(built, frame_tag, origin, along, out3, half, spring, height - spring, frame, proud, set, count)
     let courses = (spring / JAMB_COURSE).floor().max(1.0) as i32
     let course = spring / courses as f32
@@ -93,29 +93,29 @@ pub struct Window {
 }
 
 impl Detail for Window {
-    fn phase(&self) -> Phase { Phase::Cut }
+    fn phase(&self) -> Phase { Cut }
 
     fn apply(&self, face: &Facet, scene: &mut Scene) {
-        let through = self.through && face.behind < 1000000.0
+        let through = .through && face.behind < 1000000.0
         let reach = if through { face.behind + CLEAR } else { 0.0 }
         // The most it takes up of the face, for the places not to be too near its edges.
         let across = .width * 0.5 * (1.0 + .vary).max(.splay) + .frame * 1.6 + 0.05
         let all = spots(scene, face, &.pattern, vec2(across, .height * 0.5 * (1.0 + .vary) + SILL), reach)
         let (along, up) = (vec3(face.dir.x, 0.0, face.dir.y), vec3(0.0, 1.0, 0.0))
         for spot in &all {
-            if !(.when)(spot) { continue }
+            continue if !(.when)(spot)
             let at = vec3(
                 spot.structure as f32 * 3.7 + spot.side as f32
                 spot.row as f32 + 0.5
                 spot.column as f32 + 0.5
             )
-            let half = .width * 0.5 * (1.0 + (seeded(at, Salt::WindowWide, scene.built.seed) - 0.5) * 2.0 * .vary)
-            let height = .height * (1.0 + (seeded(at, Salt::WindowHigh, scene.built.seed) - 0.5) * 2.0 * .vary)
+            let half = .width * 0.5 * (1.0 + (seeded(at, WindowWide, scene.built.seed) - 0.5) * 2.0 * .vary)
+            let height = .height * (1.0 + (seeded(at, WindowHigh, scene.built.seed) - 0.5) * 2.0 * .vary)
             let arch = .rise.max(half)
             let spring = (height - arch).max(0.15)
             let height = spring + arch
             let far = if through { face.behind } else {
-                .depth * (0.67 + 0.66 * seeded(at, Salt::WindowDepth, scene.built.seed))
+                .depth * (0.67 + 0.66 * seeded(at, WindowDepth, scene.built.seed))
             }
             let x_far = face.x - face.sign * far
             let end = half * .splay
@@ -127,7 +127,7 @@ impl Detail for Window {
             // On the other side of a hole through it must be inside the face.
             if through {
                 let (from_far, to_far) = scene.span(face.structure, face.side, x_far)
-                if s - end - .frame * 1.6 < from_far + 0.02 || s + end + .frame * 1.6 > to_far - 0.02 { continue }
+                continue if s - end - .frame * 1.6 < from_far + 0.02 || s + end + .frame * 1.6 > to_far - 0.02
             }
             scene.cuts.push(
                 Cut {
@@ -161,7 +161,7 @@ impl Detail for Window {
                 let (a, b) = (nth(&mouth, i, nothing), nth(&mouth, (i + 1) % n, nothing))
                 let (c, d) = (nth(&back, (i + 1) % n, nothing), nth(&back, i, nothing))
                 let edge = b - a
-                if edge.length < 0.0001 { continue }
+                continue if edge.length < 0.0001
                 let inward = vec2(-edge.y, edge.x).normalized
                 let facing = along * inward.x + up * inward.y
                 let (pa, pb, pc, pd) = (

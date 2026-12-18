@@ -9,7 +9,7 @@ mod @const SHARP: f32 = 0.5
 /// as `Built::block` wears what it puts in. Its top may be cut in a swallowtail (`notch`), and it may have an arrow slit through it (`slit`). Shutters in its embrasures are a detail of their own (`Merlons::shutters`). Where the scene is damaged (`Scene::damage`, at the merlon's top) one is as likely to be broken as it is damaged: gone, or a stump of it, worn as
 /// stone is and more. None is where something of the scene already stands (`Scene::occupied`), a bartizan or a higher tower.
 pub struct Merlons {
-    pub tag: string = string::from("merlon")
+    pub tag: string = "merlon"
     pub when: fn(&Crest) -> bool
     pub width: f32
     pub gap: f32
@@ -24,10 +24,10 @@ impl Merlons {
     /// Shutters in the embrasures between these merlons (`Shutters`), as likely as `chance`, of the tag `tag`.
     pub fn shutters(&self, chance: f32, tag: string) -> Shutters = Shutters {
         tag,
-        when: self.when
-        width: self.width
-        gap: self.gap
-        height: self.height
+        when: .when
+        width: .width
+        gap: .gap
+        height: .height
         chance
     }
 
@@ -84,7 +84,7 @@ impl Merlons {
 
 impl Detail for Merlons {
     fn crest(&self, crest: &Crest, scene: &mut Scene) {
-        if crest.closed || !(.when)(crest) { return }
+        return if crest.closed || !(.when)(crest)
         let ring = &crest.ring
         let along = distances(ring)
         let depth = crest.width
@@ -92,26 +92,26 @@ impl Detail for Merlons {
             let a = point_along(ring, &along, unit.start)
             let b = point_along(ring, &along, unit.start + unit.width)
             let length = (b - a).length
-            if length < 0.01 { continue }
+            continue if length < 0.01
             let dir = (b - a) / length
             let out = outward(a, b)
             let top = lift((a + b) * 0.5 - out * (depth * 0.5), crest.y + .height)
             // None where something else already is: a turret on the corner, a tower the wall runs into.
-            if scene.occupied(vec2(top.x, top.z), crest.y + .height * 0.5) { continue }
+            continue if scene.occupied(vec2(top.x, top.z), crest.y + .height * 0.5)
             let damage = (scene.damage)(top).clamp(0.0, 1.0)
             let seed = scene.built.seed
             let (along3, out3) = (vec3(dir.x, 0.0, dir.y), vec3(out.x, 0.0, out.y))
-            if seeded(top, Salt::MerlonBroken, seed) >= damage {
+            if seeded(top, MerlonBroken, seed) >= damage {
                 if .notch <= 0.0 && .slit.x <= 0.0 {
                     scene.built.block(&.tag, lift(a - out * depth, crest.y), along3, out3, vec3(length, .height, depth))
                 } else {
-                    self.shaped(&mut scene.built, lift(a - out * depth, crest.y), along3, out3, length, depth)
+                    .shaped(&mut scene.built, lift(a - out * depth, crest.y), along3, out3, length, depth)
                 }
                 continue
             }
             // Broken: gone, or a stump of it, as high as is left.
-            let left = seeded(top, Salt::MerlonLeft, seed)
-            if left < 0.4 { continue }
+            let left = seeded(top, MerlonLeft, seed)
+            continue if left < 0.4
             let kept = vec4(0.0, 0.0, 1.0, 0.0)
             scene.built.rough_block(
                 &.tag

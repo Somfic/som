@@ -14,14 +14,14 @@ pub struct ArchStones {
 
 impl Detail for ArchStones {
     fn gap(&self, gap: &Gap, scene: &mut Scene) {
-        if !gap.arched || !(.when)(gap) { return }
+        return if !gap.arched || !(.when)(gap)
         let built = &mut scene.built
         let u = gap.dir
         let n = vec2(-u.y, u.x)
         let (n3, u3) = (vec3(n.x, 0.0, n.y), vec3(u.x, 0.0, u.y))
         let length = (gap.to - gap.from).length
         for end in 0..2 {
-            if end == 1 && !(.inside && gap.through) { continue }
+            continue if end == 1 && !(.inside && gap.through)
             let (t, sign) = if end == 0 { (0.0, -1.0) } else { (length, 1.0) }
             arch_ring(
                 built

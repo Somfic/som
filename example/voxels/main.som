@@ -54,8 +54,8 @@ enum Block { Air, Water, Ground }
 
 /// What's in the cell at `c`, whole numbers, in a column with ground up to `ground`.
 fn block(c: Vec3, ground: f32) -> Block {
-    if c.y < ground { return Ground }
-    if c.y < SEA { return Water }
+    return Ground if c.y < ground
+    return Water if c.y < SEA
     Air
 }
 
@@ -78,12 +78,8 @@ fn march(origin: Vec3, dir: Vec3, land: &Land, corner: Vec2i) -> Hit? {
     for _ in 0..STEPS {
         let column = vec2i(cell.x as i32, cell.z as i32) - corner
         let ground = land.heights.get(column)
-        if block(cell, ground) != Air {
-            return Hit { t, cell, normal, ground }
-        }
-        if t > STEPS || cell.y >= TOP && dir.y >= 0.0 {
-            return none
-        }
+        return Hit { t, cell, normal, ground } if block(cell, ground) != Air
+        return none if t > STEPS || cell.y >= TOP && dir.y >= 0.0
         let top = land.tops.get(column / BLOCK)
         if cell.y >= top {
             // Above everything in this block of columns: on to where the ray leaves it, or
@@ -122,7 +118,7 @@ fn noise(c: Vec3) -> f32 = ((c.x * 12.9898 + c.y * 78.233 + c.z * 37.719).sin() 
 /// The colour of the cell `h` met, seen on the face it met.
 fn material(h: &Hit) -> Color<Linear> {
     let c = h.cell
-    if block(c, h.ground) == Water { return linear(0.1, 0.3, 0.6) }
+    return linear(0.1, 0.3, 0.6) if block(c, h.ground) == Water
     let base = if c.y >= 9.0 {
         linear(0.95, 0.95, 0.97)
     } else if c.y < SEA {
@@ -139,9 +135,7 @@ fn trace(frag: gpu::Fragment, v: &View, land: &Land) -> Color {
     let at = frag.centered * 0.8
     let dir = (v.forward + v.right * at.x + v.up * at.y).normalized
     let h = march(v.eye, dir, land, v.corner)
-    if !h {
-        return sky(dir).to_screen()
-    }
+    return sky(dir).to_screen() if !h
     let point = v.eye + dir * h.t
     // Sunlit if it faces the sun, and no other cell is between it and the sun.
     let facing = h.normal.dot(SUN)

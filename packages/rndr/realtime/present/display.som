@@ -5,7 +5,7 @@
 pub struct Display {}
 
 impl pipeline::Pass<realtime::Frame> for Display {
-    fn name(&self) -> string = string::from("display")
+    fn name(&self) -> string = "display"
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {
         let exposed = if frame.output.flat { &frame.output.fixed } else { &frame.output.exposure }
         let picture = &frame.output.finished

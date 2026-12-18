@@ -194,7 +194,7 @@ impl LocalShadows {
 }
 
 impl pipeline::Pass<realtime::Frame> for LocalShadows {
-    fn name(&self) -> string = string::from("lamp shadows")
+    fn name(&self) -> string = "lamp shadows"
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {
         // Idle unless the maps are drawn below.
         self.idle = true

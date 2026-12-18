@@ -23,11 +23,11 @@ pub struct LeanTo {
 
 impl LeanTo {
     /// How high its roof's underside is `z` out of the face.
-    pub fn roof_at(&self, z: f32) -> f32 = self.ridge + (self.eaves - self.ridge) * z / self.depth
+    pub fn roof_at(&self, z: f32) -> f32 = .ridge + (.eaves - .ridge) * z / .depth
 }
 
 impl Detail for LeanTo {
-    fn phase(&self) -> Phase { Phase::Claim }
+    fn phase(&self) -> Phase { Claim }
 
     fn apply(&self, face: &Facet, scene: &mut Scene) {
         let all = spots(scene, face, &.pattern, vec2(.length * 0.5, 0.2), 0.0)
@@ -35,7 +35,7 @@ impl Detail for LeanTo {
         let along = vec3(face.dir.x, 0.0, face.dir.y)
         let (hl, t, depth) = (.length * 0.5, .wall, .depth)
         for spot in &all {
-            if !(.when)(spot) || !scene.free_before(face, spot.s, .length, .depth, 1.0, .eaves) { continue }
+            continue if !(.when)(spot) || !scene.free_before(face, spot.s, .length, .depth, 1.0, .eaves)
             let s = spot.s
             let at = (x: f32, y: f32, z: f32) => face.at(s + x, y, face.x) + out * z
             let built = &mut scene.built
@@ -65,19 +65,19 @@ impl Detail for LeanTo {
                 let mut corners: List<Vec3> = List::with_capacity(8)
                 corners.push(at(x0, 0.0, zf))
                 corners.push(at(x1, 0.0, zf))
-                corners.push(at(x1, self.roof_at(zf), zf))
-                corners.push(at(x0, self.roof_at(zf), zf))
+                corners.push(at(x1, .roof_at(zf), zf))
+                corners.push(at(x0, .roof_at(zf), zf))
                 corners.push(at(x0, 0.0, -0.05))
                 corners.push(at(x1, 0.0, -0.05))
-                corners.push(at(x1, self.roof_at(-0.05), -0.05))
-                corners.push(at(x0, self.roof_at(-0.05), -0.05))
+                corners.push(at(x1, .roof_at(-0.05), -0.05))
+                corners.push(at(x0, .roof_at(-0.05), -0.05))
                 built.brush(&.tag, at((x0 + x1) * 0.5, .eaves * 0.5, depth * 0.5), &Brush::block(&corners, along, out))
             }
             // The roof: a slab from into the face to past the front, past the ends a little.
             let (zf, zb, over) = (depth + 0.35, -0.05, 0.25)
             let mut slab: List<Vec3> = List::with_capacity(8)
             for z in [zf, zb] {
-                let y = self.roof_at(z)
+                let y = .roof_at(z)
                 slab.push(at(-hl - over, y, z))
                 slab.push(at(hl + over, y, z))
                 slab.push(at(hl + over, y + 0.14, z))
@@ -85,14 +85,14 @@ impl Detail for LeanTo {
             }
             built.brush(&.roof_tag, at(0.0, .ridge, depth * 0.5), &Brush::solid(&slab, along, out))
             if .chimney > 0.0 {
-                let x = (hl - 1.0).max(0.0) * if seeded(at(0.0, 0.0, 0.0), Salt::LeanToChimney, built.seed) < 0.5 {
+                let x = (hl - 1.0).max(0.0) * if seeded(at(0.0, 0.0, 0.0), LeanToChimney, built.seed) < 0.5 {
                     -1.0
                 } else { 1.0 }
                 stack(
                     built
                     &.tag
                     &.tag
-                    at(x, self.roof_at(0.45) - 0.3, 0.45)
+                    at(x, .roof_at(0.45) - 0.3, 0.45)
                     .ridge + .chimney
                     vec2(0.8, 0.7)
                     along

@@ -23,7 +23,7 @@ impl Plane {
     }
 
     /// How far `p` is out of the plane: more than 0 outside it, less than 0 inside.
-    pub fn distance(&self, p: Vec3) -> f32 = self.normal.dot(p) - self.d
+    pub fn distance(&self, p: Vec3) -> f32 = .normal.dot(p) - .d
 }
 
 /// One face of a brush: its corners in order round it, which way it looks (out of the solid), how its pictures are laid on (`u` across it and `v` up it, in metres from the world's
@@ -41,7 +41,7 @@ fn near(p: Vec3) -> f32 = 0.00001 + 0.0000005 * (p.x.abs() + p.y.abs() + p.z.abs
 
 /// `p` put in `list` if it has no place in it that is the same one.
 fn add_once(list: &mut List<Vec3>, p: Vec3) {
-    for q in &*list { if (q - p).length < near(p) * 4.0 { return } }
+    for q in &*list if (q - p).length < near(p) * 4.0 { return }
     list.push(p)
 }
 
@@ -62,7 +62,7 @@ fn without_repeats(corners: &List<Vec3>) -> List<Vec3> {
 fn without_straight(corners: &List<Vec3>) -> List<Vec3> {
     let n = corners.len
     let mut out: List<Vec3> = List::with_capacity(n)
-    if n == 0 { return out }
+    return out if n == 0
     for i in 0..n {
         let here = nth(corners, i, vec3(0.0, 0.0, 0.0))
         let (before, after) = (nth(corners, (i + n - 1) % n, here), nth(corners, (i + 1) % n, here))
@@ -70,7 +70,7 @@ fn without_straight(corners: &List<Vec3>) -> List<Vec3> {
         // Their cross product is as long as the sine of the turn they make, times their lengths: little, against them, is straight.
         if u.cross(v).length > 0.25 * u.length * v.length { out.push(here) }
     }
-    if out.len >= 3 { return out }
+    return out if out.len >= 3
     let mut all: List<Vec3> = List::with_capacity(n)
     for p in corners { all.push(p) }
     all
@@ -84,7 +84,7 @@ fn is_convex(corners: &List<Vec3>, normal: Vec3) -> bool {
         let here = nth(corners, i, vec3(0.0, 0.0, 0.0))
         let (before, after) = (nth(corners, (i + n - 1) % n, here), nth(corners, (i + 1) % n, here))
         let turn = (here - before).cross(after - here).dot(normal)
-        if turn < -0.001 * (here - before).length * (after - here).length { return false }
+        return false if turn < -0.001 * (here - before).length * (after - here).length
     }
     true
 }
@@ -186,7 +186,7 @@ impl Brush {
     /// own, looking the way the plane does. As many faces as before, and the new one, and a face the plane cuts a corner off has one corner more. Nothing for a plane that is
     /// outside the brush.
     pub fn clip(&mut self, plane: Plane) {
-        let mut kept: List<BrushFace> = List::with_capacity(self.faces.len + 1)
+        let mut kept: List<BrushFace> = List::with_capacity(.faces.len + 1)
         // The places on the plane the faces have, once each: the corners of the face that closes the cut.
         let mut on: List<Vec3> = List::empty()
         for face in &.faces {
@@ -248,10 +248,10 @@ impl Brush {
 
     /// Takes the edge from `a` to `b` off by a bevel (a chamfer) `width` wide: cut by the plane through the places `width` from the edge along each of the two faces that meet at it,
     /// `into_first` and `into_second` the directions (of length 1) along them, away from the edge. The edge's two ends are cut as a corner is, so that a bevel runs the whole way along it.
-    pub fn bevel(&mut self, a: Vec3, b: Vec3, into_first: Vec3, into_second: Vec3, width: f32) {
-        .clip(Plane::through_three(a + into_first * width, a + into_second * width, b + into_first * width, a))
-    }
+    pub fn bevel(&mut self, a: Vec3, b: Vec3, into_first: Vec3, into_second: Vec3, width: f32) = .clip(
+        Plane::through_three(a + into_first * width, a + into_second * width, b + into_first * width, a)
+    )
 
     /// How many faces it has, the cut ones too.
-    pub prop count: usize = self.faces.len
+    pub prop count: usize = .faces.len
 }

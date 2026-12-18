@@ -10,14 +10,13 @@ use wgpu
 @const FAR: f32 = 1000000.0
 
 /// A sphere: where and how big, its colour, and how much it mirrors.
+@Copy
 struct Sphere {
     pub centre: Vec3
     pub radius: f32
     pub colour: Color<Linear>
     pub mirror: f32
 }
-
-impl Copy for Sphere {}
 
 /// What the shader is told.
 struct Scene {
@@ -26,11 +25,11 @@ struct Scene {
     pub spheres: [Sphere; SPHERES]
 }
 
+@Copy
 struct Ray { origin: Vec3, dir: Vec3 }
-impl Copy for Ray {}
 
+@Copy
 struct Hit { t: f32, point: Vec3, normal: Vec3, color: Color<Linear>, mirror: f32 }
-impl Copy for Hit {}
 
 fn reflect(d: Vec3, n: Vec3) -> Vec3 = d - n * (2.0 * d.dot(n))
 
@@ -39,10 +38,10 @@ fn sphere(ray: Ray, c: Vec3, r: f32) -> f32? {
     let oc = ray.origin - c
     let b = oc.dot(ray.dir)
     let disc = b * b - oc.dot(oc) + r * r
-    if disc < 0.0 { return none }
+    return none if disc < 0.0
     let root = disc.sqrt()
-    if -b - root > EPSILON { return -b - root }
-    if -b + root > EPSILON { return -b + root }
+    return -b - root if -b - root > EPSILON
+    return -b + root if -b + root > EPSILON
     none
 }
 
@@ -91,7 +90,7 @@ fn trace(frag: Fragment, s: &Scene) -> Color<Translucent> {
         let local = h.color * (0.08 + lit) + linear(1.0, 1.0, 1.0) * spec
         color = color + local * (weight * (1.0 - h.mirror))
         weight = weight * h.mirror
-        if weight < 0.01 { break }
+        break if weight < 0.01
         ray = Ray { origin: h.point + h.normal * EPSILON, dir: reflect(ray.dir, h.normal) }
     }
     rgba(color.to_screen(), 1.0)

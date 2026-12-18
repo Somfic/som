@@ -3,7 +3,7 @@
 /// The face of one stone, a metre across, with no joints: chisel-dressed, broad facets with finer tooling over them, pitted, and damp in patches; grey, a little warm. What a look that
 /// lays its own stones (`tiled`) fills each with, from a place of the stone's own.
 pub fn stone_face() -> painting::Painter = painting::Painter {
-    name: string::from("stone_face")
+    name: "stone_face"
     size: 512
     metres: 1.0
     depth: 0.04

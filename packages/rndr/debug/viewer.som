@@ -168,7 +168,7 @@ impl Viewer {
             target: gpu.target(1, 1, 1, false)
             width: 0
             height: 0
-            pass: string::from("")
+            pass: ""
             names: List::empty()
             which: 0
             channel: Channel::Colour

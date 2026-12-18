@@ -20,10 +20,10 @@ fn from_line(p: Vec3, a: Vec3, b: Vec3) -> f32 {
 fn arms(only: string) {
     let read = model::Model::load("example/level/dante/xps.xps") else e => { println("{e}"); return }
     let skeleton = &read.skeleton else { return }
-    let library = anim::Library::open(string::from("example/level/sims")) else e => { println("{e}"); return }
+    let library = anim::Library::open("example/level/sims") else e => { println("{e}"); return }
     let groups = library.groups()
     for g in &groups {
-        if g.name != only { continue }
+        continue if g.name != only
         let m = g.members.get(0) else continue
         let motion = library.take(*m) else continue
         let rest = &motion.rest else continue
@@ -44,7 +44,7 @@ fn arms(only: string) {
             let mut hip_i: usize = 0
             let mut head_i: usize = 0
             for i in 0..rest.names.len {
-                let n = rest.names.get(i) else continue
+                let n = &rest.names[i]
                 if *n == "b__ROOT_bind__" { hip_i = i }
                 if *n == "b__Head__" { head_i = i }
             }
@@ -55,7 +55,7 @@ fn arms(only: string) {
                 let sn = string::from(names[j])
                 let mut at: usize = 0
                 for i in 0..rest.names.len {
-                    let n = rest.names.get(i) else continue
+                    let n = &rest.names[i]
                     if *n == sn { at = i }
                 }
                 let src = hip_world(&motion, rest, at, time)
@@ -71,13 +71,13 @@ fn arms(only: string) {
 }
 
 fn dump(wanted: string) {
-    let library = anim::Library::open(string::from("example/level/sims")) else e => {
+    let library = anim::Library::open("example/level/sims") else e => {
         println("library: {e}")
         return
     }
     let groups = library.groups()
     for g in &groups {
-        if g.name != wanted { continue }
+        continue if g.name != wanted
         let m = g.members.get(0) else continue
         let take = library.take(*m) else continue
         let rest = &take.rest else continue
@@ -97,14 +97,14 @@ fn dump(wanted: string) {
             let track = take.track(&key)
             let mut at_rest = vec3(0.0, 0.0, 0.0)
             for i in 0..rest.names.len {
-                let n = rest.names.get(i) else continue
+                let n = &rest.names[i]
                 if *n == key {
                     let l = rest.locals.get(i) else continue
                     at_rest = l.position
                 }
             }
             if track {
-                let mut mid = take::position_at(&track.positions, take.duration * 0.5, &mut 0)
+                let mid = take::position_at(&track.positions, take.duration * 0.5, &mut 0)
                 println(
                     "  position {name}: {track.positions.len} keys; rest ({(at_rest.x * 100.0).round() / 100.0}, {(at_rest.y * 100.0).round() / 100.0}, {(at_rest.z * 100.0).round() / 100.0}), halfway ({(mid.x * 100.0).round() / 100.0}, {(mid.y * 100.0).round() / 100.0}, {(mid.z * 100.0).round() / 100.0})"
                 )
@@ -121,7 +121,7 @@ fn check(only: string) {
         return
     }
     let skeleton = &read.skeleton else { return }
-    let library = anim::Library::open(string::from("example/level/sims")) else e => {
+    let library = anim::Library::open("example/level/sims") else e => {
         println("library: {e}")
         return
     }
@@ -129,11 +129,11 @@ fn check(only: string) {
     let mut checked = 0
     let mut off = 0
     for g in &groups {
-        if g.members.len != 2 { continue }
-        if only.len > 0 && !g.name.contains(&only) { continue }
-        if checked >= 40 { break }
-        let a = g.members.get(0) else continue
-        let b = g.members.get(1) else continue
+        continue if g.members.len != 2
+        continue if only.len > 0 && !g.name.contains(&only)
+        break if checked >= 40
+        let a = &g.members[0]
+        let b = &g.members[1]
         let take_a = library.take(*a) else continue
         let take_b = library.take(*b) else continue
         let rest_a = &take_a.rest else continue
@@ -147,11 +147,11 @@ fn check(only: string) {
         let mut hip_a: usize = rest_a.names.len
         let mut hip_b: usize = rest_b.names.len
         for i in 0..rest_a.names.len {
-            let n = rest_a.names.get(i) else continue
+            let n = &rest_a.names[i]
             if *n == "b__ROOT_bind__" { hip_a = i }
         }
         for i in 0..rest_b.names.len {
-            let n = rest_b.names.get(i) else continue
+            let n = &rest_b.names[i]
             if *n == "b__ROOT_bind__" { hip_b = i }
         }
         let dante_hips = skeleton.index_of(&string::from("root hips")) else continue
@@ -159,11 +159,11 @@ fn check(only: string) {
         let mut head_a: usize = rest_a.names.len
         let mut head_b: usize = rest_b.names.len
         for i in 0..rest_a.names.len {
-            let n = rest_a.names.get(i) else continue
+            let n = &rest_a.names[i]
             if *n == "b__Head__" { head_a = i }
         }
         for i in 0..rest_b.names.len {
-            let n = rest_b.names.get(i) else continue
+            let n = &rest_b.names[i]
             if *n == "b__Head__" { head_b = i }
         }
         let mut closest_src: f32 = 1000.0
@@ -226,15 +226,15 @@ fn hip_world(motion: &take::Take, rest: &take::Rest, i: usize, time: f32) -> Vec
     let mut chain: List<usize> = List::empty()
     let mut at = i as i32
     while at >= 0 {
-        chain.push(at as usize)
-        let p = rest.parents.get(at as usize) else break
+        chain.push(at)
+        let p = rest.parents.get(at) else break
         at = *p
     }
     let mut place = Transform::identity()
     let mut k = chain.len
     while k > 0 {
         k -= 1
-        let j = chain.get(k) else continue
+        let j = &chain[k]
         let base = rest.locals.get(*j) else continue
         let mut local = *base
         let name = rest.names.get(*j) else continue

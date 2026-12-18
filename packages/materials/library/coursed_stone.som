@@ -9,7 +9,7 @@ pub fn coursed_stone<W: looks::Weather>(
         make: () => gbuffer::Look::of(looks::laid_weathered<patterns::Rimmed<patterns::Ashlar, patterns::Quoins>, W>)
     }
     laid: patterns::laid(&laid, 1.0)
-    ..kit::Material::painted(string::from("coursed_stone"), stone_face()).seamed(mortar_painter())
+    ..kit::Material::painted("coursed_stone", stone_face()).seamed(mortar_painter())
 }
 
 /// Courses of about 42 centimetres, each its own height, of stones about 85 long, each its own length, in joints of two and a half; quoins up the sharp corners, a course to every half

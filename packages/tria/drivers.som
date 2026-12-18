@@ -24,9 +24,11 @@ impl ecs::Inspect for Castings {
 }
 
 impl Behaviour for Castings {
-    fn update(&mut self, me: ecs::Entity, world: &mut ecs::World, cx: &mut Context) {
-        drive_castings(world, &mut cx.gpu, &mut self.seen)
-    }
+    fn update(&mut self, me: ecs::Entity, world: &mut ecs::World, cx: &mut Context) = drive_castings(
+        world
+        &mut cx.gpu
+        &mut self.seen
+    )
 }
 
 /// The camera of the first `Eye` there is, or one looking along the way up the world's z axis from the middle of it.
@@ -34,7 +36,7 @@ fn camera_of(world: &ecs::World) -> gpu::Camera {
     let eye = world.first<Eye>()
     if eye {
         let e = world.get<Eye>(eye)
-        if e { return e.fly.camera }
+        return e.fly.camera if e
     }
     gpu::Camera::looking(vec3(0.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0))
 }
@@ -44,18 +46,18 @@ impl Behaviour for Simulation {
         let seconds = cx.time.delta
         let looking = camera_of(world)
         // H hangs each ragdoll up by its neck where it was put, or lets it go: to try it out on its feet, push it and pull it about, without it falling (the "hang" box in Properties).
-        if cx.input.typed(sdl::Key::H) {
+        if cx.input.typed(H) {
             for e in world.with<Ragdoll>() {
                 let r = world.get_mut<Ragdoll>(e) else continue
                 r.hang = !r.hang
             }
         }
-        self.sync_ragdolls(world)
+        .sync_ragdolls(world)
 
         // The physics: G puts gravity on and off, then the bodies are stepped and each ragdoll is drawn by the pose they have.
-        if cx.input.typed(sdl::Key::G) { self.gravity = !self.gravity }
+        if cx.input.typed(G) { .gravity = !.gravity }
         // P shoves each ragdoll away from where it is looked at from, as hard as moves it 0.6 metres a second: enough that it has to step.
-        if cx.input.typed(sdl::Key::P) { self.shove(looking.eye, SHOVE) }
+        if cx.input.typed(P) { .shove(looking.eye, SHOVE) }
         // The left mouse takes hold of a bone of a ragdoll under it, in the picture, and pulls it about; letting go lets go.
         let (x0, y0, wide, high) = cx.viewport
         let down = cx.input.left && !cx.input.grabbed && cx.over_viewport
@@ -70,22 +72,22 @@ impl Behaviour for Simulation {
             )
             100.0
         )
-        if down && !self.mouse_was_down { self.grab(ray) }
-        if down && self.mouse_was_down { self.drag(ray) }
-        if !cx.input.left { self.let_go() }
-        self.mouse_was_down = down
-        self.advance(seconds)
-        let dolls = self.poses_drawn()
-        let falling = self.gravity
+        if down && !.mouse_was_down { .grab(ray) }
+        if down && .mouse_was_down { .drag(ray) }
+        if !cx.input.left { .let_go() }
+        .mouse_was_down = down
+        .advance(seconds)
+        let dolls = .poses_drawn()
+        let falling = .gravity
 
         // The figures of an interaction are posed by it, where it puts them: its clock, its clips, and how much they follow them.
         let posed = drive_interactions(world, &mut cx.gpu, self, &dolls, seconds)
         for shown in &dolls {
             // A figure drawn over its ragdoll (`Physical`) isn't drawn by it.
-            if self.is_overlay(shown.entity) { continue }
+            continue if self.is_overlay(shown.entity)
             let mut by_interaction = false
-            for p in &posed { if p == shown.entity { by_interaction = true } }
-            if by_interaction { continue }
+            for p in &posed if p == shown.entity { by_interaction = true }
+            continue if by_interaction
             let actor = world.get_mut<Actor>(shown.entity) else continue
             actor.character.show_pose(&mut cx.gpu, &shown.pose)
             // What the shadows are fitted to goes with it.
@@ -94,7 +96,7 @@ impl Behaviour for Simulation {
         }
         // What something posed is not moved by its own clip as the frame is drawn.
         for shown in &dolls {
-            if self.is_overlay(shown.entity) { continue }
+            continue if self.is_overlay(shown.entity)
             let actor = world.get_mut<Actor>(shown.entity) else continue
             actor.driven = true
         }
@@ -125,8 +127,8 @@ impl Behaviour for Simulation {
                 colliders = r.show_colliders
                 bones = r.show_bones
             }
-            if !colliders && !bones { continue }
-            self.draw(e, colliders, bones, &mut cx.frame.inspect.gizmos)
+            continue if !colliders && !bones
+            .draw(e, colliders, bones, &mut cx.frame.inspect.gizmos)
         }
     }
 }
@@ -134,7 +136,7 @@ impl Behaviour for Simulation {
 impl Simulation {
     /// What each ragdoll's component says, which Properties shows and edits, goes to the simulation when it was changed (and the first time), and what the simulation knows of the ragdoll goes back into it.
     fn sync_ragdolls(&mut self, world: &mut ecs::World) {
-        for e in world.changed<Ragdoll>(self.ragdolls_seen) {
+        for e in world.changed<Ragdoll>(.ragdolls_seen) {
             let mut tension = 1.0
             let mut tolerance = 0.2
             let mut build = human::Build::man(40.0)
@@ -162,13 +164,13 @@ impl Simulation {
                 let actor = world.get_mut<Actor>(e) else continue
                 actor.character.dual = dual
             }
-            self.settle(e, tension, tolerance, &build)
-            self.set_layer_weight(e, string::from("fall"), if reflexes { 1.0 } else { 0.0 })
-            self.set_layer_weight(e, string::from("balance"), if balance { 1.0 } else { 0.0 })
-            self.hang(e, hang)
-            self.set_layer_weight(e, string::from("animation"), animation)
+            .settle(e, tension, tolerance, &build)
+            .set_layer_weight(e, "fall", if reflexes { 1.0 } else { 0.0 })
+            .set_layer_weight(e, "balance", if balance { 1.0 } else { 0.0 })
+            .hang(e, hang)
+            .set_layer_weight(e, "animation", animation)
             // A height or proportions given: the person made that tall, and the skin with it.
-            let stretched = self.resize(e, height, proportions)
+            let stretched = .resize(e, height, proportions)
             if stretched {
                 let actor = world.get_mut<Actor>(e) else continue
                 actor.character.stretch(&stretched)
@@ -176,7 +178,7 @@ impl Simulation {
             // What it wears was cut for the size it was: asking for the garment counts as changing it, and its cloth is made again, on the body as it is.
             if stretched {
                 for g in world.children(e) {
-                    if world.has<Garment>(g) { let refit = world.get_mut<Garment>(g) }
+                    if world.has<Garment>(g) { let _refit = world.get_mut<Garment>(g) }
                 }
             }
         }
@@ -187,11 +189,11 @@ impl Simulation {
                 let actor = world.get<Actor>(e) else continue
                 for i in 0..actor.character.parts { shown.push(actor.character.shows(i)) }
             }
-            self.show_parts(e, &shown)
+            .show_parts(e, &shown)
         }
         for e in world.with<Ragdoll>() {
-            let known = self.report(e)
-            let modelled = self.modelled_height(e)
+            let known = .report(e)
+            let modelled = .modelled_height(e)
             let r = world.get_mut<Ragdoll>(e) else continue
             // The height it has until one is given is how tall the model is.
             if r.height <= 0.0 && modelled { r.height = modelled }
@@ -202,6 +204,6 @@ impl Simulation {
             }
         }
         // Its own writes above are not changes for next time.
-        self.ragdolls_seen = world.clock()
+        .ragdolls_seen = world.clock()
     }
 }

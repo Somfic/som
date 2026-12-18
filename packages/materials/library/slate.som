@@ -2,15 +2,8 @@
 
 /// Roof slates.
 pub fn slate() -> kit::Material = kit::Material::painted(
-    string::from("slate")
-    painting::Painter {
-        name: string::from("slate")
-        size: 512
-        metres: 1.0
-        depth: 0.02
-        variation: 0.5
-        texel: slates
-    }
+    "slate"
+    painting::Painter { name: "slate", size: 512, metres: 1.0, depth: 0.02, variation: 0.5, texel: slates }
 )
 
 /// Rows of slates a quarter of a metre wide with a fifth of each showing, every row half a slate along from the one below, each its own blue-grey, its lower edge raised over the row under

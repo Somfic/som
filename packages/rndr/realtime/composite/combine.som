@@ -13,10 +13,10 @@ pub struct Combine {
 
 impl pipeline::Pass<realtime::Frame> for Combine {
     fn outputs(&self, frame: &realtime::Frame) -> List<pipeline::Output> = realtime::showing(
-        string::from("picture")
+        "picture"
         &frame.output.picture
     )
-    fn name(&self) -> string = string::from("combine")
+    fn name(&self) -> string = "combine"
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {
         let direct = &frame.output.direct
         let diffuse = &frame.indirect.diffuse

@@ -244,7 +244,7 @@ impl BloomPass {
 }
 
 impl<F: Target> pipeline::Pass<F> for BloomPass {
-    fn name(&self) -> string = string::from("bloom")
+    fn name(&self) -> string = "bloom"
     fn runs(&self, frame: &F) -> bool = frame.settings().bloom.intensity > 0.0
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut F) {
         let settings = frame.settings().bloom

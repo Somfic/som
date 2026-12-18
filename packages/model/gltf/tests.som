@@ -2389,10 +2389,10 @@ fn works_out_file_paths_and_folders() {
     assert_eq(resolved("/x/", "caf%C3%A9.png"), "/x/caf\u{e9}.png", "utf-8")
     assert_eq(resolved("/x/", "a..b/..c/d..png"), "/x/a..b/..c/d..png", "dots in names are fine")
     assert_eq(resolved("/x/", "./a.bin"), "/x/./a.bin", "this folder")
-    assert_eq(folder_of(&"a/b/c.gltf") else string::from("?"), "a/b/", "a path")
-    assert_eq(folder_of(&"c.gltf") else string::from("?"), "", "no folder")
-    assert_eq(folder_of(&"/c.glb") else string::from("?"), "/", "the root")
-    assert_eq(folder_of(&"a\\b\\c.glb") else string::from("?"), "a\\b\\", "windows")
+    assert_eq(folder_of(&"a/b/c.gltf") else "?", "a/b/", "a path")
+    assert_eq(folder_of(&"c.gltf") else "?", "", "no folder")
+    assert_eq(folder_of(&"/c.glb") else "?", "/", "the root")
+    assert_eq(folder_of(&"a\\b\\c.glb") else "?", "a\\b\\", "windows")
 }
 
 /// Asks a model for everything it has, ignoring what fails: reading nothing out of bounds is the test.
@@ -2649,7 +2649,7 @@ fn a_skin_and_an_animation_are_read() {
 
 /// The name of joint `i` of `s`, or "?" if there isn't one.
 fn name_of(s: &anim::Skeleton, i: usize) -> string {
-    let n = s.names.get(i) else return string::from("?")
+    let n = s.names.get(i) else return "?"
     Share::share(n)
 }
 
@@ -2793,7 +2793,7 @@ fn a_skin_that_names_a_joint_twice_or_a_node_that_isnt_there_is_refused() {
 /// What making a rig of skin `skin` fails with: "" if it doesn't.
 fn error_of_rig(gltf: &Gltf, skin: usize) -> string {
     gltf.rig(skin) else e => { return Share::share(&"{e}") }
-    string::from("")
+    ""
 }
 
 /// A Khronos sample, `CesiumMan.glb`, if it's downloaded: `GLTF_SAMPLES` is the folder, else `example/sponza/model/samples/`, or `example/level/` (`download.sh`).
@@ -2801,8 +2801,8 @@ fn sample(file: string) -> Gltf? {
     let named: string? = io::get_env("GLTF_SAMPLES")
     let mut folders: List<string> = List::empty()
     if named { folders.push(Share::share(&named)) }
-    folders.push(string::from("example/sponza/model/samples/"))
-    folders.push(string::from("example/level/"))
+    folders.push("example/sponza/model/samples/")
+    folders.push("example/level/")
     for folder in &folders {
         let path = "{folder}{file}"
         if !io::File::exists(Share::share(&path)) { continue }
@@ -2813,10 +2813,10 @@ fn sample(file: string) -> Gltf? {
 }
 
 /// The Khronos CesiumMan, a walking figure of 19 joints, if it's downloaded.
-fn cesium_man() -> Gltf? = sample(string::from("CesiumMan.glb"))
+fn cesium_man() -> Gltf? = sample("CesiumMan.glb")
 
 /// The Khronos BrainStem, a robot of 18 joints and 59 pieces, each its own material, if it's downloaded.
-fn brain_stem() -> Gltf? = sample(string::from("BrainStem.glb"))
+fn brain_stem() -> Gltf? = sample("BrainStem.glb")
 
 /// Where each vertex of `primitive` is moved to by `palette`: each of its four joints' matrices on it, by its weight.
 fn skinned(gltf: &Gltf, rig: &Rig, primitive: &Primitive, palette: &List<Mat4>) -> List<Vec3> {

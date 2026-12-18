@@ -285,15 +285,10 @@ impl SunCascadeMaps {
 impl pipeline::Pass<realtime::Frame> for SunCascadeMaps {
     fn outputs(&self, frame: &realtime::Frame) -> List<pipeline::Output> {
         let mut list: List<pipeline::Output> = List::empty()
-        list.push(
-            pipeline::Output {
-                name: string::from("sun cascades")
-                shown: pipeline::Shown::Depth(frame.shadows.cascade_map)
-            }
-        )
+        list.push(pipeline::Output { name: "sun cascades", shown: pipeline::Shown::Depth(frame.shadows.cascade_map) })
         list
     }
-    fn name(&self) -> string = string::from("sun cascades")
+    fn name(&self) -> string = "sun cascades"
     fn runs(&self, frame: &realtime::Frame) -> bool = frame.shadows.shadowed
         && frame.draws_shadow_maps()
         && frame.settings.shadows.is_cascaded()

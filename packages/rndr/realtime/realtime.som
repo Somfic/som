@@ -341,7 +341,7 @@ impl Inspect {
 impl Frame {
     /// A frame with nothing to draw: `set_model` says what, before the passes run.
     pub fn new(gpu: &mut wgpu::Gpu) -> Frame {
-        gpu.set_owner(string::from("frame"))
+        gpu.set_owner("frame")
         Frame {
             model: mem::null()
             camera: gpu::Camera::looking(vec3(0.0, 0.0, 0.0), vec3(0.0, 0.0, -1.0))
@@ -381,7 +381,7 @@ impl Frame {
                 jitter: vec2(0.0, 0.0)
                 still: false
                 seen: gpu::Camera::looking(vec3(0.0, 0.0, 0.0), vec3(0.0, 0.0, -1.0))
-                rasteriser: gbuffer::Rasteriser::new()
+                rasteriser: @gbuffer::Rasteriser::new()
                 kinds: false
             }
             rays: Rays {

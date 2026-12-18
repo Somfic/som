@@ -2,15 +2,8 @@
 
 /// Cobbles set in sand.
 pub fn cobbles() -> kit::Material = kit::Material::painted(
-    string::from("cobbles")
-    painting::Painter {
-        name: string::from("cobbles")
-        size: 1024
-        metres: 2.4
-        depth: 0.05
-        variation: 0.35
-        texel: river_stones
-    }
+    "cobbles"
+    painting::Painter { name: "cobbles", size: 1024, metres: 2.4, depth: 0.05, variation: 0.35, texel: river_stones }
 )
 
 /// Rounded stones from a river, about 15 centimetres apart, each its own size and shape (the cells of a jittered grid), domed, set in sand. 2.4 metres across.

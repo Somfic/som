@@ -24,17 +24,14 @@ fn a_kit_is_a_palette_its_looks_made_once_for_each_material_that_has_one() {
     let laid = patterns::Numbers::of(stone.look_numbers)
     assert(laid.get(0) == 0.42 && laid.metres() == 1.0, "and how it is laid")
     assert(
-        palette.pick(
-            &structure::Surface { tag: string::from("foot"), normal: vec3(1.0, 0.0, 0.0), at: vec3(0.0, 0.0, 0.0) }
-        )
-            == 1
+        palette.pick(&structure::Surface { tag: "foot", normal: vec3(1.0, 0.0, 0.0), at: vec3(0.0, 0.0, 0.0) }) == 1
         "picked as a palette picks"
     )
 }
 
 @test
 fn a_material_can_be_called_otherwise() {
-    let m = timber().called(string::from("gate_timber"))
+    let m = timber().called("gate_timber")
     assert(m.name == "gate_timber" && m.pictures.colour == "materials/timber_colour", "the same, called otherwise")
 }
 

@@ -183,10 +183,10 @@ impl SunSoft {
 
 impl pipeline::Pass<realtime::Frame> for SunSoft {
     fn outputs(&self, frame: &realtime::Frame) -> List<pipeline::Output> = realtime::showing(
-        string::from("sun seen")
+        "sun seen"
         &frame.shadows.sun_seen
     )
-    fn name(&self) -> string = string::from("sun soft")
+    fn name(&self) -> string = "sun soft"
     fn runs(&self, frame: &realtime::Frame) -> bool {
         if !frame.shadows.shadowed
             || frame.shadows.cascades.count == 0

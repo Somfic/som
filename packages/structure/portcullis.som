@@ -16,8 +16,8 @@ pub struct Portcullis {
 
 impl Detail for Portcullis {
     fn gap(&self, gap: &Gap, scene: &mut Scene) {
-        if !(.when)(gap) { return }
-        let built = &mut scene.built
+        return if !(.when)(gap)
+        let _built = &mut scene.built
         let (u, across) = (gap.dir, gap.across)
         let n = -u
         let (across3, n3, up) = (vec3(across.x, 0.0, across.y), vec3(n.x, 0.0, n.y), vec3(0.0, 1.0, 0.0))
@@ -26,10 +26,10 @@ impl Detail for Portcullis {
         let bottom = gap.sill + .raised.max(0.04)
         let count = ((gap.width - 0.3) / .spacing).floor().max(1.0)
         // The bars, down from the arch to a point, each at its own height as the opening is high there.
-        for j in 0..(count as i32 + 1) {
+        for j in 0..count as i32 + 1 {
             let x = -half + 0.15 + (gap.width - 0.3) * j as f32 / count
             let top = gap.top_at(x) - 0.06
-            if top - bottom < 0.3 { continue }
+            continue if top - bottom < 0.3
             let at = (dx: f32, y: f32, z: f32) => lift(centre + across * (x + dx) + n * z, y)
             let mut brush = Brush::cuboid(
                 lift(centre + across * x, 0.0)

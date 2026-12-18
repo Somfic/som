@@ -28,7 +28,7 @@ pub struct Shutters {
 
 impl Detail for Shutters {
     fn crest(&self, crest: &Crest, scene: &mut Scene) {
-        if crest.closed || !(.when)(crest) { return }
+        return if crest.closed || !(.when)(crest)
         let ring = &crest.ring
         let along = distances(ring)
         let seed = scene.built.seed
@@ -36,15 +36,15 @@ impl Detail for Shutters {
         for gap in &embrasures(crest, .width, .gap) {
             let (a, b) = (point_along(ring, &along, gap.x), point_along(ring, &along, gap.y))
             let length = (b - a).length
-            if length < 0.1 { continue }
+            continue if length < 0.1
             let dir = (b - a) / length
             let out = outward(a, b)
             let middle = lift((a + b) * 0.5, crest.y + .height * 0.5)
-            if seeded(middle, Salt::Shutter, seed) >= .chance || (scene.damage)(middle) > 0.2 { continue }
-            if scene.occupied((a + b) * 0.5 - out * 0.1, crest.y + .height * 0.5) { continue }
+            if seeded(middle, Shutter, seed) >= .chance || (scene.damage)(middle) > 0.2 { continue }
+            continue if scene.occupied((a + b) * 0.5 - out * 0.1, crest.y + .height * 0.5)
             // Shut, or propped open out from its foot, as much as sixty degrees.
-            let angle = if seeded(middle, Salt::ShutterOpen, seed) < 0.5 { 0.0 } else {
-                0.3 + 0.75 * seeded(middle, Salt::ShutterAngle, seed)
+            let angle = if seeded(middle, ShutterOpen, seed) < 0.5 { 0.0 } else {
+                0.3 + 0.75 * seeded(middle, ShutterAngle, seed)
             }
             let (along3, out3) = (vec3(dir.x, 0.0, dir.y), vec3(out.x, 0.0, out.y))
             let down = out3 * angle.sin() - up * angle.cos()

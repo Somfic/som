@@ -11,12 +11,12 @@ pub struct Spur {
 }
 
 impl Detail for Spur {
-    fn phase(&self) -> Phase { Phase::Claim }
+    fn phase(&self) -> Phase { Claim }
 
     fn corner(&self, corner: &Corner, scene: &mut Scene) {
-        if !corner.convex || !(.when)(corner) { return }
+        return if !corner.convex || !(.when)(corner)
         let way = corner.out_coming + corner.out_leaving
-        if way.length < 0.001 { return }
+        return if way.length < 0.001
         let out = way.normalized
         let (u, up) = (vec3(out.x, 0.0, out.y), vec3(0.0, 1.0, 0.0))
         let tip = lift(corner.at + out * .reach, 0.0)

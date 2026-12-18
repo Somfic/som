@@ -2,8 +2,8 @@
 
 /// Dark oak.
 pub fn timber() -> kit::Material = kit::Material::painted(
-    string::from("timber")
-    painting::Painter { name: string::from("timber"), size: 512, metres: 1.0, depth: 0.008, texel: oak }
+    "timber"
+    painting::Painter { name: "timber", size: 512, metres: 1.0, depth: 0.008, texel: oak }
 )
 
 /// Dark oak, a metre across, the grain running up it, with knots and the fine splits of old wood, weathered grey in places.

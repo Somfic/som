@@ -305,10 +305,10 @@ impl TracedOcclusion {
 
 impl pipeline::Pass<realtime::Frame> for TracedOcclusion {
     fn outputs(&self, frame: &realtime::Frame) -> List<pipeline::Output> = realtime::showing(
-        string::from("occlusion")
+        "occlusion"
         &frame.indirect.occlusion
     )
-    fn name(&self) -> string = string::from("ray traced")
+    fn name(&self) -> string = "ray traced"
     fn runs(&self, frame: &realtime::Frame) -> bool = match frame.settings.ambient_occlusion {
         realtime::AmbientOcclusion::RayTraced => true
         _ => false
@@ -654,7 +654,7 @@ impl DepthOcclusion {
 
 impl pipeline::Pass<realtime::Frame> for DepthOcclusion {
     fn outputs(&self, frame: &realtime::Frame) -> List<pipeline::Output> = realtime::showing(
-        string::from("occlusion")
+        "occlusion"
         &frame.indirect.occlusion
     )
     fn name(&self) -> string = if self.ssao { string::from("SSAO") } else if self.quality == realtime::Quality::Low {
@@ -754,10 +754,10 @@ impl GroundTruthOcclusion {
 
 impl pipeline::Pass<realtime::Frame> for GroundTruthOcclusion {
     fn outputs(&self, frame: &realtime::Frame) -> List<pipeline::Output> = realtime::showing(
-        string::from("occlusion")
+        "occlusion"
         &frame.indirect.occlusion
     )
-    fn name(&self) -> string = string::from("GTAO, high")
+    fn name(&self) -> string = "GTAO, high"
     fn runs(&self, frame: &realtime::Frame) -> bool = match frame.settings.ambient_occlusion {
         realtime::AmbientOcclusion::Gtao(g) => g.quality == realtime::Quality::High
         _ => false
@@ -828,10 +828,10 @@ impl MaterialOcclusion {
 
 impl pipeline::Pass<realtime::Frame> for MaterialOcclusion {
     fn outputs(&self, frame: &realtime::Frame) -> List<pipeline::Output> = realtime::showing(
-        string::from("occlusion")
+        "occlusion"
         &frame.indirect.occlusion
     )
-    fn name(&self) -> string = string::from("material maps")
+    fn name(&self) -> string = "material maps"
     fn runs(&self, frame: &realtime::Frame) -> bool = match frame.settings.ambient_occlusion {
         realtime::AmbientOcclusion::MaterialMaps => true
         _ => false

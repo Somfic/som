@@ -66,8 +66,8 @@ impl Game {
     /// A window `width` by `height` called `title`, the GPU drawing to it, and a world with nothing in it. What the program makes of its own before `run`
     /// is made with `game.cx.gpu` and put in `game.world`.
     pub fn open(title: cstr, width: u32, height: u32) -> Game {
-        let mut window = sdl::Window::open(title, width, height)
-        let mut gpu = wgpu::Gpu::open(&window)
+        let window = sdl::Window::open(title, width, height)
+        let gpu = wgpu::Gpu::open(&window)
         let cx = Context::new(gpu, FIXED_STEP)
         Game::around(window, cx)
     }
@@ -78,9 +78,9 @@ impl Game {
         let mut cx = cx
         // `SOM_STYLE=toon` starts in the toon renderer (`toon::passes`): flat bands and ink lines, in place of the physically based picture. The F1 screen's Graphics card swaps them while it runs.
         let style: string? = io::get_env("SOM_STYLE")
-        let renderers = Renderers::new(&mut cx.gpu, if style == "toon" { Renderer::Toon } else { Renderer::Realistic })
+        let renderers = Renderers::new(&mut cx.gpu, if style == "toon" { Toon } else { Realistic })
         // What the interface makes is its own, in what the memory panel says.
-        cx.gpu.set_owner(string::from("interface"))
+        cx.gpu.set_owner("interface")
         let mut ui = cui::Ui::themed(&mut window, CuiThemeMode::Dark)
         let mut dev = Dev::new(&cx.gpu)
         dev.renderer = renderers.active
@@ -90,7 +90,7 @@ impl Game {
         read_toon_env(&mut cx.frame.toon)
         compact(&mut ui)
         let shadow_image = ui.image_of(cx.frame.shadow_picture())
-        let mut viewer = debug::Viewer::new(&mut cx.gpu)
+        let viewer = debug::Viewer::new(&mut cx.gpu)
         let viewer_image = ui.image_of(viewer.target.colour)
         let viewer_texture = viewer.target.colour.id
         let shot: string? = io::get_env("SOM_SHOT")
@@ -108,7 +108,7 @@ impl Game {
             if n { swap_at = n }
         }
         // What the program makes from here on is its own again.
-        cx.gpu.set_owner(string::from("program"))
+        cx.gpu.set_owner("program")
         let mut cpu: List<f32> = List::empty()
         for _ in 0..PHASES { cpu.push(0.0) }
         let world = ecs::World::new()
@@ -119,8 +119,8 @@ impl Game {
             scripts: Scripts::new()
             dev
             ui
-            status: string::from("")
-            screenshot_file: string::from("screenshot.png")
+            status: ""
+            screenshot_file: "screenshot.png"
             renderers
             viewer
             viewer_image
@@ -135,81 +135,81 @@ impl Game {
             frames: 0
             cpu
         }
-        let air = game.make_air()
+        let _air = game.make_air()
         game
     }
 
     /// A new entity in the world that is the air, the sky and the sun's place in it, which the F1 screen's Atmosphere card changes. The game has one from the start; the level's `Atmosphere` is that one.
     fn make_air(&mut self) -> ecs::Entity {
-        let air = self.world.spawn()
-        self.world.add(air, ecs::Name::of("Atmosphere"))
-        self.world.add(air, Atmosphere::new(&mut self.cx.gpu))
+        let air = .world.spawn()
+        .world.add(air, ecs::Name::of("Atmosphere"))
+        .world.add(air, Atmosphere::new(&mut .cx.gpu))
         air
     }
 
     /// Draws each material whose `look` (`model::Material::look`) is the number this gives with `look`, a fragment shader the program wrote (`gbuffer::Look`), in the real-time and the toon
     /// renderers alike. Given before the materials are put in the level, so that they can name it.
-    pub fn look(&mut self, look: gbuffer::Look) -> u32 = self.cx.frame.gbuffer.rasteriser.add_look(look)
+    pub fn look(&mut self, look: gbuffer::Look) -> u32 = .cx.frame.gbuffer.rasteriser.add_look(look)
 
     /// Runs the game until its window is closed (or Escape is pressed, or the picture `SOM_SHOT` asks for is saved).
     pub fn run(&mut self) {
-        while self.window.frame() {
-            if !self.tick() { break }
+        while .window.frame() {
+            break if !self.tick()
         }
     }
 
     /// One frame: input, the behaviours, the picture. Whether to go on.
     fn tick(&mut self) -> bool {
         let mut t = now_ns()
-        self.cx.gpu.frame(&self.window)
-        t = self.lap(0, t)
-        let typing = self.dev.shown && cui_wants_keyboard(self.ui.ctx)
-        if !typing && self.window.pressed(sdl::Key::F1) { self.dev.shown = !self.dev.shown }
-        let seconds = self.window.frame_time()
-        self.cx.input = Input::read(&self.window, typing, self.grabbed)
+        .cx.gpu.frame(&.window)
+        t = .lap(0, t)
+        let typing = .dev.shown && cui_wants_keyboard(.ui.ctx)
+        if !typing && .window.pressed(F1) { .dev.shown = !.dev.shown }
+        let seconds = .window.frame_time()
+        .cx.input = Input::read(&.window, typing, .grabbed)
         // A picture asked for (`SOM_SHOT`) is of what the program does by itself: the mouse moved over the window, or the user's elsewhere, doesn't turn the camera.
-        if self.shot { self.cx.input.moved = vec2(0.0, 0.0) }
+        if .shot { .cx.input.moved = vec2(0.0, 0.0) }
         // `SOM_WALK=1` holds W, for a picture of the player walking.
         let walk: string? = io::get_env("SOM_WALK")
-        if self.shot && walk == "1" { self.cx.input.hold(sdl::Key::W) }
+        if .shot && walk == "1" { .cx.input.hold(W) }
         // Where the picture is, and whether the mouse is over it, for what is picked in it; and the gizmos of this frame are the behaviours' to add.
-        self.cx.viewport = self.dev.area(&self.ui, &self.cx.gpu)
-        self.cx.over_viewport = self.dev.over_viewport(&self.ui, &self.window, &self.cx.gpu)
-        self.cx.frame.inspect.gizmos.clear()
+        .cx.viewport = .dev.area(&.ui, &.cx.gpu)
+        .cx.over_viewport = .dev.over_viewport(&.ui, &.window, &.cx.gpu)
+        .cx.frame.inspect.gizmos.clear()
         // A frame that took long (the first, which has the loading in it; a window dragged about) is no longer than `LONGEST_FRAME` to what the behaviours step by: a physics world given a second at once lets what falls through what it falls on.
-        self.cx.time.delta = seconds.min(LONGEST_FRAME)
-        self.cx.time.elapsed += self.cx.time.delta
-        self.ms = self.ms + (seconds * 1000.0 - self.ms) * 0.1
+        .cx.time.delta = seconds.min(LONGEST_FRAME)
+        .cx.time.elapsed += .cx.time.delta
+        .ms = .ms + (seconds * 1000.0 - .ms) * 0.1
 
-        t = self.lap(1, t)
+        t = .lap(1, t)
         // Fixed steps, as many as the time has in it, then the frame's own.
-        self.owed += self.cx.time.delta
-        while self.owed >= FIXED_STEP {
-            self.scripts.step(&mut self.world, &mut self.cx)
-            self.owed -= FIXED_STEP
+        .owed += .cx.time.delta
+        while .owed >= FIXED_STEP {
+            .scripts.step(&mut .world, &mut .cx)
+            .owed -= FIXED_STEP
         }
-        t = self.lap(2, t)
-        self.scripts.update(&mut self.world, &mut self.cx)
-        t = self.lap(3, t)
-        self.animate()
-        t = self.lap(4, t)
-        self.scripts.late_update(&mut self.world, &mut self.cx)
-        t = self.lap(5, t)
-        self.cx.time.frame += 1
-        self.grab(self.cx.input.grabbed)
+        t = .lap(2, t)
+        .scripts.update(&mut .world, &mut .cx)
+        t = .lap(3, t)
+        .animate()
+        t = .lap(4, t)
+        .scripts.late_update(&mut .world, &mut .cx)
+        t = .lap(5, t)
+        .cx.time.frame += 1
+        .grab(.cx.input.grabbed)
 
-        self.draw(seconds, typing)
+        .draw(seconds, typing)
     }
 
     /// Each figure that plays its own clip (`Actor::driven` is for what something else poses) is put where its entity is and a frame on in the clip: its pose is there for a behaviour's `late_update` to adjust, before the picture is drawn.
     fn animate(&mut self) {
-        let seconds = self.cx.time.delta
-        for e in self.world.with<Actor>() {
+        let seconds = .cx.time.delta
+        for e in .world.with<Actor>() {
             let mut place = Transform::identity()
-            let at = self.world.get<Transform>(e)
+            let at = .world.get<Transform>(e)
             if at { place = *at }
-            let actor = self.world.get_mut<Actor>(e) else continue
-            if actor.driven { continue }
+            let actor = .world.get_mut<Actor>(e) else continue
+            continue if actor.driven
             actor.character.place = place
             actor.character.sample(seconds)
         }
@@ -218,7 +218,7 @@ impl Game {
     /// The time since `since` (a reading of `now_ns`) added to what phase `slot` of the frame has taken lately, eased; and now, for the next.
     fn lap(&mut self, slot: usize, since: u64) -> u64 {
         let now = now_ns()
-        let s = self.cpu.get_mut(slot) else return now
+        let s = .cpu.get_mut(slot) else return now
         *s += ((now - since) as f32 / 1000000.0 - *s) * COST_EASE
         now
     }
@@ -240,14 +240,12 @@ impl Game {
         ]
         let mut phases: List<CpuRow> = List::empty()
         for i in 0..names.len {
-            let ms = self.cpu.get(i) else continue
-            phases.push(
-                CpuRow { name: string::from(names[i]), ms: *ms, detail: string::from(""), waiting: i == PHASES - 1 }
-            )
+            let ms = .cpu.get(i) else continue
+            phases.push(CpuRow { name: names[i], ms: *ms, detail: "", waiting: i == PHASES - 1 })
         }
-        self.dev.cpu_phases = phases
+        .dev.cpu_phases = phases
         let mut kinds: List<CpuRow> = List::empty()
-        for cost in &self.scripts.costs() {
+        for cost in &.scripts.costs() {
             let total = cost.update + cost.late_update + cost.fixed_update
             kinds.push(
                 CpuRow {
@@ -258,142 +256,132 @@ impl Game {
                 }
             )
         }
-        self.dev.cpu_behaviours = kinds
+        .dev.cpu_behaviours = kinds
     }
 
     /// Hides the mouse and keeps it in the window, or gives it back, if that isn't how it is.
     /// Never while a picture is taken (`SOM_SHOT`): the mouse stays the user's.
     fn grab(&mut self, wanted: bool) {
-        if self.shot { return }
-        if wanted == self.grabbed { return }
-        self.grabbed = wanted
-        if wanted { self.window.grab_mouse() } else { self.window.release_mouse() }
+        return if self.shot
+        return if wanted == self.grabbed
+        .grabbed = wanted
+        if wanted { .window.grab_mouse() } else { .window.release_mouse() }
     }
 
     /// The picture of the world, and the F1 screen over it. Whether to go on.
     fn draw(&mut self, seconds: f32, typing: bool) -> bool {
         let mut t = now_ns()
         // The mouse steers the camera while it is the camera's, so the interface gets no input then.
-        if self.grabbed { self.window.events = List::empty() }
+        if .grabbed { .window.events = List::empty() }
         // The picture is drawn in the viewport, where it was in the last layout, or over the whole window with the screen hidden.
-        let area = self.dev.area(&self.ui, &self.cx.gpu)
-        if self.dev.shown { self.cx.gpu.draw_in(area[0], area[1], area[2], area[3]) } else {
-            self.cx.gpu.draw_in_window()
+        let area = .dev.area(&.ui, &.cx.gpu)
+        if .dev.shown { .cx.gpu.draw_in(area[0], area[1], area[2], area[3]) } else {
+            .cx.gpu.draw_in_window()
         }
 
         // The geometry, the camera and the air.
-        let level = self.world.first<Level>()
-        let eye = self.world.first<Eye>()
+        let level = .world.first<Level>()
+        let eye = .world.first<Eye>()
         // The air: the world's own, or one made if a game took it away.
-        let found = self.world.first<Atmosphere>()
+        let found = .world.first<Atmosphere>()
         let mut air = ecs::Entity::nobody()
-        if found { air = found } else { air = self.make_air() }
+        if found { air = found } else { air = .make_air() }
         let mut focus_low = vec3(0.0, 0.0, 0.0)
         let mut focus_high = vec3(0.0, 0.0, 0.0)
         let mut triangles: usize = 0
         let mut parts: usize = 0
         if level {
-            let l = self.world.get<Level>(level) else return false
+            let l = .world.get<Level>(level) else return false
             focus_low = l.model.focus_low
             focus_high = l.model.focus_high
             triangles = l.model.triangles
             parts = l.model.parts
         }
-        let mut sky = self.cx.frame.sky
+        let mut sky = .cx.frame.sky
         {
-            let a = self.world.get_mut<Atmosphere>(air) else return false
-            a.update_over(&mut self.cx.gpu, TOWARDS_SUN, focus_low, focus_high)
+            let a = .world.get_mut<Atmosphere>(air) else return false
+            a.update_over(&mut .cx.gpu, TOWARDS_SUN, focus_low, focus_high)
             sky = a.sky()
         }
         // The figures: each a frame on in its walk, where its entity is, and drawn by the matrices of its joints, unless something else posed it this frame (`Actor::driven`).
-        self.cx.frame.clear_characters()
-        for e in self.world.with<Actor>() {
-            let actor = self.world.get_mut<Actor>(e) else continue
+        .cx.frame.clear_characters()
+        for e in .world.with<Actor>() {
+            let actor = .world.get_mut<Actor>(e) else continue
             // What plays was sampled (`animate`) and may have been adjusted since (`late_update`): its matrices go to the GPU now.
-            if !actor.driven { actor.character.upload(&mut self.cx.gpu) }
+            if !actor.driven { actor.character.upload(&mut .cx.gpu) }
             actor.driven = false
-            self.cx.frame.show_character(&actor.character)
+            .cx.frame.show_character(&actor.character)
         }
         if level {
-            let l = self.world.get<Level>(level) else return false
-            self.cx.frame.set_model(&l.model)
-            self.cx.frame.lights = lights(&sky, &l.model, true)
-            add_lamps(&self.world, &mut self.cx.frame.lights)
+            let l = .world.get<Level>(level) else return false
+            .cx.frame.set_model(&l.model)
+            .cx.frame.lights = lights(&sky, &l.model, true)
+            add_lamps(&.world, &mut .cx.frame.lights)
         }
-        self.cx.frame.sky = sky
+        .cx.frame.sky = sky
         let mut flying = false
         if eye {
-            let e = self.world.get<Eye>(eye) else return false
-            self.cx.frame.camera = e.fly.camera
+            let e = .world.get<Eye>(eye) else return false
+            .cx.frame.camera = e.fly.camera
             flying = e.fly.flying
         }
-        self.cx.frame.seconds = seconds
-        t = self.lap(6, t)
+        .cx.frame.seconds = seconds
+        t = .lap(6, t)
         // Told again by the pass looked at, if it runs.
-        self.viewer.width = 0
-        if self.swap_at > 0 && self.frames == self.swap_at {
-            self.dev.renderer = if self.dev.renderer == Renderer::Toon { Renderer::Realistic } else { Renderer::Toon }
+        .viewer.width = 0
+        if .swap_at > 0 && .frames == .swap_at {
+            .dev.renderer = if .dev.renderer == Toon { Realistic } else { Toon }
         }
         // The renderer the F1 screen says draws; a pass looked at was of the one before.
-        let wanted = self.dev.renderer
-        if self.renderers.pick(&mut self.cx.gpu, wanted) { self.dev.watched = none }
-        self.renderers.passes().run_observed(&mut self.cx.gpu, &mut self.cx.frame, self.dev.watched, &mut self.viewer)
-        t = self.lap(7, t)
-        let rows = self.renderers.passes().report(&mut self.cx.gpu, &self.cx.frame)
-        let memory = self.cx.gpu.memory()
-        t = self.lap(8, t)
+        let wanted = .dev.renderer
+        if .renderers.pick(&mut .cx.gpu, wanted) { .dev.watched = none }
+        .renderers.passes().run_observed(&mut .cx.gpu, &mut .cx.frame, .dev.watched, &mut .viewer)
+        t = .lap(7, t)
+        let rows = .renderers.passes().report(&mut .cx.gpu, &.cx.frame)
+        let memory = .cx.gpu.memory()
+        t = .lap(8, t)
 
         let mut asked = Asked { screenshot: false, fly: false }
-        if self.dev.shown {
-            self.ui.set_zoom(self.dev.zoom)
-            self.ui.begin(&self.window)
-            if self.viewer.target.colour.id != self.viewer_texture {
-                cui_image_destroy(self.ui.ctx, self.viewer_image)
-                self.viewer_image = self.ui.image_of(self.viewer.target.colour)
-                self.viewer_texture = self.viewer.target.colour.id
+        if .dev.shown {
+            .ui.set_zoom(.dev.zoom)
+            .ui.begin(&.window)
+            if .viewer.target.colour.id != .viewer_texture {
+                cui_image_destroy(.ui.ctx, .viewer_image)
+                .viewer_image = .ui.image_of(.viewer.target.colour)
+                .viewer_texture = .viewer.target.colour.id
             }
             let facts = Facts {
-                ms: self.ms
+                ms: .ms
                 area
                 model: (triangles, parts)
                 realtime: true
                 options: true
                 flying
                 drag_to_fly: false
-                status: "{self.status}"
+                status: self.status
             }
-            asked = self.dev.begin(&mut self.ui, &facts)
-            self.dev.scene_panel(&mut self.ui, &mut self.world)
-            let a = self.world.get_mut<Atmosphere>(air) else return false
-            self.dev.end(
-                &mut self.ui
-                &mut self.cx.frame
-                a
-                &mut self.viewer
-                self.viewer_image
-                self.shadow_image
-                &facts
-                &rows
-                &memory
-            )
-            self.ui.end_over(&mut self.window, &mut self.cx.gpu)
+            asked = .dev.begin(&mut .ui, &facts)
+            .dev.scene_panel(&mut .ui, &mut .world)
+            let a = .world.get_mut<Atmosphere>(air) else return false
+            .dev.end(&mut .ui, &mut .cx.frame, a, &mut .viewer, .viewer_image, .shadow_image, &facts, &rows, &memory)
+            .ui.end_over(&mut .window, &mut .cx.gpu)
         }
         if asked.fly && eye {
-            let e = self.world.get_mut<Eye>(eye) else return false
+            let e = .world.get_mut<Eye>(eye) else return false
             e.fly.flying = !e.fly.flying
-            self.grab(e.fly.flying)
+            .grab(e.fly.flying)
         }
-        if (!typing && self.window.pressed(sdl::Key::P)) || asked.screenshot {
-            self.cx.gpu.screenshot(self.screenshot_file)
+        if !typing && .window.pressed(P) || asked.screenshot {
+            .cx.gpu.screenshot(.screenshot_file)
         }
-        self.frames += 1
-        let shot = self.shot
-        if shot && self.frames == self.shot_after { self.cx.gpu.screenshot(shot) }
-        if shot && self.frames >= self.shot_after + 3 { return false }
-        t = self.lap(9, t)
-        self.cx.gpu.present()
-        t = self.lap(10, t)
-        self.publish_cpu()
+        .frames += 1
+        let shot = .shot
+        if shot && .frames == .shot_after { .cx.gpu.screenshot(shot) }
+        return false if shot && self.frames >= self.shot_after + 3
+        t = .lap(9, t)
+        .cx.gpu.present()
+        t = .lap(10, t)
+        .publish_cpu()
         true
     }
 }
@@ -402,6 +390,6 @@ impl Game {
 impl Behaviour for Eye {
     fn update(&mut self, me: ecs::Entity, world: &mut ecs::World, cx: &mut Context) {
         let keyboard = !cx.input.typing
-        self.fly.step(&mut cx.input, cx.time.delta, keyboard)
+        .fly.step(&mut cx.input, cx.time.delta, keyboard)
     }
 }

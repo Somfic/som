@@ -1458,6 +1458,6 @@ mod fn looks_of(gpu: &mut wgpu::Gpu, read: &model::Model) -> List<Look> {
             }
         )
     }
-    looks.push(Look { name: string::from(""), skin: Skin::plain(white), hit: Material::matte(linear(1.0, 1.0, 1.0)) })
+    looks.push(Look { name: "", skin: Skin::plain(white), hit: Material::matte(linear(1.0, 1.0, 1.0)) })
     looks
 }

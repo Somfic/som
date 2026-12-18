@@ -14,7 +14,7 @@ pub struct Finial {
 
 impl Detail for Finial {
     fn crest(&self, crest: &Crest, scene: &mut Scene) {
-        if !crest.closed || crest.peak <= 0.0 || !(.when)(crest) { return }
+        return if !crest.closed || crest.peak <= 0.0 || !(.when)(crest)
         let apex = crest.y + crest.peak
         let sides: usize = 8
         let radius = .ball.max(0.05) * 1.1

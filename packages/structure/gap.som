@@ -32,20 +32,20 @@ pub struct Gap {
 
 impl Gap {
     /// Whether it goes through something that has a far side, as a wall's gate does.
-    pub prop through: bool = self.depth > 0.01
+    pub prop through: bool = .depth > 0.01
 
     /// Whether its top is an arch.
-    pub prop arched: bool = self.rise > 0.0
+    pub prop arched: bool = .rise > 0.0
 
     /// How high the opening is `x` across from the middle of it: its height, for a flat top, and for an arch the arch's.
-    pub fn top_at(&self, x: f32) -> f32 = if self.rise > 0.0 {
-        arch_top(x, self.width * 0.5, self.spring, self.rise)
-    } else { self.height }
+    pub fn top_at(&self, x: f32) -> f32 = if .rise > 0.0 {
+        arch_top(x, .width * 0.5, .spring, .rise)
+    } else { .height }
 
     /// How far across from the middle of it the opening goes at the height `y`: half its width, and over the spring of an arch less.
-    pub fn half_width_at(&self, y: f32) -> f32 = if self.rise > 0.0 {
-        arch_half_width(y, self.width * 0.5, self.spring, self.rise)
-    } else { self.width * 0.5 }
+    pub fn half_width_at(&self, y: f32) -> f32 = if .rise > 0.0 {
+        arch_half_width(y, .width * 0.5, .spring, .rise)
+    } else { .width * 0.5 }
 }
 
 /// The gaps of structure `k`: each side of its outline that is open.
@@ -53,10 +53,10 @@ mod fn gaps_of(scene: &Scene, k: usize) -> List<Gap> {
     let mut out: List<Gap> = List::empty()
     let s = scene.structures.get(k) else return out
     let n = s.outline.len
-    if n < 3 { return out }
+    return out if n < 3
     for e in 0..n {
         let height = nth(&s.open, e, 0.0)
-        if height <= 0.0 { continue }
+        continue if height <= 0.0
         let sill = nth(&s.sill, e, 0.0)
         let middle = (sill + height) * 0.5
         let a = nth(&s.outline, e, vec2(0.0, 0.0))
@@ -66,7 +66,7 @@ mod fn gaps_of(scene: &Scene, k: usize) -> List<Gap> {
         let out_of = outward(a, b)
         // Where the profile crosses half way up the way: the outermost is the face it goes in at, the innermost the one it comes out at (the same one, if there is only one).
         let crossings = s.profile.crossings(middle)
-        if crossings.len == 0 { continue }
+        continue if crossings.len == 0
         let outer = nth(&crossings, crossings.len - 1, 0.0)
         let inner = nth(&crossings, 0, outer)
         let rise = nth(&s.rise, e, 0.0)

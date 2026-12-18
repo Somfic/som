@@ -71,10 +71,10 @@ pub struct Physical {
 impl Physical {
     /// Forgets what it worked out about the figure it was for (which joints are the trunk's, how they were drawn the frame before), and that the ragdoll was told its role: for a figure made again as another model.
     pub fn reset(&mut self) {
-        self.started = false
-        self.kinds = List::empty()
-        self.calmed = List::empty()
-        self.limp_seen = false
+        .started = false
+        .kinds = List::empty()
+        .calmed = List::empty()
+        .limp_seen = false
     }
 
     /// All of the ragdoll's pose, pulled to the base's as hard as the muscles go.
@@ -102,7 +102,7 @@ impl Physical {
 }
 
 impl ecs::Inspect for Physical {
-    fn icon() -> string = string::from("zap")
+    fn icon() -> string = "zap"
 
     fn inspect(&mut self, v: &mut any ecs::Visitor) {
         let unit = ecs::Look::of(
@@ -115,9 +115,9 @@ impl ecs::Inspect for Physical {
             ecs::Tooltip::of("how much of the ragdoll's pose is drawn: 0 is the gait's alone")
             none
         )
-        v.float("weight", &mut self.weight, &unit)
-        v.float("trunk", &mut self.trunk, &unit)
-        v.float("loose", &mut self.loose, &unit)
+        v.float("weight", &mut .weight, &unit)
+        v.float("trunk", &mut .trunk, &unit)
+        v.float("loose", &mut .loose, &unit)
         let pull = ecs::Look::of(
             none
             none
@@ -128,7 +128,7 @@ impl ecs::Inspect for Physical {
             ecs::Tooltip::of("how hard the ragdoll's muscles pull to the gait's pose")
             none
         )
-        v.float("strength", &mut self.strength, &pull)
+        v.float("strength", &mut .strength, &pull)
         let goals = ecs::Look::of(
             none
             none
@@ -139,7 +139,7 @@ impl ecs::Inspect for Physical {
             ecs::Tooltip::of("how hard the head and hands are pulled to where the gait has them")
             none
         )
-        v.float("reach", &mut self.reach, &goals)
+        v.float("reach", &mut .reach, &goals)
         let soft = ecs::Look::of(
             none
             none
@@ -150,7 +150,7 @@ impl ecs::Inspect for Physical {
             ecs::Tooltip::of("how hard the hands are pulled to where the gait has them, against the head")
             none
         )
-        v.float("hands", &mut self.hands, &soft)
+        v.float("hands", &mut .hands, &soft)
         let loose = ecs::Look::of(
             none
             none
@@ -161,7 +161,7 @@ impl ecs::Inspect for Physical {
             ecs::Tooltip::of("how hard the arms' muscles pull to the gait's pose, against the rest of the body's")
             none
         )
-        v.float("arms", &mut self.arms, &loose)
+        v.float("arms", &mut .arms, &loose)
         let planted = ecs::Look::of(
             none
             none
@@ -172,7 +172,7 @@ impl ecs::Inspect for Physical {
             ecs::Tooltip::of("how much the drawn feet are the gait's and not the ragdoll's")
             none
         )
-        v.float("feet", &mut self.feet, &planted)
+        v.float("feet", &mut .feet, &planted)
         let finds = ecs::Look::of(
             none
             none
@@ -185,7 +185,7 @@ impl ecs::Inspect for Physical {
             )
             none
         )
-        v.float("physical", &mut self.physical, &finds)
+        v.float("physical", &mut .physical, &finds)
         let steers = ecs::Look::of(
             none
             none
@@ -198,8 +198,8 @@ impl ecs::Inspect for Physical {
             )
             none
         )
-        v.float("centre", &mut self.centre, &steers)
-        v.float("steady", &mut self.steady, &unit)
+        v.float("centre", &mut .centre, &steers)
+        v.float("steady", &mut .steady, &unit)
     }
 }
 
@@ -226,7 +226,7 @@ mod fn finite(pose: &anim::Pose) -> bool {
             + l.rotation.w
             + l.scale
         // NaN isn't equal to itself, and an infinity less itself is NaN.
-        if !(sum - sum == 0.0) { return false }
+        return false if !(sum - sum == 0.0)
     }
     true
 }
@@ -242,7 +242,7 @@ mod fn blended_by(
 ) -> anim::Pose {
     let mut locals: List<Transform> = List::with_capacity(base.locals.len)
     for i in 0..base.locals.len {
-        let mine = base.locals.get(i) else break
+        let mine = &base.locals[i]
         let theirs = ragdoll.locals.get(i) else { locals.push(*mine); continue }
         if i == 0 {
             locals.push(*mine)
@@ -271,20 +271,20 @@ impl Behaviour for Physical {
         let (heading, load_left, load_right, waist) = bearing_of(world, me)
         let (gripping, gripping_hand_joint, gripping_left) = gripping_hand(world, me)
         // The ragdoll is taken out of the simulation's drawing and out of the capsule's way first, whatever else is true of the figure this frame.
-        if !self.started {
+        if !.started {
             let physics = world.get_mut<Simulation>(sim) else return
-            physics.set_role(me, physics::Role::Free)
+            physics.set_role(me, Free)
             physics.set_overlay(me, true)
-            self.started = true
+            .started = true
         }
         // How much of the balance the gait leaves to the ragdoll.
         let gait_now = world.get_mut<Gait>(me)
-        if gait_now { gait_now.balance = 1.0 - self.physical.clamp(0.0, 1.0) }
+        if gait_now { gait_now.balance = 1.0 - .physical.clamp(0.0, 1.0) }
         let mut actor = world.take<Actor>(me) else return
         // A figure that is let fall is the ragdoll's alone: nothing holds it, nothing pulls it, and the simulation draws it; and it is drawn over again when it is stood up where the body is.
         let limp = { let p = world.get<Player>(me); if p { p.limp } else { false } }
-        if limp != self.limp_seen {
-            self.limp_seen = limp
+        if limp != .limp_seen {
+            .limp_seen = limp
             let physics = world.get_mut<Simulation>(sim)
             if physics {
                 if limp {
@@ -313,7 +313,7 @@ impl Behaviour for Physical {
             world.put(me, actor)
             return
         }
-        if self.kinds.len != actor.character.pose.locals.len {
+        if .kinds.len != actor.character.pose.locals.len {
             let mut trunk_joints: List<usize> = List::empty()
             let mut loose_joints: List<usize> = List::empty()
             let mut leg_joints: List<usize> = List::empty()
@@ -326,7 +326,7 @@ impl Behaviour for Physical {
             let sim_now = world.get<Simulation>(sim)
             if sim_now { for j in sim_now.secondary_of(me) { loose_joints.push(j) } }
             for l in &legs { leg_joints.push(l[0]) }
-            self.kinds = kinds_of(&actor.character.skeleton, &trunk_joints, &loose_joints, &leg_joints)
+            .kinds = kinds_of(&actor.character.skeleton, &trunk_joints, &loose_joints, &leg_joints)
         }
         if !actor.driven {
             let physics = world.get_mut<Simulation>(sim)
@@ -347,24 +347,24 @@ impl Behaviour for Physical {
                     if stands {
                         if heading.length > 0.5 {
                             let off = (centre - stands).dot(level_right)
-                            sway_to = (-REAL_SWAY * off).clamp(-REAL_MOST_SWAY, REAL_MOST_SWAY) * self.centre
-                            lean_to = (-REAL_LEAN * off / 0.6).clamp(-REAL_MOST_LEAN, REAL_MOST_LEAN) * self.centre
+                            sway_to = (-REAL_SWAY * off).clamp(-REAL_MOST_SWAY, REAL_MOST_SWAY) * .centre
+                            lean_to = (-REAL_LEAN * off / 0.6).clamp(-REAL_MOST_LEAN, REAL_MOST_LEAN) * .centre
                         }
                     }
                 }
                 let settle = 1.0 - (-REAL_EASE * cx.time.delta).exp()
-                self.shift += (sway_to - self.shift) * settle
-                self.tilt += (lean_to - self.tilt) * settle
-                if waist && self.centre > 0.0 {
+                .shift += (sway_to - .shift) * settle
+                .tilt += (lean_to - .tilt) * settle
+                if waist && .centre > 0.0 {
                     ik::turn_joint(
                         &actor.character.skeleton
                         &mut actor.character.pose
                         waist
-                        Quat::from_axis_angle(to_world.inverse.direction(heading), self.tilt)
+                        Quat::from_axis_angle(to_world.inverse.direction(heading), .tilt)
                     )
                 }
                 // The trunk turns back against how far the pelvis has rolled sideways about the way he goes (as it was left by the last step), so that the head is not carried by it.
-                if waist && self.physical > 0.0 && self.steady > 0.0 && heading.length > 0.5 {
+                if waist && .physical > 0.0 && .steady > 0.0 && heading.length > 0.5 {
                     let (_, turned) = physics.hips_deviation(me)
                     let sign = if turned.w < 0.0 { -1.0 } else { 1.0 }
                     let w = (turned.w * sign).clamp(-1.0, 1.0)
@@ -378,26 +378,26 @@ impl Behaviour for Physical {
                             &actor.character.skeleton
                             &mut actor.character.pose
                             waist
-                            Quat::from_axis_angle(to_world.inverse.direction(heading.normalized), -roll * self.steady)
+                            Quat::from_axis_angle(to_world.inverse.direction(heading.normalized), -roll * .steady)
                                 * Quat::from_axis_angle(
                                     to_world.inverse.direction(level_right)
-                                    -pitch * self.steady * PITCH_BACK
+                                    -pitch * .steady * PITCH_BACK
                                 )
                         )
                     }
                 }
                 // The muscles pull to what the base is now, and the hips are where the base has them.
-                physics.follow(me, &actor.character.pose, self.strength, 1.0)
+                physics.follow(me, &actor.character.pose, .strength, 1.0)
                 // Held where the base has them: every joint's place in the world, and which of them are held.
                 let places = actor.character.pose.places(&actor.character.skeleton)
                 let mut held: List<Transform> = List::with_capacity(places.len)
                 let mut which: List<bool> = List::with_capacity(places.len)
                 for j in 0..places.len {
-                    let place = places.get(j) else break
+                    let place = &places[j]
                     let there = to_world * *place
                     held.push(Transform::new(there.position, there.rotation))
                     let mut is_held = false
-                    for p in &planted { if p == j { is_held = true } }
+                    for p in &planted if p == j { is_held = true }
                     which.push(is_held)
                 }
                 physics.hold_bones(me, held, which)
@@ -405,8 +405,8 @@ impl Behaviour for Physical {
                 // The head and the hands are pulled to where the base has them: the joints' springs let the body sag from it, and this is what brings it back.
                 // An arm that holds something (`Grip`) is held up as firmly as the body is, and its hand is pulled to where the grip has it.
                 let (left_arm, right_arm) = if gripping {
-                    if gripping_left { (1.0, self.arms) } else { (self.arms, 1.0) }
-                } else { (self.arms, self.arms) }
+                    if gripping_left { (1.0, .arms) } else { (.arms, 1.0) }
+                } else { (.arms, .arms) }
                 physics.loosen_arms(me, left_arm, right_arm)
                 let ends = physics.end_effectors(me)
                 let first_end = ends.get(0)
@@ -416,15 +416,15 @@ impl Behaviour for Physical {
                     let there = to_world * *place
                     // A foot carries a leg: its pull is stronger than a hand's.
                     let mut heavy = false
-                    for a in &planted { if a == j { heavy = true } }
-                    for a in &lifted { if a == j { heavy = true } }
+                    for a in &planted if a == j { heavy = true }
+                    for a in &lifted if a == j { heavy = true }
                     // The head at full, a hand at `hands` of it, a foot more.
-                    let mut share = if j == head_joint { 1.0 } else { self.hands }
+                    let mut share = if j == head_joint { 1.0 } else { .hands }
                     if heavy { share = FOOT_REACH }
                     if gripping && j == gripping_hand_joint { share = GRIP_REACH }
-                    physics.reach(me, j, there.position, self.reach * share)
+                    physics.reach(me, j, there.position, .reach * share)
                 }
-                physics.soften_hips(me, self.physical > 0.0)
+                physics.soften_hips(me, .physical > 0.0)
                 let mut held_at = vec3(0.0, 0.0, 0.0)
                 let hips = physics.hips_of(me)
                 if hips {
@@ -432,7 +432,7 @@ impl Behaviour for Physical {
                     let h = places.get(hips)
                     if h {
                         let goal = to_world * *h
-                        held_at = goal.position + level_right * self.shift
+                        held_at = goal.position + level_right * .shift
                         physics.hold_hips(me, Transform::new(held_at, goal.rotation))
                     }
                 }
@@ -444,17 +444,17 @@ impl Behaviour for Physical {
                     physics.recover(me)
                     shown = none
                 }
-                if shown && self.weight > 0.0 {
+                if shown && .weight > 0.0 {
                     actor.character.pose = blended_by(
                         &actor.character.pose
                         &shown.pose
-                        self.weight.min(1.0)
-                        &self.kinds
-                        self.trunk
-                        self.loose
+                        .weight.min(1.0)
+                        &.kinds
+                        .trunk
+                        .loose
                     )
                     // The pelvis where the body has it, if it is let go from where the gait has it: how far it has gone and turned, about where it is held, is the root's, which the ragdoll's hips ride on.
-                    if self.physical > 0.0 {
+                    if .physical > 0.0 {
                         let (off, turn) = physics.hips_deviation(me)
                         let to_model = to_world.inverse
                         let root = actor.character.pose.locals.get_mut(0)
@@ -465,33 +465,33 @@ impl Behaviour for Physical {
                             root.rotation = to_world.rotation.inverse * turn * to_world.rotation * root.rotation
                         }
                     }
-                    if self.calm > 0.0 {
-                        let follow = 1.0 - (-cx.time.delta / self.calm).exp()
+                    if .calm > 0.0 {
+                        let follow = 1.0 - (-cx.time.delta / .calm).exp()
                         let count = actor.character.pose.locals.len
-                        if self.calmed.len != count {
-                            self.calmed = List::empty()
-                            for l in &actor.character.pose.locals { self.calmed.push(l.rotation) }
+                        if .calmed.len != count {
+                            .calmed = List::empty()
+                            for l in &actor.character.pose.locals { .calmed.push(l.rotation) }
                             let root = actor.character.pose.locals.get(0)
-                            if root { self.calmed_root = root.position }
+                            if root { .calmed_root = root.position }
                         } else {
                             for j in 0..count {
-                                let local = actor.character.pose.locals.get_mut(j) else continue
-                                let before = self.calmed.get_mut(j) else continue
+                                let local = &mut actor.character.pose.locals[j]
+                                let before = .calmed.get_mut(j) else continue
                                 let next = before.nlerp(local.rotation, follow)
                                 *before = next
                                 let mut leg = false
-                                for l in &legs { if l[0] == j || l[1] == j || l[2] == j { leg = true } }
+                                for l in &legs if l[0] == j || l[1] == j || l[2] == j { leg = true }
                                 if !leg { local.rotation = next }
                                 if j == 0 {
-                                    self.calmed_root = self.calmed_root + (local.position - self.calmed_root) * follow
-                                    local.position = self.calmed_root
+                                    .calmed_root = .calmed_root + (local.position - .calmed_root) * follow
+                                    local.position = .calmed_root
                                 }
                             }
                         }
                     }
                     // The feet are the base's, whatever the legs' muscles have done: the gait has them locked or in a planned step and foot placement has them on the ground, where the ragdoll's, a step behind or a little low, would sink into the floor and
                     // snap when pinned. The knees stay the ragdoll's.
-                    if self.feet > 0.0 {
+                    if .feet > 0.0 {
                         let mut leg_at: usize = 0
                         for leg in &legs {
                             let hip = leg[0]
@@ -500,7 +500,7 @@ impl Behaviour for Physical {
                             let want = places.get(ankle) else continue
                             let now = actor.character.pose.places(&actor.character.skeleton)
                             let there = now.get(ankle) else continue
-                            let share = self.feet.min(1.0)
+                            let share = .feet.min(1.0)
                             let target = there.position + (want.position - there.position) * share
                             // The knee is the IK's: the feet are told where to be, and the leg bends as it must. It goes the way the foot points, as a knee does (the gait says which way that is, as it would for its own legs), and not where the ragdoll's thigh has
                             // twisted to, which went 20 centimetres in and out. A figure with no gait has it where the base has it.
@@ -510,7 +510,7 @@ impl Behaviour for Physical {
                             let hip_now = now.get(hip) else continue
                             if way { pole = (hip_now.position + target) * 0.5 + to_world.inverse.direction(*way) * 0.5 }
                             leg_at += 1
-                            let reached = ik::two_bone(
+                            let _reached = ik::two_bone(
                                 &actor.character.skeleton
                                 &mut actor.character.pose
                                 hip
@@ -544,10 +544,10 @@ fn kinds_of(skeleton: &anim::Skeleton, trunk: &List<usize>, loose: &List<usize>,
             guard += 1
             let at = k as usize
             let mut found = false
-            for x in loose { if x == at { kind = 2; found = true } }
-            if !found { for x in trunk { if x == at { kind = 1; found = true } } }
-            if !found { for x in legs { if x == at { kind = 0; found = true } } }
-            if found { break }
+            for x in loose if x == at { kind = 2; found = true }
+            if !found { for x in trunk if x == at { kind = 1; found = true } }
+            if !found { for x in legs if x == at { kind = 0; found = true } }
+            break if found
             let parent = skeleton.parents.get(at) else break
             k = *parent
         }
@@ -565,7 +565,7 @@ fn gripping_hand(world: &ecs::World, me: ecs::Entity) -> (bool, usize, bool) {
 
 fn bearing_of(world: &ecs::World, me: ecs::Entity) -> (Vec3, f32, f32, usize?) {
     let gait = world.get<Gait>(me)
-    if gait { return (gait.footsteps.heading, gait.load(false), gait.load(true), gait.waist()) }
+    return (gait.footsteps.heading, gait.load(false), gait.load(true), gait.waist()) if gait
     (vec3(0.0, 0.0, 0.0), 0.0, 0.0, none)
 }
 
@@ -593,7 +593,7 @@ fn stance_of(world: &ecs::World, me: ecs::Entity) -> (List<usize>, List<usize>) 
     if feet {
         let gait = world.get<Gait>(me)
         for i in 0..feet.legs.len {
-            let leg = feet.legs.get(i) else continue
+            let leg = &feet.legs[i]
             let on = if gait { gait.on_ground(i) } else { leg.planted > 0.5 }
             if on { down.push(leg.ankle) } else { up.push(leg.ankle) }
         }

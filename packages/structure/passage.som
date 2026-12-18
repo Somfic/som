@@ -4,8 +4,8 @@
 /// it: a wall each side of the way, from the floor to the spring of its arch, the arch's underside (`arch_way`, the corners over it of the faces it goes in at) or a flat ceiling, of the tag `tag`, and
 /// a floor of the tag `floor_tag`, `floor` over the ground. Made once for the two, by the first of them.
 pub struct Passage {
-    pub tag: string = string::from("passage")
-    pub floor_tag: string = string::from("ground")
+    pub tag: string = "passage"
+    pub floor_tag: string = "ground"
     pub floor: f32 = 0.04
     pub when: fn(&Gap) -> bool
 }
@@ -14,9 +14,9 @@ impl Passage {
     /// The way facing `gap` on the far side of its structure, in a line with it, if there is one: also into the solid from the ground, coming the other way.
     fn facing(scene: &Scene, gap: &Gap) -> Gap? {
         for other in gaps_of(scene, gap.structure) {
-            if other.side == gap.side || other.through || other.sill > 0.0 { continue }
-            if other.dir.dot(gap.dir) > -0.9 { continue }
-            if (other.from - gap.from).dot(gap.across).abs() > 0.1 { continue }
+            continue if other.side == gap.side || other.through || other.sill > 0.0
+            continue if other.dir.dot(gap.dir) > -0.9
+            continue if (other.from - gap.from).dot(gap.across).abs() > 0.1
             return other
         }
         none
@@ -25,12 +25,12 @@ impl Passage {
 
 impl Detail for Passage {
     fn gap(&self, gap: &Gap, scene: &mut Scene) {
-        if gap.through || gap.sill > 0.0 || !(.when)(gap) { return }
+        return if gap.through || gap.sill > 0.0 || !(.when)(gap)
         let other = Passage::facing(scene, gap) else return
-        if other.side < gap.side { return }
+        return if other.side < gap.side
         let (a, b) = (gap.from, other.from)
         let length = (b - a).length
-        if length < 0.01 { return }
+        return if length < 0.01
         let dir = (b - a) / length
         let side = vec2(-dir.y, dir.x) * (gap.width * 0.5)
         let up = vec3(0.0, 1.0, 0.0)

@@ -51,10 +51,10 @@ impl Character {
     }
 
     /// Whether it is standing on something.
-    pub prop on_floor: bool = self.state.ground == physics::Ground::Standing
+    pub prop on_floor: bool = .state.ground == Standing
 
     /// Where its feet are.
-    pub prop position: Vec3 = self.state.position
+    pub prop position: Vec3 = .state.position
 
     /// One step of `dt` seconds (more than 0) in which it goes `along` (a velocity in metres a second along the ground: its `y` isn't read) and jumps if it `jump`s and can. The step of the physics is the
     /// world's own (`World::step`), which a program takes alongside; this is what the character does of it. What the world says it is.
@@ -65,47 +65,45 @@ impl Character {
         jump: bool
         dt: f32
     ) -> physics::CharacterState {
-        let standing = self.on_floor
+        let standing = .on_floor
         if standing {
-            self.airborne = 0.0
-            self.jumped = false
+            .airborne = 0.0
+            .jumped = false
             // On the ground it falls no further, but follows what carries it.
-            if self.rising < 0.0 { self.rising = 0.0 }
+            if .rising < 0.0 { .rising = 0.0 }
         } else {
-            self.airborne += dt
+            .airborne += dt
         }
-        if jump && !self.jumped && self.airborne <= self.coyote {
-            self.rising = self.jump_speed
-            self.jumped = true
+        if jump && !.jumped && .airborne <= .coyote {
+            .rising = .jump_speed
+            .jumped = true
             // Off the ground at once, not a step from now: the world's sticking it to the floor must not take the jump back.
-            self.airborne = self.coyote + dt
+            .airborne = .coyote + dt
         }
         // Standing on the ground it isn't pulled down: on a slope that would be a slide, and the world sticks it to the floor going down one.
-        if !(standing && self.rising <= 0.0) { self.rising = (self.rising - self.gravity * dt).max(-TERMINAL_SPEED) }
+        if !(standing && .rising <= 0.0) { .rising = (.rising - .gravity * dt).max(-TERMINAL_SPEED) }
         // What it stands on goes along with it, as long as it isn't going up off it.
         let mut carried = vec3(0.0, 0.0, 0.0)
-        if standing && self.rising <= 0.0 { carried = self.state.ground_velocity }
-        let velocity = vec3(along.x + carried.x, self.rising + carried.y, along.z + carried.z)
-        let before = self.state.position.y
-        self.state = world.move_character(self.id, velocity, dt)
+        if standing && .rising <= 0.0 { carried = .state.ground_velocity }
+        let velocity = vec3(along.x + carried.x, .rising + carried.y, along.z + carried.z)
+        let before = .state.position.y
+        .state = world.move_character(.id, velocity, dt)
         // Where the world stopped it, going up (a ceiling) or down (the ground), it stops going that way: the world's velocity is only what it was given, so how far it got says.
-        let got = self.state.position.y - before
-        if self.rising > 0.0 && got < self.rising * dt * 0.5 { self.rising = 0.0 }
-        if self.on_floor && self.rising < 0.0 { self.rising = 0.0 }
-        self.state
+        let got = .state.position.y - before
+        if .rising > 0.0 && got < .rising * dt * 0.5 { .rising = 0.0 }
+        if .on_floor && .rising < 0.0 { .rising = 0.0 }
+        .state
     }
 
     /// Puts it with its feet at `at` at once, standing still and falling from there.
     pub fn place<W: physics::World>(&mut self, world: &mut W, at: Vec3) {
-        world.place_character(self.id, at)
-        self.state = world.character_state(self.id)
-        self.rising = 0.0
-        self.airborne = 0.0
-        self.jumped = false
+        world.place_character(.id, at)
+        .state = world.character_state(.id)
+        .rising = 0.0
+        .airborne = 0.0
+        .jumped = false
     }
 
     /// Takes it out of the world.
-    pub fn remove<W: physics::World>(&mut self, world: &mut W) {
-        world.remove_character(self.id)
-    }
+    pub fn remove<W: physics::World>(&mut self, world: &mut W) = world.remove_character(self.id)
 }

@@ -11,28 +11,25 @@ use wgpu
 @const LIGHTS: usize = 4
 
 /// A corner of the mesh.
+@Copy
 struct Corner {
     pub pos: Vec3
     pub normal: Vec3
 }
 
-impl Copy for Corner {}
-
 /// What the vertex shader passes on for each pixel: where it is, and which way it faces.
+@Copy
 struct Surface {
     pub world: Vec3
     pub normal: Vec3
 }
 
-impl Copy for Surface {}
-
 /// A light: where it is, and its colour times how bright.
+@Copy
 struct Light {
     pub at: Vec3
     pub colour: Color<Linear>
 }
-
-impl Copy for Light {}
 
 /// What both shaders are told, for each sphere.
 struct Scene {
@@ -64,7 +61,7 @@ fn distribution(n_h: f32, roughness: f32) -> f32 {
 fn visible(n_v: f32, n_l: f32, roughness: f32) -> f32 {
     let r = roughness + 1.0
     let k = r * r / 8.0
-    (n_v / (n_v * (1.0 - k) + k)) * (n_l / (n_l * (1.0 - k) + k))
+    n_v / (n_v * (1.0 - k) + k) * (n_l / (n_l * (1.0 - k) + k))
 }
 
 /// How much light the surface reflects at angle `cos` rather than takes in (Schlick).

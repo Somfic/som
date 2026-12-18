@@ -20,9 +20,7 @@ fn models_in(folder: &string) -> List<string> {
             continue
         }
         let inner = io::read_dir(Share::share(&path)) else continue
-        for n in &inner {
-            if is_model(n) { found.push("{path}/{n}") }
-        }
+        for n in &inner if is_model(n) { found.push("{path}/{n}") }
     }
     found
 }
@@ -31,11 +29,9 @@ fn models_in(folder: &string) -> List<string> {
 mod fn label_of(folder: &string, path: &string) -> string {
     let start = if path.starts_with(folder) && path.len > folder.len + 1 { folder.len + 1 } else { 0 }
     let mut end = path.len
-    for ending in [".gltf", ".mesh", ".xps", ".glb"] {
-        if path.ends_with(&ending) {
-            end = path.len - ending.len
-            break
-        }
+    for ending in [".gltf", ".mesh", ".xps", ".glb"] if path.ends_with(&ending) {
+        end = path.len - ending.len
+        break
     }
     path.slice(start, end) else Share::share(path)
 }
@@ -94,55 +90,55 @@ impl Casting {
         }
         let mut applied: usize = 0
         for i in 0..files.len {
-            let f = files.get(i) else continue
+            let f = &files[i]
             if *f == *current { applied = i + 1 }
         }
         let chosen = if applied > 0 { applied - 1 } else { 0 }
-        Casting { files, labels, chosen, applied, status: string::from(if applied > 0 { "pick a model" } else {
+        Casting { files, labels, chosen, applied, status: if applied > 0 { "pick a model" } else {
             "its model isn't in the folders"
-        }), parts: List::empty(), parts_read: false }
+        }, parts: List::empty(), parts_read: false }
     }
 
     /// How many models there are to pick from.
-    pub prop count: usize = self.files.len
+    pub prop count: usize = .files.len
 
     /// How model `i` is called in the list.
     pub fn label(&self, i: usize) -> string? {
-        let l = self.labels.get(i)?
+        let l = .labels.get(i)?
         Share::share(l)
     }
 
     /// What became of the last pick, in words.
-    pub prop said: string = Share::share(&self.status)
+    pub prop said: string = Share::share(&.status)
 
     /// The path of the model the figure is made of, if it is one of those listed.
     fn current(&self) -> string? {
-        if self.applied == 0 { return none }
-        let f = self.files.get(self.applied - 1) else return none
+        return none if self.applied == 0
+        let f = .files.get(.applied - 1)?
         Share::share(f)
     }
 
     /// The path of the model that is picked, if it is another than the figure is made of.
     pub fn wanted(&self) -> string? {
-        if self.files.len == 0 || self.applied == self.chosen + 1 { return none }
-        let f = self.files.get(self.chosen) else return none
+        return none if self.files.len == 0 || self.applied == self.chosen + 1
+        let f = .files.get(.chosen)?
         Share::share(f)
     }
 
     /// What came of making the figure the model that was picked: it is that, or it stays what it was and the list goes back to it.
     fn done(&mut self, said: string, worked: bool) {
         if worked {
-            self.applied = self.chosen + 1
-            self.parts_read = false
-        } else if self.applied > 0 {
-            self.chosen = self.applied - 1
+            .applied = .chosen + 1
+            .parts_read = false
+        } else if .applied > 0 {
+            .chosen = .applied - 1
         }
-        self.status = said
+        .status = said
     }
 }
 
 impl ecs::Inspect for Casting {
-    fn icon() -> string = string::from("user")
+    fn icon() -> string = "user"
 
     fn inspect(&mut self, v: &mut any ecs::Visitor) {
         let plain = ecs::Look::plain()
@@ -156,9 +152,9 @@ impl ecs::Inspect for Casting {
             ecs::Tooltip::of("which model this figure is: picking another makes it that, where it stands")
             none
         )
-        v.choice("model", &self.labels, &mut self.chosen, &pick)
-        v.label("now", Share::share(&self.status), &plain)
-        v.label("listed", "{self.files.len} in the folders", &plain)
+        v.choice("model", &.labels, &mut .chosen, &pick)
+        v.label("now", Share::share(&.status), &plain)
+        v.label("listed", "{.files.len} in the folders", &plain)
     }
 }
 
@@ -169,12 +165,12 @@ pub fn give_skin(read: &mut model::Model) {
         read.give_skin(&string::from(name), &model::Skin::human())
     }
     for name in ["t_dante_caruncles_d", "t_dante_eye_demon_d"] {
-        read.give_kind(&string::from(name), model::Kind::Eyes)
+        read.give_kind(&string::from(name), Eyes)
     }
     // His hair is cards of its own (`t_dante_DT_white_dm`, strands on transparency), so it has the kind of hair and a look of its own.
-    for name in ["t_dante_DT_white_dm"] { read.give_kind(&string::from(name), model::Kind::Hair) }
+    for name in ["t_dante_DT_white_dm"] { read.give_kind(&string::from(name), Hair) }
     for name in ["t_dante_jacket_d", "t_dante_vest_d", "t_dante_lowerBody_d"] {
-        read.give_kind(&string::from(name), model::Kind::Cloth)
+        read.give_kind(&string::from(name), Cloth)
     }
 }
 
@@ -230,7 +226,7 @@ fn recast(world: &mut ecs::World, gpu: &mut wgpu::Gpu, e: ecs::Entity, path: &st
             }
             sim.set_parts(e, by_part)
             if walked {
-                sim.set_role(e, physics::Role::Free)
+                sim.set_role(e, Free)
                 sim.set_overlay(e, true)
             }
             let clip = made.clips.get(0)
@@ -301,14 +297,14 @@ fn keep_parts(world: &mut ecs::World, e: ecs::Entity) {
         if !read {
             // Applied first, from what the file says, if there is one.
             if io::File::exists(Share::share(&file)) {
-                let text = io::File::read(Share::share(&file)) else e => string::from("")
+                let text = io::File::read(Share::share(&file)) else _e => ""
                 let wanted = hidden_from(&text, actor.character.parts)
                 // A file that hides every mesh is a figure nobody can see: it is not what anyone meant, and is not applied.
                 let mut all = wanted.len > 0
-                for w in &wanted { if !w { all = false } }
+                for w in &wanted if !w { all = false }
                 if !all {
                     for i in 0..wanted.len {
-                        let w = wanted.get(i) else continue
+                        let w = &wanted[i]
                         actor.character.hide(i, *w)
                     }
                 }
@@ -320,7 +316,7 @@ fn keep_parts(world: &mut ecs::World, e: ecs::Entity) {
     if !changed {
         for i in 0..now.len {
             let a = known.get(i) else continue
-            let b = now.get(i) else continue
+            let b = &now[i]
             if *a != *b { changed = true }
         }
     }

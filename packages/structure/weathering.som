@@ -13,7 +13,7 @@ pub struct Weathering {
 
 impl Detail for Weathering {
     fn apply(&self, face: &Facet, scene: &mut Scene) {
-        if !(.when)(face) { return }
+        return if !(.when)(face)
         scene.paints.push(
             Paint {
                 structure: face.structure

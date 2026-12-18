@@ -25,7 +25,7 @@ impl Detail for Corbels {
         let mut last_row: i32 = -1
         let mut last_s: f32 = 0.0
         for spot in &all {
-            if !(.when)(spot) { continue }
+            continue if !(.when)(spot)
             let s = spot.s
             let y = spot.height
             let (hw, hh) = (.width * 0.5, .height * 0.5)

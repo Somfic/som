@@ -23,7 +23,7 @@ fn fibonacci(n: u32) -> u32 {
         bit = bit - 1
         let twice = a *% (2 *% b -% a)
         let plus_one = a *% a +% b *% b
-        if (n >> bit) & 1 == 1 {
+        if n >> bit & 1 == 1 {
             a = plus_one
             b = twice +% plus_one
         } else {
@@ -42,9 +42,9 @@ fn main() {
     let mut back: [u32; COUNT] = [0; COUNT]
     gpu.read(&numbers, &mut back)
     for i in 0..COUNT {
-        let cpu = fibonacci(i as u32)
+        let cpu = fibonacci(i)
         if back[i] != cpu {
-            @fail("the GPU and the CPU disagree")
+            @fail "the GPU and the CPU disagree"
         }
         println("F({i}) = {back[i]}")
     }

@@ -12,7 +12,7 @@ pub struct Recess {
 
 impl Detail for Recess {
     fn gap(&self, gap: &Gap, scene: &mut Scene) {
-        if gap.through || !(.when)(gap) { return }
+        return if gap.through || !(.when)(gap)
         let built = &mut scene.built
         let (u, across) = (gap.dir, gap.across)
         let (u3, across3, up) = (vec3(u.x, 0.0, u.y), vec3(across.x, 0.0, across.y), vec3(0.0, 1.0, 0.0))

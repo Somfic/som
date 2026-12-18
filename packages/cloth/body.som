@@ -18,11 +18,11 @@ mod struct Skins {
 impl Skins {
     /// Another naming the same buffers: what a kernel captures.
     mod fn alias(&self) -> Skins = Skins {
-        nodes: same(&self.nodes)
-        order: same(&self.order)
-        positions: same(&self.positions)
-        before: same(&self.before)
-        indices: same(&self.indices)
+        nodes: same(&.nodes)
+        order: same(&.order)
+        positions: same(&.positions)
+        before: same(&.before)
+        indices: same(&.indices)
     }
 }
 
@@ -31,14 +31,14 @@ fn same<T>(b: &gpu::Buffer<T>) -> gpu::Buffer<T> = gpu::Buffer { id: b.id, len: 
 
 // Each read kept within its buffer: the places come out of other buffers.
 impl ray::Nodes for Skins {
-    fn node(&self, i: u32) -> ray::Node? = self.nodes.clamped(i as usize)
-    fn item(&self, i: u32) -> u32? = self.order.clamped(i as usize)
+    fn node(&self, i: u32) -> ray::Node? = .nodes.clamped(i)
+    fn item(&self, i: u32) -> u32? = .order.clamped(i)
 }
 
 impl Skin for Skins {
-    fn corner(&self, i: u32) -> Vec3? = self.positions.clamped(i as usize)
-    fn corner_before(&self, i: u32) -> Vec3? = self.before.clamped(i as usize)
-    fn index(&self, k: u32) -> u32? = self.indices.clamped(k as usize)
+    fn corner(&self, i: u32) -> Vec3? = .positions.clamped(i)
+    fn corner_before(&self, i: u32) -> Vec3? = .before.clamped(i)
+    fn index(&self, k: u32) -> u32? = .indices.clamped(k)
 }
 
 /// A body's skin on the GPU, carried there by its joints each step: what a cloth on the GPU lies on (`Surface`, on the CPU).
@@ -71,12 +71,12 @@ impl GpuSurface {
         for _ in 0..surface.tree.nodes.len { depth.push(0) }
         let mut deepest: u32 = 0
         for i in 0..surface.tree.nodes.len {
-            let node = *(surface.tree.nodes.get(i) else break)
+            let node = surface.tree.nodes[i]
             let d = *(depth.get(i) else break)
             deepest = deepest.max(d)
-            if node.is_leaf { continue }
+            continue if node.is_leaf
             for k in 0..2 {
-                let child = depth.get_mut(node.start as usize + k) else continue
+                let child = depth.get_mut(node.start + k) else continue
                 *child = d + 1
             }
         }
@@ -103,29 +103,29 @@ impl GpuSurface {
 
     /// Its skin carried to where `palette` puts it, from where it was, and its tree fitted to it: once a step, before the cloth's, even if it is still, so it knows how far it went.
     pub fn move_to(&mut self, gpu: &mut wgpu::Gpu, palette: &List<Mat4>) {
-        gpu.write(&mut self.palette, palette.as_slice())
+        gpu.write(&mut .palette, palette.as_slice())
         // Where it is now becomes where it was, and the buffer that held where it was is filled with where it is.
-        let was = same(&self.skins.positions)
-        let mut into = same(&self.skins.before)
-        let rest = same(&self.rest)
-        let joints = same(&self.joints)
-        let weights = same(&self.weights)
-        let matrices = same(&self.palette)
-        let dual = self.dual
+        let was = same(&.skins.positions)
+        let mut into = same(&.skins.before)
+        let rest = same(&.rest)
+        let joints = same(&.joints)
+        let weights = same(&.weights)
+        let matrices = same(&.palette)
+        let dual = .dual
         gpu.fill(&mut into, (i: usize) => {
             (skin_from(&matrices, joints.clamped(i), weights.clamped(i), dual) * vec4(rest.clamped(i), 1.0)).xyz
         })
-        self.skins.before = was
-        self.skins.positions = into
-        self.refit(gpu)
+        .skins.before = was
+        .skins.positions = into
+        .refit(gpu)
         // How far its corner that moved furthest went.
         let mut zero: List<f32> = List::empty()
         zero.push(0.0)
-        let mut most = self.moved.plain()
+        let mut most = .moved.plain()
         gpu.write(&mut most, zero.as_slice())
-        let moved = gpu::Atomic { id: self.moved.id, len: self.moved.len }
-        let now = same(&self.skins.positions)
-        let then = same(&self.skins.before)
+        let moved = gpu::Atomic { id: .moved.id, len: .moved.len }
+        let now = same(&.skins.positions)
+        let then = same(&.skins.before)
         gpu.each(now.len, (i: usize) => {
             if 0 < moved.len { moved.max(0, (now.clamped(i) - then.clamped(i)).length) }
         })
@@ -133,33 +133,33 @@ impl GpuSurface {
 
     /// Its tree's boxes fitted to where its triangles are: a level at a time from the deepest, each box round what it holds, read from one buffer of boxes and written into the other.
     fn refit(&mut self, gpu: &mut wgpu::Gpu) {
-        let mut level = self.levels
+        let mut level = .levels
         while level > 0 {
             level -= 1
-            let skins = self.skins.alias()
-            let depth_of = same(&self.depth_of)
+            let skins = .skins.alias()
+            let depth_of = same(&.depth_of)
             let at = level
-            gpu.fill(&mut self.other_nodes, (i: usize) => {
+            gpu.fill(&mut .other_nodes, (i: usize) => {
                 let node = skins.nodes.clamped(i)
-                if depth_of.clamped(i) != at { return node }
+                return node if depth_of.clamped(i) != at
                 let mut around = ray::Bounds::empty()
                 if node.is_leaf {
                     for k in node.start..node.start + node.count {
-                        let t = skins.order.clamped(k as usize)
+                        let t = skins.order.clamped(k)
                         let corners = corners_at(&skins, t) else continue
                         let now = corners[0]
                         around = around.join(ray::Bounds::around(now[0], now[1], now[2]))
                     }
                 } else {
-                    let left = skins.nodes.clamped(node.start as usize)
-                    let right = skins.nodes.clamped(node.start as usize + 1)
+                    let left = skins.nodes.clamped(node.start)
+                    let right = skins.nodes.clamped(node.start + 1)
                     around = left.bounds.join(right.bounds)
                 }
                 ray::Node { low: around.low, start: node.start, high: around.high, count: node.count }
             })
-            let fitted = same(&self.other_nodes)
-            self.other_nodes = same(&self.skins.nodes)
-            self.skins.nodes = fitted
+            let fitted = same(&.other_nodes)
+            .other_nodes = same(&.skins.nodes)
+            .skins.nodes = fitted
         }
     }
 
@@ -172,10 +172,10 @@ impl GpuSurface {
         out: &mut gpu::Buffer<Touch?>
         thickness: f32
     ) {
-        let skins = self.skins.alias()
+        let skins = .skins.alias()
         let from = same(start)
         let had = same(was)
-        let moved = gpu::Atomic { id: self.moved.id, len: self.moved.len }
+        let moved = gpu::Atomic { id: .moved.id, len: .moved.len }
         gpu.fill(out, (i: usize) => {
             let p = from.clamped(i)
             let most = if 0 < moved.len { moved.get(0) } else { 0.0 }
@@ -184,18 +184,25 @@ impl GpuSurface {
     }
 
     /// Its tree's boxes as they are on the GPU, into `into`: to check them against the CPU's.
-    mod fn read_nodes(&self, gpu: &mut wgpu::Gpu, into: &mut [ray::Node]) = gpu.read(&self.skins.nodes, into)
+    mod fn read_nodes(&self, gpu: &mut wgpu::Gpu, into: &mut [ray::Node]) = gpu.read(&.skins.nodes, into)
 }
 
 /// The matrix a vertex held by `joints` by `weights` is moved by, from `palette` on the GPU (`Pose::palette`): as `anim::skin_matrix` has it from a list.
 mod fn skin_from(palette: &gpu::Buffer<Mat4>, joints: [u32; 4], weights: Vec4, dual: bool) -> Mat4 {
     let total = (weights.x + weights.y + weights.z + weights.w).max(0.00001)
-    let a = palette.clamped(joints[0] as usize)
-    let b = palette.clamped(joints[1] as usize)
-    let c = palette.clamped(joints[2] as usize)
-    let d = palette.clamped(joints[3] as usize)
-    if dual {
-        return anim::blend_dual(a, weights.x / total, b, weights.y / total, c, weights.z / total, d, weights.w / total)
-    }
+    let a = palette.clamped(joints[0])
+    let b = palette.clamped(joints[1])
+    let c = palette.clamped(joints[2])
+    let d = palette.clamped(joints[3])
+    return anim::blend_dual(
+        a
+        weights.x / total
+        b
+        weights.y / total
+        c
+        weights.z / total
+        d
+        weights.w / total
+    ) if dual
     anim::blend_linear(a, weights.x / total, b, weights.y / total, c, weights.z / total, d, weights.w / total)
 }

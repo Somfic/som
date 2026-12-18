@@ -24,25 +24,25 @@ struct Game {
 
 fn kind_index(k: Kind) -> i32 {
     match k {
-        Kind::I => 0
-        Kind::J => 1
-        Kind::L => 2
-        Kind::O => 3
-        Kind::S => 4
-        Kind::T => 5
-        Kind::Z => 6
+        I => 0
+        J => 1
+        L => 2
+        O => 3
+        S => 4
+        T => 5
+        Z => 6
     }
 }
 
 fn random_kind() -> Kind {
     let n = get_random_value(0, 6)
-    if n == 0 { return Kind::I }
-    if n == 1 { return Kind::J }
-    if n == 2 { return Kind::L }
-    if n == 3 { return Kind::O }
-    if n == 4 { return Kind::S }
-    if n == 5 { return Kind::T }
-    return Kind::Z
+    if n == 0 { return I }
+    if n == 1 { return J }
+    if n == 2 { return L }
+    if n == 3 { return O }
+    if n == 4 { return S }
+    if n == 5 { return T }
+    return Z
 }
 
 // Each piece is 4 rotations of a 4x4 grid; bit 0x8000 is the top-left cell.
@@ -78,31 +78,31 @@ fn shape(k: Kind, rot: i32) -> i32 {
         0x2640 // Z
     ]
     let i = kind_index(k) * 4 + rot
-    if i >= 0 && i < masks.len { return masks[i] }
+    return masks[i] if i >= 0 && i < masks.len
     return 0
 }
 
 fn filled(mask: i32, x: i32, y: i32) -> bool {
-    return mask & (0x8000 >> (y * 4 + x)) != 0
+    return mask & 0x8000 >> y * 4 + x != 0
 }
 
 fn color(c: i32) -> Color {
-    if c == 1 { return Color { r: 80, g: 220, b: 240, a: 255 } }
-    if c == 2 { return Color { r: 70, g: 110, b: 240, a: 255 } }
-    if c == 3 { return Color { r: 245, g: 160, b: 50, a: 255 } }
-    if c == 4 { return Color { r: 245, g: 225, b: 60, a: 255 } }
-    if c == 5 { return Color { r: 90, g: 220, b: 100, a: 255 } }
-    if c == 6 { return Color { r: 180, g: 90, b: 230, a: 255 } }
-    if c == 7 { return Color { r: 235, g: 70, b: 80, a: 255 } }
+    return Color { r: 80, g: 220, b: 240, a: 255 } if c == 1
+    return Color { r: 70, g: 110, b: 240, a: 255 } if c == 2
+    return Color { r: 245, g: 160, b: 50, a: 255 } if c == 3
+    return Color { r: 245, g: 225, b: 60, a: 255 } if c == 4
+    return Color { r: 90, g: 220, b: 100, a: 255 } if c == 5
+    return Color { r: 180, g: 90, b: 230, a: 255 } if c == 6
+    return Color { r: 235, g: 70, b: 80, a: 255 } if c == 7
     return Color { r: 30, g: 30, b: 44, a: 255 }
 }
 
 fn get(g: &Game, x: i32, y: i32) -> i32 {
-    if x < 0 || x >= COLS || y >= ROWS { return 1 }
+    return 1 if x < 0 || x >= COLS || y >= ROWS
     // Above the top is open, so pieces can rotate while partly off screen.
-    if y < 0 { return 0 }
+    return 0 if y < 0
     let i = y * COLS + x
-    if i >= 0 && i < g.board.len { return g.board[i] }
+    return g.board[i] if i >= 0 && i < g.board.len
     return 1
 }
 
@@ -117,7 +117,7 @@ fn fits(g: &Game, k: Kind, rot: i32, px: i32, py: i32) -> bool {
     while y < 4 {
         let mut x = 0
         while x < 4 {
-            if filled(mask, x, y) && get(g, px + x, py + y) != 0 { return false }
+            return false if filled(mask, x, y) && get(g, px + x, py + y) != 0
             x = x + 1
         }
         y = y + 1
@@ -152,8 +152,8 @@ fn reset(g: &mut Game) {
 fn level(g: &Game) -> i32 { return g.lines / 10 }
 
 fn fall_interval(g: &Game) -> f32 {
-    let t = 0.8 - (level(g) as f32) * 0.07
-    if t < 0.05 { return 0.05 }
+    let t = 0.8 - level(g) as f32 * 0.07
+    return 0.05 if t < 0.05
     return t
 }
 
@@ -244,9 +244,9 @@ fn ghost_y(g: &Game) -> i32 {
 
 fn update(g: &mut Game, dt: f32) {
     if is_key_pressed(KeyboardKey::R as i32) { reset(g); return }
-    if g.over { return }
+    return if g.over
     if is_key_pressed(KeyboardKey::P as i32) { g.paused = !g.paused }
-    if g.paused { return }
+    return if g.paused
 
     if is_key_pressed(KeyboardKey::Left as i32) || is_key_pressed_repeat(KeyboardKey::Left as i32) {
         try_move(g, -1, 0)
@@ -274,9 +274,7 @@ fn update(g: &mut Game, dt: f32) {
     }
 }
 
-fn draw_cell(px: i32, py: i32, c: Color) {
-    draw_rectangle(px + 1, py + 1, CELL - 2, CELL - 2, c)
-}
+fn draw_cell(px: i32, py: i32, c: Color) = draw_rectangle(px + 1, py + 1, CELL - 2, CELL - 2, c)
 
 fn draw_piece(k: Kind, rot: i32, ox: i32, oy: i32, c: Color) {
     let mask = shape(k, rot)
@@ -360,8 +358,8 @@ fn main() {
 
     let mut g = Game {
         board: [0; COLS * ROWS]
-        kind: Kind::T
-        next: Kind::T
+        kind: T
+        next: T
         rot: 0
         px: 0
         py: 0

@@ -2,7 +2,7 @@
 mod struct Prepare {}
 
 impl pipeline::Pass<realtime::Frame> for Prepare {
-    fn name(&self) -> string = string::from("prepare")
+    fn name(&self) -> string = "prepare"
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {
         frame.counter += 1
         // The pass that puts the air over the picture says so, if it does.

@@ -84,8 +84,8 @@ fn tube(
 /// Made by hand, each is its own: `vary` (from 0 up) is how much, as a fraction, its width and its height are each more or less than they are said, `skew` how many metres its end
 /// is moved off straight in, `bevel` how wide the chamfer round its mouth is (at most half as wide again, or half as wide), and its depth is up to a third more or less than `depth`.
 pub struct Opening {
-    pub tag: string = string::from("opening")
-    pub frame_tag: string = string::from("frame")
+    pub tag: string = "opening"
+    pub frame_tag: string = "frame"
     pub when: fn(&Spot) -> bool
     pub pattern: Pattern
     pub mouth: Vec2
@@ -99,36 +99,36 @@ pub struct Opening {
     pub bevel: f32 = 0.0
     /// The chance (from 0 to 1) that one was blocked up long ago: its mouth filled with stone of the tag `infill_tag`, a few centimetres back, in its frame, and nothing through.
     pub blocked: f32 = 0.0
-    pub infill_tag: string = string::from("infill")
+    pub infill_tag: string = "infill"
 }
 
 impl Detail for Opening {
-    fn phase(&self) -> Phase { Phase::Cut }
+    fn phase(&self) -> Phase { Cut }
 
     fn apply(&self, face: &Facet, scene: &mut Scene) {
-        let through = self.through && face.behind < 1000000.0
+        let through = .through && face.behind < 1000000.0
         let reach = if through { face.behind + CLEAR } else { 0.0 }
         // The most it takes up of the face, for the places not to be too near its edges.
         let largest = .mouth.max(.end) * (1.0 + .vary) + vec2(.bevel * 1.5 + .skew, .bevel * 1.5 + .skew)
         let all = spots(scene, face, &.pattern, largest, reach)
         let out = vec3(face.out.x, 0.0, face.out.y)
         for spot in &all {
-            if !(.when)(spot) { continue }
+            continue if !(.when)(spot)
             let at = vec3(
                 spot.structure as f32 * 3.7 + spot.side as f32
                 spot.row as f32 + 0.5
                 spot.column as f32 + 0.5
             )
-            let wide = 1.0 + (seeded(at, Salt::OpeningWide, scene.built.seed) - 0.5) * 2.0 * .vary
-            let high = 1.0 + (seeded(at, Salt::OpeningHigh, scene.built.seed) - 0.5) * 2.0 * .vary
+            let wide = 1.0 + (seeded(at, OpeningWide, scene.built.seed) - 0.5) * 2.0 * .vary
+            let high = 1.0 + (seeded(at, OpeningHigh, scene.built.seed) - 0.5) * 2.0 * .vary
             let m = vec2(.mouth.x * wide, .mouth.y * high)
             let e = vec2(.end.x * wide, .end.y * high)
-            let bevel = .bevel * (0.5 + seeded(at, Salt::OpeningBevel, scene.built.seed))
-            let slip = vec2((seeded(at, Salt::OpeningSlipAlong, scene.built.seed) - 0.5) * 2.0 * .skew, (
-                seeded(at, Salt::OpeningSlipUp, scene.built.seed) - 0.5
+            let bevel = .bevel * (0.5 + seeded(at, OpeningBevel, scene.built.seed))
+            let slip = vec2((seeded(at, OpeningSlipAlong, scene.built.seed) - 0.5) * 2.0 * .skew, (
+                seeded(at, OpeningSlipUp, scene.built.seed) - 0.5
             ) * 2.0 * .skew)
             let far = if through { face.behind } else {
-                .depth * (0.67 + 0.66 * seeded(at, Salt::OpeningDepth, scene.built.seed))
+                .depth * (0.67 + 0.66 * seeded(at, OpeningDepth, scene.built.seed))
             }
             let x_far = face.x - face.sign * far
             let x_in = face.x - face.sign * bevel
@@ -144,7 +144,7 @@ impl Detail for Opening {
                 ) { continue }
             let rim = m + vec2(bevel, bevel)
             // Blocked up long ago: the mouth filled but for a few centimetres, with stone of its own, in its frame; nothing goes through.
-            if seeded(at, Salt::OpeningBlocked, scene.built.seed) < .blocked {
+            if seeded(at, OpeningBlocked, scene.built.seed) < .blocked {
                 scene.cuts.push(Cut { structure: face.structure, side: face.side, x: face.x, s, y, half: rim })
                 let x_fill = face.x - face.sign * BLOCK_SET
                 let built = &mut scene.built

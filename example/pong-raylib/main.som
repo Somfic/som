@@ -22,8 +22,8 @@ struct Game {
 }
 
 fn clamp(v: f32, lo: f32, hi: f32) -> f32 {
-    if v < lo { return lo }
-    if v > hi { return hi }
+    return lo if v < lo
+    return hi if v > hi
     return v
 }
 
@@ -31,7 +31,7 @@ fn reset_ball(g: &mut Game, dir: f32) {
     g.ball_x = SCREEN_W / 2.0 - BALL_SIZE / 2.0
     g.ball_y = SCREEN_H / 2.0 - BALL_SIZE / 2.0
     g.vel_x = 320.0 * dir
-    g.vel_y = (get_random_value(-200, 200)) as f32
+    g.vel_y = get_random_value(-200, 200) as f32
     g.serving = true
 }
 
@@ -40,12 +40,12 @@ fn hit(g: &mut Game, top: f32, x: f32, dir: f32) {
     g.ball_x = x
     let speed = clamp(abs(g.vel_x) * 1.06, 0.0, 900.0)
     g.vel_x = speed * dir
-    let offset = (g.ball_y + BALL_SIZE / 2.0) - (top + PADDLE_H / 2.0)
+    let offset = g.ball_y + BALL_SIZE / 2.0 - (top + PADDLE_H / 2.0)
     g.vel_y = offset * 7.0
 }
 
 fn abs(v: f32) -> f32 {
-    if v < 0.0 { return -v }
+    return -v if v < 0.0
     return v
 }
 
