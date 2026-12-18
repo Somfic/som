@@ -90,7 +90,7 @@ impl Parser<'_> {
             return StmtOrExpr::Error;
         };
         let ends_block = self.ends_block();
-        if !self.eat_semicolon() && ends_block {
+        if !self.eat_ending_semicolon(expr) && ends_block {
             return StmtOrExpr::Expr(expr);
         }
         StmtOrExpr::Stmt(self.expr_stmt(expr))
@@ -104,10 +104,23 @@ impl Parser<'_> {
         // A new line ends it only once something's been read: an expression that took nothing
         // (an error, `out`) is left to the block, which reads past it.
         let ended = self.pos > start && self.on_new_line() && !self.ends_block();
-        if !self.eat_semicolon() && !ended {
+        if !self.eat_ending_semicolon(expr) && !ended {
             return StmtOrExpr::Expr(expr);
         }
         StmtOrExpr::Stmt(self.expr_stmt(expr))
+    }
+
+    /// An expression statement's `;`. Right before the block's `}` it's needed unless `expr`
+    /// gives nothing anyway: without it, `{ hits.add(i, 1); }` gives what `add` does.
+    fn eat_ending_semicolon(&mut self, expr: Id<Expr>) -> bool {
+        let gives_nothing = matches!(self.ast.exprs[expr], Expr::Assign { .. });
+        if self.at(TokenKind::Semicolon)
+            && self.peek_nth(1) == TokenKind::CloseBrace
+            && !gives_nothing
+        {
+            return self.eat(TokenKind::Semicolon);
+        }
+        self.eat_semicolon()
     }
 
     pub(crate) fn expr_stmt(&mut self, expr: Id<Expr>) -> Id<Stmt> {

@@ -293,7 +293,8 @@ impl Names {
     /// The program's own `use som::io` lines nothing is named through, each from `use` to the
     /// end of what it names. Not a `pub use`, which passes it on.
     pub fn unused_imports(&self, ast: &Ast) -> Vec<Span> {
-        let mut unused = Vec::new();
+        // What nothing's named through: each `use`, with the folder of the module it loads.
+        let mut candidates: Vec<(&som_ast::Use, &std::path::Path)> = Vec::new();
         for (m, module) in ast.modules.iter_with_ids().filter(|(m, _)| m.unit() == ast.unit) {
             for item in &module.items {
                 let som_ast::Item::Use(u) = item else { continue };
@@ -302,19 +303,65 @@ impl Names {
                 else {
                     continue;
                 };
-                if u.public || self.used_imports.contains(&(m, used)) {
-                    continue;
+                if !u.public && !self.used_imports.contains(&(m, used)) {
+                    candidates.push((u, &ast.modules[used].path));
                 }
-                let path = u.path.span();
-                let end = match &u.alias {
-                    Some(alias) => alias.span.start_offset + alias.span.length,
-                    None => path.start_offset + path.length,
-                };
-                let text = path.source.content();
-                let start = text[..path.start_offset].trim_end().strip_suffix("use");
-                let Some(start) = start.map(str::len) else { continue };
-                unused.push(Span::from_range(start..end, path.source.clone()));
             }
+        }
+        // A `use` also loads its module, and with it the module's tests: `use rndr::debug` in
+        // rndr's root file says so that checking rndr checks every part. What the program's
+        // root doesn't reach through the `use`s that stay, as every one of these would go at
+        // once, keeps the ones loading it. By folder: a library's module can be loaded twice,
+        // as the program and as a library.
+        let at = |span: &Span| (span.source.identifier().to_string(), span.start_offset);
+        let going: HashSet<_> = candidates.iter().map(|(u, _)| at(&u.path.span())).collect();
+        let folder = |name: &str| {
+            (ast.modules.iter_with_ids())
+                .find(|(_, m)| *m.name == *name)
+                .map(|(_, m)| m.path.as_path())
+        };
+        let mut loads: HashMap<&std::path::Path, Vec<&std::path::Path>> = HashMap::new();
+        for (_, module) in ast.modules.iter_with_ids() {
+            for item in &module.items {
+                if let som_ast::Item::Use(u) = item
+                    && !going.contains(&at(&u.path.span()))
+                    && let Some(to) = folder(&u.path.to_string())
+                {
+                    loads.entry(&module.path).or_default().push(to);
+                }
+            }
+        }
+        // From the program's root, and the standard library, which is always there whole.
+        let reached: Option<HashSet<&std::path::Path>> = folder("").map(|root| {
+            let mut seen: HashSet<&std::path::Path> = (ast.modules.iter())
+                .filter(|m| *m.unit == *som_ast::STD_UNIT)
+                .map(|m| m.path.as_path())
+                .collect();
+            seen.insert(root);
+            let mut next: Vec<_> = seen.iter().copied().collect();
+            while let Some(from) = next.pop() {
+                for &to in loads.get(from).into_iter().flatten() {
+                    if seen.insert(to) {
+                        next.push(to);
+                    }
+                }
+            }
+            seen
+        });
+        let mut unused = Vec::new();
+        for (u, loaded) in candidates {
+            if reached.as_ref().is_some_and(|r| !r.contains(loaded)) {
+                continue;
+            }
+            let path = u.path.span();
+            let end = match &u.alias {
+                Some(alias) => alias.span.start_offset + alias.span.length,
+                None => path.start_offset + path.length,
+            };
+            let text = path.source.content();
+            let start = text[..path.start_offset].trim_end().strip_suffix("use");
+            let Some(start) = start.map(str::len) else { continue };
+            unused.push(Span::from_range(start..end, path.source.clone()));
         }
         unused
     }

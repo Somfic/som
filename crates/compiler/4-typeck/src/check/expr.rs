@@ -228,12 +228,18 @@ impl Checker<'_> {
                     self.hints.expected = Some(self.u.intern(Ty::Optional(expected)));
                 }
                 // Inside `if x { … }`: `x` holds a value, so the `else` never runs.
-                if let Some(key) = self.key(*optional)
-                    && self.narrowed.iter().any(|n| n.key.same(&key))
+                let narrowed = self
+                    .key(*optional)
+                    .is_some_and(|key| self.narrowed.iter().any(|n| n.key.same(&key)));
+                let ty = self.infer_optional(*optional);
+                // Not of a `bool?`, which a condition won't take alone even then, nor of a
+                // `T??`, whose `else` takes off both.
+                if narrowed
+                    && let Ty::Optional(inner) = *self.u.shallow_ty(ty)
+                    && !matches!(self.u.shallow_ty(inner), Ty::Bool | Ty::Optional(_))
                 {
                     self.records.narrowed_fallbacks.insert(id);
                 }
-                let ty = self.infer_optional(*optional);
                 // `parse(text) else 0`: a `T!`'s `T`, or the fallback.
                 if let Some(ok) = self.outcome_inner(ty) {
                     return self.infer_failable_fallback(*optional, ok, *fallback);
