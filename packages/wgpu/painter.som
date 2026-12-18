@@ -1,0 +1,781 @@
+//! Flat shapes and text in points, with a 5 by 7 font of its own: `Painter`.
+
+use som::gpu
+
+/// What a `Painter` paints with: one shape at a time, each a quad the shader is drawn over.
+struct Shape {
+    /// `RECT`, `CIRCLE` or `TEXT`.
+    pub kind: i32
+    pub colour: Color<Translucent>
+    /// The text's characters, `count` of them, by their codes.
+    pub glyphs: [i32; MAX_GLYPHS]
+    pub count: i32
+    /// `FONT`'s glyphs side by side, white where they're drawn.
+    pub font: gpu::Texture
+}
+
+@const RECT: i32 = 0
+@const CIRCLE: i32 = 1
+@const TEXT: i32 = 2
+/// The most characters `Painter::text` draws at once.
+@const MAX_GLYPHS: usize = 64
+/// A glyph's size in `FONT`, and the room it takes in text: a column and a row more.
+@const GLYPH_W: usize = 5
+@const GLYPH_H: usize = 7
+@const GLYPHS: usize = 95
+
+fn painted(frag: gpu::Fragment, s: &Shape) -> Color<Translucent> {
+    let clear = Color::TRANSPARENT
+    if s.kind == CIRCLE {
+        let d = frag.uv - vec2(0.5, 0.5)
+        if d.length > 0.5 {
+            return clear
+        }
+    }
+    if s.kind == TEXT {
+        let x = (frag.uv.x * (s.count as usize * (GLYPH_W + 1)) as f32) as usize
+        let y = (frag.uv.y * (GLYPH_H + 1) as f32) as usize
+        let i = x / (GLYPH_W + 1)
+        let column = x - i * (GLYPH_W + 1)
+        if column >= GLYPH_W || y >= GLYPH_H || i >= MAX_GLYPHS {
+            return clear
+        }
+        let code = s.glyphs[i] - 32
+        if code < 0 || code >= GLYPHS as i32 || s.font.cell(code * GLYPH_W as i32 + column as i32, y as i32) == 0 {
+            return clear
+        }
+    }
+    s.colour
+}
+
+/// Draws flat shapes and text over what's drawn: a game's score, a crosshair, a health bar.
+/// Positions and sizes are in points, from the window's top left, as it was opened.
+pub struct Painter {
+    shader: Shader<Shape>
+    font: gpu::Texture
+}
+
+impl Painter {
+    /// Loads the font.
+    pub fn new(gpu: &mut Gpu) -> Painter {
+        let width = GLYPHS * GLYPH_W
+        let mut pixels: [u32; GLYPHS * GLYPH_W * GLYPH_H] = zeroed()
+        for code in 0..GLYPHS {
+            for row in 0..GLYPH_H {
+                let bits = FONT[code * GLYPH_H + row]
+                for column in 0..GLYPH_W if bits & (16 >> column as u8) != 0 {
+                    pixels[row * width + code * GLYPH_W + column] = 4294967295
+                }
+            }
+        }
+        let font = gpu.load_texture(width as i32, GLYPH_H as i32, &pixels as *)
+        Painter { shader: Shader::fragment(painted), font }
+    }
+
+    fn shape(&mut self, gpu: &mut Gpu, x: f32, y: f32, width: f32, height: f32, kind: i32, colour: Color<Translucent>) {
+        let shape = Shape { kind, colour, glyphs: [0; MAX_GLYPHS], count: 0, font: self.font }
+        let k = gpu.scale
+        self.shader.draw(gpu, x * k, y * k, width * k, height * k, shape)
+    }
+
+    /// A rectangle `width` by `height` at `x`, `y`.
+    pub fn rect(&mut self, gpu: &mut Gpu, x: f32, y: f32, width: f32, height: f32, colour: Color<Translucent>) {
+        self.shape(gpu, x, y, width, height, RECT, colour)
+    }
+
+    /// A circle of `radius` around `x`, `y`.
+    pub fn circle(&mut self, gpu: &mut Gpu, x: f32, y: f32, radius: f32, colour: Color<Translucent>) {
+        self.shape(gpu, x - radius, y - radius, radius * 2.0, radius * 2.0, CIRCLE, colour)
+    }
+
+    /// `text` with its top left at `x`, `y`, `size` pixels high: the first 64 characters, of
+    /// those from space to `~`.
+    pub fn text(&mut self, gpu: &mut Gpu, x: f32, y: f32, size: f32, text: string, colour: Color<Translucent>) {
+        let mut glyphs = [0; MAX_GLYPHS]
+        let count = if text.len < MAX_GLYPHS { text.len } else { MAX_GLYPHS }
+        for i in 0..glyphs.len {
+            glyphs[i] = (text.get(i) else 0) as i32
+        }
+        let shape = Shape { kind: TEXT, colour, glyphs, count: count as i32, font: self.font }
+        let scale = size / (GLYPH_H + 1) as f32
+        let width = (count * (GLYPH_W + 1)) as f32 * scale
+        let k = gpu.scale
+        self.shader.draw(gpu, x * k, y * k, width * k, size * k, shape)
+    }
+
+    /// How wide `text` is, `size` pixels high.
+    pub fn text_width(&self, text: string, size: f32) -> f32 {
+        let count = if text.len < MAX_GLYPHS { text.len } else { MAX_GLYPHS }
+        (count * (GLYPH_W + 1)) as f32 * size / (GLYPH_H + 1) as f32
+    }
+}
+
+/// A 5 by 7 font for the characters from space to `~`: each one's 7 rows, top first, each
+/// row's 5 columns a bit each, the leftmost the highest.
+@const FONT: [u8; GLYPHS * GLYPH_H] = [
+    0
+    0
+    0
+    0
+    0
+    0
+    0
+    4
+    4
+    4
+    4
+    4
+    0
+    4
+    10
+    10
+    10
+    0
+    0
+    0
+    0
+    10
+    10
+    31
+    10
+    31
+    10
+    10
+    4
+    15
+    20
+    14
+    5
+    30
+    4
+    24
+    25
+    2
+    4
+    8
+    19
+    3
+    12
+    18
+    20
+    8
+    21
+    18
+    13
+    4
+    4
+    4
+    0
+    0
+    0
+    0
+    2
+    4
+    8
+    8
+    8
+    4
+    2
+    8
+    4
+    2
+    2
+    2
+    4
+    8
+    0
+    4
+    21
+    14
+    21
+    4
+    0
+    0
+    4
+    4
+    31
+    4
+    4
+    0
+    0
+    0
+    0
+    0
+    12
+    4
+    8
+    0
+    0
+    0
+    31
+    0
+    0
+    0
+    0
+    0
+    0
+    0
+    0
+    12
+    12
+    0
+    1
+    2
+    4
+    8
+    16
+    0
+    14
+    17
+    19
+    21
+    25
+    17
+    14
+    4
+    12
+    4
+    4
+    4
+    4
+    14
+    14
+    17
+    1
+    2
+    4
+    8
+    31
+    31
+    2
+    4
+    2
+    1
+    17
+    14
+    2
+    6
+    10
+    18
+    31
+    2
+    2
+    31
+    16
+    30
+    1
+    1
+    17
+    14
+    6
+    8
+    16
+    30
+    17
+    17
+    14
+    31
+    1
+    2
+    4
+    8
+    8
+    8
+    14
+    17
+    17
+    14
+    17
+    17
+    14
+    14
+    17
+    17
+    15
+    1
+    2
+    12
+    0
+    12
+    12
+    0
+    12
+    12
+    0
+    0
+    12
+    12
+    0
+    12
+    4
+    8
+    2
+    4
+    8
+    16
+    8
+    4
+    2
+    0
+    0
+    31
+    0
+    31
+    0
+    0
+    8
+    4
+    2
+    1
+    2
+    4
+    8
+    14
+    17
+    1
+    2
+    4
+    0
+    4
+    14
+    17
+    1
+    13
+    21
+    21
+    14
+    14
+    17
+    17
+    31
+    17
+    17
+    17
+    30
+    17
+    17
+    30
+    17
+    17
+    30
+    14
+    17
+    16
+    16
+    16
+    17
+    14
+    28
+    18
+    17
+    17
+    17
+    18
+    28
+    31
+    16
+    16
+    30
+    16
+    16
+    31
+    31
+    16
+    16
+    30
+    16
+    16
+    16
+    14
+    17
+    16
+    23
+    17
+    17
+    15
+    17
+    17
+    17
+    31
+    17
+    17
+    17
+    14
+    4
+    4
+    4
+    4
+    4
+    14
+    7
+    2
+    2
+    2
+    2
+    18
+    12
+    17
+    18
+    20
+    24
+    20
+    18
+    17
+    16
+    16
+    16
+    16
+    16
+    16
+    31
+    17
+    27
+    21
+    21
+    17
+    17
+    17
+    17
+    17
+    25
+    21
+    19
+    17
+    17
+    14
+    17
+    17
+    17
+    17
+    17
+    14
+    30
+    17
+    17
+    30
+    16
+    16
+    16
+    14
+    17
+    17
+    17
+    21
+    18
+    13
+    30
+    17
+    17
+    30
+    20
+    18
+    17
+    15
+    16
+    16
+    14
+    1
+    1
+    30
+    31
+    4
+    4
+    4
+    4
+    4
+    4
+    17
+    17
+    17
+    17
+    17
+    17
+    14
+    17
+    17
+    17
+    17
+    17
+    10
+    4
+    17
+    17
+    17
+    21
+    21
+    21
+    10
+    17
+    17
+    10
+    4
+    10
+    17
+    17
+    17
+    17
+    10
+    4
+    4
+    4
+    4
+    31
+    1
+    2
+    4
+    8
+    16
+    31
+    14
+    8
+    8
+    8
+    8
+    8
+    14
+    0
+    16
+    8
+    4
+    2
+    1
+    0
+    14
+    2
+    2
+    2
+    2
+    2
+    14
+    4
+    10
+    17
+    0
+    0
+    0
+    0
+    0
+    0
+    0
+    0
+    0
+    0
+    31
+    8
+    4
+    2
+    0
+    0
+    0
+    0
+    0
+    0
+    14
+    1
+    15
+    17
+    15
+    16
+    16
+    22
+    25
+    17
+    17
+    30
+    0
+    0
+    14
+    16
+    16
+    17
+    14
+    1
+    1
+    13
+    19
+    17
+    17
+    15
+    0
+    0
+    14
+    17
+    31
+    16
+    14
+    6
+    9
+    8
+    28
+    8
+    8
+    8
+    0
+    15
+    17
+    17
+    15
+    1
+    14
+    16
+    16
+    22
+    25
+    17
+    17
+    17
+    4
+    0
+    12
+    4
+    4
+    4
+    14
+    2
+    0
+    6
+    2
+    2
+    18
+    12
+    16
+    16
+    18
+    20
+    24
+    20
+    18
+    12
+    4
+    4
+    4
+    4
+    4
+    14
+    0
+    0
+    26
+    21
+    21
+    17
+    17
+    0
+    0
+    22
+    25
+    17
+    17
+    17
+    0
+    0
+    14
+    17
+    17
+    17
+    14
+    0
+    0
+    30
+    17
+    30
+    16
+    16
+    0
+    0
+    13
+    19
+    15
+    1
+    1
+    0
+    0
+    22
+    25
+    16
+    16
+    16
+    0
+    0
+    14
+    16
+    14
+    1
+    30
+    8
+    8
+    28
+    8
+    8
+    9
+    6
+    0
+    0
+    17
+    17
+    17
+    19
+    13
+    0
+    0
+    17
+    17
+    17
+    10
+    4
+    0
+    0
+    17
+    17
+    21
+    21
+    10
+    0
+    0
+    17
+    10
+    4
+    10
+    17
+    0
+    0
+    17
+    17
+    15
+    1
+    14
+    0
+    0
+    31
+    2
+    4
+    8
+    31
+    2
+    4
+    4
+    8
+    4
+    4
+    2
+    4
+    4
+    4
+    4
+    4
+    4
+    4
+    8
+    4
+    4
+    2
+    4
+    4
+    8
+    0
+    0
+    8
+    21
+    2
+    0
+    0
+]

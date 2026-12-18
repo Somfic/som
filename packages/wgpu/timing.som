@@ -1,0 +1,246 @@
+//! How long the GPU takes: a timed pass's timestamps (`Timer`), a draw's (`DrawTimer`),
+//! and a `Span` of work, or a kernel run through one.
+
+use som::gpu
+
+/// How long the draws into an image, and the packing of what they drew into its items, took on
+/// the GPU: three timestamps, the start of the first draw since the image was last packed, the
+/// start of the packing, and its end. The draws' time is from the first's start to the packing's,
+/// so whatever else the GPU did between them counts. What `Gpu::draw_ms` and `pack_ms` say.
+/// Made only where the GPU can say.
+mod struct DrawTimer {
+    mod made: bool
+    mod queries: WGPUQuerySetImpl
+    resolved: WGPUBufferImpl
+    /// The reading its timestamps are on their way back in, one past its slot; 0 if none.
+    reading: usize
+    /// How long the latest draws and packing the GPU's said took, in milliseconds.
+    mod draw_ms: f32
+    mod pack_ms: f32
+}
+
+impl Copy for DrawTimer {}
+
+impl DrawTimer {
+    mod fn off() -> DrawTimer = DrawTimer {
+        made: false
+        queries: zeroed()
+        resolved: zeroed()
+        reading: 0
+        draw_ms: 0.0
+        pack_ms: 0.0
+    }
+
+    /// One for `gpu`, if it can say how long its work takes; else none.
+    mod fn on(gpu: &Gpu) -> DrawTimer {
+        if !gpu.timing {
+            return DrawTimer::off()
+        }
+        let q = WGPUQuerySetDescriptor { type_: WGPUQueryType::Timestamp, count: 3, ..WGPUQuerySetDescriptor::INIT }
+        let resolved = WGPUBufferDescriptor {
+            size: 24
+            usage: WGPUBufferUsage::QueryResolve | WGPUBufferUsage::CopySrc
+            ..WGPUBufferDescriptor::INIT
+        }
+        DrawTimer {
+            made: true
+            queries: wgpu_device_create_query_set(gpu.device, &q)
+            resolved: wgpu_device_create_buffer(gpu.device, &resolved)
+            reading: 0
+            draw_ms: 0.0
+            pack_ms: 0.0
+        }
+    }
+
+    /// After the packing, recorded in `encoder`: the timestamps read back, unless the ones
+    /// before are still on their way, when these aren't.
+    mod fn read_back(&mut self, gpu: &mut Gpu, encoder: WGPUCommandEncoderImpl) {
+        if self.reading == 0 {
+            wgpu_command_encoder_resolve_query_set(encoder, self.queries, 0, 3, self.resolved, 0)
+            let at = gpu.start_reading(self.resolved, 24)
+            if at < MAX_READINGS {
+                self.reading = at + 1
+            }
+        }
+    }
+
+    /// Takes in what the GPU's said, if it has, without waiting for it: the times are a frame
+    /// or so behind, and what they were before it's said.
+    mod fn poll(&mut self, gpu: &mut Gpu) {
+        if !self.made || self.reading == 0 {
+            return
+        }
+        let mut ticks: [u64; 3] = [0, 0, 0]
+        if !gpu.finish_reading(self.reading - 1, &mut ticks as *, 24) {
+            return
+        }
+        self.reading = 0
+        // Ticks to nanoseconds, then milliseconds. A first timestamp that was never written
+        // is 0: that frame's draws aren't known, its packing still is.
+        let to_ms = wgpuQueueGetTimestampPeriod(gpu.queue) / 1000000.0
+        if ticks[0] > 0 && ticks[1] > ticks[0] {
+            self.draw_ms = (ticks[1] - ticks[0]) as f32 * to_ms
+        }
+        if ticks[2] > ticks[1] {
+            self.pack_ms = (ticks[2] - ticks[1]) as f32 * to_ms
+        }
+    }
+}
+
+/// Where a pass's start and end are written on the GPU, for how long it took: what a
+/// `Span`'s or a `Shader`'s `ms` says. Made only where the GPU can say.
+mod struct Timer {
+    mod made: bool
+    queries: WGPUQuerySetImpl
+    resolved: WGPUBufferImpl
+    /// The reading its timestamps are on their way back in, one past its slot; 0 if none.
+    reading: usize
+    /// How long the latest timed pass the GPU's said took, in milliseconds.
+    last_ms: f32
+}
+
+impl Copy for Timer {}
+
+impl Timer {
+    mod fn off() -> Timer = Timer { made: false, queries: zeroed(), resolved: zeroed(), reading: 0, last_ms: 0.0 }
+
+    /// One for `gpu`, if it can say how long its work takes; else none.
+    mod fn on(gpu: &Gpu) -> Timer {
+        if !gpu.timing {
+            return Timer::off()
+        }
+        let q = WGPUQuerySetDescriptor { type_: WGPUQueryType::Timestamp, count: 2, ..WGPUQuerySetDescriptor::INIT }
+        let resolved = WGPUBufferDescriptor {
+            size: 16
+            usage: WGPUBufferUsage::QueryResolve | WGPUBufferUsage::CopySrc
+            ..WGPUBufferDescriptor::INIT
+        }
+        Timer {
+            made: true
+            queries: wgpu_device_create_query_set(gpu.device, &q)
+            resolved: wgpu_device_create_buffer(gpu.device, &resolved)
+            reading: 0
+            last_ms: 0.0
+        }
+    }
+
+    /// What a pass is begun with to be timed.
+    mod fn writes(&self) -> WGPUPassTimestampWrites = WGPUPassTimestampWrites {
+        query_set: self.queries
+        beginning_of_pass_write_index: 0
+        end_of_pass_write_index: 1
+        ..WGPUPassTimestampWrites::INIT
+    }
+
+    /// After the timed pass, recorded in `encoder`: its timestamps read back, unless the ones
+    /// before are still on their way, when these aren't.
+    mod fn read_back(&mut self, gpu: &mut Gpu, encoder: WGPUCommandEncoderImpl) {
+        if self.reading == 0 {
+            wgpu_command_encoder_resolve_query_set(encoder, self.queries, 0, 2, self.resolved, 0)
+            let at = gpu.start_reading(self.resolved, 16)
+            if at < MAX_READINGS {
+                self.reading = at + 1
+            }
+        }
+    }
+
+    /// How long a recent timed pass took on the GPU, in milliseconds: the latest the GPU's
+    /// said, without waiting for it, so a frame or so behind. 0 where the GPU can't say, or
+    /// before it's said for any.
+    mod fn ms(&mut self, gpu: &mut Gpu) -> f32 {
+        if !self.made || self.reading == 0 {
+            return self.last_ms
+        }
+        let mut ticks: [u64; 2] = [0, 0]
+        if !gpu.finish_reading(self.reading - 1, &mut ticks as *, 16) {
+            return self.last_ms
+        }
+        self.reading = 0
+        if ticks[1] > ticks[0] {
+            // Ticks to nanoseconds, then milliseconds.
+            self.last_ms = (ticks[1] - ticks[0]) as f32 * wgpuQueueGetTimestampPeriod(gpu.queue) / 1000000.0
+        }
+        self.last_ms
+    }
+}
+
+/// How long some of the GPU's work takes. A kernel run through it, `span.fill(gpu, …)` (or
+/// `update`, or `each`), is timed in a pass of its own; a stretch of passes, like a renderer's
+/// draws into a target, is timed from `begin`, before the first, to `end`, after the last. One
+/// span times one of these: a pass keeps one for each kernel it times. `ms` says how long it
+/// last took, once the GPU has said, a frame or so on; where the GPU can't say, 0.
+pub struct Span {
+    timer: Timer
+    /// Whether it's been used yet: its timer is made the first time, where the GPU can say.
+    used: bool
+}
+
+impl Span {
+    pub fn new() -> Span = Span { timer: Timer::off(), used: false }
+
+    /// Its timer, made the first time where the GPU can time what's asked: a stretch of passes
+    /// takes timestamps written between them, which not every GPU can (`gpu.spans`).
+    fn ready(&mut self, gpu: &Gpu, between_passes: bool) -> bool {
+        if !self.used {
+            self.used = true
+            self.timer = Timer::on(gpu)
+        }
+        self.timer.made && (gpu.spans || !between_passes)
+    }
+
+    /// The start of what's timed.
+    pub fn begin(&mut self, gpu: &mut Gpu) {
+        if !self.ready(gpu, true) {
+            return
+        }
+        let encoder = gpu.encoder()
+        wgpu_command_encoder_write_timestamp(encoder, self.timer.queries, 0)
+    }
+
+    /// Its end.
+    pub fn end(&mut self, gpu: &mut Gpu) {
+        if !self.ready(gpu, true) {
+            return
+        }
+        let encoder = gpu.encoder()
+        wgpu_command_encoder_write_timestamp(encoder, self.timer.queries, 1)
+        self.timer.read_back(gpu, encoder)
+    }
+
+    /// `gpu.fill(items, kernel)`, timed.
+    @contract kernel(i) => i < items.len, "a position in it"
+    pub fn fill<T, F: fn(usize) -> T>(&mut self, gpu: &mut Gpu, items: &mut gpu::Buffer<T>, kernel: F) {
+        self.ready(gpu, false)
+        gpu.run(&mut self.timer, items.id, items.len, 0, kernel)
+    }
+
+    /// `gpu.fill(image, kernel)`, timed.
+    pub fn fill<T, F: fn(Vec2i) -> T>(&mut self, gpu: &mut Gpu, image: &mut gpu::Image<T>, kernel: F) {
+        self.ready(gpu, false)
+        gpu.run(&mut self.timer, image.id, image.len, image.width, kernel)
+    }
+
+    /// `gpu.update(items, kernel)`, timed.
+    @contract kernel(i, item) => i < items.len, "a position in it"
+    pub fn update<T, F: fn(usize, T) -> T>(&mut self, gpu: &mut Gpu, items: &mut gpu::Buffer<T>, kernel: F) {
+        self.ready(gpu, false)
+        gpu.run(&mut self.timer, items.id, items.len, 0, kernel)
+    }
+
+    /// `gpu.update(image, kernel)`, timed.
+    pub fn update<T, F: fn(Vec2i, T) -> T>(&mut self, gpu: &mut Gpu, image: &mut gpu::Image<T>, kernel: F) {
+        self.ready(gpu, false)
+        gpu.run(&mut self.timer, image.id, image.len, image.width, kernel)
+    }
+
+    /// `gpu.each(count, kernel)`, timed.
+    @contract kernel(i) => i < count, "one of the runs"
+    pub fn each<F: fn(usize)>(&mut self, gpu: &mut Gpu, count: usize, kernel: F) {
+        self.ready(gpu, false)
+        gpu.run_each(&mut self.timer, count, kernel)
+    }
+
+    /// How long it last took on the GPU, in milliseconds: the latest the GPU's said, without waiting
+    /// for it. 0 where it can't say, or before it has.
+    pub fn ms(&mut self, gpu: &mut Gpu) -> f32 = self.timer.ms(gpu)
+}

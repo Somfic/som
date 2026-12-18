@@ -1324,3 +1324,6 @@ False errors (safe, but rejected):
 - [ ] **A function asked for as two stages is the first one asked.** `mir.stages` is keyed by the GPU instance, so `gpu::vertex(f)` and `gpu::fragment(f)` of one `f` compile both as whichever came first. Their signatures can't both fit, so it's only the error that would be odd; key by (function, stage), or say it's asked for as both.
 - [ ] **`gpu::fragment(5)` written where it isn't run while compiling only fails when run.** A request of what isn't a function or a closure gives `None` at lowering, because generic code (`Compiled::closure(entry: &U)` with a uniforms struct for `U`) instantiates requests that never run. A check at the call site, of the type written there, would catch the plain mistake; `@gpu::fragment(5)` already fails while compiling.
 
+### Found splitting packages/wgpu/wgpu.som (2026-12-18)
+- [ ] **A trait's methods are file-private or `pub`, nothing between.** `mod fn` in a trait is an error ("a trait's methods are as visible as the trait"), yet a method without `pub` can't be called with `.` from another file of the same module. Splitting `wgpu.som` made `Attribute::format`/`bytes` (a `pub` trait) and `Texel`'s methods `pub` only so `material.som` could call them, which puts them in the package's API. `mod fn` in a trait should mean callable within the module.
+

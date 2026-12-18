@@ -1,0 +1,647 @@
+//! Textures: loaded from pixels, files and pictures, with their mipmap levels; arrays of
+//! them, cubes and depth maps.
+
+use som::io
+use som::gpu
+use image
+
+/// What a picture is for, which sets how `texture_as` keeps it: not compressed, a picture of colours (BC1, or BC3 where some is clear), a normal map (BC5: red and
+/// green kept, the blue worked out), or a picture of numbers (BC1 as colours are).
+pub @const PICTURE_PLAIN: u32 = 0
+pub @const PICTURE_COLOUR: u32 = 1
+pub @const PICTURE_NORMAL: u32 = 2
+pub @const PICTURE_DATA: u32 = 3
+
+/// Whether any pixel of `bytes`, 4 to a pixel, is less than opaque.
+fn has_alpha(bytes: &[u8]) -> bool {
+    for i in 0..bytes.len / 4 {
+        if (bytes.get(4 * i + 3) else 255) < 255 { return true }
+    }
+    false
+}
+
+/// Whether pictures are to be compressed, unless `SOM_TEXTURES=0` says they aren't.
+mod fn compression_wanted() -> bool {
+    let asked: string? = io::get_env("SOM_TEXTURES")
+    if asked { asked != "0" } else { true }
+}
+
+impl Gpu {
+    /// A texture `width` by `height` of `pixels`, 4 bytes each (red, green, blue, alpha), a
+    /// row at a time: a shader's uniform. Just the picture, which `sample` reads the nearest
+    /// pixel of; `load_texture_mipmapped` also keeps it half as big, and again, for
+    /// `sample_smooth`.
+    pub fn load_texture(&mut self, width: i32, height: i32, pixels: *) -> gpu::Texture = self.load_levels(
+        width
+        height
+        pixels
+        false
+    )
+
+    /// `load_texture`, with every smaller picture down to one pixel too, each pixel the
+    /// average of the four it comes from: what `sample_smooth` and `sample_lod` blend between,
+    /// so a texture seen from far is its average, not whichever pixels it lands on.
+    pub fn load_texture_mipmapped(&mut self, width: i32, height: i32, pixels: *) -> gpu::Texture = self.load_levels(
+        width
+        height
+        pixels
+        true
+    )
+
+    fn load_levels(&mut self, width: i32, height: i32, pixels: *, mipmapped: bool) -> gpu::Texture {
+        if self.loaded >= MAX_LOADED {
+            @fail("too many textures")
+        }
+        let levels = if mipmapped { mip_count(width, height) } else { 1 }
+        let size = WGPUExtent3D { width: width as u32, height: height as u32, depth_or_array_layers: 1 }
+        let d = WGPUTextureDescriptor {
+            usage: WGPUTextureUsage::TextureBinding | WGPUTextureUsage::CopyDst
+            dimension: WGPUTextureDimension::_2D
+            size
+            format: WGPUTextureFormat::RGBA8Unorm
+            mip_level_count: levels
+            ..WGPUTextureDescriptor::INIT
+        }
+        let texture = wgpu_device_create_texture(self.device, &d)
+        self.hold(MEMORY_TEXTURES, if levels > 1 { (width as u64) * (height as u64) * 16 / 3 } else {
+            (width as u64) * (height as u64) * 4
+        })
+        // After what's recorded is sent: the texture written then.
+        self.send()
+        self.write_level(texture, 0, width, height, pixels)
+        // Each level from the one before it: the first is the picture itself.
+        let mut from = pixels as *u32
+        let mut kept: List<u32> = List::empty()
+        let mut across = width
+        let mut down = height
+        for level in 1..levels {
+            let made = halve(from, across, down)
+            across = (across / 2).max(1)
+            down = (down / 2).max(1)
+            self.write_level(texture, level, across, down, made.as_slice() as *)
+            kept = made
+            from = kept.as_slice() as *u32
+        }
+        let at = self.loaded
+        self.textures[at] = texture
+        self.views[at] = wgpu_texture_create_view(texture, &WHOLE_TEXTURE)
+        self.texture_owner[at] = self.owner
+        self.texture_freed[at] = false
+        self.loaded = at + 1
+        gpu::Texture { id: self.loaded as u32, width, height }
+    }
+
+    /// `blocks` (`image::encode`) as a texture, each level written as it is: the picture a quarter to an eighth of the memory, read by `sample` and `sample_smooth` as any is.
+    /// Only where `compressed`.
+    pub fn load_texture_blocks(&mut self, blocks: &image::Blocks) -> gpu::Texture {
+        if self.loaded >= MAX_LOADED {
+            @fail("too many textures")
+        }
+        let format = if blocks.format == image::BC5 {
+            WGPUTextureFormat::BC5RGUnorm
+        } else if blocks.format == image::BC3 { WGPUTextureFormat::BC3RGBAUnorm } else {
+            WGPUTextureFormat::BC1RGBAUnorm
+        }
+        let size = WGPUExtent3D { width: blocks.width as u32, height: blocks.height as u32, depth_or_array_layers: 1 }
+        let d = WGPUTextureDescriptor {
+            usage: WGPUTextureUsage::TextureBinding | WGPUTextureUsage::CopyDst
+            dimension: WGPUTextureDimension::_2D
+            size
+            format
+            mip_level_count: blocks.levels.len as u32
+            ..WGPUTextureDescriptor::INIT
+        }
+        let texture = wgpu_device_create_texture(self.device, &d)
+        // After what's recorded is sent: the texture written then.
+        self.send()
+        let each = image::block_bytes(blocks.format)
+        let mut across = blocks.width
+        let mut down = blocks.height
+        let mut held: u64 = 0
+        for l in 0..blocks.levels.len {
+            let level = blocks.levels.get(l) else continue
+            let bw = (across + 3) / 4
+            let bh = (down + 3) / 4
+            // A level smaller than a block is copied as the whole block it takes room as.
+            let extent = WGPUExtent3D { width: (bw * 4) as u32, height: (bh * 4) as u32, depth_or_array_layers: 1 }
+            let to = WGPUTexelCopyTextureInfo {
+                texture,
+                mip_level: l as u32
+                aspect: WGPUTextureAspect::All
+                ..WGPUTexelCopyTextureInfo::INIT
+            }
+            let layout = WGPUTexelCopyBufferLayout {
+                bytes_per_row: (bw as usize * each) as u32
+                rows_per_image: bh as u32
+                ..WGPUTexelCopyBufferLayout::INIT
+            }
+            wgpu_queue_write_texture(self.queue, &to, level.as_slice() as *, level.len, &layout, &extent)
+            @if PROFILING { som::profile::sent("textures", level.len) }
+            held += level.len as u64
+            across = (across / 2).max(1)
+            down = (down / 2).max(1)
+        }
+        self.hold(MEMORY_TEXTURES, held)
+        let at = self.loaded
+        self.textures[at] = texture
+        self.views[at] = wgpu_texture_create_view(texture, &WHOLE_TEXTURE)
+        self.texture_owner[at] = self.owner
+        self.texture_freed[at] = false
+        self.loaded = at + 1
+        gpu::Texture { id: self.loaded as u32, width: blocks.width, height: blocks.height }
+    }
+
+    /// `image` as a texture to sample, as `texture_of` makes one, but as blocks where it can be, as `kind` says: `PICTURE_COLOUR` and `PICTURE_DATA` as BC1 (BC3 if some of it
+    /// is clear), `PICTURE_NORMAL` as BC5, which keeps red and green, a shader working out the blue. Not `PICTURE_PLAIN`, a picture too small or not a
+    /// whole number of blocks across and down, or a GPU that can't (`compressed`).
+    pub fn texture_as(&mut self, image: &image::Image, kind: u32) -> gpu::Texture {
+        if kind != PICTURE_PLAIN
+            && self.compressed
+            && image.width % 4 == 0
+            && image.height % 4 == 0
+            && image.width >= 8
+            && image.height >= 8 {
+            let bytes = image.bytes()
+            let format = if kind == PICTURE_NORMAL { image::BC5 } else if has_alpha(bytes) { image::BC3 } else {
+                image::BC1
+            }
+            let blocks = image::encode_cached(bytes, image.width, image.height, format, ".build/textures")
+            return self.load_texture_blocks(&blocks)
+        }
+        self.texture_of(image)
+    }
+
+    /// A depth map `width` by `height` of `layers` layers (at least 1), cleared to 1, the farthest:
+    /// drawn to from a light's point of view with a `Material::depth`, a layer at a time, and
+    /// compared with by a shader that captures it, `map.compare(uv, layer, depth)`. One for each
+    /// cascade of a sun's shadow, or each light that casts one.
+    pub fn depth_map(&mut self, width: i32, height: i32, layers: i32) -> gpu::DepthMap {
+        let layers = layers.max(1)
+        // The map as a whole and each of its layers take a place among the textures: the map's,
+        // then its layers' views, from the one after.
+        if self.loaded + 1 + layers as usize > MAX_LOADED {
+            @fail("too many textures")
+        }
+        let descriptor = WGPUTextureDescriptor {
+            usage: WGPUTextureUsage::RenderAttachment | WGPUTextureUsage::TextureBinding
+            dimension: WGPUTextureDimension::_2D
+            size: WGPUExtent3D { width: width as u32, height: height as u32, depth_or_array_layers: layers as u32 }
+            format: WGPUTextureFormat::Depth32Float
+            mip_level_count: 1
+            sample_count: 1
+            ..WGPUTextureDescriptor::INIT
+        }
+        let texture = wgpu_device_create_texture(self.device, &descriptor)
+        self.hold(MEMORY_DEPTH, (width as u64) * (height as u64) * (layers as u64) * 4)
+        let at = self.loaded
+        let whole = WGPUTextureViewDescriptor {
+            dimension: WGPUTextureViewDimension::_2DArray
+            base_array_layer: 0
+            array_layer_count: layers as u32
+            aspect: WGPUTextureAspect::DepthOnly
+            ..WGPUTextureViewDescriptor::INIT
+        }
+        self.keep_slot(at, texture, wgpu_texture_create_view(texture, &whole))
+        for layer in 0..layers as usize {
+            let one = WGPUTextureViewDescriptor {
+                dimension: WGPUTextureViewDimension::_2D
+                base_array_layer: layer as u32
+                array_layer_count: 1
+                aspect: WGPUTextureAspect::DepthOnly
+                ..WGPUTextureViewDescriptor::INIT
+            }
+            let view = wgpu_texture_create_view(texture, &one)
+            self.keep_layer(at + 1 + layer, view)
+            // A new texture holds 0, the nearest: cleared to the farthest, which nothing drawn is.
+            let encoder = self.encoder()
+            let clear = WGPURenderPassDepthStencilAttachment {
+                view,
+                depth_load_op: WGPULoadOp::Clear
+                depth_store_op: WGPUStoreOp::Store
+                depth_clear_value: 1.0
+                ..WGPURenderPassDepthStencilAttachment::INIT
+            }
+            let cleared = WGPURenderPassDescriptor {
+                color_attachment_count: 0
+                depth_stencil_attachment: &clear as *
+                ..WGPURenderPassDescriptor::INIT
+            }
+            let pass = wgpu_command_encoder_begin_render_pass(encoder, &cleared)
+            wgpu_render_pass_encoder_end(pass)
+            wgpu_render_pass_encoder_release(pass)
+        }
+        self.loaded = at + 1 + layers as usize
+        gpu::DepthMap { id: (at + 1) as u32, width, height, layers }
+    }
+
+    /// A texture of `layers` pictures (at least 1), each `width` by `height` with `levels` mipmap levels
+    /// (as many as it has room for at most), empty: filled with `update_layer`, or drawn to a layer
+    /// at a time, a `Layer` given to `Material::draw`. `hdr` makes its pixels 16-bit floats that can be light, well over 1;
+    /// otherwise they're bytes. A shader that captures it picks a layer by number.
+    pub fn texture_array(&mut self, width: i32, height: i32, layers: i32, levels: i32, hdr: bool) -> gpu::TextureArray {
+        let layers = layers.max(1)
+        let levels = levels.clamp(1, mip_count(width, height) as i32)
+        let id = self.make_layers(width, height, layers, levels, hdr, false)
+        gpu::TextureArray { id, width, height, layers, levels, hdr }
+    }
+
+    /// A cube `size` across each side, with `levels` mipmap levels (as many as it has room for at
+    /// most), empty: filled with `update_face`, or drawn to a face and level at a time with
+    /// a `Face` given to `Material::draw`. `hdr` makes its pixels 16-bit floats that can be light, well over 1;
+    /// otherwise they're bytes.
+    pub fn cube(&mut self, size: i32, levels: i32, hdr: bool) -> gpu::Cube {
+        let levels = levels.clamp(1, mip_count(size, size) as i32)
+        let id = self.make_layers(size, size, 6, levels, hdr, true)
+        gpu::Cube { id, size, levels, hdr }
+    }
+
+    /// A texture of `layers` layers and `levels` levels, or a cube if `cube` (6 layers), which takes
+    /// a place among the textures held and a view of each layer's each level, from the one after:
+    /// a layer `layer` at level `level` is at `id + level * layers + layer` (its id being one past its place).
+    fn make_layers(&mut self, width: i32, height: i32, layers: i32, levels: i32, hdr: bool, cube: bool) -> u32 {
+        let slots = 1 + (layers * levels) as usize
+        if self.loaded + slots > MAX_LOADED {
+            @fail("too many textures")
+        }
+        let descriptor = WGPUTextureDescriptor {
+            usage: WGPUTextureUsage::RenderAttachment
+                | WGPUTextureUsage::TextureBinding
+                | WGPUTextureUsage::CopyDst
+                | WGPUTextureUsage::CopySrc
+            dimension: WGPUTextureDimension::_2D
+            size: WGPUExtent3D { width: width as u32, height: height as u32, depth_or_array_layers: layers as u32 }
+            format: if hdr { WGPUTextureFormat::RGBA16Float } else { WGPUTextureFormat::RGBA8Unorm }
+            mip_level_count: levels as u32
+            sample_count: 1
+            ..WGPUTextureDescriptor::INIT
+        }
+        let texture = wgpu_device_create_texture(self.device, &descriptor)
+        self.hold(
+            MEMORY_TEXTURES
+            (width as u64) * (height as u64) * (layers as u64) * (if hdr { 8 } else { 4 }) * (if levels > 1 { 4 } else {
+                3
+            }) / 3
+        )
+        let at = self.loaded
+        let whole = WGPUTextureViewDescriptor { dimension: if cube { WGPUTextureViewDimension::Cube } else {
+            WGPUTextureViewDimension::_2DArray
+        }, base_mip_level: 0, mip_level_count: levels as u32, base_array_layer: 0, array_layer_count: layers as u32, aspect: WGPUTextureAspect::All, ..WGPUTextureViewDescriptor::INIT }
+        self.keep_slot(at, texture, wgpu_texture_create_view(texture, &whole))
+        for level in 0..levels as usize {
+            for layer in 0..layers as usize {
+                let one = WGPUTextureViewDescriptor {
+                    dimension: WGPUTextureViewDimension::_2D
+                    base_mip_level: level as u32
+                    mip_level_count: 1
+                    base_array_layer: layer as u32
+                    array_layer_count: 1
+                    aspect: WGPUTextureAspect::All
+                    ..WGPUTextureViewDescriptor::INIT
+                }
+                self.keep_layer(at + 1 + level * layers as usize + layer, wgpu_texture_create_view(texture, &one))
+            }
+        }
+        self.loaded = at + slots
+        (at + 1) as u32
+    }
+
+    /// Fills layer `layer` of `array` with `pixels` (`width` by `height` of them, rows from the top), as
+    /// its first mipmap level: only for one that isn't `hdr`. The levels after are the caller's to draw.
+    pub fn update_layer(&mut self, array: &gpu::TextureArray, layer: i32, pixels: &[Color<Translucent>]) {
+        if array.hdr || layer < 0 || layer >= array.layers {
+            return
+        }
+        self.write_layer(array.id, layer, array.width, array.height, pixels)
+    }
+
+    /// Fills face `face` of `cube` (0 to 5: +x, -x, +y, -y, +z, -z) with `pixels`, `size` by `size` of
+    /// them, as its first mipmap level: only for one that isn't `hdr`.
+    pub fn update_face(&mut self, cube: &gpu::Cube, face: i32, pixels: &[Color<Translucent>]) {
+        if cube.hdr || face < 0 || face >= 6 {
+            return
+        }
+        self.write_layer(cube.id, face, cube.size, cube.size, pixels)
+    }
+
+    /// Writes `pixels` to layer `layer`'s first level of the texture `id`.
+    fn write_layer(&mut self, id: u32, layer: i32, width: i32, height: i32, pixels: &[Color<Translucent>]) {
+        let at = id as usize - 1
+        if id == 0 || at >= MAX_LOADED {
+            return
+        }
+        let count = (width * height) as usize
+        let mut bytes: List<u32> = List::with_capacity(count)
+        for i in 0..count {
+            let pixel = pixels.get(i) else Color::TRANSPARENT
+            bytes.push(rgba_bytes(pixel))
+        }
+        // After what's recorded is sent, which may draw with it: the texture changes then.
+        self.send()
+        let size = WGPUExtent3D { width: width as u32, height: height as u32, depth_or_array_layers: 1 }
+        let to = WGPUTexelCopyTextureInfo {
+            texture: self.textures[at]
+            mip_level: 0
+            origin: WGPUOrigin3D { x: 0, y: 0, z: layer as u32 }
+            aspect: WGPUTextureAspect::All
+            ..WGPUTexelCopyTextureInfo::INIT
+        }
+        let layout = WGPUTexelCopyBufferLayout {
+            bytes_per_row: (width * 4) as u32
+            rows_per_image: height as u32
+            ..WGPUTexelCopyBufferLayout::INIT
+        }
+        wgpu_queue_write_texture(self.queue, &to, bytes.as_slice() as *, count * 4, &layout, &size)
+    }
+
+    /// Clears layer `layer` at `level` of `array` with the next draw to it, though it's been drawn to this
+    /// frame: for a layer drawn again without a frame between, which is what a window's `frame` starts.
+    pub fn clear_layer(&mut self, array: &gpu::TextureArray, layer: i32, level: i32) {
+        if layer < 0 || layer >= array.layers || level < 0 || level >= array.levels {
+            return
+        }
+        let slot = array.id as usize + (level * array.layers + layer) as usize
+        if slot < MAX_LOADED {
+            self.layer_stamp[slot] = 0
+        }
+    }
+
+    /// Clears face `face` at `level` of `cube` with the next draw to it, as `clear_layer` does.
+    pub fn clear_face(&mut self, cube: &gpu::Cube, face: i32, level: i32) {
+        if face < 0 || face >= 6 || level < 0 || level >= cube.levels {
+            return
+        }
+        let slot = cube.id as usize + (level * 6 + face) as usize
+        if slot < MAX_LOADED {
+            self.layer_stamp[slot] = 0
+        }
+    }
+
+    /// Place `at` among the textures held: a view of a layer of a texture that's held in a place before, so
+    /// it has no texture of its own to release.
+    fn keep_layer(&mut self, at: usize, view: WGPUTextureViewImpl) {
+        if at >= MAX_LOADED {
+            @fail("too many textures")
+        }
+        self.views[at] = view
+        self.layer_view[at] = true
+        self.layer_stamp[at] = 0
+        self.texture_owner[at] = self.owner
+        self.texture_freed[at] = false
+    }
+
+    /// Place `at` among the textures held: `texture`, seen as `view`.
+    fn keep_slot(&mut self, at: usize, texture: WGPUTextureImpl, view: WGPUTextureViewImpl) {
+        if at >= MAX_LOADED {
+            @fail("too many textures")
+        }
+        self.textures[at] = texture
+        self.views[at] = view
+        self.layer_view[at] = false
+        self.layer_stamp[at] = 0
+        self.texture_owner[at] = self.owner
+        self.texture_freed[at] = false
+    }
+
+    /// Clears layer `layer` of `map` with the next draw to it, though it's been drawn to this frame:
+    /// for a map drawn again without a frame between, which is what a window's `frame` starts.
+    pub fn clear_depth_map(&mut self, map: &gpu::DepthMap, layer: i32) {
+        if layer < 0 || layer >= map.layers {
+            return
+        }
+        let slot = map.id as usize + layer as usize
+        if slot < MAX_LOADED {
+            self.layer_stamp[slot] = 0
+        }
+    }
+
+    /// Writes `pixels`, `width` by `height`, as mipmap level `level` of `texture`.
+    fn write_level(&mut self, texture: WGPUTextureImpl, level: u32, width: i32, height: i32, pixels: *) {
+        let size = WGPUExtent3D { width: width as u32, height: height as u32, depth_or_array_layers: 1 }
+        let to = WGPUTexelCopyTextureInfo {
+            texture,
+            mip_level: level
+            aspect: WGPUTextureAspect::All
+            ..WGPUTexelCopyTextureInfo::INIT
+        }
+        let layout = WGPUTexelCopyBufferLayout {
+            bytes_per_row: (width * 4) as u32
+            rows_per_image: height as u32
+            ..WGPUTexelCopyBufferLayout::INIT
+        }
+        wgpu_queue_write_texture(self.queue, &to, pixels, (width * height * 4) as usize, &layout, &size)
+        @if PROFILING { som::profile::sent("textures", (width * height * 4) as usize) }
+    }
+
+    /// Writes `pixels` into `texture`, `width` by `height` of them, 4 bytes each, with rows
+    /// `stride` bytes apart, so that its top left is at (`x`, `y`) in the texture: part of a
+    /// picture changed, a texture that was loaded without mipmaps.
+    pub fn update_texture(
+        &mut self
+        texture: gpu::Texture
+        x: i32
+        y: i32
+        width: i32
+        height: i32
+        pixels: *
+        stride: i32
+    ) {
+        if texture.id == 0 || width <= 0 || height <= 0 {
+            return
+        }
+        let at = texture.id as usize - 1
+        if at >= self.textures.len {
+            return
+        }
+        // After what's recorded is sent, which may draw with it: the texture changes then.
+        self.send()
+        let size = WGPUExtent3D { width: width as u32, height: height as u32, depth_or_array_layers: 1 }
+        let to = WGPUTexelCopyTextureInfo {
+            texture: self.textures[at]
+            mip_level: 0
+            origin: WGPUOrigin3D { x: x as u32, y: y as u32, z: 0 }
+            aspect: WGPUTextureAspect::All
+            ..WGPUTexelCopyTextureInfo::INIT
+        }
+        let layout = WGPUTexelCopyBufferLayout {
+            bytes_per_row: stride as u32
+            rows_per_image: height as u32
+            ..WGPUTexelCopyBufferLayout::INIT
+        }
+        let bytes = (stride * (height - 1) + width * 4) as usize
+        wgpu_queue_write_texture(self.queue, &to, pixels, bytes, &layout, &size)
+        @if PROFILING { som::profile::sent("textures", bytes) }
+    }
+
+    /// A texture `width` by `height` of `pixels`, a row at a time: a shader's uniform. Each
+    /// channel is kept as a byte, so from 0 to 1 in 255 steps.
+    pub fn texture(&mut self, width: i32, height: i32, pixels: &[Color<Translucent>]) -> gpu::Texture {
+        let count = (width * height) as usize
+        let mut bytes: List<u32> = List::with_capacity(count)
+        for i in 0..count {
+            let pixel = pixels.get(i) else Color::TRANSPARENT
+            bytes.push(rgba_bytes(pixel))
+        }
+        self.load_texture(width, height, bytes.as_slice() as *)
+    }
+
+    /// The picture in the file at `path`, as a texture to sample, its first row the top:
+    /// none if the file isn't there or isn't a picture `packages/image` reads (PNG, JPEG, …). Each channel is kept as a byte, so
+    /// colours are as the file has them (sRGB), `to_linear` to light with them.
+    pub fn texture_file(&mut self, path: string) -> gpu::Texture? {
+        let picture = self.load_picture(path) else return none
+        picture.texture
+    }
+
+    /// `texture_file`, and the picture's average colour too, in linear light: for what a
+    /// surface keeps of the light that reaches it, where its picture can't be looked up.
+    pub fn load_picture(&mut self, path: string) -> LoadedPicture? = self.load_picture_as(path, PICTURE_PLAIN)
+
+    /// `load_picture`, as blocks where it can be (`texture_as`).
+    pub fn load_picture_as(&mut self, path: string, kind: u32) -> LoadedPicture? {
+        let picture = image::Image::load(path) else return none
+        self.picture_as(&picture, kind)
+    }
+
+    /// `texture_file`, as blocks where it can be (`texture_as`).
+    pub fn texture_file_as(&mut self, path: string, kind: u32) -> gpu::Texture? {
+        let picture = self.load_picture_as(path, kind) else return none
+        picture.texture
+    }
+
+    /// `image` as a texture to sample, with its mipmap levels, as `texture_file` makes one of a
+    /// file: for a picture that didn't come from one, a glb's.
+    pub fn texture_of(&mut self, image: &image::Image) -> gpu::Texture {
+        self.load_texture_mipmapped(image.width, image.height, image.bytes() as *)
+    }
+
+    /// `load_picture`, of `picture` already decoded.
+    pub fn picture_of(&mut self, picture: &image::Image) -> LoadedPicture = self.picture_as(picture, PICTURE_PLAIN)
+
+    /// `picture_of`, as blocks where it can be (`texture_as`).
+    pub fn picture_as(&mut self, picture: &image::Image, kind: u32) -> LoadedPicture {
+        // The squares of the channels' bytes, added up: near enough what their light adds up to.
+        let mut red: u64 = 0
+        let mut green: u64 = 0
+        let mut blue: u64 = 0
+        let bytes = picture.bytes()
+        for i in 0..bytes.len / 4 {
+            let r = (bytes.get(4 * i) else 0) as u64
+            let g = (bytes.get(4 * i + 1) else 0) as u64
+            let b = (bytes.get(4 * i + 2) else 0) as u64
+            red += r * r
+            green += g * g
+            blue += b * b
+        }
+        let scale = (picture.width as f32 * picture.height as f32).max(1.0) * 65025.0
+        let average = linear(red as f32 / scale, green as f32 / scale, blue as f32 / scale)
+        let texture = self.texture_as(picture, kind)
+        LoadedPicture { texture, average }
+    }
+
+    /// A texture `width` by `height`, each pixel's colour what `pixel` gives at its column and
+    /// row: `gpu.texture(64, 64, (x, y) => if (x / 8 + y / 8) % 2 == 0 { light } else { dark })`.
+    pub fn texture<F: fn(i32, i32) -> Color<Translucent>>(
+        &mut self
+        width: i32
+        height: i32
+        pixel: F
+    ) -> gpu::Texture {
+        let mut bytes: List<u32> = List::with_capacity((width * height) as usize)
+        for y in 0..height {
+            for x in 0..width {
+                bytes.push(rgba_bytes(pixel(x, y)))
+            }
+        }
+        self.load_texture(width, height, bytes.as_slice() as *)
+    }
+
+    /// Loads `grid` onto the GPU, as `grid.texture`: a pixel per cell, its number the red.
+    pub fn load_grid(&mut self, grid: &mut gpu::Grid) {
+        let mut pixels: [u32; 4096] = zeroed()
+        let count = (grid.width * grid.height) as usize
+        if count > 4096 {
+            @fail("a grid of at most 4096 cells")
+        }
+        for y in 0..grid.height {
+            for x in 0..grid.width {
+                let at = (y * grid.width + x) as usize
+                if at < 4096 {
+                    pixels[at] = (grid.cell(x, y) as u32 & 255) | 4278190080
+                }
+            }
+        }
+        grid.texture = self.load_texture(grid.width, grid.height, &pixels as *)
+    }
+
+    mod fn texture_view(&self, id: u32) -> WGPUTextureViewImpl {
+        let at = (id - 1) as usize
+        if id == 0 || at >= self.loaded || at >= self.views.len {
+            @fail("a texture that isn't loaded")
+        }
+        self.views[at]
+    }
+}
+
+/// How many mipmap levels a picture `width` by `height` has: itself, and each half as big, down
+/// to one pixel.
+fn mip_count(width: i32, height: i32) -> u32 {
+    let mut levels: u32 = 1
+    let mut size = width.max(height)
+    while size > 1 {
+        size = size / 2
+        levels += 1
+    }
+    levels
+}
+
+/// The picture `width` by `height` at `from`, half as big, each pixel the average of the up to
+/// four it comes from.
+fn halve(from: *u32, width: i32, height: i32) -> List<u32> {
+    let across = (width / 2).max(1)
+    let down = (height / 2).max(1)
+    let mut made: List<u32> = List::with_capacity((across * down) as usize)
+    for y in 0..down {
+        let top = 2 * y
+        let bottom = (2 * y + 1).min(height - 1)
+        for x in 0..across {
+            let left = 2 * x
+            let right = (2 * x + 1).min(width - 1)
+            made.push(
+                average4(
+                    from.take((top * width + left) as usize)
+                    from.take((top * width + right) as usize)
+                    from.take((bottom * width + left) as usize)
+                    from.take((bottom * width + right) as usize)
+                )
+            )
+        }
+    }
+    made
+}
+
+/// The average of four pixels, 4 bytes each, red, green, blue and alpha. Colours are
+/// kept as the screen shows them, a brightness that goes as each amount to the power of 2.2, so
+/// they're averaged in squares, near enough that, and not as they are, which would make a
+/// picture of fine black and white darker as it shrinks.
+fn average4(a: u32, b: u32, c: u32, d: u32) -> u32 {
+    let mut made: u32 = 0
+    let mut shift: u32 = 0
+    while shift < 24 {
+        let p = ((a >> shift) & 255) as f32
+        let q = ((b >> shift) & 255) as f32
+        let r = ((c >> shift) & 255) as f32
+        let s = ((d >> shift) & 255) as f32
+        let mean = ((p * p + q * q + r * r + s * s) * 0.25).sqrt()
+        made = made | (((mean + 0.5) as u32) << shift)
+        shift += 8
+    }
+    // How opaque it is, plainly.
+    let alpha = ((a >> 24) + (b >> 24) + (c >> 24) + (d >> 24) + 2) / 4
+    made | (alpha << 24)
+}
+
+/// A picture loaded from a file, as a texture: it, and its average colour in linear light.
+pub struct LoadedPicture {
+    pub texture: gpu::Texture
+    pub average: Color<Linear>
+}

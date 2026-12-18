@@ -1,4 +1,4 @@
-// WebGPU's C API, `webgpu.h` (beside this file), as much of it as `wgpu.som` uses, for a
+// WebGPU's C API, `webgpu.h` (beside this file), as much of it as the `wgpu` package uses, for a
 // program built for the web: on the browser's own WebGPU, `navigator.gpu`.
 //
 // Set up for each program (see `som.js`), which draws to `options.canvas`. Each WebGPU

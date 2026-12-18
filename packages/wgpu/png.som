@@ -1,0 +1,25 @@
+//! Saving an `Image` of colours as a PNG file.
+
+use som::mem
+use som::gpu
+use image
+
+/// What an image of colours can be saved as, `image.save_png(&mut gpu, "image.png")`: its
+/// pixels read back from the GPU, as a PNG file. For an image of `Color`s, `Vec4`s (red, green,
+/// blue and alpha, each from 0 to 1) and the like: any `image::Rgba8`. A trait of the
+/// library's own, which is how a type of `std` is given a method.
+pub trait SavePng {
+    pub fn save_png(&self, gpu: &mut Gpu, path: string) -> !
+}
+
+impl<T: image::Rgba8> SavePng for gpu::Image<T> {
+    fn save_png(&self, gpu: &mut Gpu, path: string) -> !{
+        let mut items: List<T> = List::with_capacity(self.len)
+        for _ in 0..self.len {
+            items.push(mem::zeroed())
+        }
+        gpu.read(self, items.as_slice_mut())
+        let made = image::Image::of(self.width as i32, self.height as i32, items.as_slice())
+        made.save_png(path)?
+    }
+}
