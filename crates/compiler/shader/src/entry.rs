@@ -185,6 +185,7 @@ impl Translator<'_> {
             });
         }
 
+        let (uniforms, own) = self.paired(uniforms);
         self.uniforms = uniforms;
         let mut globals = self.uniform_fields(uniforms, &span)?;
         // Drawn with a vertex shader of the program's, which passes on what it takes.
@@ -223,7 +224,7 @@ impl Translator<'_> {
                 }
                 // Read where they are, not passed.
                 Param::Uniforms => {
-                    self.entry_bound.push((i, String::new()));
+                    self.entry_bound.push((i, own.clone()));
                     continue;
                 }
                 Param::Varyings(ty) => self.from_varyings(ty, &span)?,
@@ -327,7 +328,8 @@ impl Translator<'_> {
             label,
             hint,
         };
-        if let Some(ty) = uniforms {
+        for (ty, prefix) in self.uniform_groups(uniforms) {
+            let own = self.own_group(&prefix);
             let Ty::Struct(def, args) = self.mir.types.get(ty).clone() else {
                 unreachable!("uniforms are a struct")
             };
@@ -335,9 +337,9 @@ impl Translator<'_> {
             // A closure's captures are its uniforms.
             let closure = self.mir.struct_def(def, &args).name == "closure";
             let struct_name = self.display(ty);
-            self.uniform_paths.insert(ty, Some(String::new()));
+            self.uniform_paths.insert(ty, Some(prefix.clone()));
             for (name, member_ty) in &fields {
-                self.note_uniform_paths(*member_ty, format!("{name}."), 0);
+                self.note_uniform_paths(*member_ty, format!("{prefix}{name}."), 0);
             }
             for (name, member_ty) in &fields {
                 let member_ty = *member_ty;
@@ -377,7 +379,11 @@ impl Translator<'_> {
                         .iter()
                         .position(|(n, _)| n == name)
                         .expect("its own field");
-                    let read = self.copies_read(index, name, to);
+                    // What the shader being compiled reads of it, if it's its own.
+                    let read = match own {
+                        true => self.copies_read(index, name, to),
+                        false => Vec::new(),
+                    };
                     let hint = match &read[..] {
                         [] => msg![
                             "a shader closure's captures are its uniforms: capture copies of what it uses, ",
@@ -419,6 +425,60 @@ impl Translator<'_> {
         }
         self.wgsl_uniforms(uniforms)
             .map_err(|no| no.at(span, "its uniforms".into()))
+    }
+
+    /// The structs the uniforms are made of, each with where it is in them: `uniforms` itself,
+    /// at `""`, or for a `gpu::Shaders`, each closure's captures, the vertex shader's first, at
+    /// `"vertex."` and `"fragment."`.
+    fn uniform_groups(&self, uniforms: Option<TypeId>) -> Vec<(TypeId, String)> {
+        let Some(ty) = uniforms else {
+            return Vec::new();
+        };
+        match self.shaders_of(ty) {
+            Some((vertex, fragment)) => vec![
+                (vertex, "vertex.".to_string()),
+                (fragment, "fragment.".to_string()),
+            ],
+            None => vec![(ty, String::new())],
+        }
+    }
+
+    /// A `gpu::Shaders`' two closures.
+    fn shaders_of(&self, ty: TypeId) -> Option<(TypeId, TypeId)> {
+        match self.mir.types.get(ty) {
+            Ty::Struct(def, args)
+                if self.mir.lang_structs.get(def) == Some(&LangStruct::Shaders) =>
+            {
+                Some((args[0], args[1]))
+            }
+            _ => None,
+        }
+    }
+
+    /// Whether the group of uniforms at `prefix` is the shader's own captures, not the other
+    /// shader's of a `gpu::Shaders`.
+    fn own_group(&self, prefix: &str) -> bool {
+        prefix.is_empty() || prefix == self.own_prefix()
+    }
+
+    /// Where the shader's own captures are among the uniforms of a `gpu::Shaders`.
+    fn own_prefix(&self) -> &'static str {
+        match self.mir.stages.get(&self.entry) {
+            Some(som_lang::Stage::Vertex) => "vertex.",
+            _ => "fragment.",
+        }
+    }
+
+    /// For a shader asked for as one of a `gpu::Shaders`: its uniforms are the `Shaders`, and
+    /// its own captures, `uniforms`, are read where they are in it. Otherwise `uniforms`.
+    pub(crate) fn paired(&self, uniforms: Option<TypeId>) -> (Option<TypeId>, String) {
+        match self.mir.paired.get(&self.entry) {
+            Some(&shaders) => (
+                Some(shaders),
+                self.own_prefix().trim_end_matches('.').to_string(),
+            ),
+            None => (uniforms, String::new()),
+        }
     }
 
     pub(crate) fn uniform_node(
@@ -522,8 +582,8 @@ impl Translator<'_> {
     /// order.
     fn wgsl_uniforms(&mut self, ty: Option<TypeId>) -> Result<String, NoGpu> {
         let mut w = Wgsl::default();
-        let mut made = Vec::new();
-        if let Some(ty) = ty {
+        for (ty, prefix) in self.uniform_groups(ty) {
+            let mut made = Vec::new();
             let Ty::Struct(def, args) = self.mir.types.get(ty).clone() else {
                 unreachable!("uniforms are a struct")
             };
@@ -539,7 +599,7 @@ impl Translator<'_> {
                 if self.is_unit(field) {
                     continue;
                 }
-                if let Some(value) = self.wgsl_leaf(&mut w, field, &name, 1)? {
+                if let Some(value) = self.wgsl_leaf(&mut w, field, &format!("{prefix}{name}"), 1)? {
                     by_index.insert(i, value);
                 }
             }
@@ -552,7 +612,7 @@ impl Translator<'_> {
                 true => format!("{name}(false)"),
                 false => format!("{name}({})", made.join(", ")),
             };
-            self.uniform_node("", ty, value, UniformKind::Struct);
+            self.uniform_node(prefix.trim_end_matches('.'), ty, value, UniformKind::Struct);
         }
         // A kernel over an image: its width, after every uniform, as the host gives it.
         if self.position_width {

@@ -1327,3 +1327,8 @@ False errors (safe, but rejected):
 ### Found splitting packages/wgpu/wgpu.som (2026-12-18)
 - [ ] **A trait's methods are file-private or `pub`, nothing between.** `mod fn` in a trait is an error ("a trait's methods are as visible as the trait"), yet a method without `pub` can't be called with `.` from another file of the same module. Splitting `wgpu.som` made `Attribute::format`/`bytes` (a `pub` trait) and `Texel`'s methods `pub` only so `material.som` could call them, which puts them in the package's API. `mod fn` in a trait should mean callable within the module.
 
+### Found writing vertex shaders as closures (2026-12-18)
+- [ ] **`gpu::Shaders` doesn't tie its two closures together.** Nothing in `Shaders<V, F>` says that what `V` passes on is what `F` takes: only `Material::closures`' bounds do, so `gpu::vertex(&pair)` alone takes any pair. `passed: 0.0` in a vertex closure that isn't bounded is an `f64`, and the shader compiler then says it can't be passed on. A struct can't bound its type parameters by each other (`V: fn(A) -> Vertex<S>, F: fn(S) -> P`, with `S` not a parameter of the struct).
+- [ ] **A closure asked for alone and as one of a `gpu::Shaders` is compiled once, as the pair's.** `mir.paired` is keyed by the shader's function, as `mir.stages` is. Rarely hit (a pair is written as a struct literal), but the request should be the key, not the shader.
+- [ ] **`Material::closures` draws a colour only.** No `closure_targets` (`Targets<T>`) or depth-only one yet. It compiles the pair in `load`, where `gpu::vertex(uniforms)` is instantiated for every material's `U`, the plain structs' too, which only fail if run (they aren't: their sources are set where they're made).
+

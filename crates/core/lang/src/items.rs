@@ -143,6 +143,9 @@ named_enum! {
         Fragment = "Fragment",
         /// What a vertex shader gives: a position, and what its fragment shader takes.
         Vertex = "Vertex",
+        /// A vertex shader and a fragment shader, both closures, asked for together: each takes
+        /// both one's captures and the other's as its uniforms, so both read one buffer.
+        Shaders = "Shaders",
         /// An image on the GPU a shader samples: a `texture_2d<f32>`.
         Texture = "Texture",
         /// Pictures of the same size one on another, a `texture_2d_array<f32>`: a layer is sampled with

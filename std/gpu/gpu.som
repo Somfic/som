@@ -59,6 +59,16 @@ pub struct Vertex<S> {
 
 impl<S: Copy> Copy for Vertex<S> {}
 
+/// A vertex shader and the fragment shader drawn with it, both written as closures: what each
+/// captures are the uniforms of both, in one buffer, the vertex shader's first. Asking for
+/// either, `vertex(&shaders)` or `fragment(&shaders)`, compiles it so; `each_uniform(&shaders, …)`
+/// gives them in that order. Each pair written out is its own; its uniforms are set from each
+/// value of it, made afresh, with what the closures capture then, each time it's drawn.
+pub struct Shaders<V, F> {
+    pub vertex: V
+    pub fragment: F
+}
+
 /// The source of fragment shader `entry` in WGSL, for WebGPU: `fs_main`, and a vertex
 /// shader `vs_main` drawing it over the whole viewport. Made while compiling, so
 /// `fragment(wobble)` costs nothing when it runs. `entry` is a function named where it's

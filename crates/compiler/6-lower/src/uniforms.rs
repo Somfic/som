@@ -230,6 +230,21 @@ impl Lowerer<'_> {
         depth: usize,
         in_array: bool,
     ) {
+        // A `gpu::Shaders`: the vertex shader's captures, then the fragment shader's, each
+        // closure gone into as one at the top is.
+        if depth == 0
+            && let Ty::Struct(def, args) = self.mir.types.get(ty).clone()
+            && self.names.lang_struct(LangStruct::Shaders) == Some(def)
+        {
+            for (i, (name, field)) in
+                (self.mir.struct_def(def, &args).fields.clone().into_iter()).enumerate()
+            {
+                let mut at = path.clone();
+                at.push(Step::Field(i));
+                self.uniform_leaves(field, &format!("{prefix}{name}."), at, out, 0, false);
+            }
+            return;
+        }
         // An array of plain structs, `[Sphere; 4]`: each one's fields, in order, each struct
         // beginning and ending 16 bytes on, as the GPU lays out an array of them.
         if let Ty::Array { element, len } = self.mir.types.get(ty).clone()

@@ -103,6 +103,7 @@ impl Translator<'_> {
             });
         }
 
+        let (uniforms, own) = self.paired(uniforms);
         self.uniforms = uniforms;
         let mut globals = self.uniform_fields(uniforms, &span)?;
         globals.push_str(&self.varyings_struct(out, &span)?);
@@ -117,7 +118,7 @@ impl Translator<'_> {
                 Param::Unit => continue,
                 // Read where they are, not passed.
                 Param::Uniforms => {
-                    self.entry_bound.push((i, String::new()));
+                    self.entry_bound.push((i, own.clone()));
                     continue;
                 }
                 Param::Attributes(ty) => {
@@ -222,8 +223,27 @@ impl Translator<'_> {
             let native = self.ty(ty).map_err(|no| no.at(span, what(self)))?;
             return Ok(vec![(native, scalar != Scalar::Float)]);
         }
+        let hint = || {
+            msg![
+                "each is a number or a vector of them: ",
+                code("f32"),
+                ", ",
+                code("i32"),
+                ", ",
+                code("u32"),
+                ", ",
+                code("Vec3"),
+                "…, or a struct of those"
+            ]
+        };
+        // A number the GPU has none of, `f64`, or a bool.
         let Ty::Struct(def, args) = self.mir.types.get(ty).clone() else {
-            unreachable!("a struct")
+            return Err(Problem {
+                message: msg![code(self.display(ty)), " can't be ", one],
+                span: span.clone(),
+                label: what(self),
+                hint: Some(hint()),
+            });
         };
         let fields = self.mir.struct_def(def, &args).fields.clone();
         let mut leaves = Vec::new();
