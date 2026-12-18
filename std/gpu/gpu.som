@@ -505,6 +505,19 @@ pub fn changes(x: f32) -> Vec2 {
     }
 }
 
+/// Which pixel a fragment shader is drawing, in pixels from the top left of what it's drawn to,
+/// at the pixel's middle (`(0.5, 0.5)` for the first): to read what a kernel made for the same
+/// pixel, `surfaces.get(vec2i(gpu::pixel().x as i32, gpu::pixel().y as i32))`. Only in a
+/// fragment shader.
+pub fn pixel() -> Vec2 {
+    // On the GPU the compiler gives the pixel instead: this is never run there.
+    @if GPU {
+        return vec2(0.0, 0.0)
+    } else {
+        @fail "a pixel is only on the GPU"
+    }
+}
+
 /// Which instance of an instanced draw (`Material::draw_instanced`) this vertex is of, from 0:
 /// for what differs between them, a place or a colour, read from a `Buffer` it captures,
 /// `models.get(gpu::instance() as usize)`. Only in a vertex shader.

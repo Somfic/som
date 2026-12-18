@@ -60,20 +60,12 @@ fn place_sprite(c: Corner, u: &Sprites) -> gpu::Vertex<Glow> {
     let radius = p.size * (1.0 + (p.grow - 1.0) * t)
     let position = p.position + camera.right * (c.corner.x * radius) + camera.up * (c.corner.y * radius)
     let d = position - camera.eye
-    let depth = d.dot(camera.forward)
-    let near = camera.near
-    let slope = camera.far / (camera.far - near)
     // The air between the eye and it, as the glass takes it: what it gives is dimmed by as much as gets through.
     let distance = d.length
     let through = if u.air { u.fog.transmittance(camera.eye, d / distance.max(0.0001), distance) } else { 1.0 }
     gpu::Vertex {
         // As `gbuffer::project` places a corner, the frame's jitter with it.
-        position: vec4(
-            gpu::Camera::FOCAL * d.dot(camera.right) / u.view.aspect + u.view.jitter.x * depth
-            gpu::Camera::FOCAL * d.dot(camera.up) + u.view.jitter.y * depth
-            slope * depth - slope * near
-            depth
-        )
+        position: camera.clip(position, u.view.aspect, u.view.jitter)
         passed: Glow { corner: c.corner, position, light: p.colour * (brightness(t) * through), radius }
     }
 }
@@ -86,12 +78,13 @@ fn shade_sprite(g: Glow, u: &Sprites) -> Vec4 {
     if r2 >= 1.0 { gpu::discard() }
     let shape = (1.0 - r2) * (1.0 - r2)
     let camera = u.view.camera
-    let at = camera.project(g.position, u.width, u.height)
-    let here = vec2i(at.x.clamp(0.0, u.width - 1.0) as i32, at.y.clamp(0.0, u.height - 1.0) as i32)
+    let pixel = gpu::pixel()
+    let here = vec2i(pixel.x.min(u.width - 1.0) as i32, pixel.y.min(u.height - 1.0) as i32)
     let seen = u.surfaces.get(here)
     let mut soft = 1.0
     if seen.part != 0 {
-        let behind = (seen.position - camera.eye).dot(camera.forward) - at.z
+        let ahead = (g.position - camera.eye).dot(camera.forward)
+        let behind = (seen.position - camera.eye).dot(camera.forward) - ahead
         soft = (behind / g.radius.max(0.0001)).clamp(0.0, 1.0)
     }
     let light = g.light * (shape * soft)

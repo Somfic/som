@@ -64,6 +64,23 @@ impl Camera {
         .ray(vec2(across, up)).dir
     }
 
+    /// Where `position` lands in clip space, for a vertex shader to give (`gpu::Vertex::position`):
+    /// in a picture `aspect` times as wide as it's high, moved by `jitter` (in clip space's units,
+    /// a pixel being `2 / width` across) as a frame of temporal antialiasing is, and its depth 0
+    /// at `near` and 1 at `far`.
+    pub fn clip(&self, position: Vec3, aspect: f32, jitter: Vec2) -> Vec4 {
+        let d = position - .eye
+        let depth = d.dot(.forward)
+        let slope = .far / (.far - .near)
+        // Clip space's `x` and `y` are divided by `depth`, so the jitter is as much of it.
+        vec4(
+            Camera::FOCAL * d.dot(.right) / aspect + jitter.x * depth
+            Camera::FOCAL * d.dot(.up) + jitter.y * depth
+            slope * depth - slope * .near
+            depth
+        )
+    }
+
     /// Where `position` is in this camera's picture of `width` by `height` pixels, which `ray` is
     /// the way back from: across and down from the top left, in pixels (the pixel a point is in is
     /// its whole number below), and how far ahead of the eye it is. Not in front of it, if that
