@@ -497,17 +497,27 @@ impl Prover<'_> {
             else {
                 continue;
             };
+            // `c.get(i)` of a `C: Index`: `c[i]` isn't read through a bound, only through an
+            // `impl`, so there's nothing shorter to write.
+            let mut of = self.typed.expr(receiver);
+            if let Ty::Ref { to, .. } = *self.typed.ty(of) {
+                of = to;
+            }
+            if matches!(self.typed.ty(of), Ty::Param(_)) {
+                continue;
+            }
             // What `get` gives: a copy, or `&` or `&mut` of the element.
             let lent = match *self.typed.ty(self.typed.expr(id)) {
                 Ty::Ref { mutable: true, .. } => "&mut ",
                 Ty::Ref { .. } => "&",
                 _ => "",
             };
-            let indexed = format!(
-                "{}[{}]",
-                self.ast.receiver_text(receiver),
-                text(self, args[0])
-            );
+            // `.get(i)`'s `self` is nothing: `.[i]`.
+            let object = match self.ast.receiver_text(receiver) {
+                object if object.is_empty() => ".".to_string(),
+                object => object,
+            };
+            let indexed = format!("{object}[{}]", text(self, args[0]));
             let span = self.ast.exprs.span(id).clone();
             // `*(xs.get(i) else …)`: `xs[i]`, rather than `*(&xs[i])`.
             let (replaced, index) = match deref_around(&span) {

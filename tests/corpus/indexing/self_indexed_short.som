@@ -1,0 +1,40 @@
+// expect: exit 42
+
+/// `.[i]` is short for `self[i]`, as `.len` is for `self.len`; and `.[i] = v` changes it.
+struct Grid {
+    cells: [i32; 4]
+}
+
+impl Sized for Grid {
+    prop len: usize = 4
+}
+
+impl Index for Grid {
+    type Item = i32
+
+    fn at(&self, i: usize) -> &i32 = &.cells[i]
+}
+
+impl IndexMut for Grid {
+    fn at_mut(&mut self, i: usize) -> &mut i32 = &mut .cells[i]
+}
+
+impl Grid {
+    fn total(&self) -> i32 {
+        let mut t = 0
+        for i in 0..self.len {
+            t += .[i]
+        }
+        t
+    }
+
+    fn double_last(&mut self) {
+        .[3] *= 2
+    }
+}
+
+fn main() -> i32 {
+    let mut g = Grid { cells: [1, 2, 3, 15] }
+    g.double_last()
+    g.total() + 6
+}

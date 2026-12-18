@@ -277,6 +277,30 @@ fn a_get_whose_index_is_always_inside_is_an_index() {
 }
 
 #[test]
+fn a_get_of_a_type_parameter_is_not_an_index() {
+    // `self[i]` of a `C: Index` isn't read through the bound: the `get` stays.
+    let source = "trait Total {\n\
+                      pub fn total(&self) -> i32\n\
+                  }\n\
+                  impl<C: Index<Item = i32>> Total for C {\n\
+                      fn total(&self) -> i32 {\n\
+                          let mut t = 0\n\
+                          for i in 0..self.len {\n\
+                              let cell = .get(i) else return 0\n\
+                              t += *cell\n\
+                          }\n\
+                          t\n\
+                      }\n\
+                  }\n\
+                  fn main() -> i32 {\n\
+                      let mut xs: List<i32> = List::empty()\n\
+                      xs.push(2)\n\
+                      xs.total()\n\
+                  }\n";
+    assert_eq!(found(source), Vec::<String>::new());
+}
+
+#[test]
 fn an_else_of_a_bool_or_an_optional_optional_is_needed_even_with_a_value() {
     // `if flag` of a `bool?` isn't allowed, and `nested` alone would still be an `i32?`.
     let source = "fn main() -> i32 {\n\
