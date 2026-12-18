@@ -266,8 +266,8 @@ struct Deferred {
     /// arguments, `Self` first. What `Self` is can be learned from what the call gives, after
     /// it's checked; the trait's own arguments are settled once it's known.
     trait_calls: Vec<(DefId, Vec<TypeId>)>,
-    /// The types of the `@unreachable`s: what they're used as, or `()`.
-    unreachables: Vec<TypeId>,
+    /// The types of the `@impossible`s: what they're used as, or `()`.
+    impossibles: Vec<TypeId>,
     /// The names of the values of tuples made without, `(640, 480)`: those of the tuple
     /// it's used as, `(w: u32, h: u32)`, or none, `()`.
     tuple_names: Vec<TypeId>,

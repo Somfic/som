@@ -675,7 +675,7 @@ impl<'a> Resolver<'a> {
                 self.define_local_const(*c);
             }
             Expr::Hole
-            | Expr::Unreachable
+            | Expr::Impossible
             | Expr::Int(_)
             | Expr::Char(_)
             | Expr::Float(_)

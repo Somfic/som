@@ -13,7 +13,7 @@ impl Index for Grid {
     type Item = i32;
 
 
-    fn at(&self, i: usize) -> &i32 = self.cells.get_ref(i) else @unreachable;
+    fn at(&self, i: usize) -> &i32 = self.cells.get_ref(i) else @impossible;
 }
 
 fn main() -> i32 {

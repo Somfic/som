@@ -21,7 +21,7 @@ impl Expr {
             | Expr::Str(_)
             | Expr::None
             | Expr::Var(_)
-            | Expr::Unreachable
+            | Expr::Impossible
             | Expr::Out(_) => {}
             Expr::Fail(e)
             | Expr::Raise(e)

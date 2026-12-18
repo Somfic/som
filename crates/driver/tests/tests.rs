@@ -71,18 +71,18 @@ fn an_assert_fails_where_it_was_called() {
     }
 }
 
-/// `@unreachable` reached after all is a failure too, said to be one.
+/// `@impossible` reached after all is a failure too, said to be one.
 #[test]
-fn an_unreachable_reached_is_a_failure() {
+fn an_impossible_reached_is_a_failure() {
     let dir = program(
-        "fn pick(n: i32) -> i32 = if n > 0 n else @unreachable;\n\n\
+        "fn pick(n: i32) -> i32 = if n > 0 n else @impossible;\n\n\
          @test\nfn picks() {\n    pick(0);\n}\n",
     );
     let run = run_tests(dir.path(), &Options::default(), Duration::from_secs(30))
         .expect("the tests build");
     match &run.results[0].outcome {
         Outcome::Failed(f) => {
-            assert!(f.printed.contains("reached @unreachable"), "{f:?}");
+            assert!(f.printed.contains("reached @impossible"), "{f:?}");
             assert!(f.printed.contains("in pick"), "{f:?}");
         }
         other => panic!("{other:?}"),

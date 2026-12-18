@@ -135,19 +135,19 @@ impl Checker<'_> {
             }
             // Never gets a value: it's whatever's expected here, or if nothing decides,
             // `()` once checking is done.
-            Expr::Unreachable => {
+            Expr::Impossible => {
                 let ty =
                     (self.hints.expected_here.take()).unwrap_or_else(|| self.u.fresh(VarKind::Any));
-                self.deferred.unreachables.push(ty);
+                self.deferred.impossibles.push(ty);
                 ty
             }
-            // `@fail("…")`: like `@unreachable`; its message is text.
+            // `@fail("…")`: like `@impossible`; its message is text.
             Expr::Fail(message) => {
                 let ty =
                     (self.hints.expected_here.take()).unwrap_or_else(|| self.u.fresh(VarKind::Any));
                 let text = self.u.table.text;
                 self.expect(*message, text, None);
-                self.deferred.unreachables.push(ty);
+                self.deferred.impossibles.push(ty);
                 ty
             }
             Expr::Raise(value) => self.infer_raise(id, *value),
@@ -651,11 +651,11 @@ impl Checker<'_> {
                 self.hints.expected = expected;
                 self.infer(value)
             }
-            // `{ return x; }` never ends with a value: like `@unreachable`, it fits
+            // `{ return x; }` never ends with a value: like `@impossible`, it fits
             // whatever's expected, as in `get(i) else { return none; }`.
             None if self.leaves(stmts) => {
                 let ty = expected.unwrap_or_else(|| self.u.fresh(VarKind::Any));
-                self.deferred.unreachables.push(ty);
+                self.deferred.impossibles.push(ty);
                 ty
             }
             None => unit,

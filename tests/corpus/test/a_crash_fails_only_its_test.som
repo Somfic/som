@@ -3,8 +3,8 @@
 // run: tests
 
 @test
-fn unreachable() {
-    @unreachable;
+fn impossible() {
+    @impossible;
 }
 
 @test

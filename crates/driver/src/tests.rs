@@ -1,7 +1,7 @@
 //! Building a program's tests, running them, and reading what the runner
 //! (`std/testing.som`) prints: `ok      name` or `FAILED  name (file:line)` for each,
 //! after what the test printed itself. A failure's own line is the standard library's
-//! `print_failure`'s: `failed at main.som:9:5 in subtracts: off by one`, or `reached @unreachable
+//! `print_failure`'s: `failed at main.som:9:5 in subtracts: off by one`, or `reached @impossible
 //! at main.som:9:5 in pick`.
 
 use std::io::Read;
@@ -18,7 +18,7 @@ const FAILED: &str = "FAILED  ";
 
 /// What `print_failure` starts a failure's line with.
 const FAILED_AT: &str = "failed at ";
-const UNREACHABLE_AT: &str = "reached @unreachable at ";
+const IMPOSSIBLE_AT: &str = "reached @impossible at ";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
@@ -187,17 +187,17 @@ fn failure(printed: &[&str]) -> Failure {
 
 /// `failed at main.som:9:5 in subtracts: off by one`: why, and where.
 fn failure_line(line: &str) -> Option<(String, FailedAt)> {
-    let (rest, unreachable) = match line.strip_prefix(FAILED_AT) {
+    let (rest, impossible) = match line.strip_prefix(FAILED_AT) {
         Some(rest) => (rest, false),
-        None => (line.strip_prefix(UNREACHABLE_AT)?, true),
+        None => (line.strip_prefix(IMPOSSIBLE_AT)?, true),
     };
     let (place, after) = rest.split_once(" in ")?;
     let mut parts = place.rsplitn(3, ':');
     let column = parts.next()?.parse().ok()?;
     let line_number = parts.next()?.parse().ok()?;
     let file = parts.next()?.to_string();
-    let why = match unreachable {
-        true => "reached @unreachable".to_string(),
+    let why = match impossible {
+        true => "reached @impossible".to_string(),
         false => after
             .split_once(": ")
             .map_or(after, |(_, why)| why)
@@ -221,7 +221,7 @@ mod test {
                       some output\n\
                       failed at main.som:9:5 in subtracts: off by one\n\
                       FAILED  maths::subtracts (main.som:7)\n\
-                      reached @unreachable at maths.som:3:9 in pick\n\
+                      reached @impossible at maths.som:3:9 in pick\n\
                       FAILED  maths::picks (maths.som:2)\n\
                       \n\
                       2 passed, 1 failed\n";
@@ -244,7 +244,7 @@ mod test {
         let Outcome::Failed(failed) = &results[2].outcome else {
             panic!("picks failed");
         };
-        assert_eq!(failed.why, "reached @unreachable");
+        assert_eq!(failed.why, "reached @impossible");
         assert_eq!(failed.at.as_ref().map(|at| at.line), Some(3));
     }
 }

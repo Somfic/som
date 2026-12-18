@@ -34,7 +34,7 @@ fn forked(failed: &mut i32, name: string, at: Location) -> bool {
     // in the next 8.
     let signal = status & 127
     if signal == ABORTED {
-        // `@fail` or `@unreachable`: it said why, then stopped with `abort`.
+        // `@fail` or `@impossible`: it said why, then stopped with `abort`.
     } else if signal != 0 {
         let why = c::strsignal(signal) as cstr
         let line = "crashed: {why}"

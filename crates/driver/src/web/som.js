@@ -349,7 +349,7 @@ async function launch(url, options, stopped) {
         } else if (e instanceof Stopped) {
             code = null;
         } else if (e instanceof WebAssembly.RuntimeError) {
-            // `abort` (`@fail`, `@unreachable`) traps as `unreachable`, having said why.
+            // `abort` (`@fail`, `@impossible`) traps as `unreachable`, having said why.
             if (e.message !== 'unreachable') stderr.write(encoder.encode(`crashed: ${e.message}\n`));
             code = e.message === 'unreachable' ? 134 : 139;
         } else {

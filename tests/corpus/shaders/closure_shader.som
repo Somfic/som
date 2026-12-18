@@ -23,7 +23,7 @@ fn main() -> i32 {
 
     let names = ["light.at", "light.color", "strength"];
     shader.each(&shade, (i, name, value) => {
-        let expected = names.get(i) else @unreachable;
+        let expected = names.get(i) else @impossible;
         assert(string::from_c(name) == expected);
         let fits = match value {
             gpu::Uniform::Vec2(v) => i == 0 && v[0] == 0.5,

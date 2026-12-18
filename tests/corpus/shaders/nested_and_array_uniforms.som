@@ -42,7 +42,7 @@ fn main() -> i32 {
         cell: [1, 2, 3],
     };
     shader.each(&u, (i, name, value) => {
-        let expected = names.get(i) else @unreachable;
+        let expected = names.get(i) else @impossible;
         assert(string::from_c(name) == expected);
         match value {
             gpu::Uniform::Numbers(n) => {

@@ -30,7 +30,7 @@ impl<T> Queue {
     @effect .len -= 1
     pub fn dequeue(&mut self) -> T? {
         if .len == 0 return none
-        if .mem.capacity == 0 @unreachable
+        if .mem.capacity == 0 @impossible
 
         let index = .slot(0)
         .head = (.head + 1) % .mem.capacity
@@ -53,7 +53,7 @@ impl<T> Queue {
         for k in 0..moved {
             let from = old - 1 - k
             let to = new - 1 - k
-            if from >= .mem.capacity || to >= .mem.capacity @unreachable
+            if from >= .mem.capacity || to >= .mem.capacity @impossible
             let value = .mem.take_at(from)
             .mem.put_at(to, value)
         }
@@ -63,7 +63,7 @@ impl<T> Queue {
     /// Where its `index`th value is, from its head round.
     @contract result < .mem.capacity, "a slot in it"
     fn slot(&self, index: usize) -> usize {
-        if .mem.capacity == 0 @unreachable
+        if .mem.capacity == 0 @impossible
         (.head + index) % .mem.capacity
     }
 }

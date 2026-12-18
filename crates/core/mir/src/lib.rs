@@ -31,7 +31,7 @@ pub struct Mir {
     pub structs: Vec<StructDef>,
     /// The types implementing `Drop` themselves: what's in them can't be moved out.
     pub drop_types: HashSet<TypeId>,
-    /// Called by `@fail` and `@unreachable`: tells the `@on fail` functions, then stops.
+    /// Called by `@fail` and `@impossible`: tells the `@on fail` functions, then stops.
     pub fail: Option<FuncId>,
     /// The same, called when a plain `+`, `-` or `*` goes past an end of its type.
     pub overflowed: Option<FuncId>,

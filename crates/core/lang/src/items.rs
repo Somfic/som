@@ -266,6 +266,6 @@ named_enum! {
     pub enum FailureField {
         Message = "message",
         At = "at",
-        Unreachable = "unreachable",
+        Impossible = "impossible",
     }
 }

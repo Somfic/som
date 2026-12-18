@@ -22,7 +22,7 @@ fn main() -> i32 {
     // Each uniform, with its index and name: written out per field, no list.
     let names = ["time", "count", "tint"];
     compiled.each(&Uniforms { time: 1.5, count: 7, tint: Vector::new([1.0, 0.5, 0.0, 1.0]) }, (i, name, value) => {
-        let expected = names.get(i) else @unreachable;
+        let expected = names.get(i) else @impossible;
         assert(string::from_c(name) == expected);
         let fits = match value {
             gpu::Uniform::Float(t) => i == 0 && t == 1.5,

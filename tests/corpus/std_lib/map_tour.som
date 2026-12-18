@@ -26,7 +26,7 @@ fn main() -> i32 {
     // The same key again: the new value, not another entry.
     map.insert(42, 7);
     {
-        let value = map.get(&42) else @unreachable;
+        let value = map.get(&42) else @impossible;
         failed = failed + check(*value == 7, 3);
     }
     failed = failed + check(map.len == 100, 4);
@@ -39,10 +39,10 @@ fn main() -> i32 {
 
     // Changing a value in place.
     {
-        let changing = map.get_mut(&5) else @unreachable;
+        let changing = map.get_mut(&5) else @impossible;
         *changing = 55;
     }
-    let changed = map.get(&5) else @unreachable;
+    let changed = map.get(&5) else @impossible;
     failed = failed + check(*changed == 55, 6);
 
     failed

@@ -2,7 +2,7 @@
 //! at the `assert` in the program, not at the `@fail` inside it.
 //!
 //! A standard-library function whose body fails (calls `som::failed`, at `@fail` or
-//! `@unreachable`), or calls one that does, takes a hidden last parameter, the caller's
+//! `@impossible`), or calls one that does, takes a hidden last parameter, the caller's
 //! `Location`, and reports its failures there. Every call to one passes where the call is,
 //! or from inside another such function, its own caller's. Like Rust's `#[track_caller]`.
 

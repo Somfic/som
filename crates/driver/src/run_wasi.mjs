@@ -74,7 +74,7 @@ try {
     }
 } catch (e) {
     if (!(e instanceof WebAssembly.RuntimeError)) throw e;
-    // `abort` (`@fail`, `@unreachable`) traps as `unreachable`, having said why: exit as a
+    // `abort` (`@fail`, `@impossible`) traps as `unreachable`, having said why: exit as a
     // native program killed by SIGABRT does in a shell. Anything else is a crash.
     if (e.message === 'unreachable') {
         process.exitCode = 134;

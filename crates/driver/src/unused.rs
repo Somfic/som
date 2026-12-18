@@ -417,7 +417,7 @@ fn list_leaves(ast: &Ast, stmts: &[Id<Stmt>]) -> bool {
 
 fn expr_leaves(ast: &Ast, expr: Id<Expr>) -> bool {
     match &ast.exprs[expr] {
-        Expr::Fail(_) | Expr::Raise(_) | Expr::Unreachable => true,
+        Expr::Fail(_) | Expr::Raise(_) | Expr::Impossible => true,
         Expr::Block { stmts, value } => {
             list_leaves(ast, stmts) || value.is_some_and(|v| expr_leaves(ast, v))
         }
@@ -508,7 +508,7 @@ fn jumps(ast: &Ast, found: &mut Vec<Unused>) {
         if !in_order {
             continue;
         }
-        // With the last statement's `;`, which would be left alone otherwise: `@unreachable;`.
+        // With the last statement's `;`, which would be left alone otherwise: `@impossible;`.
         let text = last.source.content();
         let mut end = last.start_offset + last.length;
         if text[end..].trim_start_matches([' ', '\t']).starts_with(';') {

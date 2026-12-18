@@ -404,7 +404,7 @@ impl Checker<'_> {
         for &id in self.names.tests() {
             let sig = &self.sigs[id];
             let ret = self.u.shallow(sig.ret);
-            // Still unknown: its body never gets to the end, like `@unreachable;`.
+            // Still unknown: its body never gets to the end, like `@impossible;`.
             let gives = matches!(self.u.table.get(ret), Ty::Unit | Ty::Var(_));
             let func = &self.ast.funcs[id];
             if !sig.params.is_empty() || !gives || !func.generics.is_empty() {
@@ -755,8 +755,8 @@ impl Checker<'_> {
                 let _ = self.u.unify(ty, unit);
             }
         }
-        // `@unreachable` where nothing decided a type: as a statement, it's `()`.
-        for ty in std::mem::take(&mut self.deferred.unreachables) {
+        // `@impossible` where nothing decided a type: as a statement, it's `()`.
+        for ty in std::mem::take(&mut self.deferred.impossibles) {
             if self.u.var_kind(ty) == Some(VarKind::Any) {
                 let unit = self.u.table.unit;
                 let _ = self.u.unify(ty, unit);

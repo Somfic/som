@@ -107,11 +107,11 @@ impl Prover<'_> {
                 then,
                 otherwise,
             } => {
-                // `if c @unreachable;` says `c` never holds, which is its point.
-                let unreachable = |s: &Id<Stmt>| {
-                    matches!(&self.ast.stmts[*s], Stmt::Expr(e) if matches!(self.ast.exprs[*e], Expr::Unreachable | Expr::Fail(_)))
+                // `if c @impossible;` says `c` never holds, which is its point.
+                let stops = |s: &Id<Stmt>| {
+                    matches!(&self.ast.stmts[*s], Stmt::Expr(e) if matches!(self.ast.exprs[*e], Expr::Impossible | Expr::Fail(_)))
                 };
-                let guard = matches!(&then[..], [only] if unreachable(only));
+                let guard = matches!(&then[..], [only] if stops(only));
                 self.judging += usize::from(guard);
                 self.expr(*condition);
                 self.judging -= usize::from(guard);
@@ -935,7 +935,7 @@ impl Prover<'_> {
             | Expr::Str(_)
             | Expr::None
             | Expr::Var(_)
-            | Expr::Unreachable
+            | Expr::Impossible
             | Expr::Out(_) => {}
             Expr::Array(values) => values.iter().for_each(|&v| self.expr(v)),
             Expr::Interpolated(parts) => {

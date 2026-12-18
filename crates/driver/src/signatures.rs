@@ -475,7 +475,7 @@ fn has_value(tree: &Tree, e: Id<Expr>) -> bool {
         return true;
     }
     match &ast.exprs[e] {
-        Expr::Fail(_) | Expr::Raise(_) | Expr::Unreachable => true,
+        Expr::Fail(_) | Expr::Raise(_) | Expr::Impossible => true,
         Expr::Block {
             value: Some(value), ..
         } => has_value(tree, *value),
@@ -483,7 +483,7 @@ fn has_value(tree: &Tree, e: Id<Expr>) -> bool {
             Stmt::Return(_) => true,
             Stmt::Expr(e) => matches!(
                 ast.exprs[*e],
-                Expr::Fail(_) | Expr::Raise(_) | Expr::Unreachable
+                Expr::Fail(_) | Expr::Raise(_) | Expr::Impossible
             ),
             _ => false,
         }),

@@ -75,7 +75,7 @@ impl Machine<'_, '_> {
             }
             if let Some(statement) = block.stmts.get(stmt) {
                 self.frames[top].stmt += 1;
-                // `@fail` or `@unreachable`: stops here, an error while compiling. What the
+                // `@fail` or `@impossible`: stops here, an error while compiling. What the
                 // program's `@on fail` functions would do only happens when it runs.
                 if let StatementKind::Assign(_, Rvalue::Call { func, args }) = &statement.kind
                     && Some(*func) == mir.fail
@@ -112,7 +112,7 @@ impl Machine<'_, '_> {
                     }
                 }
                 TerminatorKind::Unreachable => {
-                    return Err(Stop::Report(Fault::Unreachable, span.clone()));
+                    return Err(Stop::Report(Fault::Impossible, span.clone()));
                 }
             }
         }

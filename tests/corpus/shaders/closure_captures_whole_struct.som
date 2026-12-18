@@ -22,7 +22,7 @@ fn main() {
     let shader = gpu::Compiled::closure(&shade);
     let names = ["texture", "camera.pos"];
     shader.each(&shade, (i, name, value) => {
-        let expected = names.get(i) else @unreachable;
+        let expected = names.get(i) else @impossible;
         assert(string::from_c(name) == expected);
     });
 }
