@@ -22,9 +22,21 @@ use wgpu
     /// Sends SDL a mouse button going down or up at (`x`, `y`), as if it was pressed.
     fn click(x: f32, y: f32, down: bool) {
         let mut raw: [u32; 32] = zeroed()
-        let event = SDLMouseButtonEvent { type_: if down { SDLEventType::MouseButtonDown } else {
-            SDLEventType::MouseButtonUp
-        }, reserved: 0, timestamp: 0, window_id: 0, which: 0, button: 1, down, clicks: 1, padding: 0, x, y }
+        let event = SDLMouseButtonEvent {
+            type_: if down { SDLEventType::MouseButtonDown } else {
+                SDLEventType::MouseButtonUp
+            }
+            reserved: 0
+            timestamp: 0
+            window_id: 0
+            which: 0
+            button: 1
+            down
+            clicks: 1
+            padding: 0
+            x
+            y
+        }
         (&mut raw as *SDLMouseButtonEvent).put(0, event)
         sdl_push_event(&mut raw as *)
     }

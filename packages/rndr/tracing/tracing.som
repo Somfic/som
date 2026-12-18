@@ -461,9 +461,11 @@ fn follow(
                 }
                 through *= medium.passed(hit.t)
             } else {
-                through *= linear((-medium.extinction.r * hit.t).exp(), (-medium.extinction.g * hit.t).exp(), (
-                    -medium.extinction.b * hit.t
-                ).exp())
+                through *= linear(
+                    (-medium.extinction.r * hit.t).exp()
+                    (-medium.extinction.g * hit.t).exp()
+                    (-medium.extinction.b * hit.t).exp()
+                )
             }
         }
         normal = hit.normal

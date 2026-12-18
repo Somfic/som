@@ -527,9 +527,13 @@ fn quadruped_body(kilos: f32) -> Morphology {
         upper.segment = 2 + leg * 2
         let lower = body.parts.get_mut(top + 1) else @fail "no lower leg"
         lower.segment = 3 + leg * 2
-        lower.articulation = Articulation::Hinge { fold: if leg < 2 { vec3(0.0, 0.0, -1.0) } else {
-            vec3(0.0, 0.0, 1.0)
-        }, min: -0.05, max: 2.0 }
+        lower.articulation = Articulation::Hinge {
+            fold: if leg < 2 { vec3(0.0, 0.0, -1.0) } else {
+                vec3(0.0, 0.0, 1.0)
+            }
+            min: -0.05
+            max: 2.0
+        }
         let hoof = body.parts.get_mut(top + 2) else @fail "no hoof"
         hoof.segment = 3 + leg * 2
         let mut chain: List<usize> = List::empty()

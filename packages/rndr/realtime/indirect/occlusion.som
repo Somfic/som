@@ -696,9 +696,20 @@ impl pipeline::Pass<realtime::Frame> for DepthOcclusion {
             let steps = DEPTH_GTAO_STEPS
             let scale: i32 = if half { 2 } else { 1 }
             if self.ssao {
-                self.obscurance.fill(gpu, &mut self.raw, (at) => ssao_occlusion(&*points, camera, reach, vec2i((
-                    at.x * scale
-                ).min(w - 1), (at.y * scale).min(h - 1)), at, w, h, counter))
+                self.obscurance.fill(
+                    gpu
+                    &mut self.raw
+                    (at) => ssao_occlusion(
+                        &*points
+                        camera
+                        reach
+                        vec2i((at.x * scale).min(w - 1), (at.y * scale).min(h - 1))
+                        at
+                        w
+                        h
+                        counter
+                    )
+                )
             } else {
                 self.gtao.fill(
                     gpu

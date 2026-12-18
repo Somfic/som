@@ -285,9 +285,13 @@ impl Gizmos {
     /// A capsule from `a` to `b`, `radius` round, of `colour` (its alpha how opaque it is); `through` draws it through what is in front of it as well, faintly there.
     pub fn capsule(&mut self, a: Vec3, b: Vec3, radius: f32, colour: Vec4, through: bool) {
         if self.shapes.len >= MOST_GIZMOS { return }
-        self.shapes.push(GizmoShape { a: vec4(a.x, a.y, a.z, radius), b: vec4(b.x, b.y, b.z, if through { 1.0 } else {
-            0.0
-        }), colour })
+        self.shapes.push(GizmoShape {
+            a: vec4(a.x, a.y, a.z, radius)
+            b: vec4(b.x, b.y, b.z, if through { 1.0 } else {
+                0.0
+            })
+            colour
+        })
     }
 
     /// A ball.

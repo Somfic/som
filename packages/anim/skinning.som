@@ -46,18 +46,30 @@ pub fn blend_dual(a: Mat4, wa: f32, b: Mat4, wb: f32, c: Mat4, wc: f32, d: Mat4,
     let (qc, sc) = turn_and_size(c)
     let (qd, sd) = turn_and_size(d)
     // Each joint's dual part: half of where it puts the origin, as a quaternion with no turn, times its turn.
-    let da = quat_times(vec4((a * vec4(0.0, 0.0, 0.0, 1.0)).x * 0.5, (a * vec4(0.0, 0.0, 0.0, 1.0)).y * 0.5, (
-        a * vec4(0.0, 0.0, 0.0, 1.0)
-    ).z * 0.5, 0.0), qa)
-    let db = quat_times(vec4((b * vec4(0.0, 0.0, 0.0, 1.0)).x * 0.5, (b * vec4(0.0, 0.0, 0.0, 1.0)).y * 0.5, (
-        b * vec4(0.0, 0.0, 0.0, 1.0)
-    ).z * 0.5, 0.0), qb)
-    let dc = quat_times(vec4((c * vec4(0.0, 0.0, 0.0, 1.0)).x * 0.5, (c * vec4(0.0, 0.0, 0.0, 1.0)).y * 0.5, (
-        c * vec4(0.0, 0.0, 0.0, 1.0)
-    ).z * 0.5, 0.0), qc)
-    let dd = quat_times(vec4((d * vec4(0.0, 0.0, 0.0, 1.0)).x * 0.5, (d * vec4(0.0, 0.0, 0.0, 1.0)).y * 0.5, (
-        d * vec4(0.0, 0.0, 0.0, 1.0)
-    ).z * 0.5, 0.0), qd)
+    let da = quat_times(vec4(
+        (a * vec4(0.0, 0.0, 0.0, 1.0)).x * 0.5
+        (a * vec4(0.0, 0.0, 0.0, 1.0)).y * 0.5
+        (a * vec4(0.0, 0.0, 0.0, 1.0)).z * 0.5
+        0.0
+    ), qa)
+    let db = quat_times(vec4(
+        (b * vec4(0.0, 0.0, 0.0, 1.0)).x * 0.5
+        (b * vec4(0.0, 0.0, 0.0, 1.0)).y * 0.5
+        (b * vec4(0.0, 0.0, 0.0, 1.0)).z * 0.5
+        0.0
+    ), qb)
+    let dc = quat_times(vec4(
+        (c * vec4(0.0, 0.0, 0.0, 1.0)).x * 0.5
+        (c * vec4(0.0, 0.0, 0.0, 1.0)).y * 0.5
+        (c * vec4(0.0, 0.0, 0.0, 1.0)).z * 0.5
+        0.0
+    ), qc)
+    let dd = quat_times(vec4(
+        (d * vec4(0.0, 0.0, 0.0, 1.0)).x * 0.5
+        (d * vec4(0.0, 0.0, 0.0, 1.0)).y * 0.5
+        (d * vec4(0.0, 0.0, 0.0, 1.0)).z * 0.5
+        0.0
+    ), qd)
     // A quaternion and its negative are the same turn: each is taken the way round that is nearer the first's, which is what the blend goes toward.
     let nb = if qb.dot(qa) < 0.0 { -1.0 } else { 1.0 }
     let nc = if qc.dot(qa) < 0.0 { -1.0 } else { 1.0 }

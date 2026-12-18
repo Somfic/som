@@ -427,13 +427,17 @@ impl Gpu {
                 WGPUBindGroupLayoutEntry {
                     binding: entries.len as u32
                     visibility: WGPUShaderStage::Compute
-                    texture: WGPUTextureBindingLayout { sample_type: if output.kind == 0 {
-                        WGPUTextureSampleType::UnfilterableFloat
-                    } else if output.kind == 1 {
-                        WGPUTextureSampleType::Uint
-                    } else {
-                        WGPUTextureSampleType::Sint
-                    }, view_dimension: WGPUTextureViewDimension::_2D, ..WGPUTextureBindingLayout::INIT }
+                    texture: WGPUTextureBindingLayout {
+                        sample_type: if output.kind == 0 {
+                            WGPUTextureSampleType::UnfilterableFloat
+                        } else if output.kind == 1 {
+                            WGPUTextureSampleType::Uint
+                        } else {
+                            WGPUTextureSampleType::Sint
+                        }
+                        view_dimension: WGPUTextureViewDimension::_2D
+                        ..WGPUTextureBindingLayout::INIT
+                    }
                     ..WGPUBindGroupLayoutEntry::INIT
                 }
             )

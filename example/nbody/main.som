@@ -410,9 +410,15 @@ fn grid_of(window: Vec2) -> Grid {
     if pixels > MAX_CELLS as f32 {
         cells_per_px = (MAX_CELLS as f32 / pixels).sqrt() * 0.99
     }
-    Grid { origin: window * -0.5, area: gpu::Area { width: (window.x * cells_per_px).ceil() as u32, height: (
-        window.y * cells_per_px
-    ).ceil() as u32 }, cells_per_px, reach_px }
+    Grid {
+        origin: window * -0.5
+        area: gpu::Area {
+            width: (window.x * cells_per_px).ceil() as u32
+            height: (window.y * cells_per_px).ceil() as u32
+        }
+        cells_per_px
+        reach_px
+    }
 }
 
 /// Where a point `p` pixels from the window's middle falls among the cells, a cell's middle

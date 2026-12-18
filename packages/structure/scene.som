@@ -690,9 +690,14 @@ fn flat_piece(
     let uv = (s: f32, y: f32) => vec2(f.u + s, f.va + (y - f.ya) * f.dv)
     let told = (s: f32, y: f32) => told_at(marks, f.y1, s, y)
     // How far a place is from the face's edges: from the start of its side and from its end, where the outline turns there, and above its bottom and below its top.
-    let edges = (s: f32, y: f32) => vec4(if f.sharp_start { (s - f.s0).min(FAR) } else { FAR }, if f.sharp_end {
-        (f.s1 - s).min(FAR)
-    } else { FAR }, (y - f.y0).min(FAR), (f.y1 - y).min(FAR))
+    let edges = (s: f32, y: f32) => vec4(
+        if f.sharp_start { (s - f.s0).min(FAR) } else { FAR }
+        if f.sharp_end {
+            (f.s1 - s).min(FAR)
+        } else { FAR }
+        (y - f.y0).min(FAR)
+        (f.y1 - y).min(FAR)
+    )
     let paint = paints.get(painted) else {
         built.quad_edged(
             tag

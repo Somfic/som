@@ -138,9 +138,11 @@ impl Params {
     /// exponent of its `exp(-k * distance)`.
     pub fn absorption(&self) -> Color<ColorSpace::Linear> {
         let d = .attenuation_distance.max(0.000001)
-        linear(-(.attenuation_color.r.max(0.0001)).ln() / d, -(.attenuation_color.g.max(0.0001)).ln() / d, -(
-            .attenuation_color.b.max(0.0001)
-        ).ln() / d)
+        linear(
+            -(.attenuation_color.r.max(0.0001)).ln() / d
+            -(.attenuation_color.g.max(0.0001)).ln() / d
+            -(.attenuation_color.b.max(0.0001)).ln() / d
+        )
     }
 }
 
@@ -225,17 +227,24 @@ impl Params {
                 1.0 + (.scatter_color.b - 1.0) * strength
             )
         }
-        Scattering { blur: if scatters { strength } else { 0.0 }, distance: if scatters {
-            linear(1.0 / k.r.max(floor), 1.0 / k.g.max(floor), 1.0 / k.b.max(floor))
-        } else {
-            linear(1.0, 1.0, 1.0)
-        }, shape: linear(
-            profile_shape(colour.r)
-            profile_shape(colour.g)
-            profile_shape(colour.b)
-        ), through, kept: linear((-k.r * thickness).exp() * tint.r, (-k.g * thickness).exp() * tint.g, (
-            -k.b * thickness
-        ).exp() * tint.b), thickness, colour, tail: .scatter_tail.clamp(0.0, 0.95) }
+        Scattering {
+            blur: if scatters { strength } else { 0.0 }
+            distance: if scatters {
+                linear(1.0 / k.r.max(floor), 1.0 / k.g.max(floor), 1.0 / k.b.max(floor))
+            } else {
+                linear(1.0, 1.0, 1.0)
+            }
+            shape: linear(profile_shape(colour.r), profile_shape(colour.g), profile_shape(colour.b))
+            through
+            kept: linear(
+                (-k.r * thickness).exp() * tint.r
+                (-k.g * thickness).exp() * tint.g
+                (-k.b * thickness).exp() * tint.b
+            )
+            thickness
+            colour
+            tail: .scatter_tail.clamp(0.0, 0.95)
+        }
     }
 
     /// The material as the real-time renderer's surfaces have it: a solid that scatters light under its surface is as matte as it looks (its colour the base colour's times what the
@@ -358,9 +367,11 @@ impl Brdf {
         let sheen_rough = p.sheen_roughness.clamp(0.0, 1.0)
         let reach = (p.ior - 1.0) / (p.ior + 1.0)
         let head_on = reach * reach
-        let dielectric = linear((head_on * p.specular_color.r).min(1.0), (head_on * p.specular_color.g).min(1.0), (
-            head_on * p.specular_color.b
-        ).min(1.0))
+        let dielectric = linear(
+            (head_on * p.specular_color.r).min(1.0)
+            (head_on * p.specular_color.g).min(1.0)
+            (head_on * p.specular_color.b).min(1.0)
+        )
         let transmission = p.transmission.clamp(0.0, 1.0) * (1.0 - metal)
         Brdf {
             matte: p.albedo * ((1.0 - metal) * (1.0 - transmission))

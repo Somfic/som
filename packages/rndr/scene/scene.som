@@ -95,9 +95,11 @@ pub fn pack_colour(c: Vec3) -> u32 {
 }
 
 /// The colour a word of `pack_colour` is.
-pub fn unpack_colour(word: u32) -> Vec3 = vec3((word & 255) as f32 / 255.0, ((word >> 8) & 255) as f32 / 255.0, (
-    (word >> 16) & 255
-) as f32 / 255.0)
+pub fn unpack_colour(word: u32) -> Vec3 = vec3(
+    (word & 255) as f32 / 255.0
+    ((word >> 8) & 255) as f32 / 255.0
+    ((word >> 16) & 255) as f32 / 255.0
+)
 
 /// Where a picture is on the surface, as `KHR_texture_transform` moves it: the two rows of a 2 by 3
 /// matrix, of the coordinate `(u, v, 1)`, and which set of texture coordinates it's of (0 or 1).
