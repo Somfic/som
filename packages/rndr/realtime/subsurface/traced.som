@@ -144,13 +144,13 @@ fn through_rays(
 
 /// Makes `frame.output.subsurface`, as `Diffusion` does: the change to the direct light where it scatters, for what the blur makes of the light that is scattered more than once and the rays of the rest, averaged over the last frames.
 pub struct Traced {
-    matte: wgpu::Kernel<Vec4>
-    blur: wgpu::Kernel<Vec4>
-    trace: wgpu::Kernel<Vec4>
-    smooth: wgpu::Kernel<Vec4>
-    settle: wgpu::Kernel<Vec4>
-    sky_matte: wgpu::Kernel<Vec4>
-    sky_blur: wgpu::Kernel<Vec4>
+    matte: wgpu::Span
+    blur: wgpu::Span
+    trace: wgpu::Span
+    smooth: wgpu::Span
+    settle: wgpu::Span
+    sky_matte: wgpu::Span
+    sky_blur: wgpu::Span
     sky: gpu::Image<Vec4>
     sky_change: gpu::Image<Vec4>
     light: gpu::Image<Vec4>
@@ -164,13 +164,13 @@ pub struct Traced {
 impl Traced {
     pub fn new(gpu: &mut wgpu::Gpu) -> Traced {
         Traced {
-            matte: wgpu::Kernel::empty()
-            blur: wgpu::Kernel::empty()
-            trace: wgpu::Kernel::empty()
-            smooth: wgpu::Kernel::empty()
-            settle: wgpu::Kernel::empty()
-            sky_matte: wgpu::Kernel::empty()
-            sky_blur: wgpu::Kernel::empty()
+            matte: wgpu::Span::new()
+            blur: wgpu::Span::new()
+            trace: wgpu::Span::new()
+            smooth: wgpu::Span::new()
+            settle: wgpu::Span::new()
+            sky_matte: wgpu::Span::new()
+            sky_blur: wgpu::Span::new()
             sky: gpu.image(1, 1)
             sky_change: gpu.image(1, 1)
             light: gpu.image(1, 1)
@@ -309,11 +309,11 @@ impl pipeline::Pass<realtime::Frame> for Traced {
         frame.output.subsurface.end(frame.counter)
         frame.output.scattered = true
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.matte.time_ms(gpu)
-        + self.sky_matte.time_ms(gpu)
-        + self.sky_blur.time_ms(gpu)
-        + self.blur.time_ms(gpu)
-        + self.trace.time_ms(gpu)
-        + self.smooth.time_ms(gpu)
-        + self.settle.time_ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.matte.ms(gpu)
+        + self.sky_matte.ms(gpu)
+        + self.sky_blur.ms(gpu)
+        + self.blur.ms(gpu)
+        + self.trace.ms(gpu)
+        + self.smooth.ms(gpu)
+        + self.settle.ms(gpu)
 }

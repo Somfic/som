@@ -167,8 +167,8 @@ pub fn accumulated(
 mod struct Accumulator {
     history: gpu::History<Vec4>
     seen: realtime::Fingerprint
-    average: wgpu::Kernel<Vec4>
-    blur: wgpu::Kernel<Vec4>
+    average: wgpu::Span
+    blur: wgpu::Span
 }
 
 impl Accumulator {
@@ -176,8 +176,8 @@ impl Accumulator {
         Accumulator {
             history: gpu::History::new(gpu.image(1, 1), gpu.image(1, 1))
             seen: realtime::Fingerprint { triangles: 0, parts: 0, low: vec3(0.0, 0.0, 0.0), high: vec3(0.0, 0.0, 0.0) }
-            average: wgpu::Kernel::empty()
-            blur: wgpu::Kernel::empty()
+            average: wgpu::Span::new()
+            blur: wgpu::Span::new()
         }
     }
 
@@ -286,20 +286,20 @@ impl Accumulator {
         self.seen = now
     }
 
-    mod fn ms(&mut self, gpu: &mut wgpu::Gpu) -> f32 = self.average.time_ms(gpu) + self.blur.time_ms(gpu)
+    mod fn ms(&mut self, gpu: &mut wgpu::Gpu) -> f32 = self.average.ms(gpu) + self.blur.ms(gpu)
 }
 
 /// Occlusion by ray: sky visibility measured. The model's triangles are put on the GPU when this is first picked, and
 /// again if the model is another (`Frame::ready_to_trace`).
 pub struct TracedOcclusion {
-    trace: wgpu::Kernel<Vec4>
+    trace: wgpu::Span
     accumulator: Accumulator
     raw: gpu::Image<Vec4>
 }
 
 impl TracedOcclusion {
     pub fn new(gpu: &mut wgpu::Gpu) -> TracedOcclusion {
-        TracedOcclusion { trace: wgpu::Kernel::empty(), accumulator: Accumulator::new(gpu), raw: gpu.image(1, 1) }
+        TracedOcclusion { trace: wgpu::Span::new(), accumulator: Accumulator::new(gpu), raw: gpu.image(1, 1) }
     }
 }
 
@@ -344,7 +344,7 @@ impl pipeline::Pass<realtime::Frame> for TracedOcclusion {
             HISTORY
         )
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.trace.time_ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.trace.ms(gpu)
         + self.accumulator.ms(gpu)
 }
 
@@ -621,9 +621,9 @@ fn ssao_occlusion(
 /// Occlusion by GTAO from `Point`s at `quality`: `Quality::Medium`, or `Low`, worked out at half the size. What
 /// `GroundTruthOcclusion` does, for a third of the time, or a fifth. Or, if it's `ssao`, by `ssao_occlusion`, at half the size.
 pub struct DepthOcclusion {
-    points_kernel: wgpu::Kernel<Point>
-    gtao: wgpu::Kernel<Vec4>
-    obscurance: wgpu::Kernel<Vec4>
+    points_kernel: wgpu::Span
+    gtao: wgpu::Span
+    obscurance: wgpu::Span
     accumulator: Accumulator
     points: gpu::Image<Point>
     raw: gpu::Image<Vec4>
@@ -634,9 +634,9 @@ pub struct DepthOcclusion {
 impl DepthOcclusion {
     pub fn new(gpu: &mut wgpu::Gpu, quality: realtime::Quality) -> DepthOcclusion {
         DepthOcclusion {
-            points_kernel: wgpu::Kernel::empty()
-            gtao: wgpu::Kernel::empty()
-            obscurance: wgpu::Kernel::empty()
+            points_kernel: wgpu::Span::new()
+            gtao: wgpu::Span::new()
+            obscurance: wgpu::Span::new()
             accumulator: Accumulator::new(gpu)
             points: gpu.image(1, 1)
             raw: gpu.image(1, 1)
@@ -733,22 +733,22 @@ impl pipeline::Pass<realtime::Frame> for DepthOcclusion {
             &mut frame.indirect.occlusion
         )
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.points_kernel.time_ms(gpu)
-        + (if self.ssao { self.obscurance.time_ms(gpu) } else { self.gtao.time_ms(gpu) })
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.points_kernel.ms(gpu)
+        + (if self.ssao { self.obscurance.ms(gpu) } else { self.gtao.ms(gpu) })
         + self.accumulator.ms(gpu)
 }
 
 /// Occlusion by GTAO: the G-buffer's positions and normals, and nothing else. What's off the screen or hidden behind
 /// something on it isn't there to be found, so what it gives is what the screen shows of the things near.
 pub struct GroundTruthOcclusion {
-    gtao: wgpu::Kernel<Vec4>
+    gtao: wgpu::Span
     accumulator: Accumulator
     raw: gpu::Image<Vec4>
 }
 
 impl GroundTruthOcclusion {
     pub fn new(gpu: &mut wgpu::Gpu) -> GroundTruthOcclusion {
-        GroundTruthOcclusion { gtao: wgpu::Kernel::empty(), accumulator: Accumulator::new(gpu), raw: gpu.image(1, 1) }
+        GroundTruthOcclusion { gtao: wgpu::Span::new(), accumulator: Accumulator::new(gpu), raw: gpu.image(1, 1) }
     }
 }
 
@@ -807,7 +807,7 @@ impl pipeline::Pass<realtime::Frame> for GroundTruthOcclusion {
             HISTORY
         )
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.gtao.time_ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.gtao.ms(gpu)
         + self.accumulator.ms(gpu)
 }
 
@@ -819,11 +819,11 @@ fn material_occlusion(g: gbuffer::Surface) -> Vec4 {
 
 /// Occlusion, from the model's occlusion pictures alone.
 pub struct MaterialOcclusion {
-    kernel: wgpu::Kernel<Vec4>
+    kernel: wgpu::Span
 }
 
 impl MaterialOcclusion {
-    pub fn new() -> MaterialOcclusion = MaterialOcclusion { kernel: wgpu::Kernel::empty() }
+    pub fn new() -> MaterialOcclusion = MaterialOcclusion { kernel: wgpu::Span::new() }
 }
 
 impl pipeline::Pass<realtime::Frame> for MaterialOcclusion {
@@ -840,5 +840,5 @@ impl pipeline::Pass<realtime::Frame> for MaterialOcclusion {
         let surfaces = &frame.gbuffer.surfaces
         self.kernel.fill(gpu, &mut frame.indirect.occlusion, (p) => material_occlusion(surfaces.get(p)))
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.kernel.time_ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.kernel.ms(gpu)
 }

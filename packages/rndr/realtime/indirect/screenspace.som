@@ -166,16 +166,16 @@ fn picture_reflected_light(
 /// Specular light from the frame before's picture, one march a pixel, over the sky's where it finds nothing. The world probes the sky's room is
 /// made of are kept up (`ProbeUpdate`), and it runs after them.
 pub struct ScreenReflection {
-    trace: wgpu::Kernel<Vec4>
-    apply: wgpu::Kernel<Vec4>
+    trace: wgpu::Span
+    apply: wgpu::Span
     hits: gpu::Image<Vec4>
     held: Held
 }
 
 impl ScreenReflection {
     pub fn new(gpu: &mut wgpu::Gpu) -> ScreenReflection = ScreenReflection {
-        trace: wgpu::Kernel::empty()
-        apply: wgpu::Kernel::empty()
+        trace: wgpu::Span::new()
+        apply: wgpu::Span::new()
         hits: gpu.image(1, 1)
         held: Held { materials: gpu.buffer(1) }
     }
@@ -266,6 +266,5 @@ impl pipeline::Pass<realtime::Frame> for ScreenReflection {
             )
         }
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.trace.time_ms(gpu)
-        + self.apply.time_ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.trace.ms(gpu) + self.apply.ms(gpu)
 }

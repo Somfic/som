@@ -82,9 +82,9 @@ mod fn lit_by_bounce(
 /// Diffuse light from the model, a ray for every pixel. The model's triangles are put on the GPU when this is first picked, and
 /// again if the model is another (`Frame::ready_to_trace`).
 pub struct TracedBounce {
-    trace: wgpu::Kernel<Vec4>
+    trace: wgpu::Span
     accumulator: Accumulator
-    apply: wgpu::Kernel<Vec4>
+    apply: wgpu::Span
     raw: gpu::Image<Vec4>
     light: gpu::Image<Vec4>
 }
@@ -92,9 +92,9 @@ pub struct TracedBounce {
 impl TracedBounce {
     pub fn new(gpu: &mut wgpu::Gpu) -> TracedBounce {
         TracedBounce {
-            trace: wgpu::Kernel::empty()
+            trace: wgpu::Span::new()
             accumulator: Accumulator::new(gpu)
-            apply: wgpu::Kernel::empty()
+            apply: wgpu::Span::new()
             raw: gpu.image(1, 1)
             light: gpu.image(1, 1)
         }
@@ -166,7 +166,7 @@ impl pipeline::Pass<realtime::Frame> for TracedBounce {
             )
         }
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.trace.time_ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.trace.ms(gpu)
         + self.accumulator.ms(gpu)
-        + self.apply.time_ms(gpu)
+        + self.apply.ms(gpu)
 }

@@ -8,7 +8,7 @@ fn composed(drawn: Vec4, dir: Vec3, sky: &scene::Sky) -> Vec4 {
 
 /// Adds what the lights drew and what everywhere else gives, diffuse and specular, and what scattering under surfaces changes (`subsurface/`), over the sky.
 pub struct Combine {
-    kernel: wgpu::Kernel<Vec4>
+    kernel: wgpu::Span
 }
 
 impl pipeline::Pass<realtime::Frame> for Combine {
@@ -42,9 +42,9 @@ impl pipeline::Pass<realtime::Frame> for Combine {
             )
         })
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.kernel.time_ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.kernel.ms(gpu)
 }
 
 impl Combine {
-    pub fn new() -> Combine = Combine { kernel: wgpu::Kernel::empty() }
+    pub fn new() -> Combine = Combine { kernel: wgpu::Span::new() }
 }

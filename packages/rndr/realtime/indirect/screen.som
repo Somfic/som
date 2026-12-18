@@ -521,7 +521,7 @@ fn screen_light(
 /// (`Accumulator`), which is what keeps a pixel near the edge of something from changing as the probes it takes change.
 pub struct ScreenProbes {
     accumulator: Accumulator
-    apply: wgpu::Kernel<Vec4>
+    apply: wgpu::Span
     raw: gpu::Image<Vec4>
     light: gpu::Image<Vec4>
     /// The picture of the light each level's probes keep, a frame before and now, and where level 1 and 2's probes are.
@@ -532,13 +532,13 @@ pub struct ScreenProbes {
     placed2: gpu::Image<Vec4>
     /// The first level's atlas with each probe's light shared with its neighbours' (`filtered_probe`), which the pixels gather from; the histories keep what the probes found, not this.
     shared0: gpu::Image<Vec4>
-    share0: wgpu::Kernel<Vec4>
-    place1: wgpu::Kernel<Vec4>
-    place2: wgpu::Kernel<Vec4>
-    trace0: wgpu::Kernel<Vec4>
-    trace1: wgpu::Kernel<Vec4>
-    trace2: wgpu::Kernel<Vec4>
-    gather: wgpu::Kernel<Vec4>
+    share0: wgpu::Span
+    place1: wgpu::Span
+    place2: wgpu::Span
+    trace0: wgpu::Span
+    trace1: wgpu::Span
+    trace2: wgpu::Span
+    gather: wgpu::Span
     seen: realtime::Fingerprint
     sun: Vec3
     kind: i32
@@ -548,7 +548,7 @@ impl ScreenProbes {
     pub fn new(gpu: &mut wgpu::Gpu) -> ScreenProbes {
         ScreenProbes {
             accumulator: Accumulator::new(gpu)
-            apply: wgpu::Kernel::empty()
+            apply: wgpu::Span::new()
             raw: gpu.image(1, 1)
             light: gpu.image(1, 1)
             history0: gpu::History::new(gpu.image(1, 1), gpu.image(1, 1))
@@ -557,13 +557,13 @@ impl ScreenProbes {
             placed1: gpu.image(1, 1)
             placed2: gpu.image(1, 1)
             shared0: gpu.image(1, 1)
-            share0: wgpu::Kernel::empty()
-            place1: wgpu::Kernel::empty()
-            place2: wgpu::Kernel::empty()
-            trace0: wgpu::Kernel::empty()
-            trace1: wgpu::Kernel::empty()
-            trace2: wgpu::Kernel::empty()
-            gather: wgpu::Kernel::empty()
+            share0: wgpu::Span::new()
+            place1: wgpu::Span::new()
+            place2: wgpu::Span::new()
+            trace0: wgpu::Span::new()
+            trace1: wgpu::Span::new()
+            trace2: wgpu::Span::new()
+            gather: wgpu::Span::new()
             seen: realtime::Fingerprint { triangles: 0, parts: 0, low: vec3(0.0, 0.0, 0.0), high: vec3(0.0, 0.0, 0.0) }
             sun: vec3(0.0, 1.0, 0.0)
             kind: 0
@@ -820,14 +820,14 @@ impl pipeline::Pass<realtime::Frame> for ScreenProbes {
         }
     }
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? {
-        self.place1.time_ms(gpu)
-            + self.place2.time_ms(gpu)
-            + self.share0.time_ms(gpu)
-            + self.trace0.time_ms(gpu)
-            + self.trace1.time_ms(gpu)
-            + self.trace2.time_ms(gpu)
-            + self.gather.time_ms(gpu)
+        self.place1.ms(gpu)
+            + self.place2.ms(gpu)
+            + self.share0.ms(gpu)
+            + self.trace0.ms(gpu)
+            + self.trace1.ms(gpu)
+            + self.trace2.ms(gpu)
+            + self.gather.ms(gpu)
             + self.accumulator.ms(gpu)
-            + self.apply.time_ms(gpu)
+            + self.apply.ms(gpu)
     }
 }

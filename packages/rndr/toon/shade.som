@@ -124,14 +124,14 @@ fn toon_light(
 
 /// Lights every pixel in bands, into `frame.output.direct`.
 pub struct Shade {
-    kernel: wgpu::Kernel<Vec4>
+    kernel: wgpu::Span
     held: direct::LightHeld
     looks: gpu::Buffer<Look>
 }
 
 impl Shade {
     pub fn new(gpu: &mut wgpu::Gpu, looks: &List<Look>) -> Shade = Shade {
-        kernel: wgpu::Kernel::empty()
+        kernel: wgpu::Span::new()
         held: direct::LightHeld { materials: gpu.buffer(1), lights: gpu.buffer(1) }
         looks: gpu.upload(looks.as_slice())
     }
@@ -176,5 +176,5 @@ impl pipeline::Pass<realtime::Frame> for Shade {
             )
         )
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.kernel.time_ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.kernel.ms(gpu)
 }

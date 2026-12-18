@@ -66,7 +66,7 @@ pub struct Expose {
 }
 
 impl Expose {
-    pub fn new(gpu: &wgpu::Gpu) -> Expose = Expose { time: wgpu::Span::new(gpu) }
+    pub fn new() -> Expose = Expose { time: wgpu::Span::new() }
 }
 
 impl<F: Target> pipeline::Pass<F> for Expose {
@@ -90,11 +90,11 @@ impl<F: Target> pipeline::Pass<F> for Expose {
 
 /// The picture, as it is.
 pub struct NoAntialias {
-    kernel: wgpu::Kernel<Vec4>
+    kernel: wgpu::Span
 }
 
 impl NoAntialias {
-    pub fn new() -> NoAntialias = NoAntialias { kernel: wgpu::Kernel::empty() }
+    pub fn new() -> NoAntialias = NoAntialias { kernel: wgpu::Span::new() }
 }
 
 impl<F: Target> pipeline::Pass<F> for NoAntialias {
@@ -105,23 +105,23 @@ impl<F: Target> pipeline::Pass<F> for NoAntialias {
         let picture = *frame.picture()
         self.kernel.fill(gpu, frame.finished_mut(), (p) => picture.get(p))
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &F) -> f32? = self.kernel.time_ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &F) -> f32? = self.kernel.ms(gpu)
 }
 
 /// Each frame blended with the one before's, a surface from where it was (`antialiased`, with the jitter taken in), and looking
 /// through a different place in each pixel each frame (the G-buffer's jitter), so the edges come to be smooth.
 pub struct TemporalAntialias {
     history: gpu::History<Vec4>
-    smooth: wgpu::Kernel<Vec4>
-    publish: wgpu::Kernel<Vec4>
+    smooth: wgpu::Span
+    publish: wgpu::Span
 }
 
 impl TemporalAntialias {
     pub fn new(gpu: &mut wgpu::Gpu) -> TemporalAntialias {
         TemporalAntialias {
             history: gpu::History::new(gpu.image(1, 1), gpu.image(1, 1))
-            smooth: wgpu::Kernel::empty()
-            publish: wgpu::Kernel::empty()
+            smooth: wgpu::Span::new()
+            publish: wgpu::Span::new()
         }
     }
 }
@@ -156,7 +156,7 @@ impl<F: Target> pipeline::Pass<F> for TemporalAntialias {
             self.publish.fill(gpu, frame.finished_mut(), (p) => done.get(p))
         }
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &F) -> f32? = self.smooth.time_ms(gpu) + self.publish.time_ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &F) -> f32? = self.smooth.ms(gpu) + self.publish.ms(gpu)
 }
 
 /// How much of the picture's contrast has to be an edge before it's smoothed (FXAA's own numbers): none under `FXAA_LEAST`, and a share of the
@@ -228,11 +228,11 @@ fn fxaa(picture: &gpu::Image<Vec4>, exposure: &gpu::Buffer<f32>, tonemap: Tonema
 
 /// The picture with its edges smoothed by FXAA: one frame's worth of pixels, so it needs nothing from the frame before and works while the camera moves.
 pub struct FxaaAntialias {
-    kernel: wgpu::Kernel<Vec4>
+    kernel: wgpu::Span
 }
 
 impl FxaaAntialias {
-    pub fn new() -> FxaaAntialias = FxaaAntialias { kernel: wgpu::Kernel::empty() }
+    pub fn new() -> FxaaAntialias = FxaaAntialias { kernel: wgpu::Span::new() }
 }
 
 impl<F: Target> pipeline::Pass<F> for FxaaAntialias {
@@ -245,5 +245,5 @@ impl<F: Target> pipeline::Pass<F> for FxaaAntialias {
         let tonemap = frame.settings().tonemap as u32
         self.kernel.fill(gpu, frame.finished_mut(), (p) => fxaa(&picture, &exposed, Tonemap::numbered(tonemap), p))
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &F) -> f32? = self.kernel.time_ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &F) -> f32? = self.kernel.ms(gpu)
 }

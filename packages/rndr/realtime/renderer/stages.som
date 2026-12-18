@@ -10,12 +10,12 @@ pub fn shadow_stage(gpu: &mut wgpu::Gpu) -> pipeline::Stage<realtime::Frame> {
     let mut stage: pipeline::Stage<realtime::Frame> = pipeline::Stage::new("shadows")
     let mut sun: pipeline::Slot<realtime::Frame> = pipeline::Slot::new("sun shadow")
     gpu.set_owner("pass: ShadowMap")
-    sun.add(shadows::ShadowMap::new(gpu))
+    sun.add(shadows::ShadowMap::new())
     gpu.set_owner("pass: SunCascadeMaps")
-    sun.add(shadows::SunCascadeMaps::new(gpu))
+    sun.add(shadows::SunCascadeMaps::new())
     stage.add(sun)
     gpu.set_owner("pass: LocalShadows")
-    stage.add(shadows::LocalShadows::new(gpu))
+    stage.add(shadows::LocalShadows::new())
     gpu.set_owner("pass: SunRays")
     stage.add(shadows::SunRays::new(gpu))
     gpu.set_owner("pass: SunSoft")
@@ -27,7 +27,7 @@ pub fn shadow_stage(gpu: &mut wgpu::Gpu) -> pipeline::Stage<realtime::Frame> {
 pub fn prepass_stage(gpu: &mut wgpu::Gpu) -> pipeline::Stage<realtime::Frame> {
     let mut stage: pipeline::Stage<realtime::Frame> = pipeline::Stage::new("prepass")
     gpu.set_owner("pass: DepthPrepass")
-    stage.add(prepass::DepthPrepass::new(gpu))
+    stage.add(prepass::DepthPrepass::new())
     stage
 }
 
@@ -168,7 +168,7 @@ mod fn post_stage(gpu: &mut wgpu::Gpu) -> pipeline::Stage<realtime::Frame> {
     antialiasing.add(post::FxaaAntialias::new())
     stage.add(antialiasing)
     gpu.set_owner("pass: Expose")
-    stage.add(post::Expose::new(gpu))
+    stage.add(post::Expose::new())
     stage
 }
 

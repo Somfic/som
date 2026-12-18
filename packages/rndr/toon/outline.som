@@ -99,14 +99,14 @@ fn line_at(
 
 /// Draws the lines over the lit picture, into `frame.output.picture`.
 pub struct Outline {
-    kernel: wgpu::Kernel<Vec4>
+    kernel: wgpu::Span
     materials: gpu::Buffer<scene::Material>
     looks: gpu::Buffer<Look>
 }
 
 impl Outline {
     pub fn new(gpu: &mut wgpu::Gpu, looks: &List<Look>) -> Outline = Outline {
-        kernel: wgpu::Kernel::empty()
+        kernel: wgpu::Span::new()
         materials: gpu.buffer(1)
         looks: gpu.upload(looks.as_slice())
     }
@@ -137,5 +137,5 @@ impl pipeline::Pass<realtime::Frame> for Outline {
             )
         })
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.kernel.time_ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.kernel.ms(gpu)
 }

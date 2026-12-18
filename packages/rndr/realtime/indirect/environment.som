@@ -198,13 +198,13 @@ pub struct Held {
 
 /// Diffuse light from the sky as an environment: looked up for every pixel.
 pub struct SkyDiffuse {
-    kernel: wgpu::Kernel<Vec4>
+    kernel: wgpu::Span
     held: Held
 }
 
 impl SkyDiffuse {
     pub fn new(gpu: &mut wgpu::Gpu) -> SkyDiffuse = SkyDiffuse {
-        kernel: wgpu::Kernel::empty()
+        kernel: wgpu::Span::new()
         held: Held { materials: gpu.buffer(1) }
     }
 }
@@ -232,7 +232,7 @@ impl pipeline::Pass<realtime::Frame> for SkyDiffuse {
             (p) => sky_diffuse(surfaces.get(p), occlusion.get(p), &held.materials, eye, scale, &sky)
         )
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.kernel.time_ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.kernel.ms(gpu)
 }
 
 /// How `sky_specular` finds how much of the sky a surface sees: by the occlusion alone, the world probes too, or the probes and rays
@@ -245,14 +245,14 @@ mod @const SKY_BY_RAYS: u32 = 2
 
 /// Specular light from the sky as an environment: the cube looked up along each pixel's reflection, at `quality`.
 pub struct SkySpecular {
-    kernel: wgpu::Kernel<Vec4>
+    kernel: wgpu::Span
     held: Held
     quality: realtime::Quality
 }
 
 impl SkySpecular {
     pub fn new(gpu: &mut wgpu::Gpu, quality: realtime::Quality) -> SkySpecular = SkySpecular {
-        kernel: wgpu::Kernel::empty()
+        kernel: wgpu::Span::new()
         held: Held { materials: gpu.buffer(1) }
         quality
     }
@@ -306,5 +306,5 @@ impl pipeline::Pass<realtime::Frame> for SkySpecular {
             )
         )
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.kernel.time_ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.kernel.ms(gpu)
 }

@@ -10,18 +10,18 @@
 //! ```
 //! struct Frame { light: gpu::Image<Vec4>, bounces: i32 }
 //!
-//! struct Shade { kernel: wgpu::Kernel<Vec4> }
+//! struct Shade { kernel: wgpu::Span }
 //! impl pipeline::Pass<Frame> for Shade {
 //!     fn name(&self) -> string = string::from("shade")
 //!     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
 //!         let bounces = frame.bounces
 //!         self.kernel.fill(gpu, &mut frame.light, (p) => light_at(p, bounces))
 //!     }
-//!     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32? = self.kernel.time_ms(gpu)
+//!     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32? = self.kernel.ms(gpu)
 //! }
 //!
 //! let mut light: pipeline::Stage<Frame> = pipeline::Stage::new("light")
-//! light.add(Shade { kernel: wgpu::Kernel::empty() })
+//! light.add(Shade { kernel: wgpu::Span::new() })
 //! let mut present: pipeline::Stage<Frame> = pipeline::Stage::new("present")
 //! present.add(Show {})
 //! let mut passes: pipeline::Pipeline<Frame> = pipeline::Pipeline::new()
@@ -38,8 +38,8 @@
 //! ```
 //!
 //! A pass makes its closures inside `run`, from what the frame holds now: what a closure captures
-//! is its uniforms, taken each time it runs, so a pass keeps a `wgpu::Kernel` as a field and gives
-//! it a closure made afresh.
+//! is its uniforms, taken each time it runs. A kernel the pass times is run through a `wgpu::Span` it
+//! keeps, `span.fill(gpu, …)`, which says how long it took (`ms`).
 
 use som::gpu
 use wgpu
