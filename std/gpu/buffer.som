@@ -1,0 +1,294 @@
+//! Buffers on the GPU: items a kernel fills and a shader reads (`Buffer`), read back (`Reading`), kept in step with the
+//! CPU's (`Synced`), added to by many threads at once (`Atomic`), and a group of threads' own (`Shared`, `tiled`).
+
+/// `len` `T`s on the GPU, in a storage buffer: what a compute kernel fills, and what a
+/// kernel or shader that captures it reads, with `get`. Its items are laid out as on the CPU,
+/// so the host copies an array of `T`s in and out as it is; they're made of 4-byte numbers
+/// (`f32`, `i32`, `u32`) and `bool`s, in vectors, arrays, structs, enums and optionals, a
+/// multiple of 4 bytes in all. Which buffer it is, `id`, is the graphics library's.
+///
+/// It's a handle, which copies as a number does: each copy names the same items. What writes
+/// it still takes it as `&mut`. A kernel that reads the buffer it fills, through a copy, is
+/// stopped when it's run, as the GPU can't give it one buffer both ways.
+pub struct Buffer<T> {
+    pub id: u32
+    pub len: usize
+}
+
+impl<T> Copy for Buffer<T> {}
+
+/// A buffer's `len` `T`s being read back without waiting for the GPU: `gpu.read_later`
+/// starts it, after the work given so far, and `gpu.take` copies them out once it's done, a
+/// frame or so on. Which reading it is, `id`, is the graphics library's; `taken` once copied
+/// out, as each is only once.
+pub struct Reading<T> {
+    pub id: u32
+    pub len: usize
+    pub taken: bool
+}
+
+impl<T> Buffer<T> {
+    /// Item `i`. Only on the GPU, where the items are: the host reads them back.
+    @require i < .len, "a position in it"
+    pub fn get(&self, i: usize) -> T {
+        // On the GPU the compiler reads the item instead: this is never run there.
+        @if GPU {
+            return som::mem::zeroed()
+        } else {
+            @fail "a buffer is only read on the GPU"
+        }
+    }
+
+    /// Item `i`, or past the end the last: for an index that can't be proven within it, such
+    /// as one read from another buffer. Only on the GPU. Cheaper there than checking `i` first,
+    /// as the read needn't wait for the check.
+    pub fn clamped(&self, _i: usize) -> T {
+        @if GPU {
+            return som::mem::zeroed()
+        } else {
+            @fail "a buffer is only read on the GPU"
+        }
+    }
+}
+
+impl<T> From<&Buffer<T>> for Uniform {
+    fn from(value: &Buffer<T>) -> Uniform = Buffer(value.id)
+}
+
+/// `N` `T`s kept on both sides: an array the CPU reads and changes as any other, `pixels[i]`,
+/// and a copy on the GPU, a buffer that a shader or kernel capturing it reads the same way,
+/// or with `get`. Changed on the CPU, it's sent before the next draw that captures it: once,
+/// however many changes there were, and not at all while nothing changes. Made by the
+/// graphics library, `gpu.synced([0; 2048])`; its items are laid out as a `Buffer`'s.
+///
+/// ```
+/// let mut display = gpu.synced([0 as i32; 2048]);
+/// display[at] = 1;
+/// gpu.fullscreen((frag) => if display[i] == 1 { white } else { black });
+/// ```
+pub struct Synced<T, N: usize> {
+    items: [T; N]
+    /// Which buffer the GPU's copy is, the graphics library's.
+    id: u32
+    /// Counts the changes, from 1: the library sends the items where it isn't what it sent
+    /// last.
+    version: u32
+}
+
+impl<T: Copy, N: usize> Synced<T, N> {
+    /// `items`, whose copy on the GPU is in buffer `id`, not sent yet: for the graphics
+    /// library, which makes the buffer.
+    pub fn new(id: u32, items: [T; N]) -> Synced<T, N> = Synced { items, id, version: 1 }
+
+    /// Item `i`: on the GPU, from its copy there.
+    @require i < N, "a position in it"
+    pub fn get(&self, i: usize) -> T {
+        // On the GPU the compiler reads the buffer instead: this is never run there.
+        @if GPU {
+            return som::mem::zeroed()
+        } else {
+            return .items[i]
+        }
+    }
+}
+
+impl<T, N: usize> Sized for Synced<T, N> {
+    prop len: usize = N
+}
+
+impl<T, N: usize> Index for Synced<T, N> {
+    type Item = T
+
+    fn at(&self, i: usize) -> &T = &.items[i]
+}
+
+/// Changing an item, or anything that could, counts as a change.
+impl<T, N: usize> IndexMut for Synced<T, N> {
+    fn at_mut(&mut self, i: usize) -> &mut T {
+        .version = .version + 1
+        &mut .items[i]
+    }
+}
+
+/// Its buffer, and its items with how many times they've changed, for the library to send
+/// them where that's not what it sent last.
+impl<T, N: usize> From<&Synced<T, N>> for Uniform {
+    fn from(value: &Synced<T, N>) -> Uniform = Synced(
+        Sending { id: value.id, items: &value.items as *, size: N * som::mem::size_of<T>(), version: value.version }
+    )
+}
+
+/// A `Synced`'s items as the library is given them: where they are on the CPU, how many
+/// bytes, and how many times they've changed. Read only while `each` is calling back.
+pub struct Sending {
+    /// Which buffer the GPU's copy is.
+    pub id: u32
+    pub items: *
+    pub size: usize
+    pub version: u32
+}
+
+impl Copy for Sending {}
+
+/// `len` 32-bit numbers on the GPU, `u32`s, `i32`s or `f32`s, that many threads of a kernel
+/// can change at once: added to, kept the most of, swapped. Each change is made whole, so none
+/// is lost to another made at the same moment, as it would be in a `Buffer`. What each gives
+/// back is the item as it was just before.
+///
+/// They're read and changed only on the GPU, in a kernel or a fragment shader that captures
+/// it. The host clears them (`gpu.clear`), and reads them back, or has a shader read them as
+/// any buffer's items, through `plain()`: the same memory, as a `Buffer`.
+///
+/// ```
+/// let counts: gpu::Atomic<u32> = gpu.atomics(256);
+/// histogram.each(&mut gpu, pixels.len, (i) => { counts.add(brightness(pixels.get(i)), 1); });
+/// ```
+pub struct Atomic<T> {
+    pub id: u32
+    pub len: usize
+}
+
+impl<T> Copy for Atomic<T> {}
+
+impl<T> Atomic<T> {
+    /// Its items as a `Buffer`: the same memory, read as any buffer's is.
+    pub fn plain(&self) -> Buffer<T> = Buffer { id: .id, len: .len }
+
+    /// Item `i`, as it is now.
+    @require i < .len, "a position in it"
+    pub fn get(&self, i: usize) -> T = on_gpu()
+
+    /// Makes item `i` `value`.
+    @require i < .len, "a position in it"
+    pub fn set(&self, i: usize, _value: T) {
+        @if !GPU {
+            @fail "an Atomic is only changed on the GPU"
+        }
+    }
+
+    /// Adds `value` to item `i`.
+    @require i < .len, "a position in it"
+    pub fn add(&self, i: usize, _value: T) -> T = on_gpu()
+
+    /// Takes `value` from item `i`.
+    @require i < .len, "a position in it"
+    pub fn sub(&self, i: usize, _value: T) -> T = on_gpu()
+
+    /// Makes item `i` the smaller of it and `value`.
+    @require i < .len, "a position in it"
+    pub fn min(&self, i: usize, _value: T) -> T = on_gpu()
+
+    /// Makes item `i` the larger of it and `value`.
+    @require i < .len, "a position in it"
+    pub fn max(&self, i: usize, _value: T) -> T = on_gpu()
+
+    /// Item `i`'s bits and `value`'s, each set where both are.
+    @require i < .len, "a position in it"
+    pub fn and_bits(&self, i: usize, _value: T) -> T = on_gpu()
+
+    /// Item `i`'s bits and `value`'s, each set where either is.
+    @require i < .len, "a position in it"
+    pub fn or_bits(&self, i: usize, _value: T) -> T = on_gpu()
+
+    /// Item `i`'s bits and `value`'s, each set where one of them is.
+    @require i < .len, "a position in it"
+    pub fn xor_bits(&self, i: usize, _value: T) -> T = on_gpu()
+
+    /// Makes item `i` `value`.
+    @require i < .len, "a position in it"
+    pub fn exchange(&self, i: usize, _value: T) -> T = on_gpu()
+}
+
+/// How many threads of a kernel run together, as a group: `lane()` is a thread's place in its
+/// group, `group()` the group's, and `Shared` memory is the group's own.
+pub @const GROUP: usize = 64
+
+/// `N` `T`s each group of a kernel's threads shares, made in the kernel with `shared()`: its
+/// threads can each put in a part, wait for the rest (`barrier()`), then all read all of it,
+/// faster than reading a buffer. `example/nbody` reads its bodies so, a tile at a time.
+pub struct Shared<T, N: usize> {
+    unused: u32
+}
+
+impl<T, N: usize> Shared<T, N> {
+    /// Item `i`.
+    @require i < N, "a position in it"
+    pub fn get(&self, i: usize) -> T = on_gpu()
+
+    /// Makes item `i` `value`.
+    @require i < N, "a position in it"
+    pub fn set(&self, i: usize, _value: T) {
+        @if !GPU {
+            @fail "`Shared` memory is only on the GPU"
+        }
+    }
+}
+
+/// Memory for this kernel's group of threads to share: a new `Shared` for each place it's
+/// written.
+pub fn shared<T, N: usize>() -> Shared<T, N> = on_gpu()
+
+/// Goes through every item of `items` in order, `step` making the next `A` from the one
+/// before, the item's index and the item, from `start`. The group's threads read the items a
+/// tile of `GROUP` at a time into memory they share, each fetching one, and wait for each other
+/// before going through it, rather than each reading every item from the buffer: what
+/// `example/nbody` does for each body's pull from all the others.
+///
+/// Every thread of the group has to call it, as it waits at barriers.
+///
+/// ```
+/// let pull = gpu::tiled(&bodies, vec2(0.0), (pull, j, other) => pull + pull_of(me, other));
+/// ```
+pub fn tiled<T: Copy, A: Copy, F: fn(A, usize, T) -> A>(items: &Buffer<T>, start: A, step: F) -> A {
+    let tile: Shared<T, 64> = shared()
+    let lane = lane()
+    let mut acc = start
+    let mut first: usize = 0
+    while first < items.len {
+        let at = first + lane
+        if at < items.len {
+            tile.set(lane, items.get(at))
+        }
+        barrier()
+        for j in 0..GROUP {
+            break if first + j >= items.len
+            acc = step(acc, first + j, tile.get(j))
+        }
+        barrier()
+        first = first + GROUP
+    }
+    acc
+}
+
+/// Like `tiled(items, start, step)`, but what's shared of each item is what `pick` makes of
+/// it: only what `step` needs, so less is fetched and kept, `(b) => Mass { at: b.pos, mass:
+/// b.mass }` of a body.
+pub fn tiled<T: Copy, S: Copy, A: Copy, P: fn(T) -> S, F: fn(A, usize, S) -> A>(
+    items: &Buffer<T>
+    pick: P
+    start: A
+    step: F
+) -> A {
+    let tile: Shared<S, 64> = shared()
+    let lane = lane()
+    let mut acc = start
+    let mut first: usize = 0
+    while first < items.len {
+        let at = first + lane
+        if at < items.len {
+            tile.set(lane, pick(items.get(at)))
+        }
+        barrier()
+        for j in 0..GROUP {
+            break if first + j >= items.len
+            acc = step(acc, first + j, tile.get(j))
+        }
+        barrier()
+        first = first + GROUP
+    }
+    acc
+}
+
+impl<T> From<&Atomic<T>> for Uniform {
+    fn from(value: &Atomic<T>) -> Uniform = Atomic(value.id)
+}
