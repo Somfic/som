@@ -72,6 +72,10 @@ mod @const UNIFORM_WORDS: usize = 1024
 /// sent: how many bytes, and how far apart slices start, as WebGPU's dynamic offsets are.
 @const RING_BYTES: usize = 1048576
 @const SLICE_ALIGN: usize = 256
+/// The most draws counted on the GPU (`Material::draw_counted`) recorded before they're sent:
+/// each a slot of `counted`, five words as WebGPU's indirect draws read them.
+@const MOST_COUNTED: usize = 4096
+@const COUNTED_WORDS: usize = 5
 /// The most passes recorded before they're sent: Metal loses the device past about 1300 in
 /// one command buffer. Dispatches sharing a pass don't count: 10000 in one are fine.
 mod @const MAX_PASSES: u32 = 512
@@ -170,6 +174,12 @@ pub struct Gpu {
     mod ring: WGPUBufferImpl
     ring_data: List<u32>
     ring_used: usize
+    /// The draws counted on the GPU, each a slot of `counted`: its range of indices written to
+    /// it just before the work is sent, as the uniforms are, and how many times it's drawn
+    /// copied in by the GPU; `counted_used` slots so far.
+    counted: WGPUBufferImpl
+    counted_data: List<u32>
+    counted_used: usize
     /// Passes recorded since the last send.
     passes: u32
     /// This frame's: what's drawn to, and whether it's been cleared yet.
@@ -583,6 +593,9 @@ impl Gpu {
             ring: uniform_ring(device)
             ring_data: zeroed_words(RING_BYTES / 4)
             ring_used: 0
+            counted: counted_slots(device)
+            counted_data: zeroed_words(MOST_COUNTED * COUNTED_WORDS)
+            counted_used: 0
             passes: 0
             frame: zeroed()
             view: zeroed()
@@ -713,13 +726,22 @@ impl Gpu {
         self.height = height
         let points = window.points().x
         self.scale = if points > 0 { width as f32 / points as f32 } else { 1.0 }
-        let config = WGPUSurfaceConfiguration { device: self.device, format: self.format, usage: if self.copyable {
-            WGPUTextureUsage::RenderAttachment | WGPUTextureUsage::CopySrc
-        } else {
-            WGPUTextureUsage::RenderAttachment
-        }, width: width as u32, height: height as u32, alpha_mode: if self.transparent {
-            WGPUCompositeAlphaMode::Premultiplied
-        } else { WGPUCompositeAlphaMode::Auto }, present_mode: self.present, ..WGPUSurfaceConfiguration::INIT }
+        let config = WGPUSurfaceConfiguration {
+            device: self.device
+            format: self.format
+            usage: if self.copyable {
+                WGPUTextureUsage::RenderAttachment | WGPUTextureUsage::CopySrc
+            } else {
+                WGPUTextureUsage::RenderAttachment
+            }
+            width: width as u32
+            height: height as u32
+            alpha_mode: if self.transparent {
+                WGPUCompositeAlphaMode::Premultiplied
+            } else { WGPUCompositeAlphaMode::Auto }
+            present_mode: self.present
+            ..WGPUSurfaceConfiguration::INIT
+        }
         wgpu_surface_configure(self.surface, &config)
 
         // A depth buffer as big.
@@ -980,6 +1002,35 @@ impl Gpu {
         at as u32
     }
 
+    /// How many times a draw of `count` indices from `first` is drawn: `instances`, or, with
+    /// `from`, a storage buffer, as many as its first `u32` says when the GPU gets to the draw.
+    /// That's copied into a slot of `counted` by the GPU, recorded now, before the draw's pass.
+    mod fn times(&mut self, first: u32, count: u32, instances: u32, from: WGPUBufferImpl?) -> Times {
+        if !from {
+            return Times { instances, counted: false, offset: 0 }
+        }
+        if self.counted_used == MOST_COUNTED {
+            self.send()
+        }
+        let slot = self.counted_used
+        self.counted_used += 1
+        let words = [count, 0, first, 0, 0]
+        memcpy(self.counted_data.as_slice_mut() as * + slot * COUNTED_WORDS * 4, &words as *, COUNTED_WORDS * 4)
+        let offset = (slot * COUNTED_WORDS * 4) as u64
+        let encoder = self.encoder()
+        wgpu_command_encoder_copy_buffer_to_buffer(encoder, from, 0, self.counted, offset + 4, 4)
+        Times { instances: 1, counted: true, offset }
+    }
+
+    /// Draws `count` indices from `first` of what's bound to `pass`, `times` times.
+    mod fn draw_indexed(&self, pass: WGPURenderPassEncoderImpl, count: u32, first: u32, times: Times) {
+        if times.counted {
+            wgpu_render_pass_encoder_draw_indexed_indirect(pass, self.counted, times.offset)
+        } else {
+            wgpu_render_pass_encoder_draw_indexed(pass, count, times.instances, first, 0, 0)
+        }
+    }
+
     /// Sends what's recorded, its uniforms written first: the GPU runs it, in the order it
     /// was recorded, before anything sent after.
     pub fn send(&mut self) {
@@ -987,6 +1038,11 @@ impl Gpu {
             wgpu_queue_write_buffer(self.queue, self.ring, 0, self.ring_data.as_slice() as *, self.ring_used)
             @if PROFILING { som::profile::sent("uniforms", self.ring_used) }
             self.ring_used = 0
+        }
+        if self.counted_used > 0 {
+            let bytes = self.counted_used * COUNTED_WORDS * 4
+            wgpu_queue_write_buffer(self.queue, self.counted, 0, self.counted_data.as_slice() as *, bytes)
+            self.counted_used = 0
         }
         if !self.has_pending {
             return
@@ -1030,6 +1086,29 @@ impl Gpu {
 }
 
 /// The uniform buffer slices of which each draw and dispatch is given.
+/// How many times a draw is drawn: `instances`, or as many as the GPU copies into slot
+/// `offset` of the `counted` draws (`Gpu::times`).
+@Copy
+mod struct Times {
+    mod instances: u32
+    mod counted: bool
+    mod offset: u64
+}
+
+impl Times {
+    /// Whether nothing is drawn: none, known now.
+    mod prop nothing: bool = !.counted && .instances == 0
+}
+
+fn counted_slots(device: WGPUDeviceImpl) -> WGPUBufferImpl {
+    let d = WGPUBufferDescriptor {
+        usage: WGPUBufferUsage::Indirect | WGPUBufferUsage::CopyDst
+        size: (MOST_COUNTED * COUNTED_WORDS * 4) as u64
+        ..WGPUBufferDescriptor::INIT
+    }
+    wgpu_device_create_buffer(device, &d)
+}
+
 fn uniform_ring(device: WGPUDeviceImpl) -> WGPUBufferImpl {
     let d = WGPUBufferDescriptor {
         usage: WGPUBufferUsage::Uniform | WGPUBufferUsage::CopyDst

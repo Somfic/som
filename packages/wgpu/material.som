@@ -460,41 +460,64 @@ impl<A, U, K> Material<A, U, K> {
         mesh: &Mesh<A>
         uniforms: U
         instances: u32
+    ) = self.draw_times(gpu, into, mesh, uniforms, instances, none)
+
+    /// `mesh`'s triangles drawn as many times as `count`'s first item says when the GPU gets
+    /// to the draw: a number a kernel worked out, so it's never read back. The particles alive,
+    /// each kernel run that keeps one adding it to a list and 1 to `count`, are drawn without
+    /// a draw for each dead one: the vertex shader reads which from the list, by
+    /// `gpu::instance()`.
+    pub fn draw_counted<D: Destination<K>>(
+        &mut self
+        gpu: &mut Gpu
+        into: D
+        mesh: &Mesh<A>
+        uniforms: U
+        count: &gpu::Atomic<u32>
+    ) = self.draw_times(gpu, into, mesh, uniforms, 0, gpu.storage_buffer(count.id))
+
+    /// `draw_instanced`, or with `counted`, `draw_counted` of that buffer.
+    fn draw_times<D: Destination<K>>(
+        &mut self
+        gpu: &mut Gpu
+        into: D
+        mesh: &Mesh<A>
+        uniforms: U
+        instances: u32
+        counted: WGPUBufferImpl?
     ) {
-        match into.place() {
+        let place = into.place()
+        let (first, count) = match place {
+            Place::Clip(c) => (c.first, c.count)
+            _ => (0, mesh.index_count)
+        }
+        if count == 0 {
+            return
+        }
+        let times = gpu.times(first, count, instances, counted)
+        match place {
             Place::Screen => {
                 let (width, height) = (gpu.width as u32, gpu.height as u32)
-                self.draw_inner(gpu, mesh, uniforms, 0, mesh.index_count, 0, 0, width, height, instances)
+                self.draw_inner(gpu, mesh, uniforms, 0, mesh.index_count, 0, 0, width, height, times)
             }
-            Place::Clip(c) => self.draw_inner(
-                gpu
-                mesh
-                uniforms
-                c.first
-                c.count
-                c.x
-                c.y
-                c.width
-                c.height
-                instances
-            )
-            Place::Target(target) => self.draw_target(gpu, target.at_mut(0), mesh, uniforms, instances)
-            Place::Layer(l) => self.draw_to_layer(gpu, &l.array, l.layer, l.level, mesh, uniforms, instances)
-            Place::Face(f) => self.draw_to_face(gpu, &f.cube, f.face, f.level, mesh, uniforms, instances)
-            Place::Depths(d) => self.draw_depth(gpu, &d.map, d.layer, mesh, uniforms, instances)
+            Place::Clip(c) => self.draw_inner(gpu, mesh, uniforms, c.first, c.count, c.x, c.y, c.width, c.height, times)
+            Place::Target(target) => self.draw_target(gpu, target.at_mut(0), mesh, uniforms, times)
+            Place::Layer(l) => self.draw_to_layer(gpu, &l.array, l.layer, l.level, mesh, uniforms, times)
+            Place::Face(f) => self.draw_to_face(gpu, &f.cube, f.face, f.level, mesh, uniforms, times)
+            Place::Depths(d) => self.draw_depth(gpu, &d.map, d.layer, mesh, uniforms, times)
             Place::Image(image) => {
                 let mut image = image
-                self.draw_to(gpu, &mut image, mesh, uniforms, instances)
+                self.draw_to(gpu, &mut image, mesh, uniforms, times)
             }
             Place::ImageDepths(image) => {
                 let mut image = image
-                self.draw_depth_to(gpu, &mut image, mesh, uniforms, instances)
+                self.draw_depth_to(gpu, &mut image, mesh, uniforms, times)
             }
         }
     }
 
-    fn draw_target(&mut self, gpu: &mut Gpu, target: &mut Target, mesh: &Mesh<A>, uniforms: U, instances: u32) {
-        if mesh.index_count == 0 || instances == 0 {
+    fn draw_target(&mut self, gpu: &mut Gpu, target: &mut Target, mesh: &Mesh<A>, uniforms: U, times: Times) {
+        if mesh.index_count == 0 || times.nothing {
             return
         }
         let format = if target.hdr { WGPUTextureFormat::RGBA16Float } else { WGPUTextureFormat::RGBA8Unorm }
@@ -526,11 +549,17 @@ impl<A, U, K> Material<A, U, K> {
             clear_value: WGPUColor { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }
             ..WGPURenderPassColorAttachment::INIT
         }
-        let depth = WGPURenderPassDepthStencilAttachment { view: target.depth, depth_load_op: if first {
-            WGPULoadOp::Clear
-        } else {
-            WGPULoadOp::Load
-        }, depth_store_op: WGPUStoreOp::Store, depth_clear_value: 1.0, ..WGPURenderPassDepthStencilAttachment::INIT }
+        let depth = WGPURenderPassDepthStencilAttachment {
+            view: target.depth
+            depth_load_op: if first {
+                WGPULoadOp::Clear
+            } else {
+                WGPULoadOp::Load
+            }
+            depth_store_op: WGPUStoreOp::Store
+            depth_clear_value: 1.0
+            ..WGPURenderPassDepthStencilAttachment::INIT
+        }
         let mut pass_descriptor = WGPURenderPassDescriptor {
             color_attachment_count: 1
             color_attachments: &attachment as *
@@ -551,7 +580,7 @@ impl<A, U, K> Material<A, U, K> {
             0
             mesh.index_count as u64 * 4
         )
-        wgpu_render_pass_encoder_draw_indexed(pass, mesh.index_count, instances, 0, 0, 0)
+        gpu.draw_indexed(pass, mesh.index_count, 0, times)
         wgpu_render_pass_encoder_end(pass)
         wgpu_render_pass_encoder_release(pass)
     }
@@ -564,7 +593,7 @@ impl<A, U, K> Material<A, U, K> {
         level: i32
         mesh: &Mesh<A>
         uniforms: U
-        instances: u32
+        times: Times
     ) {
         if layer < 0 || layer >= array.layers || level < 0 || level >= array.levels {
             @fail("a layer or level that the texture hasn't")
@@ -580,7 +609,7 @@ impl<A, U, K> Material<A, U, K> {
             down
             mesh
             uniforms
-            instances
+            times
             LAYERS_ID | array.id
             "a texture array"
         )
@@ -594,14 +623,14 @@ impl<A, U, K> Material<A, U, K> {
         level: i32
         mesh: &Mesh<A>
         uniforms: U
-        instances: u32
+        times: Times
     ) {
         if face < 0 || face >= 6 || level < 0 || level >= cube.levels {
             @fail("a face or level that the cube hasn't")
         }
         let slot = cube.id as usize + (level * 6 + face) as usize
         let across = (cube.size >> level as u32).max(1)
-        self.draw_layered(gpu, slot, cube.hdr, across, across, mesh, uniforms, instances, CUBE_ID | cube.id, "a cube")
+        self.draw_layered(gpu, slot, cube.hdr, across, across, mesh, uniforms, times, CUBE_ID | cube.id, "a cube")
     }
 
     fn draw_layered(
@@ -613,14 +642,14 @@ impl<A, U, K> Material<A, U, K> {
         height: i32
         mesh: &Mesh<A>
         uniforms: U
-        instances: u32
+        times: Times
         drawn_to: u32
         what: string
     ) {
         if slot >= MAX_LOADED {
             @fail("a texture that isn't made")
         }
-        if mesh.index_count == 0 || instances == 0 {
+        if mesh.index_count == 0 || times.nothing {
             return
         }
         let format = if hdr { WGPUTextureFormat::RGBA16Float } else { WGPUTextureFormat::RGBA8Unorm }
@@ -667,7 +696,7 @@ impl<A, U, K> Material<A, U, K> {
             0
             mesh.index_count as u64 * 4
         )
-        wgpu_render_pass_encoder_draw_indexed(pass, mesh.index_count, 1, 0, 0, 0)
+        gpu.draw_indexed(pass, mesh.index_count, 0, times)
         wgpu_render_pass_encoder_end(pass)
         wgpu_render_pass_encoder_release(pass)
     }
@@ -679,12 +708,12 @@ impl<A, U, K> Material<A, U, K> {
         layer: i32
         mesh: &Mesh<A>
         uniforms: U
-        instances: u32
+        times: Times
     ) {
         if layer < 0 || layer >= map.layers {
             @fail("a layer that the depth map hasn't")
         }
-        if mesh.index_count == 0 || instances == 0 {
+        if mesh.index_count == 0 || times.nothing {
             return
         }
         let mut packing = Packing::new()
@@ -708,11 +737,17 @@ impl<A, U, K> Material<A, U, K> {
             gpu.rendering
         } else {
             let encoder = gpu.encoder()
-            let depth = WGPURenderPassDepthStencilAttachment { view: gpu.views[slot], depth_load_op: if first {
-                WGPULoadOp::Clear
-            } else {
-                WGPULoadOp::Load
-            }, depth_store_op: WGPUStoreOp::Store, depth_clear_value: 1.0, ..WGPURenderPassDepthStencilAttachment::INIT }
+            let depth = WGPURenderPassDepthStencilAttachment {
+                view: gpu.views[slot]
+                depth_load_op: if first {
+                    WGPULoadOp::Clear
+                } else {
+                    WGPULoadOp::Load
+                }
+                depth_store_op: WGPUStoreOp::Store
+                depth_clear_value: 1.0
+                ..WGPURenderPassDepthStencilAttachment::INIT
+            }
             let mut pass_descriptor = WGPURenderPassDescriptor {
                 color_attachment_count: 0
                 depth_stencil_attachment: &depth as *
@@ -733,7 +768,7 @@ impl<A, U, K> Material<A, U, K> {
             0
             mesh.index_count as u64 * 4
         )
-        wgpu_render_pass_encoder_draw_indexed(pass, mesh.index_count, instances, 0, 0, 0)
+        gpu.draw_indexed(pass, mesh.index_count, 0, times)
     }
 
     fn draw_inner(
@@ -747,9 +782,9 @@ impl<A, U, K> Material<A, U, K> {
         y: u32
         width: u32
         height: u32
-        instances: u32
+        times: Times
     ) {
-        if !gpu.drawing || count == 0 || width == 0 || height == 0 || instances == 0 {
+        if !gpu.drawing || count == 0 || width == 0 || height == 0 || times.nothing {
             return
         }
         let mut packing = Packing::new()
@@ -796,7 +831,7 @@ impl<A, U, K> Material<A, U, K> {
             0
             mesh.index_count as u64 * 4
         )
-        wgpu_render_pass_encoder_draw_indexed(pass, count, instances, first, 0, 0)
+        gpu.draw_indexed(pass, count, first, times)
     }
 
     fn draw_depth_to<T>(
@@ -805,12 +840,12 @@ impl<A, U, K> Material<A, U, K> {
         image: &mut gpu::Image<T>
         mesh: &Mesh<A>
         uniforms: U
-        instances: u32
+        times: Times
     ) {
         if self.outputs.len == 0 {
             @fail("a material draws `ImageDepths` when it's `mirroring` the one drawn to the image")
         }
-        if mesh.index_count == 0 || image.len == 0 || instances == 0 {
+        if mesh.index_count == 0 || image.len == 0 || times.nothing {
             return
         }
         let mut packing = Packing::new()
@@ -832,11 +867,17 @@ impl<A, U, K> Material<A, U, K> {
             gpu.rendering
         } else {
             let encoder = gpu.encoder()
-            let depth = WGPURenderPassDepthStencilAttachment { view: target.depth_view, depth_load_op: if first {
-                WGPULoadOp::Clear
-            } else {
-                WGPULoadOp::Load
-            }, depth_store_op: WGPUStoreOp::Store, depth_clear_value: 1.0, ..WGPURenderPassDepthStencilAttachment::INIT }
+            let depth = WGPURenderPassDepthStencilAttachment {
+                view: target.depth_view
+                depth_load_op: if first {
+                    WGPULoadOp::Clear
+                } else {
+                    WGPULoadOp::Load
+                }
+                depth_store_op: WGPUStoreOp::Store
+                depth_clear_value: 1.0
+                ..WGPURenderPassDepthStencilAttachment::INIT
+            }
             let mut pass_descriptor = WGPURenderPassDescriptor {
                 color_attachment_count: 0
                 depth_stencil_attachment: &depth as *
@@ -857,11 +898,11 @@ impl<A, U, K> Material<A, U, K> {
             0
             mesh.index_count as u64 * 4
         )
-        wgpu_render_pass_encoder_draw_indexed(pass, mesh.index_count, instances, 0, 0, 0)
+        gpu.draw_indexed(pass, mesh.index_count, 0, times)
     }
 
-    fn draw_to<T>(&mut self, gpu: &mut Gpu, image: &mut gpu::Image<T>, mesh: &Mesh<A>, uniforms: U, instances: u32) {
-        if mesh.index_count == 0 || image.len == 0 || instances == 0 {
+    fn draw_to<T>(&mut self, gpu: &mut Gpu, image: &mut gpu::Image<T>, mesh: &Mesh<A>, uniforms: U, times: Times) {
+        if mesh.index_count == 0 || image.len == 0 || times.nothing {
             return
         }
         let mut packing = Packing::new()
@@ -889,22 +930,29 @@ impl<A, U, K> Material<A, U, K> {
             let encoder = gpu.encoder()
             let mut attachments: Array<WGPURenderPassColorAttachment, MOST_TARGETS> = Array::empty()
             for i in 0..MOST_TARGETS if i < target.count {
-                attachments.push(WGPURenderPassColorAttachment { view: target.views[i], load_op: if first {
+                attachments.push(WGPURenderPassColorAttachment {
+                    view: target.views[i]
+                    load_op: if first {
+                        WGPULoadOp::Clear
+                    } else {
+                        WGPULoadOp::Load
+                    }
+                    store_op: WGPUStoreOp::Store
+                    clear_value: WGPUColor { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }
+                    ..WGPURenderPassColorAttachment::INIT
+                })
+            }
+            let depth = WGPURenderPassDepthStencilAttachment {
+                view: target.depth_view
+                depth_load_op: if depths_first {
                     WGPULoadOp::Clear
                 } else {
                     WGPULoadOp::Load
-                }, store_op: WGPUStoreOp::Store, clear_value: WGPUColor {
-                    r: 0.0
-                    g: 0.0
-                    b: 0.0
-                    a: 0.0
-                }, ..WGPURenderPassColorAttachment::INIT })
+                }
+                depth_store_op: WGPUStoreOp::Store
+                depth_clear_value: 1.0
+                ..WGPURenderPassDepthStencilAttachment::INIT
             }
-            let depth = WGPURenderPassDepthStencilAttachment { view: target.depth_view, depth_load_op: if depths_first {
-                WGPULoadOp::Clear
-            } else {
-                WGPULoadOp::Load
-            }, depth_store_op: WGPUStoreOp::Store, depth_clear_value: 1.0, ..WGPURenderPassDepthStencilAttachment::INIT }
             let mut pass_descriptor = WGPURenderPassDescriptor {
                 color_attachment_count: attachments.len
                 color_attachments: attachments.as_ptr() as *
@@ -935,7 +983,7 @@ impl<A, U, K> Material<A, U, K> {
             0
             mesh.index_count as u64 * 4
         )
-        wgpu_render_pass_encoder_draw_indexed(pass, mesh.index_count, instances, 0, 0, 0)
+        gpu.draw_indexed(pass, mesh.index_count, 0, times)
     }
 
     fn load(&mut self, gpu: &mut Gpu, packing: &Packing, uniforms: &U) {
@@ -1006,15 +1054,24 @@ impl<A, U, K> Material<A, U, K> {
         // No depth buffer for what's drawn to a layer.
         let depth_state: * = if self.layered && !self.target_depth { null() } else { &depth as * }
         let multisample = WGPUMultisampleState { count: self.samples, ..WGPUMultisampleState::INIT }
-        let d = WGPURenderPipelineDescriptor { label: label(if self.depth_only { self.vertex.c_str } else {
-            self.fragment.c_str
-        }), layout: self.bindings.pipeline_layout, vertex: WGPUVertexState {
-            module: vertex_module
-            entry_point: view("vs_main")
-            buffer_count: 1
-            buffers: &layout as *
-            ..WGPUVertexState::INIT
-        }, primitive: TRIANGLES, depth_stencil: depth_state, multisample, fragment: fragment_state, ..WGPURenderPipelineDescriptor::INIT }
+        let d = WGPURenderPipelineDescriptor {
+            label: label(if self.depth_only { self.vertex.c_str } else {
+                self.fragment.c_str
+            })
+            layout: self.bindings.pipeline_layout
+            vertex: WGPUVertexState {
+                module: vertex_module
+                entry_point: view("vs_main")
+                buffer_count: 1
+                buffers: &layout as *
+                ..WGPUVertexState::INIT
+            }
+            primitive: TRIANGLES
+            depth_stencil: depth_state
+            multisample
+            fragment: fragment_state
+            ..WGPURenderPipelineDescriptor::INIT
+        }
         self.pipeline = wgpu_device_create_render_pipeline(gpu.device, &d)
         self.loaded = true
     }

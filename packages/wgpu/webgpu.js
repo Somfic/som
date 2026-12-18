@@ -643,6 +643,10 @@ export default function ({ som, options }) {
         get(pass).drawIndexed(indices, instances, firstIndex, baseVertex, firstInstance);
     }
 
+    function wgpu_render_pass_encoder_draw_indexed_indirect(pass, buffer, offset) {
+        get(pass).drawIndexedIndirect(get(buffer), Number(offset));
+    }
+
     function wgpu_render_pass_encoder_end(pass) {
         get(pass).end();
     }
@@ -714,6 +718,7 @@ export default function ({ som, options }) {
         wgpu_render_pass_encoder_set_index_buffer,
         wgpu_render_pass_encoder_draw,
         wgpu_render_pass_encoder_draw_indexed,
+        wgpu_render_pass_encoder_draw_indexed_indirect,
         wgpu_render_pass_encoder_end,
         wgpu_command_encoder_begin_compute_pass,
         wgpu_compute_pass_encoder_set_pipeline,
