@@ -291,9 +291,16 @@ impl<'l, 'a> FnBuilder<'l, 'a> {
         result
     }
 
+    /// Each distinct type in them itself, `Color<Linear>`, so the instance and the impl it
+    /// calls are its own: see [`Subst::apply_kept`].
     pub(super) fn type_args(&mut self, expr: Id<Expr>) -> Vec<TypeId> {
         let args = self.typed.type_args(expr).to_vec();
-        args.into_iter().map(|t| self.ty(t)).collect()
+        (args.into_iter())
+            .map(|t| {
+                self.ty(t);
+                self.subst.apply_kept(&mut self.l.mir.types, t)
+            })
+            .collect()
     }
 
     /// With this instance's type arguments filled in.

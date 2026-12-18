@@ -415,17 +415,33 @@ impl<'a> Subst<'a> {
         }
     }
 
+    /// For a value's type: each distinct type in it what it's made like, as MIR has it.
     pub(super) fn apply(&self, types: &mut TypeTable, ty: TypeId) -> TypeId {
-        let replaced = self.replace(types, ty);
-        let resolved = resolve_assoc(types, self.impls, replaced);
-        closures_as_structs(types, resolved)
+        self.apply_as(types, ty, false)
     }
 
-    fn replace(&self, types: &mut TypeTable, ty: TypeId) -> TypeId {
+    /// For a type argument: each distinct type in it itself, `Color<Linear>`, not the
+    /// `Vector<3, f32>` it's made like, so an instance for it, and the impl it calls, is
+    /// told apart from one for another made like the same.
+    pub(super) fn apply_kept(&self, types: &mut TypeTable, ty: TypeId) -> TypeId {
+        self.apply_as(types, ty, true)
+    }
+
+    fn apply_as(&self, types: &mut TypeTable, ty: TypeId, kept: bool) -> TypeId {
+        let replaced = self.replace(types, ty, kept);
+        let resolved = resolve_assoc(types, self.impls, replaced, kept);
+        closures_as_structs(types, resolved, kept)
+    }
+
+    fn replace(&self, types: &mut TypeTable, ty: TypeId, kept: bool) -> TypeId {
         if self.map.is_empty() {
             return ty;
         }
-        match types.get(ty).clone() {
+        let parts = match kept {
+            true => types.parts(ty).clone(),
+            false => types.get(ty).clone(),
+        };
+        match parts {
             Ty::Param(def) => self
                 .map
                 .iter()
@@ -433,7 +449,7 @@ impl<'a> Subst<'a> {
                 .map_or(ty, |(_, t)| *t),
             other if other.children().is_empty() => ty,
             other => {
-                let applied = other.map_children(|child| self.replace(types, child));
+                let applied = other.map_children(|child| self.replace(types, child, kept));
                 let applied = types.intern(applied);
                 // `N + 1` with `N` filled in adds up: `3 + 1` is `4`.
                 types.normalize(applied)
@@ -467,12 +483,15 @@ pub(super) fn internal_function(
 
 /// `ty` with each closure's type the struct it is in MIR, one holding its captures, and each
 /// `any Trait` the struct it is, one holding its value's methods.
-fn closures_as_structs(types: &mut TypeTable, ty: TypeId) -> TypeId {
-    let t = types.get(ty).clone();
+fn closures_as_structs(types: &mut TypeTable, ty: TypeId, kept: bool) -> TypeId {
+    let t = match kept {
+        true => types.parts(ty).clone(),
+        false => types.get(ty).clone(),
+    };
     if t.children().is_empty() && !matches!(t, Ty::Closure(..) | Ty::Any(..)) {
         return ty;
     }
-    let inner = t.map_children(|child| closures_as_structs(types, child));
+    let inner = t.map_children(|child| closures_as_structs(types, child, kept));
     let inner = match inner {
         Ty::Closure(def, args) | Ty::Any(def, args) => Ty::Struct(def, args),
         other => other,

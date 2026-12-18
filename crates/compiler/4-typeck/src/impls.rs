@@ -170,10 +170,16 @@ pub fn match_type(
             }
         },
         Ty::Error => true,
-        // A distinct type made like another, as lowering's are, `Color<A, S>` like
-        // `Vector<@channels(A), f32>`: given as what it's made like, `Vector<3, f32>`, its
-        // arguments are gone, so what's worked out from them fits any value. Which impl it is
-        // was checked before.
+        // A distinct type made like another, as lowering's are, given as itself: as written,
+        // `Color<Linear>` fits `Color<A, S>`, but not `Color`, made like the same.
+        _ if let (Some(p), Some(t)) = (table.as_written(pattern), table.as_written(ty)) => {
+            p.zip_children(t).is_some_and(|pairs| {
+                (pairs.into_iter()).all(|(p, t)| match_type(table, p, t, params, bound, resolve))
+            })
+        }
+        // Given as what it's made like, `Vector<3, f32>` for `Color<A, S>` made like
+        // `Vector<@channels(A), f32>`, its arguments are gone, so what's worked out from them
+        // fits any value. Which impl it is was checked before.
         _ if table.as_written(pattern).is_some() => {
             match_made_like(table, pattern, ty, params, bound, resolve)
         }
@@ -393,7 +399,7 @@ fn field_has(
 }
 
 pub fn substitute(table: &mut TypeTable, ty: TypeId, subst: &[(DefId, TypeId)]) -> TypeId {
-    match table.get(ty).clone() {
+    match table.parts(ty).clone() {
         Ty::Param(def) => substituted(subst, def).unwrap_or(ty),
         other if other.children().is_empty() => ty,
         other => {
@@ -407,13 +413,18 @@ pub(crate) fn substituted(subst: &[(DefId, TypeId)], def: DefId) -> Option<TypeI
     subst.iter().find(|(d, _)| *d == def).map(|&(_, ty)| ty)
 }
 
-/// For concrete types, as lowering has them: `ListIntoIter<i32>::Item` is `i32`.
-pub fn resolve_assoc(table: &mut TypeTable, impls: &Impls, ty: TypeId) -> TypeId {
-    let t = table.get(ty).clone();
+/// For concrete types, as lowering has them: `ListIntoIter<i32>::Item` is `i32`. With `kept`,
+/// each distinct type in it stays itself, `Color<Linear>`, as a type argument does, to say
+/// which impl is meant; otherwise it's what it's made like, as a value's type is.
+pub fn resolve_assoc(table: &mut TypeTable, impls: &Impls, ty: TypeId, kept: bool) -> TypeId {
+    let t = match kept {
+        true => table.parts(ty).clone(),
+        false => table.get(ty).clone(),
+    };
     if t.children().is_empty() {
         return ty;
     }
-    let inner = t.map_children(|child| resolve_assoc(table, impls, child));
+    let inner = t.map_children(|child| resolve_assoc(table, impls, child, kept));
     let inner = table.intern(inner);
     let Ty::Assoc {
         base,
@@ -430,7 +441,7 @@ pub fn resolve_assoc(table: &mut TypeTable, impls: &Impls, ty: TypeId) -> TypeId
         return inner;
     };
     let found = substitute(table, written, &impls[i].subst(&args));
-    resolve_assoc(table, impls, found)
+    resolve_assoc(table, impls, found, kept)
 }
 
 /// Whether values of type `ty` have the operators of trait `lang` built in, as numbers have
