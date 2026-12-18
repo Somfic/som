@@ -21,7 +21,7 @@ fn main() -> i32 {
         gpu::barrier();
         tile_total(&tile) + gpu::group() as u32
     };
-    let source = gpu::kernel(&sums);
+    let source = gpu::compute(&sums);
     for wanted in ["var<workgroup>", "array<u32, 64>", "workgroupBarrier()", "let item ="] if !source.contains(&string::from(wanted)) {
         return 1;
     }

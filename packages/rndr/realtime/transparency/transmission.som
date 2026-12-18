@@ -20,12 +20,10 @@ struct Panes {
     pub scale: f32
 }
 
-@vertex
 fn place_glass(c: scene::Corner, u: &Panes) -> gpu::Vertex<gbuffer::Passed> = gbuffer::project(c, &u.draw)
 
 /// Each pixel of a pane: what is behind it, as much as its colour lets through, and the light on it: the lights', the sky's
 /// reflected and what it gives out. Not drawn where something drawn is nearer.
-@fragment
 fn shade_glass(p: gbuffer::Passed, u: &Panes) -> Color<Linear> {
     let g = gbuffer::surface(p, &u.draw)
     let camera = u.draw.view.camera

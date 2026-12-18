@@ -150,7 +150,7 @@ pub fn lower_generic(ast: &Ast, names: &Names, typed: &Typed) -> Mir {
 enum Side {
     Cpu,
     Gpu,
-    /// For a GPU with ray queries, for `gpu::shader_with_ray_queries`.
+    /// For a GPU with ray queries, for `gpu::fragment_with_ray_queries`.
     GpuRayQueries,
 }
 
@@ -266,13 +266,6 @@ impl<'a> Lowerer<'a> {
         for (id, func) in self.ast.funcs.iter() {
             if func.generics.is_empty() && !self.is_alias(id) && !self.is_precompiled(id) {
                 self.instance(id, Vec::new());
-                // A shader, compiled for the GPU too: each is checked, and can be emitted,
-                // whether or not `gpu::shader` asks for it.
-                if func.stage.is_some() {
-                    let outer = self.set_side(Side::Gpu);
-                    self.instance(id, Vec::new());
-                    self.set_side(outer);
-                }
             }
         }
         self.make_test_runner();

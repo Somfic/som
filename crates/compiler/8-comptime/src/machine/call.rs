@@ -238,7 +238,7 @@ impl Machine<'_, '_> {
 }
 
 impl Machine<'_, '_> {
-    /// `gpu::shader(f)` or `gpu::kernel(f)`: its WGSL source, as text, into `dest`.
+    /// `gpu::fragment(f)`, `gpu::vertex(f)` or `gpu::compute(f)`: its WGSL source, as text, into `dest`.
     fn shader_source(
         &mut self,
         shader: Option<FuncId>,
@@ -247,7 +247,7 @@ impl Machine<'_, '_> {
     ) -> Result<(), Stop> {
         let Some(shader) = shader else {
             return Err(Stop::Report(
-                Fault::Failed("`shader` takes a shader by its name: `gpu::shader(wobble)`".into()),
+                Fault::Failed("a shader is asked for by its name, `gpu::fragment(wobble)`, or written as a closure".into()),
                 span.clone(),
             ));
         };

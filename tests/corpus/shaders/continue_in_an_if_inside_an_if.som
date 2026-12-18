@@ -36,8 +36,8 @@ fn main() -> i32 {
     if whiles(&cells) != 18 || fors(&cells) != 18 { return 2 }
     let first = (i: usize) => whiles(&cells)
     let second = (i: usize) => fors(&cells)
-    let a = gpu::kernel(&first)
-    let b = gpu::kernel(&second)
+    let a = gpu::compute(&first)
+    let b = gpu::compute(&second)
     if a.contains(&"switch (bb)") || b.contains(&"switch (bb)") { return 1 }
     if !b.contains(&"continuing") { return 3 }
     0

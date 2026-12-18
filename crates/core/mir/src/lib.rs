@@ -40,12 +40,12 @@ pub struct Mir {
     /// What `som test` starts at instead of `main`: each `@test`, then a summary. Nothing
     /// else calls it, so it's shaken out of the program otherwise.
     pub tests: Option<FuncId>,
-    /// The `@vertex`, `@fragment` and `@compute` functions: shaders, which `gpu::shader(name)`
-    /// and `gpu::kernel(name)` compile for the GPU. They're ordinary functions otherwise.
+    /// The shaders `gpu::vertex(f)`, `gpu::fragment(f)` and `gpu::compute(f)` ask for, each
+    /// with what the request says it is. They're ordinary functions otherwise.
     pub stages: HashMap<FuncId, som_lang::Stage>,
-    /// Each instance of the standard library's `shader` and `kernel`, which only work while
-    /// compiling, and the shader it's for: `None` if what it's given isn't a function named
-    /// where it's passed.
+    /// Each instance of the standard library's `vertex`, `fragment` and `compute`, which only
+    /// work while compiling, and the shader it's for: `None` if what it's given isn't a
+    /// function named where it's passed, or a closure.
     pub wgsl: HashMap<FuncId, Option<FuncId>>,
     /// Each instance of `mem::size_of`, `align_of`, `type_id` and `type_name`, and the type it
     /// is about: given its body by the compile-time pass, which lays types out as C does.
@@ -54,8 +54,8 @@ pub struct Mir {
     /// use them, never the program on the CPU.
     pub gpu: HashSet<FuncId>,
     /// Of `gpu`, the copies for a GPU with ray queries: their `@if GPU_SUPPORTS_RAY_QUERIES`s
-    /// take the first branch. Made only for what `gpu::shader_with_ray_queries` and
-    /// `gpu::kernel_with_ray_queries` ask for.
+    /// take the first branch. Made only for what `gpu::fragment_with_ray_queries` and
+    /// `gpu::compute_with_ray_queries` ask for.
     pub ray_queries: HashSet<FuncId>,
     /// The implementations of `Iterator::next`: called each time round a loop, so a C file
     /// that calls one gets a copy of it to inline, however long it is.

@@ -1,4 +1,4 @@
-//! Shaders: a `@fragment` or `@compute` function and what it calls, from MIR to WGSL, the
+//! Shaders: a vertex, fragment or compute shader and what it calls, from MIR to WGSL, the
 //! language WebGPU takes. A shader is an ordinary function otherwise: it runs on the CPU too,
 //! so it can be tested there.
 //!
@@ -406,16 +406,11 @@ impl Translator<'_> {
                 self.fail(
                     self.entry,
                     Problem {
-                        message: msg![code(short_fn(&func.name)), " isn't a shader"],
+                        // Its stage is set where it's asked for, so this is the compiler's.
+                        message: msg![code(short_fn(&func.name)), " isn't asked for as a shader"],
                         span: head(&func.span),
                         label: "defined here".into(),
-                        hint: Some(msg![
-                            "put ",
-                            code(Stage::Fragment.name()),
-                            " or ",
-                            code(Stage::Vertex.name()),
-                            " on the line above it"
-                        ]),
+                        hint: None,
                     },
                 );
                 return String::new();

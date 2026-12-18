@@ -19,7 +19,6 @@ impl Parser<'_> {
             calls,
             effects,
             test,
-            stage,
         } = self.take_wheres();
         let visibility = std::mem::take(&mut self.visibility);
         let start = self.current_span();
@@ -70,7 +69,6 @@ impl Parser<'_> {
             calls,
             effects,
             test,
-            stage,
             when: self.when.conditions.clone(),
             ..signature(doc, visibility, name)
         };

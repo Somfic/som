@@ -54,7 +54,6 @@ struct Forward {
     pub lighting: Lighting
 }
 
-@vertex
 fn place(c: scene::Corner, u: &Forward) -> gpu::Vertex<gbuffer::Passed> = gbuffer::project(c, &u.draw)
 
 /// How much of the sun reaches `point`, 0 to 1, from the shadow map.
@@ -308,7 +307,6 @@ fn summed_by_rays(
 }
 
 /// Each pixel of a triangle, lit by the lights: their own light, and what the surface gives out.
-@fragment
 fn shade(p: gbuffer::Passed, u: &Forward) -> Color<Linear> {
     let g = gbuffer::surface(p, &u.draw)
     let eye = u.draw.view.camera.eye

@@ -4,7 +4,6 @@
 /// them, and written out where it doesn't (`hypot`, `cbrt`, `log10`, `rem`, `modulo`).
 use som::gpu
 
-@fragment
 fn shade(frag: Fragment) -> Vec4 {
     let x = frag.uv.x
     let y = frag.uv.y
@@ -15,7 +14,7 @@ fn shade(frag: Fragment) -> Vec4 {
 }
 
 fn main() -> i32 {
-    let wgsl = gpu::shader(shade)
+    let wgsl = gpu::fragment(shade)
     if !wgsl.contains(&"asin(") || !wgsl.contains(&"acos(") || !wgsl.contains(&"atan(") { return 1 }
     if !wgsl.contains(&"asinh(") || !wgsl.contains(&"acosh(") || !wgsl.contains(&"atanh(") { return 2 }
     if !wgsl.contains(&"inverseSqrt(") || !wgsl.contains(&"exp2(") { return 3 }

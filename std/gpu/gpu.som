@@ -4,7 +4,7 @@
 
 use som::wgsl
 
-/// What a `@fragment` shader is told about the pixel it colours.
+/// What a fragment shader is told about the pixel it colours.
 @Copy
 pub struct Fragment {
     /// Where on the texture being drawn, each from 0 to 1.
@@ -47,8 +47,8 @@ impl Pixel for Color<Linear> {}
 
 impl Pixel for Color<Linear, Translucent> {}
 
-/// What a `@vertex` shader gives for each corner of what's drawn: where it lands on the
-/// screen, and `passed`, a struct of the program's own that the `@fragment` shader drawn with it
+/// What a vertex shader gives for each corner of what's drawn: where it lands on the
+/// screen, and `passed`, a struct of the program's own that the fragment shader drawn with it
 /// takes, each field blended between the corners for each pixel (a normal, a `uv`, a colour).
 pub struct Vertex<S> {
     /// In clip space: `x` and `y` from -1 to 1 across and up the screen once divided by `w`,
@@ -61,39 +61,57 @@ impl<S: Copy> Copy for Vertex<S> {}
 
 /// The source of fragment shader `entry` in WGSL, for WebGPU: `fs_main`, and a vertex
 /// shader `vs_main` drawing it over the whole viewport. Made while compiling, so
-/// `shader(wobble)` costs nothing when it runs. `entry` is a `@fragment` function named where
-/// it's passed, or a closure (or a `&` to one) written as one. The uniforms are in one
-/// buffer, binding 0 of group 0, laid out in the order `each_uniform` gives them; the
-/// sampler is binding 1, the one `sample_smooth` uses binding 2, and each texture and buffer the next.
-pub fn shader<F>(_entry: F) -> string {
+/// `fragment(wobble)` costs nothing when it runs. `entry` is a function named where it's
+/// passed, or a closure (or a `&` to one) written as one, taking a `Fragment` (or what its
+/// vertex shader passes on) and giving a colour. The uniforms are in one buffer, binding 0 of
+/// group 0, laid out in the order `each_uniform` gives them; the sampler is binding 1, the one
+/// `sample_smooth` uses binding 2, and each texture and buffer the next.
+pub fn fragment<F>(_entry: F) -> string {
     // The compiler gives each use the shader's source instead.
-    @fail "`shader` takes a shader by its name, `shader(wobble)`, or a closure written as one"
+    @fail "`fragment` takes a shader by its name, `fragment(wobble)`, or a closure written as one"
 }
 
-/// The source of compute kernel `entry` in WGSL, as `shader` gives a fragment shader's: `cs_main`, run
-/// once for each item of the buffer it fills (binding after every other), giving it. `entry`
-/// is a closure, `(i) => …`, or a function marked `@compute`, given the item's index. Its
-/// uniforms are as a shader's; a `Buffer` among them is read with `get`. Each group of
-/// threads is 64: dispatch the buffer's length divided by 64, rounded up.
-pub fn kernel<F>(_entry: F) -> string {
+/// The source of vertex shader `entry` in WGSL: `vs_main`, run for each corner of what's
+/// drawn. `entry` is a function named where it's passed, taking a struct of the corner's
+/// numbers (and a `&` to a struct of uniforms, or an instance's), and giving a `Vertex<S>`:
+/// where the corner lands, and the `S` its fragment shader is given. Its uniforms are laid out
+/// as a fragment shader's.
+pub fn vertex<F>(_entry: F) -> string {
+    // The compiler gives each use the shader's source instead.
+    @fail "`vertex` takes a shader by its name, `vertex(placed)`"
+}
+
+/// The source of compute kernel `entry` in WGSL, as `fragment` gives a fragment shader's:
+/// `cs_main`, run once for each item of the buffer it fills (binding after every other), giving
+/// it. `entry` is a closure, `(i) => …`, or a function named where it's passed, given the item's
+/// index. Its uniforms are as a shader's; a `Buffer` among them is read with `get`. Each group
+/// of threads is 64: dispatch the buffer's length divided by 64, rounded up.
+pub fn compute<F>(_entry: F) -> string {
     // The compiler gives each use the kernel's source instead.
-    @fail "`kernel` takes a kernel by its name, `kernel(step)`, or a closure written as one"
+    @fail "`compute` takes a kernel by its name, `compute(step)`, or a closure written as one"
 }
 
-/// The source of fragment shader `entry`, as `shader` gives it, for a GPU that traces rays
+/// The source of fragment shader `entry`, as `fragment` gives it, for a GPU that traces rays
 /// itself: its `@if GPU_SUPPORTS_RAY_QUERIES`s, and those of what it calls, take their first
-/// branch. The host loads this one where the GPU has ray queries, and `shader`'s elsewhere. The
-/// same as `shader`'s where nothing it reaches asks.
-pub fn shader_with_ray_queries<F>(_entry: F) -> string {
+/// branch. The host loads this one where the GPU has ray queries, and `fragment`'s elsewhere.
+/// The same as `fragment`'s where nothing it reaches asks.
+pub fn fragment_with_ray_queries<F>(_entry: F) -> string {
     // The compiler gives each use the shader's source instead.
-    @fail "`shader_with_ray_queries` takes a shader by its name, or a closure written as one"
+    @fail "`fragment_with_ray_queries` takes a shader by its name, or a closure written as one"
 }
 
-/// The source of compute kernel `entry`, as `kernel` gives it, for a GPU that traces rays
-/// itself, as `shader_with_ray_queries` is to `shader`.
-pub fn kernel_with_ray_queries<F>(_entry: F) -> string {
+/// The source of vertex shader `entry`, as `vertex` gives it, for a GPU that traces rays
+/// itself, as `fragment_with_ray_queries` is to `fragment`.
+pub fn vertex_with_ray_queries<F>(_entry: F) -> string {
+    // The compiler gives each use the shader's source instead.
+    @fail "`vertex_with_ray_queries` takes a shader by its name"
+}
+
+/// The source of compute kernel `entry`, as `compute` gives it, for a GPU that traces rays
+/// itself, as `fragment_with_ray_queries` is to `fragment`.
+pub fn compute_with_ray_queries<F>(_entry: F) -> string {
     // The compiler gives each use the kernel's source instead.
-    @fail "`kernel_with_ray_queries` takes a kernel by its name, or a closure written as one"
+    @fail "`compute_with_ray_queries` takes a kernel by its name, or a closure written as one"
 }
 
 /// A shader compiled for the GPU, and the uniforms it takes: `U`'s fields, or for a shader
@@ -107,12 +125,12 @@ pub struct Compiled<U> {
 
 impl<U> Compiled<U> {
     /// Fragment shader `entry`, which takes a `Fragment` and its uniforms.
-    pub fn fragment<P: Pixel, F: fn(Fragment, &U) -> P>(entry: F) -> Compiled<U> = Compiled { wgsl: shader(entry) }
+    pub fn fragment<P: Pixel, F: fn(Fragment, &U) -> P>(entry: F) -> Compiled<U> = Compiled { wgsl: fragment(entry) }
 
     /// Fragment shader `entry`, written as a closure that takes a `Fragment`: what it
     /// captures are its uniforms, `(frag: Fragment) => vec4(tint.rgb * time, 1.0)`. Each
     /// closure written out is its own shader; its uniforms are set from each value of it.
-    pub fn closure(entry: &U) -> Compiled<U> = Compiled { wgsl: shader(entry) }
+    pub fn closure(entry: &U) -> Compiled<U> = Compiled { wgsl: fragment(entry) }
 
     /// Calls `set` with each uniform's index, name and value, from `uniforms`.
     pub fn each<F: fn(usize, cstr, Uniform)>(&self, uniforms: &U, set: F) -> () = each_uniform(uniforms, set)

@@ -6,7 +6,6 @@ use som::gpu;
 
 struct Uniforms { pub image: gpu::Texture, pub time: f32, pub tint: Vec4 }
 
-@fragment
 fn shaded(frag: Fragment, u: &Uniforms) -> Color {
     let c = u.image.sample(frag.uv);
     (u.tint.xyz * c.r * u.time) as Color

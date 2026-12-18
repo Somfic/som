@@ -20,7 +20,7 @@ fn main() -> i32 {
         }
         total
     };
-    let source = gpu::kernel(&step);
+    let source = gpu::compute(&step);
     if source.len == 0 { return 1; }
     0
 }

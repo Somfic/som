@@ -240,7 +240,7 @@ fn variables(
                 let in_trait_impl = names
                     .impl_of(func)
                     .is_some_and(|i| names.impls[i].trait_.is_some());
-                if f.body.is_none() || f.in_trait || in_trait_impl || f.stage.is_some() {
+                if f.body.is_none() || f.in_trait || in_trait_impl {
                     continue;
                 }
                 // `fn embed(path: string) -> [u8; @file_size(path)]`: its types name it too.
@@ -345,7 +345,6 @@ fn items(
             || func.visibility == Visibility::Public
             || &*func.name.name == "main"
             || func.test
-            || func.stage.is_some()
             || func.body.is_none()
             || func.in_trait
             || in_trait_impl

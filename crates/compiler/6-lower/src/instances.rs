@@ -214,9 +214,6 @@ impl<'a> Lowerer<'a> {
         } else if ast_func.body.is_some() {
             self.queue.push((id, Job::Func(func, type_args.clone())));
         }
-        if let Some(stage) = ast_func.stage {
-            self.mir.stages.insert(id, stage);
-        }
         // WGSL's own functions only exist on the GPU.
         if let DefKind::Func(f) = self.names.def(def).kind
             && self.ast.gpu_builtins.contains(&f)
@@ -235,14 +232,23 @@ impl<'a> Lowerer<'a> {
             self.mir.measures.insert(id, (measure, ty));
         }
         let is = |lang| self.names.lang_func(lang) == Some(def);
-        let rays = is(som_lang::LangFunc::ShaderWithRayQueries)
-            || is(som_lang::LangFunc::KernelWithRayQueries);
-        let kernel = is(som_lang::LangFunc::Kernel) || is(som_lang::LangFunc::KernelWithRayQueries);
-        if rays || kernel || is(som_lang::LangFunc::Shader) {
+        use som_lang::{LangFunc, Stage};
+        let asked = [
+            (LangFunc::Vertex, Stage::Vertex, false),
+            (LangFunc::Fragment, Stage::Fragment, false),
+            (LangFunc::Compute, Stage::Compute, false),
+            (LangFunc::VertexWithRayQueries, Stage::Vertex, true),
+            (LangFunc::FragmentWithRayQueries, Stage::Fragment, true),
+            (LangFunc::ComputeWithRayQueries, Stage::Compute, true),
+        ]
+        .into_iter()
+        .find(|&(lang, _, _)| is(lang));
+        if let Some((_, stage, rays)) = asked {
             // The shader as it's compiled for the GPU: its `@if GPU`s take the GPU's branch,
             // and for one with ray queries, its `@if GPU_SUPPORTS_RAY_QUERIES`s too.
             let side = if rays { Side::GpuRayQueries } else { Side::Gpu };
-            // A closure, or a `&` to one: its body, a fragment shader taking its captures.
+            // A function named where it's asked for, or a closure (or a `&` to one), whose
+            // body is the shader, taking its captures: which shader, the request says.
             let mut given = type_args.first().copied();
             while let Some(Ty::Ref { to, .. }) = given.map(|t| self.mir.types.get(t).clone()) {
                 given = Some(to);
@@ -263,18 +269,13 @@ impl<'a> Lowerer<'a> {
                     let outer = self.set_side(side);
                     let entry = self.closure_instance(closure);
                     self.set_side(outer);
-                    if let Some(entry) = entry {
-                        let stage = match kernel {
-                            true => som_lang::Stage::Compute,
-                            false => som_lang::Stage::Fragment,
-                        };
-                        self.mir.stages.entry(entry).or_insert(stage);
-                    }
                     entry
                 }
                 _ => None,
             };
-            // A kernel's entry's stage says it's a compute shader.
+            if let Some(entry) = entry {
+                self.mir.stages.entry(entry).or_insert(stage);
+            }
             self.mir.wgsl.insert(id, entry);
         }
         if let Some(at) = &self.at {

@@ -437,7 +437,6 @@ pub struct Passed {
 }
 
 /// A corner where the camera sees it: what `Camera::ray` goes through, the other way round.
-@vertex
 pub fn project(c: scene::Corner, draw: &Draw) -> gpu::Vertex<Passed> {
     let context = vec4(
         scene::unpack_context(c.context).x
@@ -585,7 +584,6 @@ fn skinning_from(
 
 /// A corner of a skinned mesh where the camera sees it, once the joints that hold it have moved it. The normal and the tangent are turned by the same matrix, which
 /// keeps them true for a rigid joint and a joint of one size, as a skeleton's are.
-@vertex
 pub fn project_skinned(c: scene::SkinnedCorner, d: &SkinnedDraw) -> gpu::Vertex<Passed> {
     let m = skinning(&d.palette, d.instance, d.dual, c.joints, c.joints_more, c.weights)
     let position = (m * vec4(c.position.x, c.position.y, c.position.z, 1.0)).xyz
@@ -612,7 +610,6 @@ pub fn project_skinned(c: scene::SkinnedCorner, d: &SkinnedDraw) -> gpu::Vertex<
 }
 
 /// What a skinned character's pixel is: the same as any surface's.
-@fragment
 pub fn surface_skinned(p: Passed, d: &SkinnedDraw) -> Surface = surface(p, &d.draw)
 
 /// How each stone of a material whose height picture tells them apart (in its green: a number for each stone, 0 for the joints) is shaded at `uv`: lighter or darker and
@@ -645,7 +642,6 @@ fn stone_shade(draw: &Draw, uv: Vec2, uv1: Vec2, g: &Changes) -> Vec3 {
 /// Each pixel of a triangle: where it is, and the material's picture there, smoothed to the
 /// size a pixel is (mipmaps, and at a slant), repeated past the edges as models expect, and the
 /// right way up.
-@fragment
 pub fn surface(p: Passed, draw: &Draw) -> Surface {
     let flat = vec2(p.uv.x, 1.0 - p.uv.y)
     let flat1 = vec2(p.uv1.x, 1.0 - p.uv1.y)

@@ -10,6 +10,6 @@ fn main() -> i32 {
         let sum = sums.sample(frag.uv);
         vec4(sum.xyz / sum.w.max(1.0), 1.0)
     };
-    if gpu::shader(&show).len < 100 { return 1; }
+    if gpu::fragment(&show).len < 100 { return 1; }
     0
 }

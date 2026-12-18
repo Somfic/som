@@ -24,7 +24,6 @@ fn brightness(u: &Uniforms, at: Vec2) -> f32 {
     sum + u.cell[2] as f32
 }
 
-@fragment
 fn lit(frag: Fragment, u: &Uniforms) -> Color {
     let at = u.camera.pos + u.camera.dir * frag.uv.x;
     (vec3(1.0, 1.0, 1.0) * brightness(u, at) * u.time) as Color

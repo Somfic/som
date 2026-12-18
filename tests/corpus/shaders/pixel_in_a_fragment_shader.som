@@ -7,14 +7,13 @@ use som::gpu
 
 fn shade_of() -> Vec4 = vec4(gpu::pixel().x, gpu::pixel().y, 0.0, 1.0)
 
-@fragment
 fn shade(v: Vec3) -> Vec4 = shade_of() + vec4(v, 0.0)
 
 fn main() -> i32 {
-    let wgsl = gpu::shader(shade)
+    let wgsl = gpu::fragment(shade)
     if !wgsl.contains(&"var<private> som_pixel: vec2<f32>;") { return 1 }
     if !wgsl.contains(&"som_pixel = v.position.xy;") { return 2 }
-    let over = gpu::shader((f: gpu::Fragment) => vec4(gpu::pixel().x, 0.0, 0.0, 1.0))
+    let over = gpu::fragment((f: gpu::Fragment) => vec4(gpu::pixel().x, 0.0, 0.0, 1.0))
     if !over.contains(&"som_pixel = v.position.xy;") { return 3 }
     0
 }

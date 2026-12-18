@@ -244,7 +244,6 @@ impl<'a> Tree<'a> {
             && func.body.is_some()
             && !func.in_trait
             && !in_trait_impl
-            && func.stage.is_none()
             && !func.test
             && &*func.name.name != "main"
             && func.link_name.is_none()
@@ -1301,7 +1300,7 @@ fn pure_call(
     g: Id<Func>,
 ) -> Option<(som_mir::Mir, som_mir::FuncId)> {
     let func = &ast.funcs[g];
-    if func.body.is_none() || !names.type_params(g).is_empty() || func.stage.is_some() {
+    if func.body.is_none() || !names.type_params(g).is_empty() {
         return None;
     }
     let (mir, id) = som_lower::lower_call(ast, names, typed, g);

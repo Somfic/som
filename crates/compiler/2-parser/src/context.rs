@@ -59,8 +59,6 @@ pub(crate) struct PendingWheres {
     /// `@contract .len <= .mem.capacity`, above a struct.
     pub always: Vec<Id<Expr>>,
     pub test: bool,
-    /// `@vertex` or `@fragment`.
-    pub stage: Option<som_lang::Stage>,
     /// `@Copy`, `@Eq`, above a struct or enum.
     pub attributes: Vec<som_ast::Ident>,
     /// `@Icon("heart")`, with arguments, above a struct or enum.
@@ -77,7 +75,6 @@ impl PendingWheres {
             && self.calls.is_empty()
             && self.always.is_empty()
             && !self.test
-            && self.stage.is_none()
             && self.attributes.is_empty()
     }
 }

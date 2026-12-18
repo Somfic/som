@@ -96,7 +96,7 @@ pub enum ComptimeError {
         what: &'static str,
         span: Span,
     },
-    /// `gpu::shader(f)` of a shader that can't be compiled for the GPU.
+    /// A shader asked for (`gpu::fragment(f)`, …) that can't be compiled for the GPU.
     Shader(som_shader::ShaderError),
 }
 

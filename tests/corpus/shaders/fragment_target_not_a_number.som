@@ -5,9 +5,8 @@ use som::gpu;
 
 struct Gathered { pub depth: f32, pub seen: bool }
 
-@fragment
 fn gather(frag: Fragment) -> Gathered {
     Gathered { depth: frag.uv.x, seen: true }
 }
 
-fn main() { let s = @shader(gather); }
+fn main() { let s = gpu::fragment(gather); }

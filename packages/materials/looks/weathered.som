@@ -1,14 +1,12 @@
 // The looks the library's materials are drawn with: fragment shaders, generic over how they are weathered and laid.
 
 /// A material's pictures as the renderer draws them, weathered as `W` says for the place.
-@fragment
 pub fn weathered<W: Weather>(p: gbuffer::Passed, d: &gbuffer::Draw) -> gbuffer::Surface {
     let tint = W::shade(&structure::Shade::told(p.position, p.normal.normalized, p.context)).xyz
     gbuffer::surface(p, d).tinted(tint)
 }
 
 /// A material laid in pieces as `T` lays it (`kit::tiled`, with the edges the structure tells), weathered as `W` says.
-@fragment
 pub fn laid_weathered<T: patterns::Pattern, W: Weather>(p: gbuffer::Passed, d: &gbuffer::Draw) -> gbuffer::Surface {
     let tint = W::shade(&structure::Shade::told(p.position, p.normal.normalized, p.context)).xyz
     let edges = edges(p.context_more)

@@ -10,14 +10,13 @@ struct Uniforms {
     pub tint: Vector<4, f32>,
 }
 
-@fragment
 fn tinted(frag: Fragment, u: &Uniforms) -> Color<Translucent> {
     (u.tint * f32::sin(frag.uv.x + u.time)) as Color<Translucent>
 }
 
 fn main() -> i32 {
     let compiled = gpu::Compiled::fragment(tinted);
-    if compiled.wgsl != gpu::shader(tinted) { return 1; }
+    if compiled.wgsl != gpu::fragment(tinted) { return 1; }
 
     // Each uniform, with its index and name: written out per field, no list.
     let names = ["time", "count", "tint"];

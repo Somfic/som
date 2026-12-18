@@ -37,6 +37,6 @@ fn main() -> i32 {
         for w, i in weights { s = s + w * (i + n) as f32; }
         s
     };
-    if gpu::kernel(&k).len == 0 { return 5; }
+    if gpu::compute(&k).len == 0 { return 5; }
     0
 }

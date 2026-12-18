@@ -48,7 +48,6 @@ struct Look {
     pub curve: i32
 }
 
-@vertex
 fn view_corner(c: ViewSpot, u: &Look) -> gpu::Vertex<Vec2> {
     gpu::Vertex {
         position: vec4(c.position.x, c.position.y, 0.0, 1.0)
@@ -57,7 +56,6 @@ fn view_corner(c: ViewSpot, u: &Look) -> gpu::Vertex<Vec2> {
 }
 
 /// The pixel of the image at `uv`, as its channel says, for a screen.
-@fragment
 fn view_colour(uv: Vec2, u: &Look) -> Color {
     let x = ((uv.x * u.width) as i32).clamp(0, u.width as i32 - 1)
     let y = ((uv.y * u.height) as i32).clamp(0, u.height as i32 - 1)
@@ -81,7 +79,6 @@ struct SurfacesLook {
     pub map: i32
 }
 
-@fragment
 fn view_surfaces(uv: Vec2, u: &SurfacesLook) -> Color {
     let x = ((uv.x * u.width) as i32).clamp(0, u.width as i32 - 1)
     let y = ((uv.y * u.height) as i32).clamp(0, u.height as i32 - 1)
@@ -97,7 +94,6 @@ struct DepthLook {
     pub height: f32
 }
 
-@vertex
 fn view_depth_corner(c: ViewSpot, u: &DepthLook) -> gpu::Vertex<Vec2> {
     gpu::Vertex {
         position: vec4(c.position.x, c.position.y, 0.0, 1.0)
@@ -105,7 +101,6 @@ fn view_depth_corner(c: ViewSpot, u: &DepthLook) -> gpu::Vertex<Vec2> {
     }
 }
 
-@vertex
 fn view_surfaces_corner(c: ViewSpot, u: &SurfacesLook) -> gpu::Vertex<Vec2> {
     gpu::Vertex {
         position: vec4(c.position.x, c.position.y, 0.0, 1.0)
@@ -114,7 +109,6 @@ fn view_surfaces_corner(c: ViewSpot, u: &SurfacesLook) -> gpu::Vertex<Vec2> {
 }
 
 /// A pixel of the map: how far from the light, near it dark and far light, white where nothing was drawn.
-@fragment
 fn view_depth(uv: Vec2, u: &DepthLook) -> Color {
     let x = ((uv.x * u.width) as i32).clamp(0, u.width as i32 - 1)
     let y = ((uv.y * u.height) as i32).clamp(0, u.height as i32 - 1)

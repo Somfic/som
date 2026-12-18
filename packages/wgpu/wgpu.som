@@ -849,12 +849,12 @@ impl Gpu {
     /// `kernel`'s WGSL, in its copy for this GPU: one asking the GPU's own ray tracing where
     /// it has it.
     fn kernel_source<F>(&self, kernel: &F) -> string {
-        if self.ray_queries { gpu::kernel_with_ray_queries(kernel) } else { gpu::kernel(kernel) }
+        if self.ray_queries { gpu::compute_with_ray_queries(kernel) } else { gpu::compute(kernel) }
     }
 
     /// `shader`'s WGSL, in its copy for this GPU.
     fn shader_source<F>(&self, shader: &F) -> string {
-        if self.ray_queries { gpu::shader_with_ray_queries(shader) } else { gpu::shader(shader) }
+        if self.ray_queries { gpu::fragment_with_ray_queries(shader) } else { gpu::fragment(shader) }
     }
 
     /// With `--profile`, ready to time each pass, if the GPU can.
@@ -3454,7 +3454,7 @@ fn frame_attachment(gpu: &mut Gpu) -> WGPURenderPassColorAttachment {
 
 /// A fragment shader drawn with WebGPU, loaded the first time it's drawn: a closure,
 /// `(frag) => …`, whose captures are its uniforms (`Shader::empty()`, each closure written
-/// out its own shader, so one `Shader` draws one); or a `@fragment` function and its struct
+/// out its own shader, so one `Shader` draws one); or a function and its struct
 /// of uniforms (`Shader::fragment(stripes)`). What it gives is blended over what's drawn by
 /// its alpha.
 pub struct Shader<U> {
@@ -3511,7 +3511,7 @@ impl<U> Shader<U> {
         bindings: self.bindings
     }
 
-    /// `@fragment` function `entry`, drawn with a `U` of uniforms.
+    /// Fragment shader `entry`, a function, drawn with a `U` of uniforms.
     pub fn fragment<P: gpu::Pixel, F: fn(gpu::Fragment, &U) -> P>(entry: F) -> Shader<U> {
         Shader {
             loaded: false
@@ -3945,7 +3945,7 @@ impl<T> Destination<DepthOnly> for ImageDepths<T> {
     )
 }
 
-/// A `@vertex` shader and the `@fragment` shader drawn with it, which takes what the vertex
+/// A vertex shader and the fragment shader drawn with it, which takes what the vertex
 /// shader passes on: drawn over a `Mesh<A>`, with a `U` of uniforms both take, to a
 /// `Destination` of what it draws, `K`. How it's drawn (`blend`, `depth_test`, `bias`) is given
 /// where it's made. Loaded the first time it's drawn.
@@ -3992,10 +3992,10 @@ impl<A> Material<A, (), Colour> {
         fragment: F
     ) -> Material<A, (), Colour> {
         Material {
-            vertex: gpu::shader(vertex)
-            fragment: gpu::shader(fragment)
-            vertex_rays: gpu::shader_with_ray_queries(vertex)
-            fragment_rays: gpu::shader_with_ray_queries(fragment)
+            vertex: gpu::vertex(vertex)
+            fragment: gpu::fragment(fragment)
+            vertex_rays: gpu::vertex_with_ray_queries(vertex)
+            fragment_rays: gpu::fragment_with_ray_queries(fragment)
             loaded: false
             pipeline: zeroed()
             bindings: zeroed()
@@ -4025,10 +4025,10 @@ impl<A, T> Material<A, (), Targets<T>> {
     ) -> Material<A, (), Targets<T>> {
         let outputs = outputs_of<T>()
         Material {
-            vertex: gpu::shader(vertex)
-            fragment: gpu::shader(fragment)
-            vertex_rays: gpu::shader_with_ray_queries(vertex)
-            fragment_rays: gpu::shader_with_ray_queries(fragment)
+            vertex: gpu::vertex(vertex)
+            fragment: gpu::fragment(fragment)
+            vertex_rays: gpu::vertex_with_ray_queries(vertex)
+            fragment_rays: gpu::fragment_with_ray_queries(fragment)
             loaded: false
             pipeline: zeroed()
             bindings: zeroed()
@@ -4057,10 +4057,10 @@ impl<A, U> Material<A, U, Colour> {
         fragment: F
     ) -> Material<A, U, Colour> {
         Material {
-            vertex: gpu::shader(vertex)
-            fragment: gpu::shader(fragment)
-            vertex_rays: gpu::shader_with_ray_queries(vertex)
-            fragment_rays: gpu::shader_with_ray_queries(fragment)
+            vertex: gpu::vertex(vertex)
+            fragment: gpu::fragment(fragment)
+            vertex_rays: gpu::vertex_with_ray_queries(vertex)
+            fragment_rays: gpu::fragment_with_ray_queries(fragment)
             loaded: false
             pipeline: zeroed()
             bindings: zeroed()
@@ -4104,10 +4104,10 @@ impl<A, U, T> Material<A, U, Targets<T>> {
     ) -> Material<A, U, Targets<T>> {
         let outputs = outputs_of<T>()
         Material {
-            vertex: gpu::shader(vertex)
-            fragment: gpu::shader(fragment)
-            vertex_rays: gpu::shader_with_ray_queries(vertex)
-            fragment_rays: gpu::shader_with_ray_queries(fragment)
+            vertex: gpu::vertex(vertex)
+            fragment: gpu::fragment(fragment)
+            vertex_rays: gpu::vertex_with_ray_queries(vertex)
+            fragment_rays: gpu::fragment_with_ray_queries(fragment)
             loaded: false
             pipeline: zeroed()
             bindings: zeroed()
@@ -4136,9 +4136,9 @@ impl<A, U> Material<A, U, DepthOnly> {
     /// its far.
     pub fn depth<S, V: fn(A, &U) -> gpu::Vertex<S>>(vertex: V) -> Material<A, U, DepthOnly> {
         Material {
-            vertex: gpu::shader(vertex)
+            vertex: gpu::vertex(vertex)
             fragment: ""
-            vertex_rays: gpu::shader_with_ray_queries(vertex)
+            vertex_rays: gpu::vertex_with_ray_queries(vertex)
             fragment_rays: ""
             loaded: false
             pipeline: zeroed()
@@ -5757,7 +5757,6 @@ struct Shape {
 @const GLYPH_H: usize = 7
 @const GLYPHS: usize = 95
 
-@fragment
 fn painted(frag: gpu::Fragment, s: &Shape) -> Color<Translucent> {
     let clear = Color::TRANSPARENT
     if s.kind == CIRCLE {

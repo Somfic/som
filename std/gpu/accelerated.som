@@ -4,7 +4,7 @@
 /// A scene's triangles as the GPU's own ray tracing finds them: meshes, each placed where it
 /// is, built by the graphics library on a GPU that has ray queries. A shader or kernel that
 /// captures it, or a struct holding it, asks it with `nearest` and `any`, in its copy for such
-/// a GPU (`@if GPU_SUPPORTS_RAY_QUERIES`, `gpu::shader_with_ray_queries`). Which it is, `id`,
+/// a GPU (`@if GPU_SUPPORTS_RAY_QUERIES`, `gpu::fragment_with_ray_queries`). Which it is, `id`,
 /// is the graphics library's: 0 for none, where the GPU has no ray queries. A handle, which copies.
 @Copy
 pub struct Accelerated {

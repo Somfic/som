@@ -13,5 +13,5 @@ impl Copy for Flags {}
 
 fn main() {
     let flip = (i: usize, f: Flags) => Flags { seen: !f.seen, lit: f.lit };
-    let source = gpu::kernel(&flip);
+    let source = gpu::compute(&flip);
 }

@@ -1,7 +1,0 @@
-// expect: error Shader
-
-use som::gpu;
-
-fn plain() -> i32 { 1 }
-
-fn main() { let s = @shader(plain); }

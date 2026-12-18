@@ -7,7 +7,7 @@ fn main() -> i32 {
     let width: usize = 64;
     let at = Vec2i::new([3, 4]);
     let draw = (frag: gpu::Fragment) => rgba(at.x as f32 / width as f32, 0.0, 0.0, 1.0);
-    let shader = gpu::shader(&draw);
+    let shader = gpu::fragment(&draw);
     let mut seen = [0; 2];
     let into = &mut seen as *i32;
     gpu::each_uniform(&draw, (i, name, value) => {

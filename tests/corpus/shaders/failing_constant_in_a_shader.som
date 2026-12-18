@@ -11,10 +11,9 @@ fn tint() -> Vec3 {
 
 @const TINT: Vec3 = tint();
 
-@fragment
 fn tinted(frag: Fragment) -> Vector<4, f32> = vec4(TINT, 1.0);
 
 fn main() -> i32 {
-    let source = @shader(tinted);
+    let source = gpu::fragment(tinted);
     source.len as i32
 }

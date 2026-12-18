@@ -268,11 +268,11 @@ impl<'a> Passes<'a> {
 }
 
 impl Passes<'_> {
-    /// Each shader, `@fragment` or `@compute`, compiled for the GPU: what `--emit wgsl`
-    /// writes. One that can't be is an error, whether or not `gpu::shader` asks for it.
+    /// Each shader asked for (`gpu::vertex`, `gpu::fragment`, `gpu::compute`), compiled for
+    /// the GPU: what `--emit wgsl` writes. One that can't be is an error.
     ///
-    /// Each instance of `shader` and `kernel` then gives its shader's source when it runs
-    /// too, so code generic over a shader, like `Shader::fragment`, can call it.
+    /// Each request then gives its shader's source when it runs too, so code generic over a
+    /// shader, like `Shader::fragment`, can call it.
     pub fn shaders(&mut self, mir: &mut Mir) -> Result<Vec<crate::Shader>, Stopped> {
         let mut entries: Vec<_> = (mir.stages.iter())
             .filter(|(f, _)| mir.gpu.contains(f))

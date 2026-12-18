@@ -16,7 +16,6 @@ fn inside(s: Shape, x: f32, y: f32) -> bool {
     }
 }
 
-@fragment
 fn shapes(frag: Fragment, u: &Uniforms) -> Vector<4, f32> {
     let x = frag.uv.x * 2.0 - 1.0;
     let y = frag.uv.y * 2.0 - 1.0;
@@ -34,7 +33,7 @@ fn shapes(frag: Fragment, u: &Uniforms) -> Vector<4, f32> {
 }
 
 fn main() -> i32 {
-    let source = @shader(shapes);
+    let source = gpu::fragment(shapes);
     if source.len < 100 { return 1; }
     0
 }

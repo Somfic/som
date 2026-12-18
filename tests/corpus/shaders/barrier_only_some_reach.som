@@ -12,5 +12,5 @@ fn main() {
         }
         0
     };
-    let source = gpu::kernel(&step);
+    let source = gpu::compute(&step);
 }

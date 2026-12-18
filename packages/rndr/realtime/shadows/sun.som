@@ -9,7 +9,6 @@ mod struct Shadow {
     pub view: Mat4
 }
 
-@vertex
 mod fn from_the_sun(c: scene::Silhouette, s: &Shadow) -> gpu::Vertex<f32> {
     gpu::Vertex { position: s.view * vec4(c.position.x, c.position.y, c.position.z, 1.0), passed: 0.0 }
 }
@@ -23,7 +22,6 @@ mod struct SkinnedShadow {
 }
 
 /// A corner of a skinned mesh from the sun, once the joints that hold it have moved it.
-@vertex
 mod fn from_the_sun_skinned(c: scene::SkinnedCorner, s: &SkinnedShadow) -> gpu::Vertex<f32> {
     let m = gbuffer::skinning(&s.palette, s.instance, s.dual, c.joints, c.joints_more, c.weights)
     gpu::Vertex { position: s.view * (m * vec4(c.position.x, c.position.y, c.position.z, 1.0)), passed: 0.0 }

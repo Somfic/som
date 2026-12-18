@@ -4,5 +4,5 @@
 use som::gpu
 
 fn main() {
-    let k = gpu::kernel((i: usize) => gpu::instance() + i as u32);
+    let k = gpu::compute((i: usize) => gpu::instance() + i as u32);
 }

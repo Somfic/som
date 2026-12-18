@@ -42,7 +42,6 @@ struct Scene {
     pub lights: [Light; LIGHTS]
 }
 
-@vertex
 fn place(c: Corner, s: &Scene) -> gpu::Vertex<Surface> {
     let world = s.model * vec4(c.pos, 1.0)
     let normal = s.model * vec4(c.normal, 0.0)
@@ -70,7 +69,6 @@ fn fresnel(cos: f32, f0: Color<Linear>) -> Color<Linear> {
     f0 + (linear(1.0, 1.0, 1.0) - f0) * k
 }
 
-@fragment
 fn shade(surface: Surface, s: &Scene) -> Color<Translucent> {
     let n = surface.normal.normalized
     let v = (s.eye - surface.world).normalized

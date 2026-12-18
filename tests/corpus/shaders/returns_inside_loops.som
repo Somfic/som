@@ -36,11 +36,10 @@ fn returns_early(u: &Uniforms) -> f32 {
     -1.0
 }
 
-@fragment
 fn shade(frag: Fragment, u: &Uniforms) -> Vector<4, f32> = vec4(returns_from_an_arm(u), returns_early(u), 0.0, 1.0);
 
 fn main() -> i32 {
-    if @shader(shade).len < 100 { return 1; }
+    if gpu::fragment(shade).len < 100 { return 1; }
     if returns_from_an_arm(&Uniforms { kind: 7 }) != 1.0 || returns_early(&Uniforms { kind: 2 }) != 2.0 { return 2; }
     0
 }

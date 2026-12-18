@@ -1330,7 +1330,7 @@ impl Body<'_> {
                         "only a shader's copy for a GPU that has ray queries traces one: ask with ",
                         code("@if GPU_SUPPORTS_RAY_QUERIES { … }"),
                         ", which ",
-                        code("gpu::shader_with_ray_queries"),
+                        code("gpu::fragment_with_ray_queries"),
                         " compiles"
                     ]),
                 });

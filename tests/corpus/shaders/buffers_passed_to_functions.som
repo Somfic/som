@@ -15,9 +15,9 @@ fn main() -> i32 {
     let cells: gpu::Buffer<i32> = gpu::Buffer { id: 1, len: 4 };
     let bins: gpu::Atomic<u32> = gpu::Atomic { id: 2, len: 4 };
     let step = (i: usize) => first(&cells) + i as i32;
-    let source = gpu::kernel(&step);
+    let source = gpu::compute(&step);
     let tally = (i: usize) => { if i < cells.len { count_into(&bins, cells.get(i)); } };
-    let counting = gpu::kernel(&tally);
+    let counting = gpu::compute(&tally);
     if !source.contains(&"buf_cells") || !counting.contains(&"atomicAdd(&") {
         return 1;
     }

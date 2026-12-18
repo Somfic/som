@@ -14,5 +14,5 @@ fn wait_unless_past(i: usize) -> u32 {
 
 fn main() {
     let step = (i: usize) => wait_unless_past(i);
-    let source = gpu::kernel(&step);
+    let source = gpu::compute(&step);
 }

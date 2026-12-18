@@ -1,9 +1,9 @@
-//! `@require`, `@test`, `@vertex` and `@fragment`, said of the function below them.
+//! `@require`, `@contract`, `@test` and the rest, said of the function below them.
 
 use som_ast::Where;
 use som_base::message::code;
 use som_base::msg;
-use som_lang::{Builtin, Stage};
+use som_lang::Builtin;
 use som_lexer::TokenKind;
 
 use crate::Parser;
@@ -18,7 +18,6 @@ impl Parser<'_> {
             || self.at_builtin(Builtin::Contract)
             || self.at_builtin(Builtin::Unchanged)
             || self.at_builtin(Builtin::Test)
-            || Stage::ALL.iter().any(|s| self.at_builtin(s.builtin()))
             || self.at_derive()
     }
 
@@ -86,10 +85,6 @@ impl Parser<'_> {
                     Some(_) => self.wheres.annotations.push(annotation),
                     None => self.wheres.attributes.push(annotation.name),
                 })
-            } else if let Some(&stage) = Stage::ALL.iter().find(|s| self.at_builtin(s.builtin())) {
-                self.advance();
-                self.wheres.stage = Some(stage);
-                Some(())
             } else {
                 self.parse_where()
             };
@@ -104,8 +99,7 @@ impl Parser<'_> {
                 && self.wheres.calls.is_empty()
                 && self.wheres.effects.is_empty()
                 && self.wheres.ensures.is_empty()
-                && !self.wheres.test
-                && self.wheres.stage.is_none();
+                && !self.wheres.test;
             if only_attributes {
                 return;
             }
@@ -123,8 +117,7 @@ impl Parser<'_> {
             let only_facts = self.wheres.conditions.is_empty()
                 && self.wheres.calls.is_empty()
                 && self.wheres.effects.is_empty()
-                && !self.wheres.test
-                && self.wheres.stage.is_none();
+                && !self.wheres.test;
             if only_facts {
                 let facts = std::mem::take(&mut self.wheres.ensures);
                 self.wheres.always = facts.into_iter().map(|fact| fact.condition).collect();
@@ -171,9 +164,9 @@ impl Parser<'_> {
                     code("@contract"),
                     ", ",
                     code("@unchanged"),
-                    ", ",
+                    " and ",
                     code("@test"),
-                    " and shader stages are for a function"
+                    " are for a function"
                 ],
                 msg!["put it on the line above a ", code("fn")],
             );
@@ -411,7 +404,6 @@ impl Parser<'_> {
             calls: wheres.calls,
             effects: wheres.effects,
             test: wheres.test,
-            stage: wheres.stage,
         }
     }
 }
@@ -424,5 +416,4 @@ pub(crate) struct Attrs {
     pub calls: Vec<som_ast::CallFact>,
     pub effects: Vec<som_ast::Effect>,
     pub test: bool,
-    pub stage: Option<Stage>,
 }
