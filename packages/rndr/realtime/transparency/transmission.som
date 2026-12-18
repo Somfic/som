@@ -269,7 +269,7 @@ fn refracted_behind(
 /// Draws the model's glass into a target with 4 samples a pixel, lit and showing the picture through it, and lays that over the
 /// picture: where a pane covers part of a pixel, that share of it is the pane's. With `Glass::RayTraced` what shows through is `refracted`, found by rays.
 pub struct Transmission {
-    material: wgpu::Material<scene::Corner, Panes>
+    material: wgpu::Material<scene::Corner, Panes, wgpu::Colour>
     target: wgpu::Target
     lay: wgpu::Kernel<Vec4>
     refract: wgpu::Kernel<Vec4>
@@ -362,7 +362,7 @@ impl pipeline::Pass<realtime::Frame> for Transmission {
                 scale: frame.ambient
                 jitter: frame.gbuffer.jitter
             }
-            self.material.draw_target(gpu, &mut self.target, mesh, uniforms)
+            self.material.draw(gpu, &mut self.target, mesh, uniforms)
         }
         self.time.end(gpu)
         let panes = self.target.colour

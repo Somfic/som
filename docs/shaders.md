@@ -142,7 +142,7 @@ fn shade(surface: Surface, s: &Scene) -> Vec4 { … }
 
 let ball: wgpu::Mesh<Corner> = gpu.mesh(corners.as_slice(), indices.as_slice())
 let mut material = wgpu::Material::new(place, shade)
-material.draw(&mut gpu, &ball, Scene { … })
+material.draw(&mut gpu, wgpu::SCREEN, &ball, Scene { … })
 ```
 
 `Material::new` is bounded so that the `S` the vertex shader gives is the one the fragment
@@ -160,6 +160,35 @@ shader takes: a mismatch is a type error. Both take the same uniforms.
   fragment shader taking a `Fragment` instead keeps its own vertex shader, over a rectangle.
 - **Depth**: `wgpu` keeps a depth buffer the size of the window, cleared by the first
   `Material` drawn each frame, so nearer pixels hide those behind.
+
+### Where a material draws
+
+A material has a kind, its third type argument, from what made it: `Material::new` and
+`plain` draw a colour (`wgpu::Colour`), `targets` and `plain_targets` a struct `T` for each
+pixel (`wgpu::Targets<T>`), and `depth` depths alone (`wgpu::DepthOnly`). One `draw`, and
+`draw_instanced` for many of the same mesh, takes where it goes, a `wgpu::Destination` of
+that kind:
+
+| kind | destinations |
+|---|---|
+| `Colour` | `wgpu::SCREEN`; a `wgpu::Clip` of it (a rectangle and a range of indices, a user interface's); a `&mut Target`; a `wgpu::Layer` of a texture array; a `wgpu::Face` of a cube |
+| `Targets<T>` | a `&mut gpu::Image<T>`, the same `T` |
+| `DepthOnly` | a `wgpu::DepthLayer` of a depth map; `wgpu::ImageDepths` of an image, a prepass |
+
+So a material drawn where it can't draw, or to an image of other items, is a type error. How
+it draws is given where it's made, by value, so there's no later time to change it:
+`.blend(wgpu::Blend::Added)` or `Blend::Over` (premultiplied) for one of `Colour`,
+`.depth_test(wgpu::DepthTest::Off)` or `DepthTest::Equal` (after a prepass), and for depths
+`.bias(constant, slope)` and `.mirroring(&material)`, the one whose image it's a prepass for:
+
+```som
+let mut sprites = wgpu::Material::new(place_sprite, shade_sprite).blend(wgpu::Blend::Added).depth_test(wgpu::DepthTest::Off)
+sprites.draw_instanced(&mut gpu, &mut target, &square, uniforms, count)
+```
+
+What still fails when it's drawn: the same material to two kinds of target (a `Target` and a
+`Layer`, or targets of different formats or samples), and a texture drawn to and read by the
+same draw.
 
 `example/spheres` lights a grid of spheres by Cook-Torrance (GGX, Smith, Schlick), from
 smooth to rough, metal and not, all in som.

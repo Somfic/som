@@ -415,8 +415,8 @@ fn filtered(uv: Vec2, s: &Side) -> Vec4 {
 /// making them again. `sky` is what's been made last.
 pub struct SkyMaker {
     source: gpu::Cube
-    made: wgpu::Material<Square, Side>
-    filter: wgpu::Material<Square, Side>
+    made: wgpu::Material<Square, Side, wgpu::Colour>
+    filter: wgpu::Material<Square, Side, wgpu::Colour>
     mesh: wgpu::Mesh<Square>
     sky: Sky
 }
@@ -465,11 +465,9 @@ impl SkyMaker {
         let sun = towards_sun.normalized
         for face in 0..6 {
             // The cube it draws into isn't bound too: a texture can't be read and drawn to in one pass.
-            self.made.draw_to_face(
+            self.made.draw(
                 gpu
-                &self.source
-                face
-                0
+                wgpu::Face { cube: self.source, face, level: 0 }
                 &self.mesh
                 Side { face, roughness: 0.0, kind: kind as i32, sun, source: self.sky.cube }
             )
@@ -477,11 +475,9 @@ impl SkyMaker {
         for level in 0..SKY_LEVELS {
             let roughness = level as f32 / (SKY_LEVELS - 1) as f32
             for face in 0..6 {
-                self.filter.draw_to_face(
+                self.filter.draw(
                     gpu
-                    &self.sky.cube
-                    face
-                    level
+                    wgpu::Face { cube: self.sky.cube, face, level }
                     &self.mesh
                     Side { face, roughness, kind: kind as i32, sun, source: self.source }
                 )

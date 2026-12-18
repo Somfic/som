@@ -73,7 +73,7 @@ the above is done.
 What the sky does to a surface, without tracing it.
 
 - **The environment** is a cube (`Gpu::cube`): its first level the sky as seen from the middle, drawn a
-  face at a time (`Material::draw_to_face`). To begin with the sky is a function (a gradient, a horizon, a
+  face at a time (a `wgpu::Face` given to `Material::draw`). To begin with the sky is a function (a gradient, a horizon, a
   sun), the same one the path tracer will use for what a ray that escapes finds; a loaded HDR picture is
   another way to fill the same cube.
 - **Diffuse** is the sky's irradiance, projected to 9 spherical-harmonic coefficients (SH2): a few `Vec3`s

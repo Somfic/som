@@ -345,7 +345,7 @@ fn mods_of(sdl: u32) -> i32 {
 pub struct Ui {
     /// What the `cui_…` functions take first.
     pub ctx: CuiCtx
-    material: wgpu::Material<Corner, Screen>
+    material: wgpu::Material<Corner, Screen, wgpu::Colour>
     /// Room for one `Shared`, on the heap, which CUI's callbacks are told where to find.
     shared: mem::Alloc<Shared>
     /// How many times bigger than the screen's own scale everything is drawn: 1 to begin with.
@@ -381,8 +381,7 @@ impl Ui {
             set_text_input_rect
         }
         cui_host_install(ctx, &host)
-        let mut material = wgpu::Material::new(corner, shade)
-        material.flat()
+        let material = wgpu::Material::new(corner, shade).depth_test(wgpu::DepthTest::Off)
         Ui { ctx, material, shared, zoom: 1.0 }
     }
 
@@ -512,9 +511,9 @@ impl Ui {
             let x1 = ((cmd.clip.x + cmd.clip.w).ceil() as i32).min(width)
             let y1 = ((cmd.clip.y + cmd.clip.h).ceil() as i32).min(height)
             continue if x1 <= x0 || y1 <= y0
-            .material.draw_clipped(gpu, &mesh, Screen { size, tex }, cmd.index_offset, cmd.index_count, x0, y0, (
+            .material.draw(gpu, wgpu::Clip { first: cmd.index_offset, count: cmd.index_count, x: x0, y: y0, width: (
                 x1 - x0
-            ) as u32, (y1 - y0) as u32)
+            ) as u32, height: (y1 - y0) as u32 }, &mesh, Screen { size, tex })
         }
     }
 

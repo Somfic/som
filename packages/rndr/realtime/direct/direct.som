@@ -353,7 +353,7 @@ pub fn lighting_for_draws(frame: &realtime::Frame) -> Lighting {
 /// Direct light by drawing the model: each triangle's pixels lit as they're drawn, into a target with 4 samples a pixel, which is
 /// then resolved into `frame.output.direct`. Smooth edges, at the price of drawing the model a second time.
 pub struct ForwardDirect {
-    material: wgpu::Material<scene::Corner, Forward>
+    material: wgpu::Material<scene::Corner, Forward, wgpu::Colour>
     time: wgpu::Span
     target: wgpu::Target
     resolve: wgpu::Kernel<Vec4>
@@ -402,7 +402,7 @@ impl pipeline::Pass<realtime::Frame> for ForwardDirect {
                 lights: frame.shadows.lights_on_gpu
                 lighting: lighting_for_draws(frame)
             }
-            self.material.draw_target(gpu, &mut self.target, mesh, uniforms)
+            self.material.draw(gpu, &mut self.target, mesh, uniforms)
         }
         self.time.end(gpu)
         let lit = self.target.colour

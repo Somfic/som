@@ -348,7 +348,7 @@ pub struct Gpu {
     depth_view: WGPUTextureViewImpl
     has_depth: bool
     depth_cleared: bool
-    /// What `Material::draw_to` draws to, for each image: textures a target each, and a depth
+    /// What a material draws to for each image it's drawn to: textures a target each, and a depth
     /// to hide what's behind, the size of the image.
     rendered: List<Rendered>
     /// What the GPU holds that no entry of `buffers` or `rendered` says: textures, which are never given back.
@@ -1483,7 +1483,7 @@ impl Gpu {
 
     /// A texture of `layers` pictures (at least 1), each `width` by `height` with `levels` mipmap levels
     /// (as many as it has room for at most), empty: filled with `update_layer`, or drawn to a layer
-    /// at a time with `Material::draw_to_layer`. `hdr` makes its pixels 16-bit floats that can be light, well over 1;
+    /// at a time, a `Layer` given to `Material::draw`. `hdr` makes its pixels 16-bit floats that can be light, well over 1;
     /// otherwise they're bytes. A shader that captures it picks a layer by number.
     pub fn texture_array(&mut self, width: i32, height: i32, layers: i32, levels: i32, hdr: bool) -> gpu::TextureArray {
         let layers = layers.max(1)
@@ -1494,7 +1494,7 @@ impl Gpu {
 
     /// A cube `size` across each side, with `levels` mipmap levels (as many as it has room for at
     /// most), empty: filled with `update_face`, or drawn to a face and level at a time with
-    /// `Material::draw_to_face`. `hdr` makes its pixels 16-bit floats that can be light, well over 1;
+    /// a `Face` given to `Material::draw`. `hdr` makes its pixels 16-bit floats that can be light, well over 1;
     /// otherwise they're bytes.
     pub fn cube(&mut self, size: i32, levels: i32, hdr: bool) -> gpu::Cube {
         let levels = levels.clamp(1, mip_count(size, size) as i32)
@@ -1623,7 +1623,7 @@ impl Gpu {
         }
     }
 
-    /// A target `width` by `height` for `Material::draw_target` to draw into, with a depth test and `samples`
+    /// A target `width` by `height` for `Material::draw` to draw into, with a depth test and `samples`
     /// samples to a pixel, 4 for multisampling (the edges of triangles smooth) or 1 for none, resolved into
     /// `colour`, a texture a shader samples, or a kernel reads, once it's drawn. `hdr` makes its pixels 16-bit
     /// floats that can be light, well over 1, which a tonemap then brings to what a screen shows.
@@ -3416,14 +3416,17 @@ fn shader_module(gpu: &mut Gpu, wgsl: string) -> WGPUShaderModuleImpl {
     }
 }
 
-/// How what a material draws to a `Target` or a layer meets what's there.
+/// How what a material draws to a `Target`, a layer or a face meets what's there: `Material::blend`.
 @Copy @Eq
-enum Blend {
+pub enum Blend {
     /// Written over it as it is.
     Written
-    /// Added to it, each channel (`Material::adding`).
+    /// Added to it, each channel: a count, each fragment giving 1, or light that adds up.
     Added
-    /// Laid over it as far as its alpha covers it, its colour premultiplied (`Material::over`).
+    /// Laid over it as far as its alpha covers it, its colour already that much of itself
+    /// (premultiplied): what both hides what's behind and gives light of its own, as smoke
+    /// and steam do. Each triangle is laid over those drawn before it, so what overlaps is
+    /// drawn from the back.
     Over
 }
 
@@ -3800,10 +3803,153 @@ impl Gpu {
     }
 }
 
+/// What a material made by `Material::new` or `plain` draws: a colour, to the screen, a
+/// `Target`, a `Layer` or a `Face`.
+pub struct Colour {}
+
+/// What a material made by `Material::targets` or `plain_targets` draws: a `T` for each pixel,
+/// to an `Image<T>`.
+pub struct Targets<T> {}
+
+/// What a material made by `Material::depth` draws: depths alone, to a `DepthLayer` or an
+/// `ImageDepths`.
+pub struct DepthOnly {}
+
+/// Which of the pixels a material draws are kept, by their depth against what's drawn there
+/// already: `Material::depth_test`.
+@Copy @Eq
+pub enum DepthTest {
+    /// Those nearer, hiding those behind: the default.
+    Nearer
+    /// Those as near as what's there, nothing nearer or farther: after a prepass (an
+    /// `ImageDepths` drawn to first) shades each pixel once, for the one surface seen. Its
+    /// vertex shader and the prepass's have to give the same depths (the same function does).
+    Equal
+    /// All, each triangle over those before it in the order they're drawn, and no depths
+    /// written: as a user interface's are, or particles that add their light.
+    Off
+}
+
+/// Somewhere a material whose kind is `K` (`Colour`, `Targets<T>` or `DepthOnly`) draws to,
+/// given to `Material::draw`: a material drawn to what it can't draw doesn't compile.
+pub trait Destination<K> {
+    pub fn place(self) -> Place
+}
+
+/// Where a draw goes, as a `Destination` says it.
+pub enum Place {
+    Screen
+    Clip(Clip)
+    Target(*Target)
+    Layer(Layer)
+    Face(Face)
+    Depths(DepthLayer)
+    Image(gpu::Image<u32>)
+    ImageDepths(gpu::Image<u32>)
+}
+
+/// The window's picture, as it's drawn this frame, nearer pixels hiding those behind.
+pub struct Screen {}
+
+/// The window's picture: `material.draw(gpu, SCREEN, mesh, uniforms)`.
+pub @const SCREEN: Screen = Screen {}
+
+/// The window's picture, only where the pixels `width` across and `height` down from (`x`,
+/// `y`) are, and only `count` of the mesh's indices from the `first`: one draw of a few, a user
+/// interface's, each with the scissor and the textures of its own.
+@Copy
+pub struct Clip {
+    pub first: u32
+    pub count: u32
+    pub x: u32
+    pub y: u32
+    pub width: u32
+    pub height: u32
+}
+
+/// Layer `layer` at mipmap level `level` of `array`: the first draw to it each frame clears it
+/// to transparent black first (`Gpu::clear_layer` clears it for the next), the others are drawn
+/// over what's there, with no depth test.
+@Copy
+pub struct Layer {
+    pub array: gpu::TextureArray
+    pub layer: i32
+    pub level: i32
+}
+
+/// A `Layer`, of face `face` (0 to 5: +x, -x, +y, -y, +z, -z) at mipmap level `level` of `cube`.
+@Copy
+pub struct Face {
+    pub cube: gpu::Cube
+    pub face: i32
+    pub level: i32
+}
+
+/// Layer `layer` of `map`, for depths: the first draw to it each frame clears it to 1 first
+/// (`Gpu::clear_depth_map` clears it for the next, where there are no frames), the others add
+/// to what's there. Works without a window.
+@Copy
+pub struct DepthLayer {
+    pub map: gpu::DepthMap
+    pub layer: i32
+}
+
+/// The depths of `image`, which what's drawn to the image after is tested against: a prepass,
+/// by a material made by `Material::depth` that is `mirroring` the one drawn to the image. The
+/// first draw to the image each frame, this or the other, clears them.
+@Copy
+pub struct ImageDepths<T> {
+    pub image: gpu::Image<T>
+}
+
+impl Destination<Colour> for Screen {
+    fn place(self) -> Place = Place::Screen
+}
+
+impl Destination<Colour> for Clip {
+    fn place(self) -> Place = Place::Clip(self)
+}
+
+/// Nearer pixels hiding those behind, as on a screen, but into a texture a shader reads after.
+/// The first draw to a target each frame clears it to transparent black and the farthest depth
+/// (`Target::clear` clears it for the next); the others are drawn over what's there, as the
+/// material's `Blend` says. Multisampled, if the target is, and resolved. A material is drawn
+/// to one kind of target: the same size of sample and format.
+impl Destination<Colour> for &mut Target {
+    fn place(self) -> Place = Place::Target(self as *Target)
+}
+
+impl Destination<Colour> for Layer {
+    fn place(self) -> Place = Place::Layer(self)
+}
+
+impl Destination<Colour> for Face {
+    fn place(self) -> Place = Place::Face(self)
+}
+
+impl Destination<DepthOnly> for DepthLayer {
+    fn place(self) -> Place = Place::Depths(self)
+}
+
+/// Each pixel's fields are those the fragment shader gave for the nearest triangle there, all 0
+/// where there's none. The first draw to an image each frame clears it (`clear` does, for the
+/// next); the others add to what's there, nearer pixels hiding those behind. Works without a
+/// window.
+impl<T> Destination<Targets<T>> for &mut gpu::Image<T> {
+    fn place(self) -> Place = Place::Image(gpu::Image { id: self.id, width: self.width, height: self.height })
+}
+
+impl<T> Destination<DepthOnly> for ImageDepths<T> {
+    fn place(self) -> Place = Place::ImageDepths(
+        gpu::Image { id: self.image.id, width: self.image.width, height: self.image.height }
+    )
+}
+
 /// A `@vertex` shader and the `@fragment` shader drawn with it, which takes what the vertex
-/// shader passes on: drawn over a `Mesh<A>`, with a `U` of uniforms both take, nearer pixels
-/// hiding those behind. Loaded the first time it's drawn.
-pub struct Material<A, U> {
+/// shader passes on: drawn over a `Mesh<A>`, with a `U` of uniforms both take, to a
+/// `Destination` of what it draws, `K`. How it's drawn (`blend`, `depth_test`, `bias`) is given
+/// where it's made. Loaded the first time it's drawn.
+pub struct Material<A, U, K> {
     vertex: string
     fragment: string
     /// Their copies for a GPU that traces rays itself, drawn instead on one.
@@ -3812,39 +3958,39 @@ pub struct Material<A, U> {
     loaded: bool
     pipeline: WGPURenderPipelineImpl
     bindings: Bindings
-    /// Whether it's drawn to an image, `draw_to`, not the screen: what each field of what its
+    /// Whether it's drawn to an image (`Targets<T>`), not the screen: what each field of what its
     /// fragment shader gives is, how many bytes the image's items are, and the WGSL that packs
     /// the textures drawn to into them.
     to_image: bool
     outputs: Array<Output, MOST_TARGETS>
     item_bytes: usize
     resolve: string
-    /// Drawn with no depth test, each triangle over the ones before: `flat`.
+    /// Drawn with no depth test, each triangle over the ones before: `DepthTest::Off`.
     flat: bool
-    /// How what it draws to a `Target` or a layer meets what's there: `adding`, `over`.
+    /// How what it draws to a `Target` or a layer meets what's there: `Material::blend`.
     blend: Blend
-    /// Drawn to a depth map and nothing else, `draw_depth`: no fragment shader, and how far its depths
+    /// Drawn to a depth map and nothing else (`DepthOnly`): no fragment shader, and how far its depths
     /// are pushed, to keep a surface from shading itself.
     depth_only: bool
     bias: i32
     slope_bias: f32
-    /// Drawn to the layers of a texture of them or the faces of a cube, `draw_to_layer`, and the
+    /// Drawn to the layers of a texture of them or the faces of a cube, a `Layer` or `Face`, and the
     /// format of what it's drawn to: with no depth test, and nothing blended, what's drawn written as it is.
     layered: bool
     layer_format: WGPUTextureFormat
-    /// Drawn to a `Target`, `draw_target`: with a depth test, and this many samples a pixel.
+    /// Drawn to a `Target`: with a depth test, and this many samples a pixel.
     target_depth: bool
     samples: u32
-    /// Drawn to an image whose depths a prepass drew (`draw_depth_to`), where it is the same, nothing written: `after_prepass`.
+    /// Drawn to an image whose depths a prepass drew (`ImageDepths`), where it is the same, nothing written: `DepthTest::Equal`.
     equal: bool
 }
 
-impl<A> Material<A, ()> {
+impl<A> Material<A, (), Colour> {
     /// Shaders that take no uniforms: drawn with `()` for them.
     pub fn plain<S, P: gpu::Pixel, V: fn(A) -> gpu::Vertex<S>, F: fn(S) -> P>(
         vertex: V
         fragment: F
-    ) -> Material<A, ()> {
+    ) -> Material<A, (), Colour> {
         Material {
             vertex: gpu::shader(vertex)
             fragment: gpu::shader(fragment)
@@ -3869,9 +4015,14 @@ impl<A> Material<A, ()> {
             equal: false
         }
     }
+}
 
+impl<A, T> Material<A, (), Targets<T>> {
     /// `targets` for shaders that take no uniforms: drawn with `()` for them.
-    pub fn plain_targets<S, T, V: fn(A) -> gpu::Vertex<S>, F: fn(S) -> T>(vertex: V, fragment: F) -> Material<A, ()> {
+    pub fn plain_targets<S, V: fn(A) -> gpu::Vertex<S>, F: fn(S) -> T>(
+        vertex: V
+        fragment: F
+    ) -> Material<A, (), Targets<T>> {
         let outputs = outputs_of<T>()
         Material {
             vertex: gpu::shader(vertex)
@@ -3899,12 +4050,12 @@ impl<A> Material<A, ()> {
     }
 }
 
-impl<A, U> Material<A, U> {
+impl<A, U> Material<A, U, Colour> {
     /// `vertex` gives the `S` that `fragment` takes: the types say they go together.
     pub fn new<S, P: gpu::Pixel, V: fn(A, &U) -> gpu::Vertex<S>, F: fn(S, &U) -> P>(
         vertex: V
         fragment: F
-    ) -> Material<A, U> {
+    ) -> Material<A, U, Colour> {
         Material {
             vertex: gpu::shader(vertex)
             fragment: gpu::shader(fragment)
@@ -3930,13 +4081,27 @@ impl<A, U> Material<A, U> {
         }
     }
 
+    /// How what it draws to a `Target`, a `Layer` or a `Face` meets what's there: written over
+    /// it as it is (the default), added to it, or laid over it. Given where it's made,
+    /// `Material::new(vertex, fragment).blend(Blend::Added)`.
+    pub fn blend(self, blend: Blend) -> Material<A, U, Colour> {
+        let mut made = self
+        made.unloaded("blend")
+        made.blend = blend
+        made
+    }
+}
+
+impl<A, U, T> Material<A, U, Targets<T>> {
     /// As `new`, for a fragment shader that gives a struct `T` of numbers and vectors (`f32`,
     /// `u32`, `i32`, `Vec2`, `Vec3`, `Vec4`) instead of a colour: each field is drawn to a
-    /// target of its own, and `draw_to` packs them into the items of an `Image<T>`, which a
-    /// kernel reads, `image.get(p)`. At most 8 fields, and what they come to is limited by
-    /// the GPU's (32 bytes a pixel at least: a `Vec3` takes 16). Drawn with `draw_to`, not
-    /// `draw`.
-    pub fn targets<S, T, V: fn(A, &U) -> gpu::Vertex<S>, F: fn(S, &U) -> T>(vertex: V, fragment: F) -> Material<A, U> {
+    /// target of its own, and they're packed into the items of the `Image<T>` it's drawn to,
+    /// which a kernel reads, `image.get(p)`. At most 8 fields, and what they come to is limited
+    /// by the GPU's (32 bytes a pixel at least: a `Vec3` takes 16).
+    pub fn targets<S, V: fn(A, &U) -> gpu::Vertex<S>, F: fn(S, &U) -> T>(
+        vertex: V
+        fragment: F
+    ) -> Material<A, U, Targets<T>> {
         let outputs = outputs_of<T>()
         Material {
             vertex: gpu::shader(vertex)
@@ -3962,11 +4127,14 @@ impl<A, U> Material<A, U> {
             equal: false
         }
     }
+}
 
-    /// A vertex shader alone, for drawing depths: drawn to a layer of a `DepthMap` with `draw_depth`,
-    /// from a light's point of view, nearer pixels hiding those behind. What `vertex` passes on isn't
-    /// used, so it can pass a number. Its depths are 0 at the light's near plane and 1 at its far.
-    pub fn depth<S, V: fn(A, &U) -> gpu::Vertex<S>>(vertex: V) -> Material<A, U> {
+impl<A, U> Material<A, U, DepthOnly> {
+    /// A vertex shader alone, for drawing depths: drawn to a `DepthLayer`, from a light's point
+    /// of view, nearer pixels hiding those behind, or to `ImageDepths`. What `vertex` passes on
+    /// isn't used, so it can pass a number. Its depths are 0 at the light's near plane and 1 at
+    /// its far.
+    pub fn depth<S, V: fn(A, &U) -> gpu::Vertex<S>>(vertex: V) -> Material<A, U, DepthOnly> {
         Material {
             vertex: gpu::shader(vertex)
             fragment: ""
@@ -3994,52 +4162,101 @@ impl<A, U> Material<A, U> {
 
     /// Pushes the depths it draws away from the light, by `constant` of the least step a depth
     /// has and `slope` times how steeply the triangle goes away, so a surface isn't in its own
-    /// shadow where the map's pixels are bigger than what they hold: set before the first draw.
-    pub fn bias(&mut self, constant: i32, slope: f32) {
-        self.bias = constant
-        self.slope_bias = slope
+    /// shadow where the map's pixels are bigger than what they hold. Given where it's made.
+    pub fn bias(self, constant: i32, slope: f32) -> Material<A, U, DepthOnly> {
+        let mut made = self
+        made.unloaded("bias")
+        made.bias = constant
+        made.slope_bias = slope
+        made
     }
 
-    /// Drawn with no depth test from now on, each triangle over those before it in the order
-    /// they're drawn, as a user interface's are: set before the first draw.
-    pub fn flat(&mut self) {
-        self.flat = true
+    /// Takes after `other` in what it draws the depths of, its image's items, so that the depths
+    /// it draws to `ImageDepths` are those of the image `other` is drawn to: a prepass for it.
+    pub fn mirroring<V, T>(self, other: &Material<A, V, Targets<T>>) -> Material<A, U, DepthOnly> {
+        let mut made = self
+        made.unloaded("mirroring")
+        let mut outputs: Array<Output, MOST_TARGETS> = Array::empty()
+        for output in other.outputs.as_slice() {
+            outputs.push(output)
+        }
+        made.outputs = outputs
+        made.item_bytes = other.item_bytes
+        made.resolve = "{other.resolve}"
+        made
+    }
+}
+
+impl<A, U, K> Material<A, U, K> {
+    /// Which pixels it draws are kept, by their depth against what's there: those nearer (the
+    /// default), those as near, after a prepass, or all. Given where it's made,
+    /// `Material::new(vertex, fragment).depth_test(DepthTest::Off)`.
+    pub fn depth_test(self, test: DepthTest) -> Material<A, U, K> {
+        let mut made = self
+        made.unloaded("depth_test")
+        made.flat = test == DepthTest::Off
+        made.equal = test == DepthTest::Equal
+        made
     }
 
-    /// What it draws to a `Target` from now on added to what's there, each channel, not written over it:
-    /// a count, each fragment giving 1. Set before the first draw.
-    pub fn adding(&mut self) {
-        self.blend = Blend::Added
+    /// Stops the program if it's been drawn: how it's drawn is given where it's made, `what`.
+    fn unloaded(&self, what: string) {
+        if self.loaded {
+            @fail("`Material::{what}` is given where a material is made, before it's drawn")
+        }
     }
 
-    /// What it draws to a `Target` from now on laid over what's there as far as its alpha covers it, its colour already that much of
-    /// itself (premultiplied): what both hides what's behind and gives light of its own, as smoke and steam do. Each triangle is laid over
-    /// those drawn before it, so what overlaps is drawn from the back. Set before the first draw.
-    pub fn over(&mut self) {
-        self.blend = Blend::Over
+    /// `mesh`'s triangles, with `uniforms`, into `into`: the screen, a `Target`, a `Layer`, a
+    /// `Face` or a `Clip` for a material of `Colour`; an `Image<T>` for one of `Targets<T>`;
+    /// a `DepthLayer` or `ImageDepths` for one of `DepthOnly`. Each says how it's drawn to.
+    pub fn draw<D: Destination<K>>(&mut self, gpu: &mut Gpu, into: D, mesh: &Mesh<A>, uniforms: U) {
+        self.draw_instanced(gpu, into, mesh, uniforms, 1)
     }
 
-    /// `mesh`'s triangles, with `uniforms`, into `target`: nearer pixels hiding those behind, as on a
-    /// screen, but into a texture a shader reads after. The first draw to a target each frame clears
-    /// it to transparent black and the farthest depth (`Target::clear` clears it for the next); the
-    /// others are drawn over what's there, written as it is, not blended with it (added to it, if `adding`; laid over it, if `over`). Multisampled, if the
-    /// target is, and resolved. A material is drawn to one kind of target: the same size of sample and format.
-    pub fn draw_target(&mut self, gpu: &mut Gpu, target: &mut Target, mesh: &Mesh<A>, uniforms: U) {
-        self.draw_target_instanced(gpu, target, mesh, uniforms, 1)
-    }
-
-    /// `draw_target`, `instances` times over, as `draw_instanced` draws.
-    pub fn draw_target_instanced(
+    /// `mesh`'s triangles drawn `instances` times, with `uniforms`: the same mesh, with what
+    /// differs between the draws, a place or a colour, read by the vertex shader from a `Buffer`
+    /// the uniforms hold, by `gpu::instance()`, the number of the draw.
+    pub fn draw_instanced<D: Destination<K>>(
         &mut self
         gpu: &mut Gpu
-        target: &mut Target
+        into: D
         mesh: &Mesh<A>
         uniforms: U
         instances: u32
     ) {
-        if self.to_image || self.depth_only {
-            @fail("`draw_target` draws what a material made by `Material::new` or `plain` gives")
+        match into.place() {
+            Place::Screen => {
+                let (width, height) = (gpu.width as u32, gpu.height as u32)
+                self.draw_inner(gpu, mesh, uniforms, 0, mesh.index_count, 0, 0, width, height, instances)
+            }
+            Place::Clip(c) => self.draw_inner(
+                gpu
+                mesh
+                uniforms
+                c.first
+                c.count
+                c.x
+                c.y
+                c.width
+                c.height
+                instances
+            )
+            Place::Target(target) => self.draw_target(gpu, target.at_mut(0), mesh, uniforms, instances)
+            Place::Layer(l) => self.draw_to_layer(gpu, &l.array, l.layer, l.level, mesh, uniforms, instances)
+            Place::Face(f) => self.draw_to_face(gpu, &f.cube, f.face, f.level, mesh, uniforms, instances)
+            Place::Depths(d) => self.draw_depth(gpu, &d.map, d.layer, mesh, uniforms, instances)
+            Place::Image(image) => {
+                let mut image = image
+                self.draw_to(gpu, &mut image, mesh, uniforms, instances)
+            }
+            Place::ImageDepths(image) => {
+                let mut image = image
+                self.draw_depth_to(gpu, &mut image, mesh, uniforms, instances)
+            }
         }
+    }
+
+    fn draw_target(&mut self, gpu: &mut Gpu, target: &mut Target, mesh: &Mesh<A>, uniforms: U, instances: u32) {
         if mesh.index_count == 0 || instances == 0 {
             return
         }
@@ -4102,12 +4319,7 @@ impl<A, U> Material<A, U> {
         wgpu_render_pass_encoder_release(pass)
     }
 
-    /// `mesh`'s triangles, with `uniforms`, into layer `layer` at mipmap level `level` of `array`: the
-    /// first draw to one each frame clears it to transparent black first (`Gpu::clear_layer` clears it
-    /// for the next), the others are drawn over what's there, each triangle over the ones before, with no
-    /// depth test and nothing blended. A material is drawn to one kind of target, layers or cubes of one
-    /// format or the screen.
-    pub fn draw_to_layer(
+    fn draw_to_layer(
         &mut self
         gpu: &mut Gpu
         array: &gpu::TextureArray
@@ -4115,6 +4327,7 @@ impl<A, U> Material<A, U> {
         level: i32
         mesh: &Mesh<A>
         uniforms: U
+        instances: u32
     ) {
         if layer < 0 || layer >= array.layers || level < 0 || level >= array.levels {
             @fail("a layer or level that the texture hasn't")
@@ -4122,11 +4335,21 @@ impl<A, U> Material<A, U> {
         let slot = array.id as usize + (level * array.layers + layer) as usize
         let across = (array.width >> level as u32).max(1)
         let down = (array.height >> level as u32).max(1)
-        self.draw_layered(gpu, slot, array.hdr, across, down, mesh, uniforms, LAYERS_ID | array.id, "a texture array")
+        self.draw_layered(
+            gpu
+            slot
+            array.hdr
+            across
+            down
+            mesh
+            uniforms
+            instances
+            LAYERS_ID | array.id
+            "a texture array"
+        )
     }
 
-    /// `draw_to_layer`, for face `face` (0 to 5: +x, -x, +y, -y, +z, -z) at mipmap level `level` of `cube`.
-    pub fn draw_to_face(
+    fn draw_to_face(
         &mut self
         gpu: &mut Gpu
         cube: &gpu::Cube
@@ -4134,13 +4357,14 @@ impl<A, U> Material<A, U> {
         level: i32
         mesh: &Mesh<A>
         uniforms: U
+        instances: u32
     ) {
         if face < 0 || face >= 6 || level < 0 || level >= cube.levels {
             @fail("a face or level that the cube hasn't")
         }
         let slot = cube.id as usize + (level * 6 + face) as usize
         let across = (cube.size >> level as u32).max(1)
-        self.draw_layered(gpu, slot, cube.hdr, across, across, mesh, uniforms, CUBE_ID | cube.id, "a cube")
+        self.draw_layered(gpu, slot, cube.hdr, across, across, mesh, uniforms, instances, CUBE_ID | cube.id, "a cube")
     }
 
     fn draw_layered(
@@ -4152,16 +4376,14 @@ impl<A, U> Material<A, U> {
         height: i32
         mesh: &Mesh<A>
         uniforms: U
+        instances: u32
         drawn_to: u32
         what: string
     ) {
-        if self.to_image || self.depth_only {
-            @fail("`draw_to_layer` and `draw_to_face` draw what a material made by `Material::new` or `plain` gives")
-        }
         if slot >= MAX_LOADED {
             @fail("a texture that isn't made")
         }
-        if mesh.index_count == 0 {
+        if mesh.index_count == 0 || instances == 0 {
             return
         }
         let format = if hdr { WGPUTextureFormat::RGBA16Float } else { WGPUTextureFormat::RGBA8Unorm }
@@ -4213,15 +4435,7 @@ impl<A, U> Material<A, U> {
         wgpu_render_pass_encoder_release(pass)
     }
 
-    /// `mesh`'s depths, with `uniforms`, into layer `layer` of `map`: the first draw to a layer each
-    /// frame clears it to 1 first (`Gpu::clear_depth_map` clears it for the next, where there are no
-    /// frames), the others add to what's there. Works without a window.
-    pub fn draw_depth(&mut self, gpu: &mut Gpu, map: &gpu::DepthMap, layer: i32, mesh: &Mesh<A>, uniforms: U) {
-        self.draw_depth_instanced(gpu, map, layer, mesh, uniforms, 1)
-    }
-
-    /// `draw_depth`, `instances` times over, as `draw_instanced` draws.
-    pub fn draw_depth_instanced(
+    fn draw_depth(
         &mut self
         gpu: &mut Gpu
         map: &gpu::DepthMap
@@ -4230,9 +4444,6 @@ impl<A, U> Material<A, U> {
         uniforms: U
         instances: u32
     ) {
-        if !self.depth_only {
-            @fail("`draw_depth` draws what a material made by `Material::depth` gives")
-        }
         if layer < 0 || layer >= map.layers {
             @fail("a layer that the depth map hasn't")
         }
@@ -4288,38 +4499,6 @@ impl<A, U> Material<A, U> {
         wgpu_render_pass_encoder_draw_indexed(pass, mesh.index_count, instances, 0, 0, 0)
     }
 
-    /// `mesh`'s triangles, with `uniforms`.
-    pub fn draw(&mut self, gpu: &mut Gpu, mesh: &Mesh<A>, uniforms: U) {
-        let (width, height) = (gpu.width as u32, gpu.height as u32)
-        self.draw_clipped(gpu, mesh, uniforms, 0, mesh.index_count, 0, 0, width, height)
-    }
-
-    /// `mesh`'s triangles drawn `instances` times, with `uniforms`: the same mesh, with what differs
-    /// between the draws, a place or a colour, read by the vertex shader from a `Buffer` the uniforms
-    /// hold, by `gpu::instance()`, the number of the draw.
-    pub fn draw_instanced(&mut self, gpu: &mut Gpu, mesh: &Mesh<A>, uniforms: U, instances: u32) {
-        let (width, height) = (gpu.width as u32, gpu.height as u32)
-        self.draw_inner(gpu, mesh, uniforms, 0, mesh.index_count, 0, 0, width, height, instances)
-    }
-
-    /// `count` of `mesh`'s indices from the `first`, with `uniforms`, only where the pixels
-    /// `width` across and `height` down from (`x`, `y`) are: one draw of a few, with the
-    /// scissor and the textures of each.
-    pub fn draw_clipped(
-        &mut self
-        gpu: &mut Gpu
-        mesh: &Mesh<A>
-        uniforms: U
-        first: u32
-        count: u32
-        x: u32
-        y: u32
-        width: u32
-        height: u32
-    ) {
-        self.draw_inner(gpu, mesh, uniforms, first, count, x, y, width, height, 1)
-    }
-
     fn draw_inner(
         &mut self
         gpu: &mut Gpu
@@ -4333,9 +4512,6 @@ impl<A, U> Material<A, U> {
         height: u32
         instances: u32
     ) {
-        if self.to_image {
-            @fail("a material made by `Material::targets` is drawn with `draw_to`")
-        }
         if !gpu.drawing || count == 0 || width == 0 || height == 0 || instances == 0 {
             return
         }
@@ -4386,37 +4562,18 @@ impl<A, U> Material<A, U> {
         wgpu_render_pass_encoder_draw_indexed(pass, count, instances, first, 0, 0)
     }
 
-    /// Drawn after a prepass from now on: where its pixels are the same depth as those in the image's depths, as the prepass's
-    /// `draw_depth_to` left them, and nothing nearer or farther, so a pixel is shaded for the one surface that is seen and no
-    /// other. Set before the first draw. Its vertex shader and the prepass's have to give the same depths (the same function does).
-    pub fn after_prepass(&mut self) {
-        self.equal = true
-    }
-
-    /// Takes after `other`, a material made by `Material::targets`, in what it draws the depths of: its image's items, so that the
-    /// depths `draw_depth_to` draws are those of the image `other` is drawn to.
-    pub fn mirror<V>(&mut self, other: &Material<A, V>) {
-        let mut outputs: Array<Output, MOST_TARGETS> = Array::empty()
-        for output in other.outputs.as_slice() {
-            outputs.push(output)
-        }
-        self.outputs = outputs
-        self.item_bytes = other.item_bytes
-        self.resolve = "{other.resolve}"
-    }
-
-    /// `mesh`'s depths, with `uniforms`, into the depths of `image`, which what `draw_to` draws to it is tested against: nearer
-    /// pixels hiding those behind. The first draw to the image each frame, this or `draw_to`, clears them. A prepass: what is drawn
-    /// to the image after it by a material that is `after_prepass` shades each pixel once. Made by `Material::depth`, which
-    /// `mirror`s the material drawn to the image.
-    pub fn draw_depth_to<T>(&mut self, gpu: &mut Gpu, image: &mut gpu::Image<T>, mesh: &Mesh<A>, uniforms: U) {
-        if !self.depth_only {
-            @fail("`draw_depth_to` draws what a material made by `Material::depth` gives")
-        }
+    fn draw_depth_to<T>(
+        &mut self
+        gpu: &mut Gpu
+        image: &mut gpu::Image<T>
+        mesh: &Mesh<A>
+        uniforms: U
+        instances: u32
+    ) {
         if self.outputs.len == 0 {
-            @fail("`draw_depth_to` draws the depths of an image the material `mirror`s")
+            @fail("a material draws `ImageDepths` when it's `mirroring` the one drawn to the image")
         }
-        if mesh.index_count == 0 || image.len == 0 {
+        if mesh.index_count == 0 || image.len == 0 || instances == 0 {
             return
         }
         let mut packing = Packing::new()
@@ -4463,33 +4620,10 @@ impl<A, U> Material<A, U> {
             0
             mesh.index_count as u64 * 4
         )
-        wgpu_render_pass_encoder_draw_indexed(pass, mesh.index_count, 1, 0, 0, 0)
+        wgpu_render_pass_encoder_draw_indexed(pass, mesh.index_count, instances, 0, 0, 0)
     }
 
-    /// `mesh`'s triangles, with `uniforms`, drawn into `image` instead of the screen: each
-    /// pixel's fields are those the fragment shader gave for the nearest triangle there, all 0
-    /// where there's none. The first draw to an image each frame clears it (`clear` does, for
-    /// the next); the others add to what's there, nearer pixels hiding those behind. Works
-    /// without a window.
-    pub fn draw_to<T>(&mut self, gpu: &mut Gpu, image: &mut gpu::Image<T>, mesh: &Mesh<A>, uniforms: U) {
-        self.draw_to_instanced(gpu, image, mesh, uniforms, 1)
-    }
-
-    /// `draw_to`, `instances` times over, as `draw_instanced` draws.
-    pub fn draw_to_instanced<T>(
-        &mut self
-        gpu: &mut Gpu
-        image: &mut gpu::Image<T>
-        mesh: &Mesh<A>
-        uniforms: U
-        instances: u32
-    ) {
-        if !self.to_image {
-            @fail("`draw_to` draws what a material made by `Material::targets` gives")
-        }
-        if size_of<T>() != self.item_bytes {
-            @fail("the image's items aren't what the material's fragment shader gives")
-        }
+    fn draw_to<T>(&mut self, gpu: &mut Gpu, image: &mut gpu::Image<T>, mesh: &Mesh<A>, uniforms: U, instances: u32) {
         if mesh.index_count == 0 || image.len == 0 || instances == 0 {
             return
         }
@@ -4791,7 +4925,7 @@ fn resolve_source(outputs: &Array<Output, MOST_TARGETS>, words: usize) -> string
     wgsl
 }
 
-/// Somewhere `Material::draw_target` draws to, with a depth test: made by `Gpu::target`, and read
+/// Somewhere `Material::draw` draws to, with a depth test: made by `Gpu::target`, and read
 /// through `colour`, once resolved, like any texture. `samples` is 4 for multisampling.
 pub struct Target {
     /// What's drawn, one sample a pixel: a texture a shader samples.
@@ -4837,7 +4971,7 @@ struct Rendered {
     pipeline: WGPUComputePipelineImpl
     /// The frame it was last drawn to, one past `Gpu::frames`; 0 if not yet, or cleared.
     drawn: u32
-    /// The same for its depths alone, which `draw_depth_to` draws before what is drawn to the image does (`draw_to` clears them if this isn't the frame).
+    /// The same for its depths alone, which a prepass draws (`ImageDepths`) before what is drawn to the image (whose draw clears them if this isn't the frame).
     depth_drawn: u32
     /// Whether it's been drawn to since it was packed into the image's items, which is done
     /// when they're next read (`resolve_pending`), not after each draw.

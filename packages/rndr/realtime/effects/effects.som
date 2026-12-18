@@ -100,7 +100,7 @@ fn shade_sprite(g: Glow, u: &Sprites) -> Vec4 {
 
 /// Draws every pool of particles the frame shows into a target the picture's size, each adding its light, and adds that to the picture.
 pub struct Sprinkle {
-    material: wgpu::Material<Corner, Sprites>
+    material: wgpu::Material<Corner, Sprites, wgpu::Colour>
     square: wgpu::Mesh<Corner>
     target: wgpu::Target
     lay: wgpu::Kernel<Vec4>
@@ -109,9 +109,9 @@ pub struct Sprinkle {
 
 impl Sprinkle {
     pub fn new(gpu: &mut wgpu::Gpu) -> Sprinkle {
-        let mut material = wgpu::Material::new(place_sprite, shade_sprite)
-        material.flat()
-        material.adding()
+        let material = wgpu::Material::new(place_sprite, shade_sprite).blend(wgpu::Blend::Added).depth_test(
+            wgpu::DepthTest::Off
+        )
         let corners = [
             Corner { corner: vec2(-1.0, -1.0) }
             Corner { corner: vec2(1.0, -1.0) }
@@ -164,7 +164,7 @@ impl pipeline::Pass<realtime::Frame> for Sprinkle {
                 width: width as f32
                 height: height as f32
             }
-            self.material.draw_target_instanced(gpu, &mut self.target, &self.square, uniforms, pool.capacity as u32)
+            self.material.draw_instanced(gpu, &mut self.target, &self.square, uniforms, pool.capacity as u32)
         }
         self.time.end(gpu)
         let glow = self.target.colour

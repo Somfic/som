@@ -257,8 +257,8 @@ pub fn cascaded_visible(
 /// Draws the model from the sun for each cascade, again only for those that have what they were drawn with different: their view (the camera has moved
 /// by a pixel's worth, or the sun has), the model, or the map itself.
 pub struct SunCascadeMaps {
-    material: wgpu::Material<scene::Silhouette, Shadow>
-    skinned: wgpu::Material<scene::SkinnedCorner, SkinnedShadow>
+    material: wgpu::Material<scene::Silhouette, Shadow, wgpu::DepthOnly>
+    skinned: wgpu::Material<scene::SkinnedCorner, SkinnedShadow, wgpu::DepthOnly>
     time: wgpu::Span
     drawn: List<Mat4>
     drawn_size: i32
@@ -308,7 +308,12 @@ impl pipeline::Pass<realtime::Frame> for SunCascadeMaps {
                 self.time.begin(gpu)
                 timed = true
             }
-            self.material.draw_depth(gpu, &frame.shadows.cascade_map, i, &model.depth, Shadow { view })
+            self.material.draw(
+                gpu
+                wgpu::DepthLayer { map: frame.shadows.cascade_map, layer: i }
+                &model.depth
+                Shadow { view }
+            )
             draw_characters_from(&mut self.skinned, gpu, &frame.shadows.cascade_map, i, &frame.characters, view)
             let slot = self.drawn.get_mut(i as usize) else continue
             *slot = view

@@ -23,7 +23,7 @@ fn main() {
     let mut material = wgpu::Material::plain(vertex, fragment)
     while window.frame() {
         gpu.frame(&window)
-        material.draw(&mut gpu, &triangle, ())
+        material.draw(&mut gpu, wgpu::SCREEN, &triangle, ())
         gpu.present()
     }
 }
