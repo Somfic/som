@@ -10,7 +10,7 @@ impl DepthPrepass {
 }
 
 impl pipeline::Pass<realtime::Frame> for DepthPrepass {
-    fn name(&self) -> string = string::from("depths")
+    fn name(&self) -> string = "depths"
     fn runs(&self, frame: &realtime::Frame) -> bool = frame.settings.prepass == realtime::Prepass::On
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {
         let model = frame.model.at(0)

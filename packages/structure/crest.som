@@ -24,26 +24,26 @@ pub struct Crest {
 
 impl Crest {
     /// How wide it is, from its outer edge to its inner: for a closed one, as far as from its ring to the middle.
-    pub prop width: f32 = self.outer - self.inner
+    pub prop width: f32 = .outer - .inner
 
     /// How high its top is at `p` (on the ground): its height, and under a roof that rises to a peak, the roof's, which is a cone from the ring to the peak over the middle.
     pub fn top_at(&self, p: Vec2) -> f32 {
-        if self.peak <= 0.0 { return self.y }
-        let reach = (nearest_on(&self.ring, p) - self.centre).length
-        if reach < 0.0001 { return self.y + self.peak }
-        self.y + self.peak * (1.0 - ((p - self.centre).length / reach).min(1.0))
+        return self.y if self.peak <= 0.0
+        let reach = (nearest_on(&.ring, p) - .centre).length
+        return self.y + self.peak if reach < 0.0001
+        .y + .peak * (1.0 - ((p - .centre).length / reach).min(1.0))
     }
 }
 
 /// The place on `points` (closed) nearest `p`, along the line from the middle of them through `p` as far as it crosses them: where a ray out of the middle meets the ring.
 mod fn nearest_on(points: &List<Vec2>, p: Vec2) -> Vec2 {
     let n = points.len
-    if n == 0 { return p }
+    return p if n == 0
     let mut centre = vec2(0.0, 0.0)
     for q in points { centre = centre + q }
     centre = centre / n as f32
     let way = p - centre
-    if way.length < 0.0001 { return points[0] }
+    return points[0] if way.length < 0.0001
     let dir = way.normalized
     let mut best: f32 = 1000000000.0
     for i in 0..n {
@@ -51,13 +51,13 @@ mod fn nearest_on(points: &List<Vec2>, p: Vec2) -> Vec2 {
         let b = points[(i + 1) % n]
         let d = b - a
         let denom = dir.x * d.y - dir.y * d.x
-        if denom.abs() < 0.000001 { continue }
+        continue if denom.abs() < 0.000001
         let diff = a - centre
         let t = (diff.x * d.y - diff.y * d.x) / denom
         let u = (diff.x * dir.y - diff.y * dir.x) / denom
         if t > 0.0 && u >= -0.0001 && u <= 1.0001 && t < best { best = t }
     }
-    if best > 999999999.0 { return points[0] }
+    return points[0] if best > 999999999.0
     centre + dir * best
 }
 
@@ -79,7 +79,7 @@ mod fn crests_of(scene: &Scene, k: usize) -> List<Crest> {
         let p = points[m - 1]
         let q = points[m]
         // Stone is on the left of the way the profile goes, so a flat stretch that goes in (across less) looks up.
-        if (p.y - q.y).abs() > 0.0001 || q.x >= p.x - 0.0001 { continue }
+        continue if (p.y - q.y).abs() > 0.0001 || q.x >= p.x - 0.0001
         let mut outline: List<Vec2> = List::with_capacity(s.outline.len)
         for o in &s.outline { outline.push(o) }
         out.push(
@@ -98,7 +98,7 @@ mod fn crests_of(scene: &Scene, k: usize) -> List<Crest> {
             }
         )
     }
-    if points.len < 2 { return out }
+    return out if points.len < 2
     let last = points[points.len - 1]
     if last.y > 0.0001 {
         let mut outline: List<Vec2> = List::with_capacity(s.outline.len)

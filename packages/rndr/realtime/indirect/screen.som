@@ -573,10 +573,10 @@ impl ScreenProbes {
 
 impl pipeline::Pass<realtime::Frame> for ScreenProbes {
     fn outputs(&self, frame: &realtime::Frame) -> List<pipeline::Output> = realtime::showing(
-        string::from("diffuse")
+        "diffuse"
         &frame.indirect.diffuse
     )
-    fn name(&self) -> string = string::from("screen probes")
+    fn name(&self) -> string = "screen probes"
     fn runs(&self, frame: &realtime::Frame) -> bool = frame.settings.global_illumination
         == realtime::GlobalIllumination::ScreenProbes
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {

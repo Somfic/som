@@ -60,7 +60,7 @@ pub fn default_looks() -> List<Look> {
 pub struct WantKinds {}
 
 impl pipeline::Pass<realtime::Frame> for WantKinds {
-    fn name(&self) -> string = string::from("kinds")
+    fn name(&self) -> string = "kinds"
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {
         frame.gbuffer.kinds = true
     }
@@ -76,9 +76,9 @@ mod fn wants_stage() -> pipeline::Stage<realtime::Frame> {
 /// The lighting and the lines.
 mod fn shade_stage(gpu: &mut wgpu::Gpu, looks: &List<Look>) -> pipeline::Stage<realtime::Frame> {
     let mut stage: pipeline::Stage<realtime::Frame> = pipeline::Stage::new("toon")
-    gpu.set_owner(string::from("pass: ToonShade"))
+    gpu.set_owner("pass: ToonShade")
     stage.add(Shade::new(gpu, looks))
-    gpu.set_owner(string::from("pass: ToonOutline"))
+    gpu.set_owner("pass: ToonOutline")
     stage.add(Outline::new(gpu, looks))
     stage
 }
@@ -86,14 +86,14 @@ mod fn shade_stage(gpu: &mut wgpu::Gpu, looks: &List<Look>) -> pipeline::Stage<r
 /// The picture's edges smoothed: the real-time renderer's choices (`post`'s passes), and no exposure, which a flat picture doesn't want to follow how bright it is.
 mod fn post_stage(gpu: &mut wgpu::Gpu) -> pipeline::Stage<realtime::Frame> {
     let mut stage: pipeline::Stage<realtime::Frame> = pipeline::Stage::new("post")
-    gpu.set_owner(string::from("pass: Bloom"))
+    gpu.set_owner("pass: Bloom")
     stage.add(post::BloomPass::new(gpu))
     let mut antialiasing: pipeline::Slot<realtime::Frame> = pipeline::Slot::new("antialiasing")
-    gpu.set_owner(string::from("pass: TemporalAntialias"))
+    gpu.set_owner("pass: TemporalAntialias")
     antialiasing.add(post::TemporalAntialias::new(gpu))
-    gpu.set_owner(string::from("pass: NoAntialias"))
+    gpu.set_owner("pass: NoAntialias")
     antialiasing.add(post::NoAntialias::new())
-    gpu.set_owner(string::from("pass: FxaaAntialias"))
+    gpu.set_owner("pass: FxaaAntialias")
     antialiasing.add(post::FxaaAntialias::new())
     stage.add(antialiasing)
     stage

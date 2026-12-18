@@ -15,7 +15,6 @@ use model::simplify
 //! ```
 
 // The libraries the formats use.
-use json
 use image
 use anim
 
@@ -52,30 +51,26 @@ pub struct Mesh {
 
 impl Mesh {
     /// Whether the skeleton moves it.
-    pub prop skinned: bool = self.joints.len > 0
-        && self.joints.len == self.positions.len
-        && self.weights.len == self.positions.len
+    pub prop skinned: bool = .joints.len > 0 && .joints.len == .positions.len && .weights.len == .positions.len
 
     /// Adds the points of its skin, where skinning puts them in the bind pose of `skeleton`, to the list of each joint that holds them by at least `least` (`Model::bone_points`). Nothing for a mesh the skeleton doesn't move.
     fn add_bone_points(&self, skeleton: &anim::Skeleton, least: f32, by: &mut List<List<Vec3>>) {
-        if !self.skinned { return }
+        return if !self.skinned
         let palette = skeleton.bind_pose().palette(skeleton)
         for i in 0..self.positions.len {
-            let p = self.positions.get(i) else continue
-            let held = self.joints.get(i) else continue
-            let w = self.weights.get(i) else continue
+            let p = .positions.get(i) else continue
+            let held = .joints.get(i) else continue
+            let w = .weights.get(i) else continue
             let total = (w.x + w.y + w.z + w.w).max(0.00001)
             let shares = [w.x, w.y, w.z, w.w]
             let mut place = vec3(0.0, 0.0, 0.0)
             for k in 0..4 {
-                let matrix = palette.get(held[k] as usize) else continue
+                let matrix = palette.get(held[k]) else continue
                 place += (*matrix * vec4(*p, 1.0)).xyz * (shares[k] / total)
             }
-            for k in 0..4 {
-                if shares[k] / total >= least {
-                    let list = by.get_mut(held[k] as usize) else continue
-                    list.push(place)
-                }
+            for k in 0..4 if shares[k] / total >= least {
+                let list = by.get_mut(held[k] as usize) else continue
+                list.push(place)
             }
         }
     }
@@ -91,7 +86,7 @@ pub struct Material {
     pub bumps: gltf::NormalTexture? = none
     /// What kind of thing it is (`Kind`): for a renderer that draws kinds differently, as the toon renderer's looks do (`Model::give_kind`). The materials of skin are made `Kind::Skin` by
     /// `give_skin`.
-    pub kind: Kind = Kind::Default
+    pub kind: Kind = Default
     /// A picture of which kind each place of the surface is (`Model::give_kind_map`): its red is 0 for the material's own `kind` and 1 to 3 (as 0, 85, 170, 255) for the first to the third of `kind_variants`, which has them a byte each (each a `Kind`'s number). For
     /// what has a few kinds in one material (the lips and the brows and the iris of a face, which share its picture). None for a material of one kind.
     pub kind_map: gltf::TextureRef? = none
@@ -113,9 +108,9 @@ pub struct Material {
 
 impl Material {
     /// The four kinds a place of this material can be, a byte each, the material's own first: what the renderer is given, which a pixel picks from by what the map says there. The one kind four times for a material with no map.
-    pub fn packed_kind(&self) -> u32 = if self.kind_map {
-        ((self.kind as u32) & 255) | ((self.kind_variants & 16777215) << 8)
-    } else { ((self.kind as u32) & 255) * 16843009 }
+    pub fn packed_kind(&self) -> u32 = if .kind_map {
+        .kind as u32 & 255 | (.kind_variants & 16777215) << 8
+    } else { (.kind as u32 & 255) * 16843009 }
 }
 
 /// The kinds of material, which a program says by mesh name (`Model::give_kind`) and a renderer can draw differently: what isn't said, skin, hair, cloth, metal, and eyes. Its number is its
@@ -203,11 +198,11 @@ impl Model {
         let scene = doc.scene else 0
         let mut pictures: List<Picture> = List::with_capacity(doc.textures.len)
         for t in 0..doc.textures.len {
-            let texture = doc.textures.get(t) else continue
+            let texture = &doc.textures[t]
             let mut image: image::Image? = none
             let source = texture.source
             if source {
-                let decoded = doc.image(source) else e => { image::Image::from_rgba8(1, 1, &[0xFFFFFFFF]) }
+                let decoded = doc.image(source) else _e => { image::Image::from_rgba8(1, 1, &[0xFFFFFFFF]) }
                 image = decoded
             }
             pictures.push(Picture { name: "texture {t}", image })
@@ -231,7 +226,7 @@ impl Model {
             let flips = !skinned && world_flips(&world)
             let shown = doc.meshes.get(instance.mesh) else continue
             for primitive in &shown.primitives {
-                if !primitive.is_triangles() { continue }
+                continue if !primitive.is_triangles()
                 let local = doc.positions(&primitive)?
                 let order = doc.indices(&primitive)?
                 let facing = doc.normals(&primitive)?
@@ -246,9 +241,9 @@ impl Model {
                 }
                 let mut indices: List<u32> = List::with_capacity(order.len)
                 for t in 0..order.len / 3 {
-                    let a = order.get(3 * t) else break
-                    let b = order.get(3 * t + 1) else break
-                    let c = order.get(3 * t + 2) else break
+                    let a = &order[3 * t]
+                    let b = &order[3 * t + 1]
+                    let c = &order[3 * t + 2]
                     indices.push(*a)
                     indices.push(if flips { *c } else { *b })
                     indices.push(if flips { *b } else { *c })
@@ -261,7 +256,7 @@ impl Model {
                     if held.len != positions.len || weights.len != positions.len {
                         fail "a primitive of a skinned mesh has no JOINTS_0 and WEIGHTS_0"
                     }
-                    if !rig { continue }
+                    continue if !rig
                     // The numbers of the file's joints are the skin's; the skeleton's are in another order.
                     for j in &held { joints.push(rig.remap(j)) }
                 }
@@ -307,21 +302,21 @@ impl Model {
     /// Gives the materials of the meshes whose name has `mesh` in it a map of which kind each place is: the picture at `path` (a grey picture, 0 for the material's own kind and 85, 170 and 255 for `kinds`, the three that
     /// can be put in it: nearest, so what is painted is what is looked up). How many materials it was given to; 0 if the picture can't be read.
     pub fn give_kind_map(&mut self, mesh: &string, path: string, kinds: [Kind; 3]) -> i32 {
-        let picture = picture_of(&mut self.pictures, &string::from(""), &path) else return 0
+        let picture = picture_of(&mut .pictures, &string::from(""), &path) else return 0
         // A picture that was named but isn't a readable one is no map: the materials keep the kind they have.
-        let loaded = self.pictures.get(picture) else return 0
-        if !loaded.image { return 0 }
+        let loaded = .pictures.get(picture) else return 0
+        return 0 if !loaded.image
         let mut which: List<usize> = List::empty()
-        for m in &self.meshes {
-            if !m.name.contains(mesh) { continue }
+        for m in &.meshes {
+            continue if !m.name.contains(mesh)
             let index = m.material else continue
             which.push(index)
         }
         let mut made = 0
         for i in which {
-            let material = self.materials.get_mut(i) else continue
+            let material = .materials.get_mut(i) else continue
             material.kind_map = gltf::TextureRef { index: picture, tex_coord: 0, transform: none }
-            material.kind_variants = (kinds[0] as u32) | ((kinds[1] as u32) << 8) | ((kinds[2] as u32) << 16)
+            material.kind_variants = kinds[0] as u32 | kinds[1] as u32 << 8 | kinds[2] as u32 << 16
             made += 1
         }
         made
@@ -330,14 +325,14 @@ impl Model {
     /// Makes the materials of the meshes whose name has `mesh` in it that kind of thing (`Kind::Eyes`, `Kind::Hair`, ...), which a renderer can draw differently. How many materials it made.
     pub fn give_kind(&mut self, mesh: &string, kind: Kind) -> i32 {
         let mut which: List<usize> = List::empty()
-        for m in &self.meshes {
-            if !m.name.contains(mesh) { continue }
+        for m in &.meshes {
+            continue if !m.name.contains(mesh)
             let index = m.material else continue
             which.push(index)
         }
         let mut made = 0
         for i in which {
-            let material = self.materials.get_mut(i) else continue
+            let material = .materials.get_mut(i) else continue
             material.kind = kind
             made += 1
         }
@@ -348,15 +343,15 @@ impl Model {
     /// goes by. How many materials it made.
     pub fn give_skin(&mut self, mesh: &string, skin: &Skin) -> i32 {
         let mut which: List<usize> = List::empty()
-        for m in &self.meshes {
-            if !m.name.contains(mesh) { continue }
+        for m in &.meshes {
+            continue if !m.name.contains(mesh)
             let index = m.material else continue
             which.push(index)
         }
         let mean = (skin.distance.x + skin.distance.y + skin.distance.z) / 3.0
         let mut made = 0
         for i in which {
-            let material = self.materials.get_mut(i) else continue
+            let material = .materials.get_mut(i) else continue
             material.pbr.scatter = gltf::Scatter {
                 multiscatter_color_factor: skin.colour
                 multiscatter_color_texture: none
@@ -365,7 +360,7 @@ impl Model {
                 tail: skin.tail
             }
             // Each colour keeps `exp(-mean / distance)` of its light over the mean distance, which is a mean free path of `distance`.
-            material.kind = Kind::Skin
+            material.kind = Skin
             material.pbr.volume = gltf::Volume {
                 thickness_factor: skin.thickness
                 thickness_texture: none
@@ -423,7 +418,7 @@ impl Model {
         for part in read.parts {
             let mut made: usize? = none
             for i in 0..materials.len {
-                let m = materials.get(i) else continue
+                let m = &materials[i]
                 if m.pbr.name == part.material { made = i }
             }
             // An OBJ's `v` goes up from the bottom.
@@ -468,23 +463,23 @@ impl Model {
             // Each texture into the slot its render group says it fills.
             let slots = xps::slots_of(&mesh.name)
             for k in 0..mesh.textures.len {
-                let texture = mesh.textures.get(k) else break
+                let texture = &mesh.textures[k]
                 let slot = slots.get(k) else break
                 let had = pictures.len
                 let picture = picture_of(&mut pictures, beside, &texture.file) else continue
-                let at = gltf::TextureRef { index: picture, tex_coord: texture.uv_layer as usize, transform: none }
+                let at = gltf::TextureRef { index: picture, tex_coord: texture.uv_layer, transform: none }
                 match *slot {
-                    xps::Slot::Colour => {
+                    Colour => {
                         pbr.base_color_texture = at
                         label = stem(&texture.file)
                     }
-                    xps::Slot::Light => pbr.occlusion_texture = gltf::OcclusionTexture {
+                    Light => pbr.occlusion_texture = gltf::OcclusionTexture {
                         index: picture
-                        tex_coord: texture.uv_layer as usize
+                        tex_coord: texture.uv_layer
                         strength: 1.0
                         transform: none
                     }
-                    xps::Slot::Bump => {
+                    Bump => {
                         // Made for DirectX: turned to glTF's way once, when it's first read.
                         if picture >= had {
                             let read = pictures.get_mut(picture)
@@ -494,18 +489,18 @@ impl Model {
                         }
                         pbr.normal_texture = gltf::NormalTexture {
                             index: picture
-                            tex_coord: texture.uv_layer as usize
+                            tex_coord: texture.uv_layer
                             scale: 1.0
                             transform: none
                         }
                     }
-                    xps::Slot::Specular => pbr.specular = gltf::Specular {
+                    Specular => pbr.specular = gltf::Specular {
                         factor: 1.0
                         texture: none
                         color_factor: vec3(1.0, 1.0, 1.0)
                         color_texture: at
                     }
-                    xps::Slot::Emission => {
+                    Emission => {
                         pbr.emissive_texture = at
                         pbr.emissive_factor = vec3(1.0, 1.0, 1.0)
                     }
@@ -545,7 +540,7 @@ impl Model {
     /// triangles' that meet at it, for a mesh that doesn't say), each triangle wound to face the way its corners' normals do, and each joint's matrix in the
     /// bind pose. None if it has no skeleton.
     pub fn skin(&self) -> gltf::SkinnedMesh? {
-        let skeleton = &self.skeleton else return none
+        let skeleton = &.skeleton else return none
         let mut out = gltf::SkinnedMesh {
             positions: List::empty()
             normals: List::empty()
@@ -555,26 +550,26 @@ impl Model {
             palette: skeleton.bind_pose().palette(skeleton)
         }
         for mesh in &.meshes {
-            if !mesh.skinned { continue }
+            continue if !mesh.skinned
             let mut facing: List<Vec3> = List::with_capacity(mesh.positions.len)
             if mesh.normals.len == mesh.positions.len { for n in &mesh.normals { facing.push(n) } } else {
                 facing = gltf::summed_normals(&mesh.positions, &mesh.indices)
             }
             let first = out.positions.len as u32
             for t in 0..mesh.indices.len / 3 {
-                let ia = *(mesh.indices.get(3 * t) else break)
-                let ib = *(mesh.indices.get(3 * t + 1) else break)
-                let ic = *(mesh.indices.get(3 * t + 2) else break)
+                let ia = mesh.indices[3 * t]
+                let ib = mesh.indices[3 * t + 1]
+                let ic = mesh.indices[3 * t + 2]
                 let turned = gltf::against_normals(&mesh.positions, &facing, ia, ib, ic)
                 out.indices.push(first + ia)
                 out.indices.push(first + if turned { ic } else { ib })
                 out.indices.push(first + if turned { ib } else { ic })
             }
             for i in 0..mesh.positions.len {
-                let p = mesh.positions.get(i) else break
+                let p = &mesh.positions[i]
                 let n = facing.get(i) else break
-                let j = mesh.joints.get(i) else break
-                let w = mesh.weights.get(i) else break
+                let j = &mesh.joints[i]
+                let w = &mesh.weights[i]
                 out.positions.push(*p)
                 out.normals.push(*n)
                 out.joints.push(*j)
@@ -589,7 +584,7 @@ impl Model {
     /// those it shares). A vertex can be in several. What shows which part of the body each bone is: a ragdoll's bodies are fitted to it. None for
     /// a model without a skeleton.
     pub fn bone_points(&self, least: f32) -> List<List<Vec3>> {
-        let skeleton = &self.skeleton else return List::empty()
+        let skeleton = &.skeleton else return List::empty()
         let mut by: List<List<Vec3>> = List::with_capacity(skeleton.count)
         for _ in 0..skeleton.count { by.push(List::empty()) }
         for mesh in &.meshes { mesh.add_bone_points(skeleton, least, &mut by) }
@@ -600,9 +595,9 @@ impl Model {
     /// without a skeleton.
     pub fn bone_points_by_mesh(&self, least: f32) -> List<List<List<Vec3>>> {
         let mut out: List<List<List<Vec3>>> = List::empty()
-        let skeleton = &self.skeleton else return out
+        let skeleton = &.skeleton else return out
         for mesh in &.meshes {
-            if !mesh.skinned || mesh.indices.len == 0 { continue }
+            continue if !mesh.skinned || mesh.indices.len == 0
             let mut by: List<List<Vec3>> = List::with_capacity(skeleton.count)
             for _ in 0..skeleton.count { by.push(List::empty()) }
             mesh.add_bone_points(skeleton, least, &mut by)
@@ -646,17 +641,17 @@ fn stem(file: &string) -> string {
     let mut end = bytes.len
     for i in 0..bytes.len {
         let at = bytes.len - 1 - i
-        let b = bytes.get(at) else break
+        let b = bytes[at]
         if b == 46 { end = at; break }
     }
     file.slice(0, end) else Share::share(file)
 }
 
 fn picture_of(pictures: &mut List<Picture>, beside: &string, name: &string) -> usize? {
-    if name.len == 0 { return none }
+    return none if name.len == 0
     for i in 0..pictures.len {
-        let p = pictures.get(i) else continue
-        if p.name == *name { return i }
+        let p = &pictures[i]
+        return i if p.name == *name
     }
     let read: image::Image? = match image::Image::load(*beside + *name) {
         fail _ => none
@@ -678,13 +673,13 @@ fn world_flips(world: &Mat4) -> bool {
 fn folder(path: &string) -> string {
     let bytes = path.bytes
     let mut cut: usize = 0
-    for i in 0..bytes.len { if bytes[i] == 47 || bytes[i] == 92 { cut = i + 1 } }
-    path.slice(0, cut) else string::from("")
+    for i in 0..bytes.len if bytes[i] == 47 || bytes[i] == 92 { cut = i + 1 }
+    path.slice(0, cut) else ""
 }
 
 /// Whether `text` ends in `end`.
 fn ends_with(text: &string, end: string) -> bool {
-    if end.len > text.len { return false }
+    return false if end.len > text.len
     let tail = text.slice(text.len - end.len, text.len) else return false
     tail == end
 }

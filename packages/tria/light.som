@@ -16,13 +16,13 @@ pub struct Lamp {
 }
 
 impl ecs::Inspect for Lamp {
-    fn icon() -> string = string::from("lightbulb")
+    fn icon() -> string = "lightbulb"
 
     fn inspect(&mut self, v: &mut any ecs::Visitor) {
         let plain = ecs::Look::plain()
-        v.boolean("on", &mut self.on, &plain)
-        v.float("intensity", &mut self.light.intensity, &plain)
-        v.float("range", &mut self.light.range, &plain)
+        v.boolean("on", &mut .on, &plain)
+        v.float("intensity", &mut .light.intensity, &plain)
+        v.float("range", &mut .light.range, &plain)
     }
 }
 

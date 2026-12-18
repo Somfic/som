@@ -60,18 +60,16 @@ struct Scene {
 
 /// One of the Khronos Group's PBR test models, `file` below `model/pbrtest/`: glTFs a few metres
 /// across, standing round the origin facing +z, looked at from `distance` in front of `at`.
-fn pbr_test(name: string, file: string, at: Vec3, distance: f32) -> Scene {
-    Scene {
-        name,
-        group: string::from("PBR")
-        file: string::from("pbrtest/") + file + ".glb"
-        camera: gpu::Camera::looking(at + vec3(0.0, 0.0, distance), at).range(distance * 0.01, distance * 40.0)
-        sun: vec3(0.3, 1.0, 0.6)
-        bias: distance * 0.0005
-        glass: List::empty()
-        own_lights: false
-        speed: distance
-    }
+fn pbr_test(name: string, file: string, at: Vec3, distance: f32) -> Scene = Scene {
+    name,
+    group: string::from("PBR")
+    file: string::from("pbrtest/") + file + ".glb"
+    camera: gpu::Camera::looking(at + vec3(0.0, 0.0, distance), at).range(distance * 0.01, distance * 40.0)
+    sun: vec3(0.3, 1.0, 0.6)
+    bias: distance * 0.0005
+    glass: List::empty()
+    own_lights: false
+    speed: distance
 }
 
 /// One of the Khronos Group's models for the texture coordinates and vertex colours a glTF can have,
@@ -80,7 +78,7 @@ fn uv_test(name: string, file: string, eye: Vec3, at: Vec3) -> Scene {
     let distance = (at - eye).length
     Scene {
         name,
-        group: string::from("Textures")
+        group: "Textures"
         file: string::from("uvtest/") + file + ".glb"
         camera: gpu::Camera::looking(eye, at).range(distance * 0.01, distance * 40.0)
         sun: vec3(0.3, 1.0, 0.6)
@@ -96,7 +94,7 @@ fn lit_test(name: string, file: string, at: Vec3, eye: Vec3) -> Scene {
     let distance = (at - eye).length
     Scene {
         name: name
-        group: string::from("Lights")
+        group: "Lights"
         file: string::from("lights/") + file + ".glb"
         camera: gpu::Camera::looking(eye, at).range(distance * 0.01, distance * 40.0)
         sun: vec3(0.3, 1.0, 0.6)
@@ -108,33 +106,29 @@ fn lit_test(name: string, file: string, at: Vec3, eye: Vec3) -> Scene {
 }
 
 /// One of the glTF-Sample-Assets' models of a thing, `file` below `model/samples/`, standing on the floor round the origin facing +z, looked at from `distance` in front of `at`.
-fn sample_model(name: string, file: string, at: Vec3, distance: f32) -> Scene {
-    Scene {
-        name,
-        group: string::from("Models")
-        file: string::from("samples/") + file + ".glb"
-        camera: gpu::Camera::looking(at + vec3(0.0, 0.0, distance), at).range(distance * 0.01, distance * 40.0)
-        sun: vec3(0.3, 1.0, 0.6)
-        bias: distance * 0.0005
-        glass: List::empty()
-        own_lights: false
-        speed: distance
-    }
+fn sample_model(name: string, file: string, at: Vec3, distance: f32) -> Scene = Scene {
+    name,
+    group: string::from("Models")
+    file: string::from("samples/") + file + ".glb"
+    camera: gpu::Camera::looking(at + vec3(0.0, 0.0, distance), at).range(distance * 0.01, distance * 40.0)
+    sun: vec3(0.3, 1.0, 0.6)
+    bias: distance * 0.0005
+    glass: List::empty()
+    own_lights: false
+    speed: distance
 }
 
 /// A glTF-Sample-Assets model of something that scatters light under its surface, `file` (its extension too) below `model/samples/`, looked at from `distance` in front of `at`, lit by a sun towards `sun`.
-fn scattering_model(name: string, file: string, at: Vec3, distance: f32, sun: Vec3) -> Scene {
-    Scene {
-        name,
-        group: string::from("Subsurface")
-        file: string::from("samples/") + file
-        camera: gpu::Camera::looking(at + vec3(0.0, 0.0, distance), at).range(distance * 0.01, distance * 40.0)
-        sun
-        bias: distance * 0.0005
-        glass: List::empty()
-        own_lights: false
-        speed: distance
-    }
+fn scattering_model(name: string, file: string, at: Vec3, distance: f32, sun: Vec3) -> Scene = Scene {
+    name,
+    group: string::from("Subsurface")
+    file: string::from("samples/") + file
+    camera: gpu::Camera::looking(at + vec3(0.0, 0.0, distance), at).range(distance * 0.01, distance * 40.0)
+    sun
+    bias: distance * 0.0005
+    glass: List::empty()
+    own_lights: false
+    speed: distance
 }
 
 /// The scenes, in the order ] goes through them.
@@ -145,9 +139,9 @@ fn scenes() -> List<Scene> {
     // through that. The first scene, so the one shown to start with.
     all.push(
         Scene {
-            name: string::from("sponza")
-            group: string::from("Levels")
-            file: string::from("khronos/Sponza.gltf")
+            name: "sponza"
+            group: "Levels"
+            file: "khronos/Sponza.gltf"
             camera: gpu::Camera::looking(vec3(-9.0, 1.5, 0.0), vec3(9.0, 3.0, 0.0)).range(0.01, 200.0)
             sun: vec3(0.3, 1.0, 0.15)
             bias: 0.001
@@ -162,15 +156,15 @@ fn scenes() -> List<Scene> {
     // draws black, aren't there, so the sun comes in through the windows along both walls, from
     // over the +z one.
     let mut panes: List<string> = List::empty()
-    panes.push(string::from("staklo"))
-    panes.push(string::from("staklo_zeleno"))
-    panes.push(string::from("staklo_plavo"))
-    panes.push(string::from("staklo_zuto"))
+    panes.push("staklo")
+    panes.push("staklo_zeleno")
+    panes.push("staklo_plavo")
+    panes.push("staklo_zuto")
     all.push(
         Scene {
-            name: string::from("sibenik")
-            group: string::from("Levels")
-            file: string::from("sibenik/sibenik.obj")
+            name: "sibenik"
+            group: "Levels"
+            file: "sibenik/sibenik.obj"
             camera: gpu::Camera::looking(vec3(-1.0, -13.5, 0.0), vec3(-20.0, -4.0, 0.0)).range(0.05, 200.0)
             sun: vec3(0.15, 0.7, 0.7)
             bias: 0.001
@@ -185,9 +179,9 @@ fn scenes() -> List<Scene> {
     // which are only seen with the sun low or down: the sky's time of day.
     all.push(
         Scene {
-            name: string::from("bistro")
-            group: string::from("Levels")
-            file: string::from("bistro/Bistro.gltf")
+            name: "bistro"
+            group: "Levels"
+            file: "bistro/Bistro.gltf"
             camera: gpu::Camera::looking(vec3(-3.0, 1.7, 5.1), vec3(-6.4, 1.9, -4.3)).range(0.05, 400.0)
             sun: vec3(0.6, 0.8, -0.1)
             bias: 0.002
@@ -201,9 +195,9 @@ fn scenes() -> List<Scene> {
     // emissive surfaces. The camera is the film's, at the far end looking down the hall.
     all.push(
         Scene {
-            name: string::from("zero-day: measure one")
-            group: string::from("Levels")
-            file: string::from("zeroday/one/MEASURE_ONE.gltf")
+            name: "zero-day: measure one"
+            group: "Levels"
+            file: "zeroday/one/MEASURE_ONE.gltf"
             camera: gpu::Camera::looking(vec3(13.35, -0.36, 0.0), vec3(-20.0, 0.0, -0.8)).range(0.05, 200.0)
             sun: vec3(0.6, 0.8, -0.1)
             bias: 0.002
@@ -214,9 +208,9 @@ fn scenes() -> List<Scene> {
     )
     all.push(
         Scene {
-            name: string::from("zero-day: measure seven")
-            group: string::from("Levels")
-            file: string::from("zeroday/seven/MEASURE_SEVEN.gltf")
+            name: "zero-day: measure seven"
+            group: "Levels"
+            file: "zeroday/seven/MEASURE_SEVEN.gltf"
             camera: gpu::Camera::looking(vec3(13.35, -0.36, 0.0), vec3(-20.0, 0.0, -0.8)).range(0.05, 200.0)
             sun: vec3(0.6, 0.8, -0.1)
             bias: 0.002
@@ -228,92 +222,43 @@ fn scenes() -> List<Scene> {
     // What the glTF-Sample-Assets repository has to show what each PBR property does, a pair or a
     // row of things alike but for it. Which of them are drawn so far is the base colour, the normal
     // map, the cut-outs and the shape; the rest are in the files and not drawn yet.
-    all.push(pbr_test(string::from("alpha coverage"), string::from("CompareAlphaCoverage"), vec3(0.0, 0.13, 0.0), 1.9))
-    all.push(
-        pbr_test(
-            string::from("ambient occlusion")
-            string::from("CompareAmbientOcclusion")
-            vec3(0.0, 0.065, 0.0)
-            0.52
-        )
-    )
-    all.push(pbr_test(string::from("anisotropy"), string::from("CompareAnisotropy"), vec3(0.0, 0.5, 0.0), 1.9))
-    all.push(pbr_test(string::from("base colour"), string::from("CompareBaseColor"), vec3(0.0, 0.0, 0.0), 2.0))
-    all.push(pbr_test(string::from("clearcoat"), string::from("CompareClearcoat"), vec3(0.0, 0.0, 0.0), 2.0))
-    all.push(pbr_test(string::from("dispersion"), string::from("CompareDispersion"), vec3(0.0, 0.0, 0.0), 1.9))
-    all.push(
-        pbr_test(string::from("emissive strength"), string::from("CompareEmissiveStrength"), vec3(0.0, 0.0, 0.0), 1.5)
-    )
-    all.push(pbr_test(string::from("ior"), string::from("CompareIor"), vec3(0.0, 0.0, 0.0), 1.9))
-    all.push(pbr_test(string::from("iridescence"), string::from("CompareIridescence"), vec3(0.0, 0.0, 0.0), 1.5))
-    all.push(pbr_test(string::from("metallic"), string::from("CompareMetallic"), vec3(0.0, 0.0, 0.0), 1.5))
-    all.push(pbr_test(string::from("normal"), string::from("CompareNormal"), vec3(0.0, 0.0, 0.0), 1.5))
-    all.push(pbr_test(string::from("roughness"), string::from("CompareRoughness"), vec3(0.0, 0.0, 0.0), 1.5))
-    all.push(pbr_test(string::from("sheen"), string::from("CompareSheen"), vec3(0.0, 0.0, 0.0), 1.5))
-    all.push(pbr_test(string::from("specular"), string::from("CompareSpecular"), vec3(0.0, 0.0, 0.0), 1.5))
-    all.push(pbr_test(string::from("transmission"), string::from("CompareTransmission"), vec3(0.0, 0.0, 0.0), 1.9))
-    all.push(pbr_test(string::from("volume"), string::from("CompareVolume"), vec3(0.0, 0.0, 0.0), 1.9))
-    all.push(pbr_test(string::from("scatter"), string::from("ScatterTest"), vec3(1.46, -1.57, 0.0), 5.5))
-    all.push(
-        uv_test(
-            string::from("second coordinates")
-            string::from("MultiUVTest")
-            vec3(3.2, 2.4, 3.6)
-            vec3(0.0, 0.0, 0.0)
-        )
-    )
-    all.push(
-        uv_test(
-            string::from("vertex colours")
-            string::from("VertexColorTest")
-            vec3(0.0, -1.3, 3.2)
-            vec3(0.0, 0.0, 0.0)
-        )
-    )
-    all.push(
-        uv_test(
-            string::from("coordinates")
-            string::from("TextureCoordinateTest")
-            vec3(0.0, 0.0, 4.4)
-            vec3(0.0, 0.0, 0.0)
-        )
-    )
+    all.push(pbr_test("alpha coverage", "CompareAlphaCoverage", vec3(0.0, 0.13, 0.0), 1.9))
+    all.push(pbr_test("ambient occlusion", "CompareAmbientOcclusion", vec3(0.0, 0.065, 0.0), 0.52))
+    all.push(pbr_test("anisotropy", "CompareAnisotropy", vec3(0.0, 0.5, 0.0), 1.9))
+    all.push(pbr_test("base colour", "CompareBaseColor", vec3(0.0, 0.0, 0.0), 2.0))
+    all.push(pbr_test("clearcoat", "CompareClearcoat", vec3(0.0, 0.0, 0.0), 2.0))
+    all.push(pbr_test("dispersion", "CompareDispersion", vec3(0.0, 0.0, 0.0), 1.9))
+    all.push(pbr_test("emissive strength", "CompareEmissiveStrength", vec3(0.0, 0.0, 0.0), 1.5))
+    all.push(pbr_test("ior", "CompareIor", vec3(0.0, 0.0, 0.0), 1.9))
+    all.push(pbr_test("iridescence", "CompareIridescence", vec3(0.0, 0.0, 0.0), 1.5))
+    all.push(pbr_test("metallic", "CompareMetallic", vec3(0.0, 0.0, 0.0), 1.5))
+    all.push(pbr_test("normal", "CompareNormal", vec3(0.0, 0.0, 0.0), 1.5))
+    all.push(pbr_test("roughness", "CompareRoughness", vec3(0.0, 0.0, 0.0), 1.5))
+    all.push(pbr_test("sheen", "CompareSheen", vec3(0.0, 0.0, 0.0), 1.5))
+    all.push(pbr_test("specular", "CompareSpecular", vec3(0.0, 0.0, 0.0), 1.5))
+    all.push(pbr_test("transmission", "CompareTransmission", vec3(0.0, 0.0, 0.0), 1.9))
+    all.push(pbr_test("volume", "CompareVolume", vec3(0.0, 0.0, 0.0), 1.9))
+    all.push(pbr_test("scatter", "ScatterTest", vec3(1.46, -1.57, 0.0), 5.5))
+    all.push(uv_test("second coordinates", "MultiUVTest", vec3(3.2, 2.4, 3.6), vec3(0.0, 0.0, 0.0)))
+    all.push(uv_test("vertex colours", "VertexColorTest", vec3(0.0, -1.3, 3.2), vec3(0.0, 0.0, 0.0)))
+    all.push(uv_test("coordinates", "TextureCoordinateTest", vec3(0.0, 0.0, 4.4), vec3(0.0, 0.0, 0.0)))
     // The lights a glTF carries (`KHR_lights_punctual`): only the real-time renderer draws by them so far.
-    all.push(
-        lit_test(string::from("lamp"), string::from("LightsPunctualLamp"), vec3(0.0, 0.5, 0.0), vec3(0.0, 0.7, 3.2))
-    )
-    all.push(
-        lit_test(
-            string::from("directional")
-            string::from("DirectionalLight")
-            vec3(0.0, 0.0, 0.0)
-            vec3(0.0, 0.6, 2.4)
-        )
-    )
+    all.push(lit_test("lamp", "LightsPunctualLamp", vec3(0.0, 0.5, 0.0), vec3(0.0, 0.7, 3.2)))
+    all.push(lit_test("directional", "DirectionalLight", vec3(0.0, 0.0, 0.0), vec3(0.0, 0.6, 2.4)))
     // A commercial refrigerator, 2.2 metres tall, with a glass door and its shelves of bottles lit from inside: glass to look through and at.
     // What scatters light under its surface: a skull whose material is a solid with a scattering medium in it (`KHR_materials_scatter`), lit from the side so that the light is seen going in at the lit side
     // and coming out round it, and a mandarin orange, whose rind lets light through diffusely (`KHR_materials_diffuse_transmission`), lit from behind.
+    all.push(scattering_model("skull", "ScatteringSkull.glb", vec3(0.0, 0.13, 0.0), 0.8, vec3(0.9, 0.5, 0.3)))
     all.push(
         scattering_model(
-            string::from("skull")
-            string::from("ScatteringSkull.glb")
-            vec3(0.0, 0.13, 0.0)
-            0.8
-            vec3(0.9, 0.5, 0.3)
-        )
-    )
-    all.push(
-        scattering_model(
-            string::from("mandarin orange")
-            string::from("MandarinOrange/MandarinOrange.gltf")
+            "mandarin orange"
+            "MandarinOrange/MandarinOrange.gltf"
             vec3(0.0, 0.0, 0.0)
             0.045
             vec3(0.2, 0.5, -1.0)
         )
     )
-    all.push(
-        sample_model(string::from("refrigerator"), string::from("CommercialRefrigerator"), vec3(0.0, 1.0, 0.0), 2.4)
-    )
+    all.push(sample_model("refrigerator", "CommercialRefrigerator", vec3(0.0, 1.0, 0.0), 2.4))
     all
 }
 
@@ -339,7 +284,7 @@ struct Controls {
 
 impl Controls {
     /// Whether the real-time renderer draws: its picture, or one of what its slots make.
-    fn realtime(&self) -> bool = self.mode == REAL_TIME || self.mode >= LIGHT_INDIRECT
+    fn realtime(&self) -> bool = .mode == REAL_TIME || .mode >= LIGHT_INDIRECT
 
     /// What the `at`th thing is called in the list, and the key that picks it.
     fn label(at: usize) -> string {
@@ -356,20 +301,20 @@ impl Controls {
 
     /// Shows the `at`th thing. The paths start again on being switched to.
     fn show(&mut self, frame: &mut reallife::Frame, at: usize) {
-        if at >= MODES { return }
-        if at == PATH_TRACING && self.mode != PATH_TRACING {
+        return if at >= MODES
+        if at == PATH_TRACING && .mode != PATH_TRACING {
             frame.accumulated = 0
             frame.last_camera = frame.camera
             frame.moved = false
         }
-        self.mode = at
+        .mode = at
     }
 }
 
 /// Where `scene`'s model is: beside this file, when run from the repository or from here.
 fn scene_path(scene: &Scene) -> string? {
-    for base in ["example/sponza/model/", "model/"] {
-        if io::File::exists(string::from(base) + scene.file) { return string::from(base) + scene.file }
+    for base in ["example/sponza/model/", "model/"] if io::File::exists(string::from(base) + scene.file) {
+        return string::from(base) + scene.file
     }
     none
 }
@@ -393,11 +338,11 @@ fn pixel(camera: gpu::Camera, x: usize, y: usize) -> ray::Ray {
 /// a few pixels of foliage differ.
 fn agreement(got: gbuffer::Surface, hit: ray::Hit?, eye: Vec3) -> i32 {
     let hit = hit else {
-        if got.part == 0 { return 1 }
+        return 1 if got.part == 0
         return 0
     }
     let far = (got.position - eye).length
-    if got.part != hit.tag + 1 || (far - hit.t).abs() > 0.002 * hit.t.max(1.0) { return 0 }
+    return 0 if got.part != hit.tag + 1 || (far - hit.t).abs() > 0.002 * hit.t.max(1.0)
     if got.triangle == hit.triangle { 3 } else { 2 }
 }
 
@@ -438,22 +383,21 @@ struct Cards {
 /// The shadow settings `SOM_BENCH=1` goes through, one after the other in one run, and what each is called: how many there are, and the one numbered `i`.
 @const BENCH_SHADOWS: i32 = 7
 fn bench_shadows(i: i32) -> (string, realtime::Shadows) {
-    let cascades = (q: realtime::Quality, softness: f32, denoise: bool) => realtime::Shadows::Cascaded(
+    let cascades = (q: realtime::Quality, softness: f32, denoise: bool) => Cascaded(
         realtime::Cascades { quality: q, softness, denoise }
     )
-    if i == 0 { return (string::from("shadow map, high"), realtime::Shadows::Map(realtime::Quality::High)) }
-    if i == 1 { return (string::from("cascades, hard"), cascades(realtime::Quality::High, 0.0, false)) }
+    if i == 0 { return (string::from("shadow map, high"), Map(realtime::Quality::High)) }
+    return (string::from("cascades, hard"), cascades(realtime::Quality::High, 0.0, false)) if i == 1
     if i == 2 {
         return (
             string::from("cascades, medium, lookup in the lighting")
             cascades(realtime::Quality::Medium, 1.0, false)
         )
     }
-    if i == 3 { return (string::from("cascades, medium, blurred"), cascades(realtime::Quality::Medium, 1.0, true)) }
-    if i == 4 {
-        return (string::from("cascades, high, lookup in the lighting"), cascades(realtime::Quality::High, 1.0, false))
-    }
-    if i == 5 { return (string::from("cascades, high, blurred"), cascades(realtime::Quality::High, 1.0, true)) }
+    return (string::from("cascades, medium, blurred"), cascades(realtime::Quality::Medium, 1.0, true)) if i == 3
+    return (string::from("cascades, high, lookup in the lighting"), cascades(realtime::Quality::High, 1.0, false)) if i
+        == 4
+    return (string::from("cascades, high, blurred"), cascades(realtime::Quality::High, 1.0, true)) if i == 5
     (string::from("cascades, low, blurred"), cascades(realtime::Quality::Low, 1.0, true))
 }
 
@@ -462,7 +406,7 @@ fn env_number(name: string) -> i32 {
     let text: string? = io::get_env(name)
     if text {
         let n: i32? = i32::parse(text)
-        if n { return n as i32 }
+        return n as i32 if n
     }
     -1
 }
@@ -496,10 +440,10 @@ fn inspector_panel(
         let mut groups: usize = 0
         let mut group_of: List<usize> = List::empty()
         for i in 0..all.len {
-            let scene = all.get(i) else continue
+            let scene = &all[i]
             let mut found = groups
             for g in 0..group_first.len {
-                if g >= groups { break }
+                break if g >= groups
                 let first = all.get(group_first[g]) else continue
                 if first.group == scene.group { found = g }
             }
@@ -521,12 +465,12 @@ fn inspector_panel(
         let mut count: usize = 0
         let mut scene_at: i32 = 0
         for i in 0..all.len {
-            let scene = all.get(i) else continue
+            let scene = &all[i]
             let its_group = group_of.get(i) else continue
             if *its_group == *shown_group && count < 32 {
                 names[count] = scene.name.c_str
                 places[count] = i
-                if i == shown_scene { scene_at = count as i32 }
+                if i == shown_scene { scene_at = count }
                 count += 1
             }
         }
@@ -570,7 +514,7 @@ fn inspector_panel(
             views[i] = label.c_str
         }
         let mut view_at = controls.mode as i32
-        if cui_prop_enum_ex(ctx, "Show", &views[0] as *, MODES as i32, &mut view_at, &plain) {
+        if cui_prop_enum_ex(ctx, "Show", &views[0] as *, MODES, &mut view_at, &plain) {
             controls.show(frame, view_at as usize)
         }
     }
@@ -619,9 +563,14 @@ fn inspector_panel(
 
 /// A frame that says `scene` is being loaded, which takes a moment, the window showing nothing
 /// else.
-fn loading(painter: &mut wgpu::Painter, gpu: &mut wgpu::Gpu, scene: &string) {
-    painter.text(gpu, 20.0, 20.0, 20.0, "loading {scene}", rgba(1.0, 1.0, 1.0, 1.0))
-}
+fn loading(painter: &mut wgpu::Painter, gpu: &mut wgpu::Gpu, scene: &string) = painter.text(
+    gpu
+    20.0
+    20.0
+    20.0
+    "loading {scene}"
+    rgba(1.0, 1.0, 1.0, 1.0)
+)
 
 fn main() {
     let all = scenes()
@@ -632,24 +581,24 @@ fn main() {
     }
     let mut window = sdl::Window::open("scenes", 1280, 720)
     let mut gpu = wgpu::Gpu::open(&window)
-    gpu.set_owner("{first.name}")
-    let mut model = scene::Model::load_without(&mut gpu, path, first.glass.as_slice()) else e => {
+    gpu.set_owner(first.name)
+    let model = scene::Model::load_without(&mut gpu, path, first.glass.as_slice()) else e => {
         println("couldn't load the model: {e}")
         return
     }
     println("{first.name}: {model.triangles} triangles in {model.parts} parts")
-    gpu.set_owner(string::from("small G-buffer check"))
+    gpu.set_owner("small G-buffer check")
 
     // A small G-buffer, checked against the CPU.
     let mut small: gpu::Image<gbuffer::Surface> = gpu.image(WIDTH, HEIGHT)
-    let mut rasteriser = gbuffer::Rasteriser::new()
+    let mut rasteriser = @gbuffer::Rasteriser::new()
     rasteriser.draw(&mut gpu, &model, &mut small, first.camera, vec2(0.0, 0.0))
     let mut seen: List<gbuffer::Surface> = List::empty()
     for _ in 0..WIDTH * HEIGHT { seen.push(nothing()) }
     gpu.read(&small, seen.as_slice_mut())
     check(&seen, &model.scene, first.camera)
 
-    gpu.set_owner(string::from("path tracer"))
+    gpu.set_owner("path tracer")
     // What each frame's passes share. The scenes loaded are kept in it, as many as have been
     // asked for, each at a place among them (`places`: -1 for one that hasn't been loaded).
     let mut frame = reallife::Frame::new(&mut gpu, model, first.camera, first.sun, first.bias)
@@ -670,11 +619,8 @@ fn main() {
     air.read_env()
     // `SOM_STYLE=toon` starts in the toon renderer (`toon::passes`): flat bands and ink lines. The Graphics card on the F1 screen swaps them while it runs.
     let style_text: string? = io::get_env("SOM_STYLE")
-    let mut renderers = Renderers::new(
-        &mut gpu
-        if style_text == "toon" { Renderer::Toon } else { Renderer::Realistic }
-    )
-    gpu.set_owner(string::from("interface"))
+    let mut renderers = Renderers::new(&mut gpu, if style_text == "toon" { Toon } else { Realistic })
+    gpu.set_owner("interface")
     let mut inspector = debug::Inspector::new(&mut gpu)
 
     let mut painter = wgpu::Painter::new(&mut gpu)
@@ -706,7 +652,7 @@ fn main() {
     let scene_text: string? = io::get_env("SOM_SCENE")
     if scene_text {
         let n: i32? = i32::parse(scene_text)
-        if n && n >= 0 && (n as usize) < all.len { wanted = n as usize }
+        if n && n >= 0 && n as usize < all.len { wanted = n }
     }
     if io::get_env("SOM_SHADOW_MAP") { rt_frame.inspect.show_shadow_map = true }
     if io::get_env("SOM_PROBES") { rt_frame.inspect.show_probes = true }
@@ -824,7 +770,7 @@ fn main() {
     let view_text: string? = io::get_env("SOM_VIEW")
     if view_text {
         let n: i32? = i32::parse(view_text)
-        if n && n >= 1 && (n as usize) <= MODES { controls.show(&mut frame, (n - 1) as usize) }
+        if n && n >= 1 && n as usize <= MODES { controls.show(&mut frame, (n - 1)) }
     }
     let shot: string? = io::get_env("SOM_SHOT")
     let mut shot_after: i32 = 150
@@ -870,11 +816,11 @@ fn main() {
         // loaded, which takes a moment, and shown.
         // Keys typed into the UI's fields aren't shortcuts.
         let typing = dev.shown && cui_wants_keyboard(ui.ctx)
-        if window.pressed(sdl::Key::F1) { dev.shown = !dev.shown }
-        if !typing && window.pressed(sdl::Key::RightBracket) {
+        if window.pressed(F1) { dev.shown = !dev.shown }
+        if !typing && window.pressed(RightBracket) {
             wanted = if shown_scene + 1 < all.len { shown_scene + 1 } else { 0 }
         }
-        if !typing && window.pressed(sdl::Key::LeftBracket) {
+        if !typing && window.pressed(LeftBracket) {
             wanted = if shown_scene > 0 { shown_scene - 1 } else { all.len - 1 }
         }
         if wanted != shown_scene {
@@ -896,14 +842,14 @@ fn main() {
                     wanted = shown_scene
                     continue
                 }
-                gpu.set_owner("{asked.name}")
+                gpu.set_owner(asked.name)
                 let brought = scene::Model::load_without(&mut gpu, found, asked.glass.as_slice()) else e => {
                     println("couldn't load {asked.name}: {e}")
                     wanted = shown_scene
                     continue
                 }
                 println("{asked.name}: {brought.triangles} triangles in {brought.parts} parts")
-                gpu.set_owner(string::from("app"))
+                gpu.set_owner("app")
                 let at = frame.add(&mut gpu, brought) as i32
                 place(&mut places, wanted, at)
             }
@@ -913,12 +859,12 @@ fn main() {
                 let at_old = *gone
                 if at_old >= 0 {
                     let name = all.get(shown_scene) else break
-                    let old_upload = frame.uploads.get(at_old as usize) else break
+                    let old_upload = frame.uploads.get(at_old) else break
                     old_upload.release(&mut gpu)
-                    let slot = frame.models.get_mut(at_old as usize) else break
+                    let slot = frame.models.get_mut(at_old) else break
                     *slot = scene::Model::empty(&mut gpu)
-                    let emptied = frame.models.get(at_old as usize) else break
-                    let upload_slot = frame.uploads.get_mut(at_old as usize) else break
+                    let emptied = frame.models.get(at_old) else break
+                    let upload_slot = frame.uploads.get_mut(at_old) else break
                     *upload_slot = tracing::Uploaded::of(&mut gpu, emptied)
                     gpu.release_owner(&name.name)
                     place(&mut places, shown_scene, -1)
@@ -953,29 +899,16 @@ fn main() {
             let n: i32? = i32::parse(switch_text)
             if n && shown_frames == n { controls.show(&mut frame, PATH_TRACING) }
         }
-        let number_keys = [
-            sdl::Key::One
-            sdl::Key::Two
-            sdl::Key::Three
-            sdl::Key::Four
-            sdl::Key::Five
-            sdl::Key::Six
-            sdl::Key::Seven
-            sdl::Key::Eight
-            sdl::Key::Nine
-            sdl::Key::Zero
-        ]
-        for at in 0..number_keys.len {
-            if !typing && window.pressed(number_keys[at]) { controls.show(&mut frame, at) }
-        }
-        if !typing && window.pressed(sdl::Key::N) { frame.denoise = !frame.denoise }
-        if !typing && window.pressed(sdl::Key::T) { frame.antialias = !frame.antialias }
+        let number_keys = [One, Two, Three, Four, Five, Six, Seven, Eight, Nine, Zero]
+        for at in 0..number_keys.len if !typing && window.pressed(number_keys[at]) { controls.show(&mut frame, at) }
+        if !typing && window.pressed(N) { frame.denoise = !frame.denoise }
+        if !typing && window.pressed(T) { frame.antialias = !frame.antialias }
         // Another number of bounces is another picture: the paths start again.
-        if !typing && window.pressed(sdl::Key::Up) && frame.bounces < reallife::MOST_BOUNCES {
+        if !typing && window.pressed(Up) && frame.bounces < reallife::MOST_BOUNCES {
             frame.bounces += 1
             frame.accumulated = 0
         }
-        if !typing && window.pressed(sdl::Key::Down) && frame.bounces > 1 {
+        if !typing && window.pressed(Down) && frame.bounces > 1 {
             frame.bounces -= 1
             frame.accumulated = 0
         }
@@ -984,7 +917,7 @@ fn main() {
         let right_held = window.right_held()
         let right_pressed = right_held && !right_was_held
         right_was_held = right_held
-        if controls.flying && (window.pressed(sdl::Key::Escape) || (flying_by_drag && !right_held)) {
+        if controls.flying && (window.pressed(Escape) || flying_by_drag && !right_held) {
             toggle_flight = false
             flying_by_drag = false
             controls.flying = false
@@ -993,7 +926,7 @@ fn main() {
             flying_by_drag = true
             controls.flying = true
             window.grab_mouse()
-        } else if (!typing && window.pressed(sdl::Key::Tab)) || toggle_flight {
+        } else if !typing && window.pressed(Tab) || toggle_flight {
             flying_by_drag = false
             toggle_flight = false
             controls.flying = !controls.flying
@@ -1020,13 +953,13 @@ fn main() {
         if controls.flying {
             let turned = window.mouse_moved()
             let mut fly = vec3(0.0, 0.0, 0.0)
-            if window.held(sdl::Key::W) { fly.z += 1.0 }
-            if window.held(sdl::Key::S) { fly.z -= 1.0 }
-            if window.held(sdl::Key::D) { fly.x += 1.0 }
-            if window.held(sdl::Key::A) { fly.x -= 1.0 }
-            if window.held(sdl::Key::Space) { fly.y += 1.0 }
-            if window.held(sdl::Key::LeftShift) { fly.y -= 1.0 }
-            let faster = if window.held(sdl::Key::LeftControl) { FASTER } else { 1.0 }
+            if window.held(W) { fly.z += 1.0 }
+            if window.held(S) { fly.z -= 1.0 }
+            if window.held(D) { fly.x += 1.0 }
+            if window.held(A) { fly.x -= 1.0 }
+            if window.held(Space) { fly.y += 1.0 }
+            if window.held(LeftShift) { fly.y -= 1.0 }
+            let faster = if window.held(LeftControl) { FASTER } else { 1.0 }
             let by = if fly.length > 0.0 { fly.normalized * (controls.speed * faster * frame.seconds) } else { fly }
             if turned.x != 0.0 || turned.y != 0.0 || fly.length > 0.0 {
                 let went = flown(frame.camera, controls.heading, turned, by)
@@ -1120,14 +1053,12 @@ fn main() {
             bench_frames += 1
             if bench_frames > 60 {
                 for stage in &rows {
-                    for row in &stage.rows {
-                        if row.ran {
-                            let took = row.ms
-                            if took {
-                                if row.id == "sun shadow" { bench_maps += took; bench_drawn += 1 }
-                                if row.id == "sun soft" { bench_soft += took }
-                                if row.id == "lighting" { bench_direct += took }
-                            }
+                    for row in &stage.rows if row.ran {
+                        let took = row.ms
+                        if took {
+                            if row.id == "sun shadow" { bench_maps += took; bench_drawn += 1 }
+                            if row.id == "sun soft" { bench_soft += took }
+                            if row.id == "lighting" { bench_direct += took }
                         }
                     }
                 }
@@ -1143,7 +1074,7 @@ fn main() {
                 bench_soft = 0.0
                 bench_direct = 0.0
                 bench_drawn = 0
-                if bench_at >= BENCH_SHADOWS { break }
+                break if bench_at >= BENCH_SHADOWS
             }
         }
         let scene = all.get(shown_scene) else break
@@ -1198,7 +1129,7 @@ fn main() {
         if wants.scene != shown_scene { wanted = wants.scene }
         if asked.fly { toggle_flight = true }
         // The frame as it is shown, the panel too, saved beside where this was run.
-        if (!typing && window.pressed(sdl::Key::P)) || asked.screenshot {
+        if !typing && window.pressed(P) || asked.screenshot {
             let file = "{scene.name}.png"
             println("saving {file}")
             gpu.screenshot(file)
@@ -1210,10 +1141,8 @@ fn main() {
             gpu.screenshot(shot)
             // What each pass took on the GPU this frame, for comparing builds.
             for stage in &rows {
-                for row in &stage.rows {
-                    if row.ran {
-                        println("  {stage.name}, {row.name}: {spent(row.ms)}")
-                    }
+                for row in &stage.rows if row.ran {
+                    println("  {stage.name}, {row.name}: {spent(row.ms)}")
                 }
             }
             println("  frame: {ms} ms")
@@ -1221,7 +1150,7 @@ fn main() {
                 println("  memory: {row.owner}, {wgpu::memory_kind_name(row.kind)}: {row.bytes / 1048576} MB")
             }
         }
-        if shot && shown_frames >= shot_after + 3 { break }
+        break if shot && shown_frames >= shot_after + 3
         gpu.present()
     }
 }

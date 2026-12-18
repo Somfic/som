@@ -1,14 +1,12 @@
 // `som test packages/model` runs these, with the rest of the model's.
 
-fn mesh_of(name: string, material: usize) -> Mesh {
-    Mesh {
-        name,
-        material
-        positions: List::empty()
-        normals: List::empty()
-        uvs: List::empty()
-        indices: List::empty()
-    }
+fn mesh_of(name: string, material: usize) -> Mesh = Mesh {
+    name,
+    material
+    positions: List::empty()
+    normals: List::empty()
+    uvs: List::empty()
+    indices: List::empty()
 }
 
 fn made_of(meshes: List<Mesh>, materials: usize) -> Model {
@@ -27,14 +25,14 @@ fn made_of(meshes: List<Mesh>, materials: usize) -> Model {
 @test
 fn the_meshes_named_get_the_material_of_skin_and_the_others_are_left_as_they_are() {
     let mut meshes: List<Mesh> = List::empty()
-    meshes.push(mesh_of(string::from("t_dante_head_d"), 0))
-    meshes.push(mesh_of(string::from("t_dante_jacket_d"), 1))
+    meshes.push(mesh_of("t_dante_head_d", 0))
+    meshes.push(mesh_of("t_dante_jacket_d", 1))
     let mut model = made_of(meshes, 2)
     let made = model.give_skin(&string::from("head"), &Skin::human())
     assert_eq(made, 1, "one material made")
-    let head = model.materials.get(0) else @fail("no head material")
-    let scatter = head.pbr.scatter else @fail("the head doesn't scatter")
-    let volume = head.pbr.volume else @fail("the head has no volume")
+    let head = model.materials.get(0) else @fail "no head material"
+    let scatter = head.pbr.scatter else @fail "the head doesn't scatter"
+    let volume = head.pbr.volume else @fail "the head has no volume"
     let skin = Skin::human()
     assert(
         scatter.tail == skin.tail
@@ -45,21 +43,21 @@ fn the_meshes_named_get_the_material_of_skin_and_the_others_are_left_as_they_are
     assert_eq(volume.thickness_factor, skin.thickness, "its thin parts' thickness")
     // The mean free path of each colour is the preset's: the light kept over the mean distance is exp(-mean / distance).
     let mean = (skin.distance.x + skin.distance.y + skin.distance.z) / 3.0
-    let distance = volume.attenuation_distance else @fail("no distance")
+    let distance = volume.attenuation_distance else @fail "no distance"
     assert((distance - mean).abs() < 0.00001, "the mean distance {distance}")
     assert(
-        ((-volume.attenuation_color.x.ln()) / distance - 1.0 / skin.distance.x).abs() < 0.5
-        "red's mean free path is {1.0 / ((-volume.attenuation_color.x.ln()) / distance)}"
+        (-volume.attenuation_color.x.ln() / distance - 1.0 / skin.distance.x).abs() < 0.5
+        "red's mean free path is {1.0 / (-volume.attenuation_color.x.ln() / distance)}"
     )
     assert(volume.attenuation_color.x > volume.attenuation_color.z, "red goes further than blue")
-    let jacket = model.materials.get(1) else @fail("no jacket material")
+    let jacket = model.materials.get(1) else @fail "no jacket material"
     assert(jacket.pbr.scatter == none && jacket.pbr.volume == none, "the jacket is as it was")
 }
 
 @test
 fn a_name_that_no_mesh_has_makes_nothing() {
     let mut meshes: List<Mesh> = List::empty()
-    meshes.push(mesh_of(string::from("t_dante_jacket_d"), 0))
+    meshes.push(mesh_of("t_dante_jacket_d", 0))
     let mut model = made_of(meshes, 1)
     assert_eq(model.give_skin(&string::from("head"), &Skin::human()), 0, "nothing made")
 }
@@ -67,41 +65,41 @@ fn a_name_that_no_mesh_has_makes_nothing() {
 @test
 fn skin_is_the_kind_of_skin_and_a_kind_can_be_given_by_name() {
     let mut meshes: List<Mesh> = List::empty()
-    meshes.push(mesh_of(string::from("t_dante_head_d"), 0))
-    meshes.push(mesh_of(string::from("t_dante_eye_demon_d"), 1))
-    meshes.push(mesh_of(string::from("t_dante_jacket_d"), 2))
+    meshes.push(mesh_of("t_dante_head_d", 0))
+    meshes.push(mesh_of("t_dante_eye_demon_d", 1))
+    meshes.push(mesh_of("t_dante_jacket_d", 2))
     let mut model = made_of(meshes, 3)
     model.give_skin(&string::from("head"), &Skin::human())
-    assert_eq(model.give_kind(&string::from("eye"), Kind::Eyes), 1, "one material of eyes")
-    let head = model.materials.get(0) else @fail("no head material")
-    let eyes = model.materials.get(1) else @fail("no eye material")
-    let jacket = model.materials.get(2) else @fail("no jacket material")
+    assert_eq(model.give_kind(&string::from("eye"), Eyes), 1, "one material of eyes")
+    let head = model.materials.get(0) else @fail "no head material"
+    let eyes = model.materials.get(1) else @fail "no eye material"
+    let jacket = model.materials.get(2) else @fail "no jacket material"
     assert(
-        head.kind == Kind::Skin && eyes.kind == Kind::Eyes && jacket.kind == Kind::Default
+        head.kind == Skin && eyes.kind == Eyes && jacket.kind == Default
         "each its kind: {head.kind}, {eyes.kind}, {jacket.kind}"
     )
-    assert((Kind::Eyes as usize) < KINDS && (Kind::Metal as usize) < KINDS, "the kinds fit a renderer's table")
+    assert(Eyes as usize < KINDS && Metal as usize < KINDS, "the kinds fit a renderer's table")
 }
 
 @test
 fn a_material_with_a_map_of_kinds_packs_its_own_kind_and_the_three_it_can_be_and_one_without_is_its_own_four_times() {
     let mut meshes: List<Mesh> = List::empty()
-    meshes.push(mesh_of(string::from("head"), 0))
-    meshes.push(mesh_of(string::from("coat"), 1))
+    meshes.push(mesh_of("head", 0))
+    meshes.push(mesh_of("coat", 1))
     let mut model = made_of(meshes, 2)
-    model.give_kind(&string::from("head"), Kind::Skin)
-    let head = model.materials.get(0) else @fail("no head")
+    model.give_kind(&string::from("head"), Skin)
+    let head = model.materials.get(0) else @fail "no head"
     let plain = head.packed_kind()
-    assert_eq(plain, (Kind::Skin as u32) * 16843009, "the one kind four times, so any variant is it")
-    let jacket = model.materials.get(1) else @fail("no coat")
+    assert_eq(plain, Skin as u32 * 16843009, "the one kind four times, so any variant is it")
+    let jacket = model.materials.get(1) else @fail "no coat"
     let coat = jacket.packed_kind()
-    assert_eq(coat, (Kind::Default as u32) * 16843009, "a material with no map is its own whichever way it is read")
-    let mapped = model.materials.get_mut(0) else @fail("no head")
+    assert_eq(coat, Default as u32 * 16843009, "a material with no map is its own whichever way it is read")
+    let mapped = model.materials.get_mut(0) else @fail "no head"
     mapped.kind_map = gltf::TextureRef { index: 0, tex_coord: 0, transform: none }
-    mapped.kind_variants = (Kind::Hair as u32) | ((Kind::Eyes as u32) << 8) | ((Kind::Metal as u32) << 16)
+    mapped.kind_variants = Hair as u32 | Eyes as u32 << 8 | Metal as u32 << 16
     let packed = mapped.packed_kind()
-    assert_eq(packed & 255, Kind::Skin as u32, "its own first")
-    assert_eq((packed >> 8) & 255, Kind::Hair as u32, "then the first it can be")
-    assert_eq((packed >> 16) & 255, Kind::Eyes as u32, "the second")
-    assert_eq(packed >> 24, Kind::Metal as u32, "and the third")
+    assert_eq(packed & 255, Skin as u32, "its own first")
+    assert_eq(packed >> 8 & 255, Hair as u32, "then the first it can be")
+    assert_eq(packed >> 16 & 255, Eyes as u32, "the second")
+    assert_eq(packed >> 24, Metal as u32, "and the third")
 }

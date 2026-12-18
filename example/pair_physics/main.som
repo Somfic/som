@@ -4,9 +4,7 @@ use tria
 // Two ragdolls playing a two-person animation as an interaction has them: each held at the animation's hips, its animation pulling only the joints the clip moves. How far they stay from the animation, joint by joint, which says whether
 // they push each other about where they touch.
 
-fn main() {
-    play("intimatekissing", 0, 2)
-}
+fn main() = play("intimatekissing", 0, 2)
 
 fn play(only: string, first: usize, count: usize) {
     println("== {only}, {count} person/people from person {first + 1}")
@@ -14,17 +12,17 @@ fn play(only: string, first: usize, count: usize) {
     let skeleton = &read.skeleton else return
     let joints = human::Joints::xps()
     let points = bone_points_of(&read)
-    let library = anim::Library::open(string::from("example/level/sims")) else e => { println("{e}"); return }
+    let library = anim::Library::open("example/level/sims") else e => { println("{e}"); return }
     let groups = library.groups()
     let mut world = ecs::World::new()
     let mut sim = Simulation::new()
-    sim.world.add_static(physics::Shape::Cuboid(vec3(50.0, 0.5, 50.0)), Transform::at(vec3(0.0, -0.5, 0.0)))
+    sim.world.add_static(Cuboid(vec3(50.0, 0.5, 50.0)), Transform::at(vec3(0.0, -0.5, 0.0)))
     let mut people: List<ecs::Entity> = List::empty()
     let mut clips: List<anim::Clip> = List::empty()
     let mut masks: List<List<f32>> = List::empty()
     let mut seconds: f32 = 0.0
     for g in &groups {
-        if g.name != only || g.members.len != 2 { continue }
+        continue if g.name != only || g.members.len != 2
         for k in first..first + count {
             let m = g.members.get(k) else continue
             let motion = library.take(*m) else continue
@@ -33,9 +31,9 @@ fn play(only: string, first: usize, count: usize) {
             let clip = anim::Clip::from_take(&motion, skeleton, &map) else continue
             seconds = motion.duration
             let e = world.spawn()
-            if !sim.add_doll(e, skeleton, Transform::identity(), &points, &Ragdoll::new().build(), &joints) { return }
+            return if !sim.add_doll(e, skeleton, Transform::identity(), &points, &Ragdoll::new().build(), &joints)
             sim.add_animation(e, clip.copy(), 0.9)
-            sim.set_layer_weight(e, string::from("animation"), 1.0)
+            sim.set_layer_weight(e, "animation", 1.0)
             let mask = clip.moves_in(skeleton)
             let mut only_mask: List<f32> = List::with_capacity(mask.len)
             for x in &mask { only_mask.push(x) }
@@ -57,7 +55,7 @@ fn play(only: string, first: usize, count: usize) {
         let mut added = string::from("")
         for j in 0..skeleton.count {
             let m = mask.get(j) else continue
-            if *m < 0.5 { continue }
+            continue if *m < 0.5
             let held = bind.locals.get(j) else continue
             let mut differs = false
             for f in 0..clip.frames {
@@ -66,7 +64,7 @@ fn play(only: string, first: usize, count: usize) {
                 if turn > 0.0175 || (l.position - held.position).length > 0.01 { differs = true }
             }
             if !differs {
-                let name = skeleton.names.get(j) else continue
+                let name = &skeleton.names[j]
                 added = "{added}[{name}] "
             }
         }
@@ -78,7 +76,7 @@ fn play(only: string, first: usize, count: usize) {
     for f in 0..frames {
         let time = f as f32 / 60.0
         for k in 0..count {
-            let e = people.get(k) else continue
+            let e = &people[k]
             let clip = clips.get(k) else continue
             let mut pose = skeleton.bind_pose()
             clip.sample(time, false, &mut pose)
@@ -91,7 +89,7 @@ fn play(only: string, first: usize, count: usize) {
             let mut held: List<Transform> = List::empty()
             let mut on: List<bool> = List::empty()
             for j in 0..places.len {
-                let p = places.get(j) else break
+                let p = &places[j]
                 held.push(*p)
                 let m = mask.get(j)
                 on.push(j == 0 || (if m { *m >= 0.5 } else { false }))
@@ -109,8 +107,8 @@ fn play(only: string, first: usize, count: usize) {
                 let mut first_free = string::from("")
                 let mut first_moved = string::from("")
                 for j in 0..got.len {
-                    let p = got.get(j) else continue
-                    if p.position.x == p.position.x && p.position.y == p.position.y { continue }
+                    let p = &got[j]
+                    continue if p.position.x == p.position.x && p.position.y == p.position.y
                     bad += 1
                     let m = mask.get(j) else continue
                     let name = Share::share(skeleton.names.get(j) else continue)
@@ -126,7 +124,7 @@ fn play(only: string, first: usize, count: usize) {
                 }
             }
         }
-        if f % 240 != 239 { continue }
+        continue if f % 240 != 239
         let shown = sim.poses()
         for k in 0..count {
             let clip = clips.get(k) else continue
@@ -136,7 +134,7 @@ fn play(only: string, first: usize, count: usize) {
             let wanted = pose.places(skeleton)
             let doll = shown.get(k) else continue
             let got = doll.pose.places(skeleton)
-            let hip_index = sim.hips_of(*(people.get(k) else continue)) else continue
+            let hip_index = sim.hips_of(people[k]) else continue
             let want_hip = wanted.get(hip_index) else continue
             let got_hip = got.get(hip_index) else continue
             let mut moved: usize = 0
@@ -149,13 +147,13 @@ fn play(only: string, first: usize, count: usize) {
                 let m = mask.get(j) else continue
                 let a = wanted.get(j) else continue
                 let b = got.get(j) else continue
-                let off = ((a.position - want_hip.position) - (b.position - got_hip.position)).length
+                let off = (a.position - want_hip.position - (b.position - got_hip.position)).length
                 if *m >= 0.5 {
                     moved += 1
                     total += off
                     if off > worst {
                         worst = off
-                        worst_name = Share::share(skeleton.names.get(j) else continue)
+                        worst_name = Share::share(&skeleton.names[j])
                     }
                 } else {
                     free += 1
@@ -163,7 +161,7 @@ fn play(only: string, first: usize, count: usize) {
                 }
             }
             if worst > worst_all { worst_all = worst }
-            let hip = sim.hips_of(*(people.get(k) else continue)) else continue
+            let hip = sim.hips_of(people[k]) else continue
             let h1 = wanted.get(hip) else continue
             let h2 = got.get(hip) else continue
             let hips_off = (h1.position - h2.position).length

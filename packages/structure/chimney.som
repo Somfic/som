@@ -13,7 +13,7 @@ pub fn stack(
     out: Vec3
 ) {
     let up = vec3(0.0, 1.0, 0.0)
-    if top - base.y < 0.1 { return }
+    return if top - base.y < 0.1
     let corner = (x: f32, z: f32, y: f32) => vec3(base.x, y, base.z) + along * x + out * z
     built.block(tag, corner(-size.x * 0.5, -size.y * 0.5, base.y), along, out, vec3(size.x, top - 0.2 - base.y, size.y))
     built.square_block(
@@ -59,12 +59,12 @@ pub struct Chimney {
 }
 
 impl Detail for Chimney {
-    fn phase(&self) -> Phase { Phase::Claim }
+    fn phase(&self) -> Phase { Claim }
 
     fn crest(&self, crest: &Crest, scene: &mut Scene) {
-        if !crest.closed || !(.when)(crest) { return }
+        return if !crest.closed || !(.when)(crest)
         let seed = scene.built.seed
-        let first = seeded(lift(crest.centre, crest.y), Salt::ChimneyAngle, seed) * 6.2831855
+        let first = seeded(lift(crest.centre, crest.y), ChimneyAngle, seed) * 6.2831855
         for k in 0..(.count.max(0)) {
             let angle = first + 6.2831855 * k as f32 / .count as f32
             let way = vec2(angle.cos(), angle.sin())

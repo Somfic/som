@@ -149,7 +149,7 @@ impl Xps {
                 let parent = self.bones.get(bone.parent as usize) else continue
                 from = parent.position
             }
-            names.push(bone.name.slice(0, bone.name.len) else string::from(""))
+            names.push(bone.name.slice(0, bone.name.len) else "")
             parents.push(if bone.parent < 0 { -1 } else { bone.parent })
             bind.push(Transform::at(bone.position - from))
             inverse_bind.push(Mat4::translation(vec3(0.0, 0.0, 0.0) - bone.position))
@@ -332,7 +332,7 @@ fn base_name(path: &string) -> string {
     for i in 0..bytes.len {
         if bytes[i] == 47 || bytes[i] == 92 { start = i + 1 }
     }
-    path.slice(start, bytes.len) else string::from("")
+    path.slice(start, bytes.len) else ""
 }
 
 /// The four bytes at `at`, as a little-endian number, if they are there.

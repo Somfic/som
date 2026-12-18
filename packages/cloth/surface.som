@@ -23,41 +23,41 @@ mod trait Skin: ray::Nodes {
 
 impl ray::Nodes for Surface {
     fn node(&self, i: u32) -> ray::Node? {
-        let node = self.tree.nodes.get(i as usize) else return none
+        let node = .tree.nodes.get(i)?
         *node
     }
     fn item(&self, i: u32) -> u32? {
-        let item = self.tree.order.get(i as usize) else return none
+        let item = .tree.order.get(i)?
         *item
     }
 }
 
 impl Skin for Surface {
     fn corner(&self, i: u32) -> Vec3? {
-        let p = self.positions.get(i as usize) else return none
+        let p = .positions.get(i)?
         *p
     }
     fn corner_before(&self, i: u32) -> Vec3? {
-        let p = self.before.get(i as usize) else return none
+        let p = .before.get(i)?
         *p
     }
     fn index(&self, k: u32) -> u32? {
-        let i = self.indices.get(k as usize) else return none
+        let i = .indices.get(k)?
         *i
     }
 }
 
 /// The corners of triangle `t` of `skin` now, and the step before.
 mod fn corners_at<S: Skin>(skin: &S, t: u32) -> ([Vec3; 3], [Vec3; 3])? {
-    let ia = skin.index(3 * t) else return none
-    let ib = skin.index(3 * t + 1) else return none
-    let ic = skin.index(3 * t + 2) else return none
-    let a = skin.corner(ia) else return none
-    let b = skin.corner(ib) else return none
-    let c = skin.corner(ic) else return none
-    let pa = skin.corner_before(ia) else return none
-    let pb = skin.corner_before(ib) else return none
-    let pc = skin.corner_before(ic) else return none
+    let ia = skin.index(3 * t)?
+    let ib = skin.index(3 * t + 1)?
+    let ic = skin.index(3 * t + 2)?
+    let a = skin.corner(ia)?
+    let b = skin.corner(ib)?
+    let c = skin.corner(ic)?
+    let pa = skin.corner_before(ia)?
+    let pb = skin.corner_before(ib)?
+    let pc = skin.corner_before(ic)?
     return ([a, b, c], [pa, pb, pc])
 }
 
@@ -70,15 +70,15 @@ mod fn touch_near<S: Skin>(skin: &S, p: Vec3, reach: f32) -> Touch? {
         let now = corners[0]
         let (point, _) = closest_on_triangle(p, now[0], now[1], now[2])
         let d = (p - point).length
-        if d <= within { return d }
+        return d if d <= within
         none
-    }) else return none
-    let t = skin.item(found[0]) else return none
-    let corners = corners_at(skin, t) else return none
+    })?
+    let t = skin.item(found[0])?
+    let corners = corners_at(skin, t)?
     let now = corners[0]
     let was = corners[1]
     let face = (now[1] - now[0]).cross(now[2] - now[0])
-    if face.length < 0.0000001 { return none }
+    return none if face.length < 0.0000001
     let (point, weights) = closest_on_triangle(p, now[0], now[1], now[2])
     let then = was[0] * weights.x + was[1] * weights.y + was[2] * weights.z
     Touch { point, normal: face.normalized, moved: point - then }
@@ -109,36 +109,36 @@ impl Surface {
 
     /// Its corners to `positions`, one for each, where they were going to `before`, and its tree fitted to them. Once a step.
     pub fn move_to(&mut self, positions: List<Vec3>) {
-        if positions.len != self.positions.len { return }
+        return if positions.len != self.positions.len
         let mut before: List<Vec3> = List::with_capacity(positions.len)
-        for p in &self.positions { before.push(p) }
-        self.before = before
-        self.positions = positions
-        let boxes = self.boxes()
-        self.tree.refit(boxes.as_slice())
+        for p in &.positions { before.push(p) }
+        .before = before
+        .positions = positions
+        let boxes = .boxes()
+        .tree.refit(boxes.as_slice())
     }
 
-    pub prop triangles: usize = self.indices.len / 3
+    pub prop triangles: usize = .indices.len / 3
 
     /// How far its corner that moved furthest went this step, in metres.
     pub fn furthest_move(&self) -> f32 {
         let mut most: f32 = 0.0
         for i in 0..self.positions.len {
-            let p = self.positions.get(i) else break
-            let b = self.before.get(i) else break
+            let p = .positions.get(i) else break
+            let b = .before.get(i) else break
             most = most.max((*p - *b).length)
         }
         most
     }
 
     /// Its triangles, three corners each.
-    pub fn indices(&self) -> &List<u32> = &self.indices
+    pub fn indices(&self) -> &List<u32> = &.indices
 
     /// The box round each triangle where it is now.
     fn boxes(&self) -> List<ray::Bounds> {
-        let mut out: List<ray::Bounds> = List::with_capacity(self.triangles)
+        let mut out: List<ray::Bounds> = List::with_capacity(.triangles)
         for t in 0..self.triangles {
-            let found = self.corners(t)
+            let found = .corners(t)
             if found {
                 let now = found[0]
                 out.push(ray::Bounds::around(now[0], now[1], now[2]))
@@ -151,15 +151,15 @@ impl Surface {
 
     /// The corners of triangle `t` now and the step before, none if it names a corner it hasn't.
     fn corners(&self, t: usize) -> ([Vec3; 3], [Vec3; 3])? {
-        let ia = self.indices.get(3 * t) else return none
-        let ib = self.indices.get(3 * t + 1) else return none
-        let ic = self.indices.get(3 * t + 2) else return none
-        let a = self.positions.get(*ia as usize) else return none
-        let b = self.positions.get(*ib as usize) else return none
-        let c = self.positions.get(*ic as usize) else return none
-        let pa = self.before.get(*ia as usize) else return none
-        let pb = self.before.get(*ib as usize) else return none
-        let pc = self.before.get(*ic as usize) else return none
+        let ia = .indices.get(3 * t)?
+        let ib = .indices.get(3 * t + 1)?
+        let ic = .indices.get(3 * t + 2)?
+        let a = .positions.get(*ia)?
+        let b = .positions.get(*ib)?
+        let c = .positions.get(*ic)?
+        let pa = .before.get(*ia)?
+        let pb = .before.get(*ib)?
+        let pc = .before.get(*ic)?
         ([*a, *b, *c], [*pa, *pb, *pc])
     }
 
@@ -179,11 +179,11 @@ mod fn closest_on_triangle(p: Vec3, a: Vec3, b: Vec3, c: Vec3) -> (Vec3, Vec3) {
     let ap = p - a
     let d1 = ab.dot(ap)
     let d2 = ac.dot(ap)
-    if d1 <= 0.0 && d2 <= 0.0 { return (a, vec3(1.0, 0.0, 0.0)) }
+    return (a, vec3(1.0, 0.0, 0.0)) if d1 <= 0.0 && d2 <= 0.0
     let bp = p - b
     let d3 = ab.dot(bp)
     let d4 = ac.dot(bp)
-    if d3 >= 0.0 && d4 <= d3 { return (b, vec3(0.0, 1.0, 0.0)) }
+    return (b, vec3(0.0, 1.0, 0.0)) if d3 >= 0.0 && d4 <= d3
     let vc = d1 * d4 - d3 * d2
     if vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0 {
         let v = d1 / (d1 - d3)
@@ -192,15 +192,15 @@ mod fn closest_on_triangle(p: Vec3, a: Vec3, b: Vec3, c: Vec3) -> (Vec3, Vec3) {
     let cp = p - c
     let d5 = ab.dot(cp)
     let d6 = ac.dot(cp)
-    if d6 >= 0.0 && d5 <= d6 { return (c, vec3(0.0, 0.0, 1.0)) }
+    return (c, vec3(0.0, 0.0, 1.0)) if d6 >= 0.0 && d5 <= d6
     let vb = d5 * d2 - d1 * d6
     if vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0 {
         let w = d2 / (d2 - d6)
         return (a + ac * w, vec3(1.0 - w, 0.0, w))
     }
     let va = d3 * d6 - d5 * d4
-    if va <= 0.0 && (d4 - d3) >= 0.0 && (d5 - d6) >= 0.0 {
-        let w = (d4 - d3) / ((d4 - d3) + (d5 - d6))
+    if va <= 0.0 && d4 - d3 >= 0.0 && d5 - d6 >= 0.0 {
+        let w = (d4 - d3) / (d4 - d3 + (d5 - d6))
         return (b + (c - b) * w, vec3(0.0, 1.0 - w, w))
     }
     let denom = 1.0 / (va + vb + vc)

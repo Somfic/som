@@ -17,7 +17,7 @@ pub struct Door {
 
 impl Detail for Door {
     fn gap(&self, gap: &Gap, scene: &mut Scene) {
-        if !(.when)(gap) { return }
+        return if !(.when)(gap)
         let built = &mut scene.built
         let half = gap.width * 0.5
         let (u, across) = (gap.dir, gap.across)
@@ -36,7 +36,7 @@ impl Detail for Door {
             let hinge = gap.from + u * .inset + across * (side * half)
             let (leaf3, facing3) = (vec3(leaf.x, 0.0, leaf.y), vec3(facing.x, 0.0, facing.y))
             let kept = vec4(0.0, 0.0, 0.0, 0.0)
-            for i in 0..(count as i32) {
+            for i in 0..count as i32 {
                 let start = i as f32 * width
                 // How high the opening is where this plank is, across the way as the leaf is shut.
                 let x = side * (half - (start + width * 0.5))

@@ -16,7 +16,7 @@ pub fn arch_points(half: f32, spring: f32, rise: f32, steps: i32) -> List<Vec2> 
     let (radius, middle, apex) = arch_geometry(half, rise)
     let pi = 3.1415927
     let mut left: List<Vec2> = List::with_capacity(steps as usize + 1)
-    for k in 0..(steps + 1) {
+    for k in 0..steps + 1 {
         let phi = pi + (apex - pi) * k as f32 / steps as f32
         left.push(vec2(middle + radius * phi.cos(), spring + radius * phi.sin()))
     }
@@ -25,7 +25,7 @@ pub fn arch_points(half: f32, spring: f32, rise: f32, steps: i32) -> List<Vec2> 
     let mut k = steps
     while k > 0 {
         k -= 1
-        let p = nth(&left, k as usize, vec2(0.0, 0.0))
+        let p = nth(&left, k, vec2(0.0, 0.0))
         all.push(vec2(-p.x, p.y))
     }
     all
@@ -44,7 +44,7 @@ pub fn arch_way(
     tag_b: &string
 ) {
     let length = (b - a).length
-    if length < 0.01 { return }
+    return if length < 0.01
     let u = (b - a) / length
     let n = vec2(-u.y, u.x)
     let half = width * 0.5
@@ -68,7 +68,7 @@ pub fn arch_way(
 /// The underside of an arched way from `a` to `b` (as `arch_way`): a strip of faces along it, each looking in toward the middle of the arch's springs, of the tag `passage`.
 pub fn arch_underside(built: &mut Built, a: Vec2, b: Vec2, width: f32, spring: f32, height: f32) {
     let length = (b - a).length
-    if length < 0.01 { return }
+    return if length < 0.01
     let u = (b - a) / length
     let n = vec2(-u.y, u.x)
     let half = width * 0.5
@@ -119,7 +119,7 @@ pub fn arch_spandrels(
     let up = vec3(0.0, 1.0, 0.0)
     for side in [-1.0, 1.0] {
         let mut flat: List<Vec2> = List::empty()
-        for p in &points { if p.x * side >= -0.0001 { flat.push(p) } }
+        for p in &points if p.x * side >= -0.0001 { flat.push(p) }
         flat.push(vec2(side * half, height))
         let ordered = positive(&flat)
         let tris = triangles(&ordered)
@@ -178,7 +178,7 @@ pub fn arch_ring(
 /// How high the arch is `x` across from the middle of the way: the circle's arc over it, or the spring if `x` is at the edge. For an arch of half the width `half` springing at `spring`
 /// and rising `rise`.
 pub fn arch_top(x: f32, half: f32, spring: f32, rise: f32) -> f32 {
-    let (radius, middle, apex) = arch_geometry(half, rise)
+    let (radius, middle, _apex) = arch_geometry(half, rise)
     let left = -x.abs()
     let inside = radius * radius - (left - middle) * (left - middle)
     spring + inside.max(0.0).sqrt()
@@ -186,8 +186,8 @@ pub fn arch_top(x: f32, half: f32, spring: f32, rise: f32) -> f32 {
 
 /// How far across from the middle of the way the arch goes at the height `y`: the half width up to the spring, and less over it.
 pub fn arch_half_width(y: f32, half: f32, spring: f32, rise: f32) -> f32 {
-    if y <= spring { return half }
-    let (radius, middle, apex) = arch_geometry(half, rise)
+    return half if y <= spring
+    let (radius, middle, _apex) = arch_geometry(half, rise)
     let over = y - spring
     (((radius * radius - over * over).max(0.0)).sqrt() - middle).max(0.0)
 }

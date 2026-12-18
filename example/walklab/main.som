@@ -105,16 +105,16 @@ struct Snap {
 fn dante() -> string? {
     for dir in ["example/level", "."] {
         let path = "{dir}/dante/xps.xps"
-        if io::File::exists(path) { return path }
+        return path if io::File::exists(path)
     }
     none
 }
 
 /// The height of the level's stairs (15 centimetre risers, 30 deep, from x = 4) at `x`, which is 1.5 on the landing.
 fn tread_height(x: f32) -> f32 {
-    if x < 4.0 { return 0.0 }
+    return 0.0 if x < 4.0
     let k = ((x - 4.0) / 0.3) as i32
-    if k >= 10 { return 1.5 }
+    return 1.5 if k >= 10
     0.15 * (k + 1) as f32
 }
 
@@ -133,16 +133,16 @@ fn lab(setup: &Setup) -> Lab? {
 
     // The ground: the floor, and the level's stairs where they are asked for.
     let mut sim = Simulation::new()
-    sim.world.add_static(physics::Shape::Cuboid(vec3(500.0, 0.5, 50.0)), Transform::at(vec3(0.0, -0.5, 0.0)))
+    sim.world.add_static(Cuboid(vec3(500.0, 0.5, 50.0)), Transform::at(vec3(0.0, -0.5, 0.0)))
     if setup.stairs {
         for i in 0..10 {
             let high = 0.15 * (i + 1) as f32
             sim.world.add_static(
-                physics::Shape::Cuboid(vec3(0.15, high * 0.5, 5.0))
+                Cuboid(vec3(0.15, high * 0.5, 5.0))
                 Transform::at(vec3(4.15 + 0.3 * i as f32, high * 0.5, 0.0))
             )
         }
-        sim.world.add_static(physics::Shape::Cuboid(vec3(20.0, 0.75, 5.0)), Transform::at(vec3(27.0, 0.75, 0.0)))
+        sim.world.add_static(Cuboid(vec3(20.0, 0.75, 5.0)), Transform::at(vec3(27.0, 0.75, 0.0)))
     }
     let start = vec3(0.0, 0.0, 0.0)
     let body = character::Character::new(
@@ -164,8 +164,8 @@ fn lab(setup: &Setup) -> Lab? {
     let mut world = ecs::World::new()
     let physics_entity = world.spawn()
     let who = world.spawn()
-    if !sim.add_doll(who, &made.skeleton, Transform::at(start), &points, &doll.build(), &legs) { return none }
-    sim.set_role(who, physics::Role::Free)
+    return none if !sim.add_doll(who, &made.skeleton, Transform::at(start), &points, &doll.build(), &legs)
+    sim.set_role(who, Free)
     sim.set_overlay(who, true)
     sim.set_parts(who, by_part)
     world.add(physics_entity, sim)
@@ -232,13 +232,13 @@ fn lab(setup: &Setup) -> Lab? {
 fn advance(lab: &mut Lab, frame: u32) {
     let mut held = Input::idle()
     if frame >= 60 && (lab.release == 0 || frame < lab.release) {
-        if lab.dir == 0 || lab.dir == 4 { held.hold(sdl::Key::W) }
-        if lab.dir == 1 || lab.dir == 5 { held.hold(sdl::Key::S) }
-        if lab.dir == 2 || lab.dir == 5 { held.hold(sdl::Key::A) }
-        if lab.dir == 3 || lab.dir == 4 { held.hold(sdl::Key::D) }
+        if lab.dir == 0 || lab.dir == 4 { held.hold(W) }
+        if lab.dir == 1 || lab.dir == 5 { held.hold(S) }
+        if lab.dir == 2 || lab.dir == 5 { held.hold(A) }
+        if lab.dir == 3 || lab.dir == 4 { held.hold(D) }
     }
     held.right = lab.aim
-    if lab.sprint { held.hold(sdl::Key::LeftShift) }
+    if lab.sprint { held.hold(LeftShift) }
     if lab.turn != 0.0 && frame >= lab.turn_from {
         let walking = lab.world.get_mut<Player>(lab.who)
         if walking { walking.yaw += lab.turn * FIXED_STEP }
@@ -251,7 +251,7 @@ fn advance(lab: &mut Lab, frame: u32) {
         let at = lab.world.get<Transform>(e)
         if at { place = *at }
         let actor = lab.world.get_mut<Actor>(e) else continue
-        if actor.driven { continue }
+        continue if actor.driven
         actor.character.place = place
     }
     lab.scripts.late_update(&mut lab.world, &mut lab.cx)
@@ -273,7 +273,7 @@ fn snap(lab: &Lab, joints: &human::Joints) -> Snap? {
     let mut swinging = [false, false]
     let mut at: usize = 0
     for leg in &feet.legs {
-        if at >= 2 { break }
+        break if at >= 2
         hips[at] = (place * *drawn.get(leg.hip)?).position
         knees[at] = (place * *drawn.get(leg.knee)?).position
         ankles[at] = (place * *drawn.get(leg.ankle)?).position
@@ -330,12 +330,12 @@ impl Span {
     fn new() -> Span = Span { low: 0.0, high: 0.0, n: 0 }
 
     fn push(&mut self, v: f32) {
-        if self.n == 0 || v < self.low { self.low = v }
-        if self.n == 0 || v > self.high { self.high = v }
-        self.n += 1
+        if .n == 0 || v < .low { .low = v }
+        if .n == 0 || v > .high { .high = v }
+        .n += 1
     }
 
-    fn width(&self) -> f32 = self.high - self.low
+    fn width(&self) -> f32 = .high - .low
 }
 
 /// The angle in degrees between the way from `at` to `a` and the way from `at` to `b`.
@@ -382,7 +382,7 @@ struct Cycle {
 fn cycle(setup: &Setup) -> Cycle? {
     let mut lab = lab(setup)?
     let found = dante()?
-    let probe = model::Model::load(found) else e => { return none }
+    let probe = model::Model::load(found) else _e => { return none }
     let joints = human::Joints::of_skeleton(&probe.skeleton, @human::Joints::xps())
     let mut was = [false, false]
     let mut last_landing = [vec3(0.0, 0.0, 0.0), vec3(0.0, 0.0, 0.0)]
@@ -446,12 +446,12 @@ fn cycle(setup: &Setup) -> Cycle? {
                 }
                 last_landing[i] = print
                 last_any = print
-                last_foot = i as i32
+                last_foot = i
             }
             was[i] = s.swinging[i]
         }
         let mut down: f32 = 0.0
-        for i in 0..2 { if !s.swinging[i] { down += 1.0 } }
+        for i in 0..2 if !s.swinging[i] { down += 1.0 }
         if down < 1.0 { flight_frames += 1.0 }
         let lean_vec = s.head - s.pelvis
         trunk_sum += lean_vec.dot(s.heading).atan2(lean_vec.y) * 57.29578
@@ -463,11 +463,11 @@ fn cycle(setup: &Setup) -> Cycle? {
             let bend = 180.0 - between(s.knees[i], s.hips[i], s.ankles[i])
             if s.swinging[i] { knee_swing = knee_swing.max(bend) } else { knee_stance = knee_stance.max(bend) }
             let thigh = s.knees[i] - s.hips[i]
-            hip.push(((thigh).dot(s.heading)).atan2(-thigh.y) * 57.29578)
+            hip.push((thigh.dot(s.heading)).atan2(-thigh.y) * 57.29578)
         }
         // The pelvis: its line from hip to hip turned and tilted, how high it is, and how far to the side of the body.
         let across = s.hips[1] - s.hips[0]
-        turn.push(((across).dot(s.heading)).atan2(across.dot(s.right)) * 57.29578)
+        turn.push((across.dot(s.heading)).atan2(across.dot(s.right)) * 57.29578)
         tilt.push(across.y.atan2(across.dot(s.right)) * 57.29578)
         let over = s.shoulders[1] - s.shoulders[0]
         chest.push(over.dot(s.heading).atan2(over.dot(s.right)) * 57.29578)
@@ -478,13 +478,13 @@ fn cycle(setup: &Setup) -> Cycle? {
         // How far a hand goes along the body's way from its shoulder, as an angle of the arm.
         let mut swing = Span::new()
         for i in 0..2 {
-            swing.push((((s.hands[i] - s.shoulders[i]).dot(s.heading)) / s.arm).clamp(-1.0, 1.0).asin() * 57.29578)
+            swing.push(((s.hands[i] - s.shoulders[i]).dot(s.heading) / s.arm).clamp(-1.0, 1.0).asin() * 57.29578)
         }
         arm.push(swing.high)
         arm.push(swing.low)
         for i in 0..2 {
             let upper = s.elbows[i] - s.shoulders[i]
-            let lower = s.hands[i] - s.elbows[i]
+            let _lower = s.hands[i] - s.elbows[i]
             let bend = 180.0 - between(s.elbows[i], s.shoulders[i], s.hands[i])
             elbow_sum += bend
             elbow_n += 1.0
@@ -537,29 +537,29 @@ fn row(name: string, ours: f32, low: f32, high: f32, unit: string) -> string {
 /// A walk's measurements against what real people measure (docs/walk-reference: 13 clips of the CMU motion capture at 1.0 to 1.3 m/s, with this lab's definitions; speed, cadence, stride and the stance shares are the literature's), as lines.
 fn against_normal(c: &Cycle) -> string {
     let mut out = string::from("")
-    out = "{out}\n{row(string::from("walking speed"), c.speed, 1.2, 1.5, string::from("m/s"))}"
-    out = "{out}\n{row(string::from("cadence"), c.cadence, 100.0, 118.0, string::from("steps/min"))}"
-    out = "{out}\n{row(string::from("stride length"), c.stride, 1.3, 1.75, string::from("m"))}"
-    out = "{out}\n{row(string::from("step length"), c.step, 0.59, 0.72, string::from("m"))}"
-    out = "{out}\n{row(string::from("step width"), c.width, 0.09, 0.13, string::from("m"))}"
-    out = "{out}\n{row(string::from("share of the cycle on the ground (stance)"), c.stance, 0.58, 0.64, string::from(""))}"
-    out = "{out}\n{row(string::from("share of the cycle on both feet"), c.double, 0.17, 0.26, string::from(""))}"
-    out = "{out}\n{row(string::from("knee bend, peak in the swing"), c.knee_swing, 69.0, 81.0, string::from("deg"))}"
-    out = "{out}\n{row(string::from("knee bend, peak standing (at push-off; loading flexion is not modelled)"), c.knee_stance, 30.0, 45.0, string::from("deg"))}"
-    out = "{out}\n{row(string::from("hip flexion, peak"), c.hip_flex, 31.0, 40.0, string::from("deg"))}"
-    out = "{out}\n{row(string::from("hip extension, peak"), c.hip_ext, 15.0, 33.0, string::from("deg"))}"
-    out = "{out}\n{row(string::from("pelvis turn, range"), c.pelvis_turn, 8.0, 15.0, string::from("deg"))}"
-    out = "{out}\n{row(string::from("shoulders turn (against the pelvis), range"), c.chest_turn, 8.0, 15.0, string::from("deg"))}"
-    out = "{out}\n{row(string::from("shoulders tilt side to side, range"), c.chest_tilt, 4.0, 8.0, string::from("deg"))}"
-    out = "{out}\n{row(string::from("pelvis tilt side to side, range"), c.pelvis_tilt, 11.0, 15.0, string::from("deg"))}"
-    out = "{out}\n{row(string::from("pelvis rise and fall, range"), c.rise, 0.033, 0.046, string::from("m"))}"
-    out = "{out}\n{row(string::from("pelvis sideways, range"), c.sway, 0.044, 0.096, string::from("m"))}"
-    out = "{out}\n{row(string::from("arm swing at the shoulder, range"), c.arm, 21.0, 36.0, string::from("deg"))}"
-    out = "{out}\n{row(string::from("elbow bend, mean"), c.elbow, 24.0, 38.0, string::from("deg"))}"
-    out = "{out}\n{row(string::from("elbow bend, lowest"), c.elbow_low, 7.0, 22.0, string::from("deg"))}"
-    out = "{out}\n{row(string::from("elbow bend, highest"), c.elbow_high, 34.0, 52.0, string::from("deg"))}"
-    out = "{out}\n{row(string::from("arm out from the body (upper arm from the vertical), mean"), c.abduction, 0.0, 9.0, string::from("deg"))}"
-    out = "{out}\n{row(string::from("hand ahead of its shoulder, mean"), c.hand_ahead, 0.02, 0.075, string::from("m"))}"
+    out = "{out}\n{row("walking speed", c.speed, 1.2, 1.5, "m/s")}"
+    out = "{out}\n{row("cadence", c.cadence, 100.0, 118.0, "steps/min")}"
+    out = "{out}\n{row("stride length", c.stride, 1.3, 1.75, "m")}"
+    out = "{out}\n{row("step length", c.step, 0.59, 0.72, "m")}"
+    out = "{out}\n{row("step width", c.width, 0.09, 0.13, "m")}"
+    out = "{out}\n{row("share of the cycle on the ground (stance)", c.stance, 0.58, 0.64, "")}"
+    out = "{out}\n{row("share of the cycle on both feet", c.double, 0.17, 0.26, "")}"
+    out = "{out}\n{row("knee bend, peak in the swing", c.knee_swing, 69.0, 81.0, "deg")}"
+    out = "{out}\n{row("knee bend, peak standing (at push-off; loading flexion is not modelled)", c.knee_stance, 30.0, 45.0, "deg")}"
+    out = "{out}\n{row("hip flexion, peak", c.hip_flex, 31.0, 40.0, "deg")}"
+    out = "{out}\n{row("hip extension, peak", c.hip_ext, 15.0, 33.0, "deg")}"
+    out = "{out}\n{row("pelvis turn, range", c.pelvis_turn, 8.0, 15.0, "deg")}"
+    out = "{out}\n{row("shoulders turn (against the pelvis), range", c.chest_turn, 8.0, 15.0, "deg")}"
+    out = "{out}\n{row("shoulders tilt side to side, range", c.chest_tilt, 4.0, 8.0, "deg")}"
+    out = "{out}\n{row("pelvis tilt side to side, range", c.pelvis_tilt, 11.0, 15.0, "deg")}"
+    out = "{out}\n{row("pelvis rise and fall, range", c.rise, 0.033, 0.046, "m")}"
+    out = "{out}\n{row("pelvis sideways, range", c.sway, 0.044, 0.096, "m")}"
+    out = "{out}\n{row("arm swing at the shoulder, range", c.arm, 21.0, 36.0, "deg")}"
+    out = "{out}\n{row("elbow bend, mean", c.elbow, 24.0, 38.0, "deg")}"
+    out = "{out}\n{row("elbow bend, lowest", c.elbow_low, 7.0, 22.0, "deg")}"
+    out = "{out}\n{row("elbow bend, highest", c.elbow_high, 34.0, 52.0, "deg")}"
+    out = "{out}\n{row("arm out from the body (upper arm from the vertical), mean", c.abduction, 0.0, 9.0, "deg")}"
+    out = "{out}\n{row("hand ahead of its shoulder, mean", c.hand_ahead, 0.02, 0.075, "m")}"
     out
 }
 
@@ -580,7 +580,7 @@ struct Walk {
 fn walk(setup: &Setup) -> Walk? {
     let mut lab = lab(setup)?
     let found = dante()?
-    let probe = model::Model::load(found) else e => { return none }
+    let probe = model::Model::load(found) else _e => { return none }
     let joints = human::Joints::of_skeleton(&probe.skeleton, @human::Joints::xps())
     let mut lowest: f32 = 9.0
     let mut jump: f32 = 0.0
@@ -614,7 +614,7 @@ fn walk(setup: &Setup) -> Walk? {
                 let x = foot.previous.x
                 if x > 4.1 && x < 6.9 {
                     treads += 1
-                    let across = (x - 4.0) / 0.3 - (((x - 4.0) / 0.3) as i32) as f32
+                    let across = (x - 4.0) / 0.3 - ((x - 4.0) / 0.3) as i32 as f32
                     if across > 0.15 && across < 0.85 && (foot.previous.y - tread_height(x)).abs() < 0.03 {
                         middles += 1
                     }
@@ -692,7 +692,7 @@ fn lab_walk_against_normal() {
 
 /// Walks with the balance set as it is in each row, to see how it does: a table.
 fn lab_balance_sweep() {
-    let mut lines: string = string::from("")
+    let mut lines: string = ""
     for load in [0.0, 15.0] {
         for (physical, centre) in [(0.0, 0.0), (0.0, 1.0), (0.5, 1.0), (0.5, 2.0), (0.5, 4.0), (1.0, 2.0), (1.0, 4.0)] {
             let mut setup = Setup::flat()
@@ -711,12 +711,12 @@ fn lab_leg_trace() {
     let setup = Setup::flat()
     let mut lab = lab(&setup) else return
     let found = dante() else return
-    let probe = model::Model::load(found) else e => { return }
+    let probe = model::Model::load(found) else _e => { return }
     let joints = human::Joints::of_skeleton(&probe.skeleton, @human::Joints::xps())
     let mut text = string::from("")
     for frame in 0..420 {
         advance(&mut lab, frame)
-        if frame < 300 || frame % 2 == 1 { continue }
+        continue if frame < 300 || frame % 2 == 1
         let s = snap(&lab, &joints) else continue
         let gait = lab.world.get<Gait>(lab.who) else continue
         let foot = gait.footsteps.feet.get(0) else continue
@@ -748,16 +748,16 @@ fn accelerations(path: &List<Vec3>) -> [f32; 3] {
     let mut n: f32 = 0.0
     let dt = FIXED_STEP
     for i in 1..path.len - 1 {
-        let before = path.get(i - 1) else continue
-        let now = path.get(i) else continue
-        let after = path.get(i + 1) else continue
+        let before = &path[i - 1]
+        let now = &path[i]
+        let after = &path[i + 1]
         let a = (*after - *now * 2.0 + *before) / (dt * dt)
         sum[0] += a.x * a.x
         sum[1] += a.y * a.y
         sum[2] += a.z * a.z
         n += 1.0
     }
-    if n == 0.0 { return [0.0, 0.0, 0.0] }
+    return [0.0, 0.0, 0.0] if n == 0.0
     [(sum[0] / n).sqrt(), (sum[1] / n).sqrt(), (sum[2] / n).sqrt()]
 }
 
@@ -765,7 +765,7 @@ fn accelerations(path: &List<Vec3>) -> [f32; 3] {
 fn head_of(setup: &Setup) -> Head? {
     let mut lab = lab(setup)?
     let found = dante()?
-    let probe = model::Model::load(found) else e => { return none }
+    let probe = model::Model::load(found) else _e => { return none }
     let joints = human::Joints::of_skeleton(&probe.skeleton, @human::Joints::xps())
     let mut heads: List<Vec3> = List::empty()
     let mut pelvises: List<Vec3> = List::empty()
@@ -778,7 +778,7 @@ fn head_of(setup: &Setup) -> Head? {
             heads.push(s.head)
             pelvises.push(s.pelvis)
             bodies.push(s.body)
-            let g = lab.world.get<Gait>(lab.who)?
+            let _g = lab.world.get<Gait>(lab.who)?
             inner.push("feet swinging {s.swinging[0]} {s.swinging[1]}")
         }
     }
@@ -884,7 +884,7 @@ fn lab_head_trace(physical: f32) {
 fn physical_of_at(args: &List<string>, at: usize) -> f32 {
     if args.len > at {
         let n = f32::parse(args[at])
-        if n { return n }
+        return n if n
     }
     1.0
 }
@@ -893,7 +893,7 @@ fn physical_of_at(args: &List<string>, at: usize) -> f32 {
 fn physical_of(args: &List<string>) -> f32 {
     if args.len > 2 {
         let n = f32::parse(args[2])
-        if n { return n }
+        return n if n
     }
     0.5
 }
@@ -920,7 +920,7 @@ fn main() {
             string::from("example/level/characters/ManBaseRigged.glb")
         })
     } else if what == "switch" {
-        lab_switch(physical_of(&args) as usize, if args.len > 3 { (physical_of_at(&args, 3)) as usize } else { 1 })
+        lab_switch(physical_of(&args) as usize, if args.len > 3 { physical_of_at(&args, 3) as usize } else { 1 })
     } else if what == "parts" { lab_parts() } else if what == "stance" { lab_stance() } else if what == "run" {
         lab_run()
     } else if what == "trace" { lab_head_trace(physical_of(&args)) } else {
@@ -982,7 +982,7 @@ fn lab_spine(weight: f32) {
         if gait.head { joints.push(gait.head) }
         let mut line = string::from("")
         for k in 0..joints.len {
-            let j = joints.get(k) else continue
+            let j = &joints[k]
             let r = actor.character.pose.locals.get(*j) else continue
             if last.len < joints.len { last.push(r.rotation) }
             let before = last.get(k) else continue
@@ -1019,12 +1019,12 @@ fn lab_lean(physical: f32, weight: f32) {
     setup.frames = 360
     let mut lab = lab(&setup) else return
     let found = dante() else return
-    let probe = model::Model::load(found) else e => { return }
+    let probe = model::Model::load(found) else _e => { return }
     let joints = human::Joints::of_skeleton(&probe.skeleton, @human::Joints::xps())
     let mut text = string::from("")
     for frame in 0..setup.frames {
         advance(&mut lab, frame)
-        if frame < 300 || frame % 2 == 1 { continue }
+        continue if frame < 300 || frame % 2 == 1
         let s = snap(&lab, &joints) else continue
         let g = lab.world.get<Gait>(lab.who) else continue
         text = "{text}\n  {frame}: feet {s.swinging[0]} {s.swinging[1]}; head from pelvis {(s.head.z - s.pelvis.z) * 1000.0} mm, pelvis from capsule {(s.pelvis.z - s.body.z) * 1000.0} mm; gait tilt {g.tilt} shift {g.shift}"
@@ -1057,7 +1057,7 @@ fn lab_start() {
     let setup = Setup::flat()
     let mut lab = lab(&setup) else return
     let found = dante() else return
-    let probe = model::Model::load(found) else e => { return }
+    let probe = model::Model::load(found) else _e => { return }
     let joints = human::Joints::of_skeleton(&probe.skeleton, @human::Joints::xps())
     let mut text = string::from("")
     let mut was = vec3(0.0, 0.0, 0.0)
@@ -1066,7 +1066,7 @@ fn lab_start() {
         let s = snap(&lab, &joints) else continue
         let speed = (s.body.x - was.x) * 60.0
         was = s.body
-        if frame < 54 || frame % 3 != 0 { continue }
+        continue if frame < 54 || frame % 3 != 0
         let feet = (s.ankles[0].x + s.ankles[1].x) * 0.5
         text = "{text}\n  {frame}: capsule at {s.body.x} m, going {speed} m/s, capsule ahead of the feet by {s.body.x - feet} m, head ahead of the feet {s.head.x - feet}, pelvis ahead of the feet {s.pelvis.x - feet}; feet in a step {s.swinging[0]} {s.swinging[1]}"
     }
@@ -1078,14 +1078,14 @@ fn dante_does_not_run_ahead_of_his_feet_as_he_starts_to_walk_and_swings_his_arms
     let setup = Setup::flat()
     let mut lab = lab(&setup) else return
     let found = dante() else return
-    let probe = model::Model::load(found) else e => { return }
+    let probe = model::Model::load(found) else _e => { return }
     let joints = human::Joints::of_skeleton(&probe.skeleton, @human::Joints::xps())
     let mut lead = Span::new()
     let mut first_step: i32 = -1
     for frame in 0..120 {
         advance(&mut lab, frame)
         let s = snap(&lab, &joints) else continue
-        if frame < 60 { continue }
+        continue if frame < 60
         lead.push(s.body.x - (s.ankles[0].x + s.ankles[1].x) * 0.5)
         if first_step < 0 && (s.swinging[0] || s.swinging[1]) { first_step = frame as i32 - 60 }
     }
@@ -1119,7 +1119,7 @@ fn lab_posture() {
         setup.frames = 500
         let mut lab = lab(&setup) else return
         let found = dante() else return
-        let probe = model::Model::load(found) else e => { return }
+        let probe = model::Model::load(found) else _e => { return }
         let joints = human::Joints::of_skeleton(&probe.skeleton, @human::Joints::xps())
         let mut lean = Span::new()
         let mut sum: f32 = 0.0
@@ -1131,7 +1131,7 @@ fn lab_posture() {
         for frame in 0..setup.frames {
             advance(&mut lab, frame)
             let s = snap(&lab, &joints) else continue
-            if frame < 240 { continue }
+            continue if frame < 240
             let up = s.head - s.pelvis
             let angle = up.dot(s.heading).atan2(up.y) * 57.29578
             lean.push(angle)
@@ -1162,14 +1162,14 @@ fn dante_does_not_lean_into_his_walk_like_a_man_in_a_snowstorm() {
     setup.frames = 500
     let mut lab = lab(&setup) else return
     let found = dante() else return
-    let probe = model::Model::load(found) else e => { return }
+    let probe = model::Model::load(found) else _e => { return }
     let joints = human::Joints::of_skeleton(&probe.skeleton, @human::Joints::xps())
     let mut sum: f32 = 0.0
     let mut n: f32 = 0.0
     for frame in 0..setup.frames {
         advance(&mut lab, frame)
         let s = snap(&lab, &joints) else continue
-        if frame < 240 { continue }
+        continue if frame < 240
         let up = s.head - s.pelvis
         sum += up.dot(s.heading).atan2(up.y) * 57.29578
         n += 1.0
@@ -1216,9 +1216,9 @@ fn lab_chain() {
         let mut guard = 0
         while k >= 0 && guard < 30 {
             guard += 1
-            let name = skeleton.names.get(k as usize) else break
+            let name = skeleton.names.get(k) else break
             text = "{name} < {text}"
-            let parent = skeleton.parents.get(k as usize) else break
+            let parent = skeleton.parents.get(k) else break
             k = *parent
         }
         io::println("chain from {start}: {text}")
@@ -1232,7 +1232,7 @@ fn lab_stop() {
     setup.frames = 330
     let mut lab = lab(&setup) else return
     let found = dante() else return
-    let probe = model::Model::load(found) else e => { return }
+    let probe = model::Model::load(found) else _e => { return }
     let joints = human::Joints::of_skeleton(&probe.skeleton, @human::Joints::xps())
     let mut text = string::from("")
     let mut was = [false, false]
@@ -1245,7 +1245,7 @@ fn lab_stop() {
         let speed = (s.body.x - last.x) * 60.0
         last = s.body
         if frame < 195 { was = s.swinging; continue }
-        for i in 0..2 { if frame > 200 && was[i] && !s.swinging[i] { steps += 1 } }
+        for i in 0..2 if frame > 200 && was[i] && !s.swinging[i] { steps += 1 }
         was = s.swinging
         let apart = (s.ankles[0] - s.ankles[1]).dot(s.heading).abs()
         let wide = (s.ankles[0] - s.ankles[1]).dot(s.right).abs()
@@ -1268,7 +1268,7 @@ fn lab_turn() {
         setup.frames = 330
         let mut lab = lab(&setup) else return
         let found = dante() else return
-        let probe = model::Model::load(found) else e => { return }
+        let probe = model::Model::load(found) else _e => { return }
         let joints = human::Joints::of_skeleton(&probe.skeleton, @human::Joints::xps())
         let mut lines = string::from("")
         for frame in 0..setup.frames {
@@ -1276,7 +1276,7 @@ fn lab_turn() {
             let s = snap(&lab, &joints) else continue
             if frame >= 150 && frame % 15 == 0 {
                 let walking = lab.world.get<Player>(lab.who) else continue
-                let gait = lab.world.get<Gait>(lab.who) else continue
+                let _gait = lab.world.get<Gait>(lab.who) else continue
                 let aim = f32::atan2(s.heading.z, s.heading.x) * 57.29578
                 let camera = walking.yaw * 57.29578
                 let across = s.hips[1] - s.hips[0]
@@ -1301,7 +1301,7 @@ fn dante_stops_in_a_step_or_two_with_his_feet_together_and_not_all_at_once() {
     setup.frames = 330
     let mut lab = lab(&setup) else return
     let found = dante() else return
-    let probe = model::Model::load(found) else e => { return }
+    let probe = model::Model::load(found) else _e => { return }
     let joints = human::Joints::of_skeleton(&probe.skeleton, @human::Joints::xps())
     let mut was = [false, false]
     let mut steps: u32 = 0
@@ -1314,7 +1314,7 @@ fn dante_stops_in_a_step_or_two_with_his_feet_together_and_not_all_at_once() {
         let speed = (s.body.x - last.x) * 60.0
         last = s.body
         if frame == 205 { slowest = speed }
-        if frame > 200 { for i in 0..2 { if was[i] && !s.swinging[i] { steps += 1 } } }
+        if frame > 200 { for i in 0..2 if was[i] && !s.swinging[i] { steps += 1 } }
         was = s.swinging
         if frame == 329 { apart = (s.ankles[0] - s.ankles[1]).dot(s.heading).abs() }
     }
@@ -1331,7 +1331,7 @@ fn dante_leans_into_a_turn_and_turns_his_shoulders_toward_it() {
     setup.frames = 330
     let mut lab = lab(&setup) else return
     let found = dante() else return
-    let probe = model::Model::load(found) else e => { return }
+    let probe = model::Model::load(found) else _e => { return }
     let joints = human::Joints::of_skeleton(&probe.skeleton, @human::Joints::xps())
     let mut lean: f32 = 0.0
     let mut chest: f32 = 0.0
@@ -1339,7 +1339,7 @@ fn dante_leans_into_a_turn_and_turns_his_shoulders_toward_it() {
     for frame in 0..setup.frames {
         advance(&mut lab, frame)
         let s = snap(&lab, &joints) else continue
-        if frame < 200 { continue }
+        continue if frame < 200
         let trunk = s.head - s.pelvis
         lean += f32::atan2(trunk.dot(s.right), trunk.y) * 57.29578
         let shoulders = s.shoulders[1] - s.shoulders[0]
@@ -1357,7 +1357,7 @@ fn lab_limp() {
     setup.frames = 520
     let mut lab = lab(&setup) else return
     let found = dante() else return
-    let probe = model::Model::load(found) else e => { return }
+    let probe = model::Model::load(found) else _e => { return }
     let joints = human::Joints::of_skeleton(&probe.skeleton, @human::Joints::xps())
     let mut text = string::from("")
     for frame in 0..setup.frames {
@@ -1386,7 +1386,7 @@ fn dante_falls_as_a_ragdoll_when_let_go_and_stands_up_and_walks_when_taken_back(
     setup.frames = 520
     let mut lab = lab(&setup) else return
     let found = dante() else return
-    let probe = model::Model::load(found) else e => { return }
+    let probe = model::Model::load(found) else _e => { return }
     let joints = human::Joints::of_skeleton(&probe.skeleton, @human::Joints::xps())
     let mut low: f32 = 9.0
     let mut apart: f32 = 0.0
@@ -1428,7 +1428,7 @@ fn lab_strafe() {
         setup.frames = 600
         let mut lab = lab(&setup) else return
         let found = dante() else return
-        let probe = model::Model::load(found) else e => { return }
+        let probe = model::Model::load(found) else _e => { return }
         let joints = human::Joints::of_skeleton(&probe.skeleton, @human::Joints::xps())
         let mut was = [false, false]
         let mut first = vec3(0.0, 0.0, 0.0)
@@ -1472,8 +1472,8 @@ fn lab_strafe() {
         let mut aside: f32 = 0.0
         let mut n: f32 = 0.0
         for k in 1..prints.len {
-            let a = prints.get(k) else continue
-            let b = prints.get(k - 1) else continue
+            let a = &prints[k]
+            let b = &prints[k - 1]
             let p = who.get(k) else continue
             let q = who.get(k - 1) else continue
             if *p != *q {
@@ -1579,7 +1579,7 @@ fn the_player_can_be_made_another_model_while_walking_and_walks_on_in_it() {
         }
         advance(&mut lab, frame)
     }
-    if !switched { return }
+    return if !switched
     let actor = lab.world.get<Actor>(lab.who) else return
     let walking = lab.world.get<Player>(lab.who) else return
     let gait = lab.world.get<Gait>(lab.who) else return
@@ -1611,7 +1611,7 @@ fn dante_walks_backwards_facing_the_camera_at_a_persons_pace_with_steps_to_match
     setup.frames = 600
     let mut lab = lab(&setup) else return
     let found = dante() else return
-    let probe = model::Model::load(found) else e => { return }
+    let probe = model::Model::load(found) else _e => { return }
     let joints = human::Joints::of_skeleton(&probe.skeleton, @human::Joints::xps())
     let mut first = vec3(0.0, 0.0, 0.0)
     let mut last = vec3(0.0, 0.0, 0.0)
@@ -1623,7 +1623,7 @@ fn dante_walks_backwards_facing_the_camera_at_a_persons_pace_with_steps_to_match
         let s = snap(&lab, &joints) else continue
         if frame == 240 { first = s.body }
         if frame >= 240 {
-            for i in 0..2 { if was[i] && !s.swinging[i] { landings += 1 } }
+            for i in 0..2 if was[i] && !s.swinging[i] { landings += 1 }
             faces = faces.min(s.heading.x)
         }
         was = s.swinging
@@ -1696,8 +1696,8 @@ fn lab_switch(k: usize, back: usize) {
             c.chosen = if frame == 200 { k } else { back }
         }
         advance(&mut lab, frame)
-        if (frame >= 198 && frame < 214 && frame % 3 == 0)
-            || (frame >= 298 && frame < 330 && frame % 3 == 0)
+        if frame >= 198 && frame < 214 && frame % 3 == 0
+            || frame >= 298 && frame < 330 && frame % 3 == 0
             || frame == 419 {
             let actor = lab.world.get<Actor>(lab.who) else continue
             let gait = lab.world.get<Gait>(lab.who) else continue
@@ -1727,7 +1727,7 @@ fn lab_parts() {
     for frame in 0..setup.frames { advance(&mut lab, frame) }
     let actor = lab.world.get<Actor>(lab.who) else return
     let mut shown: u32 = 0
-    for i in 0..actor.character.parts { if actor.character.shows(i) { shown += 1 } }
+    for i in 0..actor.character.parts if actor.character.shows(i) { shown += 1 }
     io::println("parts: {actor.character.parts} meshes, {shown} shown")
 }
 
@@ -1740,7 +1740,7 @@ fn the_player_is_seen_with_the_model_list_on_him_whatever_a_file_beside_his_mode
     for frame in 0..setup.frames { advance(&mut lab, frame) }
     let actor = lab.world.get<Actor>(lab.who) else return
     let mut shown: u32 = 0
-    for i in 0..actor.character.parts { if actor.character.shows(i) { shown += 1 } }
+    for i in 0..actor.character.parts if actor.character.shows(i) { shown += 1 }
     assert(shown > 0, "some of his {actor.character.parts} meshes are shown: {shown}")
 }
 

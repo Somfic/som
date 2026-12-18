@@ -18,271 +18,270 @@ use wgpu
 @const RADIUS: f32 = 0.25
 
 /// The level, a row of cells at a time: 0 is floor, anything else a wall of that kind.
-fn level() -> gpu::Grid {
-    gpu::Grid::of(
-        SIZE
-        SIZE
-        &[
-            1
-            1
-            1
-            1
-            1
-            1
-            1
-            1
-            1
-            1
-            1
-            1
-            1
-            1
-            1
-            1
-            1
-            0
-            0
-            0
-            0
-            0
-            0
-            0
-            2
-            0
-            0
-            0
-            0
-            0
-            0
-            1
-            1
-            0
-            1
-            1
-            1
-            0
-            0
-            0
-            2
-            0
-            0
-            0
-            3
-            0
-            0
-            1
-            1
-            0
-            1
-            0
-            0
-            0
-            0
-            0
-            0
-            0
-            0
-            0
-            3
-            0
-            0
-            1
-            1
-            0
-            1
-            0
-            2
-            2
-            2
-            0
-            0
-            0
-            0
-            0
-            0
-            0
-            0
-            1
-            1
-            0
-            0
-            0
-            2
-            0
-            0
-            0
-            0
-            0
-            3
-            3
-            0
-            0
-            0
-            1
-            1
-            0
-            0
-            0
-            2
-            0
-            0
-            0
-            0
-            0
-            3
-            0
-            0
-            0
-            0
-            1
-            1
-            1
-            1
-            0
-            0
-            0
-            0
-            0
-            0
-            0
-            0
-            0
-            0
-            1
-            1
-            1
-            1
-            0
-            0
-            0
-            0
-            0
-            0
-            2
-            2
-            0
-            0
-            0
-            0
-            0
-            0
-            1
-            1
-            0
-            0
-            3
-            3
-            0
-            0
-            0
-            0
-            0
-            0
-            2
-            2
-            0
-            0
-            1
-            1
-            0
-            0
-            3
-            0
-            0
-            0
-            0
-            0
-            0
-            0
-            0
-            2
-            0
-            0
-            1
-            1
-            0
-            0
-            0
-            0
-            0
-            0
-            1
-            1
-            0
-            0
-            0
-            0
-            0
-            0
-            1
-            1
-            0
-            2
-            2
-            0
-            0
-            0
-            1
-            1
-            0
-            0
-            0
-            0
-            3
-            3
-            1
-            1
-            0
-            2
-            0
-            0
-            0
-            0
-            0
-            0
-            0
-            0
-            0
-            0
-            0
-            3
-            1
-            1
-            0
-            0
-            0
-            0
-            0
-            0
-            0
-            0
-            0
-            0
-            0
-            0
-            0
-            0
-            1
-            1
-            1
-            1
-            1
-            1
-            1
-            1
-            1
-            1
-            1
-            1
-            1
-            1
-            1
-            1
-            1
-        ]
-    )
-}
+fn level() -> gpu::Grid = gpu::Grid::of(
+    SIZE
+    SIZE
+    &[
+        1
+        1
+        1
+        1
+        1
+        1
+        1
+        1
+        1
+        1
+        1
+        1
+        1
+        1
+        1
+        1
+        1
+        0
+        0
+        0
+        0
+        0
+        0
+        0
+        2
+        0
+        0
+        0
+        0
+        0
+        0
+        1
+        1
+        0
+        1
+        1
+        1
+        0
+        0
+        0
+        2
+        0
+        0
+        0
+        3
+        0
+        0
+        1
+        1
+        0
+        1
+        0
+        0
+        0
+        0
+        0
+        0
+        0
+        0
+        0
+        3
+        0
+        0
+        1
+        1
+        0
+        1
+        0
+        2
+        2
+        2
+        0
+        0
+        0
+        0
+        0
+        0
+        0
+        0
+        1
+        1
+        0
+        0
+        0
+        2
+        0
+        0
+        0
+        0
+        0
+        3
+        3
+        0
+        0
+        0
+        1
+        1
+        0
+        0
+        0
+        2
+        0
+        0
+        0
+        0
+        0
+        3
+        0
+        0
+        0
+        0
+        1
+        1
+        1
+        1
+        0
+        0
+        0
+        0
+        0
+        0
+        0
+        0
+        0
+        0
+        1
+        1
+        1
+        1
+        0
+        0
+        0
+        0
+        0
+        0
+        2
+        2
+        0
+        0
+        0
+        0
+        0
+        0
+        1
+        1
+        0
+        0
+        3
+        3
+        0
+        0
+        0
+        0
+        0
+        0
+        2
+        2
+        0
+        0
+        1
+        1
+        0
+        0
+        3
+        0
+        0
+        0
+        0
+        0
+        0
+        0
+        0
+        2
+        0
+        0
+        1
+        1
+        0
+        0
+        0
+        0
+        0
+        0
+        1
+        1
+        0
+        0
+        0
+        0
+        0
+        0
+        1
+        1
+        0
+        2
+        2
+        0
+        0
+        0
+        1
+        1
+        0
+        0
+        0
+        0
+        3
+        3
+        1
+        1
+        0
+        2
+        0
+        0
+        0
+        0
+        0
+        0
+        0
+        0
+        0
+        0
+        0
+        3
+        1
+        1
+        0
+        0
+        0
+        0
+        0
+        0
+        0
+        0
+        0
+        0
+        0
+        0
+        0
+        0
+        1
+        1
+        1
+        1
+        1
+        1
+        1
+        1
+        1
+        1
+        1
+        1
+        1
+        1
+        1
+        1
+        1
+    ]
+)
 
+@Copy
 struct Enemy {
     pos: Vec2
     health: i32
@@ -293,8 +292,6 @@ struct Enemy {
     /// Until it can bite again.
     cooldown: f32
 }
-
-impl Copy for Enemy {}
 
 struct Game {
     level: gpu::Grid
@@ -347,19 +344,15 @@ fn restart(g: &mut Game) {
 
 /// Whether the cell at `x`, `y` is a wall; outside the level is.
 fn solid(g: &Game, x: f32, y: f32) -> bool {
-    if x < 0.0 || y < 0.0 || x >= SIZE as f32 || y >= SIZE as f32 {
-        return true
-    }
+    return true if x < 0.0 || y < 0.0 || x >= SIZE as f32 || y >= SIZE as f32
     g.level.cell(x as i32, y as i32) != 0
 }
 
 /// Whether something at `at`, `RADIUS` across, would be inside a wall.
-fn blocked(g: &Game, at: Vec2) -> bool {
-    solid(g, at.x - RADIUS, at.y - RADIUS)
-        || solid(g, at.x + RADIUS, at.y - RADIUS)
-        || solid(g, at.x - RADIUS, at.y + RADIUS)
-        || solid(g, at.x + RADIUS, at.y + RADIUS)
-}
+fn blocked(g: &Game, at: Vec2) -> bool = solid(g, at.x - RADIUS, at.y - RADIUS)
+    || solid(g, at.x + RADIUS, at.y - RADIUS)
+    || solid(g, at.x - RADIUS, at.y + RADIUS)
+    || solid(g, at.x + RADIUS, at.y + RADIUS)
 
 /// `from` moved by `by`, sliding along walls rather than stopping at them.
 fn slide(g: &Game, from: Vec2, by: Vec2) -> Vec2 {
@@ -377,9 +370,7 @@ fn slide(g: &Game, from: Vec2, by: Vec2) -> Vec2 {
 fn sees(g: &Game, a: Vec2, b: Vec2) -> bool {
     let d = b - a
     let far = d.length
-    if far < 0.001 {
-        return true
-    }
+    return true if far < 0.001
     raycast(&g.level, a, d / far).dist >= far
 }
 
@@ -396,14 +387,12 @@ fn update(g: &mut Game, window: &sdl::Window, dt: f32) {
     g.hurt = (g.hurt - dt * 2.0).max(0.0)
     g.flash = (g.flash - dt * 8.0).max(0.0)
     g.reload = (g.reload - dt).max(0.0)
-    if g.health <= 0 {
-        return
-    }
+    return if g.health <= 0
 
     // Turning: the mouse, or the arrow keys.
     let mut turn = window.mouse_moved().x * MOUSE_TURN
-    if window.held(sdl::Key::Left) { turn -= TURN * dt }
-    if window.held(sdl::Key::Right) { turn += TURN * dt }
+    if window.held(Left) { turn -= TURN * dt }
+    if window.held(Right) { turn += TURN * dt }
     g.camera.dir = rotated(g.camera.dir, turn)
     g.camera.plane = rotated(g.camera.plane, turn)
 
@@ -412,15 +401,15 @@ fn update(g: &mut Game, window: &sdl::Window, dt: f32) {
     let side = vec2(-forward.y, forward.x)
     let mut walk = vec2(0.0, 0.0)
     if window.held(sdl::Key::W) { walk = walk + forward }
-    if window.held(sdl::Key::S) { walk = walk - forward }
-    if window.held(sdl::Key::D) { walk = walk + side }
-    if window.held(sdl::Key::A) { walk = walk - side }
+    if window.held(S) { walk = walk - forward }
+    if window.held(D) { walk = walk + side }
+    if window.held(A) { walk = walk - side }
     if walk.length > 0.0 {
         g.camera.pos = slide(g, g.camera.pos, walk.normalized * SPEED * dt)
     }
 
     // Shooting: the nearest monster under the crosshair that can be seen.
-    let fire = window.left_held() || window.held(sdl::Key::Space)
+    let fire = window.left_held() || window.held(Space)
     if fire && g.reload <= 0.0 {
         g.reload = 0.35
         g.flash = 1.0
@@ -533,7 +522,7 @@ fn main() {
 
     while window.frame() {
         gpu.frame(&window)
-        if window.pressed(sdl::Key::R) {
+        if window.pressed(R) {
             restart(&mut g)
         }
         update(&mut g, &window, window.frame_time().min(0.1))

@@ -32,7 +32,7 @@ pub fn positive(points: &List<Vec2>) -> List<Vec2> {
 pub fn outward(a: Vec2, b: Vec2) -> Vec2 {
     let d = b - a
     let length = d.length
-    if length < 0.000001 { return vec2(0.0, 0.0) }
+    return vec2(0.0, 0.0) if length < 0.000001
     vec2(d.y, -d.x) / length
 }
 
@@ -79,7 +79,7 @@ pub fn nearest_side(points: &List<Vec2>, at: Vec2) -> (usize, f32) {
         let b = points[(i + 1) % n]
         let d = b - a
         let length = d.length
-        if length < 0.000001 { continue }
+        continue if length < 0.000001
         let along = ((at - a).dot(d) / length).clamp(0.0, length)
         let far = (a + d * (along / length) - at).length
         if far < best_far {
@@ -120,19 +120,19 @@ pub fn triangles(points: &List<Vec2>) -> List<u32> {
             let ia = left[(k + n - 1) % n]
             let ib = left[k]
             let ic = left[(k + 1) % n]
-            let a = nth(points, ia as usize, vec2(0.0, 0.0))
-            let b = nth(points, ib as usize, vec2(0.0, 0.0))
-            let c = nth(points, ic as usize, vec2(0.0, 0.0))
-            if !turns_positive(a, b, c) { continue }
+            let a = nth(points, ia, vec2(0.0, 0.0))
+            let b = nth(points, ib, vec2(0.0, 0.0))
+            let c = nth(points, ic, vec2(0.0, 0.0))
+            continue if !turns_positive(a, b, c)
             let mut blocked = false
             for other in &left {
-                if other == ia || other == ib || other == ic { continue }
-                if inside(nth(points, other as usize, vec2(0.0, 0.0)), a, b, c) {
+                continue if other == ia || other == ib || other == ic
+                if inside(nth(points, other, vec2(0.0, 0.0)), a, b, c) {
                     blocked = true
                     break
                 }
             }
-            if blocked { continue }
+            continue if blocked
             out.push(ia)
             out.push(ib)
             out.push(ic)
@@ -141,10 +141,10 @@ pub fn triangles(points: &List<Vec2>) -> List<u32> {
             break
         }
         // An outline with no ear left (it crosses itself, or is all in a line): what's left as a fan, so something is drawn.
-        if !clipped { break }
+        break if !clipped
     }
     if left.len >= 3 {
-        for k in 1..(left.len - 1) {
+        for k in 1..left.len - 1 {
             out.push(left[0])
             out.push(left[k])
             out.push(left[k + 1])
@@ -191,7 +191,7 @@ pub @const ARC_TURN: f32 = 0.17454
 pub fn arc(centre: Vec2, radius: f32, from: f32, to: f32, turn: f32) -> List<Vec2> {
     let sides = ((to - from).abs() / turn.max(0.001)).ceil().max(1.0) as i32
     let mut out: List<Vec2> = List::with_capacity(sides as usize + 1)
-    for k in 0..(sides + 1) {
+    for k in 0..sides + 1 {
         let angle = from + (to - from) * k as f32 / sides as f32
         out.push(centre + vec2(angle.cos(), angle.sin()) * radius)
     }
@@ -206,7 +206,7 @@ pub fn turning(points: &List<Vec2>) -> List<Vec2> {
     for i in 0..n {
         let (before, here, after) = (points[(i + n - 1) % n], points[i], points[(i + 1) % n])
         let (u, v) = (here - before, after - here)
-        if u.length < 0.000001 || v.length < 0.000001 { continue }
+        continue if u.length < 0.000001 || v.length < 0.000001
         let cross = u.x * v.y - u.y * v.x
         if cross.abs().atan2(u.dot(v)) > 0.001 { out.push(here) }
     }

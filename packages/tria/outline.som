@@ -43,7 +43,7 @@ impl Rows {
     fn path_label(&self, name: string, look: &ecs::Look) -> string {
         let mut out = string::from("")
         for i in 1..self.path.len {
-            let part = self.path.get(i) else continue
+            let part = .path.get(i) else continue
             out = "{out}{ecs::humanize(Share::share(part))}."
         }
         "{out}{look.title(name)}"
@@ -51,138 +51,138 @@ impl Rows {
 
     /// Whether the field about to be drawn is: if its card is open, and the heading of its group is drawn first when it begins a new one.
     fn start_row(&mut self, look: &ecs::Look) -> bool {
-        if !self.drawn { return false }
+        return false if !self.drawn
         let heading = if look.group { Share::share(&look.group) } else { string::from("") }
-        if heading != self.group {
-            if heading.len > 0 { cui_muted(self.ctx, heading.c_str) }
-            self.group = heading
+        if heading != .group {
+            if heading.len > 0 { cui_muted(.ctx, heading.c_str) }
+            .group = heading
         }
         true
     }
 
     fn is_folded(&self, key: &string) -> bool {
-        for k in &self.folded { if k == *key { return true } }
+        for k in &.folded if k == *key { return true }
         false
     }
 
     fn set_folded(&mut self, key: string, folded: bool) {
         let mut kept: List<string> = List::empty()
-        for k in &self.folded { if *k != key { kept.push(Share::share(k)) } }
+        for k in &.folded if *k != key { kept.push(Share::share(k)) }
         if folded { kept.push(key) }
-        self.folded = kept
+        .folded = kept
     }
 }
 
 impl ecs::Visitor for Rows {
     fn begin(&mut self, name: string, icon: string) {
-        if self.path.len == 0 {
-            self.group = string::from("")
-            let key = "{self.entity}:{name}"
-            let was = !self.is_folded(&key)
+        if .path.len == 0 {
+            .group = ""
+            let key = "{.entity}:{name}"
+            let was = !.is_folded(&key)
             let mut open = was
             // The component's picture before its name, in the card's title.
             let title = if icon.len > 0 { "{icon_glyph(icon)} {short_type(name)}" } else { short_type(name) }
-            self.drawn = card_begin(self.ctx, title.c_str, "", &mut open)
-            if self.drawn { card_body_begin(self.ctx) }
-            if open != was { self.set_folded(key, !open) }
+            .drawn = card_begin(.ctx, title.c_str, "", &mut open)
+            if .drawn { card_body_begin(.ctx) }
+            if open != was { .set_folded(key, !open) }
         }
-        self.path.push(name)
+        .path.push(name)
     }
 
     fn end(&mut self) {
-        self.path.pop()
-        if self.path.len == 0 {
-            if self.drawn { card_body_end(self.ctx) }
-            card_end(self.ctx)
+        .path.pop()
+        if .path.len == 0 {
+            if .drawn { card_body_end(.ctx) }
+            card_end(.ctx)
         }
     }
 
     fn float(&mut self, name: string, value: &mut f32, look: &ecs::Look) {
-        if !self.start_row(look) { return }
+        return if !self.start_row(look)
         let opts = prop_opts(look)
-        if cui_prop_float_ex(self.ctx, self.path_label(name, look).c_str, value, &opts) {
+        if cui_prop_float_ex(.ctx, .path_label(name, look).c_str, value, &opts) {
             *value = look.bounded(*value)
-            self.changed = true
+            .changed = true
         }
     }
 
     fn int(&mut self, name: string, value: &mut i32, look: &ecs::Look) {
-        if !self.start_row(look) { return }
+        return if !self.start_row(look)
         let opts = prop_opts(look)
-        if cui_prop_int_ex(self.ctx, self.path_label(name, look).c_str, value, &opts) {
+        if cui_prop_int_ex(.ctx, .path_label(name, look).c_str, value, &opts) {
             *value = look.bounded(*value as f32) as i32
-            self.changed = true
+            .changed = true
         }
     }
 
     fn boolean(&mut self, name: string, value: &mut bool, look: &ecs::Look) {
-        if !self.start_row(look) { return }
+        return if !self.start_row(look)
         let opts = prop_opts(look)
-        if cui_prop_bool_ex(self.ctx, self.path_label(name, look).c_str, value, &opts) { self.changed = true }
+        if cui_prop_bool_ex(.ctx, .path_label(name, look).c_str, value, &opts) { .changed = true }
     }
 
     fn text(&mut self, name: string, value: &mut string, look: &ecs::Look) {
-        if !self.start_row(look) { return }
+        return if !self.start_row(look)
         let shown = Share::share(value)
-        self.label_row(name, shown, look)
+        .label_row(name, shown, look)
     }
 
     fn label(&mut self, name: string, text: string, look: &ecs::Look) {
-        if !self.start_row(look) { return }
-        self.label_row(name, text, look)
+        return if !self.start_row(look)
+        .label_row(name, text, look)
     }
 
     fn vec2(&mut self, name: string, value: &mut Vec2, look: &ecs::Look) {
-        if !self.start_row(look) { return }
+        return if !self.start_row(look)
         let opts = prop_opts(look)
-        if cui_prop_vec_ex(self.ctx, self.path_label(name, look).c_str, &mut value.x, 2, &opts) {
+        if cui_prop_vec_ex(.ctx, .path_label(name, look).c_str, &mut value.x, 2, &opts) {
             value.x = look.bounded(value.x)
             value.y = look.bounded(value.y)
-            self.changed = true
+            .changed = true
         }
     }
 
     fn vec3(&mut self, name: string, value: &mut Vec3, look: &ecs::Look) {
-        if !self.start_row(look) { return }
+        return if !self.start_row(look)
         let opts = prop_opts(look)
-        if cui_prop_vec_ex(self.ctx, self.path_label(name, look).c_str, &mut value.x, 3, &opts) {
+        if cui_prop_vec_ex(.ctx, .path_label(name, look).c_str, &mut value.x, 3, &opts) {
             value.x = look.bounded(value.x)
             value.y = look.bounded(value.y)
             value.z = look.bounded(value.z)
-            self.changed = true
+            .changed = true
         }
     }
 
     fn vec4(&mut self, name: string, value: &mut Vec4, look: &ecs::Look) {
-        if !self.start_row(look) { return }
+        return if !self.start_row(look)
         let opts = prop_opts(look)
-        if cui_prop_vec_ex(self.ctx, self.path_label(name, look).c_str, &mut value.x, 4, &opts) {
+        if cui_prop_vec_ex(.ctx, .path_label(name, look).c_str, &mut value.x, 4, &opts) {
             value.x = look.bounded(value.x)
             value.y = look.bounded(value.y)
             value.z = look.bounded(value.z)
             value.w = look.bounded(value.w)
-            self.changed = true
+            .changed = true
         }
     }
 
     fn color(&mut self, name: string, value: &mut Color, look: &ecs::Look) {
-        if !self.start_row(look) { return }
+        return if !self.start_row(look)
         let opts = prop_opts(look)
         let c = *value as Vec3
         let mut picked = CuiColor { r: byte_of(c.x), g: byte_of(c.y), b: byte_of(c.z), a: 255 }
-        if cui_prop_color_ex(self.ctx, self.path_label(name, look).c_str, &mut picked, &opts) {
+        if cui_prop_color_ex(.ctx, .path_label(name, look).c_str, &mut picked, &opts) {
             let made = vec3(picked.r as f32 / 255.0, picked.g as f32 / 255.0, picked.b as f32 / 255.0)
             *value = made as Color
-            self.changed = true
+            .changed = true
         }
     }
 
     fn color_alpha(&mut self, name: string, value: &mut Color<Translucent>, look: &ecs::Look) {
-        if !self.start_row(look) { return }
+        return if !self.start_row(look)
         let opts = prop_opts(look)
         let c = *value as Vec4
         let mut picked = CuiColor { r: byte_of(c.x), g: byte_of(c.y), b: byte_of(c.z), a: byte_of(c.w) }
-        if cui_prop_color_ex(self.ctx, self.path_label(name, look).c_str, &mut picked, &opts) {
+        if cui_prop_color_ex(.ctx, .path_label(name, look).c_str, &mut picked, &opts) {
             let made = vec4(
                 picked.r as f32 / 255.0
                 picked.g as f32 / 255.0
@@ -190,12 +190,12 @@ impl ecs::Visitor for Rows {
                 picked.a as f32 / 255.0
             )
             *value = made as Color<Translucent>
-            self.changed = true
+            .changed = true
         }
     }
 
     fn choice(&mut self, name: string, names: &List<string>, index: &mut usize, look: &ecs::Look) {
-        if !self.start_row(look) { return }
+        return if !self.start_row(look)
         // The variants' names as a person reads them, for the list to point to.
         let mut readable: List<string> = List::with_capacity(names.len)
         for n in names { readable.push(ecs::humanize(Share::share(n))) }
@@ -208,39 +208,39 @@ impl ecs::Visitor for Rows {
         }
         let mut at = *index as i32
         let opts = prop_opts(look)
-        if cui_prop_enum_ex(self.ctx, self.path_label(name, look).c_str, &items[0] as *, count as i32, &mut at, &opts) {
-            *index = at.max(0) as usize
-            self.changed = true
+        if cui_prop_enum_ex(.ctx, .path_label(name, look).c_str, &items[0] as *, count, &mut at, &opts) {
+            *index = at.max(0)
+            .changed = true
         }
     }
 
     fn action(&mut self, name: string, label: string) -> bool {
-        if !self.drawn { return false }
+        return false if !self.drawn
         let plain = ecs::Look::plain()
         // Where it is in the card tells it from the same button of another list in it.
-        cui_push_id(self.ctx, self.path_label(name, &plain).c_str)
+        cui_push_id(.ctx, .path_label(name, &plain).c_str)
         let mut button: CuiButtonOpts = zeroed()
         button.size = CuiControlSize::Sm
-        let pressed = cui_button_ex(self.ctx, label.c_str, &button)
-        cui_pop_id(self.ctx)
-        if pressed { self.changed = true }
+        let pressed = cui_button_ex(.ctx, label.c_str, &button)
+        cui_pop_id(.ctx)
+        if pressed { .changed = true }
         pressed
     }
 
     fn rotation(&mut self, name: string, value: &mut Quat, look: &ecs::Look) {
-        if !self.start_row(look) { return }
+        return if !self.start_row(look)
         let mut degrees = euler(*value)
         let mut opts = prop_opts(look)
         if !look.step { opts.step = 0.5 }
-        if cui_prop_vec_ex(self.ctx, self.path_label(name, look).c_str, &mut degrees.x, 3, &opts) {
+        if cui_prop_vec_ex(.ctx, .path_label(name, look).c_str, &mut degrees.x, 3, &opts) {
             *value = from_euler(degrees)
-            self.changed = true
+            .changed = true
         }
     }
 
     fn edited(&mut self) -> bool {
-        let was = self.changed
-        self.changed = false
+        let was = .changed
+        .changed = false
         was
     }
 }
@@ -262,16 +262,14 @@ fn prop_opts(look: &ecs::Look) -> CuiPropOpts {
 
 impl Rows {
     /// A row that shows text and lets none be typed.
-    fn label_row(&mut self, name: string, text: string, look: &ecs::Look) {
+    fn label_row(&self, name: string, text: string, look: &ecs::Look) {
         let mut opts = prop_opts(look)
         opts.disabled = true
         let mut buffer: [i8; 256] = zeroed()
         let bytes = text.bytes
         let mut at = 0
-        for i in 0..bytes.len {
-            if at < 255 { buffer[at] = bytes[i] as i8; at += 1 }
-        }
-        cui_prop_text_ex(self.ctx, self.path_label(name, look).c_str, &mut buffer[0], 256, &opts)
+        for i in 0..bytes.len if at < 255 { buffer[at] = bytes[i] as i8; at += 1 }
+        cui_prop_text_ex(.ctx, .path_label(name, look).c_str, &mut buffer[0], 256, &opts)
     }
 }
 
@@ -282,16 +280,14 @@ fn byte_of(v: f32) -> u8 = (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8
 fn short_type(full: string) -> string {
     let bytes = full.bytes
     let mut start: usize = 0
-    for i in 0..bytes.len {
-        if bytes[i] == 58 { start = i + 1 }
-    }
+    for i in 0..bytes.len if bytes[i] == 58 { start = i + 1 }
     full.slice(start, bytes.len) else full
 }
 
 impl Dev {
     /// Gives the F1 screen a Scene panel and a Properties panel, which `scene_panel` draws: the tree of a world's entities, and the picked one's components.
     pub fn with_scene(&mut self) {
-        self.scene_wanted = true
+        .scene_wanted = true
     }
 
     /// What `e` is called in the tree: its `ecs::Name`, or its number.
@@ -301,35 +297,35 @@ impl Dev {
     }
 
     fn node_closed(&self, e: ecs::Entity) -> bool {
-        for k in &self.closed_nodes { if k == e { return true } }
+        for k in &.closed_nodes if k == e { return true }
         false
     }
 
     fn set_node_closed(&mut self, e: ecs::Entity, closed: bool) {
         let mut kept: List<ecs::Entity> = List::empty()
-        for k in &self.closed_nodes { if k != e { kept.push(k) } }
+        for k in &.closed_nodes if k != e { kept.push(k) }
         if closed { kept.push(e) }
-        self.closed_nodes = kept
+        .closed_nodes = kept
     }
 
     /// The tree below `e`: a row for it, picked by a click, and its children under it if it is open.
     fn tree_below(&mut self, ctx: CuiCtx, world: &ecs::World, e: ecs::Entity) {
         let kids = world.children(e)
-        let label = self.name_of(world, e)
-        let was = !self.node_closed(e)
+        let label = .name_of(world, e)
+        let was = !.node_closed(e)
         let mut open = was
         let mut opts: CuiTreeOpts = zeroed()
-        opts.selected = self.selected == e
+        opts.selected = .selected == e
         opts.leaf = kids.len == 0
         // The entity's own picture, or a folder for what has children and a file for what hasn't.
         let icon = world.icon_of(e)
         if icon.len > 0 { opts.icon = icon_glyph(icon) }
         cui_push_id(ctx, "entity {e.index}".c_str)
         let is_open = cui_tree_begin(ctx, label.c_str, &mut open, &opts)
-        if cui_tree_clicked(ctx) { self.selected = e }
-        if open != was { self.set_node_closed(e, !open) }
+        if cui_tree_clicked(ctx) { .selected = e }
+        if open != was { .set_node_closed(e, !open) }
         if is_open {
-            for kid in &kids { self.tree_below(ctx, world, kid) }
+            for kid in &kids { .tree_below(ctx, world, kid) }
             cui_tree_end(ctx)
         }
         cui_pop_id(ctx)
@@ -339,42 +335,39 @@ impl Dev {
     /// and Properties the components of the one picked there, which can be changed. Between `begin` and `end`, like a program's own panels.
     pub fn scene_panel(&mut self, ui: &mut cui::Ui, world: &mut ecs::World) {
         let ctx = ui.ctx
-        if !self.scene_wanted { return }
-        if !world.alive(self.selected) { self.selected = ecs::Entity::nobody() }
-        if cui_dock_panel_begin_ex(ctx, "Scene", &mut self.scene, &zeroed()) {
+        return if !self.scene_wanted
+        if !world.alive(.selected) { .selected = ecs::Entity::nobody() }
+        if cui_dock_panel_begin_ex(ctx, "Scene", &mut .scene, &zeroed()) {
             scrolled(ctx, "scene scroll")
             let mut tree: CuiBox = zeroed()
             tree.width = grow()
             tree.pad = 6.0
             cui_box_begin(ctx, &tree)
-            for root in &world.roots() { self.tree_below(ctx, world, root) }
+            for root in &world.roots() { .tree_below(ctx, world, root) }
             cui_box_end(ctx)
             cui_scroll_end(ctx)
             cui_dock_panel_end(ctx)
         }
-        if cui_dock_panel_begin_ex(ctx, "Properties", &mut self.properties, &zeroed()) {
+        if cui_dock_panel_begin_ex(ctx, "Properties", &mut .properties, &zeroed()) {
             scrolled(ctx, "properties scroll")
             let mut stack: CuiBox = zeroed()
             stack.width = grow()
             stack.gap = 8.0
             stack.pad = 6.0
             cui_box_begin(ctx, &stack)
-            if !self.selected.is_nobody {
-                cui_label(ctx, self.name_of(world, self.selected).c_str)
-                cui_muted(
-                    ctx
-                    "entity {self.selected.index}, {world.components_of(self.selected).len} components".c_str
-                )
+            if !.selected.is_nobody {
+                cui_label(ctx, .name_of(world, .selected).c_str)
+                cui_muted(ctx, "entity {.selected.index}, {world.components_of(.selected).len} components".c_str)
                 let mut rows: any ecs::Visitor = Rows {
                     ctx,
                     folded: List::empty()
-                    entity: self.selected.index
+                    entity: .selected.index
                     path: List::empty()
                     drawn: false
-                    group: string::from("")
+                    group: ""
                     changed: false
                 }
-                self.show_components(&mut rows, world)
+                .show_components(&mut rows, world)
             } else {
                 cui_muted(ctx, "Pick an entity in the Scene panel to see its components.".c_str)
             }
@@ -387,9 +380,9 @@ impl Dev {
     /// Shows the picked entity's components to `rows`, with the folded cards `Dev` keeps handed to it and taken back.
     fn show_components(&mut self, rows: &mut any ecs::Visitor, world: &mut ecs::World) {
         let this = rows as ? &mut Rows else return
-        mem::swap(&mut self.folded, &mut this.folded)
-        world.inspect(self.selected, rows)
+        mem::swap(&mut .folded, &mut this.folded)
+        world.inspect(.selected, rows)
         let back = rows as ? &mut Rows else return
-        mem::swap(&mut self.folded, &mut back.folded)
+        mem::swap(&mut .folded, &mut back.folded)
     }
 }

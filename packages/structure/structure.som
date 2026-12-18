@@ -42,8 +42,8 @@ pub fn lift(p: Vec2, y: f32) -> Vec3 = vec3(p.x, y, p.y)
 
 /// Where a place is in the pictures, on a face that looks along `normal`: across the face and up it (or along the ground, on one that looks up), by where it is in the world, so
 /// that the stone goes on across faces that meet as it would in one cut from courses.
-pub fn picture(p: Vec3, normal: Vec3) -> Vec2 {
-    if normal.y.abs() > 0.5 { vec2(p.x, p.z) } else { vec2(p.dot(vec3(-normal.z, 0.0, normal.x)), p.y) }
+pub fn picture(p: Vec3, normal: Vec3) -> Vec2 = if normal.y.abs() > 0.5 { vec2(p.x, p.z) } else {
+    vec2(p.dot(vec3(-normal.z, 0.0, normal.x)), p.y)
 }
 
 /// `list` smallest first.
@@ -66,4 +66,4 @@ pub fn scatter(p: Vec3, seed: f32) -> f32 = (
 pub fn seeded(p: Vec3, salt: Salt, seed: f32) -> f32 = seeded_nth(p, salt, 0.0, seed)
 
 /// `seeded`, for the `k`th of the many a thing draws (`Salt`): the numbers after its own.
-pub fn seeded_nth(p: Vec3, salt: Salt, k: f32, seed: f32) -> f32 = scatter(p, (salt as u32) as f32 + k + seed * 7.13)
+pub fn seeded_nth(p: Vec3, salt: Salt, k: f32, seed: f32) -> f32 = scatter(p, salt as u32 as f32 + k + seed * 7.13)

@@ -127,10 +127,10 @@ mod @const COST_EASE: f32 = 0.05
 
 /// Calls `T`'s `moment` on each entity that has one. `Update` first starts the ones that are new since the kind last looked.
 fn call<T: ecs::Inspect + Behaviour>(world: &mut ecs::World, cx: &mut Context, moment: Moment, seen: &mut u64) {
-    if moment == Moment::Update {
+    if moment == Update {
         let fresh = world.added<T>(*seen)
         *seen = world.clock()
-        for e in &fresh { lend<T>(world, e, cx, Moment::Start) }
+        for e in &fresh { lend<T>(world, e, cx, Start) }
     }
     for e in &world.with<T>() { lend<T>(world, e, cx, moment) }
 }
@@ -138,10 +138,10 @@ fn call<T: ecs::Inspect + Behaviour>(world: &mut ecs::World, cx: &mut Context, m
 /// Lends `e`'s `T` out of the world, calls its `moment` and gives it back, if it has one still.
 fn lend<T: ecs::Inspect + Behaviour>(world: &mut ecs::World, e: ecs::Entity, cx: &mut Context, moment: Moment) {
     let mut script = world.take<T>(e) else return
-    if moment == Moment::Start { script.start(e, world, cx) }
-    if moment == Moment::Update { script.update(e, world, cx) }
-    if moment == Moment::FixedUpdate { script.fixed_update(e, world, cx) }
-    if moment == Moment::LateUpdate { script.late_update(e, world, cx) }
+    if moment == Start { script.start(e, world, cx) }
+    if moment == Update { script.update(e, world, cx) }
+    if moment == FixedUpdate { script.fixed_update(e, world, cx) }
+    if moment == LateUpdate { script.late_update(e, world, cx) }
     world.put(e, script)
 }
 
@@ -155,37 +155,35 @@ impl Scripts {
     pub fn new() -> Scripts = Scripts { kinds: List::empty() }
 
     /// Calls `T` from now on, over every entity that has one, after the kinds added before it.
-    pub fn add<T: ecs::Inspect + Behaviour>(&mut self) {
-        self.kinds.push(
-            Script { call: call<T>, seen: 0, name: mem::type_name<T>(), update_ms: 0.0, late_ms: 0.0, fixed_ms: 0.0 }
-        )
-    }
+    pub fn add<T: ecs::Inspect + Behaviour>(&mut self) = self.kinds.push(
+        Script { call: call<T>, seen: 0, name: mem::type_name<T>(), update_ms: 0.0, late_ms: 0.0, fixed_ms: 0.0 }
+    )
 
     /// One frame's `update`: each kind in turn starts what is new and updates all of it, and then `late_update` of each.
     pub fn frame(&mut self, world: &mut ecs::World, cx: &mut Context) {
-        self.each(world, cx, Moment::Update)
-        self.each(world, cx, Moment::LateUpdate)
+        .each(world, cx, Update)
+        .each(world, cx, LateUpdate)
     }
 
     /// The first half of a frame: each kind in turn starts what is new and updates all of it.
     pub fn update(&mut self, world: &mut ecs::World, cx: &mut Context) {
-        self.each(world, cx, Moment::Update)
+        .each(world, cx, Update)
     }
 
     /// The second half: each kind's `late_update`. A game that has something to do between the two (`Game` samples what plays) calls them apart.
     pub fn late_update(&mut self, world: &mut ecs::World, cx: &mut Context) {
-        self.each(world, cx, Moment::LateUpdate)
+        .each(world, cx, LateUpdate)
     }
 
     /// One step of the physics: each kind's `fixed_update`.
     pub fn step(&mut self, world: &mut ecs::World, cx: &mut Context) {
-        self.each(world, cx, Moment::FixedUpdate)
+        .each(world, cx, FixedUpdate)
     }
 
     /// What each kind costs the CPU a frame, in the order they were added: the F1 screen's CPU panel.
     pub fn costs(&self) -> List<Cost> {
         let mut out: List<Cost> = List::empty()
-        for kind in &self.kinds {
+        for kind in &.kinds {
             out.push(
                 Cost {
                     name: Share::share(&kind.name)
@@ -200,14 +198,14 @@ impl Scripts {
 
     fn each(&mut self, world: &mut ecs::World, cx: &mut Context, moment: Moment) {
         for i in 0..self.kinds.len {
-            let kind = self.kinds.get_mut(i) else continue
+            let kind = .kinds.get_mut(i) else continue
             let call = kind.call
             let began = now_ns()
             call(world, cx, moment, &mut kind.seen)
             let took = (now_ns() - began) as f32 / 1000000.0
-            if moment == Moment::Update { kind.update_ms += (took - kind.update_ms) * COST_EASE }
-            if moment == Moment::LateUpdate { kind.late_ms += (took - kind.late_ms) * COST_EASE }
-            if moment == Moment::FixedUpdate { kind.fixed_ms += (took - kind.fixed_ms) * COST_EASE }
+            if moment == Update { kind.update_ms += (took - kind.update_ms) * COST_EASE }
+            if moment == LateUpdate { kind.late_ms += (took - kind.late_ms) * COST_EASE }
+            if moment == FixedUpdate { kind.fixed_ms += (took - kind.fixed_ms) * COST_EASE }
         }
     }
 }

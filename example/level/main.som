@@ -36,7 +36,7 @@ fn beside(name: string) -> string? {
     if name.starts_with(&"/") { return if io::File::exists(name) { name } else { none } }
     for dir in ["example/level", "."] {
         let path = "{dir}/{name}"
-        if io::File::exists(path) { return path }
+        return path if io::File::exists(path)
     }
     none
 }
@@ -44,7 +44,7 @@ fn beside(name: string) -> string? {
 /// The scene of the interaction of The Sims' animations, if there is a `sims/` folder: an entity that has every `.package` in it (whatever it is called: the animations, and the mod's own package with the rigs they are of) to pick from, whose children
 /// play it, together, at `at` and turned `facing` about the way up. None if there are no animations.
 fn sims_scene(world: &mut ecs::World, at: Vec3, facing: f32) -> ecs::Entity? {
-    let folder = beside("sims") else return none
+    let folder = beside("sims")?
     let opened = Interaction::open(folder) else e => {
         println("couldn't read the animations of The Sims: {e}")
         return none
@@ -70,7 +70,7 @@ fn model_folders() -> List<string> {
 fn level_path() -> string? {
     for dir in ["example/level", "."] {
         let path = "{dir}/level.gltf"
-        if io::File::exists(path) { return path }
+        return path if io::File::exists(path)
     }
     none
 }
@@ -83,11 +83,9 @@ fn main() {
     let mut game = Game::open("test level", 1280, 720)
     // The debug screen starts hidden: F1 shows it.
     game.dev.shown = false
-    game.cx.gpu.set_owner(string::from("level"))
-    game.status = string::from(
-        "drag the ragdoll with the left mouse, P to push it, H to hang it up, G for zero gravity"
-    )
-    game.screenshot_file = string::from("level.png")
+    game.cx.gpu.set_owner("level")
+    game.status = "drag the ragdoll with the left mouse, P to push it, H to hang it up, G for zero gravity"
+    game.screenshot_file = "level.png"
     // The level, read once: as solid, for what falls on it, its triangles in a physics world that the ragdolls are in too, and then drawn.
     let mut read = model::Model::load(path) else e => {
         println("couldn't load the level: {e}")
@@ -174,7 +172,7 @@ fn main() {
                     how.show_cloth = shown.contains(&"cloth")
                     how.show_body = shown.contains(&"body")
                     how.show_contacts = shown.contains(&"contacts")
-                    if shown.contains(&"cpu") { how.device = Device::Cpu }
+                    if shown.contains(&"cpu") { how.device = Cpu }
                 }
                 world.add(worn, how)
                 world.set_parent(worn, person)
@@ -191,7 +189,7 @@ fn main() {
         let scene = sims_scene(world, vec3(-3.75, 0.0, 0.8), FACING)
         if scene {
             for k in 0..2 {
-                let person = persons.get(k) else break
+                let person = &persons[k]
                 world.set_parent(*person, scene)
             }
         }
@@ -264,10 +262,7 @@ fn main() {
             let name = world.get<ecs::Name>(e) else continue
             if name.text == "Man" {
                 world.set_parent(camera_entity, e)
-                world.add(
-                    camera_entity
-                    Mount { bone: string::from("Hips"), offset: vec3(0.9, 1.1, 0.9), turns: false }
-                )
+                world.add(camera_entity, Mount { bone: "Hips", offset: vec3(0.9, 1.1, 0.9), turns: false })
             }
         }
     }
@@ -294,7 +289,7 @@ fn main() {
                 let given = read.give_kind_map(
                     &string::from("t_dante_head_d")
                     kind_map
-                    [model::Kind::Metal, model::Kind::Eyes, model::Kind::Hair]
+                    [model::Kind::Metal, Eyes, Hair]
                 )
                 println("kind map: given to {given} materials, of {read.meshes.len} meshes")
             }
@@ -315,7 +310,7 @@ fn main() {
             // A torch in his left hand, if his hand has fingers to hold it with: his arm raised to carry it, his fingers round it, its weight on that side.
             // `SOM_TORCH=0` leaves it out.
             let torch_text: string? = io::get_env("SOM_TORCH")
-            let grip = if torch_text == "0" { none } else { Grip::mixamo(&made.skeleton, string::from("Left"), front) }
+            let grip = if torch_text == "0" { none } else { Grip::mixamo(&made.skeleton, "Left", front) }
             let feet = FootPlacement::of(&made.skeleton, &legs)
             // Before the castle's gate, ten metres from it.
             let start = vec3(-12.0, 0.0, 0.0)
@@ -344,7 +339,7 @@ fn main() {
                     println("couldn't make a ragdoll of the player")
                 }
                 // Out of the capsule's way from the first step, and drawn by `Physical` and not by the simulation.
-                s.set_role(player, physics::Role::Free)
+                s.set_role(player, Free)
                 s.set_overlay(player, true)
                 s.set_parts(player, by_part)
             }

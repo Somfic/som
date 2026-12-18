@@ -27,7 +27,7 @@ impl Detail for Crack {
             0
             0
         )
-        if !(.when)(&middle) { return }
+        return if !(.when)(&middle)
         let seed = scene.built.seed
         let out = vec3(face.out.x, 0.0, face.out.y)
         let dark = vec4(0.05, 0.05, 0.05, 1.0)
@@ -36,8 +36,8 @@ impl Detail for Crack {
             let s0 = face.from + face.length * (k as f32 + 0.5) / count as f32
             let top = face.at(s0, face.y1, face.x)
             let damage = (scene.damage)(top).clamp(0.0, 1.0)
-            if seeded(top, Salt::Crack, seed) >= damage { continue }
-            if !spot_at(scene, face, vec2(0.2, 0.3), 0.0, s0, face.y1 - 0.3, 0, 0).clear { continue }
+            if seeded(top, Crack, seed) >= damage { continue }
+            continue if !spot_at(scene, face, vec2(0.2, 0.3), 0.0, s0, face.y1 - 0.3, 0, 0).clear
             let length = (.length * damage).min(face.y1 - face.y0)
             let steps = (length / STEP).ceil().max(1.0) as i32
             let mut s = s0
@@ -46,7 +46,7 @@ impl Detail for Crack {
                     face.y1 - j as f32 * STEP
                     (face.y1 - (j + 1) as f32 * STEP).max(face.y1 - length)
                 )
-                let wander = (seeded(vec3(s0, y_top, k as f32), Salt::CrackWander, seed) - 0.5) * 0.3
+                let wander = (seeded(vec3(s0, y_top, k as f32), CrackWander, seed) - 0.5) * 0.3
                 let next = (s + wander).clamp(face.from + 0.05, face.to - 0.05)
                 let (w_top, w_low) = (
                     .width * (1.0 - j as f32 / steps as f32)

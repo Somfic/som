@@ -25,13 +25,13 @@ pub struct Garment {
 }
 
 impl ecs::Inspect for Garment {
-    fn icon() -> string = string::from("shirt")
+    fn icon() -> string = "shirt"
 
     fn inspect(&mut self, v: &mut any ecs::Visitor) {
         let plain = ecs::Look::plain()
-        v.label("vertices", "{self.shape.vertices}", &plain)
-        v.label("triangles", "{self.shape.triangles}", &plain)
-        v.color("colour", &mut self.colour, &plain)
+        v.label("vertices", "{.shape.vertices}", &plain)
+        v.label("triangles", "{.shape.triangles}", &plain)
+        v.color("colour", &mut .colour, &plain)
     }
 }
 
@@ -55,8 +55,8 @@ pub struct Clothing {
 
 impl Clothing {
     pub fn new() -> Clothing = Clothing {
-        technique: Technique::Vbd
-        device: Device::Gpu
+        technique: Vbd
+        device: Gpu
         triangles: 2000
         iterations: 10
         looseness: 0.06
@@ -67,7 +67,7 @@ impl Clothing {
 }
 
 impl ecs::Inspect for Clothing {
-    fn icon() -> string = string::from("wind")
+    fn icon() -> string = "wind"
 
     fn inspect(&mut self, v: &mut any ecs::Visitor) {
         let how = ecs::Look::of(
@@ -80,7 +80,7 @@ impl ecs::Inspect for Clothing {
             ecs::Tooltip::of("skinned carries it as the skin is; VBD simulates it")
             none
         )
-        self.technique.show("technique", &how, v)
+        .technique.show("technique", &how, v)
         let on = ecs::Look::of(
             none
             none
@@ -91,7 +91,7 @@ impl ecs::Inspect for Clothing {
             ecs::Tooltip::of("where its cloth is simulated: the GPU, or the CPU, which gives the same cloth")
             none
         )
-        self.device.show("device", &on, v)
+        .device.show("device", &on, v)
         let fine = ecs::Look::of(
             none
             none
@@ -102,7 +102,7 @@ impl ecs::Inspect for Clothing {
             ecs::Tooltip::of("how many triangles the cloth that is simulated has")
             none
         )
-        self.triangles.show("triangles", &fine, v)
+        .triangles.show("triangles", &fine, v)
         let sweeps = ecs::Look::of(
             none
             none
@@ -113,7 +113,7 @@ impl ecs::Inspect for Clothing {
             ecs::Tooltip::of("sweeps of block descent a step: more is stiffer and slower")
             none
         )
-        self.iterations.show("iterations", &sweeps, v)
+        .iterations.show("iterations", &sweeps, v)
         let loose = ecs::Look::of(
             none
             none
@@ -124,7 +124,7 @@ impl ecs::Inspect for Clothing {
             ecs::Tooltip::of("how far, in metres, its hem may hang from where the skin carries it")
             none
         )
-        v.float("looseness", &mut self.looseness, &loose)
+        v.float("looseness", &mut .looseness, &loose)
         let debug = ecs::Look::of(
             none
             none
@@ -137,9 +137,9 @@ impl ecs::Inspect for Clothing {
             )
             none
         ).named(none, ecs::Group::of("Debug"))
-        v.boolean("show cloth", &mut self.show_cloth, &debug)
-        v.boolean("show body", &mut self.show_body, &debug)
-        v.boolean("show contacts", &mut self.show_contacts, &debug)
+        v.boolean("show cloth", &mut .show_cloth, &debug)
+        v.boolean("show body", &mut .show_body, &debug)
+        v.boolean("show contacts", &mut .show_contacts, &debug)
     }
 }
 
@@ -150,11 +150,11 @@ pub struct Wearer {
 }
 
 impl ecs::Inspect for Wearer {
-    fn icon() -> string = string::from("person-standing")
+    fn icon() -> string = "person-standing"
 
     fn inspect(&mut self, v: &mut any ecs::Visitor) {
-        v.label("body", "{self.body.triangles} triangles", &ecs::Look::plain())
-        v.label("skin", "{self.skin.triangles} triangles", &ecs::Look::plain())
+        v.label("body", "{.body.triangles} triangles", &ecs::Look::plain())
+        v.label("skin", "{.skin.triangles} triangles", &ecs::Look::plain())
     }
 }
 
@@ -163,7 +163,7 @@ impl ecs::Inspect for Wearer {
 
 /// The wearer of the skinned model `read`: its skin, welded and made coarse. None if it has no skeleton.
 pub fn wearer_of(read: &model::Model) -> Wearer? {
-    let skin = read.skin() else return none
+    let skin = read.skin()?
     let whole = cloth::Garment {
         positions: skin.positions
         normals: skin.normals
@@ -262,7 +262,7 @@ impl Wardrobe {
     pub fn new() -> Wardrobe = Wardrobe { dressed: List::empty(), bodies: List::empty(), seen: 0, owed: 0.0 }
 
     /// How many garments are being worn.
-    pub prop count: usize = self.dressed.len
+    pub prop count: usize = .dressed.len
 
     /// The clothes `seconds` on: each garment whose wearer is one of `poses` (the ragdolls, posed) dressed again if its mesh or how fine or loose it is changed, stepped with its wearer's body where it is, pulled by `gravity`,
     /// and drawn on its wearer's character.
@@ -275,53 +275,53 @@ impl Wardrobe {
         gravity: Vec3
     ) {
         // What was taken off (its components taken away, or it despawned), and the bodies of what wears nothing any more.
-        let mut off = world.removed<Garment>(self.seen)
-        for e in world.removed<Clothing>(self.seen) { off.push(e) }
-        for e in &off { if !world.has<Garment>(e) || !world.has<Clothing>(e) { self.undress(world, e) } }
+        let mut off = world.removed<Garment>(.seen)
+        for e in world.removed<Clothing>(.seen) { off.push(e) }
+        for e in &off if !world.has<Garment>(e) || !world.has<Clothing>(e) { self.undress(world, e) }
         // What was taken off by moving it: hung from something else, or from nothing. Put on again below if it hangs from another wearer now.
         let mut moved: List<ecs::Entity> = List::empty()
-        for d in &self.dressed {
+        for d in &.dressed {
             let on = world.parent_of(d.entity)
             let same = if on { on == d.wearer } else { false }
             if !same { moved.push(d.entity) }
         }
-        for e in &moved { self.undress(world, e) }
-        for e in world.removed<Wearer>(self.seen) { if !world.has<Wearer>(e) { self.forget_body(world, e) } }
-        let reshaped = world.changed<Garment>(self.seen)
-        let rearranged = world.changed<Clothing>(self.seen)
+        for e in &moved { .undress(world, e) }
+        for e in world.removed<Wearer>(.seen) if !world.has<Wearer>(e) { self.forget_body(world, e) }
+        let reshaped = world.changed<Garment>(.seen)
+        let rearranged = world.changed<Clothing>(.seen)
         for e in world.with_both<Clothing, Garment>() {
-            let mut again = !self.has(e)
-            for c in &reshaped { if c == e { again = true } }
+            let mut again = !.has(e)
+            for c in &reshaped if c == e { again = true }
             let mut looked = false
-            for c in &rearranged { if c == e { looked = true } }
-            if looked && !again { again = self.settle(world, e) }
-            if again { self.dress(world, gpu, e, poses) }
+            for c in &rearranged if c == e { looked = true }
+            if looked && !again { again = .settle(world, e) }
+            if again { .dress(world, gpu, e, poses) }
         }
-        self.owed += seconds.clamp(0.0, 0.1)
-        while self.owed >= CLOTH_STEP {
-            self.step(world, gpu, poses, CLOTH_STEP, gravity)
-            self.owed -= CLOTH_STEP
+        .owed += seconds.clamp(0.0, 0.1)
+        while .owed >= CLOTH_STEP {
+            .step(world, gpu, poses, CLOTH_STEP, gravity)
+            .owed -= CLOTH_STEP
         }
-        self.draw(world, gpu, poses)
+        .draw(world, gpu, poses)
         // What it wrote itself (the wearers' meshes) is left out of what it asks next time.
-        self.seen = world.clock()
+        .seen = world.clock()
     }
 
     fn has(&self, e: ecs::Entity) -> bool {
-        for d in &self.dressed { if d.entity == e { return true } }
+        for d in &.dressed if d.entity == e { return true }
         false
     }
 
     /// Garment `e` taken off: its cloth let go of, and its meshes on its wearer's character hidden (a character keeps its meshes: they're hidden, not dropped).
     fn undress(&mut self, world: &mut ecs::World, e: ecs::Entity) {
         let mut i = 0
-        while i < self.dressed.len {
-            let d = self.dressed.get(i) else break
+        while i < .dressed.len {
+            let d = .dressed.get(i) else break
             if d.entity != e {
                 i += 1
                 continue
             }
-            let gone = self.dressed.swap_remove(i) else break
+            let gone = .dressed.swap_remove(i) else break
             let actor = world.get_mut<Actor>(gone.wearer)
             if actor {
                 actor.character.hide(gone.mesh, true)
@@ -334,13 +334,13 @@ impl Wardrobe {
     /// `wearer`'s coarse body let go of, and its mesh hidden, if it was shown.
     fn forget_body(&mut self, world: &mut ecs::World, wearer: ecs::Entity) {
         let mut i = 0
-        while i < self.bodies.len {
-            let b = self.bodies.get(i) else break
+        while i < .bodies.len {
+            let b = .bodies.get(i) else break
             if b.entity != wearer {
                 i += 1
                 continue
             }
-            let gone = self.bodies.swap_remove(i) else break
+            let gone = .bodies.swap_remove(i) else break
             let actor = world.get_mut<Actor>(wearer)
             if actor {
                 let shown = gone.mesh
@@ -354,8 +354,8 @@ impl Wardrobe {
     fn settle(&mut self, world: &ecs::World, e: ecs::Entity) -> bool {
         let how = world.get<Clothing>(e) else return false
         for i in 0..self.dressed.len {
-            let d = self.dressed.get_mut(i) else break
-            if d.entity != e { continue }
+            let d = .dressed.get_mut(i) else break
+            continue if d.entity != e
             d.technique = how.technique
             d.device = how.device
             d.iterations = how.iterations
@@ -384,14 +384,14 @@ impl Wardrobe {
         let show_contacts = how.show_contacts
         let mut place: usize? = none
         for i in 0..self.dressed.len {
-            let d = self.dressed.get(i) else break
+            let d = .dressed.get(i) else break
             if d.entity == e { place = i }
         }
         let mut mesh: usize? = none
         let mut moving: List<scene::MovingMesh> = List::empty()
         if place {
             // Its mesh is kept; its cloth, on the GPU too, made again.
-            let d = self.dressed.swap_remove(place) else return
+            let d = .dressed.swap_remove(place) else return
             mesh = d.mesh
             moving = d.moving
             // Its cloth's mesh had the old cloth's vertices: it is left hidden, and another made when it is shown.
@@ -450,7 +450,7 @@ impl Wardrobe {
             moving.push(made)
         }
         let at = mesh else return
-        self.dressed.push(
+        .dressed.push(
             Dressed {
                 entity: e
                 wearer
@@ -466,16 +466,16 @@ impl Wardrobe {
                 mesh: at
                 cloth_mesh: none
                 device
-                lives: Device::Cpu
+                lives: Cpu
                 on_gpu: List::empty()
                 moving
             }
         )
-        if !self.has_body(wearer) { self.add_body(world, wearer, &palette, dual) }
+        if !.has_body(wearer) { .add_body(world, wearer, &palette, dual) }
     }
 
     fn has_body(&self, wearer: ecs::Entity) -> bool {
-        for b in &self.bodies { if b.entity == wearer { return true } }
+        for b in &.bodies if b.entity == wearer { return true }
         false
     }
 
@@ -484,7 +484,7 @@ impl Wardrobe {
         let w = world.get<Wearer>(wearer) else return
         let shape = w.body.copy()
         let surface = cloth::Surface::new(cloth::carried_by(&shape, palette, dual), indices_of(&shape.indices))
-        self.bodies.push(
+        .bodies.push(
             Body {
                 entity: wearer
                 shape
@@ -498,17 +498,17 @@ impl Wardrobe {
     /// Every body moved to where its pose has it, and every garment simulated stepped `dt` on against its wearer's, on the GPU or the CPU as it says.
     fn step(&mut self, world: &ecs::World, gpu: &mut wgpu::Gpu, poses: &List<Shown>, dt: f32, gravity: Vec3) {
         // A wearer's body on the GPU too, once a garment of it is simulated there.
-        for d in &self.dressed {
-            if d.technique != Technique::Vbd || d.device != Device::Gpu { continue }
+        for d in &.dressed {
+            if d.technique != Vbd || d.device != Gpu { continue }
             for b in 0..self.bodies.len {
-                let body = self.bodies.get_mut(b) else break
-                if body.entity != d.wearer || body.on_gpu.len > 0 { continue }
+                let body = .bodies.get_mut(b) else break
+                continue if body.entity != d.wearer || body.on_gpu.len > 0
                 let palette = palette_of(world, poses, body.entity) else continue
                 body.on_gpu.push(cloth::GpuSurface::new(gpu, &body.shape, &palette, dual_of(world, body.entity)))
             }
         }
         for b in 0..self.bodies.len {
-            let body = self.bodies.get_mut(b) else break
+            let body = .bodies.get_mut(b) else break
             let palette = palette_of(world, poses, body.entity) else continue
             let surface = body.obstacles.surfaces.get_mut(0) else continue
             surface.move_to(cloth::carried_by(&body.shape, &palette, dual_of(world, body.entity)))
@@ -519,33 +519,33 @@ impl Wardrobe {
         let no_shapes: List<cloth::Collider> = List::empty()
         let no_bodies: List<cloth::GpuSurface> = List::empty()
         for i in 0..self.dressed.len {
-            let d = self.dressed.get_mut(i) else break
+            let d = .dressed.get_mut(i) else break
             let palette = palette_of(world, poses, d.wearer) else continue
             d.worn.dual = dual_of(world, d.wearer)
             // Carried as the skin is: its cloth put where the skin has it, as it rests, and nothing simulated.
-            if d.technique != Technique::Vbd {
+            if d.technique != Vbd {
                 d.worn.place(&d.garment, &palette)
-                d.lives = Device::Cpu
+                d.lives = Cpu
                 continue
             }
-            if d.device == Device::Gpu {
+            if d.device == Gpu {
                 if d.on_gpu.len == 0 { d.on_gpu.push(cloth::GpuWorn::new(gpu, &d.worn, &d.garment, &palette)) }
-                let on = d.on_gpu.get_mut(0) else continue
-                if d.lives == Device::Cpu { on.load(gpu, &d.worn) }
-                d.lives = Device::Gpu
+                let on = &mut d.on_gpu[0]
+                if d.lives == Cpu { on.load(gpu, &d.worn) }
+                d.lives = Gpu
                 let mut against = &no_bodies
-                for b in &self.bodies { if b.entity == d.wearer { against = &b.on_gpu } }
+                for b in &.bodies if b.entity == d.wearer { against = &b.on_gpu }
                 on.step(gpu, &palette, against, &no_shapes, dt, gravity, d.iterations)
                 continue
             }
             // Back from the GPU, where it went on.
-            if d.lives == Device::Gpu {
+            if d.lives == Gpu {
                 let on = d.on_gpu.get(0)
                 if on { on.read_back(gpu, &mut d.worn) }
-                d.lives = Device::Cpu
+                d.lives = Cpu
             }
             let mut against = &nothing
-            for b in &self.bodies { if b.entity == d.wearer { against = &b.obstacles } }
+            for b in &.bodies if b.entity == d.wearer { against = &b.obstacles }
             d.worn.step(&d.garment, &palette, dt, gravity, d.iterations, against)
         }
     }
@@ -553,10 +553,10 @@ impl Wardrobe {
     /// Every garment's mesh written where it is now (hung from its cloth, or carried by its skin), or its cloth's in its place; and each wearer's coarse body in place of its skin, if a garment of it says to show it.
     fn draw(&mut self, world: &mut ecs::World, gpu: &mut wgpu::Gpu, poses: &List<Shown>) {
         for i in 0..self.dressed.len {
-            let d = self.dressed.get_mut(i) else break
+            let d = .dressed.get_mut(i) else break
             let palette = palette_of(world, poses, d.wearer) else continue
             // Looked into: what is drawn of its cloth, or its contacts, are the CPU's, and are read back from the GPU for it.
-            if d.lives == Device::Gpu && (d.show_cloth || d.show_contacts) {
+            if d.lives == Gpu && (d.show_cloth || d.show_contacts) {
                 let on = d.on_gpu.get(0)
                 if on { on.read_back(gpu, &mut d.worn) }
             }
@@ -592,7 +592,7 @@ impl Wardrobe {
             if hidden { character.hide(hidden, true) }
             character.hide(d.mesh, false)
             // Worked out on the GPU, where its cloth is, and its mesh moved there.
-            if d.lives == Device::Gpu {
+            if d.lives == Gpu {
                 let on = d.on_gpu.get_mut(0) else continue
                 let moving = d.moving.get_mut(0) else continue
                 let root = *(palette.get(0) else continue)
@@ -608,9 +608,9 @@ impl Wardrobe {
             character.rewear(gpu, d.mesh, positions, normals, indices_of(&d.garment.indices), &joints, &weights)
         }
         for b in 0..self.bodies.len {
-            let body = self.bodies.get_mut(b) else break
+            let body = .bodies.get_mut(b) else break
             let mut shown = false
-            for d in &self.dressed { if d.wearer == body.entity && d.show_body { shown = true } }
+            for d in &.dressed if d.wearer == body.entity && d.show_body { shown = true }
             let palette = palette_of(world, poses, body.entity) else continue
             let actor = world.get_mut<Actor>(body.entity) else continue
             let character = &mut actor.character
@@ -645,15 +645,15 @@ impl Wardrobe {
 
     /// Draws into `gizmos`, for each garment that says to show its contacts, a mark at each vertex of its cloth that is under its wearer's coarse body (red) or within the cloth's thickness of it (yellow).
     pub fn draw_contacts(&self, gizmos: &mut realtime::Gizmos) {
-        for d in &self.dressed {
-            if !d.show_contacts || d.technique != Technique::Vbd { continue }
-            for b in &self.bodies {
-                if b.entity != d.wearer { continue }
+        for d in &.dressed {
+            if !d.show_contacts || d.technique != Vbd { continue }
+            for b in &.bodies {
+                continue if b.entity != d.wearer
                 let surface = b.obstacles.surfaces.get(0) else continue
                 let thickness = d.worn.cloth.material.thickness
                 let touches = surface.nearest(&d.worn.cloth.positions, thickness * 4.0)
                 for i in 0..touches.len {
-                    let touch = touches.get(i) else break
+                    let touch = &touches[i]
                     let t = *touch else continue
                     let x = *(d.worn.cloth.positions.get(i) else break)
                     let out = (x - t.point).dot(t.normal)
@@ -671,9 +671,9 @@ fn summed_normals(positions: &List<Vec3>, indices: &List<u32>) -> List<Vec3> {
     let mut sums: List<Vec3> = List::with_capacity(positions.len)
     for _ in 0..positions.len { sums.push(vec3(0.0, 0.0, 0.0)) }
     for t in 0..indices.len / 3 {
-        let ia = *(indices.get(3 * t) else break) as usize
-        let ib = *(indices.get(3 * t + 1) else break) as usize
-        let ic = *(indices.get(3 * t + 2) else break) as usize
+        let ia = indices[3 * t] as usize
+        let ib = indices[3 * t + 1] as usize
+        let ic = indices[3 * t + 2] as usize
         let a = *(positions.get(ia) else continue)
         let b = *(positions.get(ib) else continue)
         let c = *(positions.get(ic) else continue)
@@ -690,7 +690,7 @@ fn summed_normals(positions: &List<Vec3>, indices: &List<u32>) -> List<Vec3> {
 
 /// The pose of `wearer` among `poses`.
 fn pose_of(poses: &List<Shown>, wearer: ecs::Entity) -> &anim::Pose? {
-    for p in poses { if p.entity == wearer { return &p.pose } }
+    for p in poses if p.entity == wearer { return &p.pose }
     none
 }
 
@@ -702,8 +702,8 @@ fn dual_of(world: &ecs::World, wearer: ecs::Entity) -> bool {
 
 /// What `wearer`'s pose among `poses` carries its character's skin by: a matrix for each joint, from the mesh's space to the world's.
 fn palette_of(world: &ecs::World, poses: &List<Shown>, wearer: ecs::Entity) -> List<Mat4>? {
-    let pose = pose_of(poses, wearer) else return none
-    let actor = world.get<Actor>(wearer) else return none
+    let pose = pose_of(poses, wearer)?
+    let actor = world.get<Actor>(wearer)?
     pose.palette(&actor.character.skeleton)
 }
 
@@ -723,12 +723,12 @@ fn loosenesses(rest: &List<Vec3>, hem: f32) -> List<f32> {
 
 /// The clothes a world's characters wear, as a component (lent out to update the world, `World::take`): how many garments and bodies it has.
 impl ecs::Inspect for Wardrobe {
-    fn icon() -> string = string::from("shirt")
+    fn icon() -> string = "shirt"
 
     fn inspect(&mut self, v: &mut any ecs::Visitor) {
         let plain = ecs::Look::plain()
-        v.label("garments", "{self.dressed.len}", &plain)
-        v.label("bodies", "{self.bodies.len}", &plain)
+        v.label("garments", "{.dressed.len}", &plain)
+        v.label("bodies", "{.bodies.len}", &plain)
     }
 }
 
@@ -792,15 +792,15 @@ fn carried_alike(garment: &cloth::Garment, a: usize, b: usize) -> bool {
     let tb = (sb[0] + sb[1] + sb[2] + sb[3]).max(0.00001)
     let mut shared: f32 = 0.0
     for i in 0..4 {
-        if sa[i] <= 0.0 { continue }
+        continue if sa[i] <= 0.0
         // A joint named twice is counted once, at its first.
         let mut first = true
-        for e in 0..i { if ja[e] == ja[i] && sa[e] > 0.0 { first = false } }
-        if !first { continue }
+        for e in 0..i if ja[e] == ja[i] && sa[e] > 0.0 { first = false }
+        continue if !first
         let mut mine: f32 = 0.0
-        for e in 0..4 { if ja[e] == ja[i] { mine += sa[e] / ta } }
+        for e in 0..4 if ja[e] == ja[i] { mine += sa[e] / ta }
         let mut theirs: f32 = 0.0
-        for k in 0..4 { if jb[k] == ja[i] { theirs += sb[k] / tb } }
+        for k in 0..4 if jb[k] == ja[i] { theirs += sb[k] / tb }
         shared += mine.min(theirs)
     }
     shared >= JOINED

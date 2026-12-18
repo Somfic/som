@@ -183,10 +183,10 @@ impl ScreenReflection {
 
 impl pipeline::Pass<realtime::Frame> for ScreenReflection {
     fn outputs(&self, frame: &realtime::Frame) -> List<pipeline::Output> = realtime::showing(
-        string::from("specular")
+        "specular"
         &frame.indirect.specular
     )
-    fn name(&self) -> string = string::from("screen space")
+    fn name(&self) -> string = "screen space"
     fn runs(&self, frame: &realtime::Frame) -> bool = match frame.settings.reflections {
         realtime::Reflections::ScreenSpace(_) => true
         _ => false

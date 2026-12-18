@@ -386,11 +386,11 @@ impl ProbeUpdate {
 
 impl pipeline::Pass<realtime::Frame> for ProbeUpdate {
     fn outputs(&self, frame: &realtime::Frame) -> List<pipeline::Output> {
-        let mut list = realtime::showing(string::from("probe irradiance"), &frame.indirect.cache.irradiance)
-        realtime::adding(&mut list, string::from("probe depth"), &frame.indirect.cache.depth)
+        let mut list = realtime::showing("probe irradiance", &frame.indirect.cache.irradiance)
+        realtime::adding(&mut list, "probe depth", &frame.indirect.cache.depth)
         list
     }
-    fn name(&self) -> string = string::from("probes: update")
+    fn name(&self) -> string = "probes: update"
     fn runs(&self, frame: &realtime::Frame) -> bool = frame.wants_world_probes()
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {
         let model = frame.model.at(0)
@@ -480,10 +480,10 @@ impl ProbeLight {
 
 impl pipeline::Pass<realtime::Frame> for ProbeLight {
     fn outputs(&self, frame: &realtime::Frame) -> List<pipeline::Output> = realtime::showing(
-        string::from("diffuse")
+        "diffuse"
         &frame.indirect.diffuse
     )
-    fn name(&self) -> string = string::from("light probes")
+    fn name(&self) -> string = "light probes"
     fn runs(&self, frame: &realtime::Frame) -> bool = frame.settings.global_illumination
         == realtime::GlobalIllumination::LightProbes
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {

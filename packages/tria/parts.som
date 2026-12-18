@@ -9,13 +9,13 @@ pub struct Level {
 }
 
 impl ecs::Inspect for Level {
-    fn icon() -> string = string::from("box")
+    fn icon() -> string = "box"
 
     fn inspect(&mut self, v: &mut any ecs::Visitor) {
         let look = ecs::Look::plain()
-        v.label("triangles", "{self.model.triangles}", &look)
-        v.label("parts", "{self.model.parts}", &look)
-        v.label("lights", "{self.model.lights.len}", &look)
+        v.label("triangles", "{.model.triangles}", &look)
+        v.label("parts", "{.model.parts}", &look)
+        v.label("lights", "{.model.lights.len}", &look)
     }
 }
 
@@ -33,14 +33,14 @@ impl Actor {
 }
 
 impl ecs::Inspect for Actor {
-    fn icon() -> string = string::from("user")
+    fn icon() -> string = "user"
 
     fn inspect(&mut self, v: &mut any ecs::Visitor) {
         let plain = ecs::Look::plain()
-        v.label("joints", "{self.character.skeleton.count}", &plain)
-        v.label("triangles", "{self.character.triangles}", &plain)
-        let mut clip = self.character.clip as i32
-        let last = (self.character.clips.len as i32 - 1).max(0)
+        v.label("joints", "{.character.skeleton.count}", &plain)
+        v.label("triangles", "{.character.triangles}", &plain)
+        let mut clip = .character.clip as i32
+        let last = (.character.clips.len as i32 - 1).max(0)
         let which = ecs::Look::of(
             ecs::Min::of(0.0)
             ecs::Max::of(last as f32)
@@ -52,10 +52,10 @@ impl ecs::Inspect for Actor {
             none
         )
         v.int("clip", &mut clip, &which)
-        self.character.clip = clip.clamp(0, last) as usize
+        .character.clip = clip.clamp(0, last) as usize
         let seconds = ecs::Look::of(ecs::Min::of(0.0), none, none, none, none, ecs::Suffix::of("s"), none, none)
-        v.float("time", &mut self.character.time, &seconds)
-        v.boolean("looped", &mut self.character.looped, &plain)
+        v.float("time", &mut .character.time, &seconds)
+        v.boolean("looped", &mut .character.looped, &plain)
         // Each of its meshes, drawn or not: a figure with its coat off, whose ragdoll the level fits to what is left (`Simulation::show_parts`).
         let part = ecs::Look::of(
             none
@@ -68,10 +68,10 @@ impl ecs::Inspect for Actor {
             none
         ).named(none, ecs::Group::of("Parts"))
         for i in 0..self.character.parts {
-            let name = self.character.names.get(i) else break
-            let mut shown = self.character.shows(i)
+            let name = .character.names.get(i) else break
+            let mut shown = .character.shows(i)
             v.boolean("{i}: {*name}", &mut shown, &part)
-            self.character.hide(i, !shown)
+            .character.hide(i, !shown)
         }
     }
 }
@@ -82,7 +82,7 @@ pub struct Eye {
 }
 
 impl ecs::Inspect for Eye {
-    fn icon() -> string = string::from("camera")
+    fn icon() -> string = "camera"
 
     fn inspect(&mut self, v: &mut any ecs::Visitor) {
         let plain = ecs::Look::plain()
@@ -116,17 +116,17 @@ impl ecs::Inspect for Eye {
             ecs::Tooltip::of("how fast it flies")
             none
         ).named(none, ecs::Group::of("Flight"))
-        v.vec3("position", &mut self.fly.camera.eye, &plain)
-        v.float("near", &mut self.fly.camera.near, &near)
-        v.float("far", &mut self.fly.camera.far, &far)
-        v.float("speed", &mut self.fly.speed, &speed)
-        v.label("flying", if self.fly.flying { "yes" } else { "no" }, &plain)
+        v.vec3("position", &mut .fly.camera.eye, &plain)
+        v.float("near", &mut .fly.camera.near, &near)
+        v.float("far", &mut .fly.camera.far, &far)
+        v.float("speed", &mut .fly.speed, &speed)
+        v.label("flying", if .fly.flying { "yes" } else { "no" }, &plain)
     }
 }
 
 /// The air: the hour of the day, the haze, the light shafts and the clouds. A change is picked up by the program's next `update`.
 impl ecs::Inspect for Atmosphere {
-    fn icon() -> string = string::from("sun")
+    fn icon() -> string = "sun"
 
     fn inspect(&mut self, v: &mut any ecs::Visitor) {
         let hour = ecs::Look::of(
@@ -172,14 +172,14 @@ impl ecs::Inspect for Atmosphere {
         // Which sky: a list of the two, by their numbers.
         let sky = ecs::Look::plain().named(none, ecs::Group::of("Sun"))
         let mut skies: List<string> = List::empty()
-        skies.push(string::from("gradient"))
-        skies.push(string::from("atmosphere"))
-        let mut picked = self.kind as usize
+        skies.push("gradient")
+        skies.push("atmosphere")
+        let mut picked = .kind as usize
         v.choice("sky", &skies, &mut picked, &sky)
-        self.kind = scene::SkyKind::at(picked as i32)
-        v.float("hour", &mut self.hour, &hour)
-        v.float("haze", &mut self.haze, &haze)
-        v.float("shafts", &mut self.shafts, &shafts)
-        v.float("breakup", &mut self.breakup, &breakup)
+        .kind = scene::SkyKind::at(picked as i32)
+        v.float("hour", &mut .hour, &hour)
+        v.float("haze", &mut .haze, &haze)
+        v.float("shafts", &mut .shafts, &shafts)
+        v.float("breakup", &mut .breakup, &breakup)
     }
 }

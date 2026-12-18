@@ -166,10 +166,10 @@ impl AnalyticFog {
 
 impl pipeline::Pass<realtime::Frame> for AnalyticFog {
     fn outputs(&self, frame: &realtime::Frame) -> List<pipeline::Output> = realtime::showing(
-        string::from("picture")
+        "picture"
         &frame.output.picture
     )
-    fn name(&self) -> string = string::from("analytic")
+    fn name(&self) -> string = "analytic"
     fn runs(&self, frame: &realtime::Frame) -> bool = frame.sky.fog.is_on() && match frame.settings.volumetrics {
         realtime::Volumetrics::Fog => true
         _ => false
@@ -551,12 +551,12 @@ impl FroxelFog {
 
 impl pipeline::Pass<realtime::Frame> for FroxelFog {
     fn outputs(&self, frame: &realtime::Frame) -> List<pipeline::Output> {
-        let mut list = realtime::showing(string::from("picture"), &frame.output.picture)
-        realtime::adding(&mut list, string::from("air injected"), &self.scattered)
-        realtime::adding(&mut list, string::from("air integrated"), &self.integrated)
+        let mut list = realtime::showing("picture", &frame.output.picture)
+        realtime::adding(&mut list, "air injected", &self.scattered)
+        realtime::adding(&mut list, "air integrated", &self.integrated)
         list
     }
-    fn name(&self) -> string = string::from("froxels")
+    fn name(&self) -> string = "froxels"
     fn runs(&self, frame: &realtime::Frame) -> bool = frame.sky.fog.is_on() && match frame.settings.volumetrics {
         realtime::Volumetrics::Froxel(_) => true
         _ => false

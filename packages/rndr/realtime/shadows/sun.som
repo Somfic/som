@@ -103,12 +103,10 @@ impl ShadowMap {
 impl pipeline::Pass<realtime::Frame> for ShadowMap {
     fn outputs(&self, frame: &realtime::Frame) -> List<pipeline::Output> {
         let mut list: List<pipeline::Output> = List::empty()
-        list.push(
-            pipeline::Output { name: string::from("sun shadow map"), shown: pipeline::Shown::Depth(frame.shadows.map) }
-        )
+        list.push(pipeline::Output { name: "sun shadow map", shown: pipeline::Shown::Depth(frame.shadows.map) })
         list
     }
-    fn name(&self) -> string = string::from("shadow")
+    fn name(&self) -> string = "shadow"
     fn runs(&self, frame: &realtime::Frame) -> bool = frame.shadows.shadowed
         && frame.draws_shadow_maps()
         && !frame.settings.shadows.is_cascaded()

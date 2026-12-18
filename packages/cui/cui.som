@@ -26,7 +26,6 @@
 //! ```
 
 use som::mem
-use som::io
 use som::gpu
 use sdl
 use wgpu
@@ -71,25 +70,23 @@ struct Screen {
 fn unpack(c: u32) -> Vec4 {
     vec4(
         (c & 255) as f32 / 255.0
-        ((c >> 8) & 255) as f32 / 255.0
-        ((c >> 16) & 255) as f32 / 255.0
-        ((c >> 24) & 255) as f32 / 255.0
+        (c >> 8 & 255) as f32 / 255.0
+        (c >> 16 & 255) as f32 / 255.0
+        (c >> 24 & 255) as f32 / 255.0
     )
 }
 
 @vertex
-fn corner(c: Corner, u: &Screen) -> gpu::Vertex<Shaded> {
-    gpu::Vertex {
-        position: vec4(c.pos.x / u.size.x * 2.0 - 1.0, 1.0 - c.pos.y / u.size.y * 2.0, 0.0, 1.0)
-        passed: Shaded {
-            uv: c.uv
-            local: c.local
-            half: c.half
-            radii: c.radii
-            params: c.params
-            fill: unpack(c.fill)
-            edge: unpack(c.edge)
-        }
+fn corner(c: Corner, u: &Screen) -> gpu::Vertex<Shaded> = gpu::Vertex {
+    position: vec4(c.pos.x / u.size.x * 2.0 - 1.0, 1.0 - c.pos.y / u.size.y * 2.0, 0.0, 1.0)
+    passed: Shaded {
+        uv: c.uv
+        local: c.local
+        half: c.half
+        radii: c.radii
+        params: c.params
+        fill: unpack(c.fill)
+        edge: unpack(c.edge)
     }
 }
 
@@ -115,16 +112,16 @@ fn erf(x: f32) -> f32 {
     let s = x.sign()
     let a = x.abs()
     let t = 1.0 / (1.0 + 0.3275911 * a)
-    let poly = ((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592
+    let poly = (((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592
     s * (1.0 - poly * t * (0.0 - a * a).exp())
 }
 
 /// The threshold of the dither's cell (`x`, `y`), from 0 to 1: an 8 by 8 Bayer matrix.
 fn bayer(x: f32, y: f32) -> f32 {
-    let qx = (x.floor() as i32) & 7
-    let qy = (y.floor() as i32) & 7
+    let qx = x.floor() as i32 & 7
+    let qy = y.floor() as i32 & 7
     let a = qx ^ qy
-    let m = ((a & 1) << 5) | ((qy & 1) << 4) | ((a & 2) << 2) | ((qy & 2) << 1) | ((a & 4) >> 1) | ((qy & 4) >> 2)
+    let m = (a & 1) << 5 | (qy & 1) << 4 | (a & 2) << 2 | (qy & 2) << 1 | (a & 4) >> 1 | (qy & 4) >> 2
     (m as f32 + 0.5) / 64.0
 }
 
@@ -211,7 +208,7 @@ fn shared_of(user: *) -> &mut Shared = (user as *Shared).at_mut(0)
 // WebAssembly stops a call that doesn't have the signature it was made with.
 
 /// A copy or cut puts text on the clipboard.
-fn set_clipboard(user: *, text: cstr) -> i32 {
+fn set_clipboard(_user: *, text: cstr) -> i32 {
     sdl::set_clipboard_text(string::from_c(text))
     0
 }
@@ -244,7 +241,7 @@ fn texture_create(user: *, width: i32, height: i32, format: i32, pixels: *) -> u
             copy.push(0)
         } else if r8 {
             let v = (pixels as *u8).take(i) as u32
-            copy.push(v | (v << 8) | (v << 16) | (v << 24))
+            copy.push(v | v << 8 | v << 16 | v << 24)
         } else {
             copy.push((pixels as *u32).take(i))
         }
@@ -259,20 +256,16 @@ fn texture_create(user: *, width: i32, height: i32, format: i32, pixels: *) -> u
 /// apart: kept, and marked to send.
 fn texture_update(user: *, handle: usize, x: i32, y: i32, width: i32, height: i32, pixels: *, stride: i32) -> i32 {
     let textures = shared_of(user)
-    if handle == 0 || handle > textures.slots.len {
-        return 0
-    }
+    return 0 if handle == 0 || handle > textures.slots.len
     let slot = textures.slots.as_slice_mut().get_mut(handle - 1) else return 0
     for row in 0..height {
         for col in 0..width {
             let to = ((y + row) * slot.width + x + col) as usize
-            if to >= slot.pixels.len {
-                continue
-            }
+            continue if to >= slot.pixels.len
             let from = (row * stride) as usize
             let v = if slot.r8 {
                 let v = (pixels as *u8).take(from + col as usize) as u32
-                v | (v << 8) | (v << 16) | (v << 24)
+                v | v << 8 | v << 16 | v << 24
             } else {
                 (pixels as *u32).take(from / 4 + col as usize)
             }
@@ -295,9 +288,7 @@ fn texture_update(user: *, handle: usize, x: i32, y: i32, width: i32, height: i3
 
 fn texture_destroy(user: *, handle: usize) -> i32 {
     let textures = shared_of(user)
-    if handle == 0 || handle > textures.slots.len {
-        return 0
-    }
+    return 0 if handle == 0 || handle > textures.slots.len
     let slot = textures.slots.as_slice_mut().get_mut(handle - 1) else return 0
     slot.live = false
     0
@@ -307,41 +298,35 @@ fn texture_destroy(user: *, handle: usize) -> i32 {
 /// has no use for.
 fn key_of(code: u32) -> CuiKey {
     let at = code as i32
-    if at >= 4 && at <= 29 {
-        return (CuiKey::A as i32 + at - 4) as CuiKey
-    }
-    if at >= 30 && at <= 38 {
-        return (CuiKey::_1 as i32 + at - 30) as CuiKey
-    }
-    if at >= 58 && at <= 69 {
-        return (CuiKey::F1 as i32 + at - 58) as CuiKey
-    }
-    if at == 39 { return CuiKey::_0 }
-    if at == 40 || at == 88 { return CuiKey::Enter }
-    if at == 41 { return CuiKey::Escape }
-    if at == 42 { return CuiKey::Backspace }
-    if at == 43 { return CuiKey::Tab }
-    if at == 44 { return CuiKey::Space }
-    if at == 45 { return CuiKey::Minus }
-    if at == 46 { return CuiKey::Equal }
-    if at == 47 { return CuiKey::LeftBracket }
-    if at == 48 { return CuiKey::RightBracket }
-    if at == 49 { return CuiKey::Backslash }
-    if at == 51 { return CuiKey::Semicolon }
-    if at == 52 { return CuiKey::Apostrophe }
-    if at == 53 { return CuiKey::Grave }
-    if at == 54 { return CuiKey::Comma }
-    if at == 55 { return CuiKey::Period }
-    if at == 56 { return CuiKey::Slash }
-    if at == 74 { return CuiKey::Home }
-    if at == 75 { return CuiKey::PageUp }
-    if at == 76 { return CuiKey::Delete }
-    if at == 77 { return CuiKey::End }
-    if at == 78 { return CuiKey::PageDown }
-    if at == 79 { return CuiKey::Right }
-    if at == 80 { return CuiKey::Left }
-    if at == 81 { return CuiKey::Down }
-    if at == 82 { return CuiKey::Up }
+    return (CuiKey::A as i32 + at - 4) as CuiKey if at >= 4 && at <= 29
+    return (CuiKey::_1 as i32 + at - 30) as CuiKey if at >= 30 && at <= 38
+    return (CuiKey::F1 as i32 + at - 58) as CuiKey if at >= 58 && at <= 69
+    return CuiKey::_0 if at == 39
+    return CuiKey::Enter if at == 40 || at == 88
+    return CuiKey::Escape if at == 41
+    return CuiKey::Backspace if at == 42
+    return CuiKey::Tab if at == 43
+    return CuiKey::Space if at == 44
+    return CuiKey::Minus if at == 45
+    return CuiKey::Equal if at == 46
+    return CuiKey::LeftBracket if at == 47
+    return CuiKey::RightBracket if at == 48
+    return CuiKey::Backslash if at == 49
+    return CuiKey::Semicolon if at == 51
+    return CuiKey::Apostrophe if at == 52
+    return CuiKey::Grave if at == 53
+    return CuiKey::Comma if at == 54
+    return CuiKey::Period if at == 55
+    return CuiKey::Slash if at == 56
+    return CuiKey::Home if at == 74
+    return CuiKey::PageUp if at == 75
+    return CuiKey::Delete if at == 76
+    return CuiKey::End if at == 77
+    return CuiKey::PageDown if at == 78
+    return CuiKey::Right if at == 79
+    return CuiKey::Left if at == 80
+    return CuiKey::Down if at == 81
+    return CuiKey::Up if at == 82
     CuiKey::None
 }
 
@@ -378,7 +363,7 @@ impl Ui {
     pub fn themed(window: &mut sdl::Window, mode: CuiThemeMode) -> Ui {
         window.listen()
         let mut shared: mem::Alloc<Shared> = mem::Alloc::with_capacity(1)
-        shared.put_at(0, Shared { slots: List::empty(), cursor: 0, caret: zeroed(), pasted: string::from("") })
+        shared.put_at(0, Shared { slots: List::empty(), cursor: 0, caret: zeroed(), pasted: "" })
         let user = shared.at_mut(0) as *
         let mut desc: CuiCtxDesc = zeroed()
         desc.theme = mode
@@ -406,11 +391,9 @@ impl Ui {
     /// takes, and `cui_image_destroy` lets go of.
     pub fn image_of(&mut self, texture: gpu::Texture) -> usize {
         let pixel: u32 = 0
-        let handle = cui_image_create(self.ctx, 1, 1, &pixel as *)
-        if self.shared.capacity == 0 {
-            return handle
-        }
-        let textures = self.shared.at_mut(0)
+        let handle = cui_image_create(.ctx, 1, 1, &pixel as *)
+        return handle if self.shared.capacity == 0
+        let textures = .shared.at_mut(0)
         let slot = textures.slots.as_slice_mut().get_mut(handle - 1) else return handle
         slot.texture = texture
         slot.made = true
@@ -421,22 +404,20 @@ impl Ui {
     /// Makes everything `zoom` times as big as the screen's scale has it (1.25 for a quarter more,
     /// 2 for twice): controls and spacing as well as text, as a browser's zoom does. From 0.5 to 4.
     pub fn set_zoom(&mut self, zoom: f32) {
-        self.zoom = zoom.clamp(0.5, 4.0)
+        .zoom = zoom.clamp(0.5, 4.0)
     }
 
     /// What `set_zoom` set.
-    pub fn zoom(&self) -> f32 = self.zoom
+    pub fn zoom(&self) -> f32 = .zoom
 
     /// The font in the TrueType file at `path` for what CUI sets in `role`: 0 the text of
     /// components, 1 the medium weight of their labels, 2 headings, 3 code, 4 icons. Whether
     /// it could be read; CUI keeps its own where not. A glyph the font lacks falls back to
     /// CUI's.
     pub fn font(&mut self, role: i32, path: cstr) -> bool {
-        let font = cui_font_load_file(self.ctx, path)
-        if font < 0 {
-            return false
-        }
-        cui_font_set_role(self.ctx, role, font)
+        let font = cui_font_load_file(.ctx, path)
+        return false if font < 0
+        cui_font_set_role(.ctx, role, font)
         true
     }
 
@@ -445,98 +426,84 @@ impl Ui {
     /// changed.
     pub fn color(&mut self, token: CuiToken, red: f32, green: f32, blue: f32, alpha: f32) {
         let at = token as i32 as usize
-        if at == 0 || at >= CuiToken::Count as i32 as usize {
-            return
-        }
+        return if at == 0 || at >= CuiToken::Count as i32 as usize
         let byte = (c: f32) => ((c.clamp(0.0, 1.0) * 255.0 + 0.5) as u32)
-        let packed = byte(red) | (byte(green) << 8) | (byte(blue) << 16) | (byte(alpha) << 24)
+        let packed = byte(red) | byte(green) << 8 | byte(blue) << 16 | byte(alpha) << 24
         // `cui_theme`'s `colors`, one of four bytes for each token, are its first field.
-        (cui_theme_get(self.ctx) as *u32).put(at, packed)
+        (cui_theme_get(.ctx) as *u32).put(at, packed)
     }
 
     /// Starts a frame: tells CUI the window's size and what the window got, since the last.
     pub fn begin(&mut self, window: &sdl::Window) {
         // CUI works in points of its own: with a zoom, fewer of them across the window, each more
         // pixels.
-        let scale = window.scale() * self.zoom
+        let scale = window.scale() * .zoom
         let pixels = window.pixels()
-        cui_set_viewport(self.ctx, pixels.x as f32 / scale, pixels.y as f32 / scale, scale)
+        cui_set_viewport(.ctx, pixels.x as f32 / scale, pixels.y as f32 / scale, scale)
         for e in window.events.as_slice() {
-            self.feed(e)
+            .feed(e)
         }
-        cui_begin_frame(self.ctx, window.frame_time())
+        cui_begin_frame(.ctx, window.frame_time())
     }
 
-    fn feed(&mut self, e: &sdl::Event) {
-        if e.kind == sdl::EventKind::MouseMove {
-            cui_input_mouse_move(self.ctx, e.x / self.zoom, e.y / self.zoom)
-        } else if e.kind == sdl::EventKind::MouseButton {
+    fn feed(&self, e: &sdl::Event) {
+        if e.kind == MouseMove {
+            cui_input_mouse_move(.ctx, e.x / .zoom, e.y / .zoom)
+        } else if e.kind == MouseButton {
             // SDL numbers them left, middle, right.
             let button = if e.code == 3 { CuiMouseButton::Right } else if e.code == 2 { CuiMouseButton::Middle } else {
                 CuiMouseButton::Left
             }
-            cui_input_mouse_move(self.ctx, e.x / self.zoom, e.y / self.zoom)
-            cui_input_mouse_button(self.ctx, button, e.down)
-        } else if e.kind == sdl::EventKind::Wheel {
-            cui_input_scroll(self.ctx, e.x, e.y)
-        } else if e.kind == sdl::EventKind::Key {
-            cui_input_key(self.ctx, key_of(e.code), e.down, mods_of(e.mods))
+            cui_input_mouse_move(.ctx, e.x / .zoom, e.y / .zoom)
+            cui_input_mouse_button(.ctx, button, e.down)
+        } else if e.kind == Wheel {
+            cui_input_scroll(.ctx, e.x, e.y)
+        } else if e.kind == Key {
+            cui_input_key(.ctx, key_of(e.code), e.down, mods_of(e.mods))
         } else if e.kind == sdl::EventKind::Text {
-            cui_input_text(self.ctx, e.text.c_str)
-        } else if e.kind == sdl::EventKind::MouseLeave {
-            cui_input_mouse_leave(self.ctx)
-        } else if e.kind == sdl::EventKind::FocusGained {
-            cui_input_focus(self.ctx, true)
-        } else if e.kind == sdl::EventKind::FocusLost {
-            cui_input_focus(self.ctx, false)
+            cui_input_text(.ctx, e.text.c_str)
+        } else if e.kind == MouseLeave {
+            cui_input_mouse_leave(.ctx)
+        } else if e.kind == FocusGained {
+            cui_input_focus(.ctx, true)
+        } else if e.kind == FocusLost {
+            cui_input_focus(.ctx, false)
         }
     }
 
     /// Ends the frame: CUI works out what it drew, and it's drawn on the window.
-    pub fn end(&mut self, window: &mut sdl::Window, gpu: &mut wgpu::Gpu) {
-        self.finish(window, gpu, true)
-    }
+    pub fn end(&mut self, window: &mut sdl::Window, gpu: &mut wgpu::Gpu) = self.finish(window, gpu, true)
 
     /// `end`, over what's already on the window, as a heads-up display: without the theme's
     /// background under it, so only what CUI draws covers the picture.
-    pub fn end_over(&mut self, window: &mut sdl::Window, gpu: &mut wgpu::Gpu) {
-        self.finish(window, gpu, false)
-    }
+    pub fn end_over(&mut self, window: &mut sdl::Window, gpu: &mut wgpu::Gpu) = self.finish(window, gpu, false)
 
     fn finish(&mut self, window: &mut sdl::Window, gpu: &mut wgpu::Gpu, background: bool) {
-        cui_end_frame(self.ctx)
-        self.window(window)
-        if !gpu.shown {
-            return
-        }
-        let dd = (cui_get_draw_data(self.ctx) as *CuiDrawData).at(0)
-        self.upload(gpu)
+        cui_end_frame(.ctx)
+        .window(window)
+        return if !gpu.shown
+        let dd = (cui_get_draw_data(.ctx) as *CuiDrawData).at(0)
+        .upload(gpu)
 
         // The theme's background, under it all.
         if background {
             let red = dd.clear_color.r as f32 / 255.0
             let green = dd.clear_color.g as f32 / 255.0
             let blue = dd.clear_color.b as f32 / 255.0
-            gpu.fullscreen((frag) => vec4(red, green, blue, 1.0))
+            gpu.fullscreen((_frag) => vec4(red, green, blue, 1.0))
         }
 
-        if dd.index_count == 0 {
-            return
-        }
+        return if dd.index_count == 0
         let mesh = gpu.mesh_raw<Corner>(dd.vertices, dd.vertex_count as usize, dd.indices, dd.index_count as usize)
         let width = gpu.width
         let height = gpu.height
         let size = vec2(width as f32, height as f32)
-        if self.shared.capacity == 0 {
-            return
-        }
-        let textures = self.shared.at_mut(0)
+        return if self.shared.capacity == 0
+        let textures = .shared.at_mut(0)
         for i in 0..dd.command_count as usize {
             let cmd = (dd.commands as *CuiDrawCmd).at(i)
             let handle = if cmd.texture == 0 { dd.font_atlas } else { cmd.texture }
-            if handle == 0 || handle > textures.slots.len {
-                continue
-            }
+            continue if handle == 0 || handle > textures.slots.len
             let slot = textures.slots.as_slice().get_ref(handle - 1) else continue
             let tex = slot.texture
             // The scissor, in whole pixels within the window.
@@ -544,33 +511,19 @@ impl Ui {
             let y0 = (cmd.clip.y.floor() as i32).max(0)
             let x1 = ((cmd.clip.x + cmd.clip.w).ceil() as i32).min(width)
             let y1 = ((cmd.clip.y + cmd.clip.h).ceil() as i32).min(height)
-            if x1 <= x0 || y1 <= y0 {
-                continue
-            }
-            self.material.draw_clipped(
-                gpu
-                &mesh
-                Screen { size, tex }
-                cmd.index_offset
-                cmd.index_count
-                x0 as u32
-                y0 as u32
-                (x1 - x0) as u32
-                (y1 - y0) as u32
-            )
+            continue if x1 <= x0 || y1 <= y0
+            .material.draw_clipped(gpu, &mesh, Screen { size, tex }, cmd.index_offset, cmd.index_count, x0, y0, (
+                x1 - x0
+            ) as u32, (y1 - y0) as u32)
         }
     }
 
     /// Sends what CUI made or changed of its textures to the GPU.
     fn upload(&mut self, gpu: &mut wgpu::Gpu) {
-        if self.shared.capacity == 0 {
-            return
-        }
-        let textures = self.shared.at_mut(0)
+        return if self.shared.capacity == 0
+        let textures = .shared.at_mut(0)
         for slot in textures.slots.as_slice_mut() {
-            if !slot.live {
-                continue
-            }
+            continue if !slot.live
             if !slot.made {
                 slot.texture = gpu.load_texture(slot.width, slot.height, slot.pixels.as_slice() as *)
                 slot.made = true
@@ -595,13 +548,13 @@ impl Ui {
 
 /// The pointer shape CUI numbers `n` (`CuiCursor`) as `wgpu` has it.
 fn cursor_of(n: i32) -> sdl::Cursor {
-    if n == 1 { return sdl::Cursor::Hand }
-    if n == 2 { return sdl::Cursor::Text }
-    if n == 3 { return sdl::Cursor::ResizeAcross }
-    if n == 4 { return sdl::Cursor::ResizeDown }
-    if n == 5 { return sdl::Cursor::Move }
-    if n == 6 { return sdl::Cursor::NotAllowed }
-    sdl::Cursor::Arrow
+    if n == 1 { return Hand }
+    return sdl::Cursor::Text if n == 2
+    if n == 3 { return ResizeAcross }
+    if n == 4 { return ResizeDown }
+    if n == 5 { return Move }
+    if n == 6 { return NotAllowed }
+    Arrow
 }
 
 impl Ui {
@@ -609,15 +562,13 @@ impl Ui {
     /// field takes text (so an input method, and a touch screen's keyboard, only come then), and
     /// the input method's candidates beside the caret.
     fn window(&mut self, window: &mut sdl::Window) {
-        if self.shared.capacity == 0 {
-            return
-        }
-        let shared = self.shared.at_mut(0)
+        return if self.shared.capacity == 0
+        let shared = .shared.at_mut(0)
         window.cursor(cursor_of(shared.cursor))
-        let typing = cui_wants_keyboard(self.ctx)
+        let typing = cui_wants_keyboard(.ctx)
         window.text_input(typing)
         if typing {
-            let z = self.zoom
+            let z = .zoom
             window.text_area(shared.caret.x * z, shared.caret.y * z, shared.caret.w * z, shared.caret.h * z)
         }
     }

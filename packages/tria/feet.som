@@ -110,26 +110,22 @@ impl FootPlacement {
         at: Transform
         dt: f32
     ) {
-        if self.weight <= 0.0 || dt <= 0.0 { return }
+        return if self.weight <= 0.0 || dt <= 0.0
         // From a joint's place in the model (which has the file's own place for the model in it already) to the world, and back: the figure's.
         let to_world = at
         let to_model = to_world.inverse
         let places = pose.places(skeleton)
         let plane = at.position.y
-        let follow = 1.0 - (-self.ease * dt).exp()
+        let follow = 1.0 - (-.ease * dt).exp()
         let up = vec3(0.0, 1.0, 0.0)
 
         // The ground under each foot as the animation has it, and how far each foot is to go to stand on it.
         for i in 0..self.legs.len {
-            let leg = self.legs.get_mut(i) else continue
+            let leg = .legs.get_mut(i) else continue
             let ankle = places.get(leg.ankle) else continue
             let foot = to_world.point(ankle.position)
             let hit = world.ground_ray(
-                physics::Ray::new(
-                    vec3(foot.x, foot.y + self.look_up, foot.z)
-                    vec3(0.0, -1.0, 0.0)
-                    self.look_up + self.look_down
-                )
+                physics::Ray::new(vec3(foot.x, foot.y + .look_up, foot.z), vec3(0.0, -1.0, 0.0), .look_up + .look_down)
             )
             let mut goal: f32 = 0.0
             let mut normal = up
@@ -138,37 +134,37 @@ impl FootPlacement {
                 let ground = hit.point.y
                 let rest = leg.rest * at.scale
                 // How far the animation has the foot over where it is planted: a foot held to the ground goes with it, a swinging one only goes where it must not go through it.
-                planted = (1.0 - (foot.y - plane - leg.expect - rest) / self.lift).clamp(0.0, 1.0)
+                planted = (1.0 - (foot.y - plane - leg.expect - rest) / .lift).clamp(0.0, 1.0)
                 goal = (ground - plane - leg.expect) * planted
                 goal = goal.max(ground + rest * 0.9 - foot.y)
                 normal = hit.normal
             }
             leg.foot = foot
             leg.planted = planted
-            leg.offset += (goal * self.weight - leg.offset) * follow
+            leg.offset += (goal * .weight - leg.offset) * follow
             leg.ground = (leg.ground + (normal - leg.ground) * follow).normalized
         }
 
         // The pelvis goes down as far as the foot that has to go lowest, so that leg doesn't stretch, and no further.
         let mut lowest: f32 = 0.0
-        for leg in &self.legs { lowest = lowest.min(leg.offset) }
-        self.drop += (lowest.max(-self.most_drop) - self.drop) * follow
-        ik::move_joint(skeleton, pose, self.pelvis, to_model.direction(vec3(0.0, self.drop, 0.0)))
+        for leg in &.legs { lowest = lowest.min(leg.offset) }
+        .drop += (lowest.max(-.most_drop) - .drop) * follow
+        ik::move_joint(skeleton, pose, .pelvis, to_model.direction(vec3(0.0, .drop, 0.0)))
 
         // Each foot to where the ground has it, the knee where it was bent to.
-        for leg in &self.legs {
+        for leg in &.legs {
             let target = to_model.point(vec3(leg.foot.x, leg.foot.y + leg.offset, leg.foot.z))
             let now = pose.places(skeleton)
             let knee = now.get(leg.knee) else continue
             let pole = knee.position
-            let reached = ik::two_bone(skeleton, pose, leg.hip, leg.knee, leg.ankle, target, pole)
+            let _reached = ik::two_bone(skeleton, pose, leg.hip, leg.knee, leg.ankle, target, pole)
         }
 
         // And each foot turned to the ground's slope, as far as it is planted.
-        for leg in &self.legs {
+        for leg in &.legs {
             let angle = leg.ground.y.clamp(-1.0, 1.0).acos()
-            if angle < 0.001 || leg.planted <= 0.0 { continue }
-            let share = (self.tilt / angle).min(1.0) * leg.planted * self.weight
+            continue if angle < 0.001 || leg.planted <= 0.0
+            let share = (.tilt / angle).min(1.0) * leg.planted * .weight
             let turn = Quat::identity().slerp(ik::turn_between(up, leg.ground), share)
             ik::turn_joint(skeleton, pose, leg.ankle, to_model.rotation * turn * to_world.rotation)
         }
@@ -180,19 +176,19 @@ mod fn common_ancestor(skeleton: &anim::Skeleton, a: usize, b: usize) -> usize? 
     let mut above: List<usize> = List::empty()
     let mut at = a as i32
     while at >= 0 {
-        above.push(at as usize)
-        at = *skeleton.parents.get(at as usize)?
+        above.push(at)
+        at = *skeleton.parents.get(at)?
     }
     let mut up = b as i32
     while up >= 0 {
-        for known in &above { if known == up as usize { return up as usize } }
-        up = *skeleton.parents.get(up as usize)?
+        for known in &above if known == up as usize { return up as usize }
+        up = *skeleton.parents.get(up)?
     }
     none
 }
 
 impl ecs::Inspect for FootPlacement {
-    fn icon() -> string = string::from("user")
+    fn icon() -> string = "user"
 
     fn inspect(&mut self, v: &mut any ecs::Visitor) {
         let plain = ecs::Look::plain()
@@ -206,11 +202,11 @@ impl ecs::Inspect for FootPlacement {
             ecs::Tooltip::of("how much of the placement is applied: 0 leaves the animation as it is")
             none
         )
-        v.float("weight", &mut self.weight, &unit)
-        v.float("lift", &mut self.lift, &plain)
-        v.float("ease", &mut self.ease, &plain)
-        v.float("tilt", &mut self.tilt, &plain)
-        v.label("pelvis drop", "{self.drop}", &plain)
+        v.float("weight", &mut .weight, &unit)
+        v.float("lift", &mut .lift, &plain)
+        v.float("ease", &mut .ease, &plain)
+        v.float("tilt", &mut .tilt, &plain)
+        v.label("pelvis drop", "{.drop}", &plain)
     }
 }
 
@@ -228,15 +224,15 @@ impl Behaviour for FootPlacement {
             for i in 0..self.legs.len { expects.push(gait.expected(i, plane)) }
         }
         for i in 0..expects.len {
-            let leg = self.legs.get_mut(i) else continue
-            let value = expects.get(i) else continue
+            let leg = .legs.get_mut(i) else continue
+            let value = &expects[i]
             leg.expect = *value
         }
         if !actor.driven {
             let physics = world.get<Simulation>(sim)
             if physics {
                 let at = actor.character.place
-                self.place(&physics.world, &actor.character.skeleton, &mut actor.character.pose, at, cx.time.delta)
+                .place(&physics.world, &actor.character.skeleton, &mut actor.character.pose, at, cx.time.delta)
             }
         }
         world.put(me, actor)

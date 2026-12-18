@@ -4,15 +4,8 @@
 pub fn plinth<W: looks::Weather>() -> kit::Material = kit::Material {
     look: kit::Shader { make: () => gbuffer::Look::of(looks::weathered<W>) }
     ..kit::Material::painted(
-        string::from("plinth")
-        painting::Painter {
-            name: string::from("plinth")
-            size: 1024
-            metres: 3.2
-            depth: 0.06
-            variation: 0.5
-            texel: dark
-        }
+        "plinth"
+        painting::Painter { name: "plinth", size: 1024, metres: 3.2, depth: 0.06, variation: 0.5, texel: dark }
     )
 }
 

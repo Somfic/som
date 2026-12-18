@@ -17,7 +17,7 @@ fn report(path: string) {
         println("no skeleton")
         return
     }
-    let library = anim::Library::open(string::from("example/level/sims")) else e => {
+    let library = anim::Library::open("example/level/sims") else e => {
         println("library: {e}")
         return
     }
@@ -26,8 +26,8 @@ fn report(path: string) {
     let mut best: usize = library.listings.len
     let mut most: usize = 0
     for i in 0..library.listings.len {
-        let l = library.listings.get(i) else continue
-        if l.actor != "a0" || l.seconds < 3.0 { continue }
+        let l = &library.listings[i]
+        continue if l.actor != "a0" || l.seconds < 3.0
         if l.name.len > most { most = l.name.len; best = i }
     }
     let first = library.listings.get(best) else return
@@ -50,14 +50,14 @@ fn report(path: string) {
     let report = map.coverage(&take, skeleton)
     println("bones the animation moves: {report.bones}, played: {report.driven}")
     for k in 0..report.kinds.len {
-        let kind = report.kinds.get(k) else continue
+        let kind = &report.kinds[k]
         let count = report.counts.get(k) else continue
         println("  not played: {count} {kind}")
     }
     println("joints of Dante: {report.joints}, driven by a bone: {report.moved}")
     println("matched parts:")
     for k in 0..map.parts.len {
-        let part = map.parts.get(k) else continue
+        let part = &map.parts[k]
         let s = map.source.get(k) else continue
         let t = map.target.get(k) else continue
         let from = rest.names.get(*s) else continue
@@ -74,9 +74,9 @@ fn report(path: string) {
     }
     for j in 0..skeleton.count {
         let d = driven.get(j) else continue
-        if *d { continue }
-        let n = skeleton.names.get(j) else continue
-        if n.starts_with(&"unused") { continue }
+        continue if *d
+        let n = &skeleton.names[j]
+        continue if n.starts_with(&"unused")
         println("  {n}")
     }
 }

@@ -80,7 +80,7 @@ impl Expose {
 }
 
 impl<F: Target> pipeline::Pass<F> for Expose {
-    fn name(&self) -> string = string::from("expose")
+    fn name(&self) -> string = "expose"
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut F) {
         let picture = handle_of(frame.picture())
         let seconds = frame.seconds()
@@ -108,8 +108,8 @@ impl NoAntialias {
 }
 
 impl<F: Target> pipeline::Pass<F> for NoAntialias {
-    fn outputs(&self, frame: &F) -> List<pipeline::Output> = showing(string::from("finished"), frame.finished())
-    fn name(&self) -> string = string::from("none")
+    fn outputs(&self, frame: &F) -> List<pipeline::Output> = showing("finished", frame.finished())
+    fn name(&self) -> string = "none"
     fn runs(&self, frame: &F) -> bool = frame.settings().anti_aliasing == AntiAliasing::Off
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut F) {
         let picture = handle_of(frame.picture())
@@ -137,8 +137,8 @@ impl TemporalAntialias {
 }
 
 impl<F: Target> pipeline::Pass<F> for TemporalAntialias {
-    fn outputs(&self, frame: &F) -> List<pipeline::Output> = showing(string::from("finished"), frame.finished())
-    fn name(&self) -> string = string::from("temporal")
+    fn outputs(&self, frame: &F) -> List<pipeline::Output> = showing("finished", frame.finished())
+    fn name(&self) -> string = "temporal"
     fn runs(&self, frame: &F) -> bool = frame.settings().anti_aliasing == AntiAliasing::Temporal
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut F) {
         let counter = frame.counter()
@@ -246,8 +246,8 @@ impl FxaaAntialias {
 }
 
 impl<F: Target> pipeline::Pass<F> for FxaaAntialias {
-    fn outputs(&self, frame: &F) -> List<pipeline::Output> = showing(string::from("finished"), frame.finished())
-    fn name(&self) -> string = string::from("FXAA")
+    fn outputs(&self, frame: &F) -> List<pipeline::Output> = showing("finished", frame.finished())
+    fn name(&self) -> string = "FXAA"
     fn runs(&self, frame: &F) -> bool = frame.settings().anti_aliasing == AntiAliasing::Fxaa
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut F) {
         let picture = handle_of(frame.picture())

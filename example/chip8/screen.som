@@ -66,27 +66,27 @@ impl Screen {
         // Each pixel eased toward what it is now; left alone once it's there, so nothing's sent.
         let mut changed = false
         for i in 0..self.glow.len {
-            let left = display[i] as f32 - self.glow[i]
+            let left = display[i] as f32 - .glow[i]
             if left.abs() > 0.002 {
                 let rate = if left > 0.0 { PHOSPHOR_RISE } else { PHOSPHOR_FADE }
-                self.glow[i] = if left.abs() < 0.005 { display[i] as f32 } else { self.glow[i] + left * rate }
+                .glow[i] = if left.abs() < 0.005 { display[i] as f32 } else { .glow[i] + left * rate }
                 changed = true
             }
         }
-        self.frames += 1
-        if self.frames % BURN_EVERY == 0 {
+        .frames += 1
+        if .frames % BURN_EVERY == 0 {
             for i in 0..self.burn.len {
-                let left = self.glow[i] - self.burn[i]
+                let left = .glow[i] - .burn[i]
                 if left.abs() > 0.001 {
                     let rate = if left > 0.0 { BURN_IN } else { BURN_OUT }
-                    self.burn[i] = self.burn[i] + left * rate
+                    .burn[i] = .burn[i] + left * rate
                 }
             }
         }
         if changed {
-            self.blur(hires)
+            .blur(hires)
         }
-        self.crt(gpu, hires, time)
+        .crt(gpu, hires, time)
     }
 
     /// `haze` from `glow`: blurred across, then down, with the same Gaussian, 4 pixels out
@@ -109,10 +109,10 @@ impl Screen {
                 for k in 0..9 {
                     let sx = x + k - 4
                     if sx >= 0 && sx < width {
-                        sum += self.glow[(y as usize * STRIDE + sx as usize) % PIXELS] * weights[k]
+                        sum += .glow[(y as usize * STRIDE + sx as usize) % PIXELS] * weights[k]
                     }
                 }
-                self.across[(y as usize * STRIDE + x as usize) % PIXELS] = sum / total
+                .across[(y as usize * STRIDE + x as usize) % PIXELS] = sum / total
             }
         }
         for y in 0..height {
@@ -121,10 +121,10 @@ impl Screen {
                 for k in 0..9 {
                     let sy = y + k - 4
                     if sy >= 0 && sy < height {
-                        sum += self.across[(sy as usize * STRIDE + x as usize) % PIXELS] * weights[k]
+                        sum += .across[(sy as usize * STRIDE + x as usize) % PIXELS] * weights[k]
                     }
                 }
-                self.haze[(y as usize * STRIDE + x as usize) % PIXELS] = sum / total
+                .haze[(y as usize * STRIDE + x as usize) % PIXELS] = sum / total
             }
         }
     }
@@ -142,9 +142,9 @@ impl Screen {
     fn crt(&self, gpu: &mut wgpu::Gpu, hires: bool, time: f32) {
         let width = columns(hires)
         let height = rows(hires)
-        let glow = &self.glow
-        let hazed = &self.haze
-        let burned = &self.burn
+        let glow = &.glow
+        let hazed = &.haze
+        let burned = &.burn
         // How bright a fully burned-in pixel still is, when it's off.
         let scar = 0.1
         // P1 phosphor's green, the white-green its brightest middles burn to, and the unlit glass:
@@ -152,7 +152,7 @@ impl Screen {
         // add up.
         let phosphor = rgb(0.1, 1.0, 0.25).to_linear()
         let hot = rgb(0.8, 1.0, 0.85).to_linear()
-        let glass = rgb(0.0, 0.0, 0.0).to_linear()
+        let glass = Color::BLACK.to_linear()
         // How bright a lit spot is, before it's eased in: above 1, its middle burns.
         let exposure = 0.95
         // How much the glass bulges, and how round its corners are, of its height.
@@ -188,9 +188,7 @@ impl Screen {
             let edge = outside + qx.max(qy).min(0.0) - corner
             let pixel = 2.0 / frag.size.y
             let covered = 1.0 - edge.smoothstep(-pixel, pixel)
-            if covered <= 0.0 {
-                return rgba(0.0, 0.0, 0.0, 0.0)
-            }
+            return rgba(0.0, 0.0, 0.0, 0.0) if covered <= 0.0
 
             // Where this is among the pixels, in pixels: in the padding, off the display's edges.
             let py = (gy * 0.5 + 0.5) * down - pad

@@ -17,6 +17,7 @@ use wgpu
 @const GLASS = 1.5
 
 /// What a surface does with the light that meets it.
+@Copy
 enum Material {
     /// Scatters it every way, keeping `color` of it.
     Diffuse(Color<Linear>)
@@ -28,11 +29,10 @@ enum Material {
     Light(Color<Linear>)
 }
 
-impl Copy for Material {}
-
+@Copy
 struct Ray { origin: Vec3, dir: Vec3 }
-impl Copy for Ray {}
 
+@Copy
 struct Hit {
     point: Vec3
     /// Facing back along the ray.
@@ -41,8 +41,6 @@ struct Hit {
     entering: bool
     material: Material
 }
-
-impl Copy for Hit {}
 
 fn reflect(d: Vec3, n: Vec3) -> Vec3 = d - n * (2.0 * d.dot(n))
 
@@ -57,17 +55,17 @@ fn reflect(d: Vec3, n: Vec3) -> Vec3 = d - n * (2.0 * d.dot(n))
 /// The balls are tagged `FIRST_BALL` on, in the order of `BALLS`.
 @const FIRST_BALL: u32 = 4
 
+@Copy
 struct Ball { centre: Vec3, radius: f32, material: Material }
-impl Copy for Ball {}
 
 @const BALLS: [Ball; 3] = [
-    Ball { centre: vec3(-0.5, 0.35, -1.35), radius: 0.35, material: Material::Diffuse(linear(0.75, 0.75, 0.8)) }
+    Ball { centre: vec3(-0.5, 0.35, -1.35), radius: 0.35, material: Diffuse(linear(0.75, 0.75, 0.8)) }
     Ball {
         centre: vec3(0.45, 0.45, -1.5)
         radius: 0.45
         material: Material::Metal { color: linear(1.0, 0.78, 0.34), fuzz: 0.08 }
     }
-    Ball { centre: vec3(-0.1, 0.3, -0.65), radius: 0.3, material: Material::Glass }
+    Ball { centre: vec3(-0.1, 0.3, -0.65), radius: 0.3, material: Glass }
 ]
 
 /// The light the panel in the middle of the ceiling gives off, from the panel's centre out to
@@ -85,11 +83,11 @@ fn ball(tag: u32) -> Ball = if tag == FIRST_BALL { BALLS[0] } else if tag == FIR
 
 /// What the mesh tagged `tag` is made of.
 fn material(tag: u32) -> Material {
-    if tag == RED { return Material::Diffuse(linear(0.65, 0.05, 0.05)) }
-    if tag == GREEN { return Material::Diffuse(linear(0.12, 0.45, 0.15)) }
-    if tag == PANEL { return Material::Light(LIGHT) }
-    if tag >= FIRST_BALL { return ball(tag).material }
-    Material::Diffuse(linear(0.73, 0.73, 0.73))
+    if tag == RED { return Diffuse(linear(0.65, 0.05, 0.05)) }
+    if tag == GREEN { return Diffuse(linear(0.12, 0.45, 0.15)) }
+    if tag == PANEL { return Light(LIGHT) }
+    return ball(tag).material if tag >= FIRST_BALL
+    Diffuse(linear(0.73, 0.73, 0.73))
 }
 
 /// A flat quad of corners `a`, `b`, `c` and `d`, in order round it.
@@ -173,7 +171,7 @@ fn cornell_box() -> ray::Scene {
 /// The nearest thing `r` meets in `scene`, if any. A ball's normal is the true sphere's, not its
 /// triangle's, so it's as smooth as the ball it stands for.
 fn hit(scene: &ray::Traced, r: Ray) -> Hit? {
-    let found = scene.trace(ray::Ray::new(r.origin, r.dir)) else return none
+    let found = scene.trace(ray::Ray::new(r.origin, r.dir))?
     let point = r.origin + r.dir * found.t
     let mut outward = vec3(0.0, 1.0, 0.0)
     if found.tag >= FIRST_BALL {
@@ -194,9 +192,7 @@ fn through_glass(d: Vec3, h: Hit, rng: &mut Random) -> Vec3 {
     let sin2 = eta * eta * (1.0 - cos * cos)
     let r0 = (1.0 - GLASS) / (1.0 + GLASS)
     let reflects = r0 * r0 + (1.0 - r0 * r0) * (1.0 - cos).pow(5.0)
-    if sin2 > 1.0 || reflects > rng.next() {
-        return reflect(d, h.normal)
-    }
+    return reflect(d, h.normal) if sin2 > 1.0 || reflects > rng.next()
     let across = (d + h.normal * cos) * eta
     across - h.normal * (1.0 - across.dot(across)).abs().sqrt()
 }
@@ -213,7 +209,7 @@ fn direct(scene: &ray::Traced, h: Hit, color: Color<Linear>, rng: &mut Random) -
     let l = to / far.sqrt()
     // How squarely the surface faces the light, and the panel, facing down, faces back.
     let facing = h.normal.dot(l) * l.y
-    if facing <= 0.0 || h.normal.dot(l) <= 0.0 { return linear(0.0, 0.0, 0.0) }
+    return linear(0.0, 0.0, 0.0) if facing <= 0.0 || h.normal.dot(l) <= 0.0
     if scene.blocked(ray::Ray { origin, dir: to, near: 0.0, far: 0.999 }) { return linear(0.0, 0.0, 0.0) }
     color / f32::PI * LIGHT * (facing * LIGHT_AREA / far)
 }
@@ -230,23 +226,23 @@ fn radiance(scene: &ray::Traced, start: Ray, rng: &mut Random) -> Color<Linear> 
         let h = hit(scene, ray) else break
         let mut dir = ray.dir
         match h.material {
-            Material::Light(given) => {
+            Light(given) => {
                 if seen_as_is { found += through * given }
                 break
             }
-            Material::Diffuse(color) => {
+            Diffuse(color) => {
                 found += through * direct(scene, h, color, rng)
                 dir = (h.normal + rng.direction()).normalized
                 through *= color
                 seen_as_is = false
             }
-            Material::Metal { color, fuzz } => {
+            Metal { color, fuzz } => {
                 dir = (reflect(ray.dir, h.normal) + rng.direction() * fuzz).normalized
-                if dir.dot(h.normal) <= 0.0 { break }
+                break if dir.dot(h.normal) <= 0.0
                 through *= color
                 seen_as_is = true
             }
-            Material::Glass => {
+            Glass => {
                 dir = through_glass(ray.dir, h, rng)
                 seen_as_is = true
             }

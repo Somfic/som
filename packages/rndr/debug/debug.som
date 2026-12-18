@@ -58,16 +58,16 @@ impl Map {
 
     /// What it is called.
     pub fn name(self) -> string {
-        if self == Map::Albedo { return string::from("albedo") }
-        if self == Map::Normals { return string::from("normals") }
-        if self == Map::Depth { return string::from("depth") }
-        if self == Map::Parts { return string::from("parts") }
-        if self == Map::Triangles { return string::from("triangles") }
-        if self == Map::Roughness { return string::from("roughness") }
-        if self == Map::Metallic { return string::from("metallic") }
-        if self == Map::Occlusion { return string::from("occlusion") }
-        if self == Map::Emissive { return string::from("emissive") }
-        string::from("motion")
+        if self == Map::Albedo { return "albedo" }
+        if self == Map::Normals { return "normals" }
+        if self == Map::Depth { return "depth" }
+        if self == Map::Parts { return "parts" }
+        if self == Map::Triangles { return "triangles" }
+        if self == Map::Roughness { return "roughness" }
+        if self == Map::Metallic { return "metallic" }
+        if self == Map::Occlusion { return "occlusion" }
+        if self == Map::Emissive { return "emissive" }
+        "motion"
     }
 }
 
@@ -157,8 +157,8 @@ impl Inspector {
         let map = self.map.time_ms(gpu)
         rows.push(
             pipeline::Row {
-                name: string::from("raster")
-                id: string::from("raster")
+                name: "raster"
+                id: "raster"
                 place: pipeline::Place { stage: 0, pass: 0 }
                 ran: true
                 ms: raster
@@ -166,27 +166,19 @@ impl Inspector {
         )
         rows.push(
             pipeline::Row {
-                name: string::from("pack")
-                id: string::from("pack")
+                name: "pack"
+                id: "pack"
                 place: pipeline::Place { stage: 0, pass: 1 }
                 ran: true
                 ms: pack
             }
         )
         rows.push(
-            pipeline::Row {
-                name: string::from("map")
-                id: string::from("map")
-                place: pipeline::Place { stage: 0, pass: 2 }
-                ran: true
-                ms: map
-            }
+            pipeline::Row { name: "map", id: "map", place: pipeline::Place { stage: 0, pass: 2 }, ran: true, ms: map }
         )
         let ms = raster + pack + map
         let mut stages: List<pipeline::StageRow> = List::empty()
-        stages.push(
-            pipeline::StageRow { name: string::from("G-buffer view"), stage: 0, wanted: true, ran: true, ms, rows }
-        )
+        stages.push(pipeline::StageRow { name: "G-buffer view", stage: 0, wanted: true, ran: true, ms, rows })
         stages
     }
 

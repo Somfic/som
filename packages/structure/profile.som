@@ -25,8 +25,8 @@ impl Profile {
     pub fn crossings(&self, y: f32) -> List<f32> {
         let mut found: List<f32> = List::empty()
         for k in 1..self.points.len {
-            let p = self.points[k - 1]
-            let q = self.points[k]
+            let p = .points[k - 1]
+            let q = .points[k]
             if (p.y - y) * (q.y - y) < 0.0 { found.push(p.x + (q.x - p.x) * (y - p.y) / (q.y - p.y)) }
         }
         sorted(&found)
@@ -34,15 +34,12 @@ impl Profile {
 
     /// The profile with a point wherever it crosses the height `h`, between the two it crosses between: for a cut of that height to have an edge to stop at.
     pub fn with_level(&self, h: f32) -> Profile {
-        let mut out = Profile {
-            points: List::with_capacity(self.points.len + 2)
-            tags: List::with_capacity(self.tags.len + 2)
-        }
+        let mut out = Profile { points: List::with_capacity(.points.len + 2), tags: List::with_capacity(.tags.len + 2) }
         for j in 0..self.points.len {
-            let p = self.points[j]
+            let p = .points[j]
             out.points.push(p)
-            let tag = self.tags.get(j) else continue
-            let q = nth(&self.points, j + 1, p)
+            let tag = .tags.get(j) else continue
+            let q = nth(&.points, j + 1, p)
             if (p.y - h) * (q.y - h) < 0.0 {
                 let t = (h - p.y) / (q.y - p.y)
                 out.points.push(p + (q - p) * t)
@@ -55,10 +52,10 @@ impl Profile {
 
     /// How far along the profile each of its points is from its first: where its pictures are up the faces.
     pub fn lengths(&self) -> List<f32> {
-        let mut out: List<f32> = List::with_capacity(self.points.len)
+        let mut out: List<f32> = List::with_capacity(.points.len)
         let mut gone: f32 = 0.0
         for j in 0..self.points.len {
-            if j > 0 { gone += (self.points[j] - self.points[j - 1]).length }
+            if j > 0 { gone += (.points[j] - .points[j - 1]).length }
             out.push(gone)
         }
         out
@@ -67,6 +64,6 @@ impl Profile {
 
 /// The `i`th tag of `tags`, or none (an empty one) if it hasn't one.
 pub fn tag_at(tags: &List<string>, i: usize) -> string {
-    let got = tags.get(i) else return string::from("")
+    let got = tags.get(i) else return ""
     Share::share(got)
 }

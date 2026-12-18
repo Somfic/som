@@ -39,18 +39,18 @@ fn check(path: string) {
     for _ in 0..skeleton.count { used.push(false) }
     for mesh in &read.meshes {
         for v in 0..mesh.joints.len {
-            let four = mesh.joints.get(v) else continue
+            let four = &mesh.joints[v]
             let weight = mesh.weights.get(v) else continue
             let shares: [f32; 4] = [weight.x, weight.y, weight.z, weight.w]
             for k in 0..4 {
-                if shares[k] <= 0.0 { continue }
-                let u = used.get_mut(four[k] as usize) else continue
+                continue if shares[k] <= 0.0
+                let u = used.get_mut(four[k]) else continue
                 *u = true
             }
         }
     }
     let mut count: usize = 0
-    for u in &used { if u { count += 1 } }
+    for u in &used if u { count += 1 }
     println("  joints a vertex is moved by: {count}")
 }
 
@@ -69,9 +69,7 @@ fn drift(path: string, base_only: bool) {
     let e = world.spawn()
     let mut sim = Simulation::new()
     sim.gravity = false
-    if !sim.add_doll(e, skeleton, Transform::at(vec3(0.0, 1.0, 0.0)), &points, &Ragdoll::new().build(), &joints) {
-        return
-    }
+    return if !sim.add_doll(e, skeleton, Transform::at(vec3(0.0, 1.0, 0.0)), &points, &Ragdoll::new().build(), &joints)
     sim.set_parts(e, by_part)
     if base_only {
         let mut shown: List<bool> = List::empty()
@@ -89,7 +87,7 @@ fn drift(path: string, base_only: bool) {
         let mut guard: usize = 0
         while at >= 0 && guard < 1000 {
             if at as usize == head { below += 1; break }
-            let p = skeleton.parents.get(at as usize) else break
+            let p = skeleton.parents.get(at) else break
             at = *p
             guard += 1
         }
@@ -105,8 +103,8 @@ fn drift(path: string, base_only: bool) {
     let first = out.get(0) else return
     let now = first.pose.places(skeleton)
     let bind = skeleton.bind_pose().places(skeleton)
-    let root = now.get(0) else return
-    let root_bind = bind.get(0) else return
+    let _root = now.get(0) else return
+    let _root_bind = bind.get(0) else return
     let mut far: usize = 0
     let mut worst: f32 = 0.0
     let mut worst_name = string::from("")
@@ -114,16 +112,16 @@ fn drift(path: string, base_only: bool) {
         let a = now.get(j) else continue
         let b = bind.get(j) else continue
         let parent = skeleton.parents.get(j) else continue
-        if *parent < 0 { continue }
-        let pa = now.get(*parent as usize) else continue
-        let pb = bind.get(*parent as usize) else continue
+        continue if *parent < 0
+        let pa = now.get(*parent) else continue
+        let pb = bind.get(*parent) else continue
         let off_length = ((a.position - pa.position).length - (b.position - pb.position).length).abs()
         let off = vec3(off_length, 0.0, 0.0)
         if off.length > 0.05 {
             far += 1
             if off.length > worst {
                 worst = off.length
-                worst_name = Share::share(skeleton.names.get(j) else continue)
+                worst_name = Share::share(&skeleton.names[j])
             }
         }
     }

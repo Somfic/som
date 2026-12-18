@@ -10,9 +10,9 @@ pub struct Fitted {
 /// Where on `ring` (closed) the point `far` round it from its first point is, `along` being how far round each of its points is (`distances`).
 pub fn point_along(ring: &List<Vec2>, along: &List<f32>, far: f32) -> Vec2 {
     let n = ring.len
-    if n == 0 { return vec2(0.0, 0.0) }
+    return vec2(0.0, 0.0) if n == 0
     let whole = nth(along, n, 0.0)
-    if whole <= 0.0 { return ring[0] }
+    return ring[0] if whole <= 0.0
     let mut d = far % whole
     if d < 0.0 { d += whole }
     for i in 0..n {
@@ -50,13 +50,13 @@ pub fn fit_along(ring: &List<Vec2>, unit: f32, gap: f32, margin: f32, sharp: f32
     let mut out: List<Fitted> = List::empty()
     let along = distances(ring)
     let whole = nth(&along, ring.len, 0.0)
-    if whole <= 0.0 || unit <= 0.0 { return out }
+    return out if whole <= 0.0 || unit <= 0.0
     let corners = sharp_corners(ring, sharp)
     if corners.len == 0 {
         let count = (whole / (unit + gap)).round().max(3.0)
         let each = whole / count
         let width = each * unit / (unit + gap)
-        for k in 0..(count as i32) { out.push(Fitted { start: k as f32 * each, width }) }
+        for k in 0..count as i32 { out.push(Fitted { start: k as f32 * each, width }) }
         return out
     }
     for c in 0..corners.len {
@@ -66,11 +66,11 @@ pub fn fit_along(ring: &List<Vec2>, unit: f32, gap: f32, margin: f32, sharp: f32
         // The run, between its margins.
         let begin = from + margin
         let usable = to - from - 2.0 * margin
-        if usable < unit * 0.5 { continue }
+        continue if usable < unit * 0.5
         let count = ((usable + gap) / (unit + gap)).floor().max(1.0)
         let scale = usable / (count * unit + (count - 1.0) * gap)
         let (width, between) = (unit * scale, gap * scale)
-        for k in 0..(count as i32) { out.push(Fitted { start: begin + k as f32 * (width + between), width }) }
+        for k in 0..count as i32 { out.push(Fitted { start: begin + k as f32 * (width + between), width }) }
     }
     out
 }

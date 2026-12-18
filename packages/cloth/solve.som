@@ -5,9 +5,9 @@
 mod fn solved<S: Sheet>(sheet: &S, i: u32, material: Material, dt: f32) -> Vec3 {
     let x = sheet.position(i) else return vec3(0.0, 0.0, 0.0)
     let tied = sheet.anchor(i)
-    if tied && tied.limit <= 0.0 { return x }
+    return x if tied && tied.limit <= 0.0
     let (force, hessian) = force_at(sheet, i, material, dt)
-    if hessian.determinant().abs() <= LEAST_DETERMINANT { return x }
+    return x if hessian.determinant().abs() <= LEAST_DETERMINANT
     let inverse = hessian.inverse() else return x
     kept(sheet, i, x + inverse * force)
 }
@@ -62,7 +62,7 @@ mod fn tethered<S: Sheet>(sheet: &S, i: u32, x: Vec3) -> Vec3 {
     let root = sheet.position(tether.root) else return x
     let off = x - root
     let d = off.length
-    if d > tether.length { return root + off * (tether.length / d) }
+    return root + off * (tether.length / d) if d > tether.length
     x
 }
 
@@ -175,7 +175,7 @@ fn membrane_at<S: Sheet>(sheet: &S, tri: Triangle, i: u32, material: Material) -
 /// hanging cloth is left stretched by as far as they don't get. Both where it is pinned to (`pin`), if it is.
 mod fn starts(x: Vec3, v: Vec3, last: Vec3, pin: Vec3?, gravity: Vec3, dt: f32) -> (Vec3, Vec3) {
     let held = pin
-    if held { return (held, held) }
+    return (held, held) if held
     let pull = gravity.length
     let down = if pull > 0.0 { gravity / pull } else { vec3(0.0, 0.0, 0.0) }
     let fell = ((v - last).dot(down) / dt).clamp(0.0, pull)
@@ -184,18 +184,18 @@ mod fn starts(x: Vec3, v: Vec3, last: Vec3, pin: Vec3?, gravity: Vec3, dt: f32) 
 
 /// Where vertex `i` held by `tied` is pinned to, none if it is free to move at all.
 mod fn pin_of(tied: Anchor?) -> Vec3? {
-    let a = tied else return none
-    if a.limit > 0.0 { return none }
+    let a = tied?
+    return none if a.limit > 0.0
     a.target
 }
 
 /// `touch`, unless it faces against where the vertex is tied (`tied`, with a backstop): a surface facing it from the far side, which it has gone through, and pushed out there it would come out the back of the body. Its
 /// anchor's backstop puts it back instead.
 mod fn facing_it(touch: Touch?, tied: Anchor?) -> Touch? {
-    let t = touch else return none
+    let t = touch?
     let a = tied else return t
-    if !a.backstop { return t }
-    if t.normal.dot(a.normal) < 0.0 { return none }
+    return t if !a.backstop
+    return none if t.normal.dot(a.normal) < 0.0
     t
 }
 
@@ -205,7 +205,7 @@ mod fn finished<S: Sheet>(sheet: &S, i: u32, material: Material, dt: f32) -> Vec
     let before = sheet.was(i) else return vec3(0.0, 0.0, 0.0)
     let keep = (1.0 - material.damping * dt).clamp(0.0, 1.0)
     let mut v = (x - before) / dt * keep
-    if pin_of(sheet.anchor(i)) { return v }
+    return v if pin_of(sheet.anchor(i))
     let m = sheet.mass(i) else return v
     for k in 0..sheet.collider_count() {
         let c = sheet.collider(k) else break

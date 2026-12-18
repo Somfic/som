@@ -22,7 +22,7 @@ pub struct Flag {
 
 impl Detail for Flag {
     fn crest(&self, crest: &Crest, scene: &mut Scene) {
-        if !crest.closed || !(.when)(crest) { return }
+        return if !crest.closed || !(.when)(crest)
         let foot = crest.top_at(crest.centre)
         let top = foot + .height
         let base = lift(crest.centre, foot - 0.3)
@@ -37,7 +37,7 @@ impl Detail for Flag {
         let way2 = if .wind.length > 0.0001 { .wind.normalized } else { vec2(1.0, 0.0) }
         let way = vec3(way2.x, 0.0, way2.y)
         let side = vec3(-way2.y, 0.0, way2.x)
-        let phase = seeded(base, Salt::FlagPhase, scene.built.seed) * 6.2831855
+        let phase = seeded(base, FlagPhase, scene.built.seed) * 6.2831855
         let colour = (.dye)(crest)
         let place = (i: i32, j: i32) => {
             let (u, v) = (i as f32 / ALONG as f32, j as f32 / UP as f32)

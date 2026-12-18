@@ -21,60 +21,56 @@ pub struct Input {
 
 impl Input {
     /// Nothing pressed, held or moved.
-    pub fn idle() -> Input {
-        Input {
-            pressed: [false; sdl::KEYS]
-            held: [false; sdl::KEYS]
-            mouse: vec2(0.0, 0.0)
-            moved: vec2(0.0, 0.0)
-            wheel: 0.0
-            left: false
-            right: false
-            typing: false
-            grabbed: false
-        }
+    pub fn idle() -> Input = Input {
+        pressed: [false; sdl::KEYS]
+        held: [false; sdl::KEYS]
+        mouse: vec2(0.0, 0.0)
+        moved: vec2(0.0, 0.0)
+        wheel: 0.0
+        left: false
+        right: false
+        typing: false
+        grabbed: false
     }
 
     /// What `window` has at the start of the frame, `typing` being whether the user interface has the keyboard. The mouse is as the window had it: `grabbed` is kept.
-    pub fn read(window: &sdl::Window, typing: bool, grabbed: bool) -> Input {
-        Input {
-            pressed: window.pressed_keys()
-            held: window.held_keys()
-            mouse: window.mouse()
-            moved: window.mouse_moved()
-            wheel: window.mouse_wheel()
-            left: window.left_held()
-            right: window.right_held()
-            typing
-            grabbed
-        }
+    pub fn read(window: &sdl::Window, typing: bool, grabbed: bool) -> Input = Input {
+        pressed: window.pressed_keys()
+        held: window.held_keys()
+        mouse: window.mouse()
+        moved: window.mouse_moved()
+        wheel: window.mouse_wheel()
+        left: window.left_held()
+        right: window.right_held()
+        typing
+        grabbed
     }
 
     /// Whether `key` was pressed since the frame before.
     pub fn pressed(&self, key: sdl::Key) -> bool {
         let at = key as usize
-        if at < self.pressed.len { self.pressed[at] } else { false }
+        if at < .pressed.len { .pressed[at] } else { false }
     }
 
     /// Whether `key` is held down.
     pub fn held(&self, key: sdl::Key) -> bool {
         let at = key as usize
-        if at < self.held.len { self.held[at] } else { false }
+        if at < .held.len { .held[at] } else { false }
     }
 
     /// Whether `key` was pressed, and the keyboard is the game's.
-    pub fn typed(&self, key: sdl::Key) -> bool = !self.typing && self.pressed(key)
+    pub fn typed(&self, key: sdl::Key) -> bool = !.typing && .pressed(key)
 
     /// Says `key` was pressed this frame, and is held: for a test.
     pub fn press(&mut self, key: sdl::Key) {
         let at = key as usize
-        if at < self.pressed.len { self.pressed[at] = true }
-        self.hold(key)
+        if at < .pressed.len { .pressed[at] = true }
+        .hold(key)
     }
 
     /// Says `key` is held down: for a test.
     pub fn hold(&mut self, key: sdl::Key) {
         let at = key as usize
-        if at < self.held.len { self.held[at] = true }
+        if at < .held.len { .held[at] = true }
     }
 }

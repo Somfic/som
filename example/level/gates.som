@@ -18,7 +18,7 @@ mod fn gated(outline: &List<Vec2>, gates: &List<Gate>) -> (List<Vec2>, List<f32>
     let n = path.len
     // The gates on each side, in order along it, each with how far along it is as its `at.x`.
     let mut on: List<List<Gate>> = List::with_capacity(n)
-    for i in 0..n { on.push(List::empty()) }
+    for _i in 0..n { on.push(List::empty()) }
     for g in gates {
         let (side, along) = nearest_side(path, g.at)
         let list = on.get_mut(side) else continue
@@ -65,13 +65,13 @@ mod fn gate_sides(
     rise: f32
 ) {
     let n = path.len
-    if e >= n { return }
+    return if e >= n
     let up = vec3(0.0, 1.0, 0.0)
     let f = (e + 1) % n
     let dir2 = (path[f] - path[e]).normalized
     let dir = vec3(dir2.x, 0.0, dir2.y)
     let mut below: List<usize> = List::empty()
-    for j in 0..section.len { if section[j].y <= cut + 0.0001 { below.push(j) } }
+    for j in 0..section.len if section[j].y <= cut + 0.0001 { below.push(j) }
     let mut flat: List<Vec2> = List::with_capacity(below.len + 1)
     for j in &below { flat.push(nth(section, j, ZERO)) }
     // A profile that doesn't come down again (a tower's) is closed along the ground, under where it crosses the cut.
@@ -102,12 +102,10 @@ mod fn gate_sides(
     let mut outer: usize = 0
     let mut inner: usize = 0
     let mut found = false
-    for j in 0..section.len {
-        if (section[j].y - cut).abs() < 0.0001 {
-            if !found { outer = j }
-            inner = j
-            found = true
-        }
+    for j in 0..section.len if (section[j].y - cut).abs() < 0.0001 {
+        if !found { outer = j }
+        inner = j
+        found = true
     }
     if found {
         let width = (path[f] - path[e]).length
@@ -147,7 +145,7 @@ mod fn walk_doors(walls: &List<Wall>, tower: &Tower) -> List<Gate> {
     let n = ring.len
     for wall in walls {
         let walk = wall.style.walk
-        if tower.top - 2.0 < walk + DOOR_HEIGHT { continue }
+        continue if tower.top - 2.0 < walk + DOOR_HEIGHT
         let line = &wall.outline
         let m = line.len
         for i in 0..m {
@@ -156,14 +154,14 @@ mod fn walk_doors(walls: &List<Wall>, tower: &Tower) -> List<Gate> {
                 let (c, d) = (ring[j], ring[(j + 1) % n])
                 let (ab, cd) = (b - a, d - c)
                 let denom = ab.x * cd.y - ab.y * cd.x
-                if denom.abs() < 0.000001 { continue }
+                continue if denom.abs() < 0.000001
                 let diff = c - a
                 let t = (diff.x * cd.y - diff.y * cd.x) / denom
                 let s = (diff.x * ab.y - diff.y * ab.x) / denom
-                if t < 0.0 || t > 1.0 || s < 0.0 || s > 1.0 { continue }
+                continue if t < 0.0 || t > 1.0 || s < 0.0 || s > 1.0
                 let length = cd.length
                 let width = DOOR_WIDTH.min(length - 0.1)
-                if width < 0.6 { continue }
+                continue if width < 0.6
                 let along = (s * length).clamp(width * 0.5 + 0.05, length - width * 0.5 - 0.05)
                 out.push(
                     Gate {

@@ -185,10 +185,10 @@ impl Traced {
 
 impl pipeline::Pass<realtime::Frame> for Traced {
     fn outputs(&self, frame: &realtime::Frame) -> List<pipeline::Output> = realtime::showing(
-        string::from("scattered")
+        "scattered"
         &frame.output.subsurface.before
     )
-    fn name(&self) -> string = string::from("ray traced")
+    fn name(&self) -> string = "ray traced"
     fn runs(&self, frame: &realtime::Frame) -> bool = frame.settings.subsurface.is_traced()
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {
         let model = frame.model.at(0)

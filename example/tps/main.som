@@ -9,21 +9,24 @@ use tria
 fn beside(name: string) -> string? {
     for dir in ["example/tps", "."] {
         let path = "{dir}/{name}"
-        if io::File::exists(path) { return path }
+        return path if io::File::exists(path)
     }
     none
 }
 
 fn level_path() -> string? {
-    for path in ["example/level/level.gltf", "../level/level.gltf"] {
-        if io::File::exists(path) { return path }
-    }
+    for path in ["example/level/level.gltf", "../level/level.gltf"] if io::File::exists(path) { return path }
     none
 }
 
 /// What the player is: Godot's default capsule, a metre across and two metres tall, that stands on slopes of up to 45 degrees and has no stairs to walk up (the level has ramps for them).
-mod fn player_body() -> physics::CharacterDesc {
-    physics::CharacterDesc { radius: 0.5, height: 2.0, mass: 80.0, max_slope: 0.7853982, step_height: 0.0, push: 100.0 }
+mod fn player_body() -> physics::CharacterDesc = physics::CharacterDesc {
+    radius: 0.5
+    height: 2.0
+    mass: 80.0
+    max_slope: 0.7853982
+    step_height: 0.0
+    push: 100.0
 }
 
 fn main() {
@@ -36,10 +39,10 @@ fn main() {
         return
     }
     let mut game = Game::open("third person shooter", 1280, 720)
-    game.cx.gpu.set_owner(string::from("level"))
+    game.cx.gpu.set_owner("level")
     game.dev.shown = false
-    game.status = string::from("W, A, S, D and Space, the mouse looks, Tab gives it back")
-    game.screenshot_file = string::from("tps.png")
+    game.status = "W, A, S, D and Space, the mouse looks, Tab gives it back"
+    game.screenshot_file = "tps.png"
 
     // The level: solid for the player to walk on, and drawn.
     let read = model::Model::load(level_file) else e => {
@@ -65,12 +68,12 @@ fn main() {
 
     // Its feet are planted on the ground it stands on: the legs of its rig, named as the model has them.
     let mut legs = human::Joints::humanoid()
-    legs.left_hip = string::from("thigh.L")
-    legs.left_knee = string::from("shin.L")
-    legs.left_ankle = string::from("foot.L")
-    legs.right_hip = string::from("thigh.R")
-    legs.right_knee = string::from("shin.R")
-    legs.right_ankle = string::from("foot.R")
+    legs.left_hip = "thigh.L"
+    legs.left_knee = "shin.L"
+    legs.left_ankle = "foot.L"
+    legs.right_hip = "thigh.R"
+    legs.right_knee = "shin.R"
+    legs.right_ankle = "foot.R"
     let feet = FootPlacement::of(&robot.skeleton, &legs)
 
     // The player stands in front of the level's lanes, looking along them.
@@ -94,10 +97,10 @@ fn main() {
     // What the demo's own player does: its run cycle travels 3.2 metres a second, and these are its clips.
     who.walk_speed = 3.2
     who.clips = Clips {
-        idle: string::from("Idle-cycle")
-        run: string::from("running_nogun-cycle")
-        rising: string::from("jump_2_upwards-cycle")
-        falling: string::from("jump_4_falling-cycle")
+        idle: "Idle-cycle"
+        run: "running_nogun-cycle"
+        rising: "jump_2_upwards-cycle"
+        falling: "jump_4_falling-cycle"
     }
     world.add(player, who)
     // The camera the player's behaviour places each frame.

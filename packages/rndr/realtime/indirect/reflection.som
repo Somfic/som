@@ -149,10 +149,10 @@ impl TracedReflection {
 
 impl pipeline::Pass<realtime::Frame> for TracedReflection {
     fn outputs(&self, frame: &realtime::Frame) -> List<pipeline::Output> = realtime::showing(
-        string::from("specular")
+        "specular"
         &frame.indirect.specular
     )
-    fn name(&self) -> string = string::from("ray traced")
+    fn name(&self) -> string = "ray traced"
     fn runs(&self, frame: &realtime::Frame) -> bool = match frame.settings.reflections {
         realtime::Reflections::RayTraced => true
         _ => false

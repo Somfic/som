@@ -31,7 +31,7 @@ impl Structure {
         let mut open: List<f32> = List::with_capacity(path.len)
         let mut rise: List<f32> = List::with_capacity(path.len)
         let mut sill: List<f32> = List::with_capacity(path.len)
-        for i in 0..path.len {
+        for _i in 0..path.len {
             open.push(0.0)
             rise.push(0.0)
             sill.push(0.0)
@@ -42,12 +42,12 @@ impl Structure {
     /// Whether the structure is solid at `p`, at height `y`: by how far `p` is out of the outline (in, if it is inside) and where the profile crosses that height (an even number
     /// of places for a wall, solid between two of them; an odd number for a tower, solid inside the last).
     pub fn occupies(&self, p: Vec2, y: f32) -> bool {
-        let far = distance_to(&self.outline, p)
-        let d = if contains(&self.outline, p) { -far } else { far }
-        let crossings = self.profile.crossings(y)
+        let far = distance_to(&.outline, p)
+        let d = if contains(&.outline, p) { -far } else { far }
+        let crossings = .profile.crossings(y)
         let mut solid = crossings.len % 2 == 1
         for c in &crossings {
-            if d < c { return solid }
+            return solid if d < c
             solid = !solid
         }
         solid
@@ -84,13 +84,13 @@ pub struct Facet {
 
 impl Facet {
     /// How far along it the face goes.
-    pub prop length: f32 = self.to - self.from
+    pub prop length: f32 = .to - .from
 
     /// The place on the ground `s` along the side from its start, in the plane of the face.
-    pub fn line_at(&self, s: f32) -> Vec2 = self.start + self.dir * s + self.outward * self.x
+    pub fn line_at(&self, s: f32) -> Vec2 = .start + .dir * s + .outward * .x
 
     /// The place `s` along the side from its start, `y` up, in the plane of the face (`across` from the line: `self.x` for the face itself).
-    pub fn at(&self, s: f32, y: f32, across: f32) -> Vec3 = lift(self.start + self.dir * s + self.outward * across, y)
+    pub fn at(&self, s: f32, y: f32, across: f32) -> Vec3 = lift(.start + .dir * s + .outward * across, y)
 }
 
 /// A corner of a structure that a `Detail` can be made on: where two flat faces of it meet, of one tag and one plane across from the line, the faces of two sides of its outline that
@@ -176,10 +176,10 @@ impl Shade {
 
     /// What a corner tells of it, for a look to be told (`told`): each kept to `FAR`.
     pub fn context(&self) -> Vec4 = vec4(
-        self.drip.min(FAR)
-        self.across.clamp(-FAR, FAR)
-        self.below_top.min(FAR)
-        self.from_middle.clamp(-FAR, FAR)
+        .drip.min(FAR)
+        .across.clamp(-FAR, FAR)
+        .below_top.min(FAR)
+        .from_middle.clamp(-FAR, FAR)
     )
 }
 
@@ -217,7 +217,7 @@ pub struct Scene {
 }
 
 /// Nothing damaged anywhere: what a scene's damage is (`Scene::damage`) until the program says otherwise.
-pub fn intact(p: Vec3) -> f32 = 0.0
+pub fn intact(_p: Vec3) -> f32 = 0.0
 
 impl Scene {
     pub fn new(palette: Palette) -> Scene = Scene {
@@ -233,7 +233,7 @@ impl Scene {
 
     /// Whether `p` (on the ground) is inside the outline of any structure: a ward's courtyard, a tower. A place in front of a face that is not looks out of the whole of what is built.
     pub fn enclosed(&self, p: Vec2) -> bool {
-        for s in &.structures { if contains(&s.outline, p) { return true } }
+        for s in &.structures if contains(&s.outline, p) { return true }
         false
     }
 
@@ -244,7 +244,7 @@ impl Scene {
         for s in &.structures {
             let n = s.outline.len
             for e in 0..n {
-                if nth(&s.open, e, 0.0) <= 0.0 || nth(&s.sill, e, 0.0) > 0.0 { continue }
+                continue if nth(&s.open, e, 0.0) <= 0.0 || nth(&s.sill, e, 0.0) > 0.0
                 let middle = (s.outline[e] + s.outline[(e + 1) % n]) * 0.5
                 best = best.min((middle - p).length)
             }
@@ -266,7 +266,7 @@ impl Scene {
         for fx in [-0.5, -0.25, 0.0, 0.25, 0.5] {
             for fz in [0.3, depth * 0.5, depth + 0.25] {
                 let p = face.line_at(s + fx * width) + face.out * fz
-                if .occupied(p, low) || .occupied(p, high) { return false }
+                return false if .occupied(p, low) || .occupied(p, high)
             }
         }
         true
@@ -276,23 +276,23 @@ impl Scene {
     pub fn occupied(&self, p: Vec2, y: f32) -> bool {
         for k in 0..self.structures.len {
             // Outside its box, or over it, a place is not in it, and its outline needn't be looked at.
-            let found = self.boxes.get(k)
+            let found = .boxes.get(k)
             if found {
                 let b = *found
-                if p.x < b.x || p.x > b.z || p.y < b.y || p.y > b.w || y > nth(&self.tops, k, 1000000000.0) { continue }
+                continue if p.x < b.x || p.x > b.z || p.y < b.y || p.y > b.w || y > nth(&self.tops, k, 1000000000.0)
             }
-            if self.structures[k].occupies(p, y) { return true }
+            return true if self.structures[k].occupies(p, y)
         }
-        for solid in &.solids { if y < solid.top && y >= solid.bottom && contains(&solid.footprint, p) { return true } }
+        for solid in &.solids if y < solid.top && y >= solid.bottom && contains(&solid.footprint, p) { return true }
         false
     }
 
     /// How far along the side `side` of structure `k` (from its start) its face `across` from the line goes, from and to: the outline moved out to there is shorter or longer, by
     /// where its neighbours go.
     pub fn span(&self, k: usize, side: usize, across: f32) -> (f32, f32) {
-        let s = self.structures.get(k) else return (0.0, 0.0)
+        let s = .structures.get(k) else return (0.0, 0.0)
         let n = s.outline.len
-        if n == 0 { return (0.0, 0.0) }
+        return (0.0, 0.0) if n == 0
         let moved = offset(&s.outline, across)
         let start = nth(&s.outline, side, vec2(0.0, 0.0))
         let dir = (nth(&s.outline, (side + 1) % n, start) - start).normalized
@@ -303,45 +303,45 @@ impl Scene {
     /// turn on every flat face of them (so that each sees what those before it made), then on their corners, their ways through and their tops; and then they are swept, with what the details cut out of them. The scene's `built` has
     /// them, and `rings` their rings.
     pub fn build(&mut self, details: &List<any Detail>) {
-        self.boxes = List::with_capacity(self.structures.len)
-        self.tops = List::with_capacity(self.structures.len)
+        .boxes = List::with_capacity(.structures.len)
+        .tops = List::with_capacity(.structures.len)
         for s in &.structures {
             let (found, top) = box_of(s)
-            self.boxes.push(found)
-            self.tops.push(top)
+            .boxes.push(found)
+            .tops.push(top)
         }
-        let mut all: List<List<Facet>> = List::with_capacity(self.structures.len)
+        let mut all: List<List<Facet>> = List::with_capacity(.structures.len)
         for k in 0..self.structures.len { all.push(facets_of(self, k)) }
         // A phase at a time (`Detail::phase`), every site of it: so that what takes up space is there before a hole is cut, and the holes before what is made by them.
-        for phase in [Phase::Claim, Phase::Cut, Phase::Dress] {
+        for phase in [Claim, Cut, Dress] {
             // Each detail in turn on every face, so that one sees what those before it made anywhere.
             for detail in details {
-                if detail.phase() != phase { continue }
+                continue if detail.phase() != phase
                 for facets in &all {
                     for facet in facets { detail.apply(facet, self) }
                 }
             }
             for k in 0..all.len {
-                let facets = all.get(k) else continue
+                let facets = &all[k]
                 let corners = corners_of(self, k, facets)
                 for corner in &corners {
-                    for detail in details { if detail.phase() == phase { detail.corner(corner, self) } }
+                    for detail in details if detail.phase() == phase { detail.corner(corner, self) }
                 }
             }
             // Where the faces of two structures meet.
             for corner in &junctions_of(self, &all) {
-                for detail in details { if detail.phase() == phase { detail.corner(corner, self) } }
+                for detail in details if detail.phase() == phase { detail.corner(corner, self) }
             }
             // The ways through.
             for k in 0..self.structures.len {
                 for gap in &gaps_of(self, k) {
-                    for detail in details { if detail.phase() == phase { detail.gap(gap, self) } }
+                    for detail in details if detail.phase() == phase { detail.gap(gap, self) }
                 }
             }
             // The tops.
             for k in 0..self.structures.len {
                 for crest in &crests_of(self, k) {
-                    for detail in details { if detail.phase() == phase { detail.crest(crest, self) } }
+                    for detail in details if detail.phase() == phase { detail.crest(crest, self) }
                 }
             }
         }
@@ -361,7 +361,7 @@ mod fn facets_of(scene: &Scene, k: usize) -> List<Facet> {
     let tags = &s.profile.tags
     let n = path.len
     for e in 0..n {
-        if nth(&s.open, e, 0.0) > 0.0 { continue }
+        continue if nth(&s.open, e, 0.0) > 0.0
         let f = (e + 1) % n
         let dir = (path[f] - path[e]).normalized
         let outward = outward(path[e], path[f])
@@ -380,7 +380,7 @@ mod fn facets_of(scene: &Scene, k: usize) -> List<Facet> {
             while last + 1 < points.len {
                 let a = nth(points, last, p)
                 let b = nth(points, last + 1, a)
-                if (a.x - b.x).abs() > 0.0001 || (b.y > a.y) != up || tag_at(tags, last) != tag { break }
+                break if (a.x - b.x).abs() > 0.0001 || (b.y > a.y) != up || tag_at(tags, last) != tag
                 last += 1
             }
             let end = nth(points, last, p)
@@ -428,9 +428,9 @@ pub @const RUN_TURN: f32 = 0.2
 /// Whether the face `b` carries on from the face `a`: it is of the next side, of the same stretch of the profile (tag, plane, heights, way), and the outline turns less than `RUN_TURN` from one to the
 /// other. `n` is how many sides the outline has.
 mod fn carries_on(a: &Facet, b: &Facet, n: usize) -> bool {
-    if n == 0 { return false }
-    if b.side != (a.side + 1) % n || a.tag != b.tag || a.sign != b.sign { return false }
-    if (a.x - b.x).abs() > 0.0001 || (a.y0 - b.y0).abs() > 0.0001 || (a.y1 - b.y1).abs() > 0.0001 { return false }
+    return false if n == 0
+    return false if b.side != (a.side + 1) % n || a.tag != b.tag || a.sign != b.sign
+    return false if (a.x - b.x).abs() > 0.0001 || (a.y0 - b.y0).abs() > 0.0001 || (a.y1 - b.y1).abs() > 0.0001
     let cross = a.dir.x * b.dir.y - a.dir.y * b.dir.x
     cross.abs().atan2(a.dir.dot(b.dir)) < RUN_TURN
 }
@@ -445,13 +445,13 @@ fn link_runs(facets: &mut List<Facet>, n: usize) {
     let count = facets.len
     let mut before_it: List<usize> = List::with_capacity(count)
     let mut after_it: List<usize> = List::with_capacity(count)
-    for i in 0..count {
+    for _i in 0..count {
         before_it.push(count)
         after_it.push(count)
     }
     for i in 0..count {
         for j in 0..count {
-            let (a, b) = (facets.get(j) else continue, facets.get(i) else continue)
+            let (a, b) = (&facets[j], &facets[i])
             if i != j && carries_on(a, b, n) {
                 put(&mut before_it, i, j)
                 put(&mut after_it, j, i)
@@ -469,7 +469,7 @@ fn link_runs(facets: &mut List<Facet>, n: usize) {
             at = nth(&before_it, at, count)
             steps += 1
         }
-        if at != i { continue }
+        continue if at != i
         let mut lowest = i
         let mut cur = nth(&after_it, i, count)
         let mut guard = 0
@@ -500,7 +500,7 @@ fn link_runs(facets: &mut List<Facet>, n: usize) {
             guard += 1
         }
         let side = side_of(facets, head)
-        let f = facets.get_mut(i) else continue
+        let f = &mut facets[i]
         f.run = side
         f.before = before
         f.total = walked
@@ -513,15 +513,13 @@ mod fn corners_of(scene: &Scene, k: usize, facets: &List<Facet>) -> List<Corner>
     let mut out: List<Corner> = List::empty()
     let s = scene.structures.get(k) else return out
     let n = s.outline.len
-    if n < 3 { return out }
+    return out if n < 3
     for leaving in facets {
         let coming_side = (leaving.side + n - 1) % n
         for coming in facets {
-            if coming.side != coming_side || coming.tag != leaving.tag || (coming.x - leaving.x).abs() > 0.0001 {
-                continue
-            }
+            continue if coming.side != coming_side || coming.tag != leaving.tag || (coming.x - leaving.x).abs() > 0.0001
             let (y0, y1) = (leaving.y0.max(coming.y0), leaving.y1.min(coming.y1))
-            if y1 - y0 < 0.1 { continue }
+            continue if y1 - y0 < 0.1
             let at = nth(&offset(&s.outline, leaving.x), leaving.side, vec2(0.0, 0.0))
             // The turn from one side to the next, which way, and so whether it is a corner of the stone: the outline turning the positive way is one for a face the profile goes up
             // (the stone inside the outline), and the other way for a face it goes down.
@@ -563,22 +561,20 @@ mod fn corners_of(scene: &Scene, k: usize, facets: &List<Facet>) -> List<Corner>
 mod fn junctions_of(scene: &Scene, all: &List<List<Facet>>) -> List<Corner> {
     let mut out: List<Corner> = List::empty()
     for i in 0..all.len {
-        for j in (i + 1)..all.len {
+        for j in i + 1..all.len {
             // Two structures whose boxes don't meet have no faces that do.
-            if !boxes_meet(scene, i, j) { continue }
-            let (here, there) = (all.get(i) else continue, all.get(j) else continue)
+            continue if !boxes_meet(scene, i, j)
+            let (here, there) = (&all[i], &all[j])
             for a in here {
                 for b in there {
                     let found = junction(scene, a, b) else continue
                     // Where two sides of one structure meet the other's face at a vertex of it, once.
                     let mut seen = false
-                    for c in &out {
-                        if c.structure == found.structure
-                            && c.joins
-                            && (c.at - found.at).length < 0.15
-                            && (c.y0 - found.y0).abs() < 0.01
-                            && (c.y1 - found.y1).abs() < 0.01 { seen = true }
-                    }
+                    for c in &out if c.structure == found.structure
+                        && c.joins
+                        && (c.at - found.at).length < 0.15
+                        && (c.y0 - found.y0).abs() < 0.01
+                        && (c.y1 - found.y1).abs() < 0.01 { seen = true }
                     if !seen { out.push(found) }
                 }
             }
@@ -592,22 +588,17 @@ mod fn junctions_of(scene: &Scene, all: &List<List<Facet>>) -> List<Corner> {
 mod fn junction(scene: &Scene, a: &Facet, b: &Facet) -> Corner? {
     let (pa, pb) = (a.start + a.outward * a.x, b.start + b.outward * b.x)
     let denom = a.dir.x * b.dir.y - a.dir.y * b.dir.x
-    if denom.abs() < 0.2 { return none }
+    return none if denom.abs() < 0.2
     let diff = pb - pa
     let sa = (diff.x * b.dir.y - diff.y * b.dir.x) / denom
     let sb = (diff.x * a.dir.y - diff.y * a.dir.x) / denom
     let tolerance = 0.05
-    if sa < a.from - tolerance || sa > a.to + tolerance || sb < b.from - tolerance || sb > b.to + tolerance {
-        return none
-    }
+    return none if sa < a.from - tolerance || sa > a.to + tolerance || sb < b.from - tolerance || sb > b.to + tolerance
     let (y0, y1) = (a.y0.max(b.y0), a.y1.min(b.y1))
-    if y1 - y0 < 0.1 { return none }
+    return none if y1 - y0 < 0.1
     let at = pa + a.dir * sa
     let middle = (y0 + y1) * 0.5
-    let (other_a, other_b) = (
-        scene.structures.get(b.structure) else return none
-        scene.structures.get(a.structure) else return none
-    )
+    let (other_a, other_b) = (scene.structures.get(b.structure)?, scene.structures.get(a.structure)?)
     // Each face goes on from the place the way the other structure doesn't cover it: it is stone there, if it is.
     let toward_a = if other_a.occupies(at + a.dir * 0.6 + a.out * 0.1, middle) { -a.dir } else { a.dir }
     let toward_b = if other_b.occupies(at + b.dir * 0.6 + b.out * 0.1, middle) { -b.dir } else { b.dir }
@@ -667,13 +658,11 @@ struct Flat {
 fn told_at(marks: &List<Cut>, top: f32, s: f32, y: f32) -> Vec4 {
     let mut drip = FAR
     let mut across = FAR
-    for c in marks {
-        if (s - c.s).abs() <= c.half.x + DRIP + 0.0001 && y < c.y - c.half.y + 0.0001 {
-            let d = c.y - c.half.y - y
-            if d < drip {
-                drip = d
-                across = s - c.s
-            }
+    for c in marks if (s - c.s).abs() <= c.half.x + DRIP + 0.0001 && y < c.y - c.half.y + 0.0001 {
+        let d = c.y - c.half.y - y
+        if d < drip {
+            drip = d
+            across = s - c.s
         }
     }
     vec4(drip.min(FAR), across.clamp(-FAR, FAR), (top - y).min(FAR), FAR)
@@ -696,7 +685,7 @@ fn flat_piece(
     painted: usize
     marks: &List<Cut>
 ) {
-    if sb - sa < 0.0003 || yb - ya < 0.0003 { return }
+    return if sb - sa < 0.0003 || yb - ya < 0.0003
     let at = (s: f32, y: f32) => lift(f.start + f.dir * s + f.shift, y)
     let uv = (s: f32, y: f32) => vec2(f.u + s, f.va + (y - f.ya) * f.dv)
     let told = (s: f32, y: f32) => told_at(marks, f.y1, s, y)
@@ -762,12 +751,10 @@ fn flat_face(
     painted: usize
 ) {
     let mut mine: List<Cut> = List::empty()
-    for c in cuts {
-        if c.y + c.half.y > f.y0 + 0.0003
-            && c.y - c.half.y < f.y1 - 0.0003
-            && c.s + c.half.x > f.s0
-            && c.s - c.half.x < f.s1 { mine.push(c) }
-    }
+    for c in cuts if c.y + c.half.y > f.y0 + 0.0003
+        && c.y - c.half.y < f.y1 - 0.0003
+        && c.s + c.half.x > f.s0
+        && c.s - c.half.x < f.s1 { mine.push(c) }
     // What runs down: the holes, and the marks that run down as they do.
     let mut marks: List<Cut> = List::with_capacity(mine.len + drips.len)
     for c in &mine { marks.push(c) }
@@ -788,23 +775,21 @@ fn flat_face(
     for i in 1..along.len {
         let a = along[i - 1]
         let b = along[i]
-        if b - a < 0.0003 { continue }
+        continue if b - a < 0.0003
         let middle = (a + b) * 0.5
         // The heights the slab is cut at: the bottoms and tops of the holes across it, and the feet of what runs down it.
         let mut levels: List<f32> = List::empty()
         let mut holed = false
-        for c in &mine {
-            if middle > c.s - c.half.x && middle < c.s + c.half.x {
-                levels.push((c.y - c.half.y).clamp(f.y0, f.y1))
-                levels.push((c.y + c.half.y).clamp(f.y0, f.y1))
-                holed = true
-            }
+        for c in &mine if middle > c.s - c.half.x && middle < c.s + c.half.x {
+            levels.push((c.y - c.half.y).clamp(f.y0, f.y1))
+            levels.push((c.y + c.half.y).clamp(f.y0, f.y1))
+            holed = true
         }
         for c in &marks {
             let foot = c.y - c.half.y
             if (middle - c.s).abs() < c.half.x + DRIP && foot > f.y0 && foot < f.y1 { levels.push(foot) }
         }
-        if !holed && levels.len == 0 { continue }
+        continue if !holed && levels.len == 0
         flat_piece(built, tag, f, clear, a, f.y0, f.y1, paints, painted, &marks)
         levels.push(f.y0)
         levels.push(f.y1)
@@ -813,12 +798,10 @@ fn flat_face(
             let (low, high) = (heights[k - 1], heights[k])
             let half_way = (low + high) * 0.5
             let mut in_a_hole = false
-            for c in &mine {
-                if middle > c.s - c.half.x
-                    && middle < c.s + c.half.x
-                    && half_way > c.y - c.half.y
-                    && half_way < c.y + c.half.y { in_a_hole = true }
-            }
+            for c in &mine if middle > c.s - c.half.x
+                && middle < c.s + c.half.x
+                && half_way > c.y - c.half.y
+                && half_way < c.y + c.half.y { in_a_hole = true }
             if !in_a_hole { flat_piece(built, tag, f, a, b, low, high, paints, painted, &marks) }
         }
         clear = b
@@ -854,17 +837,19 @@ fn sweep(
         let cut = nth(&structure.open, e, 0.0)
         let sill = nth(&structure.sill, e, 0.0)
         let mut here: List<Cut> = List::empty()
-        for c in cuts { if c.structure == k && c.side == e { here.push(c) } }
+        for c in cuts if c.structure == k && c.side == e { here.push(c) }
         for m in 1..section.len {
             let j = m - 1
             let p = section[j]
             let q = section[m]
-            if cut > 0.0 && p.y <= cut + 0.0001 && q.y <= cut + 0.0001 && p.y >= sill - 0.0001 && q.y >= sill - 0.0001 {
-                continue
-            }
+            continue if cut > 0.0
+                && p.y <= cut + 0.0001
+                && q.y <= cut + 0.0001
+                && p.y >= sill - 0.0001
+                && q.y >= sill - 0.0001
             // Which way the face looks: across the section, away from the stone (which is on the left of the way the section goes).
             let d = q - p
-            let facing = out3 * d.y + up * (-d.x)
+            let facing = out3 * d.y + up * -d.x
             let v0 = nth(&up_the, j, 0.0)
             let v1 = nth(&up_the, m, 0.0)
             let tag = tag_at(&structure.profile.tags, j)
@@ -872,9 +857,9 @@ fn sweep(
             let b = ring_point(&rings, j, f)
             if (p.x - q.x).abs() < 0.0001 && (q.y - p.y).abs() > 0.0001 {
                 let mut on: List<Cut> = List::empty()
-                for c in &here { if (c.x - p.x).abs() < 0.0003 { on.push(c) } }
+                for c in &here if (c.x - p.x).abs() < 0.0003 { on.push(c) }
                 let mut marks: List<Cut> = List::empty()
-                for c in drips { if c.structure == k && c.side == e && (c.x - p.x).abs() < 0.0003 { marks.push(c) } }
+                for c in drips if c.structure == k && c.side == e && (c.x - p.x).abs() < 0.0003 { marks.push(c) }
                 let dir = (b - a).normalized
                 let flat = Flat {
                     start: path[e]
@@ -974,8 +959,8 @@ pub @const EDGE_TURN: f32 = 0.6
 /// How far the closed outline `path` turns at its point `i`, in radians: 0 going straight on.
 mod fn turn_at(path: &List<Vec2>, i: usize) -> f32 {
     let n = path.len
-    if n < 3 || i >= n { return 0.0 }
+    return 0.0 if n < 3 || i >= n
     let (u, v) = (path[i] - path[(i + n - 1) % n], path[(i + 1) % n] - path[i])
-    if u.length < 0.000001 || v.length < 0.000001 { return 0.0 }
+    return 0.0 if u.length < 0.000001 || v.length < 0.000001
     (u.x * v.y - u.y * v.x).abs().atan2(u.dot(v))
 }

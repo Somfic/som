@@ -63,5 +63,5 @@ impl Wear {
     }
 
     /// Whether it is not worn at all.
-    pub prop is_none: bool = self.slope <= 0.0 && self.jitter <= 0.0 && self.widths <= 0.0 && self.chip <= 0.0
+    pub prop is_none: bool = .slope <= 0.0 && .jitter <= 0.0 && .widths <= 0.0 && .chip <= 0.0
 }

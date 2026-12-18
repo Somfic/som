@@ -103,10 +103,10 @@ impl TracedBounce {
 
 impl pipeline::Pass<realtime::Frame> for TracedBounce {
     fn outputs(&self, frame: &realtime::Frame) -> List<pipeline::Output> = realtime::showing(
-        string::from("diffuse")
+        "diffuse"
         &frame.indirect.diffuse
     )
-    fn name(&self) -> string = string::from("ray traced")
+    fn name(&self) -> string = "ray traced"
     fn runs(&self, frame: &realtime::Frame) -> bool = frame.settings.global_illumination
         == realtime::GlobalIllumination::RayTraced
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {

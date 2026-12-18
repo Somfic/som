@@ -60,7 +60,7 @@ impl ShadowPicture {
 }
 
 impl pipeline::Pass<realtime::Frame> for ShadowPicture {
-    fn name(&self) -> string = string::from("shadow map picture")
+    fn name(&self) -> string = "shadow map picture"
     fn runs(&self, frame: &realtime::Frame) -> bool = frame.inspect.show_shadow_map
         && frame.shadows.shadowed
         && frame.draws_shadow_maps()

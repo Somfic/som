@@ -18,7 +18,7 @@ pub fn inradius(radius: f32, sides: usize) -> f32 = radius * (3.1415927 / sides.
 /// Pictures are laid on along the ring and up the profile, as a swept structure's are.
 pub fn turned(built: &mut Built, ring: &List<Vec2>, profile: &Profile) {
     let n = ring.len
-    if n < 3 { return }
+    return if n < 3
     let section = &profile.points
     let mut rings: List<List<Vec2>> = List::with_capacity(section.len)
     // A ring that comes in to the middle is the middle exactly: its corners, each moved in on its own, are a hair apart, and a face between two of them would be a sliver turned any way.
@@ -42,7 +42,7 @@ pub fn turned(built: &mut Built, ring: &List<Vec2>, profile: &Profile) {
             let j = m - 1
             let (p, q) = (section[j], section[m])
             let d = q - p
-            let facing = out3 * d.y + up * (-d.x)
+            let facing = out3 * d.y + up * -d.x
             let (v0, v1) = (nth(&up_the, j, 0.0), nth(&up_the, m, 0.0))
             let tag = tag_at(&profile.tags, j)
             let (a, b) = (ring_point(&rings, j, e), ring_point(&rings, j, f))

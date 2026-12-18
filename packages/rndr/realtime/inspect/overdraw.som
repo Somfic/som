@@ -37,7 +37,7 @@ impl Overdraw {
 }
 
 impl pipeline::Pass<realtime::Frame> for Overdraw {
-    fn name(&self) -> string = string::from("overdraw")
+    fn name(&self) -> string = "overdraw"
     fn runs(&self, frame: &realtime::Frame) -> bool = frame.view == realtime::SHOW_OVERDRAW
         || frame.view == realtime::SHOW_LAYERS
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {

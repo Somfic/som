@@ -3,12 +3,12 @@
 /// Lime mortar, weathered as `W` says.
 pub fn mortar<W: looks::Weather>() -> kit::Material = kit::Material {
     look: kit::Shader { make: () => gbuffer::Look::of(looks::weathered<W>) }
-    ..kit::Material::painted(string::from("mortar"), mortar_painter())
+    ..kit::Material::painted("mortar", mortar_painter())
 }
 
 /// Lime mortar, a metre across: pale, sandy and rough, grainy where it has crumbled. What fills the joints of what is laid in stones too (`kit::Material::seamed`).
 pub fn mortar_painter() -> painting::Painter = painting::Painter {
-    name: string::from("mortar")
+    name: "mortar"
     size: 512
     metres: 1.0
     depth: 0.01

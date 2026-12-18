@@ -37,7 +37,7 @@ impl Detail for Hoarding {
             0
             0
         )
-        if !(.when)(&spot) { return }
+        return if !(.when)(&spot)
         let reach = .project
         // A run is built a side at a time, each side's piece of it as far along as the sides' faces go at each plane out of the face, so that the planes meet and nothing is between them.
         // The margin is left only at the run's ends.
@@ -67,7 +67,7 @@ impl Detail for Hoarding {
         let (a1, b1) = scene.span(face.structure, face.side, face.x + face.sign * reach)
         let lo = (z: f32) => a0 + (a1 - a0) * z / reach + if starts { margin } else { 0.0 }
         let hi = (z: f32) => b0 + (b1 - b0) * z / reach - if ends { margin } else { 0.0 }
-        if hi(0.0) - lo(0.0) < .bay * 0.5 { return }
+        return if hi(0.0) - lo(0.0) < .bay * 0.5
         let bays = ((hi(0.0) - lo(0.0)) / .bay).round().max(1.0) as i32
         let (along, up) = (vec3(face.dir.x, 0.0, face.dir.y), vec3(0.0, 1.0, 0.0))
         let out = vec3(face.out.x, 0.0, face.out.y)
@@ -78,9 +78,9 @@ impl Detail for Hoarding {
         let built = &mut scene.built
         // The floor's top is 5 centimetres over its joists.
         let deck = 0.05
-        for i in 0..(bays + 1) {
+        for i in 0..bays + 1 {
             // Where two pieces meet the one before has the joist, the post and the rafter.
-            if i == 0 && !closed_start { continue }
+            continue if i == 0 && !closed_start
             let f = i as f32 / bays as f32
             // A joist across, back into the face, and a strut from the front of it back down to the face.
             built.brush(
@@ -145,7 +145,7 @@ impl Detail for Hoarding {
             for k in 0..count {
                 let f = (i as f32 + k as f32 / count as f32) / bays as f32
                 let centre = (k as f32 + 0.5) / count as f32
-                let uneven = (seeded(at(f, 0.0, reach), Salt::HoardingPlank, built.seed) - 0.5) * 0.08
+                let uneven = (seeded(at(f, 0.0, reach), HoardingPlank, built.seed) - 0.5) * 0.08
                 let origin = at(f, 0.0, reach - 0.05) + along * 0.004
                 let size = vec3(width - 0.008, 0.0, 0.05)
                 if .shutter > 0.0 && centre > 0.5 - .shutter * 0.5 && centre < 0.5 + .shutter * 0.5 {
@@ -206,7 +206,7 @@ impl Detail for Hoarding {
         }
         // The ends of the run, closed from the face to the front, as high as the roof is where each is.
         for end in 0..2 {
-            if (end == 0 && !closed_start) || (end == 1 && !closed_end) { continue }
+            if end == 0 && !closed_start || end == 1 && !closed_end { continue }
             let (f, push, facing) = if end == 0 { (0.0, -(.post * 0.5 + 0.01), -along) } else {
                 (1.0, .post * 0.5 + 0.01, along)
             }

@@ -47,10 +47,10 @@ impl Diffusion {
 
 impl pipeline::Pass<realtime::Frame> for Diffusion {
     fn outputs(&self, frame: &realtime::Frame) -> List<pipeline::Output> = realtime::showing(
-        string::from("scattered")
+        "scattered"
         &frame.output.subsurface.before
     )
-    fn name(&self) -> string = string::from("screen space")
+    fn name(&self) -> string = "screen space"
     fn runs(&self, frame: &realtime::Frame) -> bool = match frame.settings.subsurface {
         realtime::Subsurface::ScreenSpace(_) => true
         _ => false

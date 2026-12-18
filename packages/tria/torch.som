@@ -79,14 +79,14 @@ impl Grip {
     /// The grip of a Mixamo rig's hand on `side` (`"Left"` or `"Right"`): `{side}Arm`, `{side}ForeArm`, `{side}Hand` and the fingers `{side}HandIndex1` to `{side}HandPinky3` and the thumb `{side}HandThumb1` to 3.
     /// `front` is which way the model faces as it is loaded. None if the skeleton hasn't those joints.
     pub fn mixamo(skeleton: &anim::Skeleton, side: string, front: Vec3) -> Grip? {
-        let shoulder = skeleton.index_of(&"{side}Arm") else return none
-        let elbow = skeleton.index_of(&"{side}ForeArm") else return none
-        let hand = skeleton.index_of(&"{side}Hand") else return none
+        let shoulder = skeleton.index_of(&"{side}Arm")?
+        let elbow = skeleton.index_of(&"{side}ForeArm")?
+        let hand = skeleton.index_of(&"{side}Hand")?
         let mut fingers: List<List<usize>> = List::empty()
         for finger in ["Index", "Middle", "Ring", "Pinky", "Thumb"] {
             let mut chain: List<usize> = List::empty()
             for k in 1..4 {
-                let joint = skeleton.index_of(&"{side}Hand{finger}{k}") else return none
+                let joint = skeleton.index_of(&"{side}Hand{finger}{k}")?
                 chain.push(joint)
             }
             fingers.push(chain)
@@ -112,19 +112,19 @@ impl Grip {
     /// Where the handle goes in the hand, from the skeleton as it is built: across the palm at the knuckles, up from the little finger to the index, as far into the palm as the handle is thick.
     fn find_frame(&mut self, skeleton: &anim::Skeleton) {
         let places = skeleton.bind_pose().places(skeleton)
-        let hand = *(places.get(self.hand) else return)
-        let index = (places.get(*((self.fingers.get(0) else return).get(0) else return)) else return).position
-        let middle = (places.get(*((self.fingers.get(1) else return).get(0) else return)) else return).position
-        let pinky = (places.get(*((self.fingers.get(3) else return).get(0) else return)) else return).position
-        let thumb = (places.get(*((self.fingers.get(4) else return).get(1) else return)) else return).position
+        let hand = *(places.get(.hand) else return)
+        let index = (places.get(*((.fingers.get(0) else return).get(0) else return)) else return).position
+        let middle = (places.get(*((.fingers.get(1) else return).get(0) else return)) else return).position
+        let pinky = (places.get(*((.fingers.get(3) else return).get(0) else return)) else return).position
+        let thumb = (places.get(*((.fingers.get(4) else return).get(1) else return)) else return).position
         let up = (index - pinky).normalized
         let along = square_to(middle - hand.position, up, vec3(1.0, 0.0, 0.0))
         let across = along.cross(up)
         // The palm is the side the thumb is on.
-        self.palm = if (thumb - hand.position).dot(across) >= 0.0 { 1.0 } else { -1.0 }
-        let centre = middle + along * 0.01 + across * (self.palm * (self.radius + 0.02))
+        .palm = if (thumb - hand.position).dot(across) >= 0.0 { 1.0 } else { -1.0 }
+        let centre = middle + along * 0.01 + across * (.palm * (.radius + 0.02))
         let turned = turn_of_axes(along, up, across)
-        self.frame = hand.inverse * Transform::new(centre, turned)
+        .frame = hand.inverse * Transform::new(centre, turned)
     }
 
     /// The hand in `pose` turned to hold the handle upright, leaning forward by `lean`, the fingers going the way the forearm does as far as they can square to it; the figure is at `place`. Done before the
@@ -132,36 +132,36 @@ impl Grip {
     /// made of the arm.
     pub fn turn_hand(&self, skeleton: &anim::Skeleton, pose: &mut anim::Pose, place: Transform) {
         let up = vec3(0.0, 1.0, 0.0)
-        let forward = square_to(place.rotation.rotate(self.front), up, vec3(1.0, 0.0, 0.0))
+        let forward = square_to(place.rotation.rotate(.front), up, vec3(1.0, 0.0, 0.0))
         let places = pose.places(skeleton)
-        let elbow = (place * *(places.get(self.elbow) else return)).position
-        let current = *(places.get(self.hand) else return)
+        let elbow = (place * *(places.get(.elbow) else return)).position
+        let current = *(places.get(.hand) else return)
         let hand_now = place * current
-        let handle = (up * self.lean.cos() + forward * self.lean.sin()).normalized
+        let handle = (up * .lean.cos() + forward * .lean.sin()).normalized
         let fingers_way = square_to(hand_now.position - elbow, handle, forward)
         let wanted = turn_of_axes(fingers_way, handle, fingers_way.cross(handle))
-        let hand_in_model = place.rotation.inverse * wanted * self.frame.rotation.inverse
-        ik::turn_joint(skeleton, pose, self.hand, (hand_in_model * current.rotation.inverse).normalized)
+        let hand_in_model = place.rotation.inverse * wanted * .frame.rotation.inverse
+        ik::turn_joint(skeleton, pose, .hand, (hand_in_model * current.rotation.inverse).normalized)
     }
 
     /// The hand's joint, and whether it is the left.
-    pub fn hand_joint(&self) -> usize = self.hand
-    pub fn left(&self) -> bool = self.side > 0.0
+    pub fn hand_joint(&self) -> usize = .hand
+    pub fn left(&self) -> bool = .side > 0.0
 
     /// Where what is held is in the model, in `pose`.
     pub fn held(&self, skeleton: &anim::Skeleton, pose: &anim::Pose) -> Transform {
         let places = pose.places(skeleton)
-        let hand = *(places.get(self.hand) else return Transform::identity())
-        hand * self.frame
+        let hand = *(places.get(.hand) else return Transform::identity())
+        hand * .frame
     }
 }
 
 impl ecs::Inspect for Grip {
-    fn icon() -> string = string::from("hand")
+    fn icon() -> string = "hand"
 
     fn inspect(&mut self, v: &mut any ecs::Visitor) {
         let plain = ecs::Look::plain()
-        v.boolean("holding", &mut self.on, &plain)
+        v.boolean("holding", &mut .on, &plain)
         let metres = ecs::Look::of(
             none
             none
@@ -172,49 +172,49 @@ impl ecs::Inspect for Grip {
             ecs::Tooltip::of("where the wrist is from the shoulder: ahead, up, out")
             none
         )
-        v.vec3("reach", &mut self.reach, &metres)
-        v.float("lean", &mut self.lean, &plain)
+        v.vec3("reach", &mut .reach, &metres)
+        v.float("lean", &mut .lean, &plain)
     }
 }
 
 impl Behaviour for Grip {
     /// After the gait and the feet, before the ragdoll: the arm to where the hand is held, the hand turned to hold the handle upright, and the fingers round it.
     fn late_update(&mut self, me: ecs::Entity, world: &mut ecs::World, cx: &mut Context) {
-        if !self.on { return }
+        return if !self.on
         {
             let player = world.get<Player>(me)
-            if player && player.limp { return }
+            return if player && player.limp
         }
         let actor = world.get_mut<Actor>(me) else return
         let skeleton = &actor.character.skeleton
         let place = actor.character.place
         let up = vec3(0.0, 1.0, 0.0)
-        let forward = square_to(place.rotation.rotate(self.front), up, vec3(1.0, 0.0, 0.0))
+        let forward = square_to(place.rotation.rotate(.front), up, vec3(1.0, 0.0, 0.0))
         let right = forward.cross(up)
-        let out = -right * self.side
+        let out = -right * .side
         let in_model = place.inverse
         // The arm: the wrist ahead of the shoulder, a little down and out, the elbow bending down and out.
         let places = actor.character.pose.places(skeleton)
-        let shoulder = (place * *(places.get(self.shoulder) else return)).position
-        let wrist = shoulder + forward * self.reach.x + up * self.reach.y + out * self.reach.z
+        let shoulder = (place * *(places.get(.shoulder) else return)).position
+        let wrist = shoulder + forward * .reach.x + up * .reach.y + out * .reach.z
         let pole = shoulder - up * 0.6 + out * 0.5 - forward * 0.2
         ik::two_bone(
             skeleton
             &mut actor.character.pose
-            self.shoulder
-            self.elbow
-            self.hand
+            .shoulder
+            .elbow
+            .hand
             in_model.point(wrist)
             in_model.point(pole)
         )
-        self.turn_hand(skeleton, &mut actor.character.pose, place)
+        .turn_hand(skeleton, &mut actor.character.pose, place)
         // The fingers, each joint curled round the handle, the hand out, until the next is against it.
-        let held = self.held(skeleton, &actor.character.pose)
+        let held = .held(skeleton, &actor.character.pose)
         let axis = held.rotation.rotate(vec3(0.0, 1.0, 0.0))
-        for chain in &self.fingers {
+        for chain in &.fingers {
             for k in 0..chain.len {
-                let joint = *(chain.get(k) else continue)
-                curl(skeleton, &mut actor.character.pose, chain, k, joint, held.position, axis, self.radius + FINGER)
+                let joint = chain[k]
+                curl(skeleton, &mut actor.character.pose, chain, k, joint, held.position, axis, .radius + FINGER)
             }
         }
     }
@@ -236,7 +236,7 @@ fn curl(
         let places = p.places(skeleton)
         let here = (places.get(joint) else return vec3(0.0, 0.0, 0.0)).position
         let next = chain.get(k + 1)
-        if next { return (places.get(*next) else return here).position }
+        return (places.get(*next) else return here).position if next
         let before = chain.get(k - 1) else return here
         let back = (places.get(*before) else return here).position
         here + (here - back) * 0.8
@@ -253,7 +253,7 @@ fn curl(
     let way = if far(0.2) < far(-0.2) { 1.0 } else { -1.0 }
     let mut best = 0.0
     let mut best_off = (far(0.0) - reach).abs()
-    for s in 1..(CURL_STEPS + 1) {
+    for s in 1..CURL_STEPS + 1 {
         let angle = way * MOST_CURL * s as f32 / CURL_STEPS as f32
         let off = far(angle)
         // Past the handle's surface: it stops where it touched.
@@ -299,19 +299,19 @@ impl Torch {
 }
 
 impl ecs::Inspect for Torch {
-    fn icon() -> string = string::from("flame")
+    fn icon() -> string = "flame"
 
     fn inspect(&mut self, v: &mut any ecs::Visitor) {
         let plain = ecs::Look::plain()
-        v.boolean("lit", &mut self.lit, &plain)
-        v.float("brightness", &mut self.brightness, &plain)
-        v.float("range", &mut self.range, &plain)
+        v.boolean("lit", &mut .lit, &plain)
+        v.float("brightness", &mut .brightness, &plain)
+        v.float("range", &mut .range, &plain)
     }
 }
 
 /// How much the `s`th point of a ring is moved out, as a share of its radius: lumps of `lumps`, by the pattern `pattern` (the ring's own), with flames flickering by time `t` (0 for what doesn't).
 fn wobble(s: i32, pattern: i32, lumps: f32, t: f32) -> f32 {
-    if t > 0.0 { return lumps * flicker(t * 1.3, s as f32 * 1.7 + pattern as f32) }
+    return lumps * flicker(t * 1.3, s as f32 * 1.7 + pattern as f32) if t > 0.0
     lumps * (((s * 7 + pattern * 3) % 5) as f32 / 5.0 - 0.4)
 }
 
@@ -320,7 +320,7 @@ fn ring(y: f32, radius: f32, pattern: i32, lumps: f32, t: f32) -> List<Vec3> {
     let mut points: List<Vec3> = List::with_capacity(SIDES)
     for s in 0..SIDES {
         let angle = 6.2831855 * s as f32 / SIDES as f32
-        let r = radius * (1.0 + wobble(s as i32, pattern, lumps, t))
+        let r = radius * (1.0 + wobble(s, pattern, lumps, t))
         points.push(vec3(angle.cos() * r, y, angle.sin() * r))
     }
     points
@@ -332,7 +332,7 @@ fn tube(rings: &List<List<Vec3>>, base: Vec3, cap: Vec3) -> (List<Vec3>, List<u3
     let mut triangles: List<u32> = List::empty()
     for r in rings { for p in r { points.push(p) } }
     let n = SIDES as u32
-    for k in 0..(rings.len - 1) {
+    for k in 0..rings.len - 1 {
         for s in 0..SIDES {
             let a = k as u32 * n + s as u32
             let b = k as u32 * n + ((s + 1) % SIDES) as u32
@@ -360,9 +360,9 @@ fn torch_normals(points: &List<Vec3>, triangles: &List<u32>) -> List<Vec3> {
     for _ in 0..points.len { sums.push(vec3(0.0, 0.0, 0.0)) }
     let mut t: usize = 0
     while t + 2 < triangles.len {
-        let ia = *(triangles.get(t) else break) as usize
-        let ib = *(triangles.get(t + 1) else break) as usize
-        let ic = *(triangles.get(t + 2) else break) as usize
+        let ia = triangles[t] as usize
+        let ib = triangles[t + 1] as usize
+        let ic = triangles[t + 2] as usize
         let a = *(points.get(ia) else break)
         let b = *(points.get(ib) else break)
         let c = *(points.get(ic) else break)
@@ -397,9 +397,9 @@ fn flame_shape(t: f32) -> (List<Vec3>, List<u32>) {
             0.0
             flicker(t, 7.0 + k as f32 * 0.9) * 0.012 * up
         )
-        let mut r = ring(bottom + up * tall, wide, k as i32, 0.18, t + 0.001)
+        let mut r = ring(bottom + up * tall, wide, k, 0.18, t + 0.001)
         for i in 0..r.len {
-            let p = r.get_mut(i) else continue
+            let p = &mut r[i]
             *p = *p + sway
         }
         rings.push(r)
@@ -444,7 +444,7 @@ fn in_mesh(points: &List<Vec3>, normals: &List<Vec3>, skeleton: &anim::Skeleton,
     let mut joints: List < [u32; 4] > = List::with_capacity(points.len)
     let mut weights: List<Vec4> = List::with_capacity(points.len)
     for i in 0..points.len {
-        let p = *(points.get(i) else break)
+        let p = points[i]
         let n = *(normals.get(i) else break)
         let in_hand = grip.frame.point(p)
         let turned = grip.frame.rotation.rotate(n)
@@ -459,7 +459,7 @@ fn in_mesh(points: &List<Vec3>, normals: &List<Vec3>, skeleton: &anim::Skeleton,
 impl Behaviour for Torch {
     /// After the ragdoll: the torch put in the hand the first time; the flame flickered; the light where the flame is drawn.
     fn late_update(&mut self, me: ecs::Entity, world: &mut ecs::World, cx: &mut Context) {
-        self.time += cx.time.delta
+        .time += cx.time.delta
         let mut grip: Grip? = none
         {
             let g = world.get<Grip>(me) else return
@@ -482,8 +482,8 @@ impl Behaviour for Torch {
         let mut light: scene::Light? = none
         {
             let actor = world.get_mut<Actor>(me) else return
-            if !self.worn {
-                self.worn = true
+            if !.worn {
+                .worn = true
                 let (sp, st, hp, ht) = handle_shape()
                 let (p, n, j, w) = in_mesh(&sp, &torch_normals(&sp, &st), &actor.character.skeleton, &held)
                 actor.character.wear(&mut cx.gpu, p, n, st, &j, &w, linear(0.22, 0.13, 0.07))
@@ -491,35 +491,35 @@ impl Behaviour for Torch {
                 actor.character.wear(&mut cx.gpu, p, n, ht, &j, &w, linear(0.05, 0.04, 0.035))
                 let (fp, ft) = flame_shape(0.0)
                 let (p, n, j, w) = in_mesh(&fp, &torch_normals(&fp, &ft), &actor.character.skeleton, &held)
-                self.flame = actor.character.wear(&mut cx.gpu, p, n, ft, &j, &w, linear(0.0, 0.0, 0.0))
-                let flame = self.flame
+                .flame = actor.character.wear(&mut cx.gpu, p, n, ft, &j, &w, linear(0.0, 0.0, 0.0))
+                let flame = .flame
                 if flame {
                     let skin = actor.character.skins.get_mut(flame)
                     if skin { skin.glows = linear(9.0, 3.6, 0.9) }
                 }
             }
-            let flame = self.flame else return
-            actor.character.hide(flame, !self.lit)
-            if !self.lit { return }
-            let (fp, ft) = flame_shape(self.time)
+            let flame = .flame else return
+            actor.character.hide(flame, !.lit)
+            return if !self.lit
+            let (fp, ft) = flame_shape(.time)
             let (p, n, j, w) = in_mesh(&fp, &torch_normals(&fp, &ft), &actor.character.skeleton, &held)
             actor.character.rewear(&mut cx.gpu, flame, p, n, ft, &j, &w)
             held.turn_hand(&actor.character.skeleton, &mut actor.character.pose, actor.character.place)
             let in_world = actor.character.place * held.held(&actor.character.skeleton, &actor.character.pose)
             let burning = in_world * Transform::at(vec3(0.0, ABOVE + FLAME_TALL * 0.35, 0.0))
-            let strength = self.brightness * (0.85 + 0.15 * flicker(self.time * 1.4, 5.0))
-            let sway = vec3(flicker(self.time, 17.0), 0.0, flicker(self.time, 19.0)) * 0.01
+            let strength = .brightness * (0.85 + 0.15 * flicker(.time * 1.4, 5.0))
+            let sway = vec3(flicker(.time, 17.0), 0.0, flicker(.time, 19.0)) * 0.01
             light = scene::Light::point(
                 burning.position + sway
-                linear(self.colour.x, self.colour.y, self.colour.z)
+                linear(.colour.x, .colour.y, .colour.z)
                 strength
-                self.range
+                .range
             )
         }
         let lit = light else return
         if !world.get<Lamp>(me) { world.add(me, Lamp { light: lit, on: true }) }
         let lamp = world.get_mut<Lamp>(me) else return
         lamp.light = lit
-        lamp.on = self.lit
+        lamp.on = .lit
     }
 }

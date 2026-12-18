@@ -2,8 +2,8 @@
 
 /// Woven wool, pale for a dye to be laid over.
 pub fn cloth() -> kit::Material = kit::Material::painted(
-    string::from("cloth")
-    painting::Painter { name: string::from("cloth"), size: 256, metres: 0.5, depth: 0.002, texel: wool }
+    "cloth"
+    painting::Painter { name: "cloth", size: 256, metres: 0.5, depth: 0.002, texel: wool }
 )
 
 /// A plain weave, half a metre across, a hundred and twenty threads to the metre over and under, each a little thicker or thinner along it, faded and frayed in patches.

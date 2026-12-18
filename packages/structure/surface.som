@@ -58,7 +58,7 @@ pub struct Material {
         vec4(0.0, 0.0, 0.0, 0.0)
     ]
     /// The picture of what fills the seams of a look that lays it in pieces (`model::Material::seam`): a file, or none for seams that are only darker.
-    pub seam: string = string::from("")
+    pub seam: string = ""
     /// Or the picture of what fills the seams already drawn, in place of the file (`seam` then only its name).
     pub seam_drawn: image::Image? = none
 }
@@ -73,30 +73,28 @@ impl Palette {
     pub fn new() -> Palette = Palette { materials: List::empty() }
 
     /// Adds a material of `pictures` for the faces `when` says yes to.
-    pub fn add(&mut self, name: string, pictures: Pictures, when: fn(&Surface) -> bool) {
-        .materials.push(Material { name, pictures, when, look: 0 })
-    }
+    pub fn add(&mut self, name: string, pictures: Pictures, when: fn(&Surface) -> bool) = .materials.push(
+        Material { name, pictures, when, look: 0 }
+    )
 
     /// The material called `name` drawn with the renderer's look `look` (`Material::look`).
     pub fn give_look(&mut self, name: &string, look: u32) {
-        for m in &mut .materials { if m.name == name { m.look = look } }
+        for m in &mut .materials if m.name == name { m.look = look }
     }
 
     /// The material called `name` tells its look `numbers` (`Material::look_numbers`): how it is laid, say (`materials::patterns::Numbers`).
     pub fn tell_look(&mut self, name: &string, numbers: [Vec4; 4]) {
-        for m in &mut .materials { if m.name == name { m.look_numbers = numbers } }
+        for m in &mut .materials if m.name == name { m.look_numbers = numbers }
     }
 
     /// The seams of the material called `name`, as a look lays it in pieces, filled with the picture `file` (the mortar between its stones, say).
     pub fn give_seam(&mut self, name: &string, file: string) {
-        for m in &mut .materials { if m.name == name { m.seam = Share::share(&file) } }
+        for m in &mut .materials if m.name == name { m.seam = Share::share(&file) }
     }
 
     /// Which material `surface` is of: its place in `materials`.
     pub fn pick(&self, surface: &Surface) -> usize {
-        for i in 0..self.materials.len {
-            if (self.materials[i].when)(surface) { return i }
-        }
+        for i in 0..self.materials.len if (self.materials[i].when)(surface) { return i }
         0
     }
 }
@@ -108,7 +106,7 @@ fn first_facing(brush: &Brush) -> Vec3 {
 }
 
 /// A shade that changes nothing.
-pub fn plain(shade: &Shade) -> Vec4 = vec4(1.0, 1.0, 1.0, 1.0)
+pub fn plain(_shade: &Shade) -> Vec4 = vec4(1.0, 1.0, 1.0, 1.0)
 
 /// What a structure is built into: a part (triangles) for each material of its palette. Faces are put in by what they are (`tag`), and go to the part of the material that
 /// their `Surface` is made of.
@@ -128,7 +126,7 @@ pub struct Built {
 impl Built {
     pub fn new(palette: Palette) -> Built {
         let mut parts: List<Part> = List::with_capacity(palette.materials.len)
-        for m in &palette.materials { parts.push(Part::new()) }
+        for _m in &palette.materials { parts.push(Part::new()) }
         Built { palette, parts, wear: Wear::square(), shade: plain, seed: 0.0 }
     }
 
@@ -140,14 +138,14 @@ impl Built {
 
     /// How many corners the `i`th part has.
     fn part_len(&self, i: usize) -> usize {
-        let part = self.parts.get(i) else return 0
+        let part = .parts.get(i) else return 0
         part.positions.len
     }
 
     /// The corners of the `i`th part from `from` on, which were just put in as `tag`, multiplied by the shade of where each is.
-    fn shaded(&mut self, i: usize, from: usize, tag: &string) {
-        let shade = self.shade
-        let part = self.parts.get_mut(i) else return
+    fn shaded(&mut self, i: usize, from: usize, _tag: &string) {
+        let shade = .shade
+        let part = .parts.get_mut(i) else return
         for k in from..part.positions.len {
             let at = nth(&part.positions, k, vec3(0.0, 0.0, 0.0))
             let normal = nth(&part.normals, k, vec3(0.0, 1.0, 0.0))
@@ -162,7 +160,7 @@ impl Built {
         let surface = Surface { tag: Share::share(tag), normal: if normal.length > 0.0 { normal.normalized } else {
             normal
         }, at }
-        self.palette.pick(&surface)
+        .palette.pick(&surface)
     }
 
     /// `Part::quad`, into the part of the material the face is made of.
@@ -179,8 +177,8 @@ impl Built {
         ud: Vec2
         facing: Vec3
     ) {
-        let i = self.index(tag, (a + c) * 0.5, facing)
-        let part = self.parts.get_mut(i) else return
+        let i = .index(tag, (a + c) * 0.5, facing)
+        let part = .parts.get_mut(i) else return
         part.quad(a, b, c, d, ua, ub, uc, ud, facing)
     }
 
@@ -199,8 +197,8 @@ impl Built {
         facing: Vec3
         colours: [Vec4; 4]
     ) {
-        let i = self.index(tag, (a + c) * 0.5, facing)
-        let part = self.parts.get_mut(i) else return
+        let i = .index(tag, (a + c) * 0.5, facing)
+        let part = .parts.get_mut(i) else return
         part.quad_coloured(a, b, c, d, ua, ub, uc, ud, facing, colours)
     }
 
@@ -219,8 +217,8 @@ impl Built {
         facing: Vec3
         told: [Vec4; 4]
     ) {
-        let i = self.index(tag, (a + c) * 0.5, facing)
-        let part = self.parts.get_mut(i) else return
+        let i = .index(tag, (a + c) * 0.5, facing)
+        let part = .parts.get_mut(i) else return
         part.quad_told(a, b, c, d, ua, ub, uc, ud, facing, told)
     }
 
@@ -240,8 +238,8 @@ impl Built {
         told: [Vec4; 4]
         edges: [Vec4; 4]
     ) {
-        let i = self.index(tag, (a + c) * 0.5, facing)
-        let part = self.parts.get_mut(i) else return
+        let i = .index(tag, (a + c) * 0.5, facing)
+        let part = .parts.get_mut(i) else return
         part.quad_edged(a, b, c, d, ua, ub, uc, ud, facing, told, edges)
     }
 
@@ -254,9 +252,9 @@ impl Built {
         triangles: &List<u32>
         facing: Vec3
     ) {
-        if corners.len == 0 { return }
-        let i = self.index(tag, corners[0], facing)
-        let part = self.parts.get_mut(i) else return
+        return if corners.len == 0
+        let i = .index(tag, corners[0], facing)
+        let part = .parts.get_mut(i) else return
         part.polygon(corners, uvs, triangles, facing)
     }
 
@@ -271,47 +269,47 @@ impl Built {
         wear: Wear
         keep: Vec4
     ) {
-        let i = self.index(tag, origin, out)
-        let from = self.part_len(i)
-        let part = self.parts.get_mut(i) else return
+        let i = .index(tag, origin, out)
+        let from = .part_len(i)
+        let part = .parts.get_mut(i) else return
         part.rough_block(origin, along, out, size, wear, keep, size.z)
-        self.shaded(i, from, tag)
+        .shaded(i, from, tag)
     }
 
     /// `Part::block` whatever the wear: a stone that is laid first, as a corner stone is, and is true, for the rest to be built to; and what is put under and between stones.
     pub fn square_block(&mut self, tag: &string, origin: Vec3, along: Vec3, out: Vec3, size: Vec3) {
-        let i = self.index(tag, origin, out)
-        let from = self.part_len(i)
-        let part = self.parts.get_mut(i) else return
+        let i = .index(tag, origin, out)
+        let from = .part_len(i)
+        let part = .parts.get_mut(i) else return
         part.block(origin, along, out, size)
-        self.shaded(i, from, tag)
+        .shaded(i, from, tag)
     }
 
     /// `block`, for a block set `set_in` into the face it is on, as quoins and the stones of a gate are: only what shows of it is worn.
     pub fn block_set(&mut self, tag: &string, origin: Vec3, along: Vec3, out: Vec3, size: Vec3, set_in: f32) {
-        let i = self.index(tag, origin, out)
-        let from = self.part_len(i)
-        let part = self.parts.get_mut(i) else return
+        let i = .index(tag, origin, out)
+        let from = .part_len(i)
+        let part = .parts.get_mut(i) else return
         if .wear.is_none { part.block(origin, along, out, size) } else {
             part.rough_block(origin, along, out, size, .wear, vec4(0.0, 0.0, 0.0, 0.0), (size.z - set_in).max(0.02))
         }
-        self.shaded(i, from, tag)
+        .shaded(i, from, tag)
     }
 
     /// A `Brush` put in, of the tag `tag`, in the part of the material it is made of (by `at`, a place on it, and which way its first face looks), shaded a little differently from
     /// the next by where `at` is, as a block is, and by `shade`.
     pub fn brush(&mut self, tag: &string, at: Vec3, brush: &Brush) {
         let looks = first_facing(brush)
-        let i = self.index(tag, at, looks)
-        let from = self.part_len(i)
-        let part = self.parts.get_mut(i) else return
-        let light = 0.78 + 0.4 * seeded(at, Salt::Light, part.seed)
-        let warm = (seeded(at, Salt::Warm, part.seed) - 0.5) * 0.12
+        let i = .index(tag, at, looks)
+        let from = .part_len(i)
+        let part = .parts.get_mut(i) else return
+        let light = 0.78 + 0.4 * seeded(at, Light, part.seed)
+        let warm = (seeded(at, Warm, part.seed) - 0.5) * 0.12
         let before = part.tint
         part.tint = vec4(light * (1.0 + warm), light, light * (1.0 - warm), 1.0)
         part.brush(brush, vec2(at.x * 0.37 + at.z * 0.61, at.y * 0.53))
         part.tint = before
-        self.shaded(i, from, tag)
+        .shaded(i, from, tag)
     }
 
     /// `Part::frame_ring`, into the part of the material it is made of (by where it is and which way it faces out).
@@ -327,22 +325,22 @@ impl Built {
         proud: f32
         wear: Wear
     ) {
-        let i = self.index(tag, centre, out)
-        let from = self.part_len(i)
-        let part = self.parts.get_mut(i) else return
+        let i = .index(tag, centre, out)
+        let from = .part_len(i)
+        let part = .parts.get_mut(i) else return
         part.frame_ring(centre, along, out, half, width, set, proud, wear)
-        self.shaded(i, from, tag)
+        .shaded(i, from, tag)
     }
 
     /// `Part::block`, or if the built thing is worn (`wear`) `Part::rough_block`, into the part of the material it is made of (by where it is and which way it faces out).
     pub fn block(&mut self, tag: &string, origin: Vec3, along: Vec3, out: Vec3, size: Vec3) {
-        let i = self.index(tag, origin, out)
-        let from = self.part_len(i)
-        let part = self.parts.get_mut(i) else return
+        let i = .index(tag, origin, out)
+        let from = .part_len(i)
+        let part = .parts.get_mut(i) else return
         if .wear.is_none { part.block(origin, along, out, size) } else {
             part.rough_block(origin, along, out, size, .wear, vec4(0.0, 0.0, 0.0, 0.0), size.z)
         }
-        self.shaded(i, from, tag)
+        .shaded(i, from, tag)
     }
 }
 
@@ -406,7 +404,7 @@ fn mesh_of(name: string, part: &Part, material: usize, metres: f32) -> model::Me
 pub fn add(into: &mut model::Model, built: &Built) -> !{
     for i in 0..built.parts.len {
         let part = &built.parts[i]
-        if part.triangles == 0 { continue }
+        continue if part.triangles == 0
         let material = built.palette.materials.get(i) else continue
         let pictures = &material.pictures
         let first = into.pictures.len

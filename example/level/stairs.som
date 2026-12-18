@@ -23,7 +23,7 @@ pub struct Stairs {
 fn flight_frame(path: &List<Vec2>, style: &WallStyle, flight: &Stairs) -> (Vec2, Vec2, Vec2, f32) {
     let (side, along) = nearest_side(path, flight.from)
     let n = path.len
-    if n == 0 { return (ZERO, ZERO, ZERO, 0.0) }
+    return (ZERO, ZERO, ZERO, 0.0) if n == 0
     let a = nth(path, side, ZERO)
     let b = nth(path, (side + 1) % n, ZERO)
     let mut dir = (b - a).normalized

@@ -15,16 +15,16 @@ pub struct Buttress {
 }
 
 impl Detail for Buttress {
-    fn phase(&self) -> Phase { Phase::Claim }
+    fn phase(&self) -> Phase { Claim }
 
     fn apply(&self, face: &Facet, scene: &mut Scene) {
         let all = spots(scene, face, &.pattern, vec2(.width * 0.5 + 0.1, 0.2), 0.0)
         let high = face.y1 - .top
         let stages = .stages.max(1)
         let hw = .width * 0.5
-        if high < 1.0 { return }
+        return if high < 1.0
         for spot in &all {
-            if !(.when)(spot) || !scene.free_before(face, spot.s, .width, .depth, 0.5, high * 0.5) { continue }
+            continue if !(.when)(spot) || !scene.free_before(face, spot.s, .width, .depth, 0.5, high * 0.5)
             let s = spot.s
             pier(&mut scene.built, &.tag, face.line_at(s), face.dir, face.out, .width, .depth, stages, high, .slope)
             scene.claim(face.line_at(s), face.dir, face.out, -hw, hw, .depth, 0.0, high)
@@ -83,10 +83,10 @@ pub struct CornerButtress {
 }
 
 impl Detail for CornerButtress {
-    fn phase(&self) -> Phase { Phase::Claim }
+    fn phase(&self) -> Phase { Claim }
 
     fn corner(&self, corner: &Corner, scene: &mut Scene) {
-        if !corner.convex || !(.when)(corner) { return }
+        return if !corner.convex || !(.when)(corner)
         let hw = .width * 0.5
         // On the face that leaves the corner, and on the one that comes to it, each its side at the corner.
         for (middle, along, out) in [

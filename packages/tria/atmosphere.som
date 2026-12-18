@@ -32,13 +32,13 @@ pub struct Atmosphere {
 impl Atmosphere {
     /// An atmosphere at noon, with a light haze that gives the sun faint shafts.
     pub fn new(gpu: &mut wgpu::Gpu) -> Atmosphere = Atmosphere {
-        kind: scene::SkyKind::Atmosphere
+        kind: Atmosphere
         hour: 12.0
         haze: 0.15
         shafts: 2.5
         breakup: 0.5
         maker: scene::SkyMaker::new(gpu)
-        sky_for: (scene::SkyKind::Gradient, -1.0, vec3(0.0, 0.0, 0.0))
+        sky_for: (Gradient, -1.0, vec3(0.0, 0.0, 0.0))
         fog_for: (-1.0, -1.0, vec3(0.0, 0.0, 0.0), vec3(0.0, 0.0, 0.0))
     }
 
@@ -49,33 +49,33 @@ impl Atmosphere {
         let sky: string? = io::get_env("SOM_SKY")
         if sky {
             let n: i32? = i32::parse(sky)
-            if n { self.kind = scene::SkyKind::at(n) }
+            if n { .kind = scene::SkyKind::at(n) }
         }
         let hour: string? = io::get_env("SOM_HOUR")
         if hour {
             let n: i32? = i32::parse(hour)
-            if n { self.hour = n as f32 }
+            if n { .hour = n as f32 }
         }
         let haze: string? = io::get_env("SOM_HAZE")
         if haze {
             let n: i32? = i32::parse(haze)
-            if n { self.haze = (n as f32 * 0.01).max(scene::HAZE_LEAST) }
+            if n { .haze = (n as f32 * 0.01).max(scene::HAZE_LEAST) }
         }
         let shafts: string? = io::get_env("SOM_SHAFTS")
         if shafts {
             let n: i32? = i32::parse(shafts)
-            if n { self.shafts = (n as f32 * 0.01).max(0.0) }
+            if n { .shafts = (n as f32 * 0.01).max(0.0) }
         }
         let breakup: string? = io::get_env("SOM_BREAKUP")
         if breakup {
             let n: i32? = i32::parse(breakup)
-            if n { self.breakup = (n as f32 * 0.01).clamp(0.0, 1.0) }
+            if n { .breakup = (n as f32 * 0.01).clamp(0.0, 1.0) }
         }
     }
 
     /// Makes the sky again if its kind, the hour or `towards_sun` (the way the scene's sun is, at noon) has changed, and puts the fog over
     /// `model`'s focus, as thick as the haze says. Whether either changed, which makes what was drawn before (a path tracer's paths) out of date.
-    pub fn update(&mut self, gpu: &mut wgpu::Gpu, towards_sun: Vec3, model: &scene::Model) -> bool = self.update_over(
+    pub fn update(&mut self, gpu: &mut wgpu::Gpu, towards_sun: Vec3, model: &scene::Model) -> bool = .update_over(
         gpu
         towards_sun
         model.focus_low
@@ -85,28 +85,28 @@ impl Atmosphere {
     /// `update` for a scene whose focus (`scene::Model::focus_low` and `focus_high`) is known and the model itself is not at hand: kept in a world beside the air, say.
     pub fn update_over(&mut self, gpu: &mut wgpu::Gpu, towards_sun: Vec3, focus_low: Vec3, focus_high: Vec3) -> bool {
         let mut changed = false
-        let sky_now = (self.kind, self.hour, towards_sun)
-        if sky_now != self.sky_for {
-            let sun = if self.kind == scene::SkyKind::Atmosphere { scene::Sky::sun_at(towards_sun, self.hour) } else {
+        let sky_now = (.kind, .hour, towards_sun)
+        if sky_now != .sky_for {
+            let sun = if .kind == Atmosphere { scene::Sky::sun_at(towards_sun, .hour) } else {
                 towards_sun
             }
-            self.maker.make(gpu, self.kind, sun)
-            self.sky_for = sky_now
+            .maker.make(gpu, .kind, sun)
+            .sky_for = sky_now
             changed = true
         }
         // The air: thick as the haze says, over the scene shown; what the paths have is the paths of another air.
-        let fog_now = (self.haze, self.shafts, focus_low, focus_high)
-        if fog_now != self.fog_for {
-            self.fog_for = fog_now
+        let fog_now = (.haze, .shafts, focus_low, focus_high)
+        if fog_now != .fog_for {
+            .fog_for = fog_now
             changed = true
         }
-        let mut air = scene::Fog::haze(self.haze, focus_low, focus_high)
-        air.shafts = self.shafts
-        air.breakup = self.breakup
-        self.maker.set_fog(air)
+        let mut air = scene::Fog::haze(.haze, focus_low, focus_high)
+        air.shafts = .shafts
+        air.breakup = .breakup
+        .maker.set_fog(air)
         changed
     }
 
     /// The sky and the fog, as `update` last made them: what `frame.sky` is set to.
-    pub fn sky(&self) -> scene::Sky = self.maker.sky()
+    pub fn sky(&self) -> scene::Sky = .maker.sky()
 }

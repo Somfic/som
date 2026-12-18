@@ -16,9 +16,9 @@ pub struct Dormer {
 
 impl Detail for Dormer {
     fn crest(&self, crest: &Crest, scene: &mut Scene) {
-        if !crest.closed || crest.peak <= 0.0 || !(.when)(crest) { return }
+        return if !crest.closed || crest.peak <= 0.0 || !(.when)(crest)
         let seed = scene.built.seed
-        let first = seeded(lift(crest.centre, crest.y), Salt::DormerAngle, seed) * 6.2831855
+        let first = seeded(lift(crest.centre, crest.y), DormerAngle, seed) * 6.2831855
         let upward = vec3(0.0, 1.0, 0.0)
         let hw = .width * 0.5
         for k in 0..(.count.max(0)) {
@@ -33,7 +33,7 @@ impl Detail for Dormer {
             let (bottom, eaves) = (roof(front), roof(front) + .height)
             let ridge = eaves + .gable
             let (back_eaves, back_ridge) = (out_at(eaves), out_at(ridge))
-            if back_ridge <= 0.05 { continue }
+            continue if back_ridge <= 0.05
             let at = (r: f32, x: f32, y: f32) => lift(crest.centre + u * r + side * x, y)
             let (u3, side3) = (vec3(u.x, 0.0, u.y), vec3(side.x, 0.0, side.y))
             let built = &mut scene.built

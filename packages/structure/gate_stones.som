@@ -17,7 +17,7 @@ pub struct GateStones {
 
 impl Detail for GateStones {
     fn gap(&self, gap: &Gap, scene: &mut Scene) {
-        if !(.when)(gap) { return }
+        return if !(.when)(gap)
         let built = &mut scene.built
         let top = gap.spring
         let start = .start.max(gap.sill)
@@ -50,12 +50,12 @@ impl Detail for GateStones {
                 .set
             )
         }
-        if !.lintel || gap.arched { return }
+        return if !.lintel || gap.arched
         // Over it, a row of stones from beyond one side to beyond the other.
         let width = gap.width + 1.2
         let count = (width / 0.5).round().max(1.0)
         let each = width / count
-        for k in 0..(count as i32) {
+        for k in 0..count as i32 {
             let at = left_edge - gap.across * 0.6 + gap.across * (k as f32 * each) - out * .set
             built.block_set(
                 &.tag

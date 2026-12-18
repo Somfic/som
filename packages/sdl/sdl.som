@@ -176,9 +176,7 @@ pub struct Event {
 /// likes, only what it's pasted.
 pub fn clipboard_text() -> string {
     let text = sdl_get_clipboard_text()
-    if text == null() {
-        return string::from("")
-    }
+    return string::from("") if text == null()
     let copy = string::from_c(text as cstr)
     sdl_free(text)
     copy
@@ -227,13 +225,13 @@ impl Window {
             sdl_set_hint("SDL_VIDEO_DRIVER", "wayland,x11")
         }
         sdl_init(SDL_INIT_VIDEO)
-        let mut flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY
+        let flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY
         @if MACOS {
             flags = flags | SDL_WINDOW_METAL
         }
         let window = sdl_create_window(title, width as i32, height as i32, flags)
         sdl_raise_window(window)
-        let mut layer: * = null()
+        let layer: * = null()
         @if MACOS {
             layer = sdl_metal_get_layer(sdl_metal_create_view(window))
         }
@@ -260,49 +258,46 @@ impl Window {
     /// (or Escape pressed). While the window can't be seen, it waits a moment first.
     pub fn frame(&mut self) -> bool {
         let mut event: [u32; 32] = zeroed()
-        self.pressed = [false; KEYS]
-        self.events = List::empty()
-        self.wheel = 0.0
+        .pressed = [false; KEYS]
+        .events = List::empty()
+        .wheel = 0.0
         while sdl_poll_event(&mut event as *) {
             let kind = event[0] as i32 as SDLEventType
-            if kind == SDLEventType::Quit {
-                return false
-            }
+            return false if kind == SDLEventType::Quit
             // A host with its own input gets Escape too: a dialog closes with it.
-            if kind == SDLEventType::KeyDown && event[6] == Key::Escape as u32 && !self.listening {
+            if kind == SDLEventType::KeyDown && event[6] == Escape as u32 && !.listening {
                 return false
             }
-            if self.listening {
-                self.keep(&event as *)
+            if .listening {
+                .keep(&event as *)
             }
             if kind == SDLEventType::MouseWheel {
-                let numbers = (&event as *) as *f32
-                self.wheel += *numbers.at(7)
+                let numbers = &event as * as *f32
+                .wheel += *numbers.at(7)
             }
             let key = event[6] as usize
             // A key held down repeats; in a browser those aren't presses, as they've never been.
-            let mut repeating = false
+            let repeating = false
             @if WEB {
-                repeating = (event[9] >> 8) & 255 != 0
+                repeating = event[9] >> 8 & 255 != 0
             }
-            if kind == SDLEventType::KeyDown && key < self.pressed.len && !repeating {
-                self.pressed[key] = true
+            if kind == SDLEventType::KeyDown && key < .pressed.len && !repeating {
+                .pressed[key] = true
             }
         }
         @if !WEB {
             // Hidden, shrunk away or covered: nothing would be shown, so nothing is hurried.
-            if sdl_get_window_flags(self.window) & (SDL_WINDOW_HIDDEN | SDL_WINDOW_MINIMIZED | SDL_WINDOW_OCCLUDED)
-                != 0 {
+            if sdl_get_window_flags(.window) & (SDL_WINDOW_HIDDEN | SDL_WINDOW_MINIMIZED | SDL_WINDOW_OCCLUDED) != 0 {
                 sdl_delay(16)
             }
         }
         let mut dx: f32 = 0.0
         let mut dy: f32 = 0.0
         sdl_get_relative_mouse_state(&mut dx, &mut dy)
-        self.moved = vec2(dx, dy)
+        .moved = vec2(dx, dy)
         let now = sdl_get_ticks()
-        self.frame_time = (now - self.now) as f32 / 1000.0
-        self.now = now
+        .frame_time = (now - .now) as f32 / 1000.0
+        .now = now
         true
     }
 
@@ -310,59 +305,55 @@ impl Window {
     /// its own, like `packages/cui`'s. Escape then no longer closes the window: closing it does.
     /// Typed text comes only while `text_input` is on.
     pub fn listen(&mut self) {
-        self.listening = true
+        .listening = true
     }
 
     /// Turns text input on or off: while it's on, what's typed comes as `Text` events, composed
     /// first by the system's input method for a language that needs one, and a touch screen's
     /// keyboard shows. Off while nothing takes text, so that keys stay keys.
     pub fn text_input(&mut self, on: bool) {
-        if on == self.typing {
-            return
-        }
-        self.typing = on
+        return if on == self.typing
+        .typing = on
         if on {
-            sdl_start_text_input(self.window)
+            sdl_start_text_input(.window)
         } else {
-            sdl_stop_text_input(self.window)
+            sdl_stop_text_input(.window)
         }
     }
 
     /// Whether SDL is taking text for the window: what `text_input` turned on, as SDL has it.
     pub fn text_input_on(&self) -> bool {
-        @if WEB { self.typing } else { sdl_text_input_active(self.window) }
+        @if WEB { self.typing } else { sdl_text_input_active(.window) }
     }
 
     /// Where text is being typed, a box in points from the window's top left, for the input
     /// method's window of candidates to be put beside, not over it: the caret's.
     pub fn text_area(&mut self, x: f32, y: f32, width: f32, height: f32) {
         let area = SDLRect { x: x as i32, y: y as i32, w: width as i32, h: height as i32 }
-        sdl_set_text_input_area(self.window, &area, 0)
+        sdl_set_text_input_area(.window, &area, 0)
     }
 
     /// Shows the mouse pointer as `shape` over the window, until it's set again.
     pub fn cursor(&mut self, shape: Cursor) {
         let at = shape as usize
-        if at >= CURSORS || at as i32 == self.cursor_now {
-            return
-        }
+        return if at >= CURSORS || at as i32 == self.cursor_now
         @if WEB {
             sdl_set_cursor_shape(at as i32)
             self.cursor_now = at as i32
         } else {
-            if !self.cursor_made[at] {
-                let system = if shape == Cursor::Hand { SDLSystemCursor::Pointer } else if shape == Cursor::Text {
+            if !.cursor_made[at] {
+                let system = if shape == Hand { SDLSystemCursor::Pointer } else if shape == Cursor::Text {
                     SDLSystemCursor::Text
-                } else if shape == Cursor::ResizeAcross {
+                } else if shape == ResizeAcross {
                     SDLSystemCursor::EwResize
-                } else if shape == Cursor::ResizeDown { SDLSystemCursor::NsResize } else if shape == Cursor::Move {
+                } else if shape == ResizeDown { SDLSystemCursor::NsResize } else if shape == Move {
                     SDLSystemCursor::Move
-                } else if shape == Cursor::NotAllowed { SDLSystemCursor::NotAllowed } else { SDLSystemCursor::Default }
-                self.cursors[at] = sdl_create_system_cursor(system)
-                self.cursor_made[at] = true
+                } else if shape == NotAllowed { SDLSystemCursor::NotAllowed } else { SDLSystemCursor::Default }
+                .cursors[at] = sdl_create_system_cursor(system)
+                .cursor_made[at] = true
             }
-            sdl_set_cursor(self.cursors[at])
-            self.cursor_now = at as i32
+            sdl_set_cursor(.cursors[at])
+            .cursor_now = at
         }
     }
 
@@ -371,36 +362,27 @@ impl Window {
         let words = event as *u32
         let numbers = event as *f32
         let kind = *words.at(0) as i32 as SDLEventType
-        let mut made = Event {
-            kind: EventKind::MouseMove
-            x: 0.0
-            y: 0.0
-            code: 0
-            down: false
-            repeat: false
-            mods: 0
-            text: string::from("")
-        }
+        let mut made = Event { kind: MouseMove, x: 0.0, y: 0.0, code: 0, down: false, repeat: false, mods: 0, text: "" }
         if kind == SDLEventType::MouseMotion {
             made.x = *numbers.at(7)
             made.y = *numbers.at(8)
         } else if kind == SDLEventType::MouseButtonDown || kind == SDLEventType::MouseButtonUp {
-            made.kind = EventKind::MouseButton
+            made.kind = MouseButton
             made.code = *words.at(6) & 255
             made.down = kind == SDLEventType::MouseButtonDown
             made.x = *numbers.at(7)
             made.y = *numbers.at(8)
         } else if kind == SDLEventType::MouseWheel {
-            made.kind = EventKind::Wheel
+            made.kind = Wheel
             made.x = *numbers.at(6)
             made.y = *numbers.at(7)
         } else if kind == SDLEventType::KeyDown || kind == SDLEventType::KeyUp {
             let state = *words.at(9)
-            made.kind = EventKind::Key
+            made.kind = Key
             made.code = *words.at(6)
             made.mods = *words.at(8) & 65535
             made.down = state & 255 != 0
-            made.repeat = (state >> 8) & 255 != 0
+            made.repeat = state >> 8 & 255 != 0
         } else if kind == SDLEventType::TextInput {
             made.kind = EventKind::Text
             // A pointer, after the window's id: 8 bytes in, or 4 where pointers are 32 bits.
@@ -410,21 +392,21 @@ impl Window {
                 made.text = string::from_c(*(event as *cstr).at(3))
             }
         } else if kind == SDLEventType::WindowMouseLeave {
-            made.kind = EventKind::MouseLeave
+            made.kind = MouseLeave
         } else if kind == SDLEventType::WindowFocusGained {
-            made.kind = EventKind::FocusGained
+            made.kind = FocusGained
         } else if kind == SDLEventType::WindowFocusLost {
-            made.kind = EventKind::FocusLost
+            made.kind = FocusLost
         } else {
             return
         }
-        self.events.push(made)
+        .events.push(made)
     }
 
     /// Whether `key` was pressed since the frame before.
     pub fn pressed(&self, key: Key) -> bool {
         let at = key as usize
-        if at < self.pressed.len { self.pressed[at] } else { false }
+        if at < .pressed.len { .pressed[at] } else { false }
     }
 
     /// Whether `key` is held down.
@@ -436,7 +418,7 @@ impl Window {
     }
 
     /// Every key that was pressed since the frame before, by scancode (`Key as usize`).
-    pub fn pressed_keys(&self) -> [bool; KEYS] = self.pressed
+    pub fn pressed_keys(&self) -> [bool; KEYS] = .pressed
 
     /// Every key that is held down, by scancode.
     pub fn held_keys(&self) -> [bool; KEYS] {
@@ -444,25 +426,25 @@ impl Window {
         let keys = sdl_get_keyboard_state(&mut count) as *bool
         let mut held = [false; KEYS]
         for at in 0..KEYS {
-            if (at as i32) < count { held[at] = *keys.at(at) }
+            if at as i32 < count { held[at] = *keys.at(at) }
         }
         held
     }
 
     /// How far the mouse moved since the frame before, in points: across, and down.
-    pub fn mouse_moved(&self) -> Vec2 = self.moved
+    pub fn mouse_moved(&self) -> Vec2 = .moved
 
     /// How far the wheel turned since the frame before, in notches: away from the user (scrolling up) is positive.
-    pub fn mouse_wheel(&self) -> f32 = self.wheel
+    pub fn mouse_wheel(&self) -> f32 = .wheel
 
     /// Hides the mouse and keeps it in the window, for `mouse_moved` to steer by.
     pub fn grab_mouse(&mut self) {
-        sdl_set_window_relative_mouse_mode(self.window, true)
+        sdl_set_window_relative_mouse_mode(.window, true)
     }
 
     /// Gives the mouse back: shown again and free to leave the window, as `grab_mouse` took it.
     pub fn release_mouse(&mut self) {
-        sdl_set_window_relative_mouse_mode(self.window, false)
+        sdl_set_window_relative_mouse_mode(.window, false)
     }
 
     /// Where the mouse is, as a fragment's `uv` is: from (0, 0) at the window's top left
@@ -471,10 +453,8 @@ impl Window {
         let mut x: f32 = 0.0
         let mut y: f32 = 0.0
         sdl_get_mouse_state(&mut x, &mut y)
-        let size = self.points()
-        if size.x == 0 || size.y == 0 {
-            return vec2(0.0, 0.0)
-        }
+        let size = .points()
+        return vec2(0.0, 0.0) if size.x == 0 || size.y == 0
         vec2(x / size.x as f32, y / size.y as f32)
     }
 
@@ -486,24 +466,24 @@ impl Window {
 
     /// Pixels to a point: 2 on most high density screens.
     pub fn scale(&self) -> f32 {
-        let pixels = self.pixels()
-        let points = self.points()
+        let pixels = .pixels()
+        let points = .points()
         if points.x > 0 { pixels.x as f32 / points.x as f32 } else { 1.0 }
     }
 
     /// Seconds since the window opened.
-    pub fn time(&self) -> f32 = (sdl_get_ticks() - self.start) as f32 / 1000.0
+    pub fn time(&self) -> f32 = (sdl_get_ticks() - .start) as f32 / 1000.0
 
     /// Seconds since the frame before started: how far to move things this frame.
-    pub fn frame_time(&self) -> f32 = self.frame_time
+    pub fn frame_time(&self) -> f32 = .frame_time
 
     /// Frames a second, going by this frame.
-    pub fn fps(&self) -> i32 = if self.frame_time > 0.0 { (1.0 / self.frame_time + 0.5) as i32 } else { 0 }
+    pub fn fps(&self) -> i32 = if .frame_time > 0.0 { (1.0 / .frame_time + 0.5) as i32 } else { 0 }
 }
 
 impl gpu::Window for Window {
     fn handle(&self) -> gpu::WindowHandle {
-        let mut handle = gpu::WindowHandle { kind: gpu::WindowKind::Canvas, display: null(), window: null(), number: 0 }
+        let mut handle = gpu::WindowHandle { kind: Canvas, display: null(), window: null(), number: 0 }
         @if WEB {
             return handle
         } else @if MACOS {
@@ -517,15 +497,15 @@ impl gpu::Window for Window {
             handle.window = sdl_get_pointer_property(properties, "SDL.window.win32.hwnd", null())
             return handle
         } else {
-            let properties = sdl_get_window_properties(self.window)
+            let properties = sdl_get_window_properties(.window)
             let wayland = sdl_get_pointer_property(properties, "SDL.window.wayland.surface", null())
             if wayland != null() {
-                handle.kind = gpu::WindowKind::Wayland
+                handle.kind = Wayland
                 handle.display = sdl_get_pointer_property(properties, "SDL.window.wayland.display", null())
                 handle.window = wayland
                 return handle
             }
-            handle.kind = gpu::WindowKind::Xlib
+            handle.kind = Xlib
             handle.display = sdl_get_pointer_property(properties, "SDL.window.x11.display", null())
             handle.number = sdl_get_number_property(properties, "SDL.window.x11.window", 0) as u64
             return handle
@@ -535,14 +515,14 @@ impl gpu::Window for Window {
     fn pixels(&self) -> Vec2i {
         let mut width = 0
         let mut height = 0
-        sdl_get_window_size_in_pixels(self.window, &mut width, &mut height)
+        sdl_get_window_size_in_pixels(.window, &mut width, &mut height)
         vec2i(width, height)
     }
 
     fn points(&self) -> Vec2i {
         let mut width = 0
         let mut height = 0
-        sdl_get_window_size(self.window, &mut width, &mut height)
+        sdl_get_window_size(.window, &mut width, &mut height)
         vec2i(width, height)
     }
 }
@@ -550,11 +530,11 @@ impl gpu::Window for Window {
 impl Drop for Window {
     fn drop(&mut self) {
         @if !WEB {
-            for i in 0..CURSORS if self.cursor_made[i] {
-                sdl_destroy_cursor(self.cursors[i])
+            for i in 0..CURSORS if .cursor_made[i] {
+                sdl_destroy_cursor(.cursors[i])
             }
         }
-        sdl_destroy_window(self.window)
+        sdl_destroy_window(.window)
         sdl_quit()
     }
 }

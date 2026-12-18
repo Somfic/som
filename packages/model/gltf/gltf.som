@@ -985,7 +985,7 @@ impl Material {
     /// rough, nothing glowing. What a primitive with no material looks like.
     pub fn new() -> Material {
         Material {
-            name: string::from("")
+            name: ""
             base_color_factor: vec4(1.0, 1.0, 1.0, 1.0)
             base_color_texture: none
             metallic_factor: 1.0
@@ -1167,7 +1167,7 @@ fn read_gltf(bytes: &[u8], folder: string?) -> Gltf!{
 
 /// The text in the member `key`, `""` if there isn't any.
 fn text(v: &json::Value, key: string) -> string {
-    let found = v.get_str(key) else return string::from("")
+    let found = v.get_str(key) else return ""
     Share::share(found)
 }
 
@@ -1293,14 +1293,14 @@ fn build(root: &json::Value, bin: &[u8], has_bin: bool, folder: string?) -> Gltf
         for item in names {
             let name = item.as_str() else fail "`extensionsRequired` has something that isn't a name: {item}"
             if !Gltf::understands(name) {
-                fail "the file requires the extension `{name}`, which this reader doesn't implement (it understands {understood()})"
+                fail "the file requires the extension `{name}`, which this reader doesn't implement (it understands {@understood()})"
             }
         }
     }
 
     let mut gltf = Gltf {
         version: Share::share(version)
-        generator: string::from("")
+        generator: ""
         scene: none
         scenes: List::empty()
         nodes: List::empty()
@@ -2052,7 +2052,7 @@ mod fn folder_of(path: &string) -> string? {
         let b = bytes.get(i) else 0
         if b == 47 || b == 92 { cut = i + 1 }
     }
-    path.slice(0, cut) else string::from("")
+    path.slice(0, cut) else ""
 }
 
 fn starts_with(bytes: &[u8], prefix: &string) -> bool {

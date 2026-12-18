@@ -25,7 +25,7 @@ pub enum Renderer {
 
 impl Renderer {
     /// The renderer at `at` in `renderer_names`: the toon one at 1, and the real-time one at any other.
-    pub fn at(at: i32) -> Renderer = if at == 1 { Renderer::Toon } else { Renderer::Realistic }
+    pub fn at(at: i32) -> Renderer = if at == 1 { Toon } else { Realistic }
 }
 
 /// What the F1 screen calls each.
@@ -47,7 +47,7 @@ impl Renderers {
             realistic: renderer::passes(gpu)
             toon: pipeline::Pipeline::new()
             toon_made: false
-            active: Renderer::Realistic
+            active: Realistic
         }
         made.pick(gpu, first)
         made
@@ -57,19 +57,19 @@ impl Renderers {
     /// the F1 screen is of the one that was.
     pub fn pick(&mut self, gpu: &mut wgpu::Gpu, wanted: Renderer) -> bool {
         let next = wanted
-        if next == self.active { return false }
-        if next == Renderer::Toon && !self.toon_made {
-            self.toon = toon::passes(gpu, &toon::default_looks())
-            self.toon_made = true
+        return false if next == self.active
+        if next == Toon && !.toon_made {
+            .toon = toon::passes(gpu, &toon::default_looks())
+            .toon_made = true
             // What the passes made is theirs in the memory panel, and what is made after is the program's.
-            gpu.set_owner(string::from("app"))
+            gpu.set_owner("app")
         }
-        self.active = next
+        .active = next
         true
     }
 
     /// The pipeline that draws.
-    pub fn passes(&mut self) -> &mut pipeline::Pipeline<realtime::Frame> = if self.active == Renderer::Toon {
-        &mut self.toon
-    } else { &mut self.realistic }
+    pub fn passes(&mut self) -> &mut pipeline::Pipeline<realtime::Frame> = if .active == Toon {
+        &mut .toon
+    } else { &mut .realistic }
 }

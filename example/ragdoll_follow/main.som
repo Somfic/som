@@ -6,17 +6,17 @@ use tria
 
 /// The part of the body a part (`JointMap::parts`) is: legs, arms, trunk, fingers, face.
 fn group_of(part: &string) -> string {
-    if part.starts_with(&"face.") { return string::from("face") }
-    if part.starts_with(&"finger.") { return string::from("fingers") }
+    return string::from("face") if part.starts_with(&"face.")
+    return string::from("fingers") if part.starts_with(&"finger.")
     if part.starts_with(&"thigh")
         || part.starts_with(&"calf")
         || part.starts_with(&"foot")
-        || part.starts_with(&"toe") { return string::from("legs") }
+        || part.starts_with(&"toe") { return "legs" }
     if part.starts_with(&"clavicle")
         || part.starts_with(&"arm")
         || part.starts_with(&"forearm")
-        || part.starts_with(&"hand") { return string::from("arms") }
-    string::from("trunk")
+        || part.starts_with(&"hand") { return "arms" }
+    "trunk"
 }
 
 /// The angle between two turns, in degrees.
@@ -39,14 +39,14 @@ fn main() {
     }
     let skeleton = &read.skeleton else { return }
     let points = bone_points_of(&read)
-    let library = anim::Library::open(string::from("example/level/sims")) else e => {
+    let library = anim::Library::open("example/level/sims") else e => {
         println("library: {e}")
         return
     }
     // An animation of a person, a few seconds long.
     let mut chosen: usize = library.listings.len
     for i in 0..library.listings.len {
-        let l = library.listings.get(i) else continue
+        let l = &library.listings[i]
         if l.actor == "a0" && l.seconds > 6.0 && l.seconds < 12.0 && chosen == library.listings.len { chosen = i }
     }
     let listing = library.listings.get(chosen) else { return }
@@ -65,7 +65,7 @@ fn main() {
     let mut ways: List<Way> = List::empty()
     ways.push(
         Way {
-            name: string::from("hung, no gravity, tolerance 0.2 (the level's)")
+            name: "hung, no gravity, tolerance 0.2 (the level's)"
             hang: true
             gravity: false
             balance: true
@@ -75,7 +75,7 @@ fn main() {
     )
     ways.push(
         Way {
-            name: string::from("hung, no gravity, tolerance 1")
+            name: "hung, no gravity, tolerance 1"
             hang: true
             gravity: false
             balance: true
@@ -85,7 +85,7 @@ fn main() {
     )
     ways.push(
         Way {
-            name: string::from("hung, no gravity, tolerance 5")
+            name: "hung, no gravity, tolerance 5"
             hang: true
             gravity: false
             balance: true
@@ -102,7 +102,7 @@ fn main() {
             let wanted = names[n]
             let mut found: usize = map.parts.len
             for k in 0..map.parts.len {
-                let part = map.parts.get(k) else continue
+                let part = &map.parts[k]
                 if *part == wanted { found = k }
             }
             let t = map.target.get(found) else continue
@@ -127,7 +127,7 @@ fn main() {
                 let (swing, twist) = off.swing_twist(axis)
                 let s = swing.w.abs().clamp(0.0, 1.0).acos() * 2.0 * 57.29578
                 let w = twist.w.abs().clamp(0.0, 1.0).acos() * 2.0 * 57.29578
-                line = "{line}  {(s).round()}/{(w).round()}"
+                line = "{line}  {s.round()}/{w.round()}"
             }
             println(line)
         }
@@ -141,9 +141,14 @@ fn main() {
         let mut sim = Simulation::new()
         let who = ecs::Entity { index: 0, generation: 0 }
         let build = human::Build::man(80.0)
-        if !sim.add_doll(who, skeleton, Transform::at(vec3(0.0, 0.05, 0.0)), &points, &build, &human::Joints::xps()) {
-            return
-        }
+        return if !sim.add_doll(
+            who
+            skeleton
+            Transform::at(vec3(0.0, 0.05, 0.0))
+            &points
+            &build
+            &human::Joints::xps()
+        )
         sim.settle(who, 1.0, 0.2, &build)
         let doll = sim.dolls.get(0) else { return }
         println("== the joint limits alone (the animation pushed into them), degrees off it")
@@ -160,8 +165,8 @@ fn main() {
                 let mut total: f32 = 0.0
                 let mut n: f32 = 0.0
                 for k in 0..map.parts.len {
-                    let part = map.parts.get(k) else continue
-                    if group_of(part) != groups[g] { continue }
+                    let part = &map.parts[k]
+                    continue if group_of(part) != groups[g]
                     let j = map.target.get(k) else continue
                     let a = asked.locals.get(*j) else continue
                     let b = kept.locals.get(*j) else continue
@@ -175,7 +180,7 @@ fn main() {
         }
     }
     for w in 0..ways.len {
-        let way = ways.get(w) else continue
+        let way = &ways[w]
         println("== {way.name}")
         let mut sim = Simulation::new()
         sim.gravity = way.gravity
@@ -195,8 +200,8 @@ fn main() {
             return
         }
         sim.add_animation(who, clip.copy(), 0.9)
-        sim.set_layer_weight(who, string::from("animation"), 1.0)
-        sim.set_layer_weight(who, string::from("balance"), if way.balance { 1.0 } else { 0.0 })
+        sim.set_layer_weight(who, "animation", 1.0)
+        sim.set_layer_weight(who, "balance", if way.balance { 1.0 } else { 0.0 })
         sim.settle(who, way.tension, way.tolerance, &build)
         sim.hang(who, way.hang)
         let mut header = "  second"
@@ -217,15 +222,15 @@ fn main() {
                     let mut total: f32 = 0.0
                     let mut n: f32 = 0.0
                     for k in 0..map.parts.len {
-                        let part = map.parts.get(k) else continue
-                        if group_of(part) != "arms" { continue }
+                        let part = &map.parts[k]
+                        continue if group_of(part) != "arms"
                         let j = map.target.get(k) else continue
                         let now = body.pose.locals.get(*j) else continue
                         let was = then.locals.get(*j) else continue
                         total += between(now.rotation, was.rotation)
                         n += 1.0
                     }
-                    let slot = lag_total.get_mut(d) else continue
+                    let slot = &mut lag_total[d]
                     *slot += total / n.max(1.0)
                 }
                 lag_samples += 1.0
@@ -238,15 +243,15 @@ fn main() {
                 clip.sample(time, true, &mut asked_now)
                 println("  joint by joint at 3 s (degrees off the animation):")
                 for k in 0..map.parts.len {
-                    let part = map.parts.get(k) else continue
-                    if part.starts_with(&"face.") || part.starts_with(&"finger.") { continue }
+                    let part = &map.parts[k]
+                    continue if part.starts_with(&"face.") || part.starts_with(&"finger.")
                     let j = map.target.get(k) else continue
                     let now = body.pose.locals.get(*j) else continue
                     let want = asked_now.locals.get(*j) else continue
                     println("    {part}: {(between(now.rotation, want.rotation) * 10.0).round() / 10.0}")
                 }
             }
-            if (step + 1) % 60 != 0 { continue }
+            continue if (step + 1) % 60 != 0
             let shown = sim.poses()
             let one = shown.get(0) else continue
             let mut asked = skeleton.bind_pose()
@@ -256,8 +261,8 @@ fn main() {
                 let mut total: f32 = 0.0
                 let mut n: f32 = 0.0
                 for k in 0..map.parts.len {
-                    let part = map.parts.get(k) else continue
-                    if group_of(part) != groups[g] { continue }
+                    let part = &map.parts[k]
+                    continue if group_of(part) != groups[g]
                     let j = map.target.get(k) else continue
                     let now = one.pose.locals.get(*j) else continue
                     let want = asked.locals.get(*j) else continue
@@ -272,7 +277,7 @@ fn main() {
         if w == 0 {
             println("  the arms against the animation as it was d seconds ago (mean degrees):")
             for d in 0..8 {
-                let total = lag_total.get(d) else continue
+                let total = &lag_total[d]
                 println("    delay {d as f32 * 0.04} s: {(*total / lag_samples.max(1.0) * 10.0).round() / 10.0}")
             }
         }

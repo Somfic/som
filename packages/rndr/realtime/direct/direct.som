@@ -372,10 +372,10 @@ impl ForwardDirect {
 
 impl pipeline::Pass<realtime::Frame> for ForwardDirect {
     fn outputs(&self, frame: &realtime::Frame) -> List<pipeline::Output> = realtime::showing(
-        string::from("direct")
+        "direct"
         &frame.output.direct
     )
-    fn name(&self) -> string = string::from("forward")
+    fn name(&self) -> string = "forward"
     fn runs(&self, frame: &realtime::Frame) -> bool = frame.settings.direct_lighting
         == realtime::DirectLighting::Forward
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {
@@ -491,10 +491,10 @@ impl DeferredDirect {
 
 impl pipeline::Pass<realtime::Frame> for DeferredDirect {
     fn outputs(&self, frame: &realtime::Frame) -> List<pipeline::Output> = realtime::showing(
-        string::from("direct")
+        "direct"
         &frame.output.direct
     )
-    fn name(&self) -> string = string::from("deferred")
+    fn name(&self) -> string = "deferred"
     fn runs(&self, frame: &realtime::Frame) -> bool = frame.settings.direct_lighting
         == realtime::DirectLighting::Deferred
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {

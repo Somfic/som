@@ -60,7 +60,7 @@ impl Model {
     /// has none.
     pkg fn parse(text: &string) -> Model {
         let bytes = text.bytes
-        let mut model = Model { library: string::from(""), parts: List::empty() }
+        let mut model = Model { library: "", parts: List::empty() }
         // Every point, texture coordinate and normal of the model, and the current part's
         // triangles by them.
         let mut points: List<Vec3> = List::empty()
@@ -132,7 +132,7 @@ impl Model {
                 corners.clear()
                 name = rest(text, skip_spaces(bytes, word, end), end)
             } else if len == 6 {
-                let keyword = text.slice(i, word) else string::from("")
+                let keyword = text.slice(i, word) else ""
                 if keyword == "usemtl" {
                     // `usemtl name`: what the faces from here on are made of.
                     model.add(&name, &material, &corners, &points, &uvs, &normals)
@@ -286,7 +286,7 @@ fn rest(text: &string, from: usize, end: usize) -> string {
     let bytes = text.bytes
     let mut to = end
     while to > from && to <= bytes.len && bytes[to - 1] <= 32 { to -= 1 }
-    text.slice(from, to) else string::from("")
+    text.slice(from, to) else ""
 }
 
 /// The number written from `at`, `-1.5e3` say, moving `at` past it: 0 if there's none.
@@ -374,17 +374,17 @@ pkg fn parse_materials(text: &string) -> List<Material> {
         let end = line_end(bytes, at)
         let i = skip_spaces(bytes, at, end)
         let word = word_end(bytes, i, end)
-        let keyword = text.slice(i, word) else string::from("")
+        let keyword = text.slice(i, word) else ""
         let value = skip_spaces(bytes, word, end)
         if keyword == "newmtl" {
             materials.push(
                 Material {
                     name: rest(text, value, end)
                     diffuse: linear(1.0, 1.0, 1.0)
-                    diffuse_map: string::from("")
-                    mask_map: string::from("")
-                    bump_map: string::from("")
-                    normal_map: string::from("")
+                    diffuse_map: ""
+                    mask_map: ""
+                    bump_map: ""
+                    normal_map: ""
                     bump_scale: 1.0
                 }
             )
@@ -426,7 +426,7 @@ fn map_line(text: &string, from: usize, end: usize) -> (string, f32) {
     let mut scale: f32 = 1.0
     while at < end && at < bytes.len && bytes[at] == 45 {
         let word = word_end(bytes, at, end)
-        let option = text.slice(at, word) else string::from("")
+        let option = text.slice(at, word) else ""
         let mut after = word
         if option == "-bm" {
             scale = number(bytes, &mut after, end)

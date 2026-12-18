@@ -9,7 +9,7 @@ pub struct Mount {
 }
 
 impl ecs::Inspect for Mount {
-    fn icon() -> string = string::from("video")
+    fn icon() -> string = "video"
 
     fn inspect(&mut self, v: &mut any ecs::Visitor) {
         let plain = ecs::Look::plain()
@@ -23,7 +23,7 @@ impl ecs::Inspect for Mount {
             ecs::Tooltip::of("the bone of the parent's character it rides on")
             none
         )
-        v.text("bone", &mut self.bone, &bone)
+        v.text("bone", &mut .bone, &bone)
         let offset = ecs::Look::of(
             none
             none
@@ -34,8 +34,8 @@ impl ecs::Inspect for Mount {
             ecs::Tooltip::of("where it is from the bone: in the bone's frame if it turns, else the world's")
             none
         )
-        v.vec3("offset", &mut self.offset, &offset)
-        v.boolean("turns with it", &mut self.turns, &plain)
+        v.vec3("offset", &mut .offset, &offset)
+        v.boolean("turns with it", &mut .turns, &plain)
     }
 }
 
@@ -44,12 +44,10 @@ pub fn ride(world: &mut ecs::World, poses: &List<Shown>) {
     for e in world.with<Mount>() {
         let parent = world.parent_of(e) else continue
         let mut pose: anim::Pose? = none
-        for p in poses {
-            if p.entity == parent {
-                let mut locals: List<Transform> = List::with_capacity(p.pose.locals.len)
-                for l in &p.pose.locals { locals.push(l) }
-                pose = anim::Pose { locals }
-            }
+        for p in poses if p.entity == parent {
+            let mut locals: List<Transform> = List::with_capacity(p.pose.locals.len)
+            for l in &p.pose.locals { locals.push(l) }
+            pose = anim::Pose { locals }
         }
         let posed = pose else continue
         let mount = world.get<Mount>(e) else continue

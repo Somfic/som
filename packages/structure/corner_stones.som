@@ -19,10 +19,10 @@ pub struct CornerStones {
 
 impl Detail for CornerStones {
     fn corner(&self, corner: &Corner, scene: &mut Scene) {
-        if !(.when)(corner) { return }
+        return if !(.when)(corner)
         let built = &mut scene.built
         let courses = ((corner.y1 - corner.y0) / .course).floor().max(0.0) as i32
-        if courses == 0 { return }
+        return if courses == 0
         let course = (corner.y1 - corner.y0) / courses as f32
         let here = corner.at
         let (leaving, coming) = (
@@ -38,8 +38,8 @@ impl Detail for CornerStones {
             let size_y = course - .joint
             // Each stone its own length, long along the face it is long on, and its own width on the other, where it ends.
             let place = vec3(here.x * 1.3 + k as f32, y, here.y * 1.7)
-            let long = .long.x + (.long.y - .long.x) * seeded(place, Salt::CornerLong, built.seed)
-            let set = .set.x + (.set.y - .set.x) * seeded(place, Salt::CornerSet, built.seed)
+            let long = .long.x + (.long.y - .long.x) * seeded(place, CornerLong, built.seed)
+            let set = .set.x + (.set.y - .set.x) * seeded(place, CornerSet, built.seed)
             let (bed_y, bed_high) = (y - .joint * 0.5, size_y + .joint)
             let (along, out, towards) = if k % 2 == 0 { (leaving, out_leaving, -leaving) } else {
                 (-coming, out_coming, coming)

@@ -10,13 +10,13 @@ impl pipeline::Pass<realtime::Frame> for Raster {
         let mut list: List<pipeline::Output> = List::empty()
         list.push(
             pipeline::Output {
-                name: string::from("G-buffer")
+                name: "G-buffer"
                 shown: pipeline::Shown::Surfaces(pipeline::alias(&frame.gbuffer.surfaces), frame.camera)
             }
         )
         list
     }
-    fn name(&self) -> string = string::from("raster")
+    fn name(&self) -> string = "raster"
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {
         // The pictures of which kind each place is are looked up only if a pass before this one said the frame wants them.
         frame.gbuffer.rasteriser.kinds = if frame.gbuffer.kinds { 1.0 } else { 0.0 }

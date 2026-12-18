@@ -2,8 +2,8 @@
 
 /// Wrought iron.
 pub fn iron() -> kit::Material = kit::Material::painted(
-    string::from("iron")
-    painting::Painter { name: string::from("iron"), size: 256, metres: 0.5, depth: 0.004, texel: wrought }
+    "iron"
+    painting::Painter { name: "iron", size: 256, metres: 0.5, depth: 0.004, texel: wrought }
 )
 
 /// Wrought iron, half a metre across: near black, hammered, pitted with rust here and there.

@@ -211,10 +211,10 @@ impl SkyDiffuse {
 
 impl pipeline::Pass<realtime::Frame> for SkyDiffuse {
     fn outputs(&self, frame: &realtime::Frame) -> List<pipeline::Output> = realtime::showing(
-        string::from("diffuse")
+        "diffuse"
         &frame.indirect.diffuse
     )
-    fn name(&self) -> string = string::from("sky")
+    fn name(&self) -> string = "sky"
     fn runs(&self, frame: &realtime::Frame) -> bool = frame.settings.global_illumination
         == realtime::GlobalIllumination::Sky
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {
@@ -260,7 +260,7 @@ impl SkySpecular {
 
 impl pipeline::Pass<realtime::Frame> for SkySpecular {
     fn outputs(&self, frame: &realtime::Frame) -> List<pipeline::Output> = realtime::showing(
-        string::from("specular")
+        "specular"
         &frame.indirect.specular
     )
     fn name(&self) -> string = if self.quality == realtime::Quality::Medium {

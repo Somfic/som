@@ -33,12 +33,12 @@ impl FirstPerson {
 }
 
 impl ecs::Inspect for FirstPerson {
-    fn icon() -> string = string::from("eye")
+    fn icon() -> string = "eye"
 
     fn inspect(&mut self, v: &mut any ecs::Visitor) {
         let plain = ecs::Look::plain()
-        v.boolean("first person", &mut self.on, &plain)
-        v.boolean("free camera when off", &mut self.free, &plain)
+        v.boolean("first person", &mut .on, &plain)
+        v.boolean("free camera when off", &mut .free, &plain)
     }
 }
 
@@ -56,18 +56,18 @@ pub fn free_camera(world: &ecs::World, me: ecs::Entity) -> bool {
 
 impl Behaviour for FirstPerson {
     fn update(&mut self, me: ecs::Entity, world: &mut ecs::World, cx: &mut Context) {
-        if cx.input.typed(sdl::Key::V) {
-            self.on = !self.on
-            self.eyes = none
+        if cx.input.typed(V) {
+            .on = !.on
+            .eyes = none
             // Let go of, the camera flies from where it is, with the mouse; taken back, it is the player's again, at the eyes.
-            if self.free {
+            if .free {
                 let seen = world.first<Eye>() else return
                 let camera = world.get_mut<Eye>(seen) else return
                 camera.fly.heading = heading(camera.fly.camera)
-                camera.fly.flying = !self.on
+                camera.fly.flying = !.on
             }
         }
-        if self.free && !self.on {
+        if .free && !.on {
             let seen = world.first<Eye>() else return
             let camera = world.get_mut<Eye>(seen) else return
             let keyboard = !cx.input.typing
@@ -95,12 +95,12 @@ impl Behaviour for FirstPerson {
         }
         let actor = world.get_mut<Actor>(me) else return
         // The third person, or a fall: the head as it was.
-        if !self.on || limp {
-            let size = self.head_size
+        if !.on || limp {
+            let size = .head_size
             if size {
                 let local = actor.character.pose.locals.get_mut(joint)
                 if local { local.scale = size }
-                self.head_size = none
+                .head_size = none
             }
             return
         }
@@ -112,12 +112,12 @@ impl Behaviour for FirstPerson {
         let down = (-pitch.sin()).max(0.0)
         let eyes = skull + vec3(0.0, EYES_UP, 0.0) + ahead * (EYES_AHEAD + EYES_AHEAD_DOWN * down) - at.position
         let settle = 1.0 - (-EYES_SETTLE * cx.time.delta).exp()
-        let before = self.eyes else eyes
+        let before = .eyes else eyes
         let now = before + (eyes - before) * settle
-        self.eyes = now
+        .eyes = now
         // The head shrunk to nothing where it hangs, so the camera isn't inside it.
         let local = actor.character.pose.locals.get_mut(joint) else return
-        if !self.head_size { self.head_size = local.scale }
+        if !.head_size { .head_size = local.scale }
         local.scale = HEAD_HIDDEN
         let eye = at.position + now
         let looking = vec3(pitch.cos() * yaw.cos(), pitch.sin(), pitch.cos() * yaw.sin())

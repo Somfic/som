@@ -112,7 +112,7 @@ impl GizmoOverlay {
 }
 
 impl pipeline::Pass<realtime::Frame> for GizmoOverlay {
-    fn name(&self) -> string = string::from("gizmos")
+    fn name(&self) -> string = "gizmos"
     fn runs(&self, frame: &realtime::Frame) -> bool = !frame.inspect.gizmos.is_empty
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {
         frame.inspect.gizmos.upload(gpu)

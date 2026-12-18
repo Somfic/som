@@ -139,10 +139,10 @@ impl Shade {
 
 impl pipeline::Pass<realtime::Frame> for Shade {
     fn outputs(&self, frame: &realtime::Frame) -> List<pipeline::Output> = realtime::showing(
-        string::from("lit")
+        "lit"
         &frame.output.direct
     )
-    fn name(&self) -> string = string::from("shade")
+    fn name(&self) -> string = "shade"
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {
         // A toon picture is the colours it is drawn in, which is what a screen shows: no film curve (and the setting isn't changed, so the renderer can be swapped for another).
         frame.output.flat = true

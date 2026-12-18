@@ -9,7 +9,7 @@ pub struct Material {
     pub painter: painting::Painter? = none
     pub look: Shader? = none
     pub laid: patterns::Numbers = patterns::Numbers::zero()
-    pub seam: string = string::from("")
+    pub seam: string = ""
     pub seam_painter: painting::Painter? = none
 }
 
