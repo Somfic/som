@@ -12,12 +12,26 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # On a push, the code is first laid out the one way and given every suggested fix, hints'
+  # too, and what's tested is that: committed back by the bot only once it passes, so a fix
+  # that changes what a program does fails the run instead of being committed (the change it
+  # made is kept as an artifact, to see which). A pull request is tested as it is: a fork's
+  # can't be pushed to. A push with the job's own token starts no new run, so the commit
+  # doesn't come back here.
   test:
     name: test
     runs-on: ubuntu-latest
+    # The commit it pushed, for the release to be made from: none if nothing changed.
+    outputs:
+      sha: ${{ steps.commit.outputs.sha }}
+    permissions:
+      contents: write
     env:
       # Importing a C header reads it with clang, which the runner's gcc can't stand in for.
       SOM_CC: clang
+      # What's laid out and fixed: not tests/corpus, whose programs are written as they are
+      # on purpose.
+      TIDY: std packages example
     steps:
       - uses: actions/checkout@v7
 
@@ -32,6 +46,34 @@ jobs:
           shared-key: debug
           save-if: ${{ github.event_name == 'push' }}
           cache-on-failure: true
+
+      - name: Tidy
+        if: github.event_name == 'push'
+        run: |
+          cargo build -p som-cli
+          som=./target/debug/som
+          "$som" format $TIDY
+          # The first lines of what checking said, as one annotation's text.
+          why() { printf '%s' "$1" | head -n 8 | sed ':a;N;$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g'; }
+          # Each program on its own, std first. One that doesn't check here (a C library this
+          # runner hasn't) is left as it is: a fix for an error could be a guess. One that
+          # stops checking once fixed is a fix that's wrong: the run fails.
+          broken=0
+          for dir in std packages/*/ example/*/; do
+            dir=${dir%/}
+            [ "$dir" = std ] || [ -f "$dir/@package.som" ] || [ -f "$dir/main.som" ] || continue
+            if ! out=$("$som" check "$dir" 2>&1); then
+              echo "::notice title=$dir left as it is (doesn't check here)::$(why "$out")"
+              continue
+            fi
+            "$som" check --hints --fix "$dir" > /dev/null 2>&1 || true
+            "$som" format "$dir" > /dev/null 2>&1 || true
+            if ! out=$("$som" check "$dir" 2>&1); then
+              echo "::error title=$dir doesn't check once fixed::$(why "$out")"
+              broken=1
+            fi
+          done
+          exit $broken
 
       # What each corpus program exited with, by its generated C (see tests/src/cache.rs), so
       # one whose C hasn't changed isn't compiled and run again. The latest run's is restored.
@@ -57,75 +99,21 @@ jobs:
           path: ${{ runner.temp }}/som-corpus-cache
           key: corpus-${{ runner.os }}-${{ github.sha }}-${{ github.run_attempt }}
 
-  # The code laid out the one way and with every warning's suggested fix applied, committed
-  # back by the bot. Only on a push, once the tests pass: a fork's pull request can't be
-  # pushed to. A push with the job's own token starts no new run, so its commit doesn't come
-  # back here; each program is checked again after it's fixed instead.
-  tidy:
-    name: tidy
-    needs: [test]
-    if: github.event_name == 'push'
-    runs-on: ubuntu-latest
-    # The commit it pushed, for the release to be made from: none if nothing changed.
-    outputs:
-      sha: ${{ steps.commit.outputs.sha }}
-    permissions:
-      contents: write
-    env:
-      SOM_CC: clang
-      # What's laid out and fixed: not tests/corpus, whose programs are written as they are
-      # on purpose.
-      TIDY: std packages example
-    steps:
-      - uses: actions/checkout@v7
+      # A failed run's tidying: what changed, if it's what broke it.
+      - name: Keep what tidying changed
+        if: failure() && github.event_name == 'push'
+        run: git diff -- $TIDY > "$RUNNER_TEMP/tidy.diff"
 
-      - name: Install clang
-        run: command -v clang > /dev/null || { sudo apt-get update && sudo apt-get install -y --no-install-recommends clang; }
-
-      - uses: dtolnay/rust-toolchain@stable
-
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/upload-artifact@v4
+        if: failure() && github.event_name == 'push'
         with:
-          shared-key: debug
-          save-if: false
-
-      - run: cargo build -p som-cli
-
-      - name: Format
-        run: ./target/debug/som format $TIDY
-
-      # Everything else is checked against std: one that stops checking once laid out would
-      # leave every program "doesn't check here", and be committed. Nothing is, then.
-      - name: Check std once formatted
-        run: ./target/debug/som check std
-
-      # Each program on its own, std first. One that doesn't check here (a C library this
-      # runner hasn't) is left as it is: a fix for an error could be a guess. One that stops
-      # checking once fixed is put back. Either says the start of why.
-      - name: Apply suggested fixes
-        run: |
-          som=./target/debug/som
-          # The first lines of what checking said, as one annotation's text.
-          why() { printf '%s' "$1" | head -n 8 | sed ':a;N;$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g'; }
-          for dir in std packages/*/ example/*/; do
-            dir=${dir%/}
-            [ "$dir" = std ] || [ -f "$dir/@package.som" ] || [ -f "$dir/main.som" ] || continue
-            if ! out=$("$som" check "$dir" 2>&1); then
-              echo "::notice title=$dir left as it is (doesn't check here)::$(why "$out")"
-              continue
-            fi
-            # Either failing (a fix that leaves a file that doesn't parse) is what the check
-            # after it finds: it's put back, the step goes on.
-            "$som" check --fix "$dir" > /dev/null 2>&1 || true
-            "$som" format "$dir" > /dev/null 2>&1 || true
-            if ! out=$("$som" check "$dir" 2>&1); then
-              echo "::warning title=$dir put back (doesn't check once fixed)::$(why "$out")"
-              git checkout -- "$dir"
-            fi
-          done
+          name: tidy-diff
+          path: ${{ runner.temp }}/tidy.diff
+          if-no-files-found: ignore
 
       - name: Commit
         id: commit
+        if: github.event_name == 'push'
         run: |
           git add -A -- $TIDY
           if git diff --cached --quiet; then
@@ -229,19 +217,19 @@ jobs:
           fi
 
   # `main` releases stable versions, `dev` releases alphas of the next one, with no binaries
-  # attached. See ./action. Made from what tidy committed, so it's in this release and not the
-  # next; from the commit pushed if tidy changed nothing, or didn't finish.
+  # attached. See ./action. Made from what the tests passed with, tidied: so the tidying is in
+  # this release, not the next.
   release:
     name: release
-    needs: [test, tidy]
-    if: github.event_name == 'push' && !cancelled() && needs.test.result == 'success'
+    needs: [test]
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ needs.tidy.outputs.sha || github.sha }}
+          ref: ${{ needs.test.outputs.sha || github.sha }}
           fetch-depth: 0 # the tags and the other branch have to be there
 
       - uses: dtolnay/rust-toolchain@stable
