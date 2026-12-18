@@ -1,0 +1,52 @@
+// expect: exit 0
+
+/// Each instance of a distinct type with parameters has its own impl, though `Color` and
+/// `Color<Linear>` are both made like a `Vector` of 3: a generic function given one calls its
+/// impl, as does `@for` over a struct's fields of each.
+trait Code {
+    pub fn code(&self) -> i32
+}
+
+impl Code for Color {
+    fn code(&self) -> i32 = 1
+}
+
+impl Code for Color<Linear> {
+    fn code(&self) -> i32 = 2
+}
+
+impl Code for Color<Translucent> {
+    fn code(&self) -> i32 = 3
+}
+
+fn code_of<T: Code>() -> i32 {
+    let value: T = som::mem::zeroed()
+    Code::code(&value)
+}
+
+fn method_of<T: Code>(value: T) -> i32 = value.code()
+
+struct Both {
+    a: Color<Linear>
+    b: Color
+}
+
+fn fields_of<T>() -> i32 {
+    let value: T = som::mem::zeroed()
+    let mut codes = 0
+    @for f in T {
+        codes = codes * 10 + Code::code(&value.f)
+    }
+    codes
+}
+
+fn main() -> i32 {
+    if code_of<Color>() != 1 { return 1 }
+    if code_of<Color<Linear>>() != 2 { return 2 }
+    if code_of<Color<Translucent>>() != 3 { return 3 }
+    if method_of(rgb(1.0, 0.0, 0.0)) != 1 { return 4 }
+    if method_of(linear(1.0, 0.0, 0.0)) != 2 { return 5 }
+    if linear(1.0, 0.0, 0.0).code() != 2 { return 6 }
+    if fields_of<Both>() != 21 { return 7 }
+    0
+}

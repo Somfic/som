@@ -427,6 +427,13 @@ impl TypeTable {
         self.erased_from.get(&id)
     }
 
+    /// What type `id` is made of, to make another from: a distinct type made like another as
+    /// it was written, `Color<Linear>`, so what's made from it is one too, not the `Vector`
+    /// it's made like, and one made the same is itself.
+    pub fn parts(&self, id: TypeId) -> &Ty {
+        self.erased_from.get(&id).unwrap_or(&self.tys[id])
+    }
+
     /// [`TypeTable::unerased`] of this table itself, which isn't kept.
     pub fn into_unerased(mut self) -> TypeTable {
         for (&id, ty) in &self.erased_from {
@@ -463,7 +470,7 @@ impl TypeTable {
     /// products), so `A + B` and `B + A` are one type, as are `2 * N` and `N + N`. Variables
     /// are unknowns, so resolve one first to see through it.
     pub fn normalize(&mut self, id: TypeId) -> TypeId {
-        match self.get(id).clone() {
+        match self.parts(id).clone() {
             ty if ty.is_arithmetic() => {
                 // A call in it may be worked out: `@double(2) + 1` is `5`.
                 let parts = ty.map_children(|child| self.normalize(child));
