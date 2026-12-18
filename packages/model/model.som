@@ -365,9 +365,11 @@ impl Model {
                 thickness_factor: skin.thickness
                 thickness_texture: none
                 attenuation_distance: mean
-                attenuation_color: vec3((-mean / skin.distance.x).exp(), (-mean / skin.distance.y).exp(), (
-                    -mean / skin.distance.z
-                ).exp())
+                attenuation_color: vec3(
+                    (-mean / skin.distance.x).exp()
+                    (-mean / skin.distance.y).exp()
+                    (-mean / skin.distance.z).exp()
+                )
             }
             made += 1
         }

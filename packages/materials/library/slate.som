@@ -35,11 +35,11 @@ fn slates(x: f32, y: f32) -> painting::Texel {
     if from_side < 0.004 {
         return painting::Texel { colour: vec3(0.01, 0.01, 0.012), height, roughness: 0.9, occlusion: 0.3 }
     }
-    painting::Texel { colour: slate_colour + (lichen_colour - slate_colour) * (lichen * 0.7), height, roughness: (
-        0.45 + 0.25 * layers + 0.3 * lichen
-    ).clamp(
-        0.3
-        1.0
-    ), occlusion: (0.35 + 0.65 * (1.0 - local * local))
-        * side.max(0.6), stone: 0.05 + 0.95 * painting::lattice(ix, iy, 147) }
+    painting::Texel {
+        colour: slate_colour + (lichen_colour - slate_colour) * (lichen * 0.7)
+        height
+        roughness: (0.45 + 0.25 * layers + 0.3 * lichen).clamp(0.3, 1.0)
+        occlusion: (0.35 + 0.65 * (1.0 - local * local)) * side.max(0.6)
+        stone: 0.05 + 0.95 * painting::lattice(ix, iy, 147)
+    }
 }

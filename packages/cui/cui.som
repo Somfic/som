@@ -509,9 +509,19 @@ impl Ui {
             let x1 = ((cmd.clip.x + cmd.clip.w).ceil() as i32).min(width)
             let y1 = ((cmd.clip.y + cmd.clip.h).ceil() as i32).min(height)
             continue if x1 <= x0 || y1 <= y0
-            .material.draw(gpu, wgpu::Clip { first: cmd.index_offset, count: cmd.index_count, x: x0, y: y0, width: (
-                x1 - x0
-            ) as u32, height: (y1 - y0) as u32 }, &mesh, Screen { size, tex })
+            .material.draw(
+                gpu
+                wgpu::Clip {
+                    first: cmd.index_offset
+                    count: cmd.index_count
+                    x: x0
+                    y: y0
+                    width: (x1 - x0) as u32
+                    height: (y1 - y0) as u32
+                }
+                &mesh
+                Screen { size, tex }
+            )
         }
     }
 

@@ -406,9 +406,11 @@ impl pipeline::Pass<realtime::Frame> for ForwardDirect {
         let lit = self.target.colour
         let across = frame.output.direct.width as f32
         let down = frame.output.direct.height as f32
-        self.resolve.fill(gpu, &mut frame.output.direct, (p) => lit.sample(vec2((p.x as f32 + 0.5) / across, (
-            p.y as f32 + 0.5
-        ) / down)) as Vec4)
+        self.resolve.fill(
+            gpu
+            &mut frame.output.direct
+            (p) => lit.sample(vec2((p.x as f32 + 0.5) / across, (p.y as f32 + 0.5) / down)) as Vec4
+        )
     }
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.time.ms(gpu)
         + self.resolve.ms(gpu)

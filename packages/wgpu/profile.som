@@ -201,9 +201,11 @@ impl Gpu {
                 && self.finish_reading(tally_slot - 1, &mut words as *, count * som::profile::TALLIES * 4) {
                 self.profile.readings[r].tally_slot = 0
                 for k in 0..MAX_TALLIED if k < count {
-                    som::profile::gpu_tallies(self.profile.readings[r].tallied[k], &words as *, (
-                        k * som::profile::TALLIES
-                    ) as u64)
+                    som::profile::gpu_tallies(
+                        self.profile.readings[r].tallied[k]
+                        &words as *
+                        (k * som::profile::TALLIES) as u64
+                    )
                 }
             }
             let slot = self.profile.readings[r].slot

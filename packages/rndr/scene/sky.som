@@ -151,9 +151,11 @@ fn scattered(dir: Vec3, sun: Vec3) -> Vec3 {
             + vec3(3.996e-6, 3.996e-6, 3.996e-6) * (d.y * mie_phase(nu))
         let sunlit = sun_left(rt, mu_s)
         // What's scattered here, of what arrives, less what's lost to the eye before the end of the step.
-        let kept = vec3((1.0 - step_through.x) / e.x.max(0.0000001), (1.0 - step_through.y) / e.y.max(0.0000001), (
-            1.0 - step_through.z
-        ) / e.z.max(0.0000001))
+        let kept = vec3(
+            (1.0 - step_through.x) / e.x.max(0.0000001)
+            (1.0 - step_through.y) / e.y.max(0.0000001)
+            (1.0 - step_through.z) / e.z.max(0.0000001)
+        )
         seen = seen + through * scatter * sunlit * kept * (SUN_TOP * f32::PI)
         through = through * step_through
         before = at

@@ -706,9 +706,20 @@ impl Balance {
                 *brace = (*brace - left * (across / tall)).normalized
             }
         }
-        .swing = Swing { limb: l, time: 0.0, length, from, turned: foot.rotation, to: if closing {
-            land + up * from.dot(up)
-        } else { from }, side, closing, lifted: false, shifted: false }
+        .swing = Swing {
+            limb: l
+            time: 0.0
+            length
+            from
+            turned: foot.rotation
+            to: if closing {
+                land + up * from.dot(up)
+            } else { from }
+            side
+            closing
+            lifted: false
+            shifted: false
+        }
     }
 }
 

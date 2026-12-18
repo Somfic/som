@@ -157,9 +157,13 @@ impl Built {
 
     /// The part of the material a face with this tag, looking this way, at this place, is made of.
     pub fn index(&self, tag: &string, at: Vec3, normal: Vec3) -> usize {
-        let surface = Surface { tag: Share::share(tag), normal: if normal.length > 0.0 { normal.normalized } else {
-            normal
-        }, at }
+        let surface = Surface {
+            tag: Share::share(tag)
+            normal: if normal.length > 0.0 { normal.normalized } else {
+                normal
+            }
+            at
+        }
         .palette.pick(&surface)
     }
 

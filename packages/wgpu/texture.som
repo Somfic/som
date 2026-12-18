@@ -283,9 +283,17 @@ impl Gpu {
             }) / 3
         )
         let at = self.loaded
-        let whole = WGPUTextureViewDescriptor { dimension: if cube { WGPUTextureViewDimension::Cube } else {
-            WGPUTextureViewDimension::_2DArray
-        }, base_mip_level: 0, mip_level_count: levels as u32, base_array_layer: 0, array_layer_count: layers as u32, aspect: WGPUTextureAspect::All, ..WGPUTextureViewDescriptor::INIT }
+        let whole = WGPUTextureViewDescriptor {
+            dimension: if cube { WGPUTextureViewDimension::Cube } else {
+                WGPUTextureViewDimension::_2DArray
+            }
+            base_mip_level: 0
+            mip_level_count: levels as u32
+            base_array_layer: 0
+            array_layer_count: layers as u32
+            aspect: WGPUTextureAspect::All
+            ..WGPUTextureViewDescriptor::INIT
+        }
         self.keep_slot(at, texture, wgpu_texture_create_view(texture, &whole))
         for level in 0..levels as usize {
             for layer in 0..layers as usize {

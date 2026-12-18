@@ -94,9 +94,17 @@ impl Casting {
             if *f == *current { applied = i + 1 }
         }
         let chosen = if applied > 0 { applied - 1 } else { 0 }
-        Casting { files, labels, chosen, applied, status: if applied > 0 { "pick a model" } else {
-            "its model isn't in the folders"
-        }, parts: List::empty(), parts_read: false }
+        Casting {
+            files,
+            labels
+            chosen
+            applied
+            status: if applied > 0 { "pick a model" } else {
+                "its model isn't in the folders"
+            }
+            parts: List::empty()
+            parts_read: false
+        }
     }
 
     /// How many models there are to pick from.

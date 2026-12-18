@@ -76,9 +76,11 @@ impl Surface {
     }
 
     /// What colour it is, in linear light.
-    pub fn albedo(&self) -> Color<ColorSpace::Linear> = linear((.first.x as u32 & 1023) as f32 / 1023.0, (
-        (.first.x as u32 >> 10) & 1023
-    ) as f32 / 1023.0, ((.first.x as u32 >> 20) & 1023) as f32 / 1023.0)
+    pub fn albedo(&self) -> Color<ColorSpace::Linear> = linear(
+        (.first.x as u32 & 1023) as f32 / 1023.0
+        ((.first.x as u32 >> 10) & 1023) as f32 / 1023.0
+        ((.first.x as u32 >> 20) & 1023) as f32 / 1023.0
+    )
 
     /// Which of its material's four kinds this pixel is, 0 to 3: 0 (the material's own) where the material has no map of them or the frame didn't ask (`View::kinds`), and where the map says, otherwise. In the two bits of the colour's word that its three tens leave.
     pub fn variant(&self) -> u32 = (.first.x as u32) >> 30

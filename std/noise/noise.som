@@ -75,9 +75,11 @@ pub fn value(p: Vec3) -> f32 {
 
 /// A number from 0 up to 1 for the point `p` of space, the same every time and nothing like the point a cell's width beside it: for what has no pixel to go by
 /// (`gradient`), like a surface's place in a shadow's lookup, which wants its own turn. The same for every point in the same cell of a side `grain`.
-pub fn cell(p: Vec3, grain: f32) -> f32 = lattice((p.x / grain).floor() as i32, (p.y / grain).floor() as i32, (
-    p.z / grain
-).floor() as i32)
+pub fn cell(p: Vec3, grain: f32) -> f32 = lattice(
+    (p.x / grain).floor() as i32
+    (p.y / grain).floor() as i32
+    (p.z / grain).floor() as i32
+)
 
 /// The `n`th of `count` points that fill a disc of radius 1 evenly: on a spiral that turns by the golden angle from each to the next, so any `count` of them
 /// are spread as evenly as can be, the first few too (Vogel's), the whole spiral turned by `turn` radians. What a blur or a shadow's filter is taken over.
