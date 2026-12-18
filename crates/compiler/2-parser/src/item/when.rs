@@ -98,7 +98,11 @@ impl Parser<'_> {
             return;
         }
         if !taken {
+            let start = self.current_span();
             self.skip_balanced(TokenKind::OpenBrace, TokenKind::CloseBrace);
+            let span = self.span_from(&start);
+            let unit = self.ast.unit;
+            (self.ast.skipped).push(som_ast::Semicolon { unit, span });
             return;
         }
         self.advance();

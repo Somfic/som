@@ -1,0 +1,23 @@
+// expect: ok
+// fixes: none
+
+/// A `use`, or a private function, named only in the branch of an `@if` for another system,
+/// whether among statements or around items, is used: on that system it's needed.
+
+use som::io
+use som::noise
+
+@if WINDOWS {
+    pub fn on_windows() -> f32 = noise::shifted(seed(), 0.25)
+}
+
+fn seed() -> f32 = 0.5
+
+fn said() -> i32 {
+    @if WINDOWS {
+        io::println("on windows")
+    }
+    0
+}
+
+fn main() -> i32 = said()

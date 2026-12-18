@@ -1,0 +1,30 @@
+// expect: ok
+// fixes: none
+
+/// What the prover knows in a function with a branch for another system is only what's known
+/// on this one: a variable set only there isn't always what it's set to here, so a condition
+/// on it isn't settled, and an index into it isn't known to be in range.
+
+fn pick(asked: bool) -> i32 {
+    let mut left = 0
+    let mut at: usize = 1
+    @if WINDOWS {
+        left = 3
+        at = 9
+    }
+    @if LINUX {
+        left = 4
+        at = 8
+    }
+    @if MACOS {
+        left = 5
+        at = 7
+    }
+    return 1 if asked && left == 0
+    let xs = [1, 2, 3]
+    let x = xs.get(at) else 0
+    let y = if left == 0 { 2 } else { 3 }
+    x + y
+}
+
+fn main() -> i32 = pick(true)

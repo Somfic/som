@@ -131,9 +131,12 @@ pub struct Ast {
     /// `///` comments nothing takes as its documentation: above a statement, or at the end
     /// of a block or the file.
     pub stray_docs: Vec<Semicolon>,
+    /// The branches of a top-level `@if` left unread for the system the program is built
+    /// for: what's named there isn't seen, but another system's build has it.
+    pub skipped: Vec<Semicolon>,
 }
 
-/// A `;`, a `,` or a `///` comment, and which unit's code it's in.
+/// A `;`, a `,`, a `///` comment or a skipped branch, and which unit's code it's in.
 #[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct Semicolon {
     pub unit: UnitId,

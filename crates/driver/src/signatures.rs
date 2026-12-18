@@ -13,6 +13,8 @@ use som_lang::LangStruct;
 use som_resolve::{DefId, DefKind, Names, Scopes};
 use som_typeck::{Loop, Start, Take, Ty, TypeId, Typed};
 
+use crate::unseen::Unseen;
+
 #[derive(Clone, Debug)]
 pub struct Hint {
     pub kind: HintKind,
@@ -124,10 +126,12 @@ struct Tree<'a> {
     files: HashSet<String>,
     /// Whether it's a program, with a `main`: not a library, whose `pub` items others use.
     program: bool,
+    /// The branches of `@if`s that weren't checked.
+    unseen: &'a Unseen,
 }
 
 impl<'a> Tree<'a> {
-    fn new(ast: &'a Ast, names: &'a Names, typed: &'a Typed) -> Self {
+    fn new(ast: &'a Ast, names: &'a Names, typed: &'a Typed, unseen: &'a Unseen) -> Self {
         let files: HashSet<String> = (ast.modules.iter_with_ids())
             .filter(|(m, _)| mine(ast, *m))
             .flat_map(|(_, module)| module.files.iter().map(|f| f.identifier().to_string()))
@@ -141,6 +145,7 @@ impl<'a> Tree<'a> {
             owners: HashMap::new(),
             files,
             program: (ast.funcs.iter()).any(|(f, func)| mine(ast, f) && &*func.name.name == "main"),
+            unseen,
         };
         for (f, func) in ast.funcs.iter() {
             if !mine(ast, f) {
@@ -245,6 +250,9 @@ impl<'a> Tree<'a> {
             && func.link_name.is_none()
             && !self.typed.is_per_instance(f)
             && !values.contains(&f)
+            // Called, or written again, in a branch for another system, which a change to its
+            // signature would leave as it is.
+            && !self.unseen.names(&func.name.name)
             && self.own(&func.name.span)
             && *func.name.span.get_text() == *func.name.name
     }
@@ -312,8 +320,8 @@ fn between(from: &Span, to: &Span) -> Option<Span> {
 
 /// Everything in the program's own code that could be written more simply, in the order it's
 /// written.
-pub(crate) fn find(ast: &Ast, names: &Names, typed: &Typed) -> Vec<Hint> {
-    let tree = Tree::new(ast, names, typed);
+pub(crate) fn find(ast: &Ast, names: &Names, typed: &Typed, unseen: &Unseen) -> Vec<Hint> {
+    let tree = Tree::new(ast, names, typed, unseen);
     // Functions named as values: their types are what's expected where they're used.
     let values: HashSet<Id<Func>> = (ast.exprs.iter())
         .filter(|(_, e)| matches!(e, Expr::Var(_)))
@@ -612,6 +620,10 @@ fn needless_mut_refs(tree: &Tree, values: &HashSet<Id<Func>>, found: &mut Vec<Hi
             let Some(&def) = names.params(f).get(index) else {
                 continue;
             };
+            // `@if LINUX { *p = … }`, which isn't resolved on other systems.
+            if tree.unseen.names_in(&param.name.name, ast.funcs.span(f)) {
+                continue;
+            }
             let found_uses = uses.get(&def).map(Vec::as_slice).unwrap_or_default();
             let changed = found_uses.iter().any(|&u| {
                 !tree.owners.contains_key(&u)
@@ -962,6 +974,9 @@ fn needless_indexes(tree: &Tree, found: &mut Vec<Hint>) {
             continue;
         };
         let Some(def) = names.local(s) else { continue };
+        if tree.unseen.names_in(&name.name, ast.stmts.span(s)) {
+            continue;
+        }
         let mut edits = Vec::new();
         let mut plain = true;
         for &u in uses.get(&def).map(Vec::as_slice).unwrap_or_default() {
@@ -1141,8 +1156,9 @@ pub(crate) fn named_constants(
     names: &Names,
     typed: &Typed,
     scopes: &Scopes,
+    unseen: &Unseen,
 ) -> Vec<Hint> {
-    let tree = Tree::new(ast, names, typed);
+    let tree = Tree::new(ast, names, typed, unseen);
     // The constants of each type, declared in an impl block for it alone.
     let plain_impl = |c: Id<som_ast::Const>| {
         (ast.modules.iter().flat_map(|m| &m.items)).any(|item| {

@@ -68,6 +68,18 @@ pub fn run_case(path: &str) {
             "invalid MIR (a compiler bug):\n{}",
             problems.join("\n")
         );
+        if header.no_fixes {
+            let fixed: Vec<String> = (checked.warnings.iter())
+                .map(|w| w.to_diagnostic())
+                .filter(|d| !d.fixes.is_empty())
+                .map(|d| som_term::plain(&d))
+                .collect();
+            assert!(
+                fixed.is_empty(),
+                "expected no fixes, got:\n{}",
+                fixed.join("\n")
+            );
+        }
     }
 
     // A program that needs a C library or header that isn't here can't be checked.
