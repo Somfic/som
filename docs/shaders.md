@@ -189,10 +189,10 @@ takes. Each pair written out is its own; drawn again, it's given this draw's cap
 
 ### Where a material draws
 
-A material has a kind, its third type argument, from what made it: `Material::new`, `plain`
-and `closures` draw the colour their fragment shader gives (`Color`, `Color<Translucent>`,
-`Color<Linear>`…), `targets` and `plain_targets` a struct `T` for each
-pixel (`wgpu::Targets<T>`), and `depth` depths alone (`wgpu::DepthOnly`). One `draw`, and
+A material has a kind, its third type argument: for one made by `Material::new`, `plain` or
+`closures`, what its fragment shader gives, a colour (`Color`, `Color<Translucent>`,
+`Color<Linear>`…) or a struct `T` of numbers for each pixel; for `depth`, depths alone
+(`wgpu::DepthOnly`). One `draw`, and
 `draw_instanced` for many of the same mesh, takes where it goes, a `wgpu::Destination` of
 that kind:
 
@@ -200,7 +200,7 @@ that kind:
 |---|---|
 | a screen colour, `Color<A>` | `wgpu::SCREEN`; a `wgpu::Clip` of it (a rectangle and a range of indices, a user interface's); a `&mut Target`; a `wgpu::Layer` of a texture array; a `wgpu::Face` of a cube |
 | light, `Color<A, Linear>` | a `&mut Target`, a `wgpu::Layer` or a `wgpu::Face`, to be tone mapped before it's shown: not the screen |
-| `Targets<T>` | a `&mut gpu::Image<T>`, the same `T` |
+| a struct `T` | a `&mut gpu::Image<T>`, the same `T`, each field drawn to a texture of its own and packed into the image's items |
 | `DepthOnly` | a `wgpu::DepthLayer` of a depth map; `wgpu::ImageDepths` of an image, a prepass |
 
 So a material drawn where it can't draw, light to the screen, or to an image of other items,
@@ -209,7 +209,7 @@ is a type error. A field holding a material names its kind by the fragment shade
 it draws is given where it's made, by value, so there's no later time to change it:
 `.blend(wgpu::Blend::Added)` or `Blend::Over` (premultiplied) for one of a colour,
 `.depth_test(wgpu::DepthTest::Off)` or `DepthTest::Equal` (after a prepass), and for depths
-`.bias(constant, slope)` and `.mirroring(&material)`, the one whose image it's a prepass for:
+`.bias(constant, slope)`; a prepass into an image's `ImageDepths` takes its layout from the image:
 
 ```som
 let mut sprites = wgpu::Material::new(place_sprite, shade_sprite).blend(wgpu::Blend::Added).depth_test(wgpu::DepthTest::Off)
@@ -696,7 +696,7 @@ The translation is MIR → WGSL, function by function:
 ## Not yet
 
 - A vertex shader without a fragment shader written as a closure; `gpu::Shaders` drawn to
-  `Targets<T>` or depths.
+  depths.
 - Index buffers of `u16`s, more than one vertex buffer, culling; counted draws of a range of
   indices or meshes chosen on the GPU (`multi_draw_indirect`).
 - The facing in a fragment shader taking what's passed on (the pixel is `gpu::pixel()`).

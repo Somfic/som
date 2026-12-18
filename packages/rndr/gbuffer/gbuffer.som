@@ -1021,16 +1021,16 @@ impl Draw {
 ///
 /// The real-time and the toon renderers both draw what the G-buffer holds, so a look is theirs too. A part drawn lit as it is drawn (glass, with what is behind it) is drawn as `surface` has it.
 pub struct Look {
-    drawn: wgpu::Material<scene::Corner, Draw, wgpu::Targets<Surface>>
+    drawn: wgpu::Material<scene::Corner, Draw, Surface>
     /// The same, drawn after a prepass (`Rasteriser::after`).
-    after: wgpu::Material<scene::Corner, Draw, wgpu::Targets<Surface>>
+    after: wgpu::Material<scene::Corner, Draw, Surface>
 }
 
 impl Look {
     /// The look of `fragment`, its corners where `project` puts them, as every part's are, so that the prepass's depths are its depths.
     pub fn of<F: fn(Passed, &Draw) -> Surface>(fragment: F) -> Look {
-        let drawn = wgpu::Material::targets(project, fragment)
-        let after = wgpu::Material::targets(project, fragment).depth_test(wgpu::DepthTest::Equal)
+        let drawn = wgpu::Material::new(project, fragment)
+        let after = wgpu::Material::new(project, fragment).depth_test(wgpu::DepthTest::Equal)
         Look { drawn, after }
     }
 }
@@ -1038,13 +1038,13 @@ impl Look {
 /// What draws a `scene::Model` into a G-buffer: the vertex and fragment shaders, made once, and
 /// loaded the first time it draws.
 pub struct Rasteriser {
-    drawn: wgpu::Material<scene::Corner, Draw, wgpu::Targets<Surface>>
+    drawn: wgpu::Material<scene::Corner, Draw, Surface>
     /// The same, drawn after a prepass: only where it is the depth the prepass found (`prepass`).
-    after: wgpu::Material<scene::Corner, Draw, wgpu::Targets<Surface>>
+    after: wgpu::Material<scene::Corner, Draw, Surface>
     /// The prepass's: the depths of the model's parts, drawn into the image's depths.
     depths: wgpu::Material<scene::Corner, Draw, wgpu::DepthOnly>
     /// The same for a skinned character's meshes, which a vertex shader moves by the matrices of their joints.
-    skinned: wgpu::Material<scene::SkinnedCorner, SkinnedDraw, wgpu::Targets<Surface>>
+    skinned: wgpu::Material<scene::SkinnedCorner, SkinnedDraw, Surface>
     /// 1 if the pictures of which kind each place is are looked up as it draws (`View::kinds`): set by the pass that draws, from what the frame wants.
     pub kinds: f32
     /// The looks a program gave it (`add_look`), the first being look 1.
@@ -1053,10 +1053,10 @@ pub struct Rasteriser {
 
 impl Rasteriser {
     pub fn new() -> Rasteriser {
-        let drawn = wgpu::Material::targets(project, surface)
-        let after = wgpu::Material::targets(project, surface).depth_test(wgpu::DepthTest::Equal)
-        let depths = wgpu::Material::depth(project).mirroring(&after)
-        let skinned = wgpu::Material::targets(project_skinned, surface_skinned)
+        let drawn = wgpu::Material::new(project, surface)
+        let after = wgpu::Material::new(project, surface).depth_test(wgpu::DepthTest::Equal)
+        let depths = wgpu::Material::depth(project)
+        let skinned = wgpu::Material::new(project_skinned, surface_skinned)
         Rasteriser { drawn, after, depths, skinned, kinds: 0.0, looks: List::empty() }
     }
 
