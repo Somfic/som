@@ -309,6 +309,36 @@ fn check_targets(gpu: &mut wgpu::Gpu) -> bool {
     with >= 6 && without == 0 && middle > 0.99
 }
 
+// --- Shaders written as closures: a vertex shader and a fragment shader, each capturing its
+// own uniforms, drawn together.
+
+/// Three quads over the whole target, one material, the pair written once and drawn three times:
+/// each draw's depth is what the vertex shader captures and its red what the fragment shader
+/// does, so the nearest, drawn second, is the one seen.
+fn check_closures(gpu: &mut wgpu::Gpu) -> bool {
+    let everything = quad(gpu, 1.0)
+    let mut target = gpu.target(16, 16, 1, false)
+    let mut material = wgpu::Material::closures()
+    let depths = [0.8, 0.2, 0.5]
+    let reds_drawn = [0.25, 0.75, 1.0]
+    for i in 0..3 {
+        let depth = depths[i]
+        let red = reds_drawn[i]
+        material.draw(
+            gpu
+            &mut target
+            &everything
+            gpu::Shaders {
+                vertex: (c: Corner) => gpu::Vertex { position: vec4(c.position, depth, 1.0), passed: 0.0 }
+                fragment: (n: f32) => rgb(red, n, 0.0)
+            }
+        )
+    }
+    let middle = reds(gpu, &target, 16)[8 * 16 + 8]
+    println("  nearest red: {middle}")
+    near(vec4(middle, 0.0, 0.0, 0.0), vec4(0.75, 0.0, 0.0, 0.0))
+}
+
 /// Whether to run the check called `name`: all of them, unless `ONLY=name` says one.
 fn selected(name: string) -> bool {
     let only: string? = io::get_env("ONLY")
@@ -324,5 +354,6 @@ fn main() {
     if selected("arrays") { all = report("texture arrays", check_texture_arrays(&mut gpu)) && all }
     if selected("cubes") { all = report("cubes", check_cubes(&mut gpu)) && all }
     if selected("targets") { all = report("targets and multisampling", check_targets(&mut gpu)) && all }
+    if selected("closures") { all = report("closure shaders", check_closures(&mut gpu)) && all }
     if !all { @fail "a check failed" }
 }

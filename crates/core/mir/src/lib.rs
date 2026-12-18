@@ -43,6 +43,9 @@ pub struct Mir {
     /// The shaders `gpu::vertex(f)`, `gpu::fragment(f)` and `gpu::compute(f)` ask for, each
     /// with what the request says it is. They're ordinary functions otherwise.
     pub stages: HashMap<FuncId, som_lang::Stage>,
+    /// A shader asked for as one of a `gpu::Shaders`, and that `Shaders`: its uniforms are both
+    /// closures' captures, the vertex shader's first.
+    pub paired: HashMap<FuncId, TypeId>,
     /// Each instance of the standard library's `vertex`, `fragment` and `compute`, which only
     /// work while compiling, and the shader it's for: `None` if what it's given isn't a
     /// function named where it's passed, or a closure.
@@ -96,6 +99,7 @@ impl Mir {
             checks: Vec::new(),
             tests: None,
             stages: HashMap::new(),
+            paired: HashMap::new(),
             wgsl: HashMap::new(),
             measures: HashMap::new(),
             lang_structs: HashMap::new(),

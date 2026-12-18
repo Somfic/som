@@ -1,0 +1,32 @@
+// expect: exit 0
+
+/// A vertex shader and a fragment shader written as closures, asked for together as a
+/// `gpu::Shaders`: each is compiled taking both's captures as its uniforms, the vertex
+/// shader's first, so the two read one buffer, and `each_uniform` gives them in that order.
+use som::gpu;
+
+struct Corner { pub pos: Vec3, pub uv: Vec2 }
+impl Copy for Corner {}
+
+fn main() -> i32 {
+    let lift = 2.0;
+    let tint = vec3(1.0, 0.5, 0.25);
+    let pair = gpu::Shaders {
+        vertex: (c: Corner) => gpu::Vertex { position: vec4(c.pos + vec3(0.0, lift, 0.0), 1.0), passed: c.uv },
+        fragment: (uv: Vec2) => rgb(tint.x * uv.x, tint.y, tint.z),
+    };
+    let vertex = gpu::vertex(&pair);
+    let fragment = gpu::fragment(&pair);
+    let uniforms = "    vertex_lift: f32,\n    fragment_tint: vec3<f32>,\n}}";
+    if !vertex.contains(&uniforms) { return 1; }
+    if !fragment.contains(&uniforms) { return 2; }
+    // The vertex shader's capture is the first uniform, the fragment shader's the second.
+    gpu::each_uniform(&pair, (i, name, value) => {
+        let first = string::from_c(name) == "vertex.lift";
+        if (i == 0) != first { @fail "the vertex shader's capture isn't first"; }
+    });
+    // On the CPU, each is the closure it's written as.
+    let v = (pair.vertex)(Corner { pos: vec3(0.0, 0.0, 0.0), uv: vec2(1.0, 0.0) });
+    if v.position.y != 2.0 { return 4; }
+    0
+}

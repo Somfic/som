@@ -159,6 +159,34 @@ shader takes: a mismatch is a type error. Both take the same uniforms.
 - **Depth**: `wgpu` keeps a depth buffer the size of the window, cleared by the first
   `Material` drawn each frame, so nearer pixels hide those behind.
 
+### Both written as closures: `gpu::Shaders`
+
+A vertex shader and a fragment shader can both be closures, written where they're drawn, as
+a `gpu::Shaders { vertex, fragment }`. What each captures are the uniforms of both: each is
+compiled, `gpu::vertex(&shaders)` and `gpu::fragment(&shaders)`, declaring one `SomUniforms`
+of the vertex shader's captures and then the fragment shader's, and `each_uniform(&shaders, …)`
+gives them in that order, so the two modules read one buffer:
+
+```som
+let mut lit = wgpu::Material::closures()
+while window.frame() {
+    let camera = view_projection(time)
+    let tint = vec3(1.0, 0.6, 0.3)
+    lit.draw(&mut gpu, wgpu::SCREEN, &ball, gpu::Shaders {
+        vertex: (c: Corner) => gpu::Vertex { position: camera * vec4(c.pos, 1.0), passed: c.normal }
+        fragment: (normal: Vec3) => {
+            let lit = normal.dot(sun).max(0.0)
+            rgb(tint.x * lit, tint.y * lit, tint.z * lit)
+        }
+    })
+}
+```
+
+`Material::closures()` takes nothing, as `Shader::empty()` doesn't: the material's type, which
+names the closures' types, comes from where it's drawn, and the pair is compiled the first time
+it is. Its impl is bounded so that what the vertex shader passes on is what the fragment shader
+takes. Each pair written out is its own; drawn again, it's given this draw's captures.
+
 ### Where a material draws
 
 A material has a kind, its third type argument, from what made it: `Material::new` and
@@ -647,7 +675,8 @@ The translation is MIR → WGSL, function by function:
 
 ## Not yet
 
-- A vertex shader written as a closure; a vertex shader without a fragment shader.
+- A vertex shader without a fragment shader written as a closure; `gpu::Shaders` drawn to
+  `Targets<T>` or depths.
 - Instancing, index buffers of `u16`s, more than one vertex buffer, culling.
 - The facing in a fragment shader taking what's passed on (the pixel is `gpu::pixel()`).
 

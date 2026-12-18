@@ -253,6 +253,19 @@ impl<'a> Lowerer<'a> {
             while let Some(Ty::Ref { to, .. }) = given.map(|t| self.mir.types.get(t).clone()) {
                 given = Some(to);
             }
+            // One of a `gpu::Shaders`: the closure for this stage, its uniforms both's captures.
+            let mut paired = None;
+            if let Some(Ty::Struct(def, args)) = given.map(|t| self.mir.types.get(t).clone())
+                && self.names.lang_struct(som_lang::LangStruct::Shaders) == Some(def)
+                && let [vertex, fragment] = args[..]
+            {
+                paired = given;
+                given = match stage {
+                    Stage::Vertex => Some(vertex),
+                    Stage::Fragment => Some(fragment),
+                    Stage::Compute => None,
+                };
+            }
             let entry = match given.map(|t| (t, self.mir.types.get(t).clone())) {
                 Some((_, Ty::FnItem(shader, args))) => match self.names.def(shader).kind {
                     DefKind::Func(shader) => {
@@ -275,6 +288,9 @@ impl<'a> Lowerer<'a> {
             };
             if let Some(entry) = entry {
                 self.mir.stages.entry(entry).or_insert(stage);
+                if let Some(shaders) = paired {
+                    self.mir.paired.insert(entry, shaders);
+                }
             }
             self.mir.wgsl.insert(id, entry);
         }

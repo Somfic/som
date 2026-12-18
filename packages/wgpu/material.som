@@ -251,6 +251,48 @@ impl<A, T> Material<A, (), Targets<T>> {
     }
 }
 
+impl<A, S, P: gpu::Pixel, V: fn(A) -> gpu::Vertex<S>, F: fn(S) -> P> Material<A, gpu::Shaders<V, F>, Colour> {
+    /// Shaders written as closures, drawn with a `gpu::Shaders` of them: what each captures
+    /// are the uniforms of both. The pair is written out where it's drawn, so each draw
+    /// captures what's current, and is compiled the first time it is:
+    ///
+    /// ```
+    /// let mut lit = wgpu::Material::closures()
+    /// lit.draw(gpu, Screen, &mesh, gpu::Shaders {
+    ///     vertex: (c: Corner) => gpu::Vertex { position: camera * vec4(c.pos, 1.0), passed: c.normal }
+    ///     fragment: (normal: Vec3) => {
+    ///         let lit = normal.dot(sun).max(0.0)
+    ///         rgb(tint.x * lit, tint.y * lit, tint.z * lit)
+    ///     }
+    /// })
+    /// ```
+    pub fn closures() -> Material<A, gpu::Shaders<V, F>, Colour> {
+        Material {
+            vertex: ""
+            fragment: ""
+            vertex_rays: ""
+            fragment_rays: ""
+            loaded: false
+            pipeline: zeroed()
+            bindings: zeroed()
+            to_image: false
+            outputs: Array::empty()
+            item_bytes: 0
+            resolve: ""
+            flat: false
+            blend: Blend::Written
+            depth_only: false
+            bias: 0
+            slope_bias: 0.0
+            layered: false
+            layer_format: WGPUTextureFormat::Undefined
+            target_depth: false
+            samples: 1
+            equal: false
+        }
+    }
+}
+
 impl<A, U> Material<A, U, Colour> {
     /// `vertex` gives the `S` that `fragment` takes: the types say they go together.
     pub fn new<S, P: gpu::Pixel, V: fn(A, &U) -> gpu::Vertex<S>, F: fn(S, &U) -> P>(
@@ -471,7 +513,7 @@ impl<A, U, K> Material<A, U, K> {
             self.layer_format = format
             self.target_depth = true
             self.samples = target.samples
-            self.load(gpu, &packing)
+            self.load(gpu, &packing, &uniforms)
         } else if !self.layered || !self.target_depth || self.layer_format != format || self.samples != target.samples {
             @fail("a material is drawn to one kind of target")
         }
@@ -595,7 +637,7 @@ impl<A, U, K> Material<A, U, K> {
         if !self.loaded {
             self.layered = true
             self.layer_format = format
-            self.load(gpu, &packing)
+            self.load(gpu, &packing, &uniforms)
         } else if !self.layered || self.layer_format != format {
             @fail("a material is drawn to one kind of target")
         }
@@ -656,7 +698,7 @@ impl<A, U, K> Material<A, U, K> {
         gpu::each_uniform(&uniforms, (i, name, value) => pack(into, value))
         not_read_while_drawn_to(&packing, DEPTH_ID | map.id, "a depth map")
         if !self.loaded {
-            self.load(gpu, &packing)
+            self.load(gpu, &packing, &uniforms)
         }
         let group = self.bindings.group(gpu, &packing, 0)
         let offset = gpu.uniforms(&packing.words as *, self.bindings.size as usize)
@@ -720,7 +762,7 @@ impl<A, U, K> Material<A, U, K> {
         let into = &mut packing as *
         gpu::each_uniform(&uniforms, (i, name, value) => pack(into, value))
         if !self.loaded {
-            self.load(gpu, &packing)
+            self.load(gpu, &packing, &uniforms)
         }
         let group = self.bindings.group(gpu, &packing, 0)
         let offset = gpu.uniforms(&packing.words as *, self.bindings.size as usize)
@@ -781,7 +823,7 @@ impl<A, U, K> Material<A, U, K> {
         let into = &mut packing as *
         gpu::each_uniform(&uniforms, (i, name, value) => pack(into, value))
         if !self.loaded {
-            self.load(gpu, &packing)
+            self.load(gpu, &packing, &uniforms)
         }
         let group = self.bindings.group(gpu, &packing, 0)
         let offset = gpu.uniforms(&packing.words as *, self.bindings.size as usize)
@@ -832,7 +874,7 @@ impl<A, U, K> Material<A, U, K> {
         let into = &mut packing as *
         gpu::each_uniform(&uniforms, (i, name, value) => pack(into, value))
         if !self.loaded {
-            self.load(gpu, &packing)
+            self.load(gpu, &packing, &uniforms)
         }
         let group = self.bindings.group(gpu, &packing, 0)
         let offset = gpu.uniforms(&packing.words as *, self.bindings.size as usize)
@@ -902,7 +944,15 @@ impl<A, U, K> Material<A, U, K> {
         wgpu_render_pass_encoder_draw_indexed(pass, mesh.index_count, instances, 0, 0, 0)
     }
 
-    fn load(&mut self, gpu: &mut Gpu, packing: &Packing) {
+    fn load(&mut self, gpu: &mut Gpu, packing: &Packing, uniforms: &U) {
+        // Shaders written as closures: the pair it's first drawn with, each compiled taking
+        // both's captures.
+        if self.vertex.len == 0 {
+            self.vertex = gpu::vertex(uniforms)
+            self.fragment = gpu::fragment(uniforms)
+            self.vertex_rays = gpu::vertex_with_ray_queries(uniforms)
+            self.fragment_rays = gpu::fragment_with_ray_queries(uniforms)
+        }
         if gpu.ray_queries {
             self.vertex = self.vertex_rays
             self.fragment = self.fragment_rays
