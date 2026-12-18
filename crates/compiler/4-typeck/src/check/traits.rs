@@ -264,6 +264,31 @@ impl Checker<'_> {
                 optional: self.names.impls[index].optional,
             };
         }
+        // A default written in terms of another parameter, `S = T::Storage`, of a type written
+        // without it, a field's `Texture` or `impl Cells for Texture`: worked out once every
+        // impl is known, as the impl it names may come after.
+        for (id, _) in self.own_structs() {
+            let types: Vec<TypeId> = self.records.structs[id].clone();
+            let types: Vec<TypeId> = types.into_iter().map(|t| self.normalize_assoc(t)).collect();
+            if let Some(fields) = self.impls.fields.get_mut(&self.names.strukt(id)) {
+                fields.types = types.clone();
+            }
+            self.records.structs[id] = types;
+        }
+        for (index, _) in self.own_impls() {
+            let info = &self.impls[index];
+            let (target, trait_args, types) =
+                (info.target, info.trait_args.clone(), info.types.clone());
+            let target = target.map(|t| self.normalize_assoc(t));
+            let trait_args = trait_args.into_iter().map(|t| self.normalize_assoc(t)).collect();
+            let types = (types.into_iter())
+                .map(|t| t.map(|t| self.normalize_assoc(t)))
+                .collect();
+            let info = &mut self.impls[index];
+            info.target = target;
+            info.trait_args = trait_args;
+            info.types = types;
+        }
     }
 
     pub(super) fn trait_args(

@@ -1,0 +1,15 @@
+// expect: exit 2
+
+/// `Half` is a variant of `gpu::Stored` too, but a bare one names the program's own: as a name
+/// of its own shadows the prelude's, its enums' variants shadow the standard library's.
+use som::gpu
+
+@Copy
+enum Scale { Half, Full }
+
+fn of(n: i32) -> Scale = if n == 2 { Half } else { Full }
+
+fn main() -> i32 = match of(2) {
+    Half => 2
+    Full => 1
+}

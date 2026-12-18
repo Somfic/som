@@ -265,7 +265,7 @@ fn refracted_behind(
 /// picture: where a pane covers part of a pixel, that share of it is the pane's. With `Glass::RayTraced` what shows through is `refracted`, found by rays.
 pub struct Transmission {
     material: wgpu::Material<scene::Corner, Panes, shade_glass::return>
-    target: gpu::Texture<gpu::f16x4>
+    target: gpu::Texture<Color<Translucent, Linear>>
     lay: wgpu::Span
     refract: wgpu::Span
     copy: wgpu::Span
@@ -362,7 +362,7 @@ impl pipeline::Pass<realtime::Frame> for Transmission {
         let panes = self.target
         // What the target holds is premultiplied: its alpha is the share of the pixel that is glass.
         self.lay.update(gpu, &mut frame.output.picture, (p, was) => {
-            let pane = panes.get(p)
+            let pane = panes.get(p) as Vec4
             let kept = 1.0 - pane.w
             vec4(pane.x + was.x * kept, pane.y + was.y * kept, pane.z + was.z * kept, 1.0)
         })

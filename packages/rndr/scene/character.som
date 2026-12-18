@@ -199,7 +199,7 @@ impl Character {
         weights: &List<Vec4>
         tint: Color<ColorSpace::Linear>
     ) -> usize? {
-        let mut skin = Skin::plain(gpu.texture(1, 1, (x: i32, y: i32) => rgba(1.0, 1.0, 1.0, 1.0)))
+        let mut skin = Skin::plain(gpu.texture(1, 1, (x: i32, y: i32) => rgba(1.0, 1.0, 1.0, 1.0)).chosen())
         skin.tint = tint
         let (corners, order) = worn_corners(&skin, positions, normals, indices, joints, weights)
         if order.len == 0 { return none }
@@ -222,7 +222,7 @@ impl Character {
         weights: &List<Vec4>
         tint: Color<ColorSpace::Linear>
     ) -> MovingMesh? {
-        let mut skin = Skin::plain(gpu.texture(1, 1, (x: i32, y: i32) => rgba(1.0, 1.0, 1.0, 1.0)))
+        let mut skin = Skin::plain(gpu.texture(1, 1, (x: i32, y: i32) => rgba(1.0, 1.0, 1.0, 1.0)).chosen())
         skin.tint = tint
         let mut given: List<u32> = List::with_capacity(indices.len)
         for i in &indices { given.push(i) }

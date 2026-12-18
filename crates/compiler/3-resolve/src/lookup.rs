@@ -177,6 +177,16 @@ impl<'a> Resolver<'a> {
             .collect::<Vec<_>>();
         found.sort_unstable();
         found.dedup();
+        // The standard library's gives way to one of the program's or a package's own, as a
+        // name of its own shadows the prelude's: `Half` of a `RenderScale`, not `gpu::Stored`'s.
+        if found.len() > 1 {
+            let own: Vec<DefId> = (found.iter().copied())
+                .filter(|&v| *self.ast.modules[self.names.def(v).module].unit != *som_ast::STD_UNIT)
+                .collect();
+            if !own.is_empty() {
+                found = own;
+            }
+        }
         match found[..] {
             [variant] => Some(variant),
             _ => None,

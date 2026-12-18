@@ -2,7 +2,8 @@
 //!
 //! BC1 keeps a block's colours as two endpoints and 2 bits a pixel between them (8 bytes a block: 4 bits a pixel, for a picture that's opaque);
 //! BC3 is the same with an alpha of its own before (16 bytes, 8 bits a pixel); BC5 keeps two channels, as two of BC4's, an endpoint pair and 3
-//! bits a pixel each (16 bytes): red and green of a normal map, the blue left to be worked out. A picture's smaller levels are made here too, each
+//! bits a pixel each (16 bytes): red and green of a normal map, the blue left to be worked out; BC4 keeps the red alone (8 bytes): a mask, a
+//! roughness. A picture's smaller levels are made here too, each
 //! pixel the average of the four it comes from, down to the one 4 pixels across or down: a block is never smaller.
 //!
 //! The encoders are simple: a colour block's endpoints are along the line its colours lie nearest (a few steps of the covariance's strongest
@@ -15,6 +16,7 @@ use som::mem
 pub @const BC1: u32 = 0
 pub @const BC3: u32 = 1
 pub @const BC5: u32 = 2
+pub @const BC4: u32 = 3
 
 /// What a picture compressed is: its levels, each a row of blocks after another, as the GPU reads them.
 pub struct Blocks {
@@ -25,7 +27,7 @@ pub struct Blocks {
 }
 
 /// How many bytes a block of `format` takes.
-pub fn block_bytes(format: u32) -> usize = if format == BC1 { 8 } else { 16 }
+pub fn block_bytes(format: u32) -> usize = if format == BC1 || format == BC4 { 8 } else { 16 }
 
 /// How many levels a picture `width` by `height` has, down to the one that's 4 across or down.
 pub fn block_levels(width: i32, height: i32) -> i32 {
@@ -99,7 +101,9 @@ fn encode_level(px: &[u8], w: i32, h: i32, format: u32) -> List<u8> {
                     for c in 0..4 { block.push(px.get(at + c as usize) else 0) }
                 }
             }
-            if format == BC5 {
+            if format == BC4 {
+                bc4_block(block.as_slice(), 0, &mut out)
+            } else if format == BC5 {
                 bc4_block(block.as_slice(), 0, &mut out)
                 bc4_block(block.as_slice(), 1, &mut out)
             } else if format == BC3 {

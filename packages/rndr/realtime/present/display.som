@@ -26,7 +26,7 @@ impl pipeline::Pass<realtime::Frame> for Display {
         } else if frame.view == realtime::SHOW_OCCLUSION {
             gpu.fullscreen((frag) => post::plain(occlusion.sample(frag.uv)))
         } else if frame.view == realtime::SHOW_OVERDRAW || frame.view == realtime::SHOW_LAYERS {
-            gpu.fullscreen((frag) => post::plain(inspect::heat(counts.sample(frag.uv).x)))
+            gpu.fullscreen((frag) => post::plain(inspect::heat(counts.sample(frag.uv).r)))
         } else {
             // Smoothly between the pixels, which are fewer than the window's when the picture is made at less than its size.
             // Graded as it is shown (`post::Grade`: none unless the settings say), which costs the pixels nothing more.

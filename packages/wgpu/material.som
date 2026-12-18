@@ -109,33 +109,19 @@ impl<A: Alpha> Destination<Color<A>> for Clip {
 }
 
 /// Nearer pixels hiding those behind, as on a screen, but into a texture a shader reads after
-/// (`Gpu::blank`): the colours a screen shows to 8 bits, light only to 16-bit floats, which
-/// can be well over 1; an `f32` to a mask, a `Vec2` to two channels. The first draw to one each
+/// (`Gpu::blank`), of what the material draws: a `Texture<Color<Linear>>` takes light, a
+/// `Texture<f32, gpu::Byte>` a mask, as a fragment shader gives them. The first draw to one each
 /// frame clears it to transparent black and the farthest depth (`Gpu::clear` clears it for the
 /// next); the others are drawn over what's there, as the material's `Blend` says.
 /// Multisampled, if the texture is, and resolved. A material is drawn to one kind of texture:
 /// the same samples to a pixel and format.
-impl<A: Alpha> Destination<Color<A>> for &mut gpu::Texture<gpu::unorm8x4> {
+impl<T: gpu::Texel, S: gpu::Holds<T> + gpu::Drawable> Destination<T> for &mut gpu::Texture<T, S> {
     fn place(self) -> Place = Place::Texture(self.id)
 }
 
-impl<A: Alpha, S: ColorSpace> Destination<Color<A, S>> for &mut gpu::Texture<gpu::f16x4> {
-    fn place(self) -> Place = Place::Texture(self.id)
-}
-
-impl Destination<f32> for &mut gpu::Texture<gpu::unorm8> {
-    fn place(self) -> Place = Place::Texture(self.id)
-}
-
-impl Destination<f32> for &mut gpu::Texture<gpu::f16> {
-    fn place(self) -> Place = Place::Texture(self.id)
-}
-
-impl Destination<Vec2> for &mut gpu::Texture<gpu::unorm8x2> {
-    fn place(self) -> Place = Place::Texture(self.id)
-}
-
-impl Destination<Vec2> for &mut gpu::Texture<gpu::f16x2> {
+/// An opaque colour into a texture that keeps alpha, which is 1 where it's drawn and 0 where
+/// nothing is: how much of each pixel was drawn to.
+impl<C: ColorSpace, S: gpu::Holds<Color<Translucent, C>> + gpu::Drawable> Destination<Color<Opaque, C>> for &mut gpu::Texture<Color<Translucent, C>, S> {
     fn place(self) -> Place = Place::Texture(self.id)
 }
 

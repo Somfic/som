@@ -353,7 +353,7 @@ pub fn lighting_for_draws(frame: &realtime::Frame) -> Lighting {
 pub struct ForwardDirect {
     material: wgpu::Material<scene::Corner, Forward, shade::return>
     time: wgpu::Span
-    target: gpu::Texture<gpu::f16x4>
+    target: gpu::Texture<Color<Translucent, Linear>>
     resolve: wgpu::Span
 }
 
@@ -404,7 +404,7 @@ impl pipeline::Pass<realtime::Frame> for ForwardDirect {
         }
         self.time.end(gpu)
         let lit = self.target
-        self.resolve.fill(gpu, &mut frame.output.direct, (p) => lit.get(p))
+        self.resolve.fill(gpu, &mut frame.output.direct, (p) => lit.get(p) as Vec4)
     }
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.time.ms(gpu)
         + self.resolve.ms(gpu)

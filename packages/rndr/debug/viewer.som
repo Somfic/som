@@ -130,7 +130,7 @@ pub enum Showing {
 /// A viewer: what to show of the outputs of the pass it's told of, and the picture it makes of it.
 pub struct Viewer {
     /// The picture of what is shown: `width` by `height`, which is as big as the output is.
-    pub target: gpu::Texture
+    pub target: gpu::Texture<Color>
     pub width: i32
     pub height: i32
     /// The pass whose outputs these are, and what each is called.

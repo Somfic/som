@@ -5,22 +5,35 @@ use som::gpu
 use som::gpu::ray
 
 impl Gpu {
-    /// A texture `width` by `height` of pixels kept as `F` says, for `Material::draw` to draw
-    /// into, with a depth test, and a shader to read once it's drawn: `gpu.blank<gpu::f16x4>(w, h)`
-    /// for light, `gpu.blank<gpu::unorm8>(w, h)` for a mask. Cleared, to transparent black and
-    /// the farthest depth, by the first draw to it each frame.
-    pub fn blank<F: gpu::Format>(&mut self, width: i32, height: i32) -> gpu::Texture<F> {
-        self.drawable(width, height, 1, texel_format(F::texel()))
+    /// A texture `width` by `height` for `Material::draw` to draw into, with a depth test, and a
+    /// shader to read once it's drawn: `let light: gpu::Texture<Color<Linear>> = gpu.blank(w, h)`,
+    /// or `gpu::Texture<f32, gpu::Byte>` for a mask. Kept as its type says, not compressed.
+    /// Cleared, to transparent black and the farthest depth, by the first draw to it each frame.
+    pub fn blank<T: gpu::Texel, S: gpu::Holds<T> + gpu::Drawable>(&mut self, width: i32, height: i32) -> gpu::Texture<
+    T
+    S
+    > {
+        self.drawable(width, height, 1, format_of(T::channels(), S::kind() else gpu::Stored::Byte))
     }
 
     /// A `blank` texture drawn with 4 samples to a pixel, so the edges of triangles are smooth,
     /// and resolved to one when it's read.
-    pub fn blank_multisampled<F: gpu::Format>(&mut self, width: i32, height: i32) -> gpu::Texture<F> {
-        self.drawable(width, height, 4, texel_format(F::texel()))
+    pub fn blank_multisampled<T: gpu::Texel, S: gpu::Holds<T> + gpu::Drawable>(
+        &mut self
+        width: i32
+        height: i32
+    ) -> gpu::Texture<T, S> {
+        self.drawable(width, height, 4, format_of(T::channels(), S::kind() else gpu::Stored::Byte))
     }
 
     /// A texture to draw to, `samples` to a pixel, of `format`.
-    fn drawable<F>(&mut self, width: i32, height: i32, samples: u32, format: WGPUTextureFormat) -> gpu::Texture<F> {
+    fn drawable<T: gpu::Texel, S: gpu::Holds<T>>(
+        &mut self
+        width: i32
+        height: i32
+        samples: u32
+        format: WGPUTextureFormat
+    ) -> gpu::Texture<T, S> {
         let size = WGPUExtent3D { width: width.max(1) as u32, height: height.max(1) as u32, depth_or_array_layers: 1 }
         if self.loaded + 1 > MAX_LOADED {
             @fail("too many textures")
@@ -78,7 +91,7 @@ impl Gpu {
 
     /// Makes the next draw to `texture` clear it, though it's been drawn to this frame: for one
     /// drawn again without a frame between, which is what a window's `frame` starts.
-    pub fn clear<F>(&mut self, texture: &gpu::Texture<F>) {
+    pub fn clear<T: gpu::Texel, S: gpu::Holds<T>>(&mut self, texture: &gpu::Texture<T, S>) {
         for d in self.drawables.as_slice_mut() if d.id == texture.id {
             d.stamp = 0
         }
@@ -100,14 +113,21 @@ impl Gpu {
     }
 }
 
-/// The format of a texture whose pixels are `texel`.
-mod fn texel_format(texel: gpu::Texel) -> WGPUTextureFormat = match texel {
-    gpu::Texel::Unorm8 => WGPUTextureFormat::R8Unorm
-    gpu::Texel::Unorm8x2 => WGPUTextureFormat::RG8Unorm
-    gpu::Texel::Unorm8x4 => WGPUTextureFormat::RGBA8Unorm
-    gpu::Texel::F16 => WGPUTextureFormat::R16Float
-    gpu::Texel::F16x2 => WGPUTextureFormat::RG16Float
-    gpu::Texel::F16x4 => WGPUTextureFormat::RGBA16Float
+/// The format of a texture of `channels` channels (1, 2 or 4) kept as `stored` says.
+mod fn format_of(channels: usize, stored: gpu::Stored) -> WGPUTextureFormat = match stored {
+    gpu::Stored::Byte => if channels == 1 { WGPUTextureFormat::R8Unorm } else if channels == 2 {
+        WGPUTextureFormat::RG8Unorm
+    } else { WGPUTextureFormat::RGBA8Unorm }
+    gpu::Stored::Half => if channels == 1 { WGPUTextureFormat::R16Float } else if channels == 2 {
+        WGPUTextureFormat::RG16Float
+    } else { WGPUTextureFormat::RGBA16Float }
+    gpu::Stored::Float => if channels == 1 { WGPUTextureFormat::R32Float } else if channels == 2 {
+        WGPUTextureFormat::RG32Float
+    } else { WGPUTextureFormat::RGBA32Float }
+    gpu::Stored::Bc1 => WGPUTextureFormat::BC1RGBAUnorm
+    gpu::Stored::Bc3 => WGPUTextureFormat::BC3RGBAUnorm
+    gpu::Stored::Bc4 => WGPUTextureFormat::BC4RUnorm
+    gpu::Stored::Bc5 => WGPUTextureFormat::BC5RGUnorm
 }
 
 /// What's kept of a texture a material draws to (`Gpu::blank`), beside the texture itself.
