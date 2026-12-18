@@ -59,7 +59,7 @@ pub fn target_source(target: &Target) -> Source {
     ));
     text.push_str(&format!(
         "\n/// Whether this code is compiled for a GPU that traces rays itself, with WGSL's ray \
-         queries: only ever in a shader's copy for one (`gpu::shader_with_ray_queries`). Ask it \
+         queries: only ever in a shader's copy for one (`gpu::fragment_with_ray_queries`). Ask it \
          with `@if {rays} {{ … }}`, whose branches are both checked; the other branch is every \
          other copy's, the CPU's too.\npub @const {rays}: bool = false;\n",
         rays = som_lang::GPU_SUPPORTS_RAY_QUERIES_CONST,
@@ -873,6 +873,36 @@ impl Walk<'_, '_> {
     }
 }
 
+/// The functions named where a shader is asked for, `gpu::fragment(stripes)`: they run on the
+/// GPU. One passed on to be asked for, like `Material::new(vertex, fragment)` does, isn't seen
+/// here, as the request is in generic code; the shader compiler says what it can't compile.
+fn asked_for_as_shaders(ast: &Ast, names: &Names) -> HashSet<Id<Func>> {
+    use som_lang::LangFunc;
+    let requests: Vec<_> = [
+        LangFunc::Vertex,
+        LangFunc::Fragment,
+        LangFunc::Compute,
+        LangFunc::VertexWithRayQueries,
+        LangFunc::FragmentWithRayQueries,
+        LangFunc::ComputeWithRayQueries,
+    ]
+    .into_iter()
+    .filter_map(|lang| names.lang_func(lang))
+    .collect();
+    let mut shaders = HashSet::new();
+    for (id, expr) in ast.exprs.iter() {
+        let Expr::Call { args, .. } = expr else { continue };
+        let asks = names.expr(id).is_some_and(|def| requests.contains(&def));
+        let Some(&given) = args.first().filter(|_| asks) else { continue };
+        if let Some(def) = names.expr(given)
+            && let DefKind::Func(f) = names.def(def).kind
+        {
+            shaders.insert(f);
+        }
+    }
+    shaders
+}
+
 /// A function everything else is reached from, which has to run on every system: `main`,
 /// a `@test`, or what the standard library offers.
 fn is_entry(ast: &Ast, names: &Names, f: Id<Func>) -> bool {
@@ -967,9 +997,10 @@ pub fn check_entries(
         Checking::EverySystem => Systems::OSES,
     };
     let mut errors = Vec::new();
+    let shaders = asked_for_as_shaders(ast, names);
     for &f in inferred.systems.keys() {
         // A shader runs on the GPU; an entry point on the systems it's compiled for.
-        let checked = match (ast.funcs[f].stage.is_some(), is_entry(ast, names, f)) {
+        let checked = match (shaders.contains(&f), is_entry(ast, names, f)) {
             (true, false) => Systems::GPU,
             (true, true) => systems.or(Systems::GPU),
             (false, true) => systems,

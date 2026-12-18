@@ -12,7 +12,6 @@ struct Preview {
     pub cascaded: bool
 }
 
-@vertex
 fn across(c: Spot, u: &Preview) -> gpu::Vertex<Vec2> {
     gpu::Vertex {
         position: vec4(c.position.x, c.position.y, 0.0, 1.0)
@@ -22,7 +21,6 @@ fn across(c: Spot, u: &Preview) -> gpu::Vertex<Vec2> {
 
 /// A pixel of the picture: the depth of the map's pixel it lands on, near the sun dark and far light, white
 /// where nothing was drawn.
-@fragment
 fn depth_shown(uv: Vec2, u: &Preview) -> Color {
     let size = realtime::PICTURE_SIZE as f32
     let mut x = (uv.x * size) as i32 * u.stride

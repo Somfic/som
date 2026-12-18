@@ -13,7 +13,7 @@ fn main() -> i32 {
         let weight = if i < weights.len { weights.get(i) } else { 0.0 };
         before + vec4(weight, 0.0, 0.0, 1.0)
     };
-    let source = gpu::kernel(&accumulate);
+    let source = gpu::compute(&accumulate);
     if source.len == 0 { return 1; }
     // `weights` is still there after: lent, not moved.
     if weights.len != 64 { return 2; }

@@ -4,9 +4,8 @@ use som::gpu;
 
 fn down(n: i32) -> i32 { if n <= 0 { 0 } else { down(n - 1) } }
 
-@fragment
 fn deep(frag: Fragment) -> Vector<4, f32> {
     Vector::new([down(3) as f32, 0.0, 0.0, 1.0])
 }
 
-fn main() { let s = @shader(deep); }
+fn main() { let s = gpu::fragment(deep); }

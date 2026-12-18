@@ -955,7 +955,6 @@ struct Waves { pub time: f32 }
 
 /// Runs on the GPU for each pixel. It's compiled to WGSL while compiling, and it's still an
 /// ordinary som function: callable, and testable, on the CPU.
-@fragment
 fn stripes(frag: Fragment, u: &Waves) -> Color {
     let k = 0.5 + 0.5 * ((frag.uv.x + frag.uv.y) * 10.0 + u.time).sin()
     rgb(k, k * 0.5, 1.0 - k)

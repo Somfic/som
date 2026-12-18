@@ -12,9 +12,6 @@ named_enum! {
         Contract = "@contract",
         Effect = "@effect",
         Unchanged = "@unchanged",
-        Vertex = "@vertex",
-        Fragment = "@fragment",
-        Compute = "@compute",
         Name = "@name",
         Leaves = "@leaves",
         Itself = "@itself",
@@ -60,23 +57,6 @@ impl Builtin {
             Builtin::Const => {
                 "Worked out while compiling: a constant, `@const CELLS = COLS * ROWS;`, or a \
                  value where it's written, `@const first_primes()`."
-            }
-            Builtin::Vertex => {
-                "On a line above a function: a vertex shader, run on the GPU for each corner of \
-                 what's drawn. It takes a struct of the corner's numbers, and may take a `&` to a \
-                 struct of uniforms; it gives a `gpu::Vertex<S>`: where the corner lands, and an \
-                 `S` for the `@fragment` shader drawn with it, which takes that `S`."
-            }
-            Builtin::Fragment => {
-                "On a line above a function: a fragment shader, run on the GPU for each pixel of \
-                 what's drawn, giving its colour. It takes a `Fragment` (drawn over a rectangle) or \
-                 what its `@vertex` shader gives, and may take a `&` to a struct of uniforms; its \
-                 source for the GPU is `gpu::shader(name)`."
-            }
-            Builtin::Compute => {
-                "On a line above a function: a compute kernel, run on the GPU once for each item \
-                 of the buffer it fills, giving that item. It takes the item's index, a `usize`, \
-                 and may take a `&` to a struct of uniforms; its source is `gpu::kernel(name)`."
             }
             Builtin::Name => {
                 "In `@for f in T { … }`: the name of field `f` (or of variant `v`, going through \
@@ -154,20 +134,11 @@ impl Builtin {
 }
 
 named_enum! {
-    /// Which part of drawing a shader function is: `@vertex` or `@fragment`.
+    /// What a shader is, from what asked for it: `gpu::vertex(f)`, `gpu::fragment(f)` or
+    /// `gpu::compute(f)`.
     pub enum Stage {
-        Vertex = "@vertex",
-        Fragment = "@fragment",
-        Compute = "@compute",
-    }
-}
-
-impl Stage {
-    pub fn builtin(self) -> Builtin {
-        match self {
-            Stage::Vertex => Builtin::Vertex,
-            Stage::Fragment => Builtin::Fragment,
-            Stage::Compute => Builtin::Compute,
-        }
+        Vertex = "vertex",
+        Fragment = "fragment",
+        Compute = "compute",
     }
 }

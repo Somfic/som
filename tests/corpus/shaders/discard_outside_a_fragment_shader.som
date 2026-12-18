@@ -4,5 +4,5 @@
 use som::gpu
 
 fn main() {
-    let k = gpu::kernel((i: usize) => { if i < 4 { gpu::discard() } i as f32 });
+    let k = gpu::compute((i: usize) => { if i < 4 { gpu::discard() } i as f32 });
 }

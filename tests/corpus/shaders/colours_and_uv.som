@@ -23,6 +23,6 @@ fn main() -> i32 {
         let tint = rgb(0x336699).mix(rgb(1.0, 0.5, 0.25), middle.v);
         rgba(tint * (board.get(at) as f32 + uv(middle.u, 0.0).u), 1.0)
     };
-    if gpu::shader(&draw).len < 100 { return 6; }
+    if gpu::fragment(&draw).len < 100 { return 6; }
     0
 }

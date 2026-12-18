@@ -18,7 +18,7 @@ pub enum Error {
     Comptime(som_comptime::ComptimeError),
     Unavailable(crate::targets::Unavailable),
     CantRun(crate::targets::CantRun),
-    /// A `@vertex` or `@fragment` function that can't be compiled for the GPU.
+    /// A shader that can't be compiled for the GPU.
     Shader(som_shader::ShaderError),
     /// An error in one instance of a function checked for each instance (`@if N >= 3`):
     /// `describe<2>`, first used at `used_at`.

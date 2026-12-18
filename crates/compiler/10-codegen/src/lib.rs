@@ -178,7 +178,7 @@ impl<'a> Emitter<'a> {
     }
 
     /// The functions the program runs: not the copies compiled for the GPU, which
-    /// `gpu::shader` has already made WGSL of.
+    /// a shader request has already made WGSL of.
     fn cpu_funcs(&self) -> impl Iterator<Item = (FuncId, &'a Function)> + use<'a> {
         let mir = self.mir;
         (mir.funcs.iter_with_ids()).filter(move |(id, _)| !mir.gpu.contains(id))

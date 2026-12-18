@@ -351,7 +351,6 @@ struct Square {
     pub position: Vec2
 }
 
-@vertex
 fn square(c: Square, s: &Side) -> gpu::Vertex<Vec2> {
     gpu::Vertex {
         position: vec4(c.position.x, c.position.y, 0.0, 1.0)
@@ -360,7 +359,6 @@ fn square(c: Square, s: &Side) -> gpu::Vertex<Vec2> {
 }
 
 /// A pixel of a side of the first cube: the sky itself along its direction.
-@fragment
 fn made(uv: Vec2, s: &Side) -> Color<ColorSpace::Linear> {
     let light = light_of(s.kind, face_direction(s.face, uv).normalized, s.sun)
     linear(light.x, light.y, light.z)
@@ -379,7 +377,6 @@ fn spread_out(i: u32) -> f32 {
 
 /// A pixel of a side of a filtered level: the first cube seen along its direction, filtered by a GGX lobe of the
 /// roughness (importance sampled; 0 is the sky itself), the way a surface facing it that far from smooth would see it.
-@fragment
 fn filtered(uv: Vec2, s: &Side) -> Color<ColorSpace::Linear> {
     let n = face_direction(s.face, uv).normalized
     if s.roughness <= 0.0 {

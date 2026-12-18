@@ -22,7 +22,7 @@ fn main() -> i32 {
         let v = level(frag.position.x as u32, frag.position.y as i32);
         rgba(v, v, v, 1.0)
     };
-    let wgsl = gpu::shader(&draw);
+    let wgsl = gpu::fragment(&draw);
     if !wgsl.contains(&"select") { return 2; }
     0
 }

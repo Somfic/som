@@ -1,17 +1,14 @@
 /// A look of a wall of stones in courses, one of upright boards, and one of stones with quoins up their corners: the same helper for each kind of pattern.
-@fragment
 fn stonework(p: gbuffer::Passed, d: &gbuffer::Draw) -> gbuffer::Surface = tiled<patterns::Ashlar>(
     p
     d
     patterns::Edges::far()
 )
-@fragment
 fn boarding(p: gbuffer::Passed, d: &gbuffer::Draw) -> gbuffer::Surface = tiled<patterns::Planks>(
     p
     d
     patterns::Edges::far()
 )
-@fragment
 fn quoined(p: gbuffer::Passed, d: &gbuffer::Draw) -> gbuffer::Surface {
     let edges = edges(p.context_more)
     tiled<patterns::Rimmed<patterns::Ashlar, patterns::Quoins>>(p, d, edges)

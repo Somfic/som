@@ -12,6 +12,6 @@ fn main() -> i32 {
     if frag.from_middle.x != 50.0 || frag.from_middle.y != -25.0 { return 2; }
     if frag.centered.x != 1.0 || frag.centered.y != 0.5 { return 3; }
     let draw = (f: Fragment) => rgba(f.centered.x, f.centered.y, 0.0, 1.0);
-    if !gpu::shader(&draw).contains(&string::from("dpdx")) { return 4; }
+    if !gpu::fragment(&draw).contains(&string::from("dpdx")) { return 4; }
     0
 }

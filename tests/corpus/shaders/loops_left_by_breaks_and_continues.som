@@ -96,14 +96,14 @@ fn main() -> i32 {
     let cells: gpu::Buffer<u32> = gpu::Buffer { id: 1, len: 4 }
     let first = (i: usize) => breaks(&cells)
     let second = (i: usize) => walk(&cells)
-    let a = gpu::kernel(&first)
-    let b = gpu::kernel(&second)
+    let a = gpu::compute(&first)
+    let b = gpu::compute(&second)
     let third = (i: usize) => {
         let mut found: u32 = 0
         if finds(&cells) { found = 1 }
         found
     }
-    let c = gpu::kernel(&third)
+    let c = gpu::compute(&third)
     if a.contains(&"switch (bb)") || b.contains(&"switch (bb)") || c.contains(&"switch (bb)") { return 1 }
     0
 }

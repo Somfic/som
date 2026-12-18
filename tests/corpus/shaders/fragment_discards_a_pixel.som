@@ -4,14 +4,13 @@
 /// WGSL: for where a picture says a surface isn't there.
 use som::gpu
 
-@fragment
 fn cutout(frag: Fragment) -> Vec4 {
     if frag.uv.x < 0.5 { gpu::discard() }
     vec4(frag.uv.x, frag.uv.y, 0.0, 1.0)
 }
 
 fn main() -> i32 {
-    let wgsl = gpu::shader(cutout)
+    let wgsl = gpu::fragment(cutout)
     if !wgsl.contains(&"discard;") { return 1 }
     0
 }

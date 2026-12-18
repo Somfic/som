@@ -486,7 +486,6 @@ fn signature(doc: Option<String>, visibility: Visibility, name: Ident) -> Func {
         calls: Vec::new(),
         effects: Vec::new(),
         test: false,
-        stage: None,
         when: Vec::new(),
     }
 }

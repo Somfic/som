@@ -11,7 +11,6 @@ use som::gpu;
 @const HALF = 0.5;
 @const BIG = 5000000000;
 
-@fragment
 fn shaded(frag: Fragment) -> Vector<4, f32> = vec4(frag.uv.x * W / H, HALF, 0.0, 1.0);
 
 fn main() -> i32 {
@@ -28,6 +27,6 @@ fn main() -> i32 {
     if count != 230400 || id != 640 || plain != 640 { return 1; }
     if (aspect * 1000.0) as i32 != 1777 || (scaled * 10000.0) as i32 != 1570 { return 2; }
     if big != 5000000000 || precise != 320.0 { return 3; }
-    if @shader(shaded).len < 100 { return 4; }
+    if gpu::fragment(shaded).len < 100 { return 4; }
     0
 }

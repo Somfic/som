@@ -1,25 +1,26 @@
 # Shaders
 
-*Status (2026-11-23): `@vertex` and `@fragment` shaders, closures written as shaders, and
+*Status (2026-11-23): vertex and fragment shaders, closures written as shaders, and
 compute kernels compile to WGSL and run through WebGPU, with the `wgpu` library (wgpu-native
 and SDL3): `example/wgpu`, `example/life`, `example/shooter`, `example/spheres`. WGSL is the
 only shader language.*
 
 A shader is ordinary som code that runs on the GPU: for each corner of a mesh (a vertex
 shader), each pixel (a fragment shader) or each item of a buffer (a compute kernel). It's a
-closure written where it's used, or a function marked `@vertex`, `@fragment` or
-`@compute`. It's compiled for the GPU while compiling,
-everything it calls with it, and it still runs (and can be tested) on the CPU.
+closure written where it's used, or an ordinary function. Which it is, the place that asks
+for it says: `gpu::vertex(f)`, `gpu::fragment(f)` or `gpu::compute(f)` give its WGSL, and
+`wgpu`'s `Shader`, `Material` and `gpu.fill` ask for it so. It's compiled for the GPU while
+compiling, everything it calls with it, and it still runs (and can be tested) on the CPU.
 
 ## What's where
 
-- **The language** (`crates/compiler/shader`, lowering, the compile-time pass): `@fragment`,
-  `@compute` and `@if GPU`; compiling a function and what it calls to WGSL; `each_uniform`'s
+- **The language** (`crates/compiler/shader`, lowering, the compile-time pass): what
+  `gpu::vertex`, `gpu::fragment` and `gpu::compute` ask for, and `@if GPU`; compiling a function and what it calls to WGSL; `each_uniform`'s
   body for each struct or closure; `mem::size_of<T>()`. It knows nothing of a window or a GPU
   API: what it makes is WGSL text and a way to walk the uniforms.
 - **`som::gpu`** (`std/gpu`): what shaders are written with and what a host needs, on both
-  sides. `Fragment`, `Texture`, `Buffer<T>`, `Grid`, `Cells`; `gpu::shader(f)` and
-  `gpu::kernel(f)`, a shader's WGSL (worked out while compiling); `gpu::Compiled<U>`, the WGSL
+  sides. `Fragment`, `Texture`, `Buffer<T>`, `Grid`, `Cells`; `gpu::fragment(f)` and
+  `gpu::compute(f)`, a shader's WGSL (worked out while compiling); `gpu::Compiled<U>`, the WGSL
   and a `U`'s uniforms, given to a host as `gpu::Uniform`s.
 - **`som::wgsl`** (`std/wgsl`): WGSL's built-in functions, `extern "wgsl"`, only on the GPU.
   Std's math and vectors are `@if GPU` on them.
@@ -60,12 +61,11 @@ and the closure inside it. `(frag) =>` needs no type: `empty()` is in an impl bo
 `U: fn(Fragment) -> P`, `P` a `gpu::Pixel`. `shader.draw(&mut gpu, x, y, width, height, closure)` draws it over
 part of the window instead (in pixels; `gpu.scale` is pixels to a point).
 
-## A `@fragment` function and a struct of uniforms
+## A fragment shader function and a struct of uniforms
 
 ```som
 struct Stripes { pub time: f32, pub tint: Color, pub image: gpu::Texture }
 
-@fragment
 fn stripes(frag: Fragment, u: &Stripes) -> Color {
     let k = 0.6 + 0.4 * ((frag.uv.x + frag.uv.y) * 10.0 + u.time).sin()
     u.image.sample(frag.uv).rgb * u.tint * k
@@ -75,15 +75,15 @@ let mut striped: wgpu::Shader<Stripes> = wgpu::Shader::fragment(stripes)
 striped.fullscreen(&mut gpu, Stripes { time, tint, image })
 ```
 
-Every `@fragment` function is compiled for the GPU, used or not, so `som check` reports a
-broken one. A fragment shader takes a `Fragment` (`uv`, from (0, 0) at the top left to (1, 1)
+A shader asked for is compiled for the GPU while checking, so `som check` reports a broken
+one. A fragment shader takes a `Fragment` (`uv`, from (0, 0) at the top left to (1, 1)
 at the bottom right of what's drawn; `color`; `position`, in pixels), a `&` to a struct of
 uniforms, or both, and gives the pixel's colour, which is blended over what's there by its
 alpha.
 
 ## `gpu::Compiled<U>` and the uniforms
 
-A `gpu::Compiled<U>` is a shader's WGSL (`wgsl`, made while compiling: `gpu::shader(f)` costs
+A `gpu::Compiled<U>` is a shader's WGSL (`wgsl`, made while compiling: `gpu::fragment(f)` costs
 nothing when it runs) and the type of its uniforms, `U`: a struct, or the closure.
 `shader.each(&u, (i, name, value) => …)` calls back with each uniform's index, its name and
 its value as a `gpu::Uniform` (`Float`, `Int`, `Uint`, `Bool`, `Vec2`–`Vec4`, `Texture`,
@@ -120,7 +120,7 @@ The shader reads its uniforms where they are: its `&U` isn't passed, and `u.ligh
 can't pass a pointer to the uniform buffer, and copying it into each call would put every
 array among them in the function's own memory for each pixel.
 
-## Meshes: a `@vertex` shader and what it passes on
+## Meshes: a vertex shader and what it passes on
 
 A vertex shader runs for each corner of a mesh. It takes a struct of the corner's numbers
 and may take a `&` to a struct of uniforms; it gives a `gpu::Vertex<S>`: where the corner
@@ -131,13 +131,11 @@ with it takes that `S`, each field blended between the triangle's corners for th
 struct Corner { pub pos: Vec3, pub normal: Vec3 }
 struct Surface { pub world: Vec3, pub normal: Vec3 }
 
-@vertex
 fn place(c: Corner, s: &Scene) -> gpu::Vertex<Surface> {
     let world = s.model * vec4(c.pos, 1.0)
     gpu::Vertex { position: s.view_projection * world, passed: Surface { world: world.xyz, normal: … } }
 }
 
-@fragment
 fn shade(surface: Surface, s: &Scene) -> Color<Linear> { … }
 
 let ball: wgpu::Mesh<Corner> = gpu.mesh(corners.as_slice(), indices.as_slice())
@@ -155,7 +153,7 @@ shader takes: a mismatch is a type error. Both take the same uniforms.
 - **What's passed on** is the same: numbers and vectors. Each field is `@location(i)` of
   `SomVaryings`, declared alike in both modules, since both are made from `S`. Integers are
   taken from the first corner (`@interpolate(flat)`) rather than blended.
-- **The two modules** are compiled apart, `gpu::shader(place)` and `gpu::shader(shade)`: a
+- **The two modules** are compiled apart, `gpu::vertex(place)` and `gpu::fragment(shade)`: a
   vertex module with `vs_main`, and a fragment module with `fs_main` taking `SomVaryings`. A
   fragment shader taking a `Fragment` instead keeps its own vertex shader, over a rectangle.
 - **Depth**: `wgpu` keeps a depth buffer the size of the window, cleared by the first
@@ -374,8 +372,8 @@ the GPU refuses (a buffer is either read or written in one dispatch), is stopped
 run, with "a kernel can't read the buffer it fills": through a copy, the borrow checker
 can't see it, as it can't for a texture drawn to and read in one draw.
 
-`gpu::kernel(f)` is its WGSL: `cs_main`, 64 threads to a group, storing what the closure gives
-at `i` for each `i` below the buffer's length (or a function marked `@compute`, taking the
+`gpu::compute(f)` is its WGSL: `cs_main`, 64 threads to a group, storing what the closure gives
+at `i` for each `i` below the buffer's length (or a function, taking the
 index, the item if it updates, and a `&` to a struct of uniforms). A shader can capture a buffer too: `example/life`
 steps the Game of Life with kernels and draws it with a shader, all reading buffers that
 never leave the GPU.
@@ -424,14 +422,15 @@ closed, or Escape is pressed), `gpu.frame(&window)`, drawing, then `gpu.present(
   `gpu.upload(&items)`, `gpu.write(&buffer, &items)`, `gpu.read(&buffer, &mut into)`,
   `gpu.read_later(&buffer)` and `gpu.take(reading, &mut into)`.
 - `wgpu::Painter::new(&mut gpu)`: `rect`, `circle`, `text` (a 5 by 7 font of its own, space to
-  `~`) and `text_width`, in points. It's a `@fragment` function in `packages/wgpu` like any other.
+  `~`) and `text_width`, in points. Its shader is a function in `packages/wgpu` like any other.
 
 ## Seeing the WGSL
 
-`som build --emit wgsl` writes every `@fragment` and `@compute` function as the GPU gets it, a
-file each next to the output (`main.stripes.wgsl`); `--emit wgsl=DIR` puts them in DIR, and
-`--emit wgsl=-` prints them. Every shader is compiled for the GPU while checking, used or not,
-so `som check` and the editor report a broken one before anything asks for it.
+`som build --emit wgsl` writes every shader asked for as the GPU gets it, a file each next to
+the output (`main.stripes.wgsl`); `--emit wgsl=DIR` puts them in DIR, and `--emit wgsl=-`
+prints them. Shaders are compiled for the GPU while checking, so `som check` and the editor
+report a broken one. One nothing asks for isn't a shader, only a function, and is said to be
+never used like any other.
 
 Each shader's WGSL is then read and checked by naga, wgpu's own shader compiler
 (`crates/compiler/shader/src/validate.rs`), so WGSL that wgpu would refuse when the program
@@ -598,9 +597,12 @@ pub fn sin(rads: f32) -> f32 {
 ```
 
 What can run where is worked out over the call graph by the same check as for OSes
-(`driver/src/targets.rs`): a `@fragment` function has to run on the GPU, so one that reaches
+(`driver/src/targets.rs`): a function named where a shader is asked for,
+`gpu::fragment(chatty)`, has to run on the GPU, so one that reaches
 `c::printf` is reported with the chain, `chatty → helper → println → c::printf`, and calling
-`wgsl::floor` from `main` is reported as not available on `macos`.
+`wgsl::floor` from `main` is reported as not available on `macos`. A function passed on to be
+asked for in generic code, as `Material::new(vertex, fragment)` does, isn't seen by it: the
+shader compiler says what it can't compile, without the chain.
 
 Unlike an OS `@if`, `@if GPU` isn't decided while loading, because a shader is compiled for
 both in one build: for the GPU by `gpu::shader`, and for the CPU as an ordinary function.
@@ -635,7 +637,7 @@ The translation is MIR → WGSL, function by function:
 | struct / enum / optional / range | struct (an enum's tag is a `u32`; its members most aligned first, since its layout is the GPU's own) |
 | `Vector<N, T>`, `[T; 2..4]` | WGSL's own `vecN<T>`; std's `+ - * /` (of two vectors, or a vector and a number either way round), `.x`/`.xy`…, `magnitude`, `normalized` are WGSL's operators, swizzles, `length` and `normalize`; `vec3(0.5)` is `vec3<f32>(0.5)`; `dot`, `cross`, `mix`, `clamp`, `min`, `max`, `abs`, `pow`, `sqrt`, `floor`, `ceil`, `fract`, `exp`, `sin` and `cos` are WGSL's functions, given vectors for a number where WGSL wants them |
 | `[T; N]` | `array<T, N>` |
-| a `@const` | a struct or array one: a WGSL `const` of the same name, declared once (`const BALLS: array<Ball, 3> = …`), or a `var<private>` if it has padding before a packed `vec3`, which naga's Metal backend writes as a constant Metal refuses (`validate::metal_breaks`), and a variable only ever holding it read as it (`BALLS[i]`, not a copy first); a number or vector one: its value, written where it's used. One `@shader(f)` needs while constants are still being worked out is worked out first |
+| a `@const` | a struct or array one: a WGSL `const` of the same name, declared once (`const BALLS: array<Ball, 3> = …`), or a `var<private>` if it has padding before a packed `vec3`, which naga's Metal backend writes as a constant Metal refuses (`validate::metal_breaks`), and a variable only ever holding it read as it (`BALLS[i]`, not a copy first); a number or vector one: its value, written where it's used. One `gpu::fragment(f)` needs while constants are still being worked out is worked out first |
 | `&T` param | `T` (a copy: nothing changes it during the call) |
 | `&mut T` param | `ptr<function, T>`, given `&place` and read through `(*p)` |
 | local reference | the place it refers to, written out; indexes it reads are copied where it's made |

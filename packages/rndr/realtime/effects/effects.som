@@ -41,7 +41,6 @@ mod fn brightness(t: f32) -> f32 = (t / 0.1).min(1.0) * (1.0 - t) * (1.0 - t)
 
 /// A corner of the square the particle this instance is drawn on, turned to face the eye. A dead one's corners are all in one place, behind it, so it
 /// draws nothing.
-@vertex
 fn place_sprite(c: Corner, u: &Sprites) -> gpu::Vertex<Glow> {
     let p = u.particles.clamped(gpu::instance() as usize)
     let camera = u.view.camera
@@ -72,7 +71,6 @@ fn place_sprite(c: Corner, u: &Sprites) -> gpu::Vertex<Glow> {
 
 /// Each pixel of a particle's disc: brightest in its middle and nothing at its edge, faded out where what's behind it is within its radius, and not
 /// drawn where that is in front.
-@fragment
 fn shade_sprite(g: Glow, u: &Sprites) -> Color<Linear, Translucent> {
     let r2 = g.corner.dot(g.corner)
     if r2 >= 1.0 { gpu::discard() }

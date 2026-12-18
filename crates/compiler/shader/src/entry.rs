@@ -82,7 +82,7 @@ enum Param {
     Fragment(TypeId),
     /// A `&` to a struct of uniforms.
     Uniforms,
-    /// What its `@vertex` shader passes on: a struct of the program's own.
+    /// What its vertex shader passes on: a struct of the program's own.
     Varyings(TypeId),
     Unit,
 }

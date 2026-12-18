@@ -10,7 +10,6 @@ fn ripple(image: &gpu::Texture, uv: Vec2, time: f32) -> Color<Translucent> {
     image.sample(uv + vec2(0.0, 0.02 * (uv.x * 20.0 + time).sin()))
 }
 
-@fragment
 fn wavy(frag: Fragment, u: &Uniforms) -> Color<Translucent> {
     let c = ripple(&u.image, frag.uv, u.time);
     (c.rgb * 0.9).with_alpha(1.0)

@@ -346,7 +346,7 @@ struct CheckArgs {
     /// another file, or `c=-` for standard output. Separate several with commas:
     /// `--emit ast,mir,c`.
     ///
-    /// `wgsl` writes each `@fragment` and `@compute` function as the GPU gets it, a file
+    /// `wgsl` writes each shader asked for as the GPU gets it, a file
     /// each: `main.stripes.wgsl`. `wgsl=DIR` puts them in DIR; `wgsl=-` prints them all.
     #[arg(long, value_name = "STAGES", value_delimiter = ',', value_parser = EmitParser)]
     emit: Vec<Emit>,

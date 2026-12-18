@@ -10,7 +10,6 @@ struct Light {
     pub bias: f32,
 }
 
-@fragment
 fn shade(frag: Fragment, light: &Light) -> Vec4 {
     let lit = light.shadows.compare(frag.uv, 1, 0.5 - light.bias)
     let nearest = light.shadows.load(3, 4, 0)
@@ -19,7 +18,7 @@ fn shade(frag: Fragment, light: &Light) -> Vec4 {
 }
 
 fn main() -> i32 {
-    let wgsl = gpu::shader(shade)
+    let wgsl = gpu::fragment(shade)
     if !wgsl.contains(&"texture_depth_2d_array") { return 1 }
     if !wgsl.contains(&"@group(0) @binding(3) var som_sampler_compare: sampler_comparison;") { return 2 }
     if !wgsl.contains(&"textureSampleCompareLevel(") { return 3 }

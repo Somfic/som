@@ -12,7 +12,7 @@ fn main() -> i32 {
         let at = if i < next.len { next.get(i) } else { 0 };
         values.clamped(at as usize)
     };
-    let source = gpu::kernel(&follow);
+    let source = gpu::compute(&follow);
     if !source.contains(&"som_load_buf_values(min(") { return 1; }
     if !source.contains(&"arrayLength(&buf_values) / 1u - 1u)") { return 2; }
     0

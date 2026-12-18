@@ -1,0 +1,7 @@
+// expect: error ConstFailed
+
+/// A shader is asked for by a function's name, or a closure written as one: asking, while
+/// compiling, for a number to be one fails.
+use som::gpu
+
+fn main() { let s = @gpu::fragment(5) }

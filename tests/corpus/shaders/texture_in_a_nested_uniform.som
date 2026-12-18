@@ -13,7 +13,6 @@ fn shade(m: &Material, uv: Vec2) -> Color<Translucent> {
     m.image.sample(uv) * m.tint
 }
 
-@fragment
 fn painted(frag: Fragment, u: &Uniforms) -> Color<Translucent> {
     shade(&u.material, frag.uv) * u.time
 }

@@ -209,8 +209,6 @@ pub struct Func {
     pub effects: Vec<Effect>,
     /// `@test`: run by `som test`, and otherwise reached from nothing.
     pub test: bool,
-    /// `@vertex`, `@fragment` or `@compute`: a shader, also compiled for the GPU by `gpu::shader(name)`.
-    pub stage: Option<som_lang::Stage>,
     /// `@if N >= 3 { pub prop z … }` around it, among an impl block's members: what has to
     /// hold, of the block's parameters, for a type to have it.
     pub when: Vec<Id<Expr>>,

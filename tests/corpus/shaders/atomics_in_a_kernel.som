@@ -15,7 +15,7 @@ fn main() -> i32 {
             counts.set(1, 0);
         }
     };
-    let source = gpu::kernel(&tally);
+    let source = gpu::compute(&tally);
     for wanted in ["array<atomic<u32>>", "array<atomic<i32>>", "atomicAdd(&", "atomicMin(&", "atomicLoad(&", "atomicStore(&", "som_count"] if !source.contains(&string::from(wanted)) {
         return 1;
     }

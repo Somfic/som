@@ -29,8 +29,6 @@ fn main() {
 }
 
 /// Each corner where it is, its colour passed on to be blended between them.
-@vertex
 fn vertex(c: Point) -> gpu::Vertex<Color> = gpu::Vertex { position: vec4(c.pos, 0.0, 1.0), passed: c.colour }
 
-@fragment
 fn fragment(colour: Color) -> Color<Translucent> = colour.with_alpha(1.0)

@@ -76,7 +76,6 @@ fn unpack(c: u32) -> Vec4 {
     )
 }
 
-@vertex
 fn corner(c: Corner, u: &Screen) -> gpu::Vertex<Shaded> = gpu::Vertex {
     position: vec4(c.pos.x / u.size.x * 2.0 - 1.0, 1.0 - c.pos.y / u.size.y * 2.0, 0.0, 1.0)
     passed: Shaded {
@@ -128,7 +127,6 @@ fn bayer(x: f32, y: f32) -> f32 {
 /// A pixel, shaded the way `CUI_SHADE_*` says (docs/rendering.md in CUI): text from the
 /// atlas, rounded rectangles with borders, shadows, pictures, flat colour and dither. Gives the
 /// colour as it is, not multiplied by its alpha, for the blend to do that.
-@fragment
 fn shade(s: Shaded, u: &Screen) -> Color<Translucent> {
     // Read before any branch: a texture is only sampled where every pixel goes the same way.
     let t = u.tex.sample_smooth(s.uv)

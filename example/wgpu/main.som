@@ -22,7 +22,6 @@ fn ripple(image: &gpu::Texture, uv: Vec2, time: f32) -> Color<Translucent> {
 
 /// Runs on the GPU for each pixel of what's drawn with it: a checkerboard, rippling, and lit
 /// by stripes that move with `time`. An ordinary function too, which the CPU can call.
-@fragment
 fn stripes(frag: Fragment, u: &Stripes) -> Color<Translucent> {
     let k = 0.6 + 0.4 * ((frag.uv.x + frag.uv.y) * 10.0 + u.time).sin()
     let c = ripple(&u.image, frag.uv, u.time)

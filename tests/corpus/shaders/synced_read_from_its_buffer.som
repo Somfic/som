@@ -12,7 +12,7 @@ fn main() -> i32 {
         let x = (frag.uv.x * 64.0) as usize % 64;
         if pixels[x] == 1 && pixels.get(x) == 1 { rgba(1.0, 1.0, 1.0, 1.0) } else { rgba(0.0, 0.0, 0.0, 1.0) }
     };
-    let source = gpu::shader(&draw);
+    let source = gpu::fragment(&draw);
     if !source.contains(&"buf_pixels") {
         return 1;
     }

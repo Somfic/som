@@ -3,7 +3,6 @@
 use som::gpu;
 
 /// A fragment shader gives a colour.
-@fragment
 fn wrong(frag: Fragment) -> bool { true }
 
-fn main() { let s = @shader(wrong); }
+fn main() { let s = gpu::fragment(wrong); }

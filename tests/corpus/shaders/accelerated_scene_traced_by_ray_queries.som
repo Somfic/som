@@ -25,11 +25,11 @@ fn shade(lit: &Lit, frag: Fragment) -> Vec4 {
 fn main() -> i32 {
     let lit = Lit { scene: gpu::Accelerated { id: 1 } }
     let draw = (frag: Fragment) => shade(&lit, frag)
-    let rays = gpu::shader_with_ray_queries(&draw)
+    let rays = gpu::fragment_with_ray_queries(&draw)
     if !rays.contains(&"enable wgpu_ray_query;") { return 1 }
     if !rays.contains(&": acceleration_structure;") { return 2 }
     if !rays.contains(&"rayQueryInitialize(") || !rays.contains(&"RAY_FLAG_TERMINATE_ON_FIRST_HIT") { return 3 }
-    let plain = gpu::shader(&draw)
+    let plain = gpu::fragment(&draw)
     // Without them the scene isn't bound, nor ray queries enabled: it loads on any GPU.
     if plain.contains(&"rayQuery") || plain.contains(&"acceleration_structure") || plain.contains(&"enable") { return 4 }
     0

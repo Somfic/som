@@ -8,7 +8,6 @@ use som::gpu;
 
 struct Uniforms { pub image: gpu::Texture }
 
-@fragment
 fn far(frag: Fragment, u: &Uniforms) -> Color<Translucent> {
     let near = u.image.sample(frag.uv);
     let smooth = u.image.sample_smooth(frag.uv * 8.0);
@@ -17,7 +16,7 @@ fn far(frag: Fragment, u: &Uniforms) -> Color<Translucent> {
 }
 
 fn main() -> i32 {
-    let wgsl = gpu::shader(far);
+    let wgsl = gpu::fragment(far);
     let wanted = [
         "diagnostic(off, derivative_uniformity);",
         "@group(0) @binding(1) var som_sampler: sampler;",

@@ -22,10 +22,10 @@ fn main() -> i32 {
         if scene.blocked(ray::Ray::new(vec3(0.0), vec3(0.0, 1.0, 0.0))) { return 0.0; }
         hit.t
     };
-    let source = gpu::kernel(&step);
+    let source = gpu::compute(&step);
     if !source.contains(&"buf_scene_nodes") || !source.contains(&"buf_scene_triangles") { return 1; }
     if source.contains(&"ray_query") { return 2; }
-    let rays = gpu::kernel_with_ray_queries(&step);
+    let rays = gpu::compute_with_ray_queries(&step);
     if !rays.contains(&"acceleration_structure") || !rays.contains(&"rayQueryInitialize") { return 3; }
     if !rays.contains(&"@binding(9) var scene_scene_accelerated: acceleration_structure") { return 4; }
     0

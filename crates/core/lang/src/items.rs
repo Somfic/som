@@ -139,9 +139,9 @@ named_enum! {
         Vector = "Vector",
         /// `C` columns of `R`-number `Vector`s: as a uniform, its columns 16 bytes apart.
         Matrix = "Matrix",
-        /// What a `@fragment` shader is given, drawn over a rectangle.
+        /// What a fragment shader is given, drawn over a rectangle.
         Fragment = "Fragment",
-        /// What a `@vertex` shader gives: a position, and what its `@fragment` shader takes.
+        /// What a vertex shader gives: a position, and what its fragment shader takes.
         Vertex = "Vertex",
         /// An image on the GPU a shader samples: a `texture_2d<f32>`.
         Texture = "Texture",
@@ -217,8 +217,10 @@ named_enum! {
         CollectInto = "collect_into",
         /// What `numbers.where(…)` of values that copy wraps `numbers.iter()` in: copies.
         Copies = "copies",
-        /// `gpu::shader(f)`: a fragment shader's source in WGSL, made while compiling.
-        Shader = "shader",
+        /// `gpu::vertex(f)`: a vertex shader's source in WGSL, made while compiling.
+        Vertex = "vertex",
+        /// `gpu::fragment(f)`: a fragment shader's source in WGSL, made while compiling.
+        Fragment = "fragment",
         /// `gpu::each_uniform(&u, set)`: written by the compiler for each type of uniforms,
         /// a struct or a shader closure.
         EachUniform = "each_uniform",
@@ -230,13 +232,15 @@ named_enum! {
         TypeId = "type_id",
         /// `mem::type_name<T>()`: `T` as it is written.
         TypeName = "type_name",
-        /// `gpu::kernel(f)`: a compute kernel's source in WGSL, made while compiling.
-        Kernel = "kernel",
-        /// `gpu::shader_with_ray_queries(f)`: `shader(f)` for a GPU with ray queries, its
+        /// `gpu::compute(f)`: a compute kernel's source in WGSL, made while compiling.
+        Compute = "compute",
+        /// `gpu::fragment_with_ray_queries(f)`: `fragment(f)` for a GPU with ray queries, its
         /// `@if GPU_SUPPORTS_RAY_QUERIES`s taking their first branch.
-        ShaderWithRayQueries = "shader_with_ray_queries",
-        /// `gpu::kernel_with_ray_queries(f)`: `kernel(f)` for a GPU with ray queries.
-        KernelWithRayQueries = "kernel_with_ray_queries",
+        FragmentWithRayQueries = "fragment_with_ray_queries",
+        /// `gpu::vertex_with_ray_queries(f)`: `vertex(f)` for a GPU with ray queries.
+        VertexWithRayQueries = "vertex_with_ray_queries",
+        /// `gpu::compute_with_ray_queries(f)`: `compute(f)` for a GPU with ray queries.
+        ComputeWithRayQueries = "compute_with_ray_queries",
         /// `gpu::barrier()`: a kernel that reaches it runs for every thread of each group,
         /// those past the items it's given too, so what's said of its index doesn't hold.
         Barrier = "barrier",

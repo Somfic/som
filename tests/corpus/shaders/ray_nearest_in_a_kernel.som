@@ -27,7 +27,7 @@ fn main() -> i32 {
         }) else return -1.0;
         found[1]
     };
-    let source = gpu::kernel(&step);
+    let source = gpu::compute(&step);
     if !source.contains(&"buf_scene_nodes") || !source.contains(&"buf_scene_order") { return 1; }
     0
 }

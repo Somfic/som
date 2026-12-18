@@ -5,7 +5,6 @@ use som::gpu;
 /// Vectors and numbers mix: `v + 0.5`, `1.0 - v`, `vec3(0.5)`; and number functions work on
 /// each component: `v.pow(2.2)`, `v.sqrt()`, `v.max_component()`. Each is WGSL's own in a
 /// shader. Vectors are passed by value: `a.dot(b)`. Components can be assigned: `colour.w = 1.0`.
-@fragment
 fn graded(frag: Fragment) -> Vector<4, f32> {
     let c = vec3(frag.uv.x, frag.uv.y, 0.5);
     let mapped = (c * (c * 2.51 + 0.03)) / (c * (c * 2.43 + 0.59) + 0.14);
@@ -21,7 +20,7 @@ fn graded(frag: Fragment) -> Vector<4, f32> {
 }
 
 fn main() -> i32 {
-    let source = @shader(graded);
+    let source = gpu::fragment(graded);
     if source.len < 100 { return 1; }
     let v = vec3(1.0, 4.0, 9.0);
     if (v + 1.0).y != 5.0 || (v - 1.0).z != 8.0 { return 2; }

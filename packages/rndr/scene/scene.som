@@ -1138,7 +1138,6 @@ struct Drawn {
     pub tint: Vec3
 }
 
-@vertex
 fn flat_corner(c: Flat, d: &Drawn) -> gpu::Vertex<Vec2> {
     gpu::Vertex {
         position: vec4(c.position.x, c.position.y, 0.0, 1.0)
@@ -1147,7 +1146,6 @@ fn flat_corner(c: Flat, d: &Drawn) -> gpu::Vertex<Vec2> {
 }
 
 /// A pixel of a material's small picture: its picture there, smoothed over what the small pixel covers, in linear light, with the tint.
-@fragment
 fn flat_albedo(uv: Vec2, d: &Drawn) -> Color {
     let seen = d.picture.sample_smooth(uv).rgb.to_linear()
     rgb(seen.r * d.tint.x, seen.g * d.tint.y, seen.b * d.tint.z)

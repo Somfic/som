@@ -79,12 +79,12 @@ pub struct Checked {
     pub shaders: Vec<Shader>,
 }
 
-/// A `@fragment` or `@compute` function, compiled for the GPU.
+/// A shader, compiled for the GPU: what a `gpu::vertex`, `gpu::fragment` or `gpu::compute` asks for.
 pub struct Shader {
     /// The function's name, without its module: `stripes`.
     pub name: String,
     pub stage: som_lang::Stage,
-    /// Its WGSL source, as `gpu::shader` or `gpu::kernel` gives it.
+    /// Its WGSL source, as the request gives it.
     pub wgsl: String,
 }
 

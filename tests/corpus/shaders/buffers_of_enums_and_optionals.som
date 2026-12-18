@@ -32,7 +32,7 @@ fn main() -> i32 {
         let glow: f32? = match item.glow { none => none, g => g + 1.0 };
         Item { alive: !item.alive, pull, glow, ..item }
     };
-    let source = gpu::kernel(&step);
+    let source = gpu::compute(&step);
     for wanted in ["extractBits(", "insertBits(", "== 1u)", "== 2u)"] if !source.contains(&string::from(wanted)) {
         return 1;
     }

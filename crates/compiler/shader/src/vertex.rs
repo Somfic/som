@@ -1,4 +1,4 @@
-//! `@vertex` shaders, and what they pass to the `@fragment` shader drawn with them.
+//! Vertex shaders, and what they pass to the fragment shader drawn with them.
 //!
 //! A vertex shader takes a struct of the corner's numbers (each field a vertex attribute,
 //! `@location(i)` in field order, read from the mesh's buffer as the CPU lays the struct out)

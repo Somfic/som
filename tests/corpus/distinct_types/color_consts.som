@@ -8,6 +8,6 @@ fn main() -> i32 {
     let dim = Color::RED.mix(Color::BLACK, 0.5);
     if dim.r != 0.5 { return 2; }
     let draw = (frag: Fragment) => rgba(Color::BLUE.mix(Color::YELLOW, frag.uv.u), 1.0);
-    if gpu::shader(&draw).len < 100 { return 3; }
+    if gpu::fragment(&draw).len < 100 { return 3; }
     0
 }

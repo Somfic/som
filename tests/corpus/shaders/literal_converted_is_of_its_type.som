@@ -14,11 +14,10 @@ fn walk(u: &Uniforms) -> f32 {
     stack[1] as f32
 }
 
-@fragment
 fn shade(frag: Fragment, u: &Uniforms) -> Vector<4, f32> = vec4(walk(u), 0.0, 0.0, 1.0)
 
 fn main() -> i32 {
-    let source = @shader(shade)
+    let source = gpu::fragment(shade)
     if source.len < 100 { return 1 }
     0
 }
