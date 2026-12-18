@@ -22,7 +22,7 @@
 //!     gpu.frame(&window)
 //!     light.fill(&mut gpu, &mut picture, (p) => shade(p))
 //!     exposure.adapt(&mut gpu, &picture, window.frame_time())
-//!     gpu.fullscreen((frag) => post::finish(picture.sample(frag.uv), &exposure.value, post::Tonemap::Agx))
+//!     gpu.fullscreen((frag) => post::finish(picture.sample(frag.uv), &exposure.value, post::Tonemap::Gt7))
 //!     gpu.present()
 //! }
 //! ```

@@ -278,9 +278,7 @@ mod fn off_last_number(place: i32) -> i32 = if place == 1 { 2 } else if place ==
 pub fn bloom_blur_of(n: i32) -> post::BloomBlur = if n == 1 { Gaussian } else {
     DualKawase
 }
-pub fn tonemap_of(n: i32) -> post::Tonemap = if n == 1 { Aces } else if n == 2 {
-    Reinhard
-} else if n == 3 { post::Tonemap::Off } else { Agx }
+pub fn tonemap_of(n: i32) -> post::Tonemap = post::Tonemap::numbered(n as u32)
 pub fn render_scale_of(n: i32) -> resolution::RenderScale = if n == 1 {
     ThreeQuarters
 } else if n == 2 { Half } else { Full }
@@ -480,7 +478,7 @@ fn anti_aliasing_options(ctx: CuiCtx, _dev: &Dev, rt: &mut realtime::Frame) {
     s.post.anti_aliasing = anti_aliasing_of(
         off_last_number(choose(ctx, "Anti-aliasing", &aa_names, off_last_place(s.post.anti_aliasing as i32)))
     )
-    let tonemap_names: [cstr; 4] = ["AgX", "ACES", "Reinhard", "Off"]
+    let tonemap_names: [cstr; 5] = ["GT7", "AgX", "ACES", "Reinhard", "Off"]
     s.post.tonemap = tonemap_of(choose(ctx, "Tonemap", &tonemap_names, s.post.tonemap as i32))
     post_slider(ctx, "Bloom", &mut s.post.bloom.intensity, 0.0, 1.5, 0.01)
     if s.post.bloom.intensity > 0.0 {

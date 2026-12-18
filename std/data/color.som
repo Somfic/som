@@ -147,6 +147,95 @@ impl Color<Linear> {
     }
 }
 
+impl Color<Linear> {
+    /// Light of any brightness eased into 0 to 1 the way Gran Turismo 7 does (Polyphony Digital's operator, MIT licensed;
+    /// <https://blog.selfshadow.com/publications/s2025-shading-course/pdi/>), for a screen: a light of 1 is taken as the
+    /// paper white of a screen, 250 cd/m², which is what the light is meant to be seen at, and the rest eased against that.
+    /// Dim light is kept as it is, darker than a toe's worth only a little; brighter eases into a shoulder that meets white
+    /// smoothly. Unlike a curve for each colour, it works on how bright the light is in the perceptual space ICtCp, and how
+    /// saturated: the colours' own curve for the hue, drawn towards the brightness' for the rest, and the saturation faded out as the
+    /// light nears white, so the brightest light is white and not a harsh pure colour.
+    pub fn gt7(&self) -> Color<Linear> {
+        let c = .max(0.0)
+        // To linear Rec.2020, which the operator works in, with 1 as 100 cd/m².
+        let rgb = vec3(
+            0.627404 * c.r + 0.329283 * c.g + 0.043313 * c.b
+            0.069097 * c.r + 0.919540 * c.g + 0.011362 * c.b
+            0.016391 * c.r + 0.088013 * c.g + 0.895595 * c.b
+        )
+            * GT7_PEAK
+        let ucs = ictcp(rgb)
+        // Each colour's own curve: what a pure colour is skewed to.
+        let skewed = vec3(gt7_curve(rgb.x), gt7_curve(rgb.y), gt7_curve(rgb.z))
+        let skewed_ucs = ictcp(skewed)
+        // Saturation is faded out as the brightness reaches what a screen has.
+        let fade = (ucs.x / ictcp(vec3(GT7_PEAK, GT7_PEAK, GT7_PEAK)).x).smoothstep(0.98, 1.16)
+        let scaled = from_ictcp(vec3(skewed_ucs.x, ucs.y * (1.0 - fade), ucs.z * (1.0 - fade)))
+        let blended = (skewed * 0.4 + scaled * 0.6).min(GT7_PEAK) / GT7_PEAK
+        // Back to linear sRGB.
+        vec3(
+            1.660491 * blended.x - 0.587641 * blended.y - 0.072850 * blended.z
+            -0.124550 * blended.x + 1.132900 * blended.y - 0.008349 * blended.z
+            -0.018151 * blended.x - 0.100579 * blended.y + 1.118730 * blended.z
+        ).clamp(0.0, 1.0) as Color<Linear>
+    }
+}
+
+/// A screen's paper white, 250 cd/m², in units of 100 cd/m², which GT7's operator counts light in.
+@const GT7_PEAK: f32 = 2.5
+
+/// GT7's curve for one colour, for light in units of 100 cd/m²: a toe, darker than the light itself, that blends
+/// into the light as it is up to `0.538`, then as it is up to `0.444` of what a screen has, then a shoulder, an exponential
+/// that meets it smoothly and levels off.
+fn gt7_curve(x: f32) -> f32 {
+    let k = (0.444 - 1.0) / (0.25 - 1.0)
+    if x < 0.0 {
+        0.0
+    } else if x < 0.444 * GT7_PEAK {
+        let linear = x.smoothstep(0.0, 0.538)
+        (1.0 - linear) * 0.538 * (x / 0.538).pow(1.28) + linear * x
+    } else {
+        GT7_PEAK * (0.444 + k) - GT7_PEAK * k * (0.444 / k).exp() * (-x / (k * GT7_PEAK)).exp()
+    }
+}
+
+/// How bright light of `v` (in units of 100 cd/m²) looks, from 0 to 1: ST 2084's perceptual quantizer.
+fn pq_encode(v: f32) -> f32 {
+    let ym = (v * 0.01).max(0.0).pow(0.1593017578125)
+    ((0.8359375 + 18.8515625 * ym) / (1.0 + 18.6875 * ym)).pow(78.84375)
+}
+
+/// `pq_encode`'s inverse: the light, in units of 100 cd/m², that looks as bright as `n`, from 0 to 1.
+fn pq_decode(n: f32) -> f32 {
+    let np = n.clamp(0.0, 1.0).pow(1.0 / 78.84375)
+    let l = (np - 0.8359375).max(0.0) / (18.8515625 - 18.6875 * np)
+    l.pow(1.0 / 0.1593017578125) * 100.0
+}
+
+/// Linear Rec.2020 light as ICtCp: how bright it looks (I), and its blue to yellow (Ct) and its red to green (Cp).
+fn ictcp(rgb: Vec3) -> Vec3 {
+    let l = pq_encode((rgb.x * 1688.0 + rgb.y * 2146.0 + rgb.z * 262.0) / 4096.0)
+    let m = pq_encode((rgb.x * 683.0 + rgb.y * 2951.0 + rgb.z * 462.0) / 4096.0)
+    let s = pq_encode((rgb.x * 99.0 + rgb.y * 309.0 + rgb.z * 3688.0) / 4096.0)
+    vec3(
+        (2048.0 * l + 2048.0 * m) / 4096.0
+        (6610.0 * l - 13613.0 * m + 7003.0 * s) / 4096.0
+        (17933.0 * l - 17390.0 * m - 543.0 * s) / 4096.0
+    )
+}
+
+/// `ictcp`'s inverse, none of it below 0.
+fn from_ictcp(ucs: Vec3) -> Vec3 {
+    let l = pq_decode(ucs.x + 0.00860904 * ucs.y + 0.11103 * ucs.z)
+    let m = pq_decode(ucs.x - 0.00860904 * ucs.y - 0.11103 * ucs.z)
+    let s = pq_decode(ucs.x + 0.560031 * ucs.y - 0.320627 * ucs.z)
+    vec3(
+        3.43661 * l - 2.50645 * m + 0.0698454 * s
+        -0.79133 * l + 1.9836 * m - 0.192271 * s
+        -0.0259499 * l - 0.0989137 * m + 1.12486 * s
+    ).max(0.0)
+}
+
 /// AgX's S-curve for one colour: its brightness in stops, from `2^-12.47` (0) to `2^4.03` (1), made what a screen shows.
 fn agx_curve(light: f32) -> f32 {
     let x = ((light.max(1e-10).log2() + 12.47393) / 16.5).clamp(0.0, 1.0)

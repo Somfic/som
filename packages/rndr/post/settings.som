@@ -14,10 +14,10 @@ pub struct Settings {
 }
 
 impl Settings {
-    /// FXAA, the AgX curve, no bloom and no grading.
+    /// FXAA, the GT7 curve, no bloom and no grading.
     pub fn default() -> Settings = Settings {
         anti_aliasing: AntiAliasing::Fxaa
-        tonemap: Tonemap::Agx
+        tonemap: Tonemap::Gt7
         bloom: Bloom::default()
         grade: Grade::default()
     }

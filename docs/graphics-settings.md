@@ -61,7 +61,7 @@ behind other glass). It matches the other ray-traced techniques.
 
 ## 6. Post-processing: new rows, not alternatives
 
-- **Tone mapping**: which film curve `expose` uses (today one).
+- **Tone mapping**: which film curve `expose` uses (`post::Tonemap`: GT7, the default, AgX, ACES, Reinhard or off).
 - **Bloom**.
 - **Volumetric light**: the sun through the colonnade, for the atmosphere sky. A bigger piece than the rest.
 

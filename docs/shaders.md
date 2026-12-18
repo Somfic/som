@@ -528,8 +528,8 @@ WGSL's own; on the CPU, ordinary code.
   adds and scales as light does: what lighting is worked out in. The two don't mix, and
   `c.to_linear()` and `light.to_screen()` go between them (each channel to the power of 2.2,
   or 1 / 2.2).
-- **Tone mapping**: `light.reinhard()` and `light.aces()` ease light of any brightness into
-  0 to 1, before it's shown: `light.aces().to_screen().with_alpha(1.0)`.
+- **Tone mapping**: `light.gt7()` (Gran Turismo 7's), `light.agx()`, `light.aces()` and `light.reinhard()` ease light of
+  any brightness into 0 to 1, before it's shown: `light.gt7().to_screen().with_alpha(1.0)`.
 - **Textures from data**: `gpu.texture(width, height, &colours)` of a slice of
   `Color<Translucent>`s, or `gpu.texture(64, 64, (x, y) => …)` giving each pixel's colour; each
   channel kept as a byte.

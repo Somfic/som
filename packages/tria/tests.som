@@ -72,10 +72,11 @@ fn the_lists_numbers_make_the_settings_they_name() {
     )
     assert(anti_aliasing_of(1) == post::AntiAliasing::Off && anti_aliasing_of(2) == Fxaa, "anti-aliasing")
     assert(
-        tonemap_of(0) == Agx
-            && tonemap_of(1) == Aces
-            && tonemap_of(2) == Reinhard
-            && tonemap_of(3) == post::Tonemap::Off
+        tonemap_of(0) == Gt7
+            && tonemap_of(1) == Agx
+            && tonemap_of(2) == Aces
+            && tonemap_of(3) == Reinhard
+            && tonemap_of(4) == post::Tonemap::Off
         "tonemap"
     )
 }

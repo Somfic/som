@@ -6,22 +6,25 @@ use som::mem
 use som::noise
 use wgpu
 
-/// The film curve that eases light of any brightness into the range a screen has: AgX (`Color::agx`), whose
-/// brightest light goes to white and whose saturated colours don't go harsh; ACES, fitted (`Color::aces`), with more
-/// contrast and colours that do; Reinhard (`Color::reinhard`), flat, the brightest only nearing white; or none, light over 1 clipped.
+/// The film curve that eases light of any brightness into the range a screen has: Gran Turismo 7's (`Color::gt7`), which
+/// keeps dim light as it is, brings the brightest to white smoothly and keeps saturated colours from going harsh; AgX
+/// (`Color::agx`), whose brightest light goes to white and whose saturated colours don't go harsh either; ACES, fitted
+/// (`Color::aces`), with more contrast and colours that do; Reinhard (`Color::reinhard`), flat, the brightest only nearing
+/// white; or none, light over 1 clipped.
 @Eq
-pub enum Tonemap { Agx = 0, Aces = 1, Reinhard = 2, Off = 3 }
+pub enum Tonemap { Gt7 = 0, Agx = 1, Aces = 2, Reinhard = 3, Off = 4 }
 
 impl Copy for Tonemap {}
 
 impl Tonemap {
-    /// The curve numbered `n` (`Tonemap as u32`): what a shader is given, as a uniform can't be an enum. AgX for a number that isn't one.
-    pub fn numbered(n: u32) -> Tonemap = if n == 1 { Tonemap::Aces } else if n == 2 {
-        Tonemap::Reinhard
-    } else if n == 3 { Tonemap::Off } else { Tonemap::Agx }
+    /// The curve numbered `n` (`Tonemap as u32`): what a shader is given, as a uniform can't be an enum. GT7 for a number that isn't one.
+    pub fn numbered(n: u32) -> Tonemap = if n == 1 { Tonemap::Agx } else if n == 2 {
+        Tonemap::Aces
+    } else if n == 3 { Tonemap::Reinhard } else if n == 4 { Tonemap::Off } else { Tonemap::Gt7 }
 
     /// `light` eased by the curve.
     pub fn apply(self, light: Color<Linear>) -> Color<Linear> = match self {
+        Tonemap::Gt7 => light.gt7()
         Tonemap::Agx => light.agx()
         Tonemap::Aces => light.aces()
         Tonemap::Reinhard => light.reinhard()

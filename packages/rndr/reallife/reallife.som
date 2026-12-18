@@ -104,7 +104,7 @@ pub struct Frame {
     pub smoothed: gpu::Image<Vec4>
     pub antialias: bool
     pub exposure: post::Exposure
-    /// The film curve the light is shown through: AgX to begin with.
+    /// The film curve the light is shown through: GT7 to begin with.
     pub tonemap: post::Tonemap
     /// What draws the models into the G-buffer.
     pub rasteriser: gbuffer::Rasteriser
@@ -399,7 +399,7 @@ impl Frame {
             denoise: true
             denoised: gpu.image(1, 1)
             exposure: post::Exposure::new(gpu)
-            tonemap: post::Tonemap::Agx
+            tonemap: post::Tonemap::Gt7
             rasteriser: gbuffer::Rasteriser::new()
         }
         frame.models.push(model)
