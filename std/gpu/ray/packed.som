@@ -119,6 +119,7 @@ impl Packed {
 /// buffer, as the graphics library uploads it. On a GPU with ray queries, the library builds
 /// it into `accelerated` too, each mesh placed as instance number `placed`, and the copy of a
 /// shader for such a GPU traces that instead of walking the trees.
+@Copy
 pub struct Traced {
     pub nodes: gpu::Buffer<Node>
     pub order: gpu::Buffer<u32>
@@ -130,7 +131,6 @@ pub struct Traced {
 }
 
 /// A copy names the same scene on the GPU: it's what a kernel captures.
-impl Copy for Traced {}
 
 impl Traced {
     /// How many placed meshes its buffers have room for, ahead of the meshes', when uploaded

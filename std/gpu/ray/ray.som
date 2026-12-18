@@ -31,9 +31,8 @@ pub @const SCENE_DEPTH = 16
 
 /// How deep a walk's stack is, `N`, and nothing else: `let deep: Stack<DEPTH> = Stack {}`. The
 /// walk makes its own stack, as one handed over to it would be copied, which costs on the GPU.
+@Copy
 pub struct Stack<N: usize> {}
-
-impl<N: usize> Copy for Stack<N> {}
 
 /// A ray: from `origin` along `dir`, from `near` to `far` along it, counted in lengths of `dir`.
 @Copy

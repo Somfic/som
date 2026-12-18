@@ -10,12 +10,11 @@
 /// It's a handle, which copies as a number does: each copy names the same items. What writes
 /// it still takes it as `&mut`. A kernel that reads the buffer it fills, through a copy, is
 /// stopped when it's run, as the GPU can't give it one buffer both ways.
+@Copy
 pub struct Buffer<T> {
     pub id: u32
     pub len: usize
 }
-
-impl<T> Copy for Buffer<T> {}
 
 /// A buffer's `len` `T`s being read back without waiting for the GPU: `gpu.read_later`
 /// starts it, after the work given so far, and `gpu.take` copies them out once it's done, a
@@ -143,12 +142,11 @@ impl Copy for Sending {}
 /// let counts: gpu::Atomic<u32> = gpu.atomics(256);
 /// histogram.each(&mut gpu, pixels.len, (i) => { counts.add(brightness(pixels.get(i)), 1); });
 /// ```
+@Copy
 pub struct Atomic<T> {
     pub id: u32
     pub len: usize
 }
-
-impl<T> Copy for Atomic<T> {}
 
 impl<T> Atomic<T> {
     /// Its items as a `Buffer`: the same memory, read as any buffer's is.

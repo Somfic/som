@@ -65,13 +65,12 @@ impl Area {
 /// filling or updating one is given each item's position, `Vec2i` column `x` and row `y`,
 /// rather than its index; a kernel or shader that captures one reads the item at a position
 /// with `get`. Like a `Buffer`, it's a handle that copies, and its items are laid out as on the CPU.
+@Copy
 pub struct Image<T> {
     pub id: u32
     pub width: usize
     pub height: usize
 }
-
-impl<T> Copy for Image<T> {}
 
 impl<T> Image<T> {
     /// How many items: `width` × `height`.

@@ -717,7 +717,7 @@ fn convert(bytes: &[u8], start: usize, end: usize, plain: bool, scratch: &mut Li
             return sign * digits as f64 * scale
         }
         if exponent < 0 && exponent >= -22 {
-            let scale = POWERS[(0 - exponent)]
+            let scale = POWERS[0 - exponent]
             return sign * digits as f64 / scale
         }
     }
