@@ -217,17 +217,17 @@ impl Warning {
             Warning::Signature(h) => h.to_diagnostic(),
             Warning::Shorter(s) => s.to_diagnostic(),
             Warning::BuildSkipped { package, command } => Diagnostic::warning(msg![
-        "the git package ",
-        som_base::message::module(package),
-        " builds with ",
-        som_base::message::command(command),
-        ", which wasn't run"
-        ])
-        .with_hint(msg![
-        "its code is from elsewhere, so it's run only if you say so, with ",
-        som_base::message::command("--allow-build"),
-        "; what it builds is used as it is, if it's there"
-        ]),
+                "the git package ",
+                som_base::message::module(package),
+                " builds with ",
+                som_base::message::command(command),
+                ", which wasn't run"
+            ])
+            .with_hint(msg![
+                "its code is from elsewhere, so it's run only if you say so, with ",
+                som_base::message::command("--allow-build"),
+                "; what it builds is used as it is, if it's there"
+            ]),
             Warning::NeedlessQualifier(span) => {
                 let written = span.get_text().to_string();
                 Diagnostic::hint(msg![code(written.clone()), " isn't needed"])

@@ -246,7 +246,11 @@ fn variables(
                 // Named elsewhere by its name: `@contract kernel(i) => …`, or as a type,
                 // `Window::open::scale`. Renamed, those would name nothing.
                 let in_contract = (names.call_facts(func).iter()).any(|&(p, _)| p == Some(index));
-                if in_contract || f.params[index].ty.is_some_and(|ty| part_types.contains(&ty)) {
+                if in_contract
+                    || f.params[index]
+                        .ty
+                        .is_some_and(|ty| part_types.contains(&ty))
+                {
                     continue;
                 }
                 let param = &f.params[index];
