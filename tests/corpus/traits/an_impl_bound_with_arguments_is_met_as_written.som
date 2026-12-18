@@ -1,0 +1,23 @@
+// expect: error DoesNotImplement
+
+/// `impl<T, S: Holds<T>> Shown for Tex<T, S>` is `Tex<A, Byte>`'s, as `Byte` is `Holds<A>`, but
+/// not `Tex<B, Byte>`'s: a bound's arguments are what the impl's parameters were matched to,
+/// not any `Holds`.
+trait Holds<T> {}
+trait Shown {}
+
+struct Byte {}
+struct A {}
+struct B {}
+struct Tex<T, S> {}
+
+impl Holds<A> for Byte {}
+
+impl<T, S: Holds<T>> Shown for Tex<T, S> {}
+
+fn needs<X: Shown>() {}
+
+fn main() {
+    needs<Tex<A, Byte>>()
+    needs<Tex<B, Byte>>()
+}

@@ -37,6 +37,7 @@ impl Checker<'_> {
         self.build_impls();
         // After the impls, so `I::Item` in a bound's arguments is known for any `I`.
         self.lower_bound_args();
+        self.note_impl_bound_args();
         self.lower_signatures();
         self.check_impls();
         self.check_derives();
