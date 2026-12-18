@@ -1260,6 +1260,18 @@ impl Body<'_> {
             }
             return Ok("discard".to_string());
         }
+        // Which pixel this fragment is of.
+        if callee.name == "som::gpu::pixel" {
+            if t.mir.stages.get(&t.entry) != Some(&som_lang::Stage::Fragment) {
+                return Err(Problem {
+                    message: msg![code("gpu::pixel()"), " outside a fragment shader"],
+                    span: self.span.clone(),
+                    label: "called here".into(),
+                    hint: Some(msg!["only a fragment shader is run for each pixel of a draw"]),
+                });
+            }
+            return Ok(crate::entry::PIXEL.to_string());
+        }
         // Which instance of an instanced draw this vertex is of.
         if callee.name == "som::gpu::instance" {
             if t.mir.stages.get(&t.entry) != Some(&som_lang::Stage::Vertex) {

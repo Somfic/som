@@ -16,9 +16,8 @@ struct Panes {
     pub sky: scene::Sky
     /// Whether the air was put over the picture, for the air between the eye and the pane.
     pub air: bool
-    /// How much of the sky's light there is (`Frame::ambient`), and where the frame looks through each pixel, in pixels.
+    /// How much of the sky's light there is (`Frame::ambient`).
     pub scale: f32
-    pub jitter: Vec2
 }
 
 @vertex
@@ -34,13 +33,11 @@ fn shade_glass(p: gbuffer::Passed, u: &Panes) -> Vec4 {
     let across = u.behind.width as f32
     let down = u.behind.height as f32
     // The pixel it's in, which is where its picture and the G-buffer have what's behind it and what is nearer.
-    let at = camera.project(g.position, across, down)
-    let here = vec2i(
-        (at.x + u.jitter.x).clamp(0.0, across - 1.0) as i32
-        (at.y + u.jitter.y).clamp(0.0, down - 1.0) as i32
-    )
+    let pixel = gpu::pixel()
+    let here = vec2i(pixel.x.min(across - 1.0) as i32, pixel.y.min(down - 1.0) as i32)
     let seen = u.surfaces.get(here)
-    if seen.part != 0 && (seen.position - eye).dot(camera.forward) < at.z * 0.999 { gpu::discard() }
+    let ahead = (g.position - eye).dot(camera.forward)
+    if seen.part != 0 && (seen.position - eye).dot(camera.forward) < ahead * 0.999 { gpu::discard() }
 
     let r = indirect::pane_receiver_of(g, &u.materials, eye)
     let cos_v = r.shading.dot(r.to_eye).max(0.0001)
@@ -360,7 +357,6 @@ impl pipeline::Pass<realtime::Frame> for Transmission {
                 sky: frame.sky
                 air: frame.output.air
                 scale: frame.ambient
-                jitter: frame.gbuffer.jitter
             }
             self.material.draw(gpu, &mut self.target, mesh, uniforms)
         }

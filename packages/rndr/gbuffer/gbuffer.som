@@ -482,20 +482,8 @@ fn projected(
     context: Vec4
     context_more: Vec4
 ) -> gpu::Vertex<Passed> {
-    let d = position - view.camera.eye
-    let across = d.dot(view.camera.right)
-    let up = d.dot(view.camera.up)
-    let depth = d.dot(view.camera.forward)
-    let near = view.camera.near
-    let slope = view.camera.far / (view.camera.far - near)
     gpu::Vertex {
-        // Clip space's `x` and `y` are divided by `depth`, so the jitter is as much of it.
-        position: vec4(
-            gpu::Camera::FOCAL * across / view.aspect + view.jitter.x * depth
-            gpu::Camera::FOCAL * up + view.jitter.y * depth
-            slope * depth - slope * near
-            depth
-        )
+        position: view.camera.clip(position, view.aspect, view.jitter)
         passed: Passed {
             position,
             before

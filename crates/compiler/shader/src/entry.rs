@@ -14,6 +14,10 @@ use crate::{Translator, UniformKind, UniformNode};
 /// A vertex shader drawing one triangle over the whole of what's drawn to (the
 /// viewport, which the host sets to where the shader goes): `uv` from (0, 0) at its top left
 /// to (1, 1) at its bottom right.
+/// Which pixel a fragment shader is drawing, in pixels from the top left of what's drawn to: set
+/// where `fs_main` starts, for `gpu::pixel()` anywhere below it.
+pub(crate) const PIXEL: &str = "som_pixel";
+
 const VERTEX: &str = "struct SomVertex {
     @builtin(position) position: vec4<f32>,
     @location(0) uv: vec2<f32>,
@@ -291,14 +295,16 @@ impl Translator<'_> {
             };
             ("@location(0) vec4<f32>", format!("return {colour};"))
         };
+        // Which pixel is being drawn, where any function can read it (`gpu::pixel()`).
+        globals.push_str(&format!("var<private> {PIXEL}: vec2<f32>;\n"));
         let main = match varyings {
             Some(_) => format!(
-                "@fragment\nfn fs_main(v: {}) -> {returns} {{\n    {result}\n}}\n",
+                "@fragment\nfn fs_main(v: {}) -> {returns} {{\n    {PIXEL} = v.position.xy;\n    {result}\n}}\n",
                 crate::vertex::VARYINGS,
             ),
             // Over a rectangle: the vertex shader is its own.
             None => format!(
-                "{VERTEX}\n@fragment\nfn fs_main(v: SomVertex) -> {returns} {{\n    {result}\n}}\n",
+                "{VERTEX}\n@fragment\nfn fs_main(v: SomVertex) -> {returns} {{\n    {PIXEL} = v.position.xy;\n    {result}\n}}\n",
             ),
         };
         Ok(Main {
