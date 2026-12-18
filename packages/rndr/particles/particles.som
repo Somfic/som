@@ -92,6 +92,10 @@ pub @const MOST_EMITS: usize = 256
 pub struct Particles {
     pub pool: gpu::Buffer<Particle>
     pub capacity: usize
+    /// Which of the pool's slots are alive, as of the last step: the first `alive_count` of them, in no order. What draws them draws that many
+    /// (`Material::draw_counted`), never one for a dead slot, and the CPU never learns how many.
+    pub alive: gpu::Atomic<u32>
+    pub alive_count: gpu::Atomic<u32>
     emits: gpu::Buffer<Emit>
     tickets: gpu::Atomic<u32>
     queued: List<Emit>
@@ -106,6 +110,8 @@ impl Particles {
     pub fn new(gpu: &mut wgpu::Gpu, capacity: usize) -> Particles = Particles {
         pool: gpu.buffer(capacity)
         capacity
+        alive: gpu.atomics(capacity)
+        alive_count: gpu.atomics(1)
         emits: gpu.buffer(MOST_EMITS)
         tickets: gpu.atomics(1)
         queued: List::empty()
@@ -136,18 +142,22 @@ impl Particles {
         self.queued = List::empty()
         if bursts.len > 0 { gpu.write(&mut self.emits, bursts.as_slice()) }
         gpu.clear(&mut self.tickets)
+        gpu.clear(&mut self.alive_count)
         let count = bursts.len as u32
         let emits = self.emits
         let tickets = self.tickets
+        let alive = self.alive
+        let alive_count = self.alive_count
         let time = self.time
         let seed = self.steps
         self.kernel.update(gpu, &mut self.pool, (i: usize, p: Particle) => {
-            if p.age < p.life { return moved(p, dt, time) }
-            if total == 0 || 1 > tickets.len { return p }
-            let ticket = tickets.add(0, 1)
-            if ticket >= total { return p }
-            let mut rng = Random::new(i as u32, seed, ticket)
-            born(&emits, count, ticket, &mut rng)
+            let q = if p.age < p.life { moved(p, dt, time) } else { reborn(i, p, &emits, count, &tickets, total, seed) }
+            // Alive after it: listed, for the draw.
+            if q.age < q.life && 0 < alive_count.len {
+                let at = alive_count.add(0, 1) as usize
+                if at < alive.len { alive.set(at, i as u32) }
+            }
+            q
         })
     }
 
@@ -174,6 +184,23 @@ mod fn taken(queued: &List<Emit>, capacity: usize) -> (List<Emit>, u32) {
 
 /// The particle drawing `ticket` becomes, of the burst among the first `count` of `emits` that has that ticket: somewhere within its spread of its line, going
 /// its way and some of its scatter, living about its life.
+/// Dead slot `i`, holding `p`: one of the bursts' particles if it draws one of the `total` tickets, or `p` as it is.
+fn reborn(
+    i: usize
+    p: Particle
+    emits: &gpu::Buffer<Emit>
+    count: u32
+    tickets: &gpu::Atomic<u32>
+    total: u32
+    seed: u32
+) -> Particle {
+    if total == 0 || 1 > tickets.len { return p }
+    let ticket = tickets.add(0, 1)
+    if ticket >= total { return p }
+    let mut rng = Random::new(i as u32, seed, ticket)
+    born(emits, count, ticket, &mut rng)
+}
+
 fn born(emits: &gpu::Buffer<Emit>, count: u32, ticket: u32, rng: &mut Random) -> Particle {
     let mut e = emits.clamped(0)
     for k in 0..count {
@@ -183,9 +210,18 @@ fn born(emits: &gpu::Buffer<Emit>, count: u32, ticket: u32, rng: &mut Random) ->
     let along = rng.next()
     let off = rng.direction() * (e.spread * rng.next().sqrt())
     let push = rng.direction() * (e.scatter * rng.next())
-    Particle { position: e.from + (e.to - e.from) * along + off, age: 0.0, velocity: e.velocity + push, life: (
-        e.life * (1.0 + e.life_spread * (rng.next() * 2.0 - 1.0))
-    ).max(0.01), colour: e.colour, size: e.size, grow: e.grow, drag: e.drag, rise: e.rise, swirl: e.swirl }
+    Particle {
+        position: e.from + (e.to - e.from) * along + off
+        age: 0.0
+        velocity: e.velocity + push
+        life: (e.life * (1.0 + e.life_spread * (rng.next() * 2.0 - 1.0))).max(0.01)
+        colour: e.colour
+        size: e.size
+        grow: e.grow
+        drag: e.drag
+        rise: e.rise
+        swirl: e.swirl
+    }
 }
 
 /// `p` `dt` seconds on, at `time`: pushed up by its rise and about by the air's swirls, slowed by its drag, and older.

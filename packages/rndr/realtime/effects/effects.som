@@ -19,6 +19,8 @@ struct Corner {
 /// What a draw of a pool's particles is told: the pool, where it's seen from, what each pixel has behind it, and the air its light comes through.
 struct Sprites {
     pub particles: gpu::Buffer<particles::Particle>
+    /// Which slots of `particles` are alive: one drawn for each.
+    pub alive: gpu::Buffer<u32>
     pub view: gbuffer::View
     pub surfaces: gpu::Image<gbuffer::Surface>
     pub fog: scene::Fog
@@ -39,10 +41,10 @@ struct Glow {
 /// How bright a particle is `t` of the way through its life: brightening over its first tenth, then fading to nothing.
 mod fn brightness(t: f32) -> f32 = (t / 0.1).min(1.0) * (1.0 - t) * (1.0 - t)
 
-/// A corner of the square the particle this instance is drawn on, turned to face the eye. A dead one's corners are all in one place, behind it, so it
-/// draws nothing.
+/// A corner of the square the living particle this instance is drawn on, turned to face the eye. A dead one's corners are all in one place, behind
+/// it, so it draws nothing.
 fn place_sprite(c: Corner, u: &Sprites) -> gpu::Vertex<Glow> {
-    let p = u.particles.clamped(gpu::instance() as usize)
+    let p = u.particles.clamped(u.alive.clamped(gpu::instance() as usize) as usize)
     let camera = u.view.camera
     if !(p.age < p.life) {
         return gpu::Vertex {
@@ -148,6 +150,7 @@ impl pipeline::Pass<realtime::Frame> for Sprinkle {
             let pool = pointer.at(0)
             let uniforms = Sprites {
                 particles: pool.pool
+                alive: pool.alive.plain()
                 view: seen
                 surfaces: frame.gbuffer.surfaces
                 fog: frame.sky.fog
@@ -155,7 +158,7 @@ impl pipeline::Pass<realtime::Frame> for Sprinkle {
                 width: width as f32
                 height: height as f32
             }
-            self.material.draw_instanced(gpu, &mut self.target, &self.square, uniforms, pool.capacity as u32)
+            self.material.draw_counted(gpu, &mut self.target, &self.square, uniforms, &pool.alive_count)
         }
         self.time.end(gpu)
         let glow = self.target.colour

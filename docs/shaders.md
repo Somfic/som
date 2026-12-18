@@ -216,6 +216,22 @@ let mut sprites = wgpu::Material::new(place_sprite, shade_sprite).blend(wgpu::Bl
 sprites.draw_instanced(&mut gpu, &mut target, &square, uniforms, count)
 ```
 
+### Draws the GPU counts
+
+`draw_counted` draws a mesh as many times as the first item of a `gpu::Atomic<u32>` says when
+the GPU gets to the draw: a number a kernel worked out, never read back. The particles do: the
+step kernel adds each particle alive after it to a list, `alive.set(alive_count.add(0, 1), i)`,
+and the sprites are drawn `alive_count` times, each reading which particle it is from the list
+by `gpu::instance()`, so a dead slot costs nothing:
+
+```som
+sprites.draw_counted(&mut gpu, &mut target, &square, Sprites { alive: pool.alive.plain(), … }, &pool.alive_count)
+```
+
+`wgpu` keeps a slot of five numbers for each such draw, as WebGPU's indirect draws read them:
+its range of indices is written with the uniforms, and the GPU copies the count in, before the
+draw's pass.
+
 What still fails when it's drawn: the same material to two kinds of target (a `Target` and a
 `Layer`, or targets of different formats or samples), and a texture drawn to and read by the
 same draw.
@@ -681,7 +697,8 @@ The translation is MIR → WGSL, function by function:
 
 - A vertex shader without a fragment shader written as a closure; `gpu::Shaders` drawn to
   `Targets<T>` or depths.
-- Instancing, index buffers of `u16`s, more than one vertex buffer, culling.
+- Index buffers of `u16`s, more than one vertex buffer, culling; counted draws of a range of
+  indices or meshes chosen on the GPU (`multi_draw_indirect`).
 - The facing in a fragment shader taking what's passed on (the pixel is `gpu::pixel()`).
 
 ## Next

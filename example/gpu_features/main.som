@@ -68,6 +68,29 @@ fn check_instancing(gpu: &mut wgpu::Gpu) -> bool {
     first == 1 && second == 2 && third == 3 && between == 0
 }
 
+/// The same three spots, drawn as many times as a kernel counts, which it counts on the GPU: two,
+/// so the third spot stays empty, and the CPU never learns how many.
+fn check_counted(gpu: &mut wgpu::Gpu) -> bool {
+    let mesh = quad(gpu, 0.1)
+    let mut offsets: gpu::Buffer<Vec2> = gpu.buffer(3)
+    gpu.fill(&mut offsets, (i) => vec2(i as f32 * 0.6 - 0.6, 0.0))
+    let mut count: gpu::Atomic<u32> = gpu.atomics(1)
+    gpu.clear(&mut count)
+    let mut counted: gpu::Buffer<u32> = gpu.buffer(3)
+    gpu.fill(&mut counted, (i) => if i < 2 && 0 < count.len { count.add(0, 1) } else { 0 })
+    let mut image: gpu::Image<Which> = gpu.image(WIDTH, HEIGHT)
+    let mut material = wgpu::Material::targets(put_here, say_which)
+    material.draw_counted(gpu, &mut image, &mesh, Spots { offsets }, &count)
+    let mut back: [Which; WIDTH * HEIGHT] = mem::zeroed()
+    gpu.read(&image, &mut back)
+    let row = HEIGHT / 2
+    let first = back[row * WIDTH + 12].number
+    let second = back[row * WIDTH + 30].number
+    let third = back[row * WIDTH + 48].number
+    println("  instances read: {first} {second} {third}")
+    first == 1 && second == 2 && third == 0
+}
+
 // --- Depth maps: what a light sees, and what's compared with it.
 
 /// How far from the light the slab is: a vertex's depth, 0 near and 1 far.
@@ -350,6 +373,7 @@ fn main() {
     let mut gpu = wgpu::Gpu::headless()
     let mut all = true
     if selected("instancing") { all = report("instancing", check_instancing(&mut gpu)) && all }
+    if selected("counted") { all = report("counted draws", check_counted(&mut gpu)) && all }
     if selected("depth") { all = report("depth maps", check_depth_maps(&mut gpu)) && all }
     if selected("arrays") { all = report("texture arrays", check_texture_arrays(&mut gpu)) && all }
     if selected("cubes") { all = report("cubes", check_cubes(&mut gpu)) && all }
