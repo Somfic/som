@@ -264,7 +264,8 @@ impl Lowerer<'_> {
         }
         let into = match self.mir.types.get(ty).clone() {
             Ty::Struct(def, args) => match self.names.def(def).kind {
-                DefKind::Closure(_) => depth == 0,
+                // A closure a shader's own captures hold: its captures are uniforms as the shader's are.
+                DefKind::Closure(_) => depth < 16,
                 // A generic struct nothing has used yet has no copy: it's a leaf, as a handle is.
                 DefKind::Struct(_) if !self.mir.has_struct(def, &args) => false,
                 DefKind::Struct(id) => {
@@ -313,6 +314,7 @@ impl Lowerer<'_> {
             unreachable!("gone into structs only")
         };
         let fields = self.mir.struct_def(def, &args).fields.clone();
+        let closure = matches!(self.names.def(def).kind, DefKind::Closure(_));
         for (i, (name, field)) in fields.into_iter().enumerate() {
             if matches!(self.mir.types.get(field), Ty::Unit) {
                 continue;
@@ -321,7 +323,7 @@ impl Lowerer<'_> {
             at.push(Step::Field(i));
             // A capture that doesn't copy is lent: what it refers to.
             let field = match *self.mir.types.get(field) {
-                Ty::Ref { to, .. } if depth == 0 => {
+                Ty::Ref { to, .. } if depth == 0 || closure => {
                     at.push(Step::Deref);
                     to
                 }
