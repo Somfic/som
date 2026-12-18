@@ -326,12 +326,16 @@ pub fn next_version(version: &str, changes: &[Change]) -> Option<String> {
     let breaking = changes.iter().any(|change| match change {
         Change::Removed(_) => true,
         Change::Changed { old, new } => {
-            !only_adds_defaults(&old.line, &new.line)
-                && !only_relaxes_contracts(&old.line, &new.line)
+            let (old, new) = (by_position(&old.line), by_position(&new.line));
+            old != new && !only_adds_defaults(&old, &new) && !only_relaxes_contracts(&old, &new)
         }
         Change::Added(_) => adds_to_existing_trait(change, changes),
     });
-    let added = !changes.is_empty();
+    // A parameter renamed is no change to what calls it: arguments are given by position.
+    let added = changes.iter().any(|change| match change {
+        Change::Changed { old, new } => by_position(&old.line) != by_position(&new.line),
+        _ => true,
+    });
     Some(match (major, breaking, added) {
         (0, true, _) => format!("0.{}.0", minor + 1),
         (0, false, _) => format!("0.{minor}.{}", patch + 1),
@@ -339,6 +343,87 @@ pub fn next_version(version: &str, changes: &[Change]) -> Option<String> {
         (_, false, true) => format!("{major}.{}.0", minor + 1),
         (_, false, false) => format!("{major}.{minor}.{}", patch + 1),
     })
+}
+
+/// Function line `line` with each parameter said by its position, `#0`, `#1`, where it's
+/// named and wherever its clauses name it: `fn f(#0: T) @require #0 > 0` for
+/// `fn f(value: T) @require value > 0`. Arguments are given by position, so what a parameter
+/// is called says nothing of how the function is called. `self` keeps its name, as does a
+/// field or path segment of the same name, `.value` or `a::value`. Any other line as it is.
+fn by_position(line: &str) -> String {
+    if !(line.starts_with("fn ") || line.starts_with("prop ")) {
+        return line.to_string();
+    }
+    let Some(open) = params_open(line) else {
+        return line.to_string();
+    };
+    let mut depth = 0usize;
+    let mut close = None;
+    let mut starts = vec![open + 1];
+    for (i, c) in line[open..].char_indices().map(|(i, c)| (open + i, c)) {
+        match c {
+            '(' | '[' | '{' | '<' => depth += 1,
+            '>' if line[..i].ends_with('-') => {}
+            ')' | ']' | '}' | '>' => {
+                depth -= 1;
+                if depth == 0 {
+                    close = Some(i);
+                    break;
+                }
+            }
+            ',' if depth == 1 => starts.push(i + 1),
+            _ => {}
+        }
+    }
+    let Some(close) = close else {
+        return line.to_string();
+    };
+    let names: Vec<&str> = (starts.iter())
+        .filter_map(|&s| {
+            let name = line[s..close].split_once(':')?.0.trim();
+            let ident = !name.is_empty()
+                && name != "self"
+                && name.chars().all(|c| c.is_alphanumeric() || c == '_');
+            ident.then_some(name)
+        })
+        .collect();
+    let mut out = String::with_capacity(line.len());
+    let mut word = String::new();
+    let flush = |word: &mut String, out: &mut String, at: usize| {
+        let after_dot = out.ends_with('.') || out.ends_with("::");
+        match names.iter().position(|n| n == word) {
+            Some(i) if at > open && !after_dot => out.push_str(&format!("#{i}")),
+            _ => out.push_str(word),
+        }
+        word.clear();
+    };
+    for (i, c) in line.char_indices() {
+        if c.is_alphanumeric() || c == '_' {
+            word.push(c);
+        } else {
+            flush(&mut word, &mut out, i);
+            out.push(c);
+        }
+    }
+    flush(&mut word, &mut out, line.len());
+    out
+}
+
+/// Where the `(` of a function line's parameters is: after its name and any generics, whose
+/// bounds may have parentheses of their own, `<F: fn(&T) -> bool>`.
+fn params_open(line: &str) -> Option<usize> {
+    let mut depth = 0usize;
+    for (i, c) in line.char_indices() {
+        match c {
+            '<' => depth += 1,
+            '>' if line[..i].ends_with('-') => {}
+            '>' => depth = depth.checked_sub(1)?,
+            '(' if depth == 0 => return Some(i),
+            ':' | '@' if depth == 0 => return None,
+            _ => {}
+        }
+    }
+    None
 }
 
 /// Whether struct line `new` is `old` with defaults given to fields that had none, so what
@@ -811,6 +896,36 @@ trait Show {
         assert_eq!(
             minor("fn halve(n: i64) -> i32 @contract result < n\n"),
             "2.0.0"
+        );
+    }
+
+    #[test]
+    fn a_parameter_renamed_is_no_change_to_what_calls_it() {
+        let was = "fn drop<T, F: fn(&T) -> bool>(value: T, f: F) -> T @require value.value > 0 @contract result == value\n";
+        let bump = |now: &str| next_version("1.2.3", &api_changes(was, now)).unwrap();
+        assert_eq!(
+            bump(
+                "fn drop<T, F: fn(&T) -> bool>(_value: T, g: F) -> T @require _value.value > 0 @contract result == _value\n"
+            ),
+            "1.2.4"
+        );
+        // Still a change where something else is: the field it reads, or the order.
+        assert_eq!(
+            bump(
+                "fn drop<T, F: fn(&T) -> bool>(_value: T, f: F) -> T @require _value._value > 0 @contract result == _value\n"
+            ),
+            "2.0.0"
+        );
+        assert_eq!(
+            bump(
+                "fn drop<T, F: fn(&T) -> bool>(f: T, value: F) -> T @require value.value > 0 @contract result == value\n"
+            ),
+            "2.0.0"
+        );
+        // Renamed while a `@require` is taken away: no more than that.
+        assert_eq!(
+            bump("fn drop<T, F: fn(&T) -> bool>(v: T, f: F) -> T @contract result == v\n"),
+            "1.3.0"
         );
     }
 
