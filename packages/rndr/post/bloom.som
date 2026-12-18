@@ -201,12 +201,12 @@ pub struct BloomPass {
     up: List<gpu::Image<Vec4>>
     /// What the Gaussian blur of each picture of the chain goes through between its two passes: only the size of the chain's pictures, and only made when that blur is picked.
     across: List<gpu::Image<Vec4>>
-    down_kernels: List<wgpu::Kernel<Vec4>>
-    up_kernels: List<wgpu::Kernel<Vec4>>
-    across_kernels: List<wgpu::Kernel<Vec4>>
-    down_again_kernels: List<wgpu::Kernel<Vec4>>
-    compose: wgpu::Kernel<Vec4>
-    back: wgpu::Kernel<Vec4>
+    down_kernels: List<wgpu::Span>
+    up_kernels: List<wgpu::Span>
+    across_kernels: List<wgpu::Span>
+    down_again_kernels: List<wgpu::Span>
+    compose: wgpu::Span
+    back: wgpu::Span
     glowed: gpu::Image<Vec4>
 }
 
@@ -215,18 +215,18 @@ impl BloomPass {
         let mut down: List<gpu::Image<Vec4>> = List::empty()
         let mut up: List<gpu::Image<Vec4>> = List::empty()
         let mut across: List<gpu::Image<Vec4>> = List::empty()
-        let mut down_kernels: List<wgpu::Kernel<Vec4>> = List::empty()
-        let mut up_kernels: List<wgpu::Kernel<Vec4>> = List::empty()
-        let mut across_kernels: List<wgpu::Kernel<Vec4>> = List::empty()
-        let mut down_again_kernels: List<wgpu::Kernel<Vec4>> = List::empty()
+        let mut down_kernels: List<wgpu::Span> = List::empty()
+        let mut up_kernels: List<wgpu::Span> = List::empty()
+        let mut across_kernels: List<wgpu::Span> = List::empty()
+        let mut down_again_kernels: List<wgpu::Span> = List::empty()
         for _ in 0..LEVELS {
             down.push(gpu.image(1, 1))
             up.push(gpu.image(1, 1))
             across.push(gpu.image(1, 1))
-            down_kernels.push(wgpu::Kernel::empty())
-            up_kernels.push(wgpu::Kernel::empty())
-            across_kernels.push(wgpu::Kernel::empty())
-            down_again_kernels.push(wgpu::Kernel::empty())
+            down_kernels.push(wgpu::Span::new())
+            up_kernels.push(wgpu::Span::new())
+            across_kernels.push(wgpu::Span::new())
+            down_again_kernels.push(wgpu::Span::new())
         }
         BloomPass {
             down,
@@ -236,8 +236,8 @@ impl BloomPass {
             up_kernels
             across_kernels
             down_again_kernels
-            compose: wgpu::Kernel::empty()
-            back: wgpu::Kernel::empty()
+            compose: wgpu::Span::new()
+            back: wgpu::Span::new()
             glowed: gpu.image(1, 1)
         }
     }
@@ -318,16 +318,16 @@ impl<F: Target> pipeline::Pass<F> for BloomPass {
         self.back.fill(gpu, frame.picture_mut(), (p) => done.get(p))
     }
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &F) -> f32? {
-        let mut total = self.compose.time_ms(gpu) + self.back.time_ms(gpu)
+        let mut total = self.compose.ms(gpu) + self.back.ms(gpu)
         for i in 0..LEVELS {
             let k = self.down_kernels.get_mut(i) else continue
-            total += k.time_ms(gpu)
+            total += k.ms(gpu)
             let k = self.up_kernels.get_mut(i) else continue
-            total += k.time_ms(gpu)
+            total += k.ms(gpu)
             let k = self.across_kernels.get_mut(i) else continue
-            total += k.time_ms(gpu)
+            total += k.ms(gpu)
             let k = self.down_again_kernels.get_mut(i) else continue
-            total += k.time_ms(gpu)
+            total += k.ms(gpu)
         }
         total
     }

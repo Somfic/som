@@ -24,7 +24,7 @@ everything it calls with it, and it still runs (and can be tested) on the CPU.
 - **`som::wgsl`** (`std/wgsl`): WGSL's built-in functions, `extern "wgsl"`, only on the GPU.
   Std's math and vectors are `@if GPU` on them.
 - **`wgpu`** (`packages/wgpu`, not std): a host. A window and its input (SDL3) and the GPU
-  (wgpu-native), both imported from their headers; `Shader` and `Kernel` load the WGSL and
+  (wgpu-native), both imported from their headers; `Gpu` and `Shader` load the WGSL and
   pack the uniforms; `Painter` draws flat shapes and text. It's a package that comes with
   som, named in a program's `@package.som` (see below), and opinionated: std has no native libraries to
   need. Any other host could be written against `som::gpu` the same way.
@@ -202,18 +202,14 @@ a `gpu::Buffer<T>` among them is read with `get`:
 ```som
 let input = gpu.upload(&numbers)                 // a gpu::Buffer<f32>
 let mut output: gpu::Buffer<f32> = gpu.buffer(1000)
-let mut double = wgpu::Kernel::empty()
-double.fill(&mut gpu, &mut output, (i) => input.get(i) * 2.0 + 1.0)
+gpu.fill(&mut output, (i) => input.get(i) * 2.0 + 1.0)
 gpu.read(&output, &mut back)
 ```
 
-`gpu.fill(&mut output, (i) => …)` does the same without a `Kernel` to hold: the `Gpu` keeps
-each kernel it loads, found again by its source, and so `gpu.update`, `gpu.each` and
-`gpu.fullscreen` for a fragment shader. A `Kernel` of your own is for timing it (`time_ms`).
-A `Kernel<T>` doesn't hold its closure's type, which a struct field couldn't name: it takes
-the closure on each run, so a pass of a pipeline can own one and hand it a closure made
-afresh, its captures this frame's values (`self.kernel.fill(gpu, &mut image, (p) => shade(p,
-bounces))`). One given a different closure than last time runs that one, loaded as it was kept.
+The `Gpu` loads each kernel the first time it runs and keeps it, found again by its source,
+and so for `gpu.update`, `gpu.each` and `gpu.fullscreen` for a fragment shader: there's
+nothing to hold. A closure made afresh each frame, its captures this frame's values, is the
+same kernel each time.
 Two buffers a kernel goes back and forth between, reading one and filling the other, are
 swapped with `mem::swap(&mut now, &mut next)`.
 
@@ -270,8 +266,7 @@ gives nothing, and is run a number of times with `each`:
 
 ```som
 let counts: gpu::Atomic<u32> = gpu.atomics(256)
-let mut tally = wgpu::Kernel::empty()
-tally.each(&mut gpu, pixels.len, (i) => { counts.add(brightness(pixels.get(i)), 1) })
+gpu.each(pixels.len, (i) => { counts.add(brightness(pixels.get(i)), 1) })
 gpu.read(&counts.plain(), &mut histogram)
 gpu.clear(&mut counts)
 ```
@@ -360,10 +355,15 @@ let mass = (b: Body) => Mass { at: b.pos, mass: b.mass }
 let pull = gpu::tiled(&bodies, mass, vec2(0.0), (pull: Vec2, j: usize, other: Mass) => pull + pulled_by(me, other))
 ```
 
-`kernel.time_ms(&mut gpu)` is how long a recent run took on the GPU, in milliseconds, from
+A kernel is timed by running it through a `wgpu::Span`, kept from frame to frame:
+`span.fill(&mut gpu, &mut output, (i) => …)` (or `update`, or `each`) runs it in a pass of
+its own, and `span.ms(&mut gpu)` is how long it last took on the GPU, in milliseconds, from
 the GPU's own timestamps: the latest it's said, without waiting for it, so a frame or so
 behind and cheap to show every frame. 0 where the GPU can't time its work, or before it's
-said for any run. Only a `Kernel` of your own is timed, each run in a pass of its own.
+said. A stretch of passes is timed with `span.begin(&mut gpu)` before them and
+`span.end(&mut gpu)` after, where the GPU can write timestamps between passes. A pass of a
+pipeline keeps a span for each kernel it times (`self.trace.fill(gpu, &mut image, (p) =>
+shade(p, bounces))`).
 
 A `Buffer`, `Image` or `Atomic` is a handle, which copies as a number does: each copy names
 the same items on the GPU, so a struct of a draw's uniforms or a kernel's captures holds one

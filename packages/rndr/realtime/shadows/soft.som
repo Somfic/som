@@ -156,11 +156,11 @@ fn share_at(raw: &gpu::Image<Vec4>, p: Vec2i) -> Vec3 {
 /// Makes `frame.shadows.sun_seen`: how much of the sun each pixel sees, from the cascades, when lighting is deferred and the cascades ask for it (`Cascades::denoise`): looked up at half
 /// the size with half the places a pixel looking itself up has, blurred across and down where the penumbra is wide, and blown up to the picture's size.
 pub struct SunSoft {
-    look: wgpu::Kernel<Vec4>
-    across: wgpu::Kernel<Vec4>
-    down: wgpu::Kernel<Vec4>
-    up: wgpu::Kernel<Vec4>
-    settle: wgpu::Kernel<Vec4>
+    look: wgpu::Span
+    across: wgpu::Span
+    down: wgpu::Span
+    up: wgpu::Span
+    settle: wgpu::Span
     held: SoftHeld
     seen: realtime::Fingerprint
     last_sun: Vec3
@@ -169,11 +169,11 @@ pub struct SunSoft {
 impl SunSoft {
     pub fn new(gpu: &mut wgpu::Gpu) -> SunSoft {
         SunSoft {
-            look: wgpu::Kernel::empty()
-            across: wgpu::Kernel::empty()
-            down: wgpu::Kernel::empty()
-            up: wgpu::Kernel::empty()
-            settle: wgpu::Kernel::empty()
+            look: wgpu::Span::new()
+            across: wgpu::Span::new()
+            down: wgpu::Span::new()
+            up: wgpu::Span::new()
+            settle: wgpu::Span::new()
             held: SoftHeld { map: gpu.depth_map(1, 1, 1), cascades: realtime::SunCascades::empty(), step: 1.0 }
             seen: realtime::Fingerprint { triangles: 0, parts: 0, low: vec3(0.0, 0.0, 0.0), high: vec3(0.0, 0.0, 0.0) }
             last_sun: vec3(0.0, 1.0, 0.0)
@@ -284,9 +284,9 @@ impl pipeline::Pass<realtime::Frame> for SunSoft {
         frame.shadows.sun_history.end(frame.counter)
         frame.shadows.sun_filtered = true
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.look.time_ms(gpu)
-        + self.across.time_ms(gpu)
-        + self.down.time_ms(gpu)
-        + self.up.time_ms(gpu)
-        + self.settle.time_ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.look.ms(gpu)
+        + self.across.ms(gpu)
+        + self.down.ms(gpu)
+        + self.up.ms(gpu)
+        + self.settle.ms(gpu)
 }

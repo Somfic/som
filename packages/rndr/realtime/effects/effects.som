@@ -96,7 +96,7 @@ pub struct Sprinkle {
     material: wgpu::Material<Corner, Sprites, wgpu::Colour>
     square: wgpu::Mesh<Corner>
     target: wgpu::Target
-    lay: wgpu::Kernel<Vec4>
+    lay: wgpu::Span
     time: wgpu::Span
 }
 
@@ -116,8 +116,8 @@ impl Sprinkle {
             material,
             square: gpu.mesh(&corners, &indices)
             target: gpu.target(1, 1, 1, true)
-            lay: wgpu::Kernel::empty()
-            time: wgpu::Span::new(gpu)
+            lay: wgpu::Span::new()
+            time: wgpu::Span::new()
         }
     }
 }
@@ -170,6 +170,5 @@ impl pipeline::Pass<realtime::Frame> for Sprinkle {
             vec4(was.x * kept + g.x, was.y * kept + g.y, was.z * kept + g.z, was.w)
         })
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.time.ms(gpu)
-        + self.lay.time_ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.time.ms(gpu) + self.lay.ms(gpu)
 }

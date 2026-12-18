@@ -60,13 +60,13 @@ pub struct SunHeld {
 
 /// Makes `frame.shadows.sun_seen`: how much of the sun each pixel sees, by rays, when the shadows are rays and lighting is deferred.
 pub struct SunRays {
-    kernel: wgpu::Kernel<Vec4>
+    kernel: wgpu::Span
     held: SunHeld
 }
 
 impl SunRays {
     pub fn new(gpu: &mut wgpu::Gpu) -> SunRays = SunRays {
-        kernel: wgpu::Kernel::empty()
+        kernel: wgpu::Span::new()
         held: SunHeld { materials: gpu.buffer(1), lights: gpu.buffer(1) }
     }
 }
@@ -97,5 +97,5 @@ impl pipeline::Pass<realtime::Frame> for SunRays {
             (p) => sun_seen_at(surfaces.get(p), eye, &held.materials, &held.lights, sun, lift, &rays.scene, p, counter)
         )
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.kernel.time_ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.kernel.ms(gpu)
 }

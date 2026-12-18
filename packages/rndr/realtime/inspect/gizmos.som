@@ -104,11 +104,11 @@ fn gizmo_pixel(
 
 /// Draws the frame's gizmos (`Gizmos`) over the picture, the ones in front of what is seen solid and the ones that are drawn through it faint behind it.
 pub struct GizmoOverlay {
-    kernel: wgpu::Kernel<Vec4>
+    kernel: wgpu::Span
 }
 
 impl GizmoOverlay {
-    pub fn new() -> GizmoOverlay = GizmoOverlay { kernel: wgpu::Kernel::empty() }
+    pub fn new() -> GizmoOverlay = GizmoOverlay { kernel: wgpu::Span::new() }
 }
 
 impl pipeline::Pass<realtime::Frame> for GizmoOverlay {
@@ -128,5 +128,5 @@ impl pipeline::Pass<realtime::Frame> for GizmoOverlay {
             (p, old) => gizmo_pixel(old, surfaces.get(p), p, camera, across, down, &*shapes, count)
         )
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.kernel.time_ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.kernel.ms(gpu)
 }

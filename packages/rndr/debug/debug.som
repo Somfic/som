@@ -134,7 +134,7 @@ pub struct Inspector {
     rasteriser: gbuffer::Rasteriser
     surfaces: gpu::Image<gbuffer::Surface>
     picture: gpu::Image<Vec4>
-    map: wgpu::Kernel<Vec4>
+    map: wgpu::Span
 }
 
 impl Inspector {
@@ -143,7 +143,7 @@ impl Inspector {
             rasteriser: gbuffer::Rasteriser::new()
             surfaces: gpu.image(1, 1)
             picture: gpu.image(1, 1)
-            map: wgpu::Kernel::empty()
+            map: wgpu::Span::new()
         }
     }
 
@@ -154,7 +154,7 @@ impl Inspector {
         let mut rows: List<pipeline::Row> = List::empty()
         let raster = gpu.draw_ms(&self.surfaces)
         let pack = gpu.pack_ms(&self.surfaces)
-        let map = self.map.time_ms(gpu)
+        let map = self.map.ms(gpu)
         rows.push(
             pipeline::Row {
                 name: "raster"

@@ -52,11 +52,11 @@ fn probe_dots(
 
 /// Draws the light probes as balls over the picture, in the light they hold, for seeing where they are: when `Frame::show_probes` is set.
 pub struct ProbeOverlay {
-    kernel: wgpu::Kernel<Vec4>
+    kernel: wgpu::Span
 }
 
 impl ProbeOverlay {
-    pub fn new() -> ProbeOverlay = ProbeOverlay { kernel: wgpu::Kernel::empty() }
+    pub fn new() -> ProbeOverlay = ProbeOverlay { kernel: wgpu::Span::new() }
 }
 
 impl pipeline::Pass<realtime::Frame> for ProbeOverlay {
@@ -76,5 +76,5 @@ impl pipeline::Pass<realtime::Frame> for ProbeOverlay {
             (p, old) => probe_dots(old, surfaces.get(p), p, camera, across, down, grid, &*irradiance)
         )
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.kernel.time_ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.kernel.ms(gpu)
 }

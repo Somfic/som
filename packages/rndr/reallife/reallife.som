@@ -172,7 +172,7 @@ impl pipeline::Pass<Frame> for Pack {
 /// Starts each pixel's sum from what the frame before had for the same surface, so that the paths
 /// aren't lost when the camera moves; from nothing, where the paths start again.
 struct Reproject {
-    kernel: wgpu::Kernel<Summed>
+    kernel: wgpu::Span
 }
 
 impl pipeline::Pass<Frame> for Reproject {
@@ -190,12 +190,12 @@ impl pipeline::Pass<Frame> for Reproject {
             reprojected(&*history, &*last, from, surfaces.get(p), p, most, still)
         })
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32? = self.kernel.time_ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32? = self.kernel.ms(gpu)
 }
 
 /// Follows a path on from each pixel and adds what it brings to the pixel's sum.
 struct Trace {
-    kernel: wgpu::Kernel<Summed>
+    kernel: wgpu::Span
 }
 
 impl pipeline::Pass<Frame> for Trace {
@@ -235,7 +235,7 @@ impl pipeline::Pass<Frame> for Trace {
         })
         frame.accumulated += 1
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32? = self.kernel.time_ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32? = self.kernel.ms(gpu)
 }
 
 /// Makes the paths' sums less noisy: light shared between pixels of one surface.
@@ -249,13 +249,13 @@ impl pipeline::Pass<Frame> for Denoise {
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         self.denoiser.run(gpu, &frame.sums, &frame.guide, frame.camera, &mut frame.denoised)
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32? = self.denoiser.time_ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32? = self.denoiser.ms(gpu)
 }
 
 /// Turns the paths' sums into the picture's light: the irradiance (made less noisy, if it's
 /// asked) with the albedo it fell on given back.
 struct Compose {
-    kernel: wgpu::Kernel<Vec4>
+    kernel: wgpu::Span
 }
 
 impl pipeline::Pass<Frame> for Compose {
@@ -273,7 +273,7 @@ impl pipeline::Pass<Frame> for Compose {
         // `raw`, and `picture` still holds the frame before's, for `Antialias` to go by.
         if !smoothing(frame) { mem::swap(&mut frame.picture, &mut frame.raw) }
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32? = self.kernel.time_ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32? = self.kernel.ms(gpu)
 }
 
 /// `light`, a pixel's picture, with what the surface `g` there gives out of itself added.
@@ -287,7 +287,7 @@ fn glowing(light: Vec4, g: gbuffer::Surface) -> Vec4 {
 /// to frame. A still camera's paths are already summed over where in each pixel they looked, so
 /// it's left as it is.
 struct Antialias {
-    kernel: wgpu::Kernel<Vec4>
+    kernel: wgpu::Span
 }
 
 impl pipeline::Pass<Frame> for Antialias {
@@ -319,7 +319,7 @@ impl pipeline::Pass<Frame> for Antialias {
         }
         mem::swap(&mut frame.picture, &mut frame.smoothed)
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32? = self.kernel.time_ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32? = self.kernel.ms(gpu)
 }
 
 /// Measures how bright the light is and moves the exposure towards what suits it.
@@ -423,12 +423,12 @@ impl Frame {
         surfaces.add(Raster {})
         surfaces.add(Pack {})
         let mut paths: pipeline::Stage<Frame> = pipeline::Stage::new("paths")
-        paths.add(Reproject { kernel: wgpu::Kernel::empty() })
-        paths.add(Trace { kernel: wgpu::Kernel::empty() })
+        paths.add(Reproject { kernel: wgpu::Span::new() })
+        paths.add(Trace { kernel: wgpu::Span::new() })
         paths.add(Denoise { denoiser: Denoiser::new(gpu) })
         let mut post: pipeline::Stage<Frame> = pipeline::Stage::new("post")
-        post.add(Compose { kernel: wgpu::Kernel::empty() })
-        post.add(Antialias { kernel: wgpu::Kernel::empty() })
+        post.add(Compose { kernel: wgpu::Span::new() })
+        post.add(Antialias { kernel: wgpu::Span::new() })
         post.add(Expose {})
         let mut present: pipeline::Stage<Frame> = pipeline::Stage::new("present")
         present.add(Display {})
@@ -747,9 +747,9 @@ pub struct Denoiser {
     /// The irradiance, worked back and forth between these two.
     a: gpu::Image<Vec4>
     b: gpu::Image<Vec4>
-    prepare: wgpu::Kernel<Vec4>
-    filter: wgpu::Kernel<Vec4>
-    finish: wgpu::Kernel<Vec4>
+    prepare: wgpu::Span
+    filter: wgpu::Span
+    finish: wgpu::Span
 }
 
 impl Denoiser {
@@ -757,9 +757,9 @@ impl Denoiser {
         Denoiser {
             a: gpu.image(1, 1)
             b: gpu.image(1, 1)
-            prepare: wgpu::Kernel::empty()
-            filter: wgpu::Kernel::empty()
-            finish: wgpu::Kernel::empty()
+            prepare: wgpu::Span::new()
+            filter: wgpu::Span::new()
+            finish: wgpu::Span::new()
         }
     }
 
@@ -799,7 +799,7 @@ impl Denoiser {
     /// How long a run took on the GPU, in milliseconds, as far as the GPU has said: its three
     /// kernels, the filter's one run counted for all `FILTERS` (each runs the same). A frame or
     /// so behind, and 0 where the GPU can't say.
-    pub fn time_ms(&mut self, gpu: &mut wgpu::Gpu) -> f32 {
-        self.prepare.time_ms(gpu) + self.filter.time_ms(gpu) * FILTERS as f32 + self.finish.time_ms(gpu)
+    pub fn ms(&mut self, gpu: &mut wgpu::Gpu) -> f32 {
+        self.prepare.ms(gpu) + self.filter.ms(gpu) * FILTERS as f32 + self.finish.ms(gpu)
     }
 }

@@ -267,13 +267,13 @@ pub struct SunCascadeMaps {
 }
 
 impl SunCascadeMaps {
-    pub fn new(gpu: &wgpu::Gpu) -> SunCascadeMaps {
+    pub fn new() -> SunCascadeMaps {
         let mut drawn: List<Mat4> = List::empty()
         for _ in 0..realtime::CASCADES { drawn.push(Mat4::identity()) }
         SunCascadeMaps {
             material: wgpu::Material::depth(from_the_sun)
             skinned: wgpu::Material::depth(from_the_sun_skinned)
-            time: wgpu::Span::new(gpu)
+            time: wgpu::Span::new()
             drawn
             drawn_size: 0
             seen: realtime::Fingerprint { triangles: 0, parts: 0, low: vec3(0.0, 0.0, 0.0), high: vec3(0.0, 0.0, 0.0) }

@@ -6,7 +6,7 @@ pub struct DepthPrepass {
 }
 
 impl DepthPrepass {
-    pub fn new(gpu: &wgpu::Gpu) -> DepthPrepass = DepthPrepass { time: wgpu::Span::new(gpu) }
+    pub fn new() -> DepthPrepass = DepthPrepass { time: wgpu::Span::new() }
 }
 
 impl pipeline::Pass<realtime::Frame> for DepthPrepass {

@@ -20,11 +20,11 @@ use rndr::realtime
 
 /// No diffuse light from everywhere else: for seeing what the lights give alone, which every other alternative is added to.
 pub struct NoDiffuse {
-    kernel: wgpu::Kernel<Vec4>
+    kernel: wgpu::Span
 }
 
 impl NoDiffuse {
-    pub fn new() -> NoDiffuse = NoDiffuse { kernel: wgpu::Kernel::empty() }
+    pub fn new() -> NoDiffuse = NoDiffuse { kernel: wgpu::Span::new() }
 }
 
 impl pipeline::Pass<realtime::Frame> for NoDiffuse {
@@ -38,16 +38,16 @@ impl pipeline::Pass<realtime::Frame> for NoDiffuse {
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {
         self.kernel.fill(gpu, &mut frame.indirect.diffuse, (p) => vec4(0.0, 0.0, 0.0, 0.0))
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.kernel.time_ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.kernel.ms(gpu)
 }
 
 /// No specular light from everywhere else.
 pub struct NoSpecular {
-    kernel: wgpu::Kernel<Vec4>
+    kernel: wgpu::Span
 }
 
 impl NoSpecular {
-    pub fn new() -> NoSpecular = NoSpecular { kernel: wgpu::Kernel::empty() }
+    pub fn new() -> NoSpecular = NoSpecular { kernel: wgpu::Span::new() }
 }
 
 impl pipeline::Pass<realtime::Frame> for NoSpecular {
@@ -63,5 +63,5 @@ impl pipeline::Pass<realtime::Frame> for NoSpecular {
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {
         self.kernel.fill(gpu, &mut frame.indirect.specular, (p) => vec4(0.0, 0.0, 0.0, 0.0))
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.kernel.time_ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.kernel.ms(gpu)
 }

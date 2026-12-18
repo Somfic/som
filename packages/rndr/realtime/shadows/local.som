@@ -177,13 +177,13 @@ pub struct LocalShadows {
 }
 
 impl LocalShadows {
-    pub fn new(gpu: &wgpu::Gpu) -> LocalShadows {
+    pub fn new() -> LocalShadows {
         let material = wgpu::Material::depth(from_the_lamp).bias(2, 2.0)
         let skinned = wgpu::Material::depth(from_the_lamp_skinned).bias(2, 2.0)
         LocalShadows {
             material,
             skinned
-            time: wgpu::Span::new(gpu)
+            time: wgpu::Span::new()
             drawn: List::empty()
             seen: realtime::Fingerprint { triangles: 0, parts: 0, low: vec3(0.0, 0.0, 0.0), high: vec3(0.0, 0.0, 0.0) }
             idle: false

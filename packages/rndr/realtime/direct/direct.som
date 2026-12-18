@@ -356,16 +356,16 @@ pub struct ForwardDirect {
     material: wgpu::Material<scene::Corner, Forward, wgpu::Colour>
     time: wgpu::Span
     target: wgpu::Target
-    resolve: wgpu::Kernel<Vec4>
+    resolve: wgpu::Span
 }
 
 impl ForwardDirect {
     pub fn new(gpu: &mut wgpu::Gpu) -> ForwardDirect {
         ForwardDirect {
             material: wgpu::Material::new(place, shade)
-            time: wgpu::Span::new(gpu)
+            time: wgpu::Span::new()
             target: gpu.target(1, 1, 4, true)
-            resolve: wgpu::Kernel::empty()
+            resolve: wgpu::Span::new()
         }
     }
 }
@@ -413,7 +413,7 @@ impl pipeline::Pass<realtime::Frame> for ForwardDirect {
         ) / down)) as Vec4)
     }
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.time.ms(gpu)
-        + self.resolve.time_ms(gpu)
+        + self.resolve.ms(gpu)
 }
 
 /// The light of the lights on `g`: what `lit_by_lights` gives, with the weight 1 where something is drawn and nothing where
@@ -478,13 +478,13 @@ pub struct LightHeld {
 /// Direct light by deferring it: the G-buffer has what each pixel sees, so a kernel lights every pixel from it, and the model is
 /// drawn only the once. The price is the antialiasing the G-buffer's one sample a pixel doesn't have.
 pub struct DeferredDirect {
-    kernel: wgpu::Kernel<Vec4>
+    kernel: wgpu::Span
     held: LightHeld
 }
 
 impl DeferredDirect {
     pub fn new(gpu: &mut wgpu::Gpu) -> DeferredDirect = DeferredDirect {
-        kernel: wgpu::Kernel::empty()
+        kernel: wgpu::Span::new()
         held: LightHeld { materials: gpu.buffer(1), lights: gpu.buffer(1) }
     }
 }
@@ -529,5 +529,5 @@ impl pipeline::Pass<realtime::Frame> for DeferredDirect {
             )
         )
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.kernel.time_ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.kernel.ms(gpu)
 }

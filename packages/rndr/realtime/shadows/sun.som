@@ -80,11 +80,11 @@ pub struct ShadowMap {
 }
 
 impl ShadowMap {
-    pub fn new(gpu: &wgpu::Gpu) -> ShadowMap {
+    pub fn new() -> ShadowMap {
         ShadowMap {
             material: wgpu::Material::depth(from_the_sun)
             skinned: wgpu::Material::depth(from_the_sun_skinned)
-            time: wgpu::Span::new(gpu)
+            time: wgpu::Span::new()
             drawn: false
             drawn_view: Mat4::identity()
             drawn_size: 0

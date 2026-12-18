@@ -18,10 +18,10 @@ use rndr::realtime::indirect
 /// Makes `frame.output.subsurface`: for each pixel of what scatters light, the change the blur makes to the direct light (the matte light of the places round it on the surface, by the profile of
 /// what it is made of, less its own), averaged over the last few frames (the few places a pixel reads are different each frame, so that they average out).
 pub struct Diffusion {
-    matte: wgpu::Kernel<Vec4>
-    gather: wgpu::Kernel<Vec4>
-    smooth: wgpu::Kernel<Vec4>
-    settle: wgpu::Kernel<Vec4>
+    matte: wgpu::Span
+    gather: wgpu::Span
+    smooth: wgpu::Span
+    settle: wgpu::Span
     light: gpu::Image<Vec4>
     raw: gpu::Image<Vec4>
     smoothed: gpu::Image<Vec4>
@@ -32,10 +32,10 @@ pub struct Diffusion {
 impl Diffusion {
     pub fn new(gpu: &mut wgpu::Gpu) -> Diffusion {
         Diffusion {
-            matte: wgpu::Kernel::empty()
-            gather: wgpu::Kernel::empty()
-            smooth: wgpu::Kernel::empty()
-            settle: wgpu::Kernel::empty()
+            matte: wgpu::Span::new()
+            gather: wgpu::Span::new()
+            smooth: wgpu::Span::new()
+            settle: wgpu::Span::new()
             light: gpu.image(1, 1)
             raw: gpu.image(1, 1)
             smoothed: gpu.image(1, 1)
@@ -136,8 +136,8 @@ impl pipeline::Pass<realtime::Frame> for Diffusion {
         frame.output.subsurface.end(frame.counter)
         frame.output.scattered = true
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.matte.time_ms(gpu)
-        + self.gather.time_ms(gpu)
-        + self.smooth.time_ms(gpu)
-        + self.settle.time_ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.matte.ms(gpu)
+        + self.gather.ms(gpu)
+        + self.smooth.ms(gpu)
+        + self.settle.ms(gpu)
 }

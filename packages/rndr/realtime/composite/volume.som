@@ -157,11 +157,11 @@ pub fn analytic_air(
 /// What the air does to the picture, where it's no more than the analytic air (`analytic_air`): each pixel's light takes its share of what gets
 /// through, and gains what's scattered. Over the picture once it's put together, before the glass is drawn over it.
 pub struct AnalyticFog {
-    kernel: wgpu::Kernel<Vec4>
+    kernel: wgpu::Span
 }
 
 impl AnalyticFog {
-    pub fn new() -> AnalyticFog = AnalyticFog { kernel: wgpu::Kernel::empty() }
+    pub fn new() -> AnalyticFog = AnalyticFog { kernel: wgpu::Span::new() }
 }
 
 impl pipeline::Pass<realtime::Frame> for AnalyticFog {
@@ -193,7 +193,7 @@ impl pipeline::Pass<realtime::Frame> for AnalyticFog {
             vec4(was.x * air.w + air.x, was.y * air.w + air.y, was.z * air.w + air.z, was.w)
         })
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.kernel.time_ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.kernel.ms(gpu)
 }
 
 // A grid of the air in front of the camera, a froxel (a voxel of the view's frustum) at each place, as wide and as high as the grid is across and down the
@@ -523,10 +523,10 @@ fn settled(
 /// share of what gets through to what it sees (or as far as the air reaches, for the sky), and gains what the air scatters on the way. What's injected
 /// is a different sample of each froxel every frame, which `history` averages (`settled`) into the grid that is integrated.
 pub struct FroxelFog {
-    inject: wgpu::Kernel<Vec4>
-    settle: wgpu::Kernel<Vec4>
-    integrate: wgpu::Kernel<Vec4>
-    apply: wgpu::Kernel<Vec4>
+    inject: wgpu::Span
+    settle: wgpu::Span
+    integrate: wgpu::Span
+    apply: wgpu::Span
     scattered: gpu::Image<Vec4>
     history: gpu::History<Vec4>
     integrated: gpu::Image<Vec4>
@@ -537,10 +537,10 @@ pub struct FroxelFog {
 
 impl FroxelFog {
     pub fn new(gpu: &mut wgpu::Gpu) -> FroxelFog = FroxelFog {
-        inject: wgpu::Kernel::empty()
-        settle: wgpu::Kernel::empty()
-        integrate: wgpu::Kernel::empty()
-        apply: wgpu::Kernel::empty()
+        inject: wgpu::Span::new()
+        settle: wgpu::Span::new()
+        integrate: wgpu::Span::new()
+        apply: wgpu::Span::new()
         scattered: gpu.image(1, 1)
         history: gpu::History::new(gpu.image(1, 1), gpu.image(1, 1))
         integrated: gpu.image(1, 1)
@@ -712,8 +712,8 @@ impl pipeline::Pass<realtime::Frame> for FroxelFog {
             })
         }
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.inject.time_ms(gpu)
-        + self.settle.time_ms(gpu)
-        + self.integrate.time_ms(gpu)
-        + self.apply.time_ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.inject.ms(gpu)
+        + self.settle.ms(gpu)
+        + self.integrate.ms(gpu)
+        + self.apply.ms(gpu)
 }

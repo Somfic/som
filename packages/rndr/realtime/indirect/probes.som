@@ -359,9 +359,9 @@ fn probe_light(
 /// Finds the light of the probes with rays: a share of them each frame, all of them when the model is another or this
 /// wasn't run the frame before.
 pub struct ProbeUpdate {
-    trace: wgpu::Kernel<Vec4>
-    light: wgpu::Kernel<Vec4>
-    depth: wgpu::Kernel<Vec4>
+    trace: wgpu::Span
+    light: wgpu::Span
+    depth: wgpu::Span
     seen: realtime::Fingerprint
     at: u32
     warm: u32
@@ -372,9 +372,9 @@ pub struct ProbeUpdate {
 impl ProbeUpdate {
     pub fn new() -> ProbeUpdate {
         ProbeUpdate {
-            trace: wgpu::Kernel::empty()
-            light: wgpu::Kernel::empty()
-            depth: wgpu::Kernel::empty()
+            trace: wgpu::Span::new()
+            light: wgpu::Span::new()
+            depth: wgpu::Span::new()
             seen: realtime::Fingerprint { triangles: 0, parts: 0, low: vec3(0.0, 0.0, 0.0), high: vec3(0.0, 0.0, 0.0) }
             at: 0
             warm: 0
@@ -460,20 +460,20 @@ impl pipeline::Pass<realtime::Frame> for ProbeUpdate {
             )
         }
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.trace.time_ms(gpu)
-        + self.light.time_ms(gpu)
-        + self.depth.time_ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.trace.ms(gpu)
+        + self.light.ms(gpu)
+        + self.depth.ms(gpu)
 }
 
 /// Diffuse light from the model, from the probes: each pixel looks them up.
 pub struct ProbeLight {
-    kernel: wgpu::Kernel<Vec4>
+    kernel: wgpu::Span
     held: Held
 }
 
 impl ProbeLight {
     pub fn new(gpu: &mut wgpu::Gpu) -> ProbeLight = ProbeLight {
-        kernel: wgpu::Kernel::empty()
+        kernel: wgpu::Span::new()
         held: Held { materials: gpu.buffer(1) }
     }
 }
@@ -518,5 +518,5 @@ impl pipeline::Pass<realtime::Frame> for ProbeLight {
             )
         )
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.kernel.time_ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.kernel.ms(gpu)
 }

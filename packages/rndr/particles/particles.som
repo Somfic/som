@@ -98,7 +98,7 @@ pub struct Particles {
     /// How long it has been stepped, in seconds, for the swirls, and how many steps, for the random numbers.
     time: f32
     steps: u32
-    kernel: wgpu::Kernel<Particle>
+    kernel: wgpu::Span
 }
 
 impl Particles {
@@ -111,7 +111,7 @@ impl Particles {
         queued: List::empty()
         time: 0.0
         steps: 0
-        kernel: wgpu::Kernel::empty()
+        kernel: wgpu::Span::new()
     }
 
     /// Asks for `burst` to be emitted at the next step.
@@ -152,7 +152,7 @@ impl Particles {
     }
 
     /// How long its last step took on the GPU, in milliseconds.
-    pub fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu) -> f32 = self.kernel.time_ms(gpu)
+    pub fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu) -> f32 = self.kernel.ms(gpu)
 }
 
 /// The bursts of `queued` a step takes, from the front, each given its tickets, and the particles they come to: at most `MOST_EMITS` bursts and `capacity`
