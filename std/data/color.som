@@ -188,13 +188,13 @@ impl Color<Linear> {
 }
 
 /// The amount a screen is given for `light` as sRGB has it: a straight line near black, `12.92 * light`, and from there `1.055 * light ^ (1 / 2.4) - 0.055`.
-fn srgb_encode(light: f32) -> f32 {
-    if light <= 0.0031308 { light * 12.92 } else { 1.055 * light.pow(1.0 / 2.4) - 0.055 }
+fn srgb_encode(light: f32) -> f32 = if light <= 0.0031308 { light * 12.92 } else {
+    1.055 * light.pow(1.0 / 2.4) - 0.055
 }
 
 /// `srgb_encode`'s inverse: the light a screen gives off for `amount`.
-fn srgb_decode(amount: f32) -> f32 {
-    if amount <= 0.04045 { amount / 12.92 } else { ((amount + 0.055) / 1.055).pow(2.4) }
+fn srgb_decode(amount: f32) -> f32 = if amount <= 0.04045 { amount / 12.92 } else {
+    ((amount + 0.055) / 1.055).pow(2.4)
 }
 
 /// A screen's paper white, 250 cd/m², in units of 100 cd/m², which GT7's operator counts light in.
