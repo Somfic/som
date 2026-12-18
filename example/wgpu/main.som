@@ -4,7 +4,7 @@ use wgpu
 
 // som on the GPU: shaders and compute kernels written in som, compiled to WGSL while
 // compiling, drawn and run with `som::wgpu`. A shader is a closure written where it's drawn,
-// whose captures are its uniforms, or a `@fragment` function with a struct of uniforms; a
+// whose captures are its uniforms, or a function with a struct of uniforms; a
 // kernel is a closure given an item's index. `example/life` does more with kernels.
 
 /// What `stripes` is told each frame: each field a uniform.
@@ -70,7 +70,7 @@ fn main() {
             (colour * pulse).with_alpha(1.0)
         })
 
-        // A `@fragment` function, given its struct of uniforms.
+        // A fragment shader function, given its struct of uniforms.
         striped.draw(
             &mut gpu
             520.0 * k

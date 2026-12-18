@@ -44,7 +44,7 @@ use image
 //! the same fork). It draws to a `gpu::Window`, which a window library makes (`packages/sdl`), or to nothing
 //! (`Gpu::headless`), and needs no window library itself. Built for the web, the browser's WebGPU draws to
 //! a canvas on the page, where a browser that has WebGPU and can pause WebAssembly (JSPI) runs it. Shaders
-//! and kernels are som closures, compiled to WGSL while compiling (`gpu::shader`, `gpu::kernel`) and loaded
+//! and kernels are som closures, compiled to WGSL while compiling (`gpu::fragment`, `gpu::vertex`, `gpu::compute`) and loaded
 //! the first time they run.
 //!
 //! Pictures come out as PNG files (`packages/image` writes them): `gpu.screenshot("frame.png")`
@@ -383,7 +383,7 @@ pub struct Gpu {
     /// Whether the GPU traces rays itself, through acceleration structures: this build of
     /// wgpu-native can (`rays_linked`), the GPU has ray queries, and `SOM_RAY_QUERIES` isn't
     /// `0`. Each `gpu::ray::Traced` uploaded is then built into them too, and shaders and
-    /// kernels are compiled in their copy for such a GPU (`gpu::shader_with_ray_queries`).
+    /// kernels are compiled in their copy for such a GPU (`gpu::fragment_with_ray_queries`).
     pub ray_queries: bool
     /// What kind of GPU it is, and what it's called (`Apple M1 Pro`, `NVIDIA GeForce RTX 5070 Ti`): `Unknown` and empty on the
     /// web, which doesn't say. For what's asked of it by default (`realtime::GraphicsSettings::for_gpu`).
@@ -1055,7 +1055,7 @@ impl Gpu {
     ) -> WGPURenderPassEncoderImpl {
         descriptor.label = label(wgsl)
         let mut writes = WGPUPassTimestampWrites::INIT
-        // A shader timed by its own `time_ms` isn't by `--profile` too.
+        // A shader timed by its own `ms` isn't by `--profile` too.
         @if PROFILING {
             if descriptor.timestamp_writes == null() && self.profile_pass(&mut writes, wgsl, pixels, tallies) {
                 descriptor.timestamp_writes = &writes as *
@@ -2770,7 +2770,7 @@ impl Drop for Gpu {
 }
 
 /// The uniforms as they're written to the GPU's buffer: each at the next multiple of its
-/// alignment, as WGSL lays out a uniform buffer (see `gpu::shader`).
+/// alignment, as WGSL lays out a uniform buffer (see `gpu::fragment`).
 struct Packing {
     /// The next free byte.
     at: usize
@@ -3463,7 +3463,7 @@ pub struct Shader<U> {
     pipeline: WGPURenderPipelineImpl
     bindings: Bindings
     /// Where each draw's start and end are written on the GPU, if the GPU can say: see
-    /// `time_ms`. Only a shader of your own is timed, one `gpu.fullscreen` keeps can't be asked.
+    /// `ms`. Only a shader of your own is timed, one `gpu.fullscreen` keeps can't be asked.
     timer: Timer
     can_time: bool
 }
@@ -3583,7 +3583,7 @@ impl<U> Shader<U> {
     /// How long a recent draw took on the GPU, in milliseconds: the latest the GPU's said,
     /// without waiting for it, so a frame or so behind. 0 where the GPU can't say, or before
     /// it's said for any draw.
-    pub fn time_ms(&mut self, gpu: &mut Gpu) -> f32 = self.timer.ms(gpu)
+    pub fn ms(&mut self, gpu: &mut Gpu) -> f32 = self.timer.ms(gpu)
 
     fn load(&mut self, gpu: &mut Gpu, wgsl: string, packing: &Packing) {
         let module = shader_module(gpu, wgsl)

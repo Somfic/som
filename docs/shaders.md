@@ -605,7 +605,7 @@ asked for in generic code, as `Material::new(vertex, fragment)` does, isn't seen
 shader compiler says what it can't compile, without the chain.
 
 Unlike an OS `@if`, `@if GPU` isn't decided while loading, because a shader is compiled for
-both in one build: for the GPU by `gpu::shader`, and for the CPU as an ordinary function.
+both in one build: for the GPU by `gpu::fragment` (or `vertex`, or `compute`), and for the CPU as an ordinary function.
 Both branches are resolved and type-checked (`Ast::gpu_ifs`); lowering makes a GPU copy of
 each function a shader reaches (`Mir::gpu`), taking the GPU's branch there and the other
 branch in the CPU's copy. C codegen leaves the GPU copies out. On the GPU, an OS `@if` takes
@@ -625,8 +625,9 @@ which calls:
 
 ## How it's compiled (`crates/compiler/shader`)
 
-`gpu::shader` and `gpu::kernel` are standard library functions the compile-time interpreter
-recognises (`Mir::wgsl`): lowering records which shader each instance is for, because a
+`gpu::vertex`, `gpu::fragment` and `gpu::compute` are standard library functions the
+compile-time interpreter recognises (`Mir::wgsl`): lowering records which shader each instance
+is for, and which stage the request says it is (`Mir::stages`), because a
 function passed by name holds no value. The driver compiles each with
 `som_shader::wgsl(mir, entry)` and gives each instance a body returning the source.
 

@@ -128,7 +128,7 @@ keep a VBD step from passing through anything, with the GPU step.
 
 ## 3. VBD on the GPU
 
-The same as `@compute` kernels: the vertices coloured so that no two of a colour share a triangle, each colour
+The same as the compute kernels: the vertices coloured so that no two of a colour share a triangle, each colour
 solved at once. The quality: how many iterations, and how fine the simulated mesh is (a coarse one, with the
 drawn mesh skinned to it, is the biggest saving there is).
 
