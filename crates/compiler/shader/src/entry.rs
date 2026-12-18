@@ -1029,7 +1029,7 @@ impl Translator<'_> {
             return false;
         }
         let s = self.mir.struct_def(*def, args);
-        s.name != "closure" && s.variants.is_none() && !s.handle
+        s.variants.is_none() && !s.handle
     }
 
     /// Struct `ty`, an item of an array among the uniforms, and the structs it holds: noted to
