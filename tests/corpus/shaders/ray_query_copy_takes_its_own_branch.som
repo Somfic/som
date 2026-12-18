@@ -1,6 +1,6 @@
 // expect: exit 0
 
-/// A shader's copy for a GPU with ray queries, `gpu::shader_with_ray_queries`, takes the first
+/// A shader's copy for a GPU with ray queries, `gpu::fragment_with_ray_queries`, takes the first
 /// branch of each `@if GPU_SUPPORTS_RAY_QUERIES`, in what it calls too; `gpu::fragment`'s copy
 /// and the CPU take the other. Where nothing asks, both copies are the same.
 use som::gpu

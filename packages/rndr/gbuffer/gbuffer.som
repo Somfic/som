@@ -1008,12 +1008,11 @@ impl Draw {
     }
 }
 
-/// A look: a fragment shader a material is drawn with in place of the G-buffer's own (`surface`), as a program writes it. It is a `@fragment` taking what `project` passes and the
+/// A look: a fragment shader a material is drawn with in place of the G-buffer's own (`surface`), as a program writes it. It is a fragment shader taking what `project` passes and the
 /// material's `Draw`, as `surface` does, and giving a `Surface`: most often `surface`'s, changed (`Surface::tinted`, `Surface::with_roughness`) by what it works out from where the pixel is
 /// (`Passed::position`) and what the program told of the corners (`Passed::context`, from `model::Mesh::contexts`).
 ///
 /// ```
-/// @fragment
 /// fn mossy(p: gbuffer::Passed, d: &gbuffer::Draw) -> gbuffer::Surface = gbuffer::surface(p, d).tinted(vec3(0.8, 1.0, 0.8));
 /// let look = rasteriser.add_look(gbuffer::Look::of(mossy))   // a material whose `look` is this number is drawn with it
 /// ```
