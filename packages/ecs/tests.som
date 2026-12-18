@@ -29,16 +29,16 @@ struct Notes {
 impl Visitor for Notes {
     fn begin(&mut self, name: string, icon: string) { .lines.push("begin {name}"); .depth += 1 }
     fn end(&mut self) { .lines.push("end"); .depth -= 1 }
-    fn float(&mut self, name: string, value: &mut f32, look: &Look) = self.lines.push("{name} = {*value}")
-    fn int(&mut self, name: string, value: &mut i32, look: &Look) = self.lines.push("{name} = {*value}")
-    fn boolean(&mut self, name: string, value: &mut bool, look: &Look) = self.lines.push("{name} = {*value}")
-    fn text(&mut self, name: string, value: &mut string, look: &Look) = self.lines.push("{name} = {*value}")
-    fn label(&mut self, name: string, text: string, look: &Look) = self.lines.push("{name} is {text}")
-    fn vec2(&mut self, name: string, value: &mut Vec2, look: &Look) = self.lines.push("{name} = {value.x}, {value.y}")
-    fn vec3(&mut self, name: string, value: &mut Vec3, look: &Look) = self.lines.push(
+    fn float(&mut self, name: string, value: &mut f32, look: &Look) = .lines.push("{name} = {*value}")
+    fn int(&mut self, name: string, value: &mut i32, look: &Look) = .lines.push("{name} = {*value}")
+    fn boolean(&mut self, name: string, value: &mut bool, look: &Look) = .lines.push("{name} = {*value}")
+    fn text(&mut self, name: string, value: &mut string, look: &Look) = .lines.push("{name} = {*value}")
+    fn label(&mut self, name: string, text: string, look: &Look) = .lines.push("{name} is {text}")
+    fn vec2(&mut self, name: string, value: &mut Vec2, look: &Look) = .lines.push("{name} = {value.x}, {value.y}")
+    fn vec3(&mut self, name: string, value: &mut Vec3, look: &Look) = .lines.push(
         "{name} = {value.x}, {value.y}, {value.z}"
     )
-    fn vec4(&mut self, name: string, value: &mut Vec4, look: &Look) = self.lines.push(
+    fn vec4(&mut self, name: string, value: &mut Vec4, look: &Look) = .lines.push(
         "{name} = {value.x}, {value.y}, {value.z}, {value.w}"
     )
     fn color(&mut self, name: string, value: &mut Color, look: &Look) {
@@ -51,7 +51,7 @@ impl Visitor for Notes {
     }
     fn choice(&mut self, name: string, names: &List<string>, index: &mut usize, look: &Look) {}
     fn action(&mut self, name: string, label: string) -> bool = false
-    fn rotation(&mut self, name: string, value: &mut Quat, look: &Look) = self.lines.push("{name} turns")
+    fn rotation(&mut self, name: string, value: &mut Quat, look: &Look) = .lines.push("{name} turns")
 }
 
 /// A visitor that changes what it is shown: every float one more, every whole number doubled, every flag turned.
@@ -331,19 +331,19 @@ impl Looks {
 impl Visitor for Looks {
     fn begin(&mut self, name: string, icon: string) {}
     fn end(&mut self) {}
-    fn float(&mut self, name: string, value: &mut f32, look: &Look) = self.note(name, look)
-    fn int(&mut self, name: string, value: &mut i32, look: &Look) = self.note(name, look)
-    fn boolean(&mut self, name: string, value: &mut bool, look: &Look) = self.note(name, look)
-    fn text(&mut self, name: string, value: &mut string, look: &Look) = self.note(name, look)
-    fn label(&mut self, name: string, text: string, look: &Look) = self.note(name, look)
-    fn vec2(&mut self, name: string, value: &mut Vec2, look: &Look) = self.note(name, look)
-    fn vec3(&mut self, name: string, value: &mut Vec3, look: &Look) = self.note(name, look)
-    fn vec4(&mut self, name: string, value: &mut Vec4, look: &Look) = self.note(name, look)
-    fn color(&mut self, name: string, value: &mut Color, look: &Look) = self.note(name, look)
-    fn color_alpha(&mut self, name: string, value: &mut Color<Translucent>, look: &Look) = self.note(name, look)
+    fn float(&mut self, name: string, value: &mut f32, look: &Look) = .note(name, look)
+    fn int(&mut self, name: string, value: &mut i32, look: &Look) = .note(name, look)
+    fn boolean(&mut self, name: string, value: &mut bool, look: &Look) = .note(name, look)
+    fn text(&mut self, name: string, value: &mut string, look: &Look) = .note(name, look)
+    fn label(&mut self, name: string, text: string, look: &Look) = .note(name, look)
+    fn vec2(&mut self, name: string, value: &mut Vec2, look: &Look) = .note(name, look)
+    fn vec3(&mut self, name: string, value: &mut Vec3, look: &Look) = .note(name, look)
+    fn vec4(&mut self, name: string, value: &mut Vec4, look: &Look) = .note(name, look)
+    fn color(&mut self, name: string, value: &mut Color, look: &Look) = .note(name, look)
+    fn color_alpha(&mut self, name: string, value: &mut Color<Translucent>, look: &Look) = .note(name, look)
     fn choice(&mut self, name: string, names: &List<string>, index: &mut usize, look: &Look) {}
     fn action(&mut self, name: string, label: string) -> bool = false
-    fn rotation(&mut self, name: string, value: &mut Quat, look: &Look) = self.note(name, look)
+    fn rotation(&mut self, name: string, value: &mut Quat, look: &Look) = .note(name, look)
 }
 
 @Inspect
@@ -453,7 +453,7 @@ struct Icons {
 }
 
 impl Visitor for Icons {
-    fn begin(&mut self, name: string, icon: string) = self.seen.push(icon)
+    fn begin(&mut self, name: string, icon: string) = .seen.push(icon)
     fn end(&mut self) {}
     fn float(&mut self, name: string, value: &mut f32, look: &Look) {}
     fn int(&mut self, name: string, value: &mut i32, look: &Look) {}
@@ -485,19 +485,19 @@ impl Titles {
 impl Visitor for Titles {
     fn begin(&mut self, name: string, icon: string) {}
     fn end(&mut self) {}
-    fn float(&mut self, name: string, value: &mut f32, look: &Look) = self.note(name, look)
-    fn int(&mut self, name: string, value: &mut i32, look: &Look) = self.note(name, look)
-    fn boolean(&mut self, name: string, value: &mut bool, look: &Look) = self.note(name, look)
-    fn text(&mut self, name: string, value: &mut string, look: &Look) = self.note(name, look)
-    fn label(&mut self, name: string, text: string, look: &Look) = self.note(name, look)
-    fn vec2(&mut self, name: string, value: &mut Vec2, look: &Look) = self.note(name, look)
-    fn vec3(&mut self, name: string, value: &mut Vec3, look: &Look) = self.note(name, look)
-    fn vec4(&mut self, name: string, value: &mut Vec4, look: &Look) = self.note(name, look)
-    fn color(&mut self, name: string, value: &mut Color, look: &Look) = self.note(name, look)
-    fn color_alpha(&mut self, name: string, value: &mut Color<Translucent>, look: &Look) = self.note(name, look)
+    fn float(&mut self, name: string, value: &mut f32, look: &Look) = .note(name, look)
+    fn int(&mut self, name: string, value: &mut i32, look: &Look) = .note(name, look)
+    fn boolean(&mut self, name: string, value: &mut bool, look: &Look) = .note(name, look)
+    fn text(&mut self, name: string, value: &mut string, look: &Look) = .note(name, look)
+    fn label(&mut self, name: string, text: string, look: &Look) = .note(name, look)
+    fn vec2(&mut self, name: string, value: &mut Vec2, look: &Look) = .note(name, look)
+    fn vec3(&mut self, name: string, value: &mut Vec3, look: &Look) = .note(name, look)
+    fn vec4(&mut self, name: string, value: &mut Vec4, look: &Look) = .note(name, look)
+    fn color(&mut self, name: string, value: &mut Color, look: &Look) = .note(name, look)
+    fn color_alpha(&mut self, name: string, value: &mut Color<Translucent>, look: &Look) = .note(name, look)
     fn choice(&mut self, name: string, names: &List<string>, index: &mut usize, look: &Look) {}
     fn action(&mut self, name: string, label: string) -> bool = false
-    fn rotation(&mut self, name: string, value: &mut Quat, look: &Look) = self.note(name, look)
+    fn rotation(&mut self, name: string, value: &mut Quat, look: &Look) = .note(name, look)
 }
 
 @Inspect
@@ -636,16 +636,16 @@ struct Edits {
 }
 
 impl Visitor for Edits {
-    fn begin(&mut self, name: string, icon: string) = self.lines.push("begin {name}")
-    fn end(&mut self) = self.lines.push(string::from("end"))
-    fn float(&mut self, name: string, value: &mut f32, look: &Look) = self.lines.push("{name} = {*value}")
-    fn int(&mut self, name: string, value: &mut i32, look: &Look) = self.lines.push("{name} = {*value}")
+    fn begin(&mut self, name: string, icon: string) = .lines.push("begin {name}")
+    fn end(&mut self) = .lines.push("end")
+    fn float(&mut self, name: string, value: &mut f32, look: &Look) = .lines.push("{name} = {*value}")
+    fn int(&mut self, name: string, value: &mut i32, look: &Look) = .lines.push("{name} = {*value}")
     fn boolean(&mut self, name: string, value: &mut bool, look: &Look) {
         .lines.push("{name} is {*value}")
         if .flip { *value = !*value }
     }
     fn text(&mut self, name: string, value: &mut string, look: &Look) {}
-    fn label(&mut self, name: string, text: string, look: &Look) = self.lines.push("{name} has {text}")
+    fn label(&mut self, name: string, text: string, look: &Look) = .lines.push("{name} has {text}")
     fn vec2(&mut self, name: string, value: &mut Vec2, look: &Look) {}
     fn vec3(&mut self, name: string, value: &mut Vec3, look: &Look) {}
     fn vec4(&mut self, name: string, value: &mut Vec4, look: &Look) {}
@@ -778,7 +778,7 @@ fn a_component_added_is_changed_since_the_start_and_not_since_the_clock_after_it
     world.add(b, Health { hp: 5, alive: true })
     let later = world.changed<Health>(seen)
     assert(later.len == 1, "only the one added since")
-    let who = later.get(0) else @fail "no entity"
+    let who = &later[0]
     assert(*who == b, "which is the new one")
 }
 
@@ -796,7 +796,7 @@ fn asking_for_a_component_to_change_counts_as_changing_it_and_asking_to_look_doe
     written.hp = 4
     let changed = world.changed<Health>(seen)
     assert(changed.len == 1, "one was changed")
-    let who = changed.get(0) else @fail "no entity"
+    let who = &changed[0]
     assert(*who == b, "the one asked to change")
     // A component of another type isn't touched by it.
     assert(world.changed<Position>(seen).len == 0, "another type, unchanged")
@@ -816,7 +816,7 @@ fn a_value_that_moves_when_another_is_taken_away_keeps_when_it_was_written() {
     let _gone = world.remove<Health>(a)
     let changed = world.changed<Health>(seen)
     assert(changed.len == 1, "still one change")
-    let who = changed.get(0) else @fail "no entity"
+    let who = &changed[0]
     assert(*who == c, "c, from where it is now")
     assert(world.changed<Health>(0).len == 2, "b and c are there, both written once")
 }
@@ -854,7 +854,7 @@ fn a_component_is_added_once_and_written_again_is_only_changed() {
     world.add(b, Health { hp: 1, alive: true })
     let new = world.added<Health>(seen)
     assert(new.len == 1, "one new since")
-    let who = new.get(0) else @fail "no entity"
+    let who = &new[0]
     assert(*who == b, "the one given it")
     assert(world.added<Health>(0).len == 2, "both, from the start")
 }
@@ -929,7 +929,7 @@ fn the_entities_with_both_have_one_of_each() {
     world.add(c, Position { x: 0.0, y: 0.0 })
     let both = world.with_both<Health, Position>()
     assert(both.len == 1, "only b: {both.len}")
-    let who = both.get(0) else @fail "no entity"
+    let who = &both[0]
     assert(*who == b, "b")
 }
 
@@ -977,8 +977,8 @@ fn a_query_of_two_gives_the_entities_that_have_both() {
     }
     assert(seen.len == both.len, "only those with both")
     for i in 0..both.len {
-        let want = both.get(i) else @fail "no entity"
-        let got = seen.get(i) else @fail "too few"
+        let want = &both[i]
+        let got = &seen[i]
         assert(*want == *got, "in the order they got the first")
     }
     let p = world.get<Position>(world.first<Position>() else @fail "none") else @fail "no position"

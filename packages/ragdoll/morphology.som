@@ -51,35 +51,33 @@ pub enum Articulation {
 
 impl Articulation {
     /// The joint that hangs a bone pointing `direction` (length 1) from a parent turned `parent`, both in the pose the ragdoll is made in.
-    pub fn joint(self, direction: Vec3, parent: Quat) -> physics::Joint {
-        match self {
-            Loose { swing, twist } => physics::Joint::SwingTwist { swing, twist_min: -twist, twist_max: twist }
-            Ranged { neutral, across, flex_min, flex_max, side_min, side_max, twist_min, twist_max } => {
-                let along = across.cross(neutral).normalized
-                let flex_axis = ik::turn_between(neutral, direction).rotate(across)
-                // How far the bone already is from the neutral stance about each of the two axes, taken off the ranges.
-                let about_across = (direction.dot(along)).atan2(direction.dot(neutral))
-                let about_along = (-direction.dot(across)).atan2((
-                    direction.dot(neutral) * direction.dot(neutral) + direction.dot(along) * direction.dot(along)
-                ).sqrt())
-                physics::Joint::Ball {
-                    bone: parent.inverse.rotate(direction)
-                    flex_axis: parent.inverse.rotate(flex_axis)
-                    // The pose it was built in is always in range, however far from the neutral stance that is: a bone built further than a range goes (a spine that slouches more than a joint of it may bend) is let stay as it is, with the
-                    // room the range has on its other side.
-                    flex_min: (flex_min - about_across).min(0.0)
-                    flex_max: (flex_max - about_across).max(0.0)
-                    side_min: (side_min - about_along).min(0.0)
-                    side_max: (side_max - about_along).max(0.0)
-                    twist_min
-                    twist_max
-                }
+    pub fn joint(self, direction: Vec3, parent: Quat) -> physics::Joint = match self {
+        Loose { swing, twist } => physics::Joint::SwingTwist { swing, twist_min: -twist, twist_max: twist }
+        Ranged { neutral, across, flex_min, flex_max, side_min, side_max, twist_min, twist_max } => {
+            let along = across.cross(neutral).normalized
+            let flex_axis = ik::turn_between(neutral, direction).rotate(across)
+            // How far the bone already is from the neutral stance about each of the two axes, taken off the ranges.
+            let about_across = (direction.dot(along)).atan2(direction.dot(neutral))
+            let about_along = (-direction.dot(across)).atan2((
+                direction.dot(neutral) * direction.dot(neutral) + direction.dot(along) * direction.dot(along)
+            ).sqrt())
+            physics::Joint::Ball {
+                bone: parent.inverse.rotate(direction)
+                flex_axis: parent.inverse.rotate(flex_axis)
+                // The pose it was built in is always in range, however far from the neutral stance that is: a bone built further than a range goes (a spine that slouches more than a joint of it may bend) is let stay as it is, with the
+                // room the range has on its other side.
+                flex_min: (flex_min - about_across).min(0.0)
+                flex_max: (flex_max - about_across).max(0.0)
+                side_min: (side_min - about_along).min(0.0)
+                side_max: (side_max - about_along).max(0.0)
+                twist_min
+                twist_max
             }
-            Hinge { fold, min, max } => physics::Joint::Hinge {
-                axis: parent.inverse.rotate(direction.cross(fold).normalized)
-                min
-                max
-            }
+        }
+        Hinge { fold, min, max } => physics::Joint::Hinge {
+            axis: parent.inverse.rotate(direction.cross(fold).normalized)
+            min
+            max
         }
     }
 }
@@ -116,7 +114,7 @@ pub struct Limb {
 impl Limb {
     /// The joint whose body is the limb's end: a foot, a hoof, a hand.
     pub fn end(&self) -> usize? {
-        return none if self.chain.len == 0
+        return none if .chain.len == 0
         let last = .chain.get(.chain.len - 1)?
         *last
     }
@@ -187,7 +185,7 @@ impl Morphology {
     pub fn limbs_of(&self, kind: LimbKind) -> List<usize> {
         let mut out: List<usize> = List::empty()
         for i in 0..self.limbs.len {
-            let limb = .limbs.get(i) else break
+            let limb = &.limbs[i]
             if limb.kind == kind { out.push(i) }
         }
         out

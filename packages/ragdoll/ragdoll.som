@@ -203,13 +203,13 @@ impl Tension {
         let count = .skeleton.count
         let mut torques: List<Vec3> = List::with_capacity(count)
         for _ in 0..count { torques.push(vec3(0.0, 0.0, 0.0)) }
-        return List::empty() if self.capacities.len != count || current.len != count || self.weight <= 0.0
+        return List::empty() if .capacities.len != count || current.len != count || .weight <= 0.0
         // Where each body has its weight, and the whole body's.
         let mut centres: List<Vec3> = List::with_capacity(count)
         let mut mass: f32 = 0.0
         let mut weighed = vec3(0.0, 0.0, 0.0)
         for i in 0..count {
-            let capacity = .capacities.get(i) else break
+            let capacity = &.capacities[i]
             let place = current[i]
             let c = place.position + place.rotation.rotate(capacity.centre)
             centres.push(c)
@@ -223,7 +223,7 @@ impl Tension {
         let mut feet: List<usize> = List::empty()
         let mut soles: List<Vec3> = List::empty()
         for i in 0..count {
-            let capacity = .capacities.get(i) else break
+            let capacity = &.capacities[i]
             continue if !capacity.foot
             let leg = capacity.leg else continue
             let on = planted.get(leg) else continue
@@ -257,11 +257,11 @@ impl Tension {
         // Off its feet nothing is held up: what it lies on holds it, and in the air the root it would be held from may be a rig's speck of a bone (a root on the ground under the hips), which the torques would spin.
         return List::empty() if feet.len == 0
         for k in 0..count {
-            let capacity = .capacities.get(k) else break
+            let capacity = &.capacities[k]
             let c = centres.get(k) else break
             // What a planted foot stands on holds it, and what hangs from it.
             let mut grounded = false
-            for f in &feet if hangs_from(&self.skeleton, k, f) { grounded = true }
+            for f in &feet if hangs_from(&.skeleton, k, f) { grounded = true }
             continue if grounded
             // A rig's helper bone, a speck: what it weighs is nothing to hold, and a torque against it would spin it.
             continue if capacity.mass < SPECK
@@ -299,14 +299,14 @@ impl Tension {
             let mut line = "SUPPORT feet {feet.len} w {.weight}"
             for i in 0..count {
                 let t = torques.get(i) else break
-                let capacity = .capacities.get(i) else break
+                let capacity = &.capacities[i]
                 if t.length > 5.0 { line = "{line} | {i} {t.length} lim {capacity.limit}" }
             }
             som::io::println(line)
         }
         // As much as the tension is used, and no more than a joint's muscles turn with.
         for i in 0..count {
-            let capacity = .capacities.get(i) else break
+            let capacity = &.capacities[i]
             let t = torques.get_mut(i) else break
             let scaled = *t * .weight
             *t = if scaled.length > capacity.limit { scaled.normalized * capacity.limit } else { scaled }

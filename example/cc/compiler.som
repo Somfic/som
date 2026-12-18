@@ -38,7 +38,7 @@ impl Compiler {
 
     mod fn peek(&self) -> &Token = .at(.pos)
 
-    mod fn at(&self, i: usize) -> &Token = match self.tokens.get(i) { none => &self.end, t => t }
+    mod fn at(&self, i: usize) -> &Token = match .tokens.get(i) { none => &.end, t => t }
 
     mod fn kind(&self) -> Kind = .peek().kind
     mod fn text(&self) -> string = .peek().text
@@ -94,9 +94,9 @@ impl Compiler {
 
     // --- Output ---
 
-    mod fn emit(&mut self, instruction: string) = self.body.push("    " + instruction)
+    mod fn emit(&mut self, instruction: string) = .body.push("    " + instruction)
 
-    mod fn place(&mut self, label: &string) = self.body.push(label + ":")
+    mod fn place(&mut self, label: &string) = .body.push(label + ":")
 
     mod fn label(&mut self) -> string {
         .labels = .labels + 1

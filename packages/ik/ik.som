@@ -236,7 +236,7 @@ pub fn move_joint(skeleton: &anim::Skeleton, pose: &mut anim::Pose, joint: usize
     let here = places.get(joint) else return
     let parent = skeleton.parents.get(joint) else return
     let wanted = here.position + by
-    let mut inside = if *parent >= 0 {
+    let inside = if *parent >= 0 {
         let above = places.get(*parent) else return
         above.inverse.point(wanted)
     } else {

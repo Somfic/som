@@ -88,12 +88,12 @@ impl Lisp {
         .cells.len - 1
     }
 
-    fn at(&self, x: usize) -> &Cell = match self.cells.get(x) {
-        none => &self.missing
+    fn at(&self, x: usize) -> &Cell = match .cells.get(x) {
+        none => &.missing
         cell => cell
     }
 
-    fn kind(&self, x: usize) -> Kind = match self.at(x) {
+    fn kind(&self, x: usize) -> Kind = match .at(x) {
         Nil => Kind::Nil
         True => Kind::True
         Num(_) => Kind::Num
@@ -108,20 +108,20 @@ impl Lisp {
     fn num(&mut self, n: i64) -> usize = .alloc(Cell::Num(n))
     fn boolean(&self, b: bool) -> usize = if b { TRUE } else { NIL }
 
-    fn car(&self, x: usize) -> usize = match self.at(x) { Cons(a, _) => a, _ => NIL }
+    fn car(&self, x: usize) -> usize = match .at(x) { Cons(a, _) => a, _ => NIL }
 
-    fn cdr(&self, x: usize) -> usize = match self.at(x) { Cons(_, d) => d, _ => NIL }
+    fn cdr(&self, x: usize) -> usize = match .at(x) { Cons(_, d) => d, _ => NIL }
 
-    fn number(&self, x: usize) -> i64 = match self.at(x) { Num(n) => n, _ => 0 }
+    fn number(&self, x: usize) -> i64 = match .at(x) { Num(n) => n, _ => 0 }
 
     /// A symbol's or string's text.
-    fn text(&self, x: usize) -> string = match self.at(x) {
+    fn text(&self, x: usize) -> string = match .at(x) {
         Sym(s) => Share::share(s)
         Str(s) => Share::share(s)
         _ => ""
     }
 
-    fn is_symbol(&self, x: usize, name: string) -> bool = match self.at(x) { Sym(s) => *s == name, _ => false }
+    fn is_symbol(&self, x: usize, name: string) -> bool = match .at(x) { Sym(s) => *s == name, _ => false }
 
     fn length(&self, list: usize) -> i64 {
         let mut n = 0
@@ -144,7 +144,7 @@ impl Lisp {
 
     // --- Environments ---
 
-    fn define(&mut self, env: usize, name: string, value: usize) = match self.envs.get_mut(env) {
+    fn define(&mut self, env: usize, name: string, value: usize) = match .envs.get_mut(env) {
         none => {}
         e => e.vars.insert(name, value)
     }
@@ -167,7 +167,7 @@ impl Lisp {
 
     fn lookup(&mut self, env: usize, name: string) -> usize {
         let found = .find(env, &name)
-        return self.give_up("`" + name + "` is not defined") if found == none
+        return .give_up("`" + name + "` is not defined") if found == none
         let mut value = NIL
         match .envs.get(found) {
             none => {}
@@ -226,7 +226,7 @@ impl Lisp {
                     *pos = *pos + 1
                     let tail = .read(tokens, pos)
                     let close = match tokens.get(*pos) { none => "", t => Share::share(t) }
-                    return self.give_up("expected `)` after the `.` part of a list") if close != ")"
+                    return .give_up("expected `)` after the `.` part of a list") if close != ")"
                     *pos = *pos + 1
                     let mut list = tail
                     let mut i = items.len
@@ -238,11 +238,11 @@ impl Lisp {
                     return list
                 }
                 let item = .read(tokens, pos)
-                return NIL if self.failed()
+                return NIL if .failed()
                 items.push(item)
             }
         }
-        return self.give_up("unexpected `)`") if token == ")"
+        return .give_up("unexpected `)`") if token == ")"
         if token == "'" {
             let quoted = .read(tokens, pos)
             let quote = .alloc(Cell::Sym("quote"))
@@ -270,7 +270,7 @@ impl Lisp {
         let mut x = expr
         let mut env = env
         loop {
-            return NIL if self.failed()
+            return NIL if .failed()
             match .kind(x) {
                 Sym => { return .lookup(env, .text(x)) }
                 Cons => {}
@@ -281,7 +281,7 @@ impl Lisp {
 
             if .kind(head) == Kind::Sym {
                 let form = .text(head)
-                return self.car(args) if form == "quote"
+                return .car(args) if form == "quote"
                 if form == "if" {
                     let test = .eval(.car(args), env)
                     let branches = .cdr(args)
@@ -318,11 +318,11 @@ impl Lisp {
                     let name = .text(.car(args))
                     let value = .eval(.car(.cdr(args)), env)
                     let found = .find(env, &name)
-                    return self.give_up("can't `set!` `" + name + "`: it's not defined") if found == none
+                    return .give_up("can't `set!` `" + name + "`: it's not defined") if found == none
                     .define(found, name, value)
                     return value
                 }
-                return self.alloc(Cell::Lambda(self.car(args), self.cdr(args), env)) if form == "lambda"
+                return .alloc(Cell::Lambda(.car(args), .cdr(args), env)) if form == "lambda"
                 if form == "begin" {
                     x = .begin(args, env)
                     continue
@@ -362,7 +362,7 @@ impl Lisp {
                 values.push(value)
                 rest = .cdr(rest)
             }
-            return NIL if self.failed()
+            return NIL if .failed()
             let values = .list_of(&values)
 
             match .at(f) {
@@ -423,18 +423,16 @@ impl Lisp {
         if name == "+" || name == "-" || name == "*" || name == "/" || name == "mod" {
             let mut rest = args
             while rest != NIL {
-                return self.give_up(
-                    "`" + name + "` takes numbers, not `" + self.show(self.car(rest)) + "`"
-                ) if self.kind(self.car(rest))
+                return .give_up("`" + name + "` takes numbers, not `" + .show(.car(rest)) + "`") if .kind(.car(rest))
                     != Kind::Num
                 rest = .cdr(rest)
             }
             let mut total = .number(a)
-            return self.num(0 - total) if name == "-" && b == NIL && self.cdr(args) == NIL
+            return .num(0 - total) if name == "-" && b == NIL && .cdr(args) == NIL
             rest = .cdr(args)
             while rest != NIL {
                 let n = .number(.car(rest))
-                return self.give_up("division by zero") if (name == "/" || name == "mod") && n == 0
+                return .give_up("division by zero") if (name == "/" || name == "mod") && n == 0
                 if name == "+" { total = total + n } else if name == "-" { total = total - n } else if name == "*" {
                     total = total * n
                 } else if name == "/" && n != 0 { total = total / n } else if n != 0 { total = total % n }
@@ -443,8 +441,7 @@ impl Lisp {
             return .num(total)
         }
         if name == "=" || name == "<" || name == ">" || name == "<=" || name == ">=" {
-            return self.give_up("`" + name + "` compares two numbers") if self.kind(a) != Kind::Num
-                || self.kind(b) != Kind::Num
+            return .give_up("`" + name + "` compares two numbers") if .kind(a) != Kind::Num || .kind(b) != Kind::Num
             let x = .number(a)
             let y = .number(b)
             return .boolean(
@@ -455,19 +452,18 @@ impl Lisp {
                     || name == ">=" && x >= y
             )
         }
-        return self.cons(a, b) if name == "cons"
+        return .cons(a, b) if name == "cons"
         if name == "car" || name == "cdr" {
-            return self.give_up("`" + name + "` of `" + self.show(a) + "`, which isn't a pair") if self.kind(a)
-                != Kind::Cons
+            return .give_up("`" + name + "` of `" + .show(a) + "`, which isn't a pair") if .kind(a) != Kind::Cons
             return if name == "car" { .car(a) } else { .cdr(a) }
         }
         return args if name == "list"
-        return self.boolean(a == NIL) if name == "null?"
-        return self.boolean(self.kind(a) == Kind::Cons) if name == "pair?"
-        return self.boolean(self.kind(a) == Kind::Num) if name == "number?"
-        return self.boolean(self.equal(a, b)) if name == "eq?"
-        return self.boolean(a == NIL) if name == "not"
-        return self.num(self.length(a)) if name == "length"
+        return .boolean(a == NIL) if name == "null?"
+        return .boolean(.kind(a) == Kind::Cons) if name == "pair?"
+        return .boolean(.kind(a) == Kind::Num) if name == "number?"
+        return .boolean(.equal(a, b)) if name == "eq?"
+        return .boolean(a == NIL) if name == "not"
+        return .num(.length(a)) if name == "length"
         if name == "display" {
             // Strings without their quotes.
             let text = if .kind(a) == Kind::Str { .text(a) } else { .show(a) }
@@ -487,14 +483,14 @@ impl Lisp {
         let ka = .kind(a)
         let kb = .kind(b)
         return false if ka != kb
-        return self.number(a) == self.number(b) if ka == Kind::Num
-        return self.text(a) == self.text(b) if ka == Kind::Sym || ka == Kind::Str
+        return .number(a) == .number(b) if ka == Kind::Num
+        return .text(a) == .text(b) if ka == Kind::Sym || ka == Kind::Str
         false
     }
 
     // --- Printing ---
 
-    fn show(&self, x: usize) -> string = match self.at(x) {
+    fn show(&self, x: usize) -> string = match .at(x) {
         Nil => "()"
         True => "#t"
         Num(n) => n.to_string()
@@ -506,13 +502,13 @@ impl Lisp {
             let mut shown: string = "("
             let mut at = x
             let mut first = true
-            while self.kind(at) == Kind::Cons {
+            while .kind(at) == Kind::Cons {
                 if !first { shown = shown + " " }
-                shown = shown + self.show(self.car(at))
+                shown = shown + .show(.car(at))
                 first = false
-                at = self.cdr(at)
+                at = .cdr(at)
             }
-            if at != NIL { shown = shown + " . " + self.show(at) }
+            if at != NIL { shown = shown + " . " + .show(at) }
             shown + ")"
         }
     }

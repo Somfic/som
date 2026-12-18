@@ -29,7 +29,7 @@ impl Compiler {
         }
         .expect(")")
         // A prototype, for a function in C's library or further down.
-        return if self.eat(";")
+        return if .eat(";")
         if params.len > 8 {
             compile_error(.line(), "`" + name + "` has more than 8 parameters")
         }
@@ -193,7 +193,7 @@ impl Compiler {
             } else {
                 .declare(name)
             }
-            break if !self.eat(",")
+            break if !.eat(",")
         }
         .expect(";")
     }

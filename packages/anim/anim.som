@@ -42,7 +42,7 @@ impl Skeleton {
     /// The joint called `name`.
     pub fn index_of(&self, name: &string) -> usize? {
         for i in 0..self.names.len {
-            let it = .names.get(i) else continue
+            let it = &.names[i]
             return i if *it == *name
         }
         none
@@ -51,9 +51,9 @@ impl Skeleton {
     /// Whether it's a skeleton: every list has a joint's worth for each joint, and each joint's parent comes before it.
     pub fn is_valid(&self) -> bool {
         let n = .names.len
-        return false if self.parents.len != n || self.bind.len != n || self.inverse_bind.len != n
+        return false if .parents.len != n || .bind.len != n || .inverse_bind.len != n
         for i in 0..n {
-            let parent = .parents.get(i) else return false
+            let parent = &.parents[i]
             return false if *parent >= i as i32
         }
         true
@@ -95,7 +95,7 @@ impl Skeleton {
     pub fn bind_pose(&self) -> Pose {
         let mut locals: List<Transform> = List::with_capacity(.bind.len)
         for i in 0..self.bind.len {
-            let b = .bind.get(i) else continue
+            let b = &.bind[i]
             locals.push(*b)
         }
         Pose { locals }
@@ -112,7 +112,7 @@ impl Pose {
     pub fn places(&self, skeleton: &Skeleton) -> List<Transform> {
         let mut places: List<Transform> = List::with_capacity(.locals.len)
         for i in 0..self.locals.len {
-            let local = .locals.get(i) else continue
+            let local = &.locals[i]
             let parent = skeleton.parents.get(i) else continue
             if *parent < 0 {
                 places.push(skeleton.origin * *local)
@@ -141,7 +141,7 @@ impl Pose {
         let by = by.clamp(0.0, 1.0)
         let mut locals: List<Transform> = List::with_capacity(.locals.len)
         for i in 0..self.locals.len {
-            let a = .locals.get(i) else continue
+            let a = &.locals[i]
             let b = other.locals.get(i) else {
                 locals.push(*a)
                 continue
@@ -250,7 +250,7 @@ impl Clip {
     /// Writes into `pose` where each joint is `time` seconds in. `looped` carries on from the start after the end, and otherwise the end is where it stays; a time
     /// before the start is the start. Between two frames, a joint's place and size are between theirs and its turn is the short way between.
     pub fn sample(&self, time: f32, looped: bool, pose: &mut Pose) {
-        return if self.frames == 0 || self.joints == 0
+        return if .frames == 0 || .joints == 0
         let length = .duration
         let mut t = time.max(0.0)
         if length > 0.0 {

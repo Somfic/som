@@ -74,7 +74,7 @@ impl Limits {
     pub fn pull_scaled(&self, rotation: Quat, scale: f32) -> f32 {
         let (swing, twist) = .turn(rotation)
         let off = swing.max(twist.abs())
-        return 0.0 if off <= self.dead_band
+        return 0.0 if off <= .dead_band
         let faded = smooth(((off - .dead_band) / .dead_band.max(0.02)).clamp(0.0, 1.0))
         let reach = .reach(rotation)
         let zone = smooth(((reach - .soft) / (1.0 - .soft).max(LEAST_ZONE)).clamp(0.0, 1.0))
@@ -121,7 +121,7 @@ impl Skeleton {
     pub fn neutral_pose(&self, limits: &List<Limits>) -> Pose {
         let mut locals: List<Transform> = List::with_capacity(.bind.len)
         for i in 0..self.bind.len {
-            let b = .bind.get(i) else continue
+            let b = &.bind[i]
             let mut place = *b
             let l = limits.get(i)
             if l { place.rotation = l.neutral }
@@ -136,7 +136,7 @@ impl Pose {
     pub fn clamp_to(&mut self, limits: &List<Limits>) {
         for i in 0..self.locals.len {
             let l = limits.get(i) else continue
-            let place = .locals.get_mut(i) else continue
+            let place = &mut .locals[i]
             place.rotation = l.clamped(place.rotation)
         }
     }

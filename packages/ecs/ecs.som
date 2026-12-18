@@ -107,7 +107,7 @@ impl World {
     pub prop count: usize {
         let mut n = 0
         for i in 0..self.alive.len {
-            let a = .alive.get(i) else continue
+            let a = &.alive[i]
             if *a { n += 1 }
         }
         n
@@ -117,7 +117,7 @@ impl World {
     pub fn all(&self) -> List<Entity> {
         let mut out: List<Entity> = List::empty()
         for i in 0..self.alive.len {
-            let a = .alive.get(i) else continue
+            let a = &.alive[i]
             let g = .generations.get(i) else continue
             if *a { out.push(Entity { index: i as u32, generation: *g }) }
         }
@@ -126,7 +126,7 @@ impl World {
 
     /// Removes `e`, everything it has, and what hangs from it (its children, theirs, and so on). Entities that were already gone are left be.
     pub fn despawn(&mut self, e: Entity) {
-        return if !self.alive(e)
+        return if !.alive(e)
         let below = .children(e)
         for child in &below { .despawn(child) }
         // Each of its components is taken away (`removed`), all at one count of the clock.
@@ -147,7 +147,7 @@ impl World {
 
     /// Gives `e` the component `value`, in place of one of its type that it had. Does nothing if `e` isn't alive.
     pub fn add<T: Inspect>(&mut self, e: Entity, value: T) {
-        return if !self.alive(e)
+        return if !.alive(e)
         .clock += 1
         let stamp = .clock
         let column = self.column_made<T>() else return
@@ -231,14 +231,14 @@ impl World {
 
     /// `e`'s component of type `T` is about to be taken away: the groups of `T` that have `e` at their front let it go.
     fn leave_groups_of<T: Inspect>(&mut self, e: Entity) {
-        return if self.groups.len == 0
+        return if .groups.len == 0
         let at = .kinds.find(mem::type_id<T>()) else return
         .leave_groups(e, at)
     }
 
     /// Gives `e` back its component `value`, lent by `take`: written, as `add` writes it (`changed`), and not new. A value that wasn't lent is added. Does nothing if `e` isn't alive, as `add` doesn't: what was
     /// lent by an entity despawned since is dropped.
-    pub fn put<T: Inspect>(&mut self, e: Entity, value: T) = self.add(e, value)
+    pub fn put<T: Inspect>(&mut self, e: Entity, value: T) = .add(e, value)
 
     /// The entities that have a component of type `T`, in the order they got it. A list of them as they are now: components can be added and taken away while a system goes through it.
     pub fn with<T: Inspect>(&self) -> List<Entity> {
@@ -291,7 +291,7 @@ impl World {
     pub fn components_of(&self, e: Entity) -> List<string> {
         let mut out: List<string> = List::empty()
         for i in 0..self.columns.len {
-            let column = .columns.get(i) else continue
+            let column = &.columns[i]
             if column.has(e) { out.push(column.name()) }
         }
         out
@@ -302,7 +302,7 @@ impl World {
     pub fn icon_of(&self, e: Entity) -> string {
         let mut found = string::from("")
         for i in 0..self.columns.len {
-            let column = .columns.get(i) else continue
+            let column = &.columns[i]
             continue if !column.has(e)
             let icon = column.icon()
             if icon.len > 0 { found = icon }
@@ -313,7 +313,7 @@ impl World {
     /// Shows each of `e`'s components to `visitor`, one group each (`begin` with its type's name, its fields, `end`). The way something that doesn't know the types looks into an entity.
     pub fn inspect(&mut self, e: Entity, visitor: &mut any Visitor) {
         for i in 0..self.columns.len {
-            let column = .columns.get_mut(i) else continue
+            let column = &mut .columns[i]
             if column.has(e) {
                 visitor.begin(column.name(), column.icon())
                 // What the visitor changed of an earlier component isn't this one's.

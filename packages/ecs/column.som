@@ -129,7 +129,7 @@ impl<T> Column<T> {
             return
         }
         while .sparse.len <= e.index { .sparse.push(-1) }
-        let slot = .sparse.get_mut(e.index) else return
+        let slot = &mut .sparse[e.index]
         *slot = .rows.len as i32
         .rows.push(Row { entity: e, stamp, added: came else stamp })
         .values.push(value)
@@ -138,11 +138,11 @@ impl<T> Column<T> {
     /// When `e`'s value, lent out (`lend`), first came, none if it isn't lent; and it is lent no more.
     fn came_back(&mut self, e: Entity) -> u64? {
         for i in 0..self.lent.len {
-            let who = *(.lent.get(i) else break)
+            let who = .lent[i]
             continue if who != e
             let came = *(.lent_added.get(i) else break)
             let last = .lent.len - 1
-            break if i >= self.lent_added.len || last >= self.lent_added.len
+            break if i >= .lent_added.len || last >= .lent_added.len
             .lent.swap(i, last)
             .lent_added.swap(i, last)
             let _dropped = .lent.pop()
@@ -234,7 +234,7 @@ impl<T: Inspect> Storage for Column<T> {
         let mut out: List<Entity> = List::empty()
         for i in 0..self.gone.len {
             let at = .gone_at.get(i) else continue
-            let who = .gone.get(i) else continue
+            let who = &.gone[i]
             if *at > since { out.push(*who) }
         }
         out
@@ -248,7 +248,7 @@ impl<T: Inspect> Storage for Column<T> {
     }
 
     fn swap_slots(&mut self, i: usize, j: usize) {
-        return if i == j || i >= self.rows.len || j >= self.rows.len || self.values.len != self.rows.len
+        return if i == j || i >= .rows.len || j >= .rows.len || .values.len != .rows.len
         .rows.swap(i, j)
         .values.swap(i, j)
         // Each entity's number leads to where its value is now.

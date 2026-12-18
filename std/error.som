@@ -96,5 +96,5 @@ impl Error {
 
 impl Display for Error {
     prop display_len: usize = .text().len
-    fn display(&self, to: *u8) = self.text().display(to)
+    fn display(&self, to: *u8) = .text().display(to)
 }

@@ -289,7 +289,7 @@ impl JointMap {
     pub fn face_joints(&self) -> List<usize> {
         let mut found: List<usize> = List::empty()
         for k in 0..self.parts.len {
-            let part = .parts.get(k) else continue
+            let part = &.parts[k]
             continue if !part.starts_with(&"face.")
             let j = .target.get(k) else continue
             found.push(*j)
@@ -300,7 +300,7 @@ impl JointMap {
     /// The joint of the rig (`from_source`) or of the skeleton that is `part`.
     pub fn find(&self, part: &string, from_source: bool) -> usize? {
         for k in 0..self.parts.len {
-            let p = .parts.get(k) else continue
+            let p = &.parts[k]
             if *p == *part {
                 let list = if from_source { &.source } else { &.target }
                 let found = list.get(k)?

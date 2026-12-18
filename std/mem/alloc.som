@@ -33,32 +33,32 @@ impl<T> Alloc<T> {
     /// Moves `value` into an empty slot. Whatever was there isn't dropped.
     @require index < .capacity, "a slot in it"
     @unchanged .capacity
-    pub fn put_at(&mut self, index: usize, value: T) = self.ptr.put(index, value)
+    pub fn put_at(&mut self, index: usize, value: T) = .ptr.put(index, value)
 
     /// Moves the value out, leaving the slot empty.
     @require index < .capacity, "a slot in it"
     @unchanged .capacity
-    pub fn take_at(&mut self, index: usize) -> T = self.ptr.take(index)
+    pub fn take_at(&mut self, index: usize) -> T = .ptr.take(index)
 
     /// Borrows the value, which stays in its slot.
     @require index < .capacity, "a slot in it"
-    pub fn at(&self, index: usize) -> &T = self.ptr.at(index)
+    pub fn at(&self, index: usize) -> &T = .ptr.at(index)
 
     @require index < .capacity, "a slot in it"
     @unchanged .capacity
-    pub fn at_mut(&mut self, index: usize) -> &mut T = self.ptr.at_mut(index)
+    pub fn at_mut(&mut self, index: usize) -> &mut T = .ptr.at_mut(index)
 
     /// The first `len` slots, which must all hold values.
     @require len <= .capacity, "slots in it"
-    pub fn slice(&self, len: usize) -> &[T] = self.ptr.view(len)
+    pub fn slice(&self, len: usize) -> &[T] = .ptr.view(len)
 
     @require len <= .capacity, "slots in it"
     @unchanged .capacity
-    pub fn slice_mut(&mut self, len: usize) -> &mut [T] = self.ptr.view_mut(len)
+    pub fn slice_mut(&mut self, len: usize) -> &mut [T] = .ptr.view_mut(len)
 }
 
 impl<T> Drop for Alloc<T> {
-    fn drop(self: &mut Alloc<T>) = self.ptr.free()
+    fn drop(self: &mut Alloc<T>) = .ptr.free()
 }
 
 impl<T: Copy> Alloc<T> {

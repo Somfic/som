@@ -22,7 +22,7 @@ impl World {
         let a = .kinds.find(a_id) else fail "no column for `{mem::type_name<A>()}`"
         let b = .kinds.find(b_id) else fail "no column for `{mem::type_name<B>()}`"
         for i in 0..self.groups.len {
-            let g = *(.groups.get(i) else continue)
+            let g = .groups[i]
             if g.a == a || g.b == a { fail "`{mem::type_name<A>()}` is in a group already" }
             if g.a == b || g.b == b { fail "`{mem::type_name<B>()}` is in a group already" }
         }
@@ -40,14 +40,14 @@ impl World {
     /// `e` has just been given a value in column `column`: each group of it that `e` now has both of has it at its front.
     mod fn join_groups(&mut self, e: Entity, column: usize) {
         for i in 0..self.groups.len {
-            let g = *(.groups.get(i) else continue)
+            let g = .groups[i]
             continue if g.a != column && g.b != column
             let at_a = (.columns.get(g.a) else continue).slot_of(e) else continue
             let at_b = (.columns.get(g.b) else continue).slot_of(e) else continue
             continue if at_a < g.len
             (.columns.get_mut(g.a) else continue).swap_slots(at_a, g.len)
             (.columns.get_mut(g.b) else continue).swap_slots(at_b, g.len)
-            let group = .groups.get_mut(i) else continue
+            let group = &mut .groups[i]
             group.len += 1
         }
     }
@@ -55,7 +55,7 @@ impl World {
     /// `e`'s value in column `column` is about to be taken away: each group of it that has `e` at its front lets it go, to just past the end of the front.
     mod fn leave_groups(&mut self, e: Entity, column: usize) {
         for i in 0..self.groups.len {
-            let g = *(.groups.get(i) else continue)
+            let g = .groups[i]
             continue if g.a != column && g.b != column
             let at_a = (.columns.get(g.a) else continue).slot_of(e) else continue
             let at_b = (.columns.get(g.b) else continue).slot_of(e) else continue
@@ -63,19 +63,19 @@ impl World {
             let last = g.len - 1
             (.columns.get_mut(g.a) else continue).swap_slots(at_a, last)
             (.columns.get_mut(g.b) else continue).swap_slots(at_b, last)
-            let group = .groups.get_mut(i) else continue
+            let group = &mut .groups[i]
             group.len = last
         }
     }
 
     /// How many entities have both an `A` and a `B`, if the two are grouped (in either order): they're the first that many of both columns.
     mod fn grouped<A: Inspect, B: Inspect>(&self) -> usize? {
-        return none if self.groups.len == 0
+        return none if .groups.len == 0
         let a = .kinds.find(mem::type_id<A>())?
         let b = .kinds.find(mem::type_id<B>())?
         for i in 0..self.groups.len {
-            let g = *(.groups.get(i) else continue)
-            if g.a == a && g.b == b || g.a == b && g.b == a { return g.len }
+            let g = .groups[i]
+            return g.len if g.a == a && g.b == b || g.a == b && g.b == a
         }
         none
     }

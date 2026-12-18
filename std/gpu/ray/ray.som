@@ -784,11 +784,7 @@ pub struct Mesh {
 impl Mesh {
     /// The mesh of these triangles, with its tree built.
     pub fn new(positions: &[Vec3], indices: &[u32]) -> Mesh {
-        let mut mesh = Mesh {
-            positions: positions
-            indices: indices
-            tree: Tree { nodes: List::empty(), order: List::empty() }
-        }
+        let mut mesh = Mesh { positions: positions, indices, tree: Tree { nodes: List::empty(), order: List::empty() } }
         let mut boxes: List<Bounds> = List::with_capacity(mesh.triangles)
         for t in 0..mesh.triangles {
             // One that's missing a corner as an empty box, so each triangle is still where it is.
@@ -1048,7 +1044,7 @@ impl Scene {
 
     /// Whether `ray` meets any triangle at all.
     pub fn blocked(&self, ray: Ray) -> bool = .tree.any(ray, p => {
-        return .merged.tree.any(ray, r => self.meet_merged(r, ray, ray.far) != none) if .merged.stands_at(p)
+        return .merged.tree.any(ray, r => .meet_merged(r, ray, ray.far) != none) if .merged.stands_at(p)
         let placed = *(.placed.get(p) else return false)
         let mesh = .meshes.get(placed.mesh) else return false
         mesh.blocked(ray.moved(placed.inverse))
@@ -1316,7 +1312,7 @@ impl Packed {
         }
         for item in &tree.order {
             .order.push(item)
-            let corners = *(.triangles.get((first + item)) else &Triangle { a: vec3(0.0), b: vec3(0.0), c: vec3(0.0) })
+            let corners = *(.triangles.get(first + item) else &Triangle { a: vec3(0.0), b: vec3(0.0), c: vec3(0.0) })
             .leaves.push(Leaf::of(corners, item))
         }
     }

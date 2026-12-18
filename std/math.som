@@ -179,7 +179,7 @@ impl f32 {
     }
 
     /// What's left after its `floor`: from 0 up to 1.
-    pub fn fract(self) -> f32 = self - self.floor()
+    pub fn fract(self) -> f32 = self - .floor()
 
     pub fn min(self, other: f32) -> f32 {
         @if GPU { return wgsl::min(self, other) } else { return c::fminf(self, other) }
@@ -190,7 +190,7 @@ impl f32 {
     }
 
     /// Kept from `low` to `high`.
-    pub fn clamp(self, low: f32, high: f32) -> f32 = self.max(low).min(high)
+    pub fn clamp(self, low: f32, high: f32) -> f32 = .max(low).min(high)
 
     /// From `self` to `to` by `t`: `self` at 0, `to` at 1.
     pub fn mix(self, to: f32, t: f32) -> f32 = self + (to - self) * t

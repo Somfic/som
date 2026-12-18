@@ -100,7 +100,7 @@ impl<I: Iterator> Adapters for I {
         for value in self { result = combine(result, value) }
         result
     }
-    fn reduce<O: Default, F: fn(O, I::Item) -> O>(self, combine: F) -> O = self.reduce(O::default(), combine)
+    fn reduce<O: Default, F: fn(O, I::Item) -> O>(self, combine: F) -> O = .reduce(O::default(), combine)
     fn sum<S: Sum<I::Item>>(self) -> S {
         let mut total: S = Sum::start()
         for value in self { total = Sum::plus(&total, &value) }

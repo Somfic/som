@@ -144,12 +144,12 @@ impl Bitmap {
 
     /// Whether `x`, `y` is lit: not, off its edges.
     fn at(&self, x: i32, y: i32) -> bool {
-        return false if x < 0 || y < 0 || x >= self.width || y >= self.height
+        return false if x < 0 || y < 0 || x >= .width || y >= .height
         *(.lit.get((y * .width + x) as usize) else &false)
     }
 
     fn set(&mut self, x: i32, y: i32, on: bool) {
-        return if x < 0 || y < 0 || x >= self.width || y >= self.height
+        return if x < 0 || y < 0 || x >= .width || y >= .height
         let at = (y * .width + x) as usize
         if at < .lit.len {
             .lit[at] = on
@@ -244,7 +244,7 @@ struct Rom {
 impl Rom {
     fn new() -> Rom = Rom { code: List::empty(), labels: List::empty(), fixups: List::empty(), blobs: List::empty() }
 
-    fn op(&mut self, word: i32) = self.code.push(word)
+    fn op(&mut self, word: i32) = .code.push(word)
 
     fn ops(&mut self, words: &[i32]) {
         for word in words {
@@ -279,9 +279,9 @@ impl Rom {
         .code.push(opcode)
     }
 
-    fn jump(&mut self, label: usize) = self.refer(0x1000, label)
-    fn call(&mut self, label: usize) = self.refer(0x2000, label)
-    fn index(&mut self, label: usize) = self.refer(0xA000, label)
+    fn jump(&mut self, label: usize) = .refer(0x1000, label)
+    fn call(&mut self, label: usize) = .refer(0x2000, label)
+    fn index(&mut self, label: usize) = .refer(0xA000, label)
 
     /// `bytes`, after the instructions: the label of where they are.
     fn data(&mut self, bytes: List<u8>) -> usize {

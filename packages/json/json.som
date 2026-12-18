@@ -60,7 +60,7 @@ impl ParseError {
 
 impl Display for ParseError {
     prop display_len: usize = .text().len
-    fn display(&self, to: *u8) = self.text().display(to)
+    fn display(&self, to: *u8) = .text().display(to)
 }
 
 impl Value {
@@ -92,8 +92,8 @@ impl Value {
     /// member. If the document wrote the key more than once, the last one is it.
     pub fn get(&self, key: &string) -> &Value? = match self {
         Object(members) => {
-            let i = last_member(members, key) else return none
-            let member = members.get(i) else return none
+            let i = last_member(members, key)?
+            let member = members.get(i)?
             &member.value
         }
         _ => none
@@ -102,8 +102,8 @@ impl Value {
     /// `get`, for a key written out: `doc.get("meshes")`.
     pub fn get(&self, key: string) -> &Value? = match self {
         Object(members) => {
-            let i = last_member(members, &key) else return none
-            let member = members.get(i) else return none
+            let i = last_member(members, &key)?
+            let member = members.get(i)?
             &member.value
         }
         _ => none
@@ -259,7 +259,7 @@ impl Eq for Value {
 /// The compact JSON.
 impl Display for Value {
     prop display_len: usize = .to_string().len
-    fn display(&self, to: *u8) = self.to_string().display(to)
+    fn display(&self, to: *u8) = .to_string().display(to)
 }
 
 fn same_items(a: &List<Value>, b: &List<Value>) -> bool {
@@ -713,11 +713,11 @@ fn convert(bytes: &[u8], start: usize, end: usize, plain: bool, scratch: &mut Li
         let exponent = power - after_point
         return sign * digits as f64 if exponent == 0
         if exponent > 0 && exponent <= 22 {
-            let scale = POWERS[exponent as usize]
+            let scale = POWERS[exponent]
             return sign * digits as f64 * scale
         }
         if exponent < 0 && exponent >= -22 {
-            let scale = POWERS[(0 - exponent) as usize]
+            let scale = POWERS[(0 - exponent)]
             return sign * digits as f64 / scale
         }
     }
@@ -744,7 +744,7 @@ fn write_value(value: &Value, out: &mut List<u8>, pretty: bool, level: usize) = 
         }
         out.push(91)
         for i in 0..items.len {
-            let item = items.get(i) else break
+            let item = &items[i]
             if i > 0 { out.push(44) }
             if pretty { new_line(out, level + 1) }
             write_value(item, out, pretty, level + 1)
@@ -759,7 +759,7 @@ fn write_value(value: &Value, out: &mut List<u8>, pretty: bool, level: usize) = 
         }
         out.push(123)
         for i in 0..members.len {
-            let member = members.get(i) else break
+            let member = &members[i]
             if i > 0 { out.push(44) }
             if pretty { new_line(out, level + 1) }
             write_string(out, &member.key)

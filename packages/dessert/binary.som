@@ -83,7 +83,7 @@ impl Binary {
     fn push_le(&mut self, v: u64, bytes: u32) {
         let mut rest = v
         for _ in 0..bytes {
-            .push((rest & 0xff))
+            .push(rest & 0xff)
             rest = rest >> 8
         }
     }
@@ -180,7 +180,7 @@ impl Serializer for Binary {
 
     fn unsigned(&mut self, v: u64, bits: u32) -> !Error = .push_le(v, (bits + 7) / 8)
 
-    fn float32(&mut self, v: f32) -> !Error = .push_le(bits_of_f32(v) as u64, 4)
+    fn float32(&mut self, v: f32) -> !Error = .push_le(bits_of_f32(v), 4)
 
     fn float64(&mut self, v: f64) -> !Error = .push_le(bits_of_f64(v), 8)
 
@@ -210,7 +210,7 @@ impl Serializer for Binary {
 
     fn end_struct(&mut self) -> !Error {}
 
-    fn begin_seq(&mut self, len: usize) -> !Error = .push_varint(len as u64)
+    fn begin_seq(&mut self, len: usize) -> !Error = .push_varint(len)
 
     fn end_seq(&mut self) -> !Error {}
 
@@ -220,7 +220,7 @@ impl Serializer for Binary {
 
     fn element(&mut self) -> !Error {}
 
-    fn begin_map(&mut self, len: usize) -> !Error = .push_varint(len as u64)
+    fn begin_map(&mut self, len: usize) -> !Error = .push_varint(len)
 
     fn map_key(&mut self) -> !Error {}
 
@@ -228,13 +228,9 @@ impl Serializer for Binary {
 
     fn end_map(&mut self) -> !Error {}
 
-    fn unit_variant(&mut self, enum_name: &string, variant: &string, index: usize) -> !Error = .push_varint(
-        index as u64
-    )
+    fn unit_variant(&mut self, enum_name: &string, variant: &string, index: usize) -> !Error = .push_varint(index)
 
-    fn begin_variant(&mut self, enum_name: &string, variant: &string, index: usize) -> !Error = .push_varint(
-        index as u64
-    )
+    fn begin_variant(&mut self, enum_name: &string, variant: &string, index: usize) -> !Error = .push_varint(index)
 
     fn end_variant(&mut self) -> !Error {}
 }

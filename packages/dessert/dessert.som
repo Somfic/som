@@ -196,19 +196,19 @@ fn segment_of(step: &string) -> Segment {
         let at = usize::parse(Share::share(&text)) else 0
         return Index(at)
     }
-    if kind == 118 { return Variant(text) }
+    return Variant(text) if kind == 118
     Field(text)
 }
 
 impl Display for Error {
     prop display_len: usize = .to_text().len
-    fn display(&self, to: *u8) = self.to_text().display(to)
+    fn display(&self, to: *u8) = .to_text().display(to)
 }
 
 impl Error {
     /// `path: message`, or just the message at the top.
     fn to_text(&self) -> string {
-        return Share::share(&self.message) if self.steps.len == 0
+        return Share::share(&.message) if .steps.len == 0
         "{.path()}: {.message}"
     }
 }
