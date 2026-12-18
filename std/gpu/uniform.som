@@ -37,6 +37,8 @@ pub enum Uniform {
     Image(u32, u32)
     /// An `Atomic`, by its `id`: bound as a `Buffer` is, that it changes.
     Atomic(u32)
+    /// A `Written` texture, by its `id`: bound as one a kernel stores to.
+    Written(u32)
     /// An `Accelerated`, by its `id`: bound as an acceleration structure.
     Accelerated(u32)
     /// A `Matrix`: `count` columns of `size` numbers, each column 16 bytes after the one

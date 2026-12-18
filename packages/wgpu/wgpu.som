@@ -98,6 +98,8 @@ mod @const LAYERS_ID: u32 = 134217728
 mod @const CUBE_ID: u32 = 67108864
 /// Marks a bound `id` as a `DepthMap`'s: a depth texture of layers, compared with the sampler that does.
 mod @const DEPTH_ID: u32 = 268435456
+/// Marks a bound `id` as a `gpu::Written` texture's: a storage texture a kernel stores to.
+mod @const WRITTEN_ID: u32 = 33554432
 /// wgpu-native's ray tracing, as its `wgpu.h` numbers it: the feature, the chained structs
 /// binding a TLAS, and the flags and buffer usage its structures are built with.
 @const RAY_QUERY_FEATURE: u32 = 196636

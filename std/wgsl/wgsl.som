@@ -29,6 +29,10 @@ extern "wgsl" {
     ) -> Vector<4, f32>
     /// Texture `texture`'s pixel at column and row `at`, of mipmap level `lod`, unfiltered.
     pub fn textureLoad<T, S>(texture: &gpu::Texture<T, S>, at: [i32; 2], lod: i32) -> Vector<4, f32>
+    /// Stores `value` to texture `texture`'s pixel at column and row `at`; past its edges, nothing.
+    pub fn textureStore<T, S>(texture: &gpu::Written<T, S>, at: [i32; 2], value: Vector<4, f32>)
+    /// How many columns and rows texture `texture`, which a kernel writes, has.
+    pub fn textureDimensionsWritten<T, S>(texture: &gpu::Written<T, S>) -> [i32; 2]
     /// Layer `layer` of texture array `texture`'s colour at `uv`, filtered, at its full size.
     pub fn textureSampleArray(texture: &gpu::TextureArray, uv: Vector<2, f32>, layer: i32) -> Vector<4, f32>
     /// Layer `layer` of texture array `texture`'s colour at `uv`, smoothed as `textureSampleSmooth`'s is.

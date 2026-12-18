@@ -26,6 +26,9 @@ pub struct ImplInfo {
     /// `impl<C: Index> IterRef for C`: the traits a type has to have for it to be the
     /// type's. `None` for one written for a type.
     pub blanket: Option<Vec<DefId>>,
+    /// One written for a type, `impl<T: Four> Can for W<T>`: the traits each of `params` has to
+    /// have, in their order, for it to be the type's. Empty for a blanket one.
+    pub bounds: Vec<Vec<DefId>>,
     /// `impl Eq for T where T: @fields Eq`: the traits each of a type's fields has to have,
     /// for a struct's or enum's to be it.
     pub fields: Vec<DefId>,
@@ -249,6 +252,15 @@ fn find_impl_within(
     resolve: &dyn Fn(TypeId) -> TypeId,
     depth: usize,
 ) -> Option<(ImplId, Vec<TypeId>)> {
+    // `ty` has `b`: one of the language's built in, or found the same way.
+    let has_for = |b: DefId, ty: TypeId| {
+        impls.lang.get(&b).is_some_and(|&lang| {
+            let ty = table.get(resolve(ty));
+            builtin_operator(impls.builtin_view(ty), lang)
+                || (lang == LangTrait::Copy && always_copied(impls, table, ty, resolve))
+                || (lang == LangTrait::Enum && is_enum(impls, ty))
+        }) || find_impl_within(impls, table, b, ty, &[], resolve, depth + 1).is_some()
+    };
     let fitting = |i: ImplId, info: &ImplInfo| {
         let target = info.target.filter(|_| info.trait_ == Some(trait_))?;
         let mut bound = vec![None; info.params.len()];
@@ -256,6 +268,21 @@ fn find_impl_within(
             && (info.trait_args.iter().zip(trait_args)).all(|(&pattern, &arg)| {
                 match_type(table, pattern, arg, &info.params, &mut bound, resolve)
             });
+        // Each parameter it's for meets its bounds, where what it is is known: `W<B>` isn't
+        // `Can` by `impl<T: Four> Can for W<T>` unless `B` is `Four`.
+        let fits = fits
+            && (depth >= DEEPEST_BLANKET
+                || (info.bounds.iter().zip(&bound)).all(|(traits, given)| match given {
+                    Some(given)
+                        if !matches!(
+                            table.get(resolve(*given)),
+                            Ty::Var(_) | Ty::Param(_) | Ty::Error
+                        ) =>
+                    {
+                        traits.iter().all(|&b| has_for(b, *given))
+                    }
+                    _ => true,
+                }));
         fits.then(|| {
             let args = bound
                 .into_iter()
@@ -293,14 +320,7 @@ fn find_impl_within(
         let found = fitting(i, info)?;
         // `impl<T: Add + Default> Sum<T> for T`: a number's `Add` is built in, not written, as
         // is its `Copy`.
-        let has = |b: DefId| {
-            impls.lang.get(&b).is_some_and(|&lang| {
-                let ty = table.get(resolve(ty));
-                builtin_operator(impls.builtin_view(ty), lang)
-                    || (lang == LangTrait::Copy && always_copied(impls, table, ty, resolve))
-                    || (lang == LangTrait::Enum && is_enum(impls, ty))
-            }) || find_impl_within(impls, table, b, ty, &[], resolve, depth + 1).is_some()
-        };
+        let has = |b: DefId| has_for(b, ty);
         // One for a marked type is for nothing else; a `@fields` bound outside an `@for` over an
         // attribute is an error, and gives nothing.
         let for_this = match info.attribute {
@@ -472,7 +492,8 @@ fn always_copied(
         | Ty::Bool
         | Ty::Pointer
         | Ty::Ref { mutable: false, .. } => true,
-        Ty::Struct(def, _) => impls.copy_structs.contains(def),
+        // A distinct type made like a number, `bool` or `char` is copied as that is.
+        Ty::Struct(def, _) => impls.copy_structs.contains(def) || impls.distinct_primitives.contains_key(def),
         &Ty::Optional(inner) | &Ty::Array { element: inner, .. } => {
             let inner = resolve(inner);
             always_copied(impls, table, table.get(inner), resolve)
@@ -619,3 +640,4 @@ pub fn on_values(
     declared_in_trait(ast, names, impls, func)
         .is_none_or(|(_, declared)| ast.funcs[declared].on_values)
 }
+

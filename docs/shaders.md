@@ -617,6 +617,24 @@ kept in a variable or put in another struct, and only the GPU samples one: on th
 `sample` fails. A struct the uniforms hold twice can't have its texture read, which is said
 where it's read.
 
+**Written by a kernel.** `texture.written()` is the texture for a kernel (or a fragment
+shader) to store to, a `gpu::Written<T, S>`: `out.set(p, value)` makes pixel `p` `value`, and
+past an edge does nothing. It has no `get`: a pass writes a texture or reads it, never both,
+as WebGPU has it, and binding one both ways stops the program. Only a texture kept as a kernel
+can write it has `written()`, `S: gpu::Writable<T>`: four channels of bytes or halves, or floats
+of any, made by `gpu.blank`. A mask in one byte, `Texture<f32, gpu::Byte>`, has none, and is
+drawn to instead.
+
+```
+let light: gpu::Texture<Color<Linear>> = gpu.blank(w, h)
+let lit = light.written()
+gpu.each((w * h) as usize, (i) => {
+    let p = vec2i(i as i32 % w, i as i32 / w)
+    lit.set(p, linear(1.0, 0.5, 0.0))
+})
+// The next pass reads `light`.
+```
+
 **Three ways to sample.** `sample(uv)` is the nearest pixel of the whole picture (clamped at
 the edges): for pixel art, and data in a texture. `sample_smooth(uv)` is for a surface seen
 from any distance: blended between pixels, and between **mipmap levels** (the picture half as

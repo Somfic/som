@@ -500,6 +500,7 @@ impl Translator<'_> {
             _ => ty,
         };
         self.is_lang(ty, LangStruct::Texture)
+            || self.is_lang(ty, LangStruct::Written)
             || self.is_lang(ty, LangStruct::DepthMap)
             || self.is_lang(ty, LangStruct::TextureArray)
             || self.is_lang(ty, LangStruct::Cube)
@@ -530,6 +531,7 @@ impl Translator<'_> {
             }
             let held = matches!(self.mir.types.get(field), Ty::Struct(..))
                 && (self.is_lang(field, LangStruct::Texture)
+                    || self.is_lang(field, LangStruct::Written)
                     || self.is_lang(field, LangStruct::DepthMap)
                     || self.is_lang(field, LangStruct::TextureArray)
                     || self.is_lang(field, LangStruct::Cube)
@@ -674,6 +676,22 @@ impl Translator<'_> {
             let name = self.unique(format!("tex_{}", ident(path)));
             self.textures.insert(path.to_string(), name.clone());
             w.bound.push(format!("var {name}: texture_2d<f32>"));
+            self.uniform_node(path, ty, name, UniformKind::Member);
+            return Ok(None);
+        }
+        // A texture a kernel writes: stored to in its format, which WGSL names. Not by a vertex
+        // shader, which WebGPU doesn't let.
+        if self.is_lang(ty, LangStruct::Written) {
+            if self.mir.stages.get(&self.entry) == Some(&som_lang::Stage::Vertex) {
+                return Err(NoGpu::new(
+                    msg![code("gpu::Written"), " textures in a vertex shader"],
+                    Some(msg!["WebGPU only lets a kernel or a fragment shader write a texture"]),
+                ));
+            }
+            let declared = self.ty(ty)?;
+            let name = self.unique(format!("tex_{}", ident(path)));
+            self.textures.insert(path.to_string(), name.clone());
+            w.bound.push(format!("var {name}: {declared}"));
             self.uniform_node(path, ty, name, UniformKind::Member);
             return Ok(None);
         }

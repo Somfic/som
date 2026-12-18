@@ -148,6 +148,39 @@ impl Translator<'_> {
         matches!(self.mir.types.get(ty), Ty::Struct(def, _) if self.mir.lang_structs.get(def) == Some(&lang))
     }
 
+    /// The texel format of `gpu::Written<T, S>` `ty`, as WGSL names it: from how `S` keeps it
+    /// (`Byte`, `Half`, `Float`) and how many channels `T` is kept in, as wgpu makes the texture.
+    fn written_format(&self, ty: TypeId) -> Result<&'static str, NoGpu> {
+        let Ty::Struct(_, args) = self.mir.types.get(ty).clone() else {
+            unreachable!("a Written is a struct")
+        };
+        let channels = match args.first().map(|&t| self.mir.types.get(t).clone()) {
+            Some(Ty::Float(FloatTy::F32)) => 1,
+            _ => match args.first().and_then(|&t| self.native_vector(t)) {
+                Some((Scalar::Float, 2)) => 2,
+                Some((Scalar::Float, 3 | 4)) => 4,
+                _ => 0,
+            },
+        };
+        let kept = match args.get(1).map(|&s| self.mir.types.get(s).clone()) {
+            Some(Ty::Struct(def, args)) => self.mir.struct_def(def, &args).name.rsplit("::").next().map(str::to_string),
+            _ => None,
+        };
+        Ok(match (kept.as_deref(), channels) {
+            (Some("Byte"), 4) => "rgba8unorm",
+            (Some("Half"), 4) => "rgba16float",
+            (Some("Float"), 1) => "r32float",
+            (Some("Float"), 2) => "rg32float",
+            (Some("Float"), 4) => "rgba32float",
+            _ => {
+                return Err(NoGpu::new(
+                    msg!["a ", code("gpu::Written"), " texture of ", code(kept.unwrap_or_default())],
+                    Some(msg!["a kernel writes four channels of bytes or halves, or floats"]),
+                ));
+            }
+        })
+    }
+
     /// The WGSL type of `ty`, declaring the structs it needs first.
     pub(crate) fn ty(&mut self, ty: TypeId) -> Result<String, NoGpu> {
         if let Some(scalar) = self.scalar(ty)? {
@@ -158,6 +191,9 @@ impl Translator<'_> {
         }
         if self.is_lang(ty, LangStruct::Texture) {
             return Ok("texture_2d<f32>".into());
+        }
+        if self.is_lang(ty, LangStruct::Written) {
+            return Ok(format!("texture_storage_2d<{}, write>", self.written_format(ty)?));
         }
         if self.is_lang(ty, LangStruct::DepthMap) {
             return Ok("texture_depth_2d_array".into());
