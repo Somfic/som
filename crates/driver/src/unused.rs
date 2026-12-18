@@ -208,6 +208,14 @@ fn variables(
         .filter(|(name, sub)| ast.patterns.span(*sub).start_offset == name.span.start_offset)
         .map(|(name, _)| key(&name.span))
         .collect();
+    // The types parts name, `test::count`: a parameter's, if it's one of a function's.
+    let part_types: HashSet<_> = (names.defs.iter_with_ids())
+        .filter(|&(def, _)| names.part_owner(def).is_some())
+        .filter_map(|(_, d)| match d.kind {
+            DefKind::Alias { ty } => Some(ty),
+            _ => None,
+        })
+        .collect();
     let mut by_span: HashMap<(String, usize), Variable> = HashMap::new();
     for (def, d) in names.defs.iter_with_ids() {
         let mutable = match d.kind {
@@ -233,6 +241,12 @@ fn variables(
                 }
                 // `fn embed(path: string) -> [u8; @file_size(path)]`: its types name it too.
                 if f.from_params.iter().any(|&(_, p)| p == index) {
+                    continue;
+                }
+                // Named elsewhere by its name: `@contract kernel(i) => …`, or as a type,
+                // `Window::open::scale`. Renamed, those would name nothing.
+                let in_contract = (names.call_facts(func).iter()).any(|&(p, _)| p == Some(index));
+                if in_contract || f.params[index].ty.is_some_and(|ty| part_types.contains(&ty)) {
                     continue;
                 }
                 let param = &f.params[index];
@@ -494,7 +508,12 @@ fn jumps(ast: &Ast, found: &mut Vec<Unused>) {
         if !in_order {
             continue;
         }
-        let end = last.start_offset + last.length;
+        // With the last statement's `;`, which would be left alone otherwise: `@unreachable;`.
+        let text = last.source.content();
+        let mut end = last.start_offset + last.length;
+        if text[end..].trim_start_matches([' ', '\t']).starts_with(';') {
+            end += text[end..].find(';').map_or(0, |n| n + 1);
+        }
         let span = Span::from_range(first.start_offset..end, first.source.clone());
         found.push(Unused {
             kind: UnusedKind::Unreachable,

@@ -275,3 +275,17 @@ fn a_get_whose_index_is_always_inside_is_an_index() {
     assert!(fixed.contains("t += xs[i]\n"), "{fixed}");
     assert!(fixed.contains("let v = &list[i]\n"), "{fixed}");
 }
+
+#[test]
+fn an_else_of_a_bool_or_an_optional_optional_is_needed_even_with_a_value() {
+    // `if flag` of a `bool?` isn't allowed, and `nested` alone would still be an `i32?`.
+    let source = "fn main() -> i32 {\n\
+                      let flag: bool? = false\n\
+                      let inner: i32? = none\n\
+                      let nested: i32?? = inner\n\
+                      let mut r = 0\n\
+                      if flag else true { r += 1 }\n\
+                      r + ((nested else 5) else 1) - 1\n\
+                  }\n";
+    assert_eq!(found(source), Vec::<String>::new());
+}

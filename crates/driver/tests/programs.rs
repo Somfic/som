@@ -831,3 +831,79 @@ fn a_cast_whose_value_has_no_type_yet_is_needed() {
     // Without it `i` would be a `usize`, and `+ i` an `i32` and a `usize`.
     assert_eq!(casts, Vec::<String>::new());
 }
+
+#[test]
+fn a_parameter_named_by_a_contract_or_a_part_is_not_unused() {
+    let found = unused(&[(
+        "main.som",
+        "@contract kernel(i) => i < count, \"one of the runs\"\n\
+         fn each<F: fn(usize)>(count: usize, kernel: F) {}\n\
+         fn open(path: string, scale: f32) -> usize = path.len\n\
+         fn main() -> i32 {\n\
+             each(3, (_i) => {})\n\
+             let s: open::scale = 1.5\n\
+             open(\"x\", s) as i32 - 1\n\
+         }\n",
+    )]);
+    assert_eq!(kinds(&found, "UnusedVariable"), Vec::<String>::new());
+}
+
+#[test]
+fn a_semicolon_that_throws_a_blocks_last_value_away_is_needed() {
+    let semicolons = needless_semicolons(
+        "fn twice(n: i32) -> i32 = n * 2\n\
+         fn each(f: fn(i32)) { f(1) }\n\
+         fn main() -> i32 {\n\
+             each((i) => { twice(i); })\n\
+             each((i) => { let mut m = i; m += 1; })\n\
+             0\n\
+         }\n",
+    );
+    // Not after `twice(i)`: the closure would give its `i32`.
+    assert_eq!(semicolons, [5]);
+}
+
+#[test]
+fn removing_unreachable_code_takes_its_semicolon_too() {
+    let source = "fn pick(first: bool) -> i32 {\n\
+                      if first {\n\
+                          return 1\n\
+                      } else {\n\
+                          return 2\n\
+                      }\n\
+                      @unreachable;\n\
+                  }\n\
+                  fn main() -> i32 = pick(false) - 2\n";
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("main.som");
+    std::fs::write(&file, source).unwrap();
+    let analysis = analyze(&program_root(&file), &Options::default());
+    let fix = (analysis.warnings.iter())
+        .find(|w| w.kind() == "Unreachable")
+        .and_then(|w| w.to_diagnostic().fixes.into_iter().next())
+        .expect("a fix");
+    let mut text = source.to_string();
+    for (span, with) in fix.edits.into_iter().rev() {
+        text.replace_range(span.start_offset..span.start_offset + span.length, &with);
+    }
+    assert!(!text.contains(';'), "{text}");
+    std::fs::write(&file, &text).unwrap();
+    let again = analyze(&program_root(&file), &Options::default());
+    assert!(again.errors.is_empty(), "{text}\n{:?}", again.errors);
+}
+
+#[test]
+fn a_use_that_alone_brings_a_module_in_is_not_unused() {
+    // Nothing is named through `use checks`, but without it the module and its tests aren't
+    // part of the program.
+    let found = unused(&[
+        (
+            "main.som",
+            "use som::io\nuse checks\nfn main() { println(\"{area()}\") }\n",
+        ),
+        ("parts.som", "use shapes\npub fn area() -> i32 = shapes::area()\n"),
+        ("checks/lib.som", "@test\nfn one_is_one() { assert(1 == 1, \"one\") }\n"),
+        ("shapes/lib.som", "pub fn area() -> i32 = 1\n"),
+    ]);
+    assert_eq!(kinds(&found, "UnusedImport"), Vec::<String>::new());
+}
