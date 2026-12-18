@@ -1185,7 +1185,7 @@ impl Rasteriser {
                         instance
                         before_instance
                         joints: character.skeleton.count as u32
-                        palette: gpu::Buffer { id: character.palette.id, len: character.palette.len }
+                        palette: character.palette.handle()
                         dual: if character.dual { 1 } else { 0 }
                         part_base: base + i as u32
                     }

@@ -119,7 +119,7 @@ impl pipeline::Pass<realtime::Frame> for Outline {
     )
     fn name(&self) -> string = "outline"
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {
-        self.materials = realtime::handle(&frame.materials)
+        self.materials = frame.materials.handle()
         let eye = frame.camera.eye
         let surfaces = &frame.gbuffer.surfaces
         let lit = &frame.output.direct

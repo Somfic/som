@@ -141,6 +141,10 @@ pub struct Reading<T> {
 }
 
 impl<T> Buffer<T> {
+    /// Another handle to the same items, for what takes one by value (a draw's uniforms, a kernel's captures) while this one stays where it is. It
+    /// gets round the borrow checker: a kernel that fills what it reads through one is refused by the GPU, not by the compiler.
+    pub fn handle(&self) -> Buffer<T> = Buffer { id: .id, len: .len }
+
     /// Item `i`. Only on the GPU, where the items are: the host reads them back.
     @require i < .len, "a position in it"
     pub fn get(&self, i: usize) -> T {
@@ -317,6 +321,10 @@ pub struct Atomic<T> {
 }
 
 impl<T> Atomic<T> {
+    /// Another handle to the same items, for what takes one by value (a draw's uniforms, a kernel's captures) while this one stays where it is. It
+    /// gets round the borrow checker: a kernel that fills what it reads through one is refused by the GPU, not by the compiler.
+    pub fn handle(&self) -> Atomic<T> = Atomic { id: .id, len: .len }
+
     /// Its items as a `Buffer`: the same memory, read as any buffer's is.
     pub fn plain(&self) -> Buffer<T> = Buffer { id: .id, len: .len }
 
@@ -599,6 +607,10 @@ pub struct Image<T> {
 impl<T> Image<T> {
     /// How many items: `width` × `height`.
     pub prop len = .width * .height
+
+    /// Another handle to the same items, for what takes one by value (a draw's uniforms, a kernel's captures) while this one stays where it is. It
+    /// gets round the borrow checker: a kernel that fills what it reads through one is refused by the GPU, not by the compiler.
+    pub fn handle(&self) -> Image<T> = Image { id: .id, width: .width, height: .height }
 
     /// The item at `p`: column `p.x`, row `p.y`, or past an edge the one at it. Only on the GPU,
     /// where the items are.
