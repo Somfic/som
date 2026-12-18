@@ -1338,6 +1338,9 @@ pub struct Traced {
     pub accelerated: gpu::Accelerated
 }
 
+/// A copy names the same scene on the GPU: it's what a kernel captures.
+impl Copy for Traced {}
+
 impl Traced {
     /// How many placed meshes its buffers have room for, ahead of the meshes', when uploaded
     /// by `Scene::packed_with_room`.

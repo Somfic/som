@@ -56,7 +56,7 @@ pub trait Target {
 /// What a pass that made `image` says it made, for a viewer to draw.
 fn showing(name: string, image: &gpu::Image<Vec4>) -> List<pipeline::Output> {
     let mut list: List<pipeline::Output> = List::empty()
-    list.push(pipeline::Output { name, shown: pipeline::Shown::Colour(image.handle()) })
+    list.push(pipeline::Output { name, shown: pipeline::Shown::Colour(*image) })
     list
 }
 
@@ -72,7 +72,7 @@ impl Expose {
 impl<F: Target> pipeline::Pass<F> for Expose {
     fn name(&self) -> string = "expose"
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut F) {
-        let picture = frame.picture().handle()
+        let picture = *frame.picture()
         let seconds = frame.seconds()
         self.time.begin(gpu)
         frame.exposure().adapt(gpu, &picture, seconds)
@@ -102,7 +102,7 @@ impl<F: Target> pipeline::Pass<F> for NoAntialias {
     fn name(&self) -> string = "none"
     fn runs(&self, frame: &F) -> bool = frame.settings().anti_aliasing == AntiAliasing::Off
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut F) {
-        let picture = frame.picture().handle()
+        let picture = *frame.picture()
         self.kernel.fill(gpu, frame.finished_mut(), (p) => picture.get(p))
     }
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &F) -> f32? = self.kernel.time_ms(gpu)
@@ -140,7 +140,7 @@ impl<F: Target> pipeline::Pass<F> for TemporalAntialias {
         let last_camera = motion.last_camera
         let jitter = motion.jitter
         {
-            let picture = frame.picture().handle()
+            let picture = *frame.picture()
             let before = &self.history.before
             let last = &motion.previous
             let surfaces = &motion.surfaces
@@ -240,8 +240,8 @@ impl<F: Target> pipeline::Pass<F> for FxaaAntialias {
     fn name(&self) -> string = "FXAA"
     fn runs(&self, frame: &F) -> bool = frame.settings().anti_aliasing == AntiAliasing::Fxaa
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut F) {
-        let picture = frame.picture().handle()
-        let exposed = frame.exposure().value.handle()
+        let picture = *frame.picture()
+        let exposed = frame.exposure().value
         let tonemap = frame.settings().tonemap as u32
         self.kernel.fill(gpu, frame.finished_mut(), (p) => fxaa(&picture, &exposed, Tonemap::numbered(tonemap), p))
     }

@@ -488,7 +488,7 @@ impl pipeline::Pass<realtime::Frame> for ProbeLight {
         == realtime::GlobalIllumination::LightProbes
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {
         let model = frame.model.at(0)
-        self.held.materials = frame.materials.handle()
+        self.held.materials = frame.materials
         let held = &self.held
         let irradiance = &frame.indirect.cache.irradiance
         let depth = &frame.indirect.cache.depth

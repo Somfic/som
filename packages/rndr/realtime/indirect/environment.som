@@ -219,7 +219,7 @@ impl pipeline::Pass<realtime::Frame> for SkyDiffuse {
         == realtime::GlobalIllumination::Sky
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {
         let model = frame.model.at(0)
-        self.held.materials = frame.materials.handle()
+        self.held.materials = frame.materials
         let held = &self.held
         let surfaces = &frame.gbuffer.surfaces
         let occlusion = &frame.indirect.occlusion
@@ -272,7 +272,7 @@ impl pipeline::Pass<realtime::Frame> for SkySpecular {
     }
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {
         let model = frame.model.at(0)
-        self.held.materials = frame.materials.handle()
+        self.held.materials = frame.materials
         let held = &self.held
         let surfaces = &frame.gbuffer.surfaces
         let occlusion = &frame.indirect.occlusion

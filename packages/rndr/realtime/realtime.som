@@ -491,15 +491,7 @@ impl Frame {
     pub fn share_scene(&mut self, model: &scene::Model, traced: &ray::Traced) {
         let now = Fingerprint::of(model)
         if self.traced_for.is(&now) { return }
-        self.rays.scene = ray::Traced {
-            nodes: traced.nodes.handle()
-            order: traced.order.handle()
-            placed: traced.placed.handle()
-            triangles: traced.triangles.handle()
-            leaves: traced.leaves.handle()
-            parts: traced.parts.handle()
-            accelerated: gpu::Accelerated { id: traced.accelerated.id }
-        }
+        self.rays.scene = *traced
         self.traced_for = now
     }
 
@@ -529,7 +521,7 @@ impl Frame {
             self.rays.scene = gpu.upload(&model.scene)
             self.traced_for = now
         }
-        self.rays.materials = self.materials.handle()
+        self.rays.materials = self.materials
         self.rays.looks = tracing::Looks::of(model)
         let mut lamps: List<scene::Light> = List::empty()
         for lamp in &self.lights {

@@ -48,8 +48,8 @@ impl Looks {
     /// The looks of `model`'s materials.
     pub fn of(model: &scene::Model) -> Looks = Looks {
         albedos: model.albedos
-        uvs: model.triangle_uvs.handle()
-        normals: model.triangle_normals.handle()
+        uvs: model.triangle_uvs
+        normals: model.triangle_normals
     }
 }
 

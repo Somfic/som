@@ -11,7 +11,7 @@ impl pipeline::Pass<realtime::Frame> for Raster {
         list.push(
             pipeline::Output {
                 name: "G-buffer"
-                shown: pipeline::Shown::Surfaces(frame.gbuffer.surfaces.handle(), frame.camera)
+                shown: pipeline::Shown::Surfaces(frame.gbuffer.surfaces, frame.camera)
             }
         )
         list

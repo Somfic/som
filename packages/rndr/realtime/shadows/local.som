@@ -286,7 +286,7 @@ impl pipeline::Pass<realtime::Frame> for LocalShadows {
                     for m in 0..character.meshes.len {
                         if !character.shows(m) { continue }
                         let mesh = character.meshes.get(m) else continue
-                        let palette = character.palette.handle()
+                        let palette = character.palette
                         let view = LocalView {
                             eye: caster.light.position
                             forward: axes.forward

@@ -524,9 +524,9 @@ impl MovingMesh {
         normals: &gpu::Buffer<Vec3>
         to_root: Mat4
     ) {
-        let vertex_of = self.vertex_of.handle()
-        let at = positions.handle()
-        let facing = normals.handle()
+        let vertex_of = self.vertex_of
+        let at = positions
+        let facing = normals
         gpu.update(&mut self.corners, (c: usize, corner: SkinnedCorner) => {
             let v = vertex_of.clamped(c) as usize
             let n = (to_root * vec4(facing.clamped(v), 0.0)).xyz

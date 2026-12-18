@@ -984,8 +984,8 @@ they may come from that.
   lowered, where the path tracer's happens to come after. `uniform_leaves` now treats a struct with no
   copy yet as a leaf. No corpus case reproduces it (it depends on the order things are lowered in), so
   `som check packages/rndr` is what covers it.
-- A `Buffer` doesn't copy, so a struct of a draw's uniforms can't hold one the renderer keeps: `packages/rndr/realtime`
-  makes a second `gpu::Buffer { id, len }` of it each draw. A `Buffer::handle(&self)` would say so.
+- [x] A `Buffer` doesn't copy, so a struct of a draw's uniforms can't hold one the renderer keeps: `packages/rndr/realtime`
+  makes a second `gpu::Buffer { id, len }` of it each draw. `Buffer`, `Image` and `Atomic` copy now (2026-12-18).
 - A target can't be resized: a new window size makes a new `Target`, which takes another of the 1024 texture
   slots and doesn't give the old one back.
 - The real-time renderer's shadow of a cutout (a leaf, a fence) is its whole quad: `Material::depth` has no fragment
@@ -1005,14 +1005,15 @@ they may come from that.
 A texture drawn to (a `Target`, a layer or face, a `DepthMap`) and bound by the same draw's uniforms is a wgpu
 validation error ("conflicting usages ... COLOR_TARGET"), reported at the next `send()`, often far from the draw
 (`realtime`'s sky maker did it through a `gpu::Cube` field in the uniforms of the draw to that cube). It is an
-aliasing mistake, not an ordering one, so typestate wouldn't catch it; the borrow checker would, as it does for
-`Buffer`, `Image` and `Atomic`, which don't copy and are written through `&mut`.
+aliasing mistake, not an ordering one, so typestate wouldn't catch it. It's caught at run time, as a kernel reading
+the buffer it fills is: `Buffer`, `Image` and `Atomic` are copying handles too (2026-12-18), as the borrow checker's
+guard was gone round by a second handle at about 150 places, the uniforms and captures being structs that hold them by value.
 
 - **Done (the check):** each draw kind (`draw_to_face`, `draw_target`, `draw_depth`, `draw_to_layer`, `draw_to`) already packs its
   uniforms, so it can fail at the call, naming the uniform: "a cube can't be drawn to and read in the same draw:
   `source` is the cube being drawn to". (`not_read_while_drawn_to`, which names the kind of texture, not the uniform:
   a uniform's name isn't kept with its id once packed.)
-- **Still to do, properly:** `Texture`, `TextureArray`, `Cube`, `DepthMap` and `Target` stop being `Copy` ids. Drawing takes
+- **Decided against (2026-12-18):** the textures stay copying handles, and the buffers became ones too. This was the plan: `Texture`, `TextureArray`, `Cube`, `DepthMap` and `Target` stop being `Copy` ids. Drawing takes
   `&mut`, reading in a uniform takes `&`, and a draw that does both doesn't compile. The cost is that uniform structs
   hold textures by value (`gbuffer::Draw`, `scene::Sky`), and `uniform_leaves` follows a reference only at the top level
   of a capture: it has to follow references held in a struct's fields too (a view type that holds `&Cube`, which the
@@ -1301,7 +1302,7 @@ False errors (safe, but rejected):
 ### Found writing the particle system (2026-12-18)
 
 - [ ] **A program whose std doesn't check says "could not compile `x` due to 0 errors".** `som run example/fibonacci` (and `som check`, `som package`) on macOS, with std broken, printed only that. Reading the `@package.som` goes through `Session::std_only`, which gives `None` when std doesn't check, and `package_text` then reports `load_std`'s errors, of which there are none (`crates/driver/src/package.rs`). It should show std's errors, or say std doesn't check. Found by running `som check std`.
-- [ ] **The tidy job's suggested fixes changed what code does, and broke main on macOS and everywhere that reads JSON.** `4b1ca6f1` (CI, 2026-12-17): `@if MACOS { return … } else { @if WEB { … } else { … } }` became `@if MACOS { return … }` then `@if WEB { … } else { … }`, so on macOS the last `else` (`c::__errno_location`, `c::readdir(dir)`) is compiled and doesn't check: `std/io/error.som`, `std/io/dir.som`, and the `@if GPU { return wgsl::… }` in `std/math.som`. In `packages/json/json.som` it took out brackets that mattered (`(b & 0xC0) != 0x80` → `b & 0xC0 != 0x80`), casts (`(b - 48) as u64`), and `else` after branches that don't always leave: 22 of its 35 tests fail and no glTF loads. CI runs on Linux, so std's breakage wasn't seen. Needs: those files put back, the "needless else" fix never applied to `@if`, the bracket and cast fixes checked against precedence and types. Worked around only in a scratch worktree (`git revert --no-commit 4b1ca6f1`); main is as the bot left it.
+- [ ] **The tidy job's suggested fixes changed what code does, and broke main on macOS and everywhere that reads JSON.** `4b1ca6f1` (CI, 2026-12-17): `@if MACOS { return … } else { @if WEB { … } else { … } }` became `@if MACOS { return … }` then `@if WEB { … } else { … }`, so on macOS the last `else` (`c::__errno_location`, `c::readdir(dir)`) is compiled and doesn't check: `std/io/error.som`, `std/io/dir.som`, and the `@if GPU { return wgsl::… }` in `std/math.som`. In `packages/json/json.som` it took out the `else` before `fail "expected ',' or '}}' after an object member"` (and the array's), whose `if` branch doesn't always leave, so the `fail` runs after every `,`: 22 of its 35 tests fail and no glTF loads. (Its brackets taken out are fine: bitwise operators bind tighter than comparisons in som. Its casts taken out weren't looked into.) CI runs on Linux, so std's breakage wasn't seen. Needs: those files put back, and the "needless else" fix applied only where the branch before always leaves, and never to `@if`. Worked around only in a scratch worktree (`git revert --no-commit 4b1ca6f1`); main is as the bot left it.
 - [ ] **`while x` with `x: T?` isn't allowed, though `if x` narrows.** `while at { let here = at else break … }` is "expected `bool`, found `Entity?`". Wrote a `loop` with `let up = … else break`. `while x { … }` narrowing as `if x` does would read better.
 - [ ] **Iterating `&list` of a `Copy` struct gives values, `list.get(i)` gives references.** `for e in &queued { let b = *e }` is "cannot dereference `Emit`"; `queued.get(i) else …` then needs `*e`. Likewise `frame.particles.get(k)` on a `List<*T>` gives a `&*T` with no `.at`, while `for p in &frame.particles` gives what has one. Pick one.
 - [ ] **`Material::adding()` still tests and writes depth.** Additive particles hid each other until `flat()` was set too, a name that says "user interface", not "no depth test". The modes (`flat`, `adding`, `over`, `bias`, `after_prepass`) are flags set before the first draw, and which go together is found at run time. A state given once (`blend`, `depth: test/write/off`) would say it.
