@@ -225,13 +225,13 @@ impl Window {
             sdl_set_hint("SDL_VIDEO_DRIVER", "wayland,x11")
         }
         sdl_init(SDL_INIT_VIDEO)
-        let flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY
+        let mut flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY
         @if MACOS {
             flags = flags | SDL_WINDOW_METAL
         }
         let window = sdl_create_window(title, width as i32, height as i32, flags)
         sdl_raise_window(window)
-        let layer: * = null()
+        let mut layer: * = null()
         @if MACOS {
             layer = sdl_metal_get_layer(sdl_metal_create_view(window))
         }
@@ -277,7 +277,7 @@ impl Window {
             }
             let key = event[6] as usize
             // A key held down repeats; in a browser those aren't presses, as they've never been.
-            let repeating = false
+            let mut repeating = false
             @if WEB {
                 repeating = event[9] >> 8 & 255 != 0
             }
