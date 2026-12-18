@@ -11,6 +11,7 @@ use ik
 @const SINK: f32 = 0.02
 
 /// A leg being swung: which limb, how long it has swung and how long the swing is, in seconds, where its end was in the world when it lifted and how it was turned, and where it is to land.
+@Copy
 mod struct Swing {
     pub limb: usize
     pub time: f32
@@ -28,14 +29,12 @@ mod struct Swing {
     pub shifted: bool
 }
 
-impl Copy for Swing {}
-
 /// How long a leg is, in metres: from where its chain hangs to its end, bone by bone, in `places` (the skeleton's places in some pose).
 mod fn leg_length(limb: &Limb, places: &List<Transform>) -> f32 {
     let mut total: f32 = 0.0
     for i in 1..limb.chain.len {
-        let a = limb.chain.get(i - 1) else break
-        let b = limb.chain.get(i) else break
+        let a = &limb.chain[i - 1]
+        let b = &limb.chain[i]
         let p = places.get(*a) else break
         let q = places.get(*b) else break
         total += (q.position - p.position).length
@@ -47,13 +46,13 @@ mod fn leg_length(limb: &Limb, places: &List<Transform>) -> f32 {
 mod fn pose_of(skeleton: &anim::Skeleton, current: &List<Transform>) -> anim::Pose {
     let mut locals: List<Transform> = List::with_capacity(current.len)
     for i in 0..current.len {
-        let here = current.get(i) else break
+        let here = &current[i]
         let parent = skeleton.parents.get(i) else break
         if *parent < 0 {
             locals.push(skeleton.origin.inverse * *here)
             continue
         }
-        let above = current.get(*parent as usize) else break
+        let above = current.get(*parent) else break
         locals.push(above.inverse * *here)
     }
     anim::Pose { locals }
@@ -73,8 +72,8 @@ mod fn reach(
     let mut pose = pose_of(skeleton, current)
     let end = limb.end() else return
     if limb.chain.len == 3 {
-        let root = limb.chain.get(0) else return
-        let mid = limb.chain.get(1) else return
+        let root = &limb.chain[0]
+        let mid = &limb.chain[1]
         let top = current.get(*root) else return
         let knee = current.get(*mid) else return
         let foot = current.get(end) else return
@@ -87,9 +86,7 @@ mod fn reach(
             let bind = skeleton.bind_pose().places(skeleton)
             let thigh_bind = bind.get(*root) else return
             match part.articulation {
-                Articulation::Hinge { fold, min, max } => bend = -(top.rotation * thigh_bind.rotation.inverse).rotate(
-                    fold
-                )
+                Hinge { fold, min: _, max: _ } => bend = -(top.rotation * thigh_bind.rotation.inverse).rotate(fold)
                 _ => {}
             }
         }
@@ -99,15 +96,15 @@ mod fn reach(
     }
     let places = pose.places(skeleton)
     for i in 0..limb.chain.len - 1 {
-        let j = limb.chain.get(i) else break
+        let j = &limb.chain[i]
         let solved = pose.locals.get(*j) else break
         let local = locals.get_mut(*j) else break
         local.rotation = solved.rotation
     }
     // The end turned as it was when it lifted, from where its parent now is.
     let parent = skeleton.parents.get(end) else return
-    if *parent < 0 { return }
-    let above = places.get(*parent as usize) else return
+    return if *parent < 0
+    let above = places.get(*parent) else return
     let local = locals.get_mut(end) else return
     local.rotation = above.rotation.inverse * turned
 }
@@ -127,10 +124,10 @@ mod fn swing_leg(legs: &List<usize>, ends: &List<Vec3>, middle: Vec3, toward: Ve
     let mut most: f32 = -1000000.0
     for pass in 0..2 {
         for i in 0..legs.len {
-            let limb = legs.get(i) else break
+            let limb = &legs[i]
             let end = ends.get(i) else break
             if pass == 0 && last {
-                if *limb == last { continue }
+                continue if *limb == last
             }
             let score = (end - middle).dot(toward)
             if score > most {
@@ -138,7 +135,7 @@ mod fn swing_leg(legs: &List<usize>, ends: &List<Vec3>, middle: Vec3, toward: Ve
                 best = *limb
             }
         }
-        if best { return best }
+        return best if best
     }
     best
 }
@@ -148,6 +145,6 @@ mod fn heading(q: Quat, up: Vec3) -> Quat {
     let twist = vec3(q.x, q.y, q.z)
     let along = up * twist.dot(up)
     let size = (along.dot(along) + q.w * q.w).sqrt()
-    if size < 0.000001 { return Quat::identity() }
+    return Quat::identity() if size < 0.000001
     Quat { x: along.x / size, y: along.y / size, z: along.z / size, w: q.w / size }
 }

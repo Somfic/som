@@ -37,24 +37,24 @@ pub struct Skeleton {
 
 impl Skeleton {
     /// How many joints.
-    pub prop count: usize = self.names.len
+    pub prop count: usize = .names.len
 
     /// The joint called `name`.
     pub fn index_of(&self, name: &string) -> usize? {
         for i in 0..self.names.len {
-            let it = self.names.get(i) else continue
-            if *it == *name { return i }
+            let it = .names.get(i) else continue
+            return i if *it == *name
         }
         none
     }
 
     /// Whether it's a skeleton: every list has a joint's worth for each joint, and each joint's parent comes before it.
     pub fn is_valid(&self) -> bool {
-        let n = self.names.len
-        if self.parents.len != n || self.bind.len != n || self.inverse_bind.len != n { return false }
+        let n = .names.len
+        return false if self.parents.len != n || self.bind.len != n || self.inverse_bind.len != n
         for i in 0..n {
-            let parent = self.parents.get(i) else return false
-            if *parent >= i as i32 { return false }
+            let parent = .parents.get(i) else return false
+            return false if *parent >= i as i32
         }
         true
     }
@@ -65,7 +65,7 @@ impl Skeleton {
         let mut worlds: List<Transform> = List::with_capacity(bind.len)
         let mut inverse_bind: List<Mat4> = List::with_capacity(bind.len)
         for i in 0..bind.len {
-            let local = bind.get(i) else continue
+            let local = &bind[i]
             let parent = parents.get(i) else continue
             let mut world = *local
             if *parent >= 0 {
@@ -80,22 +80,22 @@ impl Skeleton {
 
     /// Another skeleton the same as this one: for what keeps its own, as a ragdoll's tension does.
     pub fn copy(&self) -> Skeleton {
-        let mut names: List<string> = List::with_capacity(self.names.len)
-        for n in &self.names { names.push(Share::share(n)) }
-        let mut parents: List<i32> = List::with_capacity(self.parents.len)
-        for p in &self.parents { parents.push(p) }
-        let mut bind: List<Transform> = List::with_capacity(self.bind.len)
-        for b in &self.bind { bind.push(b) }
-        let mut inverse_bind: List<Mat4> = List::with_capacity(self.inverse_bind.len)
-        for m in &self.inverse_bind { inverse_bind.push(m) }
-        Skeleton { names, parents, bind, inverse_bind, origin: self.origin }
+        let mut names: List<string> = List::with_capacity(.names.len)
+        for n in &.names { names.push(Share::share(n)) }
+        let mut parents: List<i32> = List::with_capacity(.parents.len)
+        for p in &.parents { parents.push(p) }
+        let mut bind: List<Transform> = List::with_capacity(.bind.len)
+        for b in &.bind { bind.push(b) }
+        let mut inverse_bind: List<Mat4> = List::with_capacity(.inverse_bind.len)
+        for m in &.inverse_bind { inverse_bind.push(m) }
+        Skeleton { names, parents, bind, inverse_bind, origin: .origin }
     }
 
     /// The pose of the model as it was built.
     pub fn bind_pose(&self) -> Pose {
-        let mut locals: List<Transform> = List::with_capacity(self.bind.len)
+        let mut locals: List<Transform> = List::with_capacity(.bind.len)
         for i in 0..self.bind.len {
-            let b = self.bind.get(i) else continue
+            let b = .bind.get(i) else continue
             locals.push(*b)
         }
         Pose { locals }
@@ -110,9 +110,9 @@ pub struct Pose {
 impl Pose {
     /// Where each joint is in the model's space, the skeleton's `origin` included: a joint is its local place put in its parent's.
     pub fn places(&self, skeleton: &Skeleton) -> List<Transform> {
-        let mut places: List<Transform> = List::with_capacity(self.locals.len)
+        let mut places: List<Transform> = List::with_capacity(.locals.len)
         for i in 0..self.locals.len {
-            let local = self.locals.get(i) else continue
+            let local = .locals.get(i) else continue
             let parent = skeleton.parents.get(i) else continue
             if *parent < 0 {
                 places.push(skeleton.origin * *local)
@@ -127,10 +127,10 @@ impl Pose {
 
     /// The same places as matrices.
     pub fn matrices(&self, skeleton: &Skeleton) -> List<Mat4> {
-        let places = self.places(skeleton)
+        let places = .places(skeleton)
         let mut made: List<Mat4> = List::with_capacity(places.len)
         for i in 0..places.len {
-            let p = places.get(i) else continue
+            let p = &places[i]
             made.push(*p as Mat4)
         }
         made
@@ -139,9 +139,9 @@ impl Pose {
     /// This pose and `other` blended by `by`: 0 is this, 1 is `other`. Each joint's place and size are mixed and its turn goes the short way between the two (`nlerp`). A joint one has and the other hasn't is this one's.
     pub fn blended(&self, other: &Pose, by: f32) -> Pose {
         let by = by.clamp(0.0, 1.0)
-        let mut locals: List<Transform> = List::with_capacity(self.locals.len)
+        let mut locals: List<Transform> = List::with_capacity(.locals.len)
         for i in 0..self.locals.len {
-            let a = self.locals.get(i) else continue
+            let a = .locals.get(i) else continue
             let b = other.locals.get(i) else {
                 locals.push(*a)
                 continue
@@ -160,10 +160,10 @@ impl Pose {
     /// What a vertex is moved by, a matrix for each joint: where the joint is now, times what undoes where it was when the model was built. A
     /// vertex held by a joint (and weighted to others), in the model as it was built, is where it is now by the sum of these, each by its weight.
     pub fn palette(&self, skeleton: &Skeleton) -> List<Mat4> {
-        let places = self.matrices(skeleton)
+        let places = .matrices(skeleton)
         let mut made: List<Mat4> = List::with_capacity(places.len)
         for i in 0..places.len {
-            let place = places.get(i) else continue
+            let place = &places[i]
             let undo = skeleton.inverse_bind.get(i) else continue
             made.push(*place * *undo)
         }
@@ -187,13 +187,13 @@ impl Clip {
     /// moves: a joint of a spine the clip has no bone for, between the hips and the chest. What is 0 is what the clip leaves be, with nothing animated below it: a coat's tails. A mask for a ragdoll's animation, which has the joints the clip drives follow it and the others hang.
     pub fn moves_in(&self, skeleton: &Skeleton) -> List<f32> {
         let bind = skeleton.bind_pose()
-        let mut out: List<f32> = List::with_capacity(self.joints)
+        let mut out: List<f32> = List::with_capacity(.joints)
         for j in 0..self.joints {
             let held = bind.locals.get(j)
             let mut moved = false
             if held {
                 for f in 0..self.frames {
-                    let local = self.locals.get(f * self.joints + j) else break
+                    let local = .locals.get(f * .joints + j) else break
                     let turn = (local.rotation * held.rotation.inverse).w.abs().min(1.0).acos() * 2.0
                     if turn > 0.0175 || (local.position - held.position).length > 0.01 {
                         moved = true
@@ -207,10 +207,10 @@ impl Clip {
         let mut j = out.len
         while j > 0 {
             j -= 1
-            let here = out.get(j) else continue
-            if *here < 0.5 { continue }
+            let here = &out[j]
+            continue if *here < 0.5
             let parent = skeleton.parents.get(j) else continue
-            if *parent < 0 { continue }
+            continue if *parent < 0
             let above = out.get_mut(*parent) else continue
             *above = 1.0
         }
@@ -219,18 +219,18 @@ impl Clip {
 
     /// Another the same as this: for what keeps its own, as a source of poses does.
     pub fn copy(&self) -> Clip {
-        let mut locals: List<Transform> = List::with_capacity(self.locals.len)
-        for t in &self.locals { locals.push(t) }
-        Clip { name: Share::share(&self.name), fps: self.fps, frames: self.frames, joints: self.joints, locals }
+        let mut locals: List<Transform> = List::with_capacity(.locals.len)
+        for t in &.locals { locals.push(t) }
+        Clip { name: Share::share(&.name), fps: .fps, frames: .frames, joints: .joints, locals }
     }
 
     /// This for a skeleton that was `before` and is `after` (`human::stretched`: the same joints, their bind scales and the height of the root changed): each joint's scale as many times what it was as its bind scale is, and each
     /// root's place as many times as far from the origin as the bind root is, which is how high the hips go and how far a step goes for a person that is taller. A joint that is keyed to a place of its own keeps it: the parent's scale carries it.
     pub fn stretched(&self, before: &Skeleton, after: &Skeleton) -> Clip {
-        let mut locals: List<Transform> = List::with_capacity(self.locals.len)
+        let mut locals: List<Transform> = List::with_capacity(.locals.len)
         for f in 0..self.frames {
             for j in 0..self.joints {
-                let t = self.locals.get(f * self.joints + j) else break
+                let t = .locals.get(f * .joints + j) else break
                 let was = before.bind.get(j) else { locals.push(*t); continue }
                 let now = after.bind.get(j) else { locals.push(*t); continue }
                 let parent = before.parents.get(j) else { locals.push(*t); continue }
@@ -241,22 +241,22 @@ impl Clip {
                 locals.push(Transform { position, rotation: t.rotation, scale: t.scale * now.scale / was.scale })
             }
         }
-        Clip { name: Share::share(&self.name), fps: self.fps, frames: self.frames, joints: self.joints, locals }
+        Clip { name: Share::share(&.name), fps: .fps, frames: .frames, joints: .joints, locals }
     }
 
     /// How long it is, in seconds: from the first frame to the last.
-    pub prop duration: f32 = if self.fps > 0.0 && self.frames > 1 { (self.frames - 1) as f32 / self.fps } else { 0.0 }
+    pub prop duration: f32 = if .fps > 0.0 && .frames > 1 { (.frames - 1) as f32 / .fps } else { 0.0 }
 
     /// Writes into `pose` where each joint is `time` seconds in. `looped` carries on from the start after the end, and otherwise the end is where it stays; a time
     /// before the start is the start. Between two frames, a joint's place and size are between theirs and its turn is the short way between.
     pub fn sample(&self, time: f32, looped: bool, pose: &mut Pose) {
-        if self.frames == 0 || self.joints == 0 { return }
-        let length = self.duration
+        return if self.frames == 0 || self.joints == 0
+        let length = .duration
         let mut t = time.max(0.0)
         if length > 0.0 {
             if looped {
                 // A loop is from the first frame round to the first again: one frame longer than the last.
-                let round = self.frames as f32 / self.fps
+                let round = .frames as f32 / .fps
                 t = t - (t / round).floor() * round
             } else {
                 t = t.min(length)
@@ -264,16 +264,16 @@ impl Clip {
         } else {
             t = 0.0
         }
-        let at = t * self.fps
-        let first = (at.floor() as usize).min(self.frames - 1)
+        let at = t * .fps
+        let first = (at.floor() as usize).min(.frames - 1)
         let mut second = first + 1
-        if second >= self.frames { second = if looped { 0 } else { self.frames - 1 } }
+        if second >= .frames { second = if looped { 0 } else { .frames - 1 } }
         let by = at - first as f32
-        while pose.locals.len < self.joints { pose.locals.push(Transform::identity()) }
+        while pose.locals.len < .joints { pose.locals.push(Transform::identity()) }
         for j in 0..self.joints {
-            let a = self.locals.get(first * self.joints + j) else continue
-            let b = self.locals.get(second * self.joints + j) else continue
-            let slot = pose.locals.get_mut(j) else continue
+            let a = .locals.get(first * .joints + j) else continue
+            let b = .locals.get(second * .joints + j) else continue
+            let slot = &mut pose.locals[j]
             *slot = Transform {
                 position: a.position.mix(b.position, by)
                 rotation: a.rotation.nlerp(b.rotation, by)

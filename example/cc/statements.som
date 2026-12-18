@@ -4,146 +4,146 @@ impl Compiler {
     // --- Declarations ---
 
     mod fn program(&mut self) {
-        while self.kind() != End {
-            self.function()
+        while .kind() != End {
+            .function()
         }
     }
 
     mod fn function(&mut self) {
-        self.skip_type()
-        let name = self.name()
-        self.expect("(")
+        .skip_type()
+        let name = .name()
+        .expect("(")
         let mut params: List<string> = List::empty()
-        if self.is("void") && self.next_is(")") {
-            self.pos = self.pos + 1
+        if .is("void") && .next_is(")") {
+            .pos = .pos + 1
         }
-        while !self.is(")") {
-            if params.len > 0 { self.expect(",") }
+        while !.is(")") {
+            if params.len > 0 { .expect(",") }
             // `...`: the variadic part of a prototype, like `printf`'s.
-            if self.is(".") {
-                while self.eat(".") {}
+            if .is(".") {
+                while .eat(".") {}
                 break
             }
-            self.skip_type()
-            params.push(self.name())
+            .skip_type()
+            params.push(.name())
         }
-        self.expect(")")
+        .expect(")")
         // A prototype, for a function in C's library or further down.
-        if self.eat(";") { return }
+        return if self.eat(";")
         if params.len > 8 {
-            compile_error(self.line(), "`" + name + "` has more than 8 parameters")
+            compile_error(.line(), "`" + name + "` has more than 8 parameters")
         }
 
-        self.function = name
-        self.frame = 0
-        self.body = List::empty()
-        self.enter_scope()
+        .function = name
+        .frame = 0
+        .body = List::empty()
+        .enter_scope()
         for i in 0..params.len {
-            let offset = self.declare(params[i])
-            self.emit("sub x9, x29, #" + offset.to_string())
-            self.emit("str x" + i.to_string() + ", [x9]")
+            let offset = .declare(params[i])
+            .emit("sub x9, x29, #" + offset.to_string())
+            .emit("str x" + i.to_string() + ", [x9]")
         }
-        self.block()
-        self.leave_scope()
+        .block()
+        .leave_scope()
         // Falling off the end returns 0, which is what `main` should.
-        self.emit("mov x0, #0")
+        .emit("mov x0, #0")
 
-        let frame = (self.frame + 15) / 16 * 16
-        self.text.push("")
-        self.text.push("    .globl _" + name)
-        self.text.push("    .p2align 2")
-        self.text.push("_" + name + ":")
-        self.text.push("    stp x29, x30, [sp, #-16]!")
-        self.text.push("    mov x29, sp")
-        self.text.push("    sub sp, sp, #" + frame.to_string())
-        for line in &self.body { self.text.push(*line) }
-        self.text.push("Lreturn_" + name + ":")
-        self.text.push("    mov sp, x29")
-        self.text.push("    ldp x29, x30, [sp], #16")
-        self.text.push("    ret")
+        let frame = (.frame + 15) / 16 * 16
+        .text.push("")
+        .text.push("    .globl _" + name)
+        .text.push("    .p2align 2")
+        .text.push("_" + name + ":")
+        .text.push("    stp x29, x30, [sp, #-16]!")
+        .text.push("    mov x29, sp")
+        .text.push("    sub sp, sp, #" + frame.to_string())
+        for line in &.body { .text.push(*line) }
+        .text.push("Lreturn_" + name + ":")
+        .text.push("    mov sp, x29")
+        .text.push("    ldp x29, x30, [sp], #16")
+        .text.push("    ret")
     }
 
     // --- Statements ---
 
     mod fn block(&mut self) {
-        self.expect("{{")
-        self.enter_scope()
-        while !self.is("}}") {
-            if self.kind() == End { compile_error(self.line(), "expected `}}`") }
-            self.statement()
+        .expect("{{")
+        .enter_scope()
+        while !.is("}}") {
+            if .kind() == End { compile_error(.line(), "expected `}}`") }
+            .statement()
         }
-        self.expect("}}")
-        self.leave_scope()
+        .expect("}}")
+        .leave_scope()
     }
 
     mod fn statement(&mut self) {
-        if self.is("{{") {
-            self.block()
-        } else if self.is_type() {
-            self.declaration()
-        } else if self.eat("return") {
-            if !self.is(";") { self.expr() }
-            self.expect(";")
-            self.emit("b Lreturn_" + self.function)
-        } else if self.eat("if") {
-            let otherwise = self.label()
-            let done = self.label()
-            self.condition()
-            self.emit("cbz x0, " + otherwise)
-            self.statement()
-            self.emit("b " + done)
-            self.place(&otherwise)
-            if self.eat("else") { self.statement() }
-            self.place(&done)
-        } else if self.eat("while") {
-            let top = self.label()
-            let done = self.label()
-            self.place(&top)
-            self.condition()
-            self.emit("cbz x0, " + done)
-            self.in_loop(done, top)
-            self.emit("b " + top)
-            self.place(&done)
-        } else if self.eat("for") {
-            self.for_loop()
-        } else if self.is("break") {
-            let line = self.line()
-            self.pos = self.pos + 1
-            self.expect(";")
-            let target = match self.breaks.get(self.breaks.len - 1) {
+        if .is("{{") {
+            .block()
+        } else if .is_type() {
+            .declaration()
+        } else if .eat("return") {
+            if !.is(";") { .expr() }
+            .expect(";")
+            .emit("b Lreturn_" + .function)
+        } else if .eat("if") {
+            let otherwise = .label()
+            let done = .label()
+            .condition()
+            .emit("cbz x0, " + otherwise)
+            .statement()
+            .emit("b " + done)
+            .place(&otherwise)
+            if .eat("else") { .statement() }
+            .place(&done)
+        } else if .eat("while") {
+            let top = .label()
+            let done = .label()
+            .place(&top)
+            .condition()
+            .emit("cbz x0, " + done)
+            .in_loop(done, top)
+            .emit("b " + top)
+            .place(&done)
+        } else if .eat("for") {
+            .for_loop()
+        } else if .is("break") {
+            let line = .line()
+            .pos = .pos + 1
+            .expect(";")
+            let target = match .breaks.get(.breaks.len - 1) {
                 none => { compile_error(line, "`break` outside a loop"); "" }
                 l => *l
             }
-            self.emit("b " + target)
-        } else if self.is("continue") {
-            let line = self.line()
-            self.pos = self.pos + 1
-            self.expect(";")
-            let target = match self.continues.get(self.continues.len - 1) {
+            .emit("b " + target)
+        } else if .is("continue") {
+            let line = .line()
+            .pos = .pos + 1
+            .expect(";")
+            let target = match .continues.get(.continues.len - 1) {
                 none => { compile_error(line, "`continue` outside a loop"); "" }
                 l => *l
             }
-            self.emit("b " + target)
-        } else if self.eat(";") {} else {
-            self.expr()
-            self.expect(";")
+            .emit("b " + target)
+        } else if .eat(";") {} else {
+            .expr()
+            .expect(";")
         }
     }
 
     /// `(expr)`, as `if` and `while` take it.
     mod fn condition(&mut self) {
-        self.expect("(")
-        self.expr()
-        self.expect(")")
+        .expect("(")
+        .expr()
+        .expect(")")
     }
 
     /// A loop's body, with `break` and `continue` going to `done` and `next`.
     mod fn in_loop(&mut self, done: string, next: string) {
-        self.breaks.push(done)
-        self.continues.push(next)
-        self.statement()
-        self.breaks.pop()
-        self.continues.pop()
+        .breaks.push(done)
+        .continues.push(next)
+        .statement()
+        .breaks.pop()
+        .continues.pop()
     }
 
     /// `for (init; test; step) body`. The step is read before the body but runs after
@@ -151,50 +151,50 @@ impl Compiler {
     ///
     ///     init; top: test; cbz done; b body; step: step; b top; body: body; b step; done:
     mod fn for_loop(&mut self) {
-        let top = self.label()
-        let step = self.label()
-        let body = self.label()
-        let done = self.label()
-        self.expect("(")
-        self.enter_scope()
-        if self.is_type() {
-            self.declaration()
+        let top = .label()
+        let step = .label()
+        let body = .label()
+        let done = .label()
+        .expect("(")
+        .enter_scope()
+        if .is_type() {
+            .declaration()
         } else {
-            if !self.is(";") { self.expr() }
-            self.expect(";")
+            if !.is(";") { .expr() }
+            .expect(";")
         }
-        self.place(&top)
-        if !self.is(";") {
-            self.expr()
-            self.emit("cbz x0, " + done)
+        .place(&top)
+        if !.is(";") {
+            .expr()
+            .emit("cbz x0, " + done)
         }
-        self.expect(";")
-        self.emit("b " + body)
-        self.place(&step)
-        if !self.is(")") { self.expr() }
-        self.expect(")")
-        self.emit("b " + top)
-        self.place(&body)
-        self.in_loop(done, step)
-        self.emit("b " + step)
-        self.place(&done)
-        self.leave_scope()
+        .expect(";")
+        .emit("b " + body)
+        .place(&step)
+        if !.is(")") { .expr() }
+        .expect(")")
+        .emit("b " + top)
+        .place(&body)
+        .in_loop(done, step)
+        .emit("b " + step)
+        .place(&done)
+        .leave_scope()
     }
 
     /// `int a, b = 2;`
     mod fn declaration(&mut self) {
-        self.skip_type()
+        .skip_type()
         loop {
-            let name = self.name()
-            if self.eat("=") {
-                self.assign()
-                self.declare(name)
-                self.store(&name)
+            let name = .name()
+            if .eat("=") {
+                .assign()
+                .declare(name)
+                .store(&name)
             } else {
-                self.declare(name)
+                .declare(name)
             }
-            if !self.eat(",") { break }
+            break if !self.eat(",")
         }
-        self.expect(";")
+        .expect(";")
     }
 }

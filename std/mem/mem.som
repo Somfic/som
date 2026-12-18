@@ -3,9 +3,7 @@ pub fn null() -> *{
     p
 }
 
-pub fn null<T>() -> *T {
-    null() as *T
-}
+pub fn null<T>() -> *T = null() as *T
 
 pub fn leave(_p: &mut *) {}
 

@@ -74,18 +74,14 @@ pub fn read_dir(path: string) -> List<string> !{
     let mut names: List<string> = List::empty()
     loop {
         let entry = next_entry(dir)
-        if entry == som::mem::null() {
-            break
-        }
+        break if entry == som::mem::null()
         // The name runs to its zero byte, which a system's names never go past 255 bytes before.
         let bytes = entry as *u8
         let mut name: List<u8> = List::empty()
         let mut at = name_at()
         loop {
             let b = bytes.take(at)
-            if b == 0 {
-                break
-            }
+            break if b == 0
             name.push(b)
             at += 1
         }

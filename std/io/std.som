@@ -28,9 +28,7 @@ pub fn args() -> List<string> {
 pub fn read_line() -> string? {
     let mut bytes: List<u8> = List::empty()
     let mut read = c::getchar()
-    if read < 0 {
-        return none
-    }
+    return none if read < 0
     while read >= 0 && read != 10 {
         bytes.push(read as u8)
         read = c::getchar()

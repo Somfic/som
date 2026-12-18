@@ -63,7 +63,7 @@ impl Library {
         }
         let found = io::read_dir(Share::share(&path))?
         for name in &found {
-            if !name.ends_with(&".package") { continue }
+            continue if !name.ends_with(&".package")
             let file = if path.ends_with(&"/") { "{path}{name}" } else { "{path}/{name}" }
             library.add(file)?
         }
@@ -71,12 +71,12 @@ impl Library {
     }
 
     /// Whether a body to play the humanoid animations on has been found: a rig with a pelvis, in one of the files.
-    pub prop has_body: bool = self.body_bones > 0
+    pub prop has_body: bool = .body_bones > 0
 
     /// The package in the file at `path`: its animations listed, and its rigs learned.
     fn add(&mut self, path: string) -> !{
         let package = dbpf::Package::open(Share::share(&path))?
-        let home = self.packages.len
+        let home = .packages.len
         let file = file_name(&path)
         for h in package.of_kind(dbpf::CLIP_HEADER) {
             let header_entry = package.entries.get(h) else continue
@@ -87,11 +87,11 @@ impl Library {
                 else continue
             let bytes = package.read(header_entry)?
             let header = sims4::header(bytes.as_slice()) else {
-                self.skipped += 1
+                .skipped += 1
                 continue
             }
             let group = group_of(&header.name, &header.actor)
-            self.listings.push(
+            .listings.push(
                 Listing {
                     name: header.name
                     actor: header.actor
@@ -100,37 +100,37 @@ impl Library {
                     seconds: header.seconds
                 }
             )
-            self.homes.push(home)
-            self.clips.push(clip)
+            .homes.push(home)
+            .clips.push(clip)
         }
         // The names of the bones the clips are of, and the largest rig with a pelvis as the body the humanoid clips are of, which playing one on another skeleton needs.
         for i in package.of_kind(dbpf::RIG) {
             let entry = package.entries.get(i) else continue
             let bytes = package.read(entry)?
             let rig = sims4::Rig::parse(bytes.as_slice()) else e => fail "{path}: {e}"
-            self.names.add(&rig)
+            .names.add(&rig)
             let mut human = false
-            for b in &rig.bones { if b.name == "b__Pelvis__" { human = true } }
-            if human && rig.bones.len > self.body_bones {
-                self.body_bones = rig.bones.len
-                self.body = rig.rest()
+            for b in &rig.bones if b.name == "b__Pelvis__" { human = true }
+            if human && rig.bones.len > .body_bones {
+                .body_bones = rig.bones.len
+                .body = rig.rest()
             }
         }
-        self.packages.push(package)
+        .packages.push(package)
     }
 
     /// The animation that is listing `i`, with its bones named and, for one of a body, the body at rest.
     pub fn take(&self, i: usize) -> take::Take!{
-        let home = self.homes.get(i) else fail "the library has no animation {i}: it has {self.clips.len}"
-        let package = self.packages.get(*home) else fail "the library's animation {i} isn't in a package it has"
-        let at = self.clips.get(i) else fail "the library has no animation {i}: it has {self.clips.len}"
+        let home = .homes.get(i) else fail "the library has no animation {i}: it has {.clips.len}"
+        let package = .packages.get(*home) else fail "the library's animation {i} isn't in a package it has"
+        let at = .clips.get(i) else fail "the library has no animation {i}: it has {.clips.len}"
         let entry = package.entries.get(*at) else fail "the library's animation {i} isn't in its package"
         let bytes = package.read(entry)?
-        let mut found = sims4::clip(bytes.as_slice(), &self.names) else e => fail "{package.path}: {e}"
+        let mut found = sims4::clip(bytes.as_slice(), &.names) else e => fail "{package.path}: {e}"
         let mut human = false
-        for t in &found.tracks { if t.joint == "b__Pelvis__" { human = true } }
+        for t in &found.tracks if t.joint == "b__Pelvis__" { human = true }
         if human {
-            let body = &self.body else return found
+            let body = &.body else return found
             found.rest = body.copy()
         }
         found
@@ -139,9 +139,9 @@ impl Library {
     /// The listings that are played with listing `i` (all those with its group, itself included): the two people of an animation for two.
     pub fn together_with(&self, i: usize) -> List<usize> {
         let mut found: List<usize> = List::empty()
-        let this = self.listings.get(i) else return found
+        let this = .listings.get(i) else return found
         for j in 0..self.listings.len {
-            let other = self.listings.get(j) else continue
+            let other = .listings.get(j) else continue
             if other.group == this.group { found.push(j) }
         }
         found
@@ -195,16 +195,16 @@ impl Library {
         let mut found: List<Group> = List::empty()
         let mut place: Map<string, usize> = Map::empty()
         for i in 0..self.listings.len {
-            let l = self.listings.get(i) else continue
-            if !is_person(&l.actor) { continue }
+            let l = .listings.get(i) else continue
+            continue if !is_person(&l.actor)
             let at = place.get(&l.group)
             if at {
                 let g = found.get_mut(*at) else continue
                 // In the order of the actors: placed before the first member whose actor is after this one's.
                 let mut spot = g.members.len
                 for k in 0..g.members.len {
-                    let m = g.members.get(k) else continue
-                    let other = self.listings.get(*m) else continue
+                    let m = &g.members[k]
+                    let other = .listings.get(*m) else continue
                     if other.actor > l.actor { spot = k; break }
                 }
                 g.members.insert(spot, i)

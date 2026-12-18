@@ -4,14 +4,13 @@
 /// A turn in space as a unit quaternion: `w` the cosine of half the angle, `x`, `y` and `z` the
 /// axis times its sine. Right-handed, like `Mat4::rotation_y`: a positive angle turns z towards x
 /// about y. Every function here keeps it length 1, so there is no `normalize` to call between.
+@Copy
 pub struct Quat {
     pub x: f32
     pub y: f32
     pub z: f32
     pub w: f32
 }
-
-impl Copy for Quat {}
 
 impl Quat {
     /// No turn.
@@ -47,7 +46,7 @@ impl Quat {
     /// From `self` to `to` by `t`, straight and then made length 1. Takes the short way round:
     /// where the two are on opposite sides (`dot` below 0), `to` is flipped first.
     pub fn nlerp(&self, to: Quat, t: f32) -> Quat {
-        let sign = if self.dot(to) < 0.0 { -1.0 } else { 1.0 }
+        let sign = if .dot(to) < 0.0 { -1.0 } else { 1.0 }
         Quat {
             x: .x + (to.x * sign - .x) * t
             y: .y + (to.y * sign - .y) * t
@@ -60,12 +59,12 @@ impl Quat {
     /// the middle: for a turn that is seen all the way through. Takes the short
     /// way round as `nlerp` does.
     pub fn slerp(&self, to: Quat, t: f32) -> Quat {
-        let mut cos = self.dot(to)
+        let mut cos = .dot(to)
         let sign = if cos < 0.0 { -1.0 } else { 1.0 }
         cos = cos * sign
         // Close enough that the angle between is nearly 0, where dividing by its sine is dividing
         // by nothing: the straight line is the arc.
-        if cos > 0.9995 { return self.nlerp(to, t) }
+        return self.nlerp(to, t) if cos > 0.9995
         let angle = cos.acos()
         let sine = angle.sin()
         let from_by = ((1.0 - t) * angle).sin() / sine
@@ -87,7 +86,7 @@ impl Quat {
         let a = axis.normalized
         let along = a * vec3(.x, .y, .z).dot(a)
         let length = along.dot(along) + .w * .w
-        if length < 0.000001 { return (*self, Quat::identity()) }
+        return (*self, Quat::identity()) if length < 0.000001
         let twist = Quat { x: along.x, y: along.y, z: along.z, w: .w }.normalized
         let swing = *self * twist.inverse
         (swing, twist)
@@ -113,15 +112,15 @@ impl Multiply for Quat {
 /// shears has no quaternion, and one that moves loses that, so this is `as` and not `From`.
 impl Cast<Quat> for Matrix<4, 4> {
     fn cast(self) -> Quat {
-        let m00 = self.columns[0].x
-        let m10 = self.columns[0].y
-        let m20 = self.columns[0].z
-        let m01 = self.columns[1].x
-        let m11 = self.columns[1].y
-        let m21 = self.columns[1].z
-        let m02 = self.columns[2].x
-        let m12 = self.columns[2].y
-        let m22 = self.columns[2].z
+        let m00 = .columns[0].x
+        let m10 = .columns[0].y
+        let m20 = .columns[0].z
+        let m01 = .columns[1].x
+        let m11 = .columns[1].y
+        let m21 = .columns[1].z
+        let m02 = .columns[2].x
+        let m12 = .columns[2].y
+        let m22 = .columns[2].z
         let trace = m00 + m11 + m22
         // Whichever of w, x, y and z is the biggest is divided by, so none of them is nearly 0.
         if trace > 0.0 {

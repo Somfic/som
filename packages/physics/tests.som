@@ -6,13 +6,13 @@ fn near(a: f32, b: f32) -> bool = (a - b).abs() < 0.001
 
 /// How high the ground is under `at`, for any backend: a ray straight down from it.
 fn ground_below<W: World>(world: &W, at: Vec3) -> f32? {
-    let hit = world.ray(Ray::new(at, vec3(0.0, -1.0, 0.0), 100.0)) else return none
+    let hit = world.ray(Ray::new(at, vec3(0.0, -1.0, 0.0), 100.0))?
     hit.point.y
 }
 
 /// How far a sphere of `radius` held at `at` falls before it lands, for any backend.
 fn drop_height<W: World>(world: &W, at: Vec3, radius: f32) -> f32? {
-    let hit = world.sweep(Shape::Sphere(radius), Transform::at(at), vec3(0.0, -100.0, 0.0)) else return none
+    let hit = world.sweep(Sphere(radius), Transform::at(at), vec3(0.0, -100.0, 0.0))?
     hit.fraction * 100.0
 }
 
@@ -21,17 +21,17 @@ fn two_bones() -> RagdollDesc {
     let mut bones: List<BoneDesc> = List::empty()
     bones.push(
         BoneDesc {
-            name: string::from("pelvis")
+            name: "pelvis"
             parent: none
             shape: Shape::Capsule { radius: 0.1, half_height: 0.1 }
             offset: Transform::identity()
             mass: 10.0
-            joint: Joint::Fixed
+            joint: Fixed
         }
     )
     bones.push(
         BoneDesc {
-            name: string::from("thigh")
+            name: "thigh"
             parent: 0
             shape: Shape::Capsule { radius: 0.08, half_height: 0.2 }
             offset: Transform::at(vec3(0.0, -0.2, 0.0))
@@ -51,7 +51,7 @@ fn pose_at(height: f32) -> List<Transform> {
 
 /// The ragdoll `desc` made in `pose`, or none where they have different numbers of bones.
 fn made<W: World>(world: &mut W, desc: &RagdollDesc, pose: &[Transform]) -> RagdollId? {
-    if pose.len != desc.bones.len { return none }
+    return none if pose.len != desc.bones.len
     world.add_ragdoll(desc, pose)
 }
 
@@ -61,7 +61,7 @@ fn pulled<W: World>(world: &mut W, id: RagdollId, angle: f32, strength: &[f32]) 
     turns.push(Quat::identity())
     turns.push(Quat::from_axis_angle(vec3(1.0, 0.0, 0.0), angle))
     let all = turns.as_slice()
-    if all.len != strength.len { return }
+    return if all.len != strength.len
     world.drive(id, all, strength)
 }
 
@@ -137,16 +137,16 @@ fn a_sphere_falls_until_it_rests_on_the_floor() {
 @test
 fn a_sweep_that_stops_short_meets_nothing() {
     let world = FakeWorld::flat(0.0)
-    let hit = world.sweep(Shape::Sphere(0.5), Transform::at(vec3(0.0, 3.0, 0.0)), vec3(0.0, -1.0, 0.0))
+    let hit = world.sweep(Sphere(0.5), Transform::at(vec3(0.0, 3.0, 0.0)), vec3(0.0, -1.0, 0.0))
     assert(hit == none, "1 down from 2.5 up isn't enough")
-    let up = world.sweep(Shape::Sphere(0.5), Transform::at(vec3(0.0, 3.0, 0.0)), vec3(0.0, 1.0, 0.0))
+    let up = world.sweep(Sphere(0.5), Transform::at(vec3(0.0, 3.0, 0.0)), vec3(0.0, 1.0, 0.0))
     assert(up == none, "away from the floor")
 }
 
 @test
 fn a_sweep_of_something_touching_already_is_at_0() {
     let world = FakeWorld::flat(0.0)
-    let hit = world.sweep(Shape::Sphere(0.5), Transform::at(vec3(0.0, 0.25, 0.0)), vec3(0.0, -1.0, 0.0)) else {
+    let hit = world.sweep(Sphere(0.5), Transform::at(vec3(0.0, 0.25, 0.0)), vec3(0.0, -1.0, 0.0)) else {
         assert(false, "it's in the floor")
         return
     }
@@ -165,7 +165,7 @@ fn a_shapes_turn_changes_how_far_it_falls() {
     assert(near(upright.fraction * 10.0, 4.0), "upright fell {upright.fraction * 10.0}")
     assert(near(lying.fraction * 10.0, 4.75), "lying fell {lying.fraction * 10.0}")
 
-    let cube = Shape::Cuboid(vec3(1.0, 0.5, 1.0))
+    let cube = Cuboid(vec3(1.0, 0.5, 1.0))
     let flat = world.sweep(cube, Transform::at(vec3(0.0, 5.0, 0.0)), motion) else return
     assert(near(flat.fraction * 10.0, 4.5), "flat fell {flat.fraction * 10.0}")
 }

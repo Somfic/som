@@ -8,10 +8,8 @@ impl<I: Iterator, P: Predicate<&I::Item>> Iterator for Where<I, P> {
 
     fn next(&mut self) -> I::Item? {
         loop {
-            let item = .inner.next() else return none
-            if .predicate(&item) {
-                return item
-            }
+            let item = .inner.next()?
+            return item if .predicate(&item)
         }
     }
 }

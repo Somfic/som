@@ -35,7 +35,7 @@ pub fn morphology(
         let found = segment_of(skeleton, joints, i)
         let mut segment = anchors.len
         for s in 0..anchors.len {
-            let anchor = anchors.get(s) else break
+            let anchor = &anchors[s]
             if *anchor == found[1] {
                 segment = s
                 break
@@ -46,13 +46,13 @@ pub fn morphology(
             segments.push(found[0].fraction(build.woman))
         }
         let direction = directions.get(i) else break
-        let name = skeleton.names.get(i) else break
+        let name = &skeleton.names[i]
         let mut strength: f32? = none
         let measured = measured_strength(joints, name)
         if measured { strength = measured * strength_of(build.kilos) }
         if is_wrist(&limbs, i) { strength = WRIST_FLEXION * strength_of(build.kilos) }
         // The spine and the neck and head hold what is above them up; the rest let go.
-        let postural = found[0] == Segment::Trunk || found[0] == Segment::HeadAndNeck
+        let postural = found[0] == Trunk || found[0] == HeadAndNeck
         let mut articulation = articulation_of(skeleton, joints, axes, i, *direction)
         let mut tone: f32 = if postural { 1.0 } else { 0.0 }
         // A finger or a toe: it curls, and holds the curl it rests in, giving when it's pushed.
@@ -105,7 +105,7 @@ fn articulation_of(
         }
     }
     let ranged = ranged_articulation(skeleton, joints, axes, i, direction)
-    if ranged { return ranged }
+    return ranged if ranged
     range_of(skeleton, joints, i)
 }
 
@@ -125,9 +125,9 @@ fn articulation_of(
 /// Whether joint `i` is the end of an arm in `limbs`: the hand, which its wrist is.
 fn is_wrist(limbs: &List<ragdoll::Limb>, i: usize) -> bool {
     for limb in limbs {
-        if limb.kind != ragdoll::LimbKind::Arm { continue }
+        if limb.kind != Arm { continue }
         let end = limb.end() else continue
-        if end == i { return true }
+        return true if end == i
     }
     false
 }
@@ -145,19 +145,18 @@ fn digit_articulation(
 ) -> ragdoll::Articulation? {
     for limb in limbs {
         let end = limb.end() else continue
-        if end == i || !hangs_below(skeleton, i, end) { continue }
-        if limb.kind == ragdoll::LimbKind::Leg {
+        continue if end == i || !hangs_below(skeleton, i, end)
+        if limb.kind == Leg {
             // Toes point forward on a foot flat on the ground: they curl down.
             return ragdoll::Articulation::Hinge { fold: -axes.up, min: -1.2, max: 0.8 }
         }
-        let hand = directions.get(end) else return none
-        let side: f32 = if limb.side == ragdoll::Side::Left { 1.0 } else { -1.0 }
+        let hand = directions.get(end)?
+        let side: f32 = if limb.side == Left { 1.0 } else { -1.0 }
         let palm = hand.cross(axes.forward) * side
-        if palm.length < 0.1 { return ragdoll::Articulation::Loose { swing: 0.3, twist: 0.1 } }
-        let parent = skeleton.parents.get(i) else return none
-        if *parent as usize == end && is_thumb(skeleton, bind, end, i, axes.forward) {
-            return ragdoll::Articulation::Loose { swing: 0.6, twist: 0.3 }
-        }
+        return ragdoll::Articulation::Loose { swing: 0.3, twist: 0.1 } if palm.length < 0.1
+        let parent = skeleton.parents.get(i)?
+        return ragdoll::Articulation::Loose { swing: 0.6, twist: 0.3 } if *parent as usize == end
+            && is_thumb(skeleton, bind, end, i, axes.forward)
         return ragdoll::Articulation::Hinge { fold: palm.normalized, min: -0.2, max: 1.65 }
     }
     none
@@ -171,7 +170,7 @@ fn is_thumb(skeleton: &anim::Skeleton, bind: &List<Transform>, hand: usize, i: u
     let mut others = 0
     for k in 0..skeleton.count {
         let parent = skeleton.parents.get(k) else break
-        if *parent < 0 || *parent as usize != hand { continue }
+        continue if *parent < 0 || *parent as usize != hand
         let place = bind.get(k) else break
         let ahead = (place.position - at.position).dot(forward)
         others += 1
@@ -186,33 +185,13 @@ fn is_thumb(skeleton: &anim::Skeleton, bind: &List<Transform>, hand: usize, i: u
 /// A person's limbs, as far as the skeleton has them: each leg from the hip to the ankle (the foot's joint), each arm from the shoulder to the elbow and the hand that hangs from it.
 fn limbs_of(skeleton: &anim::Skeleton, joints: &Joints) -> List<ragdoll::Limb> {
     let mut limbs: List<ragdoll::Limb> = List::with_capacity(4)
-    let left_leg = limb_of(
-        skeleton
-        ragdoll::LimbKind::Leg
-        ragdoll::Side::Left
-        [&joints.left_hip, &joints.left_knee, &joints.left_ankle]
-    )
+    let left_leg = limb_of(skeleton, Leg, Left, [&joints.left_hip, &joints.left_knee, &joints.left_ankle])
     if left_leg { limbs.push(left_leg) }
-    let right_leg = limb_of(
-        skeleton
-        ragdoll::LimbKind::Leg
-        ragdoll::Side::Right
-        [&joints.right_hip, &joints.right_knee, &joints.right_ankle]
-    )
+    let right_leg = limb_of(skeleton, Leg, Right, [&joints.right_hip, &joints.right_knee, &joints.right_ankle])
     if right_leg { limbs.push(right_leg) }
-    let left_arm = limb_of(
-        skeleton
-        ragdoll::LimbKind::Arm
-        ragdoll::Side::Left
-        [&joints.left_shoulder, &joints.left_elbow, &joints.left_elbow]
-    )
+    let left_arm = limb_of(skeleton, Arm, Left, [&joints.left_shoulder, &joints.left_elbow, &joints.left_elbow])
     if left_arm { limbs.push(left_arm) }
-    let right_arm = limb_of(
-        skeleton
-        ragdoll::LimbKind::Arm
-        ragdoll::Side::Right
-        [&joints.right_shoulder, &joints.right_elbow, &joints.right_elbow]
-    )
+    let right_arm = limb_of(skeleton, Arm, Right, [&joints.right_shoulder, &joints.right_elbow, &joints.right_elbow])
     if right_arm { limbs.push(right_arm) }
     limbs
 }
@@ -227,22 +206,22 @@ fn limb_of(
 ) -> ragdoll::Limb? {
     let mut chain: List<usize> = List::with_capacity(4)
     for n in names {
-        let at = skeleton.index_of(n) else return none
+        let at = skeleton.index_of(n)?
         if chain.len > 0 {
-            let last = chain.get(chain.len - 1) else return none
-            if *last == at { continue }
+            let last = chain.get(chain.len - 1)?
+            continue if *last == at
         }
         chain.push(at)
     }
-    if kind == ragdoll::LimbKind::Arm {
-        let elbow = chain.get(chain.len - 1) else return none
+    if kind == Arm {
+        let elbow = chain.get(chain.len - 1)?
         let mut hand: usize? = none
         let mut most: usize = 0
-        for j in (*elbow + 1)..skeleton.count {
+        for j in *elbow + 1..skeleton.count {
             let parent = skeleton.parents.get(j) else break
-            if *parent != *elbow as i32 { continue }
+            continue if *parent != *elbow as i32
             let mut hanging: usize = 0
-            for k in (j + 1)..skeleton.count { if hangs_below(skeleton, k, j) { hanging += 1 } }
+            for k in j + 1..skeleton.count if hangs_below(skeleton, k, j) { hanging += 1 }
             if hand == none || hanging > most {
                 hand = j
                 most = hanging
@@ -258,8 +237,8 @@ fn hangs_below(skeleton: &anim::Skeleton, k: usize, j: usize) -> bool {
     let mut at = k as i32
     let mut steps = 0
     while at >= 0 && steps < skeleton.count {
-        if at as usize == j { return true }
-        let parent = skeleton.parents.get(at as usize) else return false
+        return true if at as usize == j
+        let parent = skeleton.parents.get(at) else return false
         at = *parent
         steps += 1
     }
@@ -278,7 +257,7 @@ impl Posture {
     pub fn pose(&self, skeleton: &anim::Skeleton, joints: &Joints, axes: &ragdoll::BodyAxes) -> anim::Pose {
         let bind = skeleton.bind_pose().places(skeleton)
         let mut limits: List<anim::Limits> = List::empty()
-        self.fit_by_directions(skeleton, &bind, joints, axes, &Posture::tolerance().scaled(0.0), 0.9, &mut limits)
+        .fit_by_directions(skeleton, &bind, joints, axes, &Posture::tolerance().scaled(0.0), 0.9, &mut limits)
         skeleton.neutral_pose(&limits)
     }
 }
@@ -291,7 +270,7 @@ pub fn standing_pose(skeleton: &anim::Skeleton, joints: &Joints, axes: &ragdoll:
     for shoulder in [&joints.left_shoulder, &joints.right_shoulder] {
         let top = skeleton.index_of(shoulder) else continue
         for j in 0..skeleton.count {
-            if !hangs_from_joint(skeleton, j, top) { continue }
+            continue if !hangs_from_joint(skeleton, j, top)
             let from = arms.locals.get(j) else continue
             let to = pose.locals.get_mut(j) else continue
             *to = *from
@@ -304,8 +283,8 @@ pub fn standing_pose(skeleton: &anim::Skeleton, joints: &Joints, axes: &ragdoll:
 fn hangs_from_joint(skeleton: &anim::Skeleton, j: usize, i: usize) -> bool {
     let mut at = j as i32
     while at >= 0 {
-        if at as usize == i { return true }
-        let parent = skeleton.parents.get(at as usize) else return false
+        return true if at as usize == i
+        let parent = skeleton.parents.get(at) else return false
         at = *parent
     }
     false

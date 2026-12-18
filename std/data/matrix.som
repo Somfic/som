@@ -28,11 +28,9 @@ impl<C: usize, R: usize> Matrix<C, R> {
 
     /// The number in column `column`, row `row`.
     pub fn at(&self, column: usize, row: usize) -> f32 {
-        if column < self.columns.len {
-            let c = self.columns[column]
-            if row < c.components.len {
-                return c.components[row]
-            }
+        if column < .columns.len {
+            let c = .columns[column]
+            return c.components[row] if row < c.components.len
         }
         @fail "outside the matrix"
     }
@@ -43,8 +41,8 @@ impl<C: usize, R: usize> Matrix<C, R> {
         for c in 0..self.columns.len {
             for r in 0..made.columns.len {
                 let mut column = made.columns[r]
-                if c < column.components.len && r < self.columns[c].components.len {
-                    column.components[c] = self.columns[c].components[r]
+                if c < column.components.len && r < .columns[c].components.len {
+                    column.components[c] = .columns[c].components[r]
                 }
                 made.columns[r] = column
             }
@@ -83,7 +81,7 @@ impl<C: usize, R: usize> Multiply<Vector<C, f32>, Vector<R, f32>> for Matrix<C, 
     fn multiply(&self, v: &Vector<C, f32>) -> Vector<R, f32> {
         let mut made: Vector<R, f32> = Vector::empty(0.0)
         for k in 0..self.columns.len {
-            made = made + self.columns[k] * v.components[k]
+            made = made + .columns[k] * v.components[k]
         }
         made
     }
@@ -135,17 +133,17 @@ impl<C: usize, R: usize> Subtract for Matrix<C, R> {
 impl Matrix<3, 3> {
     /// How much it scales a volume by, negative where it turns a space inside out: its columns'
     /// triple product.
-    pub fn determinant(&self) -> f32 = self.columns[0].dot(self.columns[1].cross(self.columns[2]))
+    pub fn determinant(&self) -> f32 = .columns[0].dot(.columns[1].cross(.columns[2]))
 
     /// What undoes it: `m.inverse() * m` is the identity. `none` if nothing does, as for one
     /// that flattens a volume to nothing. Its rows are the cross products of its columns, over
     /// the determinant.
     pub fn inverse(&self) -> Mat3? {
-        let a = self.columns[0]
-        let b = self.columns[1]
-        let c = self.columns[2]
+        let a = .columns[0]
+        let b = .columns[1]
+        let c = .columns[2]
         let det = a.dot(b.cross(c))
-        if det == 0.0 { return none }
+        return none if det == 0.0
         let rows = mat3(b.cross(c), c.cross(a), a.cross(b))
         rows.transposed() * (1.0 / det)
     }
@@ -211,33 +209,31 @@ impl Matrix<4, 4> {
     /// An orthographic projection: what's from `left` to `right` across, `bottom` to `top` up and
     /// `near` to `far` in front (along -z, as `look_at` looks) becomes the cube of clip space, depths
     /// 0 at `near` and 1 at `far`, whatever the distance: parallel lines stay parallel, as for the sun.
-    pub fn orthographic(left: f32, right: f32, bottom: f32, top: f32, near: f32, far: f32) -> Mat4 {
-        mat4(
-            vec4(2.0 / (right - left), 0.0, 0.0, 0.0)
-            vec4(0.0, 2.0 / (top - bottom), 0.0, 0.0)
-            vec4(0.0, 0.0, 1.0 / (near - far), 0.0)
-            vec4(-(right + left) / (right - left), -(top + bottom) / (top - bottom), near / (near - far), 1.0)
-        )
-    }
+    pub fn orthographic(left: f32, right: f32, bottom: f32, top: f32, near: f32, far: f32) -> Mat4 = mat4(
+        vec4(2.0 / (right - left), 0.0, 0.0, 0.0)
+        vec4(0.0, 2.0 / (top - bottom), 0.0, 0.0)
+        vec4(0.0, 0.0, 1.0 / (near - far), 0.0)
+        vec4(-(right + left) / (right - left), -(top + bottom) / (top - bottom), near / (near - far), 1.0)
+    )
 
     /// What undoes it: `m.inverse() * m` is the identity. `none` if nothing does, as for one
     /// that scales something down to nothing. Worked out from cross products of its columns,
     /// as in Lengyel's "Foundations of Game Engine Development".
     pub fn inverse(&self) -> Mat4? {
-        let a = self.columns[0].xyz
-        let b = self.columns[1].xyz
-        let c = self.columns[2].xyz
-        let d = self.columns[3].xyz
-        let x = self.columns[0].w
-        let y = self.columns[1].w
-        let z = self.columns[2].w
-        let w = self.columns[3].w
+        let a = .columns[0].xyz
+        let b = .columns[1].xyz
+        let c = .columns[2].xyz
+        let d = .columns[3].xyz
+        let x = .columns[0].w
+        let y = .columns[1].w
+        let z = .columns[2].w
+        let w = .columns[3].w
         let mut s = a.cross(b)
         let mut t = c.cross(d)
         let mut u = a * y - b * x
         let mut v = c * w - d * z
         let det = s.dot(v) + t.dot(u)
-        if det == 0.0 { return none }
+        return none if det == 0.0
         let scale = 1.0 / det
         s = s * scale
         t = t * scale

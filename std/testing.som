@@ -23,9 +23,7 @@ fn forked(failed: &mut i32, name: string, at: Location) -> bool {
     // What's printed so far would otherwise be printed by the child too.
     c::fflush(null())
     let child = c::fork()
-    if child == 0 {
-        return true
-    }
+    return true if child == 0
     if child < 0 {
         c::printf("could not start the test\n")
         return finished(failed, name, at, 1)
@@ -42,7 +40,7 @@ fn forked(failed: &mut i32, name: string, at: Location) -> bool {
         let line = "crashed: {why}"
         c::printf("%s\n", line.c_str)
     } else if status != 0 {
-        let line = "exited with code {(status >> 8) & 255}"
+        let line = "exited with code {status >> 8 & 255}"
         c::printf("%s\n", line.c_str)
     }
     return finished(failed, name, at, status)
@@ -77,8 +75,6 @@ fn test_passed() {
 fn test_summary(failed: i32, total: i32) -> i32 {
     let line = "{total - failed} passed, {failed} failed"
     c::printf("\n%s\n", line.c_str)
-    if failed > 0 {
-        return 1
-    }
+    return 1 if failed > 0
     0
 }

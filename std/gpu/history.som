@@ -29,14 +29,14 @@ impl<T> History<T> {
     /// one more each frame): and says whether `before` is of no use. It was just made, an image was resized, or a
     /// frame went by that this didn't take part in.
     pub fn begin<F: fn(&mut Image<T>) -> bool>(&mut self, frame: u32, fit: F) -> bool {
-        let resized_before = fit(&mut self.before)
-        let resized_now = fit(&mut self.now)
-        resized_before || resized_now || frame != self.frame + 1
+        let resized_before = fit(&mut .before)
+        let resized_now = fit(&mut .now)
+        resized_before || resized_now || frame != .frame + 1
     }
 
     /// Frame `frame` has made `now`: it's what the next frame has as `before`.
     pub fn end(&mut self, frame: u32) {
-        mem::swap(&mut self.before, &mut self.now)
-        self.frame = frame
+        mem::swap(&mut .before, &mut .now)
+        .frame = frame
     }
 }

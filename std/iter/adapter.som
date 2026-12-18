@@ -100,9 +100,7 @@ impl<I: Iterator> Adapters for I {
         for value in self { result = combine(result, value) }
         result
     }
-    fn reduce<O: Default, F: fn(O, I::Item) -> O>(self, combine: F) -> O {
-        self.reduce(O::default(), combine)
-    }
+    fn reduce<O: Default, F: fn(O, I::Item) -> O>(self, combine: F) -> O = self.reduce(O::default(), combine)
     fn sum<S: Sum<I::Item>>(self) -> S {
         let mut total: S = Sum::start()
         for value in self { total = Sum::plus(&total, &value) }
@@ -156,7 +154,7 @@ impl<I: Iterator> Adapters for I {
     fn nth(self, n: usize) -> I::Item? {
         let mut place: usize = 0
         for value in self {
-            if place == n { return value }
+            return value if place == n
             place += 1
         }
         none
@@ -183,7 +181,7 @@ impl<I: Iterator> Adapters for I {
     fn position<P: Predicate<&I::Item>>(self, predicate: P) -> usize? {
         let mut place: usize = 0
         for value in self {
-            if predicate(&value) { return place }
+            return place if predicate(&value)
             place += 1
         }
         none

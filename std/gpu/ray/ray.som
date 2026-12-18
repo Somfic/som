@@ -53,14 +53,13 @@ fn halvings(n: usize, leaf: usize) -> usize {
 }
 
 /// A ray: from `origin` along `dir`, from `near` to `far` along it, counted in lengths of `dir`.
+@Copy
 pub struct Ray {
     pub origin: Vec3
     pub dir: Vec3
     pub near: f32
     pub far: f32
 }
-
-impl Copy for Ray {}
 
 impl Ray {
     /// From `origin` along `dir`, as far as it goes.
@@ -79,6 +78,7 @@ impl Ray {
 }
 
 /// Where a ray met a triangle.
+@Copy
 pub struct Hit {
     /// How far along the ray.
     pub t: f32
@@ -98,8 +98,6 @@ pub struct Hit {
     pub normal: Vec3
 }
 
-impl Copy for Hit {}
-
 impl Hit {
     /// A value at the hit, blended from the ones at the triangle's three corners.
     pub fn blend<N: usize>(&self, a: Vector<N, f32>, b: Vector<N, f32>, c: Vector<N, f32>) -> Vector<N, f32> =
@@ -107,12 +105,11 @@ impl Hit {
 }
 
 /// A box lined up with the axes: everything from `low` to `high`.
+@Copy
 pub struct Bounds {
     pub low: Vec3
     pub high: Vec3
 }
-
-impl Copy for Bounds {}
 
 impl Bounds {
     /// Holding nothing: growing it by a point gives just that point.
@@ -214,7 +211,7 @@ fn cheapest(entering: &[usize; BINS], leaving: &[usize; BINS], sizes: &[Bounds; 
         let rest = after_count[b + 1]
         let work = size.area * n as f32 + after[b + 1]
         if n > 0 && n < count && rest > 0 && rest < count {
-            let better = if best { let c = best else return none; work < c.work } else { true }
+            let better = if best { let c = best; work < c.work } else { true }
             if better { best = Cut { after: b, work } }
         }
     }
@@ -237,13 +234,14 @@ fn halve(refs: List<Ref>, axis: usize, first: &mut List<Ref>, second: &mut List<
     sorted.sort(r => along(r.box.centre, axis))
     let middle = sorted.len / 2
     for k in 0..sorted.len {
-        let r = *(sorted.get(k) else continue)
+        let r = sorted[k]
         if k < middle { first.push(r) } else { second.push(r) }
     }
 }
 
 /// A box of a tree: a leaf, holding up to `LEAF` items, or a branch, holding two boxes.
 /// Laid out for the GPU as well: 32 bytes, each part 4.
+@Copy
 pub struct Node {
     pub low: Vec3
     /// A leaf's first item, a place in the tree's `order`. A branch's first box, by its
@@ -254,8 +252,6 @@ pub struct Node {
     pub count: u32
 }
 
-impl Copy for Node {}
-
 impl Node {
     pub prop bounds: Bounds = Bounds { low: .low, high: .high }
     pub prop is_leaf: bool = .count > 0
@@ -265,21 +261,19 @@ impl Node {
 /// everything, and each branch's two boxes sit side by side, so a walk reads both together.
 /// How deep a tree may go, the stack it's walked with, how many items its leaves hold, and
 /// whether an item's box may be split between both sides of a branch.
+@Copy
 struct Shape {
     depth: usize
     leaf: usize
     splits: bool
 }
 
-impl Copy for Shape {}
-
 /// An item as a tree is built: its box, or the part of it on one side of a split.
+@Copy
 struct Ref {
     item: u32
     box: Bounds
 }
-
-impl Copy for Ref {}
 
 /// What's left to the build of a tree: how many more times an item may be split in two, and
 /// the area of the box around everything, which what overlaps is measured against.
@@ -294,12 +288,11 @@ struct Spare {
 
 /// A split of a branch's items in two: after which slice, and how much work tracing through
 /// both sides takes, by their areas and how many each holds.
+@Copy
 struct Cut {
     after: usize
     work: f32
 }
-
-impl Copy for Cut {}
 
 pub struct Tree {
     pub nodes: List<Node>
@@ -329,20 +322,20 @@ impl Tree {
         let mut i = .nodes.len
         while i > 0 {
             i -= 1
-            let node = *(.nodes.get(i) else continue)
+            let node = .nodes[i]
             let mut around = Bounds::empty()
             if node.is_leaf {
                 for k in node.start..node.start + node.count {
-                    let item = *(.order.get(k as usize) else continue)
+                    let item = *(.order.get(k) else continue)
                     let b = boxes.get(item as usize) else continue
                     around = around.join(b)
                 }
             } else {
-                let left = *(.nodes.get(node.start as usize) else continue)
-                let right = *(.nodes.get(node.start as usize + 1) else continue)
+                let left = *(.nodes.get(node.start) else continue)
+                let right = *(.nodes.get(node.start + 1) else continue)
                 around = left.bounds.join(right.bounds)
             }
-            let fitted = .nodes.get_mut(i) else continue
+            let fitted = &mut .nodes[i]
             fitted.low = around.low
             fitted.high = around.high
         }
@@ -399,7 +392,7 @@ impl Tree {
         let mut first: List<Ref> = List::with_capacity(refs.len)
         let mut second: List<Ref> = List::with_capacity(refs.len)
         if roomy {
-            self.best(&refs, axis, middles, bounds, shape, spare, &mut first, &mut second)
+            .best(&refs, axis, middles, bounds, shape, spare, &mut first, &mut second)
         }
         if first.is_empty || second.is_empty {
             first.clear()
@@ -414,8 +407,8 @@ impl Tree {
         let node = .nodes.get_mut(at) else return
         node.count = 0
         node.start = pair as u32
-        self.split(first, pair, shape, depth + 1, spare)
-        self.split(second, pair + 1, shape, depth + 1, spare)
+        .split(first, pair, shape, depth + 1, spare)
+        .split(second, pair + 1, shape, depth + 1, spare)
     }
 
     /// Puts `refs` in two, `first` and `second`, by the split that takes the least work: by
@@ -423,7 +416,7 @@ impl Tree {
     /// items may still be split, by `BINS` places along the longest side of `bounds`, each
     /// box across one cut in two. Neither, if no split leaves fewer on each side.
     fn best(
-        &mut self
+        &self
         refs: &List<Ref>
         axis: usize
         middles: Bounds
@@ -450,7 +443,7 @@ impl Tree {
         let mut cut_low: f32 = 0.0
         let mut cut_scale: f32 = 0.0
         if shape.splits && spare.splits > 0 && object {
-            let o = object else return
+            let o = object
             let mut near = Bounds::empty()
             let mut far = Bounds::empty()
             for b in 0..BINS {
@@ -473,17 +466,15 @@ impl Tree {
                     let to = bin(r.box.high, cut_axis, cut_low, cut_scale)
                     entering[from] += 1
                     leaving[to] += 1
-                    for b in from..to + 1 {
-                        if b < BINS {
-                            let slab_low = cut_low + b as f32 / cut_scale
-                            let slab_high = cut_low + (b + 1) as f32 / cut_scale
-                            slices[b] = slices[b].join(clipped(r.box, cut_axis, slab_low, slab_high))
-                        }
+                    for b in from..to + 1 if b < BINS {
+                        let slab_low = cut_low + b as f32 / cut_scale
+                        let slab_high = cut_low + (b + 1) as f32 / cut_scale
+                        slices[b] = slices[b].join(clipped(r.box, cut_axis, slab_low, slab_high))
                     }
                 }
                 let cut = cheapest(&entering, &leaving, &slices, refs.len)
                 if cut {
-                    let c = cut else return
+                    let c = cut
                     // Only as many more as are spare.
                     let mut across: usize = 0
                     for r in refs {
@@ -497,7 +488,7 @@ impl Tree {
         }
 
         if spatial {
-            let c = spatial else return
+            let c = spatial
             let plane = cut_low + (c.after + 1) as f32 / cut_scale
             for r in refs {
                 let from = bin(r.box.low, cut_axis, cut_low, cut_scale)
@@ -536,8 +527,8 @@ impl Tree {
         let found = nearest(self, 0, point, reach, deep, (tree, i, within) => {
             let item = tree.item(i) else return none
             distance(item, within)
-        }) else return none
-        let item = self.item(found[0]) else return none
+        })?
+        let item = .item(found[0])?
         (item, found[1])
     }
 
@@ -561,12 +552,12 @@ pub trait Nodes {
 
 impl Nodes for Tree {
     fn node(&self, i: u32) -> Node? {
-        let node = .nodes.get(i as usize) else return none
+        let node = .nodes.get(i)?
         *node
     }
 
     fn item(&self, i: u32) -> u32? {
-        let item = .order.get(i as usize) else return none
+        let item = .order.get(i)?
         *item
     }
 }
@@ -580,15 +571,13 @@ pub fn walk<S: Nodes, F: fn(&S, u32, f32) -> Hit?, N: usize>(
     tree: &S
     root: u32
     ray: Ray
-    size: Stack<N>
+    _size: Stack<N>
     meet: F
 ) -> Hit? {
     let inverse = inverse(ray.dir)
     let scaled = ray.origin * inverse
-    let mut node = tree.node(root) else return none
-    if !entered_root(node, ray, inverse, scaled) {
-        return none
-    }
+    let mut node = tree.node(root)?
+    return none if !entered_root(node, ray, inverse, scaled)
     let mut best: Hit? = none
     let mut far = ray.far
     // The boxes still to go into: the further of each two, put off. As deep as the tree may go.
@@ -655,7 +644,7 @@ pub fn walk<S: Nodes, F: fn(&S, u32, f32) -> Hit?, N: usize>(
                 }
             }
         }
-        if !found { break }
+        break if !found
     }
     best
 }
@@ -667,24 +656,20 @@ pub fn any<S: Nodes, F: fn(&S, u32) -> bool, N: usize>(
     tree: &S
     root: u32
     ray: Ray
-    size: Stack<N>
+    _size: Stack<N>
     meets: F
 ) -> bool {
     let inverse = inverse(ray.dir)
     let scaled = ray.origin * inverse
     let mut node = tree.node(root) else return false
-    if !entered_root(node, ray, inverse, scaled) {
-        return false
-    }
+    return false if !entered_root(node, ray, inverse, scaled)
     // As `walk` goes, into either box first, as any item met will do.
     let mut stack: [u32; N] = [0; N]
     let mut waiting: usize = 0
     let mut at = root
     loop {
         if node.is_leaf {
-            for i in node.start..node.start + node.count {
-                if meets(tree, i) { return true }
-            }
+            for i in node.start..node.start + node.count if meets(tree, i) { return true }
         } else {
             let first = node.start
             let second = node.start + 1
@@ -708,9 +693,9 @@ pub fn any<S: Nodes, F: fn(&S, u32) -> bool, N: usize>(
             }
         }
         // Boxes put off were gone into when they were put off: nothing nearer has changed that.
-        if waiting == 0 { break }
+        break if waiting == 0
         waiting -= 1
-        if waiting >= stack.len { break }
+        break if waiting >= stack.len
         at = stack[waiting]
         node = tree.node(at) else break
     }
@@ -725,11 +710,11 @@ pub fn nearest<S: Nodes, F: fn(&S, u32, f32) -> f32?, N: usize>(
     root: u32
     point: Vec3
     reach: f32
-    size: Stack<N>
+    _size: Stack<N>
     distance: F
 ) -> (u32, f32)? {
-    let mut node = tree.node(root) else return none
-    if node.low.x > node.high.x || node.bounds.distance(point) > reach { return none }
+    let mut node = tree.node(root)?
+    return none if node.low.x > node.high.x || node.bounds.distance(point) > reach
     let mut best: (u32, f32)? = none
     let mut within = reach
     let mut stack: [u32; N] = [0; N]
@@ -777,7 +762,7 @@ pub fn nearest<S: Nodes, F: fn(&S, u32, f32) -> f32?, N: usize>(
                 }
             }
         }
-        if !found { break }
+        break if !found
     }
     best
 }
@@ -800,8 +785,8 @@ impl Mesh {
     /// The mesh of these triangles, with its tree built.
     pub fn new(positions: &[Vec3], indices: &[u32]) -> Mesh {
         let mut mesh = Mesh {
-            positions: List::from(positions)
-            indices: List::from(indices)
+            positions: positions
+            indices: indices
             tree: Tree { nodes: List::empty(), order: List::empty() }
         }
         let mut boxes: List<Bounds> = List::with_capacity(mesh.triangles)
@@ -823,22 +808,22 @@ impl Mesh {
     /// Triangle `t`'s three corners, if there's a triangle `t`.
     pub fn corners(&self, t: u32) -> [Vec3; 3]? {
         let i = t as usize * 3
-        let a = *(.positions.get(*(.indices.get(i) else return none) as usize) else return none)
-        let b = *(.positions.get(*(.indices.get(i + 1) else return none) as usize) else return none)
-        let c = *(.positions.get(*(.indices.get(i + 2) else return none) as usize) else return none)
+        let a = *(.positions.get(*(.indices.get(i)?))?)
+        let b = *(.positions.get(*(.indices.get(i + 1)?))?)
+        let c = *(.positions.get(*(.indices.get(i + 2)?))?)
         [a, b, c]
     }
 
     /// The nearest triangle `ray` meets, if any.
-    pub fn trace(&self, ray: Ray) -> Hit? = .tree.walk(ray, (t, far) => self.meet(t, ray, far))
+    pub fn trace(&self, ray: Ray) -> Hit? = .tree.walk(ray, (t, far) => .meet(t, ray, far))
 
     /// Whether `ray` meets any triangle at all.
-    pub fn blocked(&self, ray: Ray) -> bool = .tree.any(ray, t => self.meet(t, ray, ray.far) != none)
+    pub fn blocked(&self, ray: Ray) -> bool = .tree.any(ray, t => .meet(t, ray, ray.far) != none)
 
     /// Where `ray` meets triangle `t`, if before `far`.
     pub fn meet(&self, t: u32, ray: Ray, far: f32) -> Hit? {
-        let corners = self.corners(t) else return none
-        let hit = triangle(ray, corners[0], corners[1], corners[2], far) else return none
+        let corners = .corners(t)?
+        let hit = triangle(ray, corners[0], corners[1], corners[2], far)?
         Hit { t: hit.t, placed: 0, tag: 0, triangle: t, weights: hit.weights, front: hit.front, normal: hit.normal }
     }
 }
@@ -851,16 +836,16 @@ pub fn triangle(ray: Ray, a: Vec3, b: Vec3, c: Vec3, far: f32) -> Hit? {
     let p = ray.dir.cross(ac)
     let det = ab.dot(p)
     // Edge on: the ray goes along the triangle's plane.
-    if det == 0.0 { return none }
+    return none if det == 0.0
     let inv = 1.0 / det
     let s = ray.origin - a
     let u = s.dot(p) * inv
-    if u < 0.0 || u > 1.0 { return none }
+    return none if u < 0.0 || u > 1.0
     let q = s.cross(ab)
     let v = ray.dir.dot(q) * inv
-    if v < 0.0 || u + v > 1.0 { return none }
+    return none if v < 0.0 || u + v > 1.0
     let t = ac.dot(q) * inv
-    if t < ray.near || t >= far { return none }
+    return none if t < ray.near || t >= far
     Hit { t, placed: 0, tag: 0, triangle: 0, weights: vec2(u, v), front: det > 0.0, normal: ab.cross(ac).normalized }
 }
 
@@ -870,6 +855,7 @@ pub fn triangle(ray: Ray, a: Vec3, b: Vec3, c: Vec3, far: f32) -> Hit? {
 fn into_world(inverse: Mat4, normal: Vec3) -> Vec3 = (inverse.transposed() * vec4(normal, 0.0)).xyz.normalized
 
 /// A mesh placed in a scene.
+@Copy
 pub struct Placed {
     /// Which of the scene's meshes, by when it was added.
     pub mesh: u32
@@ -880,8 +866,6 @@ pub struct Placed {
     /// `transform` undone: from the world into the mesh's own space.
     pub inverse: Mat4
 }
-
-impl Copy for Placed {}
 
 /// Meshes placed in the world, each moved, turned and scaled, any number of times. Meshes are
 /// added once; what's placed is cleared and placed again as it moves, then `build` makes the
@@ -952,15 +936,13 @@ impl Scene {
     }
 
     /// Takes away everything placed, keeping the meshes.
-    pub fn clear(&mut self) {
-        .placed.clear()
-    }
+    pub fn clear(&mut self) = .placed.clear()
 
     /// Places mesh `mesh`, moved, turned and scaled by `transform`. `tag` is given back in each
     /// `Hit` on it. Traced once `build` has run. One scaled down to nothing is never met.
-    pub fn place(&mut self, mesh: u32, transform: Mat4, tag: u32) {
-        .placed.push(Placed { mesh, tag, transform, inverse: transform.inverse() else Mat4::zero() })
-    }
+    pub fn place(&mut self, mesh: u32, transform: Mat4, tag: u32) = .placed.push(
+        Placed { mesh, tag, transform, inverse: transform.inverse() else Mat4::zero() }
+    )
 
     /// Builds the tree over what's placed, merging the meshes it can first.
     pub fn build(&mut self) {
@@ -969,7 +951,7 @@ impl Scene {
         let mut boxes: List<Bounds> = List::with_capacity(.placed.len)
         let mut kept: List<u32> = List::with_capacity(.placed.len)
         for i in 0..self.placed.len {
-            let p = *(.placed.get(i) else continue)
+            let p = .placed[i]
             if .merged.has(p.mesh) {
                 if .merged.stands_at(i as u32) {
                     boxes.push(.merged.tree.bounds)
@@ -977,14 +959,14 @@ impl Scene {
                 }
                 continue
             }
-            let mesh = .meshes.get(p.mesh as usize) else { boxes.push(Bounds::empty()); kept.push(i as u32); continue }
+            let mesh = .meshes.get(p.mesh) else { boxes.push(Bounds::empty()); kept.push(i as u32); continue }
             boxes.push(mesh.bounds.moved(p.transform))
             kept.push(i as u32)
         }
         .tree = Tree::build_within(boxes.as_slice(), SCENE_DEPTH)
         // Each item by where it's placed, not where it is among those kept.
         for item in .tree.order.as_slice_mut() {
-            *item = *(kept.get(*item as usize) else continue)
+            *item = *(kept.get(*item) else continue)
         }
     }
 
@@ -1002,7 +984,7 @@ impl Scene {
         }
         let identity: Mat4 = Mat4::identity()
         for i in 0..self.placed.len {
-            let p = *(.placed.get(i) else continue)
+            let p = .placed[i]
             let m = p.mesh as usize
             let n = times.get_mut(m) else continue
             *n += 1
@@ -1018,7 +1000,7 @@ impl Scene {
         let mut run: usize = 0
         for m in 0..self.meshes.len {
             let once = *(times.get(m) else continue) == 1 && *(unmoved.get(m) else continue)
-            let mesh = .meshes.get(m) else continue
+            let mesh = &.meshes[m]
             if once && mesh.triangles > 0 {
                 run += 1
                 if run > best_count {
@@ -1062,27 +1044,25 @@ impl Scene {
     }
 
     /// The nearest triangle `ray` meets, if any.
-    pub fn trace(&self, ray: Ray) -> Hit? = .tree.walk(ray, (p, far) => self.meet(p, ray, far))
+    pub fn trace(&self, ray: Ray) -> Hit? = .tree.walk(ray, (p, far) => .meet(p, ray, far))
 
     /// Whether `ray` meets any triangle at all.
     pub fn blocked(&self, ray: Ray) -> bool = .tree.any(ray, p => {
-        if .merged.stands_at(p) {
-            return .merged.tree.any(ray, r => self.meet_merged(r, ray, ray.far) != none)
-        }
-        let placed = *(.placed.get(p as usize) else return false)
-        let mesh = .meshes.get(placed.mesh as usize) else return false
+        return .merged.tree.any(ray, r => self.meet_merged(r, ray, ray.far) != none) if .merged.stands_at(p)
+        let placed = *(.placed.get(p) else return false)
+        let mesh = .meshes.get(placed.mesh) else return false
         mesh.blocked(ray.moved(placed.inverse))
     })
 
     /// Where `ray` meets the meshes merged's `r`th triangle, if before `far`: placed by the
     /// identity, so the world is their own space.
     fn meet_merged(&self, r: u32, ray: Ray, far: f32) -> Hit? {
-        let k = *(.merged.owners.get(r as usize) else return none)
-        let start = *(.merged.starts.get(k as usize) else return none)
-        let p = *(.merged.parts.get(k as usize) else return none)
-        let placed = *(.placed.get(p as usize) else return none)
-        let mesh = .meshes.get(placed.mesh as usize) else return none
-        let hit = mesh.meet(r - start, ray, far) else return none
+        let k = *(.merged.owners.get(r)?)
+        let start = *(.merged.starts.get(k)?)
+        let p = *(.merged.parts.get(k)?)
+        let placed = *(.placed.get(p)?)
+        let mesh = .meshes.get(placed.mesh)?
+        let hit = mesh.meet(r - start, ray, far)?
         Hit {
             t: hit.t
             placed: p
@@ -1100,13 +1080,13 @@ impl Scene {
         if .merged.stands_at(p) {
             let mut nearer = ray
             nearer.far = far
-            return .merged.tree.walk(nearer, (r, far) => self.meet_merged(r, nearer, far))
+            return .merged.tree.walk(nearer, (r, far) => .meet_merged(r, nearer, far))
         }
-        let placed = *(.placed.get(p as usize) else return none)
-        let mesh = .meshes.get(placed.mesh as usize) else return none
+        let placed = *(.placed.get(p)?)
+        let mesh = .meshes.get(placed.mesh)?
         let mut local = ray.moved(placed.inverse)
         local.far = far
-        let hit = mesh.trace(local) else return none
+        let hit = mesh.trace(local)?
         Hit {
             t: hit.t
             placed: p
@@ -1138,10 +1118,10 @@ impl Scene {
     /// The scene's tree, its order and what's placed, with the meshes laid out after `room`.
     fn top_in(&self, room: Room) -> Top {
         let mut top = Top {
-            nodes: List::from(.tree.nodes.as_slice())
-            order: List::from(.tree.order.as_slice())
+            nodes: .tree.nodes.as_slice()
+            order: .tree.order.as_slice()
             placed: List::with_capacity(.placed.len)
-            parts: List::from(.merged.parts.as_slice())
+            parts: .merged.parts.as_slice()
         }
         // With nothing placed, the first node's box is empty, so no ray goes into it.
         if top.nodes.is_empty { top.nodes.push(Node { low: vec3(FAR), start: 0, high: vec3(-FAR), count: 0 }) }
@@ -1157,11 +1137,11 @@ impl Scene {
         }
         let merged_root = root
         // The meshes merged have their tree after all the meshes', over their triangles.
-        let merged_first = *(firsts.get(.merged.first as usize) else &0)
+        let merged_first = *(firsts.get(.merged.first) else &0)
         for i in 0..self.placed.len {
-            let p = *(.placed.get(i) else continue)
-            let root = *(roots.get(p.mesh as usize) else continue)
-            let first = *(firsts.get(p.mesh as usize) else continue)
+            let p = .placed[i]
+            let root = *(roots.get(p.mesh) else continue)
+            let first = *(firsts.get(p.mesh) else continue)
             if .merged.stands_at(i as u32) {
                 top.placed.push(
                     Instance {
@@ -1226,7 +1206,7 @@ impl Scene {
             packed.add_tree(&mesh.tree, first)
         }
         // The meshes merged: their tree, over the triangles already laid out, and whose each is.
-        let merged_first = *(firsts.get(.merged.first as usize) else &0)
+        let merged_first = *(firsts.get(.merged.first) else &0)
         packed.add_tree(&.merged.tree, merged_first)
         for k in &.merged.owners { packed.parts.push(k) }
         // A buffer can't be empty: one that nothing reaches.
@@ -1238,13 +1218,12 @@ impl Scene {
 
 /// How many nodes, items and placed meshes are kept for a scene's own tree, ahead of the
 /// meshes'.
+@Copy
 struct Room {
     nodes: usize
     order: usize
     placed: usize
 }
-
-impl Copy for Room {}
 
 impl Room {
     /// For `placed` meshes: a tree of them has fewer than twice as many nodes, each leaf one
@@ -1262,16 +1241,16 @@ pub struct Top {
 }
 
 /// A triangle's corners, as the GPU has them.
+@Copy
 pub struct Triangle {
     pub a: Vec3
     pub b: Vec3
     pub c: Vec3
 }
 
-impl Copy for Triangle {}
-
 /// A triangle where a mesh's tree has it, in its leaves' order: its corners, and which of the
 /// mesh's triangles it is. 48 bytes, read 16 at a time.
+@Copy
 pub struct Leaf {
     pub a: Vec3
     pub triangle: u32
@@ -1280,8 +1259,6 @@ pub struct Leaf {
     pub c: Vec3
     unused: u32
 }
-
-impl Copy for Leaf {}
 
 impl Leaf {
     fn of(corners: Triangle, triangle: u32) -> Leaf = Leaf {
@@ -1295,6 +1272,7 @@ impl Leaf {
 }
 
 /// A mesh placed in a scene, as the GPU has it.
+@Copy
 pub struct Instance {
     /// From the world into the mesh's own space.
     pub inverse: Mat4
@@ -1308,8 +1286,6 @@ pub struct Instance {
     /// of the placed it is.
     pub merged: u32
 }
-
-impl Copy for Instance {}
 
 /// A scene laid out as the GPU has it, a list for each buffer: the scene's tree, then each
 /// mesh's after it, all in `nodes` and `order`, the places in each node moved to match. Traced
@@ -1340,9 +1316,7 @@ impl Packed {
         }
         for item in &tree.order {
             .order.push(item)
-            let corners = *(
-                .triangles.get((first + item) as usize) else &Triangle { a: vec3(0.0), b: vec3(0.0), c: vec3(0.0) }
-            )
+            let corners = *(.triangles.get((first + item)) else &Triangle { a: vec3(0.0), b: vec3(0.0), c: vec3(0.0) })
             .leaves.push(Leaf::of(corners, item))
         }
     }
@@ -1378,7 +1352,7 @@ impl Traced {
     /// tell, as a scene's meshes are only ever added to.
     pub fn takes_top(&self, scene: &Scene) -> bool {
         let room = Room::of(.room())
-        if !scene.fits(.room()) { return false }
+        return false if !scene.fits(.room())
         let mut nodes = room.nodes
         let mut order = room.order
         let mut triangles: usize = 0
@@ -1397,10 +1371,10 @@ impl Traced {
     pub fn trace(&self, ray: Ray) -> Hit? {
         @if GPU_SUPPORTS_RAY_QUERIES {
             let met = .accelerated.nearest(ray.origin, ray.dir, ray.near, ray.far)
-            if !met.hit { return none }
-            let instance = self.instance(met.instance) else return none
+            return none if !met.hit
+            let instance = .instance(met.instance)?
             // Out of the triangle's own corners: quicker than the GPU giving them, on an RTX.
-            let corners = self.triangle(instance.first + met.triangle) else return none
+            let corners = .triangle(instance.first + met.triangle)?
             let normal = into_world(instance.inverse, (corners.b - corners.a).cross(corners.c - corners.a))
             if instance.merged == 0 {
                 return Hit {
@@ -1414,9 +1388,9 @@ impl Traced {
                 }
             }
             // One of the meshes merged: which, and where it's placed.
-            let k = self.part(instance.merged + met.triangle) else return none
-            let p = self.part(k) else return none
-            let part = self.instance(p) else return none
+            let k = .part(instance.merged + met.triangle)?
+            let p = .part(k)?
+            let part = .instance(p)?
             return Hit {
                 t: met.t
                 placed: p
@@ -1452,34 +1426,34 @@ pub trait Layout: Nodes {
 
 impl Nodes for Packed {
     fn node(&self, i: u32) -> Node? {
-        let node = .nodes.get(i as usize) else return none
+        let node = .nodes.get(i)?
         *node
     }
 
     fn item(&self, i: u32) -> u32? {
-        let item = .order.get(i as usize) else return none
+        let item = .order.get(i)?
         *item
     }
 }
 
 impl Layout for Packed {
     fn instance(&self, i: u32) -> Instance? {
-        let instance = .placed.get(i as usize) else return none
+        let instance = .placed.get(i)?
         *instance
     }
 
     fn triangle(&self, i: u32) -> Triangle? {
-        let triangle = .triangles.get(i as usize) else return none
+        let triangle = .triangles.get(i)?
         *triangle
     }
 
     fn leaf(&self, i: u32) -> Leaf? {
-        let leaf = .leaves.get(i as usize) else return none
+        let leaf = .leaves.get(i)?
         *leaf
     }
 
     fn part(&self, i: u32) -> u32? {
-        let part = .parts.get(i as usize) else return none
+        let part = .parts.get(i)?
         *part
     }
 }
@@ -1487,15 +1461,15 @@ impl Layout for Packed {
 // Each read kept within its buffer: the places come out of the buffers, so they can't be
 // proven within them, and a `clamped` read is far quicker than one checked first.
 impl Nodes for Traced {
-    fn node(&self, i: u32) -> Node? = .nodes.clamped(i as usize)
-    fn item(&self, i: u32) -> u32? = .order.clamped(i as usize)
+    fn node(&self, i: u32) -> Node? = .nodes.clamped(i)
+    fn item(&self, i: u32) -> u32? = .order.clamped(i)
 }
 
 impl Layout for Traced {
-    fn instance(&self, i: u32) -> Instance? = .placed.clamped(i as usize)
-    fn triangle(&self, i: u32) -> Triangle? = .triangles.clamped(i as usize)
-    fn leaf(&self, i: u32) -> Leaf? = .leaves.clamped(i as usize)
-    fn part(&self, i: u32) -> u32? = .parts.clamped(i as usize)
+    fn instance(&self, i: u32) -> Instance? = .placed.clamped(i)
+    fn triangle(&self, i: u32) -> Triangle? = .triangles.clamped(i)
+    fn leaf(&self, i: u32) -> Leaf? = .leaves.clamped(i)
+    fn part(&self, i: u32) -> u32? = .parts.clamped(i)
 }
 
 /// The nearest triangle `ray` meets in a laid out scene: the scene's tree finds the placed

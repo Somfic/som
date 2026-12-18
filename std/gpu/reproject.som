@@ -16,7 +16,7 @@ pub trait Seen {
     pub fn is_sky(&self) -> bool
 
     /// Where it was a frame before, if it moves: a character's skin, a thing carried by. Where it is, for what stays where it is, which is what it is unless this says.
-    pub fn before(&self) -> Vec3 = self.place()
+    pub fn before(&self) -> Vec3 = .place()
 
     /// Whether it moved since the frame before: if it did, where it was in the picture isn't where the camera's own movement says (nor the same, if the camera hasn't moved).
     pub fn moved(&self) -> bool = false
@@ -58,13 +58,13 @@ impl Reprojection {
     }
 
     /// All the weights added: how much of the surface there is to take from, up to 1.
-    pub fn total(&self) -> f32 = self.weights[0] + self.weights[1] + self.weights[2] + self.weights[3]
+    pub fn total(&self) -> f32 = .weights[0] + .weights[1] + .weights[2] + .weights[3]
 
     /// Whether pixel `q` of `last` is where the surface `here`, `depth` from the camera, was a frame before:
     /// a surface the same way round and in the same plane, as it was then.
     pub fn same_surface<S: Seen>(last: &Image<S>, here: &S, q: Vec2i, depth: f32) -> bool {
         let there = last.get(q)
-        if there.is_sky() { return false }
+        return false if there.is_sky()
         let normal = there.facing()
         let apart = here.before() - there.place()
         here.facing().dot(normal) > SAME_WAY
@@ -76,9 +76,13 @@ impl Reprojection {
     /// each frame, and at an edge that is a surface one frame and another the next (a picture looking through somewhere
     /// else in each pixel does that), asking would start it again each time. Where the camera has moved, the pixel is
     /// looked for where it was, and a surface that wasn't there is nowhere.
-    pub fn of<S: Seen>(last: &Image<S>, from: Camera, now: Camera, here: &S, p: Vec2i) -> Reprojection {
-        Reprojection::of_shifted(last, from, now, here, p, vec2(0.0, 0.0))
-    }
+    pub fn of<S: Seen>(
+        last: &Image<S>
+        from: Camera
+        now: Camera
+        here: &S
+        p: Vec2i
+    ) -> Reprojection = Reprojection::of_shifted(last, from, now, here, p, vec2(0.0, 0.0))
 
     /// `of`, for a surface seen through a picture that looks through somewhere else in each pixel (`shift`: how far, in pixels right and down,
     /// the picture is moved from where its pixels' middles are): the place the surface was is moved by it, to where the middle of the pixel was.
@@ -90,15 +94,18 @@ impl Reprojection {
         p: Vec2i
         shift: Vec2
     ) -> Reprojection {
-        if now.same_view(&from) && !here.moved() { return Reprojection::exact(p) }
+        return Reprojection::exact(p) if now.same_view(&from) && !here.moved()
         Reprojection::find_shifted(last, from, here, shift)
     }
 
     /// Where the surface `here` was in `last`, the picture of what the frame before saw, whose camera was `from`: its
     /// size is the picture's then. Anywhere, in a shader too.
-    pub fn find<S: Seen>(last: &Image<S>, from: Camera, here: &S) -> Reprojection {
-        Reprojection::find_shifted(last, from, here, vec2(0.0, 0.0))
-    }
+    pub fn find<S: Seen>(last: &Image<S>, from: Camera, here: &S) -> Reprojection = Reprojection::find_shifted(
+        last
+        from
+        here
+        vec2(0.0, 0.0)
+    )
 
     /// `find`, with the place moved `shift` pixels right and down: a surface is found by where it is, and a pixel that looks through somewhere
     /// else than its middle (`shift` is how far) shows what is `shift` before it, so the pixel's own middle is `shift` after.
@@ -108,7 +115,7 @@ impl Reprojection {
         let c = from.project(here.before(), width, height)
         let x = c.x + shift.x
         let y = c.y + shift.y
-        if !(c.z > 0.0 && x >= 0.0 && y >= 0.0 && x < width && y < height) { return Reprojection::nowhere() }
+        return Reprojection::nowhere() if !(c.z > 0.0 && x >= 0.0 && y >= 0.0 && x < width && y < height)
         // Pixel centres are at a half; the place is between four of them.
         let fx = x - 0.5
         let fy = y - 0.5

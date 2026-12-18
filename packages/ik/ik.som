@@ -19,11 +19,11 @@ use anim
 
 /// The turn that takes the direction `from` to the direction `to` the short way round; neither has to be of length 1.
 pub fn turn_between(from: Vec3, to: Vec3) -> Quat {
-    if from.length < 0.000001 || to.length < 0.000001 { return Quat::identity() }
+    return Quat::identity() if from.length < 0.000001 || to.length < 0.000001
     let a = from.normalized
     let b = to.normalized
     let along = a.dot(b)
-    if along > 0.999999 { return Quat::identity() }
+    return Quat::identity() if along > 0.999999
     if along < -0.999999 {
         // Opposite: half a turn about anything across.
         let across = if a.x.abs() < 0.9 { vec3(1.0, 0.0, 0.0) } else { vec3(0.0, 1.0, 0.0) }
@@ -79,7 +79,7 @@ pub fn two_bone(
     let lower = (t.position - m.position).length
     let goal = target - start
     let far = goal.length
-    if far < 0.000001 || upper < 0.000001 || lower < 0.000001 { return false }
+    return false if far < 0.000001 || upper < 0.000001 || lower < 0.000001
     let least = (upper - lower).abs() + 0.0001
     let most = upper + lower - 0.0001
     let reach = far.clamp(least, most)
@@ -133,38 +133,38 @@ pub fn fabrik(
     iterations: i32
 ) -> bool {
     let count = chain.len
-    if count < 2 { return false }
+    return false if count < 2
     let places = pose.places(skeleton)
     // How long each bone is: fixed, whatever the joints do.
     let mut lengths: List<f32> = List::with_capacity(count)
     let mut total: f32 = 0.0
     for i in 0..count - 1 {
-        let a = chain.get(i) else return false
-        let b = chain.get(i + 1) else return false
+        let a = &chain[i]
+        let b = &chain[i + 1]
         let p = places.get(*a) else return false
         let q = places.get(*b) else return false
         let length = (q.position - p.position).length
         lengths.push(length)
         total += length
     }
-    let first = chain.get(0) else return false
+    let first = &chain[0]
     let root = position_of(skeleton, pose, *first)
     for _ in 0..iterations {
         let now = pose.places(skeleton)
         let mut points: List<Vec3> = List::with_capacity(count)
         for i in 0..count {
-            let j = chain.get(i) else return false
+            let j = &chain[i]
             let p = now.get(*j) else return false
             points.push(p.position)
         }
         let tip = points.get(count - 1) else return false
-        if (*tip - target).length < total * REACHED { return true }
+        return true if (*tip - target).length < total * REACHED
         // Backward: the tip to the target, each joint pulled to its bone's length from the one after.
         reach_pass(&mut points, &lengths, target, root, total)
         // The bones' new ways, root first, each joint turned to where its child now is, then kept in its limits.
         for i in 0..count - 1 {
-            let j = chain.get(i) else return false
-            let k = chain.get(i + 1) else return false
+            let j = &chain[i]
+            let k = &chain[i + 1]
             let here = pose.places(skeleton)
             let a = here.get(*j) else return false
             let b = here.get(*k) else return false
@@ -181,7 +181,7 @@ pub fn fabrik(
         }
     }
     let end = pose.places(skeleton)
-    let last = chain.get(count - 1) else return false
+    let last = &chain[count - 1]
     let tip = end.get(*last) else return false
     (tip.position - target).length < total * REACHED * 4.0
 }
@@ -195,7 +195,7 @@ fn reach_pass(points: &mut List<Vec3>, lengths: &List<f32>, target: Vec3, root: 
         let way = (target - root).normalized
         let mut at = root
         for i in 0..count {
-            let p = points.get_mut(i) else return
+            let p = &mut points[i]
             *p = at
             if i < count - 1 {
                 let l = lengths.get(i) else return
@@ -221,10 +221,10 @@ fn reach_pass(points: &mut List<Vec3>, lengths: &List<f32>, target: Vec3, root: 
     let first = points.get_mut(0) else return
     *first = root
     for i in 1..count {
-        let before = points.get(i - 1) else return
+        let before = &points[i - 1]
         let before = *before
         let l = lengths.get(i - 1) else return
-        let p = points.get_mut(i) else return
+        let p = &mut points[i]
         let away = *p - before
         *p = before + away.normalized * *l
     }
@@ -236,13 +236,12 @@ pub fn move_joint(skeleton: &anim::Skeleton, pose: &mut anim::Pose, joint: usize
     let here = places.get(joint) else return
     let parent = skeleton.parents.get(joint) else return
     let wanted = here.position + by
-    let mut inside = wanted
-    if *parent >= 0 {
+    let mut inside = if *parent >= 0 {
         let above = places.get(*parent) else return
-        inside = above.inverse.point(wanted)
+        above.inverse.point(wanted)
     } else {
         // The root is placed in the skeleton's own units, which a file may give in centimetres (a scale in the origin).
-        inside = skeleton.origin.inverse.point(wanted)
+        skeleton.origin.inverse.point(wanted)
     }
     let local = pose.locals.get_mut(joint) else return
     local.position = inside

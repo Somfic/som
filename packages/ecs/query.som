@@ -43,8 +43,8 @@ impl World {
 
     /// The entities that have a component of type `T`, each with it to change, in the order they got it. Each one gone through counts as written (`changed`), as `get_mut` does.
     pub fn query_mut<T: Inspect>(&mut self) -> QueryMut<T> {
-        self.clock += 1
-        let stamp = self.clock
+        .clock += 1
+        let stamp = .clock
         QueryMut { column: self.column_mut<T>(), index: 0, stamp }
     }
 }
@@ -65,7 +65,7 @@ impl<A, B> Iterator for QueryBoth<A, B> {
         let a = .a?
         let b = .b?
         if .shared {
-            if .index >= .shared { return none }
+            return none if .index >= .shared
             let slot = .index
             .index += 1
             let (e, first) = a.at(slot)?
@@ -97,7 +97,7 @@ impl<A, B> Iterator for QueryMutWith<A, B> {
         let a = &mut .a?
         let b = .b?
         if .shared {
-            if .index >= .shared { return none }
+            return none if .index >= .shared
             let slot = .index
             .index += 1
             let (e, first) = a.at_marked(slot, .stamp)?
@@ -124,8 +124,8 @@ impl World {
     /// The entities that have a component of type `A` and one of type `B`, each with its `A` to change and its `B` to read, in the order they got the `A`, or the order of their group if the two are grouped (`group`). Each `A` gone through counts as written (`changed`).
     pub fn query_mut_with<A: Inspect, B: Inspect>(&mut self) -> QueryMutWith<A, B> {
         @assert(mem::type_id<A>() != mem::type_id<B>(), "a query can't change a component and read it too")
-        self.clock += 1
-        let stamp = self.clock
+        .clock += 1
+        let stamp = .clock
         let shared = self.grouped<A, B>()
         // Two columns of the one world, which can't be borrowed from it at once: `B`'s is held by a pointer, which is fine as it isn't `A`'s.
         let b = self.column<B>() else return QueryMutWith { a: none, b: none, index: 0, stamp, shared }

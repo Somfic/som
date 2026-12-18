@@ -34,7 +34,7 @@ impl i64 {
     /// The number `text` is, written in decimal, with a `-` or `+` in front if it has one.
     /// `none` if it's anything else, or doesn't fit.
     pub fn parse(text: string) -> i64? {
-        let parsed = digits(&text) else return none
+        let parsed = digits(&text)?
         let most = i64::MAX as u64
         if !parsed.negative {
             if parsed.size > most return none
@@ -51,7 +51,7 @@ impl u64 {
     /// The number `text` is, written in decimal. `none` if it's anything else, below 0, or
     /// doesn't fit.
     pub fn parse(text: string) -> u64? {
-        let parsed = digits(&text) else return none
+        let parsed = digits(&text)?
         if parsed.negative && parsed.size != 0 return none
         parsed.size
     }
@@ -60,7 +60,7 @@ impl u64 {
 impl i8 {
     /// The number `text` is, written in decimal. `none` if it's anything else or doesn't fit.
     pub fn parse(text: string) -> i8? {
-        let n = i64::parse(text) else return none
+        let n = i64::parse(text)?
         if n < i8::MIN || n > i8::MAX return none
         n as i8
     }
@@ -69,7 +69,7 @@ impl i8 {
 impl i16 {
     /// The number `text` is, written in decimal. `none` if it's anything else or doesn't fit.
     pub fn parse(text: string) -> i16? {
-        let n = i64::parse(text) else return none
+        let n = i64::parse(text)?
         if n < i16::MIN || n > i16::MAX return none
         n as i16
     }
@@ -78,7 +78,7 @@ impl i16 {
 impl i32 {
     /// The number `text` is, written in decimal. `none` if it's anything else or doesn't fit.
     pub fn parse(text: string) -> i32? {
-        let n = i64::parse(text) else return none
+        let n = i64::parse(text)?
         if n < i32::MIN || n > i32::MAX return none
         n as i32
     }
@@ -87,7 +87,7 @@ impl i32 {
 impl isize {
     /// The number `text` is, written in decimal. `none` if it's anything else or doesn't fit.
     pub fn parse(text: string) -> isize? {
-        let n = i64::parse(text) else return none
+        let n = i64::parse(text)?
         if n < isize::MIN || n > isize::MAX return none
         n as isize
     }
@@ -96,7 +96,7 @@ impl isize {
 impl u8 {
     /// The number `text` is, written in decimal. `none` if it's anything else or doesn't fit.
     pub fn parse(text: string) -> u8? {
-        let n = u64::parse(text) else return none
+        let n = u64::parse(text)?
         if n > u8::MAX return none
         n as u8
     }
@@ -105,7 +105,7 @@ impl u8 {
 impl u16 {
     /// The number `text` is, written in decimal. `none` if it's anything else or doesn't fit.
     pub fn parse(text: string) -> u16? {
-        let n = u64::parse(text) else return none
+        let n = u64::parse(text)?
         if n > u16::MAX return none
         n as u16
     }
@@ -114,7 +114,7 @@ impl u16 {
 impl u32 {
     /// The number `text` is, written in decimal. `none` if it's anything else or doesn't fit.
     pub fn parse(text: string) -> u32? {
-        let n = u64::parse(text) else return none
+        let n = u64::parse(text)?
         if n > u32::MAX return none
         n as u32
     }
@@ -123,7 +123,7 @@ impl u32 {
 impl usize {
     /// The number `text` is, written in decimal. `none` if it's anything else or doesn't fit.
     pub fn parse(text: string) -> usize? {
-        let n = u64::parse(text) else return none
+        let n = u64::parse(text)?
         if n > usize::MAX return none
         n as usize
     }
@@ -149,7 +149,7 @@ impl f64 {
 impl f32 {
     /// The number `text` is: `2.5`, `-1e3`, `42`. `none` if it's anything else.
     pub fn parse(text: string) -> f32? {
-        let n = f64::parse(text) else return none
+        let n = f64::parse(text)?
         n as f32
     }
 }

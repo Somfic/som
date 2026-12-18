@@ -30,19 +30,19 @@ impl Random {
     }
 
     /// The next number from 0 up to 1, never 1.
-    pub fn next(&mut self) -> f32 = (self.next_u32() >> 8) as f32 / 16777216.0
+    pub fn next(&mut self) -> f32 = (.next_u32() >> 8) as f32 / 16777216.0
 
     /// The next number from `low` up to `high`, never `high`.
-    pub fn range(&mut self, low: f32, high: f32) -> f32 = low + (high - low) * self.next()
+    pub fn range(&mut self, low: f32, high: f32) -> f32 = low + (high - low) * .next()
 
     /// The next whole number from 0 up to `n`, never `n`: 0 if `n` is.
     pub fn below(&mut self, n: u32) -> u32 {
-        let x = self.next_u32()
+        let x = .next_u32()
         if n == 0 { 0 } else { x % n }
     }
 
     /// True as often as `p`: a quarter of the time for 0.25.
-    pub fn chance(&mut self, p: f32) -> bool = self.next() < p
+    pub fn chance(&mut self, p: f32) -> bool = .next() < p
 
     /// Number `index` of the Halton sequence in `base`: 0 to 1, each a long way from those before, so many of them
     /// cover it evenly: what a camera is moved by from frame to frame, to look through all of each pixel in time. Not random: the
@@ -62,8 +62,8 @@ impl Random {
 
     /// A direction picked evenly from all of them: a point on the sphere of radius 1.
     pub fn direction(&mut self) -> Vec3 {
-        let z = self.next() * 2.0 - 1.0
-        let a = self.next() * 2.0 * f32::PI
+        let z = .next() * 2.0 - 1.0
+        let a = .next() * 2.0 * f32::PI
         let r = (1.0 - z * z).max(0.0).sqrt()
         vec3(r * a.cos(), r * a.sin(), z)
     }

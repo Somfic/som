@@ -14,6 +14,7 @@
 // ```
 
 /// How far a joint can go, and where it likes to be. The angles are in radians; a rotation is the joint's own, from its parent.
+@Copy
 pub struct Limits {
     /// Where it rests: its rotation from its parent when nothing is turning it. What the tension pulls to.
     pub neutral: Quat
@@ -31,8 +32,6 @@ pub struct Limits {
     /// How far from the rest, in radians, nothing pulls at all: a posture is a range and not one point, and a joint inside it is left where it is.
     pub dead_band: f32
 }
-
-impl Copy for Limits {}
 
 /// The most a share of the way can be that the soft zone is smoothed over, so a `soft` of 1 doesn't divide by nothing.
 @const LEAST_ZONE: f32 = 0.0001
@@ -52,55 +51,52 @@ impl Limits {
 
     /// `rotation` as how far it swings and how far it twists off the rest: the swing from 0 up, the twist signed, positive the way `from_axis_angle` turns about the bone's axis.
     pub fn turn(&self, rotation: Quat) -> (f32, f32) {
-        let off = self.neutral.inverse * rotation
-        let (swing, twist) = off.swing_twist(self.axis)
-        (angle_of(swing), signed_angle_about(twist, self.axis))
+        let off = .neutral.inverse * rotation
+        let (swing, twist) = off.swing_twist(.axis)
+        (angle_of(swing), signed_angle_about(twist, .axis))
     }
 
     /// How far `rotation` is toward the limits: 0 at the rest, 1 at the limit, over 1 past it. The larger of the swing's share of its limit and the twist's of the limit on its side.
     pub fn reach(&self, rotation: Quat) -> f32 {
-        let (swing, twist) = self.turn(rotation)
-        let by_swing = swing / self.swing.max(LEAST_ZONE)
-        let limit = if twist >= 0.0 { self.twist_max } else { -self.twist_min }
+        let (swing, twist) = .turn(rotation)
+        let by_swing = swing / .swing.max(LEAST_ZONE)
+        let limit = if twist >= 0.0 { .twist_max } else { -.twist_min }
         let by_twist = twist.abs() / limit.max(LEAST_ZONE)
         by_swing.max(by_twist)
     }
 
     /// How hard to pull a joint that has turned to `rotation` toward its rest, 0 to 1: nothing inside the dead band (faded in over its width, so a joint at its edge isn't pulled by a jump), `tension` past it,
     /// and from `tension` up to 1 across the soft zone as `reach` goes from `soft` to 1, smoothly, so the joint eases into its limit.
-    pub fn pull(&self, rotation: Quat) -> f32 = self.pull_scaled(rotation, 1.0)
+    pub fn pull(&self, rotation: Quat) -> f32 = .pull_scaled(rotation, 1.0)
 
     /// `pull`, with the part of it that is the tension (the pull to the rest, inside the limits) taken as `scale` of what it is: 1 is as it is, 0 is none of it, and the pull through the soft zone before a limit is all there is.
     /// For a joint that is not to hold its rest against what it carries (a person lying down) but is still to be stopped at a limit.
     pub fn pull_scaled(&self, rotation: Quat, scale: f32) -> f32 {
-        let (swing, twist) = self.turn(rotation)
+        let (swing, twist) = .turn(rotation)
         let off = swing.max(twist.abs())
-        if off <= self.dead_band { return 0.0 }
-        let faded = smooth(((off - self.dead_band) / self.dead_band.max(0.02)).clamp(0.0, 1.0))
-        let reach = self.reach(rotation)
-        let zone = smooth(((reach - self.soft) / (1.0 - self.soft).max(LEAST_ZONE)).clamp(0.0, 1.0))
-        let base = self.tension * scale.clamp(0.0, 1.0) * faded
+        return 0.0 if off <= self.dead_band
+        let faded = smooth(((off - .dead_band) / .dead_band.max(0.02)).clamp(0.0, 1.0))
+        let reach = .reach(rotation)
+        let zone = smooth(((reach - .soft) / (1.0 - .soft).max(LEAST_ZONE)).clamp(0.0, 1.0))
+        let base = .tension * scale.clamp(0.0, 1.0) * faded
         (base + (1.0 - base) * zone).clamp(0.0, 1.0)
     }
 
     /// `rotation` made to be within the hard limits: its swing no more than `swing`, its twist inside `twist_min` to `twist_max`, as the rest says (so a joint that has gone past comes back to the limit, not to the rest).
     pub fn clamped(&self, rotation: Quat) -> Quat {
-        let off = self.neutral.inverse * rotation
-        let (swing, twist) = off.swing_twist(self.axis)
+        let off = .neutral.inverse * rotation
+        let (swing, twist) = off.swing_twist(.axis)
         let swing_angle = angle_of(swing)
-        let kept_swing = if swing_angle > self.swing && swing_angle > 0.00001 {
-            Quat::identity().slerp(swing, self.swing / swing_angle)
+        let kept_swing = if swing_angle > .swing && swing_angle > 0.00001 {
+            Quat::identity().slerp(swing, .swing / swing_angle)
         } else { swing }
-        let twist_angle = signed_angle_about(twist, self.axis).clamp(self.twist_min, self.twist_max)
-        let kept_twist = Quat::from_axis_angle(self.axis, twist_angle)
-        self.neutral * (kept_swing * kept_twist)
+        let twist_angle = signed_angle_about(twist, .axis).clamp(.twist_min, .twist_max)
+        let kept_twist = Quat::from_axis_angle(.axis, twist_angle)
+        .neutral * (kept_swing * kept_twist)
     }
 
     /// `rotation` a share `amount` of the way to the rest, 0 where it is and 1 at the rest.
-    pub fn toward_neutral(&self, rotation: Quat, amount: f32) -> Quat = rotation.slerp(
-        self.neutral
-        amount.clamp(0.0, 1.0)
-    )
+    pub fn toward_neutral(&self, rotation: Quat, amount: f32) -> Quat = rotation.slerp(.neutral, amount.clamp(0.0, 1.0))
 }
 
 /// 0 at 0, 1 at 1, and flat at both: a ramp with no corner at either end.
@@ -123,9 +119,9 @@ fn signed_angle_about(q: Quat, axis: Vec3) -> f32 {
 impl Skeleton {
     /// The pose of every joint at its rest: each one's own place from its parent as the model was built, but turned to its limits' `neutral`. `limits` is a `Limits` for each joint.
     pub fn neutral_pose(&self, limits: &List<Limits>) -> Pose {
-        let mut locals: List<Transform> = List::with_capacity(self.bind.len)
+        let mut locals: List<Transform> = List::with_capacity(.bind.len)
         for i in 0..self.bind.len {
-            let b = self.bind.get(i) else continue
+            let b = .bind.get(i) else continue
             let mut place = *b
             let l = limits.get(i)
             if l { place.rotation = l.neutral }
@@ -140,7 +136,7 @@ impl Pose {
     pub fn clamp_to(&mut self, limits: &List<Limits>) {
         for i in 0..self.locals.len {
             let l = limits.get(i) else continue
-            let place = self.locals.get_mut(i) else continue
+            let place = .locals.get_mut(i) else continue
             place.rotation = l.clamped(place.rotation)
         }
     }

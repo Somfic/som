@@ -46,7 +46,7 @@ impl Entity {
     pub fn nobody() -> Entity = Entity { index: 4294967295, generation: 0 }
 
     /// Whether this is `Entity::nobody()`.
-    pub prop is_nobody: bool = self.index == 4294967295
+    pub prop is_nobody: bool = .index == 4294967295
 }
 
 /// The entities of a program, and the components they have.
@@ -80,26 +80,26 @@ impl World {
 
     /// A new entity, with no components.
     pub fn spawn(&mut self) -> Entity {
-        if self.free.len > 0 {
-            let reused = self.free.pop()
+        if .free.len > 0 {
+            let reused = .free.pop()
             if reused {
                 let index = reused as usize
-                let alive = self.alive.get_mut(index)
+                let alive = .alive.get_mut(index)
                 if alive { *alive = true }
-                let generation = self.generations.get(index)
+                let generation = .generations.get(index)
                 return Entity { index: reused, generation: if generation { *generation } else { 0 } }
             }
         }
-        self.generations.push(0)
-        self.alive.push(true)
-        Entity { index: (self.generations.len - 1) as u32, generation: 0 }
+        .generations.push(0)
+        .alive.push(true)
+        Entity { index: (.generations.len - 1) as u32, generation: 0 }
     }
 
     /// Whether `e` is an entity of this world that hasn't been despawned.
     pub fn alive(&self, e: Entity) -> bool {
         let at = e.index as usize
-        let alive = self.alive.get(at) else return false
-        let generation = self.generations.get(at) else return false
+        let alive = .alive.get(at) else return false
+        let generation = .generations.get(at) else return false
         *alive && *generation == e.generation
     }
 
@@ -107,7 +107,7 @@ impl World {
     pub prop count: usize {
         let mut n = 0
         for i in 0..self.alive.len {
-            let a = self.alive.get(i) else continue
+            let a = .alive.get(i) else continue
             if *a { n += 1 }
         }
         n
@@ -117,8 +117,8 @@ impl World {
     pub fn all(&self) -> List<Entity> {
         let mut out: List<Entity> = List::empty()
         for i in 0..self.alive.len {
-            let a = self.alive.get(i) else continue
-            let g = self.generations.get(i) else continue
+            let a = .alive.get(i) else continue
+            let g = .generations.get(i) else continue
             if *a { out.push(Entity { index: i as u32, generation: *g }) }
         }
         out
@@ -126,70 +126,70 @@ impl World {
 
     /// Removes `e`, everything it has, and what hangs from it (its children, theirs, and so on). Entities that were already gone are left be.
     pub fn despawn(&mut self, e: Entity) {
-        if !self.alive(e) { return }
-        let below = self.children(e)
-        for child in &below { self.despawn(child) }
+        return if !self.alive(e)
+        let below = .children(e)
+        for child in &below { .despawn(child) }
         // Each of its components is taken away (`removed`), all at one count of the clock.
-        self.clock += 1
-        let stamp = self.clock
+        .clock += 1
+        let stamp = .clock
         for i in 0..self.columns.len {
-            if self.groups.len > 0 { self.leave_groups(e, i) }
-            let column = self.columns.get_mut(i) else continue
+            if .groups.len > 0 { .leave_groups(e, i) }
+            let column = .columns.get_mut(i) else continue
             column.remove(e, stamp)
         }
         let at = e.index as usize
-        let alive = self.alive.get_mut(at)
+        let alive = .alive.get_mut(at)
         if alive { *alive = false }
-        let generation = self.generations.get_mut(at)
+        let generation = .generations.get_mut(at)
         if generation { *generation += 1 }
-        self.free.push(e.index)
+        .free.push(e.index)
     }
 
     /// Gives `e` the component `value`, in place of one of its type that it had. Does nothing if `e` isn't alive.
     pub fn add<T: Inspect>(&mut self, e: Entity, value: T) {
-        if !self.alive(e) { return }
-        self.clock += 1
-        let stamp = self.clock
+        return if !self.alive(e)
+        .clock += 1
+        let stamp = .clock
         let column = self.column_made<T>() else return
         column.insert(e, value, stamp)
-        if self.groups.len > 0 {
-            let at = self.kinds.find(mem::type_id<T>()) else return
-            self.join_groups(e, at)
+        if .groups.len > 0 {
+            let at = .kinds.find(mem::type_id<T>()) else return
+            .join_groups(e, at)
         }
     }
 
     /// The column of type `T`, if one was made.
     mod fn column<T: Inspect>(&self) -> &Column<T>? {
-        let at = self.kinds.find(mem::type_id<T>())?
-        let storage = self.columns.get(at)?
+        let at = .kinds.find(mem::type_id<T>())?
+        let storage = .columns.get(at)?
         storage as ? &Column<T>
     }
 
     /// The column of type `T`, to change, if one was made.
     mod fn column_mut<T: Inspect>(&mut self) -> &mut Column<T>? {
-        let at = self.kinds.find(mem::type_id<T>())?
-        let storage = self.columns.get_mut(at)?
+        let at = .kinds.find(mem::type_id<T>())?
+        let storage = .columns.get_mut(at)?
         storage as ? &mut Column<T>
     }
 
     /// The column of type `T`, to change, made if there was none: none only if the column at its place isn't one of `T` (which can't be).
     fn column_made<T: Inspect>(&mut self) -> &mut Column<T>? {
         let id = mem::type_id<T>()
-        let found = self.kinds.find(id)
+        let found = .kinds.find(id)
         let at = if found { found } else {
             let fresh: Column<T> = Column::empty()
-            self.columns.push(fresh)
-            self.kinds.add(id, self.columns.len - 1)
-            self.columns.len - 1
+            .columns.push(fresh)
+            .kinds.add(id, .columns.len - 1)
+            .columns.len - 1
         }
-        let storage = self.columns.get_mut(at)?
+        let storage = .columns.get_mut(at)?
         storage as ? &mut Column<T>
     }
 
     /// The column of the type whose `type_id` is `id`, without its type, if one was made.
     fn storage(&self, id: u64) -> &any Storage? {
-        let at = self.kinds.find(id)?
-        self.columns.get(at)
+        let at = .kinds.find(id)?
+        .columns.get(at)
     }
 
     /// `e`'s component of type `T`, if it has one.
@@ -200,8 +200,8 @@ impl World {
 
     /// `e`'s component of type `T`, to change, if it has one. Asking for it counts as writing it (`changed`), whether it is changed or not: `get` to only look.
     pub fn get_mut<T: Inspect>(&mut self, e: Entity) -> &mut T? {
-        self.clock += 1
-        let stamp = self.clock
+        .clock += 1
+        let stamp = .clock
         let column = self.column_mut<T>()?
         column.get_marked(e, stamp)
     }
@@ -214,8 +214,8 @@ impl World {
 
     /// Takes `e`'s component of type `T` away, and gives it back if it had one. A system asking `removed` hears of it.
     pub fn remove<T: Inspect>(&mut self, e: Entity) -> T? {
-        self.clock += 1
-        let stamp = self.clock
+        .clock += 1
+        let stamp = .clock
         self.leave_groups_of<T>(e)
         let column = self.column_mut<T>()?
         column.take_away(e, stamp)
@@ -231,39 +231,37 @@ impl World {
 
     /// `e`'s component of type `T` is about to be taken away: the groups of `T` that have `e` at their front let it go.
     fn leave_groups_of<T: Inspect>(&mut self, e: Entity) {
-        if self.groups.len == 0 { return }
-        let at = self.kinds.find(mem::type_id<T>()) else return
-        self.leave_groups(e, at)
+        return if self.groups.len == 0
+        let at = .kinds.find(mem::type_id<T>()) else return
+        .leave_groups(e, at)
     }
 
     /// Gives `e` back its component `value`, lent by `take`: written, as `add` writes it (`changed`), and not new. A value that wasn't lent is added. Does nothing if `e` isn't alive, as `add` doesn't: what was
     /// lent by an entity despawned since is dropped.
-    pub fn put<T: Inspect>(&mut self, e: Entity, value: T) {
-        self.add(e, value)
-    }
+    pub fn put<T: Inspect>(&mut self, e: Entity, value: T) = self.add(e, value)
 
     /// The entities that have a component of type `T`, in the order they got it. A list of them as they are now: components can be added and taken away while a system goes through it.
     pub fn with<T: Inspect>(&self) -> List<Entity> {
         let id = mem::type_id<T>()
-        let storage = self.storage(id) else return List::empty()
+        let storage = .storage(id) else return List::empty()
         storage.entities()
     }
 
     /// How many times a component has been written, `add` and `get_mut` and an edit through `inspect` (a visitor that says it changed something) each counting one. What a system keeps to ask what changed since it last ran:
     /// it asks `changed` with the clock it kept, and keeps the clock as it is when it is done, which leaves out its own writes. A clock of 0 is before anything: every component is changed since.
-    pub fn clock(&self) -> u64 = self.clock
+    pub fn clock(&self) -> u64 = .clock
 
     /// The entities whose component of type `T` was written after `since`, a clock `clock` gave: a new component is written, so a system asking from 0 sees all of them. They are "maybe changed": `get_mut` marks without knowing what is done with it.
     pub fn changed<T: Inspect>(&self, since: u64) -> List<Entity> {
         let id = mem::type_id<T>()
-        let storage = self.storage(id) else return List::empty()
+        let storage = .storage(id) else return List::empty()
         storage.changed(since)
     }
 
     /// The entities that got a component of type `T` after `since`, a clock `clock` gave, where they had none: not those whose component was only written again (`changed`), nor one lent and put back (`take`).
     pub fn added<T: Inspect>(&self, since: u64) -> List<Entity> {
         let id = mem::type_id<T>()
-        let storage = self.storage(id) else return List::empty()
+        let storage = .storage(id) else return List::empty()
         storage.added(since)
     }
 
@@ -271,21 +269,21 @@ impl World {
     /// One lent out (`take`) isn't taken away. An entity can be in it and have the component again, if it was given one since.
     pub fn removed<T: Inspect>(&self, since: u64) -> List<Entity> {
         let id = mem::type_id<T>()
-        let storage = self.storage(id) else return List::empty()
+        let storage = .storage(id) else return List::empty()
         storage.removed(since)
     }
 
     /// The entities that have a component of type `A` and one of type `B`, in the order they got the `A`.
     pub fn with_both<A: Inspect, B: Inspect>(&self) -> List<Entity> {
         let mut out: List<Entity> = List::empty()
-        for e in &self.with<A>() { if self.has<B>(e) { out.push(e) } }
+        for e in &self.with<A>() if self.has<B>(e) { out.push(e) }
         out
     }
 
     /// The first entity that has a component of type `T`, if there is one.
     pub fn first<T: Inspect>(&self) -> Entity? {
         let all = self.with<T>()
-        let e = all.get(0) else return none
+        let e = all.get(0)?
         *e
     }
 
@@ -293,7 +291,7 @@ impl World {
     pub fn components_of(&self, e: Entity) -> List<string> {
         let mut out: List<string> = List::empty()
         for i in 0..self.columns.len {
-            let column = self.columns.get(i) else continue
+            let column = .columns.get(i) else continue
             if column.has(e) { out.push(column.name()) }
         }
         out
@@ -304,8 +302,8 @@ impl World {
     pub fn icon_of(&self, e: Entity) -> string {
         let mut found = string::from("")
         for i in 0..self.columns.len {
-            let column = self.columns.get(i) else continue
-            if !column.has(e) { continue }
+            let column = .columns.get(i) else continue
+            continue if !column.has(e)
             let icon = column.icon()
             if icon.len > 0 { found = icon }
         }
@@ -315,15 +313,15 @@ impl World {
     /// Shows each of `e`'s components to `visitor`, one group each (`begin` with its type's name, its fields, `end`). The way something that doesn't know the types looks into an entity.
     pub fn inspect(&mut self, e: Entity, visitor: &mut any Visitor) {
         for i in 0..self.columns.len {
-            let column = self.columns.get_mut(i) else continue
+            let column = .columns.get_mut(i) else continue
             if column.has(e) {
                 visitor.begin(column.name(), column.icon())
                 // What the visitor changed of an earlier component isn't this one's.
-                let before = visitor.edited()
+                let _before = visitor.edited()
                 column.inspect(e, visitor)
                 if visitor.edited() {
-                    self.clock += 1
-                    column.mark(e, self.clock)
+                    .clock += 1
+                    column.mark(e, .clock)
                 }
                 visitor.end()
             }
@@ -335,15 +333,15 @@ impl World {
     /// Hangs `child` from `parent`, or from nothing if `parent` is `Entity::nobody()`.
     pub fn set_parent(&mut self, child: Entity, parent: Entity) {
         if parent.is_nobody {
-            let gone = self.remove<Parent>(child)
+            let _gone = self.remove<Parent>(child)
         } else {
-            self.add(child, Parent { entity: parent })
+            .add(child, Parent { entity: parent })
         }
     }
 
     /// What `e` hangs from, if it does.
     pub fn parent_of(&self, e: Entity) -> Entity? {
-        let p = self.get<Parent>(e) else return none
+        let p = self.get<Parent>(e)?
         p.entity
     }
 
@@ -360,8 +358,8 @@ impl World {
     /// The entities that hang from nothing: where a tree of them starts.
     pub fn roots(&self) -> List<Entity> {
         let mut out: List<Entity> = List::empty()
-        for e in &self.all() {
-            let up = self.parent_of(e)
+        for e in &.all() {
+            let up = .parent_of(e)
             if !up { out.push(e) }
         }
         out

@@ -124,10 +124,10 @@ impl Error {
     pub fn duplicate_field(name: &string) -> Error = Error::new("field `{name}` is given twice")
 
     /// The path to the failure, as segments, outermost first.
-    pub fn segments(&self) -> List<Segment> = segments_of(&self.steps)
+    pub fn segments(&self) -> List<Segment> = segments_of(&.steps)
 
     /// The path as written: `meshes[2].mode`. Empty for a failure at the top.
-    pub fn path(&self) -> string = path_of(&self.steps)
+    pub fn path(&self) -> string = path_of(&.steps)
 
     /// This failure, one step further out: it happened in field `name` of what the caller is
     /// reading or writing.
@@ -160,12 +160,10 @@ mod fn segments_of(steps: &string) -> List<Segment> {
     let mut found: List<Segment> = List::empty()
     let bytes = steps.bytes
     let mut start: usize = 0
-    for i in 0..bytes.len {
-        if bytes[i] == STEP_END {
-            let step = steps.slice(start, i) else ""
-            found.push(segment_of(&step))
-            start = i + 1
-        }
+    for i in 0..bytes.len if bytes[i] == STEP_END {
+        let step = steps.slice(start, i) else ""
+        found.push(segment_of(&step))
+        start = i + 1
     }
     found
 }
@@ -196,24 +194,22 @@ fn segment_of(step: &string) -> Segment {
     let kind = step.get(0) else 0
     if kind == 105 {
         let at = usize::parse(Share::share(&text)) else 0
-        return Segment::Index(at)
+        return Index(at)
     }
-    if kind == 118 { return Segment::Variant(text) }
-    Segment::Field(text)
+    if kind == 118 { return Variant(text) }
+    Field(text)
 }
 
 impl Display for Error {
-    prop display_len: usize = self.to_text().len
-    fn display(&self, to: *u8) { self.to_text().display(to) }
+    prop display_len: usize = .to_text().len
+    fn display(&self, to: *u8) = self.to_text().display(to)
 }
 
 impl Error {
     /// `path: message`, or just the message at the top.
     fn to_text(&self) -> string {
-        if self.steps.len == 0 {
-            return Share::share(&self.message)
-        }
-        "{self.path()}: {self.message}"
+        return Share::share(&self.message) if self.steps.len == 0
+        "{.path()}: {.message}"
     }
 }
 
@@ -340,9 +336,7 @@ pub trait Deserialize {
 
     /// What a field of this type is when the input has none: a failure, unless the type has a
     /// natural absence (`T?` is `none`).
-    pub fn missing() -> Self!Error {
-        fail Error::new("missing")
-    }
+    pub fn missing() -> Self!Error = fail Error::new("missing")
 }
 
 /// `@Dessert` above a struct or an enum: `Serialize` and `Deserialize` both.

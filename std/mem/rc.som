@@ -17,33 +17,31 @@ impl<T> Rc<T> {
         Rc { ptr }
     }
 
-    pub fn get(&self) -> &T {
-        &self.ptr.at(0).value
-    }
+    pub fn get(&self) -> &T = &self.ptr.at(0).value
 
     pub prop count = .ptr.at(0).count
 }
 
 impl<T> Share for Rc<T> {
     fn share(&self) -> Self {
-        let shared = self.ptr.at_mut(0)
+        let shared = .ptr.at_mut(0)
 
         // increase reference count
         shared.count = shared.count + 1
 
-        Rc { ptr: self.ptr }
+        Rc { ptr: .ptr }
     }
 }
 
 impl<T> Drop for Rc<T> {
     fn drop(&mut self) {
-        let shared = self.ptr.at_mut(0)
+        let shared = .ptr.at_mut(0)
         shared.count = shared.count - 1
 
         if shared.count <= 0 {
             // last reference got dropped, free
-            let _last = self.ptr.take(0)
-            self.ptr.free()
+            let _last = .ptr.take(0)
+            .ptr.free()
         }
     }
 }

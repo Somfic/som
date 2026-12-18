@@ -34,25 +34,25 @@ impl Segment {
     pub fn fraction(self, woman: bool) -> f32 {
         if woman {
             match self {
-                Segment::Hand => 0.0050
-                Segment::Forearm => 0.0157
-                Segment::UpperArm => 0.0290
-                Segment::Foot => 0.0133
-                Segment::Shank => 0.0535
-                Segment::Thigh => 0.1175
-                Segment::HeadAndNeck => 0.0820
-                Segment::Trunk => 0.4500
+                Hand => 0.0050
+                Forearm => 0.0157
+                UpperArm => 0.0290
+                Foot => 0.0133
+                Shank => 0.0535
+                Thigh => 0.1175
+                HeadAndNeck => 0.0820
+                Trunk => 0.4500
             }
         } else {
             match self {
-                Segment::Hand => 0.0065
-                Segment::Forearm => 0.0187
-                Segment::UpperArm => 0.0325
-                Segment::Foot => 0.0143
-                Segment::Shank => 0.0475
-                Segment::Thigh => 0.1050
-                Segment::HeadAndNeck => 0.0826
-                Segment::Trunk => 0.4684
+                Hand => 0.0065
+                Forearm => 0.0187
+                UpperArm => 0.0325
+                Foot => 0.0143
+                Shank => 0.0475
+                Thigh => 0.1050
+                HeadAndNeck => 0.0826
+                Trunk => 0.4684
             }
         }
     }
@@ -64,25 +64,25 @@ mod fn segment_of(skeleton: &anim::Skeleton, joints: &Joints, i: usize) -> (Segm
     let mut at = i as i32
     let mut steps = 0
     while at >= 0 && steps < skeleton.count {
-        let name = skeleton.names.get(at as usize) else break
+        let name = skeleton.names.get(at) else break
         let own = at as usize == i
-        if *name == joints.left_hip || *name == joints.right_hip { return (Segment::Thigh, at as usize * 2) }
-        if *name == joints.left_knee || *name == joints.right_knee { return (Segment::Shank, at as usize * 2) }
-        if *name == joints.left_ankle || *name == joints.right_ankle { return (Segment::Foot, at as usize * 2) }
+        if *name == joints.left_hip || *name == joints.right_hip { return (Thigh, at as usize * 2) }
+        if *name == joints.left_knee || *name == joints.right_knee { return (Shank, at as usize * 2) }
+        if *name == joints.left_ankle || *name == joints.right_ankle { return (Foot, at as usize * 2) }
         if *name == joints.left_shoulder || *name == joints.right_shoulder {
-            return (Segment::UpperArm, at as usize * 2)
+            return (UpperArm, at as usize * 2)
         }
         if *name == joints.left_elbow || *name == joints.right_elbow {
-            if own { return (Segment::Forearm, at as usize * 2) }
+            if own { return (Forearm, at as usize * 2) }
             // The hand is what hangs from the elbow: all of it, one weight.
-            return (Segment::Hand, at as usize * 2 + 1)
+            return (Hand, at as usize * 2 + 1)
         }
-        if *name == joints.neck { return (Segment::HeadAndNeck, at as usize * 2) }
-        let parent = skeleton.parents.get(at as usize) else break
+        if *name == joints.neck { return (HeadAndNeck, at as usize * 2) }
+        let parent = skeleton.parents.get(at) else break
         at = *parent
         steps += 1
     }
-    (Segment::Trunk, skeleton.count * 2)
+    (Trunk, skeleton.count * 2)
 }
 
 /// How much a shirt covers each joint of `skeleton`, whose rig calls its joints what `joints` says, in the skeleton's order (what `cloth::Garment::cut` takes): all of the trunk and the upper arms, and
@@ -91,7 +91,7 @@ pub fn shirt(skeleton: &anim::Skeleton, joints: &Joints) -> List<f32> {
     let mut covered: List<f32> = List::with_capacity(skeleton.count)
     for i in 0..skeleton.count {
         let part = segment_of(skeleton, joints, i)[0]
-        covered.push(if part == Segment::Trunk || part == Segment::UpperArm { 1.0 } else { 0.0 })
+        covered.push(if part == Trunk || part == UpperArm { 1.0 } else { 0.0 })
     }
     covered
 }

@@ -153,7 +153,7 @@ pub trait Share {
 }
 
 /// Drops `value` now, rather than when its scope ends: moving it here ends it.
-pub fn drop<T>(value: T) {}
+pub fn drop<T>(_value: T) {}
 
 /// Cleans up after a value when it's done with: when its variable's scope ends, it's
 /// replaced, or the temporary holding it isn't needed any more. Not when it's been moved.

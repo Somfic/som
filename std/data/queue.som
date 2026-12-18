@@ -11,19 +11,15 @@ impl<T> Queue {
     prop is_full = .len == .capacity
 
     @effect .len = 0
-    pub fn empty() -> Self {
-        Queue { mem: Alloc::empty(), head: 0, len: 0 }
-    }
+    pub fn empty() -> Self = Queue { mem: Alloc::empty(), head: 0, len: 0 }
 
     @effect .len = 0
-    pub fn with_capacity(capacity: usize) -> Self {
-        Queue { mem: Alloc::with_capacity(capacity), head: 0, len: 0 }
-    }
+    pub fn with_capacity(capacity: usize) -> Self = Queue { mem: Alloc::with_capacity(capacity), head: 0, len: 0 }
 
     @effect .len += 1
     pub fn enqueue(&mut self, value: T) {
         if .is_full {
-            self.grow()
+            .grow()
         }
 
         let index = .slot(.len)
@@ -49,11 +45,9 @@ impl<T> Queue {
     @effect .capacity += 1 or more
     fn grow(&mut self) {
         let old = .mem.capacity
-        self.mem.grow()
+        .mem.grow()
         let new = .mem.capacity
-        if .head == 0 || .head >= old {
-            return
-        }
+        return if .head == 0 || .head >= old
         let moved = old - .head
         // From the last down, so nothing is written over before it's moved.
         for k in 0..moved {

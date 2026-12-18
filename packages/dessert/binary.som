@@ -63,9 +63,7 @@ impl Binary {
     /// `from_bytes` of a list's bytes, what `to_bytes` gives.
     pub fn from_bytes<T: Deserialize>(bytes: &List<u8>) -> T!Error = Binary::from_bytes(bytes.as_slice())
 
-    fn push(&mut self, b: u8) {
-        .out.push(b)
-    }
+    fn push(&mut self, b: u8) = .out.push(b)
 
     /// `v` as an LEB128 varint.
     fn push_varint(&mut self, v: u64) {
@@ -85,7 +83,7 @@ impl Binary {
     fn push_le(&mut self, v: u64, bytes: u32) {
         let mut rest = v
         for _ in 0..bytes {
-            .push((rest & 0xff) as u8)
+            .push((rest & 0xff))
             rest = rest >> 8
         }
     }
@@ -93,7 +91,7 @@ impl Binary {
 
 impl BinaryReader {
     /// How many bytes are left to read.
-    fn left(&self) -> usize = self.len - self.at
+    fn left(&self) -> usize = .len - .at
 
     /// The next `n` bytes, which are then read.
     fn take(&mut self, n: usize) -> &[u8]!Error {
@@ -116,11 +114,11 @@ impl BinaryReader {
 
     /// An unsigned integer of `bytes` bytes, little-endian.
     fn read_le(&mut self, bytes: u32) -> u64!Error {
-        let got = .take(bytes as usize)?
+        let got = .take(bytes)?
         let mut v: u64 = 0
         let mut shift: u64 = 0
         for b in got {
-            v = v | ((b as u64) << shift)
+            v = v | b << shift
             shift += 8
         }
         v
@@ -136,10 +134,8 @@ impl BinaryReader {
             if shift == 63 && b > 1 {
                 fail Error::new("a varint at byte {start} doesn't fit in 64 bits")
             }
-            v = v | (((b & 0x7f) as u64) << shift)
-            if b & 0x80 == 0 {
-                return v
-            }
+            v = v | (b & 0x7f) << shift
+            return v if b & 0x80 == 0
             shift += 7
         }
     }
@@ -149,7 +145,7 @@ impl BinaryReader {
     fn read_length(&mut self, what: &string) -> usize!Error {
         let start = .at
         let n = .read_varint()?
-        if n > .left() as u64 {
+        if n > .left() {
             fail Error::new("{what} of {n} items at byte {start}, and only {.left()} bytes are left")
         }
         n as usize
@@ -178,28 +174,18 @@ mod fn f64_of_bits(bits: u64) -> f64 {
 }
 
 impl Serializer for Binary {
-    fn boolean(&mut self, v: bool) -> !Error {
-        .push(if v { 1 } else { 0 })
-    }
+    fn boolean(&mut self, v: bool) -> !Error = .push(if v { 1 } else { 0 })
 
-    fn signed(&mut self, v: i64, bits: u32) -> !Error {
-        .push_le(v as u64, (bits + 7) / 8)
-    }
+    fn signed(&mut self, v: i64, bits: u32) -> !Error = .push_le(v as u64, (bits + 7) / 8)
 
-    fn unsigned(&mut self, v: u64, bits: u32) -> !Error {
-        .push_le(v, (bits + 7) / 8)
-    }
+    fn unsigned(&mut self, v: u64, bits: u32) -> !Error = .push_le(v, (bits + 7) / 8)
 
-    fn float32(&mut self, v: f32) -> !Error {
-        .push_le(bits_of_f32(v) as u64, 4)
-    }
+    fn float32(&mut self, v: f32) -> !Error = .push_le(bits_of_f32(v) as u64, 4)
 
-    fn float64(&mut self, v: f64) -> !Error {
-        .push_le(bits_of_f64(v), 8)
-    }
+    fn float64(&mut self, v: f64) -> !Error = .push_le(bits_of_f64(v), 8)
 
     fn text(&mut self, v: &string) -> !Error {
-        .push_varint(v.len as u64)
+        .push_varint(v.len)
         for b in v.bytes {
             .push(b)
         }
@@ -212,13 +198,9 @@ impl Serializer for Binary {
         }
     }
 
-    fn absent(&mut self) -> !Error {
-        .push(0)
-    }
+    fn absent(&mut self) -> !Error = .push(0)
 
-    fn present(&mut self) -> !Error {
-        .push(1)
-    }
+    fn present(&mut self) -> !Error = .push(1)
 
     fn unit(&mut self) -> !Error {}
 
@@ -228,9 +210,7 @@ impl Serializer for Binary {
 
     fn end_struct(&mut self) -> !Error {}
 
-    fn begin_seq(&mut self, len: usize) -> !Error {
-        .push_varint(len as u64)
-    }
+    fn begin_seq(&mut self, len: usize) -> !Error = .push_varint(len as u64)
 
     fn end_seq(&mut self) -> !Error {}
 
@@ -240,9 +220,7 @@ impl Serializer for Binary {
 
     fn element(&mut self) -> !Error {}
 
-    fn begin_map(&mut self, len: usize) -> !Error {
-        .push_varint(len as u64)
-    }
+    fn begin_map(&mut self, len: usize) -> !Error = .push_varint(len as u64)
 
     fn map_key(&mut self) -> !Error {}
 
@@ -250,13 +228,13 @@ impl Serializer for Binary {
 
     fn end_map(&mut self) -> !Error {}
 
-    fn unit_variant(&mut self, enum_name: &string, variant: &string, index: usize) -> !Error {
-        .push_varint(index as u64)
-    }
+    fn unit_variant(&mut self, enum_name: &string, variant: &string, index: usize) -> !Error = .push_varint(
+        index as u64
+    )
 
-    fn begin_variant(&mut self, enum_name: &string, variant: &string, index: usize) -> !Error {
-        .push_varint(index as u64)
-    }
+    fn begin_variant(&mut self, enum_name: &string, variant: &string, index: usize) -> !Error = .push_varint(
+        index as u64
+    )
 
     fn end_variant(&mut self) -> !Error {}
 }
@@ -275,12 +253,10 @@ impl Deserializer for BinaryReader {
         let raw = .read_le((bits + 7) / 8)?
         // Sign-extended from the top bit of the width it had.
         let shift = (64 - bits) as u64
-        ((raw << shift) as i64) >> shift
+        (raw << shift) as i64 >> shift
     }
 
-    fn unsigned(&mut self, bits: u32) -> u64!Error {
-        .read_le((bits + 7) / 8)?
-    }
+    fn unsigned(&mut self, bits: u32) -> u64!Error = .read_le((bits + 7) / 8)?
 
     fn float32(&mut self) -> f32!Error {
         let raw = .read_le(4)?
@@ -334,14 +310,14 @@ impl Deserializer for BinaryReader {
         if given < total {
             .frames.push(total)
             .frames.push(given + 1)
-            return Field::Known(given)
+            return Known(given)
         }
-        Field::End
+        End
     }
 
-    fn skip_value(&mut self) -> !Error {
-        fail Error::new("a value can't be skipped in Binary, which doesn't say what is in it")
-    }
+    fn skip_value(&mut self) -> !Error = fail Error::new(
+        "a value can't be skipped in Binary, which doesn't say what is in it"
+    )
 
     fn begin_seq(&mut self) -> usize?!Error {
         let n = .read_length(&"a list")?
@@ -399,7 +375,7 @@ impl Deserializer for BinaryReader {
 fn is_utf8(bytes: &[u8]) -> bool {
     let mut i: usize = 0
     while i < bytes.len {
-        let first = bytes.get(i) else return false
+        let first = bytes[i]
         if first < 0x80 {
             i += 1
             continue
@@ -408,17 +384,17 @@ fn is_utf8(bytes: &[u8]) -> bool {
         let third = bytes.get(i + 2) else 0
         let fourth = bytes.get(i + 3) else 0
         if first >= 0xC2 && first <= 0xDF {
-            if !is_continuation(second) { return false }
+            return false if !is_continuation(second)
             i += 2
         } else if first >= 0xE0 && first <= 0xEF {
             let low: u8 = if first == 0xE0 { 0xA0 } else { 0x80 }
             let high: u8 = if first == 0xED { 0x9F } else { 0xBF }
-            if second < low || second > high || !is_continuation(third) { return false }
+            return false if second < low || second > high || !is_continuation(third)
             i += 3
         } else if first >= 0xF0 && first <= 0xF4 {
             let low: u8 = if first == 0xF0 { 0x90 } else { 0x80 }
             let high: u8 = if first == 0xF4 { 0x8F } else { 0xBF }
-            if second < low || second > high || !is_continuation(third) || !is_continuation(fourth) { return false }
+            return false if second < low || second > high || !is_continuation(third) || !is_continuation(fourth)
             i += 4
         } else {
             return false

@@ -57,17 +57,17 @@ pub struct Tension {
 impl Tension {
     /// Gives it other limits, as a posture fitted again has: what the bones are driven to is made again from their rests.
     pub fn set_limits(&mut self, limits: List<anim::Limits>) {
-        self.neutral = self.skeleton.neutral_pose(&limits)
-        self.limits = limits
+        .neutral = .skeleton.neutral_pose(&limits)
+        .limits = limits
     }
 
     /// Gives the joints the muscles of a body (`capacities`), so each is pulled as hard as the body's is and not by the same spring as every other: the strength a joint is pulled with is then the share of its stiffness.
     pub fn set_capacities(&mut self, capacities: List<Capacity>) {
-        self.capacities = capacities
+        .capacities = capacities
     }
 
     /// Its joints' muscles (`set_capacities`), in the skeleton's order: empty if it hasn't been given them.
-    pub fn capacities(&self) -> &List<Capacity> = &self.capacities
+    pub fn capacities(&self) -> &List<Capacity> = &.capacities
 
     /// The tension of a skeleton whose joints have `limits`, all of it used.
     pub fn new(skeleton: anim::Skeleton, limits: List<anim::Limits>) -> Tension {
@@ -78,14 +78,14 @@ impl Tension {
     /// The base layer for a ragdoll whose bones are at `current` in the world (a transform for each): the neutral posture, each joint pulled to it by what its limits say of how far off its rest it is, and held to it by its tone where it has one.
     /// The root is left to go where it goes.
     pub fn rest_layer(&self, current: &[Transform]) -> Layer {
-        let count = self.skeleton.count
+        let count = .skeleton.count
         let mut locals: List<Transform> = List::with_capacity(count)
         let mut blend: List<f32> = List::with_capacity(count)
         let mut strength: List<f32> = List::with_capacity(count)
         for i in 0..count {
-            let rest = self.neutral.locals.get(i) else break
+            let rest = .neutral.locals.get(i) else break
             locals.push(*rest)
-            let parent = self.skeleton.parents.get(i) else break
+            let parent = .skeleton.parents.get(i) else break
             let here = current.get(i) else break
             if *parent < 0 {
                 blend.push(0.0)
@@ -95,31 +95,31 @@ impl Tension {
             let above = current.get(*parent as usize) else break
             let local = above.rotation.inverse * here.rotation
             let mut pull = 0.0
-            let limit = self.limits.get(i)
-            if limit { pull = limit.pull_scaled(local, self.rest_pull) }
+            let limit = .limits.get(i)
+            if limit { pull = limit.pull_scaled(local, .rest_pull) }
             // A joint that has a tone is held to its rest even where its limits say nothing pulls it.
-            let capacity = self.capacities.get(i)
+            let capacity = .capacities.get(i)
             let mut used = pull
             if capacity { used = pull.max(capacity.tone) }
             blend.push(1.0)
-            strength.push((used * self.weight).clamp(0.0, 1.0))
+            strength.push((used * .weight).clamp(0.0, 1.0))
         }
         Layer { pose: anim::Pose { locals }, blend, strength, lifted: List::empty(), torques: List::empty() }
     }
 
     /// How each joint should be turned and how hard to pull it, to go as `layer` says (a rotation for each joint and how hard its muscle pulls to it: `Layers::blend`): a joint's muscles are as stiff as
     /// that share of what they can be.
-    pub fn plan_layer(&self, layer: &Layer) -> Plan = self.plan_standing(layer, &List::empty())
+    pub fn plan_layer(&self, layer: &Layer) -> Plan = .plan_standing(layer, &List::empty())
 
     /// As `plan_layer`, for a body whose legs are planted as `planted` says (one for each of its morphology's limbs, `Stand::planted`): a leg off the ground turns only itself, so its muscles are damped by that
     /// (`Capacity::swinging`), and a leg that swings isn't held back by the weight of the body it isn't holding up.
     pub fn plan_standing(&self, layer: &Layer, planted: &List<bool>) -> Plan {
-        let count = self.skeleton.count
+        let count = .skeleton.count
         let mut turns: List<Quat> = List::with_capacity(count)
         let mut strengths: List<f32> = List::with_capacity(count)
         let mut muscles: List<physics::Muscle> = List::with_capacity(count)
         for i in 0..count {
-            let parent = self.skeleton.parents.get(i) else break
+            let parent = .skeleton.parents.get(i) else break
             if *parent < 0 {
                 turns.push(Quat::identity())
                 strengths.push(0.0)
@@ -131,7 +131,7 @@ impl Tension {
             let strength = said.clamp(0.0, 1.0)
             turns.push(asked.rotation)
             strengths.push(strength)
-            let capacity = self.capacities.get(i)
+            let capacity = .capacities.get(i)
             if capacity {
                 let mut lifted = false
                 let leg = capacity.leg
@@ -147,8 +147,8 @@ impl Tension {
 
     /// How each joint should be turned and how hard to pull it, for a ragdoll whose bones are at `current` in the world: to its neutral posture, by the pull of each joint (`rest_layer`).
     pub fn plan(&self, current: &[Transform]) -> Plan {
-        let base = self.rest_layer(current)
-        self.plan_layer(&base)
+        let base = .rest_layer(current)
+        .plan_layer(&base)
     }
 
     /// Reads the ragdoll `id`'s pose from `world` and drives it to what `layers` put over its neutral posture say (`Layers::blend`): an animation, a pose, a reflex, by their weights. `view` is what they are told of the body, whose `current` this fills in.
@@ -160,24 +160,24 @@ impl Tension {
         layers: &mut Layers
         view: &mut View
     ) {
-        view.current = self.read(world, id)
-        let base = self.rest_layer(view.current.as_slice())
-        let blended = layers.blend(&self.skeleton, view, base)
+        view.current = .read(world, id)
+        let base = .rest_layer(view.current.as_slice())
+        let blended = layers.blend(&.skeleton, view, base)
         let mut planted: List<bool> = List::empty()
         if view.stand { for p in &view.stand.planted { planted.push(p) } }
         for l in &blended.lifted {
             let on = planted.get_mut(l) else continue
             *on = false
         }
-        self.drive(world, id, &self.plan_standing(&blended, &planted))
+        .drive(world, id, &.plan_standing(&blended, &planted))
         // Nothing to hold up with no gravity, which has no up either.
         if view.stand && view.stand.pull > 0.0 {
-            let mut torques = self.support(view.current.as_slice(), &planted, view.stand.up * view.stand.pull)
-            if torques.len == self.skeleton.count {
+            let mut torques = .support(view.current.as_slice(), &planted, view.stand.up * view.stand.pull)
+            if torques.len == .skeleton.count {
                 if blended.torques.len == torques.len {
                     for j in 0..torques.len {
-                        let own = blended.torques.get(j) else break
-                        let t = torques.get_mut(j) else break
+                        let own = &blended.torques[j]
+                        let t = &mut torques[j]
                         *t = *t + *own
                     }
                 }
@@ -188,9 +188,9 @@ impl Tension {
 
     /// Whether joint `j`'s parent is a speck (`SPECK`): a joint that turns it would spin it, not what hangs from it.
     fn speck_above(&self, j: usize) -> bool {
-        let parent = self.skeleton.parents.get(j) else return true
-        if *parent < 0 { return true }
-        let above = self.capacities.get(*parent as usize) else return true
+        let parent = .skeleton.parents.get(j) else return true
+        return true if *parent < 0
+        let above = .capacities.get(*parent) else return true
         above.mass < SPECK
     }
 
@@ -200,34 +200,34 @@ impl Tension {
     /// Each bone's weight is held through the joints from what it stands on to it: from each planted foot, by the share of the weight that foot carries, up its leg and down to the bone, or from the root if no foot is planted (a
     /// body in the air holds its limbs up from its trunk). A foot's own joint, its ankle, isn't: it is what the body balances by. What the feet stand on holds them and what hangs from them.
     pub fn support(&self, current: &[Transform], planted: &List<bool>, lift: Vec3) -> List<Vec3> {
-        let count = self.skeleton.count
+        let count = .skeleton.count
         let mut torques: List<Vec3> = List::with_capacity(count)
         for _ in 0..count { torques.push(vec3(0.0, 0.0, 0.0)) }
-        if self.capacities.len != count || current.len != count || self.weight <= 0.0 { return List::empty() }
+        return List::empty() if self.capacities.len != count || current.len != count || self.weight <= 0.0
         // Where each body has its weight, and the whole body's.
         let mut centres: List<Vec3> = List::with_capacity(count)
         let mut mass: f32 = 0.0
         let mut weighed = vec3(0.0, 0.0, 0.0)
         for i in 0..count {
-            let capacity = self.capacities.get(i) else break
-            let place = current.get(i) else break
+            let capacity = .capacities.get(i) else break
+            let place = current[i]
             let c = place.position + place.rotation.rotate(capacity.centre)
             centres.push(c)
             mass += capacity.mass
             weighed = weighed + c * capacity.mass
         }
-        if mass <= 0.0 { return List::empty() }
+        return List::empty() if mass <= 0.0
         let middle = weighed / mass
         let up = if lift.length > 0.000001 { lift.normalized } else { vec3(0.0, 1.0, 0.0) }
         // The feet it stands on, and how much of the weight each carries: by how near the centre of mass is to it across the ground.
         let mut feet: List<usize> = List::empty()
         let mut soles: List<Vec3> = List::empty()
         for i in 0..count {
-            let capacity = self.capacities.get(i) else break
-            if !capacity.foot { continue }
+            let capacity = .capacities.get(i) else break
+            continue if !capacity.foot
             let leg = capacity.leg else continue
             let on = planted.get(leg) else continue
-            let place = current.get(i) else continue
+            let place = current[i]
             if *on {
                 feet.push(i)
                 soles.push(place.position)
@@ -237,7 +237,7 @@ impl Tension {
         let first = soles.get(0)
         let second = soles.get(1)
         if soles.len == 2 && first && second {
-            let along = (*first - *second) - up * (*first - *second).dot(up)
+            let along = *first - *second - up * (*first - *second).dot(up)
             let share = if along.length > 0.000001 {
                 ((middle - *second).dot(along) / along.dot(along)).clamp(0.0, 1.0)
             } else { 0.5 }
@@ -255,60 +255,60 @@ impl Tension {
             for s in shares.iter_mut() { *s = *s / total }
         }
         // Off its feet nothing is held up: what it lies on holds it, and in the air the root it would be held from may be a rig's speck of a bone (a root on the ground under the hips), which the torques would spin.
-        if feet.len == 0 { return List::empty() }
+        return List::empty() if feet.len == 0
         for k in 0..count {
-            let capacity = self.capacities.get(k) else break
+            let capacity = .capacities.get(k) else break
             let c = centres.get(k) else break
             // What a planted foot stands on holds it, and what hangs from it.
             let mut grounded = false
-            for f in &feet { if hangs_from(&self.skeleton, k, f) { grounded = true } }
-            if grounded { continue }
+            for f in &feet if hangs_from(&self.skeleton, k, f) { grounded = true }
+            continue if grounded
             // A rig's helper bone, a speck: what it weighs is nothing to hold, and a torque against it would spin it.
-            if capacity.mass < SPECK { continue }
+            continue if capacity.mass < SPECK
             let force = lift * capacity.mass
             for s in 0..feet.len {
-                let start = feet.get(s) else break
+                let start = &feet[s]
                 let share = shares.get(s) else break
                 // Up from where it is held to the joint both it and the bone hang from, the bone's weight on each joint's parent side; then down to the bone, on each one's child side.
                 let mut at = *start as i32
-                while at >= 0 && !hangs_from(&self.skeleton, k, at as usize) {
+                while at >= 0 && !hangs_from(&.skeleton, k, at) {
                     let j = at as usize
                     let joint = current.get(j) else break
-                    let held = self.capacities.get(j) else break
-                    if !(j == *start && held.foot) && !self.speck_above(j) {
+                    let held = .capacities.get(j) else break
+                    if !(j == *start && held.foot) && !.speck_above(j) {
                         let t = torques.get_mut(j) else break
                         *t = *t - (*c - joint.position).cross(force) * *share
                     }
-                    let above = self.skeleton.parents.get(j) else break
+                    let above = .skeleton.parents.get(j) else break
                     at = *above
                 }
-                if at < 0 { continue }
+                continue if at < 0
                 let meet = at as usize
                 let mut down = k as i32
                 while down >= 0 && down as usize != meet {
                     let j = down as usize
                     let joint = current.get(j) else break
                     let t = torques.get_mut(j) else break
-                    if !self.speck_above(j) { *t = *t + (*c - joint.position).cross(force) * *share }
-                    let above = self.skeleton.parents.get(j) else break
+                    if !.speck_above(j) { *t = *t + (*c - joint.position).cross(force) * *share }
+                    let above = .skeleton.parents.get(j) else break
                     down = *above
                 }
             }
         }
         if false {
-            let mut line = "SUPPORT feet {feet.len} w {self.weight}"
+            let mut line = "SUPPORT feet {feet.len} w {.weight}"
             for i in 0..count {
                 let t = torques.get(i) else break
-                let capacity = self.capacities.get(i) else break
+                let capacity = .capacities.get(i) else break
                 if t.length > 5.0 { line = "{line} | {i} {t.length} lim {capacity.limit}" }
             }
             som::io::println(line)
         }
         // As much as the tension is used, and no more than a joint's muscles turn with.
         for i in 0..count {
-            let capacity = self.capacities.get(i) else break
+            let capacity = .capacities.get(i) else break
             let t = torques.get_mut(i) else break
-            let scaled = *t * self.weight
+            let scaled = *t * .weight
             *t = if scaled.length > capacity.limit { scaled.normalized * capacity.limit } else { scaled }
         }
         torques
@@ -316,13 +316,13 @@ impl Tension {
 
     /// Reads the ragdoll `id`'s pose from `world`, and drives it to its neutral posture by the pull of each joint. Once a frame, before `step`.
     pub fn relax<W: physics::World>(&self, world: &mut W, id: physics::RagdollId) {
-        let current = self.read(world, id)
-        self.drive(world, id, &self.plan(current.as_slice()))
+        let current = .read(world, id)
+        .drive(world, id, &.plan(current.as_slice()))
     }
 
     /// Where each of the ragdoll `id`'s bones is in `world` now.
     fn read<W: physics::World>(&self, world: &W, id: physics::RagdollId) -> List<Transform> {
-        let mut read: List<Transform> = List::with_capacity(self.skeleton.count)
+        let mut read: List<Transform> = List::with_capacity(.skeleton.count)
         for _ in 0..self.skeleton.count { read.push(Transform::identity()) }
         world.read_pose(id, read.as_slice_mut())
         read
@@ -330,10 +330,10 @@ impl Tension {
 
     /// Drives the ragdoll `id` in `world` as `plan` says, its muscles too if it has one for each joint.
     fn drive<W: physics::World>(&self, world: &mut W, id: physics::RagdollId, plan: &Plan) {
-        let count = self.skeleton.count
+        let count = .skeleton.count
         let turns = plan.turns.as_slice()
         let strengths = plan.strengths.as_slice()
-        if turns.len != strengths.len || turns.len != count { return }
+        return if turns.len != strengths.len || turns.len != count
         world.drive(id, turns, strengths)
         if plan.muscles.len == count { world.set_muscles(id, plan.muscles.as_slice()) }
     }
