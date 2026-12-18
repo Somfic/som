@@ -17,10 +17,10 @@ fn walls<M: gpu::Cells>(map: &M, y: i32, width: i32) -> i32 {
 }
 
 @fragment
-fn rows(frag: Fragment, u: &Uniforms) -> Vec4 {
+fn rows(frag: Fragment, u: &Uniforms) -> Color {
     let y = (frag.uv.y * 4.0) as i32;
     let k = walls(&u.map, y, 4) as f32 / 4.0;
-    vec4(k, k, k, 1.0)
+    rgb(k, k, k)
 }
 
 fn main() -> i32 {

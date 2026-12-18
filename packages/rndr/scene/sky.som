@@ -361,9 +361,9 @@ fn square(c: Square, s: &Side) -> gpu::Vertex<Vec2> {
 
 /// A pixel of a side of the first cube: the sky itself along its direction.
 @fragment
-fn made(uv: Vec2, s: &Side) -> Vec4 {
+fn made(uv: Vec2, s: &Side) -> Color<ColorSpace::Linear> {
     let light = light_of(s.kind, face_direction(s.face, uv).normalized, s.sun)
-    vec4(light.x, light.y, light.z, 1.0)
+    linear(light.x, light.y, light.z)
 }
 
 /// The van der Corput sequence's `i`th: a number from 0 to 1, spread out the more there are.
@@ -380,11 +380,11 @@ fn spread_out(i: u32) -> f32 {
 /// A pixel of a side of a filtered level: the first cube seen along its direction, filtered by a GGX lobe of the
 /// roughness (importance sampled; 0 is the sky itself), the way a surface facing it that far from smooth would see it.
 @fragment
-fn filtered(uv: Vec2, s: &Side) -> Vec4 {
+fn filtered(uv: Vec2, s: &Side) -> Color<ColorSpace::Linear> {
     let n = face_direction(s.face, uv).normalized
     if s.roughness <= 0.0 {
         let light = s.source.sample_lod(n, 0.0) as Vec4
-        return vec4(light.x, light.y, light.z, 1.0)
+        return linear(light.x, light.y, light.z)
     }
     let a = s.roughness * s.roughness
     let helper = if n.y.abs() < 0.999 { vec3(0.0, 1.0, 0.0) } else { vec3(1.0, 0.0, 0.0) }
@@ -408,7 +408,7 @@ fn filtered(uv: Vec2, s: &Side) -> Vec4 {
         }
     }
     let mean = total / weight.max(0.0001)
-    vec4(mean.x, mean.y, mean.z, 1.0)
+    linear(mean.x, mean.y, mean.z)
 }
 
 /// What makes skies: the cubes and what draws into them, kept, so a sky can be made again (a new time of day) without

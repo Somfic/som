@@ -58,7 +58,7 @@ fn view_corner(c: ViewSpot, u: &Look) -> gpu::Vertex<Vec2> {
 
 /// The pixel of the image at `uv`, as its channel says, for a screen.
 @fragment
-fn view_colour(uv: Vec2, u: &Look) -> Vec4 {
+fn view_colour(uv: Vec2, u: &Look) -> Color {
     let x = ((uv.x * u.width) as i32).clamp(0, u.width as i32 - 1)
     let y = ((uv.y * u.height) as i32).clamp(0, u.height as i32 - 1)
     let item = u.image.get(vec2i(x, y))
@@ -69,7 +69,7 @@ fn view_colour(uv: Vec2, u: &Look) -> Vec4 {
     if u.channel == WEIGHT { shown = vec3(item.w, item.w, item.w) }
     let light = (shown * u.scale) as Color<Linear>
     let screen = if u.curve == 1 { light.aces().to_screen() as Vec3 } else { light.to_screen() as Vec3 }
-    vec4(screen.x, screen.y, screen.z, 1.0)
+    rgb(screen.x, screen.y, screen.z)
 }
 
 /// What the G-buffer draw is told: what each pixel sees, the camera, and which map of it (a `Map`'s number).
@@ -82,12 +82,12 @@ struct SurfacesLook {
 }
 
 @fragment
-fn view_surfaces(uv: Vec2, u: &SurfacesLook) -> Vec4 {
+fn view_surfaces(uv: Vec2, u: &SurfacesLook) -> Color {
     let x = ((uv.x * u.width) as i32).clamp(0, u.width as i32 - 1)
     let y = ((uv.y * u.height) as i32).clamp(0, u.height as i32 - 1)
     let light = shown(u.camera, u.surfaces.get(vec2i(x, y)), u.map)
     let screen = (vec3(light.x, light.y, light.z) as Color<Linear>).to_screen() as Vec3
-    vec4(screen.x, screen.y, screen.z, 1.0)
+    rgb(screen.x, screen.y, screen.z)
 }
 
 /// What the depth draw is told: the shadow map.
@@ -115,11 +115,11 @@ fn view_surfaces_corner(c: ViewSpot, u: &SurfacesLook) -> gpu::Vertex<Vec2> {
 
 /// A pixel of the map: how far from the light, near it dark and far light, white where nothing was drawn.
 @fragment
-fn view_depth(uv: Vec2, u: &DepthLook) -> Vec4 {
+fn view_depth(uv: Vec2, u: &DepthLook) -> Color {
     let x = ((uv.x * u.width) as i32).clamp(0, u.width as i32 - 1)
     let y = ((uv.y * u.height) as i32).clamp(0, u.height as i32 - 1)
     let d = u.depth.load(x, y, 0)
-    vec4(d, d, d, 1.0)
+    rgb(d, d, d)
 }
 
 /// What is shown: nothing, an image of light, what each pixel sees, or a shadow map.

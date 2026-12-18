@@ -26,7 +26,7 @@ fn place_glass(c: scene::Corner, u: &Panes) -> gpu::Vertex<gbuffer::Passed> = gb
 /// Each pixel of a pane: what is behind it, as much as its colour lets through, and the light on it: the lights', the sky's
 /// reflected and what it gives out. Not drawn where something drawn is nearer.
 @fragment
-fn shade_glass(p: gbuffer::Passed, u: &Panes) -> Vec4 {
+fn shade_glass(p: gbuffer::Passed, u: &Panes) -> Color<Linear> {
     let g = gbuffer::surface(p, &u.draw)
     let camera = u.draw.view.camera
     let eye = camera.eye
@@ -81,7 +81,7 @@ fn shade_glass(p: gbuffer::Passed, u: &Panes) -> Vec4 {
 
     let lit = direct::lit_by_lights(g, eye, &u.materials, &u.lights, &u.lighting, -1.0, -1.0)
     let light = (lit + sky_light) * air.w + before + transmitted
-    vec4(light.r, light.g, light.b, 1.0)
+    light
 }
 
 /// How many glass surfaces a ray is followed through by hand: a hollow bottle is four, one surface in and one out of each wall.

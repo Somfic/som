@@ -3,17 +3,19 @@
 /// Each pixel of a triangle as the G-buffer draws it, counted once: where the mask throws it away, as the
 /// G-buffer's does, it isn't counted, and hides nothing behind.
 @fragment
-fn counted(p: gbuffer::Passed, draw: &gbuffer::Draw) -> Vec4 {
+fn counted(p: gbuffer::Passed, draw: &gbuffer::Draw) -> Color<Linear, Translucent> {
     let uv = vec2(p.uv.x, 1.0 - p.uv.y)
     let uv1 = vec2(p.uv1.x, 1.0 - p.uv1.y)
     let mask = draw.mask.sample_smooth(draw.places.mask.apply(uv, uv1))
     if mask.r < 0.5 { gpu::discard() }
-    vec4(1.0, 0.0, 0.0, 0.0)
+    linear(1.0, 0.0, 0.0).with_alpha(0.0)
 }
 
 /// Each pixel of every triangle over it, counted once, masked or not.
 @fragment
-fn layered(p: gbuffer::Passed, draw: &gbuffer::Draw) -> Vec4 = vec4(1.0, 0.0, 0.0, 0.0)
+fn layered(p: gbuffer::Passed, draw: &gbuffer::Draw) -> Color<Linear, Translucent> = linear(1.0, 0.0, 0.0).with_alpha(
+    0.0
+)
 
 /// Draws the model again, as the G-buffer does, adding 1 to a pixel for each fragment drawn there, into
 /// `frame.inspect.overdraw`. For `SHOW_OVERDRAW`, with the depth test in the order the meshes are drawn: the fragments

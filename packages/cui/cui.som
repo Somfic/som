@@ -129,7 +129,7 @@ fn bayer(x: f32, y: f32) -> f32 {
 /// atlas, rounded rectangles with borders, shadows, pictures, flat colour and dither. Gives the
 /// colour as it is, not multiplied by its alpha, for the blend to do that.
 @fragment
-fn shade(s: Shaded, u: &Screen) -> Vec4 {
+fn shade(s: Shaded, u: &Screen) -> Color<Translucent> {
     // Read before any branch: a texture is only sampled where every pixel goes the same way.
     let t = u.tex.sample_smooth(s.uv)
     let mode = (s.params.y + 0.5).floor()
@@ -166,7 +166,7 @@ fn shade(s: Shaded, u: &Screen) -> Vec4 {
         bl = b.z
         a = if threshold >= s.params.x && threshold < c.w { b.w * (0.5 - d).clamp(0.0, 1.0) } else { 0.0 }
     }
-    vec4(r, g, bl, a)
+    rgba(r, g, bl, a)
 }
 
 /// A texture CUI made, as C has it, and the same pixels here to send to the GPU: each as 4 bytes,
@@ -489,7 +489,7 @@ impl Ui {
             let red = dd.clear_color.r as f32 / 255.0
             let green = dd.clear_color.g as f32 / 255.0
             let blue = dd.clear_color.b as f32 / 255.0
-            gpu.fullscreen((_frag) => vec4(red, green, blue, 1.0))
+            gpu.fullscreen((_frag) => rgb(red, green, blue))
         }
 
         return if dd.index_count == 0

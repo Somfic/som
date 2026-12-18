@@ -309,12 +309,12 @@ fn summed_by_rays(
 
 /// Each pixel of a triangle, lit by the lights: their own light, and what the surface gives out.
 @fragment
-fn shade(p: gbuffer::Passed, u: &Forward) -> Vec4 {
+fn shade(p: gbuffer::Passed, u: &Forward) -> Color<Linear> {
     let g = gbuffer::surface(p, &u.draw)
     let eye = u.draw.view.camera.eye
     let light = lit_by_lights(g, eye, &u.materials, &u.lights, &u.lighting, -1.0, -1.0)
-    // Premultiplied: where nothing is drawn the target is clear, and the sky is put behind.
-    vec4(light.r, light.g, light.b, 1.0)
+    // Opaque, its alpha 1: where nothing is drawn the target is clear, and the sky is put behind.
+    light
 }
 
 /// The lights' shadow maps and where the sun is, as `frame` has them.
