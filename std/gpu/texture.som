@@ -106,11 +106,11 @@ pub struct Bc5 {}
 pub struct Chosen {}
 
 impl<T: Texel> Holds<T> for Byte {
-    fn kind() -> Stored? = Stored::Byte
+    fn kind() -> Stored? = Byte
 }
 
 impl<T: Texel> Holds<T> for Half {
-    fn kind() -> Stored? = Stored::Half
+    fn kind() -> Stored? = Half
 }
 
 impl<T: Texel> Holds<T> for Float {
@@ -118,27 +118,27 @@ impl<T: Texel> Holds<T> for Float {
 }
 
 impl Holds<Color> for Bc1 {
-    fn kind() -> Stored? = Stored::Bc1
+    fn kind() -> Stored? = Bc1
 }
 
 impl Holds<Vector<4, f32>> for Bc1 {
-    fn kind() -> Stored? = Stored::Bc1
+    fn kind() -> Stored? = Bc1
 }
 
 impl Holds<Color<Translucent>> for Bc3 {
-    fn kind() -> Stored? = Stored::Bc3
+    fn kind() -> Stored? = Bc3
 }
 
 impl Holds<Vector<4, f32>> for Bc3 {
-    fn kind() -> Stored? = Stored::Bc3
+    fn kind() -> Stored? = Bc3
 }
 
 impl Holds<f32> for Bc4 {
-    fn kind() -> Stored? = Stored::Bc4
+    fn kind() -> Stored? = Bc4
 }
 
 impl Holds<Vector<2, f32>> for Bc5 {
-    fn kind() -> Stored? = Stored::Bc5
+    fn kind() -> Stored? = Bc5
 }
 
 impl<T: Texel> Holds<T> for Chosen {
@@ -183,7 +183,7 @@ pub struct Texture<T: Texel = Color<Translucent>, S: Holds<T> = T::Storage> {
 impl<T: Texel, S: Holds<T>> Texture<T, S> {
     /// The same texture, however it's kept: a `Chosen` one, as one picked when it's loaded is,
     /// to keep beside those.
-    pub fn chosen(self) -> Texture<T, Chosen> = Texture { id: self.id, width: self.width, height: self.height }
+    pub fn chosen(self) -> Texture<T, Chosen> = Texture { id: .id, width: .width, height: .height }
 
     /// Its pixel at `uv`, each from 0 to 1 across it: the nearest pixel of the whole picture,
     /// the one at the edge past it. Only on the GPU: on the CPU there are no pixels to read.
