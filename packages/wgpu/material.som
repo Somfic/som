@@ -4,10 +4,6 @@
 use som::gpu
 use som::gpu::ray
 
-/// What a material made by `Material::targets` or `plain_targets` draws: a `T` for each pixel,
-/// to an `Image<T>`.
-pub struct Targets<T> {}
-
 /// What a material made by `Material::depth` draws: depths alone, to a `DepthLayer` or an
 /// `ImageDepths`.
 pub struct DepthOnly {}
@@ -29,10 +25,10 @@ pub enum DepthTest {
 
 /// Somewhere a material whose kind is `K` draws to, given to `Material::draw`: a material drawn
 /// to what it can't draw doesn't compile. The kind of one made by `Material::new`, `plain` or
-/// `closures` is the colour its fragment shader gives: a screen colour, `Color` or
+/// `closures` is what its fragment shader gives. A screen colour, `Color` or
 /// `Color<Translucent>`, goes to the screen, a `Target`, a `Layer` or a `Face`; light,
-/// `Color<Linear>`, only to the last three, to be tone mapped before it's shown. The others'
-/// are `Targets<T>` and `DepthOnly`.
+/// `Color<Linear>`, only to the last three, to be tone mapped before it's shown; a struct `T`
+/// of numbers to an `Image<T>`. One made by `Material::depth` draws depths, `DepthOnly`.
 pub trait Destination<K> {
     pub fn place(self) -> Place
 }
@@ -45,8 +41,8 @@ pub enum Place {
     Layer(Layer)
     Face(Face)
     Depths(DepthLayer)
-    Image(gpu::Image<u32>)
-    ImageDepths(gpu::Image<u32>)
+    Image(gpu::Image<u32>, Items)
+    ImageDepths(gpu::Image<u32>, Items)
 }
 
 /// The window's picture, as it's drawn this frame, nearer pixels hiding those behind.
@@ -96,8 +92,9 @@ pub struct DepthLayer {
 }
 
 /// The depths of `image`, which what's drawn to the image after is tested against: a prepass,
-/// by a material made by `Material::depth` that is `mirroring` the one drawn to the image. The
-/// first draw to the image each frame, this or the other, clears them.
+/// by a material made by `Material::depth`, whose vertex shader gives the same depths as that
+/// of the one drawn to the image. The first draw to the image each frame, this or the other,
+/// clears them.
 @Copy
 pub struct ImageDepths<T> {
     pub image: gpu::Image<T>
@@ -136,15 +133,28 @@ impl Destination<DepthOnly> for DepthLayer {
 /// where there's none. The first draw to an image each frame clears it (`clear` does, for the
 /// next); the others add to what's there, nearer pixels hiding those behind. Works without a
 /// window.
-impl<T> Destination<Targets<T>> for &mut gpu::Image<T> {
-    fn place(self) -> Place = Place::Image(gpu::Image { id: self.id, width: self.width, height: self.height })
+impl<T> Destination<T> for &mut gpu::Image<T> {
+    fn place(self) -> Place = Place::Image(
+        gpu::Image { id: self.id, width: self.width, height: self.height }
+        items_of<T>()
+    )
 }
 
 impl<T> Destination<DepthOnly> for ImageDepths<T> {
     fn place(self) -> Place = Place::ImageDepths(
         gpu::Image { id: self.image.id, width: self.image.width, height: self.image.height }
+        items_of<T>()
     )
 }
+
+/// What an image's items are, as what's drawn to it is packed into them: what each field is
+/// drawn to, and how many bytes an item is. A `Place` loses the image's item type.
+pub struct Items {
+    outputs: Array<Output, MOST_TARGETS>
+    bytes: usize
+}
+
+fn items_of<T>() -> Items = Items { outputs: outputs_of<T>(), bytes: size_of<T>() }
 
 /// A vertex shader and the fragment shader drawn with it, which takes what the vertex
 /// shader passes on: drawn over a `Mesh<A>`, with a `U` of uniforms both take, to a
@@ -159,9 +169,9 @@ pub struct Material<A, U, K> {
     loaded: bool
     pipeline: WGPURenderPipelineImpl
     bindings: Bindings
-    /// Whether it's drawn to an image (`Targets<T>`), not the screen: what each field of what its
-    /// fragment shader gives is, how many bytes the image's items are, and the WGSL that packs
-    /// the textures drawn to into them.
+    /// Whether it's drawn to an image, an `Image<T>`, not the screen: what each field of a `T`
+    /// is, how many bytes the image's items are, and the WGSL that packs the textures drawn to
+    /// into them. Worked out the first time it's drawn to one (`as_image`).
     to_image: bool
     outputs: Array<Output, MOST_TARGETS>
     item_bytes: usize
@@ -186,7 +196,7 @@ pub struct Material<A, U, K> {
     equal: bool
 }
 
-impl<A, P: gpu::Pixel> Material<A, (), P> {
+impl<A, P> Material<A, (), P> {
     /// Shaders that take no uniforms: drawn with `()` for them.
     pub fn plain<S, V: fn(A) -> gpu::Vertex<S>, F: fn(S) -> P>(vertex: V, fragment: F) -> Material<A, (), P> {
         Material {
@@ -215,40 +225,7 @@ impl<A, P: gpu::Pixel> Material<A, (), P> {
     }
 }
 
-impl<A, T> Material<A, (), Targets<T>> {
-    /// `targets` for shaders that take no uniforms: drawn with `()` for them.
-    pub fn plain_targets<S, V: fn(A) -> gpu::Vertex<S>, F: fn(S) -> T>(
-        vertex: V
-        fragment: F
-    ) -> Material<A, (), Targets<T>> {
-        let outputs = outputs_of<T>()
-        Material {
-            vertex: gpu::vertex(vertex)
-            fragment: gpu::fragment(fragment)
-            vertex_rays: gpu::vertex_with_ray_queries(vertex)
-            fragment_rays: gpu::fragment_with_ray_queries(fragment)
-            loaded: false
-            pipeline: zeroed()
-            bindings: zeroed()
-            to_image: true
-            outputs
-            item_bytes: size_of<T>()
-            resolve: resolve_source(&outputs, size_of<T>() / 4)
-            flat: false
-            blend: Blend::Written
-            depth_only: false
-            bias: 0
-            slope_bias: 0.0
-            layered: false
-            layer_format: WGPUTextureFormat::Undefined
-            target_depth: false
-            samples: 1
-            equal: false
-        }
-    }
-}
-
-impl<A, S, P: gpu::Pixel, V: fn(A) -> gpu::Vertex<S>, F: fn(S) -> P> Material<A, gpu::Shaders<V, F>, P> {
+impl<A, S, P, V: fn(A) -> gpu::Vertex<S>, F: fn(S) -> P> Material<A, gpu::Shaders<V, F>, P> {
     /// Shaders written as closures, drawn with a `gpu::Shaders` of them: what each captures
     /// are the uniforms of both. The pair is written out where it's drawn, so each draw
     /// captures what's current, and is compiled the first time it is:
@@ -290,8 +267,13 @@ impl<A, S, P: gpu::Pixel, V: fn(A) -> gpu::Vertex<S>, F: fn(S) -> P> Material<A,
     }
 }
 
-impl<A, U, P: gpu::Pixel> Material<A, U, P> {
-    /// `vertex` gives the `S` that `fragment` takes: the types say they go together.
+impl<A, U, P> Material<A, U, P> {
+    /// `vertex` gives the `S` that `fragment` takes: the types say they go together. What
+    /// `fragment` gives, `P`, says where it draws: a colour, to the screen or a `Target`; a
+    /// struct of numbers and vectors (`f32`, `u32`, `i32`, `Vec2`, `Vec3`, `Vec4`), to an
+    /// `Image<P>`, each field drawn to a target of its own and packed into the image's items,
+    /// which a kernel reads, `image.get(p)`. At most 8 fields, and what they come to is limited
+    /// by the GPU's (32 bytes a pixel at least: a `Vec3` takes 16).
     pub fn new<S, V: fn(A, &U) -> gpu::Vertex<S>, F: fn(S, &U) -> P>(vertex: V, fragment: F) -> Material<A, U, P> {
         Material {
             vertex: gpu::vertex(vertex)
@@ -317,7 +299,9 @@ impl<A, U, P: gpu::Pixel> Material<A, U, P> {
             equal: false
         }
     }
+}
 
+impl<A, U, P: gpu::Pixel> Material<A, U, P> {
     /// How what it draws to a `Target`, a `Layer` or a `Face` meets what's there: written over
     /// it as it is (the default), added to it, or laid over it. Given where it's made,
     /// `Material::new(vertex, fragment).blend(Blend::Added)`.
@@ -326,43 +310,6 @@ impl<A, U, P: gpu::Pixel> Material<A, U, P> {
         made.unloaded("blend")
         made.blend = blend
         made
-    }
-}
-
-impl<A, U, T> Material<A, U, Targets<T>> {
-    /// As `new`, for a fragment shader that gives a struct `T` of numbers and vectors (`f32`,
-    /// `u32`, `i32`, `Vec2`, `Vec3`, `Vec4`) instead of a colour: each field is drawn to a
-    /// target of its own, and they're packed into the items of the `Image<T>` it's drawn to,
-    /// which a kernel reads, `image.get(p)`. At most 8 fields, and what they come to is limited
-    /// by the GPU's (32 bytes a pixel at least: a `Vec3` takes 16).
-    pub fn targets<S, V: fn(A, &U) -> gpu::Vertex<S>, F: fn(S, &U) -> T>(
-        vertex: V
-        fragment: F
-    ) -> Material<A, U, Targets<T>> {
-        let outputs = outputs_of<T>()
-        Material {
-            vertex: gpu::vertex(vertex)
-            fragment: gpu::fragment(fragment)
-            vertex_rays: gpu::vertex_with_ray_queries(vertex)
-            fragment_rays: gpu::fragment_with_ray_queries(fragment)
-            loaded: false
-            pipeline: zeroed()
-            bindings: zeroed()
-            to_image: true
-            outputs
-            item_bytes: size_of<T>()
-            resolve: resolve_source(&outputs, size_of<T>() / 4)
-            flat: false
-            blend: Blend::Written
-            depth_only: false
-            bias: 0
-            slope_bias: 0.0
-            layered: false
-            layer_format: WGPUTextureFormat::Undefined
-            target_depth: false
-            samples: 1
-            equal: false
-        }
     }
 }
 
@@ -407,21 +354,6 @@ impl<A, U> Material<A, U, DepthOnly> {
         made.slope_bias = slope
         made
     }
-
-    /// Takes after `other` in what it draws the depths of, its image's items, so that the depths
-    /// it draws to `ImageDepths` are those of the image `other` is drawn to: a prepass for it.
-    pub fn mirroring<V, T>(self, other: &Material<A, V, Targets<T>>) -> Material<A, U, DepthOnly> {
-        let mut made = self
-        made.unloaded("mirroring")
-        let mut outputs: Array<Output, MOST_TARGETS> = Array::empty()
-        for output in other.outputs.as_slice() {
-            outputs.push(output)
-        }
-        made.outputs = outputs
-        made.item_bytes = other.item_bytes
-        made.resolve = "{other.resolve}"
-        made
-    }
 }
 
 impl<A, U, K> Material<A, U, K> {
@@ -444,7 +376,7 @@ impl<A, U, K> Material<A, U, K> {
     }
 
     /// `mesh`'s triangles, with `uniforms`, into `into`: the screen, a `Target`, a `Layer`, a
-    /// `Face` or a `Clip` for a material of a colour; an `Image<T>` for one of `Targets<T>`;
+    /// `Face` or a `Clip` for a material of a colour; an `Image<T>` for one of a `T`;
     /// a `DepthLayer` or `ImageDepths` for one of `DepthOnly`. Each says how it's drawn to.
     pub fn draw<D: Destination<K>>(&mut self, gpu: &mut Gpu, into: D, mesh: &Mesh<A>, uniforms: U) {
         self.draw_instanced(gpu, into, mesh, uniforms, 1)
@@ -505,13 +437,13 @@ impl<A, U, K> Material<A, U, K> {
             Place::Layer(l) => self.draw_to_layer(gpu, &l.array, l.layer, l.level, mesh, uniforms, times)
             Place::Face(f) => self.draw_to_face(gpu, &f.cube, f.face, f.level, mesh, uniforms, times)
             Place::Depths(d) => self.draw_depth(gpu, &d.map, d.layer, mesh, uniforms, times)
-            Place::Image(image) => {
+            Place::Image(image, items) => {
                 let mut image = image
-                self.draw_to(gpu, &mut image, mesh, uniforms, times)
+                self.draw_to(gpu, &mut image, items, mesh, uniforms, times)
             }
-            Place::ImageDepths(image) => {
+            Place::ImageDepths(image, items) => {
                 let mut image = image
-                self.draw_depth_to(gpu, &mut image, mesh, uniforms, times)
+                self.draw_depth_to(gpu, &mut image, items, mesh, uniforms, times)
             }
         }
     }
@@ -834,20 +766,32 @@ impl<A, U, K> Material<A, U, K> {
         gpu.draw_indexed(pass, count, first, times)
     }
 
+    /// Drawn to an image of `items`: what each of its fields is drawn to, the first time; one
+    /// material draws to images of one kind of item.
+    fn as_image(&mut self, items: Items) {
+        if self.outputs.len == 0 {
+            self.outputs = items.outputs
+            self.item_bytes = items.bytes
+            self.resolve = resolve_source(&self.outputs, items.bytes / 4)
+            self.to_image = !self.depth_only
+        } else if self.item_bytes != items.bytes {
+            @fail("a material draws to images of one kind of item")
+        }
+    }
+
     fn draw_depth_to<T>(
         &mut self
         gpu: &mut Gpu
         image: &mut gpu::Image<T>
+        items: Items
         mesh: &Mesh<A>
         uniforms: U
         times: Times
     ) {
-        if self.outputs.len == 0 {
-            @fail("a material draws `ImageDepths` when it's `mirroring` the one drawn to the image")
-        }
         if mesh.index_count == 0 || image.len == 0 || times.nothing {
             return
         }
+        self.as_image(items)
         let mut packing = Packing::new()
         let into = &mut packing as *
         gpu::each_uniform(&uniforms, (i, name, value) => pack(into, value))
@@ -901,10 +845,19 @@ impl<A, U, K> Material<A, U, K> {
         gpu.draw_indexed(pass, mesh.index_count, 0, times)
     }
 
-    fn draw_to<T>(&mut self, gpu: &mut Gpu, image: &mut gpu::Image<T>, mesh: &Mesh<A>, uniforms: U, times: Times) {
+    fn draw_to<T>(
+        &mut self
+        gpu: &mut Gpu
+        image: &mut gpu::Image<T>
+        items: Items
+        mesh: &Mesh<A>
+        uniforms: U
+        times: Times
+    ) {
         if mesh.index_count == 0 || image.len == 0 || times.nothing {
             return
         }
+        self.as_image(items)
         let mut packing = Packing::new()
         let into = &mut packing as *
         gpu::each_uniform(&uniforms, (i, name, value) => pack(into, value))

@@ -267,7 +267,7 @@ pins and `somfic/tap/wgpu-native-ray-tracing` builds.
 ## A G-buffer for Sponza (`example/sponza`, 2026-12-05)
 
 Primary visibility is rasterised now, and only the shadow ray is traced. One mesh of all the
-triangles (flat normals, part and triangle per corner) is drawn by `Material::targets` into an
+triangles (flat normals, part and triangle per corner) is drawn by a `Material` into an
 `Image<Surface>` (position, normal, part, triangle: 40 bytes a pixel, which needs the
 adapter's colour-attachment limit asked for in `open_device`), packed by a generated compute
 pass, and a kernel reads it with `get` and traces the shadow ray. At 1280×720 on the RTX, GPU
