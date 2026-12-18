@@ -1,0 +1,329 @@
+//! A scene laid out for the GPU (`Packed`): its lists, read by place by the code the GPU runs (`Layout`), uploaded
+//! as buffers (`Traced`) and traced through there.
+
+use som::gpu
+
+/// How many nodes, items and placed meshes are kept for a scene's own tree, ahead of the
+/// meshes'.
+@Copy
+mod struct Room {
+    mod nodes: usize
+    mod order: usize
+    mod placed: usize
+}
+
+impl Room {
+    /// For `placed` meshes: a tree of them has fewer than twice as many nodes, each leaf one
+    /// at least.
+    mod fn of(placed: usize) -> Room = Room { nodes: placed * 2, order: placed, placed }
+}
+
+/// The start of a `Packed`: a scene's own tree, its order and what's placed, and where each
+/// mesh merged is placed, from `Scene::top`.
+pub struct Top {
+    pub nodes: List<Node>
+    pub order: List<u32>
+    pub placed: List<Instance>
+    pub parts: List<u32>
+}
+
+/// A triangle's corners, as the GPU has them.
+@Copy
+pub struct Triangle {
+    pub a: Vec3
+    pub b: Vec3
+    pub c: Vec3
+}
+
+/// A triangle where a mesh's tree has it, in its leaves' order: its corners, and which of the
+/// mesh's triangles it is. 48 bytes, read 16 at a time.
+@Copy
+pub struct Leaf {
+    pub a: Vec3
+    pub triangle: u32
+    pub b: Vec3
+    spare: u32
+    pub c: Vec3
+    unused: u32
+}
+
+impl Leaf {
+    mod fn of(corners: Triangle, triangle: u32) -> Leaf = Leaf {
+        a: corners.a
+        triangle
+        b: corners.b
+        spare: 0
+        c: corners.c
+        unused: 0
+    }
+}
+
+/// A mesh placed in a scene, as the GPU has it.
+@Copy
+pub struct Instance {
+    /// From the world into the mesh's own space.
+    pub inverse: Mat4
+    /// Where the mesh's tree starts among the nodes.
+    pub root: u32
+    /// Where its triangles start among the triangles.
+    pub first: u32
+    pub tag: u32
+    /// 0, or how many meshes it stands for when it's where the meshes merged are placed: then a
+    /// triangle `t` of its is theirs, `parts[merged + t]` tells which, and `parts` of that which
+    /// of the placed it is.
+    pub merged: u32
+}
+
+/// A scene laid out as the GPU has it, a list for each buffer: the scene's tree, then each
+/// mesh's after it, all in `nodes` and `order`, the places in each node moved to match. Traced
+/// on the CPU too, by the code the GPU runs, to check it.
+pub struct Packed {
+    pub nodes: List<Node>
+    pub order: List<u32>
+    pub placed: List<Instance>
+    pub triangles: List<Triangle>
+    /// Beside each of `order`'s items, the triangle it is when it's a mesh's: what a mesh's
+    /// walk reads, one after another, as its leaves have them.
+    pub leaves: List<Leaf>
+    /// For each mesh merged, which of the placed it is, then for each of their triangles,
+    /// which of them has it (`Scene::merged`).
+    pub parts: List<u32>
+}
+
+impl Packed {
+    /// Adds `tree`'s nodes and order after those there, its places in each node moved to match,
+    /// and beside its order the triangles, which start at `first` among those laid out.
+    mod fn add_tree(&mut self, tree: &Tree, first: u32) {
+        let root = .nodes.len as u32
+        let from = .order.len as u32
+        for node in &tree.nodes {
+            let mut moved = node
+            moved.start += if node.is_leaf { from } else { root }
+            .nodes.push(moved)
+        }
+        for item in &tree.order {
+            .order.push(item)
+            let corners = *(.triangles.get(first + item) else &Triangle { a: vec3(0.0), b: vec3(0.0), c: vec3(0.0) })
+            .leaves.push(Leaf::of(corners, item))
+        }
+    }
+
+    /// The nearest triangle `ray` meets, if any.
+    pub fn trace(&self, ray: Ray) -> Hit? = trace(self, ray)
+
+    /// Whether `ray` meets any triangle at all.
+    pub fn blocked(&self, ray: Ray) -> bool = blocked(self, ray)
+}
+
+/// A scene on the GPU, for a shader or a kernel to trace rays through: a `Packed`, each list a
+/// buffer, as the graphics library uploads it. On a GPU with ray queries, the library builds
+/// it into `accelerated` too, each mesh placed as instance number `placed`, and the copy of a
+/// shader for such a GPU traces that instead of walking the trees.
+pub struct Traced {
+    pub nodes: gpu::Buffer<Node>
+    pub order: gpu::Buffer<u32>
+    pub placed: gpu::Buffer<Instance>
+    pub triangles: gpu::Buffer<Triangle>
+    pub leaves: gpu::Buffer<Leaf>
+    pub parts: gpu::Buffer<u32>
+    pub accelerated: gpu::Accelerated
+}
+
+/// A copy names the same scene on the GPU: it's what a kernel captures.
+impl Copy for Traced {}
+
+impl Traced {
+    /// How many placed meshes its buffers have room for, ahead of the meshes', when uploaded
+    /// by `Scene::packed_with_room`.
+    pub fn room(&self) -> usize = .placed.len
+
+    /// Whether only `scene`'s own tree needs copying, `scene.top(room)`: what's placed fits
+    /// the room, and the meshes are the same as when it was laid out, which the buffers' lengths
+    /// tell, as a scene's meshes are only ever added to.
+    pub fn takes_top(&self, scene: &Scene) -> bool {
+        let room = Room::of(.room())
+        return false if !scene.fits(.room())
+        let mut nodes = room.nodes
+        let mut order = room.order
+        let mut triangles: usize = 0
+        for mesh in &scene.meshes {
+            nodes += mesh.tree.nodes.len
+            order += mesh.tree.order.len
+            triangles += mesh.triangles
+        }
+        nodes += scene.merged.tree.nodes.len
+        order += scene.merged.tree.order.len
+        let parts = scene.merged.parts.len + scene.merged.owners.len
+        .nodes.len == nodes && .order.len == order && .triangles.len == triangles.max(1) && .parts.len == parts.max(1)
+    }
+
+    /// The nearest triangle `ray` meets, if any. Only on the GPU.
+    pub fn trace(&self, ray: Ray) -> Hit? {
+        @if GPU_SUPPORTS_RAY_QUERIES {
+            let met = .accelerated.nearest(ray.origin, ray.dir, ray.near, ray.far)
+            return none if !met.hit
+            let instance = .instance(met.instance)?
+            // Out of the triangle's own corners: quicker than the GPU giving them, on an RTX.
+            let corners = .triangle(instance.first + met.triangle)?
+            let normal = into_world(instance.inverse, (corners.b - corners.a).cross(corners.c - corners.a))
+            if instance.merged == 0 {
+                return Hit {
+                    t: met.t
+                    placed: met.instance
+                    tag: instance.tag
+                    triangle: met.triangle
+                    weights: met.weights
+                    front: met.front
+                    normal
+                }
+            }
+            // One of the meshes merged: which, and where it's placed.
+            let k = .part(instance.merged + met.triangle)?
+            let p = .part(k)?
+            let part = .instance(p)?
+            return Hit {
+                t: met.t
+                placed: p
+                tag: part.tag
+                triangle: instance.first + met.triangle - part.first
+                weights: met.weights
+                front: met.front
+                normal
+            }
+        } else {
+            return trace(self, ray)
+        }
+    }
+
+    /// Whether `ray` meets any triangle at all. Only on the GPU.
+    pub fn blocked(&self, ray: Ray) -> bool {
+        @if GPU_SUPPORTS_RAY_QUERIES {
+            return .accelerated.any(ray.origin, ray.dir, ray.near, ray.far)
+        } else {
+            return blocked(self, ray)
+        }
+    }
+}
+
+/// A scene laid out as the GPU has it, read by place: a `Packed`'s lists on the CPU, a
+/// `Traced`'s buffers on the GPU.
+pub trait Layout: Nodes {
+    pub fn instance(&self, i: u32) -> Instance?
+    pub fn triangle(&self, i: u32) -> Triangle?
+    pub fn leaf(&self, i: u32) -> Leaf?
+    pub fn part(&self, i: u32) -> u32?
+}
+
+impl Nodes for Packed {
+    fn node(&self, i: u32) -> Node? {
+        let node = .nodes.get(i)?
+        *node
+    }
+
+    fn item(&self, i: u32) -> u32? {
+        let item = .order.get(i)?
+        *item
+    }
+}
+
+impl Layout for Packed {
+    fn instance(&self, i: u32) -> Instance? {
+        let instance = .placed.get(i)?
+        *instance
+    }
+
+    fn triangle(&self, i: u32) -> Triangle? {
+        let triangle = .triangles.get(i)?
+        *triangle
+    }
+
+    fn leaf(&self, i: u32) -> Leaf? {
+        let leaf = .leaves.get(i)?
+        *leaf
+    }
+
+    fn part(&self, i: u32) -> u32? {
+        let part = .parts.get(i)?
+        *part
+    }
+}
+
+// Each read kept within its buffer: the places come out of the buffers, so they can't be
+// proven within them, and a `clamped` read is far quicker than one checked first.
+impl Nodes for Traced {
+    fn node(&self, i: u32) -> Node? = .nodes.clamped(i)
+    fn item(&self, i: u32) -> u32? = .order.clamped(i)
+}
+
+impl Layout for Traced {
+    fn instance(&self, i: u32) -> Instance? = .placed.clamped(i)
+    fn triangle(&self, i: u32) -> Triangle? = .triangles.clamped(i)
+    fn leaf(&self, i: u32) -> Leaf? = .leaves.clamped(i)
+    fn part(&self, i: u32) -> u32? = .parts.clamped(i)
+}
+
+/// The nearest triangle `ray` meets in a laid out scene: the scene's tree finds the placed
+/// meshes it goes near, and each one's tree, in its own space, the triangles.
+fn trace<S: Layout>(scene: &S, ray: Ray) -> Hit? {
+    let shallow: Stack<SCENE_DEPTH> = Stack {}
+    walk(scene, 0, ray, shallow, (scene, i, far) => {
+        let p = scene.item(i) else return none
+        let instance = scene.instance(p) else return none
+        let mut local = ray.moved(instance.inverse)
+        local.far = far
+        let deep: Stack<DEPTH> = Stack {}
+        let hit = walk(scene, instance.root, local, deep, (scene, i, far) => {
+            let leaf = scene.leaf(i) else return none
+            let hit = triangle(local, leaf.a, leaf.b, leaf.c, far) else return none
+            Hit {
+                t: hit.t
+                placed: 0
+                tag: 0
+                triangle: leaf.triangle
+                weights: hit.weights
+                front: hit.front
+                normal: hit.normal
+            }
+        }) else return none
+        let normal = into_world(instance.inverse, hit.normal)
+        if instance.merged == 0 {
+            return Hit {
+                t: hit.t
+                placed: p
+                tag: instance.tag
+                triangle: hit.triangle
+                weights: hit.weights
+                front: hit.front
+                normal
+            }
+        }
+        // One of the meshes merged: which, and where it's placed.
+        let k = scene.part(instance.merged + hit.triangle) else return none
+        let at = scene.part(k) else return none
+        let part = scene.instance(at) else return none
+        Hit {
+            t: hit.t
+            placed: at
+            tag: part.tag
+            triangle: instance.first + hit.triangle - part.first
+            weights: hit.weights
+            front: hit.front
+            normal
+        }
+    })
+}
+
+/// Whether `ray` meets any triangle at all in a laid out scene.
+fn blocked<S: Layout>(scene: &S, ray: Ray) -> bool {
+    let shallow: Stack<SCENE_DEPTH> = Stack {}
+    any(scene, 0, ray, shallow, (scene, i) => {
+        let p = scene.item(i) else return false
+        let instance = scene.instance(p) else return false
+        let local = ray.moved(instance.inverse)
+        let deep: Stack<DEPTH> = Stack {}
+        any(scene, instance.root, local, deep, (scene, i) => {
+            let leaf = scene.leaf(i) else return false
+            triangle(local, leaf.a, leaf.b, leaf.c, local.far) != none
+        })
+    })
+}
