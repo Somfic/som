@@ -3,101 +3,193 @@
 
 use som::wgsl
 
-/// How a texture keeps each pixel on the GPU, as its `Texture<F>` says: as 8-bit numbers from
-/// 0 to 1 (`unorm8`, `unorm8x2`, `unorm8x4`), the pictures loaded from files, colours a screen
-/// shows and masks; or as 16-bit floats (`f16`, `f16x2`, `f16x4`), which can be light, well
-/// over 1. One to four channels; a shader reads a pixel as `Value`, the channels it has.
-pub trait Format {
-    /// What a shader reads a pixel as: an `f32`, a `Vec2`, or four channels.
-    type Value
-    /// Which it is, for the graphics library.
-    pub fn texel() -> Texel
-    /// A pixel's `Value`, from the four channels the GPU reads, those it doesn't have 0.
-    pub fn of(channels: Vec4) -> Self::Value
+/// What a shader reads a texture's pixel as: a colour, a number or a vector of them. Each says
+/// how a texture of it is kept unless the texture says otherwise (`Texture<T, S>`): colours a
+/// screen shows as bytes, light as 16-bit floats, numbers as 32-bit floats, as the CPU has them.
+pub trait Texel {
+    /// How a texture of it is kept, unless it says.
+    type Storage
+    /// How many channels it's kept in: 1, 2 or 4, a colour without alpha in 4.
+    pub fn channels() -> usize
+    /// It, from the four channels the GPU reads, those the texture doesn't keep 0.
+    pub fn of(channels: Vec4) -> Self
 }
 
-/// The formats a texture's pixels can have, one for each `Format`.
-@Copy @Eq
-pub enum Texel { Unorm8, Unorm8x2, Unorm8x4, F16, F16x2, F16x4 }
-
-/// One 8-bit number from 0 to 1 a pixel: a mask, how much of something there is.
-@Copy
-pub struct unorm8 {}
-
-/// Two 8-bit numbers from 0 to 1 a pixel.
-@Copy
-pub struct unorm8x2 {}
-
-/// Four 8-bit numbers from 0 to 1 a pixel: a picture, or the colours a screen shows, read as a
-/// `Color<Translucent>`.
-@Copy
-pub struct unorm8x4 {}
-
-/// One 16-bit float a pixel.
-@Copy
-pub struct f16 {}
-
-/// Two 16-bit floats a pixel.
-@Copy
-pub struct f16x2 {}
-
-/// Four 16-bit floats a pixel: light, well over 1 where it's bright, read as a `Vec4`.
-@Copy
-pub struct f16x4 {}
-
-impl Format for unorm8 {
-    type Value = f32
-    fn texel() -> Texel = Texel::Unorm8
+impl Texel for f32 {
+    type Storage = Float
+    fn channels() -> usize = 1
     fn of(channels: Vec4) -> f32 = channels.x
 }
 
-impl Format for unorm8x2 {
-    type Value = Vec2
-    fn texel() -> Texel = Texel::Unorm8x2
+impl Texel for Vector<2, f32> {
+    type Storage = Float
+    fn channels() -> usize = 2
     fn of(channels: Vec4) -> Vec2 = vec2(channels.x, channels.y)
 }
 
-impl Format for unorm8x4 {
-    type Value = Color<Translucent>
-    fn texel() -> Texel = Texel::Unorm8x4
-    fn of(channels: Vec4) -> Color<Translucent> = channels as Color<Translucent>
-}
-
-impl Format for f16 {
-    type Value = f32
-    fn texel() -> Texel = Texel::F16
-    fn of(channels: Vec4) -> f32 = channels.x
-}
-
-impl Format for f16x2 {
-    type Value = Vec2
-    fn texel() -> Texel = Texel::F16x2
-    fn of(channels: Vec4) -> Vec2 = vec2(channels.x, channels.y)
-}
-
-impl Format for f16x4 {
-    type Value = Vec4
-    fn texel() -> Texel = Texel::F16x4
+impl Texel for Vector<4, f32> {
+    type Storage = Float
+    fn channels() -> usize = 4
     fn of(channels: Vec4) -> Vec4 = channels
 }
 
-/// An image on the GPU whose pixels are kept as `F` says, for a shader to sample: a picture
-/// loaded from a file, `unorm8x4`, or one drawn to (`Material::draw`), what a pass draws for
-/// another to read. A uniform, set like any other. Which one it is, `id`, is the graphics
-/// library's.
+impl Texel for Color {
+    type Storage = Byte
+    fn channels() -> usize = 4
+    fn of(channels: Vec4) -> Color = rgb(channels.x, channels.y, channels.z)
+}
+
+impl Texel for Color<Translucent> {
+    type Storage = Byte
+    fn channels() -> usize = 4
+    fn of(channels: Vec4) -> Color<Translucent> = channels as Color<Translucent>
+}
+
+impl Texel for Color<Linear> {
+    type Storage = Half
+    fn channels() -> usize = 4
+    fn of(channels: Vec4) -> Color<Linear> = linear(channels.x, channels.y, channels.z)
+}
+
+impl Texel for Color<Translucent, Linear> {
+    type Storage = Half
+    fn channels() -> usize = 4
+    fn of(channels: Vec4) -> Color<Translucent, Linear> = channels as Color<Translucent, Linear>
+}
+
+/// How a texture's pixels are kept, `S` of a `Texture<T, S>`: as bytes, each channel from 0 to
+/// 1 in 255 steps (`Byte`); as 16-bit floats (`Half`), which can be light well over 1; as 32-bit
+/// floats (`Float`); or compressed in blocks of 4 by 4 pixels, which only a picture loaded is,
+/// not one drawn to: `Bc1`, colours at 4 bits a pixel; `Bc3`, colours and alpha at 8; `Bc4`, one
+/// channel at 4; `Bc5`, two at 8, the x and y of a normal map. `Chosen` is any of these, picked
+/// when it's loaded (`Gpu::load_as`), for a program that only finds out then, from a file.
+/// Each holds what it has room for: `Bc5` a `Vec2`, a `Byte` anything.
+pub trait Holds<T> {
+    /// Which it is; none for `Chosen`, which says when it's loaded.
+    pub fn kind() -> Stored?
+}
+
+/// Which `Holds` a texture's pixels are kept as.
+@Copy @Eq
+pub enum Stored { Byte, Half, Float, Bc1, Bc3, Bc4, Bc5 }
+
+/// Each channel a byte, from 0 to 1 in 255 steps.
 @Copy
-pub struct Texture<F: Format = unorm8x4> {
+pub struct Byte {}
+
+/// Each channel a 16-bit float.
+@Copy
+pub struct Half {}
+
+/// Each channel a 32-bit float.
+@Copy
+pub struct Float {}
+
+/// Colours in blocks of 4 by 4 pixels, 4 bits a pixel.
+@Copy
+pub struct Bc1 {}
+
+/// Colours and their alpha in blocks of 4 by 4 pixels, 8 bits a pixel.
+@Copy
+pub struct Bc3 {}
+
+/// One channel in blocks of 4 by 4 pixels, 4 bits a pixel.
+@Copy
+pub struct Bc4 {}
+
+/// Two channels in blocks of 4 by 4 pixels, 8 bits a pixel.
+@Copy
+pub struct Bc5 {}
+
+/// Any of the others, picked when the texture is loaded.
+@Copy
+pub struct Chosen {}
+
+impl<T: Texel> Holds<T> for Byte {
+    fn kind() -> Stored? = Stored::Byte
+}
+
+impl<T: Texel> Holds<T> for Half {
+    fn kind() -> Stored? = Stored::Half
+}
+
+impl<T: Texel> Holds<T> for Float {
+    fn kind() -> Stored? = Stored::Float
+}
+
+impl Holds<Color> for Bc1 {
+    fn kind() -> Stored? = Stored::Bc1
+}
+
+impl Holds<Vector<4, f32>> for Bc1 {
+    fn kind() -> Stored? = Stored::Bc1
+}
+
+impl Holds<Color<Translucent>> for Bc3 {
+    fn kind() -> Stored? = Stored::Bc3
+}
+
+impl Holds<Vector<4, f32>> for Bc3 {
+    fn kind() -> Stored? = Stored::Bc3
+}
+
+impl Holds<f32> for Bc4 {
+    fn kind() -> Stored? = Stored::Bc4
+}
+
+impl Holds<Vector<2, f32>> for Bc5 {
+    fn kind() -> Stored? = Stored::Bc5
+}
+
+impl<T: Texel> Holds<T> for Chosen {
+    fn kind() -> Stored? = none
+}
+
+/// What a texture can be drawn to as: kept as numbers, not compressed.
+pub trait Drawable {}
+
+/// What a picture loaded from a file can be kept as: its bytes as they are, or blocks of them.
+pub trait Loadable {}
+
+impl Loadable for Byte {}
+
+impl Loadable for Bc1 {}
+
+impl Loadable for Bc3 {}
+
+impl Loadable for Bc4 {}
+
+impl Loadable for Bc5 {}
+
+impl Loadable for Chosen {}
+
+impl Drawable for Byte {}
+
+impl Drawable for Half {}
+
+impl Drawable for Float {}
+
+/// An image on the GPU for a shader to sample, whose pixels it reads as `T` and are kept as `S`
+/// says, unless `T`'s own way: a picture loaded from a file (`Texture`, colours as bytes), or one
+/// drawn to (`Material::draw`) for another pass to read, `Texture<Color<Linear>>` for light. A
+/// uniform, set like any other. Which one it is, `id`, is the graphics library's.
+@Copy
+pub struct Texture<T: Texel = Color<Translucent>, S: Holds<T> = T::Storage> {
     pub id: u32
     pub width: i32
     pub height: i32
 }
 
-impl<F: Format> Texture<F> {
+impl<T: Texel, S: Holds<T>> Texture<T, S> {
+    /// The same texture, however it's kept: a `Chosen` one, as one picked when it's loaded is,
+    /// to keep beside those.
+    pub fn chosen(self) -> Texture<T, Chosen> = Texture { id: self.id, width: self.width, height: self.height }
+
     /// Its pixel at `uv`, each from 0 to 1 across it: the nearest pixel of the whole picture,
     /// the one at the edge past it. Only on the GPU: on the CPU there are no pixels to read.
-    pub fn sample(&self, uv: Vec2) -> F::Value {
+    pub fn sample(&self, uv: Vec2) -> T {
         @if GPU {
-            return F::of(wgsl::textureSample(self, uv))
+            return T::of(wgsl::textureSample(self, uv))
         } else {
             @fail "a texture is only sampled on the GPU"
         }
@@ -109,11 +201,11 @@ impl<F: Format> Texture<F> {
     /// average, not whichever pixel it lands on. `uv` can go past 0 to 1: the texture repeats.
     /// Only in a fragment shader, and only where every pixel of a triangle gets to it, not in
     /// an `if` that some don't: what's drawn is judged from the pixels beside it. A texture
-    /// has mipmap levels if it was loaded from a file, or by `Gpu::load_texture_mipmapped`;
+    /// has mipmap levels if it was loaded from a picture (`Gpu::load`);
     /// otherwise this is the picture, smoothed.
-    pub fn sample_smooth(&self, uv: Vec2) -> F::Value {
+    pub fn sample_smooth(&self, uv: Vec2) -> T {
         @if GPU {
-            return F::of(wgsl::textureSampleSmooth(self, uv))
+            return T::of(wgsl::textureSampleSmooth(self, uv))
         } else {
             @fail "a texture is only sampled on the GPU"
         }
@@ -122,9 +214,9 @@ impl<F: Format> Texture<F> {
     /// Its pixel at `uv`, smoothed as `sample_smooth` is, but at mipmap level `lod`: 0 the whole
     /// picture, 1 half as far across, 2 a quarter, and between them blended. Anywhere on the
     /// GPU, in a kernel or a branch too; for what is looked up as far away as `lod` says.
-    pub fn sample_lod(&self, uv: Vec2, lod: f32) -> F::Value {
+    pub fn sample_lod(&self, uv: Vec2, lod: f32) -> T {
         @if GPU {
-            return F::of(wgsl::textureSampleLod(self, uv, lod))
+            return T::of(wgsl::textureSampleLod(self, uv, lod))
         } else {
             @fail "a texture is only sampled on the GPU"
         }
@@ -134,9 +226,9 @@ impl<F: Format> Texture<F> {
     /// changes by `ddx` from one to the next across the screen and by `ddy` down it. In a fragment shader,
     /// in a loop or an `if` too: for a place worked out after the pixels beside have gone their own way,
     /// as parallax occlusion mapping's is, looked up as far away as the surface it moved from.
-    pub fn sample_grad(&self, uv: Vec2, ddx: Vec2, ddy: Vec2) -> F::Value {
+    pub fn sample_grad(&self, uv: Vec2, ddx: Vec2, ddy: Vec2) -> T {
         @if GPU {
-            return F::of(wgsl::textureSampleGrad(self, uv, ddx, ddy))
+            return T::of(wgsl::textureSampleGrad(self, uv, ddx, ddy))
         } else {
             @fail "a texture is only sampled on the GPU"
         }
@@ -144,12 +236,12 @@ impl<F: Format> Texture<F> {
 
     /// Its pixel at `p`, column `p.x` and row `p.y`, as it is, unfiltered: in a kernel too.
     /// Past an edge, the one at it. Only on the GPU.
-    pub fn get(&self, p: Vec2i) -> F::Value {
+    pub fn get(&self, p: Vec2i) -> T {
         @if GPU {
             let size = wgsl::textureDimensions(self, 0)
             let x = p.x.clamp(0, size[0] - 1)
             let y = p.y.clamp(0, size[1] - 1)
-            return F::of(wgsl::textureLoad(self, [x, y], 0))
+            return T::of(wgsl::textureLoad(self, [x, y], 0))
         } else {
             @fail "a texture is only read on the GPU"
         }
@@ -297,7 +389,9 @@ impl From<&DepthMap> for Uniform {
     fn from(value: &DepthMap) -> Uniform = Depth(*value)
 }
 
-/// Any texture: what's bound is the texture, whatever its format.
-impl<F: Format> From<&Texture<F>> for Uniform {
-    fn from(value: &Texture<F>) -> Uniform = Texture(Texture { id: value.id, width: value.width, height: value.height })
+/// Any texture: what's bound is the texture, however it's kept.
+impl<T: Texel, S: Holds<T>> From<&Texture<T, S>> for Uniform {
+    fn from(value: &Texture<T, S>) -> Uniform = Texture(
+        Texture { id: value.id, width: value.width, height: value.height }
+    )
 }

@@ -49,7 +49,7 @@ use image
 //!
 //! Pictures come out as PNG files (`packages/image` writes them): `gpu.screenshot("frame.png")`
 //! saves the frame being drawn, as it's shown, and `image.save_png(&mut gpu, "image.png")`
-//! an `Image` of colours; `gpu.texture_file("wall.png")` goes the other way, to a texture with
+//! an `Image` of colours; `gpu.load("wall.png")` goes the other way, to a texture with
 //! its mipmap levels.
 //!
 //! ```
@@ -264,7 +264,7 @@ pub struct Gpu {
     /// web, which doesn't say. For what's asked of it by default (`realtime::GraphicsSettings::for_gpu`).
     pub kind: GpuKind
     pub name: string
-    /// Whether pictures can be kept as blocks (`load_texture_blocks`, `texture_as`): the GPU reads BC1, BC3 and BC5 textures, and it isn't turned off, `SOM_TEXTURES=0`.
+    /// Whether pictures can be kept as blocks (`gpu::Bc1` …, `Gpu::load`): the GPU reads BC1, BC3, BC4 and BC5 textures, and it isn't turned off, `SOM_TEXTURES=0`.
     pub compressed: bool
     /// What storage buffers are made for: an acceleration structure's build reads them too,
     /// where the GPU traces rays.
@@ -390,13 +390,20 @@ fn find_adapter(instance: WGPUInstanceImpl, surface: WGPUSurfaceImpl) -> WGPUAda
 /// `adapter`, which is `described`, opened, mistakes in how it's used said when wgpu finds them; timing the GPU's
 /// work, where it can.
 fn open_device(instance: WGPUInstanceImpl, adapter: WGPUAdapterImpl, described: &Described) -> WGPUDeviceImpl {
-    let mut features: Array<WGPUFeatureName, 4> = Array::empty()
+    let mut features: Array<WGPUFeatureName, 8> = Array::empty()
     if wgpu_adapter_has_feature(adapter, WGPUFeatureName::TimestampQuery) != 0 {
         features.push(WGPUFeatureName::TimestampQuery)
     }
     // Pictures kept as blocks of 4 by 4 pixels (`image::encode`), where the GPU reads them: a quarter to an eighth of the memory. `SOM_TEXTURES=0` for plain ones.
     if wgpu_adapter_has_feature(adapter, WGPUFeatureName::TextureCompressionBC) != 0 && compression_wanted() {
         features.push(WGPUFeatureName::TextureCompressionBC)
+    }
+    // Textures of 32-bit floats (`gpu::Float`) sampled smoothly and blended, as others are.
+    if wgpu_adapter_has_feature(adapter, WGPUFeatureName::Float32Filterable) != 0 {
+        features.push(WGPUFeatureName::Float32Filterable)
+    }
+    if wgpu_adapter_has_feature(adapter, WGPUFeatureName::Float32Blendable) != 0 {
+        features.push(WGPUFeatureName::Float32Blendable)
     }
     let spans = SPAN_FEATURE as WGPUFeatureName
     if wgpu_adapter_has_feature(adapter, spans) != 0 {

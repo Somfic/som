@@ -95,7 +95,7 @@ fn shade_sprite(g: Glow, u: &Sprites) -> Color<Linear, Translucent> {
 pub struct Sprinkle {
     material: wgpu::Material<Corner, Sprites, shade_sprite::return>
     square: wgpu::Mesh<Corner>
-    target: gpu::Texture<gpu::f16x4>
+    target: gpu::Texture<Color<Translucent, Linear>>
     lay: wgpu::Span
     time: wgpu::Span
 }
@@ -164,7 +164,7 @@ impl pipeline::Pass<realtime::Frame> for Sprinkle {
         let glow = self.target
         // Premultiplied: what adds its light has an alpha of 0, and what is laid over the picture (`Material::over`) hides as much of it as its alpha.
         self.lay.update(gpu, &mut frame.output.picture, (p, was) => {
-            let g = glow.get(p)
+            let g = glow.get(p) as Vec4
             let kept = 1.0 - g.w
             vec4(was.x * kept + g.x, was.y * kept + g.y, was.z * kept + g.z, was.w)
         })

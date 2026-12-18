@@ -1,0 +1,93 @@
+// expect: exit 0
+
+/// A type parameter's default can be written in terms of one before it, `S = T::Storage`: each `T`
+/// its own. Named without its arguments, as an impl's target, a field's or a parameter's type, written before
+/// the impls that say what `T::Storage` is, it's worked out once they're known.
+pub struct Tex<T: Texel = Color<Translucent>, S: Holds<T> = T::Storage> {
+    id: u32
+}
+
+pub trait Cells {
+    pub fn cell(&self) -> u32
+}
+
+impl Cells for Tex {
+    fn cell(&self) -> u32 = self.id
+}
+
+fn id_of(t: &Tex) -> u32 = t.id
+
+fn made() -> Tex = Tex { id: 3 }
+
+/// A field and a variant of it, written before the impls too.
+struct Holder {
+    t: Tex
+}
+
+enum Bound {
+    One(Tex)
+    None
+}
+
+pub trait Texel {
+    type Storage
+}
+
+pub trait Holds<T> {}
+
+pub struct Byte {}
+pub struct Half {}
+
+impl<T: Texel> Holds<T> for Byte {}
+impl<T: Texel> Holds<T> for Half {}
+
+impl Texel for Color {
+    type Storage = Byte
+}
+
+impl Texel for Color<Translucent> {
+    type Storage = Byte
+}
+
+impl Texel for Color<Linear> {
+    type Storage = Half
+}
+
+fn main() -> i32 {
+    let t: Tex<Color<Translucent>, Byte> = Tex { id: 7 }
+    let l: Tex<Color<Linear>> = Tex { id: 2 }
+    let h: Tex<Color<Linear>, Half> = l
+    if t.cell() != 7 || id_of(&t) != 7 || made().id != 3 || h.id != 2 { return 1 }
+    let holder = Holder { t: Tex { id: 4 } }
+    let bound = Bound::One(Tex { id: 5 })
+    let inner = match bound {
+        Bound::One(b) => b.id
+        Bound::None => 0
+    }
+    if holder.t.cell() != 4 || inner != 5 { return 3 }
+    if kept_name<Tex>() != "byte" || kept_name<Tex<Color<Linear>>>() != "half" { return 2 }
+    0
+}
+
+trait Named {
+    fn name() -> string
+}
+
+impl Named for Byte {
+    fn name() -> string = "byte"
+}
+
+impl Named for Half {
+    fn name() -> string = "half"
+}
+
+/// Which the default picked, for a texture of `T`.
+fn kept_name<X: Kind>() -> string = X::kept()
+
+trait Kind {
+    fn kept() -> string
+}
+
+impl<T: Texel, S: Holds<T> + Named> Kind for Tex<T, S> {
+    fn kept() -> string = S::name()
+}

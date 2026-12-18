@@ -198,9 +198,9 @@ that kind:
 
 | kind | destinations |
 |---|---|
-| a screen colour, `Color<A>` | `wgpu::SCREEN`; a `wgpu::Clip` of it (a rectangle and a range of indices, a user interface's); a `&mut gpu::Texture<unorm8x4>` or `<f16x4>`; a `wgpu::Layer` of a texture array; a `wgpu::Face` of a cube |
-| light, `Color<A, Linear>` | a `&mut gpu::Texture<f16x4>`, a `wgpu::Layer` or a `wgpu::Face`, to be tone mapped before it's shown: not the screen, nor 8 bits |
-| an `f32`, a `Vec2` | a `&mut gpu::Texture` of one channel (`unorm8`, `f16`: a mask) or two (`unorm8x2`, `f16x2`) |
+| a screen colour, `Color<A>` | `wgpu::SCREEN`; a `wgpu::Clip` of it (a rectangle and a range of indices, a user interface's); a `wgpu::Layer` of a texture array; a `wgpu::Face` of a cube |
+| light, `Color<A, Linear>` | a `wgpu::Layer` or a `wgpu::Face`, to be tone mapped before it's shown: not the screen |
+| any `T` a texture reads | a `&mut gpu::Texture<T, S>` of the same `T` (`gpu.blank`), kept as numbers; an opaque colour to one of the translucent colour too, its alpha then 1 where it's drawn |
 | a struct `T` | a `&mut gpu::Image<T>`, the same `T`, each field drawn to a texture of its own and packed into the image's items |
 | `DepthOnly` | a `wgpu::DepthLayer` of a depth map; `wgpu::ImageDepths` of an image, a prepass |
 
@@ -217,13 +217,13 @@ let mut sprites = wgpu::Material::new(place_sprite, shade_sprite).blend(wgpu::Bl
 sprites.draw_instanced(&mut gpu, &mut target, &square, uniforms, count)
 ```
 
-A texture to draw to is made by `gpu.blank<F>(width, height)`, or `gpu.blank_multisampled`
+A texture to draw to is made by `gpu.blank(width, height)`, or `gpu.blank_multisampled`
 for 4 samples a pixel, resolved when it's read; it has a depth of its own, and the first
 draw to it each frame clears it (`gpu.clear(&texture)` for the next). A shader reads it as any
 texture, `sample(uv)`, or `get(p)` for a pixel as it is:
 
 ```som
-let mut light = gpu.blank_multisampled<gpu::f16x4>(width, height)
+let mut light: gpu::Texture<Color<Translucent, Linear>> = gpu.blank_multisampled(width, height)
 lit.draw(&mut gpu, &mut light, &mesh, uniforms)
 gpu.fill(&mut picture, (p) => light.get(p))
 ```
@@ -600,10 +600,17 @@ operations are std's own code, translated like any other.
 
 A `gpu::Texture` among the uniforms is a texture to sample: `u.image.sample(uv)` gives its
 colour at `uv` (each from 0 to 1), and `get(p)` its pixel at column and row `p`, unfiltered.
-`Texture<F>` says how its pixels are kept, `F` a `gpu::Format`: `unorm8x4`, the default, 8-bit
-numbers from 0 to 1, as pictures loaded from files are, read as a `Color<Translucent>`;
-`unorm8`, `unorm8x2` of one or two channels, read as an `f32` or a `Vec2`; and `f16`, `f16x2`,
-`f16x4`, 16-bit floats, which can be light well over 1, `f16x4` read as a `Vec4`. It's bound on its own, used where it's named, since WGSL
+`Texture<T, S>` says what a shader reads a pixel as, `T`, a `gpu::Texel` (`Color`,
+`Color<Translucent>`, the default, `Color<Linear>`, `f32`, `Vec2`, `Vec4`), and how it's kept,
+`S`: `gpu::Byte` (each channel a byte from 0 to 1), `gpu::Half` and `gpu::Float` (16- and
+32-bit floats), as many channels as `T` has; or, for a picture loaded, compressed in blocks of 4
+by 4 pixels: `gpu::Bc1` (a `Color` or `Vec4`), `Bc3` (with alpha), `Bc4` (an `f32`), `Bc5` (a
+`Vec2`: a normal map's x and y). Left out, `S` is `T`'s own: bytes for colours a screen shows,
+`Half` for light, `Float` for numbers, as the CPU has them. A picture loaded with
+`gpu.load(path)` or `gpu.texture_of(&picture)` is kept as its type says,
+`let stone: gpu::Texture<Color, gpu::Bc1> = gpu.load("stone.png")?`, as bytes where the GPU
+has no blocks; one whose kind is found out when it's loaded, a model's, is a
+`Texture<T, gpu::Chosen>` from `gpu.load_as(path, gpu::Stored::Bc5)`. It's bound on its own, used where it's named, since WGSL
 can't put a texture in a struct; helpers take a `&gpu::Texture`. A struct of the program's own
 among the uniforms can hold one, and reading it there reads the binding. A texture can't be
 kept in a variable or put in another struct, and only the GPU samples one: on the CPU,
@@ -617,8 +624,8 @@ big, and again, down to one pixel) as big as a pixel of what's drawn, and sharpe
 (8× anisotropic), the texture repeating past its edges. `sample_lod(uv, lod)` is the same at a
 level of your own, 0 the whole picture, and works anywhere, a kernel or an `if` too.
 
-A texture has its mipmap levels if it was loaded from a file (`gpu.texture_file`,
-`gpu.load_picture`) or by `gpu.load_texture_mipmapped`; `gpu.texture` and `gpu.load_texture`
+A texture has its mipmap levels if it was loaded from a picture (`gpu.load`, `gpu.texture_of`);
+`gpu.texture` and `gpu.load_texture`
 keep the picture alone, and any level asked of them is the picture. Each level is the average
 of the four pixels it comes from, taken as the screen shows colours (in squares, near enough
 linear light), so a far-off texture isn't darker or lighter than it is close. `sample_smooth`

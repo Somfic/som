@@ -352,7 +352,7 @@ fn check_closures(gpu: &mut wgpu::Gpu) -> bool {
             &everything
             gpu::Shaders {
                 vertex: (c: Corner) => gpu::Vertex { position: vec4(c.position, depth, 1.0), passed: 0.0 }
-                fragment: (n: f32) => rgb(red, n, 0.0)
+                fragment: (n: f32) => rgba(red, n, 0.0, 1.0)
             }
         )
     }
@@ -361,11 +361,11 @@ fn check_closures(gpu: &mut wgpu::Gpu) -> bool {
     near(vec4(middle, 0.0, 0.0, 0.0), vec4(0.75, 0.0, 0.0, 0.0))
 }
 
-/// Light, well over 1, drawn to a texture of 16-bit floats, and a mask to one of 8 bits: each
-/// read back by a kernel as it was drawn, the light not clipped at 1.
+/// Light, well over 1, drawn to a texture of it (16-bit floats), and a mask to one of bytes:
+/// each read back by a kernel as it was drawn, the light not clipped at 1.
 fn check_formats(gpu: &mut wgpu::Gpu) -> bool {
     let everything = quad(gpu, 1.0)
-    let mut light = gpu.blank<gpu::f16x4>(16, 16)
+    let mut light: gpu::Texture<Color<Linear>> = gpu.blank(16, 16)
     let mut lit = wgpu::Material::closures()
     lit.draw(
         gpu
@@ -376,7 +376,7 @@ fn check_formats(gpu: &mut wgpu::Gpu) -> bool {
             fragment: (n: f32) => linear(3.0, n, 0.0)
         }
     )
-    let mut mask = gpu.blank<gpu::unorm8>(16, 16)
+    let mut mask: gpu::Texture<f32, gpu::Byte> = gpu.blank(16, 16)
     let mut masked = wgpu::Material::closures()
     masked.draw(
         gpu
@@ -388,7 +388,7 @@ fn check_formats(gpu: &mut wgpu::Gpu) -> bool {
         }
     )
     let mut seen: gpu::Image<Vec4> = gpu.image(1, 1)
-    gpu.fill(&mut seen, (p) => vec4(light.get(vec2i(8, 8)).x, mask.get(vec2i(8, 8)), 0.0, 0.0))
+    gpu.fill(&mut seen, (p) => vec4(light.get(vec2i(8, 8)).r, mask.get(vec2i(8, 8)), 0.0, 0.0))
     let mut back: [Vec4; 1] = mem::zeroed()
     gpu.read(&seen, &mut back)
     println("  light: {back[0].x}, mask: {back[0].y}")

@@ -367,43 +367,43 @@ impl Copy for View {}
 /// What a draw takes: the view, and the picture, mask, colour and bumps of the material it draws.
 pub struct Draw {
     pub view: View
-    pub diffuse: gpu::Texture
-    pub mask: gpu::Texture
+    pub diffuse: scene::Picture
+    pub mask: scene::Picture
     pub tint: Color<ColorSpace::Linear>
-    pub relief: gpu::Texture
+    pub relief: scene::Picture
     pub texel: Vec2
     pub strength: f32
     pub kind: f32
     /// Green is how rough and blue how metal, as glTF has them.
-    pub metal_rough: gpu::Texture
-    pub occluded: gpu::Texture
-    pub glowing: gpu::Texture
+    pub metal_rough: scene::Picture
+    pub occluded: scene::Picture
+    pub glowing: scene::Picture
     pub metallic: f32
     pub roughness: f32
     pub occlusion: f32
     pub glows: Color<ColorSpace::Linear>
     /// The pictures of the material's extras: the share of each factor they leave.
-    pub specular: gpu::Texture
-    pub specular_colour: gpu::Texture
-    pub coat: gpu::Texture
-    pub coat_roughness: gpu::Texture
-    pub sheen_colour: gpu::Texture
-    pub sheen_roughness: gpu::Texture
-    pub film: gpu::Texture
-    pub film_thickness: gpu::Texture
-    pub transmission: gpu::Texture
+    pub specular: scene::Picture
+    pub specular_colour: scene::Picture
+    pub coat: scene::Picture
+    pub coat_roughness: scene::Picture
+    pub sheen_colour: scene::Picture
+    pub sheen_roughness: scene::Picture
+    pub film: scene::Picture
+    pub film_thickness: scene::Picture
+    pub transmission: scene::Picture
     /// The picture of the anisotropy, if `aniso_textured` is 1: its red and green the way across,
     /// its blue a share of the strength; else the way is the rotation's.
-    pub anisotropy: gpu::Texture
+    pub anisotropy: scene::Picture
     pub aniso_strength: f32
     pub aniso_rotation: f32
     pub aniso_textured: f32
-    pub scatter_colour: gpu::Texture
-    pub diffuse_transmission: gpu::Texture
-    pub kind_map: gpu::Texture
+    pub scatter_colour: scene::Picture
+    pub diffuse_transmission: scene::Picture
+    pub kind_map: scene::Picture
     pub kind_mapped: f32
     /// How high the surface is, and how far in its black is, in metres: 0 for none (`scene::Skin::height`).
-    pub height: gpu::Texture
+    pub height: scene::Picture
     pub depth: f32
     /// How much each stone the height picture's green tells apart differs in shade from the next (`scene::Skin::variation`).
     pub variation: f32
@@ -413,7 +413,7 @@ pub struct Draw {
     pub told_third: Vec4
     pub told_fourth: Vec4
     /// What fills the seams of a tiled look, if `seamed` is 1 (`scene::Skin::seam`).
-    pub seam: gpu::Texture
+    pub seam: scene::Picture
     pub seamed: f32
     /// Where each of the pictures is on the surface.
     pub places: scene::Places
