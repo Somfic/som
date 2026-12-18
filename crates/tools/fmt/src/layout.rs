@@ -282,8 +282,25 @@ impl<'a> Layout<'a> {
             {
                 Doc::block(docs)
             }
+            // `P { a, b, c }`, `[a, b, c]` or `f(a, b, c)`: all on one line, or each on a line
+            // of its own, not broken inside one of them, and the line around it breaks first.
+            // Unless the last ends with a block, as a closure does, `f(a, b, (p) => {`, which
+            // breaks inside.
+            false if (matches!(g.kind, Kind::List | Kind::Bracket)
+                || (g.kind == Kind::Paren && self.called(g)))
+                && entries.len() > 2
+                && !self.ends_with_block(&entries) =>
+            {
+                Doc::whole(docs)
+            }
             false => Doc::group(docs),
         }
+    }
+
+    /// Whether the last of `entries` ends with a block: `(p) => { … }`, or an `if`'s.
+    fn ends_with_block(&self, entries: &[Entry]) -> bool {
+        (entries.last().and_then(|e| e.nodes.last()))
+            .is_some_and(|n| matches!(n, Node::Group(g) if matches!(g.kind, Kind::Block | Kind::Arms)))
     }
 
     /// Whether `(` opens a call's arguments, `f(`, rather than grouping: right after a value.
