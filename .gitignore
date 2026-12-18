@@ -6,7 +6,8 @@
 lcov.info
 coverage-html/
 /.direnv
-/.claude
+/.claude/*
+!/.claude/skills/
 /.vscode
 
 # What building a program makes: executables, `--emit` output, imported C headers
