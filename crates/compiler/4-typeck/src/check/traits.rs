@@ -239,6 +239,10 @@ impl Checker<'_> {
                     }
                 }
             }
+            let bounds = match blanket {
+                Some(_) => Vec::new(),
+                None => (params.iter()).map(|&param| self.names.bounds(param).to_vec()).collect(),
+            };
             self.impls[index] = ImplInfo {
                 trait_,
                 params,
@@ -248,6 +252,7 @@ impl Checker<'_> {
                 written_types: written,
                 methods: block.methods.clone(),
                 blanket: blanket.map(|param| self.names.bounds(param).to_vec()),
+                bounds,
                 fields: blanket.map_or_else(Vec::new, |param| {
                     (self.names.field_bounds(param).iter())
                         .map(|&(t, _)| t)

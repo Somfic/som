@@ -148,6 +148,8 @@ named_enum! {
         Shaders = "Shaders",
         /// An image on the GPU a shader samples: a `texture_2d<f32>`.
         Texture = "Texture",
+        /// A texture a kernel writes, a `texture_storage_2d` of its format: stored to, not read.
+        Written = "Written",
         /// Pictures of the same size one on another, a `texture_2d_array<f32>`: a layer is sampled with
         /// a number, as a texture is with a position.
         TextureArray = "TextureArray",

@@ -1,0 +1,21 @@
+// expect: error DoesNotImplement
+
+/// `impl<T: Four> Can for W<T>` makes `W<A>` a `Can`, as `A` is `Four`, but not `W<B>`: an
+/// impl's bounds on its parameters are met by the type it's taken for.
+trait Four {}
+trait Can {}
+
+struct A {}
+struct B {}
+struct W<T> {}
+
+impl Four for A {}
+
+impl<T: Four> Can for W<T> {}
+
+fn needs<S: Can>() {}
+
+fn main() {
+    needs<W<A>>()
+    needs<W<B>>()
+}

@@ -13,48 +13,58 @@ pub trait Texel {
     pub fn channels() -> usize
     /// It, from the four channels the GPU reads, those the texture doesn't keep 0.
     pub fn of(channels: Vec4) -> Self
+    /// The four channels it's written to a texture as (`Written::set`), those it hasn't 0 and
+    /// alpha 1.
+    pub fn texel(self) -> Vec4
 }
 
 impl Texel for f32 {
     type Storage = Float
     fn channels() -> usize = 1
     fn of(channels: Vec4) -> f32 = channels.x
+    fn texel(self) -> Vec4 = vec4(self, 0.0, 0.0, 1.0)
 }
 
 impl Texel for Vector<2, f32> {
     type Storage = Float
     fn channels() -> usize = 2
     fn of(channels: Vec4) -> Vec2 = vec2(channels.x, channels.y)
+    fn texel(self) -> Vec4 = vec4(self.x, self.y, 0.0, 1.0)
 }
 
 impl Texel for Vector<4, f32> {
     type Storage = Float
     fn channels() -> usize = 4
     fn of(channels: Vec4) -> Vec4 = channels
+    fn texel(self) -> Vec4 = self
 }
 
 impl Texel for Color {
     type Storage = Byte
     fn channels() -> usize = 4
     fn of(channels: Vec4) -> Color = rgb(channels.x, channels.y, channels.z)
+    fn texel(self) -> Vec4 = vec4(self.r, self.g, self.b, 1.0)
 }
 
 impl Texel for Color<Translucent> {
     type Storage = Byte
     fn channels() -> usize = 4
     fn of(channels: Vec4) -> Color<Translucent> = channels as Color<Translucent>
+    fn texel(self) -> Vec4 = self as Vec4
 }
 
 impl Texel for Color<Linear> {
     type Storage = Half
     fn channels() -> usize = 4
     fn of(channels: Vec4) -> Color<Linear> = linear(channels.x, channels.y, channels.z)
+    fn texel(self) -> Vec4 = vec4(self.r, self.g, self.b, 1.0)
 }
 
 impl Texel for Color<Translucent, Linear> {
     type Storage = Half
     fn channels() -> usize = 4
     fn of(channels: Vec4) -> Color<Translucent, Linear> = channels as Color<Translucent, Linear>
+    fn texel(self) -> Vec4 = self as Vec4
 }
 
 /// How a texture's pixels are kept, `S` of a `Texture<T, S>`: as bytes, each channel from 0 to
@@ -147,6 +157,30 @@ impl<T: Texel> Holds<T> for Chosen {
 
 /// What a texture can be drawn to as: kept as numbers, not compressed.
 pub trait Drawable {}
+
+/// What a kernel can write `T` to a texture as (`Texture::written`): what WebGPU lets one
+/// store to. Four channels of bytes or halves, and floats of any; not one or two of bytes or
+/// halves, a mask kept in a byte, which is drawn to instead.
+pub trait Writable<T> {}
+
+/// A texel kept in four channels: a colour, or a `Vec4`.
+pub trait FourChannels {}
+
+impl FourChannels for Vector<4, f32> {}
+
+impl FourChannels for Color {}
+
+impl FourChannels for Color<Translucent> {}
+
+impl FourChannels for Color<Linear> {}
+
+impl FourChannels for Color<Translucent, Linear> {}
+
+impl<T: Texel + FourChannels> Writable<T> for Byte {}
+
+impl<T: Texel + FourChannels> Writable<T> for Half {}
+
+impl<T: Texel> Writable<T> for Float {}
 
 /// What a picture loaded from a file can be kept as: its bytes as they are, or blocks of them.
 pub trait Loadable {}
@@ -390,6 +424,40 @@ impl From<&DepthMap> for Uniform {
 }
 
 /// Any texture: what's bound is the texture, however it's kept.
+impl<T: Texel, S: Holds<T> + Writable<T>> Texture<T, S> {
+    /// It, for a kernel to write: as a uniform, a texture it stores pixels to with `set` and
+    /// can't read, as WebGPU has it. Only one kept as a kernel can write it, `Writable`, and
+    /// made by `blank`.
+    pub fn written(self) -> Written<T, S> = Written { id: self.id, width: self.width, height: self.height }
+}
+
+/// A texture a kernel writes, `Texture::written`: stored to a pixel at a time, `set`, and not
+/// read, which a pass after it does from the `Texture`. A uniform, as the texture is.
+@Copy
+pub struct Written<T: Texel = Color<Translucent>, S: Writable<T> = T::Storage> {
+    pub id: u32
+    pub width: i32
+    pub height: i32
+}
+
+impl<T: Texel, S: Writable<T>> Written<T, S> {
+    /// Makes its pixel at column and row `p` `value`; past its edges, nothing. Only on the GPU.
+    pub fn set(&self, p: Vec2i, value: T) {
+        @if GPU {
+            let size = wgsl::textureDimensionsWritten(self)
+            if p.x >= 0 && p.y >= 0 && p.x < size[0] && p.y < size[1] {
+                wgsl::textureStore(self, [p.x, p.y], value.texel())
+            }
+        } else {
+            @fail "a texture is only written on the GPU"
+        }
+    }
+}
+
+impl<T: Texel, S: Writable<T>> From<&Written<T, S>> for Uniform {
+    fn from(value: &Written<T, S>) -> Uniform = Uniform::Written(value.id)
+}
+
 impl<T: Texel, S: Holds<T>> From<&Texture<T, S>> for Uniform {
     fn from(value: &Texture<T, S>) -> Uniform = Texture(
         Texture { id: value.id, width: value.width, height: value.height }

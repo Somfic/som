@@ -1,0 +1,10 @@
+// expect: error DoesNotImplement
+
+/// A kernel can't store to a texture of one byte a pixel, as WebGPU has it: such a mask has
+/// no `written()`, and is drawn to instead.
+use som::gpu
+
+fn main() {
+    let mask = gpu::Texture<f32, gpu::Byte> { id: 1, width: 1, height: 1 }
+    let out = mask.written()
+}

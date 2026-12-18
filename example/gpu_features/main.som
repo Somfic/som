@@ -395,6 +395,30 @@ fn check_formats(gpu: &mut wgpu::Gpu) -> bool {
     near(back[0], vec4(3.0, 0.5, 0.0, 0.0))
 }
 
+/// Whether a kernel writes a texture, `written()`, a pixel at a time, light in halves and
+/// numbers in floats, and nothing past its edge: read back by the next kernel.
+fn check_written(gpu: &mut wgpu::Gpu) -> bool {
+    let light: gpu::Texture<Color<Linear>> = gpu.blank(4, 4)
+    let lit = light.written()
+    gpu.each(17, (i) => {
+        // The 17th is off the edge, and stores nothing.
+        let p = vec2i((i % 4) as i32, (i / 4) as i32)
+        lit.set(p, linear(p.x as f32, p.y as f32, 2.5))
+    })
+    let numbers: gpu::Texture<Vec2> = gpu.blank(4, 4)
+    let counted = numbers.written()
+    gpu.each(16, (i) => counted.set(vec2i((i % 4) as i32, (i / 4) as i32), vec2(i as f32, -1.0)))
+    let mut seen: gpu::Image<Vec4> = gpu.image(1, 1)
+    gpu.fill(&mut seen, (p) => {
+        let l = light.get(vec2i(3, 2))
+        vec4(l.r, l.g + l.b, numbers.get(vec2i(1, 2)).x, light.get(vec2i(0, 0)).b)
+    })
+    let mut back: [Vec4; 1] = mem::zeroed()
+    gpu.read(&seen, &mut back)
+    println("  pixel 3, 2: {back[0].x} {back[0].y}; numbers 1, 2: {back[0].z}; corner blue {back[0].w}")
+    near(back[0], vec4(3.0, 4.5, 9.0, 2.5))
+}
+
 /// Whether to run the check called `name`: all of them, unless `ONLY=name` says one.
 fn selected(name: string) -> bool {
     let only: string? = io::get_env("ONLY")
@@ -408,6 +432,7 @@ fn main() {
     if selected("instancing") { all = report("instancing", check_instancing(&mut gpu)) && all }
     if selected("counted") { all = report("counted draws", check_counted(&mut gpu)) && all }
     if selected("depth") { all = report("depth maps", check_depth_maps(&mut gpu)) && all }
+    if selected("written") { all = report("textures written by a kernel", check_written(&mut gpu)) && all }
     if selected("arrays") { all = report("texture arrays", check_texture_arrays(&mut gpu)) && all }
     if selected("cubes") { all = report("cubes", check_cubes(&mut gpu)) && all }
     if selected("targets") { all = report("targets and multisampling", check_targets(&mut gpu)) && all }

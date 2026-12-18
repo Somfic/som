@@ -38,9 +38,17 @@ impl Gpu {
         if self.loaded + 1 > MAX_LOADED {
             @fail("too many textures")
         }
-        // What it resolves to, and what's sampled.
+        // What it resolves to, and what's sampled: and what a kernel stores to, in a format it can.
+        let writable = format == WGPUTextureFormat::RGBA8Unorm
+            || format == WGPUTextureFormat::RGBA16Float
+            || format == WGPUTextureFormat::R32Float
+            || format == WGPUTextureFormat::RG32Float
+            || format == WGPUTextureFormat::RGBA32Float
         let resolved = WGPUTextureDescriptor {
-            usage: WGPUTextureUsage::RenderAttachment | WGPUTextureUsage::TextureBinding | WGPUTextureUsage::CopySrc
+            usage: WGPUTextureUsage::RenderAttachment
+                | WGPUTextureUsage::TextureBinding
+                | WGPUTextureUsage::CopySrc
+                | (if writable { WGPUTextureUsage::StorageBinding } else { WGPUTextureUsage::None })
             dimension: WGPUTextureDimension::_2D
             size
             format

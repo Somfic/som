@@ -105,7 +105,7 @@ impl Body<'_> {
             }
             self.span = decl.span.clone();
             if t.is_handle(decl.ty) {
-                let what = match t.is_lang(decl.ty, LangStruct::Texture) {
+                let what = match t.is_lang(decl.ty, LangStruct::Texture) || t.is_lang(decl.ty, LangStruct::Written) {
                     true => "texture",
                     false => "buffer",
                 };
@@ -1776,6 +1776,12 @@ fn wgsl_builtin(name: &str, args: &[String]) -> String {
             format!(
                 "textureLoad({texture}, clamp(vec2<i32>({at}[0], {at}[1]), vec2<i32>(0), {size} - 1), {lod})"
             )
+        }
+        ("textureDimensionsWritten", [texture]) => {
+            format!("vec2<i32>(textureDimensions({texture}))")
+        }
+        ("textureStore", [texture, at, value]) => {
+            format!("textureStore({texture}, vec2<i32>({at}[0], {at}[1]), {value})")
         }
         ("textureDimensions", [texture, lod]) => {
             format!("vec2<i32>(textureDimensions({texture}, {lod}))")

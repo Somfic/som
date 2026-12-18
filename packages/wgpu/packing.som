@@ -27,6 +27,20 @@ mod fn not_read_while_drawn_to(packing: &Packing, id: u32, what: string) {
     }
 }
 
+/// Stops the program if a texture `packing` binds to be written (`gpu::Written`) is bound to be
+/// read too, as a `Texture`: WebGPU doesn't let one pass do both, and wgpu only says so when
+/// what's recorded is sent.
+mod fn not_read_while_written(packing: &Packing) {
+    let bound = packing.bound.as_slice()
+    for written in bound if written & WRITTEN_ID != 0 && written & BUFFER_ID == 0 {
+        for read in bound if read == written & (WRITTEN_ID - 1) {
+            @fail(
+                "a texture can't be written and read in the same pass: it's a uniform both as a `Texture` and `written()`"
+            )
+        }
+    }
+}
+
 /// Stops the program if what a kernel fills, buffer `id` (0 for none), is among what `packing` binds for it to read: a copy of it captured, or a
 /// struct holding one. The GPU can't give one buffer to a kernel both ways.
 mod fn not_read_while_filled(packing: &Packing, id: u32) {
@@ -170,6 +184,7 @@ mod fn pack(into: *, value: gpu::Uniform) {
             }
         }
         gpu::Uniform::Atomic(id) => p.bind(BUFFER_ID | ATOMIC_ID | id)
+        gpu::Uniform::Written(id) => p.bind(WRITTEN_ID | id)
         // None where the GPU doesn't trace rays, whose copy of the shader doesn't bind it.
         gpu::Uniform::Accelerated(id) => {
             if id != 0 {
@@ -295,6 +310,15 @@ mod fn bindings(gpu: &mut Gpu, packing: &Packing, fills: bool) -> Bindings {
             entry.next_in_chain = &accelerated as *
         } else if id & BUFFER_ID != 0 {
             entry.buffer = buffer(WGPUBufferBindingType::ReadOnlyStorage)
+        } else if id & WRITTEN_ID != 0 {
+            let written = gpu.drawable_of(id & (WRITTEN_ID - 1))
+            entry.visibility = WGPUShaderStage::Fragment | WGPUShaderStage::Compute
+            entry.storage_texture = WGPUStorageTextureBindingLayout {
+                access: WGPUStorageTextureAccess::WriteOnly
+                format: written.format
+                view_dimension: WGPUTextureViewDimension::_2D
+                ..WGPUStorageTextureBindingLayout::INIT
+            }
         } else if id & DEPTH_ID != 0 {
             entry.texture = WGPUTextureBindingLayout {
                 sample_type: WGPUTextureSampleType::Depth
@@ -437,6 +461,11 @@ impl Bindings {
         for id in packing.bound.as_slice() if id & BUFFER_ID != 0 {
             gpu.resolve_pending(id & (ATOMIC_ID - 1))
         }
+        not_read_while_written(packing)
+        // A texture written now isn't cleared by the next draw to it this frame, as if drawn.
+        for id in packing.bound.as_slice() if id & WRITTEN_ID != 0 && id & BUFFER_ID == 0 {
+            gpu.drawn_in(id & (WRITTEN_ID - 1), gpu.frames + 1)
+        }
         let mut wanted: [u32; 27] = [0; 27]
         wanted[0] = fills
         let bound = packing.bound.as_slice()
@@ -486,6 +515,8 @@ impl Bindings {
                 let buffer = id & (ATOMIC_ID - 1)
                 entry.buffer = gpu.storage_buffer(buffer)
                 entry.size = gpu.storage_size(buffer)
+            } else if id & WRITTEN_ID != 0 {
+                entry.texture_view = gpu.texture_view(id & (WRITTEN_ID - 1))
             } else if id & DEPTH_ID != 0 {
                 entry.texture_view = gpu.texture_view(id & (DEPTH_ID - 1))
             } else if id & LAYERS_ID != 0 {
