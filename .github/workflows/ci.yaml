@@ -11,6 +11,11 @@ concurrency:
   # Only pull requests are replaced by a newer push.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  # Line numbers in a backtrace, and no more: full debug info makes each test binary a
+  # quarter of a gigabyte, slower to link and to cache.
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+
 jobs:
   # On a push, the code is first laid out the one way and given every suggested fix, hints'
   # too, and what's tested is that: committed back by the bot only once it passes, so a fix
@@ -34,18 +39,15 @@ jobs:
       TIDY: std packages example
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # what changed since target/ was built is worked out from the history
 
       - name: Install clang
         run: command -v clang > /dev/null || { sudo apt-get update && sudo apt-get install -y --no-install-recommends clang; }
 
-      - uses: dtolnay/rust-toolchain@stable
-
-      # Pull requests only read the cache; main and dev save it, even when the tests fail.
-      - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: debug
-          save-if: ${{ github.event_name == 'push' }}
-          cache-on-failure: true
+      # Pull requests only read what was built; main and dev save it, even when tests fail.
+      - uses: ./.github/actions/cargo
+        id: cargo
 
       - name: Tidy
         if: github.event_name == 'push'
@@ -99,6 +101,30 @@ jobs:
           path: ${{ runner.temp }}/som-corpus-cache
           key: corpus-${{ runner.os }}-${{ github.sha }}-${{ github.run_attempt }}
 
+      # What was built, for the next run to build only what changed: from this commit, as
+      # tidying changes nothing cargo builds (std, packages and examples are read by som when
+      # it runs). Incremental builds are off in CI, and what's left of one is no use.
+      - name: Say what target/ was built from
+        if: ${{ !cancelled() && github.event_name == 'push' }}
+        run: |
+          rm -rf target/debug/incremental
+          echo "$GITHUB_SHA" > target/.built-from
+          du -sh target
+
+      - uses: actions/cache/save@v6
+        if: ${{ !cancelled() && github.event_name == 'push' }}
+        with:
+          path: target
+          key: ${{ steps.cargo.outputs.key }}
+
+      # The som the release uses, so it isn't built again.
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push'
+        with:
+          name: som
+          path: target/debug/som
+          retention-days: 1
+
       # A failed run's tidying: what changed, if it's what broke it.
       - name: Keep what tidying changed
         if: failure() && github.event_name == 'push'
@@ -147,12 +173,8 @@ jobs:
         with:
           fetch-depth: 0 # the base branch has to be there
 
-      - uses: dtolnay/rust-toolchain@stable
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: debug
-          save-if: false
+      # What the last push to the base branch built: only what this changes is built again.
+      - uses: ./.github/actions/cargo
 
       - run: cargo build -p som-cli
 
@@ -232,18 +254,16 @@ jobs:
           ref: ${{ needs.test.outputs.sha || github.sha }}
           fetch-depth: 0 # the tags and the other branch have to be there
 
-      - uses: dtolnay/rust-toolchain@stable
-
-      # The one `test` saved: som is built by it already.
-      - uses: Swatinem/rust-cache@v2
+      # The som `test` built and tested: the code is the same, tidying changes none of it.
+      - uses: actions/download-artifact@v4
         with:
-          shared-key: debug
-          save-if: false
+          name: som
+          path: ${{ runner.temp }}/som
 
-      - run: cargo build -p som-cli
+      - run: chmod +x "$RUNNER_TEMP/som/som"
 
       - uses: ./action
         with:
           path: std
           prerelease-branch: dev
-          som-path: ./target/debug/som
+          som-path: ${{ runner.temp }}/som/som

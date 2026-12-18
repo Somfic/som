@@ -1,0 +1,63 @@
+name: cargo
+description: >-
+  Rust, with what an earlier run built: the crates downloaded, and target/ as the last push to
+  main or dev left it, som's own crates too. Only what changed since is built again. Saving it
+  is up to the job (see `save` in ci.yaml), as a composite action has no step after the job.
+
+outputs:
+  key:
+    description: The key to save target/ under, once built.
+    value: ${{ steps.key.outputs.key }}
+
+runs:
+  using: composite
+  steps:
+    - uses: dtolnay/rust-toolchain@stable
+
+    # The crates downloaded, not target/: that's cached below, som's own crates with it, which
+    # rust-cache leaves out.
+    - uses: Swatinem/rust-cache@v2
+      with:
+        shared-key: registry
+        cache-targets: false
+
+    # Built by another rustc, or with other dependencies, target/ is of no use. And once a
+    # week it's started afresh, so what's no longer built doesn't pile up in it.
+    - id: key
+      shell: bash
+      run: |
+        rustc=$(rustc -vV | sha256sum | cut -c1-12)
+        lock=${{ hashFiles('Cargo.lock') }}
+        week=$(date -u +%G-%V)
+        prefix="target-$RUNNER_OS-$rustc-${lock:0:12}-$week-"
+        echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
+        echo "key=$prefix$GITHUB_SHA-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+
+    - uses: actions/cache/restore@v6
+      with:
+        path: target
+        key: ${{ steps.key.outputs.key }}
+        restore-keys: ${{ steps.key.outputs.prefix }}
+
+    # Cargo tells a crate of the workspace changed by its files being newer than what was built
+    # from them, and a checkout makes every file new. So each file is made old, and then what
+    # changed since the commit target/ was built from is made new: built again, and nothing
+    # else. A deleted file's folder is made new too, for a build script that reads the folder
+    # (the corpus's). Without that commit, everything is new, and built again.
+    - shell: bash
+      run: |
+        built=$(cat target/.built-from 2>/dev/null || true)
+        git ls-files -z | xargs -0 touch -m -d '2000-01-01T00:00:00Z'
+        git ls-files -z | xargs -0 dirname -z | sort -zu | xargs -0 touch -m -d '2000-01-01T00:00:00Z'
+        if [ -n "$built" ] && git cat-file -e "$built^{commit}" 2>/dev/null; then
+          echo "target/ was built from $built: what changed since is built again"
+          git diff -z --name-only --no-renames "$built" HEAD -- \
+            | xargs -0 -r sh -c 'for f; do
+                d=$(dirname "$f")
+                [ -e "$f" ] && touch -m "$f"
+                [ -d "$d" ] && touch -m "$d"
+              done' _
+        else
+          echo "target/ isn't from a commit here: everything is built"
+          git ls-files -z | xargs -0 touch -m
+        fi
