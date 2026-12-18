@@ -60,6 +60,9 @@ Each point has its section in `docs/tour.md`.
 - `som check <path>` checks a program, file or folder without building it. `som run`, `som test`
   and `som build` do what they say, and `som format` lays files out the one way.
 - Use `target/debug/som` from this repo after `cargo build`, not an installed `som`.
+- Once a change checks, run `som format` on the files you changed and `som check --fix` on the
+  program, then look over what the fix changed and check again. A fix that breaks or changes
+  what code does is a compiler bug: undo it and write it in `TODO.md`.
 - If the error points into `std/`, std itself doesn't check, and no program will until that's
   fixed. Say so; don't work around it in the program.
 - A new corpus case is just a file with a header (`// expect: exit 42`, `// expect: ok`,
