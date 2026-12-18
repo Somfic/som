@@ -1,0 +1,29 @@
+// expect: exit 0
+
+/// A trait implemented for every instance of a distinct type with parameters, `Color<A, S>`,
+/// as a trait argument: its method is found for each, though `Color<Translucent>` is made like
+/// a `Vector` of 4 and `Color` one of 3, which `@channels(A)` works out.
+trait Takes<K> {
+    pub fn takes(self) -> i32
+}
+
+struct Board {}
+struct Screen {}
+
+impl<A: Alpha, S: ColorSpace> Takes<Color<A, S>> for Board {
+    fn takes(self) -> i32 = 1
+}
+
+impl<A: Alpha> Takes<Color<A>> for Screen {
+    fn takes(self) -> i32 = 2
+}
+
+fn draw<K, D: Takes<K>>(into: D, colour: K) -> i32 = into.takes()
+
+fn main() -> i32 {
+    let a = draw(Board {}, rgb(1.0, 0.0, 0.0));
+    let b = draw(Board {}, linear(1.0, 0.0, 0.0).with_alpha(0.5));
+    let c = draw(Screen {}, rgba(1.0, 0.0, 0.0, 0.5));
+    if a + b + c != 4 { return 1; }
+    0
+}

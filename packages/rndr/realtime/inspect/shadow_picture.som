@@ -38,7 +38,7 @@ fn depth_shown(uv: Vec2, u: &Preview) -> Color {
 
 /// Draws the shadow map as a picture, `PICTURE_SIZE` across, while `show_shadow_map` asks for it.
 pub struct ShadowPicture {
-    material: wgpu::Material<Spot, Preview, wgpu::Colour>
+    material: wgpu::Material<Spot, Preview, depth_shown::return>
     mesh: wgpu::Mesh<Spot>
 }
 

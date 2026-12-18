@@ -21,8 +21,8 @@ fn layered(p: gbuffer::Passed, draw: &gbuffer::Draw) -> Color<Linear, Translucen
 /// triangle over the pixel, which is as many as could be shaded, and what drawing nearest first or a depth
 /// prepass would bring down to 1. The glass, drawn after, isn't counted.
 pub struct Overdraw {
-    tested: wgpu::Material<scene::Corner, gbuffer::Draw, wgpu::Colour>
-    every: wgpu::Material<scene::Corner, gbuffer::Draw, wgpu::Colour>
+    tested: wgpu::Material<scene::Corner, gbuffer::Draw, counted::return>
+    every: wgpu::Material<scene::Corner, gbuffer::Draw, layered::return>
 }
 
 impl Overdraw {

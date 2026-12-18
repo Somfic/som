@@ -6,7 +6,7 @@ use som::gpu
 impl Gpu {
     /// Draws fragment shader `shader`, a closure taking a `Fragment`, over the whole window, or the part
     /// of it `draw_in` gave.
-    pub fn fullscreen<P: gpu::Pixel, U: fn(gpu::Fragment) -> P>(&mut self, shader: U) {
+    pub fn fullscreen<A: Alpha, U: fn(gpu::Fragment) -> Color<A>>(&mut self, shader: U) {
         let wgsl = self.shader_source(&shader)
         let mut s: Shader<U> = Shader::of(self.shader_state(wgsl), wgsl)
         s.fullscreen(self, shader)
@@ -18,7 +18,7 @@ impl Gpu {
     /// window of any shape, with bars of what's there already beside it or above and below,
     /// black at the start of a frame. Its `frag.uv` and `frag.size` are of what it's drawn
     /// in, not the window.
-    pub fn fitted<P: gpu::Pixel, U: fn(gpu::Fragment) -> P>(&mut self, width: f32, height: f32, shader: U) {
+    pub fn fitted<A: Alpha, U: fn(gpu::Fragment) -> Color<A>>(&mut self, width: f32, height: f32, shader: U) {
         let (ax, ay, aw, ah) = self.area()
         let scale = (aw as f32 / width).min(ah as f32 / height)
         let (w, h) = (width * scale, height * scale)
@@ -164,7 +164,8 @@ mod fn frame_attachment(gpu: &mut Gpu) -> WGPURenderPassColorAttachment {
 /// `(frag) => …`, whose captures are its uniforms (`Shader::empty()`, each closure written
 /// out its own shader, so one `Shader` draws one); or a function and its struct
 /// of uniforms (`Shader::fragment(stripes)`). What it gives is blended over what's drawn by
-/// its alpha.
+/// its alpha. It draws to the screen, so it gives a screen colour: light, a `Color<Linear>`,
+/// is tone mapped first.
 pub struct Shader<U> {
     loaded: bool
     shader: gpu::Compiled<U>
@@ -176,7 +177,7 @@ pub struct Shader<U> {
     can_time: bool
 }
 
-impl<P: gpu::Pixel, U: fn(gpu::Fragment) -> P> Shader<U> {
+impl<A: Alpha, U: fn(gpu::Fragment) -> Color<A>> Shader<U> {
     /// For a shader closure, drawn below: the bound is what tells it `frag` is a `Fragment`.
     /// Nothing is loaded yet: it is, the first time it's drawn.
     pub fn empty() -> Shader<U> {
@@ -220,7 +221,7 @@ impl<U> Shader<U> {
     }
 
     /// Fragment shader `entry`, a function, drawn with a `U` of uniforms.
-    pub fn fragment<P: gpu::Pixel, F: fn(gpu::Fragment, &U) -> P>(entry: F) -> Shader<U> {
+    pub fn fragment<A: Alpha, F: fn(gpu::Fragment, &U) -> Color<A>>(entry: F) -> Shader<U> {
         Shader {
             loaded: false
             shader: gpu::Compiled::fragment(entry)

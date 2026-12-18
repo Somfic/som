@@ -189,21 +189,25 @@ takes. Each pair written out is its own; drawn again, it's given this draw's cap
 
 ### Where a material draws
 
-A material has a kind, its third type argument, from what made it: `Material::new` and
-`plain` draw a colour (`wgpu::Colour`), `targets` and `plain_targets` a struct `T` for each
+A material has a kind, its third type argument, from what made it: `Material::new`, `plain`
+and `closures` draw the colour their fragment shader gives (`Color`, `Color<Translucent>`,
+`Color<Linear>`…), `targets` and `plain_targets` a struct `T` for each
 pixel (`wgpu::Targets<T>`), and `depth` depths alone (`wgpu::DepthOnly`). One `draw`, and
 `draw_instanced` for many of the same mesh, takes where it goes, a `wgpu::Destination` of
 that kind:
 
 | kind | destinations |
 |---|---|
-| `Colour` | `wgpu::SCREEN`; a `wgpu::Clip` of it (a rectangle and a range of indices, a user interface's); a `&mut Target`; a `wgpu::Layer` of a texture array; a `wgpu::Face` of a cube |
+| a screen colour, `Color<A>` | `wgpu::SCREEN`; a `wgpu::Clip` of it (a rectangle and a range of indices, a user interface's); a `&mut Target`; a `wgpu::Layer` of a texture array; a `wgpu::Face` of a cube |
+| light, `Color<A, Linear>` | a `&mut Target`, a `wgpu::Layer` or a `wgpu::Face`, to be tone mapped before it's shown: not the screen |
 | `Targets<T>` | a `&mut gpu::Image<T>`, the same `T` |
 | `DepthOnly` | a `wgpu::DepthLayer` of a depth map; `wgpu::ImageDepths` of an image, a prepass |
 
-So a material drawn where it can't draw, or to an image of other items, is a type error. How
+So a material drawn where it can't draw, light to the screen, or to an image of other items,
+is a type error. A field holding a material names its kind by the fragment shader's,
+`wgpu::Material<Corner, Forward, shade::return>`. How
 it draws is given where it's made, by value, so there's no later time to change it:
-`.blend(wgpu::Blend::Added)` or `Blend::Over` (premultiplied) for one of `Colour`,
+`.blend(wgpu::Blend::Added)` or `Blend::Over` (premultiplied) for one of a colour,
 `.depth_test(wgpu::DepthTest::Off)` or `DepthTest::Equal` (after a prepass), and for depths
 `.bias(constant, slope)` and `.mirroring(&material)`, the one whose image it's a prepass for:
 

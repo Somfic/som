@@ -1162,7 +1162,7 @@ fn bake_albedos(gpu: &mut wgpu::Gpu, looks: &List<Look>) -> gpu::TextureArray {
         Flat { position: vec2(-1.0, 1.0) }
     ]
     let mesh = gpu.mesh(&corners, &[0, 1, 2, 0, 2, 3])
-    let mut draw: wgpu::Material<Flat, Drawn, wgpu::Colour> = wgpu::Material::new(flat_corner, flat_albedo)
+    let mut draw: wgpu::Material<Flat, Drawn, flat_albedo::return> = wgpu::Material::new(flat_corner, flat_albedo)
     for i in 0..looks.len {
         let look = looks.get(i) else continue
         let tint = look.skin.tint as Vec3

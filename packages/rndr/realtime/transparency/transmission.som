@@ -264,7 +264,7 @@ fn refracted_behind(
 /// Draws the model's glass into a target with 4 samples a pixel, lit and showing the picture through it, and lays that over the
 /// picture: where a pane covers part of a pixel, that share of it is the pane's. With `Glass::RayTraced` what shows through is `refracted`, found by rays.
 pub struct Transmission {
-    material: wgpu::Material<scene::Corner, Panes, wgpu::Colour>
+    material: wgpu::Material<scene::Corner, Panes, shade_glass::return>
     target: wgpu::Target
     lay: wgpu::Span
     refract: wgpu::Span

@@ -39,13 +39,7 @@ impl Fragment {
 /// material's `Blend` says).
 pub trait Pixel {}
 
-impl Pixel for Color {}
-
-impl Pixel for Color<Translucent> {}
-
-impl Pixel for Color<Linear> {}
-
-impl Pixel for Color<Linear, Translucent> {}
+impl<A: Alpha, S: ColorSpace> Pixel for Color<A, S> {}
 
 /// What a vertex shader gives for each corner of what's drawn: where it lands on the
 /// screen, and `passed`, a struct of the program's own that the fragment shader drawn with it
