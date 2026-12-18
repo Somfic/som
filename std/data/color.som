@@ -33,8 +33,8 @@ pub enum ColorSpace {
     /// Light as it is: twice the amount is twice the light, so lights add and scale as they
     /// do in the world. What lighting is worked out in, then tone mapped and shown.
     Linear
-    /// What the screen shows: a screen's brightness goes as each amount to the power of 2.2,
-    /// so half the amount looks about half as bright. What colours are written in.
+    /// What the screen shows: a screen's brightness goes as each amount through the sRGB curve, near enough
+    /// to the power of 2.2, so half the amount looks about half as bright. What colours are written in.
     Screen
 }
 
@@ -104,15 +104,21 @@ impl Color {
     pub @const BROWN: Color = rgb(0.55, 0.35, 0.15)
     pub @const TRANSPARENT: Color<Translucent> = rgba(0.0, 0.0, 0.0, 0.0)
 
-    /// The light the screen gives off for it: each channel to the power of 2.2, the way a
-    /// screen's brightness goes. To work out lighting with a colour that was written down.
-    pub fn to_linear(&self) -> Color<Linear> = .max(0.0).pow(2.2) as Vec3 as Color<Linear>
+    /// The light the screen gives off for it: each channel through the sRGB curve, the way a
+    /// screen's brightness goes (near enough the power of 2.2, but straight, not a power, in the darkest). To work out lighting with a colour that was written down.
+    pub fn to_linear(&self) -> Color<Linear> {
+        let c = .max(0.0)
+        vec3(srgb_decode(c.r), srgb_decode(c.g), srgb_decode(c.b)) as Color<Linear>
+    }
 }
 
 impl Color<Linear> {
-    /// The light as the screen shows it: each channel to the power of 1 / 2.2, the way a
-    /// screen's brightness goes. Last, after any tone mapping.
-    pub fn to_screen(&self) -> Color = .max(0.0).pow(1.0 / 2.2) as Vec3 as Color
+    /// The light as the screen shows it: each channel through the sRGB curve, the inverse of `to_linear`,
+    /// the way a screen's brightness goes. Last, after any tone mapping.
+    pub fn to_screen(&self) -> Color {
+        let c = .max(0.0)
+        vec3(srgb_encode(c.r), srgb_encode(c.g), srgb_encode(c.b)) as Color
+    }
 
     /// Light of any brightness eased into 0 to 1 (Reinhard): `c / (c + 1)`, dim light kept as
     /// it is and the brightest only nearing white.
@@ -179,6 +185,16 @@ impl Color<Linear> {
             -0.018151 * blended.x - 0.100579 * blended.y + 1.118730 * blended.z
         ).clamp(0.0, 1.0) as Color<Linear>
     }
+}
+
+/// The amount a screen is given for `light` as sRGB has it: a straight line near black, `12.92 * light`, and from there `1.055 * light ^ (1 / 2.4) - 0.055`.
+fn srgb_encode(light: f32) -> f32 {
+    if light <= 0.0031308 { light * 12.92 } else { 1.055 * light.pow(1.0 / 2.4) - 0.055 }
+}
+
+/// `srgb_encode`'s inverse: the light a screen gives off for `amount`.
+fn srgb_decode(amount: f32) -> f32 {
+    if amount <= 0.04045 { amount / 12.92 } else { ((amount + 0.055) / 1.055).pow(2.4) }
 }
 
 /// A screen's paper white, 250 cd/m², in units of 100 cd/m², which GT7's operator counts light in.
