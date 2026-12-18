@@ -29,7 +29,7 @@ impl Texel for Vector<2, f32> {
     type Storage = Float
     fn channels() -> usize = 2
     fn of(channels: Vec4) -> Vec2 = vec2(channels.x, channels.y)
-    fn texel(self) -> Vec4 = vec4(self.x, self.y, 0.0, 1.0)
+    fn texel(self) -> Vec4 = vec4(.x, .y, 0.0, 1.0)
 }
 
 impl Texel for Vector<4, f32> {
@@ -43,7 +43,7 @@ impl Texel for Color {
     type Storage = Byte
     fn channels() -> usize = 4
     fn of(channels: Vec4) -> Color = rgb(channels.x, channels.y, channels.z)
-    fn texel(self) -> Vec4 = vec4(self.r, self.g, self.b, 1.0)
+    fn texel(self) -> Vec4 = vec4(.r, .g, .b, 1.0)
 }
 
 impl Texel for Color<Translucent> {
@@ -57,7 +57,7 @@ impl Texel for Color<Linear> {
     type Storage = Half
     fn channels() -> usize = 4
     fn of(channels: Vec4) -> Color<Linear> = linear(channels.x, channels.y, channels.z)
-    fn texel(self) -> Vec4 = vec4(self.r, self.g, self.b, 1.0)
+    fn texel(self) -> Vec4 = vec4(.r, .g, .b, 1.0)
 }
 
 impl Texel for Color<Translucent, Linear> {
@@ -428,7 +428,7 @@ impl<T: Texel, S: Holds<T> + Writable<T>> Texture<T, S> {
     /// It, for a kernel to write: as a uniform, a texture it stores pixels to with `set` and
     /// can't read, as WebGPU has it. Only one kept as a kernel can write it, `Writable`, and
     /// made by `blank`.
-    pub fn written(self) -> Written<T, S> = Written { id: self.id, width: self.width, height: self.height }
+    pub fn written(self) -> Written<T, S> = Written { id: .id, width: .width, height: .height }
 }
 
 /// A texture a kernel writes, `Texture::written`: stored to a pixel at a time, `set`, and not
@@ -455,7 +455,7 @@ impl<T: Texel, S: Writable<T>> Written<T, S> {
 }
 
 impl<T: Texel, S: Writable<T>> From<&Written<T, S>> for Uniform {
-    fn from(value: &Written<T, S>) -> Uniform = Uniform::Written(value.id)
+    fn from(value: &Written<T, S>) -> Uniform = Written(value.id)
 }
 
 impl<T: Texel, S: Holds<T>> From<&Texture<T, S>> for Uniform {
