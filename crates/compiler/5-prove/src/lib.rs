@@ -16,6 +16,7 @@ mod changes;
 mod elements;
 pub mod error;
 pub mod facts;
+pub mod findings;
 mod index;
 mod invariants;
 mod overflow;
@@ -49,6 +50,9 @@ pub struct Proven {
     pub fits: Vec<Id<Expr>>,
     /// The conditions that are always true, or never.
     pub settled: Vec<conditions::Settled>,
+    /// What else is found: an operation that always stops the program, a range with nothing
+    /// in it, a `@require` that never holds or always does, an `else` that never runs.
+    pub found: Vec<findings::Found>,
 }
 
 /// `prove`, with what else it finds. With `precompiled_too`, the standard library's
@@ -88,6 +92,21 @@ pub fn prove_all(ast: &Ast, names: &Names, typed: &Typed, precompiled_too: bool)
             prover.errors.truncate(errors_before);
         }
     }
+    // Their `@require`s and `@contract`s, from their types and each other alone.
+    for (id, _) in ast.funcs.iter().filter(|&(id, _)| own(id)) {
+        let stand_ins = typed.is_per_instance(id)
+            || (names.impl_of(id)).is_some_and(|i| typed.impls[i].attribute.is_some());
+        if !stand_ins {
+            prover.judge_func_attributes(id);
+        }
+    }
+    for (s, _) in ast.structs.iter() {
+        if !ast.is_precompiled(names.def(names.strukt(s)).module) {
+            prover.judge_struct_contracts(s);
+        }
+    }
+    prover.proving = None;
+    prover.impl_block = None;
     // A constant's value, worked out while compiling: its calls' `@require`s too, `at(5)` of
     // `@require i < 3` an error here rather than whatever running it gives.
     for (c, constant) in ast.consts.iter() {
@@ -106,6 +125,7 @@ pub fn prove_all(ast: &Ast, names: &Names, typed: &Typed, precompiled_too: bool)
     let fits = (prover.fits.iter()).filter(|&(_, &fits)| fits).map(|(&expr, _)| expr).collect();
     Proven {
         settled: prover.settled(),
+        found: prover.findings(),
         errors: prover.errors,
         needless_casts: needless,
         fits,
@@ -290,6 +310,22 @@ struct Prover<'a> {
     /// marked with an attribute, or proven for each instance, is proven here with stand-ins
     /// (an enum with no variants), which say nothing of what it does for a real one.
     quiet: bool,
+    /// Going through a loop's body only to try what holds each time round it: nothing's found.
+    trying: usize,
+    /// Each plain `+`, `-` and `*` gone through → whether it went past an end of its type, every
+    /// time it was; and what it would have been, where that's known.
+    stops: HashMap<Id<Expr>, bool>,
+    stop_ranges: HashMap<Id<Expr>, Option<(i128, i128)>>,
+    /// Each shift gone through → whether it moved every bit out, every time it was.
+    shifted_out: HashMap<Id<Expr>, bool>,
+    /// Each `for` over a range → whether the range was empty, every time it was gone through.
+    empty_ranges: HashMap<Id<Stmt>, bool>,
+    /// Each `x else y` whose `else` never runs → the function that never fails, of a `T!`.
+    needless_elses: HashMap<Id<Expr>, Option<Id<Func>>>,
+    /// Each `xs.get(i) else …` → whether `i` was inside `xs`, every time it was gone through.
+    gets: HashMap<Id<Expr>, bool>,
+    /// What's found of `@require`s and `@contract`s.
+    found: Vec<findings::Found>,
 }
 
 /// What's known where a loop's time round ends early, `continue`, and where it's left, `break`.
@@ -338,6 +374,14 @@ impl<'a> Prover<'a> {
             judging: 0,
             quiet: false,
             each_time: false,
+            trying: 0,
+            stops: HashMap::new(),
+            stop_ranges: HashMap::new(),
+            shifted_out: HashMap::new(),
+            empty_ranges: HashMap::new(),
+            needless_elses: HashMap::new(),
+            gets: HashMap::new(),
+            found: Vec::new(),
         }
     }
 }

@@ -24,29 +24,29 @@ impl IoError {
     mod fn last(path: string) -> IoError {
         let code = errno()
         let kind = if code == c::ENOENT {
-            NotFound
+            IoErrorKind::NotFound
         } else if code == c::EACCES {
-            PermissionDenied
+            IoErrorKind::PermissionDenied
         } else if code == c::EEXIST {
-            AlreadyExists
+            IoErrorKind::AlreadyExists
         } else if code == c::EISDIR {
-            IsFolder
+            IoErrorKind::IsFolder
         } else if code == c::ENOTDIR {
-            NotFolder
+            IoErrorKind::NotFolder
         } else {
-            Other
+            IoErrorKind::Other
         }
         IoError { kind, code, path }
     }
 
     fn text(&self) -> string {
         let what = match self.kind {
-            NotFound => "no such file"
-            PermissionDenied => "permission denied"
-            AlreadyExists => "it already exists"
-            IsFolder => "it's a folder"
-            NotFolder => "part of the path isn't a folder"
-            Other => string::from_c(c::strerror(self.code) as cstr)
+            IoErrorKind::NotFound => "no such file"
+            IoErrorKind::PermissionDenied => "permission denied"
+            IoErrorKind::AlreadyExists => "it already exists"
+            IoErrorKind::IsFolder => "it's a folder"
+            IoErrorKind::NotFolder => "part of the path isn't a folder"
+            IoErrorKind::Other => string::from_c(c::strerror(self.code) as cstr)
         }
         "{self.path}: {what}"
     }
@@ -61,18 +61,20 @@ impl Display for IoError {
 fn errno() -> i32 {
     @if WINDOWS {
         return (c::_errno() as *i32).take(0)
+    } else {
+        return posix_errno()
     }
-    return posix_errno()
 }
 
 fn posix_errno() -> i32 {
     @if MACOS {
         return (c::__error() as *i32).take(0)
-    }
-    @if WEB {
-        return (__errno_location() as *i32).take(0)
     } else {
-        return (c::__errno_location() as *i32).take(0)
+        @if WEB {
+            return (__errno_location() as *i32).take(0)
+        } else {
+            return (c::__errno_location() as *i32).take(0)
+        }
     }
 }
 

@@ -14,6 +14,7 @@ mod load;
 mod package;
 mod pipeline;
 mod session;
+mod signatures;
 pub mod stdlib;
 pub use api::{api, sources};
 pub use api_diff::{
@@ -29,6 +30,8 @@ pub mod timings;
 mod tokens;
 pub mod toolchain;
 mod units;
+pub mod suspicious;
+pub mod shorter;
 pub mod unused;
 
 pub use build::{

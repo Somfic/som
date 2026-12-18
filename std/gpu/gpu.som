@@ -55,9 +55,9 @@ impl<S: Copy> Copy for Vertex<S> {}
 /// it's passed, or a closure (or a `&` to one) written as one. The uniforms are in one
 /// buffer, binding 0 of group 0, laid out in the order `each_uniform` gives them; the
 /// sampler is binding 1, the one `sample_smooth` uses binding 2, and each texture and buffer the next.
-pub fn shader<F>(_entry: F) -> string {
+pub fn shader<F>(entry: F) -> string {
     // The compiler gives each use the shader's source instead.
-    @fail "`shader` takes a shader by its name, `shader(wobble)`, or a closure written as one"
+    @fail("`shader` takes a shader by its name, `shader(wobble)`, or a closure written as one")
 }
 
 /// The source of compute kernel `entry` in WGSL, as `shader` gives a fragment shader's: `cs_main`, run
@@ -65,25 +65,25 @@ pub fn shader<F>(_entry: F) -> string {
 /// is a closure, `(i) => …`, or a function marked `@compute`, given the item's index. Its
 /// uniforms are as a shader's; a `Buffer` among them is read with `get`. Each group of
 /// threads is 64: dispatch the buffer's length divided by 64, rounded up.
-pub fn kernel<F>(_entry: F) -> string {
+pub fn kernel<F>(entry: F) -> string {
     // The compiler gives each use the kernel's source instead.
-    @fail "`kernel` takes a kernel by its name, `kernel(step)`, or a closure written as one"
+    @fail("`kernel` takes a kernel by its name, `kernel(step)`, or a closure written as one")
 }
 
 /// The source of fragment shader `entry`, as `shader` gives it, for a GPU that traces rays
 /// itself: its `@if GPU_SUPPORTS_RAY_QUERIES`s, and those of what it calls, take their first
 /// branch. The host loads this one where the GPU has ray queries, and `shader`'s elsewhere. The
 /// same as `shader`'s where nothing it reaches asks.
-pub fn shader_with_ray_queries<F>(_entry: F) -> string {
+pub fn shader_with_ray_queries<F>(entry: F) -> string {
     // The compiler gives each use the shader's source instead.
-    @fail "`shader_with_ray_queries` takes a shader by its name, or a closure written as one"
+    @fail("`shader_with_ray_queries` takes a shader by its name, or a closure written as one")
 }
 
 /// The source of compute kernel `entry`, as `kernel` gives it, for a GPU that traces rays
 /// itself, as `shader_with_ray_queries` is to `shader`.
-pub fn kernel_with_ray_queries<F>(_entry: F) -> string {
+pub fn kernel_with_ray_queries<F>(entry: F) -> string {
     // The compiler gives each use the kernel's source instead.
-    @fail "`kernel_with_ray_queries` takes a kernel by its name, or a closure written as one"
+    @fail("`kernel_with_ray_queries` takes a kernel by its name, or a closure written as one")
 }
 
 /// Calls `set` with each of `uniforms`' uniforms, in order: its index, its name as the GPU has
@@ -91,9 +91,9 @@ pub fn kernel_with_ray_queries<F>(_entry: F) -> string {
 /// those that are structs of the program's own, `camera.pos`), or a shader written as a
 /// closure (each of its captures). Written out for each type while compiling: no list, no
 /// loop. A field the GPU can't take is left out here; compiling the shader says why.
-pub fn each_uniform<U, F: fn(usize, cstr, Uniform)>(_uniforms: &U, _set: F) -> () {
+pub fn each_uniform<U, F: fn(usize, cstr, Uniform)>(uniforms: &U, set: F) -> () {
     // The compiler gives each instance its own body.
-    @fail "`each_uniform` is written by the compiler"
+    @fail("`each_uniform` is written by the compiler")
 }
 
 /// A shader compiled for the GPU, and the uniforms it takes: `U`'s fields, or for a shader
@@ -155,24 +155,24 @@ impl<T> Buffer<T> {
         @if GPU {
             return som::mem::zeroed()
         } else {
-            @fail "a buffer is only read on the GPU"
+            @fail("a buffer is only read on the GPU")
         }
     }
 
     /// Item `i`, or past the end the last: for an index that can't be proven within it, such
     /// as one read from another buffer. Only on the GPU. Cheaper there than checking `i` first,
     /// as the read needn't wait for the check.
-    pub fn clamped(&self, _i: usize) -> T {
+    pub fn clamped(&self, i: usize) -> T {
         @if GPU {
             return som::mem::zeroed()
         } else {
-            @fail "a buffer is only read on the GPU"
+            @fail("a buffer is only read on the GPU")
         }
     }
 }
 
 impl<T> From<&Buffer<T>> for Uniform {
-    fn from(value: &Buffer<T>) -> Uniform = Buffer(value.id)
+    fn from(value: &Buffer<T>) -> Uniform = Uniform::Buffer(value.id)
 }
 
 /// A scene's triangles as the GPU's own ray tracing finds them: meshes, each placed where it
@@ -205,30 +205,30 @@ impl Copy for Intersection {}
 impl Accelerated {
     /// The nearest triangle the ray from `origin` along `dir` meets between `near` and `far`
     /// lengths of `dir` along it. Only on a GPU with ray queries.
-    pub fn nearest(&self, _origin: Vector<3, f32>, _dir: Vector<3, f32>, _near: f32, _far: f32) -> Intersection {
+    pub fn nearest(&self, origin: Vector<3, f32>, dir: Vector<3, f32>, near: f32, far: f32) -> Intersection {
         // On the GPU the compiler asks the GPU instead: this is never run there.
         @if GPU {
             return som::mem::zeroed()
         } else {
-            @fail "an accelerated scene is only traced on the GPU"
+            @fail("an accelerated scene is only traced on the GPU")
         }
     }
 
     /// Whether the ray from `origin` along `dir` meets any triangle between `near` and `far`
     /// lengths of `dir` along it: the first found, not the nearest. Only on a GPU with ray
     /// queries.
-    pub fn any(&self, _origin: Vector<3, f32>, _dir: Vector<3, f32>, _near: f32, _far: f32) -> bool {
+    pub fn any(&self, origin: Vector<3, f32>, dir: Vector<3, f32>, near: f32, far: f32) -> bool {
         // On the GPU the compiler asks the GPU instead: this is never run there.
         @if GPU {
             return false
         } else {
-            @fail "an accelerated scene is only traced on the GPU"
+            @fail("an accelerated scene is only traced on the GPU")
         }
     }
 }
 
 impl From<&Accelerated> for Uniform {
-    fn from(value: &Accelerated) -> Uniform = Accelerated(value.id)
+    fn from(value: &Accelerated) -> Uniform = Uniform::Accelerated(value.id)
 }
 
 /// `N` `T`s kept on both sides: an array the CPU reads and changes as any other, `pixels[i]`,
@@ -262,8 +262,9 @@ impl<T: Copy, N: usize> Synced<T, N> {
         // On the GPU the compiler reads the buffer instead: this is never run there.
         @if GPU {
             return som::mem::zeroed()
+        } else {
+            return self.items[i]
         }
-        return self.items[i]
     }
 }
 
@@ -288,7 +289,7 @@ impl<T, N: usize> IndexMut for Synced<T, N> {
 /// Its buffer, and its items with how many times they've changed, for the library to send
 /// them where that's not what it sent last.
 impl<T, N: usize> From<&Synced<T, N>> for Uniform {
-    fn from(value: &Synced<T, N>) -> Uniform = Synced(
+    fn from(value: &Synced<T, N>) -> Uniform = Uniform::Synced(
         Sending { id: value.id, items: &value.items as *, size: N * som::mem::size_of<T>(), version: value.version }
     )
 }
@@ -333,43 +334,43 @@ impl<T> Atomic<T> {
 
     /// Makes item `i` `value`.
     @require i < self.len, "a position in it"
-    pub fn set(&self, i: usize, _value: T) {
+    pub fn set(&self, i: usize, value: T) {
         @if !GPU {
-            @fail "an Atomic is only changed on the GPU"
+            @fail("an Atomic is only changed on the GPU")
         }
     }
 
     /// Adds `value` to item `i`.
     @require i < self.len, "a position in it"
-    pub fn add(&self, i: usize, _value: T) -> T = on_gpu()
+    pub fn add(&self, i: usize, value: T) -> T = on_gpu()
 
     /// Takes `value` from item `i`.
     @require i < self.len, "a position in it"
-    pub fn sub(&self, i: usize, _value: T) -> T = on_gpu()
+    pub fn sub(&self, i: usize, value: T) -> T = on_gpu()
 
     /// Makes item `i` the smaller of it and `value`.
     @require i < self.len, "a position in it"
-    pub fn min(&self, i: usize, _value: T) -> T = on_gpu()
+    pub fn min(&self, i: usize, value: T) -> T = on_gpu()
 
     /// Makes item `i` the larger of it and `value`.
     @require i < self.len, "a position in it"
-    pub fn max(&self, i: usize, _value: T) -> T = on_gpu()
+    pub fn max(&self, i: usize, value: T) -> T = on_gpu()
 
     /// Item `i`'s bits and `value`'s, each set where both are.
     @require i < self.len, "a position in it"
-    pub fn and_bits(&self, i: usize, _value: T) -> T = on_gpu()
+    pub fn and_bits(&self, i: usize, value: T) -> T = on_gpu()
 
     /// Item `i`'s bits and `value`'s, each set where either is.
     @require i < self.len, "a position in it"
-    pub fn or_bits(&self, i: usize, _value: T) -> T = on_gpu()
+    pub fn or_bits(&self, i: usize, value: T) -> T = on_gpu()
 
     /// Item `i`'s bits and `value`'s, each set where one of them is.
     @require i < self.len, "a position in it"
-    pub fn xor_bits(&self, i: usize, _value: T) -> T = on_gpu()
+    pub fn xor_bits(&self, i: usize, value: T) -> T = on_gpu()
 
     /// Makes item `i` `value`.
     @require i < self.len, "a position in it"
-    pub fn exchange(&self, i: usize, _value: T) -> T = on_gpu()
+    pub fn exchange(&self, i: usize, value: T) -> T = on_gpu()
 }
 
 /// How many threads of a kernel run together, as a group: `lane()` is a thread's place in its
@@ -390,9 +391,9 @@ impl<T, N: usize> Shared<T, N> {
 
     /// Makes item `i` `value`.
     @require i < N, "a position in it"
-    pub fn set(&self, i: usize, _value: T) {
+    pub fn set(&self, i: usize, value: T) {
         @if !GPU {
-            @fail "`Shared` memory is only on the GPU"
+            @fail("`Shared` memory is only on the GPU")
         }
     }
 }
@@ -469,7 +470,7 @@ pub fn lane() -> usize {
     @if GPU {
         return 0
     } else {
-        @fail "a kernel's lane is only on the GPU"
+        @fail("a kernel's lane is only on the GPU")
     }
 }
 
@@ -481,7 +482,7 @@ pub fn group() -> usize = on_gpu()
 /// of times: not in an `if` only some take, or a loop only some go round.
 pub fn barrier() {
     @if !GPU {
-        @fail "a barrier is only on the GPU"
+        @fail("a barrier is only on the GPU")
     }
 }
 
@@ -491,7 +492,7 @@ pub fn barrier() {
 /// shader.
 pub fn discard() {
     @if !GPU {
-        @fail "a pixel is only discarded on the GPU"
+        @fail("a pixel is only discarded on the GPU")
     }
 }
 
@@ -502,7 +503,7 @@ pub fn changes(x: f32) -> Vec2 {
     @if GPU {
         return vec2(wgsl::dpdx(x), wgsl::dpdy(x))
     } else {
-        @fail "a change from pixel to pixel is only on the GPU"
+        @fail("a change from pixel to pixel is only on the GPU")
     }
 }
 
@@ -514,7 +515,7 @@ pub fn instance() -> u32 {
     @if GPU {
         return 0
     } else {
-        @fail "an instance is only on the GPU"
+        @fail("an instance is only on the GPU")
     }
 }
 
@@ -524,12 +525,12 @@ fn on_gpu<T>() -> T {
     @if GPU {
         return som::mem::zeroed()
     } else {
-        @fail "an Atomic is only read and changed on the GPU"
+        @fail("an Atomic is only read and changed on the GPU")
     }
 }
 
 impl<T> From<&Atomic<T>> for Uniform {
-    fn from(value: &Atomic<T>) -> Uniform = Atomic(value.id)
+    fn from(value: &Atomic<T>) -> Uniform = Uniform::Atomic(value.id)
 }
 
 /// The shape of `width` × `height` items kept row after row in anything one long: a
@@ -563,7 +564,7 @@ impl Copy for Corner {}
 
 impl Area {
     /// How many items it has.
-    pub prop len: usize = .width * .height
+    pub prop len: usize = .width as usize * .height as usize
 
     /// Whether column `x`, row `y` is in it.
     pub fn holds(&self, x: i32, y: i32) -> bool = x >= 0 && y >= 0 && x < .width as i32 && y < .height as i32
@@ -613,22 +614,22 @@ impl<T> Image<T> {
 
     /// The item at `p`: column `p.x`, row `p.y`, or past an edge the one at it. Only on the GPU,
     /// where the items are.
-    pub fn get(&self, _p: Vector<2, i32>) -> T {
+    pub fn get(&self, p: Vector<2, i32>) -> T {
         // On the GPU the compiler reads the item instead: this is never run there.
         @if GPU {
             return som::mem::zeroed()
         } else {
-            @fail "an image is only read on the GPU"
+            @fail("an image is only read on the GPU")
         }
     }
 
     /// The item in column `x`, row `y`, or past an edge the one at it. Only on the GPU, where
     /// the items are.
-    pub fn get(&self, _x: i32, _y: i32) -> T {
+    pub fn get(&self, x: i32, y: i32) -> T {
         @if GPU {
             return som::mem::zeroed()
         } else {
-            @fail "an image is only read on the GPU"
+            @fail("an image is only read on the GPU")
         }
     }
 
@@ -647,17 +648,17 @@ impl<T> Image<T> {
     /// The item nearest `uv`, each from 0 to 1 across and down, as a `Texture` is sampled:
     /// the image drawn over what a fragment shader draws, `image.sample(frag.uv)`. Past an
     /// edge, the item at it. Only on the GPU.
-    pub fn sample(&self, _uv: Vector<2, f32>) -> T {
+    pub fn sample(&self, uv: Vector<2, f32>) -> T {
         @if GPU {
             return som::mem::zeroed()
         } else {
-            @fail "an image is only read on the GPU"
+            @fail("an image is only read on the GPU")
         }
     }
 }
 
 impl<T> From<&Image<T>> for Uniform {
-    fn from(value: &Image<T>) -> Uniform = Image(value.id, value.width as u32)
+    fn from(value: &Image<T>) -> Uniform = Uniform::Image(value.id, value.width as u32)
 }
 
 /// An image on the GPU, for a shader to sample: a uniform, set like any other. Which one it
@@ -677,7 +678,7 @@ impl Texture {
         @if GPU {
             return wgsl::textureSample(self, uv) as Color<Translucent>
         } else {
-            @fail "a texture is only sampled on the GPU"
+            @fail("a texture is only sampled on the GPU")
         }
     }
 
@@ -693,7 +694,7 @@ impl Texture {
         @if GPU {
             return wgsl::textureSampleSmooth(self, uv) as Color<Translucent>
         } else {
-            @fail "a texture is only sampled on the GPU"
+            @fail("a texture is only sampled on the GPU")
         }
     }
 
@@ -704,7 +705,7 @@ impl Texture {
         @if GPU {
             return wgsl::textureSampleLod(self, uv, lod) as Color<Translucent>
         } else {
-            @fail "a texture is only sampled on the GPU"
+            @fail("a texture is only sampled on the GPU")
         }
     }
 
@@ -716,7 +717,7 @@ impl Texture {
         @if GPU {
             return wgsl::textureSampleGrad(self, uv, ddx, ddy) as Color<Translucent>
         } else {
-            @fail "a texture is only sampled on the GPU"
+            @fail("a texture is only sampled on the GPU")
         }
     }
 }
@@ -744,7 +745,7 @@ impl TextureArray {
         @if GPU {
             return wgsl::textureSampleArray(self, uv, layer) as Color<Translucent>
         } else {
-            @fail "a texture is only sampled on the GPU"
+            @fail("a texture is only sampled on the GPU")
         }
     }
 
@@ -754,7 +755,7 @@ impl TextureArray {
         @if GPU {
             return wgsl::textureSampleArraySmooth(self, uv, layer) as Color<Translucent>
         } else {
-            @fail "a texture is only sampled on the GPU"
+            @fail("a texture is only sampled on the GPU")
         }
     }
 
@@ -764,13 +765,13 @@ impl TextureArray {
         @if GPU {
             return wgsl::textureSampleArrayLod(self, uv, layer, lod) as Color<Translucent>
         } else {
-            @fail "a texture is only sampled on the GPU"
+            @fail("a texture is only sampled on the GPU")
         }
     }
 }
 
 impl From<&TextureArray> for Uniform {
-    fn from(value: &TextureArray) -> Uniform = Layers(*value)
+    fn from(value: &TextureArray) -> Uniform = Uniform::Layers(*value)
 }
 
 /// Six square pictures, `size` across, that are the sides of a cube, looked at from its middle
@@ -795,7 +796,7 @@ impl Cube {
         @if GPU {
             return wgsl::textureSampleCube(self, dir) as Color<Translucent>
         } else {
-            @fail "a cube is only sampled on the GPU"
+            @fail("a cube is only sampled on the GPU")
         }
     }
 
@@ -805,7 +806,7 @@ impl Cube {
         @if GPU {
             return wgsl::textureSampleCubeSmooth(self, dir) as Color<Translucent>
         } else {
-            @fail "a cube is only sampled on the GPU"
+            @fail("a cube is only sampled on the GPU")
         }
     }
 
@@ -815,13 +816,13 @@ impl Cube {
         @if GPU {
             return wgsl::textureSampleCubeLod(self, dir, lod) as Color<Translucent>
         } else {
-            @fail "a cube is only sampled on the GPU"
+            @fail("a cube is only sampled on the GPU")
         }
     }
 }
 
 impl From<&Cube> for Uniform {
-    fn from(value: &Cube) -> Uniform = Cube(*value)
+    fn from(value: &Cube) -> Uniform = Uniform::Cube(*value)
 }
 
 /// A depth picture on the GPU, drawn to by `Material::draw_depth` from a light's point of view, and
@@ -846,7 +847,7 @@ impl DepthMap {
         @if GPU {
             return wgsl::textureSampleCompare(self, uv, layer, depth)
         } else {
-            @fail "a depth map is only compared on the GPU"
+            @fail("a depth map is only compared on the GPU")
         }
     }
 
@@ -856,13 +857,13 @@ impl DepthMap {
         @if GPU {
             return wgsl::textureLoadDepth(self, [x, y], layer)
         } else {
-            @fail "a depth map is only read on the GPU"
+            @fail("a depth map is only read on the GPU")
         }
     }
 }
 
 impl From<&DepthMap> for Uniform {
-    fn from(value: &DepthMap) -> Uniform = Depth(*value)
+    fn from(value: &DepthMap) -> Uniform = Uniform::Depth(*value)
 }
 
 /// A uniform's value, as the GPU takes it.
@@ -916,56 +917,56 @@ impl Copy for Numbers {}
 impl Copy for Uniform {}
 
 impl From<&f32> for Uniform {
-    fn from(value: &f32) -> Uniform = Float(*value)
+    fn from(value: &f32) -> Uniform = Uniform::Float(*value)
 }
 
 impl From<&i32> for Uniform {
-    fn from(value: &i32) -> Uniform = Int(*value)
+    fn from(value: &i32) -> Uniform = Uniform::Int(*value)
 }
 
 impl From<&u32> for Uniform {
-    fn from(value: &u32) -> Uniform = Uint(*value)
+    fn from(value: &u32) -> Uniform = Uniform::Uint(*value)
 }
 
 /// On the GPU a `usize` is a `u32`: one past what that holds wraps there.
 impl From<&usize> for Uniform {
-    fn from(value: &usize) -> Uniform = Uint(*value as u32)
+    fn from(value: &usize) -> Uniform = Uniform::Uint(*value as u32)
 }
 
 impl From<&bool> for Uniform {
-    fn from(value: &bool) -> Uniform = Bool(*value)
+    fn from(value: &bool) -> Uniform = Uniform::Bool(*value)
 }
 
 impl From<&Vector<2, f32>> for Uniform {
-    fn from(value: &Vector<2, f32>) -> Uniform = Vec2([value.x, value.y])
+    fn from(value: &Vector<2, f32>) -> Uniform = Uniform::Vec2([value.x, value.y])
 }
 
 impl From<&Vector<3, f32>> for Uniform {
-    fn from(value: &Vector<3, f32>) -> Uniform = Vec3([value.x, value.y, value.z])
+    fn from(value: &Vector<3, f32>) -> Uniform = Uniform::Vec3([value.x, value.y, value.z])
 }
 
 impl From<&Vector<4, f32>> for Uniform {
-    fn from(value: &Vector<4, f32>) -> Uniform = Vec4([value.x, value.y, value.z, value.w])
+    fn from(value: &Vector<4, f32>) -> Uniform = Uniform::Vec4([value.x, value.y, value.z, value.w])
 }
 
 impl From<&Texture> for Uniform {
-    fn from(value: &Texture) -> Uniform = Texture(*value)
+    fn from(value: &Texture) -> Uniform = Uniform::Texture(*value)
 }
 
 impl<N: usize> From < &[Vector<2, f32>; N] > for Uniform {
-    fn from(value: &[Vector<2, f32>; N]) -> Uniform = Numbers(
+    fn from(value: &[Vector<2, f32>; N]) -> Uniform = Uniform::Numbers(
         Numbers { size: 2, ints: false, count: N as i32, data: value as * }
     )
 }
 
 impl<N: usize> From < &[Vector<3, f32>; N] > for Uniform {
-    fn from(value: &[Vector<3, f32>; N]) -> Uniform = Numbers(
+    fn from(value: &[Vector<3, f32>; N]) -> Uniform = Uniform::Numbers(
         Numbers { size: 3, ints: false, count: N as i32, data: value as * }
     )
 }
 
 impl<N: usize> From < &[Vector<4, f32>; N] > for Uniform {
-    fn from(value: &[Vector<4, f32>; N]) -> Uniform = Numbers(
+    fn from(value: &[Vector<4, f32>; N]) -> Uniform = Uniform::Numbers(
         Numbers { size: 4, ints: false, count: N as i32, data: value as * }
     )
 }
@@ -974,15 +975,15 @@ impl<N: usize> From < &[Vector<4, f32>; N] > for Uniform {
 impl<N: usize> From < &[f32; N] > for Uniform {
     fn from(value: &[f32; N]) -> Uniform {
         @if N >= 2 && N <= 4 {
-            return Numbers(Numbers { size: N as i32, ints: false, count: 1, data: value as * })
+            return Uniform::Numbers(Numbers { size: N as i32, ints: false, count: 1, data: value as * })
         } else {
-            return Numbers(Numbers { size: 1, ints: false, count: N as i32, data: value as * })
+            return Uniform::Numbers(Numbers { size: 1, ints: false, count: N as i32, data: value as * })
         }
     }
 }
 
 impl<C: usize, R: usize> From<&Matrix<C, R>> for Uniform {
-    fn from(value: &Matrix<C, R>) -> Uniform = Matrix(
+    fn from(value: &Matrix<C, R>) -> Uniform = Uniform::Matrix(
         Numbers { size: R as i32, ints: false, count: C as i32, data: value as * }
     )
 }
@@ -991,9 +992,9 @@ impl<C: usize, R: usize> From<&Matrix<C, R>> for Uniform {
 impl<N: usize> From < &[u32; N] > for Uniform {
     fn from(value: &[u32; N]) -> Uniform {
         @if N >= 2 && N <= 4 {
-            return Numbers(Numbers { size: N as i32, ints: true, count: 1, data: value as * })
+            return Uniform::Numbers(Numbers { size: N as i32, ints: true, count: 1, data: value as * })
         } else {
-            return Numbers(Numbers { size: 1, ints: true, count: N as i32, data: value as * })
+            return Uniform::Numbers(Numbers { size: 1, ints: true, count: N as i32, data: value as * })
         }
     }
 }
@@ -1002,9 +1003,9 @@ impl<N: usize> From < &[u32; N] > for Uniform {
 impl<N: usize> From < &[i32; N] > for Uniform {
     fn from(value: &[i32; N]) -> Uniform {
         @if N >= 2 && N <= 4 {
-            return Numbers(Numbers { size: N as i32, ints: true, count: 1, data: value as * })
+            return Uniform::Numbers(Numbers { size: N as i32, ints: true, count: 1, data: value as * })
         } else {
-            return Numbers(Numbers { size: 1, ints: true, count: N as i32, data: value as * })
+            return Uniform::Numbers(Numbers { size: 1, ints: true, count: N as i32, data: value as * })
         }
     }
 }
@@ -1012,13 +1013,13 @@ impl<N: usize> From < &[i32; N] > for Uniform {
 /// A vector of `i32`s, `Vec2i`: a `vec2<i32>`, its components one after another.
 impl<N: usize> From<&Vector<N, i32>> for Uniform {
     fn from(value: &Vector<N, i32>) -> Uniform =
-    Numbers(Numbers { size: N as i32, ints: true, count: 1, data: value as * })
+    Uniform::Numbers(Numbers { size: N as i32, ints: true, count: 1, data: value as * })
 }
 
 /// A vector of `u32`s: a `vec2<u32>`, its components one after another.
 impl<N: usize> From<&Vector<N, u32>> for Uniform {
     fn from(value: &Vector<N, u32>) -> Uniform =
-    Numbers(Numbers { size: N as i32, ints: true, count: 1, data: value as * })
+    Uniform::Numbers(Numbers { size: N as i32, ints: true, count: 1, data: value as * })
 }
 
 /// What a shader can look cells up in, by column `x` and row `y`: a `Grid` on the CPU, the
@@ -1100,7 +1101,7 @@ impl Cells for Texture {
             let c = wgsl::textureLoad(self, [x, y], 0)
             return (c.x * 255.0 + 0.5) as i32
         } else {
-            @fail "a texture is only read on the GPU: look in the `Grid` it was loaded from"
+            @fail("a texture is only read on the GPU: look in the `Grid` it was loaded from")
         }
     }
 }

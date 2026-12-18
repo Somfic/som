@@ -172,7 +172,7 @@ impl Checker<'_> {
             && !matches!(self.u.shallow_ty(expected), Ty::Var(_))
             && self.u.unify(expected, found).is_ok()
         {
-            self.records.cast_sites.insert(expr, crate::CastSite::Expected);
+            self.note_cast_site(expr, crate::CastSite::Expected);
             return true;
         }
         if self.coerce(expr, expected, found) {
@@ -423,5 +423,21 @@ impl Checker<'_> {
             settled |= self.default_numbers(child);
         }
         settled
+    }
+}
+
+impl Checker<'_> {
+    /// Notes `as` conversion `cast` as where `site` expects its type anyway, so it may be
+    /// needless. Not while what it converts has no type yet: `for i in 0..5 { a[i as usize] }`
+    /// left without the `as` would make `i` a `usize` where the rest of the loop wants `i32`.
+    pub(super) fn note_cast_site(&mut self, cast: Id<Expr>, site: crate::CastSite) {
+        let Expr::Cast { value, .. } = self.ast.exprs[cast] else {
+            return;
+        };
+        let settled = (self.exprs.get(value).copied().flatten())
+            .is_some_and(|ty| !matches!(self.u.shallow_ty(ty), Ty::Var(_)));
+        if settled {
+            self.records.cast_sites.insert(cast, site);
+        }
     }
 }

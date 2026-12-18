@@ -294,6 +294,9 @@ pub(crate) struct Records {
     pub(crate) needless_froms: HashSet<Id<Expr>>,
     /// Reads of an optional place inside `if x { … }`: they read the value it holds.
     pub(crate) narrowed_reads: HashSet<Id<Expr>>,
+    /// `x else y` where `x` is an optional place known to hold a value, inside `if x { … }`:
+    /// the `else` never runs.
+    pub(crate) narrowed_fallbacks: HashSet<Id<Expr>>,
     /// Operands read through the references they are, with how many: `self * self` of a
     /// `&i32` through one, `x % 2` of a `&&i32` through two.
     pub(crate) read_through: HashMap<Id<Expr>, usize>,
@@ -855,6 +858,12 @@ impl Typed {
     /// Reads the value a narrowed optional holds, rather than the optional.
     pub fn is_narrowed(&self, expr: Id<Expr>) -> bool {
         self.records.narrowed_reads.contains(&expr)
+    }
+
+    /// Whether `x else y`, `expr`, is of an optional place known to hold a value there: its
+    /// `else` never runs, and `x` alone reads the value.
+    pub fn is_narrowed_fallback(&self, expr: Id<Expr>) -> bool {
+        self.records.narrowed_fallbacks.contains(&expr)
     }
 
     /// Operand `expr`, a reference to a number or `bool`, is read through: `self * self` of a

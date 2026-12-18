@@ -192,6 +192,7 @@ impl Prover<'_> {
                     p.assume_counted(id, iterable, &counters);
                 });
                 self.expr(iterable);
+                self.note_empty_range(id, iterable);
                 let mark = self.facts.mark();
                 self.assume_range(id, iterable);
                 self.assume_counted(id, iterable, &counters);
@@ -965,6 +966,8 @@ impl Prover<'_> {
                 self.binary(*op, *lhs, *rhs);
                 self.judging -= usize::from(judged);
                 self.note_fits(id, *op, *lhs, *rhs);
+                self.note_stops(id, *op, *lhs, *rhs);
+                self.note_shift(id, *op, *rhs);
             }
             Expr::Neg(inner) => {
                 self.expr(*inner);
@@ -1109,6 +1112,7 @@ impl Prover<'_> {
             // The fallback only runs sometimes: what it learns isn't known after.
             Expr::Fallback { optional, fallback } => {
                 self.expr(*optional);
+                self.note_fallback(id, *optional);
                 let mark = self.facts.mark();
                 self.expr(*fallback);
                 self.facts.forget_since(mark);

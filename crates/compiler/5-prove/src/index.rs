@@ -35,6 +35,13 @@ impl Prover<'_> {
         if matches!(self.ast.exprs[index], Expr::Int(_)) && len.is_number() {
             return;
         }
+        if !self.inside_len(index, &len) {
+            self.out_of_bounds(id, object, index, reading);
+        }
+    }
+
+    /// Whether `index` is known to be from 0 to below `len`.
+    pub(crate) fn inside_len(&mut self, index: Id<Expr>, len: &Value<Place>) -> bool {
         // Inside is from 0 up to the length: a signed index can be below 0, and `as usize`
         // would take it far past the end.
         let at = self.value_of(index, &as_is);
@@ -45,7 +52,7 @@ impl Prover<'_> {
                     Compare::GreaterOrEqual,
                     &Value::number(0),
                 ))
-                && self.facts.holds(&Cond::compare(&at, Compare::Less, &len))
+                && self.facts.holds(&Cond::compare(&at, Compare::Less, len))
         });
         // `y * 10 + x`, of an array of a known length: where it's known to be from what's
         // known of `x` and `y`.
@@ -54,10 +61,7 @@ impl Prover<'_> {
                 && (self.range_of(index))
                     .is_some_and(|(least, most)| least >= 0 && most < len.offset));
         // `(lo + hi) / 2`, no value followed: at most `hi - 1`, below the length.
-        let known = known || self.bounded_below(index, &len);
-        if !known {
-            self.out_of_bounds(id, object, index, reading);
-        }
+        known || self.bounded_below(index, len)
     }
 
     /// Whether `index` is known to be from 0 to below `len`, by what it's at most and least.

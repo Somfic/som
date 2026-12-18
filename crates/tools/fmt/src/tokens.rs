@@ -313,8 +313,9 @@ fn layout_space(prev: &Tok, next: &Tok) -> bool {
     if prev.role == Role::GenericClose {
         return !matches!(n, OpenParen | OpenBracket | GreaterThan | Question | Dot | Colon);
     }
+    // `x as * as cstr`: a pointer type of nothing in particular ends there, not `*as`.
     if matches!(prev.role, Role::Prefix | Role::PrefixAfterSpace) {
-        return false;
+        return matches!(n, As | And | Or | Else | In);
     }
     if next.role == Role::PrefixAfterSpace {
         return true;

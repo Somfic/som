@@ -128,9 +128,12 @@ pub struct Ast {
     /// The `,`s in a list that change nothing: the next item starts on a line of its own, or
     /// the list's closing bracket comes next.
     pub needless_commas: Vec<Semicolon>,
+    /// `///` comments nothing takes as its documentation: above a statement, or at the end
+    /// of a block or the file.
+    pub stray_docs: Vec<Semicolon>,
 }
 
-/// A `;` or `,`, and which unit's code it's in.
+/// A `;`, a `,` or a `///` comment, and which unit's code it's in.
 #[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct Semicolon {
     pub unit: UnitId,

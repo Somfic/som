@@ -101,6 +101,10 @@ pub enum Warning {
     /// A condition that's always true, or never, from what's known where it's worked out:
     /// `if i < xs.len` where that's known already, `x >= 0` of a `u8`.
     SettledCondition(som_prove::conditions::Settled),
+    /// What else the prover finds: an operation that always stops the program, a range with
+    /// nothing in it, a `@require` that never holds (warnings); a `@require` that always
+    /// holds, an `else` that never runs, a `get` that always has a value (hints).
+    Proven(som_prove::findings::Found),
     /// `(a * b) + c`: parentheses, the whole group, that change nothing about how it reads.
     /// Likewise only shown faded.
     NeedlessParens(som_base::Span),
@@ -117,6 +121,16 @@ pub enum Warning {
     /// private item, code never reached, a needless `else`, `== true`. Likewise only shown
     /// faded.
     Unused(crate::unused::Unused),
+    /// Code that very likely doesn't do what it reads like: a loop that never goes round
+    /// twice, an integer division converted to a float, a comparison with NaN, a `///`
+    /// comment that documents nothing, `x * 0`.
+    Suspicious(crate::suspicious::Suspicious),
+    /// What could be said more simply: a `T!` that never fails, a `&mut` nothing changes
+    /// through, `xs.where(p).first()`.
+    Signature(crate::signatures::Hint),
+    /// Code with a shorter form that means the same: `for … if c`, `return x if c`, `.x`,
+    /// `x?`. Said with `--hints`.
+    Shorter(crate::shorter::Shorter),
     /// A git package's `build`, which isn't run unless it's asked for: what it builds may be
     /// missing, or as it was.
     BuildSkipped {
@@ -136,11 +150,15 @@ impl Warning {
             Warning::NeedlessCast(_) => "NeedlessCast".to_string(),
             Warning::NeedlessFrom { .. } => "NeedlessFrom".to_string(),
             Warning::SettledCondition(_) => "SettledCondition".to_string(),
+            Warning::Proven(found) => format!("{found:?}"),
             Warning::NeedlessParens(_) => "NeedlessParens".to_string(),
             Warning::NeedlessSemicolon(_) => "NeedlessSemicolon".to_string(),
             Warning::NeedlessComma(_) => "NeedlessComma".to_string(),
             Warning::NeedlessQualifier(_) => "NeedlessQualifier".to_string(),
             Warning::Unused(u) => format!("{:?}", u.kind),
+            Warning::Suspicious(s) => format!("{:?}", s.kind),
+            Warning::Signature(h) => format!("{:?}", h.kind),
+            Warning::Shorter(s) => format!("{:?}", s.kind),
             Warning::BuildSkipped { .. } => "BuildSkipped".to_string(),
         };
         variant_name(&debug)
@@ -176,6 +194,7 @@ impl Warning {
                     ))
             }
             Warning::SettledCondition(settled) => settled_diagnostic(settled),
+            Warning::Proven(found) => found_diagnostic(found),
             Warning::NeedlessSemicolon(span) => Diagnostic::hint("this `;` isn't needed")
                 .with_label(Label::primary(
                     span.clone(),
@@ -194,18 +213,21 @@ impl Warning {
                     String::new(),
                 )),
             Warning::Unused(u) => u.to_diagnostic(),
+            Warning::Suspicious(s) => s.to_diagnostic(),
+            Warning::Signature(h) => h.to_diagnostic(),
+            Warning::Shorter(s) => s.to_diagnostic(),
             Warning::BuildSkipped { package, command } => Diagnostic::warning(msg![
-                "the git package ",
-                som_base::message::module(package),
-                " builds with ",
-                som_base::message::command(command),
-                ", which wasn't run"
-            ])
-            .with_hint(msg![
-                "its code is from elsewhere, so it's run only if you say so, with ",
-                som_base::message::command("--allow-build"),
-                "; what it builds is used as it is, if it's there"
-            ]),
+        "the git package ",
+        som_base::message::module(package),
+        " builds with ",
+        som_base::message::command(command),
+        ", which wasn't run"
+        ])
+        .with_hint(msg![
+        "its code is from elsewhere, so it's run only if you say so, with ",
+        som_base::message::command("--allow-build"),
+        "; what it builds is used as it is, if it's there"
+        ]),
             Warning::NeedlessQualifier(span) => {
                 let written = span.get_text().to_string();
                 Diagnostic::hint(msg![code(written.clone()), " isn't needed"])
@@ -406,4 +428,164 @@ fn could_be_const_diagnostic(w: &som_comptime::CouldBeConst) -> Diagnostic {
         w.span.clone(),
         w.fix.clone(),
     ))
+}
+
+/// Said of what the prover finds besides what's wrong: what it means for the program.
+fn found_diagnostic(found: &som_prove::findings::Found) -> Diagnostic {
+    use som_prove::findings::{Attribute, Found};
+    let attribute = |of: &Attribute| match of {
+        Attribute::Require { .. } => "@require",
+        Attribute::Contract { .. } | Attribute::StructContract { .. } => "@contract",
+    };
+    match found {
+        Found::AlwaysStops {
+            span,
+            op,
+            ty,
+            range,
+        } => {
+            let label = match range {
+                Some((least, most)) if least == most => {
+                    msg!["what's known here says it's ", code(least.to_string())]
+                }
+                Some((least, most)) => msg![
+                    "what's known here says it's from ",
+                    code(least.to_string()),
+                    " to ",
+                    code(most.to_string())
+                ],
+                None => msg!["what's known here says the left side is always below the right"],
+            };
+            Diagnostic::warning(msg![
+                "this ",
+                code(op.clone()),
+                " always goes past what a ",
+                code(ty.clone()),
+                " holds"
+            ])
+            .with_label(Label::primary(span.clone(), label))
+            .with_hint("wherever it's worked out, the program stops there")
+        }
+        Found::ShiftedOut { span, op, ty, bits } => {
+            let gives = match op.as_str() {
+                ">>" if !ty.starts_with('u') => msg![
+                    "it's always ",
+                    code("0"),
+                    ", or ",
+                    code("-1"),
+                    " of a value below 0"
+                ],
+                _ => msg!["it's always ", code("0")],
+            };
+            Diagnostic::warning(msg!["this ", code(op.clone()), " moves every bit out"])
+                .with_label(Label::primary(
+                    span.clone(),
+                    msg![
+                        "it's always by at least ",
+                        bits.to_string(),
+                        ", the bits a ",
+                        code(ty.clone()),
+                        " has"
+                    ],
+                ))
+                .with_hint(gives)
+        }
+        Found::EmptyRange { span, start, end } => Diagnostic::warning("this range is always empty")
+            .with_label(Label::primary(
+                span.clone(),
+                msg![
+                    "what's known here says ",
+                    code(start.clone()),
+                    " is never below ",
+                    code(end.clone())
+                ],
+            ))
+            .with_hint("the loop never runs: a range counts up, from its start to its end"),
+        Found::NeverHolds { span, of } => {
+            let hint = match of {
+                Attribute::Require { func } => msg![code(func.clone()), " can never be called"],
+                Attribute::Contract { func } => msg![code(func.clone()), " can never give a value"],
+                Attribute::StructContract { strukt } => {
+                    msg!["no ", code(strukt.clone()), " can ever be made"]
+                }
+            };
+            Diagnostic::warning(msg!["this ", code(attribute(of)), " never holds"])
+                .with_label(Label::primary(
+                    span.clone(),
+                    "the types, and what's said before it, say it never does",
+                ))
+                .with_hint(hint)
+        }
+        Found::AlwaysHolds { span, of, fix } => {
+            let hint = match of {
+                Attribute::Require { func } => msg![
+                    "it says nothing: every call of ",
+                    code(func.clone()),
+                    " keeps it"
+                ],
+                Attribute::Contract { func } => {
+                    msg![
+                        "it says nothing of what ",
+                        code(func.clone()),
+                        " gives that isn't known already"
+                    ]
+                }
+                Attribute::StructContract { strukt } => {
+                    msg![
+                        "it says nothing of a ",
+                        code(strukt.clone()),
+                        " that isn't known already"
+                    ]
+                }
+            };
+            let d = Diagnostic::hint(msg!["this ", code(attribute(of)), " always holds"])
+                .with_label(Label::primary(
+                    span.clone(),
+                    "the types, and what's said before it, say it always does",
+                ))
+                .with_hint(hint);
+            match fix {
+                Some(fix) => d.with_fix(fix.clone()),
+                None => d,
+            }
+        }
+        Found::NeedlessElse {
+            span,
+            value,
+            never_fails,
+            fix,
+        } => {
+            let (label, hint) = match never_fails {
+                Some(func) => (
+                    msg![code(func.clone()), " never fails"],
+                    msg![
+                        code(func.clone()),
+                        " gives a ",
+                        code("T!"),
+                        " but nothing in it fails: it could give the value itself"
+                    ],
+                ),
+                None => (
+                    msg![code(value.clone()), " always holds a value here"],
+                    msg![code(value.clone()), " alone is the value it holds"],
+                ),
+            };
+            let d = Diagnostic::hint("this `else` never runs")
+                .with_label(Label::primary(span.clone(), label))
+                .with_hint(hint);
+            match fix {
+                Some(fix) => d.with_fix(fix.clone()),
+                None => d,
+            }
+        }
+        Found::GetInRange { span, get, fix } => {
+            Diagnostic::hint(msg![code(get.clone()), " always has a value here"])
+                .with_label(Label::primary(
+                    span.clone(),
+                    "what's known here says the index is always inside",
+                ))
+                .with_hint("indexing says the same, without the `else`")
+                .with_fix(fix.clone())
+        }
+    }
 }

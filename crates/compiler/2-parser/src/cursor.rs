@@ -263,6 +263,32 @@ impl Parser<'_> {
         (!lines.is_empty()).then(|| lines.join("\n"))
     }
 
+    /// Notes the `///` comment right above the current token as documenting nothing: it's
+    /// above a statement, a block's `}` or the end of the file.
+    pub(crate) fn note_stray_doc(&mut self) {
+        if self.written_out {
+            return;
+        }
+        let mut lines = (self.tokens[..self.pos].iter().rev())
+            .take_while(|t| match t.kind {
+                TokenKind::Whitespace => t.text.matches('\n').count() <= 1,
+                TokenKind::Comment => t.text.starts_with("///") && !t.text.starts_with("////"),
+                _ => false,
+            })
+            .filter(|t| t.kind == TokenKind::Comment && t.layout.is_none());
+        let Some(last) = lines.next() else {
+            return;
+        };
+        let first = lines.last().unwrap_or(last);
+        if first.span.source.identifier() != last.span.source.identifier() {
+            return;
+        }
+        let range = first.span.start_offset..last.span.start_offset + last.span.length;
+        let span = Span::from_range(range, first.span.source.clone());
+        let unit = self.ast.unit;
+        (self.ast.stray_docs).push(som_ast::Semicolon { unit, span });
+    }
+
     pub(crate) fn parse_visibility(&mut self) -> Visibility {
         // `public static void main`: reported, and `public` read as the `pub` it means.
         let public = self.eat_foreign_modifiers();

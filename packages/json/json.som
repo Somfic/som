@@ -415,8 +415,9 @@ fn read_array(bytes: &[u8], cur: &mut Cursor, depth: usize) -> Value!ParseError 
         } else if b == 93 {
             cur.at += 1
             break
+        } else {
+            fail error(bytes, cur.at, "expected ',' or ']' after an array element")
         }
-        fail error(bytes, cur.at, "expected ',' or ']' after an array element")
     }
     Array(items)
 }
@@ -449,8 +450,9 @@ fn read_object(bytes: &[u8], cur: &mut Cursor, depth: usize) -> Value!ParseError
         } else if b == 125 {
             cur.at += 1
             break
+        } else {
+            fail error(bytes, cur.at, "expected ',' or '}}' after an object member")
         }
-        fail error(bytes, cur.at, "expected ',' or '}}' after an object member")
     }
     Object(members)
 }
@@ -485,8 +487,7 @@ fn read_string(bytes: &[u8], cur: &mut Cursor) -> string!ParseError {
             run = i
         } else if b < 32 {
             fail error(bytes, i, "a control character in a string has to be escaped")
-        }
-        if b < 128 {
+        } else if b < 128 {
             i += 1
         } else {
             let size = utf8_len(bytes, i)
@@ -732,7 +733,7 @@ fn convert(bytes: &[u8], start: usize, end: usize, plain: bool, scratch: &mut Li
     push_range(scratch, bytes, start, end)
     scratch.push(0)
     let mut stop: * = mem::null()
-    c::strtod(scratch.as_slice() as *as cstr, &mut stop)
+    c::strtod(scratch.as_slice() as * as cstr, &mut stop)
 }
 
 // Writing
@@ -854,7 +855,7 @@ fn write_number(out: &mut List<u8>, n: f64) {
     for precision in 15..18 {
         size = c::snprintf(&mut room[0], 40, "%.*g", precision as i32, n) as usize
         let mut stop: * = mem::null()
-        let back = c::strtod(&room[0] as *as cstr, &mut stop)
+        let back = c::strtod(&room[0] as * as cstr, &mut stop)
         if back == n { break }
     }
     for k in 0..size {

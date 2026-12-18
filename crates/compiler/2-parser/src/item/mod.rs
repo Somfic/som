@@ -55,6 +55,8 @@ impl Parser<'_> {
         if !self.at_eof() {
             self.parse_implicit_main();
         }
+        // `/// …` with nothing after it in the file.
+        self.note_stray_doc();
     }
 
     fn parse_item(&mut self) {
@@ -152,6 +154,10 @@ impl Parser<'_> {
                 continue;
             }
             let before = self.pos;
+            // A script's first `///` says what the script is.
+            if !stmts.is_empty() {
+                self.note_stray_doc_above_stmt();
+            }
             match self.parse_stmt_or_expr() {
                 StmtOrExpr::Stmt(stmt) => {
                     stmts.push(stmt);

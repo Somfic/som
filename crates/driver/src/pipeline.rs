@@ -7,8 +7,8 @@ use som_mir::Mir;
 use som_resolve::{Names, Scopes};
 use som_typeck::{TypeCall, TypeError, Typed, Value};
 use std::collections::HashSet;
-use std::sync::Arc;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use crate::imports::suggest_imports;
 use crate::timings::time;
@@ -138,7 +138,16 @@ impl<'a> Passes<'a> {
             let unused = crate::unused::find(&ast, &names, &typed);
             self.warnings
                 .extend(unused.into_iter().map(Warning::Unused));
+            let suspicious = crate::suspicious::find(&ast, &names, &typed);
+            self.warnings
+                .extend(suspicious.into_iter().map(Warning::Suspicious));
+            let shorter = crate::shorter::find(&ast, &names, &typed);
+            self.warnings
+                .extend(shorter.into_iter().map(Warning::Shorter));
             self.warnings.extend(needless_froms(&ast, &typed));
+            let hints = crate::signatures::find(&ast, &names, &typed);
+            self.warnings
+                .extend(hints.into_iter().map(Warning::Signature));
         }
 
         Ok(Front {
@@ -158,7 +167,11 @@ impl<'a> Passes<'a> {
             return Ok(None);
         }
         let Front {
-            ast, names, typed, ..
+            ast,
+            names,
+            typed,
+            scopes,
+            ..
         } = front;
         // Without the standard library precompiled, which of its `+`s fit is found now too.
         let precompiled_too = self.library.is_none();
@@ -168,11 +181,23 @@ impl<'a> Passes<'a> {
         self.warnings
             .extend(proven.needless_casts.into_iter().map(Warning::NeedlessCast));
         let own = own_files(ast);
+        let settled: Vec<_> = (proven.settled.into_iter())
+            .filter(|s| own.contains(s.span.source.identifier()))
+            .collect();
+        // What's said of a condition already isn't said again.
+        let said = |span: &som_base::Span| {
+            settled.iter().any(|s| {
+                s.span.source.identifier() == span.source.identifier()
+                    && s.span.start_offset == span.start_offset
+            })
+        };
         self.warnings.extend(
-            (proven.settled.into_iter())
-                .filter(|s| own.contains(s.span.source.identifier()))
-                .map(Warning::SettledCondition),
+            (proven.found.into_iter())
+                .filter(|f| own.contains(f.span().source.identifier()) && !said(f.span()))
+                .map(Warning::Proven),
         );
+        self.warnings
+            .extend(settled.into_iter().map(Warning::SettledCondition));
         typed.mark_fits(proven.fits);
         self.report(proven.errors.into_iter().map(Error::Prove))?;
         if !self.errors.is_empty() {
@@ -205,6 +230,9 @@ impl<'a> Passes<'a> {
             self.warnings.extend(
                 (som_comptime::could_be_const(&mir).into_iter()).map(Warning::CouldBeConst),
             );
+            let named = crate::signatures::named_constants(ast, names, typed, scopes);
+            self.warnings
+                .extend(named.into_iter().map(Warning::Signature));
         }
         Ok(Some(mir))
     }

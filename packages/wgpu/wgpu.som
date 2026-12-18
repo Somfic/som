@@ -522,7 +522,7 @@ impl<T> Waiting<T> {
     /// Waits for wgpu to call back: whether what was asked went right.
     fn wait(&self, instance: WGPUInstanceImpl) -> bool {
         // Read where the callback writes it, each time round.
-        let at = self as *as *Waiting<T>
+        let at = self as * as *Waiting<T>
         while !at.at(0).done {
             wgpu_instance_process_events(instance)
         }

@@ -11,91 +11,76 @@ impl f32 {
     pub @const LN_10: f32 = 2.30258509299404568402
 
     pub fn pow(self, power: f32) -> f32 {
-        @if GPU { return wgsl::pow(self, power) }
-        return c::powf(self, power)
+        @if GPU { return wgsl::pow(self, power) } else { return c::powf(self, power) }
     }
 
     pub fn sqrt(self) -> f32 {
-        @if GPU { return wgsl::sqrt(self) }
-        return c::sqrtf(self)
+        @if GPU { return wgsl::sqrt(self) } else { return c::sqrtf(self) }
     }
 
     // the trigonometric sine
     pub fn sin(self) -> f32 {
-        @if GPU { return wgsl::sin(self) }
-        return c::sinf(self)
+        @if GPU { return wgsl::sin(self) } else { return c::sinf(self) }
     }
 
     // the hyperbolic sine
     pub fn sinh(self) -> f32 {
-        @if GPU { return wgsl::sinh(self) }
-        return c::sinhf(self)
+        @if GPU { return wgsl::sinh(self) } else { return c::sinhf(self) }
     }
 
     // the trigonometric cosine
     pub fn cos(self) -> f32 {
-        @if GPU { return wgsl::cos(self) }
-        return c::cosf(self)
+        @if GPU { return wgsl::cos(self) } else { return c::cosf(self) }
     }
 
     // the hyperbolic cosine
     pub fn cosh(self) -> f32 {
-        @if GPU { return wgsl::cosh(self) }
-        return c::coshf(self)
+        @if GPU { return wgsl::cosh(self) } else { return c::coshf(self) }
     }
 
     // the trigonometric tangent
     pub fn tan(self) -> f32 {
-        @if GPU { return wgsl::tan(self) }
-        return c::tanf(self)
+        @if GPU { return wgsl::tan(self) } else { return c::tanf(self) }
     }
 
     // the hyperbolic tangent
     pub fn tanh(self) -> f32 {
-        @if GPU { return wgsl::tanh(self) }
-        return c::tanhf(self)
+        @if GPU { return wgsl::tanh(self) } else { return c::tanhf(self) }
     }
 
     /// The angle from the x axis to the point `(x, y)`, from -π to π.
     pub fn atan2(y: f32, x: f32) -> f32 {
-        @if GPU { return wgsl::atan2(y, x) }
-        return c::atan2f(y, x)
+        @if GPU { return wgsl::atan2(y, x) } else { return c::atan2f(y, x) }
     }
 
     /// The angle whose sine is `self`, from -π/2 to π/2: not a number outside -1 to 1.
     pub fn asin(self) -> f32 {
-        @if GPU { return wgsl::asin(self) }
-        return c::asinf(self)
+        @if GPU { return wgsl::asin(self) } else { return c::asinf(self) }
     }
 
     /// The angle whose cosine is `self`, from 0 to π: not a number outside -1 to 1.
     pub fn acos(self) -> f32 {
-        @if GPU { return wgsl::acos(self) }
-        return c::acosf(self)
+        @if GPU { return wgsl::acos(self) } else { return c::acosf(self) }
     }
 
     /// The angle whose tangent is `self`, from -π/2 to π/2.
     pub fn atan(self) -> f32 {
-        @if GPU { return wgsl::atan(self) }
-        return c::atanf(self)
+        @if GPU { return wgsl::atan(self) } else { return c::atanf(self) }
     }
 
     /// The inverse of the hyperbolic sine.
     pub fn asinh(self) -> f32 {
-        @if GPU { return wgsl::asinh(self) }
-        return c::asinhf(self)
+        @if GPU { return wgsl::asinh(self) } else { return c::asinhf(self) }
     }
 
     /// The inverse of the hyperbolic cosine, for `self` from 1 up.
     pub fn acosh(self) -> f32 {
-        @if GPU { return wgsl::acosh(self) }
-        return c::acoshf(self)
+        @if GPU { return wgsl::acosh(self) } else { return c::acoshf(self) }
     }
 
     /// The inverse of the hyperbolic tangent, for `self` between -1 and 1.
     pub fn atanh(self) -> f32 {
-        @if GPU { return wgsl::atanh(self) }
-        return c::atanhf(self)
+        @if GPU { return wgsl::atanh(self) } else { return c::atanhf(self) }
     }
 
     /// Degrees, as radians.
@@ -106,26 +91,22 @@ impl f32 {
 
     /// The square root of the squares of `self` and `other` added: the length of a right triangle's long side.
     pub fn hypot(self, other: f32) -> f32 {
-        @if GPU { return (self * self + other * other).sqrt() }
-        return c::hypotf(self, other)
+        @if GPU { return (self * self + other * other).sqrt() } else { return c::hypotf(self, other) }
     }
 
     /// The cube root, which a negative number has too.
     pub fn cbrt(self) -> f32 {
-        @if GPU { return self.sign() * self.abs().pow(1.0 / 3.0) }
-        return c::cbrtf(self)
+        @if GPU { return self.sign() * self.abs().pow(1.0 / 3.0) } else { return c::cbrtf(self) }
     }
 
     /// `1 / sqrt(self)`, which a GPU does faster.
     pub fn inverse_sqrt(self) -> f32 {
-        @if GPU { return wgsl::inverseSqrt(self) }
-        return 1.0 / c::sqrtf(self)
+        @if GPU { return wgsl::inverseSqrt(self) } else { return 1.0 / c::sqrtf(self) }
     }
 
     /// 2 to the power of `self`.
     pub fn exp2(self) -> f32 {
-        @if GPU { return wgsl::exp2(self) }
-        return c::exp2f(self)
+        @if GPU { return wgsl::exp2(self) } else { return c::exp2f(self) }
     }
 
     /// The logarithm to the base 10.
@@ -133,8 +114,7 @@ impl f32 {
 
     /// What's left of `self` once as many whole `other`s as fit are taken away, as C's `fmod`: it has `self`'s sign.
     pub fn rem(self, other: f32) -> f32 {
-        @if GPU { return self - other * (self / other).trunc() }
-        return c::fmodf(self, other)
+        @if GPU { return self - other * (self / other).trunc() } else { return c::fmodf(self, other) }
     }
 
     /// What's left of `self` once as many whole `other`s as fit, rounded down, are taken away: it has `other`'s
@@ -146,31 +126,28 @@ impl f32 {
 
     /// e to the power of `self`.
     pub fn exp(self) -> f32 {
-        @if GPU { return wgsl::exp(self) }
-        return c::expf(self)
+        @if GPU { return wgsl::exp(self) } else { return c::expf(self) }
     }
 
     /// The natural logarithm.
     pub fn ln(self) -> f32 {
-        @if GPU { return wgsl::log(self) }
-        return c::logf(self)
+        @if GPU { return wgsl::log(self) } else { return c::logf(self) }
     }
 
     pub fn log2(self) -> f32 {
-        @if GPU { return wgsl::log2(self) }
-        return c::log2f(self)
+        @if GPU { return wgsl::log2(self) } else { return c::log2f(self) }
     }
 
     /// Without its sign.
     pub fn abs(self) -> f32 {
-        @if GPU { return wgsl::abs(self) }
-        return c::fabsf(self)
+        @if GPU { return wgsl::abs(self) } else { return c::fabsf(self) }
     }
 
     /// -1 below zero, 1 above it, and 0 at it.
     pub fn sign(self) -> f32 {
-        @if GPU { return wgsl::sign(self) }
-        return if self > 0.0 { 1.0 } else if self < 0.0 { -1.0 } else { self }
+        @if GPU { return wgsl::sign(self) } else {
+            return if self > 0.0 { 1.0 } else if self < 0.0 { -1.0 } else { self }
+        }
     }
 
     /// `sign`, by the name integers give it.
@@ -178,14 +155,12 @@ impl f32 {
 
     /// The nearest whole number at or below it.
     pub fn floor(self) -> f32 {
-        @if GPU { return wgsl::floor(self) }
-        return c::floorf(self)
+        @if GPU { return wgsl::floor(self) } else { return c::floorf(self) }
     }
 
     /// The nearest whole number at or above it.
     pub fn ceil(self) -> f32 {
-        @if GPU { return wgsl::ceil(self) }
-        return c::ceilf(self)
+        @if GPU { return wgsl::ceil(self) } else { return c::ceilf(self) }
     }
 
     /// The nearest whole number; halfway, the one further from zero.
@@ -193,14 +168,14 @@ impl f32 {
         // gpu's `round` goes to the even one, halfway.
         @if GPU {
             return wgsl::sign(self) * wgsl::floor(wgsl::abs(self) + 0.5)
+        } else {
+            return c::roundf(self)
         }
-        return c::roundf(self)
     }
 
     /// The whole number part: towards zero.
     pub fn trunc(self) -> f32 {
-        @if GPU { return wgsl::trunc(self) }
-        return c::truncf(self)
+        @if GPU { return wgsl::trunc(self) } else { return c::truncf(self) }
     }
 
     /// What's left after its `floor`: from 0 up to 1.
@@ -209,13 +184,11 @@ impl f32 {
     }
 
     pub fn min(self, other: f32) -> f32 {
-        @if GPU { return wgsl::min(self, other) }
-        return c::fminf(self, other)
+        @if GPU { return wgsl::min(self, other) } else { return c::fminf(self, other) }
     }
 
     pub fn max(self, other: f32) -> f32 {
-        @if GPU { return wgsl::max(self, other) }
-        return c::fmaxf(self, other)
+        @if GPU { return wgsl::max(self, other) } else { return c::fmaxf(self, other) }
     }
 
     /// Kept from `low` to `high`.

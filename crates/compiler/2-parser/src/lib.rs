@@ -44,6 +44,15 @@ pub fn needless_commas(ast: &Ast) -> Vec<som_base::Span> {
         .collect()
 }
 
+/// The `///` comments of the program's own code that document nothing: above a statement,
+/// or with nothing after them in a block or the file.
+pub fn stray_docs(ast: &Ast) -> Vec<som_base::Span> {
+    (ast.stray_docs.iter())
+        .filter(|s| s.unit == ast.unit)
+        .map(|s| s.span.clone())
+        .collect()
+}
+
 /// Parses a single source as the root module of a new program.
 pub fn parse(source: Arc<Source>) -> (Ast, Vec<ParseError>) {
     let mut ast = Ast::default();
