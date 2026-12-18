@@ -1,0 +1,182 @@
+//! What glows over the picture once it's put together: the particles (`rndr::particles`), each a soft disc facing the eye that adds its light to what's
+//! behind it, so they need no sorting. They're drawn with no depth test into a target of their own, each fading out as it nears what the G-buffer
+//! has behind it, so it meets a wall or the floor softly and isn't seen through what's in front of it; then the target is added to the picture.
+
+use som::gpu
+use wgpu
+use rndr::scene
+use rndr::gbuffer
+use rndr::pipeline
+use rndr::particles
+use rndr::realtime
+use rndr::realtime::surfaces
+
+/// A corner of the square a particle is drawn on, from -1 to 1 each way.
+struct Corner {
+    pub corner: Vec2
+}
+
+/// What a draw of a pool's particles is told: the pool, where it's seen from, what each pixel has behind it, and the air its light comes through.
+struct Sprites {
+    pub particles: gpu::Buffer<particles::Particle>
+    pub view: gbuffer::View
+    pub surfaces: gpu::Image<gbuffer::Surface>
+    pub fog: scene::Fog
+    /// Whether the air was put over the picture, so the light of what is far is dimmed by it too; and the picture's size, in pixels.
+    pub air: bool
+    pub width: f32
+    pub height: f32
+}
+
+/// What a corner of a particle passes on: where on its disc it is, where it is in the world, the light it gives there and how big it is.
+struct Glow {
+    pub corner: Vec2
+    pub position: Vec3
+    pub light: Vec3
+    pub radius: f32
+}
+
+/// How bright a particle is `t` of the way through its life: brightening over its first tenth, then fading to nothing.
+mod fn brightness(t: f32) -> f32 = (t / 0.1).min(1.0) * (1.0 - t) * (1.0 - t)
+
+/// A corner of the square the particle this instance is drawn on, turned to face the eye. A dead one's corners are all in one place, behind it, so it
+/// draws nothing.
+@vertex
+fn place_sprite(c: Corner, u: &Sprites) -> gpu::Vertex<Glow> {
+    let p = u.particles.clamped(gpu::instance() as usize)
+    let camera = u.view.camera
+    if !(p.age < p.life) {
+        return gpu::Vertex {
+            position: vec4(0.0, 0.0, -1.0, 1.0)
+            passed: Glow {
+                corner: vec2(0.0, 0.0)
+                position: vec3(0.0, 0.0, 0.0)
+                light: vec3(0.0, 0.0, 0.0)
+                radius: 0.0
+            }
+        }
+    }
+    let t = p.age / p.life
+    let radius = p.size * (1.0 + (p.grow - 1.0) * t)
+    let position = p.position + camera.right * (c.corner.x * radius) + camera.up * (c.corner.y * radius)
+    let d = position - camera.eye
+    let depth = d.dot(camera.forward)
+    let near = camera.near
+    let slope = camera.far / (camera.far - near)
+    // The air between the eye and it, as the glass takes it: what it gives is dimmed by as much as gets through.
+    let distance = d.length
+    let through = if u.air { u.fog.transmittance(camera.eye, d / distance.max(0.0001), distance) } else { 1.0 }
+    gpu::Vertex {
+        // As `gbuffer::project` places a corner, the frame's jitter with it.
+        position: vec4(
+            gpu::Camera::FOCAL * d.dot(camera.right) / u.view.aspect + u.view.jitter.x * depth
+            gpu::Camera::FOCAL * d.dot(camera.up) + u.view.jitter.y * depth
+            slope * depth - slope * near
+            depth
+        )
+        passed: Glow { corner: c.corner, position, light: p.colour * (brightness(t) * through), radius }
+    }
+}
+
+/// Each pixel of a particle's disc: brightest in its middle and nothing at its edge, faded out where what's behind it is within its radius, and not
+/// drawn where that is in front.
+@fragment
+fn shade_sprite(g: Glow, u: &Sprites) -> Vec4 {
+    let r2 = g.corner.dot(g.corner)
+    if r2 >= 1.0 { gpu::discard() }
+    let shape = (1.0 - r2) * (1.0 - r2)
+    let camera = u.view.camera
+    let at = camera.project(g.position, u.width, u.height)
+    let here = vec2i(at.x.clamp(0.0, u.width - 1.0) as i32, at.y.clamp(0.0, u.height - 1.0) as i32)
+    let seen = u.surfaces.get(here)
+    let mut soft = 1.0
+    if seen.part != 0 {
+        let behind = (seen.position - camera.eye).dot(camera.forward) - at.z
+        soft = (behind / g.radius.max(0.0001)).clamp(0.0, 1.0)
+    }
+    let light = g.light * (shape * soft)
+    vec4(light.x, light.y, light.z, 0.0)
+}
+
+/// Draws every pool of particles the frame shows into a target the picture's size, each adding its light, and adds that to the picture.
+pub struct Sprinkle {
+    material: wgpu::Material<Corner, Sprites>
+    square: wgpu::Mesh<Corner>
+    target: wgpu::Target
+    lay: wgpu::Kernel<Vec4>
+    time: wgpu::Span
+}
+
+impl Sprinkle {
+    pub fn new(gpu: &mut wgpu::Gpu) -> Sprinkle {
+        let mut material = wgpu::Material::new(place_sprite, shade_sprite)
+        material.flat()
+        material.adding()
+        let corners = [
+            Corner { corner: vec2(-1.0, -1.0) }
+            Corner { corner: vec2(1.0, -1.0) }
+            Corner { corner: vec2(1.0, 1.0) }
+            Corner { corner: vec2(-1.0, 1.0) }
+        ]
+        let indices: [u32; 6] = [0, 1, 2, 0, 2, 3]
+        Sprinkle {
+            material,
+            square: gpu.mesh(&corners, &indices)
+            target: gpu.target(1, 1, 1, true)
+            lay: wgpu::Kernel::empty()
+            time: wgpu::Span::new(gpu)
+        }
+    }
+}
+
+/// Whether the frame shows any particles.
+pub fn has_particles(frame: &realtime::Frame) -> bool = frame.particles.len > 0
+
+impl pipeline::Pass<realtime::Frame> for Sprinkle {
+    fn outputs(&self, frame: &realtime::Frame) -> List<pipeline::Output> = realtime::showing(
+        string::from("picture")
+        &frame.output.picture
+    )
+    fn name(&self) -> string = string::from("particles")
+    fn runs(&self, frame: &realtime::Frame) -> bool = has_particles(frame)
+    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {
+        let (width, height) = (frame.output.picture.width as i32, frame.output.picture.height as i32)
+        if self.target.width != width || self.target.height != height {
+            self.target = gpu.target(width, height, 1, true)
+        }
+        let seen = gbuffer::View {
+            camera: frame.camera
+            aspect: width as f32 / height as f32
+            jitter: surfaces::jitter_in_clip(frame.gbuffer.jitter, width as f32, height as f32)
+            kinds: 0.0
+        }
+        // The first draw clears the target: with nothing drawn it would hold what an earlier frame drew.
+        self.target.clear()
+        self.time.begin(gpu)
+        for pointer in &frame.particles {
+            let pool = pointer.at(0)
+            let uniforms = Sprites {
+                particles: pool.pool.handle()
+                view: seen
+                surfaces: frame.gbuffer.surfaces.handle()
+                fog: frame.sky.fog
+                air: frame.output.air
+                width: width as f32
+                height: height as f32
+            }
+            self.material.draw_target_instanced(gpu, &mut self.target, &self.square, uniforms, pool.capacity as u32)
+        }
+        self.time.end(gpu)
+        let glow = self.target.colour
+        let across = width as f32
+        let down = height as f32
+        // Premultiplied: what adds its light has an alpha of 0, and what is laid over the picture (`Material::over`) hides as much of it as its alpha.
+        self.lay.update(gpu, &mut frame.output.picture, (p, was) => {
+            let g = glow.sample(vec2((p.x as f32 + 0.5) / across, (p.y as f32 + 0.5) / down)) as Vec4
+            let kept = 1.0 - g.w
+            vec4(was.x * kept + g.x, was.y * kept + g.y, was.z * kept + g.z, was.w)
+        })
+    }
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.time.ms(gpu)
+        + self.lay.time_ms(gpu)
+}

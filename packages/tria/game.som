@@ -194,6 +194,9 @@ impl Game {
         .animate()
         t = .lap(4, t)
         .scripts.late_update(&mut .world, &mut .cx)
+        // The particles, after what the behaviours emitted: the emitters' own, and each a frame on.
+        emit_all(&mut .world, &mut .cx.particles, .cx.time.delta)
+        .cx.particles.step(&mut .cx.gpu, .cx.time.delta)
         t = .lap(5, t)
         .cx.time.frame += 1
         .grab(.cx.input.grabbed)
@@ -312,6 +315,8 @@ impl Game {
             actor.driven = false
             .cx.frame.show_character(&actor.character)
         }
+        self.cx.frame.clear_particles()
+        self.cx.frame.show_particles(&self.cx.particles)
         if level {
             let l = .world.get<Level>(level) else return false
             .cx.frame.set_model(&l.model)

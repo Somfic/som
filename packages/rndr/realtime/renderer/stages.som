@@ -145,6 +145,15 @@ mod fn transparency_stage(gpu: &mut wgpu::Gpu) -> pipeline::Stage<realtime::Fram
     stage
 }
 
+/// What glows over the picture: the particles, before bloom spreads their light and the antialiasing smooths them.
+mod fn effects_stage(gpu: &mut wgpu::Gpu) -> pipeline::Stage<realtime::Frame> {
+    let mut stage: pipeline::Stage<realtime::Frame> = pipeline::Stage::new("effects")
+    stage.when(effects::has_particles)
+    gpu.set_owner(string::from("pass: Sprinkle"))
+    stage.add(effects::Sprinkle::new(gpu))
+    stage
+}
+
 /// What is done to the finished picture: its edges smoothed, and the exposure measured.
 mod fn post_stage(gpu: &mut wgpu::Gpu) -> pipeline::Stage<realtime::Frame> {
     let mut stage: pipeline::Stage<realtime::Frame> = pipeline::Stage::new("post")

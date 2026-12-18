@@ -11,6 +11,7 @@
 //! - `tracing`: the ray tracing both renderers share: what a scene puts on the GPU for a kernel to trace, and finding the light a ray brings, the way the path tracer does.
 //! - `reallife`: the path tracer, the reference the real-time renderer is compared with.
 //! - `realtime`: the real-time renderer, what a game draws with: its `Frame` and settings, and a module for each stage of drawing a frame in a folder of its own (`shadows`, `surfaces`, `indirect`, `direct`, `composite`, `transparency`, `inspect`, `present`; the post-processing is `post`'s), put in order by `realtime::renderer`.
+//! - `particles`: a pool of particles on the GPU, moved by a kernel each frame; the real-time renderer draws them as glows over the picture (`realtime::effects`).
 //! - `toon`: a cartoon or anime style of the real-time renderer: a pipeline of its own (`toon::passes`) that reuses its stages that don't care what the style is, with flat lighting in bands and ink lines.
 //! - `debug`: the G-buffer's own maps, drawn straight to the window, to see what a scene is doing.
 //!
@@ -38,5 +39,7 @@ use rndr::tracing
 use rndr::reallife
 use rndr::realtime
 use rndr::realtime::renderer
+use rndr::realtime::effects
+use rndr::particles
 use rndr::toon
 use rndr::debug

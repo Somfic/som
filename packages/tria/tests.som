@@ -3253,3 +3253,15 @@ fn a_frame_between_two_steps_draws_the_ragdoll_between_where_it_was_and_where_it
     )
     assert(a.centre.y - e.centre.y > 0.0, "and it has fallen: {a.centre.y} {e.centre.y}")
 }
+
+@test
+fn an_emitter_emits_whole_particles_and_owes_the_rest() {
+    let (none_yet, owed) = owing(10.0, 0.05, 0.0)
+    assert(none_yet == 0 && (owed - 0.5).abs() < 0.0001, "half a particle owed: {none_yet}, {owed}")
+    let (one, left) = owing(10.0, 0.05, owed)
+    assert(one == 1 && left.abs() < 0.0001, "the half before makes one: {one}, {left}")
+    let (many, _) = owing(600.0, 1.0 / 60.0, 0.0)
+    assert(many == 10, "600 a second is 10 a frame: {many}")
+    let (backwards, _) = owing(-5.0, 1.0, 0.0)
+    assert(backwards == 0, "a rate below none emits none")
+}
