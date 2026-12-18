@@ -36,8 +36,14 @@ fn main() -> i32 {
     let gt_red = linear(100.0, 0.0, 0.0).gt7();
     if gt_red.r < 0.999 || gt_red.g < 0.9 || gt_red.b < 0.9 { return 14; }
     let shown = linear(1.0, 0.0, 0.5).to_screen();
-    if shown.r != 1.0 || shown.g != 0.0 || shown.b <= 0.5 { return 3; }
+    if (shown.r - 1.0).abs() > 0.00001 || shown.g != 0.0 || shown.b <= 0.5 { return 3; }
     let back = shown.to_linear();
     if (back.b - 0.5).abs() > 0.001 { return 4; }
+    // sRGB's curve, not a power: a straight line through the darkest (a power of 1 / 2.2 gives 0.0546 for 0.002), and each
+    // direction the other's inverse across the join at 0.0031308.
+    let dark = linear(0.002, 0.0031, 0.5).to_screen();
+    if (dark.r - 0.02584).abs() > 0.0001 || (dark.g - 0.040052).abs() > 0.0001 || (dark.b - 0.735357).abs() > 0.001 { return 15; }
+    let dim = rgb(0.03, 0.04045, 0.5).to_linear();
+    if (dim.r - 0.002322).abs() > 0.00001 || (dim.g - 0.003132).abs() > 0.00001 || (dim.b - 0.214041).abs() > 0.0005 { return 16; }
     0
 }

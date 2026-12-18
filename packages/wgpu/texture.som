@@ -602,7 +602,7 @@ fn halve(from: *u32, width: i32, height: i32) -> List<u32> {
 }
 
 /// The average of four pixels, 4 bytes each, red, green, blue and alpha. Colours are
-/// kept as the screen shows them, a brightness that goes as each amount to the power of 2.2, so
+/// kept as the screen shows them, a brightness that goes as each amount through the sRGB curve, near enough the power of 2.2, so
 /// they're averaged in squares, near enough that, and not as they are, which would make a
 /// picture of fine black and white darker as it shrinks.
 fn average4(a: u32, b: u32, c: u32, d: u32) -> u32 {

@@ -49,7 +49,7 @@ impl Rgba8 for Color {
     fn rgba8(&self) -> u32 = pack(.r, .g, .b, 1.0)
 }
 
-/// Light, as the screen would show it: its amounts to the power of 1 / 2.2, with no tone mapping
+/// Light, as the screen would show it: its amounts through the sRGB curve (`to_screen`), with no tone mapping
 /// (`aces()` first, to fit light brighter than the screen goes).
 impl Rgba8 for Color<Linear> {
     fn rgba8(&self) -> u32 {
