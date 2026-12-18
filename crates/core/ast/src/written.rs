@@ -5,8 +5,13 @@ use crate::*;
 impl Ast {
     /// `expr` as written, to have `.member` put after it: in brackets unless it's read from
     /// as it is, so `(*s)[0]`'s object is `(*s)`, not `*s`, which `*s.len` would misread.
+    /// The `self` of `.len` or `.[i]` is nothing, so `.len` is what's put after it: with an
+    /// index after it, it's written `.`, `.[i]`.
     pub fn receiver_text(&self, expr: Id<Expr>) -> String {
         let text = self.exprs.span(expr).get_text();
+        if *text == *"." {
+            return String::new();
+        }
         match self.exprs[expr] {
             Expr::Var(_)
             | Expr::Field { .. }

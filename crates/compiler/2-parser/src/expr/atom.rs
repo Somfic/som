@@ -391,6 +391,10 @@ impl Parser<'_> {
             variant: None,
         };
         let receiver = self.ast.exprs.alloc(Expr::Var(path), dot.clone());
+        // `.[i]` is short for `self[i]`: the index is read after it as after any value.
+        if self.at(TokenKind::OpenBracket) {
+            return Some(receiver);
+        }
         let Some(name) = self.parse_ident("a field or method name") else {
             return Some(receiver);
         };
