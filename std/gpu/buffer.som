@@ -19,12 +19,12 @@ impl<T> Copy for Buffer<T> {}
 
 /// A buffer's `len` `T`s being read back without waiting for the GPU: `gpu.read_later`
 /// starts it, after the work given so far, and `gpu.take` copies them out once it's done, a
-/// frame or so on. Which reading it is, `id`, is the graphics library's; `taken` once copied
-/// out, as each is only once.
+/// frame or so on. Taking it gives it up: given back while the GPU isn't done, `none` once
+/// it's copied out, so a reading is only taken once. Which reading it is, `id`, is the graphics
+/// library's.
 pub struct Reading<T> {
     pub id: u32
     pub len: usize
-    pub taken: bool
 }
 
 impl<T> Buffer<T> {
