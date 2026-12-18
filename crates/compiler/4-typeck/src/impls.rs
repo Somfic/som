@@ -27,8 +27,9 @@ pub struct ImplInfo {
     /// type's. `None` for one written for a type.
     pub blanket: Option<Vec<DefId>>,
     /// One written for a type, `impl<T: Four> Can for W<T>`: the traits each of `params` has to
-    /// have, in their order, for it to be the type's. Empty for a blanket one.
-    pub bounds: Vec<Vec<DefId>>,
+    /// have, in their order, for it to be the type's, each with its arguments, `S: Holds<T>`,
+    /// in terms of `params` (empty until they're lowered). Empty for a blanket one.
+    pub bounds: Vec<Vec<(DefId, Vec<TypeId>)>>,
     /// `impl Eq for T where T: @fields Eq`: the traits each of a type's fields has to have,
     /// for a struct's or enum's to be it.
     pub fields: Vec<DefId>,
@@ -252,15 +253,17 @@ fn find_impl_within(
     resolve: &dyn Fn(TypeId) -> TypeId,
     depth: usize,
 ) -> Option<(ImplId, Vec<TypeId>)> {
-    // `ty` has `b`: one of the language's built in, or found the same way.
-    let has_for = |b: DefId, ty: TypeId| {
+    // `ty` has `b`, given `args` (none for any): one of the language's built in, or found the
+    // same way.
+    let has_given = |b: DefId, ty: TypeId, args: &[TypeId]| {
         impls.lang.get(&b).is_some_and(|&lang| {
             let ty = table.get(resolve(ty));
             builtin_operator(impls.builtin_view(ty), lang)
                 || (lang == LangTrait::Copy && always_copied(impls, table, ty, resolve))
                 || (lang == LangTrait::Enum && is_enum(impls, ty))
-        }) || find_impl_within(impls, table, b, ty, &[], resolve, depth + 1).is_some()
+        }) || find_impl_within(impls, table, b, ty, args, resolve, depth + 1).is_some()
     };
+    let has_for = |b: DefId, ty: TypeId| has_given(b, ty, &[]);
     let fitting = |i: ImplId, info: &ImplInfo| {
         let target = info.target.filter(|_| info.trait_ == Some(trait_))?;
         let mut bound = vec![None; info.params.len()];
@@ -269,7 +272,9 @@ fn find_impl_within(
                 match_type(table, pattern, arg, &info.params, &mut bound, resolve)
             });
         // Each parameter it's for meets its bounds, where what it is is known: `W<B>` isn't
-        // `Can` by `impl<T: Four> Can for W<T>` unless `B` is `Four`.
+        // `Can` by `impl<T: Four> Can for W<T>` unless `B` is `Four`, and `Tex<f32, Byte>` isn't
+        // by `impl<T, S: Holds<T>>` unless `Byte` is `Holds<f32>`: a bound's arguments are
+        // what they name, the parameters as they were matched.
         let fits = fits
             && (depth >= DEEPEST_BLANKET
                 || (info.bounds.iter().zip(&bound)).all(|(traits, given)| match given {
@@ -279,7 +284,17 @@ fn find_impl_within(
                             Ty::Var(_) | Ty::Param(_) | Ty::Error
                         ) =>
                     {
-                        traits.iter().all(|&b| has_for(b, *given))
+                        traits.iter().all(|(b, args)| {
+                            let given_args = (args.iter())
+                                .map(|&a| applied(impls, table, a, &info.params, &bound, resolve, depth))
+                                .collect::<Option<Vec<TypeId>>>();
+                            match given_args {
+                                Some(given_args) => has_given(*b, *given, &given_args),
+                                // One no argument of the impl's type says, `T` of `impl<T, S:
+                                // Holds<T>> Foo for Bar<S>`, or still being worked out: any.
+                                None => has_for(*b, *given),
+                            }
+                        })
                     }
                     _ => true,
                 }));
@@ -341,6 +356,52 @@ fn find_impl_within(
         let meets = for_this && bounds.iter().all(|&b| has(b));
         meets.then_some(found)
     })
+}
+
+/// `pattern`, written in terms of `params`, each as `bound` has it: `T` the type it was matched
+/// to, `I::Item` worked out through the impl that gives it, `Vec<T>` the type made of them.
+/// `None` where one isn't known: a parameter left unmatched or still being worked out, or a
+/// type made of known ones that's never been made itself, which only an impl for any could be for.
+fn applied(
+    impls: &Impls,
+    table: &TypeTable,
+    pattern: TypeId,
+    params: &[DefId],
+    bound: &[Option<TypeId>],
+    resolve: &dyn Fn(TypeId) -> TypeId,
+    depth: usize,
+) -> Option<TypeId> {
+    if depth >= DEEPEST_BLANKET {
+        return None;
+    }
+    let known = |t: TypeId| (!matches!(table.get(resolve(t)), Ty::Var(_) | Ty::Error)).then(|| resolve(t));
+    match table.get(pattern) {
+        Ty::Param(p) => match params.iter().position(|q| q == p) {
+            Some(at) => bound[at].and_then(known),
+            None => None,
+        },
+        Ty::Var(_) | Ty::Error => None,
+        &Ty::Assoc { base, trait_, index } => {
+            let base = applied(impls, table, base, params, bound, resolve, depth)?;
+            let (i, args) = find_impl_within(impls, table, trait_, base, &[], resolve, depth + 1)?;
+            let written = impls[i].types.get(index).copied().flatten()?;
+            let args: Vec<Option<TypeId>> = args.into_iter().map(|a| known(a)).collect();
+            applied(impls, table, written, &impls[i].params, &args, resolve, depth + 1)
+        }
+        ty => {
+            let mut unknown = false;
+            let made = ty.map_children(|child| {
+                applied(impls, table, child, params, bound, resolve, depth).unwrap_or_else(|| {
+                    unknown = true;
+                    child
+                })
+            });
+            if unknown {
+                return None;
+            }
+            table.find(&made)
+        }
+    }
 }
 
 /// Whether `ty`, a struct or an enum, is marked with `attribute`, `@Eq`.
@@ -640,4 +701,5 @@ pub fn on_values(
     declared_in_trait(ast, names, impls, func)
         .is_none_or(|(_, declared)| ast.funcs[declared].on_values)
 }
+
 

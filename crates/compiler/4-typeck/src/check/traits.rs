@@ -241,7 +241,9 @@ impl Checker<'_> {
             }
             let bounds = match blanket {
                 Some(_) => Vec::new(),
-                None => (params.iter()).map(|&param| self.names.bounds(param).to_vec()).collect(),
+                None => (params.iter())
+                    .map(|&param| (self.names.bounds(param).iter()).map(|&b| (b, Vec::new())).collect())
+                    .collect(),
             };
             self.impls[index] = ImplInfo {
                 trait_,
@@ -877,6 +879,26 @@ impl Checker<'_> {
         }
     }
 
+    /// `ty`, a bound written on impl `block`, in terms of the impl's own parameters: resolved as
+    /// it is in each of its methods, it may name one method's copy of them (see `in_own_method`).
+    fn in_impl(&mut self, block: ImplId, ty: TypeId) -> TypeId {
+        let names = self.names;
+        let block = &names.impls[block];
+        let shared = block.params.len();
+        let mut subst = Vec::new();
+        for &method in &block.methods {
+            let theirs = names.type_params(method);
+            for (&copy, &own) in theirs[..shared.min(theirs.len())].iter().zip(&block.params) {
+                subst.push((copy, self.u.intern(Ty::Param(own))));
+            }
+        }
+        if subst.is_empty() {
+            ty
+        } else {
+            self.substitute(ty, &subst)
+        }
+    }
+
     /// `ty`, written in a trait in terms of its own `Self` and parameters, `fn(&Self::Item) ->
     /// bool` of a `type Predicate`, in terms of those of its method that `param` is of.
     fn of_trait_in_method(&mut self, param: DefId, ty: TypeId) -> TypeId {
@@ -960,6 +982,23 @@ impl Checker<'_> {
 
     /// Lowers what every bound gives its trait, `[&I::Item, bool]` for `P: Call<&I::Item,
     /// bool>`, with the trait's defaults for what it leaves out.
+    /// Each impl's bounds on its parameters with their arguments, `S: Holds<T>`, which
+    /// `lower_bound_args` has lowered, for an impl to be taken only where they're met.
+    pub(super) fn note_impl_bound_args(&mut self) {
+        for (index, _) in self.own_impls() {
+            let params = self.impls[index].params.clone();
+            let mut bounds = std::mem::take(&mut self.impls[index].bounds);
+            for (traits, param) in bounds.iter_mut().zip(&params) {
+                for (trait_, args) in traits.iter_mut() {
+                    if let Some(given) = self.bound_args.get(&(*param, *trait_)).cloned() {
+                        *args = given.into_iter().map(|g| self.in_impl(index, g)).collect();
+                    }
+                }
+            }
+            self.impls[index].bounds = bounds;
+        }
+    }
+
     pub(super) fn lower_bound_args(&mut self) {
         let names = self.names;
         // In a trait's own methods, `Self` is bound by the trait with the trait's own parameters:
