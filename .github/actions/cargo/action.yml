@@ -43,7 +43,9 @@ runs:
     # from them, and a checkout makes every file new. So each file is made old, and then what
     # changed since the commit target/ was built from is made new: built again, and nothing
     # else. A deleted file's folder is made new too, for a build script that reads the folder
-    # (the corpus's). Without that commit, everything is new, and built again.
+    # (the corpus's); if the folder went with it, the nearest one still there. Each test is an
+    # `if`, as a `[ … ] &&` that fails last would be the loop's status and fail the step.
+    # Without that commit, everything is new, and built again.
     - shell: bash
       run: |
         built=$(cat target/.built-from 2>/dev/null || true)
@@ -53,9 +55,10 @@ runs:
           echo "target/ was built from $built: what changed since is built again"
           git diff -z --name-only --no-renames "$built" HEAD -- \
             | xargs -0 -r sh -c 'for f; do
+                if [ -e "$f" ]; then touch -m "$f"; fi
                 d=$(dirname "$f")
-                [ -e "$f" ] && touch -m "$f"
-                [ -d "$d" ] && touch -m "$d"
+                while [ ! -d "$d" ]; do d=$(dirname "$d"); done
+                touch -m "$d"
               done' _
         else
           echo "target/ isn't from a commit here: everything is built"
