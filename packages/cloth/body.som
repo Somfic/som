@@ -15,16 +15,8 @@ mod struct Skins {
     mod indices: gpu::Buffer<u32>
 }
 
-impl Skins {
-    /// Another naming the same buffers: what a kernel captures.
-    mod fn alias(&self) -> Skins = Skins {
-        nodes: .nodes.handle()
-        order: .order.handle()
-        positions: .positions.handle()
-        before: .before.handle()
-        indices: .indices.handle()
-    }
-}
+/// A copy names the same buffers: what a kernel captures.
+impl Copy for Skins {}
 
 // Each read kept within its buffer: the places come out of other buffers.
 impl ray::Nodes for Skins {
@@ -102,12 +94,12 @@ impl GpuSurface {
     pub fn move_to(&mut self, gpu: &mut wgpu::Gpu, palette: &List<Mat4>) {
         gpu.write(&mut .palette, palette.as_slice())
         // Where it is now becomes where it was, and the buffer that held where it was is filled with where it is.
-        let was = .skins.positions.handle()
-        let mut into = .skins.before.handle()
-        let rest = .rest.handle()
-        let joints = .joints.handle()
-        let weights = .weights.handle()
-        let matrices = .palette.handle()
+        let was = .skins.positions
+        let mut into = .skins.before
+        let rest = .rest
+        let joints = .joints
+        let weights = .weights
+        let matrices = .palette
         let dual = .dual
         gpu.fill(&mut into, (i: usize) => {
             (skin_from(&matrices, joints.clamped(i), weights.clamped(i), dual) * vec4(rest.clamped(i), 1.0)).xyz
@@ -120,9 +112,9 @@ impl GpuSurface {
         zero.push(0.0)
         let mut most = .moved.plain()
         gpu.write(&mut most, zero.as_slice())
-        let moved = .moved.handle()
-        let now = .skins.positions.handle()
-        let then = .skins.before.handle()
+        let moved = .moved
+        let now = .skins.positions
+        let then = .skins.before
         gpu.each(now.len, (i: usize) => {
             if 0 < moved.len { moved.max(0, (now.clamped(i) - then.clamped(i)).length) }
         })
@@ -133,8 +125,8 @@ impl GpuSurface {
         let mut level = .levels
         while level > 0 {
             level -= 1
-            let skins = .skins.alias()
-            let depth_of = .depth_of.handle()
+            let skins = .skins
+            let depth_of = .depth_of
             let at = level
             gpu.fill(&mut .other_nodes, (i: usize) => {
                 let node = skins.nodes.clamped(i)
@@ -154,8 +146,8 @@ impl GpuSurface {
                 }
                 ray::Node { low: around.low, start: node.start, high: around.high, count: node.count }
             })
-            let fitted = .other_nodes.handle()
-            .other_nodes = .skins.nodes.handle()
+            let fitted = .other_nodes
+            .other_nodes = .skins.nodes
             .skins.nodes = fitted
         }
     }
@@ -169,10 +161,10 @@ impl GpuSurface {
         out: &mut gpu::Buffer<Touch?>
         thickness: f32
     ) {
-        let skins = .skins.alias()
-        let from = start.handle()
-        let had = was.handle()
-        let moved = .moved.handle()
+        let skins = .skins
+        let from = start
+        let had = was
+        let moved = .moved
         gpu.fill(out, (i: usize) => {
             let p = from.clamped(i)
             let most = if 0 < moved.len { moved.get(0) } else { 0.0 }

@@ -123,12 +123,15 @@ impl<U> Compiled<U> {
 /// (`f32`, `i32`, `u32`) and `bool`s, in vectors, arrays, structs, enums and optionals, a
 /// multiple of 4 bytes in all. Which buffer it is, `id`, is the graphics library's.
 ///
-/// It doesn't copy: what writes it takes it as `&mut`, so the borrow checker sees a kernel
-/// that reads the buffer it fills, which the GPU can't do.
+/// It's a handle, which copies as a number does: each copy names the same items. What writes
+/// it still takes it as `&mut`. A kernel that reads the buffer it fills, through a copy, is
+/// stopped when it's run, as the GPU can't give it one buffer both ways.
 pub struct Buffer<T> {
     pub id: u32
     pub len: usize
 }
+
+impl<T> Copy for Buffer<T> {}
 
 /// A buffer's `len` `T`s being read back without waiting for the GPU: `gpu.read_later`
 /// starts it, after the work given so far, and `gpu.take` copies them out once it's done, a
@@ -141,10 +144,6 @@ pub struct Reading<T> {
 }
 
 impl<T> Buffer<T> {
-    /// Another handle to the same items, for what takes one by value (a draw's uniforms, a kernel's captures) while this one stays where it is. It
-    /// gets round the borrow checker: a kernel that fills what it reads through one is refused by the GPU, not by the compiler.
-    pub fn handle(&self) -> Buffer<T> = Buffer { id: .id, len: .len }
-
     /// Item `i`. Only on the GPU, where the items are: the host reads them back.
     @require i < .len, "a position in it"
     pub fn get(&self, i: usize) -> T {
@@ -176,7 +175,8 @@ impl<T> From<&Buffer<T>> for Uniform {
 /// is, built by the graphics library on a GPU that has ray queries. A shader or kernel that
 /// captures it, or a struct holding it, asks it with `nearest` and `any`, in its copy for such
 /// a GPU (`@if GPU_SUPPORTS_RAY_QUERIES`, `gpu::shader_with_ray_queries`). Which it is, `id`,
-/// is the graphics library's: 0 for none, where the GPU has no ray queries.
+/// is the graphics library's: 0 for none, where the GPU has no ray queries. A handle, which copies.
+@Copy
 pub struct Accelerated {
     pub id: u32
 }
@@ -320,11 +320,9 @@ pub struct Atomic<T> {
     pub len: usize
 }
 
-impl<T> Atomic<T> {
-    /// Another handle to the same items, for what takes one by value (a draw's uniforms, a kernel's captures) while this one stays where it is. It
-    /// gets round the borrow checker: a kernel that fills what it reads through one is refused by the GPU, not by the compiler.
-    pub fn handle(&self) -> Atomic<T> = Atomic { id: .id, len: .len }
+impl<T> Copy for Atomic<T> {}
 
+impl<T> Atomic<T> {
     /// Its items as a `Buffer`: the same memory, read as any buffer's is.
     pub fn plain(&self) -> Buffer<T> = Buffer { id: .id, len: .len }
 
@@ -597,20 +595,18 @@ impl Area {
 /// `width` × `height` items on the GPU, row after row: pixels, or a board's cells. A kernel
 /// filling or updating one is given each item's position, `Vec2i` column `x` and row `y`,
 /// rather than its index; a kernel or shader that captures one reads the item at a position
-/// with `get`. Like a `Buffer`, it doesn't copy, and its items are laid out as on the CPU.
+/// with `get`. Like a `Buffer`, it's a handle that copies, and its items are laid out as on the CPU.
 pub struct Image<T> {
     pub id: u32
     pub width: usize
     pub height: usize
 }
 
+impl<T> Copy for Image<T> {}
+
 impl<T> Image<T> {
     /// How many items: `width` × `height`.
     pub prop len = .width * .height
-
-    /// Another handle to the same items, for what takes one by value (a draw's uniforms, a kernel's captures) while this one stays where it is. It
-    /// gets round the borrow checker: a kernel that fills what it reads through one is refused by the GPU, not by the compiler.
-    pub fn handle(&self) -> Image<T> = Image { id: .id, width: .width, height: .height }
 
     /// The item at `p`: column `p.x`, row `p.y`, or past an edge the one at it. Only on the GPU,
     /// where the items are.

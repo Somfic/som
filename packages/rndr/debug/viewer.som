@@ -208,7 +208,7 @@ impl pipeline::Observer for Viewer {
         let out = outputs.get(pick as usize) else return
         match &out.shown {
             pipeline::Shown::Colour(shown) => {
-                let image = shown.handle()
+                let image = shown
                 self.kind = Showing::Colour
                 self.fit(gpu, image.width as i32, image.height as i32)
                 let look = Look { image, width: image.width as f32, height: image.height as f32, scale: (
@@ -217,7 +217,7 @@ impl pipeline::Observer for Viewer {
                 self.colour.draw_target(gpu, &mut self.target, &self.mesh, look)
             }
             pipeline::Shown::Surfaces(shown, camera) => {
-                let surfaces = shown.handle()
+                let surfaces = shown
                 self.kind = Showing::Surfaces
                 self.fit(gpu, surfaces.width as i32, surfaces.height as i32)
                 let look = SurfacesLook {

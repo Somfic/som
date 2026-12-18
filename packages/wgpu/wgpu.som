@@ -2792,6 +2792,19 @@ fn not_read_while_drawn_to(packing: &Packing, id: u32, what: string) {
     }
 }
 
+/// Stops the program if what a kernel fills, buffer `id` (0 for none), is among what `packing` binds for it to read: a copy of it captured, or a
+/// struct holding one. The GPU can't give one buffer to a kernel both ways.
+fn not_read_while_filled(packing: &Packing, id: u32) {
+    if id == 0 { return }
+    for bound in packing.bound.as_slice() {
+        if bound & BUFFER_ID != 0 && bound & (ATOMIC_ID - 1) == id {
+            @fail(
+                "a kernel can't read the buffer it fills: it captures that buffer too (a copy of it, or a struct that holds one)"
+            )
+        }
+    }
+}
+
 impl Packing {
     fn new() -> Packing = Packing { at: 0, words: zeroed(), bound: Array::empty(), sending: Array::empty() }
 
@@ -5552,6 +5565,7 @@ impl<T> Kernel<T> {
             packing.align(4)
             packing.word(width as u32)
         }
+        not_read_while_filled(&packing, id)
         self.prepare(gpu, gpu.kernel_source(&kernel), &packing, id != 0)
         self.dispatch(gpu, &packing, id, len)
     }

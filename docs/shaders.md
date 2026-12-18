@@ -336,10 +336,12 @@ the GPU's own timestamps: the latest it's said, without waiting for it, so a fra
 behind and cheap to show every frame. 0 where the GPU can't time its work, or before it's
 said for any run. Only a `Kernel` of your own is timed, each run in a pass of its own.
 
-A buffer doesn't copy, and what writes it takes it as `&mut`. A closure captures a buffer by
-reference, so a kernel that reads the buffer it fills, which the GPU refuses (a buffer is
-either read or written in one dispatch), is a borrow error:
-`k.fill(&mut gpu, &mut sums, (i) => sums.get(i) + 1.0)` lends `sums` twice.
+A `Buffer`, `Image` or `Atomic` is a handle, which copies as a number does: each copy names
+the same items on the GPU, so a struct of a draw's uniforms or a kernel's captures holds one
+by value. What writes it takes it as `&mut`. A kernel that reads the buffer it fills, which
+the GPU refuses (a buffer is either read or written in one dispatch), is stopped when it's
+run, with "a kernel can't read the buffer it fills": through a copy, the borrow checker
+can't see it, as it can't for a texture drawn to and read in one draw.
 
 `gpu::kernel(f)` is its WGSL: `cs_main`, 64 threads to a group, storing what the closure gives
 at `i` for each `i` below the buffer's length (or a function marked `@compute`, taking the

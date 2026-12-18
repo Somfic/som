@@ -137,8 +137,8 @@ impl Particles {
         if bursts.len > 0 { gpu.write(&mut self.emits, bursts.as_slice()) }
         gpu.clear(&mut self.tickets)
         let count = bursts.len as u32
-        let emits = self.emits.handle()
-        let tickets = self.tickets.handle()
+        let emits = self.emits
+        let tickets = self.tickets
         let time = self.time
         let seed = self.steps
         self.kernel.update(gpu, &mut self.pool, (i: usize, p: Particle) => {

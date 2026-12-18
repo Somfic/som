@@ -193,8 +193,8 @@ impl pipeline::Pass<realtime::Frame> for Traced {
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {
         let model = frame.model.at(0)
         let now = realtime::Fingerprint::of(model)
-        self.held.materials = frame.materials.handle()
-        self.held.lights = frame.shadows.lights_on_gpu.handle()
+        self.held.materials = frame.materials
+        self.held.lights = frame.shadows.lights_on_gpu
         let deferred = frame.settings.direct_lighting == realtime::DirectLighting::Deferred
         let lighting = if deferred { direct::lighting_of(frame) } else { direct::lighting_for_draws(frame) }
         // The rays through what scatters are traced whatever the shadows are made by.

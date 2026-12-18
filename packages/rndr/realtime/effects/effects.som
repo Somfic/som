@@ -156,9 +156,9 @@ impl pipeline::Pass<realtime::Frame> for Sprinkle {
         for pointer in &frame.particles {
             let pool = pointer.at(0)
             let uniforms = Sprites {
-                particles: pool.pool.handle()
+                particles: pool.pool
                 view: seen
-                surfaces: frame.gbuffer.surfaces.handle()
+                surfaces: frame.gbuffer.surfaces
                 fog: frame.sky.fog
                 air: frame.output.air
                 width: width as f32

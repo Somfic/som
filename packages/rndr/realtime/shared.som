@@ -77,7 +77,7 @@ pub fn showing(name: string, image: &gpu::Image<Vec4>) -> List<pipeline::Output>
 
 /// `showing`, for a pass that made more than one: adds `image` to what it made.
 pub fn adding(list: &mut List<pipeline::Output>, name: string, image: &gpu::Image<Vec4>) {
-    list.push(pipeline::Output { name, shown: pipeline::Shown::Colour(image.handle()) })
+    list.push(pipeline::Output { name, shown: pipeline::Shown::Colour(*image) })
 }
 
 impl Frame {
@@ -186,8 +186,8 @@ impl post::Target for Frame {
             last_camera: self.gbuffer.last_camera
             jitter: self.gbuffer.jitter
             still: self.gbuffer.still
-            surfaces: self.gbuffer.surfaces.handle()
-            previous: self.gbuffer.previous.handle()
+            surfaces: self.gbuffer.surfaces
+            previous: self.gbuffer.previous
         }
     }
     fn settings(&self) -> post::Settings = post::Settings { tonemap: self.shown_tonemap(), ..self.settings.post }
