@@ -32,9 +32,6 @@ pub struct GpuWorn {
     pub drawn_normals: gpu::Buffer<Vec3>
 }
 
-/// Another naming the same buffer.
-fn again<T>(b: &gpu::Buffer<T>) -> gpu::Buffer<T> = gpu::Buffer { id: b.id, len: b.len }
-
 impl GpuWorn {
     /// `worn`, of `garment`, on `gpu`, where it is now, `palette` being how many joints its skeleton has.
     pub fn new(gpu: &mut wgpu::Gpu, worn: &Worn, garment: &Garment, palette: &List<Mat4>) -> GpuWorn {
@@ -77,11 +74,11 @@ impl GpuWorn {
     /// Each of the cloth's vertices tied to where `palette` carries its garment vertex, facing as the cloth there does at rest, carried the same: as `Worn::tie`, a pin staying one, with no backstop.
     fn tie(&mut self, gpu: &mut wgpu::Gpu, palette: &List<Mat4>) {
         gpu.write(&mut .palette, palette.as_slice())
-        let matrices = again(&.palette)
-        let joints = again(&.tie_joints)
-        let weights = again(&.tie_weights)
-        let rest = again(&.tie_rest)
-        let rest_facing = again(&.rest_facing)
+        let matrices = .palette.handle()
+        let joints = .tie_joints.handle()
+        let weights = .tie_weights.handle()
+        let rest = .tie_rest.handle()
+        let rest_facing = .rest_facing.handle()
         let dual = .dual
         gpu.fill(&mut .facing_now, (i: usize) => {
             let n = rest_facing.clamped(i)
@@ -90,7 +87,7 @@ impl GpuWorn {
             n
         })
         // How far each target moves, then where it is: the first reads where it was.
-        let anchors = again(&.cloth.sheets.anchors)
+        let anchors = .cloth.sheets.anchors.handle()
         gpu.update(&mut .cloth.sheets.anchor_moved, (i: usize, moved: Vec3) => {
             let a = anchors.clamped(i) else return moved
             let target = (
@@ -98,7 +95,7 @@ impl GpuWorn {
             ).xyz
             moved + (target - a.target)
         })
-        let facing = again(&.facing_now)
+        let facing = .facing_now.handle()
         // An optional can't be a uniform: whether it has one, and how far.
         let backed = if .backstop { true } else { false }
         let back = self.backstop else 0.0
@@ -138,14 +135,14 @@ impl GpuWorn {
     pub fn draw(&mut self, gpu: &mut wgpu::Gpu, palette: &List<Mat4>) {
         gpu.write(&mut .palette, palette.as_slice())
         let sheet = .cloth.sheets.alias()
-        let facing_now = again(&.facing_now)
+        let facing_now = .facing_now.handle()
         gpu.fill(&mut .normals, (i: usize) => cloth_normal_at(&sheet, i as u32, facing_now.clamped(i)))
         // The skin under it, carried.
-        let matrices = again(&.palette)
-        let joints = again(&.under_joints)
-        let weights = again(&.under_weights)
-        let rest = again(&.under_rest)
-        let rest_facing = again(&.under_facing_rest)
+        let matrices = .palette.handle()
+        let joints = .under_joints.handle()
+        let weights = .under_weights.handle()
+        let rest = .under_rest.handle()
+        let rest_facing = .under_facing_rest.handle()
         let dual = .dual
         gpu.fill(&mut .under_at, (i: usize) => (
             skin_from(&matrices, joints.clamped(i), weights.clamped(i), dual) * vec4(rest.clamped(i), 1.0)
@@ -156,10 +153,10 @@ impl GpuWorn {
             return turned.normalized if turned.length > 0.0
             n
         })
-        let hung = again(&.hung)
-        let normals = again(&.normals)
-        let positions = again(&.cloth.sheets.positions)
-        let triangles = again(&.cloth.sheets.triangles)
+        let hung = .hung.handle()
+        let normals = .normals.handle()
+        let positions = .cloth.sheets.positions.handle()
+        let triangles = .cloth.sheets.triangles.handle()
         gpu.fill(&mut .drawn_normals, (i: usize) => {
             let h = hung.clamped(i)
             let tri = triangles.clamped(h.triangle)
@@ -170,10 +167,10 @@ impl GpuWorn {
             )
             n
         })
-        let over = again(&.over)
-        let under_at = again(&.under_at)
-        let under_facing = again(&.under_facing)
-        let under_indices = again(&.under_indices)
+        let over = .over.handle()
+        let under_at = .under_at.handle()
+        let under_facing = .under_facing.handle()
+        let under_indices = .under_indices.handle()
         gpu.fill(&mut .drawn, (i: usize) => {
             let h = hung.clamped(i)
             let tri = triangles.clamped(h.triangle)

@@ -87,13 +87,6 @@ fn shade_glass(p: gbuffer::Passed, u: &Panes) -> Vec4 {
     vec4(light.r, light.g, light.b, 1.0)
 }
 
-/// Another name for `image`, for a draw's uniforms to hold: an image doesn't copy, and the frame keeps its own.
-mod fn image_handle<T>(image: &gpu::Image<T>) -> gpu::Image<T> = gpu::Image {
-    id: image.id
-    width: image.width
-    height: image.height
-}
-
 /// How many glass surfaces a ray is followed through by hand: a hollow bottle is four, one surface in and one out of each wall.
 @const GLASS_SURFACES: i32 = 6
 
@@ -359,11 +352,11 @@ impl pipeline::Pass<realtime::Frame> for Transmission {
             let skin = model.glass_skins.get(i) else continue
             let uniforms = Panes {
                 draw: gbuffer::Draw::of(skin, seen)
-                materials: realtime::handle(&frame.materials)
-                lights: realtime::handle(&frame.shadows.lights_on_gpu)
+                materials: frame.materials.handle()
+                lights: frame.shadows.lights_on_gpu.handle()
                 lighting: direct::lighting_for_draws(frame)
-                behind: image_handle(&self.refracted)
-                surfaces: image_handle(&frame.gbuffer.surfaces)
+                behind: self.refracted.handle()
+                surfaces: frame.gbuffer.surfaces.handle()
                 sky: frame.sky
                 air: frame.output.air
                 scale: frame.ambient

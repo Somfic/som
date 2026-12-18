@@ -52,7 +52,7 @@ mod fn draw_characters_from(
                 SkinnedShadow {
                     view,
                     instance
-                    palette: gpu::Buffer { id: character.palette.id, len: character.palette.len }
+                    palette: character.palette.handle()
                     dual: if character.dual { 1 } else { 0 }
                 }
             )

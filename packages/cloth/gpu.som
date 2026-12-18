@@ -31,27 +31,24 @@ impl Sheets {
 
     /// Another naming the same buffers but for its positions, `positions`.
     mod fn alias_at(&self, positions: &gpu::Buffer<Vec3>) -> Sheets = Sheets {
-        positions: alias(positions)
-        was: alias(&.was)
-        inertial: alias(&.inertial)
-        masses: alias(&.masses)
-        anchors: alias(&.anchors)
-        anchor_moved: alias(&.anchor_moved)
-        tethers: alias(&.tethers)
-        touches: alias(&.touches)
-        spans: alias(&.spans)
-        triangles: alias(&.triangles)
-        bends: alias(&.bends)
-        at_triangle: alias(&.at_triangle)
-        at_bend: alias(&.at_bend)
-        near: alias(&.near)
-        colliders: alias(&.colliders)
-        collider_count: alias(&.collider_count)
+        positions: positions.handle()
+        was: .was.handle()
+        inertial: .inertial.handle()
+        masses: .masses.handle()
+        anchors: .anchors.handle()
+        anchor_moved: .anchor_moved.handle()
+        tethers: .tethers.handle()
+        touches: .touches.handle()
+        spans: .spans.handle()
+        triangles: .triangles.handle()
+        bends: .bends.handle()
+        at_triangle: .at_triangle.handle()
+        at_bend: .at_bend.handle()
+        near: .near.handle()
+        colliders: .colliders.handle()
+        collider_count: .collider_count.handle()
     }
 }
-
-/// Another naming the same buffer.
-fn alias<T>(b: &gpu::Buffer<T>) -> gpu::Buffer<T> = gpu::Buffer { id: b.id, len: b.len }
 
 // Each read kept within its buffer: the places come out of other buffers, so they can't be proven within them.
 impl Sheet for Sheets {
@@ -190,13 +187,13 @@ impl GpuCloth {
         how_many.push(many)
         gpu.write(&mut s.collider_count, how_many.as_slice())
         // Where each was, where each would go with nothing on it, and where each starts.
-        let now = alias(&.sheets.positions)
+        let now = .sheets.positions.handle()
         gpu.fill(&mut .sheets.was, (i: usize) => now.clamped(i))
         // Each kernel captures only the buffers it reads: one it fills, bound to be read as well, the GPU refuses.
-        let x = alias(&.sheets.positions)
-        let anchors = alias(&.sheets.anchors)
-        let v = alias(&.velocities)
-        let last = alias(&.last_velocities)
+        let x = .sheets.positions.handle()
+        let anchors = .sheets.anchors.handle()
+        let v = .velocities.handle()
+        let last = .last_velocities.handle()
         gpu.fill(
             &mut .sheets.inertial
             (i: usize) => starts(x.clamped(i), v.clamped(i), last.clamped(i), pin_of(anchors.clamped(i)), gravity, dt)[
@@ -210,8 +207,8 @@ impl GpuCloth {
             ]
         )
         // What each touches, the nearest of each surface's, as it faces it.
-        let from = alias(&.start)
-        let had = alias(&.sheets.was)
+        let from = .start.handle()
+        let had = .sheets.was.handle()
         let mut first = true
         for surface in surfaces {
             if first {
@@ -221,8 +218,8 @@ impl GpuCloth {
             }
             let mut more: gpu::Buffer<Touch?> = gpu.buffer(count)
             surface.touches(gpu, &from, &had, &mut more, material.thickness)
-            let others = alias(&more)
-            let starting = alias(&.start)
+            let others = more.handle()
+            let starting = .start.handle()
             gpu.update(&mut .sheets.touches, (i: usize, t: Touch?) => {
                 let o = others.clamped(i) else return t
                 let a = t else return o
@@ -232,7 +229,7 @@ impl GpuCloth {
             })
         }
         if first { gpu.fill(&mut .sheets.touches, (_i: usize) => { let t: Touch? = none; t }) }
-        let tied = alias(&.sheets.anchors)
+        let tied = .sheets.anchors.handle()
         gpu.update(&mut .sheets.touches, (i: usize, t: Touch?) => facing_it(t, tied.clamped(i)))
         // Each put where it starts, within what holds it, the tethers reading where the others start.
         let starting = .sheets.alias_at(&.start)
@@ -241,8 +238,8 @@ impl GpuCloth {
         // Each one's velocity, into the buffer of the step before's, which becomes this step's.
         let sheet = .sheets.alias()
         gpu.fill(&mut .last_velocities, (i: usize) => finished(&sheet, i as u32, material, dt))
-        let went = alias(&.velocities)
-        .velocities = alias(&.last_velocities)
+        let went = .velocities.handle()
+        .velocities = .last_velocities.handle()
         .last_velocities = went
         // What the anchors moved by is spent.
         gpu.fill(&mut .sheets.anchor_moved, (_i: usize) => vec3(0.0, 0.0, 0.0))
@@ -252,7 +249,7 @@ impl GpuCloth {
     fn solve(&mut self, gpu: &mut wgpu::Gpu, iterations: usize, material: Material, dt: f32) {
         for _ in 0..iterations {
             for c in 0..self.colours {
-                let colour_of = alias(&.colour_of)
+                let colour_of = .colour_of.handle()
                 let sheet = .sheets.alias()
                 gpu.fill(&mut .other, (i: usize) => {
                     let here = sheet.position(i as u32) else return vec3(0.0, 0.0, 0.0)
@@ -266,8 +263,8 @@ impl GpuCloth {
 
     /// The other buffer of positions made the one read.
     fn swap(&mut self) {
-        let read = alias(&.sheets.positions)
-        .sheets.positions = alias(&.other)
+        let read = .sheets.positions.handle()
+        .sheets.positions = .other.handle()
         .other = read
     }
 }

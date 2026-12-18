@@ -398,8 +398,8 @@ impl pipeline::Pass<realtime::Frame> for ForwardDirect {
             let skin = model.skins.get(i) else continue
             let uniforms = Forward {
                 draw: gbuffer::Draw::of(skin, seen)
-                materials: realtime::handle(&frame.materials)
-                lights: realtime::handle(&frame.shadows.lights_on_gpu)
+                materials: frame.materials.handle()
+                lights: frame.shadows.lights_on_gpu.handle()
                 lighting: lighting_for_draws(frame)
             }
             self.material.draw_target(gpu, &mut self.target, mesh, uniforms)
@@ -499,8 +499,8 @@ impl pipeline::Pass<realtime::Frame> for DeferredDirect {
         == realtime::DirectLighting::Deferred
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {
         let model = frame.model.at(0)
-        self.held.materials = realtime::handle(&frame.materials)
-        self.held.lights = realtime::handle(&frame.shadows.lights_on_gpu)
+        self.held.materials = frame.materials.handle()
+        self.held.lights = frame.shadows.lights_on_gpu.handle()
         let lighting = lighting_of(frame)
         // The triangles are on the GPU for the passes that trace, and for this one when the shadows are rays.
         if lighting.mode == realtime::SHADOWS_BY_RAYS { frame.ready_to_trace(gpu) }

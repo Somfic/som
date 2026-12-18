@@ -122,13 +122,6 @@ pub enum Shown {
     Depth(gpu::DepthMap)
 }
 
-/// Another name for `image`, for an output to hold: an image doesn't copy, and the frame keeps its own.
-pub fn alias<T>(image: &gpu::Image<T>) -> gpu::Image<T> = gpu::Image {
-    id: image.id
-    width: image.width
-    height: image.height
-}
-
 /// One thing a pass made: what it's called, and what it is.
 pub struct Output {
     pub name: string
