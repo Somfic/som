@@ -1,0 +1,90 @@
+---
+name: som
+description: Writing and changing som code, the language this repo builds. Use when writing, editing or reviewing any .som file (std/, packages/, tests/corpus/, examples, programs) or answering how something is written in som. Says where the language is described, what differs from Rust, how to check code, and to write down every quirk found along the way.
+---
+
+# Writing som
+
+som is this repo's own language, and it's still being built. Don't fill gaps with Rust: much
+looks like Rust, but plenty differs. When unsure how something is written, look it up instead of
+guessing.
+
+## Where the truth is
+
+- `docs/tour.md`: the language, one feature at a time, each section a whole program. Read the
+  section for a feature before writing it.
+- `tests/corpus/<feature>/`: small programs that compile and run, one folder per feature
+  (`optionals/`, `failing/`, `closures/`, `typestate/`, …). The newest syntax is always here,
+  because the corpus has to pass; a doc can lag behind it.
+- `std/`: the standard library, written in som, so it's also the biggest example of current
+  style. What `List`, `Map`, `string` and the rest offer is in their files there.
+- `docs/compile-time-code.md` (`@const`, `@for`, `@if`, attributes), `docs/shaders.md`,
+  `docs/errors.md`, `docs/any.md`, `docs/package-registry.md` for their own areas.
+- `TODO.md`: known bugs and rough edges. A quirk may already be listed there, with a workaround.
+
+## What differs from Rust
+
+Each point has its section in `docs/tour.md`.
+
+- Don't end lines with `;`. It's optional, and the editor shows it faded; use it only between
+  two statements on one line. `if c a else b` needs no braces. A branch starting with `-`,
+  `(` or `[` is set apart from the condition by a space.
+- `fn f(x: i32) = x * 2`: a one-expression body comes after `=`, and the `->` can be left out.
+  A block without `->` gives nothing, whatever its last line is.
+- Inside a method, `.field` is `self.field`.
+- `T?` is a `T` or `none`, with no `Some`. Write `x else fallback`, or `if x { … }`, where `x`
+  inside the `if` is the value itself. `?` passes `none` on.
+- `T!` is a `T` or a failure, and any `Display` value can be the failure. Write `fail "why"`,
+  `x else fail "doing what"`, `x else e => …` and `?`. There's no `Result`, `Ok` or `Err` to
+  write, and a `T!` can't be dropped without being handled.
+- `@fail "message"` stops the program, and `@impossible` marks a place that can't be reached.
+  Both stand for a value of whatever type is expected there.
+- Plain `+ - *` stop the program when they go past the end of the type. `+% -% *%` wrap and
+  `+| -| *|` saturate: say which one you mean.
+- `[i]` compiles only where the index is proven in range. Otherwise use `.get(i) else …`.
+  `@require` and `@contract` are proven while compiling, not checked at run time.
+- `"{x}"` puts a value into text; no `format!`. There are no macros at all: compile-time code is
+  plain functions called with `@`.
+- `@Copy @Eq @Hash` above a struct, not `#[derive]`. A struct moves and doesn't compare until
+  marked.
+- `any Trait`, not `dyn Trait`. Closures are written `(x) => …` or `x => …`, and a capturing
+  closure is taken as `F: fn(i32) -> i32`.
+- Visibility is nothing (its file), `mod`, `pkg` or `pub`. A folder is a module, and
+  `@package.som` names the packages a program uses. "Package" means som code; "library" means
+  only C libraries.
+- `out p` passes a variable for the function to fill in. `Rc<T>` gives shared ownership.
+- C: `use extern "name"` reads the header into som, and `extern "c"` gives the C library as `c::`.
+
+## Checking
+
+- `som check <path>` checks a program, file or folder without building it. `som run`, `som test`
+  and `som build` do what they say, and `som format` lays files out the one way.
+- Use `target/debug/som` from this repo after `cargo build`, not an installed `som`.
+- If the error points into `std/`, std itself doesn't check, and no program will until that's
+  fixed. Say so; don't work around it in the program.
+- A new corpus case is just a file with a header (`// expect: exit 42`, `// expect: ok`,
+  `// expect: error Kind`); see `tests/corpus/README.md`. Run one category with
+  `cargo test -p som_corpus -- <category>::`.
+
+## Write down every quirk
+
+The language and compiler are under active development, and breaking changes are welcome when
+they make things better. Nothing has to stay as it is for compatibility. So whenever something
+seems illogical, or you have to work around the language, the compiler, std or the header
+importer, write it down instead of quietly working around it:
+
+- An error that's wrong or confusing, a construct that should work but doesn't, a needed
+  workaround, something easy to get wrong, a missing std function, a hint that would have helped.
+- Add it to `TODO.md` under a `### Found <doing what> (<date>)` section, as `- [ ] …`. Say what
+  you wrote, what happened, what you expected, and the workaround you used, so it can be undone
+  once fixed. Check first whether `TODO.md` already lists it.
+- Mention it to the user when you finish, briefly. If the fix is a better design rather than a
+  bug fix, say what you'd change; don't hold back because it would break existing code.
+- If you do fix it, fix it properly. Change the syntax or behaviour, update every use in `std/`,
+  `packages/`, the corpus and the docs (including this file), and add no compatibility shim or
+  migration message.
+
+## Keep this file current
+
+When a language change renames, adds or removes syntax, update the list above in the same
+commit.
