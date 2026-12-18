@@ -1,0 +1,162 @@
+//! What a shader or kernel is passed: each field of its uniforms, or each value it captures, as one `Uniform`.
+
+/// Calls `set` with each of `uniforms`' uniforms, in order: its index, its name as the GPU has
+/// it, and its value. `uniforms` is a shader's struct of uniforms (each field, going into
+/// those that are structs of the program's own, `camera.pos`), or a shader written as a
+/// closure (each of its captures). Written out for each type while compiling: no list, no
+/// loop. A field the GPU can't take is left out here; compiling the shader says why.
+pub fn each_uniform<U, F: fn(usize, cstr, Uniform)>(_uniforms: &U, _set: F) -> () {
+    // The compiler gives each instance its own body.
+    @fail "`each_uniform` is written by the compiler"
+}
+
+/// A uniform's value, as the GPU takes it.
+@Copy
+pub enum Uniform {
+    Float(f32)
+    Int(i32)
+    Uint(u32)
+    Bool(bool)
+    Vec2([f32; 2])
+    Vec3([f32; 3])
+    Vec4([f32; 4])
+    Texture(Texture)
+    /// A `DepthMap`: bound as a texture is, with the sampler that compares.
+    Depth(DepthMap)
+    /// A `TextureArray`: bound as a texture is, as one of layers.
+    Layers(TextureArray)
+    /// A `Cube`: bound as a texture is, as one with six sides.
+    Cube(Cube)
+    /// An array of numbers or vectors, `[f32; 16]` or `[Vec4; 8]`, or a vector of `i32`s.
+    Numbers(Numbers)
+    /// A `Buffer`, by its `id`: bound as a texture is, on WebGPU.
+    Buffer(u32)
+    /// A `Synced`: bound as a `Buffer` is, after its items are sent if they've changed.
+    Synced(Sending)
+    /// An `Image`, by its `id`, bound as a `Buffer` is; and its width, a `u32` uniform.
+    Image(u32, u32)
+    /// An `Atomic`, by its `id`: bound as a `Buffer` is, that it changes.
+    Atomic(u32)
+    /// An `Accelerated`, by its `id`: bound as an acceleration structure.
+    Accelerated(u32)
+    /// A `Matrix`: `count` columns of `size` numbers, each column 16 bytes after the one
+    /// before.
+    Matrix(Numbers)
+    /// Nothing: the next uniform starts 16 bytes on, where a struct in an array of them, `[Sphere;
+    /// 4]`, begins and ends.
+    Pad
+}
+
+/// `count` lots of `size` numbers, one after another from `data`: `f32`s, or `i32`s or
+/// `u32`s if `ints`, 4 bytes each. An array of uniforms (`count` of them) or a vector
+/// (`size` 2 to 4). Read only while `each` is calling back.
+pub struct Numbers {
+    pub size: i32
+    pub ints: bool
+    pub count: i32
+    pub data: *
+}
+
+impl Copy for Numbers {}
+
+impl From<&f32> for Uniform {
+    fn from(value: &f32) -> Uniform = Float(*value)
+}
+
+impl From<&i32> for Uniform {
+    fn from(value: &i32) -> Uniform = Int(*value)
+}
+
+impl From<&u32> for Uniform {
+    fn from(value: &u32) -> Uniform = Uint(*value)
+}
+
+/// On the GPU a `usize` is a `u32`: one past what that holds wraps there.
+impl From<&usize> for Uniform {
+    fn from(value: &usize) -> Uniform = Uint(*value as u32)
+}
+
+impl From<&bool> for Uniform {
+    fn from(value: &bool) -> Uniform = Bool(*value)
+}
+
+impl From<&Vector<2, f32>> for Uniform {
+    fn from(value: &Vector<2, f32>) -> Uniform = Vec2([value.x, value.y])
+}
+
+impl From<&Vector<3, f32>> for Uniform {
+    fn from(value: &Vector<3, f32>) -> Uniform = Vec3([value.x, value.y, value.z])
+}
+
+impl From<&Vector<4, f32>> for Uniform {
+    fn from(value: &Vector<4, f32>) -> Uniform = Vec4([value.x, value.y, value.z, value.w])
+}
+
+impl<N: usize> From < &[Vector<2, f32>; N] > for Uniform {
+    fn from(value: &[Vector<2, f32>; N]) -> Uniform = Numbers(
+        Numbers { size: 2, ints: false, count: N as i32, data: value as * }
+    )
+}
+
+impl<N: usize> From < &[Vector<3, f32>; N] > for Uniform {
+    fn from(value: &[Vector<3, f32>; N]) -> Uniform = Numbers(
+        Numbers { size: 3, ints: false, count: N as i32, data: value as * }
+    )
+}
+
+impl<N: usize> From < &[Vector<4, f32>; N] > for Uniform {
+    fn from(value: &[Vector<4, f32>; N]) -> Uniform = Numbers(
+        Numbers { size: 4, ints: false, count: N as i32, data: value as * }
+    )
+}
+
+/// An array of `f32`s, `[f32; 16]`; or, 2 to 4 of them, a vector (`[f32; 3]` is a `vec3`).
+impl<N: usize> From < &[f32; N] > for Uniform {
+    fn from(value: &[f32; N]) -> Uniform {
+        @if N >= 2 && N <= 4 {
+            return Numbers(Numbers { size: N as i32, ints: false, count: 1, data: value as * })
+        } else {
+            return Numbers(Numbers { size: 1, ints: false, count: N as i32, data: value as * })
+        }
+    }
+}
+
+impl<C: usize, R: usize> From<&Matrix<C, R>> for Uniform {
+    fn from(value: &Matrix<C, R>) -> Uniform = Matrix(
+        Numbers { size: R as i32, ints: false, count: C as i32, data: value as * }
+    )
+}
+
+/// An array of `u32`s, `[u32; 16]`; or, 2 to 4 of them, a vector (`vec3<u32>`).
+impl<N: usize> From < &[u32; N] > for Uniform {
+    fn from(value: &[u32; N]) -> Uniform {
+        @if N >= 2 && N <= 4 {
+            return Numbers(Numbers { size: N as i32, ints: true, count: 1, data: value as * })
+        } else {
+            return Numbers(Numbers { size: 1, ints: true, count: N as i32, data: value as * })
+        }
+    }
+}
+
+/// An array of `i32`s, `[i32; 16]`; or, 2 to 4 of them, a vector (`vec3<i32>`).
+impl<N: usize> From < &[i32; N] > for Uniform {
+    fn from(value: &[i32; N]) -> Uniform {
+        @if N >= 2 && N <= 4 {
+            return Numbers(Numbers { size: N as i32, ints: true, count: 1, data: value as * })
+        } else {
+            return Numbers(Numbers { size: 1, ints: true, count: N as i32, data: value as * })
+        }
+    }
+}
+
+/// A vector of `i32`s, `Vec2i`: a `vec2<i32>`, its components one after another.
+impl<N: usize> From<&Vector<N, i32>> for Uniform {
+    fn from(value: &Vector<N, i32>) -> Uniform =
+    Numbers(Numbers { size: N as i32, ints: true, count: 1, data: value as * })
+}
+
+/// A vector of `u32`s: a `vec2<u32>`, its components one after another.
+impl<N: usize> From<&Vector<N, u32>> for Uniform {
+    fn from(value: &Vector<N, u32>) -> Uniform =
+    Numbers(Numbers { size: N as i32, ints: true, count: 1, data: value as * })
+}

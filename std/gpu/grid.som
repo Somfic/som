@@ -1,0 +1,77 @@
+//! Cells of numbers on a grid, as a texture or a buffer holds them, read alike.
+
+/// What a shader can look cells up in, by column `x` and row `y`: a `Grid` on the CPU, the
+/// `Texture` it's loaded into on the GPU. Code written for any `M: Cells` (a raycast through a
+/// level, say) runs on both, the game passing its `Grid` and a shader its `Texture`.
+pub trait Cells {
+    /// What's in cell (`x`, `y`): from 0 to 255, and 0 outside.
+    pub fn cell(&self, x: i32, y: i32) -> i32
+}
+
+/// A grid of numbers from 0 to 255, `width` by `height`, kept on the CPU and loaded onto the
+/// GPU as `texture`, a pixel per cell (the number is its red), for shaders to look up. One
+/// level, say, that the game collides with and a shader draws.
+pub struct Grid {
+    pub width: i32
+    pub height: i32
+    cells: List<i32>
+    /// Where it is on the GPU, once the host has loaded it, with `load_grid`. Its `Cells`
+    /// there.
+    pub texture: Texture
+}
+
+impl Grid {
+    /// `width` by `height` cells, each 0.
+    pub fn new(width: i32, height: i32) -> Grid {
+        let mut cells: List<i32> = List::empty()
+        for _ in 0..width * height {
+            cells.push(0)
+        }
+        Grid { width, height, cells, texture: Texture { id: 0, width, height } }
+    }
+
+    /// `width` by `height` cells, a row at a time from `cells`.
+    pub fn of(width: i32, height: i32, cells: &[i32]) -> Grid {
+        let mut grid = Grid::new(width, height)
+        for y in 0..height {
+            for x in 0..width {
+                let value = cells.get((y * width + x) as usize) else return grid
+                grid.set(x, y, value)
+            }
+        }
+        grid
+    }
+
+    /// Puts `value` in cell (`x`, `y`); outside the grid, nowhere. A loaded grid has to be
+    /// loaded again for the GPU to see it.
+    pub fn set(&mut self, x: i32, y: i32, value: i32) {
+        return if x < 0 || y < 0 || x >= .width || y >= .height
+        let at = (y * .width + x) as usize
+        if at < .cells.len {
+            .cells[at] = value
+        }
+    }
+}
+
+impl Cells for Grid {
+    fn cell(&self, x: i32, y: i32) -> i32 {
+        return 0 if x < 0 || y < 0 || x >= .width || y >= .height
+        let at = (y * .width + x) as usize
+        return .cells[at] if at < .cells.len
+        0
+    }
+}
+
+impl Cells for Texture {
+    /// Its pixel (`x`, `y`)'s red, from 0 to 255: a loaded `Grid`'s cell. Only on the GPU.
+    fn cell(&self, x: i32, y: i32) -> i32 {
+        @if GPU {
+            let size = wgsl::textureDimensions(self, 0)
+            return 0 if x < 0 || y < 0 || x >= size[0] || y >= size[1]
+            let c = wgsl::textureLoad(self, [x, y], 0)
+            return (c.x * 255.0 + 0.5) as i32
+        } else {
+            @fail "a texture is only read on the GPU: look in the `Grid` it was loaded from"
+        }
+    }
+}

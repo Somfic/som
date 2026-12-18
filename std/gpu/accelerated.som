@@ -1,0 +1,58 @@
+//! A scene on the GPU built for its ray queries, where it has them: what `ray::Traced` traces through instead of
+//! walking its trees.
+
+/// A scene's triangles as the GPU's own ray tracing finds them: meshes, each placed where it
+/// is, built by the graphics library on a GPU that has ray queries. A shader or kernel that
+/// captures it, or a struct holding it, asks it with `nearest` and `any`, in its copy for such
+/// a GPU (`@if GPU_SUPPORTS_RAY_QUERIES`, `gpu::shader_with_ray_queries`). Which it is, `id`,
+/// is the graphics library's: 0 for none, where the GPU has no ray queries. A handle, which copies.
+@Copy
+pub struct Accelerated {
+    pub id: u32
+}
+
+/// What a ray meets first, as `Accelerated::nearest` finds it.
+@Copy
+pub struct Intersection {
+    /// Whether it meets anything: if not, the rest is 0.
+    pub hit: bool
+    /// How far along the ray, in lengths of its direction.
+    pub t: f32
+    /// What the graphics library gave the placed mesh it meets, the lowest 24 bits: which it is.
+    pub instance: u32
+    /// Which of that mesh's triangles, from 0.
+    pub triangle: u32
+    /// Where on the triangle: how much its second and third corners count.
+    pub weights: Vector<2, f32>
+    /// Whether it met the triangle's front: the side its corners go round counterclockwise.
+    pub front: bool
+}
+
+impl Accelerated {
+    /// The nearest triangle the ray from `origin` along `dir` meets between `near` and `far`
+    /// lengths of `dir` along it. Only on a GPU with ray queries.
+    pub fn nearest(&self, _origin: Vector<3, f32>, _dir: Vector<3, f32>, _near: f32, _far: f32) -> Intersection {
+        // On the GPU the compiler asks the GPU instead: this is never run there.
+        @if GPU {
+            return som::mem::zeroed()
+        } else {
+            @fail "an accelerated scene is only traced on the GPU"
+        }
+    }
+
+    /// Whether the ray from `origin` along `dir` meets any triangle between `near` and `far`
+    /// lengths of `dir` along it: the first found, not the nearest. Only on a GPU with ray
+    /// queries.
+    pub fn any(&self, _origin: Vector<3, f32>, _dir: Vector<3, f32>, _near: f32, _far: f32) -> bool {
+        // On the GPU the compiler asks the GPU instead: this is never run there.
+        @if GPU {
+            return false
+        } else {
+            @fail "an accelerated scene is only traced on the GPU"
+        }
+    }
+}
+
+impl From<&Accelerated> for Uniform {
+    fn from(value: &Accelerated) -> Uniform = Accelerated(value.id)
+}

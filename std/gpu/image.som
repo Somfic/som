@@ -1,0 +1,127 @@
+//! An image a kernel works on, an item a pixel (`Image`), and parts of a picture (`Area`).
+
+/// The shape of `width` × `height` items kept row after row in anything one long: a
+/// `Buffer`, an `Atomic`, or a struct of them, all read at the same index. It says where a
+/// column and row are, or that they're off the edge, and which items a point between them
+/// blends.
+///
+/// ```
+/// let i = area.index(x, y) else return;
+/// let mut sum = 0.0;
+/// for corner in area.around(p) {
+///     let i = corner.index else continue;
+///     sum = sum + light.get(i) * corner.weight;
+/// }
+/// ```
+@Copy
+pub struct Area {
+    pub width: u32
+    pub height: u32
+}
+
+/// One of the four items round a point, as `Area::around` gives it: its index, `none` off
+/// the edge, and how much of the point's blend it is.
+@Copy
+pub struct Corner {
+    pub index: usize?
+    pub weight: f32
+}
+
+impl Area {
+    /// How many items it has.
+    pub prop len: usize = .width * .height
+
+    /// Whether column `x`, row `y` is in it.
+    pub fn holds(&self, x: i32, y: i32) -> bool = x >= 0 && y >= 0 && x < .width as i32 && y < .height as i32
+
+    /// The index of column `x`, row `y`, or `none` off the edge.
+    pub fn index(&self, x: i32, y: i32) -> usize? {
+        return none if !.holds(x, y)
+        y as usize * .width as usize + x as usize
+    }
+
+    /// The index at column and row `at`, or `none` off the edge.
+    pub fn index(&self, at: Vec2i) -> usize? = .index(at.x, at.y)
+
+    /// The four items round point `p`, where item `(x, y)`'s middle is at `(x, y)`, and how
+    /// much each counts in blending them: more the nearer `p` is. Each weight is the same
+    /// off the edge, its index `none`.
+    pub fn around(&self, p: Vec2) -> [Corner; 4] {
+        let low = p.floor()
+        let between = p - low
+        let x = low.x as i32
+        let y = low.y as i32
+        let (wx, wy) = (between.x, between.y)
+        [
+            Corner { index: .index(x, y), weight: (1.0 - wx) * (1.0 - wy) }
+            Corner { index: .index(x + 1, y), weight: wx * (1.0 - wy) }
+            Corner { index: .index(x, y + 1), weight: (1.0 - wx) * wy }
+            Corner { index: .index(x + 1, y + 1), weight: wx * wy }
+        ]
+    }
+}
+
+/// `width` × `height` items on the GPU, row after row: pixels, or a board's cells. A kernel
+/// filling or updating one is given each item's position, `Vec2i` column `x` and row `y`,
+/// rather than its index; a kernel or shader that captures one reads the item at a position
+/// with `get`. Like a `Buffer`, it's a handle that copies, and its items are laid out as on the CPU.
+pub struct Image<T> {
+    pub id: u32
+    pub width: usize
+    pub height: usize
+}
+
+impl<T> Copy for Image<T> {}
+
+impl<T> Image<T> {
+    /// How many items: `width` × `height`.
+    pub prop len = .width * .height
+
+    /// The item at `p`: column `p.x`, row `p.y`, or past an edge the one at it. Only on the GPU,
+    /// where the items are.
+    pub fn get(&self, _p: Vector<2, i32>) -> T {
+        // On the GPU the compiler reads the item instead: this is never run there.
+        @if GPU {
+            return som::mem::zeroed()
+        } else {
+            @fail "an image is only read on the GPU"
+        }
+    }
+
+    /// The item in column `x`, row `y`, or past an edge the one at it. Only on the GPU, where
+    /// the items are.
+    pub fn get(&self, _x: i32, _y: i32) -> T {
+        @if GPU {
+            return som::mem::zeroed()
+        } else {
+            @fail "an image is only read on the GPU"
+        }
+    }
+
+    /// The pixel `uv` is in, each from 0 to 1 across and down: past an edge, the one at it.
+    pub fn pixel(&self, uv: Vector<2, f32>) -> Vector<2, i32> {
+        let x = (uv.x * .width as f32) as i32
+        let y = (uv.y * .height as f32) as i32
+        Vector::new([x.clamp(0, .width as i32 - 1), y.clamp(0, .height as i32 - 1)])
+    }
+
+    /// Where pixel `p`'s middle is, each from 0 to 1 across and down.
+    pub fn uv(&self, p: Vector<2, i32>) -> Vector<2, f32> = Vector::new([(p.x as f32 + 0.5) / .width as f32, (
+        p.y as f32 + 0.5
+    ) / .height as f32])
+
+    /// The item nearest `uv`, each from 0 to 1 across and down, as a `Texture` is sampled:
+    /// the image drawn over what a fragment shader draws, `image.sample(frag.uv)`. Past an
+    /// edge, the item at it. Only on the GPU.
+    pub fn sample(&self, _uv: Vector<2, f32>) -> T {
+        @if GPU {
+            return som::mem::zeroed()
+        } else {
+            @fail "an image is only read on the GPU"
+        }
+    }
+}
+
+impl<T> From<&Image<T>> for Uniform {
+    fn from(value: &Image<T>) -> Uniform = Image(value.id, value.width as u32)
+}
