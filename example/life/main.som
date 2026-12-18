@@ -163,12 +163,12 @@ fn main() {
             rgba(colour, 1.0)
         })
 
-        if gpu.take(&mut reading, board.as_slice_mut()) {
+        reading = gpu.take(reading, board.as_slice_mut()) else {
             population = 0
             for cell in board.as_slice() if cell > 0 {
                 population += 1
             }
-            reading = gpu.read_later(&now)
+            gpu.read_later(&now)
         }
 
         // What's going on, in a corner.

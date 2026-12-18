@@ -215,13 +215,15 @@ swapped with `mem::swap(&mut now, &mut next)`.
 
 `gpu.read` waits for the GPU to finish everything it's been given. What's read every frame
 is read without waiting instead: `gpu.read_later(&buffer)` starts a `gpu::Reading`, after the
-work given so far, and `gpu.take(&mut reading, &mut into)` copies it out once the GPU's done,
-saying whether it was. What's taken is a frame or so old, and later work doesn't change it.
+work given so far, and `gpu.take(reading, &mut into)` copies it out once the GPU's done.
+Taking gives the reading up: it's given back while the GPU isn't done, and `none` once it's
+copied out, so a reading can't be taken twice. What's taken is a frame or so old, and later
+work doesn't change it.
 
 ```som
-if gpu.take(&mut reading, &mut back) {
+reading = gpu.take(reading, &mut back) else {
     // `back` as the buffer was when the reading started.
-    reading = gpu.read_later(&particles)
+    gpu.read_later(&particles)
 }
 ```
 
@@ -420,7 +422,7 @@ closed, or Escape is pressed), `gpu.frame(&window)`, drawing, then `gpu.present(
 - Time, the window's too: `window.time()`, `window.frame_time()`, `window.fps()`.
 - Data: `gpu.load_texture(w, h, pixels)`, `gpu.load_grid(&mut grid)`, `gpu.buffer<T>(len)`,
   `gpu.upload(&items)`, `gpu.write(&buffer, &items)`, `gpu.read(&buffer, &mut into)`,
-  `gpu.read_later(&buffer)` and `gpu.take(&mut reading, &mut into)`.
+  `gpu.read_later(&buffer)` and `gpu.take(reading, &mut into)`.
 - `wgpu::Painter::new(&mut gpu)`: `rect`, `circle`, `text` (a 5 by 7 font of its own, space to
   `~`) and `text_width`, in points. It's a `@fragment` function in `packages/wgpu` like any other.
 

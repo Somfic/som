@@ -2307,7 +2307,7 @@ impl Gpu {
         if at >= MAX_READINGS {
             @fail("too many readings on their way back at once: take one first")
         }
-        gpu::Reading { id: at as u32, len: buffer.len, taken: false }
+        gpu::Reading { id: at as u32, len: buffer.len }
     }
 
     /// Starts reading `image` back, row after row, without waiting: see `read_later` of a
@@ -2317,19 +2317,23 @@ impl Gpu {
         self.read_later(&rows)
     }
 
-    /// Copies `reading`'s items into `into`, as many as fit, if the GPU's done: whether it
-    /// was. Never waits; sends what's recorded if the reading's copy is still in it.
-    pub fn take<T>(&mut self, reading: &mut gpu::Reading<T>, into: &mut [T]) -> bool {
-        if reading.taken {
-            @fail("a reading is only taken once")
-        }
+    /// Copies `reading`'s items into `into`, as many as fit, if the GPU's done, and gives
+    /// `none`; else gives the reading back, to be taken later. Never waits; sends what's
+    /// recorded if the reading's copy is still in it.
+    ///
+    /// ```
+    /// reading = gpu.take(reading, &mut back) else {
+    ///     // `back` as the buffer was when the reading started.
+    ///     gpu.read_later(&particles)
+    /// }
+    /// ```
+    pub fn take<T>(&mut self, reading: gpu::Reading<T>, into: &mut [T]) -> gpu::Reading<T>? {
         let count = if into.len < reading.len { into.len } else { reading.len }
         if !self.finish_reading(reading.id as usize, into as *, count * size_of<T>()) {
-            return false
+            return reading
         }
         @if PROFILING { som::profile::read_back("buffers (taken later)", count * size_of<T>()) }
-        reading.taken = true
-        true
+        none
     }
 
     /// Starts reading `bytes` of `from` back, after the work recorded so far: the slot it's
