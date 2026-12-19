@@ -55,6 +55,11 @@ pub struct Game {
     /// `SOM_SHOT=file.png`: a picture is saved after `SOM_FRAMES` frames (60) and the program ends, with the F1 screen hidden unless `SOM_UI=1`.
     shot: string?
     shot_after: u32
+    /// `SOM_TIMES=1` with `SOM_SHOT`: each pass's GPU time, averaged over the last hundred frames before the picture, printed when it's taken.
+    times: bool
+    /// What each pass of those frames took, added up, in the order `report` gives them, and how many frames of it.
+    took: List<f32>
+    timed: u32
     /// `SOM_SWAP=30`: the renderer is swapped (`Dev::renderer`) once, at that frame: to try the swap without the mouse.
     swap_at: u32
     frames: u32
@@ -102,6 +107,7 @@ impl Game {
             if n { shot_after = n }
         }
         let mut swap_at: u32 = 0
+        let times = shot && io::get_env("SOM_TIMES")
         let swap_text: string? = io::get_env("SOM_SWAP")
         if swap_text {
             let n: u32? = u32::parse(swap_text)
@@ -132,6 +138,9 @@ impl Game {
             shot
             shot_after
             swap_at
+            times
+            took: List::empty()
+            timed: 0
             frames: 0
             cpu
         }
@@ -381,7 +390,11 @@ impl Game {
         }
         .frames += 1
         let shot = .shot
-        if shot && .frames == .shot_after { .cx.gpu.screenshot(shot) }
+        if .times && .frames + 100 >= .shot_after { .add_times(&rows) }
+        if shot && .frames == .shot_after {
+            .cx.gpu.screenshot(shot)
+            if .times { .print_times(&rows) }
+        }
         return false if shot && self.frames >= self.shot_after + 3
         t = .lap(9, t)
         .cx.gpu.present()
@@ -396,5 +409,43 @@ impl Behaviour for Eye {
     fn update(&mut self, me: ecs::Entity, world: &mut ecs::World, cx: &mut Context) {
         let keyboard = !cx.input.typing
         .fly.step(&mut cx.input, cx.time.delta, keyboard)
+    }
+}
+
+impl Game {
+    /// Adds what each pass took this frame to `took` (`SOM_TIMES`).
+    fn add_times(&mut self, rows: &List<pipeline::StageRow>) {
+        let mut at: usize = 0
+        for stage in rows {
+            for row in &stage.rows {
+                let ms = if row.ran { row.ms else 0.0 } else { 0.0 }
+                if at < .took.len {
+                    let was = .took.get_mut(at) else continue
+                    *was += ms
+                } else {
+                    .took.push(ms)
+                }
+                at += 1
+            }
+        }
+        .timed += 1
+    }
+
+    /// Prints each pass's average GPU time over the frames `add_times` added up, and all of them together.
+    fn print_times(&self, rows: &List<pipeline::StageRow>) {
+        return if .timed == 0
+        let frames = .timed as f32
+        let mut at: usize = 0
+        let mut total: f32 = 0.0
+        for stage in rows {
+            for row in &stage.rows {
+                let sum = .took.get(at)
+                at += 1
+                let ms = if sum { *sum / frames } else { 0.0 }
+                total += ms
+                if ms > 0.0 { println("{hundredths(ms)} ms  {stage.name} / {row.name}") }
+            }
+        }
+        println("{hundredths(total)} ms  all passes, over {.timed} frames")
     }
 }

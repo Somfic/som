@@ -1,0 +1,30 @@
+// expect: exit 0
+
+/// A kernel that captures a closure made in a generic function, which captures the caller's own: as one made anywhere
+/// else, its captures are uniforms, and a texture among them is bound, as `wgpu::Gpu::update` of a texture runs.
+use som::gpu
+
+fn run<K: fn(usize)>(kernel: K) -> i32 {
+    let wgsl = gpu::compute(&kernel)
+    if !wgsl.contains(&"textureLoad") { return 1 }
+    gpu::each_uniform(&kernel, (i, name, value) => {
+        let named = string::from_c(name)
+        assert(i == 0 && named == "read.change.gain" || i == 1 && named == "read.seen", named)
+    })
+    0
+}
+
+fn twice<F: fn(Vec2i, Vec4) -> Vec4>(seen: gpu::Texture<Vec4, gpu::Half>, change: F) -> i32 {
+    let read = (p: Vec2i) => change(p, seen.get(p))
+    run((i: usize) => {
+        let p = vec2i(i as i32, 0)
+        let _ = read(p)
+    })
+}
+
+fn main() -> i32 {
+    let seen: gpu::Texture<Vec4, gpu::Half> = gpu::Texture { id: 1, width: 4, height: 1 }
+    let gain = 2.0
+    // The caller's `gain` and the texture, each named where it is.
+    twice(seen, (p, was) => was * gain)
+}

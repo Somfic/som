@@ -86,6 +86,14 @@ impl Gpu {
         add_held(&mut self.held, owner, kind, bytes)
     }
 
+    /// No longer holds `bytes` of `kind` for the owner of the moment: what `hold` held, given back.
+    fn unhold(&mut self, kind: u32, bytes: u64) {
+        let owner = self.owner_name(self.owner)
+        for row in self.held.as_slice_mut() if row.kind == kind && row.owner == owner {
+            row.bytes = row.bytes -| bytes
+        }
+    }
+
     /// Gives buffer `id` back, for good (an `Image` or `Buffer` or `Atomic`'s, or one of what `upload`ed a scene): what's recorded is sent first, as it may use it. Its place among
     /// the buffers stays, empty, which nothing may use again.
     pub fn free_buffer(&mut self, id: u32) {

@@ -21,6 +21,61 @@ impl Gpu {
         self.run(&mut untimed, image.id, image.len, image.width, kernel)
     }
 
+    /// Fills `texture`: its pixel at `p` is what `kernel` gives for `p`. Only one a kernel
+    /// can write (`gpu::Writable`), and not read while it's filled: an `update` of one takes
+    /// another to fill.
+    pub fn fill<T: gpu::Texel, S: gpu::Holds<T> + gpu::Writable<T>, F: fn(Vec2i) -> T>(
+        &mut self
+        texture: &mut gpu::Texture<T, S>
+        kernel: F
+    ) {
+        let mut untimed = Timer::off()
+        self.fill_texture(&mut untimed, texture, kernel)
+    }
+
+    /// `fill` of `texture`, timed by `timer`: a run for each pixel, stored where it's for.
+    mod fn fill_texture<T: gpu::Texel, S: gpu::Holds<T> + gpu::Writable<T>, F: fn(Vec2i) -> T>(
+        &mut self
+        timer: &mut Timer
+        texture: &mut gpu::Texture<T, S>
+        kernel: F
+    ) {
+        let out = texture.written()
+        let width = texture.width
+        return if width <= 0 || texture.height <= 0
+        let count = (texture.width * texture.height) as usize
+        self.run_each(timer, count, (i: usize) => {
+            let p = vec2i(i as i32 % width, i as i32 / width)
+            out.set(p, kernel(p))
+        })
+    }
+
+    /// Changes each pixel of `texture`: the one at `p` becomes what `kernel` gives for `p` and
+    /// the pixel as it was. A kernel can't read a texture it writes, so another of its size
+    /// is filled, kept for the next time, and copied back.
+    pub fn update<T: gpu::Texel, S: gpu::Holds<T> + gpu::Writable<T>, F: fn(Vec2i, T) -> T>(
+        &mut self
+        texture: &mut gpu::Texture<T, S>
+        kernel: F
+    ) {
+        let mut untimed = Timer::off()
+        self.update_texture(&mut untimed, texture, kernel)
+    }
+
+    /// `update` of `texture`, timed by `timer`: its spare filled, and copied back.
+    mod fn update_texture<T: gpu::Texel, S: gpu::Holds<T> + gpu::Writable<T>, F: fn(Vec2i, T) -> T>(
+        &mut self
+        timer: &mut Timer
+        texture: &mut gpu::Texture<T, S>
+        kernel: F
+    ) {
+        return if texture.width <= 0 || texture.height <= 0
+        let mut spare = self.spare_of(texture)
+        let was = *texture
+        self.fill_texture(timer, &mut spare, (p) => kernel(p, was.get(p)))
+        self.copy_texture(spare.id, texture.id, texture.width, texture.height)
+    }
+
     /// Changes each item of `items` where it is: item `i` becomes what `kernel` gives for `i`
     /// and the item as it was. Each only sees its own, so they can all change at once. `i` is
     /// below `items.len`, but where the kernel waits at a `gpu::barrier()`, which every thread

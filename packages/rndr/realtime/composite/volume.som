@@ -524,7 +524,7 @@ pub struct FroxelFog {
     integrate: wgpu::Span
     apply: wgpu::Span
     scattered: gpu::Image<Vec4>
-    history: gpu::History<Vec4>
+    history: gpu::History<gpu::Image<Vec4>>
     integrated: gpu::Image<Vec4>
     sun: Vec3
     /// What the lights were (`realtime::light_print`): the grid is thrown away when they change.

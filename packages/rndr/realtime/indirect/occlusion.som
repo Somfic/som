@@ -205,7 +205,7 @@ pub fn accumulated(
 /// What carries a measure from frame to frame for a pass that makes it with few samples, the occlusion or the light a ray finds:
 /// its history, over the G-buffer of the frame before (`Frame::previous`).
 mod struct Accumulator {
-    history: gpu::History<Vec4>
+    history: gpu::History<gpu::Image<Vec4>>
     seen: realtime::Fingerprint
     /// What the lights were, `realtime::light_print`: a lamp switched on or off, or anything about a light that changes, is a history that no longer holds.
     lit: u64

@@ -118,7 +118,7 @@ impl<F: Target> pipeline::Pass<F> for NoAntialias {
 /// Each frame blended with the one before's, a surface from where it was (`antialiased`, with the jitter taken in), and looking
 /// through a different place in each pixel each frame (the G-buffer's jitter), so the edges come to be smooth.
 pub struct TemporalAntialias {
-    history: gpu::History<Vec4>
+    history: gpu::History<gpu::Image<Vec4>>
     smooth: wgpu::Span
     publish: wgpu::Span
 }
