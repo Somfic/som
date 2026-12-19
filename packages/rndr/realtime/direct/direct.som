@@ -76,7 +76,7 @@ pub fn slice_of(ahead: f32) -> i32 {
 pub fn cluster_of(l: &Lighting, p: Vec2i, position: Vec3) -> i32 {
     if l.tiles_across == 0 { return -1 }
     let tile = (p.y / realtime::LIGHT_TILE) as u32 * l.tiles_across + (p.x / realtime::LIGHT_TILE) as u32
-    (tile * realtime::SLICES as u32 + slice_of((position - l.eye).dot(l.forward)) as u32) as i32
+    (tile * realtime::TILE_CLUSTERS as u32 + slice_of((position - l.eye).dot(l.forward)) as u32) as i32
 }
 
 /// How many lights `cluster` (`cluster_of`) has to look at: all of them where it is -1.
@@ -88,24 +88,15 @@ pub fn listed(l: &Lighting, cluster: i32) -> u32 {
 /// The `k`th light of `cluster`'s (an index into the lights).
 pub fn light_at(l: &Lighting, cluster: i32, k: u32) -> u32 {
     if cluster < 0 { return k }
-    l.clusters.clamped(cluster as usize * realtime::CLUSTER_WORDS + 1 + k as usize) & realtime::CLUSTER_INDEX
-}
-
-/// The `k`th word of `cluster`'s list as it is kept: the light and whether this is the first slice it is in (`ray_lights`); every light, and each the first, where the cluster is -1.
-pub fn entry_at(l: &Lighting, cluster: i32, k: u32) -> u32 {
-    if cluster < 0 { return k | realtime::CLUSTER_FIRST }
     l.clusters.clamped(cluster as usize * realtime::CLUSTER_WORDS + 1 + k as usize)
 }
 
-/// How many slices of depth a ray that ends `ahead` in front of the camera (along the way it looks) goes through: one where there are no clusters, which is the whole of the lights.
-pub fn ray_slices(l: &Lighting, ahead: f32) -> i32 = if l.tiles_across == 0 { 1 } else { slice_of(ahead) + 1 }
-
-/// The cluster of slice `s` in the tile pixel `p` is in, for a ray that goes through the slices one after the other; -1 where there are no clusters. Each light of the ray's slices is counted in the first it is in
-/// (`entry_at`'s `CLUSTER_FIRST`), once: `for s in 0..ray_slices(..) { let c = ray_cluster(..); for k in 0..listed(..) { let e = entry_at(..); if e & CLUSTER_FIRST == 0 { continue } ... e & CLUSTER_INDEX } }`.
-pub fn ray_cluster(l: &Lighting, p: Vec2i, s: i32) -> i32 {
+/// The list of the lamps of the tile pixel `p` is in, of all its slices of depth, each once and no suns (`TILE_CLUSTERS`): what a ray from the eye through the pixel goes past, whose `listed` and `light_at`
+/// say them. -1 where the clusters weren't found, which is every light, the suns among them.
+pub fn tile_lamps(l: &Lighting, p: Vec2i) -> i32 {
     if l.tiles_across == 0 { return -1 }
     let tile = (p.y / realtime::LIGHT_TILE) as u32 * l.tiles_across + (p.x / realtime::LIGHT_TILE) as u32
-    (tile * realtime::SLICES as u32 + s as u32) as i32
+    (tile * realtime::TILE_CLUSTERS as u32 + realtime::SLICES as u32) as i32
 }
 
 /// What a draw is told: what the model's material is and how the camera sees it, the lights, and their shadows.
@@ -594,7 +585,7 @@ fn bin_lights(gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame, time: &mut wgpu:
     let height = surfaces.height as i32
     let across = ((width + realtime::LIGHT_TILE - 1) / realtime::LIGHT_TILE).max(1)
     let down = ((height + realtime::LIGHT_TILE - 1) / realtime::LIGHT_TILE).max(1)
-    let wanted = (across * down * realtime::SLICES) as usize * realtime::CLUSTER_WORDS
+    let wanted = (across * down * realtime::TILE_CLUSTERS) as usize * realtime::CLUSTER_WORDS
     if frame.shadows.clusters.len != wanted {
         gpu.free_buffer(frame.shadows.clusters.id)
         frame.shadows.clusters = gpu.atomics(wanted)
@@ -633,12 +624,13 @@ mod fn bin_into(
     let down = ((height + realtime::LIGHT_TILE - 1) / realtime::LIGHT_TILE).max(1)
     let (w, h) = (width as f32, height as f32)
     let slices = realtime::SLICES
+    let clusters_a_tile = realtime::TILE_CLUSTERS
     time.each(gpu, (across * down) as usize, (t) => {
         let tx = t as i32 % across
         let ty = t as i32 / across
         // Every cluster of the tile starts with the suns: how many lights it has, and which.
         for s in 0..slices {
-            let base = ((t as i32 * slices + s) as usize) * realtime::CLUSTER_WORDS
+            let base = ((t as i32 * clusters_a_tile + s) as usize) * realtime::CLUSTER_WORDS
             if base + realtime::CLUSTER_WORDS <= clusters.len {
                 clusters.set(base, sun_count)
                 for k in 0..sun_count {
@@ -647,6 +639,9 @@ mod fn bin_into(
                 }
             }
         }
+        // And the tile's lamps of every slice start with none.
+        let tile_base = ((t as i32 * clusters_a_tile + slices) as usize) * realtime::CLUSTER_WORDS
+        if tile_base < clusters.len { clusters.set(tile_base, 0u32) }
         // Each lamp whose box covers the tile. Where it is on the screen is the box of its sphere in the camera's view, over how far ahead it is, as far as it can be seen: a lamp that reaches
         // the camera's own plane (or behind it) may be anywhere on the screen.
         for i in 0..count {
@@ -681,13 +676,15 @@ mod fn bin_into(
                 if fx >= tx0 && fx <= tx1 && fy >= ty0 && fy <= ty1 {
                     let first = slice_of(near)
                     let last = slice_of(ahead + r)
-                    for s in first..(last + 1) {
-                        let base = ((t as i32 * slices + s) as usize) * realtime::CLUSTER_WORDS
+                    // In each slice it reaches, and once in the tile's own list. The thread is the tile's alone, so nothing else adds to its counts.
+                    for s in first..(last + 2) {
+                        let at_slice = if s > last { slices } else { s }
+                        let base = ((t as i32 * clusters_a_tile + at_slice) as usize) * realtime::CLUSTER_WORDS
                         if base + realtime::CLUSTER_WORDS <= clusters.len {
                             let place = clusters.add(base, 1u32)
                             let at = base + 1 + place as usize
                             if (place as usize) < realtime::CLUSTER_WORDS - 1 && at < clusters.len {
-                                clusters.set(at, i as u32 | (if s == first { realtime::CLUSTER_FIRST } else { 0u32 }))
+                                clusters.set(at, i as u32)
                             }
                         }
                     }
