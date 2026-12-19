@@ -47,10 +47,12 @@ pub struct Surface {
     pub motion: Vec3
     pub part: u32
     pub triangle: u32
+    /// The light it gives out of itself (`glow`), packed (`pack_glow`).
+    pub glow: u32
     /// Words, as a render target takes at most 8 items: `albedo` (10 bits of each colour),
     /// `normal`, `shading_normal`, and `metallic`, `roughness`, `occlusion` and `diffuse_transmission_amount`.
     pub first: Vec4i
-    /// More: `glow`; `specular_amount`, `coat_amount`, `coat_roughness_amount` and
+    /// More: a spare word; `specular_amount`, `coat_amount`, `coat_roughness_amount` and
     /// `sheen_roughness_amount`; `specular_tint` and `film_amount`; `sheen_tint` and
     /// `film_thickness_amount`.
     pub second: Vec4i
@@ -227,6 +229,7 @@ impl Surface {
             motion: vec3(0.0, 0.0, 0.0)
             part: 0
             triangle: 0
+            glow: 0
             first: words(0, 0, 0, 0)
             second: words(0, 0, 0, 0)
             third: Vector::new([0, 0])
@@ -258,7 +261,7 @@ impl Surface {
     pub fn occlusion(&self) -> f32 = .core().occlusion()
 
     /// The light it gives out of itself, whatever lights it.
-    pub fn glow(&self) -> Color<ColorSpace::Linear> = unpack_glow(.second.x as u32)
+    pub fn glow(&self) -> Color<ColorSpace::Linear> = unpack_glow(.glow)
 
     /// How much of the material's `specular` its picture leaves here, 0 to 1.
     pub fn specular_amount(&self) -> f32 = .lobes().specular_amount()
@@ -883,6 +886,7 @@ pub fn surface(p: Passed, draw: &Draw) -> Surface {
         motion: p.position - p.before
         part: p.part
         triangle: p.triangle
+        glow: pack_glow(glow as Vec3)
         first: words(
             pack_colour((texel.rgb.to_linear() * draw.tint) as Vec3 * p.color * stone_shade(draw, uv, uv1, &g))
                 | (variant << 30)
@@ -892,7 +896,7 @@ pub fn surface(p: Passed, draw: &Draw) -> Surface {
                 | (byte(diffuse_transmission.a) << 24)
         )
         second: words(
-            pack_glow(glow as Vec3)
+            0
             byte(specular.a) | (byte(coat.r) << 8) | (byte(coat_roughness.g) << 16) | (byte(sheen_roughness.a) << 24)
             pack_rgb8(specular_colour.rgb.to_linear() as Vec3) | (byte(film.r) << 24)
             pack_rgb8(sheen_colour.rgb.to_linear() as Vec3) | (byte(film_thickness.g) << 24)
@@ -1319,6 +1323,7 @@ pub struct Surfaces {
     pub motion: gpu::Texture<Vec4>
     pub part: gpu::Texture<u32>
     pub triangle: gpu::Texture<u32>
+    pub glow: gpu::Texture<u32>
     pub first: gpu::Texture<Vec4i>
     pub second: gpu::Texture<Vec4i>
     pub third: gpu::Texture<Vec2i>
@@ -1345,7 +1350,7 @@ impl Surfaces {
     pub fn lobes(&self, p: Vec2i) -> Lobes = Lobes { second: .second.get(p), third: .third.get(p) }
 
     /// The light pixel `p` gives out of itself, whatever lights it.
-    pub fn glow(&self, p: Vec2i) -> Color<ColorSpace::Linear> = unpack_glow(.second.get(p).x as u32)
+    pub fn glow(&self, p: Vec2i) -> Color<ColorSpace::Linear> = unpack_glow(.glow.get(p))
 
     /// What the surface at pixel `p` is made of: `base`, the factors of its material, with this pixel's colour, metal and roughness, and its pictures' share of the rest (`Lobes::params`).
     pub fn params(&self, p: Vec2i, base: pbr::Params) -> pbr::Params = .lobes(p).params(.core(p), base)
@@ -1382,6 +1387,7 @@ impl Surfaces {
             motion: vec3(motion.x, motion.y, motion.z)
             part: .part.get(p)
             triangle: .triangle.get(p)
+            glow: .glow.get(p)
             first: .first.get(p)
             second: .second.get(p)
             third: .third.get(p)
