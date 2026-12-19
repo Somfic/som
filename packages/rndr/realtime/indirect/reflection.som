@@ -65,7 +65,20 @@ fn traced_reflection(
     let geometric = facing(g, eye)
     let away = (g.position - eye).length
     let origin = g.position + geometric * (lift + 0.0005 * away)
-    let found = tracing::arriving(scene, materials, lamps, looks, origin, dir, sky, sky.sun, lift, 1, false, &mut rng)
+    let found = tracing::arriving(
+        scene
+        materials
+        lamps
+        looks
+        origin
+        dir
+        sky
+        sky.light.way
+        lift
+        1
+        false
+        &mut rng
+    )
     let mut light = vec3(0.0, 0.0, 0.0)
     if found.hit {
         let near = found.point + found.normal * (grid.spacing * 0.1)

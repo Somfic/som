@@ -203,7 +203,7 @@ fn fog_light(
     let mut light = dark
     let sun = towards_sun(rng, sun_at)
     if !scene.blocked(ray::Ray::new(point, sun)) {
-        light += sky.sun_light * (fog.phase(sun.dot(dir)) * fog.transmittance(point, sun, fog.range) * fog.shafts)
+        light += sky.light.colour * (fog.phase(sun.dot(dir)) * fog.transmittance(point, sun, fog.range) * fog.shafts)
     }
     let lamp = lamp_light(scene, materials, lamps, point, vec3(0.0, 0.0, 0.0), bias, false, rng)
     if lamp {
@@ -367,8 +367,8 @@ fn follow(
             let sun = towards_sun(rng, sun_at)
             // The air takes some of it on the way.
             let sun_light = if sky.fog.is_on() {
-                sky.sun_light * sky.fog.transmittance(point, sun, sky.fog.range)
-            } else { sky.sun_light }
+                sky.light.colour * sky.fog.transmittance(point, sun, sky.fog.range)
+            } else { sky.light.colour }
             // The sun's light through a gap in a cut-out part is only asked about for the first surface, in
             // a scene that has any: for the rest it's worth little, and costs a trace each.
             if !inside && shading.dot(sun) > 0.0 && (if cutouts && bounce == 0 {

@@ -253,7 +253,7 @@ fn traced_screen_probe(
             origin
             dir
             sky
-            sky.sun
+            sky.light.way
             lift
             1
             false
@@ -578,10 +578,10 @@ impl pipeline::Pass<realtime::Frame> for ScreenProbes {
         gpu.fit_points(&mut self.shared0)
         let fresh = step0.fresh || step1.fresh || step2.fresh || !self.seen.is(&now) || self.lit != lit
         let least = 1.0 / step0.frames as f32
-        let retuned = frame.sky.sun.dot(self.sun) < PROBE_MOVED || frame.sky.kind != self.kind
+        let retuned = frame.sky.light.way.dot(self.sun) < PROBE_MOVED || frame.sky.kind != self.kind
         self.seen = now
         self.lit = lit
-        self.sun = frame.sky.sun
+        self.sun = frame.sky.light.way
         self.kind = frame.sky.kind
         let width = frame.gbuffer.surfaces.width as i32
         let height = frame.gbuffer.surfaces.height as i32

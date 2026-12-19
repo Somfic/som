@@ -180,7 +180,7 @@ fn glass_light(
         path.origin
         path.way
         sky
-        sky.sun
+        sky.light.way
         lift
         3
         false

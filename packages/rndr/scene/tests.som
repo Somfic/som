@@ -56,14 +56,14 @@ fn a_gradient_is_bluer_above_and_browner_below() {
 @test
 fn a_noon_sky_is_blue_away_from_the_sun() {
     let sun = sun_over(1.2)
-    let blue = atmosphere_light(vec3(-0.6, 0.8, 0.0).normalized, sun)
+    let blue = atmosphere_light(vec3(-0.6, 0.8, 0.0).normalized, sun, SkyLook::default())
     assert(blue.z > blue.x * 1.5 && blue.z > blue.y, "noon sky {blue.x} {blue.y} {blue.z}")
 }
 
 @test
 fn a_low_sun_is_red_and_a_high_one_nearly_white() {
-    let noon = Sky::sun_light_through_air(sun_over(1.3))
-    let low = Sky::sun_light_through_air(sun_over(0.03))
+    let noon = Sky::sun_light_through_air(sun_over(1.3), SkyLook::default())
+    let low = Sky::sun_light_through_air(sun_over(0.03), SkyLook::default())
     assert(noon.b > noon.r * 0.7, "noon sun {noon.r} {noon.g} {noon.b}")
     assert(low.r > low.b * 4.0, "low sun {low.r} {low.g} {low.b}")
     assert(low.r < noon.r, "a low sun is dimmer: {low.r} against {noon.r}")
@@ -71,20 +71,101 @@ fn a_low_sun_is_red_and_a_high_one_nearly_white() {
 
 @test
 fn there_is_no_sun_below_the_horizon() {
-    let night = Sky::sun_light_through_air(sun_over(-0.3))
+    let night = Sky::sun_light_through_air(sun_over(-0.3), SkyLook::default())
     assert(night.r == 0.0 && night.g == 0.0 && night.b == 0.0, "night sun {night.r} {night.g} {night.b}")
-    let dark = atmosphere_light(vec3(0.0, 1.0, 0.0), sun_over(-0.5))
+    let dark = atmosphere_light(vec3(0.0, 1.0, 0.0), sun_over(-0.5), SkyLook::default())
     assert(dark.x < 0.02 && dark.z < 0.02, "night sky {dark.x} {dark.z}")
 }
 
 @test
 fn the_sky_at_sunset_is_redder_towards_the_sun_than_away() {
     let sun = sun_over(0.05)
-    let towards = atmosphere_light(vec3(sun.x, 0.1, 0.0).normalized, sun)
-    let away = atmosphere_light(vec3(-sun.x, 0.1, 0.0).normalized, sun)
+    let towards = atmosphere_light(vec3(sun.x, 0.1, 0.0).normalized, sun, SkyLook::default())
+    let away = atmosphere_light(vec3(-sun.x, 0.1, 0.0).normalized, sun, SkyLook::default())
     assert(
         towards.x / towards.z.max(0.0001) > away.x / away.z.max(0.0001) * 1.5
         "towards {towards.x} {towards.z}, away {away.x} {away.z}"
+    )
+}
+
+@test
+fn the_look_of_a_sunset_changes_dusk_and_not_the_middle_of_the_day() {
+    let earth = SkyLook::physical()
+    let pretty = SkyLook::default()
+    // At noon only the ozone differs, which takes a little of the green: about the same sky.
+    let high = sun_over(1.2)
+    let noon_earth = atmosphere_light(vec3(-0.6, 0.8, 0.0).normalized, high, earth)
+    let noon_pretty = atmosphere_light(vec3(-0.6, 0.8, 0.0).normalized, high, pretty)
+    assert((noon_pretty.z - noon_earth.z).abs() < noon_earth.z * 0.1, "noon {noon_earth.z} against {noon_pretty.z}")
+    // At sunset, towards the sun a little over the horizon, the prettier one is redder, and overhead bluer.
+    let low = sun_over(0.02)
+    let towards = vec3(low.x, 0.08, 0.0).normalized
+    let glow_earth = atmosphere_light(towards, low, earth)
+    let glow_pretty = atmosphere_light(towards, low, pretty)
+    assert(
+        glow_pretty.x / glow_pretty.z > glow_earth.x / glow_earth.z * 1.2
+        "the glow {glow_earth.x} {glow_earth.z} against {glow_pretty.x} {glow_pretty.z}"
+    )
+    let over_earth = atmosphere_light(vec3(0.0, 1.0, 0.0), low, earth)
+    let over_pretty = atmosphere_light(vec3(0.0, 1.0, 0.0), low, pretty)
+    assert(
+        over_pretty.z / over_pretty.x > over_earth.z / over_earth.x
+        "overhead {over_earth.x} {over_earth.z} against {over_pretty.x} {over_pretty.z}"
+    )
+}
+
+@test
+fn light_scattered_more_than_once_lights_the_sky_blue_as_the_sun_sets() {
+    // The sun a degree under the horizon: overhead, the light scattered more than once adds to what's left, and more blue than red.
+    let set = sun_over(-0.018)
+    let once = atmosphere_light(vec3(0.0, 1.0, 0.0), set, SkyLook { multiple: 0.0, ..SkyLook::physical() })
+    let more = atmosphere_light(vec3(0.0, 1.0, 0.0), set, SkyLook::physical())
+    assert(
+        more.z - once.z > (more.x - once.x) * 3.0 && more.z > once.z * 1.08
+        "overhead once {once.x} {once.z}, more {more.x} {more.z}"
+    )
+}
+
+@test
+fn saturating_keeps_the_brightness_and_never_goes_below_nothing() {
+    let c = saturated(vec3(1.0, 0.5, 0.1), 3.0)
+    let y = 1.0 * 0.2126 + 0.5 * 0.7152 + 0.1 * 0.0722
+    assert((c.x * 0.2126 + c.y * 0.7152 + c.z * 0.0722 - y).abs() < 0.0001, "brightness {c.x} {c.y} {c.z}")
+    assert(c.z >= -0.0001 && c.x > 1.0, "saturated {c.x} {c.y} {c.z}")
+}
+
+@test
+fn the_moon_follows_the_sun_behind_it_by_its_phase_and_is_lit_as_far_as_it_is_round() {
+    let noon = vec3(0.3, 1.0, 0.15).normalized
+    // Full at midnight: opposite the sun, high, and all of it lit.
+    let full = Bodies::at(noon, 0.0, 0.5)
+    assert(full.moon.dot(full.sun) < -0.999 && full.moon.y > 0.5, "full moon {full.moon.x} {full.moon.y} {full.moon.z}")
+    assert(full.moon_lit() > 0.99, "a full moon is lit: {full.moon_lit()}")
+    // A first quarter: up in the afternoon, with the sun, half lit.
+    let quarter = Bodies::at(noon, 16.0, 0.25)
+    assert(quarter.sun.y > 0.0 && quarter.moon.y > 0.0, "both up at four: {quarter.sun.y} {quarter.moon.y}")
+    assert((quarter.moon_lit() - 0.5).abs() < 0.2, "a quarter moon is about half lit: {quarter.moon_lit()}")
+    // New: beside the sun, and dark.
+    let new = Bodies::at(noon, 12.0, 0.0)
+    assert(new.moon_lit() < 0.001, "a new moon is dark: {new.moon_lit()}")
+}
+
+@test
+fn the_moon_lights_the_night_and_the_sun_the_day() {
+    let noon = vec3(0.3, 1.0, 0.15).normalized
+    let look = SkyLook::default()
+    let night = Bodies::at(noon, 0.0, 0.5)
+    let by_night = Sky::light_of_bodies(night, look)
+    assert(by_night.way.dot(night.moon) > 0.999, "at midnight the moon lights it")
+    assert(by_night.colour.b > by_night.colour.r, "a night's light is blue: {by_night.colour.r} {by_night.colour.b}")
+    let day = Bodies::at(noon, 12.0, 0.5)
+    assert(Sky::light_of_bodies(day, look).way.dot(day.sun) > 0.999, "at noon the sun lights it")
+    // With no moon the night sky is as dark as it was; with a full one, brighter, and blue.
+    let moonless = sky_light(vec3(0.0, 1.0, 0.0), night, SkyLook { moonlight: 0.0, ..look })
+    let moonlit = sky_light(vec3(0.0, 1.0, 0.0), night, look)
+    assert(
+        moonlit.z > moonless.z * 2.0 && moonlit.z > moonlit.x
+        "overhead without {moonless.z}, with {moonlit.x} {moonlit.z}"
     )
 }
 
@@ -103,8 +184,8 @@ fn the_sun_rises_where_the_scene_puts_it_at_noon() {
 
 @test
 fn the_harmonics_of_the_atmosphere_follow_the_sun() {
-    let by_day = Harmonics::of(SkyKind::Atmosphere, sun_over(1.0))
-    let by_night = Harmonics::of(SkyKind::Atmosphere, sun_over(-0.6))
+    let by_day = Harmonics::of(SkyKind::Atmosphere, Bodies::of_sun(sun_over(1.0)), SkyLook::default())
+    let by_night = Harmonics::of(SkyKind::Atmosphere, Bodies::of_sun(sun_over(-0.6)), SkyLook::default())
     let day = by_day.irradiance(vec3(0.0, 1.0, 0.0))
     let night = by_night.irradiance(vec3(0.0, 1.0, 0.0))
     assert(day.z > night.z * 10.0, "day {day.z}, night {night.z}")
@@ -124,7 +205,8 @@ fn irradiance_by_summing(kind: SkyKind, sun: Vec3, n: Vec3) -> Vec3 {
                 let weight = 4.0 / (steps * steps) as f32 / (spread * spread.sqrt())
                 let d = Sky::face_direction(face, uv).normalized
                 let facing = d.dot(n).max(0.0)
-                total = total + light_of(kind as i32, d, sun) * (weight * facing / f32::PI)
+                total = total
+                    + light_of(kind as i32, d, Bodies::of_sun(sun), SkyLook::default()) * (weight * facing / f32::PI)
             }
         }
     }
@@ -142,7 +224,7 @@ fn the_harmonics_give_the_irradiance_summing_the_sky_does() {
         vec3(0.577, 0.577, 0.577)
     ]
     for kind in [SkyKind::Gradient, SkyKind::Atmosphere] {
-        let harmonics = Harmonics::of(kind, sun)
+        let harmonics = Harmonics::of(kind, Bodies::of_sun(sun), SkyLook::default())
         for i in 0..ways.len {
             let n = ways[i].normalized
             let got = harmonics.irradiance(n)

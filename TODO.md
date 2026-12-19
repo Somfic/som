@@ -1420,3 +1420,15 @@ False errors (safe, but rejected):
 ### Found adding the fire's look (2026-12-19)
 
 - [ ] A vector can't be put into text: `"{early}"` with `early: Vec3` fails with "`Vector<3, f32>` can't be written into text". Expected `vec3(…)` or `(x, y, z)`, as for a tuple. Wrote its components out by hand in `packages/rndr/particles/tests.som` (`what_cools_reddens`).
+
+### Found making sunsets prettier (2026-12-19)
+
+- [ ] `som test packages/rndr` on the M1: `rndr::post::the_exposure_is_measured_from_the_matte_light_…` fails at HEAD too (and now `the_sky_counts_for_its_weight_…`): in the forked
+  child, the first `gpu.fill` pipeline fails with "Metal: Unable to reach MTLCompilerService … Connection init failed at lookup", while the other 404 tests, GPU ones included, pass. Not the
+  sandbox (the same without it). Likely XPC not working after `fork` without `exec` (std/testing.som), for shaders Metal has to compile rather than finds cached; why only these two is open.
+  A test runner that `exec`s itself per test (or `posix_spawn`) would avoid it.
+- [ ] The sky's "made" shader (`packages/rndr/scene/sky.som`) failed to compile on the M1 once the moon's sky was added beside the sun's: "Compilation failed due to an
+  interrupted connection: XPC_ERROR_CONNECTION_INTERRUPTED" from `MTLCompilerService`. Metal inlines every call and unrolls the fixed loops: a 32-step march with two 8-step
+  `sun_left` marches in each step, for two bodies, twice each (the ground's light from overhead), was about 2,000 copies of the inner step. Worked round by lighting the
+  ground from the sky at the horizon instead of marching overhead. The fix: a transmittance look-up table (height by the sun's angle, as Hillaire's has), `sun_left` a
+  read of it, and the harmonics summed on the GPU from the cube instead of on the CPU (which marches 3456 directions each time the hour changes).

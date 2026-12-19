@@ -78,8 +78,8 @@ fn the_glow_of_one_blazing_pixel_is_capped_and_the_rest_of_the_light_is_kept_in_
 }
 
 /// The exposure `adapt_matte` settles on, from a `direct` that is `lit` on the left half of an image and the sky (weight 0) on the right, a `diffuse` that is `lit` on the left
-/// and as bright as `sky_diffuse` on the right, and long enough for it to have settled.
-fn matte_exposure(lit: f32, sky_diffuse: f32, sky_only: bool) -> f32 {
+/// and as bright as `sky_diffuse` on the right, a sky that is black and counted `sky_weight` times as much as what's drawn, and long enough for it to have settled.
+fn matte_exposure(lit: f32, sky_diffuse: f32, sky_only: bool, sky_weight: f32) -> f32 {
     let mut gpu = wgpu::Gpu::headless()
     let mut direct: gpu::Texture<Vec4, gpu::Half> = gpu.blank(16, 16)
     let mut diffuse: gpu::Texture<Vec4, gpu::Half> = gpu.blank(16, 16)
@@ -89,8 +89,15 @@ fn matte_exposure(lit: f32, sky_diffuse: f32, sky_only: bool) -> f32 {
     gpu.fill(&mut diffuse, (p) => if p.x < 8 { vec4(lit * 0.5, lit * 0.5, lit * 0.5, 1.0) } else {
         vec4(sky_diffuse, sky_diffuse, sky_diffuse, 1.0)
     })
+    let sky: gpu::Cube<Color<Translucent, Linear>> = gpu.cube(4, 1)
+    let camera = gpu::Camera::looking(vec3(0.0, 0.0, 0.0), vec3(1.0, 0.0, 0.0))
     let mut exposure = Exposure::new(&mut gpu)
-    exposure.adapt_matte(&mut gpu, &direct, &diffuse, 100.0)
+    exposure.adapt_matte(
+        &mut gpu
+        &Metered { direct, diffuse, sky, camera }
+        Metering { sky: sky_weight, dimming: 0.0 }
+        100.0
+    )
     let mut got: List<f32> = List::empty()
     got.push(0.0)
     gpu.read(&exposure.value, got.as_slice_mut())
@@ -100,13 +107,22 @@ fn matte_exposure(lit: f32, sky_diffuse: f32, sky_only: bool) -> f32 {
 @test
 fn the_exposure_is_measured_from_the_matte_light_where_something_is_drawn_and_not_from_the_sky() {
     // The lit half's light, direct and diffuse added, makes the average 0.03: the exposure that makes it `KEY`, 0.12, is 4, whatever the sky's half has.
-    let quiet = matte_exposure(0.03, 0.0, false)
+    let quiet = matte_exposure(0.03, 0.0, false, 0.0)
     assert((quiet - 4.0).abs() < 0.1, "from the lit half: {quiet}")
-    let bright_sky = matte_exposure(0.03, 50.0, false)
+    let bright_sky = matte_exposure(0.03, 50.0, false, 0.0)
     assert((bright_sky - quiet).abs() < 0.01, "the sky's light isn't measured: {bright_sky}, {quiet}")
-    // With nothing drawn there is nothing to measure, and the exposure stays as it was: 1.
-    let nothing = matte_exposure(0.03, 50.0, true)
+    // With nothing drawn and the sky not counted there is nothing to measure, and the exposure stays as it was: 1.
+    let nothing = matte_exposure(0.03, 50.0, true, 0.0)
     assert(nothing == 1.0, "nothing drawn: {nothing}")
+}
+
+@test
+fn the_sky_counts_for_its_weight_when_the_exposure_is_measured() {
+    // The sky is black: counted at all, it makes the average darker and the exposure brighter, and the more so the more it counts; the diffuse light where it is isn't what's measured there.
+    let without = matte_exposure(0.03, 50.0, false, 0.0)
+    let some = matte_exposure(0.03, 50.0, false, 0.1)
+    let all = matte_exposure(0.03, 50.0, false, 1.0)
+    assert(some > without * 1.2 && all > some, "the sky counted 0, 0.1 and 1: {without}, {some}, {all}")
 }
 
 /// Frame `frame` of `history`, begun and ended at once: whether it started from nothing, and how much of it a frame is of the average (`invalidate`d first if `drop`).

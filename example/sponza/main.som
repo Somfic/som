@@ -973,7 +973,7 @@ fn main() {
         if air.update(&mut gpu, scene_sun.sun, foggy) { frame.accumulated = 0 }
         let sky = air.sky()
         frame.sky = sky
-        frame.sun = sky.sun
+        frame.sun = sky.light.way
         rt_frame.sky = sky
         // The one resolution setting, for both renderers.
         frame.render_scale = rt_frame.settings.render_scale
