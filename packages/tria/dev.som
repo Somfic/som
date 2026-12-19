@@ -1369,6 +1369,7 @@ fn sky_look_options(ctx: CuiCtx, look: &mut scene::SkyLook) {
     post_slider(ctx, "Moon face", &mut l.moon, 0.0, 2.0, 0.01)
     post_slider(ctx, "Moon size", &mut l.moon_width, 0.005, 0.15, 0.001)
     post_slider(ctx, "Stars", &mut l.stars, 0.0, 4.0, 0.05)
+    post_slider(ctx, "Star contrast", &mut l.star_contrast, 0.1, 10.0, 0.05)
     let plain: CuiButtonOpts = zeroed()
     if cui_button_ex(ctx, "Prettier sunsets", &plain) { l = scene::SkyLook::default() }
     if cui_button_ex(ctx, "Earth's air", &plain) { l = scene::SkyLook::physical() }
