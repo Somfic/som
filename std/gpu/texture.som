@@ -135,7 +135,7 @@ impl<T: Texel> Holds<T> for Float {
 }
 
 impl<T: Texel + FourChannels> Holds<T> for Rgb10A2 {
-    fn kind() -> Stored? = Stored::Rgb10A2
+    fn kind() -> Stored? = Rgb10A2
 }
 
 impl Holds<Color> for Bc1 {
