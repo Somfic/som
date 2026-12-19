@@ -91,7 +91,7 @@ impl DrawTimer {
 /// `Span`'s or a `Shader`'s `ms` says. Made only where the GPU can say.
 mod struct Timer {
     mod made: bool
-    queries: WGPUQuerySetImpl
+    mod queries: WGPUQuerySetImpl
     resolved: WGPUBufferImpl
     /// The reading its timestamps are on their way back in, one past its slot; 0 if none.
     reading: usize
