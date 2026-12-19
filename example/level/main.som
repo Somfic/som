@@ -15,7 +15,7 @@ use materials
 // The man is a ragdoll: it falls onto the level (the level's triangles are solid in a Jolt world) and its joints are pulled to NASA's neutral body posture. The left mouse picks up a bone of it
 // and carries it about; G puts gravity on and off (in zero g it drifts to the posture), and the Physics entity in the Scene panel has the same, with how strong the joints' tension is.
 // It starts before the castle's gate, the player facing it and seen through his eyes (`V` lets the camera go to fly free, W, A, S, D, the mouse, Space and Shift, and takes it back; `SOM_THIRD_PERSON=1` starts behind him, `V` going between that and his eyes), with the debug screen hidden (F1); `SOM_VIEW=lanes` looks at the ramps and stairs as it used to start.
-// `SOM_SELECT=Man` picks that entity in the Scene panel (F1) at the start. `SOM_VIEW=side` looks along the lanes, from the end, at the ramps and stairs in profile; `SOM_VIEW=tunnel` from inside the ceiling's tunnel;
+// `SOM_SELECT=Man` picks that entity in the Scene panel (F1) at the start. `SOM_VIEW=fire` close at the fire; `SOM_VIEW=side` looks along the lanes, from the end, at the ramps and stairs in profile; `SOM_VIEW=tunnel` from inside the ceiling's tunnel;
 // `SOM_VIEW=close` at the ramps and stairs from the floor in front of them, where their materials show; `SOM_VIEW=high` over the floor, from sixty
 // metres up. `SOM_VIEW=castle` at the castle behind the start, its walls of stone looked into (parallax occlusion mapping); `SOM_VIEW=wall` along its front wall,
 // close, where the stones stand out of the mortar most; `SOM_VIEW=courtyard` inside it; `SOM_VIEW=stairs` at the stairs up to its wall-walk; `SOM_VIEW=above` over the whole of it; `SOM_VIEW=breach` at where it was breached; `SOM_VIEW=walk` on the front wall's walk, at the door into the tower at its end.
@@ -218,6 +218,7 @@ fn main() {
     if view == "lanes" {
         camera = gpu::Camera::looking(vec3(-14.0, 5.5, 0.0), vec3(6.0, 0.3, 0.0)).range(0.05, 12000.0)
     }
+    if view == "fire" { camera = gpu::Camera::looking(vec3(-12.5, 1.3, 3.2), vec3(-15.0, 0.6, 1.5)).range(0.05, 12000.0) }
     if view == "side" { camera = gpu::Camera::looking(vec3(8.5, 1.6, -18.0), vec3(8.5, 1.2, 0.0)).range(0.05, 12000.0) }
     if view == "high" {
         camera = gpu::Camera::looking(vec3(-14.0, 60.0, 0.0), vec3(500.0, 40.0, 0.0)).range(0.05, 12000.0)
@@ -253,42 +254,13 @@ fn main() {
     if view == "walk" {
         camera = gpu::Camera::looking(vec3(-23.3, 9.7, 5.0), vec3(-23.0, 9.0, 13.0)).range(0.05, 12000.0)
     }
-    // A fire on the ground to the left of the way to the gate, to try the particles by: flames that rise and shrink, and embers that drift up and about.
-    // `SOM_FIRE=0` leaves it out.
+    // A fire on the ground to the left of the way to the gate: flames, embers, smoke and a flickering light. `SOM_FIRE=0` leaves it out.
     let fire_text: string? = io::get_env("SOM_FIRE")
     if fire_text != "0" {
         let fire = world.spawn()
         world.add(fire, ecs::Name::of("Fire"))
-        world.add(fire, Transform::at(vec3(-15.0, 0.0, 1.5)))
-        let mut flames = particles::Emit::point(vec3(0.0, 0.05, 0.0), 0)
-        flames.spread = 0.15
-        flames.velocity = vec3(0.0, 0.6, 0.0)
-        flames.scatter = 0.3
-        flames.colour = vec3(1.2, 0.4, 0.08)
-        flames.size = 0.15
-        flames.grow = 0.4
-        flames.life = 1.0
-        flames.life_spread = 0.4
-        flames.drag = 1.0
-        flames.rise = 3.5
-        flames.swirl = 2.0
-        world.add(fire, Emitter::new(500.0, flames))
-        let embers = world.spawn()
-        world.add(embers, ecs::Name::of("Embers"))
-        world.add(embers, Transform::identity())
-        let mut sparks = particles::Emit::point(vec3(0.0, 0.1, 0.0), 0)
-        sparks.spread = 0.2
-        sparks.velocity = vec3(0.0, 1.5, 0.0)
-        sparks.scatter = 1.0
-        sparks.colour = vec3(6.0, 2.0, 0.4)
-        sparks.size = 0.015
-        sparks.life = 2.0
-        sparks.life_spread = 0.5
-        sparks.drag = 0.5
-        sparks.rise = 1.2
-        sparks.swirl = 6.0
-        world.add(embers, Emitter::new(25.0, sparks))
-        world.set_parent(embers, fire)
+        world.add(fire, Transform::at(vec3(-15.0, 0.05, 1.5)))
+        world.add(fire, Fire::new(0.6))
     }
 
     let camera_entity = world.spawn()
@@ -459,6 +431,7 @@ fn main() {
         game.scripts.add<Eye>()
     }
     game.scripts.add<Castings>()
+    game.scripts.add<Fire>()
     game.scripts.add<Simulation>()
     game.run()
 }

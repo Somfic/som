@@ -1,6 +1,9 @@
-//! What glows over the picture once it's put together: the particles (`rndr::particles`), each a soft disc facing the eye that adds its light to what's
-//! behind it, so they need no sorting. They're drawn with no depth test into a target of their own, each fading out as it nears what the G-buffer
-//! has behind it, so it meets a wall or the floor softly and isn't seen through what's in front of it; then the target is added to the picture.
+//! What glows or hangs in the air over the picture once it's put together: the particles (`rndr::particles`), each a soft disc facing the eye, its edge
+//! torn by noise as it ages if it's ragged, that adds its light to what's behind it and, if it's smoke, hides some of it (laid over it, its colour
+//! premultiplied). A glow hides nothing, so glows need no sorting; smoke is thin enough that its order hardly shows. They're drawn with no depth test,
+//! each fading out as it nears what the G-buffer has behind it, so it meets a wall or the floor softly and isn't seen through what's in front of it.
+
+use som::noise
 
 use som::gpu
 use wgpu
@@ -24,27 +27,34 @@ struct Sprites {
     pub view: gbuffer::View
     pub surfaces: gbuffer::Surfaces
     pub fog: scene::Fog
+    /// The light that falls on smoke from every way, the sun's and the sky's, as it sends it on to the eye.
+    pub lit: Vec3
     /// Whether the air was put over the picture, so the light of what is far is dimmed by it too; and the picture's size, in pixels.
     pub air: bool
     pub width: f32
     pub height: f32
 }
 
-/// What a corner of a particle passes on: where on its disc it is, where it is in the world, the light it gives there and how big it is.
+/// What a corner of a particle passes on: where on its disc it is, where it is in the world, the light it gives there and how big it is; how much it
+/// hides of what's behind and its colour there (smoke); and how ragged its edge is, how far through its life it is and which it is, for the noise
+/// that tears the edge.
 struct Glow {
     pub corner: Vec2
     pub position: Vec3
     pub light: Vec3
     pub radius: f32
+    pub dust: Vec3
+    pub opacity: f32
+    pub ragged: f32
+    pub age: f32
+    pub seed: f32
 }
-
-/// How bright a particle is `t` of the way through its life: brightening over its first tenth, then fading to nothing.
-mod fn brightness(t: f32) -> f32 = (t / 0.1).min(1.0) * (1.0 - t) * (1.0 - t)
 
 /// A corner of the square the living particle this instance is drawn on, turned to face the eye. A dead one's corners are all in one place, behind
 /// it, so it draws nothing.
 fn place_sprite(c: Corner, u: &Sprites) -> gpu::Vertex<Glow> {
-    let p = u.particles.clamped(u.alive.clamped(gpu::instance() as usize) as usize)
+    let slot = u.alive.clamped(gpu::instance() as usize)
+    let p = u.particles.clamped(slot as usize)
     let camera = u.view.camera
     if !(p.age < p.life) {
         return gpu::Vertex {
@@ -54,12 +64,27 @@ fn place_sprite(c: Corner, u: &Sprites) -> gpu::Vertex<Glow> {
                 position: vec3(0.0, 0.0, 0.0)
                 light: vec3(0.0, 0.0, 0.0)
                 radius: 0.0
+                dust: vec3(0.0, 0.0, 0.0)
+                opacity: 0.0
+                ragged: 0.0
+                age: 0.0
+                seed: 0.0
             }
         }
     }
     let t = p.age / p.life
     let radius = p.size * (1.0 + (p.grow - 1.0) * t)
-    let position = p.position + camera.right * (c.corner.x * radius) + camera.up * (c.corner.y * radius)
+    // Its square's up the way it moves as the eye sees it, longer the faster it goes if it stretches; upright if it's still or stretches not.
+    let across_eye = p.velocity - camera.forward * p.velocity.dot(camera.forward)
+    let speed = across_eye.length
+    let mut up = camera.up
+    let mut long = radius
+    if p.stretch > 0.0 && speed > 0.001 {
+        up = across_eye / speed
+        long = radius + speed * p.stretch
+    }
+    let side = up.cross(camera.forward).normalized
+    let position = p.position + side * (c.corner.x * radius) + up * (c.corner.y * long)
     let d = position - camera.eye
     // The air between the eye and it, as the glass takes it: what it gives is dimmed by as much as gets through.
     let distance = d.length
@@ -67,16 +92,34 @@ fn place_sprite(c: Corner, u: &Sprites) -> gpu::Vertex<Glow> {
     gpu::Vertex {
         // As `gbuffer::project` places a corner, the frame's jitter with it.
         position: camera.clip(position, u.view.aspect, u.view.jitter)
-        passed: Glow { corner: c.corner, position, light: p.colour * (brightness(t) * through), radius }
+        passed: Glow {
+            corner: c.corner
+            position
+            light: particles::light_of(p, t) * through
+            radius
+            dust: p.dust * u.lit * through
+            opacity: particles::opacity_of(p, t) * through
+            ragged: p.ragged
+            age: t
+            // A number of its own for its noise: its slot, spread out.
+            seed: (slot % 251) as f32 * 7.31
+        }
     }
 }
 
-/// Each pixel of a particle's disc: brightest in its middle and nothing at its edge, faded out where what's behind it is within its radius, and not
-/// drawn where that is in front.
+/// Each pixel of a particle's disc: thickest in its middle and nothing at its edge, the edge eaten in by noise that rises through it as it ages if it's
+/// ragged, faded out where what's behind it is within its radius, and not drawn where that is in front. Its light added, and what's behind hidden as
+/// much as it's smoke, its own colour in its place.
 fn shade_sprite(g: Glow, u: &Sprites) -> Color<Linear, Translucent> {
     let r2 = g.corner.dot(g.corner)
     if r2 >= 1.0 { gpu::discard() }
-    let shape = (1.0 - r2) * (1.0 - r2)
+    let mut shape = (1.0 - r2) * (1.0 - r2)
+    if g.ragged > 0.0 {
+        let n = noise::value(vec3(g.corner.x * 2.5 + g.seed, g.corner.y * 2.5 - g.age * 4.0, g.seed * 0.37))
+        let left = 1.0 - r2.sqrt() - g.ragged * (0.25 + 0.6 * g.age) * n
+        if left <= 0.0 { gpu::discard() }
+        shape = shape * (left / 0.35).min(1.0)
+    }
     let camera = u.view.camera
     let pixel = gpu::pixel()
     let here = vec2i(pixel.x.min(u.width - 1.0) as i32, pixel.y.min(u.height - 1.0) as i32)
@@ -86,8 +129,16 @@ fn shade_sprite(g: Glow, u: &Sprites) -> Color<Linear, Translucent> {
         let behind = (u.surfaces.position(here) - camera.eye).dot(camera.forward) - ahead
         soft = (behind / g.radius.max(0.0001)).clamp(0.0, 1.0)
     }
-    let light = g.light * (shape * soft)
-    linear(light.x, light.y, light.z).with_alpha(0.0)
+    let hides = g.opacity * shape * soft
+    let light = g.light * (shape * soft) + g.dust * hides
+    linear(light.x, light.y, light.z).with_alpha(hides)
+}
+
+/// The light smoke under `sky` sends on, for each share of it it does: a quarter of the sun's, as much as a puff sends the eye's way whichever way it's lit
+/// from (more from a sun overhead, which lights more of what the eye sees), and the sky's from all round.
+mod fn smoke_light(sky: scene::Sky) -> Vec3 {
+    let sun = vec3(sky.sun_light.r, sky.sun_light.g, sky.sun_light.b) * (0.15 + 0.15 * sky.sun.y.max(0.0))
+    sun + sky.harmonics.c0 * 0.2820948
 }
 
 /// Draws every pool of particles the frame shows onto the picture, each adding its light to it.
@@ -99,7 +150,7 @@ pub struct Sprinkle {
 
 impl Sprinkle {
     pub fn new(gpu: &mut wgpu::Gpu) -> Sprinkle {
-        let material = wgpu::Material::new(place_sprite, shade_sprite).blend(wgpu::Blend::Added).depth_test(
+        let material = wgpu::Material::new(place_sprite, shade_sprite).blend(wgpu::Blend::Over).depth_test(
             wgpu::DepthTest::Off
         )
         let corners = [
@@ -136,7 +187,9 @@ impl pipeline::Pass<realtime::Frame> for Sprinkle {
             jitter: surfaces::jitter_in_clip(frame.gbuffer.jitter, width as f32, height as f32)
             kinds: 0.0
         }
-        // Each adds its light, with no alpha: straight onto the picture, which is what it would be laid over.
+        // Each adds its light and smoke hides some of the picture, straight onto it, which is what it would be laid over.
+        let sky = frame.sky
+        let lit = smoke_light(sky)
         self.time.begin(gpu)
         for pointer in &frame.particles {
             let pool = pointer.at(0)
@@ -146,6 +199,7 @@ impl pipeline::Pass<realtime::Frame> for Sprinkle {
                 view: seen
                 surfaces: frame.gbuffer.surfaces
                 fog: frame.sky.fog
+                lit
                 air: frame.output.air
                 width: width as f32
                 height: height as f32
