@@ -284,103 +284,107 @@ impl<T: Texel, S: Holds<T>> Texture<T, S> {
 
 /// Pictures of one size one on another on the GPU, `layers` of them, each with `levels` mipmap
 /// levels: for what a shader picks among by number, the pictures of a material, the lights of a
-/// scene. Drawn to a layer at a time (`Material::draw_to_layer`) or filled with pictures. Which
-/// one it is, `id`, is the graphics library's.
+/// scene. Each pixel read as `T` and kept as `S`, as a `Texture`'s is. Drawn to a layer at a time
+/// (a `wgpu::Layer`) or filled with pictures. Which one it is, `id`, is the graphics library's.
 @Copy
-pub struct TextureArray {
+pub struct TextureArray<T: Texel = Color<Translucent>, S: Holds<T> = T::Storage> {
     pub id: u32
     pub width: i32
     pub height: i32
     pub layers: i32
     pub levels: i32
-    /// Whether its pixels are 16-bit floats, which can be well over 1 (light), not bytes.
-    pub hdr: bool
 }
 
-impl TextureArray {
-    /// Layer `layer`'s colour at `uv`, each from 0 to 1 across it: the nearest pixel. Only on the
-    /// GPU.
-    pub fn sample(&self, uv: Vec2, layer: i32) -> Color<Translucent> {
+impl<T: Texel, S: Holds<T>> TextureArray<T, S> {
+    /// Layer `layer`'s pixel at `uv`, each from 0 to 1 across it: the nearest. Only on the GPU.
+    pub fn sample(&self, uv: Vec2, layer: i32) -> T {
         @if GPU {
-            return wgsl::textureSampleArray(self, uv, layer) as Color<Translucent>
+            return T::of(wgsl::textureSampleArray(self, uv, layer))
         } else {
             @fail "a texture is only sampled on the GPU"
         }
     }
 
-    /// Layer `layer`'s colour at `uv`, smoothed as `Texture::sample_smooth` smooths: only in a
+    /// Layer `layer`'s pixel at `uv`, smoothed as `Texture::sample_smooth` smooths: only in a
     /// fragment shader, where every pixel of a triangle gets to it.
-    pub fn sample_smooth(&self, uv: Vec2, layer: i32) -> Color<Translucent> {
+    pub fn sample_smooth(&self, uv: Vec2, layer: i32) -> T {
         @if GPU {
-            return wgsl::textureSampleArraySmooth(self, uv, layer) as Color<Translucent>
+            return T::of(wgsl::textureSampleArraySmooth(self, uv, layer))
         } else {
             @fail "a texture is only sampled on the GPU"
         }
     }
 
-    /// Layer `layer`'s colour at `uv` at mipmap level `lod`, blended between the levels either side
+    /// Layer `layer`'s pixel at `uv` at mipmap level `lod`, blended between the levels either side
     /// of it: anywhere on the GPU.
-    pub fn sample_lod(&self, uv: Vec2, layer: i32, lod: f32) -> Color<Translucent> {
+    pub fn sample_lod(&self, uv: Vec2, layer: i32, lod: f32) -> T {
         @if GPU {
-            return wgsl::textureSampleArrayLod(self, uv, layer, lod) as Color<Translucent>
+            return T::of(wgsl::textureSampleArrayLod(self, uv, layer, lod))
         } else {
             @fail "a texture is only sampled on the GPU"
         }
     }
 }
 
-impl From<&TextureArray> for Uniform {
-    fn from(value: &TextureArray) -> Uniform = Layers(*value)
+impl<T: Texel, S: Holds<T>> From<&TextureArray<T, S>> for Uniform {
+    fn from(value: &TextureArray<T, S>) -> Uniform = Layers(
+        TextureArray {
+            id: value.id
+            width: value.width
+            height: value.height
+            layers: value.layers
+            levels: value.levels
+        }
+    )
 }
 
 /// Six square pictures, `size` across, that are the sides of a cube, looked at from its middle
 /// along a direction: the light all round a place, a sky, a reflection. Each side has `levels`
-/// mipmap levels, from the picture to a pixel. Drawn to a face at a time
-/// (`Material::draw_to_face`). The sides are +x, -x, +y, -y, +z, -z, numbered from 0, as WebGPU has
-/// them. Which one it is, `id`, is the graphics library's.
+/// mipmap levels, from the picture to a pixel, each pixel read as `T` and kept as `S`, as a
+/// `Texture`'s is. Drawn to a face at a time (a `wgpu::Face`). The sides are +x, -x, +y, -y, +z,
+/// -z, numbered from 0, as WebGPU has them. Which one it is, `id`, is the graphics library's.
 @Copy
-pub struct Cube {
+pub struct Cube<T: Texel = Color<Translucent>, S: Holds<T> = T::Storage> {
     pub id: u32
     pub size: i32
     pub levels: i32
-    /// Whether its pixels are 16-bit floats, which can be well over 1 (light), not bytes.
-    pub hdr: bool
 }
 
-impl Cube {
-    /// The colour looking along `dir`, which needn't be a length of 1: the nearest pixel. Only on
-    /// the GPU.
-    pub fn sample(&self, dir: Vec3) -> Color<Translucent> {
+impl<T: Texel, S: Holds<T>> Cube<T, S> {
+    /// The pixel looking along `dir`, which needn't be a length of 1: the nearest. Only on the GPU.
+    pub fn sample(&self, dir: Vec3) -> T {
         @if GPU {
-            return wgsl::textureSampleCube(self, dir) as Color<Translucent>
+            return T::of(wgsl::textureSampleCube(self, dir))
         } else {
             @fail "a cube is only sampled on the GPU"
         }
     }
 
-    /// The colour along `dir`, smoothed: blended between pixels and, in a fragment shader where
+    /// The pixel along `dir`, smoothed: blended between pixels and, in a fragment shader where
     /// every pixel of a triangle gets to it, between mipmap levels.
-    pub fn sample_smooth(&self, dir: Vec3) -> Color<Translucent> {
+    pub fn sample_smooth(&self, dir: Vec3) -> T {
         @if GPU {
-            return wgsl::textureSampleCubeSmooth(self, dir) as Color<Translucent>
+            return T::of(wgsl::textureSampleCubeSmooth(self, dir))
         } else {
             @fail "a cube is only sampled on the GPU"
         }
     }
 
-    /// The colour along `dir` at mipmap level `lod`: 0 the whole picture, and each more a half as
+    /// The pixel along `dir` at mipmap level `lod`: 0 the whole picture, and each more a half as
     /// far across, so a rougher reflection looks along a blurrier one. Anywhere on the GPU.
-    pub fn sample_lod(&self, dir: Vec3, lod: f32) -> Color<Translucent> {
+    pub fn sample_lod(&self, dir: Vec3, lod: f32) -> T {
         @if GPU {
-            return wgsl::textureSampleCubeLod(self, dir, lod) as Color<Translucent>
+            return T::of(wgsl::textureSampleCubeLod(self, dir, lod))
         } else {
             @fail "a cube is only sampled on the GPU"
         }
     }
 }
 
-impl From<&Cube> for Uniform {
-    fn from(value: &Cube) -> Uniform = Cube(*value)
+impl<T: Texel, S: Holds<T>> From<&Cube<T, S>> for Uniform {
+    fn from(value: &Cube<T, S>) -> Uniform = Uniform::Cube(
+        Cube { id: value.id, size: value.size, levels: value.levels }
+    )
 }
 
 /// A depth picture on the GPU, drawn to by `Material::draw_depth` from a light's point of view, and
@@ -423,7 +427,6 @@ impl From<&DepthMap> for Uniform {
     fn from(value: &DepthMap) -> Uniform = Depth(*value)
 }
 
-/// Any texture: what's bound is the texture, however it's kept.
 impl<T: Texel, S: Holds<T> + Writable<T>> Texture<T, S> {
     /// It, for a kernel to write: as a uniform, a texture it stores pixels to with `set` and
     /// can't read, as WebGPU has it. Only one kept as a kernel can write it, `Writable`, and
@@ -458,6 +461,7 @@ impl<T: Texel, S: Writable<T>> From<&Written<T, S>> for Uniform {
     fn from(value: &Written<T, S>) -> Uniform = Written(value.id)
 }
 
+/// Any texture: what's bound is the texture, however it's kept.
 impl<T: Texel, S: Holds<T>> From<&Texture<T, S>> for Uniform {
     fn from(value: &Texture<T, S>) -> Uniform = Texture(
         Texture { id: value.id, width: value.width, height: value.height }

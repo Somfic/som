@@ -121,7 +121,11 @@ impl<'a> Resolver<'a> {
         let params = (alias.generics.iter().enumerate())
             .map(|(index, g)| {
                 let value = g.ty.is_some();
-                self.define_at(&g.name, DefKind::AliasParam { index, value }, m)
+                let param = self.define_at(&g.name, DefKind::AliasParam { index, value }, m);
+                if let Some(ty) = g.ty {
+                    self.names.set_value_type(param, ty);
+                }
+                param
             })
             .collect();
         self.names.add_alias(def, params);

@@ -397,7 +397,7 @@ impl Frame {
                 materials: gpu.buffer(1)
                 lamps: gpu.buffer(MOST_LIGHTS)
                 looks: tracing::Looks {
-                    albedos: gpu.texture_array(1, 1, 1, 1, true)
+                    albedos: gpu.texture_array(1, 1, 1, 1)
                     uvs: gpu.buffer(1)
                     normals: gpu.buffer(1)
                 }

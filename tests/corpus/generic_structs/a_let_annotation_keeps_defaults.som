@@ -1,0 +1,12 @@
+// expect: exit 3
+
+/// A struct written without its arguments in a `let` is that struct with its defaults, when
+/// every parameter has one: `Holder` is `Holder<i32>`, though `make` could make any.
+struct Holder<T = i32> { value: T }
+
+fn make<T: Default>() -> Holder<T> = Holder { value: T::default() }
+
+fn main() -> i32 {
+    let h: Holder = make()
+    h.value + 3
+}

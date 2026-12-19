@@ -26,9 +26,9 @@ pub enum DepthTest {
 /// Somewhere a material whose kind is `K` draws to, given to `Material::draw`: a material drawn
 /// to what it can't draw doesn't compile. The kind of one made by `Material::new`, `plain` or
 /// `closures` is what its fragment shader gives. A screen colour, `Color` or
-/// `Color<Translucent>`, goes to the screen, a `Target`, a `Layer` or a `Face`; light,
-/// `Color<Linear>`, only to the last three, to be tone mapped before it's shown; a struct `T`
-/// of numbers to an `Image<T>`. One made by `Material::depth` draws depths, `DepthOnly`.
+/// `Color<Translucent>`, goes to the screen; anything a texture reads, `T`, to a texture of `T`,
+/// or a `Layer` or `Face` of one; a struct `T` of numbers to an `Image<T>`. One made by
+/// `Material::depth` draws depths, `DepthOnly`.
 pub trait Destination<K> {
     pub fn place(self) -> Place
 }
@@ -38,8 +38,8 @@ pub enum Place {
     Screen
     Clip(Clip)
     Texture(u32)
-    Layer(Layer)
-    Face(Face)
+    Layer(Layered)
+    Face(Layered)
     Depths(DepthLayer)
     Image(gpu::Image<u32>, Items)
     ImageDepths(gpu::Image<u32>, Items)
@@ -68,18 +68,66 @@ pub struct Clip {
 /// to transparent black first (`Gpu::clear_layer` clears it for the next), the others are drawn
 /// over what's there, with no depth test.
 @Copy
-pub struct Layer {
-    pub array: gpu::TextureArray
+pub struct Layer<T: gpu::Texel = Color<Translucent>, S: gpu::Holds<T> = T::Storage> {
+    pub array: gpu::TextureArray<T, S>
     pub layer: i32
     pub level: i32
 }
 
 /// A `Layer`, of face `face` (0 to 5: +x, -x, +y, -y, +z, -z) at mipmap level `level` of `cube`.
 @Copy
-pub struct Face {
-    pub cube: gpu::Cube
+pub struct Face<T: gpu::Texel = Color<Translucent>, S: gpu::Holds<T> = T::Storage> {
+    pub cube: gpu::Cube<T, S>
     pub face: i32
     pub level: i32
+}
+
+/// A layer or face drawn to, as a draw needs it: the texture `id` of `layers` (6 for a cube),
+/// `width` by `height` at level 0 with `levels` levels, in `format`.
+@Copy
+pub struct Layered {
+    pub id: u32
+    pub width: i32
+    pub height: i32
+    pub layers: i32
+    pub levels: i32
+    pub layer: i32
+    pub level: i32
+    pub format: WGPUTextureFormat
+}
+
+/// The format of a texture of `T`s `channels` to a pixel, kept as `S`.
+fn kept_as<T, S: gpu::Holds<T>>(channels: usize) -> WGPUTextureFormat = format_of(
+    channels
+    S::kind() else gpu::Stored::Byte
+)
+
+impl<T: gpu::Texel, S: gpu::Holds<T>> Layer<T, S> {
+    /// It as a draw needs it, in `format`.
+    fn layered(self, format: WGPUTextureFormat) -> Layered = Layered {
+        id: self.array.id
+        width: self.array.width
+        height: self.array.height
+        layers: self.array.layers
+        levels: self.array.levels
+        layer: self.layer
+        level: self.level
+        format
+    }
+}
+
+impl<T: gpu::Texel, S: gpu::Holds<T>> Face<T, S> {
+    /// It as a draw needs it, in `format`.
+    fn layered(self, format: WGPUTextureFormat) -> Layered = Layered {
+        id: self.cube.id
+        width: self.cube.size
+        height: self.cube.size
+        layers: 6
+        levels: self.cube.levels
+        layer: self.face
+        level: self.level
+        format
+    }
 }
 
 /// Layer `layer` of `map`, for depths: the first draw to it each frame clears it to 1 first
@@ -125,12 +173,44 @@ impl<C: ColorSpace, S: gpu::Holds<Color<Translucent, C>> + gpu::Drawable> Destin
     fn place(self) -> Place = Place::Texture(self.id)
 }
 
-impl<A: Alpha, S: ColorSpace> Destination<Color<A, S>> for Layer {
-    fn place(self) -> Place = Place::Layer(self)
+impl<T: gpu::Texel, S: gpu::Holds<T> + gpu::Drawable> Destination<T> for Layer<T, S> {
+    fn place(self) -> Place = Place::Layer(self.layered(kept_as<T, S>(T::channels())))
 }
 
-impl<A: Alpha, S: ColorSpace> Destination<Color<A, S>> for Face {
-    fn place(self) -> Place = Place::Face(self)
+/// An opaque colour into a layer that keeps alpha, 1 where it's drawn, as into a texture.
+impl<C: ColorSpace, S: gpu::Holds<Color<Translucent, C>> + gpu::Drawable> Destination<Color<Opaque, C>> for Layer<Color<Translucent, C>, S> {
+    fn place(self) -> Place = Place::Layer(
+        Layered {
+            id: self.array.id
+            width: self.array.width
+            height: self.array.height
+            layers: self.array.layers
+            levels: self.array.levels
+            layer: self.layer
+            level: self.level
+            format: kept_as<Color<Translucent, C>, S>(4)
+        }
+    )
+}
+
+impl<T: gpu::Texel, S: gpu::Holds<T> + gpu::Drawable> Destination<T> for Face<T, S> {
+    fn place(self) -> Place = Place::Face(self.layered(kept_as<T, S>(T::channels())))
+}
+
+/// An opaque colour into a face that keeps alpha, 1 where it's drawn, as into a texture.
+impl<C: ColorSpace, S: gpu::Holds<Color<Translucent, C>> + gpu::Drawable> Destination<Color<Opaque, C>> for Face<Color<Translucent, C>, S> {
+    fn place(self) -> Place = Place::Face(
+        Layered {
+            id: self.cube.id
+            width: self.cube.size
+            height: self.cube.size
+            layers: 6
+            levels: self.cube.levels
+            layer: self.face
+            level: self.level
+            format: kept_as<Color<Translucent, C>, S>(4)
+        }
+    )
 }
 
 impl Destination<DepthOnly> for DepthLayer {
@@ -442,8 +522,8 @@ impl<A, U, K> Material<A, U, K> {
             }
             Place::Clip(c) => self.draw_inner(gpu, mesh, uniforms, c.first, c.count, c.x, c.y, c.width, c.height, times)
             Place::Texture(id) => self.draw_target(gpu, gpu.drawable_of(id), mesh, uniforms, times)
-            Place::Layer(l) => self.draw_to_layer(gpu, &l.array, l.layer, l.level, mesh, uniforms, times)
-            Place::Face(f) => self.draw_to_face(gpu, &f.cube, f.face, f.level, mesh, uniforms, times)
+            Place::Layer(l) => self.draw_to_layer(gpu, l, LAYERS_ID, "a texture array", mesh, uniforms, times)
+            Place::Face(f) => self.draw_to_layer(gpu, f, CUBE_ID, "a cube", mesh, uniforms, times)
             Place::Depths(d) => self.draw_depth(gpu, &d.map, d.layer, mesh, uniforms, times)
             Place::Image(image, items) => {
                 let mut image = image
@@ -525,59 +605,32 @@ impl<A, U, K> Material<A, U, K> {
         wgpu_render_pass_encoder_release(pass)
     }
 
+    /// Draws to layer or face `at` of a texture array or cube, its id marked as `kind` and
+    /// named `what`.
     fn draw_to_layer(
         &mut self
         gpu: &mut Gpu
-        array: &gpu::TextureArray
-        layer: i32
-        level: i32
+        at: Layered
+        kind: u32
+        what: string
         mesh: &Mesh<A>
         uniforms: U
         times: Times
     ) {
-        if layer < 0 || layer >= array.layers || level < 0 || level >= array.levels {
-            @fail("a layer or level that the texture hasn't")
+        if at.layer < 0 || at.layer >= at.layers || at.level < 0 || at.level >= at.levels {
+            @fail("a layer or level that {what} hasn't")
         }
-        let slot = array.id as usize + (level * array.layers + layer) as usize
-        let across = (array.width >> level as u32).max(1)
-        let down = (array.height >> level as u32).max(1)
-        self.draw_layered(
-            gpu
-            slot
-            array.hdr
-            across
-            down
-            mesh
-            uniforms
-            times
-            LAYERS_ID | array.id
-            "a texture array"
-        )
-    }
-
-    fn draw_to_face(
-        &mut self
-        gpu: &mut Gpu
-        cube: &gpu::Cube
-        face: i32
-        level: i32
-        mesh: &Mesh<A>
-        uniforms: U
-        times: Times
-    ) {
-        if face < 0 || face >= 6 || level < 0 || level >= cube.levels {
-            @fail("a face or level that the cube hasn't")
-        }
-        let slot = cube.id as usize + (level * 6 + face) as usize
-        let across = (cube.size >> level as u32).max(1)
-        self.draw_layered(gpu, slot, cube.hdr, across, across, mesh, uniforms, times, CUBE_ID | cube.id, "a cube")
+        let slot = at.id as usize + (at.level * at.layers + at.layer) as usize
+        let across = (at.width >> at.level as u32).max(1)
+        let down = (at.height >> at.level as u32).max(1)
+        self.draw_layered(gpu, slot, at.format, across, down, mesh, uniforms, times, kind | at.id, what)
     }
 
     fn draw_layered(
         &mut self
         gpu: &mut Gpu
         slot: usize
-        hdr: bool
+        format: WGPUTextureFormat
         width: i32
         height: i32
         mesh: &Mesh<A>
@@ -592,7 +645,6 @@ impl<A, U, K> Material<A, U, K> {
         if mesh.index_count == 0 || times.nothing {
             return
         }
-        let format = if hdr { WGPUTextureFormat::RGBA16Float } else { WGPUTextureFormat::RGBA8Unorm }
         let mut packing = Packing::new()
         let into = &mut packing as *
         gpu::each_uniform(&uniforms, (i, name, value) => pack(into, value))

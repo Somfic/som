@@ -226,7 +226,7 @@ pub struct Model {
     /// `materials` on the GPU, for a shader that looks a part's up by its place.
     pub material_buffer: gpu::Buffer<Material>
     /// What a ray that meets the model finds the colour of a surface from: a small picture of each material's colour (`ALBEDO_SIZE` across, in linear light, tint in), and where each triangle is in it.
-    pub albedos: gpu::TextureArray
+    pub albedos: gpu::TextureArray<Color<Linear>>
     pub triangle_uvs: gpu::Buffer<TriangleUv>
     /// Which way the surface faces at each corner of each triangle, as `triangle_uvs` has them: what a ray that meets a smooth surface finds it bent by.
     pub triangle_normals: gpu::Buffer<TriangleNormals>
@@ -908,7 +908,7 @@ fn has_alpha(bytes: &[u8]) -> bool {
 /// `image`'s average colour in linear light: the squares of the channels' bytes, added up, near
 /// enough what their light adds up to. For what a surface keeps of the light that reaches it,
 /// where its picture can't be looked up.
-fn average_light(image: &image::Image) -> Color<ColorSpace::Linear> {
+fn average_light(image: &image::Image) -> Color<Linear> {
     let mut red: u64 = 0
     let mut green: u64 = 0
     let mut blue: u64 = 0
@@ -1204,15 +1204,15 @@ fn flat_corner(c: Flat, d: &Drawn) -> gpu::Vertex<Vec2> {
 }
 
 /// A pixel of a material's small picture: its picture there, smoothed over what the small pixel covers, in linear light, with the tint.
-fn flat_albedo(uv: Vec2, d: &Drawn) -> Color {
+fn flat_albedo(uv: Vec2, d: &Drawn) -> Color<Linear> {
     let seen = d.picture.sample_smooth(uv).rgb.to_linear()
-    rgb(seen.r * d.tint.x, seen.g * d.tint.y, seen.b * d.tint.z)
+    linear(seen.r * d.tint.x, seen.g * d.tint.y, seen.b * d.tint.z)
 }
 
 /// A small picture of each of `looks`' colour, a layer each: what a ray that meets the material takes its colour from (`Material::layer`).
-fn bake_albedos(gpu: &mut wgpu::Gpu, looks: &List<Look>) -> gpu::TextureArray {
+fn bake_albedos(gpu: &mut wgpu::Gpu, looks: &List<Look>) -> gpu::TextureArray<Color<Linear>> {
     let layers = looks.len.max(1)
-    let array = gpu.texture_array(ALBEDO_SIZE, ALBEDO_SIZE, layers as i32, 1, true)
+    let array: gpu::TextureArray<Color<Linear>> = gpu.texture_array(ALBEDO_SIZE, ALBEDO_SIZE, layers as i32, 1)
     let corners = [
         Flat { position: vec2(-1.0, -1.0) }
         Flat { position: vec2(1.0, -1.0) }

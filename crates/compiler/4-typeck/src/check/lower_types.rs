@@ -336,16 +336,21 @@ impl Checker<'_> {
         span: Span,
     ) -> Vec<TypeId> {
         let params = self.names.struct_params(s);
-        // `List` in a `let` annotation: what they are is worked out from the value.
-        if args.is_empty() && !params.is_empty() && self.hints.omitted_args_ok {
+        let defaults: Vec<Option<Id<TypeExpr>>> = (self.ast.structs[s].generics.iter())
+            .map(|g| g.default)
+            .collect();
+        // `List` in a `let` annotation: what they are is worked out from the value. One whose
+        // every parameter has a default, `gpu::Texture`, is that type, as it is anywhere.
+        if args.is_empty()
+            && !params.is_empty()
+            && self.hints.omitted_args_ok
+            && defaults.iter().any(Option::is_none)
+        {
             return (0..params.len())
                 .map(|_| self.u.fresh(VarKind::Any))
                 .collect();
         }
         let params = params.to_vec();
-        let defaults: Vec<Option<Id<TypeExpr>>> = (self.ast.structs[s].generics.iter())
-            .map(|g| g.default)
-            .collect();
         self.place_and_fill(def, &params, &defaults, args, span)
     }
 

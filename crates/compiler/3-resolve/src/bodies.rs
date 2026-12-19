@@ -135,6 +135,9 @@ impl<'a> Resolver<'a> {
                 value: param.ty.is_some(),
             };
             let def = self.define(&param.name, kind);
+            if let Some(ty) = param.ty {
+                self.names.set_value_type(def, ty);
+            }
             self.names.push_struct_param(id, def);
             self.cx.type_params.push((&param.name.name, def));
         }
@@ -1166,6 +1169,31 @@ impl<'a> Resolver<'a> {
         }
     }
 
+    /// The generic parameters of what a type names, `def`: a struct's or a type's.
+    fn params_of(&self, def: DefId) -> Vec<DefId> {
+        match self.names.def(def).kind {
+            DefKind::Struct(s) => self.names.struct_params(s).to_vec(),
+            _ => self.names.alias_params(def).to_vec(),
+        }
+    }
+
+    /// The variant `arg` names for `param`, a value of an enum, `S: ColorSpace`: written alone,
+    /// `Linear` in `Color<Linear>`, it's that enum's, whatever other enum has one so named. As
+    /// a bound, `S: Alpha` of a struct's type parameter, too.
+    fn variant_for(&self, param: DefId, arg: Id<TypeExpr>) -> Option<DefId> {
+        let TypeExpr::Named { path, args } = &self.ast.types[arg] else {
+            return None;
+        };
+        let [name] = &path.segments[..] else {
+            return None;
+        };
+        if !args.is_empty() || self.lookup(&name.name, Expect::Type).is_some() {
+            return None;
+        }
+        let of_type = (self.names.value_type(param)).and_then(|ty| self.names.ty(ty));
+        (of_type.iter().chain(self.names.bounds(param))).find_map(|&owner| self.names.variant(owner, &name.name))
+    }
+
     fn resolve_type(&mut self, id: Id<TypeExpr>) {
         match &self.ast.types[id] {
             // `T::Item`, `Self::Item`: an associated type of a type parameter's trait.
@@ -1199,10 +1227,24 @@ impl<'a> Resolver<'a> {
                 args.iter().for_each(|&arg| self.resolve_type(arg));
             }
             TypeExpr::Named { path, args } => {
-                if let Some(def) = self.resolve_path(path, Expect::Type) {
+                let def = self.resolve_path(path, Expect::Type);
+                if let Some(def) = def {
                     self.names.set_type(id, def);
                 }
-                args.iter().for_each(|&arg| self.resolve_type(arg));
+                let params = def.map(|def| self.params_of(def)).unwrap_or_default();
+                for (i, &arg) in args.iter().enumerate() {
+                    // The parameter in its place first; else another, as an argument goes to
+                    // the parameter it fits: `Color<Linear>` leaves `A` to its default.
+                    let found = (params.get(i).into_iter().chain(&params))
+                        .find_map(|&param| self.variant_for(param, arg));
+                    match found {
+                        Some(variant) => {
+                            self.names.set_type(arg, variant);
+                            self.note_import(self.names.def(variant).module);
+                        }
+                        None => self.resolve_type(arg),
+                    }
+                }
             }
             // `@channels(A)`: the function, by its name as a value's.
             TypeExpr::Call { callee, args } => {
