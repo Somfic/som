@@ -1,0 +1,54 @@
+// Which of a frame's lights are kept: those whose light can reach what the camera sees, and of those, as many as a frame takes.
+
+/// How much further than its sphere a lamp is taken to reach, as a share of how far it does, so that one at the edge of the picture isn't lost to the rounding of a projection.
+@const MARGIN: f32 = 0.05
+
+/// Whether the light of `lamp` can reach what is in front of `camera`, a picture `aspect` times as wide as it is high: its sphere, as far as it reaches (`shadows::reach_of`), meets the camera's view, a pyramid
+/// from its eye to as far as it draws. A sun always does.
+fn can_be_seen(lamp: scene::Light, camera: &gpu::Camera, aspect: f32) -> bool {
+    if lamp.kind == scene::DIRECTIONAL { return true }
+    let r = shadows::reach_of(lamp) * (1.0 + MARGIN)
+    let d = lamp.position - camera.eye
+    let ahead = d.dot(camera.forward)
+    if ahead + r < 0.0 || ahead - r > camera.far { return false }
+    // The four sides: across, the view is as wide as `ahead` times `aspect` over the focal length, and up and down as high as `ahead` over it.
+    let tan_across = aspect / gpu::Camera::FOCAL
+    let tan_up = 1.0 / gpu::Camera::FOCAL
+    let across = d.dot(camera.right).abs()
+    let up = d.dot(camera.up).abs()
+    // How far the point is outside each plane, a distance (the plane's normal is a length of 1).
+    let outside_across = (across - ahead * tan_across) / (1.0 + tan_across * tan_across).sqrt()
+    let outside_up = (up - ahead * tan_up) / (1.0 + tan_up * tan_up).sqrt()
+    outside_across <= r && outside_up <= r
+}
+
+/// The lights of `lights` that are kept for a frame looking through `camera`, a picture `aspect` times as wide as it is high: the suns, and the lamps that can reach what is seen (`can_be_seen`), as many of them as
+/// `realtime::MOST_LIGHTS` leaves room for, the brightest at the camera if there are more (`shadows::lamp_rank`). In the order they were in.
+mod fn cull_lights(lights: &List<scene::Light>, camera: &gpu::Camera, aspect: f32) -> List<scene::Light> {
+    let mut seen: List<scene::Light> = List::with_capacity(lights.len)
+    let mut suns = 0
+    for lamp in lights {
+        if !can_be_seen(lamp, camera, aspect) { continue }
+        if lamp.kind == scene::DIRECTIONAL { suns += 1 }
+        seen.push(lamp)
+    }
+    let room = if realtime::MOST_LIGHTS > suns { realtime::MOST_LIGHTS - suns } else { 0 }
+    if seen.len - suns <= room { return seen }
+    // Too many: the rank each lamp has, and the one the last that is kept has.
+    let mut ranks: List<f32> = List::empty()
+    for lamp in &seen { if lamp.kind != scene::DIRECTIONAL { ranks.push(-shadows::lamp_rank(lamp, camera.eye)) } }
+    ranks.sort()
+    let last = ranks.get(room.max(1) - 1) else return seen
+    let cutoff = *last
+    let mut kept: List<scene::Light> = List::with_capacity(realtime::MOST_LIGHTS)
+    let mut lamps = 0
+    for lamp in &seen {
+        if lamp.kind == scene::DIRECTIONAL {
+            kept.push(lamp)
+        } else if lamps < room && -shadows::lamp_rank(lamp, camera.eye) <= cutoff {
+            lamps += 1
+            kept.push(lamp)
+        }
+    }
+    kept
+}

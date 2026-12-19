@@ -23,7 +23,9 @@ impl pipeline::Pass<realtime::Frame> for Prepare {
         frame.gbuffer.jitter = if frame.settings.post.anti_aliasing == post::AntiAliasing::Temporal {
             surfaces::jitter_of(frame.counter)
         } else { vec2(0.0, 0.0) }
-        if frame.lights.len > realtime::MOST_LIGHTS { @fail("too many lights") }
+        // Only the lights that can reach what is seen, and no more than a frame takes (`cull_lights`): a lamp behind a wall of the camera's own, or a thousand away, costs nothing.
+        let aspect = frame.output.picture.width as f32 / (frame.output.picture.height as f32).max(1.0)
+        frame.lights = cull_lights(&frame.lights, &frame.camera, aspect)
         let count = frame.lights.len
         frame.shadows.sun = count as u32
         frame.shadows.shadowed = false
