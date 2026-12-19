@@ -12,7 +12,7 @@
 @const REFLECT_FAINTEST: f32 = 0.08
 
 /// How many frames at most a reflection is the average of.
-@const REFLECT_FRAMES: u32 = 8
+mod @const REFLECT_FRAMES: u32 = 8
 
 /// The brightest a ray's light is, over what a surface is lit by at most.
 mod @const REFLECT_BRIGHTEST: f32 = 24.0
@@ -21,6 +21,22 @@ mod @const REFLECT_BRIGHTEST: f32 = 24.0
 mod fn reflects(ambient: pbr::Ambient) -> bool {
     let shine = ambient.shine.r.max(ambient.shine.g).max(ambient.shine.b)
     ambient.roughness <= REFLECT_ROUGHEST || shine >= REFLECT_FAINTEST
+}
+
+/// A way the shine of a surface facing `n`, seen along `v` (towards the eye), sends light from, as likely as GGX makes it at `roughness`: a half vector
+/// from `place` (two numbers from 0 to 1) and the way it turns `v` to. The mirror's where that goes into the surface.
+mod fn shine_direction(n: Vec3, v: Vec3, roughness: f32, place: Vec2) -> Vec3 {
+    let alpha = (roughness * roughness).max(0.0005)
+    let u1 = place.x
+    let around = 2.0 * f32::PI * place.y
+    let cos_h = ((1.0 - u1) / (1.0 + (alpha * alpha - 1.0) * u1)).max(0.0).sqrt()
+    let sin_h = (1.0 - cos_h * cos_h).max(0.0).sqrt()
+    let helper = if n.y.abs() < 0.999 { vec3(0.0, 1.0, 0.0) } else { vec3(1.0, 0.0, 0.0) }
+    let tx = helper.cross(n).normalized
+    let ty = n.cross(tx)
+    let h = tx * (sin_h * around.cos()) + ty * (sin_h * around.sin()) + n * cos_h
+    let dir = h * (2.0 * v.dot(h)) - v
+    if dir.dot(n) <= 0.0 { n * (2.0 * n.dot(v)) - v } else { dir }
 }
 
 /// One sample of the reflection on `g`, as seen from `eye`: the light along a ray in a way its shine sends it from, in `x`, `y` and `z`. Dark for
@@ -48,20 +64,7 @@ fn traced_reflection(
     let ambient = r.brdf.environment(n.dot(v).max(0.0001))
     if !reflects(ambient) { return dark }
     let mut rng = Random::new(p.x as u32, p.y as u32, frame + 6001)
-    // A half vector, as likely as GGX makes it, and the way it turns the way to the eye to.
-    let alpha = (ambient.roughness * ambient.roughness).max(0.0005)
-    let place = noise::pair(vec2(p.x as f32, p.y as f32), frame)
-    let u1 = place.x
-    let around = 2.0 * f32::PI * place.y
-    let cos_h = ((1.0 - u1) / (1.0 + (alpha * alpha - 1.0) * u1)).max(0.0).sqrt()
-    let sin_h = (1.0 - cos_h * cos_h).max(0.0).sqrt()
-    let helper = if n.y.abs() < 0.999 { vec3(0.0, 1.0, 0.0) } else { vec3(1.0, 0.0, 0.0) }
-    let tx = helper.cross(n).normalized
-    let ty = n.cross(tx)
-    let h = tx * (sin_h * around.cos()) + ty * (sin_h * around.sin()) + n * cos_h
-    let mut dir = h * (2.0 * v.dot(h)) - v
-    // A way that goes into the surface is the mirror's, which doesn't.
-    if dir.dot(n) <= 0.0 { dir = n * (2.0 * n.dot(v)) - v }
+    let dir = shine_direction(n, v, ambient.roughness, noise::pair(vec2(p.x as f32, p.y as f32), frame))
     let geometric = facing(g, eye)
     let away = (g.position - eye).length
     let origin = g.position + geometric * (lift + 0.0005 * away)

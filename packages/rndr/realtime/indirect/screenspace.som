@@ -2,7 +2,9 @@
 // (a march a few pixels at a time, over the G-buffer's depths, then halved down to where the ray goes behind something), and the light where it
 // meets a surface looked up in that picture, from where the surface was a frame ago. A cheap reflection of what is on screen: where the ray leaves
 // the screen or finds nothing, which is where a screen has nothing to show, the sky's reflection (`environment.som`) is what's there, and the
-// two are blended by how sure the march is of its hit (less at the screen's edge).
+// two are blended by how sure the march is of its hit (less at the screen's edge). One march a pixel, along a way the surface's shine sends light from
+// (GGX's half vectors, `shine_direction`), is noisy, so it is averaged over frames and blurred over the surface (`Accumulator`), as the traced reflection
+// is: the roughness is in the spread of the directions, not in a blur of the hit.
 
 /// How far a reflection is followed, as a share of the model's size.
 @const SCREEN_REACH: f32 = 0.35
@@ -13,13 +15,11 @@
 
 @const SCREEN_SELF: f32 = 0.004
 
-/// How many times the step the ray went behind a surface in is halved, to find where, and how wide, in pixels, a reflection is blurred at most (a rough
-/// surface blurs it as far as it has gone).
+/// How many times the step the ray went behind a surface in is halved, to find where.
 @const SCREEN_REFINE: i32 = 5
 
-@const SCREEN_BLUR: f32 = 24.0
-
-@const SCREEN_BLUR_SHARE: f32 = 0.5
+/// How many marches a pixel makes in a frame where there is nothing to average it with (the first, or the history was thrown away): it is all the picture has.
+@const SCREEN_FRESH_MARCHES: u32 = 4
 
 /// How many steps a march takes at most, at `quality`.
 mod fn picture_steps(quality: realtime::Quality) -> i32 = if quality == realtime::Quality::Low {
@@ -47,9 +47,10 @@ fn picture_gap(
     z - (s.position - eye).dot(camera.forward)
 }
 
-/// The light `g`'s reflection finds on the screen: where the ray along it meets a surface the G-buffer has, the light that surface sent out
-/// in the frame before (`picture`), in `x`, `y` and `z`, and in `w` how sure it is, 0 for nothing found.
-fn picture_light(
+/// One march for the light `g`'s reflection finds on the screen: along a way its shine sends light from (`frame` and `p` pick it), where the ray meets a surface the
+/// G-buffer has, the light that surface sent out in the frame before (`picture`) times how sure the march is (`w`), in `x`, `y` and `z`, and that in `w`: all 0 for
+/// nothing found. The two are averaged apart, so that where only some of the frames find something the sky is some of it.
+fn picture_march(
     g: gbuffer::Surface
     materials: &gpu::Buffer<scene::Material>
     eye: Vec3
@@ -69,7 +70,7 @@ fn picture_light(
     let r = receiver_of(g, materials, eye)
     let ambient = r.brdf.environment(r.shading.dot(r.to_eye).max(0.0001))
     if !reflects(ambient) { return dark }
-    let dir = r.shading * (2.0 * r.shading.dot(r.to_eye)) - r.to_eye
+    let dir = shine_direction(r.shading, r.to_eye, ambient.roughness, noise::pair(vec2(p.x as f32, p.y as f32), frame))
     let away = (g.position - eye).length
     let start = g.position + facing(g, eye) * (lift + 0.0005 * away)
     let across = surfaces.width as f32
@@ -87,8 +88,7 @@ fn picture_light(
     let pixels = (b.x - a.x).abs().max((b.y - a.y).abs())
     let count = ((pixels * 0.5) as i32).clamp(1, steps)
     // Where in its step the first lookup is, differently for each pixel and frame, so the steps aren't seen.
-    let place = noise::pair(vec2(p.x as f32, p.y as f32), frame)
-    let jitter = place.x
+    let jitter = noise::pair(vec2(p.x as f32, p.y as f32), frame + 4099).x
     let mut before = 0.0
     let mut found = -1.0
     for i in 0..count {
@@ -122,30 +122,61 @@ fn picture_light(
     if previous.part(was_at) == 0 || (previous.position(was_at) - hit_before).length > q.z * 0.03 + lift * 10.0 {
         return dark
     }
-    // A rough surface blurs it, as far as it went.
-    let gone = ((hx - a.x) * (hx - a.x) + (hy - a.y) * (hy - a.y)).sqrt()
-    let radius = (ambient.roughness * SCREEN_BLUR_SHARE * gone).min(SCREEN_BLUR)
-    let spin = 2.0 * f32::PI * place.y
-    let mut total = vec3(0.0, 0.0, 0.0)
-    for t in 0..5 {
-        let angle = spin + t as f32 * 2.399963
-        let out = radius * ((t as f32 + 0.5) / 5.0).sqrt()
-        let tap = picture.get(vec2i((q.x + out * angle.cos()) as i32, (q.y + out * angle.sin()) as i32))
-        total = total + vec3(tap.x, tap.y, tap.z)
+    let tap = picture.get(vec2i(q.x as i32, q.y as i32))
+    let over = tap.x * 0.2126 + tap.y * 0.7152 + tap.z * 0.0722
+    let kept = if over > REFLECT_BRIGHTEST { vec3(tap.x, tap.y, tap.z) * (REFLECT_BRIGHTEST / over) } else {
+        vec3(tap.x, tap.y, tap.z)
     }
-    let light = total / 5.0
-    let over = light.x * 0.2126 + light.y * 0.7152 + light.z * 0.0722
-    let kept = if over > REFLECT_BRIGHTEST { light * (REFLECT_BRIGHTEST / over) } else { light }
     // Less sure towards the screen's edge, where what is beyond it isn't there.
-    let edge = hx.min(across - hx).min(hy).min(down - hy) / (0.1 * across.min(down))
-    vec4(kept.x, kept.y, kept.z, edge.smoothstep(0.0, 1.0))
+    let sure = (hx.min(across - hx).min(hy).min(down - hy) / (0.1 * across.min(down))).smoothstep(0.0, 1.0)
+    vec4(kept.x * sure, kept.y * sure, kept.z * sure, sure)
 }
 
-/// The specular light of `g`: its shine's share of what the screen showed (`hit`, from `picture_light`), by how sure that is, and of the sky and the
-/// room where it isn't, and what its coat keeps of the sky, seen from `eye`; `scale` of the sky's.
+/// `marches` of `picture_march`, averaged: one, but more where the history is gone.
+fn picture_light(
+    g: gbuffer::Surface
+    materials: &gpu::Buffer<scene::Material>
+    eye: Vec3
+    surfaces: &gbuffer::Surfaces
+    previous: &gbuffer::History
+    picture: &gpu::Texture<Vec4, gpu::Half>
+    camera: gpu::Camera
+    last_camera: gpu::Camera
+    reach: f32
+    lift: f32
+    steps: i32
+    p: Vec2i
+    frame: u32
+    marches: u32
+) -> Vec4 {
+    let mut total = vec4(0.0, 0.0, 0.0, 0.0)
+    for i in 0..marches {
+        total = total
+            + picture_march(
+                g
+                materials
+                eye
+                surfaces
+                previous
+                picture
+                camera
+                last_camera
+                reach
+                lift
+                steps
+                p
+                frame + i * 17
+            )
+    }
+    total / marches as f32
+}
+
+/// The specular light of `g`: its shine's share of what the screen showed (`light`, from `picture_light`, times how sure it is, averaged over frames) and of
+/// the sky and the room by how little the frames were sure (`sure`), and what its coat keeps of the sky, seen from `eye`; `scale` of the sky's.
 fn picture_reflected_light(
     g: gbuffer::Surface
-    hit: Vec4
+    light: Vec4
+    sure: Vec4
     kept: Vec4
     materials: &gpu::Buffer<scene::Material>
     eye: Vec3
@@ -162,8 +193,8 @@ fn picture_reflected_light(
     let parts = sky_parts(g, kept, materials, eye, sky, grid, scene, irradiance, depth, lift, how)
     let r = receiver_of(g, materials, eye)
     let ambient = r.brdf.environment(r.shading.dot(r.to_eye).max(0.0001))
-    let screen = ambient.shine * linear(hit.x, hit.y, hit.z) * hit.w
-    let total = (parts.shine * (1.0 - hit.w) + parts.coat) * scale + screen
+    let screen = ambient.shine * linear(light.x, light.y, light.z)
+    let total = (parts.shine * (1.0 - sure.x.clamp(0.0, 1.0)) + parts.coat) * scale + screen
     vec4(total.r, total.g, total.b, 0.0)
 }
 
@@ -171,16 +202,30 @@ fn picture_reflected_light(
 /// made of are kept up (`ProbeUpdate`), and it runs after them.
 pub struct ScreenReflection {
     trace: wgpu::Span
+    split: wgpu::Span
     apply: wgpu::Span
+    /// What a frame's marches found: the light times how sure each was, in `x`, `y` and `z`, and how sure in `w`. `surety` is that `w` in `x`, `y` and
+    /// `z`: the two are what the accumulators average, apart, so that where only some of the frames find something the rest is the sky's.
     hits: gpu::Texture<Vec4, gpu::Half>
+    surety: gpu::Texture<Vec4, gpu::Half>
+    lights: Accumulator
+    certainty: Accumulator
+    light: gpu::Texture<Vec4, gpu::Half>
+    sure: gpu::Texture<Vec4, gpu::Half>
     held: Held
 }
 
 impl ScreenReflection {
     pub fn new(gpu: &mut wgpu::Gpu) -> ScreenReflection = ScreenReflection {
         trace: wgpu::Span::new()
+        split: wgpu::Span::new()
         apply: wgpu::Span::new()
         hits: gpu.blank(1, 1)
+        surety: gpu.blank(1, 1)
+        lights: Accumulator::new(gpu, REFLECT_FRAMES)
+        certainty: Accumulator::new(gpu, REFLECT_FRAMES)
+        light: gpu.blank(1, 1)
+        sure: gpu.blank(1, 1)
         held: Held { materials: gpu.buffer(1) }
     }
 }
@@ -207,6 +252,12 @@ impl pipeline::Pass<realtime::Frame> for ScreenReflection {
         } else if quality == realtime::Quality::Medium { SKY_BY_PROBES } else { SKY_BY_RAYS }
         self.held.materials = frame.materials
         gpu.fit_points(&mut self.hits)
+        gpu.fit_points(&mut self.surety)
+        gpu.fit_points(&mut self.light)
+        gpu.fit_points(&mut self.sure)
+        let marches = if self.lights.next_is_fresh(model, &frame.lights, frame.counter) { SCREEN_FRESH_MARCHES } else {
+            1
+        }
         let reach = (model.focus_high - model.focus_low).length * SCREEN_REACH
         let lift = (model.focus_high - model.focus_low).length * 0.00001
         let eye = frame.camera.eye
@@ -235,13 +286,50 @@ impl pipeline::Pass<realtime::Frame> for ScreenReflection {
                     steps
                     p
                     counter
+                    marches
                 )
             )
         }
         {
+            let hits = &self.hits
+            self.split.fill(gpu, &mut self.surety, (p) => {
+                let sure = hits.get(p).w
+                vec4(sure, sure, sure, 1.0)
+            })
+        }
+        self.lights.resolve(
+            gpu
+            model
+            &frame.lights
+            frame.counter
+            camera
+            &frame.gbuffer.surfaces
+            &frame.gbuffer.previous
+            last_camera
+            &self.hits
+            &mut self.light
+            0.0
+            false
+        )
+        self.certainty.resolve(
+            gpu
+            model
+            &frame.lights
+            frame.counter
+            camera
+            &frame.gbuffer.surfaces
+            &frame.gbuffer.previous
+            last_camera
+            &self.surety
+            &mut self.sure
+            0.0
+            false
+        )
+        {
             let held = &self.held
             let surfaces = &frame.gbuffer.surfaces
-            let hits = &self.hits
+            let light = &self.light
+            let sure = &self.sure
             let occlusion = &frame.indirect.occlusion
             let rays = &frame.rays
             let irradiance = &frame.indirect.cache.irradiance
@@ -254,7 +342,8 @@ impl pipeline::Pass<realtime::Frame> for ScreenReflection {
                 &mut frame.indirect.specular
                 (p) => picture_reflected_light(
                     surfaces.get(p)
-                    hits.get(p)
+                    light.get(p)
+                    sure.get(p)
                     occlusion.get(p)
                     &held.materials
                     eye
@@ -270,5 +359,9 @@ impl pipeline::Pass<realtime::Frame> for ScreenReflection {
             )
         }
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.trace.ms(gpu) + self.apply.ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.trace.ms(gpu)
+        + self.split.ms(gpu)
+        + self.lights.ms(gpu)
+        + self.certainty.ms(gpu)
+        + self.apply.ms(gpu)
 }
