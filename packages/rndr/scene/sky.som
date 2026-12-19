@@ -400,7 +400,7 @@ fn aerosol_glow(look: SkyLook, dusk: f32, nu: f32) -> f32 = mie_phase(nu, MIE_AS
 /// rays), to take from the clear sky. Scattered once, as `scattered` has it, from the eye to the clouds' base or
 /// `SHADED_FARTHEST`, whichever is nearer; the shadow at each point marched through the clouds towards the sun
 /// (`cloud_shadow_at`), the wind having taken them as far as `bodies`' hour says.
-mod fn shaded_by_clouds<A: Air, N: noise::Smooth>(
+mod fn shaded_by_clouds<A: Air, N: CloudNoise>(
     dir: Vec3
     bodies: Bodies
     look: SkyLook
@@ -821,8 +821,11 @@ pub struct Sky {
     pub cloud_cube: gpu::Cube<Color<Translucent, Linear>>
     /// The clouds' shadow on the ground (`CloudShadow::at`): none, 0 across, without them.
     pub cloud_shadow: CloudShadow
-    /// The smooth noise the clouds are made of, read in place of working it out.
+    /// The smooth noise the clouds are made of, read in place of working it out; and the noise of volumetric ones'
+    /// shapes and detail (`CloudNoise`), a cell each way until they're first drawn.
     pub lattice: noise::Lattice
+    pub shape: gpu::Volume<Vec4, gpu::Half>
+    pub detail: gpu::Volume<Vec4, gpu::Half>
     /// The light the scene is lit by: the sun's, or by night the moon's.
     pub light: SkyLight
     /// Where the sun, the moon and the stars are.
@@ -911,7 +914,7 @@ impl Sky {
         if .clouds.technique == CloudTechnique::Volumetric as i32 { return .cloud_cube.sample_lod(dir, 0.0) as Vec4 }
         let above = .clear.sample_lod(vec3(0.0, 1.0, 0.0), 0.0) as Vec4
         let overhead = vec3(above.x, above.y, above.z)
-        clouds_along(dir, overhead, behind, .bodies, .look, .clouds, &.air, &.lattice, noise::cell(dir * 4096.0, 1.0))
+        clouds_along(dir, overhead, behind, .bodies, .look, .clouds, &.air, self, noise::cell(dir * 4096.0, 1.0))
     }
 
     /// Which way the sun is at `hour` (0 to 24, 12 the middle of the day), for a scene whose sun is `noon` at noon
@@ -941,9 +944,29 @@ struct Side {
     pub clouds: Clouds
     pub cloud_cube: gpu::Cube<Color<Translucent, Linear>>
     pub lattice: noise::Lattice
+    pub shape: gpu::Volume<Vec4, gpu::Half>
+    pub detail: gpu::Volume<Vec4, gpu::Half>
 }
 
 impl Copy for Side {}
+
+impl noise::Smooth for Side {
+    fn smooth(&self, p: Vec3) -> f32 = noise::baked(&.lattice, p)
+}
+
+impl CloudNoise for Side {
+    fn shape(&self, p: Vec3) -> Vec2 = shape_of(.shape.sample_smooth(p) as Vec4)
+    fn detail(&self, p: Vec3) -> f32 = detail_of(.detail.sample_smooth(p) as Vec4)
+}
+
+impl noise::Smooth for Sky {
+    fn smooth(&self, p: Vec3) -> f32 = noise::baked(&.lattice, p)
+}
+
+impl CloudNoise for Sky {
+    fn shape(&self, p: Vec3) -> Vec2 = shape_of(.shape.sample_smooth(p) as Vec4)
+    fn detail(&self, p: Vec3) -> f32 = detail_of(.detail.sample_smooth(p) as Vec4)
+}
 
 /// A corner of the quad a side is drawn on.
 struct Square {
@@ -964,7 +987,7 @@ fn made(uv: Vec2, s: &Side) -> Color<ColorSpace::Linear> {
     // Under clouds, the air in their shadow is darker: the rays from the sun through their gaps.
     if s.kind == SkyKind::Atmosphere as i32 && dir.y >= 0.0 {
         // No more than most of each colour, so the shade keeps the sky's hue where it is strong.
-        let lost = shaded_by_clouds(dir, s.bodies, s.look, s.clouds, &s.air, &s.lattice) * s.clouds.rays
+        let lost = shaded_by_clouds(dir, s.bodies, s.look, s.clouds, &s.air, s) * s.clouds.rays
         light = light - lost.min(light * 0.7)
     }
     linear(light.x, light.y, light.z)
@@ -980,17 +1003,7 @@ fn with_clouds(uv: Vec2, s: &Side) -> Color<ColorSpace::Linear> {
     let cloud = if s.clouds.technique == CloudTechnique::Volumetric as i32 {
         s.cloud_cube.sample_lod(dir, 0.0) as Vec4
     } else {
-        clouds_along(
-            dir
-            overhead
-            vec3(behind.x, behind.y, behind.z)
-            s.bodies
-            s.look
-            s.clouds
-            &s.air
-            &s.lattice
-            0.5
-        )
+        clouds_along(dir, overhead, vec3(behind.x, behind.y, behind.z), s.bodies, s.look, s.clouds, &s.air, s, 0.5)
     }
     let light = vec3(behind.x, behind.y, behind.z) * cloud.w + vec3(cloud.x, cloud.y, cloud.z)
     linear(light.x, light.y, light.z)
@@ -1005,17 +1018,7 @@ fn volume(uv: Vec2, s: &Side) -> Color<Translucent, ColorSpace::Linear> {
     let size = s.clouds.resolution as f32
     let clear = s.source.sample_lod(dir, 0.0) as Vec4
     let behind = vec3(clear.x, clear.y, clear.z)
-    let cloud = clouds_along(
-        dir
-        overhead
-        behind
-        s.bodies
-        s.look
-        s.clouds
-        &s.air
-        &s.lattice
-        noise::gradient(uv * size)
-    )
+    let cloud = clouds_along(dir, overhead, behind, s.bodies, s.look, s.clouds, &s.air, s, noise::gradient(uv * size))
     cloud as Color<Translucent, ColorSpace::Linear>
 }
 
@@ -1111,6 +1114,8 @@ impl SkyMaker {
                 cloud_cube
                 cloud_shadow: CloudShadow { map: shadow_map, extent: 0.0 }
                 lattice
+                shape: gpu.volume(1, 1, 1)
+                detail: gpu.volume(1, 1, 1)
                 harmonics: Harmonics::of(SkyKind::Gradient, bodies, look)
                 light: SkyLight { way: bodies.sun, colour: SUN_LIGHT }
                 bodies
@@ -1146,6 +1151,13 @@ impl SkyMaker {
         let air = self.sky.air
         let cover = clouds else Clouds::off()
         let cloudy = cover.technique != CloudTechnique::Off as i32
+        // The noise of volumetric clouds is made the first time they're drawn.
+        if cover.technique == CloudTechnique::Volumetric as i32 && self.sky.shape.width != SHAPE_CELLS {
+            self.sky.shape = gpu.volume(SHAPE_CELLS, SHAPE_CELLS, SHAPE_CELLS)
+            gpu.fill(&mut self.sky.shape, (p) => shape_cell(p))
+            self.sky.detail = gpu.volume(DETAIL_CELLS, DETAIL_CELLS, DETAIL_CELLS)
+            gpu.fill(&mut self.sky.detail, (p) => detail_cell(p))
+        }
         let side = Side {
             face: 0
             roughness: 0.0
@@ -1157,6 +1169,8 @@ impl SkyMaker {
             clouds: cover
             cloud_cube: self.sky.cloud_cube
             lattice: self.sky.lattice
+            shape: self.sky.shape
+            detail: self.sky.detail
         }
         // The clear sky; with clouds, into a cube of its own, the clouds then drawn over it into the one the levels are
         // filtered from. The cube a pass draws into isn't bound too: a texture can't be read and drawn to in one pass.
@@ -1213,9 +1227,9 @@ impl SkyMaker {
         let extent = if cloudy { cover.shadow_extent.max(0.0) } else { 0.0 }
         if extent > 0.0 {
             let way = light.way.normalized
-            let lattice = self.sky.lattice
+            let noise = side
             gpu.fill(&mut self.sky.cloud_shadow.map, (p) => {
-                let through = cloud_shadow_at(shadow_place(p, extent), way, bodies, cover, &lattice)
+                let through = cloud_shadow_at(shadow_place(p, extent), way, bodies, cover, &noise)
                 vec4(through, through, through, 1.0)
             })
         }
@@ -1227,6 +1241,8 @@ impl SkyMaker {
             cloud_cube: self.sky.cloud_cube
             cloud_shadow
             lattice: self.sky.lattice
+            shape: self.sky.shape
+            detail: self.sky.detail
             harmonics: Harmonics::of_cube(gpu, self.source)
             light
             bodies

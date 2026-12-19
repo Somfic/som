@@ -221,7 +221,7 @@ fn cloud_lights<A: Air>(bodies: Bodies, look: SkyLook, clouds: Clouds, air: &A) 
 /// behind the ground. `jitter`, from 0 to 1 and different from each pixel to the next, starts a march a part of a step
 /// in, so its steps don't show as bands. `noise` gives the smooth noise: worked out on the CPU, a `noise::Lattice` read
 /// in a shader.
-mod fn clouds_along<A: Air, N: noise::Smooth>(
+mod fn clouds_along<A: Air, N: CloudNoise>(
     dir: Vec3
     overhead: Vec3
     behind: Vec3
@@ -385,29 +385,21 @@ fn relief<N: noise::Smooth>(
 /// has them: as much as the cover over there lets it, a cloud's profile over its height (round at the bottom, thinning
 /// to the top), a billowy shape cut where the cover is thin, and its edges worn away by finer noise, wispy at the
 /// bottom. Its extinction, per metre.
-fn density_at<N: noise::Smooth>(p: Vec3, c: Clouds, noise: &N) -> f32 {
+fn density_at<N: CloudNoise>(p: Vec3, c: Clouds, noise: &N) -> f32 {
     let z = (p.y - c.height) / c.depth
     if z <= 0.0 || z >= 1.0 { return 0.0 }
     let weather = cover_at(vec2(p.x, p.z) / (c.size * 3.0), c, noise)
     if weather <= 0.0 { return 0.0 }
     let profile = (z / 0.12).clamp(0.0, 1.0) * ((1.0 - z) / 0.6).clamp(0.0, 1.0)
-    // The shape: smooth noise folded into billows (Worley's, inverted, as near as smooth noise comes), three sizes.
-    let q = p / c.size * 2.0
-    let mut shape = 0.0
-    let mut part = 0.55
-    let mut at = q
-    for i in 0..3 {
-        let v = noise.smooth(at)
-        shape = shape + (1.0 - (2.0 * v - 1.0).abs()) * part
-        at = at * 2.03 + vec3(3.1, 1.7, 5.3)
-        part = part * 0.5
-    }
+    // The shape: the billowy noise, less where the lower Worley's noise wears it, repeating every four clouds across.
+    let s = noise.shape(p / (c.size * SHAPE_REPEAT))
+    let shape = remap(s.x, s.y - 1.0, 1.0, 0.0, 1.0)
     let base = remap(shape * profile, 1.0 - weather, 1.0, 0.0, 1.0) * weather
     if base <= 0.0 { return 0.0 }
-    // Worn away at its edges by finer noise, wispy (the noise turned over) at its bottom, billowy higher.
-    let fine = noise.smooth(q * 9.0) * 0.65 + noise.smooth(q * 19.0) * 0.35
+    // Worn away at its edges by the finer noise, wispy (the noise turned over) at its bottom, billowy higher.
+    let fine = noise.detail(p / (c.size * DETAIL_REPEAT))
     let wear = fine + ((1.0 - fine) - fine) * (1.0 - (z * 5.0).clamp(0.0, 1.0))
-    remap(base, wear * 0.3, 1.0, 0.0, 1.0).max(0.0) * c.density * 0.04
+    remap(base, wear * 0.35, 1.0, 0.0, 1.0).max(0.0) * c.density * 0.04
 }
 
 /// `Volumetric`: the shell of the clouds marched through along `dir`, `c.steps` steps overhead and twice as many
@@ -416,7 +408,7 @@ fn density_at<N: noise::Smooth>(p: Vec3, c: Clouds, noise: &N) -> f32 {
 /// what scatters more than once as octaves), made darker at its thin edges as a pile of powder is ("powder", the more
 /// so the more the eye looks away from the light), and the sky's light, more at the top; each step's light integrated
 /// over its length (Hillaire's), and the march over once almost nothing shows through.
-fn volumetric<N: noise::Smooth>(
+fn volumetric<N: CloudNoise>(
     dir: Vec3
     overhead: Vec3
     bodies: Bodies
@@ -505,7 +497,7 @@ mod fn shadow_place(p: Vec2i, extent: f32) -> Vec2 = (
 /// from the world's middle), the wind having taken them as far as the hour of `bodies` says: through the cover over it
 /// towards the light, as each technique has the clouds, marched through for the two with depth. 1 where the light is
 /// under the horizon: it isn't the clouds that hide it then.
-mod fn cloud_shadow_at<N: noise::Smooth>(at: Vec2, way: Vec3, bodies: Bodies, clouds: Clouds, noise: &N) -> f32 {
+mod fn cloud_shadow_at<N: CloudNoise>(at: Vec2, way: Vec3, bodies: Bodies, clouds: Clouds, noise: &N) -> f32 {
     let c = clouds
     if way.y <= 0.0 || c.cover <= 0.0 || c.technique == CloudTechnique::Off as i32 { return 1.0 }
     let drift = drifted(bodies, c)
@@ -533,3 +525,130 @@ mod fn cloud_shadow_at<N: noise::Smooth>(at: Vec2, way: Vec3, bodies: Bodies, cl
     }
     (-optical).exp()
 }
+
+/// How many clouds across the noise of their shapes repeats after, and the noise of their detail (`CloudNoise`).
+@const SHAPE_REPEAT: f32 = 2.0
+@const DETAIL_REPEAT: f32 = 0.1
+
+/// How many cells each way the volume the noise of the clouds' shapes is baked into has (`shape_cell`), and the one of
+/// their detail (`detail_cell`).
+mod @const SHAPE_CELLS: i32 = 128
+mod @const DETAIL_CELLS: i32 = 32
+
+/// The noise a volumetric cloud is made of, as Schneider made Horizon Zero Dawn's, each repeating every 1 each way:
+/// its shape (`shape`), Perlin's noise made billowy by Worley's in `x` and how much Worley's noise wears it in `y`; and
+/// its detail (`detail`), finer Worley's noise that its edges are worn away by. Worked out where it's wanted
+/// (`noise::Worked`), or read from the volumes it's baked into (`Sky`), with the smooth noise the cover is made of.
+pub trait CloudNoise: noise::Smooth {
+    pub fn shape(&self, p: Vec3) -> Vec2
+    pub fn detail(&self, p: Vec3) -> f32
+}
+
+impl CloudNoise for noise::Worked {
+    fn shape(&self, p: Vec3) -> Vec2 = shape_of(shape_at(repeated(p)))
+    fn detail(&self, p: Vec3) -> f32 = detail_of(detail_at(repeated(p)))
+}
+
+/// What the cells of the volume of the clouds' shapes hold, made into what `CloudNoise::shape` gives: the billowy
+/// noise, and the three sizes of Worley's together, the largest the most.
+mod fn shape_of(t: Vec4) -> Vec2 = vec2(t.x, t.y * 0.625 + t.z * 0.25 + t.w * 0.125)
+
+/// What the cells of the volume of the clouds' detail hold, made into what `CloudNoise::detail` gives.
+mod fn detail_of(t: Vec4) -> f32 = t.x * 0.625 + t.y * 0.25 + t.z * 0.125
+
+/// `p` brought into the cube from 0 to 1, which the noise repeats.
+fn repeated(p: Vec3) -> Vec3 = vec3(p.x - p.x.floor(), p.y - p.y.floor(), p.z - p.z.floor())
+
+/// `i` brought into 0 up to `n` (1 or more), which it repeats after.
+fn wrapped(i: i32, n: i32) -> i32 {
+    if n <= 0 { return 0 }
+    ((i % n) + n) % n
+}
+
+/// Worley's noise at `p` (in the cube from 0 to 1, which it repeats), `n` cells each way with a point in each at
+/// random, which `seed` picks: 1 at a point, falling off away from the nearest, 0 a cell from it or more.
+mod fn worley(p: Vec3, n: i32, seed: u32) -> f32 {
+    let q = p * n as f32
+    let base = vec3(q.x.floor(), q.y.floor(), q.z.floor())
+    let mut nearest: f32 = 1.0
+    for k in 0..27 {
+        let cell = base + vec3((k % 3 - 1) as f32, (k / 3 % 3 - 1) as f32, (k / 9 - 1) as f32)
+        let mut r = Random::new(
+            wrapped(cell.x as i32, n) as u32
+            wrapped(cell.y as i32, n) as u32
+            (wrapped(cell.z as i32, n) as u32) +% seed *% 7919
+        )
+        let point = cell + vec3(r.next(), r.next(), r.next())
+        nearest = nearest.min((point - q).length)
+    }
+    1.0 - nearest.min(1.0)
+}
+
+/// Worley's noise of `n` cells each way and of twice and four times as many, together, the largest the most.
+fn worley_octaves(p: Vec3, n: i32, seed: u32) -> f32 = worley(p, n, seed) * 0.625
+    + worley(p, n * 2, seed + 1) * 0.25
+    + worley(p, n * 4, seed + 2) * 0.125
+
+/// The slope Perlin's noise has at the corner (`x`, `y`, `z`) of a lattice `n` corners each way that repeats.
+fn slope_at(x: i32, y: i32, z: i32, n: i32, seed: u32) -> Vec3 {
+    let mut r = Random::new(wrapped(x, n) as u32, wrapped(y, n) as u32, (wrapped(z, n) as u32) +% seed *% 7919)
+    vec3(r.next() * 2.0 - 1.0, r.next() * 2.0 - 1.0, r.next() * 2.0 - 1.0)
+}
+
+/// Perlin's noise at `p` (in the cube from 0 to 1, which it repeats), of `n` corners each way, about -1 to 1.
+mod fn perlin(p: Vec3, n: i32, seed: u32) -> f32 {
+    let q = p * n as f32
+    let low = vec3(q.x.floor(), q.y.floor(), q.z.floor())
+    let f = q - low
+    let (x, y, z) = (low.x as i32, low.y as i32, low.z as i32)
+    let u = f * f * f * (f * (f * 6.0 - vec3(15.0, 15.0, 15.0)) + vec3(10.0, 10.0, 10.0))
+    // Each corner's slope once: a shader doesn't find the same call made twice.
+    let c000 = slope_at(x, y, z, n, seed).dot(f)
+    let c100 = slope_at(x + 1, y, z, n, seed).dot(f - vec3(1.0, 0.0, 0.0))
+    let c010 = slope_at(x, y + 1, z, n, seed).dot(f - vec3(0.0, 1.0, 0.0))
+    let c110 = slope_at(x + 1, y + 1, z, n, seed).dot(f - vec3(1.0, 1.0, 0.0))
+    let c001 = slope_at(x, y, z + 1, n, seed).dot(f - vec3(0.0, 0.0, 1.0))
+    let c101 = slope_at(x + 1, y, z + 1, n, seed).dot(f - vec3(1.0, 0.0, 1.0))
+    let c011 = slope_at(x, y + 1, z + 1, n, seed).dot(f - vec3(0.0, 1.0, 1.0))
+    let c111 = slope_at(x + 1, y + 1, z + 1, n, seed).dot(f - vec3(1.0, 1.0, 1.0))
+    let a = c000 + (c100 - c000) * u.x
+    let b = c010 + (c110 - c010) * u.x
+    let c = c001 + (c101 - c001) * u.x
+    let d = c011 + (c111 - c011) * u.x
+    let near = a + (b - a) * u.y
+    let far = c + (d - c) * u.y
+    near + (far - near) * u.z
+}
+
+/// The noise of the clouds' shapes at `p`, in the cube from 0 to 1: Perlin's, three sizes, made billowy by Worley's
+/// (the low end of it raised to Worley's, Schneider's Perlin-Worley); and Worley's at three sizes, each a set of three
+/// (`worley_octaves`).
+mod fn shape_at(p: Vec3) -> Vec4 {
+    let fbm = (perlin(p, 4, 1) + perlin(p, 8, 2) * 0.5 + perlin(p, 16, 3) * 0.25) / 1.75
+    let smooth = (fbm * 0.8 + 0.5).clamp(0.0, 1.0)
+    let billows = worley_octaves(p, 4, 11)
+    vec4(
+        remap(smooth, 0.0, 1.0, billows, 1.0)
+        worley_octaves(p, 8, 21)
+        worley_octaves(p, 16, 31)
+        worley_octaves(p, 32, 41)
+    )
+}
+
+/// The noise of the clouds' detail at `p`, in the cube from 0 to 1: Worley's at three sizes, each a set of three.
+mod fn detail_at(p: Vec3) -> Vec4 = vec4(
+    worley_octaves(p, 2, 51)
+    worley_octaves(p, 4, 61)
+    worley_octaves(p, 8, 71)
+    1.0
+)
+
+/// What cell `p` of a volume `cells` across of the noise `at` gives holds: the noise at its middle.
+fn cell_middle(p: Vec3i, cells: i32) -> Vec3 = (vec3(p.x as f32, p.y as f32, p.z as f32) + vec3(0.5, 0.5, 0.5))
+    / cells as f32
+
+/// What cell `p` of the volume of the clouds' shapes holds (`SHAPE_CELLS` each way).
+mod fn shape_cell(p: Vec3i) -> Vec4 = shape_at(cell_middle(p, SHAPE_CELLS))
+
+/// What cell `p` of the volume of the clouds' detail holds (`DETAIL_CELLS` each way).
+mod fn detail_cell(p: Vec3i) -> Vec4 = detail_at(cell_middle(p, DETAIL_CELLS))
