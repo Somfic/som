@@ -804,7 +804,7 @@ impl Sky {
         let behind = if cloudless { .cube.sample_lod(dir, 0.0) as Vec4 } else { .clear.sample_lod(dir, 0.0) as Vec4 }
         let sky = vec3(behind.x, behind.y, behind.z)
         if dir.y < 0.0 { return sky }
-        let cloud = .clouds_seen(dir)
+        let cloud = .clouds_seen(dir, sky)
         if .kind != SkyKind::Atmosphere as i32 { return sky * cloud.w + vec3(cloud.x, cloud.y, cloud.z) }
         let bodies = .bodies
         let sun = bodies.sun
@@ -834,12 +834,12 @@ impl Sky {
 
     /// The clouds along `dir` (a length of 1), as `clouds_along` gives them: looked up in their cube when it was made
     /// for them, worked out for this way otherwise.
-    fn clouds_seen(&self, dir: Vec3) -> Vec4 {
+    fn clouds_seen(&self, dir: Vec3, behind: Vec3) -> Vec4 {
         if .clouds.technique == CloudTechnique::Off as i32 { return vec4(0.0, 0.0, 0.0, 1.0) }
         if .clouds.technique == CloudTechnique::Volumetric as i32 { return .cloud_cube.sample_lod(dir, 0.0) as Vec4 }
         let above = .clear.sample_lod(vec3(0.0, 1.0, 0.0), 0.0) as Vec4
         let overhead = vec3(above.x, above.y, above.z)
-        clouds_along(dir, overhead, .bodies, .look, .clouds, &.air, &.lattice, noise::cell(dir * 4096.0, 1.0))
+        clouds_along(dir, overhead, behind, .bodies, .look, .clouds, &.air, &.lattice, noise::cell(dir * 4096.0, 1.0))
     }
 
     /// Which way the sun is at `hour` (0 to 24, 12 the middle of the day), for a scene whose sun is `noon` at noon
@@ -901,7 +901,17 @@ fn with_clouds(uv: Vec2, s: &Side) -> Color<ColorSpace::Linear> {
     let cloud = if s.clouds.technique == CloudTechnique::Volumetric as i32 {
         s.cloud_cube.sample_lod(dir, 0.0) as Vec4
     } else {
-        clouds_along(dir, overhead, s.bodies, s.look, s.clouds, &s.air, &s.lattice, 0.5)
+        clouds_along(
+            dir
+            overhead
+            vec3(behind.x, behind.y, behind.z)
+            s.bodies
+            s.look
+            s.clouds
+            &s.air
+            &s.lattice
+            0.5
+        )
     }
     let light = vec3(behind.x, behind.y, behind.z) * cloud.w + vec3(cloud.x, cloud.y, cloud.z)
     linear(light.x, light.y, light.z)
@@ -914,7 +924,19 @@ fn volume(uv: Vec2, s: &Side) -> Color<Translucent, ColorSpace::Linear> {
     let above = s.source.sample_lod(vec3(0.0, 1.0, 0.0), 0.0) as Vec4
     let overhead = vec3(above.x, above.y, above.z)
     let size = s.clouds.resolution as f32
-    let cloud = clouds_along(dir, overhead, s.bodies, s.look, s.clouds, &s.air, &s.lattice, noise::gradient(uv * size))
+    let clear = s.source.sample_lod(dir, 0.0) as Vec4
+    let behind = vec3(clear.x, clear.y, clear.z)
+    let cloud = clouds_along(
+        dir
+        overhead
+        behind
+        s.bodies
+        s.look
+        s.clouds
+        &s.air
+        &s.lattice
+        noise::gradient(uv * size)
+    )
     cloud as Color<Translucent, ColorSpace::Linear>
 }
 

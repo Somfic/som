@@ -186,6 +186,9 @@ struct CloudLights {
     moon: Vec3
     key_way: Vec3
     key: Vec3
+    /// The light the ground sends up onto the clouds' bottoms: the sun's and the moon's on it, a quarter of it sent back
+    /// (grass, earth, stone), spread over the sky under the clouds.
+    bounce: Vec3
 }
 
 fn cloud_lights<A: Air>(bodies: Bodies, look: SkyLook, clouds: Clouds, air: &A) -> CloudLights {
@@ -198,18 +201,22 @@ fn cloud_lights<A: Air>(bodies: Bodies, look: SkyLook, clouds: Clouds, air: &A) 
         moon
         key_way: if sun_brighter { bodies.sun } else { bodies.moon }
         key: if sun_brighter { sun } else { moon }
+        bounce: (sun * bodies.sun.y.max(0.0) + moon * bodies.moon.y.max(0.0)) * (0.25 / f32::PI)
     }
 }
 
 /// `clouds` along `dir`, a length of 1, lit by the sun and the moon of `bodies` (with `look`) through `air` and by the sky,
 /// `overhead` the sky's light straight up, as its technique draws them: their light in `xyz`, and in `w` how much of
-/// what's behind them shows through. They fade into the haze of the distance. None under the horizon, where they're
+/// what's behind them shows through. The farther ones fade into the haze of the distance, `behind` the clear sky along
+/// `dir`: their colour goes to its, and they hide what's behind them (the sun, the moon, the stars) as much as they
+/// would near. None under the horizon, where they're
 /// behind the ground. `jitter`, from 0 to 1 and different from each pixel to the next, starts a march a part of a step
 /// in, so its steps don't show as bands. `noise` gives the smooth noise: worked out on the CPU, a `noise::Lattice` read
 /// in a shader.
 mod fn clouds_along<A: Air, N: noise::Smooth>(
     dir: Vec3
     overhead: Vec3
+    behind: Vec3
     bodies: Bodies
     look: SkyLook
     clouds: Clouds
@@ -221,11 +228,31 @@ mod fn clouds_along<A: Air, N: noise::Smooth>(
     let clear = vec4(0.0, 0.0, 0.0, 1.0)
     if dir.y <= 0.0 || c.cover <= 0.0 || c.technique == CloudTechnique::Off as i32 { return clear }
     let lights = cloud_lights(bodies, look, clouds, air)
-    if c.technique == CloudTechnique::Flat as i32 { return flat(dir, overhead, bodies, c, lights, noise) }
-    if c.technique == CloudTechnique::Layer as i32 { return layer(dir, overhead, bodies, c, lights, noise) }
-    if c.technique == CloudTechnique::Relief as i32 { return relief(dir, overhead, bodies, c, lights, noise, jitter) }
-    volumetric(dir, overhead, bodies, c, lights, noise, jitter)
+    let seen = if c.technique == CloudTechnique::Flat as i32 {
+        flat(dir, overhead, bodies, c, lights, noise)
+    } else if c.technique == CloudTechnique::Layer as i32 {
+        layer(dir, overhead, bodies, c, lights, noise)
+    } else if c.technique == CloudTechnique::Relief as i32 {
+        relief(dir, overhead, bodies, c, lights, noise, jitter)
+    } else {
+        volumetric(dir, overhead, bodies, c, lights, noise, jitter)
+    }
+    // How much of the clouds' own light gets through the air between, the rest of it the air's, as the clear sky has it.
+    let haze = hazed(seen.far)
+    let light = seen.light * haze + behind * ((1.0 - haze) * (1.0 - seen.through))
+    vec4(light.x, light.y, light.z, seen.through)
 }
+
+/// What a technique finds of the clouds along a way: their light (as much of it as shows), how much of what's behind
+/// them shows through, and how far off they are, for the haze between.
+struct Found {
+    light: Vec3
+    through: f32
+    far: f32
+}
+
+/// No cloud along the way.
+fn none_found() -> Found = Found { light: vec3(0.0, 0.0, 0.0), through: 1.0, far: 0.0 }
 
 /// How much of the cloud's light is left over `far` metres of air between: the distance's haze.
 fn hazed(far: f32) -> f32 = (-far / 60000.0).exp()
@@ -249,15 +276,15 @@ fn flat<N: noise::Smooth>(
     c: Clouds
     lights: CloudLights
     noise: &N
-) -> Vec4 {
+) -> Found {
     let thick = cover_at(cloud_place(dir, bodies, c), c, noise)
-    if thick <= 0.0 { return vec4(0.0, 0.0, 0.0, 1.0) }
-    let shown = (1.0 - (-slanted(dir, thick, c)).exp()) * hazed(sphere_distance(dir, c.height))
+    if thick <= 0.0 { return none_found() }
+    let shown = 1.0 - (-slanted(dir, thick, c)).exp()
     let under = 0.35 + 0.65 * (-thick * c.density * 2.0).exp()
     let direct = lights.sun * cloud_phase(bodies.sun.dot(dir), 1.0)
         + lights.moon * cloud_phase(bodies.moon.dot(dir), 1.0)
     let light = direct * (0.9 / f32::PI * under) + overhead * 0.8
-    vec4(light.x * shown, light.y * shown, light.z * shown, 1.0 - shown)
+    Found { light: light * shown, through: 1.0 - shown, far: sphere_distance(dir, c.height) }
 }
 
 /// `Layer`: as `Flat`, shaded by the cloud between each point and each light: looked at a little and a little more
@@ -269,15 +296,15 @@ fn layer<N: noise::Smooth>(
     c: Clouds
     lights: CloudLights
     noise: &N
-) -> Vec4 {
+) -> Found {
     let p = cloud_place(dir, bodies, c)
     let thick = cover_at(p, c, noise)
-    if thick <= 0.0 { return vec4(0.0, 0.0, 0.0, 1.0) }
-    let shown = (1.0 - (-slanted(dir, thick, c)).exp()) * hazed(sphere_distance(dir, c.height))
+    if thick <= 0.0 { return none_found() }
+    let shown = 1.0 - (-slanted(dir, thick, c)).exp()
     let by_sun = lights.sun * shaded_from(p, bodies.sun, dir, c, noise)
     let by_moon = lights.moon * shaded_from(p, bodies.moon, dir, c, noise)
     let light = (by_sun + by_moon) * (0.9 / f32::PI) + overhead * 0.8
-    vec4(light.x * shown, light.y * shown, light.z * shown, 1.0 - shown)
+    Found { light: light * shown, through: 1.0 - shown, far: sphere_distance(dir, c.height) }
 }
 
 /// How much of a light from `way` a point `p` of a flat layer of cloud sends towards `dir`: shaded by the cloud along
@@ -302,7 +329,7 @@ fn relief<N: noise::Smooth>(
     lights: CloudLights
     noise: &N
     jitter: f32
-) -> Vec4 {
+) -> Found {
     let start = sphere_distance(dir, c.height)
     let end = sphere_distance(dir, c.height + c.depth).min(start + c.depth * 4.0)
     let steps = c.steps.max(1)
@@ -334,15 +361,16 @@ fn relief<N: noise::Smooth>(
             let above = (column - z).max(0.0) * c.depth / up
             let beside = cover_at(p + toward * (0.35 * c.depth / c.size / up.max(0.3)), c, noise).sqrt() * 0.8
             let shade = above.min((beside - z).max(0.0) * c.depth * 3.0) * per_metre
-            let lit = lights.key * (octaves(shade, nu) * 0.9 / f32::PI) + overhead * (0.8 * (0.6 + 0.4 * z))
+            let lit = lights.key * (octaves(shade, nu) * 0.9 / f32::PI)
+                + overhead * (0.8 * (0.6 + 0.4 * z))
+                + lights.bounce * (1.0 - z)
             let left = (-sigma * step).exp()
             light = light + lit * (through * (1.0 - left))
             through = through * left
             if through < 0.02 { break }
         }
     }
-    let haze = hazed(if first < 0.0 { start } else { first })
-    vec4(light.x * haze, light.y * haze, light.z * haze, 1.0 - (1.0 - through) * haze)
+    Found { light, through, far: if first < 0.0 { start } else { first } }
 }
 
 /// How dense the clouds are at the point `p`, in metres across, along and up (`y`, over the ground), as `Volumetric`
@@ -388,7 +416,7 @@ fn volumetric<N: noise::Smooth>(
     lights: CloudLights
     noise: &N
     jitter: f32
-) -> Vec4 {
+) -> Found {
     let start = sphere_distance(dir, c.height)
     let end = sphere_distance(dir, c.height + c.depth).min(start + 20000.0)
     let steps = ((c.steps as f32) * (2.0 - dir.y)) as i32
@@ -424,13 +452,14 @@ fn volumetric<N: noise::Smooth>(
             let powder = 1.0 - (-sigma * 60.0).exp()
             let edges = 1.0 + (powder - 1.0) * (away * 0.7)
             let z = ((p.y - c.height) / c.depth).clamp(0.0, 1.0)
-            let lit = lights.key * (octaves(optical, nu) * edges * 0.9 / f32::PI) + overhead * (0.8 * (0.35 + 0.65 * z))
+            let lit = lights.key * (octaves(optical, nu) * edges * 0.9 / f32::PI)
+                + overhead * (0.8 * (0.35 + 0.65 * z))
+                + lights.bounce * (1.0 - z)
             let left = (-sigma * step).exp()
             light = light + lit * (through * (1.0 - left))
             through = through * left
             if through < 0.01 { break }
         }
     }
-    let haze = hazed(if first < 0.0 { start } else { first })
-    vec4(light.x * haze, light.y * haze, light.z * haze, 1.0 - (1.0 - through) * haze)
+    Found { light, through, far: if first < 0.0 { start } else { first } }
 }
