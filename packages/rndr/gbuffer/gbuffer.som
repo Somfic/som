@@ -595,6 +595,11 @@ pub struct Passed {
 }
 
 /// A corner where the camera sees it: what `Camera::ray` goes through, the other way round.
+/// Where a corner is on the screen, as `project` puts it, from where it is alone: the prepass's, whose depths the G-buffer's draw then meets exactly (`DepthTest::Equal`).
+fn outline(c: scene::Silhouette, view: &View) -> gpu::Vertex<f32> {
+    gpu::Vertex { position: view.camera.clip_reversed(c.position, view.aspect, view.jitter), passed: 0.0 }
+}
+
 pub fn project(c: scene::Corner, draw: &Draw) -> gpu::Vertex<Passed> {
     let context = vec4(
         scene::unpack_context(c.context).x
@@ -1285,8 +1290,8 @@ pub struct Rasteriser {
     drawn: wgpu::Material<scene::Corner, Draw, Still>
     /// The same, drawn after a prepass: only where it is the depth the prepass found (`prepass`).
     after: wgpu::Material<scene::Corner, Draw, Still>
-    /// The prepass's: the depths of the model's parts, drawn into the image's depths.
-    depths: wgpu::Material<scene::Corner, Draw, wgpu::DepthOnly>
+    /// The prepass's: the depths of the model's parts that aren't cut out, drawn into the image's depths from their positions alone (`scene::Model::prepassed`).
+    depths: wgpu::Material<scene::Silhouette, View, wgpu::DepthOnly>
     /// The same for a skinned character's meshes, which a vertex shader moves by the matrices of their joints.
     skinned: wgpu::Material<scene::SkinnedCorner, SkinnedDraw, Written>
     /// The same two for a material with no extras (`scene::Skin::extras`), which write no word of them.
@@ -1303,7 +1308,7 @@ impl Rasteriser {
         // A model's triangles are drawn from the side they face; a part seen from both sides has a triangle for each (`scene::Skin::two_sided`).
         let drawn = wgpu::Material::new(project, fragment_still).cull_back()
         let after = wgpu::Material::new(project, fragment_still).depth_test(wgpu::DepthTest::Equal).cull_back()
-        let depths = wgpu::Material::depth(project).cull_back()
+        let depths = wgpu::Material::depth(outline).cull_back()
         let skinned = wgpu::Material::new(project_skinned, fragment_skinned)
         let plain = wgpu::Material::new(project, fragment_plain).cull_back()
         let plain_after = wgpu::Material::new(project, fragment_plain).depth_test(wgpu::DepthTest::Equal).cull_back()
@@ -1374,12 +1379,7 @@ impl Rasteriser {
     ) {
         let view = Rasteriser::view_of(image, camera, before, jitter, self.kinds)
         gpu.write(&mut image.view, &[view])
-        for i in 0..model.meshes.len {
-            let mesh = model.meshes.get(i) else continue
-            let skin = model.skins.get(i) else continue
-            if skin.masked { continue }
-            self.depths.draw(gpu, wgpu::DepthLayer { map: image.depth, layer: 0 }, mesh, Draw::of(skin, view))
-        }
+        self.depths.draw(gpu, wgpu::DepthLayer { map: image.depth, layer: 0 }, &model.prepassed, view)
     }
 
     /// `draw`, after `prepass` drew the depths: a part that isn't cut out is shaded where it is the depth the prepass found, and a part
