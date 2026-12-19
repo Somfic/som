@@ -255,6 +255,8 @@ pub struct Model {
     pub materials: List<Material>
     pub triangles: usize
     pub parts: usize
+    /// For each part, by its place: how many sides of its triangles the real-time renderer draws, 0 for a part it draws none of (glass, drawn over the picture), 1 for a part seen from the side it faces, 2 for one seen from both (`Skin::two_sided`). What the view of quads (`inspect::QuadOverdraw`) draws the model's triangles by.
+    pub sides: List<u32>
     /// A mesh for each material that has triangles, and how it's drawn.
     pub meshes: List<wgpu::Mesh<Corner>>
     pub skins: List<Skin>
@@ -684,6 +686,7 @@ impl Model {
         let mut triangle_normals: List<TriangleNormals> = List::empty()
         let mut part_number: u32 = 0
         let mut kept_triangles: usize = 0
+        let mut sides: List<u32> = List::empty()
         for piece in &pieces {
             let look = looks.get(piece.material) else continue
             let mut left_out = false
@@ -694,6 +697,11 @@ impl Model {
             if left_out { continue }
             let mesh = scene.add(ray::Mesh::new(piece.positions.as_slice(), piece.indices.as_slice()))
             scene.place(mesh, Mat4::identity(), part_number)
+            while sides.len <= part_number as usize { sides.push(0) }
+            let drawn_sides = if look.hit.params.transmission > 0.0 && look.hit.params.scattering().blur <= 0.0 {
+                0
+            } else if look.skin.two_sided { 2 } else { 1 }
+            sides[part_number as usize] = drawn_sides
             let mut found = look.hit
             found.layer = piece.material as u32
             found.first = triangle_uvs.len as u32
@@ -894,6 +902,7 @@ impl Model {
             materials
             triangles: kept_triangles
             parts: part_number as usize
+            sides
             meshes
             skins
             glass: panes
