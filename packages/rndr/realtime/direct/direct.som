@@ -615,6 +615,8 @@ fn bin_lights(gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame, time: &mut wgpu:
 }
 
 /// `bin_lights`, from what it goes by: the `count` lights of `lights` (as many as there are, the `suns.1` suns among them being `suns.0` indices), as `camera` sees them over a picture `size` pixels, into `clusters`, which has room for all of them.
+/// A thread for each tile of the picture: its clusters start with the suns, and it goes through the lamps and lists each whose box on the screen covers the tile in the slices of depth it reaches. A thread
+/// for each lamp, as it was, walked every cluster a lamp near the camera covers (the whole screen, 200 000 of them) on its own: 50 ms a frame for the player's torch.
 mod fn bin_into(
     gpu: &mut wgpu::Gpu
     time: &mut wgpu::Span
@@ -631,63 +633,61 @@ mod fn bin_into(
     let down = ((height + realtime::LIGHT_TILE - 1) / realtime::LIGHT_TILE).max(1)
     let (w, h) = (width as f32, height as f32)
     let slices = realtime::SLICES
-    // Every cluster starts with the suns: how many lights it has, and which.
-    time.each(gpu, (across * down * slices) as usize, (c) => {
-        let base = c * realtime::CLUSTER_WORDS
-        if base + realtime::CLUSTER_WORDS <= clusters.len {
-            clusters.set(base, sun_count)
-            for s in 0..sun_count {
-                let at = base + 1 + s as usize
-                if at < clusters.len { clusters.set(at, sun_ids.clamped(s as usize)) }
+    time.each(gpu, (across * down) as usize, (t) => {
+        let tx = t as i32 % across
+        let ty = t as i32 / across
+        // Every cluster of the tile starts with the suns: how many lights it has, and which.
+        for s in 0..slices {
+            let base = ((t as i32 * slices + s) as usize) * realtime::CLUSTER_WORDS
+            if base + realtime::CLUSTER_WORDS <= clusters.len {
+                clusters.set(base, sun_count)
+                for k in 0..sun_count {
+                    let at = base + 1 + k as usize
+                    if at < clusters.len { clusters.set(at, sun_ids.clamped(k as usize)) }
+                }
             }
         }
-    })
-    // Each lamp into the clusters it reaches. Where it is on the screen is the box of its sphere in the camera's view, over how far ahead it is, as far as it can be seen: a lamp that reaches
-    // the camera's own plane (or behind it) may be anywhere on the screen.
-    time.each(gpu, count, (i) => {
-        let lamp = lights.clamped(i).light
-        let d = lamp.position - camera.eye
-        let ahead = d.dot(camera.forward)
-        let r = lamp.range
-        if lamp.kind != scene::DIRECTIONAL && ahead + r > 0.0 {
-            let (mut x0, mut x1, mut y0, mut y1) = (0.0, w, 0.0, h)
-            let near = ahead - r
-            if near > 0.05 {
-                let far = ahead + r
-                let (right_low, right_high) = (d.dot(camera.right) - r, d.dot(camera.right) + r)
-                let (up_low, up_high) = (d.dot(camera.up) - r, d.dot(camera.up) + r)
-                // The smallest and the greatest of how far across and up the box is, over how far ahead (the least where it's farther if it is across to the side that is more, the nearer if it is less).
-                let across_low = right_low / (if right_low >= 0.0 { far } else { near })
-                let across_high = right_high / (if right_high <= 0.0 { far } else { near })
-                let up_least = up_low / (if up_low >= 0.0 { far } else { near })
-                let up_most = up_high / (if up_high <= 0.0 { far } else { near })
-                let focal = gpu::Camera::FOCAL
-                x0 = (across_low * focal * h / w + 1.0) * 0.5 * w
-                x1 = (across_high * focal * h / w + 1.0) * 0.5 * w
-                y0 = (1.0 - up_most * focal) * 0.5 * h
-                y1 = (1.0 - up_least * focal) * 0.5 * h
-            }
-            if x1 >= 0.0 && x0 <= w && y1 >= 0.0 && y0 <= h {
+        // Each lamp whose box covers the tile. Where it is on the screen is the box of its sphere in the camera's view, over how far ahead it is, as far as it can be seen: a lamp that reaches
+        // the camera's own plane (or behind it) may be anywhere on the screen.
+        for i in 0..count {
+            let lamp = lights.clamped(i).light
+            let d = lamp.position - camera.eye
+            let ahead = d.dot(camera.forward)
+            let r = lamp.range
+            if lamp.kind != scene::DIRECTIONAL && ahead + r > 0.0 {
+                let (mut x0, mut x1, mut y0, mut y1) = (0.0, w, 0.0, h)
+                let near = ahead - r
+                if near > 0.05 {
+                    let far = ahead + r
+                    let (right_low, right_high) = (d.dot(camera.right) - r, d.dot(camera.right) + r)
+                    let (up_low, up_high) = (d.dot(camera.up) - r, d.dot(camera.up) + r)
+                    // The smallest and the greatest of how far across and up the box is, over how far ahead (the least where it's farther if it is across to the side that is more, the nearer if it is less).
+                    let across_low = right_low / (if right_low >= 0.0 { far } else { near })
+                    let across_high = right_high / (if right_high <= 0.0 { far } else { near })
+                    let up_least = up_low / (if up_low >= 0.0 { far } else { near })
+                    let up_most = up_high / (if up_high <= 0.0 { far } else { near })
+                    let focal = gpu::Camera::FOCAL
+                    x0 = (across_low * focal * h / w + 1.0) * 0.5 * w
+                    x1 = (across_high * focal * h / w + 1.0) * 0.5 * w
+                    y0 = (1.0 - up_most * focal) * 0.5 * h
+                    y1 = (1.0 - up_least * focal) * 0.5 * h
+                }
                 let tile = realtime::LIGHT_TILE as f32
-                let tx0 = ((x0 - 1.0) / tile).floor().max(0.0) as i32
-                let tx1 = ((x1 + 1.0) / tile).floor().min((across - 1) as f32) as i32
-                let ty0 = ((y0 - 1.0) / tile).floor().max(0.0) as i32
-                let ty1 = ((y1 + 1.0) / tile).floor().min((down - 1) as f32) as i32
-                let first = slice_of(near)
-                let last = slice_of(ahead + r)
-                for ty in ty0..(ty1 + 1) {
-                    for tx in tx0..(tx1 + 1) {
-                        for s in first..(last + 1) {
-                            let base = (((ty * across + tx) * slices + s) as usize) * realtime::CLUSTER_WORDS
-                            if base + realtime::CLUSTER_WORDS <= clusters.len {
-                                let place = clusters.add(base, 1u32)
-                                let at = base + 1 + place as usize
-                                if (place as usize) < realtime::CLUSTER_WORDS - 1 && at < clusters.len {
-                                    clusters.set(
-                                        at
-                                        i as u32 | (if s == first { realtime::CLUSTER_FIRST } else { 0u32 })
-                                    )
-                                }
+                let tx0 = ((x0 - 1.0) / tile).floor()
+                let tx1 = ((x1 + 1.0) / tile).floor()
+                let ty0 = ((y0 - 1.0) / tile).floor()
+                let ty1 = ((y1 + 1.0) / tile).floor()
+                let (fx, fy) = (tx as f32, ty as f32)
+                if fx >= tx0 && fx <= tx1 && fy >= ty0 && fy <= ty1 {
+                    let first = slice_of(near)
+                    let last = slice_of(ahead + r)
+                    for s in first..(last + 1) {
+                        let base = ((t as i32 * slices + s) as usize) * realtime::CLUSTER_WORDS
+                        if base + realtime::CLUSTER_WORDS <= clusters.len {
+                            let place = clusters.add(base, 1u32)
+                            let at = base + 1 + place as usize
+                            if (place as usize) < realtime::CLUSTER_WORDS - 1 && at < clusters.len {
+                                clusters.set(at, i as u32 | (if s == first { realtime::CLUSTER_FIRST } else { 0u32 }))
                             }
                         }
                     }
