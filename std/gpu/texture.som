@@ -382,9 +382,7 @@ impl<T: Texel, S: Holds<T>> Cube<T, S> {
 }
 
 impl<T: Texel, S: Holds<T>> From<&Cube<T, S>> for Uniform {
-    fn from(value: &Cube<T, S>) -> Uniform = Uniform::Cube(
-        Cube { id: value.id, size: value.size, levels: value.levels }
-    )
+    fn from(value: &Cube<T, S>) -> Uniform = Cube(Cube { id: value.id, size: value.size, levels: value.levels })
 }
 
 /// A depth picture on the GPU, drawn to by `Material::draw_depth` from a light's point of view, and
