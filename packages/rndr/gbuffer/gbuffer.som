@@ -759,8 +759,35 @@ pub fn project_skinned(c: scene::SkinnedCorner, d: &SkinnedDraw) -> gpu::Vertex<
     )
 }
 
+/// What a draw writes of a pixel, a field to each texture of `Surfaces` (but its depths, which are the draw's own): what a `Surface` is less where it is, which the depths and the view give.
+pub struct Written {
+    pub motion: Vec3
+    pub part: u32
+    pub triangle: u32
+    pub glow: u32
+    pub first: Vec4i
+    pub extra: Vec4i
+}
+
+impl Copy for Written {}
+
+impl Surface {
+    /// What a draw writes of it.
+    pub fn written(&self) -> Written = Written {
+        motion: .motion
+        part: .part
+        triangle: .triangle
+        glow: .glow
+        first: .first
+        extra: .extra
+    }
+}
+
+/// What the G-buffer's own fragment shader writes of a pixel: its `surface`.
+pub fn fragment(p: Passed, draw: &Draw) -> Written = surface(p, draw).written()
+
 /// What a skinned character's pixel is: the same as any surface's.
-pub fn surface_skinned(p: Passed, d: &SkinnedDraw) -> Surface = surface(p, &d.draw)
+pub fn fragment_skinned(p: Passed, d: &SkinnedDraw) -> Written = surface(p, &d.draw).written()
 
 /// How each stone of a material whose height picture tells them apart (in its green: a number for each stone, 0 for the joints) is shaded at `uv`: lighter or darker and
 /// warmer or cooler by `draw.variation`, by a hash of which stone it is and which repeat of the picture, so that a wall of one picture of stones doesn't show the picture's
@@ -1167,20 +1194,20 @@ impl Draw {
 /// (`Passed::position`) and what the program told of the corners (`Passed::context`, from `model::Mesh::contexts`).
 ///
 /// ```
-/// fn mossy(p: gbuffer::Passed, d: &gbuffer::Draw) -> gbuffer::Surface = gbuffer::surface(p, d).tinted(vec3(0.8, 1.0, 0.8));
+/// fn mossy(p: gbuffer::Passed, d: &gbuffer::Draw) -> gbuffer::Written = gbuffer::surface(p, d).tinted(vec3(0.8, 1.0, 0.8)).written();
 /// let look = rasteriser.add_look(gbuffer::Look::of(mossy))   // a material whose `look` is this number is drawn with it
 /// ```
 ///
 /// The real-time and the toon renderers both draw what the G-buffer holds, so a look is theirs too. A part drawn lit as it is drawn (glass, with what is behind it) is drawn as `surface` has it.
 pub struct Look {
-    drawn: wgpu::Material<scene::Corner, Draw, Surface>
+    drawn: wgpu::Material<scene::Corner, Draw, Written>
     /// The same, drawn after a prepass (`Rasteriser::after`).
-    after: wgpu::Material<scene::Corner, Draw, Surface>
+    after: wgpu::Material<scene::Corner, Draw, Written>
 }
 
 impl Look {
     /// The look of `fragment`, its corners where `project` puts them, as every part's are, so that the prepass's depths are its depths.
-    pub fn of<F: fn(Passed, &Draw) -> Surface>(fragment: F) -> Look {
+    pub fn of<F: fn(Passed, &Draw) -> Written>(fragment: F) -> Look {
         let drawn = wgpu::Material::new(project, fragment)
         let after = wgpu::Material::new(project, fragment).depth_test(wgpu::DepthTest::Equal)
         Look { drawn, after }
@@ -1190,13 +1217,13 @@ impl Look {
 /// What draws a `scene::Model` into a G-buffer: the vertex and fragment shaders, made once, and
 /// loaded the first time it draws.
 pub struct Rasteriser {
-    drawn: wgpu::Material<scene::Corner, Draw, Surface>
+    drawn: wgpu::Material<scene::Corner, Draw, Written>
     /// The same, drawn after a prepass: only where it is the depth the prepass found (`prepass`).
-    after: wgpu::Material<scene::Corner, Draw, Surface>
+    after: wgpu::Material<scene::Corner, Draw, Written>
     /// The prepass's: the depths of the model's parts, drawn into the image's depths.
     depths: wgpu::Material<scene::Corner, Draw, wgpu::DepthOnly>
     /// The same for a skinned character's meshes, which a vertex shader moves by the matrices of their joints.
-    skinned: wgpu::Material<scene::SkinnedCorner, SkinnedDraw, Surface>
+    skinned: wgpu::Material<scene::SkinnedCorner, SkinnedDraw, Written>
     /// 1 if the pictures of which kind each place is are looked up as it draws (`View::kinds`): set by the pass that draws, from what the frame wants.
     pub kinds: f32
     /// The looks a program gave it (`add_look`), the first being look 1.
@@ -1205,10 +1232,10 @@ pub struct Rasteriser {
 
 impl Rasteriser {
     pub fn new() -> Rasteriser {
-        let drawn = wgpu::Material::new(project, surface)
-        let after = wgpu::Material::new(project, surface).depth_test(wgpu::DepthTest::Equal)
+        let drawn = wgpu::Material::new(project, fragment)
+        let after = wgpu::Material::new(project, fragment).depth_test(wgpu::DepthTest::Equal)
         let depths = wgpu::Material::depth(project)
-        let skinned = wgpu::Material::new(project_skinned, surface_skinned)
+        let skinned = wgpu::Material::new(project_skinned, fragment_skinned)
         Rasteriser { drawn, after, depths, skinned, kinds: 0.0, looks: List::empty() }
     }
 
@@ -1262,6 +1289,7 @@ impl Rasteriser {
         jitter: Vec2
     ) {
         let view = Rasteriser::view_of(image, camera, jitter, self.kinds)
+        gpu.write(&mut image.view, &[view])
         for i in 0..model.meshes.len {
             let mesh = model.meshes.get(i) else continue
             let skin = model.skins.get(i) else continue
@@ -1281,6 +1309,7 @@ impl Rasteriser {
         jitter: Vec2
     ) {
         let view = Rasteriser::view_of(image, camera, jitter, self.kinds)
+        gpu.write(&mut image.view, &[view])
         for i in 0..model.meshes.len {
             let mesh = model.meshes.get(i) else continue
             let skin = model.skins.get(i) else continue
@@ -1300,6 +1329,7 @@ impl Rasteriser {
         jitter: Vec2
     ) {
         let view = Rasteriser::view_of(image, camera, jitter, self.kinds)
+        gpu.write(&mut image.view, &[view])
         for which in 0..characters.len {
             let pointer = *(characters.get(which) else continue)
             let base = *(bases.get(which) else continue)
@@ -1347,6 +1377,7 @@ impl Rasteriser {
             jitter: vec2(jitter.x * 2.0 / width, -jitter.y * 2.0 / height)
             kinds: self.kinds
         }
+        gpu.write(&mut image.view, &[view])
         for i in 0..model.meshes.len {
             let mesh = model.meshes.get(i) else continue
             let skin = model.skins.get(i) else continue
@@ -1358,18 +1389,56 @@ impl Rasteriser {
 /// How far, in the world, a surface has to have moved since the frame before to count as moving: more than the rounding of a position's numbers.
 @const MOVED: f32 = 0.00001
 
-/// What a frame's G-buffer is: a texture for each field of a `Surface` (a draw gives one, a field to each texture), and the depths they're drawn with.
+/// What a frame's G-buffer is: a texture for each field of what a draw writes (`Written`), the depths they're drawn with, and the view they were drawn through, which the position of a pixel is found from its depth by.
 /// `get(p)` reads a pixel back as the `Surface` it is; a pass loads only what it uses of it.
-@Copy @Targets
+@Copy
 pub struct Surfaces {
     pub depth: gpu::DepthMap
-    pub position: gpu::Texture<Vec4>
+    /// The view the last draw into it was seen through (`View`): its one item.
+    pub view: gpu::Buffer<View>
     pub motion: gpu::Texture<Vec4>
     pub part: gpu::Texture<u32>
     pub triangle: gpu::Texture<u32>
     pub glow: gpu::Texture<u32>
     pub first: gpu::Texture<Vec4i>
     pub extra: gpu::Texture<Vec4i>
+}
+
+impl wgpu::Targets for Surfaces {
+    fn made(gpu: &mut wgpu::Gpu, width: i32, height: i32) -> Surfaces = Surfaces {
+        depth: wgpu::Target::made(gpu, width, height)
+        view: gpu.buffer(1)
+        motion: wgpu::Target::made(gpu, width, height)
+        part: wgpu::Target::made(gpu, width, height)
+        triangle: wgpu::Target::made(gpu, width, height)
+        glow: wgpu::Target::made(gpu, width, height)
+        first: wgpu::Target::made(gpu, width, height)
+        extra: wgpu::Target::made(gpu, width, height)
+    }
+
+    fn fitted(&mut self, gpu: &mut wgpu::Gpu, width: i32, height: i32) -> bool {
+        let mut resized = false
+        if wgpu::Target::fitted(&mut self.depth, gpu, width, height) { resized = true }
+        if wgpu::Target::fitted(&mut self.motion, gpu, width, height) { resized = true }
+        if wgpu::Target::fitted(&mut self.part, gpu, width, height) { resized = true }
+        if wgpu::Target::fitted(&mut self.triangle, gpu, width, height) { resized = true }
+        if wgpu::Target::fitted(&mut self.glow, gpu, width, height) { resized = true }
+        if wgpu::Target::fitted(&mut self.first, gpu, width, height) { resized = true }
+        if wgpu::Target::fitted(&mut self.extra, gpu, width, height) { resized = true }
+        resized
+    }
+
+    fn parts(&self) -> Array<wgpu::Part, wgpu::MOST_PARTS> {
+        let mut parts: Array<wgpu::Part, wgpu::MOST_PARTS> = Array::empty()
+        parts.push(wgpu::Target::part(&self.depth))
+        parts.push(wgpu::Target::part(&self.motion))
+        parts.push(wgpu::Target::part(&self.part))
+        parts.push(wgpu::Target::part(&self.triangle))
+        parts.push(wgpu::Target::part(&self.glow))
+        parts.push(wgpu::Target::part(&self.first))
+        parts.push(wgpu::Target::part(&self.extra))
+        parts
+    }
 }
 
 impl Surfaces {
@@ -1382,8 +1451,16 @@ impl Surfaces {
 
     /// Where the surface pixel `p` shows is. Only the position is read.
     pub fn position(&self, p: Vec2i) -> Vec3 {
-        let position = .position.get(p)
-        vec3(position.x, position.y, position.z)
+        let depth = .depth.load(p.x, p.y, 0)
+        if depth <= 0.0 { return vec3(0.0, 0.0, 0.0) }
+        let view = .view.clamped(0)
+        let camera = view.camera
+        // The depth is kept reversed (`Camera::clip_reversed`): 1 at the near plane, 0 at the far.
+        let ahead = camera.near * camera.far / (camera.near + depth * (camera.far - camera.near))
+        // Where the pixel's centre is, across and up, as the picture was drawn through (`jitter` moved it).
+        let across = ((p.x as f32 + 0.5) / .width as f32 * 2.0 - 1.0 - view.jitter.x) * view.aspect / gpu::Camera::FOCAL
+        let up = (1.0 - (p.y as f32 + 0.5) / .height as f32 * 2.0 - view.jitter.y) / gpu::Camera::FOCAL
+        camera.eye + camera.forward * ahead + camera.right * (across * ahead) + camera.up * (up * ahead)
     }
 
     /// The words of the material pixel `p` shows, which most of what it says of it is read from (`Core`).
@@ -1423,10 +1500,9 @@ impl Surfaces {
 
     /// What pixel `p` sees: the sky, all 0, where nothing was drawn. Past an edge, the pixel at it. Only on the GPU.
     pub fn get(&self, p: Vec2i) -> Surface {
-        let position = .position.get(p)
         let motion = .motion.get(p)
         Surface {
-            position: vec3(position.x, position.y, position.z)
+            position: .position(p)
             motion: vec3(motion.x, motion.y, motion.z)
             part: .part.get(p)
             triangle: .triangle.get(p)

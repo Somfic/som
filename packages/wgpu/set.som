@@ -7,7 +7,7 @@ use som::gpu
 
 /// How many of a struct of targets' fields there can be: a depth and a texture for each of what
 /// WebGPU draws to at once.
-mod @const MOST_PARTS: usize = MOST_TARGETS + 1
+pub @const MOST_PARTS: usize = MOST_TARGETS + 1
 
 /// One field of a struct of targets, as a draw sees it.
 pub struct Part {

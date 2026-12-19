@@ -9,7 +9,7 @@
 /// for a tiled material, as it is or changed:
 ///
 /// ```
-/// fn stonework(p: gbuffer::Passed, d: &gbuffer::Draw) -> gbuffer::Surface = materials::kit::tiled<patterns::Ashlar>(p, d, patterns::Edges::far());
+/// fn stonework(p: gbuffer::Passed, d: &gbuffer::Draw) -> gbuffer::Written = materials::kit::tiled<patterns::Ashlar>(p, d, patterns::Edges::far()).written();
 /// ```
 pub fn tiled<T: patterns::Pattern>(
     p: gbuffer::Passed
