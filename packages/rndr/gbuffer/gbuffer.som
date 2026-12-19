@@ -1006,6 +1006,9 @@ fn surface_of(p: Passed, draw: &Draw, with_extras: bool, moves: bool) -> Surface
         g.across(draw.places.occluded)
         g.down(draw.places.occluded)
     )
+    // The way the bumps bend it, and how far that turns from a pixel to the next: worked out here, where every pixel of a triangle gets to it, for the shine's
+    // roughness to be widened by (`steadied`).
+    let shading = bent(&p, draw, here, across, down)
     let glowing = draw.glowing.sample_grad(
         draw.places.glowing.apply(uv, uv1)
         g.across(draw.places.glowing)
@@ -1041,8 +1044,8 @@ fn surface_of(p: Passed, draw: &Draw, with_extras: bool, moves: bool) -> Surface
             pack_colour((texel.rgb.to_linear() * draw.tint) as Vec3 * p.color * stone_shade(draw, uv, uv1, &g))
                 | (variant << 30)
             normal_bits | moving | extras
-            pack_normal(bent(&p, draw, here, across, down))
-            pack_made(metal_rough.b * draw.metallic, metal_rough.g * draw.roughness, occlusion)
+            pack_normal(shading)
+            pack_made(metal_rough.b * draw.metallic, steadied(metal_rough.g * draw.roughness, shading), occlusion)
                 | (byte(diffuse_transmission.a) << 24)
         )
         extra
@@ -1178,6 +1181,28 @@ fn tangents_of(p: &Passed) -> Tangents {
     let length = tangent.length
     let t = if length > 0.00001 { tangent / length } else { p.tangent }
     Tangents { t, b: n.cross(t) * p.handed }
+}
+
+/// The variance of the filter a pixel is taken to be, in pixels (Tokuyoshi and Kaplanyan's geometric specular antialiasing), and the most it adds to alpha squared: past it an edge, not a surface that curves or a normal map minified, is what
+/// turns the normal so quickly.
+@const SPREAD_KERNEL: f32 = 0.25
+@const SPREAD_MOST: f32 = 0.18
+
+/// `roughness` (from 0, a mirror, to 1) of a surface whose bumps give it `normal` at this pixel, widened where the normal turns from this pixel to the next: a
+/// shine that is sharper than a pixel is across what it lights is a speck that flickers as the camera moves, and the average of what it would give over the
+/// pixel is the shine of a rougher surface. The normal's changes across and down the screen are the spread of the normals the pixel covers (a normal map
+/// minified past its smallest picture, a curve of a model); `alpha` (roughness squared) has its square raised by twice that variance, to at most `SPREAD_MOST`.
+/// Only where every pixel of a triangle gets to it (`gpu::changes`).
+fn steadied(roughness: f32, normal: Vec3) -> f32 {
+    let nx = gpu::changes(normal.x)
+    let ny = gpu::changes(normal.y)
+    let nz = gpu::changes(normal.z)
+    let across = nx.x * nx.x + ny.x * ny.x + nz.x * nz.x
+    let down = nx.y * nx.y + ny.y * ny.y + nz.y * nz.y
+    let spread = (2.0 * SPREAD_KERNEL * (across + down)).min(SPREAD_MOST)
+    let alpha = roughness * roughness
+    // alpha squared is roughness to the fourth: alpha' = (alpha^2 + spread)^(1/2), roughness' = alpha'^(1/2).
+    (alpha * alpha + spread).sqrt().sqrt()
 }
 
 /// The normal at a pixel once the material's bumps have bent it. The way across the picture is
