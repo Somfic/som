@@ -113,7 +113,7 @@ impl Texel for Vector<2, i32> {
     type Storage = Signed
     fn channels() -> usize = 2
     fn of(channels: Vec4) -> Vec2i = vec2i(channels.x as i32, channels.y as i32)
-    fn texel(self) -> Vec4 = vec4(self.x as f32, self.y as f32, 0.0, 1.0)
+    fn texel(self) -> Vec4 = vec4(.x as f32, .y as f32, 0.0, 1.0)
     fn load<S: Holds<Vec2i>>(texture: &Texture<Vec2i, S>, x: i32, y: i32) -> Vec2i {
         @if GPU {
             let loaded = wgsl::textureLoadSint(texture, [x, y], 0)
@@ -127,10 +127,8 @@ impl Texel for Vector<2, i32> {
 impl Texel for Vector<4, i32> {
     type Storage = Signed
     fn channels() -> usize = 4
-    fn of(channels: Vec4) -> Vec4i = Vector::from(
-        [channels.x as i32, channels.y as i32, channels.z as i32, channels.w as i32]
-    )
-    fn texel(self) -> Vec4 = vec4(self.x as f32, self.y as f32, self.z as f32, self.w as f32)
+    fn of(channels: Vec4) -> Vec4i = [channels.x as i32, channels.y as i32, channels.z as i32, channels.w as i32]
+    fn texel(self) -> Vec4 = vec4(.x as f32, .y as f32, .z as f32, .w as f32)
     fn load<S: Holds<Vec4i>>(texture: &Texture<Vec4i, S>, x: i32, y: i32) -> Vec4i {
         @if GPU {
             return wgsl::textureLoadSint(texture, [x, y], 0)
@@ -216,19 +214,19 @@ impl<T: Texel> Holds<T> for Float {
 }
 
 impl Holds<u32> for Unsigned {
-    fn kind() -> Stored? = Stored::Unsigned
+    fn kind() -> Stored? = Unsigned
 }
 
 impl Holds<i32> for Signed {
-    fn kind() -> Stored? = Stored::Signed
+    fn kind() -> Stored? = Signed
 }
 
 impl Holds<Vector<2, i32>> for Signed {
-    fn kind() -> Stored? = Stored::Signed
+    fn kind() -> Stored? = Signed
 }
 
 impl Holds<Vector<4, i32>> for Signed {
-    fn kind() -> Stored? = Stored::Signed
+    fn kind() -> Stored? = Signed
 }
 
 impl<T: Texel + FourChannels> Holds<T> for Rgb10A2 {
@@ -400,9 +398,7 @@ impl<T: Texel, S: Holds<T>> Texture<T, S> {
 
     /// Its pixel at `p`, column `p.x` and row `p.y`, as it is, unfiltered: in a kernel too.
     /// Past an edge, the one at it. Only on the GPU.
-    pub fn get(&self, p: Vec2i) -> T {
-        T::load(self, p.x, p.y)
-    }
+    pub fn get(&self, p: Vec2i) -> T = T::load(self, p.x, p.y)
 }
 
 /// Pictures of one size one on another on the GPU, `layers` of them, each with `levels` mipmap
