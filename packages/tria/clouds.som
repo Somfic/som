@@ -120,5 +120,18 @@ impl ecs::Inspect for Clouds {
             none
         )
         v.float("shadow extent", &mut .settings.shadow_extent, &extent)
+        let rays = ecs::Look::of(
+            ecs::Min::of(0.0)
+            none
+            none
+            none
+            ecs::Step::of(0.1)
+            none
+            ecs::Tooltip::of(
+                "how dark their shadow makes the air under them, seen as rays from the sun: 1 as the air would, 0 for none"
+            )
+            none
+        )
+        v.float("rays", &mut .settings.rays, &rays)
     }
 }

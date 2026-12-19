@@ -1415,6 +1415,7 @@ fn cloud_options(ctx: CuiCtx, clouds: scene::Clouds) -> scene::Clouds {
     post_slider(ctx, "Size", &mut c.size, 200.0, 20000.0, 10.0)
     post_slider(ctx, "Density", &mut c.density, 0.05, 5.0, 0.01)
     post_slider(ctx, "Shadow extent", &mut c.shadow_extent, 0.0, 40000.0, 100.0)
+    post_slider(ctx, "Rays", &mut c.rays, 0.0, 10.0, 0.1)
     let mut wind_opts: CuiPropOpts = zeroed()
     wind_opts.min = -100.0
     wind_opts.max = 100.0
