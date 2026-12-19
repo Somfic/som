@@ -31,8 +31,8 @@ File references point into `som/packages/rndr` (or `wgpu/`, `std/`) as of the co
 | prepass | 0.46 | 0.21 | backs culled; positions alone, one draw |
 | direct lighting | 13.9 | ~3.5 | its own kernel per shadow mode; the sun's soft shadow taken from its pass (below), not looked up per pixel |
 | sun soft shadow | (in direct) | ~4.5 | Low has `denoise`; averaged over frames at half size before the upsample |
-| SSAO | 10.5 | ~7 | average and blur at half size, a 4-tap surface-aware upsample |
-| display | 8.7 | ~3–4.7 | film curve and grade once per picture pixel in a kernel, then upscaled with grain |
+| SSAO | 10.5 | ~4.6 | average and blur at half size, a 4-tap surface-aware upsample; its points at half size; the upsample reads only the blurred half, which keeps each pixel's depth and facing; where each half-size pixel was found once a frame for it and the sun's soft shadow (`gbuffer::HalfBack`) |
+| display | 8.7 | ~2 | film curve and grade looked up in a 32³ table (`post::Look`), made each frame, once per picture pixel in a kernel, then upscaled with grain |
 | FXAA | 4.7 | 1.0 | edges judged by exposed, squeezed luma, not the GT7 film curve at 6 taps |
 | sky specular, low | ~2.3 | 1.0 | its own kernel without the probes and the BVH walk |
 | sky diffuse | ~2 | 1.0 | the material read once |
@@ -45,6 +45,8 @@ What measuring showed that the sections below expected otherwise:
 - **§1.6 light culling:** done: 16×16 tiles, bounds from each 4×4's depths, a word of light bits per 32 lights; lamps without a range get one from their brightness. The level has one light, the sun, which every tile has, so nothing is binned there. With 32 lamps added, deferred light went from 17.2 to 13.2 ms. The 8 ms "light loop" was the G-buffer decode (~4 ms, bandwidth) and the BRDF.
 - **§2.4 position-only prepass:** done (`scene::Model::prepassed`, one draw): 0.36 → 0.21 ms.
 - **§3.6 live-only particles:** already done (`draw_counted`).
+- **Upsamples:** a full-size upsample costs about 1 ms of reading the G-buffer (a bare copy 0.36 ms; the pixel's own G-buffer reads 0.8–1.0 ms). Doing the sun's soft shadow's upsample in the passes that read it (lighting, subsurface), which have the surface already, measured the same whole frame (28.4 ms median over four interleaved rounds of 600 frames): the soft shadow lost 2 ms and the lighting gained 2 ms, even reading a single texel. Decided against (2026-12-19); merging the two upsamples into one kernel would tie SSAO to the soft shadow.
+- **Per-pass times** overlap where one pass doesn't wait for the one before: taking a kernel from one pass to another moves time to the next pass's span. Only the whole frame, interleaved with a baseline (the level's ignored `.glb` characters copied into the worktree, or the camera differs), says what a change saves; it varies by ±1–3 ms from run to run on the M1.
 - **Not in the docs:** GT7 costs about 25–30 `pow`/`exp` per pixel. A 3D LUT of film curve and grade (32³, remade when they change) would take most of the remaining display time. Of the procedural materials, the weathering now reads its noise from a baked lattice (`noise::baked`); baking whole surfaces would need unique texture space for the walls. With the weathering and the patterns at about 1.4 ms of a 6.7 ms G-buffer, a whole bake (hundreds of MB at the 1 cm the seams want) would save about 1 ms: decided against (2026-12-19). Parallax (~3 ms) is what's left of the G-buffer's extra cost.
 
 ---
