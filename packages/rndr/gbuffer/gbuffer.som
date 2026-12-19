@@ -484,7 +484,7 @@ fn projected(
     context_more: Vec4
 ) -> gpu::Vertex<Passed> {
     gpu::Vertex {
-        position: view.camera.clip(position, view.aspect, view.jitter)
+        position: view.camera.clip_reversed(position, view.aspect, view.jitter)
         passed: Passed {
             position,
             before
