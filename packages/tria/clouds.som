@@ -102,5 +102,18 @@ impl ecs::Inspect for Clouds {
         v.int("steps", &mut .settings.steps, &plain)
         v.int("light steps", &mut .settings.light_steps, &plain)
         v.int("resolution", &mut .settings.resolution, &plain)
+        let extent = ecs::Look::of(
+            ecs::Min::of(0.0)
+            none
+            none
+            none
+            ecs::Step::of(100.0)
+            ecs::Suffix::of("m")
+            ecs::Tooltip::of(
+                "how far across their shadow on the ground is worked out, round the world's middle: 0 for none"
+            )
+            none
+        )
+        v.float("shadow extent", &mut .settings.shadow_extent, &extent)
     }
 }

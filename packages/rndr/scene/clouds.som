@@ -56,6 +56,9 @@ pub struct Clouds {
     pub steps: i32
     pub light_steps: i32
     pub resolution: i32
+    /// How far across the square their shadow on the ground is worked out over, round the world's middle, in metres
+    /// (`CloudShadow`, `SHADOW_PIXELS` across): past it, the shadow is as at its edge. 0 for no shadow.
+    pub shadow_extent: f32
 }
 
 impl Clouds {
@@ -77,6 +80,7 @@ impl Clouds {
         steps: 24
         light_steps: 6
         resolution: 512
+        shadow_extent: 6000.0
     }
 
     /// None: what a sky without clouds has, which draws nothing for them.
@@ -462,4 +466,66 @@ fn volumetric<N: noise::Smooth>(
         }
     }
     Found { light, through, far: if first < 0.0 { start } else { first } }
+}
+
+/// How many pixels across and down a cloud shadow map has (`CloudShadow`).
+mod @const SHADOW_PIXELS: i32 = 256
+
+/// The clouds' shadow on the ground: how much of the brighter light (the sun's, or by night the moon's) gets through them,
+/// over a square round the world's middle, `extent` metres across, as seen from above. Made with the sky; 0 across for no
+/// clouds, which nothing is looked up for. Past its edges it's as at them.
+pub struct CloudShadow {
+    pub map: gpu::Texture<Vec4, gpu::Half>
+    pub extent: f32
+}
+
+impl Copy for CloudShadow {}
+
+impl CloudShadow {
+    /// How much of the sun's light gets through the clouds to `point`, 0 to 1: as on the ground under it, which a
+    /// point under the clouds' base is near enough. Only on the GPU.
+    pub fn at(&self, point: Vec3) -> f32 {
+        if .extent <= 0.0 { return 1.0 }
+        let uv = vec2(point.x, point.z) / .extent + vec2(0.5, 0.5)
+        (.map.sample_lod(uv, 0.0) as Vec4).x
+    }
+}
+
+/// Where on the ground pixel `p` of a cloud shadow map `extent` metres across is, in metres across (x) and along (z)
+/// from the world's middle.
+mod fn shadow_place(p: Vec2i, extent: f32) -> Vec2 = (
+    vec2(p.x as f32 + 0.5, p.y as f32 + 0.5) / SHADOW_PIXELS as f32 - vec2(0.5, 0.5)
+) * extent
+
+/// How much of a light from `way` (a length of 1) gets through `clouds` to the ground at `at` (metres across and along
+/// from the world's middle), the wind having taken them as far as the hour of `bodies` says: through the cover over it
+/// towards the light, as each technique has the clouds, marched through for the two with depth. 1 where the light is
+/// under the horizon: it isn't the clouds that hide it then.
+mod fn cloud_shadow_at<N: noise::Smooth>(at: Vec2, way: Vec3, bodies: Bodies, clouds: Clouds, noise: &N) -> f32 {
+    let c = clouds
+    if way.y <= 0.0 || c.cover <= 0.0 || c.technique == CloudTechnique::Off as i32 { return 1.0 }
+    let drift = drifted(bodies, c)
+    let flat_way = vec2(way.x, way.z)
+    if c.technique == CloudTechnique::Flat as i32 || c.technique == CloudTechnique::Layer as i32 {
+        let p = (at + flat_way * sphere_distance(way, c.height) + drift) / c.size
+        return (-slanted(way, cover_at(p, c, noise), c)).exp()
+    }
+    let start = sphere_distance(way, c.height)
+    let end = sphere_distance(way, c.height + c.depth).min(start + c.depth * 4.0)
+    let steps = 12
+    let step = (end - start) / steps as f32
+    let mut optical = 0.0
+    for i in 0..steps {
+        let t = start + (i as f32 + 0.5) * step
+        let place = at + flat_way * t + drift
+        let height = height_along(way, t)
+        if c.technique == CloudTechnique::Relief as i32 {
+            let z = ((height - c.height) / c.depth).clamp(0.0, 1.0)
+            let column = cover_at(place / c.size, c, noise).sqrt() * 0.8
+            optical = optical + ((column - z) * 3.0).clamp(0.0, 1.0) * (c.density * 10.0 / c.depth) * step
+        } else {
+            optical = optical + density_at(vec3(place.x, height, place.y), c, noise) * step
+        }
+    }
+    (-optical).exp()
 }

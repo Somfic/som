@@ -649,3 +649,27 @@ fn a_corners_context_is_kept_to_a_256th_from_minus_128_to_128() {
     let clamped = unpack_context(pack_context(1000.0, -1000.0))
     assert(clamped.x > 127.9 && clamped.y < -127.9, "and past the ends as far as it goes")
 }
+
+@test
+fn a_clouds_shadow_is_dark_under_a_thick_one_and_none_where_the_sky_is_clear() {
+    let noon = vec3(0.3, 1.0, 0.15).normalized
+    let day = Bodies::at(noon, 12.0, 0.5)
+    let noise = noise::Worked {}
+    for technique in [CloudTechnique::Flat, CloudTechnique::Layer, CloudTechnique::Relief, CloudTechnique::Volumetric] {
+        let clouds = Clouds { cover: 0.5, ..Clouds::default() }.with_technique(technique)
+        let mut darkest: f32 = 1.0
+        let mut lightest: f32 = 0.0
+        for a in 0..24 {
+            for b in 0..24 {
+                let at = vec2(a as f32 * 400.0 - 4800.0, b as f32 * 400.0 - 4800.0)
+                let through = cloud_shadow_at(at, day.sun, day, clouds, &noise)
+                darkest = darkest.min(through)
+                lightest = lightest.max(through)
+            }
+        }
+        assert(darkest < 0.3, "{technique as i32}: somewhere under a thick cloud: {darkest}")
+        assert(lightest > 0.95, "{technique as i32}: somewhere under a clear sky: {lightest}")
+        let off = cloud_shadow_at(vec2(0.0, 0.0), day.sun, day, Clouds::off(), &noise)
+        assert(off == 1.0, "{technique as i32}: no shadow without clouds")
+    }
+}

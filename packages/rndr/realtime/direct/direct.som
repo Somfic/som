@@ -45,6 +45,8 @@ pub struct Lighting {
     /// The lights that reach each tile of the picture (`realtime::ShadowMaps::light_tiles`), and how many tiles across it is: 0 where they weren't found, and every light is looked at.
     pub tiles: gpu::Buffer<u32>
     pub tiles_across: u32
+    /// The clouds' shadow, which takes its share of the sun's light wherever it is (`scene::CloudShadow::at`).
+    pub clouds: scene::CloudShadow
     /// Whether the frames are averaged (temporal antialiasing), which is what resolves noise that changes each frame: where they aren't, a shadow's lookups are
     /// turned by noise that stays put (`turn_of`), grain that doesn't crawl.
     pub averaged: bool
@@ -224,6 +226,7 @@ fn summed_by_lights(
         let lamp = caster.light
         let (l, mut reach) = toward_light(caster, g.position)
         if reach <= 0.0 { continue }
+        if i == lighting.sun { reach = reach * lighting.clouds.at(g.position) }
         // A light behind the way the surface shades gives it no matte or shine (`lit_by` is 0 there): no BRDF. A part that lets light through its back has some of it, though, looked up in the shadows
         // from where the light would come out of it.
         if s.shading.dot(l) <= 0.0 {
@@ -322,6 +325,7 @@ fn summed_by_rays(
         let lamp = caster.light
         let (l, mut reach) = toward_light(caster, g.position)
         if reach <= 0.0 { continue }
+        if i == lighting.sun { reach = reach * lighting.clouds.at(g.position) }
         // A light behind the way the surface shades gives it no matte or shine; a part that lets light through its back has some, if a ray from where the light would come out of it gets to the light.
         if s.shading.dot(l) <= 0.0 {
             if lets_through {
@@ -386,6 +390,7 @@ pub fn lighting_of(frame: &realtime::Frame) -> Lighting {
         tiles: frame.shadows.light_tiles
         tiles_across: frame.shadows.tiles_across
         averaged: frame.settings.post.anti_aliasing == post::AntiAliasing::Temporal
+        clouds: frame.sky.cloud_shadow
     }
 }
 
@@ -587,13 +592,19 @@ fn bin_lights(gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame, time: &mut wgpu:
         let mut least: f32 = 2.0
         let mut most: f32 = 0.0
         for k in 0..per * per {
-            let d = depths.get(vec2i((at.x * per + k % per).min(blocks.x - 1), (at.y * per + k / per).min(blocks.y - 1)))
+            let d = depths.get(
+                vec2i((at.x * per + k % per).min(blocks.x - 1), (at.y * per + k / per).min(blocks.y - 1))
+            )
             least = least.min(d.x)
             most = most.max(d.y)
         }
         if least > most { return 0u32 }
         let corner = at * realtime::LIGHT_TILE
-        let (low, high) = surfaces.box_seen(corner, corner + vec2i(realtime::LIGHT_TILE, realtime::LIGHT_TILE), vec2(least, most))
+        let (low, high) = surfaces.box_seen(
+            corner
+            corner + vec2i(realtime::LIGHT_TILE, realtime::LIGHT_TILE)
+            vec2(least, most)
+        )
         reaching(&lights, count, word * 32, low, high)
     })
 }
@@ -627,7 +638,17 @@ impl pipeline::Pass<realtime::Frame> for DeferredDirect {
             self.kernel.fill(gpu, &mut frame.output.direct, (p) => {
                 let g = surfaces.get(p)
                 if g.part == 0 { return vec4(0.0, 0.0, 0.0, 0.0) }
-                let light = lit_by_rays(g, eye, &held.materials, &held.lights, &lighting, &rays.scene, sun_seen.get(p).x, p, counter)
+                let light = lit_by_rays(
+                    g
+                    eye
+                    &held.materials
+                    &held.lights
+                    &lighting
+                    &rays.scene
+                    sun_seen.get(p).x
+                    p
+                    counter
+                )
                 vec4(light.r, light.g, light.b, 1.0)
             })
         } else {
