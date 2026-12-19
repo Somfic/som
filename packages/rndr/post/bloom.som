@@ -72,7 +72,7 @@ pub fn chain_weight(scatter: f32) -> f32 {
 }
 
 /// The light at `x`, `y` in pixels of `image` (a whole number and a half is the middle of a pixel) between the four pixels round it.
-fn sampled(image: &gpu::Image<Vec4>, x: f32, y: f32) -> Vec4 = smooth_at(image, x, y)
+fn sampled(image: &gpu::Texture<Vec4, gpu::Half>, x: f32, y: f32) -> Vec4 = smooth_at(image, x, y)
 
 /// What of the light at a place of the picture the chain starts from is bright enough to glow, if `first` (which the chain's first picture is made of), in the picture's own light: made what the exposure shows, kept, and given back.
 mod fn kept_of(tap: Vec4, first: bool, by: f32, threshold: f32, knee: f32) -> Vec3 {
@@ -88,7 +88,7 @@ mod fn kept_of(tap: Vec4, first: bool, by: f32, threshold: f32, knee: f32) -> Ve
 
 /// The pixel `p` of a picture half the size of `source` by the dual Kawase blur: the middle of the 2 by 2 of it that it covers, four times, and the four corners of that, half a pixel out (each linearly filtered, so each is four places of `source`), over 8.
 fn kawase_down_at(
-    source: &gpu::Image<Vec4>
+    source: &gpu::Texture<Vec4, gpu::Half>
     p: Vec2i
     first: bool
     exposure: &gpu::Buffer<f32>
@@ -110,7 +110,7 @@ fn kawase_down_at(
 
 /// The pixel `p` of a picture half the size of `source` by 13 places of it round the 2 by 2 it covers, the middle ones weighted most (Jimenez's, for a blur that doesn't flicker as it moves): what the Gaussian blur's chain is made by.
 fn box_down_at(
-    source: &gpu::Image<Vec4>
+    source: &gpu::Texture<Vec4, gpu::Half>
     p: Vec2i
     first: bool
     exposure: &gpu::Buffer<f32>
@@ -138,7 +138,12 @@ fn box_down_at(
 }
 
 /// The pixel `p` of a picture twice the size of `coarse`, made of `fine` there and `scatter` of `coarse` spread over it by the dual Kawase blur: the four places a pixel and a half out across and down, and the four corners a pixel out (twice as much), over 12.
-fn kawase_up_at(coarse: &gpu::Image<Vec4>, fine: &gpu::Image<Vec4>, p: Vec2i, scatter: f32) -> Vec4 {
+fn kawase_up_at(
+    coarse: &gpu::Texture<Vec4, gpu::Half>
+    fine: &gpu::Texture<Vec4, gpu::Half>
+    p: Vec2i
+    scatter: f32
+) -> Vec4 {
     let x = (p.x as f32 + 0.5) * 0.5
     let y = (p.y as f32 + 0.5) * 0.5
     let mut spread = vec4(0.0, 0.0, 0.0, 0.0)
@@ -159,7 +164,12 @@ fn kawase_up_at(coarse: &gpu::Image<Vec4>, fine: &gpu::Image<Vec4>, p: Vec2i, sc
 }
 
 /// The pixel `p` of a picture twice the size of `coarse`, made of `fine` there and `scatter` of `coarse` spread over it (a 3 by 3 tent filter): what the Gaussian blur's chain is made by.
-fn tent_up_at(coarse: &gpu::Image<Vec4>, fine: &gpu::Image<Vec4>, p: Vec2i, scatter: f32) -> Vec4 {
+fn tent_up_at(
+    coarse: &gpu::Texture<Vec4, gpu::Half>
+    fine: &gpu::Texture<Vec4, gpu::Half>
+    p: Vec2i
+    scatter: f32
+) -> Vec4 {
     let x = (p.x as f32 + 0.5) * 0.5
     let y = (p.y as f32 + 0.5) * 0.5
     let mut tent = vec4(0.0, 0.0, 0.0, 0.0)
@@ -174,7 +184,7 @@ fn tent_up_at(coarse: &gpu::Image<Vec4>, fine: &gpu::Image<Vec4>, p: Vec2i, scat
 }
 
 /// The pixel `p` of `source` blurred by a Gaussian of 9 places along `along` (1, 0 for across, 0, 1 for down), which is 5 looks: the middle one and two each side, the linear filter giving each of the others the weight of the two places it is between.
-fn gaussian_at(source: &gpu::Image<Vec4>, p: Vec2i, along: Vec2) -> Vec4 {
+fn gaussian_at(source: &gpu::Texture<Vec4, gpu::Half>, p: Vec2i, along: Vec2) -> Vec4 {
     let x = p.x as f32 + 0.5
     let y = p.y as f32 + 0.5
     let mut total = sampled(source, x, y) * 0.2270270270
@@ -188,7 +198,12 @@ fn gaussian_at(source: &gpu::Image<Vec4>, p: Vec2i, along: Vec2) -> Vec4 {
 }
 
 /// The picture of light with the glow of the biggest of the chain added: `intensity` of it, which is in the picture's own light (the part that glows was made what the exposure shows and given back), and already divided by how much light the chain has.
-fn glowed_at(picture: &gpu::Image<Vec4>, glow: &gpu::Image<Vec4>, p: Vec2i, intensity: f32) -> Vec4 {
+fn glowed_at(
+    picture: &gpu::Texture<Vec4, gpu::Half>
+    glow: &gpu::Texture<Vec4, gpu::Half>
+    p: Vec2i
+    intensity: f32
+) -> Vec4 {
     let own = picture.get(p)
     // The glow picture is half the size.
     let g = sampled(glow, (p.x as f32 + 0.5) * 0.5, (p.y as f32 + 0.5) * 0.5)
@@ -197,32 +212,32 @@ fn glowed_at(picture: &gpu::Image<Vec4>, glow: &gpu::Image<Vec4>, p: Vec2i, inte
 
 /// Adds the glow of what is bright to the picture of light.
 pub struct BloomPass {
-    down: List<gpu::Image<Vec4>>
-    up: List<gpu::Image<Vec4>>
+    down: List<gpu::Texture<Vec4, gpu::Half>>
+    up: List<gpu::Texture<Vec4, gpu::Half>>
     /// What the Gaussian blur of each picture of the chain goes through between its two passes: only the size of the chain's pictures, and only made when that blur is picked.
-    across: List<gpu::Image<Vec4>>
+    across: List<gpu::Texture<Vec4, gpu::Half>>
     down_kernels: List<wgpu::Span>
     up_kernels: List<wgpu::Span>
     across_kernels: List<wgpu::Span>
     down_again_kernels: List<wgpu::Span>
     compose: wgpu::Span
     back: wgpu::Span
-    glowed: gpu::Image<Vec4>
+    glowed: gpu::Texture<Vec4, gpu::Half>
 }
 
 impl BloomPass {
     pub fn new(gpu: &mut wgpu::Gpu) -> BloomPass {
-        let mut down: List<gpu::Image<Vec4>> = List::empty()
-        let mut up: List<gpu::Image<Vec4>> = List::empty()
-        let mut across: List<gpu::Image<Vec4>> = List::empty()
+        let mut down: List<gpu::Texture<Vec4, gpu::Half>> = List::empty()
+        let mut up: List<gpu::Texture<Vec4, gpu::Half>> = List::empty()
+        let mut across: List<gpu::Texture<Vec4, gpu::Half>> = List::empty()
         let mut down_kernels: List<wgpu::Span> = List::empty()
         let mut up_kernels: List<wgpu::Span> = List::empty()
         let mut across_kernels: List<wgpu::Span> = List::empty()
         let mut down_again_kernels: List<wgpu::Span> = List::empty()
         for _ in 0..LEVELS {
-            down.push(gpu.image(1, 1))
-            up.push(gpu.image(1, 1))
-            across.push(gpu.image(1, 1))
+            down.push(gpu.blank(1, 1))
+            up.push(gpu.blank(1, 1))
+            across.push(gpu.blank(1, 1))
             down_kernels.push(wgpu::Span::new())
             up_kernels.push(wgpu::Span::new())
             across_kernels.push(wgpu::Span::new())
@@ -238,7 +253,7 @@ impl BloomPass {
             down_again_kernels
             compose: wgpu::Span::new()
             back: wgpu::Span::new()
-            glowed: gpu.image(1, 1)
+            glowed: gpu.blank(1, 1)
         }
     }
 }

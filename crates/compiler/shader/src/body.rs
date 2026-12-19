@@ -782,6 +782,28 @@ impl Body<'_> {
                         .expect("validated MIR");
                     text = format!("(arrayLength(&{text}) / {words}u)");
                 }
+                // A texture's `width` and `height`: its size, as the GPU has it.
+                Projection::Field(index)
+                    if (t.is_lang(ty, LangStruct::Texture) || t.is_lang(ty, LangStruct::Written))
+                        && let Ty::Struct(def, args) = t.mir.types.get(ty).clone()
+                        && t.mir
+                            .struct_def(def, &args)
+                            .fields
+                            .get(index)
+                            .is_some_and(|(n, _)| n == "width" || n == "height") =>
+                {
+                    let is_width = t.mir.struct_def(def, &args).fields[index].0 == "width";
+                    let level = match t.is_lang(ty, LangStruct::Texture) {
+                        true => ", 0",
+                        false => "",
+                    };
+                    ty = t
+                        .mir
+                        .project(ty, Projection::Field(index))
+                        .expect("validated MIR");
+                    let axis = if is_width { "x" } else { "y" };
+                    text = format!("i32(textureDimensions({text}{level}).{axis})");
+                }
                 // An image's `width`, which the host gives as a uniform, and `height`, how many
                 // rows its storage holds.
                 Projection::Field(index)
@@ -852,6 +874,17 @@ impl Body<'_> {
 
     /// The path of the part of the uniforms `place` is, if it's a whole part: `camera` for
     /// `(*u).camera`, where `u` refers to the uniforms.
+    /// Where among the uniforms what `place` holds is, given to a function: a local that's a
+    /// part of them, or a handle read through the references and fields that lead to it, as a
+    /// closure a closure captures holds the `&` to a texture it captured.
+    fn bound_path(&self, t: &Translator, place: &Place) -> Option<String> {
+        if place.projection.is_empty() {
+            return self.uniform.get(&place.local).cloned();
+        }
+        let path = self.uniform_path(t, place)?;
+        t.is_handle(t.uniform_nodes[&path].ty).then_some(path)
+    }
+
     fn uniform_path(&self, t: &Translator, place: &Place) -> Option<String> {
         let mut path = self.uniform.get(&place.local)?.clone();
         // A `Shared` local: the memory itself.
@@ -1452,7 +1485,7 @@ impl Body<'_> {
                 continue;
             }
             let bound = matches!(op, Operand::Copy(place) | Operand::Move(place)
-                if place.projection.is_empty() && self.uniform.contains_key(&place.local));
+                if self.bound_path(t, place).is_some());
             if !bound {
                 return Err(Problem {
                     message: msg![
@@ -1538,15 +1571,15 @@ impl Body<'_> {
                         }
                         let text = texts.next().expect("one for each parameter");
                         let lent = matches!(t.mir.types.get(param), Ty::Ref { mutable: false, .. });
-                        match op {
-                            Operand::Copy(place) | Operand::Move(place)
-                                if lent
-                                    && place.projection.is_empty()
-                                    && self.uniform.contains_key(&place.local) =>
-                            {
-                                bound.push((i, self.uniform[&place.local].clone()));
+                        let path = match op {
+                            Operand::Copy(place) | Operand::Move(place) if lent => {
+                                self.bound_path(t, place)
                             }
-                            _ => passed.push(text),
+                            _ => None,
+                        };
+                        match path {
+                            Some(path) => bound.push((i, path)),
+                            None => passed.push(text),
                         }
                     }
                     t.reach(self.func, func, bound.clone(), &self.span);

@@ -83,7 +83,7 @@ pub struct Frame {
     /// work from), and the paths' sums, and their irradiance made less noisy, if `denoise` (the
     /// `N` key) asks.
     pub surfaces: gpu::Image<gbuffer::Surface>
-    pub picture: gpu::Image<Vec4>
+    pub picture: gpu::Texture<Vec4, gpu::Half>
     pub sums: gpu::Image<Summed>
     /// What the frame before had of the first and the last: where its camera was, and whether this
     /// frame's has moved since. Paths are kept through that, from where each surface was.
@@ -96,12 +96,12 @@ pub struct Frame {
     pub last_camera: gpu::Camera
     pub moved: bool
     pub denoise: bool
-    pub denoised: gpu::Image<Vec4>
+    pub denoised: gpu::Texture<Vec4, gpu::Half>
     /// The paths' light worked out (`raw`), which `picture` is, or is made from, with the
     /// antialiasing (`smoothed` being where that's worked out to), and whether it's asked for
     /// (the `T` key).
-    pub raw: gpu::Image<Vec4>
-    pub smoothed: gpu::Image<Vec4>
+    pub raw: gpu::Texture<Vec4, gpu::Half>
+    pub smoothed: gpu::Texture<Vec4, gpu::Half>
     pub antialias: bool
     pub exposure: post::Exposure
     /// The film curve the light is shown through: GT7 to begin with.
@@ -389,15 +389,15 @@ impl Frame {
             guide: gpu.image(1, 1)
             history: gpu.image(1, 1)
             last_camera: camera
-            raw: gpu.image(1, 1)
-            smoothed: gpu.image(1, 1)
+            raw: gpu.blank(1, 1)
+            smoothed: gpu.blank(1, 1)
             antialias: true
             moved: false
             surfaces: gpu.image(1, 1)
-            picture: gpu.image(1, 1)
+            picture: gpu.blank(1, 1)
             sums: gpu.image(1, 1)
             denoise: true
-            denoised: gpu.image(1, 1)
+            denoised: gpu.blank(1, 1)
             exposure: post::Exposure::new(gpu)
             tonemap: post::Tonemap::Gt7
             rasteriser: gbuffer::Rasteriser::new()
@@ -688,7 +688,7 @@ fn prepared(light: &gpu::Image<Summed>, p: Vec2i) -> Vec4 {
 /// by how like it each is: the same way round, the same plane, as bright as the noise allows.
 /// Its fourth number, the variance, is shared the same way.
 fn filtered(
-    light: &gpu::Image<Vec4>
+    light: &gpu::Texture<Vec4, gpu::Half>
     guide: &gpu::Image<gbuffer::Surface>
     camera: gpu::Camera
     p: Vec2i
@@ -732,7 +732,7 @@ fn filtered(
 }
 
 /// Pixel `p` of `light`, irradiance with a variance, as irradiance alone: its fourth number 1.
-fn unvaried(light: &gpu::Image<Vec4>, p: Vec2i) -> Vec4 {
+fn unvaried(light: &gpu::Texture<Vec4, gpu::Half>, p: Vec2i) -> Vec4 {
     let e = light.get(p)
     vec4(e.x, e.y, e.z, 1.0)
 }
@@ -745,8 +745,8 @@ fn unvaried(light: &gpu::Image<Vec4>, p: Vec2i) -> Vec4 {
 /// those stay sharp. What it gives is irradiance: `relit` gives the albedo back.
 pub struct Denoiser {
     /// The irradiance, worked back and forth between these two.
-    a: gpu::Image<Vec4>
-    b: gpu::Image<Vec4>
+    a: gpu::Texture<Vec4, gpu::Half>
+    b: gpu::Texture<Vec4, gpu::Half>
     prepare: wgpu::Span
     filter: wgpu::Span
     finish: wgpu::Span
@@ -755,8 +755,8 @@ pub struct Denoiser {
 impl Denoiser {
     pub fn new(gpu: &mut wgpu::Gpu) -> Denoiser {
         Denoiser {
-            a: gpu.image(1, 1)
-            b: gpu.image(1, 1)
+            a: gpu.blank(1, 1)
+            b: gpu.blank(1, 1)
             prepare: wgpu::Span::new()
             filter: wgpu::Span::new()
             finish: wgpu::Span::new()
@@ -772,14 +772,16 @@ impl Denoiser {
         light: &gpu::Image<Summed>
         guide: &gpu::Image<gbuffer::Surface>
         camera: gpu::Camera
-        output: &mut gpu::Image<Vec4>
+        output: &mut gpu::Texture<Vec4, gpu::Half>
     ) {
-        if light.width != self.a.width || light.height != self.a.height {
-            gpu.resize(&mut self.a, light.width, light.height)
-            gpu.resize(&mut self.b, light.width, light.height)
+        let width = light.width as i32
+        let height = light.height as i32
+        if width != self.a.width || height != self.a.height {
+            gpu.resize(&mut self.a, width, height)
+            gpu.resize(&mut self.b, width, height)
         }
-        if light.width != output.width || light.height != output.height {
-            gpu.resize(output, light.width, light.height)
+        if width != output.width || height != output.height {
+            gpu.resize(output, width, height)
         }
         self.prepare.fill(gpu, &mut self.a, (p) => prepared(&*light, p))
         // Each run reads `a` and fills `b`, and then they swap: a step as wide again each time.

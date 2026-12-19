@@ -22,9 +22,9 @@ pub struct Diffusion {
     gather: wgpu::Span
     smooth: wgpu::Span
     settle: wgpu::Span
-    light: gpu::Image<Vec4>
-    raw: gpu::Image<Vec4>
-    smoothed: gpu::Image<Vec4>
+    light: gpu::Texture<Vec4, gpu::Half>
+    raw: gpu::Texture<Vec4, gpu::Half>
+    smoothed: gpu::Texture<Vec4, gpu::Half>
     held: direct::LightHeld
     seen: realtime::Fingerprint
     /// What the lights were (`realtime::light_print`): the average of the light is thrown away when they change.
@@ -38,9 +38,9 @@ impl Diffusion {
             gather: wgpu::Span::new()
             smooth: wgpu::Span::new()
             settle: wgpu::Span::new()
-            light: gpu.image(1, 1)
-            raw: gpu.image(1, 1)
-            smoothed: gpu.image(1, 1)
+            light: gpu.blank(1, 1)
+            raw: gpu.blank(1, 1)
+            smoothed: gpu.blank(1, 1)
             held: direct::LightHeld { materials: gpu.buffer(1), lights: gpu.buffer(1) }
             seen: realtime::Fingerprint { triangles: 0, parts: 0, low: vec3(0.0, 0.0, 0.0), high: vec3(0.0, 0.0, 0.0) }
             lit: 0

@@ -97,14 +97,14 @@ pub fn light_print(lights: &List<scene::Light>) -> u64 {
 }
 
 /// What a pass that made one image made, for the pipeline's viewer (`pipeline::Observer`).
-pub fn showing(name: string, image: &gpu::Image<Vec4>) -> List<pipeline::Output> {
+pub fn showing(name: string, image: &gpu::Texture<Vec4, gpu::Half>) -> List<pipeline::Output> {
     let mut list: List<pipeline::Output> = List::empty()
     adding(&mut list, name, image)
     list
 }
 
 /// `showing`, for a pass that made more than one: adds `image` to what it made.
-pub fn adding(list: &mut List<pipeline::Output>, name: string, image: &gpu::Image<Vec4>) {
+pub fn adding(list: &mut List<pipeline::Output>, name: string, image: &gpu::Texture<Vec4, gpu::Half>) {
     list.push(pipeline::Output { name, shown: pipeline::Shown::Colour(*image) })
 }
 
@@ -201,10 +201,10 @@ impl SunCascades {
 
 /// What the post-processing passes (`post::FxaaAntialias`, `post::Expose`) ask of a frame: its pictures, the exposure measured from the light, where its surfaces were, and the settings that pick the effect.
 impl post::Target for Frame {
-    fn picture(&self) -> &gpu::Image<Vec4> = &self.output.picture
-    fn picture_mut(&mut self) -> &mut gpu::Image<Vec4> = &mut self.output.picture
-    fn finished(&self) -> &gpu::Image<Vec4> = &self.output.finished
-    fn finished_mut(&mut self) -> &mut gpu::Image<Vec4> = &mut self.output.finished
+    fn picture(&self) -> &gpu::Texture<Vec4, gpu::Half> = &self.output.picture
+    fn picture_mut(&mut self) -> &mut gpu::Texture<Vec4, gpu::Half> = &mut self.output.picture
+    fn finished(&self) -> &gpu::Texture<Vec4, gpu::Half> = &self.output.finished
+    fn finished_mut(&mut self) -> &mut gpu::Texture<Vec4, gpu::Half> = &mut self.output.finished
     fn metered(&self) -> post::Metered = post::Metered { direct: self.output.direct, diffuse: self.indirect.diffuse }
     fn exposure(&mut self) -> &mut post::Exposure = if self.output.flat { &mut self.output.fixed } else {
         &mut self.output.exposure

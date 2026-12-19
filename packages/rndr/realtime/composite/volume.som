@@ -280,8 +280,8 @@ fn inject_froxel(
     sky: &scene::Sky
     lighting: &direct::Lighting
     scene: &ray::Traced
-    irradiance: &gpu::Image<Vec4>
-    probe_depth: &gpu::Image<Vec4>
+    irradiance: &gpu::Texture<Vec4, gpu::Half>
+    probe_depth: &gpu::Texture<Vec4, gpu::Half>
     grid: realtime::Grid
     scale: f32
     probes: bool
@@ -551,8 +551,8 @@ impl FroxelFog {
 impl pipeline::Pass<realtime::Frame> for FroxelFog {
     fn outputs(&self, frame: &realtime::Frame) -> List<pipeline::Output> {
         let mut list = realtime::showing("picture", &frame.output.picture)
-        realtime::adding(&mut list, "air injected", &self.scattered)
-        realtime::adding(&mut list, "air integrated", &self.integrated)
+        list.push(pipeline::Output { name: "air injected", shown: pipeline::Shown::Grid(self.scattered) })
+        list.push(pipeline::Output { name: "air integrated", shown: pipeline::Shown::Grid(self.integrated) })
         list
     }
     fn name(&self) -> string = "froxels"

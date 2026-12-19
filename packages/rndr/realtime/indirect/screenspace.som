@@ -55,7 +55,7 @@ fn picture_light(
     eye: Vec3
     surfaces: &gpu::Image<gbuffer::Surface>
     previous: &gpu::Image<gbuffer::Surface>
-    picture: &gpu::Image<Vec4>
+    picture: &gpu::Texture<Vec4, gpu::Half>
     camera: gpu::Camera
     last_camera: gpu::Camera
     reach: f32
@@ -149,8 +149,8 @@ fn picture_reflected_light(
     sky: &scene::Sky
     grid: realtime::Grid
     scene: &ray::Traced
-    irradiance: &gpu::Image<Vec4>
-    depth: &gpu::Image<Vec4>
+    irradiance: &gpu::Texture<Vec4, gpu::Half>
+    depth: &gpu::Texture<Vec4, gpu::Half>
     lift: f32
     how: u32
 ) -> Vec4 {
@@ -168,7 +168,7 @@ fn picture_reflected_light(
 pub struct ScreenReflection {
     trace: wgpu::Span
     apply: wgpu::Span
-    hits: gpu::Image<Vec4>
+    hits: gpu::Texture<Vec4, gpu::Half>
     held: Held
 }
 
@@ -176,7 +176,7 @@ impl ScreenReflection {
     pub fn new(gpu: &mut wgpu::Gpu) -> ScreenReflection = ScreenReflection {
         trace: wgpu::Span::new()
         apply: wgpu::Span::new()
-        hits: gpu.image(1, 1)
+        hits: gpu.blank(1, 1)
         held: Held { materials: gpu.buffer(1) }
     }
 }

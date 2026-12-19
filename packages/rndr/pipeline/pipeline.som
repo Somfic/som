@@ -8,7 +8,7 @@
 //! are the techniques of a `Slot`, which runs the one the frame wants.
 //!
 //! ```
-//! struct Frame { light: gpu::Image<Vec4>, bounces: i32 }
+//! struct Frame { light: gpu::Texture<Vec4, gpu::Half>, bounces: i32 }
 //!
 //! struct Shade { kernel: wgpu::Span }
 //! impl pipeline::Pass<Frame> for Shade {
@@ -115,7 +115,9 @@ pub struct StageRow {
 /// What a pass made, as a viewer can draw it.
 pub enum Shown {
     /// An image of light or colours, `x`, `y` and `z` the colour and `w` how much of the pixel it's of (1 if it has no say).
-    Colour(gpu::Image<Vec4>)
+    Colour(gpu::Texture<Vec4, gpu::Half>)
+    /// The same, in an image too tall for a texture: a grid of slices one under another (the froxels').
+    Grid(gpu::Image<Vec4>)
     /// What each pixel sees (the G-buffer), and the camera it is seen from.
     Surfaces(gpu::Image<gbuffer::Surface>, gpu::Camera)
     /// A shadow map: its first layer, as how far from the light each pixel is.

@@ -85,7 +85,7 @@ mod fn tile_texel(x: i32, y: i32) -> Vec2i {
 }
 
 /// What probe `i`'s picture in `atlas` holds in direction `dir`, a length of 1: its 4 nearest texels blended.
-pub fn tile_sample(atlas: &gpu::Image<Vec4>, i: usize, dir: Vec3) -> Vec4 {
+pub fn tile_sample(atlas: &gpu::Texture<Vec4, gpu::Half>, i: usize, dir: Vec3) -> Vec4 {
     let uv = oct_encode(dir)
     let u = (uv.x * 0.5 + 0.5) * realtime::TILE as f32 - 0.5
     let v = (uv.y * 0.5 + 0.5) * realtime::TILE as f32 - 0.5
@@ -122,8 +122,8 @@ mod fn probe_irradiance(
     grid: realtime::Grid
     scene: &ray::Traced
     by_ray: bool
-    irradiance: &gpu::Image<Vec4>
-    depth: &gpu::Image<Vec4>
+    irradiance: &gpu::Texture<Vec4, gpu::Half>
+    depth: &gpu::Texture<Vec4, gpu::Half>
 ) -> Vec4 {
     let s = probe_sample(point, n, n, false, grid, scene, by_ray, irradiance, depth)
     vec4(s.light.x, s.light.y, s.light.z, s.weight)
@@ -138,8 +138,8 @@ pub fn probe_sample(
     grid: realtime::Grid
     scene: &ray::Traced
     by_ray: bool
-    irradiance: &gpu::Image<Vec4>
-    depth: &gpu::Image<Vec4>
+    irradiance: &gpu::Texture<Vec4, gpu::Half>
+    depth: &gpu::Texture<Vec4, gpu::Half>
 ) -> ProbeSample {
     let cell = (point - grid.low) / grid.spacing
     let bx = (cell.x.floor() as i32).clamp(0, grid.across - 2)
@@ -248,8 +248,8 @@ fn traced_ray(
     lamps: &gpu::Buffer<scene::Light>
     looks: &tracing::Looks
     sky: &scene::Sky
-    irradiance: &gpu::Image<Vec4>
-    depth: &gpu::Image<Vec4>
+    irradiance: &gpu::Texture<Vec4, gpu::Half>
+    depth: &gpu::Texture<Vec4, gpu::Half>
     lift: f32
     seeded: bool
 ) -> Vec4 {
@@ -283,7 +283,7 @@ fn traced_ray(
 fn averaged(
     p: Vec2i
     old: Vec4
-    rays: &gpu::Image<Vec4>
+    rays: &gpu::Texture<Vec4, gpu::Half>
     grid: realtime::Grid
     stride: u32
     phase: u32
@@ -331,8 +331,8 @@ fn averaged(
 fn probe_light(
     g: gbuffer::Surface
     kept: Vec4
-    irradiance: &gpu::Image<Vec4>
-    depth: &gpu::Image<Vec4>
+    irradiance: &gpu::Texture<Vec4, gpu::Half>
+    depth: &gpu::Texture<Vec4, gpu::Half>
     grid: realtime::Grid
     scene: &ray::Traced
     materials: &gpu::Buffer<scene::Material>
