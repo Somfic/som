@@ -9,7 +9,19 @@
 // a G-buffer drawn after a prepass shades. Skinned characters aren't in it, nor is glass, nor a mesh that moves between frames.
 
 /// How many threads go down the quads of one triangle, each a row of them in turn: a triangle that covers the picture isn't one thread's work.
-@const QUAD_SLICES: usize = 32
+mod @const QUAD_SLICES: usize = 32
+
+/// What is seen at each pixel, for `launch` to find where a triangle is the one that is: how far ahead of `camera` it is, 0 or less for nothing (the sky). The G-buffer's
+/// depths are one (a kernel's closure can't hold the pictures it reads if it is given to a function, so this is a trait and not a closure).
+mod trait Depths {
+    pub fn ahead(&self, p: Vec2i, camera: gpu::Camera) -> f32
+}
+
+impl Depths for gbuffer::Surfaces {
+    fn ahead(&self, p: Vec2i, camera: gpu::Camera) -> f32 = if .part(p) == 0 {
+        0.0
+    } else { (.position(p) - camera.eye).dot(camera.forward) }
+}
 
 /// How near, as a share of what the G-buffer has there, a triangle's depth at a pixel must be to be the one that is seen, and how much more.
 @const SEEN_NEARNESS: f32 = 0.003
@@ -81,8 +93,8 @@ fn plane_depth(a: Vec3, normal: Vec3, camera: gpu::Camera, px: i32, py: i32, wid
 
 /// Adds to `launched` and `seen` (a quad each, `quads_across` to a row) the quads that the triangle `tri` launches, by the rows of them that `slice` of `QUAD_SLICES`
 /// has, and to `sums` what they come to: the quads launched (item 0), the pixels they cover (1), the quads with a pixel where the triangle is seen (2) and those pixels (3).
-/// `depth_at` says how far ahead of the camera what is seen at a pixel is, 0 or less if nothing is. A triangle that faces away launches nothing.
-fn launch<D: fn(Vec2i) -> f32>(
+/// `depths` says how far ahead of the camera what is seen at a pixel is, 0 or less if nothing is. A triangle that faces away launches nothing.
+mod fn launch<S: Depths>(
     tri: ray::Triangle
     slice: usize
     camera: gpu::Camera
@@ -92,7 +104,7 @@ fn launch<D: fn(Vec2i) -> f32>(
     launched: &gpu::Atomic<u32>
     seen: &gpu::Atomic<u32>
     sums: &gpu::Atomic<u32>
-    depth_at: D
+    depths: &S
 ) {
     let normal = (tri.b - tri.a).cross(tri.c - tri.a)
     if normal.dot(camera.eye - tri.a) <= 0.0 { return }
@@ -137,7 +149,7 @@ fn launch<D: fn(Vec2i) -> f32>(
                 if px < width && py < height {
                     if inside(p0, p1, p2, p3, sign, px as f32 + 0.5, py as f32 + 0.5) {
                         covered += 1
-                        let there = depth_at(vec2i(px, py))
+                        let there = depths.ahead(vec2i(px, py), camera)
                         if there > 0.0 {
                             let here = plane_depth(tri.a, normal, camera, px, py, w, h)
                             if (here - there).abs() <= there * SEEN_NEARNESS + SEEN_LEAST { shown += 1 }
@@ -197,32 +209,17 @@ fn drawn_triangles(model: &scene::Model) -> List<ray::Triangle> {
     list
 }
 
-/// What the quads launched over a picture `width` by `height` come to: per quad (`launched` for every triangle that faces the camera, `seen` for those seen in
-/// it) and in all (`sums`, as `launch` has them). `depth_at` is what is seen at a pixel, as `launch` takes it. Cleared first.
-pub fn count_quads<D: fn(Vec2i) -> f32>(
+/// Makes every count of `launched`, `seen` and `sums` 0 again, for `launch` to add to. Each frame a kernel then runs `launch` for every triangle and slice of it:
+/// `span.each(gpu, count * QUAD_SLICES, (i) => launch(list.clamped(i / QUAD_SLICES), i % QUAD_SLICES, camera, width, height, (width + 1) / 2, &launched, &seen, &sums, &depths))`.
+mod fn clear_quads(
     gpu: &mut wgpu::Gpu
-    span: &mut wgpu::Span
-    triangles: &gpu::Buffer<ray::Triangle>
-    count: usize
-    camera: gpu::Camera
-    width: i32
-    height: i32
     launched: &mut gpu::Atomic<u32>
     seen: &mut gpu::Atomic<u32>
     sums: &mut gpu::Atomic<u32>
-    depth_at: D
 ) {
     gpu.clear(launched)
     gpu.clear(seen)
     gpu.clear(sums)
-    let across = ((width + 1) / 2) as usize
-    let list = *triangles
-    let l = &*launched
-    let s = &*seen
-    let totals = &*sums
-    span.each(gpu, count * QUAD_SLICES, (i) => {
-        launch(list.clamped(i / QUAD_SLICES), i % QUAD_SLICES, camera, width, height, across, l, s, totals, depth_at)
-    })
 }
 
 /// Counts the quads of the model's triangles when the view is `SHOW_QUADS` or `SHOW_QUADS_SEEN`, into `frame.inspect.quads`, and what they come to in all into
@@ -288,21 +285,28 @@ impl pipeline::Pass<realtime::Frame> for QuadOverdraw {
             self.seen = gpu.atomics(wanted)
         }
         let surfaces = &frame.gbuffer.surfaces
-        let eye = frame.camera.eye
-        let forward = frame.camera.forward
-        count_quads(
-            gpu
-            &mut self.count_span
-            &self.triangles
-            self.count
-            frame.camera
-            width
-            height
-            &mut self.launched
-            &mut self.seen
-            &mut self.sums
-            (p) => if surfaces.part(p) == 0 { 0.0 } else { (surfaces.position(p) - eye).dot(forward) }
-        )
+        clear_quads(gpu, &mut self.launched, &mut self.seen, &mut self.sums)
+        {
+            let list = self.triangles
+            let camera = frame.camera
+            let l = &self.launched
+            let s = &self.seen
+            let totals = &self.sums
+            self.count_span.each(gpu, self.count * QUAD_SLICES, (i) => {
+                launch(
+                    list.clamped(i / QUAD_SLICES)
+                    i % QUAD_SLICES
+                    camera
+                    width
+                    height
+                    across
+                    l
+                    s
+                    totals
+                    surfaces
+                )
+            })
+        }
         {
             let counts = if frame.view == realtime::SHOW_QUADS { &self.launched } else { &self.seen }
             self.paint_span.fill(gpu, &mut frame.inspect.quads, (p) => {
