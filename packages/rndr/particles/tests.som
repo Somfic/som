@@ -26,18 +26,10 @@ fn bursts_are_given_tickets_in_turn_and_cut_to_the_room_there_is() {
 
 @test
 fn a_particle_rises_slows_and_ages() {
-    let mut p = Particle {
-        position: vec3(0.0, 0.0, 0.0)
-        age: 0.0
-        velocity: vec3(1.0, 0.0, 0.0)
-        life: 1.0
-        colour: vec3(1.0, 1.0, 1.0)
-        size: 0.1
-        grow: 1.0
-        drag: 2.0
-        rise: 3.0
-        swirl: 0.0
-    }
+    let mut p = born_still()
+    p.velocity = vec3(1.0, 0.0, 0.0)
+    p.drag = 2.0
+    p.rise = 3.0
     p = moved(p, 0.1, 0.0)
     assert(near(p.age, 0.1), "it's older by the step: {p.age}")
     assert(p.velocity.y > 0.0, "heat pushes it up: {p.velocity.y}")
@@ -52,4 +44,69 @@ fn the_air_swirls_within_one_each_way() {
         let s = swirl_at(at, k as f32 * 0.1)
         assert(s.x.abs() <= 1.0 && s.y.abs() <= 1.0 && s.z.abs() <= 1.0, "the swirl at {k} is too strong")
     }
+}
+
+/// A particle of `colour` 1 living a second, `heat` kelvin hot when it's emitted, losing `cooling` of that.
+fn glowing(heat: f32, cooling: f32) -> Particle {
+    let mut p = born_still()
+    p.heat = heat
+    p.cooling = cooling
+    p
+}
+
+fn born_still() -> Particle = Particle {
+    position: vec3(0.0, 0.0, 0.0)
+    age: 0.0
+    velocity: vec3(0.0, 0.0, 0.0)
+    life: 1.0
+    colour: vec3(1.0, 1.0, 1.0)
+    size: 0.1
+    grow: 1.0
+    drag: 0.0
+    rise: 0.0
+    swirl: 0.0
+    dust: vec3(0.0, 0.0, 0.0)
+    opacity: 0.0
+    heat: 0.0
+    cooling: 0.0
+    ragged: 0.0
+    stretch: 0.0
+}
+
+@test
+fn a_particle_brightens_then_fades_to_nothing() {
+    for p in [born_still(), glowing(1900.0, 0.5)] {
+        assert(light_of(p, 0.0).x == 0.0, "nothing at its birth")
+        assert(light_of(p, 1.0).x == 0.0, "nothing at its death")
+        assert(light_of(p, 0.1).x > light_of(p, 0.5).x, "brightest early on")
+        let mut was = light_of(p, 0.1).x
+        for k in 2..11 {
+            let now = light_of(p, k as f32 / 10.0).x
+            assert(now <= was, "it only fades after its first tenth: {k}")
+            was = now
+        }
+    }
+}
+
+@test
+fn what_cools_reddens() {
+    let hot = blackbody(3000.0)
+    let warm = blackbody(1800.0)
+    let dull = blackbody(1000.0)
+    assert(near(hot.x, 1.0) && near(warm.x, 1.0), "red is the brightest of a fire's colours")
+    assert(hot.y > warm.y && warm.y > dull.y, "less green as it cools: {hot.y} {warm.y} {dull.y}")
+    assert(dull.z == 0.0, "no blue in what's barely glowing")
+    let p = glowing(1900.0, 0.5)
+    let early = light_of(p, 0.15)
+    let late = light_of(p, 0.7)
+    assert(late.y / late.x < early.y / early.x, "a flame reddens as it rises: {early.y / early.x} {late.y / late.x}")
+}
+
+@test
+fn smoke_thickens_then_thins_out() {
+    let mut p = born_still()
+    p.opacity = 0.4
+    assert(opacity_of(p, 0.0) == 0.0 && opacity_of(p, 1.0) == 0.0, "none at either end")
+    assert(near(opacity_of(p, 0.2), 0.32), "thickest when it's come out: {opacity_of(p, 0.2)}")
+    assert(opacity_of(born_still(), 0.5) == 0.0, "a glow hides nothing")
 }

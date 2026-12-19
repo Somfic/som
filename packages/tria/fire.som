@@ -1,0 +1,97 @@
+// A fire on the ground (`Fire`): flames that rise and cool from yellow-white to deep red, embers thrown up, smoke above, and a light that flickers with
+// them, all from where its entity is. What a flame wall is made of, a few of them in a line.
+
+/// The component of an entity that burns, `size` metres across, where it is: its flames, embers and smoke emitted into the game's particles while it's
+/// `lit`, and a light (`Lamp`) half a fire's height over it, whose brightness and place flicker as flames do.
+pub struct Fire {
+    pub lit: bool
+    pub size: f32
+    /// How bright its light is, at a metre, for a fire a metre across; and how far it reaches, in metres, for one that size.
+    pub brightness: f32
+    pub range: f32
+    /// Whether it smokes.
+    pub smoke: bool
+    /// What's owed of a flame, an ember and a wisp of smoke, from the frames before; how long it has burned, for its flicker; and a number of its own,
+    /// so two fires don't flicker alike.
+    owed: Vec3
+    time: f32
+    seed: f32
+}
+
+impl Fire {
+    /// A fire `size` metres across, lit and smoking.
+    pub fn new(size: f32) -> Fire = Fire {
+        lit: true
+        size
+        brightness: 3.0
+        range: 10.0
+        smoke: true
+        owed: vec3(0.0, 0.0, 0.0)
+        time: 0.0
+        seed: 0.0
+    }
+}
+
+impl ecs::Inspect for Fire {
+    fn icon() -> string = "flame"
+
+    fn inspect(&mut self, v: &mut any ecs::Visitor) {
+        let plain = ecs::Look::plain()
+        v.boolean("lit", &mut .lit, &plain)
+        v.float("size", &mut .size, &plain)
+        v.float("brightness", &mut .brightness, &plain)
+        v.float("range", &mut .range, &plain)
+        v.boolean("smoke", &mut .smoke, &plain)
+    }
+}
+
+/// How bright a fire's light is at time `t`, as a share of its steady brightness, with `seed` its own: about 0.7 to 1.15, quick flutters over a slower
+/// swell, as flames' light does, never dark.
+pub fn fire_flicker(t: f32, seed: f32) -> f32 = (
+    0.92 + 0.1 * (t * 2.3 + seed).sin() + 0.07 * (t * 7.9 + seed * 1.7).sin() + 0.05 * (t * 13.1 + seed * 2.9).sin()
+        + 0.03 * (t * 23.7 + seed * 4.3).sin()
+)
+
+/// The colour of a fire's light, linear: its flames' at about 1700 K, as much light as each channel gives.
+fn fire_colour() -> Color<ColorSpace::Linear> {
+    let c = particles::blackbody(1700.0)
+    linear(c.x, c.y, c.z)
+}
+
+impl Behaviour for Fire {
+    fn start(&mut self, me: ecs::Entity, world: &mut ecs::World, cx: &mut Context) {
+        .seed = (me.index % 97) as f32 * 1.37
+    }
+
+    /// Its particles for this frame, and its light where it flickers to.
+    fn update(&mut self, me: ecs::Entity, world: &mut ecs::World, cx: &mut Context) {
+        let seconds = cx.time.delta
+        .time += seconds
+        let place = placed_in_world(world, me)
+        let at = place.position
+        let size = .size.max(0.05)
+        if .lit {
+            let area = size * size
+            let (flames, owed_flames) = owing(600.0 * area.max(size), seconds, .owed.x)
+            let (embers, owed_embers) = owing(40.0 * size, seconds, .owed.y)
+            let (wisps, owed_wisps) = owing(if .smoke { 30.0 * size } else { 0.0 }, seconds, .owed.z)
+            .owed = vec3(owed_flames, owed_embers, owed_wisps)
+            let mut burst = particles::Emit::flames(at, size)
+            burst.count = flames
+            cx.particles.emit(burst)
+            let mut burst = particles::Emit::embers(at, size)
+            burst.count = embers
+            cx.particles.emit(burst)
+            let mut burst = particles::Emit::smoke(at, size)
+            burst.count = wisps
+            cx.particles.emit(burst)
+        }
+        let strength = .brightness * size * fire_flicker(.time, .seed)
+        let sway = vec3((.time * 3.1 + .seed).sin(), 0.0, (.time * 2.7 + .seed * 2.0).cos()) * (0.06 * size)
+        let light = scene::Light::point(at + vec3(0.0, size * 0.5, 0.0) + sway, fire_colour(), strength, .range * size.sqrt())
+        if !world.get<Lamp>(me) { world.add(me, Lamp { light, on: .lit }) }
+        let lamp = world.get_mut<Lamp>(me) else return
+        lamp.light = light
+        lamp.on = .lit
+    }
+}

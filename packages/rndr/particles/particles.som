@@ -30,9 +30,47 @@ pub struct Particle {
     pub drag: f32
     pub rise: f32
     pub swirl: f32
+    /// The share of the light falling on it that it sends on, each channel, as smoke does (the renderer lights it with the sun and the sky), and how much
+    /// it hides of what's behind it at its thickest (0 for a glow, which only adds its light).
+    pub dust: Vec3
+    pub opacity: f32
+    /// How hot it is when it's emitted, in kelvin (0 for one whose `colour` is its light as it is), and how much of that it has lost when it dies: its
+    /// light is `colour` times the light of something that hot (`blackbody`), so it reddens and dims as it cools.
+    pub heat: f32
+    pub cooling: f32
+    /// How much of its edge noise eats away, more as it ages: 0 for a round disc, 1 for tongues and wisps.
+    pub ragged: f32
+    /// How much longer it's drawn along the way it moves, in seconds of its speed: a tongue of flame, a streak of an ember.
+    pub stretch: f32
 }
 
 impl Copy for Particle {}
+
+/// The light a particle `p` gives `t` of the way through its life, at its brightest point: as hot as it still is, or its colour, brightening over its first tenth
+/// and then fading.
+pub fn light_of(p: Particle, t: f32) -> Vec3 {
+    let start = (t / 0.1).min(1.0)
+    if p.heat <= 0.0 { return p.colour * (start * (1.0 - t) * (1.0 - t)) }
+    let kelvin = p.heat * (1.0 - p.cooling * t)
+    // As bright as the fourth power of how hot it is, of how hot it was (Stefan–Boltzmann); fading out over its last fifth whatever its heat.
+    let warm = kelvin / p.heat
+    let end = ((1.0 - t) / 0.2).min(1.0)
+    p.colour * blackbody(kelvin) * (warm * warm * warm * warm * start * end)
+}
+
+/// How much a particle `p` hides of what's behind it `t` of the way through its life: thickening over its first fifth, then thinning to nothing.
+pub fn opacity_of(p: Particle, t: f32) -> f32 = p.opacity * (t / 0.2).min(1.0) * (1.0 - t)
+
+/// The colour of what glows `kelvin` hot, linear, its brightest channel 1: deep red at 1000, orange at 1800, yellowish white at 3000 and on to blue-white
+/// (Helland's fit to the blackbody's colour).
+pub fn blackbody(kelvin: f32) -> Vec3 {
+    let t = kelvin.clamp(800.0, 12000.0) / 100.0
+    let red = if t <= 66.0 { 1.0 } else { (329.7 * (t - 60.0).pow(-0.1332)) / 255.0 }
+    let green = if t <= 66.0 { (99.47 * t.ln() - 161.12) / 255.0 } else { (288.12 * (t - 60.0).pow(-0.0755)) / 255.0 }
+    let blue = if t >= 66.0 { 1.0 } else if t <= 19.0 { 0.0 } else { (138.52 * (t - 10.0).ln() - 305.04) / 255.0 }
+    // The fit is of a screen's amounts: as light.
+    vec3(red.clamp(0.0, 1.0).pow(2.2), green.clamp(0.0, 1.0).pow(2.2), blue.clamp(0.0, 1.0).pow(2.2))
+}
 
 /// A burst of particles to emit: `count` of them, from anywhere within `spread` of the line from `from` to `to` (a point where they're the same), each going
 /// `velocity` and up to `scatter` more in any way, living `life` seconds, give or take `life_spread` of that, and pushed as a `Particle` says.
@@ -51,6 +89,12 @@ pub struct Emit {
     pub drag: f32
     pub rise: f32
     pub swirl: f32
+    pub dust: Vec3
+    pub opacity: f32
+    pub heat: f32
+    pub cooling: f32
+    pub ragged: f32
+    pub stretch: f32
     /// The first ticket it is given (`Particles::step` sets it): the slots that draw `first` to `first + count - 1` become its particles.
     pub first: u32
 }
@@ -77,7 +121,74 @@ impl Emit {
         drag: 0.0
         rise: 0.0
         swirl: 0.0
+        dust: vec3(0.0, 0.0, 0.0)
+        opacity: 0.0
+        heat: 0.0
+        cooling: 0.0
+        ragged: 0.0
+        stretch: 0.0
         first: 0
+    }
+
+    /// The flames of a fire `size` metres across at `at`: hot (about 1900 K, a yellow-white core cooling to deep red), rising and shrinking into tongues.
+    /// About `300 * size` a second, more for a denser fire.
+    pub fn flames(at: Vec3, size: f32) -> Emit {
+        let mut e = Emit::point(at, 0)
+        e.spread = size * 0.3
+        e.velocity = vec3(0.0, 0.6, 0.0) * size.sqrt()
+        e.scatter = 0.25 * size.sqrt()
+        e.colour = vec3(0.7, 0.7, 0.7)
+        e.size = size * 0.17
+        e.grow = 0.4
+        e.life = 0.9 * size.sqrt().max(0.3)
+        e.life_spread = 0.4
+        e.drag = 1.0
+        e.rise = 3.5 * size.sqrt()
+        e.swirl = 2.0 * size.sqrt()
+        e.heat = 1900.0
+        e.cooling = 0.45
+        e.ragged = 0.8
+        e.stretch = 0.2
+        e
+    }
+
+    /// The embers of a fire `size` metres across at `at`: specks, hot and bright, thrown up and drifting about for a couple of seconds. About `40 * size` a second.
+    pub fn embers(at: Vec3, size: f32) -> Emit {
+        let mut e = Emit::point(at, 0)
+        e.spread = size * 0.4
+        e.velocity = vec3(0.0, 1.5, 0.0) * size.sqrt()
+        e.scatter = 1.0 * size.sqrt()
+        e.colour = vec3(8.0, 8.0, 8.0)
+        e.size = 0.012
+        e.life = 2.0
+        e.life_spread = 0.5
+        e.drag = 0.5
+        e.rise = 1.2
+        e.swirl = 6.0
+        e.heat = 1500.0
+        e.cooling = 0.35
+        e.stretch = 0.012
+        e
+    }
+
+    /// The smoke over a fire `size` metres across at `at`: dark wisps that leave from above the flames, rise slowly, widen and thin out. About `30 * size` a second.
+    pub fn smoke(at: Vec3, size: f32) -> Emit {
+        let mut e = Emit::point(at + vec3(0.0, size * 0.8, 0.0), 0)
+        e.spread = size * 0.3
+        e.velocity = vec3(0.0, 0.8, 0.0) * size.sqrt()
+        e.scatter = 0.2
+        e.colour = vec3(0.0, 0.0, 0.0)
+        e.size = size * 0.35
+        e.grow = 4.0
+        e.life = 4.0
+        e.life_spread = 0.3
+        e.drag = 0.6
+        e.rise = 0.4
+        e.swirl = 1.2
+        e.dust = vec3(0.22, 0.21, 0.2)
+        e.opacity = 0.45
+        e.ragged = 0.6
+        e
     }
 }
 
@@ -221,6 +332,12 @@ fn born(emits: &gpu::Buffer<Emit>, count: u32, ticket: u32, rng: &mut Random) ->
         drag: e.drag
         rise: e.rise
         swirl: e.swirl
+        dust: e.dust
+        opacity: e.opacity
+        heat: e.heat
+        cooling: e.cooling
+        ragged: e.ragged
+        stretch: e.stretch
     }
 }
 
