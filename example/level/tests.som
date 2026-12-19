@@ -598,15 +598,15 @@ fn the_level_is_breached_at_the_south_of_its_curve_and_nowhere_near_its_gate() {
     let breach = vec2(-48.0 + 30.0 * turn.cos(), 30.0 * turn.sin())
     let mut most: f32 = 0.0
     for dx in [-2.0, 0.0, 2.0] {
-        for dz in [-2.0, 0.0, 2.0] { most = most.max(damage(vec3(breach.x + dx, 9.0, breach.y + dz))) }
+        for dz in [-2.0, 0.0, 2.0] { most = most.max(damage(vec3(breach.x + dx, 9.0, breach.y + dz), &noise::Worked {})) }
     }
     assert(most > 0.5, "badly damaged high up at the breach")
     assert(
-        damage(vec3(-23.0, 5.0, 0.0)) == 0.0 && damage(vec3(-55.5, 20.0, 0.0)) == 0.0
+        damage(vec3(-23.0, 5.0, 0.0), &noise::Worked {}) == 0.0 && damage(vec3(-55.5, 20.0, 0.0), &noise::Worked {}) == 0.0
         "the gate and the keep untouched"
     )
     assert(
-        castle().damage(vec3(breach.x, 9.0, breach.y)) == damage(vec3(breach.x, 9.0, breach.y))
+        castle().damage(vec3(breach.x, 9.0, breach.y)) == damage(vec3(breach.x, 9.0, breach.y), &noise::Worked {})
         "the plan's damage is the level's"
     )
 }
@@ -746,6 +746,7 @@ fn the_levels_stone_is_drawn_with_the_weathering_look_and_its_ground_and_timber_
     // The look's own sum, on the CPU: a place under a hole is darker than one beside it.
     let under = weathered(
         &structure::Shade::told(vec3(0.0, 5.0, 0.0), vec3(1.0, 0.0, 0.0), vec4(0.5, 0.0, 3.0, structure::FAR))
+        &noise::Worked {}
     )
     let beside = weathered(
         &structure::Shade::told(
@@ -753,6 +754,7 @@ fn the_levels_stone_is_drawn_with_the_weathering_look_and_its_ground_and_timber_
             vec3(1.0, 0.0, 0.0)
             vec4(structure::FAR, structure::FAR, 3.0, structure::FAR)
         )
+        &noise::Worked {}
     )
     assert(under.y < beside.y, "the rain runs down under a hole")
 }

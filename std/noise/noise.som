@@ -4,6 +4,8 @@
 //! `Random` is for numbers that are only to be unlike each other; these are for when how they are spread matters, because there are few of them: one
 //! sample a pixel a frame that the frames are averaged over, or the steps of a screen's 256 greys. `Random::halton` is the other low-discrepancy sequence.
 
+use som::gpu
+
 /// Where a number of a sequence is moved on to by each step of the golden ratio (`per_frame`): the step that spreads the numbers of a sequence the most evenly.
 pub @const GOLDEN: f32 = 0.618034
 
@@ -49,8 +51,16 @@ fn lattice(x: i32, y: i32, z: i32) -> f32 {
     random.next()
 }
 
+/// The number `value` has at the whole-number place (`x`, `y`, `z`): `lattice`'s in one layer `LATTICE` places square, each layer up 37 across and 17 down
+/// it, as a `Lattice` texture holds them (`baked`).
+fn folded(x: i32, y: i32, z: i32) -> f32 = lattice(
+    ((x +% 37 *% z) % LATTICE + LATTICE) % LATTICE
+    ((y +% 17 *% z) % LATTICE + LATTICE) % LATTICE
+    0
+)
+
 /// Smooth noise at `p`, from 0 up to 1 and 0.5 on average: the numbers at the whole-number places round it, eased between (trilinear, with the ease of a
-/// smoothstep so that it has no creases). Features about 1 across: scale `p` for others.
+/// smoothstep so that it has no creases). Features about 1 across: scale `p` for others. Repeats every `LATTICE` places; `baked` reads the same from a texture.
 pub fn value(p: Vec3) -> f32 {
     let x0 = p.x.floor()
     let y0 = p.y.floor()
@@ -65,14 +75,14 @@ pub fn value(p: Vec3) -> f32 {
     let iy = y0 as i32
     let iz = z0 as i32
     // Each corner's number once: a shader doesn't find the same call made twice.
-    let n000 = lattice(ix, iy, iz)
-    let n100 = lattice(ix + 1, iy, iz)
-    let n010 = lattice(ix, iy + 1, iz)
-    let n110 = lattice(ix + 1, iy + 1, iz)
-    let n001 = lattice(ix, iy, iz + 1)
-    let n101 = lattice(ix + 1, iy, iz + 1)
-    let n011 = lattice(ix, iy + 1, iz + 1)
-    let n111 = lattice(ix + 1, iy + 1, iz + 1)
+    let n000 = folded(ix, iy, iz)
+    let n100 = folded(ix + 1, iy, iz)
+    let n010 = folded(ix, iy + 1, iz)
+    let n110 = folded(ix + 1, iy + 1, iz)
+    let n001 = folded(ix, iy, iz + 1)
+    let n101 = folded(ix + 1, iy, iz + 1)
+    let n011 = folded(ix, iy + 1, iz + 1)
+    let n111 = folded(ix + 1, iy + 1, iz + 1)
     let a = n000 + (n100 - n000) * fx
     let b = n010 + (n110 - n010) * fx
     let c = n001 + (n101 - n001) * fx
@@ -80,6 +90,53 @@ pub fn value(p: Vec3) -> f32 {
     let low = a + (b - a) * fy
     let high = c + (d - c) * fy
     low + (high - low) * fz
+}
+
+/// How many whole-number places across and down a `Lattice` holds, which `baked` repeats after.
+pub @const LATTICE: i32 = 256
+
+/// `value`'s numbers baked into a texture, `LATTICE` by `LATTICE`, for `baked` to read in place of working out eight of them: each pixel the number at its place
+/// and, in `y`, the number 37 places across and 17 down, which `baked` takes for the layer above. Made once, filled by `lattice_pixel`.
+pub type Lattice = gpu::Texture<Vec4, gpu::Half>
+
+/// Where smooth noise (`value`) is had from: worked out (`Worked`), or read from a `Lattice` in a shader, which is the same numbers for less work. What a
+/// function that wants the same noise on the CPU and in a shader takes.
+pub trait Smooth {
+    pub fn smooth(&self, p: Vec3) -> f32
+}
+
+/// `value`'s numbers worked out where they're wanted: on the CPU, or in a shader that has no `Lattice`.
+pub struct Worked {}
+
+impl Smooth for Worked {
+    fn smooth(&self, p: Vec3) -> f32 = value(p)
+}
+
+impl Smooth for gpu::Texture<Vector<4, f32>, gpu::Half> {
+    fn smooth(&self, p: Vec3) -> f32 = baked(self, p)
+}
+
+/// What a `Lattice` holds at pixel `p`.
+pub fn lattice_pixel(p: Vec2i) -> Vec4 = vec4(
+    lattice(p.x, p.y, 0)
+    lattice((p.x + 37) % LATTICE, (p.y + 17) % LATTICE, 0)
+    0.0
+    1.0
+)
+
+/// Smooth noise at `p` as `value` makes it, eased the same way between the whole-number places round it, from `lattice`: one sample of the texture, which blends
+/// across and down for it, and the two layers it gives blended up. `value`, as near as the texture's filtering goes. Only on the GPU.
+pub fn baked(lattice: &Lattice, p: Vec3) -> f32 {
+    let (x0, y0, z0) = (p.x.floor(), p.y.floor(), p.z.floor())
+    let (tx, ty, tz) = (p.x - x0, p.y - y0, p.z - z0)
+    let fx = tx * tx * (3.0 - 2.0 * tx)
+    let fy = ty * ty * (3.0 - 2.0 * ty)
+    let fz = tz * tz * (3.0 - 2.0 * tz)
+    // Each layer up is 37 places across and 17 down: the pixel's `x` is this layer's number, its `y` the next one's.
+    let size = LATTICE as f32
+    let uv = vec2((x0 + 37.0 * z0 + fx + 0.5) / size, (y0 + 17.0 * z0 + fy + 0.5) / size)
+    let two = lattice.sample_lod(uv, 0.0)
+    two.x + (two.y - two.x) * fz
 }
 
 /// A number from 0 up to 1 for the point `p` of space, the same every time and nothing like the point a cell's width beside it: for what has no pixel to go by
