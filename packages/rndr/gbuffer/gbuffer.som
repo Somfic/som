@@ -451,7 +451,7 @@ fn is_plain(extra: Vec4i) -> bool = extra.x as u32 == 4294967295
 fn side(x: f32) -> f32 = if x >= 0.0 { 1.0 } else { -1.0 }
 
 /// `n`, a length of 1, as its octahedron's two coordinates, each from -1 to 1.
-fn octahedral(n: Vec3) -> Vec2 {
+pub fn octahedral(n: Vec3) -> Vec2 {
     let sum = n.x.abs() + n.y.abs() + n.z.abs()
     let mut x = n.x / sum
     let mut y = n.y / sum
@@ -465,7 +465,7 @@ fn octahedral(n: Vec3) -> Vec2 {
 }
 
 /// The normal of the octahedron's coordinates `x` and `y`.
-fn from_octahedral(x: f32, y: f32) -> Vec3 {
+pub fn from_octahedral(x: f32, y: f32) -> Vec3 {
     let z = 1.0 - x.abs() - y.abs()
     let mut n = vec3(x, y, z)
     if z < 0.0 {
@@ -991,7 +991,9 @@ fn surface_of(p: Passed, draw: &Draw, with_extras: bool, moves: bool) -> Surface
     let across = if heights {
         draw.relief.sample_grad(relief_at + vec2(draw.texel.x, 0.0), relief_across, relief_down)
     } else { here }
-    let down = if heights { draw.relief.sample_grad(relief_at + vec2(0.0, draw.texel.y), relief_across, relief_down) } else {
+    let down = if heights {
+        draw.relief.sample_grad(relief_at + vec2(0.0, draw.texel.y), relief_across, relief_down)
+    } else {
         here
     }
     let metal_rough = draw.metal_rough.sample_grad(
@@ -1624,6 +1626,76 @@ impl Surfaces {
             first: .first.get(p)
             extra: .lobes(p).extra
         }
+    }
+}
+
+impl Surfaces {
+    /// Fills `back` with where the surface each pixel of the picture at half its size shows (the top left of the 2 by 2 pixels it covers) was a
+    /// frame before, in `previous`, seen through `last_camera` then and `camera` now (`gpu::Reprojection::of`), timed by `span`: for a pass that
+    /// keeps a history at that size, which finds it there rather than each of its own.
+    pub fn find_half_back(
+        &self
+        gpu: &mut wgpu::Gpu
+        span: &mut wgpu::Span
+        previous: &History
+        last_camera: gpu::Camera
+        camera: gpu::Camera
+        back: &mut gpu::Image<HalfBack>
+    ) {
+        let width = .width as i32
+        let height = .height as i32
+        let across = ((width + 1) / 2) as usize
+        let down = ((height + 1) / 2) as usize
+        if back.width != across || back.height != down { gpu.resize(back, across, down) }
+        span.fill(gpu, back, (p) => {
+            let full = vec2i((p.x * 2).min(width - 1), (p.y * 2).min(height - 1))
+            let here = self.sighting(full, last_camera)
+            if here.part == 0 { HalfBack::sky() } else {
+                HalfBack::of(gpu::Reprojection::of(&*previous, last_camera, camera, &here, full))
+            }
+        })
+    }
+}
+
+/// A `gpu::Reprojection` in 8 bytes: the top left of the 2 by 2 pixels it takes from, each a 16-bit number (one more than it is, as it may be
+/// -1), and the four weights, a byte each. The sky is `SKY`.
+@Copy
+pub struct HalfBack {
+    pub at: u32
+    pub weights: u32
+}
+
+impl HalfBack {
+    @const SKY: u32 = 4294967295
+
+    /// Where nothing is drawn.
+    pub fn sky() -> HalfBack = HalfBack { at: HalfBack::SKY, weights: 0 }
+
+    /// `there`, whose pixels are a 2 by 2 square from the first (as `gpu::Reprojection::find` gives them, or one alone, `exact`).
+    pub fn of(there: gpu::Reprojection) -> HalfBack {
+        let first = there.pixels[0]
+        let mut weights: u32 = 0
+        for i in 0..4 {
+            weights = weights | (((there.weights[i].clamp(0.0, 1.0) * 255.0 + 0.5) as u32) << (i as u32 * 8))
+        }
+        HalfBack {
+            at: ((first.x + 1).clamp(0, 65535) as u32) | (((first.y + 1).clamp(0, 65535) as u32) << 16)
+            weights
+        }
+    }
+
+    pub fn is_sky(&self) -> bool = .at == HalfBack::SKY
+
+    /// The reprojection it keeps.
+    pub fn reprojection(&self) -> gpu::Reprojection {
+        let x = (.at & 65535) as i32 - 1
+        let y = (.at >> 16) as i32 - 1
+        let mut there = gpu::Reprojection::nowhere()
+        for i in 0..4 {
+            there.pixels[i] = vec2i(x + i % 2, y + i / 2)
+            there.weights[i] = ((.weights >> (i as u32 * 8)) & 255) as f32 / 255.0
+        }
+        there
     }
 }
 
