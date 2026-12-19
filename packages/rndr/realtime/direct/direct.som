@@ -182,48 +182,84 @@ pub fn toward_light(caster: realtime::Caster, point: Vec3) -> (Vec3, f32) {
     (l, lamp.reach(far, l))
 }
 
+/// How much of the sun reaches a surface that faces it, 0 to 1, as `lit_by_lights` is told to find it. A kernel is compiled for the one it is given, so one that is
+/// given what a pass found (`SunFound`) has no lookup of the cascades in it: the deferred kernel took 1.2 ms more on the M1 for one it never made.
+pub trait SunSeen {
+    /// At `point`, which faces the way `normal` does, in the pixel whose turn is `turn` (`unshadowed_turned`).
+    pub fn at(&self, l: &Lighting, point: Vec3, normal: Vec3, turn: f32) -> f32
+}
+
+/// What a pass found (`shadows::SunSoft`, `lighting.sun_filtered`).
+@Copy
+pub struct SunFound {
+    pub seen: f32
+}
+
+impl SunSeen for SunFound {
+    fn at(&self, l: &Lighting, point: Vec3, normal: Vec3, turn: f32) -> f32 = .seen
+}
+
+/// Looked up in the shadow maps here.
+@Copy
+pub struct SunLookedUp {}
+
+impl SunSeen for SunLookedUp {
+    fn at(&self, l: &Lighting, point: Vec3, normal: Vec3, turn: f32) -> f32 = unshadowed_turned(l, point, normal, turn)
+}
+
+/// What a pass found where `seen` isn't negative, else looked up here: for what is told only as it runs which it is.
+@Copy
+pub struct SunFoundOrLookedUp {
+    pub seen: f32
+}
+
+impl SunSeen for SunFoundOrLookedUp {
+    fn at(&self, l: &Lighting, point: Vec3, normal: Vec3, turn: f32) -> f32 = if .seen >= 0.0 { .seen } else {
+        unshadowed_turned(l, point, normal, turn)
+    }
+}
+
 /// The light of the lights themselves on the surface `g`, seen from `eye`, and what it gives out: each light's share of it, as
 /// the surface's material turns it, less what its shadow takes, from the shadow maps. Anywhere in a shader or kernel: it's all both of the ways to
 /// light a surface have in common.
-/// `turn` is for the sun's soft shadow (`unshadowed_turned`): negative where there is no pixel to go by. `seen` is how much of the sun reaches the surface where a pass found it
-/// already (`lighting.sun_filtered`), negative where it is looked up here.
-pub fn lit_by_lights(
+/// `turn` is for the sun's soft shadow (`unshadowed_turned`): negative where there is no pixel to go by. `sun` is how much of the sun reaches the surface (`SunSeen`).
+pub fn lit_by_lights<S: SunSeen>(
     g: gbuffer::Surface
     eye: Vec3
     materials: &gpu::Buffer<scene::Material>
     lights: &gpu::Buffer<realtime::Caster>
     lighting: &Lighting
     turn: f32
-    seen: f32
+    sun: S
     cluster: i32
-) -> Color<Linear> = summed_by_lights(g, eye, materials, lights, lighting, turn, seen, cluster, false)
+) -> Color<Linear> = summed_by_lights(g, eye, materials, lights, lighting, turn, sun, cluster, false)
 
 /// The matte part of what `lit_by_lights` gives alone, which is what a surface that scatters light under itself blurs (`subsurface/`): what the lights' light is on the surface, times its colour,
 /// without the shine, the glow or what comes through its back.
-pub fn matte_by_lights(
+pub fn matte_by_lights<S: SunSeen>(
     g: gbuffer::Surface
     eye: Vec3
     materials: &gpu::Buffer<scene::Material>
     lights: &gpu::Buffer<realtime::Caster>
     lighting: &Lighting
     turn: f32
-    seen: f32
+    sun: S
     cluster: i32
-) -> Color<Linear> = summed_by_lights(g, eye, materials, lights, lighting, turn, seen, cluster, true)
+) -> Color<Linear> = summed_by_lights(g, eye, materials, lights, lighting, turn, sun, cluster, true)
 
 /// How far from a surface the shadow of a light behind it is looked up for what comes through its back: as far as it is thick (`Scattering::thickness`), where the light would have come out of
 /// the solid, and a little more where it isn't said.
 fn through_point(g: gbuffer::Surface, s: &Lit, l: Vec3, lighting: &Lighting) -> Vec3 = g.position
     + l * (s.scattering.thickness + lighting.lift * 4.0)
 
-fn summed_by_lights(
+fn summed_by_lights<S: SunSeen>(
     g: gbuffer::Surface
     eye: Vec3
     materials: &gpu::Buffer<scene::Material>
     lights: &gpu::Buffer<realtime::Caster>
     lighting: &Lighting
     turn: f32
-    seen: f32
+    sun: S
     cluster: i32
     matte_only: bool
 ) -> Color<Linear> {
@@ -258,7 +294,7 @@ fn summed_by_lights(
         }
         // The sun's shadow is looked up only for the pixels it lights: not for one that faces away from it, which the test above has left.
         if i == lighting.sun {
-            reach = reach * (if seen >= 0.0 { seen } else { unshadowed_turned(lighting, g.position, s.normal, turn) })
+            reach = reach * sun.at(lighting, g.position, s.normal, turn)
         }
         let lit = s.brdf.lit_by(s.shading, s.to_eye, l)
         light += (if matte_only { lit.matte } else { lit.total() }) * (lamp.color * (lamp.intensity * reach))
@@ -373,7 +409,7 @@ fn shade(p: gbuffer::Passed, u: &Forward) -> Color<Linear> {
     let eye = u.draw.view.camera.eye
     let pixel = gpu::pixel()
     let cluster = cluster_of(&u.lighting, vec2i(pixel.x as i32, pixel.y as i32), g.position)
-    let light = lit_by_lights(g, eye, &u.materials, &u.lights, &u.lighting, -1.0, -1.0, cluster)
+    let light = lit_by_lights(g, eye, &u.materials, &u.lights, &u.lighting, -1.0, SunLookedUp {}, cluster)
     // Opaque, its alpha 1: where nothing is drawn the target is clear, and the sky is put behind.
     light
 }
@@ -505,7 +541,7 @@ fn deferred_light(
             lights
             lighting
             turn_of(lighting, p, frame)
-            if lighting.sun_filtered { sun_seen } else { -1.0 }
+            SunFoundOrLookedUp { seen: if lighting.sun_filtered { sun_seen } else { -1.0 } }
             cluster_of(lighting, p, g.position)
         )
     }
@@ -532,16 +568,9 @@ pub fn matte_light(
     }
     let turn = if deferred { turn_of(lighting, p, frame) } else { -1.0 }
     let seen = if deferred && lighting.sun_filtered { sun_seen } else { -1.0 }
-    matte_by_lights(
-        g
-        eye
-        materials
-        lights
-        lighting
-        turn
-        seen
-        if deferred { cluster_of(lighting, p, g.position) } else { -1 }
-    )
+    matte_by_lights(g, eye, materials, lights, lighting, turn, SunFoundOrLookedUp { seen }, if deferred {
+        cluster_of(lighting, p, g.position)
+    } else { -1 })
 }
 
 /// What a kernel that lights a surface is given besides images: a struct of handles alone, as a kernel captures.
@@ -752,20 +781,35 @@ impl pipeline::Pass<realtime::Frame> for DeferredDirect {
                 )
                 vec4(light.r, light.g, light.b, 1.0)
             })
-        } else {
-            let filtered = lighting.sun_filtered
+        } else if lighting.sun_filtered {
+            // And one each for the sun's shadow found by its pass and looked up here, so that the first has no lookup in it.
             self.kernel.fill(gpu, &mut frame.output.direct, (p) => {
                 let g = surfaces.get(p)
                 if g.part == 0 { return vec4(0.0, 0.0, 0.0, 0.0) }
-                let turn = turn_of(&lighting, p, counter)
                 let light = lit_by_lights(
                     g
                     eye
                     &held.materials
                     &held.lights
                     &lighting
-                    turn
-                    if filtered { sun_seen.get(p).x } else { -1.0 }
+                    turn_of(&lighting, p, counter)
+                    SunFound { seen: sun_seen.get(p).x }
+                    cluster_of(&lighting, p, g.position)
+                )
+                vec4(light.r, light.g, light.b, 1.0)
+            })
+        } else {
+            self.kernel.fill(gpu, &mut frame.output.direct, (p) => {
+                let g = surfaces.get(p)
+                if g.part == 0 { return vec4(0.0, 0.0, 0.0, 0.0) }
+                let light = lit_by_lights(
+                    g
+                    eye
+                    &held.materials
+                    &held.lights
+                    &lighting
+                    turn_of(&lighting, p, counter)
+                    SunLookedUp {}
                     cluster_of(&lighting, p, g.position)
                 )
                 vec4(light.r, light.g, light.b, 1.0)
