@@ -33,9 +33,10 @@ fn shade_glass(p: gbuffer::Passed, u: &Panes) -> Color<Linear> {
     // The pixel it's in, which is where its picture and the G-buffer have what's behind it and what is nearer.
     let pixel = gpu::pixel()
     let here = vec2i(pixel.x.min(across - 1.0) as i32, pixel.y.min(down - 1.0) as i32)
-    let seen = u.surfaces.get(here)
     let ahead = (g.position - eye).dot(camera.forward)
-    if seen.part != 0 && (seen.position - eye).dot(camera.forward) < ahead * 0.999 { gpu::discard() }
+    if u.surfaces.part(here) != 0 && (u.surfaces.position(here) - eye).dot(camera.forward) < ahead * 0.999 {
+        gpu::discard()
+    }
 
     let r = indirect::pane_receiver_of(g, &u.materials, eye)
     let cos_v = r.shading.dot(r.to_eye).max(0.0001)
@@ -189,8 +190,7 @@ fn glass_light(
         let q = camera.project(arrival.point, across, down)
         if q.z > 0.0 && q.x >= 0.0 && q.y >= 0.0 && q.x < across && q.y < down {
             let at = vec2i(q.x as i32, q.y as i32)
-            let s = surfaces.get(at)
-            if s.part != 0 && (s.position - arrival.point).length < q.z * 0.02 + lift * 10.0 {
+            if surfaces.part(at) != 0 && (surfaces.position(at) - arrival.point).length < q.z * 0.02 + lift * 10.0 {
                 let shown = picture.get(at)
                 return vec3(shown.x, shown.y, shown.z)
             }

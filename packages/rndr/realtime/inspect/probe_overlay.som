@@ -4,11 +4,11 @@
 @const DOT_STEP: f32 = 0.1
 
 /// Pixel `p`, which `old` is, with the light probe the eye sees there drawn over it as a ball, in the light that comes to it
-/// from the way each part of it faces, if one is in the way: nearer than the surface seen there (`g`) and within a ray's reach. For seeing where the
+/// from the way each part of it faces, if one is in the way: nearer than the surface seen there and within a ray's reach. For seeing where the
 /// probes are and what they hold.
 fn probe_dots(
     old: Vec4
-    g: gbuffer::Surface
+    surfaces: &gbuffer::Surfaces
     p: Vec2i
     camera: gpu::Camera
     across: f32
@@ -17,7 +17,7 @@ fn probe_dots(
     irradiance: &gpu::Texture<Vec4, gpu::Half>
 ) -> Vec4 {
     let dir = camera.pixel_direction(p.x as f32, p.y as f32, across, down)
-    let reach = if g.part == 0 { grid.spacing * 60.0 } else { (g.position - camera.eye).length }
+    let reach = if surfaces.part(p) == 0 { grid.spacing * 60.0 } else { (surfaces.position(p) - camera.eye).length }
     let radius = grid.spacing * DOT_SIZE
     let step = grid.spacing * DOT_STEP
     let mut t: f32 = 0.0
@@ -73,7 +73,7 @@ impl pipeline::Pass<realtime::Frame> for ProbeOverlay {
         self.kernel.update(
             gpu
             &mut frame.output.finished
-            (p, old) => probe_dots(old, surfaces.get(p), p, camera, across, down, grid, &*irradiance)
+            (p, old) => probe_dots(old, surfaces, p, camera, across, down, grid, &*irradiance)
         )
     }
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.kernel.ms(gpu)
