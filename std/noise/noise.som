@@ -64,10 +64,19 @@ pub fn value(p: Vec3) -> f32 {
     let ix = x0 as i32
     let iy = y0 as i32
     let iz = z0 as i32
-    let a = lattice(ix, iy, iz) + (lattice(ix + 1, iy, iz) - lattice(ix, iy, iz)) * fx
-    let b = lattice(ix, iy + 1, iz) + (lattice(ix + 1, iy + 1, iz) - lattice(ix, iy + 1, iz)) * fx
-    let c = lattice(ix, iy, iz + 1) + (lattice(ix + 1, iy, iz + 1) - lattice(ix, iy, iz + 1)) * fx
-    let d = lattice(ix, iy + 1, iz + 1) + (lattice(ix + 1, iy + 1, iz + 1) - lattice(ix, iy + 1, iz + 1)) * fx
+    // Each corner's number once: a shader doesn't find the same call made twice.
+    let n000 = lattice(ix, iy, iz)
+    let n100 = lattice(ix + 1, iy, iz)
+    let n010 = lattice(ix, iy + 1, iz)
+    let n110 = lattice(ix + 1, iy + 1, iz)
+    let n001 = lattice(ix, iy, iz + 1)
+    let n101 = lattice(ix + 1, iy, iz + 1)
+    let n011 = lattice(ix, iy + 1, iz + 1)
+    let n111 = lattice(ix + 1, iy + 1, iz + 1)
+    let a = n000 + (n100 - n000) * fx
+    let b = n010 + (n110 - n010) * fx
+    let c = n001 + (n101 - n001) * fx
+    let d = n011 + (n111 - n011) * fx
     let low = a + (b - a) * fy
     let high = c + (d - c) * fy
     low + (high - low) * fz
