@@ -246,6 +246,12 @@ pub struct Gpu {
     /// Whether this frame is drawn to a texture of its own, not the window's: one the window can't show (hidden, or the screen
     /// locked) when a frame is to be saved, so that it's drawn and saved all the same.
     offscreen: bool
+    /// Whether every frame the window can't show is drawn to a texture of its own (`draw_hidden`).
+    hidden_drawn: bool
+    /// That texture, kept from frame to frame while it's the window's size (`hidden_width` by `hidden_height`; 0 before there is one).
+    hidden: WGPUTextureImpl
+    hidden_width: i32
+    hidden_height: i32
     /// Whether the window's frames can be copied from, which the first `screenshot` turns on
     /// (a surface that can costs some GPUs more), and whether this frame's can be.
     copyable: bool
@@ -654,6 +660,10 @@ impl Gpu {
             frames: 0
             screenshot_to: string::from("")
             offscreen: false
+            hidden_drawn: false
+            hidden: zeroed()
+            hidden_width: 0
+            hidden_height: 0
             copyable: false
             frame_copyable: false
             transparent: false
@@ -815,17 +825,24 @@ impl Gpu {
                 return
             }
             // Hidden, with a frame to save: drawn to a texture of the window's size and kind, which the window never shows.
-            if self.screenshot_to.len == 0 || !self.copyable || self.width <= 0 { return }
-            let d = WGPUTextureDescriptor {
-                usage: WGPUTextureUsage::RenderAttachment | WGPUTextureUsage::CopySrc
-                dimension: WGPUTextureDimension::_2D
-                size: WGPUExtent3D { width: self.width as u32, height: self.height as u32, depth_or_array_layers: 1 }
-                format: self.format
-                mip_level_count: 1
-                sample_count: 1
-                ..WGPUTextureDescriptor::INIT
+            let saving = self.screenshot_to.len > 0 && self.copyable
+            if !saving && !self.hidden_drawn || self.width <= 0 { return }
+            if self.hidden_width != self.width || self.hidden_height != self.height {
+                if self.hidden_width > 0 { wgpu_texture_release(self.hidden) }
+                let d = WGPUTextureDescriptor {
+                    usage: WGPUTextureUsage::RenderAttachment | WGPUTextureUsage::CopySrc
+                    dimension: WGPUTextureDimension::_2D
+                    size: WGPUExtent3D { width: self.width as u32, height: self.height as u32, depth_or_array_layers: 1 }
+                    format: self.format
+                    mip_level_count: 1
+                    sample_count: 1
+                    ..WGPUTextureDescriptor::INIT
+                }
+                self.hidden = wgpu_device_create_texture(self.device, &d)
+                self.hidden_width = self.width
+                self.hidden_height = self.height
             }
-            got.texture = wgpu_device_create_texture(self.device, &d)
+            got.texture = self.hidden
             self.offscreen = true
             self.drawing = true
         }
@@ -852,13 +869,20 @@ impl Gpu {
             self.screenshot_to = string::from("")
             self.save_frame(path)
         }
-        if self.offscreen {
-            self.offscreen = false
-        } else {
-            wgpu_surface_present(self.surface)
-        }
         wgpu_texture_view_release(self.view)
+        if self.offscreen {
+            // Kept for the next frame the window can't show.
+            self.offscreen = false
+            return
+        }
+        wgpu_surface_present(self.surface)
         wgpu_texture_release(self.frame)
+    }
+
+    /// Draws every frame, the window seen or not: one it can't show (hidden, or the screen locked) is drawn to a texture of its own, which isn't shown. For
+    /// a program that measures or saves what it draws, which would otherwise draw nothing while it's hidden.
+    pub fn draw_hidden(&mut self) {
+        self.hidden_drawn = true
     }
 
     /// Saves the frame being drawn as a PNG file at `path`, once it's all drawn and about to be

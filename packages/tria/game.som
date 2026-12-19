@@ -100,6 +100,8 @@ impl Game {
         let viewer_texture = viewer.target.id
         let shot: string? = io::get_env("SOM_SHOT")
         if shot && !io::get_env("SOM_UI") { dev.shown = false }
+        // A picture asked for is drawn, and its frames measured, whether the window is seen or not.
+        if shot { cx.gpu.draw_hidden() }
         let frames_text: string? = io::get_env("SOM_FRAMES")
         let mut shot_after: u32 = 60
         if frames_text {
