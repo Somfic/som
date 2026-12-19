@@ -2,13 +2,13 @@
 
 /// A material's pictures as the renderer draws them, weathered as `W` says for the place.
 pub fn weathered<W: Weather>(p: gbuffer::Passed, d: &gbuffer::Draw) -> gbuffer::Written {
-    let tint = W::shade(&structure::Shade::told(p.position, p.normal.normalized, p.context)).xyz
+    let tint = W::shade(&structure::Shade::told(p.position, p.normal.normalized, p.context), &d.lattice).xyz
     gbuffer::surface(p, d).tinted(tint).written()
 }
 
 /// A material laid in pieces as `T` lays it (`kit::tiled`, with the edges the structure tells), weathered as `W` says.
 pub fn laid_weathered<T: patterns::Pattern, W: Weather>(p: gbuffer::Passed, d: &gbuffer::Draw) -> gbuffer::Written {
-    let tint = W::shade(&structure::Shade::told(p.position, p.normal.normalized, p.context)).xyz
+    let tint = W::shade(&structure::Shade::told(p.position, p.normal.normalized, p.context), &d.lattice).xyz
     let edges = edges(p.context_more)
     tiled<T>(p, d, edges).tinted(tint).written()
 }

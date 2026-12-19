@@ -493,6 +493,8 @@ pub struct Skin {
     pub mask: Picture
     /// Whether `mask` is a mask: a picture that says, pixel by pixel, where the part isn't, so a pass that draws depths with no pictures looked up can't draw it.
     pub masked: bool
+    /// The numbers smooth noise is read from in a shader (`noise::baked`), the same for every part: for a look that works out its colour by noise (weathering).
+    pub lattice: noise::Lattice
     /// Whether the part is seen from both sides (glTF's `doubleSided`: a cloth, a leaf): its mesh has each triangle again, facing the other way, as the rasteriser draws a triangle only from the side it faces.
     pub two_sided: bool
     pub relief: Relief
@@ -577,8 +579,9 @@ mod struct Look {
 
 impl Skin {
     /// A material that's matte and white, with the plain white texture `white` for each picture.
-    mod fn plain(white: Picture) -> Skin {
+    mod fn plain(white: Picture, lattice: noise::Lattice) -> Skin {
         Skin {
+            lattice,
             diffuse: white
             mask: white
             masked: false
@@ -1361,12 +1364,14 @@ fn lights_of(read: &model::Model) -> List<Light> {
 /// factors and extensions read into the skin the rasteriser draws it by and the numbers a bounce finds.
 mod fn looks_of(gpu: &mut wgpu::Gpu, read: &model::Model) -> List<Look> {
     let white = gpu.texture(1, 1, (x: i32, y: i32) => rgba(1.0, 1.0, 1.0, 1.0)).chosen()
+    let mut lattice: noise::Lattice = gpu.blank(noise::LATTICE, noise::LATTICE)
+    gpu.fill(&mut lattice, (p) => noise::lattice_pixel(p))
 
     let mut kept: List<Kept> = List::empty()
     let mut looks: List<Look> = List::empty()
     for made in &read.materials {
         let material = &made.pbr
-        let mut skin = Skin::plain(white)
+        let mut skin = Skin::plain(white, lattice)
         skin.two_sided = material.double_sided
         let mut average = linear(1.0, 1.0, 1.0)
         let mut coverage = 1.0
@@ -1599,6 +1604,6 @@ mod fn looks_of(gpu: &mut wgpu::Gpu, read: &model::Model) -> List<Look> {
             }
         )
     }
-    looks.push(Look { name: "", skin: Skin::plain(white), hit: Material::matte(linear(1.0, 1.0, 1.0)) })
+    looks.push(Look { name: "", skin: Skin::plain(white, lattice), hit: Material::matte(linear(1.0, 1.0, 1.0)) })
     looks
 }

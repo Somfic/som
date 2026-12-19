@@ -24,6 +24,7 @@
 //! leave. A part cut out by a mask is cut out pixel by pixel.
 
 use som::gpu
+use som::noise
 use wgpu
 use rndr::scene
 use rndr::pbr
@@ -573,6 +574,8 @@ pub struct Draw {
     pub seamed: f32
     /// Where each of the pictures is on the surface.
     pub places: scene::Places
+    /// What a look reads smooth noise from (`noise::baked`).
+    pub lattice: noise::Lattice
 }
 
 /// What the vertex shader passes to the fragment shader, blended between a triangle's corners.
@@ -1255,6 +1258,7 @@ impl Draw {
             seam: skin.seam
             seamed: skin.seamed
             places: skin.places
+            lattice: skin.lattice
         }
     }
 }
