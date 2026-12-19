@@ -16,7 +16,7 @@ pub struct Settings {
 }
 
 impl Settings {
-    /// FXAA, the GT7 curve, no bloom, no grading, and the exposure measured as `Metering::default()` does.
+    /// FXAA, the GT7 curve, a little bloom (`Bloom::default()`), no grading, and the exposure measured as `Metering::default()` does.
     pub fn default() -> Settings = Settings {
         anti_aliasing: AntiAliasing::Fxaa
         tonemap: Tonemap::Gt7

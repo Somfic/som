@@ -281,6 +281,7 @@ impl Passes<'_> {
         entries.sort_by_key(|(f, _)| mir.funcs[*f].span.start_offset);
         let mut shaders = Vec::new();
         let mut sources = std::collections::HashMap::new();
+        let mut named = std::collections::HashMap::new();
         let mut errors = Vec::new();
         // Each shader is made from the program alone, so they're made at once.
         let made = som_base::parallel::map(&entries, |&(entry, _)| som_shader::wgsl(mir, entry));
@@ -292,6 +293,13 @@ impl Passes<'_> {
                     let mut name = som_shader::short_fn(&mir.funcs[entry].name);
                     if mir.ray_queries.contains(&entry) {
                         name.push_str("_ray_queries");
+                    }
+                    // Names repeat (a closure in each file is `closure_52`, say): each after the first gets a number,
+                    // so that each shader has a file of its own.
+                    let seen = named.entry(name.clone()).or_insert(0usize);
+                    *seen += 1;
+                    if *seen > 1 {
+                        name = format!("{name}_{seen}");
                     }
                     shaders.push(crate::Shader { name, stage, wgsl });
                 }

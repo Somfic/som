@@ -1,6 +1,6 @@
 // Bloom: what is brighter than the picture can show glows into what is round it, as light does in a lens and in an eye. The light of the picture (linear, as it is drawn) is kept where it is brighter than a threshold *as it is shown* (by the exposure,
 // so that a picture the exposure has brightened glows less than one it has darkened), blurred through a chain of pictures each half the size of the one before (so that it is a few pixels wide and a hundred), and added back. A pass of the post-processing
-// (`BloomPass`), before the antialiasing, written against `Target` as the others are. With an `intensity` of 0, which `Bloom::default()` has, it does not run, and the picture is as it was.
+// (`BloomPass`), before the antialiasing, written against `Target` as the others are. With an `intensity` of 0 (`Bloom::off()`) it does not run, and the picture is as it was; `Bloom::default()` has a little, so the sun and what's brighter than the screen glows.
 //
 // The blur is one of two (`BloomBlur`, which `Bloom::blur` picks, and can be changed while it runs): the dual Kawase blur (Bjorge, "Bandwidth-Efficient Rendering", SIGGRAPH 2015), whose downsample is 5 places of the picture above and whose upsample
 // is 8 of the one below, the cheapest way to a wide glow; or a Gaussian one, each picture of the chain blurred across and down by a Gaussian of 9 places (two places fewer by using the graphics card's linear filter), which is smoother and costs two passes
@@ -32,14 +32,17 @@ pub struct Bloom {
 }
 
 impl Bloom {
-    /// No bloom, with the dual Kawase blur for when there is.
+    /// A little bloom, a haze round what's brighter than the screen (the sun, a lamp, a highlight), with the dual Kawase blur.
     pub fn default() -> Bloom = Bloom {
-        intensity: 0.0
+        intensity: 0.15
         threshold: 1.0
         knee: 0.5
         scatter: 0.65
         blur: BloomBlur::DualKawase
     }
+
+    /// No bloom: the pass doesn't run.
+    pub fn off() -> Bloom = Bloom { intensity: 0.0, ..Bloom::default() }
 }
 
 /// How many pictures there are in the chain, each half the size of the one before.

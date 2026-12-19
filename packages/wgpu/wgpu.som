@@ -273,7 +273,12 @@ pub struct Gpu {
     /// writes the span's end, so the last one's is where the span ends.
     mod spanning: bool
     mod span_queries: WGPUQuerySetImpl
+    mod span_first: u32
     mod span_begun: bool
+    /// The one set of timestamps every timer has its own of (`take_timestamps`), made when the first is, and how many
+    /// are taken.
+    mod timestamps: WGPUQuerySetImpl
+    mod timestamps_taken: u32
     /// The kernels and shaders `fill`, `update`, `each` and `fullscreen` have loaded, each
     /// found again by its source.
     kernels: List<Cached<KernelState>>
@@ -689,7 +694,10 @@ impl Gpu {
             spans: wgpu_device_has_feature(device, SPAN_FEATURE as WGPUFeatureName) != 0
             spanning: false
             span_queries: zeroed()
+            span_first: 0
             span_begun: false
+            timestamps: zeroed()
+            timestamps_taken: 0
             kernels: List::empty()
             shaders: List::empty()
             profile: zeroed()
@@ -1059,8 +1067,8 @@ impl Gpu {
         self.span_begun = true
         WGPUPassTimestampWrites {
             query_set: self.span_queries
-            beginning_of_pass_write_index: if first { 0 } else { WGPU_QUERY_SET_INDEX_UNDEFINED }
-            end_of_pass_write_index: 1
+            beginning_of_pass_write_index: if first { self.span_first } else { WGPU_QUERY_SET_INDEX_UNDEFINED }
+            end_of_pass_write_index: self.span_first + 1
             ..WGPUPassTimestampWrites::INIT
         }
     }

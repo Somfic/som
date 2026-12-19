@@ -3,6 +3,33 @@
 
 use som::gpu
 
+/// How many timestamps there are for all the timers of a `Gpu` (`Gpu::timestamps`), the most a query set holds. Each
+/// timer takes two or three of them for good: Metal allows only a few query sets on a device, and one each for the
+/// dozens of timed kernels lost it, with no word why, as the next one was made. Once they're all taken, a new timer
+/// times nothing.
+@const TIMESTAMPS: u32 = 4096
+
+impl Gpu {
+    /// The first of `count` timestamps of the GPU's one set of them, for a timer of its own; none once they're all
+    /// taken, or where the GPU can't say how long its work takes.
+    mod fn take_timestamps(&mut self, count: u32) -> u32? {
+        if !self.timing || self.timestamps_taken + count > TIMESTAMPS {
+            return none
+        }
+        if self.timestamps_taken == 0 {
+            let q = WGPUQuerySetDescriptor {
+                type_: WGPUQueryType::Timestamp
+                count: TIMESTAMPS
+                ..WGPUQuerySetDescriptor::INIT
+            }
+            self.timestamps = wgpu_device_create_query_set(self.device, &q)
+        }
+        let first = self.timestamps_taken
+        self.timestamps_taken = first + count
+        first
+    }
+}
+
 /// How long the draws into an image, and the packing of what they drew into its items, took on
 /// the GPU: three timestamps, the start of the first draw since the image was last packed, the
 /// start of the packing, and its end. The draws' time is from the first's start to the packing's,
@@ -10,7 +37,9 @@ use som::gpu
 /// Made only where the GPU can say.
 mod struct DrawTimer {
     mod made: bool
+    /// The GPU's timestamps (`Gpu::take_timestamps`), and the first of its three.
     mod queries: WGPUQuerySetImpl
+    mod first: u32
     resolved: WGPUBufferImpl
     /// The reading its timestamps are on their way back in, one past its slot; 0 if none.
     reading: usize
@@ -25,6 +54,7 @@ impl DrawTimer {
     mod fn off() -> DrawTimer = DrawTimer {
         made: false
         queries: zeroed()
+        first: 0
         resolved: zeroed()
         reading: 0
         draw_ms: 0.0
@@ -32,11 +62,8 @@ impl DrawTimer {
     }
 
     /// One for `gpu`, if it can say how long its work takes; else none.
-    mod fn on(gpu: &Gpu) -> DrawTimer {
-        if !gpu.timing {
-            return DrawTimer::off()
-        }
-        let q = WGPUQuerySetDescriptor { type_: WGPUQueryType::Timestamp, count: 3, ..WGPUQuerySetDescriptor::INIT }
+    mod fn on(gpu: &mut Gpu) -> DrawTimer {
+        let first = gpu.take_timestamps(3) else return DrawTimer::off()
         let resolved = WGPUBufferDescriptor {
             size: 24
             usage: WGPUBufferUsage::QueryResolve | WGPUBufferUsage::CopySrc
@@ -44,7 +71,8 @@ impl DrawTimer {
         }
         DrawTimer {
             made: true
-            queries: wgpu_device_create_query_set(gpu.device, &q)
+            queries: gpu.timestamps
+            first
             resolved: wgpu_device_create_buffer(gpu.device, &resolved)
             reading: 0
             draw_ms: 0.0
@@ -56,7 +84,7 @@ impl DrawTimer {
     /// before are still on their way, when these aren't.
     mod fn read_back(&mut self, gpu: &mut Gpu, encoder: WGPUCommandEncoderImpl) {
         if self.reading == 0 {
-            wgpu_command_encoder_resolve_query_set(encoder, self.queries, 0, 3, self.resolved, 0)
+            wgpu_command_encoder_resolve_query_set(encoder, self.queries, self.first, 3, self.resolved, 0)
             let at = gpu.start_reading(self.resolved, 24)
             if at < MAX_READINGS {
                 self.reading = at + 1
@@ -91,7 +119,9 @@ impl DrawTimer {
 /// `Span`'s or a `Shader`'s `ms` says. Made only where the GPU can say.
 mod struct Timer {
     mod made: bool
+    /// The GPU's timestamps (`Gpu::take_timestamps`), and the first of its two: its start, then its end.
     mod queries: WGPUQuerySetImpl
+    mod first: u32
     resolved: WGPUBufferImpl
     /// The reading its timestamps are on their way back in, one past its slot; 0 if none.
     reading: usize
@@ -102,14 +132,18 @@ mod struct Timer {
 impl Copy for Timer {}
 
 impl Timer {
-    mod fn off() -> Timer = Timer { made: false, queries: zeroed(), resolved: zeroed(), reading: 0, last_ms: 0.0 }
+    mod fn off() -> Timer = Timer {
+        made: false
+        queries: zeroed()
+        first: 0
+        resolved: zeroed()
+        reading: 0
+        last_ms: 0.0
+    }
 
     /// One for `gpu`, if it can say how long its work takes; else none.
-    mod fn on(gpu: &Gpu) -> Timer {
-        if !gpu.timing {
-            return Timer::off()
-        }
-        let q = WGPUQuerySetDescriptor { type_: WGPUQueryType::Timestamp, count: 2, ..WGPUQuerySetDescriptor::INIT }
+    mod fn on(gpu: &mut Gpu) -> Timer {
+        let first = gpu.take_timestamps(2) else return Timer::off()
         let resolved = WGPUBufferDescriptor {
             size: 16
             usage: WGPUBufferUsage::QueryResolve | WGPUBufferUsage::CopySrc
@@ -117,7 +151,8 @@ impl Timer {
         }
         Timer {
             made: true
-            queries: wgpu_device_create_query_set(gpu.device, &q)
+            queries: gpu.timestamps
+            first
             resolved: wgpu_device_create_buffer(gpu.device, &resolved)
             reading: 0
             last_ms: 0.0
@@ -127,8 +162,8 @@ impl Timer {
     /// What a pass is begun with to be timed.
     mod fn writes(&self) -> WGPUPassTimestampWrites = WGPUPassTimestampWrites {
         query_set: self.queries
-        beginning_of_pass_write_index: 0
-        end_of_pass_write_index: 1
+        beginning_of_pass_write_index: self.first
+        end_of_pass_write_index: self.first + 1
         ..WGPUPassTimestampWrites::INIT
     }
 
@@ -136,7 +171,7 @@ impl Timer {
     /// before are still on their way, when these aren't.
     mod fn read_back(&mut self, gpu: &mut Gpu, encoder: WGPUCommandEncoderImpl) {
         if self.reading == 0 {
-            wgpu_command_encoder_resolve_query_set(encoder, self.queries, 0, 2, self.resolved, 0)
+            wgpu_command_encoder_resolve_query_set(encoder, self.queries, self.first, 2, self.resolved, 0)
             let at = gpu.start_reading(self.resolved, 16)
             if at < MAX_READINGS {
                 self.reading = at + 1
@@ -180,7 +215,7 @@ impl Span {
 
     /// Its timer, made the first time where the GPU can time what's asked: a stretch of passes
     /// takes timestamps written between them, which not every GPU can (`gpu.spans`).
-    fn ready(&mut self, gpu: &Gpu, between_passes: bool) -> bool {
+    fn ready(&mut self, gpu: &mut Gpu, between_passes: bool) -> bool {
         if !self.used {
             self.used = true
             self.timer = Timer::on(gpu)
@@ -195,12 +230,13 @@ impl Span {
         }
         let encoder = gpu.encoder()
         if gpu.spans {
-            wgpu_command_encoder_write_timestamp(encoder, self.timer.queries, 0)
+            wgpu_command_encoder_write_timestamp(encoder, self.timer.queries, self.timer.first)
             return
         }
         // The passes from here on write its timestamps: the first its start, each its end.
         gpu.spanning = true
         gpu.span_queries = self.timer.queries
+        gpu.span_first = self.timer.first
         gpu.span_begun = false
     }
 
@@ -212,7 +248,7 @@ impl Span {
         // The pass still open ends here, with the span's end written at its end.
         let encoder = gpu.encoder()
         if gpu.spans {
-            wgpu_command_encoder_write_timestamp(encoder, self.timer.queries, 1)
+            wgpu_command_encoder_write_timestamp(encoder, self.timer.queries, self.timer.first + 1)
             self.timer.read_back(gpu, encoder)
             return
         }

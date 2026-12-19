@@ -1018,7 +1018,7 @@ impl<A, U, K> Material<A, U, K> {
             // The first draw since the image was packed starts the clock `draw_ms` reads.
             let writes = WGPUPassTimestampWrites {
                 query_set: target.times.queries
-                beginning_of_pass_write_index: 0
+                beginning_of_pass_write_index: target.times.first
                 ..WGPUPassTimestampWrites::INIT
             }
             if target.times.made && !target.dirty {
@@ -1172,8 +1172,10 @@ impl<A, U, K> Material<A, U, K> {
             let timed = gpu.set_timer(depth_id)
             let writes = WGPUPassTimestampWrites {
                 query_set: timed.timer.queries
-                beginning_of_pass_write_index: if timed.open { WGPU_QUERY_SET_INDEX_UNDEFINED } else { 0 }
-                end_of_pass_write_index: 1
+                beginning_of_pass_write_index: if timed.open { WGPU_QUERY_SET_INDEX_UNDEFINED } else {
+                    timed.timer.first
+                }
+                end_of_pass_write_index: timed.timer.first + 1
                 ..WGPUPassTimestampWrites::INIT
             }
             if timed.timer.made {
@@ -1289,7 +1291,10 @@ impl<A, U, K> Material<A, U, K> {
                 buffers: &layout as *
                 ..WGPUVertexState::INIT
             }
-            primitive: WGPUPrimitiveState { cull_mode: if self.culled { WGPUCullMode::Back } else { WGPUCullMode::None }, ..TRIANGLES }
+            primitive: WGPUPrimitiveState {
+                cull_mode: if self.culled { WGPUCullMode::Back } else { WGPUCullMode::None }
+                ..TRIANGLES
+            }
             depth_stencil: depth_state
             multisample
             fragment: fragment_state
