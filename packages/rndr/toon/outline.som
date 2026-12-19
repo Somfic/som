@@ -20,12 +20,13 @@ use rndr::realtime
 /// The widest a line can be, in pixels: how far from a pixel an edge is looked for.
 @const MOST_WIDTH: i32 = 3
 
-/// The look of what the pixel `surface` shows.
+/// The look of what the pixel `p` shows.
 fn look_of(
-    surface: gbuffer::Surface
+    surfaces: &gbuffer::Surfaces
+    p: Vec2i
     materials: &gpu::Buffer<scene::Material>
     looks: &gpu::Buffer<Look>
-) -> Look = looks.clamped(surface.kind_of(materials.clamped((surface.part - 1) as usize).kind) as usize)
+) -> Look = looks.clamped(surfaces.kind_of(p, materials.clamped((surfaces.part(p) - 1) as usize).kind) as usize)
 
 /// The line at the pixel `p`: its colour, and in `w` how much of the pixel it is (1 or 0), from the pixels up to `MOST_WIDTH` away in the four ways. A neighbour makes the pixel a line if it is an edge with it
 /// and the owner's line is wide enough to reach that far.
@@ -37,10 +38,11 @@ fn line_at(
     looks: &gpu::Buffer<Look>
     style: realtime::ToonStyle
 ) -> Vec4 {
-    let here = surfaces.get(p)
-    let here_far = if here.part == 0 { SKY_FAR } else { (here.position - eye).length }
-    let mut flat = here.normal().normalized
-    if here.part != 0 && flat.dot(here.position - eye) > 0.0 { flat = -flat }
+    let here_part = surfaces.part(p)
+    let here_position = surfaces.position(p)
+    let here_far = if here_part == 0 { SKY_FAR } else { (here_position - eye).length }
+    let mut flat = surfaces.normal(p).normalized
+    if here_part != 0 && flat.dot(here_position - eye) > 0.0 { flat = -flat }
     let mut line = vec3(0.0, 0.0, 0.0)
     let mut edge = 0.0
     for k in 0..4 {
@@ -51,14 +53,15 @@ fn line_at(
                 (p.x + dx * step).clamp(0, surfaces.width as i32 - 1)
                 (p.y + dy * step).clamp(0, surfaces.height as i32 - 1)
             )
-            let other = surfaces.get(q)
+            let other_part = surfaces.part(q)
             // Nothing to draw a line against: the sky beside the sky.
-            if other.part == 0 { continue }
-            let other_far = (other.position - eye).length
-            let other_look = look_of(other, materials, looks)
+            if other_part == 0 { continue }
+            let other_position = surfaces.position(q)
+            let other_far = (other_position - eye).length
+            let other_look = look_of(surfaces, q, materials, looks)
             // The widest of the owner's line, in whole pixels, which this step has to be within.
             let within = step as f32 <= other_look.line_width + 0.5
-            if here.part == 0 {
+            if here_part == 0 {
                 // The sky behind a surface: the line is round it, and the surface's.
                 if within {
                     edge = 1.0
@@ -66,25 +69,23 @@ fn line_at(
                 }
             } else {
                 let nearer = other_far < here_far
-                let plane = (other.position - here.position).dot(flat).abs()
+                let plane = (other_position - here_position).dot(flat).abs()
                 // In front of this surface and off the plane it is in: this pixel is the line, the one in front's.
                 if within && nearer && plane > style.depth_edge * here_far {
                     edge = 1.0
                     line = other_look.line
                 }
                 // A different part that is no further off, where it meets: the nearer's.
-                if within && other.part != here.part && nearer && plane > style.depth_edge * 0.25 * here_far {
+                if within && other_part != here_part && nearer && plane > style.depth_edge * 0.25 * here_far {
                     edge = 1.0
                     line = other_look.line
                 }
                 // A crease: the surface turns sharply between the two pixels, though they are about as far away. The surface's own.
-                let here_look = look_of(here, materials, looks)
-                let turn = 1.0
-                    - flat.dot(
-                        other.normal().normalized * (if other.normal().dot(other.position - eye) > 0.0 { -1.0 } else {
-                            1.0
-                        })
-                    )
+                let here_look = look_of(surfaces, p, materials, looks)
+                let other_normal = surfaces.normal(q)
+                let turn = 1.0 - flat.dot(other_normal.normalized * (if other_normal.dot(other_position - eye) > 0.0 {
+                    -1.0
+                } else { 1.0 }))
                 if step as f32 <= here_look.line_width + 0.5
                     && turn > style.crease
                     && plane < style.depth_edge * here_far {
