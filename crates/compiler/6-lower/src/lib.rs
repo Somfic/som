@@ -226,6 +226,7 @@ impl<'a> Lowerer<'a> {
     fn new(ast: &'a Ast, names: &'a Names, typed: &'a Typed) -> Self {
         let mut mir = Mir::new(typed.lowering_table());
         mir.profiling = ast.profiling;
+        mir.profile_only = ast.profile_only.clone();
         Lowerer {
             ast,
             names,

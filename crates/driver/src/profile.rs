@@ -40,8 +40,6 @@ pub struct Transfer {
 #[derive(Debug)]
 pub struct Function {
     pub name: String,
-    /// A C function, timed where the program calls it.
-    pub c: bool,
     /// `file.som:line`.
     pub place: String,
     pub calls: u64,
@@ -113,9 +111,8 @@ impl Profile {
                     calls: n(1)?,
                     own: n(2)?,
                     total: n(3)?,
-                    c: *fields.get(4)? == "c",
-                    name: fields.get(5)?.to_string(),
-                    place: fields.get(6)?.to_string(),
+                    name: fields.get(4)?.to_string(),
+                    place: fields.get(5)?.to_string(),
                 }),
                 "node" => profile.nodes.push(Node {
                     parent: n(1)?.checked_sub(1).map(|p| p as usize),
@@ -234,8 +231,8 @@ mod tests {
     #[test]
     fn parses_and_folds() {
         let text = "whole\t5000000\t1000\ntrace\t/tmp/profile.json\nframes\t5\t4000000\n\
-                    site\t1\t1000000\t5000000\tsom\tmain\tmain.som:1\n\
-                    site\t3\t4000000\t4000000\tc\tdraw\tmain.som:9\n\
+                    site\t1\t1000000\t5000000\tmain\tmain.som:1\n\
+                    site\t3\t4000000\t4000000\tdraw\tmain.som:9\n\
                     node\t0\t0\t1\t1000000\t5000000\n\
                     node\t1\t1\t3\t4000000\t4000000\n\
                     gpu\t2\t300\t2048\t3\t3072\tpixel\tfragment\tmain.som:20\n\
@@ -261,7 +258,6 @@ mod tests {
                 && tallies[1].function == "Map::get<u32, f32>"
                 && tallies[1].place == "map.som:7"
         );
-        assert!(!profile.functions[0].c && profile.functions[1].c);
         assert_eq!(profile.folded(), "main 1000\nmain;draw 4000\n");
     }
 

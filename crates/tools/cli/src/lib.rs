@@ -309,9 +309,12 @@ struct CheckArgs {
     hints: bool,
 
     /// Time every function, and print where the time went when the program ends, with a
-    /// trace of it for https://ui.perfetto.dev. `@if PROFILING { … }` is code for this alone
-    #[arg(long)]
-    profile: bool,
+    /// trace of it for https://ui.perfetto.dev. `@if PROFILING { … }` is code for this alone.
+    /// `--profile=<pattern>` times only the functions whose name holds it, whatever its case
+    /// (`occlusion`, `Gpu::fill`), and only the shaders written in those count their loops, which
+    /// is far faster to run: the frames and every GPU pass are timed either way
+    #[arg(long, num_args = 0..=1, default_missing_value = "", value_name = "PATTERN")]
+    profile: Option<String>,
 
     /// Check the standard library and the program's libraries again, rather than reusing them as
     /// they were saved in `.build` (they're saved anew)
@@ -1091,7 +1094,8 @@ fn options(args: &CheckArgs, target: &Target, test: bool) -> Options {
         cc: args.cc.clone().unwrap_or_else(toolchain::c_compiler),
         target: target.clone(),
         library_dirs: args.library_dirs.clone(),
-        profiling: args.profile,
+        profiling: args.profile.is_some(),
+        profile_only: args.profile.clone().filter(|p| !p.is_empty()),
     };
     Options {
         toolchain,
@@ -1695,6 +1699,7 @@ fn generate_libc(cc: String) -> ExitCode {
             target,
             library_dirs: Vec::new(),
             profiling: false,
+            profile_only: None,
         };
         let path = dir.join(format!("{}.{}", os.name(), toolchain::SOURCE_EXTENSION));
         let written = som_driver::libc_bindings(&scratch, &toolchain)

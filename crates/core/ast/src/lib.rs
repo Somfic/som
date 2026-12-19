@@ -72,6 +72,11 @@ pub struct Ast {
     #[serde(skip)]
     #[units(keep)]
     pub profiling: bool,
+    /// `--profile=<pattern>`: only what's named with it is timed, and only those shaders count
+    /// their loops. Set by whoever loads it.
+    #[serde(skip)]
+    #[units(keep)]
+    pub profile_only: Option<String>,
     /// Whether a top-level `@if`'s condition holds on the system the program is built for,
     /// or `None` if it asks anything else: set by whoever loads the program. The branch it
     /// leaves out is never parsed.

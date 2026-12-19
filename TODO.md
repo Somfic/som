@@ -1407,3 +1407,12 @@ False errors (safe, but rejected):
 
 - [ ] The prover can't tell that a product of two values each `.max(1)` is nonzero: `block / (across * down)` in `wgpu::Gpu::fill_volume`, with `across` and `down` both `(… ).max(1)`, was rejected and auto-fixed into an `if (across * down) != 0` wrapper. Workaround: `let plane = (across * down).max(1)`. Expected: a product of positives is positive.
 - [x] A `gpu::Volume` became a `Uniform::Texture` with a made-up `Texture`, and the host searched `Gpu::volumes` for its id to know it was a volume. Fixed: `Uniform::Volume` and `Uniform::WrittenVolume`, bound with `VOLUME_ID`; the list is only read for a written volume's format.
+
+### Found profiling the level's SSAO and soft shadows with `--profile` (2026-12-19)
+
+- [x] `--profile` wrapped every function and timed every C call where it was called (two clock reads round each `sinf`), and every shader counted each loop with atomics on shared counters: the level ran at about 2 s a frame, a black window, the ragdoll coming apart with the time step. Done: `--profile=<pattern>` (whatever its case) times only the functions whose name holds it, and only the shaders whose entry's does count their loops; C calls aren't timed at all, their time is their caller's.
+- [ ] Killing `som run` leaves the program it started running (`$TMPDIR/som-run-<pid>/program`): three level windows were left open after the `som run`s were stopped. `som run` should stop its child when it's stopped itself.
+- [ ] `--profile` leaves out every pass that has a `Span` of its own ("a shader timed by its own `ms` isn't by `--profile` too"), and rndr times every pass with one: none of the SSAO's or the soft shadow's kernels were in the report. It should take the span's timestamps rather than drop the pass.
+- [ ] With a pattern, the report's shares are of the profiled functions' time alone ("the GPU was busy 6562% of the time", a kernel at 3528%): they should be of the frame.
+- [ ] The report said "timing them took about 11.7 s more" for 9,109 calls of 27 functions: the cost of the timing is mis-estimated, maybe since the C sites went.
+- [ ] The level's `SOM_FRAMES` and `SOM_TIMES` only count when `SOM_SHOT` is set (`tria::game`): a run with `SOM_FRAMES=300` alone goes on for ever.

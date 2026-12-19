@@ -71,13 +71,13 @@ pub fn weak_symbols(mir: &Mir) -> HashSet<String> {
         .collect()
 }
 
-/// [`emit_c`], with each function timed if `profiling` (see `profile.rs`).
+/// [`emit_c`], with each function timed if `profiling` (see `profile.rs`): only those
+/// [`Mir::profiled`] says, with `--profile=<pattern>`.
 pub fn emit_c_with(mir: &Mir, profiling: bool) -> Result<String, CodegenError> {
     let (mut c, entry) = Emitter::new(mir, profiling, false)?;
     c.prelude();
     if profiling {
         c.profile_runtime();
-        c.profile_c_sites();
     }
     c.structs();
     c.declarations();
@@ -138,9 +138,6 @@ struct Emitter<'a> {
     profiling: bool,
     /// Each function timed, by its number there: its name, and where it is.
     profile_sites: Vec<(String, String)>,
-    /// The C functions timed where they're called, by their sites: the first `profile_c_count`.
-    profile_c: HashMap<FuncId, usize>,
-    profile_c_count: usize,
 }
 
 impl<'a> Emitter<'a> {
@@ -171,8 +168,6 @@ impl<'a> Emitter<'a> {
             c_types,
             profiling,
             profile_sites: Vec::new(),
-            profile_c: HashMap::new(),
-            profile_c_count: 0,
         };
         Ok((emitter, entry))
     }

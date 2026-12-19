@@ -130,6 +130,9 @@ pub struct Toolchain {
     /// `--profile`: each function timed, and `@if PROFILING` taking its first branch. Only
     /// lowering and code generation look at it, so the standard library is checked once.
     pub profiling: bool,
+    /// `--profile=<pattern>`: only the functions whose name holds `pattern` are timed (the frames
+    /// and the GPU's passes still are). All of them with none.
+    pub profile_only: Option<String>,
 }
 
 impl Default for Toolchain {
@@ -139,6 +142,7 @@ impl Default for Toolchain {
             target: Target::host(),
             library_dirs: Vec::new(),
             profiling: false,
+            profile_only: None,
         }
     }
 }
