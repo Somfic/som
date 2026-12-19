@@ -108,6 +108,13 @@ fn first_facing(brush: &Brush) -> Vec3 {
 /// A shade that changes nothing.
 pub fn plain(_shade: &Shade) -> Vec4 = vec4(1.0, 1.0, 1.0, 1.0)
 
+/// A place a detail leaves for the program to put something at that is not triangles (a fire at a torch, a light): `name` says what, `at` is where, and `out` the way it looks, away from the wall it is on.
+pub struct Mark {
+    pub name: string
+    pub at: Vec3
+    pub out: Vec3
+}
+
 /// What a structure is built into: a part (triangles) for each material of its palette. Faces are put in by what they are (`tag`), and go to the part of the material that
 /// their `Surface` is made of.
 pub struct Built {
@@ -121,13 +128,15 @@ pub struct Built {
     pub shade: fn(&Shade) -> Vec4
     /// Which of the ways a plan could be built it is: what is worn, shaded and laid by hand is drawn from it (`seeded`). Set with `reseed`, which gives it to the parts too.
     pub seed: f32
+    /// The places details left for the program (`Mark`), in the order they were made.
+    pub marks: List<Mark>
 }
 
 impl Built {
     pub fn new(palette: Palette) -> Built {
         let mut parts: List<Part> = List::with_capacity(palette.materials.len)
         for _m in &palette.materials { parts.push(Part::new()) }
-        Built { palette, parts, wear: Wear::square(), shade: plain, seed: 0.0 }
+        Built { palette, parts, wear: Wear::square(), shade: plain, seed: 0.0, marks: List::empty() }
     }
 
     /// Built from `seed`: it and each of its parts.

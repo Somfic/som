@@ -1,0 +1,65 @@
+// Torches on walls: an iron bracket holding a torch of timber, with its place (`Mark`) kept for the program to burn a fire at, which is not for a structure to do.
+
+/// An iron bracket on the face of a wall at `base`, the torch standing in a cup on its arm, as long as an arm: its plate on the face, the arm out of it, the cup, the pole of timber in the cup and the wrapped head
+/// of it, `along` and `out` the way the face goes and looks. The place the flame is, over the head, is put in the scene's marks under the name `mark`.
+fn sconce(scene: &mut Scene, iron: &string, wood: &string, mark: &string, base: Vec3, along: Vec3, out: Vec3) {
+    let up = vec3(0.0, 1.0, 0.0)
+    let built = &mut scene.built
+    built.hung_block(iron, base - along * 0.07 - up * 0.13 - out * 0.02, along, out, vec3(0.14, 0.26, 0.04))
+    built.hung_block(iron, base - along * 0.02 - up * 0.02, along, out, vec3(0.04, 0.04, 0.32))
+    built.hung_block(iron, base + out * 0.2 - along * 0.07 + up * 0.02, along, out, vec3(0.14, 0.08, 0.14))
+    built.hung_block(wood, base + out * 0.235 - along * 0.035 + up * 0.04, along, out, vec3(0.07, 0.51, 0.07))
+    built.hung_block(wood, base + out * 0.215 - along * 0.055 + up * 0.45, along, out, vec3(0.11, 0.16, 0.11))
+    built.marks.push(Mark { name: Share::share(mark), at: base + out * 0.27 + up * 0.64, out })
+}
+
+/// A torch at each place of `pattern` on a face that `when` says yes to, at the height the pattern says, where nothing is in front of it: a bracket of the tag `iron_tag` and a torch of `wood_tag` (`sconce`),
+/// and its place kept as the mark `mark`.
+pub struct Torches {
+    pub iron_tag: string
+    pub wood_tag: string
+    pub mark: string
+    pub when: fn(&Spot) -> bool
+    pub pattern: Pattern
+}
+
+impl Detail for Torches {
+    fn apply(&self, face: &Facet, scene: &mut Scene) {
+        let half = vec2(0.15, 0.4)
+        let all = spots(scene, face, &.pattern, half, 0.0)
+        let out = vec3(face.out.x, 0.0, face.out.y)
+        let along = vec3(face.dir.x, 0.0, face.dir.y)
+        for spot in &all {
+            continue if !(.when)(spot) || !spot.free_ahead || !spot.clear
+            sconce(scene, &.iron_tag, &.wood_tag, &.mark, spot.at, along, out)
+            scene.cuts.push(
+                Cut { structure: face.structure, side: face.side, x: face.x, s: spot.s, y: spot.height, half }
+            )
+        }
+    }
+}
+
+/// A torch each side of each way through that `when` says yes to, on the face it goes in at, `beside` metres out from the edge of the way and `height` up (or a metre and a half over a sill, if that is higher), as
+/// the stones beside it leave room for: where nothing is in front of it (a gate inside a gatehouse's passage has none). `Torches` for what they are made of.
+pub struct GateTorches {
+    pub iron_tag: string
+    pub wood_tag: string
+    pub mark: string
+    pub when: fn(&Gap) -> bool
+    pub beside: f32
+    pub height: f32
+}
+
+impl Detail for GateTorches {
+    fn gap(&self, gap: &Gap, scene: &mut Scene) {
+        return if !(.when)(gap) || !gap.free_from
+        let out2 = -gap.dir
+        let (along, out) = (vec3(gap.across.x, 0.0, gap.across.y), vec3(out2.x, 0.0, out2.y))
+        let y = .height.max(gap.sill + 1.5)
+        for side in [-1.0, 1.0] {
+            let at = gap.from + gap.across * (side * (gap.width * 0.5 + .beside))
+            continue if scene.occupied(at + out2 * 0.3, y)
+            sconce(scene, &.iron_tag, &.wood_tag, &.mark, lift(at, y), along, out)
+        }
+    }
+}

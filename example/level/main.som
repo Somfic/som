@@ -31,6 +31,9 @@ use materials
 /// `[("Dante", "dante/xps.xps", vec3(-4.5, 0.4, 0.8), 80.0), ("Dante 2", "dante/xps.xps", vec3(-3.0, 0.4, 0.8), 80.0)]`, ragdolls dropped from a little way up.
 @const FIGURES: [(string, string, Vec3, f32); 0] = []
 
+/// How many of the castle's wall torches burn at most, each a light.
+@const MOST_TORCHES: i32 = 64
+
 /// A file beside this one, when run from the repository or from here, if it is there.
 fn beside(name: string) -> string? {
     if name.starts_with(&"/") { return if io::File::exists(name) { name } else { none } }
@@ -101,7 +104,8 @@ fn main() {
     }
     // What it is made of, from the library of materials, each drawn with its look (its stone weathered and laid in pieces as it is drawn).
     let palette = castle_materials().palette(&mut game.cx.frame.gbuffer.rasteriser)
-    structure::add(&mut read, &plan.build(palette)) else e => println("couldn't build the castle: {e}")
+    let built = plan.build(palette)
+    structure::add(&mut read, &built) else e => println("couldn't build the castle: {e}")
     let mut sim = Simulation::new()
     let (points, corners) = read.solid()
     sim.add_level(&points, &corners)
@@ -275,6 +279,26 @@ fn main() {
         world.add(fire, Transform::at(vec3(-15.0, 0.05, 1.5)))
         world.add(fire, Fire::new(0.6))
     }
+
+    // A fire at each torch the castle's walls have (`structure::Mark`): small flames, embers and smoke, and a flickering warm light. A draw takes 128 lights at most (`realtime::MOST_LIGHTS`),
+    // the sun, the fire, the player's torch and the model's among them, so at most `MOST_TORCHES` burn, the first made.
+    let torches = world.spawn()
+    world.add(torches, ecs::Name::of("Torches"))
+    let mut burning = 0
+    for mark in &built.marks if mark.name == "torch" {
+        if burning >= MOST_TORCHES { break }
+        let torch = world.spawn()
+        world.add(torch, ecs::Name::of("Wall torch"))
+        world.add(torch, Transform::at(mark.at))
+        let mut fire = Fire::new(0.2)
+        fire.brightness = 8.0
+        fire.range = 30.0
+        fire.temperature = 1900.0
+        world.add(torch, fire)
+        world.set_parent(torch, torches)
+        burning += 1
+    }
+    println("castle: {burning} of {built.marks.len} torches burning")
 
     let camera_entity = world.spawn()
     world.add(camera_entity, ecs::Name::of("Camera"))
