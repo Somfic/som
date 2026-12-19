@@ -81,8 +81,13 @@ pub @const SUN_LIGHT: Color<ColorSpace::Linear> = linear(1.0, 0.93, 0.8) * 1.5
 /// The stars: how many cells a length of 1 of the way to the sky is cut into, each with a star in it or none
 /// (`STAR_SHARE` of them have one), and how wide one is, as the radius of its blur in radians.
 @const STAR_CELLS: f32 = 240.0
-@const STAR_SHARE: f32 = 0.05
+@const STAR_SHARE: f32 = 0.1
 @const STAR_RADIUS: f32 = 0.0008
+
+/// How bright the faintest star is and the brightest can be: between, as many again for each step fainter as the sky
+/// has (a power law, three times as many each magnitude), so few are bright.
+@const STAR_FAINTEST: f32 = 0.006
+@const STAR_BRIGHTEST: f32 = 0.25
 
 /// How an atmosphere looks: the light scattered more than once, and how far it's pushed from Earth's air at dusk and
 /// dawn, for sunsets and sunrises prettier than they are. `SkyLook::physical()` is Earth's air as it is,
@@ -457,11 +462,14 @@ fn stars_along(dir: Vec3, bodies: Bodies, scale: f32, behind: f32, contrast: f32
         + vec3(0.25, 0.25, 0.25)
     let centre = ((corner + place) / STAR_CELLS).normalized
     let off = (d - centre).length / STAR_RADIUS
-    // Few bright and many faint: a high power of an even number.
+    // Few bright and many faint: a power law, and how faint it is on a scale of magnitudes, 0 the brightest and 1 the
+    // faintest, which says when it comes out.
     let pick = noise::cell(corner + vec3(401.0, 409.0, 0.0), 1.0)
-    let bright = (pick * pick * pick * pick * 0.2 + 0.004) * scale
-    let out_at = -0.02 - (1.0 - pick) * 0.19
-    let dark = ((out_at - bodies.sun.y) / 0.03).clamp(0.0, 1.0)
+    let own = (STAR_FAINTEST * (1.0 - pick * 0.9999).pow(-0.8)).min(STAR_BRIGHTEST)
+    let faint = (own / STAR_BRIGHTEST).ln() / (STAR_FAINTEST / STAR_BRIGHTEST).ln()
+    let bright = own * scale
+    let out_at = -0.02 - faint * 0.19
+    let dark = ((out_at - bodies.sun.y) / 0.05).clamp(0.0, 1.0)
     let stands_out = ((bright / (behind * contrast).max(0.0000001)) - 1.0).clamp(0.0, 1.0)
     let seen = dark * stands_out
     if seen <= 0.0 { return vec3(0.0, 0.0, 0.0) }
