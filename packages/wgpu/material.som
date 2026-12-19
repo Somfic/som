@@ -1141,6 +1141,19 @@ impl<A, U, K> Material<A, U, K> {
                 depth_stencil_attachment: &depth as *
                 ..WGPURenderPassDescriptor::INIT
             }
+            // The first pass since the time was last read starts the clock `draw_ms` reads, and
+            // each ends it, so the last one's end is when the draws were done.
+            let timed = gpu.set_timer(depth_id)
+            let writes = WGPUPassTimestampWrites {
+                query_set: timed.timer.queries
+                beginning_of_pass_write_index: if timed.open { WGPU_QUERY_SET_INDEX_UNDEFINED } else { 0 }
+                end_of_pass_write_index: 1
+                ..WGPUPassTimestampWrites::INIT
+            }
+            if timed.timer.made {
+                pass_descriptor.timestamp_writes = &writes as *
+                gpu.open_set_timer(depth_id)
+            }
             gpu.begin_rendering(encoder, &mut pass_descriptor, self.fragment.c_str, self.bindings.tallies, key)
         }
         wgpu_render_pass_encoder_set_pipeline(pass, self.pipeline)

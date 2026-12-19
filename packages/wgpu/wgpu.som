@@ -226,6 +226,8 @@ pub struct Gpu {
     /// What a material draws to for each image it's drawn to: textures a target each, and a depth
     /// to hide what's behind, the size of the image.
     mod rendered: List<Rendered>
+    /// How long the draws to each struct of targets took, by its depth map (`Gpu::draw_ms`).
+    mod set_times: List<SetTime>
     /// The textures drawn to (`blank`): their depths, and when they were last drawn to.
     mod drawables: List<Drawable>
     /// What the GPU holds that no entry of `buffers` or `rendered` says: textures, which are never given back.
@@ -631,6 +633,7 @@ impl Gpu {
             has_depth: false
             depth_cleared: false
             rendered: List::empty()
+            set_times: List::empty()
             drawables: List::empty()
             held: List::empty()
             owners: List::empty()

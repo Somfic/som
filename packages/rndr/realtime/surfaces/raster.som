@@ -52,4 +52,5 @@ impl pipeline::Pass<realtime::Frame> for Raster {
             frame.gbuffer.jitter
         )
     }
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = gpu.draw_ms(&frame.gbuffer.surfaces)
 }
