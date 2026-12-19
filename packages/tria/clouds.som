@@ -4,6 +4,7 @@
 //!
 //! ```
 //! world.add(air, Clouds::new())                    // a layer of clouds lit from its sides, as much of the sky as is clear
+//! world.add(air, Clouds::for_quality(quality))     // as the graphics preset can afford: volumetric from Medium up
 //! air.update_over(&mut gpu, towards_sun, low, high, clouds.settings)
 //! ```
 
@@ -17,6 +18,16 @@ pub struct Clouds {
 impl Clouds {
     /// The default clouds (`scene::Clouds::default`).
     pub fn new() -> Clouds = Clouds { settings: scene::Clouds::default() }
+
+    /// The clouds a graphics preset (`realtime::Quality`) has: a layer for Low, volumetric for Medium (at its Low
+    /// quality, 32 steps) and High (at its Medium, 64).
+    pub fn for_quality(quality: realtime::Quality) -> Clouds {
+        let layer = scene::Clouds::default()
+        let steps = if quality == realtime::Quality::High { 1 } else { 0 }
+        let volumetric = layer.with_technique(scene::CloudTechnique::Volumetric).at_quality(steps)
+        let settings = if quality == realtime::Quality::Low { layer } else { volumetric }
+        Clouds { settings }
+    }
 
     /// Takes what the environment says, for trying a setting without the UI: `SOM_CLOUDS` (1 flat, 2 a layer, 3 relief, 4
     /// volumetric; 0 none, which this says, so the program takes them away) `SOM_CLOUD_QUALITY` (0 to 2) and `SOM_CLOUD_SIZE` (how big one is across, in metres). Whether they're wanted.

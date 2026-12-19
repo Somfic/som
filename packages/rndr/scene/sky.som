@@ -69,6 +69,11 @@ mod @const SUN_TOP: f32 = 1.6
 /// How wide the sun's disc is, across, in radians: as wide as the rays and the shadows have it (`tracing::SUN_WIDTH`).
 @const SUN_WIDTH: f32 = 0.05
 
+/// How far out from its middle the sun's disc is as bright as it is, as a share of its radius, and how fast it falls
+/// off past that: a tenth as bright each `ln 10 / SUN_FALL` of the radius.
+@const SUN_CORE: f32 = 0.3
+@const SUN_FALL: f32 = 9.2
+
 /// The sun's light at the ground for a gradient sky: warm, as the scenes have always had it.
 pub @const SUN_LIGHT: Color<ColorSpace::Linear> = linear(1.0, 0.93, 0.8) * 1.5
 
@@ -896,11 +901,15 @@ impl Sky {
         }
         let radius = SUN_WIDTH * 0.5
         let off = dir.dot(sun).clamp(-1.0, 1.0).acos() / radius
-        if .look.disc > 0.0 && off < 1.0 {
-            // Limb darkening, `1 - 0.6 (1 - cos)` across the disc, over its average, 0.8; the edge a little soft, so it isn't jagged.
+        if .look.disc > 0.0 && off < 2.0 {
+            // Limb darkening, `1 - 0.6 (1 - cos)` across the disc, over its average, 0.8.
             let facing = (1.0 - off * off).max(0.0).sqrt()
             let limb = (1.0 - 0.6 * (1.0 - facing)) / 0.8
-            let edge = ((1.0 - off) / 0.08).clamp(0.0, 1.0)
+            // The disc is hundreds of times brighter than a screen shows, so an edge that fades its light out evenly is
+            // cut off by the film curve all at once, hard and jagged. Out from a third of the way across, it's a tenth as
+            // bright every quarter of the radius instead, which is about as bright as the screen shows at the disc's edge
+            // and passes it over a few pixels.
+            let edge = (-(off - SUN_CORE).max(0.0) * SUN_FALL).exp()
             let light = sun_through(&.air, GROUND_RADIUS + EYE_HEIGHT, sun.y) * (SUN_TOP / (f32::PI * radius * radius))
             seen = seen + light * (limb * edge * .look.disc)
         }
