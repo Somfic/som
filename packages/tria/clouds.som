@@ -19,7 +19,7 @@ impl Clouds {
     pub fn new() -> Clouds = Clouds { settings: scene::Clouds::default() }
 
     /// Takes what the environment says, for trying a setting without the UI: `SOM_CLOUDS` (1 flat, 2 a layer, 3 relief, 4
-    /// volumetric; 0 none, which this says, so the program takes them away) and `SOM_CLOUD_QUALITY` (0 to 2). Whether they're wanted.
+    /// volumetric; 0 none, which this says, so the program takes them away) `SOM_CLOUD_QUALITY` (0 to 2) and `SOM_CLOUD_SIZE` (how big one is across, in metres). Whether they're wanted.
     pub fn read_env(&mut self) -> bool {
         let technique: string? = io::get_env("SOM_CLOUDS")
         if technique {
@@ -28,6 +28,11 @@ impl Clouds {
                 if n <= 0 { return false }
                 .settings = .settings.with_technique(scene::cloud_technique_at(n))
             }
+        }
+        let size: string? = io::get_env("SOM_CLOUD_SIZE")
+        if size {
+            let n: f32? = f32::parse(size)
+            if n { .settings.size = n.max(10.0) }
         }
         let quality: string? = io::get_env("SOM_CLOUD_QUALITY")
         if quality {

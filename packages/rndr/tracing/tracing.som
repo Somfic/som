@@ -203,7 +203,13 @@ fn fog_light(
     let mut light = dark
     let sun = towards_sun(rng, sun_at)
     if !scene.blocked(ray::Ray::new(point, sun)) {
-        light += sky.light.colour * (fog.phase(sun.dot(dir)) * fog.transmittance(point, sun, fog.range) * fog.shafts)
+        light += sky.light.colour
+            * (
+                fog.phase(sun.dot(dir))
+                    * fog.transmittance(point, sun, fog.range)
+                    * sky.cloud_shadow.at(point)
+                    * fog.shafts
+            )
     }
     let lamp = lamp_light(scene, materials, lamps, point, vec3(0.0, 0.0, 0.0), bias, false, rng)
     if lamp {
