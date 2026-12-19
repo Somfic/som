@@ -62,6 +62,10 @@ pub struct Game {
     timed: u32
     /// `SOM_WATCH=10`: every that many frames, what each pass took the GPU that frame and what the GPU holds by owner, printed (`print_watch`): to see what grows before a frame stalls.
     watch: u32
+    /// With `SOM_PASS_TIMES=1`: the GPU's time for all a frame records before the renderer's passes (the particles' step, the sky, what behaviours draw) and after them (the
+    /// interface, a screenshot), which no pass times.
+    before_passes: wgpu::Span
+    after_passes: wgpu::Span
     /// `SOM_SWAP=30`: the renderer is swapped (`Dev::renderer`) once, at that frame: to try the swap without the mouse.
     swap_at: u32
     frames: u32
@@ -152,6 +156,8 @@ impl Game {
             took: List::empty()
             timed: 0
             watch
+            before_passes: wgpu::Span::outer()
+            after_passes: wgpu::Span::outer()
             frames: 0
             cpu
         }
@@ -183,6 +189,7 @@ impl Game {
     fn tick(&mut self) -> bool {
         let mut t = now_ns()
         .cx.gpu.frame(&.window)
+        if .cx.gpu.is_timing_whole() { .before_passes.begin(&mut .cx.gpu) }
         t = .lap(0, t)
         let typing = .dev.shown && cui_wants_keyboard(.ui.ctx)
         if !typing && .window.pressed(F1) { .dev.shown = !.dev.shown }
@@ -370,7 +377,9 @@ impl Game {
         // The renderer the F1 screen says draws; a pass looked at was of the one before.
         let wanted = .dev.renderer
         if .renderers.pick(&mut .cx.gpu, wanted) { .dev.watched = none }
+        if .cx.gpu.is_timing_whole() { .before_passes.end(&mut .cx.gpu) }
         .renderers.passes().run_observed(&mut .cx.gpu, &mut .cx.frame, .dev.watched, &mut .viewer)
+        if .cx.gpu.is_timing_whole() { .after_passes.begin(&mut .cx.gpu) }
         t = .lap(7, t)
         let rows = .renderers.passes().report(&mut .cx.gpu, &.cx.frame)
         let memory = .cx.gpu.memory()
@@ -436,6 +445,13 @@ impl Game {
         if .watch > 0 && .frames % .watch == 0 {
             let step = .cx.particles.gpu_ms(&mut .cx.gpu)
             .print_watch(&rows, &memory, step)
+            if .cx.gpu.is_timing_whole() {
+                let before = .before_passes.ms(&mut .cx.gpu)
+                let after = .after_passes.ms(&mut .cx.gpu)
+                println(
+                    "frame {.frames}: outside the passes: {hundredths(before)} ms before them, {hundredths(after)} ms after"
+                )
+            }
         }
         if shot && .frames == .shot_after {
             .cx.gpu.screenshot(shot)
@@ -443,6 +459,7 @@ impl Game {
         }
         return false if shot && self.frames >= self.shot_after + 3
         t = .lap(9, t)
+        if .cx.gpu.is_timing_whole() { .after_passes.end(&mut .cx.gpu) }
         .cx.gpu.present()
         t = .lap(10, t)
         .publish_cpu()

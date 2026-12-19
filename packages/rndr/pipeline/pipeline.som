@@ -149,6 +149,8 @@ pub struct Stage<F> {
     name: string
     passes: List<any Pass<F>>
     ran: List<bool>
+    /// For each pass, a span round all it records, which times it with `SOM_PASS_TIMES=1` (`Gpu::is_timing_whole`) in place of its own timers.
+    whole: List<wgpu::Span>
     wanted: fn(&F) -> bool
 }
 
@@ -157,7 +159,13 @@ fn always<F>(frame: &F) -> bool = true
 
 impl<F> Stage<F> {
     /// A stage called `name` with no passes yet.
-    pub fn new(name: string) -> Stage<F> = Stage { name, passes: List::empty(), ran: List::empty(), wanted: always }
+    pub fn new(name: string) -> Stage<F> = Stage {
+        name,
+        passes: List::empty()
+        ran: List::empty()
+        whole: List::empty()
+        wanted: always
+    }
 
     /// The stage runs only for the frames `wanted` says yes to, asked once as its turn comes: where none of its passes
     /// would have anything to do, none is asked. Without it, every frame.
@@ -172,6 +180,7 @@ impl<F> Stage<F> {
     pub fn add<P: Pass<F>>(&mut self, pass: P) {
         self.passes.push(pass)
         self.ran.push(false)
+        self.whole.push(wgpu::Span::outer())
     }
 
     /// Runs each pass that the frame wants, in order, if the frame has a use for the stage; `at` is the stage's place in its pipeline.
@@ -190,7 +199,16 @@ impl<F> Stage<F> {
             let ran = self.ran.get_mut(i) else continue
             *ran = wanted
             if wanted {
+                let whole = gpu.is_timing_whole()
+                if whole {
+                    let span = self.whole.get_mut(i) else continue
+                    span.begin(gpu)
+                }
                 pass.run(gpu, frame)
+                if whole {
+                    let span = self.whole.get_mut(i) else continue
+                    span.end(gpu)
+                }
                 if watching {
                     let here = Place { stage: at, pass: i }
                     if here.is(&watching) { observer.ran(gpu, here, pass.name(), pass.outputs(frame)) }
@@ -208,7 +226,12 @@ impl<F> Stage<F> {
         for i in 0..self.passes.len {
             let pass = self.passes.get_mut(i) else continue
             let ran = self.ran.get(i) else continue
-            let took = pass.gpu_ms(gpu, frame)
+            let took: f32? = if gpu.is_timing_whole() {
+                let span = self.whole.get_mut(i) else continue
+                span.ms(gpu)
+            } else {
+                pass.gpu_ms(gpu, frame)
+            }
             if *ran {
                 any = true
                 if took {

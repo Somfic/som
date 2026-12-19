@@ -10,10 +10,13 @@ use som::gpu
 @const TIMESTAMPS: u32 = 4096
 
 impl Gpu {
+    /// Whether only outer spans are timed (`SOM_PASS_TIMES=1`): what a pipeline times each pass by, and a program its own stretches of work.
+    pub fn is_timing_whole(&self) -> bool = self.outer_only
+
     /// The first of `count` timestamps of the GPU's one set of them, for a timer of its own; none once they're all
     /// taken, or where the GPU can't say how long its work takes.
     mod fn take_timestamps(&mut self, count: u32) -> u32? {
-        if !self.timing || self.timestamps_taken + count > TIMESTAMPS {
+        if !self.timing || self.timestamps_taken + count > TIMESTAMPS || (self.outer_only && !self.taking_outer) {
             return none
         }
         if self.timestamps_taken == 0 {
@@ -208,17 +211,24 @@ pub struct Span {
     timer: Timer
     /// Whether it's been used yet: its timer is made the first time, where the GPU can say.
     used: bool
+    /// Whether it times all that's recorded between its `begin` and `end` while the other timers are off (`Gpu::outer_only`).
+    outer: bool
 }
 
 impl Span {
-    pub fn new() -> Span = Span { timer: Timer::off(), used: false }
+    pub fn new() -> Span = Span { timer: Timer::off(), used: false, outer: false }
+
+    /// A span for `SOM_PASS_TIMES=1` (`Gpu::is_timing_whole`): the one that is timed, from `begin` to `end`, round whatever has timers of its own.
+    pub fn outer() -> Span = Span { timer: Timer::off(), used: false, outer: true }
 
     /// Its timer, made the first time where the GPU can time what's asked: a stretch of passes
     /// takes timestamps written between them, which not every GPU can (`gpu.spans`).
     fn ready(&mut self, gpu: &mut Gpu, between_passes: bool) -> bool {
         if !self.used {
             self.used = true
+            gpu.taking_outer = self.outer
             self.timer = Timer::on(gpu)
+            gpu.taking_outer = false
         }
         self.timer.made && (gpu.spans || !between_passes)
     }

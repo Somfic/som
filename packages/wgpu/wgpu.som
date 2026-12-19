@@ -279,6 +279,10 @@ pub struct Gpu {
     /// are taken.
     mod timestamps: WGPUQuerySetImpl
     mod timestamps_taken: u32
+    /// `SOM_PASS_TIMES=1`: only outer spans (`Span::outer`) are timed, each round all the GPU work between its `begin` and `end`, so what has no timer of its own is
+    /// counted too; every other timer is off. And whether the timer being made now is an outer span's.
+    mod outer_only: bool
+    mod taking_outer: bool
     /// The kernels and shaders `fill`, `update`, `each` and `fullscreen` have loaded, each
     /// found again by its source.
     kernels: List<Cached<KernelState>>
@@ -617,6 +621,7 @@ impl Gpu {
 
     /// `device`, of the GPU `described`, with nothing made on it yet, and no window.
     fn on(instance: WGPUInstanceImpl, adapter: WGPUAdapterImpl, device: WGPUDeviceImpl, described: Described) -> Gpu {
+        let pass_times: string? = io::get_env("SOM_PASS_TIMES")
         Gpu {
             windowed: false
             instance
@@ -698,6 +703,8 @@ impl Gpu {
             span_begun: false
             timestamps: zeroed()
             timestamps_taken: 0
+            outer_only: pass_times == "1"
+            taking_outer: false
             kernels: List::empty()
             shaders: List::empty()
             profile: zeroed()
