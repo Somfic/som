@@ -311,13 +311,23 @@ mod fn bindings(gpu: &mut Gpu, packing: &Packing, fills: bool) -> Bindings {
         } else if id & BUFFER_ID != 0 {
             entry.buffer = buffer(WGPUBufferBindingType::ReadOnlyStorage)
         } else if id & WRITTEN_ID != 0 {
-            let written = gpu.drawable_of(id & (WRITTEN_ID - 1))
             entry.visibility = WGPUShaderStage::Fragment | WGPUShaderStage::Compute
-            entry.storage_texture = WGPUStorageTextureBindingLayout {
-                access: WGPUStorageTextureAccess::WriteOnly
-                format: written.format
-                view_dimension: WGPUTextureViewDimension::_2D
-                ..WGPUStorageTextureBindingLayout::INIT
+            let volume = gpu.volume_format(id & (WRITTEN_ID - 1))
+            if volume {
+                entry.storage_texture = WGPUStorageTextureBindingLayout {
+                    access: WGPUStorageTextureAccess::WriteOnly
+                    format: volume
+                    view_dimension: WGPUTextureViewDimension::_3D
+                    ..WGPUStorageTextureBindingLayout::INIT
+                }
+            } else {
+                let written = gpu.drawable_of(id & (WRITTEN_ID - 1))
+                entry.storage_texture = WGPUStorageTextureBindingLayout {
+                    access: WGPUStorageTextureAccess::WriteOnly
+                    format: written.format
+                    view_dimension: WGPUTextureViewDimension::_2D
+                    ..WGPUStorageTextureBindingLayout::INIT
+                }
             }
         } else if id & DEPTH_ID != 0 {
             entry.texture = WGPUTextureBindingLayout {
@@ -340,7 +350,9 @@ mod fn bindings(gpu: &mut Gpu, packing: &Packing, fills: bool) -> Bindings {
         } else {
             entry.texture = WGPUTextureBindingLayout {
                 sample_type: gpu.sample_type_of(id)
-                view_dimension: WGPUTextureViewDimension::_2D
+                view_dimension: if gpu.volume_format(id) { WGPUTextureViewDimension::_3D } else {
+                    WGPUTextureViewDimension::_2D
+                }
                 ..WGPUTextureBindingLayout::INIT
             }
         }

@@ -138,10 +138,19 @@ impl Names {
             };
             fields.insert(s.def, names);
         }
+        // One struct for each optional, array or slice as C has it: a distinct type made like
+        // another (a C enum, `distinct i32`) is that other, so `Format?` and `i32?` are one.
         let mut generated = HashMap::new();
-        for ty in used_generated(mir) {
-            let name = generated_name(mir, ty);
-            generated.insert(ty, unique(&name, "s", &mut tags, |_| false));
+        let mut by_shape: HashMap<TypeId, String> = HashMap::new();
+        let mut used = used_generated(mir);
+        used.sort();
+        for ty in used {
+            let shape = erased(mir, ty);
+            let name = by_shape
+                .entry(shape)
+                .or_insert_with(|| unique(&generated_name(mir, ty), "s", &mut tags, |_| false))
+                .clone();
+            generated.insert(ty, name);
         }
 
         // Externs keep their names, since that's what they link against; the rest avoid them.
@@ -218,6 +227,27 @@ fn enum_field_names(s: &StructDef, variants: &[VariantDef]) -> Vec<String> {
         }
     }
     names
+}
+
+/// `ty` with each distinct type in it as what it's made like, as the type it then is: what C
+/// sees of it. `ty` itself where that type isn't one the program has.
+fn erased(mir: &Mir, ty: TypeId) -> TypeId {
+    let rebuilt = match mir.types.get(ty).clone() {
+        Ty::Optional(inner) => Ty::Optional(erased(mir, inner)),
+        Ty::Array { element, len } => Ty::Array {
+            element: erased(mir, element),
+            len,
+        },
+        Ty::Slice(element) => Ty::Slice(erased(mir, element)),
+        Ty::Ptr(to) => Ty::Ptr(erased(mir, to)),
+        Ty::Ref { mutable, to } => Ty::Ref {
+            mutable,
+            to: erased(mir, to),
+        },
+        Ty::Struct(def, args) => Ty::Struct(def, args.iter().map(|&a| erased(mir, a)).collect()),
+        other => other,
+    };
+    mir.types.lookup(&rebuilt).unwrap_or(ty)
 }
 
 fn generated_name(mir: &Mir, ty: TypeId) -> String {

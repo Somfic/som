@@ -58,6 +58,16 @@ extern "wgsl" {
     pub fn textureSampleCubeSmooth<T, S>(texture: &gpu::Cube<T, S>, dir: Vector<3, f32>) -> Vector<4, f32>
     /// Cube `texture`'s colour along `dir`, of mipmap level `lod`.
     pub fn textureSampleCubeLod<T, S>(texture: &gpu::Cube<T, S>, dir: Vector<3, f32>, lod: f32) -> Vector<4, f32>
+    /// Volume `texture`'s value at `uvw` (each from 0 to 1 across, down and deep), the nearest cell.
+    pub fn textureSampleVolume<T, S>(texture: &gpu::Volume<T, S>, uvw: Vector<3, f32>) -> Vector<4, f32>
+    /// Volume `texture`'s value at `uvw`, blended between the eight cells nearest it: anywhere.
+    pub fn textureSampleVolumeSmooth<T, S>(texture: &gpu::Volume<T, S>, uvw: Vector<3, f32>) -> Vector<4, f32>
+    /// Volume `texture`'s cell at `at` (across, down and deep), unfiltered, kept within it.
+    pub fn textureLoadVolume<T, S>(texture: &gpu::Volume<T, S>, at: [i32; 3]) -> Vector<4, f32>
+    /// Stores `value` to volume `texture`'s cell at `at`, which a kernel writes.
+    pub fn textureStoreVolume<T, S>(texture: &gpu::WrittenVolume<T, S>, at: [i32; 3], value: Vector<4, f32>)
+    /// How many cells across, down and deep volume `texture`, which a kernel writes, has.
+    pub fn textureDimensionsVolume<T, S>(texture: &gpu::WrittenVolume<T, S>) -> [i32; 3]
     /// How much of the light reaches the point `reference` from the light, at `uv` of layer `layer` of
     /// depth map `map`: 1 where nothing nearer is drawn, 0 where something is, blended between the
     /// four pixels nearest.

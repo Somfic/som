@@ -156,6 +156,10 @@ named_enum! {
         /// Six pictures that are the sides of a cube, a `texture_cube<f32>`: sampled with the way to
         /// look from its middle.
         Cube = "Cube",
+        /// A texture of three dimensions, a `texture_3d<f32>`: sampled with a point in it.
+        Volume = "Volume",
+        /// A volume a kernel writes, a `texture_storage_3d` of its format: stored to, not read.
+        WrittenVolume = "WrittenVolume",
         /// A depth picture a shader compares against, a `texture_depth_2d_array`: a shadow map.
         DepthMap = "DepthMap",
         /// A uniform's value, as `gpu::each_uniform` gives it to the host.

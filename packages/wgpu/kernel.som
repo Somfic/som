@@ -57,6 +57,43 @@ impl Gpu {
         })
     }
 
+    /// Fills `volume`: its cell at `p` (across, down and deep) is what `kernel` gives for `p`.
+    pub fn fill<T: gpu::Texel, S: gpu::Holds<T> + gpu::Writable<T>, F: fn(Vec3i) -> T>(
+        &mut self
+        volume: &mut gpu::Volume<T, S>
+        kernel: F
+    ) {
+        let mut untimed = Timer::off()
+        self.fill_volume(&mut untimed, volume, kernel)
+    }
+
+    /// `fill` of `volume`, timed by `timer`: a run for each cell, 4 by 4 by 4 of them to a group of threads.
+    mod fn fill_volume<T: gpu::Texel, S: gpu::Holds<T> + gpu::Writable<T>, F: fn(Vec3i) -> T>(
+        &mut self
+        timer: &mut Timer
+        volume: &mut gpu::Volume<T, S>
+        kernel: F
+    ) {
+        let out = volume.written()
+        let (width, height, depth) = (volume.width, volume.height, volume.depth)
+        return if width <= 0 || height <= 0 || depth <= 0
+        let across = ((width + 3) / 4).max(1)
+        let down = ((height + 3) / 4).max(1)
+        let deep = (depth + 3) / 4
+        let plane = (across * down).max(1)
+        let count = (plane * deep * 64) as usize
+        self.run_each(timer, count, (i: usize) => {
+            let block = i as i32 / 64
+            let lane = i as i32 % 64
+            let p = vec3i(
+                block % across * 4 + lane % 4
+                block / across % down * 4 + lane / 4 % 4
+                block / plane * 4 + lane / 16
+            )
+            if p.x < width && p.y < height && p.z < depth { out.set(p, kernel(p)) }
+        })
+    }
+
     /// Changes each pixel of `texture`: the one at `p` becomes what `kernel` gives for `p` and
     /// the pixel as it was. A kernel can't read a texture it writes, so another of its size
     /// is filled, kept for the next time, and copied back.

@@ -116,12 +116,16 @@ impl Emitter<'_> {
         generated.sort();
         types.extend(generated);
         let mut out = Types::default();
+        let mut declared_tags = HashSet::new();
         for &ty in &types {
             let name = self.ty(ty);
             // A handle's type is a pointer to the struct.
             let declared = name.trim_end_matches('*');
             let tag = declared.strip_prefix("struct ").unwrap_or(declared);
-            out.forward.push((tag.to_string(), format!("{declared};")));
+            // Types that are one in C (`Format?` and `i32?`) are declared once.
+            if declared_tags.insert(tag.to_string()) {
+                out.forward.push((tag.to_string(), format!("{declared};")));
+            }
         }
         let mut done = HashSet::new();
         for &ty in &types {
@@ -176,7 +180,9 @@ impl Emitter<'_> {
         }
         visiting.pop();
         done.insert(ty);
-        if let (Some(tag), Some(text)) = (self.defined_tag(ty), self.definition(ty)) {
+        if let (Some(tag), Some(text)) = (self.defined_tag(ty), self.definition(ty))
+            && !out.iter().any(|d| d.tag == tag)
+        {
             out.push(Definition { tag, text });
         }
     }

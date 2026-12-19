@@ -496,6 +496,93 @@ impl<T: Texel, S: Holds<T>> From<&Cube<T, S>> for Uniform {
     fn from(value: &Cube<T, S>) -> Uniform = Cube(Cube { id: value.id, size: value.size, levels: value.levels })
 }
 
+/// A texture of three dimensions: `width` cells across, `height` down and `depth` deep, of one level, sampled with a point
+/// from 0 to 1 each way (`uvw`). For what varies over a volume (fog, a grid of heat) or over three numbers at once (a colour's
+/// look-up table). Made by `wgpu::Gpu::volume` and filled by a kernel (`gpu.fill(&mut volume, (p: Vec3i) => …)`), as a
+/// kernel writes it (`written`). Which one it is, `id`, is the graphics library's.
+@Copy
+pub struct Volume<T: Texel = Vector<4, f32>, S: Holds<T> = T::Storage> {
+    pub id: u32
+    pub width: i32
+    pub height: i32
+    pub depth: i32
+}
+
+impl<T: Texel, S: Holds<T>> Volume<T, S> {
+    /// Its cell at `uvw`, each from 0 to 1 across it: the nearest. Only on the GPU.
+    pub fn sample(&self, uvw: Vec3) -> T {
+        @if GPU {
+            return T::of(wgsl::textureSampleVolume(self, uvw))
+        } else {
+            @fail "a volume is only sampled on the GPU"
+        }
+    }
+
+    /// Its value at `uvw`, blended between the eight cells nearest it (each cell's value is at its middle,
+    /// `(p + 0.5) / size`): anywhere on the GPU. Past an edge it repeats, so a point that wants the edge's
+    /// value stays half a cell inside it.
+    pub fn sample_smooth(&self, uvw: Vec3) -> T {
+        @if GPU {
+            return T::of(wgsl::textureSampleVolumeSmooth(self, uvw))
+        } else {
+            @fail "a volume is only sampled on the GPU"
+        }
+    }
+
+    /// Its cell at `p`, across, down and deep; past its edges, the one at the edge. Only on the GPU.
+    pub fn get(&self, p: Vec3i) -> T {
+        @if GPU {
+            return T::of(wgsl::textureLoadVolume(self, [p.x, p.y, p.z]))
+        } else {
+            @fail "a volume is only read on the GPU"
+        }
+    }
+}
+
+impl<T: Texel, S: Holds<T> + Writable<T>> Volume<T, S> {
+    /// It, for a kernel to write, as `Texture::written` is.
+    pub fn written(self) -> WrittenVolume<T, S> = WrittenVolume {
+        id: .id
+        width: .width
+        height: .height
+        depth: .depth
+    }
+}
+
+/// Any volume: bound as a texture is, by its id; the graphics library knows it has three dimensions.
+impl<T: Texel, S: Holds<T>> From<&Volume<T, S>> for Uniform {
+    fn from(value: &Volume<T, S>) -> Uniform = Texture(
+        Texture { id: value.id, width: value.width, height: value.height }
+    )
+}
+
+/// A volume a kernel writes, `Volume::written`: stored to a cell at a time, `set`, and not read.
+@Copy
+pub struct WrittenVolume<T: Texel = Vector<4, f32>, S: Writable<T> = T::Storage> {
+    pub id: u32
+    pub width: i32
+    pub height: i32
+    pub depth: i32
+}
+
+impl<T: Texel, S: Writable<T>> WrittenVolume<T, S> {
+    /// Makes its cell at `p` `value`; past its edges, nothing. Only on the GPU.
+    pub fn set(&self, p: Vec3i, value: T) {
+        @if GPU {
+            let size = wgsl::textureDimensionsVolume(self)
+            if p.x >= 0 && p.y >= 0 && p.z >= 0 && p.x < size[0] && p.y < size[1] && p.z < size[2] {
+                wgsl::textureStoreVolume(self, [p.x, p.y, p.z], value.texel())
+            }
+        } else {
+            @fail "a volume is only written on the GPU"
+        }
+    }
+}
+
+impl<T: Texel, S: Writable<T>> From<&WrittenVolume<T, S>> for Uniform {
+    fn from(value: &WrittenVolume<T, S>) -> Uniform = Written(value.id)
+}
+
 /// A depth picture on the GPU, drawn to by `Material::draw_depth` from a light's point of view, and
 /// compared against by a shader to tell what the light reaches: a shadow map. Of `layers` layers,
 /// one for each cascade or light. Which one it is, `id`, is the graphics library's.

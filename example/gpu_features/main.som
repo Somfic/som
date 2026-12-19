@@ -641,6 +641,28 @@ fn check_written(gpu: &mut wgpu::Gpu) -> bool {
     near(back[0], vec4(3.0, 4.5, 9.0, 2.5))
 }
 
+fn check_volumes(gpu: &mut wgpu::Gpu) -> bool {
+    // Each cell its place, and a number of the three: read back as cells, the nearest, blended between two, and past the edge.
+    let mut volume: gpu::Volume<Vec4, gpu::Half> = gpu.volume(4, 2, 2)
+    gpu.fill(&mut volume, (p) => vec4(p.x as f32, p.y as f32, p.z as f32, (p.x + 10 * p.y + 100 * p.z) as f32))
+    let mut seen: gpu::Image<Vec4> = gpu.image(1, 1)
+    gpu.fill(
+        &mut seen
+        (p) => vec4(
+            volume.get(vec3i(3, 1, 1)).w
+            volume.sample_smooth(vec3(0.5, 0.25, 0.25)).x
+            volume.sample(vec3(2.5 / 4.0, 0.75, 0.25)).w
+            volume.get(vec3i(9, 0, 0)).x
+        )
+    )
+    let mut back: [Vec4; 1] = mem::zeroed()
+    gpu.read(&seen, &mut back)
+    println(
+        "  cell 3, 1, 1: {back[0].x}; between 1 and 2: {back[0].y}; nearest 2, 1, 0: {back[0].z}; past the edge: {back[0].w}"
+    )
+    near(back[0], vec4(113.0, 1.5, 12.0, 3.0))
+}
+
 /// Whether to run the check called `name`: all of them, unless `ONLY=name` says one.
 fn selected(name: string) -> bool {
     let only: string? = io::get_env("ONLY")
@@ -657,6 +679,7 @@ fn main() {
     if selected("written") { all = report("textures written by a kernel", check_written(&mut gpu)) && all }
     if selected("arrays") { all = report("texture arrays", check_texture_arrays(&mut gpu)) && all }
     if selected("cubes") { all = report("cubes", check_cubes(&mut gpu)) && all }
+    if selected("volumes") { all = report("volumes", check_volumes(&mut gpu)) && all }
     if selected("targets") { all = report("targets and multisampling", check_targets(&mut gpu)) && all }
     if selected("formats") { all = report("texture formats", check_formats(&mut gpu)) && all }
     if selected("deep") { all = report("16-bit pairs and 10-bit colours", check_deep_formats(&mut gpu)) && all }

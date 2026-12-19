@@ -262,6 +262,47 @@ impl Gpu {
         gpu::TextureArray { id, width, height, layers, levels }
     }
 
+    /// A volume `width` cells across, `height` down and `depth` deep, of one level, every cell 0: for a kernel to fill
+    /// (`fill`), and shaders to sample. Its cells are read as `T` and kept as `S`, as `blank`'s are: one a kernel can write.
+    pub fn volume<T: gpu::Texel, S: gpu::Holds<T> + gpu::Writable<T>>(&mut self, width: i32, height: i32, depth: i32) -> gpu::Volume<T, S> {
+        if self.loaded + 1 > MAX_LOADED {
+            @fail("too many textures")
+        }
+        let format = format_of(T::channels(), S::kind() else gpu::Stored::Float)
+        let descriptor = WGPUTextureDescriptor {
+            usage: WGPUTextureUsage::TextureBinding | WGPUTextureUsage::StorageBinding | WGPUTextureUsage::CopyDst
+            dimension: WGPUTextureDimension::_3D
+            size: WGPUExtent3D { width: width.max(1) as u32, height: height.max(1) as u32, depth_or_array_layers: depth.max(1) as u32 }
+            format
+            mip_level_count: 1
+            sample_count: 1
+            ..WGPUTextureDescriptor::INIT
+        }
+        let texture = wgpu_device_create_texture(self.device, &descriptor)
+        self.hold(MEMORY_TEXTURES, (width.max(1) as u64) * (height.max(1) as u64) * (depth.max(1) as u64) * format_bytes(format))
+        let whole = WGPUTextureViewDescriptor {
+            dimension: WGPUTextureViewDimension::_3D
+            base_mip_level: 0
+            mip_level_count: 1
+            base_array_layer: 0
+            array_layer_count: 1
+            aspect: WGPUTextureAspect::All
+            ..WGPUTextureViewDescriptor::INIT
+        }
+        let at = self.loaded
+        self.keep_slot(at, texture, wgpu_texture_create_view(texture, &whole))
+        self.loaded = at + 1
+        let id = (at + 1) as u32
+        self.volumes.push(VolumeKept { id, format })
+        gpu::Volume { id, width, height, depth }
+    }
+
+    /// The format of texture `id` if it's a volume (`volume`), which is bound as one of three dimensions.
+    mod fn volume_format(&self, id: u32) -> WGPUTextureFormat? {
+        for v in self.volumes.as_slice() if v.id == id { return v.format }
+        none
+    }
+
     /// A cube `size` across each side, with `levels` mipmap levels (as many as it has room for at
     /// most), empty: filled with `update_face`, or drawn to a face and level at a time with
     /// a `Face` given to `Material::draw`. Its pixels are read as `T` and kept as `S`, as `blank`'s are.
@@ -680,4 +721,11 @@ fn average4(a: u32, b: u32, c: u32, d: u32) -> u32 {
     // How opaque it is, plainly.
     let alpha = ((a >> 24) + (b >> 24) + (c >> 24) + (d >> 24) + 2) / 4
     made | (alpha << 24)
+}
+
+/// A volume made (`Gpu::volume`): its id and format.
+@Copy
+mod struct VolumeKept {
+    id: u32
+    format: WGPUTextureFormat
 }

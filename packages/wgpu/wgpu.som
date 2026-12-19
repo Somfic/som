@@ -230,6 +230,8 @@ pub struct Gpu {
     mod set_times: List<SetTime>
     /// The textures drawn to (`blank`): their depths, and when they were last drawn to.
     mod drawables: List<Drawable>
+    /// Each `gpu::Volume` made, and its format: bound as a texture of three dimensions.
+    mod volumes: List<VolumeKept>
     /// What the GPU holds that no entry of `buffers` or `rendered` says: textures, which are never given back.
     held: List<Held>
     /// Who the things made now belong to, `owners` one past: 0 for the program itself (`set_owner`), and what kind of buffer `storage` makes now.
@@ -652,6 +654,7 @@ impl Gpu {
             rendered: List::empty()
             set_times: List::empty()
             drawables: List::empty()
+            volumes: List::empty()
             held: List::empty()
             owners: List::empty()
             owner: 0
@@ -832,7 +835,11 @@ impl Gpu {
                 let d = WGPUTextureDescriptor {
                     usage: WGPUTextureUsage::RenderAttachment | WGPUTextureUsage::CopySrc
                     dimension: WGPUTextureDimension::_2D
-                    size: WGPUExtent3D { width: self.width as u32, height: self.height as u32, depth_or_array_layers: 1 }
+                    size: WGPUExtent3D {
+                        width: self.width as u32
+                        height: self.height as u32
+                        depth_or_array_layers: 1
+                    }
                     format: self.format
                     mip_level_count: 1
                     sample_count: 1
