@@ -343,6 +343,8 @@ Found making `Color`'s typestates, alpha and colour space; each worked around in
 matched to parameters by their enum: `Color<Linear>`.)
 - [ ] `impl` on a type alias: `type Light = Color<Linear>; impl Light { … }` says "cannot
       find struct `Light`"; the block has to name what it aliases.
+      The same for a trait: `type Transmittance = gpu::Texture<Vec4, gpu::Half>; impl Air for Transmittance`
+      (2026-12-19, `packages/rndr/scene/sky.som`, which names the texture type instead).
       A trait's impl too: `impl Code for Vec3` says "`Vector` takes 2 type arguments, but 0
       were given"; written `impl Code for Vector<3, f32>` (2026-12-18, corpus
       `distinct_types/impl_per_instance.som`).
@@ -1427,8 +1429,12 @@ False errors (safe, but rejected):
   child, the first `gpu.fill` pipeline fails with "Metal: Unable to reach MTLCompilerService … Connection init failed at lookup", while the other 404 tests, GPU ones included, pass. Not the
   sandbox (the same without it). Likely XPC not working after `fork` without `exec` (std/testing.som), for shaders Metal has to compile rather than finds cached; why only these two is open.
   A test runner that `exec`s itself per test (or `posix_spawn`) would avoid it.
-- [ ] The sky's "made" shader (`packages/rndr/scene/sky.som`) failed to compile on the M1 once the moon's sky was added beside the sun's: "Compilation failed due to an
+- [x] The sky's "made" shader (`packages/rndr/scene/sky.som`) failed to compile on the M1 once the moon's sky was added beside the sun's: "Compilation failed due to an
   interrupted connection: XPC_ERROR_CONNECTION_INTERRUPTED" from `MTLCompilerService`. Metal inlines every call and unrolls the fixed loops: a 32-step march with two 8-step
   `sun_left` marches in each step, for two bodies, twice each (the ground's light from overhead), was about 2,000 copies of the inner step. Worked round by lighting the
   ground from the sky at the horizon instead of marching overhead. The fix: a transmittance look-up table (height by the sun's angle, as Hillaire's has), `sun_left` a
   read of it, and the harmonics summed on the GPU from the cube instead of on the CPU (which marches 3456 directions each time the hour changes).
+  Done the same day: `Air` (`Marched` on the CPU, the table on the GPU) and `Harmonics::of_cube`; the ground is marched overhead again.
+- [ ] "error: a shader can't keep a buffer in a variable" comes with no place and no shader named: it was `Harmonics::of_cube`'s kernel passing a closure
+  that captured the sky's cube to a generic `row_sum<L: fn(Vec3) -> Vec3>` (fine when a closure is only captured, as `Exposure::meter`'s is). Worked round with a
+  trait (`Seen`, implemented for the cube). The error should say where, and a closure passed down a call could be allowed as one captured is.

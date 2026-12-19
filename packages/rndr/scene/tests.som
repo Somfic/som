@@ -56,7 +56,12 @@ fn a_gradient_is_bluer_above_and_browner_below() {
 @test
 fn a_noon_sky_is_blue_away_from_the_sun() {
     let sun = sun_over(1.2)
-    let blue = atmosphere_light(vec3(-0.6, 0.8, 0.0).normalized, sun, SkyLook::default())
+    let blue = atmosphere_light(
+        vec3(-0.6, 0.8, 0.0).normalized
+        sun
+        SkyLook::default()
+        &Marched::of(SkyLook::default())
+    )
     assert(blue.z > blue.x * 1.5 && blue.z > blue.y, "noon sky {blue.x} {blue.y} {blue.z}")
 }
 
@@ -73,15 +78,30 @@ fn a_low_sun_is_red_and_a_high_one_nearly_white() {
 fn there_is_no_sun_below_the_horizon() {
     let night = Sky::sun_light_through_air(sun_over(-0.3), SkyLook::default())
     assert(night.r == 0.0 && night.g == 0.0 && night.b == 0.0, "night sun {night.r} {night.g} {night.b}")
-    let dark = atmosphere_light(vec3(0.0, 1.0, 0.0), sun_over(-0.5), SkyLook::default())
+    let dark = atmosphere_light(
+        vec3(0.0, 1.0, 0.0)
+        sun_over(-0.5)
+        SkyLook::default()
+        &Marched::of(SkyLook::default())
+    )
     assert(dark.x < 0.02 && dark.z < 0.02, "night sky {dark.x} {dark.z}")
 }
 
 @test
 fn the_sky_at_sunset_is_redder_towards_the_sun_than_away() {
     let sun = sun_over(0.05)
-    let towards = atmosphere_light(vec3(sun.x, 0.1, 0.0).normalized, sun, SkyLook::default())
-    let away = atmosphere_light(vec3(-sun.x, 0.1, 0.0).normalized, sun, SkyLook::default())
+    let towards = atmosphere_light(
+        vec3(sun.x, 0.1, 0.0).normalized
+        sun
+        SkyLook::default()
+        &Marched::of(SkyLook::default())
+    )
+    let away = atmosphere_light(
+        vec3(-sun.x, 0.1, 0.0).normalized
+        sun
+        SkyLook::default()
+        &Marched::of(SkyLook::default())
+    )
     assert(
         towards.x / towards.z.max(0.0001) > away.x / away.z.max(0.0001) * 1.5
         "towards {towards.x} {towards.z}, away {away.x} {away.z}"
@@ -94,20 +114,20 @@ fn the_look_of_a_sunset_changes_dusk_and_not_the_middle_of_the_day() {
     let pretty = SkyLook::default()
     // At noon only the ozone differs, which takes a little of the green: about the same sky.
     let high = sun_over(1.2)
-    let noon_earth = atmosphere_light(vec3(-0.6, 0.8, 0.0).normalized, high, earth)
-    let noon_pretty = atmosphere_light(vec3(-0.6, 0.8, 0.0).normalized, high, pretty)
+    let noon_earth = atmosphere_light(vec3(-0.6, 0.8, 0.0).normalized, high, earth, &Marched::of(earth))
+    let noon_pretty = atmosphere_light(vec3(-0.6, 0.8, 0.0).normalized, high, pretty, &Marched::of(pretty))
     assert((noon_pretty.z - noon_earth.z).abs() < noon_earth.z * 0.1, "noon {noon_earth.z} against {noon_pretty.z}")
     // At sunset, towards the sun a little over the horizon, the prettier one is redder, and overhead bluer.
     let low = sun_over(0.02)
     let towards = vec3(low.x, 0.08, 0.0).normalized
-    let glow_earth = atmosphere_light(towards, low, earth)
-    let glow_pretty = atmosphere_light(towards, low, pretty)
+    let glow_earth = atmosphere_light(towards, low, earth, &Marched::of(earth))
+    let glow_pretty = atmosphere_light(towards, low, pretty, &Marched::of(pretty))
     assert(
         glow_pretty.x / glow_pretty.z > glow_earth.x / glow_earth.z * 1.2
         "the glow {glow_earth.x} {glow_earth.z} against {glow_pretty.x} {glow_pretty.z}"
     )
-    let over_earth = atmosphere_light(vec3(0.0, 1.0, 0.0), low, earth)
-    let over_pretty = atmosphere_light(vec3(0.0, 1.0, 0.0), low, pretty)
+    let over_earth = atmosphere_light(vec3(0.0, 1.0, 0.0), low, earth, &Marched::of(earth))
+    let over_pretty = atmosphere_light(vec3(0.0, 1.0, 0.0), low, pretty, &Marched::of(pretty))
     assert(
         over_pretty.z / over_pretty.x > over_earth.z / over_earth.x
         "overhead {over_earth.x} {over_earth.z} against {over_pretty.x} {over_pretty.z}"
@@ -118,8 +138,13 @@ fn the_look_of_a_sunset_changes_dusk_and_not_the_middle_of_the_day() {
 fn light_scattered_more_than_once_lights_the_sky_blue_as_the_sun_sets() {
     // The sun a degree under the horizon: overhead, the light scattered more than once adds to what's left, and more blue than red.
     let set = sun_over(-0.018)
-    let once = atmosphere_light(vec3(0.0, 1.0, 0.0), set, SkyLook { multiple: 0.0, ..SkyLook::physical() })
-    let more = atmosphere_light(vec3(0.0, 1.0, 0.0), set, SkyLook::physical())
+    let once = atmosphere_light(
+        vec3(0.0, 1.0, 0.0)
+        set
+        SkyLook { multiple: 0.0, ..SkyLook::physical() }
+        &Marched::of(SkyLook { multiple: 0.0, ..SkyLook::physical() })
+    )
+    let more = atmosphere_light(vec3(0.0, 1.0, 0.0), set, SkyLook::physical(), &Marched::of(SkyLook::physical()))
     assert(
         more.z - once.z > (more.x - once.x) * 3.0 && more.z > once.z * 1.08
         "overhead once {once.x} {once.z}, more {more.x} {more.z}"
@@ -161,12 +186,28 @@ fn the_moon_lights_the_night_and_the_sun_the_day() {
     let day = Bodies::at(noon, 12.0, 0.5)
     assert(Sky::light_of_bodies(day, look).way.dot(day.sun) > 0.999, "at noon the sun lights it")
     // With no moon the night sky is as dark as it was; with a full one, brighter, and blue.
-    let moonless = sky_light(vec3(0.0, 1.0, 0.0), night, SkyLook { moonlight: 0.0, ..look })
-    let moonlit = sky_light(vec3(0.0, 1.0, 0.0), night, look)
+    let moonless = sky_light(
+        vec3(0.0, 1.0, 0.0)
+        night
+        SkyLook { moonlight: 0.0, ..look }
+        &Marched::of(SkyLook { moonlight: 0.0, ..look })
+    )
+    let moonlit = sky_light(vec3(0.0, 1.0, 0.0), night, look, &Marched::of(look))
     assert(
         moonlit.z > moonless.z * 2.0 && moonlit.z > moonlit.x
         "overhead without {moonless.z}, with {moonlit.x} {moonlit.z}"
     )
+}
+
+@test
+fn a_pixel_of_the_air_table_is_found_where_its_height_and_sun_put_it() {
+    // Each pixel's height and sun, looked up, are at its middle.
+    for p in [vec2i(0, 0), vec2i(255, 63), vec2i(17, 3), vec2i(200, 40), vec2i(128, 0), vec2i(250, 1)] {
+        let ray = table_ray(p)
+        let at = table_place(ray.x, ray.y)
+        let want = vec2((p.x as f32 + 0.5) / 256.0, (p.y as f32 + 0.5) / 64.0)
+        assert((at - want).length < 0.002, "pixel {p.x} {p.y}: {at.x} {at.y}, not {want.x} {want.y}")
+    }
 }
 
 @test
@@ -206,7 +247,14 @@ fn irradiance_by_summing(kind: SkyKind, sun: Vec3, n: Vec3) -> Vec3 {
                 let d = Sky::face_direction(face, uv).normalized
                 let facing = d.dot(n).max(0.0)
                 total = total
-                    + light_of(kind as i32, d, Bodies::of_sun(sun), SkyLook::default()) * (weight * facing / f32::PI)
+                    + light_of(
+                        kind as i32
+                        d
+                        Bodies::of_sun(sun)
+                        SkyLook::default()
+                        &Marched::of(SkyLook::default())
+                    )
+                        * (weight * facing / f32::PI)
             }
         }
     }
