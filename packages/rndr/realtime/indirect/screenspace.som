@@ -62,6 +62,7 @@ fn picture_march(
     reach: f32
     lift: f32
     steps: i32
+    blue: &noise::Blue
     p: Vec2i
     frame: u32
 ) -> Vec4 {
@@ -70,7 +71,7 @@ fn picture_march(
     let r = receiver_of(g, materials, eye)
     let ambient = r.brdf.environment(r.shading.dot(r.to_eye).max(0.0001))
     if !reflects(ambient) { return dark }
-    let dir = shine_direction(r.shading, r.to_eye, ambient.roughness, noise::pair(vec2(p.x as f32, p.y as f32), frame))
+    let dir = shine_direction(r.shading, r.to_eye, ambient.roughness, blue.pair(p, frame))
     let away = (g.position - eye).length
     let start = g.position + facing(g, eye) * (lift + 0.0005 * away)
     let across = surfaces.width as f32
@@ -88,7 +89,7 @@ fn picture_march(
     let pixels = (b.x - a.x).abs().max((b.y - a.y).abs())
     let count = ((pixels * 0.5) as i32).clamp(1, steps)
     // Where in its step the first lookup is, differently for each pixel and frame, so the steps aren't seen.
-    let jitter = noise::pair(vec2(p.x as f32, p.y as f32), frame + 4099).x
+    let jitter = blue.other_pair(p, frame).x
     let mut before = 0.0
     let mut found = -1.0
     for i in 0..count {
@@ -145,6 +146,7 @@ fn picture_light(
     reach: f32
     lift: f32
     steps: i32
+    blue: &noise::Blue
     p: Vec2i
     frame: u32
     marches: u32
@@ -164,6 +166,7 @@ fn picture_light(
                 reach
                 lift
                 steps
+                blue
                 p
                 frame + i * 17
             )
@@ -264,6 +267,7 @@ impl pipeline::Pass<realtime::Frame> for ScreenReflection {
         let camera = frame.camera
         let last_camera = frame.gbuffer.last_camera
         let counter = frame.counter
+        let blue = &frame.blue
         {
             let held = &self.held
             let surfaces = &frame.gbuffer.surfaces
@@ -284,6 +288,7 @@ impl pipeline::Pass<realtime::Frame> for ScreenReflection {
                     reach
                     lift
                     steps
+                    &*blue
                     p
                     counter
                     marches

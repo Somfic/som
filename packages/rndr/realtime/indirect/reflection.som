@@ -53,6 +53,7 @@ fn traced_reflection(
     grid: realtime::Grid
     eye: Vec3
     lift: f32
+    blue: &noise::Blue
     p: Vec2i
     frame: u32
 ) -> Vec4 {
@@ -64,7 +65,7 @@ fn traced_reflection(
     let ambient = r.brdf.environment(n.dot(v).max(0.0001))
     if !reflects(ambient) { return dark }
     let mut rng = Random::new(p.x as u32, p.y as u32, frame + 6001)
-    let dir = shine_direction(n, v, ambient.roughness, noise::pair(vec2(p.x as f32, p.y as f32), frame))
+    let dir = shine_direction(n, v, ambient.roughness, blue.pair(p, frame))
     let geometric = facing(g, eye)
     let away = (g.position - eye).length
     let origin = g.position + geometric * (lift + 0.0005 * away)
@@ -186,6 +187,7 @@ impl pipeline::Pass<realtime::Frame> for TracedReflection {
             let grid = frame.indirect.grid
             let eye = frame.camera.eye
             let lift = (model.focus_high - model.focus_low).length * 0.00001
+            let blue = &frame.blue
             let counter = frame.counter
             let sky = frame.sky
             self.trace.fill(
@@ -203,6 +205,7 @@ impl pipeline::Pass<realtime::Frame> for TracedReflection {
                     grid
                     eye
                     lift
+                    &*blue
                     p
                     counter
                 )

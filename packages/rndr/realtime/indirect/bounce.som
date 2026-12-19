@@ -24,6 +24,7 @@ fn traced_bounce(
     sky: &scene::Sky
     eye: Vec3
     lift: f32
+    blue: &noise::Blue
     p: Vec2i
     frame: u32
 ) -> Vec4 {
@@ -41,7 +42,7 @@ fn traced_bounce(
     let ty = shading.cross(tx)
     let mut rng = Random::new(p.x as u32, p.y as u32, frame + 4001)
     // Where the first ray goes: the pixel's numbers (fine grain over the pixels, evenly spread over the frames); the path after it is `rng`'s.
-    let place = noise::pair(vec2(p.x as f32, p.y as f32), frame)
+    let place = blue.pair(p, frame)
     let u = place.x
     let around = 2.0 * f32::PI * place.y
     let r = u.sqrt()
@@ -122,6 +123,7 @@ impl pipeline::Pass<realtime::Frame> for TracedBounce {
             let surfaces = &frame.gbuffer.surfaces
             let eye = frame.camera.eye
             let lift = (model.focus_high - model.focus_low).length * 0.00001
+            let blue = &frame.blue
             let counter = frame.counter
             let sky = frame.sky
             self.trace.fill(
@@ -136,6 +138,7 @@ impl pipeline::Pass<realtime::Frame> for TracedBounce {
                     &sky
                     eye
                     lift
+                    &*blue
                     p
                     counter
                 )

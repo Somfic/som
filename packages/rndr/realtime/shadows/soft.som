@@ -48,6 +48,7 @@ fn looked_up(
     height: f32
     held: &SoftHeld
     p: Vec2i
+    blue: &noise::Blue
     frame: u32
 ) -> Vec4 {
     if surfaces.part(at) == 0 { return vec4(1.0, 0.0, 0.0, 0.0) }
@@ -56,12 +57,9 @@ fn looked_up(
     let away = position - eye
     let mut normal = surfaces.normal(at).normalized
     if normal.dot(away) > 0.0 { normal = -normal }
-    // White noise, each pixel its own (the blur hides its grain; a weave would roll over the picture as the frames move it on): fixed for the search, moved on each frame for the filter.
+    // The search is turned by white noise, each pixel its own and fixed; the filter by blue noise moved on each frame (the blur takes out what grain is left, and a weave would roll over the picture as the frames move it on).
     let noise_at = vec2(p.x as f32, p.y as f32)
-    let turn = vec2(
-        noise::cell(vec3(noise_at.x, noise_at.y, 0.0), 1.0) * f32::TAU
-        noise::scattered(noise_at, frame) * f32::TAU
-    )
+    let turn = vec2(noise::cell(vec3(noise_at.x, noise_at.y, 0.0), 1.0) * f32::TAU, blue.per_frame(p, frame) * f32::TAU)
     let look = cascaded_look(&held.map, &held.cascades, held.step, position, normal, turn)
     // How big a pixel of the picture is in the world there, and the penumbra's radius in those, halved for the half size image's.
     let ahead = away.dot(forward).max(0.0001)
@@ -243,6 +241,7 @@ impl pipeline::Pass<realtime::Frame> for SunSoft {
         let eye = frame.camera.eye
         let forward = frame.camera.forward
         let camera = frame.camera
+        let blue = &frame.blue
         let counter = frame.counter
         let width = frame.shadows.sun_seen.width as f32
         let height = frame.shadows.sun_seen.height as f32
@@ -252,7 +251,7 @@ impl pipeline::Pass<realtime::Frame> for SunSoft {
         self.look.fill(
             gpu
             &mut frame.shadows.sun_raw
-            (p) => looked_up(surfaces, vec2i(p.x * 2, p.y * 2), eye, forward, height, &held, p, counter)
+            (p) => looked_up(surfaces, vec2i(p.x * 2, p.y * 2), eye, forward, height, &held, p, &*blue, counter)
         )
         {
             let raw = &frame.shadows.sun_raw

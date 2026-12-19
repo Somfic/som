@@ -129,6 +129,8 @@ pub struct Frame {
     pub sky: scene::Sky
     /// How long the frame before took, in seconds.
     pub seconds: f32
+    /// The blue noise the passes that average a sample a pixel over frames take their numbers from (`noise::Blue`), made once.
+    pub blue: noise::Blue
     /// Which frame it is, counted from 1: what makes the random numbers of one different from another's, and what says a pass has
     /// skipped one (and its history is out of date).
     pub counter: u32
@@ -403,6 +405,7 @@ impl Frame {
             lights: List::empty()
             characters: List::empty()
             particles: List::empty()
+            blue: noise::Blue { texels: gpu.upload(noise::blue_texels().as_slice()) }
             materials: gpu.buffer(1)
             character_bases: List::empty()
             materials_key: List::empty()

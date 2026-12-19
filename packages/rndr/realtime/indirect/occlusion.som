@@ -103,6 +103,7 @@ fn traced_occlusion(
     scene: &ray::Traced
     eye: Vec3
     lift: f32
+    blue: &noise::Blue
     p: Vec2i
     frame: u32
     rays: u32
@@ -123,7 +124,7 @@ fn traced_occlusion(
     let origin = position + normal * (lift + 0.0005 * away.length)
     // The first ray's place in its stratum and its turn are the pixel's numbers (fine grain over the pixels, evenly spread over the frames), and each ray after a
     // golden step on: a spiral over the hemisphere.
-    let base = noise::pair(vec2(p.x as f32, p.y as f32), frame)
+    let base = blue.pair(p, frame)
     let mut open: f32 = 0.0
     for i in 0..rays {
         let step = i as f32 * noise::GOLDEN
@@ -463,12 +464,13 @@ impl pipeline::Pass<realtime::Frame> for TracedOcclusion {
             let surfaces = &frame.gbuffer.surfaces
             let eye = frame.camera.eye
             let lift = (model.focus_high - model.focus_low).length * 0.00001
+            let blue = &frame.blue
             let counter = frame.counter
             let rays = if fresh { OCCLUSION_RAYS * FRESH_RAYS } else { OCCLUSION_RAYS }
             self.trace.fill(
                 gpu
                 &mut self.raw
-                (p) => traced_occlusion(surfaces, &held.scene, eye, lift, p, counter, rays)
+                (p) => traced_occlusion(surfaces, &held.scene, eye, lift, &*blue, p, counter, rays)
             )
         }
         self.accumulator.resolve(
@@ -519,6 +521,7 @@ fn ground_truth_occlusion(
     p: Vec2i
     width: i32
     height: i32
+    blue: &noise::Blue
     frame: u32
     strength: f32
 ) -> Vec4 {
@@ -530,7 +533,7 @@ fn ground_truth_occlusion(
     // How many pixels `reach` is here: what's near is big on the screen.
     let depth = (-position.z).max(0.0001)
     let pixels = (reach * gpu::Camera::FOCAL * height as f32 * 0.5 / depth).clamp(GTAO_LEAST_PIXELS, GTAO_MOST_PIXELS)
-    let jitter = noise::pair(vec2(p.x as f32, p.y as f32), frame)
+    let jitter = blue.pair(p, frame)
     let turn = jitter.x
     let along = jitter.y
     let mut seen = 0.0
@@ -743,6 +746,7 @@ fn depth_occlusion(
     width: i32
     height: i32
     scale: i32
+    blue: &noise::Blue
     frame: u32
     strength: f32
     slices: u32
@@ -760,7 +764,7 @@ fn depth_occlusion(
         GTAO_MOST_PIXELS
     )
         / scale as f32
-    let jitter = noise::pair(vec2(p.x as f32, p.y as f32), frame)
+    let jitter = blue.pair(p, frame)
     let turn = jitter.x
     let along = jitter.y
     let mut seen = 0.0
@@ -822,6 +826,7 @@ fn ssao_occlusion(
     width: i32
     height: i32
     scale: i32
+    blue: &noise::Blue
     frame: u32
 ) -> Vec4 {
     let here = points.get(p)
@@ -835,7 +840,7 @@ fn ssao_occlusion(
         GTAO_MOST_PIXELS
     )
         / scale as f32
-    let jitter = noise::pair(vec2(p.x as f32, p.y as f32), frame)
+    let jitter = blue.pair(p, frame)
     let mut shut = 0.0
     for i in 0..SSAO_SAMPLES {
         let along = (i as f32 + jitter.y) / SSAO_SAMPLES as f32
@@ -944,6 +949,7 @@ impl pipeline::Pass<realtime::Frame> for DepthOcclusion {
             let reach = (model.focus_high - model.focus_low).length * GTAO_REACH
             let across = self.raw.width
             let down = self.raw.height
+            let blue = &frame.blue
             let counter = frame.counter
             let strength = match frame.settings.ambient_occlusion {
                 realtime::AmbientOcclusion::Gtao(g) => g.strength
@@ -955,7 +961,7 @@ impl pipeline::Pass<realtime::Frame> for DepthOcclusion {
                 self.obscurance.fill(
                     gpu
                     &mut self.raw
-                    (at) => ssao_occlusion(&*points, camera, reach, at, across, down, scale, counter)
+                    (at) => ssao_occlusion(&*points, camera, reach, at, across, down, scale, &*blue, counter)
                 )
             } else {
                 self.gtao.fill(
@@ -969,6 +975,7 @@ impl pipeline::Pass<realtime::Frame> for DepthOcclusion {
                         across
                         down
                         scale
+                        &*blue
                         counter
                         strength
                         slices
@@ -1038,6 +1045,7 @@ impl pipeline::Pass<realtime::Frame> for GroundTruthOcclusion {
             let reach = (model.focus_high - model.focus_low).length * GTAO_REACH
             let width = frame.gbuffer.surfaces.width as i32
             let height = frame.gbuffer.surfaces.height as i32
+            let blue = &frame.blue
             let counter = frame.counter
             let strength = match frame.settings.ambient_occlusion {
                 realtime::AmbientOcclusion::Gtao(g) => g.strength
@@ -1046,7 +1054,7 @@ impl pipeline::Pass<realtime::Frame> for GroundTruthOcclusion {
             self.gtao.fill(
                 gpu
                 &mut self.raw
-                (p) => ground_truth_occlusion(&*surfaces, camera, reach, p, width, height, counter, strength)
+                (p) => ground_truth_occlusion(&*surfaces, camera, reach, p, width, height, &*blue, counter, strength)
             )
         }
         self.accumulator.resolve(
