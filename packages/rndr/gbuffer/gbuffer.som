@@ -113,9 +113,112 @@ impl Core {
     }
 }
 
+/// The words of a pixel's material beyond its core (`Core`): how much of each of the material's extras (specular, clear coat, sheen, a thin film, transmission, scatter, a stretched highlight) its pictures leave there.
+@Copy
+pub struct Lobes {
+    pub second: Vec4i
+    pub third: Vec2i
+}
+
+impl Lobes {
+    /// How much of the material's `specular` its picture leaves here, 0 to 1.
+    pub fn specular_amount(&self) -> f32 = (.second.y as u32 & 255) as f32 / 255.0
+
+    /// How much of the material's `coat` its picture leaves here.
+    pub fn coat_amount(&self) -> f32 = ((.second.y as u32 >> 8) & 255) as f32 / 255.0
+
+    /// How much of the material's `coat_roughness` its picture leaves here.
+    pub fn coat_roughness_amount(&self) -> f32 = ((.second.y as u32 >> 16) & 255) as f32 / 255.0
+
+    /// How much of the material's `sheen_roughness` its picture leaves here.
+    pub fn sheen_roughness_amount(&self) -> f32 = (.second.y as u32 >> 24) as f32 / 255.0
+
+    /// How much of each colour of the material's `specular_color` its picture leaves here.
+    pub fn specular_tint(&self) -> Color<ColorSpace::Linear> = unpack_rgb8(.second.z as u32)
+
+    /// How much of the material's `film` its picture leaves here.
+    pub fn film_amount(&self) -> f32 = (.second.z as u32 >> 24) as f32 / 255.0
+
+    /// How much of each colour of the material's `sheen_color` its picture leaves here.
+    pub fn sheen_tint(&self) -> Color<ColorSpace::Linear> = unpack_rgb8(.second.w as u32)
+
+    /// How far between the material's thinnest and thickest film its picture puts it here.
+    pub fn film_thickness_amount(&self) -> f32 = (.second.w as u32 >> 24) as f32 / 255.0
+
+    /// How much of the material's `transmission` its picture leaves here.
+    pub fn transmission_amount(&self) -> f32 = (.third.x as u32 & 255) as f32 / 255.0
+
+    /// How much of each colour of the material's `scatter_color` its picture leaves here: 5, 6
+    /// and 5 bits.
+    pub fn scatter_tint(&self) -> Color<ColorSpace::Linear> {
+        let word = .third.x as u32 >> 16
+        linear((word & 31) as f32 / 31.0, ((word >> 5) & 63) as f32 / 63.0, ((word >> 11) & 31) as f32 / 31.0)
+    }
+
+    /// How stretched the highlight is here, 0 to 1: the material's strength with its picture's say
+    /// in it, which is all of it, not a share.
+    pub fn anisotropy_amount(&self) -> f32 = ((.third.x as u32 >> 8) & 255) as f32 / 255.0
+
+    /// The way it's stretched, in the world, a length of 1: only worth reading where there's some
+    /// `anisotropy_amount`.
+    pub fn anisotropy_direction(&self) -> Vec3 = unpack_normal(.third.y as u32)
+
+    /// What the surface here is made of: `base`, the factors of its material, with this pixel's
+    /// colour, metal and roughness (`core`), and its pictures' share of the rest.
+    pub fn params(&self, core: Core, base: pbr::Params) -> pbr::Params {
+        let specular = .specular_tint()
+        let sheen = .sheen_tint()
+        let scatter = .scatter_tint()
+        pbr::Params {
+            albedo: core.albedo()
+            metallic: core.metallic()
+            roughness: core.roughness()
+            ior: base.ior
+            specular: base.specular * .specular_amount()
+            specular_color: linear(
+                base.specular_color.r * specular.r
+                base.specular_color.g * specular.g
+                base.specular_color.b * specular.b
+            )
+            coat: base.coat * .coat_amount()
+            coat_roughness: base.coat_roughness * .coat_roughness_amount()
+            sheen_color: linear(
+                base.sheen_color.r * sheen.r
+                base.sheen_color.g * sheen.g
+                base.sheen_color.b * sheen.b
+            )
+            sheen_roughness: base.sheen_roughness * .sheen_roughness_amount()
+            film: base.film * .film_amount()
+            film_ior: base.film_ior
+            film_thickness_least: base.film_thickness_least
+            film_thickness_most: base.film_thickness_most
+            film_thickness_at: .film_thickness_amount()
+            transmission: base.transmission * .transmission_amount()
+            volume_thickness: base.volume_thickness
+            attenuation_color: base.attenuation_color
+            attenuation_distance: base.attenuation_distance
+            dispersion: base.dispersion
+            anisotropy: .anisotropy_amount()
+            scatter_strength: base.scatter_strength
+            scatter_color: linear(
+                base.scatter_color.r * scatter.r
+                base.scatter_color.g * scatter.g
+                base.scatter_color.b * scatter.b
+            )
+            scatter_anisotropy: base.scatter_anisotropy
+            scatter_tail: base.scatter_tail
+            diffuse_transmission: base.diffuse_transmission * core.diffuse_transmission_amount()
+            diffuse_transmission_color: base.diffuse_transmission_color
+        }
+    }
+}
+
 impl Surface {
     /// The words of its material, which most of what it says of it is read from.
     pub fn core(&self) -> Core = Core { words: .first }
+
+    /// The words of its extras, which what it says of them is read from.
+    pub fn lobes(&self) -> Lobes = Lobes { second: .second, third: .third }
 
     /// A pixel with nothing in it: part 0, and nothing else to say.
     pub fn sky() -> Surface {
@@ -158,49 +261,46 @@ impl Surface {
     pub fn glow(&self) -> Color<ColorSpace::Linear> = unpack_glow(.second.x as u32)
 
     /// How much of the material's `specular` its picture leaves here, 0 to 1.
-    pub fn specular_amount(&self) -> f32 = (.second.y as u32 & 255) as f32 / 255.0
+    pub fn specular_amount(&self) -> f32 = .lobes().specular_amount()
 
     /// How much of the material's `coat` its picture leaves here.
-    pub fn coat_amount(&self) -> f32 = ((.second.y as u32 >> 8) & 255) as f32 / 255.0
+    pub fn coat_amount(&self) -> f32 = .lobes().coat_amount()
 
     /// How much of the material's `coat_roughness` its picture leaves here.
-    pub fn coat_roughness_amount(&self) -> f32 = ((.second.y as u32 >> 16) & 255) as f32 / 255.0
+    pub fn coat_roughness_amount(&self) -> f32 = .lobes().coat_roughness_amount()
 
     /// How much of the material's `sheen_roughness` its picture leaves here.
-    pub fn sheen_roughness_amount(&self) -> f32 = (.second.y as u32 >> 24) as f32 / 255.0
+    pub fn sheen_roughness_amount(&self) -> f32 = .lobes().sheen_roughness_amount()
 
     /// How much of each colour of the material's `specular_color` its picture leaves here.
-    pub fn specular_tint(&self) -> Color<ColorSpace::Linear> = unpack_rgb8(.second.z as u32)
+    pub fn specular_tint(&self) -> Color<ColorSpace::Linear> = .lobes().specular_tint()
 
     /// How much of the material's `film` its picture leaves here.
-    pub fn film_amount(&self) -> f32 = (.second.z as u32 >> 24) as f32 / 255.0
+    pub fn film_amount(&self) -> f32 = .lobes().film_amount()
 
     /// How much of each colour of the material's `sheen_color` its picture leaves here.
-    pub fn sheen_tint(&self) -> Color<ColorSpace::Linear> = unpack_rgb8(.second.w as u32)
+    pub fn sheen_tint(&self) -> Color<ColorSpace::Linear> = .lobes().sheen_tint()
 
     /// How far between the material's thinnest and thickest film its picture puts it here.
-    pub fn film_thickness_amount(&self) -> f32 = (.second.w as u32 >> 24) as f32 / 255.0
+    pub fn film_thickness_amount(&self) -> f32 = .lobes().film_thickness_amount()
 
     /// How much of the material's `diffuse_transmission` its picture leaves here.
     pub fn diffuse_transmission_amount(&self) -> f32 = .core().diffuse_transmission_amount()
 
     /// How much of the material's `transmission` its picture leaves here.
-    pub fn transmission_amount(&self) -> f32 = (.third.x as u32 & 255) as f32 / 255.0
+    pub fn transmission_amount(&self) -> f32 = .lobes().transmission_amount()
 
     /// How much of each colour of the material's `scatter_color` its picture leaves here: 5, 6
     /// and 5 bits.
-    pub fn scatter_tint(&self) -> Color<ColorSpace::Linear> {
-        let word = .third.x as u32 >> 16
-        linear((word & 31) as f32 / 31.0, ((word >> 5) & 63) as f32 / 63.0, ((word >> 11) & 31) as f32 / 31.0)
-    }
+    pub fn scatter_tint(&self) -> Color<ColorSpace::Linear> = .lobes().scatter_tint()
 
     /// How stretched the highlight is here, 0 to 1: the material's strength with its picture's say
     /// in it, which is all of it, not a share.
-    pub fn anisotropy_amount(&self) -> f32 = ((.third.x as u32 >> 8) & 255) as f32 / 255.0
+    pub fn anisotropy_amount(&self) -> f32 = .lobes().anisotropy_amount()
 
     /// The way it's stretched, in the world, a length of 1: only worth reading where there's some
     /// `anisotropy_amount`.
-    pub fn anisotropy_direction(&self) -> Vec3 = unpack_normal(.third.y as u32)
+    pub fn anisotropy_direction(&self) -> Vec3 = .lobes().anisotropy_direction()
 
     /// The surface with its colour multiplied by `by` (in linear light): what a look (`Look`) darkens, stains and tints it by. Which of its material's kinds it is stays.
     pub fn tinted(&self, by: Vec3) -> Surface {
@@ -248,52 +348,7 @@ impl Surface {
 
     /// What the surface here is made of: `base`, the factors of its material, with this pixel's
     /// colour, metal and roughness, and its pictures' share of the rest.
-    pub fn params(&self, base: pbr::Params) -> pbr::Params {
-        let specular = .specular_tint()
-        let sheen = .sheen_tint()
-        let scatter = .scatter_tint()
-        pbr::Params {
-            albedo: .albedo()
-            metallic: .metallic()
-            roughness: .roughness()
-            ior: base.ior
-            specular: base.specular * .specular_amount()
-            specular_color: linear(
-                base.specular_color.r * specular.r
-                base.specular_color.g * specular.g
-                base.specular_color.b * specular.b
-            )
-            coat: base.coat * .coat_amount()
-            coat_roughness: base.coat_roughness * .coat_roughness_amount()
-            sheen_color: linear(
-                base.sheen_color.r * sheen.r
-                base.sheen_color.g * sheen.g
-                base.sheen_color.b * sheen.b
-            )
-            sheen_roughness: base.sheen_roughness * .sheen_roughness_amount()
-            film: base.film * .film_amount()
-            film_ior: base.film_ior
-            film_thickness_least: base.film_thickness_least
-            film_thickness_most: base.film_thickness_most
-            film_thickness_at: .film_thickness_amount()
-            transmission: base.transmission * .transmission_amount()
-            volume_thickness: base.volume_thickness
-            attenuation_color: base.attenuation_color
-            attenuation_distance: base.attenuation_distance
-            dispersion: base.dispersion
-            anisotropy: .anisotropy_amount()
-            scatter_strength: base.scatter_strength
-            scatter_color: linear(
-                base.scatter_color.r * scatter.r
-                base.scatter_color.g * scatter.g
-                base.scatter_color.b * scatter.b
-            )
-            scatter_anisotropy: base.scatter_anisotropy
-            scatter_tail: base.scatter_tail
-            diffuse_transmission: base.diffuse_transmission * .diffuse_transmission_amount()
-            diffuse_transmission_color: base.diffuse_transmission_color
-        }
-    }
+    pub fn params(&self, base: pbr::Params) -> pbr::Params = .lobes().params(.core(), base)
 
     /// What its matte part keeps of each colour: the colour, but for a metal, which has none. What
     /// the light that falls on it is divided by, to leave the light.
@@ -1285,6 +1340,15 @@ impl Surfaces {
 
     /// The words of the material pixel `p` shows, which most of what it says of it is read from (`Core`).
     pub fn core(&self, p: Vec2i) -> Core = Core { words: .first.get(p) }
+
+    /// The words of the extras pixel `p` shows (`Lobes`).
+    pub fn lobes(&self, p: Vec2i) -> Lobes = Lobes { second: .second.get(p), third: .third.get(p) }
+
+    /// The light pixel `p` gives out of itself, whatever lights it.
+    pub fn glow(&self, p: Vec2i) -> Color<ColorSpace::Linear> = unpack_glow(.second.get(p).x as u32)
+
+    /// What the surface at pixel `p` is made of: `base`, the factors of its material, with this pixel's colour, metal and roughness, and its pictures' share of the rest (`Lobes::params`).
+    pub fn params(&self, p: Vec2i, base: pbr::Params) -> pbr::Params = .lobes(p).params(.core(p), base)
 
     /// The way the triangle pixel `p` shows faces (`Core::normal`). Only the material's words are read.
     pub fn normal(&self, p: Vec2i) -> Vec3 = .core(p).normal()
