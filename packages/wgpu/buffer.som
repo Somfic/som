@@ -134,8 +134,17 @@ impl Gpu {
     }
 
     /// Frame `frame` of `history` (counted from 1), its images the size `fit_points` makes them: a `gpu::Step` to read the picture before and make this one in.
-    pub fn step<T>(&mut self, history: &mut gpu::History<T>, frame: u32) -> gpu::Step<T> {
+    pub fn step<T>(&mut self, history: &mut gpu::History<gpu::Image<T>>, frame: u32) -> gpu::Step<gpu::Image<T>> {
         history.begin(frame, (image) => self.fit_points(image))
+    }
+
+    /// The same, of a history of textures.
+    pub fn step<T: gpu::Texel, S: gpu::Holds<T>>(
+        &mut self,
+        history: &mut gpu::History<gpu::Texture<T, S>>,
+        frame: u32
+    ) -> gpu::Step<gpu::Texture<T, S>> {
+        history.begin(frame, (texture) => self.fit_points(texture))
     }
 
     fn fit_to<T>(&mut self, image: &mut gpu::Image<T>, width: usize, height: usize) -> bool {

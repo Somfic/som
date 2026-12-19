@@ -524,9 +524,9 @@ pub struct ScreenProbes {
     raw: gpu::Image<Vec4>
     light: gpu::Image<Vec4>
     /// The picture of the light each level's probes keep, a frame before and now, and where level 1 and 2's probes are.
-    history0: gpu::History<Vec4>
-    history1: gpu::History<Vec4>
-    history2: gpu::History<Vec4>
+    history0: gpu::History<gpu::Image<Vec4>>
+    history1: gpu::History<gpu::Image<Vec4>>
+    history2: gpu::History<gpu::Image<Vec4>>
     placed1: gpu::Image<Vec4>
     placed2: gpu::Image<Vec4>
     /// The first level's atlas with each probe's light shared with its neighbours' (`filtered_probe`), which the pixels gather from; the histories keep what the probes found, not this.

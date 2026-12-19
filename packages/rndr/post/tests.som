@@ -110,7 +110,7 @@ fn the_exposure_is_measured_from_the_matte_light_where_something_is_drawn_and_no
 }
 
 /// Frame `frame` of `history`, begun and ended at once: whether it started from nothing, and how much of it a frame is of the average (`invalidate`d first if `drop`).
-fn turn(gpu: &mut wgpu::Gpu, history: &mut gpu::History<Vec4>, frame: u32, drop: bool) -> (bool, f32) {
+fn turn(gpu: &mut wgpu::Gpu, history: &mut gpu::History<gpu::Image<Vec4>>, frame: u32, drop: bool) -> (bool, f32) {
     let mut step = gpu.step(history, frame)
     if drop { step.invalidate() }
     (step.fresh, step.blend())
@@ -119,7 +119,7 @@ fn turn(gpu: &mut wgpu::Gpu, history: &mut gpu::History<Vec4>, frame: u32, drop:
 @test
 fn a_history_averages_up_to_its_frames_which_can_change_and_starts_over_where_it_is_cut() {
     let mut gpu = wgpu::Gpu::headless()
-    let mut history: gpu::History<Vec4> = gpu::History::new(gpu.image(1, 1), gpu.image(1, 1), 3)
+    let mut history: gpu::History<gpu::Image<Vec4>> = gpu::History::new(gpu.image(1, 1), gpu.image(1, 1), 3)
     assert(history.frames == 3, "it says how many it averages: {history.frames}")
     // The first frame is all there is, then each is a share of as many as there are, to the most.
     let (fresh, blend) = turn(&mut gpu, &mut history, 1, false)

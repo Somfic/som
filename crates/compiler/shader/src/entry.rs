@@ -1025,11 +1025,12 @@ impl Translator<'_> {
         let Ty::Struct(def, args) = self.mir.types.get(ty) else {
             return false;
         };
-        if !args.is_empty() || self.mir.lang_structs.contains_key(def) {
+        if self.mir.lang_structs.contains_key(def) {
             return false;
         }
         let s = self.mir.struct_def(*def, args);
-        s.variants.is_none() && !s.handle
+        // A closure made in a generic function is the program's own as any closure is.
+        (args.is_empty() || s.name == "closure") && s.variants.is_none() && !s.handle
     }
 
     /// Struct `ty`, an item of an array among the uniforms, and the structs it holds: noted to
@@ -1103,9 +1104,10 @@ impl Translator<'_> {
                     || self.element_fits(element, depth + 1)
             }
             Ty::Struct(def, args) if depth < 16 && !self.mir.lang_structs.contains_key(&def) => {
-                // As `@leaves` goes into them: the program's own, not generic.
+                // As `@leaves` goes into them: the program's own, not generic; a closure,
+                // whatever function it's made in, generic or not.
                 let s = self.mir.struct_def(def, &args);
-                args.is_empty()
+                (args.is_empty() || s.name == "closure")
                     && s.variants.is_none()
                     && !s.handle
                     && (s.fields.iter())

@@ -165,7 +165,7 @@ pub struct ShadowMaps {
     /// frame is done), which is what the deferred lighting reads when `sun_filtered`: that pass made it this frame, not the rays.
     pub sun_raw: gpu::Image<Vec4>
     pub sun_blurred: gpu::Image<Vec4>
-    pub sun_history: gpu::History<Vec4>
+    pub sun_history: gpu::History<gpu::Image<Vec4>>
     pub sun_filtered: bool
 }
 
@@ -238,7 +238,7 @@ pub struct Output {
     /// Whether the picture is what a screen shows as it is (a toon picture): it has no film curve, whatever the settings say. Set by the pass that makes such a picture, each frame, and not kept: the settings aren't changed.
     pub flat: bool
     /// The change the light that goes under the surfaces of what scatters it makes to the direct light (`subsurface/`), the window's size: what is added to `direct` where `scattered`, the blurred light less what it was.
-    pub subsurface: gpu::History<Vec4>
+    pub subsurface: gpu::History<gpu::Image<Vec4>>
     pub scattered: bool
 }
 

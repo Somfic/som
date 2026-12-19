@@ -220,6 +220,28 @@ impl Span {
         gpu.run(&mut self.timer, image.id, image.len, image.width, kernel)
     }
 
+    /// `gpu.fill(texture, kernel)`, timed.
+    pub fn fill<T: gpu::Texel, S: gpu::Holds<T> + gpu::Writable<T>, F: fn(Vec2i) -> T>(
+        &mut self
+        gpu: &mut Gpu
+        texture: &mut gpu::Texture<T, S>
+        kernel: F
+    ) {
+        self.ready(gpu, false)
+        gpu.fill_texture(&mut self.timer, texture, kernel)
+    }
+
+    /// `gpu.update(texture, kernel)`, timed: the kernel, not the copy back.
+    pub fn update<T: gpu::Texel, S: gpu::Holds<T> + gpu::Writable<T>, F: fn(Vec2i, T) -> T>(
+        &mut self
+        gpu: &mut Gpu
+        texture: &mut gpu::Texture<T, S>
+        kernel: F
+    ) {
+        self.ready(gpu, false)
+        gpu.update_texture(&mut self.timer, texture, kernel)
+    }
+
     /// `gpu.update(items, kernel)`, timed.
     @contract kernel(i, item) => i < items.len, "a position in it"
     pub fn update<T, F: fn(usize, T) -> T>(&mut self, gpu: &mut Gpu, items: &mut gpu::Buffer<T>, kernel: F) {

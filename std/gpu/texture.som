@@ -281,6 +281,22 @@ impl<T: Texel, S: Holds<T>> Texture<T, S> {
         }
     }
 
+    /// How many pixels: `width` × `height`.
+    pub prop len: usize = (.width * .height) as usize
+
+    /// The pixel `uv` is in, each from 0 to 1 across and down: past an edge, the one at it.
+    pub fn pixel(&self, uv: Vec2) -> Vec2i {
+        let x = (uv.x * .width as f32) as i32
+        let y = (uv.y * .height as f32) as i32
+        vec2i(x.clamp(0, .width - 1), y.clamp(0, .height - 1))
+    }
+
+    /// Where pixel `p`'s middle is, each from 0 to 1 across and down.
+    pub fn uv(&self, p: Vec2i) -> Vec2 = vec2((p.x as f32 + 0.5) / .width as f32, (p.y as f32 + 0.5) / .height as f32)
+
+    /// Its pixel in column `x`, row `y`, as `get(vec2i(x, y))`.
+    pub fn get(&self, x: i32, y: i32) -> T = .get(vec2i(x, y))
+
     /// Its pixel at `p`, column `p.x` and row `p.y`, as it is, unfiltered: in a kernel too.
     /// Past an edge, the one at it. Only on the GPU.
     pub fn get(&self, p: Vec2i) -> T {
