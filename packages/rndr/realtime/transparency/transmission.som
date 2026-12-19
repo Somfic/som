@@ -85,7 +85,7 @@ fn shade_glass(p: gbuffer::Passed, u: &Panes) -> Color<Linear> {
         &u.lights
         &u.lighting
         -1.0
-        -1.0
+        direct::SunLookedUp {}
         direct::cluster_of(&u.lighting, here, g.position)
     )
     let light = (lit + sky_light) * air.w + before + transmitted
