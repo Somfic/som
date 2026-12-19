@@ -37,11 +37,12 @@ fn unpack_coarse(packed: f32) -> Vec3 {
     gbuffer::unpack_normal(across | (down << 16))
 }
 
-/// The raw lookup for the pixel `p` of the half size image, which `g` is the surface of (the picture's pixel at twice `p`): in `x` how much of the sun reaches it, in `y` how wide the
+/// The raw lookup for the pixel `p` of the half size image, which `at` is the picture's pixel of (twice `p`): in `x` how much of the sun reaches it, in `y` how wide the
 /// penumbra is there in pixels of the half size image, as far as the blur goes, and what the blur needs to know of the surface so that it doesn't read the G-buffer: in `z` how far it is
 /// from the eye (0 for the sky), in `w` which way it faces (`pack_coarse`).
 fn looked_up(
-    g: gbuffer::Surface
+    surfaces: &gbuffer::Surfaces
+    at: Vec2i
     eye: Vec3
     forward: Vec3
     height: f32
@@ -49,15 +50,19 @@ fn looked_up(
     p: Vec2i
     frame: u32
 ) -> Vec4 {
-    if g.part == 0 { return vec4(1.0, 0.0, 0.0, 0.0) }
+    if surfaces.part(at) == 0 { return vec4(1.0, 0.0, 0.0, 0.0) }
+    let position = surfaces.position(at)
     // The way it faces, turned to the eye if it is seen from behind, as the lighting has it.
-    let away = g.position - eye
-    let mut normal = g.normal().normalized
+    let away = position - eye
+    let mut normal = surfaces.normal(at).normalized
     if normal.dot(away) > 0.0 { normal = -normal }
     // White noise, each pixel its own (the blur hides its grain; a weave would roll over the picture as the frames move it on): fixed for the search, moved on each frame for the filter.
-    let at = vec2(p.x as f32, p.y as f32)
-    let turn = vec2(noise::cell(vec3(at.x, at.y, 0.0), 1.0) * f32::TAU, noise::scattered(at, frame) * f32::TAU)
-    let look = cascaded_look(&held.map, &held.cascades, held.step, g.position, normal, turn)
+    let noise_at = vec2(p.x as f32, p.y as f32)
+    let turn = vec2(
+        noise::cell(vec3(noise_at.x, noise_at.y, 0.0), 1.0) * f32::TAU
+        noise::scattered(noise_at, frame) * f32::TAU
+    )
+    let look = cascaded_look(&held.map, &held.cascades, held.step, position, normal, turn)
     // How big a pixel of the picture is in the world there, and the penumbra's radius in those, halved for the half size image's.
     let ahead = away.dot(forward).max(0.0001)
     let pixel = ahead / (gpu::Camera::FOCAL * height * 0.5)
@@ -115,10 +120,10 @@ fn upsampled(
     width: f32
     height: f32
 ) -> Vec4 {
-    let g = surfaces.get(p)
-    if g.part == 0 { return vec4(1.0, 1.0, 1.0, 1.0) }
-    let away = g.position - eye
-    let mut normal = g.normal().normalized
+    if surfaces.part(p) == 0 { return vec4(1.0, 1.0, 1.0, 1.0) }
+    let position = surfaces.position(p)
+    let away = position - eye
+    let mut normal = surfaces.normal(p).normalized
     if normal.dot(away) > 0.0 { normal = -normal }
     let far = away.length
     // A pixel of the half size image is the picture's at twice its place, so the picture's pixel `p` is at half of it in that.
@@ -137,7 +142,7 @@ fn upsampled(
         let other = from.get(q)
         if other.z > 0.0 {
             let w = (if dx == 0 { 1.0 - fx } else { fx }) * (if dy == 0 { 1.0 - fy } else { fy })
-            let plane = (placed(camera, vec2i(q.x * 2, q.y * 2), other.z, width, height) - g.position).dot(normal).abs()
+            let plane = (placed(camera, vec2i(q.x * 2, q.y * 2), other.z, width, height) - position).dot(normal).abs()
             if w > 0.0 && plane < BLUR_PLANE * far + 0.002 && normal.dot(unpack_coarse(other.w)) > BLUR_FACING {
                 total += w * other.x
                 weight += w
@@ -245,7 +250,7 @@ impl pipeline::Pass<realtime::Frame> for SunSoft {
         self.look.fill(
             gpu
             &mut frame.shadows.sun_raw
-            (p) => looked_up(surfaces.get(vec2i(p.x * 2, p.y * 2)), eye, forward, height, &held, p, counter)
+            (p) => looked_up(surfaces, vec2i(p.x * 2, p.y * 2), eye, forward, height, &held, p, counter)
         )
         {
             let raw = &frame.shadows.sun_raw
