@@ -27,7 +27,8 @@ File references point into `som/packages/rndr` (or `wgpu/`, `std/`) as of the co
 
 | pass | before | after | what changed |
 |---|---|---|---|
-| G-buffer | 13.4 | ~11.2 | parallax steps capped by the pixels the ray crosses, 2 refinements; relief neighbours only for height maps |
+| G-buffer | 13.4 | ~6.7 | parallax steps capped by the pixels the ray crosses, 2 refinements; relief neighbours only for height maps; the weathering's noise baked into a lattice texture (one sample, not eight hashes); a tiled look's edge direction from derivatives, not two more pieces |
+| prepass | 0.46 | 0.21 | backs culled; positions alone, one draw |
 | direct lighting | 13.9 | ~3.5 | its own kernel per shadow mode; the sun's soft shadow taken from its pass (below), not looked up per pixel |
 | sun soft shadow | (in direct) | ~4.5 | Low has `denoise`; averaged over frames at half size before the upsample |
 | SSAO | 10.5 | ~7 | average and blur at half size, a 4-tap surface-aware upsample |
@@ -36,15 +37,15 @@ File references point into `som/packages/rndr` (or `wgpu/`, `std/`) as of the co
 | sky specular, low | ~2.3 | 1.0 | its own kernel without the probes and the BVH walk |
 | sky diffuse | ~2 | 1.0 | the material read once |
 | particles | ~1.3 | 0.2–0.6 | added straight onto the picture, no target laid over it |
-| **whole frame** | **~53** | **~36** | |
+| **whole frame** | **~53** | **~30** | |
 
 What measuring showed that the sections below expected otherwise:
 - **§1.1 shadow caching:** the sun cascades take 0.4–0.7 ms. Caching them is worth little here.
-- **§1.5 back-face culling:** culling the model's back faces saves about 0.1 ms (prepass 0.46 → 0.36, G-buffer unchanged). The M1's hidden-surface removal already drops what they would cost. Not done; it would need a double-sided flag through the materials first.
-- **§1.6 light culling:** the level has one light, the sun. The 8 ms "light loop" was the G-buffer decode (~4 ms, bandwidth) and the BRDF.
-- **§2.4 position-only prepass:** the whole prepass takes ~0.4 ms.
+- **§1.5 back-face culling:** done (`Material::cull_back`, `scene::Skin::two_sided` from glTF `doubleSided`, every OBJ material two-sided). It saves about 0.1 ms here (prepass 0.46 → 0.36, G-buffer unchanged): the M1's hidden-surface removal already drops what back faces would cost.
+- **§1.6 light culling:** done: 16×16 tiles, bounds from each 4×4's depths, a word of light bits per 32 lights; lamps without a range get one from their brightness. The level has one light, the sun, which every tile has, so nothing is binned there. With 32 lamps added, deferred light went from 17.2 to 13.2 ms. The 8 ms "light loop" was the G-buffer decode (~4 ms, bandwidth) and the BRDF.
+- **§2.4 position-only prepass:** done (`scene::Model::prepassed`, one draw): 0.36 → 0.21 ms.
 - **§3.6 live-only particles:** already done (`draw_counted`).
-- **Not in the docs:** GT7 costs about 25–30 `pow`/`exp` per pixel. A 3D LUT of film curve and grade (32³, remade when they change) would take most of the remaining display time. The procedural materials (weathering ~2.7 ms, parallax ~3 ms of the G-buffer) are the next big item; baking them needs unique texture space for the walls.
+- **Not in the docs:** GT7 costs about 25–30 `pow`/`exp` per pixel. A 3D LUT of film curve and grade (32³, remade when they change) would take most of the remaining display time. Of the procedural materials, the weathering now reads its noise from a baked lattice (`noise::baked`); baking whole surfaces would need unique texture space for the walls. Parallax (~3 ms) is what's left of the G-buffer's extra cost.
 
 ---
 
