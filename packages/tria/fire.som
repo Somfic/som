@@ -13,6 +13,8 @@ pub struct Fire {
     pub temperature: f32
     /// Whether it smokes.
     pub smoke: bool
+    /// Whether it makes flames, embers and smoke, or only gives its light.
+    pub particles: bool
     /// What's owed of a flame, an ember and a wisp of smoke, from the frames before; how long it has burned, for its flicker; and a number of its own,
     /// so two fires don't flicker alike.
     owed: Vec3
@@ -29,6 +31,7 @@ impl Fire {
         range: 10.0
         temperature: 1700.0
         smoke: true
+        particles: true
         owed: vec3(0.0, 0.0, 0.0)
         time: 0.0
         seed: 0.0
@@ -46,13 +49,17 @@ impl ecs::Inspect for Fire {
         v.float("range", &mut .range, &plain)
         v.float("temperature", &mut .temperature, &plain)
         v.boolean("smoke", &mut .smoke, &plain)
+        v.boolean("particles", &mut .particles, &plain)
     }
 }
 
 /// How bright a fire's light is at time `t`, as a share of its steady brightness, with `seed` its own: about 0.7 to 1.15, quick flutters over a slower
 /// swell, as flames' light does, never dark.
 pub fn fire_flicker(t: f32, seed: f32) -> f32 = (
-    0.92 + 0.1 * (t * 2.3 + seed).sin() + 0.07 * (t * 7.9 + seed * 1.7).sin() + 0.05 * (t * 13.1 + seed * 2.9).sin()
+    0.92
+        + 0.1 * (t * 2.3 + seed).sin()
+        + 0.07 * (t * 7.9 + seed * 1.7).sin()
+        + 0.05 * (t * 13.1 + seed * 2.9).sin()
         + 0.03 * (t * 23.7 + seed * 4.3).sin()
 )
 
@@ -68,7 +75,7 @@ impl Behaviour for Fire {
         let place = placed_in_world(world, me)
         let at = place.position
         let size = .size.max(0.05)
-        if .lit {
+        if .lit && .particles {
             let area = size * size
             let (flames, owed_flames) = owing(600.0 * area.max(size), seconds, .owed.x)
             let (embers, owed_embers) = owing(40.0 * size, seconds, .owed.y)
@@ -86,7 +93,12 @@ impl Behaviour for Fire {
         }
         let strength = .brightness * size * fire_flicker(.time, .seed)
         let sway = vec3((.time * 3.1 + .seed).sin(), 0.0, (.time * 2.7 + .seed * 2.0).cos()) * (0.06 * size)
-        let light = scene::Light::point(at + vec3(0.0, size * 0.5, 0.0) + sway, kelvin(.temperature), strength, .range * size.sqrt())
+        let light = scene::Light::point(
+            at + vec3(0.0, size * 0.5, 0.0) + sway
+            kelvin(.temperature)
+            strength
+            .range * size.sqrt()
+        )
         if !world.get<Lamp>(me) { world.add(me, Lamp { light, on: .lit }) }
         let lamp = world.get_mut<Lamp>(me) else return
         lamp.light = light

@@ -281,12 +281,14 @@ fn main() {
     }
 
     // A fire at each torch the castle's walls have (`structure::Mark`): small flames, embers and smoke, and a flickering warm light. A draw takes 128 lights at most (`realtime::MOST_LIGHTS`),
-    // the sun, the fire, the player's torch and the model's among them, so at most `MOST_TORCHES` burn, the first made.
+    // the sun, the fire, the player's torch and the model's among them, so at most `MOST_TORCHES` burn, the first made. `SOM_TORCHES=0` lights none, `SOM_TORCHES=light` only their light.
+    let torches_text: string? = io::get_env("SOM_TORCHES")
+    let most_torches = if torches_text == "0" { 0 } else { MOST_TORCHES }
     let torches = world.spawn()
     world.add(torches, ecs::Name::of("Torches"))
     let mut burning = 0
     for mark in &built.marks if mark.name == "torch" {
-        if burning >= MOST_TORCHES { break }
+        if burning >= most_torches { break }
         let torch = world.spawn()
         world.add(torch, ecs::Name::of("Wall torch"))
         world.add(torch, Transform::at(mark.at))
@@ -294,6 +296,7 @@ fn main() {
         fire.brightness = 8.0
         fire.range = 30.0
         fire.temperature = 1900.0
+        fire.particles = torches_text != "light"
         world.add(torch, fire)
         world.set_parent(torch, torches)
         burning += 1

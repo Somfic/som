@@ -2126,6 +2126,25 @@ fn gait_frames_over<W: physics::World>(
     }
 }
 
+@test
+fn a_gait_stepped_at_ten_frames_a_second_stays_a_pose() {
+    // A run's spring was stepped by Euler's step, which grows without end once its frequency times the frame passes 1: at 10 frames a second it reached infinity in
+    // a hundred or so frames, and a pose of NaNs hung the physics.
+    let rig = walker_rig()
+    let mut gait = Gait::of(&rig, &walker_joints(), vec3(0.0, 0.0, 1.0)) else @fail "no gait"
+    let mut pose = rig.bind_pose()
+    let world = physics::FakeWorld::flat(0.0)
+    let mut body = Transform::identity()
+    for _ in 0..600 {
+        body = Transform::new(body.position + vec3(0.0, 0.0, 0.14), body.rotation)
+        gait.place(&world, &rig, &mut pose, body, 1.4, true, 0.1)
+    }
+    for t in &pose.places(&rig) {
+        let p = t.position
+        assert(p.x * 0.0 == 0.0 && p.y * 0.0 == 0.0 && p.z * 0.0 == 0.0, "a joint's place is a number")
+    }
+}
+
 /// Where the joint called `name` is in the world, the body being at `body`.
 fn in_world(rig: &anim::Skeleton, pose: &anim::Pose, body: Transform, name: string) -> Vec3 = body.point(
     at_joint(rig, pose, name)
