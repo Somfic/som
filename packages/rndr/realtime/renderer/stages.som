@@ -197,6 +197,6 @@ pub fn inspect_stage(gpu: &mut wgpu::Gpu) -> pipeline::Stage<realtime::Frame> {
 /// What the window shows.
 pub fn present_stage() -> pipeline::Stage<realtime::Frame> {
     let mut stage: pipeline::Stage<realtime::Frame> = pipeline::Stage::new("present")
-    stage.add(present::Display {})
+    stage.add(present::Display { time: wgpu::Span::new() })
     stage
 }
