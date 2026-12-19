@@ -427,6 +427,8 @@ This only works if §1.3 and §1.4 are done first, so that nothing depends on ac
 - **Effects without an accumulator:** a fixed per-pixel pattern (Bayer, or IGN with no frame offset) plus a small spatial blur.
 - **Output dither:** keep IGN. Acerola's case for it is strongest there.
 
+**Done (2026-12-19):** `noise::Blue` (`std/noise/blue.som`): four 64×64 void-and-cluster pictures made once on the CPU (a Gaussian of σ 1.5, about 0.3 s), a number moved on by the golden ratio (one) or R2 (two) each frame, and `noise::bayer` for the fixed patterns. The accumulated passes use it (`Frame::blue`): ray traced and GTAO/SSAO occlusion, ray traced bounce and reflection, SSR, the screen probes' turns, the sun's soft shadow filter, the subsurface gathers. What measuring showed (`std/noise/blue.som`'s tests; a point sampled a frame at each pixel of 64×64, the frames averaged and blurred 5×5, over four shapes): the squared error of 1, 2, 4 and 8 frames added is 0.8 or less of IGN's, with the largest gain in the first frames (what a pass with no history has) and where IGN's lattice happens to line up with the shape (IGN is at 0.11 RMSE on one shape after 3 frames where blue is at 0.03); over 16 frames IGN's lattice is ahead on smooth shapes. So: the same history length, a nearer picture while the history is short, no pattern.
+
 ### 4.3 Render scale and upscaling
 **Positions:**
 - **TI:** native resolution; cut effects instead.
