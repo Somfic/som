@@ -1,0 +1,366 @@
+//! Blue noise for what is averaged over frames: a picture of numbers from 0 up to 1 with no clumps at any size, none of the low-frequency
+//! swell white noise has and none of the weave `gradient` makes. A pass that takes one sample a pixel and blurs its neighbours together
+//! (`Accumulator`) gets, from numbers like these, an error that is mostly fine grain, which the blur takes out, where white noise leaves blotches it can't.
+//!
+//! The picture is made on the CPU, once (`blue_texels`, void and cluster: Ulichney), `BLUE` pixels square and four pictures at once, in the four channels, not like each
+//! other, and tiles the screen. A pixel's number over frames is the number moved on by the golden ratio each frame, as `per_frame` does with
+//! `gradient`: a pixel's own frames are spread evenly, and its neighbours at any one frame are blue.
+
+use som::gpu
+
+/// How many pixels a blue noise picture is across and down; it repeats every `BLUE` pixels.
+pub @const BLUE: i32 = 64
+
+/// How far, in pixels, a pixel's mark on the picture being made reaches, and how wide it is (a Gaussian's sigma): what the clumps are judged by.
+@const REACH: i32 = 6
+
+@const SIGMA: f32 = 1.5
+
+/// The place of pixel (`x`, `y`) in a picture that repeats: its number among `BLUE * BLUE`.
+@contract result < 4096
+pub fn blue_spot(x: i32, y: i32) -> usize {
+    let spot = (((y % BLUE + BLUE) % BLUE) * BLUE + (x % BLUE + BLUE) % BLUE) as usize
+    if spot < 4096 { spot } else { 0 }
+}
+
+/// A picture's ones and how much of the other ones each is near (a Gaussian's sum over them, wrapping at the edges), which void and cluster finds the tightest clump and the largest hole by.
+@Copy
+struct Field {
+    energy: [f32; 4096]
+    ones: [bool; 4096]
+    weights: [f32; 169]
+    count: i32
+}
+
+impl Field {
+    fn new() -> Field {
+        let mut weights: [f32; 169] = [0.0; 169]
+        for dy in -REACH..REACH + 1 {
+            for dx in -REACH..REACH + 1 {
+                let d = (dx * dx + dy * dy) as f32
+                let k = ((((dy + REACH) * (2 * REACH + 1) + dx + REACH).max(0)) as usize).min(168)
+                weights[k] = (-d / (2.0 * SIGMA * SIGMA)).exp()
+            }
+        }
+        Field { energy: [0.0; 4096], ones: [false; 4096], weights, count: 0 }
+    }
+
+    /// Adds `sign` of the mark of a one at `i` to the energy round it.
+    fn mark(&mut self, i: usize, sign: f32) {
+        let x = (i % 64) as i32
+        let y = (i / 64) as i32
+        for dy in -REACH..REACH + 1 {
+            for dx in -REACH..REACH + 1 {
+                let at = blue_spot(x + dx, y + dy)
+                let k = ((((dy + REACH) * (2 * REACH + 1) + dx + REACH).max(0)) as usize).min(168)
+                let w = self.weights[k]
+                self.energy[at] += sign * w
+            }
+        }
+    }
+
+    fn put(&mut self, i: usize) {
+        let at = i.min(4095)
+        self.ones[at] = true
+        self.count += 1
+        self.mark(at, 1.0)
+    }
+
+    fn take(&mut self, i: usize) {
+        let at = i.min(4095)
+        self.ones[at] = false
+        self.count -= 1
+        self.mark(at, -1.0)
+    }
+
+    /// The one with the most of the others round it.
+    fn tightest(&self) -> usize {
+        let mut best = 0
+        let mut most = -1.0e9
+        for i in 0..4096 {
+            if self.ones[i] && self.energy[i] > most {
+                most = self.energy[i]
+                best = i
+            }
+        }
+        best
+    }
+
+    /// The place that isn't a one with the fewest round it.
+    fn void(&self) -> usize {
+        let mut best = 0
+        let mut least = 1.0e9
+        for i in 0..4096 {
+            if !self.ones[i] && self.energy[i] < least {
+                least = self.energy[i]
+                best = i
+            }
+        }
+        best
+    }
+}
+
+/// A picture of `BLUE * BLUE` numbers from 0 up to 1, each place's rank among them (so each of 4096 evenly spaced numbers once) in the order void and cluster
+/// fills them in: a tenth of the places are scattered, moved to the largest holes from the tightest clumps until none moves, those are taken away one by one (the clumpiest
+/// first, ranking them down from the count), and then the holes of the first pattern are filled (the largest first, ranking up). `seed` gives the scatter.
+pub fn blue_picture(seed: u32) -> [f32; 4096] {
+    let mut random = Random::new(seed, 91)
+    let mut field = Field::new()
+    while field.count < 410 {
+        let i = random.below(4096) as usize
+        if i < 4096 && !field.ones[i] { field.put(i) }
+    }
+    let mut settled = false
+    while !settled {
+        let clump = field.tightest()
+        field.take(clump)
+        let hole = field.void()
+        if hole == clump { settled = true }
+        field.put(hole)
+    }
+    let prototype = field
+    let mut rank: [f32; 4096] = [0.0; 4096]
+    while field.count > 0 {
+        let clump = field.tightest()
+        field.take(clump)
+        rank[clump.min(4095)] = field.count as f32
+    }
+    field = prototype
+    while field.count < 4096 {
+        let hole = field.void()
+        rank[hole.min(4095)] = field.count as f32
+        field.put(hole)
+    }
+    let mut picture: [f32; 4096] = [0.0; 4096]
+    for i in 0..4096 { picture[i] = (rank[i] + 0.5) / 4096.0 }
+    picture
+}
+
+/// Four blue noise pictures, one in each of `x`, `y`, `z` and `w`, a pixel a `Vec4`, a row after another: what `Blue` reads. Takes a moment to make: once.
+pub fn blue_texels() -> List<Vec4> {
+    let a = blue_picture(1)
+    let b = blue_picture(2)
+    let c = blue_picture(3)
+    let d = blue_picture(4)
+    let mut texels: List<Vec4> = List::with_capacity(4096)
+    for i in 0..4096 { texels.push(vec4(a[i], b[i], c[i], d[i])) }
+    texels
+}
+
+/// `texel` (one number of a pixel's four) moved on by `frame` steps of the golden ratio: over the last 1024 frames, to stay exact. A pixel's numbers over frames
+/// are spread as evenly as numbers go, and the pixels side by side stay as unlike as the blue noise makes them.
+pub fn blue_per_frame(texel: f32, frame: u32) -> f32 = shifted(texel, (frame % 1024) as f32 * GOLDEN)
+
+/// Two numbers for a sample that needs two, as `pair` makes them: each of `first` and `second` moved on each frame by a step of the R2 sequence, which covers a
+/// square as evenly as a sequence goes.
+pub fn blue_pair(first: f32, second: f32, frame: u32) -> Vec2 {
+    let n = (frame % 1024) as f32
+    vec2(shifted(first, n * 0.7548776662), shifted(second, n * 0.5698402910))
+}
+
+/// What a pass that is averaged over frames takes its numbers from: the blue noise pictures (`blue_texels`) on the GPU. Made once (`gpu.upload(&blue_texels())`), and copied
+/// into any kernel that wants it.
+@Copy
+pub struct Blue {
+    pub texels: gpu::Buffer<Vec4>
+}
+
+impl Blue {
+    /// The four numbers of `pixel`, for the picture repeated over the screen.
+    pub fn at(&self, pixel: Vec2i) -> Vec4 = .texels.clamped(blue_spot(pixel.x, pixel.y))
+
+    /// A number for `pixel` in frame `frame`, as `per_frame` makes one.
+    pub fn per_frame(&self, pixel: Vec2i, frame: u32) -> f32 = blue_per_frame(.at(pixel).x, frame)
+
+    /// Two numbers for `pixel` in frame `frame`, as `pair` makes them: from the first two pictures.
+    pub fn pair(&self, pixel: Vec2i, frame: u32) -> Vec2 {
+        let t = .at(pixel)
+        blue_pair(t.x, t.y, frame)
+    }
+
+    /// Two more, not like those of `pair`: from the other two pictures.
+    pub fn other_pair(&self, pixel: Vec2i, frame: u32) -> Vec2 {
+        let t = .at(pixel)
+        blue_pair(t.z, t.w, frame)
+    }
+}
+
+/// The number from 0 up to 1 that Bayer's ordered dither matrix, 8 by 8 and repeating, has at `pixel`: the 64 numbers, each once in every 8 by 8 pixels, as far from
+/// the others close to them as they can be, in a pattern that is the same every frame. For what has no history to be averaged over, and is blurred a little (a shadow's
+/// filter turned by it): a fixed pattern doesn't crawl. Always the same for the same pixel: `gradient` and the blue noise are only that if the frame is.
+pub fn bayer(pixel: Vec2i) -> f32 {
+    let x = ((pixel.x % 8) + 8) % 8
+    let y = ((pixel.y % 8) + 8) % 8
+    let mut v = 0
+    for k in 0..3 {
+        let bx = (x >> k) & 1
+        let by = (y >> k) & 1
+        let weight = 1 << (2 * (2 - k))
+        v += (2 * (bx ^ by) + by) * weight
+    }
+    (v as f32 + 0.5) / 64.0
+}
+/// The spread (standard deviation) of what the box of 2 * `reach` + 1 pixels across round each pixel of the 64 by 64 pixels averages, of `number(x, y)`, which wraps at the edges: how
+/// much of a pattern a blur that size leaves.
+fn box_spread<F: fn(i32, i32) -> f32>(number: F, reach: i32) -> f32 {
+    let mut values: [f32; 4096] = [0.0; 4096]
+    for y in 0..64 { for x in 0..64 { values[blue_spot(x, y)] = number(x, y) } }
+    let width = (2 * reach + 1) as f32
+    let mut total: f32 = 0.0
+    let mut squares: f32 = 0.0
+    for y in 0..64 {
+        for x in 0..64 {
+            let mut box_sum: f32 = 0.0
+            for dy in -reach..reach + 1 { for dx in -reach..reach + 1 { box_sum += values[blue_spot(x + dx, y + dy)] } }
+            let mean = box_sum / (width * width)
+            total += mean
+            squares += mean * mean
+        }
+    }
+    let mean = total / 4096.0
+    (squares / 4096.0 - mean * mean).max(0.0).sqrt()
+}
+
+@test
+fn a_blue_picture_has_every_number_once_and_the_places_of_each_quarter_spread_over_it() {
+    let picture = blue_picture(1)
+    let mut seen = [false; 4096]
+    let mut quarters = [0, 0, 0, 0]
+    let mut rows = [0, 0, 0, 0]
+    for i in 0..4096 {
+        let v = picture[i]
+        assert(v > 0.0 && v < 1.0, "{v} at {i}")
+        let rank = (v * 4096.0) as usize
+        if rank < 4096 { seen[rank] = true }
+        let q = (v * 4.0) as usize
+        if q < 4 { quarters[q] += 1 }
+        // The darkest quarter's places lie over the picture, not in one band of it.
+        if v < 0.25 {
+            let band = (i / 1024) as usize % 4
+            rows[band] += 1
+        }
+    }
+    let mut once = 0
+    for i in 0..4096 if seen[i] { once += 1 }
+    assert(once == 4096, "{once} of the 4096 numbers are there")
+    for q in 0..4 { assert(quarters[q] == 1024, "quarter {q} has {quarters[q]}") }
+    for b in 0..4 {
+        assert(rows[b] > 200 && rows[b] < 312, "the band {b} of the picture has {rows[b]} of the lowest quarter")
+    }
+}
+
+@test
+fn blue_noise_leaves_less_of_itself_in_a_blur_than_white_or_gradient_noise() {
+    let picture = blue_picture(1)
+    // 5 by 5: what the blur of an accumulated pass reaches where it has little history.
+    let blue = box_spread((x, y) => picture[blue_spot(x, y)], 2)
+    let gradient_noise = box_spread((x, y) => gradient(vec2(x as f32, y as f32)), 2)
+    let white = box_spread((x, y) => Random::new(x as u32, y as u32, 5).next(), 2)
+    assert(blue < white * 0.4, "the 5 by 5 averages of blue noise spread by {blue}, white noise's by {white}")
+    assert(
+        blue < gradient_noise
+        "the 5 by 5 averages of blue noise spread by {blue}, `gradient`'s by {gradient_noise}"
+    )
+}
+
+@test
+fn the_four_pictures_are_not_each_other() {
+    let texels = blue_texels()
+    assert(texels.len == 4096, "{texels.len} texels")
+    let mut same = 0
+    for i in 0..texels.len {
+        let t = texels[i]
+        if (t.x - t.y).abs() < 0.02 || (t.z - t.w).abs() < 0.02 { same += 1 }
+    }
+    // Two independent numbers are within 0.02 of each other 4% of the time (twice: 8%).
+    assert(same < 500, "{same} of 4096 pixels have two of its pictures within 0.02")
+}
+
+@test
+fn bayers_matrix_has_each_of_its_64_numbers_once_and_the_same_every_8_pixels() {
+    let mut seen = [false; 64]
+    for y in 0..8 {
+        for x in 0..8 {
+            let v = bayer(vec2i(x, y))
+            let n = (v * 64.0) as usize
+            if n < 64 { seen[n] = true }
+            assert(v == bayer(vec2i(x + 16, y - 8)), "not the same a tile on")
+        }
+    }
+    let mut once = 0
+    for i in 0..64 if seen[i] { once += 1 }
+    assert(once == 64, "{once} of 64 numbers")
+    // Neighbours are as far apart as the matrix puts them: no two beside each other are within 8 of 64.
+    let mut near = 0
+    for y in 0..8 {
+        for x in 0..8 { if (bayer(vec2i(x, y)) - bayer(vec2i(x + 1, y))).abs() < 8.0 / 64.0 { near += 1 } }
+    }
+    assert(near < 8, "{near} pairs of pixels beside each other are alike")
+}
+
+/// Whether a point (`u`, `v`) of the square is in shape `which`, as 1 or 0, or the number a smooth one makes of it: what a pixel samples, one point a frame.
+fn sampled(which: i32, u: f32, v: f32) -> f32 {
+    if which == 0 {
+        if (u - 0.5) * (u - 0.5) + (v - 0.5) * (v - 0.5) < 0.16 { 1.0 } else { 0.0 }
+    } else if which == 1 {
+        if (u - 0.3) * (u - 0.3) + (v - 0.6) * (v - 0.6) < 0.05 { 1.0 } else { 0.0 }
+    } else if which == 2 {
+        u * v
+    } else if u + 0.5 * v < 0.9 {
+        1.0
+    } else {
+        0.0
+    }
+}
+
+/// How much of the square `sampled` is the share of, found by a grid of points.
+fn share_of(which: i32) -> f32 {
+    let mut total: f32 = 0.0
+    for i in 0..200 { for j in 0..200 { total += sampled(which, (i as f32 + 0.5) / 200.0, (j as f32 + 0.5) / 200.0) } }
+    total / 40000.0
+}
+
+/// The mean over the 64 by 64 pixels of the squared error of what each pixel (blurred over the 5 by 5 round it) has averaged of `frames` frames of samples of
+/// shape `which`, one point a frame, from the blue noise (`blue`) or `gradient` noise (`pair`).
+fn blurred_error(which: i32, frames: i32, blue: bool, texels: &List<Vec4>) -> f32 {
+    let truth = share_of(which)
+    let mut means: [f32; 4096] = [0.0; 4096]
+    for y in 0..64 {
+        for x in 0..64 {
+            let t = *(texels.get(blue_spot(x, y)) else &vec4(0.0, 0.0, 0.0, 0.0))
+            let mut sum: f32 = 0.0
+            for f in 0..frames {
+                let point = if blue { blue_pair(t.x, t.y, f as u32) } else { pair(vec2(x as f32, y as f32), f as u32) }
+                sum += sampled(which, point.x, point.y)
+            }
+            means[blue_spot(x, y)] = sum / frames as f32
+        }
+    }
+    let mut error: f32 = 0.0
+    for y in 0..64 {
+        for x in 0..64 {
+            let mut sum: f32 = 0.0
+            for dy in -2..3 { for dx in -2..3 { sum += means[blue_spot(x + dx, y + dy)] } }
+            let off = sum / 25.0 - truth
+            error += off * off
+        }
+    }
+    error / 4096.0
+}
+
+@test
+fn a_sample_a_pixel_averaged_over_a_few_frames_and_blurred_is_nearer_the_truth_with_blue_noise_than_with_gradient_noise() {
+    // Four shapes to sample (a disc, a smaller one off the middle, a smooth ramp, a half-plane), over 1, 2, 4 and 8 frames: the error of all of them added. `gradient`'s
+    // points are a lattice over a pixel's neighbours and frames, which a long average can use (16 frames: it comes out ahead), and that fails at some shapes by a lot; the blue
+    // noise is better in the first frames, the ones a pass that has just lost its history has, and doesn't have the failures.
+    let texels = blue_texels()
+    let mut blue_total: f32 = 0.0
+    let mut gradient_total: f32 = 0.0
+    for which in 0..4 {
+        for frames in [1, 2, 4, 8] {
+            blue_total += blurred_error(which, frames, true, &texels)
+            gradient_total += blurred_error(which, frames, false, &texels)
+        }
+    }
+    assert(blue_total < gradient_total * 0.8, "squared error: blue {blue_total}, gradient {gradient_total}")
+}
