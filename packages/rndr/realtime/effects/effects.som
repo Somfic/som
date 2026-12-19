@@ -137,7 +137,7 @@ fn shade_sprite(g: Glow, u: &Sprites) -> Color<Linear, Translucent> {
 /// The light smoke under `sky` sends on, for each share of it it does: a quarter of the sun's, as much as a puff sends the eye's way whichever way it's lit
 /// from (more from a sun overhead, which lights more of what the eye sees), and the sky's from all round.
 mod fn smoke_light(sky: scene::Sky) -> Vec3 {
-    let sun = vec3(sky.sun_light.r, sky.sun_light.g, sky.sun_light.b) * (0.15 + 0.15 * sky.sun.y.max(0.0))
+    let sun = vec3(sky.light.colour.r, sky.light.colour.g, sky.light.colour.b) * (0.15 + 0.15 * sky.light.way.y.max(0.0))
     sun + sky.harmonics.c0 * 0.2820948
 }
 

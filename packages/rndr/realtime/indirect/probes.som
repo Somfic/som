@@ -259,7 +259,7 @@ fn traced_ray(
     let dir = probe_ray(i, k, counter)
     let mut rng = Random::new(i as u32, 1000 + k, counter)
     let at = grid.position(i)
-    let found = tracing::arriving(scene, materials, lamps, looks, at, dir, sky, sky.sun, lift, 1, false, &mut rng)
+    let found = tracing::arriving(scene, materials, lamps, looks, at, dir, sky, sky.light.way, lift, 1, false, &mut rng)
     let mut light = found.light as Vec3
     if found.hit {
         let near = found.point + found.normal * (grid.spacing * 0.1)
@@ -404,7 +404,7 @@ impl pipeline::Pass<realtime::Frame> for ProbeUpdate {
                 "light probes: {frame.indirect.grid.count()} in a grid of {frame.indirect.grid.across} by {frame.indirect.grid.up} by {frame.indirect.grid.deep}, {frame.indirect.grid.spacing} apart"
             )
         }
-        let retuned = frame.sky.sun.dot(self.sun) < PROBE_MOVED || frame.sky.kind != self.kind
+        let retuned = frame.sky.light.way.dot(self.sun) < PROBE_MOVED || frame.sky.kind != self.kind
         // A new model or sky, or a sun that has moved, has every probe looked at each frame for a few: what the screen probes do for a probe that is new.
         if fresh || retuned { self.warm = 0 }
         let stride = if self.warm < PROBE_WARM { 1 } else { PROBE_EVERY }
@@ -412,7 +412,7 @@ impl pipeline::Pass<realtime::Frame> for ProbeUpdate {
         self.warm += 1
         self.seen = now
         self.at = frame.counter
-        self.sun = frame.sky.sun
+        self.sun = frame.sky.light.way
         self.kind = frame.sky.kind
         let grid = frame.indirect.grid
         let counter = frame.counter

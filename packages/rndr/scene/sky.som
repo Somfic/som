@@ -4,11 +4,15 @@
 // with it (which way, and how bright after the air has had its share) is in it too.
 //
 // There are two ways to make one: a flat gradient from the ground's colour up to the sky's, and an atmosphere,
-// the light of a sun scattered by air the way Earth's does it (single scattering by molecules, which makes the sky
-// blue and a low sun red, and by aerosols, which makes the glow round the sun; ozone takes some of the red). The
-// constants are Hillaire's, as the atmosphere in `ssa` has them. An atmosphere has a time of day: `Sky::sun_at`.
+// the light of a sun scattered by air the way Earth's does it (scattering by molecules, which makes the sky blue and
+// a low sun red, and by aerosols, which makes the glow round the sun; ozone takes some of the red). The constants
+// are Hillaire's, as the atmosphere in `ssa` has them. An atmosphere has a time of day and a moon (`Bodies::at`:
+// where the sun, the moon and the stars are) and a look (`SkyLook`): how far from Earth's air it's pushed for
+// prettier sunsets and sunrises, which is the default, and how bright the moon and the stars are. A scene is lit by
+// the sun, or by the moon when it's the brighter (`Sky::light`).
 
 use som::gpu
+use som::noise
 use wgpu
 
 /// What the sky gives a surface that faces up, and the ground one that faces down: the light of
@@ -49,18 +53,113 @@ pub @const SKY_LEVELS: i32 = 6
 @const OZONE_HALF_WIDTH: f32 = 15000.0
 @const GROUND_ALBEDO: f32 = 0.3
 
-/// The sun's light at the top of the air, as what a matte surface facing it gets (the scenes' sun is such a number),
-/// and how much more light the sky scatters than one scattering of it does: the rest scatters again, and a sky
-/// seen at ground level is brighter than the single scattering of molecules alone (`ssa` has the same gain, 3,
-/// for the limb of a planet seen from space).
+/// The sun's light at the top of the air, as what a matte surface facing it gets (the scenes' sun is such a number).
 @const SUN_TOP: f32 = 1.6
-@const SCATTER_GAIN: f32 = 2.0
+
+/// What a metre of air at the ground scatters of each colour: of molecules (Rayleigh's), and of aerosols (Mie's, the
+/// same for every colour, and a little less than they take: the rest they absorb).
+@const RAYLEIGH: Vec3 = vec3(5.802e-6, 13.558e-6, 33.1e-6)
+@const MIE_SCATTER: f32 = 3.996e-6
+
+/// Light scattered more than once comes from all round a point, from the sky over it, which sees the sun higher
+/// than the point does: as if the sun were this much higher (of the cosine to straight up). What lets the light of
+/// a sun just set reach the air near the ground.
+@const SPREAD: f32 = 0.1
+
+/// How wide the sun's disc is, across, in radians: as wide as the rays and the shadows have it (`tracing::SUN_WIDTH`).
+@const SUN_WIDTH: f32 = 0.05
 
 /// The sun's light at the ground for a gradient sky: warm, as the scenes have always had it.
 pub @const SUN_LIGHT: Color<ColorSpace::Linear> = linear(1.0, 0.93, 0.8) * 1.5
 
 /// The light that's left of the night's sky once the sun is below the horizon.
 @const NIGHT: Vec3 = vec3(0.002, 0.003, 0.006)
+
+/// How far from the equator the sky is seen, in radians: how far the axis the stars turn about is tilted from straight up.
+@const LATITUDE: f32 = 0.87
+
+/// The stars: how many cells a length of 1 of the way to the sky is cut into, each with a star in it or none
+/// (`STAR_SHARE` of them have one), and how wide one is, as the radius of its blur in radians.
+@const STAR_CELLS: f32 = 240.0
+@const STAR_SHARE: f32 = 0.05
+@const STAR_RADIUS: f32 = 0.0008
+
+/// How an atmosphere looks: the light scattered more than once, and how far it's pushed from Earth's air at dusk and
+/// dawn, for sunsets and sunrises prettier than they are. `SkyLook::physical()` is Earth's air as it is,
+/// `SkyLook::default()` the prettier one; every number is the developer's to change.
+@Copy @Eq
+pub struct SkyLook {
+    /// How bright the sky is, times what the air scatters: the scenes are lit by it, and were tuned to a sky this bright.
+    pub brightness: f32
+    /// How much light scattered more than once there is, which is soft and blue and lights the sky after the sun
+    /// has set: 0 for none, a single scattering only.
+    pub multiple: f32
+    /// How much ozone there is, times Earth's: it takes the yellow and the red, and more deepens the blue overhead at
+    /// dusk and the violet after.
+    pub ozone: f32
+    /// How high the sun is, as the sine of how far above the horizon, below which it's dusk (or dawn): the glow, the
+    /// warmth and the saturation show, more as it sinks, all of them below the horizon.
+    pub dusk: f32
+    /// A second, wider glow round a low sun, as if the aerosols scattered forwards less sharply: how much of it (0 for
+    /// none), and how wide (the asymmetry of its lobe, 0 even all round to 1 a point).
+    pub glow: f32
+    pub glow_width: f32
+    /// How much of `warm`, a colour, the aerosols scatter at dusk in place of grey: 0 for grey, as by day, 1 for all of
+    /// it. As bright as grey either way: only its colour counts.
+    pub warmth: f32
+    pub warm: Vec3
+    /// How saturated the sky is at dusk: 1 for as it is, more for more, never past the brightest a colour can be
+    /// without another going below nothing.
+    pub saturation: f32
+    /// How bright the sun's disc is behind what's drawn, as its light spread over the disc: 0 for none, 1 for the sun.
+    pub disc: f32
+    /// How much light the moon gives, full, times the sun: the moon's is four hundred thousand times less, which
+    /// is too dark to see by, so this is what a night looks like; and the colour it's given, the blue a night
+    /// looks to eyes in the dark (only its colour counts, not how bright).
+    pub moonlight: f32
+    pub night: Vec3
+    /// How bright the moon's face is, where the sun lights it, and how wide it is across, in radians.
+    pub moon: f32
+    pub moon_width: f32
+    /// How bright the stars are: 0 for none.
+    pub stars: f32
+}
+
+impl SkyLook {
+    /// Earth's air, as it is: what light scatters more than once, and nothing more. The moon and the stars are as
+    /// bright as in the default, to be seen by.
+    pub fn physical() -> SkyLook = SkyLook {
+        brightness: 1.8
+        multiple: 6.0
+        ozone: 1.0
+        dusk: 0.35
+        glow: 0.0
+        glow_width: 0.35
+        warmth: 0.0
+        warm: vec3(1.0, 0.6, 0.35)
+        saturation: 1.0
+        disc: 1.0
+        moonlight: 0.04
+        night: vec3(0.55, 0.7, 1.0)
+        moon: 0.12
+        moon_width: 0.04
+        stars: 1.0
+    }
+
+    /// Prettier sunsets and sunrises: more ozone, for a deeper blue over the warm horizon, a wide glow round a low sun,
+    /// warmer aerosols, and more saturation at dusk.
+    pub fn default() -> SkyLook = SkyLook { ozone: 1.8, glow: 0.6, warmth: 0.7, saturation: 1.3, ..SkyLook::physical() }
+
+    /// The look without what's pushed at dusk: what the moon's sky is lit with.
+    pub fn plain(&self) -> SkyLook = SkyLook { glow: 0.0, warmth: 0.0, saturation: 1.0, ..*self }
+
+    /// How much it's dusk with the sun the way `sun` is, a length of 1: 0 with the sun high, 1 at the horizon and below.
+    pub fn dusk_of(&self, sun: Vec3) -> f32 {
+        if .dusk <= 0.0 { return 0.0 }
+        let t = (sun.y / .dusk).clamp(0.0, 1.0)
+        1.0 - t * t * (3.0 - 2.0 * t)
+    }
+}
 
 // ---- The atmosphere, as a function of the way it's looked at.
 
@@ -71,12 +170,13 @@ fn densities(height: f32) -> Vec3 {
     vec3((-h / RAYLEIGH_HEIGHT).exp(), (-h / MIE_HEIGHT).exp(), ozone)
 }
 
-/// What a metre of the air takes of each colour of light that goes through it, at those densities.
-fn extinction(d: Vec3) -> Vec3 {
-    let rayleigh = vec3(5.802e-6, 13.558e-6, 33.1e-6) * d.x
+/// What a metre of the air takes of each colour of light that goes through it, at those densities, with `ozone`
+/// times Earth's ozone.
+fn extinction(d: Vec3, ozone: f32) -> Vec3 {
+    let rayleigh = RAYLEIGH * d.x
     let mie = vec3(4.40e-6, 4.40e-6, 4.40e-6) * d.y
-    let ozone = vec3(0.650e-6, 1.881e-6, 0.085e-6) * d.z
-    rayleigh + mie + ozone
+    let absorbed = vec3(0.650e-6, 1.881e-6, 0.085e-6) * (d.z * ozone)
+    rayleigh + mie + absorbed
 }
 
 /// How far a ray goes before it leaves the top of the air, from `r` out from the planet's middle at an angle
@@ -93,9 +193,9 @@ fn meets_the_ground(r: f32, mu: f32) -> bool {
 }
 
 /// How much of each colour of the sun's light is left at height `r` out from the planet's middle, the sun at
-/// cosine `mu_s` to straight up: 0 if the ground is in the way. The air along the way, marched in steps that are
-/// short where it's thick.
-fn sun_left(r: f32, mu_s: f32) -> Vec3 {
+/// cosine `mu_s` to straight up, through air with `ozone` times Earth's ozone: 0 if the ground is in the way. The air
+/// along the way, marched in steps that are short where it's thick.
+fn sun_left(r: f32, mu_s: f32, ozone: f32) -> Vec3 {
     if meets_the_ground(r, mu_s) { return vec3(0.0, 0.0, 0.0) }
     let length = to_the_top(r, mu_s)
     let mut depth = vec3(0.0, 0.0, 0.0)
@@ -105,7 +205,7 @@ fn sun_left(r: f32, mu_s: f32) -> Vec3 {
         let at = length * f * f
         let middle = (before + at) * 0.5
         let rt = (r * r + 2.0 * r * mu_s * middle + middle * middle).sqrt()
-        depth = depth + extinction(densities(rt - GROUND_RADIUS)) * (at - before)
+        depth = depth + extinction(densities(rt - GROUND_RADIUS), ozone) * (at - before)
         before = at
     }
     vec3((-depth.x).exp(), (-depth.y).exp(), (-depth.z).exp())
@@ -113,18 +213,40 @@ fn sun_left(r: f32, mu_s: f32) -> Vec3 {
 
 fn rayleigh_phase(nu: f32) -> f32 = 3.0 / (16.0 * f32::PI) * (1.0 + nu * nu)
 
-/// Cornette-Shanks, for the glow round the sun.
-fn mie_phase(nu: f32) -> f32 {
-    let g = MIE_ASYMMETRY
+/// Cornette-Shanks, for the glow round the sun: `g` how far forwards it scatters.
+fn mie_phase(nu: f32, g: f32) -> f32 {
     let g2 = g * g
     let base = 1.0 + g2 - 2.0 * g * nu
     3.0 / (8.0 * f32::PI) * (1.0 - g2) * (1.0 + nu * nu) / ((2.0 + g2) * base * base.sqrt())
 }
 
+/// The light scattered more than once that reaches a point of air at height `r` out from the planet's middle, at
+/// densities `d`, the sun at cosine `mu_s` to straight up, from all round it alike: the sun's light (less what's
+/// lost on the way, the sun as if a little higher, `SPREAD`) that the air over the point scatters, `multiple` times.
+fn scattered_round(r: f32, mu_s: f32, d: Vec3, look: SkyLook) -> Vec3 {
+    let raised = (mu_s + SPREAD) / (1.0 + SPREAD)
+    if raised <= 0.0 || look.multiple <= 0.0 { return vec3(0.0, 0.0, 0.0) }
+    let lit = sun_left(r, raised, look.ozone)
+    // How much of the light coming down the air over the point scatters on the way, each colour.
+    let over = RAYLEIGH * (RAYLEIGH_HEIGHT * d.x) + vec3(MIE_SCATTER, MIE_SCATTER, MIE_SCATTER) * (MIE_HEIGHT * d.y)
+    let scattered_over = vec3(1.0 - (-over.x).exp(), 1.0 - (-over.y).exp(), 1.0 - (-over.z).exp())
+    lit * scattered_over * (raised * look.multiple / (4.0 * f32::PI))
+}
+
+/// `c` with its colour made `saturation` times as strong about its brightness, but no further than takes its weakest
+/// colour to 0, so a colour already as strong as it goes keeps its hue.
+mod fn saturated(c: Vec3, saturation: f32) -> Vec3 {
+    let y = c.x * 0.2126 + c.y * 0.7152 + c.z * 0.0722
+    let low = c.x.min(c.y).min(c.z)
+    let most = if low < y { y / (y - low) } else { saturation }
+    let s = saturation.min(most)
+    vec3(y + (c.x - y) * s, y + (c.y - y) * s, y + (c.z - y) * s)
+}
+
 /// The light scattered towards the eye from the air along `dir` (a length of 1), `sun` (a length of 1) being the
-/// way to the sun: the sun's light at the top, `SUN_TOP`, scattered once. From just above the ground, up to the
-/// top of the air or to the ground, whichever the ray meets first.
-fn scattered(dir: Vec3, sun: Vec3) -> Vec3 {
+/// way to the sun: the sun's light at the top, `SUN_TOP`, scattered once and more than once (`scattered_round`),
+/// with `look`'s dusk. From just above the ground, up to the top of the air or to the ground, whichever the ray meets first.
+fn scattered(dir: Vec3, sun: Vec3, look: SkyLook) -> Vec3 {
     let r = GROUND_RADIUS + EYE_HEIGHT
     let mu = dir.y
     let mut length = to_the_top(r, mu)
@@ -133,6 +255,11 @@ fn scattered(dir: Vec3, sun: Vec3) -> Vec3 {
         length = -b - (b * b - r * r + GROUND_RADIUS * GROUND_RADIUS).max(0.0).sqrt()
     }
     let nu = dir.dot(sun)
+    let dusk = look.dusk_of(sun)
+    // The aerosols' colour at dusk, as bright as grey, and their glow: the sharp one round the sun and the wide one.
+    let warm = look.warm / (look.warm.x * 0.2126 + look.warm.y * 0.7152 + look.warm.z * 0.0722).max(0.0001)
+    let tint = vec3(1.0, 1.0, 1.0) + (warm - vec3(1.0, 1.0, 1.0)) * (look.warmth * dusk)
+    let glow = mie_phase(nu, MIE_ASYMMETRY) + mie_phase(nu, look.glow_width) * (look.glow * dusk)
     let mut seen = vec3(0.0, 0.0, 0.0)
     let mut through = vec3(1.0, 1.0, 1.0)
     let mut before = 0.0
@@ -144,37 +271,38 @@ fn scattered(dir: Vec3, sun: Vec3) -> Vec3 {
         let rt = (r * r + 2.0 * r * mu * middle + middle * middle).sqrt()
         let mu_s = (r * sun.y + middle * nu) / rt
         let d = densities(rt - GROUND_RADIUS)
-        let e = extinction(d)
+        let e = extinction(d, look.ozone)
         let here = (vec3(-e.x, -e.y, -e.z) * step)
         let step_through = vec3(here.x.exp(), here.y.exp(), here.z.exp())
-        let scatter = vec3(5.802e-6, 13.558e-6, 33.1e-6) * (d.x * rayleigh_phase(nu))
-            + vec3(3.996e-6, 3.996e-6, 3.996e-6) * (d.y * mie_phase(nu))
-        let sunlit = sun_left(rt, mu_s)
+        let molecules = RAYLEIGH * d.x
+        let aerosols = tint * (MIE_SCATTER * d.y)
+        let once = (molecules * rayleigh_phase(nu) + aerosols * glow) * sun_left(rt, mu_s, look.ozone)
+        let more = (molecules + aerosols) * scattered_round(rt, mu_s, d, look)
         // What's scattered here, of what arrives, less what's lost to the eye before the end of the step.
         let kept = vec3(
             (1.0 - step_through.x) / e.x.max(0.0000001)
             (1.0 - step_through.y) / e.y.max(0.0000001)
             (1.0 - step_through.z) / e.z.max(0.0000001)
         )
-        seen = seen + through * scatter * sunlit * kept * (SUN_TOP * f32::PI)
+        seen = seen + through * (once + more) * kept * (SUN_TOP * f32::PI)
         through = through * step_through
         before = at
     }
-    seen * SCATTER_GAIN
+    saturated(seen * look.brightness, 1.0 + (look.saturation - 1.0) * dusk)
 }
 
-/// The atmosphere's light along `dir`, a length of 1, with the sun the way `sun` is (a length of 1): the sky above
-/// the horizon, and below it the ground, lit by the sun and the sky; and the night's, once the sun has gone.
-mod fn atmosphere_light(dir: Vec3, sun: Vec3) -> Vec3 {
-    let sky = scattered(vec3(dir.x, dir.y.max(0.0), dir.z).normalized, sun)
+/// The atmosphere's light along `dir`, a length of 1, with the sun the way `sun` is (a length of 1) and `look`: the
+/// sky above the horizon, and below it the ground, lit by the sun and the sky; and the night's, once the sun has gone.
+mod fn atmosphere_light(dir: Vec3, sun: Vec3, look: SkyLook) -> Vec3 {
+    let sky = scattered(vec3(dir.x, dir.y.max(0.0), dir.z).normalized, sun, look)
     if dir.y >= 0.0 {
         return sky + NIGHT
     }
-    // Under the horizon: the ground, which is lit by the sun where it faces it, and by the sky, about as bright as
-    // the sky overhead.
-    let sun_there = sun_left(GROUND_RADIUS + EYE_HEIGHT, sun.y) * (SUN_TOP * sun.y.max(0.0))
-    let overhead = scattered(vec3(0.0, 1.0, 0.0), sun)
-    let ground = (sun_there + overhead) * GROUND_ALBEDO + NIGHT
+    // Under the horizon: the ground, which is lit by the sun where it faces it, and by the sky, about half as bright
+    // as the sky at the horizon over it (not marched overhead as well: the shader that makes a sky, the sun's and the
+    // moon's, would be more than Metal's compiler will take).
+    let sun_there = sun_left(GROUND_RADIUS + EYE_HEIGHT, sun.y, look.ozone) * (SUN_TOP * sun.y.max(0.0))
+    let ground = (sun_there + sky * 0.5) * GROUND_ALBEDO + NIGHT
     // Blended over a few degrees at the horizon, so there's no line.
     let t = (-dir.y / 0.05).clamp(0.0, 1.0)
     sky + NIGHT + (ground - sky - NIGHT) * (t * t * (3.0 - 2.0 * t))
@@ -189,9 +317,96 @@ mod fn gradient_light(dir: Vec3) -> Vec3 {
     vec3(c.r, c.g, c.b)
 }
 
-/// The light of a sky of `kind` along `dir`: where nothing is, a ray that escapes finds this.
-mod fn light_of(kind: i32, dir: Vec3, sun: Vec3) -> Vec3 {
-    if kind == SkyKind::Atmosphere as i32 { atmosphere_light(dir, sun) } else { gradient_light(dir) }
+/// What the moon's light is, at the top of the air, times the sun's: as much as `look` says when it's full, less as
+/// less of it is lit (as the square of the share lit, as a moon half lit is much less than half as bright), and the
+/// colour of a night.
+fn moon_strength(bodies: Bodies, look: SkyLook) -> Vec3 {
+    let lit = bodies.moon_lit()
+    let tint = look.night / (look.night.x * 0.2126 + look.night.y * 0.7152 + look.night.z * 0.0722).max(0.0001)
+    tint * (look.moonlight * lit * lit)
+}
+
+/// The light along `dir`, a length of 1, of an atmosphere lit by the sun and the moon of `bodies`, with `look`: the
+/// sun's sky, and the moon's, as the sun's would be from where the moon is, but dimmer, of the colour of a night, and
+/// with nothing pushed at dusk.
+mod fn sky_light(dir: Vec3, bodies: Bodies, look: SkyLook) -> Vec3 {
+    let by_sun = atmosphere_light(dir, bodies.sun, look)
+    let strength = moon_strength(bodies, look)
+    if bodies.moon.y < -0.2 || strength.x + strength.y + strength.z <= 0.0 { return by_sun }
+    // The night's own light is in the sun's already.
+    by_sun + (atmosphere_light(dir, bodies.moon, look.plain()) - NIGHT) * strength
+}
+
+/// The light of a sky of `kind` along `dir`, an atmosphere's lit by `bodies` with `look`: where nothing is, a ray that
+/// escapes finds this.
+mod fn light_of(kind: i32, dir: Vec3, bodies: Bodies, look: SkyLook) -> Vec3 {
+    if kind == SkyKind::Atmosphere as i32 { sky_light(dir, bodies, look) } else { gradient_light(dir) }
+}
+
+/// `v` turned by `angle` radians about `axis`, a length of 1 (Rodrigues').
+fn turned(v: Vec3, axis: Vec3, angle: f32) -> Vec3 {
+    let c = angle.cos()
+    let s = angle.sin()
+    v * c + axis.cross(v) * s + axis * (axis.dot(v) * (1.0 - c))
+}
+
+/// The stars' light along `dir`, a length of 1, the stars turned as `bodies` says: a star in some of the cells the
+/// way to the sky is cut into, somewhere in it, brighter or fainter, bluer or redder, a soft point.
+fn stars_along(dir: Vec3, bodies: Bodies) -> Vec3 {
+    let d = turned(dir, bodies.pole, -bodies.turn)
+    let p = d * STAR_CELLS
+    let corner = vec3(p.x.floor(), p.y.floor(), p.z.floor())
+    if noise::cell(corner, 1.0) > STAR_SHARE { return vec3(0.0, 0.0, 0.0) }
+    // Where in its cell (kept off its sides, so a star's blur is all in the cell), how bright and what colour.
+    let place = vec3(
+        noise::cell(corner + vec3(101.0, 0.0, 0.0), 1.0)
+        noise::cell(corner + vec3(0.0, 211.0, 0.0), 1.0)
+        noise::cell(corner + vec3(0.0, 0.0, 307.0), 1.0)
+    )
+        * 0.5
+        + vec3(0.25, 0.25, 0.25)
+    let centre = ((corner + place) / STAR_CELLS).normalized
+    let off = (d - centre).length / STAR_RADIUS
+    // Few bright and many faint: a high power of an even number.
+    let pick = noise::cell(corner + vec3(401.0, 409.0, 0.0), 1.0)
+    let bright = pick * pick * pick * pick * 0.2 + 0.004
+    let warmth = noise::cell(corner + vec3(0.0, 503.0, 509.0), 1.0)
+    let colour = vec3(0.75, 0.85, 1.0) + (vec3(1.0, 0.85, 0.65) - vec3(0.75, 0.85, 1.0)) * warmth
+    colour * (bright * (-off * off).exp())
+}
+
+/// The moon's face along `dir`, a length of 1, with the sun and the moon of `bodies` and `look`: how much of the way
+/// is the moon (0 off it, 1 on it, between at its edge) and the light of it, lit by the sun as a dusty ball is (more
+/// evenly than a matte one, Lommel-Seeliger's), with seas darker than its highlands, and dimmed and reddened by the
+/// air between, as the sun is.
+fn moon_along(dir: Vec3, bodies: Bodies, look: SkyLook) -> Vec4 {
+    let moon = bodies.moon
+    let radius = look.moon_width * 0.5
+    let along = dir.dot(moon)
+    if along <= 0.0 || look.moon <= 0.0 { return vec4(0.0, 0.0, 0.0, 0.0) }
+    let helper = if moon.y.abs() < 0.99 { vec3(0.0, 1.0, 0.0) } else { vec3(1.0, 0.0, 0.0) }
+    let across = helper.cross(moon).normalized
+    let up = moon.cross(across)
+    let off = dir - moon * along
+    let u = off.dot(across) / radius
+    let v = off.dot(up) / radius
+    let out = (u * u + v * v).sqrt()
+    if out >= 1.0 { return vec4(0.0, 0.0, 0.0, 0.0) }
+    let edge = ((1.0 - out) / 0.04).clamp(0.0, 1.0)
+    // The ball's surface where the way meets it, facing the eye, and how it faces the sun.
+    let towards_eye = (1.0 - out * out).max(0.0).sqrt()
+    let n = across * u + up * v - moon * towards_eye
+    let to_sun = n.dot(bodies.sun).max(0.0)
+    let shade = 2.0 * to_sun / (to_sun + towards_eye).max(0.0001)
+    // The seas: two sizes of smooth noise, eased in, so their edges are soft; and a finer roughness all over.
+    let seas = noise::value(vec3(u * 1.4 + 3.1, v * 1.4 + 7.3, 0.5)) * 0.65
+        + noise::value(vec3(u * 3.1, v * 3.1, 4.5)) * 0.35
+    let rough = noise::value(vec3(u * 7.0, v * 7.0, 2.5))
+    let t = ((seas - 0.4) / 0.25).clamp(0.0, 1.0)
+    let ground = 1.0 - 0.4 * (t * t * (3.0 - 2.0 * t)) - 0.1 * rough
+    let through = sun_left(GROUND_RADIUS + EYE_HEIGHT, moon.y, look.ozone)
+    let light = vec3(1.0, 0.96, 0.9) * through * (look.moon * shade * ground)
+    vec4(light.x, light.y, light.z, edge)
 }
 
 // ---- The cube, and what's made from it.
@@ -226,9 +441,9 @@ pub struct Harmonics {
 impl Copy for Harmonics {}
 
 impl Harmonics {
-    /// The irradiance of a sky of `kind` with the sun the way `sun` is, over `PROJECTED` by `PROJECTED` directions on
+    /// The irradiance of a sky of `kind` lit by `bodies`, with `look`, over `PROJECTED` by `PROJECTED` directions on
     /// each side of a cube.
-    pub fn of(kind: SkyKind, sun: Vec3) -> Harmonics {
+    pub fn of(kind: SkyKind, bodies: Bodies, look: SkyLook) -> Harmonics {
         let mut sum = [vec3(0.0, 0.0, 0.0); 9]
         for face in 0..6 {
             for row in 0..PROJECTED {
@@ -241,7 +456,7 @@ impl Harmonics {
                     let spread = 1.0 + s * s + t * t
                     let weight = 4.0 / (PROJECTED * PROJECTED) as f32 / (spread * spread.sqrt())
                     let d = way.normalized
-                    let seen = light_of(kind as i32, d, sun) * weight
+                    let seen = light_of(kind as i32, d, bodies, look) * weight
                     let basis = basis(d)
                     for i in 0..9 {
                         sum[i] = sum[i] + seen * basis[i]
@@ -295,17 +510,70 @@ fn basis(d: Vec3) -> [f32; 9] {
     ]
 }
 
+/// The light a sky lights a scene by, as one light far away: which way it comes from (a length of 1) and what it
+/// gives a matte surface facing it, with the air's share taken, red where it's low. The sun's, or the moon's when the
+/// moon's is the brighter.
+pub struct SkyLight {
+    pub way: Vec3
+    pub colour: Color<ColorSpace::Linear>
+}
+
+impl Copy for SkyLight {}
+
+/// Where the sun and the moon are in a sky, and the stars.
+pub struct Bodies {
+    /// Which way the sun and the moon are, each a length of 1.
+    pub sun: Vec3
+    pub moon: Vec3
+    /// The axis the stars turn about, a length of 1, and how far they've turned about it, in radians.
+    pub pole: Vec3
+    pub turn: f32
+}
+
+impl Copy for Bodies {}
+
+impl Bodies {
+    /// Just a sun, the way `sun` is (any length): the moon under the ground, the stars as they are.
+    pub fn of_sun(sun: Vec3) -> Bodies = Bodies {
+        sun: sun.normalized
+        moon: vec3(0.0, -1.0, 0.0)
+        pole: vec3(0.0, 1.0, 0.0)
+        turn: 0.0
+    }
+
+    /// The sun, the moon and the stars at `hour` (0 to 24, 12 the middle of the day) for a scene whose sun is `noon`
+    /// at noon (`Sky::sun_at`), the moon `phase` of the way round from the sun (0 new, beside the sun, 0.5 full,
+    /// opposite it): the moon goes the sun's way, that much of a day behind it, so it's up in the day as well, and the
+    /// stars turn once a day about an axis tilted towards where the sun isn't at noon.
+    pub fn at(noon: Vec3, hour: f32, phase: f32) -> Bodies {
+        let n = noon.normalized
+        let flat = vec3(n.x, 0.0, n.z)
+        let away = if flat.length > 0.0001 { -flat.normalized } else { vec3(0.0, 0.0, 1.0) }
+        Bodies {
+            sun: Sky::sun_at(noon, hour)
+            moon: Sky::sun_at(noon, hour - 24.0 * phase)
+            pole: (away * LATITUDE.cos() + vec3(0.0, 1.0, 0.0) * LATITUDE.sin()).normalized
+            turn: 2.0 * f32::PI * hour / 24.0
+        }
+    }
+
+    /// How much of the moon's face that faces the eye is lit, the sun lighting it from where it is: 0 new, 1 full.
+    pub fn moon_lit(&self) -> f32 = (1.0 - .sun.dot(.moon)) * 0.5
+}
+
 /// A sky, ready to look up: its cube (level 0 the sky itself, each after it filtered for a rougher surface, which a
-/// shine looks up), its irradiance, and the sun that goes with it. What a renderer holds a copy of.
+/// shine looks up), its irradiance, the light that goes with it and the sun and moon in it. What a renderer holds a
+/// copy of.
 pub struct Sky {
     pub cube: gpu::Cube<Color<Translucent, Linear>>
     pub harmonics: Harmonics
-    /// Which way the sun is, a length of 1, and the light it gives a matte surface facing it, with the air's share
-    /// taken: red where it's low.
-    pub sun: Vec3
-    pub sun_light: Color<ColorSpace::Linear>
-    /// How it was made: a `SkyKind`'s number, as the GPU is given it.
+    /// The light the scene is lit by: the sun's, or by night the moon's.
+    pub light: SkyLight
+    /// Where the sun, the moon and the stars are.
+    pub bodies: Bodies
+    /// How it was made: a `SkyKind`'s number, as the GPU is given it, and an atmosphere's look.
     pub kind: i32
+    pub look: SkyLook
     /// The air, which light has to go through (`Fog`): none until `SkyMaker::set_fog` says.
     pub fog: Fog
 }
@@ -317,11 +585,58 @@ impl Sky {
     /// down it: not a length of 1.
     pub fn face_direction(face: i32, uv: Vec2) -> Vec3 = face_direction(face, uv)
 
-    /// How much of each colour of the sun's light gets through the air to the ground, the sun the way `sun` is:
-    /// what makes a low sun red.
-    pub fn sun_light_through_air(sun: Vec3) -> Color<ColorSpace::Linear> {
-        let left = sun_left(GROUND_RADIUS + EYE_HEIGHT, sun.y) * SUN_TOP
+    /// How much of each colour of the sun's light gets through the air to the ground, the sun the way `sun` is,
+    /// through air with `look`'s ozone: what makes a low sun red.
+    pub fn sun_light_through_air(sun: Vec3, look: SkyLook) -> Color<ColorSpace::Linear> {
+        let left = sun_left(GROUND_RADIUS + EYE_HEIGHT, sun.y, look.ozone) * SUN_TOP
         linear(left.x, left.y, left.z)
+    }
+
+    /// The light the sun and the moon of `bodies` light a scene by, under an atmosphere with `look`: the sun's, as the
+    /// air leaves it, or the moon's when it's the brighter.
+    pub fn light_of_bodies(bodies: Bodies, look: SkyLook) -> SkyLight {
+        let by_sun = Sky::sun_light_through_air(bodies.sun, look)
+        let strength = moon_strength(bodies, look)
+        let left = Sky::sun_light_through_air(bodies.moon, look)
+        let by_moon = linear(left.r * strength.x, left.g * strength.y, left.b * strength.z)
+        let bright = (c: Color<ColorSpace::Linear>) => c.r * 0.2126 + c.g * 0.7152 + c.b * 0.0722
+        if bright(by_moon) > bright(by_sun) { SkyLight { way: bodies.moon, colour: by_moon } } else {
+            SkyLight { way: bodies.sun, colour: by_sun }
+        }
+    }
+
+    /// What's seen along `dir` (a length of 1) where nothing is drawn: the sky, and on an atmosphere's the stars, the
+    /// moon's face in front of them and the sun's disc, as bright as its light spread over it (times `look.disc`),
+    /// darker towards its edge as the sun's is; none of them below the horizon. Not what a ray that escapes finds
+    /// (`cube`): the disc's light is the sun's, which a surface has from the sun itself, and the stars and the moon's
+    /// face are too small to light anything.
+    pub fn background(&self, dir: Vec3) -> Vec3 {
+        let behind = .cube.sample_lod(dir, 0.0) as Vec4
+        let sky = vec3(behind.x, behind.y, behind.z)
+        if .kind != SkyKind::Atmosphere as i32 || dir.y < 0.0 { return sky }
+        let bodies = .bodies
+        let sun = bodies.sun
+        let mut seen = sky
+        // The stars, fewer near the horizon, where there's more air, and only once the sun is low; the moon in front.
+        if .look.stars > 0.0 {
+            let dark = ((0.1 - sun.y) / 0.25).clamp(0.0, 1.0)
+            let high = (dir.y / 0.15).clamp(0.0, 1.0)
+            seen = seen + stars_along(dir, bodies) * (.look.stars * dark * high)
+        }
+        let face = moon_along(dir, bodies, .look)
+        if face.w > 0.0 {
+            seen = seen + (sky + vec3(face.x, face.y, face.z) - seen) * face.w
+        }
+        if .look.disc <= 0.0 { return seen }
+        let radius = SUN_WIDTH * 0.5
+        let off = dir.dot(sun).clamp(-1.0, 1.0).acos() / radius
+        if off >= 1.0 { return seen }
+        // Limb darkening, `1 - 0.6 (1 - cos)` across the disc, over its average, 0.8; the edge a little soft, so it isn't jagged.
+        let facing = (1.0 - off * off).max(0.0).sqrt()
+        let limb = (1.0 - 0.6 * (1.0 - facing)) / 0.8
+        let edge = ((1.0 - off) / 0.08).clamp(0.0, 1.0)
+        let light = sun_left(GROUND_RADIUS + EYE_HEIGHT, sun.y, .look.ozone) * (SUN_TOP / (f32::PI * radius * radius))
+        seen + light * (limb * edge * .look.disc)
     }
 
     /// Which way the sun is at `hour` (0 to 24, 12 the middle of the day), for a scene whose sun is `noon` at noon
@@ -338,13 +653,14 @@ impl Sky {
     }
 }
 
-/// Which side of a cube is drawn, how rough the surface its level is for, and the sky it's from: the way to the
-/// sun and which kind, for the first drawing; the first cube, for the others.
+/// Which side of a cube is drawn, how rough the surface its level is for, and the sky it's from: the sun and moon
+/// and which kind, for the first drawing; the first cube, for the others.
 struct Side {
     pub face: i32
     pub roughness: f32
     pub kind: i32
-    pub sun: Vec3
+    pub bodies: Bodies
+    pub look: SkyLook
     pub source: gpu::Cube<Color<Translucent, Linear>>
 }
 
@@ -362,7 +678,7 @@ fn square(c: Square, s: &Side) -> gpu::Vertex<Vec2> {
 
 /// A pixel of a side of the first cube: the sky itself along its direction.
 fn made(uv: Vec2, s: &Side) -> Color<ColorSpace::Linear> {
-    let light = light_of(s.kind, face_direction(s.face, uv).normalized, s.sun)
+    let light = light_of(s.kind, face_direction(s.face, uv).normalized, s.bodies, s.look)
     linear(light.x, light.y, light.z)
 }
 
@@ -431,7 +747,8 @@ impl SkyMaker {
         ]
         let source: gpu::Cube<Color<Translucent, Linear>> = gpu.cube(SKY_SIZE, 1)
         let cube: gpu::Cube<Color<Translucent, Linear>> = gpu.cube(SKY_SIZE, SKY_LEVELS)
-        let sun = vec3(0.0, 1.0, 0.0)
+        let bodies = Bodies::of_sun(vec3(0.0, 1.0, 0.0))
+        let look = SkyLook::default()
         let mut maker = SkyMaker {
             source,
             made: wgpu::Material::new(square, made)
@@ -439,14 +756,15 @@ impl SkyMaker {
             mesh: gpu.mesh(&corners, &[0, 1, 2, 0, 2, 3])
             sky: Sky {
                 cube,
-                harmonics: Harmonics::of(SkyKind::Gradient, sun)
-                sun
-                sun_light: SUN_LIGHT
+                harmonics: Harmonics::of(SkyKind::Gradient, bodies, look)
+                light: SkyLight { way: bodies.sun, colour: SUN_LIGHT }
+                bodies
                 kind: SkyKind::Gradient as i32
+                look
                 fog: Fog::off()
             }
         }
-        maker.make(gpu, SkyKind::Gradient, vec3(0.3, 1.0, 0.15).normalized)
+        maker.make(gpu, SkyKind::Gradient, Bodies::of_sun(vec3(0.3, 1.0, 0.15)), look)
         maker
     }
 
@@ -458,17 +776,17 @@ impl SkyMaker {
         self.sky.fog = fog
     }
 
-    /// Makes a sky of `kind` with the sun the way `towards_sun` is, which then is what `sky` gives: for a gradient
-    /// the sun is where it's said and as warm as it always was, for an atmosphere it's as the air leaves it.
-    pub fn make(&mut self, gpu: &mut wgpu::Gpu, kind: SkyKind, towards_sun: Vec3) {
-        let sun = towards_sun.normalized
+    /// Makes a sky of `kind` with the sun and the moon of `bodies`, an atmosphere looking as `look` says, which then
+    /// is what `sky` gives: for a gradient the light is the sun's, where it's said and as warm as it always was, for an
+    /// atmosphere the sun's or the moon's, as the air leaves it (`Sky::light_of_bodies`).
+    pub fn make(&mut self, gpu: &mut wgpu::Gpu, kind: SkyKind, bodies: Bodies, look: SkyLook) {
         for face in 0..6 {
             // The cube it draws into isn't bound too: a texture can't be read and drawn to in one pass.
             self.made.draw(
                 gpu
                 wgpu::Face { cube: self.source, face, level: 0 }
                 &self.mesh
-                Side { face, roughness: 0.0, kind: kind as i32, sun, source: self.sky.cube }
+                Side { face, roughness: 0.0, kind: kind as i32, bodies, look, source: self.sky.cube }
             )
         }
         for level in 0..SKY_LEVELS {
@@ -478,17 +796,20 @@ impl SkyMaker {
                     gpu
                     wgpu::Face { cube: self.sky.cube, face, level }
                     &self.mesh
-                    Side { face, roughness, kind: kind as i32, sun, source: self.source }
+                    Side { face, roughness, kind: kind as i32, bodies, look, source: self.source }
                 )
             }
         }
-        let sun_light = if kind == SkyKind::Atmosphere { Sky::sun_light_through_air(sun) } else { SUN_LIGHT }
+        let light = if kind == SkyKind::Atmosphere { Sky::light_of_bodies(bodies, look) } else {
+            SkyLight { way: bodies.sun, colour: SUN_LIGHT }
+        }
         self.sky = Sky {
             cube: self.sky.cube
-            harmonics: Harmonics::of(kind, sun)
-            sun
-            sun_light
+            harmonics: Harmonics::of(kind, bodies, look)
+            light
+            bodies
             kind: kind as i32
+            look
             fog: self.sky.fog
         }
     }

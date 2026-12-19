@@ -488,6 +488,8 @@ fn anti_aliasing_options(ctx: CuiCtx, _dev: &Dev, rt: &mut realtime::Frame) {
         s.post.bloom.blur = bloom_blur_of(choose(ctx, "Bloom blur", &blur_names, s.post.bloom.blur as i32))
     }
     post_slider(ctx, "Exposure bias", &mut s.post.grade.exposure, -3.0, 3.0, 0.05)
+    post_slider(ctx, "Sky in exposure", &mut s.post.metering.sky, 0.0, 1.0, 0.01)
+    post_slider(ctx, "Darker in the dark", &mut s.post.metering.dimming, 0.0, 1.0, 0.01)
     post_slider(ctx, "Temperature", &mut s.post.grade.temperature, -1.0, 1.0, 0.01)
     post_slider(ctx, "Tint", &mut s.post.grade.tint, -1.0, 1.0, 0.01)
     post_slider(ctx, "Contrast", &mut s.post.grade.contrast, 0.5, 1.8, 0.01)
@@ -1275,7 +1277,7 @@ pub fn shadow_map_picture(ctx: CuiCtx, rt: &realtime::Frame, shadow_image: usize
     }
 }
 
-/// The air's settings, as the sky and the fog take them: which sky, the time of day for an atmosphere, how thick the haze is, how bright the shafts of light in it
+/// The air's settings, as the sky and the fog take them: which sky, the time of day and the look for an atmosphere (`sky_look_options`), how thick the haze is, how bright the shafts of light in it
 /// and how broken up into clouds. A card for the Inspector panel, among others in a column.
 pub fn atmosphere_card(ctx: CuiCtx, dev: &mut Dev, air: &mut Atmosphere) {
     let plain: CuiPropOpts = zeroed()
@@ -1297,6 +1299,8 @@ pub fn atmosphere_card(ctx: CuiCtx, dev: &mut Dev, air: &mut Atmosphere) {
             time.format = "%.1f"
             time.suffix = "h"
             if cui_prop_float_ex(ctx, "Time of day", &mut hour, &time) { air.hour = hour.clamp(0.0, 24.0) }
+            post_slider(ctx, "Moon phase", &mut air.moon_phase, 0.0, 1.0, 0.01)
+            sky_look_options(ctx, &mut air.look)
         }
         // The air, whatever the sky: never thinner than a faint haze, which gives the sun faint shafts.
         let mut haze = air.haze
@@ -1326,6 +1330,49 @@ pub fn atmosphere_card(ctx: CuiCtx, dev: &mut Dev, air: &mut Atmosphere) {
         card_body_end(ctx)
     }
     card_end(ctx)
+}
+
+/// An atmosphere's look (`scene::SkyLook`): how bright the sky is and how much light scatters more than once, the ozone, and how far a sunset and a sunrise are pushed from Earth's
+/// air (when it's dusk, the wide glow, the warm aerosols, the saturation), the sun's disc, the moon's light and face, the stars; and buttons back to the default look and to Earth's air as it is.
+fn sky_look_options(ctx: CuiCtx, look: &mut scene::SkyLook) {
+    let mut l = *look
+    post_slider(ctx, "Sky brightness", &mut l.brightness, 0.0, 4.0, 0.05)
+    post_slider(ctx, "Multiple scattering", &mut l.multiple, 0.0, 20.0, 0.1)
+    post_slider(ctx, "Ozone", &mut l.ozone, 0.0, 4.0, 0.05)
+    post_slider(ctx, "Dusk below", &mut l.dusk, 0.0, 1.0, 0.01)
+    post_slider(ctx, "Dusk glow", &mut l.glow, 0.0, 3.0, 0.05)
+    post_slider(ctx, "Dusk glow width", &mut l.glow_width, 0.0, 0.9, 0.01)
+    post_slider(ctx, "Dusk warmth", &mut l.warmth, 0.0, 1.0, 0.01)
+    let mut warm: CuiPropOpts = zeroed()
+    warm.min = 0.0
+    warm.max = 1.0
+    warm.step = 0.01
+    warm.format = "%.2f"
+    warm.tooltip = "the colour the aerosols scatter at dusk, as much as the warmth says: only its colour counts, not how bright"
+    let mut colour = l.warm
+    if cui_prop_vec_ex(ctx, "Dusk colour", &mut colour.x, 3, &warm) {
+        l.warm = vec3(colour.x.clamp(0.0, 1.0), colour.y.clamp(0.0, 1.0), colour.z.clamp(0.0, 1.0))
+    }
+    post_slider(ctx, "Dusk saturation", &mut l.saturation, 0.0, 3.0, 0.01)
+    post_slider(ctx, "Sun disc", &mut l.disc, 0.0, 2.0, 0.01)
+    post_slider(ctx, "Moonlight", &mut l.moonlight, 0.0, 0.3, 0.001)
+    let mut night: CuiPropOpts = zeroed()
+    night.min = 0.0
+    night.max = 1.0
+    night.step = 0.01
+    night.format = "%.2f"
+    night.tooltip = "the colour the moon's light is given, the blue a night looks: only its colour counts, not how bright"
+    let mut tint = l.night
+    if cui_prop_vec_ex(ctx, "Night colour", &mut tint.x, 3, &night) {
+        l.night = vec3(tint.x.clamp(0.0, 1.0), tint.y.clamp(0.0, 1.0), tint.z.clamp(0.0, 1.0))
+    }
+    post_slider(ctx, "Moon face", &mut l.moon, 0.0, 2.0, 0.01)
+    post_slider(ctx, "Moon size", &mut l.moon_width, 0.005, 0.15, 0.001)
+    post_slider(ctx, "Stars", &mut l.stars, 0.0, 4.0, 0.05)
+    let plain: CuiButtonOpts = zeroed()
+    if cui_button_ex(ctx, "Prettier sunsets", &plain) { l = scene::SkyLook::default() }
+    if cui_button_ex(ctx, "Earth's air", &plain) { l = scene::SkyLook::physical() }
+    *look = l
 }
 
 /// One row of the CPU panel: its name, its time in a column of a width of its own, a bar of its share of the longest, and below it what more there is to say. A row that only waits is faint.

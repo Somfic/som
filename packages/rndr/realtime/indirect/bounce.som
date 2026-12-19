@@ -56,7 +56,7 @@ fn traced_bounce(
         origin
         dir
         sky
-        sky.sun
+        sky.light.way
         lift
         BOUNCE_SURFACES
         false

@@ -1,8 +1,8 @@
-/// The light of a pixel of what's drawn, with the sky behind where nothing was: what the target
+/// The light of a pixel of what's drawn, with the sky (and the sun's disc) behind where nothing was: what the target
 /// holds is premultiplied, so what's behind is the share its alpha leaves.
 fn composed(drawn: Vec4, dir: Vec3, sky: &scene::Sky) -> Vec4 {
     let behind = 1.0 - drawn.w
-    let light = sky.cube.sample_lod(dir, 0.0) as Vec4
+    let light = sky.background(dir)
     vec4(drawn.x + light.x * behind, drawn.y + light.y * behind, drawn.z + light.z * behind, 1.0)
 }
 

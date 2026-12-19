@@ -26,11 +26,14 @@ pub struct Motion {
     pub previous: gbuffer::History
 }
 
-/// The light the exposure is measured from: the light of the lights on each pixel (`direct`, its weight how much of the pixel is something drawn, 0 where there is only the sky) and
-/// the light everywhere else gives its matte part (`diffuse`). Not the picture, which has the air, glass, glow and shine in it as well.
+/// The light the exposure is measured from: the light of the lights on each pixel (`direct`, its weight how much of the pixel is something drawn, 0 where there is only the sky),
+/// the light everywhere else gives its matte part (`diffuse`), and where there is only the sky, the sky's light (`sky`, seen through `camera`). Not the picture, which has the air, glass, glow and
+/// shine in it as well.
 pub struct Metered {
     pub direct: gpu::Texture<Vec4, gpu::Half>
     pub diffuse: gpu::Texture<Vec4, gpu::Half>
+    pub sky: gpu::Cube<Color<Translucent, Linear>>
+    pub camera: gpu::Camera
 }
 
 /// What the passes here ask of a frame: its pictures (the light drawn, in linear amounts, which `picture` is; and `finished`, what is shown, which the passes make of it), the exposure
@@ -70,7 +73,7 @@ fn showing(name: string, image: &gpu::Texture<Vec4, gpu::Half>) -> List<pipeline
     list
 }
 
-/// Measures the matte light (`Target::metered`) for the exposure: not the picture, so that the glow, air and glass drawn over it don't change it.
+/// Measures the matte light (`Target::metered`) for the exposure, as the settings say (`Settings::metering`): not the picture, so that the glow, air and glass drawn over it don't change it.
 pub struct Expose {
     time: wgpu::Span
 }
@@ -84,8 +87,9 @@ impl<F: Target> pipeline::Pass<F> for Expose {
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut F) {
         let lit = frame.metered()
         let seconds = frame.seconds()
+        let metering = frame.settings().metering
         self.time.begin(gpu)
-        frame.exposure().adapt_matte(gpu, &lit.direct, &lit.diffuse, seconds)
+        frame.exposure().adapt_matte(gpu, &lit, metering, seconds)
         self.time.end(gpu)
     }
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &F) -> f32? = self.time.ms(gpu)
