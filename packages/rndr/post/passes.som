@@ -29,22 +29,22 @@ pub struct Motion {
 /// The light the exposure is measured from: the light of the lights on each pixel (`direct`, its weight how much of the pixel is something drawn, 0 where there is only the sky) and
 /// the light everywhere else gives its matte part (`diffuse`). Not the picture, which has the air, glass, glow and shine in it as well.
 pub struct Metered {
-    pub direct: gpu::Image<Vec4>
-    pub diffuse: gpu::Image<Vec4>
+    pub direct: gpu::Texture<Vec4, gpu::Half>
+    pub diffuse: gpu::Texture<Vec4, gpu::Half>
 }
 
 /// What the passes here ask of a frame: its pictures (the light drawn, in linear amounts, which `picture` is; and `finished`, what is shown, which the passes make of it), the exposure
 /// that is measured from the light, how the frame is looked through and where its surfaces were (`motion`), which of the effects is wanted, the film curve, and the time.
 pub trait Target {
     /// The light, which is drawn before the passes here run and is read by them.
-    pub fn picture(&self) -> &gpu::Image<Vec4>
+    pub fn picture(&self) -> &gpu::Texture<Vec4, gpu::Half>
 
     /// The same picture, which the passes that add to it (the bloom) write.
-    pub fn picture_mut(&mut self) -> &mut gpu::Image<Vec4>
+    pub fn picture_mut(&mut self) -> &mut gpu::Texture<Vec4, gpu::Half>
 
     /// What is shown, made of `picture` by the passes here.
-    pub fn finished(&self) -> &gpu::Image<Vec4>
-    pub fn finished_mut(&mut self) -> &mut gpu::Image<Vec4>
+    pub fn finished(&self) -> &gpu::Texture<Vec4, gpu::Half>
+    pub fn finished_mut(&mut self) -> &mut gpu::Texture<Vec4, gpu::Half>
 
     /// What the exposure is measured from, by `Expose`: the matte light, not what the picture has over it.
     pub fn metered(&self) -> Metered
@@ -64,7 +64,7 @@ pub trait Target {
 }
 
 /// What a pass that made `image` says it made, for a viewer to draw.
-fn showing(name: string, image: &gpu::Image<Vec4>) -> List<pipeline::Output> {
+fn showing(name: string, image: &gpu::Texture<Vec4, gpu::Half>) -> List<pipeline::Output> {
     let mut list: List<pipeline::Output> = List::empty()
     list.push(pipeline::Output { name, shown: pipeline::Shown::Colour(*image) })
     list
@@ -118,7 +118,7 @@ impl<F: Target> pipeline::Pass<F> for NoAntialias {
 /// Each frame blended with the one before's, a surface from where it was (`antialiased`, with the jitter taken in), and looking
 /// through a different place in each pixel each frame (the G-buffer's jitter), so the edges come to be smooth.
 pub struct TemporalAntialias {
-    history: gpu::History<gpu::Image<Vec4>>
+    history: gpu::History<gpu::Texture<Vec4, gpu::Half>>
     smooth: wgpu::Span
     publish: wgpu::Span
 }
@@ -126,7 +126,7 @@ pub struct TemporalAntialias {
 impl TemporalAntialias {
     pub fn new(gpu: &mut wgpu::Gpu) -> TemporalAntialias {
         TemporalAntialias {
-            history: gpu::History::new(gpu.image(1, 1), gpu.image(1, 1), TEMPORAL_FRAMES)
+            history: gpu::History::new(gpu.blank(1, 1), gpu.blank(1, 1), TEMPORAL_FRAMES)
             smooth: wgpu::Span::new()
             publish: wgpu::Span::new()
         }
@@ -178,7 +178,7 @@ impl<F: Target> pipeline::Pass<F> for TemporalAntialias {
 
 /// The light at `x`, `y` in pixels (the middle of a pixel is a whole number and a half) between the four pixels round it, as a graphics card's
 /// linear filter does, and past the edge the pixel at it.
-pub fn smooth_at(image: &gpu::Image<Vec4>, x: f32, y: f32) -> Vec4 {
+pub fn smooth_at(image: &gpu::Texture<Vec4, gpu::Half>, x: f32, y: f32) -> Vec4 {
     let left = x - 0.5
     let top = y - 0.5
     let ix = left.floor() as i32
@@ -202,7 +202,7 @@ fn shown_brightness(light: Vec4, exposure: &gpu::Buffer<f32>, tonemap: Tonemap) 
 
 /// The pixel `p` of `picture` with its edge smoothed (FXAA): where the brightness changes, the pixels along the edge, a few, averaged, the span
 /// blurred only if it stays within the brightness of the pixels round it.
-fn fxaa(picture: &gpu::Image<Vec4>, exposure: &gpu::Buffer<f32>, tonemap: Tonemap, p: Vec2i) -> Vec4 {
+fn fxaa(picture: &gpu::Texture<Vec4, gpu::Half>, exposure: &gpu::Buffer<f32>, tonemap: Tonemap, p: Vec2i) -> Vec4 {
     let here = picture.get(p)
     let m = shown_brightness(here, exposure, tonemap)
     let nw = shown_brightness(picture.get(vec2i(p.x - 1, p.y - 1)), exposure, tonemap)

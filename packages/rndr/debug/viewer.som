@@ -38,7 +38,7 @@ struct ViewSpot {
 
 /// What the colour draw is told: the image, and how to turn it to colours.
 struct Look {
-    pub image: gpu::Image<Vec4>
+    pub image: gpu::Texture<Vec4, gpu::Half>
     pub width: f32
     pub height: f32
     /// What the light is multiplied by, 2 to the power of the stops asked for.
@@ -145,6 +145,8 @@ pub struct Viewer {
     pub kind: Showing
     pub map: Map
     colour: wgpu::Material<ViewSpot, Look, view_colour::return>
+    /// A `Shown::Grid`, copied into a texture to be shown as a colour is.
+    copied: gpu::Texture<Vec4, gpu::Half>
     surfaces: wgpu::Material<ViewSpot, SurfacesLook, view_surfaces::return>
     depth: wgpu::Material<ViewSpot, DepthLook, view_depth::return>
     mesh: wgpu::Mesh<ViewSpot>
@@ -160,6 +162,7 @@ impl Viewer {
         ]
         Viewer {
             target: gpu.blank(1, 1)
+            copied: gpu.blank(1, 1)
             width: 0
             height: 0
             pass: ""
@@ -205,6 +208,17 @@ impl pipeline::Observer for Viewer {
                 let image = shown
                 self.kind = Showing::Colour
                 self.fit(gpu, image.width as i32, image.height as i32)
+                let look = Look { image, width: image.width as f32, height: image.height as f32, scale: (
+                    self.stops * 0.6931472
+                ).exp(), channel: self.channel as i32, curve: if self.curve { 1 } else { 0 } }
+                self.colour.draw(gpu, &mut self.target, &self.mesh, look)
+            }
+            pipeline::Shown::Grid(grid) => {
+                gpu.resize(&mut self.copied, grid.width as i32, grid.height as i32)
+                gpu.fill(&mut self.copied, (p) => grid.get(p))
+                let image = self.copied
+                self.kind = Showing::Colour
+                self.fit(gpu, image.width, image.height)
                 let look = Look { image, width: image.width as f32, height: image.height as f32, scale: (
                     self.stops * 0.6931472
                 ).exp(), channel: self.channel as i32, curve: if self.curve { 1 } else { 0 } }

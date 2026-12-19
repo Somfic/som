@@ -76,8 +76,8 @@ mod fn sky_open(
     grid: realtime::Grid
     scene: &ray::Traced
     by_ray: bool
-    irradiance: &gpu::Image<Vec4>
-    depth: &gpu::Image<Vec4>
+    irradiance: &gpu::Texture<Vec4, gpu::Half>
+    depth: &gpu::Texture<Vec4, gpu::Half>
     lift: f32
 ) -> f32 {
     let s = probes_round(g, n, reflected, roughness, eye, grid, scene, by_ray, irradiance, depth, lift)
@@ -94,8 +94,8 @@ fn probes_round(
     grid: realtime::Grid
     scene: &ray::Traced
     by_ray: bool
-    irradiance: &gpu::Image<Vec4>
-    depth: &gpu::Image<Vec4>
+    irradiance: &gpu::Texture<Vec4, gpu::Half>
+    depth: &gpu::Texture<Vec4, gpu::Half>
     lift: f32
 ) -> ProbeSample {
     let away = g.position - eye
@@ -128,8 +128,8 @@ fn sky_specular(
     sky: &scene::Sky
     grid: realtime::Grid
     scene: &ray::Traced
-    irradiance: &gpu::Image<Vec4>
-    depth: &gpu::Image<Vec4>
+    irradiance: &gpu::Texture<Vec4, gpu::Half>
+    depth: &gpu::Texture<Vec4, gpu::Half>
     lift: f32
     how: u32
 ) -> Vec4 {
@@ -148,8 +148,8 @@ mod fn sky_parts(
     sky: &scene::Sky
     grid: realtime::Grid
     scene: &ray::Traced
-    irradiance: &gpu::Image<Vec4>
-    depth: &gpu::Image<Vec4>
+    irradiance: &gpu::Texture<Vec4, gpu::Half>
+    depth: &gpu::Texture<Vec4, gpu::Half>
     lift: f32
     how: u32
 ) -> SkyParts {

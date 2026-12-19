@@ -81,8 +81,8 @@ fn probe_pixel(
 /// say there's one, for the others.
 fn has_probe(
     surfaces: &gpu::Image<gbuffer::Surface>
-    placed1: &gpu::Image<Vec4>
-    placed2: &gpu::Image<Vec4>
+    placed1: &gpu::Texture<Vec4, gpu::Half>
+    placed2: &gpu::Texture<Vec4, gpu::Half>
     tx: i32
     ty: i32
     width: i32
@@ -98,8 +98,8 @@ fn has_probe(
 /// separately, which a pixel or a texel does for every probe round it.
 fn probe_on(
     surfaces: &gpu::Image<gbuffer::Surface>
-    placed1: &gpu::Image<Vec4>
-    placed2: &gpu::Image<Vec4>
+    placed1: &gpu::Texture<Vec4, gpu::Half>
+    placed2: &gpu::Texture<Vec4, gpu::Half>
     tx: i32
     ty: i32
     width: i32
@@ -146,7 +146,7 @@ fn screen_turn(tx: i32, ty: i32, level: i32, counter: u32) -> Vec2 {
 /// the pixel itself where the camera hasn't moved), each as much as its pixel is, and only if its probe is on the same surface and had something. The light
 /// in `x`, `y` and `z` and in `w` how many times it's been found; 0 where there's nothing.
 fn screen_history(
-    before: &gpu::Image<Vec4>
+    before: &gpu::Texture<Vec4, gpu::Half>
     last: &gpu::Image<gbuffer::Surface>
     last_camera: gpu::Camera
     camera: gpu::Camera
@@ -197,12 +197,12 @@ fn screen_history(
 fn traced_screen_probe(
     p: Vec2i
     level: i32
-    before: &gpu::Image<Vec4>
+    before: &gpu::Texture<Vec4, gpu::Half>
     last: &gpu::Image<gbuffer::Surface>
     last_camera: gpu::Camera
     surfaces: &gpu::Image<gbuffer::Surface>
-    placed1: &gpu::Image<Vec4>
-    placed2: &gpu::Image<Vec4>
+    placed1: &gpu::Texture<Vec4, gpu::Half>
+    placed2: &gpu::Texture<Vec4, gpu::Half>
     width: i32
     height: i32
     camera: gpu::Camera
@@ -216,8 +216,8 @@ fn traced_screen_probe(
     lamps: &gpu::Buffer<scene::Light>
     looks: &tracing::Looks
     sky: &scene::Sky
-    irradiance: &gpu::Image<Vec4>
-    depth: &gpu::Image<Vec4>
+    irradiance: &gpu::Texture<Vec4, gpu::Half>
+    depth: &gpu::Texture<Vec4, gpu::Half>
     lift: f32
 ) -> Vec4 {
     let dark = vec4(0.0, 0.0, 0.0, 0.0)
@@ -301,9 +301,9 @@ fn traced_screen_probe(
 fn filtered_probe(
     p: Vec2i
     level: i32
-    atlas: &gpu::Image<Vec4>
-    placed1: &gpu::Image<Vec4>
-    placed2: &gpu::Image<Vec4>
+    atlas: &gpu::Texture<Vec4, gpu::Half>
+    placed1: &gpu::Texture<Vec4, gpu::Half>
+    placed2: &gpu::Texture<Vec4, gpu::Half>
     surfaces: &gpu::Image<gbuffer::Surface>
     width: i32
     height: i32
@@ -362,9 +362,9 @@ fn level_gather(
     m: Vec3
     p: Vec2i
     level: i32
-    atlas: &gpu::Image<Vec4>
-    placed1: &gpu::Image<Vec4>
-    placed2: &gpu::Image<Vec4>
+    atlas: &gpu::Texture<Vec4, gpu::Half>
+    placed1: &gpu::Texture<Vec4, gpu::Half>
+    placed2: &gpu::Texture<Vec4, gpu::Half>
     surfaces: &gpu::Image<gbuffer::Surface>
     width: i32
     height: i32
@@ -427,8 +427,8 @@ fn place_probe(
     p: Vec2i
     level: i32
     surfaces: &gpu::Image<gbuffer::Surface>
-    placed1: &gpu::Image<Vec4>
-    placed2: &gpu::Image<Vec4>
+    placed1: &gpu::Texture<Vec4, gpu::Half>
+    placed2: &gpu::Texture<Vec4, gpu::Half>
     width: i32
     height: i32
     eye: Vec3
@@ -455,11 +455,11 @@ fn place_probe(
 fn screen_light(
     g: gbuffer::Surface
     p: Vec2i
-    light0: &gpu::Image<Vec4>
-    light1: &gpu::Image<Vec4>
-    light2: &gpu::Image<Vec4>
-    placed1: &gpu::Image<Vec4>
-    placed2: &gpu::Image<Vec4>
+    light0: &gpu::Texture<Vec4, gpu::Half>
+    light1: &gpu::Texture<Vec4, gpu::Half>
+    light2: &gpu::Texture<Vec4, gpu::Half>
+    placed1: &gpu::Texture<Vec4, gpu::Half>
+    placed2: &gpu::Texture<Vec4, gpu::Half>
     surfaces: &gpu::Image<gbuffer::Surface>
     width: i32
     height: i32
@@ -467,8 +467,8 @@ fn screen_light(
     counter: u32
     grid: realtime::Grid
     scene: &ray::Traced
-    irradiance: &gpu::Image<Vec4>
-    depth: &gpu::Image<Vec4>
+    irradiance: &gpu::Texture<Vec4, gpu::Half>
+    depth: &gpu::Texture<Vec4, gpu::Half>
     materials: &gpu::Buffer<scene::Material>
     lift: f32
     sky: &scene::Sky
@@ -521,16 +521,16 @@ fn screen_light(
 pub struct ScreenProbes {
     accumulator: Accumulator
     apply: wgpu::Span
-    raw: gpu::Image<Vec4>
-    light: gpu::Image<Vec4>
+    raw: gpu::Texture<Vec4, gpu::Half>
+    light: gpu::Texture<Vec4, gpu::Half>
     /// The picture of the light each level's probes keep, a frame before and now, and where level 1 and 2's probes are.
-    history0: gpu::History<gpu::Image<Vec4>>
-    history1: gpu::History<gpu::Image<Vec4>>
-    history2: gpu::History<gpu::Image<Vec4>>
-    placed1: gpu::Image<Vec4>
-    placed2: gpu::Image<Vec4>
+    history0: gpu::History<gpu::Texture<Vec4, gpu::Half>>
+    history1: gpu::History<gpu::Texture<Vec4, gpu::Half>>
+    history2: gpu::History<gpu::Texture<Vec4, gpu::Half>>
+    placed1: gpu::Texture<Vec4, gpu::Half>
+    placed2: gpu::Texture<Vec4, gpu::Half>
     /// The first level's atlas with each probe's light shared with its neighbours' (`filtered_probe`), which the pixels gather from; the histories keep what the probes found, not this.
-    shared0: gpu::Image<Vec4>
+    shared0: gpu::Texture<Vec4, gpu::Half>
     share0: wgpu::Span
     place1: wgpu::Span
     place2: wgpu::Span
@@ -550,14 +550,14 @@ impl ScreenProbes {
         ScreenProbes {
             accumulator: Accumulator::new(gpu, GI_FRAMES)
             apply: wgpu::Span::new()
-            raw: gpu.image(1, 1)
-            light: gpu.image(1, 1)
-            history0: gpu::History::new(gpu.image(1, 1), gpu.image(1, 1), GI_FRAMES)
-            history1: gpu::History::new(gpu.image(1, 1), gpu.image(1, 1), GI_FRAMES)
-            history2: gpu::History::new(gpu.image(1, 1), gpu.image(1, 1), GI_FRAMES)
-            placed1: gpu.image(1, 1)
-            placed2: gpu.image(1, 1)
-            shared0: gpu.image(1, 1)
+            raw: gpu.blank(1, 1)
+            light: gpu.blank(1, 1)
+            history0: gpu::History::new(gpu.blank(1, 1), gpu.blank(1, 1), GI_FRAMES)
+            history1: gpu::History::new(gpu.blank(1, 1), gpu.blank(1, 1), GI_FRAMES)
+            history2: gpu::History::new(gpu.blank(1, 1), gpu.blank(1, 1), GI_FRAMES)
+            placed1: gpu.blank(1, 1)
+            placed2: gpu.blank(1, 1)
+            shared0: gpu.blank(1, 1)
             share0: wgpu::Span::new()
             place1: wgpu::Span::new()
             place2: wgpu::Span::new()

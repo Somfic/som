@@ -14,7 +14,7 @@ use som::mem
 /// // read `step.before`, write `step.now`, blending the two by `step.blend()`
 /// step.finish()                                  // or just let `step` go: `now` is what the next frame has as `before`
 /// ```
-pub struct History<I> {
+pub struct History<I: Copy> {
     before: I
     now: I
     /// The frame, counted from 1, that last ended.
@@ -25,7 +25,7 @@ pub struct History<I> {
     most: u32
 }
 
-impl<I> History<I> {
+impl<I: Copy> History<I> {
     /// A history of the two images, which are made the size they should be by `begin`, of `frames` frames at most.
     pub fn new(before: I, now: I, frames: u32) -> History<I> {
         History { before, now, frame: 0, taken: 0, most: frames }
@@ -67,7 +67,7 @@ impl<I> History<I> {
 
 /// One frame of a `History`: the picture before (`before`), the one being made (`now`), and how much of one the other is. When it goes out of scope
 /// the frame is done: `now` is what the next frame has as `before`, with one frame more in it.
-pub struct Step<I> {
+pub struct Step<I: Copy> {
     /// The picture the frame before made, where it's not `fresh`.
     pub before: I
     /// The picture this frame makes.
@@ -80,7 +80,7 @@ pub struct Step<I> {
     history: &mut History<I>
 }
 
-impl<I> Step<I> {
+impl<I: Copy> Step<I> {
     /// How many frames `before` is made of, from 0 (`fresh`) up to the most the history keeps.
     pub prop age: u32 = .taken
 
@@ -101,7 +101,7 @@ impl<I> Step<I> {
     pub fn finish(self) -> I = .now
 }
 
-impl<I> Drop for Step<I> {
+impl<I: Copy> Drop for Step<I> {
     fn drop(&mut self) {
         mem::swap(&mut .history.before, &mut .history.now)
         .history.frame = .frame

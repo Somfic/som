@@ -133,7 +133,7 @@ mod fn shown(camera: gpu::Camera, g: gbuffer::Surface, map: i32) -> Vec4 {
 pub struct Inspector {
     rasteriser: gbuffer::Rasteriser
     surfaces: gpu::Image<gbuffer::Surface>
-    picture: gpu::Image<Vec4>
+    picture: gpu::Texture<Vec4, gpu::Half>
     map: wgpu::Span
 }
 
@@ -142,7 +142,7 @@ impl Inspector {
         Inspector {
             rasteriser: gbuffer::Rasteriser::new()
             surfaces: gpu.image(1, 1)
-            picture: gpu.image(1, 1)
+            picture: gpu.blank(1, 1)
             map: wgpu::Span::new()
         }
     }

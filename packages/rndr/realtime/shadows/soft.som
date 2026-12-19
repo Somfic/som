@@ -70,7 +70,14 @@ fn placed(camera: gpu::Camera, p: Vec2i, distance: f32, width: f32, height: f32)
 
 /// Pixel `p` of the half size image `from` blurred along `along` (a step of one pixel across or down), by as much as its own `y` says, over the pixels beside it that are of the same
 /// surface, which what is in each (`looked_up`) says: as near the plane the pixel is in as `BLUR_PLANE`, and facing the same way. `width` and `height` are the picture's.
-fn blurred(p: Vec2i, along: Vec2i, from: &gpu::Image<Vec4>, camera: gpu::Camera, width: f32, height: f32) -> Vec4 {
+fn blurred(
+    p: Vec2i
+    along: Vec2i
+    from: &gpu::Texture<Vec4, gpu::Half>
+    camera: gpu::Camera
+    width: f32
+    height: f32
+) -> Vec4 {
     let centre = from.get(p)
     let radius = centre.y
     if radius < 0.5 || centre.z <= 0.0 { return centre }
@@ -101,7 +108,7 @@ fn blurred(p: Vec2i, along: Vec2i, from: &gpu::Image<Vec4>, camera: gpu::Camera,
 /// plane the pixel is in, the way it faces) as `blurred` has them, so a shadow doesn't run over an edge. The nearest alone where none is.
 fn upsampled(
     p: Vec2i
-    from: &gpu::Image<Vec4>
+    from: &gpu::Texture<Vec4, gpu::Half>
     surfaces: &gpu::Image<gbuffer::Surface>
     eye: Vec3
     camera: gpu::Camera
@@ -144,13 +151,13 @@ fn upsampled(
 }
 
 /// The share of the sun the pixel `p` of `raw` has, as the three numbers `indirect::accumulated` averages.
-fn share_at(raw: &gpu::Image<Vec4>, p: Vec2i) -> Vec3 {
+fn share_at(raw: &gpu::Texture<Vec4, gpu::Half>, p: Vec2i) -> Vec3 {
     let share = raw.get(p).x
     vec3(share, share, share)
 }
 
 /// What the samples round the pixel `p` of `raw` are, as `share_at` has them: from the lowest share to the highest, in each of the three numbers.
-fn share_around(raw: &gpu::Image<Vec4>, p: Vec2i) -> indirect::Around {
+fn share_around(raw: &gpu::Texture<Vec4, gpu::Half>, p: Vec2i) -> indirect::Around {
     let first = post::squeezed(share_at(raw, p))
     let mut low = first
     let mut high = first

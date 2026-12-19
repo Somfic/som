@@ -151,12 +151,12 @@ pub struct Traced {
     settle: wgpu::Span
     sky_matte: wgpu::Span
     sky_blur: wgpu::Span
-    sky: gpu::Image<Vec4>
-    sky_change: gpu::Image<Vec4>
-    light: gpu::Image<Vec4>
-    multiple: gpu::Image<Vec4>
-    raw: gpu::Image<Vec4>
-    smoothed: gpu::Image<Vec4>
+    sky: gpu::Texture<Vec4, gpu::Half>
+    sky_change: gpu::Texture<Vec4, gpu::Half>
+    light: gpu::Texture<Vec4, gpu::Half>
+    multiple: gpu::Texture<Vec4, gpu::Half>
+    raw: gpu::Texture<Vec4, gpu::Half>
+    smoothed: gpu::Texture<Vec4, gpu::Half>
     held: direct::LightHeld
     seen: realtime::Fingerprint
     /// What the lights were (`realtime::light_print`): the average of the light is thrown away when they change.
@@ -173,12 +173,12 @@ impl Traced {
             settle: wgpu::Span::new()
             sky_matte: wgpu::Span::new()
             sky_blur: wgpu::Span::new()
-            sky: gpu.image(1, 1)
-            sky_change: gpu.image(1, 1)
-            light: gpu.image(1, 1)
-            multiple: gpu.image(1, 1)
-            raw: gpu.image(1, 1)
-            smoothed: gpu.image(1, 1)
+            sky: gpu.blank(1, 1)
+            sky_change: gpu.blank(1, 1)
+            light: gpu.blank(1, 1)
+            multiple: gpu.blank(1, 1)
+            raw: gpu.blank(1, 1)
+            smoothed: gpu.blank(1, 1)
             held: direct::LightHeld { materials: gpu.buffer(1), lights: gpu.buffer(1) }
             seen: realtime::Fingerprint { triangles: 0, parts: 0, low: vec3(0.0, 0.0, 0.0), high: vec3(0.0, 0.0, 0.0) }
             lit: 0

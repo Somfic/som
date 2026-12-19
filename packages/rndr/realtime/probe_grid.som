@@ -14,9 +14,9 @@ pub @const TILES_ACROSS: usize = 64
 /// What the probes keep, and what finds it: the light and the depth of each probe, as pictures laid side by side, and each ray's
 /// light and how far it went, row by row for the probes looked at this frame.
 pub struct Cache {
-    pub irradiance: gpu::Image<Vec4>
-    pub depth: gpu::Image<Vec4>
-    pub rays: gpu::Image<Vec4>
+    pub irradiance: gpu::Texture<Vec4, gpu::Half>
+    pub depth: gpu::Texture<Vec4, gpu::Half>
+    pub rays: gpu::Texture<Vec4, gpu::Half>
 }
 
 impl Cache {
@@ -24,9 +24,9 @@ impl Cache {
         let across = TILES_ACROSS as i32 * TILE
         let down = (MOST_PROBES / TILES_ACROSS) as i32 * TILE
         Cache {
-            irradiance: gpu.image(across, down)
-            depth: gpu.image(across, down)
-            rays: gpu.image(PROBE_RAYS as i32, MOST_PROBES as i32)
+            irradiance: gpu.blank(across, down)
+            depth: gpu.blank(across, down)
+            rays: gpu.blank(PROBE_RAYS as i32, MOST_PROBES as i32)
         }
     }
 }

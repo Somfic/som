@@ -57,8 +57,8 @@ impl Exposure {
     /// `seconds` since the last time takes it. A few samples of it are looked at, not all, and
     /// all on the GPU: nothing comes back. Not for a picture drawn to by a pass that hasn't been
     /// sent: it's measured after, in order. A pixel with no weight (`w` of 0) has nothing in it, and isn't measured.
-    pub fn adapt(&mut self, gpu: &mut wgpu::Gpu, picture: &gpu::Image<Vec4>, seconds: f32) {
-        self.meter(gpu, picture.width, picture.height, seconds, (p) => picture.get(p))
+    pub fn adapt(&mut self, gpu: &mut wgpu::Gpu, picture: &gpu::Texture<Vec4, gpu::Half>, seconds: f32) {
+        self.meter(gpu, picture.width.max(0) as usize, picture.height.max(0) as usize, seconds, (p) => picture.get(p))
     }
 
     /// Like `adapt`, but from the matte light alone: what the lights give each pixel (`direct`, whose weight is how much of the pixel
@@ -68,11 +68,11 @@ impl Exposure {
     pub fn adapt_matte(
         &mut self
         gpu: &mut wgpu::Gpu
-        direct: &gpu::Image<Vec4>
-        diffuse: &gpu::Image<Vec4>
+        direct: &gpu::Texture<Vec4, gpu::Half>
+        diffuse: &gpu::Texture<Vec4, gpu::Half>
         seconds: f32
     ) {
-        self.meter(gpu, direct.width, direct.height, seconds, (p) => {
+        self.meter(gpu, direct.width.max(0) as usize, direct.height.max(0) as usize, seconds, (p) => {
             let lit = direct.get(p)
             let matte = diffuse.get(p)
             vec4(lit.x + matte.x, lit.y + matte.y, lit.z + matte.z, lit.w)

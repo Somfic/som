@@ -11,7 +11,7 @@ struct Panes {
     pub materials: gpu::Buffer<scene::Material>
     pub lights: gpu::Buffer<realtime::Caster>
     pub lighting: direct::Lighting
-    pub behind: gpu::Image<Vec4>
+    pub behind: gpu::Texture<Vec4, gpu::Half>
     pub surfaces: gpu::Image<gbuffer::Surface>
     pub sky: scene::Sky
     /// Whether the air was put over the picture, for the air between the eye and the pane.
@@ -158,7 +158,7 @@ fn follow_glass(
 /// (`tracing::arriving`: off the screen, the sky).
 fn glass_light(
     path: GlassPath
-    picture: &gpu::Image<Vec4>
+    picture: &gpu::Texture<Vec4, gpu::Half>
     surfaces: &gpu::Image<gbuffer::Surface>
     scene: &ray::Traced
     materials: &gpu::Buffer<scene::Material>
@@ -223,7 +223,7 @@ mod fn dispersion_samples(glass: realtime::Glass) -> i32 {
 /// each its own colour's share, which shows as colour fringes at the edges; else one ray. The picture is `here` where there is no glass.
 fn refracted_behind(
     p: Vec2i
-    picture: &gpu::Image<Vec4>
+    picture: &gpu::Texture<Vec4, gpu::Half>
     surfaces: &gpu::Image<gbuffer::Surface>
     scene: &ray::Traced
     materials: &gpu::Buffer<scene::Material>
@@ -269,7 +269,7 @@ pub struct Transmission {
     lay: wgpu::Span
     refract: wgpu::Span
     copy: wgpu::Span
-    refracted: gpu::Image<Vec4>
+    refracted: gpu::Texture<Vec4, gpu::Half>
     time: wgpu::Span
 }
 
@@ -281,7 +281,7 @@ impl Transmission {
             lay: wgpu::Span::new()
             refract: wgpu::Span::new()
             copy: wgpu::Span::new()
-            refracted: gpu.image(1, 1)
+            refracted: gpu.blank(1, 1)
             time: wgpu::Span::new()
         }
     }

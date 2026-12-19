@@ -88,8 +88,8 @@ pub struct TracedBounce {
     trace: wgpu::Span
     accumulator: Accumulator
     apply: wgpu::Span
-    raw: gpu::Image<Vec4>
-    light: gpu::Image<Vec4>
+    raw: gpu::Texture<Vec4, gpu::Half>
+    light: gpu::Texture<Vec4, gpu::Half>
 }
 
 impl TracedBounce {
@@ -98,8 +98,8 @@ impl TracedBounce {
             trace: wgpu::Span::new()
             accumulator: Accumulator::new(gpu, GI_FRAMES)
             apply: wgpu::Span::new()
-            raw: gpu.image(1, 1)
-            light: gpu.image(1, 1)
+            raw: gpu.blank(1, 1)
+            light: gpu.blank(1, 1)
         }
     }
 }

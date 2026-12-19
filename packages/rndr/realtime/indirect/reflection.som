@@ -32,8 +32,8 @@ fn traced_reflection(
     lamps: &gpu::Buffer<scene::Light>
     looks: &tracing::Looks
     sky: &scene::Sky
-    irradiance: &gpu::Image<Vec4>
-    depth: &gpu::Image<Vec4>
+    irradiance: &gpu::Texture<Vec4, gpu::Half>
+    depth: &gpu::Texture<Vec4, gpu::Half>
     grid: realtime::Grid
     eye: Vec3
     lift: f32
@@ -95,8 +95,8 @@ fn reflected_light(
     sky: &scene::Sky
     grid: realtime::Grid
     scene: &ray::Traced
-    irradiance: &gpu::Image<Vec4>
-    depth: &gpu::Image<Vec4>
+    irradiance: &gpu::Texture<Vec4, gpu::Half>
+    depth: &gpu::Texture<Vec4, gpu::Half>
     lift: f32
 ) -> Vec4 {
     if g.part == 0 { return vec4(0.0, 0.0, 0.0, 0.0) }
@@ -131,8 +131,8 @@ pub struct TracedReflection {
     trace: wgpu::Span
     accumulator: Accumulator
     apply: wgpu::Span
-    raw: gpu::Image<Vec4>
-    light: gpu::Image<Vec4>
+    raw: gpu::Texture<Vec4, gpu::Half>
+    light: gpu::Texture<Vec4, gpu::Half>
 }
 
 impl TracedReflection {
@@ -141,8 +141,8 @@ impl TracedReflection {
             trace: wgpu::Span::new()
             accumulator: Accumulator::new(gpu, REFLECT_FRAMES)
             apply: wgpu::Span::new()
-            raw: gpu.image(1, 1)
-            light: gpu.image(1, 1)
+            raw: gpu.blank(1, 1)
+            light: gpu.blank(1, 1)
         }
     }
 }

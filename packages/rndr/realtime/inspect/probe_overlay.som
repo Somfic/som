@@ -14,7 +14,7 @@ fn probe_dots(
     across: f32
     down: f32
     grid: realtime::Grid
-    irradiance: &gpu::Image<Vec4>
+    irradiance: &gpu::Texture<Vec4, gpu::Half>
 ) -> Vec4 {
     let dir = camera.pixel_direction(p.x as f32, p.y as f32, across, down)
     let reach = if g.part == 0 { grid.spacing * 60.0 } else { (g.position - camera.eye).length }

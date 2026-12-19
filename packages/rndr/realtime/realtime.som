@@ -160,12 +160,12 @@ pub struct ShadowMaps {
     pub casters: List<Caster>
     pub local: gpu::DepthMap
     /// How much of the sun each pixel sees, in `x`, when the shadows are rays (`shadows::SunRays`), as big as the window.
-    pub sun_seen: gpu::Image<Vec4>
+    pub sun_seen: gpu::Texture<Vec4, gpu::Half>
     /// The soft shadow (`shadows::SunSoft`) before it is blurred, at half the size, and between its two blurs; the shadow of this frame averaged into the frames before, as big as the window (`before`, once the
     /// frame is done), which is what the deferred lighting reads when `sun_filtered`: that pass made it this frame, not the rays.
-    pub sun_raw: gpu::Image<Vec4>
-    pub sun_blurred: gpu::Image<Vec4>
-    pub sun_history: gpu::History<gpu::Image<Vec4>>
+    pub sun_raw: gpu::Texture<Vec4, gpu::Half>
+    pub sun_blurred: gpu::Texture<Vec4, gpu::Half>
+    pub sun_history: gpu::History<gpu::Texture<Vec4, gpu::Half>>
     pub sun_filtered: bool
 }
 
@@ -207,9 +207,9 @@ impl GBuffer {
 /// What the indirect stage makes: the share of the sky each pixel keeps, and the light its matte part and its shine get from
 /// everywhere else, all the window's size; and the light probes (`probes.som`) it keeps, what they hold and where they are.
 pub struct Indirect {
-    pub occlusion: gpu::Image<Vec4>
-    pub diffuse: gpu::Image<Vec4>
-    pub specular: gpu::Image<Vec4>
+    pub occlusion: gpu::Texture<Vec4, gpu::Half>
+    pub diffuse: gpu::Texture<Vec4, gpu::Half>
+    pub specular: gpu::Texture<Vec4, gpu::Half>
     pub cache: Cache
     pub grid: Grid
 }
@@ -228,9 +228,9 @@ impl Indirect {
 /// reads; the picture with its edges smoothed, if the antialiasing slot does, which is what is shown; and whether the air was put over the
 /// picture this frame (`volume.som`), which what is drawn over it then has to take the air to itself from.
 pub struct Output {
-    pub direct: gpu::Image<Vec4>
-    pub picture: gpu::Image<Vec4>
-    pub finished: gpu::Image<Vec4>
+    pub direct: gpu::Texture<Vec4, gpu::Half>
+    pub picture: gpu::Texture<Vec4, gpu::Half>
+    pub finished: gpu::Texture<Vec4, gpu::Half>
     pub exposure: post::Exposure
     /// An exposure of 1 that is never changed: what a flat picture (`flat`) is shown by, so the exposure that follows how bright a physically based picture is, which is kept, doesn't darken or brighten it.
     pub fixed: post::Exposure
@@ -238,7 +238,7 @@ pub struct Output {
     /// Whether the picture is what a screen shows as it is (a toon picture): it has no film curve, whatever the settings say. Set by the pass that makes such a picture, each frame, and not kept: the settings aren't changed.
     pub flat: bool
     /// The change the light that goes under the surfaces of what scatters it makes to the direct light (`subsurface/`), the window's size: what is added to `direct` where `scattered`, the blurred light less what it was.
-    pub subsurface: gpu::History<gpu::Image<Vec4>>
+    pub subsurface: gpu::History<gpu::Texture<Vec4, gpu::Half>>
     pub scattered: bool
 }
 
@@ -382,10 +382,10 @@ impl Frame {
                 lights_on_gpu: gpu.buffer(MOST_LIGHTS)
                 casters: List::empty()
                 local: gpu.depth_map(LOCAL_SIZE, LOCAL_SIZE, LOCAL_LAYERS)
-                sun_seen: gpu.image(1, 1)
-                sun_raw: gpu.image(1, 1)
-                sun_blurred: gpu.image(1, 1)
-                sun_history: gpu::History::new(gpu.image(1, 1), gpu.image(1, 1), SUN_FRAMES)
+                sun_seen: gpu.blank(1, 1)
+                sun_raw: gpu.blank(1, 1)
+                sun_blurred: gpu.blank(1, 1)
+                sun_history: gpu::History::new(gpu.blank(1, 1), gpu.blank(1, 1), SUN_FRAMES)
                 sun_filtered: false
             }
             gbuffer: GBuffer {
@@ -411,21 +411,21 @@ impl Frame {
             traced_for: Fingerprint { triangles: 0, parts: 0, low: vec3(0.0, 0.0, 0.0), high: vec3(0.0, 0.0, 0.0) }
             traced_at: 0
             indirect: Indirect {
-                occlusion: gpu.image(1, 1)
-                diffuse: gpu.image(1, 1)
-                specular: gpu.image(1, 1)
+                occlusion: gpu.blank(1, 1)
+                diffuse: gpu.blank(1, 1)
+                specular: gpu.blank(1, 1)
                 cache: Cache::new(gpu)
                 grid: Grid::around(vec3(0.0, 0.0, 0.0), vec3(1.0, 1.0, 1.0))
             }
             output: Output {
-                direct: gpu.image(1, 1)
-                picture: gpu.image(1, 1)
-                finished: gpu.image(1, 1)
+                direct: gpu.blank(1, 1)
+                picture: gpu.blank(1, 1)
+                finished: gpu.blank(1, 1)
                 exposure: post::Exposure::new(gpu)
                 fixed: post::Exposure::new(gpu)
                 air: false
                 flat: false
-                subsurface: gpu::History::new(gpu.image(1, 1), gpu.image(1, 1), SUBSURFACE_FRAMES)
+                subsurface: gpu::History::new(gpu.blank(1, 1), gpu.blank(1, 1), SUBSURFACE_FRAMES)
                 scattered: false
             }
             inspect: Inspect::new(gpu)

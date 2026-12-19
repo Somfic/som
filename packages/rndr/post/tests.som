@@ -81,8 +81,8 @@ fn the_glow_of_one_blazing_pixel_is_capped_and_the_rest_of_the_light_is_kept_in_
 /// and as bright as `sky_diffuse` on the right, and long enough for it to have settled.
 fn matte_exposure(lit: f32, sky_diffuse: f32, sky_only: bool) -> f32 {
     let mut gpu = wgpu::Gpu::headless()
-    let mut direct: gpu::Image<Vec4> = gpu.image(16, 16)
-    let mut diffuse: gpu::Image<Vec4> = gpu.image(16, 16)
+    let mut direct: gpu::Texture<Vec4, gpu::Half> = gpu.blank(16, 16)
+    let mut diffuse: gpu::Texture<Vec4, gpu::Half> = gpu.blank(16, 16)
     gpu.fill(&mut direct, (p) => if p.x < 8 && !sky_only { vec4(lit * 0.5, lit * 0.5, lit * 0.5, 1.0) } else {
         vec4(0.0, 0.0, 0.0, 0.0)
     })

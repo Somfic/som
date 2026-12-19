@@ -115,7 +115,7 @@ pub fn matte_at(
     p: Vec2i
     frame: u32
     deferred: bool
-    indirect: &gpu::Image<Vec4>
+    indirect: &gpu::Texture<Vec4, gpu::Half>
     with_sky: bool
 ) -> Vec4 {
     if g.part == 0 { return vec4(0.0, 0.0, 0.0, 0.0) }
@@ -136,7 +136,7 @@ pub fn indirect_at(
     g: gbuffer::Surface
     eye: Vec3
     materials: &gpu::Buffer<scene::Material>
-    indirect: &gpu::Image<Vec4>
+    indirect: &gpu::Texture<Vec4, gpu::Half>
     p: Vec2i
 ) -> Vec4 {
     if g.part == 0 { return vec4(0.0, 0.0, 0.0, 0.0) }
@@ -152,7 +152,7 @@ pub fn indirect_at(
 /// less the light the pixel has itself. A place that isn't of something that scatters is left out, as the pixel's own is put in its place.
 pub fn gathered(
     p: Vec2i
-    matte: &gpu::Image<Vec4>
+    matte: &gpu::Texture<Vec4, gpu::Half>
     surfaces: &gpu::Image<gbuffer::Surface>
     materials: &gpu::Buffer<scene::Material>
     camera: gpu::Camera
@@ -226,7 +226,7 @@ pub fn gathered(
 }
 
 /// The pixel `p`'s change from `raw`, as the three numbers `indirect::accumulated` averages.
-pub fn change_at(raw: &gpu::Image<Vec4>, p: Vec2i) -> Vec3 {
+pub fn change_at(raw: &gpu::Texture<Vec4, gpu::Half>, p: Vec2i) -> Vec3 {
     let c = raw.get(p)
     vec3(c.x, c.y, c.z)
 }
@@ -261,7 +261,7 @@ pub fn profile_multiple_mixed(r: f32, distance: f32, shape: f32, albedo: f32, al
 /// to the light there is, since the rest of it is what `traced.som` adds. The change from what the pixel has to what the places round it give, times how much of the surface scatters.
 pub fn gathered_multiple(
     p: Vec2i
-    matte: &gpu::Image<Vec4>
+    matte: &gpu::Texture<Vec4, gpu::Half>
     surfaces: &gpu::Image<gbuffer::Surface>
     materials: &gpu::Buffer<scene::Material>
     camera: gpu::Camera
@@ -337,7 +337,7 @@ mod @const SMOOTH_REACH: f32 = 3.5
 /// facing the way it does. The few places a pixel reads of the light round it (and the few rays it traces) leave grain that this takes out of, before the frames are averaged, which takes out what is left of it.
 pub fn smoothed(
     p: Vec2i
-    from: &gpu::Image<Vec4>
+    from: &gpu::Texture<Vec4, gpu::Half>
     surfaces: &gpu::Image<gbuffer::Surface>
     eye: Vec3
     frame: u32

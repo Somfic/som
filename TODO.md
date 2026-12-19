@@ -1344,6 +1344,10 @@ False errors (safe, but rejected):
 
 ### Found merging `Target` into `Texture<T, S>` (2026-12-18)
 
+- [ ] **A std that doesn't compile shows as every package's `use` not found**: with an error in `std/gpu/history.som`, `som check example/level` said only "module `tria` not found", "module `wgpu` not found" and so on, not the error in std (`som check std` showed it). The std error should be what's reported.
+
+- [ ] **A texture's `width` and `height` are `i32`, an `Image`'s `usize`**: a size can't be negative, so `Texture`, `TextureArray`, `Cube` and `DepthMap` should keep theirs unsigned (`u32`, or `usize` as `Image` does), and `gpu.blank`, `resize` and the rest take them so. Moving rndr's images to textures needed casts both ways (`picture.width.max(0) as usize` for `Exposure::meter`, `light.width as i32` for the denoiser's resize), and the prover can't tell an `i32` size fits a `usize`. Pixel positions stay `Vec2i`, which can be off an edge.
+
 - [x] **A struct written without its arguments in a `let` annotation ignored their defaults**: `let cube: gpu::Cube = gpu.cube(8, 2)` left `T` and `S` to be worked out, and nothing did. One whose every parameter has a default is now that type; `List`, with none, is still worked out from the value.
 - [x] **`Color<Linear>` was ambiguous where the program had a variant `Linear` of its own** (rndr wrote `Color<ColorSpace::Linear>`): a bare variant argument is now looked up in the enum of the parameter it goes to, `S: ColorSpace` (`Names::value_type`), placed as typeck places it.
 

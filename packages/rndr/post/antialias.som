@@ -27,8 +27,8 @@ pub fn unsqueezed(t: Vec3) -> Vec3 = t / (1.0 - brightness(t)).max(0.0001)
 /// in as a ghost. Colours are blended squeezed (`squeezed`), then given back. A `blend` of 1 is
 /// the picture as it is.
 pub fn antialiased(
-    current: &gpu::Image<Vec4>
-    history: &gpu::Image<Vec4>
+    current: &gpu::Texture<Vec4, gpu::Half>
+    history: &gpu::Texture<Vec4, gpu::Half>
     last: &gpu::Image<gbuffer::Surface>
     from: gpu::Camera
     camera: gpu::Camera
