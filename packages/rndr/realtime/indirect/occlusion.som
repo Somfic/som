@@ -166,7 +166,7 @@ pub fn around(raw: &gpu::Texture<Vec4, gpu::Half>, p: Vec2i, shift: i32) -> Arou
 /// A pixel's measure with what the frames before found: the sample averaged into what the surface had in `history`,
 /// taken from where it was in the frame before (`gpu::Reprojection::of`: the pixel itself if the camera hasn't moved) and kept within what
 /// the samples round the pixel are (`around`). `x`, `y` and `z`
-/// are the average and `w` how many frames it's of, to `limit`. Where there is nothing to take from (new to the picture, hidden before) or the
+/// are the average and `w` how many frames it's of, to `limit`. `history` is at the size of the picture shifted right by `shift`. Where there is nothing to take from (new to the picture, hidden before) or the
 /// history is gone (`fresh`), it's the sample alone. Where the sky is, it's `sky`.
 pub fn accumulated(
     sample: Vec3
@@ -180,6 +180,7 @@ pub fn accumulated(
     fresh: bool
     sky: f32
     limit: f32
+    shift: i32
 ) -> Vec4 {
     if here.part == 0 { return vec4(sky, sky, sky, 1.0) }
     if fresh { return vec4(sample.x, sample.y, sample.z, 1.0) }
@@ -190,7 +191,8 @@ pub fn accumulated(
     for i in 0..4 {
         let w = there.weights[i]
         if w > 0.0 {
-            let old = history.get(there.pixels[i])
+            let at = there.pixels[i]
+            let old = history.get(vec2i(at.x >> shift, at.y >> shift))
             mean = mean + old.xyz * w
             count += old.w * w
             weight += w
@@ -212,6 +214,9 @@ mod struct Accumulator {
     lit: u64
     average: wgpu::Span
     blur: wgpu::Span
+    /// For a measure at half the size (`resolve_points`): the average blurred at that size, and the span that makes the picture's size of it.
+    blurred: gpu::Texture<Vec4, gpu::Half>
+    upsample: wgpu::Span
 }
 
 impl Accumulator {
@@ -223,6 +228,8 @@ impl Accumulator {
             lit: 0
             average: wgpu::Span::new()
             blur: wgpu::Span::new()
+            blurred: gpu.blank(1, 1)
+            upsample: wgpu::Span::new()
         }
     }
 
@@ -277,6 +284,7 @@ impl Accumulator {
                     fresh
                     sky
                     limit
+                    0
                 )
             )
         }
@@ -309,37 +317,55 @@ impl Accumulator {
     ) {
         let now = realtime::Fingerprint::of(model)
         let lit = realtime::light_print(lights)
-        let mut step = gpu.step(&mut self.history, counter)
+        let width = surfaces.width as i32
+        let height = surfaces.height as i32
+        // A sample at half the size is averaged and blurred at that size, and only then made the picture's size: a quarter of the pixels for both.
+        let mut step = if half { gpu.step(&mut self.history, counter, raw.width, raw.height) } else {
+            gpu.step(&mut self.history, counter)
+        }
         if !self.seen.is(&now) || self.lit != lit { step.invalidate() }
         let fresh = step.fresh
         let limit = step.frames as f32
-        let width = surfaces.width as i32
-        let height = surfaces.height as i32
         let shift: i32 = if half { 1 } else { 0 }
         {
             let surfaces = &*surfaces
             let before = step.before
             let last = &*previous
-            self.average.fill(
-                gpu
-                &mut step.now
-                (p) => accumulated(
-                    raw.get(vec2i(p.x >> shift, p.y >> shift)).xyz
-                    around(&*raw, p, shift)
+            self.average.fill(gpu, &mut step.now, (p) => {
+                // The pixel of the picture's size this one is the sample of.
+                let full = vec2i((p.x << shift).min(width - 1), (p.y << shift).min(height - 1))
+                accumulated(
+                    raw.get(p).xyz
+                    around(&*raw, p, 0)
                     &before
                     &*last
-                    surfaces.sighting(p, last_camera)
+                    surfaces.sighting(full, last_camera)
                     last_camera
                     camera
-                    p
+                    full
                     fresh
                     1.0
                     limit
+                    shift
                 )
-            )
+            })
         }
         let mean = step.finish()
-        {
+        if half {
+            if self.blurred.width != raw.width || self.blurred.height != raw.height {
+                gpu.resize(&mut self.blurred, raw.width, raw.height)
+            }
+            {
+                let points = &*points
+                let across = raw.width
+                let down = raw.height
+                self.blur.fill(gpu, &mut self.blurred, (p) => blurred_half(&mean, &*points, p, across, down, width, height))
+            }
+            let blurred = self.blurred
+            let surfaces = &*surfaces
+            let points = &*points
+            self.upsample.fill(gpu, out, (p) => upsampled(&blurred, &*points, &*surfaces, p, width, height))
+        } else {
             let surfaces = &*surfaces
             let points = &*points
             self.blur.fill(gpu, out, (p) => blurred_points(&mean, &*points, &*surfaces, p, width, height))
@@ -348,7 +374,7 @@ impl Accumulator {
         self.lit = lit
     }
 
-    mod fn ms(&mut self, gpu: &mut wgpu::Gpu) -> f32 = self.average.ms(gpu) + self.blur.ms(gpu)
+    mod fn ms(&mut self, gpu: &mut wgpu::Gpu) -> f32 = self.average.ms(gpu) + self.blur.ms(gpu) + self.upsample.ms(gpu)
 }
 
 /// Occlusion by ray: sky visibility measured. The model's triangles are put on the GPU when this is first picked, and
@@ -560,6 +586,98 @@ fn blurred_points(
         }
     }
     let kept = if weight > 0.0 { total / weight } else { raw.get(p).xyz }
+    let own = kept * surfaces.core(p).occlusion()
+    vec4(own.x, own.y, own.z, 1.0)
+}
+
+/// The point of `points` (at the picture's size, `width` by `height`) that pixel `p` of one at half its size is the sample of.
+fn point_under(points: &gpu::Image<Point>, p: Vec2i, width: i32, height: i32) -> Point = points.get(
+    vec2i((p.x * 2).min(width - 1), (p.y * 2).min(height - 1))
+)
+
+/// `blurred_points` at half the size: pixel `p` of `raw`, `across` by `down`, blurred over those round it that are of its surface, each
+/// as the point it is the sample of says (`point_under`). Without the model's own occlusion, which `upsampled` puts in at the picture's size.
+fn blurred_half(
+    raw: &gpu::Texture<Vec4, gpu::Half>
+    points: &gpu::Image<Point>
+    p: Vec2i
+    across: i32
+    down: i32
+    width: i32
+    height: i32
+) -> Vec4 {
+    let here = point_under(points, p, width, height)
+    if here.normal == 0 { return vec4(1.0, 1.0, 1.0, 1.0) }
+    let n = point_facing(here)
+    let depth = here.offset.length
+    let mut total = vec3(0.0, 0.0, 0.0)
+    let mut weight = 0.0
+    let reach = if raw.get(p).w < BLUR_SPARSE { BLUR_FAR / 2 } else { BLUR_REACH }
+    for dy in -reach..reach + 1 {
+        for dx in -reach..reach + 1 {
+            let q = vec2i((p.x + dx).clamp(0, across - 1), (p.y + dy).clamp(0, down - 1))
+            let there = point_under(points, q, width, height)
+            if there.normal != 0 {
+                let alike = alike_facing(point_facing(there).dot(n))
+                let off = n.dot(there.offset - here.offset).abs() / depth
+                let w = alike * (1.0 - off * 50.0).max(0.0)
+                total = total + raw.get(q).xyz * w
+                weight += w
+            }
+        }
+    }
+    let kept = if weight > 0.0 { total / weight } else { raw.get(p).xyz }
+    vec4(kept.x, kept.y, kept.z, 1.0)
+}
+
+/// How much a neighbour facing at cosine `cosine` to a pixel's normal counts in its blur: the cosine to the 8th, by multiplying.
+fn alike_facing(cosine: f32) -> f32 {
+    let c = cosine.max(0.0)
+    let c2 = c * c
+    let c4 = c2 * c2
+    c4 * c4
+}
+
+/// Pixel `p` of the picture, `width` by `height`, from `half`, at half its size: the four samples round it, each as much as it is near and as
+/// much as it is of the same surface (`points`), times the model's own occlusion picture.
+fn upsampled(
+    half: &gpu::Texture<Vec4, gpu::Half>
+    points: &gpu::Image<Point>
+    surfaces: &gbuffer::Surfaces
+    p: Vec2i
+    width: i32
+    height: i32
+) -> Vec4 {
+    let here = points.get(p)
+    if here.normal == 0 { return vec4(1.0, 1.0, 1.0, 1.0) }
+    let n = point_facing(here)
+    let depth = here.offset.length
+    let across = half.width
+    let down = half.height
+    // Where `p` is among the half's pixels, whose centres are at 2x + 0.5 of the picture's.
+    let x = (p.x as f32 + 0.5) * 0.5 - 0.5
+    let y = (p.y as f32 + 0.5) * 0.5 - 0.5
+    let left = x.floor()
+    let top = y.floor()
+    let fx = x - left
+    let fy = y - top
+    let mut total = vec3(0.0, 0.0, 0.0)
+    let mut weight = 0.0
+    for k in 0..4 {
+        let dx = k % 2
+        let dy = k / 2
+        let q = vec2i((left as i32 + dx).clamp(0, across - 1), (top as i32 + dy).clamp(0, down - 1))
+        let there = point_under(points, q, width, height)
+        if there.normal != 0 {
+            let near = (if dx == 0 { 1.0 - fx } else { fx }) * (if dy == 0 { 1.0 - fy } else { fy })
+            let off = n.dot(there.offset - here.offset).abs() / depth
+            let w = (near + 0.001) * alike_facing(point_facing(there).dot(n)) * (1.0 - off * 50.0).max(0.0)
+            total = total + half.get(q).xyz * w
+            weight += w
+        }
+    }
+    let nearest = half.get(vec2i((p.x / 2).min(across - 1), (p.y / 2).min(down - 1))).xyz
+    let kept = if weight > 0.0001 { total / weight } else { nearest }
     let own = kept * surfaces.core(p).occlusion()
     vec4(own.x, own.y, own.z, 1.0)
 }
