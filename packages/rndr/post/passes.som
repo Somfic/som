@@ -91,12 +91,9 @@ impl<F: Target> pipeline::Pass<F> for Expose {
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &F) -> f32? = self.time.ms(gpu)
 }
 
-/// How much of this frame's picture there is in what temporal antialiasing makes of it, where the camera is still (the picture
-/// is looked through somewhere else in each pixel, so the average of many is the edge smoothed) and where it has moved (less: the history is
-/// from where the surface was, bilinearly, which blurs it, and the jitter of each frame is what has to be averaged out over fewer).
-@const BLEND_STILL: f32 = 0.1
-
-@const BLEND_MOVING: f32 = 0.15
+/// How many frames the temporal antialiasing averages: two, each half of the picture, as the two-frame resolves of the research (`research/RNDR-ROADMAP.md`) are: a longer history
+/// smooths more but ghosts, and every effect that is noisy has its own, longer one. Where the camera has moved the history is from where the surface was, bilinearly, which blurs it, so it is kept within the pixels round this one.
+@const TEMPORAL_FRAMES: u32 = 2
 
 /// The picture, as it is.
 pub struct NoAntialias {
@@ -129,7 +126,7 @@ pub struct TemporalAntialias {
 impl TemporalAntialias {
     pub fn new(gpu: &mut wgpu::Gpu) -> TemporalAntialias {
         TemporalAntialias {
-            history: gpu::History::new(gpu.image(1, 1), gpu.image(1, 1))
+            history: gpu::History::new(gpu.image(1, 1), gpu.image(1, 1), TEMPORAL_FRAMES)
             smooth: wgpu::Span::new()
             publish: wgpu::Span::new()
         }
@@ -142,29 +139,26 @@ impl<F: Target> pipeline::Pass<F> for TemporalAntialias {
     fn runs(&self, frame: &F) -> bool = frame.settings().anti_aliasing == AntiAliasing::Temporal
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut F) {
         let counter = frame.counter()
-        let history_gone = self.history.begin(counter, (image) => gpu.fit_points(image))
+        let mut step = gpu.step(&mut self.history, counter)
         let motion = frame.motion()
-        // With nothing to take from, the picture is all there is.
-        let blend = if history_gone { 1.0 } else if motion.still { BLEND_STILL } else { BLEND_MOVING }
+        // With nothing to take from, the picture is all there is; then each frame is as much of it as a frame of the few taken in so far.
+        let blend = step.blend()
         let camera = motion.camera
         let last_camera = motion.last_camera
         let jitter = motion.jitter
         {
             let picture = *frame.picture()
-            let before = &self.history.before
+            let before = &step.before
             let last = &motion.previous
             let surfaces = &motion.surfaces
             self.smooth.fill(
                 gpu
-                &mut self.history.now
+                &mut step.now
                 (p) => antialiased(&picture, &*before, &*last, last_camera, camera, surfaces.get(p), p, jitter, blend)
             )
         }
-        self.history.end(counter)
-        {
-            let done = &self.history.before
-            self.publish.fill(gpu, frame.finished_mut(), (p) => done.get(p))
-        }
+        let done = step.finish()
+        self.publish.fill(gpu, frame.finished_mut(), (p) => done.get(p))
     }
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &F) -> f32? = self.smooth.ms(gpu) + self.publish.ms(gpu)
 }

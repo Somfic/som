@@ -231,12 +231,8 @@ camera.pixel_direction((x + 0.5) / width as f32 * across - 0.5, (y + 0.5) / heig
 
 @const AIR_BLEND_LIT_ANEW: f32 = 0.6
 
-/// Makes `image` the grid's size if it isn't, what was in it gone, and says whether it had to be.
-fn fit_grid(gpu: &mut wgpu::Gpu, image: &mut gpu::Image<Vec4>, width: usize, rows: usize) -> bool {
-    if image.width == width && image.height == rows { return false }
-    gpu.resize(image, width, rows)
-    true
-}
+/// How many frames at most the air is averaged over: what `AIR_BLEND_STILL` takes in.
+@const AIR_FRAMES: u32 = 10
 
 /// How much of the sun gets to `point`, 0 to 1: by the shadow map, or by a ray if shadows are found by rays, or all of it if there are none.
 fn sun_seen(lighting: &direct::Lighting, scene: &ray::Traced, point: Vec3, sun: Vec3) -> f32 {
@@ -531,6 +527,8 @@ pub struct FroxelFog {
     history: gpu::History<Vec4>
     integrated: gpu::Image<Vec4>
     sun: Vec3
+    /// What the lights were (`realtime::light_print`): the grid is thrown away when they change.
+    lit: u64
     /// Seconds the air has been drawn for: where the breakup has drifted to.
     clock: f32
 }
@@ -542,9 +540,10 @@ impl FroxelFog {
         integrate: wgpu::Span::new()
         apply: wgpu::Span::new()
         scattered: gpu.image(1, 1)
-        history: gpu::History::new(gpu.image(1, 1), gpu.image(1, 1))
+        history: gpu::History::new(gpu.image(1, 1), gpu.image(1, 1), AIR_FRAMES)
         integrated: gpu.image(1, 1)
         sun: vec3(0.0, 1.0, 0.0)
+        lit: 0
         clock: 0.0
     }
 }
@@ -572,15 +571,20 @@ impl pipeline::Pass<realtime::Frame> for FroxelFog {
             gpu.resize(&mut self.scattered, width as usize, rows)
             gpu.resize(&mut self.integrated, width as usize, rows)
         }
-        let resized_before = fit_grid(gpu, &mut self.history.before, width as usize, rows)
-        let resized_now = fit_grid(gpu, &mut self.history.now, width as usize, rows)
-        let history_gone = self.history.begin(frame.counter, (image) => false) || resized_before || resized_now
+        let mut turn = self.history.begin(frame.counter, (image) => {
+            if image.width == width as usize && image.height == rows { return false }
+            gpu.resize(image, width as usize, rows)
+            true
+        })
+        let lit = realtime::light_print(&frame.lights)
+        if self.lit != lit { turn.invalidate() }
+        self.lit = lit
         // With nothing to take from, what's injected is all there is, and so for a change of light.
         let sun_moved = frame.sky.sun.dot(self.sun) < 0.99999
         self.sun = frame.sky.sun
-        let blend = if history_gone { 1.0 } else if sun_moved { AIR_BLEND_LIT_ANEW } else if frame.gbuffer.still {
+        let blend = turn.blend().max(if sun_moved { AIR_BLEND_LIT_ANEW } else if frame.gbuffer.still {
             AIR_BLEND_STILL
-        } else { AIR_BLEND_MOVING }
+        } else { AIR_BLEND_MOVING })
         let last_camera = frame.gbuffer.last_camera
         self.clock += frame.seconds
         let clock = self.clock
@@ -631,14 +635,14 @@ impl pipeline::Pass<realtime::Frame> for FroxelFog {
         }
         {
             let current = &self.scattered
-            let before = &self.history.before
+            let before = turn.before
             self.settle.fill(
                 gpu
-                &mut self.history.now
+                &mut turn.now
                 (p) => settled(
                     p
                     &*current
-                    &*before
+                    &before
                     width
                     height
                     depth
@@ -652,14 +656,13 @@ impl pipeline::Pass<realtime::Frame> for FroxelFog {
                 )
             )
         }
-        self.history.end(frame.counter)
+        let settled_grid = turn.finish()
         frame.output.air = true
         {
-            let settled_grid = &self.history.before
             self.integrate.fill(
                 gpu
                 &mut self.integrated
-                (p) => integrate_froxel(p, &*settled_grid, height, depth, near, far)
+                (p) => integrate_froxel(p, &settled_grid, height, depth, near, far)
             )
         }
         {

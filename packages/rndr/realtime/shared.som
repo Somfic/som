@@ -68,6 +68,34 @@ impl Fingerprint {
     }
 }
 
+/// What the lights are, as one number: where each is, which way it shines, its colour and how bright, how far it reaches and its cone, with the
+/// number of them. Not what any one is, but whether any of them is not what it was, which a lamp switched on or off, or a sun that moves, is: what a pass that
+/// averages the light over frames goes by to throw the average away, as the light it kept is no longer what is there.
+pub fn light_print(lights: &List<scene::Light>) -> u64 {
+    let mut h: u64 = 0xcbf29ce484222325 +% lights.len as u64
+    for lamp in lights {
+        for x in [
+            lamp.kind as f32
+            lamp.position.x
+            lamp.position.y
+            lamp.position.z
+            lamp.direction.x
+            lamp.direction.y
+            lamp.direction.z
+            lamp.color.r
+            lamp.color.g
+            lamp.color.b
+            lamp.intensity
+            lamp.range
+            lamp.inner_cosine
+            lamp.outer_cosine
+        ] {
+            h = (h ^ ((x * 4096.0) as i64 as u64)) *% 0x100000001b3
+        }
+    }
+    h
+}
+
 /// What a pass that made one image made, for the pipeline's viewer (`pipeline::Observer`).
 pub fn showing(name: string, image: &gpu::Image<Vec4>) -> List<pipeline::Output> {
     let mut list: List<pipeline::Output> = List::empty()

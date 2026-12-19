@@ -19,9 +19,7 @@ mod @const SCREEN_RAYS: i32 = 8
 /// How many levels of tiles there are.
 @const SCREEN_LEVELS: i32 = 3
 
-/// The least share of a probe's new rays that is taken in once it has a history, and the count a sun that moves takes it back to.
-@const SCREEN_LEAST: f32 = 0.03
-
+/// The count a sun that moves takes a probe's history back to.
 @const SCREEN_RETUNED: f32 = 4.0
 
 /// The brightest a ray's light is, over what a surface is lit by at most, and the least cosine to the probe's own normal a ray is counted
@@ -195,7 +193,7 @@ fn screen_history(
 
 /// Texel `p` of the atlas of the probes of `level`: the light along its ray, from the probe on its tile's surface (a tile with none is dark, 0 in
 /// `w`), averaged into what its probe had in the frame before (`screen_history`) unless `fresh`. In `x`, `y` and `z` the light, in `w` how many
-/// times it's been found. `retuned` is that the sun has moved.
+/// times it's been found. `retuned` is that the sun has moved, `least` the least share of the new rays taken in (one over how many frames it averages)...
 fn traced_screen_probe(
     p: Vec2i
     level: i32
@@ -211,6 +209,7 @@ fn traced_screen_probe(
     counter: u32
     fresh: bool
     retuned: bool
+    least: f32
     grid: realtime::Grid
     scene: &ray::Traced
     materials: &gpu::Buffer<scene::Material>
@@ -276,7 +275,7 @@ fn traced_screen_probe(
     let samples = bursts as f32
     let sample = total / samples
     // What it found counts for as many rays as it sent.
-    let share = (samples / (count + samples)).max(SCREEN_LEAST)
+    let share = (samples / (count + samples)).max(least)
     let kept = if count > 0.0 { vec3(old.x, old.y, old.z) + (sample - vec3(old.x, old.y, old.z)) * share } else {
         sample
     }
@@ -542,18 +541,20 @@ pub struct ScreenProbes {
     seen: realtime::Fingerprint
     sun: Vec3
     kind: i32
+    /// What the lights were (`realtime::light_print`): the probes' light is thrown away when they change.
+    lit: u64
 }
 
 impl ScreenProbes {
     pub fn new(gpu: &mut wgpu::Gpu) -> ScreenProbes {
         ScreenProbes {
-            accumulator: Accumulator::new(gpu)
+            accumulator: Accumulator::new(gpu, GI_FRAMES)
             apply: wgpu::Span::new()
             raw: gpu.image(1, 1)
             light: gpu.image(1, 1)
-            history0: gpu::History::new(gpu.image(1, 1), gpu.image(1, 1))
-            history1: gpu::History::new(gpu.image(1, 1), gpu.image(1, 1))
-            history2: gpu::History::new(gpu.image(1, 1), gpu.image(1, 1))
+            history0: gpu::History::new(gpu.image(1, 1), gpu.image(1, 1), GI_FRAMES)
+            history1: gpu::History::new(gpu.image(1, 1), gpu.image(1, 1), GI_FRAMES)
+            history2: gpu::History::new(gpu.image(1, 1), gpu.image(1, 1), GI_FRAMES)
             placed1: gpu.image(1, 1)
             placed2: gpu.image(1, 1)
             shared0: gpu.image(1, 1)
@@ -567,6 +568,7 @@ impl ScreenProbes {
             seen: realtime::Fingerprint { triangles: 0, parts: 0, low: vec3(0.0, 0.0, 0.0), high: vec3(0.0, 0.0, 0.0) }
             sun: vec3(0.0, 1.0, 0.0)
             kind: 0
+            lit: 0
         }
     }
 }
@@ -583,16 +585,19 @@ impl pipeline::Pass<realtime::Frame> for ScreenProbes {
         let model = frame.model.at(0)
         frame.ready_to_trace(gpu)
         let now = realtime::Fingerprint::of(model)
-        let gone0 = self.history0.begin(frame.counter, (image) => gpu.fit_points(image))
-        let gone1 = self.history1.begin(frame.counter, (image) => gpu.fit_points(image))
-        let gone2 = self.history2.begin(frame.counter, (image) => gpu.fit_points(image))
+        let mut step0 = gpu.step(&mut self.history0, frame.counter)
+        let mut step1 = gpu.step(&mut self.history1, frame.counter)
+        let mut step2 = gpu.step(&mut self.history2, frame.counter)
+        let lit = realtime::light_print(&frame.lights)
         // Where the camera moved the tiles are over other surfaces: each probe takes what the probes had where its surface was.
         gpu.fit_points(&mut self.placed1)
         gpu.fit_points(&mut self.placed2)
         gpu.fit_points(&mut self.shared0)
-        let fresh = gone0 || gone1 || gone2 || !self.seen.is(&now)
+        let fresh = step0.fresh || step1.fresh || step2.fresh || !self.seen.is(&now) || self.lit != lit
+        let least = 1.0 / step0.frames as f32
         let retuned = frame.sky.sun.dot(self.sun) < PROBE_MOVED || frame.sky.kind != self.kind
         self.seen = now
+        self.lit = lit
         self.sun = frame.sky.sun
         self.kind = frame.sky.kind
         let width = frame.gbuffer.surfaces.width as i32
@@ -631,14 +636,14 @@ impl pipeline::Pass<realtime::Frame> for ScreenProbes {
             let second = &self.placed2
             let irradiance = &frame.indirect.cache.irradiance
             let depth = &frame.indirect.cache.depth
-            let before = &self.history0.before
+            let before = step0.before
             self.trace0.fill(
                 gpu
-                &mut self.history0.now
+                &mut step0.now
                 (p) => traced_screen_probe(
                     p
                     0
-                    &*before
+                    &before
                     &*last
                     last_camera
                     &*surfaces
@@ -650,6 +655,7 @@ impl pipeline::Pass<realtime::Frame> for ScreenProbes {
                     counter
                     fresh
                     retuned
+                    least
                     grid
                     &held.scene
                     &held.materials
@@ -670,14 +676,14 @@ impl pipeline::Pass<realtime::Frame> for ScreenProbes {
             let second = &self.placed2
             let irradiance = &frame.indirect.cache.irradiance
             let depth = &frame.indirect.cache.depth
-            let before = &self.history1.before
+            let before = step1.before
             self.trace1.fill(
                 gpu
-                &mut self.history1.now
+                &mut step1.now
                 (p) => traced_screen_probe(
                     p
                     1
-                    &*before
+                    &before
                     &*last
                     last_camera
                     &*surfaces
@@ -689,6 +695,7 @@ impl pipeline::Pass<realtime::Frame> for ScreenProbes {
                     counter
                     fresh
                     retuned
+                    least
                     grid
                     &held.scene
                     &held.materials
@@ -709,14 +716,14 @@ impl pipeline::Pass<realtime::Frame> for ScreenProbes {
             let second = &self.placed2
             let irradiance = &frame.indirect.cache.irradiance
             let depth = &frame.indirect.cache.depth
-            let before = &self.history2.before
+            let before = step2.before
             self.trace2.fill(
                 gpu
-                &mut self.history2.now
+                &mut step2.now
                 (p) => traced_screen_probe(
                     p
                     2
-                    &*before
+                    &before
                     &*last
                     last_camera
                     &*surfaces
@@ -728,6 +735,7 @@ impl pipeline::Pass<realtime::Frame> for ScreenProbes {
                     counter
                     fresh
                     retuned
+                    least
                     grid
                     &held.scene
                     &held.materials
@@ -740,26 +748,26 @@ impl pipeline::Pass<realtime::Frame> for ScreenProbes {
                 )
             )
         }
-        self.history0.end(frame.counter)
-        self.history1.end(frame.counter)
-        self.history2.end(frame.counter)
+        let found0 = step0.finish()
+        let found1 = step1.finish()
+        let found2 = step2.finish()
         {
             let surfaces = &frame.gbuffer.surfaces
             let first = &self.placed1
             let second = &self.placed2
-            let atlas = &self.history0.before
+            let atlas = found0
             self.share0.fill(
                 gpu
                 &mut self.shared0
-                (p) => filtered_probe(p, 0, &*atlas, &*first, &*second, &*surfaces, width, height, eye)
+                (p) => filtered_probe(p, 0, &atlas, &*first, &*second, &*surfaces, width, height, eye)
             )
         }
         {
             let held = &frame.rays
             let surfaces = &frame.gbuffer.surfaces
             let light0 = &self.shared0
-            let light1 = &self.history1.before
-            let light2 = &self.history2.before
+            let light1 = found1
+            let light2 = found2
             let first = &self.placed1
             let second = &self.placed2
             let irradiance = &frame.indirect.cache.irradiance
@@ -773,8 +781,8 @@ impl pipeline::Pass<realtime::Frame> for ScreenProbes {
                     surfaces.get(p)
                     p
                     &*light0
-                    &*light1
-                    &*light2
+                    &light1
+                    &light2
                     &*first
                     &*second
                     &*surfaces
@@ -795,6 +803,7 @@ impl pipeline::Pass<realtime::Frame> for ScreenProbes {
         self.accumulator.resolve(
             gpu
             model
+            &frame.lights
             frame.counter
             camera
             &frame.gbuffer.surfaces
@@ -804,7 +813,6 @@ impl pipeline::Pass<realtime::Frame> for ScreenProbes {
             &mut self.light
             0.0
             false
-            HISTORY
         )
         {
             let held = &frame.rays

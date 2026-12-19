@@ -133,6 +133,11 @@ impl Gpu {
         self.fit_to(image, width, height)
     }
 
+    /// Frame `frame` of `history` (counted from 1), its images the size `fit_points` makes them: a `gpu::Step` to read the picture before and make this one in.
+    pub fn step<T>(&mut self, history: &mut gpu::History<T>, frame: u32) -> gpu::Step<T> {
+        history.begin(frame, (image) => self.fit_points(image))
+    }
+
     fn fit_to<T>(&mut self, image: &mut gpu::Image<T>, width: usize, height: usize) -> bool {
         if image.width == width && image.height == height {
             return false

@@ -27,6 +27,8 @@ pub struct Diffusion {
     smoothed: gpu::Image<Vec4>
     held: direct::LightHeld
     seen: realtime::Fingerprint
+    /// What the lights were (`realtime::light_print`): the average of the light is thrown away when they change.
+    lit: u64
 }
 
 impl Diffusion {
@@ -41,6 +43,7 @@ impl Diffusion {
             smoothed: gpu.image(1, 1)
             held: direct::LightHeld { materials: gpu.buffer(1), lights: gpu.buffer(1) }
             seen: realtime::Fingerprint { triangles: 0, parts: 0, low: vec3(0.0, 0.0, 0.0), high: vec3(0.0, 0.0, 0.0) }
+            lit: 0
         }
     }
 }
@@ -48,7 +51,7 @@ impl Diffusion {
 impl pipeline::Pass<realtime::Frame> for Diffusion {
     fn outputs(&self, frame: &realtime::Frame) -> List<pipeline::Output> = realtime::showing(
         "scattered"
-        &frame.output.subsurface.before
+        frame.output.subsurface.latest()
     )
     fn name(&self) -> string = "screen space"
     fn runs(&self, frame: &realtime::Frame) -> bool = match frame.settings.subsurface {
@@ -67,9 +70,13 @@ impl pipeline::Pass<realtime::Frame> for Diffusion {
         gpu.fit_points(&mut self.light)
         gpu.fit_points(&mut self.raw)
         gpu.fit_points(&mut self.smoothed)
-        let history_gone = frame.output.subsurface.begin(frame.counter, (image) => gpu.fit_points(image))
-        let fresh = history_gone || !self.seen.is(&now)
+        let lit = realtime::light_print(&frame.lights)
+        let mut step = gpu.step(&mut frame.output.subsurface, frame.counter)
+        if !self.seen.is(&now) || self.lit != lit { step.invalidate() }
+        let fresh = step.fresh
+        let limit = step.frames as f32
         self.seen = now
+        self.lit = lit
         let eye = frame.camera.eye
         let camera = frame.camera
         let last_camera = frame.gbuffer.last_camera
@@ -79,7 +86,7 @@ impl pipeline::Pass<realtime::Frame> for Diffusion {
         let rays = &frame.rays
         let surfaces = &frame.gbuffer.surfaces
         let previous = &frame.gbuffer.previous
-        let sun_seen = if frame.shadows.sun_filtered { &frame.shadows.sun_history.before } else {
+        let sun_seen = if frame.shadows.sun_filtered { frame.shadows.sun_history.latest() } else {
             &frame.shadows.sun_seen
         }
         let sky_light = &frame.indirect.diffuse
@@ -115,13 +122,14 @@ impl pipeline::Pass<realtime::Frame> for Diffusion {
         }
         {
             let raw = &self.smoothed
-            let before = &frame.output.subsurface.before
+            let before = step.before
             self.settle.fill(
                 gpu
-                &mut frame.output.subsurface.now
+                &mut step.now
                 (p) => indirect::accumulated(
                     change_at(&*raw, p)
-                    &*before
+                    indirect::around(&*raw, p, 0)
+                    &before
                     &*previous
                     surfaces.get(p)
                     last_camera
@@ -129,11 +137,11 @@ impl pipeline::Pass<realtime::Frame> for Diffusion {
                     p
                     fresh
                     0.0
-                    HISTORY
+                    limit
                 )
             )
         }
-        frame.output.subsurface.end(frame.counter)
+        step.finish()
         frame.output.scattered = true
     }
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.matte.ms(gpu)

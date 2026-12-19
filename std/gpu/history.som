@@ -1,42 +1,110 @@
-//! What a pass keeps from the frame before: two pictures of the same kind, `before` (what the last frame made) and
-//! `now` (what this one is making), swapped when a frame is done, and whether `before` can be used at all.
+//! What a pass keeps from the frame before: two pictures of the same kind, what the last frame made and what this one is making,
+//! swapped when the frame is done, and how many frames the picture is made of, up to a number that can be changed while it runs.
 
 use som::mem
 
-/// A picture kept from frame to frame, the window's size.
+/// A picture kept from frame to frame, the window's size, made of the last `frames` frames: each new frame is `1 / frames` of it (`Step::blend`), the one
+/// before's the rest, so a pass that wants 8 frames of accumulation is made with 8 and one that wants 2 with 2; `history.frames = n` changes it, for a setting.
+/// A picture of one frame (`age` 0) is only the frame there is.
 ///
 /// ```
-/// let mut history = gpu::History::new(gpu.image(1, 1), gpu.image(1, 1))
+/// let mut history = gpu::History::new(gpu.image(1, 1), gpu.image(1, 1), 8)
 /// // each frame, counted from 1:
-/// let fresh = history.begin(frame, (image) => gpu.fit(image))   // sized, and whether `before` is of no use
-/// // read `history.before`, write `history.now`; where `fresh`, take nothing from `before`
-/// history.end(frame)                                            // `now` is what the next frame has as `before`
+/// let mut step = gpu.step(&mut history, frame)   // sized; `step.fresh` is whether `step.before` is of no use
+/// // read `step.before`, write `step.now`, blending the two by `step.blend()`
+/// step.finish()                                  // or just let `step` go: `now` is what the next frame has as `before`
 /// ```
 pub struct History<T> {
-    /// What the last frame made, and what this one is making.
-    pub before: Image<T>
-    pub now: Image<T>
+    before: Image<T>
+    now: Image<T>
     /// The frame, counted from 1, that last ended.
     frame: u32
+    /// How many frames `before` is made of, from 0 up to `most`.
+    taken: u32
+    /// The most frames it's made of.
+    most: u32
 }
 
 impl<T> History<T> {
-    /// A history of the two images, which are made the size they should be by `begin`.
-    pub fn new(before: Image<T>, now: Image<T>) -> History<T> = History { before, now, frame: 0 }
-
-    /// Makes both images the size they should be, by `fit`, which makes one that size and says whether it had to
-    /// (what was in it is gone): the graphics library's `gpu.fit` for the window's. Ready for frame `frame` (counted from 1,
-    /// one more each frame): and says whether `before` is of no use. It was just made, an image was resized, or a
-    /// frame went by that this didn't take part in.
-    pub fn begin<F: fn(&mut Image<T>) -> bool>(&mut self, frame: u32, fit: F) -> bool {
-        let resized_before = fit(&mut .before)
-        let resized_now = fit(&mut .now)
-        resized_before || resized_now || frame != .frame + 1
+    /// A history of the two images, which are made the size they should be by `begin`, of `frames` frames at most.
+    pub fn new(before: Image<T>, now: Image<T>, frames: u32) -> History<T> {
+        History { before, now, frame: 0, taken: 0, most: frames }
     }
 
-    /// Frame `frame` has made `now`: it's what the next frame has as `before`.
-    pub fn end(&mut self, frame: u32) {
-        mem::swap(&mut .before, &mut .now)
-        .frame = frame
+    /// The most frames it's made of, which can be set, from the next frame on: more takes longer to settle and is smoother, fewer follows change sooner. At least 1.
+    pub prop mut frames: u32 = .most
+
+    /// Whether frame `frame`'s step will be `fresh` for any reason that is known before it begins: nothing is kept yet, or a frame went by that this didn't take part in
+    /// (not that an image is to be resized, which `begin` finds out). For a pass that takes more samples when it has nothing to go by, which it
+    /// has to know before it measures them.
+    pub fn next_is_fresh(&self, frame: u32) -> bool = .frame == 0 || frame != .frame + 1
+
+    /// The picture the last frame that ended made: what is kept, to be read outside the frame it's made in (not during, which `begin` lends the
+    /// history for).
+    pub fn latest(&self) -> &Image<T> = &.before
+
+    /// Frame `frame` (counted from 1, one more each frame) begins: both images are made the size they should be, by `fit`,
+    /// which makes one that size and says whether it had to (what was in it is gone): the graphics library's `gpu.fit` for the window's, and
+    /// `gpu.step` does this with it. The step says whether the picture before is of no use (`fresh`): it is the first, an image was
+    /// resized, or a frame went by that this didn't take part in. It's lent the history until it's done.
+    pub fn begin<F: fn(&mut Image<T>) -> bool>(&mut self, frame: u32, fit: F) -> Step<T> {
+        let cut = .next_is_fresh(frame)
+        let resized_before = fit(&mut .before)
+        let resized_now = fit(&mut .now)
+        let fresh = cut || resized_before || resized_now
+        let most = .most.max(1)
+        Step {
+            before: .before
+            now: .now
+            fresh
+            taken: if fresh { 0 } else { .taken.min(most) }
+            most
+            frame
+            history: self
+        }
+    }
+}
+
+/// One frame of a `History`: the picture before (`before`), the one being made (`now`), and how much of one the other is. When it goes out of scope
+/// the frame is done: `now` is what the next frame has as `before`, with one frame more in it.
+pub struct Step<T> {
+    /// The picture the frame before made, where it's not `fresh`.
+    pub before: Image<T>
+    /// The picture this frame makes.
+    pub now: Image<T>
+    /// Whether `before` is of no use: take nothing from it.
+    pub fresh: bool
+    taken: u32
+    most: u32
+    frame: u32
+    history: &mut History<T>
+}
+
+impl<T> Step<T> {
+    /// How many frames `before` is made of, from 0 (`fresh`) up to the most the history keeps.
+    pub prop age: u32 = .taken
+
+    /// The most frames the picture is made of: for a pass that counts them for each pixel (a surface that was hidden before starts again from 1), as its own limit.
+    pub prop frames: u32 = .most
+
+    /// How much of the picture this frame is: all of it for the first, a half for the second, down to `1 / frames` once that many have been taken in,
+    /// so `before * (1 - blend) + this * blend` gives each frame the same share.
+    pub fn blend(&self) -> f32 = 1.0 / (.taken + 1).min(.most) as f32
+
+    /// What the frame before made is of no use after all (a scene change, a lamp switched, a surface that has been replaced): from here the frame is all there is.
+    pub fn invalidate(&mut self) {
+        .fresh = true
+        .taken = 0
+    }
+
+    /// The frame is done, and what it made, `now`, is given.
+    pub fn finish(self) -> Image<T> = .now
+}
+
+impl<T> Drop for Step<T> {
+    fn drop(&mut self) {
+        mem::swap(&mut .history.before, &mut .history.now)
+        .history.frame = .frame
+        .history.taken = (.taken + 1).min(.most)
     }
 }

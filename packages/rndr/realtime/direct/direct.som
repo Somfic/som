@@ -504,7 +504,7 @@ impl pipeline::Pass<realtime::Frame> for DeferredDirect {
         let rays = &frame.rays
         let surfaces = &frame.gbuffer.surfaces
         // The sun's shadow as the pass made it and averaged it into the frames before, or the rays'.
-        let sun_seen = if frame.shadows.sun_filtered { &frame.shadows.sun_history.before } else {
+        let sun_seen = if frame.shadows.sun_filtered { frame.shadows.sun_history.latest() } else {
             &frame.shadows.sun_seen
         }
         self.kernel.fill(

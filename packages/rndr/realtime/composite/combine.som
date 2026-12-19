@@ -22,7 +22,7 @@ impl pipeline::Pass<realtime::Frame> for Combine {
         let diffuse = &frame.indirect.diffuse
         let specular = &frame.indirect.specular
         let scattered = frame.output.scattered
-        let change = &frame.output.subsurface.before
+        let change = frame.output.subsurface.latest()
         let across = frame.output.picture.width as f32
         let down = frame.output.picture.height as f32
         let camera = frame.camera

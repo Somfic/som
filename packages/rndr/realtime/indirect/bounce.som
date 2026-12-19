@@ -11,6 +11,9 @@
 /// firefly, which a few frames' average wouldn't smooth.
 @const BOUNCE_BRIGHTEST: f32 = 24.0
 
+/// How many frames at most the light that bounces is the average of, and the screen probes' (`screen.som`), which are made the same way.
+mod @const GI_FRAMES: u32 = 10
+
 /// A sample of the light that comes to `g` from the model and the sky, one ray: its colour, as seen from `eye`, in `x`, `y` and `z`.
 fn traced_bounce(
     g: gbuffer::Surface
@@ -93,7 +96,7 @@ impl TracedBounce {
     pub fn new(gpu: &mut wgpu::Gpu) -> TracedBounce {
         TracedBounce {
             trace: wgpu::Span::new()
-            accumulator: Accumulator::new(gpu)
+            accumulator: Accumulator::new(gpu, GI_FRAMES)
             apply: wgpu::Span::new()
             raw: gpu.image(1, 1)
             light: gpu.image(1, 1)
@@ -141,6 +144,7 @@ impl pipeline::Pass<realtime::Frame> for TracedBounce {
         self.accumulator.resolve(
             gpu
             model
+            &frame.lights
             frame.counter
             frame.camera
             &frame.gbuffer.surfaces
@@ -150,7 +154,6 @@ impl pipeline::Pass<realtime::Frame> for TracedBounce {
             &mut self.light
             0.0
             false
-            HISTORY
         )
         {
             let held = &frame.rays

@@ -195,8 +195,9 @@ spheres, so what the light is made of can be seen.
   `SOM_LAMPS=1` (a point light) and `2` (a spot): crisp shadows of the curtains and arcades. The limits are in `TODO.md`.
 - Occlusion over time: the rays' seed changes each frame and what they find is averaged into a history carried across the camera's
   moves (`gpu::History`, `gpu::Reprojection::of`: the pixel itself where the camera hasn't moved, the pixels round where the
-  surface was that are still it where it has, up to 24 frames), so it needs only a 3 by 3 blur over its surface instead of 9 by 9,
-  which had smeared texture detail and given edges steps. `gpu::Reprojection` (in std, over a small `gpu::Seen` trait that `gbuffer::Surface` implements) is the path tracer's own reprojection, taken out of it
+  surface was that are still it where it has, up to `AO_FRAMES` (10) frames, kept within what the samples round the pixel are so a light that changes isn't
+  a ghost, and thrown away when a lamp or the sun does: `realtime::light_print`), so it needs only a 3 by 3 blur over its surface instead of 9 by 9,
+  which had smeared texture detail and given edges steps. A pixel with no history sends `FRESH_RAYS` times the rays that frame. `gpu::Reprojection` (in std, over a small `gpu::Seen` trait that `gbuffer::Surface` implements) is the path tracer's own reprojection, taken out of it
   (it uses it now), and `SOM_SPIN=n` turns the camera by itself to see what happens as it moves.
 - Skies as a source: gradient and atmosphere with a time of day, shared by the path tracer and real time (above). Tested: a
   noon sky is blue away from the sun, a low sun is red and a high one nearly white, no sun and a dark sky below the

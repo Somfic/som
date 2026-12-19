@@ -108,3 +108,39 @@ fn the_exposure_is_measured_from_the_matte_light_where_something_is_drawn_and_no
     let nothing = matte_exposure(0.03, 50.0, true)
     assert(nothing == 1.0, "nothing drawn: {nothing}")
 }
+
+/// Frame `frame` of `history`, begun and ended at once: whether it started from nothing, and how much of it a frame is of the average (`invalidate`d first if `drop`).
+fn turn(gpu: &mut wgpu::Gpu, history: &mut gpu::History<Vec4>, frame: u32, drop: bool) -> (bool, f32) {
+    let mut step = gpu.step(history, frame)
+    if drop { step.invalidate() }
+    (step.fresh, step.blend())
+}
+
+@test
+fn a_history_averages_up_to_its_frames_which_can_change_and_starts_over_where_it_is_cut() {
+    let mut gpu = wgpu::Gpu::headless()
+    let mut history: gpu::History<Vec4> = gpu::History::new(gpu.image(1, 1), gpu.image(1, 1), 3)
+    assert(history.frames == 3, "it says how many it averages: {history.frames}")
+    // The first frame is all there is, then each is a share of as many as there are, to the most.
+    let (fresh, blend) = turn(&mut gpu, &mut history, 1, false)
+    assert(fresh && near(blend, 1.0), "the first is all of it: {blend}")
+    let (fresh, blend) = turn(&mut gpu, &mut history, 2, false)
+    assert(!fresh && near(blend, 0.5), "the second is half: {blend}")
+    let (_, blend) = turn(&mut gpu, &mut history, 3, false)
+    assert(near(blend, 1.0 / 3.0), "the third a third: {blend}")
+    let (_, blend) = turn(&mut gpu, &mut history, 4, false)
+    assert(near(blend, 1.0 / 3.0), "and no less than a third of the most: {blend}")
+    // Set while it runs, it takes the new count at once.
+    history.frames = 2
+    let (_, blend) = turn(&mut gpu, &mut history, 5, false)
+    assert(near(blend, 0.5), "of two, a half: {blend}")
+    assert(!history.next_is_fresh(6) && history.next_is_fresh(8), "a frame skipped is known beforehand to start over")
+    // A frame that isn't the next starts over, as does one that is told to (a light that changed).
+    let (fresh, blend) = turn(&mut gpu, &mut history, 8, false)
+    assert(fresh && near(blend, 1.0), "after a gap it is all of it: {blend}")
+    let (_, _) = turn(&mut gpu, &mut history, 9, false)
+    let (fresh, blend) = turn(&mut gpu, &mut history, 10, true)
+    assert(fresh && near(blend, 1.0), "one dropped is all of it: {blend}")
+    let (fresh, blend) = turn(&mut gpu, &mut history, 11, false)
+    assert(!fresh && near(blend, 0.5), "and averages again after: {blend}")
+}
