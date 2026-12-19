@@ -264,7 +264,7 @@ pub struct Material<A, U, K> {
     to_image: bool
     outputs: Array<Output, MOST_TARGETS>
     /// The formats of the last textures of a struct of targets that it gives no field for (`as_targets`): left as they are, nothing written to them.
-    unwritten: Array<WGPUTextureFormat, MOST_TARGETS>
+    unwritten: Array<Output, MOST_TARGETS>
     item_bytes: usize
     resolve: string
     /// Drawn with no depth test, each triangle over the ones before: `DepthTest::Off`.
@@ -1048,7 +1048,11 @@ impl<A, U, K> Material<A, U, K> {
                 output.format = colours[i].format
                 self.outputs.push(output)
             }
-            for i in set.outputs.len..MOST_TARGETS if i < colours.len { self.unwritten.push(colours[i].format) }
+            for i in set.outputs.len..MOST_TARGETS if i < colours.len {
+                let mut output = set.outputs[0]
+                output.format = colours[i].format
+                self.unwritten.push(output)
+            }
             self.item_bytes = 0
             self.to_image = true
         } else if self.item_bytes != 0 || self.outputs.len != set.outputs.len || self.outputs.len + self.unwritten.len != colours.len {
@@ -1189,9 +1193,13 @@ impl<A, U, K> Material<A, U, K> {
             for output in self.outputs.as_slice() {
                 targets.push(WGPUColorTargetState { format: output.format, ..WGPUColorTargetState::INIT })
             }
-            for format in self.unwritten.as_slice() {
+            for output in self.unwritten.as_slice() {
                 targets.push(
-                    WGPUColorTargetState { format, write_mask: WGPUColorWriteMask::None, ..WGPUColorTargetState::INIT }
+                    WGPUColorTargetState {
+                        format: output.format
+                        write_mask: WGPUColorWriteMask::None
+                        ..WGPUColorTargetState::INIT
+                    }
                 )
             }
         } else if self.layered {
