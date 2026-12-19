@@ -43,7 +43,7 @@ pub fn capsule_hit(origin: Vec3, dir: Vec3, a: Vec3, b: Vec3, radius: f32) -> f3
 /// Pixel `p`, which `old` is, with the gizmos over it: the nearest one in front of what is seen there (`g`) shaded as a rounded thing, and one behind it that is drawn through what hides it (the colliders in a body), faintly.
 fn gizmo_pixel(
     old: Vec4
-    g: gbuffer::Surface
+    surfaces: &gbuffer::Surfaces
     p: Vec2i
     camera: gpu::Camera
     across: f32
@@ -52,7 +52,7 @@ fn gizmo_pixel(
     count: u32
 ) -> Vec4 {
     let dir = camera.pixel_direction(p.x as f32, p.y as f32, across, down)
-    let wall = if g.part == 0 { 1000000.0 } else { (g.position - camera.eye).length }
+    let wall = if surfaces.part(p) == 0 { 1000000.0 } else { (surfaces.position(p) - camera.eye).length }
     let mut front_t: f32 = 1000000.0
     let mut front_i: i32 = -1
     let mut behind_t: f32 = 1000000.0
@@ -125,7 +125,7 @@ impl pipeline::Pass<realtime::Frame> for GizmoOverlay {
         self.kernel.update(
             gpu
             &mut frame.output.finished
-            (p, old) => gizmo_pixel(old, surfaces.get(p), p, camera, across, down, &*shapes, count)
+            (p, old) => gizmo_pixel(old, surfaces, p, camera, across, down, &*shapes, count)
         )
     }
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.kernel.ms(gpu)

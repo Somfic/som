@@ -80,11 +80,10 @@ fn shade_sprite(g: Glow, u: &Sprites) -> Color<Linear, Translucent> {
     let camera = u.view.camera
     let pixel = gpu::pixel()
     let here = vec2i(pixel.x.min(u.width - 1.0) as i32, pixel.y.min(u.height - 1.0) as i32)
-    let seen = u.surfaces.get(here)
     let mut soft = 1.0
-    if seen.part != 0 {
+    if u.surfaces.part(here) != 0 {
         let ahead = (g.position - camera.eye).dot(camera.forward)
-        let behind = (seen.position - camera.eye).dot(camera.forward) - ahead
+        let behind = (u.surfaces.position(here) - camera.eye).dot(camera.forward) - ahead
         soft = (behind / g.radius.max(0.0001)).clamp(0.0, 1.0)
     }
     let light = g.light * (shape * soft)
