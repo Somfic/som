@@ -28,7 +28,7 @@ pub enum Map {
     Normals = 1
     Depth = 2
     Parts = 3
-    Triangles = 4
+    Faces = 4
     Roughness = 5
     Metallic = 6
     Occlusion = 7
@@ -44,7 +44,7 @@ impl Map {
             Map::Normals
             Map::Depth
             Map::Parts
-            Map::Triangles
+            Map::Faces
             Map::Roughness
             Map::Metallic
             Map::Occlusion
@@ -62,7 +62,7 @@ impl Map {
         if self == Map::Normals { return "normals" }
         if self == Map::Depth { return "depth" }
         if self == Map::Parts { return "parts" }
-        if self == Map::Triangles { return "triangles" }
+        if self == Map::Faces { return "faces" }
         if self == Map::Roughness { return "roughness" }
         if self == Map::Metallic { return "metallic" }
         if self == Map::Occlusion { return "occlusion" }
@@ -75,7 +75,7 @@ impl Map {
 @const ALBEDO: i32 = Map::Albedo as i32
 @const NORMALS: i32 = Map::Normals as i32
 @const DEPTH: i32 = Map::Depth as i32
-@const TRIANGLES: i32 = Map::Triangles as i32
+@const FACES: i32 = Map::Faces as i32
 @const ROUGHNESS: i32 = Map::Roughness as i32
 @const METALLIC: i32 = Map::Metallic as i32
 @const OCCLUSION: i32 = Map::Occlusion as i32
@@ -124,8 +124,8 @@ mod fn shown(camera: gpu::Camera, g: gbuffer::Surface, map: i32) -> Vec4 {
         let bright = (moved / MOTION_FULL).sqrt().min(1.0)
         return vec4(rgb(way.x * bright, way.y * bright, way.z * bright).to_linear() as Vec3, 1.0)
     }
-    // A colour for each part, or triangle, different from its neighbours'.
-    let mut random = Random::new(if map == TRIANGLES { g.triangle } else { g.part })
+    // A colour for each part, or for each part and way of facing, different from its neighbours': the faces of a model, where each triangle is a face of its own the G-buffer no longer says which.
+    let mut random = Random::new(if map == FACES { g.core().normal_word() +% g.part *% 65537 } else { g.part })
     vec4(rgb(random.next(), random.next(), random.next()).to_linear() as Vec3, 1.0)
 }
 
