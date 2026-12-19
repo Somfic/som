@@ -144,7 +144,7 @@ pub fn analytic_air(
     let taken = 1.0 - kept
     // The light the air takes from the sun on its way to the middle of the ray, as much as it does for the whole of it.
     let middle = eye + dir * fog.distance_at(eye, dir, total * 0.5)
-    let to_sun = fog.transmittance(middle, sky.light.way, fog.range)
+    let to_sun = fog.transmittance(middle, sky.light.way, fog.range) * sky.cloud_shadow.at(middle)
     let ambient = sky.harmonics.irradiance(vec3(0.0, 1.0, 0.0))
     let mut light = sky.light.colour * (fog.phase(sky.light.way.dot(dir)) * to_sun * fog.shafts)
         + linear(ambient.x, ambient.y, ambient.z) * scale
@@ -235,13 +235,16 @@ camera.pixel_direction((x + 0.5) / width as f32 * across - 0.5, (y + 0.5) / heig
 /// How many frames at most the air is averaged over: what `AIR_BLEND_STILL` takes in.
 @const AIR_FRAMES: u32 = 10
 
-/// How much of the sun gets to `point`, 0 to 1: by the shadow map, or by a ray if shadows are found by rays, or all of it if there are none.
+/// How much of the sun gets to `point`, 0 to 1: through the clouds (their shadow, `scene::CloudShadow`), which is what makes shafts under them, and then by the
+/// shadow map, or by a ray if shadows are found by rays, or all of it if there are none.
 fn sun_seen(lighting: &direct::Lighting, scene: &ray::Traced, point: Vec3, sun: Vec3) -> f32 {
+    let through = lighting.clouds.at(point)
+    if through <= 0.0 { return 0.0 }
     if lighting.mode == realtime::SHADOWS_BY_RAYS {
         if scene.blocked(ray::Ray::new(point, sun)) { return 0.0 }
-        return 1.0
+        return through
     }
-    direct::unshadowed(lighting, point, vec3(0.0, 0.0, 0.0))
+    through * direct::unshadowed(lighting, point, vec3(0.0, 0.0, 0.0))
 }
 
 /// Whether anything solid is between `point` and the lamp (a little short of it, as the lamp's own housing is): 0 if there is, else 1, by a ray.
