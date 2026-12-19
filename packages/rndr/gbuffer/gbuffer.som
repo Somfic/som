@@ -974,13 +974,18 @@ fn surface_of(p: Passed, draw: &Draw, with_extras: bool, moves: bool) -> Surface
         g.across(draw.places.diffuse)
         g.down(draw.places.diffuse)
     )
-    // The bumps' picture here, and a pixel across and down from it, for how it slopes.
+    // The bumps' picture here, and for heights (`kind` 1) a pixel across and down from it, for how it slopes: a normal map has the slope in itself.
     let relief_at = draw.places.relief.apply(uv, uv1)
     let relief_across = g.across(draw.places.relief)
     let relief_down = g.down(draw.places.relief)
     let here = draw.relief.sample_grad(relief_at, relief_across, relief_down)
-    let across = draw.relief.sample_grad(relief_at + vec2(draw.texel.x, 0.0), relief_across, relief_down)
-    let down = draw.relief.sample_grad(relief_at + vec2(0.0, draw.texel.y), relief_across, relief_down)
+    let heights = draw.kind == 1.0
+    let across = if heights {
+        draw.relief.sample_grad(relief_at + vec2(draw.texel.x, 0.0), relief_across, relief_down)
+    } else { here }
+    let down = if heights { draw.relief.sample_grad(relief_at + vec2(0.0, draw.texel.y), relief_across, relief_down) } else {
+        here
+    }
     let metal_rough = draw.metal_rough.sample_grad(
         draw.places.metal_rough.apply(uv, uv1)
         g.across(draw.places.metal_rough)
@@ -1062,8 +1067,10 @@ impl Changes {
 /// The fewest and most steps the eye's ray takes into a material's depths: few looking straight at it, more at a slant, where it goes further across.
 @const FEWEST_STEPS: f32 = 8.0
 @const MOST_STEPS: f32 = 48.0
+/// The fewest layers a ray is stepped down in, however few pixels it crosses.
+@const FEWEST_LAYERS: f32 = 4.0
 /// How many times the place the ray crosses the surface is looked for again between the two steps it's between.
-@const REFINE: i32 = 4
+@const REFINE: i32 = 2
 
 /// How steeply the ray is taken to go in, at least, as the cosine of its angle to the normal: flatter than this, it would cross the picture many times
 /// over for a depth, and the bumps would smear.
@@ -1100,7 +1107,9 @@ fn parallax(p: &Passed, draw: &Draw, uv: Vec2, uv1: Vec2, g: &Changes, dx: Vec3,
     let seen = ((whole.length / pixel - 1.0)).clamp(0.0, 1.0)
     if seen <= 0.0 { return still }
     let total = whole * seen
-    let steps = FEWEST_STEPS + (MOST_STEPS - FEWEST_STEPS) * (1.0 - facing)
+    // A layer for each pixel the ray crosses on the screen is as fine as can be seen: more only where it crosses many.
+    let crossed = total.length / pixel
+    let steps = (FEWEST_STEPS + (MOST_STEPS - FEWEST_STEPS) * (1.0 - facing)).min(crossed.ceil().max(FEWEST_LAYERS))
     let step = 1.0 / steps
     let picture_across = place.turn(along)
     let picture_down = place.turn(down)
