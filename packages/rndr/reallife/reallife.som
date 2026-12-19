@@ -174,7 +174,7 @@ impl pipeline::Pass<Frame> for Reproject {
         let still = !frame.moved
         self.kernel.fill(gpu, &mut frame.sums, (p) => {
             if fresh { return Summed::zero() }
-            reprojected(&*history, &*last, from, surfaces.get(p), p, most, still)
+            reprojected(&*history, &*last, from, surfaces, p, most, still)
         })
     }
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32? = self.kernel.ms(gpu)
@@ -297,7 +297,7 @@ impl pipeline::Pass<Frame> for Antialias {
                     &*last
                     from
                     camera
-                    surfaces.get(p)
+                    surfaces.sighting(p)
                     p
                     vec2(0.0, 0.0)
                     BLEND
@@ -556,7 +556,7 @@ pub fn reprojected(
     history: &gpu::Image<Summed>
     last: &gbuffer::Surfaces
     from: gpu::Camera
-    here: gbuffer::Surface
+    surfaces: &gbuffer::Surfaces
     p: Vec2i
     most: f32
     still: bool
@@ -574,9 +574,9 @@ pub fn reprojected(
         detail = s.detail
         shine = s.shine
         weight = 1.0
-    } else if here.part == 0 {
+    } else if surfaces.part(p) == 0 {
         // The sky is where it was, if it was the sky.
-        if last.get(p).part != 0 { return Summed::zero() }
+        if last.part(p) != 0 { return Summed::zero() }
         let s = history.get(p)
         light = s.light
         detail = s.detail
@@ -584,7 +584,7 @@ pub fn reprojected(
         weight = 1.0
     } else {
         // The pixels round where the surface was that are it still, each as much as the place is on it.
-        let there = gpu::Reprojection::find(last, from, &here)
+        let there = gpu::Reprojection::find(last, from, &surfaces.sighting(p))
         for i in 0..4 {
             let w = there.weights[i]
             if w > 0.0 {
@@ -603,9 +603,9 @@ pub fn reprojected(
     let kept = if n > most { most / n } else { 1.0 }
     let scale = kept / weight
     let carried = Summed { light: light * scale, detail: detail * scale, shine: shine * scale }
-    if still || here.part == 0 { return carried }
+    if still || surfaces.part(p) == 0 { return carried }
     // The surface's own albedo, as many times as there are paths.
-    let a = (here.matte() as Vec3).max(LEAST_ALBEDO)
+    let a = (surfaces.core(p).matte() as Vec3).max(LEAST_ALBEDO)
     let n = carried.light.w
     Summed { light: carried.light, detail: vec4(a.x * n, a.y * n, a.z * n, carried.detail.w), shine: carried.shine }
 }

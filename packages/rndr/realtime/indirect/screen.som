@@ -55,13 +55,13 @@ fn probe_pixel(surfaces: &gbuffer::Surfaces, tx: i32, ty: i32, width: i32, heigh
     let quarter = tile / 4
     let middle = vec2i((tx * tile + half).clamp(0, width - 1), (ty * tile + half).clamp(0, height - 1))
     let mut found = middle
-    let mut seen = surfaces.get(middle).part != 0
+    let mut seen = surfaces.part(middle) != 0
     for k in 1..5 {
         if !seen {
             let dx = if k == 1 || k == 3 { -quarter } else { quarter }
             let dy = if k == 1 || k == 2 { -quarter } else { quarter }
             let at = vec2i((tx * tile + half + dx).clamp(0, width - 1), (ty * tile + half + dy).clamp(0, height - 1))
-            if surfaces.get(at).part != 0 {
+            if surfaces.part(at) != 0 {
                 found = at
                 seen = true
             }
@@ -82,12 +82,12 @@ fn has_probe(
     height: i32
     level: i32
 ) -> bool {
-    if level == 0 { return surfaces.get(probe_pixel(surfaces, tx, ty, width, height, 0)).part != 0 }
+    if level == 0 { return surfaces.part(probe_pixel(surfaces, tx, ty, width, height, 0)) != 0 }
     if level == 1 { return placed1.get(vec2i(tx, ty)).x > 0.5 }
     placed2.get(vec2i(tx, ty)).x > 0.5
 }
 
-/// The surface that tile `tx`, `ty` of `level` has its probe on, if it has a probe (`has_probe`): the sky (part 0) if not. One lookup of what `has_probe` and `probe_pixel` ask for
+/// The pixel of the surface that tile `tx`, `ty` of `level` has its probe on, if it has a probe (`has_probe`): -1 across if not (`probed`). One lookup of what `has_probe` and `probe_pixel` ask for
 /// separately, which a pixel or a texel does for every probe round it.
 fn probe_on(
     surfaces: &gbuffer::Surfaces
@@ -98,11 +98,15 @@ fn probe_on(
     width: i32
     height: i32
     level: i32
-) -> gbuffer::Surface {
-    if level == 1 && placed1.get(vec2i(tx, ty)).x <= 0.5 { return gbuffer::Surface::sky() }
-    if level >= 2 && placed2.get(vec2i(tx, ty)).x <= 0.5 { return gbuffer::Surface::sky() }
-    surfaces.get(probe_pixel(surfaces, tx, ty, width, height, level))
+) -> Vec2i {
+    if level == 1 && placed1.get(vec2i(tx, ty)).x <= 0.5 { return vec2i(-1, -1) }
+    if level >= 2 && placed2.get(vec2i(tx, ty)).x <= 0.5 { return vec2i(-1, -1) }
+    let pixel = probe_pixel(surfaces, tx, ty, width, height, level)
+    if surfaces.part(pixel) == 0 { vec2i(-1, -1) } else { pixel }
 }
+
+/// Whether `probe_on` found a probe.
+fn probed(pixel: Vec2i) -> bool = pixel.x >= 0
 
 /// The direction of the ray of texel `a`, `b` of a probe's picture, `rays` across, over the hemisphere round `n` (a length of 1): the middle of
 /// a square of a cosine weighted map of it, moved to `ox`, `oy` (each 0 to 1) in the square.
@@ -143,7 +147,7 @@ fn screen_history(
     last: &gbuffer::Surfaces
     last_camera: gpu::Camera
     camera: gpu::Camera
-    g: gbuffer::Surface
+    surfaces: &gbuffer::Surfaces
     pix: Vec2i
     n: Vec3
     a: i32
@@ -152,8 +156,9 @@ fn screen_history(
     height: i32
     level: i32
 ) -> Vec4 {
-    let there = gpu::Reprojection::of(last, last_camera, camera, &g, pix)
-    let away = (g.position - camera.eye).length.max(0.0001)
+    let there = gpu::Reprojection::of(last, last_camera, camera, &surfaces.sighting(pix), pix)
+    let position = surfaces.position(pix)
+    let away = (position - camera.eye).length.max(0.0001)
     let tile = tile_of(level)
     let rays = rays_of(level)
     if tile <= 0 || rays <= 0 { return vec4(0.0, 0.0, 0.0, 0.0) }
@@ -166,10 +171,10 @@ fn screen_history(
             let q = there.pixels[i]
             let ptx = q.x / tile
             let pty = q.y / tile
-            let probe = last.get(probe_pixel(last, ptx, pty, width, height, level))
-            if probe.part != 0
-                && facing(probe, last_camera.eye).dot(n) > 0.9
-                && n.dot(probe.position - g.position).abs() / away < 0.01 {
+            let probe = probe_pixel(last, ptx, pty, width, height, level)
+            if last.part(probe) != 0
+                && last.facing(probe, last_camera.eye).dot(n) > 0.9
+                && n.dot(last.position(probe) - position).abs() / away < 0.01 {
                 let old = before.get(vec2i(ptx * rays + a, pty * rays + b))
                 if old.w > 0.0 {
                     mean = mean + vec3(old.x, old.y, old.z) * w
@@ -222,19 +227,19 @@ fn traced_screen_probe(
     if tx >= tiles_for(width, tile) || ty >= tiles_for(height, tile) { return dark }
     if !has_probe(surfaces, placed1, placed2, tx, ty, width, height, level) { return dark }
     let pix = probe_pixel(surfaces, tx, ty, width, height, level)
-    let g = surfaces.get(pix)
-    if g.part == 0 { return dark }
+    if surfaces.part(pix) == 0 { return dark }
     let eye = camera.eye
-    let n = facing(g, eye)
+    let n = surfaces.facing(pix, eye)
     let a = p.x % rays
     let b = p.y % rays
     let old = if fresh { dark } else {
-        screen_history(before, last, last_camera, camera, g, pix, n, a, b, width, height, level)
+        screen_history(before, last, last_camera, camera, surfaces, pix, n, a, b, width, height, level)
     }
     let count = if retuned { old.w.min(SCREEN_RETUNED) } else { old.w }
     // A first level probe with little history sends more rays, each somewhere else in its texel: what a probe that has just been uncovered, with nothing to take from, has. (The finer levels' probes come and go with where the coarse ones don't cover, and have few rays to begin with: they don't.)
     let bursts = if level > 0 { 1 } else if count < 1.0 { NEW_BURST } else if count < YOUNG { YOUNG_BURST } else { 1 }
-    let origin = g.position + n * (lift + 0.0005 * (g.position - eye).length)
+    let position = surfaces.position(pix)
+    let origin = position + n * (lift + 0.0005 * (position - eye).length)
     let mut total = vec3(0.0, 0.0, 0.0)
     for burst in 0..bursts {
         let turn = screen_turn(tx, ty, level, counter + 7919 * burst as u32)
@@ -309,10 +314,11 @@ fn filtered_probe(
     let tx = p.x / rays
     let ty = p.y / rays
     if tx >= tiles_for(width, tile) || ty >= tiles_for(height, tile) { return own }
-    let g = probe_on(surfaces, placed1, placed2, tx, ty, width, height, level)
-    if g.part == 0 { return own }
-    let n = facing(g, eye)
-    let away = (g.position - eye).length.max(0.0001)
+    let here = probe_on(surfaces, placed1, placed2, tx, ty, width, height, level)
+    if !probed(here) { return own }
+    let n = surfaces.facing(here, eye)
+    let here_position = surfaces.position(here)
+    let away = (here_position - eye).length.max(0.0001)
     let a = p.x % rays
     let b = p.y % rays
     // Each counts as much as it is sure of: how many times its light has been found, to `FILTER_SURE`. A probe that's new, which has only its few rays, takes what the ones beside it
@@ -326,10 +332,10 @@ fn filtered_probe(
             let ny = ty + j
             if (i != 0 || j != 0) && nx >= 0 && ny >= 0 && nx < tiles_for(width, tile) && ny < tiles_for(height, tile) {
                 let other = probe_on(surfaces, placed1, placed2, nx, ny, width, height, level)
-                if other.part != 0 {
-                    let np = facing(other, eye)
+                if probed(other) {
+                    let np = surfaces.facing(other, eye)
                     let alike = n.dot(np).max(0.0).pow(16.0)
-                    let off = n.dot(other.position - g.position).abs() / away
+                    let off = n.dot(surfaces.position(other) - here_position).abs() / away
                     let near = 1.0 / (1.0 + off * off * 3600.0)
                     let apart = ((i * i + j * j) as f32) * -0.35
                     let there = atlas.get(vec2i(nx * rays + a, ny * rays + b))
@@ -350,7 +356,6 @@ fn filtered_probe(
 /// `want_light` the light that comes to `m` from each one's rays in `atlas` (cosine weighted, so each ray counts for what it lights, which is how a probe
 /// whose normal isn't `m`'s can light it); without, only the weight, which says whether the probes cover the pixel.
 fn level_gather(
-    g: gbuffer::Surface
     n: Vec3
     m: Vec3
     p: Vec2i
@@ -365,7 +370,8 @@ fn level_gather(
     counter: u32
     want_light: bool
 ) -> Vec4 {
-    let away = (g.position - eye).length
+    let here_position = surfaces.position(p)
+    let away = (here_position - eye).length
     let tile = tile_of(level)
     let rays = rays_of(level)
     if tile <= 0 || rays <= 0 { return vec4(0.0, 0.0, 0.0, 0.0) }
@@ -383,11 +389,11 @@ fn level_gather(
         let tx = (x0 + dx).clamp(0, tiles_for(width, tile) - 1)
         let ty = (y0 + dy).clamp(0, tiles_for(height, tile) - 1)
         let probe = probe_on(surfaces, placed1, placed2, tx, ty, width, height, level)
-        if probe.part != 0 {
-            let np = facing(probe, eye)
+        if probed(probe) {
+            let np = surfaces.facing(probe, eye)
             let along = (if dx == 1 { fx } else { 1.0 - fx }) * (if dy == 1 { fy } else { 1.0 - fy })
             let alike = n.dot(np).max(0.0).pow(2.0)
-            let off = n.dot(probe.position - g.position).abs() / away.max(0.0001)
+            let off = n.dot(surfaces.position(probe) - here_position).abs() / away.max(0.0001)
             let near = 1.0 / (1.0 + off * off * 3600.0)
             let w = along * alike * near
             if w > 0.0 {
@@ -430,13 +436,12 @@ fn place_probe(
     let tile = tile_of(level)
     if p.x >= tiles_for(width, tile) || p.y >= tiles_for(height, tile) { return empty }
     let pix = probe_pixel(surfaces, p.x, p.y, width, height, level)
-    let g = surfaces.get(pix)
-    if g.part == 0 { return empty }
-    let n = facing(g, eye)
-    let first = level_gather(g, n, n, pix, 0, placed1, placed1, placed2, surfaces, width, height, eye, 0, false)
+    if surfaces.part(pix) == 0 { return empty }
+    let n = surfaces.facing(pix, eye)
+    let first = level_gather(n, n, pix, 0, placed1, placed1, placed2, surfaces, width, height, eye, 0, false)
     let mut best = first.w
     if level >= 2 && best < SCREEN_ENOUGH {
-        let second = level_gather(g, n, n, pix, 1, placed1, placed1, placed2, surfaces, width, height, eye, 0, false)
+        let second = level_gather(n, n, pix, 1, placed1, placed1, placed2, surfaces, width, height, eye, 0, false)
         best = best.max(second.w)
     }
     if best < SCREEN_ENOUGH { vec4(1.0, 0.0, 0.0, 0.0) } else { empty }
@@ -471,27 +476,12 @@ fn screen_light(
     let m = r.shading
     let n = facing(g, eye)
     let away = (g.position - eye).length
-    let mut best = level_gather(g, n, m, p, 0, light0, placed1, placed2, surfaces, width, height, eye, counter, true)
+    let mut best = level_gather(n, m, p, 0, light0, placed1, placed2, surfaces, width, height, eye, counter, true)
     if best.w < SCREEN_ENOUGH {
-        let finer = level_gather(g, n, m, p, 1, light1, placed1, placed2, surfaces, width, height, eye, counter, true)
+        let finer = level_gather(n, m, p, 1, light1, placed1, placed2, surfaces, width, height, eye, counter, true)
         if finer.w > best.w { best = finer }
         if best.w < SCREEN_ENOUGH {
-            let finest = level_gather(
-                g
-                n
-                m
-                p
-                2
-                light2
-                placed1
-                placed2
-                surfaces
-                width
-                height
-                eye
-                counter
-                true
-            )
+            let finest = level_gather(n, m, p, 2, light2, placed1, placed2, surfaces, width, height, eye, counter, true)
             if finest.w > best.w { best = finest }
         }
     }
