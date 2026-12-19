@@ -8,10 +8,17 @@ pub struct Display {
     /// picture's pixels, not for each of the window's.
     shown: gpu::Texture<Vec4, gpu::Byte>
     curve: wgpu::Span
+    /// The film curve and the grade, worked out for each of its cells each frame, and looked up for each pixel.
+    look: post::Look
 }
 
 impl Display {
-    pub fn new(gpu: &mut wgpu::Gpu) -> Display = Display { time: wgpu::Span::new(), shown: gpu.blank(1, 1), curve: wgpu::Span::new() }
+    pub fn new(gpu: &mut wgpu::Gpu) -> Display = Display {
+        time: wgpu::Span::new()
+        shown: gpu.blank(1, 1)
+        curve: wgpu::Span::new()
+        look: gpu.volume(post::LOOK_CELLS, post::LOOK_CELLS, post::LOOK_CELLS)
+    }
 }
 
 impl pipeline::Pass<realtime::Frame> for Display {
@@ -46,11 +53,13 @@ impl pipeline::Pass<realtime::Frame> for Display {
             let down = picture.height
             let aspect = across as f32 / (down as f32).max(1.0)
             if self.shown.width != across || self.shown.height != down { gpu.resize(&mut self.shown, across, down) }
+            gpu.fill(&mut self.look, (p) => post::look_cell(p, post::Tonemap::numbered(tonemap), grade))
             {
                 let exposure = &exposed.value
+                let look = &self.look
                 self.curve.fill(gpu, &mut self.shown, (p) => {
                     let uv = vec2((p.x as f32 + 0.5) / across as f32, (p.y as f32 + 0.5) / down as f32)
-                    let screen = post::graded_light(picture.get(p), exposure, post::Tonemap::numbered(tonemap), grade, uv, aspect)
+                    let screen = post::graded_through(look, picture.get(p), exposure, grade, uv, aspect)
                     vec4(screen.x, screen.y, screen.z, 1.0)
                 })
             }
