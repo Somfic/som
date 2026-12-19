@@ -45,7 +45,7 @@ What measuring showed that the sections below expected otherwise:
 - **§1.6 light culling:** done: 16×16 tiles, bounds from each 4×4's depths, a word of light bits per 32 lights; lamps without a range get one from their brightness. The level has one light, the sun, which every tile has, so nothing is binned there. With 32 lamps added, deferred light went from 17.2 to 13.2 ms. The 8 ms "light loop" was the G-buffer decode (~4 ms, bandwidth) and the BRDF.
 - **§2.4 position-only prepass:** done (`scene::Model::prepassed`, one draw): 0.36 → 0.21 ms.
 - **§3.6 live-only particles:** already done (`draw_counted`).
-- **Not in the docs:** GT7 costs about 25–30 `pow`/`exp` per pixel. A 3D LUT of film curve and grade (32³, remade when they change) would take most of the remaining display time. Of the procedural materials, the weathering now reads its noise from a baked lattice (`noise::baked`); baking whole surfaces would need unique texture space for the walls. Parallax (~3 ms) is what's left of the G-buffer's extra cost.
+- **Not in the docs:** GT7 costs about 25–30 `pow`/`exp` per pixel. A 3D LUT of film curve and grade (32³, remade when they change) would take most of the remaining display time. Of the procedural materials, the weathering now reads its noise from a baked lattice (`noise::baked`); baking whole surfaces would need unique texture space for the walls. With the weathering and the patterns at about 1.4 ms of a 6.7 ms G-buffer, a whole bake (hundreds of MB at the 1 cm the seams want) would save about 1 ms: decided against (2026-12-19). Parallax (~3 ms) is what's left of the G-buffer's extra cost.
 
 ---
 
