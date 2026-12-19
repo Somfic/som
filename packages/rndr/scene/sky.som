@@ -121,8 +121,10 @@ pub struct SkyLook {
     /// How bright the moon's face is, where the sun lights it, and how wide it is across, in radians.
     pub moon: f32
     pub moon_width: f32
-    /// How bright the stars are: 0 for none.
+    /// How bright the stars are: 0 for none; and how many times as bright as the sky behind it a star has to be to be
+    /// seen (fully at twice that): more, and fewer come out, and later.
     pub stars: f32
+    pub star_contrast: f32
 }
 
 impl SkyLook {
@@ -144,6 +146,7 @@ impl SkyLook {
         moon: 0.12
         moon_width: 0.04
         stars: 1.0
+        star_contrast: 1.5
     }
 
     /// Prettier sunsets and sunrises: more ozone, for a deeper blue over the warm horizon, a wide glow round a low sun,
@@ -433,9 +436,13 @@ fn turned(v: Vec3, axis: Vec3, angle: f32) -> Vec3 {
     v * c + axis.cross(v) * s + axis * (axis.dot(v) * (1.0 - c))
 }
 
-/// The stars' light along `dir`, a length of 1, the stars turned as `bodies` says: a star in some of the cells the
-/// way to the sky is cut into, somewhere in it, brighter or fainter, bluer or redder, a soft point.
-fn stars_along(dir: Vec3, bodies: Bodies) -> Vec3 {
+/// The stars' light along `dir`, a length of 1, the stars turned as `bodies` says and `scale` times as bright: a star in
+/// some of the cells the way to the sky is cut into, somewhere in it, brighter or fainter, bluer or redder, a soft point.
+/// Each comes out at dusk when the sun is as far under the horizon as its brightness says, the brightest just after
+/// it has set and the faintest when it's twelve degrees under, and goes at dawn the same way; and each is seen only as
+/// far as it stands out of the sky behind it, as bright as `behind`: once it's `contrast` times as bright, fully once
+/// it's twice that, so a bright moon hides the faint ones.
+fn stars_along(dir: Vec3, bodies: Bodies, scale: f32, behind: f32, contrast: f32) -> Vec3 {
     let d = turned(dir, bodies.pole, -bodies.turn)
     let p = d * STAR_CELLS
     let corner = vec3(p.x.floor(), p.y.floor(), p.z.floor())
@@ -452,10 +459,15 @@ fn stars_along(dir: Vec3, bodies: Bodies) -> Vec3 {
     let off = (d - centre).length / STAR_RADIUS
     // Few bright and many faint: a high power of an even number.
     let pick = noise::cell(corner + vec3(401.0, 409.0, 0.0), 1.0)
-    let bright = pick * pick * pick * pick * 0.2 + 0.004
+    let bright = (pick * pick * pick * pick * 0.2 + 0.004) * scale
+    let out_at = -0.02 - (1.0 - pick) * 0.19
+    let dark = ((out_at - bodies.sun.y) / 0.03).clamp(0.0, 1.0)
+    let stands_out = ((bright / (behind * contrast).max(0.0000001)) - 1.0).clamp(0.0, 1.0)
+    let seen = dark * stands_out
+    if seen <= 0.0 { return vec3(0.0, 0.0, 0.0) }
     let warmth = noise::cell(corner + vec3(0.0, 503.0, 509.0), 1.0)
     let colour = vec3(0.75, 0.85, 1.0) + (vec3(1.0, 0.85, 0.65) - vec3(0.75, 0.85, 1.0)) * warmth
-    colour * (bright * (-off * off).exp())
+    colour * (bright * seen * seen * (3.0 - 2.0 * seen) * (-off * off).exp())
 }
 
 /// The moon's face along `dir`, a length of 1, with the sun and the moon of `bodies` and `look`: how much of the way
@@ -772,11 +784,11 @@ impl Sky {
         let bodies = .bodies
         let sun = bodies.sun
         let mut seen = sky
-        // The stars, fewer near the horizon, where there's more air, and only once the sun is low; the moon in front.
+        // The stars, each as it stands out of the sky, fewer near the horizon, where there's more air; the moon in front.
         if .look.stars > 0.0 {
-            let dark = ((0.1 - sun.y) / 0.25).clamp(0.0, 1.0)
             let high = (dir.y / 0.15).clamp(0.0, 1.0)
-            seen = seen + stars_along(dir, bodies) * (.look.stars * dark * high)
+            let behind = sky.x * 0.2126 + sky.y * 0.7152 + sky.z * 0.0722
+            seen = seen + stars_along(dir, bodies, .look.stars, behind, .look.star_contrast) * high
         }
         let face = moon_along(dir, bodies, .look, &.air)
         if face.w > 0.0 {
