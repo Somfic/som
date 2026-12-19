@@ -588,7 +588,7 @@ fn main() {
     // A small G-buffer, checked against the CPU.
     let mut small: gbuffer::Surfaces = gpu.targets(WIDTH as i32, HEIGHT as i32)
     let mut rasteriser = @gbuffer::Rasteriser::new()
-    rasteriser.draw(&mut gpu, &model, &mut small, first.camera, vec2(0.0, 0.0))
+    rasteriser.draw(&mut gpu, &model, &mut small, first.camera, first.camera, vec2(0.0, 0.0))
     let mut seen: List<gbuffer::Surface> = List::empty()
     for _ in 0..WIDTH * HEIGHT { seen.push(nothing()) }
     let mut copied: gpu::Image<gbuffer::Surface> = gpu.image(WIDTH, HEIGHT)

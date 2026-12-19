@@ -138,6 +138,7 @@ impl pipeline::Pass<realtime::Frame> for Sprinkle {
         }
         let seen = gbuffer::View {
             camera: frame.camera
+            before: frame.camera
             aspect: width as f32 / height as f32
             jitter: surfaces::jitter_in_clip(frame.gbuffer.jitter, width as f32, height as f32)
             kinds: 0.0

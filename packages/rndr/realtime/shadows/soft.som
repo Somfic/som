@@ -305,7 +305,7 @@ impl pipeline::Pass<realtime::Frame> for SunSoft {
                     share_around(&*this_frame, p)
                     &before
                     &*last
-                    surfaces.sighting(p)
+                    surfaces.sighting(p, last_camera)
                     last_camera
                     camera
                     p

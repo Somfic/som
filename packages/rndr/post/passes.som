@@ -160,7 +160,7 @@ impl<F: Target> pipeline::Pass<F> for TemporalAntialias {
                     &*last
                     last_camera
                     camera
-                    surfaces.sighting(p)
+                    surfaces.sighting(p, last_camera)
                     p
                     jitter
                     blend

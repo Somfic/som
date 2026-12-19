@@ -10,27 +10,28 @@ fn nothing_drawn_is_the_sky() {
 }
 
 @test
-fn a_surface_was_where_it_is_less_how_far_it_moved() {
-    let mut s = Surface::sky()
-    s.part = 1
-    s.position = vec3(1.0, 2.0, 3.0)
-    s.motion = vec3(0.5, 0.0, -1.0)
+fn a_sighting_was_where_it_says_and_moved_if_it_says() {
+    let s = Sighting {
+        position: vec3(1.0, 2.0, 3.0)
+        before: vec3(0.5, 2.0, 4.0)
+        moved: true
+        normal: vec3(0.0, 1.0, 0.0)
+        part: 1
+    }
     let was = gpu::Seen::before(&s)
     assert(was.x == 0.5 && was.y == 2.0 && was.z == 4.0, "{was.x} {was.y} {was.z}")
     assert(gpu::Seen::moved(&s), "it moved")
+    assert(gpu::Seen::place(&s).x == 1.0, "where it is")
 }
 
 @test
-fn a_surface_that_stays_put_is_where_it_was_and_has_not_moved() {
+fn a_surface_flagged_as_moving_is_moving_and_one_that_is_not_is_not() {
     let mut s = Surface::sky()
     s.part = 1
-    s.position = vec3(1.0, 2.0, 3.0)
-    let was = gpu::Seen::before(&s)
-    assert(was.x == 1.0 && was.y == 2.0 && was.z == 3.0, "where it is")
-    assert(!gpu::Seen::moved(&s), "it didn't")
-    // Rounding in a position's numbers isn't movement.
-    s.motion = vec3(0.000001, 0.0, 0.0)
-    assert(!gpu::Seen::moved(&s), "a millionth of a unit isn't")
+    assert(!s.moving(), "it didn't")
+    s.first = words(0, pack_normal_flagged(vec3(0.0, 1.0, 0.0), MOVING), 0, 0)
+    assert(s.moving(), "it did")
+    assert(s.normal().y > 0.99, "and the flag isn't in the way")
 }
 
 fn matrix_of(position: Vec3, turn: Quat, scale: f32) -> Mat4 = Transform::scaled(position, turn, scale) as Mat4

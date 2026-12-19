@@ -15,7 +15,14 @@ impl pipeline::Pass<realtime::Frame> for DepthPrepass {
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {
         let model = frame.model.at(0)
         self.time.begin(gpu)
-        frame.gbuffer.rasteriser.prepass(gpu, model, &mut frame.gbuffer.surfaces, frame.camera, frame.gbuffer.jitter)
+        frame.gbuffer.rasteriser.prepass(
+            gpu
+            model
+            &mut frame.gbuffer.surfaces
+            frame.camera
+            frame.gbuffer.last_camera
+            frame.gbuffer.jitter
+        )
         self.time.end(gpu)
     }
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.time.ms(gpu)
