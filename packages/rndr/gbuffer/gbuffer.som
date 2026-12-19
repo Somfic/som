@@ -780,7 +780,13 @@ impl Copy for Written {}
 
 impl Surface {
     /// What a draw writes of it.
-    pub fn written(&self) -> Written = Written { part: .part, glow: .glow, first: .first, extra: .extra, velocity: .velocity }
+    pub fn written(&self) -> Written = Written {
+        part: .part
+        glow: .glow
+        first: .first
+        extra: .extra
+        velocity: .velocity
+    }
 }
 
 /// What a draw writes of a pixel that doesn't move (`Written` less its velocity): what a model's own meshes are drawn with, which never move.
@@ -1291,16 +1297,7 @@ impl Rasteriser {
         let skinned = wgpu::Material::new(project_skinned, fragment_skinned)
         let plain = wgpu::Material::new(project, fragment_plain)
         let plain_after = wgpu::Material::new(project, fragment_plain).depth_test(wgpu::DepthTest::Equal)
-        Rasteriser {
-            drawn,
-            after
-            depths
-            skinned
-            plain
-            plain_after
-            kinds: 0.0
-            looks: List::empty()
-        }
+        Rasteriser { drawn, after, depths, skinned, plain, plain_after, kinds: 0.0, looks: List::empty() }
     }
 
     /// Draws each material whose `look` is the number it gives (1 for the first, and so on) with `look` from now on (`Look`). A material whose look it hasn't been given is drawn
@@ -1522,18 +1519,13 @@ impl Surfaces {
     pub fn part(&self, p: Vec2i) -> u32 = .part.get(p)
 
     /// Where the surface pixel `p` shows is. Only the position is read.
-    pub fn position(&self, p: Vec2i) -> Vec3 {
-        let depth = .depth.load(p.x, p.y, 0)
-        if depth <= 0.0 { return vec3(0.0, 0.0, 0.0) }
-        let view = .view.clamped(0)
-        let camera = view.camera
-        // The depth is kept reversed (`Camera::clip_reversed`): 1 at the near plane, 0 at the far.
-        let ahead = camera.near * camera.far / (camera.near + depth * (camera.far - camera.near))
-        // Where the pixel's centre is, across and up, as the picture was drawn through (`jitter` moved it).
-        let across = ((p.x as f32 + 0.5) / .width as f32 * 2.0 - 1.0 - view.jitter.x) * view.aspect / gpu::Camera::FOCAL
-        let up = (1.0 - (p.y as f32 + 0.5) / .height as f32 * 2.0 - view.jitter.y) / gpu::Camera::FOCAL
-        camera.eye + camera.forward * ahead + camera.right * (across * ahead) + camera.up * (up * ahead)
-    }
+    pub fn position(&self, p: Vec2i) -> Vec3 = position_of(
+        .depth.load(p.x, p.y, 0)
+        p
+        .width
+        .height
+        .view.clamped(0)
+    )
 
     /// The words of the material pixel `p` shows, which most of what it says of it is read from (`Core`).
     pub fn core(&self, p: Vec2i) -> Core = Core { words: .first.get(p) }
@@ -1600,6 +1592,100 @@ impl Surfaces {
             extra: .lobes(p).extra
         }
     }
+}
+
+/// Where the surface of a pixel `p` of a picture `width` by `height` is, from its `depth` (reversed, as `Camera::clip_reversed` gives it: 1 at the near plane, 0 at the far, and the sky's at 0) and the `view` it was drawn through: the origin for the sky.
+fn position_of(depth: f32, p: Vec2i, width: usize, height: usize, view: View) -> Vec3 {
+    if depth <= 0.0 { return vec3(0.0, 0.0, 0.0) }
+    let camera = view.camera
+    let ahead = camera.near * camera.far / (camera.near + depth * (camera.far - camera.near))
+    // Where the pixel's centre is, across and up, as the picture was drawn through (`jitter` moved it).
+    let across = ((p.x as f32 + 0.5) / width as f32 * 2.0 - 1.0 - view.jitter.x) * view.aspect / gpu::Camera::FOCAL
+    let up = (1.0 - (p.y as f32 + 0.5) / height as f32 * 2.0 - view.jitter.y) / gpu::Camera::FOCAL
+    camera.eye + camera.forward * ahead + camera.right * (across * ahead) + camera.up * (up * ahead)
+}
+
+/// What the frame before keeps of a pixel of its G-buffer, which a pass that keeps something from frame to frame finds the surface a pixel shows in by (`gpu::Reprojection`): its depth and the words of its normals (`Core`), 12 bytes
+/// rather than the 48 of the whole of it.
+@Copy
+pub struct Kept {
+    pub depth: f32
+    pub normal: u32
+    pub shading: u32
+}
+
+/// The frame before's G-buffer, as much as is kept of it (`Kept`) and the view it was drawn through: `keep` takes it from the G-buffer when the frame starts, before the G-buffer is drawn over.
+@Copy
+pub struct History {
+    pub kept: gpu::Image<Kept>
+    pub view: gpu::Buffer<View>
+}
+
+impl History {
+    pub fn new(gpu: &mut wgpu::Gpu) -> History = History { kept: gpu.image(1, 1), view: gpu.buffer(1) }
+
+    /// How many pixels across and down.
+    pub prop width: usize = .kept.width
+    pub prop height: usize = .kept.height
+
+    /// Takes what is kept of `surfaces`, which is made the size they are.
+    pub fn keep(&mut self, gpu: &mut wgpu::Gpu, surfaces: &Surfaces) {
+        if .kept.width != surfaces.width || .kept.height != surfaces.height {
+            gpu.resize(&mut .kept, surfaces.width, surfaces.height)
+        }
+        let s = &*surfaces
+        gpu.fill(&mut .kept, (p) => {
+            let core = s.core(p)
+            Kept { depth: s.depth.load(p.x, p.y, 0), normal: core.words.y as u32, shading: core.words.z as u32 }
+        })
+        gpu.fill(&mut .view, (i) => s.view.clamped(0))
+    }
+
+    /// Whether anything is drawn at pixel `p`, as `Surfaces::part` has it, but for 1 where there is: 0 for the sky.
+    pub fn part(&self, p: Vec2i) -> u32 = if .kept_at(p).depth > 0.0 { 1 } else { 0 }
+
+    /// What is kept of pixel `p`; past an edge, the pixel at it.
+    fn kept_at(&self, p: Vec2i) -> Kept = .kept.get(
+        vec2i(p.x.clamp(0, .width as i32 - 1), p.y.clamp(0, .height as i32 - 1))
+    )
+
+    /// Where the surface pixel `p` shows was.
+    pub fn position(&self, p: Vec2i) -> Vec3 = position_of(.kept_at(p).depth, p, .width, .height, .view.clamped(0))
+
+    /// The way the triangle pixel `p` showed faced (`Core::normal`).
+    pub fn normal(&self, p: Vec2i) -> Vec3 = Core { words: words(0, .kept_at(p).normal, 0, 0) }.normal()
+
+    /// Which way the surface at pixel `p` faced, as the camera at `eye` saw it (`Surfaces::facing`).
+    pub fn facing(&self, p: Vec2i, eye: Vec3) -> Vec3 {
+        let normal = .normal(p).normalized
+        if normal.dot(.position(p) - eye) > 0.0 { -normal } else { normal }
+    }
+}
+
+/// What tells where something is drawn: a G-buffer, or what is kept of the frame before's.
+pub trait Drawn {
+    pub fn is_drawn(&self, p: Vec2i) -> bool
+}
+
+impl Drawn for Surfaces {
+    fn is_drawn(&self, p: Vec2i) -> bool = self.part(p) != 0
+}
+
+impl Drawn for History {
+    fn is_drawn(&self, p: Vec2i) -> bool = self.part(p) != 0
+}
+
+/// What a reprojection looks through: the frame before's G-buffer, a sighting at each pixel.
+impl gpu::Seeing<Sighting> for History {
+    fn at(&self, p: Vec2i) -> Sighting = Sighting {
+        position: self.position(p)
+        before: self.position(p)
+        moved: false
+        normal: self.normal(p)
+        part: self.part(p)
+    }
+    fn columns(&self) -> usize = self.width
+    fn rows(&self) -> usize = self.height
 }
 
 /// What a reprojection looks through: a G-buffer, a sighting at each pixel.
