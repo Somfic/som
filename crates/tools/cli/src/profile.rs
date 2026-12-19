@@ -3,7 +3,7 @@
 //! the program, and the GPU's passes; with a flame graph of it beside the trace.
 
 use owo_colors::OwoColorize;
-use som_base::diagnostics::{BLUE, GREEN, PEACH, RED, Rgb, SKY, SUBTEXT0, TEAL, TEXT, YELLOW};
+use som_base::diagnostics::{BLUE, GREEN, PEACH, RED, Rgb, SUBTEXT0, TEAL, TEXT, YELLOW};
 use som_base::{message, msg};
 use som_driver::Checked;
 use som_driver::profile::{Function, Pass, Profile, Tally};
@@ -637,12 +637,9 @@ fn place(place: &str) -> String {
     dim(place)
 }
 
-/// Where `f` is, and whether it's C's: the place of its declaration.
+/// Where `f` is: the place of its declaration.
 fn place_of(f: &Function) -> String {
-    match f.c {
-        true => format!("{} {}", place(&f.place), paint("C", SKY)),
-        false => place(&f.place),
-    }
+    place(&f.place)
 }
 
 /// Where a shader is, without its name: `main.som:12`.

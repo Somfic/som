@@ -270,7 +270,7 @@ fn translate<'a>(
         calls: Vec::new(),
         functions: Vec::new(),
         errors: Vec::new(),
-        counting: mir.profiling && mir.stages.get(&entry) != Some(&Stage::Vertex),
+        counting: mir.profiled(&mir.func(entry).name) && mir.stages.get(&entry) != Some(&Stage::Vertex),
         tallies: Vec::new(),
     };
     let source = translator.run();

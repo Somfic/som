@@ -10,7 +10,6 @@
 
 use crate::Emitter;
 use som_mir::{FuncId, Function};
-use std::collections::HashMap;
 
 /// The runtime: no headers, as the program declares C's functions its own way; what it
 /// calls is declared under names of its own, bound to the C library's symbols.
@@ -87,8 +86,6 @@ static uint32_t som_profile_pass_count;
 #define SOM_PROFILE_MAX_DEPTH 4096
 
 static uint32_t som_profile_count;
-/// The first sites are C functions: this many.
-static uint32_t som_profile_c_count;
 static const char* const* som_profile_names;
 static const char* const* som_profile_places;
 static som_profile_site* som_profile_sites;
@@ -383,9 +380,8 @@ static int som_profile_write_report(const char* path, uint64_t whole, uint64_t t
     }
     for (uint32_t i = 0; i < som_profile_count; i++) {
         som_profile_site* s = &som_profile_sites[i];
-        som_profile_snprintf(line, sizeof line, "site\t%llu\t%llu\t%llu\t%s\t",
-            (unsigned long long)s->calls, (unsigned long long)s->self, (unsigned long long)s->total,
-            i < som_profile_c_count ? "c" : "som");
+        som_profile_snprintf(line, sizeof line, "site\t%llu\t%llu\t%llu\t",
+            (unsigned long long)s->calls, (unsigned long long)s->self, (unsigned long long)s->total);
         som_profile_fputs(line, file);
         som_profile_fputs(som_profile_names[i], file);
         som_profile_fputs("\t", file);
@@ -509,9 +505,8 @@ static void som_profile_report(void) {
     }
 }
 
-static void som_profile_start(uint32_t count, uint32_t c_count, const char* const* names, const char* const* places) {
+static void som_profile_start(uint32_t count, const char* const* names, const char* const* places) {
     som_profile_count = count;
-    som_profile_c_count = c_count;
     som_profile_names = names;
     som_profile_places = places;
     // One more, uncounted, for measuring what timing costs.
@@ -552,6 +547,11 @@ pub(crate) const PREFIX: &str = "som_profile_";
 pub(crate) const BODY_SUFFIX: &str = "__body";
 
 impl Emitter<'_> {
+    /// Whether `func` is timed: with `--profile`, and if a pattern is given, its name holds it.
+    pub(crate) fn profiled(&self, func: &Function) -> bool {
+        self.profiling && self.mir.profiled(&func.name)
+    }
+
     pub(crate) fn profile_runtime(&mut self) {
         self.line(RUNTIME);
     }
@@ -577,39 +577,6 @@ impl Emitter<'_> {
         self.line("");
     }
 
-    /// Each C function the program calls, with a site of its own: timed where it's called, by
-    /// [`Emitter::profile_c_call`]. The first sites, so the runtime knows them by their number.
-    /// Not one taking any number of arguments, nor the profiler's own.
-    pub(crate) fn profile_c_sites(&mut self) {
-        let mut sites: HashMap<String, usize> = HashMap::new();
-        for (id, func) in self.cpu_funcs() {
-            let Some(link) = &func.link_name else { continue };
-            if func.variadic || link.starts_with(PREFIX) {
-                continue;
-            }
-            let symbol = self.func_name(id).to_string();
-            let site = *sites.entry(symbol.clone()).or_insert_with(|| {
-                self.profile_sites.push((symbol, place(func)));
-                self.profile_sites.len() - 1
-            });
-            self.profile_c.insert(id, site);
-        }
-        self.profile_c_count = self.profile_sites.len();
-    }
-
-    /// `call`, of `func`, timed if it's a C function with a site: what it gives, given back.
-    pub(crate) fn profile_c_call(&self, func: FuncId, call: String) -> String {
-        let Some(site) = self.profile_c.get(&func) else {
-            return call;
-        };
-        match self.ret_ty(self.mir.func(func)) == "void" {
-            true => format!("({{ som_profile_enter({site}); {call}; som_profile_leave({site}); }})"),
-            false => format!(
-                "({{ som_profile_enter({site}); __auto_type som_c = {call}; som_profile_leave({site}); som_c; }})"
-            ),
-        }
-    }
-
     /// The names and places of the functions timed, and the call that starts timing, for `main`.
     pub(crate) fn profile_start(&mut self) {
         let quote = |s: &str| crate::runtime::c_string(s.as_bytes());
@@ -625,8 +592,7 @@ impl Emitter<'_> {
             if places.is_empty() { "0".into() } else { places.join(", ") }
         ));
         self.line(format!(
-            "static void som_profile_begin(void) {{ som_profile_start({count}, {c}, som_profile_site_names, som_profile_site_places); }}",
-            c = self.profile_c_count,
+            "static void som_profile_begin(void) {{ som_profile_start({count}, som_profile_site_names, som_profile_site_places); }}"
         ));
     }
 }

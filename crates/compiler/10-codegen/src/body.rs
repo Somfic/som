@@ -44,7 +44,8 @@ impl<'a> Emitter<'a> {
 
         let signature = self.signature(id, func, Some(&f.locals));
         // Timed: the body under a name of its own, and a wrapper with the function's.
-        let body_signature = match self.profiling {
+        let timed = self.profiled(func);
+        let body_signature = match timed {
             true => {
                 let name = self.func_name(id);
                 let suffix = crate::profile::BODY_SUFFIX;
@@ -60,7 +61,7 @@ impl<'a> Emitter<'a> {
         }
         self.line("}");
         self.line("");
-        if self.profiling {
+        if timed {
             let params = f.locals[1..=func.params.len()].to_vec();
             self.profile_wrapper(id, func, &signature, &params);
         }

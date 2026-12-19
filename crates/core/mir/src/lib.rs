@@ -84,10 +84,21 @@ pub struct Mir {
     pub unset_uniforms: HashMap<TypeId, Vec<(String, TypeId)>>,
     /// Built with `--profile`: shaders count the calls and loops they run too.
     pub profiling: bool,
+    /// `--profile=<pattern>`: only the functions whose name holds it, whatever its case, are
+    /// timed, and only the shaders whose entry's does count their loops (see [`Mir::profiled`]).
+    pub profile_only: Option<String>,
     struct_index: HashMap<(DefId, Vec<TypeId>), usize>,
 }
 
 impl Mir {
+    /// Whether the function called `name` is profiled: built with `--profile`, and its name holds
+    /// the pattern given, whatever its case, if one is.
+    pub fn profiled(&self, name: &str) -> bool {
+        self.profiling
+            && (self.profile_only.as_deref())
+                .is_none_or(|p| name.to_lowercase().contains(&p.to_lowercase()))
+    }
+
     pub fn new(types: TypeTable) -> Self {
         Mir {
             types,
@@ -113,6 +124,7 @@ impl Mir {
             any_types: HashMap::new(),
             unset_uniforms: HashMap::new(),
             profiling: false,
+            profile_only: None,
             struct_index: HashMap::new(),
         }
     }

@@ -115,7 +115,7 @@ impl Emitter<'_> {
                 let Some(c) = self.c_type(callee) else {
                     let args: Vec<String> = args.iter().map(|a| self.argument(f, callee, a).text).collect();
                     let call = format!("{}({})", self.func_name(*func), args.join(", "));
-                    return Expr::atom(self.profile_c_call(*func, call));
+                    return Expr::atom(call);
                 };
                 // A pointer argument as the type C declares, and a pointer result back as
                 // som's: a `cstr` is C's `const char *`, a `*` its `const void *` or `FILE *`.
@@ -133,7 +133,6 @@ impl Emitter<'_> {
                     })
                     .collect();
                 let call = format!("{}({})", self.func_name(*func), args.join(", "));
-                let call = self.profile_c_call(*func, call);
                 let ty = self.ty(callee.ret);
                 match self.is_unit(callee.ret) || same_pointer(c.returns, &ty) {
                     true => Expr::atom(call),
