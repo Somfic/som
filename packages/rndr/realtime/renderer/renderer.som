@@ -40,6 +40,6 @@ pub fn passes(gpu: &mut wgpu::Gpu) -> pipeline::Pipeline<realtime::Frame> {
     passes.add(effects_stage(gpu))
     passes.add(post_stage(gpu))
     passes.add(inspect_stage(gpu))
-    passes.add(present_stage())
+    passes.add(present_stage(gpu))
     passes
 }

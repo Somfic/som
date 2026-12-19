@@ -110,6 +110,6 @@ pub fn passes(gpu: &mut wgpu::Gpu, looks: &List<Look>) -> pipeline::Pipeline<rea
     passes.add(shade_stage(gpu, looks))
     passes.add(post_stage(gpu))
     passes.add(renderer::inspect_stage(gpu))
-    passes.add(renderer::present_stage())
+    passes.add(renderer::present_stage(gpu))
     passes
 }
