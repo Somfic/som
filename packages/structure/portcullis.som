@@ -52,7 +52,7 @@ impl Detail for Portcullis {
             let reach = gap.half_width_at(y + .bar) - 0.04
             if reach > 0.1 {
                 let origin = centre - across * reach + u * (.bar * 0.5 + .bar)
-                scene.built.square_block(&.tag, lift(origin, y), across3, n3, vec3(reach * 2.0, .bar, .bar))
+                scene.built.hung_block(&.tag, lift(origin, y), across3, n3, vec3(reach * 2.0, .bar, .bar))
             }
             y += .rails
         }

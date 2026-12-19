@@ -289,6 +289,15 @@ impl Built {
         .shaded(i, from, tag)
     }
 
+    /// `square_block` with its bottom too, for a block that hangs (`Part::hung_block`).
+    pub fn hung_block(&mut self, tag: &string, origin: Vec3, along: Vec3, out: Vec3, size: Vec3) {
+        let i = .index(tag, origin, out)
+        let from = .part_len(i)
+        let part = .parts.get_mut(i) else return
+        part.hung_block(origin, along, out, size)
+        .shaded(i, from, tag)
+    }
+
     /// `block`, for a block set `set_in` into the face it is on, as quoins and the stones of a gate are: only what shows of it is worn.
     pub fn block_set(&mut self, tag: &string, origin: Vec3, along: Vec3, out: Vec3, size: Vec3, set_in: f32) {
         let i = .index(tag, origin, out)
