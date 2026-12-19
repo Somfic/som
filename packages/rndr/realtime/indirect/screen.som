@@ -133,10 +133,10 @@ mod fn screen_direction(n: Vec3, a: i32, b: i32, ox: f32, oy: f32, rays: i32) ->
 }
 
 /// How far the rays of a probe on tile `tx`, `ty` of `level` are turned from the middles of their squares on frame `counter`: `ox` and `oy`, each 0 to 1.
-fn screen_turn(tx: i32, ty: i32, level: i32, counter: u32) -> Vec2 {
-    let mut rng = Random::new(tx as u32, ty as u32 + 7000 + 10000 * level as u32, counter)
-    vec2(rng.next(), rng.next())
-}
+fn screen_turn(blue: &noise::Blue, tx: i32, ty: i32, level: i32, counter: u32) -> Vec2 = blue.pair(
+    vec2i(tx + 29 * level, ty + 13 * level)
+    counter
+)
 
 /// What texel `a`, `b` of the picture of the probe of `level` on surface `g` (at pixel `pix`, facing `n`) had in the frame before, `before` being the atlas then
 /// and `last` the surfaces and `last_camera` the camera: that of the probes of the frame before's tiles that the surface was seen in (`gpu::Reprojection::of`:
@@ -217,6 +217,7 @@ fn traced_screen_probe(
     irradiance: &gpu::Texture<Vec4, gpu::Half>
     depth: &gpu::Texture<Vec4, gpu::Half>
     lift: f32
+    blue: &noise::Blue
 ) -> Vec4 {
     let dark = vec4(0.0, 0.0, 0.0, 0.0)
     let rays = rays_of(level)
@@ -242,7 +243,7 @@ fn traced_screen_probe(
     let origin = position + n * (lift + 0.0005 * (position - eye).length)
     let mut total = vec3(0.0, 0.0, 0.0)
     for burst in 0..bursts {
-        let turn = screen_turn(tx, ty, level, counter + 7919 * burst as u32)
+        let turn = screen_turn(blue, tx, ty, level, counter + 7919 * burst as u32)
         let dir = screen_direction(n, a, b, turn.x, turn.y, rays)
         let mut rng = Random::new(p.x as u32, p.y as u32 + 9000 + 10000 * level as u32, counter + 7919 * burst as u32)
         let found = tracing::arriving(
@@ -367,6 +368,7 @@ fn level_gather(
     width: i32
     height: i32
     eye: Vec3
+    blue: &noise::Blue
     counter: u32
     want_light: bool
 ) -> Vec4 {
@@ -398,7 +400,7 @@ fn level_gather(
             let w = along * alike * near
             if w > 0.0 {
                 if want_light {
-                    let turn = screen_turn(tx, ty, level, counter)
+                    let turn = screen_turn(blue, tx, ty, level, counter)
                     let mut sum = vec3(0.0, 0.0, 0.0)
                     for b in 0..rays {
                         for a in 0..rays {
@@ -431,6 +433,7 @@ fn place_probe(
     width: i32
     height: i32
     eye: Vec3
+    blue: &noise::Blue
 ) -> Vec4 {
     let empty = vec4(0.0, 0.0, 0.0, 0.0)
     let tile = tile_of(level)
@@ -438,10 +441,10 @@ fn place_probe(
     let pix = probe_pixel(surfaces, p.x, p.y, width, height, level)
     if surfaces.part(pix) == 0 { return empty }
     let n = surfaces.facing(pix, eye)
-    let first = level_gather(n, n, pix, 0, placed1, placed1, placed2, surfaces, width, height, eye, 0, false)
+    let first = level_gather(n, n, pix, 0, placed1, placed1, placed2, surfaces, width, height, eye, blue, 0, false)
     let mut best = first.w
     if level >= 2 && best < SCREEN_ENOUGH {
-        let second = level_gather(n, n, pix, 1, placed1, placed1, placed2, surfaces, width, height, eye, 0, false)
+        let second = level_gather(n, n, pix, 1, placed1, placed1, placed2, surfaces, width, height, eye, blue, 0, false)
         best = best.max(second.w)
     }
     if best < SCREEN_ENOUGH { vec4(1.0, 0.0, 0.0, 0.0) } else { empty }
@@ -462,6 +465,7 @@ fn screen_light(
     width: i32
     height: i32
     eye: Vec3
+    blue: &noise::Blue
     counter: u32
     grid: realtime::Grid
     scene: &ray::Traced
@@ -476,12 +480,42 @@ fn screen_light(
     let m = r.shading
     let n = facing(g, eye)
     let away = (g.position - eye).length
-    let mut best = level_gather(n, m, p, 0, light0, placed1, placed2, surfaces, width, height, eye, counter, true)
+    let mut best = level_gather(n, m, p, 0, light0, placed1, placed2, surfaces, width, height, eye, blue, counter, true)
     if best.w < SCREEN_ENOUGH {
-        let finer = level_gather(n, m, p, 1, light1, placed1, placed2, surfaces, width, height, eye, counter, true)
+        let finer = level_gather(
+            n
+            m
+            p
+            1
+            light1
+            placed1
+            placed2
+            surfaces
+            width
+            height
+            eye
+            blue
+            counter
+            true
+        )
         if finer.w > best.w { best = finer }
         if best.w < SCREEN_ENOUGH {
-            let finest = level_gather(n, m, p, 2, light2, placed1, placed2, surfaces, width, height, eye, counter, true)
+            let finest = level_gather(
+                n
+                m
+                p
+                2
+                light2
+                placed1
+                placed2
+                surfaces
+                width
+                height
+                eye
+                blue
+                counter
+                true
+            )
             if finest.w > best.w { best = finest }
         }
     }
@@ -568,6 +602,7 @@ impl pipeline::Pass<realtime::Frame> for ScreenProbes {
         let model = frame.model.at(0)
         frame.ready_to_trace(gpu)
         let now = realtime::Fingerprint::of(model)
+        let blue = &frame.blue
         let mut step0 = gpu.step(&mut self.history0, frame.counter)
         let mut step1 = gpu.step(&mut self.history1, frame.counter)
         let mut step2 = gpu.step(&mut self.history2, frame.counter)
@@ -599,7 +634,7 @@ impl pipeline::Pass<realtime::Frame> for ScreenProbes {
             self.place1.fill(
                 gpu
                 &mut self.placed1
-                (p) => place_probe(p, 1, &*surfaces, &*unused, &*unused, width, height, eye)
+                (p) => place_probe(p, 1, &*surfaces, &*unused, &*unused, width, height, eye, &*blue)
             )
         }
         {
@@ -608,7 +643,7 @@ impl pipeline::Pass<realtime::Frame> for ScreenProbes {
             self.place2.fill(
                 gpu
                 &mut self.placed2
-                (p) => place_probe(p, 2, &*surfaces, &*first, &*first, width, height, eye)
+                (p) => place_probe(p, 2, &*surfaces, &*first, &*first, width, height, eye, &*blue)
             )
         }
         {
@@ -648,6 +683,7 @@ impl pipeline::Pass<realtime::Frame> for ScreenProbes {
                     &*irradiance
                     &*depth
                     lift
+                    &*blue
                 )
             )
         }
@@ -688,6 +724,7 @@ impl pipeline::Pass<realtime::Frame> for ScreenProbes {
                     &*irradiance
                     &*depth
                     lift
+                    &*blue
                 )
             )
         }
@@ -728,6 +765,7 @@ impl pipeline::Pass<realtime::Frame> for ScreenProbes {
                     &*irradiance
                     &*depth
                     lift
+                    &*blue
                 )
             )
         }
@@ -772,6 +810,7 @@ impl pipeline::Pass<realtime::Frame> for ScreenProbes {
                     width
                     height
                     eye
+                    &*blue
                     counter
                     grid
                     &held.scene

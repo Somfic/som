@@ -157,6 +157,7 @@ pub fn gathered(
     materials: &gpu::Buffer<scene::Material>
     camera: gpu::Camera
     taps: i32
+    blue: &noise::Blue
     frame: u32
 ) -> Vec4 {
     let here = matte.get(p)
@@ -172,9 +173,8 @@ pub fn gathered(
     // How big a pixel is in the world where the surface is.
     let ahead = (origin - camera.eye).dot(camera.forward).max(0.0001)
     let pixel = ahead / (gpu::Camera::FOCAL * height * 0.5)
-    // White noise, each pixel its own (the average over frames hides its grain, and a weave would show as lines), moved on each frame by the golden ratio.
-    let at = vec2(p.x as f32, p.y as f32)
-    let random = vec2(noise::scattered(at, frame), noise::scattered(at + vec2(31.0, 17.0), frame))
+    // Blue noise (two numbers a pixel), moved on each frame by R2: the average over frames hides what grain there is, and a weave would show as lines.
+    let random = blue.pair(p, frame)
     let mut total = vec3(0.0, 0.0, 0.0)
     let mut weight = vec3(0.0, 0.0, 0.0)
     for i in 0..taps {
@@ -266,6 +266,7 @@ pub fn gathered_multiple(
     materials: &gpu::Buffer<scene::Material>
     camera: gpu::Camera
     taps: i32
+    blue: &noise::Blue
     frame: u32
 ) -> Vec4 {
     let here = matte.get(p)
@@ -280,8 +281,7 @@ pub fn gathered_multiple(
     let origin = placed(camera, p, here.w, width, height)
     let ahead = (origin - camera.eye).dot(camera.forward).max(0.0001)
     let pixel = ahead / (gpu::Camera::FOCAL * height * 0.5)
-    let at = vec2(p.x as f32, p.y as f32)
-    let random = vec2(noise::scattered(at, frame), noise::scattered(at + vec2(31.0, 17.0), frame))
+    let random = blue.pair(p, frame)
     let alpha = vec3(pbr::albedo_of(s.colour.r), pbr::albedo_of(s.colour.g), pbr::albedo_of(s.colour.b))
     let mut total = vec3(0.0, 0.0, 0.0)
     for i in 0..taps {
@@ -340,6 +340,7 @@ pub fn smoothed(
     from: &gpu::Texture<Vec4, gpu::Half>
     surfaces: &gbuffer::Surfaces
     eye: Vec3
+    blue: &noise::Blue
     frame: u32
 ) -> Vec4 {
     let here = surfaces.get(p)
@@ -347,7 +348,7 @@ pub fn smoothed(
     if here.part == 0 { return centre }
     let normal = here.normal().normalized
     let far = (here.position - eye).length
-    let turn = noise::scattered(vec2(p.x as f32, p.y as f32), frame) * f32::TAU
+    let turn = blue.per_frame(p, frame) * f32::TAU
     let mut total = vec3(centre.x, centre.y, centre.z)
     let mut count = 1.0
     for i in 0..SMOOTH_TAPS {

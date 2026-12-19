@@ -81,6 +81,7 @@ impl pipeline::Pass<realtime::Frame> for Diffusion {
         let camera = frame.camera
         let last_camera = frame.gbuffer.last_camera
         let counter = frame.counter
+        let blue = &frame.blue
         let taps = frame.settings.subsurface.taps()
         let held = &self.held
         let rays = &frame.rays
@@ -111,12 +112,12 @@ impl pipeline::Pass<realtime::Frame> for Diffusion {
             self.gather.fill(
                 gpu
                 &mut self.raw
-                (p) => gathered(p, &*matte, &*surfaces, &held.materials, camera, taps, counter)
+                (p) => gathered(p, &*matte, &*surfaces, &held.materials, camera, taps, &*blue, counter)
             )
         }
         {
             let raw = &self.raw
-            self.smooth.fill(gpu, &mut self.smoothed, (p) => smoothed(p, &*raw, &*surfaces, eye, counter))
+            self.smooth.fill(gpu, &mut self.smoothed, (p) => smoothed(p, &*raw, &*surfaces, eye, &*blue, counter))
         }
         {
             let raw = &self.smoothed

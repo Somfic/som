@@ -219,6 +219,7 @@ impl pipeline::Pass<realtime::Frame> for Traced {
         let camera = frame.camera
         let last_camera = frame.gbuffer.last_camera
         let counter = frame.counter
+        let blue = &frame.blue
         let taps = frame.settings.subsurface.taps()
         let paths = frame.settings.subsurface.rays()
         let held = &self.held
@@ -256,7 +257,7 @@ impl pipeline::Pass<realtime::Frame> for Traced {
             self.sky_blur.fill(
                 gpu
                 &mut self.sky_change
-                (p) => gathered(p, &*sky, &*surfaces, &held.materials, camera, taps, counter)
+                (p) => gathered(p, &*sky, &*surfaces, &held.materials, camera, taps, &*blue, counter)
             )
         }
         {
@@ -264,7 +265,7 @@ impl pipeline::Pass<realtime::Frame> for Traced {
             self.blur.fill(
                 gpu
                 &mut self.multiple
-                (p) => gathered_multiple(p, &*matte, &*surfaces, &held.materials, camera, taps, counter)
+                (p) => gathered_multiple(p, &*matte, &*surfaces, &held.materials, camera, taps, &*blue, counter)
             )
         }
         {
@@ -289,7 +290,7 @@ impl pipeline::Pass<realtime::Frame> for Traced {
         }
         {
             let raw = &self.raw
-            self.smooth.fill(gpu, &mut self.smoothed, (p) => smoothed(p, &*raw, &*surfaces, eye, counter))
+            self.smooth.fill(gpu, &mut self.smoothed, (p) => smoothed(p, &*raw, &*surfaces, eye, &*blue, counter))
         }
         {
             let raw = &self.smoothed
