@@ -397,6 +397,50 @@ fn check_formats(gpu: &mut wgpu::Gpu) -> bool {
     near(back[0], vec4(3.0, 0.5, 0.0, 0.0))
 }
 
+/// A pair of numbers beyond 0 to 1 drawn to a texture of 16-bit floats, and a colour with its alpha to one of 10 bits to a channel and 2 to alpha: each read
+/// back by a kernel to a finer tolerance than a byte's step, which a texture of bytes would miss.
+fn check_deep_formats(gpu: &mut wgpu::Gpu) -> bool {
+    let everything = quad(gpu, 1.0)
+    let mut pair: gpu::Texture<Vec2, gpu::Half> = gpu.blank(16, 16)
+    let mut pairs = wgpu::Material::closures()
+    pairs.draw(
+        gpu
+        &mut pair
+        &everything
+        gpu::Shaders {
+            vertex: (c: Corner) => gpu::Vertex { position: vec4(c.position, 0.5, 1.0), passed: 0.0 }
+            fragment: (n: f32) => vec2(300.5 + n, -0.25)
+        }
+    )
+    let mut deep: gpu::Texture<Color<Translucent>, gpu::Rgb10A2> = gpu.blank(16, 16)
+    let mut deeper = wgpu::Material::closures()
+    deeper.draw(
+        gpu
+        &mut deep
+        &everything
+        gpu::Shaders {
+            vertex: (c: Corner) => gpu::Vertex { position: vec4(c.position, 0.5, 1.0), passed: 0.0 }
+            fragment: (n: f32) => rgba(307.0 / 1023.0 + n, 1.0, 0.0, 2.0 / 3.0)
+        }
+    )
+    let mut seen: gpu::Image<Vec4> = gpu.image(2, 1)
+    gpu.fill(&mut seen, (p) => {
+        if p.x == 0 {
+            let v = pair.get(vec2i(8, 8))
+            vec4(v.x, v.y, 0.0, 0.0)
+        } else {
+            let c = deep.get(vec2i(8, 8))
+            vec4(c.r, c.g, c.b, c.a)
+        }
+    })
+    let mut back: [Vec4; 2] = mem::zeroed()
+    gpu.read(&seen, &mut back)
+    println("  pair: {back[0].x} {back[0].y}; deep: {back[1].x} {back[1].y} {back[1].z} {back[1].w}")
+    let pair_right = (back[0] - vec4(300.5, -0.25, 0.0, 0.0)).length < 0.001
+    let deep_right = (back[1] - vec4(307.0 / 1023.0, 1.0, 0.0, 2.0 / 3.0)).length < 0.0005
+    pair_right && deep_right
+}
+
 /// Whether a kernel writes a texture, `written()`, a pixel at a time, light in halves and
 /// numbers in floats, and nothing past its edge: read back by the next kernel.
 fn check_written(gpu: &mut wgpu::Gpu) -> bool {
@@ -439,6 +483,7 @@ fn main() {
     if selected("cubes") { all = report("cubes", check_cubes(&mut gpu)) && all }
     if selected("targets") { all = report("targets and multisampling", check_targets(&mut gpu)) && all }
     if selected("formats") { all = report("texture formats", check_formats(&mut gpu)) && all }
+    if selected("deep") { all = report("16-bit pairs and 10-bit colours", check_deep_formats(&mut gpu)) && all }
     if selected("closures") { all = report("closure shaders", check_closures(&mut gpu)) && all }
     if !all { @fail "a check failed" }
 }

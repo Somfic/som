@@ -603,7 +603,7 @@ colour at `uv` (each from 0 to 1), and `get(p)` its pixel at column and row `p`,
 `Texture<T, S>` says what a shader reads a pixel as, `T`, a `gpu::Texel` (`Color`,
 `Color<Translucent>`, the default, `Color<Linear>`, `f32`, `Vec2`, `Vec4`), and how it's kept,
 `S`: `gpu::Byte` (each channel a byte from 0 to 1), `gpu::Half` and `gpu::Float` (16- and
-32-bit floats), as many channels as `T` has; or, for a picture loaded, compressed in blocks of 4
+32-bit floats), as many channels as `T` has; `gpu::Rgb10A2`, 10 bits for each of a colour's channels and 2 for its alpha in 4 bytes, for a `Color`, `Color<Translucent>` or `Vec4` from 0 to 1 that wants finer steps than a byte's (a packed normal), alpha in four steps, drawn to but not stored to by a kernel; a mask in one byte is `Texture<f32, gpu::Byte>` and a pair of halves `Texture<Vec2, gpu::Half>`; or, for a picture loaded, compressed in blocks of 4
 by 4 pixels: `gpu::Bc1` (a `Color` or `Vec4`), `Bc3` (with alpha), `Bc4` (an `f32`), `Bc5` (a
 `Vec2`: a normal map's x and y). Left out, `S` is `T`'s own: bytes for colours a screen shows,
 `Half` for light, `Float` for numbers, as the CPU has them. A picture loaded with

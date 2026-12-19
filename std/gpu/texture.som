@@ -69,7 +69,9 @@ impl Texel for Color<Translucent, Linear> {
 
 /// How a texture's pixels are kept, `S` of a `Texture<T, S>`: as bytes, each channel from 0 to
 /// 1 in 255 steps (`Byte`); as 16-bit floats (`Half`), which can be light well over 1; as 32-bit
-/// floats (`Float`); or compressed in blocks of 4 by 4 pixels, which only a picture loaded is,
+/// floats (`Float`); 10 bits for each of a colour's channels and 2 for its alpha, in 4 bytes (`Rgb10A2`): a
+/// colour or a `Vec4` from 0 to 1 that wants finer steps than a byte's, a normal, with alpha in only
+/// 4 steps (`Texture<Color, Rgb10A2>`); or compressed in blocks of 4 by 4 pixels, which only a picture loaded is,
 /// not one drawn to: `Bc1`, colours at 4 bits a pixel; `Bc3`, colours and alpha at 8; `Bc4`, one
 /// channel at 4; `Bc5`, two at 8, the x and y of a normal map. `Chosen` is any of these, picked
 /// when it's loaded (`Gpu::load_as`), for a program that only finds out then, from a file.
@@ -81,7 +83,7 @@ pub trait Holds<T> {
 
 /// Which `Holds` a texture's pixels are kept as.
 @Copy @Eq
-pub enum Stored { Byte, Half, Float, Bc1, Bc3, Bc4, Bc5 }
+pub enum Stored { Byte, Half, Float, Rgb10A2, Bc1, Bc3, Bc4, Bc5 }
 
 /// Each channel a byte, from 0 to 1 in 255 steps.
 @Copy
@@ -94,6 +96,11 @@ pub struct Half {}
 /// Each channel a 32-bit float.
 @Copy
 pub struct Float {}
+
+/// Four channels in 4 bytes: 10 bits for each of the first three, from 0 to 1 in 1023 steps, and 2 for the
+/// fourth, in 4 steps. Of four channels only (`FourChannels`), and not stored to by a kernel.
+@Copy
+pub struct Rgb10A2 {}
 
 /// Colours in blocks of 4 by 4 pixels, 4 bits a pixel.
 @Copy
@@ -125,6 +132,10 @@ impl<T: Texel> Holds<T> for Half {
 
 impl<T: Texel> Holds<T> for Float {
     fn kind() -> Stored? = Stored::Float
+}
+
+impl<T: Texel + FourChannels> Holds<T> for Rgb10A2 {
+    fn kind() -> Stored? = Stored::Rgb10A2
 }
 
 impl Holds<Color> for Bc1 {
@@ -202,6 +213,8 @@ impl Drawable for Byte {}
 impl Drawable for Half {}
 
 impl Drawable for Float {}
+
+impl Drawable for Rgb10A2 {}
 
 /// An image on the GPU for a shader to sample, whose pixels it reads as `T` and are kept as `S`
 /// says, unless `T`'s own way: a picture loaded from a file (`Texture`, colours as bytes), or one
