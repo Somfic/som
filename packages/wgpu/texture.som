@@ -149,6 +149,14 @@ impl Gpu {
         if self.loaded + 1 + layers as usize > MAX_LOADED {
             @fail("too many textures")
         }
+        let at = self.loaded
+        self.make_depth_map(at, width, height, layers)
+        self.loaded = at + 1 + layers as usize
+        gpu::DepthMap { id: (at + 1) as u32, width, height, layers }
+    }
+
+    /// Makes the texture of a depth map in the places from `at`, its layers' views after it, and clears each.
+    fn make_depth_map(&mut self, at: usize, width: i32, height: i32, layers: i32) {
         let descriptor = WGPUTextureDescriptor {
             usage: WGPUTextureUsage::RenderAttachment | WGPUTextureUsage::TextureBinding
             dimension: WGPUTextureDimension::_2D
@@ -160,7 +168,6 @@ impl Gpu {
         }
         let texture = wgpu_device_create_texture(self.device, &descriptor)
         self.hold(MEMORY_DEPTH, (width as u64) * (height as u64) * (layers as u64) * 4)
-        let at = self.loaded
         let whole = WGPUTextureViewDescriptor {
             dimension: WGPUTextureViewDimension::_2DArray
             base_array_layer: 0
@@ -197,8 +204,29 @@ impl Gpu {
             wgpu_render_pass_encoder_end(pass)
             wgpu_render_pass_encoder_release(pass)
         }
-        self.loaded = at + 1 + layers as usize
-        gpu::DepthMap { id: (at + 1) as u32, width, height, layers }
+    }
+
+    /// Makes `map` `width` by `height`, what was drawn to it gone (every layer the farthest): for one that follows the
+    /// window's size. It keeps its places, so kernels and shaders reading it read the new.
+    pub fn resize_depth_map(&mut self, map: &mut gpu::DepthMap, width: i32, height: i32) {
+        let at = (map.id as usize) -% 1
+        return if at >= MAX_LOADED
+        // What's recorded may use what's going.
+        self.send()
+        let owner = self.owner
+        self.owner = self.texture_owner[at]
+        self.unhold(MEMORY_DEPTH, (map.width as u64) * (map.height as u64) * (map.layers as u64) * 4)
+        wgpu_texture_view_release(self.views[at])
+        for layer in 0..map.layers as usize if at + 1 + layer < MAX_LOADED {
+            wgpu_texture_view_release(self.views[at + 1 + layer])
+        }
+        wgpu_texture_destroy(self.textures[at])
+        wgpu_texture_release(self.textures[at])
+        self.make_depth_map(at, width, height, map.layers)
+        self.owner = owner
+        self.remade += 1
+        map.width = width
+        map.height = height
     }
 
     /// A texture of `layers` pictures (at least 1), each `width` by `height` with `levels` mipmap levels

@@ -1,0 +1,139 @@
+//! A struct of textures drawn to at once: what a fragment shader gives, a struct, goes a field to
+//! each texture, and a `DepthMap` is the depth it's tested against. Marked `@Targets`, made by
+//! `gpu.targets(width, height)`, kept the size of the window with `gpu.fit_targets`, drawn to by
+//! `Material::draw(gpu, &mut set, …)` and read by kernels one field at a time.
+
+use som::gpu
+
+/// How many of a struct of targets' fields there can be: a depth and a texture for each of what
+/// WebGPU draws to at once.
+mod @const MOST_PARTS: usize = MOST_TARGETS + 1
+
+/// One field of a struct of targets, as a draw sees it.
+pub struct Part {
+    /// The texture's place, or the depth map's.
+    pub id: u32
+    /// What it's kept as, for a texture.
+    pub format: WGPUTextureFormat
+    /// How many numbers a pixel is: 1, 2 or 4.
+    pub components: usize
+    /// Whether it's the depth map, not a texture drawn to.
+    pub depth: bool
+}
+
+impl Copy for Part {}
+
+/// What a draw to a struct of targets takes: each field, and what each of what's drawn is
+/// (`outputs_of`), to see they match.
+pub struct Set {
+    mod parts: Array<Part, MOST_PARTS>
+    mod outputs: Array<Output, MOST_TARGETS>
+}
+
+/// A field of a struct of targets: a `gpu::Texture` drawn to, or the `gpu::DepthMap` (of one layer)
+/// they're drawn with.
+pub trait Target {
+    /// One `width` by `height`.
+    pub fn made(gpu: &mut Gpu, width: i32, height: i32) -> Self
+    /// Made `width` by `height`, if it isn't: whether it had to be (what was in it is gone).
+    pub fn fitted(&mut self, gpu: &mut Gpu, width: i32, height: i32) -> bool
+    pub fn part(&self) -> Part
+}
+
+impl<T: gpu::Texel, S: gpu::Holds<T> + gpu::Drawable> Target for gpu::Texture<T, S> {
+    fn made(gpu: &mut Gpu, width: i32, height: i32) -> gpu::Texture<T, S> = gpu.bare_texture(width, height)
+
+    fn fitted(&mut self, gpu: &mut Gpu, width: i32, height: i32) -> bool {
+        return false if self.width == width && self.height == height
+        gpu.resize(self, width, height)
+        true
+    }
+
+    fn part(&self) -> Part = texture_part(self)
+}
+
+impl Target for gpu::DepthMap {
+    fn made(gpu: &mut Gpu, width: i32, height: i32) -> gpu::DepthMap = gpu.depth_map(width, height, 1)
+
+    fn fitted(&mut self, gpu: &mut Gpu, width: i32, height: i32) -> bool {
+        return false if self.width == width && self.height == height
+        gpu.resize_depth_map(self, width, height)
+        true
+    }
+
+    fn part(&self) -> Part = Part { id: self.id, format: WGPUTextureFormat::Depth32Float, components: 1, depth: true }
+}
+
+/// A struct of `Target`s marked `@Targets`.
+pub trait Targets {
+    pub fn made(gpu: &mut Gpu, width: i32, height: i32) -> Self
+    pub fn fitted(&mut self, gpu: &mut Gpu, width: i32, height: i32) -> bool
+    pub fn parts(&self) -> Array<Part, MOST_PARTS>
+}
+
+pub attribute Targets
+
+/// A struct of targets marked `@Targets`: each field made, made the size, and given to a draw as its type is.
+@for T in @attribute(Targets) {
+    impl Targets for T where T: @fields Target {
+        fn made(gpu: &mut Gpu, width: i32, height: i32) -> T = T {
+            @for f in T { f: Target::made(gpu, width, height), }
+        }
+
+        fn fitted(&mut self, gpu: &mut Gpu, width: i32, height: i32) -> bool {
+            let mut resized = false
+            @for f in T {
+                if self.f.fitted(gpu, width, height) { resized = true }
+            }
+            resized
+        }
+
+        fn parts(&self) -> Array<Part, MOST_PARTS> {
+            let mut parts: Array<Part, MOST_PARTS> = Array::empty()
+            @for f in T {
+                parts.push(self.f.part())
+            }
+            parts
+        }
+    }
+}
+
+/// A struct of targets is drawn to by a material whose fragment shader gives a struct of a field for each of its textures.
+impl<K, T: Targets> Destination<K> for &mut T {
+    fn place(self) -> Place = Place::Targets(Set { parts: self.parts(), outputs: outputs_of<K>() })
+}
+
+/// The part a texture is of a struct of targets.
+fn texture_part<T: gpu::Texel, S: gpu::Holds<T>>(texture: &gpu::Texture<T, S>) -> Part = Part {
+    id: texture.id
+    format: format_of(T::channels(), S::kind() else gpu::Stored::Byte)
+    components: T::channels()
+    depth: false
+}
+
+impl Gpu {
+    /// A texture `width` by `height` with no depth of its own, for a field of a struct of targets.
+    mod fn bare_texture<T: gpu::Texel, S: gpu::Holds<T> + gpu::Drawable>(
+        &mut self
+        width: i32
+        height: i32
+    ) -> gpu::Texture<T, S> {
+        self.drawable(width, height, 1, format_of(T::channels(), S::kind() else gpu::Stored::Byte), true)
+    }
+
+    /// A struct of targets `width` by `height`: `let mut g: GBuffer = gpu.targets(w, h)`.
+    pub fn targets<T: Targets>(&mut self, width: i32, height: i32) -> T = Targets::made(self, width, height)
+
+    /// Makes every field of `set` `width` by `height`, if it isn't; whether it had to be (what was in them is gone).
+    pub fn resize_targets<T: Targets>(&mut self, set: &mut T, width: i32, height: i32) -> bool = set.fitted(
+        self
+        width
+        height
+    )
+
+    /// Makes `set` the size of the window, if it isn't: whether it had to be.
+    pub fn fit_targets<T: Targets>(&mut self, set: &mut T) -> bool {
+        let (_, _, width, height) = self.area()
+        set.fitted(self, width as i32, height as i32)
+    }
+}

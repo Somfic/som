@@ -13,7 +13,7 @@ impl Gpu {
     T
     S
     > {
-        self.drawable(width, height, 1, format_of(T::channels(), S::kind() else gpu::Stored::Byte))
+        self.drawable(width, height, 1, format_of(T::channels(), S::kind() else gpu::Stored::Byte), false)
     }
 
     /// A `blank` texture drawn with 4 samples to a pixel, so the edges of triangles are smooth,
@@ -23,22 +23,23 @@ impl Gpu {
         width: i32
         height: i32
     ) -> gpu::Texture<T, S> {
-        self.drawable(width, height, 4, format_of(T::channels(), S::kind() else gpu::Stored::Byte))
+        self.drawable(width, height, 4, format_of(T::channels(), S::kind() else gpu::Stored::Byte), false)
     }
 
     /// A texture to draw to, `samples` to a pixel, of `format`.
-    fn drawable<T: gpu::Texel, S: gpu::Holds<T>>(
+    mod fn drawable<T: gpu::Texel, S: gpu::Holds<T>>(
         &mut self
         width: i32
         height: i32
         samples: u32
         format: WGPUTextureFormat
+        bare: bool
     ) -> gpu::Texture<T, S> {
         if self.loaded + 1 > MAX_LOADED {
             @fail("too many textures")
         }
         let at = self.loaded
-        let made = self.make_drawable(at, width, height, samples, format)
+        let made = self.make_drawable(at, width, height, samples, format, bare)
         self.loaded = at + 1
         self.drawables.push(made)
         gpu::Texture { id: made.id, width, height }
@@ -47,7 +48,7 @@ impl Gpu {
     /// Makes what's drawn to for texture place `at`, `width` by `height`, `samples` to a pixel,
     /// of `format`, and keeps it there: the texture, what's drawn into if it's multisampled,
     /// and its depth. Held by the owner of the moment.
-    fn make_drawable(&mut self, at: usize, width: i32, height: i32, samples: u32, format: WGPUTextureFormat) -> Drawable {
+    fn make_drawable(&mut self, at: usize, width: i32, height: i32, samples: u32, format: WGPUTextureFormat, bare: bool) -> Drawable {
         let size = WGPUExtent3D { width: width.max(1) as u32, height: height.max(1) as u32, depth_or_array_layers: 1 }
         // What it resolves to, and what's sampled: and what a kernel stores to, in a format it can.
         let writable = format == WGPUTextureFormat::RGBA8Unorm
@@ -69,7 +70,7 @@ impl Gpu {
             ..WGPUTextureDescriptor::INIT
         }
         let texture = wgpu_device_create_texture(self.device, &resolved)
-        self.hold(MEMORY_TARGETS, drawable_bytes(width, height, samples, format))
+        self.hold(MEMORY_TARGETS, drawable_bytes(width, height, samples, format, bare))
         let view = wgpu_texture_create_view(texture, &WHOLE_TEXTURE)
         self.keep_slot(at, texture, view)
         // What's drawn into, if it's multisampled, and the depth, as many samples: each held by
@@ -93,9 +94,9 @@ impl Gpu {
             sample_count: samples
             ..WGPUTextureDescriptor::INIT
         }
-        let depth_view = view_alone(self.device, &depth)
+        let depth_view = if bare { zeroed() } else { view_alone(self.device, &depth) }
         let id = (at + 1) as u32
-        Drawable { id, samples, format, resolved: view, multisampled, depth: depth_view, stamp: 0, spare: 0 }
+        Drawable { id, samples, format, resolved: view, multisampled, depth: depth_view, bare, stamp: 0, spare: 0 }
     }
 
     /// Makes `texture` `width` × `height`, what was in it gone: for one the size of the window,
@@ -109,16 +110,16 @@ impl Gpu {
         self.send()
         let owner = self.owner
         self.owner = self.texture_owner[at]
-        self.unhold(MEMORY_TARGETS, drawable_bytes(texture.width, texture.height, old.samples, old.format))
+        self.unhold(MEMORY_TARGETS, drawable_bytes(texture.width, texture.height, old.samples, old.format, old.bare))
         self.drop_drawable(old)
         let spare_at = (old.spare as usize) -% 1
         if spare_at < MAX_LOADED && !self.texture_freed[spare_at] {
             let spare = self.drawable_of(old.spare)
-            self.unhold(MEMORY_TARGETS, drawable_bytes(texture.width, texture.height, spare.samples, spare.format))
+            self.unhold(MEMORY_TARGETS, drawable_bytes(texture.width, texture.height, spare.samples, spare.format, spare.bare))
             self.drop_drawable(spare)
             self.texture_freed[spare_at] = true
         }
-        let made = self.make_drawable(at, width, height, old.samples, old.format)
+        let made = self.make_drawable(at, width, height, old.samples, old.format, old.bare)
         self.owner = owner
         for d in self.drawables.as_slice_mut() if d.id == texture.id {
             *d = made
@@ -154,7 +155,7 @@ impl Gpu {
         let at = (d.id as usize) -% 1
         return if at >= MAX_LOADED
         if d.samples > 1 { wgpu_texture_view_release(d.multisampled) }
-        wgpu_texture_view_release(d.depth)
+        if !d.bare { wgpu_texture_view_release(d.depth) }
         wgpu_texture_view_release(self.views[at])
         wgpu_texture_destroy(self.textures[at])
         wgpu_texture_release(self.textures[at])
@@ -188,7 +189,7 @@ impl Gpu {
         }
         let owner = self.owner
         self.owner = self.texture_owner.get(at) else owner
-        let spare: gpu::Texture<T, S> = self.drawable(texture.width, texture.height, 1, d.format)
+        let spare: gpu::Texture<T, S> = self.drawable(texture.width, texture.height, 1, d.format, false)
         self.owner = owner
         for kept in self.drawables.as_slice_mut() if kept.id == texture.id {
             kept.spare = spare.id
@@ -227,10 +228,10 @@ impl Gpu {
 
 /// The bytes a texture `blank` makes `width` by `height`, `samples` to a pixel, of `format`
 /// holds: its pixels, those drawn into if it's multisampled, and the depth.
-fn drawable_bytes(width: i32, height: i32, samples: u32, format: WGPUTextureFormat) -> u64 {
+fn drawable_bytes(width: i32, height: i32, samples: u32, format: WGPUTextureFormat, bare: bool) -> u64 {
     let pixels = (width.max(1) as u64) * (height.max(1) as u64)
     let colour = format_bytes(format)
-    pixels * colour + (if samples > 1 { pixels * colour * (samples as u64) } else { 0 }) + pixels * 4 * (samples as u64)
+    pixels * colour + (if samples > 1 { pixels * colour * (samples as u64) } else { 0 }) + (if bare { 0 } else { pixels * 4 * (samples as u64) })
 }
 
 /// A view of a texture made by `descriptor`, which holds it: the texture's own handle is let go.
@@ -269,6 +270,8 @@ mod struct Drawable {
     /// What's drawn into: the texture's own view where it's not multisampled.
     mod multisampled: WGPUTextureViewImpl
     mod depth: WGPUTextureViewImpl
+    /// Whether it has no depth of its own: a field of a struct of targets, which share one `DepthMap`.
+    mod bare: bool
     /// The frame, plus one, it was last drawn in: the first draw in a frame clears it.
     mod stamp: u64
     /// Another of its size and format that an `update` of it fills, then copied back; 0 before one is.
@@ -361,8 +364,8 @@ mod struct Output {
     mod format: WGPUTextureFormat
     /// Where the field is in the item it's packed into, in bytes, as the CPU lays it out.
     offset: usize
-    channels: usize
-    kind: u32
+    mod channels: usize
+    mod kind: u32
 }
 
 impl Copy for Output {}
