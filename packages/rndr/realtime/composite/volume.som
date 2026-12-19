@@ -186,9 +186,10 @@ impl pipeline::Pass<realtime::Frame> for AnalyticFog {
         let across = frame.output.picture.width as f32
         let down = frame.output.picture.height as f32
         self.kernel.update(gpu, &mut frame.output.picture, (p, was) => {
-            let g = surfaces.get(p)
             let dir = camera.pixel_direction(p.x as f32, p.y as f32, across, down)
-            let distance = if g.part == 0 { sky.fog.range } else { (g.position - camera.eye).length }
+            let distance = if surfaces.part(p) == 0 { sky.fog.range } else {
+                (surfaces.position(p) - camera.eye).length
+            }
             let air = analytic_air(&sky, &*lights, count, sun, scale, camera.eye, dir, distance)
             vec4(was.x * air.w + air.x, was.y * air.w + air.y, was.z * air.w + air.z, was.w)
         })
@@ -379,8 +380,8 @@ fn column_reach(
 ) -> f32 {
     let px = (((xi as f32 + 0.5) / width as f32 * across) as i32).clamp(0, across as i32 - 1)
     let py = (((yi as f32 + 0.5) / height as f32 * down) as i32).clamp(0, down as i32 - 1)
-    let g = surfaces.get(vec2i(px, py))
-    if g.part == 0 { far } else { (g.position - eye).length }
+    let at = vec2i(px, py)
+    if surfaces.part(at) == 0 { far } else { (surfaces.position(at) - eye).length }
 }
 
 /// The integrated grid at column `xi`, row `yi` and slice `f` (the end of slice 0 is 0, and -1 is the eye: nothing gained, all got through), between the slices.
@@ -671,9 +672,8 @@ impl pipeline::Pass<realtime::Frame> for FroxelFog {
             let lights = &frame.shadows.lights_on_gpu
             let rays = &frame.rays
             self.apply.update(gpu, &mut frame.output.picture, (p, was) => {
-                let g = surfaces.get(p)
                 let dir = camera.pixel_direction(p.x as f32, p.y as f32, across, down)
-                let distance = if g.part == 0 { far } else { (g.position - camera.eye).length }
+                let distance = if surfaces.part(p) == 0 { far } else { (surfaces.position(p) - camera.eye).length }
                 let u = (p.x as f32 + 0.5) / across * width as f32 - 0.5
                 let v = (p.y as f32 + 0.5) / down * height as f32 - 0.5
                 let air = air_at(
