@@ -95,7 +95,7 @@ fn matte_exposure(lit: f32, sky_diffuse: f32, sky_only: bool, sky_weight: f32) -
     exposure.adapt_matte(
         &mut gpu
         &Metered { direct, diffuse, sky, camera }
-        Metering { sky: sky_weight, dimming: 0.0, to_dark: 1.0, to_light: 1.0, night_sight: 0.0 }
+        Metering { sky: sky_weight, dimming: 0.0, to_dark: 1.0, to_light: 1.0, to_open: 1.0, night_sight: 0.0 }
         100.0
     )
     let mut got: List<f32> = List::empty()
@@ -194,4 +194,14 @@ fn in_the_dark_the_eyes_open_to_the_stars_slowly_and_the_picture_is_hardly_brigh
     // By day they stay shut.
     let (_, day) = adapted_to(0.5, 300.0)
     assert(day < 1.01, "by day: {day}")
+}
+
+@test
+fn in_the_dark_the_exposure_comes_up_in_seconds_while_the_eyes_take_longer_to_open_to_the_stars() {
+    let (settled, open_settled) = adapted_to(0.0003, 300.0)
+    assert(settled > 4.0, "a night is brightened: {settled}")
+    // Six seconds in, three times its two, the exposure is most of the way there, counted in stops, and the stars, at fifteen, a third.
+    let (soon, open_soon) = adapted_to(0.0003, 6.0)
+    assert(soon.ln() > settled.ln() * 0.9, "the exposure: {soon} of {settled}")
+    assert(open_soon.ln() < open_settled.ln() * 0.5, "the stars: {open_soon} of {open_settled}")
 }

@@ -46,20 +46,29 @@ pub struct Metering {
     /// scene brought to the same middle grey, a night as bright as a day; 1 for all of it, no adapting to the dark at all.
     /// Eyes adapt to the dark, but not all the way: a night still looks like a night.
     pub dimming: f32
-    /// How long the eyes take to get used to a darker view, in seconds, to come most of the way (63%), counted in stops: the exposure
-    /// rises slowly, so that the stars of a night come out one after another once the lights are dimmed or one looks away from them.
+    /// How long the exposure takes to rise to a darker view, in seconds, to come most of the way (63%), counted in stops.
     pub to_dark: f32
-    /// How long they take to get used to a brighter one, which is quick: a bright light dazzles for a moment.
+    /// How long it takes to get used to a brighter one, which is quick: a bright light dazzles for a moment. The eyes close to the stars as quickly.
     pub to_light: f32
+    /// How long the eyes take to open to the stars (`Exposure::open`), in seconds, to come most of the way: slowly, so that the stars of a night come out
+    /// one after another once the lights are dimmed or one looks away from them.
+    pub to_open: f32
     /// How many stops (doublings) more of the faint light of the stars the eyes take in (`Exposure::open`) for each stop the view is darker than
     /// daylight: 0 for none, as bright as they are by day, 1 for all of it. That is not shown as a brighter picture: only the stars come out.
     pub night_sight: f32
 }
 
 impl Metering {
-    /// The sky counted as much as anything drawn, as the eyes see it, a night shown nearly as dark as it is (a fifth of each stop under daylight
-    /// made up), the stars taking half of each stop in, and the eyes taking fifteen seconds to get used to the dark and under a second to the light.
-    pub fn default() -> Metering = Metering { sky: 1.0, dimming: 0.8, to_dark: 15.0, to_light: 0.7, night_sight: 0.5 }
+    /// The sky counted as much as anything drawn, as the eyes see it, a night shown darker than a day but readable (half of each stop under daylight
+    /// made up), the exposure taking two seconds to come up to the dark and under a second to the light, and the stars taking half of each stop in, fifteen seconds to open.
+    pub fn default() -> Metering = Metering {
+        sky: 1.0
+        dimming: 0.5
+        to_dark: 2.0
+        to_light: 0.7
+        to_open: 15.0
+        night_sight: 0.5
+    }
 
     /// Every pixel alike, and every scene brought to the same middle grey, quickly: what `adapt` measures a picture by.
     pub fn even() -> Metering = Metering {
@@ -67,6 +76,7 @@ impl Metering {
         dimming: 0.0
         to_dark: EVEN_SECONDS
         to_light: EVEN_SECONDS
+        to_open: EVEN_SECONDS
         night_sight: 0.0
     }
 }
@@ -194,6 +204,7 @@ impl Exposure {
         let dimming = metering.dimming
         let to_dark = metering.to_dark.max(0.001)
         let to_light = metering.to_light.max(0.001)
+        let to_open = metering.to_open.max(0.001)
         let measured = &self.sums
         gpu.update(&mut self.value, (i, old) => {
             if 3 >= measured.len { return old }
@@ -221,7 +232,7 @@ impl Exposure {
             let mean = (measured.get(0) as f32 + measured.get(2) as f32 * sky_weight) / count / STEPS + LOWEST
             let aim = ((DAYLIGHT - mean).max(0.0) * night_sight * 0.6931472).exp().min(OPEN_MOST)
             let was = old.clamp(1.0, OPEN_MOST)
-            let took = if aim > was { to_dark } else { to_light }
+            let took = if aim > was { to_open } else { to_light }
             let share = 1.0 - (-seconds / took).exp()
             (was.ln() + (aim.ln() - was.ln()) * share).exp()
         })
