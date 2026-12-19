@@ -50,6 +50,23 @@ pub fn rgba(color: Color, a: f32) -> Color<Translucent> = color.with_alpha(a)
 /// Light in physical amounts of red, green and blue: see `ColorSpace::Linear`.
 pub fn linear(r: f32, g: f32, b: f32) -> Color<Linear> = vec3(r, g, b) as Color<Linear>
 
+/// The colour of what glows `kelvin` hot, as light, its brightest channel 1: deep red at 1000, a
+/// flame's orange at 1800 to 2000, a warm bulb's at 2700, white at about 6500 (daylight) and blue
+/// beyond. Between 1000 and 40000; outside that it's the colour at the nearest end. Tanner
+/// Helland's fit to the blackbody's colour, which is of what the screen shows, so made light by
+/// `to_linear`. Times a brightness, it's the colour of a light given by how hot it looks.
+pub fn kelvin(kelvin: f32) -> Color<Linear> {
+    let t = kelvin.clamp(1000.0, 40000.0) / 100.0
+    let red = if t <= 66.0 { 1.0 } else { 329.698727446 * (t - 60.0).pow(-0.1332047592) / 255.0 }
+    let green = if t <= 66.0 {
+        (99.4708025861 * t.ln() - 161.1195681661) / 255.0
+    } else {
+        288.1221695283 * (t - 60.0).pow(-0.0755148492) / 255.0
+    }
+    let blue = if t >= 66.0 { 1.0 } else if t <= 19.0 { 0.0 } else { (138.5177312231 * (t - 10.0).ln() - 305.0447927307) / 255.0 }
+    rgb(red.clamp(0.0, 1.0), green.clamp(0.0, 1.0), blue.clamp(0.0, 1.0)).to_linear()
+}
+
 /// A colour from its hue, how saturated it is and how bright. `hue` is in turns: 0 is red, a
 /// third green, two thirds blue, and 1 red again, so a hue that keeps counting up goes round
 /// and round: `hsv(t, 1.0, 1.0)` goes through every hue as `t` does. `saturation` and `value`

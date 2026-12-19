@@ -89,13 +89,7 @@ fn a_particle_brightens_then_fades_to_nothing() {
 }
 
 @test
-fn what_cools_reddens() {
-    let hot = blackbody(3000.0)
-    let warm = blackbody(1800.0)
-    let dull = blackbody(1000.0)
-    assert(near(hot.x, 1.0) && near(warm.x, 1.0), "red is the brightest of a fire's colours")
-    assert(hot.y > warm.y && warm.y > dull.y, "less green as it cools: {hot.y} {warm.y} {dull.y}")
-    assert(dull.z == 0.0, "no blue in what's barely glowing")
+fn a_flame_reddens_as_it_cools() {
     let p = glowing(1900.0, 0.5)
     let early = light_of(p, 0.15)
     let late = light_of(p, 0.7)

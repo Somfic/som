@@ -9,6 +9,8 @@ pub struct Fire {
     /// How bright its light is, at a metre, for a fire a metre across; and how far it reaches, in metres, for one that size.
     pub brightness: f32
     pub range: f32
+    /// How hot its light looks, in kelvin: the colour it is (`kelvin`).
+    pub temperature: f32
     /// Whether it smokes.
     pub smoke: bool
     /// What's owed of a flame, an ember and a wisp of smoke, from the frames before; how long it has burned, for its flicker; and a number of its own,
@@ -25,6 +27,7 @@ impl Fire {
         size
         brightness: 3.0
         range: 10.0
+        temperature: 1700.0
         smoke: true
         owed: vec3(0.0, 0.0, 0.0)
         time: 0.0
@@ -41,6 +44,7 @@ impl ecs::Inspect for Fire {
         v.float("size", &mut .size, &plain)
         v.float("brightness", &mut .brightness, &plain)
         v.float("range", &mut .range, &plain)
+        v.float("temperature", &mut .temperature, &plain)
         v.boolean("smoke", &mut .smoke, &plain)
     }
 }
@@ -51,12 +55,6 @@ pub fn fire_flicker(t: f32, seed: f32) -> f32 = (
     0.92 + 0.1 * (t * 2.3 + seed).sin() + 0.07 * (t * 7.9 + seed * 1.7).sin() + 0.05 * (t * 13.1 + seed * 2.9).sin()
         + 0.03 * (t * 23.7 + seed * 4.3).sin()
 )
-
-/// The colour of a fire's light, linear: its flames' at about 1700 K, as much light as each channel gives.
-fn fire_colour() -> Color<ColorSpace::Linear> {
-    let c = particles::blackbody(1700.0)
-    linear(c.x, c.y, c.z)
-}
 
 impl Behaviour for Fire {
     fn start(&mut self, me: ecs::Entity, world: &mut ecs::World, cx: &mut Context) {
@@ -88,7 +86,7 @@ impl Behaviour for Fire {
         }
         let strength = .brightness * size * fire_flicker(.time, .seed)
         let sway = vec3((.time * 3.1 + .seed).sin(), 0.0, (.time * 2.7 + .seed * 2.0).cos()) * (0.06 * size)
-        let light = scene::Light::point(at + vec3(0.0, size * 0.5, 0.0) + sway, fire_colour(), strength, .range * size.sqrt())
+        let light = scene::Light::point(at + vec3(0.0, size * 0.5, 0.0) + sway, kelvin(.temperature), strength, .range * size.sqrt())
         if !world.get<Lamp>(me) { world.add(me, Lamp { light, on: .lit }) }
         let lamp = world.get_mut<Lamp>(me) else return
         lamp.light = light
