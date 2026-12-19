@@ -321,7 +321,16 @@ impl<'a> FnChecker<'a> {
                         holds.clear();
                     }
                     if self.has_ref(self.place_ty(place)) {
-                        holds.extend(flows);
+                        let ty = self.place_ty(place);
+                        if let Rvalue::Call { .. } | Rvalue::CallIndirect { .. } = rvalue {
+                            // What a call gives back can only refer to what its type has a reference to:
+                            // a `Step` of `&mut History` given `&mut Gpu` too doesn't keep the `Gpu` lent.
+                            holds.extend(flows.into_iter().filter(|&id| {
+                                self.can_store(ty, self.place_ty(&self.loans[id].place))
+                            }));
+                        } else {
+                            holds.extend(flows);
+                        }
                     }
                 }
                 StatementKind::StorageLive(local) => state.release(*local),

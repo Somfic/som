@@ -1,0 +1,26 @@
+// expect: exit 7
+
+/// What a call gives back holds the loans of its arguments only where it has a reference to what they lend: a `Step`
+/// of a `&mut History` made by a call given `&mut Gpu` too doesn't keep the `Gpu` lent, so the `Gpu` can be used
+/// while the `Step` lives (`gpu.step(&mut history)`, then `gpu.fit(…)`).
+struct Gpu { draws: i32 }
+struct History { frames: i32 }
+
+struct Step { history: &mut History, fresh: bool }
+
+impl Gpu {
+    fn step(&mut self, history: &mut History) -> Step {
+        self.draws += 1
+        Step { history, fresh: true }
+    }
+    fn draw(&mut self) { self.draws += 2 }
+}
+
+fn main() -> i32 {
+    let mut gpu = Gpu { draws: 0 }
+    let mut history = History { frames: 0 }
+    let step = gpu.step(&mut history)
+    gpu.draw()
+    step.history.frames += 4
+    if step.fresh { gpu.draws + step.history.frames } else { 0 }
+}
