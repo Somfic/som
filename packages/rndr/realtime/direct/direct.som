@@ -45,9 +45,19 @@ pub struct Lighting {
     /// The lights that reach each tile of the picture (`realtime::ShadowMaps::light_tiles`), and how many tiles across it is: 0 where they weren't found, and every light is looked at.
     pub tiles: gpu::Buffer<u32>
     pub tiles_across: u32
+    /// Whether the frames are averaged (temporal antialiasing), which is what resolves noise that changes each frame: where they aren't, a shadow's lookups are
+    /// turned by noise that stays put (`turn_of`), grain that doesn't crawl.
+    pub averaged: bool
 }
 
 impl Copy for Lighting {}
+
+/// How far to turn the places pixel `p`'s shadows are looked up at in frame `frame`, in radians: noise of the pixel, moved on each frame only where the frames
+/// are averaged (`Lighting::averaged`), and fixed where nothing would resolve it.
+pub fn turn_of(l: &Lighting, p: Vec2i, frame: u32) -> f32 {
+    let pixel = vec2(p.x as f32, p.y as f32)
+    (if l.averaged { noise::per_frame(pixel, frame) } else { noise::gradient(pixel) }) * f32::TAU
+}
 
 /// The tile pixel `p` is in, whose lights `lit_in` says: -1 where the lights of the tiles weren't found.
 pub fn tile_of(l: &Lighting, p: Vec2i) -> i32 = if l.tiles_across == 0 { -1 } else {
@@ -375,6 +385,7 @@ pub fn lighting_of(frame: &realtime::Frame) -> Lighting {
         translucent: frame.settings.subsurface.is_lit_through()
         tiles: frame.shadows.light_tiles
         tiles_across: frame.shadows.tiles_across
+        averaged: frame.settings.post.anti_aliasing == post::AntiAliasing::Temporal
     }
 }
 
@@ -475,7 +486,7 @@ fn deferred_light(
             materials
             lights
             lighting
-            noise::per_frame(vec2(p.x as f32, p.y as f32), frame) * f32::TAU
+            turn_of(lighting, p, frame)
             if lighting.sun_filtered { sun_seen } else { -1.0 }
             tile_of(lighting, p)
         )
@@ -501,7 +512,7 @@ pub fn matte_light(
     if deferred && lighting.mode == realtime::SHADOWS_BY_RAYS {
         return matte_by_rays(g, eye, materials, lights, lighting, scene, sun_seen, p, frame)
     }
-    let turn = if deferred { noise::per_frame(vec2(p.x as f32, p.y as f32), frame) * f32::TAU } else { -1.0 }
+    let turn = if deferred { turn_of(lighting, p, frame) } else { -1.0 }
     let seen = if deferred && lighting.sun_filtered { sun_seen } else { -1.0 }
     matte_by_lights(g, eye, materials, lights, lighting, turn, seen, if deferred { tile_of(lighting, p) } else { -1 })
 }
@@ -624,7 +635,7 @@ impl pipeline::Pass<realtime::Frame> for DeferredDirect {
             self.kernel.fill(gpu, &mut frame.output.direct, (p) => {
                 let g = surfaces.get(p)
                 if g.part == 0 { return vec4(0.0, 0.0, 0.0, 0.0) }
-                let turn = noise::per_frame(vec2(p.x as f32, p.y as f32), counter) * f32::TAU
+                let turn = turn_of(&lighting, p, counter)
                 let light = lit_by_lights(
                     g
                     eye

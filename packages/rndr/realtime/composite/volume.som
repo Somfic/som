@@ -693,7 +693,7 @@ impl pipeline::Pass<realtime::Frame> for FroxelFog {
                 )
                 // The lamps' haloes, exact at the pixel and shaded; a halo that is less than a three-hundredth of the pixel's own light isn't worth a lookup.
                 let floor = (was.x + was.y + was.z) * 0.003 + 0.0001
-                let turn = noise::per_frame(vec2(p.x as f32, p.y as f32), counter)
+                let turn = direct::turn_of(&lighting, p, counter) / f32::TAU
                 let halos = seen_halos(
                     &sky.fog
                     &*lights
