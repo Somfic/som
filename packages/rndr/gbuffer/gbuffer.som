@@ -81,9 +81,15 @@ impl Core {
     pub fn kind_of(&self, kinds: u32) -> u32 = (kinds >> (8 * ((.words.x as u32) >> 30))) & 255
 
     /// The way the triangle faces, which a ray leaves it by.
-    pub fn normal(&self) -> Vec3 = unpack_normal(.words.y as u32)
+    pub fn normal(&self) -> Vec3 = unpack_normal_flagged(.words.y as u32)
 
-    /// The word the normal is packed in, which is 0 only for the sky.
+    /// Whether it has extras of its own (`Lobes`) and not the plain ones, which what it has been drawn with said.
+    pub fn has_extras(&self) -> bool = (.words.y as u32 & HAS_EXTRAS) != 0
+
+    /// Whether it moved since the frame before, which what it has been drawn with said.
+    pub fn moving(&self) -> bool = (.words.y as u32 & MOVING) != 0
+
+    /// The word the normal is packed in, with its flags, which is 0 only for the sky.
     pub fn normal_word(&self) -> u32 = .words.y as u32
 
     /// The way the surface faces to light, its bumps taken in: `normal`, where it has none.
@@ -419,7 +425,7 @@ fn frame_of(n: Vec3) -> (Vec3, Vec3) {
 
 /// `direction`, a length of 1 across the plane of `normal_word` (`pack_normal`), as its angle in that plane's frame (`frame_of`), in 16 bits.
 fn pack_angle(direction: Vec3, normal_word: u32) -> u32 {
-    let (across, down) = frame_of(unpack_normal(normal_word))
+    let (across, down) = frame_of(unpack_normal_flagged(normal_word))
     let angle = direction.dot(down).atan2(direction.dot(across))
     ((angle + 3.1415927) / 6.2831855 * 65535.0 + 0.5).clamp(0.0, 65535.0) as u32
 }
@@ -431,11 +437,17 @@ fn unpack_565(word: u32) -> Color<ColorSpace::Linear> = linear(
     ((word >> 11) & 31) as f32 / 31.0
 )
 
+/// Whether `extra` is what a pixel with none of its own says: every share all there is, the tints white, no stretch.
+fn is_plain(extra: Vec4i) -> bool = extra.x as u32 == 4294967295
+    && extra.y as u32 == 4294967295
+    && extra.z as u32 == 65535
+    && extra.w as u32 == 4294902015
+
 /// Which side of 0 `x` is, as 1 or -1.
 fn side(x: f32) -> f32 = if x >= 0.0 { 1.0 } else { -1.0 }
 
-/// `n`, a length of 1, in a word: its octahedron's two coordinates, 16 bits each.
-pub fn pack_normal(n: Vec3) -> u32 {
+/// `n`, a length of 1, as its octahedron's two coordinates, each from -1 to 1.
+fn octahedral(n: Vec3) -> Vec2 {
     let sum = n.x.abs() + n.y.abs() + n.z.abs()
     let mut x = n.x / sum
     let mut y = n.y / sum
@@ -445,21 +457,47 @@ pub fn pack_normal(n: Vec3) -> u32 {
         x = folded_x
         y = folded_y
     }
-    let across = ((x * 0.5 + 0.5).clamp(0.0, 1.0) * 65535.0 + 0.5) as u32
-    let down = ((y * 0.5 + 0.5).clamp(0.0, 1.0) * 65535.0 + 0.5) as u32
-    across | (down << 16)
+    vec2(x, y)
 }
 
-/// The normal `pack_normal` made `word` of.
-pub fn unpack_normal(word: u32) -> Vec3 {
-    let x = (word & 65535) as f32 / 65535.0 * 2.0 - 1.0
-    let y = (word >> 16) as f32 / 65535.0 * 2.0 - 1.0
+/// The normal of the octahedron's coordinates `x` and `y`.
+fn from_octahedral(x: f32, y: f32) -> Vec3 {
     let z = 1.0 - x.abs() - y.abs()
     let mut n = vec3(x, y, z)
     if z < 0.0 {
         n = vec3((1.0 - y.abs()) * side(x), (1.0 - x.abs()) * side(y), z)
     }
     n.normalized
+}
+
+/// `n`, a length of 1, in a word: its octahedron's two coordinates, 16 bits each.
+pub fn pack_normal(n: Vec3) -> u32 {
+    let o = octahedral(n)
+    let across = ((o.x * 0.5 + 0.5).clamp(0.0, 1.0) * 65535.0 + 0.5) as u32
+    let down = ((o.y * 0.5 + 0.5).clamp(0.0, 1.0) * 65535.0 + 0.5) as u32
+    across | (down << 16)
+}
+
+/// The normal `pack_normal` made `word` of.
+pub fn unpack_normal(word: u32) -> Vec3 {
+    from_octahedral((word & 65535) as f32 / 65535.0 * 2.0 - 1.0, (word >> 16) as f32 / 65535.0 * 2.0 - 1.0)
+}
+
+/// The two flags a pixel's geometric normal's word (`Core::normal_word`) carries in its top bits: that the pixel has extras of its own (`Lobes`), not the plain ones, and that it moved since the frame before.
+pub @const HAS_EXTRAS: u32 = 1 << 30
+pub @const MOVING: u32 = 1 << 31
+
+/// `n`, a length of 1, in a word with `flags` (`HAS_EXTRAS`, `MOVING`): its octahedron's two coordinates, 15 bits each.
+pub fn pack_normal_flagged(n: Vec3, flags: u32) -> u32 {
+    let o = octahedral(n)
+    let across = ((o.x * 0.5 + 0.5).clamp(0.0, 1.0) * 32767.0 + 0.5) as u32
+    let down = ((o.y * 0.5 + 0.5).clamp(0.0, 1.0) * 32767.0 + 0.5) as u32
+    across | (down << 15) | flags
+}
+
+/// The normal `pack_normal_flagged` made `word` of.
+pub fn unpack_normal_flagged(word: u32) -> Vec3 {
+    from_octahedral((word & 32767) as f32 / 32767.0 * 2.0 - 1.0, ((word >> 15) & 32767) as f32 / 32767.0 * 2.0 - 1.0)
 }
 
 /// Where the camera is, the shape of what it draws to, and how far its picture is moved, in
@@ -884,7 +922,17 @@ pub fn surface(p: Passed, draw: &Draw) -> Surface {
     let stretch_direction = if way.length > 0.00001 { way.normalized } else { tangents.t }
     let occlusion = 1.0 + draw.occlusion * (occluded.r - 1.0)
     let glow = glowing.rgb.to_linear() * draw.glows
-    let normal_word = pack_normal(p.normal.normalized)
+    let normal_bits = pack_normal_flagged(p.normal.normalized, 0)
+    let moving = if (p.position - p.before).length > 0.0 { MOVING } else { 0 }
+    let extra = words(
+        byte(specular.a) | (byte(coat.r) << 8) | (byte(coat_roughness.g) << 16) | (byte(sheen_roughness.a) << 24)
+        pack_565(specular_colour.rgb.to_linear() as Vec3) | (pack_565(sheen_colour.rgb.to_linear() as Vec3) << 16)
+        byte(film.r) | (byte(film_thickness.g) << 8) | ((
+            if stretch_strength > 0.0 { pack_angle(stretch_direction, normal_bits) } else { 0 }
+        ) << 16)
+        byte(transmission.r) | (byte(stretch_strength) << 8) | (pack_565(scatter_colour as Vec3) << 16)
+    )
+    let extras = if is_plain(extra) { 0 } else { HAS_EXTRAS }
     Surface {
         position: p.position
         motion: p.position - p.before
@@ -894,17 +942,12 @@ pub fn surface(p: Passed, draw: &Draw) -> Surface {
         first: words(
             pack_colour((texel.rgb.to_linear() * draw.tint) as Vec3 * p.color * stone_shade(draw, uv, uv1, &g))
                 | (variant << 30)
-            normal_word
+            normal_bits | moving | extras
             pack_normal(bent(&p, draw, here, across, down))
             pack_made(metal_rough.b * draw.metallic, metal_rough.g * draw.roughness, occlusion)
                 | (byte(diffuse_transmission.a) << 24)
         )
-        extra: words(
-            byte(specular.a) | (byte(coat.r) << 8) | (byte(coat_roughness.g) << 16) | (byte(sheen_roughness.a) << 24)
-            pack_565(specular_colour.rgb.to_linear() as Vec3) | (pack_565(sheen_colour.rgb.to_linear() as Vec3) << 16)
-            byte(film.r) | (byte(film_thickness.g) << 8) | (pack_angle(stretch_direction, normal_word) << 16)
-            byte(transmission.r) | (byte(stretch_strength) << 8) | (pack_565(scatter_colour as Vec3) << 16)
-        )
+        extra
     }
 }
 
