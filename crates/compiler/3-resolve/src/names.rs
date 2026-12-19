@@ -207,6 +207,8 @@ pub struct Names {
     /// The type each constant in an impl block is for.
     const_owners: HashMap<Id<som_ast::Const>, DefId>,
     alias_params: HashMap<DefId, Vec<DefId>>,
+    /// Each value parameter's type as written, `ColorSpace` of `S: ColorSpace`: a struct's or a type's.
+    value_types: HashMap<DefId, Id<TypeExpr>>,
     /// `test::return`, `Window::title`: each part's alias → the function or struct it's of.
     part_owners: HashMap<DefId, DefId>,
     /// `Vector3::zero()`, `Vector3 { … }`: expressions whose path names a struct through an
@@ -396,6 +398,7 @@ impl Names {
             assoc_consts: HashMap::new(),
             const_owners: HashMap::new(),
             alias_params: HashMap::new(),
+            value_types: HashMap::new(),
             part_owners: HashMap::new(),
             expr_aliases: HashMap::new(),
             struct_params: PerId::default(),
@@ -617,6 +620,16 @@ impl Names {
 
     pub(crate) fn push_type_param(&mut self, func: Id<Func>, def: DefId) {
         self.type_params.get_mut(func).push(def);
+    }
+
+    /// Value parameter `param`'s type as written: `ColorSpace` of `S: ColorSpace`.
+    pub(crate) fn set_value_type(&mut self, param: DefId, ty: Id<TypeExpr>) {
+        self.value_types.insert(param, ty);
+    }
+
+    /// What value parameter `param` is, as written: `ColorSpace` of `S: ColorSpace`.
+    pub fn value_type(&self, param: DefId) -> Option<Id<TypeExpr>> {
+        self.value_types.get(&param).copied()
     }
 
     pub(crate) fn add_alias(&mut self, def: DefId, params: Vec<DefId>) {

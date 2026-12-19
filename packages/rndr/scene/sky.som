@@ -298,7 +298,7 @@ fn basis(d: Vec3) -> [f32; 9] {
 /// A sky, ready to look up: its cube (level 0 the sky itself, each after it filtered for a rougher surface, which a
 /// shine looks up), its irradiance, and the sun that goes with it. What a renderer holds a copy of.
 pub struct Sky {
-    pub cube: gpu::Cube
+    pub cube: gpu::Cube<Color<Translucent, Linear>>
     pub harmonics: Harmonics
     /// Which way the sun is, a length of 1, and the light it gives a matte surface facing it, with the air's share
     /// taken: red where it's low.
@@ -345,7 +345,7 @@ struct Side {
     pub roughness: f32
     pub kind: i32
     pub sun: Vec3
-    pub source: gpu::Cube
+    pub source: gpu::Cube<Color<Translucent, Linear>>
 }
 
 /// A corner of the quad a side is drawn on.
@@ -413,7 +413,7 @@ fn filtered(uv: Vec2, s: &Side) -> Color<ColorSpace::Linear> {
 /// What makes skies: the cubes and what draws into them, kept, so a sky can be made again (a new time of day) without
 /// making them again. `sky` is what's been made last.
 pub struct SkyMaker {
-    source: gpu::Cube
+    source: gpu::Cube<Color<Translucent, Linear>>
     made: wgpu::Material<Square, Side, made::return>
     filter: wgpu::Material<Square, Side, filtered::return>
     mesh: wgpu::Mesh<Square>
@@ -429,8 +429,8 @@ impl SkyMaker {
             Square { position: vec2(1.0, 1.0) }
             Square { position: vec2(-1.0, 1.0) }
         ]
-        let source = gpu.cube(SKY_SIZE, 1, true)
-        let cube = gpu.cube(SKY_SIZE, SKY_LEVELS, true)
+        let source: gpu::Cube<Color<Translucent, Linear>> = gpu.cube(SKY_SIZE, 1)
+        let cube: gpu::Cube<Color<Translucent, Linear>> = gpu.cube(SKY_SIZE, SKY_LEVELS)
         let sun = vec3(0.0, 1.0, 0.0)
         let mut maker = SkyMaker {
             source,

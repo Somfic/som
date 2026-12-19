@@ -39,7 +39,7 @@ pub struct Uploaded {
 /// What a ray that meets a surface looks the colour of the picture up in: a small picture of each material's colour, and where each triangle is in it
 /// (`scene::Model::albedos` and `triangle_uvs`). A struct of handles, as a kernel captures.
 pub struct Looks {
-    pub albedos: gpu::TextureArray
+    pub albedos: gpu::TextureArray<Color<Linear>>
     pub uvs: gpu::Buffer<scene::TriangleUv>
     pub normals: gpu::Buffer<scene::TriangleNormals>
 }
@@ -58,8 +58,7 @@ fn textured(met: scene::Material, hit: ray::Hit, looks: &Looks) -> pbr::Params {
     let mut params = met.params
     let corners = looks.uvs.clamped((met.first + hit.triangle) as usize)
     let uv = hit.blend(corners.a, corners.b, corners.c)
-    let seen = looks.albedos.sample_lod(vec2(uv.x - uv.x.floor(), uv.y - uv.y.floor()), met.layer as i32, 0.0)
-    params.albedo = linear(seen.r, seen.g, seen.b)
+    params.albedo = looks.albedos.sample_lod(vec2(uv.x - uv.x.floor(), uv.y - uv.y.floor()), met.layer as i32, 0.0)
     params
 }
 

@@ -1,0 +1,16 @@
+// expect: exit 1
+
+/// `Linear` in `Color<Linear>` is a `ColorSpace`, as the parameter it goes to says, though the
+/// program has a variant `Mode::Linear` of its own, which a bare `Linear` elsewhere would be.
+enum Mode { Linear, Stepped }
+
+fn red(c: Color<Linear>) -> f32 = c.r
+
+fn main() -> i32 {
+    let mode = Linear
+    let stepped = match mode {
+        Linear => 0
+        Stepped => 1
+    }
+    red(linear(1.0, 0.0, 0.0)) as i32 + stepped
+}

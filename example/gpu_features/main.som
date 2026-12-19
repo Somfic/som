@@ -172,19 +172,21 @@ fn paint_it(n: f32, paint: &Paint) -> Color<Translucent> = rgba(
     paint.colour.w
 )
 
+fn paint_light(n: f32, paint: &Paint) -> Color<Linear> = linear(paint.colour.x, paint.colour.y, paint.colour.z)
+
 /// Whether `got` is the colour `want`, to a hundredth.
 fn near(got: Vec4, want: Vec4) -> bool = (got - want).length < 0.02
 
 /// Three layers, two filled with pictures and one drawn to as 16-bit light; each looked up by number.
 fn check_texture_arrays(gpu: &mut wgpu::Gpu) -> bool {
-    let filled = gpu.texture_array(4, 4, 3, 1, false)
+    let filled: gpu::TextureArray = gpu.texture_array(4, 4, 3, 1)
     let plain = [rgba(1.0, 0.0, 0.0, 1.0); 16]
     let green = [rgba(0.0, 1.0, 0.0, 1.0); 16]
     gpu.update_layer(&filled, 0, &plain)
     gpu.update_layer(&filled, 2, &green)
-    let lit = gpu.texture_array(4, 4, 2, 1, true)
+    let lit: gpu::TextureArray<Color<Translucent, Linear>> = gpu.texture_array(4, 4, 2, 1)
     let everything = quad(gpu, 1.0)
-    let mut material = wgpu::Material::new(everywhere, paint_it)
+    let mut material = wgpu::Material::new(everywhere, paint_light)
     material.draw(
         gpu
         wgpu::Layer { array: lit, layer: 1, level: 0 }
@@ -222,7 +224,7 @@ fn check_texture_arrays(gpu: &mut wgpu::Gpu) -> bool {
 /// Six sides drawn each its own colour, and looked at along each way; and a second level of one side
 /// drawn another, which a lookup at that level finds.
 fn check_cubes(gpu: &mut wgpu::Gpu) -> bool {
-    let cube = gpu.cube(8, 2, false)
+    let cube: gpu::Cube = gpu.cube(8, 2)
     let everything = quad(gpu, 1.0)
     let mut material = wgpu::Material::new(everywhere, paint_it)
     let colours = [

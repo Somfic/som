@@ -33,7 +33,7 @@ impl Fragment {
 
 /// What a fragment shader gives: the pixel's colour, in the space of what it's drawn to: a
 /// screen colour, `Color`, for the window and pictures shown as they are; light,
-/// `Color<Linear>`, for a target of 16-bit floats (`hdr`) that a renderer adds light up in
+/// `Color<Linear>`, for a texture of it (16-bit floats) that a renderer adds light up in
 /// before it's tone mapped. An opaque one covers what's there; one with an alpha,
 /// `Color<Translucent>`, is blended with it by its alpha (or added, or laid over it, as the
 /// material's `Blend` says).

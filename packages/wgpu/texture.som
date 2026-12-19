@@ -203,29 +203,43 @@ impl Gpu {
 
     /// A texture of `layers` pictures (at least 1), each `width` by `height` with `levels` mipmap levels
     /// (as many as it has room for at most), empty: filled with `update_layer`, or drawn to a layer
-    /// at a time, a `Layer` given to `Material::draw`. `hdr` makes its pixels 16-bit floats that can be light, well over 1;
-    /// otherwise they're bytes. A shader that captures it picks a layer by number.
-    pub fn texture_array(&mut self, width: i32, height: i32, layers: i32, levels: i32, hdr: bool) -> gpu::TextureArray {
+    /// at a time, a `Layer` given to `Material::draw`. Its pixels are read as `T` and kept as `S`, as
+    /// `blank`'s are: `let lights: gpu::TextureArray<Color<Linear>> = gpu.texture_array(…)`. A shader
+    /// that captures it picks a layer by number.
+    pub fn texture_array<T: gpu::Texel, S: gpu::Holds<T> + gpu::Drawable>(
+        &mut self
+        width: i32
+        height: i32
+        layers: i32
+        levels: i32
+    ) -> gpu::TextureArray<T, S> {
         let layers = layers.max(1)
         let levels = levels.clamp(1, mip_count(width, height) as i32)
-        let id = self.make_layers(width, height, layers, levels, hdr, false)
-        gpu::TextureArray { id, width, height, layers, levels, hdr }
+        let id = self.make_layers(width, height, layers, levels, format_of(T::channels(), S::kind() else gpu::Stored::Byte), false)
+        gpu::TextureArray { id, width, height, layers, levels }
     }
 
     /// A cube `size` across each side, with `levels` mipmap levels (as many as it has room for at
     /// most), empty: filled with `update_face`, or drawn to a face and level at a time with
-    /// a `Face` given to `Material::draw`. `hdr` makes its pixels 16-bit floats that can be light, well over 1;
-    /// otherwise they're bytes.
-    pub fn cube(&mut self, size: i32, levels: i32, hdr: bool) -> gpu::Cube {
+    /// a `Face` given to `Material::draw`. Its pixels are read as `T` and kept as `S`, as `blank`'s are.
+    pub fn cube<T: gpu::Texel, S: gpu::Holds<T> + gpu::Drawable>(&mut self, size: i32, levels: i32) -> gpu::Cube<T, S> {
         let levels = levels.clamp(1, mip_count(size, size) as i32)
-        let id = self.make_layers(size, size, 6, levels, hdr, true)
-        gpu::Cube { id, size, levels, hdr }
+        let id = self.make_layers(size, size, 6, levels, format_of(T::channels(), S::kind() else gpu::Stored::Byte), true)
+        gpu::Cube { id, size, levels }
     }
 
     /// A texture of `layers` layers and `levels` levels, or a cube if `cube` (6 layers), which takes
     /// a place among the textures held and a view of each layer's each level, from the one after:
     /// a layer `layer` at level `level` is at `id + level * layers + layer` (its id being one past its place).
-    fn make_layers(&mut self, width: i32, height: i32, layers: i32, levels: i32, hdr: bool, cube: bool) -> u32 {
+    fn make_layers(
+        &mut self
+        width: i32
+        height: i32
+        layers: i32
+        levels: i32
+        format: WGPUTextureFormat
+        cube: bool
+    ) -> u32 {
         let slots = 1 + (layers * levels) as usize
         if self.loaded + slots > MAX_LOADED {
             @fail("too many textures")
@@ -237,7 +251,7 @@ impl Gpu {
                 | WGPUTextureUsage::CopySrc
             dimension: WGPUTextureDimension::_2D
             size: WGPUExtent3D { width: width as u32, height: height as u32, depth_or_array_layers: layers as u32 }
-            format: if hdr { WGPUTextureFormat::RGBA16Float } else { WGPUTextureFormat::RGBA8Unorm }
+            format
             mip_level_count: levels as u32
             sample_count: 1
             ..WGPUTextureDescriptor::INIT
@@ -245,7 +259,7 @@ impl Gpu {
         let texture = wgpu_device_create_texture(self.device, &descriptor)
         self.hold(
             MEMORY_TEXTURES
-            (width as u64) * (height as u64) * (layers as u64) * (if hdr { 8 } else { 4 }) * (if levels > 1 { 4 } else {
+            (width as u64) * (height as u64) * (layers as u64) * format_bytes(format) * (if levels > 1 { 4 } else {
                 3
             }) / 3
         )
@@ -281,18 +295,18 @@ impl Gpu {
     }
 
     /// Fills layer `layer` of `array` with `pixels` (`width` by `height` of them, rows from the top), as
-    /// its first mipmap level: only for one that isn't `hdr`. The levels after are the caller's to draw.
+    /// its first mipmap level, for one of colours kept as bytes. The levels after are the caller's to draw.
     pub fn update_layer(&mut self, array: &gpu::TextureArray, layer: i32, pixels: &[Color<Translucent>]) {
-        if array.hdr || layer < 0 || layer >= array.layers {
+        if layer < 0 || layer >= array.layers {
             return
         }
         self.write_layer(array.id, layer, array.width, array.height, pixels)
     }
 
     /// Fills face `face` of `cube` (0 to 5: +x, -x, +y, -y, +z, -z) with `pixels`, `size` by `size` of
-    /// them, as its first mipmap level: only for one that isn't `hdr`.
+    /// them, as its first mipmap level, for one of colours kept as bytes.
     pub fn update_face(&mut self, cube: &gpu::Cube, face: i32, pixels: &[Color<Translucent>]) {
-        if cube.hdr || face < 0 || face >= 6 {
+        if face < 0 || face >= 6 {
             return
         }
         self.write_layer(cube.id, face, cube.size, cube.size, pixels)
@@ -330,7 +344,7 @@ impl Gpu {
 
     /// Clears layer `layer` at `level` of `array` with the next draw to it, though it's been drawn to this
     /// frame: for a layer drawn again without a frame between, which is what a window's `frame` starts.
-    pub fn clear_layer(&mut self, array: &gpu::TextureArray, layer: i32, level: i32) {
+    pub fn clear_layer<T: gpu::Texel, S: gpu::Holds<T>>(&mut self, array: &gpu::TextureArray<T, S>, layer: i32, level: i32) {
         if layer < 0 || layer >= array.layers || level < 0 || level >= array.levels {
             return
         }
@@ -341,7 +355,7 @@ impl Gpu {
     }
 
     /// Clears face `face` at `level` of `cube` with the next draw to it, as `clear_layer` does.
-    pub fn clear_face(&mut self, cube: &gpu::Cube, face: i32, level: i32) {
+    pub fn clear_face<T: gpu::Texel, S: gpu::Holds<T>>(&mut self, cube: &gpu::Cube<T, S>, face: i32, level: i32) {
         if face < 0 || face >= 6 || level < 0 || level >= cube.levels {
             return
         }
