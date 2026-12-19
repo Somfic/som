@@ -80,7 +80,7 @@ mod @const UNIFORM_WORDS: usize = 1024
 /// one command buffer. Dispatches sharing a pass don't count: 10000 in one are fine.
 mod @const MAX_PASSES: u32 = 512
 /// How many readings can be on their way back at once.
-mod @const MAX_READINGS: usize = 32
+mod @const MAX_READINGS: usize = 128
 /// The most textures and buffers one shader reads or writes: what each draw or dispatch records of them to bind.
 mod @const MAX_BOUND: usize = 48
 mod @const MAX_LOADED: usize = 1024
@@ -253,6 +253,12 @@ pub struct Gpu {
     mod timing: bool
     /// Whether a `Span` can time a stretch of passes: timestamps written between them.
     mod spans: bool
+    /// Where the GPU can't write timestamps between passes (`spans`): whether a `Span` is open, its timestamps, and
+    /// whether a pass in it has written its start. Each pass begun while it's open, with no timestamps of its own,
+    /// writes the span's end, so the last one's is where the span ends.
+    mod spanning: bool
+    mod span_queries: WGPUQuerySetImpl
+    mod span_begun: bool
     /// The kernels and shaders `fill`, `update`, `each` and `fullscreen` have loaded, each
     /// found again by its source.
     kernels: List<Cached<KernelState>>
@@ -409,8 +415,10 @@ fn open_device(instance: WGPUInstanceImpl, adapter: WGPUAdapterImpl, described: 
     if wgpu_adapter_has_feature(adapter, WGPUFeatureName::Float32Blendable) != 0 {
         features.push(WGPUFeatureName::Float32Blendable)
     }
+    // Timestamps between passes. Metal says it can on Apple's GPUs, which only time at the
+    // ends of passes, and writes nothing: a `Span` there is timed by the passes in it.
     let spans = SPAN_FEATURE as WGPUFeatureName
-    if wgpu_adapter_has_feature(adapter, spans) != 0 {
+    if !described.metal && wgpu_adapter_has_feature(adapter, spans) != 0 {
         features.push(spans)
     }
     // Ray queries: where this wgpu-native can build what they trace, and they aren't turned
@@ -647,6 +655,9 @@ impl Gpu {
             transparent: false
             timing: wgpu_device_has_feature(device, WGPUFeatureName::TimestampQuery) != 0
             spans: wgpu_device_has_feature(device, SPAN_FEATURE as WGPUFeatureName) != 0
+            spanning: false
+            span_queries: zeroed()
+            span_begun: false
             kernels: List::empty()
             shaders: List::empty()
             profile: zeroed()
@@ -690,6 +701,10 @@ impl Gpu {
     ) -> WGPURenderPassEncoderImpl {
         descriptor.label = label(wgsl)
         let mut writes = WGPUPassTimestampWrites::INIT
+        if self.spanning && descriptor.timestamp_writes == null() {
+            writes = self.span_writes()
+            descriptor.timestamp_writes = &writes as *
+        }
         // A shader timed by its own `ms` isn't by `--profile` too.
         @if PROFILING {
             if descriptor.timestamp_writes == null() && self.profile_pass(&mut writes, wgsl, pixels, tallies) {
@@ -961,10 +976,25 @@ impl Gpu {
     fn compute_pass(&mut self) -> WGPUComputePassEncoderImpl {
         if !self.has_computing {
             let encoder = self.encoder()
-            self.computing = wgpu_command_encoder_begin_compute_pass(encoder, &WGPUComputePassDescriptor::INIT)
+            let mut descriptor = WGPUComputePassDescriptor::INIT
+            let writes = if self.spanning { self.span_writes() } else { WGPUPassTimestampWrites::INIT }
+            if self.spanning { descriptor.timestamp_writes = &writes as * }
+            self.computing = wgpu_command_encoder_begin_compute_pass(encoder, &descriptor)
             self.has_computing = true
         }
         self.computing
+    }
+
+    /// The timestamps a pass begun in the open span writes: its start, if it's the first, and its end.
+    mod fn span_writes(&mut self) -> WGPUPassTimestampWrites {
+        let first = !self.span_begun
+        self.span_begun = true
+        WGPUPassTimestampWrites {
+            query_set: self.span_queries
+            beginning_of_pass_write_index: if first { 0 } else { WGPU_QUERY_SET_INDEX_UNDEFINED }
+            end_of_pass_write_index: 1
+            ..WGPUPassTimestampWrites::INIT
+        }
     }
 
     /// Begins a render pass that the draws that follow to what `key` says (what they draw to) are recorded into too, and keeps it open.

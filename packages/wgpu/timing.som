@@ -190,21 +190,35 @@ impl Span {
 
     /// The start of what's timed.
     pub fn begin(&mut self, gpu: &mut Gpu) {
-        if !self.ready(gpu, true) {
+        if !self.ready(gpu, false) {
             return
         }
         let encoder = gpu.encoder()
-        wgpu_command_encoder_write_timestamp(encoder, self.timer.queries, 0)
+        if gpu.spans {
+            wgpu_command_encoder_write_timestamp(encoder, self.timer.queries, 0)
+            return
+        }
+        // The passes from here on write its timestamps: the first its start, each its end.
+        gpu.spanning = true
+        gpu.span_queries = self.timer.queries
+        gpu.span_begun = false
     }
 
     /// Its end.
     pub fn end(&mut self, gpu: &mut Gpu) {
-        if !self.ready(gpu, true) {
+        if !self.ready(gpu, false) {
             return
         }
+        // The pass still open ends here, with the span's end written at its end.
         let encoder = gpu.encoder()
-        wgpu_command_encoder_write_timestamp(encoder, self.timer.queries, 1)
-        self.timer.read_back(gpu, encoder)
+        if gpu.spans {
+            wgpu_command_encoder_write_timestamp(encoder, self.timer.queries, 1)
+            self.timer.read_back(gpu, encoder)
+            return
+        }
+        let begun = gpu.span_begun
+        gpu.spanning = false
+        if begun { self.timer.read_back(gpu, encoder) }
     }
 
     /// `gpu.fill(items, kernel)`, timed.

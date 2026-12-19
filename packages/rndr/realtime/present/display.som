@@ -2,7 +2,9 @@
 
 /// Shows the picture, or what a slot made, in the window: exposed and with the film curve for light, as it is for
 /// the rest.
-pub struct Display {}
+pub struct Display {
+    pub time: wgpu::Span
+}
 
 impl pipeline::Pass<realtime::Frame> for Display {
     fn name(&self) -> string = "display"
@@ -14,6 +16,7 @@ impl pipeline::Pass<realtime::Frame> for Display {
         let occlusion = &frame.indirect.occlusion
         let counts = frame.inspect.overdraw
         let tonemap = frame.shown_tonemap() as u32
+        self.time.begin(gpu)
         if frame.view == realtime::SHOW_INDIRECT {
             gpu.fullscreen(
                 (frag) => post::finish_at(
@@ -44,5 +47,7 @@ impl pipeline::Pass<realtime::Frame> for Display {
                 )
             )
         }
+        self.time.end(gpu)
     }
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.time.ms(gpu)
 }
