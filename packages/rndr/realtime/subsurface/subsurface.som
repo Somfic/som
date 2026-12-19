@@ -153,7 +153,7 @@ pub fn indirect_at(
 pub fn gathered(
     p: Vec2i
     matte: &gpu::Texture<Vec4, gpu::Half>
-    surfaces: &gpu::Image<gbuffer::Surface>
+    surfaces: &gbuffer::Surfaces
     materials: &gpu::Buffer<scene::Material>
     camera: gpu::Camera
     taps: i32
@@ -262,7 +262,7 @@ pub fn profile_multiple_mixed(r: f32, distance: f32, shape: f32, albedo: f32, al
 pub fn gathered_multiple(
     p: Vec2i
     matte: &gpu::Texture<Vec4, gpu::Half>
-    surfaces: &gpu::Image<gbuffer::Surface>
+    surfaces: &gbuffer::Surfaces
     materials: &gpu::Buffer<scene::Material>
     camera: gpu::Camera
     taps: i32
@@ -338,7 +338,7 @@ mod @const SMOOTH_REACH: f32 = 3.5
 pub fn smoothed(
     p: Vec2i
     from: &gpu::Texture<Vec4, gpu::Half>
-    surfaces: &gpu::Image<gbuffer::Surface>
+    surfaces: &gbuffer::Surfaces
     eye: Vec3
     frame: u32
 ) -> Vec4 {

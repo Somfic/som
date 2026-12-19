@@ -590,12 +590,14 @@ fn main() {
     gpu.set_owner("small G-buffer check")
 
     // A small G-buffer, checked against the CPU.
-    let mut small: gpu::Image<gbuffer::Surface> = gpu.image(WIDTH, HEIGHT)
+    let mut small: gbuffer::Surfaces = gpu.targets(WIDTH as i32, HEIGHT as i32)
     let mut rasteriser = @gbuffer::Rasteriser::new()
     rasteriser.draw(&mut gpu, &model, &mut small, first.camera, vec2(0.0, 0.0))
     let mut seen: List<gbuffer::Surface> = List::empty()
     for _ in 0..WIDTH * HEIGHT { seen.push(nothing()) }
-    gpu.read(&small, seen.as_slice_mut())
+    let mut copied: gpu::Image<gbuffer::Surface> = gpu.image(WIDTH, HEIGHT)
+    gpu.fill(&mut copied, (p) => small.get(p))
+    gpu.read(&copied, seen.as_slice_mut())
     check(&seen, &model.scene, first.camera)
 
     gpu.set_owner("path tracer")

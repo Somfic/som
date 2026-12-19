@@ -213,19 +213,11 @@ impl<T: Texel> Holds<T> for Float {
     fn kind() -> Stored? = Stored::Float
 }
 
-impl Holds<u32> for Unsigned {
+impl<T: Texel> Holds<T> for Unsigned {
     fn kind() -> Stored? = Unsigned
 }
 
-impl Holds<i32> for Signed {
-    fn kind() -> Stored? = Signed
-}
-
-impl Holds<Vector<2, i32>> for Signed {
-    fn kind() -> Stored? = Signed
-}
-
-impl Holds<Vector<4, i32>> for Signed {
+impl<T: Texel> Holds<T> for Signed {
     fn kind() -> Stored? = Signed
 }
 

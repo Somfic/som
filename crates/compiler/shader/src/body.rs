@@ -782,9 +782,9 @@ impl Body<'_> {
                         .expect("validated MIR");
                     text = format!("(arrayLength(&{text}) / {words}u)");
                 }
-                // A texture's `width` and `height`: its size, as the GPU has it.
+                // A texture's or depth map's `width` and `height`: its size, as the GPU has it.
                 Projection::Field(index)
-                    if (t.is_lang(ty, LangStruct::Texture) || t.is_lang(ty, LangStruct::Written))
+                    if (t.is_lang(ty, LangStruct::Texture) || t.is_lang(ty, LangStruct::Written) || t.is_lang(ty, LangStruct::DepthMap))
                         && let Ty::Struct(def, args) = t.mir.types.get(ty).clone()
                         && t.mir
                             .struct_def(def, &args)
@@ -793,7 +793,7 @@ impl Body<'_> {
                             .is_some_and(|(n, _)| n == "width" || n == "height") =>
                 {
                     let is_width = t.mir.struct_def(def, &args).fields[index].0 == "width";
-                    let level = match t.is_lang(ty, LangStruct::Texture) {
+                    let level = match t.is_lang(ty, LangStruct::Texture) || t.is_lang(ty, LangStruct::DepthMap) {
                         true => ", 0",
                         false => "",
                     };

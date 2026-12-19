@@ -31,7 +31,7 @@ fn look_of(
 /// and the owner's line is wide enough to reach that far.
 fn line_at(
     p: Vec2i
-    surfaces: &gpu::Image<gbuffer::Surface>
+    surfaces: &gbuffer::Surfaces
     eye: Vec3
     materials: &gpu::Buffer<scene::Material>
     looks: &gpu::Buffer<Look>

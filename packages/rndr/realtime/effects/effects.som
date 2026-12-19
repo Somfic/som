@@ -22,7 +22,7 @@ struct Sprites {
     /// Which slots of `particles` are alive: one drawn for each.
     pub alive: gpu::Buffer<u32>
     pub view: gbuffer::View
-    pub surfaces: gpu::Image<gbuffer::Surface>
+    pub surfaces: gbuffer::Surfaces
     pub fog: scene::Fog
     /// Whether the air was put over the picture, so the light of what is far is dimmed by it too; and the picture's size, in pixels.
     pub air: bool

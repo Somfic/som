@@ -1,5 +1,5 @@
-//! A model drawn the way a game would: its triangles rasterised into a G-buffer, an
-//! `Image<Surface>` of what each pixel sees (where, which way it faces, what colour from the
+//! A model drawn the way a game would: its triangles rasterised into a G-buffer, a
+//! `Surfaces` of what each pixel sees (where, which way it faces, what colour from the
 //! model's pictures, what it's made of, which part of the model), which kernels then read, tracing
 //! only the rays that need tracing: a shadow ray, a bounce.
 //!
@@ -8,10 +8,10 @@
 //! use rndr::gbuffer
 //! let model = scene::Model::load(&mut gpu, "sponza.obj")?
 //! let mut rasteriser = gbuffer::Rasteriser::new()
-//! let mut surfaces: gpu::Image<gbuffer::Surface> = gpu.image(1, 1)
+//! let mut surfaces: gbuffer::Surfaces = gpu.targets(1, 1)
 //! while window.frame() {
 //!     gpu.frame(&window)
-//!     gpu.fit(&mut surfaces)
+//!     gpu.fit_targets(&mut surfaces)
 //!     rasteriser.draw(&mut gpu, &model, &mut surfaces, camera, vec2(0.0, 0.0))
 //!     gpu.fill(&mut picture, (p) => shade(surfaces.get(p)))
 //! }
@@ -1071,7 +1071,7 @@ impl Rasteriser {
     fn draw_one(
         &mut self
         gpu: &mut wgpu::Gpu
-        image: &mut gpu::Image<Surface>
+        image: &mut Surfaces
         mesh: &wgpu::Mesh<scene::Corner>
         skin: &scene::Skin
         view: View
@@ -1092,7 +1092,7 @@ impl Rasteriser {
     }
 
     /// The view `camera` and `jitter` make of a picture the size of `image`.
-    fn view_of(image: &gpu::Image<Surface>, camera: gpu::Camera, jitter: Vec2, kinds: f32) -> View {
+    fn view_of(image: &Surfaces, camera: gpu::Camera, jitter: Vec2, kinds: f32) -> View {
         let width = image.width as f32
         let height = image.height as f32
         View { camera, aspect: width / height, jitter: vec2(jitter.x * 2.0 / width, -jitter.y * 2.0 / height), kinds }
@@ -1105,7 +1105,7 @@ impl Rasteriser {
         &mut self
         gpu: &mut wgpu::Gpu
         model: &scene::Model
-        image: &mut gpu::Image<Surface>
+        image: &mut Surfaces
         camera: gpu::Camera
         jitter: Vec2
     ) {
@@ -1114,7 +1114,7 @@ impl Rasteriser {
             let mesh = model.meshes.get(i) else continue
             let skin = model.skins.get(i) else continue
             if skin.masked { continue }
-            self.depths.draw(gpu, wgpu::ImageDepths { image: *image }, mesh, Draw::of(skin, view))
+            self.depths.draw(gpu, wgpu::DepthLayer { map: image.depth, layer: 0 }, mesh, Draw::of(skin, view))
         }
     }
 
@@ -1124,7 +1124,7 @@ impl Rasteriser {
         &mut self
         gpu: &mut wgpu::Gpu
         model: &scene::Model
-        image: &mut gpu::Image<Surface>
+        image: &mut Surfaces
         camera: gpu::Camera
         jitter: Vec2
     ) {
@@ -1143,7 +1143,7 @@ impl Rasteriser {
         gpu: &mut wgpu::Gpu
         characters: &List<*scene::Character>
         bases: &List<u32>
-        image: &mut gpu::Image<Surface>
+        image: &mut Surfaces
         camera: gpu::Camera
         jitter: Vec2
     ) {
@@ -1183,7 +1183,7 @@ impl Rasteriser {
         &mut self
         gpu: &mut wgpu::Gpu
         model: &scene::Model
-        image: &mut gpu::Image<Surface>
+        image: &mut Surfaces
         camera: gpu::Camera
         jitter: Vec2
     ) {
@@ -1205,6 +1205,48 @@ impl Rasteriser {
 
 /// How far, in the world, a surface has to have moved since the frame before to count as moving: more than the rounding of a position's numbers.
 @const MOVED: f32 = 0.00001
+
+/// What a frame's G-buffer is: a texture for each field of a `Surface` (a draw gives one, a field to each texture), and the depths they're drawn with.
+/// `get(p)` reads a pixel back as the `Surface` it is; a pass loads only what it uses of it.
+@Copy @Targets
+pub struct Surfaces {
+    pub depth: gpu::DepthMap
+    pub position: gpu::Texture<Vec4>
+    pub motion: gpu::Texture<Vec4>
+    pub part: gpu::Texture<u32>
+    pub triangle: gpu::Texture<u32>
+    pub first: gpu::Texture<Vec4i>
+    pub second: gpu::Texture<Vec4i>
+    pub third: gpu::Texture<Vec2i>
+}
+
+impl Surfaces {
+    /// How many pixels across and down.
+    pub prop width: usize = .depth.width as usize
+    pub prop height: usize = .depth.height as usize
+
+    /// What pixel `p` sees: the sky, all 0, where nothing was drawn. Past an edge, the pixel at it. Only on the GPU.
+    pub fn get(&self, p: Vec2i) -> Surface {
+        let position = .position.get(p)
+        let motion = .motion.get(p)
+        Surface {
+            position: vec3(position.x, position.y, position.z)
+            motion: vec3(motion.x, motion.y, motion.z)
+            part: .part.get(p)
+            triangle: .triangle.get(p)
+            first: .first.get(p)
+            second: .second.get(p)
+            third: .third.get(p)
+        }
+    }
+}
+
+/// What a reprojection looks through: a G-buffer, a surface at each pixel.
+impl gpu::Seeing<Surface> for Surfaces {
+    fn at(&self, p: Vec2i) -> Surface = self.get(p)
+    fn columns(&self) -> usize = self.width
+    fn rows(&self) -> usize = self.height
+}
 
 /// What a reprojection asks of a pixel of the G-buffer (`gpu::Seen`).
 impl gpu::Seen for Surface {

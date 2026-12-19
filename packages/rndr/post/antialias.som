@@ -29,7 +29,7 @@ pub fn unsqueezed(t: Vec3) -> Vec3 = t / (1.0 - brightness(t)).max(0.0001)
 pub fn antialiased(
     current: &gpu::Texture<Vec4, gpu::Half>
     history: &gpu::Texture<Vec4, gpu::Half>
-    last: &gpu::Image<gbuffer::Surface>
+    last: &gbuffer::Surfaces
     from: gpu::Camera
     camera: gpu::Camera
     here: gbuffer::Surface

@@ -109,7 +109,7 @@ fn blurred(
 fn upsampled(
     p: Vec2i
     from: &gpu::Texture<Vec4, gpu::Half>
-    surfaces: &gpu::Image<gbuffer::Surface>
+    surfaces: &gbuffer::Surfaces
     eye: Vec3
     camera: gpu::Camera
     width: f32

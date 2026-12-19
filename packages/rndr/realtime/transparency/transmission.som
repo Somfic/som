@@ -12,7 +12,7 @@ struct Panes {
     pub lights: gpu::Buffer<realtime::Caster>
     pub lighting: direct::Lighting
     pub behind: gpu::Texture<Vec4, gpu::Half>
-    pub surfaces: gpu::Image<gbuffer::Surface>
+    pub surfaces: gbuffer::Surfaces
     pub sky: scene::Sky
     /// Whether the air was put over the picture, for the air between the eye and the pane.
     pub air: bool
@@ -159,7 +159,7 @@ fn follow_glass(
 fn glass_light(
     path: GlassPath
     picture: &gpu::Texture<Vec4, gpu::Half>
-    surfaces: &gpu::Image<gbuffer::Surface>
+    surfaces: &gbuffer::Surfaces
     scene: &ray::Traced
     materials: &gpu::Buffer<scene::Material>
     lamps: &gpu::Buffer<scene::Light>
@@ -224,7 +224,7 @@ mod fn dispersion_samples(glass: realtime::Glass) -> i32 {
 fn refracted_behind(
     p: Vec2i
     picture: &gpu::Texture<Vec4, gpu::Half>
-    surfaces: &gpu::Image<gbuffer::Surface>
+    surfaces: &gbuffer::Surfaces
     scene: &ray::Traced
     materials: &gpu::Buffer<scene::Material>
     lamps: &gpu::Buffer<scene::Light>
