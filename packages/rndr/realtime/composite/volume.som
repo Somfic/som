@@ -367,7 +367,7 @@ mod fn column_is_open(reach: f32, distance: f32) -> bool = reach >= distance * 0
 
 /// How far from the eye the surface (or the sky: as far as the air goes) is at the middle of grid column `xi`, row `yi`, from the G-buffer.
 fn column_reach(
-    surfaces: &gpu::Image<gbuffer::Surface>
+    surfaces: &gbuffer::Surfaces
     eye: Vec3
     xi: i32
     yi: i32
@@ -405,7 +405,7 @@ fn sample_column(integrated: &gpu::Image<Vec4>, rows: i32, depth: i32, xi: i32, 
 /// and a pixel beside the edge would be dark by as much as it takes from that column. If none is open, each is taken as far as its own surface goes.
 fn air_at(
     integrated: &gpu::Image<Vec4>
-    surfaces: &gpu::Image<gbuffer::Surface>
+    surfaces: &gbuffer::Surfaces
     eye: Vec3
     width: i32
     height: i32

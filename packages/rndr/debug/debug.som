@@ -132,7 +132,7 @@ mod fn shown(camera: gpu::Camera, g: gbuffer::Surface, map: i32) -> Vec4 {
 /// What shows a map of a scene: the rasteriser that draws its G-buffer, and the images between.
 pub struct Inspector {
     rasteriser: gbuffer::Rasteriser
-    surfaces: gpu::Image<gbuffer::Surface>
+    surfaces: gbuffer::Surfaces
     picture: gpu::Texture<Vec4, gpu::Half>
     map: wgpu::Span
 }
@@ -141,7 +141,7 @@ impl Inspector {
     pub fn new(gpu: &mut wgpu::Gpu) -> Inspector {
         Inspector {
             rasteriser: gbuffer::Rasteriser::new()
-            surfaces: gpu.image(1, 1)
+            surfaces: gpu.targets(1, 1)
             picture: gpu.blank(1, 1)
             map: wgpu::Span::new()
         }
@@ -152,8 +152,7 @@ impl Inspector {
     /// or so behind): a stage with a row for each, for a panel to show.
     pub fn rows(&mut self, gpu: &mut wgpu::Gpu) -> List<pipeline::StageRow> {
         let mut rows: List<pipeline::Row> = List::empty()
-        let raster = gpu.draw_ms(&self.surfaces)
-        let pack = gpu.pack_ms(&self.surfaces)
+        let raster = 0.0
         let map = self.map.ms(gpu)
         rows.push(
             pipeline::Row {
@@ -165,18 +164,9 @@ impl Inspector {
             }
         )
         rows.push(
-            pipeline::Row {
-                name: "pack"
-                id: "pack"
-                place: pipeline::Place { stage: 0, pass: 1 }
-                ran: true
-                ms: pack
-            }
+            pipeline::Row { name: "map", id: "map", place: pipeline::Place { stage: 0, pass: 1 }, ran: true, ms: map }
         )
-        rows.push(
-            pipeline::Row { name: "map", id: "map", place: pipeline::Place { stage: 0, pass: 2 }, ran: true, ms: map }
-        )
-        let ms = raster + pack + map
+        let ms = raster + map
         let mut stages: List<pipeline::StageRow> = List::empty()
         stages.push(pipeline::StageRow { name: "G-buffer view", stage: 0, wanted: true, ran: true, ms, rows })
         stages
@@ -185,10 +175,9 @@ impl Inspector {
     /// Shows `map` of `model` as `camera` sees it, over the whole window.
     pub fn show(&mut self, gpu: &mut wgpu::Gpu, model: &scene::Model, camera: gpu::Camera, map: Map) {
         let map = map as i32
-        gpu.fit(&mut self.surfaces)
+        gpu.fit_targets(&mut self.surfaces)
         gpu.fit(&mut self.picture)
         self.rasteriser.draw(gpu, model, &mut self.surfaces, camera, vec2(0.0, 0.0))
-        gpu.pack(&self.surfaces)
         let surfaces = &self.surfaces
         self.map.fill(gpu, &mut self.picture, (p) => shown(camera, surfaces.get(p), map))
         let picture = &self.picture

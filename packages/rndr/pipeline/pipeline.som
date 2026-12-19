@@ -119,7 +119,7 @@ pub enum Shown {
     /// The same, in an image too tall for a texture: a grid of slices one under another (the froxels').
     Grid(gpu::Image<Vec4>)
     /// What each pixel sees (the G-buffer), and the camera it is seen from.
-    Surfaces(gpu::Image<gbuffer::Surface>, gpu::Camera)
+    Surfaces(gbuffer::Surfaces, gpu::Camera)
     /// A shadow map: its first layer, as how far from the light each pixel is.
     Depth(gpu::DepthMap)
 }

@@ -152,4 +152,12 @@ impl Gpu {
         let (_, _, width, height) = self.area()
         set.fitted(self, width as i32, height as i32)
     }
+
+    /// Like `fit_targets`, a pixel for each point rather than each screen pixel, and `render_scale` of that.
+    pub fn fit_points_targets<T: Targets>(&mut self, set: &mut T) -> bool {
+        let (_, _, w, h) = self.area()
+        let width = (w as f32 / self.scale * self.render_scale).max(1.0) as i32
+        let height = (h as f32 / self.scale * self.render_scale).max(1.0) as i32
+        set.fitted(self, width, height)
+    }
 }

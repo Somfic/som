@@ -59,7 +59,7 @@ mod fn facing(g: gbuffer::Surface, eye: Vec3) -> Vec3 {
 /// occlusion picture says of `p` if it is `material` (a measure of light, which the occlusion is applied to later, is not). Nothing is drawn where the sky is: `sky`.
 fn blurred(
     raw: &gpu::Texture<Vec4, gpu::Half>
-    surfaces: &gpu::Image<gbuffer::Surface>
+    surfaces: &gbuffer::Surfaces
     eye: Vec3
     p: Vec2i
     width: i32
@@ -171,7 +171,7 @@ pub fn accumulated(
     sample: Vec3
     near: Around
     history: &gpu::Texture<Vec4, gpu::Half>
-    last: &gpu::Image<gbuffer::Surface>
+    last: &gbuffer::Surfaces
     here: gbuffer::Surface
     last_camera: gpu::Camera
     camera: gpu::Camera
@@ -241,8 +241,8 @@ impl Accumulator {
         lights: &List<scene::Light>
         counter: u32
         camera: gpu::Camera
-        surfaces: &gpu::Image<gbuffer::Surface>
-        previous: &gpu::Image<gbuffer::Surface>
+        surfaces: &gbuffer::Surfaces
+        previous: &gbuffer::Surfaces
         last_camera: gpu::Camera
         raw: &gpu::Texture<Vec4, gpu::Half>
         out: &mut gpu::Texture<Vec4, gpu::Half>
@@ -298,8 +298,8 @@ impl Accumulator {
         lights: &List<scene::Light>
         counter: u32
         camera: gpu::Camera
-        surfaces: &gpu::Image<gbuffer::Surface>
-        previous: &gpu::Image<gbuffer::Surface>
+        surfaces: &gbuffer::Surfaces
+        previous: &gbuffer::Surfaces
         points: &gpu::Image<Point>
         last_camera: gpu::Camera
         raw: &gpu::Texture<Vec4, gpu::Half>
@@ -439,7 +439,7 @@ fn in_view(camera: gpu::Camera, v: Vec3) -> Vec3 = vec3(v.dot(camera.right), v.d
 /// `strength` of it darkens: 1 all, 0 none.
 fn ground_truth_occlusion(
     g: gbuffer::Surface
-    surfaces: &gpu::Image<gbuffer::Surface>
+    surfaces: &gbuffer::Surfaces
     camera: gpu::Camera
     reach: f32
     p: Vec2i
@@ -534,7 +534,7 @@ fn point_facing(q: Point) -> Vec3 {
 fn blurred_points(
     raw: &gpu::Texture<Vec4, gpu::Half>
     points: &gpu::Image<Point>
-    surfaces: &gpu::Image<gbuffer::Surface>
+    surfaces: &gbuffer::Surfaces
     p: Vec2i
     width: i32
     height: i32

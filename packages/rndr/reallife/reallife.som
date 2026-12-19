@@ -82,16 +82,16 @@ pub struct Frame {
     /// What each pixel sees, the light worked out from it (the picture, which exposure and display
     /// work from), and the paths' sums, and their irradiance made less noisy, if `denoise` (the
     /// `N` key) asks.
-    pub surfaces: gpu::Image<gbuffer::Surface>
+    pub surfaces: gbuffer::Surfaces
     pub picture: gpu::Texture<Vec4, gpu::Half>
     pub sums: gpu::Image<Summed>
     /// What the frame before had of the first and the last: where its camera was, and whether this
     /// frame's has moved since. Paths are kept through that, from where each surface was.
-    pub last_surfaces: gpu::Image<gbuffer::Surface>
+    pub last_surfaces: gbuffer::Surfaces
     /// What each pixel sees from its middle, for the denoiser to go by: `surfaces` is seen from
     /// somewhere else in each pixel each frame, so a pixel at an edge is one surface and then
     /// the other, and the light the denoiser took from round it would change with it.
-    pub guide: gpu::Image<gbuffer::Surface>
+    pub guide: gbuffer::Surfaces
     pub history: gpu::Image<Summed>
     pub last_camera: gpu::Camera
     pub moved: bool
@@ -128,10 +128,10 @@ impl pipeline::Pass<Frame> for Prepare {
         // drawn is what `Reproject` takes from.
         mem::swap(&mut frame.surfaces, &mut frame.last_surfaces)
         mem::swap(&mut frame.sums, &mut frame.history)
-        gpu.fit_points(&mut frame.guide)
+        gpu.fit_points_targets(&mut frame.guide)
         gpu.fit_points(&mut frame.raw)
         gpu.fit_points(&mut frame.smoothed)
-        let fitted = gpu.fit_points(&mut frame.surfaces)
+        let fitted = gpu.fit_points_targets(&mut frame.surfaces)
         let sized = gpu.fit_points(&mut frame.sums)
         gpu.fit_points(&mut frame.picture)
         if sized || fitted { frame.accumulated = 0 }
@@ -154,19 +154,6 @@ impl pipeline::Pass<Frame> for Raster {
         frame.rasteriser.draw(gpu, model, &mut frame.surfaces, frame.camera, frame.jitter)
         frame.rasteriser.draw(gpu, model, &mut frame.guide, frame.camera, vec2(0.0, 0.0))
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32? = gpu.draw_ms(&frame.surfaces)
-}
-
-/// Packs what's drawn into the G-buffer's items, for the kernels to read.
-struct Pack {}
-
-impl pipeline::Pass<Frame> for Pack {
-    fn name(&self) -> string = "pack"
-    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
-        gpu.pack(&frame.surfaces)
-        gpu.pack(&frame.guide)
-    }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &Frame) -> f32? = gpu.pack_ms(&frame.surfaces)
 }
 
 /// Starts each pixel's sum from what the frame before had for the same surface, so that the paths
@@ -385,15 +372,15 @@ impl Frame {
             at: 0
             accumulated: 0
             jitter: vec2(0.0, 0.0)
-            last_surfaces: gpu.image(1, 1)
-            guide: gpu.image(1, 1)
+            last_surfaces: gpu.targets(1, 1)
+            guide: gpu.targets(1, 1)
             history: gpu.image(1, 1)
             last_camera: camera
             raw: gpu.blank(1, 1)
             smoothed: gpu.blank(1, 1)
             antialias: true
             moved: false
-            surfaces: gpu.image(1, 1)
+            surfaces: gpu.targets(1, 1)
             picture: gpu.blank(1, 1)
             sums: gpu.image(1, 1)
             denoise: true
@@ -421,7 +408,6 @@ impl Frame {
         setup.add(Prepare {})
         let mut surfaces: pipeline::Stage<Frame> = pipeline::Stage::new("G-buffer")
         surfaces.add(Raster {})
-        surfaces.add(Pack {})
         let mut paths: pipeline::Stage<Frame> = pipeline::Stage::new("paths")
         paths.add(Reproject { kernel: wgpu::Span::new() })
         paths.add(Trace { kernel: wgpu::Span::new() })
@@ -568,7 +554,7 @@ impl Summed {
 /// the irradiance: the surface's own is as sharp as its texture, and a mix of four would not be.
 pub fn reprojected(
     history: &gpu::Image<Summed>
-    last: &gpu::Image<gbuffer::Surface>
+    last: &gbuffer::Surfaces
     from: gpu::Camera
     here: gbuffer::Surface
     p: Vec2i
@@ -689,7 +675,7 @@ fn prepared(light: &gpu::Image<Summed>, p: Vec2i) -> Vec4 {
 /// Its fourth number, the variance, is shared the same way.
 fn filtered(
     light: &gpu::Texture<Vec4, gpu::Half>
-    guide: &gpu::Image<gbuffer::Surface>
+    guide: &gbuffer::Surfaces
     camera: gpu::Camera
     p: Vec2i
     step: i32
@@ -770,7 +756,7 @@ impl Denoiser {
         &mut self
         gpu: &mut wgpu::Gpu
         light: &gpu::Image<Summed>
-        guide: &gpu::Image<gbuffer::Surface>
+        guide: &gbuffer::Surfaces
         camera: gpu::Camera
         output: &mut gpu::Texture<Vec4, gpu::Half>
     ) {

@@ -72,7 +72,7 @@ fn view_colour(uv: Vec2, u: &Look) -> Color {
 
 /// What the G-buffer draw is told: what each pixel sees, the camera, and which map of it (a `Map`'s number).
 struct SurfacesLook {
-    pub surfaces: gpu::Image<gbuffer::Surface>
+    pub surfaces: gbuffer::Surfaces
     pub camera: gpu::Camera
     pub width: f32
     pub height: f32
