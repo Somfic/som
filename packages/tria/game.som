@@ -155,6 +155,7 @@ impl Game {
         let air = .world.spawn()
         .world.add(air, ecs::Name::of("Atmosphere"))
         .world.add(air, Atmosphere::new(&mut .cx.gpu))
+        .world.add(air, Clouds::new())
         air
     }
 
@@ -311,10 +312,17 @@ impl Game {
             triangles = l.model.triangles
             parts = l.model.parts
         }
+        // The clouds: the world's, if an entity has them.
+        let clouded = .world.first<Clouds>()
+        let mut clouds: scene::Clouds? = none
+        if clouded {
+            let c = .world.get<Clouds>(clouded) else return false
+            clouds = c.settings
+        }
         let mut sky = .cx.frame.sky
         {
             let a = .world.get_mut<Atmosphere>(air) else return false
-            a.update_over(&mut .cx.gpu, TOWARDS_SUN, focus_low, focus_high)
+            a.update_over(&mut .cx.gpu, TOWARDS_SUN, focus_low, focus_high, clouds)
             sky = a.sky()
         }
         // The figures: each a frame on in its walk, where its entity is, and drawn by the matrices of its joints, unless something else posed it this frame (`Actor::driven`).
@@ -379,7 +387,28 @@ impl Game {
             asked = .dev.begin(&mut .ui, &facts)
             .dev.scene_panel(&mut .ui, &mut .world)
             let a = .world.get_mut<Atmosphere>(air) else return false
-            .dev.end(&mut .ui, &mut .cx.frame, a, &mut .viewer, .viewer_image, .shadow_image, &facts, &rows, &memory)
+            let mut edited = clouds
+            .dev.end(
+                &mut .ui
+                &mut .cx.frame
+                a
+                &mut edited
+                &mut .viewer
+                .viewer_image
+                .shadow_image
+                &facts
+                &rows
+                &memory
+            )
+            // The Clouds card adds them to the air's entity, changes them, or takes them away.
+            if edited != clouds {
+                if edited {
+                    if clouded {
+                        let c = .world.get_mut<Clouds>(clouded) else return false
+                        c.settings = edited
+                    } else { .world.add(air, Clouds { settings: edited }) }
+                } else if clouded { let _gone = .world.remove<Clouds>(clouded) }
+            }
             .ui.end_over(&mut .window, &mut .cx.gpu)
         }
         if asked.fly && eye {

@@ -1,0 +1,106 @@
+//! The sky's clouds, as a component of their own beside the `Atmosphere`: a scene has them while an entity has a `Clouds`, and none
+//! without, so a game turns them off by taking it away. How they're drawn and what they're like is a `scene::Clouds`, which the
+//! air's `update` makes the sky with. The F1 screen's Clouds card adds, changes and takes it away (`clouds_card`).
+//!
+//! ```
+//! world.add(air, Clouds::new())                    // a layer of clouds lit from its sides, as much of the sky as is clear
+//! air.update_over(&mut gpu, towards_sun, low, high, clouds.settings)
+//! ```
+
+use som::io
+
+/// The clouds in a scene's sky.
+pub struct Clouds {
+    pub settings: scene::Clouds
+}
+
+impl Clouds {
+    /// The default clouds (`scene::Clouds::default`).
+    pub fn new() -> Clouds = Clouds { settings: scene::Clouds::default() }
+
+    /// Takes what the environment says, for trying a setting without the UI: `SOM_CLOUDS` (1 flat, 2 a layer, 3 relief, 4
+    /// volumetric; 0 none, which this says, so the program takes them away) and `SOM_CLOUD_QUALITY` (0 to 2). Whether they're wanted.
+    pub fn read_env(&mut self) -> bool {
+        let technique: string? = io::get_env("SOM_CLOUDS")
+        if technique {
+            let n: i32? = i32::parse(technique)
+            if n {
+                if n <= 0 { return false }
+                .settings = .settings.with_technique(scene::cloud_technique_at(n))
+            }
+        }
+        let quality: string? = io::get_env("SOM_CLOUD_QUALITY")
+        if quality {
+            let n: i32? = i32::parse(quality)
+            if n { .settings = .settings.at_quality(n) }
+        }
+        true
+    }
+}
+
+/// How the clouds are drawn, from the cheapest, and what they're like. A change is picked up by the program's next `update`.
+impl ecs::Inspect for Clouds {
+    fn icon() -> string = "cloud"
+
+    fn inspect(&mut self, v: &mut any ecs::Visitor) {
+        let plain = ecs::Look::plain()
+        let mut ways: List<string> = List::empty()
+        ways.push("flat")
+        ways.push("layer")
+        ways.push("relief (2.5D)")
+        ways.push("volumetric")
+        let mut picked = (.settings.technique - 1).max(0) as usize
+        v.choice("technique", &ways, &mut picked, &plain)
+        let technique = scene::cloud_technique_at(picked as i32 + 1)
+        if technique != .settings.technique() { .settings = .settings.with_technique(technique) }
+        let share = ecs::Look::of(
+            none
+            none
+            none
+            ecs::Slider::of(0.0, 1.0)
+            ecs::Step::of(0.01)
+            none
+            ecs::Tooltip::of("how much of the sky they cover")
+            none
+        )
+        let metres = ecs::Look::of(
+            ecs::Min::of(1.0)
+            none
+            none
+            none
+            ecs::Step::of(10.0)
+            ecs::Suffix::of("m")
+            none
+            none
+        )
+        let thick = ecs::Look::of(
+            ecs::Min::of(0.0)
+            none
+            none
+            none
+            ecs::Step::of(0.01)
+            none
+            ecs::Tooltip::of("1 thick enough to hide the sun overhead")
+            none
+        )
+        let wind = ecs::Look::of(
+            none
+            none
+            none
+            none
+            ecs::Step::of(0.1)
+            ecs::Suffix::of("km/h")
+            ecs::Tooltip::of("which way and how far they drift in an hour of the day")
+            none
+        )
+        v.float("cover", &mut .settings.cover, &share)
+        v.float("base", &mut .settings.height, &metres)
+        v.float("depth", &mut .settings.depth, &metres)
+        v.float("size", &mut .settings.size, &metres)
+        v.float("density", &mut .settings.density, &thick)
+        v.vec2("wind", &mut .settings.wind, &wind)
+        v.int("steps", &mut .settings.steps, &plain)
+        v.int("light steps", &mut .settings.light_steps, &plain)
+        v.int("resolution", &mut .settings.resolution, &plain)
+    }
+}

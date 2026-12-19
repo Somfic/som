@@ -43,9 +43,9 @@ pub @const SKY_LEVELS: i32 = 6
 
 // The air, in metres: Earth's, from Hillaire's "A Scalable and Production Ready Sky and Atmosphere Rendering
 // Technique", as `ssa`'s `Atmosphere::earthlike` has them.
-@const GROUND_RADIUS: f32 = 6360000.0
+mod @const GROUND_RADIUS: f32 = 6360000.0
 @const TOP_RADIUS: f32 = 6460000.0
-@const EYE_HEIGHT: f32 = 2.0
+mod @const EYE_HEIGHT: f32 = 2.0
 @const RAYLEIGH_HEIGHT: f32 = 8000.0
 @const MIE_HEIGHT: f32 = 1200.0
 @const MIE_ASYMMETRY: f32 = 0.8
@@ -54,7 +54,7 @@ pub @const SKY_LEVELS: i32 = 6
 @const GROUND_ALBEDO: f32 = 0.3
 
 /// The sun's light at the top of the air, as what a matte surface facing it gets (the scenes' sun is such a number).
-@const SUN_TOP: f32 = 1.6
+mod @const SUN_TOP: f32 = 1.6
 
 /// What a metre of air at the ground scatters of each colour: of molecules (Rayleigh's), and of aerosols (Mie's, the
 /// same for every colour, and a little less than they take: the rest they absorb).
@@ -133,8 +133,8 @@ pub struct SkyLook {
 }
 
 impl SkyLook {
-    /// Earth's air, as it is: what light scatters more than once, and nothing more. The moon and the stars are as
-    /// bright as in the default, to be seen by.
+    /// Earth's air, as it is: what light scatters more than once, and nothing more. The moon and the stars
+    /// are as in the default.
     pub fn physical() -> SkyLook = SkyLook {
         brightness: 1.8
         multiple: 6.0
@@ -265,7 +265,7 @@ fn marched(r: f32, mu_s: f32, ozone: f32) -> Vec3 {
 
 /// How much of each colour of the sun's light is left at `r` out from the planet's middle, the sun at cosine `mu` to
 /// straight up, through `air`: none if the ground is in the way.
-fn sun_through<A: Air>(air: &A, r: f32, mu: f32) -> Vec3 {
+mod fn sun_through<A: Air>(air: &A, r: f32, mu: f32) -> Vec3 {
     if meets_the_ground(r, mu) { return vec3(0.0, 0.0, 0.0) }
     air.left(r, mu)
 }
@@ -411,7 +411,7 @@ mod fn gradient_light(dir: Vec3) -> Vec3 {
 /// What the moon's light is, at the top of the air, times the sun's: as much as `look` says when it's full, less as
 /// less of it is lit (as the square of the share lit, as a moon half lit is much less than half as bright), and the
 /// colour of a night.
-fn moon_strength(bodies: Bodies, look: SkyLook) -> Vec3 {
+mod fn moon_strength(bodies: Bodies, look: SkyLook) -> Vec3 {
     let lit = bodies.moon_lit()
     let tint = look.night / (look.night.x * 0.2126 + look.night.y * 0.7152 + look.night.z * 0.0722).max(0.0001)
     tint * (look.moonlight * lit * lit)
@@ -700,6 +700,8 @@ pub struct Bodies {
     /// The axis the stars turn about, a length of 1, and how far they've turned about it, in radians.
     pub pole: Vec3
     pub turn: f32
+    /// The hour of the day, 0 to 24, which the clouds have drifted for.
+    pub hour: f32
 }
 
 impl Copy for Bodies {}
@@ -711,6 +713,7 @@ impl Bodies {
         moon: vec3(0.0, -1.0, 0.0)
         pole: vec3(0.0, 1.0, 0.0)
         turn: 0.0
+        hour: 12.0
     }
 
     /// The sun, the moon and the stars at `hour` (0 to 24, 12 the middle of the day) for a scene whose sun is `noon`
@@ -726,6 +729,7 @@ impl Bodies {
             moon: Sky::sun_at(noon, hour - 24.0 * phase)
             pole: (away * LATITUDE.cos() + vec3(0.0, 1.0, 0.0) * LATITUDE.sin()).normalized
             turn: 2.0 * f32::PI * hour / 24.0
+            hour
         }
     }
 
@@ -739,6 +743,14 @@ impl Bodies {
 pub struct Sky {
     pub cube: gpu::Cube<Color<Translucent, Linear>>
     pub harmonics: Harmonics
+    /// The sky without its clouds, level 0 alone: what's seen behind the clouds, which `background` draws over it, sharp.
+    pub clear: gpu::Cube<Color<Translucent, Linear>>
+    /// The clouds in front of it, `Off` for none, and, when they're `Volumetric`, made into a cube: their light, and in
+    /// `w` how much of what's behind them shows through (`clouds_along`). Four pixels a side otherwise.
+    pub clouds: Clouds
+    pub cloud_cube: gpu::Cube<Color<Translucent, Linear>>
+    /// The smooth noise the clouds are made of, read in place of working it out.
+    pub lattice: noise::Lattice
     /// The light the scene is lit by: the sun's, or by night the moon's.
     pub light: SkyLight
     /// Where the sun, the moon and the stars are.
@@ -782,13 +794,18 @@ impl Sky {
 
     /// What's seen along `dir` (a length of 1) where nothing is drawn: the sky, and on an atmosphere's the stars, the
     /// moon's face in front of them and the sun's disc, as bright as its light spread over it (times `look.disc`),
-    /// darker towards its edge as the sun's is; none of them below the horizon. Not what a ray that escapes finds
-    /// (`cube`): the disc's light is the sun's, which a surface has from the sun itself, and the stars and the moon's
-    /// face are too small to light anything.
+    /// darker towards its edge as the sun's is, and the clouds in front of all of them, worked out for each pixel; none
+    /// of them below the horizon. Not what a ray that escapes finds (`cube`, whose clouds are as coarse as it): the
+    /// disc's light is the sun's, which a surface has from the sun itself, and the stars and the moon's face are too
+    /// small to light anything.
     pub fn background(&self, dir: Vec3) -> Vec3 {
-        let behind = .cube.sample_lod(dir, 0.0) as Vec4
+        // With no clouds the cube's sharpest level is the clear sky (`clear` isn't made).
+        let cloudless = .clouds.technique == CloudTechnique::Off as i32
+        let behind = if cloudless { .cube.sample_lod(dir, 0.0) as Vec4 } else { .clear.sample_lod(dir, 0.0) as Vec4 }
         let sky = vec3(behind.x, behind.y, behind.z)
-        if .kind != SkyKind::Atmosphere as i32 || dir.y < 0.0 { return sky }
+        if dir.y < 0.0 { return sky }
+        let cloud = .clouds_seen(dir)
+        if .kind != SkyKind::Atmosphere as i32 { return sky * cloud.w + vec3(cloud.x, cloud.y, cloud.z) }
         let bodies = .bodies
         let sun = bodies.sun
         let mut seen = sky
@@ -802,16 +819,27 @@ impl Sky {
         if face.w > 0.0 {
             seen = seen + (sky + vec3(face.x, face.y, face.z) - seen) * face.w
         }
-        if .look.disc <= 0.0 { return seen }
         let radius = SUN_WIDTH * 0.5
         let off = dir.dot(sun).clamp(-1.0, 1.0).acos() / radius
-        if off >= 1.0 { return seen }
-        // Limb darkening, `1 - 0.6 (1 - cos)` across the disc, over its average, 0.8; the edge a little soft, so it isn't jagged.
-        let facing = (1.0 - off * off).max(0.0).sqrt()
-        let limb = (1.0 - 0.6 * (1.0 - facing)) / 0.8
-        let edge = ((1.0 - off) / 0.08).clamp(0.0, 1.0)
-        let light = sun_through(&.air, GROUND_RADIUS + EYE_HEIGHT, sun.y) * (SUN_TOP / (f32::PI * radius * radius))
-        seen + light * (limb * edge * .look.disc)
+        if .look.disc > 0.0 && off < 1.0 {
+            // Limb darkening, `1 - 0.6 (1 - cos)` across the disc, over its average, 0.8; the edge a little soft, so it isn't jagged.
+            let facing = (1.0 - off * off).max(0.0).sqrt()
+            let limb = (1.0 - 0.6 * (1.0 - facing)) / 0.8
+            let edge = ((1.0 - off) / 0.08).clamp(0.0, 1.0)
+            let light = sun_through(&.air, GROUND_RADIUS + EYE_HEIGHT, sun.y) * (SUN_TOP / (f32::PI * radius * radius))
+            seen = seen + light * (limb * edge * .look.disc)
+        }
+        seen * cloud.w + vec3(cloud.x, cloud.y, cloud.z)
+    }
+
+    /// The clouds along `dir` (a length of 1), as `clouds_along` gives them: looked up in their cube when it was made
+    /// for them, worked out for this way otherwise.
+    fn clouds_seen(&self, dir: Vec3) -> Vec4 {
+        if .clouds.technique == CloudTechnique::Off as i32 { return vec4(0.0, 0.0, 0.0, 1.0) }
+        if .clouds.technique == CloudTechnique::Volumetric as i32 { return .cloud_cube.sample_lod(dir, 0.0) as Vec4 }
+        let above = .clear.sample_lod(vec3(0.0, 1.0, 0.0), 0.0) as Vec4
+        let overhead = vec3(above.x, above.y, above.z)
+        clouds_along(dir, overhead, .bodies, .look, .clouds, &.air, &.lattice, noise::cell(dir * 4096.0, 1.0))
     }
 
     /// Which way the sun is at `hour` (0 to 24, 12 the middle of the day), for a scene whose sun is `noon` at noon
@@ -838,7 +866,12 @@ struct Side {
     pub look: SkyLook
     pub air: Transmittance
     pub source: gpu::Cube<Color<Translucent, Linear>>
+    pub clouds: Clouds
+    pub cloud_cube: gpu::Cube<Color<Translucent, Linear>>
+    pub lattice: noise::Lattice
 }
+
+impl Copy for Side {}
 
 /// A corner of the quad a side is drawn on.
 struct Square {
@@ -856,6 +889,33 @@ fn square(c: Square, s: &Side) -> gpu::Vertex<Vec2> {
 fn made(uv: Vec2, s: &Side) -> Color<ColorSpace::Linear> {
     let light = light_of(s.kind, face_direction(s.face, uv).normalized, s.bodies, s.look, &s.air)
     linear(light.x, light.y, light.z)
+}
+
+/// A pixel of a side of the cube of the sky with its clouds: the clear sky (`s.source`) along its direction, with the
+/// clouds over it, as coarse as the cube is: what the filtered levels and the irradiance are made from.
+fn with_clouds(uv: Vec2, s: &Side) -> Color<ColorSpace::Linear> {
+    let dir = face_direction(s.face, uv).normalized
+    let behind = s.source.sample_lod(dir, 0.0) as Vec4
+    let above = s.source.sample_lod(vec3(0.0, 1.0, 0.0), 0.0) as Vec4
+    let overhead = vec3(above.x, above.y, above.z)
+    let cloud = if s.clouds.technique == CloudTechnique::Volumetric as i32 {
+        s.cloud_cube.sample_lod(dir, 0.0) as Vec4
+    } else {
+        clouds_along(dir, overhead, s.bodies, s.look, s.clouds, &s.air, &s.lattice, 0.5)
+    }
+    let light = vec3(behind.x, behind.y, behind.z) * cloud.w + vec3(cloud.x, cloud.y, cloud.z)
+    linear(light.x, light.y, light.z)
+}
+
+/// A pixel of a side of the cube of the clouds, when they're `Volumetric`: marched through along its direction, the
+/// clear sky (`s.source`) lighting them from overhead.
+fn volume(uv: Vec2, s: &Side) -> Color<Translucent, ColorSpace::Linear> {
+    let dir = face_direction(s.face, uv).normalized
+    let above = s.source.sample_lod(vec3(0.0, 1.0, 0.0), 0.0) as Vec4
+    let overhead = vec3(above.x, above.y, above.z)
+    let size = s.clouds.resolution as f32
+    let cloud = clouds_along(dir, overhead, s.bodies, s.look, s.clouds, &s.air, &s.lattice, noise::gradient(uv * size))
+    cloud as Color<Translucent, ColorSpace::Linear>
 }
 
 /// The van der Corput sequence's `i`th: a number from 0 to 1, spread out the more there are.
@@ -907,9 +967,13 @@ fn filtered(uv: Vec2, s: &Side) -> Color<ColorSpace::Linear> {
 pub struct SkyMaker {
     source: gpu::Cube<Color<Translucent, Linear>>
     made: wgpu::Material<Square, Side, made::return>
+    clouds: wgpu::Material<Square, Side, with_clouds::return>
+    volume: wgpu::Material<Square, Side, volume::return>
     filter: wgpu::Material<Square, Side, filtered::return>
     mesh: wgpu::Mesh<Square>
     sky: Sky
+    /// How many pixels across a side the clouds' cube has.
+    cloud_size: i32
 }
 
 impl SkyMaker {
@@ -926,13 +990,24 @@ impl SkyMaker {
         let bodies = Bodies::of_sun(vec3(0.0, 1.0, 0.0))
         let look = SkyLook::default()
         let air: Transmittance = gpu.blank(TABLE_ACROSS, TABLE_DOWN)
+        let clear: gpu::Cube<Color<Translucent, Linear>> = gpu.cube(SKY_SIZE, 1)
+        let cloud_cube: gpu::Cube<Color<Translucent, Linear>> = gpu.cube(4, 1)
+        let mut lattice: noise::Lattice = gpu.blank(noise::LATTICE, noise::LATTICE)
+        gpu.fill(&mut lattice, (p) => noise::lattice_pixel(p))
         let mut maker = SkyMaker {
             source,
             made: wgpu::Material::new(square, made)
+            clouds: wgpu::Material::new(square, with_clouds)
+            volume: wgpu::Material::new(square, volume)
             filter: wgpu::Material::new(square, filtered)
             mesh: gpu.mesh(&corners, &[0, 1, 2, 0, 2, 3])
+            cloud_size: 4
             sky: Sky {
                 cube,
+                clear
+                clouds: Clouds::off()
+                cloud_cube
+                lattice
                 harmonics: Harmonics::of(SkyKind::Gradient, bodies, look)
                 light: SkyLight { way: bodies.sun, colour: SUN_LIGHT }
                 bodies
@@ -942,7 +1017,7 @@ impl SkyMaker {
                 fog: Fog::off()
             }
         }
-        maker.make(gpu, SkyKind::Gradient, Bodies::of_sun(vec3(0.3, 1.0, 0.15)), look)
+        maker.make(gpu, SkyKind::Gradient, Bodies::of_sun(vec3(0.3, 1.0, 0.15)), look, none)
         maker
     }
 
@@ -957,7 +1032,7 @@ impl SkyMaker {
     /// Makes a sky of `kind` with the sun and the moon of `bodies`, an atmosphere looking as `look` says, which then
     /// is what `sky` gives: for a gradient the light is the sun's, where it's said and as warm as it always was, for an
     /// atmosphere the sun's or the moon's, as the air leaves it (`Sky::light_of_bodies`).
-    pub fn make(&mut self, gpu: &mut wgpu::Gpu, kind: SkyKind, bodies: Bodies, look: SkyLook) {
+    pub fn make(&mut self, gpu: &mut wgpu::Gpu, kind: SkyKind, bodies: Bodies, look: SkyLook, clouds: Clouds?) {
         // What's left of the sun's light, for this look's ozone, marched for each of the table's pixels.
         let ozone = look.ozone
         gpu.fill(&mut self.sky.air, (p) => {
@@ -966,14 +1041,56 @@ impl SkyMaker {
             vec4(left.x, left.y, left.z, 1.0)
         })
         let air = self.sky.air
+        let cover = clouds else Clouds::off()
+        let cloudy = cover.technique != CloudTechnique::Off as i32
+        let side = Side {
+            face: 0
+            roughness: 0.0
+            kind: kind as i32
+            bodies
+            look
+            air
+            source: self.sky.clear
+            clouds: cover
+            cloud_cube: self.sky.cloud_cube
+            lattice: self.sky.lattice
+        }
+        // The clear sky; with clouds, into a cube of its own, the clouds then drawn over it into the one the levels are
+        // filtered from. The cube a pass draws into isn't bound too: a texture can't be read and drawn to in one pass.
+        let clear_into = if cloudy { self.sky.clear } else { self.source }
         for face in 0..6 {
-            // The cube it draws into isn't bound too: a texture can't be read and drawn to in one pass.
             self.made.draw(
                 gpu
-                wgpu::Face { cube: self.source, face, level: 0 }
+                wgpu::Face { cube: clear_into, face, level: 0 }
                 &self.mesh
-                Side { face, roughness: 0.0, kind: kind as i32, bodies, look, air, source: self.sky.cube }
+                Side { face, source: self.sky.cube, ..side }
             )
+        }
+        if cover.technique == CloudTechnique::Volumetric as i32 {
+            let size = cover.resolution.clamp(16, 2048)
+            if self.cloud_size != size {
+                self.sky.cloud_cube = gpu.cube(size, 1)
+                self.cloud_size = size
+            }
+            for face in 0..6 {
+                // The cube drawn to isn't read here, and can't be bound: the sky's in its place.
+                self.volume.draw(
+                    gpu
+                    wgpu::Face { cube: self.sky.cloud_cube, face, level: 0 }
+                    &self.mesh
+                    Side { face, cloud_cube: self.sky.cube, ..side }
+                )
+            }
+        }
+        if cloudy {
+            for face in 0..6 {
+                self.clouds.draw(
+                    gpu
+                    wgpu::Face { cube: self.source, face, level: 0 }
+                    &self.mesh
+                    Side { face, cloud_cube: self.sky.cloud_cube, ..side }
+                )
+            }
         }
         for level in 0..SKY_LEVELS {
             let roughness = level as f32 / (SKY_LEVELS - 1) as f32
@@ -982,7 +1099,7 @@ impl SkyMaker {
                     gpu
                     wgpu::Face { cube: self.sky.cube, face, level }
                     &self.mesh
-                    Side { face, roughness, kind: kind as i32, bodies, look, air, source: self.source }
+                    Side { face, roughness, source: self.source, cloud_cube: self.sky.cloud_cube, ..side }
                 )
             }
         }
@@ -991,6 +1108,10 @@ impl SkyMaker {
         }
         self.sky = Sky {
             cube: self.sky.cube
+            clear: self.sky.clear
+            clouds: cover
+            cloud_cube: self.sky.cloud_cube
+            lattice: self.sky.lattice
             harmonics: Harmonics::of_cube(gpu, self.source)
             light
             bodies

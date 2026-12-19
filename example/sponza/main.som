@@ -413,6 +413,7 @@ fn inspector_panel(
     dev: &mut Dev
     cards: &mut Cards
     air: &mut Atmosphere
+    clouds: &mut (scene::Clouds?)
     all: &List<Scene>
     shown_scene: usize
     frame: &mut reallife::Frame
@@ -518,6 +519,7 @@ fn inspector_panel(
 
     // The sky and the air: the same whichever renderer shows them.
     atmosphere_card(ctx, dev, air)
+    clouds_card(ctx, dev, clouds)
 
     // The real-time renderer's graphics settings, as a game's menu has them: a technique for each part of the picture, and
     // a quality for those that have one. Then the sun's shadow map.
@@ -615,6 +617,9 @@ fn main() {
     let mut rt_frame = realtime::Frame::new(&mut gpu)
     let mut air = Atmosphere::new(&mut gpu)
     air.read_env()
+    // The sky's clouds, which the Clouds card turns off and on: `SOM_CLOUDS=0` for none.
+    let mut cloud_settings = Clouds::new()
+    let mut clouds: scene::Clouds? = if cloud_settings.read_env() { cloud_settings.settings } else { none }
     // `SOM_STYLE=toon` starts in the toon renderer (`toon::passes`): flat bands and ink lines. The Graphics card on the F1 screen swaps them while it runs.
     let style_text: string? = io::get_env("SOM_STYLE")
     let mut renderers = Renderers::new(&mut gpu, if style_text == "toon" { Toon } else { Realistic })
@@ -970,7 +975,7 @@ fn main() {
         // changed, the fog thick as the haze says over the scene shown, and what the renderers look up. The paths start again.
         let scene_sun = all.get(shown_scene) else break
         let foggy = frame.models.get(frame.at) else break
-        if air.update(&mut gpu, scene_sun.sun, foggy) { frame.accumulated = 0 }
+        if air.update(&mut gpu, scene_sun.sun, foggy, clouds) { frame.accumulated = 0 }
         let sky = air.sky()
         frame.sky = sky
         frame.sun = sky.light.way
@@ -1110,6 +1115,7 @@ fn main() {
                     &mut dev
                     &mut cards
                     &mut air
+                    &mut clouds
                     &all
                     shown_scene
                     &mut frame
@@ -1121,7 +1127,18 @@ fn main() {
                 cui_scroll_end(ui.ctx)
                 cui_dock_panel_end(ui.ctx)
             }
-            dev.end(&mut ui, &mut rt_frame, &mut air, &mut viewer, viewer_image, shadow_image, &facts, &rows, &memory)
+            dev.end(
+                &mut ui
+                &mut rt_frame
+                &mut air
+                &mut clouds
+                &mut viewer
+                viewer_image
+                shadow_image
+                &facts
+                &rows
+                &memory
+            )
             ui.end_over(&mut window, &mut gpu)
         }
         if wants.scene != shown_scene { wanted = wants.scene }

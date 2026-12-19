@@ -14,7 +14,7 @@
 //!     if dev.shown {
 //!         ui.set_zoom(dev.zoom)
 //!         ui.begin(&window)
-//!         let asked = dev.show(&mut ui, &mut frame, &mut air, &mut viewer, viewer_image, shadow_image, &facts, &rows, &memory)
+//!         let asked = dev.show(&mut ui, &mut frame, &mut air, &mut clouds, &mut viewer, viewer_image, shadow_image, &facts, &rows, &memory)
 //!         ui.end_over(&mut window, &mut gpu)
 //!     }
 //!     gpu.present()
@@ -103,6 +103,7 @@ pub struct Dev {
     /// Whether the Graphics and the Atmosphere cards are open, and whether the program draws the Inspector panel itself.
     pub graphics_open: bool
     pub atmosphere_open: bool
+    pub clouds_open: bool
     pub own_inspector: bool
     /// How big the UI is, as `cui::Ui::set_zoom` has it: an editor's is compact.
     pub zoom: f32
@@ -149,6 +150,7 @@ impl Dev {
         output_view: zeroed()
         graphics_open: true
         atmosphere_open: true
+        clouds_open: true
         own_inspector: false
         zoom: 1.0
         gtao: realtime::Gtao::default()
@@ -1032,6 +1034,7 @@ impl Dev {
         ui: &mut cui::Ui
         rt: &mut realtime::Frame
         air: &mut Atmosphere
+        clouds: &mut (scene::Clouds?)
         viewer: &mut debug::Viewer
         viewer_image: usize
         shadow_image: usize
@@ -1040,7 +1043,7 @@ impl Dev {
         memory: &List<wgpu::Held>
     ) -> Asked {
         let asked = .begin(ui, facts)
-        .end(ui, rt, air, viewer, viewer_image, shadow_image, facts, rows, memory)
+        .end(ui, rt, air, clouds, viewer, viewer_image, shadow_image, facts, rows, memory)
         asked
     }
 
@@ -1161,6 +1164,7 @@ impl Dev {
         ui: &mut cui::Ui
         rt: &mut realtime::Frame
         air: &mut Atmosphere
+        clouds: &mut (scene::Clouds?)
         viewer: &mut debug::Viewer
         viewer_image: usize
         shadow_image: usize
@@ -1176,6 +1180,7 @@ impl Dev {
             stack.gap = 8.0
             cui_box_begin(ctx, &stack)
             atmosphere_card(ctx, self, air)
+            clouds_card(ctx, self, clouds)
             graphics_card(ctx, self, rt)
             cui_box_end(ctx)
             shadow_map_picture(ctx, rt, shadow_image)
@@ -1278,7 +1283,7 @@ pub fn shadow_map_picture(ctx: CuiCtx, rt: &realtime::Frame, shadow_image: usize
 }
 
 /// The air's settings, as the sky and the fog take them: which sky, the time of day and the look for an atmosphere (`sky_look_options`), how thick the haze is, how bright the shafts of light in it
-/// and how broken up into clouds. A card for the Inspector panel, among others in a column.
+/// and how broken up into patches the fog is. A card for the Inspector panel, among others in a column.
 pub fn atmosphere_card(ctx: CuiCtx, dev: &mut Dev, air: &mut Atmosphere) {
     let plain: CuiPropOpts = zeroed()
     if card_begin(ctx, "Atmosphere", "", &mut dev.atmosphere_open) {
@@ -1333,7 +1338,7 @@ pub fn atmosphere_card(ctx: CuiCtx, dev: &mut Dev, air: &mut Atmosphere) {
 }
 
 /// An atmosphere's look (`scene::SkyLook`): how bright the sky is and how much light scatters more than once, the ozone, and how far a sunset and a sunrise are pushed from Earth's
-/// air (when it's dusk, the wide glow, the warm aerosols, the saturation), the sun's disc, the moon's light and face, the stars; and buttons back to the default look and to Earth's air as it is.
+/// air (when it's dusk, the wide glow, the warm aerosols, the saturation), the sun's disc, the moon's light and face, the stars, the clouds; and buttons back to the default look and to Earth's air as it is.
 fn sky_look_options(ctx: CuiCtx, look: &mut scene::SkyLook) {
     let mut l = *look
     post_slider(ctx, "Sky brightness", &mut l.brightness, 0.0, 4.0, 0.05)
@@ -1374,6 +1379,51 @@ fn sky_look_options(ctx: CuiCtx, look: &mut scene::SkyLook) {
     if cui_button_ex(ctx, "Prettier sunsets", &plain) { l = scene::SkyLook::default() }
     if cui_button_ex(ctx, "Earth's air", &plain) { l = scene::SkyLook::physical() }
     *look = l
+}
+
+/// The sky's clouds, as a card for the Inspector panel beside the Atmosphere's: whether there are any (`none` for none, which a game
+/// with a `Clouds` component has by taking it away), how they're drawn, from the cheapest, with how many steps for the two that march
+/// (Low, Medium, High), and what they're like.
+pub fn clouds_card(ctx: CuiCtx, dev: &mut Dev, clouds: &mut (scene::Clouds?)) {
+    if card_begin(ctx, "Clouds", "", &mut dev.clouds_open) {
+        card_body_begin(ctx)
+        let mut on = *clouds != none
+        let plain: CuiPropOpts = zeroed()
+        if cui_prop_bool_ex(ctx, "On", &mut on, &plain) { *clouds = if on { scene::Clouds::default() } else { none } }
+        let shown = *clouds
+        if shown { *clouds = cloud_options(ctx, shown) }
+        card_body_end(ctx)
+    }
+    card_end(ctx)
+}
+
+/// The options of clouds there are: how they're drawn and what they're like.
+fn cloud_options(ctx: CuiCtx, clouds: scene::Clouds) -> scene::Clouds {
+    let mut c = clouds
+    let names: [cstr; 4] = ["Flat", "Layer", "Relief (2.5D)", "Volumetric"]
+    let qualities: [cstr; 3] = ["Low", "Medium", "High"]
+    let mut quality = c.quality()
+    let at = (c.technique - 1).max(0)
+    let marched = c.technique() == scene::CloudTechnique::Relief || c.technique() == scene::CloudTechnique::Volumetric
+    let chosen = choose_with(ctx, "Technique", &names, at, &qualities, &mut quality, marched)
+    let technique = scene::cloud_technique_at(chosen + 1)
+    if technique != c.technique() || quality != c.quality() { c = c.with_technique(technique).at_quality(quality) }
+    cui_push_id(ctx, "clouds")
+    post_slider(ctx, "Cover", &mut c.cover, 0.0, 1.0, 0.01)
+    post_slider(ctx, "Base", &mut c.height, 200.0, 8000.0, 10.0)
+    if marched { post_slider(ctx, "Depth", &mut c.depth, 100.0, 6000.0, 10.0) }
+    post_slider(ctx, "Size", &mut c.size, 200.0, 20000.0, 10.0)
+    post_slider(ctx, "Density", &mut c.density, 0.05, 5.0, 0.01)
+    let mut wind_opts: CuiPropOpts = zeroed()
+    wind_opts.min = -100.0
+    wind_opts.max = 100.0
+    wind_opts.step = 0.1
+    wind_opts.format = "%.1f"
+    wind_opts.tooltip = "how far the clouds drift in an hour of the day, in kilometres, across and along"
+    let mut wind = c.wind
+    if cui_prop_vec_ex(ctx, "Wind", &mut wind.x, 2, &wind_opts) { c.wind = wind }
+    cui_pop_id(ctx)
+    c
 }
 
 /// One row of the CPU panel: its name, its time in a column of a width of its own, a bar of its share of the longest, and below it what more there is to say. A row that only waits is faint.
