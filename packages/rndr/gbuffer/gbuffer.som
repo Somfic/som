@@ -52,13 +52,10 @@ pub struct Surface {
     /// Words, as a render target takes at most 8 items: `albedo` (10 bits of each colour),
     /// `normal`, `shading_normal`, and `metallic`, `roughness`, `occlusion` and `diffuse_transmission_amount`.
     pub first: Vec4i
-    /// More: a spare word; `specular_amount`, `coat_amount`, `coat_roughness_amount` and
-    /// `sheen_roughness_amount`; `specular_tint` and `film_amount`; `sheen_tint` and
-    /// `film_thickness_amount`.
-    pub second: Vec4i
-    /// More still, two words: `transmission_amount`, `anisotropy_amount` and `scatter_tint`; and
-    /// `anisotropy_direction`.
-    pub third: Vec2i
+    /// The extras (`Lobes`), four words: `specular_amount`, `coat_amount`, `coat_roughness_amount` and
+    /// `sheen_roughness_amount`; `specular_tint` and `sheen_tint`; `film_amount`, `film_thickness_amount` and
+    /// `anisotropy_direction`; `transmission_amount`, `anisotropy_amount` and `scatter_tint`.
+    pub extra: Vec4i
 }
 
 impl Copy for Surface {}
@@ -118,52 +115,52 @@ impl Core {
 /// The words of a pixel's material beyond its core (`Core`): how much of each of the material's extras (specular, clear coat, sheen, a thin film, transmission, scatter, a stretched highlight) its pictures leave there.
 @Copy
 pub struct Lobes {
-    pub second: Vec4i
-    pub third: Vec2i
+    pub extra: Vec4i
 }
 
 impl Lobes {
     /// How much of the material's `specular` its picture leaves here, 0 to 1.
-    pub fn specular_amount(&self) -> f32 = (.second.y as u32 & 255) as f32 / 255.0
+    pub fn specular_amount(&self) -> f32 = (.extra.x as u32 & 255) as f32 / 255.0
 
     /// How much of the material's `coat` its picture leaves here.
-    pub fn coat_amount(&self) -> f32 = ((.second.y as u32 >> 8) & 255) as f32 / 255.0
+    pub fn coat_amount(&self) -> f32 = ((.extra.x as u32 >> 8) & 255) as f32 / 255.0
 
     /// How much of the material's `coat_roughness` its picture leaves here.
-    pub fn coat_roughness_amount(&self) -> f32 = ((.second.y as u32 >> 16) & 255) as f32 / 255.0
+    pub fn coat_roughness_amount(&self) -> f32 = ((.extra.x as u32 >> 16) & 255) as f32 / 255.0
 
     /// How much of the material's `sheen_roughness` its picture leaves here.
-    pub fn sheen_roughness_amount(&self) -> f32 = (.second.y as u32 >> 24) as f32 / 255.0
+    pub fn sheen_roughness_amount(&self) -> f32 = (.extra.x as u32 >> 24) as f32 / 255.0
 
     /// How much of each colour of the material's `specular_color` its picture leaves here.
-    pub fn specular_tint(&self) -> Color<ColorSpace::Linear> = unpack_rgb8(.second.z as u32)
+    pub fn specular_tint(&self) -> Color<ColorSpace::Linear> = unpack_565(.extra.y as u32 & 65535)
 
     /// How much of the material's `film` its picture leaves here.
-    pub fn film_amount(&self) -> f32 = (.second.z as u32 >> 24) as f32 / 255.0
+    pub fn film_amount(&self) -> f32 = (.extra.z as u32 & 255) as f32 / 255.0
 
     /// How much of each colour of the material's `sheen_color` its picture leaves here.
-    pub fn sheen_tint(&self) -> Color<ColorSpace::Linear> = unpack_rgb8(.second.w as u32)
+    pub fn sheen_tint(&self) -> Color<ColorSpace::Linear> = unpack_565(.extra.y as u32 >> 16)
 
     /// How far between the material's thinnest and thickest film its picture puts it here.
-    pub fn film_thickness_amount(&self) -> f32 = (.second.w as u32 >> 24) as f32 / 255.0
+    pub fn film_thickness_amount(&self) -> f32 = ((.extra.z as u32 >> 8) & 255) as f32 / 255.0
 
     /// How much of the material's `transmission` its picture leaves here.
-    pub fn transmission_amount(&self) -> f32 = (.third.x as u32 & 255) as f32 / 255.0
+    pub fn transmission_amount(&self) -> f32 = (.extra.w as u32 & 255) as f32 / 255.0
 
     /// How much of each colour of the material's `scatter_color` its picture leaves here: 5, 6
     /// and 5 bits.
-    pub fn scatter_tint(&self) -> Color<ColorSpace::Linear> {
-        let word = .third.x as u32 >> 16
-        linear((word & 31) as f32 / 31.0, ((word >> 5) & 63) as f32 / 63.0, ((word >> 11) & 31) as f32 / 31.0)
-    }
+    pub fn scatter_tint(&self) -> Color<ColorSpace::Linear> = unpack_565(.extra.w as u32 >> 16)
 
     /// How stretched the highlight is here, 0 to 1: the material's strength with its picture's say
     /// in it, which is all of it, not a share.
-    pub fn anisotropy_amount(&self) -> f32 = ((.third.x as u32 >> 8) & 255) as f32 / 255.0
+    pub fn anisotropy_amount(&self) -> f32 = ((.extra.w as u32 >> 8) & 255) as f32 / 255.0
 
-    /// The way it's stretched, in the world, a length of 1: only worth reading where there's some
+    /// The way it's stretched, in the world, a length of 1: its angle (16 bits) in the frame of `normal`, the way the triangle faces (`frame_of`), the frame it was packed in. Only worth reading where there's some
     /// `anisotropy_amount`.
-    pub fn anisotropy_direction(&self) -> Vec3 = unpack_normal(.third.y as u32)
+    pub fn anisotropy_direction(&self, normal: Vec3) -> Vec3 {
+        let (across, down) = frame_of(normal)
+        let angle = (.extra.z as u32 >> 16) as f32 / 65535.0 * 6.2831855 - 3.1415927
+        across * angle.cos() + down * angle.sin()
+    }
 
     /// What the surface here is made of: `base`, the factors of its material, with this pixel's
     /// colour, metal and roughness (`core`), and its pictures' share of the rest.
@@ -220,7 +217,7 @@ impl Surface {
     pub fn core(&self) -> Core = Core { words: .first }
 
     /// The words of its extras, which what it says of them is read from.
-    pub fn lobes(&self) -> Lobes = Lobes { second: .second, third: .third }
+    pub fn lobes(&self) -> Lobes = Lobes { extra: .extra }
 
     /// A pixel with nothing in it: part 0, and nothing else to say.
     pub fn sky() -> Surface {
@@ -231,8 +228,7 @@ impl Surface {
             triangle: 0
             glow: 0
             first: words(0, 0, 0, 0)
-            second: words(0, 0, 0, 0)
-            third: Vector::new([0, 0])
+            extra: words(0, 0, 0, 0)
         }
     }
 
@@ -303,7 +299,7 @@ impl Surface {
 
     /// The way it's stretched, in the world, a length of 1: only worth reading where there's some
     /// `anisotropy_amount`.
-    pub fn anisotropy_direction(&self) -> Vec3 = .lobes().anisotropy_direction()
+    pub fn anisotropy_direction(&self) -> Vec3 = .lobes().anisotropy_direction(.core().normal())
 
     /// The surface with its colour multiplied by `by` (in linear light): what a look (`Look`) darkens, stains and tints it by. Which of its material's kinds it is stays.
     pub fn tinted(&self, by: Vec3) -> Surface {
@@ -370,21 +366,6 @@ mod fn pack_colour(c: Vec3) -> u32 {
     r | (g << 10) | (b << 20)
 }
 
-/// `c`, each colour from 0 to 1, in the low 24 bits of a word: a byte of each.
-fn pack_rgb8(c: Vec3) -> u32 {
-    let r = (c.x.clamp(0.0, 1.0) * 255.0 + 0.5) as u32
-    let g = (c.y.clamp(0.0, 1.0) * 255.0 + 0.5) as u32
-    let b = (c.z.clamp(0.0, 1.0) * 255.0 + 0.5) as u32
-    r | (g << 8) | (b << 16)
-}
-
-/// What `pack_rgb8` made `word` of.
-fn unpack_rgb8(word: u32) -> Color<ColorSpace::Linear> = linear(
-    (word & 255) as f32 / 255.0
-    ((word >> 8) & 255) as f32 / 255.0
-    ((word >> 16) & 255) as f32 / 255.0
-)
-
 /// Four words as a render target's item.
 mod fn words(a: u32, b: u32, c: u32, d: u32) -> Vec4i = Vector::new([a as i32, b as i32, c as i32, d as i32])
 
@@ -427,6 +408,28 @@ fn unpack_glow(word: u32) -> Color<ColorSpace::Linear> {
     let scale = ((power - 9.0) * 0.6931472).exp() / 255.0
     linear((word & 255) as f32 * scale, ((word >> 8) & 255) as f32 * scale, ((word >> 16) & 255) as f32 * scale)
 }
+
+/// A frame for the plane `n`, a length of 1, is the normal of: two lengths of 1 across it, square to each other, which turn smoothly with `n` (Duff et al.'s).
+fn frame_of(n: Vec3) -> (Vec3, Vec3) {
+    let sign = if n.z >= 0.0 { 1.0 } else { -1.0 }
+    let a = -1.0 / (sign + n.z)
+    let b = n.x * n.y * a
+    (vec3(1.0 + sign * n.x * n.x * a, sign * b, -sign * n.x), vec3(b, sign + n.y * n.y * a, -n.y))
+}
+
+/// `direction`, a length of 1 across the plane of `normal_word` (`pack_normal`), as its angle in that plane's frame (`frame_of`), in 16 bits.
+fn pack_angle(direction: Vec3, normal_word: u32) -> u32 {
+    let (across, down) = frame_of(unpack_normal(normal_word))
+    let angle = direction.dot(down).atan2(direction.dot(across))
+    ((angle + 3.1415927) / 6.2831855 * 65535.0 + 0.5).clamp(0.0, 65535.0) as u32
+}
+
+/// What `pack_565` made the low 16 bits of `word` of.
+fn unpack_565(word: u32) -> Color<ColorSpace::Linear> = linear(
+    (word & 31) as f32 / 31.0
+    ((word >> 5) & 63) as f32 / 63.0
+    ((word >> 11) & 31) as f32 / 31.0
+)
 
 /// Which side of 0 `x` is, as 1 or -1.
 fn side(x: f32) -> f32 = if x >= 0.0 { 1.0 } else { -1.0 }
@@ -881,6 +884,7 @@ pub fn surface(p: Passed, draw: &Draw) -> Surface {
     let stretch_direction = if way.length > 0.00001 { way.normalized } else { tangents.t }
     let occlusion = 1.0 + draw.occlusion * (occluded.r - 1.0)
     let glow = glowing.rgb.to_linear() * draw.glows
+    let normal_word = pack_normal(p.normal.normalized)
     Surface {
         position: p.position
         motion: p.position - p.before
@@ -890,20 +894,17 @@ pub fn surface(p: Passed, draw: &Draw) -> Surface {
         first: words(
             pack_colour((texel.rgb.to_linear() * draw.tint) as Vec3 * p.color * stone_shade(draw, uv, uv1, &g))
                 | (variant << 30)
-            pack_normal(p.normal.normalized)
+            normal_word
             pack_normal(bent(&p, draw, here, across, down))
             pack_made(metal_rough.b * draw.metallic, metal_rough.g * draw.roughness, occlusion)
                 | (byte(diffuse_transmission.a) << 24)
         )
-        second: words(
-            0
+        extra: words(
             byte(specular.a) | (byte(coat.r) << 8) | (byte(coat_roughness.g) << 16) | (byte(sheen_roughness.a) << 24)
-            pack_rgb8(specular_colour.rgb.to_linear() as Vec3) | (byte(film.r) << 24)
-            pack_rgb8(sheen_colour.rgb.to_linear() as Vec3) | (byte(film_thickness.g) << 24)
-        )
-        third: Vector::new([(
+            pack_565(specular_colour.rgb.to_linear() as Vec3) | (pack_565(sheen_colour.rgb.to_linear() as Vec3) << 16)
+            byte(film.r) | (byte(film_thickness.g) << 8) | (pack_angle(stretch_direction, normal_word) << 16)
             byte(transmission.r) | (byte(stretch_strength) << 8) | (pack_565(scatter_colour as Vec3) << 16)
-        ) as i32, pack_normal(stretch_direction) as i32])
+        )
     }
 }
 
@@ -1325,8 +1326,7 @@ pub struct Surfaces {
     pub triangle: gpu::Texture<u32>
     pub glow: gpu::Texture<u32>
     pub first: gpu::Texture<Vec4i>
-    pub second: gpu::Texture<Vec4i>
-    pub third: gpu::Texture<Vec2i>
+    pub extra: gpu::Texture<Vec4i>
 }
 
 impl Surfaces {
@@ -1347,7 +1347,7 @@ impl Surfaces {
     pub fn core(&self, p: Vec2i) -> Core = Core { words: .first.get(p) }
 
     /// The words of the extras pixel `p` shows (`Lobes`).
-    pub fn lobes(&self, p: Vec2i) -> Lobes = Lobes { second: .second.get(p), third: .third.get(p) }
+    pub fn lobes(&self, p: Vec2i) -> Lobes = Lobes { extra: .extra.get(p) }
 
     /// The light pixel `p` gives out of itself, whatever lights it.
     pub fn glow(&self, p: Vec2i) -> Color<ColorSpace::Linear> = unpack_glow(.glow.get(p))
@@ -1389,8 +1389,7 @@ impl Surfaces {
             triangle: .triangle.get(p)
             glow: .glow.get(p)
             first: .first.get(p)
-            second: .second.get(p)
-            third: .third.get(p)
+            extra: .extra.get(p)
         }
     }
 }
