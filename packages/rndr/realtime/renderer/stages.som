@@ -175,6 +175,8 @@ mod fn post_stage(gpu: &mut wgpu::Gpu) -> pipeline::Stage<realtime::Frame> {
 /// Whether anything of the renderer itself is looked at this frame: a view of how many times pixels are drawn, the shadow map, the probes.
 mod fn is_inspecting(frame: &realtime::Frame) -> bool = frame.view == realtime::SHOW_OVERDRAW
     || frame.view == realtime::SHOW_LAYERS
+    || frame.view == realtime::SHOW_QUADS
+    || frame.view == realtime::SHOW_QUADS_SEEN
     || frame.inspect.show_shadow_map
     || frame.inspect.show_probes
     || !frame.inspect.gizmos.is_empty
@@ -185,6 +187,8 @@ pub fn inspect_stage(gpu: &mut wgpu::Gpu) -> pipeline::Stage<realtime::Frame> {
     stage.when(is_inspecting)
     gpu.set_owner("pass: Overdraw")
     stage.add(inspect::Overdraw::new())
+    gpu.set_owner("pass: QuadOverdraw")
+    stage.add(inspect::QuadOverdraw::new(gpu))
     gpu.set_owner("pass: ShadowPicture")
     stage.add(inspect::ShadowPicture::new(gpu))
     gpu.set_owner("pass: ProbeOverlay")

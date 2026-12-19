@@ -30,6 +30,7 @@ impl pipeline::Pass<realtime::Frame> for Display {
         let specular = &frame.indirect.specular
         let occlusion = &frame.indirect.occlusion
         let counts = frame.inspect.overdraw
+        let quads = frame.inspect.quads
         let tonemap = frame.shown_tonemap() as u32
         self.time.begin(gpu)
         if frame.view == realtime::SHOW_INDIRECT {
@@ -45,6 +46,8 @@ impl pipeline::Pass<realtime::Frame> for Display {
             gpu.fullscreen((frag) => post::plain(occlusion.sample(frag.uv)))
         } else if frame.view == realtime::SHOW_OVERDRAW || frame.view == realtime::SHOW_LAYERS {
             gpu.fullscreen((frag) => post::plain(inspect::heat(counts.sample(frag.uv).r)))
+        } else if frame.view == realtime::SHOW_QUADS || frame.view == realtime::SHOW_QUADS_SEEN {
+            gpu.fullscreen((frag) => post::plain(inspect::heat(quads.sample(frag.uv).x)))
         } else {
             // The film curve and the grade (`post::Grade`: none unless the settings say) at the picture's size, then smoothly between its pixels, which are fewer
             // than the window's when the picture is made at less than its size, with the grain at the window's.

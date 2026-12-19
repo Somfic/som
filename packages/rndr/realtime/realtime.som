@@ -98,6 +98,11 @@ pub @const SHOW_OVERDRAW: i32 = 3
 
 pub @const SHOW_LAYERS: i32 = 4
 
+/// How many 2 by 2 quads of pixels each quad is launched by (`quads.som`), as a GPU shades a triangle's pixels a quad at a time, a quad any of whose pixels it covers whole: every triangle over the quad, or only the triangles that are seen in it.
+pub @const SHOW_QUADS: i32 = 5
+
+pub @const SHOW_QUADS_SEEN: i32 = 6
+
 /// How many pixels across and down the picture of the shadow map is.
 pub @const PICTURE_SIZE: i32 = 256
 
@@ -370,6 +375,24 @@ impl Gizmos {
     }
 }
 
+/// What the quads of a picture came to, as `inspect::QuadOverdraw` counted them: how many quads the triangles launched in all, how many pixels of them they cover (a quad is 4,
+/// so what is left over is shaded for nothing: `covered / (4 * launched)` is how little of the work is wasted), and the same for the quads where a triangle is seen.
+@Copy
+pub struct QuadSums {
+    pub launched: u32
+    pub covered: u32
+    pub seen: u32
+    pub seen_covered: u32
+}
+
+impl QuadSums {
+    /// The share of the pixels shaded that are drawn, of all quads launched: 1 if every quad is covered whole.
+    pub fn efficiency(&self) -> f32 = if .launched == 0 { 1.0 } else { .covered as f32 / (4.0 * .launched as f32) }
+
+    /// The same of the quads where a triangle is seen: what a G-buffer drawn after a prepass shades.
+    pub fn efficiency_seen(&self) -> f32 = if .seen == 0 { 1.0 } else { .seen_covered as f32 / (4.0 * .seen as f32) }
+}
+
 /// What a panel asks to see of the renderer's insides, and what is drawn for it.
 pub struct Inspect {
     /// Whether the shadow map is drawn as a picture, `Frame::shadow_picture`, for a panel to show.
@@ -379,6 +402,9 @@ pub struct Inspect {
     pub shadow_map_target: gpu::Texture<Color>
     /// How many fragments were drawn to each pixel, in `x`, while the view is `SHOW_OVERDRAW` or `SHOW_LAYERS`.
     pub overdraw: gpu::Texture<Color<Translucent, Linear>>
+    /// How many quads were launched at each pixel's quad, in `x`, while the view is `SHOW_QUADS` or `SHOW_QUADS_SEEN`, and what the whole picture came to (`QuadSums`), a frame or so late.
+    pub quads: gpu::Texture<Vec4, gpu::Half>
+    pub quad_sums: QuadSums
     /// Lines, capsules and balls drawn over the picture, by whatever program has something to look at (`Gizmos`).
     pub gizmos: Gizmos
 }
@@ -390,6 +416,8 @@ impl Inspect {
             show_probes: false
             shadow_map_target: gpu.blank(PICTURE_SIZE, PICTURE_SIZE)
             overdraw: gpu.blank(1, 1)
+            quads: gpu.blank(1, 1)
+            quad_sums: QuadSums { launched: 0, covered: 0, seen: 0, seen_covered: 0 }
             gizmos: Gizmos::new(gpu)
         }
     }

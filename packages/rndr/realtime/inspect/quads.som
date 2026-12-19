@@ -1,0 +1,328 @@
+// How many 2 by 2 quads of pixels the model's triangles launch at each place: what the window shows for `SHOW_QUADS` and `SHOW_QUADS_SEEN`.
+//
+// A GPU shades a triangle's pixels a quad at a time (a pixel's derivatives are the differences with its neighbours in the quad), so a triangle that
+// covers one pixel of a quad shades all four, the other three for nothing: a thin or a small triangle costs what its pixels don't show, up to four times
+// over. A fragment shader can't see its quad, so this finds the quads from the triangles themselves: a thread (of `QUAD_SLICES` for each triangle) goes
+// down the quads a triangle's box holds and tests the middles of their four pixels, as the rasteriser does, and adds 1 to a quad it covers any of. It is
+// the picture of a draw with every triangle that faces the camera (`Material::cull_back`) and no depth test, as `SHOW_LAYERS` is for pixels: `SHOW_QUADS` as
+// launched by all of them, `SHOW_QUADS_SEEN` by those only that are seen in some pixel of the quad (their depth there is the G-buffer's), which is what
+// a G-buffer drawn after a prepass shades. Skinned characters aren't in it, nor is glass, nor a mesh that moves between frames.
+
+/// How many threads go down the quads of one triangle, each a row of them in turn: a triangle that covers the picture isn't one thread's work.
+@const QUAD_SLICES: usize = 32
+
+/// How near, as a share of what the G-buffer has there, a triangle's depth at a pixel must be to be the one that is seen, and how much more.
+@const SEEN_NEARNESS: f32 = 0.003
+
+@const SEEN_LEAST: f32 = 0.001
+
+/// What is left of a triangle in front of the camera's near plane: up to four corners in the order round it, `count` of them (0 for nothing left); a triangle's
+/// three, with the first again for the fourth.
+struct Cut {
+    a: Vec3
+    b: Vec3
+    c: Vec3
+    d: Vec3
+    count: u32
+}
+
+/// Where the edge from `a` to `b` crosses the plane `near` ahead of the camera, `ahead_a` and `ahead_b` ahead of it.
+fn crossing(a: Vec3, b: Vec3, ahead_a: f32, ahead_b: f32, near: f32) -> Vec3 {
+    let t = (near - ahead_a) / (ahead_b - ahead_a)
+    a + (b - a) * t
+}
+
+/// The corners `u`, `v` and `w` (their distances ahead `hu`, `hv` and `hw`), round the way they were, with `u` the one in front if `in_front` is 1, and `w`
+/// the one behind if it is 2, cut at the near plane.
+fn cut_round(u: Vec3, v: Vec3, w: Vec3, hu: f32, hv: f32, hw: f32, near: f32, in_front: u32) -> Cut {
+    if in_front == 1 {
+        Cut { a: u, b: crossing(u, v, hu, hv, near), c: crossing(w, u, hw, hu, near), d: u, count: 3 }
+    } else {
+        Cut { a: u, b: v, c: crossing(v, w, hv, hw, near), d: crossing(w, u, hw, hu, near), count: 4 }
+    }
+}
+
+/// The part of the triangle `a`, `b`, `c` in front of the near plane of `camera`.
+fn cut(a: Vec3, b: Vec3, c: Vec3, camera: gpu::Camera) -> Cut {
+    let near = camera.near
+    let ha = (a - camera.eye).dot(camera.forward)
+    let hb = (b - camera.eye).dot(camera.forward)
+    let hc = (c - camera.eye).dot(camera.forward)
+    let mask = (if ha >= near { 1 } else { 0 }) + (if hb >= near { 2 } else { 0 }) + (if hc >= near { 4 } else { 0 })
+    if mask == 7 { return Cut { a, b, c, d: a, count: 3 } }
+    if mask == 0 { return Cut { a, b, c, d: a, count: 0 } }
+    // The one in front, or the one behind, first or last as `cut_round` wants it, the others after it in the order they were.
+    if mask == 1 { return cut_round(a, b, c, ha, hb, hc, near, 1) }
+    if mask == 2 { return cut_round(b, c, a, hb, hc, ha, near, 1) }
+    if mask == 4 { return cut_round(c, a, b, hc, ha, hb, near, 1) }
+    if mask == 3 { return cut_round(a, b, c, ha, hb, hc, near, 2) }
+    if mask == 5 { return cut_round(c, a, b, hc, ha, hb, near, 2) }
+    cut_round(b, c, a, hb, hc, ha, near, 2)
+}
+
+/// How far `x`, `y` is to the left of the edge from `ax`, `ay` to `bx`, `by`: more than 0 on the inside of one that goes round anticlockwise.
+fn edge(ax: f32, ay: f32, bx: f32, by: f32, x: f32, y: f32) -> f32 = (bx - ax) * (y - ay) - (by - ay) * (x - ax)
+
+/// Whether the point `x`, `y` is inside the corners `p0` to `p3` of a convex polygon, which go round as `sign` says (1 for anticlockwise): on an edge is inside.
+fn inside(p0: Vec3, p1: Vec3, p2: Vec3, p3: Vec3, sign: f32, x: f32, y: f32) -> bool {
+    sign * edge(p0.x, p0.y, p1.x, p1.y, x, y) >= 0.0
+        && sign * edge(p1.x, p1.y, p2.x, p2.y, x, y) >= 0.0
+        && sign * edge(p2.x, p2.y, p3.x, p3.y, x, y) >= 0.0
+        && sign * edge(p3.x, p3.y, p0.x, p0.y, x, y) >= 0.0
+}
+
+/// How far ahead of `camera` the plane of the triangle with corner `a` and `normal` is at pixel `px`, `py` of a picture `width` by `height`; 0 if it is edge on.
+fn plane_depth(a: Vec3, normal: Vec3, camera: gpu::Camera, px: i32, py: i32, width: f32, height: f32) -> f32 {
+    let way = camera.pixel_direction(px as f32, py as f32, width, height)
+    let along = way.dot(normal)
+    if along.abs() < 0.000000000001 { return 0.0 }
+    (a - camera.eye).dot(normal) / along * way.dot(camera.forward)
+}
+
+/// Adds to `launched` and `seen` (a quad each, `quads_across` to a row) the quads that the triangle `tri` launches, by the rows of them that `slice` of `QUAD_SLICES`
+/// has, and to `sums` what they come to: the quads launched (item 0), the pixels they cover (1), the quads with a pixel where the triangle is seen (2) and those pixels (3).
+/// `depth_at` says how far ahead of the camera what is seen at a pixel is, 0 or less if nothing is. A triangle that faces away launches nothing.
+fn launch<D: fn(Vec2i) -> f32>(
+    tri: ray::Triangle
+    slice: usize
+    camera: gpu::Camera
+    width: i32
+    height: i32
+    quads_across: usize
+    launched: &gpu::Atomic<u32>
+    seen: &gpu::Atomic<u32>
+    sums: &gpu::Atomic<u32>
+    depth_at: D
+) {
+    let normal = (tri.b - tri.a).cross(tri.c - tri.a)
+    if normal.dot(camera.eye - tri.a) <= 0.0 { return }
+    let polygon = cut(tri.a, tri.b, tri.c, camera)
+    if polygon.count == 0 { return }
+    let w = width as f32
+    let h = height as f32
+    let p0 = camera.project(polygon.a, w, h)
+    let p1 = camera.project(polygon.b, w, h)
+    let p2 = camera.project(polygon.c, w, h)
+    let p3 = camera.project(polygon.d, w, h)
+    let area = (p0.x * p1.y - p1.x * p0.y)
+        + (p1.x * p2.y - p2.x * p1.y)
+        + (p2.x * p3.y - p3.x * p2.y)
+        + (p3.x * p0.y - p0.x * p3.y)
+    if area.abs() < 0.000001 { return }
+    let sign = if area > 0.0 { 1.0 } else { -1.0 }
+    // The pixels whose middles the polygon's box holds, and the quads those are in.
+    let low_x = p0.x.min(p1.x).min(p2.x).min(p3.x)
+    let high_x = p0.x.max(p1.x).max(p2.x).max(p3.x)
+    let low_y = p0.y.min(p1.y).min(p2.y).min(p3.y)
+    let high_y = p0.y.max(p1.y).max(p2.y).max(p3.y)
+    let last_x = (high_x - 0.5).ceil().min(w - 1.0)
+    let last_y = (high_y - 0.5).ceil().min(h - 1.0)
+    if last_x < 0.0 || last_y < 0.0 { return }
+    let first_x = ((low_x - 0.5).floor().max(0.0) as i32) >> 1
+    let first_y = ((low_y - 0.5).floor().max(0.0) as i32) >> 1
+    let to_x = (last_x as i32) >> 1
+    let to_y = (last_y as i32) >> 1
+    let mut launched_here: u32 = 0
+    let mut covered_here: u32 = 0
+    let mut seen_here: u32 = 0
+    let mut seen_covered_here: u32 = 0
+    let mut qy = first_y + slice as i32
+    while qy <= to_y {
+        for qx in first_x..to_x + 1 {
+            let mut covered: u32 = 0
+            let mut shown: u32 = 0
+            for k in 0..4 {
+                let px = qx * 2 + (k & 1)
+                let py = qy * 2 + (k >> 1)
+                if px < width && py < height {
+                    if inside(p0, p1, p2, p3, sign, px as f32 + 0.5, py as f32 + 0.5) {
+                        covered += 1
+                        let there = depth_at(vec2i(px, py))
+                        if there > 0.0 {
+                            let here = plane_depth(tri.a, normal, camera, px, py, w, h)
+                            if (here - there).abs() <= there * SEEN_NEARNESS + SEEN_LEAST { shown += 1 }
+                        }
+                    }
+                }
+            }
+            if covered > 0 {
+                let q = qy as usize * quads_across + qx as usize
+                if q < launched.len && q < seen.len {
+                    launched.add(q, 1)
+                    launched_here += 1
+                    covered_here += covered
+                    if shown > 0 {
+                        seen.add(q, 1)
+                        seen_here += 1
+                        seen_covered_here += shown
+                    }
+                }
+            }
+        }
+        qy += QUAD_SLICES as i32
+    }
+    if 3 < sums.len && launched_here > 0 {
+        sums.add(0, launched_here)
+        sums.add(1, covered_here)
+        sums.add(2, seen_here)
+        sums.add(3, seen_covered_here)
+    }
+}
+
+/// The world-space triangles of `model` that a G-buffer draws, as the real-time renderer draws them: those of the parts that aren't glass, a part that is seen from
+/// both sides with each triangle again the other way round, so that facing the camera is what says which is drawn. One degenerate triangle for none, as a buffer has an item at least.
+fn drawn_triangles(model: &scene::Model) -> List<ray::Triangle> {
+    let mut list: List<ray::Triangle> = List::empty()
+    for placed in &model.scene.placed {
+        let sides = model.sides.get(placed.tag as usize) else continue
+        if *sides == 0 { continue }
+        let mesh = model.scene.meshes.get(placed.mesh as usize) else continue
+        for t in 0..mesh.indices.len / 3 {
+            let ia = mesh.indices.get(3 * t) else break
+            let ib = mesh.indices.get(3 * t + 1) else break
+            let ic = mesh.indices.get(3 * t + 2) else break
+            let pa = mesh.positions.get(*ia as usize) else continue
+            let pb = mesh.positions.get(*ib as usize) else continue
+            let pc = mesh.positions.get(*ic as usize) else continue
+            let a = (placed.transform * vec4(pa.x, pa.y, pa.z, 1.0)).xyz
+            let b = (placed.transform * vec4(pb.x, pb.y, pb.z, 1.0)).xyz
+            let c = (placed.transform * vec4(pc.x, pc.y, pc.z, 1.0)).xyz
+            list.push(ray::Triangle { a, b, c })
+            if *sides == 2 { list.push(ray::Triangle { a, b: c, c: b }) }
+        }
+    }
+    if list.len == 0 {
+        list.push(ray::Triangle { a: vec3(0.0, 0.0, 0.0), b: vec3(0.0, 0.0, 0.0), c: vec3(0.0, 0.0, 0.0) })
+    }
+    list
+}
+
+/// What the quads launched over a picture `width` by `height` come to: per quad (`launched` for every triangle that faces the camera, `seen` for those seen in
+/// it) and in all (`sums`, as `launch` has them). `depth_at` is what is seen at a pixel, as `launch` takes it. Cleared first.
+pub fn count_quads<D: fn(Vec2i) -> f32>(
+    gpu: &mut wgpu::Gpu
+    span: &mut wgpu::Span
+    triangles: &gpu::Buffer<ray::Triangle>
+    count: usize
+    camera: gpu::Camera
+    width: i32
+    height: i32
+    launched: &mut gpu::Atomic<u32>
+    seen: &mut gpu::Atomic<u32>
+    sums: &mut gpu::Atomic<u32>
+    depth_at: D
+) {
+    gpu.clear(launched)
+    gpu.clear(seen)
+    gpu.clear(sums)
+    let across = ((width + 1) / 2) as usize
+    let list = *triangles
+    let l = &*launched
+    let s = &*seen
+    let totals = &*sums
+    span.each(gpu, count * QUAD_SLICES, (i) => {
+        launch(list.clamped(i / QUAD_SLICES), i % QUAD_SLICES, camera, width, height, across, l, s, totals, depth_at)
+    })
+}
+
+/// Counts the quads of the model's triangles when the view is `SHOW_QUADS` or `SHOW_QUADS_SEEN`, into `frame.inspect.quads`, and what they come to in all into
+/// `frame.inspect.quad_sums`, a frame or two late.
+pub struct QuadOverdraw {
+    triangles: gpu::Buffer<ray::Triangle>
+    count: usize
+    loaded: bool
+    model: realtime::Fingerprint
+    launched: gpu::Atomic<u32>
+    seen: gpu::Atomic<u32>
+    sums: gpu::Atomic<u32>
+    count_span: wgpu::Span
+    paint_span: wgpu::Span
+    reading: gpu::Reading<u32>
+    back: List<u32>
+}
+
+impl QuadOverdraw {
+    pub fn new(gpu: &mut wgpu::Gpu) -> QuadOverdraw {
+        let sums: gpu::Atomic<u32> = gpu.atomics(4)
+        let reading = gpu.read_later(&sums.plain())
+        let mut back: List<u32> = List::empty()
+        for _ in 0..4 { back.push(0) }
+        QuadOverdraw {
+            triangles: gpu.buffer(1)
+            count: 0
+            loaded: false
+            model: realtime::Fingerprint { triangles: 0, parts: 0, low: vec3(0.0, 0.0, 0.0), high: vec3(0.0, 0.0, 0.0) }
+            launched: gpu.atomics(1)
+            seen: gpu.atomics(1)
+            sums
+            count_span: wgpu::Span::new()
+            paint_span: wgpu::Span::new()
+            reading
+            back
+        }
+    }
+}
+
+impl pipeline::Pass<realtime::Frame> for QuadOverdraw {
+    fn name(&self) -> string = "quads"
+    fn runs(&self, frame: &realtime::Frame) -> bool = frame.view == realtime::SHOW_QUADS
+        || frame.view == realtime::SHOW_QUADS_SEEN
+    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {
+        let (width, height) = (frame.gbuffer.surfaces.width as i32, frame.gbuffer.surfaces.height as i32)
+        if frame.inspect.quads.width != width || frame.inspect.quads.height != height {
+            frame.inspect.quads = gpu.blank(width, height)
+        }
+        let model = frame.model.at(0)
+        let now = realtime::Fingerprint::of(model)
+        if !self.loaded || !self.model.is(&now) {
+            let list = drawn_triangles(model)
+            self.count = list.len
+            self.triangles = gpu.upload(list.as_slice())
+            self.model = now
+            self.loaded = true
+        }
+        let across = ((width + 1) / 2) as usize
+        let wanted = across * ((height + 1) / 2) as usize
+        if self.launched.len < wanted {
+            self.launched = gpu.atomics(wanted)
+            self.seen = gpu.atomics(wanted)
+        }
+        let surfaces = &frame.gbuffer.surfaces
+        let eye = frame.camera.eye
+        let forward = frame.camera.forward
+        count_quads(
+            gpu
+            &mut self.count_span
+            &self.triangles
+            self.count
+            frame.camera
+            width
+            height
+            &mut self.launched
+            &mut self.seen
+            &mut self.sums
+            (p) => if surfaces.part(p) == 0 { 0.0 } else { (surfaces.position(p) - eye).dot(forward) }
+        )
+        {
+            let counts = if frame.view == realtime::SHOW_QUADS { &self.launched } else { &self.seen }
+            self.paint_span.fill(gpu, &mut frame.inspect.quads, (p) => {
+                let q = (p.y >> 1) as usize * across + (p.x >> 1) as usize
+                let n = if q < counts.len { counts.get(q) as f32 } else { 0.0 }
+                vec4(n, 0.0, 0.0, 1.0)
+            })
+        }
+        // What they came to in all, as it was a frame or two ago: read without waiting.
+        let held = gpu::Reading { id: self.reading.id, len: self.reading.len }
+        self.reading = gpu.take(held, self.back.as_slice_mut()) else {
+            frame.inspect.quad_sums = realtime::QuadSums {
+                launched: *(self.back.get(0) else @impossible)
+                covered: *(self.back.get(1) else @impossible)
+                seen: *(self.back.get(2) else @impossible)
+                seen_covered: *(self.back.get(3) else @impossible)
+            }
+            gpu.read_later(&self.sums.plain())
+        }
+    }
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.count_span.ms(gpu)
+        + self.paint_span.ms(gpu)
+}
