@@ -769,29 +769,32 @@ pub fn project_skinned(c: scene::SkinnedCorner, d: &SkinnedDraw) -> gpu::Vertex<
 
 /// What a draw writes of a pixel, a field to each texture of `Surfaces` (but its depths, which are the draw's own): what a `Surface` is less where it is, which the depths and the view give.
 pub struct Written {
-    pub velocity: Vec2
     pub part: u32
     pub glow: u32
     pub first: Vec4i
     pub extra: Vec4i
+    pub velocity: Vec2
 }
 
 impl Copy for Written {}
 
 impl Surface {
     /// What a draw writes of it.
-    pub fn written(&self) -> Written = Written {
-        velocity: .velocity
-        part: .part
-        glow: .glow
-        first: .first
-        extra: .extra
-    }
+    pub fn written(&self) -> Written = Written { part: .part, glow: .glow, first: .first, extra: .extra, velocity: .velocity }
 }
 
-/// What a draw writes of a pixel of a material with none of the extras: `Written` less them, which the pixel's flag (`Core::has_extras`) says it hasn't.
+/// What a draw writes of a pixel that doesn't move (`Written` less its velocity): what a model's own meshes are drawn with, which never move.
+pub struct Still {
+    pub part: u32
+    pub glow: u32
+    pub first: Vec4i
+    pub extra: Vec4i
+}
+
+impl Copy for Still {}
+
+/// What a draw writes of a pixel that doesn't move and has none of the extras (`scene::Skin::extras`): `Still` less them, which the pixel's flag (`Core::has_extras`) says it hasn't.
 pub struct Plain {
-    pub velocity: Vec2
     pub part: u32
     pub glow: u32
     pub first: Vec4i
@@ -800,11 +803,17 @@ pub struct Plain {
 impl Copy for Plain {}
 
 impl Surface {
-    /// What a draw writes of it, if its material has no extras.
-    pub fn plain(&self) -> Plain = Plain { velocity: .velocity, part: .part, glow: .glow, first: .first }
+    /// What a draw writes of it, if it doesn't move.
+    pub fn still(&self) -> Still = Still { part: .part, glow: .glow, first: .first, extra: .extra }
+
+    /// What a draw writes of it, if it doesn't move and its material has no extras.
+    pub fn plain(&self) -> Plain = Plain { part: .part, glow: .glow, first: .first }
 }
 
-/// What the G-buffer's own fragment shader writes of a pixel of a material with no extras.
+/// What the G-buffer's own fragment shader writes of a pixel that doesn't move.
+pub fn fragment_still(p: Passed, draw: &Draw) -> Still = surface_still(p, draw).still()
+
+/// What it writes of a pixel that doesn't move, of a material with no extras.
 pub fn fragment_plain(p: Passed, draw: &Draw) -> Plain = surface_plain(p, draw).plain()
 
 /// What the G-buffer's own fragment shader writes of a pixel: its `surface`.
@@ -812,9 +821,6 @@ pub fn fragment(p: Passed, draw: &Draw) -> Written = surface(p, draw).written()
 
 /// What a skinned character's pixel is: the same as any surface's.
 pub fn fragment_skinned(p: Passed, d: &SkinnedDraw) -> Written = surface(p, &d.draw).written()
-
-/// What it writes of a pixel of a character's mesh of a material with no extras.
-pub fn fragment_plain_skinned(p: Passed, d: &SkinnedDraw) -> Plain = surface_plain(p, &d.draw).plain()
 
 /// How each stone of a material whose height picture tells them apart (in its green: a number for each stone, 0 for the joints) is shaded at `uv`: lighter or darker and
 /// warmer or cooler by `draw.variation`, by a hash of which stone it is and which repeat of the picture, so that a wall of one picture of stones doesn't show the picture's
@@ -931,12 +937,15 @@ fn plain_extra() -> Vec4i = words(4294967295, 4294967295, 65535, 4294902015)
 /// Each pixel of a triangle: where it is, and the material's picture there, smoothed to the
 /// size a pixel is (mipmaps, and at a slant), repeated past the edges as models expect, and the
 /// right way up.
-pub fn surface(p: Passed, draw: &Draw) -> Surface = surface_of(p, draw, true)
+pub fn surface(p: Passed, draw: &Draw) -> Surface = surface_of(p, draw, true, true)
 
-/// `surface`, of a material with none of the extras (`scene::Skin::extras`): they aren't looked up.
-pub fn surface_plain(p: Passed, draw: &Draw) -> Surface = surface_of(p, draw, false)
+/// `surface` of what doesn't move: it has no velocity, and isn't flagged as moving.
+pub fn surface_still(p: Passed, draw: &Draw) -> Surface = surface_of(p, draw, true, false)
 
-fn surface_of(p: Passed, draw: &Draw, with_extras: bool) -> Surface {
+/// `surface_still`, of a material with none of the extras (`scene::Skin::extras`): they aren't looked up.
+pub fn surface_plain(p: Passed, draw: &Draw) -> Surface = surface_of(p, draw, false, false)
+
+fn surface_of(p: Passed, draw: &Draw, with_extras: bool, moves: bool) -> Surface {
     let flat = vec2(p.uv.x, 1.0 - p.uv.y)
     let flat1 = vec2(p.uv1.x, 1.0 - p.uv1.y)
     // How far each set of coordinates, and the surface, goes from a pixel to the next: worked out before anything moves them, for each
@@ -997,7 +1006,7 @@ fn surface_of(p: Passed, draw: &Draw, with_extras: bool) -> Surface {
     let occlusion = 1.0 + draw.occlusion * (occluded.r - 1.0)
     let glow = glowing.rgb.to_linear() * draw.glows
     let normal_bits = pack_normal_flagged(p.normal.normalized, 0)
-    let moving = if (p.position - p.before).length > MOVED { MOVING } else { 0 }
+    let moving = if moves && (p.position - p.before).length > MOVED { MOVING } else { 0 }
     let extra = if with_extras { extra_words(&p, draw, uv, uv1, &g, normal_bits) } else { plain_extra() }
     let extras = if is_plain(extra) { 0 } else { HAS_EXTRAS }
     Surface {
@@ -1258,17 +1267,16 @@ impl Look {
 /// What draws a `scene::Model` into a G-buffer: the vertex and fragment shaders, made once, and
 /// loaded the first time it draws.
 pub struct Rasteriser {
-    drawn: wgpu::Material<scene::Corner, Draw, Written>
+    drawn: wgpu::Material<scene::Corner, Draw, Still>
     /// The same, drawn after a prepass: only where it is the depth the prepass found (`prepass`).
-    after: wgpu::Material<scene::Corner, Draw, Written>
+    after: wgpu::Material<scene::Corner, Draw, Still>
     /// The prepass's: the depths of the model's parts, drawn into the image's depths.
     depths: wgpu::Material<scene::Corner, Draw, wgpu::DepthOnly>
     /// The same for a skinned character's meshes, which a vertex shader moves by the matrices of their joints.
     skinned: wgpu::Material<scene::SkinnedCorner, SkinnedDraw, Written>
-    /// The same three for a material with no extras (`scene::Skin::extras`), which write no word of them.
+    /// The same two for a material with no extras (`scene::Skin::extras`), which write no word of them.
     plain: wgpu::Material<scene::Corner, Draw, Plain>
     plain_after: wgpu::Material<scene::Corner, Draw, Plain>
-    plain_skinned: wgpu::Material<scene::SkinnedCorner, SkinnedDraw, Plain>
     /// 1 if the pictures of which kind each place is are looked up as it draws (`View::kinds`): set by the pass that draws, from what the frame wants.
     pub kinds: f32
     /// The looks a program gave it (`add_look`), the first being look 1.
@@ -1277,13 +1285,12 @@ pub struct Rasteriser {
 
 impl Rasteriser {
     pub fn new() -> Rasteriser {
-        let drawn = wgpu::Material::new(project, fragment)
-        let after = wgpu::Material::new(project, fragment).depth_test(wgpu::DepthTest::Equal)
+        let drawn = wgpu::Material::new(project, fragment_still)
+        let after = wgpu::Material::new(project, fragment_still).depth_test(wgpu::DepthTest::Equal)
         let depths = wgpu::Material::depth(project)
         let skinned = wgpu::Material::new(project_skinned, fragment_skinned)
         let plain = wgpu::Material::new(project, fragment_plain)
         let plain_after = wgpu::Material::new(project, fragment_plain).depth_test(wgpu::DepthTest::Equal)
-        let plain_skinned = wgpu::Material::new(project_skinned, fragment_plain_skinned)
         Rasteriser {
             drawn,
             after
@@ -1291,7 +1298,6 @@ impl Rasteriser {
             skinned
             plain
             plain_after
-            plain_skinned
             kinds: 0.0
             looks: List::empty()
         }
@@ -1422,9 +1428,7 @@ impl Rasteriser {
                     dual: if character.dual { 1 } else { 0 }
                     part_base: base + i as u32
                 }
-                if skin.extras { self.skinned.draw(gpu, image, mesh, drawn) } else {
-                    self.plain_skinned.draw(gpu, image, mesh, drawn)
-                }
+                self.skinned.draw(gpu, image, mesh, drawn)
             }
         }
     }
@@ -1466,43 +1470,45 @@ pub struct Surfaces {
     pub depth: gpu::DepthMap
     /// The view the last draw into it was seen through (`View`): its one item.
     pub view: gpu::Buffer<View>
-    pub velocity: gpu::Texture<Vec2, gpu::Half>
     pub part: gpu::Texture<u32>
     pub glow: gpu::Texture<u32>
     pub first: gpu::Texture<Vec4i>
+    /// Written only for what has extras (`Core::has_extras`), and the last but one, so that a draw can leave it and the velocity out.
     pub extra: gpu::Texture<Vec4i>
+    /// Written only for what moves (`Core::moving`).
+    pub velocity: gpu::Texture<Vec2, gpu::Half>
 }
 
 impl wgpu::Targets for Surfaces {
     fn made(gpu: &mut wgpu::Gpu, width: i32, height: i32) -> Surfaces = Surfaces {
         depth: wgpu::Target::made(gpu, width, height)
         view: gpu.buffer(1)
-        velocity: wgpu::Target::made(gpu, width, height)
         part: wgpu::Target::made(gpu, width, height)
         glow: wgpu::Target::made(gpu, width, height)
         first: wgpu::Target::made(gpu, width, height)
         extra: wgpu::Target::made(gpu, width, height)
+        velocity: wgpu::Target::made(gpu, width, height)
     }
 
     fn fitted(&mut self, gpu: &mut wgpu::Gpu, width: i32, height: i32) -> bool {
         let mut resized = false
         if wgpu::Target::fitted(&mut self.depth, gpu, width, height) { resized = true }
-        if wgpu::Target::fitted(&mut self.velocity, gpu, width, height) { resized = true }
         if wgpu::Target::fitted(&mut self.part, gpu, width, height) { resized = true }
         if wgpu::Target::fitted(&mut self.glow, gpu, width, height) { resized = true }
         if wgpu::Target::fitted(&mut self.first, gpu, width, height) { resized = true }
         if wgpu::Target::fitted(&mut self.extra, gpu, width, height) { resized = true }
+        if wgpu::Target::fitted(&mut self.velocity, gpu, width, height) { resized = true }
         resized
     }
 
     fn parts(&self) -> Array<wgpu::Part, wgpu::MOST_PARTS> {
         let mut parts: Array<wgpu::Part, wgpu::MOST_PARTS> = Array::empty()
         parts.push(wgpu::Target::part(&self.depth))
-        parts.push(wgpu::Target::part(&self.velocity))
         parts.push(wgpu::Target::part(&self.part))
         parts.push(wgpu::Target::part(&self.glow))
         parts.push(wgpu::Target::part(&self.first))
         parts.push(wgpu::Target::part(&self.extra))
+        parts.push(wgpu::Target::part(&self.velocity))
         parts
     }
 }
