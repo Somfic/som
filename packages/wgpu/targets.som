@@ -96,7 +96,7 @@ impl Gpu {
         }
         let depth_view = if bare { zeroed() } else { view_alone(self.device, &depth) }
         let id = (at + 1) as u32
-        Drawable { id, samples, format, resolved: view, multisampled, depth: depth_view, bare, stamp: 0, spare: 0 }
+        Drawable { id, samples, format, resolved: view, multisampled, depth: depth_view, bare, stamp: 0, written: 0, spare: 0 }
     }
 
     /// Makes `texture` `width` × `height`, what was in it gone: for one the size of the window,
@@ -228,7 +228,14 @@ impl Gpu {
         }
         let extent = WGPUExtent3D { width: width as u32, height: height as u32, depth_or_array_layers: 1 }
         wgpu_command_encoder_copy_texture_to_texture(encoder, &source, &destination, &extent)
-        self.drawn_in(to, self.frames + 1)
+        self.written_in(to, self.frames + 1)
+    }
+
+    /// Marks the texture `id` written by a kernel or a copy in frame `stamp`, a frame plus one.
+    mod fn written_in(&mut self, id: u32, stamp: u64) {
+        for d in self.drawables.as_slice_mut() if d.id == id {
+            d.written = stamp
+        }
     }
 
     /// Marks the texture `id` drawn to in frame `stamp`, a frame plus one.
@@ -293,6 +300,8 @@ mod struct Drawable {
     mod bare: bool
     /// The frame, plus one, it was last drawn in: the first draw in a frame clears it.
     mod stamp: u64
+    /// The frame, plus one, a kernel or a copy last wrote it in: the first draw in that frame is drawn over what was written, its own depth cleared.
+    mod written: u64
     /// Another of its size and format that an `update` of it fills, then copied back; 0 before one is.
     mod spare: u32
 }
