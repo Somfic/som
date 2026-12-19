@@ -65,12 +65,67 @@ pub fn white_balanced(light: Vec3, temperature: f32, tint: f32) -> Vec3 {
 
 /// What a screen shows (`screen`, 0 to 1 in each colour) graded: its contrast about 0.5, its saturation about its own brightness, and darkened by the vignette at `edge`, how far the pixel is from the middle (0 there, 1 in the
 /// corners).
-pub fn graded_screen(screen: Vec3, grade: Grade, edge: f32) -> Vec3 {
+pub fn graded_screen(screen: Vec3, grade: Grade, edge: f32) -> Vec3 = vignetted(coloured(screen, grade), grade, edge)
+
+/// `screen` with the grade's contrast about 0.5 and saturation about its own brightness: not kept within 0 and 1.
+fn coloured(screen: Vec3, grade: Grade) -> Vec3 {
     let hard = (screen - vec3(0.5, 0.5, 0.5)) * grade.contrast + vec3(0.5, 0.5, 0.5)
     let grey = luma(hard)
-    let coloured = vec3(grey, grey, grey) + (hard - vec3(grey, grey, grey)) * grade.saturation
-    let dark = 1.0 - grade.vignette * ease(0.3, 1.0, edge)
-    (coloured * dark).clamp(0.0, 1.0)
+    vec3(grey, grey, grey) + (hard - vec3(grey, grey, grey)) * grade.saturation
+}
+
+/// `coloured`, darkened by the vignette at `edge`, and kept within 0 and 1.
+fn vignetted(coloured: Vec3, grade: Grade, edge: f32) -> Vec3 = (
+    coloured * (1.0 - grade.vignette * ease(0.3, 1.0, edge))
+).clamp(0.0, 1.0)
+
+/// How many cells the look-up table (`Look`) has each way.
+pub @const LOOK_CELLS: i32 = 32
+/// The light of the look-up table's first cell past none, and of its last, in stops (2 to the power of it).
+@const LOOK_LEAST: f32 = -12.0
+@const LOOK_MOST: f32 = 8.0
+
+/// A look-up table of what light becomes on the screen, each way one colour of exposed light: the film curve and the grade's white
+/// balance, contrast and saturation, which are worked out once for each of its cells (`look_cell`), not for each pixel. Its cells
+/// are a stop apart and less (from `LOOK_LEAST` to `LOOK_MOST`), as a film curve changes as much from one stop to the next, and the
+/// first is no light at all.
+pub type Look = gpu::Volume<Vec4, gpu::Half>
+
+/// The light the look-up table's cells `i` of the way are for: 0 for the first, then from `LOOK_LEAST` stops to `LOOK_MOST`.
+fn look_light(i: i32) -> f32 = if i <= 0 { 0.0 } else {
+    (LOOK_LEAST + (i as f32 - 1.0) / (LOOK_CELLS as f32 - 2.0) * (LOOK_MOST - LOOK_LEAST)).exp2()
+}
+
+/// Where light `x` is in the look-up table, one way: its cell, and between, as `look_light` places them.
+fn look_place(x: f32) -> f32 = if x <= 0.0 { 0.0 } else {
+    (1.0 + (x.log2() - LOOK_LEAST) / (LOOK_MOST - LOOK_LEAST) * (LOOK_CELLS as f32 - 2.0)).clamp(
+        0.0
+        LOOK_CELLS as f32 - 1.0
+    )
+}
+
+/// What the look-up table's cell at `p` holds: the light it's for, white balanced, through `tonemap`'s film curve, and graded.
+pub fn look_cell(p: Vec3i, tonemap: Tonemap, grade: Grade) -> Vec4 {
+    let light = vec3(look_light(p.x), look_light(p.y), look_light(p.z))
+    let balanced = white_balanced(light, grade.temperature, grade.tint)
+    let screen = coloured(tonemap.apply(balanced as Color<Linear>).to_screen() as Vec3, grade)
+    vec4(screen.x, screen.y, screen.z, 1.0)
+}
+
+/// `graded_light` through `look`, which `look_cell` filled with the same film curve and grade: blended between its cells.
+pub fn graded_through(
+    look: &Look
+    light: Vec4
+    exposure: &gpu::Buffer<f32>
+    grade: Grade
+    uv: Vec2
+    aspect: f32
+) -> Vec3 {
+    let bright = light.xyz / light.w.max(1.0) * (exposure.clamped(0) * (grade.exposure * 0.6931472).exp())
+    let place = vec3(look_place(bright.x), look_place(bright.y), look_place(bright.z))
+    let cells = LOOK_CELLS as f32
+    let screen = look.sample_smooth((place + vec3(0.5, 0.5, 0.5)) / cells).xyz
+    vignetted(screen, grade, edge_of(uv, aspect))
 }
 
 /// How far the pixel at `uv` (0 to 1 across and down) of a picture `aspect` wide for each of its height is from the middle, as a share of how far the corners are.
@@ -93,7 +148,14 @@ pub fn finish_graded(
 
 /// `finish_graded` but for the grain: the amounts a screen is given for `light`, which a picture made at less than the window's size is blown up from before
 /// it's `grained` at the window's pixels.
-pub fn graded_light(light: Vec4, exposure: &gpu::Buffer<f32>, tonemap: Tonemap, grade: Grade, uv: Vec2, aspect: f32) -> Vec3 {
+pub fn graded_light(
+    light: Vec4
+    exposure: &gpu::Buffer<f32>
+    tonemap: Tonemap
+    grade: Grade
+    uv: Vec2
+    aspect: f32
+) -> Vec3 {
     let bright = light.xyz / light.w.max(1.0) * (exposure.clamped(0) * (grade.exposure * 0.6931472).exp())
     let balanced = white_balanced(bright, grade.temperature, grade.tint)
     let screen = tonemap.apply(balanced as Color<Linear>).to_screen() as Vec3
