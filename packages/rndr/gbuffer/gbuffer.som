@@ -123,6 +123,9 @@ pub struct Lobes {
 }
 
 impl Lobes {
+    /// The extras of a pixel with none of its own: all of each share, white tints, no stretch.
+    pub fn plain() -> Lobes = Lobes { extra: plain_extra() }
+
     /// How much of the material's `specular` its picture leaves here, 0 to 1.
     pub fn specular_amount(&self) -> f32 = (.extra.x as u32 & 255) as f32 / 255.0
 
@@ -786,11 +789,32 @@ impl Surface {
     }
 }
 
+/// What a draw writes of a pixel of a material with none of the extras: `Written` less them, which the pixel's flag (`Core::has_extras`) says it hasn't.
+pub struct Plain {
+    pub velocity: Vec2
+    pub part: u32
+    pub glow: u32
+    pub first: Vec4i
+}
+
+impl Copy for Plain {}
+
+impl Surface {
+    /// What a draw writes of it, if its material has no extras.
+    pub fn plain(&self) -> Plain = Plain { velocity: .velocity, part: .part, glow: .glow, first: .first }
+}
+
+/// What the G-buffer's own fragment shader writes of a pixel of a material with no extras.
+pub fn fragment_plain(p: Passed, draw: &Draw) -> Plain = surface_plain(p, draw).plain()
+
 /// What the G-buffer's own fragment shader writes of a pixel: its `surface`.
 pub fn fragment(p: Passed, draw: &Draw) -> Written = surface(p, draw).written()
 
 /// What a skinned character's pixel is: the same as any surface's.
 pub fn fragment_skinned(p: Passed, d: &SkinnedDraw) -> Written = surface(p, &d.draw).written()
+
+/// What it writes of a pixel of a character's mesh of a material with no extras.
+pub fn fragment_plain_skinned(p: Passed, d: &SkinnedDraw) -> Plain = surface_plain(p, &d.draw).plain()
 
 /// How each stone of a material whose height picture tells them apart (in its green: a number for each stone, 0 for the joints) is shaded at `uv`: lighter or darker and
 /// warmer or cooler by `draw.variation`, by a hash of which stone it is and which repeat of the picture, so that a wall of one picture of stones doesn't show the picture's
@@ -819,54 +843,8 @@ fn stone_shade(draw: &Draw, uv: Vec2, uv1: Vec2, g: &Changes) -> Vec3 {
     vec3(bright * (1.0 + warm), bright, bright * (1.0 - warm))
 }
 
-/// Each pixel of a triangle: where it is, and the material's picture there, smoothed to the
-/// size a pixel is (mipmaps, and at a slant), repeated past the edges as models expect, and the
-/// right way up.
-pub fn surface(p: Passed, draw: &Draw) -> Surface {
-    let flat = vec2(p.uv.x, 1.0 - p.uv.y)
-    let flat1 = vec2(p.uv1.x, 1.0 - p.uv1.y)
-    // How far each set of coordinates, and the surface, goes from a pixel to the next: worked out before anything moves them, for each
-    // picture to be looked up as far away as the surface is, wherever the bumps' depths move it to.
-    let g = Changes::of(flat, flat1)
-    let dx = vec3(gpu::changes(p.position.x).x, gpu::changes(p.position.y).x, gpu::changes(p.position.z).x)
-    let dy = vec3(gpu::changes(p.position.x).y, gpu::changes(p.position.y).y, gpu::changes(p.position.z).y)
-    // Where the eye's ray meets the bumps, if the material has depths: the coordinates moved there.
-    let moved = parallax(&p, draw, flat, flat1, &g, dx, dy)
-    let in_second = draw.places.height.set > 0.5
-    let uv = if in_second { flat } else { flat + moved }
-    let uv1 = if in_second { flat1 + moved } else { flat1 }
-    let mask = draw.mask.sample_grad(
-        draw.places.mask.apply(uv, uv1)
-        g.across(draw.places.mask)
-        g.down(draw.places.mask)
-    )
-    let texel = draw.diffuse.sample_grad(
-        draw.places.diffuse.apply(uv, uv1)
-        g.across(draw.places.diffuse)
-        g.down(draw.places.diffuse)
-    )
-    // The bumps' picture here, and a pixel across and down from it, for how it slopes.
-    let relief_at = draw.places.relief.apply(uv, uv1)
-    let relief_across = g.across(draw.places.relief)
-    let relief_down = g.down(draw.places.relief)
-    let here = draw.relief.sample_grad(relief_at, relief_across, relief_down)
-    let across = draw.relief.sample_grad(relief_at + vec2(draw.texel.x, 0.0), relief_across, relief_down)
-    let down = draw.relief.sample_grad(relief_at + vec2(0.0, draw.texel.y), relief_across, relief_down)
-    let metal_rough = draw.metal_rough.sample_grad(
-        draw.places.metal_rough.apply(uv, uv1)
-        g.across(draw.places.metal_rough)
-        g.down(draw.places.metal_rough)
-    )
-    let occluded = draw.occluded.sample_grad(
-        draw.places.occluded.apply(uv, uv1)
-        g.across(draw.places.occluded)
-        g.down(draw.places.occluded)
-    )
-    let glowing = draw.glowing.sample_grad(
-        draw.places.glowing.apply(uv, uv1)
-        g.across(draw.places.glowing)
-        g.down(draw.places.glowing)
-    )
+/// The words of the extras of the pixel `p` is (`Lobes`): the material's pictures of them looked up at `uv` and `uv1`, the highlight's stretch in the frame of the normal that `normal_bits` has.
+fn extra_words(p: &Passed, draw: &Draw, uv: Vec2, uv1: Vec2, g: &Changes, normal_bits: u32) -> Vec4i {
     let specular = draw.specular.sample_grad(
         draw.places.specular.apply(uv, uv1)
         g.across(draw.places.specular)
@@ -917,27 +895,14 @@ pub fn surface(p: Passed, draw: &Draw) -> Surface {
         g.across(draw.places.anisotropy)
         g.down(draw.places.anisotropy)
     )
-    let diffuse_transmission = draw.diffuse_transmission.sample_grad(
-        draw.places.diffuse_transmission.apply(uv, uv1)
-        g.across(draw.places.diffuse_transmission)
-        g.down(draw.places.diffuse_transmission)
-    )
     let scatter_colour = draw.scatter_colour.sample_grad(
         draw.places.scatter_colour.apply(uv, uv1)
         g.across(draw.places.scatter_colour)
         g.down(draw.places.scatter_colour)
     ).rgb.to_linear()
-    // Which of its material's kinds this place is, if the frame wants it and the material has a map of them: 0 to 3 from the map's red, looked up as it is painted (the nearest: a kind is not a thing to blend).
-    let mut variant: u32 = 0
-    if draw.view.kinds > 0.5 && draw.kind_mapped > 0.5 {
-        let painted = draw.kind_map.sample(draw.places.kind_map.apply(uv, uv1))
-        variant = ((painted.r * 3.0 + 0.5) as u32).min(3)
-    }
-    // Where the mask says the surface isn't there, nothing is drawn.
-    if mask.r < 0.5 { gpu::discard() }
     // Which way the highlight stretches: the rotation about the normal, from the way across the
     // picture towards up it, or a picture of it.
-    let tangents = tangents_of(&p)
+    let tangents = tangents_of(p)
     let mut across_way = vec2(draw.aniso_rotation.cos(), draw.aniso_rotation.sin())
     let mut stretch_strength = draw.aniso_strength
     if draw.aniso_textured > 0.5 {
@@ -950,11 +915,7 @@ pub fn surface(p: Passed, draw: &Draw) -> Surface {
     }
     let way = tangents.t * across_way.x - tangents.b * across_way.y
     let stretch_direction = if way.length > 0.00001 { way.normalized } else { tangents.t }
-    let occlusion = 1.0 + draw.occlusion * (occluded.r - 1.0)
-    let glow = glowing.rgb.to_linear() * draw.glows
-    let normal_bits = pack_normal_flagged(p.normal.normalized, 0)
-    let moving = if (p.position - p.before).length > MOVED { MOVING } else { 0 }
-    let extra = words(
+    words(
         byte(specular.a) | (byte(coat.r) << 8) | (byte(coat_roughness.g) << 16) | (byte(sheen_roughness.a) << 24)
         pack_565(specular_colour.rgb.to_linear() as Vec3) | (pack_565(sheen_colour.rgb.to_linear() as Vec3) << 16)
         byte(film.r) | (byte(film_thickness.g) << 8) | ((
@@ -962,6 +923,82 @@ pub fn surface(p: Passed, draw: &Draw) -> Surface {
         ) << 16)
         byte(transmission.r) | (byte(stretch_strength) << 8) | (pack_565(scatter_colour as Vec3) << 16)
     )
+}
+
+/// The extras of a pixel of a material that has none: all of each share, white tints, no stretch (`is_plain`).
+fn plain_extra() -> Vec4i = words(4294967295, 4294967295, 65535, 4294902015)
+
+/// Each pixel of a triangle: where it is, and the material's picture there, smoothed to the
+/// size a pixel is (mipmaps, and at a slant), repeated past the edges as models expect, and the
+/// right way up.
+pub fn surface(p: Passed, draw: &Draw) -> Surface = surface_of(p, draw, true)
+
+/// `surface`, of a material with none of the extras (`scene::Skin::extras`): they aren't looked up.
+pub fn surface_plain(p: Passed, draw: &Draw) -> Surface = surface_of(p, draw, false)
+
+fn surface_of(p: Passed, draw: &Draw, with_extras: bool) -> Surface {
+    let flat = vec2(p.uv.x, 1.0 - p.uv.y)
+    let flat1 = vec2(p.uv1.x, 1.0 - p.uv1.y)
+    // How far each set of coordinates, and the surface, goes from a pixel to the next: worked out before anything moves them, for each
+    // picture to be looked up as far away as the surface is, wherever the bumps' depths move it to.
+    let g = Changes::of(flat, flat1)
+    let dx = vec3(gpu::changes(p.position.x).x, gpu::changes(p.position.y).x, gpu::changes(p.position.z).x)
+    let dy = vec3(gpu::changes(p.position.x).y, gpu::changes(p.position.y).y, gpu::changes(p.position.z).y)
+    // Where the eye's ray meets the bumps, if the material has depths: the coordinates moved there.
+    let moved = parallax(&p, draw, flat, flat1, &g, dx, dy)
+    let in_second = draw.places.height.set > 0.5
+    let uv = if in_second { flat } else { flat + moved }
+    let uv1 = if in_second { flat1 + moved } else { flat1 }
+    let mask = draw.mask.sample_grad(
+        draw.places.mask.apply(uv, uv1)
+        g.across(draw.places.mask)
+        g.down(draw.places.mask)
+    )
+    let texel = draw.diffuse.sample_grad(
+        draw.places.diffuse.apply(uv, uv1)
+        g.across(draw.places.diffuse)
+        g.down(draw.places.diffuse)
+    )
+    // The bumps' picture here, and a pixel across and down from it, for how it slopes.
+    let relief_at = draw.places.relief.apply(uv, uv1)
+    let relief_across = g.across(draw.places.relief)
+    let relief_down = g.down(draw.places.relief)
+    let here = draw.relief.sample_grad(relief_at, relief_across, relief_down)
+    let across = draw.relief.sample_grad(relief_at + vec2(draw.texel.x, 0.0), relief_across, relief_down)
+    let down = draw.relief.sample_grad(relief_at + vec2(0.0, draw.texel.y), relief_across, relief_down)
+    let metal_rough = draw.metal_rough.sample_grad(
+        draw.places.metal_rough.apply(uv, uv1)
+        g.across(draw.places.metal_rough)
+        g.down(draw.places.metal_rough)
+    )
+    let occluded = draw.occluded.sample_grad(
+        draw.places.occluded.apply(uv, uv1)
+        g.across(draw.places.occluded)
+        g.down(draw.places.occluded)
+    )
+    let glowing = draw.glowing.sample_grad(
+        draw.places.glowing.apply(uv, uv1)
+        g.across(draw.places.glowing)
+        g.down(draw.places.glowing)
+    )
+    let diffuse_transmission = draw.diffuse_transmission.sample_grad(
+        draw.places.diffuse_transmission.apply(uv, uv1)
+        g.across(draw.places.diffuse_transmission)
+        g.down(draw.places.diffuse_transmission)
+    )
+    // Which of its material's kinds this place is, if the frame wants it and the material has a map of them: 0 to 3 from the map's red, looked up as it is painted (the nearest: a kind is not a thing to blend).
+    let mut variant: u32 = 0
+    if draw.view.kinds > 0.5 && draw.kind_mapped > 0.5 {
+        let painted = draw.kind_map.sample(draw.places.kind_map.apply(uv, uv1))
+        variant = ((painted.r * 3.0 + 0.5) as u32).min(3)
+    }
+    // Where the mask says the surface isn't there, nothing is drawn.
+    if mask.r < 0.5 { gpu::discard() }
+    let occlusion = 1.0 + draw.occlusion * (occluded.r - 1.0)
+    let glow = glowing.rgb.to_linear() * draw.glows
+    let normal_bits = pack_normal_flagged(p.normal.normalized, 0)
+    let moving = if (p.position - p.before).length > MOVED { MOVING } else { 0 }
+    let extra = if with_extras { extra_words(&p, draw, uv, uv1, &g, normal_bits) } else { plain_extra() }
     let extras = if is_plain(extra) { 0 } else { HAS_EXTRAS }
     Surface {
         position: p.position
@@ -1228,6 +1265,10 @@ pub struct Rasteriser {
     depths: wgpu::Material<scene::Corner, Draw, wgpu::DepthOnly>
     /// The same for a skinned character's meshes, which a vertex shader moves by the matrices of their joints.
     skinned: wgpu::Material<scene::SkinnedCorner, SkinnedDraw, Written>
+    /// The same three for a material with no extras (`scene::Skin::extras`), which write no word of them.
+    plain: wgpu::Material<scene::Corner, Draw, Plain>
+    plain_after: wgpu::Material<scene::Corner, Draw, Plain>
+    plain_skinned: wgpu::Material<scene::SkinnedCorner, SkinnedDraw, Plain>
     /// 1 if the pictures of which kind each place is are looked up as it draws (`View::kinds`): set by the pass that draws, from what the frame wants.
     pub kinds: f32
     /// The looks a program gave it (`add_look`), the first being look 1.
@@ -1240,7 +1281,20 @@ impl Rasteriser {
         let after = wgpu::Material::new(project, fragment).depth_test(wgpu::DepthTest::Equal)
         let depths = wgpu::Material::depth(project)
         let skinned = wgpu::Material::new(project_skinned, fragment_skinned)
-        Rasteriser { drawn, after, depths, skinned, kinds: 0.0, looks: List::empty() }
+        let plain = wgpu::Material::new(project, fragment_plain)
+        let plain_after = wgpu::Material::new(project, fragment_plain).depth_test(wgpu::DepthTest::Equal)
+        let plain_skinned = wgpu::Material::new(project_skinned, fragment_plain_skinned)
+        Rasteriser {
+            drawn,
+            after
+            depths
+            skinned
+            plain
+            plain_after
+            plain_skinned
+            kinds: 0.0
+            looks: List::empty()
+        }
     }
 
     /// Draws each material whose `look` is the number it gives (1 for the first, and so on) with `look` from now on (`Look`). A material whose look it hasn't been given is drawn
@@ -1268,6 +1322,12 @@ impl Rasteriser {
                 }
                 return
             }
+        }
+        if !skin.extras {
+            if after { self.plain_after.draw(gpu, image, mesh, Draw::of(skin, view)) } else {
+                self.plain.draw(gpu, image, mesh, Draw::of(skin, view))
+            }
+            return
         }
         if after { self.after.draw(gpu, image, mesh, Draw::of(skin, view)) } else {
             self.drawn.draw(gpu, image, mesh, Draw::of(skin, view))
@@ -1353,20 +1413,18 @@ impl Rasteriser {
                 if !character.shows(i) { continue }
                 let mesh = character.meshes.get(i) else continue
                 let skin = character.skins.get(i) else continue
-                self.skinned.draw(
-                    gpu
-                    image
-                    mesh
-                    SkinnedDraw {
-                        draw: Draw::of(skin, view)
-                        instance
-                        before_instance
-                        joints: character.skeleton.count as u32
-                        palette: character.palette
-                        dual: if character.dual { 1 } else { 0 }
-                        part_base: base + i as u32
-                    }
-                )
+                let drawn = SkinnedDraw {
+                    draw: Draw::of(skin, view)
+                    instance
+                    before_instance
+                    joints: character.skeleton.count as u32
+                    palette: character.palette
+                    dual: if character.dual { 1 } else { 0 }
+                    part_base: base + i as u32
+                }
+                if skin.extras { self.skinned.draw(gpu, image, mesh, drawn) } else {
+                    self.plain_skinned.draw(gpu, image, mesh, drawn)
+                }
             }
         }
     }
@@ -1474,8 +1532,10 @@ impl Surfaces {
     /// The words of the material pixel `p` shows, which most of what it says of it is read from (`Core`).
     pub fn core(&self, p: Vec2i) -> Core = Core { words: .first.get(p) }
 
-    /// The words of the extras pixel `p` shows (`Lobes`).
-    pub fn lobes(&self, p: Vec2i) -> Lobes = Lobes { extra: .extra.get(p) }
+    /// The words of the extras pixel `p` shows (`Lobes`): the plain ones, with nothing read of the extras' own texture, where what drew it said it has none (`Core::has_extras`), which then was not written.
+    pub fn lobes(&self, p: Vec2i) -> Lobes = if .core(p).has_extras() { Lobes { extra: .extra.get(p) } } else {
+        Lobes::plain()
+    }
 
     /// The light pixel `p` gives out of itself, whatever lights it.
     pub fn glow(&self, p: Vec2i) -> Color<ColorSpace::Linear> = unpack_glow(.glow.get(p))
@@ -1531,7 +1591,7 @@ impl Surfaces {
             part: .part.get(p)
             glow: .glow.get(p)
             first: .first.get(p)
-            extra: .extra.get(p)
+            extra: .lobes(p).extra
         }
     }
 }
