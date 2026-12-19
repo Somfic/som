@@ -2081,3 +2081,45 @@ fn pictures_the_program_drew_are_put_in_the_model_with_no_files_read() {
     let image = &first.image else return
     assert(image.width == 4, "as it was drawn")
 }
+
+/// A torch at the middle of each side's outside, three metres up.
+fn torch() -> Torches = Torches {
+    iron_tag: string::from("iron")
+    wood_tag: string::from("timber")
+    mark: string::from("torch")
+    when: (s) => s.tag == "outside"
+    pattern: Pattern { spacing: 0.0, margin: 1.0, first: 3.0 }
+}
+
+@test
+fn a_torch_is_a_bracket_on_the_wall_and_leaves_a_mark_where_its_flame_goes() {
+    let mut scene = Scene::new(two_materials())
+    scene.structures.push(Structure::new("box", square(5.0), box_profile()))
+    let mut details: List<any Detail> = List::empty()
+    details.push(torch())
+    scene.build(&details)
+    assert(scene.built.marks.len == 4, "a torch on each side: {scene.built.marks.len}")
+    for mark in &scene.built.marks {
+        assert(mark.name == "torch", "named")
+        // Over the three metres it is hung at, and out of the face (which is 1 metre out of the outline's middle line), the way the mark says.
+        assert(mark.at.y > 3.5 && mark.at.y < 3.8, "over its bracket: {mark.at.y}")
+        let out = vec2(mark.out.x, mark.out.z)
+        assert((out.length - 1.0).abs() < 0.001, "looks away from the wall")
+        let distance = (vec2(mark.at.x, mark.at.z).dot(out) - 5.0 - 1.0).abs()
+        assert(distance > 0.2 && distance < 0.4, "out of the face by its arm: {distance}")
+    }
+    assert(triangles_in(&scene, 1) > 0, "the bracket and the torch are built")
+}
+
+@test
+fn no_torch_hangs_where_something_stands_in_front_of_it() {
+    let mut scene = Scene::new(two_materials())
+    scene.structures.push(Structure::new("box", square(5.0), box_profile()))
+    let mut footprint: List<Vec2> = List::empty()
+    for p in [vec2(6.0, -1.0), vec2(8.0, -1.0), vec2(8.0, 1.0), vec2(6.0, 1.0)] { footprint.push(p) }
+    scene.solids.push(Solid { footprint, top: 10.0 })
+    let mut details: List<any Detail> = List::empty()
+    details.push(torch())
+    scene.build(&details)
+    assert(scene.built.marks.len == 3, "three sides' torches: {scene.built.marks.len}")
+}

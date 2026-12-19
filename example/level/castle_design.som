@@ -105,6 +105,8 @@ mod fn castle() -> Plan {
     plan.details.push(junction_stones())
     plan.details.push(tower_windows())
     plan.details.push(tower_loops())
+    plan.details.push(wall_torches())
+    plan.details.push(gate_torches())
     plan.details.push(putlog_holes())
     plan.details.push(cracks())
     plan.details.push(rubble())
@@ -385,7 +387,10 @@ mod fn cracks() -> structure::Crack = structure::Crack {
 /// How a place on the castle's stone is weathered, as a colour the stone's is multiplied by: as old stone is (`materials::looks::aged`: damp, soot, dirt splashed up, rain streaks under its
 /// holes and tops, walks worn along their middles), and burnt where it was breached (`damage`).
 /// Its smooth noise is had from `noise`: worked out on the CPU, read from the lattice in the look's shader.
-mod fn weathered<N: noise::Smooth>(s: &structure::Shade, noise: &N) -> Vec4 = materials::looks::sooted(materials::looks::aged(s, noise), damage(s.at, noise))
+mod fn weathered<N: noise::Smooth>(s: &structure::Shade, noise: &N) -> Vec4 = materials::looks::sooted(
+    materials::looks::aged(s, noise)
+    damage(s.at, noise)
+)
 
 /// Where the castle was breached in a siege long ago: the south of the curve at the back of the outer ward (round where the wall is at three quarters of a turn round the curve's middle, a
 /// little past it), most damaged high up and fading over twelve metres, in patches, and nothing elsewhere.
@@ -655,4 +660,24 @@ mod fn hoarding() -> structure::Hoarding = structure::Hoarding {
     sill: 0.9
     lintel: 1.55
     wear: structure::Wear::wood()
+}
+
+/// Torches on the walls that look into a court, not out of the whole castle (`exposed`): every nine metres or so, two and three quarter metres up, a few left out, where nothing is in front of them: an iron
+/// bracket, a torch of timber, and a place for its fire (`torch`).
+mod fn wall_torches() -> structure::Torches = structure::Torches {
+    iron_tag: string::from("iron")
+    wood_tag: string::from("timber")
+    mark: string::from("torch")
+    when: (s) => (s.tag == "inside" || s.tag == "outside") && !s.exposed && s.damage < 0.5
+    pattern: structure::Pattern { spacing: 9.0, margin: 2.5, first: 2.75, jitter: 0.3, drift: 1.0, skip: 0.15 }
+}
+
+/// A torch each side of the gates on the ground, on the face they go in at, a metre and a quarter out from the stones round the way.
+mod fn gate_torches() -> structure::GateTorches = structure::GateTorches {
+    iron_tag: string::from("iron")
+    wood_tag: string::from("timber")
+    mark: string::from("torch")
+    when: (g) => g.sill < 0.01 && g.through
+    beside: 1.25
+    height: 2.75
 }
