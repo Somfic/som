@@ -60,6 +60,8 @@ pub struct Game {
     /// What each pass of those frames took, added up, in the order `report` gives them, and how many frames of it.
     took: List<f32>
     timed: u32
+    /// `SOM_WATCH=10`: every that many frames, what each pass took the GPU that frame and what the GPU holds by owner, printed (`print_watch`): to see what grows before a frame stalls.
+    watch: u32
     /// `SOM_SWAP=30`: the renderer is swapped (`Dev::renderer`) once, at that frame: to try the swap without the mouse.
     swap_at: u32
     frames: u32
@@ -110,6 +112,12 @@ impl Game {
         }
         let mut swap_at: u32 = 0
         let times = shot && io::get_env("SOM_TIMES")
+        let watch_text: string? = io::get_env("SOM_WATCH")
+        let mut watch: u32 = 0
+        if watch_text {
+            let n: u32? = u32::parse(watch_text)
+            if n { watch = n }
+        }
         let swap_text: string? = io::get_env("SOM_SWAP")
         if swap_text {
             let n: u32? = u32::parse(swap_text)
@@ -143,6 +151,7 @@ impl Game {
             times
             took: List::empty()
             timed: 0
+            watch
             frames: 0
             cpu
         }
@@ -424,6 +433,10 @@ impl Game {
         .frames += 1
         let shot = .shot
         if .times && .frames + 100 >= .shot_after { .add_times(&rows) }
+        if .watch > 0 && .frames % .watch == 0 {
+            let step = .cx.particles.gpu_ms(&mut .cx.gpu)
+            .print_watch(&rows, &memory, step)
+        }
         if shot && .frames == .shot_after {
             .cx.gpu.screenshot(shot)
             if .times { .print_times(&rows) }
@@ -462,6 +475,56 @@ impl Game {
             }
         }
         .timed += 1
+    }
+
+    /// Prints, on a line each (`SOM_WATCH`): the frame, the passes that took the GPU half a millisecond or more this frame (and the particles' step, `step`, which is not a
+    /// pass), and the owners that hold a megabyte or more of its memory.
+    fn print_watch(&self, rows: &List<pipeline::StageRow>, memory: &List<wgpu::Held>, step: f32) {
+        let mut passes = string::from("")
+        let mut total: f32 = 0.0
+        for stage in rows {
+            for row in &stage.rows if row.ran {
+                let ms = row.ms else 0.0
+                total += ms
+                if ms >= 0.5 { passes = "{passes}  {row.name} {hundredths(ms)}" }
+            }
+        }
+        let mut owners: List<string> = List::empty()
+        let mut held: List<u64> = List::empty()
+        let mut all: u64 = 0
+        for row in memory {
+            all += row.bytes
+            let mut found = false
+            for i in 0..owners.len {
+                let name = owners.get(i) else continue
+                if *name == row.owner {
+                    let bytes = held.get_mut(i) else continue
+                    *bytes += row.bytes
+                    found = true
+                }
+            }
+            if !found {
+                owners.push(row.owner)
+                held.push(row.bytes)
+            }
+        }
+        let mut by_owner = string::from("")
+        for i in 0..owners.len {
+            let name = owners.get(i) else continue
+            let bytes = held.get(i) else continue
+            if *bytes >= 1048576 { by_owner = "{by_owner}  {*name} {*bytes / 1048576}" }
+        }
+        println(
+            "frame {.frames}: {hundredths(.ms)} ms a frame, {hundredths(total)} ms GPU:{passes}  particle step {hundredths(step)}"
+        )
+        println("frame {.frames}: {all / 1048576} MB GPU memory:{by_owner}")
+        // The CPU's phases, eased, by their place in `lap`: 0 the frame's start, 5 the particles emitted and stepped, 7 the renderer's encoding, 10 present (waiting for the GPU).
+        let mut cpu = string::from("")
+        for i in 0..self.cpu.len {
+            let ms = .cpu.get(i) else continue
+            cpu = "{cpu}  {i}:{hundredths(*ms)}"
+        }
+        println("frame {.frames}: CPU ms by phase:{cpu}")
     }
 
     /// Prints each pass's average GPU time over the frames `add_times` added up, and all of them together.

@@ -589,8 +589,10 @@ impl Gait {
         .dip += (dip_to - .dip) * (1.0 - (-DIP_EASE * dt).exp())
         // A run's hips follow flight and stance as a critically damped spring does, whose acceleration has no jump in it.
         let flight_to = if flight { -RUN_FLIGHT } else { RUN_STANCE }
-        .spring_speed += (RUN_OMEGA * RUN_OMEGA * (flight_to - .spring) - 2.0 * RUN_OMEGA * .spring_speed) * dt
-        .spring += .spring_speed * dt
+        // Stepped exactly, not by Euler's step: that grows without end once `RUN_OMEGA * dt` passes 1 (a frame of 80 ms), and the infinity it reaches, times a `run` of 0, is a NaN in the pose.
+        let (spring, spring_speed) = critically_damped(.spring - flight_to, .spring_speed, RUN_OMEGA, dt)
+        .spring = flight_to + spring
+        .spring_speed = spring_speed
         let wanted = (need * (1.0 - .air)).max(crouch).max(0.0).min(most)
         .lead += (LEAD_RATE * (.dip / BOUNCE - LEAD_MEAN) * walking * (1.0 - .run) - .lead * LEAD_LEAK) * dt
         let leg_long = if first_leg { first_leg.length } else { 0.9 }
@@ -726,4 +728,12 @@ impl Behaviour for Gait {
         }
         world.put(me, actor)
     }
+}
+
+/// Where a critically damped spring of frequency `omega` that is `x` from its rest, going at `v`, is after `dt`, and how fast it goes then: the exact solution, so it settles
+/// however long `dt` is.
+mod fn critically_damped(x: f32, v: f32, omega: f32, dt: f32) -> (f32, f32) {
+    let fade = (-omega * dt).exp()
+    let push = (v + omega * x) * dt
+    ((x + push) * fade, (v - omega * push) * fade)
 }
