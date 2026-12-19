@@ -105,7 +105,11 @@ impl Body<'_> {
             }
             self.span = decl.span.clone();
             if t.is_handle(decl.ty) {
-                let what = match t.is_lang(decl.ty, LangStruct::Texture) || t.is_lang(decl.ty, LangStruct::Written) {
+                let what = match t.is_lang(decl.ty, LangStruct::Texture)
+                    || t.is_lang(decl.ty, LangStruct::Written)
+                    || t.is_lang(decl.ty, LangStruct::Volume)
+                    || t.is_lang(decl.ty, LangStruct::WrittenVolume)
+                {
                     true => "texture",
                     false => "buffer",
                 };
@@ -1786,6 +1790,24 @@ fn wgsl_builtin(name: &str, args: &[String]) -> String {
         }
         ("textureSampleCubeLod", [texture, dir, lod]) => {
             format!("textureSampleLevel({texture}, {SAMPLER_SMOOTH}, {dir}, {lod})")
+        }
+        // A volume: its nearest cell, or blended between the eight nearest, at its one level.
+        ("textureSampleVolume", [texture, uvw]) => {
+            format!("textureSampleLevel({texture}, {SAMPLER}, {uvw}, 0.0)")
+        }
+        ("textureSampleVolumeSmooth", [texture, uvw]) => {
+            format!("textureSampleLevel({texture}, {SAMPLER_SMOOTH}, {uvw}, 0.0)")
+        }
+        // A cell kept within it, the GPU's own bounds checks being off.
+        ("textureLoadVolume", [texture, at]) => {
+            let size = format!("vec3<i32>(textureDimensions({texture}))");
+            format!("textureLoad({texture}, clamp(vec3<i32>({at}[0], {at}[1], {at}[2]), vec3<i32>(0), {size} - 1), 0)")
+        }
+        ("textureStoreVolume", [texture, at, value]) => {
+            format!("textureStore({texture}, vec3<i32>({at}[0], {at}[1], {at}[2]), {value})")
+        }
+        ("textureDimensionsVolume", [texture]) => {
+            format!("vec3<i32>(textureDimensions({texture}))")
         }
         // How much of the light reaches, where a depth map says what's nearer the light than a
         // point `reference` away from it: the four depths nearest compared and blended. At any

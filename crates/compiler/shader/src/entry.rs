@@ -504,6 +504,8 @@ impl Translator<'_> {
             || self.is_lang(ty, LangStruct::DepthMap)
             || self.is_lang(ty, LangStruct::TextureArray)
             || self.is_lang(ty, LangStruct::Cube)
+            || self.is_lang(ty, LangStruct::Volume)
+            || self.is_lang(ty, LangStruct::WrittenVolume)
             || self.is_lang(ty, LangStruct::Buffer)
             || self.is_lang(ty, LangStruct::Synced)
             || self.is_lang(ty, LangStruct::Image)
@@ -535,6 +537,8 @@ impl Translator<'_> {
                     || self.is_lang(field, LangStruct::DepthMap)
                     || self.is_lang(field, LangStruct::TextureArray)
                     || self.is_lang(field, LangStruct::Cube)
+                    || self.is_lang(field, LangStruct::Volume)
+                    || self.is_lang(field, LangStruct::WrittenVolume)
                     || self.is_lang(field, LangStruct::Buffer)
                     || self.is_lang(field, LangStruct::Synced)
                     || self.is_lang(field, LangStruct::Image)
@@ -690,6 +694,21 @@ impl Translator<'_> {
             }
             let declared = self.ty(ty)?;
             let name = self.unique(format!("tex_{}", ident(path)));
+            self.textures.insert(path.to_string(), name.clone());
+            w.bound.push(format!("var {name}: {declared}"));
+            self.uniform_node(path, ty, name, UniformKind::Member);
+            return Ok(None);
+        }
+        // A volume, read or written: one texture of three dimensions. A written one not by a vertex shader, which WebGPU doesn't let.
+        if self.is_lang(ty, LangStruct::Volume) || self.is_lang(ty, LangStruct::WrittenVolume) {
+            if self.is_lang(ty, LangStruct::WrittenVolume) && self.mir.stages.get(&self.entry) == Some(&som_lang::Stage::Vertex) {
+                return Err(NoGpu::new(
+                    msg![code("gpu::WrittenVolume"), "s in a vertex shader"],
+                    Some(msg!["WebGPU only lets a kernel or a fragment shader write a texture"]),
+                ));
+            }
+            let declared = self.ty(ty)?;
+            let name = self.unique(format!("vol_{}", ident(path)));
             self.textures.insert(path.to_string(), name.clone());
             w.bound.push(format!("var {name}: {declared}"));
             self.uniform_node(path, ty, name, UniformKind::Member);

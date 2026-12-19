@@ -1,0 +1,23 @@
+// expect: exit 7
+
+/// An optional of a distinct integer and one of the integer it's made like are the same in C:
+/// one function gives each, and both are read.
+type Format = distinct i32
+
+fn format_of(n: i32) -> Format? {
+    return none if n < 0
+    n as Format
+}
+
+fn count_of(n: i32) -> i32? {
+    return none if n < 0
+    n
+}
+
+fn main() -> i32 {
+    let format = format_of(3) else 0 as Format
+    let count = count_of(4) else 0
+    let missing = format_of(-1)
+    if missing { return 1 }
+    format as i32 + count
+}

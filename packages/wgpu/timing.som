@@ -245,6 +245,17 @@ impl Span {
         gpu.fill_texture(&mut self.timer, texture, kernel)
     }
 
+    /// `gpu.fill(volume, kernel)`, timed.
+    pub fn fill<T: gpu::Texel, S: gpu::Holds<T> + gpu::Writable<T>, F: fn(Vec3i) -> T>(
+        &mut self
+        gpu: &mut Gpu
+        volume: &mut gpu::Volume<T, S>
+        kernel: F
+    ) {
+        self.ready(gpu, false)
+        gpu.fill_volume(&mut self.timer, volume, kernel)
+    }
+
     /// `gpu.update(texture, kernel)`, timed: the kernel, not the copy back.
     pub fn update<T: gpu::Texel, S: gpu::Holds<T> + gpu::Writable<T>, F: fn(Vec2i, T) -> T>(
         &mut self

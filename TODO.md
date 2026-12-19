@@ -1402,3 +1402,8 @@ False errors (safe, but rejected):
 - [ ] **A `gpu::Buffer` can't be freed or resized**: `bin_lights` makes a new one (`gpu.buffer(wanted)`) when the picture's size changes, and the old one's storage stays. `Gpu::resize` does it for textures.
 - [ ] **Iterating a `&List<T>` gives `T` where `T` is `Copy`, `&T` where it isn't**: `for c in list { both.push(*c) }` was "cannot move `*c` out of a reference" until `Corner` was `@Copy`, and then "cannot dereference `Corner`". The same loop changes meaning with a struct's marks.
 
+
+### Found adding 3D textures and the tonemap look-up table (2026-12-19)
+
+- [ ] The prover can't tell that a product of two values each `.max(1)` is nonzero: `block / (across * down)` in `wgpu::Gpu::fill_volume`, with `across` and `down` both `(… ).max(1)`, was rejected and auto-fixed into an `if (across * down) != 0` wrapper. Workaround: `let plane = (across * down).max(1)`. Expected: a product of positives is positive.
+- [ ] A `gpu::Volume` becomes a `Uniform::Texture` with a made-up `Texture` (its depth dropped), and the host finds out it's a volume by searching `Gpu::volumes` for its id, each time a layout is made. A `Uniform::Volume` variant, or a kind kept per texture slot (as `layer_view` is), would say it directly.
