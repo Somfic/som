@@ -525,7 +525,7 @@ fn point_of(surfaces: &gbuffer::Surfaces, p: Vec2i, eye: Vec3) -> Point {
 
 /// Which way the surface at `q` faces, turned towards the eye: `facing`, for a `Point`.
 fn point_facing(q: Point) -> Vec3 {
-    let normal = gbuffer::unpack_normal(q.normal)
+    let normal = gbuffer::unpack_normal_flagged(q.normal)
     if normal.dot(q.offset) > 0.0 { -normal } else { normal }
 }
 
