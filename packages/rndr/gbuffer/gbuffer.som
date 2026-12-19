@@ -1225,6 +1225,21 @@ impl Surfaces {
     pub prop width: usize = .depth.width as usize
     pub prop height: usize = .depth.height as usize
 
+    /// Which part of the model pixel `p` shows, one past: 0 for the sky. Only the part is read.
+    pub fn part(&self, p: Vec2i) -> u32 = .part.get(p)
+
+    /// Where the surface pixel `p` shows is. Only the position is read.
+    pub fn position(&self, p: Vec2i) -> Vec3 {
+        let position = .position.get(p)
+        vec3(position.x, position.y, position.z)
+    }
+
+    /// The way the triangle pixel `p` shows faces (`Surface::normal`). Only that is read.
+    pub fn normal(&self, p: Vec2i) -> Vec3 = unpack_normal(.first.get(p).y as u32)
+
+    /// Which of its material's four kinds pixel `p` is, of the four `kinds` has a byte each (`Surface::kind_of`).
+    pub fn kind_of(&self, p: Vec2i, kinds: u32) -> u32 = (kinds >> (8 * ((.first.get(p).x as u32) >> 30))) & 255
+
     /// What pixel `p` sees: the sky, all 0, where nothing was drawn. Past an edge, the pixel at it. Only on the GPU.
     pub fn get(&self, p: Vec2i) -> Surface {
         let position = .position.get(p)
