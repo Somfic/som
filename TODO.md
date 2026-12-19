@@ -1362,3 +1362,8 @@ False errors (safe, but rejected):
 - [ ] **No BC6H or BC7 yet**: `gpu::Bc6` (half-float light, an HDR sky) and `gpu::Bc7` (colour at BC3's size, better looking) are left out until `packages/image` encodes them.
 - [ ] **A picture whose kind is found out on loading is a `Texture<T, gpu::Chosen>`**, rndr's `scene::Picture`, and a plain texture is made into one with `.chosen()`; a `Texture<T>` and a `Texture<T, gpu::Chosen>` don't mix otherwise. Fine as it is, but a texture of any storage taking `any` storage would do away with the call.
 
+
+### Found adding `gpu::Rgb10A2` (2026-12-19)
+
+- [ ] **`example/gpu_features` doesn't check**: `check_cubes` (`gpu.cube(8, 2)` as `let cube: gpu::Cube`, `wgpu::Face { cube, … }`) fails with "cannot infer the type of this expression" and "`Face<_, _>` doesn't implement `Destination<Color<Translucent, Screen>>`", and `cube.sample(dir) as Vec4` with "cannot convert an unknown type". It broke with `Cube<T, S>` (32cc1657) and nothing has run the example since. Seen on the tree as of 2026-12-19, before my change. The new `deep` check (16-bit pairs, 10-bit colours) in it was run on its own in a scratch program, which passed.
+- [ ] **No other formats of the G-buffer's size can be drawn to as a struct's fields**: `Texture<T, S>` takes `Byte`, `Half`, `Float` and now `Rgb10A2` as one draw's target, but a struct fragment output to an `Image<T>` still draws every field to a 32-bit target (`Texel` in `targets.som`, a field's type says the format) and packs them. A draw to a struct of textures, each its own `S`, would use them for a G-buffer.

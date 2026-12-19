@@ -132,6 +132,7 @@ mod fn format_of(channels: usize, stored: gpu::Stored) -> WGPUTextureFormat = ma
     gpu::Stored::Float => if channels == 1 { WGPUTextureFormat::R32Float } else if channels == 2 {
         WGPUTextureFormat::RG32Float
     } else { WGPUTextureFormat::RGBA32Float }
+    gpu::Stored::Rgb10A2 => WGPUTextureFormat::RGB10A2Unorm
     gpu::Stored::Bc1 => WGPUTextureFormat::BC1RGBAUnorm
     gpu::Stored::Bc3 => WGPUTextureFormat::BC3RGBAUnorm
     gpu::Stored::Bc4 => WGPUTextureFormat::BC4RUnorm
