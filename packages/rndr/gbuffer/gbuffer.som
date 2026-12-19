@@ -1273,8 +1273,8 @@ pub struct Look {
 impl Look {
     /// The look of `fragment`, its corners where `project` puts them, as every part's are, so that the prepass's depths are its depths.
     pub fn of<F: fn(Passed, &Draw) -> Written>(fragment: F) -> Look {
-        let drawn = wgpu::Material::new(project, fragment)
-        let after = wgpu::Material::new(project, fragment).depth_test(wgpu::DepthTest::Equal)
+        let drawn = wgpu::Material::new(project, fragment).cull_back()
+        let after = wgpu::Material::new(project, fragment).depth_test(wgpu::DepthTest::Equal).cull_back()
         Look { drawn, after }
     }
 }
@@ -1300,12 +1300,13 @@ pub struct Rasteriser {
 
 impl Rasteriser {
     pub fn new() -> Rasteriser {
-        let drawn = wgpu::Material::new(project, fragment_still)
-        let after = wgpu::Material::new(project, fragment_still).depth_test(wgpu::DepthTest::Equal)
-        let depths = wgpu::Material::depth(project)
+        // A model's triangles are drawn from the side they face; a part seen from both sides has a triangle for each (`scene::Skin::two_sided`).
+        let drawn = wgpu::Material::new(project, fragment_still).cull_back()
+        let after = wgpu::Material::new(project, fragment_still).depth_test(wgpu::DepthTest::Equal).cull_back()
+        let depths = wgpu::Material::depth(project).cull_back()
         let skinned = wgpu::Material::new(project_skinned, fragment_skinned)
-        let plain = wgpu::Material::new(project, fragment_plain)
-        let plain_after = wgpu::Material::new(project, fragment_plain).depth_test(wgpu::DepthTest::Equal)
+        let plain = wgpu::Material::new(project, fragment_plain).cull_back()
+        let plain_after = wgpu::Material::new(project, fragment_plain).depth_test(wgpu::DepthTest::Equal).cull_back()
         Rasteriser { drawn, after, depths, skinned, plain, plain_after, kinds: 0.0, looks: List::empty() }
     }
 

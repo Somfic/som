@@ -293,6 +293,8 @@ pub struct Material<A, U, K> {
     equal: bool
     /// Drawn to a depth map that keeps its depths reversed (`DepthMap::reversed`): the greater is nearer, and 0 is cleared.
     reversed: bool
+    /// Its triangles drawn only from the side they face (`cull_back`), whose corners go round anticlockwise as it's seen.
+    culled: bool
 }
 
 impl<A, P> Material<A, (), P> {
@@ -322,6 +324,7 @@ impl<A, P> Material<A, (), P> {
             samples: 1
             equal: false
             reversed: false
+            culled: false
         }
     }
 }
@@ -366,6 +369,7 @@ impl<A, S, P, V: fn(A) -> gpu::Vertex<S>, F: fn(S) -> P> Material<A, gpu::Shader
             samples: 1
             equal: false
             reversed: false
+            culled: false
         }
     }
 }
@@ -402,6 +406,7 @@ impl<A, U, P> Material<A, U, P> {
             samples: 1
             equal: false
             reversed: false
+            culled: false
         }
     }
 }
@@ -414,6 +419,18 @@ impl<A, U, P: gpu::Pixel> Material<A, U, P> {
         let mut made = self
         made.unloaded("blend")
         made.blend = blend
+        made
+    }
+}
+
+impl<A, U, P> Material<A, U, P> {
+    /// Draws each triangle only from the side it faces, where its corners go round anticlockwise as it's seen, and not from its back:
+    /// for a mesh of closed shapes, whose backs are hidden behind their fronts anyway. A surface seen from both sides (a cloth, a leaf)
+    /// is drawn with a triangle for each.
+    pub fn cull_back(self) -> Material<A, U, P> {
+        let mut made = self
+        made.unloaded("cull_back")
+        made.culled = true
         made
     }
 }
@@ -448,6 +465,7 @@ impl<A, U> Material<A, U, DepthOnly> {
             samples: 1
             equal: false
             reversed: false
+            culled: false
         }
     }
 
@@ -1271,7 +1289,7 @@ impl<A, U, K> Material<A, U, K> {
                 buffers: &layout as *
                 ..WGPUVertexState::INIT
             }
-            primitive: TRIANGLES
+            primitive: WGPUPrimitiveState { cull_mode: if self.culled { WGPUCullMode::Back } else { WGPUCullMode::None }, ..TRIANGLES }
             depth_stencil: depth_state
             multisample
             fragment: fragment_state

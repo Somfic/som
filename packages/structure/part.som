@@ -322,8 +322,7 @@ impl Part {
         .polygon(corners, &uvs, &tris, facing)
     }
 
-    /// A block: from `origin`, `size.x` along `along`, `size.y` up and `size.z` along `out` (each of length 1, and square to each other), every face but its bottom, which
-    /// stands on something. Its pictures are laid on in metres, each face's from its own corner, so neighbouring blocks don't show the same stones, and it is shaded a
+    /// A block: from `origin`, `size.x` along `along`, `size.y` up and `size.z` along `out` (each of length 1, and square to each other), every face. Its pictures are laid on in metres, each face's from its own corner, so neighbouring blocks don't show the same stones, and it is shaded a
     /// little lighter or darker, warmer or cooler than the next, by where it is: each a stone of its own.
     pub fn block(&mut self, origin: Vec3, along: Vec3, out: Vec3, size: Vec3) {
         let up = vec3(0.0, 1.0, 0.0)
@@ -338,7 +337,7 @@ impl Part {
         let warm = (seeded(o, Warm, .seed) - 0.5) * 0.12
         let before = .tint
         .tint = vec4(light * (1.0 + warm), light, light * (1.0 - warm), 1.0)
-        // Out, in, the two ends and the top.
+        // Out, in, the two ends, the top and the bottom.
         .quad(
             o + z
             o + x + z
@@ -374,6 +373,8 @@ impl Part {
             at(size.x, 0.0)
             up
         )
+        // And the bottom, which a block that hangs (a crossbar) shows from below: the rasteriser draws a face only from the side it faces.
+        .quad(o, o + x, o + x + z, o + z, at(0.0, 0.0), at(size.x, 0.0), at(size.x, size.z), at(0.0, size.z), -up)
         .tint = before
     }
 }

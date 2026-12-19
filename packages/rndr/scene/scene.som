@@ -37,6 +37,7 @@ pub type Picture = gpu::Texture<Color<Translucent>, gpu::Chosen>
 /// What the vertex shader takes: a corner of a triangle, where it is, which way it faces, where in its picture, and which part and triangle of the model that is.
 /// Packed, 64 bytes: the two directions as the octahedron's coordinates in a word (`pack_direction`, which `gbuffer::unpack_normal` reads), the colour a byte a channel,
 /// the context two numbers a word (`pack_context`), and whether the picture's down runs against `normal` crossed with its across in the top bit of `part`.
+@Copy
 pub struct Corner {
     pub position: Vec3
     pub normal: u32
@@ -75,6 +76,45 @@ pub fn pack_direction(n: Vec3) -> u32 {
     let across = ((x * 0.5 + 0.5).clamp(0.0, 1.0) * 65535.0 + 0.5) as u32
     let down = ((y * 0.5 + 0.5).clamp(0.0, 1.0) * 65535.0 + 0.5) as u32
     across | (down << 16)
+}
+
+/// The direction in a word `pack_direction` made.
+pub fn unpack_direction(word: u32) -> Vec3 {
+    let mut x = (word & 65535) as f32 / 65535.0 * 2.0 - 1.0
+    let mut y = (word >> 16) as f32 / 65535.0 * 2.0 - 1.0
+    let z = 1.0 - x.abs() - y.abs()
+    if z < 0.0 {
+        let unfolded_x = (1.0 - y.abs()) * side(x)
+        let unfolded_y = (1.0 - x.abs()) * side(y)
+        x = unfolded_x
+        y = unfolded_y
+    }
+    vec3(x, y, z).normalized
+}
+
+/// The corners `list` and the triangles `order` makes of them, and each triangle again facing the other way: its corners the other way
+/// round, the normal turned round, and down kept as it was (its `part` marked `AGAINST` the other way). For a part seen from both sides.
+fn both_sides(list: &List<Corner>, order: &List<u32>) -> (List<Corner>, List<u32>) {
+    let mut both: List<Corner> = List::with_capacity(list.len * 2)
+    let mut both_order: List<u32> = List::with_capacity(order.len * 2)
+    for c in list { both.push(c) }
+    for c in list {
+        let mut back = c
+        back.normal = pack_direction(-unpack_direction(c.normal))
+        back.part = c.part ^ AGAINST
+        both.push(back)
+    }
+    for i in order { both_order.push(i) }
+    let offset = list.len as u32
+    for t in 0..order.len / 3 {
+        let a = order.get(3 * t) else break
+        let b = order.get(3 * t + 1) else break
+        let c = order.get(3 * t + 2) else break
+        both_order.push(*a + offset)
+        both_order.push(*c + offset)
+        both_order.push(*b + offset)
+    }
+    (both, both_order)
 }
 
 /// `c`, each channel from 0 to 1, a byte each in a word.
@@ -451,6 +491,8 @@ pub struct Skin {
     pub mask: Picture
     /// Whether `mask` is a mask: a picture that says, pixel by pixel, where the part isn't, so a pass that draws depths with no pictures looked up can't draw it.
     pub masked: bool
+    /// Whether the part is seen from both sides (glTF's `doubleSided`: a cloth, a leaf): its mesh has each triangle again, facing the other way, as the rasteriser draws a triangle only from the side it faces.
+    pub two_sided: bool
     pub relief: Relief
     pub tint: Color<ColorSpace::Linear>
     pub metal_rough: Picture
@@ -538,6 +580,7 @@ impl Skin {
             diffuse: white
             mask: white
             masked: false
+            two_sided: false
             relief: Relief { texture: white, texel: vec2(0.0, 0.0), strength: 0.0, kind: 0.0 }
             tint: linear(1.0, 1.0, 1.0)
             metal_rough: white
@@ -770,7 +813,12 @@ impl Model {
             let first = silhouettes.len as u32
             for c in list { silhouettes.push(Silhouette { position: c.position }) }
             for i in order { shape.push(i + first) }
-            meshes.push(gpu.mesh(list.as_slice(), order.as_slice()))
+            if look.skin.two_sided {
+                let (both, both_order) = both_sides(list, order)
+                meshes.push(gpu.mesh(both.as_slice(), both_order.as_slice()))
+            } else {
+                meshes.push(gpu.mesh(list.as_slice(), order.as_slice()))
+            }
             skins.push(look.skin)
         }
         // The box round every triangle kept.
@@ -1298,6 +1346,7 @@ mod fn looks_of(gpu: &mut wgpu::Gpu, read: &model::Model) -> List<Look> {
     for made in &read.materials {
         let material = &made.pbr
         let mut skin = Skin::plain(white)
+        skin.two_sided = material.double_sided
         let mut average = linear(1.0, 1.0, 1.0)
         let mut coverage = 1.0
         let base = material.base_color_texture
