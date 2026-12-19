@@ -20,13 +20,16 @@ use wgpu
 @const LOWEST: f32 = -14.0
 @const STEPS: f32 = 256.0
 
-/// How quickly the exposure settles on what lights the picture right: it comes this much of
-/// the way a second, as a fraction of the way left, `1 - e^-RATE`.
-@const RATE: f32 = 1.5
+/// How long, in seconds, the exposure takes to come most of the way (63%, in stops) to what lights the picture right when it's
+/// measured `Metering::even()`: the same for getting used to a brighter picture and a darker.
+@const EVEN_SECONDS: f32 = 0.7
 
 /// How bright, in stops, the matte light of a scene lit by day is on average: a darker one is shown darker as well, as
 /// `Metering::dimming` says.
 @const DAYLIGHT: f32 = -2.0
+
+/// The most the eyes open to the stars: a thousand times, ten stops.
+@const OPEN_MOST: f32 = 1024.0
 
 /// The least and greatest the exposure is allowed to be.
 @const LEAST: f32 = 0.03
@@ -43,14 +46,29 @@ pub struct Metering {
     /// scene brought to the same middle grey, a night as bright as a day; 1 for all of it, no adapting to the dark at all.
     /// Eyes adapt to the dark, but not all the way: a night still looks like a night.
     pub dimming: f32
+    /// How long the eyes take to get used to a darker view, in seconds, to come most of the way (63%), counted in stops: the exposure
+    /// rises slowly, so that the stars of a night come out one after another once the lights are dimmed or one looks away from them.
+    pub to_dark: f32
+    /// How long they take to get used to a brighter one, which is quick: a bright light dazzles for a moment.
+    pub to_light: f32
+    /// How many stops (doublings) more of the faint light of the stars the eyes take in (`Exposure::open`) for each stop the view is darker than
+    /// daylight: 0 for none, as bright as they are by day, 1 for all of it. That is not shown as a brighter picture: only the stars come out.
+    pub night_sight: f32
 }
 
 impl Metering {
-    /// The sky counted for a little over a third of what's drawn, and half of each stop under daylight kept.
-    pub fn default() -> Metering = Metering { sky: 0.35, dimming: 0.5 }
+    /// The sky counted as much as anything drawn, as the eyes see it, a night shown nearly as dark as it is (a fifth of each stop under daylight
+    /// made up), the stars taking half of each stop in, and the eyes taking fifteen seconds to get used to the dark and under a second to the light.
+    pub fn default() -> Metering = Metering { sky: 1.0, dimming: 0.8, to_dark: 15.0, to_light: 0.7, night_sight: 0.5 }
 
-    /// Every pixel alike, and every scene brought to the same middle grey: what `adapt` measures a picture by.
-    pub fn even() -> Metering = Metering { sky: 1.0, dimming: 0.0 }
+    /// Every pixel alike, and every scene brought to the same middle grey, quickly: what `adapt` measures a picture by.
+    pub fn even() -> Metering = Metering {
+        sky: 1.0
+        dimming: 0.0
+        to_dark: EVEN_SECONDS
+        to_light: EVEN_SECONDS
+        night_sight: 0.0
+    }
 }
 
 /// An exposure, a number the light is multiplied by before it's squeezed into what a screen can
@@ -64,6 +82,9 @@ pub struct Exposure {
     /// it to `finish`: it can't read one through a reference to the `Exposure` itself, or a
     /// buffer a call gave.
     pub value: gpu::Buffer<f32>
+    /// How many times more of the faint light of the stars the eyes take in than by day, one item: 1 to begin with, more the darker the view has been for a
+    /// while, getting there at the same pace the exposure does. Not what the picture is multiplied by, so a dark sky stays as dark as it was while its stars come out.
+    pub open: gpu::Buffer<f32>
 }
 
 impl Exposure {
@@ -71,7 +92,9 @@ impl Exposure {
     pub fn new(gpu: &mut wgpu::Gpu) -> Exposure {
         let mut value: gpu::Buffer<f32> = gpu.buffer(1)
         gpu.fill(&mut value, (i) => 1.0)
-        Exposure { sums: gpu.atomics(4), value }
+        let mut open: gpu::Buffer<f32> = gpu.buffer(1)
+        gpu.fill(&mut open, (i) => 1.0)
+        Exposure { sums: gpu.atomics(4), value, open }
     }
 
     /// What the light is multiplied by. In a kernel or a shader that owns the `Exposure`: it's
@@ -169,6 +192,8 @@ impl Exposure {
         // brightness it's averaged as, in stops.
         let sky_weight = metering.sky
         let dimming = metering.dimming
+        let to_dark = metering.to_dark.max(0.001)
+        let to_light = metering.to_light.max(0.001)
         let measured = &self.sums
         gpu.update(&mut self.value, (i, old) => {
             if 3 >= measured.len { return old }
@@ -178,7 +203,27 @@ impl Exposure {
             // Under daylight, the middle grey it's brought to is darker by `dimming` of each stop under.
             let under = (mean - DAYLIGHT).min(0.0) * dimming
             let aim = (KEY * ((under - mean) * 0.6931472).exp()).clamp(LEAST, MOST)
-            old + (aim - old) * (1.0 - (-seconds * RATE).exp())
+            // Moved in stops, not in amounts, so that a long way to go is a steady brightening and not most of it at once: a darker
+            // view (`aim` over `old`) takes `to_dark` seconds to come most of the way, a brighter one `to_light`.
+            let was = old.clamp(LEAST, MOST)
+            let took = if aim > was { to_dark } else { to_light }
+            let share = 1.0 - (-seconds / took).exp()
+            (was.ln() + (aim.ln() - was.ln()) * share).exp()
+        })
+        // How far the eyes have opened to the faint light of the stars, which is the same kind of getting used to it, in stops under daylight: it is for
+        // the stars alone to take, not what the picture is multiplied by.
+        let night_sight = metering.night_sight
+        let measured = &self.sums
+        gpu.update(&mut self.open, (i, old) => {
+            if 3 >= measured.len { return old }
+            let count = measured.get(1) as f32 + measured.get(3) as f32 * sky_weight
+            if count <= 0.0 { return old }
+            let mean = (measured.get(0) as f32 + measured.get(2) as f32 * sky_weight) / count / STEPS + LOWEST
+            let aim = ((DAYLIGHT - mean).max(0.0) * night_sight * 0.6931472).exp().min(OPEN_MOST)
+            let was = old.clamp(1.0, OPEN_MOST)
+            let took = if aim > was { to_dark } else { to_light }
+            let share = 1.0 - (-seconds / took).exp()
+            (was.ln() + (aim.ln() - was.ln()) * share).exp()
         })
     }
 }

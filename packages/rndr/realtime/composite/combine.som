@@ -1,8 +1,8 @@
 /// The light of a pixel of what's drawn, with the sky (and the sun's disc) behind where nothing was: what the target
 /// holds is premultiplied, so what's behind is the share its alpha leaves.
-fn composed(drawn: Vec4, dir: Vec3, sky: &scene::Sky) -> Vec4 {
+fn composed(drawn: Vec4, dir: Vec3, sky: &scene::Sky, open: &gpu::Buffer<f32>) -> Vec4 {
     let behind = 1.0 - drawn.w
-    let light = sky.background(dir)
+    let light = sky.background(dir, open.clamped(0))
     vec4(drawn.x + light.x * behind, drawn.y + light.y * behind, drawn.z + light.z * behind, 1.0)
 }
 
@@ -27,9 +27,10 @@ impl pipeline::Pass<realtime::Frame> for Combine {
         let down = frame.output.picture.height as f32
         let camera = frame.camera
         let sky = frame.sky
+        let open = if frame.output.flat { &frame.output.fixed.open } else { &frame.output.exposure.open }
         self.kernel.fill(gpu, &mut frame.output.picture, (p) => {
             let looking = camera.pixel_direction(p.x as f32, p.y as f32, across, down)
-            let drawn = composed(direct.get(p), looking, &sky)
+            let drawn = composed(direct.get(p), looking, &sky, open)
             // Where light is scattered under a surface, what the blur changes the direct light by: the matte light blurred, less what it was.
             let scatter = if scattered { change.get(p) } else { vec4(0.0, 0.0, 0.0, 0.0) }
             let diffuse_light = diffuse.get(p)
