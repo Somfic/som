@@ -111,13 +111,15 @@ fn picture_light(
     }
     let hx = a.x + (b.x - a.x) * high
     let hy = a.y + (b.y - a.y) * high
-    let hit = surfaces.get(vec2i(hx as i32, hy as i32))
+    let hit_at = vec2i(hx as i32, hy as i32)
+    let hit = surfaces.get(hit_at)
     if hit.part == 0 { return dark }
     // Where that surface was a frame ago, and whether it was seen there: the picture then is what it looked like.
-    let q = last_camera.project(hit.position - hit.motion, across, down)
+    let hit_before = surfaces.before(hit_at, last_camera)
+    let q = last_camera.project(hit_before, across, down)
     if q.z <= 0.0 || q.x < 0.0 || q.y < 0.0 || q.x >= across || q.y >= down { return dark }
     let was = previous.get(vec2i(q.x as i32, q.y as i32))
-    if was.part == 0 || (was.position - (hit.position - hit.motion)).length > q.z * 0.03 + lift * 10.0 { return dark }
+    if was.part == 0 || (was.position - hit_before).length > q.z * 0.03 + lift * 10.0 { return dark }
     // A rough surface blurs it, as far as it went.
     let gone = ((hx - a.x) * (hx - a.x) + (hy - a.y) * (hy - a.y)).sqrt()
     let radius = (ambient.roughness * SCREEN_BLUR_SHARE * gone).min(SCREEN_BLUR)

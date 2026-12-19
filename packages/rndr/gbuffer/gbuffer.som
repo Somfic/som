@@ -42,9 +42,8 @@ use rndr::pbr
 /// bytes are few.
 pub struct Surface {
     pub position: Vec3
-    /// How far it moved since the frame before, in the world: where it is less where it was, a character's skin as its joints moved it, nothing for what stays where it is
-    /// (the camera's own movement is the camera's). What history that is kept from frame to frame is found by.
-    pub motion: Vec3
+    /// Where it was in the picture a frame before, less where it is, in the picture's own measure (`Camera::ndc_of`): written for what moves (`Core::moving`) and 0 for the rest, which was where the camera's own movement says (`Surfaces::before`).
+    pub velocity: Vec2
     pub part: u32
     /// The light it gives out of itself (`glow`), packed (`pack_glow`).
     pub glow: u32
@@ -228,13 +227,16 @@ impl Surface {
     pub fn sky() -> Surface {
         Surface {
             position: vec3(0.0, 0.0, 0.0)
-            motion: vec3(0.0, 0.0, 0.0)
+            velocity: vec2(0.0, 0.0)
             part: 0
             glow: 0
             first: words(0, 0, 0, 0)
             extra: words(0, 0, 0, 0)
         }
     }
+
+    /// Whether it moved since the frame before (`Core::moving`): then its `velocity` says how far, in the picture.
+    pub fn moving(&self) -> bool = .core().moving()
 
     /// What colour it is, in linear light.
     pub fn albedo(&self) -> Color<ColorSpace::Linear> = .core().albedo()
@@ -371,7 +373,7 @@ mod fn pack_colour(c: Vec3) -> u32 {
 }
 
 /// Four words as a render target's item.
-mod fn words(a: u32, b: u32, c: u32, d: u32) -> Vec4i = Vector::new([a as i32, b as i32, c as i32, d as i32])
+pkg fn words(a: u32, b: u32, c: u32, d: u32) -> Vec4i = Vector::new([a as i32, b as i32, c as i32, d as i32])
 
 /// `c`, each colour from 0 to 1, in 16 bits: 5, 6 and 5.
 fn pack_565(c: Vec3) -> u32 {
@@ -481,6 +483,9 @@ pub fn unpack_normal(word: u32) -> Vec3 {
     from_octahedral((word & 65535) as f32 / 65535.0 * 2.0 - 1.0, (word >> 16) as f32 / 65535.0 * 2.0 - 1.0)
 }
 
+/// How far, in the world, a surface has to have moved since the frame before to count as moving: more than the rounding of a position's numbers.
+@const MOVED: f32 = 0.00001
+
 /// The two flags a pixel's geometric normal's word (`Core::normal_word`) carries in its top bits: that the pixel has extras of its own (`Lobes`), not the plain ones, and that it moved since the frame before.
 pub @const HAS_EXTRAS: u32 = 1 << 30
 pub @const MOVING: u32 = 1 << 31
@@ -502,6 +507,8 @@ pub fn unpack_normal_flagged(word: u32) -> Vec3 {
 /// clip space: to look through somewhere else in each pixel.
 pub struct View {
     pub camera: gpu::Camera
+    /// Where the camera was a frame before, which what moves is seen to have come from (`Surface::velocity`).
+    pub before: gpu::Camera
     pub aspect: f32
     pub jitter: Vec2
     /// 1 if the frame wants to know which kind of material each pixel is (the toon renderer does; the real-time one does not), 0 if not: a draw then doesn't look the map of kinds up at all.
@@ -759,7 +766,7 @@ pub fn project_skinned(c: scene::SkinnedCorner, d: &SkinnedDraw) -> gpu::Vertex<
 
 /// What a draw writes of a pixel, a field to each texture of `Surfaces` (but its depths, which are the draw's own): what a `Surface` is less where it is, which the depths and the view give.
 pub struct Written {
-    pub motion: Vec3
+    pub velocity: Vec2
     pub part: u32
     pub glow: u32
     pub first: Vec4i
@@ -771,7 +778,7 @@ impl Copy for Written {}
 impl Surface {
     /// What a draw writes of it.
     pub fn written(&self) -> Written = Written {
-        motion: .motion
+        velocity: .velocity
         part: .part
         glow: .glow
         first: .first
@@ -946,7 +953,7 @@ pub fn surface(p: Passed, draw: &Draw) -> Surface {
     let occlusion = 1.0 + draw.occlusion * (occluded.r - 1.0)
     let glow = glowing.rgb.to_linear() * draw.glows
     let normal_bits = pack_normal_flagged(p.normal.normalized, 0)
-    let moving = if (p.position - p.before).length > 0.0 { MOVING } else { 0 }
+    let moving = if (p.position - p.before).length > MOVED { MOVING } else { 0 }
     let extra = words(
         byte(specular.a) | (byte(coat.r) << 8) | (byte(coat_roughness.g) << 16) | (byte(sheen_roughness.a) << 24)
         pack_565(specular_colour.rgb.to_linear() as Vec3) | (pack_565(sheen_colour.rgb.to_linear() as Vec3) << 16)
@@ -958,7 +965,9 @@ pub fn surface(p: Passed, draw: &Draw) -> Surface {
     let extras = if is_plain(extra) { 0 } else { HAS_EXTRAS }
     Surface {
         position: p.position
-        motion: p.position - p.before
+        velocity: if moving != 0 {
+            draw.view.before.ndc_of(p.before, draw.view.aspect) - draw.view.camera.ndc_of(p.position, draw.view.aspect)
+        } else { vec2(0.0, 0.0) }
         part: p.part
         glow: pack_glow(glow as Vec3)
         first: words(
@@ -1266,10 +1275,16 @@ impl Rasteriser {
     }
 
     /// The view `camera` and `jitter` make of a picture the size of `image`.
-    fn view_of(image: &Surfaces, camera: gpu::Camera, jitter: Vec2, kinds: f32) -> View {
+    fn view_of(image: &Surfaces, camera: gpu::Camera, before: gpu::Camera, jitter: Vec2, kinds: f32) -> View {
         let width = image.width as f32
         let height = image.height as f32
-        View { camera, aspect: width / height, jitter: vec2(jitter.x * 2.0 / width, -jitter.y * 2.0 / height), kinds }
+        View {
+            camera,
+            before
+            aspect: width / height
+            jitter: vec2(jitter.x * 2.0 / width, -jitter.y * 2.0 / height)
+            kinds
+        }
     }
 
     /// A prepass: draws the depths of the parts of `model` that aren't cut out by a mask into the depths of `image`, cheaply, with no
@@ -1281,9 +1296,10 @@ impl Rasteriser {
         model: &scene::Model
         image: &mut Surfaces
         camera: gpu::Camera
+        before: gpu::Camera
         jitter: Vec2
     ) {
-        let view = Rasteriser::view_of(image, camera, jitter, self.kinds)
+        let view = Rasteriser::view_of(image, camera, before, jitter, self.kinds)
         gpu.write(&mut image.view, &[view])
         for i in 0..model.meshes.len {
             let mesh = model.meshes.get(i) else continue
@@ -1301,9 +1317,10 @@ impl Rasteriser {
         model: &scene::Model
         image: &mut Surfaces
         camera: gpu::Camera
+        before: gpu::Camera
         jitter: Vec2
     ) {
-        let view = Rasteriser::view_of(image, camera, jitter, self.kinds)
+        let view = Rasteriser::view_of(image, camera, before, jitter, self.kinds)
         gpu.write(&mut image.view, &[view])
         for i in 0..model.meshes.len {
             let mesh = model.meshes.get(i) else continue
@@ -1321,9 +1338,10 @@ impl Rasteriser {
         bases: &List<u32>
         image: &mut Surfaces
         camera: gpu::Camera
+        before: gpu::Camera
         jitter: Vec2
     ) {
-        let view = Rasteriser::view_of(image, camera, jitter, self.kinds)
+        let view = Rasteriser::view_of(image, camera, before, jitter, self.kinds)
         gpu.write(&mut image.view, &[view])
         for which in 0..characters.len {
             let pointer = *(characters.get(which) else continue)
@@ -1362,12 +1380,14 @@ impl Rasteriser {
         model: &scene::Model
         image: &mut Surfaces
         camera: gpu::Camera
+        before: gpu::Camera
         jitter: Vec2
     ) {
         let width = image.width as f32
         let height = image.height as f32
         let view = View {
             camera,
+            before
             aspect: width / height
             jitter: vec2(jitter.x * 2.0 / width, -jitter.y * 2.0 / height)
             kinds: self.kinds
@@ -1381,9 +1401,6 @@ impl Rasteriser {
     }
 }
 
-/// How far, in the world, a surface has to have moved since the frame before to count as moving: more than the rounding of a position's numbers.
-@const MOVED: f32 = 0.00001
-
 /// What a frame's G-buffer is: a texture for each field of what a draw writes (`Written`), the depths they're drawn with, and the view they were drawn through, which the position of a pixel is found from its depth by.
 /// `get(p)` reads a pixel back as the `Surface` it is; a pass loads only what it uses of it.
 @Copy
@@ -1391,7 +1408,7 @@ pub struct Surfaces {
     pub depth: gpu::DepthMap
     /// The view the last draw into it was seen through (`View`): its one item.
     pub view: gpu::Buffer<View>
-    pub motion: gpu::Texture<Vec4>
+    pub velocity: gpu::Texture<Vec2, gpu::Half>
     pub part: gpu::Texture<u32>
     pub glow: gpu::Texture<u32>
     pub first: gpu::Texture<Vec4i>
@@ -1402,7 +1419,7 @@ impl wgpu::Targets for Surfaces {
     fn made(gpu: &mut wgpu::Gpu, width: i32, height: i32) -> Surfaces = Surfaces {
         depth: wgpu::Target::made(gpu, width, height)
         view: gpu.buffer(1)
-        motion: wgpu::Target::made(gpu, width, height)
+        velocity: wgpu::Target::made(gpu, width, height)
         part: wgpu::Target::made(gpu, width, height)
         glow: wgpu::Target::made(gpu, width, height)
         first: wgpu::Target::made(gpu, width, height)
@@ -1412,7 +1429,7 @@ impl wgpu::Targets for Surfaces {
     fn fitted(&mut self, gpu: &mut wgpu::Gpu, width: i32, height: i32) -> bool {
         let mut resized = false
         if wgpu::Target::fitted(&mut self.depth, gpu, width, height) { resized = true }
-        if wgpu::Target::fitted(&mut self.motion, gpu, width, height) { resized = true }
+        if wgpu::Target::fitted(&mut self.velocity, gpu, width, height) { resized = true }
         if wgpu::Target::fitted(&mut self.part, gpu, width, height) { resized = true }
         if wgpu::Target::fitted(&mut self.glow, gpu, width, height) { resized = true }
         if wgpu::Target::fitted(&mut self.first, gpu, width, height) { resized = true }
@@ -1423,7 +1440,7 @@ impl wgpu::Targets for Surfaces {
     fn parts(&self) -> Array<wgpu::Part, wgpu::MOST_PARTS> {
         let mut parts: Array<wgpu::Part, wgpu::MOST_PARTS> = Array::empty()
         parts.push(wgpu::Target::part(&self.depth))
-        parts.push(wgpu::Target::part(&self.motion))
+        parts.push(wgpu::Target::part(&self.velocity))
         parts.push(wgpu::Target::part(&self.part))
         parts.push(wgpu::Target::part(&self.glow))
         parts.push(wgpu::Target::part(&self.first))
@@ -1478,23 +1495,39 @@ impl Surfaces {
         if normal.dot(.position(p) - eye) > 0.0 { -normal } else { normal }
     }
 
-    /// What a reprojection asks of pixel `p`: where, which way it faces, how it moved and whether it's the sky. Only what that takes is read.
-    pub fn sighting(&self, p: Vec2i) -> Sighting {
-        let motion = .motion.get(p)
-        Sighting {
-            position: .position(p)
-            motion: vec3(motion.x, motion.y, motion.z)
-            normal: .normal(p)
-            part: .part(p)
-        }
+    /// How far pixel `p` moved in the picture since the frame before, if it moved (`Surface::velocity`): 0 if it didn't, or if it isn't something that is drawn to move. Only that is read.
+    pub fn velocity(&self, p: Vec2i) -> Vec2 {
+        let velocity = .velocity.get(p)
+        vec2(velocity.x, velocity.y)
+    }
+
+    /// Whether pixel `p` moved since the frame before (`Core::moving`), which only the material's words say.
+    pub fn moving(&self, p: Vec2i) -> bool = .core(p).moving()
+
+    /// Where the surface pixel `p` shows was a frame before, in the world: where it is for what didn't move (its own movement and the camera's are not the same: the camera that took the picture before is `from`), and for what did, where the picture before had it, at as far from the eye as it is now.
+    pub fn before(&self, p: Vec2i, from: gpu::Camera) -> Vec3 {
+        let here = .position(p)
+        if !.moving(p) { return here }
+        let view = .view.clamped(0)
+        let camera = view.camera
+        let was = camera.ndc_of(here, view.aspect) + .velocity(p)
+        from.through(was, view.aspect, (here - camera.eye).dot(camera.forward))
+    }
+
+    /// What a reprojection asks of pixel `p`: where, which way it faces, where it was a frame before (`before`, seen by `from`, the camera that took that picture) and whether it's the sky. Only what that takes is read.
+    pub fn sighting(&self, p: Vec2i, from: gpu::Camera) -> Sighting = Sighting {
+        position: .position(p)
+        before: .before(p, from)
+        moved: .moving(p)
+        normal: .normal(p)
+        part: .part(p)
     }
 
     /// What pixel `p` sees: the sky, all 0, where nothing was drawn. Past an edge, the pixel at it. Only on the GPU.
     pub fn get(&self, p: Vec2i) -> Surface {
-        let motion = .motion.get(p)
         Surface {
             position: .position(p)
-            motion: vec3(motion.x, motion.y, motion.z)
+            velocity: .velocity(p)
             part: .part.get(p)
             glow: .glow.get(p)
             first: .first.get(p)
@@ -1505,7 +1538,13 @@ impl Surfaces {
 
 /// What a reprojection looks through: a G-buffer, a sighting at each pixel.
 impl gpu::Seeing<Sighting> for Surfaces {
-    fn at(&self, p: Vec2i) -> Sighting = self.sighting(p)
+    fn at(&self, p: Vec2i) -> Sighting = Sighting {
+        position: self.position(p)
+        before: self.position(p)
+        moved: false
+        normal: self.normal(p)
+        part: self.part(p)
+    }
     fn columns(&self) -> usize = self.width
     fn rows(&self) -> usize = self.height
 }
@@ -1514,7 +1553,9 @@ impl gpu::Seeing<Sighting> for Surfaces {
 @Copy
 pub struct Sighting {
     pub position: Vec3
-    pub motion: Vec3
+    /// Where it was a frame before (`Surfaces::before`).
+    pub before: Vec3
+    pub moved: bool
     /// The way the triangle faces (`Surface::normal`).
     pub normal: Vec3
     pub part: u32
@@ -1522,17 +1563,8 @@ pub struct Sighting {
 
 impl gpu::Seen for Sighting {
     fn place(&self) -> Vec3 = self.position
-    fn before(&self) -> Vec3 = self.position - self.motion
-    fn moved(&self) -> bool = self.motion.length > MOVED
+    fn before(&self) -> Vec3 = self.before
+    fn moved(&self) -> bool = self.moved
     fn facing(&self) -> Vec3 = self.normal.normalized
-    fn is_sky(&self) -> bool = self.part == 0
-}
-
-/// What a reprojection asks of a pixel of the G-buffer (`gpu::Seen`).
-impl gpu::Seen for Surface {
-    fn place(&self) -> Vec3 = self.position
-    fn before(&self) -> Vec3 = self.position - self.motion
-    fn moved(&self) -> bool = self.motion.length > MOVED
-    fn facing(&self) -> Vec3 = self.normal().normalized
     fn is_sky(&self) -> bool = self.part == 0
 }

@@ -156,7 +156,7 @@ fn screen_history(
     height: i32
     level: i32
 ) -> Vec4 {
-    let there = gpu::Reprojection::of(last, last_camera, camera, &surfaces.sighting(pix), pix)
+    let there = gpu::Reprojection::of(last, last_camera, camera, &surfaces.sighting(pix, last_camera), pix)
     let position = surfaces.position(pix)
     let away = (position - camera.eye).length.max(0.0001)
     let tile = tile_of(level)

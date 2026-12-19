@@ -28,10 +28,18 @@ impl pipeline::Pass<realtime::Frame> for Raster {
                 model
                 &mut frame.gbuffer.surfaces
                 frame.camera
+                frame.gbuffer.last_camera
                 frame.gbuffer.jitter
             )
         } else {
-            frame.gbuffer.rasteriser.draw(gpu, model, &mut frame.gbuffer.surfaces, frame.camera, frame.gbuffer.jitter)
+            frame.gbuffer.rasteriser.draw(
+                gpu
+                model
+                &mut frame.gbuffer.surfaces
+                frame.camera
+                frame.gbuffer.last_camera
+                frame.gbuffer.jitter
+            )
         }
         // The characters, over it: they have no depths in the prepass, so they are drawn with the ordinary depth test, against what the prepass found.
         frame.gbuffer.rasteriser.draw_characters(
@@ -40,6 +48,7 @@ impl pipeline::Pass<realtime::Frame> for Raster {
             &frame.character_bases
             &mut frame.gbuffer.surfaces
             frame.camera
+            frame.gbuffer.last_camera
             frame.gbuffer.jitter
         )
     }

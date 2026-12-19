@@ -270,7 +270,7 @@ impl Accumulator {
                     around(&*raw, p, 0)
                     &before
                     &*last
-                    surfaces.sighting(p)
+                    surfaces.sighting(p, last_camera)
                     last_camera
                     camera
                     p
@@ -328,7 +328,7 @@ impl Accumulator {
                     around(&*raw, p, shift)
                     &before
                     &*last
-                    surfaces.sighting(p)
+                    surfaces.sighting(p, last_camera)
                     last_camera
                     camera
                     p

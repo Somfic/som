@@ -41,14 +41,15 @@ fn the_motion_map_is_black_for_what_stays_and_bright_the_way_a_surface_moved() {
     assert(none_moved.x == 0.0 && none_moved.y == 0.0 && none_moved.z == 0.0, "black for a surface that stayed put")
     let mut moving = gbuffer::Surface::sky()
     moving.part = 1
-    moving.motion = vec3(0.05, 0.0, 0.0)
+    moving.first = gbuffer::words(0, gbuffer::pack_normal_flagged(vec3(0.0, 1.0, 0.0), gbuffer::MOVING), 0, 0)
+    moving.velocity = vec2(0.02, 0.0)
     let along_x = shown(camera, moving, Map::Motion as i32)
     assert(along_x.x > along_x.y && along_x.x > 0.5, "it's red for the way of +x: {along_x.x} {along_x.y} {along_x.z}")
     // Brighter the farther it went, and the other way is another colour.
-    moving.motion = vec3(0.005, 0.0, 0.0)
+    moving.velocity = vec2(0.002, 0.0)
     let slow = shown(camera, moving, Map::Motion as i32)
     assert(slow.x < along_x.x, "a tenth as far is dimmer")
-    moving.motion = vec3(-0.05, 0.0, 0.0)
+    moving.velocity = vec2(-0.02, 0.0)
     let back = shown(camera, moving, Map::Motion as i32)
     assert(back.x < back.y, "-x isn't red: {back.x} {back.y}")
 }

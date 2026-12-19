@@ -151,8 +151,8 @@ impl pipeline::Pass<Frame> for Raster {
     fn name(&self) -> string = "raster"
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut Frame) {
         let model = frame.models.get_mut(frame.at) else return
-        frame.rasteriser.draw(gpu, model, &mut frame.surfaces, frame.camera, frame.jitter)
-        frame.rasteriser.draw(gpu, model, &mut frame.guide, frame.camera, vec2(0.0, 0.0))
+        frame.rasteriser.draw(gpu, model, &mut frame.surfaces, frame.camera, frame.last_camera, frame.jitter)
+        frame.rasteriser.draw(gpu, model, &mut frame.guide, frame.camera, frame.last_camera, vec2(0.0, 0.0))
     }
 }
 
@@ -297,7 +297,7 @@ impl pipeline::Pass<Frame> for Antialias {
                     &*last
                     from
                     camera
-                    surfaces.sighting(p)
+                    surfaces.sighting(p, from)
                     p
                     vec2(0.0, 0.0)
                     BLEND
@@ -584,7 +584,7 @@ pub fn reprojected(
         weight = 1.0
     } else {
         // The pixels round where the surface was that are it still, each as much as the place is on it.
-        let there = gpu::Reprojection::find(last, from, &surfaces.sighting(p))
+        let there = gpu::Reprojection::find(last, from, &surfaces.sighting(p, from))
         for i in 0..4 {
             let w = there.weights[i]
             if w > 0.0 {

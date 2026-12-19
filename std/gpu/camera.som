@@ -48,6 +48,19 @@ impl Camera {
         (.forward * Camera::FOCAL + .right * p.x + .up * p.y).normalized
     )
 
+    /// Where `position` is in the picture, as clip space has it before the picture is moved: across and up, each from -1 to 1 where the picture is square (`aspect` wide for each of high).
+    pub fn ndc_of(&self, position: Vec3, aspect: f32) -> Vec2 {
+        let d = position - .eye
+        let scale = Camera::FOCAL / d.dot(.forward)
+        vec2(d.dot(.right) * scale / aspect, d.dot(.up) * scale)
+    }
+
+    /// The point `ahead` in front of the eye (along where it looks) that is at `ndc` in the picture (`ndc_of`).
+    pub fn through(&self, ndc: Vec2, aspect: f32, ahead: f32) -> Vec3 {
+        let scale = ahead / Camera::FOCAL
+        .eye + .forward * ahead + .right * (ndc.x * aspect * scale) + .up * (ndc.y * scale)
+    }
+
     /// Whether `other` is where this camera is and looks the same way: a picture from one is the picture from the other.
     pub fn same_view(&self, other: &Camera) -> bool = .eye.x == other.eye.x
         && .eye.y == other.eye.y
