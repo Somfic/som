@@ -467,6 +467,8 @@ pub struct Skin {
     pub aniso_textured: f32
     /// 1 if the material has a map of which kind each place of it is (`layers.kind_map`), 0 if it hasn't.
     pub kind_mapped: f32
+    /// Whether the material has any of the extras (specular, clear coat, sheen, transmission, scatter, a stretched highlight, a thin film) that the G-buffer keeps in a word of their own (`gbuffer::Lobes`): drawn as plain if not.
+    pub extras: bool
     /// Which of the rasteriser's looks it is drawn with (`model::Material::look`): 0 for the G-buffer's own.
     pub look: u32
     /// What the material tells its look (`model::Material::look_numbers`).
@@ -564,6 +566,7 @@ impl Skin {
             aniso_rotation: 0.0
             aniso_textured: 0.0
             kind_mapped: 0.0
+            extras: false
             look: 0
             look_numbers: [
                 vec4(0.0, 0.0, 0.0, 0.0)
@@ -1404,6 +1407,7 @@ mod fn looks_of(gpu: &mut wgpu::Gpu, read: &model::Model) -> List<Look> {
         // picture that can't be read is left out, which leaves all of the factor.
         let specular = material.specular
         if specular {
+            skin.extras = true
             params.specular = specular.factor
             params.specular_color = linear(specular.color_factor.x, specular.color_factor.y, specular.color_factor.z)
             skin.layers.specular = layer_texture(gpu, read, &mut kept, specular.texture, white)
@@ -1413,6 +1417,7 @@ mod fn looks_of(gpu: &mut wgpu::Gpu, read: &model::Model) -> List<Look> {
         }
         let coat = material.clearcoat
         if coat {
+            skin.extras = true
             params.coat = coat.factor
             params.coat_roughness = coat.roughness_factor
             skin.layers.coat = layer_texture(gpu, read, &mut kept, coat.texture, white)
@@ -1422,6 +1427,7 @@ mod fn looks_of(gpu: &mut wgpu::Gpu, read: &model::Model) -> List<Look> {
         }
         let sheen = material.sheen
         if sheen {
+            skin.extras = true
             params.sheen_color = linear(sheen.color_factor.x, sheen.color_factor.y, sheen.color_factor.z)
             params.sheen_roughness = sheen.roughness_factor
             skin.layers.sheen_colour = layer_texture(gpu, read, &mut kept, sheen.color_texture, white)
@@ -1431,6 +1437,7 @@ mod fn looks_of(gpu: &mut wgpu::Gpu, read: &model::Model) -> List<Look> {
         }
         let see_through = material.transmission
         if see_through {
+            skin.extras = true
             params.transmission = see_through.factor
             skin.layers.transmission = layer_texture(gpu, read, &mut kept, see_through.texture, white)
             skin.places.transmission = layer_place(see_through.texture)
@@ -1449,6 +1456,7 @@ mod fn looks_of(gpu: &mut wgpu::Gpu, read: &model::Model) -> List<Look> {
         params.dispersion = material.dispersion
         let scatter = material.scatter
         if scatter {
+            skin.extras = true
             params.scatter_strength = scatter.scatter_strength_factor
             params.scatter_color = linear(
                 scatter.multiscatter_color_factor.x
@@ -1487,6 +1495,7 @@ mod fn looks_of(gpu: &mut wgpu::Gpu, read: &model::Model) -> List<Look> {
         }
         let stretched = material.anisotropy
         if stretched {
+            skin.extras = true
             params.anisotropy = stretched.strength
             skin.aniso_strength = stretched.strength
             skin.aniso_rotation = stretched.rotation
@@ -1502,6 +1511,7 @@ mod fn looks_of(gpu: &mut wgpu::Gpu, read: &model::Model) -> List<Look> {
         }
         let film = material.iridescence
         if film {
+            skin.extras = true
             params.film = film.factor
             params.film_ior = film.ior
             params.film_thickness_least = film.thickness_minimum

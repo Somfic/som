@@ -529,6 +529,34 @@ fn check_struct_of_targets(gpu: &mut wgpu::Gpu) -> bool {
     drawn && resized && unchanged && near(again, vec4(2.0, 3.0, 1.0, 0.75))
 }
 
+/// What a draw gives that leaves the last texture of a struct of targets alone: the first two fields of `Layers`.
+@Copy
+struct Fewer {
+    pub light: Vec2
+    pub tone: f32
+}
+
+/// A material that gives fewer fields than the struct has textures writes the first and leaves the rest as they were cleared to, whatever it draws.
+fn check_unwritten_targets(gpu: &mut wgpu::Gpu) -> bool {
+    let everything = quad(gpu, 1.0)
+    let mut layers: Layers = gpu.targets(4, 4)
+    let mut material = wgpu::Material::closures()
+    material.draw(
+        gpu
+        &mut layers
+        &everything
+        gpu::Shaders {
+            vertex: (c: Corner) => gpu::Vertex { position: vec4(c.position, 0.75, 1.0), passed: 0.0 }
+            fragment: (n: f32) => Fewer { light: vec2(7.0, 8.0), tone: 0.5 }
+        }
+    )
+    let (first, second) = layers_at(gpu, &layers, vec2i(2, 2))
+    println(
+        "  4 by 4: {first.x} {first.y} {first.z} depth {first.w}; colour {second.x} {second.y} {second.z} {second.w}"
+    )
+    near(first, vec4(7.0, 8.0, 0.5, 0.75)) && second.length < 0.0005
+}
+
 /// Whole numbers a fragment shader gives, which a struct of targets keeps in textures of 32-bit integers and a kernel reads back exactly: ones that a float couldn't hold.
 @Copy
 struct Words {
@@ -633,6 +661,9 @@ fn main() {
     if selected("formats") { all = report("texture formats", check_formats(&mut gpu)) && all }
     if selected("deep") { all = report("16-bit pairs and 10-bit colours", check_deep_formats(&mut gpu)) && all }
     if selected("set") { all = report("a struct of targets", check_struct_of_targets(&mut gpu)) && all }
+    if selected("unwritten") {
+        all = report("a struct of targets some of which aren't written", check_unwritten_targets(&mut gpu)) && all
+    }
     if selected("whole") { all = report("whole numbers in a struct of targets", check_whole_numbers(&mut gpu)) && all }
     if selected("closures") { all = report("closure shaders", check_closures(&mut gpu)) && all }
     if !all { @fail "a check failed" }

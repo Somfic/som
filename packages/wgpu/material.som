@@ -263,6 +263,8 @@ pub struct Material<A, U, K> {
     /// into them. Worked out the first time it's drawn to one (`as_image`).
     to_image: bool
     outputs: Array<Output, MOST_TARGETS>
+    /// The formats of the last textures of a struct of targets that it gives no field for (`as_targets`): left as they are, nothing written to them.
+    unwritten: Array<WGPUTextureFormat, MOST_TARGETS>
     item_bytes: usize
     resolve: string
     /// Drawn with no depth test, each triangle over the ones before: `DepthTest::Off`.
@@ -300,6 +302,7 @@ impl<A, P> Material<A, (), P> {
             bindings: zeroed()
             to_image: false
             outputs: Array::empty()
+            unwritten: Array::empty()
             item_bytes: 0
             resolve: ""
             flat: false
@@ -343,6 +346,7 @@ impl<A, S, P, V: fn(A) -> gpu::Vertex<S>, F: fn(S) -> P> Material<A, gpu::Shader
             bindings: zeroed()
             to_image: false
             outputs: Array::empty()
+            unwritten: Array::empty()
             item_bytes: 0
             resolve: ""
             flat: false
@@ -378,6 +382,7 @@ impl<A, U, P> Material<A, U, P> {
             bindings: zeroed()
             to_image: false
             outputs: Array::empty()
+            unwritten: Array::empty()
             item_bytes: 0
             resolve: ""
             flat: false
@@ -423,6 +428,7 @@ impl<A, U> Material<A, U, DepthOnly> {
             bindings: zeroed()
             to_image: false
             outputs: Array::empty()
+            unwritten: Array::empty()
             item_bytes: 0
             resolve: ""
             flat: false
@@ -1021,12 +1027,12 @@ impl<A, U, K> Material<A, U, K> {
         if depths != 1 {
             @fail("a struct of targets is drawn to with one `gpu::DepthMap`, to test the depths against")
         }
-        if colours.len != set.outputs.len {
+        if set.outputs.len == 0 || set.outputs.len > colours.len {
             @fail(
-                "a material gives a field for each texture of a struct of targets: it gives {set.outputs.len}, the struct has {colours.len}"
+                "a material gives a field for the first textures of a struct of targets, and none for the textures after them that it leaves as they are: it gives {set.outputs.len}, the struct has {colours.len}"
             )
         }
-        for i in 0..MOST_TARGETS if i < colours.len {
+        for i in 0..MOST_TARGETS if i < set.outputs.len {
             let given = set.outputs[i].channels
             // A colour of three numbers is written as four.
             let wanted = if given == 3 { 4 } else { given }
@@ -1037,17 +1043,18 @@ impl<A, U, K> Material<A, U, K> {
             }
         }
         if self.outputs.len == 0 {
-            for i in 0..MOST_TARGETS if i < colours.len {
+            for i in 0..MOST_TARGETS if i < set.outputs.len {
                 let mut output = set.outputs[i]
                 output.format = colours[i].format
                 self.outputs.push(output)
             }
+            for i in set.outputs.len..MOST_TARGETS if i < colours.len { self.unwritten.push(colours[i].format) }
             self.item_bytes = 0
             self.to_image = true
-        } else if self.item_bytes != 0 || self.outputs.len != colours.len {
+        } else if self.item_bytes != 0 || self.outputs.len != set.outputs.len || self.outputs.len + self.unwritten.len != colours.len {
             @fail("a material draws to structs of one kind of target")
         } else {
-            for i in 0..MOST_TARGETS if i < colours.len {
+            for i in 0..MOST_TARGETS if i < set.outputs.len {
                 if self.outputs[i].format != colours[i].format {
                     @fail(
                         "a material draws to textures of one format each: field {i} of the struct isn't kept as the first was"
@@ -1181,6 +1188,11 @@ impl<A, U, K> Material<A, U, K> {
         if self.to_image {
             for output in self.outputs.as_slice() {
                 targets.push(WGPUColorTargetState { format: output.format, ..WGPUColorTargetState::INIT })
+            }
+            for format in self.unwritten.as_slice() {
+                targets.push(
+                    WGPUColorTargetState { format, write_mask: WGPUColorWriteMask::None, ..WGPUColorTargetState::INIT }
+                )
             }
         } else if self.layered {
             // Written as it is: what's drawn to a layer isn't blended with what was there, unless it adds or is laid over it.
