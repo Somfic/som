@@ -60,7 +60,8 @@ fn sky_diffuse(
     if g.part == 0 { return vec4(0.0, 0.0, 0.0, 0.0) }
     let r = receiver_of(g, materials, eye)
     let irradiance = sky.harmonics.irradiance(r.shading)
-    let matte = matte_of(g, materials, eye) * linear(irradiance.x, irradiance.y, irradiance.z) * (kept.x * scale)
+    let keeps = r.brdf.environment(r.shading.dot(r.to_eye).max(0.0001)).matte
+    let matte = keeps * linear(irradiance.x, irradiance.y, irradiance.z) * (kept.x * scale)
     vec4(matte.r, matte.g, matte.b, 0.0)
 }
 
@@ -190,6 +191,23 @@ mod fn sky_parts(
     SkyParts { shine, coat }
 }
 
+/// `sky_parts` by the occlusion alone (`SKY_BY_OCCLUSION`): no probes, so nothing of the room.
+fn sky_by_occlusion(g: gbuffer::Surface, kept: Vec4, materials: &gpu::Buffer<scene::Material>, eye: Vec3, sky: &scene::Sky) -> SkyParts {
+    let r = receiver_of(g, materials, eye)
+    let cos_v = r.shading.dot(r.to_eye).max(0.0001)
+    let ambient = r.brdf.environment(cos_v)
+    let reflected = r.shading * (2.0 * r.shading.dot(r.to_eye)) - r.to_eye
+    let top = (scene::SKY_LEVELS - 1) as f32
+    let shine_light = sky.cube.sample_lod(reflected, ambient.roughness * top) as Vec4
+    let sees = specular_occlusion(cos_v, kept.x, ambient.roughness)
+    let shine = ambient.shine * (linear(shine_light.x, shine_light.y, shine_light.z) * sees)
+    let coat = if ambient.coat > 0.0 {
+        let coat_light = sky.cube.sample_lod(reflected, ambient.coat_roughness * top) as Vec4
+        linear(coat_light.x, coat_light.y, coat_light.z) * (ambient.coat * sees)
+    } else { linear(0.0, 0.0, 0.0) }
+    SkyParts { shine, coat }
+}
+
 /// What a kernel that works out the light from the sky is given besides images: a struct of handles alone, as a
 /// kernel captures.
 pub struct Held {
@@ -284,9 +302,19 @@ impl pipeline::Pass<realtime::Frame> for SkySpecular {
         let eye = frame.camera.eye
         let scale = frame.ambient
         let sky = frame.sky
-        let how = if self.quality == realtime::Quality::Low {
-            SKY_BY_OCCLUSION
-        } else if self.quality == realtime::Quality::Medium { SKY_BY_PROBES } else { SKY_BY_RAYS }
+        // By the occlusion alone, a kernel of its own: the probes and the walk of the trees in one that never takes them cost it the registers, and the
+        // pixels it can work on at once.
+        if self.quality == realtime::Quality::Low {
+            self.kernel.fill(gpu, &mut frame.indirect.specular, (p) => {
+                let g = surfaces.get(p)
+                if g.part == 0 { return vec4(0.0, 0.0, 0.0, 0.0) }
+                let parts = sky_by_occlusion(g, occlusion.get(p), &held.materials, eye, &sky)
+                let total = (parts.shine + parts.coat) * scale
+                vec4(total.r, total.g, total.b, 0.0)
+            })
+            return
+        }
+        let how = if self.quality == realtime::Quality::Medium { SKY_BY_PROBES } else { SKY_BY_RAYS }
         self.kernel.fill(
             gpu
             &mut frame.indirect.specular
