@@ -81,6 +81,19 @@ impl Camera {
         )
     }
 
+    /// `clip`, with the depth reversed (`DepthMap::reversed`): 1 at `near` and 0 at `far`, so a float's fineness near 0 is spent on what's far, where a scene has most of its depths.
+    pub fn clip_reversed(&self, position: Vec3, aspect: f32, jitter: Vec2) -> Vec4 {
+        let d = position - .eye
+        let depth = d.dot(.forward)
+        let slope = .near / (.far - .near)
+        vec4(
+            Camera::FOCAL * d.dot(.right) / aspect + jitter.x * depth
+            Camera::FOCAL * d.dot(.up) + jitter.y * depth
+            slope * (.far - depth)
+            depth
+        )
+    }
+
     /// Where `position` is in this camera's picture of `width` by `height` pixels, which `ray` is
     /// the way back from: across and down from the top left, in pixels (the pixel a point is in is
     /// its whole number below), and how far ahead of the eye it is. Not in front of it, if that

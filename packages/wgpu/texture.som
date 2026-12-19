@@ -142,7 +142,22 @@ impl Gpu {
     /// drawn to from a light's point of view with a `Material::depth`, a layer at a time, and
     /// compared with by a shader that captures it, `map.compare(uv, layer, depth)`. One for each
     /// cascade of a sun's shadow, or each light that casts one.
-    pub fn depth_map(&mut self, width: i32, height: i32, layers: i32) -> gpu::DepthMap {
+    pub fn depth_map(&mut self, width: i32, height: i32, layers: i32) -> gpu::DepthMap = .depth_map_kept(
+        width
+        height
+        layers
+        false
+    )
+
+    /// A depth map that keeps its depths reversed (`DepthMap::reversed`): what a struct of targets has, and `Camera::clip_reversed` is for.
+    pub fn reversed_depth_map(&mut self, width: i32, height: i32, layers: i32) -> gpu::DepthMap = .depth_map_kept(
+        width
+        height
+        layers
+        true
+    )
+
+    fn depth_map_kept(&mut self, width: i32, height: i32, layers: i32, reversed: bool) -> gpu::DepthMap {
         let layers = layers.max(1)
         // The map as a whole and each of its layers take a place among the textures: the map's,
         // then its layers' views, from the one after.
@@ -150,13 +165,13 @@ impl Gpu {
             @fail("too many textures")
         }
         let at = self.loaded
-        self.make_depth_map(at, width, height, layers)
+        self.make_depth_map(at, width, height, layers, reversed)
         self.loaded = at + 1 + layers as usize
-        gpu::DepthMap { id: (at + 1) as u32, width, height, layers }
+        gpu::DepthMap { id: (at + 1) as u32, width, height, layers, reversed }
     }
 
     /// Makes the texture of a depth map in the places from `at`, its layers' views after it, and clears each.
-    fn make_depth_map(&mut self, at: usize, width: i32, height: i32, layers: i32) {
+    fn make_depth_map(&mut self, at: usize, width: i32, height: i32, layers: i32, reversed: bool) {
         let descriptor = WGPUTextureDescriptor {
             usage: WGPUTextureUsage::RenderAttachment | WGPUTextureUsage::TextureBinding
             dimension: WGPUTextureDimension::_2D
@@ -192,7 +207,7 @@ impl Gpu {
                 view,
                 depth_load_op: WGPULoadOp::Clear
                 depth_store_op: WGPUStoreOp::Store
-                depth_clear_value: 1.0
+                depth_clear_value: if reversed { 0.0 } else { 1.0 }
                 ..WGPURenderPassDepthStencilAttachment::INIT
             }
             let cleared = WGPURenderPassDescriptor {
@@ -222,7 +237,7 @@ impl Gpu {
         }
         wgpu_texture_destroy(self.textures[at])
         wgpu_texture_release(self.textures[at])
-        self.make_depth_map(at, width, height, map.layers)
+        self.make_depth_map(at, width, height, map.layers, map.reversed)
         self.owner = owner
         self.remade += 1
         map.width = width

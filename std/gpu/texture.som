@@ -505,6 +505,9 @@ pub struct DepthMap {
     pub width: i32
     pub height: i32
     pub layers: i32
+    /// Whether depth is kept reversed: 1 at the near plane and 0 at the far, as `Camera::clip_reversed` gives it, 0 where nothing's drawn, and the greater winning. Floats are finest near 0, where the
+    /// far is, and that is most of a scene's depths: reversed, 32 bits tell a metre from the next at a kilometre, and not reversed they can't.
+    pub reversed: bool
 }
 
 impl DepthMap {
@@ -521,7 +524,7 @@ impl DepthMap {
         }
     }
 
-    /// The depth at column `x` and row `y` of layer `layer`, 1 where nothing's drawn: unfiltered,
+    /// The depth at column `x` and row `y` of layer `layer`, 1 where nothing's drawn (0, if `reversed`): unfiltered,
     /// and past an edge the one at it. Anywhere on the GPU.
     pub fn load(&self, x: i32, y: i32, layer: i32) -> f32 {
         @if GPU {

@@ -21,6 +21,8 @@ pub struct Part {
     pub kind: u32
     /// Whether it's the depth map, not a texture drawn to.
     pub depth: bool
+    /// Whether the depth map keeps its depths reversed.
+    pub reversed: bool
 }
 
 impl Copy for Part {}
@@ -55,7 +57,7 @@ impl<T: gpu::Texel, S: gpu::Holds<T> + gpu::Drawable> Target for gpu::Texture<T,
 }
 
 impl Target for gpu::DepthMap {
-    fn made(gpu: &mut Gpu, width: i32, height: i32) -> gpu::DepthMap = gpu.depth_map(width, height, 1)
+    fn made(gpu: &mut Gpu, width: i32, height: i32) -> gpu::DepthMap = gpu.reversed_depth_map(width, height, 1)
 
     fn fitted(&mut self, gpu: &mut Gpu, width: i32, height: i32) -> bool {
         return false if self.width == width && self.height == height
@@ -69,6 +71,7 @@ impl Target for gpu::DepthMap {
         components: 1
         kind: 0
         depth: true
+        reversed: self.reversed
     }
 }
 
@@ -125,6 +128,7 @@ fn texture_part<T: gpu::Texel, S: gpu::Holds<T>>(texture: &gpu::Texture<T, S>) -
     components: T::channels()
     kind: stored_kind(S::kind() else gpu::Stored::Byte)
     depth: false
+    reversed: false
 }
 
 impl Gpu {

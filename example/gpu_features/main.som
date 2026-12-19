@@ -475,7 +475,7 @@ fn layers_at(gpu: &mut wgpu::Gpu, layers: &Layers, p: Vec2i) -> (Vec4, Vec4) {
     (back[0], back[1])
 }
 
-/// One draw to a struct of targets writes every field, the depth too; a farther surface drawn after a nearer one is hidden by it in all of them; and
+/// One draw to a struct of targets writes every field, the depth too; a farther surface (a smaller depth, as they are reversed) drawn after a nearer one is hidden by it in all of them; and
 /// the struct made another size is drawn to as before.
 fn check_struct_of_targets(gpu: &mut wgpu::Gpu) -> bool {
     let everything = quad(gpu, 1.0)
@@ -486,7 +486,7 @@ fn check_struct_of_targets(gpu: &mut wgpu::Gpu) -> bool {
         &mut layers
         &everything
         gpu::Shaders {
-            vertex: (c: Corner) => gpu::Vertex { position: vec4(c.position, 0.25, 1.0), passed: 0.0 }
+            vertex: (c: Corner) => gpu::Vertex { position: vec4(c.position, 0.75, 1.0), passed: 0.0 }
             fragment: (n: f32) => Given {
                 light: vec2(300.5 + n, -0.25)
                 tone: 0.5 + n
@@ -508,7 +508,7 @@ fn check_struct_of_targets(gpu: &mut wgpu::Gpu) -> bool {
     println(
         "  16 by 16: {first.x} {first.y} {first.z} depth {first.w}; colour {second.x} {second.y} {second.z} {second.w}"
     )
-    let drawn = near(first, vec4(300.5, -0.25, 0.5, 0.25))
+    let drawn = near(first, vec4(300.5, -0.25, 0.5, 0.75))
         && (second - vec4(307.0 / 1023.0, 1.0, 0.0, 2.0 / 3.0)).length < 0.0005
     // Another size: nothing's left in it, and it's drawn to again.
     let resized = gpu.resize_targets(&mut layers, 8, 4)
@@ -520,13 +520,13 @@ fn check_struct_of_targets(gpu: &mut wgpu::Gpu) -> bool {
         &mut layers
         &everything
         gpu::Shaders {
-            vertex: (c: Corner) => gpu::Vertex { position: vec4(c.position, 0.25, 1.0), passed: 0.0 }
+            vertex: (c: Corner) => gpu::Vertex { position: vec4(c.position, 0.75, 1.0), passed: 0.0 }
             fragment: (n: f32) => Given { light: vec2(2.0, 3.0), tone: 1.0, colour: vec4(1.0, 0.0, 0.0, 1.0) }
         }
     )
     let (again, _) = layers_at(gpu, &layers, vec2i(4, 2))
     println("  8 by 4: before {empty.x} {empty.w}, after {again.x} {again.y} {again.w}")
-    drawn && resized && unchanged && near(again, vec4(2.0, 3.0, 1.0, 0.25))
+    drawn && resized && unchanged && near(again, vec4(2.0, 3.0, 1.0, 0.75))
 }
 
 /// Whole numbers a fragment shader gives, which a struct of targets keeps in textures of 32-bit integers and a kernel reads back exactly: ones that a float couldn't hold.

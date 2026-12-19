@@ -283,6 +283,8 @@ pub struct Material<A, U, K> {
     samples: u32
     /// Drawn to an image whose depths a prepass drew (`ImageDepths`), where it is the same, nothing written: `DepthTest::Equal`.
     equal: bool
+    /// Drawn to a depth map that keeps its depths reversed (`DepthMap::reversed`): the greater is nearer, and 0 is cleared.
+    reversed: bool
 }
 
 impl<A, P> Material<A, (), P> {
@@ -310,6 +312,7 @@ impl<A, P> Material<A, (), P> {
             target_depth: false
             samples: 1
             equal: false
+            reversed: false
         }
     }
 }
@@ -352,6 +355,7 @@ impl<A, S, P, V: fn(A) -> gpu::Vertex<S>, F: fn(S) -> P> Material<A, gpu::Shader
             target_depth: false
             samples: 1
             equal: false
+            reversed: false
         }
     }
 }
@@ -386,6 +390,7 @@ impl<A, U, P> Material<A, U, P> {
             target_depth: false
             samples: 1
             equal: false
+            reversed: false
         }
     }
 }
@@ -430,6 +435,7 @@ impl<A, U> Material<A, U, DepthOnly> {
             target_depth: false
             samples: 1
             equal: false
+            reversed: false
         }
     }
 
@@ -715,7 +721,10 @@ impl<A, U, K> Material<A, U, K> {
         gpu::each_uniform(&uniforms, (i, name, value) => pack(into, value))
         not_read_while_drawn_to(&packing, DEPTH_ID | map.id, "a depth map")
         if !self.loaded {
+            self.reversed = map.reversed
             self.load(gpu, &packing, &uniforms)
+        } else if self.reversed != map.reversed {
+            @fail("a material is drawn to depth maps that keep their depths one way")
         }
         let group = self.bindings.group(gpu, &packing, 0)
         let offset = gpu.uniforms(&packing.words as *, self.bindings.size as usize)
@@ -739,7 +748,7 @@ impl<A, U, K> Material<A, U, K> {
                     WGPULoadOp::Load
                 }
                 depth_store_op: WGPUStoreOp::Store
-                depth_clear_value: 1.0
+                depth_clear_value: if map.reversed { 0.0 } else { 1.0 }
                 ..WGPURenderPassDepthStencilAttachment::INIT
             }
             let mut pass_descriptor = WGPURenderPassDescriptor {
@@ -1058,16 +1067,21 @@ impl<A, U, K> Material<A, U, K> {
         let into = &mut packing as *
         gpu::each_uniform(&uniforms, (i, name, value) => pack(into, value))
         let mut depth_id: u32 = 0
+        let mut reversed = false
         for part in set.parts.as_slice() {
             if part.depth {
                 depth_id = part.id
+                reversed = part.reversed
                 not_read_while_drawn_to(&packing, DEPTH_ID | part.id, "a depth map")
             } else {
                 not_read_while_drawn_to(&packing, part.id, "a target")
             }
         }
         if !self.loaded {
+            self.reversed = reversed
             self.load(gpu, &packing, &uniforms)
+        } else if self.reversed != reversed {
+            @fail("a material is drawn to depth maps that keep their depths one way")
         }
         let group = self.bindings.group(gpu, &packing, 0)
         let offset = gpu.uniforms(&packing.words as *, self.bindings.size as usize)
@@ -1107,7 +1121,7 @@ impl<A, U, K> Material<A, U, K> {
                 view: gpu.views[depth_slot]
                 depth_load_op: if depths_first { WGPULoadOp::Clear } else { WGPULoadOp::Load }
                 depth_store_op: WGPUStoreOp::Store
-                depth_clear_value: 1.0
+                depth_clear_value: if reversed { 0.0 } else { 1.0 }
                 ..WGPURenderPassDepthStencilAttachment::INIT
             }
             let mut pass_descriptor = WGPURenderPassDescriptor {
@@ -1193,6 +1207,8 @@ impl<A, U, K> Material<A, U, K> {
             depth_write_enabled: if self.flat || self.equal { WGPUOptionalBool::False } else { WGPUOptionalBool::True }
             depth_compare: if self.flat { WGPUCompareFunction::Always } else if self.equal {
                 WGPUCompareFunction::Equal
+            } else if self.reversed {
+                WGPUCompareFunction::Greater
             } else { WGPUCompareFunction::Less }
             depth_bias: self.bias
             depth_bias_slope_scale: self.slope_bias
