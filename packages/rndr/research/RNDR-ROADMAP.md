@@ -19,7 +19,32 @@ File references point into `som/packages/rndr` (or `wgpu/`, `std/`) as of the co
 - **Consensus** means every source that speaks to it agrees.
 - **Contested** means credible sources disagree. The item then makes a recommendation and says what it costs you.
 - **Effort:** S is about a day, M a few days, L a week or more.
-- **Nothing here has been measured on tria.** Each item says what to time before and after.
+- Each item says what to time before and after. What has been measured is in the next section.
+
+## Measured on tria (2026-12-19)
+
+`example/level`, an Apple M1 on the Low preset (it picks Low for M1/M2), render scale ¾ of a 2560×1440 window, so 1920×1080. The numbers come from `SOM_TIMES=1 SOM_SHOT=… SOM_FRAMES=300 SOM_TORCH=0`: each pass's GPU time averaged over 100 frames. A shot run draws while the window is hidden (`gpu.draw_hidden`). Run to run, a pass varies by about ±0.7 ms.
+
+| pass | before | after | what changed |
+|---|---|---|---|
+| G-buffer | 13.4 | ~11.2 | parallax steps capped by the pixels the ray crosses, 2 refinements; relief neighbours only for height maps |
+| direct lighting | 13.9 | ~3.5 | its own kernel per shadow mode; the sun's soft shadow taken from its pass (below), not looked up per pixel |
+| sun soft shadow | (in direct) | ~4.5 | Low has `denoise`; averaged over frames at half size before the upsample |
+| SSAO | 10.5 | ~7 | average and blur at half size, a 4-tap surface-aware upsample |
+| display | 8.7 | ~3–4.7 | film curve and grade once per picture pixel in a kernel, then upscaled with grain |
+| FXAA | 4.7 | 1.0 | edges judged by exposed, squeezed luma, not the GT7 film curve at 6 taps |
+| sky specular, low | ~2.3 | 1.0 | its own kernel without the probes and the BVH walk |
+| sky diffuse | ~2 | 1.0 | the material read once |
+| particles | ~1.3 | 0.2–0.6 | added straight onto the picture, no target laid over it |
+| **whole frame** | **~53** | **~36** | |
+
+What measuring showed that the sections below expected otherwise:
+- **§1.1 shadow caching:** the sun cascades take 0.4–0.7 ms. Caching them is worth little here.
+- **§1.5 back-face culling:** culling the model's back faces saves about 0.1 ms (prepass 0.46 → 0.36, G-buffer unchanged). The M1's hidden-surface removal already drops what they would cost. Not done; it would need a double-sided flag through the materials first.
+- **§1.6 light culling:** the level has one light, the sun. The 8 ms "light loop" was the G-buffer decode (~4 ms, bandwidth) and the BRDF.
+- **§2.4 position-only prepass:** the whole prepass takes ~0.4 ms.
+- **§3.6 live-only particles:** already done (`draw_counted`).
+- **Not in the docs:** GT7 costs about 25–30 `pow`/`exp` per pixel. A 3D LUT of film curve and grade (32³, remade when they change) would take most of the remaining display time. The procedural materials (weathering ~2.7 ms, parallax ~3 ms of the G-buffer) are the next big item; baking them needs unique texture space for the walls.
 
 ---
 
@@ -127,6 +152,8 @@ Nobody defends unresolved per-frame noise.
 
 ### 1.5 Back-face culling — Consensus · S
 **Today:** `cull_mode None` for every pipeline (`wgpu/shader.som:142-147`).
+
+**Measured (2026-12-19, M1):** about 0.1 ms; see "Measured on tria". Worth it on a GPU without hidden-surface removal, once materials carry a double-sided flag.
 
 **Change:** cull back faces by default. Keep `None` only for materials flagged double-sided (glTF `doubleSided`).
 - Every source that touches culling treats this as the zeroth step. SimonDev's culling history starts below even frustum culling.
