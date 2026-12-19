@@ -74,6 +74,10 @@ pub @const CASCADES: i32 = 4
 
 /// The most lights a draw takes: every pixel is lit by each of them, with no culling yet. The Bistro has 71.
 pub @const MOST_LIGHTS: usize = 128
+/// How many pixels across and down a tile of the picture is, which the lights that reach it are found for (`ShadowMaps::light_tiles`).
+pub @const LIGHT_TILE: i32 = 16
+/// How many words of a bit for each light a tile has: one for each 32 of `MOST_LIGHTS`.
+pub @const TILE_WORDS: usize = MOST_LIGHTS / 32
 
 /// What the window shows: the picture, or one of what a slot made.
 pub @const SHOW_PICTURE: i32 = 0
@@ -158,6 +162,12 @@ pub struct ShadowMaps {
     pub shadowed: bool
     pub lights_on_gpu: gpu::Buffer<Caster>
     pub casters: List<Caster>
+    /// For each tile of the picture (`LIGHT_TILE` pixels square, a row of them after another), `TILE_WORDS` words with a bit for each light that reaches
+    /// a surface in it: a light is lit by only where its bit is (`direct::lit_in`). Found by the deferred light's pass, where there's a lamp (`tiles_across` 0 where there isn't).
+    pub light_tiles: gpu::Buffer<u32>
+    pub tiles_across: u32
+    /// The least and the most depth of the surfaces in each 4 by 4 pixels (no surface: more least than most), which the tiles' are found from.
+    pub tile_depths: gpu::Texture<Vec2>
     pub local: gpu::DepthMap
     /// How much of the sun each pixel sees, in `x`, as big as the picture: from the rays (`shadows::SunRays`), or the soft shadow (`shadows::SunSoft`) blown up to
     /// its size, which is what the deferred lighting reads when `sun_filtered`.
@@ -381,6 +391,9 @@ impl Frame {
                 shadowed: false
                 lights_on_gpu: gpu.buffer(MOST_LIGHTS)
                 casters: List::empty()
+                light_tiles: gpu.buffer(1)
+                tiles_across: 0
+                tile_depths: gpu.blank(1, 1)
                 local: gpu.depth_map(LOCAL_SIZE, LOCAL_SIZE, LOCAL_LAYERS)
                 sun_seen: gpu.blank(1, 1)
                 sun_raw: gpu.blank(1, 1)

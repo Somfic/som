@@ -78,7 +78,7 @@ fn shade_glass(p: gbuffer::Passed, u: &Panes) -> Color<Linear> {
     let past = linear((behind.x - air.x).max(0.0), (behind.y - air.y).max(0.0), (behind.z - air.z).max(0.0))
     let transmitted = r.brdf.through_tint * through_share * past
 
-    let lit = direct::lit_by_lights(g, eye, &u.materials, &u.lights, &u.lighting, -1.0, -1.0)
+    let lit = direct::lit_by_lights(g, eye, &u.materials, &u.lights, &u.lighting, -1.0, -1.0, -1)
     let light = (lit + sky_light) * air.w + before + transmitted
     light
 }

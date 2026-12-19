@@ -148,11 +148,20 @@ fn same_lamp(a: scene::Light, b: scene::Light) -> bool {
         && a.outer_cosine == b.outer_cosine
 }
 
-/// The `Caster` of `light`, with no shadow, to begin with.
+/// How much of a lamp's light, at a white matte surface that faces it, is too little to see: where a lamp with no `range` of its own stops (`unshadowed_caster`),
+/// so that the pixels it lights can be found (`realtime::ShadowMaps::light_tiles`).
+@const LAMP_CUTOFF: f32 = 0.002
+
+/// The `Caster` of `light`, with no shadow, to begin with. A lamp that reaches as far as it goes is given a `range`: where its light is less than `LAMP_CUTOFF`.
 fn unshadowed_caster(light: scene::Light) -> realtime::Caster {
     let axes = Axes::of_spot(light.direction)
+    let mut reaching = light
+    if light.kind != scene::DIRECTIONAL && light.range <= 0.0 {
+        let brightest = light.color.r.max(light.color.g).max(light.color.b)
+        reaching.range = (light.intensity * brightest / LAMP_CUTOFF).max(0.0).sqrt().max(0.01)
+    }
     realtime::Caster {
-        light,
+        light: reaching
         layer: -1
         near: 0.0
         far: 1.0

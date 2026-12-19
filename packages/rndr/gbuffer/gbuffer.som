@@ -1537,6 +1537,25 @@ impl Surfaces {
         .view.clamped(0)
     )
 
+    /// How deep the surface pixel `p` shows is, as the depth map keeps it: the larger the nearer, 0 for the sky.
+    pub fn depth(&self, p: Vec2i) -> f32 = .depth.load(p.x, p.y, 0)
+
+    /// The lowest and the highest corner of the box round whatever the pixels from `from` to `to` (one past, across and down) see that is from `depths.x` to
+    /// `depths.y` deep (as `depth` gives it): the eight corners of that piece of what the camera sees.
+    pub fn box_seen(&self, from: Vec2i, to: Vec2i, depths: Vec2) -> (Vec3, Vec3) {
+        let view = .view.clamped(0)
+        let mut low = vec3(1.0e30, 1.0e30, 1.0e30)
+        let mut high = vec3(-1.0e30, -1.0e30, -1.0e30)
+        for k in 0..8 {
+            let x = if k & 1 == 0 { from.x } else { to.x }
+            let y = if k & 2 == 0 { from.y } else { to.y }
+            let at = seen_at(if k & 4 == 0 { depths.x } else { depths.y }, x as f32, y as f32, .width, .height, view)
+            low = low.min(at)
+            high = high.max(at)
+        }
+        (low, high)
+    }
+
     /// The words of the material pixel `p` shows, which most of what it says of it is read from (`Core`).
     pub fn core(&self, p: Vec2i) -> Core = Core { words: .first.get(p) }
 
@@ -1607,11 +1626,16 @@ impl Surfaces {
 /// Where the surface of a pixel `p` of a picture `width` by `height` is, from its `depth` (reversed, as `Camera::clip_reversed` gives it: 1 at the near plane, 0 at the far, and the sky's at 0) and the `view` it was drawn through: the origin for the sky.
 fn position_of(depth: f32, p: Vec2i, width: usize, height: usize, view: View) -> Vec3 {
     if depth <= 0.0 { return vec3(0.0, 0.0, 0.0) }
+    // Where the pixel's centre is.
+    seen_at(depth, p.x as f32 + 0.5, p.y as f32 + 0.5, width, height, view)
+}
+
+/// Where what is `depth` deep (as the depth map keeps it, not 0) is, at `x` pixels across and `y` down the picture, as it was drawn through (`jitter` moved it).
+fn seen_at(depth: f32, x: f32, y: f32, width: usize, height: usize, view: View) -> Vec3 {
     let camera = view.camera
     let ahead = camera.near * camera.far / (camera.near + depth * (camera.far - camera.near))
-    // Where the pixel's centre is, across and up, as the picture was drawn through (`jitter` moved it).
-    let across = ((p.x as f32 + 0.5) / width as f32 * 2.0 - 1.0 - view.jitter.x) * view.aspect / gpu::Camera::FOCAL
-    let up = (1.0 - (p.y as f32 + 0.5) / height as f32 * 2.0 - view.jitter.y) / gpu::Camera::FOCAL
+    let across = (x / width as f32 * 2.0 - 1.0 - view.jitter.x) * view.aspect / gpu::Camera::FOCAL
+    let up = (1.0 - y / height as f32 * 2.0 - view.jitter.y) / gpu::Camera::FOCAL
     camera.eye + camera.forward * ahead + camera.right * (across * ahead) + camera.up * (up * ahead)
 }
 
