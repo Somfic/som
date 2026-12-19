@@ -150,6 +150,23 @@ impl Translator<'_> {
 
     /// The texel format of `gpu::Written<T, S>` `ty`, as WGSL names it: from how `S` keeps it
     /// (`Byte`, `Half`, `Float`) and how many channels `T` is kept in, as wgpu makes the texture.
+    /// What a `Texture` is read as: `f32`, or `i32` and `u32` where it keeps whole numbers (`gpu::Sint` and `gpu::Uint`), which a shader loads and doesn't sample.
+    pub(crate) fn texture_scalar(&self, ty: TypeId) -> &'static str {
+        let Ty::Struct(_, args) = self.mir.types.get(ty).clone() else {
+            return "f32";
+        };
+        let kept = match args.get(1).map(|&s| self.mir.types.get(s).clone()) {
+            Some(Ty::Struct(def, args)) => self.mir.struct_def(def, &args).name.rsplit("::").next().map(str::to_string),
+            _ => None,
+        };
+        match kept.as_deref() {
+            Some("Signed") => "i32",
+            Some("Unsigned") => "u32",
+            _ => "f32",
+        }
+    }
+
+    /// The format a `Written` texture is stored to, as WGSL names it.
     fn written_format(&self, ty: TypeId) -> Result<&'static str, NoGpu> {
         let Ty::Struct(_, args) = self.mir.types.get(ty).clone() else {
             unreachable!("a Written is a struct")
@@ -190,7 +207,7 @@ impl Translator<'_> {
             return Ok(scalar.vector(n));
         }
         if self.is_lang(ty, LangStruct::Texture) {
-            return Ok("texture_2d<f32>".into());
+            return Ok(format!("texture_2d<{}>", self.texture_scalar(ty)));
         }
         if self.is_lang(ty, LangStruct::Written) {
             return Ok(format!("texture_storage_2d<{}, write>", self.written_format(ty)?));

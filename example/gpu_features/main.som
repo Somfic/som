@@ -529,6 +529,62 @@ fn check_struct_of_targets(gpu: &mut wgpu::Gpu) -> bool {
     drawn && resized && unchanged && near(again, vec4(2.0, 3.0, 1.0, 0.25))
 }
 
+/// Whole numbers a fragment shader gives, which a struct of targets keeps in textures of 32-bit integers and a kernel reads back exactly: ones that a float couldn't hold.
+@Copy
+struct Words {
+    pub part: u32
+    pub first: Vec4i
+    pub third: Vec2i
+}
+
+@Targets
+struct WholeLayers {
+    pub depth: gpu::DepthMap
+    pub part: gpu::Texture<u32>
+    pub first: gpu::Texture<Vec4i>
+    pub third: gpu::Texture<Vec2i>
+}
+
+fn check_whole_numbers(gpu: &mut wgpu::Gpu) -> bool {
+    let everything = quad(gpu, 1.0)
+    let mut layers: WholeLayers = gpu.targets(8, 8)
+    let mut material = wgpu::Material::closures()
+    material.draw(
+        gpu
+        &mut layers
+        &everything
+        gpu::Shaders {
+            vertex: (c: Corner) => gpu::Vertex { position: vec4(c.position, 0.25, 1.0), passed: 0.0 }
+            fragment: (n: f32) => Words {
+                part: 4000000000
+                first: Vector::from([-2000000000, 123456789, -1, 2147483647])
+                third: vec2i(-7, 16777217)
+            }
+        }
+    )
+    let mut seen: gpu::Image<Vec4i> = gpu.image(3, 1)
+    gpu.fill(&mut seen, (p) => {
+        if p.x == 0 {
+            Vector::from([layers.part.get(vec2i(4, 4)) as i32, 0, 0, 0])
+        } else if p.x == 1 {
+            layers.first.get(vec2i(4, 4))
+        } else {
+            let t = layers.third.get(vec2i(4, 4))
+            Vector::from([t.x, t.y, 0, 0])
+        }
+    })
+    let mut back: [Vec4i; 3] = mem::zeroed()
+    gpu.read(&seen, &mut back)
+    println("  {back[0].x as u32} | {back[1].x} {back[1].y} {back[1].z} {back[1].w} | {back[2].x} {back[2].y}")
+    back[0].x as u32 == 4000000000
+        && back[1].x == -2000000000
+        && back[1].y == 123456789
+        && back[1].z == -1
+        && back[1].w == 2147483647
+        && back[2].x == -7
+        && back[2].y == 16777217
+}
+
 /// Whether a kernel writes a texture, `written()`, a pixel at a time, light in halves and
 /// numbers in floats, and nothing past its edge: read back by the next kernel.
 fn check_written(gpu: &mut wgpu::Gpu) -> bool {
@@ -577,6 +633,7 @@ fn main() {
     if selected("formats") { all = report("texture formats", check_formats(&mut gpu)) && all }
     if selected("deep") { all = report("16-bit pairs and 10-bit colours", check_deep_formats(&mut gpu)) && all }
     if selected("set") { all = report("a struct of targets", check_struct_of_targets(&mut gpu)) && all }
+    if selected("whole") { all = report("whole numbers in a struct of targets", check_whole_numbers(&mut gpu)) && all }
     if selected("closures") { all = report("closure shaders", check_closures(&mut gpu)) && all }
     if !all { @fail "a check failed" }
 }

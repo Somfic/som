@@ -675,7 +675,7 @@ impl Translator<'_> {
         if self.is_lang(ty, LangStruct::Texture) {
             let name = self.unique(format!("tex_{}", ident(path)));
             self.textures.insert(path.to_string(), name.clone());
-            w.bound.push(format!("var {name}: texture_2d<f32>"));
+            w.bound.push(format!("var {name}: texture_2d<{}>", self.texture_scalar(ty)));
             self.uniform_node(path, ty, name, UniformKind::Member);
             return Ok(None);
         }

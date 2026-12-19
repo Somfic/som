@@ -339,7 +339,7 @@ mod fn bindings(gpu: &mut Gpu, packing: &Packing, fills: bool) -> Bindings {
             }
         } else {
             entry.texture = WGPUTextureBindingLayout {
-                sample_type: WGPUTextureSampleType::Float
+                sample_type: gpu.sample_type_of(id)
                 view_dimension: WGPUTextureViewDimension::_2D
                 ..WGPUTextureBindingLayout::INIT
             }

@@ -17,6 +17,8 @@ pub struct Part {
     pub format: WGPUTextureFormat
     /// How many numbers a pixel is: 1, 2 or 4.
     pub components: usize
+    /// 0 for floats, 1 for unsigned whole numbers, 2 for signed ones: what the fragment shader's field has to be.
+    pub kind: u32
     /// Whether it's the depth map, not a texture drawn to.
     pub depth: bool
 }
@@ -61,7 +63,13 @@ impl Target for gpu::DepthMap {
         true
     }
 
-    fn part(&self) -> Part = Part { id: self.id, format: WGPUTextureFormat::Depth32Float, components: 1, depth: true }
+    fn part(&self) -> Part = Part {
+        id: self.id
+        format: WGPUTextureFormat::Depth32Float
+        components: 1
+        kind: 0
+        depth: true
+    }
 }
 
 /// A struct of `Target`s marked `@Targets`.
@@ -103,11 +111,19 @@ impl<K, T: Targets> Destination<K> for &mut T {
     fn place(self) -> Place = Place::Targets(Set { parts: self.parts(), outputs: outputs_of<K>() })
 }
 
+/// 0 for a texture kept as floats, 1 for unsigned whole numbers, 2 for signed ones.
+fn stored_kind(stored: gpu::Stored) -> u32 = match stored {
+    gpu::Stored::Unsigned => 1
+    gpu::Stored::Signed => 2
+    _ => 0
+}
+
 /// The part a texture is of a struct of targets.
 fn texture_part<T: gpu::Texel, S: gpu::Holds<T>>(texture: &gpu::Texture<T, S>) -> Part = Part {
     id: texture.id
     format: format_of(T::channels(), S::kind() else gpu::Stored::Byte)
     components: T::channels()
+    kind: stored_kind(S::kind() else gpu::Stored::Byte)
     depth: false
 }
 

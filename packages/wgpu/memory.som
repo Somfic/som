@@ -31,10 +31,13 @@ pub struct Held {
 }
 /// How many bytes a pixel of a texture of `format` takes.
 mod fn format_bytes(format: WGPUTextureFormat) -> u64 {
-    if format == WGPUTextureFormat::RGBA32Float || format == WGPUTextureFormat::RGBA32Sint { return 16 }
+    if format == WGPUTextureFormat::RGBA32Float
+        || format == WGPUTextureFormat::RGBA32Sint
+        || format == WGPUTextureFormat::RGBA32Uint { return 16 }
     if format == WGPUTextureFormat::RGBA16Float
         || format == WGPUTextureFormat::RG32Float
-        || format == WGPUTextureFormat::RG32Sint { return 8 }
+        || format == WGPUTextureFormat::RG32Sint
+        || format == WGPUTextureFormat::RG32Uint { return 8 }
     if format == WGPUTextureFormat::R8Unorm { return 1 }
     if format == WGPUTextureFormat::RG8Unorm || format == WGPUTextureFormat::R16Float { return 2 }
     4

@@ -16,6 +16,15 @@ pub trait Texel {
     /// The four channels it's written to a texture as (`Written::set`), those it hasn't 0 and
     /// alpha 1.
     pub fn texel(self) -> Vec4
+
+    /// Its pixel of `texture` at column `x` and row `y`, unfiltered, the one at the edge past it. Only on the GPU.
+    pub fn load<S: Holds<Self>>(texture: &Texture<Self, S>, x: i32, y: i32) -> Self {
+        @if GPU {
+            return Self::of(wgsl::textureLoad(texture, [x, y], 0))
+        } else {
+            @fail "a texture is only read on the GPU"
+        }
+    }
 }
 
 impl Texel for f32 {
@@ -67,6 +76,70 @@ impl Texel for Color<Translucent, Linear> {
     fn texel(self) -> Vec4 = self as Vec4
 }
 
+/// A texture of whole numbers is read with `get` and drawn to, and not sampled, which WebGPU doesn't let: `Texture<u32>` is kept as 32-bit unsigned integers
+/// (`Unsigned`), `Texture<i32>`, `Texture<Vec2i>` and `Texture<Vec4i>` as 32-bit signed ones (`Signed`). For what a draw packs into bits a pass reads back
+/// exactly, as the G-buffer's words are. `of` and `texel` stand for them, with the number as a float, and aren't what reads them.
+impl Texel for u32 {
+    type Storage = Unsigned
+    fn channels() -> usize = 1
+    fn of(channels: Vec4) -> u32 = channels.x as u32
+    fn texel(self) -> Vec4 = vec4(self as f32, 0.0, 0.0, 1.0)
+    fn load<S: Holds<u32>>(texture: &Texture<u32, S>, x: i32, y: i32) -> u32 {
+        @if GPU {
+            let loaded = wgsl::textureLoadUint(texture, [x, y], 0)
+            return loaded.x
+        } else {
+            @fail "a texture is only read on the GPU"
+        }
+    }
+}
+
+impl Texel for i32 {
+    type Storage = Signed
+    fn channels() -> usize = 1
+    fn of(channels: Vec4) -> i32 = channels.x as i32
+    fn texel(self) -> Vec4 = vec4(self as f32, 0.0, 0.0, 1.0)
+    fn load<S: Holds<i32>>(texture: &Texture<i32, S>, x: i32, y: i32) -> i32 {
+        @if GPU {
+            let loaded = wgsl::textureLoadSint(texture, [x, y], 0)
+            return loaded.x
+        } else {
+            @fail "a texture is only read on the GPU"
+        }
+    }
+}
+
+impl Texel for Vector<2, i32> {
+    type Storage = Signed
+    fn channels() -> usize = 2
+    fn of(channels: Vec4) -> Vec2i = vec2i(channels.x as i32, channels.y as i32)
+    fn texel(self) -> Vec4 = vec4(self.x as f32, self.y as f32, 0.0, 1.0)
+    fn load<S: Holds<Vec2i>>(texture: &Texture<Vec2i, S>, x: i32, y: i32) -> Vec2i {
+        @if GPU {
+            let loaded = wgsl::textureLoadSint(texture, [x, y], 0)
+            return vec2i(loaded.x, loaded.y)
+        } else {
+            @fail "a texture is only read on the GPU"
+        }
+    }
+}
+
+impl Texel for Vector<4, i32> {
+    type Storage = Signed
+    fn channels() -> usize = 4
+    fn of(channels: Vec4) -> Vec4i = Vector::from(
+        [channels.x as i32, channels.y as i32, channels.z as i32, channels.w as i32]
+    )
+    fn texel(self) -> Vec4 = vec4(self.x as f32, self.y as f32, self.z as f32, self.w as f32)
+    fn load<S: Holds<Vec4i>>(texture: &Texture<Vec4i, S>, x: i32, y: i32) -> Vec4i {
+        @if GPU {
+            return wgsl::textureLoadSint(texture, [x, y], 0)
+        } else {
+            @fail "a texture is only read on the GPU"
+        }
+    }
+}
+
 /// How a texture's pixels are kept, `S` of a `Texture<T, S>`: as bytes, each channel from 0 to
 /// 1 in 255 steps (`Byte`); as 16-bit floats (`Half`), which can be light well over 1; as 32-bit
 /// floats (`Float`); 10 bits for each of a colour's channels and 2 for its alpha, in 4 bytes (`Rgb10A2`): a
@@ -83,7 +156,7 @@ pub trait Holds<T> {
 
 /// Which `Holds` a texture's pixels are kept as.
 @Copy @Eq
-pub enum Stored { Byte, Half, Float, Rgb10A2, Bc1, Bc3, Bc4, Bc5 }
+pub enum Stored { Byte, Half, Float, Signed, Unsigned, Rgb10A2, Bc1, Bc3, Bc4, Bc5 }
 
 /// Each channel a byte, from 0 to 1 in 255 steps.
 @Copy
@@ -96,6 +169,14 @@ pub struct Half {}
 /// Each channel a 32-bit float.
 @Copy
 pub struct Float {}
+
+/// Each channel a 32-bit signed whole number, of what a `Texel` made of them (`i32`, `Vec2i`, `Vec4i`) says: loaded, not sampled.
+@Copy
+pub struct Signed {}
+
+/// A 32-bit unsigned whole number, of a `u32`: loaded, not sampled.
+@Copy
+pub struct Unsigned {}
 
 /// Four channels in 4 bytes: 10 bits for each of the first three, from 0 to 1 in 1023 steps, and 2 for the
 /// fourth, in 4 steps. Of four channels only (`FourChannels`), and not stored to by a kernel.
@@ -132,6 +213,22 @@ impl<T: Texel> Holds<T> for Half {
 
 impl<T: Texel> Holds<T> for Float {
     fn kind() -> Stored? = Stored::Float
+}
+
+impl Holds<u32> for Unsigned {
+    fn kind() -> Stored? = Stored::Unsigned
+}
+
+impl Holds<i32> for Signed {
+    fn kind() -> Stored? = Stored::Signed
+}
+
+impl Holds<Vector<2, i32>> for Signed {
+    fn kind() -> Stored? = Stored::Signed
+}
+
+impl Holds<Vector<4, i32>> for Signed {
+    fn kind() -> Stored? = Stored::Signed
 }
 
 impl<T: Texel + FourChannels> Holds<T> for Rgb10A2 {
@@ -215,6 +312,10 @@ impl Drawable for Half {}
 impl Drawable for Float {}
 
 impl Drawable for Rgb10A2 {}
+
+impl Drawable for Signed {}
+
+impl Drawable for Unsigned {}
 
 /// An image on the GPU for a shader to sample, whose pixels it reads as `T` and are kept as `S`
 /// says, unless `T`'s own way: a picture loaded from a file (`Texture`, colours as bytes), or one
@@ -300,14 +401,7 @@ impl<T: Texel, S: Holds<T>> Texture<T, S> {
     /// Its pixel at `p`, column `p.x` and row `p.y`, as it is, unfiltered: in a kernel too.
     /// Past an edge, the one at it. Only on the GPU.
     pub fn get(&self, p: Vec2i) -> T {
-        @if GPU {
-            let size = wgsl::textureDimensions(self, 0)
-            let x = p.x.clamp(0, size[0] - 1)
-            let y = p.y.clamp(0, size[1] - 1)
-            return T::of(wgsl::textureLoad(self, [x, y], 0))
-        } else {
-            @fail "a texture is only read on the GPU"
-        }
+        T::load(self, p.x, p.y)
     }
 }
 
