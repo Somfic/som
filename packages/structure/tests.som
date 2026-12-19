@@ -348,8 +348,10 @@ fn a_chip_is_a_few_centimetres_cut_off_a_corner_and_adds_to_the_geometry() {
         let origin = vec3(k as f32 * 1.7, 0.0, 0.0)
         let mut worn = Part::new()
         worn.rough_block(origin, x, z, size, chipped_always, vec4(0.0, 0.0, 0.0, 0.0), 0.6)
+        // A worn block stands on its bed, with no bottom; a square one has one, two triangles.
+        let square = cut.triangles - 2
         assert(
-            worn.triangles >= cut.triangles + 3 && worn.triangles <= cut.triangles + 4
+            worn.triangles >= square + 3 && worn.triangles <= square + 4
             "three or four triangles more: the chip's, and one more in each of the faces by it that is made"
         )
         assert(wound_as_they_face(&worn), "faces look the way they are wound")
@@ -392,8 +394,8 @@ fn a_square_block_is_cut_square_whatever_the_wear_and_a_worn_one_is_not() {
     let worn = built_triangles(&built, 1)
     built.square_block(&"mortar", vec3(5.0, 0.0, 0.0), x, z, size)
     let after = built_triangles(&built, 1)
-    assert(worn > 10 && worn <= 14, "a chipped block, more triangles than ten and no more than four more")
-    assert(after - worn == 10, "a block cut square, ten triangles")
+    assert(worn > 10 && worn <= 14, "a chipped block (with no bottom), more triangles than ten and no more than four more")
+    assert(after - worn == 12, "a block cut square, twelve triangles")
 }
 
 fn darken(_shade: &Shade) -> Vec4 = vec4(0.5, 0.5, 0.5, 1.0)
@@ -925,7 +927,7 @@ fn a_door_is_a_pair_of_leaves_of_planks_with_straps_of_iron_across_them() {
     let scene = gated_scene(4.6, 2.2, door(0.0))
     // Eight planks to a leaf, 16, each of five faces and more for the chips; three straps to a leaf, six.
     assert(triangles_in(&scene, 0) >= 16 * 10, "sixteen planks")
-    assert(triangles_in(&scene, 1) == 6 * 10, "six straps of five faces")
+    assert(triangles_in(&scene, 1) == 6 * 12, "six straps of six faces")
     assert(wound_in(&scene, 0) && wound_in(&scene, 1), "wound as they face")
 }
 
