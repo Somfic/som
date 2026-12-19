@@ -72,12 +72,19 @@ pub @const CASCADE_SIZE: i32 = 2048
 
 pub @const CASCADES: i32 = 4
 
-/// The most lights a draw takes: every pixel is lit by each of them, with no culling yet. The Bistro has 71.
-pub @const MOST_LIGHTS: usize = 128
-/// How many pixels across and down a tile of the picture is, which the lights that reach it are found for (`ShadowMaps::light_tiles`).
+/// The most lights a frame takes. Those that can't be seen (`cull_lights`) don't count, and of the rest the brightest at the camera are kept; each pixel is lit by the lights of its cluster only (`ShadowMaps::clusters`), not by all of them.
+pub @const MOST_LIGHTS: usize = 4096
+/// How many pixels across and down a tile of the picture is, which the lights that reach it are found for (`ShadowMaps::clusters`).
 pub @const LIGHT_TILE: i32 = 16
-/// How many words of a bit for each light a tile has: one for each 32 of `MOST_LIGHTS`.
-pub @const TILE_WORDS: usize = MOST_LIGHTS / 32
+/// How many slices the way into the picture is cut into, a tile of each (a cluster, `direct::cluster_of`), the nearest from the camera to `CLUSTER_NEAR`, each as much deeper than the one before as the
+/// slices together reach `CLUSTER_FAR` (a thousand times as far), and the last on to as far as there is.
+pub @const SLICES: i32 = 24
+pub @const CLUSTER_NEAR: f32 = 0.3
+pub @const CLUSTER_FAR: f32 = 300.0
+/// How many words a cluster's list of lights has: how many there are in it, and which they are, `CLUSTER_WORDS - 1` at most (a cluster with more has the first that found their way in).
+pub @const CLUSTER_WORDS: usize = 32
+/// How many suns (directional lights) a frame can have: the first of the lights taken, of those it has.
+pub @const SUNS: usize = 8
 
 /// What the window shows: the picture, or one of what a slot made.
 pub @const SHOW_PICTURE: i32 = 0
@@ -106,6 +113,7 @@ pub struct Frame {
     /// The scene drawn (`set_model`), and where it's seen from and by which lights. Set each frame, before the passes run.
     pub model: *scene::Model
     pub camera: gpu::Camera
+    /// The lights, set each frame: the setup (`Prepare`) replaces them with those that can reach what the camera sees, and no more than `MOST_LIGHTS` of them (`cull_lights`), so a frame has thousands and pays for the ones near.
     pub lights: List<scene::Light>
     /// The skinned characters drawn with the model (`show_character`): moved by their joints on the GPU, into the G-buffer and the shadows. They aren't in what the passes that trace
     /// rays go by, so they take the light of the model but cast no ray-traced shadow and give no bounce.
@@ -162,12 +170,14 @@ pub struct ShadowMaps {
     pub shadowed: bool
     pub lights_on_gpu: gpu::Buffer<Caster>
     pub casters: List<Caster>
-    /// For each tile of the picture (`LIGHT_TILE` pixels square, a row of them after another), `TILE_WORDS` words with a bit for each light that reaches
-    /// a surface in it: a light is lit by only where its bit is (`direct::lit_in`). Found by the deferred light's pass, where there's a lamp (`tiles_across` 0 where there isn't).
-    pub light_tiles: gpu::Buffer<u32>
+    /// The lights that reach each cluster of the picture: a tile of it (`LIGHT_TILE` pixels square, a row of them after another), `SLICES` clusters deep, each `CLUSTER_WORDS` words, the first how many
+    /// lights there are in it and then which they are (the indices into `lights`): a pixel is lit by the lights of its cluster only (`direct::cluster_of`, `direct::light_at`). Found by the deferred light's pass, a thread for each light
+    /// (`bin_lights`), where there's a lamp (`tiles_across` 0 where there isn't).
+    pub clusters: gpu::Atomic<u32>
     pub tiles_across: u32
-    /// The least and the most depth of the surfaces in each 4 by 4 pixels (no surface: more least than most), which the tiles' are found from.
-    pub tile_depths: gpu::Texture<Vec2>
+    /// Which of the lights are suns, which every cluster has first, and how many.
+    pub suns: gpu::Buffer<u32>
+    pub suns_count: u32
     pub local: gpu::DepthMap
     /// How much of the sun each pixel sees, in `x`, as big as the picture: from the rays (`shadows::SunRays`), or the soft shadow (`shadows::SunSoft`) blown up to
     /// its size, which is what the deferred lighting reads when `sun_filtered`.
@@ -413,9 +423,10 @@ impl Frame {
                 shadowed: false
                 lights_on_gpu: gpu.buffer(MOST_LIGHTS)
                 casters: List::empty()
-                light_tiles: gpu.buffer(1)
+                clusters: gpu.atomics(1)
                 tiles_across: 0
-                tile_depths: gpu.blank(1, 1)
+                suns: gpu.buffer(SUNS)
+                suns_count: 0
                 local: gpu.depth_map(LOCAL_SIZE, LOCAL_SIZE, LOCAL_LAYERS)
                 sun_seen: gpu.blank(1, 1)
                 sun_raw: gpu.blank(1, 1)

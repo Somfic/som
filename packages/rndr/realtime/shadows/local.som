@@ -127,7 +127,7 @@ pub fn local_visible(shadows: &gpu::DepthMap, caster: realtime::Caster, point: V
 
 /// How much light `light` gives at the camera, as a number to rank the lamps by: its brightness, less as the square of how
 /// far it is, and none for one the camera is past the reach of.
-fn lamp_rank(light: scene::Light, eye: Vec3) -> f32 {
+pub fn lamp_rank(light: scene::Light, eye: Vec3) -> f32 {
     let far = (light.position - eye).length
     if light.range > 0.0 && far > light.range { return 0.0 }
     let colour = light.color
@@ -149,17 +149,21 @@ fn same_lamp(a: scene::Light, b: scene::Light) -> bool {
 }
 
 /// How much of a lamp's light, at a white matte surface that faces it, is too little to see: where a lamp with no `range` of its own stops (`unshadowed_caster`),
-/// so that the pixels it lights can be found (`realtime::ShadowMaps::light_tiles`).
+/// so that the pixels it lights can be found (`realtime::ShadowMaps::clusters`).
 @const LAMP_CUTOFF: f32 = 0.002
 
-/// The `Caster` of `light`, with no shadow, to begin with. A lamp that reaches as far as it goes is given a `range`: where its light is less than `LAMP_CUTOFF`.
+/// How far `light` reaches: its `range`, or for a lamp that reaches as far as it goes (a `range` of 0), where its light is less than `LAMP_CUTOFF`.
+pub fn reach_of(light: scene::Light) -> f32 {
+    if light.kind == scene::DIRECTIONAL || light.range > 0.0 { return light.range }
+    let brightest = light.color.r.max(light.color.g).max(light.color.b)
+    (light.intensity * brightest / LAMP_CUTOFF).max(0.0).sqrt().max(0.01)
+}
+
+/// The `Caster` of `light`, with no shadow, to begin with. A lamp that reaches as far as it goes is given a `range` (`reach_of`).
 fn unshadowed_caster(light: scene::Light) -> realtime::Caster {
     let axes = Axes::of_spot(light.direction)
     let mut reaching = light
-    if light.kind != scene::DIRECTIONAL && light.range <= 0.0 {
-        let brightest = light.color.r.max(light.color.g).max(light.color.b)
-        reaching.range = (light.intensity * brightest / LAMP_CUTOFF).max(0.0).sqrt().max(0.01)
-    }
+    if light.kind != scene::DIRECTIONAL && light.range <= 0.0 { reaching.range = reach_of(light) }
     realtime::Caster {
         light: reaching
         layer: -1
@@ -209,27 +213,20 @@ impl pipeline::Pass<realtime::Frame> for LocalShadows {
         // Which lamps have a shadow: the brightest at the camera that fit in the layers left.
         let off = frame.shadow_mode() == realtime::SHADOWS_OFF
         let count = if off { 0 } else { frame.shadows.casters.len }
-        let mut taken: List<bool> = List::empty()
-        for _ in 0..count { taken.push(false) }
+        // In order of how much light each gives at the camera, brightest first (sorted once, as there can be thousands), each takes the layers it needs if there are that many left.
+        let mut ranked: List<(f32, usize)> = List::empty()
+        for i in 0..count {
+            let caster = frame.shadows.casters.get(i) else continue
+            if caster.light.kind == scene::DIRECTIONAL { continue }
+            let rank = lamp_rank(caster.light, frame.camera.eye)
+            if rank > 0.0 { ranked.push((-rank, i)) }
+        }
+        ranked.sort(pair => pair[0])
         let mut layers = 0
         let diameter = (model.focus_high - model.focus_low).length
-        for _ in 0..count {
-            let mut best = count
-            let mut best_rank: f32 = 0.0
-            for i in 0..count {
-                let there = taken.get(i) else continue
-                let caster = frame.shadows.casters.get(i) else continue
-                if *there || caster.light.kind == scene::DIRECTIONAL { continue }
-                let rank = lamp_rank(caster.light, frame.camera.eye)
-                if rank > best_rank {
-                    best = i
-                    best_rank = rank
-                }
-            }
-            if best >= count { break }
-            let slot = taken.get_mut(best) else break
-            *slot = true
-            let caster = frame.shadows.casters.get_mut(best) else break
+        for pair in &ranked {
+            if layers >= realtime::LOCAL_LAYERS { break }
+            let caster = frame.shadows.casters.get_mut(pair[1]) else continue
             let cost = if caster.light.kind == scene::POINT { 6 } else { 1 }
             if layers + cost > realtime::LOCAL_LAYERS { continue }
             caster.layer = layers

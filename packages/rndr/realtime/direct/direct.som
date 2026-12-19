@@ -42,9 +42,12 @@ pub struct Lighting {
     pub burley: bool
     /// Whether the light of a light behind a thin part that lets some through is found here, as it lights the part (`GraphicsSettings::subsurface`, `Subsurface::is_lit_through`).
     pub translucent: bool
-    /// The lights that reach each tile of the picture (`realtime::ShadowMaps::light_tiles`), and how many tiles across it is: 0 where they weren't found, and every light is looked at.
-    pub tiles: gpu::Buffer<u32>
+    /// The lights that reach each cluster of the picture (`realtime::ShadowMaps::clusters`), and how many tiles across it is: 0 where they weren't found, and every light is looked at. Where the camera is and looks,
+    /// which the clusters' depths are from.
+    pub clusters: gpu::Buffer<u32>
     pub tiles_across: u32
+    pub eye: Vec3
+    pub forward: Vec3
     /// The clouds' shadow, which takes its share of the sun's light wherever it is (`scene::CloudShadow::at`).
     pub clouds: scene::CloudShadow
     /// Whether the frames are averaged (temporal antialiasing), which is what resolves noise that changes each frame: where they aren't, a shadow's lookups are
@@ -61,32 +64,31 @@ pub fn turn_of(l: &Lighting, p: Vec2i, frame: u32) -> f32 {
     (if l.averaged { noise::per_frame(pixel, frame) } else { noise::gradient(pixel) }) * f32::TAU
 }
 
-/// The tile pixel `p` is in, whose lights `lit_in` says: -1 where the lights of the tiles weren't found.
-pub fn tile_of(l: &Lighting, p: Vec2i) -> i32 = if l.tiles_across == 0 { -1 } else {
-    ((p.y / realtime::LIGHT_TILE) as u32 * l.tiles_across + (p.x / realtime::LIGHT_TILE) as u32) as i32
+/// Which of the picture's slices of depth a surface `ahead` of the camera (along the way it looks) is in: from 0 for what is nearer than `CLUSTER_NEAR`, one more each time it is as much deeper as `CLUSTER_FAR` is
+/// over it in all `SLICES` of them, and the last for all that is beyond.
+pub fn slice_of(ahead: f32) -> i32 {
+    if ahead <= realtime::CLUSTER_NEAR { return 0 }
+    let deep = (ahead / realtime::CLUSTER_NEAR).ln() / (realtime::CLUSTER_FAR / realtime::CLUSTER_NEAR).ln()
+    ((deep * realtime::SLICES as f32) as i32).min(realtime::SLICES - 1)
 }
 
-/// Whether light `i` reaches tile `tile` (`tile_of`); every light does where it is -1.
-pub fn lit_in(l: &Lighting, tile: i32, i: u32) -> bool {
-    if tile < 0 { return true }
-    let word = l.tiles.clamped(tile as usize * realtime::TILE_WORDS + (i / 32) as usize)
-    (word >> (i % 32)) & 1 != 0
+/// The cluster pixel `p` is in, whose lights `listed` and `light_at` say: the tile it is in, and the slice of depth the surface there, at `position`, is in; -1 where the lights of the clusters weren't found.
+pub fn cluster_of(l: &Lighting, p: Vec2i, position: Vec3) -> i32 {
+    if l.tiles_across == 0 { return -1 }
+    let tile = (p.y / realtime::LIGHT_TILE) as u32 * l.tiles_across + (p.x / realtime::LIGHT_TILE) as u32
+    (tile * realtime::SLICES as u32 + slice_of((position - l.eye).dot(l.forward)) as u32) as i32
 }
 
-/// The bits of the lights among `first` to `first + 31` that reach a surface in the box from `low` to `high`: a lamp's sphere, as far as it reaches, meets the
-/// box; the sun reaches all.
-fn reaching(lights: &gpu::Buffer<realtime::Caster>, count: u32, first: u32, low: Vec3, high: Vec3) -> u32 {
-    let mut bits: u32 = 0
-    for b in 0..32 {
-        let i = first + b as u32
-        if i >= count { break }
-        let lamp = lights.clamped(i as usize).light
-        let nearest = lamp.position.max(low).min(high)
-        if lamp.kind == scene::DIRECTIONAL || (lamp.position - nearest).length <= lamp.range {
-            bits = bits | (1u32 << b as u32)
-        }
-    }
-    bits
+/// How many lights `cluster` (`cluster_of`) has to look at: all of them where it is -1.
+pub fn listed(l: &Lighting, cluster: i32) -> u32 {
+    if cluster < 0 { return l.count }
+    l.clusters.clamped(cluster as usize * realtime::CLUSTER_WORDS).min(realtime::CLUSTER_WORDS as u32 - 1)
+}
+
+/// The `k`th light of `cluster`'s (an index into the lights).
+pub fn light_at(l: &Lighting, cluster: i32, k: u32) -> u32 {
+    if cluster < 0 { return k }
+    l.clusters.clamped(cluster as usize * realtime::CLUSTER_WORDS + 1 + k as usize)
 }
 
 /// What a draw is told: what the model's material is and how the camera sees it, the lights, and their shadows.
@@ -185,8 +187,8 @@ pub fn lit_by_lights(
     lighting: &Lighting
     turn: f32
     seen: f32
-    tile: i32
-) -> Color<Linear> = summed_by_lights(g, eye, materials, lights, lighting, turn, seen, tile, false)
+    cluster: i32
+) -> Color<Linear> = summed_by_lights(g, eye, materials, lights, lighting, turn, seen, cluster, false)
 
 /// The matte part of what `lit_by_lights` gives alone, which is what a surface that scatters light under itself blurs (`subsurface/`): what the lights' light is on the surface, times its colour,
 /// without the shine, the glow or what comes through its back.
@@ -198,8 +200,8 @@ pub fn matte_by_lights(
     lighting: &Lighting
     turn: f32
     seen: f32
-    tile: i32
-) -> Color<Linear> = summed_by_lights(g, eye, materials, lights, lighting, turn, seen, tile, true)
+    cluster: i32
+) -> Color<Linear> = summed_by_lights(g, eye, materials, lights, lighting, turn, seen, cluster, true)
 
 /// How far from a surface the shadow of a light behind it is looked up for what comes through its back: as far as it is thick (`Scattering::thickness`), where the light would have come out of
 /// the solid, and a little more where it isn't said.
@@ -214,14 +216,14 @@ fn summed_by_lights(
     lighting: &Lighting
     turn: f32
     seen: f32
-    tile: i32
+    cluster: i32
     matte_only: bool
 ) -> Color<Linear> {
     let s = lit_seen_by(g, eye, materials, lighting.burley)
     let mut light = if matte_only { linear(0.0, 0.0, 0.0) } else { g.glow() }
     let lets_through = lighting.translucent && !matte_only && s.scattering.through > 0.0
-    for i in 0..lighting.count {
-        if !lit_in(lighting, tile, i) { continue }
+    for k in 0..listed(lighting, cluster) {
+        let i = light_at(lighting, cluster, k)
         let caster = lights.clamped(i as usize)
         let lamp = caster.light
         let (l, mut reach) = toward_light(caster, g.position)
@@ -318,9 +320,9 @@ fn summed_by_rays(
     let origin = g.position + s.normal * (lighting.lift + 0.0005 * away)
     let mut light = if matte_only { linear(0.0, 0.0, 0.0) } else { g.glow() }
     let lets_through = lighting.translucent && !matte_only && s.scattering.through > 0.0
-    let tile = tile_of(lighting, p)
-    for i in 0..lighting.count {
-        if !lit_in(lighting, tile, i) { continue }
+    let cluster = cluster_of(lighting, p, g.position)
+    for k in 0..listed(lighting, cluster) {
+        let i = light_at(lighting, cluster, k)
         let caster = lights.clamped(i as usize)
         let lamp = caster.light
         let (l, mut reach) = toward_light(caster, g.position)
@@ -387,8 +389,10 @@ pub fn lighting_of(frame: &realtime::Frame) -> Lighting {
         sun_filtered: frame.shadows.sun_filtered
         burley: frame.settings.diffuse == pbr::Diffuse::Burley
         translucent: frame.settings.subsurface.is_lit_through()
-        tiles: frame.shadows.light_tiles
+        clusters: frame.shadows.clusters.plain()
         tiles_across: frame.shadows.tiles_across
+        eye: frame.camera.eye
+        forward: frame.camera.forward
         averaged: frame.settings.post.anti_aliasing == post::AntiAliasing::Temporal
         clouds: frame.sky.cloud_shadow
     }
@@ -399,7 +403,7 @@ pub fn lighting_for_draws(frame: &realtime::Frame) -> Lighting {
     let mut lighting = lighting_of(frame)
     // A draw has no image of the sun's shadow to read.
     lighting.sun_filtered = false
-    // A draw is lit by every light: the tiles are the picture's, which a draw to a target of its own needn't be.
+    // A draw is lit by every light: the clusters are the picture's, which a draw to a target of its own needn't be.
     lighting.tiles_across = 0
     if lighting.mode == realtime::SHADOWS_BY_RAYS { lighting.mode = realtime::SHADOWS_BY_MAP }
     lighting
@@ -493,7 +497,7 @@ fn deferred_light(
             lighting
             turn_of(lighting, p, frame)
             if lighting.sun_filtered { sun_seen } else { -1.0 }
-            tile_of(lighting, p)
+            cluster_of(lighting, p, g.position)
         )
     }
     vec4(light.r, light.g, light.b, 1.0)
@@ -519,7 +523,16 @@ pub fn matte_light(
     }
     let turn = if deferred { turn_of(lighting, p, frame) } else { -1.0 }
     let seen = if deferred && lighting.sun_filtered { sun_seen } else { -1.0 }
-    matte_by_lights(g, eye, materials, lights, lighting, turn, seen, if deferred { tile_of(lighting, p) } else { -1 })
+    matte_by_lights(
+        g
+        eye
+        materials
+        lights
+        lighting
+        turn
+        seen
+        if deferred { cluster_of(lighting, p, g.position) } else { -1 }
+    )
 }
 
 /// What a kernel that lights a surface is given besides images: a struct of handles alone, as a kernel captures.
@@ -532,7 +545,7 @@ pub struct LightHeld {
 /// drawn only the once. The price is the antialiasing the G-buffer's one sample a pixel doesn't have.
 pub struct DeferredDirect {
     kernel: wgpu::Span
-    /// Finding which lights reach each tile (`bin_lights`).
+    /// Finding which lights reach each cluster (`bin_lights`).
     binning: wgpu::Span
     held: LightHeld
 }
@@ -545,11 +558,18 @@ impl DeferredDirect {
     }
 }
 
-/// Finds which lights reach each tile of the picture into `frame.shadows.light_tiles`, where there's a lamp among them: the box round the surfaces each tile
-/// sees, and each lamp's sphere against it. Where there are only suns, every light reaches everywhere, and nothing is found (`tiles_across` 0).
+/// Finds which lights reach each cluster of the picture into `frame.shadows.clusters`, where there's a lamp among them: the suns are in every cluster, first, and then a thread for each lamp puts it in each cluster its
+/// sphere meets: from the tiles the sphere covers on the screen, as the camera sees it, and the slices of depth it reaches into. Where there are only suns, every light reaches everywhere, and nothing is found (`tiles_across` 0).
 fn bin_lights(gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame, time: &mut wgpu::Span) {
     let mut lamps = false
-    for lamp in &frame.lights { if lamp.kind != scene::DIRECTIONAL { lamps = true } }
+    let mut suns: List<u32> = List::empty()
+    let mut index: u32 = 0
+    for lamp in &frame.lights {
+        if lamp.kind == scene::DIRECTIONAL {
+            if suns.len < realtime::SUNS { suns.push(index) }
+        } else { lamps = true }
+        index += 1
+    }
     if !lamps {
         frame.shadows.tiles_across = 0
         return
@@ -559,53 +579,103 @@ fn bin_lights(gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame, time: &mut wgpu:
     let height = surfaces.height as i32
     let across = ((width + realtime::LIGHT_TILE - 1) / realtime::LIGHT_TILE).max(1)
     let down = ((height + realtime::LIGHT_TILE - 1) / realtime::LIGHT_TILE).max(1)
-    let wanted = (across * down) as usize * realtime::TILE_WORDS
-    if frame.shadows.light_tiles.len != wanted { frame.shadows.light_tiles = gpu.buffer(wanted) }
-    frame.shadows.tiles_across = across as u32
-    let count = frame.lights.len as u32
-    let lights = frame.shadows.lights_on_gpu
-    // The depths of each 4 by 4 first, with a thread for each, and then a tile's from the 4 by 4 of those in it: a thread for each tile alone would read its
-    // 256 pixels one after the other.
-    let blocks = vec2i((width + 3) / 4, (height + 3) / 4)
-    if frame.shadows.tile_depths.width != blocks.x || frame.shadows.tile_depths.height != blocks.y {
-        gpu.resize(&mut frame.shadows.tile_depths, blocks.x, blocks.y)
+    let wanted = (across * down * realtime::SLICES) as usize * realtime::CLUSTER_WORDS
+    if frame.shadows.clusters.len != wanted {
+        gpu.free_buffer(frame.shadows.clusters.id)
+        frame.shadows.clusters = gpu.atomics(wanted)
     }
-    time.fill(gpu, &mut frame.shadows.tile_depths, (b) => {
-        let mut least: f32 = 2.0
-        let mut most: f32 = 0.0
-        for k in 0..16 {
-            let d = surfaces.depth(vec2i((b.x * 4 + k % 4).min(width - 1), (b.y * 4 + k / 4).min(height - 1)))
-            if d > 0.0 {
-                least = least.min(d)
-                most = most.max(d)
+    frame.shadows.tiles_across = across as u32
+    frame.shadows.suns_count = suns.len as u32
+    if suns.len > 0 { gpu.write(&mut frame.shadows.suns, suns.as_slice()) }
+    bin_into(
+        gpu
+        time
+        frame.shadows.lights_on_gpu
+        frame.lights.len
+        frame.camera
+        (width, height)
+        frame.shadows.clusters
+        (frame.shadows.suns, suns.len as u32)
+    )
+}
+
+/// `bin_lights`, from what it goes by: the `count` lights of `lights` (as many as there are, the `suns.1` suns among them being `suns.0` indices), as `camera` sees them over a picture `size` pixels, into `clusters`, which has room for all of them.
+mod fn bin_into(
+    gpu: &mut wgpu::Gpu
+    time: &mut wgpu::Span
+    lights: gpu::Buffer<realtime::Caster>
+    count: usize
+    camera: gpu::Camera
+    size: (i32, i32)
+    clusters: gpu::Atomic<u32>
+    suns: (gpu::Buffer<u32>, u32)
+) {
+    let (width, height) = size
+    let (sun_ids, sun_count) = suns
+    let across = ((width + realtime::LIGHT_TILE - 1) / realtime::LIGHT_TILE).max(1)
+    let down = ((height + realtime::LIGHT_TILE - 1) / realtime::LIGHT_TILE).max(1)
+    let (w, h) = (width as f32, height as f32)
+    let slices = realtime::SLICES
+    // Every cluster starts with the suns: how many lights it has, and which.
+    time.each(gpu, (across * down * slices) as usize, (c) => {
+        let base = c * realtime::CLUSTER_WORDS
+        if base + realtime::CLUSTER_WORDS <= clusters.len {
+            clusters.set(base, sun_count)
+            for s in 0..sun_count {
+                let at = base + 1 + s as usize
+                if at < clusters.len { clusters.set(at, sun_ids.clamped(s as usize)) }
             }
         }
-        vec2(least, most)
     })
-    let depths = &frame.shadows.tile_depths
-    let per = realtime::LIGHT_TILE / 4
-    time.fill(gpu, &mut frame.shadows.light_tiles, (i) => {
-        let word = (i % realtime::TILE_WORDS) as u32
-        if word * 32 >= count { return 0u32 }
-        let tile = (i / realtime::TILE_WORDS) as i32
-        let at = vec2i(tile % across, tile / across)
-        let mut least: f32 = 2.0
-        let mut most: f32 = 0.0
-        for k in 0..per * per {
-            let d = depths.get(
-                vec2i((at.x * per + k % per).min(blocks.x - 1), (at.y * per + k / per).min(blocks.y - 1))
-            )
-            least = least.min(d.x)
-            most = most.max(d.y)
+    // Each lamp into the clusters it reaches. Where it is on the screen is the box of its sphere in the camera's view, over how far ahead it is, as far as it can be seen: a lamp that reaches
+    // the camera's own plane (or behind it) may be anywhere on the screen.
+    time.each(gpu, count, (i) => {
+        let lamp = lights.clamped(i).light
+        let d = lamp.position - camera.eye
+        let ahead = d.dot(camera.forward)
+        let r = lamp.range
+        if lamp.kind != scene::DIRECTIONAL && ahead + r > 0.0 {
+            let (mut x0, mut x1, mut y0, mut y1) = (0.0, w, 0.0, h)
+            let near = ahead - r
+            if near > 0.05 {
+                let far = ahead + r
+                let (right_low, right_high) = (d.dot(camera.right) - r, d.dot(camera.right) + r)
+                let (up_low, up_high) = (d.dot(camera.up) - r, d.dot(camera.up) + r)
+                // The smallest and the greatest of how far across and up the box is, over how far ahead (the least where it's farther if it is across to the side that is more, the nearer if it is less).
+                let across_low = right_low / (if right_low >= 0.0 { far } else { near })
+                let across_high = right_high / (if right_high <= 0.0 { far } else { near })
+                let up_least = up_low / (if up_low >= 0.0 { far } else { near })
+                let up_most = up_high / (if up_high <= 0.0 { far } else { near })
+                let focal = gpu::Camera::FOCAL
+                x0 = (across_low * focal * h / w + 1.0) * 0.5 * w
+                x1 = (across_high * focal * h / w + 1.0) * 0.5 * w
+                y0 = (1.0 - up_most * focal) * 0.5 * h
+                y1 = (1.0 - up_least * focal) * 0.5 * h
+            }
+            if x1 >= 0.0 && x0 <= w && y1 >= 0.0 && y0 <= h {
+                let tile = realtime::LIGHT_TILE as f32
+                let tx0 = ((x0 - 1.0) / tile).floor().max(0.0) as i32
+                let tx1 = ((x1 + 1.0) / tile).floor().min((across - 1) as f32) as i32
+                let ty0 = ((y0 - 1.0) / tile).floor().max(0.0) as i32
+                let ty1 = ((y1 + 1.0) / tile).floor().min((down - 1) as f32) as i32
+                let first = slice_of(near)
+                let last = slice_of(ahead + r)
+                for ty in ty0..(ty1 + 1) {
+                    for tx in tx0..(tx1 + 1) {
+                        for s in first..(last + 1) {
+                            let base = (((ty * across + tx) * slices + s) as usize) * realtime::CLUSTER_WORDS
+                            if base + realtime::CLUSTER_WORDS <= clusters.len {
+                                let place = clusters.add(base, 1u32)
+                                let at = base + 1 + place as usize
+                                if (place as usize) < realtime::CLUSTER_WORDS - 1 && at < clusters.len {
+                                    clusters.set(at, i as u32)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
-        if least > most { return 0u32 }
-        let corner = at * realtime::LIGHT_TILE
-        let (low, high) = surfaces.box_seen(
-            corner
-            corner + vec2i(realtime::LIGHT_TILE, realtime::LIGHT_TILE)
-            vec2(least, most)
-        )
-        reaching(&lights, count, word * 32, low, high)
     })
 }
 
@@ -665,7 +735,7 @@ impl pipeline::Pass<realtime::Frame> for DeferredDirect {
                     &lighting
                     turn
                     if filtered { sun_seen.get(p).x } else { -1.0 }
-                    tile_of(&lighting, p)
+                    cluster_of(&lighting, p, g.position)
                 )
                 vec4(light.r, light.g, light.b, 1.0)
             })
