@@ -468,11 +468,13 @@ fn volumetric<N: CloudNoise>(
 mod @const SHADOW_PIXELS: i32 = 256
 
 /// The clouds' shadow on the ground: how much of the brighter light (the sun's, or by night the moon's) gets through them,
-/// over a square round the world's middle, `extent` metres across, as seen from above. Made with the sky; 0 across for no
-/// clouds, which nothing is looked up for. Past its edges it's as at them.
+/// over a square `extent` metres across round `centre` (metres across and along), as seen from above. Made with the sky,
+/// round where it was last, and again round the eye once that's an eighth of the way across from it
+/// (`SkyMaker::follow`); 0 across for no clouds, which nothing is looked up for. Past its edges it's as at them.
 pub struct CloudShadow {
     pub map: gpu::Texture<Vec4, gpu::Half>
     pub extent: f32
+    pub centre: Vec2
 }
 
 impl Copy for CloudShadow {}
@@ -482,16 +484,20 @@ impl CloudShadow {
     /// point under the clouds' base is near enough. Only on the GPU.
     pub fn at(&self, point: Vec3) -> f32 {
         if .extent <= 0.0 { return 1.0 }
-        let uv = vec2(point.x, point.z) / .extent + vec2(0.5, 0.5)
-        (.map.sample_lod(uv, 0.0) as Vec4).x
+        (.map.sample_lod(shadow_uv(point, .extent, .centre), 0.0) as Vec4).x
     }
 }
 
-/// Where on the ground pixel `p` of a cloud shadow map `extent` metres across is, in metres across (x) and along (z)
-/// from the world's middle.
-mod fn shadow_place(p: Vec2i, extent: f32) -> Vec2 = (
+/// Where `point` is in a cloud shadow map `extent` metres across round `centre`, 0 to 1 across it each way: what
+/// `shadow_place` gives a pixel of, the other way round.
+mod fn shadow_uv(point: Vec3, extent: f32, centre: Vec2) -> Vec2 = (vec2(point.x, point.z) - centre) / extent
+    + vec2(0.5, 0.5)
+
+/// Where on the ground pixel `p` of a cloud shadow map `extent` metres across round `centre` is, in metres across (x)
+/// and along (z) from the world's middle.
+mod fn shadow_place(p: Vec2i, extent: f32, centre: Vec2) -> Vec2 = (
     vec2(p.x as f32 + 0.5, p.y as f32 + 0.5) / SHADOW_PIXELS as f32 - vec2(0.5, 0.5)
-) * extent
+) * extent + centre
 
 /// How much of a light from `way` (a length of 1) gets through `clouds` to the ground at `at` (metres across and along
 /// from the world's middle), the wind having taken them as far as the hour of `bodies` says: through the cover over it

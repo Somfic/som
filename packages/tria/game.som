@@ -323,6 +323,8 @@ impl Game {
         {
             let a = .world.get_mut<Atmosphere>(air) else return false
             a.update_over(&mut .cx.gpu, TOWARDS_SUN, focus_low, focus_high, clouds)
+            // The clouds' shadow round the camera, as it was the frame before.
+            a.follow(&mut .cx.gpu, .cx.frame.camera.eye)
             sky = a.sky()
         }
         // The figures: each a frame on in its walk, where its entity is, and drawn by the matrices of its joints, unless something else posed it this frame (`Actor::driven`).

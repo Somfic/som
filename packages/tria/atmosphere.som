@@ -129,6 +129,10 @@ impl Atmosphere {
         changed
     }
 
+    /// Keeps the clouds' shadow round `eye`, the camera's (`scene::SkyMaker::follow`): each frame, after `update`. Whether
+    /// it was made again, which makes a path tracer's paths out of date.
+    pub fn follow(&mut self, gpu: &mut wgpu::Gpu, eye: Vec3) -> bool = .maker.follow(gpu, eye)
+
     /// The sky and the fog, as `update` last made them: what `frame.sky` is set to.
     pub fn sky(&self) -> scene::Sky = .maker.sky()
 }
