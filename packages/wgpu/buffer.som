@@ -147,6 +147,17 @@ impl Gpu {
         history.begin(frame, (texture) => self.fit_points(texture))
     }
 
+    /// The same, its textures `width` by `height`: a history at another size than the picture's.
+    pub fn step<T: gpu::Texel, S: gpu::Holds<T>>(
+        &mut self
+        history: &mut gpu::History<gpu::Texture<T, S>>
+        frame: u32
+        width: i32
+        height: i32
+    ) -> gpu::Step<gpu::Texture<T, S>> {
+        history.begin(frame, (texture) => self.fit_texture(texture, width, height))
+    }
+
     fn fit_to<T>(&mut self, image: &mut gpu::Image<T>, width: usize, height: usize) -> bool {
         if image.width == width && image.height == height {
             return false

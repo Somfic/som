@@ -311,6 +311,7 @@ impl pipeline::Pass<realtime::Frame> for Traced {
                     fresh
                     0.0
                     limit
+                    0
                 )
             )
         }

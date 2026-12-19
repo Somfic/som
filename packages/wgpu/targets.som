@@ -144,7 +144,7 @@ impl Gpu {
         self.fit_texture(texture, width, height)
     }
 
-    fn fit_texture<T: gpu::Texel, S: gpu::Holds<T>>(&mut self, texture: &mut gpu::Texture<T, S>, width: i32, height: i32) -> bool {
+    mod fn fit_texture<T: gpu::Texel, S: gpu::Holds<T>>(&mut self, texture: &mut gpu::Texture<T, S>, width: i32, height: i32) -> bool {
         return false if texture.width == width && texture.height == height
         self.resize(texture, width, height)
         true

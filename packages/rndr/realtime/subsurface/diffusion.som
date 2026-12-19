@@ -138,6 +138,7 @@ impl pipeline::Pass<realtime::Frame> for Diffusion {
                     fresh
                     0.0
                     limit
+                    0
                 )
             )
         }
