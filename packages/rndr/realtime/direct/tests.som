@@ -27,7 +27,7 @@ fn clustered(lamps: &List<(Vec3, f32)>) -> List<u32> {
     which.push(0)
     gpu.write(&mut suns, which.as_slice())
     let (across, down) = (4, 3)
-    let words = (across * down * realtime::SLICES) as usize * realtime::CLUSTER_WORDS
+    let words = (across * down * realtime::TILE_CLUSTERS) as usize * realtime::CLUSTER_WORDS
     let clusters: gpu::Atomic<u32> = gpu.atomics(words)
     let camera = gpu::Camera::looking(vec3(0.0, 0.0, 0.0), vec3(0.0, 0.0, -1.0)).range(0.05, 1000.0)
     let mut span = wgpu::Span::new()
@@ -40,25 +40,21 @@ fn clustered(lamps: &List<(Vec3, f32)>) -> List<u32> {
 
 /// The lights of the cluster of the tile `tile_x`, `tile_y` (4 by 3 tiles) at `depth` ahead: how many, and which.
 fn lights_of(words: &List<u32>, tile_x: i32, tile_y: i32, depth: f32) -> List<u32> {
-    let cluster = ((tile_y * 4 + tile_x) * realtime::SLICES + slice_of(depth)) as usize
+    let cluster = ((tile_y * 4 + tile_x) * realtime::TILE_CLUSTERS + slice_of(depth)) as usize
     let base = cluster * realtime::CLUSTER_WORDS
     let mut out: List<u32> = List::empty()
     let count = *(words.get(base) else @fail "a cluster")
-    for k in 0..count { out.push(*(words.get(base + 1 + k as usize) else @fail "its light") & realtime::CLUSTER_INDEX) }
+    for k in 0..count { out.push(*(words.get(base + 1 + k as usize) else @fail "its light")) }
     out
 }
 
-/// How many of the lamps of the tile `tile_x`, `tile_y` (4 by 3 tiles), counting every slice of depth, are marked as in the first slice they are in: what a ray through the slices counts them by.
-fn firsts_in(words: &List<u32>, tile_x: i32, tile_y: i32) -> i32 {
-    let mut firsts = 0
-    for s in 0..realtime::SLICES {
-        let base = (((tile_y * 4 + tile_x) * realtime::SLICES + s) as usize) * realtime::CLUSTER_WORDS
-        let count = *(words.get(base) else @fail "a cluster")
-        for k in 0..count {
-            if *(words.get(base + 1 + k as usize) else @fail "its light") & realtime::CLUSTER_FIRST != 0 { firsts += 1 }
-        }
-    }
-    firsts
+/// The lamps of the tile `tile_x`, `tile_y` (4 by 3 tiles) of all its slices of depth, its last cluster (`realtime::TILE_CLUSTERS`): what a ray through the tile goes past.
+fn tile_lamps_of(words: &List<u32>, tile_x: i32, tile_y: i32) -> List<u32> {
+    let base = (((tile_y * 4 + tile_x) * realtime::TILE_CLUSTERS + realtime::SLICES) as usize) * realtime::CLUSTER_WORDS
+    let mut out: List<u32> = List::empty()
+    let count = *(words.get(base) else @fail "the tile's list")
+    for k in 0..count { out.push(*(words.get(base + 1 + k as usize) else @fail "its lamp")) }
+    out
 }
 
 @test
@@ -125,18 +121,19 @@ fn a_lamp_behind_the_camera_or_off_to_the_side_is_in_no_cluster_and_one_that_rea
 }
 
 @test
-fn a_lamp_in_several_slices_of_a_tile_is_the_first_in_one_of_them_for_a_ray_to_count_it_by() {
+fn a_lamp_in_several_slices_of_a_tile_is_in_the_tiles_list_once_for_a_ray_to_count_it_by() {
     // Six metres across and nine to eleven metres ahead: in more than one slice of depth, and over more than one tile.
     let mut lamps: List<(Vec3, f32)> = List::empty()
     lamps.push((vec3(0.0, 0.0, -10.0), 3.0))
     let words = clustered(&lamps)
     let mut slices = 0
     for s in 0..realtime::SLICES {
-        let base = (((1 * 4 + 1) * realtime::SLICES + s) as usize) * realtime::CLUSTER_WORDS
+        let base = (((1 * 4 + 1) * realtime::TILE_CLUSTERS + s) as usize) * realtime::CLUSTER_WORDS
         if *(words.get(base) else @fail "a cluster") > 1 { slices += 1 }
     }
     assert(slices > 1, "the lamp is in more than one slice: {slices}")
-    assert(firsts_in(&words, 1, 1) == 1, "and the first in one: {firsts_in(&words, 1, 1)}")
-    assert(firsts_in(&words, 2, 1) == 1, "in the tile beside it too, which it reaches: {firsts_in(&words, 2, 1)}")
-    assert(firsts_in(&words, 0, 0) == 0, "and none in the corner, which it doesn't: {firsts_in(&words, 0, 0)}")
+    let here = tile_lamps_of(&words, 1, 1)
+    assert(here.len == 1 && here[0] == 1, "and once in the tile's list, without the sun: {here.len}")
+    assert(tile_lamps_of(&words, 2, 1).len == 1, "in the tile beside it too, which it reaches")
+    assert(tile_lamps_of(&words, 0, 0).len == 0, "and not in the corner, which it doesn't")
 }

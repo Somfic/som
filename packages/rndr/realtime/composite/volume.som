@@ -41,7 +41,7 @@ mod fn lamp_halo(
     lamp.color * share
 }
 
-/// The haloes of the lights that aren't the sun together (`lamp_halo`): those of the lights the ray from `eye` along `dir` for `distance` passes the clusters of (`direct::ray_lights`) over pixel `p`, each once.
+/// The haloes of the lights that aren't the sun together (`lamp_halo`): those of the lamps of pixel `p`'s tile, in any slice of depth (`direct::tile_lamps`), which a ray from `eye` along `dir` for `distance` passes or ends before: a lamp past its end lights it little, as `lamp_halo` integrates to `distance`.
 fn lamp_halos(
     fog: &scene::Fog
     lights: &gpu::Buffer<realtime::Caster>
@@ -53,18 +53,13 @@ fn lamp_halos(
     clock: f32
 ) -> Color<Linear> {
     let mut light = linear(0.0, 0.0, 0.0)
-    let ahead = distance * dir.dot(lighting.forward)
-    for s in 0..direct::ray_slices(lighting, ahead) {
-        let cluster = direct::ray_cluster(lighting, p, s)
-        for k in 0..direct::listed(lighting, cluster) {
-            let entry = direct::entry_at(lighting, cluster, k)
-            if entry & realtime::CLUSTER_FIRST == 0 { continue }
-            let i = entry & realtime::CLUSTER_INDEX
-            if i == lighting.sun { continue }
-            let lamp = lights.clamped(i as usize).light
-            if lamp.kind == scene::DIRECTIONAL { continue }
-            light += lamp_halo(fog, lamp, eye, dir, distance, clock)
-        }
+    let lamps = direct::tile_lamps(lighting, p)
+    for k in 0..direct::listed(lighting, lamps) {
+        let i = direct::light_at(lighting, lamps, k)
+        if i == lighting.sun { continue }
+        let lamp = lights.clamped(i as usize).light
+        if lamp.kind == scene::DIRECTIONAL { continue }
+        light += lamp_halo(fog, lamp, eye, dir, distance, clock)
     }
     light
 }
@@ -111,43 +106,30 @@ fn seen_halos(
 ) -> Color<Linear> {
     let mut light = linear(0.0, 0.0, 0.0)
     let lift = fog.range * 0.002
-    let ahead = distance * dir.dot(lighting.forward)
-    for s in 0..direct::ray_slices(lighting, ahead) {
-        let cluster = direct::ray_cluster(lighting, p, s)
-        for k in 0..direct::listed(lighting, cluster) {
-            let entry = direct::entry_at(lighting, cluster, k)
-            if entry & realtime::CLUSTER_FIRST == 0 { continue }
-            let i = entry & realtime::CLUSTER_INDEX
-            if i == lighting.sun { continue }
-            let caster = lights.clamped(i as usize)
-            let lamp = caster.light
-            if lamp.kind == scene::DIRECTIONAL { continue }
-            let mut halo = lamp_halo(fog, lamp, eye, dir, distance, clock)
-            if lighting.mode != realtime::SHADOWS_OFF {
-                // Not worth a lookup, and not worth showing: left out, not left unshaded, which a lamp behind a wall would show.
-                if halo.r + halo.g + halo.b <= floor { continue }
-                let point = halo_sample(
-                    fog
-                    lamp
-                    eye
-                    dir
-                    distance
-                    lift
-                    noise::shifted(u, i as f32 * noise::GOLDEN)
-                )
-                halo = halo * (if caster.layer >= 0 { lamp_seen(lighting, scene, caster, point) } else {
-                    lamp_by_trace(scene, caster, point)
-                })
-            }
-            light += halo
+    let lamps = direct::tile_lamps(lighting, p)
+    for k in 0..direct::listed(lighting, lamps) {
+        let i = direct::light_at(lighting, lamps, k)
+        if i == lighting.sun { continue }
+        let caster = lights.clamped(i as usize)
+        let lamp = caster.light
+        if lamp.kind == scene::DIRECTIONAL { continue }
+        let mut halo = lamp_halo(fog, lamp, eye, dir, distance, clock)
+        if lighting.mode != realtime::SHADOWS_OFF {
+            // Not worth a lookup, and not worth showing: left out, not left unshaded, which a lamp behind a wall would show.
+            if halo.r + halo.g + halo.b <= floor { continue }
+            let point = halo_sample(fog, lamp, eye, dir, distance, lift, noise::shifted(u, i as f32 * noise::GOLDEN))
+            halo = halo * (if caster.layer >= 0 { lamp_seen(lighting, scene, caster, point) } else {
+                lamp_by_trace(scene, caster, point)
+            })
         }
+        light += halo
     }
     light
 }
 
 /// What the air does to the ray from `eye` along `dir` (a length of 1) for `distance`: in `x`, `y` and `z` the light it scatters into the ray, in `w` how
-/// much of the light at the end of the ray gets through it. The sun's and the sky's light as if nothing were in their way, and a halo for each of the
-/// light of the clusters the ray goes through, in pixel `p`, that isn't the sun (`lamp_halos`).
+/// much of the light at the end of the ray gets through it. The sun's and the sky's light as if nothing were in their way, and a halo for each
+/// lamp of the tile of pixel `p` (`direct::tile_lamps`), in any slice of depth (`lamp_halos`).
 pub fn analytic_air(
     sky: &scene::Sky
     lights: &gpu::Buffer<realtime::Caster>

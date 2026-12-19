@@ -83,10 +83,9 @@ pub @const CLUSTER_NEAR: f32 = 0.3
 pub @const CLUSTER_FAR: f32 = 300.0
 /// How many words a cluster's list of lights has: how many there are in it, and which they are, `CLUSTER_WORDS - 1` at most (a cluster with more has the first that found their way in).
 pub @const CLUSTER_WORDS: usize = 32
-/// What a word of a cluster's list is made of: the light's index in the low bits (`CLUSTER_INDEX`), and in the top bit (`CLUSTER_FIRST`) whether this is the first slice of depth the light is in (of the slices its sphere
-/// covers there): what a ray through several slices counts each light by once (`direct::ray_lights`). The suns have no first.
-pub @const CLUSTER_INDEX: u32 = 16777215
-pub @const CLUSTER_FIRST: u32 = 2147483648
+/// How many clusters a tile has: one for each slice of depth, and after them a list of the lamps of all its slices, each once and no suns, for what goes through the
+/// slices of a tile one after another (a ray through the air, `direct::tile_lamps`).
+pub @const TILE_CLUSTERS: i32 = SLICES + 1
 /// How many suns (directional lights) a frame can have: the first of the lights taken, of those it has.
 pub @const SUNS: usize = 8
 /// How many lamps the rays that bounce, reflect and go through glass pick among (`Rays::lamps`), of those the frame has: the brightest at the camera.
