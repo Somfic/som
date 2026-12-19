@@ -1,0 +1,20 @@
+// expect: error ConflictingBorrow
+
+/// The same call, where the `Step` does hold a `&mut Gpu` as well as the history: the `Gpu` is still lent while it lives.
+struct Gpu { draws: i32 }
+struct History { frames: i32 }
+
+struct Step { history: &mut History, gpu: &mut Gpu }
+
+impl Gpu {
+    fn step(&mut self, history: &mut History) -> Step = Step { history, gpu: self }
+    fn draw(&mut self) { self.draws += 2 }
+}
+
+fn main() -> i32 {
+    let mut gpu = Gpu { draws: 0 }
+    let mut history = History { frames: 0 }
+    let step = gpu.step(&mut history)
+    gpu.draw()
+    step.history.frames
+}

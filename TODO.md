@@ -1170,6 +1170,7 @@ False errors (safe, but rejected):
   `let r = pick(&x, &mut v); v.push(2); *r` is "cannot borrow `v` as mutable", where rustc knows from the lifetimes that `r` is only
   `a`. som has no lifetimes to write: work out from a function's body which parameters what it gives back can come from, and
   which `&mut` parameters it can store others in (`written_through` assumes all). Test: `borrow_check/rust_result_from_shared_arg_only` (ignored).
+  Partly fixed (2026-12-19): what a call gives back only holds the loans of what its type can refer to (`can_store`, as for the `&mut` arguments): a `Step` of a `&mut History` made by `gpu.step(&mut history)` no longer keeps the `Gpu` lent. Still open where the result's type could refer to what the argument lends (`pick` above: an `i32` is in a `List<i32>`). Test: `borrow_check/a_call_result_only_keeps_lent_what_its_type_refers_to`, and `error_a_call_result_keeps_lent_what_its_type_refers_to` for the case that does.
 - [ ] **A borrow returned on one path only stays lent on the others** (NLL's problem case #3): `let r = first(v); if r { return r }
   v.push(1)`. rustc's NLL rejects it too; only Polonius accepts it. Test: `borrow_check/rust_early_return_then_mutate_pc3` (ignored).
 - [x] **`&&i32` doesn't parse as a type**: it's "expected one of `i32`, … found `&&`", the `&&` token. Split it in a type, as `<<` is
