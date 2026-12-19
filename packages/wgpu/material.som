@@ -174,6 +174,12 @@ impl<C: ColorSpace, S: gpu::Holds<Color<Translucent, C>> + gpu::Drawable> Destin
     fn place(self) -> Place = Place::Texture(self.id)
 }
 
+/// Light into a texture of numbers that holds light (`Vec4`, as a renderer's pictures are, which kernels write): light is numbers
+/// already, so drawn as it is, or added, as the material's `Blend` says.
+impl<A: Alpha, S: gpu::Holds<Vec4> + gpu::Drawable> Destination<Color<A, Linear>> for &mut gpu::Texture<Vec4, S> {
+    fn place(self) -> Place = Place::Texture(self.id)
+}
+
 impl<T: gpu::Texel, S: gpu::Holds<T> + gpu::Drawable> Destination<T> for Layer<T, S> {
     fn place(self) -> Place = Place::Layer(self.layered(kept_as<T, S>(T::channels())))
 }
@@ -572,13 +578,15 @@ impl<A, U, K> Material<A, U, K> {
         let offset = gpu.uniforms(&packing.words as *, self.bindings.size as usize)
         let stamp = gpu.frames + 1
         let first = target.stamp != stamp
+        // What a kernel wrote this frame is drawn over, not cleared.
+        let kept = !first || target.written == stamp
         gpu.drawn_in(target.id, stamp)
         let encoder = gpu.encoder()
         let many = target.samples > 1
         let attachment = WGPURenderPassColorAttachment {
             view: if many { target.multisampled } else { target.resolved }
             resolve_target: if many { target.resolved } else { zeroed() }
-            load_op: if first { WGPULoadOp::Clear } else { WGPULoadOp::Load }
+            load_op: if kept { WGPULoadOp::Load } else { WGPULoadOp::Clear }
             store_op: WGPUStoreOp::Store
             clear_value: WGPUColor { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }
             ..WGPURenderPassColorAttachment::INIT

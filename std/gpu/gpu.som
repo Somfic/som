@@ -36,13 +36,10 @@ impl Fragment {
 /// `Color<Linear>`, for a texture of it (16-bit floats) that a renderer adds light up in
 /// before it's tone mapped. An opaque one covers what's there; one with an alpha,
 /// `Color<Translucent>`, is blended with it by its alpha (or added, or laid over it, as the
-/// material's `Blend` says). Or numbers, `Vec4`, for a texture of them that holds what isn't a colour, or is light
-/// kept as numbers: drawn as they are, or added, as the `Blend` says.
+/// material's `Blend` says).
 pub trait Pixel {}
 
 impl<A: Alpha, S: ColorSpace> Pixel for Color<A, S> {}
-
-impl Pixel for Vector<4, f32> {}
 
 /// What a vertex shader gives for each corner of what's drawn: where it lands on the
 /// screen, and `passed`, a struct of the program's own that the fragment shader drawn with it

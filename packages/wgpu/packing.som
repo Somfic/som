@@ -462,9 +462,9 @@ impl Bindings {
             gpu.resolve_pending(id & (ATOMIC_ID - 1))
         }
         not_read_while_written(packing)
-        // A texture written now isn't cleared by the next draw to it this frame, as if drawn.
+        // A texture written now isn't cleared by the next draw to it this frame: that draws over it, its own depth cleared.
         for id in packing.bound.as_slice() if id & WRITTEN_ID != 0 && id & BUFFER_ID == 0 {
-            gpu.drawn_in(id & (WRITTEN_ID - 1), gpu.frames + 1)
+            gpu.written_in(id & (WRITTEN_ID - 1), gpu.frames + 1)
         }
         let mut wanted: [u32; 27] = [0; 27]
         wanted[0] = fills
