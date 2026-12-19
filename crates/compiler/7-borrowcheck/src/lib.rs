@@ -852,7 +852,12 @@ impl<'a> FnChecker<'a> {
         if !seen.insert(ty) {
             return false;
         }
-        if self.unknowable(ty) {
+        // Text, a slice, an array and an opaque handle (a raw pointer) are known to hold what they say they do: a
+        // reference made from a lend of them isn't to a `History` that is nowhere in them.
+        if matches!(
+            self.mir.types.get(ty),
+            Ty::Error | Ty::Var(_) | Ty::Param(_) | Ty::Assoc { .. } | Ty::Any(..)
+        ) {
             return true;
         }
         match self.mir.types.get(ty) {
