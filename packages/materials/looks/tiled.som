@@ -46,13 +46,14 @@ pub fn tiled<T: patterns::Pattern>(
     let far = ((pixel - seam * 0.5) / seam).clamp(0.0, 1.0)
     let into = (piece.edge / (seam * 0.5)).clamp(0.0, 1.0)
     let shade = (0.35 + 0.65 * into * into * (3.0 - 2.0 * into) + (0.6 - 0.35) * far * (1.0 - into)) * light
-    // Its edge rounded over into the seam: the bumps bent away from its middle (the way the edge is nearer, from two places a step off), the more the nearer the edge, and less
-    // light reaching in.
+    // Its edge rounded over into the seam: the bumps bent away from its middle (the way the edge is nearer), the more the nearer the edge, and less light reaching in. The way is how
+    // the edge's distance changes over the surface, from how it and the place change from pixel to pixel: no piece laid again a step off each way.
     let round = (seam * 1.5).max(0.02)
-    let step: f32 = 0.002
-    let beside = pattern.piece(place.moved(vec2(step, 0.0)))
-    let above = pattern.piece(place.moved(vec2(0.0, step)))
-    let towards = vec2(beside.edge - piece.edge, above.edge - piece.edge) / step
+    let edge_screen = gpu::changes(piece.edge)
+    let turned = across_screen.x * down_screen.y - down_screen.x * across_screen.y
+    let towards = if turned.abs() > 1.0e-12 {
+        vec2(edge_screen.x * down_screen.y - down_screen.x * edge_screen.y, across_screen.x * edge_screen.y - edge_screen.x * across_screen.y) / turned
+    } else { vec2(0.0, 0.0) }
     let near = (1.0 - (piece.edge / round).clamp(0.0, 1.0)) * (1.0 - far)
     let across = if lying { vec3(1.0, 0.0, 0.0) } else { vec3(-n.z, 0.0, n.x) }
     let up = if lying { vec3(0.0, 0.0, -1.0) } else { vec3(0.0, 1.0, 0.0) }
