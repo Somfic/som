@@ -154,7 +154,17 @@ impl<F: Target> pipeline::Pass<F> for TemporalAntialias {
             self.smooth.fill(
                 gpu
                 &mut step.now
-                (p) => antialiased(&picture, &*before, &*last, last_camera, camera, surfaces.get(p), p, jitter, blend)
+                (p) => antialiased(
+                    &picture
+                    &*before
+                    &*last
+                    last_camera
+                    camera
+                    surfaces.sighting(p)
+                    p
+                    jitter
+                    blend
+                )
             )
         }
         let done = step.finish()

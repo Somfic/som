@@ -32,7 +32,7 @@ pub fn antialiased(
     last: &gbuffer::Surfaces
     from: gpu::Camera
     camera: gpu::Camera
-    here: gbuffer::Surface
+    here: gbuffer::Sighting
     p: Vec2i
     jitter: Vec2
     blend: f32
@@ -52,7 +52,7 @@ pub fn antialiased(
     let mut seen = vec3(0.0, 0.0, 0.0)
     let mut weight: f32 = 0.0
     if here.part == 0 {
-        if last.get(p).part == 0 {
+        if last.part(p) == 0 {
             seen = squeezed(history.get(p).xyz)
             weight = 1.0
         }

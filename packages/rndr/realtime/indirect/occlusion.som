@@ -172,7 +172,7 @@ pub fn accumulated(
     near: Around
     history: &gpu::Texture<Vec4, gpu::Half>
     last: &gbuffer::Surfaces
-    here: gbuffer::Surface
+    here: gbuffer::Sighting
     last_camera: gpu::Camera
     camera: gpu::Camera
     p: Vec2i
@@ -269,7 +269,7 @@ impl Accumulator {
                     around(&*raw, p, 0)
                     &before
                     &*last
-                    surfaces.get(p)
+                    surfaces.sighting(p)
                     last_camera
                     camera
                     p
@@ -327,7 +327,7 @@ impl Accumulator {
                     around(&*raw, p, shift)
                     &before
                     &*last
-                    surfaces.get(p)
+                    surfaces.sighting(p)
                     last_camera
                     camera
                     p

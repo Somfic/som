@@ -304,7 +304,7 @@ impl pipeline::Pass<realtime::Frame> for Traced {
                     indirect::around(&*raw, p, 0)
                     &before
                     &*previous
-                    surfaces.get(p)
+                    surfaces.sighting(p)
                     last_camera
                     camera
                     p

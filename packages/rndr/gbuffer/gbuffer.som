@@ -61,7 +61,59 @@ pub struct Surface {
 
 impl Copy for Surface {}
 
+/// The four words of a pixel's material, and what they say: its colour (10 bits each of three, and which of its material's four kinds in the last two), the way the triangle faces and the way its bumps make it look to light (`normal` and `shading_normal`, as words), and how metal, rough, occluded and light-passing it is, a byte each.
+@Copy
+pub struct Core {
+    pub words: Vec4i
+}
+
+impl Core {
+    /// What colour it is, in linear light.
+    pub fn albedo(&self) -> Color<ColorSpace::Linear> = linear(
+        (.words.x as u32 & 1023) as f32 / 1023.0
+        ((.words.x as u32 >> 10) & 1023) as f32 / 1023.0
+        ((.words.x as u32 >> 20) & 1023) as f32 / 1023.0
+    )
+
+    /// Which of its material's four kinds this pixel is, 0 to 3: 0 (the material's own) where the material has no map of them or the frame didn't ask (`View::kinds`), and where the map says, otherwise. In the two bits of the colour's word that its three tens leave.
+    pub fn variant(&self) -> u32 = (.words.x as u32) >> 30
+
+    /// The kind of material this pixel is, of the four `kinds` has a byte each (`scene::Material::kind`): the one its map says.
+    pub fn kind_of(&self, kinds: u32) -> u32 = (kinds >> (8 * ((.words.x as u32) >> 30))) & 255
+
+    /// The way the triangle faces, which a ray leaves it by.
+    pub fn normal(&self) -> Vec3 = unpack_normal(.words.y as u32)
+
+    /// The way the surface faces to light, its bumps taken in: `normal`, where it has none.
+    pub fn shading_normal(&self) -> Vec3 = unpack_normal(.words.z as u32)
+
+    /// How much of a metal it is, from 0 for what's painted or plastic to 1.
+    pub fn metallic(&self) -> f32 = (.words.w as u32 & 255) as f32 / 255.0
+
+    /// How rough it is, from 0 for a mirror to 1.
+    pub fn roughness(&self) -> f32 = ((.words.w as u32 >> 8) & 255) as f32 / 255.0
+
+    /// How much of the light that's all round reaches it, from 0 in a crack to 1 in the open.
+    pub fn occlusion(&self) -> f32 = ((.words.w as u32 >> 16) & 255) as f32 / 255.0
+
+    /// How much of the material's `diffuse_transmission` its picture leaves here.
+    pub fn diffuse_transmission_amount(&self) -> f32 = (.words.w as u32 >> 24) as f32 / 255.0
+
+    /// What its matte part keeps of each colour: the colour, but for a metal, which has none. What
+    /// the light that falls on it is divided by, to leave the light.
+    pub fn matte(&self) -> Color<ColorSpace::Linear> = .albedo() * (1.0 - .metallic())
+
+    /// What light it reflects, whichever way: its colour for what's matte, for a metal the colour
+    /// it shines with, and for the rest a little of every colour. What a filter divides by.
+    pub fn reflectance(&self) -> Color<ColorSpace::Linear> {
+        .albedo() + linear(0.04, 0.04, 0.04) * (1.0 - .metallic())
+    }
+}
+
 impl Surface {
+    /// The words of its material, which most of what it says of it is read from.
+    pub fn core(&self) -> Core = Core { words: .first }
+
     /// A pixel with nothing in it: part 0, and nothing else to say.
     pub fn sky() -> Surface {
         Surface {
@@ -76,32 +128,28 @@ impl Surface {
     }
 
     /// What colour it is, in linear light.
-    pub fn albedo(&self) -> Color<ColorSpace::Linear> = linear(
-        (.first.x as u32 & 1023) as f32 / 1023.0
-        ((.first.x as u32 >> 10) & 1023) as f32 / 1023.0
-        ((.first.x as u32 >> 20) & 1023) as f32 / 1023.0
-    )
+    pub fn albedo(&self) -> Color<ColorSpace::Linear> = .core().albedo()
 
     /// Which of its material's four kinds this pixel is, 0 to 3: 0 (the material's own) where the material has no map of them or the frame didn't ask (`View::kinds`), and where the map says, otherwise. In the two bits of the colour's word that its three tens leave.
-    pub fn variant(&self) -> u32 = (.first.x as u32) >> 30
+    pub fn variant(&self) -> u32 = .core().variant()
 
     /// The kind of material this pixel is, of the four `kinds` has a byte each (`scene::Material::kind`): the one its map says.
-    pub fn kind_of(&self, kinds: u32) -> u32 = (kinds >> (8 * ((.first.x as u32) >> 30))) & 255
+    pub fn kind_of(&self, kinds: u32) -> u32 = .core().kind_of(kinds)
 
     /// The way the triangle faces, which a ray leaves it by.
-    pub fn normal(&self) -> Vec3 = unpack_normal(.first.y as u32)
+    pub fn normal(&self) -> Vec3 = .core().normal()
 
     /// The way the surface faces to light, its bumps taken in: `normal`, where it has none.
-    pub fn shading_normal(&self) -> Vec3 = unpack_normal(.first.z as u32)
+    pub fn shading_normal(&self) -> Vec3 = .core().shading_normal()
 
     /// How much of a metal it is, from 0 for what's painted or plastic to 1.
-    pub fn metallic(&self) -> f32 = (.first.w as u32 & 255) as f32 / 255.0
+    pub fn metallic(&self) -> f32 = .core().metallic()
 
     /// How rough it is, from 0 for a mirror to 1.
-    pub fn roughness(&self) -> f32 = ((.first.w as u32 >> 8) & 255) as f32 / 255.0
+    pub fn roughness(&self) -> f32 = .core().roughness()
 
     /// How much of the light that's all round reaches it, from 0 in a crack to 1 in the open.
-    pub fn occlusion(&self) -> f32 = ((.first.w as u32 >> 16) & 255) as f32 / 255.0
+    pub fn occlusion(&self) -> f32 = .core().occlusion()
 
     /// The light it gives out of itself, whatever lights it.
     pub fn glow(&self) -> Color<ColorSpace::Linear> = unpack_glow(.second.x as u32)
@@ -131,7 +179,7 @@ impl Surface {
     pub fn film_thickness_amount(&self) -> f32 = (.second.w as u32 >> 24) as f32 / 255.0
 
     /// How much of the material's `diffuse_transmission` its picture leaves here.
-    pub fn diffuse_transmission_amount(&self) -> f32 = (.first.w as u32 >> 24) as f32 / 255.0
+    pub fn diffuse_transmission_amount(&self) -> f32 = .core().diffuse_transmission_amount()
 
     /// How much of the material's `transmission` its picture leaves here.
     pub fn transmission_amount(&self) -> f32 = (.third.x as u32 & 255) as f32 / 255.0
@@ -246,13 +294,11 @@ impl Surface {
 
     /// What its matte part keeps of each colour: the colour, but for a metal, which has none. What
     /// the light that falls on it is divided by, to leave the light.
-    pub fn matte(&self) -> Color<ColorSpace::Linear> = .albedo() * (1.0 - .metallic())
+    pub fn matte(&self) -> Color<ColorSpace::Linear> = .core().matte()
 
     /// What light it reflects, whichever way: its colour for what's matte, for a metal the colour
     /// it shines with, and for the rest a little of every colour. What a filter divides by.
-    pub fn reflectance(&self) -> Color<ColorSpace::Linear> {
-        .albedo() + linear(0.04, 0.04, 0.04) * (1.0 - .metallic())
-    }
+    pub fn reflectance(&self) -> Color<ColorSpace::Linear> = .core().reflectance()
 }
 
 /// `c`, each colour from 0 to 1, in a word: 10 bits of each.
@@ -1234,11 +1280,31 @@ impl Surfaces {
         vec3(position.x, position.y, position.z)
     }
 
-    /// The way the triangle pixel `p` shows faces (`Surface::normal`). Only that is read.
-    pub fn normal(&self, p: Vec2i) -> Vec3 = unpack_normal(.first.get(p).y as u32)
+    /// The words of the material pixel `p` shows, which most of what it says of it is read from (`Core`).
+    pub fn core(&self, p: Vec2i) -> Core = Core { words: .first.get(p) }
+
+    /// The way the triangle pixel `p` shows faces (`Core::normal`). Only the material's words are read.
+    pub fn normal(&self, p: Vec2i) -> Vec3 = .core(p).normal()
 
     /// Which of its material's four kinds pixel `p` is, of the four `kinds` has a byte each (`Surface::kind_of`).
-    pub fn kind_of(&self, p: Vec2i, kinds: u32) -> u32 = (kinds >> (8 * ((.first.get(p).x as u32) >> 30))) & 255
+    pub fn kind_of(&self, p: Vec2i, kinds: u32) -> u32 = .core(p).kind_of(kinds)
+
+    /// Which way the surface at pixel `p` faces, as the camera at `eye` sees it: the way it's drawn (`normal`), turned round if it's seen from behind.
+    pub fn facing(&self, p: Vec2i, eye: Vec3) -> Vec3 {
+        let normal = .normal(p).normalized
+        if normal.dot(.position(p) - eye) > 0.0 { -normal } else { normal }
+    }
+
+    /// What a reprojection asks of pixel `p`: where, which way it faces, how it moved and whether it's the sky. Only what that takes is read.
+    pub fn sighting(&self, p: Vec2i) -> Sighting {
+        let motion = .motion.get(p)
+        Sighting {
+            position: .position(p)
+            motion: vec3(motion.x, motion.y, motion.z)
+            normal: .normal(p)
+            part: .part(p)
+        }
+    }
 
     /// What pixel `p` sees: the sky, all 0, where nothing was drawn. Past an edge, the pixel at it. Only on the GPU.
     pub fn get(&self, p: Vec2i) -> Surface {
@@ -1256,11 +1322,29 @@ impl Surfaces {
     }
 }
 
-/// What a reprojection looks through: a G-buffer, a surface at each pixel.
-impl gpu::Seeing<Surface> for Surfaces {
-    fn at(&self, p: Vec2i) -> Surface = self.get(p)
+/// What a reprojection looks through: a G-buffer, a sighting at each pixel.
+impl gpu::Seeing<Sighting> for Surfaces {
+    fn at(&self, p: Vec2i) -> Sighting = self.sighting(p)
     fn columns(&self) -> usize = self.width
     fn rows(&self) -> usize = self.height
+}
+
+/// What a reprojection (`gpu::Reprojection`) asks of a pixel of the G-buffer, and no more: where it is and where it was, which way it faces, and whether it's the sky.
+@Copy
+pub struct Sighting {
+    pub position: Vec3
+    pub motion: Vec3
+    /// The way the triangle faces (`Surface::normal`).
+    pub normal: Vec3
+    pub part: u32
+}
+
+impl gpu::Seen for Sighting {
+    fn place(&self) -> Vec3 = self.position
+    fn before(&self) -> Vec3 = self.position - self.motion
+    fn moved(&self) -> bool = self.motion.length > MOVED
+    fn facing(&self) -> Vec3 = self.normal.normalized
+    fn is_sky(&self) -> bool = self.part == 0
 }
 
 /// What a reprojection asks of a pixel of the G-buffer (`gpu::Seen`).
