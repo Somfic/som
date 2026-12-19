@@ -169,6 +169,19 @@ impl Gpu {
         }
     }
 
+    /// How a shader reads texture `id`: as whole numbers where it's one `blank` made of them, else as floats.
+    mod fn sample_type_of(&self, id: u32) -> WGPUTextureSampleType {
+        for d in self.drawables.as_slice() if d.id == id {
+            if d.format == WGPUTextureFormat::R32Uint
+                || d.format == WGPUTextureFormat::RG32Uint
+                || d.format == WGPUTextureFormat::RGBA32Uint { return WGPUTextureSampleType::Uint }
+            if d.format == WGPUTextureFormat::R32Sint
+                || d.format == WGPUTextureFormat::RG32Sint
+                || d.format == WGPUTextureFormat::RGBA32Sint { return WGPUTextureSampleType::Sint }
+        }
+        WGPUTextureSampleType::Float
+    }
+
     /// What's kept for drawing to the texture `id` (`blank`).
     mod fn drawable_of(&self, id: u32) -> Drawable {
         for d in self.drawables.as_slice() if d.id == id {
@@ -254,6 +267,12 @@ mod fn format_of(channels: usize, stored: gpu::Stored) -> WGPUTextureFormat = ma
         WGPUTextureFormat::RG32Float
     } else { WGPUTextureFormat::RGBA32Float }
     gpu::Stored::Rgb10A2 => WGPUTextureFormat::RGB10A2Unorm
+    gpu::Stored::Signed => if channels == 1 { WGPUTextureFormat::R32Sint } else if channels == 2 {
+        WGPUTextureFormat::RG32Sint
+    } else { WGPUTextureFormat::RGBA32Sint }
+    gpu::Stored::Unsigned => if channels == 1 { WGPUTextureFormat::R32Uint } else if channels == 2 {
+        WGPUTextureFormat::RG32Uint
+    } else { WGPUTextureFormat::RGBA32Uint }
     gpu::Stored::Bc1 => WGPUTextureFormat::BC1RGBAUnorm
     gpu::Stored::Bc3 => WGPUTextureFormat::BC3RGBAUnorm
     gpu::Stored::Bc4 => WGPUTextureFormat::BC4RUnorm

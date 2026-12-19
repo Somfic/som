@@ -551,6 +551,8 @@ impl Gpu {
             gpu::Stored::Half => @fail("a picture loaded is kept as bytes or blocks of them")
             gpu::Stored::Float => @fail("a picture loaded is kept as bytes or blocks of them")
             gpu::Stored::Rgb10A2 => @fail("a picture loaded is kept as bytes or blocks of them")
+            gpu::Stored::Signed => @fail("a picture loaded is kept as bytes or blocks of them")
+            gpu::Stored::Unsigned => @fail("a picture loaded is kept as bytes or blocks of them")
         }
         if self.compressed
             && picture.width % 4 == 0

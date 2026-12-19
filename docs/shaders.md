@@ -642,7 +642,7 @@ own `Texture<T, S>` says (`Texture<Vec2, gpu::Half>`, `Texture<f32, gpu::Byte>`,
 `Texture<Color<Translucent>, gpu::Rgb10A2>`), and has no depth of its own. The fields of what the
 fragment shader gives go to the textures in the order the struct has them, which is checked the
 first time it's drawn: how many, and how many numbers each is (a colour of three goes to a texture of
-four). Floats only: there are no integer textures yet.
+four). A `Texture<u32>` is kept as 32-bit unsigned integers (`gpu::Unsigned`) and a `Texture<i32>`, `<Vec2i>` or `<Vec4i>` as signed ones (`gpu::Signed`), which a fragment shader gives as a `u32`, `i32`, `Vec2i` or `Vec4i`: for what is packed into bits and read back exactly with `get`; they aren't sampled.
 
 ```
 @Targets

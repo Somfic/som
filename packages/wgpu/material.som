@@ -1021,9 +1021,9 @@ impl<A, U, K> Material<A, U, K> {
             let given = set.outputs[i].channels
             // A colour of three numbers is written as four.
             let wanted = if given == 3 { 4 } else { given }
-            if set.outputs[i].kind != 0 || wanted != colours[i].components {
+            if set.outputs[i].kind != colours[i].kind || wanted != colours[i].components {
                 @fail(
-                    "field {i} of what a material gives doesn't match the texture it goes to: a float of {given} numbers, to one of {colours[i].components}"
+                    "field {i} of what a material gives doesn't match the texture it goes to: {given} numbers of kind {set.outputs[i].kind}, to a texture of kind {colours[i].kind} with {colours[i].components}"
                 )
             }
         }

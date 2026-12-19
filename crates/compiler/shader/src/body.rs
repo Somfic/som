@@ -1803,7 +1803,7 @@ fn wgsl_builtin(name: &str, args: &[String]) -> String {
         }
         // Its level and position kept within the texture, the GPU's own bounds checks being off:
         // past an edge, the texel at it.
-        ("textureLoad", [texture, at, lod]) => {
+        ("textureLoad" | "textureLoadSint" | "textureLoadUint", [texture, at, lod]) => {
             let lod = format!("clamp({lod}, 0, i32(textureNumLevels({texture})) - 1)");
             let size = format!("vec2<i32>(textureDimensions({texture}, {lod}))");
             format!(
