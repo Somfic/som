@@ -239,7 +239,7 @@ mod fn bindings(gpu: &mut Gpu, packing: &Packing, fills: bool) -> Bindings {
         type_: kind
         ..WGPUBufferBindingLayout::INIT
     }
-    let mut entries: Array<WGPUBindGroupLayoutEntry, 32> = Array::empty()
+    let mut entries: Array<WGPUBindGroupLayoutEntry, MAX_ENTRIES> = Array::empty()
     // Chained to an acceleration structure's entry, saying it's one.
     let accelerated = BindGroupLayoutEntryAccelerationStructure {
         chain: WGPUChainedStruct { next: null(), s_type: BIND_GROUP_LAYOUT_ENTRY_ACCELERATION_STRUCTURE as WGPUSType }
@@ -505,7 +505,7 @@ impl Bindings {
 
     /// A bind group of the uniform buffer, the sampler, what `packing` binds, and `fills`.
     fn make_group(&self, gpu: &mut Gpu, packing: &Packing, fills: u32) -> WGPUBindGroupImpl {
-        let mut entries: Array<WGPUBindGroupEntry, 32> = Array::empty()
+        let mut entries: Array<WGPUBindGroupEntry, MAX_ENTRIES> = Array::empty()
         // Each acceleration structure's TLAS, chained to its entry: `MAX_BOUND` at most.
         let mut tlases: Array<BindGroupEntryTlas, MAX_BOUND> = Array::empty()
         entries.push(WGPUBindGroupEntry { binding: 0, buffer: gpu.ring, size: self.size, ..WGPUBindGroupEntry::INIT })

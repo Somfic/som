@@ -170,7 +170,7 @@ impl Gpu {
 /// a draw has started its clock since the time was last read.
 mod struct SetTime {
     mod depth: u32
-    mod timer: DrawTimer
+    mod timer: Timer
     mod open: bool
 }
 
@@ -182,7 +182,7 @@ impl Gpu {
         for t in self.set_times.as_slice() if t.depth == depth {
             return t
         }
-        let made = SetTime { depth, timer: DrawTimer::on(self), open: false }
+        let made = SetTime { depth, timer: Timer::on(self), open: false }
         self.set_times.push(made)
         made
     }
@@ -210,10 +210,10 @@ impl Gpu {
             found.timer.read_back(self, encoder)
             found.open = false
         }
-        found.timer.poll(self)
+        let ms = found.timer.ms(self)
         for t in self.set_times.as_slice_mut() if t.depth == depth {
             *t = found
         }
-        found.timer.draw_ms
+        ms
     }
 }

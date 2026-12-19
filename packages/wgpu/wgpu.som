@@ -83,6 +83,8 @@ mod @const MAX_PASSES: u32 = 512
 mod @const MAX_READINGS: usize = 128
 /// The most textures and buffers one shader reads or writes: what each draw or dispatch records of them to bind.
 mod @const MAX_BOUND: usize = 48
+/// The entries of a bind group: what's bound, and the uniform buffer, two samplers, a comparison one and the fills.
+mod @const MAX_ENTRIES: usize = MAX_BOUND + 5
 mod @const MAX_LOADED: usize = 1024
 
 /// How many owners (`Gpu::set_owner`) there are room to count the live meshes of, at most.
@@ -467,6 +469,17 @@ fn open_device(instance: WGPUInstanceImpl, adapter: WGPUAdapterImpl, described: 
         uncaptured_error_callback_info: WGPUUncapturedErrorCallbackInfo {
             callback: (device, kind, message, a, b) => say(message)
             ..WGPUUncapturedErrorCallbackInfo::INIT
+        }
+        // The GPU gone (a driver reset, a frame that ran too long), after which every frame is black.
+        device_lost_callback_info: WGPUDeviceLostCallbackInfo {
+            mode: WGPUCallbackMode::AllowSpontaneous
+            callback: (device, reason, message, a, b) => {
+                if reason != WGPUDeviceLostReason::Destroyed {
+                    write(2, "device lost: ", 13)
+                    say(message)
+                }
+            }
+            ..WGPUDeviceLostCallbackInfo::INIT
         }
         ..WGPUDeviceDescriptor::INIT
     }
