@@ -749,6 +749,8 @@ pub struct Sky {
     /// `w` how much of what's behind them shows through (`clouds_along`). Four pixels a side otherwise.
     pub clouds: Clouds
     pub cloud_cube: gpu::Cube<Color<Translucent, Linear>>
+    /// The clouds' shadow on the ground (`CloudShadow::at`): none, 0 across, without them.
+    pub cloud_shadow: CloudShadow
     /// The smooth noise the clouds are made of, read in place of working it out.
     pub lattice: noise::Lattice
     /// The light the scene is lit by: the sun's, or by night the moon's.
@@ -1014,6 +1016,7 @@ impl SkyMaker {
         let air: Transmittance = gpu.blank(TABLE_ACROSS, TABLE_DOWN)
         let clear: gpu::Cube<Color<Translucent, Linear>> = gpu.cube(SKY_SIZE, 1)
         let cloud_cube: gpu::Cube<Color<Translucent, Linear>> = gpu.cube(4, 1)
+        let shadow_map: gpu::Texture<Vec4, gpu::Half> = gpu.blank(SHADOW_PIXELS, SHADOW_PIXELS)
         let mut lattice: noise::Lattice = gpu.blank(noise::LATTICE, noise::LATTICE)
         gpu.fill(&mut lattice, (p) => noise::lattice_pixel(p))
         let mut maker = SkyMaker {
@@ -1029,6 +1032,7 @@ impl SkyMaker {
                 clear
                 clouds: Clouds::off()
                 cloud_cube
+                cloud_shadow: CloudShadow { map: shadow_map, extent: 0.0 }
                 lattice
                 harmonics: Harmonics::of(SkyKind::Gradient, bodies, look)
                 light: SkyLight { way: bodies.sun, colour: SUN_LIGHT }
@@ -1128,11 +1132,23 @@ impl SkyMaker {
         let light = if kind == SkyKind::Atmosphere { Sky::light_of_bodies(bodies, look) } else {
             SkyLight { way: bodies.sun, colour: SUN_LIGHT }
         }
+        // The clouds' shadow, towards the light the scene is lit by.
+        let extent = if cloudy { cover.shadow_extent.max(0.0) } else { 0.0 }
+        if extent > 0.0 {
+            let way = light.way.normalized
+            let lattice = self.sky.lattice
+            gpu.fill(&mut self.sky.cloud_shadow.map, (p) => {
+                let through = cloud_shadow_at(shadow_place(p, extent), way, bodies, cover, &lattice)
+                vec4(through, through, through, 1.0)
+            })
+        }
+        let cloud_shadow = CloudShadow { map: self.sky.cloud_shadow.map, extent }
         self.sky = Sky {
             cube: self.sky.cube
             clear: self.sky.clear
             clouds: cover
             cloud_cube: self.sky.cloud_cube
+            cloud_shadow
             lattice: self.sky.lattice
             harmonics: Harmonics::of_cube(gpu, self.source)
             light

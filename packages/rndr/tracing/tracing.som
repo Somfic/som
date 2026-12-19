@@ -366,9 +366,11 @@ fn follow(
             let point = at + normal * lift
             let sun = towards_sun(rng, sun_at)
             // The air takes some of it on the way.
-            let sun_light = if sky.fog.is_on() {
-                sky.light.colour * sky.fog.transmittance(point, sun, sky.fog.range)
-            } else { sky.light.colour }
+            let sun_light = (
+                if sky.fog.is_on() {
+                    sky.light.colour * sky.fog.transmittance(point, sun, sky.fog.range)
+                } else { sky.light.colour }
+            ) * sky.cloud_shadow.at(point)
             // The sun's light through a gap in a cut-out part is only asked about for the first surface, in
             // a scene that has any: for the rest it's worth little, and costs a trace each.
             if !inside && shading.dot(sun) > 0.0 && (if cutouts && bounce == 0 {
