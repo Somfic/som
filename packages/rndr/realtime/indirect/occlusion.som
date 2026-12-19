@@ -67,10 +67,10 @@ fn blurred(
     sky: f32
     material: bool
 ) -> Vec4 {
-    let here = surfaces.get(p)
-    if here.part == 0 { return vec4(sky, sky, sky, 1.0) }
-    let n = facing(here, eye)
-    let depth = (here.position - eye).length
+    if surfaces.part(p) == 0 { return vec4(sky, sky, sky, 1.0) }
+    let n = surfaces.facing(p, eye)
+    let here_position = surfaces.position(p)
+    let depth = (here_position - eye).length
     let mut total = vec3(0.0, 0.0, 0.0)
     let mut weight = 0.0
     // A pixel that has little history (`raw`'s `w` is how many frames it is the average of) is blurred further, over what is the same surface: what
@@ -79,12 +79,11 @@ fn blurred(
     for dy in -reach..reach + 1 {
         for dx in -reach..reach + 1 {
             let q = vec2i((p.x + dx).clamp(0, width - 1), (p.y + dy).clamp(0, height - 1))
-            let there = surfaces.get(q)
-            if there.part != 0 {
-                let alike = facing(there, eye).dot(n).max(0.0).pow(8.0)
+            if surfaces.part(q) != 0 {
+                let alike = surfaces.facing(q, eye).dot(n).max(0.0).pow(8.0)
                 // How far off the surface the other pixel is, not how far along it: a surface seen at a slant has pixels far
                 // apart that are still on it.
-                let off = n.dot(there.position - here.position).abs() / depth
+                let off = n.dot(surfaces.position(q) - here_position).abs() / depth
                 let near = (1.0 - off * 100.0).max(0.0)
                 let w = alike * near
                 total = total + raw.get(q).xyz * w
@@ -93,14 +92,14 @@ fn blurred(
         }
     }
     let kept = if weight > 0.0 { total / weight } else { raw.get(p).xyz }
-    let own = if material { kept * here.occlusion() } else { kept }
+    let own = if material { kept * surfaces.core(p).occlusion() } else { kept }
     vec4(own.x, own.y, own.z, 1.0)
 }
 
 /// The share of the sky that `g` can see, from `OCCLUSION_RAYS` rays (`rays`, more where there is no history) over the hemisphere it faces, picked to be as
 /// many as it faces each way, a different set for each pixel: the share that get away.
 fn traced_occlusion(
-    g: gbuffer::Surface
+    surfaces: &gbuffer::Surfaces
     scene: &ray::Traced
     eye: Vec3
     lift: f32
@@ -108,10 +107,12 @@ fn traced_occlusion(
     frame: u32
     rays: u32
 ) -> Vec4 {
-    if g.part == 0 { return vec4(1.0, 1.0, 1.0, 1.0) }
-    let away = g.position - eye
-    let mut normal = g.normal().normalized
-    let mut shading = g.shading_normal()
+    if surfaces.part(p) == 0 { return vec4(1.0, 1.0, 1.0, 1.0) }
+    let position = surfaces.position(p)
+    let core = surfaces.core(p)
+    let away = position - eye
+    let mut normal = core.normal().normalized
+    let mut shading = core.shading_normal()
     if normal.dot(away) > 0.0 {
         normal = -normal
         shading = -shading
@@ -119,7 +120,7 @@ fn traced_occlusion(
     let helper = if shading.y.abs() < 0.999 { vec3(0.0, 1.0, 0.0) } else { vec3(1.0, 0.0, 0.0) }
     let tx = helper.cross(shading).normalized
     let ty = shading.cross(tx)
-    let origin = g.position + normal * (lift + 0.0005 * away.length)
+    let origin = position + normal * (lift + 0.0005 * away.length)
     // The first ray's place in its stratum and its turn are the pixel's numbers (fine grain over the pixels, evenly spread over the frames), and each ray after a
     // golden step on: a spiral over the hemisphere.
     let base = noise::pair(vec2(p.x as f32, p.y as f32), frame)
@@ -393,7 +394,7 @@ impl pipeline::Pass<realtime::Frame> for TracedOcclusion {
             self.trace.fill(
                 gpu
                 &mut self.raw
-                (p) => traced_occlusion(surfaces.get(p), &held.scene, eye, lift, p, counter, rays)
+                (p) => traced_occlusion(surfaces, &held.scene, eye, lift, p, counter, rays)
             )
         }
         self.accumulator.resolve(
@@ -438,7 +439,6 @@ fn in_view(camera: gpu::Camera, v: Vec3) -> Vec3 = vec3(v.dot(camera.right), v.d
 /// highest thing in the way along each side of it within `reach` of it, and what that leaves of the half circle open.
 /// `strength` of it darkens: 1 all, 0 none.
 fn ground_truth_occlusion(
-    g: gbuffer::Surface
     surfaces: &gbuffer::Surfaces
     camera: gpu::Camera
     reach: f32
@@ -448,11 +448,11 @@ fn ground_truth_occlusion(
     frame: u32
     strength: f32
 ) -> Vec4 {
-    if g.part == 0 { return vec4(1.0, 1.0, 1.0, 1.0) }
+    if surfaces.part(p) == 0 { return vec4(1.0, 1.0, 1.0, 1.0) }
     let eye = camera.eye
-    let position = in_view(camera, g.position - eye)
+    let position = in_view(camera, surfaces.position(p) - eye)
     let to_eye = (-position).normalized
-    let n = in_view(camera, facing(g, eye)).normalized
+    let n = in_view(camera, surfaces.facing(p, eye)).normalized
     // How many pixels `reach` is here: what's near is big on the screen.
     let depth = (-position.z).max(0.0001)
     let pixels = (reach * gpu::Camera::FOCAL * height as f32 * 0.5 / depth).clamp(GTAO_LEAST_PIXELS, GTAO_MOST_PIXELS)
@@ -485,9 +485,8 @@ fn ground_truth_occlusion(
                         p.y as f32 + step.y * offset + 0.5
                     ).floor() as i32)
                     if q.x >= 0 && q.x < width && q.y >= 0 && q.y < height {
-                        let there = surfaces.get(q)
-                        if there.part != 0 {
-                            let delta = in_view(camera, there.position - eye) - position
+                        if surfaces.part(q) != 0 {
+                            let delta = in_view(camera, surfaces.position(q) - eye) - position
                             let far = delta.length
                             if far > 0.0001 {
                                 let cos_h = delta.dot(to_eye) / far
@@ -518,10 +517,10 @@ pub struct Point {
 
 impl Copy for Point {}
 
-/// `g` as a `Point`, seen from `eye`.
-fn point_of(g: gbuffer::Surface, eye: Vec3) -> Point {
-    if g.part == 0 { return Point { offset: vec3(0.0, 0.0, 0.0), normal: 0 } }
-    Point { offset: g.position - eye, normal: g.first.y as u32 }
+/// The surface at pixel `p` as a `Point`, seen from `eye`.
+fn point_of(surfaces: &gbuffer::Surfaces, p: Vec2i, eye: Vec3) -> Point {
+    if surfaces.part(p) == 0 { return Point { offset: vec3(0.0, 0.0, 0.0), normal: 0 } }
+    Point { offset: surfaces.position(p) - eye, normal: surfaces.core(p).normal_word() }
 }
 
 /// Which way the surface at `q` faces, turned towards the eye: `facing`, for a `Point`.
@@ -561,7 +560,7 @@ fn blurred_points(
         }
     }
     let kept = if weight > 0.0 { total / weight } else { raw.get(p).xyz }
-    let own = kept * surfaces.get(p).occlusion()
+    let own = kept * surfaces.core(p).occlusion()
     vec4(own.x, own.y, own.z, 1.0)
 }
 
@@ -746,7 +745,7 @@ impl pipeline::Pass<realtime::Frame> for DepthOcclusion {
         {
             let surfaces = &frame.gbuffer.surfaces
             let eye = frame.camera.eye
-            self.points_kernel.fill(gpu, &mut self.points, (p) => point_of(surfaces.get(p), eye))
+            self.points_kernel.fill(gpu, &mut self.points, (p) => point_of(surfaces, p, eye))
         }
         {
             let points = &self.points
@@ -862,17 +861,7 @@ impl pipeline::Pass<realtime::Frame> for GroundTruthOcclusion {
             self.gtao.fill(
                 gpu
                 &mut self.raw
-                (p) => ground_truth_occlusion(
-                    surfaces.get(p)
-                    &*surfaces
-                    camera
-                    reach
-                    p
-                    width
-                    height
-                    counter
-                    strength
-                )
+                (p) => ground_truth_occlusion(&*surfaces, camera, reach, p, width, height, counter, strength)
             )
         }
         self.accumulator.resolve(
@@ -895,8 +884,8 @@ impl pipeline::Pass<realtime::Frame> for GroundTruthOcclusion {
 }
 
 /// How much of the sky `g` keeps, as the model's own occlusion picture says: in `x`, and 1 where nothing is drawn.
-fn material_occlusion(g: gbuffer::Surface) -> Vec4 {
-    let kept = if g.part == 0 { 1.0 } else { g.occlusion() }
+fn material_occlusion(surfaces: &gbuffer::Surfaces, p: Vec2i) -> Vec4 {
+    let kept = if surfaces.part(p) == 0 { 1.0 } else { surfaces.core(p).occlusion() }
     vec4(kept, kept, kept, 1.0)
 }
 
@@ -921,7 +910,7 @@ impl pipeline::Pass<realtime::Frame> for MaterialOcclusion {
     }
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {
         let surfaces = &frame.gbuffer.surfaces
-        self.kernel.fill(gpu, &mut frame.indirect.occlusion, (p) => material_occlusion(surfaces.get(p)))
+        self.kernel.fill(gpu, &mut frame.indirect.occlusion, (p) => material_occlusion(surfaces, p))
     }
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.kernel.ms(gpu)
 }

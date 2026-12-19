@@ -84,6 +84,9 @@ impl Core {
     /// The way the triangle faces, which a ray leaves it by.
     pub fn normal(&self) -> Vec3 = unpack_normal(.words.y as u32)
 
+    /// The word the normal is packed in, which is 0 only for the sky.
+    pub fn normal_word(&self) -> u32 = .words.y as u32
+
     /// The way the surface faces to light, its bumps taken in: `normal`, where it has none.
     pub fn shading_normal(&self) -> Vec3 = unpack_normal(.words.z as u32)
 
