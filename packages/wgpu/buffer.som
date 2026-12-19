@@ -140,8 +140,8 @@ impl Gpu {
 
     /// The same, of a history of textures.
     pub fn step<T: gpu::Texel, S: gpu::Holds<T>>(
-        &mut self,
-        history: &mut gpu::History<gpu::Texture<T, S>>,
+        &mut self
+        history: &mut gpu::History<gpu::Texture<T, S>>
         frame: u32
     ) -> gpu::Step<gpu::Texture<T, S>> {
         history.begin(frame, (texture) => self.fit_points(texture))
