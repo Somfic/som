@@ -297,10 +297,10 @@ impl Gpu {
         gpu::Volume { id, width, height, depth }
     }
 
-    /// The format of texture `id` if it's a volume (`volume`), which is bound as one of three dimensions.
-    mod fn volume_format(&self, id: u32) -> WGPUTextureFormat? {
+    /// The format of volume `id` (`volume`), which one a kernel writes is bound as.
+    mod fn volume_format(&self, id: u32) -> WGPUTextureFormat {
         for v in self.volumes.as_slice() if v.id == id { return v.format }
-        none
+        @fail("a volume that isn't made")
     }
 
     /// A cube `size` across each side, with `levels` mipmap levels (as many as it has room for at
