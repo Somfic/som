@@ -275,9 +275,9 @@ fn curl(
 /// it burns (`Lamp`). A script after `Physical`, so the light is where the hand is drawn.
 pub struct Torch {
     pub lit: bool
-    /// How bright the flame's light is (at a metre), and its colour.
+    /// How bright the flame's light is (at a metre), and how hot it looks, in kelvin: its colour (`kelvin`), the flame's and its light's.
     pub brightness: f32
-    pub colour: Vec3
+    pub temperature: f32
     /// How far its light reaches, metres.
     pub range: f32
     /// The flame's mesh among the character's (`Character::wear`), once it is put on.
@@ -290,7 +290,7 @@ impl Torch {
     pub fn new() -> Torch = Torch {
         lit: true
         brightness: 1.6
-        colour: vec3(1.0, 0.55, 0.2)
+        temperature: 2200.0
         range: 14.0
         flame: none
         worn: false
@@ -305,6 +305,7 @@ impl ecs::Inspect for Torch {
         let plain = ecs::Look::plain()
         v.boolean("lit", &mut .lit, &plain)
         v.float("brightness", &mut .brightness, &plain)
+        v.float("temperature", &mut .temperature, &plain)
         v.float("range", &mut .range, &plain)
     }
 }
@@ -495,7 +496,7 @@ impl Behaviour for Torch {
                 let flame = .flame
                 if flame {
                     let skin = actor.character.skins.get_mut(flame)
-                    if skin { skin.glows = linear(9.0, 3.6, 0.9) }
+                    if skin { skin.glows = kelvin(.temperature) * 9.0 }
                 }
             }
             let flame = .flame else return
@@ -511,7 +512,7 @@ impl Behaviour for Torch {
             let sway = vec3(flicker(.time, 17.0), 0.0, flicker(.time, 19.0)) * 0.01
             light = scene::Light::point(
                 burning.position + sway
-                linear(.colour.x, .colour.y, .colour.z)
+                kelvin(.temperature)
                 strength
                 .range
             )

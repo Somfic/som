@@ -1,0 +1,21 @@
+// expect: exit 0
+
+/// `kelvin`: the colour of what glows that hot, as light, its brightest channel 1. Red is the
+/// brightest of a fire's colours, and it has less green and blue as it cools, none of the blue
+/// when barely glowing; daylight is about white; and past it, blue is the brightest.
+fn main() -> i32 {
+    let dull = kelvin(1000.0)
+    let flame = kelvin(1900.0)
+    let bulb = kelvin(2700.0)
+    let day = kelvin(6600.0)
+    let sky = kelvin(15000.0)
+    if dull.r != 1.0 || flame.r != 1.0 || bulb.r != 1.0 { return 1 }
+    if !(dull.g < flame.g && flame.g < bulb.g && bulb.g < day.g) { return 2 }
+    if dull.b != 0.0 || flame.b != 0.0 { return 3 }
+    if !(bulb.b > 0.0 && bulb.b < day.b) { return 4 }
+    if day.r < 0.95 || day.g < 0.9 || day.b != 1.0 { return 5 }
+    if !(sky.b == 1.0 && sky.r < 0.6) { return 6 }
+    // Outside 1000 to 40000, the colour at the nearest end.
+    if kelvin(500.0) != dull || kelvin(90000.0) != kelvin(40000.0) { return 7 }
+    0
+}

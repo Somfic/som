@@ -35,7 +35,7 @@ pub struct Particle {
     pub dust: Vec3
     pub opacity: f32
     /// How hot it is when it's emitted, in kelvin (0 for one whose `colour` is its light as it is), and how much of that it has lost when it dies: its
-    /// light is `colour` times the light of something that hot (`blackbody`), so it reddens and dims as it cools.
+    /// light is `colour` times the light of something that hot (`kelvin`), so it reddens and dims as it cools.
     pub heat: f32
     pub cooling: f32
     /// How much of its edge noise eats away, more as it ages: 0 for a round disc, 1 for tongues and wisps.
@@ -51,26 +51,15 @@ impl Copy for Particle {}
 pub fn light_of(p: Particle, t: f32) -> Vec3 {
     let start = (t / 0.1).min(1.0)
     if p.heat <= 0.0 { return p.colour * (start * (1.0 - t) * (1.0 - t)) }
-    let kelvin = p.heat * (1.0 - p.cooling * t)
+    let heat_now = p.heat * (1.0 - p.cooling * t)
     // As bright as the fourth power of how hot it is, of how hot it was (Stefan–Boltzmann); fading out over its last fifth whatever its heat.
-    let warm = kelvin / p.heat
+    let warm = heat_now / p.heat
     let end = ((1.0 - t) / 0.2).min(1.0)
-    p.colour * blackbody(kelvin) * (warm * warm * warm * warm * start * end)
+    p.colour * (kelvin(heat_now) as Vec3) * (warm * warm * warm * warm * start * end)
 }
 
 /// How much a particle `p` hides of what's behind it `t` of the way through its life: thickening over its first fifth, then thinning to nothing.
 pub fn opacity_of(p: Particle, t: f32) -> f32 = p.opacity * (t / 0.2).min(1.0) * (1.0 - t)
-
-/// The colour of what glows `kelvin` hot, linear, its brightest channel 1: deep red at 1000, orange at 1800, yellowish white at 3000 and on to blue-white
-/// (Helland's fit to the blackbody's colour).
-pub fn blackbody(kelvin: f32) -> Vec3 {
-    let t = kelvin.clamp(800.0, 12000.0) / 100.0
-    let red = if t <= 66.0 { 1.0 } else { (329.7 * (t - 60.0).pow(-0.1332)) / 255.0 }
-    let green = if t <= 66.0 { (99.47 * t.ln() - 161.12) / 255.0 } else { (288.12 * (t - 60.0).pow(-0.0755)) / 255.0 }
-    let blue = if t >= 66.0 { 1.0 } else if t <= 19.0 { 0.0 } else { (138.52 * (t - 10.0).ln() - 305.04) / 255.0 }
-    // The fit is of a screen's amounts: as light.
-    vec3(red.clamp(0.0, 1.0).pow(2.2), green.clamp(0.0, 1.0).pow(2.2), blue.clamp(0.0, 1.0).pow(2.2))
-}
 
 /// A burst of particles to emit: `count` of them, from anywhere within `spread` of the line from `from` to `to` (a point where they're the same), each going
 /// `velocity` and up to `scatter` more in any way, living `life` seconds, give or take `life_spread` of that, and pushed as a `Particle` says.
