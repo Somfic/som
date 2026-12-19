@@ -43,10 +43,17 @@ impl Gpu {
         let out = texture.written()
         let width = texture.width
         return if width <= 0 || texture.height <= 0
-        let count = (texture.width * texture.height) as usize
+        let height = texture.height
+        // A group of threads (64 a group) to each 8 by 8 square of pixels, not a row of 64:
+        // what's read around one pixel is what its group reads, and in the GPU's cache.
+        let across = ((width + 7) / 8).max(1)
+        let down = (height + 7) / 8
+        let count = (across * down * 64) as usize
         self.run_each(timer, count, (i: usize) => {
-            let p = vec2i(i as i32 % width, i as i32 / width)
-            out.set(p, kernel(p))
+            let square = i as i32 / 64
+            let lane = i as i32 % 64
+            let p = vec2i(square % across * 8 + lane % 8, square / across * 8 + lane / 8)
+            if p.x < width && p.y < height { out.set(p, kernel(p)) }
         })
     }
 

@@ -508,21 +508,25 @@ impl pipeline::Pass<realtime::Frame> for DeferredDirect {
         let sun_seen = if frame.shadows.sun_filtered { frame.shadows.sun_history.latest() } else {
             &frame.shadows.sun_seen
         }
-        self.kernel.fill(
-            gpu
-            &mut frame.output.direct
-            (p) => deferred_light(
-                surfaces.get(p)
-                eye
-                &held.materials
-                &held.lights
-                &lighting
-                &rays.scene
-                sun_seen.get(p).x
-                p
-                counter
-            )
-        )
+        // A kernel each for shadows by rays and by maps: the walk of the trees in one that never takes it costs it the
+        // registers it would have, and the pixels it can work on at once.
+        if lighting.mode == realtime::SHADOWS_BY_RAYS {
+            self.kernel.fill(gpu, &mut frame.output.direct, (p) => {
+                let g = surfaces.get(p)
+                if g.part == 0 { return vec4(0.0, 0.0, 0.0, 0.0) }
+                let light = lit_by_rays(g, eye, &held.materials, &held.lights, &lighting, &rays.scene, sun_seen.get(p).x, p, counter)
+                vec4(light.r, light.g, light.b, 1.0)
+            })
+        } else {
+            let filtered = lighting.sun_filtered
+            self.kernel.fill(gpu, &mut frame.output.direct, (p) => {
+                let g = surfaces.get(p)
+                if g.part == 0 { return vec4(0.0, 0.0, 0.0, 0.0) }
+                let turn = noise::per_frame(vec2(p.x as f32, p.y as f32), counter) * f32::TAU
+                let light = lit_by_lights(g, eye, &held.materials, &held.lights, &lighting, turn, if filtered { sun_seen.get(p).x } else { -1.0 })
+                vec4(light.r, light.g, light.b, 1.0)
+            })
+        }
     }
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.kernel.ms(gpu)
 }
