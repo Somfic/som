@@ -635,6 +635,27 @@ gpu.each((w * h) as usize, (i) => {
 // The next pass reads `light`.
 ```
 
+**A struct of textures.** A material whose fragment shader gives a struct draws each field to a
+texture of its own, at once, when they're the fields of a struct marked `@Targets`, with one
+`gpu::DepthMap` among them for the depths the draw is tested against. Each texture is kept as its
+own `Texture<T, S>` says (`Texture<Vec2, gpu::Half>`, `Texture<f32, gpu::Byte>`,
+`Texture<Color<Translucent>, gpu::Rgb10A2>`), and has no depth of its own. The fields of what the
+fragment shader gives go to the textures in the order the struct has them, which is checked the
+first time it's drawn: how many, and how many numbers each is (a colour of three goes to a texture of
+four). Floats only: there are no integer textures yet.
+
+```
+@Targets
+struct Surfaces {
+    pub depth: gpu::DepthMap
+    pub normal: gpu::Texture<Vec2, gpu::Half>
+    pub rough: gpu::Texture<f32, gpu::Byte>
+}
+let mut surfaces: Surfaces = gpu.targets(width, height)    // gpu.fit_targets(&mut surfaces) each frame
+material.draw(gpu, &mut surfaces, &mesh, uniforms)         // the first draw of a frame clears all of it
+// a kernel reads a field at a time: surfaces.normal.get(p), surfaces.depth.load(p.x, p.y, 0)
+```
+
 **Three ways to sample.** `sample(uv)` is the nearest pixel of the whole picture (clamped at
 the edges): for pixel art, and data in a texture. `sample_smooth(uv)` is for a surface seen
 from any distance: blended between pixels, and between **mipmap levels** (the picture half as

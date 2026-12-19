@@ -441,6 +441,94 @@ fn check_deep_formats(gpu: &mut wgpu::Gpu) -> bool {
     pair_right && deep_right
 }
 
+/// What a draw gives to a struct of targets: a field for each of its textures, in order.
+@Copy
+struct Given {
+    pub light: Vec2
+    pub tone: f32
+    pub colour: Vec4
+}
+
+/// Textures of three formats and the depths they're drawn with, drawn to at once.
+@Targets
+struct Layers {
+    pub depth: gpu::DepthMap
+    pub light: gpu::Texture<Vec2, gpu::Half>
+    pub tone: gpu::Texture<f32, gpu::Byte>
+    pub colour: gpu::Texture<Color<Translucent>, gpu::Rgb10A2>
+}
+
+/// What the pixel at `p` of `layers` is: light, tone, the colour's red, and the depth.
+fn layers_at(gpu: &mut wgpu::Gpu, layers: &Layers, p: Vec2i) -> (Vec4, Vec4) {
+    let mut seen: gpu::Image<Vec4> = gpu.image(2, 1)
+    gpu.fill(&mut seen, (i) => {
+        if i.x == 0 {
+            let l = layers.light.get(p)
+            vec4(l.x, l.y, layers.tone.get(p), layers.depth.load(p.x, p.y, 0))
+        } else {
+            let c = layers.colour.get(p)
+            vec4(c.r, c.g, c.b, c.a)
+        }
+    })
+    let mut back: [Vec4; 2] = mem::zeroed()
+    gpu.read(&seen, &mut back)
+    (back[0], back[1])
+}
+
+/// One draw to a struct of targets writes every field, the depth too; a farther surface drawn after a nearer one is hidden by it in all of them; and
+/// the struct made another size is drawn to as before.
+fn check_struct_of_targets(gpu: &mut wgpu::Gpu) -> bool {
+    let everything = quad(gpu, 1.0)
+    let mut layers: Layers = gpu.targets(16, 16)
+    let mut nearer = wgpu::Material::closures()
+    nearer.draw(
+        gpu
+        &mut layers
+        &everything
+        gpu::Shaders {
+            vertex: (c: Corner) => gpu::Vertex { position: vec4(c.position, 0.25, 1.0), passed: 0.0 }
+            fragment: (n: f32) => Given {
+                light: vec2(300.5 + n, -0.25)
+                tone: 0.5 + n
+                colour: vec4(307.0 / 1023.0 + n, 1.0, 0.0, 2.0 / 3.0)
+            }
+        }
+    )
+    let mut farther = wgpu::Material::closures()
+    farther.draw(
+        gpu
+        &mut layers
+        &everything
+        gpu::Shaders {
+            vertex: (c: Corner) => gpu::Vertex { position: vec4(c.position, 0.5, 1.0), passed: 0.0 }
+            fragment: (n: f32) => Given { light: vec2(-1.0, -1.0), tone: 1.0, colour: vec4(1.0, 1.0, 1.0, 1.0) }
+        }
+    )
+    let (first, second) = layers_at(gpu, &layers, vec2i(8, 8))
+    println(
+        "  16 by 16: {first.x} {first.y} {first.z} depth {first.w}; colour {second.x} {second.y} {second.z} {second.w}"
+    )
+    let drawn = near(first, vec4(300.5, -0.25, 0.5, 0.25))
+        && (second - vec4(307.0 / 1023.0, 1.0, 0.0, 2.0 / 3.0)).length < 0.0005
+    // Another size: nothing's left in it, and it's drawn to again.
+    let resized = gpu.resize_targets(&mut layers, 8, 4)
+    let unchanged = !gpu.resize_targets(&mut layers, 8, 4)
+    let (empty, _) = layers_at(gpu, &layers, vec2i(4, 2))
+    let mut redrawn = wgpu::Material::closures()
+    redrawn.draw(
+        gpu
+        &mut layers
+        &everything
+        gpu::Shaders {
+            vertex: (c: Corner) => gpu::Vertex { position: vec4(c.position, 0.25, 1.0), passed: 0.0 }
+            fragment: (n: f32) => Given { light: vec2(2.0, 3.0), tone: 1.0, colour: vec4(1.0, 0.0, 0.0, 1.0) }
+        }
+    )
+    let (again, _) = layers_at(gpu, &layers, vec2i(4, 2))
+    println("  8 by 4: before {empty.x} {empty.w}, after {again.x} {again.y} {again.w}")
+    drawn && resized && unchanged && near(again, vec4(2.0, 3.0, 1.0, 0.25))
+}
+
 /// Whether a kernel writes a texture, `written()`, a pixel at a time, light in halves and
 /// numbers in floats, and nothing past its edge: read back by the next kernel.
 fn check_written(gpu: &mut wgpu::Gpu) -> bool {
@@ -488,6 +576,7 @@ fn main() {
     if selected("targets") { all = report("targets and multisampling", check_targets(&mut gpu)) && all }
     if selected("formats") { all = report("texture formats", check_formats(&mut gpu)) && all }
     if selected("deep") { all = report("16-bit pairs and 10-bit colours", check_deep_formats(&mut gpu)) && all }
+    if selected("set") { all = report("a struct of targets", check_struct_of_targets(&mut gpu)) && all }
     if selected("closures") { all = report("closure shaders", check_closures(&mut gpu)) && all }
     if !all { @fail "a check failed" }
 }

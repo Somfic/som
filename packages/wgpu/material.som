@@ -43,6 +43,7 @@ pub enum Place {
     Depths(DepthLayer)
     Image(gpu::Image<u32>, Items)
     ImageDepths(gpu::Image<u32>, Items)
+    Targets(Set)
 }
 
 /// The window's picture, as it's drawn this frame, nearer pixels hiding those behind.
@@ -533,6 +534,7 @@ impl<A, U, K> Material<A, U, K> {
                 let mut image = image
                 self.draw_depth_to(gpu, &mut image, items, mesh, uniforms, times)
             }
+            Place::Targets(set) => self.draw_set(gpu, set, mesh, uniforms, times)
         }
     }
 
@@ -980,6 +982,139 @@ impl<A, U, K> Material<A, U, K> {
             }
             if target.times.made && !target.dirty {
                 pass_descriptor.timestamp_writes = &writes as *
+            }
+            gpu.begin_rendering(encoder, &mut pass_descriptor, self.fragment.c_str, self.bindings.tallies, key)
+        }
+        wgpu_render_pass_encoder_set_pipeline(pass, self.pipeline)
+        wgpu_render_pass_encoder_set_bind_group(pass, 0, group, 1, &offset)
+        @if PROFILING {
+            wgpu_render_pass_encoder_set_bind_group(pass, 1, self.bindings.tallies_group, 0, &offset)
+        }
+        wgpu_render_pass_encoder_set_vertex_buffer(pass, 0, mesh.vertices, 0, mesh.vertex_bytes)
+        wgpu_render_pass_encoder_set_index_buffer(
+            pass
+            mesh.indices
+            WGPUIndexFormat::Uint32
+            0
+            mesh.index_count as u64 * 4
+        )
+        gpu.draw_indexed(pass, mesh.index_count, 0, times)
+    }
+
+    /// Drawn to a struct of targets: what each field of what's drawn is, and the format of the texture it goes to, the first time; one
+    /// material draws to structs of one kind of target.
+    fn as_targets(&mut self, set: &Set) {
+        let mut colours: Array<Part, MOST_TARGETS> = Array::empty()
+        let mut depths = 0
+        for part in set.parts.as_slice() {
+            if part.depth { depths += 1 } else { colours.push(part) }
+        }
+        if depths != 1 {
+            @fail("a struct of targets is drawn to with one `gpu::DepthMap`, to test the depths against")
+        }
+        if colours.len != set.outputs.len {
+            @fail(
+                "a material gives a field for each texture of a struct of targets: it gives {set.outputs.len}, the struct has {colours.len}"
+            )
+        }
+        for i in 0..MOST_TARGETS if i < colours.len {
+            let given = set.outputs[i].channels
+            // A colour of three numbers is written as four.
+            let wanted = if given == 3 { 4 } else { given }
+            if set.outputs[i].kind != 0 || wanted != colours[i].components {
+                @fail(
+                    "field {i} of what a material gives doesn't match the texture it goes to: a float of {given} numbers, to one of {colours[i].components}"
+                )
+            }
+        }
+        if self.outputs.len == 0 {
+            for i in 0..MOST_TARGETS if i < colours.len {
+                let mut output = set.outputs[i]
+                output.format = colours[i].format
+                self.outputs.push(output)
+            }
+            self.item_bytes = 0
+            self.to_image = true
+        } else if self.item_bytes != 0 || self.outputs.len != colours.len {
+            @fail("a material draws to structs of one kind of target")
+        } else {
+            for i in 0..MOST_TARGETS if i < colours.len {
+                if self.outputs[i].format != colours[i].format {
+                    @fail(
+                        "a material draws to textures of one format each: field {i} of the struct isn't kept as the first was"
+                    )
+                }
+            }
+        }
+    }
+
+    /// Draws to each texture of `set` and its depth map.
+    fn draw_set(&mut self, gpu: &mut Gpu, set: Set, mesh: &Mesh<A>, uniforms: U, times: Times) {
+        if mesh.index_count == 0 || times.nothing {
+            return
+        }
+        self.as_targets(&set)
+        let mut packing = Packing::new()
+        let into = &mut packing as *
+        gpu::each_uniform(&uniforms, (i, name, value) => pack(into, value))
+        let mut depth_id: u32 = 0
+        for part in set.parts.as_slice() {
+            if part.depth {
+                depth_id = part.id
+                not_read_while_drawn_to(&packing, DEPTH_ID | part.id, "a depth map")
+            } else {
+                not_read_while_drawn_to(&packing, part.id, "a target")
+            }
+        }
+        if !self.loaded {
+            self.load(gpu, &packing, &uniforms)
+        }
+        let group = self.bindings.group(gpu, &packing, 0)
+        let offset = gpu.uniforms(&packing.words as *, self.bindings.size as usize)
+        let stamp = gpu.frames + 1
+        let depth_slot = depth_id as usize
+        if depth_slot >= MAX_LOADED {
+            @fail("a depth map that isn't made")
+        }
+        let depths_first = gpu.layer_stamp[depth_slot] != stamp
+        gpu.layer_stamp[depth_slot] = stamp
+        let mut views: Array<WGPUTextureViewImpl, MOST_TARGETS> = Array::empty()
+        let mut first = false
+        for part in set.parts.as_slice() if !part.depth {
+            let target = gpu.drawable_of(part.id)
+            if views.len == 0 { first = target.stamp != stamp }
+            views.push(target.resolved)
+            gpu.drawn_in(part.id, stamp)
+        }
+        let key: u64 = (5 << 32) | depth_id as u64
+        let pass = if gpu.has_rendering && gpu.rendering_key == key {
+            gpu.rendering
+        } else {
+            let encoder = gpu.encoder()
+            let mut attachments: Array<WGPURenderPassColorAttachment, MOST_TARGETS> = Array::empty()
+            for view in views.as_slice() {
+                attachments.push(
+                    WGPURenderPassColorAttachment {
+                        view: view
+                        load_op: if first { WGPULoadOp::Clear } else { WGPULoadOp::Load }
+                        store_op: WGPUStoreOp::Store
+                        clear_value: WGPUColor { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }
+                        ..WGPURenderPassColorAttachment::INIT
+                    }
+                )
+            }
+            let depth = WGPURenderPassDepthStencilAttachment {
+                view: gpu.views[depth_slot]
+                depth_load_op: if depths_first { WGPULoadOp::Clear } else { WGPULoadOp::Load }
+                depth_store_op: WGPUStoreOp::Store
+                depth_clear_value: 1.0
+                ..WGPURenderPassDepthStencilAttachment::INIT
+            }
+            let mut pass_descriptor = WGPURenderPassDescriptor {
+                color_attachment_count: attachments.len
+                color_attachments: attachments.as_ptr() as *
+                depth_stencil_attachment: &depth as *
+                ..WGPURenderPassDescriptor::INIT
             }
             gpu.begin_rendering(encoder, &mut pass_descriptor, self.fragment.c_str, self.bindings.tallies, key)
         }
