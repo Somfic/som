@@ -698,3 +698,19 @@ fn the_air_in_a_clouds_shadow_is_darker_towards_a_low_sun_and_not_without_clouds
     assert(most > 0.2, "under a cloud, a fair share of the sky's light is lost: {most}")
     assert(least < 0.05, "through a gap, almost none: {least}")
 }
+
+@test
+fn a_cloud_shadow_map_round_somewhere_finds_each_of_its_pixels_where_it_was_made_for() {
+    let extent = 6000.0
+    for centre in [vec2(0.0, 0.0), vec2(12000.0, -3500.0)] {
+        for p in [vec2i(0, 0), vec2i(17, 200), vec2i(255, 255)] {
+            let at = shadow_place(p, extent, centre)
+            let uv = shadow_uv(vec3(at.x, 40.0, at.y), extent, centre)
+            let pixel = uv * SHADOW_PIXELS as f32 - vec2(0.5, 0.5)
+            assert(
+                (pixel.x - p.x as f32).abs() < 0.01 && (pixel.y - p.y as f32).abs() < 0.01
+                "pixel {p.x}, {p.y} round {centre.x}, {centre.y}: {pixel.x}, {pixel.y}"
+            )
+        }
+    }
+}

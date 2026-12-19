@@ -568,15 +568,18 @@ fn resolution_options(ctx: CuiCtx, rt: &mut realtime::Frame) {
     rt.settings = s
 }
 
-/// The preset the settings are, or Custom once one of them is changed: picking one sets every technique to it (`GraphicsSettings::for_quality`).
-/// Under it, which preset this GPU starts with.
-fn preset_options(ctx: CuiCtx, dev: &Dev, rt: &mut realtime::Frame) {
+/// The preset the settings are, or Custom once one of them is changed: picking one sets every technique to it (`GraphicsSettings::for_quality`),
+/// and gives it back, for the clouds to follow (`clouds_for_quality`). Under it, which preset this GPU starts with.
+fn preset_options(ctx: CuiCtx, dev: &Dev, rt: &mut realtime::Frame) -> realtime::Quality? {
     let names: [cstr; 4] = ["Low", "Medium", "High", "Custom"]
     let matched: realtime::Quality? = realtime::GraphicsSettings::preset_of(rt.settings)
     let shown = if matched { matched as i32 } else { 3 }
     let picked = choose(ctx, "Preset", &names, shown)
-    if picked != shown && picked < 3 { rt.settings = realtime::GraphicsSettings::for_quality(quality_of(picked)) }
     cui_muted(ctx, dev.preset_line.c_str)
+    if picked == shown || picked >= 3 { return none }
+    let quality = quality_of(picked)
+    rt.settings = realtime::GraphicsSettings::for_quality(quality)
+    quality
 }
 
 /// Which preset `gpu` starts with, and what it's called.
@@ -1181,7 +1184,12 @@ impl Dev {
             cui_box_begin(ctx, &stack)
             atmosphere_card(ctx, self, air)
             clouds_card(ctx, self, clouds)
-            graphics_card(ctx, self, rt)
+            let picked = graphics_card(ctx, self, rt)
+            // A preset picked draws the clouds as it has them too.
+            if picked {
+                let shown = *clouds
+                if shown { *clouds = clouds_for_quality(shown, picked) }
+            }
             cui_box_end(ctx)
             shadow_map_picture(ctx, rt, shadow_image)
             cui_scroll_end(ctx)
@@ -1251,13 +1259,14 @@ impl Dev {
 
 /// The real-time renderer's graphics settings, as a game's menu has them: the preset, how much of the sky's light there is, and the sun's shadow map to look at. The
 /// techniques themselves are picked on the stages in the Performance panel. A card for the Settings panel, among others in a column.
-pub fn graphics_card(ctx: CuiCtx, dev: &mut Dev, rt: &mut realtime::Frame) {
+pub fn graphics_card(ctx: CuiCtx, dev: &mut Dev, rt: &mut realtime::Frame) -> realtime::Quality? {
+    let mut picked: realtime::Quality? = none
     let plain: CuiPropOpts = zeroed()
     if card_begin(ctx, "Graphics", "", &mut dev.graphics_open) {
         card_body_begin(ctx)
         // Which renderer draws: the physically based one or the toon one, which can be swapped while it runs.
         dev.renderer = Renderer::at(choose(ctx, "Renderer", &renderer_names(), dev.renderer as i32))
-        preset_options(ctx, dev, rt)
+        picked = preset_options(ctx, dev, rt)
         let mut ambient = rt.ambient
         let mut amount: CuiPropOpts = zeroed()
         amount.min = 0.0
@@ -1269,6 +1278,7 @@ pub fn graphics_card(ctx: CuiCtx, dev: &mut Dev, rt: &mut realtime::Frame) {
         card_body_end(ctx)
     }
     card_end(ctx)
+    picked
 }
 
 /// The sun's shadow map, as the real-time renderer drew it, nearer the sun darker, if `Graphics` says to look at it: as wide as the panel lets it be.

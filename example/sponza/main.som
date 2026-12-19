@@ -524,7 +524,12 @@ fn inspector_panel(
     // The real-time renderer's graphics settings, as a game's menu has them: a technique for each part of the picture, and
     // a quality for those that have one. Then the sun's shadow map.
     if controls.realtime() {
-        graphics_card(ctx, dev, rt)
+        let picked = graphics_card(ctx, dev, rt)
+        // A preset picked draws the clouds as it has them too.
+        if picked {
+            let shown = *clouds
+            if shown { *clouds = clouds_for_quality(shown, picked) }
+        }
     }
 
     // The paths: more bounces, or fewer, are another picture, so they start again.
@@ -976,6 +981,8 @@ fn main() {
         let scene_sun = all.get(shown_scene) else break
         let foggy = frame.models.get(frame.at) else break
         if air.update(&mut gpu, scene_sun.sun, foggy, clouds) { frame.accumulated = 0 }
+        // The clouds' shadow round the camera.
+        if air.follow(&mut gpu, frame.camera.eye) { frame.accumulated = 0 }
         let sky = air.sky()
         frame.sky = sky
         frame.sun = sky.light.way
