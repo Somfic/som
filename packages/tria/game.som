@@ -155,7 +155,7 @@ impl Game {
         let air = .world.spawn()
         .world.add(air, ecs::Name::of("Atmosphere"))
         .world.add(air, Atmosphere::new(&mut .cx.gpu))
-        .world.add(air, Clouds::new())
+        .world.add(air, Clouds::for_quality(realtime::gpu_quality(&.cx.gpu)))
         air
     }
 
