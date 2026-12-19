@@ -23,7 +23,7 @@ pub struct Motion {
     pub jitter: Vec2
     pub still: bool
     pub surfaces: gbuffer::Surfaces
-    pub previous: gbuffer::Surfaces
+    pub previous: gbuffer::History
 }
 
 /// The light the exposure is measured from: the light of the lights on each pixel (`direct`, its weight how much of the pixel is something drawn, 0 where there is only the sky) and

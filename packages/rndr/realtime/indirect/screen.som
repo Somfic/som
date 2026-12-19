@@ -49,19 +49,19 @@ mod fn tiles_for(pixels: i32, tile: i32) -> i32 {
 
 /// The pixel that tile `tx`, `ty` of `level` has its probe on: the middle one, or if that's the sky, the first of the four round it that isn't.
 /// The middle one if all are.
-fn probe_pixel(surfaces: &gbuffer::Surfaces, tx: i32, ty: i32, width: i32, height: i32, level: i32) -> Vec2i {
+fn probe_pixel<S: gbuffer::Drawn>(surfaces: &S, tx: i32, ty: i32, width: i32, height: i32, level: i32) -> Vec2i {
     let tile = tile_of(level)
     let half = tile / 2
     let quarter = tile / 4
     let middle = vec2i((tx * tile + half).clamp(0, width - 1), (ty * tile + half).clamp(0, height - 1))
     let mut found = middle
-    let mut seen = surfaces.part(middle) != 0
+    let mut seen = surfaces.is_drawn(middle)
     for k in 1..5 {
         if !seen {
             let dx = if k == 1 || k == 3 { -quarter } else { quarter }
             let dy = if k == 1 || k == 2 { -quarter } else { quarter }
             let at = vec2i((tx * tile + half + dx).clamp(0, width - 1), (ty * tile + half + dy).clamp(0, height - 1))
-            if surfaces.part(at) != 0 {
+            if surfaces.is_drawn(at) {
                 found = at
                 seen = true
             }
@@ -144,7 +144,7 @@ fn screen_turn(tx: i32, ty: i32, level: i32, counter: u32) -> Vec2 {
 /// in `x`, `y` and `z` and in `w` how many times it's been found; 0 where there's nothing.
 fn screen_history(
     before: &gpu::Texture<Vec4, gpu::Half>
-    last: &gbuffer::Surfaces
+    last: &gbuffer::History
     last_camera: gpu::Camera
     camera: gpu::Camera
     surfaces: &gbuffer::Surfaces
@@ -196,7 +196,7 @@ fn traced_screen_probe(
     p: Vec2i
     level: i32
     before: &gpu::Texture<Vec4, gpu::Half>
-    last: &gbuffer::Surfaces
+    last: &gbuffer::History
     last_camera: gpu::Camera
     surfaces: &gbuffer::Surfaces
     placed1: &gpu::Texture<Vec4, gpu::Half>

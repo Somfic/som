@@ -54,7 +54,7 @@ fn picture_light(
     materials: &gpu::Buffer<scene::Material>
     eye: Vec3
     surfaces: &gbuffer::Surfaces
-    previous: &gbuffer::Surfaces
+    previous: &gbuffer::History
     picture: &gpu::Texture<Vec4, gpu::Half>
     camera: gpu::Camera
     last_camera: gpu::Camera
@@ -118,8 +118,10 @@ fn picture_light(
     let hit_before = surfaces.before(hit_at, last_camera)
     let q = last_camera.project(hit_before, across, down)
     if q.z <= 0.0 || q.x < 0.0 || q.y < 0.0 || q.x >= across || q.y >= down { return dark }
-    let was = previous.get(vec2i(q.x as i32, q.y as i32))
-    if was.part == 0 || (was.position - hit_before).length > q.z * 0.03 + lift * 10.0 { return dark }
+    let was_at = vec2i(q.x as i32, q.y as i32)
+    if previous.part(was_at) == 0 || (previous.position(was_at) - hit_before).length > q.z * 0.03 + lift * 10.0 {
+        return dark
+    }
     // A rough surface blurs it, as far as it went.
     let gone = ((hx - a.x) * (hx - a.x) + (hy - a.y) * (hy - a.y)).sqrt()
     let radius = (ambient.roughness * SCREEN_BLUR_SHARE * gone).min(SCREEN_BLUR)

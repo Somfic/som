@@ -178,11 +178,11 @@ impl ShadowMaps {
 
 /// What the G-buffer stage makes: what each pixel sees, all the window's size, and what it was drawn with: where, in pixels from -0.5 to 0.5,
 /// this frame looks through each pixel, whether the camera is the one the frame before had, and where it was (to know). `previous` is
-/// the G-buffer of the frame before and `last_camera` where its camera was: what a pass that keeps something from frame to frame
-/// finds the surface a pixel shows in (`gpu::Reprojection`). `surfaces` and it are swapped each frame, so it costs no copy.
+/// what is kept of the G-buffer of the frame before (`gbuffer::History`) and `last_camera` where its camera was: what a pass that keeps something from frame to frame
+/// finds the surface a pixel shows in (`gpu::Reprojection`). It is taken from `surfaces` as a frame starts, in a pass of its own that costs a little more than a third of what the G-buffer weighs.
 pub struct GBuffer {
     pub surfaces: gbuffer::Surfaces
-    pub previous: gbuffer::Surfaces
+    pub previous: gbuffer::History
     pub last_camera: gpu::Camera
     pub jitter: Vec2
     pub still: bool
@@ -195,12 +195,11 @@ pub struct GBuffer {
 }
 
 impl GBuffer {
-    /// Starts a frame's: this frame's G-buffer is the one from two frames before, drawn over, and the one before it is what that was, each as big as the window.
+    /// Starts a frame's: what the frame before's G-buffer has that is kept (`gbuffer::History`) is taken from it, and it is drawn over, as big as the window.
     pub fn begin(&mut self, gpu: &mut wgpu::Gpu) {
         self.kinds = false
-        mem::swap(&mut self.surfaces, &mut self.previous)
+        self.previous.keep(gpu, &self.surfaces)
         gpu.fit_points_targets(&mut self.surfaces)
-        gpu.fit_points_targets(&mut self.previous)
     }
 }
 
@@ -390,7 +389,7 @@ impl Frame {
             }
             gbuffer: GBuffer {
                 surfaces: gpu.targets(1, 1)
-                previous: gpu.targets(1, 1)
+                previous: gbuffer::History::new(gpu)
                 last_camera: gpu::Camera::looking(vec3(0.0, 0.0, 0.0), vec3(0.0, 0.0, -1.0))
                 jitter: vec2(0.0, 0.0)
                 still: false

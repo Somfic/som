@@ -87,7 +87,7 @@ pub struct Frame {
     pub sums: gpu::Image<Summed>
     /// What the frame before had of the first and the last: where its camera was, and whether this
     /// frame's has moved since. Paths are kept through that, from where each surface was.
-    pub last_surfaces: gbuffer::Surfaces
+    pub last_surfaces: gbuffer::History
     /// What each pixel sees from its middle, for the denoiser to go by: `surfaces` is seen from
     /// somewhere else in each pixel each frame, so a pixel at an edge is one surface and then
     /// the other, and the light the denoiser took from round it would change with it.
@@ -124,9 +124,8 @@ impl pipeline::Pass<Frame> for Prepare {
         // As many pixels of the window's as the resolution says, as the real-time renderer's are, whatever it last made its pictures at.
         gpu.render_scale = frame.render_scale.share() * gpu.scale
         // When a new size loses the sums, the paths start again.
-        // This frame's pictures are the ones from two frames before, drawn over; what was
-        // drawn is what `Reproject` takes from.
-        mem::swap(&mut frame.surfaces, &mut frame.last_surfaces)
+        // This frame's pictures are drawn over the last's; what was drawn that is kept (`gbuffer::History`) is what `Reproject` takes from.
+        frame.last_surfaces.keep(gpu, &frame.surfaces)
         mem::swap(&mut frame.sums, &mut frame.history)
         gpu.fit_points_targets(&mut frame.guide)
         gpu.fit_points(&mut frame.raw)
@@ -372,7 +371,7 @@ impl Frame {
             at: 0
             accumulated: 0
             jitter: vec2(0.0, 0.0)
-            last_surfaces: gpu.targets(1, 1)
+            last_surfaces: gbuffer::History::new(gpu)
             guide: gpu.targets(1, 1)
             history: gpu.image(1, 1)
             last_camera: camera
@@ -554,7 +553,7 @@ impl Summed {
 /// the irradiance: the surface's own is as sharp as its texture, and a mix of four would not be.
 pub fn reprojected(
     history: &gpu::Image<Summed>
-    last: &gbuffer::Surfaces
+    last: &gbuffer::History
     from: gpu::Camera
     surfaces: &gbuffer::Surfaces
     p: Vec2i
