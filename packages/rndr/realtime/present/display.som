@@ -4,6 +4,14 @@
 /// the rest.
 pub struct Display {
     pub time: wgpu::Span
+    /// The picture with its film curve and grade, at its own size: what's blown up to the window's, so that the curve is worked out once for each of the
+    /// picture's pixels, not for each of the window's.
+    shown: gpu::Texture<Vec4, gpu::Byte>
+    curve: wgpu::Span
+}
+
+impl Display {
+    pub fn new(gpu: &mut wgpu::Gpu) -> Display = Display { time: wgpu::Span::new(), shown: gpu.blank(1, 1), curve: wgpu::Span::new() }
 }
 
 impl pipeline::Pass<realtime::Frame> for Display {
@@ -31,21 +39,23 @@ impl pipeline::Pass<realtime::Frame> for Display {
         } else if frame.view == realtime::SHOW_OVERDRAW || frame.view == realtime::SHOW_LAYERS {
             gpu.fullscreen((frag) => post::plain(inspect::heat(counts.sample(frag.uv).r)))
         } else {
-            // Smoothly between the pixels, which are fewer than the window's when the picture is made at less than its size.
-            // Graded as it is shown (`post::Grade`: none unless the settings say), which costs the pixels nothing more.
+            // The film curve and the grade (`post::Grade`: none unless the settings say) at the picture's size, then smoothly between its pixels, which are fewer
+            // than the window's when the picture is made at less than its size, with the grain at the window's.
             let grade = frame.settings.post.grade
-            let aspect = picture.width as f32 / (picture.height as f32).max(1.0)
-            gpu.fullscreen(
-                (frag) => post::finish_graded(
-                    post::smooth_at(&*picture, frag.uv.x * picture.width as f32, frag.uv.y * picture.height as f32)
-                    &exposed.value
-                    post::Tonemap::numbered(tonemap)
-                    grade
-                    frag.position.xy
-                    frag.uv
-                    aspect
-                )
-            )
+            let across = picture.width
+            let down = picture.height
+            let aspect = across as f32 / (down as f32).max(1.0)
+            if self.shown.width != across || self.shown.height != down { gpu.resize(&mut self.shown, across, down) }
+            {
+                let exposure = &exposed.value
+                self.curve.fill(gpu, &mut self.shown, (p) => {
+                    let uv = vec2((p.x as f32 + 0.5) / across as f32, (p.y as f32 + 0.5) / down as f32)
+                    let screen = post::graded_light(picture.get(p), exposure, post::Tonemap::numbered(tonemap), grade, uv, aspect)
+                    vec4(screen.x, screen.y, screen.z, 1.0)
+                })
+            }
+            let shown = self.shown
+            gpu.fullscreen((frag) => post::grained(shown.sample(frag.uv).xyz, frag.position.xy))
         }
         self.time.end(gpu)
     }

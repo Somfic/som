@@ -89,11 +89,19 @@ pub fn finish_graded(
     pixel: Vec2
     uv: Vec2
     aspect: f32
-) -> Color<Translucent> {
+) -> Color<Translucent> = grained(graded_light(light, exposure, tonemap, grade, uv, aspect), pixel)
+
+/// `finish_graded` but for the grain: the amounts a screen is given for `light`, which a picture made at less than the window's size is blown up from before
+/// it's `grained` at the window's pixels.
+pub fn graded_light(light: Vec4, exposure: &gpu::Buffer<f32>, tonemap: Tonemap, grade: Grade, uv: Vec2, aspect: f32) -> Vec3 {
     let bright = light.xyz / light.w.max(1.0) * (exposure.clamped(0) * (grade.exposure * 0.6931472).exp())
     let balanced = white_balanced(bright, grade.temperature, grade.tint)
     let screen = tonemap.apply(balanced as Color<Linear>).to_screen() as Vec3
-    let graded = graded_screen(screen, grade, edge_of(uv, aspect))
+    graded_screen(screen, grade, edge_of(uv, aspect))
+}
+
+/// `screen`, a screen's amounts, with the little noise at `pixel` that keeps a slow gradient from banding.
+pub fn grained(screen: Vec3, pixel: Vec2) -> Color<Translucent> {
     let grain = (noise::gradient(pixel) + noise::gradient(pixel + vec2(47.0, 17.0)) - 1.0) / 255.0
-    rgba((graded + vec3(grain, grain, grain)) as Color, 1.0)
+    rgba((screen + vec3(grain, grain, grain)) as Color, 1.0)
 }
