@@ -390,6 +390,8 @@ impl Model {
             pbr.name = Share::share(&m.name)
             pbr.base_color_factor = vec4(m.diffuse.r, m.diffuse.g, m.diffuse.b, 1.0)
             pbr.metallic_factor = 0.0
+            // An OBJ doesn't say which of its surfaces are seen from behind (a curtain, a leaf), so each is seen from both sides.
+            pbr.double_sided = true
             let colour = picture_of(&mut pictures, &beside, &m.diffuse_map)
             if colour { pbr.base_color_texture = gltf::TextureRef { index: colour, tex_coord: 0, transform: none } }
             let mut material = Material { pbr }
