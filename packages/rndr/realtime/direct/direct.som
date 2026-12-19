@@ -504,10 +504,8 @@ impl pipeline::Pass<realtime::Frame> for DeferredDirect {
         let held = &self.held
         let rays = &frame.rays
         let surfaces = &frame.gbuffer.surfaces
-        // The sun's shadow as the pass made it and averaged it into the frames before, or the rays'.
-        let sun_seen = if frame.shadows.sun_filtered { frame.shadows.sun_history.latest() } else {
-            &frame.shadows.sun_seen
-        }
+        // The sun's shadow as its pass made it, averaged into the frames before and blown up to the picture's size, or the rays'.
+        let sun_seen = &frame.shadows.sun_seen
         // A kernel each for shadows by rays and by maps: the walk of the trees in one that never takes it costs it the
         // registers it would have, and the pixels it can work on at once.
         if lighting.mode == realtime::SHADOWS_BY_RAYS {

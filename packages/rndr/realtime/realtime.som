@@ -159,10 +159,11 @@ pub struct ShadowMaps {
     pub lights_on_gpu: gpu::Buffer<Caster>
     pub casters: List<Caster>
     pub local: gpu::DepthMap
-    /// How much of the sun each pixel sees, in `x`, when the shadows are rays (`shadows::SunRays`), as big as the window.
+    /// How much of the sun each pixel sees, in `x`, as big as the picture: from the rays (`shadows::SunRays`), or the soft shadow (`shadows::SunSoft`) blown up to
+    /// its size, which is what the deferred lighting reads when `sun_filtered`.
     pub sun_seen: gpu::Texture<Vec4, gpu::Half>
-    /// The soft shadow (`shadows::SunSoft`) before it is blurred, at half the size, and between its two blurs; the shadow of this frame averaged into the frames before, as big as the window (`before`, once the
-    /// frame is done), which is what the deferred lighting reads when `sun_filtered`: that pass made it this frame, not the rays.
+    /// The soft shadow before it is blurred, at half the size, and between its two blurs; and the shadow of this frame averaged into the frames before, at half
+    /// the size too (`before`, once the frame is done), which is blown up into `sun_seen`.
     pub sun_raw: gpu::Texture<Vec4, gpu::Half>
     pub sun_blurred: gpu::Texture<Vec4, gpu::Half>
     pub sun_history: gpu::History<gpu::Texture<Vec4, gpu::Half>>

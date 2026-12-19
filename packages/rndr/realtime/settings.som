@@ -276,7 +276,7 @@ impl GraphicsSettings {
             ambient_occlusion: AmbientOcclusion::Ssao
             global_illumination: GlobalIllumination::Sky
             reflections: Reflections::Sky(Quality::Low)
-            shadows: Shadows::Cascaded(Cascades { quality: Quality::Low, softness: 1.0, denoise: false })
+            shadows: Shadows::Cascaded(Cascades { quality: Quality::Low, softness: 1.0, denoise: true })
             volumetrics: Volumetrics::Fog
             subsurface: Subsurface::Translucency
             render_scale: resolution::RenderScale::ThreeQuarters

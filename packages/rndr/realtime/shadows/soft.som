@@ -114,6 +114,7 @@ fn blurred(
 fn upsampled(
     p: Vec2i
     from: &gpu::Texture<Vec4, gpu::Half>
+    values: &gpu::Texture<Vec4, gpu::Half>
     surfaces: &gbuffer::Surfaces
     eye: Vec3
     camera: gpu::Camera
@@ -144,13 +145,13 @@ fn upsampled(
             let w = (if dx == 0 { 1.0 - fx } else { fx }) * (if dy == 0 { 1.0 - fy } else { fy })
             let plane = (placed(camera, vec2i(q.x * 2, q.y * 2), other.z, width, height) - position).dot(normal).abs()
             if w > 0.0 && plane < BLUR_PLANE * far + 0.002 && normal.dot(unpack_coarse(other.w)) > BLUR_FACING {
-                total += w * other.x
+                total += w * values.get(q).x
                 weight += w
             }
         }
     }
     let seen = if weight > 0.0001 { total / weight } else {
-        from.get(vec2i(x0 as i32 + (if fx >= 0.5 { 1 } else { 0 }), y0 as i32 + (if fy >= 0.5 { 1 } else { 0 }))).x
+        values.get(vec2i(x0 as i32 + (if fx >= 0.5 { 1 } else { 0 }), y0 as i32 + (if fy >= 0.5 { 1 } else { 0 }))).x
     }
     vec4(seen, seen, seen, 1.0)
 }
@@ -268,15 +269,8 @@ impl pipeline::Pass<realtime::Frame> for SunSoft {
                 (p) => blurred(p, vec2i(0, 1), &*blurred_across, camera, width, height)
             )
         }
-        {
-            let blurred_down = &frame.shadows.sun_raw
-            self.up.fill(
-                gpu
-                &mut frame.shadows.sun_seen
-                (p) => upsampled(p, &*blurred_down, &*surfaces, eye, camera, width, height)
-            )
-        }
-        // This frame's share averaged into the frames before, reprojected to where each surface was; the history is dropped when the light or the model is not what it was.
+        // This frame's share averaged into the frames before at the half size, reprojected to where each surface was; the history is dropped when the light or the
+        // model is not what it was. Then blown up to the picture's size, by the blurred image's depths and normals.
         let now = realtime::Fingerprint::of(model)
         let towards = frame.shadows.cascades.towards
         let lit = realtime::light_print(&frame.lights)
@@ -288,35 +282,44 @@ impl pipeline::Pass<realtime::Frame> for SunSoft {
         self.seen = now
         self.lit = lit
         self.last_sun = towards
-        let mut step = gpu.step(&mut frame.shadows.sun_history, frame.counter)
+        let mut step = gpu.step(&mut frame.shadows.sun_history, frame.counter, wide, high)
         if changed { step.invalidate() }
         let fresh = step.fresh
         let limit = step.frames as f32
         let last_camera = frame.gbuffer.last_camera
+        let full_width = frame.shadows.sun_seen.width
+        let full_height = frame.shadows.sun_seen.height
         {
-            let this_frame = &frame.shadows.sun_seen
+            let this_frame = &frame.shadows.sun_raw
             let before = step.before
             let last = &frame.gbuffer.previous
-            self.settle.fill(
-                gpu
-                &mut step.now
-                (p) => indirect::accumulated(
+            self.settle.fill(gpu, &mut step.now, (p) => {
+                let full = vec2i((p.x * 2).min(full_width - 1), (p.y * 2).min(full_height - 1))
+                indirect::accumulated(
                     share_at(&*this_frame, p)
                     share_around(&*this_frame, p)
                     &before
                     &*last
-                    surfaces.sighting(p, last_camera)
+                    surfaces.sighting(full, last_camera)
                     last_camera
                     camera
-                    p
+                    full
                     fresh
                     .0
                     limit
-                    0
+                    1
                 )
+            })
+        }
+        let settled = step.finish()
+        {
+            let blurred_down = &frame.shadows.sun_raw
+            self.up.fill(
+                gpu
+                &mut frame.shadows.sun_seen
+                (p) => upsampled(p, &*blurred_down, &settled, &*surfaces, eye, camera, width, height)
             )
         }
-        step.finish()
         frame.shadows.sun_filtered = true
     }
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.look.ms(gpu)
