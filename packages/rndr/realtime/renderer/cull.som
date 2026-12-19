@@ -23,7 +23,7 @@ fn can_be_seen(lamp: scene::Light, camera: &gpu::Camera, aspect: f32) -> bool {
 }
 
 /// The lights of `lights` that are kept for a frame looking through `camera`, a picture `aspect` times as wide as it is high: the suns, and the lamps that can reach what is seen (`can_be_seen`), as many of them as
-/// `realtime::MOST_LIGHTS` leaves room for, the brightest at the camera if there are more (`shadows::lamp_rank`). In the order they were in.
+/// `realtime::MOST_LIGHTS` leaves room for, the brightest at the camera if there are more (`realtime::lamp_rank`). In the order they were in.
 mod fn cull_lights(lights: &List<scene::Light>, camera: &gpu::Camera, aspect: f32) -> List<scene::Light> {
     let mut seen: List<scene::Light> = List::with_capacity(lights.len)
     let mut suns = 0
@@ -36,7 +36,7 @@ mod fn cull_lights(lights: &List<scene::Light>, camera: &gpu::Camera, aspect: f3
     if seen.len - suns <= room { return seen }
     // Too many: the rank each lamp has, and the one the last that is kept has.
     let mut ranks: List<f32> = List::empty()
-    for lamp in &seen { if lamp.kind != scene::DIRECTIONAL { ranks.push(-shadows::lamp_rank(lamp, camera.eye)) } }
+    for lamp in &seen { if lamp.kind != scene::DIRECTIONAL { ranks.push(-realtime::lamp_rank(lamp, camera.eye)) } }
     ranks.sort()
     let last = ranks.get(room.max(1) - 1) else return seen
     let cutoff = *last
@@ -45,7 +45,7 @@ mod fn cull_lights(lights: &List<scene::Light>, camera: &gpu::Camera, aspect: f3
     for lamp in &seen {
         if lamp.kind == scene::DIRECTIONAL {
             kept.push(lamp)
-        } else if lamps < room && -shadows::lamp_rank(lamp, camera.eye) <= cutoff {
+        } else if lamps < room && -realtime::lamp_rank(lamp, camera.eye) <= cutoff {
             lamps += 1
             kept.push(lamp)
         }

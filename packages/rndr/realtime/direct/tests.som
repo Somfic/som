@@ -44,14 +44,30 @@ fn lights_of(words: &List<u32>, tile_x: i32, tile_y: i32, depth: f32) -> List<u3
     let base = cluster * realtime::CLUSTER_WORDS
     let mut out: List<u32> = List::empty()
     let count = *(words.get(base) else @fail "a cluster")
-    for k in 0..count { out.push(*(words.get(base + 1 + k as usize) else @fail "its light")) }
+    for k in 0..count { out.push(*(words.get(base + 1 + k as usize) else @fail "its light") & realtime::CLUSTER_INDEX) }
     out
+}
+
+/// How many of the lamps of the tile `tile_x`, `tile_y` (4 by 3 tiles), counting every slice of depth, are marked as in the first slice they are in: what a ray through the slices counts them by.
+fn firsts_in(words: &List<u32>, tile_x: i32, tile_y: i32) -> i32 {
+    let mut firsts = 0
+    for s in 0..realtime::SLICES {
+        let base = (((tile_y * 4 + tile_x) * realtime::SLICES + s) as usize) * realtime::CLUSTER_WORDS
+        let count = *(words.get(base) else @fail "a cluster")
+        for k in 0..count {
+            if *(words.get(base + 1 + k as usize) else @fail "its light") & realtime::CLUSTER_FIRST != 0 { firsts += 1 }
+        }
+    }
+    firsts
 }
 
 @test
 fn the_slices_of_depth_go_from_the_near_to_the_far_in_steps_each_as_deep_again() {
     assert(slice_of(0.0) == 0 && slice_of(realtime::CLUSTER_NEAR) == 0, "the nearest")
-    assert(slice_of(realtime::CLUSTER_FAR * 0.999) == realtime::SLICES - 1, "the last: {slice_of(realtime::CLUSTER_FAR * 0.999)}")
+    assert(
+        slice_of(realtime::CLUSTER_FAR * 0.999) == realtime::SLICES - 1
+        "the last: {slice_of(realtime::CLUSTER_FAR * 0.999)}"
+    )
     assert(slice_of(realtime::CLUSTER_FAR * 100.0) == realtime::SLICES - 1, "and on past it")
     let mut before = 0
     let mut depth: f32 = 0.1
@@ -70,7 +86,10 @@ fn a_lamp_is_in_the_clusters_it_reaches_and_in_no_others_and_the_sun_is_in_all()
     lamps.push((vec3(0.0, 0.0, -10.0), 1.0))
     let words = clustered(&lamps)
     let there = lights_of(&words, 1, 1, 10.0)
-    assert(there.len == 2 && there[0] == 0 && there[1] == 1, "in the middle at ten metres: the sun and the lamp: {there.len}")
+    assert(
+        there.len == 2 && there[0] == 0 && there[1] == 1
+        "in the middle at ten metres: the sun and the lamp: {there.len}"
+    )
     let right = lights_of(&words, 2, 1, 10.0)
     assert(right.len == 2, "and the tile beside it: {right.len}")
     let corner = lights_of(&words, 0, 0, 10.0)
@@ -103,4 +122,21 @@ fn a_lamp_behind_the_camera_or_off_to_the_side_is_in_no_cluster_and_one_that_rea
             assert(round, "the one round the camera is in tile {tile_x}, {tile_y}")
         }
     }
+}
+
+@test
+fn a_lamp_in_several_slices_of_a_tile_is_the_first_in_one_of_them_for_a_ray_to_count_it_by() {
+    // Six metres across and nine to eleven metres ahead: in more than one slice of depth, and over more than one tile.
+    let mut lamps: List<(Vec3, f32)> = List::empty()
+    lamps.push((vec3(0.0, 0.0, -10.0), 3.0))
+    let words = clustered(&lamps)
+    let mut slices = 0
+    for s in 0..realtime::SLICES {
+        let base = (((1 * 4 + 1) * realtime::SLICES + s) as usize) * realtime::CLUSTER_WORDS
+        if *(words.get(base) else @fail "a cluster") > 1 { slices += 1 }
+    }
+    assert(slices > 1, "the lamp is in more than one slice: {slices}")
+    assert(firsts_in(&words, 1, 1) == 1, "and the first in one: {firsts_in(&words, 1, 1)}")
+    assert(firsts_in(&words, 2, 1) == 1, "in the tile beside it too, which it reaches: {firsts_in(&words, 2, 1)}")
+    assert(firsts_in(&words, 0, 0) == 0, "and none in the corner, which it doesn't: {firsts_in(&words, 0, 0)}")
 }

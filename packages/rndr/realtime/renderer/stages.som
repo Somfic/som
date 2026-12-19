@@ -94,6 +94,8 @@ mod fn indirect_stage(gpu: &mut wgpu::Gpu) -> pipeline::Stage<realtime::Frame> {
 /// The light of the lights themselves on each pixel.
 mod fn direct_stage(gpu: &mut wgpu::Gpu) -> pipeline::Stage<realtime::Frame> {
     let mut stage: pipeline::Stage<realtime::Frame> = pipeline::Stage::new("direct")
+    gpu.set_owner("pass: BinLights")
+    stage.add(direct::BinLights::new())
     let mut lighting: pipeline::Slot<realtime::Frame> = pipeline::Slot::new("lighting")
     gpu.set_owner("pass: ForwardDirect")
     lighting.add(direct::ForwardDirect::new(gpu))

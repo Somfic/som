@@ -41,23 +41,30 @@ mod fn lamp_halo(
     lamp.color * share
 }
 
-/// The haloes of the `count` lights that aren't the sun (`sun` being its place among them) together (`lamp_halo`).
+/// The haloes of the lights that aren't the sun together (`lamp_halo`): those of the lights the ray from `eye` along `dir` for `distance` passes the clusters of (`direct::ray_lights`) over pixel `p`, each once.
 fn lamp_halos(
     fog: &scene::Fog
     lights: &gpu::Buffer<realtime::Caster>
-    count: u32
-    sun: u32
+    lighting: &direct::Lighting
+    p: Vec2i
     eye: Vec3
     dir: Vec3
     distance: f32
     clock: f32
 ) -> Color<Linear> {
     let mut light = linear(0.0, 0.0, 0.0)
-    for i in 0..count {
-        if i == sun { continue }
-        let lamp = lights.clamped(i as usize).light
-        if lamp.kind == scene::DIRECTIONAL { continue }
-        light += lamp_halo(fog, lamp, eye, dir, distance, clock)
+    let ahead = distance * dir.dot(lighting.forward)
+    for s in 0..direct::ray_slices(lighting, ahead) {
+        let cluster = direct::ray_cluster(lighting, p, s)
+        for k in 0..direct::listed(lighting, cluster) {
+            let entry = direct::entry_at(lighting, cluster, k)
+            if entry & realtime::CLUSTER_FIRST == 0 { continue }
+            let i = entry & realtime::CLUSTER_INDEX
+            if i == lighting.sun { continue }
+            let lamp = lights.clamped(i as usize).light
+            if lamp.kind == scene::DIRECTIONAL { continue }
+            light += lamp_halo(fog, lamp, eye, dir, distance, clock)
+        }
     }
     light
 }
@@ -93,6 +100,7 @@ fn seen_halos(
     fog: &scene::Fog
     lights: &gpu::Buffer<realtime::Caster>
     lighting: &direct::Lighting
+    p: Vec2i
     scene: &ray::Traced
     eye: Vec3
     dir: Vec3
@@ -103,33 +111,48 @@ fn seen_halos(
 ) -> Color<Linear> {
     let mut light = linear(0.0, 0.0, 0.0)
     let lift = fog.range * 0.002
-    for i in 0..lighting.count {
-        if i == lighting.sun { continue }
-        let caster = lights.clamped(i as usize)
-        let lamp = caster.light
-        if lamp.kind == scene::DIRECTIONAL { continue }
-        let mut halo = lamp_halo(fog, lamp, eye, dir, distance, clock)
-        if lighting.mode != realtime::SHADOWS_OFF {
-            // Not worth a lookup, and not worth showing: left out, not left unshaded, which a lamp behind a wall would show.
-            if halo.r + halo.g + halo.b <= floor { continue }
-            let point = halo_sample(fog, lamp, eye, dir, distance, lift, noise::shifted(u, i as f32 * noise::GOLDEN))
-            halo = halo * (if caster.layer >= 0 { lamp_seen(lighting, scene, caster, point) } else {
-                lamp_by_trace(scene, caster, point)
-            })
+    let ahead = distance * dir.dot(lighting.forward)
+    for s in 0..direct::ray_slices(lighting, ahead) {
+        let cluster = direct::ray_cluster(lighting, p, s)
+        for k in 0..direct::listed(lighting, cluster) {
+            let entry = direct::entry_at(lighting, cluster, k)
+            if entry & realtime::CLUSTER_FIRST == 0 { continue }
+            let i = entry & realtime::CLUSTER_INDEX
+            if i == lighting.sun { continue }
+            let caster = lights.clamped(i as usize)
+            let lamp = caster.light
+            if lamp.kind == scene::DIRECTIONAL { continue }
+            let mut halo = lamp_halo(fog, lamp, eye, dir, distance, clock)
+            if lighting.mode != realtime::SHADOWS_OFF {
+                // Not worth a lookup, and not worth showing: left out, not left unshaded, which a lamp behind a wall would show.
+                if halo.r + halo.g + halo.b <= floor { continue }
+                let point = halo_sample(
+                    fog
+                    lamp
+                    eye
+                    dir
+                    distance
+                    lift
+                    noise::shifted(u, i as f32 * noise::GOLDEN)
+                )
+                halo = halo * (if caster.layer >= 0 { lamp_seen(lighting, scene, caster, point) } else {
+                    lamp_by_trace(scene, caster, point)
+                })
+            }
+            light += halo
         }
-        light += halo
     }
     light
 }
 
 /// What the air does to the ray from `eye` along `dir` (a length of 1) for `distance`: in `x`, `y` and `z` the light it scatters into the ray, in `w` how
 /// much of the light at the end of the ray gets through it. The sun's and the sky's light as if nothing were in their way, and a halo for each of the
-/// `count` lights that isn't the sun, `sun` being the sun's place among them.
+/// light of the clusters the ray goes through, in pixel `p`, that isn't the sun (`lamp_halos`).
 pub fn analytic_air(
     sky: &scene::Sky
     lights: &gpu::Buffer<realtime::Caster>
-    count: u32
-    sun: u32
+    lighting: &direct::Lighting
+    p: Vec2i
     scale: f32
     eye: Vec3
     dir: Vec3
@@ -150,7 +173,7 @@ pub fn analytic_air(
         + linear(ambient.x, ambient.y, ambient.z) * scale
     light = light * (taken * fog.albedo)
     // The lamps' haloes.
-    light += lamp_halos(&fog, lights, count, sun, eye, dir, distance, 0.0)
+    light += lamp_halos(&fog, lights, lighting, p, eye, dir, distance, 0.0)
     vec4(light.r, light.g, light.b, kept)
 }
 
@@ -180,8 +203,7 @@ impl pipeline::Pass<realtime::Frame> for AnalyticFog {
         let lights = &frame.shadows.lights_on_gpu
         let sky = frame.sky
         let camera = frame.camera
-        let count = frame.lights.len as u32
-        let sun = frame.shadows.sun
+        let lighting = direct::lighting_of(frame)
         let scale = frame.ambient
         let across = frame.output.picture.width as f32
         let down = frame.output.picture.height as f32
@@ -190,7 +212,7 @@ impl pipeline::Pass<realtime::Frame> for AnalyticFog {
             let distance = if surfaces.part(p) == 0 { sky.fog.range } else {
                 (surfaces.position(p) - camera.eye).length
             }
-            let air = analytic_air(&sky, &*lights, count, sun, scale, camera.eye, dir, distance)
+            let air = analytic_air(&sky, &*lights, &lighting, p, scale, camera.eye, dir, distance)
             vec4(was.x * air.w + air.x, was.y * air.w + air.y, was.z * air.w + air.z, was.w)
         })
     }
@@ -706,6 +728,7 @@ impl pipeline::Pass<realtime::Frame> for FroxelFog {
                     &sky.fog
                     &*lights
                     &lighting
+                    p
                     &rays.scene
                     camera.eye
                     dir

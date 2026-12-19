@@ -38,11 +38,13 @@ fn outside_light(
     lights: &gpu::Buffer<realtime::Caster>
     lighting: &direct::Lighting
     scene: &ray::Traced
+    cluster: i32
     rng: &mut Random
 ) -> Vec3 {
     let mut total = vec3(0.0, 0.0, 0.0)
     let origin = point + normal * lighting.lift * 4.0
-    for i in 0..lighting.count {
+    for k in 0..direct::listed(lighting, cluster) {
+        let i = direct::light_at(lighting, cluster, k)
         let caster = lights.clamped(i as usize)
         let lamp = caster.light
         let (l, mut reach) = direct::toward_light(caster, point)
@@ -88,6 +90,8 @@ fn through_rays(
     // The way in starts a little inside the surface, so that it isn't found where it starts.
     let start = g.position - normal * (lighting.lift * 4.0 + 0.0005 * away.length)
     let mut rng = Random::new(p.x as u32, p.y as u32, frame + 31337)
+    // The lights that reach the surface the pixel shows, which are the ones that reach where the light comes out of it, a little way in.
+    let cluster = direct::cluster_of(lighting, p, g.position)
     let medium = pbr::Medium::of(params)
     let mut total = dark
     for _ in 0..rays {
@@ -96,7 +100,16 @@ fn through_rays(
         let found = scene.trace(first) else continue
         let d1 = found.t
         let out_at = first.at(d1)
-        let out_light = outside_light(out_at, outward(found, in_way), materials, lights, lighting, scene, &mut rng)
+        let out_light = outside_light(
+            out_at
+            outward(found, in_way)
+            materials
+            lights
+            lighting
+            scene
+            cluster
+            &mut rng
+        )
         if !(s.blur > 0.0 && medium.scatters) {
             // Only let through: the colour of it and how much, as `lit_through` has it.
             let through = params.albedo * s.kept * s.through
@@ -128,6 +141,7 @@ fn through_rays(
                 lights
                 lighting
                 scene
+                cluster
                 &mut rng
             )
             let once = vec3(
