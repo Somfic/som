@@ -86,9 +86,7 @@ impl pipeline::Pass<realtime::Frame> for Diffusion {
         let rays = &frame.rays
         let surfaces = &frame.gbuffer.surfaces
         let previous = &frame.gbuffer.previous
-        let sun_seen = if frame.shadows.sun_filtered { frame.shadows.sun_history.latest() } else {
-            &frame.shadows.sun_seen
-        }
+        let sun_seen = &frame.shadows.sun_seen
         let sky_light = &frame.indirect.diffuse
         self.matte.fill(
             gpu
