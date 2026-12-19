@@ -55,7 +55,7 @@ fn toon_light(
 ) -> Vec4 {
     if g.part == 0 {
         let looking = camera.pixel_direction(p.x as f32, p.y as f32, across, down)
-        let light = sky.background(looking)
+        let light = sky.background(looking, 1.0)
         return vec4(light.x, light.y, light.z, 1.0)
     }
     let away = g.position - camera.eye

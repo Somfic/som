@@ -95,7 +95,7 @@ fn matte_exposure(lit: f32, sky_diffuse: f32, sky_only: bool, sky_weight: f32) -
     exposure.adapt_matte(
         &mut gpu
         &Metered { direct, diffuse, sky, camera }
-        Metering { sky: sky_weight, dimming: 0.0 }
+        Metering { sky: sky_weight, dimming: 0.0, to_dark: 1.0, to_light: 1.0, night_sight: 0.0 }
         100.0
     )
     let mut got: List<f32> = List::empty()
@@ -159,4 +159,39 @@ fn a_history_averages_up_to_its_frames_which_can_change_and_starts_over_where_it
     assert(fresh && near(blend, 1.0), "one dropped is all of it: {blend}")
     let (fresh, blend) = turn(&mut gpu, &mut history, 11, false)
     assert(!fresh && near(blend, 0.5), "and averages again after: {blend}")
+}
+
+/// The exposure and the opening of the eyes after `seconds` of a view that is the matte light `lit` everywhere, as `Metering::default()` has it.
+fn adapted_to(lit: f32, seconds: f32) -> (f32, f32) {
+    let mut gpu = wgpu::Gpu::headless()
+    let mut direct: gpu::Texture<Vec4, gpu::Half> = gpu.blank(16, 16)
+    let mut diffuse: gpu::Texture<Vec4, gpu::Half> = gpu.blank(16, 16)
+    gpu.fill(&mut direct, (p) => vec4(lit, lit, lit, 1.0))
+    gpu.fill(&mut diffuse, (p) => vec4(0.0, 0.0, 0.0, 1.0))
+    let sky: gpu::Cube<Color<Translucent, Linear>> = gpu.cube(4, 1)
+    let camera = gpu::Camera::looking(vec3(0.0, 0.0, 0.0), vec3(1.0, 0.0, 0.0))
+    let mut exposure = Exposure::new(&mut gpu)
+    exposure.adapt_matte(&mut gpu, &Metered { direct, diffuse, sky, camera }, Metering::default(), seconds)
+    let mut value: List<f32> = List::empty()
+    value.push(0.0)
+    gpu.read(&exposure.value, value.as_slice_mut())
+    let mut open: List<f32> = List::empty()
+    open.push(0.0)
+    gpu.read(&exposure.open, open.as_slice_mut())
+    (*(value.get(0) else @fail "no exposure"), *(open.get(0) else @fail "no opening"))
+}
+
+@test
+fn in_the_dark_the_eyes_open_to_the_stars_slowly_and_the_picture_is_hardly_brightened() {
+    // A view a thousand times darker than daylight's, 0.0003 against 0.25: after a long time the eyes are many times as open as by day, and the exposure
+    // is only a little more than it would be for a middle grey of a night (`KEY` over the light is 400).
+    let (settled, open) = adapted_to(0.0003, 300.0)
+    assert(open > 16.0, "the eyes open: {open}")
+    assert(settled < 20.0, "the picture isn't brightened to a day: {settled}")
+    // After a few seconds only a little of the way, so that the stars come out one after another: more than by day, far from all of it.
+    let (_, early) = adapted_to(0.0003, 3.0)
+    assert(early > 1.2 && early < open * 0.5, "a few seconds in: {early} of {open}")
+    // By day they stay shut.
+    let (_, day) = adapted_to(0.5, 300.0)
+    assert(day < 1.01, "by day: {day}")
 }

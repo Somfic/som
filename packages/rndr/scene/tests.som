@@ -194,7 +194,7 @@ fn the_moon_lights_the_night_and_the_sun_the_day() {
     )
     let moonlit = sky_light(vec3(0.0, 1.0, 0.0), night, look, &Marched::of(look))
     assert(
-        moonlit.z > moonless.z * 2.0 && moonlit.z > moonlit.x
+        moonlit.z > moonless.z * 1.2 && moonlit.z > moonlit.x
         "overhead without {moonless.z}, with {moonlit.x} {moonlit.z}"
     )
 }

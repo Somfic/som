@@ -84,9 +84,9 @@ pub @const SUN_LIGHT: Color<ColorSpace::Linear> = linear(1.0, 0.93, 0.8) * 1.5
 @const LATITUDE: f32 = 0.87
 
 /// The stars: how many cells a length of 1 of the way to the sky is cut into, each with a star in it or none
-/// (`STAR_SHARE` of them have one), and how wide one is, as the radius of its blur in radians.
+/// (`STAR_SHARE` of them have one: about nine thousand over the whole sky, as many as eyes tell apart), and how wide one is, as the radius of its blur in radians.
 @const STAR_CELLS: f32 = 240.0
-@const STAR_SHARE: f32 = 0.1
+@const STAR_SHARE: f32 = 0.012
 @const STAR_RADIUS: f32 = 0.0008
 
 /// How bright the faintest star is and the brightest can be: between, as many again for each step fainter as the sky
@@ -151,7 +151,7 @@ impl SkyLook {
         warm: vec3(1.0, 0.6, 0.35)
         saturation: 1.0
         disc: 1.0
-        moonlight: 0.04
+        moonlight: 0.005
         night: vec3(0.55, 0.7, 1.0)
         moon: 0.12
         moon_width: 0.04
@@ -878,7 +878,9 @@ impl Sky {
     /// of them below the horizon. Not what a ray that escapes finds (`cube`, whose clouds are as coarse as it): the
     /// disc's light is the sun's, which a surface has from the sun itself, and the stars and the moon's face are too
     /// small to light anything.
-    pub fn background(&self, dir: Vec3) -> Vec3 {
+    ///
+    /// `sight` is how many times more of the stars' light the eyes take in than by day (`post::Exposure::open`, 1 for as by day): the sky stays as it is, and the stars come out of it.
+    pub fn background(&self, dir: Vec3, sight: f32) -> Vec3 {
         // With no clouds the cube's sharpest level is the clear sky (`clear` isn't made).
         let cloudless = .clouds.technique == CloudTechnique::Off as i32
         let behind = if cloudless { .cube.sample_lod(dir, 0.0) as Vec4 } else { .clear.sample_lod(dir, 0.0) as Vec4 }
@@ -893,7 +895,7 @@ impl Sky {
         if .look.stars > 0.0 {
             let high = (dir.y / 0.15).clamp(0.0, 1.0)
             let behind = sky.x * 0.2126 + sky.y * 0.7152 + sky.z * 0.0722
-            seen = seen + stars_along(dir, bodies, .look.stars, behind, .look.star_contrast) * high
+            seen = seen + stars_along(dir, bodies, .look.stars * sight, behind, .look.star_contrast) * high
         }
         let face = moon_along(dir, bodies, .look, &.air)
         if face.w > 0.0 {
