@@ -13,7 +13,7 @@ use tria
 // [ and ] change the scene. The number keys pick what the picture shows: 1 the real-time renderer
 // (`packages/rndr/realtime`: a shadow map of the sun, then every pixel lit as it is drawn, by the sun and by the
 // lights a glTF has), 2 the scene path traced, and the rest the maps of what the G-buffer holds
-// (`packages/rndr/debug`: colours, normals, depth, parts, triangles, roughness, metal, occlusion, what's
+// (`packages/rndr/debug`: colours, normals, depth, parts, faces, roughness, metal, occlusion, what's
 // emitted; the panel lists them all). The path tracer's bounces go more or fewer with the up and down arrows, N denoising it or not, and T smoothing it
 // over frames (`post::antialiased`) while the camera moves. Tab gives the mouse to the camera (Escape takes it back),
 // which W, A, S and D then fly (Space up, Shift down, Control faster). P saves what's on the
@@ -333,7 +333,7 @@ fn pixel(camera: gpu::Camera, x: usize, y: usize) -> ray::Ray {
 }
 
 /// Whether the CPU's ray, `hit`, and the G-buffer's pixel, `got`, agree: 0 if they don't, 1 if
-/// both see the sky, 2 if both see the same part as far away, 3 if the same triangle of it too.
+/// both see the sky, 2 if both see the same part as far away.
 /// The ray tracer sees a leaf's whole surface where the G-buffer cuts it out by its mask, so
 /// a few pixels of foliage differ.
 fn agreement(got: gbuffer::Surface, hit: ray::Hit?, eye: Vec3) -> i32 {
@@ -343,25 +343,21 @@ fn agreement(got: gbuffer::Surface, hit: ray::Hit?, eye: Vec3) -> i32 {
     }
     let far = (got.position - eye).length
     return 0 if got.part != hit.tag + 1 || (far - hit.t).abs() > 0.002 * hit.t.max(1.0)
-    if got.triangle == hit.triangle { 3 } else { 2 }
+    2
 }
 
 /// Says how many pixels of the G-buffer, `seen`, the CPU's own rays agree with.
 fn check(seen: &List<gbuffer::Surface>, scene: &ray::Scene, camera: gpu::Camera) {
     let packed = scene.packed()
     let mut agree = 0
-    let mut triangles = 0
     for y in 0..HEIGHT {
         for x in 0..WIDTH {
             let got = seen.get(y * WIDTH + x) else continue
             let result = agreement(*got, packed.trace(pixel(camera, x, y)), camera.eye)
             if result > 0 { agree += 1 }
-            if result == 3 { triangles += 1 }
         }
     }
-    println(
-        "GPU's G-buffer and CPU agree on {agree} of {WIDTH * HEIGHT} pixels, {triangles} of them on the same triangle"
-    )
+    println("GPU's G-buffer and CPU agree on {agree} of {WIDTH * HEIGHT} pixels")
 }
 
 /// A pixel with nothing in it, for a list to be read into.

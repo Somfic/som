@@ -46,7 +46,6 @@ pub struct Surface {
     /// (the camera's own movement is the camera's). What history that is kept from frame to frame is found by.
     pub motion: Vec3
     pub part: u32
-    pub triangle: u32
     /// The light it gives out of itself (`glow`), packed (`pack_glow`).
     pub glow: u32
     /// Words, as a render target takes at most 8 items: `albedo` (10 bits of each colour),
@@ -231,7 +230,6 @@ impl Surface {
             position: vec3(0.0, 0.0, 0.0)
             motion: vec3(0.0, 0.0, 0.0)
             part: 0
-            triangle: 0
             glow: 0
             first: words(0, 0, 0, 0)
             extra: words(0, 0, 0, 0)
@@ -763,7 +761,6 @@ pub fn project_skinned(c: scene::SkinnedCorner, d: &SkinnedDraw) -> gpu::Vertex<
 pub struct Written {
     pub motion: Vec3
     pub part: u32
-    pub triangle: u32
     pub glow: u32
     pub first: Vec4i
     pub extra: Vec4i
@@ -776,7 +773,6 @@ impl Surface {
     pub fn written(&self) -> Written = Written {
         motion: .motion
         part: .part
-        triangle: .triangle
         glow: .glow
         first: .first
         extra: .extra
@@ -964,7 +960,6 @@ pub fn surface(p: Passed, draw: &Draw) -> Surface {
         position: p.position
         motion: p.position - p.before
         part: p.part
-        triangle: p.triangle
         glow: pack_glow(glow as Vec3)
         first: words(
             pack_colour((texel.rgb.to_linear() * draw.tint) as Vec3 * p.color * stone_shade(draw, uv, uv1, &g))
@@ -1398,7 +1393,6 @@ pub struct Surfaces {
     pub view: gpu::Buffer<View>
     pub motion: gpu::Texture<Vec4>
     pub part: gpu::Texture<u32>
-    pub triangle: gpu::Texture<u32>
     pub glow: gpu::Texture<u32>
     pub first: gpu::Texture<Vec4i>
     pub extra: gpu::Texture<Vec4i>
@@ -1410,7 +1404,6 @@ impl wgpu::Targets for Surfaces {
         view: gpu.buffer(1)
         motion: wgpu::Target::made(gpu, width, height)
         part: wgpu::Target::made(gpu, width, height)
-        triangle: wgpu::Target::made(gpu, width, height)
         glow: wgpu::Target::made(gpu, width, height)
         first: wgpu::Target::made(gpu, width, height)
         extra: wgpu::Target::made(gpu, width, height)
@@ -1421,7 +1414,6 @@ impl wgpu::Targets for Surfaces {
         if wgpu::Target::fitted(&mut self.depth, gpu, width, height) { resized = true }
         if wgpu::Target::fitted(&mut self.motion, gpu, width, height) { resized = true }
         if wgpu::Target::fitted(&mut self.part, gpu, width, height) { resized = true }
-        if wgpu::Target::fitted(&mut self.triangle, gpu, width, height) { resized = true }
         if wgpu::Target::fitted(&mut self.glow, gpu, width, height) { resized = true }
         if wgpu::Target::fitted(&mut self.first, gpu, width, height) { resized = true }
         if wgpu::Target::fitted(&mut self.extra, gpu, width, height) { resized = true }
@@ -1433,7 +1425,6 @@ impl wgpu::Targets for Surfaces {
         parts.push(wgpu::Target::part(&self.depth))
         parts.push(wgpu::Target::part(&self.motion))
         parts.push(wgpu::Target::part(&self.part))
-        parts.push(wgpu::Target::part(&self.triangle))
         parts.push(wgpu::Target::part(&self.glow))
         parts.push(wgpu::Target::part(&self.first))
         parts.push(wgpu::Target::part(&self.extra))
@@ -1505,7 +1496,6 @@ impl Surfaces {
             position: .position(p)
             motion: vec3(motion.x, motion.y, motion.z)
             part: .part.get(p)
-            triangle: .triangle.get(p)
             glow: .glow.get(p)
             first: .first.get(p)
             extra: .extra.get(p)
