@@ -23,10 +23,6 @@ use rndr::realtime
 use rndr::realtime::direct
 use rndr::realtime::indirect
 
-/// How many frames at most the blurred light is averaged over (`indirect::accumulated`): the more, the smoother the grain of the few places a pixel reads, and the longer a change
-/// of light takes to show.
-mod @const HISTORY: f32 = 12.0
-
 /// How far the blur reads from a pixel at most, in pixels: a material whose light goes further than that on the screen gets as much of it as that.
 mod @const MOST_REACH: f32 = 96.0
 

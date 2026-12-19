@@ -13,10 +13,10 @@ fn brightness(light: Vec3) -> f32 = light.x * 0.2126 + light.y * 0.7152 + light.
 
 /// A colour squeezed so that no brightness is far from the rest: a path traced picture's brightest
 /// pixel would otherwise outweigh everything it's blended with.
-fn squeezed(c: Vec3) -> Vec3 = c / (1.0 + brightness(c))
+pub fn squeezed(c: Vec3) -> Vec3 = c / (1.0 + brightness(c))
 
 /// A `squeezed` colour as it was.
-fn unsqueezed(t: Vec3) -> Vec3 = t / (1.0 - brightness(t)).max(0.0001)
+pub fn unsqueezed(t: Vec3) -> Vec3 = t / (1.0 - brightness(t)).max(0.0001)
 
 /// Pixel `p` of `current`, a picture of the surfaces `here` sees, blended with where its surface was
 /// in `history`, the picture a frame before: `blend` of this one, the rest of that, so that an

@@ -14,10 +14,6 @@
 @const BLUR_PLANE: f32 = 0.01
 @const BLUR_FACING: f32 = 0.9
 
-/// How many frames at most the soft shadow is averaged over, which reprojects (`indirect::accumulated`): the more, the smoother, and the longer a change of light takes to show (the history is dropped
-/// when the sun or the model changes).
-@const SUN_HISTORY: f32 = 8.0
-
 /// What the first kernel needs besides images: handles and the cascades alone, as a kernel captures.
 pub struct SoftHeld {
     pub map: gpu::DepthMap
@@ -153,6 +149,23 @@ fn share_at(raw: &gpu::Image<Vec4>, p: Vec2i) -> Vec3 {
     vec3(share, share, share)
 }
 
+/// What the samples round the pixel `p` of `raw` are, as `share_at` has them: from the lowest share to the highest, in each of the three numbers.
+fn share_around(raw: &gpu::Image<Vec4>, p: Vec2i) -> indirect::Around {
+    let first = post::squeezed(share_at(raw, p))
+    let mut low = first
+    let mut high = first
+    for dy in -1..2 {
+        for dx in -1..2 {
+            let x = (p.x + dx).clamp(0, raw.width as i32 - 1)
+            let y = (p.y + dy).clamp(0, raw.height as i32 - 1)
+            let near = post::squeezed(share_at(raw, vec2i(x, y)))
+            low = low.min(near)
+            high = high.max(near)
+        }
+    }
+    indirect::Around { low, high }
+}
+
 /// Makes `frame.shadows.sun_seen`: how much of the sun each pixel sees, from the cascades, when lighting is deferred and the cascades ask for it (`Cascades::denoise`): looked up at half
 /// the size with half the places a pixel looking itself up has, blurred across and down where the penumbra is wide, and blown up to the picture's size.
 pub struct SunSoft {
@@ -163,6 +176,8 @@ pub struct SunSoft {
     settle: wgpu::Span
     held: SoftHeld
     seen: realtime::Fingerprint
+    /// What the lamps were (`realtime::light_print`): the average of the sun's share is thrown away when they change.
+    lit: u64
     last_sun: Vec3
 }
 
@@ -177,6 +192,7 @@ impl SunSoft {
             held: SoftHeld { map: gpu.depth_map(1, 1, 1), cascades: realtime::SunCascades::empty(), step: 1.0 }
             seen: realtime::Fingerprint { triangles: 0, parts: 0, low: vec3(0.0, 0.0, 0.0), high: vec3(0.0, 0.0, 0.0) }
             last_sun: vec3(0.0, 1.0, 0.0)
+            lit: 0
         }
     }
 }
@@ -251,37 +267,43 @@ impl pipeline::Pass<realtime::Frame> for SunSoft {
         // This frame's share averaged into the frames before, reprojected to where each surface was; the history is dropped when the light or the model is not what it was.
         let now = realtime::Fingerprint::of(model)
         let towards = frame.shadows.cascades.towards
+        let lit = realtime::light_print(&frame.lights)
         let changed = !self.seen.is(&now)
+            || self.lit != lit
             || towards.x != self.last_sun.x
             || towards.y != self.last_sun.y
             || towards.z != self.last_sun.z
         self.seen = now
+        self.lit = lit
         self.last_sun = towards
-        let gone = frame.shadows.sun_history.begin(frame.counter, (image) => gpu.fit_points(image))
-        let fresh = gone || changed
+        let mut step = gpu.step(&mut frame.shadows.sun_history, frame.counter)
+        if changed { step.invalidate() }
+        let fresh = step.fresh
+        let limit = step.frames as f32
         let last_camera = frame.gbuffer.last_camera
         {
             let this_frame = &frame.shadows.sun_seen
-            let before = &frame.shadows.sun_history.before
+            let before = step.before
             let last = &frame.gbuffer.previous
             self.settle.fill(
                 gpu
-                &mut frame.shadows.sun_history.now
+                &mut step.now
                 (p) => indirect::accumulated(
                     share_at(&*this_frame, p)
-                    &*before
+                    share_around(&*this_frame, p)
+                    &before
                     &*last
                     surfaces.get(p)
                     last_camera
                     camera
                     p
                     fresh
-                    1.0
-                    SUN_HISTORY
+                    .0
+                    limit
                 )
             )
         }
-        frame.shadows.sun_history.end(frame.counter)
+        step.finish()
         frame.shadows.sun_filtered = true
     }
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.look.ms(gpu)

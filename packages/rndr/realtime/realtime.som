@@ -90,6 +90,12 @@ pub @const SHOW_LAYERS: i32 = 4
 /// How many pixels across and down the picture of the shadow map is.
 pub @const PICTURE_SIZE: i32 = 256
 
+/// How many frames at most the soft shadow of the sun is averaged over (`shadows/soft.som`): the more, the smoother, and the longer a change of light takes to show.
+pub @const SUN_FRAMES: u32 = 8
+
+/// How many frames at most the blurred light under surfaces is averaged over (`subsurface/`): the more, the smoother the grain of the few places a pixel reads, and the longer a change of light takes to show.
+pub @const SUBSURFACE_FRAMES: u32 = 12
+
 /// Everything a frame's passes share: what's asked of it (set by the application each frame), and what each stage makes and keeps, a
 /// struct for each: `gbuffer`, `shadows`, `indirect`, `output`.
 pub struct Frame {
@@ -379,7 +385,7 @@ impl Frame {
                 sun_seen: gpu.image(1, 1)
                 sun_raw: gpu.image(1, 1)
                 sun_blurred: gpu.image(1, 1)
-                sun_history: gpu::History::new(gpu.image(1, 1), gpu.image(1, 1))
+                sun_history: gpu::History::new(gpu.image(1, 1), gpu.image(1, 1), SUN_FRAMES)
                 sun_filtered: false
             }
             gbuffer: GBuffer {
@@ -419,7 +425,7 @@ impl Frame {
                 fixed: post::Exposure::new(gpu)
                 air: false
                 flat: false
-                subsurface: gpu::History::new(gpu.image(1, 1), gpu.image(1, 1))
+                subsurface: gpu::History::new(gpu.image(1, 1), gpu.image(1, 1), SUBSURFACE_FRAMES)
                 scattered: false
             }
             inspect: Inspect::new(gpu)

@@ -12,7 +12,7 @@
 @const REFLECT_FAINTEST: f32 = 0.08
 
 /// How many frames at most a reflection is the average of.
-@const REFLECT_HISTORY: f32 = 8.0
+@const REFLECT_FRAMES: u32 = 8
 
 /// The brightest a ray's light is, over what a surface is lit by at most.
 mod @const REFLECT_BRIGHTEST: f32 = 24.0
@@ -139,7 +139,7 @@ impl TracedReflection {
     pub fn new(gpu: &mut wgpu::Gpu) -> TracedReflection {
         TracedReflection {
             trace: wgpu::Span::new()
-            accumulator: Accumulator::new(gpu)
+            accumulator: Accumulator::new(gpu, REFLECT_FRAMES)
             apply: wgpu::Span::new()
             raw: gpu.image(1, 1)
             light: gpu.image(1, 1)
@@ -195,6 +195,7 @@ impl pipeline::Pass<realtime::Frame> for TracedReflection {
         self.accumulator.resolve(
             gpu
             model
+            &frame.lights
             frame.counter
             frame.camera
             &frame.gbuffer.surfaces
@@ -204,7 +205,6 @@ impl pipeline::Pass<realtime::Frame> for TracedReflection {
             &mut self.light
             0.0
             false
-            REFLECT_HISTORY
         )
         {
             let held = &frame.rays
