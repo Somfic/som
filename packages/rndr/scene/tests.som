@@ -673,3 +673,28 @@ fn a_clouds_shadow_is_dark_under_a_thick_one_and_none_where_the_sky_is_clear() {
         assert(off == 1.0, "{technique as i32}: no shadow without clouds")
     }
 }
+
+@test
+fn the_air_in_a_clouds_shadow_is_darker_towards_a_low_sun_and_not_without_clouds() {
+    let noon = vec3(0.3, 1.0, 0.15).normalized
+    let day = Bodies::at(noon, 17.4, 0.5)
+    let look = SkyLook::default()
+    let air = Marched::of(look)
+    let noise = noise::Worked {}
+    let clouds = Clouds::default().with_technique(CloudTechnique::Volumetric)
+    let flat = vec3(day.sun.x, 0.0, day.sun.z).normalized
+    let side = vec3(-flat.z, 0.0, flat.x)
+    let mut most: f32 = 0.0
+    let mut least: f32 = 1.0
+    for k in 0..24 {
+        let turn = (k as f32 - 12.0) * 0.05
+        let dir = (flat * turn.cos() + side * turn.sin() + vec3(0.0, 0.08, 0.0)).normalized
+        let share = shaded_by_clouds(dir, day, look, clouds, &air, &noise).z / sky_light(dir, day, look, &air).z
+        most = most.max(share)
+        least = least.min(share)
+        let clear = shaded_by_clouds(dir, day, look, Clouds::off(), &air, &noise)
+        assert(clear.x + clear.y + clear.z == 0.0, "no clouds, no shade")
+    }
+    assert(most > 0.2, "under a cloud, a fair share of the sky's light is lost: {most}")
+    assert(least < 0.05, "through a gap, almost none: {least}")
+}

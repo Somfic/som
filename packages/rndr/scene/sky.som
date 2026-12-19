@@ -346,10 +346,8 @@ fn scattered<A: Air>(dir: Vec3, sun: Vec3, look: SkyLook, air: &A) -> Vec3 {
     }
     let nu = dir.dot(sun)
     let dusk = look.dusk_of(sun)
-    // The aerosols' colour at dusk, as bright as grey, and their glow: the sharp one round the sun and the wide one.
-    let warm = look.warm / (look.warm.x * 0.2126 + look.warm.y * 0.7152 + look.warm.z * 0.0722).max(0.0001)
-    let tint = vec3(1.0, 1.0, 1.0) + (warm - vec3(1.0, 1.0, 1.0)) * (look.warmth * dusk)
-    let glow = mie_phase(nu, MIE_ASYMMETRY) + mie_phase(nu, look.glow_width) * (look.glow * dusk)
+    let tint = aerosol_tint(look, dusk)
+    let glow = aerosol_glow(look, dusk, nu)
     let mut seen = vec3(0.0, 0.0, 0.0)
     let mut through = vec3(1.0, 1.0, 1.0)
     let mut before = 0.0
@@ -379,6 +377,78 @@ fn scattered<A: Air>(dir: Vec3, sun: Vec3, look: SkyLook, air: &A) -> Vec3 {
         before = at
     }
     saturated(seen * look.brightness, 1.0 + (look.saturation - 1.0) * dusk)
+}
+
+/// The aerosols' colour at dusk (`dusk`, 0 to 1, as `SkyLook::dusk_of` has it), as bright as grey.
+fn aerosol_tint(look: SkyLook, dusk: f32) -> Vec3 {
+    let warm = look.warm / (look.warm.x * 0.2126 + look.warm.y * 0.7152 + look.warm.z * 0.0722).max(0.0001)
+    vec3(1.0, 1.0, 1.0) + (warm - vec3(1.0, 1.0, 1.0)) * (look.warmth * dusk)
+}
+
+/// How the aerosols scatter the sun's light to the eye at cosine `nu` from it: the sharp glow round the sun and, at dusk,
+/// the wide one.
+fn aerosol_glow(look: SkyLook, dusk: f32, nu: f32) -> f32 = mie_phase(nu, MIE_ASYMMETRY)
+    + mie_phase(nu, look.glow_width) * (look.glow * dusk)
+
+/// How many points along a way the clouds' shadow on the air is looked at (`shaded_by_clouds`), and how far along it
+/// at most, in metres.
+@const SHADED_STEPS: i32 = 16
+@const SHADED_FARTHEST: f32 = 40000.0
+
+/// The sun's light that the air along `dir` (a length of 1) would scatter towards the eye, but that the shadow of
+/// `clouds` keeps from it: the dark rays out from the sun between the light that comes through the gaps (crepuscular
+/// rays), to take from the clear sky. Scattered once, as `scattered` has it, from the eye to the clouds' base or
+/// `SHADED_FARTHEST`, whichever is nearer; the shadow at each point marched through the clouds towards the sun
+/// (`cloud_shadow_at`), the wind having taken them as far as `bodies`' hour says.
+mod fn shaded_by_clouds<A: Air, N: noise::Smooth>(
+    dir: Vec3
+    bodies: Bodies
+    look: SkyLook
+    clouds: Clouds
+    air: &A
+    noise: &N
+) -> Vec3 {
+    let sun = bodies.sun
+    if clouds.technique == CloudTechnique::Off as i32 || clouds.cover <= 0.0 || sun.y <= 0.0 {
+        return vec3(0.0, 0.0, 0.0)
+    }
+    let way = vec3(dir.x, dir.y.max(0.0), dir.z).normalized
+    let length = sphere_distance(way, clouds.height).min(SHADED_FARTHEST)
+    let r = GROUND_RADIUS + EYE_HEIGHT
+    let mu = way.y
+    let nu = way.dot(sun)
+    let dusk = look.dusk_of(sun)
+    let tint = aerosol_tint(look, dusk)
+    let glow = aerosol_glow(look, dusk, nu)
+    let towards = vec2(sun.x, sun.z) / sun.y
+    let step = length / SHADED_STEPS as f32
+    let mut lost = vec3(0.0, 0.0, 0.0)
+    let mut through = vec3(1.0, 1.0, 1.0)
+    for i in 0..SHADED_STEPS {
+        let middle = (i as f32 + 0.5) * step
+        let rt = (r * r + 2.0 * r * mu * middle + middle * middle).sqrt()
+        let height = rt - GROUND_RADIUS
+        let mu_s = (r * sun.y + middle * nu) / rt
+        let d = densities(height)
+        let e = extinction(d, look.ozone)
+        let here = vec3(-e.x, -e.y, -e.z) * step
+        let step_through = vec3(here.x.exp(), here.y.exp(), here.z.exp())
+        // The shadow over the point is the one on the ground where the way to the sun from there passes through it.
+        let ground = vec2(way.x, way.z) * middle - towards * height
+        let shade = 1.0 - cloud_shadow_at(ground, sun, bodies, clouds, noise)
+        if shade > 0.0 {
+            let once = (RAYLEIGH * (d.x * rayleigh_phase(nu)) + tint * (MIE_SCATTER * d.y * glow))
+                * sun_through(air, rt, mu_s)
+            let kept = vec3(
+                (1.0 - step_through.x) / e.x.max(0.0000001)
+                (1.0 - step_through.y) / e.y.max(0.0000001)
+                (1.0 - step_through.z) / e.z.max(0.0000001)
+            )
+            lost = lost + through * once * kept * shade
+        }
+        through = through * step_through
+    }
+    lost * (SUN_TOP * f32::PI * look.brightness)
 }
 
 /// The atmosphere's light along `dir`, a length of 1, with the sun the way `sun` is (a length of 1) and `look`: the
@@ -887,9 +957,16 @@ fn square(c: Square, s: &Side) -> gpu::Vertex<Vec2> {
     }
 }
 
-/// A pixel of a side of the first cube: the sky itself along its direction.
+/// A pixel of a side of the first cube: the sky itself along its direction, with the rays of the clouds over it.
 fn made(uv: Vec2, s: &Side) -> Color<ColorSpace::Linear> {
-    let light = light_of(s.kind, face_direction(s.face, uv).normalized, s.bodies, s.look, &s.air)
+    let dir = face_direction(s.face, uv).normalized
+    let mut light = light_of(s.kind, dir, s.bodies, s.look, &s.air)
+    // Under clouds, the air in their shadow is darker: the rays from the sun through their gaps.
+    if s.kind == SkyKind::Atmosphere as i32 && dir.y >= 0.0 {
+        // No more than most of each colour, so the shade keeps the sky's hue where it is strong.
+        let lost = shaded_by_clouds(dir, s.bodies, s.look, s.clouds, &s.air, &s.lattice) * s.clouds.rays
+        light = light - lost.min(light * 0.7)
+    }
     linear(light.x, light.y, light.z)
 }
 

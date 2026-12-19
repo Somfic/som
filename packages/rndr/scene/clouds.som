@@ -59,6 +59,9 @@ pub struct Clouds {
     /// How far across the square their shadow on the ground is worked out over, round the world's middle, in metres
     /// (`CloudShadow`, `SHADOW_PIXELS` across): past it, the shadow is as at its edge. 0 for no shadow.
     pub shadow_extent: f32
+    /// How dark their shadow makes the air under them, seen from far off as rays out from the sun between the light
+    /// through their gaps: 1 as much as the air would lose, more to make them stand out, 0 for none.
+    pub rays: f32
 }
 
 impl Clouds {
@@ -81,6 +84,7 @@ impl Clouds {
         light_steps: 6
         resolution: 512
         shadow_extent: 6000.0
+        rays: 3.0
     }
 
     /// None: what a sky without clouds has, which draws nothing for them.
@@ -116,7 +120,7 @@ fn remap(v: f32, low: f32, high: f32, to_low: f32, to_high: f32) -> f32 = to_low
 
 /// How far along `dir` (a length of 1) from the eye a sphere round the earth's middle `height` metres over the ground
 /// (over the eye) is: (r + h)^2 - r^2 worked out so it doesn't lose its digits.
-fn sphere_distance(dir: Vec3, height: f32) -> f32 {
+mod fn sphere_distance(dir: Vec3, height: f32) -> f32 {
     let r = GROUND_RADIUS + EYE_HEIGHT
     let up = height - EYE_HEIGHT
     let b = r * dir.y
