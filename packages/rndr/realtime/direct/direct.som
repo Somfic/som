@@ -42,9 +42,40 @@ pub struct Lighting {
     pub burley: bool
     /// Whether the light of a light behind a thin part that lets some through is found here, as it lights the part (`GraphicsSettings::subsurface`, `Subsurface::is_lit_through`).
     pub translucent: bool
+    /// The lights that reach each tile of the picture (`realtime::ShadowMaps::light_tiles`), and how many tiles across it is: 0 where they weren't found, and every light is looked at.
+    pub tiles: gpu::Buffer<u32>
+    pub tiles_across: u32
 }
 
 impl Copy for Lighting {}
+
+/// The tile pixel `p` is in, whose lights `lit_in` says: -1 where the lights of the tiles weren't found.
+pub fn tile_of(l: &Lighting, p: Vec2i) -> i32 = if l.tiles_across == 0 { -1 } else {
+    ((p.y / realtime::LIGHT_TILE) as u32 * l.tiles_across + (p.x / realtime::LIGHT_TILE) as u32) as i32
+}
+
+/// Whether light `i` reaches tile `tile` (`tile_of`); every light does where it is -1.
+pub fn lit_in(l: &Lighting, tile: i32, i: u32) -> bool {
+    if tile < 0 { return true }
+    let word = l.tiles.clamped(tile as usize * realtime::TILE_WORDS + (i / 32) as usize)
+    (word >> (i % 32)) & 1 != 0
+}
+
+/// The bits of the lights among `first` to `first + 31` that reach a surface in the box from `low` to `high`: a lamp's sphere, as far as it reaches, meets the
+/// box; the sun reaches all.
+fn reaching(lights: &gpu::Buffer<realtime::Caster>, count: u32, first: u32, low: Vec3, high: Vec3) -> u32 {
+    let mut bits: u32 = 0
+    for b in 0..32 {
+        let i = first + b as u32
+        if i >= count { break }
+        let lamp = lights.clamped(i as usize).light
+        let nearest = lamp.position.max(low).min(high)
+        if lamp.kind == scene::DIRECTIONAL || (lamp.position - nearest).length <= lamp.range {
+            bits = bits | (1u32 << b as u32)
+        }
+    }
+    bits
+}
 
 /// What a draw is told: what the model's material is and how the camera sees it, the lights, and their shadows.
 struct Forward {
@@ -142,7 +173,8 @@ pub fn lit_by_lights(
     lighting: &Lighting
     turn: f32
     seen: f32
-) -> Color<Linear> = summed_by_lights(g, eye, materials, lights, lighting, turn, seen, false)
+    tile: i32
+) -> Color<Linear> = summed_by_lights(g, eye, materials, lights, lighting, turn, seen, tile, false)
 
 /// The matte part of what `lit_by_lights` gives alone, which is what a surface that scatters light under itself blurs (`subsurface/`): what the lights' light is on the surface, times its colour,
 /// without the shine, the glow or what comes through its back.
@@ -154,7 +186,8 @@ pub fn matte_by_lights(
     lighting: &Lighting
     turn: f32
     seen: f32
-) -> Color<Linear> = summed_by_lights(g, eye, materials, lights, lighting, turn, seen, true)
+    tile: i32
+) -> Color<Linear> = summed_by_lights(g, eye, materials, lights, lighting, turn, seen, tile, true)
 
 /// How far from a surface the shadow of a light behind it is looked up for what comes through its back: as far as it is thick (`Scattering::thickness`), where the light would have come out of
 /// the solid, and a little more where it isn't said.
@@ -169,12 +202,14 @@ fn summed_by_lights(
     lighting: &Lighting
     turn: f32
     seen: f32
+    tile: i32
     matte_only: bool
 ) -> Color<Linear> {
     let s = lit_seen_by(g, eye, materials, lighting.burley)
     let mut light = if matte_only { linear(0.0, 0.0, 0.0) } else { g.glow() }
     let lets_through = lighting.translucent && !matte_only && s.scattering.through > 0.0
     for i in 0..lighting.count {
+        if !lit_in(lighting, tile, i) { continue }
         let caster = lights.clamped(i as usize)
         let lamp = caster.light
         let (l, mut reach) = toward_light(caster, g.position)
@@ -270,7 +305,9 @@ fn summed_by_rays(
     let origin = g.position + s.normal * (lighting.lift + 0.0005 * away)
     let mut light = if matte_only { linear(0.0, 0.0, 0.0) } else { g.glow() }
     let lets_through = lighting.translucent && !matte_only && s.scattering.through > 0.0
+    let tile = tile_of(lighting, p)
     for i in 0..lighting.count {
+        if !lit_in(lighting, tile, i) { continue }
         let caster = lights.clamped(i as usize)
         let lamp = caster.light
         let (l, mut reach) = toward_light(caster, g.position)
@@ -310,7 +347,7 @@ fn summed_by_rays(
 fn shade(p: gbuffer::Passed, u: &Forward) -> Color<Linear> {
     let g = gbuffer::surface(p, &u.draw)
     let eye = u.draw.view.camera.eye
-    let light = lit_by_lights(g, eye, &u.materials, &u.lights, &u.lighting, -1.0, -1.0)
+    let light = lit_by_lights(g, eye, &u.materials, &u.lights, &u.lighting, -1.0, -1.0, -1)
     // Opaque, its alpha 1: where nothing is drawn the target is clear, and the sky is put behind.
     light
 }
@@ -336,6 +373,8 @@ pub fn lighting_of(frame: &realtime::Frame) -> Lighting {
         sun_filtered: frame.shadows.sun_filtered
         burley: frame.settings.diffuse == pbr::Diffuse::Burley
         translucent: frame.settings.subsurface.is_lit_through()
+        tiles: frame.shadows.light_tiles
+        tiles_across: frame.shadows.tiles_across
     }
 }
 
@@ -344,6 +383,8 @@ pub fn lighting_for_draws(frame: &realtime::Frame) -> Lighting {
     let mut lighting = lighting_of(frame)
     // A draw has no image of the sun's shadow to read.
     lighting.sun_filtered = false
+    // A draw is lit by every light: the tiles are the picture's, which a draw to a target of its own needn't be.
+    lighting.tiles_across = 0
     if lighting.mode == realtime::SHADOWS_BY_RAYS { lighting.mode = realtime::SHADOWS_BY_MAP }
     lighting
 }
@@ -436,6 +477,7 @@ fn deferred_light(
             lighting
             noise::per_frame(vec2(p.x as f32, p.y as f32), frame) * f32::TAU
             if lighting.sun_filtered { sun_seen } else { -1.0 }
+            tile_of(lighting, p)
         )
     }
     vec4(light.r, light.g, light.b, 1.0)
@@ -461,7 +503,7 @@ pub fn matte_light(
     }
     let turn = if deferred { noise::per_frame(vec2(p.x as f32, p.y as f32), frame) * f32::TAU } else { -1.0 }
     let seen = if deferred && lighting.sun_filtered { sun_seen } else { -1.0 }
-    matte_by_lights(g, eye, materials, lights, lighting, turn, seen)
+    matte_by_lights(g, eye, materials, lights, lighting, turn, seen, if deferred { tile_of(lighting, p) } else { -1 })
 }
 
 /// What a kernel that lights a surface is given besides images: a struct of handles alone, as a kernel captures.
@@ -474,14 +516,75 @@ pub struct LightHeld {
 /// drawn only the once. The price is the antialiasing the G-buffer's one sample a pixel doesn't have.
 pub struct DeferredDirect {
     kernel: wgpu::Span
+    /// Finding which lights reach each tile (`bin_lights`).
+    binning: wgpu::Span
     held: LightHeld
 }
 
 impl DeferredDirect {
     pub fn new(gpu: &mut wgpu::Gpu) -> DeferredDirect = DeferredDirect {
         kernel: wgpu::Span::new()
+        binning: wgpu::Span::new()
         held: LightHeld { materials: gpu.buffer(1), lights: gpu.buffer(1) }
     }
+}
+
+/// Finds which lights reach each tile of the picture into `frame.shadows.light_tiles`, where there's a lamp among them: the box round the surfaces each tile
+/// sees, and each lamp's sphere against it. Where there are only suns, every light reaches everywhere, and nothing is found (`tiles_across` 0).
+fn bin_lights(gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame, time: &mut wgpu::Span) {
+    let mut lamps = false
+    for lamp in &frame.lights { if lamp.kind != scene::DIRECTIONAL { lamps = true } }
+    if !lamps {
+        frame.shadows.tiles_across = 0
+        return
+    }
+    let surfaces = &frame.gbuffer.surfaces
+    let width = surfaces.width as i32
+    let height = surfaces.height as i32
+    let across = ((width + realtime::LIGHT_TILE - 1) / realtime::LIGHT_TILE).max(1)
+    let down = ((height + realtime::LIGHT_TILE - 1) / realtime::LIGHT_TILE).max(1)
+    let wanted = (across * down) as usize * realtime::TILE_WORDS
+    if frame.shadows.light_tiles.len != wanted { frame.shadows.light_tiles = gpu.buffer(wanted) }
+    frame.shadows.tiles_across = across as u32
+    let count = frame.lights.len as u32
+    let lights = frame.shadows.lights_on_gpu
+    // The depths of each 4 by 4 first, with a thread for each, and then a tile's from the 4 by 4 of those in it: a thread for each tile alone would read its
+    // 256 pixels one after the other.
+    let blocks = vec2i((width + 3) / 4, (height + 3) / 4)
+    if frame.shadows.tile_depths.width != blocks.x || frame.shadows.tile_depths.height != blocks.y {
+        gpu.resize(&mut frame.shadows.tile_depths, blocks.x, blocks.y)
+    }
+    time.fill(gpu, &mut frame.shadows.tile_depths, (b) => {
+        let mut least: f32 = 2.0
+        let mut most: f32 = 0.0
+        for k in 0..16 {
+            let d = surfaces.depth(vec2i((b.x * 4 + k % 4).min(width - 1), (b.y * 4 + k / 4).min(height - 1)))
+            if d > 0.0 {
+                least = least.min(d)
+                most = most.max(d)
+            }
+        }
+        vec2(least, most)
+    })
+    let depths = &frame.shadows.tile_depths
+    let per = realtime::LIGHT_TILE / 4
+    time.fill(gpu, &mut frame.shadows.light_tiles, (i) => {
+        let word = (i % realtime::TILE_WORDS) as u32
+        if word * 32 >= count { return 0u32 }
+        let tile = (i / realtime::TILE_WORDS) as i32
+        let at = vec2i(tile % across, tile / across)
+        let mut least: f32 = 2.0
+        let mut most: f32 = 0.0
+        for k in 0..per * per {
+            let d = depths.get(vec2i((at.x * per + k % per).min(blocks.x - 1), (at.y * per + k / per).min(blocks.y - 1)))
+            least = least.min(d.x)
+            most = most.max(d.y)
+        }
+        if least > most { return 0u32 }
+        let corner = at * realtime::LIGHT_TILE
+        let (low, high) = surfaces.box_seen(corner, corner + vec2i(realtime::LIGHT_TILE, realtime::LIGHT_TILE), vec2(least, most))
+        reaching(&lights, count, word * 32, low, high)
+    })
 }
 
 impl pipeline::Pass<realtime::Frame> for DeferredDirect {
@@ -496,6 +599,7 @@ impl pipeline::Pass<realtime::Frame> for DeferredDirect {
         let model = frame.model.at(0)
         self.held.materials = frame.materials
         self.held.lights = frame.shadows.lights_on_gpu
+        bin_lights(gpu, frame, &mut self.binning)
         let lighting = lighting_of(frame)
         // The triangles are on the GPU for the passes that trace, and for this one when the shadows are rays.
         if lighting.mode == realtime::SHADOWS_BY_RAYS { frame.ready_to_trace(gpu) }
@@ -521,10 +625,21 @@ impl pipeline::Pass<realtime::Frame> for DeferredDirect {
                 let g = surfaces.get(p)
                 if g.part == 0 { return vec4(0.0, 0.0, 0.0, 0.0) }
                 let turn = noise::per_frame(vec2(p.x as f32, p.y as f32), counter) * f32::TAU
-                let light = lit_by_lights(g, eye, &held.materials, &held.lights, &lighting, turn, if filtered { sun_seen.get(p).x } else { -1.0 })
+                let light = lit_by_lights(
+                    g
+                    eye
+                    &held.materials
+                    &held.lights
+                    &lighting
+                    turn
+                    if filtered { sun_seen.get(p).x } else { -1.0 }
+                    tile_of(&lighting, p)
+                )
                 vec4(light.r, light.g, light.b, 1.0)
             })
         }
     }
-    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.kernel.ms(gpu)
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? {
+        self.kernel.ms(gpu) + self.binning.ms(gpu)
+    }
 }
