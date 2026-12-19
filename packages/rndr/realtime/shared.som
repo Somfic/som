@@ -228,3 +228,37 @@ impl post::Target for Frame {
     fn seconds(&self) -> f32 = self.seconds
     fn counter(&self) -> u32 = self.counter
 }
+
+/// How much light `light` gives at the camera, as a number to rank the lamps by: its brightness, less as the square of how
+/// far it is, and none for one the camera is past the reach of.
+pub fn lamp_rank(light: scene::Light, eye: Vec3) -> f32 {
+    let far = (light.position - eye).length
+    if light.range > 0.0 && far > light.range { return 0.0 }
+    let colour = light.color
+    let brightness = colour.r * 0.2126 + colour.g * 0.7152 + colour.b * 0.0722
+    brightness * light.intensity / (far * far + 1.0)
+}
+
+/// The lamps (the lights that aren't suns) of `lights` that a pass has to look at all of, no more than `most`: all of them if there are no more, else the `most` that give the most light at `eye` (`lamp_rank`).
+pub fn brightest_lamps(lights: &List<scene::Light>, eye: Vec3, most: usize) -> List<scene::Light> {
+    let mut lamps: List<scene::Light> = List::empty()
+    let mut ranks: List<f32> = List::empty()
+    for lamp in lights {
+        if lamp.kind == scene::DIRECTIONAL { continue }
+        lamps.push(lamp)
+        ranks.push(-lamp_rank(lamp, eye))
+    }
+    if lamps.len <= most { return lamps }
+    let mut sorted: List<f32> = List::with_capacity(ranks.len)
+    for rank in &ranks { sorted.push(rank) }
+    sorted.sort()
+    let last = sorted.get(most.max(1) - 1) else return lamps
+    let cutoff = *last
+    let mut kept: List<scene::Light> = List::with_capacity(most)
+    for i in 0..lamps.len {
+        let lamp = lamps.get(i) else continue
+        let rank = ranks.get(i) else continue
+        if kept.len < most && *rank <= cutoff { kept.push(*lamp) }
+    }
+    kept
+}

@@ -82,7 +82,9 @@ fn toon_light(
     let mut level = 0.0
     let mut tint = vec3(0.0, 0.0, 0.0)
     let mut blob = 0.0
-    for i in 0..lighting.count {
+    let cluster = direct::cluster_of(lighting, p, g.position)
+    for k in 0..direct::listed(lighting, cluster) {
+        let i = direct::light_at(lighting, cluster, k)
         let caster = lights.clamped(i as usize)
         let lamp = caster.light
         let (l, reach) = direct::toward_light(caster, g.position)

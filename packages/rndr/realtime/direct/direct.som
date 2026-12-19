@@ -88,7 +88,24 @@ pub fn listed(l: &Lighting, cluster: i32) -> u32 {
 /// The `k`th light of `cluster`'s (an index into the lights).
 pub fn light_at(l: &Lighting, cluster: i32, k: u32) -> u32 {
     if cluster < 0 { return k }
+    l.clusters.clamped(cluster as usize * realtime::CLUSTER_WORDS + 1 + k as usize) & realtime::CLUSTER_INDEX
+}
+
+/// The `k`th word of `cluster`'s list as it is kept: the light and whether this is the first slice it is in (`ray_lights`); every light, and each the first, where the cluster is -1.
+pub fn entry_at(l: &Lighting, cluster: i32, k: u32) -> u32 {
+    if cluster < 0 { return k | realtime::CLUSTER_FIRST }
     l.clusters.clamped(cluster as usize * realtime::CLUSTER_WORDS + 1 + k as usize)
+}
+
+/// How many slices of depth a ray that ends `ahead` in front of the camera (along the way it looks) goes through: one where there are no clusters, which is the whole of the lights.
+pub fn ray_slices(l: &Lighting, ahead: f32) -> i32 = if l.tiles_across == 0 { 1 } else { slice_of(ahead) + 1 }
+
+/// The cluster of slice `s` in the tile pixel `p` is in, for a ray that goes through the slices one after the other; -1 where there are no clusters. Each light of the ray's slices is counted in the first it is in
+/// (`entry_at`'s `CLUSTER_FIRST`), once: `for s in 0..ray_slices(..) { let c = ray_cluster(..); for k in 0..listed(..) { let e = entry_at(..); if e & CLUSTER_FIRST == 0 { continue } ... e & CLUSTER_INDEX } }`.
+pub fn ray_cluster(l: &Lighting, p: Vec2i, s: i32) -> i32 {
+    if l.tiles_across == 0 { return -1 }
+    let tile = (p.y / realtime::LIGHT_TILE) as u32 * l.tiles_across + (p.x / realtime::LIGHT_TILE) as u32
+    (tile * realtime::SLICES as u32 + s as u32) as i32
 }
 
 /// What a draw is told: what the model's material is and how the camera sees it, the lights, and their shadows.
@@ -363,7 +380,9 @@ fn summed_by_rays(
 fn shade(p: gbuffer::Passed, u: &Forward) -> Color<Linear> {
     let g = gbuffer::surface(p, &u.draw)
     let eye = u.draw.view.camera.eye
-    let light = lit_by_lights(g, eye, &u.materials, &u.lights, &u.lighting, -1.0, -1.0, -1)
+    let pixel = gpu::pixel()
+    let cluster = cluster_of(&u.lighting, vec2i(pixel.x as i32, pixel.y as i32), g.position)
+    let light = lit_by_lights(g, eye, &u.materials, &u.lights, &u.lighting, -1.0, -1.0, cluster)
     // Opaque, its alpha 1: where nothing is drawn the target is clear, and the sky is put behind.
     light
 }
@@ -403,8 +422,7 @@ pub fn lighting_for_draws(frame: &realtime::Frame) -> Lighting {
     let mut lighting = lighting_of(frame)
     // A draw has no image of the sun's shadow to read.
     lighting.sun_filtered = false
-    // A draw is lit by every light: the clusters are the picture's, which a draw to a target of its own needn't be.
-    lighting.tiles_across = 0
+    // The draws here are into targets as big as the picture, so its clusters are theirs.
     if lighting.mode == realtime::SHADOWS_BY_RAYS { lighting.mode = realtime::SHADOWS_BY_MAP }
     lighting
 }
@@ -545,15 +563,12 @@ pub struct LightHeld {
 /// drawn only the once. The price is the antialiasing the G-buffer's one sample a pixel doesn't have.
 pub struct DeferredDirect {
     kernel: wgpu::Span
-    /// Finding which lights reach each cluster (`bin_lights`).
-    binning: wgpu::Span
     held: LightHeld
 }
 
 impl DeferredDirect {
     pub fn new(gpu: &mut wgpu::Gpu) -> DeferredDirect = DeferredDirect {
         kernel: wgpu::Span::new()
-        binning: wgpu::Span::new()
         held: LightHeld { materials: gpu.buffer(1), lights: gpu.buffer(1) }
     }
 }
@@ -668,7 +683,10 @@ mod fn bin_into(
                                 let place = clusters.add(base, 1u32)
                                 let at = base + 1 + place as usize
                                 if (place as usize) < realtime::CLUSTER_WORDS - 1 && at < clusters.len {
-                                    clusters.set(at, i as u32)
+                                    clusters.set(
+                                        at
+                                        i as u32 | (if s == first { realtime::CLUSTER_FIRST } else { 0u32 })
+                                    )
                                 }
                             }
                         }
@@ -677,6 +695,23 @@ mod fn bin_into(
             }
         }
     })
+}
+
+/// Finds which lights reach each cluster of the picture, for the passes after it that light it (`bin_lights`), whichever way the direct light is found.
+pub struct BinLights {
+    time: wgpu::Span
+}
+
+impl BinLights {
+    pub fn new() -> BinLights = BinLights { time: wgpu::Span::new() }
+}
+
+impl pipeline::Pass<realtime::Frame> for BinLights {
+    fn name(&self) -> string = "light clusters"
+    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {
+        bin_lights(gpu, frame, &mut self.time)
+    }
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.time.ms(gpu)
 }
 
 impl pipeline::Pass<realtime::Frame> for DeferredDirect {
@@ -691,7 +726,6 @@ impl pipeline::Pass<realtime::Frame> for DeferredDirect {
         let model = frame.model.at(0)
         self.held.materials = frame.materials
         self.held.lights = frame.shadows.lights_on_gpu
-        bin_lights(gpu, frame, &mut self.binning)
         let lighting = lighting_of(frame)
         // The triangles are on the GPU for the passes that trace, and for this one when the shadows are rays.
         if lighting.mode == realtime::SHADOWS_BY_RAYS { frame.ready_to_trace(gpu) }
@@ -742,6 +776,6 @@ impl pipeline::Pass<realtime::Frame> for DeferredDirect {
         }
     }
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? {
-        self.kernel.ms(gpu) + self.binning.ms(gpu)
+        self.kernel.ms(gpu)
     }
 }

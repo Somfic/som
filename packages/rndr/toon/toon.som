@@ -18,6 +18,7 @@ use wgpu
 use rndr::pipeline
 use rndr::post
 use rndr::realtime
+use rndr::realtime::direct
 use rndr::realtime::renderer
 
 /// How one kind of material looks (`model::Kind::Skin` and the others; `realtime::ToonStyle`, the frame's, is what the picture shares): the colour its shade is of (a tint on its colour, which a painted shadow has), how much of a blob of highlight it has and of a rim
@@ -76,6 +77,8 @@ mod fn wants_stage() -> pipeline::Stage<realtime::Frame> {
 /// The lighting and the lines.
 mod fn shade_stage(gpu: &mut wgpu::Gpu, looks: &List<Look>) -> pipeline::Stage<realtime::Frame> {
     let mut stage: pipeline::Stage<realtime::Frame> = pipeline::Stage::new("toon")
+    gpu.set_owner("pass: BinLights")
+    stage.add(direct::BinLights::new())
     gpu.set_owner("pass: ToonShade")
     stage.add(Shade::new(gpu, looks))
     gpu.set_owner("pass: ToonOutline")

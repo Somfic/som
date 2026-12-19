@@ -125,16 +125,6 @@ pub fn local_visible(shadows: &gpu::DepthMap, caster: realtime::Caster, point: V
     seen
 }
 
-/// How much light `light` gives at the camera, as a number to rank the lamps by: its brightness, less as the square of how
-/// far it is, and none for one the camera is past the reach of.
-pub fn lamp_rank(light: scene::Light, eye: Vec3) -> f32 {
-    let far = (light.position - eye).length
-    if light.range > 0.0 && far > light.range { return 0.0 }
-    let colour = light.color
-    let brightness = colour.r * 0.2126 + colour.g * 0.7152 + colour.b * 0.0722
-    brightness * light.intensity / (far * far + 1.0)
-}
-
 /// Whether two lamps are the same one in the same place, as far as their shadows go.
 fn same_lamp(a: scene::Light, b: scene::Light) -> bool {
     a.kind == b.kind
@@ -218,7 +208,7 @@ impl pipeline::Pass<realtime::Frame> for LocalShadows {
         for i in 0..count {
             let caster = frame.shadows.casters.get(i) else continue
             if caster.light.kind == scene::DIRECTIONAL { continue }
-            let rank = lamp_rank(caster.light, frame.camera.eye)
+            let rank = realtime::lamp_rank(caster.light, frame.camera.eye)
             if rank > 0.0 { ranked.push((-rank, i)) }
         }
         ranked.sort(pair => pair[0])

@@ -47,3 +47,15 @@ fn a_frame_has_no_more_lights_than_it_takes_and_keeps_the_brightest_at_the_camer
         "the farthest kept is not one of the last 100: {farthest}"
     )
 }
+
+@test
+fn the_rays_pick_among_the_lamps_there_are_or_the_brightest_of_them_and_never_a_sun() {
+    let mut lights: List<scene::Light> = List::empty()
+    lights.push(scene::Light::sun(vec3(0.0, 1.0, 0.0), linear(1.0, 1.0, 1.0), 1.0))
+    for k in 0..10 { lights.push(lamp_at(vec3(0.0, 0.0, -2.0 - k as f32), 50.0, 1.0)) }
+    let all = realtime::brightest_lamps(&lights, vec3(0.0, 0.0, 0.0), 20)
+    assert(all.len == 10, "all the lamps, without the sun: {all.len}")
+    let few = realtime::brightest_lamps(&lights, vec3(0.0, 0.0, 0.0), 3)
+    assert(few.len == 3, "three of them: {few.len}")
+    for lamp in &few { assert(lamp.position.z > -5.0, "the nearest, which are the brightest: {lamp.position.z}") }
+}

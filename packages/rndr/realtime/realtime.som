@@ -83,8 +83,14 @@ pub @const CLUSTER_NEAR: f32 = 0.3
 pub @const CLUSTER_FAR: f32 = 300.0
 /// How many words a cluster's list of lights has: how many there are in it, and which they are, `CLUSTER_WORDS - 1` at most (a cluster with more has the first that found their way in).
 pub @const CLUSTER_WORDS: usize = 32
+/// What a word of a cluster's list is made of: the light's index in the low bits (`CLUSTER_INDEX`), and in the top bit (`CLUSTER_FIRST`) whether this is the first slice of depth the light is in (of the slices its sphere
+/// covers there): what a ray through several slices counts each light by once (`direct::ray_lights`). The suns have no first.
+pub @const CLUSTER_INDEX: u32 = 16777215
+pub @const CLUSTER_FIRST: u32 = 2147483648
 /// How many suns (directional lights) a frame can have: the first of the lights taken, of those it has.
 pub @const SUNS: usize = 8
+/// How many lamps the rays that bounce, reflect and go through glass pick among (`Rays::lamps`), of those the frame has: the brightest at the camera.
+pub @const RAY_LIGHTS: usize = 256
 
 /// What the window shows: the picture, or one of what a slot made.
 pub @const SHOW_PICTURE: i32 = 0
@@ -480,7 +486,8 @@ impl Frame {
             rays: Rays {
                 scene: gpu.upload(&ray::Scene::empty())
                 materials: gpu.buffer(1)
-                lamps: gpu.buffer(MOST_LIGHTS)
+                lamps: gpu.buffer(1)
+                lamp_store: gpu.buffer(MOST_LIGHTS)
                 looks: tracing::Looks {
                     albedos: gpu.texture_array(1, 1, 1, 1)
                     uvs: gpu.buffer(1)
@@ -593,7 +600,9 @@ impl Frame {
 pub struct Rays {
     pub scene: ray::Traced
     pub materials: gpu::Buffer<scene::Material>
+    /// As many items as there are lamps (a view of `lamp_store`, which has room for `MOST_LIGHTS`): what loops over a buffer's length goes through the lamps there are, not the room, and not what a frame before left.
     pub lamps: gpu::Buffer<scene::Light>
+    pub lamp_store: gpu::Buffer<scene::Light>
     pub looks: tracing::Looks
 }
 
@@ -612,12 +621,11 @@ impl Frame {
         }
         self.rays.materials = self.materials
         self.rays.looks = tracing::Looks::of(model)
-        let mut lamps: List<scene::Light> = List::empty()
-        for lamp in &self.lights {
-            if lamp.kind != scene::DIRECTIONAL { lamps.push(lamp) }
-        }
+        // The lamps the rays pick among, which they go through all of for each place they hit (`tracing::lamp_light`), and which aren't on the picture's clusters, a hit being anywhere: the brightest at the camera.
+        let mut lamps = brightest_lamps(&self.lights, self.camera.eye, RAY_LIGHTS)
         // A buffer has at least one item: an unlit lamp that no ray picks.
         if lamps.len == 0 { lamps.push(scene::Light::point(vec3(0.0, 0.0, 0.0), linear(0.0, 0.0, 0.0), 0.0, 0.0)) }
-        gpu.write(&mut self.rays.lamps, lamps.as_slice())
+        gpu.write(&mut self.rays.lamp_store, lamps.as_slice())
+        self.rays.lamps = gpu::Buffer { id: self.rays.lamp_store.id, len: lamps.len.min(MOST_LIGHTS) }
     }
 }
