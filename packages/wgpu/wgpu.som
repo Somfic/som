@@ -243,6 +243,9 @@ pub struct Gpu {
     /// Where the frame being drawn is saved when it's shown, as a picture, `screenshot`: `""` if
     /// nowhere.
     screenshot_to: string
+    /// Whether this frame is drawn to a texture of its own, not the window's: one the window can't show (hidden, or the screen
+    /// locked) when a frame is to be saved, so that it's drawn and saved all the same.
+    offscreen: bool
     /// Whether the window's frames can be copied from, which the first `screenshot` turns on
     /// (a surface that can costs some GPUs more), and whether this frame's can be.
     copyable: bool
@@ -650,6 +653,7 @@ impl Gpu {
             live_meshes: zeroed_tally()
             frames: 0
             screenshot_to: string::from("")
+            offscreen: false
             copyable: false
             frame_copyable: false
             transparent: false
@@ -808,8 +812,22 @@ impl Gpu {
         if !ok {
             if got.status != OCCLUDED {
                 self.width = 0
+                return
             }
-            return
+            // Hidden, with a frame to save: drawn to a texture of the window's size and kind, which the window never shows.
+            if self.screenshot_to.len == 0 || !self.copyable || self.width <= 0 { return }
+            let d = WGPUTextureDescriptor {
+                usage: WGPUTextureUsage::RenderAttachment | WGPUTextureUsage::CopySrc
+                dimension: WGPUTextureDimension::_2D
+                size: WGPUExtent3D { width: self.width as u32, height: self.height as u32, depth_or_array_layers: 1 }
+                format: self.format
+                mip_level_count: 1
+                sample_count: 1
+                ..WGPUTextureDescriptor::INIT
+            }
+            got.texture = wgpu_device_create_texture(self.device, &d)
+            self.offscreen = true
+            self.drawing = true
         }
         self.frame = got.texture
         self.frame_copyable = self.copyable
@@ -834,7 +852,11 @@ impl Gpu {
             self.screenshot_to = string::from("")
             self.save_frame(path)
         }
-        wgpu_surface_present(self.surface)
+        if self.offscreen {
+            self.offscreen = false
+        } else {
+            wgpu_surface_present(self.surface)
+        }
         wgpu_texture_view_release(self.view)
         wgpu_texture_release(self.frame)
     }
