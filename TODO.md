@@ -1406,4 +1406,4 @@ False errors (safe, but rejected):
 ### Found adding 3D textures and the tonemap look-up table (2026-12-19)
 
 - [ ] The prover can't tell that a product of two values each `.max(1)` is nonzero: `block / (across * down)` in `wgpu::Gpu::fill_volume`, with `across` and `down` both `(… ).max(1)`, was rejected and auto-fixed into an `if (across * down) != 0` wrapper. Workaround: `let plane = (across * down).max(1)`. Expected: a product of positives is positive.
-- [ ] A `gpu::Volume` becomes a `Uniform::Texture` with a made-up `Texture` (its depth dropped), and the host finds out it's a volume by searching `Gpu::volumes` for its id, each time a layout is made. A `Uniform::Volume` variant, or a kind kept per texture slot (as `layer_view` is), would say it directly.
+- [x] A `gpu::Volume` became a `Uniform::Texture` with a made-up `Texture`, and the host searched `Gpu::volumes` for its id to know it was a volume. Fixed: `Uniform::Volume` and `Uniform::WrittenVolume`, bound with `VOLUME_ID`; the list is only read for a written volume's format.

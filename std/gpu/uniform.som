@@ -27,6 +27,8 @@ pub enum Uniform {
     Layers(TextureArray)
     /// A `Cube`: bound as a texture is, as one with six sides.
     Cube(Cube)
+    /// A `Volume`: bound as a texture is, as one of three dimensions.
+    Volume(Volume)
     /// An array of numbers or vectors, `[f32; 16]` or `[Vec4; 8]`, or a vector of `i32`s.
     Numbers(Numbers)
     /// A `Buffer`, by its `id`: bound as a texture is, on WebGPU.
@@ -39,6 +41,8 @@ pub enum Uniform {
     Atomic(u32)
     /// A `Written` texture, by its `id`: bound as one a kernel stores to.
     Written(u32)
+    /// A `WrittenVolume`, by its `id`: bound as a volume a kernel stores to.
+    WrittenVolume(u32)
     /// An `Accelerated`, by its `id`: bound as an acceleration structure.
     Accelerated(u32)
     /// A `Matrix`: `count` columns of `size` numbers, each column 16 bytes after the one

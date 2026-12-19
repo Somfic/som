@@ -100,6 +100,8 @@ mod @const CUBE_ID: u32 = 67108864
 mod @const DEPTH_ID: u32 = 268435456
 /// Marks a bound `id` as a `gpu::Written` texture's: a storage texture a kernel stores to.
 mod @const WRITTEN_ID: u32 = 33554432
+/// Marks a bound `id` as a `gpu::Volume`'s, a texture of three dimensions; with `WRITTEN_ID`, as a `gpu::WrittenVolume`'s.
+mod @const VOLUME_ID: u32 = 16777216
 /// wgpu-native's ray tracing, as its `wgpu.h` numbers it: the feature, the chained structs
 /// binding a TLAS, and the flags and buffer usage its structures are built with.
 @const RAY_QUERY_FEATURE: u32 = 196636
@@ -230,7 +232,7 @@ pub struct Gpu {
     mod set_times: List<SetTime>
     /// The textures drawn to (`blank`): their depths, and when they were last drawn to.
     mod drawables: List<Drawable>
-    /// Each `gpu::Volume` made, and its format: bound as a texture of three dimensions.
+    /// Each `gpu::Volume` made, and its format: what one a kernel writes is bound as.
     mod volumes: List<VolumeKept>
     /// What the GPU holds that no entry of `buffers` or `rendered` says: textures, which are never given back.
     held: List<Held>

@@ -176,6 +176,7 @@ mod fn pack(into: *, value: gpu::Uniform) {
         gpu::Uniform::Depth(map) => p.bind(DEPTH_ID | map.id)
         gpu::Uniform::Layers(t) => p.bind(LAYERS_ID | t.id)
         gpu::Uniform::Cube(c) => p.bind(CUBE_ID | c.id)
+        gpu::Uniform::Volume(v) => p.bind(VOLUME_ID | v.id)
         gpu::Uniform::Buffer(id) => p.bind(BUFFER_ID | id)
         gpu::Uniform::Synced(sending) => {
             p.bind(BUFFER_ID | sending.id)
@@ -185,6 +186,7 @@ mod fn pack(into: *, value: gpu::Uniform) {
         }
         gpu::Uniform::Atomic(id) => p.bind(BUFFER_ID | ATOMIC_ID | id)
         gpu::Uniform::Written(id) => p.bind(WRITTEN_ID | id)
+        gpu::Uniform::WrittenVolume(id) => p.bind(WRITTEN_ID | VOLUME_ID | id)
         // None where the GPU doesn't trace rays, whose copy of the shader doesn't bind it.
         gpu::Uniform::Accelerated(id) => {
             if id != 0 {
@@ -312,11 +314,10 @@ mod fn bindings(gpu: &mut Gpu, packing: &Packing, fills: bool) -> Bindings {
             entry.buffer = buffer(WGPUBufferBindingType::ReadOnlyStorage)
         } else if id & WRITTEN_ID != 0 {
             entry.visibility = WGPUShaderStage::Fragment | WGPUShaderStage::Compute
-            let volume = gpu.volume_format(id & (WRITTEN_ID - 1))
-            if volume {
+            if id & VOLUME_ID != 0 {
                 entry.storage_texture = WGPUStorageTextureBindingLayout {
                     access: WGPUStorageTextureAccess::WriteOnly
-                    format: volume
+                    format: gpu.volume_format(id & (VOLUME_ID - 1))
                     view_dimension: WGPUTextureViewDimension::_3D
                     ..WGPUStorageTextureBindingLayout::INIT
                 }
@@ -347,12 +348,16 @@ mod fn bindings(gpu: &mut Gpu, packing: &Packing, fills: bool) -> Bindings {
                 view_dimension: WGPUTextureViewDimension::Cube
                 ..WGPUTextureBindingLayout::INIT
             }
+        } else if id & VOLUME_ID != 0 {
+            entry.texture = WGPUTextureBindingLayout {
+                sample_type: WGPUTextureSampleType::Float
+                view_dimension: WGPUTextureViewDimension::_3D
+                ..WGPUTextureBindingLayout::INIT
+            }
         } else {
             entry.texture = WGPUTextureBindingLayout {
                 sample_type: gpu.sample_type_of(id)
-                view_dimension: if gpu.volume_format(id) { WGPUTextureViewDimension::_3D } else {
-                    WGPUTextureViewDimension::_2D
-                }
+                view_dimension: WGPUTextureViewDimension::_2D
                 ..WGPUTextureBindingLayout::INIT
             }
         }
@@ -476,7 +481,7 @@ impl Bindings {
         not_read_while_written(packing)
         // A texture written now isn't cleared by the next draw to it this frame: that draws over it, its own depth cleared.
         for id in packing.bound.as_slice() if id & WRITTEN_ID != 0 && id & BUFFER_ID == 0 {
-            gpu.written_in(id & (WRITTEN_ID - 1), gpu.frames + 1)
+            gpu.written_in(id & (VOLUME_ID - 1), gpu.frames + 1)
         }
         let mut wanted: [u32; 27] = [0; 27]
         wanted[0] = fills
@@ -528,13 +533,15 @@ impl Bindings {
                 entry.buffer = gpu.storage_buffer(buffer)
                 entry.size = gpu.storage_size(buffer)
             } else if id & WRITTEN_ID != 0 {
-                entry.texture_view = gpu.texture_view(id & (WRITTEN_ID - 1))
+                entry.texture_view = gpu.texture_view(id & (VOLUME_ID - 1))
             } else if id & DEPTH_ID != 0 {
                 entry.texture_view = gpu.texture_view(id & (DEPTH_ID - 1))
             } else if id & LAYERS_ID != 0 {
                 entry.texture_view = gpu.texture_view(id & (LAYERS_ID - 1))
             } else if id & CUBE_ID != 0 {
                 entry.texture_view = gpu.texture_view(id & (CUBE_ID - 1))
+            } else if id & VOLUME_ID != 0 {
+                entry.texture_view = gpu.texture_view(id & (VOLUME_ID - 1))
             } else {
                 entry.texture_view = gpu.texture_view(id)
             }
