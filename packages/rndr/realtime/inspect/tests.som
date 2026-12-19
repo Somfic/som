@@ -65,6 +65,16 @@ fn screen_triangle(
     c: world_at(camera, b.x, b.y, depth, size)
 }
 
+/// A picture that has a surface `depth` ahead of the camera at every pixel.
+@Copy
+struct Flat {
+    depth: f32
+}
+
+impl Depths for Flat {
+    fn ahead(&self, p: Vec2i, camera: gpu::Camera) -> f32 = .depth
+}
+
 /// What the quads of `triangles` come to over a picture `size` square, seen where the G-buffer is `seen` ahead: the quads launched at each, and the sums
 /// (quads, pixels they cover, quads seen, pixels seen).
 fn quads_of(triangles: &List<ray::Triangle>, camera: gpu::Camera, size: i32, seen: f32) -> (
@@ -79,18 +89,17 @@ fn quads_of(triangles: &List<ray::Triangle>, camera: gpu::Camera, size: i32, see
     let mut sums: gpu::Atomic<u32> = gpu.atomics(4)
     let on_gpu = gpu.upload(triangles.as_slice())
     let mut span = wgpu::Span::new()
-    count_quads(
+    clear_quads(&mut gpu, &mut launched, &mut seen_at, &mut sums)
+    let flat = Flat { depth: seen }
+    let list = on_gpu
+    let l = &launched
+    let s = &seen_at
+    let totals = &sums
+    let across = ((size + 1) / 2) as usize
+    span.each(
         &mut gpu
-        &mut span
-        &on_gpu
-        triangles.len
-        camera
-        size
-        size
-        &mut launched
-        &mut seen_at
-        &mut sums
-        (p) => seen
+        triangles.len * QUAD_SLICES
+        (i) => launch(list.clamped(i / QUAD_SLICES), i % QUAD_SLICES, camera, size, size, across, l, s, totals, &flat)
     )
     let mut each: List<u32> = List::empty()
     let mut shown: List<u32> = List::empty()

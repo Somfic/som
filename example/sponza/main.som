@@ -280,7 +280,9 @@ struct Controls {
 @const LIGHT_OCCLUSION: usize = 3 + debug::MAPS
 @const OVERDRAW: usize = 4 + debug::MAPS
 @const LAYERS: usize = 5 + debug::MAPS
-@const MODES: usize = 6 + debug::MAPS
+@const QUADS: usize = 6 + debug::MAPS
+@const QUADS_SEEN: usize = 7 + debug::MAPS
+@const MODES: usize = 8 + debug::MAPS
 
 impl Controls {
     /// Whether the real-time renderer draws: its picture, or one of what its slots make.
@@ -295,6 +297,10 @@ impl Controls {
             string::from("real time: occlusion")
         } else if at == OVERDRAW { string::from("real time: overdraw") } else if at == LAYERS {
             string::from("real time: triangles over each pixel")
+        } else if at == QUADS {
+            string::from("real time: 2 by 2 quads, by every triangle")
+        } else if at == QUADS_SEEN {
+            string::from("real time: 2 by 2 quads, by what is seen")
         } else { debug::Map::at((at - 2) as i32).name() }
         "{key}  {name}"
     }
@@ -558,6 +564,13 @@ fn inspector_panel(
     if controls.mode == PATH_TRACING { cui_muted(ctx, "{frame.accumulated} frames accumulated".c_str) }
     if controls.mode == OVERDRAW || controls.mode == LAYERS {
         cui_muted(ctx, "fragments a pixel: blue 1, green 2, yellow 3, orange 4, red 6, white 10+".c_str)
+    }
+    if controls.mode == QUADS || controls.mode == QUADS_SEEN {
+        let sums = rt.inspect.quad_sums
+        cui_muted(ctx, "quads launched a quad of pixels: blue 1, green 2, yellow 3, orange 4, red 6, white 10+".c_str)
+        let share = (if controls.mode == QUADS { sums.efficiency() } else { sums.efficiency_seen() }) * 100.0
+        let quads = if controls.mode == QUADS { sums.launched } else { sums.seen }
+        cui_muted(ctx, "{quads} quads, {share} % of the pixels they shade are drawn".c_str)
     }
     // The sun's shadow map, as the real-time renderer drew it, nearer the sun darker: as wide as the
     // panel lets it be.
@@ -1043,7 +1056,11 @@ fn main() {
                 realtime::SHOW_INDIRECT
             } else if controls.mode == LIGHT_OCCLUSION { realtime::SHOW_OCCLUSION } else if controls.mode == OVERDRAW {
                 realtime::SHOW_OVERDRAW
-            } else if controls.mode == LAYERS { realtime::SHOW_LAYERS } else { realtime::SHOW_PICTURE }
+            } else if controls.mode == LAYERS {
+                realtime::SHOW_LAYERS
+            } else if controls.mode == QUADS {
+                realtime::SHOW_QUADS
+            } else if controls.mode == QUADS_SEEN { realtime::SHOW_QUADS_SEEN } else { realtime::SHOW_PICTURE }
             // Told again by the pass if it runs.
             viewer.width = 0
             if renderers.pick(&mut gpu, dev.renderer) { dev.watched = none }
