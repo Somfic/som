@@ -211,6 +211,10 @@ fn main() {
         air.haze = 0.05
         air.read_env()
     }
+    {
+        let clouds = world.get_mut<Clouds>(sky_entity) else return
+        if !clouds.read_env() { let _gone = world.remove<Clouds>(sky_entity) }
+    }
 
     // Before the castle, looking at its gate; `SOM_VIEW=lanes` from the flat floor before the features, up, looking along the lanes at them.
     let view: string? = io::get_env("SOM_VIEW")

@@ -1,0 +1,436 @@
+//! The sky's clouds, drawn one of several ways (`CloudTechnique`), from a flat layer of noise, one lookup of it for each
+//! pixel, to clouds in three dimensions marched through, made into a cube of their own when the sky is made. Each gives
+//! what's seen of them along a way: their light, and how much of what's behind them shows through.
+//!
+//! The techniques, after:
+//! - Schneider and Vos, "The Real-time Volumetric Cloudscapes of Horizon Zero Dawn" (SIGGRAPH 2015): a shell round the
+//!   earth, a cover over it, a profile of a cloud's density over its height, a billowy shape eroded at its edges by finer
+//!   noise, Beer's law with a "powder" term for the dark edges, Henyey-Greenstein, six samples towards the sun in a cone
+//!   and one far one; and their 2.5D layers.
+//! - Hillaire, "Physically Based Sky, Atmosphere and Cloud Rendering in Frostbite" (SIGGRAPH 2016): each step's light
+//!   integrated over its length so it conserves energy, and light scattered more than once as octaves (Wrenninge).
+//! - The cheap skies' layers of noise (Godot's "Simple Overcast" and others): a layer of noise as how thick it is, lit by
+//!   the way to it, and with depth, offset along the view.
+
+use som::noise
+
+/// How the clouds are drawn, from the cheapest to the dearest.
+@Copy @Eq
+pub enum CloudTechnique {
+    /// None.
+    Off
+    /// A flat layer: a noise of five sizes for how thick it is, lit by how thick: one lookup of it for each pixel.
+    Flat
+    /// A flat layer lit by the cloud between it and the sun and the moon, and by light scattered more than once in it:
+    /// three lookups.
+    Layer
+    /// A layer with depth (2.5D): the noise as how high a column of cloud stands on a flat base, marched through, so
+    /// they have round tops, flat bottoms and parallax, shaded by the rest of their column towards the light and the
+    /// column beside it: two lookups each step.
+    Relief
+    /// Clouds in three dimensions, in a shell round the earth, marched through and lit by samples towards the light
+    /// (Horizon Zero Dawn's): made into a cube of their own when the sky is made, not drawn each frame.
+    Volumetric
+}
+
+/// The sky's clouds: how they're drawn and what they're like. Given to `SkyMaker::make` apart from the sky's look, `none`
+/// for a sky without them, over a gradient as over an atmosphere.
+@Copy @Eq
+pub struct Clouds {
+    /// How they're drawn, a `CloudTechnique`'s number (`technique` gives it back): a shader's uniform can't be an enum.
+    pub technique: i32
+    /// How much of the sky they cover: 0 none, 1 all of it.
+    pub cover: f32
+    /// How high their base is and how deep their layer (`Relief`, `Volumetric`), in metres.
+    pub height: f32
+    pub depth: f32
+    /// How big one is across, in metres.
+    pub size: f32
+    /// How thick: 1 for thick enough to hide the sun overhead, more for thicker.
+    pub density: f32
+    /// Which way and how far they drift in an hour of the day, in kilometres, across (x) and along (z).
+    pub wind: Vec2
+    /// How many steps a way through them is marched in (`Relief`, and `Volumetric` overhead, twice as many towards
+    /// the horizon), how many towards the light from each (`Volumetric`, and one far one), and how many pixels across
+    /// a side of the cube `Volumetric` makes them into.
+    pub steps: i32
+    pub light_steps: i32
+    pub resolution: i32
+}
+
+impl Clouds {
+    /// How they're drawn.
+    pub fn technique(&self) -> CloudTechnique = cloud_technique_at(.technique)
+
+    /// These clouds, drawn as `technique` draws them.
+    pub fn with_technique(&self, technique: CloudTechnique) -> Clouds = Clouds { technique: technique as i32, ..*self }
+
+    /// A layer lit from its sides, as much of the sky as is clear.
+    pub fn default() -> Clouds = Clouds {
+        technique: CloudTechnique::Layer as i32
+        cover: 0.45
+        height: 1500.0
+        depth: 2000.0
+        size: 2500.0
+        density: 1.0
+        wind: vec2(6.0, 2.0)
+        steps: 24
+        light_steps: 6
+        resolution: 512
+    }
+
+    /// None: what a sky without clouds has, which draws nothing for them.
+    pub fn off() -> Clouds = Clouds::default().with_technique(CloudTechnique::Off)
+
+    /// These clouds, with as many steps and pixels as `quality` says: 0 few, 1 the default, 2 many.
+    pub fn at_quality(&self, quality: i32) -> Clouds {
+        let few = quality <= 0
+        let many = quality >= 2
+        let mut c = *self
+        let middle = if .technique == CloudTechnique::Volumetric as i32 { 64 } else { 24 }
+        c.steps = if few { middle / 2 } else if many { middle * 2 } else { middle }
+        c.light_steps = if few { 3 } else { 6 }
+        c.resolution = if few { 256 } else if many { 1024 } else { 512 }
+        c
+    }
+
+    /// Which `at_quality` these are nearest.
+    pub fn quality(&self) -> i32 {
+        let middle = if .technique == CloudTechnique::Volumetric as i32 { 64 } else { 24 }
+        if .steps < middle { 0 } else if .steps > middle { 2 } else { 1 }
+    }
+}
+
+/// How the techniques' names are listed, in their order.
+pub fn cloud_technique_at(n: i32) -> CloudTechnique = if n == 1 { CloudTechnique::Flat } else if n == 2 {
+    CloudTechnique::Layer
+} else if n == 3 { CloudTechnique::Relief } else if n == 4 { CloudTechnique::Volumetric } else { CloudTechnique::Off }
+
+/// `v` from `low` to `high` onto `to_low` to `to_high`, beyond them as far as it goes.
+fn remap(v: f32, low: f32, high: f32, to_low: f32, to_high: f32) -> f32 = to_low
+    + (v - low) * (to_high - to_low) / (high - low)
+
+/// How far along `dir` (a length of 1) from the eye a sphere round the earth's middle `height` metres over the ground
+/// (over the eye) is: (r + h)^2 - r^2 worked out so it doesn't lose its digits.
+fn sphere_distance(dir: Vec3, height: f32) -> f32 {
+    let r = GROUND_RADIUS + EYE_HEIGHT
+    let up = height - EYE_HEIGHT
+    let b = r * dir.y
+    (b * b + up * (2.0 * r + up)).sqrt() - b
+}
+
+/// How high over the ground the point `t` metres along `dir` (a length of 1) from the eye is, the ground curving away.
+fn height_along(dir: Vec3, t: f32) -> f32 {
+    let r = GROUND_RADIUS + EYE_HEIGHT
+    let q = t * t + 2.0 * r * t * dir.y
+    EYE_HEIGHT + q / ((r * r + q).sqrt() + r)
+}
+
+/// How far the wind has taken the clouds by the hour of `bodies`, in metres.
+fn drifted(bodies: Bodies, clouds: Clouds) -> Vec2 = clouds.wind * (1000.0 * bodies.hour)
+
+/// How much cloud there is at `p`, a place on the clouds' layer in units of a cloud's size: 0 none, 1 as thick as it
+/// gets. Five sizes of smooth noise, each half the one before and turned, so no grid shows, cut where they're more than
+/// the clouds' share of the sky leaves, and eased up from there.
+mod fn cover_at<N: noise::Smooth>(p: Vec2, clouds: Clouds, noise: &N) -> f32 {
+    if clouds.cover <= 0.0 { return 0.0 }
+    let mut q = vec3(p.x, p.y, 0.37)
+    let mut sum = 0.0
+    let mut part = 0.5
+    for i in 0..5 {
+        sum = sum + noise.smooth(q) * part
+        q = vec3(q.x * 1.6 - q.y * 1.2 + 5.2, q.x * 1.2 + q.y * 1.6 + 1.3, q.z * 2.0)
+        part = part * 0.5
+    }
+    let t = ((sum - (0.63 - 0.3 * clouds.cover)) / 0.18).clamp(0.0, 1.0)
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// Where along `dir` (a length of 1, up) the way meets the base of the clouds, drifted by the wind for the hour of
+/// `bodies`, in units of a cloud's size: what `cover_at` takes.
+mod fn cloud_place(dir: Vec3, bodies: Bodies, clouds: Clouds) -> Vec2 = (
+    vec2(dir.x, dir.z) * sphere_distance(dir, clouds.height) + drifted(bodies, clouds)
+) / clouds.size
+
+/// How much more or less a cloud sends of the light coming from `nu` (the cosine between the way the light goes and
+/// the way to the eye) than it would send evenly, `spread` times as much towards the way the light goes as it is: a
+/// forward lobe, the bright rim round the sun, and a weaker back one.
+fn cloud_phase(nu: f32, spread: f32) -> f32 {
+    let g = 0.6 * spread
+    let forward = (1.0 - g * g) / (1.0 + g * g - 2.0 * g * nu).pow(1.5)
+    let back = (1.0 - 0.04) / (1.0 + 0.04 + 0.4 * nu).pow(1.5)
+    forward * 0.7 + back * 0.3
+}
+
+/// What's left of light that came `optical` deep into a cloud from `nu` (as `cloud_phase` takes it), with what
+/// scattered more than once: less of it each time, through less of the cloud and spread wider (Wrenninge's octaves,
+/// as Hillaire has them), which makes a thick cloud white and not grey where the light doesn't reach directly.
+fn octaves(optical: f32, nu: f32) -> f32 {
+    let mut lit = 0.0
+    let mut part = 1.0
+    let mut through = 1.0
+    let mut spread = 1.0
+    for i in 0..3 {
+        lit = lit + part * (-optical * through).exp() * cloud_phase(nu, spread)
+        part = part * 0.5
+        through = through * 0.3
+        spread = spread * 0.5
+    }
+    lit
+}
+
+/// What lights the clouds: the sun's light and the moon's at the clouds' base, each through the air, and which way
+/// the brighter of them comes from and its light, which `Relief` and `Volumetric` shade by.
+struct CloudLights {
+    sun: Vec3
+    moon: Vec3
+    key_way: Vec3
+    key: Vec3
+}
+
+fn cloud_lights<A: Air>(bodies: Bodies, look: SkyLook, clouds: Clouds, air: &A) -> CloudLights {
+    let at = GROUND_RADIUS + clouds.height
+    let sun = sun_through(air, at, bodies.sun.y) * SUN_TOP
+    let moon = sun_through(air, at, bodies.moon.y) * moon_strength(bodies, look) * SUN_TOP
+    let sun_brighter = sun.x + sun.y + sun.z >= moon.x + moon.y + moon.z
+    CloudLights {
+        sun,
+        moon
+        key_way: if sun_brighter { bodies.sun } else { bodies.moon }
+        key: if sun_brighter { sun } else { moon }
+    }
+}
+
+/// `clouds` along `dir`, a length of 1, lit by the sun and the moon of `bodies` (with `look`) through `air` and by the sky,
+/// `overhead` the sky's light straight up, as its technique draws them: their light in `xyz`, and in `w` how much of
+/// what's behind them shows through. They fade into the haze of the distance. None under the horizon, where they're
+/// behind the ground. `jitter`, from 0 to 1 and different from each pixel to the next, starts a march a part of a step
+/// in, so its steps don't show as bands. `noise` gives the smooth noise: worked out on the CPU, a `noise::Lattice` read
+/// in a shader.
+mod fn clouds_along<A: Air, N: noise::Smooth>(
+    dir: Vec3
+    overhead: Vec3
+    bodies: Bodies
+    look: SkyLook
+    clouds: Clouds
+    air: &A
+    noise: &N
+    jitter: f32
+) -> Vec4 {
+    let c = clouds
+    let clear = vec4(0.0, 0.0, 0.0, 1.0)
+    if dir.y <= 0.0 || c.cover <= 0.0 || c.technique == CloudTechnique::Off as i32 { return clear }
+    let lights = cloud_lights(bodies, look, clouds, air)
+    if c.technique == CloudTechnique::Flat as i32 { return flat(dir, overhead, bodies, c, lights, noise) }
+    if c.technique == CloudTechnique::Layer as i32 { return layer(dir, overhead, bodies, c, lights, noise) }
+    if c.technique == CloudTechnique::Relief as i32 { return relief(dir, overhead, bodies, c, lights, noise, jitter) }
+    volumetric(dir, overhead, bodies, c, lights, noise, jitter)
+}
+
+/// How much of the cloud's light is left over `far` metres of air between: the distance's haze.
+fn hazed(far: f32) -> f32 = (-far / 60000.0).exp()
+
+/// How long a way along `dir` through a layer of cloud as thick as `thick` (`Flat`, `Layer`), as optical depth: thicker
+/// the more slanting it is.
+fn slanted(dir: Vec3, thick: f32, clouds: Clouds) -> f32 {
+    let r = GROUND_RADIUS + EYE_HEIGHT
+    let up = clouds.height - EYE_HEIGHT
+    let far = sphere_distance(dir, clouds.height)
+    let slant = ((r * dir.y + far) / (r + up)).max(0.08)
+    thick * clouds.density * 3.0 / slant
+}
+
+/// `Flat`: how thick the layer is along `dir`, lit by the sun and the moon as a cloud scatters them, darker where it's
+/// thicker, as a cloud is from under it.
+fn flat<N: noise::Smooth>(
+    dir: Vec3
+    overhead: Vec3
+    bodies: Bodies
+    c: Clouds
+    lights: CloudLights
+    noise: &N
+) -> Vec4 {
+    let thick = cover_at(cloud_place(dir, bodies, c), c, noise)
+    if thick <= 0.0 { return vec4(0.0, 0.0, 0.0, 1.0) }
+    let shown = (1.0 - (-slanted(dir, thick, c)).exp()) * hazed(sphere_distance(dir, c.height))
+    let under = 0.35 + 0.65 * (-thick * c.density * 2.0).exp()
+    let direct = lights.sun * cloud_phase(bodies.sun.dot(dir), 1.0)
+        + lights.moon * cloud_phase(bodies.moon.dot(dir), 1.0)
+    let light = direct * (0.9 / f32::PI * under) + overhead * 0.8
+    vec4(light.x * shown, light.y * shown, light.z * shown, 1.0 - shown)
+}
+
+/// `Layer`: as `Flat`, shaded by the cloud between each point and each light: looked at a little and a little more
+/// towards it, along the layer.
+fn layer<N: noise::Smooth>(
+    dir: Vec3
+    overhead: Vec3
+    bodies: Bodies
+    c: Clouds
+    lights: CloudLights
+    noise: &N
+) -> Vec4 {
+    let p = cloud_place(dir, bodies, c)
+    let thick = cover_at(p, c, noise)
+    if thick <= 0.0 { return vec4(0.0, 0.0, 0.0, 1.0) }
+    let shown = (1.0 - (-slanted(dir, thick, c)).exp()) * hazed(sphere_distance(dir, c.height))
+    let by_sun = lights.sun * shaded_from(p, bodies.sun, dir, c, noise)
+    let by_moon = lights.moon * shaded_from(p, bodies.moon, dir, c, noise)
+    let light = (by_sun + by_moon) * (0.9 / f32::PI) + overhead * 0.8
+    vec4(light.x * shown, light.y * shown, light.z * shown, 1.0 - shown)
+}
+
+/// How much of a light from `way` a point `p` of a flat layer of cloud sends towards `dir`: shaded by the cloud along
+/// the layer towards the light, two lookups of it.
+fn shaded_from<N: noise::Smooth>(p: Vec2, way: Vec3, dir: Vec3, c: Clouds, noise: &N) -> f32 {
+    let flat = vec2(way.x, way.z)
+    let toward = if flat.length > 0.0001 { flat.normalized } else { vec2(0.0, 0.0) }
+    let reach = 0.25 / way.y.abs().max(0.25)
+    let shade = (cover_at(p + toward * (reach * 0.4), c, noise) + cover_at(p + toward * reach, c, noise)) * c.density
+    octaves(shade * 1.5, way.dot(dir))
+}
+
+/// `Relief`: the layer's noise as how high a column of cloud stands on its base, as a share of the layer's depth,
+/// marched through from its base to its top in `c.steps` steps. Lit by the brighter light, shaded by the rest of the
+/// column above each point towards it and by the column beside it that way, and by the sky, more at the top; each
+/// step's light integrated over its length (Hillaire's).
+fn relief<N: noise::Smooth>(
+    dir: Vec3
+    overhead: Vec3
+    bodies: Bodies
+    c: Clouds
+    lights: CloudLights
+    noise: &N
+    jitter: f32
+) -> Vec4 {
+    let start = sphere_distance(dir, c.height)
+    let end = sphere_distance(dir, c.height + c.depth).min(start + c.depth * 4.0)
+    let steps = c.steps.max(1)
+    let step = (end - start) / steps as f32
+    let drift = drifted(bodies, c)
+    let way = lights.key_way
+    let flat_way = vec2(way.x, way.z)
+    let toward = if flat_way.length > 0.0001 { flat_way.normalized } else { vec2(0.0, 0.0) }
+    let up = way.y.max(0.08)
+    let nu = way.dot(dir)
+    // How thick a column is, a metre of it: as thick as `density` says over a tenth of the layer.
+    let per_metre = c.density * 10.0 / c.depth
+    let mut light = vec3(0.0, 0.0, 0.0)
+    let mut through = 1.0
+    let mut first = -1.0
+    for i in 0..steps {
+        let t = start + (i as f32 + jitter) * step
+        let p = (vec2(dir.x, dir.z) * t + drift) / c.size
+        let z = ((height_along(dir, t) - c.height) / c.depth).clamp(0.0, 1.0)
+        // A dome: the cover eased up, so a column's top is round and not a peak.
+        let column = cover_at(p, c, noise).sqrt() * 0.8
+        let inside = ((column - z) * 3.0).clamp(0.0, 1.0)
+        if inside > 0.0 {
+            if first < 0.0 { first = t }
+            let sigma = inside * per_metre
+            // The cloud towards the light: up through the rest of this column, slanted, or in from its side, through as
+            // much as the column beside it that way stands over the point, whichever is less: a low sun lights a
+            // cloud's side, and a column lower than the point towards it leaves the point lit.
+            let above = (column - z).max(0.0) * c.depth / up
+            let beside = cover_at(p + toward * (0.35 * c.depth / c.size / up.max(0.3)), c, noise).sqrt() * 0.8
+            let shade = above.min((beside - z).max(0.0) * c.depth * 3.0) * per_metre
+            let lit = lights.key * (octaves(shade, nu) * 0.9 / f32::PI) + overhead * (0.8 * (0.6 + 0.4 * z))
+            let left = (-sigma * step).exp()
+            light = light + lit * (through * (1.0 - left))
+            through = through * left
+            if through < 0.02 { break }
+        }
+    }
+    let haze = hazed(if first < 0.0 { start } else { first })
+    vec4(light.x * haze, light.y * haze, light.z * haze, 1.0 - (1.0 - through) * haze)
+}
+
+/// How dense the clouds are at the point `p`, in metres across, along and up (`y`, over the ground), as `Volumetric`
+/// has them: as much as the cover over there lets it, a cloud's profile over its height (round at the bottom, thinning
+/// to the top), a billowy shape cut where the cover is thin, and its edges worn away by finer noise, wispy at the
+/// bottom. Its extinction, per metre.
+fn density_at<N: noise::Smooth>(p: Vec3, c: Clouds, noise: &N) -> f32 {
+    let z = (p.y - c.height) / c.depth
+    if z <= 0.0 || z >= 1.0 { return 0.0 }
+    let weather = cover_at(vec2(p.x, p.z) / (c.size * 3.0), c, noise)
+    if weather <= 0.0 { return 0.0 }
+    let profile = (z / 0.12).clamp(0.0, 1.0) * ((1.0 - z) / 0.6).clamp(0.0, 1.0)
+    // The shape: smooth noise folded into billows (Worley's, inverted, as near as smooth noise comes), three sizes.
+    let q = p / c.size * 2.0
+    let mut shape = 0.0
+    let mut part = 0.55
+    let mut at = q
+    for i in 0..3 {
+        let v = noise.smooth(at)
+        shape = shape + (1.0 - (2.0 * v - 1.0).abs()) * part
+        at = at * 2.03 + vec3(3.1, 1.7, 5.3)
+        part = part * 0.5
+    }
+    let base = remap(shape * profile, 1.0 - weather, 1.0, 0.0, 1.0) * weather
+    if base <= 0.0 { return 0.0 }
+    // Worn away at its edges by finer noise, wispy (the noise turned over) at its bottom, billowy higher.
+    let fine = noise.smooth(q * 9.0) * 0.65 + noise.smooth(q * 19.0) * 0.35
+    let wear = fine + ((1.0 - fine) - fine) * (1.0 - (z * 5.0).clamp(0.0, 1.0))
+    remap(base, wear * 0.3, 1.0, 0.0, 1.0).max(0.0) * c.density * 0.04
+}
+
+/// `Volumetric`: the shell of the clouds marched through along `dir`, `c.steps` steps overhead and twice as many
+/// towards the horizon, as far as 20 km past where it starts (Horizon's). At each step that has cloud, `c.light_steps`
+/// samples towards the brighter light in a widening cone and one far one give the cloud between (Beer's law, with
+/// what scatters more than once as octaves), made darker at its thin edges as a pile of powder is ("powder", the more
+/// so the more the eye looks away from the light), and the sky's light, more at the top; each step's light integrated
+/// over its length (Hillaire's), and the march over once almost nothing shows through.
+fn volumetric<N: noise::Smooth>(
+    dir: Vec3
+    overhead: Vec3
+    bodies: Bodies
+    c: Clouds
+    lights: CloudLights
+    noise: &N
+    jitter: f32
+) -> Vec4 {
+    let start = sphere_distance(dir, c.height)
+    let end = sphere_distance(dir, c.height + c.depth).min(start + 20000.0)
+    let steps = ((c.steps as f32) * (2.0 - dir.y)) as i32
+    let step = (end - start) / steps as f32
+    let drift = drifted(bodies, c)
+    let way = lights.key_way.normalized
+    // Two ways square to the light, to spread the samples towards it into a cone.
+    let side = if way.y.abs() < 0.99 { way.cross(vec3(0.0, 1.0, 0.0)).normalized } else { vec3(1.0, 0.0, 0.0) }
+    let other = way.cross(side)
+    let nu = way.dot(dir)
+    let away = 0.5 - 0.5 * nu
+    let reach = c.depth * 0.06
+    let mut light = vec3(0.0, 0.0, 0.0)
+    let mut through = 1.0
+    let mut first = -1.0
+    for i in 0..steps {
+        let t = start + (i as f32 + jitter) * step
+        let p = vec3(dir.x * t + drift.x, height_along(dir, t), dir.z * t + drift.y)
+        let sigma = density_at(p, c, noise)
+        if sigma > 0.0 {
+            if first < 0.0 { first = t }
+            let mut optical = 0.0
+            let mut gone = 0.0
+            for j in 0..c.light_steps {
+                let length = reach * (1.0 + j as f32 * 0.6)
+                let turn = j as f32 * 2.4
+                let off = (side * turn.cos() + other * turn.sin()) * (0.25 * (j + 1) as f32 / c.light_steps as f32)
+                let at = p + (way + off) * (gone + length * 0.5)
+                optical = optical + density_at(at, c, noise) * length
+                gone = gone + length
+            }
+            optical = optical + density_at(p + way * (gone + c.depth * 0.6), c, noise) * c.depth * 0.4
+            let powder = 1.0 - (-sigma * 60.0).exp()
+            let edges = 1.0 + (powder - 1.0) * (away * 0.7)
+            let z = ((p.y - c.height) / c.depth).clamp(0.0, 1.0)
+            let lit = lights.key * (octaves(optical, nu) * edges * 0.9 / f32::PI) + overhead * (0.8 * (0.35 + 0.65 * z))
+            let left = (-sigma * step).exp()
+            light = light + lit * (through * (1.0 - left))
+            through = through * left
+            if through < 0.01 { break }
+        }
+    }
+    let haze = hazed(if first < 0.0 { start } else { first })
+    vec4(light.x * haze, light.y * haze, light.z * haze, 1.0 - (1.0 - through) * haze)
+}

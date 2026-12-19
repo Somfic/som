@@ -124,7 +124,7 @@ impl ecs::Inspect for Eye {
     }
 }
 
-/// The air: the hour of the day, the haze, the light shafts and the clouds. A change is picked up by the program's next `update`.
+/// The air: the hour of the day, the haze, the light shafts and the fog's patches. A change is picked up by the program's next `update`.
 impl ecs::Inspect for Atmosphere {
     fn icon() -> string = "sun"
 
@@ -166,7 +166,7 @@ impl ecs::Inspect for Atmosphere {
             ecs::Slider::of(0.0, 1.0)
             ecs::Step::of(0.01)
             none
-            ecs::Tooltip::of("how much the air is broken up into clouds")
+            ecs::Tooltip::of("how much the fog is broken up into patches of thicker and thinner")
             none
         ).named(none, ecs::Group::of("Air"))
         // Which sky: a list of the two, by their numbers.
