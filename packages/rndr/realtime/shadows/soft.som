@@ -247,6 +247,7 @@ impl pipeline::Pass<realtime::Frame> for SunSoft {
         let width = frame.shadows.sun_seen.width as f32
         let height = frame.shadows.sun_seen.height as f32
         let held = self.held
+        let back = frame.gbuffer.half_back(gpu, &mut self.settle, camera, counter)
         let surfaces = &frame.gbuffer.surfaces
         self.look.fill(
             gpu
@@ -286,30 +287,23 @@ impl pipeline::Pass<realtime::Frame> for SunSoft {
         if changed { step.invalidate() }
         let fresh = step.fresh
         let limit = step.frames as f32
-        let last_camera = frame.gbuffer.last_camera
-        let full_width = frame.shadows.sun_seen.width
-        let full_height = frame.shadows.sun_seen.height
         {
             let this_frame = &frame.shadows.sun_raw
             let before = step.before
-            let last = &frame.gbuffer.previous
-            self.settle.fill(gpu, &mut step.now, (p) => {
-                let full = vec2i((p.x * 2).min(full_width - 1), (p.y * 2).min(full_height - 1))
-                indirect::accumulated(
+            self.settle.fill(
+                gpu
+                &mut step.now
+                (p) => indirect::accumulated_back(
                     share_at(&*this_frame, p)
                     share_around(&*this_frame, p)
                     &before
-                    &*last
-                    surfaces.sighting(full, last_camera)
-                    last_camera
-                    camera
-                    full
+                    back.get(p)
                     fresh
                     .0
                     limit
                     1
                 )
-            })
+            )
         }
         let settled = step.finish()
         {

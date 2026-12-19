@@ -203,6 +203,28 @@ pub struct GBuffer {
     /// Whether this frame wants to know which kind of material each pixel is (`gbuffer::View::kinds`): clear at the start of each frame, set by a pass before the G-buffer that wants it (the toon renderer's), so the real-time
     /// renderer's draws never look the pictures of kinds up.
     pub kinds: bool
+    /// Where each pixel of the picture at half its size was a frame before (`half_back`), and the frame it was found for, plus one: 0 for none yet.
+    pub half_back: gpu::Image<gbuffer::HalfBack>
+    pub half_back_made: u32
+}
+
+impl GBuffer {
+    /// Where the surface each pixel of the picture at half its size shows was a frame before, seen through `camera` (`gbuffer::Surfaces::find_half_back`),
+    /// for the passes that keep a history at that size: the occlusion's and the sun's shadow's. Found once in frame `counter`, by the first that asks,
+    /// timed by its `span`, and kept for the rest.
+    pub fn half_back(
+        &mut self
+        gpu: &mut wgpu::Gpu
+        span: &mut wgpu::Span
+        camera: gpu::Camera
+        counter: u32
+    ) -> gpu::Image<gbuffer::HalfBack> {
+        if self.half_back_made != counter + 1 {
+            self.half_back_made = counter + 1
+            self.surfaces.find_half_back(gpu, span, &self.previous, self.last_camera, camera, &mut self.half_back)
+        }
+        self.half_back
+    }
 }
 
 impl GBuffer {
@@ -410,6 +432,8 @@ impl Frame {
                 seen: gpu::Camera::looking(vec3(0.0, 0.0, 0.0), vec3(0.0, 0.0, -1.0))
                 rasteriser: @gbuffer::Rasteriser::new()
                 kinds: false
+                half_back: gpu.image(1, 1)
+                half_back_made: 0
             }
             rays: Rays {
                 scene: gpu.upload(&ray::Scene::empty())
