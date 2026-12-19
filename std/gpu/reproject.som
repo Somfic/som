@@ -33,9 +33,9 @@ pub trait Seeing<S> {
 }
 
 impl<S> Seeing<S> for Image<S> {
-    fn at(&self, p: Vec2i) -> S = self.get(p)
-    fn columns(&self) -> usize = self.width
-    fn rows(&self) -> usize = self.height
+    fn at(&self, p: Vec2i) -> S = .get(p)
+    fn columns(&self) -> usize = .width
+    fn rows(&self) -> usize = .height
 }
 
 /// How much two surfaces' directions have to agree for one to be the other a frame on: the dot
