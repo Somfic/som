@@ -361,6 +361,12 @@ impl<P: Clone + PartialEq> Facts<P> {
         let held = |of: &Facts<P>, by: &Facts<P>| -> Vec<Fact<P>> {
             (of.facts.iter())
                 .filter(|f| {
+                    // A fact the other has as it is holds there: working it out from all the rest
+                    // (`holds` of a `<=` is a shortest path over them) is the cost of a join of two
+                    // branches that mostly know the same.
+                    if by.facts.iter().any(|g| g.kind == f.kind) {
+                        return true;
+                    }
                     let cond = match &f.kind {
                         FactKind::Le(a, b, d) => Cond::Le(a.clone(), b.clone(), *d),
                         FactKind::Ne(a, b, d) => Cond::Ne(a.clone(), b.clone(), *d),
