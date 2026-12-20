@@ -169,14 +169,27 @@ impl Gpu {
     /// Makes `image` `width` × `height`, what was in it gone: for one the size of the window,
     /// when it's resized. It keeps its place, so kernels and shaders reading it read the new.
     pub fn resize<T>(&mut self, image: &mut gpu::Image<T>, width: usize, height: usize) {
-        if image.id == 0 {
-            return
+        return if !self.remake(image.id, (width * height).max(1) * size_of<T>())
+        image.width = width
+        image.height = height
+    }
+
+    /// Makes `atomics` `len` long, each 0, as `resize` does an image.
+    pub fn resize<T>(&mut self, atomics: &mut gpu::Atomic<T>, len: usize) {
+        return if !self.remake(atomics.id, len.max(1) * size_of<T>())
+        atomics.len = len
+    }
+
+    /// Puts a buffer of `bytes`, each 0, in the place of buffer `id`, which keeps its place: whether it did, `id` being one.
+    fn remake(&mut self, id: u32, bytes: usize) -> bool {
+        if id == 0 {
+            return false
         }
-        let at = (image.id - 1) as usize
+        let at = (id - 1) as usize
         if at >= self.buffer_count || at >= MAX_LOADED {
-            return
+            return false
         }
-        let size = ((width * height).max(1) * size_of<T>() + 3) / 4 * 4
+        let size = (bytes + 3) / 4 * 4
         let d = WGPUBufferDescriptor {
             usage: self.storage
             size: if size < 4 { 4 } else { size as u64 }
@@ -188,8 +201,7 @@ impl Gpu {
         self.buffers[at] = wgpu_device_create_buffer(self.device, &d)
         self.remade += 1
         self.buffer_sizes[at] = d.size
-        image.width = width
-        image.height = height
+        true
     }
 
     /// `items`, copied onto the GPU.
