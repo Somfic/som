@@ -1,0 +1,7 @@
+/// Private to this file, and the same name as `shelf`'s `Book`.
+struct Book { pages: i32 }
+
+@test
+fn a_book_has_pages() {
+    assert(Book { pages: 1 }.pages == 1, "pages")
+}
