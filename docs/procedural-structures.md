@@ -3,7 +3,7 @@
 What builds the castle in `example/level` today, and the larger steps written down for later: masonry drawn as it
 is shaded, building the castle while compiling, and the details and plans not made yet. The pieces are
 `packages/structure` (structures, details, crests, gaps, weathering, the sweep), `packages/rndr/gbuffer` (looks),
-`example/level/castle.som` (the castle's plan, walls and towers) and `example/level/castle_design.som` (the level's
+`packages/castle/castle.som` (the castle's plan, walls and towers) and `packages/castle/castle_design.som` (the level's
 castle: its plan, its palette and every detail it has).
 
 ## What there is
@@ -126,7 +126,7 @@ seed are the same.
   and counterweight) over it at each gate that is `exposed`; the garderobes then empty into it.
 - **Spouts** that shed the walk's rain, each with a stain under it (`Scene::drips`); **ivy** up the damp faces that
   don't look out; a **well** where the courtyard's ground is free; **scaffolding** in a stretch's putlog holes.
-- **The ways through, swept.** The sides of a way through a wall (`gate_sides` in `example/level/gates.som`) are still
+- **The ways through, swept.** The sides of a way through a wall (`gate_sides` in `packages/castle/gates.som`) are still
   the castle's: they are the profile's own shape, and belong in the sweep. The stairs up to a walk are the castle's too,
   and could be a claiming detail on a wall's inside.
 - **Tags as enums.** What a face is (`outside`, `merlon`, `timber`) is a string the program names and the palette and
