@@ -27,6 +27,7 @@ impl ecs::Inspect for Meadow {
         v.float("wind x", &mut .grass.direction.x, &plain)
         v.float("wind z", &mut .grass.direction.y, &plain)
         v.float("translucency", &mut .grass.translucency, &plain)
+        v.float("shadow", &mut .grass.shadow, &plain)
         v.float("roughness", &mut .grass.roughness, &plain)
     }
 }
