@@ -1,0 +1,45 @@
+use som::io
+use som::c
+use model
+use cluster
+
+// Builds the cluster hierarchy (`packages/cluster`) of each mesh of a glTF file and says what it is and how long it took, then how many triangles are drawn of it from a few distances:
+// `som run example/clusters -- path/to/model.gltf`. A view is 1080 pixels high with a 60 degree field of view, and a cluster is drawn when its error is under a pixel.
+
+/// Seconds of the processor's time since the program started.
+fn seconds() -> f64 = c::clock() as f64 / 1000000.0
+
+fn main() {
+    let arguments = io::args()
+    let path = arguments.get(1) else {
+        println("usage: som run example/clusters -- model.gltf")
+        return
+    }
+    let loaded = model::Model::load(Share::share(path)) else e => {
+        println("couldn't read {path}: {e}")
+        return
+    }
+    // Pixels a unit is at a distance of one: the screen's height over twice the tangent of half the field of view.
+    let scale = 1080.0 / (2.0 * (30.0 as f32 * 0.017453292).tan())
+    for mesh in &loaded.meshes {
+        let triangles = mesh.indices.len / 3
+        let started = seconds()
+        let lod = Lod::build(&mesh.positions, &mesh.normals, &mesh.uvs, &mesh.indices, 128)
+        let took = seconds() - started
+        println(
+            "{mesh.name}: {triangles} triangles -> {lod.clusters} clusters in {lod.groups} groups, {lod.levels} levels, built in {took} s"
+        )
+        let mut centre = vec3(0.0, 0.0, 0.0)
+        for p in &mesh.positions { centre = centre + p }
+        centre = centre * (1.0 / mesh.positions.len as f32)
+        let mut radius: f32 = 0.0
+        for p in &mesh.positions { radius = radius.max((p - centre).length) }
+        for times in [1.0, 2.0, 5.0, 20.0, 100.0] {
+            let eye = centre + vec3(0.0, 0.0, radius * times)
+            let chosen = lod.select(eye, scale, 0.05, 1.0)
+            let mut drawn = 0
+            for i in &chosen { drawn += (lod.cluster(i) else continue).triangles }
+            println("  from {radius * times} m: {chosen.len} clusters, {drawn} triangles")
+        }
+    }
+}
