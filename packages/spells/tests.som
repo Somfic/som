@@ -1,0 +1,293 @@
+// `som test packages/spells` runs these.
+
+use ecs
+use vitals
+
+fn fire(amount: f32, inflicts: Status?) -> any Effect = Damage {
+    element: Element::Fire
+    amount
+    inflicts
+    seconds: 0.0
+}
+
+fn spell(
+    name: &string
+    cost: f32
+    cast_time: f32
+    cooldown: f32
+    aim: Aim
+    effects: List<any Effect>
+) -> Spell = Spell { name: Share::share(name), cost, cast_time, cooldown, aim, effects }
+
+/// A world with a mage who knows every spell in `grimoire` (100 mana, 5 a second back) and an orc with 30 health.
+struct Scene {
+    world: World
+    grimoire: Grimoire
+    vitals: Vitals
+    mage: Entity
+    orc: Entity
+}
+
+fn scene(grimoire: Grimoire) -> Scene {
+    let mut world = World::new()
+    let mage = world.spawn()
+    let orc = world.spawn()
+    let mut known: List<usize> = List::empty()
+    for i in 0..8 { known.push(i) }
+    world.add(mage, Caster::new())
+    world.add(mage, Mana::full(100.0, 5.0))
+    world.add(mage, Spellbook { known })
+    world.add(orc, Health::full(30.0))
+    Scene { world, grimoire, vitals: Vitals::new(), mage, orc }
+}
+
+impl Scene {
+    fn cast(&mut self, spell: usize, target: Entity) = .world.add(.mage, CastIntent { spell, target })
+
+    /// A frame of `dt` seconds: spells, then health, then the end of the frame.
+    fn frame(&mut self, dt: f32) {
+        step(&mut .world, &.grimoire, dt)
+        .vitals.step(&mut .world)
+        .world.update_events()
+    }
+
+    fn health(&self) -> f32 {
+        let health = self.world.get<Health>(.orc) else @fail "no health"
+        health.current
+    }
+
+    fn mana(&self) -> f32 {
+        let mana = self.world.get<Mana>(.mage) else @fail "no mana"
+        mana.current
+    }
+
+    fn statuses(&self) -> Statuses {
+        let statuses = self.world.get<Statuses>(.orc) else return Statuses::fresh()
+        Statuses {
+            burning: statuses.burning
+            wet: statuses.wet
+            chilled: statuses.chilled
+            frozen: statuses.frozen
+            shocked: statuses.shocked
+        }
+    }
+
+    /// The last reason a cast failed.
+    fn failure(&self) -> Why? {
+        let failed = self.world.events<CastFailed>()?
+        let last = failed.at(failed.total() - 1)?
+        last.why
+    }
+
+    fn sent<T>(&self) -> u64 = .world.events_now<T>()
+}
+
+/// A grimoire with one spell, number 0.
+fn with(spell: Spell) -> Grimoire {
+    let mut grimoire = Grimoire::new()
+    grimoire.add(spell)
+    grimoire
+}
+
+fn fireball() -> Spell = spell(&"Fireball", 20.0, 0.0, 3.0, Aim::Other, [fire(12.0, Status::Burning)])
+
+@test
+fn an_instant_spell_hurts_its_target_and_sets_it_burning() {
+    let mut s = scene(with(fireball()))
+    s.cast(0, s.orc)
+    s.frame(0.016)
+    assert(s.health() > 17.9 && s.health() < 18.0, "30 - 12, and a frame of the burn")
+    assert(s.statuses().has(Status::Burning), "burning")
+    assert(s.sent<Cast>() == 1, "it was cast")
+    assert(s.mana() < 80.5 && s.mana() > 79.9, "20 paid, a little back")
+}
+
+@test
+fn a_spell_with_a_cast_time_takes_effect_when_it_is_up() {
+    let mut s = scene(with(spell(&"Slow bolt", 10.0, 0.5, 0.0, Aim::Other, [fire(5.0, none)])))
+    s.cast(0, s.orc)
+    s.frame(0.3)
+    assert(s.health() == 30.0, "not yet")
+    assert(s.sent<Begun>() == 1 && s.sent<Cast>() == 0, "begun, not cast")
+    s.frame(0.3)
+    assert(s.health() == 25.0, "now")
+    assert(s.sent<Cast>() == 1, "cast")
+}
+
+@test
+fn a_spell_costs_mana_that_comes_back() {
+    let mut s = scene(with(spell(&"Big", 95.0, 0.0, 0.0, Aim::Other, [fire(1.0, none)])))
+    s.cast(0, s.orc)
+    s.frame(0.0)
+    assert(s.mana() == 5.0, "100 - 95")
+    s.cast(0, s.orc)
+    s.frame(0.0)
+    assert(s.failure() == Why::NoMana, "not enough")
+    assert(s.health() == 29.0, "only the first went off")
+    s.frame(2.0)
+    assert(s.mana() == 15.0, "5 a second")
+}
+
+@test
+fn a_spell_rests_before_it_can_be_cast_again() {
+    let mut s = scene(with(spell(&"Zap", 1.0, 0.0, 2.0, Aim::Other, [fire(1.0, none)])))
+    s.cast(0, s.orc)
+    s.frame(0.1)
+    s.cast(0, s.orc)
+    s.frame(0.1)
+    assert(s.failure() == Why::OnCooldown, "resting")
+    s.frame(2.0)
+    s.cast(0, s.orc)
+    s.frame(0.1)
+    assert(s.health() == 28.0, "twice in all")
+}
+
+@test
+fn a_caster_can_only_cast_what_it_knows_and_what_there_is() {
+    let mut s = scene(with(fireball()))
+    s.cast(7, s.orc)
+    s.frame(0.1)
+    assert(s.failure() == Why::Unknown, "no spell 7")
+    s.world.add(s.mage, Spellbook { known: List::empty() })
+    s.cast(0, s.orc)
+    s.frame(0.1)
+    assert(s.failure() == Why::NotKnown, "not in its book")
+    assert(s.health() == 30.0, "nothing happened")
+}
+
+@test
+fn a_spell_aimed_at_another_needs_one_that_is_there() {
+    let mut s = scene(with(fireball()))
+    s.cast(0, Entity::nobody())
+    s.frame(0.1)
+    assert(s.failure() == Why::NoTarget, "no one named")
+    assert(s.mana() > 99.0, "and nothing paid")
+}
+
+@test
+fn a_caster_in_the_middle_of_a_cast_is_busy() {
+    let mut s = scene(with(spell(&"Slow", 1.0, 1.0, 0.0, Aim::Other, [fire(1.0, none)])))
+    s.cast(0, s.orc)
+    s.frame(0.1)
+    s.cast(0, s.orc)
+    s.frame(0.1)
+    assert(s.failure() == Why::Busy, "busy")
+}
+
+@test
+fn a_spell_aimed_at_the_caster_needs_no_target() {
+    let mut s = scene(with(spell(&"Mend", 5.0, 0.0, 0.0, Aim::Caster, [Mend { amount: 10.0 }])))
+    s.world.add(s.mage, Health { current: 4.0, max: 20.0 })
+    s.cast(0, Entity::nobody())
+    s.frame(0.1)
+    let health = s.world.get<Health>(s.mage) else @fail "no health"
+    assert(health.current == 14.0, "4 + 10")
+}
+
+@test
+fn fire_on_the_wet_is_steam_that_does_half_and_lights_nothing() {
+    let mut s = scene(with(fireball()))
+    let mut wet = Statuses::fresh()
+    wet.set(Status::Wet, 5.0)
+    s.world.add(s.orc, wet)
+    s.cast(0, s.orc)
+    s.frame(0.016)
+    assert(s.health() == 24.0, "half of 12")
+    assert(!s.statuses().has(Status::Wet), "dried")
+    assert(!s.statuses().has(Status::Burning), "and not lit")
+    assert(s.sent<Reacted>() == 1, "a reaction was sent for the game to draw")
+}
+
+@test
+fn frost_on_the_wet_freezes_it_and_a_frozen_caster_cannot_cast() {
+    let frost: any Effect = Damage { element: Element::Frost, amount: 2.0, inflicts: Status::Chilled, seconds: 0.0 }
+    let mut s = scene(with(spell(&"Frostbolt", 5.0, 0.0, 0.0, Aim::Other, [frost])))
+    let mut wet = Statuses::fresh()
+    wet.set(Status::Wet, 5.0)
+    s.world.add(s.orc, wet)
+    s.cast(0, s.orc)
+    s.frame(0.016)
+    assert(s.statuses().has(Status::Frozen), "frozen")
+    assert(!s.statuses().has(Status::Wet) && !s.statuses().has(Status::Chilled), "not wet, and chilled is blocked")
+    // The mage, frozen too, can't.
+    let mut ice = Statuses::fresh()
+    ice.set(Status::Frozen, 3.0)
+    s.world.add(s.mage, ice)
+    s.cast(0, s.orc)
+    s.frame(0.016)
+    assert(s.failure() == Why::Disabled, "frozen")
+}
+
+@test
+fn lightning_in_water_bites_harder() {
+    let bolt: any Effect = Damage { element: Element::Lightning, amount: 10.0, inflicts: none, seconds: 0.0 }
+    let mut s = scene(with(spell(&"Bolt", 5.0, 0.0, 0.0, Aim::Other, [bolt])))
+    s.cast(0, s.orc)
+    s.frame(0.016)
+    assert(s.health() == 20.0, "dry: 10")
+    let mut wet = Statuses::fresh()
+    wet.set(Status::Wet, 5.0)
+    s.world.add(s.orc, wet)
+    s.frame(3.1)
+    s.cast(0, s.orc)
+    s.frame(0.016)
+    assert(s.health() == 5.0, "wet: 15 more")
+}
+
+@test
+fn water_puts_out_a_fire_and_wets_what_it_hit() {
+    let splash: any Effect = Damage { element: Element::Water, amount: 1.0, inflicts: Status::Wet, seconds: 0.0 }
+    let mut s = scene(with(spell(&"Splash", 5.0, 0.0, 0.0, Aim::Other, [splash])))
+    let mut lit = Statuses::fresh()
+    lit.set(Status::Burning, 5.0)
+    s.world.add(s.orc, lit)
+    s.cast(0, s.orc)
+    s.frame(0.016)
+    assert(!s.statuses().has(Status::Burning), "out")
+    assert(s.statuses().has(Status::Wet), "wet")
+}
+
+@test
+fn a_burning_target_takes_harm_each_second_until_it_runs_out() {
+    let mut s = scene(with(spell(&"Spark", 1.0, 0.0, 0.0, Aim::Other, [fire(0.0, Status::Burning)])))
+    s.cast(0, s.orc)
+    s.frame(0.016)
+    assert(s.statuses().has(Status::Burning) && s.health() > 29.9, "alight, hardly any harm yet")
+    for _ in 0..10 { s.frame(0.5) }
+    let burned = 30.0 - s.health()
+    assert(burned > 14.0 && burned < 17.0, "about 4 seconds of 4 a second")
+    assert(!s.statuses().has(Status::Burning), "burned out")
+}
+
+@test
+fn a_target_gone_when_the_spell_takes_effect_fizzles() {
+    let mut s = scene(with(spell(&"Slow", 10.0, 1.0, 0.0, Aim::Other, [fire(5.0, none)])))
+    s.cast(0, s.orc)
+    s.frame(0.5)
+    s.world.despawn(s.orc)
+    s.frame(0.6)
+    assert(s.failure() == Why::TargetGone, "gone")
+    assert(s.sent<Cast>() == 0, "never cast")
+}
+
+@test
+fn interrupting_a_cast_breaks_it_off() {
+    let mut s = scene(with(spell(&"Slow", 10.0, 1.0, 0.0, Aim::Other, [fire(5.0, none)])))
+    s.cast(0, s.orc)
+    s.frame(0.5)
+    interrupt(&mut s.world, s.mage)
+    s.frame(1.0)
+    assert(s.failure() == Why::Interrupted, "interrupted")
+    assert(s.health() == 30.0, "nothing happened")
+}
+
+@test
+fn a_killing_spell_sends_died() {
+    let mut s = scene(with(spell(&"Doom", 1.0, 0.0, 0.0, Aim::Other, [fire(99.0, none)])))
+    s.cast(0, s.orc)
+    s.frame(0.016)
+    assert(s.health() == 0.0, "dead")
+    let died = s.world.events<Died>() else @fail "no one died"
+    let first = died.at(0) else @fail "no one died"
+    assert(first.entity == s.orc && first.killer == s.mage, "by the mage")
+}

@@ -1,0 +1,116 @@
+// A spell is data: what it costs, how long it takes and rests, who it is aimed at, and the effects it has, which are values of types that implement `Effect`. A new spell is a few lines, and a new kind
+// of effect is one type: nothing that casts, or reacts, or draws, needs to know of it.
+
+use ecs
+use vitals
+
+/// Who a spell is aimed at.
+@Copy @Eq
+pub enum Aim {
+    /// The caster.
+    Caster
+    /// Whoever the cast names (`CastIntent::target`).
+    Other
+}
+
+/// Who cast and who it is aimed at, for the effects of the one cast.
+@Copy
+pub struct Strike {
+    pub source: Entity
+    pub target: Entity
+}
+
+/// What a spell does when it takes effect, to one target.
+pub trait Effect {
+    /// Does it to `strike.target`, in `world`, by the rules of `reactions`. It changes components and sends events (`Hit`, `Heal`, `Reacted`) and calls no other system.
+    pub fn apply(&self, world: &mut World, reactions: &List<Reaction>, strike: &Strike)
+}
+
+/// Harm of an element: `amount` a `Hit`, as the target's conditions change it (`react`), and, unless they leave it off, `inflicts` for `seconds` (the condition's own time if 0).
+pub struct Damage {
+    pub element: Element
+    pub amount: f32
+    pub inflicts: Status?
+    pub seconds: f32
+}
+
+impl Effect for Damage {
+    fn apply(&self, world: &mut World, reactions: &List<Reaction>, strike: &Strike) {
+        let mut multiplier = 1.0
+        let mut blocked = false
+        let mut fired: List<Reaction> = List::empty()
+        let statuses = world.get_mut<Statuses>(strike.target)
+        if statuses {
+            let outcome = react(statuses, .element, reactions)
+            multiplier = outcome.multiplier
+            blocked = outcome.blocked
+            fired = outcome.fired
+        }
+        let amount = .amount * multiplier
+        if amount > 0.0 {
+            world.send(Hit { target: strike.target, source: strike.source, amount, element: .element })
+        }
+        for i in 0..fired.len {
+            let rule = *(fired.get(i) else continue)
+            world.send(Reacted { target: strike.target, element: .element, consumed: rule.has })
+        }
+        let status = .inflicts
+        if status && !blocked && world.alive(strike.target) {
+            if !world.has<Statuses>(strike.target) { world.add(strike.target, Statuses::fresh()) }
+            let statuses = world.get_mut<Statuses>(strike.target) else return
+            statuses.set(status, if .seconds > 0.0 { .seconds } else { status.lasts() })
+        }
+    }
+}
+
+/// Gives the target `amount` of health.
+pub struct Mend {
+    pub amount: f32
+}
+
+impl Effect for Mend {
+    fn apply(&self, world: &mut World, reactions: &List<Reaction>, strike: &Strike) {
+        world.send(Heal { target: strike.target, source: strike.source, amount: .amount })
+    }
+}
+
+/// Sent when a reaction fired on a target: what a game draws steam and shattering ice for.
+pub struct Reacted {
+    pub target: Entity
+    pub element: Element
+    /// The condition the reaction used up.
+    pub consumed: Status
+}
+
+/// A spell.
+pub struct Spell {
+    pub name: string
+    /// Mana it costs, paid when casting begins.
+    pub cost: f32
+    /// How long casting takes, in seconds: 0 for an instant spell.
+    pub cast_time: f32
+    /// How long after casting begins the caster can't cast it again.
+    pub cooldown: f32
+    pub aim: Aim
+    pub effects: List<any Effect>
+}
+
+/// The spells a game has, by the number `add` gave each, and the reactions between its elements.
+pub struct Grimoire {
+    spells: List<Spell>
+    pub reactions: List<Reaction>
+}
+
+impl Grimoire {
+    /// No spells, and the standard reactions.
+    pub fn new() -> Grimoire = Grimoire { spells: List::empty(), reactions: standard_reactions() }
+
+    /// Adds `spell`: its number, which a caster knows it by.
+    pub fn add(&mut self, spell: Spell) -> usize {
+        .spells.push(spell)
+        .spells.len - 1
+    }
+
+    /// The spell numbered `id`, if there is one.
+    pub fn get(&self, id: usize) -> &Spell? = .spells.get(id)
+}
