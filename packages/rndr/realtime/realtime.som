@@ -673,7 +673,7 @@ impl Frame {
         let mut stamp: u64 = self.clustered.len as u64
         for pointer in &self.clustered {
             let mesh = pointer.at(0)
-            stamp = stamp * 31 + mesh.version as u64 + 1
+            stamp = stamp *% 31 +% (mesh.version as u64 +% 1)
         }
         stamp
     }
