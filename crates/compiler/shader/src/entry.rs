@@ -510,6 +510,7 @@ impl Translator<'_> {
             || self.is_lang(ty, LangStruct::Synced)
             || self.is_lang(ty, LangStruct::Image)
             || self.is_lang(ty, LangStruct::Atomic)
+            || self.is_lang(ty, LangStruct::Scattered)
             || self.is_lang(ty, LangStruct::Shared)
             || self.is_lang(ty, LangStruct::Accelerated)
             || self.holds_only_handles(ty, 0)
@@ -543,6 +544,7 @@ impl Translator<'_> {
                     || self.is_lang(field, LangStruct::Synced)
                     || self.is_lang(field, LangStruct::Image)
                     || self.is_lang(field, LangStruct::Atomic)
+                    || self.is_lang(field, LangStruct::Scattered)
                     || self.is_lang(field, LangStruct::Accelerated)
                     || self.holds_only_handles(field, depth + 1));
             if !held {
@@ -804,6 +806,22 @@ impl Translator<'_> {
             self.textures.insert(path.to_string(), name.clone());
             w.bound.push(format!("var {name}: acceleration_structure"));
             self.ray_queries = true;
+            self.uniform_node(path, ty, name, UniformKind::Member);
+            return Ok(None);
+        }
+        // A buffer it writes any item of as well as reads: a storage buffer it writes, of words,
+        // read and written as a kernel's own buffer is. A vertex shader can't write one.
+        if self.is_lang(ty, LangStruct::Scattered) {
+            if self.mir.stages.get(&self.entry) == Some(&som_lang::Stage::Vertex) {
+                return Err(NoGpu::new(
+                    msg![code("gpu::Scattered"), " buffers in a vertex shader"],
+                    Some(msg!["WebGPU only lets a kernel or a fragment shader write one"]),
+                ));
+            }
+            let name = self.unique(format!("buf_{}", ident(path)));
+            self.textures.insert(path.to_string(), name.clone());
+            w.bound
+                .push(format!("var<storage, read_write> {name}: array<u32>"));
             self.uniform_node(path, ty, name, UniformKind::Member);
             return Ok(None);
         }

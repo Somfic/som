@@ -348,7 +348,7 @@ impl Translator<'_> {
         byte: u32,
         lines: &mut Vec<String>,
     ) -> Result<(), NoGpu> {
-        let word = format!("{OUT}[at + {}u]", byte / 4);
+        let word = format!("{}[at + {}u]", self.writing_to, byte / 4);
         if let Some(scalar) = self.scalar(ty)? {
             lines.push(match scalar {
                 // Into its byte, the rest of the word as it is: the item's own, which no other
@@ -473,14 +473,41 @@ impl Translator<'_> {
 
     /// The function writing a `ty` to the kernel's buffer: `som_store_T(at, value)`.
     fn store(&mut self, ty: TypeId) -> Result<String, NoGpu> {
+        self.store_into(ty, OUT)
+    }
+
+    /// The function writing a `ty` to buffer global `buffer`, made the first time it's wanted.
+    fn store_into(&mut self, ty: TypeId, buffer: &str) -> Result<String, NoGpu> {
+        let key = format!("{buffer} store");
+        if let Some(name) = self.loads.get(&key) {
+            return Ok(name.clone());
+        }
         let native = self.ty(ty)?;
         let mut lines = Vec::new();
-        self.write_words(ty, "v", 0, &mut lines)?;
+        self.writing_to = buffer.to_string();
+        let written = self.write_words(ty, "v", 0, &mut lines);
+        self.writing_to = OUT.to_string();
+        written?;
         let name = self.unique(format!("som_store_{}", ident(&native)));
         let prototype = format!("fn {name}(at: u32, v: {native})");
         let definition = format!("{prototype} {{\n{}\n}}\n", lines.join("\n"));
         self.functions.push((prototype, definition));
+        self.loads.insert(key, name.clone());
         Ok(name)
+    }
+
+    /// `buffer.set(i, value)` in WGSL, of a `gpu::Scattered`: `value`, a `ty`, made its item
+    /// `index`.
+    pub(crate) fn buffer_set(
+        &mut self,
+        ty: TypeId,
+        buffer: &str,
+        index: &str,
+        value: &str,
+    ) -> Result<String, NoGpu> {
+        let store = self.store_into(ty, buffer)?;
+        let words = self.words(ty)?;
+        Ok(format!("{store}({index} * {words}u, {value})"))
     }
 
     /// The function changing an item of float `Atomic` global `atomic` by `op` (`add`, `sub`,

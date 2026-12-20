@@ -173,6 +173,9 @@ named_enum! {
         /// `u32`s or `i32`s on the GPU that many threads change at once, each change whole:
         /// an `array<atomic<T>>`.
         Atomic = "Atomic",
+        /// A `Buffer` a kernel writes any item of as well as reads: a `var<storage, read_write>`
+        /// of `u32`s.
+        Scattered = "Scattered",
         /// Memory a group of a kernel's threads shares: a `var<workgroup>` array.
         Shared = "Shared",
         /// Items kept on both sides, an array on the CPU and its copy on the GPU: in a shader, a

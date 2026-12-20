@@ -768,7 +768,9 @@ impl Body<'_> {
                 }
                 // A buffer's or atomics' `len`: how many items its storage holds.
                 Projection::Field(index)
-                    if (t.is_lang(ty, LangStruct::Buffer) || t.is_lang(ty, LangStruct::Atomic))
+                    if (t.is_lang(ty, LangStruct::Buffer)
+                        || t.is_lang(ty, LangStruct::Scattered)
+                        || t.is_lang(ty, LangStruct::Atomic))
                         && let Ty::Struct(def, args) = t.mir.types.get(ty).clone()
                         && t.mir
                             .struct_def(def, &args)
@@ -1442,8 +1444,20 @@ impl Body<'_> {
             call.push(')');
             return Ok(call);
         }
+        // A `Scattered` buffer's item made a value: by the function storing its type there.
+        if callee.name.starts_with("som::gpu::Scattered::set<") {
+            let texts = (args.iter())
+                .map(|op| self.operand(t, op))
+                .collect::<Result<Vec<_>, _>>()?;
+            let [buffer, index, value] = &texts[..] else {
+                unreachable!("`set` takes the buffer, an index and the value")
+            };
+            let item = callee.params[2];
+            return (t.buffer_set(item, buffer, index, value)).map_err(|no| self.no_gpu(no, None));
+        }
         if callee.name.starts_with("som::gpu::Buffer::get<")
             || callee.name.starts_with("som::gpu::Synced::get<")
+            || callee.name.starts_with("som::gpu::Scattered::get<")
         {
             let ret = callee.ret;
             let texts = (args.iter())
@@ -1460,7 +1474,9 @@ impl Body<'_> {
         // The item at an index, or past the end the last: kept within the buffer by a `min`,
         // not a branch, so the read isn't held back behind a comparison. A buffer holds one
         // item at least, as the graphics library makes it.
-        if callee.name.starts_with("som::gpu::Buffer::clamped<") {
+        if callee.name.starts_with("som::gpu::Buffer::clamped<")
+            || callee.name.starts_with("som::gpu::Scattered::clamped<")
+        {
             let ret = callee.ret;
             let texts = (args.iter())
                 .map(|op| self.operand(t, op))
