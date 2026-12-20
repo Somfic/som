@@ -137,6 +137,8 @@ pub struct GraphicsSettings {
     /// How the lights' own light is sent back by a matte surface: Lambert's, or Burley's (`pbr::Diffuse`). The light from everywhere else stays Lambert's.
     pub diffuse: pbr::Diffuse
     pub render_scale: resolution::RenderScale
+    /// How the picture is blown up to the window, where `render_scale` makes it smaller.
+    pub upscale: resolution::Upscale
     pub prepass: Prepass
     pub glass: Glass
     pub subsurface: Subsurface
@@ -249,6 +251,7 @@ impl GraphicsSettings {
         direct_lighting: DirectLighting::Deferred
         diffuse: pbr::Diffuse::Burley
         render_scale: resolution::RenderScale::Full
+        upscale: resolution::Upscale::Fsr
         prepass: Prepass::On
         glass: Glass::ScreenSpace
         subsurface: Subsurface::ScreenSpace(Quality::Medium)

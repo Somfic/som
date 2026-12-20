@@ -284,6 +284,9 @@ pub fn tonemap_of(n: i32) -> post::Tonemap = post::Tonemap::numbered(n as u32)
 pub fn render_scale_of(n: i32) -> resolution::RenderScale = if n == 1 {
     ThreeQuarters
 } else if n == 2 { Half } else { Full }
+pub fn upscale_of(n: i32) -> resolution::Upscale = if n == 1 { resolution::Upscale::Fsr } else {
+    resolution::Upscale::Smooth
+}
 pub fn glass_of(n: i32, quality: realtime::Quality) -> realtime::Glass = if n == 1 {
     realtime::Glass::Off
 } else if n == 2 { realtime::Glass::RayTraced(quality) } else { realtime::Glass::ScreenSpace }
@@ -569,6 +572,8 @@ fn resolution_options(ctx: CuiCtx, rt: &mut realtime::Frame) {
     let mut s = rt.settings
     let scale_names: [cstr; 3] = ["100%", "75%", "50%"]
     s.render_scale = render_scale_of(choose(ctx, "Resolution", &scale_names, s.render_scale as i32))
+    let upscale_names: [cstr; 2] = ["smooth", "FSR"]
+    s.upscale = upscale_of(choose(ctx, "Upscaling", &upscale_names, s.upscale as i32))
     rt.settings = s
 }
 
