@@ -68,7 +68,7 @@ impl Terrain {
 
     /// How much grass there is at (`x`, `z`), 0 to 1: none on the path or the stream's gravel or where the ground is too steep to hold soil, thin round them, and in patches.
     pub fn cover(&self, x: f32, z: f32) -> f32 {
-        let off_path = smooth(0.7, 1.7, (x - .path(z)).abs())
+        let off_path = smooth(0.8, 1.9, (x - .path(z)).abs())
         let off_stream = smooth(2.6, 5.5, (x - .stream(z)).abs())
         let steep = smooth(0.55, 0.8, .normal(x, z).y)
         let patchy = 0.72 + 0.28 * (x * 0.31 + (z * 0.17).sin() * 2.0).sin() * (z * 0.23 - x * 0.11).sin()
@@ -133,6 +133,10 @@ pub struct Corner {
     pub side: f32
     pub along: f32
 }
+
+/// How many of a cell's blades are loose, not in its tuft, and how wide a tuft is, in cells, to either side of its middle.
+@const TUFT_LOOSE: f32 = 0.22
+@const TUFT_SPREAD: f32 = 0.38
 
 /// How many blades there are room for in a cell of the ground, at most.
 pub @const PER_CELL: u32 = 64
@@ -392,10 +396,21 @@ fn blade_of(f: &Field, id: u32) -> Blade {
     let side = f.side.max(1) as u32
     let cx = f.origin_x + (cell % side) as i32
     let cz = f.origin_z + (cell / side) as i32
+    // Grass grows in tussocks: most of a cell's blades gather round a point of the cell's own (a few more or less tall than the next cell's), a few are loose between them.
+    let mut t = Random::new((cx + 1000000) as u32, (cz + 1000000) as u32, 4294967295)
+    let tuft_x = 0.2 + 0.6 * t.next()
+    let tuft_z = 0.2 + 0.6 * t.next()
+    let tuft_height = 0.7 + 0.7 * t.next()
     let mut r = Random::new((cx + 1000000) as u32, (cz + 1000000) as u32, which)
-    let x = (cx as f32 + r.next()) * f.cell
-    let z = (cz as f32 + r.next()) * f.cell
-    let tall = 0.55 + 0.9 * r.next() * r.next() + 0.2 * r.next()
+    let loose = r.next() < TUFT_LOOSE
+    let around_x = r.next() + r.next() - 1.0
+    let around_z = r.next() + r.next() - 1.0
+    let (u, v) = if loose { (r.next(), r.next()) } else {
+        (tuft_x + around_x * TUFT_SPREAD, tuft_z + around_z * TUFT_SPREAD)
+    }
+    let x = (cx as f32 + u) * f.cell
+    let z = (cz as f32 + v) * f.cell
+    let tall = (0.55 + 0.9 * r.next() * r.next() + 0.2 * r.next()) * (if loose { 0.8 } else { tuft_height })
     Blade {
         root: vec3(x, f.terrain.at(x, z), z)
         height: f.height * tall

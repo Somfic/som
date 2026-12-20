@@ -39,22 +39,44 @@ struct Kind {
     pub folder: string
     pub tint: Vec3
     pub metres: f32
+    /// How deep, in metres, its displacement picture says it goes (parallax occlusion mapping): the relief of pebbles and leaves seen at a slant, without triangles.
+    pub depth: f32
 }
 
+/// How many kinds of ground there are.
+@const KINDS: i32 = 7
+
 /// How much each kind of ground is at (`x`, `z`): soil under the grass, the path's dirt, the stream's gravel and bare rock where it is steep.
-fn weights(terrain: grass::Terrain, x: f32, z: f32) -> [f32; 4] {
+fn weights(terrain: grass::Terrain, x: f32, z: f32) -> [f32; 7] {
     let s = x - terrain.stream(z)
+    let away = (x - terrain.path(z)).abs()
     let gravel = 1.0 - grass::smooth(1.8, 3.8, s.abs())
-    let dirt = 1.0 - grass::smooth(0.5, 1.3, (x - terrain.path(z)).abs())
+    let dirt = 1.0 - grass::smooth(0.7, 1.5, away)
     let rock = 1.0 - grass::smooth(0.5, 0.78, terrain.normal(x, z).y)
-    let ragged = 0.3 * (x * 3.7 + z * 1.9).sin() * (z * 4.3 - x * 2.1).sin()
-    [0.55, dirt * 1.3 + ragged, gravel * 1.2 + ragged, rock * 1.5]
+    // The edge of the path and the bank is rough at a few tens of centimetres, and not at a metre or two: that is the zigzag of a smooth edge cut on a grid.
+    let ragged = 0.12 * (x * 9.1 + z * 7.3).sin() * (z * 8.7 - x * 6.1).sin()
+        + 0.08 * (x * 23.0 - z * 17.0).sin() * (z * 19.0 + x * 13.0).sin()
+    // A strip of verge, dull and between the colours, beside the path and the gravel, so that a step of the grid is a step between like colours, not a bright one.
+    let verge = (0.9 * (1.0 - grass::smooth(1.0, 2.2, away))).max(0.9 * (1.0 - grass::smooth(2.6, 4.2, s.abs())))
+        + ragged
+    // Over metres to tens of metres the open ground changes: patches of grass over rock where it is dry (as the grass is), and of fallen leaves, in blobs and not in rows.
+    let blob = 0.5
+        + 0.28 * (x * 0.061 + z * 0.043).sin()
+        + 0.2 * (x * 0.17 - z * 0.13 + 1.0).sin() * (z * 0.09 + x * 0.05).sin()
+        + 0.12 * (x * 0.41 + z * 0.37).sin()
+    let heap = 0.5
+        + 0.28 * (x * 0.053 - z * 0.071 + 2.0).sin()
+        + 0.2 * (x * 0.19 + z * 0.11).sin() * (z * 0.13 - x * 0.07 + 0.5).sin()
+        + 0.12 * (x * 0.37 - z * 0.43).sin()
+    let patch = (blob - 0.5).max(0.0) * 2.2 + (grass::dryness(x, z) - 0.3).max(0.0) * 1.5
+    let litter = (heap - 0.5).max(0.0) * 2.2
+    [0.55, dirt * 1.3 + ragged, gravel * 1.2 + ragged, rock * 1.5, patch, litter, verge]
 }
 
 /// A material of the pictures in `folder`, put in `into`: its place among its materials.
-fn material_of(into: &mut model::Model, folder: string, tint: Vec3) -> usize!{
+fn material_of(into: &mut model::Model, folder: string, tint: Vec3, depth: f32) -> usize!{
     let first = into.pictures.len
-    for name in ["Diffuse", "nor_gl", "arm"] {
+    for name in ["Diffuse", "nor_gl", "arm", "Displacement"] {
         let path = "{folder}/{name}.jpg"
         let read = image::Image::load(path)?
         into.pictures.push(model::Picture { name: path, image: read })
@@ -73,12 +95,17 @@ fn material_of(into: &mut model::Model, folder: string, tint: Vec3) -> usize!{
     pbr.metallic_roughness_texture = model::gltf::TextureRef { index: first + 2, tex_coord: 0, transform: none }
     pbr.metallic_factor = 1.0
     pbr.roughness_factor = 1.0
+    pbr.height = model::gltf::Height {
+        texture: model::gltf::TextureRef { index: first + 3, tex_coord: 0, transform: none }
+        depth
+        variation: 0.0
+    }
     let at = into.materials.len
     into.materials.push(model::Material { pbr })
     at
 }
 
-/// The ground as a model: four meshes, each of the triangles one kind of ground is most of, with the pictures of that kind.
+/// The ground as a model: a mesh for each kind of ground, each of the triangles one kind of ground is most of, with the pictures of that kind.
 fn ground(terrain: grass::Terrain, assets: string) -> model::Model!{
     let mut read = model::Model {
         meshes: List::empty()
@@ -89,10 +116,13 @@ fn ground(terrain: grass::Terrain, assets: string) -> model::Model!{
         clips: List::empty()
     }
     let kinds = [
-        Kind { folder: "{assets}/textures/forest_ground_04", tint: vec3(0.45, 0.8, 0.3), metres: 5.0 }
-        Kind { folder: "{assets}/textures/dirt_floor", tint: vec3(0.62, 0.6, 0.58), metres: 2.5 }
-        Kind { folder: "{assets}/textures/ganges_river_pebbles", tint: vec3(1.0, 1.0, 1.0), metres: 2.5 }
-        Kind { folder: "{assets}/textures/rocks_ground_01", tint: vec3(1.0, 0.95, 0.9), metres: 4.0 }
+        Kind { folder: "{assets}/textures/forest_ground_04", tint: vec3(0.45, 0.8, 0.3), metres: 5.0, depth: 0.06 }
+        Kind { folder: "{assets}/textures/coast_sand_01", tint: vec3(1.05, 1.0, 0.92), metres: 3.0, depth: 0.05 }
+        Kind { folder: "{assets}/textures/ganges_river_pebbles", tint: vec3(1.0, 1.0, 1.0), metres: 2.5, depth: 0.08 }
+        Kind { folder: "{assets}/textures/rocks_ground_01", tint: vec3(1.0, 0.95, 0.9), metres: 4.0, depth: 0.1 }
+        Kind { folder: "{assets}/textures/aerial_grass_rock", tint: vec3(0.5, 0.68, 0.38), metres: 6.0, depth: 0.08 }
+        Kind { folder: "{assets}/textures/forest_leaves_04", tint: vec3(0.42, 0.48, 0.36), metres: 3.0, depth: 0.05 }
+        Kind { folder: "{assets}/textures/forest_ground_04", tint: vec3(0.55, 0.6, 0.3), metres: 5.0, depth: 0.06 }
     ]
     let across = GRID + 1
     // Every grid point's height and normal, once.
@@ -103,9 +133,9 @@ fn ground(terrain: grass::Terrain, assets: string) -> model::Model!{
         }
     }
     let mut meshes: List<model::Mesh> = List::empty()
-    for k in 0..4 {
+    for k in 0..KINDS as usize {
         let kind = &kinds[k]
-        let material = material_of(&mut read, Share::share(&kind.folder), kind.tint)?
+        let material = material_of(&mut read, Share::share(&kind.folder), kind.tint, kind.depth)?
         meshes.push(
             model::Mesh {
                 name: "ground {k}"
@@ -118,8 +148,8 @@ fn ground(terrain: grass::Terrain, assets: string) -> model::Model!{
         )
     }
     // Where each grid point is in each mesh, once it is there.
-    let mut at: List<u32> = List::with_capacity((across * across * 4) as usize)
-    for _i in 0..across * across * 4 { at.push(4294967295) }
+    let mut at: List<u32> = List::with_capacity((across * across * KINDS) as usize)
+    for _i in 0..across * across * KINDS { at.push(4294967295) }
     for row in 0..GRID {
         for column in 0..GRID {
             let corners = [
@@ -139,11 +169,11 @@ fn ground(terrain: grass::Terrain, assets: string) -> model::Model!{
                 let w = weights(terrain, mx, mz)
                 let mut best: usize = 0
                 let mut top = w[0]
-                for k in 1..4 if w[k] > top { best = k; top = w[k] }
+                for k in 1..KINDS as usize if w[k] > top { best = k; top = w[k] }
                 let metres = kinds.get_ref(best) else continue
                 for corner in [(ax, az), (bx, bz), (cx, cz)] {
                     let (gx, gz) = corner
-                    let slot = ((gz * across + gx) * 4) as usize + best
+                    let slot = ((gz * across + gx) * KINDS) as usize + best
                     let known = *(at.get(slot) else continue)
                     let mesh = meshes.get_mut(best) else continue
                     if known == 4294967295 {

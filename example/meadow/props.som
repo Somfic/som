@@ -103,6 +103,44 @@ struct Spread {
     pub tipped: f32
     /// Whether it keeps off the path and the stream, which a boulder in the middle of would stop the way.
     pub clear_path: bool
+    /// How many places in the rectangle they gather round, and how far from each, in metres (0 groups for spread evenly): rocks lie in drifts, and a fern is beside the next.
+    pub groups: i32
+    pub radius: f32
+}
+
+impl Spread {
+    /// `count` over the rectangle, as big as `size`, keeping off the path.
+    fn over(
+        count: i32
+        across: (f32, f32)
+        along: (f32, f32)
+        size: (f32, f32)
+        sunk: f32
+        tipped: f32
+    ) -> Spread = Spread {
+        count: count
+        across: across
+        along: along
+        size: size
+        sunk: sunk
+        tipped: tipped
+        clear_path: true
+        groups: 0
+        radius: 0.0
+    }
+
+    /// The same, gathered in `groups` places, each of them `radius` metres across to either side.
+    fn gathered(self, groups: i32, radius: f32) -> Spread = Spread {
+        count: self.count
+        across: self.across
+        along: self.along
+        size: self.size
+        sunk: self.sunk
+        tipped: self.tipped
+        clear_path: self.clear_path
+        groups: groups
+        radius: radius
+    }
 }
 
 /// Puts `spread`'s worth of the assets in `which` (picked at random) on the ground of `terrain`.
@@ -117,11 +155,28 @@ fn scatter(
     let mut rng = Random::new(seed)
     let mut placed = 0
     if which.len == 0 { return }
+    // Where the groups are, as (along, across).
+    let mut centres: List<Vec2> = List::empty()
+    for _ in 0..spread.groups {
+        let along = spread.along[0] + (spread.along[1] - spread.along[0]) * rng.next()
+        let across = spread.across[0] + (spread.across[1] - spread.across[0]) * rng.next()
+        centres.push(vec2(along, across))
+    }
     let mut tries = 0
     while placed < spread.count && tries < spread.count * 20 {
         tries += 1
-        let along = spread.along[0] + (spread.along[1] - spread.along[0]) * rng.next()
-        let across = spread.across[0] + (spread.across[1] - spread.across[0]) * rng.next()
+        let mut along = spread.along[0] + (spread.along[1] - spread.along[0]) * rng.next()
+        let mut across = spread.across[0] + (spread.across[1] - spread.across[0]) * rng.next()
+        if centres.len > 0 {
+            let centre = centres.get((rng.next() * centres.len as f32) as usize % centres.len) else continue
+            // Nearer the middle of a group more of them: two draws added.
+            along = centre.x + (rng.next() + rng.next() - 1.0) * spread.radius
+            across = centre.y + (rng.next() + rng.next() - 1.0) * spread.radius
+            if along < spread.along[0]
+                || along > spread.along[1]
+                || across < spread.across[0]
+                || across > spread.across[1] { continue }
+        }
         let x = terrain.stream(along) + across
         let z = along
         if spread.clear_path && ((x - terrain.path(z)).abs() < 1.6 || (x - terrain.stream(z)).abs() < 1.2) { continue }
@@ -140,11 +195,11 @@ fn scatter(
     println("put {placed} of {spread.count}")
 }
 
-/// Fills the valley: boulders up the hillside and about the stream, cobbles over the slopes and along the path, shrubs, and trees on both banks. The assets, for the rocks and trees to be drawn by their clusters (where each of
-/// them is is in its `at`) once the level is made.
+/// Fills the valley: boulders in drifts up the hillside and about the stream, cliffs near the top, cobbles in scree round them and over the banks and the path's sides, shrubs, ferns and flowers, trees on both banks and up the
+/// hill, a fallen trunk or two. The assets, for the rocks and trees to be drawn by their clusters (where each of them is is in its `at`) once the level is made.
 mod fn dress(into: &mut model::Model, terrain: grass::Terrain, assets: string) -> List<Asset> !{
     let mut loaded: List<Asset> = List::empty()
-    // 0 to 2 are boulders (1.8, 5 and 2.7 metres), 3 to 5 cobbles (a few tens of centimetres), 6 to 8 shrubs, 9 and 10 trees.
+    // 0 to 2 are boulders (1.8, 5 and 2.7 metres), 3 to 5 cobbles, 6 to 8 shrubs, 9 and 10 trees, 11 a cliff, 12 a trunk, 13 branches, 14 a fern, 15 and 16 flowers, 17 and 18 trees, 19 and 20 rocks of the stream.
     for name in [
         "boulder_01"
         "rock_face_01"
@@ -157,158 +212,121 @@ mod fn dress(into: &mut model::Model, terrain: grass::Terrain, assets: string) -
         "shrub_04"
         "tree_small_02"
         "island_tree_01"
+        "coastal_cliff_04"
+        "dead_tree_trunk_02"
+        "dry_branches_medium_01"
+        "fern_02"
+        "dandelion_01"
+        "celandine_01"
+        "island_tree_02"
+        "island_tree_03"
+        "coast_rocks_05"
+        "sand_rocks_small_01"
     ] {
         loaded.push(load_asset(into, assets, Share::share(&name), !name.starts_with(&"shrub"))?)
     }
-    // Big boulders on the hillside, tipped any way and a third in the ground.
+    let hill = (16.0, 80.0)
+    let length = (-110.0, 70.0)
+    // Boulders on the hillside in drifts, tipped any way and a third in the ground; cliffs high up it.
     scatter(
         into
         terrain
         &mut loaded
         &[0, 1, 1, 2, 2]
-        Spread {
-            count: 110
-            across: (16.0, 80.0)
-            along: (-110.0, 70.0)
-            size: (1.8, 5.5)
-            sunk: 0.35
-            tipped: 1.0
-            clear_path: true
-        }
+        Spread::over(260, hill, length, (1.6, 5.5), 0.35, 1.0).gathered(26, 9.0)
         1
     )
-    // Boulders at the water's edge, and cobbles over the slopes.
+    scatter(into, terrain, &mut loaded, &[11], Spread::over(9, (46.0, 88.0), length, (9.0, 18.0), 0.35, 0.12), 12)
+    // Boulders at the water's edge, in groups, and the big rocks of the stream's bed.
     scatter(
         into
         terrain
         &mut loaded
         &[0, 2]
-        Spread {
-            count: 22
-            across: (-9.0, -2.0)
-            along: (-80.0, 50.0)
-            size: (1.0, 2.4)
-            sunk: 0.3
-            tipped: 1.0
-            clear_path: true
-        }
+        Spread::over(110, (-11.0, -1.5), (-90.0, 60.0), (0.8, 2.6), 0.3, 1.0).gathered(12, 4.0)
         5
     )
     scatter(
         into
         terrain
         &mut loaded
+        &[19, 20]
+        Spread::over(18, (-8.0, 8.0), (-80.0, 50.0), (1.2, 3.2), 0.4, 0.3)
+        13
+    )
+    // Cobbles: scree round the boulders over the slopes, and spread between; along the path and the stream, on the gravel, in drifts.
+    scatter(
+        into
+        terrain
+        &mut loaded
         &[3, 3, 4, 4, 5]
-        Spread {
-            count: 320
-            across: (12.0, 80.0)
-            along: (-110.0, 70.0)
-            size: (0.4, 1.5)
-            sunk: 0.3
-            tipped: 1.0
-            clear_path: true
-        }
+        Spread::over(1300, hill, length, (0.3, 1.3), 0.3, 1.0).gathered(90, 5.0)
         2
     )
-    // Cobbles along the path and the stream, on the gravel.
+    scatter(
+        into
+        terrain
+        &mut loaded
+        &[3, 3, 4, 4, 5]
+        Spread::over(500, (12.0, 80.0), length, (0.3, 1.3), 0.3, 1.0)
+        14
+    )
     scatter(
         into
         terrain
         &mut loaded
         &[3, 4, 4, 5]
-        Spread {
-            count: 120
-            across: (-8.0, 16.0)
-            along: (-80.0, 50.0)
-            size: (0.25, 0.9)
-            sunk: 0.35
-            tipped: 1.0
-            clear_path: true
-        }
+        Spread::over(900, (-9.0, 10.0), (-90.0, 60.0), (0.18, 0.8), 0.35, 1.0).gathered(40, 3.0)
         6
     )
     // Bigger boulders beside the path, the way the screenshot has them.
-    scatter(
-        into
-        terrain
-        &mut loaded
-        &[0, 2]
-        Spread {
-            count: 18
-            across: (5.0, 16.0)
-            along: (-70.0, 30.0)
-            size: (1.2, 2.8)
-            sunk: 0.3
-            tipped: 1.0
-            clear_path: true
-        }
-        9
-    )
+    scatter(into, terrain, &mut loaded, &[0, 2], Spread::over(24, (5.0, 16.0), (-70.0, 30.0), (1.2, 2.8), 0.3, 1.0), 9)
     // Shrubs, in a few sizes.
+    scatter(into, terrain, &mut loaded, &[6], Spread::over(30, (6.0, 60.0), length, (1.2, 2.6), 0.05, 0.05), 3)
+    scatter(into, terrain, &mut loaded, &[7, 8], Spread::over(80, (4.0, 50.0), length, (0.6, 1.6), 0.05, 0.05), 4)
+    // Trees: a few on the bank across the stream and more up the hillside, upright, in stands.
     scatter(
         into
         terrain
         &mut loaded
-        &[6]
-        Spread {
-            count: 30
-            across: (6.0, 60.0)
-            along: (-100.0, 60.0)
-            size: (1.2, 2.6)
-            sunk: 0.05
-            tipped: 0.05
-            clear_path: true
-        }
-        3
-    )
-    scatter(
-        into
-        terrain
-        &mut loaded
-        &[7, 8]
-        Spread {
-            count: 60
-            across: (4.0, 50.0)
-            along: (-100.0, 60.0)
-            size: (0.6, 1.6)
-            sunk: 0.05
-            tipped: 0.05
-            clear_path: true
-        }
-        4
-    )
-    // Trees: a few on the bank across the stream and more up the hillside, upright.
-    scatter(
-        into
-        terrain
-        &mut loaded
-        &[9, 10]
-        Spread {
-            count: 16
-            across: (-34.0, -10.0)
-            along: (-100.0, 60.0)
-            size: (5.5, 9.0)
-            sunk: 0.02
-            tipped: 0.02
-            clear_path: true
-        }
+        &[9, 10, 17, 18]
+        Spread::over(60, (-34.0, -10.0), (-100.0, 60.0), (5.5, 9.0), 0.02, 0.02).gathered(8, 12.0)
         7
     )
     scatter(
         into
         terrain
         &mut loaded
-        &[9, 10]
-        Spread {
-            count: 14
-            across: (10.0, 40.0)
-            along: (-100.0, 60.0)
-            size: (5.0, 8.5)
-            sunk: 0.02
-            tipped: 0.02
-            clear_path: true
-        }
+        &[9, 10, 17, 18]
+        Spread::over(50, (10.0, 44.0), (-100.0, 60.0), (5.0, 8.5), 0.02, 0.02).gathered(8, 12.0)
         8
+    )
+    scatter(
+        into
+        terrain
+        &mut loaded
+        &[9, 10, 17, 18]
+        Spread::over(40, (44.0, 90.0), (-110.0, 70.0), (6.0, 10.0), 0.02, 0.02).gathered(6, 14.0)
+        15
+    )
+    // A trunk or two lying about and the branches that fell, ferns in drifts and flowers.
+    scatter(into, terrain, &mut loaded, &[12], Spread::over(8, (-30.0, 50.0), (-90.0, 50.0), (3.0, 5.0), 0.2, 1.0), 16)
+    scatter(into, terrain, &mut loaded, &[13], Spread::over(90, (-30.0, 60.0), length, (0.6, 1.6), 0.1, 1.0), 17)
+    scatter(
+        into
+        terrain
+        &mut loaded
+        &[14]
+        Spread::over(500, (-30.0, 40.0), length, (0.5, 1.1), 0.05, 0.1).gathered(35, 3.0)
+        18
+    )
+    scatter(
+        into
+        terrain
+        &mut loaded
+        &[15, 16]
+        Spread::over(900, (-12.0, 55.0), length, (0.12, 0.26), 0.05, 0.1).gathered(45, 2.5)
+        19
     )
     loaded
 }
