@@ -1,4 +1,5 @@
-// A mesh's cluster hierarchy (`cluster::Lod`) on the GPU: what the clusters are, a kernel that picks the ones to draw for a view, and the draw of them, each a slot of one template of `SLOT` triangles.
+// A mesh's cluster hierarchy (`cluster::Lod`) on the GPU, placed any number of times: what the clusters are, a kernel that picks the clusters of each placement to draw for a view, and the draw of them all, each a slot of one
+// template of `SLOT` triangles.
 
 use som::gpu
 use wgpu
@@ -25,6 +26,13 @@ pub struct Packed {
     pub own_error: f32
     pub first: u32
     pub triangles: u32
+}
+
+/// Where one copy of the mesh is: its matrix, and how much bigger than the mesh it makes it (the same every way).
+@Copy
+pub struct Placed {
+    pub model: Mat4
+    pub scale: f32
 }
 
 /// The corner of the template: which one of its `SLOT * 3`, as an index into a cluster's triangles.
@@ -61,7 +69,13 @@ pub fn frustum(m: Mat4) -> [Vec4; 6] {
     [r3 + r0, r3 - r0, r3 + r1, r3 - r1, r2, r3 - r2]
 }
 
-/// How many pixels off `error` is at `sphere` (a centre and a radius) from `eye`.
+/// `sphere` (a centre and a radius) where `p` puts it.
+fn moved(sphere: Vec4, p: Placed) -> Vec4 {
+    let at = p.model * vec4(sphere.xyz, 1.0)
+    vec4(at.x, at.y, at.z, sphere.w * p.scale)
+}
+
+/// How many pixels off `error` is at `sphere` from `eye`.
 fn projected(error: f32, sphere: Vec4, eye: Vec3, scale: f32, near: f32) -> f32 {
     let distance = ((sphere.xyz - eye).length - sphere.w).max(near)
     error / distance * scale
@@ -77,22 +91,37 @@ fn inside(planes: [Vec4; 6], sphere: Vec4) -> bool {
     seen
 }
 
-/// Whether the cluster is drawn from `view`.
-fn drawn(c: Packed, view: View) -> bool {
-    let rough = projected(c.parent_error, c.parent, view.eye, view.scale, view.near) > view.tolerance
-    let fine = projected(c.own_error, c.own, view.eye, view.scale, view.near) <= view.tolerance
-    rough && fine && inside(view.planes, c.bounds)
+/// Whether the cluster, as `p` places it, is drawn from `view`.
+fn drawn(c: Packed, p: Placed, view: View) -> bool {
+    let parent = moved(c.parent, p)
+    let own = moved(c.own, p)
+    let rough = projected(c.parent_error * p.scale, parent, view.eye, view.scale, view.near) > view.tolerance
+    let fine = projected(c.own_error * p.scale, own, view.eye, view.scale, view.near) <= view.tolerance
+    rough && fine && inside(view.planes, moved(c.bounds, p))
 }
 
 /// The most error a group that isn't simplified further is given: the GPU's numbers don't reach the library's `FLT_MAX`.
 @const ENDLESS: f32 = 1.0e30
+
+/// The places the copies of a mesh are at.
+pub struct Placements {
+    pub placed: gpu::Buffer<Placed>
+    pub count: usize
+}
+
+impl Placements {
+    pub fn upload(gpu: &mut wgpu::Gpu, placed: &List<Placed>) -> Placements = Placements {
+        placed: gpu.upload(placed.as_slice())
+        count: placed.len
+    }
+}
 
 /// One mesh's clusters on the GPU, and the list of those a view draws.
 pub struct Clusters {
     vertices: gpu::Buffer<Vert>
     indices: gpu::Buffer<u32>
     packed: gpu::Buffer<Packed>
-    /// The clusters to draw, the first `count` of them, as of the last `cull`.
+    /// The clusters to draw, the first `count` of them, as of the last `cull`: two items each, the cluster and the copy of the mesh it is of.
     pub visible: gpu::Buffer<u32>
     pub count: gpu::Atomic<u32>
     triangles: gpu::Atomic<u32>
@@ -103,8 +132,14 @@ pub struct Clusters {
 }
 
 impl Clusters {
-    /// The hierarchy `lod` of the mesh whose vertices are `positions` and `normals` (a list of each).
-    pub fn upload(gpu: &mut wgpu::Gpu, lod: &Lod, positions: &List<Vec3>, normals: &List<Vec3>) -> Clusters {
+    /// The hierarchy `lod` of the mesh whose vertices are `positions` and `normals` (a list of each), with room to draw `copies` of it.
+    pub fn upload(
+        gpu: &mut wgpu::Gpu
+        lod: &Lod
+        positions: &List<Vec3>
+        normals: &List<Vec3>
+        copies: usize
+    ) -> Clusters {
         let mut verts: List<Vert> = List::with_capacity(positions.len)
         for i in 0..positions.len {
             let n = if i < normals.len { *(normals.get(i) else break) } else { vec3(0.0, 1.0, 0.0) }
@@ -147,7 +182,7 @@ impl Clusters {
             vertices: gpu.upload(verts.as_slice())
             indices: gpu.upload(indices.as_slice())
             packed: gpu.upload(packed.as_slice())
-            visible: gpu.buffer(packed.len)
+            visible: gpu.buffer(packed.len * copies * 2)
             count: gpu.atomics(1)
             triangles: gpu.atomics(1)
             template: gpu.mesh(corners.as_slice(), order.as_slice())
@@ -157,29 +192,38 @@ impl Clusters {
     }
 
     /// What the shaders are told to draw the picked clusters.
-    pub fn scene(&self, view_projection: Mat4, tinted: f32) -> Scene = Scene {
+    pub fn scene(&self, view_projection: Mat4, placements: &Placements, tinted: f32) -> Scene = Scene {
         view_projection: view_projection
         clusters: self.packed
         visible: self.visible
         indices: self.indices
         vertices: self.vertices
+        placed: placements.placed
         tinted: tinted
     }
 
-    /// Picks the clusters `view` draws, on the GPU, into the list `draw` reads.
-    pub fn cull(&mut self, gpu: &mut wgpu::Gpu, view: View) {
+    /// Picks the clusters of every copy that `view` draws, on the GPU, into the list the draw reads.
+    pub fn cull(&mut self, gpu: &mut wgpu::Gpu, view: View, placements: &Placements) {
         gpu.clear(&mut self.count)
         gpu.clear(&mut self.triangles)
         let packed = self.packed
+        let placed = placements.placed
         let count = self.count
         let triangles = self.triangles
         let list = self.visible.scattered()
-        gpu.each(self.clusters, (i: usize) => {
-            let c = packed.clamped(i)
-            if drawn(c, view) && 0 < count.len && 0 < triangles.len {
-                let at = count.add(0, 1) as usize
-                triangles.add(0, c.triangles)
-                if at < list.len { list.set(at, i as u32) }
+        let per = self.clusters
+        gpu.each(self.clusters * placements.count, (i: usize) => {
+            if per != 0 {
+                let c = packed.clamped(i % per)
+                let p = placed.clamped(i / per)
+                if drawn(c, p, view) && 0 < count.len && 0 < triangles.len {
+                    let at = count.add(0, 1) as usize
+                    triangles.add(0, c.triangles)
+                    let first = at * 2
+                    let second = first + 1
+                    if first < list.len { list.set(first, (i % per) as u32) }
+                    if second < list.len { list.set(second, (i / per) as u32) }
+                }
             }
         })
     }
@@ -209,6 +253,7 @@ pub struct Scene {
     pub visible: gpu::Buffer<u32>
     pub indices: gpu::Buffer<u32>
     pub vertices: gpu::Buffer<Vert>
+    pub placed: gpu::Buffer<Placed>
     /// 1 to colour each cluster, 0 for the surface alone.
     pub tinted: f32
 }
@@ -220,22 +265,22 @@ fn scatter(n: u32) -> f32 {
 }
 
 pub fn place(corner: Slot, scene: &Scene) -> gpu::Vertex<Surface> {
-    let slot = scene.visible.clamped(gpu::instance() as usize)
+    let at = gpu::instance() as usize * 2
+    let slot = scene.visible.clamped(at)
+    let copy = scene.visible.clamped(at + 1)
     let c = scene.clusters.clamped(slot as usize)
+    let p = scene.placed.clamped(copy as usize)
     let k = corner.k
     // Corners past the cluster's triangles are all one point, off the screen: no triangle.
     let mut position = vec4(0.0, 0.0, -2.0, 1.0)
     let mut normal = vec3(0.0, 1.0, 0.0)
     if k < c.triangles * 3 {
         let v = scene.vertices.clamped(scene.indices.clamped((c.first + k) as usize) as usize)
-        position = scene.view_projection * vec4(v.position, 1.0)
-        normal = v.normal
+        position = scene.view_projection * (p.model * vec4(v.position, 1.0))
+        normal = (p.model * vec4(v.normal, 0.0)).xyz
     }
-    let tint = vec3(
-        0.45 + 0.55 * scatter(slot * 3)
-        0.45 + 0.55 * scatter(slot * 3 + 1)
-        0.45 + 0.55 * scatter(slot * 3 + 2)
-    )
+    let key = slot * 3 + copy * 7919
+    let tint = vec3(0.45 + 0.55 * scatter(key), 0.45 + 0.55 * scatter(key + 1), 0.45 + 0.55 * scatter(key + 2))
     let grey = vec3(1.0, 1.0, 1.0)
     gpu::Vertex { position, passed: Surface { normal, tint: grey + (tint - grey) * scene.tinted } }
 }
@@ -257,11 +302,14 @@ pub struct Corner {
 /// What the whole mesh's shaders are told.
 pub struct Whole {
     pub view_projection: Mat4
+    pub placed: gpu::Buffer<Placed>
 }
 
-pub fn place_whole(c: Corner, w: &Whole) -> gpu::Vertex<Surface> = gpu::Vertex {
-    position: w.view_projection * vec4(c.pos, 1.0)
-    passed: Surface { normal: c.normal, tint: vec3(1.0, 1.0, 1.0) }
+pub fn place_whole(c: Corner, w: &Whole) -> gpu::Vertex<Surface> {
+    let p = w.placed.clamped(gpu::instance() as usize)
+    gpu::Vertex { position: w.view_projection * (p.model * vec4(c.pos, 1.0)), passed: Surface { normal: (
+        p.model * vec4(c.normal, 0.0)
+    ).xyz, tint: vec3(1.0, 1.0, 1.0) } }
 }
 
 pub fn shade_whole(surface: Surface, w: &Whole) -> Color<Translucent> {
