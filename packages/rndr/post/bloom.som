@@ -326,11 +326,9 @@ impl<F: Target> pipeline::Pass<F> for BloomPass {
         }
         let glow = *(self.up.get(0) else return)
         let intensity = settings.intensity / chain_weight(scatter)
-        let mut glowed_now = self.glowed
-        self.compose.fill(gpu, &mut glowed_now, (p) => glowed_at(&picture, &glow, p, intensity))
-        // The glowing picture is the frame's from here on, and the one it was made from is what the next frame's is made into: handed over, not copied back, which was a pass over every pixel.
-        self.glowed = picture
-        *frame.picture_mut() = glowed_now
+        self.compose.fill(gpu, &mut self.glowed, (p) => glowed_at(&picture, &glow, p, intensity))
+        // The glowing picture is handed to the frame's, and what it was made from kept for the next frame's to be made into: swapped, not copied back, which was a pass over every pixel.
+        gpu.swap(&picture, &self.glowed)
     }
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &F) -> f32? {
         let mut total = self.compose.ms(gpu)
