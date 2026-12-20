@@ -179,18 +179,55 @@ pub fn wgsl_with(
             calls: Vec::new(),
         }]);
     }
-    Ok(format!("{}\n{source}", label(&mir.funcs[entry])))
+    Ok(format!("{}\n{source}", label(&mir.funcs[kernel_of(mir, entry)])))
 }
 
 /// The line a shader's WGSL starts with: where its entry is written, `// main.som:144`, and
-/// what it's called. What a profile names its passes by.
+/// what it's called. What a profile names its passes by, and a GPU debugger shows.
 fn label(entry: &som_mir::Function) -> String {
     let at = format!("// {}", place(&entry.span));
     // A closure's name is only where it is again.
-    match short_fn(&entry.name) {
-        name if name.starts_with("closure") => at,
-        name => format!("{at} {name}"),
+    match is_closure(&entry.name) {
+        true => at,
+        false => format!("{at} {}", short_fn(&entry.name)),
     }
+}
+
+/// The closure a shader is written as, where its entry is a library's closure that only hands each thread to it: `fill`'s, which works out
+/// each thread's pixel and calls the one it was given. Down the closures each entry calls alone, the first written in another folder than
+/// the entry: the entry itself where there's none.
+fn kernel_of(mir: &Mir, entry: FuncId) -> FuncId {
+    let folder = |f: FuncId| {
+        let file = mir.funcs[f].span.source.identifier();
+        std::path::Path::new(file).parent().map(|p| p.to_path_buf())
+    };
+    let home = folder(entry);
+    let mut at = entry;
+    // A wrapper wraps a wrapper (`update` hands `fill` a closure of its own), but not many deep.
+    for _ in 0..8 {
+        if !is_closure(&mir.funcs[at].name) {
+            break;
+        }
+        let Some(body) = &mir.funcs[at].body else { break };
+        let called: HashSet<FuncId> = (body.blocks.iter())
+            .flat_map(|b| &b.stmts)
+            .filter_map(|s| match &s.kind {
+                StatementKind::Assign(_, Rvalue::Call { func, .. }) if is_closure(&mir.funcs[*func].name) => Some(*func),
+                _ => None,
+            })
+            .collect();
+        let [only] = called.into_iter().collect::<Vec<_>>()[..] else { break };
+        if folder(only) != home {
+            return only;
+        }
+        at = only;
+    }
+    entry
+}
+
+/// Whether a function is a closure, which has no name but where it's written.
+fn is_closure(name: &str) -> bool {
+    short_fn(name).starts_with("closure")
 }
 
 /// Where `span` starts: `main.som:144`.

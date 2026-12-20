@@ -69,7 +69,7 @@ typedef struct { uint32_t site, parent, child, sibling, active; uint64_t calls, 
 /// A call, or with `SOM_PROFILE_GPU` in its site, a pass on the GPU.
 typedef struct { uint32_t site, depth; uint64_t start, length; } som_profile_event;
 #define SOM_PROFILE_GPU 0x80000000u
-#define SOM_PROFILE_MAX_GPU 64
+#define SOM_PROFILE_MAX_GPU 1024
 /// A shader's passes: named by where it's written. Those timed, how long they took and by how
 /// many threads, what each thread is (`pixel`, `element`) and what kind of shader it is (`fragment`,
 /// `compute`); and all it ran, timed or not, by how

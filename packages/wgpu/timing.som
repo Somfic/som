@@ -16,6 +16,11 @@ impl Gpu {
     /// The first of `count` timestamps of the GPU's one set of them, for a timer of its own; none once they're all
     /// taken, or where the GPU can't say how long its work takes.
     mod fn take_timestamps(&mut self, count: u32) -> u32? {
+        // With `--profile` every pass is timed by the profiler, each kernel on its own (`profile_pass`): a span's pass, with timestamps of
+        // its own, would have none left for it.
+        @if PROFILING {
+            return none if self.profile.can
+        }
         if !self.timing || self.timestamps_taken + count > TIMESTAMPS || (self.outer_only && !self.taking_outer) {
             return none
         }

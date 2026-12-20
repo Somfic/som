@@ -32,7 +32,7 @@ mod struct GpuProfile {
 
 /// How many sendings' timestamps can be on their way back at once: when every one is, the
 /// next sending's go untold.
-@const PROFILE_READINGS: usize = 6
+@const PROFILE_READINGS: usize = 32
 
 /// A sending's timestamps on their way back: its passes' shaders, how many, the reading's
 /// slot (one more, 0 for none), and when it was sent, by the profiler's clock.
