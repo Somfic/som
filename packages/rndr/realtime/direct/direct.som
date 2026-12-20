@@ -14,6 +14,7 @@ use rndr::pipeline
 use rndr::realtime
 use rndr::realtime::surfaces
 use rndr::realtime::shadows
+use rndr::grass
 
 // The passes that draw: the sun's shadow map, the G-buffer, and the lights' own light.
 
@@ -50,6 +51,8 @@ pub struct Lighting {
     pub forward: Vec3
     /// The clouds' shadow, which takes its share of the sun's light wherever it is (`scene::CloudShadow::at`).
     pub clouds: scene::CloudShadow
+    /// The grass's shadow, which takes its share of the sun's light in and under it (`grass::Canopy::through`).
+    pub canopy: grass::Canopy
     /// Whether the frames are averaged (temporal antialiasing), which is what resolves noise that changes each frame: where they aren't, a shadow's lookups are
     /// turned by noise that stays put (`turn_of`), grain that doesn't crawl.
     pub averaged: bool
@@ -272,7 +275,7 @@ fn summed_by_lights<S: SunSeen>(
         let lamp = caster.light
         let (l, mut reach) = toward_light(caster, g.position)
         if reach <= 0.0 { continue }
-        if i == lighting.sun { reach = reach * lighting.clouds.at(g.position) }
+        if i == lighting.sun { reach = reach * lighting.clouds.at(g.position) * lighting.canopy.through(g.position, l) }
         // A light behind the way the surface shades gives it no matte or shine (`lit_by` is 0 there): no BRDF. A part that lets light through its back has some of it, though, looked up in the shadows
         // from where the light would come out of it.
         if s.shading.dot(l) <= 0.0 {
@@ -371,7 +374,7 @@ fn summed_by_rays(
         let lamp = caster.light
         let (l, mut reach) = toward_light(caster, g.position)
         if reach <= 0.0 { continue }
-        if i == lighting.sun { reach = reach * lighting.clouds.at(g.position) }
+        if i == lighting.sun { reach = reach * lighting.clouds.at(g.position) * lighting.canopy.through(g.position, l) }
         // A light behind the way the surface shades gives it no matte or shine; a part that lets light through its back has some, if a ray from where the light would come out of it gets to the light.
         if s.shading.dot(l) <= 0.0 {
             if lets_through {
@@ -441,6 +444,7 @@ pub fn lighting_of(frame: &realtime::Frame) -> Lighting {
         forward: frame.camera.forward
         averaged: frame.settings.post.temporal()
         clouds: frame.sky.cloud_shadow
+        canopy: frame.canopy()
     }
 }
 

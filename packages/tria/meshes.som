@@ -50,9 +50,18 @@ impl Meshes {
             if known.path == path { return i }
         }
         let read = model::Model::load(path)?
+        self.add(gpu, path, read)
+    }
+
+    /// The number of `read`, a model already loaded, called `name`: what `load` does with a file. A model is cut into clusters once, so the same name twice is the same mesh.
+    pub fn add(&mut self, gpu: &mut wgpu::Gpu, name: string, read: model::Model) -> usize {
+        for i in 0..self.shared.len {
+            let known = self.shared.get(i) else continue
+            if known.path == name { return i }
+        }
         gpu.set_owner("meshes")
         let mesh = clustered::Clustered::build(gpu, read)
-        self.shared.push(Shared { path: Share::share(&path), mesh: mesh, last: List::empty() })
+        self.shared.push(Shared { path: Share::share(&name), mesh: mesh, last: List::empty() })
         self.shared.len - 1
     }
 

@@ -76,6 +76,58 @@ impl Terrain {
     }
 }
 
+/// The grass as the sun's light meets it: a layer on the ground, as thick as the ground is covered (`Terrain::cover`), up to `height`, thinning as it rises (fewer blades reach higher). Light that goes through it
+/// is kept by `opacity` for each metre of the thickest of it, so a blade or the ground under the grass is darker the lower and the lower the sun is, the shadow the blades make, and the field has the light and dark of
+/// a field. Found from the terrain where it is looked at, with no map: it has none of a map's edge or grain, and costs nothing to keep. Thins out to nothing at the edge of the field, where the blades are no more.
+@Copy
+pub struct Canopy {
+    pub terrain: Terrain
+    pub eye: Vec3
+    pub radius: f32
+    pub height: f32
+    pub opacity: f32
+    pub density: f32
+}
+
+impl Canopy {
+    /// No grass: nothing is in its shadow.
+    pub fn bare() -> Canopy = Canopy {
+        terrain: Terrain { slope: 0.0, bumps: 0.0 }
+        eye: vec3(0.0, 0.0, 0.0)
+        radius: 1.0
+        height: 0.0
+        opacity: 0.0
+        density: 0.0
+    }
+
+    /// How much of the sun's light, from `to_sun` (its way, a length of 1), gets through the grass to `point`, 0 to 1: marched up the way to the sun, in a few steps, through the layer over the ground it passes over.
+    pub fn through(&self, point: Vec3, to_sun: Vec3) -> f32 {
+        if .height <= 0.0 || .opacity <= 0.0 { return 1.0 }
+        let dx = point.x - .eye.x
+        let dz = point.z - .eye.z
+        let fade = 1.0 - smooth(.radius * 0.6, .radius, (dx * dx + dz * dz).sqrt())
+        if fade <= 0.0 { return 1.0 }
+        // A sun at the horizon would be a path without end: it is taken as no lower than seven degrees.
+        let up = to_sun.y.max(0.12)
+        let (along_x, along_z) = (to_sun.x / up, to_sun.z / up)
+        let long = to_sun.length / up
+        let steps = 5
+        let rise = .height * 1.6 / steps as f32
+        let mut optical = 0.0
+        for i in 0..steps {
+            let r = (i as f32 + 0.5) * rise
+            let x = point.x + along_x * r
+            let z = point.z + along_z * r
+            let a = point.y + r - .terrain.at(x, z)
+            if a > -0.05 && a < .height {
+                let kept = 1.0 - a.max(0.0) / .height
+                optical += .terrain.cover(x, z) * .density * kept * .opacity * rise * long
+            }
+        }
+        1.0 - fade * (1.0 - (-optical).exp())
+    }
+}
+
 /// What a blade's mesh is made of at each corner: how far from its middle line it is, from -1 to 1, and how far up it is, 0 at the root and 1 at the tip.
 pub struct Corner {
     pub side: f32
@@ -83,7 +135,7 @@ pub struct Corner {
 }
 
 /// How many blades there are room for in a cell of the ground, at most.
-pub @const PER_CELL: u32 = 32
+pub @const PER_CELL: u32 = 64
 
 /// A blade at its fullest: what the candidates of a frame's kernel are, and what the vertex shader works a corner out from.
 struct Blade {
@@ -151,6 +203,8 @@ pub struct Grass {
     pub dry: Vec3
     /// How translucent a blade is: the share of the light on it that comes out of its other side, and how rough it is.
     pub translucency: f32
+    /// How much the grass shadows: how much of the sun's light a metre of the thickest of it keeps from what is under or in it (0 for none; `Canopy`).
+    pub shadow: f32
     pub roughness: f32
     /// The width of a ground cell and how many candidate blades there are to each, which with `radius` is the most blades there can ever be.
     pub cell: f32
@@ -189,6 +243,7 @@ impl Grass {
             tip: vec3(0.13, 0.27, 0.035)
             dry: vec3(0.32, 0.27, 0.07)
             translucency: 0.45
+            shadow: 2.5
             roughness: 0.7
             cell
             per_cell: PER_CELL
@@ -271,6 +326,16 @@ impl Grass {
         })
         let uniforms = Drawn { view, alive: .alive.plain(), field }
         .drawn.draw_counted(gpu, image, &.mesh, uniforms, &.count)
+    }
+
+    /// The grass as the sun's light meets it, seen from `eye`.
+    pub fn canopy(&self, eye: Vec3) -> Canopy = Canopy {
+        terrain: .terrain
+        eye
+        radius: .radius
+        height: .height * 1.3
+        opacity: .shadow
+        density: .density
     }
 
     /// How long the kernel that picks the blades took on the GPU last, in milliseconds.
