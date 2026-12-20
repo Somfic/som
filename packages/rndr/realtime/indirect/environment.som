@@ -192,10 +192,42 @@ mod fn sky_parts(
 }
 
 /// `sky_parts` by the occlusion alone (`SKY_BY_OCCLUSION`): no probes, so nothing of the room.
-fn sky_by_occlusion(g: gbuffer::Surface, kept: Vec4, materials: &gpu::Buffer<scene::Material>, eye: Vec3, sky: &scene::Sky) -> SkyParts {
+fn sky_by_occlusion(
+    g: gbuffer::Surface
+    kept: Vec4
+    materials: &gpu::Buffer<scene::Material>
+    eye: Vec3
+    sky: &scene::Sky
+) -> SkyParts {
+    let r = receiver_of(g, materials, eye)
+    let cos_v = r.shading.dot(r.to_eye).max(0.0001)
+    occluded_parts(&r, r.brdf.environment(cos_v), cos_v, kept, sky)
+}
+
+/// The light from `sky` on `g`, its matte part's (`sky_diffuse`) and its shine's and coat's by the occlusion alone (`sky_by_occlusion`), each
+/// `scale` of it, worked out together: what both read of the G-buffer and the material, and what the material keeps, once.
+fn sky_both(
+    g: gbuffer::Surface
+    kept: Vec4
+    materials: &gpu::Buffer<scene::Material>
+    eye: Vec3
+    scale: f32
+    sky: &scene::Sky
+) -> (Vec4, Vec4) {
+    if g.part == 0 { return (vec4(0.0, 0.0, 0.0, 0.0), vec4(0.0, 0.0, 0.0, 0.0)) }
     let r = receiver_of(g, materials, eye)
     let cos_v = r.shading.dot(r.to_eye).max(0.0001)
     let ambient = r.brdf.environment(cos_v)
+    let irradiance = sky.harmonics.irradiance(r.shading)
+    let matte = ambient.matte * linear(irradiance.x, irradiance.y, irradiance.z) * (kept.x * scale)
+    let parts = occluded_parts(&r, ambient, cos_v, kept, sky)
+    let shine = (parts.shine + parts.coat) * scale
+    (vec4(matte.r, matte.g, matte.b, 0.0), vec4(shine.r, shine.g, shine.b, 0.0))
+}
+
+/// What the shine and the coat of the receiver `r`, which keeps `ambient` of the light from all round and is seen at `cos_v`, get of `sky` by
+/// the occlusion `kept` alone.
+fn occluded_parts(r: &Receiver, ambient: pbr::Ambient, cos_v: f32, kept: Vec4, sky: &scene::Sky) -> SkyParts {
     let reflected = r.shading * (2.0 * r.shading.dot(r.to_eye)) - r.to_eye
     let top = (scene::SKY_LEVELS - 1) as f32
     let shine_light = sky.cube.sample_lod(reflected, ambient.roughness * top) as Vec4
@@ -206,6 +238,15 @@ fn sky_by_occlusion(g: gbuffer::Surface, kept: Vec4, materials: &gpu::Buffer<sce
         linear(coat_light.x, coat_light.y, coat_light.z) * (ambient.coat * sees)
     } else { linear(0.0, 0.0, 0.0) }
     SkyParts { shine, coat }
+}
+
+/// Whether the light from the sky is worked out for the matte part and the shine in one kernel, `SkyDiffuse`'s (`sky_both`): where the diffuse
+/// light is the sky's, and the shine the sky's by the occlusion alone (`Quality::Low`).
+fn with_diffuse(frame: &realtime::Frame) -> bool = frame.settings.global_illumination
+    == realtime::GlobalIllumination::Sky
+    && match frame.settings.reflections {
+    realtime::Reflections::Sky(quality) => quality == realtime::Quality::Low
+    _ => false
 }
 
 /// What a kernel that works out the light from the sky is given besides images: a struct of handles alone, as a
@@ -244,6 +285,16 @@ impl pipeline::Pass<realtime::Frame> for SkyDiffuse {
         let eye = frame.camera.eye
         let scale = frame.ambient
         let sky = frame.sky
+        // Where the shine is the sky's by the occlusion alone too, both in one kernel (`sky_both`), and `SkySpecular` steps aside (`with_diffuse`).
+        if with_diffuse(frame) {
+            self.kernel.fill_both(
+                gpu
+                &mut frame.indirect.diffuse
+                &mut frame.indirect.specular
+                (p) => sky_both(surfaces.get(p), occlusion.get(p), &held.materials, eye, scale, &sky)
+            )
+            return
+        }
         self.kernel.fill(
             gpu
             &mut frame.indirect.diffuse
@@ -286,6 +337,7 @@ impl pipeline::Pass<realtime::Frame> for SkySpecular {
     } else if self.quality == realtime::Quality::Low { string::from("sky, low") } else { string::from("sky, high") }
     fn runs(&self, frame: &realtime::Frame) -> bool = match frame.settings.reflections {
         realtime::Reflections::Sky(quality) => quality == self.quality
+            && !(quality == realtime::Quality::Low && with_diffuse(frame))
         _ => false
     }
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut realtime::Frame) {
