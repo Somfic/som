@@ -404,7 +404,7 @@ impl Game {
                 options: true
                 flying
                 drag_to_fly: false
-                status: self.status
+                status: if .cx.note.len > 0 { Share::share(&.cx.note) } else { Share::share(&self.status) }
             }
             asked = .dev.begin(&mut .ui, &facts)
             .dev.scene_panel(&mut .ui, &mut .world)
