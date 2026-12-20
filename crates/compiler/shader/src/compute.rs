@@ -154,9 +154,9 @@ impl Translator<'_> {
             "var<private> {LANE}: u32;\nvar<private> {GROUP}: u32;\n"
         ));
         let head = format!(
-            "@compute @workgroup_size({WORKGROUP})\nfn cs_main(@builtin(global_invocation_id) id: vec3<u32>, \
-             @builtin(local_invocation_index) lane: u32, @builtin(workgroup_id) group: vec3<u32>) {{\n    \
-             {LANE} = lane;\n    {GROUP} = group.x;\n    let i = id.x;\n"
+            "@compute @workgroup_size({WORKGROUP})\nfn cs_main(@builtin(local_invocation_index) lane: u32, \
+             @builtin(workgroup_id) group: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {{\n    \
+             let wg = group.x + group.y * groups.x;\n    {LANE} = lane;\n    {GROUP} = wg;\n    let i = wg * {WORKGROUP}u + lane;\n"
         );
         // With `--profile`, its group's counters added to the host's at its end: once every
         // thread's done, so none returns before.
@@ -177,7 +177,10 @@ impl Translator<'_> {
                 ),
             };
             // Waiting at a barrier: each thread of the last group too, so all reach it.
-            let waiting = format!("{head}    {kernel}({args});\n{tallied}}}\n");
+            // A count of more than 65535 groups is dispatched in rows, and the last row has groups past the end: they do nothing, each thread together, so none is left at the barrier.
+            let waiting = format!(
+                "{head}    if (wg * {WORKGROUP}u >= som_u.{COUNT}) {{\n        return;\n    }}\n    {kernel}({args});\n{tallied}}}\n"
+            );
             return Ok(Main {
                 globals,
                 main,
@@ -197,7 +200,7 @@ impl Translator<'_> {
             ),
         };
         let waiting = format!(
-            "{head}    let item = {kernel}({args});\n    if (i < {len}) {{\n        {store}(i * {item}u, item);\n    }}\n{tallied}}}\n"
+            "{head}    if (wg * {WORKGROUP}u >= {len}) {{\n        return;\n    }}\n    let item = {kernel}({args});\n    if (i < {len}) {{\n        {store}(i * {item}u, item);\n    }}\n{tallied}}}\n"
         );
         Ok(Main {
             globals,
