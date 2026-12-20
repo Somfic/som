@@ -72,32 +72,26 @@ pub fn easu(picture: &gpu::Texture<Vec4, gpu::Byte>, ip: Vec2i, scale: Vec2) -> 
     // The four nearest's least and most, that the result is kept within: no ringing.
     let low = f.min(g).min(j).min(k)
     let high = f.max(g).max(j).max(k)
-    // Each of the 12, weighted as far as it is from where it's blended, written out: a loop over them kept them in memory, not in registers.
-    let w_b = lanczos_weight(vec2(0.0, -1.0) - pp, dir, len2, lob, clp)
-    let w_c = lanczos_weight(vec2(1.0, -1.0) - pp, dir, len2, lob, clp)
-    let w_i = lanczos_weight(vec2(-1.0, 1.0) - pp, dir, len2, lob, clp)
-    let w_j = lanczos_weight(vec2(0.0, 1.0) - pp, dir, len2, lob, clp)
-    let w_f = lanczos_weight(vec2(0.0, 0.0) - pp, dir, len2, lob, clp)
-    let w_e = lanczos_weight(vec2(-1.0, 0.0) - pp, dir, len2, lob, clp)
-    let w_k = lanczos_weight(vec2(1.0, 1.0) - pp, dir, len2, lob, clp)
-    let w_l = lanczos_weight(vec2(2.0, 1.0) - pp, dir, len2, lob, clp)
-    let w_h = lanczos_weight(vec2(2.0, 0.0) - pp, dir, len2, lob, clp)
-    let w_g = lanczos_weight(vec2(1.0, 0.0) - pp, dir, len2, lob, clp)
-    let w_o = lanczos_weight(vec2(1.0, 2.0) - pp, dir, len2, lob, clp)
-    let w_n = lanczos_weight(vec2(0.0, 2.0) - pp, dir, len2, lob, clp)
-    let sum = b * w_b
-        + c * w_c
-        + i * w_i
-        + j * w_j
-        + f * w_f
-        + e * w_e
-        + k * w_k
-        + l * w_l
-        + h * w_h
-        + g * w_g
-        + o * w_o
-        + n * w_n
-    let weight = w_b + w_c + w_i + w_j + w_f + w_e + w_k + w_l + w_h + w_g + w_o + w_n
+    let mut sum = vec3(0.0, 0.0, 0.0)
+    let mut weight: f32 = 0.0
+    for (off, tap) in [
+        (vec2(0.0, -1.0), b)
+        (vec2(1.0, -1.0), c)
+        (vec2(-1.0, 1.0), i)
+        (vec2(0.0, 1.0), j)
+        (vec2(0.0, 0.0), f)
+        (vec2(-1.0, 0.0), e)
+        (vec2(1.0, 1.0), k)
+        (vec2(2.0, 1.0), l)
+        (vec2(2.0, 0.0), h)
+        (vec2(1.0, 0.0), g)
+        (vec2(1.0, 2.0), o)
+        (vec2(0.0, 2.0), n)
+    ] {
+        let w = lanczos_weight(off - pp, dir, len2, lob, clp)
+        sum = sum + tap * w
+        weight = weight + w
+    }
     (sum / weight).max(low).min(high)
 }
 

@@ -1,0 +1,52 @@
+// expect: exit 0
+
+/// In a shader, a `for` through a range of numbers known while compiling, or through an array
+/// written out, is written out once for each value: no WGSL `loop`, so what it adds up stays in
+/// registers. One with a bound known only as it runs, or one that leaves with `continue`, stays a
+/// loop. The CPU's copy is the loop either way, and both give the same.
+use som::gpu
+
+@const SIDE: i32 = 3
+
+fn square(b: &gpu::Buffer<u32>) -> i32 {
+    let mut sum = b.len as i32
+    for y in -1..2 {
+        for x in 0..SIDE { sum += x * 10 + y }
+    }
+    sum
+}
+
+fn listed(b: &gpu::Buffer<u32>) -> i32 {
+    let mut sum = b.len as i32
+    for (k, w) in [(1, 2), (3, 4), (5, 6)] { sum += k * w }
+    sum
+}
+
+fn counted(b: &gpu::Buffer<u32>) -> i32 {
+    let mut sum = 0
+    for i in 0..b.len as i32 { sum += i }
+    sum
+}
+
+fn skipping(b: &gpu::Buffer<u32>) -> i32 {
+    let mut sum = b.len as i32
+    for i in 0..4 {
+        if i == 2 { continue }
+        sum += i
+    }
+    sum
+}
+
+fn main() -> i32 {
+    let cells: gpu::Buffer<u32> = gpu::Buffer { id: 1, len: 4 }
+    if square(&cells) != 4 + 90 || listed(&cells) != 4 + 44 || counted(&cells) != 6 || skipping(&cells) != 8 {
+        return 1
+    }
+    let first = (i: usize) => square(&cells)
+    let second = (i: usize) => listed(&cells)
+    let third = (i: usize) => counted(&cells)
+    let fourth = (i: usize) => skipping(&cells)
+    if gpu::compute(&first).contains(&"loop {{") || gpu::compute(&second).contains(&"loop {{") { return 2 }
+    if !gpu::compute(&third).contains(&"loop {{") || !gpu::compute(&fourth).contains(&"loop {{") { return 3 }
+    0
+}
