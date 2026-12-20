@@ -1,0 +1,4 @@
+Package {
+    name: "spells"
+    uses: [local("../../packages/tria"), local("../../packages/spells"), local("../../packages/vitals")]
+}

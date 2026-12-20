@@ -1,0 +1,163 @@
+// The few shapes the arena is made of, as meshes: a rolling ground, rocks, a training dummy. Written by hand, no files.
+
+use tria
+
+/// How many sides a round thing has, and how many rings a ball has.
+@const SIDES: usize = 24
+@const RINGS: usize = 14
+
+pub fn mesh(name: &string, material: usize) -> model::Mesh = model::Mesh {
+    name: Share::share(name)
+    material
+    positions: List::empty()
+    normals: List::empty()
+    uvs: List::empty()
+    indices: List::empty()
+}
+
+/// The height of the ground at `x`, `z`: flat where the dummy stands, rolling away from it.
+pub fn height(x: f32, z: f32) -> f32 {
+    let far = ((x * x + z * z).sqrt() - 7.0) / 14.0
+    let share = far.clamp(0.0, 1.0)
+    let rolling = 0.9 * (x * 0.09).sin() * (z * 0.07).cos() + 0.35 * (x * 0.23 + z * 0.17).sin()
+    rolling * share * share
+}
+
+fn corner(mesh: &mut model::Mesh, at: Vec3, normal: Vec3, uv: Vec2) {
+    mesh.positions.push(at)
+    mesh.normals.push(normal)
+    mesh.uvs.push(uv)
+}
+
+/// The ground: a grid `extent` metres each way from the origin, its triangles `step` wide.
+pub fn ground(extent: f32, step: f32) -> model::Mesh {
+    let mut m = mesh(&"ground", 0)
+    let across = (2.0 * extent / step) as i32
+    for row in 0..across + 1 {
+        for column in 0..across + 1 {
+            let x = -extent + column as f32 * step
+            let z = -extent + row as f32 * step
+            let slope_x = (height(x + 0.5, z) - height(x - 0.5, z)) / 1.0
+            let slope_z = (height(x, z + 0.5) - height(x, z - 0.5)) / 1.0
+            corner(&mut m, vec3(x, height(x, z), z), vec3(-slope_x, 1.0, -slope_z).normalized, vec2(x * 0.3, z * 0.3))
+        }
+    }
+    let length = (across + 1) as u32
+    for row in 0..across {
+        for column in 0..across {
+            let a = row as u32 * length + column as u32
+            m.indices.push(a)
+            m.indices.push(a + length)
+            m.indices.push(a + 1)
+            m.indices.push(a + 1)
+            m.indices.push(a + length)
+            m.indices.push(a + length + 1)
+        }
+    }
+    m
+}
+
+/// A ball stretched to `radii` at `at`, its surface roughened by `lumpy` of its size, differently for each `seed`: a rock, a sack of straw, a head.
+pub fn ellipsoid(m: &mut model::Mesh, at: Vec3, radii: Vec3, lumpy: f32, seed: f32) {
+    let first = m.positions.len as u32
+    for ring in 0..RINGS + 1 {
+        let up = ring as f32 / RINGS as f32 * 3.1415927
+        for side in 0..SIDES + 1 {
+            let around = side as f32 / SIDES as f32 * 6.2831855
+            let unit = vec3(up.sin() * around.cos(), up.cos(), up.sin() * around.sin())
+            let bump = 1.0
+                + lumpy
+                    * (
+                        (unit.x * 3.1 + seed).sin() * (unit.y * 2.3 + seed * 1.7).cos()
+                            + 0.5 * (unit.z * 5.3 + seed * 0.6).sin()
+                    )
+            let point = vec3(unit.x * radii.x, unit.y * radii.y, unit.z * radii.z) * bump
+            let normal = vec3(unit.x / radii.x, unit.y / radii.y, unit.z / radii.z).normalized
+            corner(m, at + point, normal, vec2(around, up))
+        }
+    }
+    let length = (SIDES + 1) as u32
+    for ring in 0..RINGS {
+        for side in 0..SIDES {
+            let a = first + ring as u32 * length + side as u32
+            m.indices.push(a)
+            m.indices.push(a + length)
+            m.indices.push(a + 1)
+            m.indices.push(a + 1)
+            m.indices.push(a + length)
+            m.indices.push(a + length + 1)
+        }
+    }
+}
+
+/// An upright cylinder of `radius` from `base` up `tall`, closed at the top.
+pub fn post(m: &mut model::Mesh, base: Vec3, radius: f32, tall: f32) {
+    let first = m.positions.len as u32
+    for side in 0..SIDES + 1 {
+        let around = side as f32 / SIDES as f32 * 6.2831855
+        let out = vec3(around.cos(), 0.0, around.sin())
+        corner(m, base + out * radius, out, vec2(side as f32, 0.0))
+        corner(m, base + out * radius + vec3(0.0, tall, 0.0), out, vec2(side as f32, tall))
+    }
+    for side in 0..SIDES {
+        let a = first + side as u32 * 2
+        m.indices.push(a)
+        m.indices.push(a + 1)
+        m.indices.push(a + 2)
+        m.indices.push(a + 2)
+        m.indices.push(a + 1)
+        m.indices.push(a + 3)
+    }
+    // The top.
+    let middle = m.positions.len as u32
+    corner(m, base + vec3(0.0, tall, 0.0), vec3(0.0, 1.0, 0.0), vec2(0.0, 0.0))
+    for side in 0..SIDES + 1 {
+        let around = side as f32 / SIDES as f32 * 6.2831855
+        corner(m, base + vec3(around.cos() * radius, tall, around.sin() * radius), vec3(0.0, 1.0, 0.0), vec2(1.0, 1.0))
+    }
+    for side in 0..SIDES {
+        m.indices.push(middle)
+        m.indices.push(middle + 1 + side as u32 + 1)
+        m.indices.push(middle + 1 + side as u32)
+    }
+}
+
+/// A box of half-sizes `half` about `at`, each face flat.
+pub fn block(m: &mut model::Mesh, at: Vec3, half: Vec3) {
+    let faces = [
+        (vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0))
+        (vec3(-1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, -1.0))
+        (vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0), vec3(1.0, 0.0, 0.0))
+        (vec3(0.0, -1.0, 0.0), vec3(0.0, 0.0, 1.0), vec3(-1.0, 0.0, 0.0))
+        (vec3(0.0, 0.0, 1.0), vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0))
+        (vec3(0.0, 0.0, -1.0), vec3(-1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0))
+    ]
+    for i in 0..faces.len {
+        let (normal, u, v) = faces[i]
+        let first = m.positions.len as u32
+        let centre = at + vec3(normal.x * half.x, normal.y * half.y, normal.z * half.z)
+        let du = vec3(u.x * half.x, u.y * half.y, u.z * half.z)
+        let dv = vec3(v.x * half.x, v.y * half.y, v.z * half.z)
+        corner(m, centre - du - dv, normal, vec2(0.0, 0.0))
+        corner(m, centre + du - dv, normal, vec2(1.0, 0.0))
+        corner(m, centre + du + dv, normal, vec2(1.0, 1.0))
+        corner(m, centre - du + dv, normal, vec2(0.0, 1.0))
+        m.indices.push(first)
+        m.indices.push(first + 1)
+        m.indices.push(first + 2)
+        m.indices.push(first)
+        m.indices.push(first + 2)
+        m.indices.push(first + 3)
+    }
+}
+
+/// A plain material of `colour`, drawn from both sides.
+pub fn plain(name: &string, colour: Vec3, roughness: f32) -> model::Material {
+    let mut pbr = model::gltf::Material::new()
+    pbr.name = Share::share(name)
+    pbr.base_color_factor = vec4(colour.x, colour.y, colour.z, 1.0)
+    pbr.metallic_factor = 0.0
+    pbr.roughness_factor = roughness
+    pbr.double_sided = true
+    model::Material { pbr }
+}
