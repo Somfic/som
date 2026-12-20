@@ -242,6 +242,12 @@ fn main() {
         start = vec3(terrain.path(60.0), 45.0, 80.0)
         look = vec3(terrain.path(-30.0) + 10.0, 5.0, -60.0)
     }
+    // Into the low sun of `SOM_HOUR=17`, from grass height: for the light that comes through the blades.
+    if view == "sun" {
+        let sx = terrain.stream(0.0) + 14.0
+        start = vec3(sx, terrain.at(sx, 0.0) + 0.7, 0.0)
+        look = vec3(sx, terrain.at(sx, 30.0) + 2.0, 30.0)
+    }
     if view == "stream" {
         let sx = terrain.stream(10.0) + 6.0
         start = vec3(sx, terrain.at(sx, 10.0) + 1.6, 10.0)
