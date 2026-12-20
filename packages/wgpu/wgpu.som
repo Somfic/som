@@ -167,6 +167,11 @@ pub struct Gpu {
     /// sent at once by `send`, so the GPU gets a frame's work as one command buffer.
     pending: WGPUCommandEncoderImpl
     has_pending: bool
+    /// The groups what's recorded is in (`begin_group`), outermost first: what a GPU debugger shows the frame's work under.
+    mod groups: List<string>
+    /// `SOM_GPU_GROUPS=1`: whether `begin_group` makes groups at all. Each ends the pass the dispatches before it are in, which the GPU then can't
+    /// overlap with those after: 5 ms of a frame of the level on the M1, so only for a GPU debugger.
+    mod grouping: bool
     /// The compute pass dispatches one after another are recorded into, while one's open.
     computing: WGPUComputePassEncoderImpl
     has_computing: bool
@@ -625,6 +630,7 @@ impl Gpu {
     /// `device`, of the GPU `described`, with nothing made on it yet, and no window.
     fn on(instance: WGPUInstanceImpl, adapter: WGPUAdapterImpl, device: WGPUDeviceImpl, described: Described) -> Gpu {
         let pass_times: string? = io::get_env("SOM_PASS_TIMES")
+        let groups: string? = io::get_env("SOM_GPU_GROUPS")
         Gpu {
             windowed: false
             instance
@@ -645,6 +651,8 @@ impl Gpu {
             remade: 0
             pending: zeroed()
             has_pending: false
+            groups: List::empty()
+            grouping: groups == "1"
             computing: zeroed()
             has_computing: false
             rendering: zeroed()
@@ -1053,6 +1061,13 @@ impl Gpu {
         if !self.has_pending {
             self.pending = wgpu_device_create_command_encoder(self.device, &WGPUCommandEncoderDescriptor::INIT)
             self.has_pending = true
+            // The groups still open when what was recorded was sent (`send`), opened again.
+            for name in self.groups.as_slice() {
+                wgpu_command_encoder_push_debug_group(
+                    self.pending
+                    WGPUStringView { data: name.c_str, length: name.len }
+                )
+            }
         }
         self.passes += 1
         self.pending
@@ -1107,6 +1122,24 @@ impl Gpu {
             wgpu_render_pass_encoder_end(self.rendering)
             wgpu_render_pass_encoder_release(self.rendering)
         }
+    }
+
+    /// Puts what's recorded until `end_group` under `name`, inside the groups already open: a GPU debugger (Xcode's frame capture, RenderDoc) shows
+    /// the frame's passes and dispatches under them. Only with `SOM_GPU_GROUPS=1` (`grouping`), as each starts a pass of the GPU's own: the
+    /// dispatches before it aren't recorded with those after.
+    pub fn begin_group(&mut self, name: string) {
+        return if !self.grouping
+        let encoder = self.encoder()
+        wgpu_command_encoder_push_debug_group(encoder, WGPUStringView { data: name.c_str, length: name.len })
+        self.groups.push(name)
+    }
+
+    /// Ends the group `begin_group` opened last.
+    pub fn end_group(&mut self) {
+        return if self.groups.len == 0
+        let encoder = self.encoder()
+        wgpu_command_encoder_pop_debug_group(encoder)
+        self.groups.pop()
     }
 
     /// Ends the compute pass still open, if one is: before anything else is recorded.
@@ -1185,6 +1218,10 @@ impl Gpu {
             self.profile_send()
             self.end_computing()
             self.end_rendering()
+        }
+        // What's sent has every group it opened closed: those still open are opened again in what's recorded next (`encoder`).
+        for _ in self.groups.as_slice() {
+            wgpu_command_encoder_pop_debug_group(self.pending)
         }
         self.has_pending = false
         self.passes = 0

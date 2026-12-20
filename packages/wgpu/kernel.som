@@ -234,12 +234,15 @@ impl Gpu {
         let groups = ((len + 63) / 64) as u32
         if !timer.made {
             let pass = self.compute_pass_of(wgsl.c_str, len as u64, state.bindings.tallies)
+            // Named in a GPU debugger by where its kernel is written, as its WGSL's first line says.
+            wgpu_compute_pass_encoder_push_debug_group(pass, label(wgsl.c_str))
             wgpu_compute_pass_encoder_set_pipeline(pass, state.pipeline)
             wgpu_compute_pass_encoder_set_bind_group(pass, 0, group, 1, &offset)
             @if PROFILING {
                 wgpu_compute_pass_encoder_set_bind_group(pass, 1, state.bindings.tallies_group, 0, &offset)
             }
             wgpu_compute_pass_encoder_dispatch_workgroups(pass, groups, 1, 1)
+            wgpu_compute_pass_encoder_pop_debug_group(pass)
             return
         }
         // Timed: a pass of its own, its timestamps written at its start and end.
