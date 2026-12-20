@@ -1516,3 +1516,7 @@ False errors (safe, but rejected):
   and two files' private functions of one name shouldn't meet at all. Renamed `fsr2.som`'s to `luminance` (and `squeezed` to `squeezed_by_most`).
 - [ ] No way to read an `f32`'s bits as a `u32` (`to_bits`/`from_bits`, WGSL's `bitcast`), on the GPU or the CPU: FSR 2 keeps the nearest depth
   with an atomic `min` of the float's bits; `post/fsr2.som` keeps whole 4096ths of a metre instead (`depth_word`).
+
+### Found writing ecs events (2026-12-20)
+
+- [ ] A trait impl's method and an inherent method of the same name on one generic type make a call ambiguous: `impl<T> Bus for Events<T> { fn update(&mut self) = Events::update(self) }` beside `Events::update` gave "ambiguous call to `Events::update`" (candidates: the two). Expected the inherent method to win, or `Events::update(self)` to pick it. Workaround: the trait method is called `end_frame` and calls `self.update()`.
