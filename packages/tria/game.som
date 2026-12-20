@@ -356,6 +356,12 @@ impl Game {
         }
         self.cx.frame.clear_particles()
         self.cx.frame.show_particles(&self.cx.particles)
+        // The meadows' grass is drawn with the level.
+        .cx.frame.clear_grass()
+        for e in .world.with<Meadow>() {
+            let meadow = .world.get_mut<Meadow>(e) else continue
+            if meadow.shown { .cx.frame.show_grass(&meadow.grass) }
+        }
         if level {
             let l = .world.get<Level>(level) else return false
             .cx.frame.set_model(&l.model)
@@ -404,7 +410,7 @@ impl Game {
                 options: true
                 flying
                 drag_to_fly: false
-                status: self.status
+                status: if .cx.note.len > 0 { Share::share(&.cx.note) } else { Share::share(&self.status) }
             }
             asked = .dev.begin(&mut .ui, &facts)
             .dev.scene_panel(&mut .ui, &mut .world)
