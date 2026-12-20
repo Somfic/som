@@ -21,7 +21,8 @@ struct Corner {
 
 /// What a draw of a pool's particles is told: the pool, where it's seen from, what each pixel has behind it, and the air its light comes through.
 struct Sprites {
-    pub particles: gpu::Buffer<particles::Particle>
+    pub motions: gpu::Buffer<particles::Motion>
+    pub looks: gpu::Buffer<particles::Look>
     /// Which slots of `particles` are alive: one drawn for each.
     pub alive: gpu::Buffer<u32>
     pub view: gbuffer::View
@@ -54,7 +55,7 @@ struct Glow {
 /// it, so it draws nothing.
 fn place_sprite(c: Corner, u: &Sprites) -> gpu::Vertex<Glow> {
     let slot = u.alive.clamped(gpu::instance() as usize)
-    let p = u.particles.clamped(slot as usize)
+    let p = particles::joined(u.motions.clamped(slot as usize), u.looks.clamped(slot as usize))
     let camera = u.view.camera
     if !(p.age < p.life) {
         return gpu::Vertex {
@@ -134,18 +135,93 @@ fn shade_sprite(g: Glow, u: &Sprites) -> Color<Linear, Translucent> {
     linear(light.x, light.y, light.z).with_alpha(hides)
 }
 
+/// How small a particle has to be to be added to the picture as a point of light by a kernel (`splat`), not drawn as a sprite: the longer half of it, in
+/// pixels. A sprite smaller than a pixel costs the GPU about as much as one of a few, its triangles shaded four pixels at a time, and a million of them a
+/// frame are most of the frame.
+@const SPLAT_BELOW: f32 = 1.0
+
+/// What the splats' light, and how much of the picture they hide, are added up in, whole numbers being what kernels add at once: steps of `1 / SPLAT_SCALE`.
+@const SPLAT_SCALE: f32 = 1024.0
+
+/// The squares of the picture splats are kept track of by, `TILE` pixels a side: only those one fell in are laid over the picture and cleared.
+@const TILE: i32 = 16
+
+/// How much of a square of 2 by 2 a particle's disc of radius 1 covers, as thick as it is in its middle: the shape `(1 - r²)²` adds up to pi / 3.
+@const DISC: f32 = 1.0471976
+
+/// What a draw of the squares splats fell in is told: the light and how much they hide at each pixel (4 a pixel, `SPLAT_SCALE` to 1), which squares,
+/// and the picture's size.
+struct Splats {
+    pub splats: gpu::Buffer<u32>
+    pub tiles: gpu::Buffer<u32>
+    pub across: f32
+    pub width: f32
+    pub height: f32
+}
+
+/// A corner of the square `TILE` pixels a side that this instance is drawn on, one a splat fell in.
+fn place_tile(c: Corner, u: &Splats) -> gpu::Vertex<Vec2> {
+    let tile = u.tiles.clamped(gpu::instance() as usize) as f32
+    let row = (tile / u.across).floor()
+    let column = tile - row * u.across
+    let size = TILE as f32
+    let x = ((column + (c.corner.x + 1.0) * 0.5) * size).min(u.width)
+    let y = ((row + (c.corner.y + 1.0) * 0.5) * size).min(u.height)
+    gpu::Vertex { position: vec4(x / u.width * 2.0 - 1.0, 1.0 - y / u.height * 2.0, 0.5, 1.0), passed: c.corner }
+}
+
+/// Each pixel of a square splats fell in: their light added, and what's behind hidden as much as they're smoke.
+fn shade_tile(corner: Vec2, u: &Splats) -> Color<Linear, Translucent> {
+    let pixel = gpu::pixel()
+    let x = pixel.x.min(u.width - 1.0) as usize
+    let y = pixel.y.min(u.height - 1.0) as usize
+    let at = (y * u.width as usize + x) * 4
+    let scale = 1.0 / SPLAT_SCALE
+    let light = vec3(u.splats.clamped(at) as f32, u.splats.clamped(at + 1) as f32, u.splats.clamped(at + 2) as f32)
+        * scale
+    linear(light.x, light.y, light.z).with_alpha((u.splats.clamped(at + 3) as f32 * scale).min(1.0))
+}
+
+/// A number from 0 to 1, below it, that looks random, the same for the same `n`: what a splat's light is rounded by, up as often as it's that far to the step
+/// above, so a faint one's light isn't lost.
+fn dither(n: u32) -> f32 {
+    let state = n *% 747796405 +% 2891336453
+    let word = ((state >> ((state >> 28) + 4)) ^ state) *% 277803737
+    ((word >> 22) ^ word) as f32 / 4294967296.0
+}
+
+/// Adds `value` to item `at` of `splats`, as steps of `1 / SPLAT_SCALE`, rounded by `chance`.
+fn splat_add(splats: &gpu::Atomic<u32>, at: usize, value: f32, chance: f32) {
+    let steps = (value * SPLAT_SCALE + chance) as u32
+    if steps > 0 && at < splats.len { splats.add(at, steps) }
+}
+
 /// The light smoke under `sky` sends on, for each share of it it does: a quarter of the sun's, as much as a puff sends the eye's way whichever way it's lit
 /// from (more from a sun overhead, which lights more of what the eye sees), and the sky's from all round.
 mod fn smoke_light(sky: scene::Sky) -> Vec3 {
-    let sun = vec3(sky.light.colour.r, sky.light.colour.g, sky.light.colour.b) * (0.15 + 0.15 * sky.light.way.y.max(0.0))
+    let sun = vec3(sky.light.colour.r, sky.light.colour.g, sky.light.colour.b)
+        * (0.15 + 0.15 * sky.light.way.y.max(0.0))
     sun + sky.harmonics.c0 * 0.2820948
 }
 
 /// Draws every pool of particles the frame shows onto the picture, each adding its light to it.
 pub struct Sprinkle {
     material: wgpu::Material<Corner, Sprites, shade_sprite::return>
+    layer: wgpu::Material<Corner, Splats, shade_tile::return>
     square: wgpu::Mesh<Corner>
     time: wgpu::Span
+    sort: wgpu::Span
+    clear: wgpu::Span
+    /// The slots of the pool being drawn that are big enough to draw as sprites, and how many.
+    big: gpu::Atomic<u32>
+    big_count: gpu::Atomic<u32>
+    /// The light and how much is hidden (`Splats`) the particles too small to draw add to each pixel; whether a splat fell in each square of the picture,
+    /// and which they are, and how many.
+    splats: gpu::Atomic<u32>
+    tiles: gpu::Atomic<u32>
+    tile_list: gpu::Atomic<u32>
+    tile_count: gpu::Atomic<u32>
+    frames: u32
 }
 
 impl Sprinkle {
@@ -162,8 +238,18 @@ impl Sprinkle {
         let indices: [u32; 6] = [0, 1, 2, 0, 2, 3]
         Sprinkle {
             material,
+            layer: wgpu::Material::new(place_tile, shade_tile).blend(wgpu::Blend::Over).depth_test(wgpu::DepthTest::Off)
             square: gpu.mesh(&corners, &indices)
             time: wgpu::Span::new()
+            sort: wgpu::Span::new()
+            clear: wgpu::Span::new()
+            big: gpu.atomics(1)
+            big_count: gpu.atomics(1)
+            splats: gpu.atomics(4)
+            tiles: gpu.atomics(1)
+            tile_list: gpu.atomics(1)
+            tile_count: gpu.atomics(1)
+            frames: 0
         }
     }
 }
@@ -190,12 +276,37 @@ impl pipeline::Pass<realtime::Frame> for Sprinkle {
         // Each adds its light and smoke hides some of the picture, straight onto it, which is what it would be laid over.
         let sky = frame.sky
         let lit = smoke_light(sky)
+        return if width <= 0 || height <= 0
+        // Room for a splat's light at each pixel, and a mark for each square of them.
+        let across = (width + TILE - 1) / TILE
+        let squares = (across * ((height + TILE - 1) / TILE)) as usize
+        if self.splats.len != (width * height * 4) as usize {
+            gpu.resize(&mut self.splats, (width * height * 4) as usize)
+            gpu.resize(&mut self.tiles, squares)
+            gpu.resize(&mut self.tile_list, squares)
+        }
+        self.frames +%= 1
         self.time.begin(gpu)
         for pointer in &frame.particles {
             let pool = pointer.at(0)
+            if self.big.len < pool.capacity { gpu.resize(&mut self.big, pool.capacity) }
+            gpu.clear(&mut self.big_count)
+            self.sorted(
+                gpu
+                pool
+                &seen
+                &frame.gbuffer.surfaces
+                frame.sky.fog
+                lit
+                frame.output.air
+                width
+                height
+                across
+            )
             let uniforms = Sprites {
-                particles: pool.pool
-                alive: pool.alive.plain()
+                motions: pool.motions
+                looks: pool.looks
+                alive: self.big.plain()
                 view: seen
                 surfaces: frame.gbuffer.surfaces
                 fog: frame.sky.fog
@@ -204,9 +315,122 @@ impl pipeline::Pass<realtime::Frame> for Sprinkle {
                 width: width as f32
                 height: height as f32
             }
-            self.material.draw_counted(gpu, &mut frame.output.picture, &self.square, uniforms, &pool.alive_count)
+            self.material.draw_counted(gpu, &mut frame.output.picture, &self.square, uniforms, &self.big_count)
         }
+        // The squares splats fell in, laid over the picture, and their splats and marks cleared for the next frame.
+        let layer = Splats {
+            splats: self.splats.plain()
+            tiles: self.tile_list.plain()
+            across: across as f32
+            width: width as f32
+            height: height as f32
+        }
+        self.layer.draw_counted(gpu, &mut frame.output.picture, &self.square, layer, &self.tile_count)
+        let splats = self.splats
+        let tile_list = self.tile_list
+        let tile_count = self.tile_count
+        let per_tile = (TILE * TILE) as usize
+        self.clear.each(gpu, squares * per_tile, (i: usize) => {
+            let k = i / per_tile
+            if 1 > tile_count.len || k >= tile_count.get(0) as usize || k >= tile_list.len { return }
+            let tile = tile_list.get(k) as i32
+            let lane = (i % per_tile) as i32
+            let x = tile % across * TILE + lane % TILE
+            let y = tile / across * TILE + lane / TILE
+            if x >= width || y >= height { return }
+            let at = ((y * width + x) * 4) as usize
+            for c in 0..4 if at + c < splats.len { splats.set(at + c, 0) }
+        })
+        gpu.clear(&mut self.tiles)
+        gpu.clear(&mut self.tile_count)
         self.time.end(gpu)
     }
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = self.time.ms(gpu)
+}
+
+impl Sprinkle {
+    /// Goes through the living particles of `pool`, as `view` sees them in a picture `width` by `height` (`across` squares of `TILE` wide): each too
+    /// small to draw (`SPLAT_BELOW`) adds its light to the pixel it's in, faded as it nears what `surfaces` has behind it and dimmed by the `fog` if
+    /// there's `air`, and each other is listed to be drawn (`big`).
+    fn sorted(
+        &mut self
+        gpu: &mut wgpu::Gpu
+        pool: &particles::Particles
+        view: &gbuffer::View
+        surfaces: &gbuffer::Surfaces
+        fog: scene::Fog
+        lit: Vec3
+        air: bool
+        width: i32
+        height: i32
+        across: i32
+    ) {
+        let motions = pool.motions
+        let looks = pool.looks
+        let alive = pool.alive
+        let alive_count = pool.alive_count
+        let big = self.big
+        let big_count = self.big_count
+        let splats = self.splats
+        let tiles = self.tiles
+        let tile_list = self.tile_list
+        let tile_count = self.tile_count
+        let camera = view.camera
+        let aspect = view.aspect
+        let jitter = view.jitter
+        let frames = self.frames
+        let (w, h) = (width as f32, height as f32)
+        self.sort.each(gpu, pool.capacity, (i: usize) => {
+            if 1 > alive_count.len || i >= alive_count.get(0) as usize || i >= alive.len { return }
+            let slot = alive.get(i)
+            let m = motions.clamped(slot as usize)
+            if !(m.age < m.life) { return }
+            let p = particles::joined(m, looks.clamped(slot as usize))
+            let t = p.age / p.life
+            let radius = p.size * (1.0 + (p.grow - 1.0) * t)
+            let d = p.position - camera.eye
+            let ahead = d.dot(camera.forward)
+            if ahead <= camera.near { return }
+            let across_eye = p.velocity - camera.forward * p.velocity.dot(camera.forward)
+            let long = if p.stretch > 0.0 { radius + across_eye.length * p.stretch } else { radius }
+            // How many pixels a metre is across, as far ahead as it is.
+            let per_metre = gpu::Camera::FOCAL * 0.5 * h / ahead
+            if long * per_metre >= SPLAT_BELOW {
+                if 0 < big_count.len {
+                    let at = big_count.add(0, 1) as usize
+                    if at < big.len { big.set(at, slot) }
+                }
+                return
+            }
+            let clip = camera.clip(p.position, aspect, jitter)
+            let x = (clip.x / clip.w * 0.5 + 0.5) * w
+            let y = (0.5 - clip.y / clip.w * 0.5) * h
+            if !(x >= 0.0 && y >= 0.0 && x < w && y < h) { return }
+            let here = vec2i(x as i32, y as i32)
+            let mut soft = 1.0
+            if surfaces.part(here) != 0 {
+                let behind = (surfaces.position(here) - camera.eye).dot(camera.forward) - ahead
+                soft = (behind / radius.max(0.0001)).clamp(0.0, 1.0)
+            }
+            if soft <= 0.0 { return }
+            let distance = d.length
+            let through = if air { fog.transmittance(camera.eye, d / distance.max(0.0001), distance) } else { 1.0 }
+            // The light its disc gives, all in the one pixel, and how much of the pixel it hides.
+            let cover = DISC * radius * long * per_metre * per_metre * soft * through
+            let hides = particles::opacity_of(p, t) * cover
+            let light = particles::light_of(p, t) * cover + p.dust * lit * (through * hides)
+            let at = ((here.y * width + here.x) * 4) as usize
+            let chance = dither(slot *% 9781 +% frames *% 6271)
+            splat_add(&splats, at, light.x, chance)
+            splat_add(&splats, at + 1, light.y, chance)
+            splat_add(&splats, at + 2, light.z, chance)
+            splat_add(&splats, at + 3, hides, chance)
+            // Its square marked, and listed the first time.
+            let tile = (here.y / TILE * across + here.x / TILE) as usize
+            if tile < tiles.len && tiles.get(tile) == 0 && tiles.exchange(tile, 1) == 0 && 0 < tile_count.len {
+                let k = tile_count.add(0, 1) as usize
+                if k < tile_list.len { tile_list.set(k, tile as u32) }
+            }
+        })
+    }
 }

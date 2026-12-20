@@ -46,6 +46,74 @@ pub struct Particle {
 
 impl Copy for Particle {}
 
+/// What of a particle changes as it goes, which each step reads and writes: kept apart from its `Look`, which is written once, when it's born, so a step
+/// of a million moves a third of the bytes.
+@Copy
+pub struct Motion {
+    pub position: Vec3
+    pub age: f32
+    pub velocity: Vec3
+    pub life: f32
+}
+
+/// What of a particle stays as it was born: how it looks and is pushed (`Particle`).
+@Copy
+pub struct Look {
+    pub colour: Vec3
+    pub size: f32
+    pub grow: f32
+    pub drag: f32
+    pub rise: f32
+    pub swirl: f32
+    pub dust: Vec3
+    pub opacity: f32
+    pub heat: f32
+    pub cooling: f32
+    pub ragged: f32
+    pub stretch: f32
+}
+
+/// The particle that moves as `m` and looks as `l`.
+pub fn joined(m: Motion, l: Look) -> Particle = Particle {
+    position: m.position
+    age: m.age
+    velocity: m.velocity
+    life: m.life
+    colour: l.colour
+    size: l.size
+    grow: l.grow
+    drag: l.drag
+    rise: l.rise
+    swirl: l.swirl
+    dust: l.dust
+    opacity: l.opacity
+    heat: l.heat
+    cooling: l.cooling
+    ragged: l.ragged
+    stretch: l.stretch
+}
+
+impl Particle {
+    /// How it moves.
+    pub fn motion(&self) -> Motion = Motion { position: .position, age: .age, velocity: .velocity, life: .life }
+
+    /// How it looks.
+    pub fn look(&self) -> Look = Look {
+        colour: .colour
+        size: .size
+        grow: .grow
+        drag: .drag
+        rise: .rise
+        swirl: .swirl
+        dust: .dust
+        opacity: .opacity
+        heat: .heat
+        cooling: .cooling
+        ragged: .ragged
+        stretch: .stretch
+    }
+}
+
 /// The light a particle `p` gives `t` of the way through its life, at its brightest point: as hot as it still is, or its colour, brightening over its first tenth
 /// and then fading.
 pub fn light_of(p: Particle, t: f32) -> Vec3 {
@@ -190,7 +258,9 @@ pub @const MOST_EMITS: usize = 256
 
 /// A pool of particles on the GPU, `capacity` of them alive at most, and the bursts asked for since the last step.
 pub struct Particles {
-    pub pool: gpu::Buffer<Particle>
+    /// Each slot's particle, how it moves and how it looks (`joined`).
+    pub motions: gpu::Buffer<Motion>
+    pub looks: gpu::Buffer<Look>
     pub capacity: usize
     /// Which of the pool's slots are alive, as of the last step: the first `alive_count` of them, in no order. What draws them draws that many
     /// (`Material::draw_counted`), never one for a dead slot, and the CPU never learns how many.
@@ -208,7 +278,8 @@ pub struct Particles {
 impl Particles {
     /// Room for `capacity` particles on `gpu`, all dead.
     pub fn new(gpu: &mut wgpu::Gpu, capacity: usize) -> Particles = Particles {
-        pool: gpu.buffer(capacity)
+        motions: gpu.buffer(capacity)
+        looks: gpu.buffer(capacity)
         capacity
         alive: gpu.atomics(capacity)
         alive_count: gpu.atomics(1)
@@ -250,8 +321,19 @@ impl Particles {
         let alive_count = self.alive_count
         let time = self.time
         let seed = self.steps
-        self.kernel.update(gpu, &mut self.pool, (i: usize, p: Particle) => {
-            let q = if p.age < p.life { moved(p, dt, time) } else { reborn(i, p, &emits, count, &tickets, total, seed) }
+        let looks = self.looks.scattered()
+        self.kernel.update(gpu, &mut self.motions, (i: usize, m: Motion) => {
+            let mut q = m
+            if m.age < m.life {
+                q = moved(m, looks.clamped(i), dt, time)
+            } else {
+                let born = reborn(i, &emits, count, &tickets, total, seed)
+                // Born: how it looks written once, here.
+                if born {
+                    if i < looks.len { looks.set(i, born.look()) }
+                    q = born.motion()
+                }
+            }
             // Alive after it: listed, for the draw.
             if q.age < q.life && 0 < alive_count.len {
                 let at = alive_count.add(0, 1) as usize
@@ -284,19 +366,18 @@ mod fn taken(queued: &List<Emit>, capacity: usize) -> (List<Emit>, u32) {
 
 /// The particle drawing `ticket` becomes, of the burst among the first `count` of `emits` that has that ticket: somewhere within its spread of its line, going
 /// its way and some of its scatter, living about its life.
-/// Dead slot `i`, holding `p`: one of the bursts' particles if it draws one of the `total` tickets, or `p` as it is.
+/// What dead slot `i` becomes: one of the bursts' particles if it draws one of the `total` tickets, or none.
 fn reborn(
     i: usize
-    p: Particle
     emits: &gpu::Buffer<Emit>
     count: u32
     tickets: &gpu::Atomic<u32>
     total: u32
     seed: u32
-) -> Particle {
-    if total == 0 || 1 > tickets.len { return p }
+) -> Particle? {
+    if total == 0 || 1 > tickets.len { return none }
     let ticket = tickets.add(0, 1)
-    if ticket >= total { return p }
+    if ticket >= total { return none }
     let mut rng = Random::new(i as u32, seed, ticket)
     born(emits, count, ticket, &mut rng)
 }
@@ -330,11 +411,11 @@ fn born(emits: &gpu::Buffer<Emit>, count: u32, ticket: u32, rng: &mut Random) ->
     }
 }
 
-/// `p` `dt` seconds on, at `time`: pushed up by its rise and about by the air's swirls, slowed by its drag, and older.
-mod fn moved(p: Particle, dt: f32, time: f32) -> Particle {
+/// `p`, which looks as `look`, `dt` seconds on, at `time`: pushed up by its rise and about by the air's swirls, slowed by its drag, and older.
+mod fn moved(p: Motion, look: Look, dt: f32, time: f32) -> Motion {
     let mut q = p
-    let push = vec3(0.0, p.rise, 0.0) + swirl_at(p.position, time) * p.swirl
-    q.velocity = (p.velocity + push * dt) * (-p.drag * dt).exp()
+    let push = vec3(0.0, look.rise, 0.0) + swirl_at(p.position, time) * look.swirl
+    q.velocity = (p.velocity + push * dt) * (-look.drag * dt).exp()
     q.position = p.position + q.velocity * dt
     q.age = p.age + dt
     q
