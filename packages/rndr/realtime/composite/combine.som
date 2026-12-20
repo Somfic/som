@@ -2,6 +2,8 @@
 /// holds is premultiplied, so what's behind is the share its alpha leaves.
 fn composed(drawn: Vec4, dir: Vec3, sky: &scene::Sky, open: &gpu::Buffer<f32>) -> Vec4 {
     let behind = 1.0 - drawn.w
+    // The sky only where it shows: worked out for every pixel, it cost the pass two thirds of its time.
+    if behind <= 0.0 { return vec4(drawn.x, drawn.y, drawn.z, 1.0) }
     let light = sky.background(dir, open.clamped(0))
     vec4(drawn.x + light.x * behind, drawn.y + light.y * behind, drawn.z + light.z * behind, 1.0)
 }
