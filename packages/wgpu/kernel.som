@@ -270,6 +270,14 @@ impl Gpu {
     }
 }
 
+/// How many groups of 64 threads a dispatch of `len` threads is, across and down: a dispatch is at most 65535 groups in a direction, so more are in rows, the last of which may have groups past the end, which the kernel's own shader (`cs_main`) leaves doing nothing.
+fn groups_of(len: usize) -> (u32, u32) {
+    let groups = (len + 63) / 64
+    let across = groups.min(65535)
+    if across == 0 { return (0, 1) }
+    (across as u32, ((groups + across - 1) / across) as u32)
+}
+
 /// What a kernel keeps once it's loaded, apart from its source.
 mod struct KernelState {
     loaded: bool
@@ -331,7 +339,7 @@ impl Gpu {
         let group = state.bindings.group(self, packing, id)
         self.keep_kernel(wgsl, state)
         let offset = self.uniforms(&packing.words as *, state.bindings.size as usize)
-        let groups = ((len + 63) / 64) as u32
+        let (across, down) = groups_of(len)
         if !timer.made {
             let pass = self.compute_pass_of(wgsl.c_str, len as u64, state.bindings.tallies)
             // Named in a GPU debugger by where its kernel is written, as its WGSL's first line says.
@@ -341,7 +349,7 @@ impl Gpu {
             @if PROFILING {
                 wgpu_compute_pass_encoder_set_bind_group(pass, 1, state.bindings.tallies_group, 0, &offset)
             }
-            wgpu_compute_pass_encoder_dispatch_workgroups(pass, groups, 1, 1)
+            wgpu_compute_pass_encoder_dispatch_workgroups(pass, across, down, 1)
             wgpu_compute_pass_encoder_pop_debug_group(pass)
             return
         }
@@ -359,7 +367,7 @@ impl Gpu {
         @if PROFILING {
             wgpu_compute_pass_encoder_set_bind_group(pass, 1, state.bindings.tallies_group, 0, &offset)
         }
-        wgpu_compute_pass_encoder_dispatch_workgroups(pass, groups, 1, 1)
+        wgpu_compute_pass_encoder_dispatch_workgroups(pass, across, down, 1)
         wgpu_compute_pass_encoder_end(pass)
         wgpu_compute_pass_encoder_release(pass)
         timer.read_back(self, encoder)
