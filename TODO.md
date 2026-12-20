@@ -1494,3 +1494,13 @@ False errors (safe, but rejected):
 - [ ] **Measured on the M1 and dropped (2026-12-20)**, for whoever tries again: the deferred kernel blowing the sun's soft shadow up to the picture's size itself, to save `SunSoft`'s pass over every pixel, took the deferred kernel 5.2 -> 8.6 ms for the 1.3 the pass saved (the registers again, as the cascades' lookup it had for nothing did); and at most 16 steps into the parallax's depths on `Low`, not 48, saved nothing, as the steps are already as many as the pixels the ray crosses, fewer than 16 almost everywhere. What costs on the M1 is the many passes that each read round a pixel, about 1 ms each at the picture's size.
 - [ ] **`--profile` times each draw in a render pass of its own**, so what draws many small things into one target (the lamps' shadow maps: `from_the_lamp` 6.8 ms profiled, 1.1 ms for the whole pass by `SOM_TIMES`) and what's drawn to the window (the display, 3.7 against 1.0, the wait for the window's picture in it) look far dearer than they are; compute kernels are about what `SOM_TIMES` says. Draws could be timed by a span round all the draws of one material into one target, or the render pass's own timestamps kept where it holds one draw.
 - [ ] **`SOM_GPU_GROUPS=1` costs the level 5 ms on the M1**: a debug group can only be pushed on the command encoder, so each pipeline pass's group ends the compute pass its dispatches share, and Metal doesn't overlap dispatches across passes. Groups pushed on the compute pass itself (as each dispatch's is) would cost nothing, but wouldn't hold the render passes between.
+
+### Found making room for a million particles (2026-12-20)
+
+- [ ] Since `262787a4` (`Gpu::fill_both`), rndr's four exposure tests (`post/tests.som:108`, `:120`, `:185`, `:200`) fail every run: the test's forked process can't reach Metal's
+  compiler, "Unable to reach MTLCompilerService … Connection init failed at lookup with error 3", at its first pipeline (`tests.som:86`). At `abdf3103` just before, all 431
+  pass. The WGSL of every test shader is the same in both, closure numbers aside, and rndr's other GPU tests pass, so it isn't a shader: a child of `fork` can't look up
+  XPC services, and Metal only gets by without the compiler where it has the pipeline cached, which would explain a change to the binary breaking some tests and not
+  others. A test that uses the GPU wants a process of its own made by `exec`, not `fork`.
+- [ ] A kernel couldn't write a buffer anywhere but at its own index, so a particle's look, which only changes when it's born, was rewritten every step with the rest of it.
+  `gpu::Scattered<T>` (`buffer.scattered()`) is a buffer a kernel reads and writes at any index; nothing stops two threads writing one item in a run.

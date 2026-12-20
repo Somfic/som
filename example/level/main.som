@@ -271,13 +271,41 @@ fn main() {
     if view == "walk" {
         camera = gpu::Camera::looking(vec3(-23.3, 9.7, 5.0), vec3(-23.0, 9.0, 13.0)).range(0.05, 12000.0)
     }
-    // A fire on the ground to the left of the way to the gate: flames, embers, smoke and a flickering light. `SOM_FIRE=0` leaves it out.
+    // A fire on the ground to the left of the way to the gate: flames, embers, smoke and a flickering light. `SOM_FIRE=0` leaves it out, `SOM_FIRE=3` makes it
+    // 3 metres across (0.6 to begin with), `SOM_SMOKE=0` leaves its smoke out.
     let fire_text: string? = io::get_env("SOM_FIRE")
     if fire_text != "0" {
         let fire = world.spawn()
         world.add(fire, ecs::Name::of("Fire"))
         world.add(fire, Transform::at(vec3(-15.0, 0.05, 1.5)))
-        world.add(fire, Fire::new(0.6))
+        let size = if fire_text { f32::parse(fire_text) else 0.6 } else { 0.6 }
+        let mut burning = Fire::new(size)
+        let smoke_text: string? = io::get_env("SOM_SMOKE")
+        burning.smoke = smoke_text != "0"
+        world.add(fire, burning)
+    }
+
+    // `SOM_PARTICLES=1000000`: that many motes of glowing dust drifting over the level, the game's pool made room for them, to see what many particles cost.
+    let motes_text: string? = io::get_env("SOM_PARTICLES")
+    if motes_text {
+        let motes = u32::parse(motes_text) else 0
+        if motes > 0 {
+            let life = 4.0
+            game.cx.particles = particles::Particles::new(&mut game.cx.gpu, (motes + motes / 4) as usize)
+            let mut burst = particles::Emit::line(vec3(-40.0, 6.0, -40.0), vec3(40.0, 6.0, 40.0), 0)
+            burst.spread = 25.0
+            burst.scatter = 0.3
+            burst.colour = vec3(0.6, 0.5, 0.3)
+            burst.size = 0.03
+            burst.life = life
+            burst.life_spread = 0.2
+            burst.rise = -0.1
+            burst.swirl = 0.5
+            let dust = world.spawn()
+            world.add(dust, ecs::Name::of("Dust"))
+            world.add(dust, Transform::identity())
+            world.add(dust, Emitter::new(motes as f32 / life, burst))
+        }
     }
 
     // A fire at each torch the castle's walls have (`structure::Mark`): small flames, embers and smoke, and a flickering warm light. A draw takes 128 lights at most (`realtime::MOST_LIGHTS`),
