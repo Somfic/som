@@ -55,6 +55,7 @@ pub struct Heal {
 }
 
 /// Sent once when an entity's health reaches 0: `killer` is the `source` of the hit that did it.
+@Copy
 pub struct Died {
     pub entity: ecs::Entity
     pub killer: ecs::Entity

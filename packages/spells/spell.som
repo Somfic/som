@@ -8,7 +8,7 @@ use vitals
 @Copy @Eq
 pub enum Aim {
     /// The caster.
-    Caster
+    Spellcaster
     /// Whoever the cast names (`CastIntent::target`).
     Other
 }
@@ -75,6 +75,7 @@ impl Effect for Mend {
 }
 
 /// Sent when a reaction fired on a target: what a game draws steam and shattering ice for.
+@Copy
 pub struct Reacted {
     pub target: Entity
     pub element: Element
@@ -85,6 +86,8 @@ pub struct Reacted {
 /// A spell.
 pub struct Spell {
     pub name: string
+    /// What element it is of, for whatever draws it and picks its colours: its effects say what it does.
+    pub element: Element
     /// Mana it costs, paid when casting begins.
     pub cost: f32
     /// How long casting takes, in seconds: 0 for an instant spell.
@@ -110,6 +113,9 @@ impl Grimoire {
         .spells.push(spell)
         .spells.len - 1
     }
+
+    /// How many spells there are.
+    pub prop count: usize = .spells.len
 
     /// The spell numbered `id`, if there is one.
     pub fn get(&self, id: usize) -> &Spell? = .spells.get(id)
