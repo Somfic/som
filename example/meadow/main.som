@@ -184,13 +184,13 @@ fn main() {
         return
     }
     // `SOM_PROPS=0` leaves the rocks and shrubs out, which makes it load in a moment: for trying the sky or the ground.
-    let mut places: List<Placements> = List::empty()
+    let mut dressed: List<Asset> = List::empty()
     let props_text: string? = io::get_env("SOM_PROPS")
     if props_text != "0" {
-        // `SOM_CLUSTERS=1` draws the rocks by their clusters, whole (not cut down to a few thousand triangles), instead of baking a cut down copy of each into the ground.
-        let clusters_text: string? = io::get_env("SOM_CLUSTERS")
-        dress(&mut read, terrain, assets, &mut places, clusters_text == "1")
-            else e => println("couldn't dress the valley: {e}")
+        dressed = dress(&mut read, terrain, assets) else e => {
+            println("couldn't dress the valley: {e}")
+            List::empty()
+        }
     }
     water(&mut read, terrain)
     let model = scene::Model::of(&mut game.cx.gpu, read, &[])
@@ -200,16 +200,13 @@ fn main() {
     world.add(level, ecs::Name::of("Ground"))
     world.add(level, Transform::identity())
     world.add(level, Level { model })
-    for wanted in &places {
-        if !wanted.clustered || wanted.at.len == 0 { continue }
-        let rock = model::Model::load(wanted.path) else e => {
-            println("couldn't load {wanted.path}: {e}")
-            continue
-        }
+    // The rocks and the trees, each model once on the GPU and drawn for every place it stands.
+    for asset in dressed {
+        if !asset.clustered || asset.at.len == 0 { continue }
         let entity = world.spawn()
-        world.add(entity, ecs::Name::of(wanted.path))
+        world.add(entity, ecs::Name::of(asset.name))
         world.add(entity, Transform::identity())
-        world.add(entity, Clusters::new(&mut game.cx.gpu, rock, &wanted.at))
+        world.add(entity, Clusters::new(&mut game.cx.gpu, asset.model, &asset.at))
     }
 
     // Overcast and bright: a thick layer of cloud, a little haze.
