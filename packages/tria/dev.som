@@ -286,6 +286,8 @@ pub fn render_scale_of(n: i32) -> resolution::RenderScale = if n == 1 {
 } else if n == 2 { Half } else { Full }
 pub fn upscale_of(n: i32) -> post::Upscale = if n == 1 { post::Upscale::Fsr1 } else if n == 2 {
     post::Upscale::Fsr2
+} else if n == 3 {
+    post::Upscale::Fsr3
 } else {
     post::Upscale::Smooth
 }
@@ -574,7 +576,7 @@ fn resolution_options(ctx: CuiCtx, rt: &mut realtime::Frame) {
     let mut s = rt.settings
     let scale_names: [cstr; 3] = ["100%", "75%", "50%"]
     s.render_scale = render_scale_of(choose(ctx, "Resolution", &scale_names, s.render_scale as i32))
-    let upscale_names: [cstr; 3] = ["smooth", "FSR 1", "FSR 2"]
+    let upscale_names: [cstr; 4] = ["smooth", "FSR 1", "FSR 2", "FSR 3"]
     s.post.upscale = upscale_of(choose(ctx, "Upscaling", &upscale_names, s.post.upscale as i32))
     rt.settings = s
 }
