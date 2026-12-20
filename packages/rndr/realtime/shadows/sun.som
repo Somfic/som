@@ -52,6 +52,24 @@ mod fn draw_characters_from(
     }
 }
 
+/// Draws the depths of the clustered meshes of `frame` as `view` sees them into layer `layer` of `map`: the clusters picked for the camera's eye, so that the shadow is of what the picture shows, and in the light's frustum.
+mod fn draw_clustered_from(
+    frame: &mut realtime::Frame
+    gpu: &mut wgpu::Gpu
+    map: gpu::DepthMap
+    layer: i32
+    view: Mat4
+) {
+    if frame.clustered.len == 0 { return }
+    let width = frame.gbuffer.surfaces.width as f32
+    let height = frame.gbuffer.surfaces.height as f32
+    let sight = clustered::Sight::of(frame.camera, width / height, height).through(view)
+    for which in 0..frame.clustered.len {
+        let pointer = *(frame.clustered.get(which) else continue)
+        frame.cluster_draws.draw_depth(gpu, pointer.at_mut(0), map, layer, view, sight)
+    }
+}
+
 /// The sun's view of the box from `low` to `high`: from beyond its bounding sphere, along `towards` the sun, taking in
 /// all of it, and how big a pixel of the map is in the world.
 pub fn sun_view(low: Vec3, high: Vec3, towards: Vec3) -> (Mat4, f32) {
@@ -111,11 +129,13 @@ impl pipeline::Pass<realtime::Frame> for ShadowMap {
             && self.drawn_view == view
             && self.drawn_size == frame.shadows.map.width
             && self.seen.is(&now)
-            && frame.characters.len == 0 { self.idle = true; return }
+            && frame.characters.len == 0
+            && frame.clustered.len == 0 { self.idle = true; return }
         self.idle = false
         self.time.begin(gpu)
         self.material.draw(gpu, wgpu::DepthLayer { map: frame.shadows.map, layer: 0 }, &model.depth, Shadow { view })
         draw_characters_from(&mut self.skinned, gpu, &frame.shadows.map, 0, &frame.characters, view)
+        draw_clustered_from(frame, gpu, frame.shadows.map, 0, view)
         self.time.end(gpu)
         self.drawn = true
         self.drawn_view = view

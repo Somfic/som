@@ -1,0 +1,9 @@
+Package {
+    name: "clusters"
+    uses: [
+        local("../../packages/cluster")
+        local("../../packages/model")
+        local("../../packages/wgpu")
+        local("../../packages/sdl")
+    ]
+}

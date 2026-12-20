@@ -1,8 +1,16 @@
 // What the valley is dressed with: Poly Haven's rocks, shrubs and trees (CC0, `download.sh`), each loaded once and put down again where it is wanted, on the ground.
 
+/// Where one asset is wanted, when it is drawn by its clusters (`rndr::clustered`) and not baked into the level: each copy is a matrix, so a boulder of 66000 triangles is one mesh in memory however many there are, and is drawn as coarse as its distance allows.
+pub struct Placements {
+    pub path: string
+    pub clustered: bool
+    pub at: List<clustered::Placed>
+}
+
 /// A model loaded and kept to be put down again: its meshes, and where its materials went among the level's.
 struct Asset {
     pub name: string
+    pub path: string
     pub meshes: List<model::Mesh>
     pub first_material: usize
     /// How long its longest side is, in metres.
@@ -41,8 +49,9 @@ fn reduced(mesh: model::Mesh, target: usize) -> model::Mesh {
 }
 
 /// The asset called `name` of `assets/`, its pictures and materials added to `into`'s.
-fn load_asset(into: &mut model::Model, assets: string, name: string, target: usize) -> Asset!{
-    let mut read = model::Model::load("{assets}/{name}/{name}.gltf")?
+fn load_asset(into: &mut model::Model, assets: string, name: string, target: usize, keep: bool) -> Asset!{
+    let path = "{assets}/{name}/{name}.gltf"
+    let mut read = model::Model::load(path)?
     if target > 0 {
         let mut coarse: List<model::Mesh> = List::empty()
         for mesh in read.meshes { coarse.push(reduced(mesh, target)) }
@@ -50,8 +59,10 @@ fn load_asset(into: &mut model::Model, assets: string, name: string, target: usi
     }
     let by = into.pictures.len
     let first_material = into.materials.len
-    for picture in read.pictures { into.pictures.push(picture) }
+    // A mesh that is drawn by its clusters has its pictures and materials of its own.
+    if keep { for picture in read.pictures { into.pictures.push(picture) } }
     for material in read.materials {
+        if !keep { continue }
         let mut m = material
         m.pbr.base_color_texture = moved_ref(m.pbr.base_color_texture, by)
         m.pbr.metallic_roughness_texture = moved_ref(m.pbr.metallic_roughness_texture, by)
@@ -90,7 +101,7 @@ fn load_asset(into: &mut model::Model, assets: string, name: string, target: usi
     let size = high - low
     let extent = size.x.max(size.y).max(size.z).max(0.001)
     println("{name}: {triangles} triangles in {read.meshes.len} meshes, {extent} m")
-    Asset { name, meshes: read.meshes, first_material, extent }
+    Asset { name, path, meshes: read.meshes, first_material, extent }
 }
 
 /// `asset` put into `into` as `at` places it: a copy of each of its meshes, moved and turned.
@@ -133,6 +144,7 @@ fn scatter(
     assets: &List<Asset>
     which: &[usize]
     spread: Spread
+    places: &mut List<Placements>
     seed: u32
 ) {
     let mut rng = Random::new(seed)
@@ -154,7 +166,11 @@ fn scatter(
         let lean_axis = vec3(rng.next() - 0.5, 0.0, rng.next() - 0.5).normalized
         let tip = Quat::from_axis_angle(lean_axis, spread.tipped * 3.1415927 * rng.next())
         let y = terrain.at(x, z) - spread.sunk * size * 0.5
-        put(into, asset, Transform::scaled(vec3(x, y, z), tip * turn, size / asset.extent))
+        let at = Transform::scaled(vec3(x, y, z), tip * turn, size / asset.extent)
+        let wanted = places.get_mut(pick)
+        if wanted {
+            if wanted.clustered { wanted.at.push(clustered::Placed::of(at)) } else { put(into, asset, at) }
+        } else { put(into, asset, at) }
         placed += 1
     }
     println("put {placed} of {spread.count}")
@@ -162,7 +178,13 @@ fn scatter(
 
 /// Fills the valley: boulders up the hillside and round the path, small rocks about the stream, shrubs and trees.
 /// Fills the valley: boulders up the hillside and about the stream, cobbles over the slopes and along the path, shrubs.
-mod fn dress(into: &mut model::Model, terrain: grass::Terrain, assets: string) -> !{
+mod fn dress(
+    into: &mut model::Model
+    terrain: grass::Terrain
+    assets: string
+    places: &mut List<Placements>
+    clustered: bool
+) -> !{
     let mut loaded: List<Asset> = List::empty()
     // 0 to 2 are boulders (1.8, 5 and 2.7 metres), 3 to 5 cobbles (a few tens of centimetres), 6 to 8 shrubs.
     // and the triangles each is cut down to (0 to keep them all: a shrub's leaves would go).
@@ -177,7 +199,11 @@ mod fn dress(into: &mut model::Model, terrain: grass::Terrain, assets: string) -
         ("shrub_03", 0)
         ("shrub_04", 0)
     ] {
-        loaded.push(load_asset(into, assets, Share::share(&name), target)?)
+        // The rocks are drawn by clusters if asked to, whole; a shrub's leaves would go, so those stay as they are.
+        let drawn = clustered && !name.starts_with(&"shrub")
+        let asset = load_asset(into, assets, Share::share(&name), if drawn { 0 } else { target }, !drawn)?
+        places.push(Placements { path: Share::share(&asset.path), clustered: drawn, at: List::empty() })
+        loaded.push(asset)
     }
     // Big boulders on the hillside, tipped any way and a third in the ground.
     scatter(
@@ -194,6 +220,7 @@ mod fn dress(into: &mut model::Model, terrain: grass::Terrain, assets: string) -
             tipped: 1.0
             clear_path: true
         }
+        places
         1
     )
     // Boulders at the water's edge and cobbles over the slopes, thick towards the top.
@@ -211,6 +238,7 @@ mod fn dress(into: &mut model::Model, terrain: grass::Terrain, assets: string) -
             tipped: 1.0
             clear_path: true
         }
+        places
         5
     )
     scatter(
@@ -227,6 +255,7 @@ mod fn dress(into: &mut model::Model, terrain: grass::Terrain, assets: string) -
             tipped: 1.0
             clear_path: true
         }
+        places
         2
     )
     // Cobbles along the path and the stream, on the gravel.
@@ -244,6 +273,7 @@ mod fn dress(into: &mut model::Model, terrain: grass::Terrain, assets: string) -
             tipped: 1.0
             clear_path: true
         }
+        places
         6
     )
     // Shrubs, in a few sizes.
@@ -261,6 +291,7 @@ mod fn dress(into: &mut model::Model, terrain: grass::Terrain, assets: string) -
             tipped: 0.05
             clear_path: true
         }
+        places
         3
     )
     scatter(
@@ -277,6 +308,7 @@ mod fn dress(into: &mut model::Model, terrain: grass::Terrain, assets: string) -
             tipped: 0.05
             clear_path: true
         }
+        places
         4
     )
     // Bigger boulders beside the path, the way the screenshot has them.
@@ -294,6 +326,7 @@ mod fn dress(into: &mut model::Model, terrain: grass::Terrain, assets: string) -
             tipped: 1.0
             clear_path: true
         }
+        places
         9
     )
 }

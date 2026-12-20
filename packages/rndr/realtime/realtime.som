@@ -64,6 +64,7 @@ use rndr::pipeline
 use rndr::resolution
 use rndr::particles
 use rndr::grass
+use rndr::clustered
 
 /// How many pixels across and down the sun's shadow map is.
 pub @const SHADOW_SIZE: i32 = 4096
@@ -134,6 +135,11 @@ pub struct Frame {
     /// The grass drawn into the G-buffer with the model (`show_grass`), set each frame as the characters are. Each is one more material among `materials`, after the characters': `grass_bases` is where.
     pub grass: List<*grass::Grass>
     pub grass_bases: List<u32>
+    /// Meshes drawn by their clusters (`show_clustered`), into the G-buffer and the shadow maps with the model; each is more materials among `materials`, after the grass's: `clustered_bases` is where each starts.
+    pub clustered: List<*clustered::Clustered>
+    pub clustered_bases: List<u32>
+    /// What draws them, made once.
+    pub cluster_draws: clustered::Draws
     /// What the model's parts and the characters' meshes are made of, for the passes that light them: the model's (`Model::material_buffer`) first, then each character's (`Character::materials`). The part of a mesh's
     /// pixels in the G-buffer is its place among them, so a character's skin scatters light as a part of the model does. `character_bases` is where each of `characters` starts. Made by `update_materials`.
     pub materials: gpu::Buffer<scene::Material>
@@ -474,6 +480,9 @@ impl Frame {
             particles: List::empty()
             grass: List::empty()
             grass_bases: List::empty()
+            clustered: List::empty()
+            clustered_bases: List::empty()
+            cluster_draws: clustered::Draws::new()
             blue: noise::Blue { texels: gpu.upload(noise::blue_texels().as_slice()) }
             materials: gpu.buffer(1)
             character_bases: List::empty()
@@ -585,6 +594,17 @@ impl Frame {
             grass_bases.push(next)
             next += 1
         }
+        let mut clustered_bases: List<u32> = List::empty()
+        for pointer in &self.clustered {
+            let mesh = pointer.at(0)
+            // How many materials it has, and which: they are written again when it is another mesh.
+            key.push(4294967294)
+            key.push(mesh.materials.len as u32)
+            key.push(mesh.triangles as u32)
+            clustered_bases.push(next)
+            next += mesh.materials.len as u32
+        }
+        self.clustered_bases = clustered_bases
         self.grass_bases = grass_bases
         self.character_bases = bases
         let mut same = key.len == self.materials_key.len
@@ -603,6 +623,9 @@ impl Frame {
             for m in &pointer.at(0).materials { all.push(m) }
         }
         for pointer in &self.grass { all.push(pointer.at(0).material()) }
+        for pointer in &self.clustered {
+            for m in &pointer.at(0).materials { all.push(m) }
+        }
         if all.len == 0 { return }
         if all.len > self.materials.len { self.materials = gpu.buffer(all.len + all.len / 2 + 4) }
         gpu.write(&mut self.materials, all.as_slice())
@@ -643,6 +666,16 @@ impl Frame {
     /// No grass is drawn from now on.
     pub fn clear_grass(&mut self) {
         self.grass = List::empty()
+    }
+
+    /// Draws `mesh`'s clusters into the G-buffer and the shadow maps this frame, with the model. It isn't kept, as a character isn't.
+    pub fn show_clustered(&mut self, mesh: &clustered::Clustered) {
+        self.clustered.push(mesh as *clustered::Clustered)
+    }
+
+    /// No clustered meshes are drawn from now on.
+    pub fn clear_clustered(&mut self) {
+        self.clustered = List::empty()
     }
 
     /// Draws `model` from now on. It isn't kept: the frame refers to it, so it has to stay where it is until the
