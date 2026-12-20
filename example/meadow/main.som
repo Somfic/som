@@ -200,16 +200,22 @@ fn main() {
     world.add(level, ecs::Name::of("Ground"))
     world.add(level, Transform::identity())
     world.add(level, Level { model })
+    // `SOM_LOD=0` draws the rocks whole at any distance, to see what the levels of detail save.
+    let lod_text: string? = io::get_env("SOM_LOD")
     for wanted in &places {
         if !wanted.clustered || wanted.at.len == 0 { continue }
-        let rock = model::Model::load(wanted.path) else e => {
+        let asset = game.cx.meshes.load(&mut game.cx.gpu, Share::share(&wanted.path)) else e => {
             println("couldn't load {wanted.path}: {e}")
             continue
         }
-        let entity = world.spawn()
-        world.add(entity, ecs::Name::of(wanted.path))
-        world.add(entity, Transform::identity())
-        world.add(entity, Clusters::new(&mut game.cx.gpu, rock, &wanted.at))
+        for at in &wanted.at {
+            let entity = world.spawn()
+            world.add(entity, ecs::Name::of(Share::share(&wanted.name)))
+            world.add(entity, at)
+            let mut mesh = Mesh::new(asset)
+            mesh.lod = lod_text != "0"
+            world.add(entity, mesh)
+        }
     }
 
     // Overcast and bright: a thick layer of cloud, a little haze.

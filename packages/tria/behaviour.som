@@ -64,6 +64,8 @@ pub struct Context {
     pub over_viewport: bool
     /// A line a behaviour tells the player, shown in the F1 screen's status bar while it isn't empty: what the last spell did.
     pub note: string
+    /// The meshes of millions of triangles that entities with a `Mesh` are copies of.
+    pub meshes: Meshes
 }
 
 impl Context {
@@ -82,6 +84,7 @@ impl Context {
             viewport: (0, 0, 0, 0)
             over_viewport: false
             note: string::from("")
+            meshes: Meshes::new()
         }
     }
 }

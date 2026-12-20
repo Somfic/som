@@ -364,10 +364,7 @@ impl Game {
         }
         // The meshes drawn by their clusters, with the level.
         .cx.frame.clear_clustered()
-        for e in .world.with<Clusters>() {
-            let drawn = .world.get_mut<Clusters>(e) else continue
-            if drawn.shown { .cx.frame.show_clustered(&drawn.mesh) }
-        }
+        .cx.meshes.gather(&mut .cx.gpu, &.world, &mut .cx.frame)
         if level {
             let l = .world.get<Level>(level) else return false
             .cx.frame.set_model(&l.model)

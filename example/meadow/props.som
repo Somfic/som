@@ -2,9 +2,10 @@
 
 /// Where one asset is wanted, when it is drawn by its clusters (`rndr::clustered`) and not baked into the level: each copy is a matrix, so a boulder of 66000 triangles is one mesh in memory however many there are, and is drawn as coarse as its distance allows.
 pub struct Placements {
+    pub name: string
     pub path: string
     pub clustered: bool
-    pub at: List<clustered::Placed>
+    pub at: List<Transform>
 }
 
 /// A model loaded and kept to be put down again: its meshes, and where its materials went among the level's.
@@ -169,7 +170,7 @@ fn scatter(
         let at = Transform::scaled(vec3(x, y, z), tip * turn, size / asset.extent)
         let wanted = places.get_mut(pick)
         if wanted {
-            if wanted.clustered { wanted.at.push(clustered::Placed::of(at)) } else { put(into, asset, at) }
+            if wanted.clustered { wanted.at.push(at) } else { put(into, asset, at) }
         } else { put(into, asset, at) }
         placed += 1
     }
@@ -202,7 +203,14 @@ mod fn dress(
         // The rocks are drawn by clusters if asked to, whole; a shrub's leaves would go, so those stay as they are.
         let drawn = clustered && !name.starts_with(&"shrub")
         let asset = load_asset(into, assets, Share::share(&name), if drawn { 0 } else { target }, !drawn)?
-        places.push(Placements { path: Share::share(&asset.path), clustered: drawn, at: List::empty() })
+        places.push(
+            Placements {
+                name: Share::share(&asset.name)
+                path: Share::share(&asset.path)
+                clustered: drawn
+                at: List::empty()
+            }
+        )
         loaded.push(asset)
     }
     // Big boulders on the hillside, tipped any way and a third in the ground.

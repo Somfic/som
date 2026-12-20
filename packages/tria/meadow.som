@@ -30,27 +30,3 @@ impl ecs::Inspect for Meadow {
         v.float("roughness", &mut .grass.roughness, &plain)
     }
 }
-
-/// The component of an entity that is a mesh of millions of triangles, drawn by its clusters (`rndr::clustered`), once for each place it stands: boulders, rocks, anything whose detail is more than the pixels it covers can show. The game draws
-/// it each frame while it is `shown`, into the G-buffer and the sun's shadow maps.
-pub struct Clusters {
-    pub shown: bool
-    pub mesh: clustered::Clustered
-}
-
-impl Clusters {
-    /// `read` once for each of `places`.
-    pub fn new(gpu: &mut wgpu::Gpu, read: model::Model, places: &List<clustered::Placed>) -> Clusters {
-        gpu.set_owner("clusters")
-        Clusters { shown: true, mesh: clustered::Clustered::build(gpu, read, places) }
-    }
-}
-
-impl ecs::Inspect for Clusters {
-    fn icon() -> string = "box"
-
-    fn inspect(&mut self, v: &mut any ecs::Visitor) {
-        let plain = ecs::Look::plain()
-        v.boolean("shown", &mut .shown, &plain)
-    }
-}
