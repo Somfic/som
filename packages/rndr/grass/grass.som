@@ -23,6 +23,9 @@ pub struct Terrain {
     /// How steep the hillside is, rise over run (about 0.55, 29 degrees), and how big the bumps are, in metres.
     pub slope: f32
     pub bumps: f32
+    /// A hill the valley ends in, flattened on top for a castle: its middle (x, z), the radius of the flat top and the height of it (y), over a foot `keep_foot` metres out that it comes down to the valley by. A top of radius 0 is no hill.
+    pub keep: Vec4
+    pub keep_foot: f32
 }
 
 /// 0 up to `a`, 1 from `b` on, and smooth between.
@@ -33,16 +36,49 @@ pub fn smooth(a: f32, b: f32, x: f32) -> f32 {
 
 impl Terrain {
     /// The valley as the reference has it: a hillside of about 29 degrees and bumps of a third of a metre.
-    pub fn valley() -> Terrain = Terrain { slope: 0.55, bumps: 0.35 }
+    pub fn valley() -> Terrain {
+        let mut t = Terrain { slope: 0.55, bumps: 0.35, keep: vec4(0.0, 0.0, 0.0, 0.0), keep_foot: 1.0 }
+        // The hill at the valley's head, 300 metres up it from the start, 40 metres over the floor there.
+        t.keep = vec4(6.0, -300.0, 55.0, t.natural(6.0, -300.0) + 40.0)
+        t.keep_foot = 140.0
+        t
+    }
 
     /// Where the middle of the stream is at `z`, as an `x`.
     pub fn stream(&self, z: f32) -> f32 = -9.0 + 5.0 * (z / 40.0).sin() + 2.5 * (z / 17.0 + 1.0).sin()
 
     /// Where the middle of the path is at `z`, as an `x`: between the stream and the hill, winding more than either.
-    pub fn path(&self, z: f32) -> f32 = 4.0 + 3.0 * (z / 23.0 + 0.6).sin()
+    pub fn path(&self, z: f32) -> f32 {
+        let wander = 4.0 + 3.0 * (z / 23.0 + 0.6).sin()
+        if .keep.z <= 0.0 { return wander }
+        // Nearing the hill it turns to its gate, in long bends up the slope that straighten out at the top.
+        let away = z - .keep.y
+        let towards = 1.0 - smooth(60.0, 240.0, away)
+        let bends = 6.0 * (z / 17.0).sin() * smooth(40.0, 100.0, away)
+        wander + (.keep.x - wander + bends) * towards
+    }
 
-    /// How high the ground is at (`x`, `z`).
+    /// How high the ground is at (`x`, `z`): the valley, and the hill that ends it.
     pub fn at(&self, x: f32, z: f32) -> f32 {
+        let valley = .natural(x, z)
+        if .keep.z <= 0.0 { return valley }
+        let (dx, dz) = (x - .keep.x, z - .keep.y)
+        let d = (dx * dx + dz * dz).sqrt()
+        if d >= .keep_foot { return valley }
+        let top = 1.0 - smooth(.keep.z, .keep_foot, d)
+        valley * (1.0 - top) + .keep.w * top
+    }
+
+    /// How much higher the hill makes the ground than the valley would be at (`x`, `z`), in metres: 0 away from it.
+    pub fn raised(&self, x: f32, z: f32) -> f32 {
+        if .keep.z <= 0.0 { return 0.0 }
+        let (dx, dz) = (x - .keep.x, z - .keep.y)
+        if dx * dx + dz * dz >= .keep_foot * .keep_foot { return 0.0 }
+        .at(x, z) - .natural(x, z)
+    }
+
+    /// How high the valley is without the hill.
+    fn natural(&self, x: f32, z: f32) -> f32 {
         let s = x - .stream(z)
         // The stream's bed, a dip a few metres wide.
         let channel = -0.6 * (-s * s / 9.0).exp()
@@ -66,13 +102,22 @@ impl Terrain {
         vec3(-dx, 1.0, -dz).normalized
     }
 
+    /// 0 on the hill's flat top and a little past it, where a castle stands, and 1 from there out.
+    fn off_keep(&self, x: f32, z: f32) -> f32 {
+        if .keep.z <= 0.0 { return 1.0 }
+        let (dx, dz) = (x - .keep.x, z - .keep.y)
+        smooth(.keep.z - 6.0, .keep.z + 6.0, (dx * dx + dz * dz).sqrt())
+    }
+
     /// How much grass there is at (`x`, `z`), 0 to 1: none on the path or the stream's gravel or where the ground is too steep to hold soil, thin round them, and in patches.
     pub fn cover(&self, x: f32, z: f32) -> f32 {
         let off_path = smooth(0.8, 1.9, (x - .path(z)).abs())
-        let off_stream = smooth(2.6, 5.5, (x - .stream(z)).abs())
+        // The stream's bank is no more where the hill has covered it.
+        let off_stream = 1.0
+            - (1.0 - smooth(2.6, 5.5, (x - .stream(z)).abs())) * (1.0 - smooth(0.3, 2.0, .raised(x, z)))
         let steep = smooth(0.55, 0.8, .normal(x, z).y)
         let patchy = 0.72 + 0.28 * (x * 0.31 + (z * 0.17).sin() * 2.0).sin() * (z * 0.23 - x * 0.11).sin()
-        off_path * off_stream * steep * patchy
+        off_path * off_stream * steep * patchy * .off_keep(x, z)
     }
 }
 
@@ -92,7 +137,7 @@ pub struct Canopy {
 impl Canopy {
     /// No grass: nothing is in its shadow.
     pub fn bare() -> Canopy = Canopy {
-        terrain: Terrain { slope: 0.0, bumps: 0.0 }
+        terrain: Terrain { slope: 0.0, bumps: 0.0, keep: vec4(0.0, 0.0, 0.0, 0.0), keep_foot: 1.0 }
         eye: vec3(0.0, 0.0, 0.0)
         radius: 1.0
         height: 0.0

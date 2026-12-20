@@ -145,6 +145,25 @@ impl Built {
         for part in &mut .parts { part.seed = seed }
     }
 
+    /// All of it turned `turn` radians about the vertical (counter-clockwise seen from above, `x` towards `z`'s negative) and then moved `by`: a plan is built where its points say, and
+    /// put where it stands in a world. Its pictures are of where a face is on the face itself, so they go with it; the weathering was found where it was built.
+    pub fn placed(&mut self, turn: f32, by: Vec3) {
+        let (s, c) = (turn.sin(), turn.cos())
+        let turned = (v: Vec3) => vec3(v.x * c + v.z * s, v.y, v.z * c - v.x * s)
+        for part in &mut .parts {
+            for k in 0..part.positions.len {
+                let at = nth(&part.positions, k, vec3(0.0, 0.0, 0.0))
+                if k < part.positions.len { part.positions[k] = turned(at) + by }
+                let normal = nth(&part.normals, k, vec3(0.0, 1.0, 0.0))
+                if k < part.normals.len { part.normals[k] = turned(normal) }
+            }
+        }
+        for mark in &mut .marks {
+            mark.at = turned(mark.at) + by
+            mark.out = turned(mark.out)
+        }
+    }
+
     /// How many corners the `i`th part has.
     fn part_len(&self, i: usize) -> usize {
         let part = .parts.get(i) else return 0

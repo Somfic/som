@@ -1,7 +1,8 @@
 // The castle's design: its plan, what it is made of, and each detail it has, with the predicate that says where.
 
 use som::noise
-use tria
+use materials
+
 use structure
 
 /// A round tower `radius` to its corners, `sides` of them, with its eaves at `top` and a roof of slate `rise` over them.
@@ -19,7 +20,7 @@ fn roofed_tower(centre: Vec2, radius: f32, sides: usize, top: f32, rise: f32, st
 /// a gatehouse of its own, and in it a keep with a round turret at each corner. Where a wall runs into a tower there is a door from its walk into the tower (`Plan::walk_doors`). The square towers' outer corners have
 /// bartizans. Spurs stand at the round towers' feet. Buttresses clasp the square ones' corners. Buttresses stand against the outer curtain and garderobes hang off it. Lean-tos stand against the wards' walls inside. Flags fly over the keep, the inner ward's towers and the big round tower. Finials stand on the roofs' peaks, with vanes on the keep's turrets. The inner ward's merlons are swallowtailed, the keep's have slits. The south of the curve was breached
 /// long ago (`damage`): merlons broken, cracks down it, stones fallen at its foot, soot, and no hoarding left there.
-mod fn castle() -> Plan {
+pub fn plan() -> Plan {
     let mut plan = Plan::new()
     // The outer ward, front first, going round.
     let mut outer: List<Vec2> = List::empty()
@@ -141,7 +142,7 @@ mod fn is_limestone(s: &structure::Surface) -> bool = s.tag == "parapet" || s.ta
 /// beds under the corner stones and what is between stones, dressed stone for what is cut to shape, cobbles for the ground, rubble for the faces on the inside of the walls and what
 /// blocked-up loops were filled with, a dark plinth for the batters at their feet, pale limestone for the parapets, walks and roofs, and coursed stone with quoins for the rest. The
 /// first that says yes is a face's. Its stone is weathered as the castle weathers (`Castle`), as it is drawn.
-mod fn castle_materials() -> materials::kit::Kit {
+pub fn kit() -> materials::kit::Kit {
     let mut kit = materials::kit::Kit::new()
     kit.add(materials::library::timber(), (s) => s.tag == "timber")
     kit.add(materials::library::iron(), (s) => s.tag == "iron")

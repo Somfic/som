@@ -1,1 +1,1 @@
-Package { name: "meadow", uses: [local("../../packages/tria")] }
+Package { name: "meadow", uses: [local("../../packages/tria"), local("../../packages/castle"), local("../../packages/structure")] }
