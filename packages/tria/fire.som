@@ -1,6 +1,11 @@
 // A fire on the ground (`Fire`): flames that rise and cool from yellow-white to deep red, embers thrown up, smoke above, and a light that flickers with
 // them, all from where its entity is. What a flame wall is made of, a few of them in a line.
 
+/// How wide a fire gets before it has bigger flames and wisps of smoke rather than more of them, in metres. Each is as much bigger as the fire, so past it the
+/// flames cover the fire as thickly as they do one this wide: a fire twice as wide covers four times the pixels, not hundreds of times, each blended over
+/// what's behind.
+pub @const FULLEST: f32 = 0.6
+
 /// The component of an entity that burns, `size` metres across, where it is: its flames, embers and smoke emitted into the game's particles while it's
 /// `lit`, and a light (`Lamp`) half a fire's height over it, whose brightness and place flicker as flames do.
 pub struct Fire {
@@ -76,10 +81,12 @@ impl Behaviour for Fire {
         let at = place.position
         let size = .size.max(0.05)
         if .lit && .particles {
-            let area = size * size
-            let (flames, owed_flames) = owing(600.0 * area.max(size), seconds, .owed.x)
+            // Past `FULLEST`, as many flames and wisps alive at once as in a fire that wide: a flame lives longer in a bigger fire, so fewer a second.
+            let busy = size.min(FULLEST)
+            let longer = (size / busy).sqrt()
+            let (flames, owed_flames) = owing(600.0 * (busy * busy).max(busy) / longer, seconds, .owed.x)
             let (embers, owed_embers) = owing(40.0 * size, seconds, .owed.y)
-            let (wisps, owed_wisps) = owing(if .smoke { 30.0 * size } else { 0.0 }, seconds, .owed.z)
+            let (wisps, owed_wisps) = owing(if .smoke { 30.0 * busy } else { 0.0 }, seconds, .owed.z)
             .owed = vec3(owed_flames, owed_embers, owed_wisps)
             let mut burst = particles::Emit::flames(at, size)
             burst.count = flames
