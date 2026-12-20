@@ -2,11 +2,18 @@
 //! tracer's `Frame::render_scale`, which an application sets from the same control.
 
 /// How much of the window's size the picture is made at, each way: all of it, a pixel for each of the window's, three quarters or half (a quarter of the pixels,
-/// and the work), stretched to the window by `Display`, smoothly.
+/// and the work), stretched to the window by `Display`, as `Upscale` says.
 @Eq
 pub enum RenderScale { Full = 0, ThreeQuarters = 1, Half = 2 }
 
 impl Copy for RenderScale {}
+
+/// How a picture made smaller than the window (`RenderScale`) is blown up to it: blended between its four nearest pixels, smooth and soft; or by AMD's
+/// FSR 1 (`post::easu`, `post::rcas`), which follows the edges it finds and keeps them sharp, then sharpens.
+@Eq
+pub enum Upscale { Smooth = 0, Fsr = 1 }
+
+impl Copy for Upscale {}
 
 impl RenderScale {
     /// The share of the window's size, each way.

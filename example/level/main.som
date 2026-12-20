@@ -89,6 +89,12 @@ fn main() {
     game.cx.gpu.set_owner("level")
     game.status = "drag the ragdoll with the left mouse, P to push it, H to hang it up, G for zero gravity"
     game.screenshot_file = "level.png"
+    // `SOM_SCALE=75` or `50` makes the picture at that share of the window's size, blown up to it by FSR, or bilinearly with `SOM_UPSCALE=smooth`.
+    let scale_text: string? = io::get_env("SOM_SCALE")
+    if scale_text == "75" { game.cx.frame.settings.render_scale = resolution::RenderScale::ThreeQuarters }
+    if scale_text == "50" { game.cx.frame.settings.render_scale = resolution::RenderScale::Half }
+    let upscale_text: string? = io::get_env("SOM_UPSCALE")
+    if upscale_text == "smooth" { game.cx.frame.settings.upscale = resolution::Upscale::Smooth }
     // The level, read once: as solid, for what falls on it, its triangles in a physics world that the ragdolls are in too, and then drawn.
     let mut read = model::Model::load(path) else e => {
         println("couldn't load the level: {e}")

@@ -10,6 +10,7 @@ use rndr::gbuffer
 use rndr::pbr
 use rndr::tracing
 use rndr::post
+use rndr::resolution
 use rndr::pipeline
 use rndr::realtime
 use rndr::realtime::inspect

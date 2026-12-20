@@ -8,6 +8,9 @@ pub struct Display {
     /// picture's pixels, not for each of the window's.
     shown: gpu::Texture<Vec4, gpu::Byte>
     curve: wgpu::Span
+    /// `shown` blown up to the window's size by FSR's EASU (`post::easu`, `post::rcas`), which the display sharpens by its RCAS: where the settings say, and it's smaller.
+    upscaled: gpu::Texture<Vec4, gpu::Byte>
+    upscale: wgpu::Span
     /// The film curve and the grade, worked out for each of its cells each frame, and looked up for each pixel.
     look: post::Look
 }
@@ -17,6 +20,8 @@ impl Display {
         time: wgpu::Span::new()
         shown: gpu.blank(1, 1)
         curve: wgpu::Span::new()
+        upscaled: gpu.blank(1, 1)
+        upscale: wgpu::Span::new()
         look: gpu.volume(post::LOOK_CELLS, post::LOOK_CELLS, post::LOOK_CELLS)
     }
 }
@@ -67,7 +72,28 @@ impl pipeline::Pass<realtime::Frame> for Display {
                 })
             }
             let shown = self.shown
-            gpu.fullscreen((frag) => post::grained(shown.sample(frag.uv).xyz, frag.position.xy))
+            gpu.fit(&mut self.upscaled)
+            let (wide, high) = (self.upscaled.width, self.upscaled.height)
+            if frame.settings.upscale == resolution::Upscale::Fsr
+                && (wide != across || high != down)
+                && wide > 0
+                && high > 0 {
+                let scale = vec2(across as f32 / wide as f32, down as f32 / high as f32)
+                self.upscale.fill(gpu, &mut self.upscaled, (p) => {
+                    let c = post::easu(&shown, p, scale)
+                    vec4(c.x, c.y, c.z, 1.0)
+                })
+                let upscaled = self.upscaled
+                let sharpness = post::RCAS_SHARPNESS
+                gpu.fullscreen(
+                    (frag) => post::grained(
+                        post::rcas(&upscaled, vec2i(frag.position.x as i32, frag.position.y as i32), sharpness)
+                        frag.position.xy
+                    )
+                )
+            } else {
+                gpu.fullscreen((frag) => post::grained(shown.sample(frag.uv).xyz, frag.position.xy))
+            }
         }
         self.time.end(gpu)
     }
