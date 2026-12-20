@@ -238,8 +238,10 @@ fn accumulated_from(
 mod struct Accumulator {
     history: gpu::History<gpu::Texture<Vec4, gpu::Half>>
     seen: realtime::Fingerprint
-    /// What the lights were, `realtime::light_print`: a lamp switched on or off, or anything about a light that changes, is a history that no longer holds.
-    lit: u64
+    /// The lights it went by (`realtime::LightsSeen`): a lamp switched on or off, or moved, is a history that no longer holds. Not where what it averages is
+    /// not lit by them (`unlit`): the occlusion, which a flickering fire would otherwise throw away every frame.
+    lights: realtime::LightsSeen
+    watches_lights: bool
     average: wgpu::Span
     blur: wgpu::Span
     /// For a measure at half the size (`resolve_points`): the average blurred at that size, and the span that makes the picture's size of it.
@@ -248,12 +250,13 @@ mod struct Accumulator {
 }
 
 impl Accumulator {
-    /// One that averages `frames` frames at most (changed at any time by `accumulator.history.frames = n`).
+    /// One that averages `frames` frames at most (changed at any time by `accumulator.history.frames = n`) of a light that the lights' changes throw away.
     mod fn new(gpu: &mut wgpu::Gpu, frames: u32) -> Accumulator {
         Accumulator {
             history: gpu::History::new(gpu.blank(1, 1), gpu.blank(1, 1), frames)
             seen: realtime::Fingerprint { triangles: 0, parts: 0, low: vec3(0.0, 0.0, 0.0), high: vec3(0.0, 0.0, 0.0) }
-            lit: 0
+            lights: realtime::LightsSeen::new()
+            watches_lights: true
             average: wgpu::Span::new()
             blur: wgpu::Span::new()
             blurred: gpu.blank(1, 1)
@@ -261,12 +264,18 @@ impl Accumulator {
         }
     }
 
+    /// `new`, of what the lights don't change: the occlusion.
+    mod fn unlit(gpu: &mut wgpu::Gpu, frames: u32) -> Accumulator = Accumulator {
+        watches_lights: false
+        ..Accumulator::new(gpu, frames)
+    }
+
     /// Whether the history will be thrown away this frame, for a reason known before it's measured: nothing is kept, a frame was missed, the model is another or
     /// the lights aren't what they were. A pass that takes more samples when it has nothing to go by asks this before it takes them.
     mod fn next_is_fresh(&self, model: &scene::Model, lights: &List<scene::Light>, counter: u32) -> bool {
         self.history.next_is_fresh(counter)
             || !self.seen.is(&realtime::Fingerprint::of(model))
-            || self.lit != realtime::light_print(lights)
+            || (.watches_lights && .lights.differs(lights))
     }
 
     /// Averages `raw` into the history and makes `out` of it, blurred a little over its surface, times the model's own occlusion picture if it's `material`, from the last `frames` frames at most (`gpu::History::frames`: the more, the smoother it is when the camera is still, and the longer what changes takes to show); `sky` is what's there where nothing is drawn.
@@ -286,9 +295,9 @@ impl Accumulator {
         material: bool
     ) {
         let now = realtime::Fingerprint::of(model)
-        let lit = realtime::light_print(lights)
+        let relit = .watches_lights && .lights.changed(lights)
         let mut step = gpu.step(&mut self.history, counter)
-        if !self.seen.is(&now) || self.lit != lit { step.invalidate() }
+        if !self.seen.is(&now) || relit { step.invalidate() }
         let fresh = step.fresh
         let limit = step.frames as f32
         let width = surfaces.width as i32
@@ -323,7 +332,6 @@ impl Accumulator {
             self.blur.fill(gpu, out, (p) => blurred(&mean, &*surfaces, eye, p, width, height, sky, material))
         }
         self.seen = now
-        self.lit = lit
     }
 
     /// `resolve` for occlusion measured on `points` (`point_of`'s), which the blur reads in place of the G-buffer, a quarter of it: from `raw` at
@@ -346,14 +354,14 @@ impl Accumulator {
         out: &mut gpu::Texture<Vec4, gpu::Half>
     ) {
         let now = realtime::Fingerprint::of(model)
-        let lit = realtime::light_print(lights)
+        let relit = .watches_lights && .lights.changed(lights)
         let width = surfaces.width as i32
         let height = surfaces.height as i32
         // A sample at half the size is averaged and blurred at that size, and only then made the picture's size: a quarter of the pixels for both.
         let mut step = if half { gpu.step(&mut self.history, counter, raw.width, raw.height) } else {
             gpu.step(&mut self.history, counter)
         }
-        if !self.seen.is(&now) || self.lit != lit { step.invalidate() }
+        if !self.seen.is(&now) || relit { step.invalidate() }
         let fresh = step.fresh
         let limit = step.frames as f32
         let shift: i32 = if half { 1 } else { 0 }
@@ -420,7 +428,6 @@ impl Accumulator {
             self.blur.fill(gpu, out, (p) => blurred_points(&mean, &*points, &*surfaces, p, width, height))
         }
         self.seen = now
-        self.lit = lit
     }
 
     mod fn ms(&mut self, gpu: &mut wgpu::Gpu) -> f32 = self.average.ms(gpu) + self.blur.ms(gpu) + self.upsample.ms(gpu)
@@ -438,7 +445,7 @@ impl TracedOcclusion {
     pub fn new(gpu: &mut wgpu::Gpu) -> TracedOcclusion {
         TracedOcclusion {
             trace: wgpu::Span::new()
-            accumulator: Accumulator::new(gpu, AO_FRAMES)
+            accumulator: Accumulator::unlit(gpu, AO_FRAMES)
             raw: gpu.blank(1, 1)
         }
     }
@@ -886,7 +893,7 @@ impl DepthOcclusion {
             points_kernel: wgpu::Span::new()
             gtao: wgpu::Span::new()
             obscurance: wgpu::Span::new()
-            accumulator: Accumulator::new(gpu, AO_FRAMES)
+            accumulator: Accumulator::unlit(gpu, AO_FRAMES)
             points: gpu.image(1, 1)
             raw: gpu.blank(1, 1)
             quality
@@ -1020,7 +1027,7 @@ impl GroundTruthOcclusion {
     pub fn new(gpu: &mut wgpu::Gpu) -> GroundTruthOcclusion {
         GroundTruthOcclusion {
             gtao: wgpu::Span::new()
-            accumulator: Accumulator::new(gpu, AO_FRAMES)
+            accumulator: Accumulator::unlit(gpu, AO_FRAMES)
             raw: gpu.blank(1, 1)
         }
     }

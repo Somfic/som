@@ -540,8 +540,8 @@ pub struct FroxelFog {
     history: gpu::History<gpu::Image<Vec4>>
     integrated: gpu::Image<Vec4>
     sun: Vec3
-    /// What the lights were (`realtime::light_print`): the grid is thrown away when they change.
-    lit: u64
+    /// The lights it went by (`realtime::LightsSeen`): what it kept is thrown away when they change.
+    lights_seen: realtime::LightsSeen
     /// Seconds the air has been drawn for: where the breakup has drifted to.
     clock: f32
 }
@@ -556,7 +556,7 @@ impl FroxelFog {
         history: gpu::History::new(gpu.image(1, 1), gpu.image(1, 1), AIR_FRAMES)
         integrated: gpu.image(1, 1)
         sun: vec3(0.0, 1.0, 0.0)
-        lit: 0
+        lights_seen: realtime::LightsSeen::new()
         clock: 0.0
     }
 }
@@ -589,9 +589,8 @@ impl pipeline::Pass<realtime::Frame> for FroxelFog {
             gpu.resize(image, width as usize, rows)
             true
         })
-        let lit = realtime::light_print(&frame.lights)
-        if self.lit != lit { turn.invalidate() }
-        self.lit = lit
+        let relit = self.lights_seen.changed(&frame.lights)
+        if relit { turn.invalidate() }
         // With nothing to take from, what's injected is all there is, and so for a change of light.
         let sun_moved = frame.sky.light.way.dot(self.sun) < 0.99999
         self.sun = frame.sky.light.way

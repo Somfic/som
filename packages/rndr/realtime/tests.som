@@ -148,3 +148,36 @@ fn only_a_gpu_that_traces_rays_in_hardware_starts_with_rays_for_what_scatters() 
         "the lowest settings find only the light through a thin part"
     )
 }
+
+/// The lights of a fire `brightness` bright, `sway` metres off its place, and a sun.
+fn fire_lights(brightness: f32, sway: f32) -> List<scene::Light> {
+    let mut lights: List<scene::Light> = List::empty()
+    lights.push(scene::Light::sun(vec3(0.3, 1.0, 0.2).normalized, linear(1.0, 0.95, 0.9), 3.0))
+    lights.push(scene::Light::point(vec3(2.0 + sway, 1.0, -4.0), linear(1.0, 0.5, 0.2), brightness, 10.0))
+    lights
+}
+
+@test
+fn a_flickering_fire_keeps_what_is_averaged_and_one_put_out_or_carried_off_throws_it_away() {
+    let mut seen = LightsSeen::new()
+    assert(seen.changed(&fire_lights(10.0, 0.0)), "what is seen first is a change")
+    assert(!seen.changed(&fire_lights(10.0, 0.0)), "the same lights aren't")
+    assert(
+        !seen.changed(&fire_lights(7.0, 0.06)) && !seen.changed(&fire_lights(11.7, -0.06))
+        "nor a flicker, brighter, dimmer and swayed"
+    )
+    assert(seen.changed(&fire_lights(0.0, 0.0)), "the fire put out is")
+    assert(seen.changed(&fire_lights(10.0, 0.0)), "and lit again")
+    // Carried a little at a time: each step is no change, but they add up to one.
+    let mut changes = 0
+    for step in 0..20 {
+        if seen.changed(&fire_lights(10.0, step as f32 * 0.1)) { changes += 1 }
+    }
+    assert(
+        changes >= 3 && changes <= 4
+        "two metres carried in steps of ten centimetres is a change each half metre: {changes}"
+    )
+    let mut fewer = fire_lights(10.0, 2.0)
+    fewer.pop()
+    assert(seen.changed(&fewer), "a light fewer is")
+}
