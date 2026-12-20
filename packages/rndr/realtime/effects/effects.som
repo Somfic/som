@@ -34,6 +34,8 @@ struct Sprites {
     pub air: bool
     pub width: f32
     pub height: f32
+    /// How many of the picture's pixels across each pixel drawn is: 2 drawn at half its size (`Sprinkle::half`).
+    pub scale: f32
 }
 
 /// What a corner of a particle passes on: where on its disc it is, where it is in the world, the light it gives there and how big it is; how much it
@@ -148,7 +150,7 @@ fn shade_sprite(g: Glow, u: &Sprites) -> Color<Linear, Translucent> {
         shape = shape * (left / 0.35).min(1.0)
     }
     let camera = u.view.camera
-    let pixel = gpu::pixel()
+    let pixel = gpu::pixel() * u.scale
     let here = vec2i(pixel.x.min(u.width - 1.0) as i32, pixel.y.min(u.height - 1.0) as i32)
     let mut soft = 1.0
     if u.surfaces.part(here) != 0 {
@@ -218,6 +220,25 @@ struct Splats {
     pub height: f32
 }
 
+/// What laying the particles drawn at half the picture's size over it is told: them.
+struct Halved {
+    pub drawn: gpu::Texture<Vec4, gpu::Half>
+}
+
+/// A corner of the whole picture, and where it is in it, from 0 to 1 across and down.
+fn place_whole(c: Corner, u: &Halved) -> gpu::Vertex<Vec2> = gpu::Vertex {
+    position: vec4(c.corner.x, c.corner.y, 0.5, 1.0)
+    passed: vec2(c.corner.x * 0.5 + 0.5, 0.5 - c.corner.y * 0.5)
+}
+
+/// Each pixel of the picture: what the particles drawn at half its size have there, blended between the four nearest, their light added and as much of
+/// what's behind hidden as they do. Nothing where they have nothing.
+fn shade_whole(at: Vec2, u: &Halved) -> Color<Linear, Translucent> {
+    let drawn = u.drawn.sample_smooth(at)
+    if drawn.w <= 0.0 && drawn.x + drawn.y + drawn.z <= 0.0 { gpu::discard() }
+    linear(drawn.x, drawn.y, drawn.z).with_alpha(drawn.w)
+}
+
 /// A corner of the square `TILE` pixels a side that this instance is drawn on, one a splat fell in.
 fn place_tile(c: Corner, u: &Splats) -> gpu::Vertex<Vec2> {
     let tile = u.tiles.clamped(gpu::instance() as usize) as f32
@@ -267,6 +288,9 @@ mod fn smoke_light(sky: scene::Sky) -> Vec3 {
 pub struct Sprinkle {
     material: wgpu::Material<Corner, Sprites, shade_sprite::return>
     layer: wgpu::Material<Corner, Splats, shade_tile::return>
+    /// The particles big enough to draw, drawn at half the picture's size, a quarter of the pixels to shade and blend, and laid over it after.
+    half: gpu::Texture<Vec4, gpu::Half>
+    whole: wgpu::Material<Corner, Halved, shade_whole::return>
     square: wgpu::Mesh<Corner>
     time: wgpu::Span
     sort: wgpu::Span
@@ -298,6 +322,10 @@ impl Sprinkle {
         Sprinkle {
             material,
             layer: wgpu::Material::new(place_tile, shade_tile).blend(wgpu::Blend::Over).depth_test(wgpu::DepthTest::Off)
+            half: gpu.blank(1, 1)
+            whole: wgpu::Material::new(place_whole, shade_whole).blend(wgpu::Blend::Over).depth_test(
+                wgpu::DepthTest::Off
+            )
             square: gpu.mesh(&corners, &indices)
             time: wgpu::Span::new()
             sort: wgpu::Span::new()
@@ -344,6 +372,11 @@ impl pipeline::Pass<realtime::Frame> for Sprinkle {
             gpu.resize(&mut self.tiles, squares)
             gpu.resize(&mut self.tile_list, squares)
         }
+        if self.half.width != (width + 1) / 2 || self.half.height != (height + 1) / 2 {
+            gpu.resize(&mut self.half, (width + 1) / 2, (height + 1) / 2)
+        }
+        // Cleared as it's first drawn to this frame.
+        gpu.clear(&self.half)
         self.frames +%= 1
         self.time.begin(gpu)
         for pointer in &frame.particles {
@@ -373,9 +406,11 @@ impl pipeline::Pass<realtime::Frame> for Sprinkle {
                 air: frame.output.air
                 width: width as f32
                 height: height as f32
+                scale: 2.0
             }
-            self.material.draw_counted(gpu, &mut frame.output.picture, &self.square, uniforms, &self.big_count)
+            self.material.draw_counted(gpu, &mut self.half, &self.square, uniforms, &self.big_count)
         }
+        self.whole.draw(gpu, &mut frame.output.picture, &self.square, Halved { drawn: self.half })
         // The squares splats fell in, laid over the picture, and their splats and marks cleared for the next frame.
         let layer = Splats {
             splats: self.splats.plain()
