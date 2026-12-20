@@ -47,6 +47,7 @@ pub use rndr::realtime::renderer
 pub use rndr::toon
 pub use rndr::debug
 pub use rndr::particles
+pub use rndr::grass
 
 pub use physics
 pub use character
