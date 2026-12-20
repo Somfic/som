@@ -70,6 +70,24 @@ impl pipeline::Pass<realtime::Frame> for Raster {
                 field.draw(gpu, &mut frame.gbuffer.surfaces, view, frame.seconds)
             }
         }
+        // The meshes drawn by their clusters, picked for the camera, over all of it.
+        if frame.clustered.len > 0 {
+            let width = frame.gbuffer.surfaces.width as f32
+            let height = frame.gbuffer.surfaces.height as f32
+            let view = gbuffer::View {
+                camera: frame.camera
+                before: frame.gbuffer.last_camera
+                aspect: width / height
+                jitter: jitter_in_clip(frame.gbuffer.jitter, width, height)
+                kinds: 0.0
+            }
+            let sight = clustered::Sight::of(frame.camera, width / height, height)
+            for which in 0..frame.clustered.len {
+                let pointer = *(frame.clustered.get(which) else continue)
+                let base = *(frame.clustered_bases.get(which) else continue)
+                frame.cluster_draws.draw(gpu, pointer.at_mut(0), &mut frame.gbuffer.surfaces, view, sight, base)
+            }
+        }
     }
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = gpu.draw_ms(&frame.gbuffer.surfaces)
 }

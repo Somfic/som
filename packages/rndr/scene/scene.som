@@ -287,6 +287,14 @@ pub struct Model {
     /// otherwise make as big as the horizon. The same as `low` and `high` for a model that has nothing so far from the rest.
     pub focus_low: Vec3
     pub focus_high: Vec3
+    /// The corners and triangles of each of `meshes`, on the CPU, as `Model::of_kept` made it: what a mesh is clustered from. Empty for a model made by `of`.
+    pub sources: List<Source>
+}
+
+/// What a mesh of a model was made of, as `Model::of_kept` keeps it: its corners, and its triangles as three places among them each. A part seen from both sides has them once, as the file has them.
+pub struct Source {
+    pub corners: List<Corner>
+    pub order: List<u32>
 }
 
 /// How many times the typical distance from the middle of a model a point can be and still be of its bulk: past that is a ground plane to the
@@ -666,14 +674,24 @@ impl Model {
         let looks = looks_of(gpu, &read)
         let lights = lights_of(&read)
         let pieces = pieces_of(read.meshes, looks.len - 1)
-        let mut made = Model::assemble(gpu, pieces, looks, glass)
+        let mut made = Model::assemble(gpu, pieces, looks, glass, false)
+        made.lights = lights
+        made
+    }
+
+    /// `of`, keeping what each of its meshes is made of (`sources`), for a program that makes something else of it: the clusters of a mesh of millions of triangles (`rndr::clustered`).
+    pub fn of_kept(gpu: &mut wgpu::Gpu, read: model::Model, glass: &[string]) -> Model {
+        let looks = looks_of(gpu, &read)
+        let lights = lights_of(&read)
+        let pieces = pieces_of(read.meshes, looks.len - 1)
+        let mut made = Model::assemble(gpu, pieces, looks, glass, true)
         made.lights = lights
         made
     }
 
     /// The model made of `pieces`, each looking as `looks` say: the triangles twice over, for the
     /// ray tracer and as corners for the rasteriser, a mesh for each material that has any.
-    fn assemble(gpu: &mut wgpu::Gpu, pieces: List<Piece>, looks: List<Look>, glass: &[string]) -> Model {
+    fn assemble(gpu: &mut wgpu::Gpu, pieces: List<Piece>, looks: List<Look>, glass: &[string], keep: bool) -> Model {
         let mut scene = ray::Scene::empty()
         let mut corners: List<List<Corner>> = List::empty()
         let mut indices: List<List<u32>> = List::empty()
@@ -806,6 +824,7 @@ impl Model {
         scene.build()
 
         let mut meshes: List<wgpu::Mesh<Corner>> = List::empty()
+        let mut sources: List<Source> = List::empty()
         let mut skins: List<Skin> = List::empty()
         let mut panes: List<wgpu::Mesh<Corner>> = List::empty()
         let mut pane_skins: List<Skin> = List::empty()
@@ -849,6 +868,7 @@ impl Model {
             } else {
                 meshes.push(gpu.mesh(list.as_slice(), order.as_slice()))
             }
+            if keep { sources.push(Source { corners: list.copied(), order: order.copied() }) }
             skins.push(look.skin)
         }
         // The box round every triangle kept.
@@ -918,11 +938,12 @@ impl Model {
             high
             focus_low
             focus_high
+            sources
         }
     }
 
     /// A model with nothing in it: what takes the place of one that is unloaded, so the places of the others stay.
-    pub fn empty(gpu: &mut wgpu::Gpu) -> Model = Model::assemble(gpu, List::empty(), List::empty(), &[])
+    pub fn empty(gpu: &mut wgpu::Gpu) -> Model = Model::assemble(gpu, List::empty(), List::empty(), &[], false)
 
     /// Whether any part of it is cut out by a mask: a ray tracer that doesn't have to ask can skip
     /// what the question costs.

@@ -42,5 +42,6 @@ use rndr::realtime::renderer
 use rndr::realtime::effects
 use rndr::particles
 use rndr::grass
+use rndr::clustered
 use rndr::toon
 use rndr::debug
