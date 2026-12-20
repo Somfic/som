@@ -8,12 +8,12 @@
 //! let mut grimoire = Grimoire::new()
 //! let fireball = grimoire.add(
 //!     Spell {
-//!         name: string::from("Fireball"), cost: 20.0, cast_time: 0.5, cooldown: 3.0, aim: Aim::Other
+//!         name: string::from("Fireball"), element: Element::Fire, cost: 20.0, cast_time: 0.5, cooldown: 3.0, aim: Aim::Other
 //!         effects: [Damage { element: Element::Fire, amount: 12.0, inflicts: Status::Burning, seconds: 0.0 }]
 //!     }
 //! )
 //!
-//! world.add(mage, Caster::new())
+//! world.add(mage, Spellcaster::new())
 //! world.add(mage, Mana::full(100.0, 5.0))
 //! world.add(mage, Spellbook { known: [fireball] })
 //! world.add(mage, CastIntent { spell: fireball, target: orc })     // from input, an AI, a script
@@ -24,7 +24,7 @@
 //! world.update_events()
 //! ```
 //!
-//! - **Components**: what casts has `Caster`, `Mana` and a `Spellbook`; what a spell touched has `Statuses` (put on it when needed).
+//! - **Components**: what casts has `Spellcaster`, `Mana` and a `Spellbook`; what a spell touched has `Statuses` (put on it when needed).
 //! - **A spell** (`spell.som`) is data: costs, times, an `Aim`, and a list of `Effect`s. `Damage` and `Mend` are the effects there are; a new one is a type that implements `Effect`.
 //! - **Reactions** (`reaction.som`) are rows of a table the `Grimoire` holds: a hit of an element meeting a condition. A game adds elements and rules by adding to it.
 //! - **Events**, which the rest of the game reads: `Begun`, `Cast`, `CastFailed`, `Reacted`, and `Hit` and `Heal` (`vitals`) for what spells do to health. Nothing here draws or plays a sound.
