@@ -117,14 +117,19 @@ impl Particle {
 /// The light a particle `p` gives `t` of the way through its life, at its brightest point: as hot as it still is, or its colour, brightening over its first tenth
 /// and then fading.
 pub fn light_of(p: Particle, t: f32) -> Vec3 {
-    let start = (t / 0.1).min(1.0)
-    if p.heat <= 0.0 { return p.colour * (start * (1.0 - t) * (1.0 - t)) }
+    if p.heat <= 0.0 {
+        let start = (t / 0.1).min(1.0)
+        return p.colour * (start * (1.0 - t) * (1.0 - t))
+    }
     let heat_now = p.heat * (1.0 - p.cooling * t)
-    // As bright as the fourth power of how hot it is, of how hot it was (Stefan–Boltzmann); fading out over its last fifth whatever its heat.
+    // As bright as the fourth power of how hot it is, of how hot it was (Stefan–Boltzmann).
     let warm = heat_now / p.heat
-    let end = ((1.0 - t) / 0.2).min(1.0)
-    p.colour * (kelvin(heat_now) as Vec3) * (warm * warm * warm * warm * start * end)
+    p.colour * (kelvin(heat_now) as Vec3) * (warm * warm * warm * warm * fading(t))
 }
+
+/// How much of a hot particle's light it gives `t` of the way through its life, whatever its heat: coming up over its first tenth and fading out over its
+/// last fifth.
+pub fn fading(t: f32) -> f32 = (t / 0.1).min(1.0) * ((1.0 - t) / 0.2).min(1.0)
 
 /// How much a particle `p` hides of what's behind it `t` of the way through its life: thickening over its first fifth, then thinning to nothing.
 pub fn opacity_of(p: Particle, t: f32) -> f32 = p.opacity * (t / 0.2).min(1.0) * (1.0 - t)
@@ -195,8 +200,8 @@ impl Emit {
         e.velocity = vec3(0.0, 0.6, 0.0) * size.sqrt()
         e.scatter = 0.25 * size.sqrt()
         e.colour = vec3(0.7, 0.7, 0.7)
-        e.size = size * 0.17
-        e.grow = 0.4
+        e.size = size * 0.22
+        e.grow = 0.6
         e.life = 0.9 * size.sqrt().max(0.3)
         e.life_spread = 0.4
         e.drag = 1.0
