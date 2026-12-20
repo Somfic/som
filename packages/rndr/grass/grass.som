@@ -207,7 +207,8 @@ impl Grass {
     pub fn material(&self) -> scene::Material {
         let mut params = pbr::Params::plain(linear(self.tip.x, self.tip.y, self.tip.z), 0.0, self.roughness)
         params.diffuse_transmission = self.translucency
-        params.diffuse_transmission_color = linear(self.tip.x * 1.6, self.tip.y * 2.2, self.tip.z * 0.6)
+        // What comes through is the blade's colour (the lighting multiplies it in) made yellower and brighter: a leaf passes more green and red than blue, and is brighter against the light than lit from the front.
+        params.diffuse_transmission_color = linear(2.4, 2.6, 0.7)
         scene::Material { params: params, emissive: linear(0.0, 0.0, 0.0), coverage: 1.0, layer: 0, first: 0, kind: 0 }
     }
 
