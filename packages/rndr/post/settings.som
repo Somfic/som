@@ -20,19 +20,20 @@ pub struct Settings {
 /// How a picture made smaller than the window (`resolution::RenderScale`) is blown up to it: blended between its four nearest pixels, smooth and soft
 /// (`Smooth`); by AMD's FSR 1 (`easu`, `rcas`), which follows the edges it finds in the picture and keeps them sharp, then sharpens; or by AMD's FSR 2
 /// (`Fsr2Upscale`), which looks through a different place in each pixel each frame and puts the frames together at the window's size, so the picture
-/// has more detail than it was made with and its edges are smoothed: the antialiasing as well, at any size, in place of `AntiAliasing`.
+/// has more detail than it was made with and its edges are smoothed: the antialiasing as well, at any size, in place of `AntiAliasing`; or by FSR 3's
+/// upscaler (`Fsr3Upscale`), FSR 2 made better, which also keeps the particles from leaving trails.
 @Eq
-pub enum Upscale { Smooth = 0, Fsr1 = 1, Fsr2 = 2 }
+pub enum Upscale { Smooth = 0, Fsr1 = 1, Fsr2 = 2, Fsr3 = 3 }
 
 impl Copy for Upscale {}
 
 impl Settings {
     /// Whether the picture is put together over frames, each looking through a different place in each pixel (the G-buffer's jitter): by the temporal
-    /// antialiasing, or FSR 2.
-    pub fn temporal(self) -> bool = self.anti_aliasing == AntiAliasing::Temporal || self.upscale == Upscale::Fsr2
+    /// antialiasing, or FSR 2 or 3.
+    pub fn temporal(self) -> bool = self.anti_aliasing == AntiAliasing::Temporal || self.temporal_upscale()
 
-    /// Whether FSR 2 makes the finished picture, in place of the antialiasing.
-    pub fn fsr2(self) -> bool = self.upscale == Upscale::Fsr2
+    /// Whether FSR 2 or 3 makes the finished picture over the frames, in place of the antialiasing.
+    pub fn temporal_upscale(self) -> bool = self.upscale == Upscale::Fsr2 || self.upscale == Upscale::Fsr3
 
     /// FXAA, the GT7 curve, a little bloom (`Bloom::default()`), no grading, and the exposure measured as `Metering::default()` does.
     pub fn default() -> Settings = Settings {

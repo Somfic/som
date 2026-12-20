@@ -251,6 +251,7 @@ impl post::Target for Frame {
         }
     }
     fn settings(&self) -> post::Settings = post::Settings { tonemap: self.shown_tonemap(), ..self.settings.post }
+    fn reactive(&self) -> gpu::Texture<Vec4, gpu::Half>? = self.output.particles
     fn seconds(&self) -> f32 = self.seconds
     fn counter(&self) -> u32 = self.counter
 }

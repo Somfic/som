@@ -25,7 +25,7 @@ pub fn fsr2_phases(share: f32) -> u32 = (8.0 / (share * share).max(0.01)) as u32
 /// FSR 2's smallest weight and the most a half float holds.
 @const EPSILON: f32 = 0.001
 
-@const HALF_MOST: f32 = 65504.0
+mod @const HALF_MOST: f32 = 65504.0
 
 /// How much of a pixel the depth of what moved there has to cover for it to count (`fReconstructedDepthBilinearWeightThreshold`).
 @const DEPTH_COVERS: f32 = 0.01
@@ -50,15 +50,15 @@ pub fn fsr2_phases(share: f32) -> u32 = (8.0 / (share * share).max(0.01)) as u32
 
 @const SHADING_SIZE: i32 = 32
 
-fn ycocg(c: Vec3) -> Vec3 = vec3(
+mod fn ycocg(c: Vec3) -> Vec3 = vec3(
     0.25 * c.x + 0.5 * c.y + 0.25 * c.z
     0.5 * c.x - 0.5 * c.z
     -0.25 * c.x + 0.5 * c.y - 0.25 * c.z
 )
 
-fn rgb_of(c: Vec3) -> Vec3 = vec3(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z)
+mod fn rgb_of(c: Vec3) -> Vec3 = vec3(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z)
 
-fn luminance(c: Vec3) -> f32 = c.x * 0.2126 + c.y * 0.7152 + c.z * 0.0722
+mod fn luminance(c: Vec3) -> f32 = c.x * 0.2126 + c.y * 0.7152 + c.z * 0.0722
 
 /// The brightness as it's seen, from 0 to 1 (CIE L* over 100).
 fn perceived(c: Vec3) -> f32 {
@@ -68,32 +68,32 @@ fn perceived(c: Vec3) -> f32 {
 }
 
 /// Light squeezed into 0 to 1 by its brightest channel, and back.
-fn squeezed_by_most(c: Vec3) -> Vec3 = c / (c.x.max(0.0).max(c.y.max(c.z)) + 1.0)
+mod fn squeezed_by_most(c: Vec3) -> Vec3 = c / (c.x.max(0.0).max(c.y.max(c.z)) + 1.0)
 
-fn unsqueezed_by_most(c: Vec3) -> Vec3 = c / (1.0 / HALF_MOST).max(1.0 - c.x.max(c.y.max(c.z)))
+mod fn unsqueezed_by_most(c: Vec3) -> Vec3 = c / (1.0 / HALF_MOST).max(1.0 - c.x.max(c.y.max(c.z)))
 
-fn min_over_max(a: f32, b: f32) -> f32 {
+mod fn min_over_max(a: f32, b: f32) -> f32 {
     let most = a.max(b)
     if most != 0.0 { a.min(b) / most } else { 0.0 }
 }
 
-fn saturate(x: f32) -> f32 = x.clamp(0.0, 1.0)
+mod fn saturate(x: f32) -> f32 = x.clamp(0.0, 1.0)
 
-fn lerp(a: f32, b: f32, t: f32) -> f32 = a + (b - a) * t
+mod fn lerp(a: f32, b: f32, t: f32) -> f32 = a + (b - a) * t
 
-fn mix3(a: Vec3, b: Vec3, t: f32) -> Vec3 = a + (b - a) * t
+mod fn mix3(a: Vec3, b: Vec3, t: f32) -> Vec3 = a + (b - a) * t
 
-fn inside(uv: Vec2) -> bool = uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0
+mod fn inside(uv: Vec2) -> bool = uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0
 
-fn on(p: Vec2i, size: Vec2i) -> bool = p.x >= 0 && p.y >= 0 && p.x < size.x && p.y < size.y
+mod fn on(p: Vec2i, size: Vec2i) -> bool = p.x >= 0 && p.y >= 0 && p.x < size.x && p.y < size.y
 
 /// `uv` kept half a pixel inside a picture `size` big, so a filter doesn't reach past its edge.
-fn clamp_uv(uv: Vec2, size: Vec2) -> Vec2 = vec2(
+mod fn clamp_uv(uv: Vec2, size: Vec2) -> Vec2 = vec2(
     (uv.x * size.x).clamp(0.5, size.x - 0.5) / size.x
     (uv.y * size.y).clamp(0.5, size.y - 0.5) / size.y
 )
 
-fn pixel_of(uv: Vec2, size: Vec2) -> Vec2i = vec2i((uv.x * size.x) as i32, (uv.y * size.y) as i32)
+mod fn pixel_of(uv: Vec2, size: Vec2) -> Vec2i = vec2i((uv.x * size.x) as i32, (uv.y * size.y) as i32)
 
 /// Lanczos 2 at `x`.
 fn lanczos2(x: f32) -> f32 {
@@ -104,7 +104,7 @@ fn lanczos2(x: f32) -> f32 {
 }
 
 /// Lanczos 2 near enough, from the square of `x` (FSR 1's).
-fn lanczos2_squared(x2: f32) -> f32 {
+mod fn lanczos2_squared(x2: f32) -> f32 {
     let d = x2.min(4.0)
     let a = 0.4 * d - 1.0
     let b = 0.25 * d - 1.0
@@ -112,19 +112,21 @@ fn lanczos2_squared(x2: f32) -> f32 {
 }
 
 /// A depth as the atomic keeps it, and back.
-fn depth_word(depth: f32) -> u32 = (depth * DEPTH_STEPS).clamp(0.0, 4000000000.0) as u32
+mod fn depth_word(depth: f32) -> u32 = (depth * DEPTH_STEPS).clamp(0.0, 4000000000.0) as u32
 
-fn depth_of(word: u32) -> f32 = word as f32 / DEPTH_STEPS
+mod fn depth_of(word: u32) -> f32 = word as f32 / DEPTH_STEPS
 
 /// Keeps `word` at `i` of `depths` if it's less than what is there.
-fn keep_nearest(depths: &gpu::Atomic<u32>, i: usize, word: u32) {
+mod fn keep_nearest(depths: &gpu::Atomic<u32>, i: usize, word: u32) {
     if i < depths.len { depths.min(i, word) }
 }
 
 /// What is at `i` of `words`, read as a plain buffer once nothing changes them (cached, as an atomic read isn't): the last past its end.
-fn word_at(words: &gpu::Buffer<u32>, i: usize) -> u32 = words.clamped(i)
+mod fn word_at(words: &gpu::Buffer<u32>, i: usize) -> u32 = words.clamped(i)
 
-fn index_of(p: Vec2i, size: Vec2i) -> usize = (p.y.clamp(0, size.y - 1) * size.x + p.x.clamp(0, size.x - 1)) as usize
+mod fn index_of(p: Vec2i, size: Vec2i) -> usize = (
+    p.y.clamp(0, size.y - 1) * size.x + p.x.clamp(0, size.x - 1)
+) as usize
 
 /// Pixel `p`'s motion, from where its surface is to where it was a frame before, in the picture's widths and heights (`x`, `y`), and how far ahead of the
 /// eye it is (`z`): from the G-buffer, what moved by its own motion and the rest by the camera's, the sky by the camera's turning.
@@ -396,7 +398,7 @@ fn history_row(history: &gpu::Texture<Vec4, gpu::Half>, base: Vec2i, y: i32, w: 
 }
 
 /// `history` at `uv` (`size` big), by Lanczos 2 over its 4 by 4 pixels round it, kept within the four nearest's least and most (FSR 2's history sample).
-fn history_at(history: &gpu::Texture<Vec4, gpu::Half>, uv: Vec2, size: Vec2) -> Vec4 {
+mod fn history_at(history: &gpu::Texture<Vec4, gpu::Half>, uv: Vec2, size: Vec2) -> Vec4 {
     let px = (uv * size - vec2(0.5, 0.5)).max(vec2(0.0, 0.0)).min(size)
     let base = vec2i(px.x.floor() as i32, px.y.floor() as i32)
     let t = px - vec2(px.x.floor(), px.y.floor())
@@ -703,7 +705,7 @@ impl Fsr2Upscale {
 impl<F: Target> pipeline::Pass<F> for Fsr2Upscale {
     fn outputs(&self, frame: &F) -> List<pipeline::Output> = showing("finished", frame.finished())
     fn name(&self) -> string = "fsr2"
-    fn runs(&self, frame: &F) -> bool = frame.settings().fsr2()
+    fn runs(&self, frame: &F) -> bool = frame.settings().upscale == Upscale::Fsr2
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut F) {
         let counter = frame.counter()
         let motion = frame.motion()

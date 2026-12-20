@@ -61,6 +61,10 @@ pub trait Target {
     /// What is wanted of the post-processing: the antialiasing, the film curve, the bloom and the grade. The film curve is the one the picture is shown through, which is none for a picture that is what a screen shows as it is.
     pub fn settings(&self) -> Settings
 
+    /// What was drawn over the picture that its surfaces don't carry along as they move, such as the particles, at any size: its light (`xyz`) and how
+    /// much of what's behind it hides (`w`). What FSR 3 lets its history go for (`Fsr3Upscale`, its reactive mask). None if nothing was.
+    pub fn reactive(&self) -> gpu::Texture<Vec4, gpu::Half>?
+
     /// How long the frame before took, in seconds, and which frame it is, counted from 1.
     pub fn seconds(&self) -> f32
     pub fn counter(&self) -> u32
@@ -111,7 +115,7 @@ impl NoAntialias {
 impl<F: Target> pipeline::Pass<F> for NoAntialias {
     fn outputs(&self, frame: &F) -> List<pipeline::Output> = showing("finished", frame.finished())
     fn name(&self) -> string = "none"
-    fn runs(&self, frame: &F) -> bool = frame.settings().anti_aliasing == AntiAliasing::Off && !frame.settings().fsr2()
+    fn runs(&self, frame: &F) -> bool = frame.settings().anti_aliasing == AntiAliasing::Off && !frame.settings().temporal_upscale()
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut F) {
         let picture = *frame.picture()
         self.kernel.fill(gpu, frame.finished_mut(), (p) => picture.get(p))
@@ -141,7 +145,7 @@ impl<F: Target> pipeline::Pass<F> for TemporalAntialias {
     fn outputs(&self, frame: &F) -> List<pipeline::Output> = showing("finished", frame.finished())
     fn name(&self) -> string = "temporal"
     fn runs(&self, frame: &F) -> bool = frame.settings().anti_aliasing == AntiAliasing::Temporal
-        && !frame.settings().fsr2()
+        && !frame.settings().temporal_upscale()
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut F) {
         let counter = frame.counter()
         let mut step = gpu.step(&mut self.history, counter)
@@ -259,7 +263,7 @@ impl FxaaAntialias {
 impl<F: Target> pipeline::Pass<F> for FxaaAntialias {
     fn outputs(&self, frame: &F) -> List<pipeline::Output> = showing("finished", frame.finished())
     fn name(&self) -> string = "FXAA"
-    fn runs(&self, frame: &F) -> bool = frame.settings().anti_aliasing == AntiAliasing::Fxaa && !frame.settings().fsr2()
+    fn runs(&self, frame: &F) -> bool = frame.settings().anti_aliasing == AntiAliasing::Fxaa && !frame.settings().temporal_upscale()
     fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut F) {
         let picture = *frame.picture()
         let exposed = frame.exposure().value

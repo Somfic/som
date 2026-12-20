@@ -439,6 +439,7 @@ impl pipeline::Pass<realtime::Frame> for Sprinkle {
             self.material.draw_counted(gpu, &mut self.half, &self.square, uniforms, &self.big_count)
         }
         self.whole.draw(gpu, &mut frame.output.picture, &self.square, Halved { drawn: self.half })
+        frame.output.particles = self.half
         // The squares splats fell in, laid over the picture, and their splats and marks cleared for the next frame.
         let layer = Splats {
             splats: self.splats.plain()

@@ -89,8 +89,8 @@ impl pipeline::Pass<realtime::Frame> for Display {
                         frag.position.xy
                     )
                 )
-            } else if upscale == post::Upscale::Fsr2 && wide == across && high == down {
-                // FSR 2's picture is the window's size already: sharpened by its RCAS.
+            } else if frame.settings.post.temporal_upscale() && wide == across && high == down {
+                // FSR 2's and 3's picture is the window's size already: sharpened by its RCAS.
                 let sharpness = post::RCAS_SHARPNESS
                 gpu.fullscreen(
                     (frag) => post::grained(

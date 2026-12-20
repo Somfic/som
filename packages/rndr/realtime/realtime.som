@@ -322,10 +322,12 @@ pub struct Output {
     /// The change the light that goes under the surfaces of what scatters it makes to the direct light (`subsurface/`), the window's size: what is added to `direct` where `scattered`, the blurred light less what it was.
     pub subsurface: gpu::History<gpu::Texture<Vec4, gpu::Half>>
     pub scattered: bool
+    /// The particles drawn over the picture this frame, at half its size (`effects::Sprinkle`), or none: set each frame by the pass that draws them.
+    pub particles: gpu::Texture<Vec4, gpu::Half>?
 }
 
 impl Output {
-    /// Every image as big as the window: the finished picture all of it if it's `upscaled` to it (FSR 2's), the rest as `RenderScale` makes them.
+    /// Every image as big as the window: the finished picture all of it if it's `upscaled` to it (FSR 2's or 3's), the rest as `RenderScale` makes them.
     pub fn fit(&mut self, gpu: &mut wgpu::Gpu, upscaled: bool) {
         gpu.fit_points(&mut self.direct)
         gpu.fit_points(&mut self.picture)
@@ -540,6 +542,7 @@ impl Frame {
                 fixed: post::Exposure::new(gpu)
                 air: false
                 flat: false
+                particles: none
                 subsurface: gpu::History::new(gpu.blank(1, 1), gpu.blank(1, 1), SUBSURFACE_FRAMES)
                 scattered: false
             }
