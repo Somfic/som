@@ -1,0 +1,11 @@
+// expect: exit 5
+
+/// A name that a package has only privately (here, in its tests) isn't what the name means in a program that uses it:
+/// `Book` is `shelf`'s, which is the one that can be seen, and not the first found, `drawer`'s.
+use drawer
+use shelf
+
+fn main() -> i32 {
+    let book = Book { pages: 4 }
+    drawer::open() + book.pages
+}

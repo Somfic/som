@@ -1,0 +1,4 @@
+Package {
+    name: "private_in_one_package_gives_way_to_public_in_another"
+    uses: [local("packages/drawer"), local("packages/shelf")]
+}

@@ -125,9 +125,36 @@ impl<'a> Resolver<'a> {
         {
             return Some(def);
         }
-        self.visible_modules()
-            .find_map(|m| self.modules.items[m].get(name).copied())
-            .and_then(|def| self.fitting(def, expect))
+        // The nearest module that has the name, but one whose item can't be seen from here (another
+        // package's private type, in its `tests.som`) gives way to a later module's that can, and is only
+        // found, to be reported as hidden, if there is no other.
+        let mut hidden = None;
+        for m in self.visible_modules() {
+            let Some(&def) = self.modules.items[m].get(name) else {
+                continue;
+            };
+            if self.never_seen_from_here(def) {
+                hidden.get_or_insert(def);
+                continue;
+            }
+            return self.fitting(def, expect);
+        }
+        hidden.and_then(|def| self.fitting(def, expect))
+    }
+
+    /// Whether `def`, an item of another module, is hidden from every file of this one: not `pub`, and
+    /// not `pkg` of this package. What is only private to its file in the module being resolved is not
+    /// asked, as that depends on the file.
+    fn never_seen_from_here(&self, def: DefId) -> bool {
+        if self.names.def(def).module == self.cx.module {
+            return false;
+        }
+        let viewer = visibility::Viewer {
+            module: Some(self.cx.module),
+            file: "",
+            owner: self.cx.owner,
+        };
+        visibility::hidden(self.ast, &self.names, def, viewer).is_some()
     }
 
     /// The modules whose items are named without a qualifier here, nearest first: this one,
