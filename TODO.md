@@ -1504,3 +1504,7 @@ False errors (safe, but rejected):
   others. A test that uses the GPU wants a process of its own made by `exec`, not `fork`.
 - [ ] A kernel couldn't write a buffer anywhere but at its own index, so a particle's look, which only changes when it's born, was rewritten every step with the rest of it.
   `gpu::Scattered<T>` (`buffer.scattered()`) is a buffer a kernel reads and writes at any index; nothing stops two threads writing one item in a run.
+- [ ] A shader looping over an array literal, `for (off, tap) in [(vec2(0.0, -1.0), b), …]` with 12 tuples of a `Vec2` and a `Vec3` (FSR's EASU, `post/fsr.som`),
+  made the display pass about 5 times slower than the 12 written out one after another (15 ms against 3 at 2560x1440 on the M1): the array is likely made a
+  local `var` indexed by the loop, which the GPU keeps in memory, not registers. A loop over an array literal of known length should be unrolled where it's
+  emitted (or the array never made), so it costs what the written-out code does. Written out in `post/fsr.som` for now.
