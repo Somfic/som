@@ -1,9 +1,12 @@
-use som_ast::{BinOp, Expr, Id, Ident, Span, Stmt};
+use som_ast::{Ast, BinOp, Child, Expr, Id, Ident, Span, Stmt};
 use som_mir::*;
 use som_resolve::DefKind;
 use som_typeck::{Loop, Take, Value};
 
 use super::{FnBuilder, LoopTargets};
+
+/// The most values a GPU's `for` is written out for (`FnBuilder::unrolls`).
+const MOST_UNROLLED: i128 = 16;
 
 /// The local viewing what a `for` goes through: named, so its borrow lasts the whole loop.
 const VIEW_NAME: &str = "iterated";
@@ -112,6 +115,9 @@ impl FnBuilder<'_, '_> {
         span: Span,
     ) {
         let kind = (self.typed.for_loop(stmt)).expect("checked: for loops go through something");
+        if self.unrolls(kind, iterable, body) {
+            return self.settled_for(stmt, name, mutable, iterable, body, span);
+        }
         let (def, value_ty) = self.loop_variable(stmt);
         if let Loop::Iterator { start, copied } = kind {
             return self.iterator_loop(stmt, name, mutable, iterable, body, span, start, copied);
@@ -146,6 +152,44 @@ impl FnBuilder<'_, '_> {
                 });
             });
         });
+    }
+
+    /// Whether a `for` of `kind` through `iterable` is written out once for each value, as
+    /// `@for`'s is (`settled_for`): in a function's GPU copy, through a range of numbers known
+    /// while compiling or an array written out (which needs no iterator then), of no more than `MOST_UNROLLED` values. A
+    /// GPU's compiler leaves a loop as WGSL has it, with what changes in it kept in memory
+    /// rather than registers: written out, each value is a constant it works with (FSR 2's
+    /// upsampling took 4 ms as a 3 by 3 loop and 1 ms written out).
+    fn unrolls(&mut self, kind: Loop, iterable: Id<Expr>, body: &[Id<Stmt>]) -> bool {
+        // A `break`, `continue` or `return` out of one copy would leave what WGSL can't write
+        // as `if`s: such a loop stays one.
+        let ast = self.l.ast;
+        if !self.l.gpu() || body.iter().any(|&stmt| jumps(ast, Child::Stmt(stmt))) {
+            return false;
+        }
+        match (&ast.exprs[iterable], kind) {
+            (
+                &Expr::Range {
+                    start: Some(start),
+                    end: Some(end),
+                    inclusive,
+                },
+                Loop::Range,
+            ) => {
+                let first = self.typed.const_number(ast, self.l.names, start);
+                let last = self.typed.const_number(ast, self.l.names, end);
+                let (Some(first), Some(last)) = (first, last) else {
+                    return false;
+                };
+                let count = last + inclusive as i128 - first;
+                (0..=MOST_UNROLLED).contains(&count)
+            }
+            // Owned, as an iterator goes through it, or copied.
+            (Expr::Array(items), Loop::Iterator { .. } | Loop::Elements { take: Take::Copy }) => {
+                items.len() as i128 <= MOST_UNROLLED
+            }
+            _ => false,
+        }
     }
 
     /// `a..b` or `a..=b`, written out: counted from `a`.
@@ -376,4 +420,17 @@ impl FnBuilder<'_, '_> {
             _ => unreachable!("checked: a number known while compiling"),
         }
     }
+}
+
+/// Whether `child` has a `break`, `continue` or `return` anywhere in it, a loop's in it too.
+fn jumps(ast: &Ast, child: Child) -> bool {
+    let mut found = false;
+    match child {
+        Child::Stmt(stmt) => match &ast.stmts[stmt] {
+            Stmt::Break(_) | Stmt::Continue(_) | Stmt::Return(_) => return true,
+            other => other.for_each_child(|c| found |= jumps(ast, c)),
+        },
+        Child::Expr(expr) => ast.exprs[expr].for_each_child(|c| found |= jumps(ast, c)),
+    }
+    found
 }
