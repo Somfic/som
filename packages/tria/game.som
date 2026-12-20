@@ -222,6 +222,8 @@ impl Game {
         .animate()
         t = .lap(4, t)
         .scripts.late_update(&mut .world, &mut .cx)
+        // Events sent this frame are kept for the next; those from before it are forgotten.
+        .world.update_events()
         // The particles, after what the behaviours emitted: the emitters' own, and each a frame on.
         emit_all(&mut .world, &mut .cx.particles, .cx.time.delta)
         .cx.particles.step(&mut .cx.gpu, .cx.time.delta)

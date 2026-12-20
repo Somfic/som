@@ -1,0 +1,135 @@
+// Events: things that happened this frame, for systems that don't know each other. A system `send`s one (a spell that hit, a blow landed), and any number of other systems read it, each once,
+// in the frame it was sent or the next. Nothing about who sends or who reads is in the world: the type of the event is the whole contract between them.
+
+use som::mem
+
+/// The events of one type, in the order they were sent, each with a number counting from 0 that a reader keeps to know how far it has read, as a system keeps `World::clock` for `changed`. Two
+/// frames' worth are kept: `update` (once a frame, at its end) forgets the ones from before the last `update`, so a reader that reads every frame sees every event once and one that was late by a frame
+/// still does.
+pub struct Events<T> {
+    /// The events from before the last `update`, then those since.
+    old: List<T>
+    new: List<T>
+    /// The number of the first of `old`.
+    first: u64
+}
+
+impl<T> Events<T> {
+    /// No events.
+    pub fn empty() -> Events<T> = Events { old: List::empty(), new: List::empty(), first: 0 }
+
+    /// Sends `value`: it is the last event so far.
+    pub fn send(&mut self, value: T) = .new.push(value)
+
+    /// The number the next event sent will have: what a reader keeps after reading, to read from there next time.
+    pub fn total(&self) -> u64 = .first + .old.len as u64 + .new.len as u64
+
+    /// The event numbered `number`, if it is still kept.
+    pub fn at(&self, number: u64) -> &T? {
+        return none if number < .first
+        let i = (number - .first) as usize
+        if i < .old.len { .old.get(i) } else { .new.get(i - .old.len) }
+    }
+
+    /// The events numbered `since` and after, to read: a reader asks with the `total` it kept. Those already forgotten (`update`) are left out, so a reader asking from 0 gets all that are kept.
+    pub fn read(&self, since: u64) -> Read<T> {
+        let from = if since < .first { .first } else { since }
+        Read { events: self, next: from }
+    }
+
+    /// Ends a frame: the events from before the last `update` are forgotten, and those sent since are the old ones now.
+    pub fn update(&mut self) {
+        .first += .old.len as u64
+        mem::swap(&mut .old, &mut .new)
+        .new.clear()
+    }
+
+    /// Forgets every event, so a reader that kept `total` finds none new until one is sent.
+    pub fn clear(&mut self) {
+        .first = .total()
+        .old.clear()
+        .new.clear()
+    }
+}
+
+/// The events from a number on, each to read: `events.read(since)`.
+pub struct Read<T> {
+    events: &Events<T>
+    next: u64
+}
+
+impl<T> Iterator for Read<T> {
+    type Item = &T
+
+    fn next(&mut self) -> &T? {
+        let found = .events.at(.next)?
+        .next += 1
+        found
+    }
+}
+
+/// Events of one type without the type: what a world keeps each as, to end a frame of them all.
+mod trait Bus {
+    /// The name of the event type, as the program writes it.
+    pub fn name(&self) -> string
+    /// How many events are kept.
+    pub fn kept(&self) -> usize
+    /// Ends the frame (`Events::update`).
+    pub fn end_frame(&mut self)
+}
+
+impl<T> Bus for Events<T> {
+    fn name(&self) -> string = mem::type_name<T>()
+    fn kept(&self) -> usize = .old.len + .new.len
+    fn end_frame(&mut self) = self.update()
+}
+
+impl World {
+    /// Sends the event `value` to whoever reads events of its type: any system, given the world. It is read from the `total` a reader kept (`events_since`), until the end of the next frame (`update_events`).
+    pub fn send<T>(&mut self, value: T) {
+        let events = self.events_made<T>() else return
+        events.send(value)
+    }
+
+    /// The events of type `T`, if any was ever sent.
+    pub fn events<T>(&self) -> &Events<T>? {
+        let at = .bus_kinds.find(mem::type_id<T>())?
+        let bus = .buses.get(at)?
+        bus as ? &Events<T>
+    }
+
+    /// The events of type `T`, made if none was sent yet.
+    fn events_made<T>(&mut self) -> &mut Events<T>? {
+        let id = mem::type_id<T>()
+        let found = .bus_kinds.find(id)
+        let at = if found { found } else {
+            let fresh: Events<T> = Events::empty()
+            .buses.push(fresh)
+            .bus_kinds.add(id, .buses.len - 1)
+            .buses.len - 1
+        }
+        let bus = .buses.get_mut(at)?
+        bus as ? &mut Events<T>
+    }
+
+    /// The number a reader of events of type `T` keeps to read what is sent after it: 0 if none was sent yet, so a reader that starts from 0 reads from the first.
+    pub fn events_now<T>(&self) -> u64 {
+        let events = self.events<T>() else return 0
+        events.total()
+    }
+
+    /// The events of type `T` sent from number `since` on, each to read, in the order sent; the reader keeps `events_now` from before it reads. A reader that borrows the world through them can't change it:
+    /// copy what it needs out (a `Hit`'s fields) and change the world after.
+    pub fn events_since<T>(&self, since: u64) -> Read<T>? {
+        let events = self.events<T>()?
+        events.read(since)
+    }
+
+    /// Ends a frame of events: those from before the last call are forgotten, whatever their type. Call it once a frame, after every system that reads has run.
+    pub fn update_events(&mut self) {
+        for i in 0..self.buses.len {
+            let bus = .buses.get_mut(i) else continue
+            bus.end_frame()
+        }
+    }
+}

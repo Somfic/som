@@ -1102,3 +1102,121 @@ fn a_type_is_not_grouped_with_itself() {
     let _same = world.group<Position, Position>() else return
     @fail "grouped with itself"
 }
+
+struct Hit {
+    target: Entity
+    amount: i32
+}
+
+struct Message {
+    id: i32
+}
+
+/// What a reader that kept `cursor` reads of `Hit`s, summed, and where it is now.
+fn read_hits(world: &World, cursor: u64) -> (i32, u64) {
+    let mut sum = 0
+    let events = world.events_since<Hit>(cursor) else return (0, cursor)
+    for hit in events { sum += hit.amount }
+    (sum, world.events_now<Hit>())
+}
+
+@test
+fn an_event_sent_is_read_by_every_reader_once() {
+    let mut world = World::new()
+    let e = world.spawn()
+    let mut a = world.events_now<Hit>()
+    let mut b = world.events_now<Hit>()
+    assert(a == 0, "a reader of nothing starts at 0")
+    world.send(Hit { target: e, amount: 3 })
+    world.send(Hit { target: e, amount: 4 })
+    let (sum, next) = read_hits(&world, a)
+    a = next
+    assert(sum == 7, "a reads both")
+    let (again, _) = read_hits(&world, a)
+    assert(again == 0, "and not again")
+    let (other, next_b) = read_hits(&world, b)
+    b = next_b
+    assert(other == 7 && b == 2, "b reads them too, by its own cursor")
+}
+
+@test
+fn events_of_different_types_are_kept_apart() {
+    let mut world = World::new()
+    let e = world.spawn()
+    world.send(Hit { target: e, amount: 1 })
+    world.send(Message { id: 9 })
+    let hits = world.events<Hit>() else @fail "no hits"
+    let messages = world.events<Message>() else @fail "no messages"
+    assert(hits.total() == 1 && messages.total() == 1, "one each")
+    let first = messages.at(0) else @fail "no message"
+    assert(first.id == 9, "the message")
+}
+
+@test
+fn events_are_kept_for_this_frame_and_the_next() {
+    let mut world = World::new()
+    let e = world.spawn()
+    world.send(Hit { target: e, amount: 1 })
+    world.update_events()
+    // Still there a frame later, for a reader that was late.
+    let (sum, _) = read_hits(&world, 0)
+    assert(sum == 1, "kept a frame")
+    world.send(Hit { target: e, amount: 10 })
+    world.update_events()
+    // The first is forgotten; the numbers go on from where they were.
+    let (later, cursor) = read_hits(&world, 0)
+    assert(later == 10 && cursor == 2, "only the second is left, numbered 1")
+    world.update_events()
+    let (none_left, end) = read_hits(&world, cursor)
+    assert(none_left == 0 && end == 2, "nothing is left to read")
+}
+
+@test
+fn a_reader_that_reads_each_frame_sees_each_event_once() {
+    let mut world = World::new()
+    let e = world.spawn()
+    let mut cursor = world.events_now<Hit>()
+    let mut seen = 0
+    for frame in 0..4 {
+        world.send(Hit { target: e, amount: 1 })
+        if frame % 2 == 0 { world.send(Hit { target: e, amount: 1 }) }
+        let (sum, next) = read_hits(&world, cursor)
+        seen += sum
+        cursor = next
+        world.update_events()
+    }
+    assert(seen == 6, "2 + 1 + 2 + 1")
+}
+
+@test
+fn a_system_changes_the_world_from_what_it_read() {
+    let mut world = World::new()
+    let target = world.spawn()
+    world.add(target, Health { hp: 10, alive: true })
+    world.send(Hit { target, amount: 4 })
+    world.send(Hit { target, amount: 3 })
+    let mut hits: List<(Entity, i32)> = List::empty()
+    let events = world.events_since<Hit>(0) else @fail "no hits"
+    for hit in events { hits.push((hit.target, hit.amount)) }
+    for (who, amount) in &hits {
+        let health = world.get_mut<Health>(who) else continue
+        health.hp -= amount
+    }
+    let health = world.get<Health>(target) else @fail "no health"
+    assert(health.hp == 3, "10 - 4 - 3")
+}
+
+@test
+fn clearing_forgets_everything_but_keeps_the_numbers() {
+    let mut world = World::new()
+    let e = world.spawn()
+    world.send(Hit { target: e, amount: 5 })
+    let mut events: Events<Hit> = Events::empty()
+    events.send(Hit { target: e, amount: 5 })
+    events.clear()
+    assert(events.total() == 1 && events.at(0) == none, "gone, and the next is numbered 1")
+    events.send(Hit { target: e, amount: 2 })
+    let mut sum = 0
+    for hit in events.read(1) { sum += hit.amount }
+    assert(sum == 2, "only the new one")
+}

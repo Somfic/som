@@ -28,6 +28,8 @@
 //!   `changed<T>(since)` for the entities written after it, then keeps the clock as it is, which leaves out its own writes; a new component is a change, so a system that starts from 0 sees them all.
 //!   `added<T>(since)` is the components that are new since, and `removed<T>(since)` the ones taken away (`remove`, `despawn`), which a system keeping something for each lets go of.
 //! - **Lending**: `take<T>(e)` lends a component out and `put` gives it back, neither taken away nor new, so a system kept as a component can work on the rest of the world while it holds itself.
+//! - **Events**: `send(value)` says something happened, and any system reads it with `events_since<T>(cursor)`, keeping `events_now<T>()` as its cursor, as it keeps `clock` for `changed`. The world doesn't know who sends or reads; the type
+//!   of the event is the contract between systems. Call `update_events` once a frame, at its end: events are kept for that frame and the next.
 //! - **A hierarchy** is a `Parent` component: `set_parent`, `parent_of`, `children`, `roots`. Despawning an entity despawns what hangs from it.
 //! - **Looking in**: every component is `Inspect`, which shows a value's fields to a `Visitor` (`inspect.som`); a user interface, a saver or a printer is one, and `World::inspect`
 //!   shows an entity's components to it without knowing their types. `Name` is what an entity is called.
@@ -64,6 +66,9 @@ pub struct World {
     groups: List<Grouping>
     /// How many times a component has been written: each write is the next number, which the value is stamped with, so what was written after a moment is what has a higher one than the count was then.
     clock: u64
+    /// The events of each type sent (`send`), and which of them is each type's, by its `type_id`.
+    buses: List<any Bus>
+    bus_kinds: Kinds
 }
 
 impl World {
@@ -76,6 +81,8 @@ impl World {
         kinds: Kinds::empty()
         groups: List::empty()
         clock: 0
+        buses: List::empty()
+        bus_kinds: Kinds::empty()
     }
 
     /// A new entity, with no components.
