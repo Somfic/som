@@ -224,7 +224,6 @@ pub struct BloomPass {
     across_kernels: List<wgpu::Span>
     down_again_kernels: List<wgpu::Span>
     compose: wgpu::Span
-    back: wgpu::Span
     glowed: gpu::Texture<Vec4, gpu::Half>
 }
 
@@ -255,7 +254,6 @@ impl BloomPass {
             across_kernels
             down_again_kernels
             compose: wgpu::Span::new()
-            back: wgpu::Span::new()
             glowed: gpu.blank(1, 1)
         }
     }
@@ -328,15 +326,14 @@ impl<F: Target> pipeline::Pass<F> for BloomPass {
         }
         let glow = *(self.up.get(0) else return)
         let intensity = settings.intensity / chain_weight(scatter)
-        {
-            let glowed = &mut self.glowed
-            self.compose.fill(gpu, glowed, (p) => glowed_at(&picture, &glow, p, intensity))
-        }
-        let done = self.glowed
-        self.back.fill(gpu, frame.picture_mut(), (p) => done.get(p))
+        let mut glowed_now = self.glowed
+        self.compose.fill(gpu, &mut glowed_now, (p) => glowed_at(&picture, &glow, p, intensity))
+        // The glowing picture is the frame's from here on, and the one it was made from is what the next frame's is made into: handed over, not copied back, which was a pass over every pixel.
+        self.glowed = picture
+        *frame.picture_mut() = glowed_now
     }
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &F) -> f32? {
-        let mut total = self.compose.ms(gpu) + self.back.ms(gpu)
+        let mut total = self.compose.ms(gpu)
         for i in 0..LEVELS {
             let k = self.down_kernels.get_mut(i) else continue
             total += k.ms(gpu)
