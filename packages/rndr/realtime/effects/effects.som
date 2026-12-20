@@ -136,7 +136,13 @@ fn shade_sprite(g: Glow, u: &Sprites) -> Color<Linear, Translucent> {
     if g.heat <= 0.0 && r2 >= 1.0 { gpu::discard() }
     let mut shape = (1.0 - r2) * (1.0 - r2)
     let mut light = g.light
-    if g.heat > 0.0 {
+    let mut dust = g.dust
+    if g.heat <= 0.0 && g.ragged > 0.0 && g.opacity > 0.0 {
+        let (density, shade) = smoke_at(&g, r2)
+        if density <= 0.0 { gpu::discard() }
+        shape = density
+        dust = g.dust * shade
+    } else if g.heat > 0.0 {
         let (cover, heat) = flame_at(&g)
         if cover <= 0.0 { gpu::discard() }
         shape = cover
@@ -159,7 +165,7 @@ fn shade_sprite(g: Glow, u: &Sprites) -> Color<Linear, Translucent> {
         soft = (behind / g.radius.max(0.0001)).clamp(0.0, 1.0)
     }
     let hides = g.opacity * shape * soft
-    let light = light * (shape * soft) + g.dust * hides
+    let light = light * (shape * soft) + dust * hides
     linear(light.x, light.y, light.z).with_alpha(hides)
 }
 
@@ -194,6 +200,28 @@ fn flame_at(g: &Glow) -> (f32, f32) {
     let cover = left.smoothstep(0.0, 0.25)
     let core = (left * 1.8).clamp(0.0, 1.0)
     (cover, g.heat * (0.6 + 0.4 * core) * (1.0 - 0.3 * up))
+}
+
+/// How thick a puff of smoke is at the point `g` is at on its disc, `r2` the square of how far out that is, from 0 to 1, and how lit it is there: billows of
+/// noise warped by a coarser noise, turning slowly as it rises and thinning out to its edge and as it ages; lit more on top, where the sky's and the sun's
+/// light comes from, than underneath, and warmed by the fire under it while it's young.
+fn smoke_at(g: &Glow, r2: f32) -> (f32, f32) {
+    if r2 >= 1.0 { return (0.0, 0.0) }
+    let turn = g.seed + g.clock * 0.25
+    let (sin, cos) = (turn.sin(), turn.cos())
+    let at = vec2(g.corner.x * cos - g.corner.y * sin, g.corner.x * sin + g.corner.y * cos)
+    let q = vec3(at.x * 1.4, at.y * 1.4 - g.clock * 0.2, g.seed * 0.37)
+    let warp = noise::value(q * 0.6 + vec3(3.1, g.clock * 0.15, g.seed)) - 0.5
+    let warped = q + vec3(warp, warp * 0.6, 0.0) * 1.5
+    let n = noise::value(warped) * 0.65 + noise::value(warped * 2.07 + vec3(17.1, 3.7, 9.2)) * 0.35
+    let edge = 1.0 - r2.sqrt()
+    let density = (n * 1.5 - 0.6 + edge * 0.5 - g.age * 0.4 * g.ragged).smoothstep(0.05, 0.7)
+        * edge.smoothstep(0.0, 0.5)
+        * 0.8
+    // Lit from above: brighter the higher on the puff and the thinner it is there.
+    let up = g.corner.y * 0.5 + 0.5
+    let shade = 0.55 + 0.6 * up * (1.0 - 0.4 * density) + 0.5 * (1.0 - g.age).max(0.0) * (1.0 - up)
+    (density, shade)
 }
 
 /// How small a particle has to be to be added to the picture as a point of light by a kernel (`splat`), not drawn as a sprite: the longer half of it, in
