@@ -49,6 +49,11 @@ struct Glow {
     pub ragged: f32
     pub age: f32
     pub seed: f32
+    /// For a flame (hot and ragged): how hot it is now, in kelvin, and how many seconds it has lived, for the noise rising through it; the light it gives
+    /// at that heat, but for the colour of the heat (`kelvin`), which each pixel finds for its own. 0 for anything else.
+    pub heat: f32
+    pub clock: f32
+    pub tint: Vec3
 }
 
 /// A corner of the square the living particle this instance is drawn on, turned to face the eye. A dead one's corners are all in one place, behind
@@ -70,6 +75,9 @@ fn place_sprite(c: Corner, u: &Sprites) -> gpu::Vertex<Glow> {
                 ragged: 0.0
                 age: 0.0
                 seed: 0.0
+                heat: 0.0
+                clock: 0.0
+                tint: vec3(0.0, 0.0, 0.0)
             }
         }
     }
@@ -80,7 +88,14 @@ fn place_sprite(c: Corner, u: &Sprites) -> gpu::Vertex<Glow> {
     let speed = across_eye.length
     let mut up = camera.up
     let mut long = radius
-    if p.stretch > 0.0 && speed > 0.001 {
+    let flame = is_flame(p)
+    if flame {
+        // A tongue of flame stands up, leaning the way it goes, and is taller than it is wide.
+        let lean = vec3(0.0, 1.0, 0.0) + p.velocity * FLAME_LEAN
+        let upright = lean - camera.forward * lean.dot(camera.forward)
+        if upright.length > 0.001 { up = upright.normalized }
+        long = radius * FLAME_TALL
+    } else if p.stretch > 0.0 && speed > 0.001 {
         up = across_eye / speed
         long = radius + speed * p.stretch
     }
@@ -104,6 +119,9 @@ fn place_sprite(c: Corner, u: &Sprites) -> gpu::Vertex<Glow> {
             age: t
             // A number of its own for its noise: its slot, spread out.
             seed: (slot % 251) as f32 * 7.31
+            heat: if flame { p.heat * (1.0 - p.cooling * t) } else { 0.0 }
+            clock: p.age
+            tint: if flame { p.colour * (particles::fading(t) * through) } else { vec3(0.0, 0.0, 0.0) }
         }
     }
 }
@@ -113,9 +131,17 @@ fn place_sprite(c: Corner, u: &Sprites) -> gpu::Vertex<Glow> {
 /// much as it's smoke, its own colour in its place.
 fn shade_sprite(g: Glow, u: &Sprites) -> Color<Linear, Translucent> {
     let r2 = g.corner.dot(g.corner)
-    if r2 >= 1.0 { gpu::discard() }
+    if g.heat <= 0.0 && r2 >= 1.0 { gpu::discard() }
     let mut shape = (1.0 - r2) * (1.0 - r2)
-    if g.ragged > 0.0 {
+    let mut light = g.light
+    if g.heat > 0.0 {
+        let (cover, heat) = flame_at(&g)
+        if cover <= 0.0 { gpu::discard() }
+        shape = cover
+        // As bright as the fourth power of how hot it is here (Stefan–Boltzmann), its colour that of something that hot.
+        let warm = heat / g.heat.max(1.0)
+        light = g.tint * (kelvin(heat) as Vec3) * (warm * warm * warm * warm)
+    } else if g.ragged > 0.0 {
         let n = noise::value(vec3(g.corner.x * 2.5 + g.seed, g.corner.y * 2.5 - g.age * 4.0, g.seed * 0.37))
         let left = 1.0 - r2.sqrt() - g.ragged * (0.25 + 0.6 * g.age) * n
         if left <= 0.0 { gpu::discard() }
@@ -131,8 +157,41 @@ fn shade_sprite(g: Glow, u: &Sprites) -> Color<Linear, Translucent> {
         soft = (behind / g.radius.max(0.0001)).clamp(0.0, 1.0)
     }
     let hides = g.opacity * shape * soft
-    let light = g.light * (shape * soft) + g.dust * hides
+    let light = light * (shape * soft) + g.dust * hides
     linear(light.x, light.y, light.z).with_alpha(hides)
+}
+
+/// How much taller than wide a tongue of flame is drawn, and how much the way it goes leans it, in seconds of its speed.
+@const FLAME_TALL: f32 = 1.6
+@const FLAME_LEAN: f32 = 0.25
+
+/// Whether `p` is drawn as a tongue of flame: hot and ragged. An ember is hot and round, smoke ragged and cold.
+fn is_flame(p: particles::Particle) -> bool = p.heat > 0.0 && p.ragged > 0.0
+
+/// Noise of a few sizes added up, from 0 to 1, finer ones counting for less.
+fn fbm(p: Vec3) -> f32 = noise::value(p) * 0.55
+    + noise::value(p * 2.03 + vec3(17.1, 3.7, 9.2)) * 0.3
+    + noise::value(p * 4.1 + vec3(5.3, 29.9, 1.7)) * 0.15
+
+/// How much of a tongue of flame covers the point `g` is at on its card (from -1 to 1 each way, its foot at the bottom), from 0 to 1, and how hot it is
+/// there: a teardrop, round at its foot and pointed at its tip, its sides torn by noise that rises through it and warps as it goes, eaten away more as it
+/// ages. Hottest in its core and its foot, cooling to its edges and its tip.
+fn flame_at(g: &Glow) -> (f32, f32) {
+    let across = g.corner.x
+    let up = g.corner.y * 0.5 + 0.5
+    // Its noise rises through it, twisted by a coarser noise rising slower.
+    let rising = vec3(across * 0.8 + g.seed, up * 1.8 - g.clock * 2.6, g.seed * 0.37)
+    let twist = noise::value(rising * 0.6 + vec3(g.seed, g.clock * 1.1, 0.0)) - 0.5
+    let n = fbm(rising + vec3(twist * 1.6, 0.0, 0.0))
+    // Swaying more the higher up, as the noise pushes it.
+    let sideways = across + (n - 0.5) * 0.7 * up
+    let width = (up * 5.0).min(1.0).sqrt() * (1.0 - up).max(0.0).pow(0.7)
+    let inside = 1.0 - sideways.abs() / width.max(0.0001)
+    // Eaten into by the noise, and more of it as it ages: its tongues thin out and break up before it's gone.
+    let left = inside - (1.0 - n) * 0.45 * g.ragged - g.age * 0.3
+    let cover = left.smoothstep(0.0, 0.25)
+    let core = (left * 1.8).clamp(0.0, 1.0)
+    (cover, g.heat * (0.6 + 0.4 * core) * (1.0 - 0.3 * up))
 }
 
 /// How small a particle has to be to be added to the picture as a point of light by a kernel (`splat`), not drawn as a sprite: the longer half of it, in
