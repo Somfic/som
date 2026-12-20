@@ -228,6 +228,9 @@ pub struct GBuffer {
     /// Where each pixel of the picture at half its size was a frame before (`half_back`), and the frame it was found for, plus one: 0 for none yet.
     pub half_back: gpu::Image<gbuffer::HalfBack>
     pub half_back_made: u32
+    /// What each pixel of the picture at half its size shows (`half_points`), and the frame it was found for, plus one: 0 for none yet.
+    pub half_points: gpu::Image<gbuffer::Point>
+    pub half_points_made: u32
 }
 
 impl GBuffer {
@@ -243,9 +246,34 @@ impl GBuffer {
     ) -> gpu::Image<gbuffer::HalfBack> {
         if self.half_back_made != counter + 1 {
             self.half_back_made = counter + 1
-            self.surfaces.find_half_back(gpu, span, &self.previous, self.last_camera, camera, &mut self.half_back)
+            let points = self.half_points(gpu, span, camera.eye, counter)
+            self.surfaces.find_half_back(
+                gpu
+                span
+                &self.previous
+                self.last_camera
+                camera
+                &points
+                &mut self.half_back
+            )
         }
         self.half_back
+    }
+
+    /// What the surface each pixel of the picture at half its size shows is, seen from `eye` (`gbuffer::Surfaces::find_half_points`), found once
+    /// a frame, by the first pass to ask (timed by its `span`): `counter` says which frame this is, and `eye` is the frame's camera's.
+    pub fn half_points(
+        &mut self
+        gpu: &mut wgpu::Gpu
+        span: &mut wgpu::Span
+        eye: Vec3
+        counter: u32
+    ) -> gpu::Image<gbuffer::Point> {
+        if self.half_points_made != counter + 1 {
+            self.half_points_made = counter + 1
+            self.surfaces.find_half_points(gpu, span, eye, &mut self.half_points)
+        }
+        self.half_points
     }
 }
 
@@ -480,7 +508,9 @@ impl Frame {
                 rasteriser: @gbuffer::Rasteriser::new()
                 kinds: false
                 half_back: gpu.image(1, 1)
+                half_points: gpu.image(1, 1)
                 half_back_made: 0
+                half_points_made: 0
             }
             rays: Rays {
                 scene: gpu.upload(&ray::Scene::empty())
