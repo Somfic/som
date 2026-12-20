@@ -633,7 +633,7 @@ pub fn project(c: scene::Corner, draw: &Draw) -> gpu::Vertex<Passed> {
 
 /// A corner at `position`, which was at `before` a frame before and faces `normal` with its picture's across along `tangent`, as `view` sees it. What `project` and the skinned vertex shader both make: the first
 /// of the corner as it is in the model, the second where its joints have moved it.
-fn projected(
+pub fn projected(
     view: View
     position: Vec3
     before: Vec3
