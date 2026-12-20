@@ -1,3 +1,5 @@
+use rndr::gbuffer
+
 /// The corners of the `t`th triangle of the `i`th part of what was built, and the normal of its first.
 fn triangle_at(built: &structure::Built, i: usize, t: usize) -> (Vec3, Vec3, Vec3, Vec3) {
     let o = vec3(0.0, 0.0, 0.0)
@@ -503,7 +505,7 @@ fn a_roofed_tower_has_a_cone_of_slate_over_its_eaves_and_no_parapet() {
 
 @test
 fn the_levels_round_towers_are_roofed_and_the_square_ones_are_not() {
-    let plan = castle()
+    let plan = plan()
     let mut roofed = 0
     for tower in &plan.towers if tower.roof.rise > 0.0 { roofed += 1 }
     assert(roofed == 12, "the five round ones of the outer ward, three of the inner one, and the keep's four turrets")
@@ -512,7 +514,7 @@ fn the_levels_round_towers_are_roofed_and_the_square_ones_are_not() {
 
 @test
 fn the_whole_castle_is_built_wound_as_it_faces_with_a_wall_in_each_ward() {
-    let plan = castle()
+    let plan = plan()
     assert(plan.walls.len == 2, "an outer ward and an inner one")
     let built = plan.build(palette())
     assert(count(&built, Stone) > 10000, "a great deal of stone")
@@ -547,7 +549,7 @@ fn a_wall_that_runs_into_a_high_enough_tower_has_a_door_from_its_walk_into_it() 
 
 @test
 fn the_levels_walls_have_doors_from_their_walks_into_their_towers() {
-    let plan = castle()
+    let plan = plan()
     let mut doors = 0
     for tower in &plan.towers { doors += walk_doors(&plan.walls, tower).len }
     assert(doors >= 16, "into each of the towers the walls run into, from both sides")
@@ -598,15 +600,18 @@ fn the_level_is_breached_at_the_south_of_its_curve_and_nowhere_near_its_gate() {
     let breach = vec2(-48.0 + 30.0 * turn.cos(), 30.0 * turn.sin())
     let mut most: f32 = 0.0
     for dx in [-2.0, 0.0, 2.0] {
-        for dz in [-2.0, 0.0, 2.0] { most = most.max(damage(vec3(breach.x + dx, 9.0, breach.y + dz), &noise::Worked {})) }
+        for dz in [-2.0, 0.0, 2.0] {
+            most = most.max(damage(vec3(breach.x + dx, 9.0, breach.y + dz), &noise::Worked {}))
+        }
     }
     assert(most > 0.5, "badly damaged high up at the breach")
     assert(
-        damage(vec3(-23.0, 5.0, 0.0), &noise::Worked {}) == 0.0 && damage(vec3(-55.5, 20.0, 0.0), &noise::Worked {}) == 0.0
+        damage(vec3(-23.0, 5.0, 0.0), &noise::Worked {}) == 0.0
+            && damage(vec3(-55.5, 20.0, 0.0), &noise::Worked {}) == 0.0
         "the gate and the keep untouched"
     )
     assert(
-        castle().damage(vec3(breach.x, 9.0, breach.y)) == damage(vec3(breach.x, 9.0, breach.y), &noise::Worked {})
+        plan().damage(vec3(breach.x, 9.0, breach.y)) == damage(vec3(breach.x, 9.0, breach.y), &noise::Worked {})
         "the plan's damage is the level's"
     )
 }
@@ -649,7 +654,7 @@ fn a_door_onto_a_walk_is_not_a_gate_for_what_is_near_a_gate() {
 
 @test
 fn the_levels_garderobes_hang_off_the_outer_curtain_and_its_loops_keep_clear_of_them() {
-    let plan = castle()
+    let plan = plan()
     let mut only = Plan::new()
     let mut wall = Wall::around(square(30.0), WallStyle::curtain())
     wall.gate(vec2(30.0, 0.0), 3.6, 4.4)
@@ -734,7 +739,7 @@ fn the_levels_roofs_have_a_finial_on_their_peaks() {
 
 @test
 fn the_levels_stone_is_drawn_with_the_weathering_look_and_its_ground_and_timber_are_not() {
-    let palette = castle_materials().palette(&mut gbuffer::Rasteriser::new())
+    let palette = kit().palette(&mut gbuffer::Rasteriser::new())
     for m in &palette.materials {
         let weathered = m.name != "timber"
             && m.name != "iron"

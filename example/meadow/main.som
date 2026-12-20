@@ -1,5 +1,7 @@
 use som::io
 use tria
+use castle
+use structure
 
 // A valley with a stream, a winding path, grass, and a steep rocky hillside (after a screenshot of a hiking game): millions of real blades of grass (`rndr::grass`) bent by the wind, over ground made of
 // Poly Haven's CC0 textures (`download.sh` puts them and its boulders, rocks and shrubs in `assets/`), under an overcast sky. Tab gives the mouse to the camera (Escape takes it back), which W, A, S and D then
@@ -50,7 +52,7 @@ struct Kind {
 fn weights(terrain: grass::Terrain, x: f32, z: f32) -> [f32; 7] {
     let s = x - terrain.stream(z)
     let away = (x - terrain.path(z)).abs()
-    let gravel = 1.0 - grass::smooth(1.8, 3.8, s.abs())
+    let gravel = (1.0 - grass::smooth(1.8, 3.8, s.abs())) * (1.0 - grass::smooth(0.3, 2.0, terrain.raised(x, z)))
     let dirt = 1.0 - grass::smooth(0.7, 1.5, away)
     let rock = 1.0 - grass::smooth(0.5, 0.78, terrain.normal(x, z).y)
     // The edge of the path and the bank is rough at a few tens of centimetres, and not at a metre or two: that is the zigzag of a smooth edge cut on a grid.
@@ -222,6 +224,9 @@ fn main() {
             List::empty()
         }
     }
+    // `SOM_CASTLE=0` leaves the castle on the hill out.
+    let castle_text: string? = io::get_env("SOM_CASTLE")
+    if castle_text != "0" { castle_on_the_hill(&mut read, &mut game, terrain) }
     water(&mut read, terrain)
     let model = scene::Model::of(&mut game.cx.gpu, read, &[])
     println("ground: {model.triangles} triangles in {model.parts} parts")
@@ -307,6 +312,23 @@ fn main() {
         start = tree_at + vec3(2.5, 1.6, 2.5)
         look = tree_at + vec3(0.0, 3.5, 0.0)
     }
+    // On the path, up the valley from the hill, looking at the castle that stands on it; `castle_near` close below its gate, and `castle_high` from over the valley, looking down the way to it.
+    if view == "castle" {
+        let cz = terrain.keep.y + 170.0
+        let cx = terrain.path(cz)
+        start = vec3(cx, terrain.at(cx, cz) + 1.7, cz)
+        look = vec3(terrain.keep.x, terrain.keep.w + 14.0, terrain.keep.y)
+    }
+    if view == "castle_near" {
+        let cz = terrain.keep.y + 75.0
+        let cx = terrain.path(cz)
+        start = vec3(cx, terrain.at(cx, cz) + 1.7, cz)
+        look = vec3(terrain.keep.x, terrain.keep.w + 12.0, terrain.keep.y + 20.0)
+    }
+    if view == "castle_high" {
+        start = vec3(terrain.keep.x + 90.0, terrain.keep.w + 70.0, terrain.keep.y + 190.0)
+        look = vec3(terrain.keep.x, terrain.keep.w + 10.0, terrain.keep.y)
+    }
     if view == "stream" {
         let sx = terrain.stream(10.0) + 6.0
         start = vec3(sx, terrain.at(sx, 10.0) + 1.6, 10.0)
@@ -318,6 +340,15 @@ fn main() {
     world.add(eye, Eye { fly: Fly::new(camera, SPEED) })
     game.scripts.add<Eye>()
     game.run()
+}
+
+/// The castle of `packages/castle` on the flat top of the hill that ends the valley (`grass::Terrain::keep`), turned so that its gate looks down the valley, to where the path comes from, and put into `into`.
+fn castle_on_the_hill(into: &mut model::Model, game: &mut Game, terrain: grass::Terrain) {
+    let palette = castle::kit().palette(&mut game.cx.frame.gbuffer.rasteriser)
+    let mut built = castle::plan().build(palette)
+    // The plan has its gate towards +x, 47 metres from the middle of its two wards, at the origin: turned a quarter, towards +z, with the middle on the hill's.
+    built.placed(-1.5707964, vec3(terrain.keep.x, terrain.keep.w, terrain.keep.y + 47.0))
+    structure::add(into, &built) else e => println("couldn't build the castle: {e}")
 }
 
 /// The stream's water: a strip of water level along it, a little above its bed, dark and as smooth as glass, so that it shows the sky; where the ground is higher it isn't seen.

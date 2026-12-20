@@ -2,6 +2,7 @@ use som::io
 use tria
 use structure
 use materials
+use castle
 
 // The level a walking character is tried on (`crates/tools/testlevel` writes `level.gltf` and its pictures), drawn by the real-time renderer: a
 // flat floor of concrete tiles that goes to the horizon (5 km each way), and in a row across it, each in a lane of its own and a PBR material of its own, ramps of
@@ -105,14 +106,14 @@ fn main() {
     }
     // The castle behind the start, built from its plan and put in with the rest of the level, solid as it is.
     // `SOM_SEED=3` builds it of other stones, its holes and blocks laid otherwise.
-    let mut plan = castle()
+    let mut plan = castle::plan()
     let seed: string? = io::get_env("SOM_SEED")
     if seed {
         let n = i32::parse(seed) else 0
         plan.seed = n as f32
     }
     // What it is made of, from the library of materials, each drawn with its look (its stone weathered and laid in pieces as it is drawn).
-    let palette = castle_materials().palette(&mut game.cx.frame.gbuffer.rasteriser)
+    let palette = castle::kit().palette(&mut game.cx.frame.gbuffer.rasteriser)
     let built = plan.build(palette)
     structure::add(&mut read, &built) else e => println("couldn't build the castle: {e}")
     let mut sim = Simulation::new()
