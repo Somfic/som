@@ -1,0 +1,305 @@
+use som::io
+use tria
+
+// A valley with a stream, a winding path, grass, and a steep rocky hillside (after a screenshot of a hiking game): millions of real blades of grass (`rndr::grass`) bent by the wind, over ground made of
+// Poly Haven's CC0 textures (`download.sh` puts them and its boulders, rocks and shrubs in `assets/`), under an overcast sky. Tab gives the mouse to the camera (Escape takes it back), which W, A, S and D then
+// fly (Space up, Shift down, Control faster); F1 shows the debug screen, where the Scene panel's Meadow has the blades' height, width, density and the wind. `SOM_HOUR=17` sets the time of day,
+// `SOM_SHOT=meadow.png` saves the picture after `SOM_FRAMES` frames and quits, `SOM_GRASS=0` leaves the grass out (to see what it costs), and `SOM_GRASS_RADIUS=100` how far from the camera there are blades
+// (60 metres to begin with).
+
+/// How fast the camera flies, in metres a second.
+@const SPEED: f32 = 4.0
+
+/// The ground: a grid of this many squares across, from -`EXTENT` to `EXTENT` metres each way, fine in the middle (a fifth of a metre) and coarse at the edge (7 metres), where the mountains are.
+@const GRID: i32 = 1200
+@const EXTENT: f32 = 2000.0
+@const MIDDLE: f32 = 110.0
+
+/// How high the water of the stream stands, in metres.
+@const WATER_LEVEL: f32 = -0.3
+
+/// A file beside this one, when run from the repository or from here, if it is there.
+fn beside(name: string) -> string? {
+    for dir in ["example/meadow", "."] {
+        let path = "{dir}/{name}"
+        return path if io::File::exists(path)
+    }
+    none
+}
+
+/// Where grid line `k` of `GRID` is, in metres.
+fn line(k: i32) -> f32 {
+    let u = (k as f32 / (GRID as f32 * 0.5)) - 1.0
+    u * (MIDDLE + (EXTENT - MIDDLE) * u * u)
+}
+
+/// What each kind of ground is: its pictures in `assets/textures/` (colour, normal map and the `arm` picture, with occlusion, roughness and metal in it), how it is tinted, how many metres a repeat of its pictures is, and how
+/// rough it is.
+struct Kind {
+    pub folder: string
+    pub tint: Vec3
+    pub metres: f32
+}
+
+/// How much each kind of ground is at (`x`, `z`): soil under the grass, the path's dirt, the stream's gravel and bare rock where it is steep.
+fn weights(terrain: grass::Terrain, x: f32, z: f32) -> [f32; 4] {
+    let s = x - terrain.stream(z)
+    let gravel = 1.0 - grass::smooth(1.8, 3.8, s.abs())
+    let dirt = 1.0 - grass::smooth(0.5, 1.3, (x - terrain.path(z)).abs())
+    let rock = 1.0 - grass::smooth(0.5, 0.78, terrain.normal(x, z).y)
+    let ragged = 0.3 * (x * 3.7 + z * 1.9).sin() * (z * 4.3 - x * 2.1).sin()
+    [0.55, dirt * 1.3 + ragged, gravel * 1.2 + ragged, rock * 1.5]
+}
+
+/// A material of the pictures in `folder`, put in `into`: its place among its materials.
+fn material_of(into: &mut model::Model, folder: string, tint: Vec3) -> usize!{
+    let first = into.pictures.len
+    for name in ["Diffuse", "nor_gl", "arm"] {
+        let path = "{folder}/{name}.jpg"
+        let read = image::Image::load(path)?
+        into.pictures.push(model::Picture { name: path, image: read })
+    }
+    let mut pbr = model::gltf::Material::new()
+    pbr.name = folder
+    pbr.base_color_factor = vec4(tint.x, tint.y, tint.z, 1.0)
+    pbr.base_color_texture = model::gltf::TextureRef { index: first, tex_coord: 0, transform: none }
+    pbr.normal_texture = model::gltf::NormalTexture { index: first + 1, tex_coord: 0, scale: 1.0, transform: none }
+    pbr.occlusion_texture = model::gltf::OcclusionTexture {
+        index: first + 2
+        tex_coord: 0
+        strength: 1.0
+        transform: none
+    }
+    pbr.metallic_roughness_texture = model::gltf::TextureRef { index: first + 2, tex_coord: 0, transform: none }
+    pbr.metallic_factor = 1.0
+    pbr.roughness_factor = 1.0
+    let at = into.materials.len
+    into.materials.push(model::Material { pbr })
+    at
+}
+
+/// The ground as a model: four meshes, each of the triangles one kind of ground is most of, with the pictures of that kind.
+fn ground(terrain: grass::Terrain, assets: string) -> model::Model!{
+    let mut read = model::Model {
+        meshes: List::empty()
+        materials: List::empty()
+        pictures: List::empty()
+        lamps: List::empty()
+        skeleton: none
+        clips: List::empty()
+    }
+    let kinds = [
+        Kind { folder: "{assets}/textures/forest_ground_04", tint: vec3(0.45, 0.8, 0.3), metres: 5.0 }
+        Kind { folder: "{assets}/textures/dirt_floor", tint: vec3(0.62, 0.6, 0.58), metres: 2.5 }
+        Kind { folder: "{assets}/textures/ganges_river_pebbles", tint: vec3(1.0, 1.0, 1.0), metres: 2.5 }
+        Kind { folder: "{assets}/textures/rocks_ground_01", tint: vec3(1.0, 0.95, 0.9), metres: 4.0 }
+    ]
+    let across = GRID + 1
+    // Every grid point's height and normal, once.
+    let mut heights: List<f32> = List::with_capacity((across * across) as usize)
+    for row in 0..across {
+        for column in 0..across {
+            heights.push(terrain.at(line(column), line(row)))
+        }
+    }
+    let mut meshes: List<model::Mesh> = List::empty()
+    for k in 0..4 {
+        let kind = &kinds[k]
+        let material = material_of(&mut read, Share::share(&kind.folder), kind.tint)?
+        meshes.push(
+            model::Mesh {
+                name: "ground {k}"
+                material
+                positions: List::empty()
+                normals: List::empty()
+                uvs: List::empty()
+                indices: List::empty()
+            }
+        )
+    }
+    // Where each grid point is in each mesh, once it is there.
+    let mut at: List<u32> = List::with_capacity((across * across * 4) as usize)
+    for _i in 0..across * across * 4 { at.push(4294967295) }
+    for row in 0..GRID {
+        for column in 0..GRID {
+            let corners = [
+                (column, row)
+                (column, row + 1)
+                (column + 1, row)
+                (column + 1, row)
+                (column, row + 1)
+                (column + 1, row + 1)
+            ]
+            for t in 0..2 {
+                let (ax, az) = corners[t * 3]
+                let (bx, bz) = corners[t * 3 + 1]
+                let (cx, cz) = corners[t * 3 + 2]
+                let mx = (line(ax) + line(bx) + line(cx)) / 3.0
+                let mz = (line(az) + line(bz) + line(cz)) / 3.0
+                let w = weights(terrain, mx, mz)
+                let mut best: usize = 0
+                let mut top = w[0]
+                for k in 1..4 if w[k] > top { best = k; top = w[k] }
+                let metres = kinds.get_ref(best) else continue
+                for corner in [(ax, az), (bx, bz), (cx, cz)] {
+                    let (gx, gz) = corner
+                    let slot = ((gz * across + gx) * 4) as usize + best
+                    let known = *(at.get(slot) else continue)
+                    let mesh = meshes.get_mut(best) else continue
+                    if known == 4294967295 {
+                        let x = line(gx)
+                        let z = line(gz)
+                        let y = *(heights.get((gz * across + gx) as usize) else continue)
+                        let cell = at.get_mut(slot) else continue
+                        *cell = mesh.positions.len as u32
+                        mesh.positions.push(vec3(x, y, z))
+                        mesh.normals.push(terrain.normal(x, z))
+                        mesh.uvs.push(vec2(x / metres.metres, z / metres.metres))
+                    }
+                    let now = *(at.get(slot) else continue)
+                    mesh.indices.push(now)
+                }
+            }
+        }
+    }
+    for mesh in meshes { if mesh.indices.len > 0 { read.meshes.push(mesh) } }
+    read
+}
+
+fn main() {
+    let assets = beside("assets") else {
+        println("no assets: run example/meadow/download.sh")
+        return
+    }
+    let mut game = Game::open("meadow", 1280, 720)
+    game.dev.shown = false
+    game.cx.gpu.set_owner("meadow")
+    game.status = "Tab: mouse look, W A S D to fly"
+    game.screenshot_file = "meadow.png"
+    // The valley is open sky: its light is the sky's, which light probes 150 metres apart can't tell from inside it.
+    game.cx.frame.settings.global_illumination = realtime::GlobalIllumination::Sky
+    let terrain = grass::Terrain::valley()
+    let mut read = ground(terrain, assets) else e => {
+        println("couldn't make the ground: {e}")
+        return
+    }
+    // `SOM_PROPS=0` leaves the rocks and shrubs out, which makes it load in a moment: for trying the sky or the ground.
+    let props_text: string? = io::get_env("SOM_PROPS")
+    if props_text != "0" {
+        dress(&mut read, terrain, assets) else e => println("couldn't dress the valley: {e}")
+    }
+    water(&mut read, terrain)
+    let model = scene::Model::of(&mut game.cx.gpu, read, &[])
+    println("ground: {model.triangles} triangles in {model.parts} parts")
+    let world = &mut game.world
+    let level = world.spawn()
+    world.add(level, ecs::Name::of("Ground"))
+    world.add(level, Transform::identity())
+    world.add(level, Level { model })
+
+    // Overcast and bright: a thick layer of cloud, a little haze.
+    let sky_entity = world.first<Atmosphere>() else return
+    {
+        let air = world.get_mut<Atmosphere>(sky_entity) else return
+        air.hour = 12.0
+        air.haze = 0.3
+        air.read_env()
+    }
+    {
+        let clouds = world.get_mut<Clouds>(sky_entity) else return
+        // `SOM_COVER=0.6` and `SOM_DENSITY=1` set how much of the sky the clouds cover and how thick they are.
+        let cover_text: string? = io::get_env("SOM_COVER")
+        clouds.settings.cover = if cover_text { f32::parse(cover_text) else 0.7 } else { 0.7 }
+        let density_text: string? = io::get_env("SOM_DENSITY")
+        clouds.settings.density = if density_text { f32::parse(density_text) else 1.0 } else { 1.0 }
+        if !clouds.read_env() { let _gone = world.remove<Clouds>(sky_entity) }
+    }
+
+    let grass_text: string? = io::get_env("SOM_GRASS")
+    if grass_text != "0" {
+        let radius_text: string? = io::get_env("SOM_GRASS_RADIUS")
+        let radius = if radius_text { f32::parse(radius_text) else 90.0 } else { 90.0 }
+        let field = world.spawn()
+        world.add(field, ecs::Name::of("Meadow"))
+        world.add(field, Transform::identity())
+        let mut meadow = Meadow::new(&mut game.cx.gpu, terrain, radius)
+        meadow.grass.height = 0.5
+        world.add(field, meadow)
+    }
+
+    // On the path, a little above it, looking up the valley; `SOM_VIEW=hill` on the hillside looking across it, `high` over the valley, `stream` at the water.
+    let view: string? = io::get_env("SOM_VIEW")
+    let z = 0.0
+    let x = terrain.path(z)
+    let mut start = vec3(x, terrain.at(x, z) + 1.7, z)
+    let mut look = start + vec3(0.1, -0.1, -1.0)
+    if view == "hill" {
+        let hx = terrain.stream(-10.0) + 24.0
+        start = vec3(hx, terrain.at(hx, -10.0) + 1.7, -10.0)
+        look = vec3(hx + 20.0, terrain.at(hx + 20.0, -30.0) - 3.0, -40.0)
+    }
+    if view == "high" {
+        start = vec3(terrain.path(60.0), 45.0, 80.0)
+        look = vec3(terrain.path(-30.0) + 10.0, 5.0, -60.0)
+    }
+    // Into the low sun of `SOM_HOUR=17`, from grass height: for the light that comes through the blades.
+    if view == "sun" {
+        let sx = terrain.stream(0.0) + 14.0
+        start = vec3(sx, terrain.at(sx, 0.0) + 0.7, 0.0)
+        look = vec3(sx, terrain.at(sx, 30.0) + 2.0, 30.0)
+    }
+    if view == "stream" {
+        let sx = terrain.stream(10.0) + 6.0
+        start = vec3(sx, terrain.at(sx, 10.0) + 1.6, 10.0)
+        look = vec3(terrain.stream(-10.0), 0.0, -12.0)
+    }
+    let camera = gpu::Camera::looking(start, look).range(0.05, 6000.0)
+    let eye = world.spawn()
+    world.add(eye, ecs::Name::of("Camera"))
+    world.add(eye, Eye { fly: Fly::new(camera, SPEED) })
+    game.scripts.add<Eye>()
+    game.run()
+}
+
+/// The stream's water: a strip of water level along it, a little above its bed, dark and as smooth as glass, so that it shows the sky; where the ground is higher it isn't seen.
+mod fn water(into: &mut model::Model, terrain: grass::Terrain) {
+    let mut pbr = model::gltf::Material::new()
+    pbr.name = "water"
+    pbr.base_color_factor = vec4(0.03, 0.07, 0.07, 1.0)
+    pbr.metallic_factor = 0.0
+    pbr.roughness_factor = 0.05
+    let material = into.materials.len
+    into.materials.push(model::Material { pbr })
+    let mut mesh = model::Mesh {
+        name: "water"
+        material
+        positions: List::empty()
+        normals: List::empty()
+        uvs: List::empty()
+        indices: List::empty()
+    }
+    let rows = 300
+    let columns = 8
+    for row in 0..rows + 1 {
+        let z = -450.0 + row as f32 * 3.0
+        for column in 0..columns + 1 {
+            let s = -8.0 + column as f32 * 16.0 / columns as f32
+            mesh.positions.push(vec3(terrain.stream(z) + s, WATER_LEVEL, z))
+            mesh.normals.push(vec3(0.0, 1.0, 0.0))
+            mesh.uvs.push(vec2(s * 0.3, z * 0.3))
+        }
+    }
+    let across = (columns + 1) as u32
+    for row in 0..rows {
+        for column in 0..columns {
+            let a = row as u32 * across + column as u32
+            mesh.indices.push(a)
+            mesh.indices.push(a + across)
+            mesh.indices.push(a + 1)
+            mesh.indices.push(a + 1)
+            mesh.indices.push(a + across)
+            mesh.indices.push(a + across + 1)
+        }
+    }
+    into.meshes.push(mesh)
+}
