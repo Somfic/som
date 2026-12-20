@@ -3285,3 +3285,34 @@ fn an_emitter_emits_whole_particles_and_owes_the_rest() {
     let (backwards, _) = owing(-5.0, 1.0, 0.0)
     assert(backwards == 0, "a rate below none emits none")
 }
+
+@test
+fn a_status_effect_makes_as_many_particles_over_the_frames_as_its_rate_says() {
+    // 50 a second in frames of a 60th: less than one a frame, rolled, so that a thousand frames make about 833.
+    let mut total: u32 = 0
+    for frame in 0..1000 { total += count_of(50.0, 1.0 / 60.0, frame as u64, 7) }
+    assert(total > 760 && total < 910, "about 833")
+    // And a rate that is a whole number of them a frame makes exactly that.
+    assert(count_of(120.0, 1.0 / 60.0, 5, 3) == 2, "two a frame")
+}
+
+@test
+fn a_reaction_is_named_for_what_it_used_up_and_what_did() {
+    let steam = reaction_name(spells::Status::Wet, vitals::Element::Fire)
+    assert(steam.starts_with(&"Steam"), "steam")
+    let frozen = reaction_name(spells::Status::Wet, vitals::Element::Frost)
+    assert(frozen.starts_with(&"Frozen"), "frozen")
+    let melted = reaction_name(spells::Status::Frozen, vitals::Element::Fire)
+    assert(melted.starts_with(&"Melted"), "melted")
+}
+
+@test
+fn a_game_with_spells_calls_the_keys_then_the_spells_then_the_bolts_then_the_fires() {
+    let mut scripts = Scripts::new()
+    scripts.add_magic()
+    let costs = scripts.costs()
+    assert(costs.len == 4, "four kinds")
+    let first = costs.get(0) else @fail "none"
+    let second = costs.get(1) else @fail "no second"
+    assert(first.name.ends_with(&"CastKeys") && second.name.ends_with(&"Magic"), "keys, then the spells")
+}
