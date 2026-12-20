@@ -107,6 +107,9 @@ fn blurred(
     vec4(total / weight, radius, centre.z, centre.w)
 }
 
+/// How near the shares of the sun the four pixels round one are to be taken as the same, when it's blown up (`upsampled`): less than a step of a byte.
+@const SAME_SEEN: f32 = 0.003
+
 /// The picture's pixel `p`: how much of the sun reaches it, from the half size image `from`: the four pixels of it nearest, each by how near, and only those of the same surface (the
 /// plane the pixel is in, the way it faces) as `blurred` has them, so a shadow doesn't run over an edge. The nearest alone where none is.
 fn upsampled(
@@ -120,16 +123,29 @@ fn upsampled(
     height: f32
 ) -> Vec4 {
     if surfaces.part(p) == 0 { return vec4(1.0, 1.0, 1.0, 1.0) }
-    let position = surfaces.position(p)
-    let away = position - eye
-    let mut normal = surfaces.normal(p).normalized
-    if normal.dot(away) > 0.0 { normal = -normal }
-    let far = away.length
     // A pixel of the half size image is the picture's at twice its place, so the picture's pixel `p` is at half of it in that.
     let x = p.x as f32 * 0.5
     let y = p.y as f32 * 0.5
     let x0 = x.floor()
     let y0 = y.floor()
+    // Where the four round it see as much of the sun, as nearly everywhere but the edges of shadows does, whichever of them it takes after gives that: its
+    // own place and facing, which say which, aren't read.
+    let corner = vec2i(x0 as i32, y0 as i32)
+    let a = values.get(corner).x
+    let b = values.get(corner + vec2i(1, 0)).x
+    let c = values.get(corner + vec2i(0, 1)).x
+    let d = values.get(corner + vec2i(1, 1)).x
+    let low = a.min(b).min(c.min(d))
+    let high = a.max(b).max(c.max(d))
+    if high - low < SAME_SEEN {
+        let seen = (low + high) * 0.5
+        return vec4(seen, seen, seen, 1.0)
+    }
+    let position = surfaces.position(p)
+    let away = position - eye
+    let mut normal = surfaces.normal(p).normalized
+    if normal.dot(away) > 0.0 { normal = -normal }
+    let far = away.length
     let fx = x - x0
     let fy = y - y0
     let mut total = 0.0
