@@ -187,8 +187,6 @@ pub struct SunSoft {
     settle: wgpu::Span
     held: SoftHeld
     seen: realtime::Fingerprint
-    /// What the lamps were (`realtime::light_print`): the average of the sun's share is thrown away when they change.
-    lit: u64
     last_sun: Vec3
 }
 
@@ -203,7 +201,6 @@ impl SunSoft {
             held: SoftHeld { map: gpu.depth_map(1, 1, 1), cascades: realtime::SunCascades::empty(), step: 1.0 }
             seen: realtime::Fingerprint { triangles: 0, parts: 0, low: vec3(0.0, 0.0, 0.0), high: vec3(0.0, 0.0, 0.0) }
             last_sun: vec3(0.0, 1.0, 0.0)
-            lit: 0
         }
     }
 }
@@ -273,14 +270,12 @@ impl pipeline::Pass<realtime::Frame> for SunSoft {
         // model is not what it was. Then blown up to the picture's size, by the blurred image's depths and normals.
         let now = realtime::Fingerprint::of(model)
         let towards = frame.shadows.cascades.towards
-        let lit = realtime::light_print(&frame.lights)
+        // Only the sun's way changes its shadow: not the lamps, which a fire's flicker would otherwise have thrown it away for every frame.
         let changed = !self.seen.is(&now)
-            || self.lit != lit
             || towards.x != self.last_sun.x
             || towards.y != self.last_sun.y
             || towards.z != self.last_sun.z
         self.seen = now
-        self.lit = lit
         self.last_sun = towards
         let mut step = gpu.step(&mut frame.shadows.sun_history, frame.counter, wide, high)
         if changed { step.invalidate() }

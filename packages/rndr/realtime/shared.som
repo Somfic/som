@@ -68,32 +68,58 @@ impl Fingerprint {
     }
 }
 
-/// What the lights are, as one number: where each is, which way it shines, its colour and how bright, how far it reaches and its cone, with the
-/// number of them. Not what any one is, but whether any of them is not what it was, which a lamp switched on or off, or a sun that moves, is: what a pass that
-/// averages the light over frames goes by to throw the average away, as the light it kept is no longer what is there.
-pub fn light_print(lights: &List<scene::Light>) -> u64 {
-    let mut h: u64 = 0xcbf29ce484222325 +% lights.len as u64
-    for lamp in lights {
-        for x in [
-            lamp.kind as f32
-            lamp.position.x
-            lamp.position.y
-            lamp.position.z
-            lamp.direction.x
-            lamp.direction.y
-            lamp.direction.z
-            lamp.color.r
-            lamp.color.g
-            lamp.color.b
-            lamp.intensity
-            lamp.range
-            lamp.inner_cosine
-            lamp.outer_cosine
-        ] {
-            h = (h ^ ((x * 4096.0) as i64 as u64)) *% 0x100000001b3
+/// The lights a pass that averages their light over frames last went by: what it asks, each frame, whether the lights are so far from (`changed`), that the average
+/// it kept is no longer what is there, and is thrown away. A lamp put out or lit, or one more or fewer, is; one moved half a metre, or twice as bright or as dim, or another colour;
+/// a sun that turns. A flicker, the light a fire gives from one frame to the next, isn't: the average takes it in, where a fingerprint of every light, as this was, changed
+/// on every frame there was a fire, and nothing that averages had a frame before to go by.
+pub struct LightsSeen {
+    lights: List<scene::Light>
+}
+
+impl LightsSeen {
+    /// One that has seen no lights, and so finds whatever there is a change.
+    pub fn new() -> LightsSeen = LightsSeen { lights: List::empty() }
+
+    /// Whether `lights` are so far from those last seen as to throw an average away.
+    pub fn differs(&self, lights: &List<scene::Light>) -> bool {
+        if lights.len != .lights.len { return true }
+        for i in 0..lights.len {
+            let now = lights.get(i) else return true
+            let then = .lights.get(i) else return true
+            if far_from(*now, *then) { return true }
         }
+        false
     }
-    h
+
+    /// `differs`, and if they do, `lights` are those seen from now on: a lamp carried slowly is a change each half metre, not never.
+    pub fn changed(&mut self, lights: &List<scene::Light>) -> bool {
+        if !self.differs(lights) { return false }
+        .lights = List::with_capacity(lights.len)
+        for lamp in lights { .lights.push(lamp) }
+        true
+    }
+}
+
+/// How far a lamp moves, in metres, before the light averaged over frames is no longer of it.
+@const LAMP_MOVED: f32 = 0.5
+
+/// Each of `c`'s red, green and blue as a share of the most of them.
+fn shares(c: Color<Linear>) -> Vec3 = vec3(c.r, c.g, c.b) / c.r.max(c.g).max(c.b).max(0.0001)
+
+/// Whether `now` is another light than `then`, as `LightsSeen` goes by.
+fn far_from(now: scene::Light, then: scene::Light) -> bool {
+    if now.kind != then.kind { return true }
+    if (now.position - then.position).length > LAMP_MOVED { return true }
+    if now.direction.dot(then.direction) < 0.999 { return true }
+    let bright = now.intensity * now.color.r.max(now.color.g).max(now.color.b)
+    let was = then.intensity * then.color.r.max(then.color.g).max(then.color.b)
+    if (bright > 0.0) != (was > 0.0) { return true }
+    if bright > 0.0 && (bright > was * 2.0 || bright < was * 0.5) { return true }
+    // The colour as a share of its brightest, which a flicker doesn't change.
+    let hue = shares(now.color) - shares(then.color)
+    if hue.x.abs() > 0.2 || hue.y.abs() > 0.2 || hue.z.abs() > 0.2 { return true }
+    if now.range > then.range * 1.5 || now.range < then.range / 1.5 { return true }
+    (now.inner_cosine - then.inner_cosine).abs() > 0.02 || (now.outer_cosine - then.outer_cosine).abs() > 0.02
 }
 
 /// What a pass that made one image made, for the pipeline's viewer (`pipeline::Observer`).

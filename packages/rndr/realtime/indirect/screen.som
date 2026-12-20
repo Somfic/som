@@ -558,8 +558,8 @@ pub struct ScreenProbes {
     seen: realtime::Fingerprint
     sun: Vec3
     kind: i32
-    /// What the lights were (`realtime::light_print`): the probes' light is thrown away when they change.
-    lit: u64
+    /// The lights it went by (`realtime::LightsSeen`): what it kept is thrown away when they change.
+    lights_seen: realtime::LightsSeen
 }
 
 impl ScreenProbes {
@@ -585,7 +585,7 @@ impl ScreenProbes {
             seen: realtime::Fingerprint { triangles: 0, parts: 0, low: vec3(0.0, 0.0, 0.0), high: vec3(0.0, 0.0, 0.0) }
             sun: vec3(0.0, 1.0, 0.0)
             kind: 0
-            lit: 0
+            lights_seen: realtime::LightsSeen::new()
         }
     }
 }
@@ -606,16 +606,15 @@ impl pipeline::Pass<realtime::Frame> for ScreenProbes {
         let mut step0 = gpu.step(&mut self.history0, frame.counter)
         let mut step1 = gpu.step(&mut self.history1, frame.counter)
         let mut step2 = gpu.step(&mut self.history2, frame.counter)
-        let lit = realtime::light_print(&frame.lights)
+        let relit = self.lights_seen.changed(&frame.lights)
         // Where the camera moved the tiles are over other surfaces: each probe takes what the probes had where its surface was.
         gpu.fit_points(&mut self.placed1)
         gpu.fit_points(&mut self.placed2)
         gpu.fit_points(&mut self.shared0)
-        let fresh = step0.fresh || step1.fresh || step2.fresh || !self.seen.is(&now) || self.lit != lit
+        let fresh = step0.fresh || step1.fresh || step2.fresh || !self.seen.is(&now) || relit
         let least = 1.0 / step0.frames as f32
         let retuned = frame.sky.light.way.dot(self.sun) < PROBE_MOVED || frame.sky.kind != self.kind
         self.seen = now
-        self.lit = lit
         self.sun = frame.sky.light.way
         self.kind = frame.sky.kind
         let width = frame.gbuffer.surfaces.width as i32

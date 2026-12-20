@@ -27,8 +27,8 @@ pub struct Diffusion {
     smoothed: gpu::Texture<Vec4, gpu::Half>
     held: direct::LightHeld
     seen: realtime::Fingerprint
-    /// What the lights were (`realtime::light_print`): the average of the light is thrown away when they change.
-    lit: u64
+    /// The lights it went by (`realtime::LightsSeen`): what it kept is thrown away when they change.
+    lights_seen: realtime::LightsSeen
 }
 
 impl Diffusion {
@@ -43,7 +43,7 @@ impl Diffusion {
             smoothed: gpu.blank(1, 1)
             held: direct::LightHeld { materials: gpu.buffer(1), lights: gpu.buffer(1) }
             seen: realtime::Fingerprint { triangles: 0, parts: 0, low: vec3(0.0, 0.0, 0.0), high: vec3(0.0, 0.0, 0.0) }
-            lit: 0
+            lights_seen: realtime::LightsSeen::new()
         }
     }
 }
@@ -70,13 +70,12 @@ impl pipeline::Pass<realtime::Frame> for Diffusion {
         gpu.fit_points(&mut self.light)
         gpu.fit_points(&mut self.raw)
         gpu.fit_points(&mut self.smoothed)
-        let lit = realtime::light_print(&frame.lights)
+        let relit = self.lights_seen.changed(&frame.lights)
         let mut step = gpu.step(&mut frame.output.subsurface, frame.counter)
-        if !self.seen.is(&now) || self.lit != lit { step.invalidate() }
+        if !self.seen.is(&now) || relit { step.invalidate() }
         let fresh = step.fresh
         let limit = step.frames as f32
         self.seen = now
-        self.lit = lit
         let eye = frame.camera.eye
         let camera = frame.camera
         let last_camera = frame.gbuffer.last_camera
