@@ -210,25 +210,15 @@ impl Gpu {
         spare
     }
 
-    /// Copies all of texture `from` to `to`, of the same size and format.
-    mod fn copy_texture(&mut self, from: u32, to: u32, width: i32, height: i32) {
-        let from_at = (from as usize) -% 1
-        let to_at = (to as usize) -% 1
-        return if from_at >= MAX_LOADED || to_at >= MAX_LOADED
-        let encoder = self.encoder()
-        let source = WGPUTexelCopyTextureInfo {
-            texture: self.textures[from_at]
-            aspect: WGPUTextureAspect::All
-            ..WGPUTexelCopyTextureInfo::INIT
+    /// Makes `texture` its spare `spare`, which an `update` filled, and what it was the spare's: handed over where it was copied back, a pass
+    /// over every pixel. Whatever kept the texture as it was (a copy of its handle) keeps that, not what the update made: only the one handed
+    /// `texture` has it.
+    mod fn take_spare<T: gpu::Texel, S: gpu::Holds<T>>(&mut self, texture: &mut gpu::Texture<T, S>, spare: u32) {
+        let was = texture.id
+        for d in self.drawables.as_slice_mut() if d.id == spare {
+            d.spare = was
         }
-        let destination = WGPUTexelCopyTextureInfo {
-            texture: self.textures[to_at]
-            aspect: WGPUTextureAspect::All
-            ..WGPUTexelCopyTextureInfo::INIT
-        }
-        let extent = WGPUExtent3D { width: width as u32, height: height as u32, depth_or_array_layers: 1 }
-        wgpu_command_encoder_copy_texture_to_texture(encoder, &source, &destination, &extent)
-        self.written_in(to, self.frames + 1)
+        texture.id = spare
     }
 
     /// Marks the texture `id` written by a kernel or a copy in frame `stamp`, a frame plus one.
