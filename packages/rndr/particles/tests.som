@@ -30,7 +30,7 @@ fn a_particle_rises_slows_and_ages() {
     p.velocity = vec3(1.0, 0.0, 0.0)
     p.drag = 2.0
     p.rise = 3.0
-    p = moved(p, 0.1, 0.0)
+    p = joined(moved(p.motion(), p.look(), 0.1, 0.0), p.look())
     assert(near(p.age, 0.1), "it's older by the step: {p.age}")
     assert(p.velocity.y > 0.0, "heat pushes it up: {p.velocity.y}")
     assert(p.velocity.x < 1.0 && p.velocity.x > 0.0, "drag slows it: {p.velocity.x}")
