@@ -89,6 +89,8 @@ pub struct Sight {
     pub scale: f32
     pub near: f32
     pub tolerance: f32
+    /// How big a pixel is in the world, for a view that is the same size everywhere (a shadow map's): an error is seen when it is more than this, at any distance. 0 for a camera's view, where the distance says.
+    pub texel: f32
 }
 
 impl Sight {
@@ -114,13 +116,15 @@ impl Sight {
             scale: height * gpu::Camera::FOCAL * 0.5
             near: camera.near
             tolerance: TOLERANCE
+            texel: 0.0
         }
     }
 
-    /// The same eye, seeing what the box of clip space of `view_projection` holds: what a shadow map looks at, the way the camera sees what's in it.
-    pub fn through(&self, view_projection: Mat4) -> Sight {
+    /// What a shadow map of texels `texel` across (in the world) sees, the box of clip space of `view_projection`: what is in it, and as rough as a texel can tell. It doesn't depend on where the camera is.
+    pub fn shadow(&self, view_projection: Mat4, texel: f32) -> Sight {
         let mut s = *self
         s.planes = frustum(view_projection)
+        s.texel = texel
         s
     }
 }
@@ -140,10 +144,11 @@ fn moved(sphere: Vec4, p: Placed) -> Vec4 {
     vec4(at.x, at.y, at.z, sphere.w * p.scale)
 }
 
-/// How many pixels off `error` is at `sphere` from `eye`.
-fn projected(error: f32, sphere: Vec4, eye: Vec3, scale: f32, near: f32) -> f32 {
-    let distance = ((sphere.xyz - eye).length - sphere.w).max(near)
-    error / distance * scale
+/// How many pixels off `error` is at `sphere`, from where `sight` is.
+fn projected(error: f32, sphere: Vec4, sight: Sight) -> f32 {
+    if sight.texel > 0.0 { return error / sight.texel }
+    let distance = ((sphere.xyz - sight.eye).length - sphere.w).max(sight.near)
+    error / distance * sight.scale
 }
 
 /// Whether any of `sphere` is inside the frustum.
@@ -161,8 +166,8 @@ fn drawn(c: Packed, p: Placed, sight: Sight) -> bool {
     let tolerance = sight.tolerance * p.detail
     let parent = moved(c.parent, p)
     let own = moved(c.own, p)
-    let rough = projected(c.parent_error * p.scale, parent, sight.eye, sight.scale, sight.near) > tolerance
-    let fine = projected(c.own_error * p.scale, own, sight.eye, sight.scale, sight.near) <= tolerance
+    let rough = projected(c.parent_error * p.scale, parent, sight) > tolerance
+    let fine = projected(c.own_error * p.scale, own, sight) <= tolerance
     rough && fine && inside(sight.planes, moved(c.bounds, p))
 }
 
@@ -213,6 +218,8 @@ pub struct Clustered {
     copies: usize
     /// How many copies the buffers have room for.
     capacity: usize
+    /// How many times the copies were put again (`place`): what a shadow map that was drawn from them is compared with, to be drawn again or not.
+    pub version: u32
     /// How many triangles one copy has at full detail, and how many clusters all its parts together have.
     pub triangles: usize
     pub clusters: usize
@@ -315,6 +322,7 @@ impl Clustered {
             placed: gpu.buffer(1)
             copies: 0
             capacity: 1
+            version: 0
             triangles: triangles
             clusters: total
         }
@@ -330,6 +338,7 @@ impl Clustered {
         }
         if places.len > 0 { gpu.write(&mut self.placed, places.as_slice()) }
         self.copies = places.len
+        self.version += 1
     }
 
     /// How many copies there are.

@@ -52,18 +52,19 @@ mod fn draw_characters_from(
     }
 }
 
-/// Draws the depths of the clustered meshes of `frame` as `view` sees them into layer `layer` of `map`: the clusters picked for the camera's eye, so that the shadow is of what the picture shows, and in the light's frustum.
+/// Draws the depths of the clustered meshes of `frame` as `view` sees them into layer `layer` of `map`: the clusters in the light's frustum, as rough as a texel of the map (`texel`, in the world) can tell, which doesn't depend on the camera.
 mod fn draw_clustered_from(
     frame: &mut realtime::Frame
     gpu: &mut wgpu::Gpu
     map: gpu::DepthMap
     layer: i32
     view: Mat4
+    texel: f32
 ) {
     if frame.clustered.len == 0 { return }
     let width = frame.gbuffer.surfaces.width as f32
     let height = frame.gbuffer.surfaces.height as f32
-    let sight = clustered::Sight::of(frame.camera, width / height, height).through(view)
+    let sight = clustered::Sight::of(frame.camera, width / height, height).shadow(view, texel)
     for which in 0..frame.clustered.len {
         let pointer = *(frame.clustered.get(which) else continue)
         frame.cluster_draws.draw_depth(gpu, pointer.at_mut(0), map, layer, view, sight)
@@ -92,6 +93,8 @@ pub struct ShadowMap {
     drawn_view: Mat4
     drawn_size: i32
     seen: realtime::Fingerprint
+    /// What `Frame::clustered_stamp` said when it was drawn.
+    clustered: u64
     idle: bool
 }
 
@@ -105,6 +108,7 @@ impl ShadowMap {
             drawn_view: Mat4::identity()
             drawn_size: 0
             seen: realtime::Fingerprint { triangles: 0, parts: 0, low: vec3(0.0, 0.0, 0.0), high: vec3(0.0, 0.0, 0.0) }
+            clustered: 0
             idle: false
         }
     }
@@ -130,17 +134,18 @@ impl pipeline::Pass<realtime::Frame> for ShadowMap {
             && self.drawn_size == frame.shadows.map.width
             && self.seen.is(&now)
             && frame.characters.len == 0
-            && frame.clustered.len == 0 { self.idle = true; return }
+            && self.clustered == frame.clustered_stamp() { self.idle = true; return }
         self.idle = false
         self.time.begin(gpu)
         self.material.draw(gpu, wgpu::DepthLayer { map: frame.shadows.map, layer: 0 }, &model.depth, Shadow { view })
         draw_characters_from(&mut self.skinned, gpu, &frame.shadows.map, 0, &frame.characters, view)
-        draw_clustered_from(frame, gpu, frame.shadows.map, 0, view)
+        draw_clustered_from(frame, gpu, frame.shadows.map, 0, view, frame.shadows.texel)
         self.time.end(gpu)
         self.drawn = true
         self.drawn_view = view
         self.drawn_size = frame.shadows.map.width
         self.seen = now
+        self.clustered = frame.clustered_stamp()
     }
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? {
         if self.idle { return none }
