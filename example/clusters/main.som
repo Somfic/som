@@ -1,0 +1,196 @@
+use som::io
+use som::c
+use som::gpu
+use sdl
+use wgpu
+use model
+use cluster
+
+// Meshes drawn by their cluster hierarchy (`packages/cluster`): `som run example/clusters -- model.gltf`. The mesh is put down `SOM_COPIES` times (500 to begin with) over a field in front of the camera, a metre or so
+// to a few high, and a kernel picks, each frame, the clusters of every copy whose simplification is under a pixel of error from where the camera is: the GPU draws only those, one instance of a 128 triangle template each.
+// L switches to drawing every copy whole, C colours the clusters, and the console says what is drawn and how long the GPU took. `SOM_COPIES=1` is one copy, flying out from the camera and back.
+// `SOM_DISTANCE=5` stays 5 radii away from one copy, `SOM_SHOT=clusters.png` saves a picture after `SOM_FRAMES` frames (10 to begin with) and quits, `SOM_WHOLE=1` and `SOM_TINT=1` start with the whole mesh and tinted
+// clusters, `SOM_REPORT=1` only builds the hierarchies and says what each is.
+
+/// Seconds of the processor's time since the program started.
+fn seconds() -> f64 = c::clock() as f64 / 1000000.0
+
+/// `x` to `places` decimals.
+fn rounded(x: f32, places: u32) -> f32 {
+    let mut scale: f32 = 1.0
+    for _ in 0..places { scale = scale * 10.0 }
+    (x * scale).round() / scale
+}
+
+/// A number of the environment, or `otherwise`.
+fn number(name: string, otherwise: f32) -> f32 {
+    let text: string? = io::get_env(name)
+    if text { f32::parse(text) else otherwise } else { otherwise }
+}
+
+/// A mesh with its hierarchy, on the CPU and on the GPU, and the mesh whole.
+struct Part {
+    pub lod: Lod
+    pub clusters: Clusters
+    pub whole: wgpu::Mesh<Corner>
+}
+
+fn main() {
+    let arguments = io::args()
+    let path = arguments.get(1) else {
+        println("usage: som run example/clusters -- model.gltf")
+        return
+    }
+    let loaded = model::Model::load(Share::share(path)) else e => {
+        println("couldn't read {path}: {e}")
+        return
+    }
+    let report_text: string? = io::get_env("SOM_REPORT")
+    let report = report_text == "1"
+    let copies = number("SOM_COPIES", 500.0) as usize
+    let mut window = sdl::Window::open("clusters", 1280, 720)
+    let mut gpu = wgpu::Gpu::open(&window)
+    let mut parts: List<Part> = List::empty()
+    let mut low = vec3(1000000.0, 1000000.0, 1000000.0)
+    let mut high = vec3(-1000000.0, -1000000.0, -1000000.0)
+    let mut total = 0
+    for mesh in &loaded.meshes {
+        for p in &mesh.positions {
+            low = low.min(p)
+            high = high.max(p)
+        }
+    }
+    // Where the copies are: each stands on the ground (y 0) at a place over the field, turned a way and as big as a size from `SOM_SMALL` to `SOM_BIG` metres, most of them small.
+    let size = high - low
+    let extent = size.x.max(size.y).max(size.z)
+    let base = vec3((low.x + high.x) * 0.5, low.y, (low.z + high.z) * 0.5)
+    let mut rng = Random::new(7)
+    let mut placed: List<Placed> = List::with_capacity(copies)
+    for i in 0..copies {
+        let at = if copies == 1 { vec3(0.0, 0.0, 0.0) } else {
+            vec3((rng.next() - 0.5) * 140.0, 0.0, -3.0 - rng.next() * 250.0)
+        }
+        let big = rng.next()
+        let metres = if copies == 1 { 2.8 } else {
+            number("SOM_SMALL", 0.4) + (number("SOM_BIG", 4.0) - number("SOM_SMALL", 0.4)) * big * big
+        }
+        let scale = metres / extent
+        placed.push(
+            Placed {
+                model: Mat4::translation(at)
+                    * Mat4::rotation_y(rng.next() * 6.2831855)
+                    * Mat4::scaling(vec3(scale, scale, scale))
+                    * Mat4::translation(base * -1.0)
+                scale: scale
+            }
+        )
+    }
+    let places = Placements::upload(&mut gpu, &placed)
+    for mesh in &loaded.meshes {
+        let started = seconds()
+        let lod = Lod::build(&mesh.positions, &mesh.normals, &mesh.uvs, &mesh.indices, 128)
+        println(
+            "{mesh.name}: {lod.triangles} triangles -> {lod.clusters} clusters in {lod.groups} groups, {lod.levels} levels, built in {rounded((seconds() - started) as f32, 2)} s"
+        )
+        total += lod.triangles * copies
+        if report { continue }
+        let mut corners: List<Corner> = List::with_capacity(mesh.positions.len)
+        for i in 0..mesh.positions.len {
+            let n = if i < mesh.normals.len { *(mesh.normals.get(i) else break) } else { vec3(0.0, 1.0, 0.0) }
+            corners.push(Corner { pos: *(mesh.positions.get(i) else break), normal: n })
+        }
+        let clusters = Clusters::upload(&mut gpu, &lod, &mesh.positions, &mesh.normals, copies)
+        let whole = gpu.mesh(corners.as_slice(), mesh.indices.as_slice())
+        parts.push(Part { lod, clusters, whole })
+    }
+    if report { return }
+    let centre = vec3(0.0, size.y * 0.5, 0.0)
+    println("{copies} copies, {total} triangles in all")
+
+    let mut by_clusters = wgpu::Material::new(place, shade)
+    let mut whole = wgpu::Material::new(place_whole, shade_whole)
+    let distance_text: string? = io::get_env("SOM_DISTANCE")
+    let shot_text: string? = io::get_env("SOM_SHOT")
+    let whole_text: string? = io::get_env("SOM_WHOLE")
+    let tint_text: string? = io::get_env("SOM_TINT")
+    let stop_after = number("SOM_FRAMES", 10.0) as i32
+    let fov: f32 = if copies == 1 { 0.7 } else { 1.0 }
+    let mut use_clusters = whole_text != "1"
+    let mut tinted = if tint_text == "1" { 1.0 } else { 0.0 }
+    let mut frame = 0
+    let mut span = wgpu::Span::new()
+    while window.frame() {
+        gpu.frame(&window)
+        if window.pressed(sdl::Key::L) { use_clusters = !use_clusters }
+        if window.pressed(sdl::Key::C) { tinted = 1.0 - tinted }
+        let t = window.time()
+        let mut eye = vec3(0.0, 1.7, 0.0)
+        let mut look = vec3(0.1, 1.2, -1.0)
+        let mut away: f32 = 0.0
+        if copies == 1 {
+            // Out to 60 radii and back, slowly, round the mesh.
+            let radius = extent * 0.5
+            let swing = 0.5 - 0.5 * (t * 0.25).cos()
+            away = if distance_text { f32::parse(distance_text) else 3.0 } else { 1.6 + 60.0 * swing * swing }
+            let angle = t * 0.2
+            eye = centre + vec3(angle.sin(), 0.35, angle.cos()).normalized * (radius * away)
+            look = centre
+        }
+        let aspect = gpu.width as f32 / gpu.height as f32
+        let projection = Mat4::perspective(fov, aspect, 0.05, 2000.0)
+        let view_projection = projection * Mat4::look_at(eye, look, vec3(0.0, 1.0, 0.0))
+        let view = View {
+            eye: eye
+            planes: frustum(view_projection)
+            scale: gpu.height as f32 / (2.0 * (fov * 0.5).tan())
+            near: 0.05
+            tolerance: 1.0
+        }
+        gpu.fullscreen((frag) => rgba(0.55, 0.65, 0.8 - 0.25 * frag.uv.y, 1.0))
+        span.begin(&mut gpu)
+        for part in &mut parts {
+            if use_clusters {
+                part.clusters.cull(&mut gpu, view, &places)
+                by_clusters.draw_counted(
+                    &mut gpu
+                    wgpu::SCREEN
+                    &part.clusters.template
+                    part.clusters.scene(view_projection, &places, tinted)
+                    &part.clusters.count
+                )
+            } else {
+                whole.draw_instanced(
+                    &mut gpu
+                    wgpu::SCREEN
+                    &part.whole
+                    Whole { view_projection: view_projection, placed: places.placed }
+                    copies as u32
+                )
+            }
+        }
+        span.end(&mut gpu)
+        frame += 1
+        if frame % 60 == 0 || (shot_text && frame == stop_after) {
+            let mut clusters: u32 = 0
+            let mut triangles: u32 = 0
+            if use_clusters {
+                for part in &mut parts {
+                    let (c, t) = part.clusters.picked(&mut gpu)
+                    clusters += c
+                    triangles += t
+                }
+            } else {
+                triangles = total as u32
+            }
+            let mode = if use_clusters { "clusters" } else { "whole meshes" }
+            let fill = if clusters > 0 { triangles as f32 / (clusters as f32 * 128.0) } else { 1.0 }
+            println(
+                "{mode}: {clusters} clusters, {triangles} of {total} triangles, clusters {rounded(fill * 100.0, 0)}% full, GPU {rounded(span.ms(&mut gpu), 2)} ms"
+            )
+        }
+        if shot_text && frame == stop_after { gpu.screenshot(Share::share(&shot_text)) }
+        gpu.present()
+        // The frame saved is the one after, when the window can be copied from.
+        if shot_text && frame == stop_after + 2 { return }
+    }
+}

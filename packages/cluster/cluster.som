@@ -1,0 +1,194 @@
+//! A mesh of millions of triangles as a hierarchy of clusters, Nanite's idea: the mesh's triangles are cut into clusters of up to 128, groups of nearby clusters are simplified to half as many
+//! triangles and cut into clusters again, and so on up, until one group is left. Each cluster knows how far its triangles are from the finer ones it stands for (`error`, in the mesh's units), so
+//! what is drawn is a cut through the hierarchy: the coarsest clusters whose error, seen from the eye, is under a pixel or so (`Lod::select`). Everywhere the cut is, the clusters meet
+//! without cracks, since what a group was simplified to keeps the edge it shared with the groups beside it.
+//!
+//! The building is meshoptimizer's (`demo/clusterlod.h`, fetched and compiled by `@package.som`, `use clod`), which keeps a mesh's seams and weighs its normals and texture coordinates in what it
+//! folds; this is the som side of it. Building is done once, when a model is loaded, on the CPU: choosing what to draw is for a kernel to do each frame.
+//!
+//! ```
+//! let lod = cluster::Lod::build(&positions, &normals, &uvs, &indices, 128)
+//! let drawn = lod.select(eye, scale, near, 1.0)
+//! for c in &drawn { let triangles = lod.triangles(c) }
+//! ```
+
+use clod
+use som::mem
+
+/// A ball: where something is, and how far it reaches.
+@Copy
+pub struct Sphere {
+    pub centre: Vec3
+    pub radius: f32
+}
+
+/// Up to `max_triangles` triangles of a mesh: the triangles themselves are `Lod::triangles(index)`.
+@Copy
+pub struct Cluster {
+    /// The group it is in, a place among `Lod::group`s.
+    pub group: usize
+    /// The group whose simplifying made it, or none for the mesh's own triangles.
+    pub refined: usize?
+    /// Where it is (for culling: its `error` isn't what a cut is chosen by).
+    pub bounds: Sphere
+    pub triangles: usize
+    first: usize
+}
+
+/// What a group of clusters was simplified to: the bounds of it and how far it moved the surface. The clusters of a group are drawn together or not at all.
+@Copy
+pub struct Group {
+    /// How many times the mesh was simplified to get here: 0 for the mesh's own triangles' clusters.
+    pub depth: usize
+    pub bounds: Sphere
+    /// How far the group's simplest form is from the mesh. Huge for a group that isn't simplified any more: the top.
+    pub error: f32
+    pub first: usize
+    pub clusters: usize
+}
+
+/// How far a bounding `Sphere` with `error`, seen from `eye`, is off in pixels: `scale` is how many pixels a unit is at a distance of one (the screen's height over `2 tan(fov / 2)`), and nothing is nearer than `near`.
+fn projected(error: f32, bounds: Sphere, eye: Vec3, scale: f32, near: f32) -> f32 {
+    let distance = ((bounds.centre - eye).length - bounds.radius).max(near)
+    error / distance * scale
+}
+
+/// The hierarchy of one mesh.
+pub struct Lod {
+    handle: *ClodLod
+    /// How many levels deep it is.
+    pub levels: usize
+    pub clusters: usize
+    pub groups: usize
+    /// The triangles of the mesh itself.
+    pub triangles: usize
+}
+
+impl Lod {
+    /// The hierarchy of the mesh `indices` (three to a triangle) makes of `positions`, the normals and texture coordinates that go with them (one of each for every position, or an empty list for none) weighed in what is folded,
+    /// in clusters of up to `max_triangles` (4 to 256). Vertices at the same place but with other texture coordinates are a seam, kept: a cluster's indices number the mesh's own vertices.
+    pub fn build(
+        positions: &List<Vec3>
+        normals: &List<Vec3>
+        uvs: &List<Vec2>
+        indices: &List<u32>
+        max_triangles: u32
+    ) -> Lod {
+        let n = positions.len
+        let mut flat: List<f32> = List::with_capacity(n * 3)
+        for p in positions {
+            flat.push(p.x)
+            flat.push(p.y)
+            flat.push(p.z)
+        }
+        let has_normals = normals.len == n
+        let has_uvs = uvs.len == n
+        let mut count: u32 = 0
+        let mut weights: List<f32> = List::empty()
+        let mut protect: u32 = 0
+        if has_normals {
+            for _ in 0..3 { weights.push(0.5) }
+            count += 3
+        }
+        if has_uvs {
+            // The texture coordinates are what may differ across a seam.
+            protect = if has_normals { 24 } else { 3 }
+            for _ in 0..2 { weights.push(0.1) }
+            count += 2
+        }
+        let mut attributes: List<f32> = List::empty()
+        for i in 0..n {
+            if has_normals {
+                let v = *(normals.get(i) else break)
+                attributes.push(v.x)
+                attributes.push(v.y)
+                attributes.push(v.z)
+            }
+            if has_uvs {
+                let v = *(uvs.get(i) else break)
+                attributes.push(v.x)
+                attributes.push(v.y)
+            }
+        }
+        let made = clod::clod_build(
+            flat.as_slice() as *
+            n as u32
+            if count > 0 { attributes.as_slice() as * } else { null() }
+            count
+            if count > 0 { weights.as_slice() as * } else { null() }
+            indices.as_slice() as *
+            indices.len as u32
+            max_triangles
+            protect
+        )
+        let lod = (made as *ClodLod).at(0)
+        Lod {
+            handle: made as *ClodLod
+            levels: lod.levels as usize
+            clusters: lod.cluster_count as usize
+            groups: lod.group_count as usize
+            triangles: indices.len / 3
+        }
+    }
+
+    /// Cluster `i`.
+    pub fn cluster(&self, i: usize) -> Cluster? {
+        return none if i >= .clusters
+        let lod = .handle.at(0)
+        let c = (lod.clusters as *ClodCluster).at(i)
+        Cluster {
+            group: c.group as usize
+            refined: if c.refined >= 0 { c.refined as usize } else { none }
+            bounds: Sphere { centre: vec3(c.x, c.y, c.z), radius: c.radius }
+            triangles: c.count as usize / 3
+            first: c.first as usize
+        }
+    }
+
+    /// Group `i`.
+    pub fn group(&self, i: usize) -> Group? {
+        return none if i >= .groups
+        let lod = .handle.at(0)
+        let g = (lod.groups as *ClodGroup).at(i)
+        Group {
+            depth: g.depth as usize
+            bounds: Sphere { centre: vec3(g.x, g.y, g.z), radius: g.radius }
+            error: g.error
+            first: g.first as usize
+            clusters: g.count as usize
+        }
+    }
+
+    /// The triangles of cluster `i`, three vertices of the mesh each.
+    pub fn triangles(&self, i: usize) -> List<u32> {
+        let mut out: List<u32> = List::empty()
+        let c = .cluster(i) else return out
+        let lod = .handle.at(0)
+        for k in 0..c.triangles * 3 { out.push(*(lod.indices as *u32).at(c.first + k)) }
+        out
+    }
+
+    /// The clusters that make the mesh as it is seen from `eye`: each group simplified until its error is under `tolerance` pixels, `scale` pixels a unit at distance one, nothing nearer than `near`. A cluster is there if its group is
+    /// too rough to stand for what it was made from (that is the group it is in, simplified, being over the tolerance) and the group that made it isn't (its error being at or under it), or if it is the mesh's own.
+    pub fn select(&self, eye: Vec3, scale: f32, near: f32, tolerance: f32) -> List<usize> {
+        let mut chosen: List<usize> = List::empty()
+        for i in 0..self.clusters {
+            let c = .cluster(i) else continue
+            let g = .group(c.group) else continue
+            if projected(g.error, g.bounds, eye, scale, near) <= tolerance { continue }
+            let finer = c.refined
+            if finer {
+                let f = .group(finer) else continue
+                if projected(f.error, f.bounds, eye, scale, near) > tolerance { continue }
+            }
+            chosen.push(i)
+        }
+        chosen
+    }
+}
+
+impl Drop for Lod {
+    fn drop(&mut self) {
+        clod::clod_free(.handle.at_mut(0))
+    }
+}

@@ -297,7 +297,10 @@ impl pipeline::Pass<realtime::Frame> for SunCascadeMaps {
         let now = realtime::Fingerprint::of(model)
         let size = frame.shadows.cascade_map.width
         // A cascade with a character in it is drawn each frame: it moves.
-        let unchanged = self.drawn_size == size && self.seen.is(&now) && frame.characters.len == 0
+        let unchanged = self.drawn_size == size
+            && self.seen.is(&now)
+            && frame.characters.len == 0
+            && frame.clustered.len == 0
         let count = frame.shadows.cascades.count
         let mut timed = false
         for i in 0..count {
@@ -315,6 +318,7 @@ impl pipeline::Pass<realtime::Frame> for SunCascadeMaps {
                 Shadow { view }
             )
             draw_characters_from(&mut self.skinned, gpu, &frame.shadows.cascade_map, i, &frame.characters, view)
+            draw_clustered_from(frame, gpu, frame.shadows.cascade_map, i, view)
             let slot = self.drawn.get_mut(i as usize) else continue
             *slot = view
         }

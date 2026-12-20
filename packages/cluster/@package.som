@@ -1,0 +1,16 @@
+Package {
+    name: "cluster"
+    // meshoptimizer v1.3 (MIT), Arseny Kapoulkine's mesh library, and `demo/clusterlod.h` in it, which builds a Nanite-style hierarchy of
+    // clusters: its simplifier, its meshlets and its partitioning of them are what `clod.cpp` (ours) wraps in a C interface som can read, `clod.h`.
+    uses: [
+        Dependency::Extern {
+            url: "github.com/zeux/meshoptimizer"
+            at: "9e1f07b159d3cb777f1c67ed31fc11fd117986f4"
+            name: "clod"
+            sources: ["src/*.cpp"]
+            glue: ["clod.cpp"]
+            include: ["src", "demo"]
+            flags: ["-std=c++17", "-O2", "-fno-exceptions", "-fno-rtti"]
+        }
+    ]
+}
