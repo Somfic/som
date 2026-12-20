@@ -46,6 +46,63 @@ impl Gpu {
         self.fill_both_textures(&mut untimed, first, second, kernel)
     }
 
+    /// Fills `first`, `second` and `third`, three textures of one size, in one run for each pixel, as `fill_both` does two.
+    pub fn fill_three<
+    T: gpu::Texel
+    S: gpu::Holds<T> + gpu::Writable<T>
+    U: gpu::Texel
+    R: gpu::Holds<U> + gpu::Writable<U>
+    V: gpu::Texel
+    Q: gpu::Holds<V> + gpu::Writable<V>
+    F: fn(Vec2i) -> (T, U, V)
+    >(&mut self, first: &mut gpu::Texture<T, S>, second: &mut gpu::Texture<U, R>, third: &mut gpu::Texture<V, Q>, kernel: F) {
+        let mut untimed = Timer::off()
+        self.fill_three_textures(&mut untimed, first, second, third, kernel)
+    }
+
+    /// `fill_three`, timed by `timer`.
+    mod fn fill_three_textures<
+    T: gpu::Texel
+    S: gpu::Holds<T> + gpu::Writable<T>
+    U: gpu::Texel
+    R: gpu::Holds<U> + gpu::Writable<U>
+    V: gpu::Texel
+    Q: gpu::Holds<V> + gpu::Writable<V>
+    F: fn(Vec2i) -> (T, U, V)
+    >(
+        &mut self
+        timer: &mut Timer
+        first: &mut gpu::Texture<T, S>
+        second: &mut gpu::Texture<U, R>
+        third: &mut gpu::Texture<V, Q>
+        kernel: F
+    ) {
+        if first.width != second.width || first.height != second.height || first.width != third.width || first.height != third.height {
+            @fail("only textures of one size are filled together")
+        }
+        let a = first.written()
+        let b = second.written()
+        let c = third.written()
+        let width = first.width
+        return if width <= 0 || first.height <= 0
+        let height = first.height
+        // As `fill_texture` has it: a group of threads to each 8 by 8 square of pixels.
+        let across = ((width + 7) / 8).max(1)
+        let down = (height + 7) / 8
+        let count = (across * down * 64) as usize
+        self.run_each(timer, count, (i: usize) => {
+            let square = i as i32 / 64
+            let lane = i as i32 % 64
+            let p = vec2i(square % across * 8 + lane % 8, square / across * 8 + lane / 8)
+            if p.x < width && p.y < height {
+                let (x, y, z) = kernel(p)
+                a.set(p, x)
+                b.set(p, y)
+                c.set(p, z)
+            }
+        })
+    }
+
     /// `fill_both`, timed by `timer`.
     mod fn fill_both_textures<
     T: gpu::Texel
