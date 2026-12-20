@@ -100,7 +100,7 @@ impl Prover<'_> {
             // Of what's never below 0, by a number from 1: never above it, and below it where
             // it's at least 1, by 2 or more. `(x + y) / 2` is at most the larger, and below it
             // where the two differ.
-            BinOp::Divide if upper && self.not_negative(lhs) => {
+            BinOp::Divide if upper && self.never_negative(lhs, next) => {
                 let Some(by) = self.const_number(rhs).filter(|&by| by >= 1) else {
                     return found;
                 };
@@ -122,7 +122,7 @@ impl Prover<'_> {
             }
             // At least 0, and at least 1 where what's divided is at least the divisor, itself at
             // least 1: `(n + 15) / 16` of an `n` from 1, and `(w + d - 1) / d` of a `w` from 1.
-            BinOp::Divide if !upper && self.not_negative(lhs) => {
+            BinOp::Divide if !upper && self.never_negative(lhs, next) => {
                 found.push(Value::number(0));
                 if self.at_least(rhs, 1, next) && self.covers(lhs, rhs, 0, next) {
                     found.push(Value::number(1));
@@ -295,6 +295,12 @@ impl Prover<'_> {
     /// Whether `expr` is never below 0: unsigned, or known not to be.
     pub(crate) fn not_negative(&mut self, expr: Id<Expr>) -> bool {
         self.is_unsigned(expr) || self.range_of(expr).is_some_and(|(least, _)| least >= 0)
+    }
+
+    /// `not_negative`, or known by what holds to be at least 0: `width + 15` of a signed `width`
+    /// from 1.
+    fn never_negative(&mut self, expr: Id<Expr>, depth: usize) -> bool {
+        self.not_negative(expr) || (depth < DEEPEST && self.at_least(expr, 0, depth))
     }
 
     /// The number `expr` is, written out or worked out while compiling.
