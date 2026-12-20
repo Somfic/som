@@ -692,6 +692,9 @@ fn alike_facing(cosine: f32) -> f32 {
     c4 * c4
 }
 
+/// How near the openness of the four pixels round one are to be taken as the same, when it's blown up (`upsampled`): less than a step of a byte.
+@const SAME_OPEN: f32 = 0.003
+
 /// Pixel `p` of the picture, `width` by `height`, through `camera`, from `half`, at half its size (`blurred_half`'s): the four samples round it,
 /// each as much as it is near and as much as it is of the same surface (in the plane the pixel is in, and facing its way), times the model's own
 /// occlusion picture. Nothing but `half` is read of the pixels round it.
@@ -705,10 +708,6 @@ fn upsampled(
 ) -> Vec4 {
     if surfaces.part(p) == 0 { return vec4(1.0, 1.0, 1.0, 1.0) }
     let core = surfaces.core(p)
-    let offset = surfaces.position(p) - camera.eye
-    let normal = gbuffer::unpack_normal_flagged(core.normal_word())
-    let n = if normal.dot(offset) > 0.0 { -normal } else { normal }
-    let depth = offset.length
     let across = half.width
     let down = half.height
     // Where `p` is among the half's pixels, whose samples are of the picture's at 2x.
@@ -716,6 +715,24 @@ fn upsampled(
     let y = p.y as f32 * 0.5
     let left = x.floor()
     let top = y.floor()
+    // Where the four round it are as open, and all of a surface, whichever of them it takes after gives that: its own place and facing, which say which, aren't read.
+    {
+        let corner = vec2i(left as i32, top as i32)
+        let a = half.get(corner)
+        let b = half.get(vec2i((corner.x + 1).min(across - 1), corner.y))
+        let c = half.get(vec2i(corner.x, (corner.y + 1).min(down - 1)))
+        let d = half.get(vec2i((corner.x + 1).min(across - 1), (corner.y + 1).min(down - 1)))
+        let low = a.x.min(b.x).min(c.x.min(d.x))
+        let high = a.x.max(b.x).max(c.x.max(d.x))
+        if high - low < SAME_OPEN && a.y > 0.0 && b.y > 0.0 && c.y > 0.0 && d.y > 0.0 {
+            let own = (low + high) * 0.5 * core.occlusion()
+            return vec4(own, own, own, 1.0)
+        }
+    }
+    let offset = surfaces.position(p) - camera.eye
+    let normal = gbuffer::unpack_normal_flagged(core.normal_word())
+    let n = if normal.dot(offset) > 0.0 { -normal } else { normal }
+    let depth = offset.length
     let fx = x - left
     let fy = y - top
     let mut total = 0.0
