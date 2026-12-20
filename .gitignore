@@ -35,3 +35,5 @@ coverage-html/
 # `example/tps/download.sh` puts what it uses of Godot's Third Person Shooter demo here, not in the repo
 /example/tps/tps-demo/
 
+# `example/meadow/download.sh` puts Poly Haven's CC0 models and textures here, not in the repo
+/example/meadow/assets/

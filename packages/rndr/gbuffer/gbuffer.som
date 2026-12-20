@@ -824,6 +824,39 @@ impl Surface {
     pub fn plain(&self) -> Plain = Plain { part: .part, glow: .glow, first: .first }
 }
 
+/// What a program's own geometry (`grass`'s blades) writes of a pixel, with no pictures to look up: `part` is the place of its material among the frame's, plus one (`Passed::part`); the surface is at
+/// `position`, where it was at `before` a frame before (a pixel that moved more than a hair is flagged as moving, with its velocity), `normal` is the way the triangle faces and `shading` the way light
+/// takes it to, `colour` its albedo, and `roughness`, `occlusion` and `transmission` (the share of the matte light it lets through, `Core::diffuse_transmission_amount`) are from 0 to 1. It isn't metal.
+pub fn flat_written(
+    view: &View
+    part: u32
+    position: Vec3
+    before: Vec3
+    normal: Vec3
+    shading: Vec3
+    colour: Vec3
+    roughness: f32
+    occlusion: f32
+    transmission: f32
+) -> Written {
+    let moving = if (position - before).length > MOVED { MOVING } else { 0 }
+    Surface {
+        position: position
+        velocity: if moving != 0 {
+            view.before.ndc_of(before, view.aspect) - view.camera.ndc_of(position, view.aspect)
+        } else { vec2(0.0, 0.0) }
+        part
+        glow: 0
+        first: words(
+            pack_colour(colour)
+            pack_normal_flagged(normal, 0) | moving
+            pack_normal(shading)
+            pack_made(0.0, roughness, occlusion) | (byte(transmission) << 24)
+        )
+        extra: plain_extra()
+    }.written()
+}
+
 /// What the G-buffer's own fragment shader writes of a pixel that doesn't move.
 pub fn fragment_still(p: Passed, draw: &Draw) -> Still = surface_still(p, draw).still()
 

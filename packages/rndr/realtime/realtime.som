@@ -63,6 +63,7 @@ use rndr::post
 use rndr::pipeline
 use rndr::resolution
 use rndr::particles
+use rndr::grass
 
 /// How many pixels across and down the sun's shadow map is.
 pub @const SHADOW_SIZE: i32 = 4096
@@ -130,6 +131,9 @@ pub struct Frame {
     pub characters: List<*scene::Character>
     /// The particles drawn over the picture (`show_particles`), each pool as its last step left it: as the characters are, set each frame.
     pub particles: List<*particles::Particles>
+    /// The grass drawn into the G-buffer with the model (`show_grass`), set each frame as the characters are. Each is one more material among `materials`, after the characters': `grass_bases` is where.
+    pub grass: List<*grass::Grass>
+    pub grass_bases: List<u32>
     /// What the model's parts and the characters' meshes are made of, for the passes that light them: the model's (`Model::material_buffer`) first, then each character's (`Character::materials`). The part of a mesh's
     /// pixels in the G-buffer is its place among them, so a character's skin scatters light as a part of the model does. `character_bases` is where each of `characters` starts. Made by `update_materials`.
     pub materials: gpu::Buffer<scene::Material>
@@ -468,6 +472,8 @@ impl Frame {
             lights: List::empty()
             characters: List::empty()
             particles: List::empty()
+            grass: List::empty()
+            grass_bases: List::empty()
             blue: noise::Blue { texels: gpu.upload(noise::blue_texels().as_slice()) }
             materials: gpu.buffer(1)
             character_bases: List::empty()
@@ -566,6 +572,20 @@ impl Frame {
             bases.push(next)
             next += character.materials.len as u32
         }
+        let mut grass_bases: List<u32> = List::empty()
+        for pointer in &self.grass {
+            let field = pointer.at(0)
+            // What its material is made of, to a thousandth: it is written again when it is another.
+            key.push(4294967295)
+            key.push((field.translucency * 1000.0) as u32)
+            key.push((field.roughness * 1000.0) as u32)
+            key.push((field.tip.x * 1000.0) as u32)
+            key.push((field.tip.y * 1000.0) as u32)
+            key.push((field.tip.z * 1000.0) as u32)
+            grass_bases.push(next)
+            next += 1
+        }
+        self.grass_bases = grass_bases
         self.character_bases = bases
         let mut same = key.len == self.materials_key.len
         if same {
@@ -582,6 +602,7 @@ impl Frame {
         for pointer in &self.characters {
             for m in &pointer.at(0).materials { all.push(m) }
         }
+        for pointer in &self.grass { all.push(pointer.at(0).material()) }
         if all.len == 0 { return }
         if all.len > self.materials.len { self.materials = gpu.buffer(all.len + all.len / 2 + 4) }
         gpu.write(&mut self.materials, all.as_slice())
@@ -606,6 +627,16 @@ impl Frame {
     /// No particles are drawn from now on.
     pub fn clear_particles(&mut self) {
         self.particles = List::empty()
+    }
+
+    /// Draws `field`'s grass into the G-buffer this frame, with the model. It isn't kept, as a character isn't.
+    pub fn show_grass(&mut self, field: &grass::Grass) {
+        self.grass.push(field as *grass::Grass)
+    }
+
+    /// No grass is drawn from now on.
+    pub fn clear_grass(&mut self) {
+        self.grass = List::empty()
     }
 
     /// Draws `model` from now on. It isn't kept: the frame refers to it, so it has to stay where it is until the

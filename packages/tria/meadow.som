@@ -1,0 +1,32 @@
+// A field of grass on the ground (`Meadow`): blades by the million, drawn into the G-buffer with the level (`rndr::grass`), which stand on the ground a `grass::Terrain` says.
+
+/// The component of an entity that is a field of grass. The game draws it each frame (`Game`, after the characters) while it is `shown`.
+pub struct Meadow {
+    pub shown: bool
+    pub grass: grass::Grass
+}
+
+impl Meadow {
+    /// A meadow of the blades `grass::Grass::reaching` makes, on `terrain`, reaching `radius` metres.
+    pub fn new(gpu: &mut wgpu::Gpu, terrain: grass::Terrain, radius: f32) -> Meadow {
+        gpu.set_owner("grass")
+        Meadow { shown: true, grass: grass::Grass::reaching(gpu, terrain, radius) }
+    }
+}
+
+impl ecs::Inspect for Meadow {
+    fn icon() -> string = "leaf"
+
+    fn inspect(&mut self, v: &mut any ecs::Visitor) {
+        let plain = ecs::Look::plain()
+        v.boolean("shown", &mut .shown, &plain)
+        v.float("height", &mut .grass.height, &plain)
+        v.float("width", &mut .grass.width, &plain)
+        v.float("density", &mut .grass.density, &plain)
+        v.float("wind strength", &mut .grass.strength, &plain)
+        v.float("wind x", &mut .grass.direction.x, &plain)
+        v.float("wind z", &mut .grass.direction.y, &plain)
+        v.float("translucency", &mut .grass.translucency, &plain)
+        v.float("roughness", &mut .grass.roughness, &plain)
+    }
+}

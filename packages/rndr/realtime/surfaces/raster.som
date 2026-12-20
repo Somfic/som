@@ -51,6 +51,25 @@ impl pipeline::Pass<realtime::Frame> for Raster {
             frame.gbuffer.last_camera
             frame.gbuffer.jitter
         )
+        // The grass, after the characters, hiding behind what they and the model drew.
+        if frame.grass.len > 0 {
+            let width = frame.gbuffer.surfaces.width as f32
+            let height = frame.gbuffer.surfaces.height as f32
+            let view = gbuffer::View {
+                camera: frame.camera
+                before: frame.gbuffer.last_camera
+                aspect: width / height
+                jitter: jitter_in_clip(frame.gbuffer.jitter, width, height)
+                kinds: 0.0
+            }
+            for which in 0..frame.grass.len {
+                let pointer = *(frame.grass.get(which) else continue)
+                let base = *(frame.grass_bases.get(which) else continue)
+                let field = pointer.at_mut(0)
+                field.part = base + 1
+                field.draw(gpu, &mut frame.gbuffer.surfaces, view, frame.seconds)
+            }
+        }
     }
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? = gpu.draw_ms(&frame.gbuffer.surfaces)
 }
