@@ -256,6 +256,10 @@ pub @const MOST_EMITS: usize = 256
 @const SWIRL_SIZE: f32 = 0.6
 @const SWIRL_DRIFT: f32 = 0.7
 
+/// The most seconds a step moves particles on, past which a frame's are lost: what emits into a pool should emit for no more, or more are born than age, and
+/// a slow frame makes the next slower. As long as a game's longest frame (`tria`'s is a quarter of a second).
+pub @const LONGEST_STEP: f32 = 0.25
+
 /// A pool of particles on the GPU, `capacity` of them alive at most, and the bursts asked for since the last step.
 pub struct Particles {
     /// Each slot's particle, how it moves and how it looks (`joined`).
@@ -303,10 +307,10 @@ impl Particles {
         total
     }
 
-    /// Every particle `seconds` on: each living one moved, and each dead one that draws a ticket an emitted burst has becomes one of its particles. A
-    /// burst that finds fewer dead slots than it asked for is cut short.
+    /// Every particle `seconds` on, `LONGEST_STEP` at most: each living one moved, and each dead one that draws a ticket an emitted burst has becomes one of its
+    /// particles. A burst that finds fewer dead slots than it asked for is cut short.
     pub fn step(&mut self, gpu: &mut wgpu::Gpu, seconds: f32) {
-        let dt = seconds.clamp(0.0, 0.1)
+        let dt = seconds.clamp(0.0, LONGEST_STEP)
         self.time += dt
         self.steps += 1
         let (bursts, total) = taken(&self.queued, self.capacity)
