@@ -124,6 +124,8 @@ pub struct Field {
     pub root: Vec3
     pub tip: Vec3
     pub dry: Vec3
+    /// How rough a blade is, as the G-buffer has it. Rougher than `realtime`'s `REFLECT_ROUGHEST` it isn't traced for a reflection: it has the sky's, which for a blade is as good.
+    pub roughness: f32
 }
 
 /// What a draw of the blades is told: where the camera is, which blades there are to draw, and the field.
@@ -187,7 +189,7 @@ impl Grass {
             tip: vec3(0.13, 0.27, 0.035)
             dry: vec3(0.32, 0.27, 0.07)
             translucency: 0.45
-            roughness: 0.55
+            roughness: 0.7
             cell
             per_cell: PER_CELL
             time: 0.0
@@ -229,6 +231,7 @@ impl Grass {
             root: .root
             tip: .tip
             dry: .dry
+            roughness: .roughness
         }
     }
 
@@ -439,7 +442,7 @@ fn shade(s: Seen, u: &Drawn) -> gbuffer::Written = gbuffer::flat_written(
     s.normal.normalized
     s.shading.normalized
     s.colour
-    0.55
+    u.field.roughness
     s.occlusion
     1.0
 )
