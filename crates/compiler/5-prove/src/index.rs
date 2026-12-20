@@ -384,6 +384,10 @@ impl Prover<'_> {
         if (self.range_of(expr)).is_some_and(|(least, most)| least > 0 || most < 0) {
             return true;
         }
+        // `(n + 15) / 16` of an `n` from 1: from what it's known to be at least.
+        if self.at_least(expr, 1, 0) {
+            return true;
+        }
         let Some((value, needs)) = self.value_of(expr, &as_is) else {
             return false;
         };

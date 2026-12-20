@@ -1,0 +1,10 @@
+// expect: error MaybeZeroDivisor
+
+/// `(width + stride - 1) / stride` of a `width` that may be 0 may be 0.
+fn per_column(total: usize, width: usize, stride: usize) -> usize {
+    if stride == 0 { return 0 }
+    let columns = (width + stride - 1) / stride
+    total / columns
+}
+
+fn main() -> i32 = per_column(10, 7, 3) as i32;
