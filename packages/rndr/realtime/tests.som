@@ -69,8 +69,11 @@ fn traces_rays(settings: GraphicsSettings) -> bool {
 }
 
 @test
-fn only_a_gpu_that_traces_rays_in_hardware_starts_with_rays() {
-    assert(traces_rays(GraphicsSettings::for_quality(Quality::High)), "the best settings trace no rays")
+fn no_preset_starts_with_a_ray_for_each_pixel_but_it_is_a_setting_away() {
+    assert(!traces_rays(GraphicsSettings::for_quality(Quality::High)), "the best settings trace rays")
+    let mut traced = GraphicsSettings::for_quality(Quality::High)
+    traced.reflections = Reflections::RayTraced
+    assert(traces_rays(traced), "ray traced reflections trace no rays")
     assert(!traces_rays(GraphicsSettings::for_quality(Quality::Medium)), "the medium settings trace rays")
     assert(!traces_rays(GraphicsSettings::for_quality(Quality::Low)), "the low settings trace rays")
     let low = GraphicsSettings::for_quality(Quality::Low)
