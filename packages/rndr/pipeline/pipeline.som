@@ -193,6 +193,8 @@ impl<F> Stage<F> {
         observer: &mut W
     ) {
         let stage_wanted = self.wants(frame)
+        // Each stage, and each pass in it, a group of its own in a GPU debugger.
+        if stage_wanted { gpu.begin_group("{self.name}") }
         for i in 0..self.passes.len {
             let pass = self.passes.get_mut(i) else continue
             let wanted = stage_wanted && pass.runs(frame)
@@ -204,7 +206,9 @@ impl<F> Stage<F> {
                     let span = self.whole.get_mut(i) else continue
                     span.begin(gpu)
                 }
+                gpu.begin_group(pass.name())
                 pass.run(gpu, frame)
+                gpu.end_group()
                 if whole {
                     let span = self.whole.get_mut(i) else continue
                     span.end(gpu)
@@ -215,6 +219,7 @@ impl<F> Stage<F> {
                 }
             }
         }
+        if stage_wanted { gpu.end_group() }
     }
 
     /// A row for each pass, and the stage's own.
