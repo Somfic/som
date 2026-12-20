@@ -9,6 +9,8 @@ use wgpu
 
 /// At most this many pixels of a picture are looked at to measure it, spread evenly over it.
 @const SAMPLES: usize = 100000
+/// How many samples of a row one thread of the metering adds up (`Exposure::meter`).
+@const PIECE: usize = 16
 
 /// How bright the average pixel is meant to come out, in linear light: a little under a middle
 /// grey, which the film curve and gamma then show as what looks like one.
@@ -170,13 +172,19 @@ impl Exposure {
         let rows = (height + stride - 1) / stride
         gpu.clear(&mut self.sums)
         let sums = &self.sums
-        // A thread for each row sampled: it adds up the pixels of its row that have anything in them, what's drawn and the sky apart, then once to the sums.
-        gpu.each(rows, (row) => {
+        // A thread for each `PIECE` samples of a row: it adds up those that have anything in them, what's drawn and the sky apart, then once to the sums. A thread
+        // for a whole row was a few hundred threads in all, each reading a few hundred pixels one after another: most of the GPU had nothing to do.
+        let pieces = (columns + PIECE - 1) / PIECE
+        gpu.each(rows * pieces, (t) => {
+            let row = t / pieces
+            let first = (t % pieces) * PIECE
             let mut steps: u32 = 0
             let mut counted: u32 = 0
             let mut sky_steps: u32 = 0
             let mut sky_counted: u32 = 0
-            for column in 0..columns {
+            for k in 0..PIECE {
+                let column = first + k
+                if column >= columns { break }
                 let seen = light(vec2i((column * stride) as i32, (row * stride) as i32))
                 if seen.w != 0.0 {
                     let brightness = (seen.x * 0.2126 + seen.y * 0.7152 + seen.z * 0.0722) / seen.w.abs().max(1.0)
@@ -192,10 +200,14 @@ impl Exposure {
                 }
             }
             if 3 < sums.len {
-                sums.add(0, steps)
-                sums.add(1, counted)
-                sums.add(2, sky_steps)
-                sums.add(3, sky_counted)
+                if counted > 0 {
+                    sums.add(0, steps)
+                    sums.add(1, counted)
+                }
+                if sky_counted > 0 {
+                    sums.add(2, sky_steps)
+                    sums.add(3, sky_counted)
+                }
             }
         })
         // The one item, moved towards the exposure that makes the average pixel `KEY`: the
