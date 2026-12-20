@@ -3,7 +3,8 @@
 //! (the same fragment shaders as the model's own parts, with their pictures), and another into each shadow map. The mesh is kept on the GPU once, whatever the number of copies, which are a matrix each.
 //!
 //! ```
-//! let rocks = clustered::Clustered::build(&mut gpu, boulder, &places)
+//! let mut rocks = clustered::Clustered::build(&mut gpu, boulder)
+//! rocks.place(&mut gpu, &places)
 //! frame.show_clustered(&rocks)
 //! ```
 //!
@@ -37,16 +38,22 @@ pub struct Packed {
     pub triangles: u32
 }
 
-/// Where one copy of a mesh is: its matrix, and how much bigger than the mesh it makes it (the same every way).
+/// Where one copy of a mesh is: its matrix, how much bigger than the mesh it makes it (the same every way), and how much error it is let have: a share of the tolerance, 1 for the usual and 0 for the mesh whole, at every distance.
 @Copy
 pub struct Placed {
     pub model: Mat4
     pub scale: f32
+    pub detail: f32
 }
 
 impl Placed {
     /// A copy where `at` puts the mesh: moved, turned and made `at.scale` times the size.
-    pub fn of(at: Transform) -> Placed {
+    /// Whether `other` puts a copy in the same place, the same way.
+    pub fn same(&self, other: &Placed) -> bool = .model == other.model
+        && .scale == other.scale
+        && .detail == other.detail
+
+    pub fn of(at: Transform, detail: f32) -> Placed {
         let x = at.direction(vec3(1.0, 0.0, 0.0))
         let y = at.direction(vec3(0.0, 1.0, 0.0))
         let z = at.direction(vec3(0.0, 0.0, 1.0))
@@ -59,6 +66,7 @@ impl Placed {
                 vec4(p.x, p.y, p.z, 1.0)
             )
             scale: at.scale
+            detail: detail
         }
     }
 }
@@ -147,10 +155,11 @@ fn inside(planes: [Vec4; 6], sphere: Vec4) -> bool {
 
 /// Whether the cluster, as `p` places it, is drawn from `sight`.
 fn drawn(c: Packed, p: Placed, sight: Sight) -> bool {
+    let tolerance = sight.tolerance * p.detail
     let parent = moved(c.parent, p)
     let own = moved(c.own, p)
-    let rough = projected(c.parent_error * p.scale, parent, sight.eye, sight.scale, sight.near) > sight.tolerance
-    let fine = projected(c.own_error * p.scale, own, sight.eye, sight.scale, sight.near) <= sight.tolerance
+    let rough = projected(c.parent_error * p.scale, parent, sight.eye, sight.scale, sight.near) > tolerance
+    let fine = projected(c.own_error * p.scale, own, sight.eye, sight.scale, sight.near) <= tolerance
     rough && fine && inside(sight.planes, moved(c.bounds, p))
 }
 
@@ -199,14 +208,16 @@ pub struct Clustered {
     pub materials: List<scene::Material>
     placed: gpu::Buffer<Placed>
     copies: usize
+    /// How many copies the buffers have room for.
+    capacity: usize
     /// How many triangles one copy has at full detail, and how many clusters all its parts together have.
     pub triangles: usize
     pub clusters: usize
 }
 
 impl Clustered {
-    /// `read` as `places` put it, a copy at each. A part of a material that is seen from both sides is drawn from both.
-    pub fn build(gpu: &mut wgpu::Gpu, read: model::Model, places: &List<Placed>) -> Clustered {
+    /// `read`, cut into clusters, with no copies yet (`place`). A part of a material that is seen from both sides is drawn from both.
+    pub fn build(gpu: &mut wgpu::Gpu, read: model::Model) -> Clustered {
         let assembled = scene::Model::of_kept(gpu, read, &[])
         let mut parts: List<Part> = List::empty()
         let mut triangles = 0
@@ -263,7 +274,7 @@ impl Clustered {
                     corners: gpu.upload(source.corners.as_slice())
                     indices: gpu.upload(indices.as_slice())
                     packed: gpu.upload(packed.as_slice())
-                    visible: gpu.buffer(packed.len * places.len * 2 + 2)
+                    visible: gpu.buffer(packed.len * 2 + 2)
                     count: gpu.atomics(1)
                     template: gpu.mesh(corners.as_slice(), order.as_slice())
                     clusters: packed.len
@@ -274,11 +285,24 @@ impl Clustered {
         Clustered {
             parts: parts
             materials: assembled.materials
-            placed: gpu.upload(places.as_slice())
-            copies: places.len
+            placed: gpu.buffer(1)
+            copies: 0
+            capacity: 1
             triangles: triangles
             clusters: total
         }
+    }
+
+    /// Puts a copy at each of `places`, instead of those there were. The buffers grow if there are more than they have room for, and only then are made again.
+    pub fn place(&mut self, gpu: &mut wgpu::Gpu, places: &List<Placed>) {
+        if places.len > self.capacity {
+            let capacity = places.len + places.len / 2 + 4
+            self.placed = gpu.buffer(capacity)
+            for part in &mut self.parts { part.visible = gpu.buffer(part.clusters * capacity * 2 + 2) }
+            self.capacity = capacity
+        }
+        if places.len > 0 { gpu.write(&mut self.placed, places.as_slice()) }
+        self.copies = places.len
     }
 
     /// How many copies there are.
