@@ -6,6 +6,8 @@
 pub struct Settings {
     /// How the picture's edges are smoothed.
     pub anti_aliasing: AntiAliasing
+    /// How a picture made smaller than the window is blown up to it; FSR 2 smooths the edges too, in place of `anti_aliasing`.
+    pub upscale: Upscale
     /// The film curve the light is shown through.
     pub tonemap: Tonemap
     /// The glow round what is brighter than a screen goes (`BloomPass`; none by default), and the grade (`finish_graded`; none by default).
@@ -15,10 +17,27 @@ pub struct Settings {
     pub metering: Metering
 }
 
+/// How a picture made smaller than the window (`resolution::RenderScale`) is blown up to it: blended between its four nearest pixels, smooth and soft
+/// (`Smooth`); by AMD's FSR 1 (`easu`, `rcas`), which follows the edges it finds in the picture and keeps them sharp, then sharpens; or by AMD's FSR 2
+/// (`Fsr2Upscale`), which looks through a different place in each pixel each frame and puts the frames together at the window's size, so the picture
+/// has more detail than it was made with and its edges are smoothed: the antialiasing as well, at any size, in place of `AntiAliasing`.
+@Eq
+pub enum Upscale { Smooth = 0, Fsr1 = 1, Fsr2 = 2 }
+
+impl Copy for Upscale {}
+
 impl Settings {
+    /// Whether the picture is put together over frames, each looking through a different place in each pixel (the G-buffer's jitter): by the temporal
+    /// antialiasing, or FSR 2.
+    pub fn temporal(self) -> bool = self.anti_aliasing == AntiAliasing::Temporal || self.upscale == Upscale::Fsr2
+
+    /// Whether FSR 2 makes the finished picture, in place of the antialiasing.
+    pub fn fsr2(self) -> bool = self.upscale == Upscale::Fsr2
+
     /// FXAA, the GT7 curve, a little bloom (`Bloom::default()`), no grading, and the exposure measured as `Metering::default()` does.
     pub fn default() -> Settings = Settings {
         anti_aliasing: AntiAliasing::Fxaa
+        upscale: Upscale::Fsr1
         tonemap: Tonemap::Gt7
         bloom: Bloom::default()
         grade: Grade::default()

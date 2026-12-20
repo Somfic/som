@@ -1504,7 +1504,15 @@ False errors (safe, but rejected):
   others. A test that uses the GPU wants a process of its own made by `exec`, not `fork`.
 - [ ] A kernel couldn't write a buffer anywhere but at its own index, so a particle's look, which only changes when it's born, was rewritten every step with the rest of it.
   `gpu::Scattered<T>` (`buffer.scattered()`) is a buffer a kernel reads and writes at any index; nothing stops two threads writing one item in a run.
-- [ ] A shader looping over an array literal, `for (off, tap) in [(vec2(0.0, -1.0), b), …]` with 12 tuples of a `Vec2` and a `Vec3` (FSR's EASU, `post/fsr.som`),
+- [x] A shader looping over an array literal, `for (off, tap) in [(vec2(0.0, -1.0), b), …]` with 12 tuples of a `Vec2` and a `Vec3` (FSR's EASU, `post/fsr.som`),
   made the display pass about 5 times slower than the 12 written out one after another (15 ms against 3 at 2560x1440 on the M1): the array is likely made a
   local `var` indexed by the loop, which the GPU keeps in memory, not registers. A loop over an array literal of known length should be unrolled where it's
-  emitted (or the array never made), so it costs what the written-out code does. Written out in `post/fsr.som` for now.
+  emitted (or the array never made), so it costs what the written-out code does. Written out in `post/fsr.som` for now. Fixed: lowering writes out a GPU `for` through a range of known numbers or an array written out, of up to 16 values, without a `break`, `continue` or `return` (`6-lower/src/loops.rs` `unrolls`); `post/fsr.som` loops again.
+
+### Found porting FSR 2 (2026-12-20)
+
+- [ ] Two files of one module each with a private `fn luma` (`post/grade.som` and a new `post/fsr2.som`): `grade.som`'s call to its own was
+  resolved to `fsr2.som`'s and refused as "`luma` is private to `fsr2.som`". A file's own private function should be the one its calls find,
+  and two files' private functions of one name shouldn't meet at all. Renamed `fsr2.som`'s to `luminance` (and `squeezed` to `squeezed_by_most`).
+- [ ] No way to read an `f32`'s bits as a `u32` (`to_bits`/`from_bits`, WGSL's `bitcast`), on the GPU or the CPU: FSR 2 keeps the nearest depth
+  with an atomic `min` of the float's bits; `post/fsr2.som` keeps whole 4096ths of a metre instead (`depth_word`).

@@ -1,0 +1,824 @@
+// AMD FidelityFX Super Resolution 2 (FSR 2): a picture made smaller than the window, looking through a different place in each pixel each frame, put
+// together over the frames at the window's size, so it has more detail than any one frame and its edges are smooth. Ported from FidelityFX-FSR2 v2.2's
+// shaders (`ffx_fsr2_*.h`), their 32-bit float paths, with what this renderer has in place of what an application gives FSR 2: the motion from the G-buffer
+// (`motion_at`), its depth as the distance ahead of the eye, the exposure that `Expose` measures, and no reactive mask. RCAS, which FSR 2 sharpens with,
+// is the display's (`rcas`).
+//
+// Copyright (c) 2022-2023 Advanced Micro Devices, Inc. All rights reserved.
+// Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to
+// deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or
+// sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions: The above copyright
+// notice and this permission notice shall be included in all copies or substantial portions of the Software. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT
+// WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+// NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF
+// CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+use som::gpu
+use wgpu
+use rndr::gbuffer
+use rndr::pipeline
+
+/// How many places in a pixel FSR 2 looks through before it comes round again, for a picture `share` of the window's size each way: 8 for each of the
+/// window's pixels a pixel of the picture covers (AMD's `ffxFsr2GetJitterPhaseCount`).
+pub fn fsr2_phases(share: f32) -> u32 = (8.0 / (share * share).max(0.01)) as u32
+
+/// FSR 2's smallest weight and the most a half float holds.
+@const EPSILON: f32 = 0.001
+
+@const HALF_MOST: f32 = 65504.0
+
+/// How much of a pixel the depth of what moved there has to cover for it to count (`fReconstructedDepthBilinearWeightThreshold`).
+@const DEPTH_COVERS: f32 = 0.01
+
+/// The upsampled colour's weight against the history's: a twelfth of its Lanczos weight, of which a frame gives 0.74 on average, and the most the history
+/// is kept at.
+@const LANCZOS_SHARE: f32 = 0.083333336
+
+@const AVERAGE_LANCZOS: f32 = 0.06166667
+
+@const MOST_ACCUMULATION: f32 = 1.0
+
+/// How far ahead of the eye the sky is: farther than anything, and less than the most a half float holds.
+@const SKY_DEPTH: f32 = 60000.0
+
+/// How finely the depths of what moved where (`Fsr2Upscale::before_depth`) are kept: steps of a 4096th of a metre, whole numbers so the nearest is kept by
+/// an atomic `min`.
+@const DEPTH_STEPS: f32 = 4096.0
+
+/// The shading-change brightness is averaged over 32 by 32 pixels (FSR 2's luminance mipmap 4), in two steps of 8 and 4.
+@const SHADING_STEP: i32 = 8
+
+@const SHADING_SIZE: i32 = 32
+
+fn ycocg(c: Vec3) -> Vec3 = vec3(
+    0.25 * c.x + 0.5 * c.y + 0.25 * c.z
+    0.5 * c.x - 0.5 * c.z
+    -0.25 * c.x + 0.5 * c.y - 0.25 * c.z
+)
+
+fn rgb_of(c: Vec3) -> Vec3 = vec3(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z)
+
+fn luminance(c: Vec3) -> f32 = c.x * 0.2126 + c.y * 0.7152 + c.z * 0.0722
+
+/// The brightness as it's seen, from 0 to 1 (CIE L* over 100).
+fn perceived(c: Vec3) -> f32 {
+    let l = luminance(c)
+    let seen = if l <= 216.0 / 24389.0 { l * (24389.0 / 27.0) } else { l.pow(1.0 / 3.0) * 116.0 - 16.0 }
+    seen * 0.01
+}
+
+/// Light squeezed into 0 to 1 by its brightest channel, and back.
+fn squeezed_by_most(c: Vec3) -> Vec3 = c / (c.x.max(0.0).max(c.y.max(c.z)) + 1.0)
+
+fn unsqueezed_by_most(c: Vec3) -> Vec3 = c / (1.0 / HALF_MOST).max(1.0 - c.x.max(c.y.max(c.z)))
+
+fn min_over_max(a: f32, b: f32) -> f32 {
+    let most = a.max(b)
+    if most != 0.0 { a.min(b) / most } else { 0.0 }
+}
+
+fn saturate(x: f32) -> f32 = x.clamp(0.0, 1.0)
+
+fn lerp(a: f32, b: f32, t: f32) -> f32 = a + (b - a) * t
+
+fn mix3(a: Vec3, b: Vec3, t: f32) -> Vec3 = a + (b - a) * t
+
+fn inside(uv: Vec2) -> bool = uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0
+
+fn on(p: Vec2i, size: Vec2i) -> bool = p.x >= 0 && p.y >= 0 && p.x < size.x && p.y < size.y
+
+/// `uv` kept half a pixel inside a picture `size` big, so a filter doesn't reach past its edge.
+fn clamp_uv(uv: Vec2, size: Vec2) -> Vec2 = vec2(
+    (uv.x * size.x).clamp(0.5, size.x - 0.5) / size.x
+    (uv.y * size.y).clamp(0.5, size.y - 0.5) / size.y
+)
+
+fn pixel_of(uv: Vec2, size: Vec2) -> Vec2i = vec2i((uv.x * size.x) as i32, (uv.y * size.y) as i32)
+
+/// Lanczos 2 at `x`.
+fn lanczos2(x: f32) -> f32 {
+    let a = x.abs().min(2.0)
+    if a < EPSILON { return 1.0 }
+    let pi = 3.14159265
+    ((pi * a).sin() / (pi * a)) * ((0.5 * pi * a).sin() / (0.5 * pi * a))
+}
+
+/// Lanczos 2 near enough, from the square of `x` (FSR 1's).
+fn lanczos2_squared(x2: f32) -> f32 {
+    let d = x2.min(4.0)
+    let a = 0.4 * d - 1.0
+    let b = 0.25 * d - 1.0
+    (25.0 / 16.0 * a * a - (25.0 / 16.0 - 1.0)) * (b * b)
+}
+
+/// A depth as the atomic keeps it, and back.
+fn depth_word(depth: f32) -> u32 = (depth * DEPTH_STEPS).clamp(0.0, 4000000000.0) as u32
+
+fn depth_of(word: u32) -> f32 = word as f32 / DEPTH_STEPS
+
+/// Keeps `word` at `i` of `depths` if it's less than what is there.
+fn keep_nearest(depths: &gpu::Atomic<u32>, i: usize, word: u32) {
+    if i < depths.len { depths.min(i, word) }
+}
+
+/// What is at `i` of `words`, read as a plain buffer once nothing changes them (cached, as an atomic read isn't): the last past its end.
+fn word_at(words: &gpu::Buffer<u32>, i: usize) -> u32 = words.clamped(i)
+
+fn index_of(p: Vec2i, size: Vec2i) -> usize = (p.y.clamp(0, size.y - 1) * size.x + p.x.clamp(0, size.x - 1)) as usize
+
+/// Pixel `p`'s motion, from where its surface is to where it was a frame before, in the picture's widths and heights (`x`, `y`), and how far ahead of the
+/// eye it is (`z`): from the G-buffer, what moved by its own motion and the rest by the camera's, the sky by the camera's turning.
+pub fn motion_at(
+    surfaces: &gbuffer::Surfaces
+    camera: gpu::Camera
+    last: gpu::Camera
+    p: Vec2i
+    size: Vec2
+    jitter: Vec2
+) -> Vec4 {
+    if surfaces.part(p) == 0 {
+        let dir = camera.pixel_direction(p.x as f32 - jitter.x, p.y as f32 - jitter.y, size.x, size.y)
+        let now = camera.project(camera.eye + dir, size.x, size.y)
+        let was = last.project(last.eye + dir, size.x, size.y)
+        let moved = if was.z > 0.0 && now.z > 0.0 { vec2(was.x - now.x, was.y - now.y) / size } else { vec2(0.0, 0.0) }
+        return vec4(moved.x, moved.y, SKY_DEPTH, 0.0)
+    }
+    let here = surfaces.position(p)
+    let now = camera.project(here, size.x, size.y)
+    let was = last.project(surfaces.before(p, last), size.x, size.y)
+    let moved = if was.z > 0.0 { vec2(was.x - now.x, was.y - now.y) / size } else { vec2(0.0, 0.0) }
+    vec4(moved.x, moved.y, now.z.max(0.0), 0.0)
+}
+
+/// FSR 2's reconstruct-and-dilate, for pixel `p` of the picture (`size`) of the window (`display`): the motion of the nearest surface round it and its
+/// depth, and the brightness locks are found by; the nearest depth put where it was a frame before, into `before_depth`.
+pub fn dilated_at(
+    raw: &gpu::Texture<Vec4, gpu::Half>
+    picture: &gpu::Texture<Vec4, gpu::Half>
+    before_depth: &gpu::Atomic<u32>
+    exposure: &gpu::Buffer<f32>
+    p: Vec2i
+    size: Vec2i
+    display: Vec2
+) -> Vec4 {
+    let mut nearest = raw.get(p).z
+    let mut at = p
+    for dy in -1..2 {
+        for dx in -1..2 {
+            let q = vec2i(p.x + dx, p.y + dy)
+            if on(q, size) {
+                let depth = raw.get(q).z
+                if depth < nearest {
+                    nearest = depth
+                    at = q
+                }
+            }
+        }
+    }
+    let moved = raw.get(at).xy
+    let sized = vec2(size.x as f32, size.y as f32)
+    // Where it was, with its weight in each of the four pixels round it: the depth is put in each it covers enough of.
+    if (moved * display).length > 0.1 {
+        let was = (vec2(p.x as f32, p.y as f32) + vec2(0.5, 0.5)) / sized + moved
+        let px = was * sized - vec2(0.5, 0.5)
+        let base = vec2i(px.x.floor() as i32, px.y.floor() as i32)
+        let f = px - vec2(px.x.floor(), px.y.floor())
+        let word = depth_word(nearest)
+        if (1.0 - f.x) * (1.0 - f.y) > DEPTH_COVERS && on(base, size) {
+            keep_nearest(before_depth, index_of(base, size), word)
+        }
+        let right = vec2i(base.x + 1, base.y)
+        if f.x * (1.0 - f.y) > DEPTH_COVERS && on(right, size) {
+            keep_nearest(before_depth, index_of(right, size), word)
+        }
+        let down = vec2i(base.x, base.y + 1)
+        if (1.0 - f.x) * f.y > DEPTH_COVERS && on(down, size) { keep_nearest(before_depth, index_of(down, size), word) }
+        let across = vec2i(base.x + 1, base.y + 1)
+        if f.x * f.y > DEPTH_COVERS && on(across, size) { keep_nearest(before_depth, index_of(across, size), word) }
+    } else { keep_nearest(before_depth, index_of(p, size), depth_word(nearest)) }
+    let light = squeezed_by_most(picture.get(p).xyz.max(vec3(0.0, 0.0, 0.0)) * exposure.clamped(0))
+    vec4(moved.x, moved.y, nearest, perceived(light).max(0.0).pow(1.0 / 6.0))
+}
+
+/// How much of pixel `p` was hidden a frame before (FSR 2's depth clip): 1 where the surface now there was behind what has since moved off it.
+fn depth_clip(before_depth: &gpu::Buffer<u32>, uv: Vec2, depth: f32, size: Vec2i, kfov: f32) -> f32 {
+    let sized = vec2(size.x as f32, size.y as f32)
+    let px = uv * sized - vec2(0.5, 0.5)
+    let base = vec2i(px.x.floor() as i32, px.y.floor() as i32)
+    let f = px - vec2(px.x.floor(), px.y.floor())
+    let diagonal = sized.length
+    let power = lerp(1.0, 3.0, saturate(diagonal / vec2(1920.0, 1080.0).length))
+    let mut sum: f32 = 0.0
+    let mut weights: f32 = 0.0
+    for i in 0..4 {
+        let q = vec2i(base.x + i % 2, base.y + i / 2)
+        let w = (if i % 2 == 1 { f.x } else { 1.0 - f.x }) * (if i / 2 == 1 { f.y } else { 1.0 - f.y })
+        if on(q, size) && w > DEPTH_COVERS {
+            let before = depth_of(word_at(before_depth, index_of(q, size)))
+            let difference = depth - before
+            if difference > 0.0 {
+                let needed = 0.0000137 * kfov * diagonal * depth.max(before)
+                sum = sum + saturate(needed / difference).pow(power) * w
+                weights = weights + w
+            }
+        }
+    }
+    if weights > 0.0 { saturate(1.0 - sum / weights) } else { 0.0 }
+}
+
+/// 0 where pixel `p` is on a thin ridge the depths before go down across (FSR 2's `EvaluateSurface`), else 1.
+fn surface_at(before_depth: &gpu::Buffer<u32>, p: Vec2i, size: Vec2i) -> f32 {
+    let d0 = depth_of(word_at(before_depth, index_of(vec2i(p.x, p.y - 1), size)))
+    let d1 = depth_of(word_at(before_depth, index_of(p, size)))
+    let d2 = depth_of(word_at(before_depth, index_of(vec2i(p.x, p.y + 1), size)))
+    if d0 - d1 > d1 * 0.01 && d1 - d2 > d2 * 0.01 { 0.0 } else { 1.0 }
+}
+
+/// How differently the pixels round `p` move from it (FSR 2's motion divergence), 0 to 1.
+fn motion_divergence(raw: &gpu::Texture<Vec4, gpu::Half>, p: Vec2i, size: Vec2) -> f32 {
+    let nucleus = raw.get(p).xy
+    let mut fastest = nucleus.length
+    let mut least: f32 = 1.0
+    if (nucleus * size).length > 0.01 {
+        for dy in -1..2 {
+            for dx in -1..2 {
+                let moved = raw.get(vec2i(p.x + dx, p.y + dy)).xy
+                let mut speed = moved.length
+                fastest = speed.max(fastest)
+                speed = speed.max(fastest)
+                least = least.min((moved / speed).dot(nucleus / speed))
+            }
+        }
+    }
+    saturate(1.0 - least) * saturate(fastest / 0.01)
+}
+
+/// How far apart the depths round `p` are (FSR 2's depth divergence): 0 where the sky is among them.
+fn depth_divergence(dilated: &gpu::Texture<Vec4, gpu::Half>, p: Vec2i, size: Vec2i) -> f32 {
+    let mut low = SKY_DEPTH
+    let mut high: f32 = 0.0
+    let mut sky = false
+    for dy in -1..2 {
+        for dx in -1..2 {
+            let q = vec2i(p.x + dx, p.y + dy)
+            let depth = if on(q, size) { dilated.get(q).z } else { 0.0 }
+            if depth >= SKY_DEPTH { sky = true }
+            low = low.min(depth)
+            high = high.max(depth)
+        }
+    }
+    if sky || high <= 0.0 { 0.0 } else { 1.0 - low / high }
+}
+
+/// How much pixel `p`'s motion has changed since the frame before (FSR 2's temporal motion divergence), where it moves more than a pixel of the window.
+fn motion_change(
+    dilated: &gpu::Texture<Vec4, gpu::Half>
+    before: &gpu::Texture<Vec4, gpu::Half>
+    p: Vec2i
+    size: Vec2
+    display: Vec2
+) -> f32 {
+    let uv = (vec2(p.x as f32, p.y as f32) + vec2(0.5, 0.5)) / size
+    let moved = dilated.get(p).xy
+    let was = before.sample_lod(clamp_uv(uv + moved, size), 0.0).xy
+    let pixels = (moved * display).length
+    if pixels > 1.0 { lerp(0.0, 1.0 - saturate(was.length / moved.length), saturate((pixels / 20.0).pow(3.0))) } else {
+        0.0
+    }
+}
+
+/// FSR 2's depth clip and lock passes, for pixel `p`: the colour as YCoCg exposed, with how much of it was hidden before (`w`); and the masks, how much of the
+/// history to drop for it (`x`, none here, which an application's reactive mask would give) and to accumulate less of (`y`, where it moves unlike what's
+/// round it).
+pub fn prepared_at(
+    picture: &gpu::Texture<Vec4, gpu::Half>
+    raw: &gpu::Texture<Vec4, gpu::Half>
+    dilated: &gpu::Texture<Vec4, gpu::Half>
+    before: &gpu::Texture<Vec4, gpu::Half>
+    before_depth: &gpu::Buffer<u32>
+    new_locks: &gpu::Atomic<u32>
+    exposure: &gpu::Buffer<f32>
+    p: Vec2i
+    size: Vec2i
+    display: Vec2
+    jitter: Vec2
+    kfov: f32
+    fresh: bool
+    counter: u32
+) -> (Vec4, Vec4) {
+    let sized = vec2(size.x as f32, size.y as f32)
+    let here = dilated.get(p)
+    let mut moved = here.xy
+    if (moved * display).length <= 0.01 { moved = vec2(0.0, 0.0) }
+    let uv = (vec2(p.x as f32, p.y as f32) + vec2(0.5, 0.5)) / sized
+    let clip = depth_clip(before_depth, uv + moved, here.z, size, kfov) * surface_at(before_depth, p, size)
+    let light = (picture.get(p).xyz.max(vec3(0.0, 0.0, 0.0)) * exposure.clamped(0)).min(
+        vec3(HALF_MOST, HALF_MOST, HALF_MOST)
+    )
+    let c = ycocg(light)
+    let change = if fresh { 0.0 } else { motion_change(dilated, before, p, sized, display) }
+    let unlike = saturate(change - depth_divergence(dilated, p, size)).max(motion_divergence(raw, p, sized))
+    // A new lock on a thin line, where in the window it looks through (FSR 2's lock pass, here as it reads the same pixels).
+    if thin_at(dilated, p) {
+        let display_size = vec2i(display.x as i32, display.y as i32)
+        let at = window_pixel_of(p, sized, display, jitter)
+        let j = index_of(at, display_size)
+        if on(at, display_size) && j < new_locks.len { new_locks.set(j, counter) }
+    }
+    (vec4(c.x, c.y, c.z, clip), vec4(0.0, unlike, 0.0, 0.0))
+}
+
+/// Whether pixel `p` is on a thin line or point of its own brightness (FSR 2's thin feature confidence), which a lock keeps from being smoothed away.
+pub fn thin_at(dilated: &gpu::Texture<Vec4, gpu::Half>, p: Vec2i) -> bool {
+    let nucleus = dilated.get(p).w
+    let mut low: f32 = 3.4e38
+    let mut high: f32 = 0.0
+    let mut mask = 16
+    let mut bit = 1
+    for dy in -1..2 {
+        for dx in -1..2 {
+            if dx != 0 || dy != 0 {
+                let l = dilated.get(vec2i(p.x + dx, p.y + dy)).w
+                let difference = l.max(nucleus) / l.min(nucleus)
+                if difference > 0.0 && difference < 1.05 {
+                    mask = mask | bit
+                } else {
+                    low = low.min(l)
+                    high = high.max(l)
+                }
+            }
+            bit = bit * 2
+        }
+    }
+    if !(nucleus > high || nucleus < low) { return false }
+    // A corner of 2 by 2 like it is a surface, not a line.
+    let corners = (mask & 27) == 27 || (mask & 54) == 54 || (mask & 216) == 216 || (mask & 432) == 432
+    !corners
+}
+
+/// Where in the window pixel `p` of the picture looks through, this frame.
+pub fn window_pixel_of(p: Vec2i, size: Vec2, display: Vec2, jitter: Vec2) -> Vec2i {
+    let at = (vec2(p.x as f32, p.y as f32) + vec2(0.5, 0.5) - jitter) / size * display
+    vec2i(at.x.floor() as i32, at.y.floor() as i32)
+}
+
+/// The average of the log of the brightness of the `SHADING_STEP` by `SHADING_STEP` pixels of `picture` from `p`'s on.
+pub fn log_luma_at(picture: &gpu::Texture<Vec4, gpu::Half>, p: Vec2i) -> Vec4 {
+    let mut sum: f32 = 0.0
+    for dy in 0..SHADING_STEP {
+        for dx in 0..SHADING_STEP {
+            sum = sum
+                + luminance(picture.get(vec2i(p.x * SHADING_STEP + dx, p.y * SHADING_STEP + dy)).xyz).max(EPSILON).ln()
+        }
+    }
+    let average = sum / (SHADING_STEP * SHADING_STEP) as f32
+    vec4(average, 0.0, 0.0, 0.0)
+}
+
+/// The same of `eighth`, the averages of 8 by 8, 4 by 4 of them: of 32 by 32 pixels.
+pub fn log_luma_of(eighth: &gpu::Texture<Vec4, gpu::Half>, p: Vec2i) -> Vec4 {
+    let mut sum: f32 = 0.0
+    for dy in 0..4 {
+        for dx in 0..4 {
+            sum = sum + eighth.get(vec2i(p.x * 4 + dx, p.y * 4 + dy)).x
+        }
+    }
+    vec4(sum / 16.0, 0.0, 0.0, 0.0)
+}
+
+/// A row of the history, four pixels from `base.x - 1` at row `y`, weighted by `w`.
+fn history_row(history: &gpu::Texture<Vec4, gpu::Half>, base: Vec2i, y: i32, w: Vec4) -> Vec4 {
+    let row = history.get(vec2i(base.x - 1, y)) * w.x
+        + history.get(vec2i(base.x, y)) * w.y
+        + history.get(vec2i(base.x + 1, y)) * w.z
+        + history.get(vec2i(base.x + 2, y)) * w.w
+    row / (w.x + w.y + w.z + w.w)
+}
+
+/// `history` at `uv` (`size` big), by Lanczos 2 over its 4 by 4 pixels round it, kept within the four nearest's least and most (FSR 2's history sample).
+fn history_at(history: &gpu::Texture<Vec4, gpu::Half>, uv: Vec2, size: Vec2) -> Vec4 {
+    let px = (uv * size - vec2(0.5, 0.5)).max(vec2(0.0, 0.0)).min(size)
+    let base = vec2i(px.x.floor() as i32, px.y.floor() as i32)
+    let t = px - vec2(px.x.floor(), px.y.floor())
+    let wx = vec4(lanczos2(-1.0 - t.x), lanczos2(-t.x), lanczos2(1.0 - t.x), lanczos2(2.0 - t.x))
+    let wy = vec4(lanczos2(-1.0 - t.y), lanczos2(-t.y), lanczos2(1.0 - t.y), lanczos2(2.0 - t.y))
+    let r0 = history_row(history, base, base.y - 1, wx)
+    let r1 = history_row(history, base, base.y, wx)
+    let r2 = history_row(history, base, base.y + 1, wx)
+    let r3 = history_row(history, base, base.y + 2, wx)
+    let c = (r0 * wy.x + r1 * wy.y + r2 * wy.z + r3 * wy.w) / (wy.x + wy.y + wy.z + wy.w)
+    let a = history.get(base)
+    let b = history.get(vec2i(base.x + 1, base.y))
+    let d = history.get(vec2i(base.x, base.y + 1))
+    let e = history.get(vec2i(base.x + 1, base.y + 1))
+    c.max(a.min(b).min(d).min(e)).min(a.max(b).max(d).max(e))
+}
+
+/// Four brightnesses from 0 to 1 kept as one number, a byte each but the last, which is kept as it is: what fits in a float exactly.
+fn packed(l: Vec4) -> Vec2 = vec2(
+    (l.x * 255.0).round() + (l.y * 255.0).round() * 256.0 + (l.z * 255.0).round() * 65536.0
+    l.w
+)
+
+fn unpacked(v: Vec2) -> Vec4 {
+    let c = (v.x / 65536.0).floor()
+    let b = ((v.x - c * 65536.0) / 256.0).floor()
+    let a = v.x - c * 65536.0 - b * 256.0
+    vec4(a / 255.0, b / 255.0, c / 255.0, v.y)
+}
+
+/// The locks (`x` how long left, `y` the brightness it was locked at) and the brightness history of the frames before (`z`, `w` packed) at `uv`, blended
+/// from the four pixels round it: the history unpacked before it's blended.
+fn locks_at(locks: &gpu::Texture<Vec4, gpu::Float>, uv: Vec2, size: Vec2) -> (Vec2, Vec4) {
+    let px = uv * size - vec2(0.5, 0.5)
+    let base = vec2i(px.x.floor() as i32, px.y.floor() as i32)
+    let f = px - vec2(px.x.floor(), px.y.floor())
+    let a = locks.get(base)
+    let b = locks.get(vec2i(base.x + 1, base.y))
+    let c = locks.get(vec2i(base.x, base.y + 1))
+    let d = locks.get(vec2i(base.x + 1, base.y + 1))
+    let (wa, wb, wc, wd) = ((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y)
+    let lock = a.xy * wa + b.xy * wb + c.xy * wc + d.xy * wd
+    let lumas = unpacked(a.zw) * wa + unpacked(b.zw) * wb + unpacked(c.zw) * wc + unpacked(d.zw) * wd
+    (lock, lumas)
+}
+
+/// What FSR 2's accumulate pass reads, one frame's.
+@Copy
+pub struct Accumulating {
+    pub prepared: gpu::Texture<Vec4, gpu::Half>
+    pub masks: gpu::Texture<Vec4, gpu::Byte>
+    pub dilated: gpu::Texture<Vec4, gpu::Half>
+    pub shading: gpu::Texture<Vec4, gpu::Half>
+    pub color: gpu::Texture<Vec4, gpu::Half>
+    pub locks: gpu::Texture<Vec4, gpu::Float>
+    pub new_locks: gpu::Buffer<u32>
+    pub exposure: gpu::Buffer<f32>
+    pub render: Vec2
+    pub display: Vec2
+    pub jitter: Vec2
+    pub phases: f32
+    pub counter: u32
+    pub fresh: bool
+}
+
+/// FSR 2's accumulate pass, for pixel `p` of the window: the picture upsampled to it by Lanczos 2 round where it looks through this frame, and blended
+/// with the history from where its surface was, kept within the colours round it unless a lock holds it, more of the history the longer it's been seen
+/// still. Gives the history (the light, and how much of it to drop next frame, below 0 where it moved), the finished picture, and the locks with the
+/// brightness history.
+pub fn accumulated(a: &Accumulating, p: Vec2i) -> (Vec4, Vec4, Vec4) {
+    let render = a.render
+    let display = a.display
+    let downscale = render / display
+    let uv = (vec2(p.x as f32, p.y as f32) + vec2(0.5, 0.5)) / display
+    let lr_uv = clamp_uv(uv + a.jitter / render, render)
+    let moved = a.dilated.get(pixel_of(uv, render)).xy
+    let speed = (moved * display).length
+    let was = uv + moved
+    let existing = inside(was)
+    let clip = saturate(a.prepared.sample_lod(lr_uv, 0.0).w)
+    let masks = a.masks.sample_lod(lr_uv, 0.0)
+    let reactive = masks.x
+    let accumulation_mask = masks.y
+    let new_sample = !existing || a.fresh
+    let exposure = a.exposure.clamped(0)
+
+    // The history, and the locks, from where the surface was.
+    let mut history = vec3(0.0, 0.0, 0.0)
+    let mut temporal_reactive: f32 = 0.0
+    let mut moving_before = false
+    let mut left: f32 = 0.0
+    let mut locked_at: f32 = 0.0
+    let mut lumas = vec4(0.0, 0.0, 0.0, 0.0)
+    let mut new_lock = false
+    if existing && !a.fresh {
+        let h = history_at(&a.color, was, display)
+        history = ycocg((h.xyz * exposure).max(vec3(0.0, 0.0, 0.0)).min(vec3(HALF_MOST, HALF_MOST, HALF_MOST)))
+        temporal_reactive = saturate(h.w.abs())
+        moving_before = h.w < 0.0
+        new_lock = word_at(&a.new_locks, index_of(p, vec2i(display.x as i32, display.y as i32))) == a.counter
+        let (l, ls) = locks_at(&a.locks, was, display)
+        left = l.x
+        locked_at = l.y
+        lumas = ls
+    }
+    let mut this_reactive = reactive.max(temporal_reactive)
+
+    // The locks: a new one, kept, or let go where the shading changed.
+    let shading_size = vec2((render.x as i32 / SHADING_SIZE) as f32, (render.y as i32 / SHADING_SIZE) as f32).max(
+        vec2(1.0, 1.0)
+    )
+    let shading = (exposure * a.shading.sample_lod(clamp_uv(uv, shading_size), 0.0).x.exp()).pow(1.0 / 6.0)
+    if locked_at == 0.0 { locked_at = shading }
+    let luminance_difference = 1.0 - min_over_max(locked_at, shading)
+    if new_lock {
+        locked_at = shading
+        left = if left != 0.0 { 2.0 } else { 1.0 }
+    } else if left <= 1.0 {
+        locked_at = lerp(locked_at, shading, 0.5)
+    } else if luminance_difference > 0.1 { left = 0.0 }
+    this_reactive = this_reactive.max(saturate((luminance_difference - 0.1) * 10.0))
+    left = left * (1.0 - this_reactive) * saturate(1.0 - accumulation_mask) * (if clip < 0.1 { 1.0 } else { 0.0 })
+    let lock_contribution = saturate(saturate(saturate(left - 1.0) * 4.0) * saturate(min_over_max(locked_at, shading)))
+
+    // This frame upsampled: Lanczos 2 over the 3 by 3 of the picture's pixels nearest where the window's pixel is, and the box of their colours.
+    let src = (vec2(p.x as f32, p.y as f32) + vec2(0.5, 0.5)) * downscale
+    let isrc = vec2i(src.x.floor() as i32, src.y.floor() as i32)
+    let unjittered = vec2(isrc.x as f32 + 0.5, isrc.y as f32 + 0.5) - a.jitter
+    let flip_x = unjittered.x > src.x
+    let flip_y = unjittered.y > src.y
+    let corner = vec2i(if flip_x { -2 } else { -1 }, if flip_y { -2 } else { -1 })
+    let base_offset = unjittered - src
+    let kernel_reactive = reactive.max(if new_sample { 1.0 } else { 0.0 })
+    let bias_most = (1.0 + (1.0 / downscale.x - 1.0)).min(1.99) * (1.0 - kernel_reactive)
+    let bias_least = ((1.0 + bias_most) * 0.3).max(1.0)
+    let bias = lerp(bias_most, bias_least, (0.25 * clip).max(kernel_reactive).max(0.0))
+    let box_bias = lerp(-2.0, -3.0, saturate(speed / 50.0))
+    let render_size = vec2i(render.x as i32, render.y as i32)
+    let mut sum = vec3(0.0, 0.0, 0.0)
+    let mut weight: f32 = 0.0
+    let mut center = vec3(0.0, 0.0, 0.0)
+    let mut spread = vec3(0.0, 0.0, 0.0)
+    let mut box_weight: f32 = 0.0
+    let mut low = vec3(3.4e38, 3.4e38, 3.4e38)
+    let mut high = vec3(-3.4e38, -3.4e38, -3.4e38)
+    for row in 0..3 {
+        for col in 0..3 {
+            let cr = vec2i(if flip_x { 3 - col } else { col }, if flip_y { 3 - row } else { row })
+            let offset = base_offset + vec2((corner.x + cr.x) as f32, (corner.y + cr.y) as f32)
+            let q = vec2i(isrc.x + corner.x + cr.x, isrc.y + corner.y + cr.y)
+            let c = a.prepared.get(q).xyz
+            let biased = offset * bias
+            let w = if on(q, render_size) { lanczos2_squared(biased.dot(biased)) } else { 0.0 }
+            sum = sum + c * w
+            weight = weight + w
+            let bw = (box_bias * offset.dot(offset)).exp()
+            low = low.min(c)
+            high = high.max(c)
+            center = center + c * bw
+            spread = spread + c * c * bw
+            box_weight = box_weight + bw
+        }
+    }
+    let box_total = if box_weight.abs() > EPSILON { box_weight } else { 1.0 }
+    center = center / box_total
+    spread = spread / box_total
+    let deviation = vec3(
+        (spread.x - center.x * center.x).abs().sqrt()
+        (spread.y - center.y * center.y).abs().sqrt()
+        (spread.z - center.z * center.z).abs().sqrt()
+    )
+    if !(weight > EPSILON) { weight = 0.0 }
+    let mut upsampled = vec3(0.0, 0.0, 0.0)
+    if weight > EPSILON {
+        upsampled = (sum / weight).max(low).min(high)
+        weight = weight * LANCZOS_SHARE
+    }
+
+    // How unsteady the brightness has been over the last four frames: what keeps a flickering pixel's history.
+    let mut now_luma = center.x
+    now_luma = now_luma / (1.0 + now_luma.max(0.0))
+    now_luma = (now_luma * 255.0).round() / 255.0
+    let sampled = (clip.max(accumulation_mask)).max(luminance_difference) < 0.1 && !new_sample
+    let seen = if sampled { lumas } else { vec4(0.0, 0.0, 0.0, 0.0) }
+    let mut instability: f32 = 0.0
+    let d0 = now_luma - seen.x
+    let mut least = d0.abs()
+    if least >= 1.0 / 255.0 {
+        let d1 = now_luma - seen.y
+        if d0.sign() == d1.sign() { least = least.min(d1.abs()) }
+        let d2 = now_luma - seen.z
+        if d0.sign() == d2.sign() { least = least.min(d2.abs()) }
+        let d3 = now_luma - seen.w
+        if d0.sign() == d3.sign() { least = least.min(d3.abs()) }
+        let box_factor = saturate(deviation.x / 0.1).pow(6.0)
+        instability = if least != d0.abs() { box_factor } else { 0.0 }
+        instability = if instability > 1.0 / 255.0 { 1.0 } else { 0.0 }
+        instability = instability * (1.0 - accumulation_mask.max(this_reactive.max(0.0).pow(1.0 / 6.0)))
+    }
+    let new_lumas = vec4(now_luma, seen.x, seen.y, seen.z)
+    if new_lumas.w == 0.0 { instability = 0.0 }
+
+    // How much of the history to keep.
+    let mut base = MOST_ACCUMULATION * (if existing { 1.0 } else { 0.0 }) * (1.0 - this_reactive) * (1.0 - clip)
+    base = base.min(lerp(base, weight * 10.0, (if moving_before { 1.0 } else { 0.0 }).max(saturate(speed * 10.0))))
+    base = base.min(lerp(base, weight, saturate(speed / 20.0)))
+    let mut accumulation = vec3(base, base, base)
+
+    let mut out = vec3(0.0, 0.0, 0.0)
+    if new_sample {
+        out = rgb_of(upsampled)
+    } else {
+        // The history kept within the box of the colours round it, by as much as it isn't locked or unsteady.
+        let scale_influence = (1.0 / (downscale.x * downscale.y)).pow(3.0).min(20.0)
+        let box_t = clip.max(accumulation_mask.max(saturate(speed / 20.0)))
+        let box_scale = lerp(scale_influence, 1.0, box_t)
+        let scaled = deviation * box_scale
+        let box_low = low.max(center - scaled)
+        let box_high = high.min(center + scaled)
+        if box_low.x > history.x
+            || box_low.y > history.y
+            || box_low.z > history.z
+            || history.x > box_high.x
+            || history.y > box_high.y
+            || history.z > box_high.z
+        {
+            let clamped = history.max(box_low).min(box_high)
+            let contribution = saturate(instability.max(lock_contribution) * (1.0 - reactive.max(0.0).sqrt()))
+            history = mix3(clamped, history, contribution)
+            accumulation = mix3(accumulation.min(vec3(0.1, 0.1, 0.1)), accumulation, contribution)
+        }
+        // Blended, squeezed so a bright pixel doesn't outweigh the rest.
+        accumulation = (accumulation + vec3(weight, weight, weight)).max(vec3(EPSILON, EPSILON, EPSILON))
+        let up = ycocg(squeezed_by_most(rgb_of(upsampled)))
+        let kept = ycocg(squeezed_by_most(rgb_of(history)))
+        let alpha = vec3(weight, weight, weight) / accumulation
+        out = unsqueezed_by_most(rgb_of(kept + (up - kept) * alpha))
+    }
+    out = out / exposure.max(0.000001)
+
+    // The lock wears off as the frames add to it, and goes where the surface will be out of the picture next frame.
+    if !inside(uv - moved) {
+        left = 0.0
+    } else {
+        left = (left - weight / (a.phases * AVERAGE_LANCZOS)).max(0.0)
+    }
+    let mut next_reactive = this_reactive.min(0.99)
+    next_reactive = next_reactive.max(lerp(next_reactive, 0.4, saturate(speed)))
+    next_reactive = (next_reactive * next_reactive).max((clip * 0.1).max(reactive))
+    if new_sample { next_reactive = 1.0 }
+    if saturate(speed * 10.0) >= 1.0 { next_reactive = -(next_reactive.max(EPSILON)) }
+    let lumas_kept = packed(new_lumas)
+    (
+        vec4(out.x, out.y, out.z, next_reactive)
+        vec4(out.x, out.y, out.z, 1.0)
+        vec4(left, locked_at, lumas_kept.x, lumas_kept.y)
+    )
+}
+
+/// FSR 2 in place of the antialiasing (`Upscale::Fsr2`): the finished picture, the window's size, put together over the frames from a picture made
+/// smaller (or as big, as antialiasing alone).
+pub struct Fsr2Upscale {
+    raw: gpu::Texture<Vec4, gpu::Half>
+    dilated: gpu::History<gpu::Texture<Vec4, gpu::Half>>
+    prepared: gpu::Texture<Vec4, gpu::Half>
+    masks: gpu::Texture<Vec4, gpu::Byte>
+    eighth: gpu::Texture<Vec4, gpu::Half>
+    shading: gpu::Texture<Vec4, gpu::Half>
+    before_depth: gpu::Atomic<u32>
+    new_locks: gpu::Atomic<u32>
+    color: gpu::History<gpu::Texture<Vec4, gpu::Half>>
+    locks: gpu::History<gpu::Texture<Vec4, gpu::Float>>
+    motion_time: wgpu::Span
+    dilate_time: wgpu::Span
+    prepare_time: wgpu::Span
+    clear_time: wgpu::Span
+    shading_time: wgpu::Span
+    average_time: wgpu::Span
+    accumulate_time: wgpu::Span
+}
+
+impl Fsr2Upscale {
+    pub fn new(gpu: &mut wgpu::Gpu) -> Fsr2Upscale = Fsr2Upscale {
+        raw: gpu.blank(1, 1)
+        dilated: gpu::History::new(gpu.blank(1, 1), gpu.blank(1, 1), 2)
+        prepared: gpu.blank(1, 1)
+        masks: gpu.blank(1, 1)
+        eighth: gpu.blank(1, 1)
+        shading: gpu.blank(1, 1)
+        before_depth: gpu.atomics(1)
+        new_locks: gpu.atomics(1)
+        color: gpu::History::new(gpu.blank(1, 1), gpu.blank(1, 1), 2)
+        locks: gpu::History::new(gpu.blank(1, 1), gpu.blank(1, 1), 2)
+        motion_time: wgpu::Span::new()
+        dilate_time: wgpu::Span::new()
+        prepare_time: wgpu::Span::new()
+        clear_time: wgpu::Span::new()
+        shading_time: wgpu::Span::new()
+        average_time: wgpu::Span::new()
+        accumulate_time: wgpu::Span::new()
+    }
+}
+
+impl<F: Target> pipeline::Pass<F> for Fsr2Upscale {
+    fn outputs(&self, frame: &F) -> List<pipeline::Output> = showing("finished", frame.finished())
+    fn name(&self) -> string = "fsr2"
+    fn runs(&self, frame: &F) -> bool = frame.settings().fsr2()
+    fn run(&mut self, gpu: &mut wgpu::Gpu, frame: &mut F) {
+        let counter = frame.counter()
+        let motion = frame.motion()
+        let picture = *frame.picture()
+        let exposure = frame.exposure().value
+        let (w, h) = (picture.width, picture.height)
+        let (dw, dh) = (frame.finished().width, frame.finished().height)
+        let size = vec2i(w, h)
+        let render = vec2(w as f32, h as f32)
+        let display = vec2(dw as f32, dh as f32)
+        let jitter = motion.jitter
+        let phases = fsr2_phases(render.x / display.x) as f32
+        let aspect = render.x / render.y
+        let focal = gpu::Camera::FOCAL
+        let kfov = (1.0 + (aspect / focal) * (aspect / focal) + 1.0 / (focal * focal)).sqrt()
+        gpu.fit_points(&mut self.raw)
+        gpu.fit_points(&mut self.prepared)
+        gpu.fit_points(&mut self.masks)
+        if self.eighth.width != (w / SHADING_STEP).max(1) || self.eighth.height != (h / SHADING_STEP).max(1) {
+            gpu.resize(&mut self.eighth, (w / SHADING_STEP).max(1), (h / SHADING_STEP).max(1))
+            gpu.resize(&mut self.shading, (w / SHADING_SIZE).max(1), (h / SHADING_SIZE).max(1))
+        }
+        if self.before_depth.len != (w * h) as usize { gpu.resize(&mut self.before_depth, (w * h) as usize) }
+        if self.new_locks.len != (dw * dh) as usize { gpu.resize(&mut self.new_locks, (dw * dh) as usize) }
+
+        // Each pixel's motion and depth, then the nearest's round it, with the depths put where they were.
+        {
+            let surfaces = motion.surfaces
+            let (camera, last) = (motion.camera, motion.last_camera)
+            self.motion_time.fill(gpu, &mut self.raw, (p) => motion_at(&surfaces, camera, last, p, render, jitter))
+        }
+        let before_depth = self.before_depth
+        self.clear_time.each(gpu, (w * h) as usize, (i) => {
+            if i < before_depth.len { before_depth.set(i, 4294967295) }
+        })
+        let mut dilated = gpu.step(&mut self.dilated, counter)
+        let fresh = dilated.fresh
+        {
+            let raw = self.raw
+            self.dilate_time.fill(
+                gpu
+                &mut dilated.now
+                (p) => dilated_at(&raw, &picture, &before_depth, &exposure, p, size, display)
+            )
+        }
+        // The colour prepared, with how much was hidden before, and the masks.
+        {
+            let raw = self.raw
+            let now = dilated.now
+            let before = dilated.before
+            let depths = before_depth.plain()
+            let new_locks = self.new_locks
+            self.prepare_time.fill_both(
+                gpu
+                &mut self.prepared
+                &mut self.masks
+                (p) => prepared_at(
+                    &picture
+                    &raw
+                    &now
+                    &before
+                    &depths
+                    &new_locks
+                    &exposure
+                    p
+                    size
+                    display
+                    jitter
+                    kfov
+                    fresh
+                    counter
+                )
+            )
+        }
+        // The brightness over 32 by 32 pixels, which tells a locked pixel's shading has changed.
+        self.shading_time.fill(gpu, &mut self.eighth, (p) => log_luma_at(&picture, p))
+        {
+            let eighth = self.eighth
+            self.average_time.fill(gpu, &mut self.shading, (p) => log_luma_of(&eighth, p))
+        }
+        // The frames put together at the window's size.
+        let mut color = gpu.step(&mut self.color, counter, dw, dh)
+        let mut locks = gpu.step(&mut self.locks, counter, dw, dh)
+        let reading = Accumulating {
+            prepared: self.prepared
+            masks: self.masks
+            dilated: dilated.now
+            shading: self.shading
+            color: color.before
+            locks: locks.before
+            new_locks: self.new_locks.plain()
+            exposure
+            render
+            display
+            jitter
+            phases
+            counter
+            fresh: fresh || color.fresh || locks.fresh
+        }
+        self.accumulate_time.fill_three(
+            gpu
+            &mut color.now
+            frame.finished_mut()
+            &mut locks.now
+            (p) => accumulated(&reading, p)
+        )
+        color.finish()
+        locks.finish()
+        dilated.finish()
+    }
+    fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &F) -> f32? = self.motion_time.ms(gpu)
+        + self.dilate_time.ms(gpu)
+        + self.prepare_time.ms(gpu)
+        + self.clear_time.ms(gpu)
+        + self.shading_time.ms(gpu)
+        + self.average_time.ms(gpu)
+        + self.accumulate_time.ms(gpu)
+}

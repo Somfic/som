@@ -8,7 +8,7 @@ pub struct Display {
     /// picture's pixels, not for each of the window's.
     shown: gpu::Texture<Vec4, gpu::Byte>
     curve: wgpu::Span
-    /// `shown` blown up to the window's size by FSR's EASU (`post::easu`, `post::rcas`), which the display sharpens by its RCAS: where the settings say, and it's smaller.
+    /// `shown` blown up to the window's size by FSR 1's EASU (`post::easu`, `post::rcas`), which the display sharpens by its RCAS: where the settings say, and it's smaller.
     upscaled: gpu::Texture<Vec4, gpu::Byte>
     upscale: wgpu::Span
     /// The film curve and the grade, worked out for each of its cells each frame, and looked up for each pixel.
@@ -74,10 +74,8 @@ impl pipeline::Pass<realtime::Frame> for Display {
             let shown = self.shown
             gpu.fit(&mut self.upscaled)
             let (wide, high) = (self.upscaled.width, self.upscaled.height)
-            if frame.settings.upscale == resolution::Upscale::Fsr
-                && (wide != across || high != down)
-                && wide > 0
-                && high > 0 {
+            let upscale = frame.settings.post.upscale
+            if upscale == post::Upscale::Fsr1 && (wide != across || high != down) && wide > 0 && high > 0 {
                 let scale = vec2(across as f32 / wide as f32, down as f32 / high as f32)
                 self.upscale.fill(gpu, &mut self.upscaled, (p) => {
                     let c = post::easu(&shown, p, scale)
@@ -88,6 +86,15 @@ impl pipeline::Pass<realtime::Frame> for Display {
                 gpu.fullscreen(
                     (frag) => post::grained(
                         post::rcas(&upscaled, vec2i(frag.position.x as i32, frag.position.y as i32), sharpness)
+                        frag.position.xy
+                    )
+                )
+            } else if upscale == post::Upscale::Fsr2 && wide == across && high == down {
+                // FSR 2's picture is the window's size already: sharpened by its RCAS.
+                let sharpness = post::RCAS_SHARPNESS
+                gpu.fullscreen(
+                    (frag) => post::grained(
+                        post::rcas(&shown, vec2i(frag.position.x as i32, frag.position.y as i32), sharpness)
                         frag.position.xy
                     )
                 )

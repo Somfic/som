@@ -1,7 +1,7 @@
 /// Where, in pixels from -0.5 to 0.5 right and down, frame `counter` looks through each pixel: a different place each time, spread
-/// evenly (Halton), 16 of them over and then round again.
-pub fn jitter_of(counter: u32) -> Vec2 {
-    let at = counter % 16 + 1
+/// evenly (Halton), `phases` of them over and then round again: 16 for the temporal antialiasing, more for FSR 2 (`post::fsr2_phases`).
+pub fn jitter_of(counter: u32, phases: u32) -> Vec2 {
+    let at = counter % phases.max(1) + 1
     vec2(Random::halton(at, 2) - 0.5, Random::halton(at, 3) - 0.5)
 }
 

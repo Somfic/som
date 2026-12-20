@@ -325,11 +325,11 @@ pub struct Output {
 }
 
 impl Output {
-    /// Every image as big as the window.
-    pub fn fit(&mut self, gpu: &mut wgpu::Gpu) {
+    /// Every image as big as the window: the finished picture all of it if it's `upscaled` to it (FSR 2's), the rest as `RenderScale` makes them.
+    pub fn fit(&mut self, gpu: &mut wgpu::Gpu, upscaled: bool) {
         gpu.fit_points(&mut self.direct)
         gpu.fit_points(&mut self.picture)
-        gpu.fit_points(&mut self.finished)
+        if upscaled { gpu.fit(&mut self.finished) } else { gpu.fit_points(&mut self.finished) }
     }
 }
 
