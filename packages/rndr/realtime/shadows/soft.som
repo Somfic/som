@@ -37,12 +37,11 @@ fn unpack_coarse(packed: f32) -> Vec3 {
     gbuffer::unpack_normal(across | (down << 16))
 }
 
-/// The raw lookup for the pixel `p` of the half size image, which `at` is the picture's pixel of (twice `p`): in `x` how much of the sun reaches it, in `y` how wide the
+/// The raw lookup for the pixel `p` of the half size image, whose surface `points` has (`gbuffer::Surfaces::find_half_points`, seen from `eye`): in `x` how much of the sun reaches it, in `y` how wide the
 /// penumbra is there in pixels of the half size image, as far as the blur goes, and what the blur needs to know of the surface so that it doesn't read the G-buffer: in `z` how far it is
 /// from the eye (0 for the sky), in `w` which way it faces (`pack_coarse`).
 fn looked_up(
-    surfaces: &gbuffer::Surfaces
-    at: Vec2i
+    points: &gpu::Image<gbuffer::Point>
     eye: Vec3
     forward: Vec3
     height: f32
@@ -51,11 +50,12 @@ fn looked_up(
     blue: &noise::Blue
     frame: u32
 ) -> Vec4 {
-    if surfaces.part(at) == 0 { return vec4(1.0, 0.0, 0.0, 0.0) }
-    let position = surfaces.position(at)
+    let point = points.get(p)
+    if point.normal == 0 { return vec4(1.0, 0.0, 0.0, 0.0) }
+    let away = point.offset
+    let position = eye + away
     // The way it faces, turned to the eye if it is seen from behind, as the lighting has it.
-    let away = position - eye
-    let mut normal = surfaces.normal(at).normalized
+    let mut normal = gbuffer::unpack_normal_flagged(point.normal).normalized
     if normal.dot(away) > 0.0 { normal = -normal }
     // The search is turned by white noise, each pixel its own and fixed; the filter by blue noise moved on each frame (the blur takes out what grain is left, and a weave would roll over the picture as the frames move it on).
     let noise_at = vec2(p.x as f32, p.y as f32)
@@ -260,11 +260,13 @@ impl pipeline::Pass<realtime::Frame> for SunSoft {
         let height = frame.shadows.sun_seen.height as f32
         let held = self.held
         let back = frame.gbuffer.half_back(gpu, &mut self.settle, camera, counter)
+        // What each pixel shows, the G-buffer's at half the size, which `half_back` has found.
+        let points = frame.gbuffer.half_points(gpu, &mut self.settle, eye, counter)
         let surfaces = &frame.gbuffer.surfaces
         self.look.fill(
             gpu
             &mut frame.shadows.sun_raw
-            (p) => looked_up(surfaces, vec2i(p.x * 2, p.y * 2), eye, forward, height, &held, p, &*blue, counter)
+            (p) => looked_up(&points, eye, forward, height, &held, p, &*blue, counter)
         )
         {
             let raw = &frame.shadows.sun_raw

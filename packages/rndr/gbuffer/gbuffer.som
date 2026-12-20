@@ -1632,6 +1632,12 @@ impl Surfaces {
         from.through(was, view.aspect, (here - camera.eye).dot(camera.forward))
     }
 
+    /// The surface at pixel `p` as a `Point`, seen from `eye`.
+    pub fn point(&self, p: Vec2i, eye: Vec3) -> Point {
+        if .part(p) == 0 { return Point { offset: vec3(0.0, 0.0, 0.0), normal: 0 } }
+        Point { offset: .position(p) - eye, normal: .core(p).normal_word() }
+    }
+
     /// What a reprojection asks of pixel `p`: where, which way it faces, where it was a frame before (`before`, seen by `from`, the camera that took that picture) and whether it's the sky. Only what that takes is read.
     pub fn sighting(&self, p: Vec2i, from: gpu::Camera) -> Sighting = Sighting {
         position: .position(p)
@@ -1655,9 +1661,28 @@ impl Surfaces {
 }
 
 impl Surfaces {
+    /// Fills `points` with the surface each pixel of the picture at half its size shows (the top left of the 2 by 2 pixels it covers), as a
+    /// `Point` seen from `eye`, timed by `span`: what the passes at that size read of the G-buffer, read once for all of them. Reading it at
+    /// every other pixel costs each about as much as reading all of it.
+    pub fn find_half_points(
+        &self
+        gpu: &mut wgpu::Gpu
+        span: &mut wgpu::Span
+        eye: Vec3
+        points: &mut gpu::Image<Point>
+    ) {
+        let width = .width as i32
+        let height = .height as i32
+        let across = ((width + 1) / 2) as usize
+        let down = ((height + 1) / 2) as usize
+        if points.width != across || points.height != down { gpu.resize(points, across, down) }
+        span.fill(gpu, points, (p) => self.point(vec2i((p.x * 2).min(width - 1), (p.y * 2).min(height - 1)), eye))
+    }
+
     /// Fills `back` with where the surface each pixel of the picture at half its size shows (the top left of the 2 by 2 pixels it covers) was a
     /// frame before, in `previous`, seen through `last_camera` then and `camera` now (`gpu::Reprojection::of`), timed by `span`: for a pass that
-    /// keeps a history at that size, which finds it there rather than each of its own.
+    /// keeps a history at that size, which finds it there rather than each of its own. What each surface is is read from `points`
+    /// (`find_half_points`, seen from `camera`), and only where it moved, how far, from the G-buffer.
     pub fn find_half_back(
         &self
         gpu: &mut wgpu::Gpu
@@ -1665,6 +1690,7 @@ impl Surfaces {
         previous: &History
         last_camera: gpu::Camera
         camera: gpu::Camera
+        points: &gpu::Image<Point>
         back: &mut gpu::Image<HalfBack>
     ) {
         let width = .width as i32
@@ -1674,8 +1700,19 @@ impl Surfaces {
         if back.width != across || back.height != down { gpu.resize(back, across, down) }
         span.fill(gpu, back, (p) => {
             let full = vec2i((p.x * 2).min(width - 1), (p.y * 2).min(height - 1))
-            let here = self.sighting(full, last_camera)
-            if here.part == 0 { HalfBack::sky() } else {
+            let point = points.get(p)
+            if point.normal == 0 { return HalfBack::sky() }
+            let position = camera.eye + point.offset
+            let moved = (point.normal & MOVING) != 0
+            let before = if moved { self.before(full, last_camera) } else { position }
+            let here = Sighting {
+                position: position
+                before: before
+                moved: moved
+                normal: unpack_normal_flagged(point.normal)
+                part: 1
+            }
+            {
                 HalfBack::of(gpu::Reprojection::of(&*previous, last_camera, camera, &here, full))
             }
         })
@@ -1834,6 +1871,14 @@ impl gpu::Seeing<Sighting> for Surfaces {
     }
     fn columns(&self) -> usize = self.width
     fn rows(&self) -> usize = self.height
+}
+
+/// What a pass at half the picture's size reads of a pixel of the G-buffer (`Surfaces::find_half_points`), a quarter of the whole of it: where its
+/// surface is from the eye, and its normal as the G-buffer packs it with its flags (`Core::normal_word`), 0 for the sky.
+@Copy
+pub struct Point {
+    pub offset: Vec3
+    pub normal: u32
 }
 
 /// What a reprojection (`gpu::Reprojection`) asks of a pixel of the G-buffer, and no more: where it is and where it was, which way it faces, and whether it's the sky.
