@@ -203,8 +203,13 @@ fn main() {
     // The rocks and the trees, each model once on the GPU and drawn for every place it stands.
     // `SOM_LOD=0` draws them whole at any distance, to see what the levels of detail save.
     let lod_text: string? = io::get_env("SOM_LOD")
+    let mut tree_at = vec3(0.0, 0.0, 0.0)
     for asset in dressed {
         if !asset.clustered || asset.at.len == 0 { continue }
+        if asset.name.starts_with(&"island_tree") {
+            let first = asset.at.get(0)
+            if first { tree_at = first.position }
+        }
         let number = game.cx.meshes.add(&mut game.cx.gpu, Share::share(&asset.name), asset.model)
         for at in &asset.at {
             let entity = world.spawn()
@@ -266,6 +271,11 @@ fn main() {
         let sx = terrain.stream(0.0) + 14.0
         start = vec3(sx, terrain.at(sx, 0.0) + 0.7, 0.0)
         look = vec3(sx, terrain.at(sx, 30.0) + 2.0, 30.0)
+    }
+    // Under the first tree's leaves, looking up into them.
+    if view == "tree" {
+        start = tree_at + vec3(2.5, 1.6, 2.5)
+        look = tree_at + vec3(0.0, 3.5, 0.0)
     }
     if view == "stream" {
         let sx = terrain.stream(10.0) + 6.0
