@@ -33,6 +33,49 @@ impl Gpu {
         self.fill_texture(&mut untimed, texture, kernel)
     }
 
+    /// Fills `first` and `second`, two textures of one size, in one run for each pixel: `kernel` gives both of its values. For what works out
+    /// two things from what it reads once, where two `fill`s would each read it.
+    pub fn fill_both<
+    T: gpu::Texel
+    S: gpu::Holds<T> + gpu::Writable<T>
+    U: gpu::Texel
+    R: gpu::Holds<U> + gpu::Writable<U>
+    F: fn(Vec2i) -> (T, U)
+    >(&mut self, first: &mut gpu::Texture<T, S>, second: &mut gpu::Texture<U, R>, kernel: F) {
+        let mut untimed = Timer::off()
+        self.fill_both_textures(&mut untimed, first, second, kernel)
+    }
+
+    /// `fill_both`, timed by `timer`.
+    mod fn fill_both_textures<
+    T: gpu::Texel
+    S: gpu::Holds<T> + gpu::Writable<T>
+    U: gpu::Texel
+    R: gpu::Holds<U> + gpu::Writable<U>
+    F: fn(Vec2i) -> (T, U)
+    >(&mut self, timer: &mut Timer, first: &mut gpu::Texture<T, S>, second: &mut gpu::Texture<U, R>, kernel: F) {
+        if first.width != second.width || first.height != second.height { @fail("only textures of one size are filled together") }
+        let a = first.written()
+        let b = second.written()
+        let width = first.width
+        return if width <= 0 || first.height <= 0
+        let height = first.height
+        // As `fill_texture` has it: a group of threads to each 8 by 8 square of pixels.
+        let across = ((width + 7) / 8).max(1)
+        let down = (height + 7) / 8
+        let count = (across * down * 64) as usize
+        self.run_each(timer, count, (i: usize) => {
+            let square = i as i32 / 64
+            let lane = i as i32 % 64
+            let p = vec2i(square % across * 8 + lane % 8, square / across * 8 + lane / 8)
+            if p.x < width && p.y < height {
+                let (x, y) = kernel(p)
+                a.set(p, x)
+                b.set(p, y)
+            }
+        })
+    }
+
     /// `fill` of `texture`, timed by `timer`: a run for each pixel, stored where it's for.
     mod fn fill_texture<T: gpu::Texel, S: gpu::Holds<T> + gpu::Writable<T>, F: fn(Vec2i) -> T>(
         &mut self

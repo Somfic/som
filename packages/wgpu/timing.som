@@ -296,6 +296,18 @@ impl Span {
         gpu.fill_texture(&mut self.timer, texture, kernel)
     }
 
+    /// `gpu.fill_both(first, second, kernel)`, timed.
+    pub fn fill_both<
+    T: gpu::Texel
+    S: gpu::Holds<T> + gpu::Writable<T>
+    U: gpu::Texel
+    R: gpu::Holds<U> + gpu::Writable<U>
+    F: fn(Vec2i) -> (T, U)
+    >(&mut self, gpu: &mut Gpu, first: &mut gpu::Texture<T, S>, second: &mut gpu::Texture<U, R>, kernel: F) {
+        self.ready(gpu, false)
+        gpu.fill_both_textures(&mut self.timer, first, second, kernel)
+    }
+
     /// `gpu.fill(volume, kernel)`, timed.
     pub fn fill<T: gpu::Texel, S: gpu::Holds<T> + gpu::Writable<T>, F: fn(Vec3i) -> T>(
         &mut self
