@@ -223,7 +223,7 @@ fn main() {
         world.add(field, ecs::Name::of("Meadow"))
         world.add(field, Transform::identity())
         let mut meadow = Meadow::new(&mut game.cx.gpu, terrain, radius)
-        meadow.grass.height = 0.5
+        meadow.grass.height = 0.35
         world.add(field, meadow)
     }
 

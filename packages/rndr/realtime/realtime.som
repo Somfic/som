@@ -634,6 +634,12 @@ impl Frame {
         self.grass.push(field as *grass::Grass)
     }
 
+    /// The grass of the first field shown, as the sun's light meets it (`grass::Canopy`): none without one.
+    pub fn canopy(&self) -> grass::Canopy {
+        for pointer in &.grass { return pointer.at(0).canopy(.camera.eye) }
+        grass::Canopy::bare()
+    }
+
     /// No grass is drawn from now on.
     pub fn clear_grass(&mut self) {
         self.grass = List::empty()
