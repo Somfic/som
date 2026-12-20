@@ -272,6 +272,7 @@ fn translate<'a>(
         loads: HashMap::new(),
         wide: std::collections::HashSet::new(),
         reading_wide: false,
+        writing_to: compute::OUT.to_string(),
         bindings: 0,
         structs: Vec::new(),
         struct_names: HashMap::new(),
@@ -391,6 +392,9 @@ pub(crate) struct Translator<'a> {
     /// Set while a wide buffer's load function is made: its words are read from the 16-byte
     /// parts it loaded first, `w0` on.
     reading_wide: bool,
+    /// The buffer an item's store function writes: the kernel's own, or a `gpu::Scattered`'s
+    /// while its `set` function is made.
+    writing_to: String,
     /// How many textures and buffers are bound after the sampler.
     bindings: usize,
     /// Struct declarations, each after those it's made of.

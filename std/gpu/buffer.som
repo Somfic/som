@@ -290,3 +290,45 @@ pub fn tiled<T: Copy, S: Copy, A: Copy, P: fn(T) -> S, F: fn(A, usize, S) -> A>(
 impl<T> From<&Atomic<T>> for Uniform {
     fn from(value: &Atomic<T>) -> Uniform = Atomic(value.id)
 }
+
+impl<T> Buffer<T> {
+    /// It, for a kernel to write any item of as well as read (`Scattered`).
+    pub fn scattered(self) -> Scattered<T> = Scattered { id: .id, len: .len }
+}
+
+/// A buffer a kernel writes any item of, where it works out it goes, as well as reads:
+/// `buffer.scattered()`. What a kernel fills or updates it writes at each thread's own
+/// index; this is for the rest, as a particle born into a slot is given its look there once.
+/// Nothing orders two threads writing one item in a run, so no two should.
+///
+/// ```
+/// let looks = self.looks.scattered()
+/// self.kernel.update(gpu, &mut self.motions, (i, m) => { if born { looks.set(i, look) } … })
+/// ```
+@Copy
+pub struct Scattered<T> {
+    pub id: u32
+    pub len: usize
+}
+
+impl<T> Scattered<T> {
+    /// Item `i`. Only on the GPU.
+    @require i < .len, "a position in it"
+    pub fn get(&self, i: usize) -> T = on_gpu()
+
+    /// Item `i`, or past the end the last, as `Buffer::clamped`. Only on the GPU.
+    pub fn clamped(&self, _i: usize) -> T = on_gpu()
+
+    /// Makes item `i` `value`. Only on the GPU.
+    @require i < .len, "a position in it"
+    pub fn set(&self, i: usize, _value: T) {
+        @if !GPU {
+            @fail "a buffer is only written so on the GPU"
+        }
+    }
+}
+
+/// Bound as an `Atomic` is: a buffer the kernel writes.
+impl<T> From<&Scattered<T>> for Uniform {
+    fn from(value: &Scattered<T>) -> Uniform = Atomic(value.id)
+}

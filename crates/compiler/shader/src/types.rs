@@ -233,6 +233,7 @@ impl Translator<'_> {
             || self.is_lang(ty, LangStruct::Synced)
             || self.is_lang(ty, LangStruct::Image)
             || self.is_lang(ty, LangStruct::Atomic)
+            || self.is_lang(ty, LangStruct::Scattered)
             || self.is_lang(ty, LangStruct::Shared)
             || self.is_lang(ty, LangStruct::Accelerated)
         {

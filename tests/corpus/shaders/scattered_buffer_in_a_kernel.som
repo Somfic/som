@@ -1,0 +1,30 @@
+// expect: exit 0
+
+/// A kernel writes any item of a `Scattered` buffer, where it works out it goes, and reads it
+/// too: a storage buffer it writes, its items stored word by word as a kernel's own are, at the
+/// index it's given.
+use som::gpu;
+
+@Copy
+struct Look {
+    pub colour: Vec3
+    pub size: f32
+}
+
+fn main() -> i32 {
+    let looks: gpu::Scattered<Look> = gpu::Scattered { id: 1, len: 64 };
+    let place = (i: usize) => {
+        let was = looks.clamped(i);
+        if i + 1 < looks.len {
+            looks.set(i + 1, Look { colour: was.colour, size: was.size * 2.0 });
+        }
+    };
+    let source = gpu::compute(&place);
+    for wanted in ["var<storage, read_write> buf_", "som_store_", "* 4u, "] if !source.contains(&string::from(wanted)) {
+        return 1;
+    }
+    if source.contains(&string::from("som_out")) || source.contains(&string::from("atomic<")) {
+        return 2;
+    }
+    0
+}
