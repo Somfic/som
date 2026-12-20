@@ -22,6 +22,9 @@ use rndr::scene
 /// The most error a group that isn't simplified further is given: the GPU's numbers don't reach the library's `FLT_MAX`.
 @const ENDLESS: f32 = 1.0e30
 
+/// The share of its triangles a part cut out by its pictures (leaves) keeps at the coarsest: a tenth.
+pub @const FOLIAGE_FLOOR: f32 = 0.1
+
 /// How many pixels of error a cluster may have, seen from the camera.
 pub @const TOLERANCE: f32 = 1.0
 
@@ -218,6 +221,9 @@ pub struct Clustered {
 impl Clustered {
     /// `read`, cut into clusters, with no copies yet (`place`). A part of a material that is seen from both sides is drawn from both.
     pub fn build(gpu: &mut wgpu::Gpu, read: model::Model) -> Clustered {
+        // Which of its materials are cut out or blended: leaves, the parts that mustn't be simplified away.
+        let mut cut_out: List<bool> = List::empty()
+        for m in &read.materials { cut_out.push(m.pbr.alpha_mode != model::gltf::AlphaMode::Opaque) }
         let assembled = scene::Model::of_kept(gpu, read, &[])
         let mut parts: List<Part> = List::empty()
         let mut triangles = 0
@@ -234,11 +240,32 @@ impl Clustered {
                 uvs.push(c.uv)
             }
             let lod = Lod::build(&positions, &normals, &uvs, &source.order, SLOT as u32)
+            // A part whose pictures or alpha cut it out (leaves) isn't simplified past a share of its triangles: its error is per leaf, a few centimetres, so every leaf is "under a pixel" and goes, and a canopy thins to nothing
+            // that is far off. The coarsest level it keeps is the top: always drawn from there on.
+            let mut deepest = lod.levels
+            let foliage = skin.masked || *(cut_out.get(k) else &false)
+            if foliage {
+                let mut at_depth: List<usize> = List::empty()
+                for _ in 0..lod.levels { at_depth.push(0) }
+                for i in 0..lod.clusters {
+                    let c = lod.cluster(i) else continue
+                    let g = lod.group(c.group) else continue
+                    let there = at_depth.get_mut(g.depth) else continue
+                    *there += c.triangles
+                }
+                let wanted = lod.triangles as f32 * FOLIAGE_FLOOR
+                deepest = 0
+                for d in 0..lod.levels {
+                    let have = at_depth.get(d) else continue
+                    if *have as f32 >= wanted { deepest = d }
+                }
+            }
             let mut indices: List<u32> = List::empty()
             let mut packed: List<Packed> = List::with_capacity(lod.clusters)
             for i in 0..lod.clusters {
                 let c = lod.cluster(i) else continue
                 let parent = lod.group(c.group) else continue
+                if parent.depth > deepest { continue }
                 let mut own = Group { depth: 0, bounds: c.bounds, error: 0.0, first: 0, clusters: 0 }
                 let finer = c.refined
                 if finer { own = lod.group(finer) else continue }
@@ -254,7 +281,7 @@ impl Clustered {
                             parent.bounds.radius
                         )
                         own: vec4(own.bounds.centre.x, own.bounds.centre.y, own.bounds.centre.z, own.bounds.radius)
-                        parent_error: parent.error.min(ENDLESS)
+                        parent_error: if parent.depth == deepest { ENDLESS } else { parent.error.min(ENDLESS) }
                         own_error: if finer { own.error.min(ENDLESS) } else { 0.0 }
                         first: first
                         triangles: c.triangles as u32
