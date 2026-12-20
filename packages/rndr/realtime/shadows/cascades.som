@@ -263,6 +263,8 @@ pub struct SunCascadeMaps {
     drawn: List<Mat4>
     drawn_size: i32
     seen: realtime::Fingerprint
+    /// What `Frame::clustered_stamp` said when they were drawn.
+    clustered: u64
     idle: bool
 }
 
@@ -277,6 +279,7 @@ impl SunCascadeMaps {
             drawn
             drawn_size: 0
             seen: realtime::Fingerprint { triangles: 0, parts: 0, low: vec3(0.0, 0.0, 0.0), high: vec3(0.0, 0.0, 0.0) }
+            clustered: 0
             idle: false
         }
     }
@@ -300,7 +303,7 @@ impl pipeline::Pass<realtime::Frame> for SunCascadeMaps {
         let unchanged = self.drawn_size == size
             && self.seen.is(&now)
             && frame.characters.len == 0
-            && frame.clustered.len == 0
+            && self.clustered == frame.clustered_stamp()
         let count = frame.shadows.cascades.count
         let mut timed = false
         for i in 0..count {
@@ -318,7 +321,7 @@ impl pipeline::Pass<realtime::Frame> for SunCascadeMaps {
                 Shadow { view }
             )
             draw_characters_from(&mut self.skinned, gpu, &frame.shadows.cascade_map, i, &frame.characters, view)
-            draw_clustered_from(frame, gpu, frame.shadows.cascade_map, i, view)
+            draw_clustered_from(frame, gpu, frame.shadows.cascade_map, i, view, frame.shadows.cascades.texel(i))
             let slot = self.drawn.get_mut(i as usize) else continue
             *slot = view
         }
@@ -326,6 +329,7 @@ impl pipeline::Pass<realtime::Frame> for SunCascadeMaps {
         self.idle = !timed
         self.drawn_size = size
         self.seen = now
+        self.clustered = frame.clustered_stamp()
     }
     fn gpu_ms(&mut self, gpu: &mut wgpu::Gpu, frame: &realtime::Frame) -> f32? {
         if self.idle { return none }

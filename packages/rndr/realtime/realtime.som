@@ -668,6 +668,16 @@ impl Frame {
         self.grass = List::empty()
     }
 
+    /// A number that is another when the copies of any clustered mesh are other than they were, or there are other meshes: what a shadow map drawn from them is compared with.
+    pub fn clustered_stamp(&self) -> u64 {
+        let mut stamp: u64 = self.clustered.len as u64
+        for pointer in &self.clustered {
+            let mesh = pointer.at(0)
+            stamp = stamp * 31 + mesh.version as u64 + 1
+        }
+        stamp
+    }
+
     /// Draws `mesh`'s clusters into the G-buffer and the shadow maps this frame, with the model. It isn't kept, as a character isn't.
     pub fn show_clustered(&mut self, mesh: &clustered::Clustered) {
         self.clustered.push(mesh as *clustered::Clustered)
