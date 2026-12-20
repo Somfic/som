@@ -15,14 +15,14 @@ impl pipeline::Pass<realtime::Frame> for Prepare {
         frame.gbuffer.begin(gpu)
         frame.shadows.fit(gpu)
         frame.indirect.fit(gpu)
-        frame.output.fit(gpu)
+        frame.output.fit(gpu, frame.settings.post.fsr2())
         // Every frame looks through somewhere else in each pixel if it's asked to smooth by it, moving or not (`post::antialiased` looks the history up with the jitter taken in).
         frame.gbuffer.still = frame.camera.same_view(&frame.gbuffer.seen)
         frame.gbuffer.last_camera = frame.gbuffer.seen
         frame.gbuffer.seen = frame.camera
-        frame.gbuffer.jitter = if frame.settings.post.anti_aliasing == post::AntiAliasing::Temporal {
-            surfaces::jitter_of(frame.counter)
-        } else { vec2(0.0, 0.0) }
+        frame.gbuffer.jitter = if frame.settings.post.fsr2() {
+            surfaces::jitter_of(frame.counter, post::fsr2_phases(frame.settings.render_scale.share()))
+        } else if frame.settings.post.temporal() { surfaces::jitter_of(frame.counter, 16) } else { vec2(0.0, 0.0) }
         // Only the lights that can reach what is seen, and no more than a frame takes (`cull_lights`): a lamp behind a wall of the camera's own, or a thousand away, costs nothing.
         let aspect = frame.output.picture.width as f32 / (frame.output.picture.height as f32).max(1.0)
         frame.lights = cull_lights(&frame.lights, &frame.camera, aspect)

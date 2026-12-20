@@ -168,6 +168,8 @@ mod fn post_stage(gpu: &mut wgpu::Gpu) -> pipeline::Stage<realtime::Frame> {
     antialiasing.add(post::NoAntialias::new())
     gpu.set_owner("pass: FxaaAntialias")
     antialiasing.add(post::FxaaAntialias::new())
+    gpu.set_owner("pass: Fsr2Upscale")
+    antialiasing.add(post::Fsr2Upscale::new(gpu))
     stage.add(antialiasing)
     gpu.set_owner("pass: Expose")
     stage.add(post::Expose::new())
