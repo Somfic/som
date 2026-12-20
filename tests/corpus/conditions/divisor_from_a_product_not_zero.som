@@ -1,0 +1,15 @@
+// expect: exit 9
+
+/// `w * h` not 0 says neither is: a picture with any pixels has a width and a height.
+fn per_row(pixels: usize, width: usize, height: usize) -> usize {
+    if width * height == 0 { return 0 }
+    pixels / width + pixels / height
+}
+
+/// So does a product above 0, of signed numbers too.
+fn share(total: i32, w: i32, h: i32) -> i32 {
+    if w * h <= 0 { return 0 }
+    total / w
+}
+
+fn main() -> i32 = per_row(12, 4, 3) as i32 + share(10, 5, 1) + share(10, 0, 3) + per_row(1, 0, 7) as i32

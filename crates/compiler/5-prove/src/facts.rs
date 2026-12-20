@@ -142,6 +142,17 @@ impl Compare {
             Compare::NotEqual => Compare::Equal,
         }
     }
+
+    /// The same with its sides the other way round: `a < b` as `b > a`.
+    pub fn flipped(self) -> Compare {
+        match self {
+            Compare::Less => Compare::Greater,
+            Compare::LessOrEqual => Compare::GreaterOrEqual,
+            Compare::Greater => Compare::Less,
+            Compare::GreaterOrEqual => Compare::LessOrEqual,
+            same => same,
+        }
+    }
 }
 
 impl<P: Clone + PartialEq> Cond<P> {

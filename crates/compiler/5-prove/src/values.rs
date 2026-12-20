@@ -75,6 +75,9 @@ impl Prover<'_> {
             return Cond::Unknown;
         }
         let compare = if truth { compare } else { compare.opposite() };
+        if let Some(cond) = self.product_cond(lhs, compare, rhs, subst) {
+            return cond;
+        }
         let (Some((x, x_needs)), Some((y, y_needs))) =
             (self.value_of(lhs, subst), self.value_of(rhs, subst))
         else {
@@ -87,6 +90,40 @@ impl Prover<'_> {
             true => cond,
             false => Cond::All(needs.into_iter().chain([cond]).collect()),
         }
+    }
+
+    /// A product against 0, which no value followed is: `w * h != 0` says neither is 0, and so
+    /// do `w * h > 0` and `w * h < 0`; `w * h == 0`, and `w * h <= 0` of unsigned numbers, that
+    /// one of them is. None where it isn't that.
+    fn product_cond(&mut self, lhs: Id<Expr>, compare: Compare, rhs: Id<Expr>, subst: Subst) -> Option<Cond<Place>> {
+        let is_zero = |p: &mut Self, e: Id<Expr>| p.const_int(e) == Some(0) || matches!(p.ast.exprs[e], Expr::Int(0));
+        let (product, compare) = match (is_zero(self, lhs), is_zero(self, rhs)) {
+            (false, true) => (lhs, compare),
+            (true, false) => (rhs, compare.flipped()),
+            _ => return None,
+        };
+        let Expr::Binary { op: BinOp::Multiply, lhs: a, rhs: b } = self.ast.exprs[product] else {
+            return None;
+        };
+        let unsigned = self.is_unsigned(product);
+        let nonzero = match compare {
+            Compare::NotEqual | Compare::Greater | Compare::Less => true,
+            Compare::Equal => false,
+            Compare::LessOrEqual if unsigned => false,
+            _ => return None,
+        };
+        let factor = |p: &mut Self, e: Id<Expr>| match p.value_of(e, subst) {
+            Some((value, needs)) if needs.is_empty() => {
+                let c = if nonzero { Compare::NotEqual } else { Compare::Equal };
+                Cond::compare(&value, c, &Value::number(0))
+            }
+            _ => Cond::Unknown,
+        };
+        let both = vec![factor(self, a), factor(self, b)];
+        Some(match nonzero {
+            true => Cond::All(both),
+            false => Cond::Any(both),
+        })
     }
 
     pub(crate) fn all_hold(&self, needs: &[Cond<Place>]) -> bool {

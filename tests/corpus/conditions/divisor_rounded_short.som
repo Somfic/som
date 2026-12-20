@@ -1,0 +1,10 @@
+// expect: error MaybeZeroDivisor
+
+/// `(n + 14) / 16` is 0 for an `n` of 1: one short of rounding up.
+fn per_piece(total: usize, n: usize) -> usize {
+    if n == 0 { return 0 }
+    let pieces = (n + 14) / 16
+    total / pieces
+}
+
+fn main() -> i32 = per_piece(10, 3) as i32;

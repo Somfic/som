@@ -120,7 +120,14 @@ impl Prover<'_> {
                     found.push(x);
                 }
             }
-            BinOp::Divide if !upper && self.not_negative(lhs) => found.push(Value::number(0)),
+            // At least 0, and at least 1 where what's divided is at least the divisor, itself at
+            // least 1: `(n + 15) / 16` of an `n` from 1, and `(w + d - 1) / d` of a `w` from 1.
+            BinOp::Divide if !upper && self.not_negative(lhs) => {
+                found.push(Value::number(0));
+                if self.at_least(rhs, 1, next) && self.covers(lhs, rhs, 0, next) {
+                    found.push(Value::number(1));
+                }
+            }
             // What's left over is below the divisor: `q % a.len` is at most `a.len - 1`.
             BinOp::Modulo if upper && self.is_unsigned(expr) => {
                 for m in self.bounds(rhs, true, next) {
@@ -230,6 +237,59 @@ impl Prover<'_> {
         self.is_integer(value)
             && self.not_negative(value)
             && (self.bounds(value, true, depth + 1).iter()).any(|most| self.below_a_place(most, to))
+    }
+
+    /// Whether `expr` is known to be at least `n`: from what's known of its parts, its value,
+    /// or a value it's known to be at least.
+    pub(crate) fn at_least(&mut self, expr: Id<Expr>, n: i128, depth: usize) -> bool {
+        if self.range_of(expr).is_some_and(|(least, _)| least >= n) {
+            return true;
+        }
+        let n = Value::number(n);
+        if let Some(value) = self.known_value(expr)
+            && self.facts.holds(&Cond::compare(&value, Compare::GreaterOrEqual, &n))
+        {
+            return true;
+        }
+        depth < DEEPEST
+            && (self.bounds(expr, false, depth + 1).iter())
+                .any(|least| self.facts.holds(&Cond::compare(least, Compare::GreaterOrEqual, &n)))
+    }
+
+    /// Whether `x` is known to be at least `d + k`, `d` an integer never below 0, followed
+    /// through what `x` adds and takes away, as a value of two places isn't: `w + d - 1` is at
+    /// least `d` where `w` is at least 1.
+    fn covers(&mut self, x: Id<Expr>, d: Id<Expr>, k: i128, depth: usize) -> bool {
+        if depth >= DEEPEST {
+            return false;
+        }
+        if let Some(c) = self.const_number(d) {
+            return self.at_least(x, c + k, depth);
+        }
+        let same = |p: &mut Self, a: Id<Expr>| {
+            let (a, b) = (p.known_value(a), p.known_value(d));
+            a.is_some() && a == b
+        };
+        if same(self, x) {
+            return k <= 0;
+        }
+        let next = depth + 1;
+        match self.ast.exprs[x] {
+            Expr::Binary { op: BinOp::Add, lhs, rhs } => {
+                (same(self, rhs) && self.at_least(lhs, k, next))
+                    || (same(self, lhs) && self.at_least(rhs, k, next))
+                    || self.const_number(rhs).is_some_and(|c| self.covers(lhs, d, k - c, next))
+                    || self.const_number(lhs).is_some_and(|c| self.covers(rhs, d, k - c, next))
+            }
+            // Taking `c` away from what's at least `d + k + c` doesn't wrap, `d + k` being at
+            // least 0.
+            Expr::Binary {
+                op: BinOp::Subtract,
+                lhs,
+                rhs,
+            } if k >= 0 => self.const_number(rhs).is_some_and(|c| c >= 0 && self.covers(lhs, d, k + c, next)),
+            _ => false,
+        }
     }
 
     /// Whether `expr` is never below 0: unsigned, or known not to be.
