@@ -1,0 +1,70 @@
+// `som test packages/vitals` runs these.
+
+use ecs
+
+fn hit(world: &mut ecs::World, target: ecs::Entity, amount: f32) {
+    world.send(Hit { target, source: ecs::Entity::nobody(), amount, element: Element::Physical })
+}
+
+fn health_of(world: &ecs::World, e: ecs::Entity) -> f32 {
+    let health = world.get<Health>(e) else @fail "no health"
+    health.current
+}
+
+@test
+fn a_hit_takes_health_away_and_a_heal_gives_it_back_up_to_the_most() {
+    let mut world = ecs::World::new()
+    let e = world.spawn()
+    world.add(e, Health::full(10.0))
+    let mut vitals = Vitals::new()
+    hit(&mut world, e, 4.0)
+    vitals.step(&mut world)
+    assert(health_of(&world, e) == 6.0, "10 - 4")
+    world.send(Heal { target: e, source: ecs::Entity::nobody(), amount: 100.0 })
+    vitals.step(&mut world)
+    assert(health_of(&world, e) == 10.0, "not past the most")
+}
+
+@test
+fn each_hit_is_taken_once_however_many_frames_it_is_kept() {
+    let mut world = ecs::World::new()
+    let e = world.spawn()
+    world.add(e, Health::full(10.0))
+    let mut vitals = Vitals::new()
+    hit(&mut world, e, 1.0)
+    vitals.step(&mut world)
+    world.update_events()
+    vitals.step(&mut world)
+    vitals.step(&mut world)
+    assert(health_of(&world, e) == 9.0, "once")
+}
+
+@test
+fn reaching_zero_sends_died_once_and_the_dead_are_not_healed() {
+    let mut world = ecs::World::new()
+    let e = world.spawn()
+    let killer = world.spawn()
+    world.add(e, Health::full(5.0))
+    let mut vitals = Vitals::new()
+    world.send(Hit { target: e, source: killer, amount: 9.0, element: Element::Fire })
+    world.send(Hit { target: e, source: killer, amount: 9.0, element: Element::Fire })
+    vitals.step(&mut world)
+    assert(health_of(&world, e) == 0.0, "no less than 0")
+    let died = world.events<Died>() else @fail "no one died"
+    assert(died.total() == 1, "once")
+    let first = died.at(0) else @fail "no one died"
+    assert(first.entity == e && first.killer == killer, "who, and by whom")
+    world.send(Heal { target: e, source: killer, amount: 3.0 })
+    vitals.step(&mut world)
+    assert(health_of(&world, e) == 0.0, "stays dead")
+}
+
+@test
+fn a_hit_on_what_has_no_health_does_nothing() {
+    let mut world = ecs::World::new()
+    let e = world.spawn()
+    let mut vitals = Vitals::new()
+    hit(&mut world, e, 5.0)
+    vitals.step(&mut world)
+    assert(world.get<Health>(e) == none, "still none")
+}
