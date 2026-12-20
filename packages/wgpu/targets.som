@@ -210,15 +210,43 @@ impl Gpu {
         spare
     }
 
-    /// Makes `texture` its spare `spare`, which an `update` filled, and what it was the spare's: handed over where it was copied back, a pass
-    /// over every pixel. Whatever kept the texture as it was (a copy of its handle) keeps that, not what the update made: only the one handed
-    /// `texture` has it.
-    mod fn take_spare<T: gpu::Texel, S: gpu::Holds<T>>(&mut self, texture: &mut gpu::Texture<T, S>, spare: u32) {
-        let was = texture.id
-        for d in self.drawables.as_slice_mut() if d.id == spare {
-            d.spare = was
+    /// Swaps what `a` and `b` hold, two textures of one size `blank` made: each `id` keeps its place, and has what the other's had. So every copy of
+    /// either's handle has what's in it now, and a picture made into one and wanted in the other is handed over, not copied, a pass over every pixel.
+    pub fn swap<T: gpu::Texel, S: gpu::Holds<T>>(&mut self, a: &gpu::Texture<T, S>, b: &gpu::Texture<T, S>) {
+        if a.width != b.width || a.height != b.height { @fail("only textures of one size are swapped") }
+        self.swap_ids(a.id, b.id)
+    }
+
+    /// Swaps what's behind the textures `a` and `b`, of one size and format: the texture, its views, and what's kept for drawing to it, all but which
+    /// is the other's spare. A bind group made with either binds what was there, so each is counted as changed (`texture_swaps`).
+    mod fn swap_ids(&mut self, a: u32, b: u32) {
+        let a_at = (a as usize) -% 1
+        let b_at = (b as usize) -% 1
+        return if a_at >= MAX_LOADED || b_at >= MAX_LOADED || a == b
+        let texture = self.textures[a_at]
+        self.textures[a_at] = self.textures[b_at]
+        self.textures[b_at] = texture
+        let view = self.views[a_at]
+        self.views[a_at] = self.views[b_at]
+        self.views[b_at] = view
+        let first = self.drawable_of(a)
+        let second = self.drawable_of(b)
+        for d in self.drawables.as_slice_mut() {
+            if d.id == a {
+                *d = Drawable { id: a, spare: first.spare, ..second }
+            } else if d.id == b {
+                *d = Drawable { id: b, spare: second.spare, ..first }
+            }
         }
-        texture.id = spare
+        self.texture_swaps[a_at] = self.texture_swaps[a_at] +% 1
+        self.texture_swaps[b_at] = self.texture_swaps[b_at] +% 1
+    }
+
+    /// How many times what's behind the texture whose binding is `id` has been swapped (`swap_ids`): 0 for what isn't a texture.
+    mod fn swaps_of(&self, id: u32) -> u32 {
+        return 0 if id & (BUFFER_ID | ACCELERATED_ID) != 0
+        let at = ((id & (VOLUME_ID - 1)) as usize) -% 1
+        self.texture_swaps.get(at) else 0
     }
 
     /// Marks the texture `id` written by a kernel or a copy in frame `stamp`, a frame plus one.

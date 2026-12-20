@@ -206,6 +206,9 @@ pub struct Gpu {
     /// Of each texture, whose it is (`Gpu::set_owner`), and whether it's been given back (`release_owner`).
     texture_owner: [u32; MAX_LOADED]
     texture_freed: [bool; MAX_LOADED]
+    /// Of each texture, how many times what's behind its `id` has been swapped with another's (`Gpu::swap`): a bind group made
+    /// before binds what was there.
+    mod texture_swaps: [u32; MAX_LOADED]
     loaded: usize
     /// The storage buffers made, each `gpu::Buffer`'s `id` one past its index, and their
     /// sizes in bytes.
@@ -664,6 +667,7 @@ impl Gpu {
             layer_view: zeroed()
             texture_owner: zeroed()
             texture_freed: zeroed()
+            texture_swaps: zeroed()
             loaded: 0
             buffers: zeroed()
             buffer_sizes: zeroed()
