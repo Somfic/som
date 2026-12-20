@@ -106,7 +106,7 @@ impl Gpu {
         self.update_texture(&mut untimed, texture, kernel)
     }
 
-    /// `update` of `texture`, timed by `timer`: its spare filled and handed over, the texture as it was its spare from then on (`take_spare`).
+    /// `update` of `texture`, timed by `timer`: its spare filled, and what's in the two swapped (`swap_ids`), where it was copied back.
     mod fn update_texture<T: gpu::Texel, S: gpu::Holds<T> + gpu::Writable<T>, F: fn(Vec2i, T) -> T>(
         &mut self
         timer: &mut Timer
@@ -117,7 +117,7 @@ impl Gpu {
         let mut spare = self.spare_of(texture)
         let was = *texture
         self.fill_texture(timer, &mut spare, (p) => kernel(p, was.get(p)))
-        self.take_spare(texture, spare.id)
+        self.swap_ids(texture.id, spare.id)
     }
 
     /// Changes each item of `items` where it is: item `i` becomes what `kernel` gives for `i`
