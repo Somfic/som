@@ -1414,7 +1414,8 @@ mod fn looks_of(gpu: &mut wgpu::Gpu, read: &model::Model) -> List<Look> {
                 skin.places.mask = skin.places.diffuse
                 average = got.average
             }
-            if material.alpha_mode == AlphaMode::Mask {
+            // A blended material is cut out at the cutoff too: blending needs the transparency pass (glass, by name), and drawn opaque its half transparent border (a leaf's dark edge) shows as an outline.
+            if material.alpha_mode == AlphaMode::Mask || material.alpha_mode == AlphaMode::Blend {
                 let cut = cutout(gpu, read, base.index, material.alpha_cutoff)
                 if cut {
                     skin.mask = cut.texture
