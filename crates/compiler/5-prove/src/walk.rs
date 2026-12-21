@@ -1060,6 +1060,7 @@ impl Prover<'_> {
                 self.expr(*receiver);
                 args.iter().for_each(|&a| self.expr(a));
                 self.note_bound(id);
+                self.note_clamped(id);
                 if let Some(func) = self.method(id) {
                     self.check_call(id, func, 1, Some(*receiver), args);
                     if self.takes_mut_self(func) {

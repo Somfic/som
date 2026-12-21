@@ -345,3 +345,26 @@ fn a_max_min_or_clamp_that_changes_nothing_is_removed() {
     assert!(fixed.contains("n\n}\nfn small"), "{fixed}");
     assert!(fixed.contains("n.max(1)\n") && !fixed.contains("n.clamp"), "{fixed}");
 }
+
+#[test]
+fn a_clamped_index_that_is_always_inside_is_a_get() {
+    let source = "struct Rows { len: usize }\n\
+                  impl Rows {\n\
+                      @require i < .len, \"a position in it\"\n\
+                      fn get(&self, i: usize) -> i32 = 1\n\
+                      fn clamped(&self, i: usize) -> i32 = 2\n\
+                  }\n\
+                  fn inside(rows: &Rows, i: usize) -> i32 {\n\
+                      if i < rows.len return rows.clamped(i)\n\
+                      0\n\
+                  }\n\
+                  fn outside(rows: &Rows, i: usize) -> i32 = rows.clamped(i)\n\
+                  fn main() -> i32 {\n\
+                      let rows = Rows { len: 3 }\n\
+                      inside(&rows, 1) + outside(&rows, 7)\n\
+                  }\n";
+    assert_eq!(found(source), ["hint NeedlessClamp 8:clamped"]);
+    let fixed = fixed(source);
+    assert!(fixed.contains("return rows.get(i)\n"), "{fixed}");
+    assert!(fixed.contains("= rows.clamped(i)\n"), "{fixed}");
+}

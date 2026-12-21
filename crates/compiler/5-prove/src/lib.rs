@@ -329,6 +329,8 @@ struct Prover<'a> {
     /// Each `x.max(n)`, `x.min(n)` and `x.clamp(a, b)` of integers → whether it changed nothing,
     /// every time it was gone through.
     bounds_kept: HashMap<Id<Expr>, bool>,
+    /// Each `xs.clamped(i)` → whether `i` was inside `xs`, every time it was gone through.
+    clamps_kept: HashMap<Id<Expr>, bool>,
     /// What's found of `@require`s and `@contract`s.
     found: Vec<findings::Found>,
 }
@@ -387,6 +389,7 @@ impl<'a> Prover<'a> {
             needless_elses: HashMap::new(),
             gets: HashMap::new(),
             bounds_kept: HashMap::new(),
+            clamps_kept: HashMap::new(),
             found: Vec::new(),
         }
     }

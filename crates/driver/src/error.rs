@@ -586,6 +586,15 @@ fn found_diagnostic(found: &som_prove::findings::Found) -> Diagnostic {
                 ))
                 .with_fix(fix.clone())
         }
+        Found::NeedlessClamp { span, call, fix } => {
+            Diagnostic::hint(msg![code(call.clone()), " has no index to clamp here"])
+                .with_label(Label::primary(
+                    span.clone(),
+                    "what's known here says the index is always inside",
+                ))
+                .with_hint("`get` reads the item without clamping the index")
+                .with_fix(fix.clone())
+        }
         Found::GetInRange { span, get, fix } => {
             Diagnostic::hint(msg![code(get.clone()), " always has a value here"])
                 .with_label(Label::primary(
