@@ -67,6 +67,9 @@ pub enum Found {
     /// `x.clamp(a, b)` where it's always from `a` to `b`: the call changes nothing. The span is
     /// `.max(1)`.
     NeedlessBound { span: Span, call: String, fix: Fix },
+    /// `xs.clamped(i)` where `i` is always inside `xs`: `xs.get(i)`, which reads it without
+    /// the clamp. The span is `clamped`.
+    NeedlessClamp { span: Span, call: String, fix: Fix },
 }
 
 /// What a `@require` or `@contract` is of.
@@ -90,7 +93,8 @@ impl Found {
             | Found::AlwaysHolds { span, .. }
             | Found::NeedlessElse { span, .. }
             | Found::GetInRange { span, .. }
-            | Found::NeedlessBound { span, .. } => span,
+            | Found::NeedlessBound { span, .. }
+            | Found::NeedlessClamp { span, .. } => span,
         }
     }
 }
@@ -246,6 +250,40 @@ impl Prover<'_> {
             .and_then(|inside| self.telling(inside))
         {
             note(&mut self.gets, id, inside);
+        }
+    }
+
+    /// `xs.clamped(i)`, `call`: whether `i` is known to be inside `xs`, so that the `get` of
+    /// the same `impl` has its `@require` met.
+    pub(crate) fn note_clamped(&mut self, call: Id<Expr>) {
+        if !self.noting() {
+            return;
+        }
+        let Expr::MethodCall {
+            receiver,
+            ref method,
+            ref args,
+        } = self.ast.exprs[call]
+        else {
+            return;
+        };
+        let &[index] = &args[..] else { return };
+        if &*method.name != "clamped" {
+            return;
+        }
+        let Some(block) = self.method(call).and_then(|f| self.names.impl_of(f)) else {
+            return;
+        };
+        let Some(get) = (self.names.impls[block].methods.iter().copied())
+            .find(|&m| &*self.ast.funcs[m].name.name == "get")
+        else {
+            return;
+        };
+        let inside = self
+            .unproven(call, get, 1, Some(receiver), &[index])
+            .is_empty();
+        if let Some(inside) = self.telling(inside) {
+            note(&mut self.clamps_kept, call, inside);
         }
     }
 
@@ -599,6 +637,21 @@ impl Prover<'_> {
                     "",
                 ),
                 span,
+            });
+        }
+        for (&id, _) in self.clamps_kept.iter().filter(|&(_, &so)| so) {
+            let Expr::MethodCall {
+                receiver,
+                ref method,
+                ..
+            } = self.ast.exprs[id]
+            else {
+                continue;
+            };
+            found.push(Found::NeedlessClamp {
+                call: format!("{}.clamped", self.ast.receiver_text(receiver)),
+                fix: Fix::replace(msg!["write ", code("get")], method.span.clone(), "get"),
+                span: method.span.clone(),
             });
         }
         found.sort_by_key(|f| {
