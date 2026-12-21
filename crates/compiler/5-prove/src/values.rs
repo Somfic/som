@@ -207,6 +207,38 @@ impl Prover<'_> {
                 }
                 return Some((value, Vec::new()));
             }
+            // `at * 2` of a place `at` never below 0: a place of its own, never below `at`, the
+            // same wherever it is written again.
+            Expr::Binary {
+                op: BinOp::Multiply,
+                lhs,
+                rhs,
+            } if self.is_unsigned(expr)
+                && let Some((by, other)) = match (self.const_int(lhs), self.const_int(rhs)) {
+                    (Some(by), None) => Some((by, rhs)),
+                    (None, Some(by)) => Some((by, lhs)),
+                    _ => None,
+                }
+                && by >= 2
+                && let Some((Value { term: Term::Place(of), minus: Term::Zero, offset: 0 }, needs)) =
+                    self.value_of(other, subst)
+                && needs.is_empty() =>
+            {
+                let product = Place::Product(Box::new(of.clone()), by);
+                let value = Value::place(product.clone());
+                self.facts.unsigned(product.clone());
+                self.facts.assume(&Cond::compare(&value, Compare::GreaterOrEqual, &Value::place(of)));
+                // And as far as what it's of goes: `y * 64` of a `y` below 32 is at most 1984.
+                if let Some((least, most)) = self.range_of(expr) {
+                    let (least, most) = (Value::number(least), Value::number(most));
+                    self.facts.assume(&Cond::compare(&value, Compare::GreaterOrEqual, &least));
+                    self.facts.assume(&Cond::compare(&value, Compare::LessOrEqual, &most));
+                }
+                if let Some(int) = self.int_ty(expr) {
+                    self.note_place_int(&product, int);
+                }
+                return Some((value, Vec::new()));
+            }
             // `key as usize` of a `u32`: the same number, which every value of it fits.
             Expr::Cast { value, .. } if self.widens(value, expr) => {
                 return self.value_of(value, subst);

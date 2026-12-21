@@ -182,6 +182,8 @@ pub enum Place {
     Len(DefId),
     /// What a place never below 0 divided by a number from 2 is: `n / 3`.
     Quotient(Box<Place>, i128),
+    /// What a place never below 0 times a number from 2 is: `at * 2`.
+    Product(Box<Place>, i128),
     /// What two places added together are: `start + count`. Made with `Place::sum`.
     Sum(Box<Place>, Box<Place>),
 }
@@ -205,7 +207,7 @@ impl Place {
                 },
             ) => root == other_root && path.starts_with(other_path),
             // Changes with what it's of.
-            (Place::Quotient(of, _), _) => of.within(other),
+            (Place::Quotient(of, _) | Place::Product(of, _), _) => of.within(other),
             (Place::Sum(a, b), _) => a.within(other) || b.within(other),
             _ => false,
         }
@@ -215,7 +217,7 @@ impl Place {
     pub(crate) fn roots(&self) -> Vec<DefId> {
         match self {
             Place::Path { root, .. } | Place::Len(root) => vec![*root],
-            Place::Quotient(of, _) => of.roots(),
+            Place::Quotient(of, _) | Place::Product(of, _) => of.roots(),
             Place::Sum(a, b) => [a.roots(), b.roots()].concat(),
         }
     }
