@@ -1,0 +1,18 @@
+// expect: exit 42
+
+fn a(width: i32) -> i32 {
+    return 0 if width <= 0
+    let across = (width + 7) / 8
+    100 / across
+}
+fn b(w: i32, h: i32, block: i32) -> i32 {
+    let across = (w / 2).max(1)
+    let down = (h / 2).max(1)
+    block / (across * down)
+}
+fn c(w: usize, h: usize, block: usize) -> usize {
+    let across = (w / 2).max(1)
+    let down = (h / 2).max(1)
+    block / (across * down)
+}
+fn main() -> i32 = a(16) + b(4, 4, 8) + c(4, 4, 8) as i32 - 12
