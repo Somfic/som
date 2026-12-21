@@ -1,9 +1,0 @@
-//! Looks: how a material is drawn, fragment shaders that put a pattern (`patterns`, where the pieces are) and the material's painted pictures (`painting`, what a piece looks like)
-//! together. `tiled` lays a material's pictures in the pieces of a pattern, each its own shade, its edges rounded and its joints filled; `weathered` and `laid_weathered` are the looks
-//! a material is drawn with, weathered as a scene says (`Weather`: `Aged`, `Clean`, or the scene's own); `edges` reads how far a place is from its face's edges, as a structure tells.
-
-use rndr::gbuffer
-use structure
-use materials::patterns
-use som::noise
-use som::gpu

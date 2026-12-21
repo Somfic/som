@@ -30,8 +30,6 @@ members = [
     "crates/tools/fmt",
     "crates/tools/lsp",
     "crates/tools/term",
-    "crates/tools/bistro",
-    "crates/tools/testlevel",
     "crates/tools/zeroday",
 
     # the corpus of test programs and its runner

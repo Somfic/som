@@ -1,1 +1,0 @@
-Package { name: "pair_check", uses: [local("../../packages/anim"), local("../../packages/tria")] }

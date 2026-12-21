@@ -87,6 +87,14 @@ importer, write it down instead of quietly working around it:
   `packages/`, the corpus and the docs (including this file), and add no compatibility shim or
   migration message.
 
+## Comments say what is, not what was
+
+A comment, a doc or a config file describes the code as it is now and why it is that way. Never
+leave a note on what it used to be or how it changed: no "was", "now", "no longer", "used to",
+"moved from", "replaces", "split out of", dates of a change, or the old name. History is git's. When
+code changes, rewrite the comments around it as if it had always been so, and delete what only
+explained the old state.
+
 ## Keep this file current
 
 When a language change renames, adds or removes syntax, update the list above in the same
