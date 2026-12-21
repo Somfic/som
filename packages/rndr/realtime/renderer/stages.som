@@ -207,5 +207,7 @@ pub fn inspect_stage(gpu: &mut wgpu::Gpu) -> pipeline::Stage<realtime::Frame> {
 pub fn present_stage(gpu: &mut wgpu::Gpu) -> pipeline::Stage<realtime::Frame> {
     let mut stage: pipeline::Stage<realtime::Frame> = pipeline::Stage::new("present")
     stage.add(present::Display::new(gpu))
+    gpu.set_owner("pass: Upscale")
+    stage.add(present::Upscale::new(gpu))
     stage
 }

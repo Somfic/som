@@ -323,6 +323,9 @@ pub struct Output {
     pub direct: gpu::Texture<Vec4, gpu::Half>
     pub picture: gpu::Texture<Vec4, gpu::Half>
     pub finished: gpu::Texture<Vec4, gpu::Half>
+    /// The finished picture with its film curve and grade, at its own size, for `present::Upscale` to put in the window (`curved`: whether `present::Display` made it this frame).
+    pub shown: gpu::Texture<Vec4, gpu::Byte>
+    pub curved: bool
     pub exposure: post::Exposure
     /// An exposure of 1 that is never changed: what a flat picture (`flat`) is shown by, so the exposure that follows how bright a physically based picture is, which is kept, doesn't darken or brighten it.
     pub fixed: post::Exposure
@@ -553,6 +556,8 @@ impl Frame {
                 direct: gpu.blank(1, 1)
                 picture: gpu.blank(1, 1)
                 finished: gpu.blank(1, 1)
+                shown: gpu.blank(1, 1)
+                curved: false
                 exposure: post::Exposure::new(gpu)
                 fixed: post::Exposure::new(gpu)
                 air: false

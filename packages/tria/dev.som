@@ -578,6 +578,15 @@ fn resolution_options(ctx: CuiCtx, rt: &mut realtime::Frame) {
     s.render_scale = render_scale_of(choose(ctx, "Resolution", &scale_names, s.render_scale as i32))
     let upscale_names: [cstr; 4] = ["smooth", "FSR 1", "FSR 2", "FSR 3"]
     s.post.upscale = upscale_of(choose(ctx, "Upscaling", &upscale_names, s.post.upscale as i32))
+    if s.post.upscale != post::Upscale::Smooth {
+        let mut sharpness = s.post.sharpness
+        let mut opts: CuiPropOpts = zeroed()
+        opts.min = 0.0
+        opts.max = 1.0
+        opts.step = 0.01
+        opts.tooltip = "how much FSR's RCAS sharpens the finished picture: 0 none, 1 the most it can without ringing (0.5 to begin with, AMD's default is 0.87); it works at 100% too, after FSR 2 or 3's antialiasing"
+        if cui_prop_float_ex(ctx, "Sharpness", &mut sharpness, &opts) { s.post.sharpness = sharpness.clamp(0.0, 1.0) }
+    }
     rt.settings = s
 }
 
