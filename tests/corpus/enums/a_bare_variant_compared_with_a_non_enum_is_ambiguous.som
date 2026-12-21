@@ -1,0 +1,13 @@
+// expect: error AmbiguousVariant
+
+/// Nothing on the other side says whose `Arm` it is.
+@Eq
+enum LimbKind { Arm, Leg }
+@Eq
+enum Place { Arm, Head }
+
+fn main() -> i32 {
+    let n = 3
+    if n == Arm { return 1 }
+    0
+}

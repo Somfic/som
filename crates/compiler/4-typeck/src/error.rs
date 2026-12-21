@@ -366,6 +366,13 @@ pub enum TypeError {
         ty: Option<Message>,
         span: Span,
     },
+    /// A bare variant of several enums, compared with something that isn't one of them.
+    /// `options` are the variants written out in full.
+    AmbiguousVariant {
+        name: String,
+        options: Vec<String>,
+        span: Span,
+    },
     /// `form` is how it's written.
     WrongVariantForm {
         name: String,
@@ -935,6 +942,7 @@ impl TypeError {
             | TypeError::NonExhaustiveMatch { .. }
             | TypeError::UnreachableArm { .. }
             | TypeError::WrongVariantForm { .. }
+            | TypeError::AmbiguousVariant { .. }
             | TypeError::ConstructEnum { .. } => patterns::diagnostic(self),
             TypeError::FailInInfallible { .. }
             | TypeError::NotFailable { .. }

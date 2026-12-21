@@ -58,7 +58,7 @@ impl FnBuilder<'_, '_> {
         let ast = self.l.ast;
         match &ast.exprs[expr] {
             Expr::Var(path) if path.int_limit().is_none() => {
-                let def = (self.l.names.expr(expr)).expect("checked programs are fully resolved");
+                let def = (self.typed.callee(expr, self.l.names)).expect("checked programs are fully resolved");
                 if let Some(place) = self.variable(def) {
                     return place;
                 }

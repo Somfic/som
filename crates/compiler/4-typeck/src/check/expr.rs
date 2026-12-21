@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use som_ast::{BinOp, Expr, Id, Stmt, VariantKind};
-use som_resolve::DefKind;
+use som_resolve::{DefId, DefKind};
 
 use super::Checker;
 use super::matching::holds;
@@ -353,11 +353,8 @@ impl Checker<'_> {
 
     fn infer_var(&mut self, id: Id<Expr>, in_place: bool) -> TypeId {
         let error = self.u.table.error;
-        match self
-            .names
-            .expr(id)
-            .map(|def| (def, &self.names.def(def).kind))
-        {
+        let resolved = self.names.expr(id).or_else(|| self.pick_variant(id));
+        match resolved.map(|def| (def, &self.names.def(def).kind)) {
             // An `out` parameter is a pointer, but it's used as what it points to.
             Some((def, &DefKind::Param { func, index }))
                 if self.ast.funcs[func].params[index].out =>
@@ -662,5 +659,50 @@ impl Checker<'_> {
         };
         self.narrowed.retain(|n| outer.contains(&n.id));
         ty
+    }
+}
+
+impl Checker<'_> {
+    /// `Arm` of `kind != Arm`, where several enums have an `Arm`: the one of the enum of
+    /// what it's compared with, which is the type expected of it.
+    fn pick_variant(&mut self, id: Id<Expr>) -> Option<DefId> {
+        let candidates = self.names.ambiguous_variants(id)?;
+        let mut ty = self.hints.expected_here.take();
+        while let Some(&(Ty::Ref { to, .. } | Ty::Optional(to))) = ty.map(|t| self.u.shallow_ty(t)) {
+            ty = Some(to);
+        }
+        let owner = ty.and_then(|t| match self.u.shallow_ty(t) {
+            Ty::Struct(def, _) => Some(*def),
+            _ => None,
+        });
+        let picked = candidates.iter().copied().find(|&variant| {
+            matches!(self.names.def(variant).kind, DefKind::Variant { strukt, .. }
+                if Some(self.names.strukt(strukt)) == owner)
+        });
+        match picked {
+            Some(variant) => {
+                self.records.callees.insert(id, variant);
+                Some(variant)
+            }
+            None => {
+                let name = match &self.ast.exprs[id] {
+                    Expr::Var(path) => path.name().name.to_string(),
+                    _ => String::new(),
+                };
+                let options = candidates
+                    .iter()
+                    .filter_map(|&variant| match self.names.def(variant).kind {
+                        DefKind::Variant { strukt, index } => Some(self.variant_name(strukt, index)),
+                        _ => None,
+                    })
+                    .collect();
+                self.errors.push(TypeError::AmbiguousVariant {
+                    name,
+                    options,
+                    span: self.span(id),
+                });
+                None
+            }
+        }
     }
 }

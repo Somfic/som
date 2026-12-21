@@ -223,6 +223,15 @@ impl Checker<'_> {
                 || matches!(self.ast.exprs[rhs], Expr::None));
         let (lhs_ty, rhs_ty) = if against_none {
             (self.infer_optional(lhs), self.infer_optional(rhs))
+        } else if self.names.ambiguous_variants(lhs).is_some() {
+            // `Arm == kind`: a variant several enums have is the one of the other side's enum.
+            let rhs_ty = self.infer(rhs);
+            self.hints.expected = Some(rhs_ty);
+            (self.infer(lhs), rhs_ty)
+        } else if self.names.ambiguous_variants(rhs).is_some() {
+            let lhs_ty = self.infer(lhs);
+            self.hints.expected = Some(lhs_ty);
+            (lhs_ty, self.infer(rhs))
         } else {
             let shift = matches!(op, BinOp::ShiftLeft | BinOp::ShiftRight);
             let lhs_ty = self.infer_widened(lhs, widen_to);
