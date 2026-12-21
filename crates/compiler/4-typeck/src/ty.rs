@@ -257,6 +257,7 @@ pub struct TypeTable {
     pub unit: TypeId,
     pub bool: TypeId,
     pub i32: TypeId,
+    pub f32: TypeId,
     pub f64: TypeId,
     pub pointer: TypeId,
     /// `str`: a reference to text's bytes.
@@ -283,6 +284,7 @@ impl Default for TypeTable {
             unit: Id::new(0),
             bool: Id::new(0),
             i32: Id::new(0),
+            f32: Id::new(0),
             f64: Id::new(0),
             pointer: Id::new(0),
             str_ref: Id::new(0),
@@ -296,6 +298,7 @@ impl Default for TypeTable {
         table.unit = table.intern(Ty::Unit);
         table.bool = table.intern(Ty::Bool);
         table.i32 = table.intern(Ty::Int(IntTy::I32));
+        table.f32 = table.intern(Ty::Float(FloatTy::F32));
         table.f64 = table.intern(Ty::Float(FloatTy::F64));
         table.pointer = table.intern(Ty::Pointer);
         let str = table.intern(Ty::Str);
