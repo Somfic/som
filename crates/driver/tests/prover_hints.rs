@@ -313,3 +313,35 @@ fn an_else_of_a_bool_or_an_optional_optional_is_needed_even_with_a_value() {
                   }\n";
     assert_eq!(found(source), Vec::<String>::new());
 }
+
+#[test]
+fn a_max_min_or_clamp_that_changes_nothing_is_removed() {
+    let source = "fn width(n: u32) -> u32 {\n\
+                      if n < 1 return 1\n\
+                      n.max(1)\n\
+                  }\n\
+                  fn small(n: u32) -> u32 {\n\
+                      if n > 10 return 10\n\
+                      n.min(10)\n\
+                  }\n\
+                  fn limited(n: i32) -> i32 {\n\
+                      if n < 0 return 0\n\
+                      if n > 9 return 9\n\
+                      n.clamp(0, 9)\n\
+                  }\n\
+                  fn needed(n: u32) -> u32 = n.max(1)\n\
+                  fn main() -> i32 {\n\
+                      (width(3) + small(4) + needed(0)) as i32 + limited(5)\n\
+                  }\n";
+    assert_eq!(
+        found(source),
+        [
+            "hint NeedlessBound 3:.max(1)",
+            "hint NeedlessBound 7:.min(10)",
+            "hint NeedlessBound 12:.clamp(0, 9)"
+        ]
+    );
+    let fixed = fixed(source);
+    assert!(fixed.contains("n\n}\nfn small"), "{fixed}");
+    assert!(fixed.contains("n.max(1)\n") && !fixed.contains("n.clamp"), "{fixed}");
+}

@@ -578,6 +578,14 @@ fn found_diagnostic(found: &som_prove::findings::Found) -> Diagnostic {
                 None => d,
             }
         }
+        Found::NeedlessBound { span, call, fix } => {
+            Diagnostic::hint(msg![code(call.clone()), " changes nothing here"])
+                .with_label(Label::primary(
+                    span.clone(),
+                    "what's known here says the value is always inside what it limits to",
+                ))
+                .with_fix(fix.clone())
+        }
         Found::GetInRange { span, get, fix } => {
             Diagnostic::hint(msg![code(get.clone()), " always has a value here"])
                 .with_label(Label::primary(

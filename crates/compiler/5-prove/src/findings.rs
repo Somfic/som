@@ -63,6 +63,10 @@ pub enum Found {
     },
     /// `xs.get(i) else …` where `i` is always inside `xs`: `xs[i]`.
     GetInRange { span: Span, get: String, fix: Fix },
+    /// `x.max(1)` where `x` is always at least 1, `x.min(n)` where it's always at most `n`,
+    /// `x.clamp(a, b)` where it's always from `a` to `b`: the call changes nothing. The span is
+    /// `.max(1)`.
+    NeedlessBound { span: Span, call: String, fix: Fix },
 }
 
 /// What a `@require` or `@contract` is of.
@@ -85,7 +89,8 @@ impl Found {
             | Found::NeverHolds { span, .. }
             | Found::AlwaysHolds { span, .. }
             | Found::NeedlessElse { span, .. }
-            | Found::GetInRange { span, .. } => span,
+            | Found::GetInRange { span, .. }
+            | Found::NeedlessBound { span, .. } => span,
         }
     }
 }
@@ -241,6 +246,50 @@ impl Prover<'_> {
             .and_then(|inside| self.telling(inside))
         {
             note(&mut self.gets, id, inside);
+        }
+    }
+
+    /// `x.max(n)`, `x.min(n)` or `x.clamp(a, b)`, `call`, of integers: whether it changes
+    /// nothing, from what's known here. Only where what it's given has no effect of its own,
+    /// since leaving the call out leaves that out.
+    pub(crate) fn note_bound(&mut self, call: Id<Expr>) {
+        if !self.noting() {
+            return;
+        }
+        let Expr::MethodCall {
+            receiver,
+            ref method,
+            ref args,
+        } = self.ast.exprs[call]
+        else {
+            return;
+        };
+        if self.int_ty(receiver).is_none() || !args.iter().all(|&a| self.plain_number(a)) {
+            return;
+        }
+        let args = args.clone();
+        let unchanged = match (&*method.name, &args[..]) {
+            ("max", &[n]) => self.never_below(receiver, n, 0),
+            ("min", &[n]) => self.never_below(n, receiver, 0),
+            ("clamp", &[low, high]) => {
+                self.never_below(receiver, low, 0) && self.never_below(high, receiver, 0)
+            }
+            _ => return,
+        };
+        if let Some(unchanged) = self.telling(unchanged) {
+            note(&mut self.bounds_kept, call, unchanged);
+        }
+    }
+
+    /// Whether `expr` is a number worked out from variables and fields alone: nothing that
+    /// runs a function or changes something.
+    fn plain_number(&self, expr: Id<Expr>) -> bool {
+        match self.ast.exprs[expr] {
+            Expr::Int(_) | Expr::Var(_) => true,
+            Expr::Field { object, .. } => self.plain_number(object),
+            Expr::Cast { value, .. } => self.plain_number(value),
+            Expr::Binary { lhs, rhs, .. } => self.plain_number(lhs) && self.plain_number(rhs),
+            _ => false,
         }
     }
 
@@ -527,6 +576,28 @@ impl Prover<'_> {
             found.push(Found::GetInRange {
                 get: text(self, optional),
                 fix: Fix::replace(msg!["write ", code(index.clone())], replaced, index),
+                span,
+            });
+        }
+        for (&id, _) in self.bounds_kept.iter().filter(|&(_, &so)| so) {
+            let Expr::MethodCall { ref method, .. } = self.ast.exprs[id] else {
+                continue;
+            };
+            let whole = self.ast.exprs.span(id);
+            let end = whole.start_offset + whole.length;
+            // From the `.` before the method's name: `.max(1)`.
+            let before = &whole.source.content()[..method.span.start_offset];
+            let Some(dot) = before.trim_end().strip_suffix('.').map(str::len) else {
+                continue;
+            };
+            let span = Span::from_range(dot..end, whole.source.clone());
+            found.push(Found::NeedlessBound {
+                call: span.get_text().to_string(),
+                fix: Fix::replace(
+                    msg!["remove ", code(span.get_text().to_string())],
+                    span.clone(),
+                    "",
+                ),
                 span,
             });
         }

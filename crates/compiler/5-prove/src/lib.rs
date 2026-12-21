@@ -326,6 +326,9 @@ struct Prover<'a> {
     needless_elses: HashMap<Id<Expr>, Option<Id<Func>>>,
     /// Each `xs.get(i) else …` → whether `i` was inside `xs`, every time it was gone through.
     gets: HashMap<Id<Expr>, bool>,
+    /// Each `x.max(n)`, `x.min(n)` and `x.clamp(a, b)` of integers → whether it changed nothing,
+    /// every time it was gone through.
+    bounds_kept: HashMap<Id<Expr>, bool>,
     /// What's found of `@require`s and `@contract`s.
     found: Vec<findings::Found>,
 }
@@ -383,6 +386,7 @@ impl<'a> Prover<'a> {
             empty_ranges: HashMap::new(),
             needless_elses: HashMap::new(),
             gets: HashMap::new(),
+            bounds_kept: HashMap::new(),
             found: Vec::new(),
         }
     }
