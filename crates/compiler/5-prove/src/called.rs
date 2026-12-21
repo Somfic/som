@@ -8,7 +8,7 @@
 use std::cell::Cell;
 use std::collections::HashSet;
 
-use som_ast::{Child, Expr, Func, Id, Stmt};
+use som_ast::{BinOp, Child, Expr, Func, Id, Stmt};
 use som_base::message::code;
 use som_base::msg;
 use som_resolve::{DefId, DefKind};
@@ -287,7 +287,17 @@ impl Prover<'_> {
         let mut binds = self.effect_binds(func, values, expr);
         binds.push((result, Value::place(place.clone())));
         let params = self.names.params(func).to_vec();
-        for clause in self.ast.funcs[func].ensures.clone() {
+        // Each part of an `&&` on its own: `result <= self && result <= other` still says what it
+        // is at most of the one that is followed, where the other is not.
+        let mut clauses = Vec::new();
+        let mut parts: Vec<Id<Expr>> = (self.ast.funcs[func].ensures.iter()).map(|clause| clause.condition).collect();
+        while let Some(part) = parts.pop() {
+            match self.ast.exprs[part] {
+                Expr::Binary { op: BinOp::And, lhs, rhs } => parts.extend([rhs, lhs]),
+                _ => clauses.push(part),
+            }
+        }
+        for condition in clauses {
             let missing = Cell::new(false);
             let subst = |d: DefId| {
                 if let Some((_, value)) = binds.iter().find(|(b, _)| *b == d) {
@@ -301,7 +311,7 @@ impl Prover<'_> {
                     })
                 })
             };
-            let cond = self.cond(clause.condition, true, &subst);
+            let cond = self.cond(condition, true, &subst);
             if !missing.get() {
                 self.facts.assume(&cond);
             }

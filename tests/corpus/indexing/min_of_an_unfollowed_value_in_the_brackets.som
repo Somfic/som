@@ -1,0 +1,11 @@
+// expect: exit 42
+
+fn weight(weights: &[i32; 169], k: i32) -> i32 = weights[(k.max(0) as usize).min(168)]
+
+fn scaled(weights: &[i32; 4096], k: usize) -> i32 = weights[(k * 3).min(4095)]
+
+fn main() -> i32 {
+    let weights = [20; 169]
+    let wide = [22; 4096]
+    weight(&weights, -4) + scaled(&wide, 9999)
+}
