@@ -1587,3 +1587,19 @@ False errors (safe, but rejected):
 - [ ] **`Ragdoll::balance` did nothing: a doll was made without its `balance` layer** (`tria/simulation.som`, `add_doll`: `if false { layers.add(balance_of(…), 0.0) }`), so `set_layer_weight(e, "balance", 1.0)` had no layer to weigh and a standing doll fell over on its own within a few seconds. It is added now. Nothing says why it was off; if it was for a reason (cost, a bug in the layer), that reason isn't written down anywhere.
 - [ ] **`the_man_keeping_his_balance_stands_through_a_shove_at_the_chest_…` fails at `HEAD`** (`tria/tests.som`: "keeping his balance he still stands: 1.04419 then 0.982776", the test wants 0.95 of the first, 0.992). Same numbers with the layer added by the test or by `add_doll`, and the test skips silently when `example/level/ManBaseRigged.glb` isn't there, which it isn't in a clean checkout or a worktree (the model is git-ignored), so a failure shows only where the models are. A test that needs a file should say it is skipped.
 - [ ] **`Layers::add` takes a second source of a name already there**, and a source of that name is found by the first. `replace` is the call for "this one in place of that", but `add` doesn't say so.
+
+### Found in `tria/simulation.som` (2026-12-21)
+
+- [ ] **A bare variant compared to a value isn't found from the other side's type.** `limb.kind != Arm` (`limb.kind: LimbKind`; `Place` has an `Arm` too) is "cannot find variable `Arm`", the hint listing `LimbKind::Arm` and `Place::Arm` as if either would do. `limb.kind` is a `LimbKind`, so `Arm` can only be that one: the operand of `==`/`!=` (and `<` … of an ordered enum) should be looked up in the enum of the other operand's type, as a pattern's and an argument's expected type are. Same for `limb.kind == Arm`, with the bare variant on either side. Related to the open entry above about two enums sharing a variant name (a bare variant where the expected type is known).
+  ```som
+  enum LimbKind { Arm, Leg }
+  enum Place { Arm, Head }
+
+  fn main() -> i32 {
+      let kind = LimbKind::Leg
+      if kind != Arm { return 1 }      // error: cannot find variable `Arm`
+      0
+  }
+  ```
+- [ ] **`physics::BodyId` has no `==`** ("cannot apply `==` to `BodyId` and `BodyId`", "mark it `@Eq`"), so the crossbow glue (`tria/crossbows.som`, `meet`) tells that a ray back from the far side of a bone found the same bone by comparing `ragdoll_bone`'s `(RagdollId, index)` instead. A handle that names a body wants `@Copy @Eq @Hash`.
+- [ ] **A `use vitals` that brings `Place` in makes a bare `Arm` in an unrelated file ambiguous, and `Place::Torso` still isn't found.** `tria/simulation.som` has `limb.kind != Arm` (a `ragdoll::LimbKind`), and after `vitals::Place` got an `Arm` variant that was "more than one enum has a variant `Arm`: `LimbKind::Arm` or `Place::Arm`", an error in a file nobody touched; written `ragdoll::LimbKind::Arm` now. In `tria/crossbows.som`, with the same `use vitals`, `Place::Torso` was "cannot find variable `Place::Torso`" and only `vitals::Place::Torso` works (in `packages/crossbow`, with `use vitals`, `Place::Head` is fine). Adding a variant to an enum in a package shouldn't break the files that use another enum's.
