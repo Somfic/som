@@ -65,11 +65,11 @@ fn a_closure_ending_the_arguments_keeps_its_line() {
 }
 
 #[test]
-fn a_struct_literal_that_breaks_keeps_its_first_comma_for_a_shorthand_field() {
+fn a_struct_literal_that_breaks_needs_no_comma_after_a_shorthand_field() {
     let long = "a_rather_long_field_name";
     let source = format!("fn f() -> P = P {{ x, {long}: 1, {long}2: 2, {long}3: 3, {long}4: 4 }}\n");
     let expected = format!(
-        "fn f() -> P = P {{\n    x,\n    {long}: 1\n    {long}2: 2\n    {long}3: 3\n    {long}4: 4\n}}\n"
+        "fn f() -> P = P {{\n    x\n    {long}: 1\n    {long}2: 2\n    {long}3: 3\n    {long}4: 4\n}}\n"
     );
     check(&source, &expected);
 }

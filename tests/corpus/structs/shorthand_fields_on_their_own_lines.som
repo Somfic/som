@@ -1,0 +1,30 @@
+// expect: exit 42
+
+struct Cube { reflection_strength: i32, surface_roughness: i32, sun_brightness: i32, ambient_light: i32 }
+
+fn built_in_a_function(reflection_strength: i32, ambient_light: i32) -> Cube = Cube {
+    reflection_strength
+    surface_roughness: 7
+    sun_brightness: 5
+    ambient_light
+}
+
+fn built_in_a_block(reflection_strength: i32) -> Cube {
+    let surface_roughness = 1
+    let sun_brightness = 2
+    let ambient_light = 3
+    Cube { reflection_strength, surface_roughness, sun_brightness, ambient_light }
+}
+
+fn main() -> i32 {
+    let a = built_in_a_function(30, 0)
+    let b = built_in_a_block(0)
+    a.reflection_strength
+        + a.surface_roughness
+        + a.sun_brightness
+        + b.ambient_light
+        - b.surface_roughness
+        - 1
+        + b.sun_brightness
+        - 3
+}

@@ -164,7 +164,7 @@ impl Gpu {
         let vertex_bytes = (vertex_count * size_of<T>()) as u64
         let index_bytes = (index_count * 4) as u64
         let vertex_descriptor = WGPUBufferDescriptor {
-            usage,
+            usage
             size: if vertex_bytes < 4 { 4 } else { vertex_bytes }
             ..WGPUBufferDescriptor::INIT
         }

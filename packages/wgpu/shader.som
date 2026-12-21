@@ -302,7 +302,7 @@ impl<U> Shader<U> {
         let blend = OVER
         let target = WGPUColorTargetState { format: gpu.format, blend: &blend as *, ..WGPUColorTargetState::INIT }
         let fragment = WGPUFragmentState {
-            module,
+            module
             entry_point: view("fs_main")
             target_count: 1
             targets: &target as *

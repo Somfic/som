@@ -456,7 +456,7 @@ mod fn bindings(gpu: &mut Gpu, packing: &Packing, fills: bool) -> Bindings {
     }
     let compare = wgpu_device_create_sampler(gpu.device, &compare_descriptor)
     Bindings {
-        layout,
+        layout
         pipeline_layout
         sampler
         smooth

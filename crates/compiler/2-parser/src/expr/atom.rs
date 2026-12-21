@@ -514,12 +514,15 @@ impl Parser<'_> {
         // struct's is: `for x in items { x }` is a loop.
         let capitalised = (n.checked_sub(1).and_then(|last| self.ident_ahead(last)))
             .is_some_and(|name| name.starts_with(|c: char| c.is_uppercase()));
+        // Or on a line of its own, with the next field on the line below.
         let shorthand = capitalised
             && self.peek_nth(n + 1) == TokenKind::Ident
-            && matches!(
+            && (matches!(
                 self.peek_nth(n + 2),
                 TokenKind::Comma | TokenKind::CloseBrace
-            );
+            ) || (self.starts_line(n + 2)
+                && (matches!(self.peek_nth(n + 2), TokenKind::Ident | TokenKind::DotDot)
+                    || self.builtin_ahead(n + 2) == Some(som_lang::Builtin::For))));
         // `Point { ..origin }`: all of them from another.
         let all_from = capitalised && self.peek_nth(n + 1) == TokenKind::DotDot;
         // `T { @for f in T { f: …, } }`: each field, by going through the type it makes.
@@ -547,9 +550,6 @@ impl Parser<'_> {
         let mut base = None;
         let mut reflected = Vec::new();
         let mut count = 0;
-        // `P { a, b: 1 }`: the `,` after a first field named alone is how it's told from a
-        // block, `{ a }`, and is needed even on its own line.
-        let (noted, mut alone) = (self.ast.needless_commas.len(), None);
         let fields = self.parse_comma_list(TokenKind::CloseBrace, |p| {
             // `@for f in T { f: …, }`: written out once `T` is known, among the fields.
             if p.at_reflected_for() {
@@ -572,9 +572,6 @@ impl Parser<'_> {
             let value = if p.eat(TokenKind::Colon) {
                 p.parse_expr()?
             } else {
-                if count == 1 {
-                    alone = Some(name.span.start_offset + name.span.length);
-                }
                 let path = Path {
                     segments: vec![name.clone()],
                     variant: None,
@@ -583,12 +580,6 @@ impl Parser<'_> {
             };
             Some(Some((name, value)))
         })?;
-        if let Some(end) = alone
-            && let Some(at) = (noted..self.ast.needless_commas.len())
-                .find(|&i| self.ast.needless_commas[i].span.start_offset == end)
-        {
-            self.ast.needless_commas.remove(at);
-        }
         let fields = fields.into_iter().flatten().collect();
         self.expect(
             TokenKind::CloseBrace,
