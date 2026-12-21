@@ -1,0 +1,20 @@
+// expect: exit 42
+
+struct Bag { total: i32 }
+
+impl Bag {
+    fn add<T>(&mut self, _value: T, by: i32) {
+        .total += by
+    }
+
+    fn fill(&mut self) {
+        .add<i32>(0, 40)
+        .add<i64>(0, 2)
+    }
+}
+
+fn main() -> i32 {
+    let mut bag = Bag { total: 0 }
+    bag.fill()
+    bag.total
+}
