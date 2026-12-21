@@ -1,1 +1,0 @@
-Package { name: "ragdoll", uses: [local("../anim"), local("../ik"), local("../physics")] }

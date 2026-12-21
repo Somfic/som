@@ -1,8 +1,0 @@
-//! What a material is (`Material`: its pictures, painted or read, the look it is drawn with and what it tells that look), and a scene's kit of them (`Kit`), made into a
-//! `structure::Palette` with their pictures painted and their looks given to the renderer.
-
-use rndr::gbuffer
-use structure
-use image
-use materials::patterns
-use materials::painting

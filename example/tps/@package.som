@@ -1,1 +1,0 @@
-Package { name: "tps", uses: [local("../../packages/tria")] }

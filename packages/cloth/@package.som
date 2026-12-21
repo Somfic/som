@@ -1,1 +1,0 @@
-Package { name: "cloth", uses: [local("../anim"), local("../wgpu")] }

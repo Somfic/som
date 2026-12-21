@@ -1,1 +1,0 @@
-Package { name: "rndr", uses: [local("../anim"), local("../cluster"), local("../image"), local("../model"), local("../wgpu")] }

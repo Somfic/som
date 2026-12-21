@@ -1,1 +1,0 @@
-Package { name: "spells", uses: [local("../ecs"), local("../vitals")] }

@@ -1142,13 +1142,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "som-bistro"
-version = "0.1.0"
-dependencies = [
- "serde_json",
-]
-
-[[package]]
 name = "som-cli"
 version = "0.1.0"
 dependencies = [
@@ -1162,14 +1155,6 @@ dependencies = [
  "som_lsp",
  "som_term",
  "tempfile",
-]
-
-[[package]]
-name = "som-testlevel"
-version = "0.1.0"
-dependencies = [
- "miniz_oxide",
- "serde_json",
 ]
 
 [[package]]
