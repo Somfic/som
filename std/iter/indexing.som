@@ -20,6 +20,13 @@ pub trait IndexMut: Index {
         return .at_mut(index) if index < .len
         none
     }
+
+    /// Puts `value` at `index`, dropping what was there: `list.set(2, 7)`.
+    @require index < .len, "a position in it"
+    @unchanged .len
+    pub fn set(self: &mut Self, index: usize, value: Self::Item) {
+        *.at_mut(index) = value
+    }
 }
 
 impl<T: Index> IterRef for T {
