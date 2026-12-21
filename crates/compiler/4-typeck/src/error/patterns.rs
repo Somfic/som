@@ -161,6 +161,25 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
             span,
         } => Diagnostic::error(msg![code(name), " ", *holds])
             .with_label(Label::primary(span.clone(), msg!["write ", code(form)])),
+        TypeError::AmbiguousVariant {
+            name,
+            options,
+            span,
+        } => {
+            let mut which = msg![];
+            for (i, option) in options.iter().enumerate() {
+                if i > 0 {
+                    which = msg![which, if i + 1 == options.len() { " or " } else { ", " }];
+                }
+                which = msg![which, code(option)];
+            }
+            Diagnostic::error(msg!["cannot find variable ", code(name)])
+                .with_label(Label::primary(
+                    span.clone(),
+                    "what it is compared with is not an enum that has this variant",
+                ))
+                .with_hint(msg!["more than one enum has a variant ", code(name), ": ", which])
+        }
         TypeError::ConstructEnum {
             name,
             example,

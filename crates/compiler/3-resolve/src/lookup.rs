@@ -1,6 +1,6 @@
 //! Finding what a name or path refers to from where it's written.
 
-use som_ast::{Ident, ModuleId, Path};
+use som_ast::{Expr, Id, Ident, ModuleId, Path};
 use som_base::message::code;
 use som_base::{Fix, msg};
 
@@ -195,8 +195,30 @@ impl<'a> Resolver<'a> {
     /// The variant `name` is of the one enum in scope that has one of that name: `W` of
     /// `Key`. `None` if none has, or several do.
     pub(crate) fn only_variant(&self, name: &str) -> Option<DefId> {
+        match self.variants_named(name)[..] {
+            [variant] => Some(variant),
+            _ => None,
+        }
+    }
+
+    /// A bare name, no local or item of that name, that more than one enum in scope has a
+    /// variant of: which is the type of what it's compared with to say.
+    pub(crate) fn is_ambiguous_variant(&self, operand: Id<Expr>) -> bool {
+        let Expr::Var(path) = &self.ast.exprs[operand] else {
+            return false;
+        };
+        let [only] = &path.segments[..] else {
+            return false;
+        };
+        path.variant.is_none()
+            && self.lookup(&only.name, Expect::Value).is_none()
+            && self.variants_named(&only.name).len() > 1
+    }
+
+    /// Every variant called `name` of the enums in scope.
+    pub(crate) fn variants_named(&self, name: &str) -> Vec<DefId> {
         if !self.is_variant_name(name) {
-            return None;
+            return Vec::new();
         }
         let mut found = (self.visible_modules().collect::<Vec<_>>().into_iter())
             .flat_map(|m| self.modules.items[m].values().copied().collect::<Vec<_>>())
@@ -214,10 +236,7 @@ impl<'a> Resolver<'a> {
                 found = own;
             }
         }
-        match found[..] {
-            [variant] => Some(variant),
-            _ => None,
-        }
+        found
     }
 
     /// Whether `name` is a variant of an enum in a module visible here: `Less` of `Ordering`.

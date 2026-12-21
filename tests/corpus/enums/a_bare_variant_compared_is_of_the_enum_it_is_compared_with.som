@@ -1,0 +1,23 @@
+// expect: exit 87
+
+/// `Arm` of two enums, written bare beside `==` or `!=`: the type on the other side says
+/// whose, through a reference too, and with the variant on either side.
+@Eq
+enum LimbKind { Arm, Leg }
+@Eq
+enum Place { Arm, Head }
+
+struct Limb { kind: LimbKind }
+
+fn main() -> i32 {
+    let kind = LimbKind::Leg
+    let limb = Limb { kind: LimbKind::Arm }
+    let r = &kind
+    let mut n = 0
+    if kind != Arm { n += 1 }
+    if Arm == limb.kind { n += 10 }
+    if limb.kind == Arm { n += 100 }
+    if *r == Leg { n += 1000 }
+    if Place::Head != Head { n += 5 }
+    n
+}

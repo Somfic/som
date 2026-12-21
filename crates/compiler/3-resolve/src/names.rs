@@ -189,6 +189,9 @@ pub struct Names {
     pub defs: Arena<Def>,
     /// `Expr::Var`, `Expr::Call` and `Expr::Construct` → what their path names.
     exprs: PerId<Expr, Option<DefId>>,
+    /// A bare variant compared with `==` or `!=` that several enums in scope have →
+    /// those variants: the type compared with says whose.
+    ambiguous_variants: HashMap<Id<Expr>, Vec<DefId>>,
     /// `TypeExpr::Named` → the struct or type parameter it names; `TypeExpr::Call` → the
     /// function it calls.
     types: PerId<TypeExpr, Option<DefId>>,
@@ -387,6 +390,7 @@ impl Names {
         let mut names = Names {
             defs: Arena::new(),
             exprs: PerId::default(),
+            ambiguous_variants: HashMap::new(),
             types: PerId::default(),
             lets: PerId::default(),
             loop_targets: PerId::default(),
@@ -602,6 +606,10 @@ impl Names {
         *self.structs.get_mut(s) = Some(def);
     }
 
+    pub(crate) fn set_ambiguous_variants(&mut self, expr: Id<Expr>, variants: Vec<DefId>) {
+        self.ambiguous_variants.insert(expr, variants);
+    }
+
     pub(crate) fn set_expr(&mut self, expr: Id<Expr>, def: DefId) {
         *self.exprs.get_mut(expr) = Some(def);
     }
@@ -776,6 +784,12 @@ impl Names {
     /// What a `Var`, `Call` or `Construct` expression refers to. `None` if it failed to resolve.
     pub fn expr(&self, expr: Id<Expr>) -> Option<DefId> {
         self.exprs[expr]
+    }
+
+    /// The variants a bare name compared with `==` or `!=` could be, when more than one enum
+    /// in scope has one of that name.
+    pub fn ambiguous_variants(&self, expr: Id<Expr>) -> Option<&[DefId]> {
+        self.ambiguous_variants.get(&expr).map(|v| &v[..])
     }
 
     /// What a `TypeExpr::Named` refers to, or the function a `TypeExpr::Call` calls. `None`
