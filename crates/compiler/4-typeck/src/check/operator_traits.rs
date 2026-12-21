@@ -300,7 +300,7 @@ impl Checker<'_> {
                     // A number nothing decided is the `i32` or `f64` it would be.
                     let ty = match self.u.var_kind(self.u.shallow(ty)) {
                         Some(VarKind::Int | VarKind::Integer) => self.u.table.i32,
-                        Some(VarKind::Float) => self.u.table.f64,
+                        Some(VarKind::Float) => self.u.table.f32,
                         Some(VarKind::Text) => self.u.table.text,
                         _ => ty,
                     };

@@ -403,7 +403,7 @@ impl Checker<'_> {
                 return self.u.unify(ty, int).is_ok();
             }
             Some(VarKind::Float) => {
-                let float = self.u.table.f64;
+                let float = self.u.table.f32;
                 return self.u.unify(ty, float).is_ok();
             }
             Some(VarKind::Character { .. }) => {

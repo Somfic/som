@@ -122,7 +122,7 @@ impl Checker<'_> {
         // A number or text nothing's decided the type of yet is its usual type.
         let usual = match self.u.var_kind(found) {
             Some(VarKind::Int | VarKind::Integer) => Some(self.u.table.i32),
-            Some(VarKind::Float) => Some(self.u.table.f64),
+            Some(VarKind::Float) => Some(self.u.table.f32),
             Some(VarKind::Text) => Some(self.u.table.text),
             _ => None,
         };

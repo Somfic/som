@@ -202,7 +202,7 @@ impl Checker<'_> {
         }
         match self.u.var_kind(found) {
             Some(VarKind::Int | VarKind::Integer) => self.u.could_fit(param, self.u.table.i32),
-            Some(VarKind::Float) => self.u.could_fit(param, self.u.table.f64),
+            Some(VarKind::Float) => self.u.could_fit(param, self.u.table.f32),
             _ => true,
         }
     }

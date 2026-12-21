@@ -10,7 +10,7 @@ pub enum VarKind {
     /// Any integer type, never a float: what a bit operation, a shift, an index or a range
     /// needs. Defaults to `i32`.
     Integer,
-    /// Any float type; defaults to `f64`.
+    /// Any float type; defaults to `f32`.
     Float,
     /// A `str`, or a `cstr` for C; defaults to `str`.
     /// `'a'`: a `char`, or where an ASCII one is compared with bytes, a `u8`. Defaults to
@@ -464,8 +464,8 @@ impl Unifier {
                     self.table.i32
                 }
                 VarKind::Float => {
-                    self.vars[v].bound = Some(self.table.f64);
-                    self.table.f64
+                    self.vars[v].bound = Some(self.table.f32);
+                    self.table.f32
                 }
                 VarKind::Any => {
                     unresolved.get_or_insert(id);
@@ -558,7 +558,7 @@ impl Unifier {
     pub(crate) fn display_var(&self, var: u32, names: &Names) -> String {
         match self.vars[var].kind {
             VarKind::Int | VarKind::Integer => "i32".into(),
-            VarKind::Float => "f64".into(),
+            VarKind::Float => "f32".into(),
             VarKind::Any => "_".into(),
             VarKind::Text => som_lang::LangStruct::String.name().into(),
             VarKind::Character { .. } => "char".into(),

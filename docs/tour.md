@@ -44,7 +44,7 @@ println("Hello, world!")
 
 ## 2. Values and numbers
 
-Variables are immutable unless they're declared with `mut`. A number written out takes whatever type it's used as, and is an `i32` (or an `f64`) where nothing else says. Number types never convert by themselves: `as` does it.
+Variables are immutable unless they're declared with `mut`. A number written out takes whatever type it's used as, and is an `i32` (or an `f32`) where nothing else says. Number types never convert by themselves: `as` does it.
 
 ```som
 use som::io
@@ -55,13 +55,13 @@ count += 1
 count = count * 10
 
 let small: u8 = 200        // the type written out
-let ratio = 0.5            // an `f64`
+let ratio = 0.5            // an `f32`
 let precise: f32 = 640     // a whole number can be a float, where it's exact
 let yes = true
 
 // `as` converts between number types.
 let total = small as i32 + answer
-let half = answer as f64 * ratio
+let half = answer as f32 * ratio
 
 println("{count} {total} {half} {precise} {yes}")   // 10 242 21 640 true
 ```
