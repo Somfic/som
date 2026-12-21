@@ -79,6 +79,57 @@ impl string {
         false
     }
 
+    /// Where `part`'s bytes first start in it, or `none`: `"a,b".find(&",")` is `1`.
+    pub fn find(&self, part: &string) -> usize? {
+        return none if part.len > .len
+        for start in 0..(.len - part.len + 1) {
+            if c::memcmp((.data as *u8).at(start) as *, part.data as *, part.len) == 0 {
+                return start
+            }
+        }
+        none
+    }
+
+    /// What's between each `sep` in it, left to right: `"1,2,3".split(&",")` is `["1", "2", "3"]`.
+    /// Itself, alone, if `sep` isn't in it or is empty.
+    pub fn split(&self, sep: &string) -> List<string> {
+        let mut parts: List<string> = List::empty()
+        if sep.len == 0 || sep.len > .len {
+            parts.push(Share::share(self))
+            return parts
+        }
+        let mut kept: usize = 0
+        let mut at: usize = 0
+        while at + sep.len <= .len {
+            if c::memcmp((.data as *u8).at(at) as *, sep.data as *, sep.len) == 0 {
+                parts.push(.slice(kept, at) else "")
+                at = at + sep.len
+                kept = at
+            } else {
+                at = at + 1
+            }
+        }
+        parts.push(.slice(kept, .len) else "")
+        parts
+    }
+
+    /// Its lines, without their line breaks (`\n`, or `\r\n`); one that ends the text has no
+    /// empty line after it: `"a\nb\n".lines()` is `["a", "b"]`.
+    pub fn lines(&self) -> List<string> {
+        let mut lines: List<string> = List::empty()
+        for part in .split(&"\n") {
+            let end = if part.ends_with(&"\r") { part.len - 1 } else { part.len }
+            lines.push(part.slice(0, end) else "")
+        }
+        let last = lines.pop()
+        if last {
+            if last.len > 0 {
+                lines.push(last)
+            }
+        }
+        lines
+    }
+
     /// Whether it begins with `part`'s bytes: `"/a/b".starts_with(&"/")`.
     pub fn starts_with(&self, part: &string) -> bool {
         return false if part.len > .len
