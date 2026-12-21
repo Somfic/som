@@ -800,7 +800,7 @@ fn the_name_an_at_for_gives_each_variant_is_not_unused() {
 }
 
 #[test]
-fn a_comma_after_a_first_field_named_alone_is_needed() {
+fn a_comma_after_a_first_field_named_alone_is_needless() {
     let commas = needless_commas(
         "struct P { a: i32, b: i32 }\n\
          fn main() -> i32 {\n\
@@ -812,8 +812,8 @@ fn a_comma_after_a_first_field_named_alone_is_needed() {
              p.a + p.b - 3\n\
          }\n",
     );
-    // `P {\n a\n b: 2 }` would read as a block.
-    assert_eq!(commas, [6]);
+    // `P {\n a\n b: 2 }` is a struct literal: the new line separates the fields.
+    assert_eq!(commas, [5, 6]);
 }
 
 #[test]

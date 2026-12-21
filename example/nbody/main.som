@@ -254,7 +254,7 @@ fn slide_in(taken: Body, into: Body, visual_step_s: f32) -> Body {
     }
     let pos = taken.pos + (destination - taken.pos) * (1.0 - (-SLIDE_RATE * visual_step_s).exp())
     Body {
-        pos,
+        pos
         vel: vec2(0.0, 0.0)
         mass: 0.0
         nearest: taken.nearest
@@ -744,7 +744,7 @@ fn count_body(cells: &Cells, g: Grid, index: u32, body: Body, seen_s: f32) {
     let from_star = at - cell_index(g, vec2(0.0, 0.0))
     let away = from_star * (1.0 / from_star.length.max(0.001))
     let dot = Dot {
-        at,
+        at
         across
         shine
         tint

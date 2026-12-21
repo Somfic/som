@@ -248,15 +248,9 @@ impl<'a> Layout<'a> {
         let mut inner = vec![pad.clone()];
         for (i, entry) in entries.iter().enumerate() {
             if i > 0 {
-                // `P { x, y }` on lines of their own needs its first `,`: without it, `P {` and `x`
-                // on the next line is a block.
-                let shorthand = g.kind == Kind::List
-                    && i == 1
-                    && matches!(entries[0].nodes.as_slice(), [Node::Tok(t)] if self.toks[*t].kind == TokenKind::Ident);
-                inner.push(match shorthand {
-                    true => Doc::text(","),
-                    false if g.kind == Kind::Block => Doc::IfFlat(";".into()),
-                    false => Doc::IfFlat(",".into()),
+                inner.push(match g.kind {
+                    Kind::Block => Doc::IfFlat(";".into()),
+                    _ => Doc::IfFlat(",".into()),
                 });
                 inner.push(match broken && entry.blank {
                     true => Doc::HardLine { blank: true },

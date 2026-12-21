@@ -237,7 +237,7 @@ impl Window {
         }
         let now = sdl_get_ticks()
         Window {
-            window,
+            window
             layer
             start: now
             now

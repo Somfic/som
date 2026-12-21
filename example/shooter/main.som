@@ -306,7 +306,7 @@ struct Game {
 
 fn new_game(level: gpu::Grid) -> Game {
     let mut g = Game {
-        level,
+        level
         camera: Camera { pos: vec2(1.5, 1.5), dir: vec2(1.0, 0.0), plane: vec2(0.0, 0.89) }
         enemies: [Enemy { pos: vec2(0.0, 0.0), health: 3, pain: 0.0, dying: 0.0, cooldown: 0.0 }; MONSTERS]
         health: 100
