@@ -223,9 +223,9 @@ mod struct Bindings {
     /// (whose values are written each time, not bound again), the sampler, and the textures
     /// and buffers `made_for` says.
     group: WGPUBindGroupImpl
-    /// What `group` binds: the buffer it fills, each texture's and buffer's `id`, how many,
-    /// `Gpu::remade` then, and how many times what's behind its textures had been swapped, all
-    /// told (each only goes up, so any swap changes it). Empty (`made` false) until it's made.
+    /// What `group` binds: the buffer it fills, the `id` of each of its first 20 textures and buffers, how many there are,
+    /// `Gpu::remade` then, how many times what's behind its textures had been swapped (each only goes up, so any swap changes it),
+    /// and two hashes of every id, which tell a group that binds more than 20 apart. Empty (`made` false) until it's made.
     made_for: [u32; 27]
     made: bool
     /// With `--profile`, the counters its shader adds to, and their bind group, at group 1:
@@ -494,6 +494,9 @@ impl Bindings {
         wanted[22] = gpu.remade
         for id in bound {
             wanted[23] = wanted[23] +% gpu.swaps_of(id)
+            // Every id, in order, as two hashes: only the first 20 have a slot of their own.
+            wanted[24] = (wanted[24] *% 16777619) ^ id
+            wanted[25] = (wanted[25] *% 2654435761) +% id
         }
         if self.made && self.made_for == wanted {
             return self.group
