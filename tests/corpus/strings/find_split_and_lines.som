@@ -1,0 +1,20 @@
+// expect: exit 42
+
+fn main() -> i32 {
+    let found = "a,b,,c".find(&",") else 99
+    let missing = "abc".find(&"x")
+    let parts = "1,22,,333".split(&",")
+    let alone = "abc".split(&",")
+    let empty_parts = ",".split(&",")
+    let lines = "one\ntwo\r\nthree\n".lines()
+    let last_has_no_break = "x\ny".lines()
+    let blank = "a\n\nb".lines()
+    let nothing = "".lines()
+    let mut score = 0
+    if found == 1 && missing == none { score += 1 }
+    if parts.len == 4 && parts[0] == "1" && parts[1] == "22" && parts[2].len == 0 && parts[3] == "333" { score += 1 }
+    if alone.len == 1 && alone[0] == "abc" && empty_parts.len == 2 { score += 1 }
+    if lines.len == 3 && lines[1] == "two" && lines[2] == "three" { score += 1 }
+    if last_has_no_break.len == 2 && blank.len == 3 && blank[1].len == 0 && nothing.len == 0 { score += 1 }
+    score * 8 + 2
+}
