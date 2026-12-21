@@ -21,7 +21,7 @@ impl Place {
                 path.push(ELEMENTS.into());
                 Some(Place::Path { root: *root, path })
             }
-            Place::Len(_) | Place::Quotient(..) | Place::Sum(..) => None,
+            Place::Len(_) | Place::Quotient(..) | Place::Product(..) | Place::Sum(..) => None,
         }
     }
 

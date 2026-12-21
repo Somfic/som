@@ -1,0 +1,22 @@
+// expect: exit 42
+
+fn put(list: &mut List<i32>, at: usize, value: i32) {
+    if at * 2 < list.len {
+        list[at * 2] = value
+    }
+}
+
+fn read(values: &[i32], at: usize) -> i32 {
+    if 3 * at + 1 < values.len {
+        values[3 * at + 1]
+    } else {
+        0
+    }
+}
+
+fn main() -> i32 {
+    let mut list: List<i32> = [1, 2, 3, 4]
+    put(&mut list, 1, 40)
+    put(&mut list, 9, 7)
+    *(list.get(2) else &0) + read(&[0, 1, 0, 0, 2], 1) + read(&[0], 5)
+}

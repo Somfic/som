@@ -195,7 +195,7 @@ impl Prover<'_> {
     /// Forgets what's known of what's worked out of `place`, as it changes: it divided by a
     /// number, it added to another.
     pub(crate) fn forget_worked_out_of(&mut self, place: &Place) {
-        self.facts.forget(|p| matches!(p, Place::Quotient(..) | Place::Sum(..)) && p.within(place));
+        self.facts.forget(|p| matches!(p, Place::Quotient(..) | Place::Product(..) | Place::Sum(..)) && p.within(place));
     }
 
     /// Makes what's known of `place` what `change` says.
