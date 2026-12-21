@@ -366,6 +366,9 @@ fn profile_trace(checked: &Checked, executable: &Path) -> PathBuf {
 /// What runs a program built for the web outside a browser.
 pub const WASM_RUNNER: &str = "node";
 
+/// The environment variable `som test --filter` sets: the tests run are those with it in their name (`std/testing.som`).
+pub const TEST_FILTER_VAR: &str = "SOM_TEST_FILTER";
+
 /// The script node runs it with.
 const RUN_WASI: &str = include_str!("run_wasi.mjs");
 

@@ -190,6 +190,7 @@ compiler. It'll use `zig cc` if [Zig](https://ziglang.org/) is installed, or the
 ```sh
 som run hello          # a folder with a main.som; the current one if left out
 som test hello         # runs its @test functions
+som test hello -f add  # only the tests with "add" in their name
 som build hello        # an executable, in hello/.build
 som run --target web hello
 som format hello       # lays its .som files out; `--check` only says which aren't
