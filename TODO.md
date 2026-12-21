@@ -1603,3 +1603,9 @@ False errors (safe, but rejected):
   ```
 - [ ] **`physics::BodyId` has no `==`** ("cannot apply `==` to `BodyId` and `BodyId`", "mark it `@Eq`"), so the crossbow glue (`tria/crossbows.som`, `meet`) tells that a ray back from the far side of a bone found the same bone by comparing `ragdoll_bone`'s `(RagdollId, index)` instead. A handle that names a body wants `@Copy @Eq @Hash`.
 - [ ] **A `use vitals` that brings `Place` in makes a bare `Arm` in an unrelated file ambiguous, and `Place::Torso` still isn't found.** `tria/simulation.som` has `limb.kind != Arm` (a `ragdoll::LimbKind`), and after `vitals::Place` got an `Arm` variant that was "more than one enum has a variant `Arm`: `LimbKind::Arm` or `Place::Arm`", an error in a file nobody touched; written `ragdoll::LimbKind::Arm` now. In `tria/crossbows.som`, with the same `use vitals`, `Place::Torso` was "cannot find variable `Place::Torso`" and only `vitals::Place::Torso` works (in `packages/crossbow`, with `use vitals`, `Place::Head` is fine). Adding a variant to an enum in a package shouldn't break the files that use another enum's.
+
+### Found putting a hand on a ragdoll's wound (2026-12-21)
+
+- [ ] `List<T>` has no `reverse`; I wrote `let mut k = up.len; while k > 0 { k -= 1; … }` to list the spine joints from the lowest. A `reverse` (and `reversed()` on an iterator) would do it.
+- [ ] `just format .` in `~/tria` reflows ten files nobody had touched (`@package.som` one-liners, `torch.som`, `rndr/…`): the tree isn't kept formatted, so a whole-repo format drags unrelated files into a commit. I formatted only the folders I changed and reverted the rest.
+- [ ] `let f = (x: f32) -> Vec3 = …` is rejected with a hint to write `(x) => …`, fine, but a closure that captures three `Vec3` locals is what I wanted and I wrote a function instead because I couldn't tell whether the captures are by reference or copy; the tour doesn't say.
