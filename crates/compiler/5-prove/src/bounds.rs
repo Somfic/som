@@ -245,6 +245,15 @@ impl Prover<'_> {
         if self.range_of(expr).is_some_and(|(least, _)| least >= n) {
             return true;
         }
+        // `a * b` of an `a` from 1 and a `b` from `n`: from `n`, as `across * down` of two `.max(1)`.
+        if depth < DEEPEST
+            && n >= 1
+            && let Expr::Binary { op: BinOp::Multiply, lhs, rhs } = self.ast.exprs[expr]
+            && ((self.at_least(lhs, 1, depth + 1) && self.at_least(rhs, n, depth + 1))
+                || (self.at_least(rhs, 1, depth + 1) && self.at_least(lhs, n, depth + 1)))
+        {
+            return true;
+        }
         let n = Value::number(n);
         if let Some(value) = self.known_value(expr)
             && self.facts.holds(&Cond::compare(&value, Compare::GreaterOrEqual, &n))
