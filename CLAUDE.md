@@ -16,3 +16,4 @@ from `~/tria`.
   are welcome. Write down anything illogical or any workaround in `TODO.md`, as the skill says.
 - Tests: `cargo test -p som_corpus -- <category>::` for one corpus category, and the whole corpus
   once at the end.
+- `just run|test|build|check|format <path>` runs the som CLI from this checkout, as `cargo som` does; `just corpus [category::]` runs the corpus, and `just` lists them.
