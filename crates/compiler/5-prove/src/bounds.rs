@@ -220,7 +220,7 @@ impl Prover<'_> {
 
     /// Whether `lhs` is known to be at least `rhs`: some least it is, at least some most the
     /// other is.
-    fn never_below(&mut self, lhs: Id<Expr>, rhs: Id<Expr>, depth: usize) -> bool {
+    pub(crate) fn never_below(&mut self, lhs: Id<Expr>, rhs: Id<Expr>, depth: usize) -> bool {
         let (least, most) = (self.bounds(lhs, false, depth), self.bounds(rhs, true, depth));
         (least.iter()).any(|l| {
             (most.iter()).any(|m| self.facts.holds(&Cond::compare(l, Compare::GreaterOrEqual, m)))

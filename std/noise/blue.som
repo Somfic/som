@@ -38,7 +38,7 @@ impl Field {
         for dy in -REACH..REACH + 1 {
             for dx in -REACH..REACH + 1 {
                 let d = (dx * dx + dy * dy) as f32
-                let k = ((((dy + REACH) * (2 * REACH + 1) + dx + REACH).max(0)) as usize).min(168)
+                let k = (((dy + REACH) * (2 * REACH + 1) + dx + REACH) as usize).min(168)
                 weights[k] = (-d / (2.0 * SIGMA * SIGMA)).exp()
             }
         }
@@ -52,7 +52,7 @@ impl Field {
         for dy in -REACH..REACH + 1 {
             for dx in -REACH..REACH + 1 {
                 let at = blue_spot(x + dx, y + dy)
-                let k = ((((dy + REACH) * (2 * REACH + 1) + dx + REACH).max(0)) as usize).min(168)
+                let k = (((dy + REACH) * (2 * REACH + 1) + dx + REACH) as usize).min(168)
                 let w = self.weights[k]
                 self.energy[at] += sign * w
             }
