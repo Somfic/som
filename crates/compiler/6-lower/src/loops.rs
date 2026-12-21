@@ -37,7 +37,7 @@ impl FnBuilder<'_, '_> {
         let (header, body_block, exit) = (self.new_block(), self.new_block(), self.new_block());
         self.terminate(TerminatorKind::Goto(header), span.clone());
         self.current = header;
-        let condition = self.operand(condition);
+        let condition = self.condition(condition);
         self.terminate(
             TerminatorKind::Branch {
                 condition,
