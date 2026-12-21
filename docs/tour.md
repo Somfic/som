@@ -219,7 +219,7 @@ println("{sum(&numbers)} {sum(middle)} {past} {last} {list.len} {zeros.len}")
 
 ## 7. Structs and methods
 
-Methods go in `impl` blocks. Inside a method, `.w` means `self.w`. A `prop` reads like a field but is worked out each time it's read. A `prop mut` names a place inside the value instead, fields and written-out indexes, so it can be assigned to as a field is: a vector's `prop mut x = .components[0]` is why `v.x = 1.0` works.
+Methods go in `impl` blocks. Inside a method, `.w` means `self.w`. A line starting with `.name` goes on the line above it, a chain of calls, if it is indented further than that line (as far as the one above, if that starts with a `.name` too); at the line's own indent it is `self.name`. A `prop` reads like a field but is worked out each time it's read. A `prop mut` names a place inside the value instead, fields and written-out indexes, so it can be assigned to as a field is: a vector's `prop mut x = .components[0]` is why `v.x = 1.0` works.
 
 ```som
 use som::io

@@ -384,7 +384,7 @@ impl<'a> Layout<'a> {
             }
         }
         let Some(loosest) = ops.iter().map(|&(_, p)| p).min() else {
-            return self.spaced(nodes);
+            return self.chained(nodes);
         };
         let cuts: Vec<usize> = (ops.iter())
             .filter(|&&(_, p)| p == loosest)
@@ -401,6 +401,25 @@ impl<'a> Layout<'a> {
             self.later_operand.set(outer);
         }
         Doc::group(vec![self.operands(&nodes[..cuts[0]]), Doc::Indent(rest)])
+    }
+
+    /// `nodes`, with the calls of a chain that was written on lines of their own, `.name(…)`, kept
+    /// on lines of their own, each in a step.
+    fn chained(&self, nodes: &[Node]) -> Doc {
+        let cuts: Vec<usize> = (nodes.iter().enumerate())
+            .filter(|&(k, n)| k > 0 && matches!(n, Node::Tok(i) if self.toks[*i].chain))
+            .map(|(k, _)| k)
+            .collect();
+        let Some(&first) = cuts.first() else {
+            return self.spaced(nodes);
+        };
+        let mut rest = Vec::new();
+        for (n, &cut) in cuts.iter().enumerate() {
+            let end = cuts.get(n + 1).copied().unwrap_or(nodes.len());
+            rest.push(Doc::HardLine { blank: false });
+            rest.push(self.spaced(&nodes[cut..end]));
+        }
+        Doc::Concat(vec![self.spaced(&nodes[..first]), Doc::Indent(rest)])
     }
 
     fn spaced(&self, nodes: &[Node]) -> Doc {

@@ -35,6 +35,10 @@ pub(crate) struct Tok {
     /// Whether there was whitespace before it, and after it.
     pub spaced: bool,
     pub spaced_after: bool,
+    /// Whether it is a `.name` on a line of its own that goes on a chain of calls.
+    pub chain: bool,
+    /// Where it starts on its line, from 0.
+    pub col: usize,
     pub role: Role,
 }
 
@@ -48,7 +52,7 @@ impl Tok {
     pub fn continues_line(&self) -> bool {
         match self.kind {
             TokenKind::Else | TokenKind::As => true,
-            _ => matches!(self.role, Role::Binary(_)) && self.spaced_after,
+            _ => self.chain || matches!(self.role, Role::Binary(_)) && self.spaced_after,
         }
     }
 }
@@ -82,6 +86,8 @@ pub(crate) fn tokens(source: &str, lexed: &[Token], dropped: &HashSet<usize>) ->
             newlines: between.matches('\n').count(),
             spaced,
             spaced_after: false,
+            chain: false,
+            col: start - line_starts[line_of(start)],
             role: Role::Plain,
         });
         end = start + token.text.len();
@@ -92,6 +98,7 @@ pub(crate) fn tokens(source: &str, lexed: &[Token], dropped: &HashSet<usize>) ->
     generics(&mut toks);
     let mut toks = glued(toks);
     roles(&mut toks);
+    chains(&mut toks);
     toks
 }
 
@@ -356,4 +363,40 @@ fn layout_space(prev: &Tok, next: &Tok) -> bool {
         return true;
     }
     next.spaced
+}
+
+/// Marks the `.name` that start a line and go on the chain of calls above them, as the parser
+/// reads them: the line before ends a value and is indented less, or is a line of the chain too,
+/// as far in.
+fn chains(toks: &mut [Tok]) {
+    for i in 0..toks.len() {
+        toks[i].chain = chain_at(toks, i);
+    }
+}
+
+fn chain_at(toks: &[Tok], dot: usize) -> bool {
+    let tok = &toks[dot];
+    if tok.kind != TokenKind::Dot
+        || tok.newlines == 0
+        || tok.spaced_after
+        || !toks.get(dot + 1).is_some_and(|t| t.kind == TokenKind::Ident)
+    {
+        return false;
+    }
+    let Some(last) = (0..dot).rev().find(|&i| !toks[i].is_comment()) else {
+        return false;
+    };
+    if !toks[last].kind.ends_value() && toks[last].kind != TokenKind::CloseBrace {
+        return false;
+    }
+    let first = (0..=last)
+        .rev()
+        .take_while(|&i| toks[i].line == toks[last].line || toks[i].is_comment())
+        .last()
+        .unwrap_or(last);
+    let above = (first..=last).find(|&i| !toks[i].is_comment()).unwrap_or(last);
+    match toks[above].kind == TokenKind::Dot {
+        true => tok.col >= toks[above].col && chain_at(toks, above),
+        false => tok.col > toks[above].col,
+    }
 }
