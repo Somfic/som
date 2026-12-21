@@ -1,4 +1,5 @@
 use som::c
+use som::mem
 
 // What `som test` runs. The compiler writes the loop: for each `@test`, `test_start`, and
 // where that's true, the test, then `test_passed`; then `test_summary` is the exit code.
@@ -10,6 +11,11 @@ use som::c
 /// Windows and the web have no `fork`: there each test runs in this process, and one that
 /// fails stops the rest.
 fn test_start(failed: &mut i32, name: string, at: Location) -> bool {
+    // A test left out is counted in the high half of `failed`, as `SKIPPED` each.
+    if !wanted(&name) {
+        *failed = *failed + SKIPPED
+        return false
+    }
     @if WINDOWS || WEB {
         c::printf("%s ... ", name.c_str)
         return true
@@ -17,6 +23,17 @@ fn test_start(failed: &mut i32, name: string, at: Location) -> bool {
         return forked(failed, name, at)
     }
 }
+
+/// Whether `name` has in it what `som test --filter` asked for: every test, where it asked for
+/// nothing.
+fn wanted(name: &string) -> bool {
+    let filter = c::getenv("SOM_TEST_FILTER")
+    return true if filter == mem::null()
+    name.contains(&string::from_c(filter as cstr))
+}
+
+/// What a test left out adds to `failed`, which counts those that failed below it.
+@const SKIPPED = 65536
 
 /// `test_start` where there's `fork`: the test runs in a child process.
 fn forked(failed: &mut i32, name: string, at: Location) -> bool {
@@ -72,8 +89,13 @@ fn test_passed() {
 }
 
 /// How many passed and how many failed; the exit code is 1 if any failed.
-fn test_summary(failed: i32, total: i32) -> i32 {
-    let line = "{total - failed} passed, {failed} failed"
+fn test_summary(counted: i32, total: i32) -> i32 {
+    let failed = counted % SKIPPED
+    let skipped = counted / SKIPPED
+    let mut line = "{total - skipped - failed} passed, {failed} failed"
+    if skipped > 0 {
+        line += ", {skipped} left out"
+    }
     c::printf("\n%s\n", line.c_str)
     return 1 if failed > 0
     0

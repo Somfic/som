@@ -69,6 +69,9 @@ enum Command {
         path: PathBuf,
         #[command(flatten)]
         build: BuildArgs,
+        /// Run only the tests whose name has this in it
+        #[arg(short, long, value_name = "NAME")]
+        filter: Option<String>,
     },
     /// Compile a program to an executable
     Build {
@@ -489,7 +492,13 @@ pub fn main(args: impl IntoIterator<Item = String>) -> ExitCode {
 
     match cli.command {
         Command::Run { path, build, args } => run(&path, &build, &args, false),
-        Command::Test { path, build } => run(&path, &build, &[], true),
+        Command::Test { path, build, filter } => {
+            if let Some(filter) = filter {
+                // SAFETY: nothing else runs yet; the program started reads it from its environment.
+                unsafe { std::env::set_var(som_driver::TEST_FILTER_VAR, filter) };
+            }
+            run(&path, &build, &[], true)
+        }
         Command::Build {
             path,
             output,

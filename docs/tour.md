@@ -891,7 +891,7 @@ println(kind(&[1, 2, 3]))
 
 ## 22. Tests
 
-`som test folder` runs each `@test` and reports `ok` or what failed. `assert` is an ordinary std function: called with `@`, as `@assert`, it checks while compiling instead.
+`som test folder` runs each `@test` and reports `ok` or what failed; `som test folder --filter name` runs only those with `name` in theirs. `assert` is an ordinary std function: called with `@`, as `@assert`, it checks while compiling instead.
 
 ```som
 /// `som test` runs each `@test` function, each in a process of its own; `som run` leaves
