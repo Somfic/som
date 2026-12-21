@@ -1,0 +1,17 @@
+// expect: exit 42
+
+struct Named { name: string }
+
+fn main() -> i32 {
+    let mut list: List<i32> = [1, 2, 3]
+    list.set(1, 40)
+    let mut array = [0, 0]
+    array.set(1, 1)
+    let mut names: List<Named> = [Named { name: "a" }, Named { name: "bb" }]
+    names.set(0, Named { name: "ccc" })
+    let at = 1
+    if at * 2 < list.len {
+        list.set(at * 2, 1)
+    }
+    list[1] + array[1] + list[0] + names[0].name.len as i32 - 3 + list[2] - 1
+}
