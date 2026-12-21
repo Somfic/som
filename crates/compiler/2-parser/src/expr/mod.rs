@@ -52,6 +52,7 @@ impl Parser<'_> {
                 continue;
             }
             // `a and b`, `a === b`: read as som's operators.
+            self.rewrite_ellipsis_range();
             self.rewrite_foreign_binary_op();
             match self.parse_operator(lhs, &start, min_bp)? {
                 Step::Next(expr) => lhs = expr,
@@ -488,5 +489,31 @@ impl Parser<'_> {
     pub(crate) fn parse_block(&mut self) -> Option<Id<Expr>> {
         let block = self.parse_block_parts("the block")?;
         Some(self.block_expr(block))
+    }
+}
+
+impl Parser<'_> {
+    /// `0...n`: reported, and read as the range `0..n`. A name right after it may be a field of
+    /// `self` written without its `self`: `0...cpu.len` is `0..self.cpu.len`.
+    fn rewrite_ellipsis_range(&mut self) {
+        if !self.at(TokenKind::Ellipsis) {
+            return;
+        }
+        let span = self.current_span();
+        let field = self.peek_nth(1) == TokenKind::Ident && !self.spaced_after();
+        let hint = match field {
+            true => msg![
+                "a range is ",
+                code("a..b"),
+                "; for a field of ",
+                code("self"),
+                ", write ",
+                code("..self.name")
+            ],
+            false => msg!["a range is ", code("a..b")],
+        };
+        let fix = Fix::replace(msg!["change to ", code("..")], span.clone(), "..");
+        self.error(span, msg!["a range has two dots, not three"], hint, Some(fix));
+        self.tokens[self.pos].kind = TokenKind::DotDot;
     }
 }

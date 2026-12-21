@@ -1,0 +1,10 @@
+// expect: error
+
+/// `0...n` is read as the range `0..n`, and says a range has two dots.
+fn main() -> i32 {
+    let mut total = 0
+    for i in 0...4 {
+        total += i
+    }
+    total
+}
