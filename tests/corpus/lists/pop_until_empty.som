@@ -12,7 +12,7 @@ fn main() -> i32 {
     let mut total = 0;
     let mut next = items.pop();
     while next != none {
-        total = total + (match next { none => 0, item => item.value });
+        total = total + next.value;
         next = items.pop();
     }
     let empty = if items.is_empty 1 else 0;

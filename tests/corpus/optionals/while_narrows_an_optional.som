@@ -1,0 +1,29 @@
+// expect: exit 42
+
+/// `while at { … }` is `while at != none`, and `at` is the value in the body until the body
+/// changes it, as in an `if`.
+struct Node {
+    next: usize?
+    value: i32
+}
+
+fn main() -> i32 {
+    let nodes: List<Node> = [Node { next: 1, value: 40 }, Node { next: 2, value: 2 }, Node { next: none, value: 0 }]
+    let mut at: usize? = 0
+    let mut total = 0
+    while at {
+        let node = nodes.get(at) else break
+        total += node.value
+        at = node.next
+    }
+    let mut countdown: i32? = 3
+    while countdown {
+        countdown = if countdown > 1 { countdown - 1 } else { none }
+    }
+    let flag = true
+    let mut tries = 0
+    while flag && tries < 3 {
+        tries += 1
+    }
+    total + tries - 3
+}

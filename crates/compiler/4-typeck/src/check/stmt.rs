@@ -43,11 +43,13 @@ impl Checker<'_> {
             Stmt::Expr(expr) => self.check_expr_stmt(*expr),
             Stmt::Loop { body } => self.check_loop(body),
             Stmt::While { condition, body } => {
-                // The condition runs again after the body.
+                // The condition runs again after the body. An optional is narrowed in the body, as
+                // in an `if`'s, until the body changes it: `while at { … at = next }`.
                 self.forget_changed_in(body);
-                let bool = self.u.table.bool;
-                self.expect(*condition, bool, None);
-                self.check_loop(body);
+                let facts = self.check_condition(*condition);
+                self.loop_depth += 1;
+                self.narrowed_during(facts.when_true, |c| c.check_stmts(body));
+                self.loop_depth -= 1;
             }
             // `@for i in 0..4`: copied once for each value, so they have to be known.
             Stmt::For { iterable, .. }
