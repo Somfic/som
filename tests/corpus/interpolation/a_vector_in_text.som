@@ -1,0 +1,8 @@
+// expect: exit 42
+
+fn main() -> i32 {
+    let early = vec3(1.5, 2.0, 3.0)
+    let grid = vec2i(4, -5)
+    let text = "at {early} then {grid}"
+    if text == "at (1.5, 2, 3) then (4, -5)" { 42 } else { 1 }
+}
