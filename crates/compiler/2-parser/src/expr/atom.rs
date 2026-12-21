@@ -398,8 +398,19 @@ impl Parser<'_> {
         let Some(name) = self.parse_ident("a field or method name") else {
             return Some(receiver);
         };
+        // `.add<T>()`: type arguments, then the call, as after any receiver.
+        let type_args = match self.at(TokenKind::LessThan)
+            && (self.past_type_args(0)).is_some_and(|n| self.peek_nth(n) == TokenKind::OpenParen)
+        {
+            true => self.parse_type_args()?,
+            false => Vec::new(),
+        };
         let expr = self.member(receiver, name)?;
-        Some(self.alloc_expr(expr, &dot))
+        let id = self.alloc_expr(expr, &dot);
+        if !type_args.is_empty() {
+            self.ast.method_type_args.insert(id, type_args);
+        }
+        Some(id)
     }
 
     fn parse_primitive_path(&mut self) -> Option<Expr> {
