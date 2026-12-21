@@ -176,6 +176,51 @@ impl Parser<'_> {
     pub(crate) fn line_continues(&self) -> bool {
         crate::grammar::continues_expr(self.peek())
             || crate::grammar::infix_op(self.peek()).is_some() && self.spaced_after()
+            || self.chain_continues()
+    }
+
+    /// Whether the line starting with the current `.name` goes on a chain of calls: the line
+    /// before ends a value and is indented less, or is a line of the chain too, as far in. A
+    /// `.name` at the indent of the line before is a field or method of `self`.
+    fn chain_continues(&self) -> bool {
+        if self.peek() != TokenKind::Dot
+            || self.peek_nth(1) != TokenKind::Ident
+            || self.spaced_after()
+            || self.ctx.condition
+        {
+            return false;
+        }
+        self.chain_line_continues(self.pos)
+    }
+
+    /// Whether the line that has the `.` at `dot` goes on the line above it.
+    fn chain_line_continues(&self, dot: usize) -> bool {
+        let Some(last) = (0..dot).rev().find(|&i| !self.tokens[i].kind.is_trivia()) else {
+            return false;
+        };
+        let kind = self.tokens[last].kind;
+        if !kind.ends_value() && kind != TokenKind::CloseBrace {
+            return false;
+        }
+        // The first token of the line `last` ends.
+        let line = self.tokens[last].laid_out().end.line;
+        let mut first = last;
+        for i in (0..last).rev() {
+            let token = &self.tokens[i];
+            if token.kind.is_trivia() {
+                continue;
+            }
+            if token.laid_out().end.line < line {
+                break;
+            }
+            first = i;
+        }
+        let (above, col) = (&self.tokens[first], self.tokens[dot].laid_out().start.col);
+        let indent = above.laid_out().start.col;
+        match above.kind == TokenKind::Dot {
+            true => col >= indent && self.chain_line_continues(first),
+            false => col > indent,
+        }
     }
 
     /// A statement's `;`, noted as needless if what's after it would end the statement anyway.

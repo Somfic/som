@@ -1,0 +1,36 @@
+// expect: exit 42
+
+struct Builder { total: i32 }
+
+impl Builder {
+    fn add(self, n: i32) -> Builder = Builder { total: self.total + n }
+    fn double(self) -> Builder = Builder { total: self.total * 2 }
+    fn build(self) -> i32 = self.total
+}
+
+struct Counter { count: i32 }
+
+impl Counter {
+    fn bump(&mut self) {
+        .count += 1
+        .count += 1
+    }
+
+    fn chained(&mut self) -> i32 {
+        let built = Builder { total: 1 }
+            .add(2)
+            .double()
+            .add(15)
+        .bump()
+        built.build() + .count
+    }
+}
+
+fn main() -> i32 {
+    let mut counter = Counter { count: 0 }
+    let from_free_function = Builder { total: 0 }
+        .add(10)
+        .add(10)
+        .build()
+    counter.chained() + from_free_function - 1
+}

@@ -147,3 +147,9 @@ fn a_pointer_of_nothing_in_particular_is_apart_from_what_follows() {
         "fn f(x: &u8, w: &W) -> cstr { let at = w as * as *Waiting<T>; x as * as cstr }\n",
     );
 }
+
+#[test]
+fn the_calls_of_a_chain_on_lines_of_their_own_stay_there_indented() {
+    let source = "impl P {\n    fn f(self) {\n        let a = P { x: 1 }\n            .up()\n            .down()\n        .shake()\n    }\n}\n";
+    check(source, source);
+}
