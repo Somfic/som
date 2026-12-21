@@ -1606,7 +1606,7 @@ False errors (safe, but rejected):
 
 ### Found putting a hand on a ragdoll's wound (2026-12-21)
 
-- [ ] `List<T>` has no `reverse`; I wrote `let mut k = up.len; while k > 0 { k -= 1; … }` to list the spine joints from the lowest. A `reverse` (and `reversed()` on an iterator) would do it.
+- [x] `List<T>` has no `reverse`; I wrote `let mut k = up.len; while k > 0 { k -= 1; … }` to list the spine joints from the lowest. A `reverse` (and `reversed()` on an iterator) would do it. Fixed (2026-12-21): `reverse` is on `Sort` beside `swap`, so a list, an array and a slice have it.
 - [ ] `just format .` in `~/tria` reflows ten files nobody had touched (`@package.som` one-liners, `torch.som`, `rndr/…`): the tree isn't kept formatted, so a whole-repo format drags unrelated files into a commit. I formatted only the folders I changed and reverted the rest.
 - [ ] `let f = (x: f32) -> Vec3 = …` is rejected with a hint to write `(x) => …`, fine, but a closure that captures three `Vec3` locals is what I wanted and I wrote a function instead because I couldn't tell whether the captures are by reference or copy; the tour doesn't say.
 

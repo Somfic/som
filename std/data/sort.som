@@ -24,6 +24,10 @@ pub trait Sort: IndexMut {
     @require i < .len && j < .len, "places in it"
     @unchanged .len, each
     pub fn swap(&mut self, i: usize, j: usize)
+
+    /// Puts the values in the opposite order: `[1, 2, 3]` becomes `[3, 2, 1]`.
+    @unchanged .len
+    pub fn reverse(&mut self)
 }
 
 impl<C: IndexMut> Sort for C {
@@ -47,6 +51,13 @@ impl<C: IndexMut> Sort for C {
     }
 
     fn swap(&mut self, i: usize, j: usize) = swap_places(self, i, j)
+
+    fn reverse(&mut self) {
+        let len = .len
+        for i in 0..(len / 2) {
+            swap_places(self, i, len - 1 - i)
+        }
+    }
 }
 
 /// A value's key, and the place the value is at.
