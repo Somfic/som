@@ -1421,7 +1421,7 @@ False errors (safe, but rejected):
 
 ### Found adding the fire's look (2026-12-19)
 
-- [ ] A vector can't be put into text: `"{early}"` with `early: Vec3` fails with "`Vector<3, f32>` can't be written into text". Expected `vec3(…)` or `(x, y, z)`, as for a tuple. Wrote its components out by hand in `packages/rndr/particles/tests.som` (`what_cools_reddens`).
+- [x] A vector can't be put into text: `"{early}"` with `early: Vec3` fails with "`Vector<3, f32>` can't be written into text". Expected `vec3(…)` or `(x, y, z)`, as for a tuple. Wrote its components out by hand in `packages/rndr/particles/tests.som` (`what_cools_reddens`). Fixed (2026-12-21): a `Vector` of what can be shown is shown as `(1.5, 2, 3)`.
 
 ### Found making sunsets prettier (2026-12-19)
 
