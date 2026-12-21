@@ -335,7 +335,14 @@ impl f64 {
         pub fn max(self, other: T) -> T = if self > other { self } else { other }
 
         /// Kept from `low` to `high`.
-        pub fn clamp(self, low: T, high: T) -> T = .max(low).min(high)
+        /// A range that goes backwards gives `high`.
+        @contract low > high || (result >= low && result <= high)
+        pub fn clamp(self, low: T, high: T) -> T {
+            if low > high { return high }
+            if self < low { return low }
+            if self > high { return high }
+            self
+        }
 
         /// Multiplied by itself `power` times: `3.pow(4)` is `81`, and anything to the `0` is `1`.
         pub fn pow(self, power: u32) -> T {

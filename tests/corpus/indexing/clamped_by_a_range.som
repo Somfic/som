@@ -1,0 +1,13 @@
+// expect: exit 42
+
+fn by_quality(quality: i32) -> i32 {
+    let q = quality.clamp(0, 2)
+    [32, 64, 128][q as usize]
+}
+
+fn main() -> i32 {
+    // A range that goes backwards gives its `high`.
+    let backwards: i32 = 5.clamp(3, 1)
+    // 32 + 128 + 64 and 1
+    by_quality(-5) + by_quality(9) + by_quality(1) + backwards - 183
+}
