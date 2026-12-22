@@ -39,9 +39,7 @@ impl<C: usize, R: usize> Matrix<C, R> {
         for c in 0..self.columns.len {
             for r in 0..made.columns.len {
                 let mut column = made.columns[r]
-                if c < column.components.len && r < .columns[c].components.len {
-                    column.components[c] = .columns[c].components[r]
-                }
+                column.components[c] = .columns[c].components[r]
                 made.columns[r] = column
             }
         }
@@ -55,9 +53,7 @@ impl<N: usize> Matrix<N, N> {
         let mut made: Self = Matrix::zero()
         for i in 0..made.columns.len {
             let mut column = made.columns[i]
-            if i < column.components.len {
-                column.components[i] = 1.0
-            }
+            column.components[i] = 1.0
             made.columns[i] = column
         }
         made

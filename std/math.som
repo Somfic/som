@@ -360,11 +360,11 @@ impl f64 {
 
         /// Kept from `low` to `high`.
         /// A range that goes backwards gives `high`.
-        @contract low > high || (result >= low && result <= high)
+        @contract low > high || result >= low && result <= high
         pub fn clamp(self, low: T, high: T) -> T {
-            if low > high { return high }
-            if self < low { return low }
-            if self > high { return high }
+            return high if low > high
+            return low if self < low
+            return high if self > high
             self
         }
 

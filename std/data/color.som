@@ -63,7 +63,9 @@ pub fn kelvin(kelvin: f32) -> Color<Linear> {
     } else {
         288.1221695283 * (t - 60.0).pow(-0.0755148492) / 255.0
     }
-    let blue = if t >= 66.0 { 1.0 } else if t <= 19.0 { 0.0 } else { (138.5177312231 * (t - 10.0).ln() - 305.0447927307) / 255.0 }
+    let blue = if t >= 66.0 { 1.0 } else if t <= 19.0 { 0.0 } else {
+        (138.5177312231 * (t - 10.0).ln() - 305.0447927307) / 255.0
+    }
     rgb(red.clamp(0.0, 1.0), green.clamp(0.0, 1.0), blue.clamp(0.0, 1.0)).to_linear()
 }
 

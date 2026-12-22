@@ -551,7 +551,7 @@ impl<T: Texel, S: Holds<T> + Writable<T>> Volume<T, S> {
 
 /// Any volume: bound as a texture of three dimensions.
 impl<T: Texel, S: Holds<T>> From<&Volume<T, S>> for Uniform {
-    fn from(value: &Volume<T, S>) -> Uniform = Uniform::Volume(
+    fn from(value: &Volume<T, S>) -> Uniform = Volume(
         Volume { id: value.id, width: value.width, height: value.height, depth: value.depth }
     )
 }
@@ -580,7 +580,7 @@ impl<T: Texel, S: Writable<T>> WrittenVolume<T, S> {
 }
 
 impl<T: Texel, S: Writable<T>> From<&WrittenVolume<T, S>> for Uniform {
-    fn from(value: &WrittenVolume<T, S>) -> Uniform = Uniform::WrittenVolume(value.id)
+    fn from(value: &WrittenVolume<T, S>) -> Uniform = WrittenVolume(value.id)
 }
 
 /// A depth picture on the GPU, drawn to by `Material::draw_depth` from a light's point of view, and

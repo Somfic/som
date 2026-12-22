@@ -54,7 +54,7 @@ impl<C: IndexMut> Sort for C {
 
     fn reverse(&mut self) {
         let len = .len
-        for i in 0..(len / 2) {
+        for i in 0..len / 2 {
             swap_places(self, i, len - 1 - i)
         }
     }
