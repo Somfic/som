@@ -1,0 +1,6 @@
+// expect: error NotParallel
+
+use som::mem
+use som::task
+
+fn main() { let _job = task::run(Rc::new(1), n => n.count) }

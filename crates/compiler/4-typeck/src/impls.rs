@@ -260,8 +260,8 @@ fn find_impl_within(
     // `ty` has `b`, given `args` (none for any): one of the language's built in, or found the
     // same way.
     let has_given = |b: DefId, ty: TypeId, args: &[TypeId]| {
-        if impls.lang.get(&b) == Some(&LangTrait::Parallel) {
-            return crate::parallel::is_parallel(impls, table, ty, resolve);
+        if impls.lang.get(&b).is_some_and(|lang| lang.is_by_contents()) {
+            return crate::contents::has_by_contents(impls, table, b, ty, resolve);
         }
         impls.lang.get(&b).is_some_and(|&lang| {
             let ty = table.get(resolve(ty));
@@ -475,8 +475,8 @@ fn field_has(
     depth: usize,
 ) -> bool {
     let lang = impls.lang.get(&trait_).copied();
-    if lang == Some(LangTrait::Parallel) {
-        return crate::parallel::is_parallel(impls, table, ty, resolve);
+    if lang.is_some_and(LangTrait::is_by_contents) {
+        return crate::contents::has_by_contents(impls, table, trait_, ty, resolve);
     }
     match table.get(resolve(ty)) {
         // A function's address is all there is of a function: it is copied, as the type checker's `is_copy` has it, and what holds one can be `@Copy`.
@@ -661,7 +661,8 @@ pub fn builtin_operator(ty: &Ty, lang: LangTrait) -> bool {
         | LangTrait::Enum
         | LangTrait::Downcast
         | LangTrait::Cast
-        | LangTrait::Parallel => false,
+        | LangTrait::Parallel
+        | LangTrait::Owned => false,
         LangTrait::Integer => matches!(ty, Ty::Int(_)),
     }
 }

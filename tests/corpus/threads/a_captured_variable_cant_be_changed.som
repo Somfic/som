@@ -1,10 +1,10 @@
-// expect: error
+// expect: error CaptureChanged
 
 /// Two cores would add to it at once.
-use som::par
+use som::parallel
 
 fn main() {
     let mut total = 0
     let mut all: List<i32> = [1, 2, 3]
-    par::for_each(&mut all, (_, item) => { total += *item })
+    parallel::for_each(&mut all, (_, item) => { total += *item })
 }

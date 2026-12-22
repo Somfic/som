@@ -24,6 +24,7 @@ impl Checker<'_> {
                 name: self.names.def(def).name.to_string(),
                 span: self.span(expr),
                 moved: false,
+                parallel: self.captured_by_loop(def),
             });
             return;
         }
@@ -166,6 +167,14 @@ impl Checker<'_> {
         (self.open_closures.iter())
             .any(|&closure| self.names.captures(closure).contains(&def))
             .then_some(def)
+    }
+
+    /// Whether the body of a `@parallel for` being checked is what captures `def`.
+    pub(super) fn captured_by_loop(&self, def: DefId) -> bool {
+        self.open_closures.iter().any(|&closure| {
+            self.ast.parallel_bodies.contains(&closure)
+                && self.names.captures(closure).contains(&def)
+        })
     }
 
     /// Whether `expr` is a `&mut` reference, a `&` one, or not a reference.

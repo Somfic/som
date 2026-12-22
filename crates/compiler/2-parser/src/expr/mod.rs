@@ -3,6 +3,7 @@
 mod atom;
 pub(crate) mod pattern;
 mod prefix;
+pub(crate) use prefix::closure_param;
 mod text;
 
 use som_ast::{BinOp, Expr, Id, Pattern, Span};

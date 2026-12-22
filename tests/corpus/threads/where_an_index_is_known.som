@@ -1,13 +1,13 @@
 // expect: ok
 
 /// The closure's told that the index it's given is below the count.
-use som::par
+use som::parallel
 
-fn doubled(all: &List<i32>) -> List<i32> = par::map(all.len, i => all[i] * 2)
+fn doubled(all: &List<i32>) -> List<i32> = parallel::map(all.len, i => all[i] * 2)
 
 fn main() {
     let numbers: List<i32> = [1, 2, 3]
     let more = [1, 2, 3]
     let mut all = doubled(&numbers)
-    par::for_each(&mut all, (_, item) => { *item += more[0] })
+    parallel::for_each(&mut all, (_, item) => { *item += more[0] })
 }

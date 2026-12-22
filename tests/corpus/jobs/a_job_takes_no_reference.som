@@ -1,0 +1,13 @@
+// expect: error NotOwned
+
+/// The job may still run once `ground` is gone.
+use som::task
+
+struct Tile { id: i32, ground: &List<i32> }
+
+fn build(tile: Tile) -> i32 = tile.id
+
+fn main() {
+    let ground: List<i32> = [1, 2, 3]
+    let _job = task::run(Tile { id: 1, ground: &ground }, build)
+}

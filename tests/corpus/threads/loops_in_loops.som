@@ -1,7 +1,7 @@
 // expect: exit 0
 
 /// A thread waiting for a loop works only on that one, so loops in loops in loops end.
-use som::par
+use som::parallel
 
 fn sum(all: &List<u64>) -> u64 {
     let mut total: u64 = 0
@@ -9,11 +9,11 @@ fn sum(all: &List<u64>) -> u64 {
     total
 }
 
-fn below(n: usize) -> u64 = sum(&par::map(20, i => sum(&par::map(30, j => (n * i * j) as u64))))
+fn below(n: usize) -> u64 = sum(&parallel::map(20, i => sum(&parallel::map(30, j => (n * i * j) as u64))))
 
 fn main() {
     for _ in 0..20 {
-        let all = par::map(40, below)
+        let all = parallel::map(40, below)
         // The sums of 0..40, 0..20 and 0..30, multiplied.
         assert_eq(sum(&all), 780 * 190 * 435)
     }

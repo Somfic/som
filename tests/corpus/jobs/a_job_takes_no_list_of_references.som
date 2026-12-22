@@ -1,0 +1,11 @@
+// expect: error NotOwned
+
+use som::task
+
+fn count(all: List<&string>) -> usize = all.len
+
+fn main() {
+    let name = "one"
+    let all: List<&string> = [&name]
+    let _job = task::run(all, count)
+}

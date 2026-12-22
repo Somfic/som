@@ -161,6 +161,11 @@ pub trait Share {
 /// a `&mut` of the value, or in a way made for several threads.
 pub trait Parallel {}
 
+/// What holds no reference, so may be kept for longer than the function it's made in runs. It isn't
+/// written: a type is it if nothing in it is a reference, and a closure if it captures nothing, as it
+/// borrows what it captures. An `any` isn't, as it may hold one.
+pub trait Owned {}
+
 /// Drops `value` now, rather than when its scope ends: moving it here ends it.
 pub fn drop<T>(_value: T) {}
 

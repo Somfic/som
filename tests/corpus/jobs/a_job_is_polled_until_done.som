@@ -1,0 +1,26 @@
+// expect: exit 0
+
+/// `poll` gives what a job made once, and `none` before and from then on. `wait` waits for it.
+use som::task
+
+struct Tile { id: i32, name: string }
+
+fn build(tile: Tile) -> List<string> {
+    let mut rows: List<string> = []
+    for i in 0..tile.id { rows.push("{tile.name} {i}") }
+    rows
+}
+
+fn main() {
+    let mut job = task::run(Tile { id: 3, name: "tile" }, build)
+    loop {
+        let mut made = job.poll()
+        if made {
+            assert_eq(made.len, 3)
+            assert_eq(made.pop() else "none", "tile 2")
+            break
+        }
+    }
+    assert(job.poll() == none)
+    assert_eq(task::run(5, n => n * 2).wait(), 10)
+}

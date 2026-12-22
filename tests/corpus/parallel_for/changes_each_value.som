@@ -1,0 +1,50 @@
+// expect: exit 0
+
+/// A loop over every core changes each value in its place, and knows where it is. `continue` skips
+/// the rest for one value, from a loop inside too, and loops inside go on as they do.
+struct Tile { height: f64, rows: List<i32> }
+
+fn raise(heights: &mut List<i32>, by: i32) {
+    @parallel for height in heights { *height += by }
+}
+
+fn main() {
+    let mut heights: List<i32> = []
+    for i in 0..5000 { heights.push(i) }
+    @parallel for height in &mut heights { *height *= 2 }
+    @parallel for height, i in heights.iter_mut() { *height += i as i32 }
+    raise(&mut heights, 1)
+    for i in 0..heights.len { assert_eq(heights[i], i as i32 * 3 + 1) }
+
+    @parallel for height, i in &mut heights {
+        if i % 2 == 0 { continue }
+        for k in 0..10 {
+            if k == 3 { continue }
+            if k == 5 { break }
+            *height += 1
+        }
+        for _ in 0..1 { continue height if i % 3 == 0 }
+        *height = -1
+    }
+    for i in 0..heights.len {
+        let was = i as i32 * 3 + 1
+        assert_eq(heights[i], if i % 2 == 0 { was } else if i % 3 == 0 { was + 4 } else { -1 })
+    }
+
+    let mut fixed = [1, 2, 3, 4]
+    @parallel for n in &mut fixed if *n > 2 { *n = 0 }
+    assert_eq(fixed, [1, 2, 0, 0])
+
+    let mut tiles: List<Tile> = []
+    for i in 0..20 { tiles.push(Tile { height: i as f64, rows: [] }) }
+    @parallel for tile in &mut tiles {
+        for i in 0..50 { tile.rows.push(i) }
+        @parallel for row in &mut tile.rows { *row += 1 }
+        tile.height = 1.0
+    }
+    for tile in &tiles {
+        assert_eq(tile.rows.len, 50)
+        assert_eq(tile.height, 1.0)
+        for row, i in &tile.rows { assert_eq(row, i as i32 + 1) }
+    }
+}

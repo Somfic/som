@@ -1,0 +1,10 @@
+// expect: error Parse
+
+/// Another core may be past the value it stops at.
+fn main() {
+    let mut xs = [1, 2, 3]
+    @parallel for x in &mut xs {
+        if *x == 2 { break }
+        *x += 1
+    }
+}

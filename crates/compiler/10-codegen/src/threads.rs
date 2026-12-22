@@ -1,4 +1,4 @@
-//! What `som::par` runs on, put in only the programs that use it.
+//! What `som::parallel` and `som::task` run on, put in only the programs that use it.
 
 use som_mir::Mir;
 

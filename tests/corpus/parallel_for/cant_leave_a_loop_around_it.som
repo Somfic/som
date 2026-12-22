@@ -1,0 +1,8 @@
+// expect: error Parse
+
+fn main() {
+    let mut xs = [1, 2, 3]
+    for i in 0..3 {
+        @parallel for x in &mut xs { if *x == 2 { break i } }
+    }
+}

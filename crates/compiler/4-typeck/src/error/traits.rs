@@ -1,9 +1,9 @@
 use som_base::message::code;
-use som_base::{Diagnostic, Fix, Label, msg};
+use som_base::{Diagnostic, Fix, Label, Message, msg};
 use som_lang::{LangStruct, LangTrait};
 
 use super::TypeError;
-use crate::parallel::Why;
+use crate::contents::{Unfit, Why};
 
 pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
     match error {
@@ -24,7 +24,12 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
             .with_label(Label::primary(span.clone(), msg!["asked for here"]))
             .with_label(Label::secondary(
                 field_span.clone(),
-                msg![code(field.clone()), " is ", field_ty.clone(), ", which isn't"],
+                msg![
+                    code(field.clone()),
+                    " is ",
+                    field_ty.clone(),
+                    ", which isn't"
+                ],
             ));
             match attribute == trait_ {
                 true => d,
@@ -94,13 +99,7 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
             )
         }
         TypeError::NotParallel { ty, found, span } => {
-            let held = code(found.held.clone());
-            let what = match (found.path.is_empty(), found.within) {
-                (true, false) => msg![held],
-                (true, true) => msg!["it holds ", held, ", which"],
-                (false, false) => msg![code(found.path.clone()), " is ", held, ", which"],
-                (false, true) => msg![code(found.path.clone()), " holds ", held, ", which"],
-            };
+            let what = where_found(found);
             let why = match found.why {
                 Why::Rc => " counts its copies for one thread only",
                 Why::RawPointer => {
@@ -108,7 +107,9 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                 }
                 Why::Any => " may hold a value only one thread may use",
                 Why::Unbounded => " may be a type only one thread may use",
-                Why::Unknown => " isn't known to be for more than one thread",
+                Why::Unknown | Why::Reference | Why::Lent => {
+                    " isn't known to be for more than one thread"
+                }
             };
             let d = Diagnostic::error(msg![ty.clone(), " can't be used by more than one thread"])
                 .with_label(Label::primary(
@@ -127,6 +128,45 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                     " is the same, for any thread"
                 ]),
                 _ => d,
+            }
+        }
+        TypeError::NotOwned { ty, found, span } => {
+            let d = Diagnostic::error(msg![ty.clone(), " may not outlive what it borrows"])
+                .with_label(Label::primary(
+                    span.clone(),
+                    msg![
+                        code(LangTrait::Owned.name()),
+                        " is needed here: no reference in it"
+                    ],
+                ));
+            match found.why {
+                Why::Lent => d
+                    .with_hint(msg![
+                        "a closure borrows what it captures, here ",
+                        code(found.path.clone())
+                    ])
+                    .with_hint(msg!["give that itself, and a function to work on it"]),
+                Why::Unbounded => d
+                    .with_hint(msg![where_found(found), " may be a reference"])
+                    .with_hint(msg![
+                        "ask it of the type parameter: ",
+                        code(format!("{}: {}", found.held, LangTrait::Owned.name()))
+                    ]),
+                Why::Any => d.with_hint(msg![where_found(found), " may hold a reference"]),
+                Why::Unknown => d.with_hint(msg![
+                    where_found(found),
+                    " isn't known to hold no reference"
+                ]),
+                Why::Reference | Why::RawPointer | Why::Rc => {
+                    let d = match found.path.is_empty() && !found.within {
+                        true => d,
+                        false => d.with_hint(msg![where_found(found), " is a reference"]),
+                    };
+                    d.with_hint(msg![
+                        "give the value itself, or share it in an ",
+                        code(LangStruct::Arc.name())
+                    ])
+                }
             }
         }
         // `[true].product()`: `bool` has no `Multiply` or `One`. Said as what's missing, with
@@ -345,5 +385,16 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
             ])
         }
         _ => unreachable!("not one of traits and their implementations"),
+    }
+}
+
+/// `ground.kids` holds `Rc<i32>`, which …
+fn where_found(found: &Unfit) -> Message {
+    let held = code(found.held.clone());
+    match (found.path.is_empty(), found.within) {
+        (true, false) => msg![held],
+        (true, true) => msg!["it holds ", held, ", which"],
+        (false, false) => msg![code(found.path.clone()), " is ", held, ", which"],
+        (false, true) => msg![code(found.path.clone()), " holds ", held, ", which"],
     }
 }

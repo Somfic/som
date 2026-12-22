@@ -508,17 +508,38 @@ An `Arc<T>` is an `Rc<T>` that more than one thread may use.
 
 ### Every core
 
-`som::par` runs a loop on every core, and gives control back once it's done:
+`@parallel` before a `for` runs it on every core, and it's done when the loop ends:
 
 ```som
-use som::par
-
 let mut heights: List<f32> = [1.0, 2.0, 3.0]
-par::for_each(&mut heights, (_, height) => { *height *= 2.0 })   // each changed in place
-let doubled = par::map(heights.len, i => heights[i] * 2.0)       // made in order
+@parallel for height in &mut heights { *height *= 2.0 }      // each changed in its place
+@parallel for height, i in &mut heights { *height += i as f32 }
 ```
 
-Two cores can't get in each other's way. A closure can't change what it captures, and all it captures, is given and makes has to be `Parallel`, which the compiler works out from what's in a type. An `Rc` isn't, as it counts its copies for one thread, nor is an `any` or a raw pointer, and a type parameter says it is: `T: Parallel`. A loop that takes less than about 30 microseconds is as quick without. For many cheap items, a last argument says the fewest to give a core at once. [threads.md](threads.md) has the rest.
+`parallel::map` makes a list, in order, whichever core made each:
+
+```som
+use som::parallel
+
+let doubled = parallel::map(heights.len, i => heights[i] * 2.0)
+```
+
+Two cores can't get in each other's way. The loop only changes the value it's at, and all it reads from around it has to be `Parallel`, which the compiler works out from what's in a type. An `Rc` isn't, as it counts its copies for one thread, nor is an `any` or a raw pointer, and a type parameter says it is: `T: Parallel`. `continue` goes on to the next value, but there's no `break`, `return` or `fail` out of the loop, as other cores may be past that value already. A loop finds out as it runs whether it's worth waking the other cores for, from about 30 microseconds of work; until then it runs on the one it started on. [threads.md](threads.md) has the rest.
+
+### Beside the program
+
+`som::task` does a job on another core while the program goes on, as a game that keeps drawing while it builds a tile of ground:
+
+```som
+use som::task
+
+let mut job = task::run(Tile { id: 3, size: 33 }, build)     // `build` takes the `Tile`, and gives a `Mesh`
+
+let mesh = job.poll()       // each frame: `none` until it's done, then the mesh, once
+if mesh { show(mesh) }
+```
+
+`job.wait()` waits for it instead, and dropping a job says it isn't wanted any more. What a job is given is moved in, and has to be `Owned`, holding no reference, as the function that asked for it may be long gone. What several jobs use goes in an `Arc`.
 
 ## 13. Generics
 

@@ -1,0 +1,7 @@
+// expect: error Parse
+
+fn add(xs: &mut List<i32>) -> ()!{
+    @parallel for x in xs { if *x == 2 { fail "two" } }
+}
+
+fn main() {}

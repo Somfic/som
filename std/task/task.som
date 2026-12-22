@@ -1,0 +1,92 @@
+//! Jobs worked on beside the program: a tile of ground, a level, a picture to read in. They have
+//! threads of their own, which make way for the program's, so it can go on drawing.
+use som::mem
+
+extern {
+    fn som_threads_job_start(work: fn(*), unstarted: fn(*), unwanted: fn(*), with: *, made: *) -> *
+    fn som_threads_job_done(job: *) -> bool
+    fn som_threads_job_wait(job: *)
+    fn som_threads_job_leave(job: *, taken: bool)
+}
+
+/// A job asked for with [`run`], and what it makes once it's done.
+///
+/// Dropping it says it isn't wanted any more: it's never started if it hadn't been, and else it's
+/// finished and what it makes is dropped.
+pub struct Job<T> {
+    job: *
+    made: *T
+    taken: bool
+}
+
+/// What it's given and makes is `Parallel`, and only what has the job asks after it.
+impl<T: Parallel> Parallel for Job<T> {}
+
+struct Work<I, T> { given: I, work: fn(I) -> T, made: *T }
+
+fn start<I, T>(with: *) {
+    let mut at = with as *Work<I, T>
+    let asked = at.take(0)
+    at.free()
+    let mut made = asked.made
+    let work = asked.work
+    made.put(0, work(asked.given))
+}
+
+fn drop_given<I, T>(with: *) {
+    let mut at = with as *Work<I, T>
+    let asked = at.take(0)
+    at.free()
+    let mut made = asked.made
+    made.free()
+}
+
+fn drop_made<T>(at: *) {
+    let mut made = at as *T
+    let _made = made.take(0)
+    made.free()
+}
+
+/// Has `work(given)` done beside the program, after the jobs asked for before it. `given` is moved
+/// in, and holds no reference: the job may outlive the function that asks for it. What several jobs
+/// use goes in an `Arc`.
+pub fn run<I: Parallel + Owned, T: Parallel>(given: I, work: fn(I) -> T) -> Job<T> {
+    let mut made = mem::null<T>()
+    made.resize(1)
+    let mut with = mem::null<Work<I, T>>()
+    with.resize(1)
+    with.put(0, Work { given, work, made })
+    let job = som_threads_job_start(start<I, T>, drop_given<I, T>, drop_made<T>, with as *, made as *)
+    Job { job, made, taken: false }
+}
+
+impl<T> Job<T> {
+    /// What it made, the first time it's asked after it's done, and `none` before and from then on.
+    /// It never waits.
+    pub fn poll(&mut self) -> T? {
+        if .taken || !som_threads_job_done(.job) return none
+        .take()
+    }
+
+    /// What it made, once it's done. One that wasn't started yet is done on this thread. Fails the
+    /// program if [`poll`] already gave it.
+    pub fn wait(self) -> T {
+        let mut job = self
+        if job.taken @fail "what this job made was already taken"
+        som_threads_job_wait(job.job)
+        job.take()
+    }
+
+    fn take(&mut self) -> T {
+        .taken = true
+        let made = .made.take(0)
+        .made.free()
+        made
+    }
+}
+
+impl<T> Drop for Job<T> {
+    fn drop(&mut self) {
+        som_threads_job_leave(.job, .taken)
+    }
+}

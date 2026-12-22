@@ -1,0 +1,5 @@
+// expect: error Parse
+
+fn main() {
+    @parallel while true {}
+}

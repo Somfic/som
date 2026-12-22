@@ -1,0 +1,28 @@
+// expect: exit 0
+
+/// Text the program and its jobs share is counted right while the program goes on using it.
+use som::task
+
+struct Asked { name: string, from: usize }
+
+fn copies(asked: Asked) -> List<string> {
+    let mut all: List<string> = []
+    for i in 0..500 { all.push(if (i + asked.from) % 2 == 0 { asked.name } else { "{asked.name}!" }) }
+    all
+}
+
+fn main() {
+    let name = "ground {41 + 1}"
+    for _ in 0..20 {
+        let mut jobs: List<Job<List<string>>> = []
+        for from in 0..16 { jobs.push(task::run(Asked { name, from }, copies)) }
+        let mut own: List<string> = []
+        for _ in 0..2000 { own.push(name) }
+        for job in jobs {
+            let made = job.wait()
+            assert_eq(made.len, 500)
+            for text in made.iter() { assert(text.starts_with(&"ground 42")) }
+        }
+    }
+    assert_eq(name, "ground 42")
+}

@@ -52,6 +52,8 @@ pub struct Ast {
     pub js_funcs: std::collections::HashSet<Id<Func>>,
     /// `@for` and `@if`: settled while compiling.
     pub settled: std::collections::HashSet<Id<Stmt>>,
+    /// The body of each `@parallel for`, a closure in the call it's read as.
+    pub parallel_bodies: std::collections::HashSet<Id<Expr>>,
     /// `@if`s on the target's system, decided while loading: whether the first branch is
     /// the one compiled. The other is never resolved, so it can name what only exists on
     /// other systems.
