@@ -19,6 +19,8 @@ pub enum Unused {
     Value,
     /// A `T!` that may hold a failure no one looks at.
     Failure,
+    /// `@task save(path);`: a job dropped where it's asked for.
+    Job,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq)]

@@ -1,0 +1,59 @@
+// expect: exit 0
+
+/// `@task` does a call beside the program: of a function, a type's, a method, or a generic one, with
+/// any number of values. They're worked out here, in order, and moved in.
+use som::mem
+use som::task
+
+struct Ground { height: f64 }
+
+impl Ground {
+    fn flat(height: f64) -> Ground = Ground { height }
+
+    fn at(&self, x: f64) -> f64 = .height + x
+}
+
+fn build(id: i32, ground: Arc<Ground>, name: string) -> string = "{name} {id} {ground.get().at(1.0)}"
+
+fn five() -> i32 = 5
+
+fn count(all: List<i32>) -> usize = all.len
+
+fn times(all: List<i32>, by: usize) -> usize = all.len * by
+
+fn first<T>(a: T, _b: T) -> T = a
+
+fn half(n: i32) -> i32!{
+    if n % 2 != 0 { fail "{n} is odd" }
+    n / 2
+}
+
+fn main() {
+    let ground = Arc::new(Ground { height: 2.0 })
+    let mut jobs: List<Job<string>> = []
+    for i in 0..3 { jobs.push(@task build(i, ground, "tile")) }
+    let mut n = 0
+    for job in jobs {
+        assert_eq(job.wait(), "tile {n} 3")
+        n += 1
+    }
+
+    let made: Job<Ground> = @task Ground::flat(3.0)
+    let read = @task made.wait().at(1.5)
+    assert_eq(read.wait(), 4.5)
+
+    assert_eq((@task five()).wait(), 5)
+    assert_eq((@task count([1, 2, 3])).wait(), 3)
+    assert_eq((@task times([1, 2, 3], 2)).wait(), 6)
+    assert_eq((@task first(1u8, 2)).wait(), 1)
+    assert_eq((@task half(3)).wait() else -1, -1)
+
+    let mut polled = @task five()
+    loop {
+        let five = polled.poll()
+        if five {
+            assert_eq(five, 5)
+            break
+        }
+    }
+}

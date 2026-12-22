@@ -1,0 +1,5 @@
+// expect: error UnusedValue
+
+fn save(n: i32) -> i32 = n
+
+fn main() { @task save(1) }

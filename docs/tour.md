@@ -532,18 +532,16 @@ Two cores can't get in each other's way. The loop only changes the value it's at
 
 ### Beside the program
 
-`som::task` does a job on another core while the program goes on, as a game that keeps drawing while it builds a tile of ground:
+`@task` before a call does it on another core while the program goes on, as a game that keeps drawing while it builds a tile of ground:
 
 ```som
-use som::task
+let mut job = @task build(3, ground)     // `build` is any function, and gives a `Mesh`
 
-let mut job = task::run(Tile { id: 3, size: 33 }, build)     // `build` takes the `Tile`, and gives a `Mesh`
-
-let mesh = job.poll()       // each frame: `none` until it's done, then the mesh, once
+let mesh = job.poll()                    // each frame: `none` until it's done, then the mesh, once
 if mesh { show(mesh) }
 ```
 
-`job.wait()` waits for it instead, and dropping a job says it isn't wanted any more. What a job is given is moved in, and has to be `Owned`, holding no reference, as the function that asked for it may be long gone. What several jobs use goes in an `Arc`.
+`job.wait()` waits for it instead, for a few things done at once. Dropping a job says it isn't wanted any more: one not started yet never is, so a job nothing keeps is an error. What it's given is worked out at the call and moved in, and has to be `Owned`, holding no reference, as the function that asked for it may be long gone. What several jobs use goes in an `Arc`. `som::task` has the type, `Job<Mesh>`, and `task::run(given, function)`, which `@task` is short for.
 
 ## 13. Generics
 
