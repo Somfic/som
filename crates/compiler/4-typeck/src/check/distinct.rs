@@ -252,6 +252,8 @@ impl Checker<'_> {
                 let inner = self.lower(ty);
                 self.expanding.pop();
                 self.distinct.insert(def, inner);
+                let params = self.names.alias_params(def).to_vec();
+                self.impls.made_like.insert(def, (params, inner));
                 let inner_ty = self.u.shallow_ty(inner).clone();
                 if matches!(inner_ty, Ty::Int(_) | Ty::Float(_) | Ty::Bool | Ty::Char) {
                     self.impls.distinct_primitives.insert(def, inner_ty);

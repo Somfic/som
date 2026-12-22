@@ -1,0 +1,11 @@
+// expect: error NotParallel
+
+/// An `Rc` counts its copies for one thread, so nothing holding one, however deep, is `Parallel`.
+use som::mem
+
+struct Ground { kids: List<Rc<i32>> }
+struct Tile { ground: Ground }
+
+fn both<T: Parallel>(_x: T) {}
+
+fn main() { both(Tile { ground: Ground { kids: [] } }) }

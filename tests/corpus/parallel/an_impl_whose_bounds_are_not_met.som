@@ -1,0 +1,12 @@
+// expect: error NotParallel
+
+/// A `string` isn't `Copy`, so the `impl` isn't for a `Pool<string>`.
+use som::mem
+
+struct Pool<T> { at: *T }
+
+impl<T: Copy + Parallel> Parallel for Pool<T> {}
+
+fn both<T: Parallel>(_x: T) {}
+
+fn main() { both(Pool<string> { at: mem::null() }) }

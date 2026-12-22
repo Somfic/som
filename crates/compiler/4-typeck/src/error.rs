@@ -486,6 +486,12 @@ pub enum TypeError {
         trait_: String,
         span: Span,
     },
+    /// A `Tile` with an `Rc` in it, given to another thread.
+    NotParallel {
+        ty: Message,
+        found: crate::parallel::NotParallel,
+        span: Span,
+    },
     /// `[vec2i(1, 1)].sum()` with no `Default` for vectors: what it gives has to be a
     /// `Sum<&Vec2i>`, and nothing is. `near` is a type that would be, and what it lacks.
     NothingImplements {
@@ -950,6 +956,7 @@ impl TypeError {
             | TypeError::NotInTrait { .. }
             | TypeError::ImplSignatureMismatch { .. }
             | TypeError::DoesNotImplement { .. }
+            | TypeError::NotParallel { .. }
             | TypeError::NothingImplements { .. }
             | TypeError::NotCalledSo { .. }
             | TypeError::MissingSuperImpl { .. }

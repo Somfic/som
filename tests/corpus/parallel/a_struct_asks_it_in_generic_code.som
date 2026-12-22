@@ -1,0 +1,8 @@
+// expect: error NotParallel
+
+/// What a struct asks of its parameter is asked in generic code too.
+struct Job<T: Parallel> { with: T }
+
+fn job<T>(with: T) -> Job<T> = Job { with }
+
+fn main() { let _job = job(1) }

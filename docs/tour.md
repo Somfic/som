@@ -389,7 +389,7 @@ fn sum_of_first_two(numbers: &List<i32>) -> i32? = *numbers.get(0)? + *numbers.g
 
 ## 10. Errors
 
-`T!` is a `T` or a failure, and any `Display` value can be a failure. What each function can fail with is worked out from its body, so nothing has to be converted between libraries. A `T!` can't be ignored: dropping one is a compile error.
+`T!` is a `T` or a failure, and any `Display` value can be a failure, unless there's an `Rc`, an `any` or a raw pointer in it. What each function can fail with is worked out from its body, so nothing has to be converted between libraries. A `T!` can't be ignored: dropping one is a compile error.
 
 ```som
 use som::io

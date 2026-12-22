@@ -7,6 +7,7 @@ mod error;
 mod exhaustive;
 pub mod failures;
 mod impls;
+mod parallel;
 pub mod stubs;
 mod ty;
 mod unify;

@@ -1,0 +1,12 @@
+// expect: error NotParallel
+
+/// Asked once everything's decided: what the list holds is only known after the call.
+use som::mem
+
+fn both<T: Parallel>(_x: T) {}
+
+fn main() {
+    let mut late = List::empty()
+    both(&late)
+    late.push(Rc::new(1))
+}

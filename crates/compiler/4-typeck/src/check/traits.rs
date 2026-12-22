@@ -1,11 +1,12 @@
 use som_ast::{Expr, Func, Id, Item, Span};
-use som_lang::LangTrait;
+use som_lang::{LangStruct, LangTrait};
 use som_resolve::{DefId, DefKind, ImplId};
 
 use super::Checker;
 use crate::Start;
 use crate::error::{ArgCount, TypeError};
 use crate::impls::{self, ImplInfo, find_impl};
+use crate::parallel::{Captured, NotParallel, Search, Why};
 use crate::ty::{Ty, TypeId};
 use crate::unify::VarKind;
 
@@ -105,6 +106,9 @@ impl Checker<'_> {
             let fields = impls::Fields {
                 params: self.names.struct_params(id).to_vec(),
                 types: self.records.structs[id].clone(),
+                names: (s.fields.iter().chain(s.payload()))
+                    .map(|f| f.name.name.to_string())
+                    .collect(),
                 seen,
                 is_enum: s.is_enum(),
                 attributes: self.names.attributes(id).to_vec(),
@@ -350,6 +354,14 @@ impl Checker<'_> {
                         Some((path, _)) => path.span(),
                         None => block.target.span(),
                     };
+                    // Said by what's in it: an `impl` would only hide what's wrong.
+                    if self.names.lang_of(missing) == Some(LangTrait::Parallel)
+                        && let Some(found) = self.not_parallel(target)
+                    {
+                        let ty = self.describe(target);
+                        self.errors.push(TypeError::NotParallel { ty, found, span });
+                        continue;
+                    }
                     self.errors.push(TypeError::MissingSuperImpl {
                         ty: self.describe(target),
                         trait_: trait_name.clone(),
@@ -689,6 +701,11 @@ impl Checker<'_> {
             && !matches!(self.u.get(ty), Ty::Param(_))
         {
             return self.is_copy(ty);
+        }
+        if self.names.lang_of(trait_) == Some(LangTrait::Parallel)
+            && !matches!(self.u.get(ty), Ty::Param(_))
+        {
+            return self.not_parallel(ty).is_none();
         }
         // `T: enum`: every enum is one, and nothing else.
         if self.names.lang_of(trait_) == Some(LangTrait::Enum)
@@ -1087,12 +1104,21 @@ impl Checker<'_> {
     pub(super) fn check_obligations(&mut self) {
         for (ty, trait_, given, span) in std::mem::take(&mut self.deferred.struct_obligations) {
             let ty = self.normalize_assoc(ty);
+            // Asked in generic code too, where nothing else would.
+            if self.names.lang_of(trait_) == Some(LangTrait::Parallel) {
+                self.deferred.parallel.push((ty, span));
+                continue;
+            }
             if !self.as_decided(ty).is_some_and(|ty| self.has_params(ty)) {
                 self.deferred.obligations.push((ty, trait_, given, span, None));
             }
         }
         for (ty, trait_, given, span, needed_by) in std::mem::take(&mut self.deferred.obligations) {
             let ty = self.normalize_assoc(ty);
+            if self.names.lang_of(trait_) == Some(LangTrait::Parallel) {
+                self.deferred.parallel.push((ty, span));
+                continue;
+            }
             if self.u.var_kind(ty) == Some(VarKind::Any) {
                 match self.implementers(trait_, &given) {
                     Implementers::One(only) => {
@@ -1138,6 +1164,64 @@ impl Checker<'_> {
                 span,
             });
         }
+    }
+
+    /// What has to be `Parallel` is checked last, of types nothing can decide any further: one
+    /// taken to be fine while still unknown could turn out to hold an `Rc`.
+    pub(super) fn check_parallel(&mut self) {
+        for (ty, span) in std::mem::take(&mut self.deferred.parallel) {
+            let ty = self.u.finish(ty, &mut None);
+            let Some(found) = self.not_parallel(ty) else {
+                continue;
+            };
+            let ty = self.describe(ty);
+            self.errors.push(TypeError::NotParallel { ty, found, span });
+        }
+    }
+
+    fn not_parallel(&self, ty: TypeId) -> Option<NotParallel> {
+        let parallel = self.names.lang(LangTrait::Parallel)?;
+        let resolve = |t: TypeId| self.u.shallow(t);
+        let captured = |def: DefId| self.captured_by(def);
+        let mut search =
+            Search::new(&self.impls, &self.u.table, parallel, &captured, &resolve);
+        let found = search.obstacle(self.u.shallow(ty))?;
+        let rc = self.names.lang_struct(LangStruct::Rc);
+        let why = match search.table.get(found.ty) {
+            Ty::Struct(def, _) if Some(*def) == rc => Why::Rc,
+            _ => found.why,
+        };
+        // Only as far as the program's own types go: `kids`, not `kids.mem`, of a `List`.
+        let own = |def: DefId| self.is_own(def);
+        let path: Vec<&str> = (found.path.iter())
+            .take_while(|(of, name)| own(*of) && !name.is_empty())
+            .map(|(_, name)| name.as_str())
+            .collect();
+        Some(NotParallel {
+            within: path.len() < found.path.len(),
+            path: path.join("."),
+            held: search.table.render(found.ty, self.names, &[], Some(&self.u)),
+            why,
+        })
+    }
+
+    fn captured_by(&self, closure: DefId) -> Option<Captured> {
+        let DefKind::Closure(expr) = self.names.def(closure).kind else {
+            return None;
+        };
+        let sig = (self.records.closures.get(&expr)).or_else(|| self.outer_closures.get(&expr))?;
+        let named = |capture: &crate::Capture| {
+            let variable = self.names.def(capture.def).name.to_string();
+            let fields = capture.path.iter().map(|field| field.to_string());
+            std::iter::once(variable).chain(fields).collect::<Vec<_>>().join(".")
+        };
+        Some(Captured {
+            params: match sig.owner {
+                Some(func) => self.names.type_params(func).to_vec(),
+                None => Vec::new(),
+            },
+            values: sig.captures.iter().map(|c| (named(c), c.ty)).collect(),
+        })
     }
 
     /// `let a = [1, 2, 3].product();`: the types implementing `trait_<given>`, for a type

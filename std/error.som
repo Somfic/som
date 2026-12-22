@@ -22,6 +22,9 @@ struct ErrorData {
     cause: List<Error>
 }
 
+/// What it points to is its own, and `fail` takes only what's `Parallel`.
+impl Parallel for Error {}
+
 impl Drop for Error {
     fn drop(&mut self) {
         let _data = .data.take(0)

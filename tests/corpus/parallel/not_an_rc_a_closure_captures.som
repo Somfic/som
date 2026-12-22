@@ -1,0 +1,14 @@
+// expect: error NotParallel
+
+/// A closure is what it captures, that of the closures it calls too.
+use som::mem
+
+struct Shared { n: Rc<i32> }
+
+fn both<T: Parallel>(_x: T) {}
+
+fn main() {
+    let shared = Shared { n: Rc::new(1) }
+    let inner = (n: i32) => n + shared.n.count as i32
+    both((n: i32) => inner(n))
+}

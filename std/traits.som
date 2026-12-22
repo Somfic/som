@@ -152,6 +152,15 @@ pub trait Share {
     fn share(self: &Self) -> Self
 }
 
+/// What more than one thread may use at once. It isn't written: a type is it if everything in it
+/// is, and a closure if everything it captures is. An `Rc` isn't, as it counts its copies for one
+/// thread, nor is an `any`, which may hold one.
+///
+/// A type with a raw pointer in it isn't either, unless it says so: `impl Parallel for Pool {}`.
+/// Nothing checks that, so it has to be true: what the pointer points to may only change through
+/// a `&mut` of the value, or in a way made for several threads.
+pub trait Parallel {}
+
 /// Drops `value` now, rather than when its scope ends: moving it here ends it.
 pub fn drop<T>(_value: T) {}
 

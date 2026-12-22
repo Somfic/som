@@ -36,7 +36,7 @@ Each point has its section in `docs/tour.md`.
 - Inside a method, `.field` is `self.field`.
 - `T?` is a `T` or `none`, with no `Some`. Write `x else fallback`, or `if x { … }`, where `x`
   inside the `if` is the value itself. `?` passes `none` on.
-- `T!` is a `T` or a failure, and any `Display` value can be the failure. Write `fail "why"`,
+- `T!` is a `T` or a failure, and any `Display` value with no `Rc`, `any` or raw pointer in it can be the failure. Write `fail "why"`,
   `x else fail "doing what"`, `x else e => …` and `?`. There's no `Result`, `Ok` or `Err` to
   write, and a `T!` can't be dropped without being handled.
 - `@fail "message"` stops the program, and `@impossible` marks a place that can't be reached.

@@ -53,6 +53,9 @@ named_enum! {
         /// `value as T` of types the language doesn't convert itself: `T` from a `value`, as its
         /// `cast` says.
         Cast = "Cast",
+        /// What more than one thread may use. A type is it by what it's made of; one with a raw
+        /// pointer in it says so itself.
+        Parallel = "Parallel",
     }
 }
 
@@ -80,7 +83,11 @@ impl LangTrait {
             LangTrait::Display => "display",
             LangTrait::Downcast => "downcast",
             LangTrait::Cast => "cast",
-            LangTrait::Copy | LangTrait::Collect | LangTrait::Enum | LangTrait::Integer => {
+            LangTrait::Copy
+            | LangTrait::Collect
+            | LangTrait::Enum
+            | LangTrait::Integer
+            | LangTrait::Parallel => {
                 return None;
             }
         })

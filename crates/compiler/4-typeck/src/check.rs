@@ -257,6 +257,8 @@ struct Deferred {
     /// `obligations`: only checked of concrete types, as generic code doesn't repeat a
     /// struct's bounds, and `type Iter;` promises nothing of `J::Iter`.
     struct_obligations: Vec<(TypeId, DefId, Vec<TypeId>, Span)>,
+    /// A type more than one thread will use.
+    parallel: Vec<(TypeId, Span)>,
     /// A type that has to be called as a `fn(…) -> …`: what's given for `F: fn(&T) -> bool`.
     called: Vec<(TypeId, TypeId, Span)>,
     /// An associated type that has to be a type: `J::Item` the `i32` a bound
