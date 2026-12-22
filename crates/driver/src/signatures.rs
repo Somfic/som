@@ -765,7 +765,10 @@ fn method_changes(tree: &Tree, call: Id<Expr>, receiver: Id<Expr>) -> bool {
     if let Some(method) = typed.pointer_method(call) {
         return !matches!(
             method,
-            PointerMethod::At | PointerMethod::View | PointerMethod::IsNull
+            PointerMethod::At
+                | PointerMethod::View
+                | PointerMethod::IsNull
+                | PointerMethod::Owners
         );
     }
     if typed.is_auto_iter(receiver) {

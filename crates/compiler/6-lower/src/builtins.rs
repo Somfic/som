@@ -51,6 +51,9 @@ impl FnBuilder<'_, '_> {
             PointerMethod::At | PointerMethod::AtMut => Intrinsic::Offset,
             PointerMethod::View | PointerMethod::ViewMut => Intrinsic::View,
             PointerMethod::IsNull => Intrinsic::IsNull,
+            PointerMethod::Owners => Intrinsic::Owners,
+            PointerMethod::Retain => Intrinsic::Retain,
+            PointerMethod::Release => Intrinsic::Release,
         };
         let args = std::iter::once(receiver)
             .chain(args.iter().copied())

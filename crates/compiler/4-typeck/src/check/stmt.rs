@@ -366,7 +366,12 @@ impl Checker<'_> {
                     .records
                     .pointer_methods
                     .get(&expr)
-                    .is_some_and(|m| !matches!(m, PointerMethod::Free | PointerMethod::Put));
+                    .is_some_and(|m| {
+                        !matches!(
+                            m,
+                            PointerMethod::Free | PointerMethod::Put | PointerMethod::Retain
+                        )
+                    });
                 let pure_array = self
                     .records
                     .array_methods

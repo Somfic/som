@@ -883,8 +883,11 @@ impl Checker<'_> {
             return None;
         };
         let (error, unit, bool) = (self.u.table.error, self.u.table.unit, self.u.table.bool);
-        let Some(kind) = PointerMethod::from_name(&method.name) else {
+        let counts = self.u.shallow(element) == self.u.table.usize;
+        let kind = PointerMethod::from_name(&method.name).filter(|m| counts || !m.counts());
+        let Some(kind) = kind else {
             let methods = (PointerMethod::ALL.iter())
+                .filter(|m| counts || !m.counts())
                 .map(|m| m.name().to_string())
                 .collect();
             self.errors.push(TypeError::UnknownMethod {
@@ -940,7 +943,9 @@ impl Checker<'_> {
                     to: slice,
                 })
             }
-            PointerMethod::IsNull => bool,
+            PointerMethod::IsNull | PointerMethod::Release => bool,
+            PointerMethod::Owners => element,
+            PointerMethod::Retain => unit,
         })
     }
 

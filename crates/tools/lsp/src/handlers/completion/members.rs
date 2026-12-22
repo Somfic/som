@@ -101,8 +101,10 @@ fn array_methods(request: &Request, sequence: Sequence) -> Vec<CompletionItem> {
 }
 
 fn pointer_methods(request: &Request, element: TypeId) -> Vec<CompletionItem> {
+    let counts = matches!(request.a.typed.ty(element), Ty::Int(som_lang::IntTy::USize));
     let element = ty(request.a, element);
     (PointerMethod::ALL.iter())
+        .filter(|m| counts || !m.counts())
         .map(|&method| {
             let doc = pointer_method_doc(method, &element);
             let snippet = (!request.insert.call_follows).then(|| {

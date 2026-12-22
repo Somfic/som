@@ -496,6 +496,12 @@ som_lang::named_enum! {
         View = "view",
         ViewMut = "view_mut",
         IsNull = "is_null",
+        /// Of a `*usize`, a count of what owns something together, right on every thread.
+        Owners = "owners",
+        /// One more owner.
+        Retain = "retain",
+        /// One owner fewer. Gives whether that was the last.
+        Release = "release",
     }
 }
 
@@ -505,8 +511,17 @@ impl PointerMethod {
         match self {
             PointerMethod::Free | PointerMethod::IsNull => 0,
             PointerMethod::Put => 2,
+            _ if self.counts() => 0,
             _ => 1,
         }
+    }
+
+    /// Only a `*usize` has it.
+    pub fn counts(self) -> bool {
+        matches!(
+            self,
+            PointerMethod::Owners | PointerMethod::Retain | PointerMethod::Release
+        )
     }
 }
 

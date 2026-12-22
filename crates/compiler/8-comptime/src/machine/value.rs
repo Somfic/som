@@ -72,6 +72,8 @@ impl Machine<'_, '_> {
             Some(loc) => m.step(loc, i, element, span),
             None => out_of_bounds(span),
         };
+        // A literal's count.
+        let counted_never = (1i128 << (8 * self.pointer())) - 1;
         Ok(match intrinsic {
             Intrinsic::Resize => {
                 let bytes = count(&args[1], span)?.checked_mul(size);
@@ -130,6 +132,24 @@ impl Machine<'_, '_> {
                 len: count(&args[1], span)?,
             },
             Intrinsic::IsNull => Value::Bool(p.is_none()),
+            Intrinsic::Owners => self.read(&at(self, 0)?, element, span)?,
+            Intrinsic::Retain => {
+                let loc = at(self, 0)?;
+                let shared = count(&self.read(&loc, element, span)?, span)?;
+                if shared as i128 != counted_never {
+                    self.write(&loc, element, Value::Int(shared as i128 + 1), span)?;
+                }
+                Value::Unit
+            }
+            Intrinsic::Release => {
+                let loc = at(self, 0)?;
+                let shared = count(&self.read(&loc, element, span)?, span)?;
+                if shared as i128 != counted_never {
+                    let left = (shared as i128 - 1).max(0);
+                    self.write(&loc, element, Value::Int(left), span)?;
+                }
+                Value::Bool(shared == 1)
+            }
         })
     }
 

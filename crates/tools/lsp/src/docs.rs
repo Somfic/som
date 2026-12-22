@@ -439,6 +439,22 @@ fn pointer_method(method: PointerMethod) -> BuiltinMethod {
             "The `len` values starting here, as a slice that can change them.",
         ),
         PointerMethod::IsNull => (&[], "bool", "Whether it points to nothing."),
+        PointerMethod::Owners => (
+            &[],
+            "usize",
+            "How many own something together, by the count this points to: right on every thread.",
+        ),
+        PointerMethod::Retain => (
+            &[],
+            "",
+            "Counts one more owner, right whichever threads count at once.",
+        ),
+        PointerMethod::Release => (
+            &[],
+            "bool",
+            "Counts one owner fewer, and gives whether that was the last: then it's \
+             this thread's alone, to free.",
+        ),
     };
     BuiltinMethod {
         params,
