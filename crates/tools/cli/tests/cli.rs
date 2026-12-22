@@ -172,6 +172,20 @@ fn a_directory_program_builds_inside_itself() {
 }
 
 #[test]
+fn another_program_built_to_the_same_output_replaces_it() {
+    let dir = tempfile::tempdir().unwrap();
+    for (name, code) in [("one", 1), ("two", 2), ("one", 1)] {
+        let file = format!("{name}.som");
+        let source = format!("fn main() -> i32 = {code}\n");
+        std::fs::write(dir.path().join(&file), source).unwrap();
+        let built = som(dir.path(), &["build", &file, "-o", "out"]);
+        assert!(built.status.success());
+        let ran = Command::new(dir.path().join("out")).status().unwrap();
+        assert_eq!(ran.code(), Some(code), "{name}");
+    }
+}
+
+#[test]
 fn output_that_is_a_directory_is_reported() {
     let dir = project();
     std::fs::create_dir(dir.path().join("out")).unwrap();
