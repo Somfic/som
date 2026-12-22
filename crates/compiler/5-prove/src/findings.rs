@@ -307,6 +307,7 @@ impl Prover<'_> {
         }
         let args = args.clone();
         let unchanged = match (&*method.name, &args[..]) {
+            ("abs", []) => !self.is_unsigned(receiver) && self.at_least(receiver, 0, 0),
             ("max", &[n]) => self.never_below(receiver, n, 0),
             ("min", &[n]) => self.never_below(n, receiver, 0),
             ("clamp", &[low, high]) => {
@@ -316,6 +317,32 @@ impl Prover<'_> {
         };
         if let Some(unchanged) = self.telling(unchanged) {
             note(&mut self.bounds_kept, call, unchanged);
+        }
+    }
+
+    /// `x % n` of an unsigned `x` always below `n`, and `x & mask` of an unsigned `x` always
+    /// inside a `mask` of ones from the lowest bit: either gives `x` itself.
+    pub(crate) fn note_operator(&mut self, expr: Id<Expr>, op: BinOp, lhs: Id<Expr>, rhs: Id<Expr>) {
+        if !self.noting()
+            || self.typed.operator_trait(expr).is_some()
+            || !self.is_unsigned(lhs)
+            || !self.plain_number(rhs)
+        {
+            return;
+        }
+        let unchanged = match op {
+            BinOp::Modulo => self.always_below(lhs, rhs),
+            BinOp::BitAnd => {
+                let mask = self.range_of(rhs).filter(|&(a, b)| a == b && a >= 0 && a & (a + 1) == 0);
+                match (mask, self.range_of(lhs)) {
+                    (Some((mask, _)), Some((least, most))) => least >= 0 && most <= mask,
+                    _ => false,
+                }
+            }
+            _ => return,
+        };
+        if let Some(unchanged) = self.telling(unchanged) {
+            note(&mut self.bounds_kept, expr, unchanged);
         }
     }
 
@@ -618,15 +645,26 @@ impl Prover<'_> {
             });
         }
         for (&id, _) in self.bounds_kept.iter().filter(|&(_, &so)| so) {
-            let Expr::MethodCall { ref method, .. } = self.ast.exprs[id] else {
-                continue;
-            };
             let whole = self.ast.exprs.span(id);
             let end = whole.start_offset + whole.length;
-            // From the `.` before the method's name: `.max(1)`.
-            let before = &whole.source.content()[..method.span.start_offset];
-            let Some(dot) = before.trim_end().strip_suffix('.').map(str::len) else {
-                continue;
+            let dot = match self.ast.exprs[id] {
+                // From the `.` before the method's name: `.max(1)`.
+                Expr::MethodCall { ref method, .. } => {
+                    let before = &whole.source.content()[..method.span.start_offset];
+                    let Some(dot) = before.trim_end().strip_suffix('.').map(str::len) else {
+                        continue;
+                    };
+                    dot
+                }
+                // From the end of the left side, with its parentheses: ` % n`.
+                Expr::Binary { lhs, .. } => {
+                    let left = self.ast.exprs.span(lhs);
+                    let grouped = (self.ast.parens.get(&lhs))
+                        .and_then(|groups| groups.last())
+                        .map_or(0, |g| g.start_offset + g.length);
+                    (left.start_offset + left.length).max(grouped)
+                }
+                _ => continue,
             };
             let span = Span::from_range(dot..end, whole.source.clone());
             found.push(Found::NeedlessBound {

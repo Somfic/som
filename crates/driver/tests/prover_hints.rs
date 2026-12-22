@@ -368,3 +368,44 @@ fn a_clamped_index_that_is_always_inside_is_a_get() {
     assert!(fixed.contains("return rows.get(i)\n"), "{fixed}");
     assert!(fixed.contains("= rows.clamped(i)\n"), "{fixed}");
 }
+
+#[test]
+fn a_remainder_mask_or_abs_that_gives_its_left_side_is_removed() {
+    let source = "fn wrap(x: u32, n: u32) -> u32 {\n\
+                      if x < n return x % n\n\
+                      0\n\
+                  }\n\
+                  fn sum(a: u32, b: u32, n: u32) -> u32 {\n\
+                      if a + b < n return (a + b) % n\n\
+                      0\n\
+                  }\n\
+                  fn rem(x: u32) -> u32 = x % 7\n\
+                  fn low(x: u8) -> u8 = x & 255\n\
+                  fn mask(x: u32) -> u32 {\n\
+                      if x < 16 return x & 15\n\
+                      x & 15\n\
+                  }\n\
+                  fn size(n: i32) -> i32 {\n\
+                      if n < 0 return 0\n\
+                      n.abs()\n\
+                  }\n\
+                  fn signed(n: i32) -> i32 = n.abs()\n\
+                  fn main() -> i32 {\n\
+                      (wrap(3, 5) + sum(1, 2, 9) + rem(9) + low(3) as u32 + mask(7)) as i32\n\
+                          + size(4) + signed(-2)\n\
+                  }\n";
+    assert_eq!(
+        found(source),
+        [
+            "hint NeedlessBound 2: % n",
+            "hint NeedlessBound 6: % n",
+            "hint NeedlessBound 10: & 255",
+            "hint NeedlessBound 12: & 15",
+            "hint NeedlessBound 17:.abs()"
+        ]
+    );
+    let fixed = fixed(source);
+    assert!(fixed.contains("return x\n"), "{fixed}");
+    assert!(fixed.contains("return (a + b)\n"), "{fixed}");
+    assert!(fixed.contains("= x % 7\n") && fixed.contains("= n.abs()\n"), "{fixed}");
+}

@@ -968,6 +968,7 @@ impl Prover<'_> {
                 self.note_fits(id, *op, *lhs, *rhs);
                 self.note_stops(id, *op, *lhs, *rhs);
                 self.note_shift(id, *op, *rhs);
+                self.note_operator(id, *op, *lhs, *rhs);
             }
             Expr::Neg(inner) => {
                 self.expr(*inner);

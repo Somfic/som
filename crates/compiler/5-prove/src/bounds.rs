@@ -227,6 +227,15 @@ impl Prover<'_> {
         })
     }
 
+    /// Whether `lhs` is known to be below `rhs`: some most it is, at most some least the other
+    /// is.
+    pub(crate) fn always_below(&mut self, lhs: Id<Expr>, rhs: Id<Expr>) -> bool {
+        let (most, least) = (self.bounds(lhs, true, 0), self.bounds(rhs, false, 0));
+        (least.iter()).any(|l| {
+            (most.iter()).any(|m| self.facts.holds(&Cond::compare(m, Compare::Less, l)))
+        })
+    }
+
     /// Whether casting `value` to the type of `cast` keeps its number though the type is
     /// narrower: it's never below 0 and at most a place of a type `cast`'s holds all of.
     /// `(h % size as u64) as usize` of a `usize` `size`.
