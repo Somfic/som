@@ -1,0 +1,7 @@
+// expect: exit 9
+
+fn area(width: i32, height: i32 = 3) -> i32 = width * height
+
+@const AREA = area(3)
+
+fn main() -> i32 = AREA

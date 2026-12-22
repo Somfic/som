@@ -117,6 +117,11 @@ impl Parser<'_> {
                 self.not_in_trait_impl(start, trait_.as_ref().map(|(t, _)| t));
             }
             self.parse_impl_member(&mut members, &generics)?;
+            let defaults = std::mem::take(&mut self.default_funcs);
+            match trait_.is_some() {
+                true => self.no_defaults_in_trait_impl(&members, defaults),
+                false => members.methods.extend(defaults),
+            }
         }
         self.ctx.impl_block = false;
         self.ctx.seen_fields_of.clear();
@@ -158,6 +163,25 @@ impl Parser<'_> {
             ],
             None,
         );
+    }
+
+    /// `fn scale(&self, by: i32 = 2)` in `impl Scale for Box`: what a call can leave out is the
+    /// trait's to say, as it's called without knowing the type.
+    fn no_defaults_in_trait_impl(&mut self, members: &Members, defaults: Vec<Id<Func>>) {
+        for &default in &defaults {
+            let value = self.ast.funcs[default].body.expect("a default is a value");
+            let span = self.ast.exprs.span(value).clone();
+            self.error_at(
+                span,
+                "a default on a method of a trait's impl",
+                "a default is written in the trait, for every type; take this out",
+            );
+        }
+        if let (false, Some(&method)) = (defaults.is_empty(), members.methods.last()) {
+            for param in &mut self.ast.funcs.get_mut(method).params {
+                param.default = None;
+            }
+        }
     }
 
     /// The `}` of an `@if` among the members, at it, and an `else` or `else @if` after it.
@@ -290,6 +314,7 @@ impl Parser<'_> {
         let mut types = Vec::new();
         let mut aliases = Vec::new();
         let mut methods = Vec::new();
+        let mut defaults = Vec::new();
         self.ctx.impl_block = true;
         while !self.at(TokenKind::CloseBrace) && !self.at_eof() {
             if self.at(TokenKind::Type) {
@@ -317,7 +342,10 @@ impl Parser<'_> {
                 || self.at(TokenKind::Pkg)
             {
                 match self.parse_trait_method(&name, &generics) {
-                    Some(id) => methods.push(id),
+                    Some(id) => {
+                        methods.push(id);
+                        defaults.append(&mut self.default_funcs);
+                    }
                     None => self.recover(RecoveryLevel::Member),
                 }
             } else {
@@ -340,6 +368,7 @@ impl Parser<'_> {
             aliases,
             supers,
             methods,
+            defaults,
         };
         Some(self.ast.traits.alloc(t, span))
     }
@@ -390,11 +419,13 @@ impl Parser<'_> {
             self.expect_fn("a method declaration")?;
         }
         let name = self.parse_ident("a method name")?;
+        let generics_at = self.pos;
         let own = self.parse_generics(false)?;
-        let (params, variadic) = match prop {
+        let (mut params, variadic) = match prop {
             true => (self.prop_params(&name)?, false),
             false => self.parse_params(false)?,
         };
+        let defaults = std::mem::take(&mut self.param_defaults);
         let returns = if self.void_return() {
             None
         } else if self.eat(TokenKind::Arrow) || prop && self.eat(TokenKind::Colon) {
@@ -429,14 +460,20 @@ impl Parser<'_> {
             .collect(),
         };
         // The defaults are the trait's: a method's copies don't have them.
-        let generics = std::iter::once(this)
+        let shared: Vec<Generic> = std::iter::once(this)
             .chain(trait_generics.iter().map(|g| Generic {
                 default: None,
                 ..g.clone()
             }))
-            .chain(own)
             .collect();
         let span = self.span_from(&start);
+        self.default_funcs =
+            self.param_default_funcs(defaults, &name, generics_at, &[], &mut params);
+        for &default in &self.default_funcs {
+            let own = std::mem::take(&mut self.ast.funcs.get_mut(default).generics);
+            self.ast.funcs.get_mut(default).generics = shared.iter().cloned().chain(own).collect();
+        }
+        let generics = shared.into_iter().chain(own).collect();
         let func = Func {
             generics,
             params,

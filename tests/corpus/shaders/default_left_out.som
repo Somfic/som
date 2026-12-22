@@ -1,0 +1,16 @@
+// expect: exit 0
+
+use som::gpu
+
+/// A parameter's default is worked out in a shader as it is anywhere.
+struct Uniforms { size: f32 }
+
+fn scaled(x: f32, by: f32 = 2.0, more: f32 = 0.5 + 0.5) -> f32 = x * by + more
+
+fn shade(frag: Fragment, u: &Uniforms) -> Vector<4, f32> = vec4(scaled(u.size), scaled(u.size, 3.0), 0.0, 1.0)
+
+fn main() -> i32 {
+    if gpu::fragment(shade).len < 100 { return 1 }
+    if scaled(2.0) != 5.0 || scaled(2.0, 3.0) != 7.0 { return 2 }
+    0
+}

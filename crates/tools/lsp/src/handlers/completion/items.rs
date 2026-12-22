@@ -199,7 +199,7 @@ pub(super) fn call_snippet(
     if insert.call_follows {
         return None;
     }
-    let args: Vec<String> = (a.ast.funcs[f].params.iter().skip(skip).enumerate())
+    let args: Vec<String> = (a.ast.funcs[f].params.iter().take(a.ast.funcs[f].required()).skip(skip).enumerate())
         .map(|(i, p)| {
             let out = if p.out { "out " } else { "" };
             format!("{out}${{{}:{}}}", i + 1, p.name.name)

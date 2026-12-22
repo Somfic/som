@@ -1,0 +1,5 @@
+// expect: error Mismatch
+
+fn open(width: i32 = "wide") -> i32 = width
+
+fn main() -> i32 = open()

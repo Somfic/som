@@ -7,28 +7,27 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
     match error {
         TypeError::WrongArgCount {
             name,
-            expected,
-            at_least,
+            takes,
             found,
             span,
         } => {
             let arguments = |n: usize| if n == 1 { "argument" } else { "arguments" };
             let given = if *found == 1 { "was" } else { "were" };
-            let count = if *at_least {
-                format!("at least {expected}")
-            } else {
-                expected.to_string()
+            let (count, last) = match takes.most {
+                None => (format!("at least {}", takes.least), takes.least),
+                Some(most) if most == takes.least => (most.to_string(), most),
+                Some(most) => (format!("{} to {most}", takes.least), most),
             };
             Diagnostic::error(msg![
                 func(name),
                 format!(
                     " takes {count} {}, but {found} {given} given",
-                    arguments(*expected)
+                    arguments(last)
                 ),
             ])
             .with_label(Label::primary(
                 span.clone(),
-                format!("expected {count} {}", arguments(*expected)),
+                format!("expected {count} {}", arguments(last)),
             ))
         }
         TypeError::UnknownField {
@@ -146,6 +145,32 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                     d.with_hint(hint)
                 }
             }
+        }
+        TypeError::DefaultClash {
+            name,
+            given,
+            both,
+            span,
+            previous,
+        } => {
+            let arguments = match given {
+                0 => "no arguments".to_string(),
+                1 => "1 argument".to_string(),
+                n => format!("{n} arguments"),
+            };
+            let (title, why) = match both {
+                true => (
+                    " can't be told apart when its defaults are left out",
+                    "and so can this one: nothing says which is meant",
+                ),
+                false => (
+                    " has a default no call can leave out",
+                    "takes just those, so it's always the one called",
+                ),
+            };
+            Diagnostic::error(msg![func(name), title])
+                .with_label(Label::primary(span.clone(), format!("this can be called with {arguments}")))
+                .with_label(Label::secondary(previous.clone(), why))
         }
         TypeError::DuplicateOverload {
             name,

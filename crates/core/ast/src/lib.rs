@@ -313,6 +313,13 @@ impl Ast {
         a.name.name == b.name.name && a.prop == b.prop && a.params.len() == b.params.len()
     }
 
+    /// `""` of `about: string = ""`: a field's or parameter's default, kept as `default`, as
+    /// written, on one line.
+    pub fn default_text(&self, default: Id<Func>) -> Option<String> {
+        let text = self.exprs.span(self.funcs[default].body?).get_text();
+        Some(text.split_whitespace().collect::<Vec<_>>().join(" "))
+    }
+
     pub fn add_module(&mut self, name: impl Into<Box<str>>, path: PathBuf) -> ModuleId {
         self.modules.alloc(Module {
             name: name.into(),

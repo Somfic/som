@@ -1,0 +1,6 @@
+// expect: error
+
+/// Its value is part of the function's type, so a call has to say it.
+fn zeros(count: usize = 4) -> [i32; count] = [0; count]
+
+fn main() -> i32 = 0

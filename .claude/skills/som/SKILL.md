@@ -31,6 +31,8 @@ Each point has its section in `docs/tour.md`.
   `(` or `[` is set apart from the condition by a space.
 - `fn f(x: i32) = x * 2`: a one-expression body comes after `=`, and the `->` can be left out.
   A block without `->` gives nothing, whatever its last line is.
+- `fn open(title: string, width: i32 = 800)`: the last parameters can have defaults, which a call
+  leaves out by their order; there are no named arguments. A trait's method has them in the trait.
 - Inside a method, `.field` is `self.field`.
 - `T?` is a `T` or `none`, with no `Some`. Write `x else fallback`, or `if x { … }`, where `x`
   inside the `if` is the value itself. `?` passes `none` on.

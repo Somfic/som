@@ -146,6 +146,7 @@ fn impl_symbol(a: &Analysis, block: &Impl) -> DocumentSymbol {
     let methods: Vec<DocumentSymbol> = block
         .methods
         .iter()
+        .filter(|&&m| !som_lang::is_default_name(&ast.funcs[m].name.name))
         .map(|&m| {
             let kind = if ast.funcs[m].prop {
                 SymbolKind::PROPERTY
@@ -238,6 +239,7 @@ pub(crate) fn workspace_symbols(a: &Analysis, query: &str) -> Vec<SymbolInformat
             None => name.clone(),
         };
         if def.span.length == 0
+            || som_lang::is_default_name(&name)
             || def.span.source.identifier().starts_with('<')
             || !fuzzy_matches(&query, &full)
         {
@@ -266,6 +268,19 @@ pub(crate) fn workspace_symbols(a: &Analysis, query: &str) -> Vec<SymbolInformat
 mod tests {
     use super::*;
     use crate::test_support::{POINTS, analyzed};
+
+    #[test]
+    fn a_parameters_default_is_in_its_signature_and_no_symbol_of_its_own() {
+        let source = "fn unfold(width: i32 = 800) -> i32 = width\n\nfn main() -> i32 = unfold()\n";
+        let (_dir, file, a) = analyzed(source);
+        let symbols = document_symbols(&a, &file);
+        let names: Vec<&str> = symbols.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, ["unfold", "main"]);
+        let (unfold, _) = (a.ast.funcs.iter()).find(|(_, f)| &*f.name.name == "unfold").unwrap();
+        assert_eq!(crate::docs::signature(&a, unfold), "fn unfold(width: i32 = 800) -> i32");
+        let found = workspace_symbols(&a, "unfold");
+        assert!(found.iter().all(|s| !s.name.starts_with('@')), "{found:?}");
+    }
 
     #[test]
     fn workspace_symbols_match_letters_in_order() {

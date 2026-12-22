@@ -1,0 +1,34 @@
+// expect: exit 0
+
+/// A trait's method has its defaults in the trait: called through the trait, on a type
+/// implementing it, or on an `any`, what's left out is the same.
+trait Scale<T> {
+    pub fn scale(&self, by: i32 = 3, more: T? = none) -> i32
+    pub fn twice(&self, by: i32 = 2) -> i32 = self.scale(by) * 2
+}
+
+struct Box<A> { size: i32, of: A }
+
+impl<A> Scale<string> for Box<A> {
+    fn scale(&self, by: i32, more: string?) -> i32 = if more { 0 } else { .size * by }
+}
+
+trait Grow {
+    pub fn grown(&self, by: i32 = 1) -> i32
+}
+
+impl Grow for i32 {
+    fn grown(&self, by: i32) -> i32 = *self + by
+}
+
+fn grown<G: Grow>(g: &G) -> i32 = g.grown() + g.grown(2)
+
+fn main() -> i32 {
+    let b = Box { size: 2, of: true }
+    if b.scale() != 6 || b.scale(5) != 10 || b.scale(5, "a") != 0 { return 1 }
+    if b.twice() != 8 || b.twice(1) != 4 { return 2 }
+    if grown(&1) != 5 { return 3 }
+    let any_grow: any Grow = 4
+    if any_grow.grown() != 5 { return 4 }
+    0
+}

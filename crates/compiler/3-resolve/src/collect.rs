@@ -53,7 +53,11 @@ impl<'a> Resolver<'a> {
         for (m, module) in ast.modules.iter_with_ids().filter(|(m, _)| m.unit() >= from) {
             for item in &module.items {
                 match item {
-                    Item::Func(id) => self.define_func(*id, m, true),
+                    Item::Func(id) => {
+                        // Nothing names a parameter's default.
+                        let named = !som_lang::is_default_name(&ast.funcs[*id].name.name);
+                        self.define_func(*id, m, named);
+                    }
                     // A library's functions belong to its module, wherever they're declared.
                     Item::Extern(block) => {
                         for &id in &block.funcs {
@@ -107,7 +111,7 @@ impl<'a> Resolver<'a> {
         self.names.set_trait(id, def, types);
         self.add_item(m, &t.name, def);
         // Its methods are only reached through types implementing it.
-        for &method in &t.methods {
+        for &method in t.methods.iter().chain(&t.defaults) {
             self.define_func(method, m, false);
         }
     }
@@ -449,6 +453,9 @@ impl<'a> Resolver<'a> {
         for &method in &block.methods {
             let name = &ast.funcs[method].name;
             let def = self.names.func(method);
+            if som_lang::is_default_name(&name.name) {
+                continue;
+            }
             if ast.funcs[method].prop {
                 self.collect_prop(owner, block, method, def);
                 continue;

@@ -1,0 +1,18 @@
+// expect: exit 0
+
+/// A default is what a `@require` is proven of where it's left out.
+@require at < 4
+fn below(at: usize = 3) -> usize = at
+
+struct Ring { len: usize }
+
+impl Ring {
+    @require by > 0
+    fn step(&self, by: usize = 1) -> usize = .len / by
+}
+
+fn main() -> i32 {
+    let r = Ring { len: 3 }
+    if below() != 3 || below(1) != 1 || r.step() != 3 { return 1 }
+    0
+}

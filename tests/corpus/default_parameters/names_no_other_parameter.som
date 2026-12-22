@@ -1,0 +1,6 @@
+// expect: error UnboundVariable
+
+/// A default is worked out before the function has its parameters.
+fn area(width: i32, height: i32 = width) -> i32 = width * height
+
+fn main() -> i32 = area(2)

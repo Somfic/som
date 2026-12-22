@@ -327,7 +327,10 @@ pub fn next_version(version: &str, changes: &[Change]) -> Option<String> {
         Change::Removed(_) => true,
         Change::Changed { old, new } => {
             let (old, new) = (by_position(&old.line), by_position(&new.line));
-            old != new && !only_adds_defaults(&old, &new) && !only_relaxes_contracts(&old, &new)
+            old != new
+                && !only_adds_defaults(&old, &new)
+                && !only_adds_param_defaults(&old, &new)
+                && !only_relaxes_contracts(&old, &new)
         }
         Change::Added(_) => adds_to_existing_trait(change, changes),
     });
@@ -351,36 +354,19 @@ pub fn next_version(version: &str, changes: &[Change]) -> Option<String> {
 /// is called says nothing of how the function is called. `self` keeps its name, as does a
 /// field or path segment of the same name, `.value` or `a::value`. Any other line as it is.
 fn by_position(line: &str) -> String {
-    if !(line.starts_with("fn ") || line.starts_with("prop ")) {
+    if !is_function(line) {
         return line.to_string();
     }
     let Some(open) = params_open(line) else {
         return line.to_string();
     };
-    let mut depth = 0usize;
-    let mut close = None;
-    let mut starts = vec![open + 1];
-    for (i, c) in line[open..].char_indices().map(|(i, c)| (open + i, c)) {
-        match c {
-            '(' | '[' | '{' | '<' => depth += 1,
-            '>' if line[..i].ends_with('-') => {}
-            ')' | ']' | '}' | '>' => {
-                depth -= 1;
-                if depth == 0 {
-                    close = Some(i);
-                    break;
-                }
-            }
-            ',' if depth == 1 => starts.push(i + 1),
-            _ => {}
-        }
-    }
-    let Some(close) = close else {
+    let Some(close) = closing(line, open) else {
         return line.to_string();
     };
-    let names: Vec<&str> = (starts.iter())
-        .filter_map(|&s| {
-            let name = line[s..close].split_once(':')?.0.trim();
+    let params = split_fields(&line[open + 1..close]);
+    let names: Vec<&str> = (params.iter())
+        .filter_map(|param| {
+            let name = param.split_once(':')?.0.trim();
             let ident = !name.is_empty()
                 && name != "self"
                 && name.chars().all(|c| c.is_alphanumeric() || c == '_');
@@ -407,6 +393,12 @@ fn by_position(line: &str) -> String {
     }
     flush(&mut word, &mut out, line.len());
     out
+}
+
+/// `fn …` or `prop …`, or a trait's `pub fn …`, which values can call.
+fn is_function(line: &str) -> bool {
+    let line = line.strip_prefix("pub ").unwrap_or(line);
+    line.starts_with("fn ") || line.starts_with("prop ")
 }
 
 /// Where the `(` of a function line's parameters is: after its name and any generics, whose
@@ -442,10 +434,59 @@ fn only_adds_defaults(old: &str, new: &str) -> bool {
         && (old_fields.iter().zip(&new_fields)).all(|(o, n)| {
             o == n
                 || (o == ".." && n == ".. = …")
-                || (!has_default(o)
-                    && n.strip_prefix(o.as_str())
-                        .is_some_and(|r| r.starts_with(" = ")))
+                || adds_default(o, n)
         })
+}
+
+/// Whether function line `new` is `old` with defaults given to parameters that had none: every
+/// call of it still means the same. A parameter added isn't, default or not: the function's
+/// address has another type, and an implementation of a trait's method takes too few.
+fn only_adds_param_defaults(old: &str, new: &str) -> bool {
+    let (Some((old_head, old_params, old_tail)), Some((new_head, new_params, new_tail))) =
+        (params(old), params(new))
+    else {
+        return false;
+    };
+    old_head == new_head
+        && old_tail == new_tail
+        && old_params.len() == new_params.len()
+        && (old_params.iter().zip(&new_params)).all(|(o, n)| o == n || adds_default(o, n))
+}
+
+/// `x: i32 = 0` from `x: i32`, of a field or a parameter.
+fn adds_default(old: &str, new: &str) -> bool {
+    !has_default(old) && (new.strip_prefix(old)).is_some_and(|rest| rest.starts_with(" = "))
+}
+
+/// `fn open(title: string, width: i32 = 800) -> Window`: what's before its parameters, each of
+/// them, and what's after. `None` for a line that isn't a function's.
+fn params(line: &str) -> Option<(&str, Vec<String>, &str)> {
+    if !is_function(line) {
+        return None;
+    }
+    let open = params_open(line)?;
+    let close = closing(line, open)?;
+    Some((&line[..open], split_fields(&line[open + 1..close]), &line[close + 1..]))
+}
+
+/// Where the bracket opened at `open` closes, text in quotes aside.
+fn closing(line: &str, open: usize) -> Option<usize> {
+    let (mut depth, mut in_text, mut previous) = (0i32, false, ' ');
+    for (i, c) in line[open..].char_indices() {
+        match c {
+            '"' if !(in_text && previous == '\\') => in_text = !in_text,
+            '(' | '[' | '{' if !in_text => depth += 1,
+            ')' | ']' | '}' if !in_text => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(open + i);
+                }
+            }
+            _ => {}
+        }
+        previous = c;
+    }
+    None
 }
 
 /// Whether function line `new` is `old` asking less of its callers or promising them more:
@@ -481,7 +522,7 @@ fn only_relaxes_contracts(old: &str, new: &str) -> bool {
 /// `fn halve(n: i32) -> i32 @require n > 0 @contract result < n`: its signature, then each
 /// clause after it, `@require` with `n > 0`. `None` for a line that isn't a function's.
 fn clauses(line: &str) -> Option<(&str, Vec<(String, String)>)> {
-    if !(line.starts_with("fn ") || line.starts_with("prop ")) {
+    if !is_function(line) {
         return None;
     }
     let mut starts: Vec<usize> = (line.match_indices(" @").map(|(i, _)| i)).collect();
@@ -504,22 +545,7 @@ fn struct_fields(line: &str) -> Option<(&str, Vec<String>, &str)> {
         return None;
     }
     let open = line.find('{')?;
-    let (mut depth, mut in_text, mut close) = (0i32, false, None);
-    for (i, c) in line.char_indices().skip_while(|&(i, _)| i < open) {
-        match c {
-            '"' => in_text = !in_text,
-            '{' if !in_text => depth += 1,
-            '}' if !in_text => {
-                depth -= 1;
-                if depth == 0 {
-                    close = Some(i);
-                    break;
-                }
-            }
-            _ => {}
-        }
-    }
-    let close = close?;
+    let close = closing(line, open)?;
     Some((
         &line[..open],
         split_fields(&line[open + 1..close]),
@@ -871,6 +897,25 @@ trait Show {
         // A field added is breaking, default or not: a pattern without `..` names every field.
         let more = "struct P { x: List<A, B>, y: i32, z: i32 = 0, .. } @contract .y > 0\n";
         assert_eq!(bump(plain, more), "2.0.0");
+    }
+
+    #[test]
+    fn a_parameters_default_added_is_not_breaking_but_one_changed_or_gone_is() {
+        let bump =
+            |before: &str, after: &str| next_version("1.2.3", &api_changes(before, after)).unwrap();
+        let plain = "fn open(at: Map<A, B>, by: string) -> i32 @require at.len > 0\n";
+        let given = "fn open(at: Map<A, B>, by: string = f(\"a) < b\")) -> i32 @require at.len > 0\n";
+        assert_eq!(bump(plain, given), "1.3.0");
+        assert_eq!(bump(given, plain), "2.0.0");
+        assert_eq!(bump(given, &given.replace("f(", "g(")), "2.0.0");
+        // Renamed, it's called as it was.
+        assert_eq!(bump(given, &given.replace("by:", "with:")), "1.2.4");
+        // One more, default or not: `let f = open` is of another type.
+        let more = "fn open(at: Map<A, B>, by: string, more: i32 = 0) -> i32 @require at.len > 0\n";
+        assert_eq!(bump(plain, more), "2.0.0");
+        let method = |line: &str| format!("trait Scale {{\n    pub {line}\n}}\n");
+        let (was, is) = (method("fn scale(&self, by: i32) -> i32"), method("fn scale(&self, by: i32 = 3) -> i32"));
+        assert_eq!(bump(&was, &is), "1.3.0");
     }
 
     #[test]

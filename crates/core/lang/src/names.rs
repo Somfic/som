@@ -54,10 +54,15 @@ pub const GPU_SUPPORTS_RAY_QUERIES_CONST: &str = "GPU_SUPPORTS_RAY_QUERIES";
 pub const FORGET: &str = "forget";
 /// `test::return`: the type function `test` gives, where a type is written.
 pub const RETURN_PART: &str = "return";
-/// The function a struct field's default is kept as: `about: string = ""` is `@default about`,
-/// a name nothing can write.
+const DEFAULT: &str = "@default ";
+/// The function a struct field's or a parameter's default is kept as: `about: string = ""` is
+/// `@default about`, a name nothing can write.
 pub fn default_name(field: &str) -> String {
-    format!("@default {field}")
+    format!("{DEFAULT}{field}")
+}
+
+pub fn is_default_name(name: &str) -> bool {
+    name.starts_with(DEFAULT)
 }
 
 pub const LEN: &str = "len";

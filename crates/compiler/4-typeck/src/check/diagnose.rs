@@ -569,7 +569,11 @@ impl Checker<'_> {
             false => format!("<{}>", generics.join(", ")),
         };
         let params: Vec<String> = (f.params.iter().zip(&self.sigs[func].params))
-            .map(|(p, &t)| format!("{}: {}", p.name, self.u.display(t, self.names)))
+            .map(|(p, &t)| {
+                let default = (p.default.and_then(|d| self.ast.default_text(d)))
+                    .map_or(String::new(), |text| format!(" = {text}"));
+                format!("{}: {}{default}", p.name, self.u.display(t, self.names))
+            })
             .collect();
         let ret = self.sigs[func].ret;
         let ret = match self.u.shallow_ty(ret) {

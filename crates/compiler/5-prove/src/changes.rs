@@ -61,6 +61,7 @@ impl Prover<'_> {
         receiver: Id<Expr>,
         args: &[Id<Expr>],
     ) {
+        let args = &self.with_defaults(func, 1, args)[..];
         let (owner, effects) = self.effects_of(func);
         let base = self.value_of(receiver, &crate::as_is).map(|(base, _)| base);
         let mut given = vec![base.clone()];

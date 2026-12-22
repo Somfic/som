@@ -1,0 +1,30 @@
+// expect: exit 0
+
+/// Of overloads, one taking just what's given goes before one with defaults for the rest, even
+/// where what's given has to be converted for it: a new default never changes an older call.
+struct Meters { of: f64 }
+
+impl From<i32> for Meters {
+    fn from(n: i32) -> Meters = Meters { of: n as f64 }
+}
+
+fn pick(x: i32) -> i32 = 1
+fn pick(x: i32, y: i32, z: i32 = 0) -> i32 = 2 + z
+
+fn far(m: Meters) -> i32 = 1
+fn far(m: i32, more: i32 = 0) -> i32 = 2
+
+struct Counter { n: i32 }
+
+impl Counter {
+    fn add(&self, by: string) -> i32 = 1
+    fn add(&self, by: i32, times: i32 = 3) -> i32 = .n + by * times
+}
+
+fn main() -> i32 {
+    if pick(1) != 1 || pick(1, 2) != 2 || pick(1, 2, 3) != 5 { return 1 }
+    if far(1) != 1 || far(1, 2) != 2 { return 2 }
+    let c = Counter { n: 1 }
+    if c.add("a") != 1 || c.add(2) != 7 || c.add(2, 1) != 3 { return 3 }
+    0
+}

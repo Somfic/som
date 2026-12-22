@@ -1,0 +1,5 @@
+// expect: error
+
+fn open(width: i32 = 800, title: string) -> i32 = width
+
+fn main() -> i32 = open(1, "a")

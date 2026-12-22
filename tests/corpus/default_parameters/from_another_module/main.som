@@ -1,0 +1,6 @@
+// expect: exit 0
+
+/// A default can use what only its own file sees, wherever the call is.
+use shapes
+
+fn main() -> i32 = if shapes::square() == 49 0 else 1

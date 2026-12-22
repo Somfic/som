@@ -48,7 +48,7 @@ impl Prover<'_> {
         if first == 1 {
             given[0] = receiver;
         }
-        given.extend(args.iter().map(|&a| Some(a)));
+        given.extend(self.with_defaults(func, first, args).into_iter().map(Some));
         let mut values = Vec::new();
         for arg in &given {
             let value = arg.and_then(|a| self.value_of(a, &as_is));
@@ -273,6 +273,7 @@ impl Prover<'_> {
         };
         let result = self.names.result_of(func)?;
         let (receiver, args) = given;
+        let args = self.with_defaults(func, usize::from(receiver.is_some()), &args);
         let mut values = Vec::new();
         for arg in receiver.into_iter().chain(args) {
             let value = self.value_of(arg, subst);

@@ -3,7 +3,7 @@
 use som_ast::{Expr, Func, Id, Where};
 use som_base::message::code;
 use som_base::msg;
-use som_resolve::{DefId, DefKind};
+use som_resolve::DefId;
 use som_typeck::{Ty, TypeId};
 
 use crate::facts::{Compare, Cond, Term, Value};
@@ -81,6 +81,16 @@ impl Prover<'_> {
         }
     }
 
+    /// `args`, given for `func`'s parameters from the `first`th, then the defaults of those left
+    /// out, as their values are written.
+    pub(crate) fn with_defaults(&self, func: Id<Func>, first: usize, args: &[Id<Expr>]) -> Vec<Id<Expr>> {
+        let left_out = first + args.len()..self.ast.funcs[func].params.len();
+        let defaults = left_out.map_while(|index| {
+            self.ast.funcs[self.names.param_default(self.ast, func, index)?].body
+        });
+        args.iter().copied().chain(defaults).collect()
+    }
+
     /// The `@require`s of `func` not known to hold at a call of it, with `receiver` and `args`
     /// for its parameters from the `first`th; each with how it reads there.
     pub(crate) fn unproven(
@@ -95,7 +105,7 @@ impl Prover<'_> {
         if first == 1 {
             given[0] = receiver;
         }
-        given.extend(args.iter().map(|&a| Some(a)));
+        given.extend(self.with_defaults(func, first, args).into_iter().map(Some));
         // `pair.swap(0, 1)` of a `[i32; 2]`: read through the callee's `self.len`, its
         // length is what its type says.
         for &arg in given.iter().flatten() {
@@ -327,18 +337,7 @@ impl Prover<'_> {
 
     /// For a method implementing a trait's: the trait's, from it or a trait it builds on.
     pub(crate) fn trait_declaration(&self, func: Id<Func>) -> Option<Id<Func>> {
-        let block = self.names.impl_of(func)?;
-        let trait_ = self.names.impls[block].trait_?;
-        let DefKind::Trait(t) = self.names.def(trait_).kind else {
-            return None;
-        };
-        let supers = (self.names.supers(t).iter()).filter_map(|&s| match self.names.def(s).kind {
-            DefKind::Trait(t) => Some(t),
-            _ => None,
-        });
-        std::iter::once(t).chain(supers).find_map(|t| {
-            (self.ast.traits[t].methods.iter().copied()).find(|&m| self.ast.same_method(m, func))
-        })
+        Some(self.names.trait_declaration(self.ast, func)?.1)
     }
 
     /// Learns function `func`'s `@require`s, which its body relies on.

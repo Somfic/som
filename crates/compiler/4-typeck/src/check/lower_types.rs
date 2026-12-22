@@ -4,7 +4,7 @@ use som_resolve::{DefId, DefKind};
 
 use super::Checker;
 use crate::Signature;
-use crate::error::TypeError;
+use crate::error::{ArgCount, TypeError};
 use crate::ty::{Ty, TypeCall, TypeId, Value};
 use std::collections::HashMap;
 use crate::unify::VarKind;
@@ -685,8 +685,7 @@ impl Checker<'_> {
             });
             self.errors.push(TypeError::WrongArgCount {
                 name: self.names.def(def).name.to_string(),
-                expected: params.len(),
-                at_least: false,
+                takes: ArgCount::exactly(params.len()),
                 found: args.len(),
                 span,
             });

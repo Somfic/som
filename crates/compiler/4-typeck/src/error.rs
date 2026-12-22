@@ -28,6 +28,24 @@ pub enum NotForC {
     Other,
 }
 
+/// How many arguments a function takes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ArgCount {
+    pub least: usize,
+    /// `None` if it's variadic.
+    pub most: Option<usize>,
+}
+
+impl ArgCount {
+    pub fn exactly(count: usize) -> ArgCount {
+        ArgCount { least: count, most: Some(count) }
+    }
+
+    pub fn holds(self, count: usize) -> bool {
+        count >= self.least && self.most.is_none_or(|most| count <= most)
+    }
+}
+
 #[derive(Debug, Clone)]
 pub enum TypeError {
     NotVisible {
@@ -96,9 +114,7 @@ pub enum TypeError {
     },
     WrongArgCount {
         name: String,
-        expected: usize,
-        /// The function is variadic, so `expected` is a minimum.
-        at_least: bool,
+        takes: ArgCount,
         found: usize,
         span: Span,
     },
@@ -411,6 +427,15 @@ pub enum TypeError {
         /// by name to say which, `Show::show(&x)`.
         traits: Vec<String>,
         span: Span,
+    },
+    /// `f(x: i32)` and `f(x: i32, y: i32 = 0)`: given `given` arguments, either could be called.
+    DefaultClash {
+        name: String,
+        given: usize,
+        /// Whether both leave something out there, or `previous` takes just as many.
+        both: bool,
+        span: Span,
+        previous: Span,
     },
     DuplicateOverload {
         name: String,
@@ -899,6 +924,7 @@ impl TypeError {
             | TypeError::NotAFunction { .. }
             | TypeError::NoMatchingOverload { .. }
             | TypeError::AmbiguousCall { .. }
+            | TypeError::DefaultClash { .. }
             | TypeError::DuplicateOverload { .. }
             | TypeError::MutOverload { .. }
             | TypeError::FieldIsMethod { .. }

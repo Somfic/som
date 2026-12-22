@@ -272,7 +272,10 @@ fn func_line(ast: &Ast, names: &Names, typed: &Typed, f: Id<Func>, outer: &[Gene
                 ("self", Some("&mut Self")) => "&mut self".to_string(),
                 ("self", Some("&Self")) => "&self".to_string(),
                 ("self", Some("Self")) => "self".to_string(),
-                _ => format!("{}: {ty}", p.name),
+                _ => match p.default.and_then(|d| ast.default_text(d)) {
+                    Some(value) => format!("{}: {ty} = {value}", p.name),
+                    None => format!("{}: {ty}", p.name),
+                },
             }
         })
         .collect();
@@ -624,9 +627,7 @@ fn struct_body(
 
 /// `""` of `about: string = ""`: a field's default, as written, on one line.
 fn default_text(ast: &Ast, field: &Field) -> Option<String> {
-    let body = ast.funcs[field.default?].body?;
-    let text = ast.exprs.span(body).get_text();
-    Some(text.split_whitespace().collect::<Vec<_>>().join(" "))
+    ast.default_text(field.default?)
 }
 
 /// `w: f32, h: f32`: the fields of an enum's variant, which are as visible as the enum, with their

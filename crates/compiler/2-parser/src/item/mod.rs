@@ -8,6 +8,7 @@ mod impl_trait;
 mod struct_enum;
 mod when;
 
+pub(crate) use func::ParamDefault;
 use som_ast::{Alias, Const, Expr, Func, Id, Ident, Item, TypeExpr, Use, Visibility};
 use som_base::message::code;
 use som_base::{Fix, Span, foreign, msg};
@@ -96,7 +97,12 @@ impl Parser<'_> {
             _ => unreachable!("caller checks at_item"),
         };
         match item {
-            Some(item) => self.add_item(item),
+            Some(item) => {
+                self.add_item(item);
+                for default in std::mem::take(&mut self.default_funcs) {
+                    self.add_item(Item::Func(default));
+                }
+            }
             None => self.recover(RecoveryLevel::Declaration),
         }
     }

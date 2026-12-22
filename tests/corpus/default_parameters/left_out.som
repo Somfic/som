@@ -1,0 +1,16 @@
+// expect: exit 0
+
+/// `width: i32 = 800`: a call can leave out the last parameters that have defaults.
+struct Window { title: string, width: i32, height: i32 }
+
+fn open(title: string, width: i32 = 800, height: i32 = 300 * 2) -> Window = Window { title, width, height }
+
+fn main() -> i32 {
+    let w = open("a")
+    if w.width != 800 || w.height != 600 { return 1 }
+    let w = open("a", 10)
+    if w.width != 10 || w.height != 600 { return 2 }
+    let w = open("a", 10, 20)
+    if w.width != 10 || w.height != 20 { return 3 }
+    0
+}
