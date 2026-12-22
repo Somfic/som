@@ -97,6 +97,16 @@ pub struct Ast {
     /// Written out once every module is loaded (`som_parser::expand_reflected`).
     #[units(keep)]
     pub reflected: Vec<Reflected>,
+    /// The `@for`s among items, fields, variants and members over something worked out while
+    /// compiling, `@for c in @columns("a.csv") { … }`, in the order they're parsed.
+    #[serde(skip)]
+    #[units(keep)]
+    pub loops: Vec<Loop>,
+    /// What each of those goes through, once it's worked out: set by whoever loads the
+    /// program, which is loaded again with it.
+    #[serde(skip)]
+    #[units(keep)]
+    pub elements: std::collections::HashMap<LoopAt, Vec<Element>>,
     /// Those over a generic `T`, kept once written out: a unit loaded later adds its own
     /// structs' copies (`som_parser::expand_for_new_structs`).
     pub generic_reflected: Vec<Reflected>,
@@ -145,6 +155,34 @@ pub struct Ast {
     /// The branches of a top-level `@if` left unread for the system the program is built
     /// for: what's named there isn't seen, but another system's build has it.
     pub skipped: Vec<Semicolon>,
+}
+
+/// Which `@for` it is: where what it goes through is written, and which of those written there,
+/// since an `@for` in another's body is one in each copy.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct LoopAt {
+    pub file: String,
+    pub offset: usize,
+    pub copy: usize,
+}
+
+#[derive(Clone)]
+pub struct Loop {
+    pub at: LoopAt,
+    /// What it goes through, as a constant without a name.
+    pub list: Id<Const>,
+    /// Whether it's written out: [`Ast::elements`] has what it goes through.
+    pub written: bool,
+}
+
+/// One value an `@for` goes through, worked out while compiling.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Element {
+    Text(String),
+    /// A number, `true` or `false`, as it's written.
+    Literal(String),
+    /// A struct's or a tuple's fields.
+    Fields(Vec<(String, Element)>),
 }
 
 /// A `;`, a `,`, a `///` comment or a skipped branch, and which unit's code it's in.

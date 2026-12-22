@@ -537,11 +537,16 @@ impl Parser<'_> {
         // `Point { ..origin }`: all of them from another.
         let all_from = capitalised && self.peek_nth(n + 1) == TokenKind::DotDot;
         // `T { @for f in T { f: …, } }`: each field, by going through the type it makes.
+        // Or `(i, f) in T`, with each field's place.
+        let within = match self.peek_nth(n + 2) {
+            TokenKind::OpenParen => n + 7,
+            _ => n + 3,
+        };
         let reflected = self.builtin_ahead(n + 1) == Some(som_lang::Builtin::For)
-            && self.peek_nth(n + 3) == TokenKind::In
+            && self.peek_nth(within) == TokenKind::In
             && n.checked_sub(1)
                 .and_then(|last| self.ident_ahead(last))
-                .is_some_and(|name| self.ident_ahead(n + 4).is_some_and(|of| of == name));
+                .is_some_and(|name| self.ident_ahead(within + 1).is_some_and(|of| of == name));
         self.peek_nth(n) == TokenKind::OpenBrace
             && (self.peek_nth(n + 1) == TokenKind::CloseBrace
                 || shorthand

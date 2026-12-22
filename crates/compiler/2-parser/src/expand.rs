@@ -4,10 +4,14 @@
 //! It's done on tokens, before parsing them: the tokens of a copy of the body are put where
 //! the `@for` was, then parsed like anything else. Each copy's tokens keep where they're
 //! written, so what's wrong in one is said where the body is.
+//!
+//! What it goes through can be worked out while compiling, `@for c in @columns("a.csv")`: the
+//! program is then loaded without its copies, to work that out, and again with them
+//! (`som_ast::Ast::elements`).
 
 use som_ast::{
-    Arm, Ast, Expr, Id, Ident, Path, PerType, Reflected, ReflectedInto, Stmt, Struct, TypeExpr,
-    Variant, VariantKind, Walk, Annotation,
+    Arm, Ast, Const, Element, Expr, Id, Ident, Path, PerType, Reflected, ReflectedInto, Stmt, Struct, TypeExpr,
+    Item, Loop, LoopAt, Variant, Visibility, VariantKind, Walk, Annotation,
 };
 use som_base::message::code;
 use som_base::{Source, Span, UnitId, msg};
@@ -64,10 +68,19 @@ impl Parser<'_> {
     /// Writes the `@for` here out: a copy of its body's tokens for each element, in its place.
     /// What's after it is then parsed as if they'd been written.
     pub(crate) fn expand_for(&mut self) {
+        self.expand_copies(false);
+    }
+
+    /// [`Parser::expand_for`] in a list, of fields or variants: each copy ends with a `,`,
+    /// whether the body does or not, since the next is on the same line.
+    pub(crate) fn expand_for_in_list(&mut self) {
+        self.expand_copies(true);
+    }
+
+    fn expand_copies(&mut self, in_list: bool) {
         let start = self.pos;
-        let keyword = self.current_span();
         self.advance();
-        let Some((index, name, elements)) = self.parse_for_header(keyword) else {
+        let Some((index, name, elements)) = self.parse_for_header() else {
             self.skip_for(start);
             return;
         };
@@ -85,14 +98,32 @@ impl Parser<'_> {
         let past = (end + 1).min(self.tokens.len() - 1);
         let mut written = Vec::new();
         for (i, element) in elements.iter().enumerate() {
-            for token in &body {
+            let mut at = 0;
+            while at < body.len() {
+                let token = &body[at];
+                at += 1;
                 let is = |n: &Ident| token.kind == TokenKind::Ident && *token.text == *n.name;
                 if is(&name) {
-                    // Laid out at the name it stands for, so the body's lines are where it's written.
-                    written.extend(element.iter().map(|t| Token {
-                        layout: Some(token.laid_out().clone()),
-                        ..t.clone()
-                    }));
+                    match element {
+                        // Laid out at the name it stands for, so the body's lines are where it's written.
+                        Copied::Tokens(tokens) => written.extend(tokens.iter().map(|t| Token {
+                            layout: Some(token.laid_out().clone()),
+                            ..t.clone()
+                        })),
+                        Copied::Value(value) => match value_at(value, &body, at) {
+                            Ok((text, past)) => {
+                                written.extend(retokened(&text, &token.span));
+                                at = past;
+                            }
+                            Err((message, hint)) => {
+                                self.error_at(token.span.clone(), message, hint);
+                                self.tokens.drain(start..past);
+                                self.pos = start;
+                                self.skip_trivia();
+                                return;
+                            }
+                        },
+                    }
                 } else if index.as_ref().is_some_and(is) {
                     // `(i, v)`: the element's place in the list.
                     written.push(Token {
@@ -106,19 +137,58 @@ impl Parser<'_> {
                     written.push(token.clone());
                 }
             }
+            let last = body.iter().rev().find(|t| !t.kind.is_trivia());
+            if in_list
+                && let Some(last) = last.filter(|t| t.kind != TokenKind::Comma)
+            {
+                written.push(Token {
+                    kind: TokenKind::Comma,
+                    text: ",".into(),
+                    span: last.span.clone(),
+                    layout: last.layout.clone(),
+                    variant: None,
+                });
+            }
         }
-        let written = fold_idents(written);
+        let (written, not_names) = fold_idents(written);
+        for (name, span) in not_names {
+            self.error_at(
+                span,
+                msg![code(format!("{name:?}")), " can't be a name"],
+                msg!["a name is letters, digits and ", code("_"), ", and doesn't start with a digit"],
+            );
+        }
         self.tokens.splice(start..past, written);
         self.pos = start;
         self.skip_trivia();
     }
 
-    /// `name in [a, b]`, `(i, name) in [a, b]` or `name in 0..4`, after `@for`: the index's
-    /// name, if there is one, the element's, and each element's tokens.
-    fn parse_for_header(
-        &mut self,
-        keyword: Span,
-    ) -> Option<(Option<Ident>, Ident, Vec<Vec<Token>>)> {
+    /// Writes out the `@for`s right among what's in the `{ … }` that was just opened: an
+    /// enum's variants.
+    pub(crate) fn expand_fors_within(&mut self) {
+        let start = self.pos;
+        let mut depth = 0usize;
+        while !self.at_eof() {
+            match self.peek() {
+                TokenKind::OpenBrace | TokenKind::OpenParen | TokenKind::OpenBracket => depth += 1,
+                TokenKind::CloseBrace if depth == 0 => break,
+                TokenKind::CloseBrace | TokenKind::CloseParen | TokenKind::CloseBracket => {
+                    depth = depth.saturating_sub(1)
+                }
+                _ if depth == 0 && self.at_builtin(Builtin::For) => {
+                    self.expand_for_in_list();
+                    continue;
+                }
+                _ => {}
+            }
+            self.advance();
+        }
+        self.pos = start;
+    }
+
+    /// `name in [a, b]`, `(i, name) in [a, b]`, `name in 0..4` or `name in @columns("a.csv")`,
+    /// after `@for`: the index's name, if there is one, the element's, and each element.
+    fn parse_for_header(&mut self) -> Option<(Option<Ident>, Ident, Vec<Copied>)> {
         let (index, name) = match self.eat(TokenKind::OpenParen) {
             true => {
                 let index = self.parse_ident("a name for each element's index")?;
@@ -130,27 +200,57 @@ impl Parser<'_> {
             false => (None, self.parse_ident("a name for each element")?),
         };
         self.expect(TokenKind::In, "`in` and what to loop over")?;
-        if self.at(TokenKind::OpenBracket) {
-            return Some((index, name, self.parse_for_elements()));
-        }
-        if let Some(range) = self.int_range() {
-            return Some((index, name, range));
-        }
-        self.error_at(
-            keyword,
-            msg![
-                "an ",
-                code("@for"),
-                " around items goes through a list written out, or a range of numbers"
-            ],
-            msg![
-                "write it ",
-                code("@for T in [u8, u16] { … }"),
-                " or ",
-                code("@for i in 0..4 { … }")
-            ],
-        );
-        None
+        let tokens = match self.at(TokenKind::OpenBracket) {
+            true => Some(self.parse_for_elements()),
+            false => self.int_range(),
+        };
+        let elements = match tokens {
+            Some(tokens) => tokens.into_iter().map(Copied::Tokens).collect(),
+            None => self.parse_for_worked_out()?,
+        };
+        Some((index, name, elements))
+    }
+
+    /// `@columns("a.csv")` or `COLUMNS`, worked out while compiling: its elements, or none
+    /// before they're known. It's a constant of the module's, checked and run as one.
+    fn parse_for_worked_out(&mut self) -> Option<Vec<Copied>> {
+        let start = self.current_span();
+        let value = self.parse_condition()?;
+        let span = self.span_from(&start);
+        let list = match self.ast.exprs[value] {
+            Expr::InPlace(c) => {
+                self.ast.consts.get_mut(c).in_place = false;
+                c
+            }
+            _ => {
+                let c = Const {
+                    doc: None,
+                    visibility: Visibility::Private,
+                    name: Ident {
+                        name: Const::UNNAMED.into(),
+                        span: start.clone(),
+                    },
+                    ty: None,
+                    value,
+                    in_place: false,
+                };
+                self.ast.consts.alloc(c, span)
+            }
+        };
+        self.add_item(Item::Const(list));
+        let file = start.source.identifier().to_string();
+        let offset = start.start_offset;
+        let copy = (self.ast.loops.iter())
+            .filter(|l| l.at.file == file && l.at.offset == offset)
+            .count();
+        let at = LoopAt { file, offset, copy };
+        let elements = self.ast.elements.get(&at).cloned();
+        self.ast.loops.push(Loop {
+            at,
+            list,
+            written: elements.is_some(),
+        });
+        Some(elements.unwrap_or_default().into_iter().map(Copied::Value).collect())
     }
 
     /// `[a, b]`, at the `[`: each element's tokens.
@@ -324,9 +424,79 @@ impl Parser<'_> {
     }
 }
 
+/// What an `@for` around items writes for its element's name.
+enum Copied {
+    /// An element as it's written: `u8` of `[u8, u16]`.
+    Tokens(Vec<Token>),
+    /// One worked out while compiling.
+    Value(Element),
+}
+
+/// Element `value`, whose name is right before `body[at]`, as it's written in a copy, and
+/// where what's after it starts: `c` as text or a number, `c.name` as that field.
+fn value_at(
+    value: &Element,
+    body: &[Token],
+    mut at: usize,
+) -> Result<(String, usize), (som_base::Message, som_base::Message)> {
+    let mut value = value;
+    loop {
+        let fields = match value {
+            Element::Text(text) => return Ok((text_literal(text), at)),
+            Element::Literal(text) => return Ok((text.clone(), at)),
+            Element::Fields(fields) => fields,
+        };
+        let named = significant(body, at)
+            .filter(|&dot| body[dot].kind == TokenKind::Dot)
+            .and_then(|dot| significant(body, dot + 1));
+        let has = || {
+            let mut has = msg!["it has "];
+            for (i, (name, _)) in fields.iter().enumerate() {
+                has.push(if i == 0 { "" } else { ", " });
+                has.push(code(name));
+            }
+            has
+        };
+        let Some(named) = named else {
+            return Err((
+                msg!["an element with fields is written out one field at a time"],
+                has(),
+            ));
+        };
+        let name = &*body[named].text;
+        match fields.iter().find(|(field, _)| field == name) {
+            Some((_, field)) => value = field,
+            None => return Err((msg!["the element has no field ", code(name)], has())),
+        }
+        at = named + 1;
+    }
+}
+
+/// `text` as it's written in som.
+fn text_literal(text: &str) -> String {
+    let mut out = String::from("\"");
+    for c in text.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '{' => out.push_str("{{"),
+            '}' => out.push_str("}}"),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
 /// `@ident(x, y)` in `tokens`, written out by an `@for` around items, as the one name `xy`:
-/// each one not inside an `@for` still to be written out, whose names aren't there yet.
-fn fold_idents(tokens: Vec<Token>) -> Vec<Token> {
+/// each one not inside an `@for` still to be written out, whose names aren't there yet. It's
+/// read as if it had been written, so `@ident("u32")` is the type. Also those that can't be a
+/// name, and where.
+fn fold_idents(tokens: Vec<Token>) -> (Vec<Token>, Vec<(String, Span)>) {
+    let mut not_names = Vec::new();
     let mut out = Vec::with_capacity(tokens.len());
     // How deep in the bodies of `@for`s still to come, and the brace depth each began at.
     let mut braces = 0usize;
@@ -352,8 +522,17 @@ fn fold_idents(tokens: Vec<Token>) -> Vec<Token> {
             }
             TokenKind::Builtin if *t.text == *Builtin::Ident.name() && pending.is_empty() => {
                 if let Some((name, close)) = joined_ident(&tokens, k) {
+                    let word = name.starts_with(|c: char| c.is_alphabetic() || c == '_');
+                    let read = retokened(&name, &t.span);
+                    let kind = match &read[..] {
+                        [one] if word => one.kind,
+                        _ => {
+                            not_names.push((name.clone(), t.span.clone()));
+                            TokenKind::Ident
+                        }
+                    };
                     out.push(Token {
-                        kind: TokenKind::Ident,
+                        kind,
                         text: name.into(),
                         span: t.span.clone(),
                         layout: t.layout.clone(),
@@ -368,7 +547,7 @@ fn fold_idents(tokens: Vec<Token>) -> Vec<Token> {
         out.push(t.clone());
         k += 1;
     }
-    out
+    (out, not_names)
 }
 
 /// `@ident(a, b, …)` at `tokens[at]`: its parts joined, and where its `)` is.
@@ -379,7 +558,7 @@ fn joined_ident(tokens: &[Token], at: usize) -> Option<(String, usize)> {
         let part = significant(tokens, k + 1)?;
         match tokens[part].kind {
             TokenKind::Ident | TokenKind::Int => name.push_str(&tokens[part].text),
-            TokenKind::Text => name.push_str(tokens[part].text.trim_matches('"')),
+            TokenKind::Text => name.push_str(crate::cursor::unquoted(&tokens[part].text)),
             _ => return None,
         }
         let next = significant(tokens, part + 1)?;

@@ -1,0 +1,13 @@
+// expect: error ConstFailed
+
+/// Only what's wrong with the list is said, not that `Row` has no field `a` without it.
+struct Row {
+    @for n in @names() { @ident(n): i32 }
+}
+
+fn names() -> [string; 1] { @fail "no names" }
+
+fn main() -> i32 {
+    let row = Row { a: 1 }
+    row.a
+}

@@ -126,7 +126,9 @@ impl Session {
     ) -> Result<Session, Failed> {
         let toolchain = &options.toolchain;
         let (mut ast, errors) = timings::time_in(Some(name), "parse", || {
-            load::load_unit_on(&self.ast, name, folder, root, toolchain)
+            crate::loops::written_out(Some(self), toolchain, |elements| {
+                load::load_unit_on(&self.ast, name, folder, root, toolchain, elements)
+            })
         });
         if !errors.is_empty() {
             return Err(failed(errors.into_iter().map(Error::Load).collect()));

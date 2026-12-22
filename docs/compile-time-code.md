@@ -644,6 +644,37 @@ work. The standard library's swizzles are written so, every one a prop an editor
 
 The loops' own names have to be ones the elements aren't: `[r, g, b, a]` holds `a`.
 
+`@ident` is read as if what it makes had been written, so `@ident("u32")` is the type. What
+can't be a name (`@ident("First Name")`) is an error.
+
+### 4.7b3 `@for` around items over what's worked out: a struct from a file
+
+**Done.** An `@for` around items, or among a struct's fields, an enum's variants or an `impl`'s
+members, can go through a list worked out while compiling: a call with `@`, or a constant.
+
+```som
+struct Column { name: string, kind: string }
+fn columns(path: string) -> List<Column> { … }   // reads the file's first line
+
+struct Person {
+    @for c in @columns("people.csv") { pub @ident(c.name): @ident(c.kind), }
+}
+```
+
+The list is an array or a `List` (which only has to last while compiling) of text, whole
+numbers, `bool`s, or structs of those. In the body `c` is written as its value, `c.name` as that
+field's. `tests/corpus/const_eval/struct_from_a_csv` is the whole program.
+
+- *Loading twice.* What the list is decides what there is to check, and the list is itself
+  checked and run. So the program is loaded without the copies, the lists are worked out in it,
+  and it's loaded again with them known (`driver/src/loops.rs`, `Ast::elements`), once more for
+  each `@for` inside another's body. A program with no such `@for` is loaded once.
+- *Errors.* Without the copies, whatever uses them is wrong. Lowering what a list runs stops at a
+  function with an error in it (`lower_inits_around`), and only those errors are said. A list
+  that needs what's made from it is so an error where it uses it: `Row` has no field `a` yet.
+- *Not done.* A value inside text in the body, `"{c.name}"`, isn't written out; an enum as an
+  element isn't either.
+
 ### 4.7c Attributes: impls for every marked type, `@fields` and `@pub_fields`
 
 **Done.** An attribute is a name declared on its own, `attribute Eq`, which marks structs and
@@ -1043,8 +1074,8 @@ with resolve after expansion.
 
 `@for` around items is **done**, written out before parsing: each copy of the body's tokens,
 with the name written as that element (a type, or a number of a range), is put where the
-`@for` was and parsed like anything else. Its list has to be written out, `[u8, u16]` or
-`0..4`, since nothing is worked out yet. `std/hash.som` uses it. Not done: `@if N >= 3` in a
+`@for` was and parsed like anything else. Its list is written out, `[u8, u16]` or `0..4`, or
+worked out ([4.7b3](#47b3-for-around-items-over-whats-worked-out-a-struct-from-a-file)). `std/hash.som` uses it. Not done: `@if N >= 3` in a
 generic impl, which needs [4.6](#46-the-big-question-checking-generics-once-vs-per-instance);
 and names made from the element (`fn twice_{N}`), which is `@ident`.
 
@@ -1131,6 +1162,6 @@ backend drifting apart.
 
 - Results that depend only on the source: code run while compiling can read files, the
   clock or the environment through C (4.7b), and builds then differ with them.
-- Generating code from text (Jai's `#insert "…"`). `@ident` covers names; everything else is
-  written as som.
+- Generating code from text (Jai's `#insert "…"`). `@ident` covers names, and `@for` how many
+  there are; everything else is written as som.
 - Caching results between builds.

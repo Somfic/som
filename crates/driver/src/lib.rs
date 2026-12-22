@@ -11,6 +11,7 @@ mod headers;
 mod imports;
 mod libraries;
 mod load;
+mod loops;
 mod package;
 mod pipeline;
 mod session;
@@ -168,7 +169,11 @@ pub fn load_on_session(
     toolchain: &toolchain::Toolchain,
 ) -> (som_ast::Ast, Vec<LoadError>) {
     debug_assert_eq!(session.toolchain.target, toolchain.target);
-    timings::time("parse", || load::load_on(&session.ast, path, toolchain))
+    timings::time("parse", || {
+        loops::written_out(Some(session), toolchain, |elements| {
+            load::load_on(&session.ast, path, toolchain, elements)
+        })
+    })
 }
 
 /// Like [`check_loaded`], for a program loaded by [`load_on_session`].
@@ -272,21 +277,20 @@ pub fn analyze(path: &Path, options: &Options) -> Analysis {
     let library = (!stdlib::contains(path) && !editing_std)
         .then(|| Session::shared(path, options))
         .flatten();
-    let (ast, load_errors) = match &library {
-        Some(library) => load::load_on_with(
-            &library.ast,
-            path,
-            &options.toolchain,
-            &options.overlay,
-            options.opened.as_deref(),
-        ),
-        None => load::load_with(
-            path,
-            &options.toolchain,
-            &options.overlay,
-            options.opened.as_deref(),
-        ),
-    };
+    let (ast, load_errors) = loops::written_out(library.as_deref(), &options.toolchain, |elements| {
+        let opened = options.opened.as_deref();
+        match &library {
+            Some(library) => load::load_on_with(
+                &library.ast,
+                path,
+                &options.toolchain,
+                &options.overlay,
+                opened,
+                elements,
+            ),
+            None => load::load_with(path, &options.toolchain, &options.overlay, opened, elements),
+        }
+    });
     analyze_loaded(ast, load_errors, library.as_deref(), options)
 }
 

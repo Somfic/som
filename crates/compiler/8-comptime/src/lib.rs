@@ -41,6 +41,40 @@ pub fn evaluate(mir: &Mir, inits: &[FuncId]) -> (Vec<Option<ConstKind>>, Vec<Com
     (values, deduplicated(state.errors))
 }
 
+/// What an `@for` goes through, given by initializer `init`: an array's or a `List`'s values,
+/// each with its type. `Ok(None)` if it gives neither.
+pub fn list(mir: &Mir, init: FuncId) -> Result<Option<Vec<Const>>, Vec<ComptimeError>> {
+    let mut state = State::new(mir);
+    let span = mir.funcs[init].span.clone();
+    state.running.push(init);
+    let mut machine = Machine::new(&mut state);
+    let result = machine.run(init);
+    let trace = machine.trace();
+    let result = result.and_then(|value| machine.items(&value, mir.funcs[init].ret, &span));
+    match result {
+        Ok(None) => Ok(None),
+        Ok(Some((element, values))) => {
+            let baked: Result<Vec<Const>, _> = (values.iter())
+                .map(|v| Ok(Const { kind: machine.bake(v, element)?, ty: element }))
+                .collect();
+            baked.map(Some).map_err(|(what, _): machine::Unkeepable| {
+                vec![ComptimeError::ConstHoldsMemory {
+                    name: const_name(mir, init),
+                    part: None,
+                    what,
+                    span,
+                }]
+            })
+        }
+        Err(Stop::Report(fault, at)) => {
+            let at = machine.blame(at);
+            let trace = trace[machine.std_frames().min(trace.len())..].to_vec();
+            Err(vec![fault.into_error(at, trace)])
+        }
+        Err(Stop::Quiet) => Err(deduplicated(state.errors)),
+    }
+}
+
 /// What calling `func` with `args` gives while compiling, for a call in a type written
 /// `call` at `span`: `@channels(Alpha::Translucent)`. `None` if it can't be worked out, and
 /// why. `mir` need only have what it runs.
