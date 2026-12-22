@@ -182,6 +182,10 @@ impl Parser<'_> {
         let mut fields = Vec::new();
         let mut defaults = Vec::new();
         while !self.at(TokenKind::CloseBrace) && !self.at_eof() {
+            if self.at_builtin(som_lang::Builtin::For) {
+                self.expand_for_in_list();
+                continue;
+            }
             if let Some((is_constructor, name_at)) = self.member_method(name) {
                 let start = self.current_span();
                 let header = start.merge(&self.span_ahead(name_at));
@@ -407,6 +411,7 @@ impl Parser<'_> {
         let name = self.parse_ident("an enum name")?;
         let generics = self.parse_generics(true)?;
         self.expect(TokenKind::OpenBrace, "a list of enum variants")?;
+        self.expand_fors_within();
         let outer_facts = std::mem::take(&mut self.variant_facts);
         let outer_defaults = std::mem::take(&mut self.variant_defaults);
         let variants = self.parse_comma_list(TokenKind::CloseBrace, |p| p.parse_variant());

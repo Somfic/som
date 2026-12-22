@@ -47,6 +47,8 @@ Each point has its section in `docs/tour.md`.
   `@require` and `@contract` are proven while compiling, not checked at run time.
 - `"{x}"` puts a value into text; no `format!`. There are no macros at all: compile-time code is
   plain functions called with `@`.
+- `struct Row { @for c in @columns("a.csv") { @ident(c.name): @ident(c.kind), } }`: an `@for` among items, fields,
+  variants or members goes through a list written out, or one worked out while compiling.
 - `@Copy @Eq @Hash` above a struct, not `#[derive]`. A struct moves and doesn't compare until
   marked.
 - `any Trait`, not `dyn Trait`. Closures are written `(x) => …` or `x => …`, and a capturing

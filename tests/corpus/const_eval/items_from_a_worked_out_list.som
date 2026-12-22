@@ -1,0 +1,52 @@
+// expect: exit 42
+
+/// An `@for` among items, members, fields or variants can go through what's worked out while
+/// compiling, an array or a `List`: a call with `@`, or a constant. One inside another's body
+/// goes through a list for each copy.
+@const SIZES = [1, 2]
+
+@for n in SIZES {
+    fn @ident("plus_", n)(x: i32) -> i32 = x + n
+}
+
+fn names() -> [string; 2] = ["Red", "Green"]
+
+enum Color {
+    Black
+    @for n in @names() { @ident(n) }
+    White
+}
+
+struct Point { x: i32 }
+
+impl Point {
+    @for (i, n) in @names() {
+        fn @ident("get_", n)(&self) -> i32 = .x + i
+    }
+}
+
+fn parts(of: string) -> List<string> {
+    let mut parts: List<string> = List::empty()
+    parts.push("{of}_a")
+    parts.push("{of}_b")
+    parts
+}
+
+@for n in @names() {
+    struct @ident(n, "Box") {
+        @for part in @parts(n) { @ident(part): i32, }
+    }
+}
+
+fn main() -> i32 {
+    let point = Point { x: 10 }
+    let red = RedBox { Red_a: 1, Red_b: 2 }
+    let green = GreenBox { Green_a: 3, Green_b: 4 }
+    let color = match Color::Green {
+        Black => 0
+        Red => 1
+        Green => 14
+        White => 3
+    }
+    plus_2(5) + point.get_Green() + color + red.Red_a + red.Red_b + green.Green_a + green.Green_b
+}

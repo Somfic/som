@@ -126,6 +126,47 @@ pub fn lower_inits(
     (lowerer.mir, inits)
 }
 
+/// [`lower_inits`] in a program with errors, at `broken`: `Err` if working `consts` out runs
+/// a function with one in it, with which of them those are.
+pub fn lower_inits_around(
+    ast: &Ast,
+    names: &Names,
+    typed: &Typed,
+    consts: &[Id<som_ast::Const>],
+    broken: &[Span],
+) -> Result<(Mir, Vec<FuncId>), Vec<usize>> {
+    let mut lowerer = Lowerer::new(ast, names, typed);
+    lowerer.prepare();
+    lowerer.proofs = false;
+    lowerer.broken = broken;
+    let inits = consts.iter().map(|&c| lowerer.init(c, None)).collect();
+    lowerer.finish();
+    match lowerer.met.is_empty() {
+        true => Ok((lowerer.mir, inits)),
+        false => Err(lowerer.met),
+    }
+}
+
+/// [`lower_call`], as [`lower_inits_around`] is to [`lower_inits`].
+pub fn lower_call_around(
+    ast: &Ast,
+    names: &Names,
+    typed: &Typed,
+    func: Id<Func>,
+    broken: &[Span],
+) -> Result<(Mir, FuncId), Vec<usize>> {
+    let mut lowerer = Lowerer::new(ast, names, typed);
+    lowerer.prepare();
+    lowerer.proofs = false;
+    lowerer.broken = broken;
+    let id = lowerer.instance(func, Vec::new());
+    lowerer.finish();
+    match lowerer.met.is_empty() {
+        true => Ok((lowerer.mir, id)),
+        false => Err(lowerer.met),
+    }
+}
+
 /// Only what calling `func` while compiling runs, for a call in a type: it, and what it
 /// calls. Returns its instance.
 pub fn lower_call(ast: &Ast, names: &Names, typed: &Typed, func: Id<Func>) -> (Mir, FuncId) {
@@ -221,6 +262,11 @@ struct Lowerer<'a> {
     /// Whether to assert what the prover showed (`--check-proofs`): not in what runs while
     /// compiling, which has its own errors for them.
     proofs: bool,
+    /// Where the program is wrong, when what it runs while compiling is lowered anyway
+    /// ([`lower_inits_around`]): a function with one of these in it isn't lowered.
+    broken: &'a [Span],
+    /// Those in what was to be lowered.
+    met: Vec<usize>,
     /// What libraries' checks lowered, and what this one records of its own to save.
     cache: cache::Cache,
     /// Whether the body being lowered now made something no body holds (an `any`'s
@@ -262,6 +308,8 @@ impl<'a> Lowerer<'a> {
             closure_functions: HashMap::new(),
             stand_ins: false,
             proofs: ast.check_proofs,
+            broken: &[],
+            met: Vec::new(),
             cache: cache::Cache::default(),
             uncacheable: false,
         }
@@ -289,7 +337,9 @@ impl<'a> Lowerer<'a> {
             .collect();
         for (c, constant) in self.ast.consts.iter() {
             let module = self.names.def(self.names.const_def(c)).module;
-            if self.ast.is_precompiled(module) || constant.in_place {
+            // What an `@for` goes through was worked out to write it out.
+            let looped = self.ast.loops.iter().any(|l| l.list == c);
+            if self.ast.is_precompiled(module) || constant.in_place || looped {
                 continue;
             }
             let named = top_level.contains(&c) && !self.typed.is_untyped(c);
@@ -439,6 +489,27 @@ impl<'a> Lowerer<'a> {
         id
     }
 
+    /// Whether what `job` lowers has an error in it, noting which.
+    fn meets_broken(&mut self, job: &Job) -> bool {
+        let span = match job {
+            Job::Func(func, _) => self.ast.funcs.span(*func),
+            Job::Init(c, _) => self.ast.consts.span(*c),
+            // Inside a function that is lowered.
+            Job::Closure(..) | Job::ClosureFunction(..) => return false,
+        };
+        let met: Vec<usize> = (self.broken.iter().enumerate())
+            .filter(|(_, at)| {
+                at.source.identifier() == span.source.identifier()
+                    && at.start_offset >= span.start_offset
+                    && at.start_offset < span.start_offset + span.length.max(1)
+            })
+            .map(|(i, _)| i)
+            .collect();
+        let any = !met.is_empty();
+        self.met.extend(met);
+        any
+    }
+
     fn finish(&mut self) {
         while let Some((func_id, job)) = self.queue.pop() {
             // Of those found so far: what's lowered finds more.
@@ -452,6 +523,9 @@ impl<'a> Lowerer<'a> {
                 _ => Side::Cpu,
             };
             self.set_side(side);
+            if !self.broken.is_empty() && self.meets_broken(&job) {
+                continue;
+            }
             // As a library's check lowered it: the same in every program (see `cache`).
             if let Some((func, args)) = cache::instance_of(&job)
                 && let Some(body) = self.saved_body(func, args)

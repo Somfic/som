@@ -10,11 +10,19 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use crate::loops::Elements;
 use crate::toolchain::{self, Toolchain};
 use crate::{stdlib, targets};
 
 #[derive(Debug)]
 pub enum LoadError {
+    /// What an `@for` among items goes through can't be worked out.
+    Loop(Box<crate::Error>),
+    /// It's worked out, and isn't a list of what can be written out.
+    LoopOverOther {
+        gives: String,
+        span: Span,
+    },
     HeaderNotFound {
         header: String,
         span: Span,
@@ -248,6 +256,20 @@ impl LoadError {
                 format!(": {message}")
             ]),
             LoadError::Parse(error) => error.to_diagnostic(),
+            LoadError::Loop(error) => error.to_diagnostic(),
+            LoadError::LoopOverOther { gives, span } => Diagnostic::error(msg![
+                m::code("@for"),
+                " can't write out ",
+                m::code(gives)
+            ])
+            .with_label(Label::primary(span.clone(), "what it goes through"))
+            .with_hint(msg![
+                "it goes through an array or a ",
+                m::code("List"),
+                ", of text, whole numbers, ",
+                m::code("bool"),
+                "s, or structs of those"
+            ]),
             LoadError::HeaderNotFound {
                 header,
                 span,
@@ -275,7 +297,9 @@ impl LoadError {
 /// Loads the program at `path` (a file or a directory) and everything it uses.
 pub fn load(path: &Path, toolchain: &Toolchain) -> (Ast, Vec<LoadError>) {
     crate::timings::time("parse", || {
-        load_with(path, toolchain, &HashMap::new(), None)
+        crate::loops::written_out(None, toolchain, |elements| {
+            load_with(path, toolchain, &HashMap::new(), None, elements)
+        })
     })
 }
 
@@ -287,6 +311,7 @@ pub fn load_with(
     toolchain: &Toolchain,
     overlay: &HashMap<PathBuf, String>,
     opened: Option<&Path>,
+    elements: &Elements,
 ) -> (Ast, Vec<LoadError>) {
     // `.build/imports/raylib.som` is generated for the program around the build folder, so
     // it's that program that gets loaded, not one of its own in `imports/`.
@@ -294,6 +319,7 @@ pub fn load_with(
     let path = program.as_deref().unwrap_or(path);
 
     let mut loader = Loader::new(toolchain, overlay);
+    loader.ast.elements = elements.clone();
     // A file in the standard library is checked as part of it: the program is the standard
     // library itself, loaded once, as `som`, around an empty program in its folder (where
     // imported headers are cached, in `.build/imports/`).
@@ -319,8 +345,13 @@ pub fn load_std(toolchain: &Toolchain) -> (Ast, Vec<LoadError>) {
 
 /// The program at `path` loaded after `std`, which [`load_std`] loaded for the same system:
 /// as [`load`] would, without loading the standard library again.
-pub fn load_on(std: &Ast, path: &Path, toolchain: &Toolchain) -> (Ast, Vec<LoadError>) {
-    load_on_with(std, path, toolchain, &HashMap::new(), None)
+pub fn load_on(
+    std: &Ast,
+    path: &Path,
+    toolchain: &Toolchain,
+    elements: &Elements,
+) -> (Ast, Vec<LoadError>) {
+    load_on_with(std, path, toolchain, &HashMap::new(), None, elements)
 }
 
 /// [`load_on`], as [`load_with`] is to [`load`].
@@ -330,10 +361,12 @@ pub fn load_on_with(
     toolchain: &Toolchain,
     overlay: &HashMap<PathBuf, String>,
     opened: Option<&Path>,
+    elements: &Elements,
 ) -> (Ast, Vec<LoadError>) {
     let program = generated_for(path);
     let path = program.as_deref().unwrap_or(path);
     let mut loader = Loader::after(std, toolchain, overlay);
+    loader.ast.elements = elements.clone();
     loader.root = folder_of(path);
     loader.load_program(path, opened, false);
     (loader.ast, loader.errors)
@@ -432,8 +465,10 @@ pub fn load_unit_on(
     folder: &Path,
     root: &Path,
     toolchain: &Toolchain,
+    elements: &Elements,
 ) -> (Ast, Vec<LoadError>) {
     let mut loader = Loader::after(base, toolchain, &HashMap::new());
+    loader.ast.elements = elements.clone();
     loader.root = root.to_path_buf();
     loader.load_module_as(name.to_string(), folder, nowhere(), name, true, false);
     loader.expand(true);
@@ -462,6 +497,7 @@ impl Loader {
         loader.ast.profiling = toolchain.profiling;
         loader.ast.profile_only = toolchain.profile_only.clone();
         loader.ast.check_proofs = toolchain.check_proofs;
+        loader.ast.loops.clear();
         loader.ast.start_unit();
         loader.ast.precompiled = loader.ast.unit;
         loader.loaded = base.modules.iter().map(|m| m.name.to_string()).collect();

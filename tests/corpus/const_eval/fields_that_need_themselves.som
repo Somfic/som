@@ -1,0 +1,13 @@
+// expect: error UnknownField
+
+/// What `Row`'s fields are made from can't use them.
+struct Row {
+    @for n in @names() { @ident(n): i32 }
+}
+
+fn names() -> [string; 1] {
+    let _row = Row { a: 1 }
+    ["a"]
+}
+
+fn main() {}

@@ -1,0 +1,78 @@
+use som::io
+use som::mem
+
+/// Its fields are the columns of `test.csv`.
+struct Person {
+    @for c in @columns("test.csv") { @ident(c.name): @ident(c.kind) }
+}
+
+@const PEOPLE = table<Person>("test.csv")
+
+/// A column of a CSV file: the field it is, and the field's type.
+struct Column { name: string, kind: string }
+
+/// The columns of the file at `path`: `u32` where every cell is one, and text otherwise.
+fn columns(path: string) -> List<Column> {
+    let lines = lines(path)
+    let mut columns: List<Column> = List::empty()
+    for name, i in (lines.get(0) else @fail "`{path}` is empty").split(&",") {
+        let mut kind = "u32"
+        for line, k in &lines {
+            let cells = line.split(&",")
+            if k > 0 && !is_number(cells.get(i) else &"") { kind = "string" }
+        }
+        columns.push(Column { name: lower(&name), kind })
+    }
+    columns
+}
+
+fn is_number(text: &string) -> bool = if u32::parse(Share::share(text)) true else false
+
+fn lower(text: &string) -> string {
+    let mut out = ""
+    for c in text.chars() {
+        if c >= 'A' && c <= 'Z' { out = "{out}{(c as u32 + 32) as char}" } else { out = "{out}{c}" }
+    }
+    out
+}
+
+/// A value read from one cell.
+trait Cell {
+    fn cell(text: string) -> Self
+}
+
+impl Cell for string {
+    fn cell(text: string) -> string = text
+}
+
+impl Cell for u32 {
+    fn cell(text: string) -> u32 = u32::parse(text) else @fail "`{text}` isn't a u32"
+}
+
+fn lines(path: string) -> List<string> {
+    let text = io::File::read(path) else e => @fail "{e}"
+    text.lines()
+}
+
+fn count(path: string) -> usize = lines(path).len - 1
+
+/// The rows of the file at `path`, whose columns are `T`'s fields, in order.
+fn table<T>(path: string) -> [T; @count(path)] {
+    let lines = lines(path)
+    let mut rows: [T; @count(path)] = mem::zeroed()
+    for i in 0..rows.len {
+        let mut made = row<T>(&(lines.get(i + 1) else @impossible).split(&","))
+        mem::swap(&mut rows[i], &mut made)
+        // The zeroes that were there: nothing to drop.
+        mem::forget(made)
+    }
+    rows
+}
+
+fn row<T>(cells: &List<string>) -> T = T { @for (i, f) in T {
+    f: Cell::cell(Share::share(cells.get(i) else @fail "a row has no `{@name(f)}`")),
+} }
+
+fn main() {
+    for p in &PEOPLE { println("{p.name} is {p.age + 1} next year, {p.gender}") }
+}

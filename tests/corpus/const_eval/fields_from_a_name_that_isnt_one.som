@@ -1,0 +1,9 @@
+// expect: error Parse
+
+fn names() -> [string; 1] = ["First Name"]
+
+struct Row {
+    @for n in @names() { @ident(n): i32 }
+}
+
+fn main() {}

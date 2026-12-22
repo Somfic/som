@@ -33,6 +33,7 @@ impl Error {
     /// The name of the specific error, like `Mismatch` or `UseAfterMove`.
     pub fn kind(&self) -> String {
         let debug = match self {
+            Error::Load(LoadError::Loop(e)) => return e.kind(),
             Error::Load(e) => format!("{e:?}"),
             Error::Library(e) => format!("{e:?}"),
             Error::Resolve(e) => format!("{e:?}"),

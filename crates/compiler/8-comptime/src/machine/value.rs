@@ -53,6 +53,48 @@ impl Machine<'_, '_> {
         self.data(&Loc::heap(alloc, start), len, span)
     }
 
+    /// The values of `value`, an array or a `List` of type `ty`, and their type. `None` if it's
+    /// neither.
+    pub(crate) fn items(
+        &self,
+        value: &Value,
+        ty: TypeId,
+        span: &Span,
+    ) -> Result<Option<(TypeId, Vec<Value>)>, Stop> {
+        let mir = self.mir();
+        let Value::Agg(parts) = value else {
+            return Ok(None);
+        };
+        let (def, args) = match mir.types.get(ty) {
+            Ty::Array { element, .. } => return Ok(Some((*element, parts.clone()))),
+            Ty::Struct(def, args) => (*def, args),
+            _ => return Ok(None),
+        };
+        // `List { mem: Alloc { ptr, capacity }, len }`.
+        let (Some(name), [element]) = (mir.struct_def(def, args).name.split('<').next(), &args[..])
+        else {
+            return Ok(None);
+        };
+        if !crate::is_std(name) || name.rsplit("::").next() != Some("List") {
+            return Ok(None);
+        }
+        let [Value::Agg(mem), len] = &parts[..] else {
+            return Ok(None);
+        };
+        let len = match len {
+            Value::Uninit => 0,
+            len => count(len, span)?,
+        };
+        let start = pointer(&mem[0], span)?;
+        let values = (0..len)
+            .map(|i| match &start {
+                Some(start) => self.read(&self.step(start, i, *element, span)?, *element, span),
+                None => out_of_bounds(span),
+            })
+            .collect::<Result<_, _>>()?;
+        Ok(Some((*element, values)))
+    }
+
     /// What intrinsic `intrinsic` gives, given its arguments: a pointer to `element`s, then
     /// the rest.
     pub(crate) fn intrinsic(

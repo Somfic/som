@@ -1683,3 +1683,10 @@ False errors (safe, but rejected):
       should say `a` is dropped at the closing `}`, and suggest a block around `a`, or `drop(a)` before.
 - [ ] `packages/json/bench` doesn't build on macOS (`c::CLOCK_MONOTONIC`, which its header import hasn't got), and stops on `let mut best: u64 = 0 - 1`: that wants `u64::MAX`.
 - [ ] `task::run` in a `@const` is refused with a hint to name a library ("say which library it's in with `extern`"), which is no help: it could be done on the spot, as `par` is.
+
+### Found reading a CSV into a struct while compiling (2026-12-22)
+
+- [ ] **A computed `@for`'s element isn't written out inside text**: `@for c in @columns("a.csv") { fn @ident(c.name)() = "{c.name}" }` can't find `c`, where `{@name(f)}` over a type's fields works. The way round is `c.name` outside the text. See docs/compile-time-code.md §4.7b3.
+- [ ] **An array of values that move can't be filled from a function.** `[row<T>(i); N]` is "cannot make copies of `T`" and there's no `from_fn`. The way round is `mem::zeroed()`, then `mem::swap` and `mem::forget` for each place. Expected: something like `Array::from_fn(i => …)`.
+- [ ] **An array type as a call's type argument isn't read as a type**: `mem::zeroed<[T; @count(path)]>()` is "cannot find variable `T`". The way round is to write the type on the `let`.
+- [ ] **Going through an array by a pointer to all of it fails while compiling**: `&mut rows as * as *T`, then `.put(i, …)`, is "this constant uses memory it doesn't have", for an `i` below `rows.len`.
