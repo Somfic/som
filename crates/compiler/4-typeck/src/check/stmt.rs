@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 
 use som_ast::{BinOp, Expr, Flow, Id, Stmt, TypeExpr};
+use som_lang::LangStruct;
 use som_resolve::DefKind;
 
 use super::Checker;
@@ -352,6 +353,14 @@ impl Checker<'_> {
                 kind: Unused::Failure,
                 span,
             });
+            return;
+        }
+        if let Some(t) = ty
+            && let Ty::Struct(def, _) = self.u.get(t)
+            && self.names.lang_struct(LangStruct::Job) == Some(*def)
+        {
+            let kind = Unused::Job;
+            self.errors.push(TypeError::UnusedValue { kind, span });
             return;
         }
         let kind = match &self.ast.exprs[expr] {

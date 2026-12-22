@@ -23,6 +23,7 @@ named_enum! {
         CType = "@c_type",
         Weak = "@weak",
         Parallel = "@parallel",
+        Task = "@task",
     }
 }
 
@@ -134,6 +135,12 @@ impl Builtin {
                  value in its place, `for x, i in` with where it is. It's done when the loop ends. \
                  What it reads from around it has to be `Parallel`, and it can't change any of \
                  that. `parallel::map` makes a list the same way."
+            }
+            Builtin::Task => {
+                "A call done beside the program, on another core: `let mut job = @task build(3)`. \
+                 `job.poll()` gives what it made, once it's done, and `none` until then; \
+                 `job.wait()` waits for it. What it's given is moved in and holds no reference; \
+                 share it with an `Arc`."
             }
             Builtin::Requires => return None,
         })

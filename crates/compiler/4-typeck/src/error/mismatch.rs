@@ -693,6 +693,16 @@ pub(super) fn diagnostic(error: &TypeError) -> Diagnostic {
                     " says what to do instead"
                 ])
                 .with_fix(Fix::replace(msg!["pass it on: ", code("?")], span.after(), "?")),
+            Unused::Job => Diagnostic::error("this job is dropped right away, so it may never be done")
+                .with_label(Label::primary(span.clone(), "nothing keeps it"))
+                .with_hint(msg![
+                    "keep it until it's done: ",
+                    code("let job = …"),
+                    ", then ",
+                    code("job.poll()"),
+                    " or ",
+                    code("job.wait()")
+                ]),
             Unused::Value => Diagnostic::error("this value is unused")
                 .with_label(Label::primary(
                     span.clone(),

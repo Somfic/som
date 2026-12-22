@@ -25,8 +25,8 @@ use som::task
 // Made in order, whichever core made each.
 let rows: List<Row> = parallel::map(6 * side, (row) => bake(row))
 
-// A job: what it works on, moved in, and the function that does it.
-let mut job: Job<Mesh> = task::run(Tile { id, ground }, build_tile)
+// A job: a call, done beside the program. What it's given is moved in.
+let mut job: Job<Mesh> = @task build_tile(id, ground)
 
 // Each frame: `none` until it's done, then what it made, once.
 let mesh = job.poll()
@@ -40,6 +40,11 @@ drop(job)                  // or don't: never started if it hadn't, else it fini
 from the closure; `break`, `return`, `fail` and `?` are errors, as other cores may be past that value. It
 goes over what it changes, not over a range: writing `heights[i]` would need a proof that no two
 values write to one place. Making a list stays `parallel::map`, as a `for` gives no value.
+
+`@task build_tile(id, ground)` is read as `task::run((id, ground), given => build_tile(given[0],
+given[1]))` (`2-parser/src/task.rs`), a method with what it's called on given too. It's on the call and
+not on the function, so it's seen where it happens, and any function can be called both ways. A job
+dropped where it's asked for is an error, as it may never be started.
 
 ## What keeps it safe
 
@@ -132,7 +137,7 @@ one: hundreds of jobs read the same planet. `Rc` stays as it is, plain and refus
 2. `Parallel`, and `fail` asking it of its value: built, its cases in `tests/corpus/parallel`.
 3. The runtime, `parallel::for_each`, `parallel::map` and `Arc`: built, its cases in `tests/corpus/threads`.
 4. `task` and `Owned`: built, its cases in `tests/corpus/jobs`.
-5. `@parallel for`: built, its cases in `tests/corpus/parallel_for`.
+5. `@parallel for`: built, its cases in `tests/corpus/parallel_for`; `@task`: built, with the jobs'.
 
 It's done when:
 

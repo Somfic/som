@@ -1,0 +1,8 @@
+// expect: error NotOwned
+
+fn size(all: &List<i32>) -> usize = all.len
+
+fn main() {
+    let all: List<i32> = [1, 2]
+    let _job = @task size(&all)
+}

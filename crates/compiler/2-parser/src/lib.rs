@@ -12,7 +12,9 @@ mod item;
 mod parallel;
 mod parens;
 mod report;
+mod std_call;
 mod stmt;
+mod task;
 mod tuple;
 mod ty;
 

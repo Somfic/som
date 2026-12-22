@@ -1,0 +1,9 @@
+// expect: error UnusedValue
+
+/// It may never be started.
+fn save(n: i32) -> i32 = n
+
+fn main() {
+    @task save(1)
+    let _n = 1
+}

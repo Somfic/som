@@ -1,7 +1,7 @@
 //! `@parallel for x in &mut xs { … }`, a loop over every core: read as the call it stands for,
 //! `som::parallel::for_each(&mut xs, (_, x) => { … })`, so all that's asked of one is asked of it.
 
-use som_ast::{Child, Expr, Id, Ident, Path, Span, Stmt};
+use som_ast::{Child, Expr, Id, Ident, Span, Stmt};
 use som_base::message::code;
 use som_base::msg;
 use som_lang::Builtin;
@@ -9,8 +9,6 @@ use som_lexer::TokenKind;
 
 use crate::Parser;
 
-const MODULE: [&str; 2] = ["som", "parallel"];
-const FOR_EACH: &str = "for_each";
 /// A list's own way to its items, each to change.
 const ITER_MUT: &str = "iter_mut";
 
@@ -52,24 +50,7 @@ impl Parser<'_> {
         };
         let each = self.ast.exprs.alloc(each, header.clone());
         self.ast.parallel_bodies.insert(each);
-        let part = |name: &str| Ident {
-            name: name.into(),
-            span: header.clone(),
-        };
-        let path = |segments: Vec<Ident>| Path {
-            segments,
-            variant: None,
-        };
-        let module: Vec<Ident> = MODULE.map(part).into();
-        self.ast.modules[self.module]
-            .block_uses
-            .push(path(module.clone()));
-        let call = Expr::Call {
-            callee: path([module, vec![part(FOR_EACH)]].concat()),
-            owner_args: Vec::new(),
-            type_args: Vec::new(),
-            args: vec![items, each],
-        };
+        let call = self.std_call("parallel", "for_each", vec![items, each], &header);
         let call = self.ast.exprs.alloc(call, header);
         *self.ast.stmts.get_mut(looped) = Stmt::Expr(call);
         Some(looped)
@@ -90,7 +71,8 @@ impl Parser<'_> {
                     mutable: true,
                     expr,
                 };
-                return self.ast.exprs.alloc(borrow, span);
+                self.ast.exprs.replace(items, borrow, span);
+                return items;
             }
             Expr::Range { .. } => msg![
                 "loop over what it changes, ",

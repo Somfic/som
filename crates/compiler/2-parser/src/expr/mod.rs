@@ -44,7 +44,7 @@ impl Parser<'_> {
     }
 
     /// An expression whose operators all bind at least `min_bp` tightly.
-    fn parse_expr_bp(&mut self, min_bp: u8) -> Option<Id<Expr>> {
+    pub(crate) fn parse_expr_bp(&mut self, min_bp: u8) -> Option<Id<Expr>> {
         let start = self.current_span();
         let mut lhs = self.parse_prefix_or_atom()?;
         loop {
