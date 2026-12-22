@@ -19,7 +19,7 @@ pub @const BLUE: i32 = 64
 /// The place of pixel (`x`, `y`) in a picture that repeats: its number among `BLUE * BLUE`.
 @contract result < 4096
 pub fn blue_spot(x: i32, y: i32) -> usize {
-    let spot = (((y % BLUE + BLUE) % BLUE) * BLUE + (x % BLUE + BLUE) % BLUE) as usize
+    let spot = ((y % BLUE + BLUE) % BLUE * BLUE + (x % BLUE + BLUE) % BLUE) as usize
     if spot < 4096 { spot } else { 0 }
 }
 
@@ -53,35 +53,33 @@ impl Field {
             for dx in -REACH..REACH + 1 {
                 let at = blue_spot(x + dx, y + dy)
                 let k = ((dy + REACH) * (2 * REACH + 1) + dx + REACH) as usize
-                let w = self.weights[k]
-                self.energy[at] += sign * w
+                let w = .weights[k]
+                .energy[at] += sign * w
             }
         }
     }
 
     fn put(&mut self, i: usize) {
         let at = i.min(4095)
-        self.ones[at] = true
-        self.count += 1
-        self.mark(at, 1.0)
+        .ones[at] = true
+        .count += 1
+        .mark(at, 1.0)
     }
 
     fn take(&mut self, i: usize) {
         let at = i.min(4095)
-        self.ones[at] = false
-        self.count -= 1
-        self.mark(at, -1.0)
+        .ones[at] = false
+        .count -= 1
+        .mark(at, -1.0)
     }
 
     /// The one with the most of the others round it.
     fn tightest(&self) -> usize {
         let mut best = 0
         let mut most = -1.0e9
-        for i in 0..4096 {
-            if self.ones[i] && self.energy[i] > most {
-                most = self.energy[i]
-                best = i
-            }
+        for i in 0..4096 if self.ones[i] && self.energy[i] > most {
+            most = self.energy[i]
+            best = i
         }
         best
     }
@@ -90,11 +88,9 @@ impl Field {
     fn void(&self) -> usize {
         let mut best = 0
         let mut least = 1.0e9
-        for i in 0..4096 {
-            if !self.ones[i] && self.energy[i] < least {
-                least = self.energy[i]
-                best = i
-            }
+        for i in 0..4096 if !self.ones[i] && self.energy[i] < least {
+            least = self.energy[i]
+            best = i
         }
         best
     }
@@ -189,13 +185,13 @@ impl Blue {
 /// the others close to them as they can be, in a pattern that is the same every frame. For what has no history to be averaged over, and is blurred a little (a shadow's
 /// filter turned by it): a fixed pattern doesn't crawl. Always the same for the same pixel: `gradient` and the blue noise are only that if the frame is.
 pub fn bayer(pixel: Vec2i) -> f32 {
-    let x = ((pixel.x % 8) + 8) % 8
-    let y = ((pixel.y % 8) + 8) % 8
+    let x = (pixel.x % 8 + 8) % 8
+    let y = (pixel.y % 8 + 8) % 8
     let mut v = 0
     for k in 0..3 {
-        let bx = (x >> k) & 1
-        let by = (y >> k) & 1
-        let weight = 1 << (2 * (2 - k))
+        let bx = x >> k & 1
+        let by = y >> k & 1
+        let weight = 1 << 2 * (2 - k)
         v += (2 * (bx ^ by) + by) * weight
     }
     (v as f32 + 0.5) / 64.0
@@ -293,24 +289,22 @@ fn bayers_matrix_has_each_of_its_64_numbers_once_and_the_same_every_8_pixels() {
     // Neighbours are as far apart as the matrix puts them: no two beside each other are within 8 of 64.
     let mut near = 0
     for y in 0..8 {
-        for x in 0..8 { if (bayer(vec2i(x, y)) - bayer(vec2i(x + 1, y))).abs() < 8.0 / 64.0 { near += 1 } }
+        for x in 0..8 if (bayer(vec2i(x, y)) - bayer(vec2i(x + 1, y))).abs() < 8.0 / 64.0 { near += 1 }
     }
     assert(near < 8, "{near} pairs of pixels beside each other are alike")
 }
 
 /// Whether a point (`u`, `v`) of the square is in shape `which`, as 1 or 0, or the number a smooth one makes of it: what a pixel samples, one point a frame.
-fn sampled(which: i32, u: f32, v: f32) -> f32 {
-    if which == 0 {
-        if (u - 0.5) * (u - 0.5) + (v - 0.5) * (v - 0.5) < 0.16 { 1.0 } else { 0.0 }
-    } else if which == 1 {
-        if (u - 0.3) * (u - 0.3) + (v - 0.6) * (v - 0.6) < 0.05 { 1.0 } else { 0.0 }
-    } else if which == 2 {
-        u * v
-    } else if u + 0.5 * v < 0.9 {
-        1.0
-    } else {
-        0.0
-    }
+fn sampled(which: i32, u: f32, v: f32) -> f32 = if which == 0 {
+    if (u - 0.5) * (u - 0.5) + (v - 0.5) * (v - 0.5) < 0.16 { 1.0 } else { 0.0 }
+} else if which == 1 {
+    if (u - 0.3) * (u - 0.3) + (v - 0.6) * (v - 0.6) < 0.05 { 1.0 } else { 0.0 }
+} else if which == 2 {
+    u * v
+} else if u + 0.5 * v < 0.9 {
+    1.0
+} else {
+    0.0
 }
 
 /// How much of the square `sampled` is the share of, found by a grid of points.
@@ -330,7 +324,7 @@ fn blurred_error(which: i32, frames: i32, blue: bool, texels: &List<Vec4>) -> f3
             let t = *(texels.get(blue_spot(x, y)) else &vec4(0.0, 0.0, 0.0, 0.0))
             let mut sum: f32 = 0.0
             for f in 0..frames {
-                let point = if blue { blue_pair(t.x, t.y, f as u32) } else { pair(vec2(x as f32, y as f32), f as u32) }
+                let point = if blue { blue_pair(t.x, t.y, f) } else { pair(vec2(x as f32, y as f32), f) }
                 sum += sampled(which, point.x, point.y)
             }
             means[blue_spot(x, y)] = sum / frames as f32

@@ -138,7 +138,7 @@ impl<N: usize, T: Display> Display for Vector<N, T> {
         let mut len: usize = 2
         for i in 0..N {
             if i > 0 { len += 2 }
-            len += self.components[i].display_len
+            len += .components[i].display_len
         }
         len
     }
@@ -152,8 +152,8 @@ impl<N: usize, T: Display> Display for Vector<N, T> {
                 to.put(at + 1, 32)
                 at += 2
             }
-            Display::display(&self.components[i], to.at(at) as *u8)
-            at += self.components[i].display_len
+            Display::display(&.components[i], to.at(at) as *u8)
+            at += .components[i].display_len
         }
         to.put(at, 41)
     }

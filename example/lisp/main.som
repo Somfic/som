@@ -153,7 +153,7 @@ impl Lisp {
     fn find(&self, env: usize, name: &string) -> usize? {
         let mut at: usize? = env
         while at != none {
-            let here = at else GLOBAL
+            let here = at
             match .envs.get(here) {
                 none => { return none }
                 e => {

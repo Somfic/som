@@ -82,10 +82,9 @@ impl string {
     /// Where `part`'s bytes first start in it, or `none`: `"a,b".find(&",")` is `1`.
     pub fn find(&self, part: &string) -> usize? {
         return none if part.len > .len
-        for start in 0..(.len - part.len + 1) {
-            if c::memcmp((.data as *u8).at(start) as *, part.data as *, part.len) == 0 {
-                return start
-            }
+        for start in 0..(.len - part.len + 1) if c::memcmp((.data as *u8).at(start) as *, part.data as *, part.len)
+            == 0 {
+            return start
         }
         none
     }
