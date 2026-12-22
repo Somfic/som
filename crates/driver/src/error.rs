@@ -586,6 +586,17 @@ fn found_diagnostic(found: &som_prove::findings::Found) -> Diagnostic {
                 ))
                 .with_fix(fix.clone())
         }
+        Found::NeverEnds { span, condition } => {
+            let why = match condition {
+                Some(c) => msg![
+                    "it holds as the loop is entered and nothing in the loop changes ",
+                    code(c.clone()),
+                    " or leaves it"
+                ],
+                None => msg!["nothing in the loop leaves it or runs anything that could"],
+            };
+            Diagnostic::warning("this loop never ends").with_label(Label::primary(span.clone(), why))
+        }
         Found::NeverTaken { span, pattern, fix } => {
             let d = Diagnostic::hint(msg!["the arm ", code(pattern.clone()), " is never taken"])
                 .with_label(Label::primary(

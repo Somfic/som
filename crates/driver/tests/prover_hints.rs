@@ -440,3 +440,59 @@ fn a_match_arm_the_known_value_rules_out_is_removed() {
     assert!(!fixed.contains("9 => 1") && fixed.contains("2 => 3\n"), "{fixed}");
     assert!(fixed.contains("false => 1"), "{fixed}");
 }
+
+#[test]
+fn a_loop_nothing_in_leaves_or_changes_never_ends() {
+    let source = "fn spin(n: i32) -> i32 {\n\
+                      let mut i = 0\n\
+                      let mut total = 0\n\
+                      while i < 10 {\n\
+                          total += n\n\
+                      }\n\
+                      total\n\
+                  }\n\
+                  fn forever(n: i32) -> i32 {\n\
+                      let mut total = 0\n\
+                      loop {\n\
+                          total += n\n\
+                      }\n\
+                  }\n\
+                  fn counted(n: i32) -> i32 {\n\
+                      let mut i = 0\n\
+                      let mut total = 0\n\
+                      while i < 10 {\n\
+                          total += n\n\
+                          i += 1\n\
+                      }\n\
+                      total\n\
+                  }\n\
+                  fn left(n: i32) -> i32 {\n\
+                      let mut total = 0\n\
+                      loop {\n\
+                          total += n\n\
+                          if total > 100 {\n\
+                              break\n\
+                          }\n\
+                      }\n\
+                      total\n\
+                  }\n\
+                  fn served(n: i32) -> i32 {\n\
+                      let mut total = 0\n\
+                      loop {\n\
+                          total = poll(total)\n\
+                      }\n\
+                  }\n\
+                  fn poll(n: i32) -> i32 = n + 1\n\
+                  fn maybe(n: i32) -> i32 {\n\
+                      let mut total = 0\n\
+                      while n < 10 {\n\
+                          total += 1\n\
+                      }\n\
+                      total\n\
+                  }\n\
+                  fn main() -> i32 = counted(1) + left(1)\n";
+    assert_eq!(
+        found(source),
+        ["warning NeverEnds 4:while i < 10", "warning NeverEnds 11:loop"]
+    );
+}

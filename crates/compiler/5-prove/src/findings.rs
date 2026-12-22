@@ -5,7 +5,7 @@
 //! a `get` whose index is always inside). What's worked out with what's known is only found
 //! if it's so every time it's gone through, and never from code that can't run.
 
-use som_ast::{BinOp, Expr, Func, Id, Overflow, Pattern, Stmt, Struct};
+use som_ast::{BinOp, Child, Expr, Func, Id, Overflow, Pattern, Stmt, Struct};
 use som_base::message::code;
 use som_base::{Fix, Span, msg};
 use som_lang::{LangStruct, LangTrait};
@@ -77,6 +77,14 @@ pub enum Found {
         pattern: String,
         fix: Option<Fix>,
     },
+    /// `loop { … }`, or `while x < 3 { … }` of an `x` that's below 3 and that nothing in it
+    /// changes: nothing in it leaves the loop, calls a function or changes what it's
+    /// decided by. The span is `loop` or the `while` and its condition.
+    NeverEnds {
+        span: Span,
+        /// The `while`'s condition.
+        condition: Option<String>,
+    },
 }
 
 /// What a `@require` or `@contract` is of.
@@ -102,7 +110,8 @@ impl Found {
             | Found::GetInRange { span, .. }
             | Found::NeedlessBound { span, .. }
             | Found::NeedlessClamp { span, .. }
-            | Found::NeverTaken { span, .. } => span,
+            | Found::NeverTaken { span, .. }
+            | Found::NeverEnds { span, .. } => span,
         }
     }
 }
@@ -258,6 +267,113 @@ impl Prover<'_> {
             .and_then(|inside| self.telling(inside))
         {
             note(&mut self.gets, id, inside);
+        }
+    }
+
+    /// The loop `stmt`, `while condition { body }` or `loop { body }`: whether nothing in it
+    /// can leave it, or change what its condition reads, or run anything else, and the
+    /// condition holds as it's entered: it never ends.
+    pub(crate) fn note_endless(
+        &mut self,
+        stmt: Id<Stmt>,
+        condition: Option<Id<Expr>>,
+        body: &[Id<Stmt>],
+        runs: bool,
+    ) {
+        if !self.noting() {
+            return;
+        }
+        let mut reads = Vec::new();
+        let ends_never = runs
+            && condition.is_none_or(|c| self.reads_locals(c, &mut reads))
+            && body.iter().all(|&s| self.stays_in(Child::Stmt(s), &reads));
+        if let Some(ends_never) = self.telling(ends_never) {
+            note(&mut self.endless, stmt, ends_never);
+        }
+    }
+
+    /// Whether `expr` is worked out from numbers and local variables alone, which are put in
+    /// `reads`.
+    fn reads_locals(&self, expr: Id<Expr>, reads: &mut Vec<som_resolve::DefId>) -> bool {
+        match self.ast.exprs[expr] {
+            Expr::Int(_) | Expr::Bool(_) | Expr::Float(_) => true,
+            Expr::Var(_) => match self.names.expr(expr) {
+                Some(def)
+                    if matches!(
+                        self.names.def(def).kind,
+                        DefKind::Local(_) | DefKind::Param { .. }
+                    ) =>
+                {
+                    reads.push(def);
+                    true
+                }
+                _ => false,
+            },
+            Expr::Field { object, .. } => self.reads_locals(object, reads),
+            Expr::Not(inner) | Expr::Neg(inner) => self.reads_locals(inner, reads),
+            Expr::Cast { value, .. } => self.reads_locals(value, reads),
+            Expr::Binary { lhs, rhs, .. } => {
+                self.reads_locals(lhs, reads) && self.reads_locals(rhs, reads)
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether what's at `child` keeps the loop going and leaves it all as it is: no way
+    /// out, no call, and no write to a variable in `reads`.
+    fn stays_in(&self, child: Child, reads: &[som_resolve::DefId]) -> bool {
+        let mut stays = true;
+        match child {
+            Child::Stmt(stmt) => match self.ast.stmts[stmt] {
+                Stmt::Let { .. }
+                | Stmt::Expr(_)
+                | Stmt::If { .. }
+                | Stmt::Loop { .. }
+                | Stmt::While { .. }
+                | Stmt::For { .. }
+                | Stmt::Continue(_) => self.ast.stmts[stmt]
+                    .for_each_child(|c| stays &= self.stays_in(c, reads)),
+                _ => return false,
+            },
+            Child::Expr(expr) => match self.ast.exprs[expr] {
+                Expr::Int(_)
+                | Expr::Float(_)
+                | Expr::Bool(_)
+                | Expr::Char(_)
+                | Expr::Str(_)
+                | Expr::Var(_)
+                | Expr::Binary { .. }
+                | Expr::Not(_)
+                | Expr::Neg(_)
+                | Expr::BitNot(_)
+                | Expr::Cast { .. }
+                | Expr::Field { .. }
+                | Expr::Index { .. }
+                | Expr::Array(_)
+                | Expr::Range { .. }
+                | Expr::Conditional { .. }
+                | Expr::Block { .. } => {
+                    self.ast.exprs[expr].for_each_child(|c| stays &= self.stays_in(c, reads))
+                }
+                Expr::Assign { target, value } => {
+                    stays = self.written_root(target, reads)
+                        && self.stays_in(Child::Expr(value), reads)
+                        && self.stays_in(Child::Expr(target), reads);
+                }
+                _ => return false,
+            },
+        }
+        stays
+    }
+
+    /// Whether `target`, written, is a place of a variable other than those in `reads`.
+    fn written_root(&self, target: Id<Expr>, reads: &[som_resolve::DefId]) -> bool {
+        match self.ast.exprs[target] {
+            Expr::Var(_) => self.names.expr(target).is_some_and(|d| !reads.contains(&d)),
+            Expr::Field { object, .. } | Expr::Index { object, .. } => {
+                self.written_root(object, reads)
+            }
+            _ => false,
         }
     }
 
@@ -719,6 +835,27 @@ impl Prover<'_> {
                 ),
                 span,
             });
+        }
+        for (&id, _) in self.endless.iter().filter(|&(_, &so)| so) {
+            let whole = self.ast.stmts.span(id);
+            let (span, condition) = match self.ast.stmts[id] {
+                Stmt::While { condition, .. } => {
+                    let end = self.ast.exprs.span(condition);
+                    let span = Span::from_range(
+                        whole.start_offset..end.start_offset + end.length,
+                        whole.source.clone(),
+                    );
+                    (span, Some(end.get_text().to_string()))
+                }
+                _ => (
+                    Span::from_range(
+                        whole.start_offset..whole.start_offset + "loop".len(),
+                        whole.source.clone(),
+                    ),
+                    None,
+                ),
+            };
+            found.push(Found::NeverEnds { span, condition });
         }
         for (&(id, at), _) in self.arms_never.iter().filter(|&(_, &so)| so) {
             let Expr::Match { ref arms, .. } = self.ast.exprs[id] else {
