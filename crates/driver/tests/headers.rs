@@ -79,7 +79,12 @@ int demo_key(int key) { return key; }
 
 /// A directory with `demo.h` and the shared library `demo` built from it.
 fn project() -> tempfile::TempDir {
-    let dir = tempfile::tempdir().unwrap();
+    project_in(&std::env::temp_dir())
+}
+
+/// As `project`, in a directory of its own in `parent`.
+fn project_in(parent: &Path) -> tempfile::TempDir {
+    let dir = tempfile::tempdir_in(parent).unwrap();
     std::fs::write(dir.path().join("demo.h"), HEADER).unwrap();
     std::fs::write(dir.path().join("demo.c"), SOURCE).unwrap();
     let library = if cfg!(target_os = "macos") {
@@ -348,6 +353,25 @@ fn a_header_can_include_others_from_where_it_was_found() {
         ),
         "documentation comes from the included header:\n{text}"
     );
+}
+
+#[test]
+fn a_macro_making_a_struct_is_its_constant_from_a_relative_path() {
+    // Made through a macro that takes arguments, as `webgpu.h`'s are: clang works it out.
+    // Below the current directory, as a path with enough `..` is found from anywhere.
+    let here = std::env::current_dir().unwrap();
+    let dir = project_in(&here);
+    let header = format!(
+        "{HEADER}\n#define MAKE(type, value) ((type) value)\n#define COMMA ,\n\
+         #define PAIR_INIT MAKE(Pair, {{ 40 COMMA 2.0f }})\n"
+    );
+    std::fs::write(dir.path().join("demo.h"), header).unwrap();
+    let main = write(
+        dir.path(),
+        "use extern \"demo\"; fn main() -> i32 { Pair::INIT.left }",
+    );
+    let relative = main.strip_prefix(&here).unwrap();
+    check(relative, &Options::default()).unwrap_or_else(|e| panic!("{e:?}"));
 }
 
 #[test]

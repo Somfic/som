@@ -700,10 +700,9 @@ they may come from that.
 
 - [x] `example/shooter`: "`W as i32` might not fit in a `u32`" at main.som:278, in
   `wgpu::Gpu::open("…", W as i32, H as i32)` (`open` takes `u32`). Now `sdl::Window::open("…", W as u32, H as u32)`.
-- [ ] `example/nbody`: "cannot dereference `f32`" at main.som:434 and 671; see the line-leading
-  operator item above. That's fixed (2026-12-06); what's left is `gpu::Buffer::get`'s new
-  `@require` (`index < bodies.len`, `cell(g, x, y) < cells.light.len`, 11 places).
-  `repo::examples::nbody` in `tests` is ignored until this is fixed.
+- [x] `example/nbody`: "cannot dereference `f32`" at main.som:434 and 671; see the line-leading
+  operator item above (2026-12-06). Then `gpu::Buffer::get`'s `@require` in 11 places: `clamped`
+  for a body's index, a check for a cell's (2026-12-22).
 - [x] `example/calculator` (`extern "raylib"` + `use raylib`, now `use extern "raylib"`) and
   `example/cc` (`.share()`, which std's `Share` doesn't make `pub`: copies happen without it),
   found by `repo::examples` (2026-12-06).
@@ -714,11 +713,16 @@ they may come from that.
   among its uses: `rndr` was checked with no `wgpu` before it, and had one of its own, which the program
   then saw rather than cui's. They're followed now; `a_library_only_a_module_of_another_uses_is_one_library`
   in `crates/tools/cli/tests/cli.rs`.
-- [ ] **`packages/wgpu` doesn't check as the root** (`som check packages/wgpu`): 156 errors, every one a
+- [x] **`packages/wgpu` didn't check as the root** (`som check packages/wgpu`): every
   `WGPUBufferDescriptor::INIT` and the like not found, the constants made of `webgpu.h`'s
-  `WGPU_*_INIT` macros. It checks when a program or another library uses it, so it's how the
-  header is imported when the library is the root. `repo::libs::wgpu` in `tests` is ignored until
-  this is fixed.
+  `WGPU_*_INIT` macros. The file clang works them out from is in the temporary directory, and
+  included the header by the relative path it was found at. It's included by its absolute path
+  (2026-12-22); `a_macro_making_a_struct_is_its_constant_from_a_relative_path` in
+  `crates/driver/tests/headers.rs`.
+- [ ] **A header's constants clang couldn't work out are left out silently.** `clang::probe` gives
+  nothing if its run fails altogether, so the import is cached without them and each use is
+  "cannot find variable". Expected: a run that can't read the header is an error, as it is for
+  `syntax_tree`.
 
 ### Found putting CUI on the web and chasing a crash (2026-12-05)
 

@@ -629,7 +629,7 @@ fn pulled_by(pull: Pull, index: usize, me: Body, j: usize, other: Mass) -> Pull 
 /// its nearest of the step before if they hold together. The others are gone through a tile
 /// at a time in memory the group shares (`gpu::tiled`), only their `Mass`.
 fn advance(index: usize, bodies: &gpu::Buffer<Body>, step_s: f32, visual_step_s: f32) -> Body {
-    let me = bodies.get(index)
+    let me = bodies.clamped(index)
     let start = Pull { force: star_pull(me), nearest: Near::Nothing, apart: 1.0e12 }
     let mass = (b: Body) => Mass { at: b.pos, mass: b.mass }
     let pull = gpu::tiled(
@@ -638,7 +638,7 @@ fn advance(index: usize, bodies: &gpu::Buffer<Body>, step_s: f32, visual_step_s:
         start
         (pull: Pull, j: usize, other: Mass) => pulled_by(pull, index, me, j, other)
     )
-    let partner = bodies.get(me.nearest.body() else index)
+    let partner = bodies.clamped(me.nearest.body() else index)
     advanced(index, me, partner, pull.force, pull.nearest, step_s, visual_step_s)
 }
 
@@ -688,8 +688,11 @@ fn splat(cells: &Cells, g: Grid, dot: Dot) {
         for x in columns.x..columns.y {
             let light = dot_light(point(x, y) - dot.at, dot.across, dot.shine, dot.power, dot.lit_by, dot.roundness)
             if light > 0.0 {
-                cells.light.add(cell(g, x, y), light)
-                cells.tinted.add(cell(g, x, y), light * dot.tint)
+                let i = cell(g, x, y)
+                if i < cells.light.len && i < cells.tinted.len {
+                    cells.light.add(i, light)
+                    cells.tinted.add(i, light * dot.tint)
+                }
             }
         }
     }
@@ -705,8 +708,9 @@ fn cast_shadow(cells: &Cells, g: Grid, at: Vec2, across: f32, away: Vec2) {
     for y in rows.x..rows.y {
         for x in columns.x..columns.y {
             let dark = shadow_at(point(x, y) - at, across, away)
-            if dark > 0.0 {
-                cells.shadow.max(cell(g, x, y), dark)
+            let i = cell(g, x, y)
+            if dark > 0.0 && i < cells.shadow.len {
+                cells.shadow.max(i, dark)
             }
         }
     }
@@ -720,8 +724,9 @@ fn cast_lens(cells: &Cells, g: Grid, at: Vec2, across: f32) {
     for y in rows.x..rows.y {
         for x in columns.x..columns.y {
             let bend = lens_at(point(x, y) - at, across)
-            if bend > 0 {
-                cells.lens.max(cell(g, x, y), bend)
+            let i = cell(g, x, y)
+            if bend > 0 && i < cells.lens.len {
+                cells.lens.max(i, bend)
             }
         }
     }
@@ -828,7 +833,7 @@ fn main() {
         let t = window.time()
         let seen_s = t - laid_s
         gpu.clear(&mut cells)
-        gpu.each(BODIES, (i) => {
+        gpu.each(now.len, (i) => {
             let body = now.get(i)
             if body.shown > 0.0 {
                 count_body(&cells, grid, i as u32, body, seen_s)
@@ -844,14 +849,16 @@ fn main() {
             // The lens: how far and which way the cell at `p` says the dust is moved.
             let mut q = p
             let lensed = grid.area.index((cell_index(grid, p) + vec2(0.5)).floor() as Vec2i)
-            if lensed != none {
+            if lensed != none && lensed < cells.lens.len {
                 q = p + lens_moves(cells.lens.get(lensed)) / grid.cells_per_px
             }
             // The four cells round `q`, blended.
             let mut sum = vec3(0.0)
             for corner in grid.area.around(cell_index(grid, q)) {
                 let i = corner.index else continue
-                sum = sum + vec3(cells.light.get(i), cells.tinted.get(i), cells.shadow.get(i)) * corner.weight
+                if i < cells.light.len && i < cells.tinted.len && i < cells.shadow.len {
+                    sum = sum + vec3(cells.light.get(i), cells.tinted.get(i), cells.shadow.get(i)) * corner.weight
+                }
             }
             let dust = dust_colour(sum.x, sum.y, sum.z)
             let k = grid.reach_px / OUTER_RADIUS
