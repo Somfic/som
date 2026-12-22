@@ -1648,3 +1648,8 @@ False errors (safe, but rejected):
 - [ ] **`impl<T: Copy> Copy for Column<T>` isn't known of a `T: Copy` in generic code**: in `impl<T: Copy> Table<T> { fn first(&self) -> Column<T> = .columns[0] }`
       with `columns: [Column<T>; 2]`, it's "cannot move `self.columns[_]` out of a reference". An `[T; 2]` there is copied fine. So `Matrix`'s functions are written per
       type (`@for T in [f32, f64]` in `std/data/matrix.som`) and not with bounds (`T: Default + Add + Multiply + Copy`), as `Vector`'s operators are.
+
+### Found porting ssa's `orbit` (2026-12-22)
+
+- [ ] **An array can't be taken apart by a pattern**: `let [x, y, z] = place` with `place: [f64; 3]`, and `for [t, x, y] in ROWS`, are "expected identifier, found `[`",
+      where a tuple's `let (x, y) = …` works. The length is in the type, so it can be checked. Written as `row[0]`, `row[1]` (`~/tria/packages/orbit/tests.som`).
