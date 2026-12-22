@@ -1,0 +1,21 @@
+// expect: exit 26
+
+/// `array_of` makes an array from its places, of values that move too, and as long as what it's
+/// given to says; while compiling as well.
+struct Name { text: string }
+
+fn squares() -> [usize; 4] = array_of(i => i * i)
+@const SQUARES = squares()
+
+fn length(k: usize) -> usize = k
+fn names(k: usize) -> [Name; @length(k)] = array_of(i => Name { text: "name {i}" })
+@const NAMES = names(3)
+
+fn main() -> i32 {
+    let words: [string; 2] = array_of(i => "w{i}")
+    if words[1] != "w1" return 1
+    let mut total: usize = 0
+    for name in &NAMES { total += name.text.len }
+    for n in SQUARES { total += n }
+    total as i32 - 4 + NAMES.len as i32 - 6 + 1
+}

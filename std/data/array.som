@@ -33,6 +33,19 @@ impl<T, N: usize> Drop for ArrayIntoIter<T, N> {
     }
 }
 
+/// An array of what `make` gives for each place, `0`, `1`, … in that order: as long as where it
+/// goes says, `let squares: [usize; 4] = array_of(i => i * i)`. Unlike `[value; 4]`, its values
+/// needn't copy.
+@contract make(i) => i < N
+pub fn array_of<T, N: usize, F: fn(usize) -> T>(make: F) -> [T; N] {
+    let mut made: [T; N] = mem::zeroed()
+    let mut into = &mut made as *T
+    for i in 0..N {
+        into.put(i, make(i))
+    }
+    made
+}
+
 impl<T> Sized for [T] {
     /// How many values it has: its built-in length.
     prop len: usize = .len

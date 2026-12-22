@@ -49,6 +49,8 @@ Each point has its section in `docs/tour.md`.
   plain functions called with `@`.
 - `struct Row { @for c in @columns("a.csv") { @ident(c.name): @ident(c.kind), } }`: an `@for` among items, fields,
   variants or members goes through a list written out, or one worked out while compiling.
+- `[value; 4]` copies `value`. `array_of(i => make(i))` makes an array of values that move, as long as where it
+  goes says: `let names: [string; 4] = array_of(i => "n{i}")`.
 - `@Copy @Eq @Hash` above a struct, not `#[derive]`. A struct moves and doesn't compare until
   marked.
 - `any Trait`, not `dyn Trait`. Closures are written `(x) => …` or `x => …`, and a capturing

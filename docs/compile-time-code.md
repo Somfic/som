@@ -663,7 +663,7 @@ struct Person {
 
 The list is an array or a `List` (which only has to last while compiling) of text, whole
 numbers, `bool`s, or structs of those. In the body `c` is written as its value, `c.name` as that
-field's. `tests/corpus/const_eval/struct_from_a_csv` is the whole program.
+field's, in text too: `"{c.name}"`. `tests/corpus/const_eval/struct_from_a_csv` is the whole program.
 
 - *Loading twice.* What the list is decides what there is to check, and the list is itself
   checked and run. So the program is loaded without the copies, the lists are worked out in it,
@@ -672,8 +672,7 @@ field's. `tests/corpus/const_eval/struct_from_a_csv` is the whole program.
 - *Errors.* Without the copies, whatever uses them is wrong. Lowering what a list runs stops at a
   function with an error in it (`lower_inits_around`), and only those errors are said. A list
   that needs what's made from it is so an error where it uses it: `Row` has no field `a` yet.
-- *Not done.* A value inside text in the body, `"{c.name}"`, isn't written out; an enum as an
-  element isn't either.
+- *Not done.* An enum as an element.
 
 ### 4.7c Attributes: impls for every marked type, `@fields` and `@pub_fields`
 

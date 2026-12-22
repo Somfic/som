@@ -49,8 +49,8 @@ impl Parser<'_> {
         if members {
             return true;
         }
-        // Past `@for name in`, then what it loops over, to the body's `{`.
-        let mut n = 3;
+        // Past `name in` or `(i, name) in`, then what it loops over, to the body's `{`.
+        let mut n = 1;
         let mut depth = 0;
         loop {
             match self.peek_nth(n) {
@@ -133,6 +133,17 @@ impl Parser<'_> {
                         layout: token.layout.clone(),
                         variant: None,
                     });
+                } else if token.kind == TokenKind::Text {
+                    match text_with(token, &name, element, index.as_ref(), i) {
+                        Ok(text) => written.push(text.unwrap_or_else(|| token.clone())),
+                        Err((message, hint)) => {
+                            self.error_at(token.span.clone(), message, hint);
+                            self.tokens.drain(start..past);
+                            self.pos = start;
+                            self.skip_trivia();
+                            return;
+                        }
+                    }
                 } else {
                     written.push(token.clone());
                 }
@@ -469,6 +480,96 @@ fn value_at(
             None => return Err((msg!["the element has no field ", code(name)], has())),
         }
         at = named + 1;
+    }
+}
+
+/// Text token `token` as it is in the copy for the `i`th element: `{c.name}` in it is what that
+/// is, and so are `c` and the index in its other `{…}` values. `None` if that changes nothing.
+fn text_with(
+    token: &Token,
+    name: &Ident,
+    element: &Copied,
+    index: Option<&Ident>,
+    i: usize,
+) -> Result<Option<Token>, (som_base::Message, som_base::Message)> {
+    let raw = crate::cursor::unquoted(&token.text);
+    if !raw.contains('{') {
+        return Ok(None);
+    }
+    let mut out = String::new();
+    let mut changed = false;
+    for part in som_lexer::text_parts(raw) {
+        let range = match part {
+            som_lexer::TextPart::Value(range) => range,
+            som_lexer::TextPart::Literal(range) | som_lexer::TextPart::Brace(range) => {
+                out.push_str(&raw[range]);
+                continue;
+            }
+            // Said where the text is first read.
+            _ => return Ok(None),
+        };
+        let tokens: Vec<Token> = (lex(Arc::new(Source::from_raw(&raw[range]))).into_iter())
+            .filter(|t| t.kind != TokenKind::Eof)
+            .collect();
+        let mut value = String::new();
+        let mut at = 0;
+        // Text that's all of the value is part of the text around it.
+        let mut whole = None;
+        while at < tokens.len() {
+            let t = &tokens[at];
+            let first = significant(&tokens, 0) == Some(at);
+            at += 1;
+            let is = |n: &Ident| t.kind == TokenKind::Ident && *t.text == *n.name;
+            if is(name) {
+                changed = true;
+                match element {
+                    Copied::Tokens(tokens) => value.extend(tokens.iter().map(|t| &*t.text)),
+                    Copied::Value(element) => {
+                        let (text, past) = value_at(element, &tokens, at)?;
+                        at = past;
+                        if first && text.starts_with('"') && significant(&tokens, at).is_none() {
+                            whole = Some(crate::cursor::unquoted(&text).to_string());
+                        }
+                        value.push_str(&text);
+                    }
+                }
+            } else if index.is_some_and(is) {
+                changed = true;
+                value.push_str(&i.to_string());
+            } else if t.kind == TokenKind::Text
+                && let Some(inner) = text_with(t, name, element, index, i)?
+            {
+                changed = true;
+                value.push_str(&inner.text);
+            } else {
+                value.push_str(&t.text);
+            }
+        }
+        match whole {
+            Some(text) => out.push_str(&text),
+            None => {
+                out.push('{');
+                out.push_str(&value);
+                out.push('}');
+            }
+        }
+    }
+    Ok(changed.then(|| text_token(&out, token)))
+}
+
+/// `text`, written in place of text token `token`. It has a source of its own, since a value in
+/// text is read from where the text is.
+fn text_token(text: &str, token: &Token) -> Token {
+    let text = format!("\"{text}\"");
+    // In the same file, which what's private to it can be used from.
+    let file = token.span.source.identifier().to_string();
+    let source = Arc::new(Source::from_raw_at(text.as_str(), file));
+    Token {
+        kind: TokenKind::Text,
+        span: Span::from_range(0..text.len(), source),
+        layout: None,
+        text: text.into(),
+        variant: None,
     }
 }
 
@@ -1010,8 +1111,7 @@ fn annotation_of(body: &[Token], at: usize, element: &Ident) -> Option<(usize, S
 }
 
 /// Text token `quoted` as it is in a copy: `{@name(f)}` in it is the element's name, and
-/// `f` in its other `{…}` values the element. `None` if that changes nothing. It gets a
-/// source of its own, since a value in text is read from where the text is.
+/// `f` in its other `{…}` values the element. `None` if that changes nothing.
 fn text_copy(
     token: &Token,
     element: &Ident,
@@ -1071,17 +1171,7 @@ fn text_copy(
     if !changed {
         return None;
     }
-    let text = format!("\"{out}\"");
-    // In the same file, which what's private to it can be used from.
-    let file = token.span.source.identifier().to_string();
-    let source = Arc::new(Source::from_raw_at(text.as_str(), file));
-    Some(Token {
-        kind: TokenKind::Text,
-        span: Span::from_range(0..text.len(), source),
-        layout: None,
-        text: text.into(),
-        variant: None,
-    })
+    Some(text_token(&out, token))
 }
 
 /// For `@leaves(T)`: the path to each of struct `s`'s fields, `prefix` first, going into the

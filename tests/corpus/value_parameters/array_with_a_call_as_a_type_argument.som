@@ -1,0 +1,16 @@
+// expect: exit 27
+
+use som::mem
+
+/// An array type whose length is a call can be a type argument. `a < @f(3) && b > (c)` is still
+/// two comparisons.
+fn double(n: usize) -> usize = n * 2
+
+fn zeroes<T>(n: usize) -> [T; @double(n)] = mem::zeroed < [T; @double(n)] > ()
+
+fn between(a: usize, b: usize) -> bool = a < @double(3) && b > (1)
+
+fn main() -> i32 {
+    let size = mem::size_of < [u8; @double(8)] > () + zeroes<i32>(5).len
+    if between(1, 2) && !between(6, 2) { size as i32 + 1 } else { 0 }
+}

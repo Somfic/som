@@ -348,6 +348,9 @@ impl<'l, 'a> FnBuilder<'l, 'a> {
         let value = self.value_of(param);
         match self.l.mir.types.get(value) {
             Ty::Value(value) => value.clone(),
+            // A call in a type that isn't worked out yet, `@count(path)`: it's noted, and all of
+            // this lowered again once it is.
+            Ty::Error => Value::Int(0),
             _ => unreachable!("value parameters stand for values"),
         }
     }

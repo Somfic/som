@@ -3,7 +3,6 @@
 /// A struct whose fields are a file's columns: the `@for` among them goes through what
 /// `columns` gives, worked out while compiling. The rows are read then too.
 use som::io
-use som::mem
 
 struct Person {
     @for c in @columns("people.csv") { @ident(c.name): @ident(c.kind) }
@@ -62,14 +61,7 @@ fn count(path: string) -> usize = lines(path).len - 1
 /// The rows of the file at `path`, whose columns are `T`'s fields, in order.
 fn table<T>(path: string) -> [T; @count(path)] {
     let lines = lines(path)
-    let mut rows: [T; @count(path)] = mem::zeroed()
-    for i in 0..rows.len {
-        let mut made = row<T>(&(lines.get(i + 1) else @impossible).split(&","))
-        mem::swap(&mut rows[i], &mut made)
-        // The zeroes that were there: nothing to drop.
-        mem::forget(made)
-    }
-    rows
+    array_of(i => row<T>(&(lines.get(i + 1) else @impossible).split(&",")))
 }
 
 fn row<T>(cells: &List<string>) -> T {

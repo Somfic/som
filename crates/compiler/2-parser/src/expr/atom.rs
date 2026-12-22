@@ -698,13 +698,53 @@ impl Parser<'_> {
         Some(callee)
     }
 
+    /// How far ahead what's after the call at `n`, `@f(a, b)`, is.
+    fn past_call(&self, mut n: usize) -> Option<usize> {
+        let mut depth = 0usize;
+        loop {
+            match self.peek_nth(n) {
+                TokenKind::OpenParen => depth += 1,
+                TokenKind::CloseParen => {
+                    depth = depth.checked_sub(1)?;
+                    if depth == 0 {
+                        return Some(n + 1);
+                    }
+                }
+                TokenKind::Eof | TokenKind::OpenBrace | TokenKind::CloseBrace => return None,
+                _ => {}
+            }
+            n += 1;
+        }
+    }
+
     /// How far ahead the `>` closing type arguments that open at `n` (a `<`) is, plus one;
     /// `None` if what's there can't be type arguments, as in `a < b`.
     pub(crate) fn past_type_args(&self, mut n: usize) -> Option<usize> {
         let mut depth = 0;
+        // Inside an array type's brackets.
+        let mut brackets = 0usize;
         loop {
             match self.peek_nth(n) {
                 TokenKind::LessThan => depth += 1,
+                TokenKind::OpenBracket => brackets += 1,
+                TokenKind::CloseBracket => brackets = brackets.checked_sub(1)?,
+                // `[T; @count(path)]`, or `f<@count(path)>`: a call that's all of an argument,
+                // as it isn't in `a < @f(b) && c > (d)`.
+                TokenKind::Builtin if self.at_comptime_call(n) => {
+                    let first = matches!(
+                        self.peek_nth(n.checked_sub(1)?),
+                        TokenKind::LessThan | TokenKind::Comma
+                    );
+                    n = self.past_call(n)?;
+                    let last = matches!(
+                        self.peek_nth(n),
+                        TokenKind::GreaterThan | TokenKind::Comma
+                    );
+                    if brackets == 0 && !(first && last) {
+                        return None;
+                    }
+                    continue;
+                }
                 TokenKind::GreaterThan => {
                     depth -= 1;
                     if depth == 0 {
@@ -719,8 +759,6 @@ impl Parser<'_> {
                 | TokenKind::AndAnd
                 | TokenKind::Mut
                 | TokenKind::Question
-                | TokenKind::OpenBracket
-                | TokenKind::CloseBracket
                 | TokenKind::Semicolon
                 | TokenKind::Int
                 | TokenKind::True

@@ -1,0 +1,23 @@
+// expect: exit 0
+
+/// An `@for` around items writes its element, and its place, out in text too.
+struct Unit { name: string, size: i32 }
+
+fn units() -> [Unit; 2] = [Unit { name: "gram", size: 1 }, Unit { name: "\"kilo\" {{x}}", size: 1000 }]
+
+fn same(text: string) -> string = text
+
+@for (i, u) in @units() {
+    fn @ident("unit_", i)(n: i32) -> string = "{i}: {u.name} {u.size * n} {same("<{u.name}>")} {{u}}"
+}
+
+@for (i, T) in [u8, u16] {
+    fn @ident("most_", i)() -> string = "{i}: {T::MAX}"
+}
+
+fn main() -> i32 {
+    if unit_0(2) != "0: gram 2 <gram> {{u}}" return 1
+    if unit_1(2) != "1: \"kilo\" {{x}} 2000 <\"kilo\" {{x}}> {{u}}" return 2
+    if most_0() != "0: 255" || most_1() != "1: 65535" return 3
+    0
+}
