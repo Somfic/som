@@ -85,6 +85,8 @@ pub enum Found {
         /// The `while`'s condition.
         condition: Option<String>,
     },
+    /// `f()?` where `f` never fails: there's nothing to pass on. The span is the `?`.
+    NeedlessTry { span: Span, func: String },
     /// `a +% b` or `a -| b` where the plain `a + b` never goes past an end of its type: the
     /// same, with the stop for a mistake. The span is the operator.
     NeedlessWrap {
@@ -121,7 +123,8 @@ impl Found {
             | Found::NeedlessClamp { span, .. }
             | Found::NeverTaken { span, .. }
             | Found::NeverEnds { span, .. }
-            | Found::NeedlessWrap { span, .. } => span,
+            | Found::NeedlessWrap { span, .. }
+            | Found::NeedlessTry { span, .. } => span,
         }
     }
 }
@@ -545,6 +548,16 @@ impl Prover<'_> {
         }
     }
 
+    /// `call?`, `id`: noted where `call` is of a function that never fails.
+    pub(crate) fn note_propagate(&mut self, id: Id<Expr>, call: Id<Expr>) {
+        if self.quiet || self.trying > 0 {
+            return;
+        }
+        if let Some(func) = self.never_fails(call) {
+            self.needless_tries.insert(id, func);
+        }
+    }
+
     /// The function `call` calls, if it gives a `T!` and never fails: one of the program's own,
     /// which says nothing of what it fails with, and implements no trait's method.
     fn never_fails(&self, call: Id<Expr>) -> Option<Id<Func>> {
@@ -862,6 +875,22 @@ impl Prover<'_> {
                     "",
                 ),
                 span,
+            });
+        }
+        for (&id, &func) in &self.needless_tries {
+            let Expr::Propagate(inner) = self.ast.exprs[id] else {
+                continue;
+            };
+            let (whole, call) = (self.ast.exprs.span(id), self.ast.exprs.span(inner));
+            let from = call.start_offset + call.length;
+            let mark = whole.start_offset + whole.length;
+            found.push(Found::NeedlessTry {
+                span: Span::from_range(
+                    from + (whole.source.content()[from..mark].len()
+                        - whole.source.content()[from..mark].trim_start().len())..mark,
+                    whole.source.clone(),
+                ),
+                func: self.ast.funcs[func].name.name.to_string(),
             });
         }
         for (&id, _) in self.wraps_kept.iter().filter(|&(_, &so)| so) {

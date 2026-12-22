@@ -531,3 +531,21 @@ fn a_wrapping_or_saturating_operator_that_never_goes_past_an_end_is_plain() {
     assert!(fixed.contains("x += 1\n"), "{fixed}");
     assert!(fixed.contains("h *% 31 +% c") && fixed.contains("i +| 1"), "{fixed}");
 }
+
+#[test]
+fn a_question_mark_of_a_function_that_never_fails_has_nothing_to_pass_on() {
+    // Not of one that can fail; and with no fix, as removing it
+    // leaves a `T!`.
+    let source = "fn plain(n: i32) -> i32! = n + 1\n\
+                  fn checked(n: i32) -> i32! {\n\
+                      if n < 0 { fail \"below zero\" }\n\
+                      n\n\
+                  }\n\
+                  fn both(n: i32) -> i32! {\n\
+                      let a = plain(n)?\n\
+                      let b = checked(n)?\n\
+                      a + b\n\
+                  }\n\
+                  fn main() -> i32 = both(1) else 0\n";
+    assert_eq!(found(source), ["hint NeedlessTry 7:?"]);
+}

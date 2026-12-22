@@ -195,7 +195,8 @@ impl<'a> Passes<'a> {
             som_prove::findings::Found::NeedlessElse {
                 never_fails: Some(name),
                 ..
-            } => (ast.funcs.iter()).any(|(f, func)| {
+            }
+            | som_prove::findings::Found::NeedlessTry { func: name, .. } => (ast.funcs.iter()).any(|(f, func)| {
                 f.unit() == ast.unit
                     && *func.name.name == **name
                     && unseen.any_in(ast.funcs.span(f))
