@@ -44,6 +44,14 @@ impl Parser<'_> {
             _ if self.at_builtin(Builtin::For) => self.parse_settled_for(),
             _ if self.at_builtin(Builtin::If) => self.parse_settled_if(),
             _ if self.at_builtin(Builtin::Parallel) => self.parse_parallel_for(),
+            _ if self.at_builtin(Builtin::Variant) => {
+                self.eat_variant();
+                return match self.peek() {
+                    TokenKind::If => self.parse_if_stmt(),
+                    TokenKind::Match => self.parse_braced_stmt(),
+                    _ => self.parse_stmt_or_expr(),
+                };
+            }
             TokenKind::Break => self.parse_break(),
             TokenKind::Continue => self.parse_continue(),
             TokenKind::Return => self.parse_return(),
@@ -669,9 +677,14 @@ impl Parser<'_> {
 
     /// An `if` after its `if` (or another language's `elif`), which started at `start`.
     fn parse_if_rest(&mut self, start: Span, value: bool) -> Option<IfParts> {
+        let variant = std::mem::take(&mut self.variant);
         let condition = match self.at(TokenKind::Let) {
             true => self.if_let(&start)?,
             false => self.parse_condition()?,
+        };
+        let condition = match variant {
+            true => self.picks_variant(condition),
+            false => condition,
         };
         let errors = self.errors.len();
         let then = self.parse_branch("the if body", value, Some(condition))?;
@@ -691,6 +704,7 @@ impl Parser<'_> {
         } else if !self.eat(TokenKind::Else) {
             None
         } else if self.at(TokenKind::If) {
+            self.variant = variant;
             Some(Else::If(Box::new(self.parse_if_parts(value)?)))
         } else if self.eat_foreign_else_if() {
             Some(Else::If(Box::new(

@@ -154,6 +154,10 @@ pub fn lane() -> usize {
 /// Which group this thread is in: its first thread's index over `GROUP`.
 pub fn group() -> usize = on_gpu()
 
+/// `value`, a uniform that picks which version of the shader is run: what `@variant if u.shadows { … }` and `@variant match u.kind { … }` go by, and written by them. The shader is
+/// compiled once for each value it's drawn with, and only has the code of the way that goes. A `bool`, a `u32` or an `i32`.
+pub fn variant<T>(value: T) -> T = value
+
 /// Waits for every thread of the group to get here, and for what each put in `Shared` memory
 /// before it to be there for all. Every thread of the group has to reach it, the same number
 /// of times: not in an `if` only some take, or a loop only some go round.

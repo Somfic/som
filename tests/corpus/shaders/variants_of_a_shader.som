@@ -1,0 +1,33 @@
+// expect: exit 0
+
+/// `@variant` before an `if` or a `match`: each uniform it goes by is a constant given when the shader's pipeline is made, and the WGSL says which words of the uniform buffer they are.
+/// Made with none, it reads the uniforms.
+use som::gpu
+
+struct Lit { pub sun: Vec3, pub shadows: bool, pub lamps: bool, pub kind: u32 }
+
+fn lamps(u: &Lit) -> f32 = @variant if u.lamps && !u.shadows { 0.5 } else { 0.0 }
+
+fn shade(frag: Fragment, u: &Lit) -> Vec4 {
+    let mut light = u.sun.x + lamps(u)
+    @variant if u.shadows { light = light * frag.uv.x } else if u.lamps { light += 1.0 }
+    @variant match u.kind {
+        0 => { light = light * 2.0 }
+        1 => { light = light.sin() }
+        _ => {}
+    }
+    vec4(light, light, light, 1.0)
+}
+
+fn main() -> i32 {
+    let wgsl = gpu::fragment(shade)
+    // `sun` is words 0 to 2, and the rest one each after it.
+    if !wgsl.contains(&"// variants: ") { return 1 }
+    if !wgsl.contains(&"@id(0) override som_general: u32 = 1u;") { return 2 }
+    if !wgsl.contains(&"@id(3) override") || wgsl.contains(&"@id(4) override") { return 3 }
+    for word in [" 3", " 4", " 5"] { if !wgsl.contains(&word) { return 4 } }
+    // On the CPU, an `if` as any other.
+    let lit = Lit { sun: vec3(0.0, 0.0, 0.0), shadows: false, lamps: true, kind: 0 }
+    if lamps(&lit) != 0.5 { return 5 }
+    0
+}

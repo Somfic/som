@@ -1031,6 +1031,19 @@ while window.frame() {
 }
 ```
 
+A shader pays for all the code in it, on some GPUs even for an `if` it never takes. `@variant` before an `if` or a `match` compiles it once for each way it goes, with only that way's code:
+
+```som
+struct Ground { sea: bool, kind: u32 }
+
+fn shade(frag: Fragment, ground: &Ground) -> Color {
+    @variant if ground.sea { return waves(frag) }
+    @variant match ground.kind { 0 => rock(frag), 1 => sand(frag), _ => grass(frag) }
+}
+```
+
+Which version it is, is picked for each draw, before the GPU starts, by what the program gave its uniforms. So it goes by uniforms, whole numbers or `bool`s, with `!`, `&&` and `||`: what differs from pixel to pixel is an error. A version is made the first time it's drawn with. Past 64 of one shader, one with all of the code does for the rest, and the program says so. On the CPU it's an `if` as any other.
+
 ## 25. All together: guess a number
 
 A complete program: random numbers seeded with the time from C (`extern "c"`, which makes the C library available as `c::…`), reading input, optionals and a loop.

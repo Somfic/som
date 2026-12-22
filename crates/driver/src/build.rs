@@ -369,6 +369,9 @@ pub const WASM_RUNNER: &str = "node";
 /// The environment variable `som test --filter` sets: the tests run are those with it in their name (`std/testing.som`).
 pub const TEST_FILTER_VAR: &str = "SOM_TEST_FILTER";
 
+/// The environment variable that says which program to start for each test (`std/testing.som`), rather than fork.
+const TEST_PROGRAM_VAR: &str = "SOM_TEST_PROGRAM";
+
 /// The script node runs it with.
 const RUN_WASI: &str = include_str!("run_wasi.mjs");
 
@@ -391,6 +394,10 @@ pub fn command(checked: &Checked, executable: &Path, args: &[String]) -> Command
     }
     let mut cmd = Command::new(executable);
     cmd.args(args);
+    // Metal's compiler answers no process that was only forked, as a test's is.
+    if checked.toolchain.target.os() == toolchain::Os::MacOs && !checked.libraries.is_empty() {
+        cmd.env(TEST_PROGRAM_VAR, executable);
+    }
     // A profiled program's trace goes beside it, in `.build/`, not where it's run from.
     if checked.toolchain.profiling && std::env::var_os(PROFILE_TRACE_VAR).is_none() {
         cmd.env(PROFILE_TRACE_VAR, profile_trace(checked, executable));

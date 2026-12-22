@@ -32,6 +32,10 @@ impl Parser<'_> {
             _ if self.at_comptime_call(0) => self.parse_comptime_call(&start),
             _ if self.at_builtin(Builtin::Const) => self.parse_const_expr(&start),
             _ if self.at_builtin(Builtin::Task) => self.parse_task(&start),
+            _ if self.at_builtin(Builtin::Variant) => {
+                self.eat_variant();
+                self.parse_atom()
+            }
             kind if is_prefix_op(kind) => self.parse_unary(kind, &start),
             _ if self.at_each() => {
                 self.advance();

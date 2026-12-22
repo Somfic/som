@@ -69,6 +69,8 @@ Each point has its section in `docs/tour.md`.
   once, `none` until then; `job.wait()` waits; dropping it says it isn't wanted, so keep it. What it's given
   is moved in and has to be `Parallel` and `Owned` (no reference in it): share with an `Arc`. `use som::task`
   is only needed to write the type, `Job<Mesh>`.
+- In a shader, `@variant if u.sea { … }` and `@variant match u.kind { … }` compile a version for each way, picked
+  per draw by the uniform: only `bool`, `u32` and `i32` uniforms, joined with `!`, `&&`, `||`. It's a plain `if` on the CPU.
 - C: `use extern "name"` reads the header into som, and `extern "c"` gives the C library as `c::`.
 
 ## Checking

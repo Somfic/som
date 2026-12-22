@@ -1,0 +1,195 @@
+//! The versions of a shader or kernel that `@variant` makes: which uniforms pick one, and which it was made for.
+
+use som::gpu
+use som::io
+
+/// How many versions of one are made: past them, one that has every way's code in it and reads the uniforms does for the rest.
+mod @const MOST_VERSIONS: usize = 64
+
+/// What the line of a shader's WGSL starts with that says which words of its uniforms pick its version, as the compiler writes it.
+@const SAID: string = "// variants:"
+
+/// Which words of the uniforms pick a version, in order.
+@Copy
+mod struct Picking { words: [u32; 16], mod count: usize }
+
+/// What a version is made for: a value for each that picks it, or `general`, for any.
+@Copy
+mod struct Version { values: [u32; 16], mod general: bool }
+
+impl Picking {
+    mod fn none_at_all() -> Picking = Picking { words: [0; 16], count: 0 }
+
+    /// What `wgsl` says.
+    mod fn of(wgsl: string) -> Picking {
+        let mut picking = Picking::none_at_all()
+        for line in wgsl.split(&"\n") {
+            // It's said before anything of the shader's own.
+            if !line.starts_with(&"//") { break }
+            if !line.starts_with(&SAID) { continue }
+            for word in line.split(&" ") {
+                let at = u32::parse(word) else continue
+                picking.add(at)
+            }
+        }
+        picking
+    }
+
+    fn add(&mut self, word: u32) {
+        for i in 0..16 { if i < .count && .words[i] == word { return } }
+        if .count >= 16 { @fail("more than 16 uniforms pick the version of one shader") }
+        .words[.count] = word
+        .count += 1
+    }
+
+    /// What picks either of two shaders drawn together.
+    mod fn with(&self, other: &Picking) -> Picking {
+        let mut both = *self
+        for i in 0..16 { if i < other.count { both.add(other.words[i]) } }
+        both
+    }
+
+    /// The version for the uniforms in `packing`.
+    mod fn version(&self, packing: &Packing) -> Version {
+        let mut version = Version { values: [0; 16], general: false }
+        for i in 0..16 { if i < .count { version.values[i] = packing.words.get(.words[i] as usize) else 0 } }
+        version
+    }
+}
+
+impl Version {
+    mod fn general_one() -> Version = Version { values: [0; 16], general: true }
+
+    mod fn is(&self, other: &Version) -> bool {
+        if .general || other.general { return .general == other.general }
+        for i in 0..16 { if .values[i] != other.values[i] { return false } }
+        true
+    }
+
+    /// What a pipeline of a shader that `picking` picks is made with to be this version, which `all` picks: that shader's, and those of the one it's drawn with.
+    mod fn constants(&self, picking: &Picking, all: &Picking) -> Array<WGPUConstantEntry, 17> {
+        let mut constants: Array<WGPUConstantEntry, 17> = Array::empty()
+        if .general || picking.count == 0 { return constants }
+        constants.push(constant(0, 0))
+        for i in 0..16 {
+            for k in 0..16 {
+                if i < picking.count && k < all.count && all.words[k] == picking.words[i] {
+                    constants.push(constant(i + 1, .values[k]))
+                }
+            }
+        }
+        constants
+    }
+}
+
+/// The names of a shader's constants: their numbers.
+@const NAMES: [cstr; 17] = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16"]
+
+fn constant(which: usize, value: u32) -> WGPUConstantEntry = WGPUConstantEntry {
+    key: view(NAMES.get(which) else "0")
+    value: value as f64
+    ..WGPUConstantEntry::INIT
+}
+
+/// Says that the shader `wgsl` has more versions than are made.
+mod fn said_too_many(wgsl: string) {
+    let lines = wgsl.split(&"\n")
+    let first: string = Share::share(lines.get(0) else return)
+    io::println(
+        "wgpu: {MOST_VERSIONS} versions of a shader are made (`@variant`), and it's drawn with more: the rest with one that has all of its code. {first}"
+    )
+}
+
+@test
+fn a_shader_says_which_words_pick_its_version() {
+    let picking = Picking::of(
+        "// main.som:4\n// variants: 3 12\n@id(0) override som_general: u32 = 1u;\n// variants: 9"
+    )
+    assert(picking.count == 2 && picking.words[0] == 3 && picking.words[1] == 12, "{picking.count}")
+    assert(Picking::of("// main.som:4\nstruct A").count == 0, "none")
+}
+
+@test
+fn a_version_is_what_the_uniforms_hold() {
+    let picking = Picking::of("// a\n// variants: 1 2")
+    let mut packing = Packing::new()
+    for word in [7u32, 1, 0] { packing.word(word) }
+    let one = picking.version(&packing)
+    packing.words[0] = 9
+    assert(one.is(&picking.version(&packing)), "what doesn't pick it changes nothing")
+    packing.words[2] = 1
+    assert(!one.is(&picking.version(&packing)) && !one.is(&Version::general_one()), "what does, does")
+    let constants = one.constants(&Picking::of("// a\n// variants: 2"), &picking)
+    assert(constants.len == 2 && constants[1].value == 0.0, "only the shader's own: {constants.len}")
+}
+
+@Copy
+struct Asked { doubled: bool, kind: u32, added: f32 }
+
+fn asked_of(i: usize, asked: &Asked) -> f32 {
+    let mut x = i as f32 + asked.added
+    @variant if asked.doubled { x *= 2.0 }
+    @variant match asked.kind {
+        0 => {}
+        1 => { x += 100.0 }
+        _ => { x = -x }
+    }
+    x
+}
+
+@test
+fn each_version_of_a_kernel_does_what_its_uniforms_say() {
+    let mut gpu = Gpu::headless()
+    let mut items: gpu::Buffer<f32> = gpu.buffer(4)
+    // More than are made: the general one does the rest.
+    for round in 0..MOST_VERSIONS + 8 {
+        let asked = Asked { doubled: round % 2 == 1, kind: round as u32 / 2, added: round as f32 }
+        gpu.fill(&mut items, i => asked_of(i, &asked))
+        let mut made = [0.0f32; 4]
+        gpu.read(&items, &mut made)
+        for x, i in made { assert(x == asked_of(i, &asked), "{round}, {i}: {x}, not {asked_of(i, &asked)}") }
+    }
+    assert(gpu.kernels_loaded() == MOST_VERSIONS + 1, "{gpu.kernels_loaded()} versions")
+    // What doesn't pick a version makes none.
+    let asked = Asked { doubled: true, kind: 0, added: 1000.0 }
+    gpu.fill(&mut items, i => asked_of(i, &asked))
+    assert(gpu.kernels_loaded() <= MOST_VERSIONS + 2, "{gpu.kernels_loaded()} versions")
+}
+
+@Copy
+struct At { mod at: Vec2 }
+
+fn corner_at(corner: At, asked: &Asked) -> gpu::Vertex<f32> = gpu::Vertex {
+    position: vec4(corner.at.x, corner.at.y, 0.5, 1.0)
+    passed: 0.0
+}
+
+fn tinted(passed: f32, asked: &Asked) -> Color<Translucent> {
+    @variant if asked.doubled { return rgba(1.0, 0.0, 0.0, 1.0) }
+    rgba(0.0, 1.0, 0.0, 1.0)
+}
+
+@test
+fn a_material_is_built_for_what_it_will_be_drawn_with() {
+    let mut gpu = Gpu::headless()
+    let mesh = gpu.mesh(
+        &[At { at: vec2(-1.0, -1.0) }, At { at: vec2(3.0, -1.0) }, At { at: vec2(-1.0, 3.0) }]
+        &[0, 1, 2]
+    )
+    let mut material: Material<At, Asked, Color<Translucent>> = Material::new(corner_at, tinted)
+    let (one, other) = (Asked { doubled: false, kind: 0, added: 0.0 }, Asked { doubled: true, kind: 0, added: 0.0 })
+    material.build(&mut gpu, &[other, one, other])
+    assert(material.versions_made() == 0, "what it's drawn into isn't known")
+    for (asked, red) in [(one, 0.0f32), (other, 1.0), (one, 0.0)] {
+        // One each, as a second draw at the same depth is hidden by the first.
+        let mut picture: gpu::Texture<Color<Translucent>, gpu::Byte> = gpu.blank(4, 4)
+        material.draw(&mut gpu, &mut picture, &mesh, asked)
+        assert(material.versions_made() == 2, "{material.versions_made()} versions")
+        let mut seen: gpu::Buffer<f32> = gpu.buffer(1)
+        let shown = picture
+        gpu.fill(&mut seen, i => shown.sample_lod(vec2(0.5, 0.5), 0.0).r)
+        let mut made = [9.0f32]
+        gpu.read(&seen, &mut made)
+        assert(made[0] == red, "drawn {made[0]} red, not {red}")
+    }
+}

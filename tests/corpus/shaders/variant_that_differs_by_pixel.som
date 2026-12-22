@@ -1,0 +1,15 @@
+// expect: error Shader
+
+/// What picks a shader's version is known before it runs: what differs from pixel to pixel can't.
+use som::gpu
+
+struct Lit { pub sun: Vec3 }
+
+fn shade(frag: Fragment, u: &Lit) -> Vec4 {
+    let mut light = u.sun.x
+    let left = frag.uv.x < 0.5
+    @variant if left { light = 0.0 }
+    vec4(light, light, light, 1.0)
+}
+
+fn main() -> i32 = gpu::fragment(shade).len as i32

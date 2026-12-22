@@ -24,6 +24,7 @@ named_enum! {
         Weak = "@weak",
         Parallel = "@parallel",
         Task = "@task",
+        Variant = "@variant",
     }
 }
 
@@ -135,6 +136,13 @@ impl Builtin {
                  value in its place, `for x, i in` with where it is. It's done when the loop ends. \
                  What it reads from around it has to be `Parallel`, and it can't change any of \
                  that. `parallel::map` makes a list the same way."
+            }
+            Builtin::Variant => {
+                "Before an `if` or a `match` in a shader: a version of the shader is made for each \
+                 way it goes, with only that way's code in it, so what isn't taken costs nothing. \
+                 `@variant if u.shadows { … }`: what it goes by has to be a uniform, or a few with \
+                 `!`, `&&` and `||`, as the version is picked before anything is drawn. On the CPU \
+                 it's an `if` as any other."
             }
             Builtin::Task => {
                 "A call done beside the program, on another core: `let mut job = @task build(3)`. \

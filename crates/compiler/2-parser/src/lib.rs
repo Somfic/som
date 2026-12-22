@@ -15,6 +15,7 @@ mod report;
 mod std_call;
 mod stmt;
 mod task;
+mod variant;
 mod tuple;
 mod ty;
 
@@ -105,6 +106,8 @@ struct Parser<'a> {
     /// the first error's echo, so it isn't reported.
     in_recovery: bool,
     ctx: Context,
+    /// The `if` or `match` about to be read has an `@variant` before it.
+    variant: bool,
     /// The `pub` or `mod` just read, for the item, method or field after it to take.
     visibility: Visibility,
     wheres: PendingWheres,
@@ -142,6 +145,7 @@ impl<'a> Parser<'a> {
             errors: Vec::new(),
             in_recovery: false,
             ctx: Context::default(),
+            variant: false,
             visibility: Visibility::Private,
             wheres: PendingWheres::default(),
             when: MemberConditions::default(),

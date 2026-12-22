@@ -54,7 +54,7 @@ fn local_names(body: &som_mir::Body) -> Vec<String> {
     names
 }
 
-struct Body<'a> {
+pub(crate) struct Body<'a> {
     func: FuncId,
     body: &'a som_mir::Body,
     names: Vec<String>,
@@ -71,7 +71,7 @@ struct Body<'a> {
     /// local holding the index changes after.
     snapshots: BTreeMap<Local, Vec<(String, Local)>>,
     /// The statement being translated, for problems.
-    span: Span,
+    pub(crate) span: Span,
 }
 
 impl Body<'_> {
@@ -891,6 +891,24 @@ impl Body<'_> {
         t.is_handle(t.uniform_nodes[&path].ty).then_some(path)
     }
 
+    /// The path of the uniform `place` holds, itself or as a copy made of it to give to a call.
+    pub(crate) fn uniform_read(&self, t: &Translator, place: &Place) -> Option<String> {
+        if let Some(path) = self.uniform_path(t, place) {
+            return Some(path);
+        }
+        if !place.projection.is_empty() || self.body.locals[place.local].name.is_some() {
+            return None;
+        }
+        let mut given = (self.body.blocks.iter()).flat_map(|b| &b.stmts).filter_map(|s| match &s.kind {
+            StatementKind::Assign(to, value) if to.local == place.local => Some(value),
+            _ => None,
+        });
+        match (given.next(), given.next()) {
+            (Some(Rvalue::Use(Operand::Copy(from) | Operand::Move(from))), None) => self.uniform_read(t, from),
+            _ => None,
+        }
+    }
+
     fn uniform_path(&self, t: &Translator, place: &Place) -> Option<String> {
         let mut path = self.uniform.get(&place.local)?.clone();
         // A `Shared` local: the memory itself.
@@ -1178,6 +1196,9 @@ impl Body<'_> {
                 label: "it can fail here".into(),
                 hint: Some("the GPU can't stop the program, or say why".into()),
             });
+        }
+        if let (true, [value]) = (callee.name.starts_with(crate::variant::VARIANT), args) {
+            return self.variant(t, value);
         }
         // One of WGSL's own, from an `extern "wgsl"` block; any other extern function is C's.
         let builtin = match (callee.body.is_none(), t.mir.gpu.contains(&func)) {
