@@ -133,6 +133,9 @@ pub struct Toolchain {
     /// `--profile=<pattern>`: only the functions whose name holds `pattern` are timed (the frames
     /// and the GPU's passes still are). All of them with none.
     pub profile_only: Option<String>,
+    /// `--check-proofs`: what the prover showed is checked again as the program runs, and it
+    /// stops where the prover was wrong. Only lowering looks at it.
+    pub check_proofs: bool,
 }
 
 impl Default for Toolchain {
@@ -143,6 +146,7 @@ impl Default for Toolchain {
             library_dirs: Vec::new(),
             profiling: false,
             profile_only: None,
+            check_proofs: false,
         }
     }
 }

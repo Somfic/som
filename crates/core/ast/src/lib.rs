@@ -77,6 +77,10 @@ pub struct Ast {
     #[serde(skip)]
     #[units(keep)]
     pub profile_only: Option<String>,
+    /// Whether the program is built with `--check-proofs`: set by whoever loads it.
+    #[serde(skip)]
+    #[units(keep)]
+    pub check_proofs: bool,
     /// Whether a top-level `@if`'s condition holds on the system the program is built for,
     /// or `None` if it asks anything else: set by whoever loads the program. The branch it
     /// leaves out is never parsed.

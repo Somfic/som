@@ -85,8 +85,13 @@ jobs:
           key: corpus-${{ runner.os }}-${{ github.sha }}-${{ github.run_attempt }}
           restore-keys: corpus-${{ runner.os }}-
 
+      # The corpus is built with `--check-proofs`: an assertion for everything the prover
+      # relied on (each proven index, `@require` at a call, `@contract` at a return, `+ - *`
+      # that can't overflow, divisor that isn't 0). One that fires means the prover showed
+      # something false.
       - run: cargo test
         env:
+          SOM_CHECK_PROOFS: 1
           SOM_CORPUS_CACHE: ${{ runner.temp }}/som-corpus-cache
 
       # Saved even when tests fail: an entry is what a program did, not whether it passed.

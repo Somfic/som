@@ -65,7 +65,7 @@ pub fn lower_checked_with(
     save: bool,
 ) -> Result<(Mir, Vec<CheckedInstance>, Option<Saved>), Vec<InstanceErrors>> {
     let mut lowerer = Lowerer::new(ast, names, typed);
-    lowerer.cache = cache::Cache::new(saved, ast.profiling, save);
+    lowerer.cache = cache::Cache::new(saved, ast.profiling, ast.check_proofs, save);
     lowerer.run();
     if !lowerer.instance_errors.is_empty() {
         return Err(lowerer.instance_errors);
@@ -120,6 +120,7 @@ pub fn lower_inits(
 ) -> (Mir, Vec<FuncId>) {
     let mut lowerer = Lowerer::new(ast, names, typed);
     lowerer.prepare();
+    lowerer.proofs = false;
     let inits = consts.iter().map(|&c| lowerer.init(c, None)).collect();
     lowerer.finish();
     (lowerer.mir, inits)
@@ -130,6 +131,7 @@ pub fn lower_inits(
 pub fn lower_call(ast: &Ast, names: &Names, typed: &Typed, func: Id<Func>) -> (Mir, FuncId) {
     let mut lowerer = Lowerer::new(ast, names, typed);
     lowerer.prepare();
+    lowerer.proofs = false;
     let id = lowerer.instance(func, Vec::new());
     lowerer.finish();
     (lowerer.mir, id)
@@ -215,6 +217,9 @@ struct Lowerer<'a> {
     /// Lowering generic functions with stand-ins, for the borrow checker: a trait's method
     /// called on one has no implementation to be.
     stand_ins: bool,
+    /// Whether to assert what the prover showed (`--check-proofs`): not in what runs while
+    /// compiling, which has its own errors for them.
+    proofs: bool,
     /// What libraries' checks lowered, and what this one records of its own to save.
     cache: cache::Cache,
     /// Whether the body being lowered now made something no body holds (an `any`'s
@@ -255,6 +260,7 @@ impl<'a> Lowerer<'a> {
             closure_instances: HashMap::new(),
             closure_functions: HashMap::new(),
             stand_ins: false,
+            proofs: ast.check_proofs,
             cache: cache::Cache::default(),
             uncacheable: false,
         }

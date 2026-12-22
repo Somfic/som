@@ -166,6 +166,7 @@ impl FnBuilder<'_, '_> {
         let mut place = self.place(object);
         // Elements are reachable through one reference.
         let object_ty = self.expr_ty(object);
+        let held = self.checking_proofs().then(|| self.proven_length(object_ty, &place)).flatten();
         if let Ty::Ref { .. } = *self.l.mir.types.get(object_ty) {
             place = place.project(Projection::Deref);
         }
@@ -173,8 +174,13 @@ impl FnBuilder<'_, '_> {
         let position = self.temp(self.l.mir.types.usize, span.clone());
         let at = self.operand(index);
         let index_ty = self.expr_ty(index);
+        let written = at.clone();
         let at = self.usize_rvalue(at, index_ty);
-        self.assign(Place::local(position), at, span);
+        self.assign(Place::local(position), at, span.clone());
+        if let Some(len) = held {
+            let text = format!("{}[{}]", self.span(object).get_text(), span.get_text());
+            self.assert_index(written, index_ty, &len, position, text, span);
+        }
         place.project(Projection::Index(position))
     }
 }

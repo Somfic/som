@@ -319,6 +319,13 @@ struct CheckArgs {
     #[arg(long, num_args = 0..=1, default_missing_value = "", value_name = "PATTERN")]
     profile: Option<String>,
 
+    /// Check what the prover relied on as the program runs: each index it showed is inside, each
+    /// `@require` at a call, each `@contract` at a return, each `+`, `-` and `*` it showed can't go
+    /// past its type, each divisor it showed isn't 0. The program stops where one doesn't hold,
+    /// which means the prover was wrong
+    #[arg(long)]
+    check_proofs: bool,
+
     /// Check the standard library and the program's libraries again, rather than reusing them as
     /// they were saved in `.build` (they're saved anew)
     #[arg(long)]
@@ -1105,6 +1112,7 @@ fn options(args: &CheckArgs, target: &Target, test: bool) -> Options {
         library_dirs: args.library_dirs.clone(),
         profiling: args.profile.is_some(),
         profile_only: args.profile.clone().filter(|p| !p.is_empty()),
+        check_proofs: args.check_proofs,
     };
     Options {
         toolchain,
@@ -1709,6 +1717,7 @@ fn generate_libc(cc: String) -> ExitCode {
             library_dirs: Vec::new(),
             profiling: false,
             profile_only: None,
+            check_proofs: false,
         };
         let path = dir.join(format!("{}.{}", os.name(), toolchain::SOURCE_EXTENSION));
         let written = som_driver::libc_bindings(&scratch, &toolchain)

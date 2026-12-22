@@ -427,6 +427,11 @@ impl<'a> Subst<'a> {
         }
     }
 
+    /// `def` stands for `ty` too.
+    pub(super) fn bind(&mut self, def: DefId, ty: TypeId) {
+        self.map.push((def, ty));
+    }
+
     /// For a value's type: each distinct type in it what it's made like, as MIR has it.
     pub(super) fn apply(&self, types: &mut TypeTable, ty: TypeId) -> TypeId {
         self.apply_as(types, ty, false)
