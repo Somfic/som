@@ -1,0 +1,6 @@
+// expect: error Parse
+
+@task
+struct Tile { id: i32 }
+
+fn main() {}

@@ -42,9 +42,13 @@ goes over what it changes, not over a range: writing `heights[i]` would need a p
 values write to one place. Making a list stays `parallel::map`, as a `for` gives no value.
 
 `@task build_tile(id, ground)` is read as `task::run((id, ground), given => build_tile(given[0],
-given[1]))` (`2-parser/src/task.rs`), a method with what it's called on given too. It's on the call and
-not on the function, so it's seen where it happens, and any function can be called both ways. A job
-dropped where it's asked for is an error, as it may never be started.
+given[1]))` (`2-parser/src/task.rs`), a method with what it's called on given too. On the call it's seen where it happens, and any function can be called both ways.
+
+`@task fn load(level: string) -> Level { … }` is for a function that always is one: it gives a
+`Job<Level>`, and its body is what the job does. It can't have a `@require`, `@contract`, `@effect` or
+`@test` beside it: what they say is about the body, which runs elsewhere and later.
+
+A job dropped where it's asked for is an error, as it may never be started.
 
 ## What keeps it safe
 

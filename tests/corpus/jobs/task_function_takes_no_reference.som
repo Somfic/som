@@ -1,0 +1,10 @@
+// expect: error NotOwned
+
+struct Ground { height: i32 }
+
+impl Ground {
+    @task
+    fn at(&self, x: i32) -> i32 = .height + x
+}
+
+fn main() { let _n = Ground { height: 1 }.at(2).wait() }

@@ -387,6 +387,7 @@ impl Parser<'_> {
             calls,
             effects,
             test,
+            task,
         } = self.take_wheres();
         let start = self.current_span();
         // `pub fn next`: called on values too. A trait's methods are as visible as the trait,
@@ -426,14 +427,14 @@ impl Parser<'_> {
             false => self.parse_params(false)?,
         };
         let defaults = std::mem::take(&mut self.param_defaults);
-        let returns = if self.void_return() {
+        let mut returns = if self.void_return() {
             None
         } else if self.eat(TokenKind::Arrow) || prop && self.eat(TokenKind::Colon) {
             Some(self.parse_type()?)
         } else {
             None
         };
-        let body = match self.eat(TokenKind::Semicolon) || !self.at_any(&[TokenKind::OpenBrace, TokenKind::Equals]) {
+        let mut body = match self.eat(TokenKind::Semicolon) || !self.at_any(&[TokenKind::OpenBrace, TokenKind::Equals]) {
             true => None,
             false => {
                 let body = self.parse_body("method")?;
@@ -443,6 +444,11 @@ impl Parser<'_> {
                 Some(body)
             }
         };
+        if let Some(task) = task {
+            let plain = requires.is_empty() && ensures.is_empty() && calls.is_empty() && effects.is_empty();
+            self.check_task_function(&task, prop, test || !plain);
+            self.make_task(&name, &mut params, &mut returns, &mut body);
+        }
         let this = Generic {
             name: Ident {
                 name: som_lang::SELF_TYPE.into(),

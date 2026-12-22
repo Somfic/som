@@ -27,6 +27,7 @@ impl Parser<'_> {
             calls,
             effects,
             test,
+            task,
         } = self.take_wheres();
         let visibility = std::mem::take(&mut self.visibility);
         let start = self.current_span();
@@ -50,7 +51,7 @@ impl Parser<'_> {
             true => (self.prop_params(&name)?, false),
             false => self.parse_params(false)?,
         };
-        let returns = match c_return {
+        let mut returns = match c_return {
             Some((ty, ty_span)) => {
                 self.report_c_style_fn(&name, ty_span);
                 Some(ty)
@@ -63,7 +64,12 @@ impl Parser<'_> {
         if returns.is_some() {
             self.settled_tail_returns(body);
         }
-        let body = Some(body);
+        let mut body = Some(body);
+        if let Some(task) = task {
+            let plain = requires.is_empty() && ensures.is_empty() && calls.is_empty() && effects.is_empty();
+            self.check_task_function(&task, prop, test || !plain);
+            self.make_task(&name, &mut params, &mut returns, &mut body);
+        }
         let span = self.span_from(&start);
         self.default_funcs =
             self.param_default_funcs(defaults, &name, generics_at, &from_params, &mut params);

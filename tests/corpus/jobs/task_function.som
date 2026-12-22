@@ -1,0 +1,86 @@
+// expect: exit 0
+
+/// Each call of a `@task` function is a job: it gives a `Job` of what's written, and its body is
+/// done beside the program.
+use som::mem
+use som::task
+
+struct Ground { height: f64 }
+
+impl Ground {
+    @task
+    fn at(self, x: f64) -> f64 { .height + self.height + x }
+
+    @task
+    pub fn flat(height: f64) -> Ground = Ground { height }
+}
+
+trait Builds {
+    @task
+    pub fn build(self, by: i32) -> i32
+
+    pub fn again(self) -> Job<i32>
+}
+
+struct Tile { id: i32 }
+
+impl Builds for Tile {
+    @task
+    fn build(self, by: i32) -> i32 = .id * by
+
+    @task
+    fn again(self) -> i32 = .id
+}
+
+/// Its own comment.
+@task
+fn build(id: i32, ground: Arc<Ground>, name: string) -> string = "{name} {id} {ground.get().height}"
+
+@task fn five() -> i32 { 5 }
+
+@task fn twice(n: i32) = n * 2
+
+@task fn nothing(_n: i32) {}
+
+@task
+fn first<T: Parallel + Owned>(a: T, _b: T) -> T = a
+
+@task
+fn half(n: i32) -> i32!{
+    if n % 2 != 0 { fail "{n} is odd" }
+    if n > 100 { return 100 }
+    n / 2
+}
+
+@task
+fn count_down(mut n: i32, by: i32 = 1) -> i32 {
+    let mut steps = 0
+    while n > 0 {
+        n -= by
+        steps += 1
+    }
+    steps
+}
+
+fn main() {
+    let ground = Arc::new(Ground { height: 2.0 })
+    let mut jobs: List<Job<string>> = []
+    for i in 0..3 { jobs.push(build(i, ground, "tile")) }
+    let mut n = 0
+    for job in jobs {
+        assert_eq(job.wait(), "tile {n} 2")
+        n += 1
+    }
+    assert_eq(Ground::flat(3.0).wait().at(1.5).wait(), 7.5)
+    assert_eq(Tile { id: 4 }.build(3).wait(), 12)
+    assert_eq(Tile { id: 4 }.again().wait(), 4)
+    assert_eq(five().wait(), 5)
+    assert_eq(twice(4).wait(), 8)
+    nothing(1).wait()
+    assert_eq(first("a", "b").wait(), "a")
+    assert_eq(half(8).wait() else -1, 4)
+    assert_eq(half(800).wait() else -1, 100)
+    assert_eq(half(3).wait() else -1, -1)
+    assert_eq(count_down(4).wait(), 4)
+    assert_eq(count_down(4, 2).wait(), 2)
+}

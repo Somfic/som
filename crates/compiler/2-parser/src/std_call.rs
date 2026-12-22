@@ -1,4 +1,4 @@
-//! Calls the parser writes for what's short for them: `@parallel for`, `@task f(x)`.
+//! What the parser writes for what's short for it: `@parallel for`, `@task f(x)`.
 
 use som_ast::{Expr, Id, Ident, Path, Span};
 
@@ -14,23 +14,29 @@ impl Parser<'_> {
         args: Vec<Id<Expr>>,
         span: &Span,
     ) -> Expr {
-        let part = |name: &str| Ident {
-            name: name.into(),
-            span: span.clone(),
-        };
+        Expr::Call {
+            callee: self.std_path(module, function, span),
+            owner_args: Vec::new(),
+            type_args: Vec::new(),
+            args,
+        }
+    }
+
+    /// `som::<module>::<name>`, which this module now knows.
+    pub(crate) fn std_path(&mut self, module: &str, name: &str, span: &Span) -> Path {
         let path = |segments: &[&str]| Path {
-            segments: segments.iter().map(|name| part(name)).collect(),
+            segments: (segments.iter())
+                .map(|&name| Ident {
+                    name: name.into(),
+                    span: span.clone(),
+                })
+                .collect(),
             variant: None,
         };
         let library = som_lang::PRELUDE_MODULE;
         self.ast.modules[self.module]
             .block_uses
             .push(path(&[library, module]));
-        Expr::Call {
-            callee: path(&[library, module, function]),
-            owner_args: Vec::new(),
-            type_args: Vec::new(),
-            args,
-        }
+        path(&[library, module, name])
     }
 }

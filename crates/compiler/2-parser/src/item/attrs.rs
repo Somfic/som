@@ -18,7 +18,15 @@ impl Parser<'_> {
             || self.at_builtin(Builtin::Contract)
             || self.at_builtin(Builtin::Unchanged)
             || self.at_builtin(Builtin::Test)
+            || self.at_task_function()
             || self.at_derive()
+    }
+
+    /// `@task` with a function below it, or more that's said of one: not `@task build(3)`.
+    fn at_task_function(&self) -> bool {
+        self.at_builtin(Builtin::Task)
+            && (self.at_function_from(1)
+                || matches!(self.peek_nth(1), TokenKind::Builtin | TokenKind::Struct | TokenKind::Enum))
     }
 
     /// `@Copy`: an attribute, capitalised as types are, marking the struct or enum below.
@@ -79,6 +87,10 @@ impl Parser<'_> {
                 self.advance();
                 self.wheres.test = true;
                 Some(())
+            } else if self.at_task_function() {
+                self.wheres.task = Some(self.current_span());
+                self.advance();
+                Some(())
             } else if self.at_derive() {
                 // `@Copy` marks the type; `@Icon("heart")` annotates it.
                 self.parse_annotation().map(|annotation| match annotation.args {
@@ -99,7 +111,8 @@ impl Parser<'_> {
                 && self.wheres.calls.is_empty()
                 && self.wheres.effects.is_empty()
                 && self.wheres.ensures.is_empty()
-                && !self.wheres.test;
+                && !self.wheres.test
+                && self.wheres.task.is_none();
             if only_attributes {
                 return;
             }
@@ -117,7 +130,8 @@ impl Parser<'_> {
             let only_facts = self.wheres.conditions.is_empty()
                 && self.wheres.calls.is_empty()
                 && self.wheres.effects.is_empty()
-                && !self.wheres.test;
+                && !self.wheres.test
+                && self.wheres.task.is_none();
             if only_facts {
                 let facts = std::mem::take(&mut self.wheres.ensures);
                 self.wheres.always = facts.into_iter().map(|fact| fact.condition).collect();
@@ -164,6 +178,8 @@ impl Parser<'_> {
                     code("@contract"),
                     ", ",
                     code("@unchanged"),
+                    ", ",
+                    code("@task"),
                     " and ",
                     code("@test"),
                     " are for a function"
@@ -381,7 +397,10 @@ impl Parser<'_> {
     }
 
     fn at_function(&self) -> bool {
-        let mut at = 0;
+        self.at_function_from(0)
+    }
+
+    fn at_function_from(&self, mut at: usize) -> bool {
         while VISIBILITY.contains(&self.peek_nth(at)) {
             at += 1;
         }
@@ -404,6 +423,7 @@ impl Parser<'_> {
             calls: wheres.calls,
             effects: wheres.effects,
             test: wheres.test,
+            task: wheres.task,
         }
     }
 }
@@ -416,4 +436,5 @@ pub(crate) struct Attrs {
     pub calls: Vec<som_ast::CallFact>,
     pub effects: Vec<som_ast::Effect>,
     pub test: bool,
+    pub task: Option<som_ast::Span>,
 }
