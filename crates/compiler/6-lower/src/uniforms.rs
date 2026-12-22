@@ -205,6 +205,7 @@ impl Lowerer<'_> {
             arg_count: 2,
             outs: Vec::new(),
             two_phase: Vec::new(),
+            moved_into: Vec::new(),
             blocks,
         }
     }

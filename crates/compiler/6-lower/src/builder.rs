@@ -46,6 +46,7 @@ impl<'l, 'a> FnBuilder<'l, 'a> {
             loops: Vec::new(),
             reads: Vec::new(),
             two_phase: Vec::new(),
+            moved_into: Vec::new(),
             handling: Vec::new(),
         };
         builder.current = builder.new_block();
@@ -152,6 +153,7 @@ impl<'l, 'a> FnBuilder<'l, 'a> {
             arg_count,
             outs,
             two_phase: std::mem::take(&mut self.two_phase),
+            moved_into: std::mem::take(&mut self.moved_into),
             blocks: std::mem::take(&mut self.blocks),
         };
         self.elaborate_drops(&mut body);

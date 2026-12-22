@@ -121,6 +121,7 @@ fn failed_body(
         arg_count: 1,
         outs: Vec::new(),
         two_phase: Vec::new(),
+        moved_into: Vec::new(),
         blocks,
     }
 }

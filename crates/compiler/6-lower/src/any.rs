@@ -303,10 +303,7 @@ impl FnBuilder<'_, '_> {
         let number = self.l.mir.types.intern(Ty::Int(IntTy::U64));
         let which = int(self.l.type_number(ty), number);
         let inline = self.l.any_inline(ty);
-        let held = if inline {
-            // Filled in below, once the `any` is made.
-            self.constant(ConstKind::Zeroed, pointer)
-        } else {
+        let on_heap = (!inline).then(|| {
             let at = self.temp(at_ty, span.clone());
             let null = self.constant(ConstKind::Zeroed, at_ty);
             self.assign(Place::local(at), Rvalue::Use(null), span.clone());
@@ -316,17 +313,17 @@ impl FnBuilder<'_, '_> {
                 ty: at_ty,
             };
             self.assign(Place::local(at), room, span.clone());
-            let put = Rvalue::Intrinsic {
-                intrinsic: Intrinsic::Put,
-                args: vec![Operand::Copy(Place::local(at)), int(0, usize), value.clone()],
-                ty: unit,
-            };
-            self.temp_read(unit, put, span.clone());
-            let untyped = Rvalue::Cast {
-                operand: Operand::Copy(Place::local(at)),
-                ty: pointer,
-            };
-            self.temp_read(pointer, untyped, span.clone())
+            Operand::Copy(Place::local(at))
+        });
+        let held = match &on_heap {
+            Some(at) => {
+                let untyped = Rvalue::Cast {
+                    operand: at.clone(),
+                    ty: pointer,
+                };
+                self.temp_read(pointer, untyped, span.clone())
+            }
+            None => self.constant(ConstKind::Zeroed, pointer),
         };
         let fields = [held, which]
             .into_iter()
@@ -337,18 +334,21 @@ impl FnBuilder<'_, '_> {
             variant: None,
             fields,
         };
-        if !inline {
-            return self.temp_read(any_ty, made, span);
-        }
         let any_local = self.temp(any_ty, span.clone());
         self.assign(Place::local(any_local), made, span.clone());
-        let at = self.value_address(Place::local(any_local), ty, span.clone());
+        let at = match on_heap {
+            Some(at) => at,
+            None => self.value_address(Place::local(any_local), ty, span.clone()),
+        };
         let put = Rvalue::Intrinsic {
             intrinsic: Intrinsic::Put,
             args: vec![at, int(0, usize), value],
             ty: unit,
         };
-        self.temp_read(unit, put, span.clone());
+        let moved = self.temp(unit, span.clone());
+        self.moved_into.push((moved, any_local));
+        self.assign(Place::local(moved), put, span);
+        self.l.mir.any_holds.entry(any_ty).or_default().insert(ty);
         self.read(Place::local(any_local), any_ty)
     }
 
@@ -593,6 +593,7 @@ impl Shim {
             arg_count: params.len(),
             outs: Vec::new(),
             two_phase: Vec::new(),
+            moved_into: Vec::new(),
             blocks,
         });
         function

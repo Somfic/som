@@ -1,0 +1,16 @@
+// expect: error DanglingReference
+
+/// A value holding a reference, made an `any` by the function it's given to, still can't outlive what it refers to.
+trait Work { pub fn go(&self) -> usize }
+struct Look { at: &List<i32> }
+impl Work for Look { fn go(&self) -> usize = .at.len }
+
+fn boxed<W: Work>(w: W) -> any Work = w
+
+fn made() -> any Work {
+    let mut xs: List<i32> = List::empty()
+    xs.push(1)
+    boxed(Look { at: &xs })
+}
+
+fn main() -> i32 = made().go() as i32

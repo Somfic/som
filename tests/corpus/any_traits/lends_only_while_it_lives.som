@@ -1,0 +1,28 @@
+// expect: exit 7
+
+/// An `any` lends what the value in it refers to until it's dropped, and one of a value without references lends nothing, though
+/// another `any Shown` in the program does.
+trait Work { pub fn go(&self) -> usize }
+struct Look { at: &List<i32> }
+impl Work for Look { fn go(&self) -> usize = .at.len }
+
+trait Shown { pub fn n(&self) -> usize }
+struct Fixed { n: usize, more: [usize; 4] }
+impl Shown for Fixed { fn n(&self) -> usize = .n }
+
+fn look(at: &List<i32>) -> any Work = Look { at }
+fn length(of: &List<i32>) -> any Shown = Fixed { n: of.len, more: [0; 4] }
+
+fn main() -> i32 {
+    let mut xs: List<i32> = List::empty()
+    xs.push(1)
+    let first = look(&xs).go()
+    xs.push(2)
+    let second = {
+        let a = look(&xs)
+        a.go()
+    }
+    let kept = length(&xs)
+    xs.push(3)
+    (first + second + kept.n() + xs.len - 1) as i32
+}

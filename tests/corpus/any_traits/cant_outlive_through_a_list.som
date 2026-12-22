@@ -1,0 +1,17 @@
+// expect: error DanglingReference
+
+/// Put in a list that outlives it.
+trait Work { pub fn go(&self) -> usize }
+struct Look { at: &List<i32> }
+impl Work for Look { fn go(&self) -> usize = .at.len }
+
+fn look(at: &List<i32>) -> any Work = Look { at }
+
+fn main() -> i32 {
+    let mut all: List<any Work> = List::empty()
+    {
+        let xs: List<i32> = List::empty()
+        all.push(look(&xs))
+    }
+    all.len as i32
+}

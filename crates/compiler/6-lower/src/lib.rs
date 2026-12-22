@@ -660,6 +660,7 @@ fn unreachable_body(func: &Function, span: &Span) -> Body {
         arg_count: func.params.len(),
         outs: Vec::new(),
         two_phase: Vec::new(),
+        moved_into: Vec::new(),
         blocks,
     }
 }
@@ -729,6 +730,7 @@ struct FnBuilder<'l, 'a> {
     /// Places the source read, with where, not yet claimed by the statement using them.
     reads: Vec<(Place, Span)>,
     two_phase: Vec<Local>,
+    moved_into: Vec<(Local, Local)>,
     /// In the `else` of a `T!` that failed, given no name, innermost last: the failure, which
     /// a `fail` there keeps.
     handling: Vec<Local>,

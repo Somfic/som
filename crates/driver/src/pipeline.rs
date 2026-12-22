@@ -366,6 +366,7 @@ fn gives_text(mir: &Mir, func: som_mir::FuncId, text: &str) -> som_mir::Body {
         arg_count: function.params.len(),
         outs: Vec::new(),
         two_phase: Vec::new(),
+        moved_into: Vec::new(),
         blocks,
     }
 }

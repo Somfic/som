@@ -316,6 +316,10 @@ impl<'a> FnChecker<'a> {
                         });
                         state.holds[target.index()].extend(given);
                     }
+                    if let Some(&(_, any)) = self.body.moved_into.iter().find(|(write, _)| *write == place.local) {
+                        let of_the_value = flows.iter().copied().filter(|&id| self.loans[id].place.local != any);
+                        state.holds[any.index()].extend(of_the_value);
+                    }
                     let holds = &mut state.holds[place.local.index()];
                     if place.projection.is_empty() {
                         holds.clear();
@@ -803,6 +807,13 @@ impl<'a> FnChecker<'a> {
         self.mir.place_ty(&self.body.locals, place)
     }
 
+    /// The types of what's in struct `ty`: its fields', and for an `any`, each type the program
+    /// makes one from, which its own fields only point to.
+    fn held_in(&self, ty: TypeId, def: DefId, args: &[TypeId]) -> impl Iterator<Item = TypeId> + '_ {
+        let fields = self.mir.struct_def(def, args).fields.iter().map(|&(_, field)| field);
+        fields.chain(self.mir.any_holds.get(&ty).into_iter().flatten().copied())
+    }
+
     fn has_ref(&self, ty: TypeId) -> bool {
         self.has_ref_in(ty, &mut HashSet::new())
     }
@@ -834,7 +845,7 @@ impl<'a> FnChecker<'a> {
                 self.pointees_in(*to, seen, into);
             }
             Ty::Struct(def, args) => {
-                for &(_, field) in &self.mir.struct_def(*def, args).fields {
+                for field in self.held_in(ty, *def, args) {
                     self.pointees_in(field, seen, into);
                 }
             }
@@ -861,8 +872,8 @@ impl<'a> FnChecker<'a> {
             return true;
         }
         match self.mir.types.get(ty) {
-            Ty::Struct(def, args) => (self.mir.struct_def(*def, args).fields.iter())
-                .fold(false, |any, &(_, field)| self.types_in(field, seen) || any),
+            Ty::Struct(def, args) => self.held_in(ty, *def, args)
+                .fold(false, |any, field| self.types_in(field, seen) || any),
             Ty::Fn { .. } | Ty::FnItem(..) => false,
             t => (t.children().into_iter()).fold(false, |any, child| self.types_in(child, seen) || any),
         }
@@ -899,8 +910,7 @@ impl<'a> FnChecker<'a> {
         match self.mir.types.get(ty) {
             Ty::Ref { mutable: true, .. } => true,
             Ty::Ref { mutable: false, .. } => false,
-            Ty::Struct(def, args) => (self.mir.struct_def(*def, args).fields.iter())
-                .any(|&(_, f)| self.has_mut_ref_in(f, seen)),
+            Ty::Struct(def, args) => self.held_in(ty, *def, args).any(|f| self.has_mut_ref_in(f, seen)),
             Ty::Fn { .. } | Ty::FnItem(..) => false,
             t => t
                 .children()
@@ -917,8 +927,7 @@ impl<'a> FnChecker<'a> {
         }
         match self.mir.types.get(ty) {
             Ty::Ref { .. } => true,
-            Ty::Struct(def, args) => (self.mir.struct_def(*def, args).fields.iter())
-                .any(|&(_, f)| self.has_ref_in(f, seen)),
+            Ty::Struct(def, args) => self.held_in(ty, *def, args).any(|f| self.has_ref_in(f, seen)),
             // A function's parameters and result are only types: a function value holds no loan.
             Ty::Fn { .. } | Ty::FnItem(..) => false,
             t => t

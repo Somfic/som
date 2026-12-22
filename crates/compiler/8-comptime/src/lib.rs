@@ -113,6 +113,7 @@ fn measures(mir: &mut Mir) {
             arg_count: params.len(),
             outs: Vec::new(),
             two_phase: Vec::new(),
+            moved_into: Vec::new(),
             blocks,
         });
     }

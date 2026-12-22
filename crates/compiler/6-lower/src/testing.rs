@@ -57,6 +57,7 @@ impl Lowerer<'_> {
             arg_count: 0,
             outs: Vec::new(),
             two_phase: Vec::new(),
+            moved_into: Vec::new(),
             blocks: Arena::new(),
         };
         let local = |b: &mut Body, ty, name: Option<&str>, mutable| {
