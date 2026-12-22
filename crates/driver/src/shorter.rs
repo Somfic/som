@@ -51,6 +51,8 @@ pub enum ShorterKind {
     Clamp,
     /// `if a > b { a - b } else { 0 }` of unsigned integers: `a -| b`.
     SaturatingSubtract,
+    /// `for i in 0..xs.len { … xs[i] … }` of numbers, where `i` is only that: `for x in xs`.
+    IndexLoop,
     /// `"{s}"` of a `string`: `s`.
     NeedlessInterpolation,
     /// `impl Copy for Point {}`: `@Copy` above `struct Point`.
@@ -90,7 +92,10 @@ pub(crate) fn find(ast: &Ast, names: &Names, typed: &Typed) -> Vec<Shorter> {
             continue;
         }
         match stmt {
-            Stmt::For { .. } => found.extend(cx.loop_condition(id)),
+            Stmt::For { .. } => {
+                found.extend(cx.loop_condition(id));
+                found.extend(cx.index_loop(id));
+            }
             Stmt::If { .. } => found.extend(cx.guarded_jump(id)),
             _ => {}
         }
@@ -420,6 +425,140 @@ impl Cx<'_> {
                 vec![(Span::from_range(open..for_end, whole.source.clone()), moved)],
             )),
         })
+    }
+
+    /// `for i in 0..xs.len { … xs[i] … }` of an array or slice of numbers that the loop doesn't
+    /// change, with `i` used for nothing else: `for x in xs { … x … }`.
+    fn index_loop(&self, id: Id<Stmt>) -> Option<Shorter> {
+        let Stmt::For {
+            name,
+            iterable,
+            body,
+            ..
+        } = &self.ast.stmts[id]
+        else {
+            return None;
+        };
+        let whole = self.ast.stmts.span(id);
+        let Expr::Range {
+            start: Some(start),
+            end: Some(last),
+            inclusive: false,
+        } = self.ast.exprs[*iterable]
+        else {
+            return None;
+        };
+        let Expr::Field {
+            object: xs,
+            ref field,
+        } = self.ast.exprs[last]
+        else {
+            return None;
+        };
+        let xs_text = self.text(xs);
+        if !starts_with_word(&whole.get_text(), "for")
+            || !matches!(self.ast.exprs[start], Expr::Int(0))
+            || &*field.name != som_lang::LEN
+            || !self.pure(xs)
+            || xs_text.starts_with('.')
+            || !self.unchanged(xs)
+            || !same_file(&[whole, &self.outer(*iterable)])
+        {
+            return None;
+        }
+        // Numbers, which `for` gives as they are.
+        let mut of = self.typed.ty(self.typed.expr(xs));
+        if let Ty::Ref { to, .. } = of {
+            of = self.typed.ty(*to);
+        }
+        let element = match of {
+            Ty::Array { element, .. } | Ty::Slice(element) => self.typed.ty(*element),
+            _ => return None,
+        };
+        if !matches!(element, Ty::Int(_) | Ty::Float(_) | Ty::Bool | Ty::Char) {
+            return None;
+        }
+        let var = *self.locals.get(&id)?;
+        let mut reads = Vec::new();
+        for &stmt in body {
+            if !self.only_indexes(Child::Stmt(stmt), var, &xs_text, &mut reads) {
+                return None;
+            }
+        }
+        if reads.is_empty() {
+            return None;
+        }
+        let body_text = {
+            let (first, last) = (body.first()?, body.last()?);
+            let (a, b) = (self.ast.stmts.span(*first), self.ast.stmts.span(*last));
+            same_file(&[a, b])
+                .then(|| a.source.content().get(a.start_offset..end(b)).map(str::to_string))
+                .flatten()?
+        };
+        let item = element_name(&xs_text, &body_text, &name.name);
+        let header = Span::from_range(
+            name.span.start_offset..end(&self.outer(*iterable)),
+            whole.source.clone(),
+        );
+        let mut edits = vec![(header, format!("{item} in {xs_text}"))];
+        edits.extend(reads.iter().map(|&r| (self.span(r).clone(), item.clone())));
+        Some(Shorter {
+            kind: ShorterKind::IndexLoop,
+            at: Span::from_range(
+                whole.start_offset..end(&self.outer(*iterable)),
+                whole.source.clone(),
+            ),
+            message: msg!["this loop can go through ", code(xs_text.clone()), " itself"],
+            label: msg![
+                code(name.name.to_string()),
+                " is only used to read ",
+                code(format!("{xs_text}[{}]", name.name))
+            ],
+            fix: Some((
+                msg!["write ", code(format!("for {item} in {xs_text}"))],
+                edits,
+            )),
+        })
+    }
+
+    /// Whether `xs`, as it's written, is a reference that doesn't change what it's to, or a
+    /// variable that isn't `mut`.
+    fn unchanged(&self, xs: Id<Expr>) -> bool {
+        if matches!(self.ty(xs), Some(Ty::Ref { mutable: false, .. })) {
+            return true;
+        }
+        let Some(def) = self.names.expr(xs) else {
+            return false;
+        };
+        match self.names.def(def).kind {
+            DefKind::Local(stmt) => {
+                matches!(self.ast.stmts[stmt], Stmt::Let { mutable: false, .. })
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether the variable `var` is used in `child` only as `xs[var]`, each of which is
+    /// put in `reads`.
+    fn only_indexes(&self, child: Child, var: DefId, xs: &str, reads: &mut Vec<Id<Expr>>) -> bool {
+        let mut only = true;
+        match child {
+            Child::Stmt(stmt) => self.ast.stmts[stmt]
+                .for_each_child(|c| only &= self.only_indexes(c, var, xs, reads)),
+            Child::Expr(expr) => match self.ast.exprs[expr] {
+                Expr::Index { object, index }
+                    if self.text(object) == xs
+                        && matches!(self.ast.exprs[index], Expr::Var(_))
+                        && self.names.expr(index) == Some(var) =>
+                {
+                    reads.push(expr);
+                }
+                Expr::Var(_) => only = self.names.expr(expr) != Some(var),
+                _ => self.ast.exprs[expr]
+                    .for_each_child(|c| only &= self.only_indexes(c, var, xs, reads)),
+            },
+        }
+        only
     }
 
     /// `span`'s text, moved to be as indented as the line `to` is on: each line after its
@@ -1815,4 +1954,19 @@ fn dot_can_start(before: &str) -> bool {
         ) && trimmed.len() < line.len();
     }
     !matches!(last, '.' | ')' | ']' | '}' | '"' | '\'' | '?')
+}
+
+/// What an item of `xs` is called in a loop over it: `xs` without its `s`, unless the
+/// loop's `body` already uses that name.
+fn element_name(xs: &str, body: &str, index: &str) -> String {
+    let last = xs.rsplit('.').next().unwrap_or(xs);
+    let single = last
+        .strip_suffix('s')
+        .filter(|s| s.len() > 1 && s.chars().all(|c| c.is_alphanumeric() || c == '_'));
+    [single, Some("item"), Some("value")]
+        .into_iter()
+        .flatten()
+        .find(|name| *name != index && !has_word(body, name) && !has_word(xs, name))
+        .unwrap_or("item")
+        .to_string()
 }

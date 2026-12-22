@@ -597,3 +597,43 @@ fn main() -> i32 = rest(3, 1, 3, 1) as i32
     assert_eq!(fixed.matches("let x = a -| b\n").count(), 1, "{fixed}");
     assert_eq!(fixed.matches("let y = a -| b\n").count(), 1, "{fixed}");
 }
+
+#[test]
+fn index_loop() {
+    // Not where the index is used for anything else, nor of what the loop changes, nor of
+    // what isn't a number, nor from anywhere but 0.
+    let source = "\
+fn total(numbers: &[i32], names: &[string], other: &[i32]) -> i32 {
+    let mut t = 0
+    for i in 0..numbers.len { t += numbers[i] * 2 }
+    for i in 0..numbers.len { t += numbers[i] + i as i32 }
+    for i in 1..numbers.len { t += numbers[i] }
+    for i in 0..names.len { t += names[i].len as i32 }
+    let item = 5
+    for i in 0..numbers.len { t += numbers[i] + item }
+    t
+}
+fn local() -> i32 {
+    let values = [1, 2, 3]
+    let mut mine = [1, 2, 3]
+    let mut t = 0
+    for i in 0..values.len { t += values[i] }
+    for i in 0..mine.len { t += mine[i] }
+    t
+}
+fn main() -> i32 = total(&[1, 2], &[\"a\"], &[3, 4]) + local()
+";
+    let main = [("main.som", source)];
+    assert_eq!(
+        found(&main, "IndexLoop"),
+        [
+            "for i in 0..numbers.len",
+            "for i in 0..numbers.len",
+            "for i in 0..values.len"
+        ]
+    );
+    let fixed = &fixed(&main, "IndexLoop")[0];
+    assert!(fixed.contains("for number in numbers { t += number * 2 }"), "{fixed}");
+    assert!(fixed.contains("for value in values { t += value }"), "{fixed}");
+    assert!(fixed.contains("for i in 0..mine.len"), "{fixed}");
+}

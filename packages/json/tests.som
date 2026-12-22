@@ -661,10 +661,10 @@ fn writes_numbers_as_short_as_they_read_back() {
         "4.9406564584124654e-324"
         "1.7976931348623157e+308"
     ]
-    for i in 0..cases.len {
-        let written = Number(cases[i]).to_string()
+    for value in cases {
+        let written = Number(value).to_string()
         let back = read(&written).as_f64() else 0.5
-        assert(back == cases[i], "{written} reads back as {back}")
+        assert(back == value, "{written} reads back as {back}")
     }
     for i in 0..9 {
         assert(Number(cases[i]).to_string() == texts[i], texts[i])

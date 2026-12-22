@@ -47,7 +47,7 @@ pub fn encode(pixels: &[u8], width: i32, height: i32, format: u32) -> Blocks {
     let count = block_levels(width, height)
     let mut levels: List<List<u8>> = List::empty()
     let mut level: List<u8> = List::with_capacity(pixels.len)
-    for i in 0..pixels.len { level.push(pixels[i]) }
+    for pixel in pixels { level.push(pixel) }
     let mut w = width
     let mut h = height
     for l in 0..count {
@@ -289,8 +289,8 @@ fn bc1_block(block: &[u8], out: &mut List<u8>) {
 /// A hash of `pixels`, `width` by `height`, and the `format` they're to be encoded as: what names the file their blocks are kept in.
 pub fn key_of(pixels: &[u8], width: i32, height: i32, format: u32) -> u64 {
     let mut hash: u64 = 14695981039346656037
-    for i in 0..pixels.len {
-        hash = (hash ^ (pixels[i])) *% 1099511628211
+    for pixel in pixels {
+        hash = (hash ^ pixel) *% 1099511628211
     }
     hash = (hash ^ width as u64) *% 1099511628211
     hash = (hash ^ height as u64) *% 1099511628211

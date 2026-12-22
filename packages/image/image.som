@@ -852,7 +852,7 @@ fn reads_a_picture_inside_other_bytes() {
     let bytes = rgba_png()
     let mut buffer: List<u8> = List::empty()
     for _ in 0..13 { buffer.push(7) }
-    for i in 0..bytes.len { buffer.push(bytes[i]) }
+    for byte in bytes { buffer.push(byte) }
     for _ in 0..9 { buffer.push(7) }
     let picture = Image::decode(buffer.as_slice().slice(13..13 + bytes.len) else []) else @fail "the png inside"
     let red = picture.get(0, 0) else @fail "no pixel"
