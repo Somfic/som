@@ -143,6 +143,7 @@ impl Prover<'_> {
             // What holds each time round holds in it; after it, only where it ends at the top of
             // a time round, without a `break` in the middle.
             Stmt::Loop { body } => {
+                self.note_endless(id, None, body, true);
                 let held = self.loop_invariants(body, &|_| {});
                 let mark = self.facts.mark();
                 held.iter().for_each(|cond| self.facts.assume(cond));
@@ -156,6 +157,7 @@ impl Prover<'_> {
                 // Known to go round at least once: after it, things are as the body leaves them.
                 let entered = self.cond(condition, true, &as_is);
                 let runs = self.facts.holds(&entered);
+                self.note_endless(id, Some(condition), body, runs);
                 let held = self.loop_invariants(body, &|p| {
                     let cond = p.cond(condition, true, &as_is);
                     p.facts.assume(&cond);

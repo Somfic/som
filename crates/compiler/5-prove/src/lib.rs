@@ -334,6 +334,8 @@ struct Prover<'a> {
     /// Each arm of a `match`, by its place in it → whether what's known of the scrutinee ruled
     /// it out, every time it was gone through.
     arms_never: HashMap<(Id<Expr>, usize), bool>,
+    /// Each loop nothing in leaves, from what's known where it's entered.
+    endless: HashMap<Id<Stmt>, bool>,
     /// What's found of `@require`s and `@contract`s.
     found: Vec<findings::Found>,
 }
@@ -394,6 +396,7 @@ impl<'a> Prover<'a> {
             bounds_kept: HashMap::new(),
             clamps_kept: HashMap::new(),
             arms_never: HashMap::new(),
+            endless: HashMap::new(),
             found: Vec::new(),
         }
     }
