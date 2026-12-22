@@ -36,7 +36,7 @@ impl<T> List<T> {
     /// Puts `value` at `i`, the ones from there on each moving up a place: the order is kept. An `i` past the end puts it at the end.
     @effect .len += 1
     pub fn insert(&mut self, i: usize, value: T) {
-        let at = if i > .len { .len } else { i }
+        let at = i.min(.len)
         .push(value)
         let mut k = .len - 1
         while k > at {
