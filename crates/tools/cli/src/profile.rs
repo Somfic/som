@@ -6,7 +6,7 @@ use owo_colors::OwoColorize;
 use som_base::diagnostics::{BLUE, GREEN, PEACH, RED, Rgb, SUBTEXT0, TEAL, TEXT, YELLOW};
 use som_base::{message, msg};
 use som_driver::Checked;
-use som_driver::profile::{Function, Pass, Profile, Tally};
+use som_driver::profile::{Function, Pass, Profile, Tally, UniformIf};
 use std::fmt::Write;
 use std::path::Path;
 
@@ -32,6 +32,13 @@ const NARROWEST_NAME: usize = 16;
 const FLAME_GRAPH_FILE: &str = "profile.svg";
 /// Busy this much of the time, the GPU is what the program waits on.
 const BUSY_GPU: f64 = 0.8;
+/// A shader that takes this share of the GPU's time, and this long of each frame, in nanoseconds, is worth versions of its
+/// own; and how many places for one are said.
+const SLOW_SHADER: f64 = 0.05;
+const SLOW_IN_FRAME: u64 = 500_000;
+const MOST_HINTS: usize = 5;
+/// Code that ran for more than this share is needed too often for a version without it to gain much.
+const MOSTLY_NEEDED: f64 = 0.9;
 
 /// Shows the profile at `path`, if the program wrote one, and draws its flame graph beside it.
 /// `checked` is the program, whose lines its shaders are shown by.
@@ -121,6 +128,12 @@ fn render(
         }
     }
 
+    let hints = variants(profile, frames, line);
+    if !hints.is_empty() {
+        out.push('\n');
+        out += &hints;
+    }
+
     out.push('\n');
     if let Some(graph) = graph {
         let _ = writeln!(
@@ -139,6 +152,77 @@ fn render(
         );
     }
     out
+}
+
+/// Where an `@variant` would leave code out of a shader that takes long: its `if`s by a uniform that didn't always need the
+/// way with much in it.
+fn variants(profile: &Profile, frames: Option<u64>, line: &dyn Fn(&str) -> Option<String>) -> String {
+    let busy = profile.passes.iter().map(took).sum::<u64>().max(1) as f64;
+    let mut passes: Vec<_> = (profile.passes.iter())
+        .filter(|p| took(p) as f64 / busy >= SLOW_SHADER)
+        .filter(|p| frames.is_none_or(|frames| took(p) / frames.max(1) >= SLOW_IN_FRAME))
+        .collect();
+    passes.sort_by_key(|p| std::cmp::Reverse(took(p)));
+    let mut said: Vec<&UniformIf> = Vec::new();
+    for one in passes.iter().flat_map(|p| &p.uniform_ifs) {
+        if share_ran(one) <= MOSTLY_NEEDED && said.len() < MOST_HINTS && said.iter().all(|other| other.place != one.place) {
+            said.push(one);
+        }
+    }
+    let mut out = String::new();
+    for one in said {
+        let _ = writeln!(
+            out,
+            "{GUTTER}{} {} {}  {}",
+            paint("▪", TEAL),
+            "try `@variant` on the `if` at".color(TEXT),
+            place(&one.place),
+            line(&one.place).unwrap_or_default(),
+        );
+        let _ = writeln!(
+            out,
+            "{GUTTER}  {}",
+            dim(format!(
+                "`{}` is a uniform, and what's behind it in `{}`, {}, {}: a version without it may be faster",
+                one.uniform,
+                one.function,
+                inside(one),
+                ran(one),
+            ))
+        );
+    }
+    out
+}
+
+/// What's in the way of `one` with much in it: `38 texture lookups and a loop`.
+fn inside(one: &UniformIf) -> String {
+    let some = |n: u64, what: &str| match n {
+        0 => None,
+        1 => Some(format!("a {what}")),
+        n => Some(format!("{n} {what}s")),
+    };
+    match (some(one.lookups, "texture lookup"), some(one.loops, "loop")) {
+        (Some(lookups), Some(loops)) => format!("{lookups} and {loops}"),
+        (Some(one), None) | (None, Some(one)) => one,
+        (None, None) => format!("{} lines of WGSL", one.lines),
+    }
+}
+
+/// The share of the times `one` was reached that it went the way with much in it: all, if it never was.
+fn share_ran(one: &UniformIf) -> f64 {
+    match one.much + one.little {
+        0 => 1.0,
+        all => one.much as f64 / all as f64,
+    }
+}
+
+/// How often `one` went the way with much in it.
+fn ran(one: &UniformIf) -> String {
+    match share_ran(one) {
+        0.0 => "never ran".to_string(),
+        share if share < 0.01 => "ran under 1% of the time".to_string(),
+        share => format!("ran {:.0}% of the time", share * 100.0),
+    }
 }
 
 /// What was copied to the GPU, or back from it if `back`, as the call tree is drawn: each call
@@ -808,6 +892,36 @@ mod tests {
         assert_eq!(shader_name("main.som:35 fragment"), Some("fragment"));
         assert_eq!(shader_name("main.som:40"), None);
         assert_eq!(shader_place("main.som:35 fragment"), "main.som:35");
+    }
+
+    #[test]
+    fn a_variant_is_hinted_at_where_a_slow_shader_seldom_needs_what_a_uniform_picks() {
+        let hints = |other: u64, much: u64, little: u64| {
+            let text = format!(
+                "whole\t1000000000\t0\ngpu\t10\t{other}\t100\t10\t100\tpixel\tfragment\tmain.som:3 shade\n\
+                 gpu\t10\t1000000000\t100\t10\t100\tpixel\tfragment\tmain.som:9 other\n\
+                 count\t1\tfn shade main.som:3\n\
+                 count\t{much}\tmuch u.fog 2 1 30 shade main.som:4\ncount\t{little}\tlittle u.fog 2 1 30 shade main.som:4\n"
+            );
+            strip_ansi(&variants(&Profile::parse(&text).unwrap(), None, &|_| Some("if u.fog {".into())))
+        };
+        assert_eq!(
+            hints(1, 0, 100),
+            "  ▪ try `@variant` on the `if` at main.som:4  if u.fog {\n    `u.fog` is a uniform, and what's behind it in \
+             `shade`, 2 texture lookups and a loop, never ran: a version without it may be faster\n"
+        );
+        assert!(hints(1, 25, 75).contains("ran 25% of the time"));
+        // Nearly always needed, or never reached, there's little to leave out.
+        assert_eq!(hints(1, 99, 1), "");
+        assert_eq!(hints(1, 0, 0), "");
+    }
+
+    #[test]
+    fn a_shader_that_takes_little_has_no_hints() {
+        let text = "whole\t1000000000\t0\ngpu\t10\t10\t100\t10\t100\tpixel\tfragment\tmain.som:3 shade\n\
+                    count\t0\tmuch u.fog 2 1 30 shade main.som:4\ncount\t9\tlittle u.fog 2 1 30 shade main.som:4\n\
+                    gpu\t10\t1000000\t100\t10\t100\tpixel\tfragment\tmain.som:9 other\n";
+        assert_eq!(variants(&Profile::parse(text).unwrap(), None, &|_| None), "");
     }
 
     #[test]

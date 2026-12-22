@@ -1429,7 +1429,7 @@ False errors (safe, but rejected):
 
 - [x] `--profile` wrapped every function and timed every C call where it was called (two clock reads round each `sinf`), and every shader counted each loop with atomics on shared counters: the level ran at about 2 s a frame, a black window, the ragdoll coming apart with the time step. Done: `--profile=<pattern>` (whatever its case) times only the functions whose name holds it, and only the shaders whose entry's does count their loops; C calls aren't timed at all, their time is their caller's.
 - [ ] Killing `som run` leaves the program it started running (`$TMPDIR/som-run-<pid>/program`): three level windows were left open after the `som run`s were stopped. `som run` should stop its child when it's stopped itself.
-- [ ] `--profile` leaves out every pass that has a `Span` of its own ("a shader timed by its own `ms` isn't by `--profile` too"), and rndr times every pass with one: none of the SSAO's or the soft shadow's kernels were in the report. It should take the span's timestamps rather than drop the pass.
+- [x] (since then: with `--profile` a span has no timestamps, so the pass has the profiler's) `--profile` leaves out every pass that has a `Span` of its own ("a shader timed by its own `ms` isn't by `--profile` too"), and rndr times every pass with one: none of the SSAO's or the soft shadow's kernels were in the report. It should take the span's timestamps rather than drop the pass.
 - [ ] With a pattern, the report's shares are of the profiled functions' time alone ("the GPU was busy 6562% of the time", a kernel at 3528%): they should be of the frame.
 - [ ] The report said "timing them took about 11.7 s more" for 9,109 calls of 27 functions: the cost of the timing is mis-estimated, maybe since the C sites went.
 - [ ] The level's `SOM_FRAMES` and `SOM_TIMES` only count when `SOM_SHOT` is set (`tria::game`): a run with `SOM_FRAMES=300` alone goes on for ever.
@@ -1688,6 +1688,8 @@ False errors (safe, but rejected):
 
 - [ ] `extern "c" { fn dlsym(…) }` in std: a call of it is "defined in module `extern::c`", and the fix offered, `extern::c::dlsym(…)`, doesn't parse ("expected an expression").
 - [ ] `use som::c` missing says so as "cannot find variable `c::NAME`" even where it's there and only the name isn't.
+- [x] A kernel's counts in `--profile` were nonsense (a function run once an item 2,343 times): its group's counters weren't cleared. And a shader that takes derivatives had none named, as the profiler stops reading at the first line that isn't a comment.
+- [ ] `--profile`'s hint for `@variant` only sees `bool` uniforms: not `u.mode == RAYS`, nor a choice read from an array by a layer that differs per pixel, which is what sand's ripples in every ground pixel were.
 - [ ] `@variant` goes by whole numbers and `bool`s: an `enum` with no fields, and a comparison (`u.count > 4`), could pick a version too.
 - [ ] `Map` can't remove a key. Tiles that come and go are kept in a `List` of slots with a list of the free ones instead (`tria/example/planet/cover.som`).
 - [ ] `x.powf(0.45)` and `x.powi(3)` give "`f64` has no method", with no word of `pow`, which does both: a hint for the two names Rust has.

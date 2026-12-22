@@ -1044,6 +1044,8 @@ fn shade(frag: Fragment, ground: &Ground) -> Color {
 
 Which version it is, is picked for each draw, before the GPU starts, by what the program gave its uniforms. So it goes by uniforms, whole numbers or `bool`s, with `!`, `&&` and `||`: what differs from pixel to pixel is an error. A version is made the first time it's drawn with. Past 64 of one shader, one with all of the code does for the rest, and the program says so. On the CPU it's an `if` as any other.
 
+`som run --profile` says where one may help: an `if` on a `bool` uniform, in a shader that takes long, with a loop, texture lookups or a lot of code behind it that didn't always run.
+
 ## 25. All together: guess a number
 
 A complete program: random numbers seeded with the time from C (`extern "c"`, which makes the C library available as `c::…`), reading input, optionals and a loop.

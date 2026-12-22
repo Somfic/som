@@ -158,6 +158,14 @@ impl Translator<'_> {
              @builtin(workgroup_id) group: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {{\n    \
              let wg = group.x + group.y * groups.x;\n    {LANE} = lane;\n    {GROUP} = wg;\n    let i = wg * {WORKGROUP}u + lane;\n"
         );
+        // With `--profile`, its group's counters start from 0: not every GPU is asked to clear a group's memory.
+        let head = match self.counting {
+            true => format!(
+                "{head}    for (var k = lane; k < {TALLIED_LEN}; k += {WORKGROUP}u) {{\n        \
+                 atomicStore(&{TALLIED}[k], 0u);\n    }}\n    workgroupBarrier();\n"
+            ),
+            false => head,
+        };
         // With `--profile`, its group's counters added to the host's at its end: once every
         // thread's done, so none returns before.
         let tallied = match self.counting {

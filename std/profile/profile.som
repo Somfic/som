@@ -44,7 +44,7 @@ pub fn gpu_untimed(wgsl: cstr, threads: u64) = som_profile_gpu_untimed(wgsl, thr
 
 /// How many calls and loops a shader counts at most, with `--profile`: as many `u32`s as it
 /// adds to, at `@group(1) @binding(0)`.
-pub @const TALLIES: usize = 64
+pub @const TALLIES: usize = 80
 
 /// What the shader whose WGSL is `wgsl` counted since it last said: the calls and loops it
 /// ran, `TALLIES` `u32`s from the `at`th of `tallies`. Its WGSL says what each counts.
