@@ -1343,7 +1343,7 @@ fn build_one(path: &Path, output: Option<&Path>, build: &BuildArgs, target: &Tar
     progress::start(format!("building {}", program_name(&output)), &output);
     let started = std::time::SystemTime::now();
     let extern_built = build_extern(path, build, target);
-    let key = fresh_key(build, target);
+    let key = fresh_key(path, build, target);
     let exe = target.executable(&output);
     // Nothing's changed since it was built: building it again would make the same.
     if extern_built
@@ -1376,16 +1376,22 @@ fn build_one(path: &Path, output: Option<&Path>, build: &BuildArgs, target: &Tar
     target.os() != toolchain::Os::Web || page(&exe).is_some()
 }
 
-/// How a program's built for `target` with `build`, for whether it's up to date
+/// How the program at `path` is built for `target` with `build`, for whether it's up to date
 /// ([`som_driver::fresh`]): `None` if it's to be built again whatever, as with `--no-cache`,
 /// or `--emit`, which writes what only building it again gives.
-fn fresh_key(build: &BuildArgs, target: &Target) -> Option<String> {
+fn fresh_key(path: &Path, build: &BuildArgs, target: &Target) -> Option<String> {
     if build.check.no_cache || !build.check.emit.is_empty() {
         return None;
     }
     let options = options(&build.check, target, false);
     let hints = if build.check.hints { "hints" } else { "" };
-    Some(som_driver::fresh::key(&options, &[&build.optimization.0.flag(), hints]))
+    // Which program: another may have been built to the same `-o`.
+    let program = path.canonicalize().ok()?;
+    let program = program.to_string_lossy();
+    Some(som_driver::fresh::key(
+        &options,
+        &[&program, &build.optimization.0.flag(), hints],
+    ))
 }
 
 /// What there is to build at `path`: the package it is, or else those in the
