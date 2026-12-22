@@ -1,0 +1,9 @@
+// expect: error MaybeOutOfBounds
+
+fn main() {
+    let items = [1; 10]
+    let mut shorter = [0; 9]
+    for item, i in items {
+        shorter[i] = item
+    }
+}

@@ -1,0 +1,50 @@
+// expect: exit 42
+
+/// The `i` of `for x, i in xs` is below `xs.len`: of an array, a slice and a list, and with a
+/// `continue` or a guard.
+fn doubled(values: &mut [i32]) {
+    for i in 0..values.len {
+        values[i] = values[i] * 2
+    }
+}
+
+fn sum(values: &[i32]) -> i32 {
+    let mut total = 0
+    for value, i in values {
+        if value == 0 { continue }
+        total += values[i]
+    }
+    total
+}
+
+fn first_of<T: Copy, N: usize>(values: [T; N], other: &mut [T; N]) {
+    for value, i in values { other[i] = value }
+}
+
+fn main() -> i32 {
+    let ones = [1; 10]
+    let mut items = [0; 10]
+    for one, i in ones {
+        items[i] = one + ones[i]
+    }
+    doubled(&mut items)
+    let mut copies = [0; 10]
+    first_of(items, &mut copies)
+    let list: List<i32> = [1, 2, 3]
+    let mut total = 0
+    for value, i in &list if value != 2 {
+        total += list[i]
+    }
+    // A count kept by hand, too: below the length in the loop, at most it after.
+    let mut at: usize = 0
+    for _value in copies {
+        total += copies[at] - 4
+        at += 1
+    }
+    let mut found: usize = 0
+    for value in items {
+        if value == 4 { found += 1 }
+    }
+    if found > 0 { total += items[found - 1] - 4 }
+    sum(&copies) + total - 2
+}

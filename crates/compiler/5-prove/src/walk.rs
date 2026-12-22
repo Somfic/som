@@ -2,8 +2,9 @@
 
 use som_ast::{BinOp, Child, Expr, Func, Id, Stmt};
 use som_base::{Fix, Message, Span};
+use som_lang::LangTrait;
 use som_resolve::DefId;
-use som_typeck::Ty;
+use som_typeck::{Loop, Start, Ty};
 
 use crate::facts::{Compare, Cond, Facts, Term, Value};
 use crate::{Place, Prover, Within, as_is};
@@ -192,12 +193,14 @@ impl Prover<'_> {
                 let held = self.loop_invariants(body, &|p| {
                     p.assume_range(id, iterable);
                     p.assume_counted(id, iterable, &counters);
+                    p.assume_counters(id, iterable, body, &counters, Compare::Less);
                 });
                 self.expr(iterable);
                 self.note_empty_range(id, iterable);
                 let mark = self.facts.mark();
                 self.assume_range(id, iterable);
                 self.assume_counted(id, iterable, &counters);
+                self.assume_counters(id, iterable, body, &counters, Compare::Less);
                 held.iter().for_each(|cond| self.facts.assume(cond));
                 let before = self.facts.clone();
                 let breaks = self.loop_body(body);
@@ -207,6 +210,7 @@ impl Prover<'_> {
                 }
                 self.facts.forget_since(mark);
                 self.assume_counted_after(id, iterable, body, &counters);
+                self.assume_counters(id, iterable, body, &counters, Compare::LessOrEqual);
                 let mut ended = self.facts.clone();
                 held.iter().for_each(|cond| ended.assume(cond));
                 let unrolled = breaks.is_empty().then(|| self.each_time(id, iterable, body, before)).flatten();
@@ -918,6 +922,85 @@ impl Prover<'_> {
             self.facts
                 .assume(&Cond::compare(&counter, Compare::LessOrEqual, &bound));
         }
+    }
+
+    /// `for x in xs`, with each of `counters` going up by at most 1 each time round, from at
+    /// most what it's paired with. Each time round it's below that and `xs.len` (`Less`), as
+    /// the `i` of `for x, i in xs` is; after the loop, however it's left, at most
+    /// (`LessOrEqual`).
+    fn assume_counters(
+        &mut self,
+        stmt: Id<Stmt>,
+        iterable: Id<Expr>,
+        body: &[Id<Stmt>],
+        counters: &[(Place, i128)],
+        compare: Compare,
+    ) {
+        if counters.is_empty() {
+            return;
+        }
+        let Some(times) = self.times_through(stmt, iterable, body) else {
+            return;
+        };
+        for (counter, most) in counters {
+            if let Some(bound) = times.plus(&Value::number(*most)) {
+                let counter = Value::place(counter.clone());
+                self.facts.assume(&Cond::compare(&counter, compare, &bound));
+            }
+        }
+    }
+
+    /// The most times `for … in iterable` goes round: the length of an array, a slice, or a
+    /// collection lent to be gone through by index. `None` where `body` may change which one
+    /// `iterable` names, as its length is then another's.
+    fn times_through(
+        &mut self,
+        stmt: Id<Stmt>,
+        iterable: Id<Expr>,
+        body: &[Id<Stmt>],
+    ) -> Option<Value<Place>> {
+        if let Some(len) = self.array_len(iterable) {
+            return Some(len);
+        }
+        let by_index = match self.typed.for_loop(stmt)? {
+            Loop::Range => false,
+            Loop::Elements { .. } => true,
+            Loop::Iterator { start: Start::Iter | Start::IterMut, .. } => {
+                self.goes_by_index(self.typed.expr(iterable))
+            }
+            Loop::Iterator { .. } => false,
+        };
+        if !by_index {
+            return None;
+        }
+        let len = self.len_of(iterable)?;
+        let mut changed = Vec::new();
+        for &s in body {
+            self.stmt_exprs_of(s, &mut changed);
+        }
+        let changes = |term: &Term<Place>| match term {
+            Term::Place(p) => changed.iter().any(|c| c.within(p) || p.within(c)),
+            Term::Zero => false,
+        };
+        (!changes(&len.term) && !changes(&len.minus)).then_some(len)
+    }
+
+    /// Whether `for x in &xs` of an `xs` of type `ty` goes through `xs[0]` to `xs[xs.len - 1]`,
+    /// as every type with `Index` does that has no iterator of its own.
+    fn goes_by_index(&self, mut ty: som_typeck::TypeId) -> bool {
+        while let Ty::Ref { to, .. } = *self.typed.ty(ty) {
+            ty = to;
+        }
+        let Ty::Struct(owner, _) = *self.typed.ty(ty) else {
+            return false;
+        };
+        let own = |name: &str| self.names.method(owner, name);
+        let indexed = own("at").is_some_and(|def| match self.names.def(def).kind {
+            som_resolve::DefKind::Func(func) => (self.names.trait_declaration(self.ast, func))
+                .is_some_and(|(t, _)| self.names.lang(LangTrait::Index) == Some(self.names.trait_def(t))),
+            _ => false,
+        });
+        indexed && own("iter").is_none() && own("iter_mut").is_none()
     }
 
     pub(crate) fn expr(&mut self, id: Id<Expr>) {
