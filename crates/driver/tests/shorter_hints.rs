@@ -637,3 +637,67 @@ fn main() -> i32 = total(&[1, 2], &[\"a\"], &[3, 4]) + local()
     assert!(fixed.contains("for value in values { t += value }"), "{fixed}");
     assert!(fixed.contains("for i in 0..mine.len"), "{fixed}");
 }
+
+#[test]
+fn identity_operation() {
+    // Not of a float, where `x + 0.0` is `0.0` for `-0.0`, nor `0 - x`, nor `x * 0`.
+    let source = "\
+fn f(a: i32, b: u8, x: f32) -> i32 {
+    let c = a + 0
+    let d = 1 * a
+    let e = (b as i32) << 0
+    let g = a * 1 + 0 - 0
+    let h = 0 - a
+    let k = a * 0
+    let y = x + 0.0
+    c + d + e + g + h + k + (y as i32) + (a / 1) + (a |  0)
+}
+fn main() -> i32 = f(1, 2, 3.0)
+";
+    let main = [("main.som", source)];
+    assert_eq!(
+        found(&main, "IdentityOperation"),
+        ["a + 0", "1 * a", "(b as i32) << 0", "a * 1", "a / 1", "a |  0"]
+    );
+    let fixed = &fixed(&main, "IdentityOperation")[0];
+    assert!(fixed.contains("let c = a\n"), "{fixed}");
+    assert!(fixed.contains("let d = a\n"), "{fixed}");
+    assert!(fixed.contains("let e = (b as i32)\n"), "{fixed}");
+    assert!(fixed.contains("let h = 0 - a\n"), "{fixed}");
+    assert!(fixed.contains("x + 0.0"), "{fixed}");
+}
+
+#[test]
+fn same_branches() {
+    // A condition that calls something isn't dropped by the fix, and branches that differ are left.
+    let source = "\
+fn noisy(n: i32) -> bool = n > 0
+fn f(a: i32, b: i32) -> i32 {
+    let x = if a > b { a + 1 } else { a + 1 }
+    let y = if noisy(a) { b } else { b }
+    let z = if a > b { a } else { b }
+    x + y + z
+}
+fn g(a: i32) -> i32 {
+    let mut n = 0
+    if a > 3 {
+        n += 1
+        n += 2
+    } else {
+        n += 1
+        n += 2
+    }
+    n
+}
+fn main() -> i32 = f(1, 2) + g(4)
+";
+    let main = [("main.som", source)];
+    assert_eq!(
+        found(&main, "SameBranches"),
+        ["if a > b", "if noisy(a)", "if a > 3"]
+    );
+    let fixed = &fixed(&main, "SameBranches")[0];
+    assert!(fixed.contains("let x = a + 1\n"), "{fixed}");
+    assert!(fixed.contains("if noisy(a) { b } else { b }"), "{fixed}");
+    assert!(fixed.contains("let z = if a > b { a } else { b }"), "{fixed}");
+}

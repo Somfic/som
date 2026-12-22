@@ -55,6 +55,10 @@ pub enum ShorterKind {
     IndexLoop,
     /// `"{s}"` of a `string`: `s`.
     NeedlessInterpolation,
+    /// `x + 0`, `x * 1`, `x << 0` and the like of integers: `x`.
+    IdentityOperation,
+    /// `if c { a } else { a }`: `a`.
+    SameBranches,
     /// `impl Copy for Point {}`: `@Copy` above `struct Point`.
     CopyAttribute,
 }
@@ -96,7 +100,10 @@ pub(crate) fn find(ast: &Ast, names: &Names, typed: &Typed) -> Vec<Shorter> {
                 found.extend(cx.loop_condition(id));
                 found.extend(cx.index_loop(id));
             }
-            Stmt::If { .. } => found.extend(cx.guarded_jump(id)),
+            Stmt::If { .. } => {
+                found.extend(cx.guarded_jump(id));
+                found.extend(cx.same_statements(id));
+            }
             _ => {}
         }
     }
@@ -109,6 +116,7 @@ pub(crate) fn find(ast: &Ast, names: &Names, typed: &Typed) -> Vec<Shorter> {
             Expr::MethodCall { receiver, .. } => found.extend(cx.self_dot(*receiver)),
             Expr::Construct { ty, fields, .. } => found.extend(cx.field_shorthands(ty, fields)),
             Expr::Not(inner) => found.extend(cx.negated(id, *inner)),
+            Expr::Binary { op, lhs, rhs } => found.extend(cx.identity(id, *op, *lhs, *rhs)),
             Expr::Fallback { optional, fallback } => {
                 found.extend(cx.none_passed_on(id, *optional, *fallback))
             }
@@ -124,6 +132,7 @@ pub(crate) fn find(ast: &Ast, names: &Names, typed: &Typed) -> Vec<Shorter> {
             } => {
                 found.extend(cx.if_else(id, *condition, *then, *otherwise));
                 found.extend(cx.bounded(id, *condition, *then, *otherwise));
+                found.extend(cx.same_branches(id, *condition, *then, *otherwise));
             }
             Expr::Interpolated(parts) => found.extend(cx.interpolation(id, parts)),
             Expr::Block { stmts, value } => found.extend(cx.set_by_if(stmts, *value)),
@@ -1181,6 +1190,120 @@ impl Cx<'_> {
             BinOp::GreaterThan | BinOp::GreaterThanOrEqual => Some((rhs, lhs)),
             _ => None,
         }
+    }
+
+    /// `x + 0`, `x - 0`, `x * 1`, `x / 1`, `x << 0`, `x | 0` and the like of integers, and `0 + x`,
+    /// `1 * x` where the order doesn't matter: `x`.
+    fn identity(&self, id: Id<Expr>, op: BinOp, lhs: Id<Expr>, rhs: Id<Expr>) -> Option<Shorter> {
+        use BinOp::*;
+        if !matches!(self.ty(id), Some(Ty::Int(_))) {
+            return None;
+        }
+        let (zero, one) = (
+            |e: Id<Expr>| matches!(self.ast.exprs[e], Expr::Int(0)),
+            |e: Id<Expr>| matches!(self.ast.exprs[e], Expr::Int(1)),
+        );
+        // What's left, and the number it was done with: on the right of any, on the left of
+        // those where the order doesn't matter.
+        let (kept, number) = match op {
+            Add | AddWrapping | AddSaturating | BitOr | BitXor if zero(lhs) => (rhs, lhs),
+            Multiply | MultiplyWrapping | MultiplySaturating if one(lhs) => (rhs, lhs),
+            Add | AddWrapping | AddSaturating | Subtract | SubtractWrapping | SubtractSaturating
+            | BitOr | BitXor | ShiftLeft | ShiftRight
+                if zero(rhs) =>
+            {
+                (lhs, rhs)
+            }
+            Multiply | MultiplyWrapping | MultiplySaturating | Divide if one(rhs) => (lhs, rhs),
+            _ => return None,
+        };
+        let (whole, kept_span) = (self.span(id), self.outer(kept));
+        if !same_file(&[whole, &kept_span, self.span(number)]) {
+            return None;
+        }
+        let kept_text = kept_span.get_text().to_string();
+        let written = whole.get_text();
+        Some(Shorter {
+            kind: ShorterKind::IdentityOperation,
+            at: whole.clone(),
+            message: msg![code(written.to_string()), " is ", code(kept_text.clone()), " as it is"],
+            label: msg![
+                "it ",
+                if one(number) { "multiplies or divides by " } else { "adds, takes or combines " },
+                code(self.span(number).get_text().to_string()),
+                ", which changes nothing"
+            ],
+            fix: Some((
+                msg!["write ", code(kept_text.clone()), " alone"],
+                vec![(whole.clone(), kept_text)],
+            )),
+        })
+    }
+
+    /// `if c { a } else { a }`, as a value or as a statement: both branches are the same, so
+    /// the condition decides nothing.
+    fn same_branches(&self, id: Id<Expr>, condition: Id<Expr>, then: Id<Expr>, otherwise: Id<Expr>) -> Option<Shorter> {
+        let whole = self.span(id);
+        if !starts_with_word(&whole.get_text(), "if") {
+            return None;
+        }
+        let (then, otherwise) = (self.only_value(then)?, self.only_value(otherwise)?);
+        let value = self.text(then);
+        if value.trim().is_empty()
+            || value != self.text(otherwise)
+            || !same_file(&[whole, &self.outer(condition), &self.outer(then)])
+        {
+            return None;
+        }
+        let at = Span::from_range(
+            whole.start_offset..end(&self.outer(condition)),
+            whole.source.clone(),
+        );
+        // Written once, the condition isn't worked out: only where that has no other effect.
+        let fix = self.pure(condition).then(|| {
+            (
+                msg!["write ", code(value.clone()), " alone"],
+                vec![(whole.clone(), value.clone())],
+            )
+        });
+        Some(Shorter {
+            kind: ShorterKind::SameBranches,
+            at,
+            message: msg!["both branches of this ", code("if"), " are ", code(value)],
+            label: msg!["it gives the same either way"],
+            fix,
+        })
+    }
+
+    /// `if c { a; b } else { a; b }` as a statement.
+    fn same_statements(&self, id: Id<Stmt>) -> Option<Shorter> {
+        let Stmt::If {
+            condition,
+            then,
+            otherwise: Some(otherwise),
+        } = &self.ast.stmts[id]
+        else {
+            return None;
+        };
+        let texts = |body: &[Id<Stmt>]| -> Vec<String> {
+            body.iter().map(|&s| self.ast.stmts.span(s).get_text().to_string()).collect()
+        };
+        let (a, b) = (texts(then), texts(otherwise));
+        let whole = self.ast.stmts.span(id);
+        if a.is_empty() || a != b || !starts_with_word(&whole.get_text(), "if") {
+            return None;
+        }
+        let at = Span::from_range(
+            whole.start_offset..end(&self.outer(*condition)),
+            whole.source.clone(),
+        );
+        Some(Shorter {
+            kind: ShorterKind::SameBranches,
+            at,
+            message: msg!["both branches of this ", code("if"), " do the same"],
+            label: msg!["it does the same either way"],
+            fix: None,
+        })
     }
 
     /// Whether `expr` is worked out from numbers and variables alone: written twice, it's
