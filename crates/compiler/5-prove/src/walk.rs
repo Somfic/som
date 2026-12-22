@@ -9,6 +9,14 @@ use som_typeck::{Loop, Start, Ty};
 use crate::facts::{Compare, Cond, Facts, Term, Value};
 use crate::{Place, Prover, Within, as_is};
 
+/// The ends of a `for`'s range where the loop begins, and what holds as they're worked out.
+struct RangeEnds {
+    start: Option<Value<Place>>,
+    end: Option<Value<Place>>,
+    inclusive: bool,
+    needs: Vec<Cond<Place>>,
+}
+
 impl Prover<'_> {
     /// Statements, in the scope of whoever goes through them: what an early `return` in
     /// them teaches lasts as long as that scope.
@@ -189,23 +197,26 @@ impl Prover<'_> {
             }
             Stmt::For { iterable, body, .. } => {
                 let iterable = *iterable;
+                // Worked out once, before the body changes anything.
+                self.expr(iterable);
+                self.note_empty_range(id, iterable);
+                let runs = self.goes_round(iterable);
+                let ends = self.range_ends(id, iterable, body);
                 let counters = self.counters(body);
                 let held = self.loop_invariants(body, &|p| {
-                    p.assume_range(id, iterable);
+                    p.assume_range(id, &ends);
                     p.assume_counted(id, iterable, &counters);
                     p.assume_counters(id, iterable, body, &counters, Compare::Less);
                 });
-                self.expr(iterable);
-                self.note_empty_range(id, iterable);
                 let mark = self.facts.mark();
-                self.assume_range(id, iterable);
+                self.assume_range(id, &ends);
                 self.assume_counted(id, iterable, &counters);
                 self.assume_counters(id, iterable, body, &counters, Compare::Less);
                 held.iter().for_each(|cond| self.facts.assume(cond));
                 let before = self.facts.clone();
                 let breaks = self.loop_body(body);
                 // As the body leaves it if it goes round at least once: see `while`'s.
-                if !self.goes_round(iterable) {
+                if !runs {
                     self.facts.join(&before);
                 }
                 self.facts.forget_since(mark);
@@ -783,47 +794,85 @@ impl Prover<'_> {
         self.learn_remainder(place.term_place().clone(), value);
     }
 
-    /// `for i in a..b`: `a <= i` and `i < b`, each time round; `i <= b` for `a..=b`. Not of
-    /// a `mut` variable, which the body can change.
-    fn assume_range(&mut self, stmt: Id<Stmt>, iterable: Id<Expr>) {
+    /// The ends of `for i in a..b`, as they are where the loop begins: `None` of any other
+    /// loop, and of a `mut` variable, which the body can change. An end `body` may change is a
+    /// place of its own, known to be what the end is now: `n` of `for i in 0..n { n = 2 }`
+    /// says nothing of `i` once it's 2.
+    fn range_ends(&mut self, stmt: Id<Stmt>, iterable: Id<Expr>, body: &[Id<Stmt>]) -> Option<RangeEnds> {
         let Stmt::For { mutable: false, .. } = self.ast.stmts[stmt] else {
-            return;
+            return None;
         };
-        let Expr::Range {
+        let Expr::Range { start, end, inclusive } = self.ast.exprs[iterable] else {
+            return None;
+        };
+        let def = self.names.local(stmt)?;
+        let start = match start {
+            Some(start) => self.known_value(start),
+            None => Some(Value::number(0)),
+        };
+        // The end is worked out before the loop, and a `-` that would wrap stops the program
+        // there, so inside the loop what the end needs not to wrap held: `for i in 0..xs.len - 30`
+        // is only gone round where `xs.len >= 30`, and then `i < xs.len - 30 < xs.len`.
+        let (end, needs) = match end.and_then(|end| self.value_of(end, &as_is)) {
+            Some((end, needs)) => (Some(end), needs),
+            None => (None, Vec::new()),
+        };
+        let mut changed = Vec::new();
+        for &s in body {
+            self.stmt_exprs_of(s, &mut changed);
+        }
+        let mut as_entered = |value: Value<Place>, name: &str| {
+            let changes = |term: &Term<Place>| match term {
+                Term::Place(p) => changed.iter().any(|c| c.within(p) || p.within(c)),
+                Term::Zero => false,
+            };
+            if !changes(&value.term) && !changes(&value.minus) {
+                return (value, false);
+            }
+            let place = Place::Path { root: def, path: vec![name.into()] };
+            // What was known of it where the loop was gone through before.
+            self.facts.forget(|p| p.within(&place));
+            if self.is_unsigned_ty(self.typed.local(def)) {
+                self.facts.unsigned(place.clone());
+            }
+            let entered = Value::place(place);
+            needs.iter().for_each(|need| self.facts.assume(need));
+            self.facts.assume(&Cond::compare(&entered, Compare::Equal, &value));
+            (entered, true)
+        };
+        let start = start.map(|start| as_entered(start, "start").0);
+        let (end, moved) = match end.map(|end| as_entered(end, "end")) {
+            Some((end, moved)) => (Some(end), moved),
+            None => (None, false),
+        };
+        Some(RangeEnds {
             start,
             end,
             inclusive,
-        } = self.ast.exprs[iterable]
-        else {
-            return;
-        };
-        let Some(def) = self.names.local(stmt) else {
+            // Of the end as it was, which its places no longer say.
+            needs: if moved { Vec::new() } else { needs },
+        })
+    }
+
+    /// `for i in a..b`: `a <= i` and `i < b`, each time round; `i <= b` for `a..=b`.
+    fn assume_range(&mut self, stmt: Id<Stmt>, ends: &Option<RangeEnds>) {
+        let (Some(ends), Some(def)) = (ends, self.names.local(stmt)) else {
             return;
         };
         let var = Value::place(Place::var(def));
         if self.is_unsigned_ty(self.typed.local(def)) {
             self.facts.unsigned(var.term_place().clone());
         }
-        let start = match start {
-            Some(start) => self.known_value(start),
-            None => Some(Value::number(0)),
-        };
-        if let Some(start) = start {
-            self.facts
-                .assume(&Cond::compare(&start, Compare::LessOrEqual, &var));
+        if let Some(start) = &ends.start {
+            self.facts.assume(&Cond::compare(start, Compare::LessOrEqual, &var));
         }
-        // The end is worked out before the loop, and a `-` that would wrap stops the program
-        // there, so inside the loop what the end needs not to wrap held: `for i in 0..xs.len - 30`
-        // is only gone round where `xs.len >= 30`, and then `i < xs.len - 30 < xs.len`.
-        if let Some(end) = end
-            && let Some((end, needs)) = self.value_of(end, &as_is)
-        {
-            needs.iter().for_each(|need| self.facts.assume(need));
-            let below = match inclusive {
+        if let Some(end) = &ends.end {
+            ends.needs.iter().for_each(|need| self.facts.assume(need));
+            let below = match ends.inclusive {
                 true => Compare::LessOrEqual,
                 false => Compare::Less,
             };
-            self.facts.assume(&Cond::compare(&var, below, &end));
+            self.facts.assume(&Cond::compare(&var, below, end));
         }
     }
 

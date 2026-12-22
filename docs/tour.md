@@ -199,6 +199,10 @@ let mut numbers = [1, 2, 3, 4, 5]
 numbers[0] = 10                         // the index is known to be in range
 let zeros = [0; 3]                      // three zeros
 
+// Each with its place, which is always in range. Numbers are copied out as their turn comes,
+// so the loop may change the array it goes through.
+for n, i in numbers { numbers[i] = n + 1 }
+
 // An index that might not be in range is asked for: `get` gives `none` past the end.
 let past = numbers.get(9) else -1
 
