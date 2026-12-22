@@ -72,6 +72,27 @@ impl Machine<'_, '_> {
         Ok(loc)
     }
 
+    /// `loc` as a pointer to a `ty`: one to all of a local's array, `&mut rows as * as *T`, is to
+    /// its first element, which is in the same place.
+    fn first_of(&self, loc: &Loc, ty: TypeId) -> Loc {
+        let mut first = loc.clone();
+        let Root::Local { frame, local } = loc.root else {
+            return first;
+        };
+        let mut own = self.local_part_ty(frame, local, &loc.path);
+        while let Some(at) = own {
+            if at == ty {
+                return first;
+            }
+            own = match self.mir().types.get(at) {
+                Ty::Array { element, .. } => Some(*element),
+                _ => None,
+            };
+            first.path.push(0);
+        }
+        loc.clone()
+    }
+
     /// `n` elements of type `element` on from `loc`: in its allocation, or its array.
     pub(crate) fn step(
         &self,
@@ -80,7 +101,7 @@ impl Machine<'_, '_> {
         element: TypeId,
         span: &Span,
     ) -> Result<Loc, Stop> {
-        let mut loc = loc.clone();
+        let mut loc = self.first_of(loc, element);
         match (&mut loc.root, loc.path.last_mut()) {
             (Root::Heap { offset, .. } | Root::Foreign { address: offset }, _) => {
                 match layout(self.mir(), element) {
@@ -109,7 +130,7 @@ impl Machine<'_, '_> {
     }
 
     pub(crate) fn read(&self, loc: &Loc, ty: TypeId, span: &Span) -> Result<Value, Stop> {
-        let loc = &self.unpinned(loc);
+        let loc = &self.first_of(&self.unpinned(loc), ty);
         match &loc.root {
             &Root::Foreign { address } => {
                 let Some(layout) = layout(self.mir(), ty) else {
@@ -160,7 +181,7 @@ impl Machine<'_, '_> {
         value: Value,
         span: &Span,
     ) -> Result<(), Stop> {
-        let loc = &self.unpinned(loc);
+        let loc = &self.first_of(&self.unpinned(loc), ty);
         match &loc.root {
             &Root::Foreign { address } => {
                 let Some(bytes) = encode(self.mir(), &value, ty) else {
