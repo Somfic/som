@@ -586,6 +586,17 @@ fn found_diagnostic(found: &som_prove::findings::Found) -> Diagnostic {
                 ))
                 .with_fix(fix.clone())
         }
+        Found::NeverTaken { span, pattern, fix } => {
+            let d = Diagnostic::hint(msg!["the arm ", code(pattern.clone()), " is never taken"])
+                .with_label(Label::primary(
+                    span.clone(),
+                    "what's known of the value here says it is never this",
+                ));
+            match fix {
+                Some(fix) => d.with_fix(fix.clone()),
+                None => d,
+            }
+        }
         Found::NeedlessClamp { span, call, fix } => {
             Diagnostic::hint(msg![code(call.clone()), " has no index to clamp here"])
                 .with_label(Label::primary(

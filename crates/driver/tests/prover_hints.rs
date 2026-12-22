@@ -409,3 +409,34 @@ fn a_remainder_mask_or_abs_that_gives_its_left_side_is_removed() {
     assert!(fixed.contains("return (a + b)\n"), "{fixed}");
     assert!(fixed.contains("= x % 7\n") && fixed.contains("= n.abs()\n"), "{fixed}");
 }
+
+#[test]
+fn a_match_arm_the_known_value_rules_out_is_removed() {
+    let source = "fn small(x: u32) -> i32 {\n\
+                      if x < 4 {\n\
+                          return match x {\n\
+                              9 => 1\n\
+                              2 => 3\n\
+                              _ => 2\n\
+                          }\n\
+                      }\n\
+                      0\n\
+                  }\n\
+                  fn flag(on: bool) -> i32 {\n\
+                      if on {\n\
+                          return match on {\n\
+                              false => 1\n\
+                              true => 2\n\
+                          }\n\
+                      }\n\
+                      0\n\
+                  }\n\
+                  fn main() -> i32 = small(1) + flag(true)\n";
+    assert_eq!(
+        found(source),
+        ["hint NeverTaken 4:9", "hint NeverTaken 14:false"]
+    );
+    let fixed = fixed(source);
+    assert!(!fixed.contains("9 => 1") && fixed.contains("2 => 3\n"), "{fixed}");
+    assert!(fixed.contains("false => 1"), "{fixed}");
+}
