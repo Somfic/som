@@ -312,15 +312,29 @@ fn parens_of(group: &som_base::Span) -> (som_base::Span, som_base::Span) {
 /// Said of a condition that's always true, or never: what it means for what it's part of.
 fn settled_diagnostic(settled: &som_prove::conditions::Settled) -> Diagnostic {
     use som_prove::conditions::Kind;
-    let label = match settled.truth {
-        true => "what's known here says it always holds",
-        false => "what's known here says it never holds",
+    let label = match (settled.kind, settled.truth) {
+        (Kind::Value, true) => "it's always true here",
+        (Kind::Value, false) => "it's always false here",
+        (_, true) => "what's known here says it always holds",
+        (_, false) => "what's known here says it never holds",
     };
+    // A condition that holds already says nothing: it's redundant, not something that's
+    // true.
+    if matches!((settled.kind, settled.truth), (Kind::If, true)) {
+        let known = settled.span.get_text().to_string();
+        let mut d = Diagnostic::warning("this condition is redundant")
+            .with_label(Label::primary(settled.span.clone(), "it holds here already"))
+            .with_hint(msg![
+                code(known),
+                " is known before it: what it guards always runs"
+            ]);
+        if let Some(fix) = &settled.fix {
+            d = d.with_fix(fix.clone());
+        }
+        return d;
+    }
     let (message, hint) = match (settled.kind, settled.truth) {
-        (Kind::If, true) => (
-            "this condition is always true",
-            "what it guards always runs: the check isn't needed",
-        ),
+        (Kind::If, true) => unreachable!("said above"),
         (Kind::If, false) => ("this condition is never true", "what it guards never runs"),
         (Kind::ElseIf, true) => (
             "this `else if` is always true",
@@ -343,8 +357,8 @@ fn settled_diagnostic(settled: &som_prove::conditions::Settled) -> Diagnostic {
             "this side of the `||` is never true",
             "the other side alone says the same",
         ),
-        (Kind::Value, true) => ("this is always true", "it's the same as `true`"),
-        (Kind::Value, false) => ("this is never true", "it's the same as `false`"),
+        (Kind::Value, true) => ("this will always be true", "it's the same as `true`"),
+        (Kind::Value, false) => ("this will always be false", "it's the same as `false`"),
     };
     let mut d = Diagnostic::warning(message)
         .with_label(Label::primary(settled.span.clone(), label))

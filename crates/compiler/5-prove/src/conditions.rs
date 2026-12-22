@@ -5,7 +5,7 @@
 //! settled if it was the same every time. Where what's known contradicts itself, code that
 //! never runs, it says nothing.
 
-use som_ast::{BinOp, Expr, Id};
+use som_ast::{BinOp, Expr, Id, Stmt};
 use som_base::message::code;
 use som_base::{Fix, Span, msg};
 
@@ -38,8 +38,8 @@ pub enum Kind {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum Part {
     /// An `if` statement's, without an `else` and with one.
-    If,
-    IfElse,
+    If(Id<Stmt>),
+    IfElse(Id<Stmt>),
     /// An `if` giving a value: it, and its two sides.
     Conditional {
         whole: Id<Expr>,
@@ -160,8 +160,8 @@ impl Prover<'_> {
                 continue;
             }
             let kind = match part {
-                Part::If | Part::IfElse | Part::Conditional { .. } if self.after_else(&span) => Kind::ElseIf,
-                Part::If | Part::IfElse | Part::Conditional { .. } => Kind::If,
+                Part::If(_) | Part::IfElse(_) | Part::Conditional { .. } if self.after_else(&span) => Kind::ElseIf,
+                Part::If(_) | Part::IfElse(_) | Part::Conditional { .. } => Kind::If,
                 Part::While => Kind::While,
                 Part::Side(..) => Kind::Side,
                 Part::Value => Kind::Value,
@@ -198,6 +198,101 @@ impl Prover<'_> {
         (before.trim_end().strip_suffix("if")).is_some_and(|b| b.trim_end().ends_with("else"))
     }
 
+    /// The `if` statement `stmt`, `condition` always true, as what it guards alone: the
+    /// body where it is, or, where it declares something that the rest could then see, as a
+    /// block of its own.
+    fn without_condition(&self, stmt: Id<Stmt>, condition: &Span) -> Option<Fix> {
+        let Stmt::If { then, otherwise, .. } = &self.ast.stmts[stmt] else {
+            return None;
+        };
+        let last = then.last()?;
+        let whole = self.ast.stmts.span(stmt).clone();
+        let text = whole.source.content();
+        let source = whole.source.clone();
+        if whole.source.identifier() != condition.source.identifier() {
+            return None;
+        }
+        let whole_end = whole.start_offset + whole.length;
+        // The block's braces: after the condition, and after its last statement.
+        let after = condition.start_offset + condition.length;
+        let open = after + text.get(after..)?.find('{')?;
+        let between = &text[after..open];
+        if !between.trim_matches(|c: char| c.is_whitespace() || c == ')').is_empty() {
+            return None;
+        }
+        let last_end = {
+            let span = self.ast.stmts.span(*last);
+            span.start_offset + span.length
+        };
+        let close = match otherwise {
+            None => whole_end.checked_sub(1)?,
+            Some(_) => last_end + text.get(last_end..)?.find('}')?,
+        };
+        if text.get(close..close + 1)? != "}"
+            || close < open
+            || !text[last_end.min(close)..close].trim().is_empty()
+        {
+            return None;
+        }
+        let title = msg!["remove the condition ", code(condition.get_text().to_string())];
+        let declares = then.iter().any(|&s| {
+            matches!(
+                self.ast.stmts[s],
+                Stmt::Let { .. } | Stmt::Const(_) | Stmt::Use(_)
+            )
+        });
+        let multiline = (self.ast.exprs.iter()).any(|(id, e)| {
+            let at = self.ast.exprs.span(id);
+            matches!(e, Expr::Str(_) | Expr::Interpolated(_))
+                && at.source.identifier() == source.identifier()
+                && at.start_offset < close
+                && at.start_offset + at.length > open
+                && at.get_text().contains('\n')
+        });
+        let line_start = text[..whole.start_offset].rfind('\n').map_or(0, |n| n + 1);
+        let outer = &text[line_start..whole.start_offset];
+        if declares || multiline || !outer.trim().is_empty() {
+            // `{ … }` stays: what it declares is seen only inside it, as before.
+            let mut edits = vec![(Span::from_range(whole.start_offset..open, source.clone()), String::new())];
+            if otherwise.is_some() {
+                edits.push((Span::from_range(close + 1..whole_end, source), String::new()));
+            }
+            return Some(Fix { title, edits });
+        }
+        // The body, a line at a time, as far in as the `if` is.
+        let body = &text[open + 1..close];
+        let mut lines: Vec<&str> = body.split('\n').collect();
+        if lines.first().is_some_and(|l| l.trim().is_empty()) && lines.len() > 1 {
+            lines.remove(0);
+        }
+        if lines.last().is_some_and(|l| l.trim().is_empty()) {
+            lines.pop();
+        }
+        let least = (lines.iter())
+            .filter(|l| !l.trim().is_empty())
+            .map(|l| l.len() - l.trim_start().len())
+            .min()
+            .unwrap_or(0);
+        let mut out = Vec::new();
+        for (i, line) in lines.iter().enumerate() {
+            let line = match line.trim().is_empty() {
+                true => String::new(),
+                false => line[least..].trim_end().to_string(),
+            };
+            out.push(match i {
+                0 => line.trim_start().to_string(),
+                _ if line.is_empty() => line,
+                _ => format!("{outer}{line}"),
+            });
+        }
+        // Where the body was written on one line, `if c { x }`: just it.
+        let written = out.join("\n");
+        Some(Fix {
+            title,
+            edits: vec![(whole, written)],
+        })
+    }
+
     /// What to write instead: an `&&` without its side that's always true, an `||` without
     /// its side that's never; the side of an `if` giving a value that's always given; `else`
     /// for an `else if` without an `else` of its own that's always true.
@@ -227,7 +322,10 @@ impl Prover<'_> {
                 let whole = self.ast.exprs.span(whole).clone();
                 Some(Fix::replace(msg!["write ", code(&given), " alone"], whole, given))
             }
-            Part::If if truth && kind == Kind::ElseIf => {
+            Part::If(stmt) | Part::IfElse(stmt) if truth && kind == Kind::If => {
+                self.without_condition(stmt, span)
+            }
+            Part::If(_) if truth && kind == Kind::ElseIf => {
                 let start = text[..span.start_offset].trim_end().len() - "if".len();
                 let after = span.start_offset + span.length;
                 let end = after + (text[after..].len() - text[after..].trim_start().len());
