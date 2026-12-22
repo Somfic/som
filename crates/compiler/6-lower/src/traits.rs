@@ -252,6 +252,7 @@ impl Lowerer<'_> {
                 arg_count: 2,
                 outs: Vec::new(),
                 two_phase: Vec::new(),
+                moved_into: Vec::new(),
                 blocks,
             }),
             link_name: None,
@@ -346,6 +347,7 @@ impl Lowerer<'_> {
             arg_count: 2,
             outs: Vec::new(),
             two_phase: Vec::new(),
+            moved_into: Vec::new(),
             blocks,
         });
         id
@@ -496,6 +498,7 @@ impl Lowerer<'_> {
             arg_count: 2,
             outs: Vec::new(),
             two_phase: Vec::new(),
+            moved_into: Vec::new(),
             blocks,
         });
         id

@@ -76,6 +76,10 @@ So `any` is for holding or returning a mix, and `<T: Shape>` is for everything e
   calling its implementation with the `*` as its `&self`.
 - **A call of a method with `Self` an `any`** is a function reading the one it holds and
   calling through it. Everything after lowering (borrow checking, running while compiling,
-  C) sees an ordinary struct of pointers.
+  C) sees an ordinary struct of pointers, but for what the borrow checker is told of what's in it.
+- **It lends what the value in it refers to**, until it's dropped: `Mir::any_holds` has the types
+  made each `any`, and `Body::moved_into` which `any` a value goes into, which the pointers
+  don't say. So a type holding a reference, made an `any Work` anywhere in a program, makes every
+  `any Work` in it count as one that may.
 - **`Error` holds an `any Display`**: a `fail NotFound { .. }` arm compares the number with
   `NotFound`'s, then reads the value through the `*`.

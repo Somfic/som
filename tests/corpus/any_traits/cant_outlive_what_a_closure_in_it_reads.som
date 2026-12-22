@@ -1,0 +1,16 @@
+// expect: error DanglingReference
+
+/// A closure lends what it captures, and so does an `any` holding one.
+trait Work { pub fn go(&self) -> usize }
+struct Task<F: fn() -> usize> { run: F }
+impl<F: fn() -> usize> Work for Task<F> { fn go(&self) -> usize = (.run)() }
+
+fn later<F: fn() -> usize>(run: F) -> any Work = Task { run }
+
+fn made() -> any Work {
+    let mut xs: List<i32> = List::empty()
+    xs.push(1)
+    later(() => xs.len)
+}
+
+fn main() -> i32 = made().go() as i32

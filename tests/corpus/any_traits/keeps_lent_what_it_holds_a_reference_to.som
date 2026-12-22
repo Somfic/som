@@ -1,0 +1,14 @@
+// expect: error MoveWhileBorrowed
+
+/// What the value in an `any` refers to is lent for as long as the `any` is used.
+trait Work { pub fn go(&self) -> usize }
+struct Look { at: &List<i32> }
+impl Work for Look { fn go(&self) -> usize = .at.len }
+
+fn main() -> i32 {
+    let mut xs: List<i32> = List::empty()
+    xs.push(1)
+    let look: any Work = Look { at: &xs }
+    let gone = xs
+    look.go() as i32
+}

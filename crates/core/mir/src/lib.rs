@@ -13,7 +13,7 @@ pub use som_typeck::{FloatTy, IntTy, Ty, TypeId, TypeTable, Value};
 
 pub use som_base::{Arena, Id};
 use som_base::{IdPrefix, Span};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 
 /// What an instance of one of `mem`'s functions about a type tells.
@@ -79,6 +79,8 @@ pub struct Mir {
     pub anys: HashSet<TypeId>,
     /// Each type made an `any`, by the number an `any` holds to say it's that type: its `type_id`.
     pub any_types: HashMap<u64, TypeId>,
+    /// The types made each `any`, by the struct it is: what one may hold.
+    pub any_holds: HashMap<TypeId, BTreeSet<TypeId>>,
     /// Of each type of a shader's uniforms, those `each_uniform` can't give the host, with no
     /// `From<&T> for Uniform`: by name, `width`, or `camera.pos`, and type. The shader says so.
     pub unset_uniforms: HashMap<TypeId, Vec<(String, TypeId)>>,
@@ -122,6 +124,7 @@ impl Mir {
             pointer_bytes: std::mem::size_of::<usize>(),
             anys: HashSet::new(),
             any_types: HashMap::new(),
+            any_holds: HashMap::new(),
             unset_uniforms: HashMap::new(),
             profiling: false,
             profile_only: None,
@@ -293,6 +296,9 @@ pub struct Body {
     /// Temporaries holding a method call's `&mut` of its receiver: until the call uses it,
     /// it's only a shared borrow, so `v.push(v.len())` can still read `v`.
     pub two_phase: Vec<Local>,
+    /// Each `any` a value is moved into, after the temporary of the write that does: it goes
+    /// through a raw pointer, which doesn't say where to.
+    pub moved_into: Vec<(Local, Local)>,
     /// The entry block is `bb0`.
     pub blocks: Arena<Block>,
 }
@@ -464,6 +470,10 @@ impl Body {
             }
         }
         self.two_phase.iter_mut().for_each(swap);
+        for (write, any) in &mut self.moved_into {
+            swap(write);
+            swap(any);
+        }
         self.outs.iter_mut().for_each(swap);
         self.locals.swap(a, b);
     }

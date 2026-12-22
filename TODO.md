@@ -1661,3 +1661,12 @@ False errors (safe, but rejected):
       a struct knows of `b` what's known of `a`.
 - [x] **`som format` wrote `Dual { v, g } * weight` as `Dual { v, g } *weight`.** Fixed (2026-12-22): after a `}`, an operator with a space after it stays one.
 - The C compiler fuses `a * b + c` where the processor can (an M1 does, a plain x86-64 doesn't), so a last digit can differ between machines. Kept: it's faster.
+
+### Found designing threads (2026-12-22)
+
+- [x] **An `any` could outlive what the value in it refers to**: `fn boxed<W: Work>(w: W) -> any Work = w`, then `boxed(Look { at: &xs })` given back from the function
+      `xs` is in, compiled, and read `xs` after it was freed. The same through a variable, or with a closure. Fixed (2026-12-22): lowering records the types made each `any`
+      (`Mir::any_holds`) and which `any` a value is moved into (`Body::moved_into`), and the borrow checker follows both.
+- [ ] **A conflict with a borrow that lasts until something is dropped says the wrong thing**: for `let a = look(&xs)`, then `xs.push(3)`, with `a` dropped at the end of `main`
+      (an `any`, or a struct with `Drop`), the label is on `main`'s `{`: "immutable borrow used here, by the call this is an argument of", with a hint about arguments. It
+      should say `a` is dropped at the closing `}`, and suggest a block around `a`, or `drop(a)` before.
