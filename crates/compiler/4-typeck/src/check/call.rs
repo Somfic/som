@@ -48,6 +48,9 @@ pub(super) struct PendingCall {
     fitting: Vec<(DefId, Id<Func>, Signature, Vec<TypeId>)>,
     /// The call's type, until it's decided.
     result: TypeId,
+    /// The type it's on with its parameters' defaults, `Quat<f32>` of `Quat::identity()` for a
+    /// `Quat<T = f32>`: the function of that one is called if nothing else decides.
+    usual: Option<TypeId>,
 }
 
 impl Checker<'_> {
@@ -403,6 +406,10 @@ impl Checker<'_> {
         // Several fit: what the result is used as later may decide.
         if fitting.len() > 1 {
             let result = self.u.fresh(VarKind::Any);
+            let usual = match aliased {
+                Some(_) => None,
+                None => self.owner_by_defaults(first),
+            };
             self.deferred.calls.push(PendingCall {
                 call,
                 name: callee.to_string(),
@@ -410,6 +417,7 @@ impl Checker<'_> {
                 found,
                 fitting,
                 result,
+                usual,
             });
             return result;
         }
@@ -503,6 +511,39 @@ impl Checker<'_> {
         any
     }
 
+    /// Keeps the functions of the type `p`'s call is on with its parameters' defaults, if any fit.
+    fn keep_usual(&mut self, p: &mut PendingCall) {
+        let Some(usual) = p.usual else { return };
+        let kept: Vec<_> = (p.fitting.iter())
+            .filter(|(_, func, _, type_args)| {
+                (self.owner_type(*func, type_args))
+                    .is_some_and(|owner| self.u.could_fit(usual, owner))
+            })
+            .cloned()
+            .collect();
+        if !kept.is_empty() {
+            p.fitting = kept;
+        }
+    }
+
+    /// `Quat::identity().w`: `ty`, of a call not decided yet, has to be known here, so it's
+    /// the one the type's parameters' defaults say, if they say one.
+    pub(super) fn settle_usual(&mut self, ty: TypeId) {
+        let ty = self.u.shallow(ty);
+        if self.u.var_kind(ty) != Some(VarKind::Any) {
+            return;
+        }
+        let Some(index) = (self.deferred.calls.iter())
+            .position(|p| p.usual.is_some() && self.u.shallow(p.result) == ty)
+        else {
+            return;
+        };
+        let mut p = self.deferred.calls.remove(index);
+        self.keep_usual(&mut p);
+        self.deferred.calls.insert(index, p);
+        self.decide_pending_by(ty, &|_, _| true);
+    }
+
     /// Decides the calls more than one function fitted, now that more is known about their
     /// results: `let a = make(); a + 1` takes the `make` giving a number. One decided can tell
     /// another's result, so until nothing changes; what's still undecided is reported.
@@ -549,8 +590,16 @@ impl Checker<'_> {
                 }
             }
             pending = undecided;
-            if !progress || pending.is_empty() {
+            if pending.is_empty() {
                 break;
+            }
+            if !progress {
+                // One at a time: the first settled can tell the others'.
+                let Some(p) = pending.iter_mut().find(|p| p.usual.is_some()) else {
+                    break;
+                };
+                self.keep_usual(p);
+                p.usual = None;
             }
         }
         for p in pending {

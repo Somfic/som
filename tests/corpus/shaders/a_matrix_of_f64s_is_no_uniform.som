@@ -1,0 +1,8 @@
+// expect: error Shader
+
+/// A shader has no `f64`, so it can't capture a `DMat4`: it's given `m as Mat4`.
+use som::gpu
+
+let turn = DMat4::rotation_z(0.5)
+let shade = (frag: Fragment) => vec4(turn.columns[0].x as f32, frag.uv.x, 0.0, 1.0)
+let shader = gpu::Compiled::closure(&shade)

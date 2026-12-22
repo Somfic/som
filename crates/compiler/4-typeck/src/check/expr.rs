@@ -89,6 +89,7 @@ impl Checker<'_> {
     /// read through all but the last, as operators read through all of them. Gives the type
     /// it's then read as, `&string`.
     pub(super) fn through_references(&mut self, object: Id<Expr>, ty: TypeId) -> TypeId {
+        self.settle_usual(ty);
         let is_place = matches!(
             self.ast.exprs[object],
             Expr::Var(_) | Expr::Field { .. } | Expr::Deref(_) | Expr::Index { .. }

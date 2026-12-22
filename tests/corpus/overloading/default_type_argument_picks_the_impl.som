@@ -1,0 +1,28 @@
+// expect: exit 0
+
+/// `Turn` without its type argument is the one its default says, `Turn<f32>`, also where a function
+/// of two impls fits as well; a type expected there, or an argument, still says otherwise.
+struct Turn<T = f32> { w: T }
+
+@for T in [f32, f64] {
+    impl Turn<T> {
+        fn still() -> Turn<T> = Turn { w: 1.0 }
+        fn by(w: T) -> Turn<T> = Turn { w }
+    }
+}
+
+impl Turn { fn bits(&self) -> i32 = 32 }
+impl Turn<f64> { fn bits(&self) -> i32 = 64 }
+
+let usual = Turn::still()
+assert(usual.bits() == 32)
+assert(Turn::by(0.5).bits() == 32)
+let expected: Turn<f64> = Turn::still()
+assert(expected.bits() == 64)
+let wide: f64 = 0.5
+assert(Turn::by(wide).bits() == 64)
+
+/// In a tuple the type expected is known only after the call.
+fn pair() -> (Turn<f64>, i32) = (Turn::still(), 1)
+let (first, _) = pair()
+assert(first.bits() == 64)

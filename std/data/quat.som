@@ -5,160 +5,179 @@
 /// axis times its sine. Right-handed, like `Mat4::rotation_y`: a positive angle turns z towards x
 /// about y. Every function here keeps it length 1, so there is no `normalize` to call between.
 @Copy
-pub struct Quat {
-    pub x: f32
-    pub y: f32
-    pub z: f32
-    pub w: f32
+pub struct Quat<T = f32> {
+    pub x: T
+    pub y: T
+    pub z: T
+    pub w: T
 }
 
-impl Quat {
-    /// No turn.
-    pub fn identity() -> Quat = Quat { x: 0.0, y: 0.0, z: 0.0, w: 1.0 }
+/// Of `f64`s, as `DVec3` is, for turns that stay exact over an orbit's distances. Not in a shader.
+pub type DQuat = Quat<f64>
 
-    /// Turned by `angle` radians about `axis`, which doesn't have to be length 1.
-    pub fn from_axis_angle(axis: Vec3, angle: f32) -> Quat {
-        let a = axis.normalized
-        let s = (angle * 0.5).sin()
-        Quat { x: a.x * s, y: a.y * s, z: a.z * s, w: (angle * 0.5).cos() }
+@for T in [f32, f64] {
+    impl Quat<T> {
+        /// No turn.
+        pub fn identity() -> Quat<T> = Quat { x: 0.0, y: 0.0, z: 0.0, w: 1.0 }
+
+        /// Turned by `angle` radians about `axis`, which doesn't have to be length 1.
+        pub fn from_axis_angle(axis: Vector<3, T>, angle: T) -> Quat<T> {
+            let a = axis.normalized
+            let s = (angle * 0.5).sin()
+            Quat { x: a.x * s, y: a.y * s, z: a.z * s, w: (angle * 0.5).cos() }
+        }
+
+        /// Turned by `angle` radians about the x axis, from y towards z.
+        pub fn rotation_x(angle: T) -> Quat<T> = Quat { x: (angle * 0.5).sin(), y: 0.0, z: 0.0, w: (angle * 0.5).cos() }
+
+        /// Turned by `angle` radians about the y axis, from z towards x.
+        pub fn rotation_y(angle: T) -> Quat<T> = Quat { x: 0.0, y: (angle * 0.5).sin(), z: 0.0, w: (angle * 0.5).cos() }
+
+        /// Turned by `angle` radians about the z axis, from x towards y.
+        pub fn rotation_z(angle: T) -> Quat<T> = Quat { x: 0.0, y: 0.0, z: (angle * 0.5).sin(), w: (angle * 0.5).cos() }
+
+        /// The turn undone: `q.inverse * q` is `identity()`.
+        pub prop inverse: Quat<T> = Quat { x: -.x, y: -.y, z: -.z, w: .w }
+
+        /// `v` turned.
+        pub fn rotate(&self, v: Vector<3, T>) -> Vector<3, T> {
+            let q = Vector<3, T> { components: [.x, .y, .z] }
+            let t = q.cross(v) * 2.0
+            v + t * .w + q.cross(t)
+        }
+
+        /// The same length-1 quaternion after the rounding of many products.
+        pub prop normalized: Quat<T> {
+            let n = 1.0 / (.x * .x + .y * .y + .z * .z + .w * .w).sqrt()
+            Quat { x: .x * n, y: .y * n, z: .z * n, w: .w * n }
+        }
+
+        /// How much alike two turns are: 1 for the same, -1 for the same turn the long way round
+        /// (`q` and its negation face the same way).
+        pub fn dot(&self, other: Quat<T>) -> T = .x * other.x + .y * other.y + .z * other.z + .w * other.w
+
+        /// From `self` to `to` by `t`, straight and then made length 1. Takes the short way round:
+        /// where the two are on opposite sides (`dot` below 0), `to` is flipped first.
+        pub fn nlerp(&self, to: Quat<T>, t: T) -> Quat<T> {
+            let sign = if .dot(to) < 0.0 { -1.0 } else { 1.0 }
+            Quat {
+                x: .x + (to.x * sign - .x) * t
+                y: .y + (to.y * sign - .y) * t
+                z: .z + (to.z * sign - .z) * t
+                w: .w + (to.w * sign - .w) * t
+            }.normalized
+        }
+
+        /// From `self` to `to` by `t` turning at a constant speed, where `nlerp` is slower at the ends than in
+        /// the middle: for a turn that is seen all the way through. Takes the short
+        /// way round as `nlerp` does.
+        pub fn slerp(&self, to: Quat<T>, t: T) -> Quat<T> {
+            let mut cos = .dot(to)
+            let sign = if cos < 0.0 { -1.0 } else { 1.0 }
+            cos = cos * sign
+            // Close enough that the angle between is nearly 0, where dividing by its sine is dividing
+            // by nothing: the straight line is the arc.
+            return .nlerp(to, t) if cos > 0.9995
+            let angle = cos.acos()
+            let sine = angle.sin()
+            let from_by = ((1.0 - t) * angle).sin() / sine
+            let to_by = (t * angle).sin() / sine * sign
+            Quat {
+                x: .x * from_by + to.x * to_by
+                y: .y * from_by + to.y * to_by
+                z: .z * from_by + to.z * to_by
+                w: .w * from_by + to.w * to_by
+            }.normalized
+        }
+
+        /// The turn split into the part about `axis` (the twist) and the rest (the swing), which
+        /// `swing * twist` puts back together: `(swing, twist)`. The twist is how a shoulder or a
+        /// hip's joint limit reads a turn about the bone, the swing how far its axis has moved.
+        /// Where the turn is half a turn from the axis there is no twist to speak of and `twist` is
+        /// `identity()`.
+        pub fn swing_twist(&self, axis: Vector<3, T>) -> (Quat<T>, Quat<T>) {
+            let a = axis.normalized
+            let along = a * Vector<3, T> { components: [.x, .y, .z] }.dot(a)
+            let length = along.dot(along) + .w * .w
+            return (*self, Quat::identity()) if length < 0.000001
+            let twist = Quat { x: along.x, y: along.y, z: along.z, w: .w }.normalized
+            let swing = *self * twist.inverse
+            (swing, twist)
+        }
     }
 
-    /// The turn undone: `q.inverse * q` is `identity()`.
-    pub prop inverse: Quat = Quat { x: -.x, y: -.y, z: -.z, w: .w }
-
-    /// `v` turned.
-    pub fn rotate(&self, v: Vec3) -> Vec3 {
-        let q = vec3(.x, .y, .z)
-        let t = q.cross(v) * 2.0
-        v + t * .w + q.cross(t)
+    /// `a * b`: the turn that turning by `b` first and by `a` second makes, as matrices multiply:
+    /// `(a * b).rotate(v)` is `a.rotate(b.rotate(v))`.
+    impl Multiply for Quat<T> {
+        fn multiply(&self, other: &Quat<T>) -> Quat<T> {
+            let a = *self
+            let b = *other
+            Quat {
+                x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y
+                y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x
+                z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w
+                w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z
+            }.normalized
+        }
     }
 
-    /// The same length-1 quaternion after the rounding of many products.
-    pub prop normalized: Quat {
-        let n = 1.0 / (.x * .x + .y * .y + .z * .z + .w * .w).sqrt()
-        Quat { x: .x * n, y: .y * n, z: .z * n, w: .w * n }
+    /// `m as Quat`: the turn a matrix makes, for one that only turns. A matrix that scales or
+    /// shears has no quaternion, and one that moves loses that, so this is `as` and not `From`.
+    impl Cast<Quat<T>> for Matrix<4, 4, T> {
+        fn cast(self) -> Quat<T> {
+            let m00 = .columns[0].x
+            let m10 = .columns[0].y
+            let m20 = .columns[0].z
+            let m01 = .columns[1].x
+            let m11 = .columns[1].y
+            let m21 = .columns[1].z
+            let m02 = .columns[2].x
+            let m12 = .columns[2].y
+            let m22 = .columns[2].z
+            let trace = m00 + m11 + m22
+            // Whichever of w, x, y and z is the biggest is divided by, so none of them is nearly 0.
+            if trace > 0.0 {
+                let s = (trace + 1.0).sqrt() * 2.0
+                Quat { x: (m21 - m12) / s, y: (m02 - m20) / s, z: (m10 - m01) / s, w: s * 0.25 }.normalized
+            } else if m00 > m11 && m00 > m22 {
+                let s = (1.0 + m00 - m11 - m22).sqrt() * 2.0
+                Quat { x: s * 0.25, y: (m01 + m10) / s, z: (m02 + m20) / s, w: (m21 - m12) / s }.normalized
+            } else if m11 > m22 {
+                let s = (1.0 + m11 - m00 - m22).sqrt() * 2.0
+                Quat { x: (m01 + m10) / s, y: s * 0.25, z: (m12 + m21) / s, w: (m02 - m20) / s }.normalized
+            } else {
+                let s = (1.0 + m22 - m00 - m11).sqrt() * 2.0
+                Quat { x: (m02 + m20) / s, y: (m12 + m21) / s, z: s * 0.25, w: (m10 - m01) / s }.normalized
+            }
+        }
     }
 
-    /// How much alike two turns are: 1 for the same, -1 for the same turn the long way round
-    /// (`q` and its negation face the same way).
-    pub fn dot(&self, other: Quat) -> f32 = .x * other.x + .y * other.y + .z * other.z + .w * other.w
-
-    /// From `self` to `to` by `t`, straight and then made length 1. Takes the short way round:
-    /// where the two are on opposite sides (`dot` below 0), `to` is flipped first.
-    pub fn nlerp(&self, to: Quat, t: f32) -> Quat {
-        let sign = if .dot(to) < 0.0 { -1.0 } else { 1.0 }
-        Quat {
-            x: .x + (to.x * sign - .x) * t
-            y: .y + (to.y * sign - .y) * t
-            z: .z + (to.z * sign - .z) * t
-            w: .w + (to.w * sign - .w) * t
-        }.normalized
-    }
-
-    /// From `self` to `to` by `t` turning at a constant speed, where `nlerp` is slower at the ends than in
-    /// the middle: for a turn that is seen all the way through. Takes the short
-    /// way round as `nlerp` does.
-    pub fn slerp(&self, to: Quat, t: f32) -> Quat {
-        let mut cos = .dot(to)
-        let sign = if cos < 0.0 { -1.0 } else { 1.0 }
-        cos = cos * sign
-        // Close enough that the angle between is nearly 0, where dividing by its sine is dividing
-        // by nothing: the straight line is the arc.
-        return .nlerp(to, t) if cos > 0.9995
-        let angle = cos.acos()
-        let sine = angle.sin()
-        let from_by = ((1.0 - t) * angle).sin() / sine
-        let to_by = (t * angle).sin() / sine * sign
-        Quat {
-            x: .x * from_by + to.x * to_by
-            y: .y * from_by + to.y * to_by
-            z: .z * from_by + to.z * to_by
-            w: .w * from_by + to.w * to_by
-        }.normalized
-    }
-
-    /// The turn split into the part about `axis` (the twist) and the rest (the swing), which
-    /// `swing * twist` puts back together: `(swing, twist)`. The twist is how a shoulder or a
-    /// hip's joint limit reads a turn about the bone, the swing how far its axis has moved.
-    /// Where the turn is half a turn from the axis there is no twist to speak of and `twist` is
-    /// `identity()`.
-    pub fn swing_twist(&self, axis: Vec3) -> (Quat, Quat) {
-        let a = axis.normalized
-        let along = a * vec3(.x, .y, .z).dot(a)
-        let length = along.dot(along) + .w * .w
-        return (*self, Quat::identity()) if length < 0.000001
-        let twist = Quat { x: along.x, y: along.y, z: along.z, w: .w }.normalized
-        let swing = *self * twist.inverse
-        (swing, twist)
-    }
-}
-
-/// `a * b`: the turn that turning by `b` first and by `a` second makes, as matrices multiply:
-/// `(a * b).rotate(v)` is `a.rotate(b.rotate(v))`.
-impl Multiply for Quat {
-    fn multiply(&self, other: &Quat) -> Quat {
-        let a = *self
-        let b = *other
-        Quat {
-            x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y
-            y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x
-            z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w
-            w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z
-        }.normalized
-    }
-}
-
-/// `m as Quat`: the turn a matrix makes, for one that only turns. A matrix that scales or
-/// shears has no quaternion, and one that moves loses that, so this is `as` and not `From`.
-impl Cast<Quat> for Matrix<4, 4> {
-    fn cast(self) -> Quat {
-        let m00 = .columns[0].x
-        let m10 = .columns[0].y
-        let m20 = .columns[0].z
-        let m01 = .columns[1].x
-        let m11 = .columns[1].y
-        let m21 = .columns[1].z
-        let m02 = .columns[2].x
-        let m12 = .columns[2].y
-        let m22 = .columns[2].z
-        let trace = m00 + m11 + m22
-        // Whichever of w, x, y and z is the biggest is divided by, so none of them is nearly 0.
-        if trace > 0.0 {
-            let s = (trace + 1.0).sqrt() * 2.0
-            Quat { x: (m21 - m12) / s, y: (m02 - m20) / s, z: (m10 - m01) / s, w: s * 0.25 }.normalized
-        } else if m00 > m11 && m00 > m22 {
-            let s = (1.0 + m00 - m11 - m22).sqrt() * 2.0
-            Quat { x: s * 0.25, y: (m01 + m10) / s, z: (m02 + m20) / s, w: (m21 - m12) / s }.normalized
-        } else if m11 > m22 {
-            let s = (1.0 + m11 - m00 - m22).sqrt() * 2.0
-            Quat { x: (m01 + m10) / s, y: s * 0.25, z: (m12 + m21) / s, w: (m02 - m20) / s }.normalized
-        } else {
-            let s = (1.0 + m22 - m00 - m11).sqrt() * 2.0
-            Quat { x: (m02 + m20) / s, y: (m12 + m21) / s, z: s * 0.25, w: (m10 - m01) / s }.normalized
+    /// `q as Mat4`: the matrix that turns `vec4(p, 1.0)` and `vec4(d, 0.0)` as `q` does.
+    impl From<Quat<T>> for Matrix<4, 4, T> {
+        fn from(q: Quat<T>) -> Matrix<4, 4, T> {
+            let x2 = q.x + q.x
+            let y2 = q.y + q.y
+            let z2 = q.z + q.z
+            let xx = q.x * x2
+            let yy = q.y * y2
+            let zz = q.z * z2
+            let xy = q.x * y2
+            let xz = q.x * z2
+            let yz = q.y * z2
+            let wx = q.w * x2
+            let wy = q.w * y2
+            let wz = q.w * z2
+            mat4(
+                Vector { components: [1.0 - (yy + zz), xy + wz, xz - wy, 0.0] }
+                Vector { components: [xy - wz, 1.0 - (xx + zz), yz + wx, 0.0] }
+                Vector { components: [xz + wy, yz - wx, 1.0 - (xx + yy), 0.0] }
+                Vector { components: [0.0, 0.0, 0.0, 1.0] }
+            )
         }
     }
 }
 
-/// `q as Mat4`: the matrix that turns `vec4(p, 1.0)` and `vec4(d, 0.0)` as `q` does.
-impl From<Quat> for Matrix<4, 4> {
-    fn from(q: Quat) -> Mat4 {
-        let x2 = q.x + q.x
-        let y2 = q.y + q.y
-        let z2 = q.z + q.z
-        let xx = q.x * x2
-        let yy = q.y * y2
-        let zz = q.z * z2
-        let xy = q.x * y2
-        let xz = q.x * z2
-        let yz = q.y * z2
-        let wx = q.w * x2
-        let wy = q.w * y2
-        let wz = q.w * z2
-        mat4(
-            vec4(1.0 - (yy + zz), xy + wz, xz - wy, 0.0)
-            vec4(xy - wz, 1.0 - (xx + zz), yz + wx, 0.0)
-            vec4(xz + wy, yz - wx, 1.0 - (xx + yy), 0.0)
-            vec4(0.0, 0.0, 0.0, 1.0)
-        )
-    }
+/// `q as Quat`: the nearest in `f32`s.
+impl Cast<Quat> for Quat<f64> {
+    fn cast(self) -> Quat = Quat { x: .x as f32, y: .y as f32, z: .z as f32, w: .w as f32 }.normalized
 }

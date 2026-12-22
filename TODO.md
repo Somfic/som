@@ -1642,3 +1642,9 @@ False errors (safe, but rejected):
 - [ ] **`let mut x = frame *% 2654435761 +% (salt as u64) *% 40503` has a `*%` that can't wrap** (`~/tria/magic.som:39`, `~/hiraeth/raid/enemy.som:178`): the `needless wrap` hint finds `*% 40503` of a `u64` below `2^16`. Left as it is, since the line is a hash written with `*%` and `+%` throughout; the hint is right that the plain `*` would do, and wrong that it's worth changing there. A hint that stays quiet where every other operator of the line wraps is one way to say it.
 - [ ] **The fix for `%` of a divisor that's always 0 offers "check it first"**, which can never help: the error should say the divisor is always 0 and offer nothing.
 - [ ] **The hover's "known here" is only of integer variables and fields**, and only what `range_of` and the facts' bounds say of them: not a `bool`, an optional (`x` is `some` inside `if x`), a length of an array held in a field, or what a `@contract` says of a struct. `Analysis::known` is worked out only when `Options::knowledge` is set, which the editor does.
+
+### Found making `Quat` and `Matrix` generic (2026-12-22)
+
+- [ ] **`impl<T: Copy> Copy for Column<T>` isn't known of a `T: Copy` in generic code**: in `impl<T: Copy> Table<T> { fn first(&self) -> Column<T> = .columns[0] }`
+      with `columns: [Column<T>; 2]`, it's "cannot move `self.columns[_]` out of a reference". An `[T; 2]` there is copied fine. So `Matrix`'s functions are written per
+      type (`@for T in [f32, f64]` in `std/data/matrix.som`) and not with bounds (`T: Default + Add + Multiply + Copy`), as `Vector`'s operators are.

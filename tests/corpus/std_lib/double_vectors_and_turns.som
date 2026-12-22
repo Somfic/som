@@ -1,0 +1,32 @@
+// expect: exit 0
+// `f64` vectors, quaternions and frames, precise where an `f32` isn't.
+
+let far = dvec3(1.0e11, 0.0, 0.0)
+let near = far + dvec3(0.001, 0.0, 0.0)
+let apart = (near - far) as Vec3
+assert(apart.x > 0.0009 && apart.x < 0.0011)
+
+let quarter = DQuat::rotation_z(f64::HALF_PI)
+let turned = quarter.rotate(dvec3(1.0, 0.0, 0.0))
+assert((turned - dvec3(0.0, 1.0, 0.0)).length < 1.0e-15)
+let back = (quarter.inverse * quarter).rotate(dvec3(1.0, 2.0, 3.0))
+assert((back - dvec3(1.0, 2.0, 3.0)).length < 1.0e-15)
+
+let q = DQuat::rotation_x(0.3) * DQuat::rotation_y(1.1) * DQuat::from_axis_angle(dvec3(1.0, 1.0, 0.0), 0.7)
+let v = dvec3(3.0, -4.0, 5.0)
+let m = mat3(q.rotate(dvec3(1.0, 0.0, 0.0)), q.rotate(dvec3(0.0, 1.0, 0.0)), q.rotate(dvec3(0.0, 0.0, 1.0)))
+assert((m * v - q.rotate(v)).length < 1.0e-14)
+assert((m.transposed() * (m * v) - v).length < 1.0e-14)
+assert((dvec3(1.0, 0.0, 0.0).cross(dvec3(0.0, 1.0, 0.0)) - dvec3(0.0, 0.0, 1.0)).length == 0.0)
+assert((2.0 * v + -v - v).length == 0.0)
+assert((vec3(1.5, 2.5, 3.5) as DVec3).dot(dvec3(2.0, 0.0, 0.0)) == 3.0)
+
+// The same `Matrix` in `f64`s: it agrees with the quaternion, is undone by its inverse, and is given to a shader as `f32`s.
+let placed = DMat4::translation(far) * (q as DMat4)
+let at = placed * dvec4(v.x, v.y, v.z, 1.0)
+assert((at.xyz - (q.rotate(v) + far)).length < 1.0e-4)
+let undone = placed.inverse() else DMat4::zero()
+assert(((undone * at).xyz - v).length < 1.0e-4)
+let drawn = (q as DMat4) as Mat4
+let same = (q as Quat) as Mat4
+assert((drawn.columns[0] - same.columns[0]).length < 1.0e-6)

@@ -6,6 +6,11 @@ pub type Vec2 = Vector<2, f32>
 pub type Vec3 = Vector<3, f32>
 pub type Vec4 = Vector<4, f32>
 
+/// Of `f64`s, for places too far apart for an `f32`: out at Neptune, one still tells about a millimetre apart. Not in a shader.
+pub type DVec2 = Vector<2, f64>
+pub type DVec3 = Vector<3, f64>
+pub type DVec4 = Vector<4, f64>
+
 pub fn vec2(x: f32, y: f32) -> Vec2 = Vector { components: [x, y] }
 pub fn vec3(x: f32, y: f32, z: f32) -> Vec3 = Vector { components: [x, y, z] }
 pub fn vec3(xy: Vec2, z: f32) -> Vec3 = Vector { components: [xy.x, xy.y, z] }
@@ -16,6 +21,9 @@ pub fn vec4(x: f32, yzw: Vec3) -> Vec4 = Vector { components: [x, yzw.x, yzw.y, 
 pub fn vec4(xy: Vec2, zw: Vec2) -> Vec4 = Vector { components: [xy.x, xy.y, zw.x, zw.y] }
 pub fn vec4(xy: Vec2, z: f32, w: f32) -> Vec4 = Vector { components: [xy.x, xy.y, z, w] }
 pub fn vec4(x: f32, y: f32, zw: Vec2) -> Vec4 = Vector { components: [x, y, zw.x, zw.y] }
+pub fn dvec2(x: f64, y: f64) -> DVec2 = Vector { components: [x, y] }
+pub fn dvec3(x: f64, y: f64, z: f64) -> DVec3 = Vector { components: [x, y, z] }
+pub fn dvec4(x: f64, y: f64, z: f64, w: f64) -> DVec4 = Vector { components: [x, y, z, w] }
 pub fn vec2i(x: i32, y: i32) -> Vec2i = Vector { components: [x, y] }
 pub fn vec3i(x: i32, y: i32, z: i32) -> Vec3i = Vector { components: [x, y, z] }
 pub fn uv(u: f32, v: f32) -> Vec2 = Vector { components: [u, v] }
@@ -76,17 +84,10 @@ impl Vector<2, i64> {
     pub fn zero() -> Self = Self { components: [0, 0] }
 }
 
-impl Vector<2, f32> {
-    pub fn zero() -> Self = Self { components: [0.0, 0.0] }
-}
-
-impl Vector<2, f64> {
-    pub prop magnitude = f64::sqrt(.x * .x + .y * .y)
-    pub prop normalized {
-        Self { components: [.x / .magnitude, .y / .magnitude] }
+@for T in [f32, f64] {
+    impl Vector<2, T> {
+        pub fn zero() -> Self = Self { components: [0.0, 0.0] }
     }
-
-    pub fn zero() -> Self = Self { components: [0.0, 0.0] }
 }
 
 impl Vector<3, i32> {
@@ -97,25 +98,16 @@ impl Vector<3, i64> {
     pub fn zero() -> Self = Self { components: [0, 0, 0] }
 }
 
-impl Vector<3, f32> {
-    pub fn zero() -> Self = Self { components: [0.0, 0.0, 0.0] }
+@for T in [f32, f64] {
+    impl Vector<3, T> {
+        pub fn zero() -> Self = Self { components: [0.0, 0.0, 0.0] }
 
-    /// At right angles to both, as long as the area they span: right-handed, `x` across `y`
-    /// is `z`.
-    pub fn cross(&self, other: Self) -> Self = vec3(
-        .y * other.z - .z * other.y
-        .z * other.x - .x * other.z
-        .x * other.y - .y * other.x
-    )
-}
-
-impl Vector<3, f64> {
-    pub prop magnitude = f64::sqrt(.x * .x + .y * .y + .z * .z)
-    pub prop normalized {
-        Self { components: [.x / .magnitude, .y / .magnitude, .z / .magnitude] }
+        /// At right angles to both, as long as the area they span: right-handed, `x` across `y`
+        /// is `z`.
+        pub fn cross(&self, other: Self) -> Self = Vector {
+            components: [.y * other.z - .z * other.y, .z * other.x - .x * other.z, .x * other.y - .y * other.x]
+        }
     }
-
-    pub fn zero() -> Self = Self { components: [0.0, 0.0, 0.0] }
 }
 
 impl<T: Copy> Vector<3, T> {
@@ -291,214 +283,235 @@ impl<N: usize, T: Divide + Copy> Divide<T> for Vector<N, T> {
     }
 }
 
-/// Each is WGSL's own in a shader.
-impl<N: usize> Vector<N, f32> {
-    /// The components multiplied pairwise and added up.
-    pub fn dot(&self, other: Self) -> f32 {
-        let mut sum = 0.0
-        @for i in 0..N { sum = sum + self.components[i] * other.components[i] }
-        sum
+@for T in [f32, f64] {
+    /// Each is WGSL's own in a shader.
+    impl<N: usize> Vector<N, T> {
+        /// The components multiplied pairwise and added up.
+        pub fn dot(&self, other: Self) -> T {
+            let mut sum: T = 0.0
+            @for i in 0..N { sum = sum + self.components[i] * other.components[i] }
+            sum
+        }
+
+        /// How long it is.
+        pub prop length = .dot(*self).sqrt()
+        pub prop magnitude = .length
+
+        /// The same direction, length 1.
+        pub prop normalized: Self = *self * (1.0 / .length)
+
+        /// From `self` to `to` by `t`: `self` at 0, `to` at 1.
+        pub fn mix(&self, to: Self, t: T) -> Self = *self + (to - *self) * t
+
+        /// Each component kept from `low` to `high`.
+        pub fn clamp(&self, low: T, high: T) -> Self {
+            let mut c = .components
+            @for i in 0..N { c[i] = c[i].clamp(low, high) }
+            Vector { components: c }
+        }
+
+        /// Each component without its sign.
+        pub fn abs(&self) -> Self {
+            let mut c = .components
+            @for i in 0..N { c[i] = c[i].abs() }
+            Vector { components: c }
+        }
+
+        /// Each component's sign: -1 below zero, 1 above it, and 0 at it.
+        pub fn sign(&self) -> Self {
+            let mut c = .components
+            @for i in 0..N { c[i] = c[i].sign() }
+            Vector { components: c }
+        }
+
+        /// For each component, 0 below the same component of `edge`, 1 from it on.
+        pub fn step(&self, edge: Self) -> Self {
+            let mut c = .components
+            @for i in 0..N { c[i] = c[i].step(edge.components[i]) }
+            Vector { components: c }
+        }
+
+        /// For each component, 0 below `edge`, 1 from it on.
+        pub fn step(&self, edge: T) -> Self {
+            let mut c = .components
+            @for i in 0..N { c[i] = c[i].step(edge) }
+            Vector { components: c }
+        }
+
+        /// The smaller of each pair of components.
+        pub fn min(&self, other: Self) -> Self {
+            let mut c = .components
+            @for i in 0..N { c[i] = c[i].min(other.components[i]) }
+            Vector { components: c }
+        }
+
+        /// The larger of each pair of components.
+        pub fn max(&self, other: Self) -> Self {
+            let mut c = .components
+            @for i in 0..N { c[i] = c[i].max(other.components[i]) }
+            Vector { components: c }
+        }
+
+        /// Each component, at most `most`.
+        pub fn min(&self, most: T) -> Self {
+            let mut c = .components
+            @for i in 0..N { c[i] = c[i].min(most) }
+            Vector { components: c }
+        }
+
+        /// Each component, at least `least`.
+        pub fn max(&self, least: T) -> Self {
+            let mut c = .components
+            @for i in 0..N { c[i] = c[i].max(least) }
+            Vector { components: c }
+        }
+
+        /// Each component between the same component of `low` and of `high`.
+        pub fn clamp(&self, low: Self, high: Self) -> Self {
+            let mut c = .components
+            @for i in 0..N { c[i] = c[i].clamp(low.components[i], high.components[i]) }
+            Vector { components: c }
+        }
+
+        /// Each component rounded to the nearest whole number.
+        pub fn round(&self) -> Self {
+            let mut c = .components
+            @for i in 0..N { c[i] = c[i].round() }
+            Vector { components: c }
+        }
+
+        /// The smallest component.
+        pub fn min_component(&self) -> T {
+            let mut m: T = 0.0
+            @for i in 0..N { m = if i == 0 { self.components[i] } else { m.min(self.components[i]) } }
+            m
+        }
+
+        /// The largest component.
+        pub fn max_component(&self) -> T {
+            let mut m: T = 0.0
+            @for i in 0..N { m = if i == 0 { self.components[i] } else { m.max(self.components[i]) } }
+            m
+        }
+
+        /// Each component to the power `power`.
+        pub fn pow(&self, power: T) -> Self {
+            let mut c = .components
+            @for i in 0..N { c[i] = c[i].pow(power) }
+            Vector { components: c }
+        }
+
+        /// Each component's square root.
+        pub fn sqrt(&self) -> Self {
+            let mut c = .components
+            @for i in 0..N { c[i] = c[i].sqrt() }
+            Vector { components: c }
+        }
+
+        /// Each component's nearest whole number at or below it.
+        pub fn floor(&self) -> Self {
+            let mut c = .components
+            @for i in 0..N { c[i] = c[i].floor() }
+            Vector { components: c }
+        }
+
+        /// Each component's nearest whole number at or above it.
+        pub fn ceil(&self) -> Self {
+            let mut c = .components
+            @for i in 0..N { c[i] = c[i].ceil() }
+            Vector { components: c }
+        }
+
+        /// Each component's part after the point: itself minus its floor.
+        pub fn fract(&self) -> Self {
+            let mut c = .components
+            @for i in 0..N { c[i] = c[i].fract() }
+            Vector { components: c }
+        }
+
+        /// e to the power of each component.
+        pub fn exp(&self) -> Self {
+            let mut c = .components
+            @for i in 0..N { c[i] = c[i].exp() }
+            Vector { components: c }
+        }
+
+        /// Each component's sine.
+        pub fn sin(&self) -> Self {
+            let mut c = .components
+            @for i in 0..N { c[i] = c[i].sin() }
+            Vector { components: c }
+        }
+
+        /// Each component's cosine.
+        pub fn cos(&self) -> Self {
+            let mut c = .components
+            @for i in 0..N { c[i] = c[i].cos() }
+            Vector { components: c }
+        }
     }
 
-    /// How long it is.
-    pub prop length = .dot(*self).sqrt()
-    pub prop magnitude = .length
-
-    /// The same direction, length 1.
-    pub prop normalized: Self = *self * (1.0 / .length)
-
-    /// From `self` to `to` by `t`: `self` at 0, `to` at 1.
-    pub fn mix(&self, to: Self, t: f32) -> Self = *self + (to - *self) * t
-
-    /// Each component kept from `low` to `high`.
-    pub fn clamp(&self, low: f32, high: f32) -> Self {
-        let mut c = .components
-        @for i in 0..N { c[i] = c[i].clamp(low, high) }
-        Vector { components: c }
+    /// `0.5 * v`: every component times the number.
+    impl<N: usize> Multiply<Vector<N, T>, Vector<N, T>> for T {
+        fn multiply(&self, vector: &Vector<N, T>) -> Vector<N, T> {
+            let mut c = vector.components
+            @for i in 0..N { c[i] = *self * c[i] }
+            Vector { components: c }
+        }
     }
 
-    /// Each component without its sign.
-    pub fn abs(&self) -> Self {
-        let mut c = .components
-        @for i in 0..N { c[i] = c[i].abs() }
-        Vector { components: c }
+    /// `0.5 + v`: the number plus every component.
+    impl<N: usize> Add<Vector<N, T>, Vector<N, T>> for T {
+        fn add(&self, vector: &Vector<N, T>) -> Vector<N, T> {
+            let mut c = vector.components
+            @for i in 0..N { c[i] = *self + c[i] }
+            Vector { components: c }
+        }
     }
 
-    /// Each component's sign: -1 below zero, 1 above it, and 0 at it.
-    pub fn sign(&self) -> Self {
-        let mut c = .components
-        @for i in 0..N { c[i] = c[i].sign() }
-        Vector { components: c }
+    /// `1.0 - v`: the number minus every component.
+    impl<N: usize> Subtract<Vector<N, T>, Vector<N, T>> for T {
+        fn subtract(&self, vector: &Vector<N, T>) -> Vector<N, T> {
+            let mut c = vector.components
+            @for i in 0..N { c[i] = *self - c[i] }
+            Vector { components: c }
+        }
     }
 
-    /// For each component, 0 below the same component of `edge`, 1 from it on.
-    pub fn step(&self, edge: Self) -> Self {
-        let mut c = .components
-        @for i in 0..N { c[i] = c[i].step(edge.components[i]) }
-        Vector { components: c }
+    /// `1.0 / v`: the number divided by every component.
+    impl<N: usize> Divide<Vector<N, T>, Vector<N, T>> for T {
+        fn divide(&self, vector: &Vector<N, T>) -> Vector<N, T> {
+            let mut c = vector.components
+            @for i in 0..N { c[i] = *self / c[i] }
+            Vector { components: c }
+        }
     }
 
-    /// For each component, 0 below `edge`, 1 from it on.
-    pub fn step(&self, edge: f32) -> Self {
-        let mut c = .components
-        @for i in 0..N { c[i] = c[i].step(edge) }
-        Vector { components: c }
+    /// `-v`: every component's sign turned around.
+    impl<N: usize> Negate for Vector<N, T> {
+        fn negate(&self) -> Self {
+            let mut c = .components
+            @for i in 0..N { c[i] = -c[i] }
+            Vector { components: c }
+        }
     }
+}
 
-    /// The smaller of each pair of components.
-    pub fn min(&self, other: Self) -> Self {
-        let mut c = .components
-        @for i in 0..N { c[i] = c[i].min(other.components[i]) }
-        Vector { components: c }
-    }
-
-    /// The larger of each pair of components.
-    pub fn max(&self, other: Self) -> Self {
-        let mut c = .components
-        @for i in 0..N { c[i] = c[i].max(other.components[i]) }
-        Vector { components: c }
-    }
-
-    /// Each component, at most `most`.
-    pub fn min(&self, most: f32) -> Self {
-        let mut c = .components
-        @for i in 0..N { c[i] = c[i].min(most) }
-        Vector { components: c }
-    }
-
-    /// Each component, at least `least`.
-    pub fn max(&self, least: f32) -> Self {
-        let mut c = .components
-        @for i in 0..N { c[i] = c[i].max(least) }
-        Vector { components: c }
-    }
-
-    /// Each component between the same component of `low` and of `high`.
-    pub fn clamp(&self, low: Self, high: Self) -> Self {
-        let mut c = .components
-        @for i in 0..N { c[i] = c[i].clamp(low.components[i], high.components[i]) }
-        Vector { components: c }
-    }
-
-    /// Each component rounded to the nearest whole number.
-    pub fn round(&self) -> Self {
-        let mut c = .components
-        @for i in 0..N { c[i] = c[i].round() }
-        Vector { components: c }
-    }
-
-    /// The smallest component.
-    pub fn min_component(&self) -> f32 {
-        let mut m: f32 = 0.0
-        @for i in 0..N { m = if i == 0 { self.components[i] } else { m.min(self.components[i]) } }
-        m
-    }
-
-    /// The largest component.
-    pub fn max_component(&self) -> f32 {
-        let mut m: f32 = 0.0
-        @for i in 0..N { m = if i == 0 { self.components[i] } else { m.max(self.components[i]) } }
-        m
-    }
-
-    /// Each component to the power `power`.
-    pub fn pow(&self, power: f32) -> Self {
-        let mut c = .components
-        @for i in 0..N { c[i] = c[i].pow(power) }
-        Vector { components: c }
-    }
-
-    /// Each component's square root.
-    pub fn sqrt(&self) -> Self {
-        let mut c = .components
-        @for i in 0..N { c[i] = c[i].sqrt() }
-        Vector { components: c }
-    }
-
-    /// Each component's nearest whole number at or below it.
-    pub fn floor(&self) -> Self {
-        let mut c = .components
-        @for i in 0..N { c[i] = c[i].floor() }
-        Vector { components: c }
-    }
-
-    /// Each component's nearest whole number at or above it.
-    pub fn ceil(&self) -> Self {
-        let mut c = .components
-        @for i in 0..N { c[i] = c[i].ceil() }
-        Vector { components: c }
-    }
-
-    /// Each component's part after the point: itself minus its floor.
-    pub fn fract(&self) -> Self {
-        let mut c = .components
-        @for i in 0..N { c[i] = c[i].fract() }
-        Vector { components: c }
-    }
-
-    /// e to the power of each component.
-    pub fn exp(&self) -> Self {
-        let mut c = .components
-        @for i in 0..N { c[i] = c[i].exp() }
-        Vector { components: c }
-    }
-
-    /// Each component's sine.
-    pub fn sin(&self) -> Self {
-        let mut c = .components
-        @for i in 0..N { c[i] = c[i].sin() }
-        Vector { components: c }
-    }
-
-    /// Each component's cosine.
-    pub fn cos(&self) -> Self {
-        let mut c = .components
-        @for i in 0..N { c[i] = c[i].cos() }
+/// `v as Vec3`: the nearest `f32`s. What is drawn is taken from the camera first, as `(place - eye) as Vec3`, where there is
+/// precision to spare.
+impl<N: usize> Cast<Vector<N, f32>> for Vector<N, f64> {
+    fn cast(self) -> Vector<N, f32> {
+        let mut c: [f32; N] = [0.0; N]
+        @for i in 0..N { c[i] = self.components[i] as f32 }
         Vector { components: c }
     }
 }
 
-/// `0.5 * v`: every component times the number.
-impl<N: usize> Multiply<Vector<N, f32>, Vector<N, f32>> for f32 {
-    fn multiply(&self, vector: &Vector<N, f32>) -> Vector<N, f32> {
-        let mut c = vector.components
-        @for i in 0..N { c[i] = *self * c[i] }
-        Vector { components: c }
-    }
-}
-
-/// `0.5 + v`: the number plus every component.
-impl<N: usize> Add<Vector<N, f32>, Vector<N, f32>> for f32 {
-    fn add(&self, vector: &Vector<N, f32>) -> Vector<N, f32> {
-        let mut c = vector.components
-        @for i in 0..N { c[i] = *self + c[i] }
-        Vector { components: c }
-    }
-}
-
-/// `1.0 - v`: the number minus every component.
-impl<N: usize> Subtract<Vector<N, f32>, Vector<N, f32>> for f32 {
-    fn subtract(&self, vector: &Vector<N, f32>) -> Vector<N, f32> {
-        let mut c = vector.components
-        @for i in 0..N { c[i] = *self - c[i] }
-        Vector { components: c }
-    }
-}
-
-/// `1.0 / v`: the number divided by every component.
-impl<N: usize> Divide<Vector<N, f32>, Vector<N, f32>> for f32 {
-    fn divide(&self, vector: &Vector<N, f32>) -> Vector<N, f32> {
-        let mut c = vector.components
-        @for i in 0..N { c[i] = *self / c[i] }
-        Vector { components: c }
-    }
-}
-
-/// `-v`: every component's sign turned around.
-impl<N: usize> Negate for Vector<N, f32> {
-    fn negate(&self) -> Self {
-        let mut c = .components
-        @for i in 0..N { c[i] = -c[i] }
+/// `v as DVec3`: the same numbers.
+impl<N: usize> From<Vector<N, f32>> for Vector<N, f64> {
+    fn from(v: Vector<N, f32>) -> Self {
+        let mut c: [f64; N] = [0.0; N]
+        @for i in 0..N { c[i] = v.components[i] as f64 }
         Vector { components: c }
     }
 }
