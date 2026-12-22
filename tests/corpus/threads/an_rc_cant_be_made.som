@@ -1,0 +1,7 @@
+// expect: error NotParallel
+
+/// What a loop makes goes from the core that made it to the one that asked.
+use som::mem
+use som::par
+
+fn main() { let _all = par::map(10, i => Rc::new(i)) }

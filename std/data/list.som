@@ -17,6 +17,10 @@ impl<T> List<T> {
     @effect .len = 0
     pub fn with_capacity(capacity: usize) -> Self = List { mem: Alloc::with_capacity(capacity), len: 0 }
 
+    /// The `len` values `ptr` points to, in room for that many that `resize` made.
+    @effect .len = len
+    pkg fn owning(ptr: *T, len: usize) -> Self = List { mem: Alloc::owning(ptr, len), len }
+
     @effect .len += 1
     @unchanged each
     pub fn push(&mut self, value: T) {

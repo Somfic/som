@@ -181,6 +181,13 @@ impl Machine<'_, '_> {
         if function.body.is_none() {
             // One of C's done here; any other, called for real.
             let name = c_name(function);
+            // `som::par`'s loop: all of it one piece, on the compiler's one thread.
+            if name == som_mir::RUN_LOOP
+                && let [len, _, Value::Func(work), with] = &args[..]
+            {
+                let piece = vec![with.clone(), Value::Int(0), len.clone()];
+                return self.push_frame(*work, piece, None, span.clone());
+            }
             let value = match self.native(&name, &args, span)? {
                 Some(value) => value,
                 None if EXITS.contains(&name.as_str()) => {

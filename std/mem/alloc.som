@@ -22,6 +22,10 @@ impl<T> Alloc<T> {
         Alloc { ptr, capacity }
     }
 
+    /// What `ptr` points to, room for `capacity` `T`s that `resize` made, now this one's to give back.
+    @effect .capacity = capacity
+    pkg fn owning(ptr: *T, capacity: usize) -> Self = Alloc { ptr, capacity }
+
     /// Doubles its capacity, to at least 4.
     @effect .capacity += 1 or more
     pub fn grow(&mut self) = .resize(usize::max(4, .capacity * 2))

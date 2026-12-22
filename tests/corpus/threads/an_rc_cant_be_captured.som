@@ -1,0 +1,12 @@
+// expect: error NotParallel
+
+/// What a loop's closure captures is used by every core at once.
+use som::mem
+use som::par
+
+struct Shared { n: Rc<i32> }
+
+fn main() {
+    let shared = Shared { n: Rc::new(1) }
+    let _all = par::map(10, i => i + shared.n.count)
+}

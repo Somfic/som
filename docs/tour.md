@@ -504,6 +504,22 @@ let also = Rc::new(Node { value: 1, next: last })   // `last` is shared, not mov
 println("{total(first)} {total(also)}")            // 7 5
 ```
 
+An `Arc<T>` is an `Rc<T>` that more than one thread may use.
+
+### Every core
+
+`som::par` runs a loop on every core, and gives control back once it's done:
+
+```som
+use som::par
+
+let mut heights: List<f32> = [1.0, 2.0, 3.0]
+par::for_each(&mut heights, (_, height) => { *height *= 2.0 })   // each changed in place
+let doubled = par::map(heights.len, i => heights[i] * 2.0)       // made in order
+```
+
+Two cores can't get in each other's way. A closure can't change what it captures, and all it captures, is given and makes has to be `Parallel`, which the compiler works out from what's in a type. An `Rc` isn't, as it counts its copies for one thread, nor is an `any` or a raw pointer, and a type parameter says it is: `T: Parallel`. A loop that takes less than about 30 microseconds is as quick without. For many cheap items, a last argument says the fewest to give a core at once. [threads.md](threads.md) has the rest.
+
 ## 13. Generics
 
 Type parameters, and value parameters such as `N: usize`. Both are worked out from use where possible. Generic code is compiled separately for each type it's used with.

@@ -54,7 +54,12 @@ Each point has its section in `docs/tour.md`.
 - Visibility is nothing (its file), `mod`, `pkg` or `pub`. A folder is a module, and
   `@package.som` names the packages a program uses. "Package" means som code; "library" means
   only C libraries.
-- `out p` passes a variable for the function to fill in. `Rc<T>` gives shared ownership.
+- `out p` passes a variable for the function to fill in. `Rc<T>` gives shared ownership, `Arc<T>`
+  across threads.
+- `use som::par`: `par::for_each(&mut list, (i, item) => { *item = … })` and `par::map(count, i => …)`
+  run on every core and are done when they return. What's captured, given and made has to be
+  `Parallel` (no `Rc`, `any` or raw pointer; a type parameter says `T: Parallel`). Not for loops under
+  about 30 µs; a last argument is the fewest items a core takes at once.
 - C: `use extern "name"` reads the header into som, and `extern "c"` gives the C library as `c::`.
 
 ## Checking
