@@ -169,7 +169,14 @@ impl Checker<'_> {
                         DefKind::Struct(s) => {
                             // `impl<T> Pair<T>` written as `impl Pair`: its parameters, in order.
                             let expected = self.names.struct_params(s).len();
-                            let args = if block.target_args.is_empty() && block.trait_.is_none() {
+                            // `impl Quat` of a `Quat<T = f32>` is of a `Quat<f32>`, its default.
+                            let by_defaults = params.is_empty()
+                                && (self.ast.structs[s].generics.iter())
+                                    .all(|g| g.default.is_some());
+                            let args = if block.target_args.is_empty()
+                                && block.trait_.is_none()
+                                && !by_defaults
+                            {
                                 (0..expected)
                                     .map(|i| match params.get(i) {
                                         Some(&p) => self.u.intern(Ty::Param(p)),

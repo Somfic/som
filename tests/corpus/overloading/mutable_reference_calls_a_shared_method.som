@@ -1,0 +1,15 @@
+// expect: exit 0
+
+/// A `&mut` is lent as the `&self` a method takes also where several impls have the method.
+struct Turn<T> { w: T }
+
+@for T in [f32, f64] {
+    impl Turn<T> {
+        fn plus(&self, by: T) -> T = .w + by
+    }
+}
+
+let wide: f64 = 1.0
+let mut turn = Turn { w: wide }
+let lent = &mut turn
+assert(lent.plus(2.0) == 3.0)

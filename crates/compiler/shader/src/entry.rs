@@ -1109,7 +1109,7 @@ impl Translator<'_> {
                     self.native_vector(t),
                     Some((Scalar::Float | Scalar::Int | Scalar::Uint, _))
                 )
-                || self.is_lang(t, LangStruct::Matrix)
+                || self.is_float_matrix(t)
                 || self.element_fits(t, depth + 1)
         })
     }
@@ -1128,8 +1128,9 @@ impl Translator<'_> {
         if self.is_handle(ty) {
             return depth > 0;
         }
+        // A matrix's columns are `vec4<f32>`s among the uniforms, so one of `f64`s has none.
         if self.is_lang(ty, LangStruct::Matrix) {
-            return true;
+            return self.is_float_matrix(ty);
         }
         match self.mir.types.get(ty).clone() {
             // Of numbers (more than 4: fewer is a vector) or of `f32` vectors.

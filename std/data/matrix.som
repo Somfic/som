@@ -1,258 +1,296 @@
-/// `C` columns of `R` rows of `f32`s, as WGSL's `matCxR<f32>`: `Matrix<2, 4>` is two columns
-/// of four, a column at a time in memory. Multiplying needs the columns on the left to match
-/// the rows on the right, which the types check: a `Matrix<K, R>` times a `Matrix<C, K>` is a
-/// `Matrix<C, R>`, so `Matrix<2, 4> * Matrix<4, 4>` (2 columns against 4 rows) has no `*`.
+/// `C` columns of `R` rows of `T`s, `f32`s where nothing says otherwise, as WGSL's `matCxR<f32>`:
+/// `Matrix<2, 4>` is two columns of four, a column at a time in memory. Multiplying needs the
+/// columns on the left to match the rows on the right, which the types check: a `Matrix<K, R>`
+/// times a `Matrix<C, K>` is a `Matrix<C, R>`, so `Matrix<2, 4> * Matrix<4, 4>` (2 columns against
+/// 4 rows) has no `*`.
 @Copy @Eq @Hash
-pub struct Matrix<C: usize, R: usize> {
-    pub columns: [Vector<R, f32>; C]
+pub struct Matrix<C: usize, R: usize, T = f32> {
+    pub columns: [Vector<R, T>; C]
 }
 
 pub type Mat2 = Matrix<2, 2>
 pub type Mat3 = Matrix<3, 3>
 pub type Mat4 = Matrix<4, 4>
 
+/// Of `f64`s, as `DVec3` is. Not in a shader.
+pub type DMat2 = Matrix<2, 2, f64>
+pub type DMat3 = Matrix<3, 3, f64>
+pub type DMat4 = Matrix<4, 4, f64>
+
+// A column of a `Mat4` or a `DMat4`.
+fn column<T>(x: T, y: T, z: T, w: T) -> Vector<4, T> = Vector { components: [x, y, z, w] }
+fn column<T: Copy>(xyz: Vector<3, T>, w: T) -> Vector<4, T> = Vector { components: [xyz.x, xyz.y, xyz.z, w] }
+
 /// A 4 by 4 matrix from its columns.
-pub fn mat4(x: Vec4, y: Vec4, z: Vec4, w: Vec4) -> Mat4 = Matrix { columns: [x, y, z, w] }
+pub fn mat4<T>(x: Vector<4, T>, y: Vector<4, T>, z: Vector<4, T>, w: Vector<4, T>) -> Matrix<4, 4, T> = Matrix {
+    columns: [x, y, z, w]
+}
 
 /// A 3 by 3 matrix from its columns.
-pub fn mat3(x: Vec3, y: Vec3, z: Vec3) -> Mat3 = Matrix { columns: [x, y, z] }
+pub fn mat3<T>(x: Vector<3, T>, y: Vector<3, T>, z: Vector<3, T>) -> Matrix<3, 3, T> = Matrix { columns: [x, y, z] }
 
 /// A 2 by 2 matrix from its columns.
-pub fn mat2(x: Vec2, y: Vec2) -> Mat2 = Matrix { columns: [x, y] }
+pub fn mat2<T>(x: Vector<2, T>, y: Vector<2, T>) -> Matrix<2, 2, T> = Matrix { columns: [x, y] }
 
-impl<C: usize, R: usize> Matrix<C, R> {
-    /// Every number 0.
-    pub fn zero() -> Self = Matrix { columns: [Vector::empty(0.0); C] }
+@for T in [f32, f64] {
+    impl<C: usize, R: usize> Matrix<C, R, T> {
+        /// Every number 0.
+        pub fn zero() -> Self = Matrix { columns: [Vector::empty(0.0); C] }
 
-    /// The number in column `column`, row `row`.
-    pub fn at(&self, column: usize, row: usize) -> f32 {
-        if column < .columns.len {
-            let c = .columns[column]
-            return c.components[row] if row < c.components.len
-        }
-        @fail "outside the matrix"
-    }
-
-    /// Its rows as columns: `R` columns of `C`.
-    pub fn transposed(&self) -> Matrix<R, C> {
-        let mut made: Matrix<R, C> = Matrix::zero()
-        for c in 0..self.columns.len {
-            for r in 0..made.columns.len {
-                let mut column = made.columns[r]
-                column.components[c] = .columns[c].components[r]
-                made.columns[r] = column
+        /// The number in column `column`, row `row`.
+        pub fn at(&self, column: usize, row: usize) -> T {
+            if column < .columns.len {
+                let c = .columns[column]
+                return c.components[row] if row < c.components.len
             }
+            @fail "outside the matrix"
         }
-        made
-    }
-}
 
-impl<N: usize> Matrix<N, N> {
-    /// 1 down the diagonal and 0 elsewhere: what multiplying by changes nothing.
-    pub fn identity() -> Self {
-        let mut made: Self = Matrix::zero()
-        for i in 0..made.columns.len {
-            let mut column = made.columns[i]
-            column.components[i] = 1.0
-            made.columns[i] = column
+        /// Its rows as columns: `R` columns of `C`.
+        pub fn transposed(&self) -> Matrix<R, C, T> {
+            let mut made: Matrix<R, C, T> = Matrix::zero()
+            for c in 0..self.columns.len {
+                for r in 0..made.columns.len {
+                    let mut column = made.columns[r]
+                    column.components[c] = .columns[c].components[r]
+                    made.columns[r] = column
+                }
+            }
+            made
         }
-        made
     }
-}
 
-impl<C: usize, R: usize> Default for Matrix<C, R> {
-    fn default() -> Self = Matrix::zero()
-}
-
-/// The identity: a square matrix multiplied by it stays as it is.
-impl<N: usize> One for Matrix<N, N> {
-    fn one() -> Self = Matrix::identity()
-}
-
-/// A matrix times a vector of as many numbers as it has columns: each column times its
-/// number, added up.
-impl<C: usize, R: usize> Multiply<Vector<C, f32>, Vector<R, f32>> for Matrix<C, R> {
-    fn multiply(&self, v: &Vector<C, f32>) -> Vector<R, f32> {
-        let mut made: Vector<R, f32> = Vector::empty(0.0)
-        for k in 0..self.columns.len {
-            made = made + .columns[k] * v.components[k]
+    impl<N: usize> Matrix<N, N, T> {
+        /// 1 down the diagonal and 0 elsewhere: what multiplying by changes nothing.
+        pub fn identity() -> Self {
+            let mut made: Self = Matrix::zero()
+            for i in 0..made.columns.len {
+                let mut column = made.columns[i]
+                column.components[i] = 1.0
+                made.columns[i] = column
+            }
+            made
         }
-        made
     }
-}
 
-/// A `Matrix<K, R>` times a `Matrix<C, K>`: `K` columns on the left against `K` rows on the
-/// right. Each column of what comes made is the left matrix times that column on the right.
-impl<K: usize, C: usize, R: usize> Multiply<Matrix<C, K>, Matrix<C, R>> for Matrix<K, R> {
-    fn multiply(&self, other: &Matrix<C, K>) -> Matrix<C, R> {
-        let mut made: Matrix<C, R> = Matrix::zero()
-        for c in 0..other.columns.len {
-            made.columns[c] = *self * other.columns[c]
+    impl<C: usize, R: usize> Default for Matrix<C, R, T> {
+        fn default() -> Self = Matrix::zero()
+    }
+
+    /// The identity: a square matrix multiplied by it stays as it is.
+    impl<N: usize> One for Matrix<N, N, T> {
+        fn one() -> Self = Matrix::identity()
+    }
+
+    /// A matrix times a vector of as many numbers as it has columns: each column times its
+    /// number, added up.
+    impl<C: usize, R: usize> Multiply<Vector<C, T>, Vector<R, T>> for Matrix<C, R, T> {
+        fn multiply(&self, v: &Vector<C, T>) -> Vector<R, T> {
+            let mut made: Vector<R, T> = Vector::empty(0.0)
+            for k in 0..self.columns.len {
+                made = made + .columns[k] * v.components[k]
+            }
+            made
         }
-        made
     }
-}
 
-/// Every number times `by`.
-impl<C: usize, R: usize> Multiply<f32> for Matrix<C, R> {
-    fn multiply(&self, by: &f32) -> Self {
-        let mut made = *self
-        for c in 0..made.columns.len {
-            made.columns[c] = made.columns[c] * *by
+    /// A `Matrix<K, R, T>` times a `Matrix<C, K, T>`: `K` columns on the left against `K` rows on the
+    /// right. Each column of what comes made is the left matrix times that column on the right.
+    impl<K: usize, C: usize, R: usize> Multiply<Matrix<C, K, T>, Matrix<C, R, T>> for Matrix<K, R, T> {
+        fn multiply(&self, other: &Matrix<C, K, T>) -> Matrix<C, R, T> {
+            let mut made: Matrix<C, R, T> = Matrix::zero()
+            for c in 0..other.columns.len {
+                made.columns[c] = *self * other.columns[c]
+            }
+            made
         }
-        made
     }
-}
 
-impl<C: usize, R: usize> Add for Matrix<C, R> {
-    fn add(&self, other: &Self) -> Self {
-        let mut made = *self
-        for c in 0..made.columns.len {
-            made.columns[c] = made.columns[c] + other.columns[c]
+    /// Every number times `by`.
+    impl<C: usize, R: usize> Multiply<T> for Matrix<C, R, T> {
+        fn multiply(&self, by: &T) -> Self {
+            let mut made = *self
+            for c in 0..made.columns.len {
+                made.columns[c] = made.columns[c] * *by
+            }
+            made
         }
-        made
     }
-}
 
-impl<C: usize, R: usize> Subtract for Matrix<C, R> {
-    fn subtract(&self, other: &Self) -> Self {
-        let mut made = *self
-        for c in 0..made.columns.len {
-            made.columns[c] = made.columns[c] - other.columns[c]
+    impl<C: usize, R: usize> Add for Matrix<C, R, T> {
+        fn add(&self, other: &Self) -> Self {
+            let mut made = *self
+            for c in 0..made.columns.len {
+                made.columns[c] = made.columns[c] + other.columns[c]
+            }
+            made
         }
-        made
-    }
-}
-
-impl Matrix<3, 3> {
-    /// How much it scales a volume by, negative where it turns a space inside out: its columns'
-    /// triple product.
-    pub fn determinant(&self) -> f32 = .columns[0].dot(.columns[1].cross(.columns[2]))
-
-    /// What undoes it: `m.inverse() * m` is the identity. `none` if nothing does, as for one
-    /// that flattens a volume to nothing. Its rows are the cross products of its columns, over
-    /// the determinant.
-    pub fn inverse(&self) -> Mat3? {
-        let a = .columns[0]
-        let b = .columns[1]
-        let c = .columns[2]
-        let det = a.dot(b.cross(c))
-        return none if det == 0.0
-        let rows = mat3(b.cross(c), c.cross(a), a.cross(b))
-        rows.transposed() * (1.0 / det)
     }
 
-    /// `a` times `b` laid on its side, a column times a row: the matrix that takes `v` to
-    /// `a * b.dot(v)`.
-    pub fn outer(a: Vec3, b: Vec3) -> Mat3 = mat3(a * b.x, a * b.y, a * b.z)
-}
-
-/// The transforms a 3D scene is drawn with, for points `vec4(p, 1.0)` and directions
-/// `vec4(d, 0.0)`. Right-handed, looking down -z; depth from 0 to 1, as WebGPU has it.
-impl Matrix<4, 4> {
-    /// Moved by `by`.
-    pub fn translation(by: Vec3) -> Mat4 = mat4(
-        vec4(1.0, 0.0, 0.0, 0.0)
-        vec4(0.0, 1.0, 0.0, 0.0)
-        vec4(0.0, 0.0, 1.0, 0.0)
-        vec4(by.x, by.y, by.z, 1.0)
-    )
-
-    /// Stretched by `by` along each axis.
-    pub fn scaling(by: Vec3) -> Mat4 = mat4(
-        vec4(by.x, 0.0, 0.0, 0.0)
-        vec4(0.0, by.y, 0.0, 0.0)
-        vec4(0.0, 0.0, by.z, 0.0)
-        vec4(0.0, 0.0, 0.0, 1.0)
-    )
-
-    /// Turned by `angle` radians around the x axis, from y towards z.
-    pub fn rotation_x(angle: f32) -> Mat4 {
-        let c = angle.cos()
-        let s = angle.sin()
-        mat4(vec4(1.0, 0.0, 0.0, 0.0), vec4(0.0, c, s, 0.0), vec4(0.0, -s, c, 0.0), vec4(0.0, 0.0, 0.0, 1.0))
+    impl<C: usize, R: usize> Subtract for Matrix<C, R, T> {
+        fn subtract(&self, other: &Self) -> Self {
+            let mut made = *self
+            for c in 0..made.columns.len {
+                made.columns[c] = made.columns[c] - other.columns[c]
+            }
+            made
+        }
     }
 
-    /// Turned by `angle` radians around the y axis, from z towards x.
-    pub fn rotation_y(angle: f32) -> Mat4 {
-        let c = angle.cos()
-        let s = angle.sin()
-        mat4(vec4(c, 0.0, -s, 0.0), vec4(0.0, 1.0, 0.0, 0.0), vec4(s, 0.0, c, 0.0), vec4(0.0, 0.0, 0.0, 1.0))
+    impl Matrix<3, 3, T> {
+        /// How much it scales a volume by, negative where it turns a space inside out: its columns'
+        /// triple product.
+        pub fn determinant(&self) -> T = .columns[0].dot(.columns[1].cross(.columns[2]))
+
+        /// What undoes it: `m.inverse() * m` is the identity. `none` if nothing does, as for one
+        /// that flattens a volume to nothing. Its rows are the cross products of its columns, over
+        /// the determinant.
+        pub fn inverse(&self) -> Matrix<3, 3, T>? {
+            let a = .columns[0]
+            let b = .columns[1]
+            let c = .columns[2]
+            let det = a.dot(b.cross(c))
+            return none if det == 0.0
+            let rows = mat3(b.cross(c), c.cross(a), a.cross(b))
+            rows.transposed() * (1.0 / det)
+        }
+
+        /// `a` times `b` laid on its side, a column times a row: the matrix that takes `v` to
+        /// `a * b.dot(v)`.
+        pub fn outer(a: Vector<3, T>, b: Vector<3, T>) -> Matrix<3, 3, T> = mat3(a * b.x, a * b.y, a * b.z)
     }
 
-    /// Turned by `angle` radians around the z axis, from x towards y.
-    pub fn rotation_z(angle: f32) -> Mat4 {
-        let c = angle.cos()
-        let s = angle.sin()
-        mat4(vec4(c, s, 0.0, 0.0), vec4(-s, c, 0.0, 0.0), vec4(0.0, 0.0, 1.0, 0.0), vec4(0.0, 0.0, 0.0, 1.0))
-    }
-
-    /// A perspective projection: `fov` radians top to bottom, `aspect` its width over its
-    /// height, seeing from `near` to `far` in front.
-    pub fn perspective(fov: f32, aspect: f32, near: f32, far: f32) -> Mat4 {
-        let f = 1.0 / (fov / 2.0).tan()
-        let depth = far / (near - far)
-        mat4(
-            vec4(f / aspect, 0.0, 0.0, 0.0)
-            vec4(0.0, f, 0.0, 0.0)
-            vec4(0.0, 0.0, depth, -1.0)
-            vec4(0.0, 0.0, near * depth, 0.0)
+    /// The transforms a 3D scene is drawn with, for points `vec4(p, 1.0)` and directions
+    /// `vec4(d, 0.0)`. Right-handed, looking down -z; depth from 0 to 1, as WebGPU has it.
+    impl Matrix<4, 4, T> {
+        /// Moved by `by`.
+        pub fn translation(by: Vector<3, T>) -> Matrix<4, 4, T> = mat4(
+            column(1.0, 0.0, 0.0, 0.0)
+            column(0.0, 1.0, 0.0, 0.0)
+            column(0.0, 0.0, 1.0, 0.0)
+            column(by.x, by.y, by.z, 1.0)
         )
-    }
 
-    /// An orthographic projection: what's from `left` to `right` across, `bottom` to `top` up and
-    /// `near` to `far` in front (along -z, as `look_at` looks) becomes the cube of clip space, depths
-    /// 0 at `near` and 1 at `far`, whatever the distance: parallel lines stay parallel, as for the sun.
-    pub fn orthographic(left: f32, right: f32, bottom: f32, top: f32, near: f32, far: f32) -> Mat4 = mat4(
-        vec4(2.0 / (right - left), 0.0, 0.0, 0.0)
-        vec4(0.0, 2.0 / (top - bottom), 0.0, 0.0)
-        vec4(0.0, 0.0, 1.0 / (near - far), 0.0)
-        vec4(-(right + left) / (right - left), -(top + bottom) / (top - bottom), near / (near - far), 1.0)
-    )
-
-    /// What undoes it: `m.inverse() * m` is the identity. `none` if nothing does, as for one
-    /// that scales something down to nothing. Worked out from cross products of its columns,
-    /// as in Lengyel's "Foundations of Game Engine Development".
-    pub fn inverse(&self) -> Mat4? {
-        let a = .columns[0].xyz
-        let b = .columns[1].xyz
-        let c = .columns[2].xyz
-        let d = .columns[3].xyz
-        let x = .columns[0].w
-        let y = .columns[1].w
-        let z = .columns[2].w
-        let w = .columns[3].w
-        let mut s = a.cross(b)
-        let mut t = c.cross(d)
-        let mut u = a * y - b * x
-        let mut v = c * w - d * z
-        let det = s.dot(v) + t.dot(u)
-        return none if det == 0.0
-        let scale = 1.0 / det
-        s = s * scale
-        t = t * scale
-        u = u * scale
-        v = v * scale
-        // Its rows: each a cross product and a number.
-        let rows = mat4(
-            vec4(b.cross(v) + t * y, -b.dot(t))
-            vec4(v.cross(a) - t * x, a.dot(t))
-            vec4(d.cross(u) + s * w, -d.dot(s))
-            vec4(u.cross(c) - s * z, c.dot(s))
+        /// Stretched by `by` along each axis.
+        pub fn scaling(by: Vector<3, T>) -> Matrix<4, 4, T> = mat4(
+            column(by.x, 0.0, 0.0, 0.0)
+            column(0.0, by.y, 0.0, 0.0)
+            column(0.0, 0.0, by.z, 0.0)
+            column(0.0, 0.0, 0.0, 1.0)
         )
-        rows.transposed()
-    }
 
-    /// The view from `eye` looking at `target`, with `up` up.
-    pub fn look_at(eye: Vec3, target: Vec3, up: Vec3) -> Mat4 {
-        let forward = (target - eye).normalized
-        let right = forward.cross(up).normalized
-        let above = right.cross(forward)
-        mat4(
-            vec4(right.x, above.x, -forward.x, 0.0)
-            vec4(right.y, above.y, -forward.y, 0.0)
-            vec4(right.z, above.z, -forward.z, 0.0)
-            vec4(-right.dot(eye), -above.dot(eye), forward.dot(eye), 1.0)
+        /// Turned by `angle` radians around the x axis, from y towards z.
+        pub fn rotation_x(angle: T) -> Matrix<4, 4, T> {
+            let c = angle.cos()
+            let s = angle.sin()
+            mat4(
+                column(1.0, 0.0, 0.0, 0.0)
+                column(0.0, c, s, 0.0)
+                column(0.0, -s, c, 0.0)
+                column(0.0, 0.0, 0.0, 1.0)
+            )
+        }
+
+        /// Turned by `angle` radians around the y axis, from z towards x.
+        pub fn rotation_y(angle: T) -> Matrix<4, 4, T> {
+            let c = angle.cos()
+            let s = angle.sin()
+            mat4(
+                column(c, 0.0, -s, 0.0)
+                column(0.0, 1.0, 0.0, 0.0)
+                column(s, 0.0, c, 0.0)
+                column(0.0, 0.0, 0.0, 1.0)
+            )
+        }
+
+        /// Turned by `angle` radians around the z axis, from x towards y.
+        pub fn rotation_z(angle: T) -> Matrix<4, 4, T> {
+            let c = angle.cos()
+            let s = angle.sin()
+            mat4(
+                column(c, s, 0.0, 0.0)
+                column(-s, c, 0.0, 0.0)
+                column(0.0, 0.0, 1.0, 0.0)
+                column(0.0, 0.0, 0.0, 1.0)
+            )
+        }
+
+        /// A perspective projection: `fov` radians top to bottom, `aspect` its width over its
+        /// height, seeing from `near` to `far` in front.
+        pub fn perspective(fov: T, aspect: T, near: T, far: T) -> Matrix<4, 4, T> {
+            let f = 1.0 / (fov / 2.0).tan()
+            let depth = far / (near - far)
+            mat4(
+                column(f / aspect, 0.0, 0.0, 0.0)
+                column(0.0, f, 0.0, 0.0)
+                column(0.0, 0.0, depth, -1.0)
+                column(0.0, 0.0, near * depth, 0.0)
+            )
+        }
+
+        /// An orthographic projection: what's from `left` to `right` across, `bottom` to `top` up and
+        /// `near` to `far` in front (along -z, as `look_at` looks) becomes the cube of clip space, depths
+        /// 0 at `near` and 1 at `far`, whatever the distance: parallel lines stay parallel, as for the sun.
+        pub fn orthographic(left: T, right: T, bottom: T, top: T, near: T, far: T) -> Matrix<4, 4, T> = mat4(
+            column(2.0 / (right - left), 0.0, 0.0, 0.0)
+            column(0.0, 2.0 / (top - bottom), 0.0, 0.0)
+            column(0.0, 0.0, 1.0 / (near - far), 0.0)
+            column(-(right + left) / (right - left), -(top + bottom) / (top - bottom), near / (near - far), 1.0)
         )
+
+        /// What undoes it: `m.inverse() * m` is the identity. `none` if nothing does, as for one
+        /// that scales something down to nothing. Worked out from cross products of its columns,
+        /// as in Lengyel's "Foundations of Game Engine Development".
+        pub fn inverse(&self) -> Matrix<4, 4, T>? {
+            let a = .columns[0].xyz
+            let b = .columns[1].xyz
+            let c = .columns[2].xyz
+            let d = .columns[3].xyz
+            let x = .columns[0].w
+            let y = .columns[1].w
+            let z = .columns[2].w
+            let w = .columns[3].w
+            let mut s = a.cross(b)
+            let mut t = c.cross(d)
+            let mut u = a * y - b * x
+            let mut v = c * w - d * z
+            let det = s.dot(v) + t.dot(u)
+            return none if det == 0.0
+            let scale = 1.0 / det
+            s = s * scale
+            t = t * scale
+            u = u * scale
+            v = v * scale
+            // Its rows: each a cross product and a number.
+            let rows = mat4(
+                column(b.cross(v) + t * y, -b.dot(t))
+                column(v.cross(a) - t * x, a.dot(t))
+                column(d.cross(u) + s * w, -d.dot(s))
+                column(u.cross(c) - s * z, c.dot(s))
+            )
+            rows.transposed()
+        }
+
+        /// The view from `eye` looking at `target`, with `up` up.
+        pub fn look_at(eye: Vector<3, T>, target: Vector<3, T>, up: Vector<3, T>) -> Matrix<4, 4, T> {
+            let forward = (target - eye).normalized
+            let right = forward.cross(up).normalized
+            let above = right.cross(forward)
+            mat4(
+                column(right.x, above.x, -forward.x, 0.0)
+                column(right.y, above.y, -forward.y, 0.0)
+                column(right.z, above.z, -forward.z, 0.0)
+                column(-right.dot(eye), -above.dot(eye), forward.dot(eye), 1.0)
+            )
+        }
+    }
+}
+
+/// `m as Mat4`: the nearest `f32`s. What is drawn is placed from the camera first, where there is precision to spare.
+impl<C: usize, R: usize> Cast<Matrix<C, R, f32>> for Matrix<C, R, f64> {
+    fn cast(self) -> Matrix<C, R, f32> {
+        let mut made: Matrix<C, R, f32> = Matrix::zero()
+        for c in 0..made.columns.len { made.columns[c] = .columns[c] as Vector<R, f32> }
+        made
     }
 }

@@ -15,7 +15,7 @@ use crate::{ArrayMethod, PointerMethod};
 #[derive(serde::Serialize, serde::Deserialize, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum ReceiverCost {
     AsItIs,
-    /// Borrowed as a `&`, or copied out of a reference.
+    /// Borrowed as a `&`, a `&mut` lent as one, or copied out of a reference.
     Changed,
     BorrowedMut,
 }
@@ -858,7 +858,11 @@ impl Checker<'_> {
                     mutable: n,
                     to: given,
                 },
-            ) => (m == n && self.u.could_fit(to, given)).then_some(ReceiverCost::AsItIs),
+            ) if self.u.could_fit(to, given) => match (m, n) {
+                (false, true) => Some(ReceiverCost::Changed),
+                _ => (m == n).then_some(ReceiverCost::AsItIs),
+            },
+            (Ty::Ref { .. }, Ty::Ref { .. }) => None,
             (wanted, Ty::Ref { to, .. }) if !matches!(wanted, Ty::Var(_)) => {
                 (self.u.could_fit(expected, to) && self.is_copy(to))
                     .then_some(ReceiverCost::Changed)

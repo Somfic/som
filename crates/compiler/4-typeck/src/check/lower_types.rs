@@ -316,6 +316,35 @@ impl Checker<'_> {
         Some(self.u.intern(Ty::Struct(owner, args)))
     }
 
+    /// The struct function `def` is in an `impl` of, with its parameters' defaults, and unknowns
+    /// for those without one: `Matrix<_, _, f32>` for a `Matrix<C, R, T = f32>`. `None` if none
+    /// has a default.
+    pub(super) fn owner_by_defaults(&mut self, def: DefId) -> Option<TypeId> {
+        let DefKind::Func(func) = self.names.def(def).kind else {
+            return None;
+        };
+        let owner = self.names.impls[self.names.impl_of(func)?].owner?;
+        let DefKind::Struct(s) = self.names.def(owner).kind else {
+            return None;
+        };
+        let defaults: Vec<Option<Id<TypeExpr>>> = (self.ast.structs[s].generics.iter())
+            .map(|g| g.default)
+            .collect();
+        if defaults.iter().all(Option::is_none) {
+            return None;
+        }
+        let params = self.names.struct_params(s).to_vec();
+        let args = (params.into_iter().zip(defaults))
+            .map(|(param, default)| {
+                // One in terms of another parameter, `B = A`, says nothing on its own.
+                (default.map(|d| self.lower_arg(d, Some(param))))
+                    .filter(|&ty| !self.has_params(ty))
+                    .unwrap_or_else(|| self.u.fresh(VarKind::Any))
+            })
+            .collect();
+        Some(self.u.intern(Ty::Struct(owner, args)))
+    }
+
     /// `ty`, of expression `id`, has to be the type of the alias its path names a struct
     /// through, if it does: `Vector3::zero()` is a `Vector<3, f32>`.
     pub(super) fn fit_alias(&mut self, id: Id<Expr>, ty: TypeId) {

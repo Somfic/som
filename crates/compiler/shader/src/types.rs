@@ -82,7 +82,7 @@ impl Translator<'_> {
         self.small_array(s.fields.first()?.1)
     }
 
-    /// `Matrix<C, R>`'s columns and rows, from 2 to 4 of each: what WGSL has a `matCxR<f32>` for.
+    /// `Matrix<C, R, f32>`'s columns and rows, from 2 to 4 of each: what WGSL has a `matCxR<f32>` for.
     pub(crate) fn matrix(&self, ty: TypeId) -> Option<(u64, u64)> {
         let Ty::Struct(def, args) = self.mir.types.get(ty) else {
             return None;
@@ -97,6 +97,21 @@ impl Translator<'_> {
         let (scalar, rows) = self.native_vector(*element)?;
         let columns = self.mir.types.len(*len);
         (scalar == Scalar::Float && (2..=4).contains(&columns)).then_some((columns, rows))
+    }
+
+    /// Whether `ty` is a `Matrix` of `f32`s, however many columns it has.
+    pub(crate) fn is_float_matrix(&self, ty: TypeId) -> bool {
+        let Ty::Struct(def, args) = self.mir.types.get(ty) else {
+            return false;
+        };
+        if self.mir.lang_structs.get(def) != Some(&LangStruct::Matrix) {
+            return false;
+        }
+        let columns = self.mir.struct_def(*def, args).fields[0].1;
+        let Ty::Array { element, .. } = self.mir.types.get(columns) else {
+            return false;
+        };
+        matches!(self.native_vector(*element), Some((Scalar::Float, _)))
     }
 
     /// The functions that make `Matrix` `ty`, which has a `matCxR<f32>`, WGSL's own matrix, and

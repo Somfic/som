@@ -137,7 +137,7 @@ named_enum! {
         Range = "Range",
         /// `[T; N]` as one value: on the GPU, a `vec2`, `vec3` or `vec4`.
         Vector = "Vector",
-        /// `C` columns of `R`-number `Vector`s: as a uniform, its columns 16 bytes apart.
+        /// `C` columns of `R`-number `Vector`s: as a uniform, of `f32`s, its columns 16 bytes apart.
         Matrix = "Matrix",
         /// What a fragment shader is given, drawn over a rectangle.
         Fragment = "Fragment",
