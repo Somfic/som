@@ -31,6 +31,7 @@ members = [
     "crates/tools/lsp",
     "crates/tools/term",
     "crates/tools/zeroday",
+    "crates/tools/fuzz",
 
     # the corpus of test programs and its runner
     "tests",

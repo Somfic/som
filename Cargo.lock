@@ -1158,6 +1158,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "som-fuzz"
+version = "0.1.0"
+
+[[package]]
 name = "som-zeroday"
 version = "0.1.0"
 dependencies = [
