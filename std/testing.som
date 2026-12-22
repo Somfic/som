@@ -83,7 +83,7 @@ fn forked(failed: &mut i32, name: string, at: Location) -> bool {
 /// In the child: starts the program again for the test `name` alone, where `som test` says to. What's only forked can't be answered by a Mac's own services, Metal's compiler one of them.
 fn start_afresh(name: &string) {
     let program = c::getenv(PROGRAM)
-    if program == mem::null() { return }
+    return if program == mem::null()
     c::setenv(ONLY, name.c_str, 1)
     let given = [program as *, mem::null()]
     // It only comes back if it couldn't.
