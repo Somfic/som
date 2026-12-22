@@ -35,6 +35,15 @@ impl Prover<'_> {
 
     /// The variable, or field of one, expression `expr` is a place in: `xs` for `xs[i]`.
     pub(crate) fn place_of(&self, expr: Id<Expr>) -> Option<Place> {
+        if let Some((tuple, name)) = self.tuple_part(expr) {
+            return match self.place_of(tuple)? {
+                Place::Path { root, mut path } => {
+                    path.push(name);
+                    Some(Place::Path { root, path })
+                }
+                _ => None,
+            };
+        }
         match &self.ast.exprs[expr] {
             Expr::Var(_) => Some(Place::var(self.names.expr(expr)?)),
             // A `prop mut`'s, `v.x`: nothing's learned of it; see `changed_place`.

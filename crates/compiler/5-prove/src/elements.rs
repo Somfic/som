@@ -43,6 +43,10 @@ impl Prover<'_> {
     /// is one of `xs.[]`; `xs[i].len` and `xs[i][j]` are inside one.
     pub(crate) fn elements_of(&self, expr: Id<Expr>) -> Option<(Place, bool)> {
         match &self.ast.exprs[expr] {
+            // `pair[0]` is a field of the tuple, not one of several alike.
+            Expr::Index { object, .. } if self.tuple_part(expr).is_some() => {
+                Some((self.elements_of(*object)?.0, false))
+            }
             Expr::Index { object, .. } => match self.place_of(*object) {
                 Some(list) => Some((list.elements()?, true)),
                 None => Some((self.elements_of(*object)?.0, false)),

@@ -1,0 +1,13 @@
+// expect: error MaybeOutOfBounds
+
+/// What was known of a tuple's value is forgotten where it's changed, however that's written.
+use som::io
+
+fn pick(k: usize, n: usize) -> i32 {
+    let axes = [10, 20, 30]
+    let mut pair = (at: k % 3, by: 1)
+    for _ in 0..2 { println("{axes[pair[0]]}"); pair.at = n }
+    axes[pair[0]]
+}
+
+fn main() = println("{pick(1, 9)}")

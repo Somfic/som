@@ -99,6 +99,12 @@ impl Prover<'_> {
     }
 
     fn root(&self, expr: Id<Expr>, this: DefId) -> Root {
+        if let Some((tuple, name)) = self.tuple_part(expr) {
+            return match self.root(tuple, this) {
+                Root::Whole => Root::Field(name),
+                root => root,
+            };
+        }
         match &self.ast.exprs[expr] {
             Expr::Var(_) if self.names.expr(expr) == Some(this) => Root::Whole,
             Expr::Deref(inner) | Expr::Index { object: inner, .. } => self.root(*inner, this),
