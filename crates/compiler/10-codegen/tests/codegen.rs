@@ -323,3 +323,18 @@ fn only_the_unit_of_a_changed_function_changes() {
     let changed = before.iter().zip(&after).filter(|(a, b)| a.source != b.source).count();
     assert_eq!(changed, 1);
 }
+
+#[test]
+fn owners_are_counted_atomically_only_with_threads() {
+    let source = "extern { fn at() -> *usize; } fn main() { at().retain(); let _last = at().release(); }";
+    let (ast, _) = som_parser::parse(Arc::new(Source::from_raw(source)));
+    let (names, _) = som_resolve::resolve(&ast);
+    let (typed, errors) = som_typeck::check(&ast, &names);
+    assert!(errors.is_empty(), "type errors: {errors:?}");
+    let mut mir = som_lower::lower(&ast, &names, &typed);
+    let alone = emit_c(&mir).unwrap();
+    assert!(alone.contains("som_retain(") && !alone.contains("__atomic"), "{alone}");
+    mir.threaded = true;
+    let across = emit_c(&mir).unwrap();
+    assert!(across.contains("__atomic_fetch_add") && across.contains("__atomic_fetch_sub"), "{across}");
+}

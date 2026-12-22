@@ -1,6 +1,6 @@
 # Threads
 
-*Status (2026-12-22): a design, nothing built. It's what `par` and `task` would be, for a program that
+*Status (2026-12-22): a design; only how owners are counted is built. It's what `par` and `task` would be, for a program that
 has to use every core and keep drawing while it does.*
 
 ## What it's for
@@ -49,11 +49,23 @@ drop(job)                  // or don't: never started if it hadn't, else it fini
   function that started the job may have returned. The work is a plain function, `fn(I) -> T`, not a
   closure, because a closure *lends* what it captures and nothing in som moves a value into one.
 
-**Text is shared by counting, and the count has to be right on every core.** It's atomic everywhere if
-that makes real programs at most 2% slower: one rule, and one build of each library. Above that, it's
-atomic only in a program that uses `par` or `task`, which the compiler knows, and a library's cached
-unit is kept once for each. In a loop of nothing else on an M1, a copy and its drop take 2.9 ns with a
-plain count and 9.7 ns with an atomic one. Literals aren't counted.
+**Text is shared by counting, and the count has to be right on every core.** It's atomic only in a
+program that uses `par` or `task` (`Mir::threaded`), which the compiler knows; every other counts as
+plainly as with no threads in the language. A `*usize`'s `retain`, `release` and `owners` are how
+`string` and `Arc` count, and codegen picks which. Measured on an M1, atomic against plain:
+
+| | |
+|---|---|
+| `example/lisp`, which looks names up in text | the same |
+| reading and writing JSON | the same |
+| `example/cc`, which makes 800,000 lines of text of short pieces | 49% slower |
+
+Literals aren't counted. Units are cached by the text of their C, so the two kinds don't mix.
+
+To try once `par` runs, and measure: count atomically only while a loop or a job is running. The thread
+that starts work says so before it starts, and takes it back once it has seen all of it end; every thread
+goes by that, the main one too, as a plain count on one thread loses an atomic one on another. It costs
+each copy a look, and helps a program that only now and then uses `par`.
 
 Marking only what crosses to another thread, as Lean does, would have `par` walk all it lends first.
 
@@ -86,7 +98,7 @@ one: hundreds of jobs read the same planet. `Rc` stays as it is, plain and refus
 
 ## In what order
 
-1. Atomics (`load`, `store`, `add`, `compare_exchange`), and text's count, measured.
+1. Counting owners atomically, in a program with threads: built.
 2. `Parallel`, with corpus cases for what's refused: an `Rc`, a pointer, a reference in a job, a failure
    that isn't.
 3. The runtime, `par::for_each`, `par::map` and `Arc`.
@@ -97,5 +109,5 @@ It's done when:
 - baking `relief`'s cube grid gives the same bits as on one core, and at least 3 times as fast on an M1
   (one core takes 1.85 ms; `ssa`'s Rust goes from 1.84 to 0.53 ms, 3.5 times);
 - a loop at 60 frames a second, with 500 tiles waiting, never waits for a job;
-- a program that uses neither is at most 2% slower;
+- a program that uses neither is as fast as before;
 - the corpus's threaded cases pass under clang's thread sanitizer.

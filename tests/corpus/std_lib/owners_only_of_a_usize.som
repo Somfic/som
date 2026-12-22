@@ -1,0 +1,9 @@
+// expect: error UnknownMethod
+
+/// Only a `*usize` counts owners.
+use som::mem
+
+fn main() {
+    let count = mem::null<i32>()
+    count.retain()
+}

@@ -178,7 +178,8 @@ Multicore CPU loops: a scoped fork-join `som::par` library on closures, made saf
 borrow checker. Skipped for now in favour of GPU kernels; the pieces marked (shared) are
 needed by the `@gpu` work too.
 
-- [ ] Atomics: `load`/`store`/`fetch_add`/`compare_exchange` intrinsics, lowered to C11 `__atomic_*`.
+- [x] Counting owners: `retain`/`release`/`owners` of a `*usize`, atomic only in a program with threads (`Mir::threaded`, which nothing sets yet), as `string` counts its copies.
+- [ ] More atomics (`load`/`store`/`fetch_add`/`compare_exchange`), once something in som needs them: the pool is C and has its own.
 - [ ] `std/thread`: spawn/join on pthreads, `CreateThread` under `@if WINDOWS`; core count via `sysconf`/`GetSystemInfo`.
 - [ ] Pool + `par::for_each(items: &mut [T], f)` / `par::range`: chunks taken from one atomic counter, caller thread joins in, waits on a join counter. Scoped: returns only after every task ends, so lexical loans need nothing new.
 - [ ] Each instance becomes a C `void chunk(void *env, size_t start, size_t end)` with the closure inlined, so clang can vectorize it.
@@ -189,6 +190,10 @@ needed by the `@gpu` work too.
 - [ ] Reductions `par::sum`/`map_reduce` with fixed-size chunks combined in a fixed tree order, so results are bit-identical on any core count (replays, lockstep netcode).
 - [ ] Port `example/raytracer` to render rows in parallel; later an n-body/particles example.
 - [ ] Maybe later: `par for x in xs { }` sugar once the library is proven.
+- [ ] **A closure that owns what it captures**, for `task::run(() => build_tile(id, ground))` beside `task::run(Tile { id, ground }, build_tile)`, which needs a struct
+      for each kind of job. A closure lends what it captures, so it can't outlive the function that made it. No keyword such as Rust's `move`: the parameter would say it takes
+      an owning closure, and what's captured moves in, so using `ground` afterwards is the usual "used after it was consumed". Useful for callbacks and stored closures too.
+      Build `task` with the plain function first, and port a few of `ssa`'s jobs to see how much the structs get in the way.
 
 ## Shaders (2026-11-20, see docs/shaders.md)
 
@@ -1670,3 +1675,4 @@ False errors (safe, but rejected):
 - [ ] **A conflict with a borrow that lasts until something is dropped says the wrong thing**: for `let a = look(&xs)`, then `xs.push(3)`, with `a` dropped at the end of `main`
       (an `any`, or a struct with `Drop`), the label is on `main`'s `{`: "immutable borrow used here, by the call this is an argument of", with a hint about arguments. It
       should say `a` is dropped at the closing `}`, and suggest a block around `a`, or `drop(a)` before.
+- [ ] `packages/json/bench` doesn't build on macOS (`c::CLOCK_MONOTONIC`, which its header import hasn't got), and stops on `let mut best: u64 = 0 - 1`: that wants `u64::MAX`.

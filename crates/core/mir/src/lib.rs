@@ -84,6 +84,9 @@ pub struct Mir {
     /// Of each type of a shader's uniforms, those `each_uniform` can't give the host, with no
     /// `From<&T> for Uniform`: by name, `width`, or `camera.pos`, and type. The shader says so.
     pub unset_uniforms: HashMap<TypeId, Vec<(String, TypeId)>>,
+    /// Whether more than one thread runs its code: owners are then counted atomically, which
+    /// takes several times as long (`Intrinsic::Retain`).
+    pub threaded: bool,
     /// Built with `--profile`: shaders count the calls and loops they run too.
     pub profiling: bool,
     /// `--profile=<pattern>`: only the functions whose name holds it, whatever its case, are
@@ -126,6 +129,7 @@ impl Mir {
             any_types: HashMap::new(),
             any_holds: HashMap::new(),
             unset_uniforms: HashMap::new(),
+            threaded: false,
             profiling: false,
             profile_only: None,
             struct_index: HashMap::new(),
@@ -745,12 +749,27 @@ pub enum Intrinsic {
     View,
     /// `p`: whether it's null.
     IsNull,
+    /// `p`, to a count of owners: how many, seeing all that those who let go did.
+    Owners,
+    /// `p`, to a count of owners: one more. A count of `usize::MAX`, a literal's, stays.
+    Retain,
+    /// `p`, to a count of owners: one fewer, and whether that was the last.
+    Release,
 }
 
 impl Intrinsic {
-    /// Changes memory, so it has to happen even if its result isn't used.
+    /// Changes memory, or reads what another thread may, so it has to happen where it's
+    /// written, even if its result isn't used.
     pub fn has_effect(self) -> bool {
-        matches!(self, Intrinsic::Resize | Intrinsic::Free | Intrinsic::Put)
+        matches!(
+            self,
+            Intrinsic::Resize
+                | Intrinsic::Free
+                | Intrinsic::Put
+                | Intrinsic::Owners
+                | Intrinsic::Retain
+                | Intrinsic::Release
+        )
     }
 }
 

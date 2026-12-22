@@ -3,6 +3,40 @@ use crate::fold::{Expr, FnState, Prec, is_zero};
 use crate::runtime::{FREE, REALLOC, c_string};
 use som_mir::*;
 
+/// The functions that count the owners of what's shared: in a program with one thread, and in
+/// one with more. A literal's count, all ones, is left alone: it's never freed, and may be
+/// read-only. Whoever counts one more already owns what's counted, so nothing is ordered by
+/// it; the last to let go sees all that every other thread did with it.
+const COUNTING: [(&str, &str, &str); 3] = [
+    (
+        "som_owners",
+        "static inline uintptr_t som_owners(uintptr_t* count) { return *count; }\n",
+        "static inline uintptr_t som_owners(uintptr_t* count) { return __atomic_load_n(count, __ATOMIC_ACQUIRE); }\n",
+    ),
+    (
+        "som_retain",
+        "static inline void som_retain(uintptr_t* count) {
+    if (*count != UINTPTR_MAX) *count += 1;
+}
+",
+        "static inline void som_retain(uintptr_t* count) {
+    if (__atomic_load_n(count, __ATOMIC_RELAXED) != UINTPTR_MAX) __atomic_fetch_add(count, 1, __ATOMIC_RELAXED);
+}
+",
+    ),
+    (
+        "som_release",
+        "static inline _Bool som_release(uintptr_t* count) {
+    return *count != UINTPTR_MAX && --*count == 0;
+}
+",
+        "static inline _Bool som_release(uintptr_t* count) {
+    return __atomic_load_n(count, __ATOMIC_RELAXED) != UINTPTR_MAX && __atomic_fetch_sub(count, 1, __ATOMIC_ACQ_REL) == 1;
+}
+",
+    ),
+];
+
 impl Emitter<'_> {
     pub(crate) fn rvalue(&self, f: &mut FnState, rvalue: &Rvalue) -> Expr {
         match rvalue {
@@ -350,7 +384,19 @@ impl Emitter<'_> {
                 Expr::atom(format!("({}){{{p}, {len}}}", self.ty(ty)))
             }
             Intrinsic::IsNull => Expr::compound(format!("{p} == 0")),
+            Intrinsic::Owners => Expr::atom(format!("{}({p})", self.counting("som_owners"))),
+            Intrinsic::Retain => Expr::atom(format!("({}({p}), 0)", self.counting("som_retain"))),
+            Intrinsic::Release => Expr::atom(format!("{}({p})", self.counting("som_release"))),
         }
+    }
+
+    /// The one of `COUNTING` called `name`, put in the program.
+    fn counting(&self, name: &str) -> &'static str {
+        let &(name, alone, across_threads) =
+            COUNTING.iter().find(|(n, ..)| *n == name).expect("one of `COUNTING`");
+        let text = if self.mir.threaded { across_threads } else { alone };
+        (self.helpers.borrow_mut().entry(name.to_string())).or_insert_with(|| text.to_string());
+        name
     }
 
     pub(crate) fn operand_ty(&self, f: &FnState, op: &Operand) -> TypeId {

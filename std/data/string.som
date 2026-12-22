@@ -34,6 +34,11 @@ impl string {
 
     prop data = .view.at(1) as *u8
 
+    /// How many copies share it: the first of the view's words. Right on every
+    /// thread copies are on. A literal's is `usize::MAX`: part of the program, never counted
+    /// nor freed.
+    prop count = .view as *usize
+
     /// A copy of `bytes`, as text.
     pub fn from_bytes(bytes: &[u8]) -> Self {
         let copy = string::with_len(bytes.len)
@@ -202,11 +207,7 @@ impl string {
 
 impl Share for string {
     fn share(&self) -> Self {
-        let view = .view.at_mut(0)
-        // A literal's count is `usize::MAX`: it's part of the program, never counted.
-        if view.count != usize::MAX {
-            view.count = view.count + 1
-        }
+        .count.retain()
         Self { view: .view }
     }
 }
@@ -216,13 +217,7 @@ impl Drop for string {
         // `zeroed()` is a string with nothing behind it, which can be assigned over: nothing to
         // give back.
         return if .view as * == mem::null()
-        let view = .view.at_mut(0)
-        // A literal's: part of the program, never freed.
-        return if view.count == usize::MAX
-        view.count = view.count - 1
-        if view.count == 0 {
-            (.view as *u8).free()
-        }
+        if .count.release() { (.view as *u8).free() }
     }
 }
 
@@ -240,7 +235,7 @@ impl Add for string {
 impl AddTo for string {
     fn add_to(&mut self, other: &Self) {
         let len = .len + other.len
-        let count = .view.at(0).count
+        let count = .count.owners()
         let capacity = .view.at(0).capacity
         if count != 1 {
             *self = self + other
