@@ -331,6 +331,9 @@ struct Prover<'a> {
     bounds_kept: HashMap<Id<Expr>, bool>,
     /// Each `xs.clamped(i)` → whether `i` was inside `xs`, every time it was gone through.
     clamps_kept: HashMap<Id<Expr>, bool>,
+    /// Each arm of a `match`, by its place in it → whether what's known of the scrutinee ruled
+    /// it out, every time it was gone through.
+    arms_never: HashMap<(Id<Expr>, usize), bool>,
     /// What's found of `@require`s and `@contract`s.
     found: Vec<findings::Found>,
 }
@@ -390,6 +393,7 @@ impl<'a> Prover<'a> {
             gets: HashMap::new(),
             bounds_kept: HashMap::new(),
             clamps_kept: HashMap::new(),
+            arms_never: HashMap::new(),
             found: Vec::new(),
         }
     }

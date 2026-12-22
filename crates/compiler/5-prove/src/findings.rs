@@ -5,7 +5,7 @@
 //! a `get` whose index is always inside). What's worked out with what's known is only found
 //! if it's so every time it's gone through, and never from code that can't run.
 
-use som_ast::{BinOp, Expr, Func, Id, Overflow, Stmt, Struct};
+use som_ast::{BinOp, Expr, Func, Id, Overflow, Pattern, Stmt, Struct};
 use som_base::message::code;
 use som_base::{Fix, Span, msg};
 use som_lang::{LangStruct, LangTrait};
@@ -70,6 +70,13 @@ pub enum Found {
     /// `xs.clamped(i)` where `i` is always inside `xs`: `xs.get(i)`, which reads it without
     /// the clamp. The span is `clamped`.
     NeedlessClamp { span: Span, call: String, fix: Fix },
+    /// A `match` arm for a number or `true` or `false` that what's known of the matched value
+    /// rules out: `9 =>` where it's always below 4. The span is its pattern.
+    NeverTaken {
+        span: Span,
+        pattern: String,
+        fix: Option<Fix>,
+    },
 }
 
 /// What a `@require` or `@contract` is of.
@@ -94,7 +101,8 @@ impl Found {
             | Found::NeedlessElse { span, .. }
             | Found::GetInRange { span, .. }
             | Found::NeedlessBound { span, .. }
-            | Found::NeedlessClamp { span, .. } => span,
+            | Found::NeedlessClamp { span, .. }
+            | Found::NeverTaken { span, .. } => span,
         }
     }
 }
@@ -250,6 +258,41 @@ impl Prover<'_> {
             .and_then(|inside| self.telling(inside))
         {
             note(&mut self.gets, id, inside);
+        }
+    }
+
+    /// The arms of `match scrutinee { … }`, `id`, with a number or `true` or `false` for a
+    /// pattern: whether what's known of the scrutinee rules each out.
+    pub(crate) fn note_arms(&mut self, id: Id<Expr>, scrutinee: Id<Expr>, arms: &[som_ast::Arm]) {
+        if !self.noting() {
+            return;
+        }
+        for (at, arm) in arms.iter().enumerate() {
+            let ruled_out = match self.ast.patterns[arm.pattern] {
+                Pattern::Int(n) if self.is_integer(scrutinee) => {
+                    match self.value_of(scrutinee, &as_is) {
+                        Some((value, needs)) => {
+                            self.facts.holds(&Cond::All(needs))
+                                && self.facts.refuted(&Cond::compare(
+                                    &value,
+                                    Compare::Equal,
+                                    &Value::number(n),
+                                ))
+                        }
+                        None => false,
+                    }
+                }
+                Pattern::Bool(truth)
+                    if matches!(self.typed.ty(self.typed.expr(scrutinee)), Ty::Bool) =>
+                {
+                    let cond = self.cond(scrutinee, truth, &as_is);
+                    self.facts.refuted(&cond)
+                }
+                _ => continue,
+            };
+            if let Some(ruled_out) = self.telling(ruled_out) {
+                note(&mut self.arms_never, (id, at), ruled_out);
+            }
         }
     }
 
@@ -677,6 +720,35 @@ impl Prover<'_> {
                 span,
             });
         }
+        for (&(id, at), _) in self.arms_never.iter().filter(|&(_, &so)| so) {
+            let Expr::Match { ref arms, .. } = self.ast.exprs[id] else {
+                continue;
+            };
+            let arm = &arms[at];
+            let pattern = self.ast.patterns.span(arm.pattern).clone();
+            let fix = match self.ast.patterns[arm.pattern] {
+                // Another arm takes everything else, so the match stays complete.
+                Pattern::Int(_)
+                    if arms.iter().any(|a| {
+                        matches!(
+                            self.ast.patterns[a.pattern],
+                            Pattern::Wildcard | Pattern::Binding { .. }
+                        )
+                    }) =>
+                {
+                    let body = self.ast.exprs.span(arm.body);
+                    arm_lines(&pattern, body).map(|lines| {
+                        Fix::replace(msg!["remove the arm"], lines, "")
+                    })
+                }
+                _ => None,
+            };
+            found.push(Found::NeverTaken {
+                pattern: pattern.get_text().to_string(),
+                span: pattern,
+                fix,
+            });
+        }
         for (&id, _) in self.clamps_kept.iter().filter(|&(_, &so)| so) {
             let Expr::MethodCall {
                 receiver,
@@ -700,6 +772,22 @@ impl Prover<'_> {
         });
         found
     }
+}
+
+/// The lines of a `match` arm, from its pattern to the end of its body, with the line break:
+/// what removing it removes. `None` where something else shares a line.
+fn arm_lines(pattern: &Span, body: &Span) -> Option<Span> {
+    let text = pattern.source.content();
+    let start = text[..pattern.start_offset].rfind('\n').map_or(0, |n| n + 1);
+    if !text[start..pattern.start_offset].trim().is_empty() {
+        return None;
+    }
+    let after = body.start_offset + body.length;
+    let end = text[after..].find('\n').map_or(text.len(), |n| after + n + 1);
+    if !text[after..end].trim().is_empty() {
+        return None;
+    }
+    Some(Span::from_range(start..end, pattern.source.clone()))
 }
 
 /// `*(…)` around what's at `span`, written so: the whole of it. Not `a *(…)`, a product.

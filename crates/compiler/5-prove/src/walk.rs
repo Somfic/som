@@ -1123,6 +1123,7 @@ impl Prover<'_> {
             Expr::Match { .. } if let Some(copy) = self.typed.chosen_match(id) => self.expr(copy),
             Expr::Match { scrutinee, arms } => {
                 self.expr(*scrutinee);
+                self.note_arms(id, *scrutinee, arms);
                 for arm in arms {
                     let mark = self.facts.mark();
                     self.assume_invariants_bound(arm.pattern);
