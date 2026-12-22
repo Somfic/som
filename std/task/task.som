@@ -25,24 +25,24 @@ impl<T: Parallel> Parallel for Job<T> {}
 struct Work<I, T> { given: I, work: fn(I) -> T, made: *T }
 
 fn start<I, T>(with: *) {
-    let mut at = with as *Work<I, T>
+    let at = with as *Work<I, T>
     let asked = at.take(0)
     at.free()
-    let mut made = asked.made
+    let made = asked.made
     let work = asked.work
     made.put(0, work(asked.given))
 }
 
 fn drop_given<I, T>(with: *) {
-    let mut at = with as *Work<I, T>
+    let at = with as *Work<I, T>
     let asked = at.take(0)
     at.free()
-    let mut made = asked.made
+    let made = asked.made
     made.free()
 }
 
 fn drop_made<T>(at: *) {
-    let mut made = at as *T
+    let made = at as *T
     let _made = made.take(0)
     made.free()
 }
@@ -86,7 +86,5 @@ impl<T> Job<T> {
 }
 
 impl<T> Drop for Job<T> {
-    fn drop(&mut self) {
-        som_threads_job_leave(.job, .taken)
-    }
+    fn drop(&mut self) = som_threads_job_leave(.job, .taken)
 }

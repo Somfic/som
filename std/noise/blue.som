@@ -77,8 +77,8 @@ impl Field {
     fn tightest(&self) -> usize {
         let mut best = 0
         let mut most = -1.0e9
-        for i in 0..4096 if self.ones[i] && self.energy[i] > most {
-            most = self.energy[i]
+        for i in 0..4096 if .ones[i] && .energy[i] > most {
+            most = .energy[i]
             best = i
         }
         best
@@ -88,8 +88,8 @@ impl Field {
     fn void(&self) -> usize {
         let mut best = 0
         let mut least = 1.0e9
-        for i in 0..4096 if !self.ones[i] && self.energy[i] < least {
-            least = self.energy[i]
+        for i in 0..4096 if !.ones[i] && .energy[i] < least {
+            least = .energy[i]
             best = i
         }
         best
